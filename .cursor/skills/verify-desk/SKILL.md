@@ -258,7 +258,12 @@ prevent the forgery, and a verifier roster entry with no numeric id leaves condi
 could-not-check. A version 2 (cross-repository) receipt runs the same bracket with `--root`
 naming the deliverable home and `--brief` naming the tracking repository's brief outside it;
 every step refuses unless both repositories are named and differ and the brief holds the
-bytes the receipt admits. `--credit` credits such a span only when both repositories pass the
+bytes the receipt admits. Open binds both trees on the host (home clean at the source,
+tracking checkout clean at the tracking source) and prints a read-only mount for each, plus
+an empty mount masking the tracking checkout's `.git`; the container refuses unless both are
+mounted read-only, that `.git` is masked, and the tracking tree digests to the receipt's
+`tracking_tree`. The witness carries one `Tracking-Tree-Digest:` line, which close checks
+and `--bracket-digest` counts (`tracking-tree-digest:1`), and close binds both trees again. `--credit` credits such a span only when both repositories pass the
 repository checks: the tracking repository, where the record lives, is the brief's own, and the
 source repository (`source-repo=`) is in the configured repository set; otherwise it answers
 `credit=not-credited`. A linked
@@ -324,6 +329,10 @@ another column. A v1 or legacy approval cannot carry it. An `Env` link may add t
 `Env` column to a table without one; unnamed rows then take an empty cell,
 which `--lint` refuses on a `check` or `check:cluster` row, so name every such
 row in that link.
+For a row whose execution class changes (for example `check` to `gate:model`),
+draft the v2 `ID:Class` token, or `ID:Class+Expect` when its Expect changes in the
+same link. Command, shell, Env and obligation words stay fixed, a `gate:human` row
+keeps its class, and a v1 or legacy approval cannot carry either token.
 Then bracket the disjoint container-witnessable rows on that same source and land the
 closed witness through the sanctioned Evidence path. The selections together cover the
 whole protected table, and the assembled run carries exactly one `Verification-Table:`

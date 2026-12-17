@@ -7,8 +7,12 @@ derives the receipt when it lands the record:
 - `inputs` holds one `file:<path>` key per path in the brief's `## Context` `files:` list that
   exists at the admitted observation's Source commit. A listed directory contributes one
   `file:<dir>/` key whose digest covers every file under it, so a change to any member wakes
-  the held work. The keys also include the brief itself, hashed as its Evidence lands, and
-  the tool version. The record's `sha` names that Evidence commit, which may follow a repair;
+  the held work. The keys also include the brief itself, hashed as its Evidence lands
+  (`file:<brief>`, which `deskevidence` checks against the landed brief), the brief without its
+  own `## Evidence` (`brief:<brief>`), and the tool version. When a receipt carries
+  `brief:<brief>`, the planner compares that key instead of `file:<brief>`, so an Evidence edit
+  never wakes the receipt it sits beside, while a Verify-table edit still does
+  ([Evidence verdict and held state](verifyloop-evidence-verdict.md)). The record's `sha` names that Evidence commit, which may follow a repair;
   hashes of observed content ensure an existing-file content repair wakes the failed work.
   A change to declared paths, path kinds or a declared directory's file membership between
   Source and Evidence requires fresh independent dispatch and verification at the current
@@ -60,7 +64,7 @@ First match wins.
 | Receipt | Inputs | Blocker issue | Result |
 |---|---|---|---|
 | explicit-recheck receipt newer than the hold | any | any (not read) | dispatchable: "recheck: <reason>" |
-| absent or incomplete | — | — | dispatchable once: "classification pass, writes a receipt" |
+| absent or incomplete | — | — | dispatchable once: "classification pass, writes a receipt", unless the Evidence verdict holds the brief |
 | complete | changed | any | dispatchable: "inputs changed: <path>" |
 | complete | unchanged | closed | dispatchable: "blocker closed: <ref>" |
 | complete | unchanged | open | **wait** — next actor from the blocker class |
@@ -69,6 +73,11 @@ First match wins.
 
 The explicit recheck is the first row so that it overrides every hold below it. A recheck
 receipt older than the hold has been superseded by the hold.
+
+The second row does not apply to a brief whose Evidence already records a live FAIL or
+BLOCKED: the Evidence verdict holds it (WAIT with a recorded outcome, could-not-check without
+one), and an explicit recheck wakes it. See
+[Evidence verdict and held state](verifyloop-evidence-verdict.md).
 
 Every held line names the blocker reference, the wake condition and the next actor (the
 blocker class decides who acts next: `implementation` is the worker, `check-definition` is the

@@ -98,7 +98,7 @@ func TestKubeCompatIdentity(t *testing.T) {
 			if _, e = native.New(s.Profile, strings.Repeat("a", 64)); e == nil {
 				t.Fatal("unsupported explicit target accepted")
 			}
-			if s.Calls != 0 {
+			if s.ContactCount() != 0 {
 				t.Fatal("invalid target caused operation contact")
 			}
 		})
@@ -159,8 +159,8 @@ func TestKubeCompatRedirect(t *testing.T) {
 	if _, e := rt.Start(ctx, "worker-desk"); e == nil {
 		t.Fatal("redirect accepted")
 	}
-	if s.Calls != 1 {
-		t.Fatal("redirect was followed or retried", s.Calls)
+	if s.ContactCount() != 1 {
+		t.Fatal("redirect was followed or retried", s.ContactCount())
 	}
 }
 

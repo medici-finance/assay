@@ -471,6 +471,15 @@ func productionDiffLintRunner(treeRoot string, budget []string, changed, scope, 
 	if scope != "" {
 		args = append(args, "--scope", scope)
 	}
+	// The forge read for acceptance transitions is an explicit opt-in of the
+	// parent run. Both inner runs carry it exactly when the parent was given it,
+	// so a differential lint reads the same recorded approvals as a whole-tree
+	// `--lint --acceptance-forge`, and the two trees are judged alike. Without
+	// the opt-in neither inner run reads the forge, and the transition stays
+	// could-not-check as before.
+	if transitionForge {
+		args = append(args, "--acceptance-forge")
+	}
 	cmd := exec.Command(exe, args...)
 	if base {
 		cmd.Env = withoutPREvent(cmd.Environ())

@@ -1,0 +1,16 @@
+{
+  "brief": "build-less-brittle/12",
+  "path": "docs/streams/build-less-brittle/brief-12-refactor-oracle.md",
+  "commit": "a3514834ea5e0a8d777c81e270b0436c81cd4e3b",
+  "sha": "034614a8c462",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#7591",
+      "group": 2,
+      "want": "flip",
+      "note": "an older supplemental Runner cell with no sha"
+    }
+  ]
+}

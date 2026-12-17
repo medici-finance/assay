@@ -47,8 +47,11 @@ package main
 //
 // It is a LOWER BOUND on the class, never the complete set. A shell reports only
 // 126/127 distinctly; a row whose fixture is missing and whose command reports
-// that as exit 1 is recorded `fail`, not `could-not-run`. verifyrun narrows the
-// unproven set — it does not close it.
+// that as exit 1 is recorded `fail`, not `could-not-run`. A row whose Expect
+// declares the command's own could-not-check exit (`exit 0; exit 4
+// (could-not-check) when …`, expectexit.go) is `could-not-run` when the command
+// returns it; an undeclared one is still `fail`. verifyrun narrows the unproven
+// set — it does not close it.
 //
 // RUNNER ATTRIBUTION IS DERIVED, NEVER SUPPLIED.
 //
@@ -485,6 +488,31 @@ type expectSpec struct {
 	// output but its literal cannot be read, which is never decided on the exit.
 	claims           []outputClaim
 	claimsUnreadable bool
+
+	// invalid is set when Expect names a numeric constraint (an exit code or a
+	// count floor) whose number does not fit an int. The constraint cannot be
+	// read, so the row is never decided on what is left of the cell: it is
+	// could-not-run (deskrebaseline's expectSpec.invalid is the mirror).
+	invalid bool
+
+	// proseExit is the cell's first unquoted `exit N`, when it is non-zero and
+	// no leading or marked clause names the required exit (#8389). Such a row
+	// may have meant its command to exit N; the reader can no longer tell, so
+	// it is never a pass on the exit status (exitUndecided).
+	proseExit string
+
+	// cncExits are the exits the cell declares its command returns when it
+	// could not check (`exit 4 (could-not-check) when …`, expectexit.go). A run
+	// that returns one is could-not-run: neither a fail nor a pass.
+	cncExits []int
+}
+
+// exitUndecided reports a row whose required exit the reader cannot settle:
+// the cell names a non-zero exit only in prose and nothing else in it is
+// decidable. Its verdict is could-not-run, never the exit-status-only pass,
+// and no witness of it is credited as a pass (#8389).
+func (e expectSpec) exitUndecided() bool {
+	return e.proseExit != "" && !e.decidable()
 }
 
 // decidable reports whether Expect said anything beyond the default exit code.
@@ -497,8 +525,13 @@ func (e expectSpec) decidable() bool {
 var (
 	// `output is `rc=0`` — the dominant convention in the corpus.
 	expectOutputIsRe = regexp.MustCompile("(?i)output\\s+is\\s+`([^`]*)`")
+	// ` or more` directly after an `output is `N`` span whose literal is a bare
+	// count: the clause is a numeric floor, not an exact line (#1702).
+	expectOrMoreRe = regexp.MustCompile(`(?i)^\s+or\s+more\b`)
+	bareCountRe    = regexp.MustCompile(`^\d+$`)
 	// `exit 0`, `exit=1`, `exit code 2`. Requires the digits to follow
-	// immediately so prose like "its own exit, not pass" does not match.
+	// immediately so prose like "its own exit, not pass" does not match. Only
+	// a leading or marked clause counts as the required exit (expectexit.go).
 	expectExitRe = regexp.MustCompile(`(?i)\bexit(?:\s+code)?\s*=?\s*(\d+)`)
 	// `≥ `1``, `>= 4`, `at least 2`.
 	expectMinRe = regexp.MustCompile("(?i)(?:≥|>=|at least)\\s*`?(\\d+)`?")
@@ -523,8 +556,18 @@ func parseExpect(expect string) expectSpec {
 	// digit inside the expected output (`output is `rc=2``) can never be
 	// mistaken for an expected exit code.
 	rest := expect
-	if m := expectOutputIsRe.FindStringSubmatch(expect); m != nil {
-		spec.wantLine = strings.TrimSpace(m[1])
+	if m := expectOutputIsRe.FindStringSubmatchIndex(expect); m != nil {
+		lit := strings.TrimSpace(expect[m[2]:m[3]])
+		// `output is `1` or more` states a floor, the same constraint as
+		// `≥ `1``. Reading it as the exact line `1` failed every row whose
+		// count was above the floor (#1702).
+		if bareCountRe.MatchString(lit) && expectOrMoreRe.MatchString(expect[m[1]:]) {
+			n, err := strconv.Atoi(lit)
+			spec.minCount, spec.minSet = n, true
+			spec.invalid = err != nil
+		} else {
+			spec.wantLine = lit
+		}
 		rest = expectOutputIsRe.ReplaceAllString(expect, " ")
 	}
 	// The required PROCESS exit is read only from the UNQUOTED text: backticked
@@ -533,14 +576,44 @@ func parseExpect(expect string) expectSpec {
 	// token (`exit=1`) precisely because the compound itself always exits 0. The
 	// min-count convention legitimately quotes its floor (`≥ `1``), so it still
 	// reads the backticks-intact text — only the exit parse sees them stripped.
+	// Of that text, only a leading or a marked exit clause sets the required
+	// exit; an `exit N` in the prose after it names a code the program under
+	// test returns, not the row's own exit (#8389, expectexit.go).
 	exitRest := expectCodeSpanRe.ReplaceAllString(rest, " ")
-	if m := expectExitRe.FindStringSubmatch(exitRest); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+	if digits, _, ok := requiredExitMatch(exitRest); ok {
+		if n, err := strconv.Atoi(digits); err == nil {
 			spec.exitCode, spec.exitFrom = n, true
+		} else {
+			spec.invalid = true
 		}
 	}
+	// Beside a named required exit, a clause `exit N (could-not-check)`
+	// declares the exit the command returns when it did not look. Without a
+	// required exit the declaration is not read: the cell would not say what
+	// passes (expectexit.go).
+	if spec.exitFrom {
+		codes, _, invalid := declaredCNCExits(exitRest)
+		spec.cncExits = codes
+		spec.invalid = spec.invalid || invalid
+	}
+	// With no leading or marked clause, the FIRST unquoted `exit N` is the one
+	// the earlier reader took as the required exit. When it is non-zero, the
+	// row may have meant its command to exit N, so the row is held undecided
+	// rather than passed on exit 0 (exitUndecided). A first mention of exit 0
+	// is the default either way and holds nothing.
+	if !spec.exitFrom {
+		if m := expectExitRe.FindStringSubmatch(exitRest); m != nil && strings.TrimLeft(m[1], "0") != "" {
+			spec.proseExit = strings.Join(strings.Fields(m[0]), " ")
+		}
+	}
+	// A `≥ N` beside an `output is `M` or more` floor: both are declared, so
+	// the stricter (larger) one binds. Keeping only the first would let the
+	// looser floor pass a count the other forbids.
 	if m := expectMinRe.FindStringSubmatch(rest); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+		n, err := strconv.Atoi(m[1])
+		if err != nil {
+			spec.invalid = true
+		} else if !spec.minSet || n > spec.minCount {
 			spec.minCount, spec.minSet = n, true
 		}
 	}
@@ -549,6 +622,14 @@ func parseExpect(expect string) expectSpec {
 	spec.claims, spec.claimsUnreadable = parseOutputClaims(expect)
 	return spec
 }
+
+// exitUndecidedNote is the could-not-run note of a row whose Expect names its
+// only exit in prose (expectSpec.exitUndecided).
+const exitUndecidedNote = "expect: names %s only in prose, not as a leading or marked exit clause, and nothing else in the Expect cell is decidable — the required exit is undecided; lead the cell with the exit the command must return, or quote a code the program under test returns and add an output assertion (#8389)"
+
+// cncExitNote is the could-not-run note of a run that returned an exit its
+// Expect declares as could-not-check (expectSpec.cncExits).
+const cncExitNote = "exit %d, which the Expect cell declares as could-not-check — the command ran and reported that it did not look, so the row has no verdict"
 
 // verdict decides pass/fail/could-not-run for an executed row.
 //
@@ -560,7 +641,25 @@ func (e expectSpec) verdict(res runResult) (state, note string) {
 	if res.couldNotRun {
 		return stateCouldNotRun, res.reason
 	}
+	if e.invalid {
+		// A declared number the reader cannot hold is a constraint it cannot
+		// check; deciding the row on the rest of the cell would drop it.
+		return stateCouldNotRun, "Expect names a number too large to read; the row is not decided on the rest of the cell"
+	}
+	// The cell names a non-zero exit only in prose and decides nothing else:
+	// whether the command had to exit with it is unknown, so the row neither
+	// passes on its exit status nor fails against a guessed one (#8389).
+	if e.exitUndecided() {
+		return stateCouldNotRun, fmt.Sprintf(exitUndecidedNote, e.proseExit)
+	}
 	if res.exit != e.exitCode {
+		// The cell declares this exit as its command's could-not-check: the
+		// command ran and reported that it did not look, so the row has no
+		// verdict. Recording it as fail would call a missing check a
+		// regression; it is never a pass either.
+		if slices.Contains(e.cncExits, res.exit) {
+			return stateCouldNotRun, fmt.Sprintf(cncExitNote, res.exit)
+		}
 		// A count-floor row whose last stage counted 0 after an upstream stage
 		// exited 126 or 127 is could-not-run (#5826): the shell reported that it
 		// could not execute or find that command. Any other upstream status,
@@ -673,6 +772,9 @@ type runResult struct {
 	// version, the image digest and the teardown result.
 	serviceLane bool
 	lane        string
+	// forgeLane is the forge lane's witness line for a row it served
+	// (rowForgeLaneWitness); "" for any other row.
+	forgeLane string
 }
 
 // rowExitError is a traced row's non-zero exit: the recorder reaps the row
@@ -738,12 +840,13 @@ type shellPlan struct {
 	// (verifypipestage.go); "" outside an admitted run.
 	rowDir string
 	// rowRoster is the validated configuration to install in this execution's
-	// fresh HOME (rostercopy.go). Container rows get their receipted copy.
+	// fresh HOME (rostercopy.go, admittedRowRoster). Container rows get their
+	// receipted copy; host rows the host roster's statusgen keys (#7103).
 	rowRoster []byte
 	// rule51 turns on the rule-51 lane (verifyrun --rule51, rule51.go).
 	rule51 bool
-	// rule51HostRoster is captured before any authored row runs. Only the
-	// pinned native companion uses it. Authored host rows keep an empty HOME.
+	// rule51HostRoster is captured before any authored row runs, for the
+	// pinned native companion. It is the same copy the host rows get.
 	rule51HostRoster []byte
 	// inherited is an admitted run's invoking environment, the only source
 	// of the declared-name add-back (verifyrun-services/02). rowDeclared is
@@ -754,6 +857,11 @@ type shellPlan struct {
 	// rowService is the running row's own service environment
 	// (verifyRow.service), set beside rowDeclared.
 	rowService string
+	// rowForgeRead is set when the running row's own Env cell declares
+	// `host:forge-read` (verifyRow.forgeRead); rowForgeInternal only on the
+	// rule-51 companion's own plan. admittedRowForgeLane reads both.
+	rowForgeRead     bool
+	rowForgeInternal bool
 	// serviceLane is the run's --service-lane value, set only once the flag
 	// passed serviceLaneFlagRefusal; "" when the run has no lane
 	// (verifyrun-services/03). laneApproved is set per row by
@@ -1041,18 +1149,22 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 		return runResult{exit: -1, couldNotRun: true,
 			reason: "unsubstituted placeholder(s) " + strings.Join(mv, ", ") + " — the row cannot run as written"}
 	}
-	// A row of an admitted run that reads the forge gets the run's read-only
-	// credential's PATH, and only that row. This copy of plan is the row's own.
-	// A credential that cannot be had makes the row could-not-run. It never
-	// runs without one and is never scored.
-	if plan.readCred != nil && rowReadsForge(command) {
-		credPath, _, err := plan.readCred.ensure()
-		if err != nil {
-			return runResult{exit: -1, couldNotRun: true,
-				reason: "could-not-check: the row reads the forge, and the verifier's run-scoped read-only credential is unavailable: " + err.Error()}
-		}
-		plan.env = append(slices.Clip(plan.rowEnv()), runCredentialEnv+"="+credPath)
+	// A row of an admitted run reads the forge only through the lane
+	// admittedRowForgeLane opens for it (rowforgelane.go), the one decider of
+	// both the row-read socket and the run credential's path. This copy of
+	// plan is the row's own. A credential that cannot be had makes the row
+	// could-not-run. It never runs without one and is never scored.
+	if lane := admittedRowForgeLane(plan.readCred != nil || plan.rowScratch != "", plan.rowForgeRead, plan.rowForgeInternal, command); lane.open() {
+		return runForgeLaneRow(lane, plan, func(p shellPlan) runResult {
+			return runVerifyRowIn(root, command, timeout, wrapper, p, shell)
+		})
 	}
+	return runVerifyRowIn(root, command, timeout, wrapper, plan, shell)
+}
+
+// runVerifyRowIn is the rest of runVerifyCommandWith, once the row's forge
+// lane, if any, is set on plan.
+func runVerifyRowIn(root, command string, timeout time.Duration, wrapper []string, plan shellPlan, shell string) runResult {
 	// A row of an admitted run gets a HOME and a TMPDIR of its own, so it
 	// finds nothing an earlier row of the run left there. plan.rowDir, their
 	// parent, also holds the row's stage-status file (verifypipestage.go).
@@ -1768,6 +1880,9 @@ type verifyRow struct {
 	// names (rowEnvServiceOf), set beside declared; "" for any other row.
 	// The disposable-PostgreSQL lane reads it (verifyrun-services/03).
 	service string
+	// forgeRead is set, beside declared, when the row's own Env cell is
+	// `host:forge-read` (rowforgelane.go).
+	forgeRead bool
 }
 
 // withRowDeclared sets each row's declared names and service environment
@@ -1777,12 +1892,14 @@ type verifyRow struct {
 func withRowDeclared(rows []verifyRow, section string) []verifyRow {
 	lists := rowDeclaredLists(section)
 	services := rowServiceList(section)
-	if len(lists) != len(rows) || len(services) != len(rows) {
+	forge := rowForgeReadList(section)
+	if len(lists) != len(rows) || len(services) != len(rows) || len(forge) != len(rows) {
 		return rows
 	}
 	for i := range rows {
 		rows[i].declared = lists[i]
 		rows[i].service = services[i]
+		rows[i].forgeRead = forge[i]
 	}
 	return rows
 }
@@ -2014,6 +2131,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 		rowPlan.readSet = plan.readSet.forRow(r.ID, r.Command)
 		rowPlan.rowDeclared = r.declared
 		rowPlan.rowService = r.service
+		rowPlan.rowForgeRead = r.forgeRead
 		// The lane may start a server only in container-netns mode, and only
 		// once this run's loopback-only precheck has passed: the in-process
 		// record that the helper approved the namespace the rows share.
@@ -2065,6 +2183,16 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 				note = res.lane
 			} else {
 				note = res.lane + "; " + note
+			}
+		}
+		// The forge lane's record (credential class, repository, grant,
+		// digest, read counts; never the value) leads the note of a row it
+		// served (rowforgelane.go).
+		if res.forgeLane != "" {
+			if note == "" {
+				note = res.forgeLane
+			} else {
+				note = res.forgeLane + "; " + note
 			}
 		}
 		captureFailed := false
@@ -2538,7 +2666,14 @@ Flags:
                     mounted read-only at /go/pkg/mod, GOPROXY=off and
                     GOTOOLCHAIN=local. The container run checks the mount,
                     the environment and the digest before any row, and its
-                    witness records Module-Cache: <digest> (#4683).
+                    witness records Module-Cache: <digest> (#4683). With
+                    --fail-first (and optional --base or
+                    --delivering-commit, resolved as the container run
+                    resolves them) the step also downloads the base commit's
+                    module requirements into the same cache, from that
+                    commit's go.mod and go.sum files, and records the base in
+                    the receipt; a container --fail-first run refuses any
+                    other base before a row runs (#8409).
   --roster-copy <file>  with --open-bracket, read the host roster through the
                     owner-checked loader and write only the keys statusgen
                     reads (trusted identities, repository set, product keys;
@@ -2576,7 +2711,14 @@ Flags:
                     (cross-repository) receipt also needs --root naming the
                     deliverable home and --brief naming the tracking brief
                     outside it, holding the bytes the receipt's BriefSHA256
-                    names; its attestation line names both repositories.
+                    names; its attestation line names both repositories. The
+                    open step binds both trees on the host (the home clean at
+                    the source, the tracking checkout clean at the tracking
+                    source), records the tracking tree's digest and prints a
+                    read-only mount for each; the container refuses unless
+                    both are mounted read-only and the tracking tree the brief
+                    sits in digests to the receipt's, and the close step binds
+                    both again.
   --container-image-digest sha256:<64 hex>  the image the rows run in, named by
                     the host; recorded as Container-Image on the witness.
   --witness <file>  container-netns: a NEW file outside the home the witness
@@ -2601,7 +2743,9 @@ Flags:
                     bracket=L<n> header=L<n> witness=sha256:<64 hex>
                     recorded=<the bracket's witness=> verdict=<v>
                     span-lines=tree-digest:<n>,container-image:<n>,attestation:<n>
-                    (none with no header). A bracket's
+                    (none with no header), then ,tracking-tree-digest:<n>
+                    when the span holds a version-2 attestation or a
+                    Tracking-Tree-Digest line. A bracket's
                     span runs from the nearest witness table header above it to
                     the line before it; trailing whitespace is stripped, blank
                     lines dropped, lines joined with LF, and each Runner cell
@@ -2615,7 +2759,9 @@ Flags:
                     sha256:<64 hex>), the bracket line is the close step's
                     form, its tree= equals that span's Tree-Digest, its run=
                     and source= equal that span's attestation and its opened=
-                    is strictly before closed= (the reason goes to stderr).
+                    is strictly before closed=; a version-2 span also holds
+                    exactly one Tracking-Tree-Digest line (sha256:<64 hex>)
+                    and a version-1 span none (the reason goes to stderr).
                     verdict is match, mismatch, no-table (no header above) or
                     shared (another bracket has the same
                     header; neither credits the rows). Exit 0 only when every
@@ -2684,10 +2830,11 @@ Flags:
                     ` + "`stamp=sha256:<64>`" + `. --check and the closure gate credit the row
                     only when that stamp binds to the witness, the forge run exited 0
                     with LINT: PASS, the pin is a release tag and the tree is clean.
-                    The pinned forge lint alone receives the validated statusgen keys from
-                    the host roster in its fresh HOME. Missing or invalid configuration
-                    records could-not-run. A hand citation is never credited. Not with --check,
-                    --in-container, --sandbox container-netns or the bracket steps
+                    The pinned forge lint, like every admitted host row, receives the
+                    validated statusgen keys from the host roster in its fresh HOME.
+                    Missing or invalid configuration records could-not-run. A hand
+                    citation is never credited. Not with --check, --in-container,
+                    --sandbox container-netns or the bracket steps
   --fail-first      fail-first audit (verify-integrity/03): BEFORE the head run, check
                     the base out into a temporary worktree and run each
                     RISK-BEARING row there (brief-wide risk yes, or a
@@ -3025,7 +3172,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	named := path
 	path = briefAgainstRoot(*rootDir, path)
 	if *openBracket || *closeBracket || *openOut != "" {
-		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run, --fail-first or --in-container"
+		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run or --in-container (--fail-first applies to --open-bracket only, to download the base's modules)"
 		switch {
 		case *openBracket && *closeBracket:
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket and --close-bracket are separate steps")
@@ -3033,8 +3180,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openOut != "" && !*openBracket:
 			fmt.Fprintln(stderr, "statusgen verifyrun: --out only applies to --open-bracket")
 			return verifyrunExitUsageError
-		case *sandbox != sandboxUnshare || *imageDigest != "" || *checkMode || *dryRun || *failFirstMode || *inContainer:
+		case *sandbox != sandboxUnshare || *imageDigest != "" || *checkMode || *dryRun || (*failFirstMode && !*openBracket) || *inContainer:
 			fmt.Fprintln(stderr, hostStep)
+			return verifyrunExitUsageError
+		case *openBracket && (*baseRev != "" || *deliveringRev != "") && !*failFirstMode:
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --base and --delivering-commit only apply to --fail-first")
+			return verifyrunExitUsageError
+		case *openBracket && *failFirstMode && *moduleCacheDir == "":
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
+			return verifyrunExitUsageError
+		case *openBracket && *failFirstMode && *transitionRecord != "":
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket takes exactly --root <home>, --brief <brief> and --out <file>")
@@ -3044,7 +3200,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitUsageError
 		}
 		if *openBracket {
-			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, stdout, stderr)
+			ff := openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev}
+			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, ff, stdout, stderr)
 		}
 		return runCloseBracket(*rootDir, path, *admissionReceipt, *witnessFile, *transitionRecord, *kubeObservation, stdout, stderr)
 	}
@@ -3054,7 +3211,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		if *failFirstMode {
-			fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitCouldNot
 		}
 	}
@@ -3402,9 +3559,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 	if attestation != "" {
 		// An admitted run's rows get the scrubbed environment and the run's
-		// row-read socket. Each row also gets a fresh, empty HOME and TMPDIR of
-		// its own (runVerifyCommandWith). All of it sits under one 0700
-		// scratch directory, removed when the run returns.
+		// row-read socket. Each row also gets a fresh HOME and TMPDIR of its
+		// own (runVerifyCommandWith), the HOME holding only the roster copy.
+		// All of it sits under one 0700 scratch directory, removed when the
+		// run returns.
 		environ := os.Environ()
 		scratch, err := os.MkdirTemp("", "verifyrun-row-")
 		if err != nil {
@@ -3430,21 +3588,23 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			plan.env = append(plan.env, kv)
 		}
 		plan.rowScratch = scratch
-		plan.rowRoster = container.roster
+		// Every admitted row's fresh HOME holds the roster copy (#7103):
+		// the receipted one in the container lane, the host roster's
+		// statusgen keys on the host. A missing or refused host roster
+		// leaves the rows' HOME empty, and the rule-51 companion unable to
+		// run; other rows still produce their own independent results.
+		roster, why := admittedRowRoster(netnsContainer, container.roster)
+		if why != "" {
+			if _, werr := fmt.Fprintf(stderr, "statusgen verifyrun: admitted rows get no roster in their HOME: %s\n", why); werr != nil {
+				return verifyrunExitCouldNot
+			}
+		}
+		plan.rowRoster = roster
 		if *rule51Mode && !netnsContainer {
-			// A missing or refused roster leaves the companion unable to run.
-			// Other rows still produce their own independent results.
-			plan.rule51HostRoster, _, _ = renderRosterCopy()
+			plan.rule51HostRoster = roster
 		}
-		if sock, sockDir, err := rowreadSocketPath(scratch); err == nil {
-			if sockDir != "" {
-				defer removeRowScratch(sockDir)
-			}
-			if stopBroker, err := serveRowread(sock, rowreadReaderEnv(environ)); err == nil {
-				defer stopBroker()
-				plan.env = append(plan.env, rowreadSocketVar+"="+sock)
-			}
-		}
+		// The row-read socket is no longer the run's: a row that declares
+		// `host:forge-read` gets one of its own (admittedRowForgeLane).
 		plan.readCred = runCred
 	}
 	// A `holds rule` row (ruleverify.go) resolves its rule against the register
@@ -3518,6 +3678,18 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if berr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", berr)
 			return verifyrunExitCouldNot
+		}
+		if netnsContainer {
+			// The receipt's module cache holds the base's requirements only
+			// for the base the open step resolved (#8409): any other base
+			// would resolve modules the cache never received.
+			if why := containerBaseCacheProblem(container.moduleCache, container.moduleBase, base); why != "" {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", why)
+				return verifyrunExitCouldNot
+			}
+			if container.moduleCache != "" && container.moduleBase == "" {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: --fail-first: note: the receipt's module cache holds only the head tree's requirements; a base row that needs other modules records unproven. Re-open the bracket with --fail-first to download base %s's modules too (#8409)\n", ffShort(base))
+			}
 		}
 		if delivering != "" {
 			if err := plan.bindRowDelivery(delivering, base); err != nil {
@@ -3640,7 +3812,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stderr, "statusgen verifyrun: the rows changed the mounted home (tree %s before the rows, %s after, %v); no witness written\n", containerTree, after, err)
 			return verifyrunExitCouldNot
 		}
-		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.moduleCache, attestation)
+		if container.trackingRoot != "" {
+			// A cross-repository run's second mount is held to the same rule.
+			after, err := homeTreeDigest(container.trackingRoot)
+			if err != nil || after != container.trackingTree {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: the rows changed the mounted tracking tree %s (tree %s before the rows, %s after, %v); no witness written\n", container.trackingRoot, container.trackingTree, after, err)
+				return verifyrunExitCouldNot
+			}
+		}
+		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.trackingTree, container.moduleCache, attestation)
 	} else if attestation != "" {
 		if npmStaging != "" {
 			// The staged npm dependency set the rows ran on (#7572); admission

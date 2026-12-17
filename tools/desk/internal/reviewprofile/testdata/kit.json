@@ -1,0 +1,37 @@
+{
+  "schema": "review-assessment-kit-v1",
+  "benchmarks": [
+    {
+      "id": "render-batch",
+      "version": "1",
+      "workload": "render one synthetic 10000-row batch from the frozen input file",
+      "metric": "heap allocations per batch",
+      "unit": "allocs",
+      "samples": 30,
+      "materiality": "median shift above 5 percent across 30 samples"
+    }
+  ],
+  "cases": [
+    {
+      "id": "arch-adapter-boundary",
+      "class": "positive",
+      "packet": "cases/arch-adapter-boundary/packet.json",
+      "expected": "cases/arch-adapter-boundary/expected.json",
+      "assessment": "cases/arch-adapter-boundary/assessment.json"
+    },
+    {
+      "id": "perf-alloc-regression",
+      "class": "negative",
+      "packet": "cases/perf-alloc-regression/packet.json",
+      "expected": "cases/perf-alloc-regression/expected.json",
+      "assessment": "cases/perf-alloc-regression/assessment.json"
+    },
+    {
+      "id": "arch-dual-write",
+      "class": "transition",
+      "packet": "cases/arch-dual-write/packet.json",
+      "expected": "cases/arch-dual-write/expected.json",
+      "assessment": "cases/arch-dual-write/assessment.json"
+    }
+  ]
+}

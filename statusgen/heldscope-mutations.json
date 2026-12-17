@@ -1,5 +1,5 @@
 {
-  "test": "go test . -run 'TestHeldScope|TestHeldScan|TestHeldRegex|TestCloseVerify|TestVerifyPassHeld|HeldContradiction|TestHeldLatest|TestHeldCarry|TestHeldContainerFence|TestVerifyflip|TestHeldWitnessNonZero|TestHeldNonZero|TestHeldProse|TestSh|TestHeldSupersede|TestHeldNonPassVerdict' -count=1 -timeout 300s",
+  "test": "go test . -run 'TestHeldScope|TestHeldScan|TestHeldRegex|TestCloseVerify|TestVerifyPassHeld|HeldContradiction|TestHeldLatest|TestHeldCarry|TestHeldContainerFence|TestVerifyflip|TestHeldWitnessNonZero|TestHeldNonZero|TestHeldProse|TestSh|TestHeldSupersede|TestHeldNonPassVerdict|TestHeldQuotedMsg' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL — supersession drops every earlier hold (the S1 defect)",
     "file": "heldscope.go",
@@ -1564,8 +1564,8 @@
     {
       "name": "#4294 3c: the flip read drops the latest-run rule",
       "file": "verifyissues.go",
-      "old": "return heldRefusal(briefID, status, evidence, true)",
-      "new": "return heldRefusal(briefID, status, evidence, false)"
+      "old": "func flipHeldRefusal(briefID, verify, run string) error {\n\treturn flipRunHeldRefusal(briefID, verify, run)",
+      "new": "func flipHeldRefusal(briefID, verify, run string) error {\n\treturn heldRefusal(briefID, \"implemented\", run, false)"
     },
     {
       "name": "#4294 3c: a stripped span over live lines no longer keeps 3c off",
@@ -1618,8 +1618,8 @@
     {
       "name": "#4721 ruling A: a state word not all in lower case is no longer a marker (edge 1a-i)",
       "file": "heldscope.go",
-      "old": "if w := clean[h[0]:h[1]]; strings.ToLower(w) != w {",
-      "new": "if w := clean[h[0]:h[1]]; false && strings.ToLower(w) != w {"
+      "old": "if w := clean[h[0]:h[1]]; strings.ToLower(w) != w {\n\t\treturn true",
+      "new": "if w := clean[h[0]:h[1]]; false && strings.ToLower(w) != w {\n\t\treturn true"
     },
     {
       "name": "#4721 ruling A: a prose line naming a row is no longer a row result (edge 2a)",
@@ -1902,6 +1902,54 @@
       "file": "heldscope.go",
       "old": "c == nil || len(c) < cols {",
       "new": "c == nil || cols < 0 {"
+    },
+    {
+      "name": "#9117 rule 8: a word that opens or closes its quoted span is read as a quoted message",
+      "file": "heldscope.go",
+      "old": "\treturn heldHasAlnum(clean[open+1:h[0]]) && heldHasAlnum(clean[h[1]:h[1]+closeAt])",
+      "new": "\treturn true"
+    },
+    {
+      "name": "#9117 rule 8: a capitalised marker in a quoted span is skipped",
+      "file": "heldscope.go",
+      "old": "\tif w := clean[h[0]:h[1]]; strings.ToLower(w) != w {\n\t\treturn false\n\t}\n\tif heldVerdictLineRe",
+      "new": "\tif heldVerdictLineRe"
+    },
+    {
+      "name": "#9117 rule 8: a quoted span on a verdict line is skipped",
+      "file": "heldscope.go",
+      "old": "\tif heldVerdictLineRe.MatchString(clean) || !heldQuotedOutput(clean, h, false, alone) {",
+      "new": "\tif !heldQuotedOutput(clean, h, false, alone) {"
+    },
+    {
+      "name": "#9117 rule 8: a quoted span in a results-table cell is skipped",
+      "file": "verifyissues.go",
+      "old": "\t\t\tif quotedMsg && !latestRun && cuts == nil && heldProseLine(line, read) &&\n",
+      "new": "\t\t\tif quotedMsg && !latestRun && cuts == nil &&\n"
+    },
+    {
+      "name": "#9117 rule 8: a quote that pairs across a soft-wrapped paragraph is skipped",
+      "file": "verifyissues.go",
+      "old": "heldQuotedMessage(clean, h, !quoteNear[i])",
+      "new": "heldQuotedMessage(clean, h, true)"
+    },
+    {
+      "name": "#9117 rule 8: a struck span on the line does not stop the skip",
+      "file": "verifyissues.go",
+      "old": "\t\t\tif quotedMsg && !latestRun && cuts == nil && heldProseLine",
+      "new": "\t\t\tif quotedMsg && !latestRun && heldProseLine"
+    },
+    {
+      "name": "#9117 rule 8: the model autoflip's plain read skips the quoted message before its witness check",
+      "file": "verifyissues.go",
+      "old": "scanHeldSignals(evidence, false, false)",
+      "new": "scanHeldSignals(evidence, false, true)"
+    },
+    {
+      "name": "#9117 rule 8: the reads that end at a human act read the quoted message as a hold",
+      "file": "verifyissues.go",
+      "old": "scanHeldSignals(evidence, latestRun, !latestRun)",
+      "new": "scanHeldSignals(evidence, latestRun, false)"
     }
   ]
 }

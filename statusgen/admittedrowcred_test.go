@@ -503,7 +503,7 @@ func TestRowreadBrokerClosed(t *testing.T) {
 	if dir != "" {
 		t.Cleanup(func() { os.RemoveAll(dir) })
 	}
-	stop, err := serveRowread(sock, os.Environ())
+	stop, err := serveRowread(sock, &runCredentialComments{repo: "example-org/one"})
 	if err != nil {
 		t.Fatal(err)
 	}
