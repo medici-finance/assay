@@ -28,6 +28,18 @@ const originMain = plumbing.ReferenceName("refs/remotes/origin/main")
 // caller whose source tracks a different repository fetches that main into a
 // private ref first and names it here, rather than the source's origin/main.
 func CheckoutLocalCommit(source, dest, commit, baseline string) error {
+	return checkoutLocalCommit(source, dest, commit, baseline, true)
+}
+
+// CheckoutPinnedCommit is CheckoutLocalCommit for a checkout that must name nothing but
+// its pin: of the source's refs it records only baseline, as origin/main, and copies no
+// other refs/remotes/* ref, so a reader of the new repository's refs sees one remote-tracking
+// ref. Everything else (object alternate, sanitised origin, detached HEAD) is the same.
+func CheckoutPinnedCommit(source, dest, commit, baseline string) error {
+	return checkoutLocalCommit(source, dest, commit, baseline, false)
+}
+
+func checkoutLocalCommit(source, dest, commit, baseline string, allRemotes bool) error {
 	if !isFullHex(commit) {
 		return fmt.Errorf("gitcore: checkout requires a full commit id")
 	}
@@ -90,18 +102,10 @@ func CheckoutLocalCommit(source, dest, commit, baseline string) error {
 	if _, err := r.repo.CommitObject(plumbing.NewHash(commit)); err != nil {
 		return fmt.Errorf("gitcore: landed commit unavailable locally; fetch the target branch before publishing: %w", err)
 	}
-	refs, err := src.repo.References()
-	if err != nil {
-		return err
-	}
-	defer refs.Close()
-	if err := refs.ForEach(func(ref *plumbing.Reference) error {
-		if strings.HasPrefix(string(ref.Name()), "refs/remotes/") {
-			return r.repo.Storer.SetReference(ref)
+	if allRemotes {
+		if err := copyRemoteRefs(src, r); err != nil {
+			return err
 		}
-		return nil
-	}); err != nil {
-		return err
 	}
 	if err := r.repo.Storer.SetReference(plumbing.NewHashReference(originMain, mainRef.Hash())); err != nil {
 		return err
@@ -111,4 +115,19 @@ func CheckoutLocalCommit(source, dest, commit, baseline string) error {
 		return err
 	}
 	return wt.Checkout(&git.CheckoutOptions{Hash: plumbing.NewHash(commit)})
+}
+
+// copyRemoteRefs records every refs/remotes/* ref of src in dst.
+func copyRemoteRefs(src, dst *Repo) error {
+	refs, err := src.repo.References()
+	if err != nil {
+		return err
+	}
+	defer refs.Close()
+	return refs.ForEach(func(ref *plumbing.Reference) error {
+		if strings.HasPrefix(string(ref.Name()), "refs/remotes/") {
+			return dst.repo.Storer.SetReference(ref)
+		}
+		return nil
+	})
 }

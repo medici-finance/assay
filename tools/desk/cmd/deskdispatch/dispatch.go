@@ -166,6 +166,8 @@ type dispatchOpts struct {
 	npmPackage string
 	npmCache   string
 	npmBuild   bool
+	// signal is --signal-gate's input (cli.go executeSignalGate).
+	signal signalGateOpts
 	// itemAlias is the `<alias>:` prefix split off the item key (deliverable.go) — the alias the
 	// brief is TRACKED under. item carries the key WITHOUT it, so every derivation below (claim
 	// key, branch, worktree name) sees the ordinary grammar.

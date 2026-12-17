@@ -1,0 +1,317 @@
+{
+  "test": "go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1 -timeout 120s -run '^TestSignalGate'",
+  "control": {
+    "name": "CONTROL - admit every run (no admission, route or liveness check)",
+    "file": "internal/deskkit/signalgate.go",
+    "old": "\t// Admission. A refused run has no lower-confidence path.\n\tc, ok := p.classes[r.Class]",
+    "new": "\t// Admission. A refused run has no lower-confidence path.\n\treturn v.with(SignalAdmit, \"\", \"\")\n\tc, ok := p.classes[r.Class]"
+  },
+  "mutations": [
+    {
+      "name": "accept an empty or malformed expected digest",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif !validSignalDigest(expectedSHA256) {\n\t\treturn SignalPattern{}, signalRefused(",
+      "new": "\tif false {\n\t\treturn SignalPattern{}, signalRefused("
+    },
+    {
+      "name": "skip the digest comparison",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif digest != expectedSHA256 {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "drop the size bound",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif len(b) > admissionMaxPatternLen {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "read failure refuses instead of holding",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\treturn SignalPattern{}, signalUnreadable(\"cannot read signal pattern \"+path, err)\n\t}\n\tb, err",
+      "new": "\t\treturn SignalPattern{}, signalRefused(SignalReasonPatternRevision, \"cannot read %s\", path)\n\t}\n\tb, err"
+    },
+    {
+      "name": "accept a second document",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif err := dec.Decode(&extra); !errors.Is(err, io.EOF) {",
+      "new": "\tif err := dec.Decode(&extra); false && !errors.Is(err, io.EOF) {"
+    },
+    {
+      "name": "skip the merge-key walk",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif line, ok := findMergeKey(&root); ok {",
+      "new": "\tif line, ok := findMergeKey(&root); false && ok {"
+    },
+    {
+      "name": "walk only the top-level mapping for merge keys",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tfor _, c := range n.Content {\n\t\tif line, ok := findMergeKey(c); ok {",
+      "new": "\tfor _, c := range n.Content {\n\t\tif line, ok := findMergeKey(c); false && ok {"
+    },
+    {
+      "name": "ignore the typed decode's error (duplicate keys)",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif err := root.Decode(&doc); err != nil {",
+      "new": "\tif err := root.Decode(&doc); false && err != nil {"
+    },
+    {
+      "name": "accept any schema",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif doc.Schema != \"workflow-pattern-v1\" {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "accept a duplicate node id",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\tif p.nodes[n.ID] {",
+      "new": "\t\tif false && p.nodes[n.ID] {"
+    },
+    {
+      "name": "accept two signal inputs",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif len(signals) != 1 {",
+      "new": "\tif len(signals) == 0 {"
+    },
+    {
+      "name": "accept an unknown signal-input key",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif k := firstUnknownKey(sig.Extra, signalInputKeys); k != \"\" {",
+      "new": "\tif k := firstUnknownKey(sig.Extra, signalInputKeys); false && k != \"\" {"
+    },
+    {
+      "name": "accept an empty source",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif strings.TrimSpace(sig.Source) == \"\" {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "accept a duplicate class id",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\tif _, dup := p.classes[c.ID]; dup {",
+      "new": "\t\tif _, dup := p.classes[c.ID]; false && dup {"
+    },
+    {
+      "name": "accept an unknown class key",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\tif k := firstUnknownKey(c.Extra, signalClassKeys); k != \"\" {",
+      "new": "\t\tif k := firstUnknownKey(c.Extra, signalClassKeys); false && k != \"\" {"
+    },
+    {
+      "name": "accept half an exit pair",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif c.Exit == \"\" && (c.MechanicalExit == \"\" || c.JudgementExit == \"\") {",
+      "new": "\tif c.Exit == \"\" && (c.MechanicalExit == \"\" && c.JudgementExit == \"\") {"
+    },
+    {
+      "name": "accept a class with no exit",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif c.Exit == \"\" && (c.MechanicalExit == \"\" || c.JudgementExit == \"\") {",
+      "new": "\tif c.Exit == \"\" && false {"
+    },
+    {
+      "name": "accept exit beside a half of the pair",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif c.Exit != \"\" && (c.MechanicalExit != \"\" || c.JudgementExit != \"\") {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "accept exit beside judgement-exit",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif c.Exit != \"\" && (c.MechanicalExit != \"\" || c.JudgementExit != \"\") {",
+      "new": "\tif c.Exit != \"\" && c.MechanicalExit != \"\" {"
+    },
+    {
+      "name": "accept an exit naming no node",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\t\tif e != \"\" && !p.nodes[e] {",
+      "new": "\t\t\tif e != \"\" && false {"
+    },
+    {
+      "name": "accept an unknown admission key",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\t\tif k := firstUnknownKey(c.Admission.Extra, signalAdmissionKeys); k != \"\" {",
+      "new": "\t\t\tif k := firstUnknownKey(c.Admission.Extra, signalAdmissionKeys); false && k != \"\" {"
+    },
+    {
+      "name": "drop the compiled trigger floor",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\tdefault:\n\t\t\treturn signalRefused(SignalReasonAdmissionFloor, \"signal class %q admits trigger",
+      "new": "\t\tcase \"never\":\n\t\t\treturn signalRefused(SignalReasonAdmissionFloor, \"signal class %q admits trigger"
+    },
+    {
+      "name": "drop the compiled push-refs floor",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif push && (len(a.PushRefs) != 1 || a.PushRefs[0] != signalMainRef) {",
+      "new": "\tif push && false {"
+    },
+    {
+      "name": "admit a declared class the signal input does not list",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif !ok || !sgContains(p.inputClasses, r.Class) {",
+      "new": "\tif !ok {"
+    },
+    {
+      "name": "admit a class with no admission",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif !c.hasAdmission {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "skip the trigger check",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif !sgContains(c.triggers, r.Origin.Trigger) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "skip the ref check",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif r.Origin.Trigger == \"push\" && !sgContains(c.pushRefs, r.Origin.Ref) {",
+      "new": "\tif false && !sgContains(c.pushRefs, r.Origin.Ref) {"
+    },
+    {
+      "name": "match a push ref by branch name, not bytes",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "!sgContains(c.pushRefs, r.Origin.Ref) {",
+      "new": "!sgContains(c.pushRefs, \"refs/heads/\"+strings.TrimPrefix(r.Origin.Ref, \"refs/heads/\")) {"
+    },
+    {
+      "name": "read the culprit class loosely",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\tif r.CulpritClass == \"mechanical\" {",
+      "new": "\t\tif strings.EqualFold(strings.TrimSpace(r.CulpritClass), \"mechanical\") {"
+    },
+    {
+      "name": "default an absent culprit class to mechanical",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\tv.Exit = c.judgementExit\n\t\tif r.CulpritClass == \"mechanical\" {",
+      "new": "\t\tv.Exit = c.judgementExit\n\t\tif r.CulpritClass != \"judgement\" {"
+    },
+    {
+      "name": "ignore a single named exit",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif v.Exit == \"\" {",
+      "new": "\tif true {"
+    },
+    {
+      "name": "skip the route check",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif !p.onRoute(v.Exit, r.Node) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "drop the nodes past the exit",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif reach(p.succ, exit)[node] {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "widen the route to a union",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\treturn reach(p.succ, p.inputNode)[node] && reach(p.pred, exit)[node]",
+      "new": "\treturn reach(p.succ, p.inputNode)[node] || reach(p.pred, exit)[node]"
+    },
+    {
+      "name": "put an undeclared node on the route",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif !p.nodes[node] {\n\t\treturn false",
+      "new": "\tif false {\n\t\treturn false"
+    },
+    {
+      "name": "drop the visited set (a cycle does not terminate)",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\t\tif !seen[m] {",
+      "new": "\t\t\tif true {"
+    },
+    {
+      "name": "count a liveness result for another source",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tcase r.Liveness.Source != p.source:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "read dead as could-not-check",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tcase r.Liveness.State == \"dead\":",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "continue on any liveness state",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tcase r.Liveness.State != \"live\":",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "map a refused load to a hold",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\t\tif ExitCodeOf(err) == ExitRefused {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "map a refuse verdict to a hold exit",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tcase SignalRefuse:\n\t\treturn Refused(msg)",
+      "new": "\tcase SignalRefuse:\n\t\treturn Unverifiable(msg, nil)"
+    },
+    {
+      "name": "map a hold verdict to exit 0",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tdefault:\n\t\treturn Unverifiable(msg, nil)\n\t}\n}",
+      "new": "\tdefault:\n\t\treturn nil\n\t}\n}"
+    },
+    {
+      "name": "check the name before the digest",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif !validSignalDigest(expectedSHA256) {\n\t\treturn v.with(",
+      "new": "\tif false {\n\t\treturn v.with("
+    },
+    {
+      "name": "accept a path separator in the name",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif name == \"\" || strings.ContainsAny(name, `/\\`) || strings.ContainsRune(name, filepath.Separator) {",
+      "new": "\tif name == \"\" {"
+    },
+    {
+      "name": "accept a pattern: mismatch",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif p.pattern != name {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "CLI: run with a required flag missing",
+      "file": "cmd/deskdispatch/cli.go",
+      "old": "\t\t\t\tif v.Source(k) != cli.Flag {",
+      "new": "\t\t\t\tif false {"
+    },
+    {
+      "name": "CLI: exit 0 whatever the verdict",
+      "file": "cmd/deskdispatch/cli.go",
+      "old": "\treturn v.Err()\n}",
+      "new": "\treturn nil\n}"
+    },
+    {
+      "name": "CLI: ignore a failed verdict write",
+      "file": "cmd/deskdispatch/cli.go",
+      "old": "\tif err != nil {\n\t\t// A caller that cannot read the record holds, even on an admit.",
+      "new": "\tif false {\n\t\t// A caller that cannot read the record holds, even on an admit."
+    },
+    {
+      "name": "CLI: help and version exit 0 in gate mode",
+      "file": "cmd/deskdispatch/cli.go",
+      "old": "\tif mode == \"--signal-gate\" && code == 0 && !evaluated {",
+      "new": "\tif mode == \"--signal-gate\" && code == 0 && !evaluated && false {"
+    },
+    {
+      "name": "CLI: count a help request as an evaluation",
+      "file": "cmd/deskdispatch/cli.go",
+      "old": "\tevaluated := false\n",
+      "new": "\tevaluated := true\n"
+    },
+    {
+      "name": "CLI: make every mode's help exit nonzero",
+      "file": "cmd/deskdispatch/cli.go",
+      "old": "\tif mode == \"--signal-gate\" && code == 0 && !evaluated {",
+      "new": "\tif code == 0 && !evaluated {"
+    }
+  ]
+}
