@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
@@ -99,6 +98,12 @@ func transitionLinks(run string) ([]transitionLink, string) {
 // output order; both forms use the same first-parent range and error behavior.
 func transitionFirstParents(dir, predecessor string) ([]byte, error) {
 	return historyGit(dir, "rev-list", "--first-parent", "--reverse", "HEAD", "^"+predecessor).Output()
+}
+
+// transitionParents reads the parents of an amending or re-baselining commit.
+// It is the one native seam caller both acceptance routes share.
+func transitionParents(dir, rev string) ([]string, error) {
+	return provenanceParents(dir, rev)
 }
 
 // transitionBriefBytes owns the raw version-source read for both record forms.
@@ -296,7 +301,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if !found {
 		return fail("amendment is not after delivery on the observed first-parent chain")
 	}
-	pp, e := provenanceParents(dir, amendment)
+	pp, e := transitionParents(dir, amendment)
 	if e != nil || (len(pp) != 1 && len(pp) != 2) {
 		return fail("amendment must have one or two parents")
 	}
@@ -541,43 +546,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	} else {
 		// The ruling's body itself binds every immutable coordinate and changed row.
 		// A bot relay or a general APPROVED review cannot satisfy this exact act.
-		rootRaw, e := provenanceRepoTop(dir)
-		if e != nil {
-			return fail("cannot resolve repository")
-		}
-		// Git returns an absolute worktree root, while callers may supply a
-		// relative brief path (notably --root .). Compare physical absolute paths
-		// on both sides so aliases cannot change the ruling's repository coordinate.
-		root, e := filepath.EvalSymlinks(strings.TrimSpace(string(rootRaw)))
-		if e != nil {
-			return fail("cannot resolve canonical repository path")
-		}
-		canonicalPath, e := filepath.EvalSymlinks(path)
-		if e != nil {
-			return fail("cannot resolve canonical brief path")
-		}
-		rel, e := filepath.Rel(root, canonicalPath)
-		if e != nil || !filepath.IsLocal(rel) {
-			return fail("cannot resolve brief path")
-		}
-		rel = filepath.ToSlash(rel)
-		// Command-priority config could replace even a snapshot's explicit reset.
-		// It is outside the snapshot profile and cannot supply approval authority.
-		if gitcore.OriginConfigInjected() {
-			return fail("could-not-check repository authority: injected Git configuration is unsupported")
-		}
-		// The owner's error names a fixed unavailability class, never a URL,
-		// credential or path, so it is reported verbatim.
-		origin, err := gitcore.OriginAuthority(root)
-		if err != nil {
-			return fail("could-not-check repository authority: " + err.Error())
-		}
-		if remoteHost(origin) != "github.com" {
-			return fail("could-not-check repository authority: approval requires a github.com origin")
-		}
-		repo := originOwnerRepo(strings.TrimSpace(origin))
-		if repo == "" {
-			return fail("cannot bind approval to the repository origin")
+		repo, rel, why := approvalAuthority(path)
+		if why != "" {
+			return fail(why)
 		}
 		// Under a version-2 binding the approval repository is binding.Repo,
 		// and an origin that names another repository refuses here, before
