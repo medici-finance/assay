@@ -186,6 +186,10 @@ func TestAdoptHistory(t *testing.T) {
 	if _, err := coordinatorHistory(root); err == nil {
 		t.Fatal("ordinary fixture supplied production history")
 	}
+	// Scripted history: each case binds its own coordinates, forge and record,
+	// and its cleanups restore them.
+	t.Run("complete", testAdoptHistoryComplete)
+	t.Run("forged", testAdoptHistoryForged)
 }
 
 func adoptForge(a adoptRecord, d adoptDefinition) map[string]fakeResp {
@@ -411,6 +415,9 @@ func TestAdoptReaders(t *testing.T) {
 			t.Fatal("credited without authority")
 		}
 	}
+	// A complete and a forged run on scripted history, through every reader.
+	t.Run("complete", testAdoptReadersComplete)
+	t.Run("forged row 10", testAdoptReadersForged)
 }
 
 // regression: #9108

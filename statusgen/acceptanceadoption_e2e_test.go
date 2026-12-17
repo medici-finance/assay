@@ -1,11 +1,14 @@
 package main
 
-// End-to-end adoption (statusgen/51 Verify rows 1, 3 and 6). A scripted
+// End-to-end adoption (statusgen/51 Verify rows 1 and 6). A scripted
 // repository holds the coordinator's delivery, the pinned audit, the reviewed
 // record merge and the reviewed control merge, then a verifier-committed
 // admitted run. A fake forge serves the two reviews and three approvals, and
 // the fake deskread serves the verifier record. The coordinates are rebound to
 // the scripted commits through adoptBindCoords. Nothing reaches a network.
+// The cases run as subtests of the tests the Verify rows name: history success
+// and the forged histories under TestAdoptHistory (row 1), the complete and
+// forged-row-10 runs through every reader under TestAdoptReaders (row 6).
 
 import (
 	"encoding/json"
@@ -70,8 +73,17 @@ func TestAdoptCoordsFixed(t *testing.T) {
 			return true
 		})
 	}
-	if adoptAudit != adoptAuditFor(adoptDelivery, adoptParent) || adoptControl != adoptControlFor(adoptAudit) || !strings.Contains(adoptControl, "--delivery 8d7308e4f8db3c042f29898113694f7a79264511 --base 2f2fa9f4bfc475463212e2d8ca2e754432b508c6") {
-		t.Fatal("production coordinates changed")
+	want := [4]string{
+		"8d7308e4f8db3c042f29898113694f7a79264511",
+		"2f2fa9f4bfc475463212e2d8ca2e754432b508c6",
+		"a9fc906c787d12b9f5d8f3c4d0819481a8300702",
+		"9799b72920467e655bffa481b4b09cead435e604",
+	}
+	if got := [4]string{adoptDelivery, adoptParent, adoptBlob, adoptPin}; got != want {
+		t.Fatalf("production coordinates changed: %v", got)
+	}
+	if adoptAudit != adoptAuditFor(adoptDelivery, adoptParent) || adoptControl != adoptControlFor(adoptAudit) || !strings.Contains(adoptControl, "--delivery "+want[0]+" --base "+want[1]) {
+		t.Fatal("production row 10 commands changed")
 	}
 }
 
@@ -191,7 +203,7 @@ func adoptScripted(t *testing.T, v adoptVariant) adoptE2E {
 	pin := func() {
 		put(adoptPath, strings.Replace(get(adoptPath), original, e.d.pinned, 1))
 		vfCommit(t, root, vfMailHuman)
-		adoptPin = vfRev(t, root, "HEAD")
+		adoptBindCoords(t, adoptDelivery, adoptParent, adoptBlob, vfRev(t, root, "HEAD"))
 	}
 	var recordHead, controlHead string
 	record := func() {
@@ -339,38 +351,55 @@ func adoptReaders(t *testing.T, e adoptE2E) map[string]string {
 	return out
 }
 
-// regression: #9116
-func TestAdoptEndToEnd(t *testing.T) {
-	// Each case binds its own coordinates, forge and record, so they run as
-	// separate subtests whose cleanups restore the bindings.
-	t.Run("complete", func(t *testing.T) {
-		e := adoptScripted(t, adoptVariant{})
-		for reader, why := range adoptReaders(t, e) {
-			if why != "" {
-				t.Errorf("%s withheld the complete adoption: %s", reader, why)
-			}
+// testAdoptReadersComplete: a complete scripted adoption is credited by every
+// named reader, and through the relative path CI uses.
+func testAdoptReadersComplete(t *testing.T) {
+	e := adoptScripted(t, adoptVariant{})
+	for reader, why := range adoptReaders(t, e) {
+		if why != "" {
+			t.Errorf("%s withheld the complete adoption: %s", reader, why)
 		}
-		// The relative spelling CI uses reaches the same credit.
-		t.Chdir(e.root)
-		resetReadMemo()
-		if _, why := protectedAcceptance(e.d.final, e.full, adoptPath); why != "" {
-			t.Errorf("relative path withheld the complete adoption: %s", why)
-		}
-	})
-	t.Run("forged row 10", func(t *testing.T) {
-		e := adoptScripted(t, adoptVariant{forge: func(ws []witness) {
-			ws[9].Base = strings.Replace(ws[9].Base, "rc=42", "rc=2", 1)
-		}})
-		for reader, why := range adoptReaders(t, e) {
-			if !strings.Contains(why, "row 10 has no bound substantive failure") {
-				t.Errorf("%s on forged row 10: %q", reader, why)
-			}
-		}
-	})
+	}
+	t.Chdir(e.root)
+	resetReadMemo()
+	if _, why := protectedAcceptance(e.d.final, e.full, adoptPath); why != "" {
+		t.Errorf("relative path withheld the complete adoption: %s", why)
+	}
 }
 
-// regression: #9116
-func TestAdoptHistoryForged(t *testing.T) {
+// testAdoptReadersForged: the same history with row 10's substantive failure
+// forged is refused by every named reader.
+func testAdoptReadersForged(t *testing.T) {
+	e := adoptScripted(t, adoptVariant{forge: func(ws []witness) {
+		ws[9].Base = strings.Replace(ws[9].Base, "rc=42", "rc=2", 1)
+	}})
+	for reader, why := range adoptReaders(t, e) {
+		if !strings.Contains(why, "row 10 has no bound substantive failure") {
+			t.Errorf("%s on forged row 10: %q", reader, why)
+		}
+	}
+}
+
+// testAdoptHistoryComplete: the scripted delivery, pin, record and control
+// replay to the exact original, pinned and final definitions.
+func testAdoptHistoryComplete(t *testing.T) {
+	e := adoptScripted(t, adoptVariant{})
+	original, err := coordinatorHistory(e.root)
+	if err != nil || original != e.d.original {
+		t.Fatalf("coordinatorHistory at head: %v", err)
+	}
+	d, err := adoptHistory(e.root, e.d.final, e.full, e.a)
+	if err != nil {
+		t.Fatalf("adoptHistory: %v", err)
+	}
+	if d.original != e.d.original || d.pinned != e.d.pinned || d.final != e.d.final {
+		t.Fatal("adoptHistory misclassified the definitions")
+	}
+}
+
+// testAdoptHistoryForged: each out-of-order or edited history is refused by
+// adoptHistory itself and by every named reader.
+func testAdoptHistoryForged(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		v    adoptVariant

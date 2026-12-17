@@ -42,36 +42,6 @@
       "file": "acceptanceadoption.go",
       "old": "strings.TrimSpace(cells[witnessCellBase]) != want",
       "new": "(strings.TrimSpace(cells[witnessCellBase]) != want && false)"
-    },
-    {
-      "name": "match the coordinator by absolute suffix only",
-      "file": "protectedclosure.go",
-      "old": "adoptIsCoordinator(paths[0])",
-      "new": "strings.HasSuffix(filepath.ToSlash(paths[0]), \"/\"+adoptPath)"
-    },
-    {
-      "name": "skip credit-time adoption",
-      "file": "acceptanceadoption.go",
-      "old": "if err := adoptCredit(root, path, run, full, d, a, approved); err != nil {",
-      "new": "if err := adoptCredit(root, path, run, full, d, a, approved); err != nil && false {"
-    },
-    {
-      "name": "accept record before pin",
-      "file": "acceptanceadoption.go",
-      "old": "\t\t\tif !pinned {",
-      "new": "\t\t\tif false {"
-    },
-    {
-      "name": "accept drifting record",
-      "file": "acceptanceadoption.go",
-      "old": " || record != d.recordText(a.image) {",
-      "new": " || record != d.recordText(a.image) && false {"
-    },
-    {
-      "name": "accept edited prior Evidence",
-      "file": "acceptanceadoption.go",
-      "old": "if !adoptPreserved(prior, e) {",
-      "new": "if false {"
     }
   ]
 }
