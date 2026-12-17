@@ -112,7 +112,7 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 			}
 			t.Setenv("GIT_CONFIG_GLOBAL", global)
 			const brief = "docs/streams/sample/brief-01-check.md"
-			body := "---\ndeliverable_repo: source\n---\n# Restricted fixture canary\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `if test -f source.txt; then touch " + rowOut("row") + "; else touch " + rowOut("elsewhere") + "; false; fi` | exit 0 |\n\n## Evidence\n\nPrior-evidence-canary.\n"
+			body := "---\nbrief: sample/01\ndeliverable_repo: source\n---\n# Restricted fixture canary\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `if test -f source.txt; then touch " + rowOut("row") + "; else touch " + rowOut("elsewhere") + "; false; fi` | exit 0 |\n\n## Evidence\n\nPrior-evidence-canary.\n"
 			tracking := crossDispatchRepo(t, "example-org/tracking", map[string]string{brief: body, "docs/streams/graph-repos.yaml": "schema: graph-repos-v1\nself: track\nrepos:\n  track:\n    repo: example-org/tracking\n  source:\n    repo: example-org/source\n"})
 			gh := installGHStamp(t)
 			verifierGHFixture(t, gh)
@@ -336,7 +336,7 @@ func TestCrossRepoClaimRootOrigin(t *testing.T) {
 	t.Setenv(deskkit.EnvRepoForges, "example-org/source=github,example-org/tracking=github,example-org/other=github")
 	source := crossDispatchRepo(t, "example-org/source", map[string]string{"source.txt": "deliverable\n"})
 	const brief = "docs/streams/sample/brief-01-check.md"
-	body := "---\ndeliverable_repo: source\n---\n# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `true` | exit 0 |\n"
+	body := "---\nbrief: sample/01\ndeliverable_repo: source\n---\n# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `true` | exit 0 |\n"
 	registry := "schema: graph-repos-v1\nself: track\nrepos:\n  track:\n    repo: example-org/tracking\n  source:\n    repo: example-org/source\n"
 	tracking := crossDispatchRepo(t, "example-org/tracking", map[string]string{brief: body, "docs/streams/graph-repos.yaml": registry})
 	o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "strong", kit: "verifier", item: "sample/01"}

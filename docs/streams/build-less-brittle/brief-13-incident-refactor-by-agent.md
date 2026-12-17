@@ -26,6 +26,9 @@ effort: L
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
+delivery:
+  - {in: "assay#8519", covers: partial, note: "steps 1-5 and 7 only: the incident-refactor runbook, the oracle template's Residue section, the testledger residue, decision-body and reply-author checks, the worker-desk wiring, the two synthetic rehearsal modules and the changelog fragment; step 6 (the two rehearsal dispatches), the runbook's three rehearsal record lines (still pending), Verify rows 4-7 and the Evidence section remain owed"}
+  - {in: "assay#8962", covers: partial, note: "the rehearsal check reads a characterization tag's oracle from the repository root (the #8774 harness fix); step 6, the three rehearsal record lines, Verify rows 4-7 and the Evidence section remain owed"}
 schema: brief-v2
 version: 4
 authored: "2026-09-24 by the build-less-brittle authoring session (read-only; author-brief format; third-pass amendment)"

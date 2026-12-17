@@ -11,6 +11,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "Adds a third-party dependency to the image that runs every admitted witness, which widens the supply chain of the hermetic verification control. D6 requires the risk-summary issue and the admission record before install; the human confirms that record."
 decision-trigger: creation
 decision-issue: 8271
+ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427431622"
 design: DR-verifyrun-pg-lane
 issues: []
 outcome: none

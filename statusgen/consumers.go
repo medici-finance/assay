@@ -409,7 +409,7 @@ func consumersCheck(root string, streams []*Stream) (problems, notices []string)
 			// residue no machine can settle is written for a human to weigh
 			// (F-impl-claims-unproven, recommendation 2).
 			if open && !strings.Contains(bf.Verify, "--consumers") {
-				notice("%s: brief %s carries consumers: but no Verify row runs `statusgen --consumers` — the routing claims are asserted in frontmatter with nothing corroborating them (the bare row `statusgen --consumers --brief %s` also re-runs after the merge, pinned to the delivery its Evidence marker or its single `Brief:` trailer commit names)", path, bf.Brief, bf.Brief)
+				notice("%s: brief %s carries consumers: but no Verify row runs `statusgen --consumers` — the routing claims are asserted in frontmatter with nothing corroborating them (for same-repository post-merge verification use `statusgen --consumers --brief %s --delivery \"$ASSAY_DELIVERY_SHA\" --base \"$ASSAY_DELIVERY_BASE_SHA\"` with verifyrun --fail-first --delivering-commit)", path, bf.Brief, bf.Brief)
 			}
 			for _, raw := range bf.Consumers {
 				e := parseConsumerEntry(raw)
@@ -626,8 +626,7 @@ func consumersRun(root, base, briefFilter string, derive bool) int {
 				return deriveOrRefuse(root, streams, briefFilter, base, bf.Brief+" is not in the diff")
 			}
 			fmt.Fprintf(os.Stderr, "statusgen: --consumers: COULD-NOT-CHECK: %s is not in the diff against %s, so this run carries no evidence about its claims — no entry was corroborated and none was disproved.\n", bf.Brief, base)
-			fmt.Fprintf(os.Stderr, "  To corroborate a MERGED brief, re-run against the diff that made the claims: check out the branch head and pass its own merge-base.\n")
-			fmt.Fprintf(os.Stderr, "  For a merge commit M:  git checkout M^2 && statusgen --consumers --brief %s --base $(git merge-base M^1 M^2)\n", bf.Brief)
+			fmt.Fprintf(os.Stderr, "  To corroborate a MERGED brief, use statusgen --consumers --brief %s --delivery <full-sha> --base <its first parent>.\n", bf.Brief)
 			return 2
 		}
 	}

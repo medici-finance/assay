@@ -23,16 +23,19 @@ const (
 // in inline code or in fenced code renders as no comment, so the latest entry
 // heading between them is live on the page. The run reader strips that span
 // and loses the heading, so rule 3c must stay off and the hold above the
-// heading, inside the run verifyflip credits, still refuses.
+// heading, inside the run verifyflip credits, still refuses. Since
+// statusgen/49 the flip reads a hold only from a Result cell of that run, so
+// the hold above the heading is row 2's Result cell; the prose beside it
+// decides nothing.
 // regression: #4294
 func TestVerifyflipCommentHiddenHeadingRefuses(t *testing.T) {
 	cases := map[string]string{
-		"split run, inline code": vlPart1 + witnessTableFor(vfRow1, vlRow2) + "\n\n" + vlHeldProse +
+		"split run, inline code": vlPart1 + witnessTableFor(vfRow1, vlHeldRow) + "\n\n" + vlHeldProse +
 			"The stub is described at `<!--` in the runbook.\n\n" + vlPart2 + "Closed by `-->`.\n\n" +
 			witnessTableFor(vfRow1) + "\n\n" + vfPass,
-		"split run, fenced code": vlPart1 + witnessTableFor(vfRow1, vlRow2) + "\n\n" + vlHeldProse +
+		"split run, fenced code": vlPart1 + witnessTableFor(vfRow1, vlHeldRow) + "\n\n" + vlHeldProse +
 			"```\n<!--\n```\n\n" + vlPart2 + "```\n-->\n```\n\n" + witnessTableFor(vfRow1) + "\n\n" + vfPass,
-		"verdict-first BLOCKED, inline code": vlBlocked + witnessTableFor(vfRow1, vlRow2) + "\n\n" +
+		"verdict-first BLOCKED, inline code": vlBlocked + witnessTableFor(vfRow1, vlHeldRow) + "\n\n" +
 			vlBlockedBullet + " See `<!--`\n\n" + vlLatest + "Closed by `-->`\n\n" +
 			witnessTableFor(vfRow1) + "\n\n" + vfPass,
 	}
@@ -49,9 +52,11 @@ func TestVerifyflipCommentHiddenHeadingRefuses(t *testing.T) {
 }
 
 // TestVerifyflipLooseHeaderWitnessRefuses: a table above the latest heading
-// whose Date header carries a qualifier is credited by the witness check, so
-// its rows are witnesses the flip counts from before that heading. Rule 3c
-// must stay off, and the hold beside them still refuses.
+// whose Date header carries a qualifier is a witness table the run reader
+// does not date. Since statusgen/49 such a span is not one run (the run
+// boundary, #5429), so the credited run is narrowed to the latest heading:
+// the table above it is outside the run, neither the flip nor rule 3c reads
+// it, and row 2, which the narrowed run does not re-run, still refuses.
 // regression: #4294
 func TestVerifyflipLooseHeaderWitnessRefuses(t *testing.T) {
 	older := strings.ReplaceAll(strings.ReplaceAll(vlUTCTable(vfRow1, vlRow2), vfSHA, vlOldSHA), "2026-08-13", "2026-08-10")
@@ -67,10 +72,14 @@ func TestVerifyflipLooseHeaderWitnessRefuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			o := vlOpts()
 			o.evidence = ev
-			if s := heldScanScope(ev, true); s.latest {
-				t.Errorf("rule 3c is on with a credited witness table above the latest heading")
+			p, err := flipLatestPass(ev)
+			if err != nil {
+				t.Fatalf("flipLatestPass: %v", err)
 			}
-			vfRefuses(t, o, "could-not-check")
+			if strings.Contains(p.Run, "Date (UTC)") {
+				t.Errorf("the credited run reaches the Date (UTC) table above the latest heading")
+			}
+			vfRefuses(t, o, "lack a passing execution witness (row 2: could-not-run)")
 		})
 	}
 }

@@ -46,6 +46,7 @@ func tgContained(t *testing.T) {
 func TestTargetInertPreClaim(t *testing.T) {
 	s := &stub{}
 	home, root := s.install(t)
+	bkSpec(t, root, "example-stream/07")
 	plantScripts(t, root)
 	t.Setenv("DESK_LOOP", "verify-desk")
 	tgOptIn(t, home)
@@ -94,6 +95,7 @@ func TestTargetRefusedPreClaim(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := &stub{}
 			home, root := s.install(t)
+			bkSpec(t, root, "example-stream/07")
 			plantScripts(t, root)
 			t.Setenv("DESK_LOOP", "verify-desk")
 			if c.optIn {
@@ -116,6 +118,7 @@ func TestTargetRefusedPreClaim(t *testing.T) {
 func TestTargetHeadNotFetched(t *testing.T) {
 	s := &stub{}
 	home, root := s.install(t)
+	bkSpec(t, root, "example-stream/07")
 	plantScripts(t, root)
 	t.Setenv("DESK_LOOP", "verify-desk")
 	tgOptIn(t, home)
@@ -137,6 +140,7 @@ func TestTargetCutsAtHead(t *testing.T) {
 	tgContained(t)
 	s := &stub{}
 	home, root := s.install(t)
+	bkSpec(t, root, "example-stream/07")
 	plantScripts(t, root)
 	t.Setenv("DESK_LOOP", "verify-desk")
 	tgOptIn(t, home)

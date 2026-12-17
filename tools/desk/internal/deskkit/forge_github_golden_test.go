@@ -564,7 +564,8 @@ func TestForgeGithubGolden(t *testing.T) {
 				s.checks = map[string]any{"total_count": 2,
 					"check_runs": []map[string]any{
 						{"id": 41234567890, "name": "go-test", "status": "completed", "conclusion": "success",
-							"started_at": "2026-08-24T00:00:00Z", "completed_at": "2026-08-24T00:05:00Z"},
+							"started_at": "2026-08-24T00:00:00Z", "completed_at": "2026-08-24T00:05:00Z",
+							"app": map[string]any{"slug": "github-actions"}},
 						{"name": "lint", "status": "completed", "conclusion": "success",
 							"started_at": "2026-08-24T00:00:00Z", "completed_at": "2026-08-24T00:04:00Z"},
 					}}
@@ -1250,6 +1251,20 @@ func TestForgeGithubGolden(t *testing.T) {
 					"html_url": "https://example/actions/runs/501"}
 			},
 			run: func(f *GitHubForge) (any, error) { return f.RunStatus(forgeTestRepo, RunRef{ID: "501"}) },
+		},
+		{
+			// regression: #4139
+			// ReadWorkflowRunSubject: the run read for what it ran for; the "@ref" suffix
+			// GitHub appends to a pull_request run's workflow path is removed.
+			name: "workflow_run_subject",
+			setup: func(s *goldenServer) {
+				s.run = map[string]any{"id": 501, "event": "pull_request", "status": "completed",
+					"path":          ".github/workflows/lifecycle-preflight.yml@refs/pull/7/merge",
+					"display_title": "lifecycle-preflight PR #7", "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+			},
+			run: func(f *GitHubForge) (any, error) {
+				return ReadWorkflowRunSubject(f, forgeTestRepo, RunRef{ID: "501"})
+			},
 		},
 		{
 			name: "run_status_waiting",

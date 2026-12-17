@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 const stateAuthorAdded = "author-added"
@@ -251,8 +253,15 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		// remains owed. Output assertions retain the ordinary witness contract:
 		// the committed verifier record and its output hash need independent review.
 		if len(cells) > 0 && witnessStateOf(latest) == statePass {
+			spec := parseExpect(row.Expect)
+			if spec.invalid {
+				return refuse("original row " + row.ID + " names a number too large to read (an exit code or a count floor), so the row cannot be decided and a pass witness cannot be credited")
+			}
+			if spec.exitUndecided() {
+				return refuse("original row " + row.ID + " names its exit only in prose, so its owed exit is undecided and a pass witness cannot be credited")
+			}
 			exit := witnessResultRe.FindStringSubmatch(cells[witnessCellResult])
-			if len(exit) != 2 || exit[1] != fmt.Sprint(parseExpect(row.Expect).exitCode) {
+			if len(exit) != 2 || exit[1] != fmt.Sprint(spec.exitCode) {
 				return refuse("original row " + row.ID + " witness exit contradicts the original Expect")
 			}
 		}
@@ -398,8 +407,21 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 
 // The lint shares exactly the same original-row audit as the closure verbs.
 // This also refuses malformed or forged markers in a newly asserted closure.
+// It is the unscoped form: every refusal is a PROBLEM.
 func protectedClosureProblems(streams []*Stream) []string {
-	var problems []string
+	problems, _ := protectedClosureScoped(streams, nil)
+	return problems
+}
+
+// scopedClosureProblems is run()'s form. It is protectedClosureProblems except on
+// a fork pull_request run, where the unbound-verifier could-not-check on a brief
+// the pull request's diff does not touch is a NOTICE (protectedforkscope.go).
+// Every other run, and every other refusal, is judged exactly as the unscoped form.
+func scopedClosureProblems(root string, streams []*Stream) (problems, notices []string) {
+	return protectedClosureScoped(streams, newForkProvenanceScope(root, streams))
+}
+
+func protectedClosureScoped(streams []*Stream, scope *forkProvenanceScope) (problems, notices []string) {
 	for _, s := range streams {
 		for _, b := range s.Briefs {
 			if b.Status != "verified" && b.Status != "done" {
@@ -411,6 +433,10 @@ func protectedClosureProblems(streams []*Stream) []string {
 			}
 			findings, refusal := closureWitnesses(art.Verify, art.Evidence, art.Path)
 			if refusal != "" {
+				if scope.untouchedUnbound(s, b, refusal) {
+					notices = append(notices, s.Name+"/"+b.Num+": "+refusal+forkScopeNoticeSuffix)
+					continue
+				}
 				problems = append(problems, s.Name+"/"+b.Num+": "+refusal)
 				continue
 			}
@@ -421,31 +447,40 @@ func protectedClosureProblems(streams []*Stream) []string {
 			}
 		}
 	}
-	return problems
+	return problems, append(notices, scope.notes()...)
 }
 
 // acceptanceChanges describes the exact approved columns from authenticated
 // snapshots. It is output only: neither descriptors nor witnesses can supply it.
 func acceptanceChanges(original, effective string, revisions map[string]string) string {
-	old := map[string]verifyRow{}
-	for _, row := range briefVerifyRows(original) {
+	// The execution projection drops Env. Compare compiled cells directly
+	// so separate links on the same row yield one net receipt.
+	old := map[string]briefdoc.VerificationRow{}
+	for _, row := range briefdoc.CompileVerification(original) {
 		old[row.ID] = row
 	}
 	var changes []string
-	for _, row := range briefVerifyRows(effective) {
+	for _, row := range briefdoc.CompileVerification(effective) {
 		if revisions[row.ID] == "" {
 			continue
 		}
-		column := "Command"
-		if row.Expect != old[row.ID].Expect {
-			column = "Expect"
-			if row.CommandCell != old[row.ID].CommandCell {
-				column = "Command+Expect"
-			}
-		} else if row.CommandCell == old[row.ID].CommandCell {
-			continue
+		before := old[row.ID]
+		var columns []string
+		if row.ClassCell != before.ClassCell {
+			columns = append(columns, "Class")
 		}
-		changes = append(changes, row.ID+"="+column)
+		if row.CommandCell != before.CommandCell {
+			columns = append(columns, "Command")
+		}
+		if row.Expect != before.Expect {
+			columns = append(columns, "Expect")
+		}
+		if row.EnvCell != before.EnvCell {
+			columns = append(columns, "Env")
+		}
+		if len(columns) > 0 {
+			changes = append(changes, row.ID+"="+strings.Join(columns, "+"))
+		}
 	}
 	return strings.Join(changes, ",")
 }
