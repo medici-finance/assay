@@ -224,7 +224,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | windows-port | 03 [exec:strong] | implemented | 3300 | 4 | 31d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | milestone-support | 09 [exec:strong] | implemented | 3220 | 4 | 22d | driver | close the sign-off card | — | — |
 | desk-containers | 35 [exec:strong] | implemented | 3060 | 4 | 6d | driver | human action, cite medici-finance/assay#6615 | — | — |
-| desk-containers | 27 | implemented | 3000 | 4 | 18h | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#9113 | — | — |
+| desk-containers | 27 | implemented | 3000 | 4 | 19h | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#9113 | — | — |
 | desktools-v2 | 60 [exec:strong] | implemented | 2800 | 3 | 31d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | forge-neutral | 09 [exec:strong] | implemented | 2800 | 1 | 31d | driver | resolve the recorded blocker before sign-off: hold (check-definition), cite medici-finance/assay#1281 | — | — |
 | forge-neutral | 13 [exec:strong] | implemented | 2800 | 1 | 31d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#1800 | — | — |
@@ -329,7 +329,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | statusgen | 26 [exec:strong] | implemented | 1300 | 0 | 31d | worker | fix, cite medici-finance/assay#4560 | — | — |
 | statusgen | 40 [exec:strong] | implemented | 1300 | 0 | 31d | worker | fix, cite medici-finance/assay#2715 | — | — |
 | desk-tools | 68 [exec:strong] | implemented | 1230 | 0 | 23d | worker | fix, cite medici-finance/assay#7568 | — | — |
-| desk-tools | 33 [exec:strong] | implemented | 1210 | 0 | 21d | worker | fix, cite medici-finance/assay#1927 | — | — |
+| desk-tools | 33 [exec:strong] | implemented | 1210 | 0 | 22d | worker | fix, cite medici-finance/assay#1927 | — | — |
 | desk-containers | 41 [exec:strong] | implemented | 1130 | 0 | 13d | worker | fix, cite medici-finance/assay#8389 | — | — |
 | statusgen | 46 [exec:strong] | implemented | 1040 | 0 | 4d | worker | fix, cite medici-finance/assay#8825 | — | — |
 
@@ -349,7 +349,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 42 [exec:strong] | implemented | 10800 | 19 | 31d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
 | cellctl-windows | 00 [exec:strong] | implemented | 5800 | 7 | 31d | operator | `$log = New-TemporaryFile; go test ./internal/celllaunch -run '^TestLaunchSpecRoundTrip$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestLaunchSpecRoundTrip ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | — | — |
 | statusgen | 44 [exec:strong] | implemented | 3790 | 5 | 29d | operator | environment blocker, cite medici-finance/assay#7662 | — | — |
-| review-profiles | 01 [exec:strong] | implemented | 3510 | 5 | 41h | operator | environment blocker, cite medici-finance/assay#4322 | — | — |
+| review-profiles | 01 [exec:strong] | implemented | 3510 | 5 | 42h | operator | environment blocker, cite medici-finance/assay#4322 | — | — |
 | build-less-brittle | 14 [exec:strong] | verified | 3300 | 0 | 31d | operator | environment blocker, cite medici-finance/assay#7292 | 2026-10-26 assay-verifier-app[bot] @ e07782de22a5 (forge-identity) | — |
 | iso-9001 | 03 [exec:strong] | verified | 3300 | 4 | 31d | operator | environment blocker, cite medici-finance/assay#7662 | 2026-10-19 assay-verifier-app[bot] @ 810a5edf064b (claude-opus-5-5) | — |
 | derived-board | 10 [exec:strong] | implemented | 2300 | 0 | 31d | operator | environment blocker, cite medici-finance/assay#4700 | — | — |
@@ -456,7 +456,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 53 [exec:strong] | implemented | 1060 | 0 | 6d | verify-desk | dispatch one judge | — | — |
 | desktools-v2 | 83 [exec:strong] | implemented | 1020 | 0 | 2d | verify-desk | triage, then re-bucket | — | — |
 | statusgen | 49 [exec:strong] | implemented | 1010 | 0 | 39h | verify-desk | triage, then re-bucket | — | — |
-| statusgen | 51 [exec:strong] | implemented | 1010 | 0 | — | verify-desk | triage, then re-bucket | — | — |
+| statusgen | 51 [exec:strong] | implemented | 1000 | 0 | <1h | verify-desk | triage, then re-bucket | — | — |
 
 ### Could-not-check (3)
 
