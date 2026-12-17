@@ -16,6 +16,7 @@ import (
 // equal the words absentLex returned. A byte the lexer reads one way and bash
 // another, in any position, fails here; the planted-syntax test only shows the
 // refused bytes are refused.
+// regression: F-lex-test-argv-limit
 func TestFFAbsentLexMatchesBash(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -61,8 +62,14 @@ mktemp() { _l mktemp; printf '%s\n' "$D/m"; }
 		}
 		script.WriteString("printf 'CASE\\x1e' >&3; ( eval \"$(<" + strconv.Quote(f) + ")\" ) 2>/dev/null\n")
 	}
+	// The script goes to bash as a file, never as one argv string: Linux caps
+	// a single argument at 128 KiB (MAX_ARG_STRLEN) and this script is larger.
+	scriptf := filepath.Join(dir, "script.bash")
+	if err := os.WriteFile(scriptf, []byte(script.String()+"exec 3>&-\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	logf := filepath.Join(dir, "log")
-	cmd := exec.Command(bash, "--norc", "--noprofile", "-c", script.String()+"exec 3>&-\n")
+	cmd := exec.Command(bash, "--norc", "--noprofile", scriptf)
 	cmd.Env = []string{"PATH=/nonexistent"}
 	cmd.Dir = dir
 	lf, err := os.Create(logf)
