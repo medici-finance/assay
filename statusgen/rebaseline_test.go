@@ -388,3 +388,57 @@ func TestRebaselineNoReturn(t *testing.T) {
 		})
 	}
 }
+
+// rbGuardBase lands line in the brief's Evidence (a descriptor pull request
+// leaves the Verify section unchanged), then an unlinked edit of row 2 on
+// main, and points the Verify-edit guard at that base.
+func rbGuardBase(t *testing.T, f *rbFixture, line string) string {
+	t.Helper()
+	raw, err := os.ReadFile(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(string(raw), "Historical result retained.\n", "Historical result retained.\n\n"+line+"\n", 1)
+	f.write(t, body)
+	vfCommit(t, f.root, vfMailVerifier)
+	f.write(t, strings.Replace(body, "| 2 | `true && true` |", "| 2 | `true || true` |", 1))
+	vfCommit(t, f.root, vfMailHuman)
+	vePR(t, vfRev(t, f.root, "HEAD"), "")
+	return body
+}
+
+// rbGuardHead commits body as the pull request's head.
+func rbGuardHead(t *testing.T, f *rbFixture, body string) {
+	t.Helper()
+	f.write(t, body)
+	vfCommit(t, f.root, vfMailWorker)
+}
+
+// regression: #8881
+func TestRebaselineGuardWalk(t *testing.T) {
+	const rebased, delivered = "| 2 | `true && true` |", "| 2 | `true` |"
+	for _, merge := range []bool{false, true} {
+		t.Run(fmt.Sprint("merge=", merge), func(t *testing.T) {
+			f := rbFixtureAt(t, merge)
+			body := rbGuardBase(t, f, f.descriptor)
+			rbGuardHead(t, f, strings.Replace(body, rebased, delivered, 1))
+			if got := verifyEditGuardProblems(f.root); len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
+				t.Fatalf("a return to the pre-re-baseline table must be refused, got %q", got)
+			}
+			rbGuardHead(t, f, body)
+			if got := verifyEditGuardProblems(f.root); len(got) != 0 {
+				t.Fatalf("a return to the re-baselined table must pass, got %q", got)
+			}
+		})
+	}
+	t.Run("off-history", func(t *testing.T) {
+		f := rbFixtureAt(t, false)
+		body := rbGuardBase(t, f, strings.Replace(f.descriptor, "commit="+f.rebase, "commit="+strings.Repeat("deadbeef", 5), 1))
+		for _, table := range []string{rebased, delivered} {
+			rbGuardHead(t, f, strings.Replace(body, rebased, table, 1))
+			if got := verifyEditGuardProblems(f.root); len(got) != 1 {
+				t.Fatalf("a Re-Baseline line off the first-parent history must fail closed (%s), got %q", table, got)
+			}
+		}
+	})
+}

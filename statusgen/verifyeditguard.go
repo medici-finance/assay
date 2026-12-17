@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -405,7 +406,9 @@ func verifyEditAccepted(history []verifyEditState) []verifyEditState {
 // it. The board is read where rowStatus reads it, not beside the brief, so a
 // brief under done/ or archived alone keeps its round trip (F5); for such a
 // brief the anchor moves forward to its archive move, which the guard only
-// passes byte-identical. One listing per directory and first-parent commit
+// passes byte-identical. When the brief at base carries a Re-Baseline line
+// (#8881) the anchor moves forward to the re-baselining commit
+// (rebaselineHistoryStart). One listing per directory and first-parent commit
 // and one batch per blob set; the walk runs only for a delivered section the
 // pull request changes undeclared.
 func (v verifyEditRepo) history(base, stream, num, rel string) ([]verifyEditState, error) {
@@ -481,6 +484,24 @@ func (v verifyEditRepo) history(base, stream, num, rel string) ([]verifyEditStat
 			delivery++ // an archived brief anchors on its archive move
 		}
 	}
+	// A re-baselined delivery (#8881) starts the walk at its re-baselining
+	// commit, so the table before the re-baseline is no longer accepted. The
+	// descriptor is read from the brief at base; a malformed line, or a
+	// commit off the first-parent history after the delivery, fails closed.
+	var atBase []byte
+	if b := at[len(fps)-1].brief; b != "" {
+		got, ok := v.r.CatObjects([]string{b})
+		o, found := got[b]
+		if !ok || !found {
+			return nil, fmt.Errorf("%s could not be read at %s", rel, shortSHA(base))
+		}
+		atBase = o.Content
+	}
+	start, why := rebaselineHistoryStart(fps, delivery, atBase)
+	if why != "" {
+		return nil, errors.New(why)
+	}
+	delivery = start
 	if at[delivery].brief == "" {
 		return nil, fmt.Errorf("%s is absent at the delivery %s", rel, shortSHA(fps[delivery]))
 	}

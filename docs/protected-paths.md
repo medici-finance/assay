@@ -688,11 +688,12 @@ cross-repository acceptance records are admitted, a re-baseline record follows t
 same admission as a transition record and needs no field of its own.
 
 **Verify-edit guard anchor.** After a re-baseline, the accepted table is the table
-at the re-baselining commit or at the last link after it, at the same `version:`. A
-guard that lets a pull request return a delivered brief's table to its accepted
-state starts its first-parent walk at that commit, not at the original delivery:
-`rebaselineHistoryStart` takes the walk, the delivery's index in it and the brief
-at the guard's base, and returns where the walk starts. A pull request that returns
+at the re-baselining commit or at the last link after it, at the same `version:`.
+The pull-request Verify-edit guard, which lets a pull request return a delivered
+brief's table to its accepted state, starts its first-parent walk at that commit,
+not at the original delivery: `rebaselineHistoryStart` takes the walk, the
+delivery's index in it and the brief at the guard's base, and returns where the
+walk starts. A pull request that returns
 the table to its state before the re-baseline therefore finds no accepted state to
 match. A malformed `Re-Baseline:` line, or one naming a commit that is not on the
 first-parent history after the delivery, fails closed. The guard reads coordinates
