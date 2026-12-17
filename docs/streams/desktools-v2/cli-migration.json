@@ -1233,6 +1233,21 @@
       "state": "migrated"
     },
     {
+      "executable": "deskkube",
+      "path": "tools/desk/cmd/deskkube",
+      "kind": "go",
+      "module": "tools/desk",
+      "release": "desk-tools release archive (release.yml cmd/* loop) and Makefile DESK_CMDS",
+      "consumers": [
+        "tools/desk/README.md"
+      ],
+      "parser": "Cobra through tools/desk/internal/cli; generic owner fixture qualification pending",
+      "complexity": "simple",
+      "basis": "1 pass-through root plus 2 verbs (doctor, whoami), 2 command flags; the kubectl argv policy belongs to the package's own tests and mutation spec, shared CLI qualification to this owner",
+      "owner": "desktools-v2/56",
+      "state": "pending"
+    },
+    {
       "executable": "desklabel",
       "path": "tools/desk/cmd/desklabel",
       "kind": "go",
