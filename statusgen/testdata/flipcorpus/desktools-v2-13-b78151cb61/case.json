@@ -1,0 +1,17 @@
+{
+  "brief": "desktools-v2/13",
+  "path": "docs/streams/desktools-v2/brief-13-platform-gates-and-reconciliation.md",
+  "commit": "b78151cb61f117a4fcceb5a8c6f2ede0da9ec826",
+  "sha": "",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#6767",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "VERIFY: BLOCKED, not PASS",
+      "note": "the latest verdict is BLOCKED"
+    }
+  ]
+}

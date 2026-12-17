@@ -1,0 +1,16 @@
+{
+  "brief": "desktools-v2/44",
+  "path": "docs/streams/desktools-v2/brief-44-migrate-the-metrics-and-calibration-verbs-to-cobra-and-viper.md",
+  "commit": "f8ae24166642d31ab42d83bc3bb4108a555f39b2",
+  "sha": "3cc6967ba3da",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "note": "2026-12-03 instance: a desk note saying the flip is held"
+    }
+  ]
+}

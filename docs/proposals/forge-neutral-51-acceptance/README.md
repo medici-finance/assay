@@ -2,6 +2,8 @@
 
 Draft for review. The driver approved preparing this draft on 4 December 2026. The proposal applies to the delivered read-through coordinator and its shared refresh gate port. It grants no implementation, rerun, closure or deployment authority. [Ruling](https://github.com/medici-finance/assay/issues/8340#issuecomment-7417849738)
 
+A [proposed amendment](independent-controls.md) describes how eleven checks could demonstrate sensitivity to faults that the original parent cannot exercise. The current contract remains in force pending a separate decision.
+
 ## History and scope
 
 The delivery merge `8d7308e4f8db3c042f29898113694f7a79264511` brought the coordinator and version 10 of the brief onto main together. Its actual first parent and unique merge base are both `2f2fa9f4bfc475463212e2d8ca2e754432b508c6`. The brief is absent at that base. The delivered brief blob is `a9fc906c787d12b9f5d8f3c4d0819481a8300702`, with 12 Verify rows. The earlier authoring commit on the implementation branch cannot supply a pre-delivery acceptance record. All 12 historical rows remain author-added. [Delivery](https://github.com/medici-finance/assay/pull/5408) · [Verification handoff](https://github.com/medici-finance/assay/issues/8333)

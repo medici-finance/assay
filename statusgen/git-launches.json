@@ -39,9 +39,9 @@
       "owner": "statusgen/backfill.go — readmeAtCommit caller maintainer"
     },
     "s009": {
-      "operation": "exec.Command(\"git\", \"-C\", root, \"log\", \"--reverse\", \"--format=%H %ct\", \"--\", rel)",
+      "operation": "exec.Command(\"git\", append(args, \"--\", rel)...)",
       "why": "Native history selection/rendering remains at this operation: full-history path simplification, first-parent/range walks, blame/-L/-S, date/identity formatting and bounded streams are not the canonical PathHistory/decoded Log contract. TestFlipHistoryParity demonstrates the path-walk difference; TestHeaderReadParity demonstrates decoded timestamp divergence. This does not claim unrelated typed ParentHashes reads are impossible.",
-      "owner": "statusgen/backfill.go — streamReadmeCommits caller maintainer"
+      "owner": "statusgen/backfill.go — gitPathCommits caller maintainer (the README backfill and the milestone first-parent replay)"
     },
     "s010": {
       "operation": "exec.Command(\"git\", \"check-ref-format\", ref)",
@@ -1058,8 +1058,8 @@
       "reason": "s008"
     },
     {
-      "key": "backfill.go::streamReadmeCommits::direct#1",
-      "expression": "exec.Command(\"git\", \"-C\", root, \"log\", \"--reverse\", \"--format=%H %ct\", \"--\", rel)",
+      "key": "backfill.go::gitPathCommits::direct#1",
+      "expression": "exec.Command(\"git\", append(args, \"--\", rel)...)",
       "disposition": "retained",
       "reason": "s009"
     },

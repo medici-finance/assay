@@ -57,15 +57,15 @@
     },
     {
       "name": "rows are not offered the run's row-read socket",
-      "file": "verifyrun.go",
-      "old": "\t\t\t\tplan.env = append(plan.env, rowreadSocketVar+\"=\"+sock)\n",
-      "new": ""
+      "file": "rowforgelane.go",
+      "old": "\t\tenv = append(env, rowreadSocketVar+\"=\"+sock)\n",
+      "new": "\t\t_ = sock\n"
     },
     {
       "name": "the brokered reader keeps the forge token variables",
-      "file": "rowreadbroker.go",
-      "old": "\t\tif admittedRowForgeToken(key) || strings.EqualFold(key, \"CELLCTL_GH_AMBIENT\") {",
-      "new": "\t\tif key == \"\" {"
+      "file": "rowforgelane.go",
+      "old": "\tc := admittedForgeClient()\n\tif c == nil {\n\t\treturn nil, errors.New(\"this process is not an admitted run",
+      "new": "\tc := &ghClient{doer: &http.Client{}, base: githubAPIBase, token: os.Getenv(\"GH_TOKEN\")}\n\tif c == nil {\n\t\treturn nil, errors.New(\"this process is not an admitted run"
     },
     {
       "name": "the broker answers any verb without the closed set",
