@@ -63,6 +63,9 @@ func TestHeldRiskKeepsHolds(t *testing.T) {
 	runHeldLayerCases(t, cases)
 }
 
+// The tail names a row hold in prose. Since statusgen/49 the flip reads a
+// hold only from a Result cell of the credited run, so neither shape refuses
+// (the #4200 class: prose read as a live hold).
 // regression: #4536
 func TestVflipRiskDefinition(t *testing.T) {
 	const def = "RISK-VALUE: DERIVED — Unavailable = \"could-not-check\" @ examples/facts.go:12 — missing and could-not-check cannot release assessment."
@@ -77,9 +80,6 @@ func TestVflipRiskDefinition(t *testing.T) {
 			}
 			code, _, errOut := runVF(t, root, "--dry-run")
 			want := verifyflipExitOK
-			if tail != "" {
-				want = verifyflipExitRefused
-			}
 			if code != want {
 				t.Fatalf("exit=%d want=%d: %s", code, want, errOut)
 			}

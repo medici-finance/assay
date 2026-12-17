@@ -1,0 +1,37 @@
+{
+  "envelope": {
+    "schema": "cellmsg-v1",
+    "id": "legacy-held",
+    "cell": "cell-a",
+    "from": {
+      "cell": "cell-a",
+      "role": "worker-desk",
+      "app": "legacy-app",
+      "session": "legacy-session"
+    },
+    "to": {
+      "cell": "cell-a",
+      "role": "the-desk"
+    },
+    "verb": "status",
+    "class": "routine",
+    "refs": [
+      "brief:legacy"
+    ],
+    "payload": {
+      "note": "legacy fixture"
+    },
+    "sent": "2026-10-13T09:00:00Z",
+    "sig": {
+      "cell": "cell-a",
+      "role": "worker-desk",
+      "msgId": "legacy-held",
+      "nonce": "nonce-legacy-held",
+      "issuedAt": "2026-10-13T09:00:00Z",
+      "expiresAt": "2026-10-13T09:05:00Z",
+      "sig": "bGVnYWN5LXNpZw=="
+    }
+  },
+  "reason": "outbound prose gate: hold-for-human — message held for human review (payload digest sha256:0000)",
+  "heldAt": "2026-10-13T09:00:02Z"
+}

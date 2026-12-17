@@ -85,7 +85,7 @@ func TestHeldLatestNotReadByNonFlipConsumers(t *testing.T) {
 	defer func(on bool) { heldPassRule = on }(heldPassRule)
 	heldPassRule = false
 	ev := chSkippedEvidence(false)
-	if err := flipHeldRefusal("ch/04", "implemented", ev); err != nil {
+	if err := heldRefusal("ch/04", "implemented", ev, true); err != nil {
 		t.Fatalf("fixture drifted: the flip-side read must admit the shape (rule 3c), so this test reads the split: %v", err)
 	}
 	if held, _ := verifyPassHeldContradiction(ev); !held {

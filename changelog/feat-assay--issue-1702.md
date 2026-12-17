@@ -1,4 +1,0 @@
-### Fixed
-- `statusgen verifyrun` reads an Expect of ``output is `N` or more`` as a floor on the output count, the same as ``≥ `N` ``. Before, it read it as the exact line `N` and failed every row whose count was above the floor. The `deskrebaseline` probe mirrors the change. Exact ``output is `N` `` clauses are read as before.
-- Both Expect readers now hold a cell that declares an ``output is `N` or more`` floor and a ``≥ `M` `` floor to the larger of the two. In `statusgen verifyrun`, an exit code or count floor too large to read makes the row could-not-run instead of being dropped, as `deskrebaseline` already did.
-- The human-gate witness reader and the protected-closure audit no longer credit a `pass exit=0` witness for a row whose Expect names a number too large to read (an exit code or a count floor). They now hold it the same way they hold an exit named only in prose.

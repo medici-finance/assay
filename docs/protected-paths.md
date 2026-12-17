@@ -421,8 +421,8 @@ binding's; the container refuses a member whose values differ, and close re-plan
 Source acceptance is refused for a version-2 receipt. Execution with `--acceptance-record`
 and `--in-container` or `--check` still refuses, as does `--fail-first` under
 cross-repository admission. The fenced runner gains no network access.
-Row retirement, class and shell changes, row add/delete/renumber, supplemental amendment
-or promotion, and table-layout migrations other than the `Env`-column addition of an
+Row retirement, shell changes, a class change outside an ordered v2 `Class` link
+(see below), row add/delete/renumber, supplemental amendment or promotion, and table-layout migrations other than the `Env`-column addition of an
 ordered `Env` link remain unsupported. Human closure gates, independent review and release/pin
 requirements remain separate; this mechanism performs none of those actions.
 
@@ -452,7 +452,7 @@ original=<sha>
 link=<k>
 predecessor=<previous amendment; delivery for link 1>
 amendment=<sha>
-rows=<id>:<Command|Expect|Command+Expect|PlainCommand|Env>,...
+rows=<id>:<Command|Expect|Command+Expect|PlainCommand|Env|Class|Class+Expect>,...
 ```
 
 Rows appear in table order with their exact changed-column token. Every changed
@@ -509,6 +509,25 @@ name every env-bound row. An `Env` link earns no
 credit: every original row still needs a fresh witness at or after the final
 amendment. The receipt below names each net Env change as `Env`.
 
+Use `Class` (`rows=<id>:Class`) in a v2 approval for a row whose execution class
+alone changes, for example `check +dereference` to `gate:model +dereference`.
+Use `Class+Expect` when the same row's Expect changes in the same link, for
+example to name the lane that now decides the row. The Command cell, shell, Env
+and every obligation word stay fixed. Obligation words are compared as written,
+so a word the resolver does not know cannot be added or dropped either. The new
+class must be a known row class. A `gate:human` row keeps its class: a human
+decides that row, and a transition does not move that decision. A change to
+`gate:human` is admitted. Every changed class must be named; an unnamed class
+change refuses with "human approval omits a changed Class". The delivered row
+must still carry its complete prior effective definition. A row whose Command or
+Env changes in the same link keeps its existing refusal, so correct those in
+their own links. A v1 approval, including one reused by link 1, and a legacy
+one-line descriptor refuse any class change. The effective table rewrites only
+the named rows' Class cells (and Expect cells for `Class+Expect`). A `Class` link
+earns no credit: the row runs as its new class directs, and every original row
+still needs a fresh witness at or after the final amendment, as for every other
+link. The receipt names the change as `Class` or `Class+Expect`.
+
 Every first-parent Verify or version change from delivery through HEAD must be
 exactly one ordered amendment, with one exception, the byte-identical round trip
 (human ruling on #6599). A span of unlinked first-parent changes that leaves the
@@ -546,7 +565,7 @@ simplification that could omit an acceptance edit.
 The same protected planner produces one effective table, per-row last approved
 amendment revisions, and one net `Acceptance-Changes:` receipt. Each changed row
 appears once in table order, with changed columns joined by `+` in the order
-`Command`, `Expect`, `Env`. For example, `1=Env,2=Command+Env` records a change
+`Class`, `Command`, `Expect`, `Env`. For example, `1=Env,2=Command+Env` records a change
 to row 1's environment and separate changes to row 2's command and environment.
 Combined receipt entries do not authorize combined changes in a single link.
 Columns restored to their original value are omitted. Every original row needs a fresh

@@ -123,6 +123,76 @@ implement this contract; where the two differ, the stricter rule applies. The cl
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code, output line(s) or hash, date, runner). "verified" requires this section filled by someone who did NOT implement. -->
 
+### Non-implementer verifier run — 2026-12-16, assay-verifier-app[bot] @ 265acf69f983 (claude-opus-5-5, tier strong)
+
+Source 265acf69f9833ab5f4b928da149cbdfbf8a604f3, desk tools v1.0.102. This is the first verification of this brief; the delivery is da6eadfed2b4 (first parent 3ae0e959fcf1). The home was detached at the source and clean, and `deskdispatch --check-verifier` admitted it before any row (exit 0, issue 9091, run 0da93a04f958, model claude-opus-5-5, tier strong). `deskpathguard rederive` reports 12 rows, all from-base, 0 author-added, so the delivered table is the acceptance table.
+
+#### Admission bracket (rows 1-4, 9-12)
+
+The check:ci rows 1-4 and 9-12 ran as one admission bracket on darwin arm64. On the host, open-bracket ran at 04:47:58Z with a fresh, empty module cache outside the home (Module-Cache sha256:3c2a7f823efd). The rows then ran in a `--network none --read-only` container started by digest from the pinned verify-runner v1.0.102 image (index sha256:76763eba8174), as the host user, with the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local, a writable build cache outside the home, GOFLAGS carrying -mod=readonly, -count=1 and -timeout=20m, and a 25m per-row limit. close-bracket appended the Admission-Bracket line at 04:49:28Z, and `statusgen verifyrun --bracket-digest` on the closed witness reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The witness below is the closed file's bytes, unedited.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd statusgen && go run . patterns --lint --root .. ; echo rc=$? \| tail -1` | pass exit=0 sandbox=container-netns | sha256:43965ebaa52e | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredGuardEditIsRefused$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredGuardEditIsRefused '` | pass exit=0 sandbox=container-netns | sha256:9bf4763cf595 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredFixtureMandatory$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredFixtureMandatory '` | pass exit=0 sandbox=container-netns | sha256:b007c34f00c0 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredNoMergeEffect$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredNoMergeEffect '` | pass exit=0 sandbox=container-netns | sha256:9bed39a570c5 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredGateRedAdmission$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredGateRedAdmission '` | pass exit=0 sandbox=container-netns | sha256:abc0e86c6d85 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredRemedySetClosed$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredRemedySetClosed '` | pass exit=0 sandbox=container-netns | sha256:31417da169ba | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredJudgementCarriesDefault$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredJudgementCarriesDefault '` | pass exit=0 sandbox=container-netns | sha256:85257b49ffbf | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredWithheldNeverMechanical$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredWithheldNeverMechanical '` | pass exit=0 sandbox=container-netns | sha256:ff4090915393 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:9ef74242b4736fe75fe315aea6cc8ab7afe78b51a5fd0b4d31b5b65188aedc25
+Container-Image: sha256:76763eba817411284ea7a54d2b773d67753743150ef38a212cc4e6fd1347e88c
+Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
+Verification-Attestation: medici-finance/assay#9091 run=0da93a04f95880dc49bfff1c98e60c03dab2b257fbbe462ecd4cf70d1a2810f7 source=265acf69f9833ab5f4b928da149cbdfbf8a604f3 brief=docs/streams/graph-execution/brief-08-signal-triggered-pattern.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=0da93a04f95880dc49bfff1c98e60c03dab2b257fbbe462ecd4cf70d1a2810f7 source=265acf69f9833ab5f4b928da149cbdfbf8a604f3 tree=sha256:9ef74242b4736fe75fe315aea6cc8ab7afe78b51a5fd0b4d31b5b65188aedc25 witness=sha256:79e8fd3341872855d30715d188c8f5e826d815d68a3af0d7b60a65dc36f93f64 opened=2026-12-16T04:47:58Z closed=2026-12-16T04:49:28Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+#### Host rows (rows 5-8)
+
+Rows 5-8 are host-class (`check`) rows. They ran by hand on the host from the home root, 04:49:42Z to 04:53:43Z, each under bash with the declared verifier Git environment (every GIT_ variable and SSH_ASKPASS removed, GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0) and KUBECONFIG=/dev/null, using the pinned statusgen v1.0.102. Each Output fingerprint is the sha256 of the row's combined output.
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| 5 | `grep -cE -e '^\s+- quarantine$' -e '^\s+- rollback$' -e '^\s+- secondary-auth$' -e '^\s+- stop$' spec/workflow-patterns/signal-triggered-v1.yaml` | count 4 | pass: exit 0, printed 4 (sha256:7de1555df0c2). The contain node's list holds quarantine, rollback, secondary-auth and stop, plus the none-needed outcome, which the row does not count | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
+| 6 | `for r in $(grep -oE 'role: [a-z]+' spec/workflow-patterns/signal-triggered-v1.yaml \| sort -u \| cut -d' ' -f2); do [ "$r" = human ] \&\& continue; grep -q "role: $r" topology.yaml \|\| echo "unknown role $r"; done` | prints nothing | pass: exit 0, printed nothing (sha256:e3b0c44298fc, the empty digest). The pattern's App roles are reviewer and worker; both appear as role entries in the topology apps list | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
+| 7 | `statusgen --root . --consumers --brief assay:assay:graph-execution:08 --base "$(git merge-base HEAD refs/remotes/origin/main)"; echo rc=$? \| tail -1` | rc=0 pre-merge, on the implementing branch (a branch-only check) | could-not-check: the pipeline exited 0 and the gate printed rc=2 (sha256:52b383f06826). On merged main the merge-base of HEAD and origin/main is HEAD itself (265acf69f983), so the diff is empty; the gate reports that this brief is not in that diff and corroborates and disproves nothing. The Expect scopes the row to the implementing branch, so the delivered command cannot produce it post-merge | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
+| 8 | `statusgen --root . --lint; echo rc=$? \| tail -1` | rc=0 | could-not-check: the pipeline exited 0 and the lint printed rc=1 with six problems (sha256:dae5f626df4d). Every one is a protected-table acceptance-transition finding whose human authority can be read only from the forge, on agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16. None names graph-execution/08, and the brief's own lines are notices only. The command carries a trailing echo-rc pipeline, so it falls outside the rule-51 forge lane's exact command class and no forge-corroborated witness can be made for it | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
+Verification-Attestation: medici-finance/assay#9091 run=0da93a04f95880dc49bfff1c98e60c03dab2b257fbbe462ecd4cf70d1a2810f7 source=265acf69f9833ab5f4b928da149cbdfbf8a604f3 brief=docs/streams/graph-execution/brief-08-signal-triggered-pattern.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+#### Supplemental observations (no acceptance credit)
+
+- Row 1 output. The same pinned image, network off, with the home mounted read-only (04:54:16Z to 04:54:20Z), re-ran the row 1 command. It printed the patterns lint summary (3 files scanned, 3 checked clean, 0 failed) followed by rc=0. Those two lines hash to sha256:43965ebaa52e, the exact Output digest the bracket recorded for row 1, so the witnessed row 1 output carries rc=0.
+- Rows 2-4 and 9-12 output. The same supplemental run ran the seven named tests with -v. Each printed its `--- PASS:` line, and the package returned ok. Each test first requires the shipped pattern to lint clean and to be byte-identical to the valid fixture. It then requires every mutated copy to lint checked-failed with a violation carrying the named rule tag: pattern-human-role-not-decision naming "contain" for (a), pattern-containment-set for (a2), pattern-replay-not-mandatory for (b), pattern-effect-exceeds-role naming "propose" and merge for (c), pattern-signal-admission-open naming gate-red for (d) and (d2), pattern-remedy-set-open for (e) (naming the added dependency-bump remedy) and (e2) (naming gate-red), pattern-judgement-no-default naming "judge" for (f), and pattern-culprit-record for (g). This matches each row's Expect.
+- Row 6 can fail. A copy of the pattern with role: reviewer changed to role: reviewr, made outside the home beside a copy of topology.yaml, made the row 6 loop print "unknown role reviewr". The row discriminates, which answers the Review question.
+- Row 7 in delivery mode. `statusgen --root . --consumers --brief assay:assay:graph-execution:08 --delivery da6eadfed2b46b4d8fdffab81be754d729e875e9 --base 3ae0e959fcf1978af84c23ce017f89ad75a9ff15` (the form the gate itself names for a merged brief) exited 0 with "summary: 1 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing" (sha256:4535feca59e2). The corroborated entry is the pattern file, fixed-here. The unchecked entry is the out-of-scope desk-procedure consumer, which is left to the reviewer.
+
+#### Risk-bearing values
+
+Risk metadata is present and every field is "no". The gate is model, the item is not irreversible, and the brief is not risk-classed, so the fail-safe trigger does not fire. Enumerated anyway, over the delivery diff da6eadfed2b4 (the pattern file, ten mutated fixtures plus the valid copy, the patterns test, the two doc paragraphs and the changelog). Line numbers are at 265acf69f983. Every literal is in spec/workflow-patterns/signal-triggered-v1.yaml, the definition is inactive (no runtime reads it), and each one is reversible by an edit.
+
+1. limits = {dedupe: per-culprit, open-ceiling: 3, rate: {count: 2, window: PT1H}, on-exceed: escalate} at lines 41, 46 and 57 (outage, regression, gate-red).
+2. admission = {triggers: [schedule, push], push-refs: [refs/heads/main]} at lines 39, 44 and 48.
+3. refused-paths = [.github/] at lines 40, 45 and 55.
+4. remedies = [gofmt, stray-file-deletion, exact-stale-string-replace] at line 54.
+5. containment = quarantine, rollback, secondary-auth, stop, none-needed at lines 74-78.
+6. Decision defaults: mitigate default = roll-back at line 101, judge default = route-to-owner at line 110.
+
+RISK-VALUE: DERIVED — limits open-ceiling = 3, rate count = 2, window = PT1H @ spec/workflow-patterns/signal-triggered-v1.yaml:41,46,57 — the brief's facts fix these as the gate-red values for outage and regression too, and all three classes carry them as written.
+RISK-VALUE: DERIVED — admission triggers = [schedule, push], push-refs = [refs/heads/main] @ spec/workflow-patterns/signal-triggered-v1.yaml:39,44,48 — the gate-red floor from graph-execution/34. The fully qualified ref keeps a tag named main from matching, and any class needs it because propose declares effects.
+RISK-VALUE: DERIVED — refused-paths = [.github/] @ spec/workflow-patterns/signal-triggered-v1.yaml:40,45,55 — 34's floor, which binds every class once any node is effect-bearing.
+RISK-VALUE: DERIVED — remedies = [gofmt, stray-file-deletion, exact-stale-string-replace] @ spec/workflow-patterns/signal-triggered-v1.yaml:54 — the closed remedy set the gate-red facts name, exactly.
+RISK-VALUE: DERIVED — containment = quarantine, rollback, secondary-auth, stop, none-needed @ spec/workflow-patterns/signal-triggered-v1.yaml:74-78 — the fixed taxonomy plus the recorded none-needed outcome from fact (1); row 5 counts the four steps.
+
+Fail-first: no row carries a live, risk-bearing or end-to-end tag, and every row is from-base, so no row owes a fail-first witness. The +mutation rows load their mutated copies inside the tests.
+
+rows_passed=10 rows_total=12
+
+**VERIFY: BLOCKED** — 10 of 12 rows pass at 265acf69f983: rows 1-4 and 9-12 in the closed container-netns bracket (verdict=match), and rows 5 and 6 on the host. Rows 7 and 8 are could-not-check, and no obligation of this brief was observed failing. Row 7's delivered command is a pre-merge-only consumers check: on merged main its merge-base base gives an empty diff. The delivery-mode form passes as a supplemental probe. Row 8's bare offline repo-wide lint is red only on six forge-only acceptance-transition authority reads on other briefs, and its trailing echo-rc pipeline keeps it outside the rule-51 forge lane. Both rows need a reviewed Verify-row definition repair through a human-approved acceptance transition, the shape graph-execution/34 received for its consumers and lint rows: row 7 to the --delivery da6eadfed2b4 --base 3ae0e959fcf1 form, row 8 to a bare `statusgen --root . --lint`. A fresh admitted run follows. gate: model, risk all no, not irreversible.
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.
 Reviewer question this brief must answer: for every App role the shipped pattern file actually

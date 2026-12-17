@@ -52,12 +52,20 @@ type modGap struct {
 type modRequirement struct{ Path, Version string }
 
 // bakedModuleRoots reads the image's baked-roots manifest. ok is false when
-// the file is absent or names no root.
+// the file is absent or names no root. It is for the image's own manifest
+// only: the home's manifest is read with homeModuleRoots.
 func bakedModuleRoots(path string) (roots []string, ok bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false
 	}
+	roots = parseModuleRoots(raw)
+	return roots, len(roots) > 0
+}
+
+// parseModuleRoots is the module roots a manifest lists, one per line, with
+// blank lines and # comments skipped.
+func parseModuleRoots(raw []byte) (roots []string) {
 	for _, l := range strings.Split(string(raw), "\n") {
 		l = strings.TrimSpace(l)
 		if l == "" || strings.HasPrefix(l, "#") {
@@ -65,7 +73,7 @@ func bakedModuleRoots(path string) (roots []string, ok bool) {
 		}
 		roots = append(roots, filepath.ToSlash(filepath.Clean(l)))
 	}
-	return roots, len(roots) > 0
+	return roots
 }
 
 // moduleCacheDir is the cache rows resolve modules from: GOMODCACHE, else the

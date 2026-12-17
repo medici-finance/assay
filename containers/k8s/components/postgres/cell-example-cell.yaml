@@ -1,0 +1,41 @@
+# One cell: one DatabaseRole and one Database. Copy this file for each cell and replace
+# example-cell (docs/postgres.md, "Add a cell"). The database and role name is cell_ plus the
+# cell name with '-' written as '_', as provision-cell.sh names them on the local server.
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: cell-example-cell
+  namespace: assay-pg
+spec:
+  cluster:
+    name: assay-pg
+  name: cell_example_cell
+  ensure: present
+  # false while the cell is being migrated or recovered; the operator flips it back.
+  login: true
+  superuser: false
+  createdb: false
+  createrole: false
+  replication: false
+  bypassrls: false
+  connectionLimit: 20
+  passwordSecret:
+    name: cell-example-cell-db
+  databaseRoleReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: cell-example-cell
+  namespace: assay-pg
+spec:
+  cluster:
+    name: assay-pg
+  name: cell_example_cell
+  owner: cell_example_cell
+  databaseReclaimPolicy: retain
+  # Every extension of the cell's source database is listed here: migrate-cell.sh refuses one that
+  # is not. plpgsql is installed in every database; add the cell's own after it.
+  extensions:
+    - name: plpgsql
+      ensure: present

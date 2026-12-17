@@ -5608,6 +5608,12 @@ further landings of the same run. A re-run of the same landing does not rewrite 
 opens the draft if none is open. `--flip-verified`, `--remove-superseded` and a verified outcome
 record need the branch that already holds their Evidence and stay refused on `main`.
 
+A `--dry-run` is never refused by this gate. Where a real run would be refused (no `--root`, or
+`--flip-verified` / `--remove-superseded` on `main`), the dry run prints
+`dry-run: a real run would be refused: …` ahead of its plan and previews the landing on the named
+branch. It writes nothing, and the draft route's backstop still refuses any write naming the
+gated branch. Such a dry run is a preview only, not evidence the real landing would pass.
+
 Two more gates, added after three same-day main-red episodes traced to a `deskevidence`
 landing with no pre-commit check that the landed content was clean:
 

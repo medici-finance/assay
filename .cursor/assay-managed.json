@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.103",
+  "version": "1.0.104",
   "files": {
     ".cursor/references/agent-change-evaluation.md": "817a32a4808268b95ca0d51e47093f769bc629a8eaa1e980d4fca67d48474dfe",
     ".cursor/references/claude-code.md": "63cd8043647d68f47d8c51ce214e63ee1f5168fe96db5b177312e15470ee4232",
@@ -17,13 +17,13 @@
     ".cursor/references/milestone-authoring.md": "a115b13658f2ecb4ee995378c5349b8b3f98f61ae788ec2b39e20d4c79dc1cf1",
     ".cursor/references/standing-note.md": "f08c7aa81ecb6b4a73b89e587a273c984dacaa5aa965d4447e21963e90197654",
     ".cursor/references/tick-contract.md": "8b7fcdae2657afa49eb996ba7ab0e7e68c33bf51fbe35df2bb17fa20669736a2",
-    ".cursor/rules/assay.mdc": "9165c2181b54eb8b68294a1551450b2d1c92752373fca5240e3e0bf0ccdcc27f",
+    ".cursor/rules/assay.mdc": "fe75dbc8fb46caa4099a503b0a447c887a51989743b3725cef812dfb98fb6348",
     ".cursor/skills/adopt/SKILL.md": "e741da3638da505916ba67c91d4b9c40c935daf846696439cec2d0a3c4f634bf",
     ".cursor/skills/article-craft/SKILL.md": "bdf878bc649f477478a6d6def8e2d24b9665c907e85cc91daaf96f67541f6346",
     ".cursor/skills/article-craft/references/editorial-calibration.md": "427332c31e29a73f2b10ad50b5f87dab868787eeeac8f625179396c5d7cd193f",
     ".cursor/skills/article-craft/references/genres.md": "ee92e267fed72fdc2d6a1721db4e3be2d803d5bdd3c8d155093751b6dd67fe0c",
     ".cursor/skills/ask-decision/SKILL.md": "d4c001713b3572c310f49a2eb7e5151a7bd148c914a58f15a9c8b6035e305b48",
-    ".cursor/skills/author-brief/SKILL.md": "3a1ac84d5631a82616031875474d4c21a63856a500b59adc9cdec56b08577f08",
+    ".cursor/skills/author-brief/SKILL.md": "2a10788ce3c8c65f8b1b7c2fbfbc1342bb6bb0bd0cb46602823774fd96387aec",
     ".cursor/skills/author-spec/SKILL.md": "cc659dd09459aec976b89bca2516686cf2a2b6690b5bd66e33787a37e61a7662",
     ".cursor/skills/author-spec/references/quality-requirements.md": "b89b1d814fa8737f73273c964cf94a772321e4006161a8e0422f54c1acb2901b",
     ".cursor/skills/author-spec/references/review-prompts.md": "3b75799a47769ad8d469880aaf97b5b69c9e3bfc0ce400e36052b598873a06a6",
@@ -51,9 +51,9 @@
     ".cursor/skills/trace-path-to-live/references/progress.md": "3802a1f2750f6c2141c818c640078ff921c04c0b441adb2ed364836739cf16a4",
     ".cursor/skills/trace-path-to-live/references/report.md": "b7df61b93c53d83c067f6b9efe8f4a0b3e94db7f143dad749ae54ea4eee8c69c",
     ".cursor/skills/upgrade-assay/SKILL.md": "8db8b91be4168d78ef7418d54a8465baa71233b5d56b42193208b00850172d6c",
-    ".cursor/skills/verify-desk/SKILL.md": "c061132ba3fc58cbc705e5ea1e90837629ee2c48913c9d617c8baba19ef8daeb",
+    ".cursor/skills/verify-desk/SKILL.md": "8f6af9a44297cf659cf8aa911e05c18cbf56e348f7799211654f93657d5f78f4",
     ".cursor/skills/worker-desk/SKILL.md": "afa2772f3e1fe471f2ebfdb3aefd8f8fa6f8830329b73a06d69b3efe50fe0c66",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
-  "bindingsSha256": "e7ce3c39689880e4980c393c0a1298ebb6dee78f225f0d6a186f47866c49a431"
+  "bindingsSha256": "241589ca2f21b18f4c396adc0c9989f61ebb89dade94e8affc964fec2727771c"
 }
