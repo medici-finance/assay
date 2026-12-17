@@ -2,7 +2,7 @@ package windowcap
 
 import "testing"
 
-// characterization: windowcap oracle.md
+// characterization: windowcap docs/investigations/2026-12-05-windowcap-oracle.md
 func TestCharCapChangeMidWindow(t *testing.T) {
 	w := New(1)
 	w.Allow()
@@ -15,7 +15,7 @@ func TestCharCapChangeMidWindow(t *testing.T) {
 	}
 }
 
-// characterization: windowcap oracle.md
+// characterization: windowcap docs/investigations/2026-12-05-windowcap-oracle.md
 func TestCharNonPositiveCap(t *testing.T) {
 	for _, limit := range []int{0, -1} {
 		if New(limit).Allow() {

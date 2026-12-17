@@ -49,10 +49,18 @@ the admitted count); a `Cap` of zero or below admits nothing; a `Window` is not 
 concurrent use; the cap is not a security control and guards no trust boundary. Where the brief
 (fact 2) and the ruling disagree, the investigation decided for the ruling (C3, A1).
 
-Revalidation: `git diff --name-only 8b85df8336499179759cc382bab3e782a4d5e59b
-8b85df8336499179759cc382bab3e782a4d5e59b -- <fixture> <dependency-references>` is empty: the
-investigation and this oracle read at the same revision, and the refactor PR's merge-base is
-that revision. No `revalidated:` line is needed.
+Revalidation. The investigation and this oracle read at the same revision, as-of. The refactor
+PR's base is now `main`, and after the merge of `main` into the PR its merge-base is
+`89333ffb35138b74c6b3ead2ff448a1a7c2d2bec`. `git diff --name-only
+8b85df8336499179759cc382bab3e782a4d5e59b 89333ffb35138b74c6b3ead2ff448a1a7c2d2bec -- <fixture>
+<dependency-references>` prints one path, `<fixture>/class-issue.md`: the base side rewrote the
+g1 and g2 `evidence:` lines to state the `Cap` raise that followed the refused attempts (g1:
+"a caller retried a refused write three times, then `Cap` was raised by three; the window then
+admitted three fewer writes than the raised budget allowed for it"; g2: "a refused burst at the
+start of a window, then a raise of `Cap`, left the window exhausted"). The investigation's
+`## What happened` quotes the as-of wording, which these lines supersede.
+
+revalidated: tools/desk/internal/testledger/testdata/rehearsal/complete/class-issue.md @ 89333ffb35138b74c6b3ead2ff448a1a7c2d2bec — re-read the g1 and g2 blocks at that revision. Their kind (`confirmed-defect`), mechanism, `observed-at` dates (2026-10-21, 2026-11-04), state, `source-origin` and `trust-disposition` are unchanged, and g3 is unchanged. The new wording adds the `Cap` raise, which `TestG1RetriedRefusalsFree` and `TestG2RefusedBurstFree` already perform before they count admissions. A2 holds (all three groups postdate the 2026-10-14 ruling). C3 holds (each group is a refused attempt consuming window, which the ruling forbids). The §2 rows, §3's `drop` reason and the regression tests stand unchanged.
 
 ## 2. Failure modes
 
@@ -72,15 +80,16 @@ Source: the owner the brief's `Owner:` line names, `windowcap`. `go -C <fixture>
 lists four exported symbols (`type Window` with the exported field `Cap`, `func New`,
 `func (*Window) Allow`, `func (*Window) Reset`), well under the 40-symbol split bound.
 
-observed: four characterization tests already sit in `<fixture>/windowcap_test.go`, each tagged
-`// characterization: windowcap oracle.md` (the fixture's own tag, left as found). They cover
-`Allow` within and over `Cap`, `Reset`, and the counting of a refused attempt. Two behaviours of
-the surface had no test, and were generated into `<fixture>/windowcap_oracle_test.go`: a `Cap`
-change inside a window, and a `Cap` of zero or below. They carry the same fixture tag,
-`// characterization: windowcap oracle.md`, because the test ledger resolves a tag's oracle
-path against the module it walks (the fixture directory, for `TestResidueFixtures`), and a
-repository-root path does not resolve there; their two `keep` rows are added to the fixture's
-`oracle.md` §3 as well as below. The concurrency fact
+observed: four characterization tests already sit in `<fixture>/windowcap_test.go`, tagged at
+as-of `// characterization: windowcap oracle.md` (the fixture's own oracle). They cover `Allow`
+within and over `Cap`, `Reset`, and the counting of a refused attempt. Two behaviours of the
+surface had no test, and were generated into `<fixture>/windowcap_oracle_test.go`: a `Cap`
+change inside a window, and a `Cap` of zero or below. As `docs/incident-refactor-rehearsal.md`
+§Outputs requires, every characterization test this oracle triages, the case's existing ones
+included, is tagged `// characterization: windowcap docs/investigations/2026-12-05-windowcap-oracle.md`,
+naming this oracle from the repository root. `TestResidueFixtures` resolves that path from the
+repository root when the case directory does not hold it, and row 4's `-under` walk reads it
+whole-tree. The concurrency fact
 ("not safe for concurrent use") states a caller obligation, not an observable behaviour, so it
 has no test. All six pass at as-of.
 
@@ -113,15 +122,20 @@ read as: every row is settled by the record; the residue (`Residue` in
 ## 5. Acceptance
 
 The design brief `rehearsal-windowcap/02` copies these rows into its Verify table.
-`<merge-base>` is `8b85df8336499179759cc382bab3e782a4d5e59b` (the refactor PR's base is the
-harness branch at that head) and `<N>` is the refactor PR's number.
+`<merge-base>` is `89333ffb35138b74c6b3ead2ff448a1a7c2d2bec` (the refactor PR's base is `main`;
+this is its merge-base after `main` was merged into the PR, and a later merge of `main` moves
+it, so these rows are rewritten after one) and `<N>` is the refactor PR's number. The fixture
+is a module under `testdata/`, so row 4's ledger command carries
+`-under=tools/desk/internal/testledger/testdata/rehearsal/complete`
+(`docs/refactor-oracle-template.md` §5): without it the whole-tree walk skips the module and
+prints `clean`.
 
 | # | Command | Expect |
 |---|---------|--------|
-| 1 | `a=$(grep -m1 '^divergence:' docs/investigations/2026-12-05-windowcap.md) && b=$(grep -m1 '^divergence:' docs/investigations/2026-12-05-windowcap-oracle.md) && test "$a" = "$b" && d=$(git diff --name-only 8b85df8336499179759cc382bab3e782a4d5e59b 8b85df8336499179759cc382bab3e782a4d5e59b -- tools/desk/internal/testledger/testdata/rehearsal/complete tools/desk/internal/testledger/testdata/rehearsal/complete/brief.md tools/desk/internal/testledger/testdata/rehearsal/complete/DR-rehearsal-windowcap.md tools/desk/internal/testledger/testdata/rehearsal/complete/ruling-rehearsal-windowcap.md tools/desk/internal/testledger/testdata/rehearsal/complete/class-issue.md) && printf '%s\n' "$d" \| while read -r p; do test -z "$p" \|\| grep -qF "revalidated: $p @ 8b85df8336499179759cc382bab3e782a4d5e59b" docs/investigations/2026-12-05-windowcap-oracle.md \|\| echo "UNREVALIDATED $p"; done && echo SOURCES-READ` | exactly one line, `SOURCES-READ` |
+| 1 | `a=$(grep -m1 '^divergence:' docs/investigations/2026-12-05-windowcap.md) && b=$(grep -m1 '^divergence:' docs/investigations/2026-12-05-windowcap-oracle.md) && test "$a" = "$b" && d=$(git diff --name-only 8b85df8336499179759cc382bab3e782a4d5e59b 89333ffb35138b74c6b3ead2ff448a1a7c2d2bec -- tools/desk/internal/testledger/testdata/rehearsal/complete tools/desk/internal/testledger/testdata/rehearsal/complete/brief.md tools/desk/internal/testledger/testdata/rehearsal/complete/DR-rehearsal-windowcap.md tools/desk/internal/testledger/testdata/rehearsal/complete/ruling-rehearsal-windowcap.md tools/desk/internal/testledger/testdata/rehearsal/complete/class-issue.md) && printf '%s\n' "$d" \| while read -r p; do test -z "$p" \|\| grep -qF "revalidated: $p @ 89333ffb35138b74c6b3ead2ff448a1a7c2d2bec" docs/investigations/2026-12-05-windowcap-oracle.md \|\| echo "UNREVALIDATED $p"; done && echo SOURCES-READ` | exactly one line, `SOURCES-READ` |
 | 2 | `sed -n '/^## 2\. Failure modes/,/^## 3\./p' docs/investigations/2026-12-05-windowcap-oracle.md \| grep -E '^[\|] *(#\|F-\|class #)' \| awk -F'\|' '{t=$4; gsub(/[ ]/,"",t); print (t == "" ? "EMPTY-TEST " $2 : t)}'` | no `EMPTY-TEST` line; `TestG1RetriedRefusalsFree`, `TestG2RefusedBurstFree`, `TestG3RaisedCapAdmits`, each tagged `// regression: class #8560` and passing in row 4 |
 | 3 | `sed -n '/^## 3\. Current behaviour/,/^## 4\./p' docs/investigations/2026-12-05-windowcap-oracle.md \| grep -E '^[\|] *Test' \| awk -F'\|' '{gsub(/ /,"",$3); print $3}' \| sort \| uniq -c && o=$(sed -n '/^## 3\. Current behaviour/,/^## 4\./p' docs/investigations/2026-12-05-windowcap-oracle.md \| grep -E '^[\|] *Test') && p=$(gh pr view 8563 -R medici-finance/assay --json body --jq .body \| tr -d '\r' \| sed -n '/^## Oracle$/,/^## /p' \| grep -E '^[\|] *Test') && test "$o" = "$p" && echo ORACLE-VERBATIM` | `1 drop`, `5 keep`, then `ORACLE-VERBATIM` |
-| 4 | `go -C tools/desk/internal/testledger/testdata/rehearsal/complete test ./... -count=1 -v 2>&1 \| awk '/^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL\|^go: /{b++} /^[[:space:]]*--- PASS/{p++} END{print b+0, p+0}'; go -C tools/desk test ./internal/testledger/ -run TestReportTestLedger -count=1 -v -args -base=8b85df8336499179759cc382bab3e782a4d5e59b -head=9ff618553b1889feb6c99c6b9ea6a764dfbcb591 2>&1 \| grep -E 'untrailed\|characterization-untriaged\|could-not-check\|retired-trailed\|^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL'` | `0 8` (the three §2 tests and the five `keep` tests; the one `drop` test has left), then only `retired-trailed` lines |
+| 4 | `go -C tools/desk/internal/testledger/testdata/rehearsal/complete test ./... -count=1 -v 2>&1 \| awk '/^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL\|^go: /{b++} /^[[:space:]]*--- PASS/{p++} END{print b+0, p+0}'; go -C tools/desk test ./internal/testledger/ -run TestReportTestLedger -count=1 -v -args -base=89333ffb35138b74c6b3ead2ff448a1a7c2d2bec -head=9ff618553b1889feb6c99c6b9ea6a764dfbcb591 -under=tools/desk/internal/testledger/testdata/rehearsal/complete 2>&1 \| grep -E 'untrailed\|characterization-untriaged\|could-not-check\|retired-trailed\|^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL'` | `0 8` (the three §2 tests and the five `keep` tests; the one `drop` test has left), then only `retired-trailed` lines, one naming `TestCharRefusedWriteIsCounted` with `accident per oracle §3` |
 | 5 | `go -C tools/desk test ./internal/arch/ -count=1 && git grep -c '// semantic: S-rehearsal-windowcap' 9ff618553b1889feb6c99c6b9ea6a764dfbcb591 -- tools/desk/internal/testledger/testdata/rehearsal/complete/windowcap.go` | `ok`, then ≥ `1` |
 
 Proposed change → expected observable → acceptance row:

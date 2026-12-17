@@ -2,7 +2,7 @@ package windowcap
 
 import "testing"
 
-// characterization: windowcap oracle.md
+// characterization: windowcap docs/investigations/2026-12-05-windowcap-oracle.md
 func TestCharAllowWithinCap(t *testing.T) {
 	w := New(2)
 	first, second := w.Allow(), w.Allow()
@@ -11,7 +11,7 @@ func TestCharAllowWithinCap(t *testing.T) {
 	}
 }
 
-// characterization: windowcap oracle.md
+// characterization: windowcap docs/investigations/2026-12-05-windowcap-oracle.md
 func TestCharAllowRefusesOverCap(t *testing.T) {
 	w := New(1)
 	w.Allow()
@@ -20,7 +20,7 @@ func TestCharAllowRefusesOverCap(t *testing.T) {
 	}
 }
 
-// characterization: windowcap oracle.md
+// characterization: windowcap docs/investigations/2026-12-05-windowcap-oracle.md
 func TestCharResetOpensWindow(t *testing.T) {
 	w := New(1)
 	w.Allow()
