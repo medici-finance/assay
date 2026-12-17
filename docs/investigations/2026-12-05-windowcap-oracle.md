@@ -24,7 +24,11 @@ record:
 - `evidence-gaps:` the module's history, `could-not-read (rehearsal: the fixture's commits are
   the harness's)`; the originating brief's Evidence at its own revision (none recorded; Verify
   row 1 run at as-of instead); the originating change's merging PR (none for a fixture); chain
-  arrows and coupling partners (no baseline, no mark row). Each stays a gap here.
+  arrows and coupling partners (no baseline, no mark row). Each stays a gap here. The
+  investigation also records `blind-broken:` the kept-blind fixture `oracle.md` was opened and
+  edited by the round-1 CI repair (`77f98819c4`, 2026-12-13) and restored to `main`'s content at
+  `5acee90d64`. This oracle's triage (§3) was committed at `fb4fe70b9d` (2026-12-05), before
+  that, so the run is not blind.
 
 Observations are marked `observed:` and readings `read as:`. Each proposed change is linked to
 its expected observable and the acceptance row that checks it in §5.
@@ -147,7 +151,7 @@ Proposed change → expected observable → acceptance row:
 - The five `keep` behaviours are unchanged → their tests pass → row 4.
 - The owner is declared with `// semantic: S-rehearsal-windowcap` → row 5.
 
-Evidence, run 2026-12-17 at candidate `5acee90d64c910abe5e1e6aa237838ef4e1e4352` against merge-base `89333ffb35138b74c6b3ead2ff448a1a7c2d2bec` (the last commit of PR #8563 to change the fixture module; the refactor itself is `9ff618553b1889feb6c99c6b9ea6a764dfbcb591`, and a later commit on the PR adds only these evidence lines):
+Evidence, run 2026-12-17 at candidate `5acee90d64c910abe5e1e6aa237838ef4e1e4352` against merge-base `89333ffb35138b74c6b3ead2ff448a1a7c2d2bec` (the last commit of PR #8563 to change the fixture module; the refactor itself is `9ff618553b1889feb6c99c6b9ea6a764dfbcb591`, and the later commits on the PR change only this oracle's and the investigation's prose):
 
 - row 1: observed `SOURCES-READ`, one line. Without the `revalidated:` line in §1 it prints `UNREVALIDATED tools/desk/internal/testledger/testdata/rehearsal/complete/class-issue.md` first.
 - row 2: observed `TestG1RetriedRefusalsFree`, `TestG2RefusedBurstFree`, `TestG3RaisedCapAdmits`; no `EMPTY-TEST`.

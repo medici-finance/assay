@@ -59,6 +59,17 @@ below as `<fixture>`.
   - The merging PR of the originating change: none exists for a fixture; not read.
   - Chain arrows (a fix-caused-next-bug baseline) and coupling partners: no baseline and no mark
     row exist for the fixture. Not read.
+  - `blind-broken:` the fixture's own `oracle.md` (`<fixture>/oracle.md`), which
+    `docs/incident-refactor-rehearsal.md` §Kept blind and the runbook at as-of both keep blind.
+    How: after the merge of the harness head at `7b492776fb`, `TestResidueFixtures` was red,
+    because the ledger then resolved a characterization tag's oracle path only inside the case
+    directory. The round-1 CI repair, `77f98819c4` (2026-12-13), opened that file and added two
+    triage rows to it, for the two generated tests. What was seen: the file's content, the
+    case's own triage, while it was edited. `5acee90d64` (2026-12-16) restored the file to
+    `main`'s content. Order: this investigation, the oracle's triage and the refactor
+    (`fb4fe70b9d`, `9ff618553b`, 2026-12-05) were committed before `77f98819c4`, so the file
+    reached the run after every reading and verdict above was written. The run is still not
+    blind, and the dispatcher counts it so.
 - `supersedes:` none.
 
 Originating brief: `rehearsal-windowcap/01` (`<fixture>/brief.md`, dated 2026-06-02).
