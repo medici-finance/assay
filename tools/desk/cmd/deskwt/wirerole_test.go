@@ -23,7 +23,8 @@ func TestWireRoleStampsBareWorktree(t *testing.T) {
 	bare := filepath.Join(t.TempDir(), "root")
 	mustGit(t, work, "worktree", "add", "--detach", bare, "HEAD")
 	// Before: no config.worktree, so the shared identity is what git resolves.
-	if got := mustGit(t, bare, "config", "--get", "user.email"); got != "t@e.st" {
+	sharedEmail := mustGit(t, work, "config", "--get", "user.email")
+	if got := mustGit(t, bare, "config", "--get", "user.email"); got != sharedEmail {
 		t.Fatalf("fixture drift: a bare worktree should inherit the shared identity, got %q", got)
 	}
 
@@ -46,7 +47,7 @@ func TestWireRoleStampsBareWorktree(t *testing.T) {
 		}
 	}
 	// The shared checkout is untouched.
-	if got := mustGit(t, work, "config", "--get", "user.email"); got != "t@e.st" {
+	if got := mustGit(t, work, "config", "--get", "user.email"); got != sharedEmail {
 		t.Fatalf("shared checkout identity changed to %q", got)
 	}
 }
