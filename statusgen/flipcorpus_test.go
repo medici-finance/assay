@@ -403,12 +403,6 @@ func commitPresent(sha string) bool {
 	return exec.Command("git", "cat-file", "-e", sha+"^{commit}").Run() == nil
 }
 
-// flipCorpusTagPrefix is the durable namespace for fixture source commits
-// that are on no main commit: one annotated tag per fixture, named
-// flipCorpusTagPrefix + <fixture dir>. A full-history checkout fetches tags,
-// so these commits stay readable after the branches they landed on are gone.
-const flipCorpusTagPrefix = "refs/tags/corpus/flipcorpus/"
-
 // TestFlipCorpusReachable: every case.json commit is reachable from HEAD or
 // from a tag under flipCorpusTagPrefix. Without it, TestFlipCorpusSources
 // passes only while unprotected side branches survive on the remote. A

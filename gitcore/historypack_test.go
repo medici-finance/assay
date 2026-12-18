@@ -160,3 +160,79 @@ func TestHistorySourceGuards(t *testing.T) {
 		t.Fatal("import accepted a blob as its source commit")
 	}
 }
+
+// regression: #9263
+// TestHistoryPackTags: tags under the named namespace travel with every
+// object they reach and nothing else does; a ref outside it, or a pack that
+// lacks a tag's objects, is refused before any ref is installed.
+func TestHistoryPackTags(t *testing.T) {
+	f := gittest.NewFixture(t)
+	head, err := f.Git("rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	side := func(path, tag string) string {
+		id := f.CommitFile(t, path, path+"\n", path)
+		for _, args := range [][]string{{"tag", "-a", "-m", tag, tag, id}, {"reset", "-q", "--hard", head}} {
+			if out, err := f.Git(args...); err != nil {
+				t.Fatalf("%v: %v %s", args, err, out)
+			}
+		}
+		return id
+	}
+	corpus := side("corpus.txt", "corpus/flipcorpus/fx-1")
+	other := side("other.txt", "other/v1")
+	const prefix = "refs/tags/corpus/flipcorpus/"
+
+	tags, err := HistoryTags(f.Dir, prefix)
+	if err != nil || len(tags) != 1 || tags[0].Name != prefix+"fx-1" {
+		t.Fatalf("HistoryTags: %+v %v", tags, err)
+	}
+	var pack bytes.Buffer
+	if err := WriteHistoryPackTags(f.Dir, head, prefix, tags, &pack); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "imported")
+	if err := ReadHistoryPackTags(dest, head, prefix, tags, bytes.NewReader(pack.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.FileAt(corpus, "corpus.txt"); err != nil || got != "corpus.txt\n" {
+		t.Fatalf("tagged commit not carried: %q %v", got, err)
+	}
+	if _, err := r.repo.Storer.EncodedObject(plumbing.AnyObject, plumbing.NewHash(other)); err == nil {
+		t.Fatal("an object only an unlisted tag reaches crossed the transport")
+	}
+	if ref, err := r.repo.Reference(plumbing.ReferenceName(prefix+"fx-1"), false); err != nil || ref.Hash().String() != tags[0].Hash {
+		t.Fatalf("tag ref not installed: %v %v", ref, err)
+	}
+
+	for name, bad := range map[string][]HistoryRef{
+		"outside the namespace": {{Name: "refs/heads/main", Hash: head}},
+		"namespace itself":      {{Name: prefix, Hash: head}},
+		"short id":              {{Name: prefix + "x", Hash: head[:12]}},
+	} {
+		if err := WriteHistoryPackTags(f.Dir, head, prefix, bad, &bytes.Buffer{}); err == nil {
+			t.Errorf("%s: export accepted %+v", name, bad)
+		}
+	}
+	if _, err := HistoryTags(f.Dir, "refs/heads/"); err == nil {
+		t.Error("HistoryTags accepted a namespace outside refs/tags/")
+	}
+
+	// A source-only pack does not carry the tag's objects: refused, no HEAD.
+	var plain bytes.Buffer
+	if err := WriteHistoryPack(f.Dir, head, &plain); err != nil {
+		t.Fatal(err)
+	}
+	short := filepath.Join(t.TempDir(), "short")
+	if err := ReadHistoryPackTags(short, head, prefix, tags, bytes.NewReader(plain.Bytes())); err == nil {
+		t.Fatal("accepted a pack missing a listed tag's objects")
+	}
+	if _, err := os.Stat(filepath.Join(short, ".git", "refs", "heads", "verification-source")); err == nil {
+		t.Fatal("installed the source ref from a pack missing a tag's objects")
+	}
+}
