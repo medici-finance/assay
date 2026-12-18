@@ -513,22 +513,34 @@ func sweep(o options, stdout, stderr io.Writer) (code int) {
 			return all.String(), clean
 		}
 	}
-	if n > 1 {
-		// The tree to clone is the one the mutations and the suite command
-		// already resolve against: the spec's root, or the process cwd when the
-		// spec leaves it empty.
-		srcRoot := s.Root
-		if srcRoot == "" {
-			wd, err := os.Getwd()
-			if err != nil {
-				fmt.Fprintf(stderr, "muhar: cwd: %v\n", err)
-				return 1
-			}
-			srcRoot = wd
+	// The tree to clone is the one the mutations and the suite command
+	// already resolve against: the spec's root, or the process cwd when the
+	// spec leaves it empty.
+	srcRoot := s.Root
+	if srcRoot == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintf(stderr, "muhar: cwd: %v\n", err)
+			return 1
 		}
+		srcRoot = wd
+	}
+	// A tree muhar cannot write is swept in a copy, never in place (#9274):
+	// see readonly.go. A writable tree skips this branch entirely.
+	probeRoot := srcRoot
+	if abs, err := filepath.Abs(srcRoot); err == nil {
+		probeRoot = abs
+	}
+	if f, err := unwritableFile(probeRoot, specFiles(s)); f != "" {
+		h.Workspace = readOnlyWorkspace(probeRoot, specFiles(s))
+		h.Isolate = true
+		fmt.Fprintf(stderr, "muhar: %s cannot be edited in place (%v); mutating an isolated copy of %s, the source is not written\n", f, err, srcRoot)
+	} else if n > 1 {
 		// Each copy keeps its go.mod's relative replace targets resolvable
 		// (#2550): see copyModuleTree.
 		h.Workspace = newWorkspace(srcRoot)
+	}
+	if n > 1 {
 		fmt.Fprintf(stderr, "muhar: %d mutations in flight, one isolated copy of %s per worker\n", n, srcRoot)
 	}
 
