@@ -232,10 +232,10 @@ fi
 
 # C5: `credits` resolves fragment -> PR number over a real fixture repository
 #     with a real merge commit, and reports an EXPLICIT unresolved marker (never
-#     an omission) for a fragment it cannot map. The fixture is built here, and
-#     lives at the path Verify row 13 names.
-bash "$here/testdata/make-credits-fixture.sh" >/dev/null 2>&1 || true
-FIX="$here/testdata/credits-fixture-repo"
+#     an omission) for a fragment it cannot map. The fixture is built here,
+#     under TMPDIR and never inside the checkout (see T1).
+FIX="$(mktemp -d "${TMPDIR:-/tmp}/clagg-XXXXXX")/credits-fixture-repo"
+bash "$here/testdata/make-credits-fixture.sh" "$FIX" >/dev/null 2>&1 || true
 out="$(python3 "$AGG" credits "$FIX/changelog" 2>/dev/null)"; rc=$?
 if [ "$rc" = 0 ] \
    && grep -q '^merged-via-merge-commit\.md	4242$' <<<"$out" \
@@ -548,7 +548,7 @@ b3="$(mktemp -d "${TMPDIR:-/tmp}/clagg-XXXXXX")/fx"
 bash "$MK" "$b3" >/dev/null 2>&1; rc=$?
 printed="$(bash "$MK" "$b3" 2>/dev/null)"; rc2=$?
 if [ "$rc" = 0 ] && [ "$rc2" = 0 ] && [ -f "$b3/changelog/never-merged.md" ] \
-   && [ "$printed" = "$b3" ]; then
+   && [ "$printed" = "$(cd "$(dirname "$b3")" && pwd -P)/fx" ]; then
   ok "B3 builder rebuilds its own fixture at a caller path and prints it"
 else
   bad "B3 builder rebuild at caller path (rc: $rc rc2: $rc2)"
