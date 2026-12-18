@@ -11,9 +11,10 @@ import (
 // Two --stamp-only runs naming one launched model by its full id and by its family alias
 // flipped the authored stamp on every run, each removing the other's label as stale. The
 // alias run must now leave the standing full id alone and write nothing.
+// regression: #9174
 func TestStampOnlyAliasNoFlip(t *testing.T) {
 	s := &stub{}
-	s.install(t)
+	s.installGitHub(t)
 	t.Setenv("DESK_LOOP", "the-desk")
 	gh := installGHStamp(t)
 	if rc := run(onlyArgs("claude-opus-5-5")); rc != 0 {
@@ -48,9 +49,10 @@ func TestStampOnlyAliasNoFlip(t *testing.T) {
 
 // regression: #6695
 // The other order settles on the full id too: a standing alias is replaced, once.
+// regression: #9174
 func TestStampOnlyFullIDWins(t *testing.T) {
 	s := &stub{}
-	s.install(t)
+	s.installGitHub(t)
 	t.Setenv("DESK_LOOP", "the-desk")
 	gh := installGHStamp(t)
 	for _, model := range []string{"opus", "claude-opus-5-5"} {
@@ -77,9 +79,10 @@ func TestStampOnlyFullIDWins(t *testing.T) {
 // A stamp-only run bound to a worker attestation stamps exactly the model the record binds.
 // An alias attestation over a standing full id from an earlier cycle must end with the attested
 // alias standing: settlement never replaces an attestation that is already bound.
+// regression: #9174
 func TestStampOnlyAttestedAliasStands(t *testing.T) {
 	s := &stub{}
-	s.install(t)
+	s.installGitHub(t)
 	t.Setenv("DESK_LOOP", "the-desk")
 	gh := installGHStamp(t)
 	if rc := run(onlyArgs("claude-opus-5-5")); rc != 0 {

@@ -29,6 +29,7 @@ func plantAttestedAuthor(t *testing.T, gh *ghStampServer, body string) {
 }
 
 // regression: #8122
+// regression: #9174
 func TestResumeKeepsAttestedAuthor(t *testing.T) {
 	line := "Worker-Attestation: " + allowedRepo + "#41 run=" + workerRun
 	for name, tc := range map[string]struct {
@@ -41,7 +42,7 @@ func TestResumeKeepsAttestedAuthor(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &stub{}
-			_, root := s.install(t)
+			_, root := s.installGitHub(t)
 			plantScripts(t, root)
 			s.replies = happyReplies(t.TempDir())
 			gh := installGHStamp(t)
@@ -75,9 +76,10 @@ func TestResumeKeepsAttestedAuthor(t *testing.T) {
 // the existing re-stamp (#2760 pins it too), so the hold cannot hide a missing stamp.
 //
 // regression: #8122
+// regression: #9174
 func TestResumeStampsUnattested(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies(t.TempDir())
 	gh := installGHStamp(t)
