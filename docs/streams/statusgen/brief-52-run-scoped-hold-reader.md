@@ -14,7 +14,6 @@ unblocks: []
 effort: L
 gate: human
 decision-issue: 8244
-ruling: "https://github.com/medici-finance/assay/issues/8244#issuecomment-7704988973"
 design: DR-statusgen-52
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 gate-why: >-
@@ -85,7 +84,7 @@ facts:
 - The acceptance route binds a refusal to the digest of an Evidence line (`acceptanceroutesource.go`). A row-keyed reader must therefore return the Evidence line number of the held row, and the digest of that line is what an adjudication binds to. This is why D3 exists.
 - Not established from the code: the design note's origin issues #2098 (the `is held to` prose) and #6789 (emphasis and comment-split markers) appear in no comment of statusgen/heldscope.go or statusgen/verifyissues.go. A grep for "is held to" in the statusgen sources finds only unrelated comments. The comment-split and inch-mark code is commit a34d04c8e2, whose message carries no issue number. Both are left out of `issues:`, and Task 1 records the origin of each rule it retires from the code or its history.
 - Owner: no semantic-owner row in docs/contracts.md names the hold reading (checked 2026-12-18). `S-evidence-coverage` is nearest and owns witness coverage, not hold state, so the owner below is a new in-package reader, not a contract row.
-- Today's readers stay in force until this brief's replacement is reviewed and merged (#8244 ruling). Per-issue fixes already in flight continue; where one lands first, its instance stays in the corpus.
+- Today's readers stay in force until this brief's replacement is reviewed and merged (#8244 ruling, https://github.com/medici-finance/assay/issues/8244#issuecomment-7704988973). That ruling predates this brief's id, so it is context and not a ruling on statusgen/52: a ruling naming statusgen/52 is still required before the brief moves to implemented. Per-issue fixes already in flight continue; where one lands first, its instance stays in the corpus.
 design-fit:
   owner: statusgen/flipreader.go — the one reader of an Evidence run's hold state, now called by the flip and by the readers above
   contract: none — no semantic-owner index row covers hold state; this brief records the boundary in docs/witness-readers.md
