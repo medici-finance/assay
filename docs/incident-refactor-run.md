@@ -127,6 +127,6 @@ issue closed citing the rehearsal. A rehearsal runner reads that page, not this 
 
 Numbers are written here, one per line, when the rehearsal runs:
 
-rehearsal-complete-pr: pending
+rehearsal-complete-pr: 9130 (repeats run 8563, which was not blind)
 rehearsal-gap-pr: pending
 rehearsal-gap-issue: pending
