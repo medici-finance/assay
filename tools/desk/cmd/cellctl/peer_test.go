@@ -10,9 +10,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1083,7 +1085,7 @@ func TestOwnIdentityResolvesToCellApp(t *testing.T) {
 	})
 }
 
-// regression: #5877
+// regression: #5877, #9157
 func TestOwnIdentityRawGitNoOperatorCredential(t *testing.T) {
 	w := newPeerWorld(t)
 	w.complete(t, "p")
@@ -1168,7 +1170,8 @@ func TestOwnIdentityRawGitNoOperatorCredential(t *testing.T) {
 		if _, err := exec.LookPath("ssh"); err != nil {
 			t.Skip("no ssh")
 		}
-		out, code := run(window, "", "sh", "-c", `$GIT_SSH_COMMAND -G example.invalid`)
+		argv := append(sshAccountPrefix(t), "sh", "-c", `$GIT_SSH_COMMAND -G example.invalid`)
+		out, code := run(window, "", argv[0], argv[1:]...)
 		if code != 0 {
 			t.Fatalf("ssh -G exit %d: %s", code, out)
 		}
@@ -1221,6 +1224,32 @@ func TestOwnIdentityRawGitNoOperatorCredential(t *testing.T) {
 			t.Error("control: the operator fixture's netrc was not sent, so the assertion cannot fail")
 		}
 	})
+}
+
+// sshAccountPrefix returns the argv prefix under which `ssh -G` can resolve the running uid's
+// account. OpenSSH exits 255 ("No user exists for uid N") before it evaluates any option when
+// getpwuid finds no entry, which is the case in a runner container started with a bare
+// numeric uid (#9157). That says nothing about the config under test, so the uid gets an
+// account instead: a new user namespace mapping it to root, whose entry every image carries.
+// The ssh options, environment and assertions are unchanged; -F /dev/null keeps any per-user
+// file out of the evaluation. Where no namespace can be made either, the subtest is skipped
+// with that reason, never passed.
+func sshAccountPrefix(t *testing.T) []string {
+	t.Helper()
+	uid := strconv.Itoa(os.Getuid())
+	if _, err := user.LookupId(uid); err == nil {
+		return nil
+	}
+	why := "could-not-run: uid " + uid + " has no passwd entry, so ssh -G cannot start (#9157)"
+	unshare, err := exec.LookPath("unshare")
+	if err != nil {
+		t.Skip(why + ", and no unshare to give it one")
+	}
+	prefix := []string{unshare, "--user", "--map-root-user"}
+	if out, err := exec.Command(unshare, append(prefix[1:], "true")...).CombinedOutput(); err != nil {
+		t.Skipf("%s, and a user namespace is refused here: %v: %s", why, err, strings.TrimSpace(string(out)))
+	}
+	return prefix
 }
 
 // regression: #5877
