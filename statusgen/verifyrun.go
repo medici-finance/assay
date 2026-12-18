@@ -1528,16 +1528,6 @@ func netnsFacility() (unsharePath string, ok bool, why string) {
 	return path, true, ""
 }
 
-// hashOutput is the output fingerprint: the first 12 hex of sha256 over the
-// combined output bytes.
-//
-// A HASH, not the output itself, for two reasons that point the same way. The
-// witness lives in a markdown table inside a brief a human reads, and pasting
-// a 400-line test log into it would drown the record it belongs to. And a hash
-// is checkable by re-running: a second person gets the same 12 hex or they do
-// not, with no argument about whitespace. 12 hex (48 bits) is a fingerprint for
-// human comparison, not a security boundary — it is not, and must not be read
-// as, tamper-proof.
 // rowTailLines and rowTailBytes bound the output tail a row exiting 2 or
 // higher leaves in the console record.
 const (
@@ -1590,6 +1580,16 @@ func rowOutputTail(res runResult) string {
 	return b.String()
 }
 
+// hashOutput is the output fingerprint: the first 12 hex of sha256 over the
+// combined output bytes.
+//
+// A HASH, not the output itself, for two reasons that point the same way. The
+// witness lives in a markdown table inside a brief a human reads, and pasting
+// a 400-line test log into it would drown the record it belongs to. And a hash
+// is checkable by re-running: a second person gets the same 12 hex or they do
+// not, with no argument about whitespace. 12 hex (48 bits) is a fingerprint for
+// human comparison, not a security boundary — it is not, and must not be read
+// as, tamper-proof.
 func hashOutput(output []byte) string {
 	sum := sha256.Sum256(output)
 	return hex.EncodeToString(sum[:])[:12]
@@ -1817,13 +1817,22 @@ func evidenceOnlyChange(root, brief string) bool {
 	default:
 		return false
 	}
-	head, err := exec.Command("git", "-C", dir, "show", "HEAD:"+rel).Output()
+	head, err := headBlobCmd(dir, rel).Output()
 	if err != nil {
 		return false
 	}
 	a, okA := outsideEvidence(string(head))
 	b, okB := outsideEvidence(string(work))
 	return okA && okB && a == b
+}
+
+// headBlobCmd is the one Git read of a brief's HEAD blob for an Evidence-only
+// comparison, shared by evidenceOnlyChange (verifyrun admission) and
+// evidenceOnlyBriefEdit (consumers), so both compare against the same read and
+// the launch is recorded once in git-launches.json. The caller chooses the
+// environment: consumers isolates it with historyGitEnv, as all its reads are.
+func headBlobCmd(dir, rel string) *exec.Cmd {
+	return exec.Command("git", "-C", dir, "show", "HEAD:"+rel)
 }
 
 // ownReadSetFile reports whether one `git status --porcelain` entry is a new
@@ -3159,7 +3168,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 				v = cc.credit(c)
 				line += " credit=" + v.verdict
 			}
-			fmt.Fprintln(stdout, line)
+			_, _ = fmt.Fprintln(stdout, line)
 			if c.why != "" {
 				fmt.Fprintf(stderr, "statusgen verifyrun --bracket-digest: bracket=L%d: %s\n", c.bracket, c.why)
 			}
@@ -3927,9 +3936,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if w.Note != "" {
 			line += " — " + w.Note
 		}
-		fmt.Fprintln(stdout, line)
+		_, _ = fmt.Fprintln(stdout, line)
 		if w.Tail != "" {
-			fmt.Fprintf(stderr, "row %s: %s", w.ID, w.Tail)
+			_, _ = fmt.Fprintf(stderr, "row %s: %s", w.ID, w.Tail)
 		}
 		switch w.State {
 		case stateCouldNotRun:

@@ -1218,7 +1218,7 @@ func briefInDiff(root, rel string, committed, changed map[string]bool, derive bo
 // since HEAD, a deleted one, or one either side of which has no parseable
 // Evidence section is not Evidence-only, and so still counts as changed.
 func evidenceOnlyBriefEdit(root, rel string) bool {
-	head, err := historyGitEnv(exec.Command("git", "-C", root, "show", "HEAD:"+rel)).Output()
+	head, err := historyGitEnv(headBlobCmd(root, rel)).Output()
 	if err != nil {
 		return false
 	}
