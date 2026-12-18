@@ -260,6 +260,13 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 				defaultRepo = homeRepo
 			}
 			deriveWakePayload(payload, rec, br.verifyRows, reader, issues, defaultRepo, now)
+			// #5112: the recheck lane for a human/risk-flagged brief is the receipt alone.
+			// The marker is set only for the latest record that is a complete
+			// explicit-recheck receipt written by the bound verifier App, so the
+			// classifier never reads wake_state to decide a flagged brief.
+			if reason, ok := trustedRecheckReason(rec); ok {
+				payload[recheckReceiptKey] = reason
+			}
 		}
 		if r.Repo != "" {
 			id = r.Repo + ":" + id
@@ -586,6 +593,30 @@ func deriveWakePayload(payload map[string]string, rec deskkit.WakeReceipt, verif
 	reason := "blocker " + ref + " open (" + rec.BlockerKind + "); next: " + rec.NextActor() +
 		"; wakes when " + ref + " closes or a declared input changes"
 	holdOrPartial(payload, rec, verifyRows, reason)
+}
+
+// recheckReceiptKey carries the reason of a trusted, complete explicit-recheck receipt onto
+// the payload (#5112). It is the only trigger that moves a human/risk-flagged brief whose
+// Evidence is already gathered into an Evidence-only dispatch.
+const recheckReceiptKey = "recheck_receipt"
+
+// trustedRecheckReason returns the recheck reason when rec is a complete verify-wake-v1
+// receipt on the explicit-recheck predicate whose writer is the bound verifier App.
+// An incomplete receipt, another predicate, an unbound verifier role or any other writer
+// returns false, and the flagged brief stays awaiting-human.
+func trustedRecheckReason(rec deskkit.WakeReceipt) (string, bool) {
+	if !rec.Complete() || rec.WakePredicate != deskkit.WakeExplicitRecheck {
+		return "", false
+	}
+	reason := strings.TrimSpace(rec.RecheckReason)
+	if reason == "" {
+		return "", false
+	}
+	verifier, bound := deskkit.RoleAppLogin("verifier")
+	if !bound || !deskkit.SameActor(rec.Verifier, verifier) {
+		return "", false
+	}
+	return reason, true
 }
 
 // holdOrPartial writes a hold, or — when the receipt holds only some of the brief's Verify rows —
