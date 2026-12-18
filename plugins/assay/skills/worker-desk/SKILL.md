@@ -13,8 +13,9 @@ in its own window as a standing loop — ONE window at capacity replaces running
 never runs a ready verb. Marking an enrolled PR ready at the controller's request, after the
 worker's own recheck of enrollment, independent approval of the current head against the
 recorded base, and required CI for that head, is staged until graph-execution/25 ships. Today,
-review-desk flips every PR. A consumer brief picked up on a producer's delivery runs its first
-test against the landed delivery and records it, per
+review-desk flips every PR. Read the receipt or hold on `deskboard dispatch`.
+Let `deskdispatch` recheck each declared delivery before claim. Respect all other gates.
+Record the consumer's first test against the landing separately from pickup, per
 [`consumer-handoff.md`](../../references/consumer-handoff.md). The roles and the routing rules
 are in [desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
 

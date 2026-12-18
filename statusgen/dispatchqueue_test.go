@@ -5,6 +5,19 @@ import (
 	"testing"
 )
 
+func TestDispatchViewKeepsReceiptAndHeldEdge(t *testing.T) {
+	s := mkStream("alpha", "active", "P1", Brief{Num: "01", Status: "todo"})
+	s.LastTouch = day(0)
+	streams := []*Stream{s}
+	nu := nextUp(streams, KnownClaims(nil), nil)
+	nu.Picks[0].ReceiptDigest = "cr1-example"
+	nu.DeliveryWaits = []HandoffVerdict{{Producer: "alpha/01", Consumer: "beta/02", Hold: "waiting"}}
+	v := buildDispatchView(nu, streams, "example/project", ClaimSource{Known: true})
+	if len(v.Rows) != 1 || v.Rows[0].ReceiptDigest != "cr1-example" || len(v.Handoffs) != 1 || v.Handoffs[0].Consumer != "beta/02" {
+		t.Fatalf("lost receipt or changed dispatch population: %+v", v)
+	}
+}
+
 // TestDispatchViewSurfacesTodoAndInProgressUnclaimed pins the --next-up selection
 // semantics (#321): todo + in-progress that are eligible and UNCLAIMED surface;
 // a CLAIMED todo, and every implemented/verified brief, are absent. This is the
