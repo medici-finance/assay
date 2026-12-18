@@ -97,7 +97,7 @@ stop)
   if [ -e "$d/keep-alive" ]; then /bin/rm -f "$data/postmaster.pid"; exit 0; fi
   read -r pid < "$data/postmaster.pid"
   kill -9 "$pid" 2>/dev/null
-  while kill -0 "$pid" 2>/dev/null; do /bin/sleep 0.05; done
+  while alive "$pid"; do /bin/sleep 0.05; done
   /bin/rm -f "$data/postmaster.pid"
   echo "stopped" >> "$d/events"
   ;;
@@ -128,7 +128,7 @@ func laneFakes(t *testing.T) string {
 	}
 	bin := t.TempDir()
 	for name, body := range laneFakeScripts {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+laneAliveSh+body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -161,13 +161,78 @@ func laneLivePids(t *testing.T, bin string) []int {
 		if err != nil {
 			t.Fatalf("pids file: %v", err)
 		}
-		// Signal 0 probes liveness without delivering anything. os.Process
-		// keeps this file compiling on Windows, where laneFakes skips.
-		if p, err := os.FindProcess(pid); err == nil && p.Signal(syscall.Signal(0)) == nil {
+		if laneAlive(pid) {
 			live = append(live, pid)
 		}
 	}
 	return live
+}
+
+// laneAliveSh defines `alive <pid>` for the fakes: whether pid is a live
+// process.
+const laneAliveSh = `alive() { kill -0 "$1" 2>/dev/null; }
+`
+
+// laneAlive reports whether pid is a live process.
+func laneAlive(pid int) bool {
+	// Signal 0 probes liveness without delivering anything. os.Process
+	// keeps this file compiling on Windows, where laneFakes skips.
+	p, err := os.FindProcess(pid)
+	return err == nil && p.Signal(syscall.Signal(0)) == nil
+}
+
+// regression: #9215
+// TestLaneProbeZombie plants a zombie: a child of this test that is killed
+// and never waited for. Under a PID 1 that does not reap, every orphaned fake
+// server ends this way, and a probe that reads it as alive never confirms a
+// teardown. Both probes, the Go one and the fakes' shell one, must report it
+// dead, and must still report a running process alive.
+func TestLaneProbeZombie(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX-only: a zombie is a POSIX process state")
+	}
+	shAlive := func(pid int) bool {
+		err := exec.Command("/bin/sh", "-c", laneAliveSh+`alive "$1"`, "sh", strconv.Itoa(pid)).Run()
+		var ee *exec.ExitError
+		if err != nil && !errors.As(err, &ee) {
+			t.Fatalf("shell probe: %v", err)
+		}
+		return err == nil
+	}
+
+	live := exec.Command("/bin/sleep", "300")
+	if err := live.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = live.Process.Kill(); _ = live.Wait() })
+	if !laneAlive(live.Process.Pid) || !shAlive(live.Process.Pid) {
+		t.Fatalf("a running process %d reads as dead", live.Process.Pid)
+	}
+
+	z := exec.Command("/bin/sleep", "300")
+	if err := z.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = z.Wait() }) // reap only once the test is done
+	pid := z.Process.Pid
+	if err := z.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for laneAlive(pid) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if laneAlive(pid) {
+		t.Errorf("the Go probe reads zombie %d as alive", pid)
+	}
+	if shAlive(pid) {
+		t.Errorf("the fakes' shell probe reads zombie %d as alive", pid)
+	}
+	// The pid is still unreaped, so what the probes judged was a zombie and
+	// not a process already gone.
+	if p, err := os.FindProcess(pid); err != nil || p.Signal(syscall.Signal(0)) != nil {
+		t.Fatalf("pid %d was reaped before the probes ran; no zombie was planted", pid)
+	}
 }
 
 // lanePlant creates a control file beside the fakes.
