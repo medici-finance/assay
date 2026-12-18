@@ -127,7 +127,7 @@ func TestBeaconStoreConcurrentProcessesPreserveFields(t *testing.T) {
 		go func() { out, err := cmd.CombinedOutput(); results <- result{mode, out, err} }()
 	}
 	finished, reads := 0, 0
-	var readErr error
+	var observed beaconReads
 	for finished < 8 {
 		select {
 		case result := <-results:
@@ -140,25 +140,17 @@ func TestBeaconStoreConcurrentProcessesPreserveFields(t *testing.T) {
 			if err == nil && !json.Valid(data) {
 				err = fmt.Errorf("reader saw incomplete JSON (%d bytes)", len(data))
 			}
-			if err != nil && readErr == nil {
-				readErr = err
-			}
+			observed.note(err)
 			reads++
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if readErr != nil {
-		// A missing file is the store's fault only where the file system keeps a
-		// rename-over atomic for a reader. A bind mount can show a reader no file during
-		// any rename-over, the store's or not (#9174, #5356); there the probe below
-		// reproduces it without the store, and the reader check cannot run. Truncated
-		// JSON, any other error, and a missing file on a file system the probe clears
-		// still fail.
-		if errors.Is(readErr, os.ErrNotExist) && renameHidesFile(t) {
-			t.Logf("could-not-check: lock-free reader atomicity: a plain rename-over on the temp mount also shows a reader no file, so this mount cannot tell a store fault from its own (%v)", readErr)
-		} else {
-			t.Error(readErr)
-		}
+	fail, cannotCheck := observed.verdict(func() bool { return renameHidesFile(t) })
+	if fail != nil {
+		t.Error(fail)
+	}
+	if cannotCheck != nil {
+		t.Logf("could-not-check: lock-free reader atomicity: a plain rename-over on the temp mount also shows a reader no file, so this mount cannot tell a store fault from its own (%v)", cannotCheck)
 	}
 	if reads == 0 {
 		t.Fatal("reader never observed concurrent writers")
@@ -450,6 +442,78 @@ func TestBeaconStorePublicationFailureCleansTemporary(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name() != "destination.json" {
 		t.Fatalf("temporary file leaked after publication failure: %v", entries)
+	}
+}
+
+// beaconReads keeps what the lock-free reader saw: the first missing-file error and,
+// separately, the first error of any other kind. Kept apart so a missing file seen first
+// can never hide a later truncated read or read error (#9174, F-beacon-mask).
+type beaconReads struct {
+	missing, other error
+}
+
+func (b *beaconReads) note(err error) {
+	switch {
+	case err == nil:
+	case errors.Is(err, os.ErrNotExist):
+		if b.missing == nil {
+			b.missing = err
+		}
+	default:
+		if b.other == nil {
+			b.other = err
+		}
+	}
+}
+
+// verdict returns the error that fails the test, or the missing-file error the mount
+// cannot check. A missing file is the store's fault only where the file system keeps a
+// rename-over atomic for a reader. A bind mount can show a reader no file during any
+// rename-over, the store's or not (#9174, #5356); there hides reports true, the probe
+// reproduces it without the store, and the reader check cannot run. Truncated JSON or any
+// other read error fails whatever else was seen, and hides is not consulted for it; a
+// missing file on a file system the probe clears also fails.
+func (b beaconReads) verdict(hides func() bool) (fail, cannotCheck error) {
+	if b.other != nil {
+		return b.other, nil
+	}
+	if b.missing == nil {
+		return nil, nil
+	}
+	if hides() {
+		return nil, b.missing
+	}
+	return b.missing, nil
+}
+
+// regression: F-beacon-mask
+func TestBeaconReadsKeepOtherErrors(t *testing.T) {
+	missing := &os.PathError{Op: "open", Path: "concurrent.json", Err: os.ErrNotExist}
+	truncated := fmt.Errorf("reader saw incomplete JSON (%d bytes)", 12)
+	readFault := &os.PathError{Op: "read", Path: "concurrent.json", Err: errors.New("input/output error")}
+	for _, tc := range []struct {
+		name         string
+		reads        []error
+		hides        bool
+		fail, cannot error
+	}{
+		{"truncated after missing", []error{missing, nil, truncated, missing}, true, truncated, nil},
+		{"read error after missing", []error{missing, missing, readFault}, true, readFault, nil},
+		{"truncated before missing", []error{truncated, missing}, true, truncated, nil},
+		{"only missing, mount hides", []error{missing, nil, missing}, true, nil, missing},
+		{"only missing, mount clears", []error{missing}, false, missing, nil},
+		{"clean", []error{nil, nil}, true, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b beaconReads
+			for _, err := range tc.reads {
+				b.note(err)
+			}
+			fail, cannot := b.verdict(func() bool { return tc.hides })
+			if fail != tc.fail || cannot != tc.cannot {
+				t.Errorf("verdict = (fail %v, could-not-check %v), want (fail %v, could-not-check %v)", fail, cannot, tc.fail, tc.cannot)
+			}
+		})
 	}
 }
 
