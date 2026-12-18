@@ -58,10 +58,11 @@ func TestWireRoleRefusals(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
 
+	before := mustGit(t, work, "config", "--get", "user.email")
 	if rc, _ := runCapErr(t, []string{"wire-role", work, "--role", "verifier"}); rc != deskkit.ExitRefused {
 		t.Fatalf("primary checkout: rc = %d, want %d (refused)", rc, deskkit.ExitRefused)
 	}
-	if got := mustGit(t, work, "config", "--get", "user.email"); got != "t@e.st" {
+	if got := mustGit(t, work, "config", "--get", "user.email"); got != before {
 		t.Fatalf("a refused wire-role changed the shared identity to %q", got)
 	}
 	bare := filepath.Join(t.TempDir(), "root")
@@ -69,7 +70,7 @@ func TestWireRoleRefusals(t *testing.T) {
 	if rc, _ := runCapErr(t, []string{"wire-role", bare, "--role", "nonesuch"}); rc != deskkit.ExitRefused {
 		t.Fatalf("unknown role: rc = %d, want %d (refused)", rc, deskkit.ExitRefused)
 	}
-	if got := mustGit(t, bare, "config", "--get", "user.email"); got != "t@e.st" {
+	if got := mustGit(t, bare, "config", "--get", "user.email"); got != before {
 		t.Fatalf("a refused wire-role stamped %q", got)
 	}
 }
