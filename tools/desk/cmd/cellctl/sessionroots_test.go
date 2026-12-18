@@ -265,3 +265,34 @@ func TestSessionRootsRefuseWhenUnwired(t *testing.T) {
 		t.Fatalf("no wiring configured: err = %v, want a refusal", err)
 	}
 }
+
+// regression: F-verify-root-wire
+// The real wiring command is pinned, not just the seam above it: the exact argv cellctl hands
+// deskwt is `wire-role <root> --role verifier`, and a failure names the remedy.
+func TestWireSessionRootRealArgv(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "deskwt"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var argv []string
+	old := gcRunTool
+	gcRunTool = func(_ context.Context, a, _ []string, _ string) (string, int, error) {
+		argv = a
+		return "unknown command wire-role", 2, nil
+	}
+	t.Cleanup(func() { gcRunTool = old })
+
+	c := srCell(t)
+	wt := filepath.Join(t.TempDir(), "root")
+	err := wireSessionRootReal(c, wt)
+	if len(argv) != 5 || filepath.Base(argv[0]) != "deskwt" || argv[1] != "wire-role" || argv[2] != wt || argv[3] != "--role" || argv[4] != "verifier" {
+		t.Fatalf("argv = %v, want [deskwt wire-role %s --role verifier]", argv, wt)
+	}
+	if err == nil || !strings.Contains(err.Error(), "upgrade the installed desk-tools") || !strings.Contains(err.Error(), verifyRootsOptOut) {
+		t.Fatalf("err = %v, want the upgrade/opt-out remedy", err)
+	}
+}

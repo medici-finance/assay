@@ -58,7 +58,9 @@ func (r sessionRoot) wire() error {
 // wireSessionRootTool is `deskwt wire-role <wt> --role verifier`, run as the cell's own helper
 // identity: the one writer of the identity, transport and helper that `deskwt add --role`
 // also uses. Package var ONLY as a test seam.
-var wireSessionRootTool = func(c *Cell, wt string) error {
+var wireSessionRootTool = wireSessionRootReal
+
+func wireSessionRootReal(c *Cell, wt string) error {
 	bin, err := c.gcDeskwtPath()
 	if err != nil {
 		return err
@@ -66,11 +68,17 @@ var wireSessionRootTool = func(c *Cell, wt string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	env := c.deskHelperEnv(envUnset(os.Environ(), cellcache.EnvPolicy), verifyRootsRole, "")
-	out, code, err := gcRunTool(ctx, []string{bin, "wire-role", wt, "--role", "verifier"}, env, wt)
+	out, code, err := gcRunTool(ctx, wireRootArgv(bin, wt), env, wt)
 	if err != nil || code != 0 {
-		return fmt.Errorf("deskwt wire-role exit %d %s %s", code, errOrEmpty(err), lastLine([]byte(out)))
+		return fmt.Errorf("deskwt wire-role failed (exit %d %s %s): if the installed deskwt predates wire-role (an \"unknown command\" error), upgrade the installed desk-tools; or set %s=1 to opt out of per-session verify roots", code, errOrEmpty(err), lastLine([]byte(out)), verifyRootsOptOut)
 	}
 	return nil
+}
+
+// wireRootArgv is the exact command wired onto a verify root: the verifier App's identity,
+// never another role's.
+func wireRootArgv(bin, wt string) []string {
+	return []string{bin, "wire-role", wt, "--role", "verifier"}
 }
 
 func (c *Cell) wireSessionRoot(wt string) error { return wireSessionRootTool(c, wt) }

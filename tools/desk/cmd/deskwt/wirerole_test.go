@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,4 +74,56 @@ func TestWireRoleRefusals(t *testing.T) {
 	if got := mustGit(t, bare, "config", "--get", "user.email"); got != before {
 		t.Fatalf("a refused wire-role stamped %q", got)
 	}
+}
+
+// regression: F-verify-root-wire
+// user.name and user.email are not what git signs a commit with when the operator's config
+// (or environment) sets author.* or committer.*: those win. wire-role refuses such a root
+// rather than hand back a worktree whose commits still carry the operator's identity.
+func TestWireRoleRefusesOperatorIdentityOverride(t *testing.T) {
+	requireGitListReset(t)
+	cases := []struct {
+		name  string
+		setup func(t *testing.T)
+	}{
+		{"global author.*", func(t *testing.T) {
+			writeGlobalConfig(t, "[author]\n\tname = Operator\n\temail = operator@example.com\n")
+		}},
+		{"global committer.*", func(t *testing.T) {
+			writeGlobalConfig(t, "[committer]\n\tname = Operator\n\temail = operator@example.com\n")
+		}},
+		{"environment GIT_AUTHOR_*", func(t *testing.T) {
+			t.Setenv("GIT_AUTHOR_NAME", "Operator")
+			t.Setenv("GIT_AUTHOR_EMAIL", "operator@example.com")
+		}},
+		{"environment GIT_COMMITTER_*", func(t *testing.T) {
+			t.Setenv("GIT_COMMITTER_NAME", "Operator")
+			t.Setenv("GIT_COMMITTER_EMAIL", "operator@example.com")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			work := newRepo(t)
+			withEnv(t, work)
+			sshOperatorCheckout(t, work, sharedSSHOrigin)
+			t.Setenv("DESK_LOOP", "verify-desk")
+			bare := filepath.Join(t.TempDir(), "root")
+			mustGit(t, work, "worktree", "add", "--detach", bare, "HEAD")
+			tc.setup(t)
+			rc, stderr := runCapErr(t, []string{"wire-role", bare, "--role", "verifier"})
+			if rc != deskkit.ExitRefused || !strings.Contains(stderr, "operator") && !strings.Contains(stderr, "ident") {
+				t.Fatalf("rc = %d, want %d (refused) naming the identity; stderr:\n%s", rc, deskkit.ExitRefused, stderr)
+			}
+		})
+	}
+}
+
+// writeGlobalConfig points git's global scope at a fixture file holding body.
+func writeGlobalConfig(t *testing.T, body string) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", p)
 }
