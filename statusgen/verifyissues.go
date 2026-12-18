@@ -40,6 +40,13 @@ type verifyIssue struct {
 	Labels []string `json:"labels"`
 	Marker string   `json:"marker"`
 	Body   string   `json:"body"`
+	// AdjudicationRoute marks an ordinary card whose close would refuse on
+	// the full hold scan (closeVerifyHeldRefusal). Such a brief is accepted
+	// only through the source-bound adjudication route, so a workflow that
+	// carries that route files no ordinary card for it, leaving the gate
+	// marker free for the adjudicated card. It is a routing hint: it grants
+	// nothing, and the ordinary close keeps its full scan.
+	AdjudicationRoute bool `json:"adjudicationRoute,omitempty"`
 }
 
 // verifyMarkerRe matches a hidden idempotency marker in an issue body (or a
@@ -927,11 +934,15 @@ func verifyPassHeldContradiction(evidence string) (bool, string) {
 // supersedes is dropped by the autoflip only behind the same witness check,
 // as 3c's are, so the autoflip never closes on a superseding run that does
 // not re-run every Verify row.
+//
+// The plain read here also leaves out heldScanScope rule 8 (#9117): a quoted
+// message on a prose line is still a hold on this read, so the autoflip
+// drops it only behind the same witness check, where rule 7 reads it.
 func verifyPassHeldWitnessed(evidence, path string) (bool, string) {
 	if !hasVerifyPass(evidence) {
 		return false, ""
 	}
-	refusals, superseded := scanHeldSignals(evidence, false)
+	refusals, superseded := scanHeldSignals(evidence, false, false)
 	if len(refusals) == 0 {
 		refusals = superseded
 	}
@@ -1008,9 +1019,10 @@ type heldRefusalSignal struct {
 
 // scanHeldRefusals returns every line-level refusal in source order. The
 // ordinary gates project the first reason from this same result. A hold in an
-// entry a later strict PASS supersedes (rule 3d) is not among them.
+// entry a later strict PASS supersedes (rule 3d) is not among them. Every
+// read but the flip read skips heldScanScope rule 8's quoted message.
 func scanHeldRefusals(evidence string, latestRun bool) []heldRefusalSignal {
-	refusals, _ := scanHeldSignals(evidence, latestRun)
+	refusals, _ := scanHeldSignals(evidence, latestRun, !latestRun)
 	return refusals
 }
 
@@ -1019,7 +1031,12 @@ func scanHeldRefusals(evidence string, latestRun bool) []heldRefusalSignal {
 // before the entry whose strict PASS supersedes them (heldScope.pass) that
 // rules 3a to 3c would still read. Only the model autoflip reads the second
 // list (verifyPassHeldWitnessed), to take that drop behind the witness check.
-func scanHeldSignals(evidence string, latestRun bool) (refusals, superseded []heldRefusalSignal) {
+//
+// quotedMsg skips heldScanScope rule 8's quoted message (heldQuotedMessage).
+// scanHeldRefusals passes it on every read but the flip read. Only the model
+// autoflip's plain read passes latestRun and quotedMsg both false, so the
+// shape is dropped there only behind the witness check.
+func scanHeldSignals(evidence string, latestRun, quotedMsg bool) (refusals, superseded []heldRefusalSignal) {
 	joinText, joinSrc, settled := heldCommentJoins(evidence)
 	if !settled {
 		return []heldRefusalSignal{{reason: "HTML comments that still change after repeated stripping"}}, nil
@@ -1153,6 +1170,16 @@ func scanHeldSignals(evidence string, latestRun bool) (refusals, superseded []he
 			// (heldWitnessLines), never on the source line alone.
 			if latestRun && cuts == nil && !witnessLine[i] &&
 				heldQuotedOutput(clean, h, read.key != "", !quoteNear[i]) {
+				continue
+			}
+			// On the reads that end at a human act, a lower-case state word
+			// quoted mid-message on a prose line that names a row is the
+			// quoted tool message, not the row's result (heldScanScope rule
+			// 8, #9117). Results rows, verdict lines, capitalised markers and
+			// a marker that opens or closes its span are still read, and the
+			// model autoflip's plain read reads it (quotedMsg false).
+			if quotedMsg && !latestRun && cuts == nil && heldProseLine(line, read) &&
+				heldQuotedMessage(clean, h, !quoteNear[i]) {
 				continue
 			}
 			keywordAfter := false
@@ -1528,13 +1555,15 @@ func verifyIssues(root string, streams []*Stream, existing map[string]bool) []ve
 					continue
 				}
 				card := makeGateCard(root, bf, cardAcceptance)
+				held, _ := unroutedHeldLine(bf.Evidence, false)
 				out = append(out, verifyIssue{
-					Card:   card,
-					Brief:  bf.Brief,
-					Title:  issueTitle("verify-gate: ", bf.Brief, bf.Title),
-					Labels: []string{"verify-gate"},
-					Marker: marker,
-					Body:   renderVerifyWith(root, bf, card),
+					Card:              card,
+					Brief:             bf.Brief,
+					Title:             issueTitle("verify-gate: ", bf.Brief, bf.Title),
+					Labels:            []string{"verify-gate"},
+					Marker:            marker,
+					Body:              renderVerifyWith(root, bf, card),
+					AdjudicationRoute: held,
 				})
 				continue
 			}

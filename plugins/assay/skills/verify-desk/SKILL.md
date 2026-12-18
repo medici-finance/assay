@@ -54,11 +54,11 @@ A verdict judges the deliverable, never the hardening of the environment it ran 
 **Routing.** Each Verify obligation belongs at the earliest stage that can prove it. After merge,
 each failure has one outcome: it holds a named consumer, it belongs in the daily system check, or
 it holds the release ([desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing)).
-The outcome adds what waits on a FAIL; the filing route in §On VERIFY: FAIL is unchanged. Recording
-a producer's `contract:` row at the landing commit ahead of the rest of its table, so that one
-named consumer can start, is staged with graph-execution/45
-([`consumer-handoff.md`](../../references/consumer-handoff.md) §2). Today this desk runs the whole
-table on merged main, and the consumer waits for the producer to reach `verified`.
+The outcome adds what waits on a FAIL; the filing route in §On VERIFY: FAIL is unchanged. When a
+producer declares a handoff, check its contract row first on merged main if independently
+runnable. Record the actual result through the normal Evidence path. Follow
+[`consumer-handoff.md`](../../references/consumer-handoff.md) §2 and continue the remaining
+table. A passing contract alone leaves the producer's overall status unchanged.
 
 ## HARD GATE — never claim "idle / caught up" without a fresh sweep
 
@@ -600,9 +600,10 @@ hold. The SHA recorded in Evidence is the one the cross-check confirmed, not the
   `statusgen verifyrun --brief <path> --fail-first` before landing the Evidence, not the plain
   run. It checks a base out into a temporary worktree, runs each risk-bearing row there with the
   same sandbox and `--ci` mode as the head run, then runs the table at head, and the witness
-  gains a `Base` column (`base=<sha> red|green|unproven · head=<sha>`) as its LAST column. A row
+  gains a `Base` column (`base=<sha> red|green|absent|unproven · head=<sha>`) as its LAST column. A row
   green at base and at head is **non-discriminating**: it passes with or without the change, so
-  it proves nothing about it.
+  it proves nothing about it. `absent` is a row that could not run at base but needs the PASS
+  line of a Go test the base does not name; the gate reads it as red (docs/verify-row-strength.md).
   **Name the delivering commit.** The default base is the merge-base of HEAD and `origin/main`.
   In this desk's flow the change is already merged, so the default base already CONTAINS the
   change and every row would be green. Pass `--delivering-commit <oid>`, where `<oid>` is the

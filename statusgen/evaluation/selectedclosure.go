@@ -118,7 +118,7 @@ func FailFirstProblem(f FailFirst) string {
 		return "stale"
 	case !f.Found:
 		return "missing"
-	case f.State == "unproven" || (f.State != "red" && f.State != "green"):
+	case f.State == "unproven" || (f.State != "red" && f.State != "green" && f.State != "absent"):
 		return "unproven"
 	case f.AncestryProblem != "":
 		return "ancestry"

@@ -10,7 +10,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [8008]
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-12-01 by statusgen newbrief
 sources:
   - "medici-finance/assay#8008, ask 1: make the reconcile hold visible and owned on the board"
@@ -128,8 +128,12 @@ matches nothing fails the row.
 | 4 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestRecordOwedBoardRender$' . > "$out" && grep -F -- "--- PASS: TestRecordOwedBoardRender " "$out")` | exit 0; PASS line printed. The board shows the row as delivered, record owed, never plain todo, names it once in Next-up, and the awaiting count is 0 |
 | 5 | check:ci +neighbour | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run 'TestPlannerFlipHeld' . > "$out" && grep -q -F -- "--- PASS" "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run 'Phantom' . > "$out" && grep -q -F -- "--- PASS" "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run 'NextUp' . > "$out" && grep -q -F -- "--- PASS" "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run 'Awaiting' . > "$out" && grep -q -F -- "--- PASS" "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run 'Reconcile' . > "$out" && grep -q -F -- "--- PASS" "$out")` | exit 0; each of the five runs passes and prints at least one PASS line: the flip-held planner, board-honesty, Next-up, awaiting and reconcile tests still pass |
 | 6 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestRecordOwedDispatchReadSkipsRejudge$' . > "$out" && grep -F -- "--- PASS: TestRecordOwedDispatchReadSkipsRejudge " "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestRecordOwedDispatchMemo$' . > "$out" && grep -F -- "--- PASS: TestRecordOwedDispatchMemo " "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestRecordOwedRenderOneBatch$' . > "$out" && grep -F -- "--- PASS: TestRecordOwedRenderOneBatch " "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestRecordOwedReconcileLandingPath$' . > "$out" && grep -F -- "--- PASS: TestRecordOwedReconcileLandingPath " "$out")` | exit 0; four PASS lines printed. A dispatch read runs no hold evaluation for a reconcile-only row and still holds it; a dispatch read with a merge-walk row runs one evaluation; the render runs one with rows from both witnesses; only the reconcile's landing path is read, even when a newer reconcile-shaped commit sits in a topic branch |
-| 7 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-46" .) && "${TMPDIR:-/tmp}/sg-46" --root . --lint` | exit 0; output contains "LINT: PASS" |
+| 7 | check | `cd statusgen && go run . --root .. --lint` | exit 0; output contains "LINT: PASS" |
 | 8 | check | `statusgen --root . --consumers --brief assay:assay:statusgen:46 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pre-merge, on the branch: exit 0; summary 2 corroborated, 0 disproved, 2 unchecked (the two unchecked are the STATUS.md follow-up and the out-of-scope reconcile rules). Post-merge, the verifier pins `--delivery` to the merge commit and `--base` to its first parent and expects the same counts |
+
+## Verify command amendment — 2026-12-15
+
+Version 2 corrects only row 7's Command, under issue #8825. Version 1 built a binary and then linted with it: `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-46" .) && "${TMPDIR:-/tmp}/sg-46" --root . --lint`. A clean repo-wide lint row is credited only through brief rule 51, and rule 51's class is exact: `statusgen` with `--lint` and at most one `--root .`, or `cd statusgen && go run .` with `--lint` and `--root ..`. The build-then-lint form is outside that class, so `statusgen verifyrun --rule51` cannot stamp it and no lane can credit it as authored. The amended command is the class's own `go run` form, so the lint still runs the statusgen this tree builds. The Expect, class, row order and every other row are unchanged, and so is all historical Evidence. This definition repair is not acceptance or independent verification. After it lands, the explicit human-approved acceptance-transition route in [Protected verifier paths](../../protected-paths.md#explicit-human-approved-acceptance-transitions) must bind this landed amendment and row 7 before a fresh independent run can earn credit.
 
 ## DoD
 

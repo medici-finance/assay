@@ -2839,7 +2839,7 @@ Flags:
                     the base out into a temporary worktree and run each
                     RISK-BEARING row there (brief-wide risk yes, or a
                     risk-bearing|live|mutating|end-to-end row tag). The witness
-                    table gains a Base column, ` + "`base=<sha> red|green|unproven · head=<sha>`" + `;
+                    table gains a Base column, ` + "`base=<sha> red|green|absent|unproven · head=<sha>`" + `;
                     a risk-bearing row green at base and passing at head is
                     non-discriminating and folds the exit code to 1. The lint
                     refuses a new closure whose risk-bearing row has no such
@@ -3189,7 +3189,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openBracket && *failFirstMode && *moduleCacheDir == "":
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
 			return verifyrunExitUsageError
-		case *openBracket && *failFirstMode && *transitionRecord != "":
+		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord):
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
@@ -3210,7 +3210,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution needs --root; it never derives a root from Git")
 			return verifyrunExitCouldNot
 		}
-		if *failFirstMode {
+		if *failFirstMode && !adoptionFile(*transitionRecord) {
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitCouldNot
 		}
@@ -3490,6 +3490,22 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	}
+	adoptKey := ""
+	if strings.HasPrefix(transitionDescriptor, adoptMarker) {
+		if !netnsContainer || !*failFirstMode || rowsSet || *baseLog == "" || *dryRun || *ci || container.moduleBase != adoptParent || *historyPack == "" {
+			_, _ = fmt.Fprintln(stderr, "adoption requires the full admitted fail-first container run, history, base cache and logs")
+			return verifyrunExitCouldNot
+		}
+		var err error
+		adoptKey, err = adoptExecution(transitionDescriptor, attestation, *imageDigest, *baseRev, *deliveringRev)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return verifyrunExitCouldNot
+		}
+	} else if *failFirstMode && transitionDescriptor != "" {
+		_, _ = fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
+		return verifyrunExitCouldNot
+	}
 	// numbered runs index for index with rows: whether each row carried its own
 	// `#` cell, which --rows requires of every row in the run set.
 	// Each row carries what its own Env cell declares, read by position from
@@ -3726,8 +3742,14 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", ferr)
 			return verifyrunExitCouldNot
 		}
+		if adoptKey != "" {
+			if err := adoptBaseEvidence(ff, retained, baseRoot, bindingSource); err != nil {
+				_, _ = fmt.Fprintln(stderr, err)
+				return verifyrunExitCouldNot
+			}
+		}
 		for id, f := range ff {
-			if delivering != "" && (f.State == baseRed || f.State == baseGreen) {
+			if delivering != "" && (f.State == baseRed || f.State == baseGreen || f.State == baseAbsent) {
 				f.Delivering = ffShort(delivering)
 				ff[id] = f
 			}
@@ -3770,6 +3792,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			ws[i].Base = failFirstCell(f.Base, f.State, f.Exit, ws[i].Tree)
 			if f.Delivering != "" {
 				ws[i].Base += " · delivering=" + f.Delivering
+			}
+			if adoptKey != "" && f.State == baseRed && ws[i].State == statePass && ws[i].Exit == 0 {
+				ws[i].Base += " · adoption=" + adoptKey + " step=" + adoptStep(ws[i].ID)
 			}
 			if f.OutputDigest != "" {
 				ws[i].Base += " output=" + f.OutputDigest + " log=" + f.LogName
@@ -4059,6 +4084,9 @@ func readAcceptanceRecord(path string) (raw []byte, descriptor string, transitio
 	}
 	descriptor = strings.TrimSpace(string(raw))
 	transition, why = acceptanceRecordKind(descriptor)
+	if strings.HasPrefix(descriptor, adoptMarker) && string(raw) != descriptor && string(raw) != descriptor+"\n" {
+		why = "noncanonical adoption record"
+	}
 	return
 }
 

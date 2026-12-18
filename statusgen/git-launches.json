@@ -9,9 +9,9 @@
       "owner": "statusgen/acceptancetransition.go — transitionFirstParents caller maintainer"
     },
     "s002": {
-      "operation": "provenanceParents(dir, amendment)",
+      "operation": "provenanceParents(dir, rev)",
       "why": "Qualified typed read uses the canonical gitcore owner on the complete supported profile. Its existing native branch is selected before reading for positively observed repository/configuration, shallow, filesystem or selector limitations. Ordinary and isolated provenance policies remain distinct; actual read errors never retry natively. TestGoGitReadParity exercises cold upper calls with native execution poisoned.",
-      "owner": "statusgen/acceptancetransition.go — acceptanceStep caller maintainer"
+      "owner": "statusgen/acceptancetransition.go — transitionParents caller maintainer"
     },
     "s003": {
       "operation": "historyGit(dir, \"show\", \"--end-of-options\", rev+\":./\"+file)",
@@ -21,7 +21,7 @@
     "s004": {
       "operation": "provenanceRepoTop(dir)",
       "why": "Qualified typed read uses the canonical gitcore owner on the complete supported profile. Its existing native branch is selected before reading for positively observed repository/configuration, shallow, filesystem or selector limitations. Ordinary and isolated provenance policies remain distinct; actual read errors never retry natively. TestGoGitReadParity exercises cold upper calls with native execution poisoned.",
-      "owner": "statusgen/acceptancetransition.go — acceptanceStep caller maintainer"
+      "owner": "statusgen/rebaseline.go — approvalAuthority caller maintainer"
     },
     "s006": {
       "operation": "historyGit(dir, \"rev-parse\", \"--verify\", \"--quiet\", tree+\"^{commit}\")",
@@ -731,12 +731,12 @@
     "s149": {
       "operation": "provenanceParents(dir, delivery)",
       "why": "Qualified typed read uses the canonical gitcore owner on the complete supported profile. Its existing native branch is selected before reading for positively observed repository/configuration, shallow, filesystem or selector limitations. Ordinary and isolated provenance policies remain distinct; actual read errors never retry natively. TestGoGitReadParity exercises cold upper calls with native execution poisoned.",
-      "owner": "statusgen/protectedclosure.go — deliveryCoordinates caller maintainer"
+      "owner": "statusgen/protectedclosure.go — deliveryBaseCoordinates caller maintainer"
     },
     "s150": {
       "operation": "historyGit(dir, \"rev-list\", \"--first-parent\", \"--end-of-options\", head, \"^\"+parents[0])",
       "why": "Native history selection/rendering remains at this operation: full-history path simplification, first-parent/range walks, blame/-L/-S, date/identity formatting and bounded streams are not the canonical PathHistory/decoded Log contract. TestFlipHistoryParity demonstrates the path-walk difference; TestHeaderReadParity demonstrates decoded timestamp divergence. This does not claim unrelated typed ParentHashes reads are impossible.",
-      "owner": "statusgen/protectedclosure.go — deliveryCoordinates caller maintainer"
+      "owner": "statusgen/protectedclosure.go — deliveryBaseCoordinates caller maintainer"
     },
     "s151": {
       "operation": "historyGit(dir, \"show\", \"--end-of-options\", rev+\":./\"+file)",
@@ -1016,18 +1016,6 @@
   },
   "sites": [
     {
-      "key": "acceptancetransition.go::acceptanceStep::seam#1",
-      "expression": "provenanceParents(dir, amendment)",
-      "disposition": "moved",
-      "reason": "s002"
-    },
-    {
-      "key": "acceptancetransition.go::acceptanceStep::seam#2",
-      "expression": "provenanceRepoTop(dir)",
-      "disposition": "moved",
-      "reason": "s004"
-    },
-    {
       "key": "acceptancetransition.go::transitionBriefBytes::seam#1",
       "expression": "historyGit(dir, \"show\", \"--end-of-options\", rev+\":./\"+file)",
       "disposition": "retained",
@@ -1038,6 +1026,12 @@
       "expression": "historyGit(dir, \"rev-list\", \"--first-parent\", \"--reverse\", \"HEAD\", \"^\"+predecessor)",
       "disposition": "retained",
       "reason": "s001"
+    },
+    {
+      "key": "acceptancetransition.go::transitionParents::seam#1",
+      "expression": "provenanceParents(dir, rev)",
+      "disposition": "moved",
+      "reason": "s002"
     },
     {
       "key": "acceptancetransition.go::transitionWitnessTree::seam#1",
@@ -1934,13 +1928,13 @@
       "reason": "s148"
     },
     {
-      "key": "protectedclosure.go::deliveryCoordinates::seam#1",
+      "key": "protectedclosure.go::deliveryBaseCoordinates::seam#1",
       "expression": "provenanceParents(dir, delivery)",
       "disposition": "moved",
       "reason": "s149"
     },
     {
-      "key": "protectedclosure.go::deliveryCoordinates::seam#2",
+      "key": "protectedclosure.go::deliveryBaseCoordinates::seam#2",
       "expression": "historyGit(dir, \"rev-list\", \"--first-parent\", \"--end-of-options\", head, \"^\"+parents[0])",
       "disposition": "retained",
       "reason": "s150"
@@ -1950,6 +1944,12 @@
       "expression": "historyGit(dir, \"show\", \"--end-of-options\", rev+\":./\"+file)",
       "disposition": "retained",
       "reason": "s151"
+    },
+    {
+      "key": "rebaseline.go::approvalAuthority::seam#1",
+      "expression": "provenanceRepoTop(dir)",
+      "disposition": "moved",
+      "reason": "s004"
     },
     {
       "key": "reconcilefold.go::briefVersionAt::seam#1",
