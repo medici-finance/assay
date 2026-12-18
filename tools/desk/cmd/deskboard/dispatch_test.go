@@ -13,6 +13,7 @@ func dispatchHdrFixture() Header { return Header{AsOf: "2026-08-23T00:00:00Z"} }
 
 func TestDispatchReceiptSelection(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv(statusgenBinEnv, "diagnostic")
 	dir := filepath.Join(root, "docs", "streams", "alpha")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -30,9 +31,6 @@ esac
 `
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
-	}
-	if env, why := boardReceiptEnv(bin, "example/project"); env != nil || why == "" {
-		t.Fatal("diagnostic override received credential environment")
 	}
 	for _, tc := range []struct {
 		name, front, offline string
@@ -328,4 +326,85 @@ func TestMergeDispatch_CriticalFirst(t *testing.T) {
 	if got := driveRowTags(dispatchRow{Brief: "x/01", Score: 1}); got != "" {
 		t.Fatalf("a row with no drive and no critical arm must render no tag, got %q", got)
 	}
+}
+
+func TestBoardReceiptCredential(t *testing.T) {
+	root := t.TempDir()
+	stream := filepath.Join(root, "docs", "streams", "example")
+	if err := os.MkdirAll(stream, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stream, "brief-01.md"), []byte("---\nhandoffs: []\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(root, "statusgen")
+	shim := filepath.Join(root, "shim")
+	const reader = `#!/bin/sh
+test "$*" = "--next-up --root $3 --role-claims --consumer-receipts --forge" || exit 2
+test "$GH_TOKEN" = fixture-role || exit 3
+echo '{"claimsKnown": true}'
+`
+	if err := os.WriteFile(installed, []byte(reader), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shim, []byte("#!/bin/sh\nexit 9\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	lookup, role, mint := installedReceiptTool, sessionRoleFn, mintTokenFn
+	t.Cleanup(func() { installedReceiptTool, sessionRoleFn, mintTokenFn = lookup, role, mint })
+	installedReceiptTool = func(name string) (string, error) {
+		if name != "statusgen" {
+			t.Fatal(name)
+		}
+		return installed, nil
+	}
+	sessionRoleFn = func(string) (string, string, error) { return "worker", "fixture", nil }
+	calls := 0
+	mintTokenFn = func(role, repo string) (string, string, error) {
+		if role != "worker" || repo != "example/project" {
+			t.Fatal("unexpected role or repo")
+		}
+		calls++
+		return "fixture-role", "", nil
+	}
+	t.Setenv(statusgenBinEnv, "")
+	t.Setenv("GH_TOKEN", "ambient")
+	t.Setenv("GH_HOST", "example.invalid")
+	t.Setenv("GITHUB_TOKEN", "ambient")
+	t.Setenv("GH_ENTERPRISE_TOKEN", "ambient")
+	t.Setenv("ASSAY_ROLE_SECRET_DB", "unused")
+	t.Setenv("BASH_ENV", "unused")
+	t.Run("override", func(t *testing.T) {
+		t.Setenv(statusgenBinEnv, shim)
+		before := calls
+		if env, why := boardReceiptEnv(shim, "example/project"); env != nil || why == "" || calls != before {
+			t.Fatal("diagnostic override reached credential mint")
+		}
+	})
+	t.Run("environment", func(t *testing.T) {
+		env, why := boardReceiptEnv(installed, "example/project")
+		if why != "" {
+			t.Fatal(why)
+		}
+		want := map[string]string{"PATH": deskkit.DeskPath, "GH_TOKEN": "fixture-role", "GH_HOST": "github.com"}
+		for _, pair := range env {
+			key, value, _ := strings.Cut(pair, "=")
+			if strings.HasPrefix(key, "GH_") || strings.HasPrefix(key, "GITHUB_") || key == "PATH" || key == "BASH_ENV" || key == "ASSAY_ROLE_SECRET_DB" {
+				if expected, ok := want[key]; !ok || expected != value {
+					t.Fatalf("unexpected or duplicate variable %s", key)
+				}
+				delete(want, key)
+			}
+		}
+		if len(want) > 0 {
+			t.Fatal("missing reader environment")
+		}
+	})
+	t.Run("cell", func(t *testing.T) {
+		before := calls
+		v, err := nextUpForRoot(shim, root, "example/project")
+		if err != nil || !v.ClaimsKnown || calls != before+1 {
+			t.Fatalf("installed reader was not used: %v", err)
+		}
+	})
 }

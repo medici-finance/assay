@@ -198,11 +198,13 @@ type dispatchReport struct {
 	Rows             []dispatchRow           `json:"rows"`
 }
 
+var installedReceiptTool = deskkit.InstalledTool
+
 // Only a trusted installation may receive the desk's repository credential.
 // A diagnostic STATUSGEN_BIN override still works offline. Never substitute a
 // stored CLI login for the bound role or send the token to an arbitrary helper.
 func boardReceiptEnv(bin, repo string) ([]string, string) {
-	trusted, err := deskkit.InstalledTool("statusgen")
+	trusted, err := installedReceiptTool("statusgen")
 	if err != nil || bin != trusted {
 		return nil, "installed statusgen unavailable"
 	}
@@ -231,16 +233,24 @@ var receiptEnvForDispatch = boardReceiptEnv
 // nextUpForRoot runs `statusgen --next-up` against ONE root and returns its view.
 // Every failure is Unverifiable and names the root — the caller aborts (fail-closed).
 func nextUpForRoot(bin, absRoot, repo string) (dispatchView, error) {
-	cmd := exec.Command(bin, "--next-up", "--root", absRoot, "--role-claims")
 	var offline string
-	if deskkit.TreeDeclaresHandoffs(filepath.Join(absRoot, "docs", "streams")) {
-		var env []string
-		env, offline = receiptEnvForDispatch(bin, repo)
-		if offline == "" {
-			cmd.Args = append(cmd.Args, "--consumer-receipts", "--forge")
-			cmd.Env = env
-			cmd.Dir = absRoot
+	var env []string
+	declared := deskkit.TreeDeclaresHandoffs(filepath.Join(absRoot, "docs", "streams"))
+	if declared {
+		// A cell's PATH resolves a shim. For a normal sweep pass the role
+		// credential only to the installed executable, never through the shim.
+		if strings.TrimSpace(os.Getenv(statusgenBinEnv)) == "" {
+			if installed, err := installedReceiptTool("statusgen"); err == nil {
+				bin = installed
+			}
 		}
+		env, offline = receiptEnvForDispatch(bin, repo)
+	}
+	cmd := exec.Command(bin, "--next-up", "--root", absRoot, "--role-claims")
+	if declared && offline == "" {
+		cmd.Args = append(cmd.Args, "--consumer-receipts", "--forge")
+		cmd.Env = env
+		cmd.Dir = absRoot
 	}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -487,13 +497,13 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 		// Held-back decomposition: printed on EVERY run so an empty queue is never a
 		// bare "0". heldBackLine names which cap fired.
 		for _, h := range rep.Handoffs {
-			fmt.Fprintf(w, "HANDOFF %s %s -> %s row %s: %s", h.Repo, h.Producer, h.Consumer, h.Contract, h.State)
+			_, _ = fmt.Fprintf(w, "HANDOFF %s %s -> %s row %s: %s", h.Repo, h.Producer, h.Consumer, h.Contract, h.State)
 			for _, detail := range []string{h.Digest, h.Landing, h.Result, h.Hold, h.Reason, h.Owner, h.Next} {
 				if detail != "" {
-					fmt.Fprintf(w, "  %s", detail)
+					_, _ = fmt.Fprintf(w, "  %s", detail)
 				}
 			}
-			fmt.Fprintln(w)
+			_, _ = fmt.Fprintln(w)
 		}
 		fmt.Fprintf(w, "queue: %d shown of %d eligible; %s\n", rep.Shown, rep.Eligible, dispatchHeldBackLine(rep))
 		if len(rep.Rows) == 0 {

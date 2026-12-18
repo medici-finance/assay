@@ -226,7 +226,7 @@ RUN set -eux; \
     npm --version
 
 # Keep the suite at its existing paths and hard-link the pickup tools into
-# the trusted directory in the same layer. Use the Debian build of git and
+# the trusted directory in the same layer. Use the pinned upstream Git build and
 # a fixed launcher for the one checksum-pinned gh installation.
 RUN --mount=type=bind,from=desktools,source=/usr/local/bin,target=/mnt/suite \
     set -eu; \

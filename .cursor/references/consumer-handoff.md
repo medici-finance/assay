@@ -47,7 +47,8 @@ admitted consumer in a generated "Waiting on a delivery" section.
 
 On each sweep, read the handoffs in `deskboard dispatch`. For roots with declared handoffs,
 the installed reader uses the desk role to check the forge. An offline hold or an unreadable
-source calls for a fresh check in a provisioned worker. Keep the dependency in place.
+source calls for a fresh check in a provisioned worker. Never hand-edit a status cell, drop the
+`depends:` edge or hand-write a receipt to make a held consumer dispatchable.
 The generated board is a snapshot. Only queue rows are work offers. A valid receipt can
 still sit outside Next-up because of a claim, cap, decision or another dependency.
 
