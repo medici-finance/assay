@@ -12,11 +12,12 @@ import (
 
 // Exercise repeated dispatch through real local git allocation and a fake forge.
 // A previous review's tracked and untracked evidence must survive byte-for-byte.
+// regression: #9174
 func TestReviewFreshAllocation(t *testing.T) {
 	for _, lane := range []string{"assay--pr-77", "assay--pr-77--security"} {
 		t.Run(lane, func(t *testing.T) {
 			s := &stub{}
-			_, root := s.install(t)
+			_, root := s.installGitHub(t)
 			plantScripts(t, root)
 			gh := installGHStamp(t)
 			ddGit(t, "", "init", "-b", "main", root)
