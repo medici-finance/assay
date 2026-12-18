@@ -14,8 +14,9 @@ in its own window as a standing loop — ONE window at capacity replaces running
 never runs a ready verb. Marking an enrolled PR ready at the controller's request, after the
 worker's own recheck of enrollment, independent approval of the current head against the
 recorded base, and required CI for that head, is staged until graph-execution/25 ships. Today,
-review-desk flips every PR. A consumer brief picked up on a producer's delivery runs its first
-test against the landed delivery and records it, per
+review-desk flips every PR. Read the receipt or hold on `deskboard dispatch`.
+Let `deskdispatch` recheck each declared delivery before claim. Respect all other gates.
+Record the consumer's first test against the landing separately from pickup, per
 [`consumer-handoff.md`](../../references/consumer-handoff.md). The roles and the routing rules
 are in [desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
 
@@ -928,8 +929,7 @@ A hit means exit cleanly (restart by `rm <flag>` + re-arm); never halt mid-dispa
   agent-generated **risk summary**: *source* (publisher, repo, exact version, release date),
   *permissions* (network, filesystem, credentials or scopes it reads), and *persistence* (hooks,
   background processes, auto-update, files written outside its own directory). The PR cites the
-  issue; no issue, no install. Minimum release age is **7 days** — a younger release needs the
-  risk-summary issue PLUS a driver `bless` on it before install, never the worker's own judgment.
+  issue; no issue, no install.
 - **Insight-routing:** a systemic/process insight produced in passing (a wrap-up, a dispatch or drain
   note, an Evidence aside, a "this keeps recurring" observation) MUST also be filed as an issue in the
   project's own toolkit/methodology repo — commentary is not a register. Include the triggering
