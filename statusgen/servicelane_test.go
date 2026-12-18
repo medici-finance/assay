@@ -168,13 +168,57 @@ func laneLivePids(t *testing.T, bin string) []int {
 	return live
 }
 
+// The fixture's two liveness probes, laneAliveSh for the fakes and laneAlive
+// for the test, agree with each other and with pg_alive in
+// images/verify-runner/witness.sh and the lane's own serviceLaneProcs: a
+// zombie is not alive (#9215). Signal 0 and `kill -0` succeed on a zombie,
+// and under a PID 1 that does not reap (statusgen verifyrun in the verifier
+// container) every orphaned fake server stays one, so neither may decide
+// alone. With /proc the state letter in /proc/<pid>/stat decides (Z zombie,
+// X dead); without it, the first letter of `ps -o stat=` does; with neither,
+// the signal probe is the fallback.
+
 // laneAliveSh defines `alive <pid>` for the fakes: whether pid is a live
-// process.
-const laneAliveSh = `alive() { kill -0 "$1" 2>/dev/null; }
+// process. A zombie is not.
+const laneAliveSh = `alive() {
+  if [ -d /proc/self ]; then
+    { IFS= read -r s < "/proc/$1/stat"; } 2>/dev/null || return 1
+    s=${s##*) }
+    case $s in Z*|X*) return 1 ;; esac
+    return 0
+  fi
+  if command -v ps >/dev/null 2>&1; then
+    s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
+    s=${s#"${s%%[! ]*}"}
+    case $s in ''|Z*|X*) return 1 ;; esac
+    return 0
+  fi
+  kill -0 "$1" 2>/dev/null
+}
 `
 
-// laneAlive reports whether pid is a live process.
+// laneAlive reports whether pid is a live process. A zombie is not.
 func laneAlive(pid int) bool {
+	if _, err := os.Stat("/proc/self"); err == nil {
+		raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+		if err != nil {
+			return false // no such process
+		}
+		s := string(raw)
+		if i := strings.LastIndex(s, ") "); i >= 0 {
+			s = s[i+2:]
+		}
+		return !strings.HasPrefix(s, "Z") && !strings.HasPrefix(s, "X")
+	}
+	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		s := strings.TrimSpace(string(out))
+		return s != "" && s[0] != 'Z' && s[0] != 'X'
+	case errors.As(err, &ee):
+		return false // ps lists no such process
+	}
 	// Signal 0 probes liveness without delivering anything. os.Process
 	// keeps this file compiling on Windows, where laneFakes skips.
 	p, err := os.FindProcess(pid)
