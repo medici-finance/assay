@@ -1,5 +1,6 @@
 // The module set of the witness skew baseline: the statusgen commit
-// statusgen/fetch-baseline.sh pins. No package lives here. The module is a
+// statusgen/fetch-baseline.sh pins. Its one package, skewbaseline.go, only
+// imports those modules, so the root builds and vets like every other. It is a
 // root in images/verify-runner/go-module-roots.txt so an offline lane's module
 // cache holds what the skew tests need to build that baseline from source
 // when SG_OLD_BIN is unset. TestSkewBaselineModSet keeps go.mod and go.sum
