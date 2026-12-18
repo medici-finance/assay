@@ -38,6 +38,7 @@ profile. Later adoption, profile qualification and activation gates remain separ
 | 09 | [Qualify interactive Kubernetes standing desks through the shared runner](brief-09-qualify-interactive-kubernetes-standing-desks-through-the-shared-runner.md) | 11 | M | todo | — | — |
 | 10 | [Evaluate a Pi Durable runner with offline recovery fixtures](brief-10-evaluate-a-pi-durable-runner-with-offline-recovery-fixtures.md) | 1 | M | implemented | — | — |
 | 11 | [Evaluate Vercel durable-harness hosting against the Pi runner baseline](brief-11-evaluate-vercel-durable-harness-hosting-against-the-pi-runner-baseline.md) | 2 | M | todo | — | — |
+| 12 | [Evaluate Agent Host Protocol for Cockpit and Cell API session access](brief-12-evaluate-ahp-session-access.md) | 1 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 The generator owns the table. All briefs are M-sized, strong-tier work. New tests and
@@ -80,6 +81,7 @@ Global waves include the existing graph-execution prerequisites:
 | Wave | New work | Existing prerequisite |
 |---|---|---|
 | 1 | 01 qualified execution profile contract; 10 offline Pi Durable runner investigation (optional input, not a prerequisite) | graph-execution/20, wave 0 |
+| 1 | 12 AHP session access and replacement study | Independent offline research |
 | 2 | 02 prepared-environment receipt and workspace port; 11 Vercel durable-harness evaluation (optional input, not a prerequisite) | 01; 10 for 11 |
 | 3 | 06 AX compatibility and 07 Harness² refinement investigations | 01–02; independent of core integration |
 | 10 | 03 local supervisor/adapter readiness enforcement | 02 and graph-execution/22 (9), /26 (8) |
@@ -199,3 +201,9 @@ feasibility, incremental simplification and managed portability have separate ve
 Postgres/hosted behavior is source-classified only; a local result grants no runtime-store,
 Kubernetes, Sandbox or profile adoption. Stream admission under amendment 27 activates no
 runtime or profile, and existing approval, verification and activation owners are unchanged.
+
+## Independent session research
+
+[Brief 12](brief-12-evaluate-ahp-session-access.md) compares Agent Host Protocol with
+existing terminal access and planned Cockpit and Cell API work. It can run in wave 1
+without either durable runner evaluation. The outcome informs a separate adoption decision.
