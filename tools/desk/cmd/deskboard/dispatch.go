@@ -226,18 +226,16 @@ func boardReceiptEnv(bin, repo string) ([]string, string) {
 	return append(out, "GH_HOST=github.com", "GH_TOKEN="+token), ""
 }
 
+var receiptEnvForDispatch = boardReceiptEnv
+
 // nextUpForRoot runs `statusgen --next-up` against ONE root and returns its view.
 // Every failure is Unverifiable and names the root — the caller aborts (fail-closed).
 func nextUpForRoot(bin, absRoot, repo string) (dispatchView, error) {
-	return dispatchRootView(bin, absRoot, repo, boardReceiptEnv)
-}
-
-func dispatchRootView(bin, absRoot, repo string, receiptEnv func(string, string) ([]string, string)) (dispatchView, error) {
 	cmd := exec.Command(bin, "--next-up", "--root", absRoot, "--role-claims")
 	var offline string
 	if deskkit.TreeDeclaresHandoffs(filepath.Join(absRoot, "docs", "streams")) {
 		var env []string
-		env, offline = receiptEnv(bin, repo)
+		env, offline = receiptEnvForDispatch(bin, repo)
 		if offline == "" {
 			cmd.Args = append(cmd.Args, "--consumer-receipts", "--forge")
 			cmd.Env = env

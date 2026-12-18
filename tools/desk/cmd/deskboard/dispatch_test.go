@@ -47,13 +47,16 @@ esac
 				t.Fatal(err)
 			}
 			called := false
-			v, err := dispatchRootView(bin, root, "example/project", func(_, repo string) ([]string, string) {
+			original := receiptEnvForDispatch
+			t.Cleanup(func() { receiptEnvForDispatch = original })
+			receiptEnvForDispatch = func(_, repo string) ([]string, string) {
 				called = true
 				if repo != "example/project" {
 					t.Fatal(repo)
 				}
 				return []string{"RECEIPT_TEST=live"}, tc.offline
-			})
+			}
+			v, err := nextUpForRoot(bin, root, "example/project")
 			if err != nil || called != tc.wantCall {
 				t.Fatalf("called=%v err=%v", called, err)
 			}
