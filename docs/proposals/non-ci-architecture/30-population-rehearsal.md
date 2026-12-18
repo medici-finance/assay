@@ -29,11 +29,14 @@ own fixture. All new Go logic lives in test files.
 
 ## Candidate cell.env contract
 
-Before migration, both spellings of the review role mean one desk.
+Before migration, the legacy list names one desk per role.
 
 ```text
-ROLES="worker-desk pr-review-desk review-desk verify-desk"
+ROLES="worker-desk review-desk verify-desk"
 ```
+
+The rehearsal's legacy fixture also lists the retired review alias beside
+review-desk. The reader folds both spellings into one review desk.
 
 Proposed replacement, on one line in a **staged copy only**.
 

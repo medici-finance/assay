@@ -422,6 +422,11 @@
       "reason": "throwaway prototype for the staged design of issue #8271: run by hand inside a local --network none container per the proposal page, named by no workflow, Makefile or plugin bundle, never installed or released as an operator CLI"
     },
     {
+      "class": "demo",
+      "pattern": "docs/proposals/non-ci-architecture/examples/population_rehearsal.py",
+      "reason": "disposable decision rehearsal for issue #5502: takes no arguments, is run by hand per its proposal page to execute four named offline Go tests with module downloads disabled, is named by no workflow, Makefile or plugin bundle, and is never installed or released as an operator CLI"
+    },
+    {
       "class": "fixture",
       "pattern": "docs/vision/build_pdf.py",
       "reason": "offline publication builder for the committed vision-report PDF (issue #2489): takes no arguments, is run by hand per docs/vision/BUILD.md when the report changes, is named by no workflow, Makefile or plugin bundle, and is not an Assay operator command"

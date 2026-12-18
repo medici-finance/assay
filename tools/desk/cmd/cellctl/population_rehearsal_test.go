@@ -16,8 +16,8 @@ import (
 
 // Proposal #5502. This test-only decoder deliberately accepts a small fixture
 // vocabulary. No shipped reader accepts the new key as a population contract.
-const rehearsalKey = "DESK_POPULATION_V1"
-const rehearsalConfig = rehearsalKey + "=w1:worker-desk:local:running:1,w2:worker-desk:remote:running:1,r1:review-desk:local:paused:-,r2:review-desk:remote:running:-,r3:review-desk:local:running:-,v1:verify-desk:local:stopped:-"
+const rehearsalVar = "DESK_POPULATION_V1"
+const rehearsalConfig = rehearsalVar + "=w1:worker-desk:local:running:1,w2:worker-desk:remote:running:1,r1:review-desk:local:paused:-,r2:review-desk:remote:running:-,r3:review-desk:local:running:-,v1:verify-desk:local:stopped:-"
 
 type rehearsalEntry struct {
 	role, profile, state string
@@ -30,7 +30,7 @@ func rehearsalRead(raw string) (map[string]rehearsalEntry, error) {
 	seen := map[string]bool{}
 	// Reject duplicate declarations and substitutions before values can expand.
 	_, err := overlayEnvLines(runtime.GOOS, env, []byte(raw), layerCellEnv, func(n int, k string) error {
-		if k != "ROLES" && k != rehearsalKey {
+		if k != "ROLES" && k != rehearsalVar {
 			return fmt.Errorf("unsupported fixture key on line %d", n)
 		}
 		if len(seen) > 0 || strings.ContainsAny(lines[n-1], "$`;+\\") {
@@ -55,12 +55,12 @@ func rehearsalRead(raw string) (map[string]rehearsalEntry, error) {
 		}
 		return out, nil
 	}
-	if !seen[rehearsalKey] || strings.TrimSpace(raw) != rehearsalKey+"="+env.Get(rehearsalKey) {
+	if !seen[rehearsalVar] || strings.TrimSpace(raw) != rehearsalVar+"="+env.Get(rehearsalVar) {
 		return nil, fmt.Errorf("expected one literal V1 assignment")
 	}
 	valid := regexp.MustCompile("^[a-z][a-z0-9-]{0,31}$")
 	roles := map[string]bool{}
-	for _, record := range strings.Split(env.Get(rehearsalKey), ",") {
+	for _, record := range strings.Split(env.Get(rehearsalVar), ",") {
 		f := strings.Split(record, ":")
 		if len(f) != 5 || !valid.MatchString(f[0]) || !slices.Contains(knownRoles, f[1]) {
 			return nil, fmt.Errorf("invalid entry")
@@ -197,7 +197,7 @@ func TestPopulationMigrationPreview(t *testing.T) {
 	}
 	write(rehearsalConfig)
 	env := &Env{vals: map[string]string{}, set: map[string]bool{}}
-	if err := parseCellEnv(env, file); err != nil || env.Get(rehearsalKey) != strings.TrimPrefix(rehearsalConfig, rehearsalKey+"=") {
+	if err := parseCellEnv(env, file); err != nil || env.Get(rehearsalVar) != strings.TrimPrefix(rehearsalConfig, rehearsalVar+"=") {
 		t.Fatal("candidate did not survive cell.env reader", err)
 	}
 	write(string(saved))
