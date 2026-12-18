@@ -147,6 +147,50 @@ func TestAttestCaseVariantRoot(t *testing.T) {
 	}
 }
 
+// TestAttestCaseDistinctHome: on a case-sensitive file system a directory
+// whose name differs from the home's only in letter case is another
+// directory, and its spelling is never folded into the home's. A clone there
+// carrying a copy of the home's record is refused as a different worktree.
+// regression: #9187
+func TestAttestCaseDistinctHome(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Home")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(filepath.Dir(root), "HOME")
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Skip("case-insensitive file system: no second directory differing only in case")
+	}
+	verifierFixtureRepo(t, root, nil)
+	if err := PrepareVerifierAttestation(root, "example-org/one", "brief.md", "gpt-6-astra", "strong"); err != nil {
+		t.Fatal(err)
+	}
+	f := &verifierForge{actor: "example-desk[bot]"}
+	if _, err := IssueVerifierAttestation(root, f); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := verifierFixtureGitCommand("clone", "--no-hardlinks", root, other).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	if out, err := verifierFixtureGitCommand("-C", other, "checkout", "--detach").CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	if _, home, err := verifierHome(other); err != nil || filepath.Base(home) != "HOME" {
+		t.Fatalf("case-distinct directory took another spelling: %q, %v", home, err)
+	}
+	r, err := verifierLoad(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifierSave(other, r); err != nil {
+		t.Fatal(err)
+	}
+	_, err = CheckVerifierAttestationWithForge(other, "brief.md", f)
+	if err == nil || !strings.Contains(err.Error(), "belongs to a different worktree") {
+		t.Fatalf("case-distinct home: want refusal as a different worktree, got %v", err)
+	}
+}
+
 // TestVerifierSameDir: one directory under two spellings is the same; two
 // directories are not, whatever their names.
 func TestVerifierSameDir(t *testing.T) {

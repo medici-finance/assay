@@ -1,0 +1,2 @@
+### Fixed
+- Verifier attestation binds its home under the one spelling the file system lists for it, resolved component by component by file identity, so a home named in another letter case on a case-insensitive mount (Linux over a macOS bind mount included) is the same home on every platform, while a directory that differs only in case on a case-sensitive file system stays a different home and is refused (#9187).
