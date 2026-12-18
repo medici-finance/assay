@@ -1,0 +1,107 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+const (
+	protectedStageDelivery = contractDelivery
+	protectedStageParent   = contractParent
+	protectedStageOwner    = "medici-finance"
+	// Same case-insensitive transitive owner exclusion as stage-cache.sh.
+	protectedStagePrivate = "github.com/[mM][eE][dD][iI][cC][iI]-[fF][iI][nN][aA][nN][cC][eE]"
+)
+
+// protectedStageRequest is the bounded input the stage adapter projects
+// from the already admitted forge-neutral/39 request. No credential or command
+// is transported. The cache digest is checked again in the offline witness.
+type protectedStageRequest struct {
+	Source, Delivery, Base, Tree, CacheDigest string
+}
+
+// prepareProtectedStageCache takes a fresh private output directory outside the
+// ambient cache. Only a matching digest permits promotion to the PVC's mod path.
+// Only an explicit protected stage projection selects this function.
+func prepareProtectedStageCache(home, fresh string, request protectedStageRequest, stdout io.Writer) (receiptModuleCache, error) {
+	return prepareModuleCache(home, fresh, []string{protectedStageOwner}, request.Base, stdout, request)
+}
+
+func (r protectedStageRequest) validate(home string) error {
+	if r.Delivery != protectedStageDelivery || r.Base != protectedStageParent ||
+		!isObjectID(r.Source) || !sha256DigestRe.MatchString(r.CacheDigest) || !sha256DigestRe.MatchString(r.Tree) {
+		return fmt.Errorf("invalid protected stage coordinates")
+	}
+	read := gitCoreForCommits(home, r.Source, r.Delivery, r.Base)
+	if read.err != nil || read.native != "" || read.prefix != "" {
+		return fmt.Errorf("protected stage requires a qualified complete checkout")
+	}
+	urls, err := read.repo.RemoteURLs("origin")
+	if err != nil || !slices.Equal(urls, []string{"https://github.com/" + publicAssayRepo + ".git"}) {
+		return fmt.Errorf("unexpected protected stage origin")
+	}
+	for _, ref := range []string{"HEAD", "refs/remotes/origin/main"} {
+		got, err := read.repo.Resolve(ref)
+		if err != nil || got.String() != r.Source {
+			return fmt.Errorf("stage source mismatch for %s", ref)
+		}
+	}
+	parents, err := read.repo.ParentHashes(r.Delivery)
+	if err != nil || len(parents) == 0 || parents[0] != r.Base {
+		return fmt.Errorf("stage baseline is not the first parent")
+	}
+	if ok, err := read.repo.IsAncestor(r.Delivery, r.Source); err != nil || !ok {
+		return fmt.Errorf("delivery is outside stage source history")
+	}
+	if digest, err := homeTreeDigest(home); err != nil || digest != r.Tree {
+		return fmt.Errorf("stage source differs from admitted host tree")
+	}
+	return nil
+}
+
+// stageReplacements preserves the stager's refusal of off-tree, vendor,
+// testdata and symlink directory replacements. A local replacement outside
+// the manifest is allowed only for a leaf with no dependency graph of its own.
+func stageReplacements(home string, roots, env []string) error {
+	for _, root := range roots {
+		raw, err := goModEditJSON(filepath.Join(home, root, "go.mod"), env)
+		var m struct {
+			Replace []struct {
+				New struct{ Path, Version string }
+			}
+		}
+		if err != nil || json.Unmarshal(raw, &m) != nil {
+			return fmt.Errorf("stage cannot read module root %s", root)
+		}
+		for _, rp := range m.Replace {
+			if rp.New.Version != "" {
+				continue
+			}
+			rel := filepath.ToSlash(filepath.Join(root, rp.New.Path))
+			if filepath.IsAbs(rp.New.Path) || !filepath.IsLocal(rel) {
+				return fmt.Errorf("stage replacement escapes the checkout")
+			}
+			for _, part := range strings.Split(rel, "/") {
+				if part == "vendor" || part == "testdata" || part == ".git" {
+					return fmt.Errorf("stage replacement inside an excluded directory")
+				}
+			}
+			if _, err := homeRegularFile(home, rel+"/go.mod"); err != nil {
+				return err
+			}
+			if slices.Contains(roots, rel) {
+				continue
+			}
+			raw, err := goModEditJSON(filepath.Join(home, rel, "go.mod"), env)
+			var dep struct{ Require, Replace []json.RawMessage }
+			if err != nil || json.Unmarshal(raw, &dep) != nil || len(dep.Require)+len(dep.Replace) != 0 {
+				return fmt.Errorf("stage replacement outside the manifest is not a leaf")
+			}
+		}
+	}
+	return nil
+}
