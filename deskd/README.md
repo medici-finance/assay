@@ -148,3 +148,46 @@ published or triggered. Full automatic test coverage is therefore pending.
 No current consumer is declared retired and no source repository is modified.
 Publication checks cover the complete proposed tracked tree and outward text;
 private provenance and the source consumer inventory remain outside this tree.
+
+## Local GitHub inbox preview
+
+Launch the browser setup from an attended shell with the matching cellctl release.
+
+```sh
+cellctl deskd <cell> --setup
+```
+
+Open the loopback URL printed by the launcher. Setup reads the selected cell's
+single-cell YAML, its repository list, and its own roster. The launcher uses
+the cell's deskd address. Give concurrent cells distinct loopback ports.
+The process owns the port through sign-in. Stop it with Ctrl-C.
+
+- Install the matching deskd binary in the cell's bin directory. The launcher
+  looks for deskd.exe on Windows. Put deskapps, desktoken, gh and jq on PATH.
+  Configure gh for the trusted GitHub account that registers the App.
+  The optional advice button uses the cell's selected Codex or Claude CLI
+  when available. It sends the issue and recent discussion only on request.
+- The host launch applies to GitHub.com organization repositories and cells
+  that permit operator-side tools. Container, peer, scrubbed and Kubernetes
+  compatibility profiles keep their existing isolation rules. The cell needs
+  its own cells YAML and a private roster.env with ASSAY_BLESS_LOGIN and
+  optional ASSAY_TRUSTED_LOGINS. Supply trusted bot slugs for bot-authored
+  decisions. Keep the roster in the selected cell's config home.
+- Register a private reader for each organization. Select only the listed
+  repositories. Setup checks exact repository coverage and the four read
+  permissions. It stores App registration state under the cell's inbox
+  directory. Never commit that directory. The reader refreshes every 45 minutes.
+- Use a separate browser OAuth App. Its callback must match the displayed
+  loopback URL. The wizard keeps the client secret in memory for this run.
+  Reuse the registration on restart. GitHub's repo scope extends beyond the
+  selected repositories. Confirm that access before signing in.
+- Local sign-in requires a separate explicit confirmation on each run. Only
+  rostered human logins can sign in. Pinned numeric account IDs must also
+  match. The existing repository permission checks still apply. Only the
+  trusted answer_as login, defaulting to the roster's blessing login, can
+  start answering. The cell's blessing authority still determines whether
+  a previous reply counts as a ruling. Restart after a roster change.
+
+Setup grants no terminal access. Regular deskd launches retain the existing
+per-user identity rollout rules. This attended preview makes no changes to
+the hosted deployment, the cell's YAML, or its normal startup setting.
