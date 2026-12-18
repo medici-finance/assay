@@ -182,8 +182,8 @@ nothing earlier can prove it. For each obligation checked after merge, name its 
 failure: it holds a named consumer, it belongs in the daily system check, or it holds the
 release. When a brief sets several such obligations, give it a table with the columns
 Obligation, Earliest stage and A failure holds. When a consumer builds on this brief's landed
-interface before full verification, the `handoffs:` declaration is staged with
-graph-execution/45; until it ships, follow the **Today** steps in
+interface before full verification, keep the consumer's `depends:` edge and declare its
+`handoffs:` entry with the specific Verify row that proves the interface. Follow
 [`consumer-handoff.md`](../../references/consumer-handoff.md). Roles and routing:
 [desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
 

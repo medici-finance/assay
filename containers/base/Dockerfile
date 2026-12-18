@@ -225,9 +225,25 @@ RUN set -eux; \
     node --version; \
     npm --version
 
-# desk-tools suite + statusgen: the compiled, version-stamped static binaries
-# from the pinned desk-tools image, onto PATH. No source, no re-compile.
-COPY --from=desktools /usr/local/bin/ /usr/local/bin/
+# Keep the suite at its existing paths and hard-link the pickup tools into
+# the trusted directory in the same layer. Use the pinned upstream Git build and
+# a fixed launcher for the one checksum-pinned gh installation.
+RUN --mount=type=bind,from=desktools,source=/usr/local/bin,target=/mnt/suite \
+    set -eu; \
+    install -d -m 0755 /opt/desk-tools/bin; \
+    for src in /mnt/suite/*; do \
+        test -f "$src" && test ! -L "$src" && test -x "$src" || exit 1; \
+        name=${src##*/}; \
+        install -m 0755 "$src" "/usr/local/bin/$name"; \
+        case "$name" in \
+            statusgen|deskdispatch|deskgit|deskboard|deskdecision|deskread|desktoken) \
+                ln "/usr/local/bin/$name" "/opt/desk-tools/bin/$name" ;; \
+        esac; \
+    done; \
+    test ! -e /usr/bin/git; test ! -e /usr/bin/gh; \
+    install -m 0755 /usr/local/bin/git /usr/bin/git; \
+    printf '%s\n' '#!/bin/sh' 'exec /usr/local/bin/gh "$@"' > /usr/bin/gh; \
+    chmod 0755 /usr/bin/gh
 
 # The assay plugin baked from this repo: skills, commands, hooks. A desk session
 # finds its skill by public desk name under /opt/assay/plugin/skills. The
@@ -286,7 +302,7 @@ ENV HOME=/work \
     GOCACHE=/work/.cache/go-build \
     NPM_CONFIG_PREFIX=/work/.npm-global \
     ASSAY_PLUGIN_DIR=/opt/assay/plugin \
-    PATH=/usr/local/go/bin:/work/.npm-global/bin:/work/go/bin:/usr/local/bin:/usr/bin:/bin
+    PATH=/opt/desk-tools/bin:/usr/local/go/bin:/work/.npm-global/bin:/work/go/bin:/usr/local/bin:/usr/bin:/bin
 
 # Create /work owned by desk BEFORE declaring the volume, so a fresh named
 # volume inherits desk ownership. VOLUME marks it as persistent working state.
@@ -339,6 +355,24 @@ RUN set -eux; \
         echo "a symlink under /usr/local resolves outside it" >&2; \
         exit 1; \
     fi; \
+    test "$(command -v statusgen)" = /opt/desk-tools/bin/statusgen; \
+    test -x /usr/local/bin/gh; test ! -L /usr/local/bin/gh; \
+    ( export PATH=/opt/desk-tools/bin:/usr/bin:/bin; \
+      for name in gh git statusgen deskdispatch deskgit deskboard; do \
+          case "$name" in gh|git) bin=/usr/bin/$name ;; *) bin=/opt/desk-tools/bin/$name ;; esac; \
+          test "$(command -v "$name")" = "$bin"; \
+          test -f "$bin"; test -x "$bin"; \
+          current=$bin; \
+          while test "$current" != /; do \
+              test ! -L "$current"; \
+              test "$(stat -c %u:%g "$current")" = 0:0; \
+              mode=$(stat -c %a "$current"); \
+              test "$((0$mode & 06022))" = 0; \
+              current=$(dirname "$current"); \
+          done; \
+          "$bin" --version; \
+      done; \
+      test -x "$(git --exec-path)/git-remote-https" ); \
     if find /opt/assay -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .; then \
         echo "a path under /opt/assay is a symlink, is set-id, is not root:root, or is writable by its group or others" >&2; \
         exit 1; \
