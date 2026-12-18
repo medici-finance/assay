@@ -155,6 +155,15 @@ var benignShapes = []benignShape{
 		},
 	},
 	{
+		ID: "arch-digest-pin", Context: ctxLine, Issue: "#9265",
+		Doc: "a per-architecture pin line TOOL_SHA256_ARCH= then exactly 64 lowercase hex, ARCH " +
+			"one of AMD64, ARM64, X86_64 or AARCH64, behind at most ARG or ENV and with nothing " +
+			"else on the line, never a credential-named TOOL",
+		Admitted: []string{"case:arch-pin-arg"},
+		Bounds:   []string{"case:arch-pin-trailing", "case:arch-pin-hex-63"},
+		line:     isArchDigestPin,
+	},
+	{
 		ID: "public-release-checksum", Context: ctxPair, Issue: "#4284",
 		Doc:      "a release checksum and adjacent asset URL that match one independently published record shipped with the scanner",
 		Admitted: []string{"case:published-release-pin"},
@@ -260,6 +269,13 @@ var mixedCaseWords = []string{"OAuth"}
 // `HEX` is not on the list: it names an encoding, not a digest, so it is admitted only
 // directly behind one of these (`…_DIGEST_HEX`, `…_SHA256_HEX`).
 var digestKeys = []string{"SHA", "SHA1", "SHA256", "DIGEST", "CHECKSUM", "COMMIT"}
+
+// archPinArches are the closed list of ARCH suffixes isArchDigestPin admits after
+// `_SHA256_` (#9265): the two architectures this repository builds, in the Docker
+// TARGETARCH spelling (AMD64, ARM64) and the uname spelling (X86_64, AARCH64). A closed
+// list, not an ALL-CAPS shape rule, for the digestKeys reason: the suffix is the context
+// that tells a release pin from any other 64-hex value.
+var archPinArches = []string{"AMD64", "ARM64", "X86_64", "AARCH64"}
 
 // credentialStems refuse the digest-key strip when any of them appears ANYWHERE in the
 // full env-var name, so `SIGNING_SECRET_SHA=` or `ENCRYPTION_KEY_DIGEST_HEX=` never pass on
