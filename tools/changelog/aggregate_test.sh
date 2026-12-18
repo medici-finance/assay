@@ -23,6 +23,14 @@ pass=0; fail=0
 ok()  { echo "ok   - $1"; pass=$((pass+1)); }
 bad() { echo "FAIL - $1"; fail=$((fail+1)); }
 
+# T1 (checked at the end): the suite writes nothing under its own directory.
+# A verify bracket refuses any row that changes the checkout, git-ignored files
+# included, so every scratch file this suite makes must live under TMPDIR. The
+# marker sits outside the tree; anything under $here newer than it was written
+# by this run.
+T1_MARK="$(mktemp "${TMPDIR:-/tmp}/clagg-mark-XXXXXX")"
+sleep 1
+
 # Empty Unreleased so only fragments feed the aggregate (except where a case
 # writes a residual bullet in).
 CL_EMPTY=$'# Changelog\n\n## Unreleased\n\n## v0.1.0 — 2026-01-01\n\n### Added\n- seed\n'
@@ -507,6 +515,51 @@ if [ "$rc" = 0 ] && grep -q 'early-one' <<<"$sec" && grep -q 'late-one' <<<"$sec
   ok "R6 no-flag roll aggregates everything and removes nothing"
 else
   bad "R6 no-flag roll (rc: $rc)"; printf '%s\n' "$sec"
+fi
+
+# B1/B2: the fixture builder writes only where it is safe to. B1: a
+#     caller-supplied path inside this checkout is refused (exit 2) and nothing
+#     is created there. B2: a caller-supplied directory that holds anything but
+#     an earlier fixture is refused (exit 2) and left as it was — the builder
+#     rebuilds by deleting its target, so it must never delete a stranger's.
+#     B3: rebuilding over its own earlier fixture at a caller path succeeds.
+MK="$here/testdata/make-credits-fixture.sh"
+top="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)"
+if [ -n "$top" ]; then
+  b1="$here/testdata/b1-in-tree-fixture"
+  bash "$MK" "$b1" >/dev/null 2>&1; rc=$?
+  if [ "$rc" = 2 ] && [ ! -e "$b1" ]; then
+    ok "B1 builder refuses a path inside the checkout (rc 2, nothing made)"
+  else
+    bad "B1 builder in-tree path (rc: $rc)"; rm -rf "$b1"
+  fi
+else
+  bad "B1 could-not-check: $here is not in a git work tree"
+fi
+b2="$(mktemp -d "${TMPDIR:-/tmp}/clagg-XXXXXX")"
+printf 'keep\n' > "$b2/keep.txt"
+bash "$MK" "$b2" >/dev/null 2>&1; rc=$?
+if [ "$rc" = 2 ] && [ "$(cat "$b2/keep.txt" 2>/dev/null)" = keep ] && [ ! -e "$b2/.git" ]; then
+  ok "B2 builder refuses a non-fixture directory and leaves it intact"
+else
+  bad "B2 builder foreign directory (rc: $rc)"
+fi
+b3="$(mktemp -d "${TMPDIR:-/tmp}/clagg-XXXXXX")/fx"
+bash "$MK" "$b3" >/dev/null 2>&1; rc=$?
+printed="$(bash "$MK" "$b3" 2>/dev/null)"; rc2=$?
+if [ "$rc" = 0 ] && [ "$rc2" = 0 ] && [ -f "$b3/changelog/never-merged.md" ] \
+   && [ "$printed" = "$b3" ]; then
+  ok "B3 builder rebuilds its own fixture at a caller path and prints it"
+else
+  bad "B3 builder rebuild at caller path (rc: $rc rc2: $rc2)"
+fi
+
+# T1: see the marker at the top.
+written="$(find "$here" -newer "$T1_MARK" -print 2>/dev/null)"
+if [ -z "$written" ]; then
+  ok "T1 the suite wrote nothing under its own directory"
+else
+  bad "T1 the suite wrote under its own directory:"; printf '%s\n' "$written" | head -5
 fi
 
 echo "---"
