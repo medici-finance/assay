@@ -54,7 +54,7 @@ func HistoryTags(home, prefix string) ([]HistoryRef, error) {
 		return nil, err
 	}
 	if closer, ok := r.repo.Storer.(io.Closer); ok {
-		defer closer.Close()
+		defer func() { _ = closer.Close() }()
 	}
 	iter, err := r.repo.Storer.IterReferences()
 	if err != nil {
@@ -128,7 +128,7 @@ func WriteHistoryPackTags(home, source, prefix string, tags []HistoryRef, out io
 		return err
 	}
 	if closer, ok := r.repo.Storer.(io.Closer); ok {
-		defer closer.Close()
+		defer func() { _ = closer.Close() }()
 	}
 	shallow, err := r.repo.Storer.Shallow()
 	if err != nil || len(shallow) != 0 {
@@ -189,7 +189,7 @@ func ReadHistoryPackTags(dest, source, prefix string, tags []HistoryRef, in io.R
 		return err
 	}
 	if closer, ok := r.Storer.(io.Closer); ok {
-		defer closer.Close()
+		defer func() { _ = closer.Close() }()
 	}
 	if err := packfile.UpdateObjectStorage(r.Storer, in); err != nil {
 		return fmt.Errorf("gitcore: invalid history pack: %w", err)
