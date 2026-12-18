@@ -85,15 +85,16 @@ Start with specification 1.1.0. Pin revisions and distinguish optional channels 
 | Existing deskd stream, `deskd/internal/serve/v1_terminal.go`, `deskd/internal/terminal/ring.go` and `deskd/internal/terminal/follow.go` | Use snapshots and ordered actions for conversation replay. Avoid another scrollback buffer for turns. | Byte offsets, raw terminal replay and resync. Prove byte parity before dropping any ring. |
 | Existing registry, attach and state under `deskd/internal/terminal` | Host discovery and subscriptions could supply session lists and activity. | Desk membership, driver attachment, replacement, capacity and liveness. |
 | Existing `v1_terminal_actions.go`, `send.go`, `sessions.go` | Compare typed turns and session create/dispose with terminal text entry and custom session plumbing. | Check arbitrary keystrokes, atomic wait-then-send, identity, audit and process lifetime independently. |
-| Hypothetical Cockpit conversation view across operator UI surfaces. Cockpit's planned scope in cell-api/04 is the read, status and reconnect client; the maintainer decides whether any brief or proposal owns this view. | Use turns, tool events and pending prompts instead of terminal parsing and bespoke multi-viewer chat synchronization. Report it as a possible new operator capability unless the maintainer names an owning brief. | Shell, selection, rendering, terminal fallback and operator content outside the session. |
+| Hypothetical Cockpit conversation view across operator UI surfaces. Cockpit's planned scope in cell-api/04 is the read, status and reconnect client; the briefs read for this study did not plan this view as of 2026-12-18. | Use turns, tool events and pending prompts instead of terminal parsing and bespoke multi-viewer chat synchronization. Report it as a possible new operator capability unless Task 1 finds a brief that plans it. | Shell, selection, rendering, terminal fallback and operator content outside the session. |
 | Cell API /01–04 service and thin clients | Reuse negotiation, reducers and reconnect for host state. Test whether a separate session event format or cursor can be omitted. | Generated client, cell-wide SSE and resync, CLI/MCP parity, filtering and mounted authorization. Charge translation and duplicate replay to AHP. |
 | Agent execution /04–05 and /10–11 | Reuse observations of tool activity and waiting. | Runner recovery, writer fencing, effects, handoff, evidence and acceptance. |
 
 Count existing work as removable only when the replacement meets original obligations
 and the last caller can migrate under cell-api/07. Count avoided planned work separately,
-and only against a row that names an owning brief. For the Cockpit conversation row the
-maintainer decides whether an owning brief exists; until one is named, report the row as
-a possible new operator capability, not as avoided planned work.
+and only against a row that names an owning brief. The Cockpit conversation row names
+none: the briefs read for this study did not plan that view as of 2026-12-18. Unless
+Task 1 finds one that does, report the row as a possible new operator capability, not
+as avoided planned work.
 Recommend a trial only for a concrete saving or a demonstrated new operator capability
 without weaker controls. Otherwise retain the baseline or defer with the missing evidence.
 Record unavailable comparisons as could-not-check.

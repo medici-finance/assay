@@ -206,5 +206,5 @@ runtime or profile, and existing approval, verification and activation owners ar
 
 [Brief 12](brief-12-evaluate-ahp-session-access.md) compares Agent Host Protocol with
 existing terminal access, planned Cell API work and a hypothetical Cockpit conversation
-view; the maintainer decides whether any brief owns that view. It can run in wave 1
+view, which the briefs read for this study did not plan as of 2026-12-18. It can run in wave 1
 without either durable runner evaluation. The outcome informs a separate adoption decision.
