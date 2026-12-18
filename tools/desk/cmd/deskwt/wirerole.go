@@ -55,6 +55,13 @@ func runWireRole(path, role string) (err error) {
 	if serr := setCommitIdentity(target, name, email); serr != nil {
 		return serr
 	}
+	// The window that uses this root may run git under a different HOME than this process (a
+	// house cell wires under the cell home, the window runs under the operator's), so a global
+	// author.* or committer.* key could still author commits there. Worktree scope outranks
+	// global config under any HOME: stamp all four keys so the identity holds in every one.
+	if serr := setIdentityOverrides(target, name, email); serr != nil {
+		return serr
+	}
 	transport, terr := wireRoleTransport(target, key, repo)
 	if terr != nil {
 		return terr

@@ -816,6 +816,22 @@ func setCommitIdentity(target, botName, botEmail string) error {
 	return nil
 }
 
+// setIdentityOverrides stamps author.* and committer.* at worktree scope with the same App
+// identity. git resolves the AUTHOR and COMMITTER ident from those keys ahead of user.*, and
+// worktree scope outranks global config, so an operator's global author.* or committer.*
+// cannot author commits in this worktree whichever HOME git runs under.
+func setIdentityOverrides(target, botName, botEmail string) error {
+	for _, kv := range [][2]string{
+		{"author.name", botName}, {"author.email", botEmail},
+		{"committer.name", botName}, {"committer.email", botEmail},
+	} {
+		if _, err := runGit(target, "config", "--worktree", kv[0], kv[1]); err != nil {
+			return deskkit.Unverifiable("cannot set worktree "+kv[0]+" at "+target, err)
+		}
+	}
+	return nil
+}
+
 // clearCommitIdentity SHADOWS the shared checkout's user.name/user.email with an EMPTY
 // worktree-scoped value (#1490), so a worktree created without a role can never inherit and
 // silently commit under the shared checkout's identity — the misattribution this closes.

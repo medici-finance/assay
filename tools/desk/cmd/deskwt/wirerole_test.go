@@ -86,12 +86,6 @@ func TestWireRoleRefusesOperatorIdentityOverride(t *testing.T) {
 		name  string
 		setup func(t *testing.T)
 	}{
-		{"global author.*", func(t *testing.T) {
-			writeGlobalConfig(t, "[author]\n\tname = Operator\n\temail = operator@example.com\n")
-		}},
-		{"global committer.*", func(t *testing.T) {
-			writeGlobalConfig(t, "[committer]\n\tname = Operator\n\temail = operator@example.com\n")
-		}},
 		{"environment GIT_AUTHOR_*", func(t *testing.T) {
 			t.Setenv("GIT_AUTHOR_NAME", "Operator")
 			t.Setenv("GIT_AUTHOR_EMAIL", "operator@example.com")
@@ -126,4 +120,36 @@ func writeGlobalConfig(t *testing.T, body string) {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", p)
+}
+
+// TestWireRoleHoldsUnderOperatorHome is the cross-HOME case: wire-role runs under one HOME
+// (the cell home) while the window's git runs under another whose global config carries
+// author.* and committer.*. The identity must hold under the second HOME too.
+func TestWireRoleHoldsUnderOperatorHome(t *testing.T) {
+	requireGitListReset(t)
+	work := newRepo(t)
+	withEnv(t, work)
+	sshOperatorCheckout(t, work, sharedSSHOrigin)
+	t.Setenv("DESK_LOOP", "verify-desk")
+	bare := filepath.Join(t.TempDir(), "root")
+	mustGit(t, work, "worktree", "add", "--detach", bare, "HEAD")
+
+	cellHome := os.Getenv("HOME") // withEnv's fixture home: it also holds the roster
+	opHome := t.TempDir()
+	body := "[author]\n\tname = Operator\n\temail = operator@example.com\n[committer]\n\tname = Operator\n\temail = operator@example.com\n"
+	if err := os.WriteFile(filepath.Join(opHome, ".gitconfig"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(cellHome, ".gitconfig"))
+	if rc, stderr := runCapErr(t, []string{"wire-role", bare, "--role", "verifier"}); rc != 0 {
+		t.Fatalf("wire-role rc = %d; stderr:\n%s", rc, stderr)
+	}
+	t.Setenv("HOME", opHome)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(opHome, ".gitconfig"))
+	for _, who := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
+		got := mustGit(t, bare, "var", who)
+		if strings.Contains(got, "operator@example.com") || strings.Contains(got, "Operator") {
+			t.Fatalf("%s under the operator HOME = %q: the operator's global identity authors commits in the wired root", who, got)
+		}
+	}
 }
