@@ -685,6 +685,35 @@ func selectLatestPassSeen(evidence string, coverage *Coverage, seen func(error))
 	if err != nil {
 		return flipPass{}, err
 	}
+	return readSelectedRun(lines, start, end, coverage, seen)
+}
+
+// latestAuditRun is the run the `verifyrun --check` audit of a protected
+// table reads (#9248): the latest run whatever its verdict. A latest PASS is
+// read by flipLatestPass itself, strictness included, so the audit of a PASS
+// run is the closure's read unchanged. Any other verdict's run is bounded and
+// read exactly as a PASS run is (latestVerdictSpan, readSelectedRun): one
+// date, one `<login> @ <sha>`, every witness row inside a Date/Runner table.
+// Only the PASS-word and strict-marker refusals are skipped. Never use it on
+// a closure or flip path: those credit a run, and only a PASS run is credited.
+func latestAuditRun(evidence string) (flipPass, error) {
+	word, _, err := latestEvidenceVerdict(evidence)
+	if err != nil || word == "" || word == "PASS" {
+		return flipLatestPass(evidence)
+	}
+	lines, start, end, err := latestVerdictSpan(evidence, false)
+	if err == nil {
+		var p flipPass
+		if p, err = readSelectedRun(lines, start, end, nil, nil); err == nil {
+			return p, nil
+		}
+	}
+	// The run reader words its refusals for the PASS run it was written for.
+	return flipPass{}, fmt.Errorf("%s", strings.ReplaceAll(err.Error(), "latest PASS", "latest "+word+" run"))
+}
+
+// readSelectedRun reads the run [start, end) a selector bounded.
+func readSelectedRun(lines []string, start, end int, coverage *Coverage, seen func(error)) (flipPass, error) {
 	// The run is the latest PASS run only (#4294). It is read from the verdict
 	// before it; when that span does not read as one run and an entry heading
 	// lies in it, the run is read again from the latest such heading, so the
@@ -833,6 +862,15 @@ func flipReadLooseRun(lines []string, from, end int) (date, runner string, err e
 // strict bold PASS, when Date/Runner rows follow that PASS, or when live
 // content follows it under a protected table.
 func latestPassSpan(evidence string) (lines []string, start, end int, err error) {
+	return latestVerdictSpan(evidence, true)
+}
+
+// latestVerdictSpan is latestPassSpan's run boundary. passOnly keeps the
+// flip's rule (the latest verdict must be the strict bold PASS); without it
+// the span is the latest run whatever its verdict, for the `verifyrun
+// --check` audit alone (latestAuditRun, #9248). Every other refusal applies
+// in both modes.
+func latestVerdictSpan(evidence string, passOnly bool) (lines []string, start, end int, err error) {
 	stripped, unterminated := stripRowComments(evidence)
 	if unterminated >= 0 {
 		return nil, 0, 0, refuseFlip("Evidence carries an unterminated <!-- — the record cannot be read as written")
@@ -844,10 +882,10 @@ func latestPassSpan(evidence string) (lines []string, start, end int, err error)
 		return nil, 0, 0, refuseFlip("verdict mismatch: Evidence records no VERIFY verdict")
 	}
 	last := toks[li]
-	if last.word != "PASS" {
+	if passOnly && last.word != "PASS" {
 		return nil, 0, 0, refuseFlip("verdict mismatch: the latest recorded verdict is VERIFY: %s, not PASS", last.word)
 	}
-	if !last.strict {
+	if passOnly && !last.strict {
 		return nil, 0, 0, refuseFlip("non-strict PASS: the latest verdict is not the strict **VERIFY: PASS** marker — record the canonical bold marker; the gate is not loosened")
 	}
 	start = 0

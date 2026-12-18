@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen verifyrun --check` now audits a protected-table brief (one with a `Verification-Table:` marker) whose latest Evidence run is FAIL or BLOCKED. It prints the per-row lines and the pass/fail/could-not-run totals, and exits as it does for an ordinary table, where it used to refuse with "verdict mismatch … not PASS". The verified flip and the closure checks still credit only a strict PASS run.
