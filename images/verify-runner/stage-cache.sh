@@ -14,7 +14,9 @@
 # With no argument, or any other argument list, it prints its usage on stderr and exits 2
 # before it reads or writes anything.
 #
-# Prints `stage-done <sha>` only after the clone is verified AND every module is cached.
+# Prints `stage-done <sha>` only after the clone is verified AND every module is cached, except
+# a module named on a `stage-skip` line: one that requires a module declared in this clone by
+# version, with no directory replacement, which is never downloaded.
 # Anything it cannot fetch from the public proxy under the approved public set is
 # could-not-check (`stage-cnc ...`, exit 3), never a reason to look for a credential.
 #
@@ -114,11 +116,14 @@ GOMODS=$(find "$CLONE" \( -name .git -o -name vendor -o -name testdata \) -prune
 # go.mod in that directory adds its own requirements, so it must be one of those screened here
 # (not one under vendor/ or testdata/, or outside the clone). A go.mod that does not parse, or
 # a directory replacement that leads to an unscreened one, is could-not-check.
-MODJSON=$(mktemp) || die "no scratch file"
+MODDIR=$(mktemp -d) || die "no scratch directory"
 OWN=
 DECLARED=
 UNSCREENED=
+n=0
 while IFS= read -r m; do
+  n=$((n + 1))
+  MODJSON=$MODDIR/$n.json
   go mod edit -json "$m" > "$MODJSON" 2>/dev/null \
     || cnc "${m#"$CLONE"/} does not parse as a go.mod, nothing was sent to the proxy"
   out=$(python3 -I -c '
@@ -145,7 +150,6 @@ for r in m.get("Replace") or []:
   DECLARED=$DECLARED$(printf '%s\n' "$out" | sed -n 's/^dep //p')$'\n'
   UNSCREENED=$UNSCREENED$(printf '%s\n' "$out" | sed -n 's/^unscreened / /p')
 done <<< "$GOMODS"
-rm -f "$MODJSON"
 [ -z "$UNSCREENED" ] || cnc "a directory replacement leads to a go.mod that was not screened, nothing was sent to the proxy:$UNSCREENED"
 DECLARED=$(printf '%s' "$DECLARED" | sort -u)
 
@@ -160,6 +164,46 @@ for p in $DECLARED; do
 done
 [ -z "$BAD" ] || cnc "module paths outside the approved public set, nothing was sent to the proxy:$BAD"
 
+# --- in-clone modules resolve from the clone only through a directory replacement ------------
+# The screen above passes a module declared in this clone. `go mod download` resolves it from the
+# clone only where the module being downloaded (the main module, whose replacements alone apply)
+# replaces it by a directory; otherwise Go asks for it by version, and under the owner GOVCS=*:off
+# refuses it. Follow each module's requirements through its own directory replacements; a module
+# that reaches an in-clone module by version alone is skipped, never downloaded, so it sends
+# nothing. Its requirements were screened above all the same. It is named on a `stage-skip` line,
+# and a row that needs it finds no module in the cache.
+SKIP=$(python3 -I -c '
+import json, os, sys
+gomods = sys.argv[1].split("\n")
+mods = {}
+for i, g in enumerate(gomods, 1):
+    with open(os.path.join(sys.argv[2], "%d.json" % i)) as f:
+        mods[os.path.realpath(g)] = json.load(f)
+own = {(m.get("Module") or {}).get("Path") for m in mods.values()}
+for g in gomods:
+    reps = {}
+    for r in mods[os.path.realpath(g)].get("Replace") or []:
+        if r["New"].get("Version"):
+            continue
+        target = os.path.normpath(os.path.join(os.path.dirname(g), r["New"]["Path"], "go.mod"))
+        reps[(r["Old"]["Path"], r["Old"].get("Version") or "")] = os.path.realpath(target)
+    seen, todo, byversion = set(), [os.path.realpath(g)], set()
+    while todo:
+        cur = todo.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        for r in mods[cur].get("Require") or []:
+            t = reps.get((r["Path"], r["Version"])) or reps.get((r["Path"], ""))
+            if t:
+                todo.append(t)
+            elif r["Path"] in own:
+                byversion.add(r["Path"])
+    if byversion:
+        print(g + "\t" + " ".join(sorted(byversion)))
+' "$GOMODS" "$MODDIR") || cnc "the in-clone requirement check did not run, nothing was sent to the proxy"
+rm -rf "$MODDIR"
+
 # --- prefetch: the module cache on the PVC, no target code -----------------------------------
 # The screen reads the go.mod files; the module graph can still name more. GOPRIVATE (which
 # GONOPROXY and GONOSUMDB, required empty above, default to) keeps every path under the owner,
@@ -170,7 +214,18 @@ print("".join("[%s%s]" % (c.lower(), c.upper()) if c.isalpha() else c for c in s
 ' "$OWNER") && [ -n "$OWNER_GLOB" ] || die "could not build the owner pattern"
 export GOPRIVATE="github.com/$OWNER_GLOB"
 mkdir -p "$GOMODCACHE" "$GOCACHE" || die "no module cache directory"
-printf '%s\n' "$GOMODS" | while IFS= read -r m; do
+TODO=
+while IFS= read -r m; do
+  why=$(printf '%s\n' "$SKIP" | M=$m awk -F '\t' '$1 == ENVIRON["M"] { print $2; exit }')
+  if [ -n "$why" ]; then
+    printf 'stage-skip %s: requires %s by version with no directory replacement; not provisioned\n' \
+      "$(dirname "${m#"$CLONE"/}")" "$why"
+    continue
+  fi
+  TODO=$TODO$m$'\n'
+done <<< "$GOMODS"
+[ -n "$TODO" ] || cnc "no module of this clone can be provisioned, nothing was sent to the proxy"
+printf '%s' "$TODO" | while IFS= read -r m; do
   d=$(dirname "$m")
   ( cd "$d" && go mod download ) || exit 1
 done || cnc "go mod download did not complete in a module of this clone"
