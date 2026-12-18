@@ -418,6 +418,33 @@ func witnessCells(text string) []string {
 	return cells
 }
 
+// unexecutedResultRe matches the Result cell runWitnesses writes for a row it
+// records WITHOUT executing it: could-not-run, exit=-, then the run's own
+// reason — a prose-led row's proseLedNote (#1805) or a cluster row's
+// clusterPendingMarker (verdict-lane/07), and nothing else. No sandbox token:
+// a row that never started ran under no sandbox.
+var unexecutedResultRe = regexp.MustCompile(`^could-not-run exit=- — (?:` + regexp.QuoteMeta(ruleProseLedCommand) + `: not executed; .+|cluster-row \(pod-runner-pending, probe=[^)]+\))$`)
+
+// unexecutedWitnessCells splits a row runWitnesses wrote for a Verify row it
+// never executed, or returns nil for any other row. witnessCells refuses such
+// a row because its Output cell is a bare `sha256:`: nothing ran, so there was
+// no output to hash. The row is could-not-run by construction and carries no
+// verdict a caller could read as a pass. Only the close step reads it
+// (#9270); every other witness reader still goes through witnessCells alone.
+func unexecutedWitnessCells(text string) []string {
+	cells := briefdoc.SplitRowEscaped(strings.TrimSpace(text))
+	if len(cells) < witnessCellCount {
+		return nil
+	}
+	if strings.TrimSpace(cells[witnessCellOutput]) != "sha256:" {
+		return nil
+	}
+	if !unexecutedResultRe.MatchString(strings.TrimSpace(cells[witnessCellResult])) {
+		return nil
+	}
+	return cells
+}
+
 // isWitnessRow reports whether an Evidence row was written by verifyrun.
 func isWitnessRow(text string) bool { return witnessCells(text) != nil }
 

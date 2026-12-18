@@ -1245,7 +1245,8 @@ func findContainerBlock(text string) (containerBlock, error) {
 // containerRowRunnerProblem is the close step's check of the Runner cell of
 // every row of the container's own table (rows run upward from the Tree-Digest
 // line, so the last one is the header's separator line, which is skipped):
-// each must be a witness row whose Runner cell is exactly want, the cell the
+// each must be a witness row, or a row the run recorded could-not-run without
+// executing it (unexecutedWitnessCells), whose Runner cell is exactly want, the cell the
 // host derived, byte for byte: runner, tree token, on-behalf-of annotation and
 // source tag. A row the container wrote under any other identity, tree or
 // principal, or with none, refuses the close.
@@ -1255,6 +1256,12 @@ func containerRowRunnerProblem(rows []string, want string) string {
 			continue
 		}
 		cells := witnessCells(row)
+		if cells == nil {
+			// A row the run recorded without executing it (a prose-led or a
+			// cluster row) is the run's own could-not-run record, and its
+			// Runner cell is held to the same check below (#9270).
+			cells = unexecutedWitnessCells(row)
+		}
 		if cells == nil {
 			return fmt.Sprintf("the container table carries a row that is not a witness row: %q", row)
 		}
@@ -2115,6 +2122,11 @@ func acceptanceWitness(a *receiptAcceptance, descriptor string, block containerB
 		}
 		cells := witnessCells(raw)
 		if cells == nil {
+			// The run's own could-not-run record of a row it did not execute
+			// is held to the planned Command like any other row (#9270).
+			cells = unexecutedWitnessCells(raw)
+		}
+		if cells == nil {
 			return "acceptance witness contains a malformed row"
 		}
 		id := strings.TrimSpace(cells[0])
@@ -2123,7 +2135,7 @@ func acceptanceWitness(a *receiptAcceptance, descriptor string, block containerB
 		}
 		seen[id] = true
 		if row, ok := planned[id]; ok {
-			if normalizeCommandText(witnessCommandOf(raw)) != normalizeCommandText(row.Command) {
+			if normalizeCommandText(briefdoc.CodeSpan(cells[witnessCellCommand])) != normalizeCommandText(row.Command) {
 				return "witness row " + id + " command differs from its planned Command"
 			}
 		} else {
