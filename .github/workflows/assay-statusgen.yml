@@ -18,9 +18,8 @@ name: statusgen-board
 # release binary instead (see statusgen init's scaffolded workflow); a source repo
 # builds and lints with its in-tree tool.
 #
-# Runner + Go install mirror ci.yml: the self-hosted `medici-builder-public`
-# runner has no Docker and no reach to GitHub's release-asset CDN, so Go is
-# fetched by hand from go.dev/dl rather than actions/setup-go.
+# The self-hosted runner installs Go from go.dev. Forge-backed jobs
+# fetch the pinned GitHub CLI release and check its digest before use.
 on:
   pull_request:
     # `edited` is listed so a base retarget re-runs the corroborate job (a
