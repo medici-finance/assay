@@ -1,8 +1,10 @@
 package deskkit
 
 import (
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -37,6 +40,12 @@ type NpmStaging struct {
 	Built bool `json:",omitempty"`
 	// Digest is sha256:<64 hex> over every staged file's path, mode and content.
 	Digest string
+	// Cache is sha256:<64 hex> over every file of the npm cache the step
+	// installed from (#9193), the npm counterpart of the container bracket's
+	// Module-Cache digest. It is taken before npm runs and must be unchanged
+	// after, so the record names the exact cache bytes the staged tree came
+	// from.
+	Cache string
 }
 
 // npmStagingDigestRe is the shape of NpmStaging.Digest, matching the
@@ -186,6 +195,165 @@ func npmCacheProblem(home, cache string) string {
 	return ""
 }
 
+// npmCacheDigest is the digest of the npm cache the staging step installs
+// from (#9193): sha256 over sorted "path NUL mode NUL sha256(content) NUL"
+// entries, paths relative to the cache, directories not listed. The cache holds
+// only regular files: a symlink or any other file type refuses, so the digest
+// never stands for bytes outside the cache.
+func npmCacheDigest(cache string) (string, error) {
+	type entry struct{ path, mode, sum string }
+	var entries []entry
+	err := filepath.WalkDir(cache, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(cache, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return Refused("npm cache path " + rel + " is not a regular file")
+		}
+		content, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		mode := "100644"
+		if info.Mode()&0o111 != 0 {
+			mode = "100755"
+		}
+		sum := sha256.Sum256(content)
+		entries = append(entries, entry{rel, mode, hex.EncodeToString(sum[:])})
+		return nil
+	})
+	if err != nil {
+		if _, ok := err.(*DeskError); ok {
+			return "", err
+		}
+		return "", Unverifiable("cannot digest npm cache "+cache, err)
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].path < entries[j].path })
+	h := sha256.New()
+	for _, e := range entries {
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00", e.path, e.mode, e.sum) // hash.Hash.Write never returns an error
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// npmLockEntry is the part of one package-lock.json "packages" entry the lock
+// screen reads.
+type npmLockEntry struct {
+	Resolved  string `json:"resolved"`
+	Integrity string `json:"integrity"`
+	Link      bool   `json:"link"`
+	InBundle  bool   `json:"inBundle"`
+}
+
+// npmLockProblem is the lock screen (#9193), run before npm: why the attested
+// package-lock.json cannot be installed from a cache with every byte checked,
+// or "". `npm ci` checks a cached tarball only against a lock entry that
+// carries an integrity value, and a git, file, link or plain-http resolution
+// is installed from bytes no integrity binds (a git one can also reach git
+// transport despite --offline). So the lock must be lockfileVersion 2 or 3,
+// and every installed entry other than the root must resolve to an https
+// tarball with a sha512 integrity. An entry bundled inside another package's
+// tarball (inBundle) is covered by that tarball's integrity and is passed over.
+func npmLockProblem(lock []byte) string {
+	var doc struct {
+		LockfileVersion int                     `json:"lockfileVersion"`
+		Packages        map[string]npmLockEntry `json:"packages"`
+	}
+	if err := json.Unmarshal(lock, &doc); err != nil {
+		return "the attested package-lock.json is not valid JSON: " + err.Error()
+	}
+	if doc.LockfileVersion != 2 && doc.LockfileVersion != 3 {
+		return fmt.Sprintf("the attested package-lock.json is lockfileVersion %d; npm staging needs version 2 or 3", doc.LockfileVersion)
+	}
+	names := make([]string, 0, len(doc.Packages))
+	for name := range doc.Packages {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		e := doc.Packages[name]
+		switch {
+		case name == "" || e.InBundle:
+			continue
+		case e.Link:
+			return "package-lock.json entry " + name + " is a link to a local directory; npm staging installs only registry tarballs"
+		case !strings.HasPrefix(e.Resolved, "https://"):
+			return fmt.Sprintf("package-lock.json entry %s resolves to %q, not an https tarball; npm staging installs only registry tarballs", name, e.Resolved)
+		case !npmSha512Re.MatchString(e.Integrity):
+			return "package-lock.json entry " + name + " has no sha512 integrity, so its cached tarball would be installed unchecked"
+		}
+	}
+	return ""
+}
+
+// npmSha512Re is one sha512 Subresource Integrity value, the form npm writes.
+var npmSha512Re = regexp.MustCompile(`^sha512-[A-Za-z0-9+/]{86}==$`)
+
+// npmLockBytes reads the package's package-lock.json from the home and
+// requires its git blob id to be the attested one, so the lock screen reads
+// exactly the attested bytes. The id's length names the object format (40 hex
+// for sha1, 64 for sha256), so no git process is run.
+func npmLockBytes(home, pkg, want string) ([]byte, error) {
+	b, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(pkg), "package-lock.json"))
+	if err != nil {
+		return nil, Unverifiable("cannot read the package's package-lock.json", err)
+	}
+	var got string
+	switch len(want) {
+	case 40:
+		got = verifierBlobID(sha1.New, b)
+	case 64:
+		got = verifierBlobID(sha256.New, b)
+	}
+	if got == "" || got != want {
+		return nil, Refused("the package's package-lock.json is not the attested blob " + want)
+	}
+	return b, nil
+}
+
+// npmNodeFloor is the oldest Node major the staging step runs under (#9193).
+const npmNodeFloor = 22
+
+// npmStageNodeVersion prints `node --version` for the node on env's PATH.
+// Tests replace it.
+var npmStageNodeVersion = func(env []string) (string, error) {
+	cmd := exec.Command("node", "--version")
+	cmd.Env = env
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// npmNodeVersionRe is a `node --version` line: v<major>.<minor>.<patch>.
+var npmNodeVersionRe = regexp.MustCompile(`^v([0-9]+)\.[0-9]+\.[0-9]+$`)
+
+// npmNodeProblem is why the node the step would run is below npmNodeFloor or
+// unreadable, or "".
+func npmNodeProblem(version string, err error) string {
+	if err != nil {
+		return "cannot run node --version for npm staging: " + err.Error()
+	}
+	m := npmNodeVersionRe.FindStringSubmatch(version)
+	if m == nil {
+		return fmt.Sprintf("node --version printed %q, not a Node version", version)
+	}
+	if major, _ := strconv.Atoi(m[1]); major < npmNodeFloor {
+		return fmt.Sprintf("npm staging needs Node %d or later; the node on PATH is %s", npmNodeFloor, version)
+	}
+	return ""
+}
+
 // npmStagingDigest is the digest of the staged directories of one record:
 // sha256 over sorted "path NUL mode NUL sha256(content) NUL" entries, with paths
 // relative to home (the shape of the container bracket's homeTreeDigest). Each
@@ -291,6 +459,9 @@ func verifierNpmCheck(home, source string, s NpmStaging) error {
 	if !npmStagingDigestRe.MatchString(s.Digest) || s.Lock == "" {
 		return Refused("invalid npm staging record")
 	}
+	if !npmStagingDigestRe.MatchString(s.Cache) {
+		return Refused("npm staging record carries no npm cache digest; re-admit a new run and stage it again")
+	}
 	if p := npmPackageProblem(s.Package, tree, s.Built); p != "" {
 		return Refused(p)
 	}
@@ -308,7 +479,10 @@ func verifierNpmCheck(home, source string, s NpmStaging) error {
 }
 
 // npmStageRun runs the staging step's npm commands in dir under npmStageEnv,
-// with a fresh HOME and TMPDIR that are removed before it returns.
+// with a fresh HOME and TMPDIR that are removed before it returns. npm writes
+// its logs beside them (--logs-dir), not into the cache, whose default log
+// directory would otherwise change the cache digest. The node on the scrubbed
+// PATH must be npmNodeFloor or later before npm runs.
 func npmStageRun(dir, cache string, build bool) error {
 	scratch, home, tmp, err := npmStageDirs()
 	if err != nil {
@@ -316,11 +490,15 @@ func npmStageRun(dir, cache string, build bool) error {
 	}
 	defer func() { _ = os.RemoveAll(scratch) }() // best effort; the run's own result is what is reported
 	env := npmStageEnv(os.Environ(), home, tmp)
-	if err := npmStageCommand(dir, env, "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache); err != nil {
+	if p := npmNodeProblem(npmStageNodeVersion(env)); p != "" {
+		return Refused(p)
+	}
+	logs := filepath.Join(scratch, "logs")
+	if err := npmStageCommand(dir, env, "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache, "--logs-dir", logs); err != nil {
 		return Unverifiable("npm ci --offline could not stage the package's dependencies from the cache", err)
 	}
 	if build {
-		if err := npmStageCommand(dir, env, "run", "build", "--offline", "--ignore-scripts"); err != nil {
+		if err := npmStageCommand(dir, env, "run", "build", "--offline", "--ignore-scripts", "--logs-dir", logs); err != nil {
 			return Unverifiable("the package's build script failed during npm staging", err)
 		}
 	}
@@ -337,10 +515,14 @@ func npmStageRun(dir, cache string, build bool) error {
 // own attested build script; no dependency's install script runs), both under
 // npmStageEnv: an allow-listed environment with a fresh, empty HOME and TMPDIR.
 // (An admitted Verify row's fresh HOME holds a keys-only roster copy; this
-// step's holds nothing.) The home is
+// step's holds nothing.) Before npm runs (#9193), the attested lock must pass
+// npmLockProblem, the node on the scrubbed PATH must be npmNodeFloor or later,
+// and the cache's digest is taken; after it, the cache must still hash to that
+// digest. The home is
 // then closed again with only the staged directories passed over, so the step
-// wrote nothing else, and the digest of the staged directories is bound to the
-// run record once. Only a version-1 (same-repository) run can be staged.
+// wrote nothing else, and the digests of the staged directories and of the
+// cache are bound to the run record once. Only a version-1 (same-repository)
+// run can be staged.
 func StageVerifierNpm(root, brief, pkg, cache string, build bool) (VerifierReceipt, error) {
 	r, err := verifierLoad(root)
 	if err != nil {
@@ -373,11 +555,32 @@ func StageVerifierNpm(root, brief, pkg, cache string, build bool) (VerifierRecei
 	if p := npmCacheProblem(home, cache); p != "" {
 		return r.VerifierReceipt, Refused(p)
 	}
+	s := NpmStaging{Package: pkg, Lock: npmLockObject(tree, pkg), Built: build}
+	lock, err := npmLockBytes(home, pkg, s.Lock)
+	if err != nil {
+		return r.VerifierReceipt, err
+	}
+	if p := npmLockProblem(lock); p != "" {
+		return r.VerifierReceipt, Refused(p)
+	}
+	// The cache's bytes are bound before npm reads them and must be the same
+	// after: with --offline npm only reads the cache, and on a tarball whose
+	// bytes miss the lock's integrity it drops the entry and fails, so a cache
+	// that changed under the step is refused even if npm reported success.
+	if s.Cache, err = npmCacheDigest(cache); err != nil {
+		return r.VerifierReceipt, err
+	}
 	dir := filepath.Join(home, filepath.FromSlash(pkg))
 	if err := npmStageRun(dir, cache, build); err != nil {
 		return r.VerifierReceipt, err
 	}
-	s := NpmStaging{Package: pkg, Lock: npmLockObject(tree, pkg), Built: build}
+	after, err := npmCacheDigest(cache)
+	if err != nil {
+		return r.VerifierReceipt, err
+	}
+	if after != s.Cache {
+		return r.VerifierReceipt, Refused(fmt.Sprintf("npm cache changed during staging (%s before npm ran, %s after); nothing staged is admitted", s.Cache, after))
+	}
 	if s.Digest, err = npmStagingDigest(home, s); err != nil {
 		return r.VerifierReceipt, err
 	}

@@ -104,7 +104,8 @@ Out of scope:
   `containerWitnessLines` (550-560): `Tree-Digest:`, `Container-Image:`, an optional
   `Module-Cache:`, then `Verification-Attestation:`.
 - **Other trailer lines.**
-  - The host lane may write `Npm-Staging:` directly above the attestation
+  - The host lane may write `Npm-Cache:` then `Npm-Staging:` directly above the attestation
+    (the cache line since #9193)
     (`statusgen/verifieradmission.go:44-68`, `statusgen/verifyrun.go:3262-3269`).
   - The close step adds an optional `Kubernetes-Observation:` and the `Admission-Bracket:`
     line (`statusgen/containerbracket.go:1092-1103`: the observation at 1095-1097, the

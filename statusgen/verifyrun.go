@@ -3848,8 +3848,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.trackingTree, container.moduleCache, attestation)
 	} else if attestation != "" {
 		if npmStaging != "" {
-			// The staged npm dependency set the rows ran on (#7572); admission
-			// bound the staged directories to this digest before any row ran.
+			// The npm cache and the staged npm dependency set the rows ran on
+			// (#7572, #9193): an Npm-Cache line above an Npm-Staging line.
+			// Admission bound the cache and the staged directories to these
+			// digests before any row ran.
 			table += "\n" + npmStaging
 		}
 		table += "\n" + attestation + "\n"

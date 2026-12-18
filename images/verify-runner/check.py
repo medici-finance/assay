@@ -94,12 +94,15 @@ for name in ENTRYPOINTS:
 # unshare is not installed here: it comes with the base image's util-linux, and
 # is probed so a base that drops it stops the release. Creating a namespace
 # needs privileges this fence drops, so only its version line is checked, and
-# that line must name util-linux. node and pdftotext (Debian nodejs and
-# poppler-utils) only report their version: some rows run a page's script with
-# node or read a rendered PDF's text with pdftotext. pdftotext prints its
-# version on stderr, so the recorded line falls back to stderr when stdout is
-# empty.
+# that line must name util-linux. node and npm (#9193) are the fleet's pinned
+# upstream Node release, not a Debian package: node must print exactly
+# v{NODE_VERSION}, the Node 22 floor the npm staging step needs, and npm only
+# reports its version. pdftotext (Debian poppler-utils) only reports its
+# version: some rows run a page's script with node or read a rendered PDF's
+# text with pdftotext. pdftotext prints its version on stderr, so the recorded
+# line falls back to stderr when stdout is empty.
 # name: (probe args, probe stdin, expected stdout or None, version args).
+NODE_VERSION = '22.11.0'
 ROW_TOOLS = {
     'jq': (['-n', '-c', '{"sum": (1 + 1)}'], b'', b'{"sum":2}\n', ['--version']),
     'shellcheck': (['--shell=sh', '-'], b'#!/bin/sh\nprintf \'%s\\n\' "$1"\n', b'',
@@ -110,7 +113,8 @@ ROW_TOOLS = {
     'rg': (['-q', '--', '^--- PASS: TestProbe '], b'--- PASS: TestProbe (0.00s)\n', b'',
            ['--version']),
     'unshare': (['--version'], b'', None, ['--version']),
-    'node': (['--version'], b'', None, ['--version']),
+    'node': (['--version'], b'', f'v{NODE_VERSION}\n'.encode(), ['--version']),
+    'npm': (['--version'], b'', None, ['--version']),
     'pdftotext': (['-v'], b'', None, ['-v']),
 }
 # A version line each tool must carry, where another program can take its name.
