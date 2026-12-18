@@ -534,7 +534,7 @@ func sweep(o options, stdout, stderr io.Writer) (code int) {
 	if f, err := unwritableFile(probeRoot, specFiles(s)); f != "" {
 		h.Workspace = readOnlyWorkspace(probeRoot, specFiles(s))
 		h.Isolate = true
-		fmt.Fprintf(stderr, "muhar: %s cannot be edited in place (%v); mutating an isolated copy of %s, the source is not written\n", f, err, srcRoot)
+		_, _ = fmt.Fprintf(stderr, "muhar: %s cannot be edited in place (%v); mutating an isolated copy of %s, the source is not written\n", f, err, srcRoot)
 	} else if n > 1 {
 		// Each copy keeps its go.mod's relative replace targets resolvable
 		// (#2550): see copyModuleTree.
