@@ -1,0 +1,1 @@
+- Add a protected first-parent comparison for the five forge service contract checks, with an isolated dependency cache and strict checks on both revisions. Kubernetes dispatch requires a separately qualified runner.
