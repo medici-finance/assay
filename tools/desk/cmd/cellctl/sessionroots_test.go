@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,8 +62,20 @@ func srPushMain(t *testing.T, origin, msg string) string {
 	return srGit(t, tmp, "rev-parse", "HEAD")
 }
 
+// srWired replaces the wiring seam with one that records each tree it is asked to wire (and
+// fails with err when set), so no test needs an installed deskwt.
+func srWired(t *testing.T, err error) *[]string {
+	t.Helper()
+	var wired []string
+	old := wireSessionRootTool
+	wireSessionRootTool = func(_ *Cell, wt string) error { wired = append(wired, wt); return err }
+	t.Cleanup(func() { wireSessionRootTool = old })
+	return &wired
+}
+
 func srCell(t *testing.T) *Cell {
 	t.Helper()
+	srWired(t, nil)
 	return &Cell{Name: "example-cell", Dir: t.TempDir(), Kind: "house", Env: &Env{vals: map[string]string{}, set: map[string]bool{}, src: map[string]string{}}}
 }
 
@@ -194,5 +207,61 @@ func TestCadencePassRefusesStaleRoots(t *testing.T) {
 	res := c.executeCadencePass(context.Background(), "verify-desk", "claude", []string{"/nonexistent/harness"}, nil, t.TempDir())
 	if res.Outcome != "could-not-check" || res.Err == nil || !strings.Contains(res.Err.Error(), "verify root") {
 		t.Fatalf("result = %+v, want could-not-check naming the root", res)
+	}
+}
+
+// regression: F-verify-root-wire
+// Every path that creates or re-creates a session root wires it with the verifier App identity
+// before use: the first cut, a reboot's reuse, and a tree whose directory and admin entry were
+// pruned and then cut again (the field fault: the re-created root had no worktree config).
+func TestSessionRootsWiredOnEveryCreatePath(t *testing.T) {
+	_, shared := srWorld(t)
+	c := srCell(t)
+	wired := srWired(t, nil)
+	c.prepareSessionRoots("example-org/example-repo=" + shared)
+	wt := c.sessionRootPath("example-org/example-repo")
+	if len(*wired) != 1 || (*wired)[0] != wt {
+		t.Fatalf("first cut wired %v, want exactly [%s]", *wired, wt)
+	}
+	if err := c.refreshSessionRootsPass(); err != nil {
+		t.Fatal(err)
+	}
+	if len(*wired) != 2 {
+		t.Fatalf("a refresh of an existing tree wired %d times in total, want 2", len(*wired))
+	}
+
+	// Prune and re-add: the directory is gone and its admin entry pruned.
+	srGit(t, shared, "worktree", "unlock", wt)
+	if err := os.RemoveAll(wt); err != nil {
+		t.Fatal(err)
+	}
+	srGit(t, shared, "worktree", "prune")
+	if err := c.refreshSessionRootsPass(); err != nil {
+		t.Fatalf("re-cut: %v", err)
+	}
+	if len(*wired) != 3 || (*wired)[2] != wt {
+		t.Fatalf("a re-cut tree was not wired: %v", *wired)
+	}
+}
+
+// regression: F-verify-root-wire
+// A root that cannot be wired fails closed with a named refusal on every path, and a root with
+// no wiring configured at all is refused rather than used on the operator's global config.
+func TestSessionRootsRefuseWhenUnwired(t *testing.T) {
+	_, shared := srWorld(t)
+	c := srCell(t)
+	srWired(t, errors.New("no verifier identity in the roster"))
+	r := sessionRoot{Name: "example-org/example-repo", Src: shared, WT: c.sessionRootPath("example-org/example-repo"), Wire: c.wireSessionRoot}
+	_, err := refreshSessionRoot(r)
+	if err == nil || !strings.Contains(err.Error(), "could not give") || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("create with a failing wire: err = %v, want a named refusal", err)
+	}
+	// The tree now exists; the next refresh must refuse it again, not adopt it as is.
+	if _, err := refreshSessionRoot(r); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("refresh of an unwirable tree: err = %v, want a refusal", err)
+	}
+	r.Wire = nil
+	if _, err := refreshSessionRoot(r); err == nil || !strings.Contains(err.Error(), "no App identity wiring") {
+		t.Fatalf("no wiring configured: err = %v, want a refusal", err)
 	}
 }

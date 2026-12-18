@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/tools/desk/internal/cellcache"
 )
 
 // Per-session verifier roots.
@@ -34,7 +37,43 @@ const (
 // empty when the entry is not a git checkout and DESK_ROOTS keeps its shared path.
 type sessionRoot struct {
 	Name, Src, WT string
+	// Wire gives the tree at WT the verifier App's worktree-scoped identity, origin transport
+	// and credential helper. It is required: a tree no one wired is never used.
+	Wire func(wt string) error
 }
+
+// wire runs the root's wiring step, failing closed when none is configured or it fails. A
+// tree that cannot be wired is never handed to a window: with no worktree-scoped config git
+// resolves the operator's global credential helper and commit identity inside the root.
+func (r sessionRoot) wire() error {
+	if r.Wire == nil {
+		return fmt.Errorf("verify root %s has no App identity wiring configured, so %s would run on the operator's global credential helper and commit identity — refused", r.Name, r.WT)
+	}
+	if err := r.Wire(r.WT); err != nil {
+		return fmt.Errorf("verify root %s: could not give %s the verifier App identity and credential helper (%v) — refused rather than leave it on the operator's global ones", r.Name, r.WT, err)
+	}
+	return nil
+}
+
+// wireSessionRootTool is `deskwt wire-role <wt> --role verifier`, run as the cell's own helper
+// identity: the one writer of the identity, transport and helper that `deskwt add --role`
+// also uses. Package var ONLY as a test seam.
+var wireSessionRootTool = func(c *Cell, wt string) error {
+	bin, err := c.gcDeskwtPath()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	env := c.deskHelperEnv(envUnset(os.Environ(), cellcache.EnvPolicy), verifyRootsRole, "")
+	out, code, err := gcRunTool(ctx, []string{bin, "wire-role", wt, "--role", "verifier"}, env, wt)
+	if err != nil || code != 0 {
+		return fmt.Errorf("deskwt wire-role exit %d %s %s", code, errOrEmpty(err), lastLine([]byte(out)))
+	}
+	return nil
+}
+
+func (c *Cell) wireSessionRoot(wt string) error { return wireSessionRootTool(c, wt) }
 
 // wantsSessionRoots: a house cell's verify-desk window, unless the cell opted out.
 func (c *Cell) wantsSessionRoots(role string) bool {
@@ -77,7 +116,7 @@ func joinSessionRoots(rs []sessionRoot) string {
 func (c *Cell) prepareSessionRoots(roots string) string {
 	var rs []sessionRoot
 	for _, e := range rootEntries(roots) {
-		r := sessionRoot{Name: e[0], Src: e[1]}
+		r := sessionRoot{Name: e[0], Src: e[1], Wire: c.wireSessionRoot}
 		if !isRootCheckout(r.Src) {
 			fmt.Fprintf(os.Stderr, "[roots] %s: %s is not a git checkout — DESK_ROOTS keeps the shared path\n", r.Name, r.Src)
 			rs = append(rs, r)
@@ -142,9 +181,18 @@ func refreshSessionRoot(r sessionRoot) (string, error) {
 		if out, err := add.CombinedOutput(); err != nil {
 			return "", fmt.Errorf("could not create %s: %v: %s", r.WT, err, strings.TrimSpace(string(out)))
 		}
+		if err := r.wire(); err != nil {
+			return "", err
+		}
 		return sha, nil
 	}
 	if err := sameRepository(r.Src, r.WT); err != nil {
+		return "", err
+	}
+	// An existing tree is wired on every refresh, before anything else is read from it: a tree
+	// whose admin directory was re-created (a prune and re-add, a restored directory) carries
+	// no config.worktree, and this is what puts the App identity back.
+	if err := r.wire(); err != nil {
 		return "", err
 	}
 	wt, err := gitcore.Open(r.WT)

@@ -462,7 +462,7 @@ trees are fetched and moved to `origin/main` again; a tree that cannot be makes 
 `could-not-check`. A later boot reuses a tree only when moving it loses nothing: tracked changes,
 or a `HEAD` that `origin/main` does not contain, stop the boot with the path named. A root that is
 not a git checkout keeps its shared path, with a notice. The shared checkouts are fetched into and
-never moved. `CELL_VERIFY_SHARED_ROOTS=1` in `cell.env` restores the shared checkouts; the dry run
+never moved. Every tree is wired with the verifier App's commit identity, App-only origin and credential helper (`deskwt wire-role`) when it is cut and again on every refresh, so a tree whose admin entry was re-created without its worktree config is repaired before use; a tree that cannot be wired refuses the boot or the pass with a named error and never falls back to the operator's global helper or identity. `CELL_VERIFY_SHARED_ROOTS=1` in `cell.env` restores the shared checkouts; the dry run
 prints the planned map on a `[dry-run] verify roots:` line. The trees share the root's object
 database, so the refresh before each pass is what keeps them current: a window without a cadence
 gets the boot refresh only.

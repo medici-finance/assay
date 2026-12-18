@@ -1,0 +1,2 @@
+### Fixed
+- A verify-desk session root is now wired with the verifier App's identity, origin transport and credential helper every time it is created or refreshed, and the boot or pass is refused with a named error when that cannot be done. Before, a root cut or re-cut with a bare `git worktree add` carried no worktree-scoped config and fell back to the operator's global credential helper and commit identity. The wiring is a new idempotent `deskwt wire-role <path> --role <role>` verb that reuses the writers `deskwt add --role` already uses.
