@@ -4030,7 +4030,17 @@ func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int
 	}
 	fmt.Fprintf(stdout, "%s: %d pass, %d fail, %d could-not-run/missing (of %d Verify rows); %d author-added with no acceptance credit\n",
 		path, counts[statePass], counts[stateFail], counts[stateCouldNotRun], len(findings), counts[stateAuthorAdded])
-	return checkExitCode(findings)
+	code := checkExitCode(findings)
+	// A protected run whose recorded verdict is not PASS never audits clean,
+	// even when every row it carries passed (#3342): the record itself says
+	// the run did not pass.
+	if code == verifyrunExitPass && hasProtectedTableMarker(evidence) && protectedSelectsRun(evidence) {
+		if word, _, err := latestEvidenceVerdict(evidence); err == nil && word != "" && word != "PASS" {
+			fmt.Fprintf(stdout, "%s: the latest run records VERIFY: %s although every row passed; it is not a passing run\n", path, word)
+			return verifyrunExitFail
+		}
+	}
+	return code
 }
 
 // witnessTargetRepo names the repo a witness row for briefPath is written INTO: the
