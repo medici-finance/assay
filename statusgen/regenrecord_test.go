@@ -26,7 +26,7 @@ var regenRecordWorkflows = []string{
 
 const (
 	regenCmd       = `"${RUNNER_TEMP}/statusgen" --root .`
-	regenRecordCmd = regenCmd + ` --write-and-record --acceptance-forge`
+	regenRecordCmd = regenCmd + ` --write-and-record --acceptance-forge --consumer-receipts --forge`
 	historyExclude = `      - "!docs/streams/.history.jsonl"`
 )
 
@@ -74,14 +74,33 @@ func regenRecordProblems(wf string) []string {
 	return p
 }
 
+func TestBoardRegenNeedsReceipts(t *testing.T) {
+	for _, path := range regenRecordWorkflows {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, flag := range []string{" --consumer-receipts", " --forge"} {
+			for _, indent := range []string{"          ", "            "} {
+				before := "\n" + indent + regenRecordCmd + "\n"
+				after := strings.Replace(before, flag, "", 1)
+				mutated := strings.Replace(string(raw), before, after, 1)
+				if mutated == string(raw) || len(regenRecordProblems(mutated)) == 0 {
+					t.Fatalf("%s: guard missed removal of %s at indent %d", path, flag, len(indent))
+				}
+			}
+		}
+	}
+}
+
 func TestBoardRegenRecordsHistory(t *testing.T) {
 	for _, path := range regenRecordWorkflows {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
-		if path == regenRecordWorkflows[1] && !strings.Contains(string(raw), regenRecordCmd) {
-			t.Errorf("%s: staged writer lacks --write-and-record", path)
+		if strings.Count(jobBlock(string(raw), "  regen:"), regenRecordCmd+"\n") != 2 {
+			t.Errorf("%s: both board writes must derive receipts", path)
 		}
 		for _, why := range regenRecordProblems(string(raw)) {
 			t.Errorf("%s: %s", path, why)
