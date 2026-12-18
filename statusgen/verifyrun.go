@@ -4036,7 +4036,7 @@ func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int
 	// the run did not pass.
 	if code == verifyrunExitPass && hasProtectedTableMarker(evidence) && protectedSelectsRun(evidence) {
 		if word, _, err := latestEvidenceVerdict(evidence); err == nil && word != "" && word != "PASS" {
-			fmt.Fprintf(stdout, "%s: the latest run records VERIFY: %s although every row passed; it is not a passing run\n", path, word)
+			_, _ = fmt.Fprintf(stdout, "%s: the latest run records VERIFY: %s although every row passed; it is not a passing run\n", path, word)
 			return verifyrunExitFail
 		}
 	}
