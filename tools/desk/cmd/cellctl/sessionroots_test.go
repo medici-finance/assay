@@ -278,19 +278,40 @@ func TestWireSessionRootRealArgv(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	var argv []string
+	var argv, env []string
+	var dir string
 	old := gcRunTool
-	gcRunTool = func(_ context.Context, a, _ []string, _ string) (string, int, error) {
-		argv = a
+	gcRunTool = func(_ context.Context, a, e []string, d string) (string, int, error) {
+		argv, env, dir = a, e, d
 		return "unknown command wire-role", 2, nil
 	}
 	t.Cleanup(func() { gcRunTool = old })
 
 	c := srCell(t)
+	c.Home = filepath.Join(t.TempDir(), "cell-home")
+	c.Config = filepath.Join(c.Home, ".config", "assay")
+	t.Setenv("DESK_LOOP", "operator-loop")
 	wt := filepath.Join(t.TempDir(), "root")
 	err := wireSessionRootReal(c, wt)
 	if len(argv) != 5 || filepath.Base(argv[0]) != "deskwt" || argv[1] != "wire-role" || argv[2] != wt || argv[3] != "--role" || argv[4] != "verifier" {
 		t.Fatalf("argv = %v, want [deskwt wire-role %s --role verifier]", argv, wt)
+	}
+	if dir != wt {
+		t.Fatalf("run dir = %q, want the root %q", dir, wt)
+	}
+	last := func(key string) string {
+		v := ""
+		for _, kv := range env {
+			if k, val, ok := strings.Cut(kv, "="); ok && k == key {
+				v = val
+			}
+		}
+		return v
+	}
+	for key, want := range map[string]string{"HOME": c.Home, "ASSAY_CONFIG_HOME": c.Config, "DESK_LOOP": verifyRootsRole} {
+		if got := last(key); got != want {
+			t.Fatalf("env %s = %q, want the cell's %q", key, got, want)
+		}
 	}
 	if err == nil || !strings.Contains(err.Error(), "upgrade the installed desk-tools") || !strings.Contains(err.Error(), verifyRootsOptOut) {
 		t.Fatalf("err = %v, want the upgrade/opt-out remedy", err)
