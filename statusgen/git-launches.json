@@ -916,7 +916,7 @@
     "s187": {
       "operation": "exec.Command(\"git\", \"-C\", dir, \"show\", \"HEAD:\"+rel)",
       "why": "Generic native treeish/blob rendering is retained. TestTypedHeaderParity records native blob success where the existing canonical full-commit-decoding accessor rejects malformed unrelated headers; arbitrary selectors, relative/noncanonical paths and tree rendering also exceed the qualified typed contract. No custom raw commit/tree/revision parser or failed-read retry is introduced.",
-      "owner": "statusgen/verifyrun.go — evidenceOnlyChange caller maintainer"
+      "owner": "statusgen/verifyrun.go — headBlobCmd maintainer (callers: evidenceOnlyChange; consumers.go evidenceOnlyBriefEdit)"
     },
     "s188": {
       "operation": "repoTopLevel(root)",
@@ -2150,7 +2150,7 @@
       "reason": "s186"
     },
     {
-      "key": "verifyrun.go::evidenceOnlyChange::direct#2",
+      "key": "verifyrun.go::headBlobCmd::direct#1",
       "expression": "exec.Command(\"git\", \"-C\", dir, \"show\", \"HEAD:\"+rel)",
       "disposition": "retained",
       "reason": "s187"

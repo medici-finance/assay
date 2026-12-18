@@ -508,7 +508,10 @@ func nonProbingVerbs() []nonProbingVerb {
 	}
 	return []nonProbingVerb{
 		{verb: "change", args: []string{"change", repo, "1"}, setup: inspectionSubjectFixture},
-		{verb: "review-queue", args: []string{"review-queue"}, setup: func(t *testing.T) { t.Setenv("DESKBOARD_GH_PRLIST_JSON", "[]") }},
+		{verb: "review-queue", args: []string{"review-queue"}, setup: func(t *testing.T) {
+			t.Setenv("DESKBOARD_GH_PRLIST_JSON", "[]")
+			plantFixtureForges(t) // review-queue resolves each repo's forge kind (#9152)
+		}},
 		{verb: "prs", args: []string{"prs"}, setup: prList},
 		{verb: "queue", args: []string{"queue"}},
 		{verb: "awaiting", args: []string{"awaiting"}, setup: func(t *testing.T) {
@@ -584,6 +587,7 @@ var healthMarkers = []string{"mainHealth", "main-health:", "MAIN-RED", "MAIN-UNK
 //
 // The positive-control half is TestProbingVerbs_CarryMainHealth below: without it this
 // test would also pass if the markers were never emitted anywhere.
+// regression: #9152
 func TestNonProbingVerbs_OmitMainHealth(t *testing.T) {
 	for _, c := range nonProbingVerbs() {
 		for _, mode := range []string{"json", "table"} {
