@@ -108,6 +108,7 @@ func beaconStoreProcess(t *testing.T, dir, mode, actor string) *exec.Cmd {
 	return cmd
 }
 
+// regression: #9174
 func TestBeaconStoreConcurrentProcessesPreserveFields(t *testing.T) {
 	dir := beaconStoreFixture(t)
 	// A large foreign field makes truncating publication visible to the reader,
@@ -147,7 +148,17 @@ func TestBeaconStoreConcurrentProcessesPreserveFields(t *testing.T) {
 		}
 	}
 	if readErr != nil {
-		t.Error(readErr)
+		// A missing file is the store's fault only where the file system keeps a
+		// rename-over atomic for a reader. A bind mount can show a reader no file during
+		// any rename-over, the store's or not (#9174, #5356); there the probe below
+		// reproduces it without the store, and the reader check cannot run. Truncated
+		// JSON, any other error, and a missing file on a file system the probe clears
+		// still fail.
+		if errors.Is(readErr, os.ErrNotExist) && renameHidesFile(t) {
+			t.Logf("could-not-check: lock-free reader atomicity: a plain rename-over on the temp mount also shows a reader no file, so this mount cannot tell a store fault from its own (%v)", readErr)
+		} else {
+			t.Error(readErr)
+		}
 	}
 	if reads == 0 {
 		t.Fatal("reader never observed concurrent writers")
@@ -439,5 +450,49 @@ func TestBeaconStorePublicationFailureCleansTemporary(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name() != "destination.json" {
 		t.Fatalf("temporary file leaked after publication failure: %v", entries)
+	}
+}
+
+// renameHidesFile reports whether a plain os.Rename over a file in a fresh directory
+// beside the test's own lets a concurrent reader see no file at all. It uses no store
+// code, so a store that stopped publishing by rename cannot make it true.
+func renameHidesFile(t *testing.T) bool {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "probe.json")
+	data := bytes.Repeat([]byte("x"), 64<<10)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		for i := 0; i < 500; i++ {
+			tmp := filepath.Join(dir, fmt.Sprintf(".probe-%d", i))
+			if err := os.WriteFile(tmp, data, 0600); err != nil {
+				done <- err
+				return
+			}
+			if err := os.Rename(tmp, path); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return false
+		default:
+			if _, err := os.ReadFile(path); errors.Is(err, os.ErrNotExist) {
+				if werr := <-done; werr != nil {
+					t.Fatal(werr)
+				}
+				return true
+			}
+		}
 	}
 }
