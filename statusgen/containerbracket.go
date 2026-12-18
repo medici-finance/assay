@@ -2135,7 +2135,7 @@ func acceptanceWitness(a *receiptAcceptance, descriptor string, block containerB
 		}
 		seen[id] = true
 		if row, ok := planned[id]; ok {
-			if normalizeCommandText(briefdoc.CodeSpan(cells[witnessCellCommand])) != normalizeCommandText(row.Command) {
+			if normalizeCommandText(witnessRowCommand(cells)) != normalizeCommandText(row.Command) {
 				return "witness row " + id + " command differs from its planned Command"
 			}
 		} else {

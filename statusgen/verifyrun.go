@@ -465,7 +465,15 @@ func witnessStateOf(text string) string {
 // row is malformed — which `--check` then treats as a text mismatch, i.e.
 // could-not-check, never pass.
 func witnessCommandOf(text string) string {
-	cells := witnessCells(text)
+	return witnessRowCommand(witnessCells(text))
+}
+
+// witnessRowCommand reads the Command cell of an already-split witness row,
+// which verifyrun wrote as exactly one span. It is the single span read over
+// witness rows (the #1805 choke-point guard allow-lists only this function);
+// nil cells read as "". The close step reuses it for the run's own unexecuted
+// row (#9270).
+func witnessRowCommand(cells []string) string {
 	if cells == nil {
 		return ""
 	}
