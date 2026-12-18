@@ -7,8 +7,6 @@ Any stream can use this guide. A producer brief delivers something that a named 
 builds on. The guide shows how that delivery unblocks the consumer, in four steps: waiting, the
 receipt, pickup, and the consumer's first test against the landed delivery.
 
-The rule and its tools belong to graph-execution/45, which has not shipped. Each step states
-the staged behaviour, then, under **Today**, the manual equivalent that holds until it ships.
 Nothing here relaxes a gate. A receipt satisfies one `depends:` edge and nothing else. Every other
 `depends:` edge, every `gates:` entry, a `gate: human` decision, milestone holds and release gates
 are evaluated as before, and a receipt never satisfies a release gate. Roles follow
@@ -16,7 +14,7 @@ are evaluated as before, and a receipt never satisfies a release gate. Roles fol
 
 ## 0. Declare the handoff (producer's author)
 
-**Staged.** The producer brief carries one `handoffs:` entry for each consumer it unblocks early:
+The producer brief carries one `handoffs:` entry for each consumer it unblocks early:
 
 ```yaml
 handoffs:
@@ -30,15 +28,9 @@ not exist, or that appears under `brief-v1`. A producer without `handoffs:` keep
 behaviour. A reader that predates the key ignores it, so an older reader can only make the
 consumer wait longer, never start early.
 
-**Today.** No reader acts on `handoffs:`, and nothing lints it, so write the key only once the
-pinned statusgen lints it. Write the contract as an ordinary Verify row that names the consumer
-in its own text, and keep the consumer's `depends:` edge. When the consumer needs only a small
-interface from a large producer, split that interface into its own producer brief whose Verify
-table is the contract. It reaches `verified` sooner, and no gate moves.
-
 ## 1. Waiting (consumer)
 
-**Staged.** Until a valid receipt exists, the edge holds with exactly one code and owner:
+Until a valid receipt exists, the edge holds with exactly one code and owner:
 
 | Hold code | Owner and next act |
 |---|---|
@@ -53,15 +45,15 @@ entry is not pinned to a numeric id, the edge is could-not-check (`receipt-unava
 `verifier-not-id-pinned`) and the consumer waits as it does today. The board shows each held or
 admitted consumer in a generated "Waiting on a delivery" section.
 
-**Today.** A `depends:` edge is satisfied only when the producer is `verified` or `done`. A
-`gate: human` producer at `implemented` also satisfies it once its Evidence records a strict
-passing verify run. `statusgen --eligibility` names the open edge. The consumer waits. Never
-hand-edit a status cell, drop the `depends:` edge or hand-write a receipt to start early. Those are
-the gaps graph-execution/45 closes, not a workaround for it.
+On each sweep, read the handoffs in `deskboard dispatch`. For roots with declared handoffs,
+the installed reader uses the desk role to check the forge. An offline hold or an unreadable
+source calls for a fresh check in a provisioned worker. Keep the dependency in place.
+The generated board is a snapshot. Only queue rows are work offers. A valid receipt can
+still sit outside Next-up because of a claim, cap, decision or another dependency.
 
 ## 2. The receipt (verifier, then statusgen)
 
-**Staged.** Once the producer's PR merges, a non-implementing verifier records the `contract:`
+Once the producer's PR merges, a non-implementing verifier records the `contract:`
 row's Evidence at the landing commit, and may do so before the rest of the table. The Runner
 cell's 12-character SHA must prefix the landing commit, with no `+dirty` or `+unknown` suffix.
 The verifier runs at the head of main, so once anything else lands it can no longer run at the
@@ -75,27 +67,27 @@ record. It holds the delivering PR, the landing commit and that commit's first p
 contract result from that Evidence row, the main head it was derived against, and a digest. A
 result from any other identity or subject, or one supplied by a caller, is ignored.
 
-**Today.** No receipt exists. The verifier runs the producer's whole Verify table on merged main,
-and the consumer is unblocked when the producer reaches `verified`.
+Inspect the complete verdict with `statusgen --eligibility --consumer-receipts --forge --json`
+under the authorized role. Keep the remaining Verify obligations open until individually
+resolved. A single passing row cannot promote the whole producer.
 
 ## 3. Pickup (worker-desk)
 
-**Staged.** Before any claim, `deskdispatch` derives each receipt again against current main and
+Before any claim, `deskdispatch` derives each receipt again against current main and
 ignores any receipt, digest or contract result carried in the request. A receipt that is no
 longer current, or that names another consumer, holds pickup with its code and creates no claim.
 An admitted pickup prints the receipt digest, the landing commit and the contract result, and
 records the digest in the dispatch record.
 
-**Today.** The consumer is dispatched like any other item once the board lists it in Next-up.
-In the plan, record the producer's id, its delivering PR and the landing commit: the merge
-commit on main, read from the forge.
+Use the normal claim and review path. Record the producer, delivering PR and landing commit.
+When an old board disagrees with the current check, stop that pickup and refresh the board.
 
 ## 4. The consumer's first test (consumer's worker)
 
-**Staged.** The consumer's first test runs against the landing commit. The dispatch outcome and
+The consumer's first test runs against the landing commit. The dispatch outcome and
 the test outcome are recorded separately, so a failed first test never reads as a failed pickup.
 
-**Today.** The consumer branches from current main, which contains the landing commit. Make the
+Branch from current main, which contains the landing commit. Make the
 first test the one that exercises what the consumer builds on. Before building on the producer's
 interface, run that test and record its command, exit status and the landing commit in the PR's
 workpad.

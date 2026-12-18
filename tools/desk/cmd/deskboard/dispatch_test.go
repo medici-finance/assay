@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -8,6 +10,70 @@ import (
 )
 
 func dispatchHdrFixture() Header { return Header{AsOf: "2026-08-23T00:00:00Z"} }
+
+func TestDispatchReceiptSelection(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "docs", "streams", "alpha")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(root, "statusgen")
+	script := `#!/bin/sh
+case "$*" in
+  "--next-up --root $3 --role-claims --consumer-receipts --forge")
+    test "$RECEIPT_TEST" = live || exit 1
+    echo '{"claimsKnown":true,"rows":[{"brief":"alpha/02","receiptDigest":"cr1-example"}],"handoffs":[{"producer":"alpha/01","consumer":"alpha/02","digest":"cr1-example"}]}';;
+  "--next-up --root $3 --role-claims")
+    echo '{"claimsKnown":true,"handoffs":[{"consumer":"alpha/02","reason":"receipt-unavailable-offline"}]}';;
+  *) exit 2;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if env, why := boardReceiptEnv(bin, "example/project"); env != nil || why == "" {
+		t.Fatal("diagnostic override received credential environment")
+	}
+	for _, tc := range []struct {
+		name, front, offline string
+		wantCall             bool
+	}{
+		{"prose", "", "", false},
+		{"unbound", "handoffs: []", "no bound desk role", true},
+		{"live", "handoffs: []", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(dir, "brief-01.md"), []byte("---\n"+tc.front+"\n---\nhandoffs:\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			called := false
+			v, err := dispatchRootView(bin, root, "example/project", func(_, repo string) ([]string, string) {
+				called = true
+				if repo != "example/project" {
+					t.Fatal(repo)
+				}
+				return []string{"RECEIPT_TEST=live"}, tc.offline
+			})
+			if err != nil || called != tc.wantCall {
+				t.Fatalf("called=%v err=%v", called, err)
+			}
+			r, err := mergeDispatch(dispatchHdrFixture(), "dispatch", []deskkit.RootConfig{{Repo: "example/project", Path: root}}, []dispatchView{v}, "v1", "example/project", "v1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Handoffs) != 1 || r.Handoffs[0].Repo != "example/project" || r.Handoffs[0].Next != tc.offline {
+				t.Fatalf("handoff: %+v", r.Handoffs)
+			}
+			if tc.name == "live" {
+				if len(r.Rows) != 1 || !strings.Contains(driveRowTags(r.Rows[0]), "receipt:cr1-example") {
+					t.Fatalf("dispatch: %+v", r.Rows)
+				}
+			} else if len(r.Rows) != 0 {
+				t.Fatal("held edge became work")
+			}
+		})
+	}
+}
 
 // TestMergeDispatch_MergesAttributesAndSums: rows from two roots merge into one
 // score-sorted queue; a view with an empty repo (assay's own tree carries no

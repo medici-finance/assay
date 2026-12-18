@@ -225,9 +225,22 @@ RUN set -eux; \
     node --version; \
     npm --version
 
-# desk-tools suite + statusgen: the compiled, version-stamped static binaries
-# from the pinned desk-tools image, onto PATH. No source, no re-compile.
-COPY --from=desktools /usr/local/bin/ /usr/local/bin/
+# Install the pinned suite on the restricted desk child PATH. Keep the old
+# interactive names as hard links in the same layer. Never copy the Alpine
+# git here. The source-built Debian git above owns both git entry points.
+RUN --mount=type=bind,from=desktools,source=/usr/local/bin,target=/mnt/suite \
+    set -eu; \
+    install -d -m 0755 /opt/desk-tools/bin; \
+    for src in /mnt/suite/*; do \
+        test -f "$src" && test ! -L "$src" && test -x "$src" || exit 1; \
+        name=${src##*/}; \
+        install -m 0755 "$src" "/opt/desk-tools/bin/$name"; \
+        ln "/opt/desk-tools/bin/$name" "/usr/local/bin/$name"; \
+    done; \
+    for name in git gh; do \
+        test ! -e "/usr/bin/$name"; \
+        install -m 0755 "/usr/local/bin/$name" "/usr/bin/$name"; \
+    done
 
 # The assay plugin baked from this repo: skills, commands, hooks. A desk session
 # finds its skill by public desk name under /opt/assay/plugin/skills. The
@@ -339,6 +352,22 @@ RUN set -eux; \
         echo "a symlink under /usr/local resolves outside it" >&2; \
         exit 1; \
     fi; \
+    ( export PATH=/opt/desk-tools/bin:/usr/bin:/bin; \
+      for name in gh git statusgen deskdispatch deskgit deskboard; do \
+          case "$name" in gh|git) bin=/usr/bin/$name ;; *) bin=/opt/desk-tools/bin/$name ;; esac; \
+          test "$(command -v "$name")" = "$bin"; \
+          test -f "$bin"; test -x "$bin"; \
+          current=$bin; \
+          while test "$current" != /; do \
+              test ! -L "$current"; \
+              test "$(stat -c %u:%g "$current")" = 0:0; \
+              mode=$(stat -c %a "$current"); \
+              test "$((0$mode & 06022))" = 0; \
+              current=$(dirname "$current"); \
+          done; \
+          "$bin" --version; \
+      done; \
+      test -x "$(git --exec-path)/git-remote-https" ); \
     if find /opt/assay -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .; then \
         echo "a path under /opt/assay is a symlink, is set-id, is not root:root, or is writable by its group or others" >&2; \
         exit 1; \
