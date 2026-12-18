@@ -4033,11 +4033,16 @@ func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int
 	code := checkExitCode(findings)
 	// A protected run whose recorded verdict is not PASS never audits clean,
 	// even when every row it carries passed (#3342): the record itself says
-	// the run did not pass.
+	// the run did not pass. Exit 1 keeps its documented meaning, a recorded
+	// FAILURE: a FAIL verdict exits 1, and any other word (BLOCKED, PARTIAL)
+	// is could-not-run, exit 2 (docs/brief-rules.md, rule 36).
 	if code == verifyrunExitPass && hasProtectedTableMarker(evidence) && protectedSelectsRun(evidence) {
 		if word, _, err := latestEvidenceVerdict(evidence); err == nil && word != "" && word != "PASS" {
 			_, _ = fmt.Fprintf(stdout, "%s: the latest run records VERIFY: %s although every row passed; it is not a passing run\n", path, word)
-			return verifyrunExitFail
+			if word == "FAIL" {
+				return verifyrunExitFail
+			}
+			return verifyrunExitCouldNot
 		}
 	}
 	return code

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -66,6 +67,44 @@ func TestProtectedCheckNonPassRun(t *testing.T) {
 				t.Errorf("exit = %d, want %d:\n%s", res.code, c.code, out)
 			}
 		})
+	}
+}
+
+// TestProtectedAllPassExit: a protected run whose rows all passed but whose
+// verdict is not PASS never exits 0. FAIL exits 1, a recorded failure;
+// BLOCKED exits 2, could-not-run, as docs/brief-rules.md defines the codes.
+// The rows and totals still print.
+// regression: #9248
+func TestProtectedAllPassExit(t *testing.T) {
+	for word, code := range map[string]int{"FAIL": verifyrunExitFail, "BLOCKED": verifyrunExitCouldNot} {
+		t.Run(word, func(t *testing.T) {
+			_, _, path, _, _, _ := hpFixture(t, func(rows, extra string) string {
+				return rows + extra + "\n**VERIFY: " + word + "** — every row passed.\n"
+			})
+			res, out := captureVerifyrunOut(t, []string{"--check", "--brief", path})
+			for _, want := range []string{"row 1: pass", "row 2: pass", ": 2 pass, 0 fail, 0 could-not-run/missing", "records VERIFY: " + word + " although every row passed"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("audit output lacks %q:\n%s", want, out)
+				}
+			}
+			if res.code != code {
+				t.Errorf("exit = %d, want %d:\n%s", res.code, code, out)
+			}
+		})
+	}
+}
+
+// TestAuditRunRefusalWording: a reader refusal that already says "latest
+// PASS run" is reworded without doubling "run".
+// regression: #9248
+func TestAuditRunRefusalWording(t *testing.T) {
+	for in, want := range map[string]string{
+		"runner mismatch: the latest PASS run reads <login> @ <sha> but did not read as one run": "runner mismatch: the latest FAIL run reads <login> @ <sha> but did not read as one run",
+		"bad date: the latest PASS is after today":                                               "bad date: the latest FAIL run is after today",
+	} {
+		if got := auditRunRefusal(errors.New(in), "FAIL").Error(); got != want {
+			t.Errorf("auditRunRefusal(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

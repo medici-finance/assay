@@ -708,8 +708,15 @@ func latestAuditRun(evidence string) (flipPass, error) {
 			return p, nil
 		}
 	}
-	// The run reader words its refusals for the PASS run it was written for.
-	return flipPass{}, fmt.Errorf("%s", strings.ReplaceAll(err.Error(), "latest PASS", "latest "+word+" run"))
+	return flipPass{}, auditRunRefusal(err, word)
+}
+
+// auditRunRefusal rewords a run-reader refusal, written for the PASS run, for
+// the word's run. A message that already reads "latest PASS run" keeps a
+// single "run" (strings.NewReplacer tries its pairs in argument order).
+func auditRunRefusal(err error, word string) error {
+	r := strings.NewReplacer("latest PASS run", "latest "+word+" run", "latest PASS", "latest "+word+" run")
+	return fmt.Errorf("%s", r.Replace(err.Error()))
 }
 
 // readSelectedRun reads the run [start, end) a selector bounded.
