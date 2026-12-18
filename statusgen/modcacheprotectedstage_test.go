@@ -100,3 +100,36 @@ func TestProtectedStageReplacements(t *testing.T) {
 		})
 	}
 }
+
+func TestProtectedStageDelivery(t *testing.T) {
+	root := t.TempDir()
+	commit := func() string { return mustGitOut(t, root, "rev-parse", "HEAD") }
+	mustWriteFile(t, root, "payload", "parent")
+	mustGitInit(t, root)
+	base := commit()
+	mustWriteFile(t, root, "payload", "delivered")
+	mustGitCommitAll(t, root, "delivery")
+	delivery := commit()
+	mustWriteFile(t, root, "payload", "head")
+	mustGitCommitAll(t, root, "head")
+	head := commit()
+	runGit(t, root, "checkout", "-q", "-b", "sibling", base)
+	mustWriteFile(t, root, "payload", "delivered")
+	mustGitCommitAll(t, root, "same bytes on another branch")
+	sibling := commit()
+	read := gitCoreForCommits(root, head, delivery, base, sibling)
+	if read.err != nil || read.native != "" || read.repo == nil {
+		t.Fatalf("fixture requires a qualified Git reader: %v %s", read.err, read.native)
+	}
+	for _, source := range []string{delivery, head} {
+		if err := checkStageDelivery(read.repo, source, delivery, base); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := checkStageDelivery(read.repo, sibling, delivery, base); err == nil {
+		t.Fatal("sibling source without delivery accepted")
+	}
+	if err := checkStageDelivery(read.repo, head, delivery, sibling); err == nil {
+		t.Fatal("wrong parent accepted")
+	}
+}

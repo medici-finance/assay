@@ -1292,7 +1292,6 @@ func (b *budgetFlags) Set(v string) error {
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "__verifyrun-contract-stage" {
 		exitProcess(runComparisonStage(os.Args[2:], os.Stdout))
-		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "lifecycle-preflight" {
 		exitProcess(runLifecyclePreflight(os.Args[2:], os.Stdout, os.Stderr))

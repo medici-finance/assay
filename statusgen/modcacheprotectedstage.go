@@ -50,12 +50,8 @@ func (r protectedStageRequest) validate(home string) error {
 			return fmt.Errorf("stage source mismatch for %s", ref)
 		}
 	}
-	parents, err := read.repo.ParentHashes(r.Delivery)
-	if err != nil || len(parents) == 0 || parents[0] != r.Base {
-		return fmt.Errorf("stage baseline is not the first parent")
-	}
-	if ok, err := read.repo.IsAncestor(r.Delivery, r.Source); err != nil || !ok {
-		return fmt.Errorf("delivery is outside stage source history")
+	if err := checkStageDelivery(read.repo, r.Source, r.Delivery, r.Base); err != nil {
+		return err
 	}
 	if digest, err := homeTreeDigest(home); err != nil || digest != r.Tree {
 		return fmt.Errorf("stage source differs from admitted host tree")
