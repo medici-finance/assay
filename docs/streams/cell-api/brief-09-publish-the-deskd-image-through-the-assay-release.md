@@ -972,7 +972,7 @@ RISK-VALUE: DERIVED — STAGING_PREFIX = "staging-" @ tools/release/images.py:51
 Attempts:
 1. Container rows 1 to 6, closed bracket, 2026-12-18T17:04:49Z to 17:10:50Z. 6 rows: rows 1, 2, 3 and 6 pass; rows 4 and 5 fail (exit 1 and exit 2). bracket-digest verdict=match. Uncredited, credit-unchecked: credit is read on the landed brief.
 
-**VERIFY: FAIL** — rows 4 and 5 fail. Row 4 exits 1 as written (the release set is now eleven images after the codex-runtime addition, a check-definition re-baseline under medici-finance/assay#7161). Row 5 exits 2 in the witness; that exit did not reproduce in two uncredited re-runs, and its Expect of 9 role refs is stale against the 11 now printed. Rows 1, 2, 3 and 6 pass at head; fail-first was not taken (risk all no). The deskd deliverable reads intact, and status stays implemented.
+**VERIFY: FAIL** — rows 4 and 5 fail. Row 4 exits 1 as written (the release set is now eleven images after the codex-runtime addition, a check-definition re-baseline filed as medici-finance/assay#9246; medici-finance/assay#7161 does not cover this stale count). Row 5 exits 2 in the witness; that exit did not reproduce in two uncredited re-runs, and its Expect of 9 role refs is stale against the 11 now printed. Rows 1, 2, 3 and 6 pass at head; fail-first was not taken (risk all no). The deskd deliverable reads intact, and status stays implemented.
 
 ## Review
 
