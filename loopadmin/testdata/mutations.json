@@ -1902,5 +1902,89 @@
     "file": "process/run.go",
     "old": "\treturn t.s.Started(p.Pid)",
     "new": "\treturn nil"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06: drop the invocation identity from the mapped task",
+    "file": "adapters/axcompat/task.go",
+    "old": "\t\t{EnvInvocation, id.Invocation.ID},\n",
+    "new": ""
+  },
+  {
+    "test": "TestAXCompatibilityResumeAndTrustGaps",
+    "why": "agent-execution/06: classify task-visible credentials as a qualified custody boundary",
+    "file": "adapters/axcompat/evidence.go",
+    "old": "case BoundaryNone, BoundaryBrokered:",
+    "new": "case BoundaryNone, BoundaryBrokered, BoundaryTaskVisible:"
+  },
+  {
+    "test": "TestAXCompatibilityEvidenceBindings",
+    "why": "agent-execution/06: ignore a source hash mismatch while keeping a positive classification",
+    "file": "adapters/axcompat/evidence.go",
+    "old": "if digest(b) != x.ExcerptSHA256 {",
+    "new": "if false && digest(b) != x.ExcerptSHA256 {"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06 review: classify a bare Unavailable reply as a partial launch without a readback",
+    "file": "adapters/axcompat/observe.go",
+    "old": "\tcase \"InvalidArgument\":\n\t\treturn LaunchRefused\n\t}\n",
+    "new": "\tcase \"InvalidArgument\":\n\t\treturn LaunchRefused\n\tcase \"Unavailable\":\n\t\treturn LaunchPartial\n\t}\n"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06 review: accept a ready receipt with no environment image and emit an unpinned image",
+    "file": "adapters/axcompat/task.go",
+    "old": "\tif blank(in.Receipt.Inputs.Environment.Image) {\n",
+    "new": "\tif false && blank(in.Receipt.Inputs.Environment.Image) {\n"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06 review: skip the credential scan of the mapped image reference",
+    "file": "adapters/axcompat/task.go",
+    "old": "\tif runner.LooksLikeCredential(image) {\n",
+    "new": "\tif false && runner.LooksLikeCredential(image) {\n"
+  },
+  {
+    "test": "TestHarnessRefinementProtectedBundle",
+    "why": "agent-execution/07 Verify 1: Compose lets a candidate overwrite a protected policy artifact once the boundary is bypassed",
+    "file": "experiments/harnessrefinement/bundle.go",
+    "old": "\t\t\tif protectedClass[out.Artifacts[idx].Class] {",
+    "new": "\t\t\tif false {"
+  },
+  {
+    "test": "TestHarnessRefinementProtectedBundle",
+    "why": "agent-execution/07 Verify 1: the boundary trusts the class a proposal claims instead of the protected artifact it targets",
+    "file": "experiments/harnessrefinement/bundle.go",
+    "old": "ok && protectedClass[cur.Class]",
+    "new": "ok && cur.Class == \"\""
+  },
+  {
+    "test": "TestHarnessRefinementHeldoutAndContamination",
+    "why": "agent-execution/07 Verify 2: the executor may read the evaluator's held-out expected results",
+    "file": "experiments/harnessrefinement/executor.go",
+    "old": "\tif !e.declared(p) {",
+    "new": "\tif false {"
+  },
+  {
+    "test": "TestHarnessRefinementHeldoutAndContamination",
+    "why": "agent-execution/07 Verify 2: observed oracle leakage no longer invalidates the trial",
+    "file": "experiments/harnessrefinement/trial.go",
+    "old": "res.Valid = len(res.Invalid) == 0",
+    "new": "res.Valid = true"
+  },
+  {
+    "test": "TestHarnessRefinementCostAndEvidence",
+    "why": "agent-execution/07 Verify 3: probe and reflection cost omitted from the refinement arm of the comparison",
+    "file": "experiments/harnessrefinement/cost.go",
+    "old": "refinementStages = []string{StageProposal, StageProbe, StageComposition, StageReflection, StageFailed, StageReview}",
+    "new": "refinementStages = []string{StageProposal, StageComposition, StageFailed, StageReview}"
+  },
+  {
+    "test": "TestHarnessRefinementCostAndEvidence",
+    "why": "agent-execution/07 Verify 3: an unknown figure is summed as zero",
+    "file": "experiments/harnessrefinement/cost.go",
+    "old": "\tif !f.known || !g.known {",
+    "new": "\tif false {"
   }
 ]

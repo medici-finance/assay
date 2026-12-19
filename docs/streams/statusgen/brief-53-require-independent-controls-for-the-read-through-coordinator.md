@@ -47,7 +47,7 @@ consumers:
 
 ## Context
 
-files: statusgen/acceptanceadoption.go, statusgen/acceptancecontrols.go (new), statusgen/acceptancecontrols_test.go (new), statusgen/acceptancecontrols_e2e_test.go (new), statusgen/controlpairs.go (new), statusgen/controlpairs_test.go (new), statusgen/adoption-controls-mutations.json (new), statusgen/protectedclosure.go, statusgen/acceptancetransition.go, statusgen/acceptanceroutedefinition.go, statusgen/containerbracket.go, statusgen/verifyrun.go, statusgen/failfirst.go, statusgen/verifyclosure.go, docs/protected-paths.md, docs/contracts.md, docs/witness-readers.md, changelog/statusgen-adoption-controls.md (new)
+files: statusgen/acceptanceadoption.go, statusgen/acceptancecontrols.go (new), statusgen/acceptancecontrols_test.go (new), statusgen/acceptancecontrols_e2e_test.go (new), statusgen/controlpairs.go (new), statusgen/controlpairs_test.go (new), statusgen/adoption-controls-mutations.json (new), statusgen/protectedclosure.go, statusgen/acceptancetransition.go, statusgen/acceptanceroutedefinition.go, statusgen/containerbracket.go, statusgen/verifyrun.go, statusgen/failfirst.go, statusgen/verifyclosure.go, statusgen/witnessgate.go, docs/protected-paths.md, docs/contracts.md, docs/witness-readers.md, changelog/statusgen-adoption-controls.md (new)
 
 facts:
 - Delivery: [#5408](https://github.com/medici-finance/assay/pull/5408) introduced the coordinator, tests and all twelve obligations together. The first parent has neither the brief nor the refresh package. The [reviewed controls](../../proposals/forge-neutral-51-acceptance/independent-controls.md) fix the seven delivery blobs and each expected failure.

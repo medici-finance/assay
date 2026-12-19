@@ -856,10 +856,11 @@ var wslLauncherSignatureRe = regexp.MustCompile(`(?i)execvpe\(/bin/bash\)|Create
 // check (issue #1418: a Windows WSL launcher with no distro exits 1 before the
 // row runs).
 type shellPlan struct {
-	bash   string   // the bash executable to invoke; "" when none is usable
-	ok     bool     // a pipefail-capable bash was found AND probed clean
-	reason string   // when !ok, exactly what was tried, for the could-not-run row
-	env    []string // the rows' environment; nil inherits the caller's (rowEnv)
+	controlStreams [2]*bytes.Buffer
+	bash           string   // the bash executable to invoke; "" when none is usable
+	ok             bool     // a pipefail-capable bash was found AND probed clean
+	reason         string   // when !ok, exactly what was tried, for the could-not-run row
+	env            []string // the rows' environment; nil inherits the caller's (rowEnv)
 	// stop is the run's interrupt (watchRunInterrupt): a delivered stop
 	// signal cancels it, and with it every row. nil never cancels.
 	stop context.Context
@@ -1340,7 +1341,7 @@ func runRowCommand(root, command string, timeout time.Duration, wrapper []string
 		}
 		reads = tr.reads
 	}
-	out, err := runRowCmd(ctx, newRowCmd(ctx, root, argv, plan, shell))
+	out, err := runRowStreams(ctx, newRowCmd(ctx, root, argv, plan, shell), plan.controlStreams)
 	res := classifyRowRun(plan, ctx, timeout, posixShell, out, err)
 	if !res.couldNotRun {
 		res.reads = reads
@@ -1400,10 +1401,16 @@ func newRowCmd(ctx context.Context, root string, argv []string, plan shellPlan, 
 // runRowCmd runs an untraced row to completion and returns its combined
 // output and wait error.
 func runRowCmd(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
+	return runRowStreams(ctx, cmd, [2]*bytes.Buffer{})
+}
+func runRowStreams(ctx context.Context, cmd *exec.Cmd, streams [2]*bytes.Buffer) ([]byte, error) {
 	// One buffer for both streams, as CombinedOutput gives: exec shares a
 	// single pipe when Stdout and Stderr are the same writer.
 	var combined bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &combined, &combined
+	if streams[0] != nil {
+		cmd.Stdout, cmd.Stderr = streams[0], streams[1]
+	}
 	err := cmd.Start()
 	if err == nil {
 		// Fires at the row deadline or on a run interrupt, whether or not the
@@ -3605,20 +3612,30 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 	var comparison *hostBaseline
 	adoptKey := ""
-	if strings.HasPrefix(transitionDescriptor, adoptMarker) {
+	controlsMode := strings.HasPrefix(transitionDescriptor, controlsMarker)
+	var controls *controlExecution
+	if controlsMode || strings.HasPrefix(transitionDescriptor, adoptMarker) {
 		if !netnsContainer || !*failFirstMode || rowsSet || *baseLog == "" || *dryRun || *ci || container.moduleBase != adoptParent || *historyPack == "" {
 			_, _ = fmt.Fprintln(stderr, "adoption requires the full admitted fail-first container run, history, base cache and logs")
 			return verifyrunExitCouldNot
 		}
 		var err error
-		adoptKey, err = adoptExecution(transitionDescriptor, attestation, *imageDigest, *baseRev, *deliveringRev)
+		if controlsMode {
+			a, e := parseControls(transitionDescriptor)
+			att, ok := parseContainerAttestation(attestation)
+			if e != nil || !ok || !a.admits(att) || a.image != *imageDigest || *baseRev != adoptParent || *deliveringRev != adoptDelivery {
+				err = fmt.Errorf("invalid controls coordinates")
+			}
+		} else {
+			adoptKey, err = adoptExecution(transitionDescriptor, attestation, *imageDigest, *baseRev, *deliveringRev)
+		}
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return verifyrunExitCouldNot
 		}
 	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
 		if !transitionRun || netnsContainer || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" {
-			fmt.Fprintln(stderr, "protected fail-first requires a complete approved transition on the admitted host with --root and --base-log")
+			_, _ = fmt.Fprintln(stderr, "protected fail-first requires a complete approved transition on the admitted host with --root and --base-log")
 			return verifyrunExitCouldNot
 		}
 		comparison = &hostBaseline{
@@ -3654,11 +3671,11 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 	if comparison != nil {
 		if err := hostBaselinePlan(protectedExecution, *deliveringRev, *baseRev, rows, numbered); err != nil {
-			fmt.Fprintln(stderr, "protected fail-first:", err)
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
 			return verifyrunExitCouldNot
 		}
 		if err := hostBaselineSource(root, path, admissionCheck); err != nil {
-			fmt.Fprintln(stderr, "protected fail-first:", err)
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
 			return verifyrunExitCouldNot
 		}
 	}
@@ -3863,12 +3880,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if bf, ok, perr := parseBriefFile(path); perr == nil && ok {
 			risk = bf.Risk
 		} else if comparison != nil {
-			fmt.Fprintln(stderr, "protected fail-first: cannot determine brief risk", perr)
+			_, _ = fmt.Fprintln(stderr, "protected fail-first: cannot determine brief risk", perr)
 			return verifyrunExitCouldNot
 		}
 		riskyIDs = failFirstRiskyIDs(risk, rows)
 		if comparison != nil && len(riskyIDs) == 0 {
-			fmt.Fprintln(stderr, "protected fail-first: no risk-bearing rows")
+			_, _ = fmt.Fprintln(stderr, "protected fail-first: no risk-bearing rows")
 			return verifyrunExitCouldNot
 		}
 		if len(riskyIDs) == 0 {
@@ -3890,6 +3907,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 			defer retained.close()
 		}
+		if controlsMode {
+			riskyIDs = map[string]bool{"10": true}
+		}
 		ff, ferr = runFailFirstBase(plan, *sandbox, baseRoot, base, rows, riskyIDs, *timeout, *ci, retained)
 		if ferr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", ferr)
@@ -3897,6 +3917,19 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		if comparison != nil {
 			comparison.logs = retained
+		}
+		if controlsMode {
+			controls, ferr = executeControls(baseRoot, transitionDescriptor, attestation, container.moduleCache, verify, plan, *timeout, ff, retained)
+			if ferr != nil {
+				_, _ = fmt.Fprintln(stderr, ferr)
+				return verifyrunExitCouldNot
+			}
+			plan.captureOutput = controls.capture
+			for id := range ff {
+				if id != "10" {
+					ff[id] = failFirst{Base: ffShort(adoptParent), State: baseUnproven, Exit: -1}
+				}
+			}
 		}
 		if adoptKey != "" {
 			if err := adoptBaseEvidence(ff, retained, baseRoot, bindingSource); err != nil {
@@ -3913,7 +3946,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 	if comparison != nil {
 		if err := comparison.recheck(ff, riskyIDs); err != nil {
-			fmt.Fprintln(stderr, "protected fail-first:", err)
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
 			return verifyrunExitCouldNot
 		}
 	}
@@ -3950,7 +3983,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	ws := runWitnessesSandboxed(plan, *sandbox, root, rows, runner, runnerSource, executionTree, nowFunc().Format("2006-01-02"), *timeout, *ci)
 	if comparison != nil {
 		if err := comparison.recheck(ff, riskyIDs); err != nil {
-			fmt.Fprintln(stderr, "protected fail-first:", err)
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
 			return verifyrunExitCouldNot
 		}
 	}
@@ -3988,7 +4021,22 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 		}
 	}
+	var proofLine string
+	if controls != nil {
+		var err error
+		proofLine, err = controls.finish(ws)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return verifyrunExitCouldNot
+		}
+		for i := range ws {
+			ws[i].Base = controlsCell(i+1, controls.proof.Binding, controls.att.source)
+		}
+	}
 	table := witnessTable(ws)
+	if proofLine != "" {
+		table += "\n" + proofLine
+	}
 	if transitionDescriptor != "" {
 		table = transitionDescriptor + "\n\n" + table
 		if protectedExecution.Changes != "" {
@@ -4272,7 +4320,7 @@ func readAcceptanceRecord(path string) (raw []byte, descriptor string, transitio
 	}
 	descriptor = strings.TrimSpace(string(raw))
 	transition, why = acceptanceRecordKind(descriptor)
-	if strings.HasPrefix(descriptor, adoptMarker) && string(raw) != descriptor && string(raw) != descriptor+"\n" {
+	if (strings.HasPrefix(descriptor, adoptMarker) || strings.HasPrefix(descriptor, controlsMarker)) && string(raw) != descriptor && string(raw) != descriptor+"\n" {
 		why = "noncanonical adoption record"
 	}
 	return
