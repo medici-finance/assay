@@ -208,7 +208,10 @@ RISK-VALUE: DERIVED — reconcileHeldRe @ statusgen/recordowed.go:102 — it mat
 RISK-VALUE: DERIVED — reconcileSubjectRe @ statusgen/recordowed.go:98 — it matches the commit subject the scheduled job writes, `chore(board): reconcile $(date -u +%F)` in .github/workflows/assay-statusgen.yml:907.
 RISK-VALUE: DERIVED — reconcileBranch = "board/reconcile" @ statusgen/recordowed.go:189 — it is the fixed branch the scheduled job lands on, `branch="board/reconcile"` in .github/workflows/assay-statusgen.yml:815.
 
-**VERIFY: FAIL** — 7 pass, 1 fail, 0 could-not-run. Row 7, the repo-wide lint, failed offline on six protected-table authority could-not-checks on other briefs (medici-finance/assay#4823). No problem names this brief, and no rule-51 forge witness was taken in this dispatch.
+**VERIFY: BLOCKED** — no acceptance obligation of this brief was observed to fail. `statusgen verifyrun --check` reads 7 pass, 1 fail, 0 could-not-run. Row 7 keeps its witness grade `fail`, which the tool assigns (medici-finance/assay#9230), and is held as could-not-run on an environment cause:
+- **Row 7 (environment, medici-finance/assay#4823).** Command `cd statusgen && go run . --root .. --lint`. Reason: the repo-wide lint failed offline only on six protected-table authority could-not-checks for other briefs, because the container's git-history copy has no origin fetch URL. No problem names this brief or a file it delivered. No rule-51 host-lane witness (`statusgen verifyrun --rule51`) was taken in this dispatch.
+
+Still uncovered: a credited row-7 lint read, which needs a rule-51 host lane or the medici-finance/assay#4823 fix, and row 8's post-merge pinning clause. The authored row 8 command pins `--base` but no `--delivery`, so this run did not exercise that clause. `--credit` reads `credit=credited` for this run's bracket.
 
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.
