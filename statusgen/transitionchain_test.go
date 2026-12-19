@@ -649,7 +649,7 @@ func TestChainRefusesReorderedChain(t *testing.T) {
 		_, evidence, _ := briefSections(f.path)
 		marker := fmt.Sprintf("Acceptance-Transition: amendment=%s approval=%s", f.branches[1], f.urls[1])
 		chain := transitionLink{number: 2, amendment: f.branches[1], approval: f.urls[1], predecessor: f.amendments[0], preflight: true}
-		_, _, why := acceptanceStep(f.path, current, evidence, marker, f.delivery, f.base, f.base, prior, prior, false, read, &chain)
+		_, _, why := acceptanceStep(f.path, current, evidence, marker, f.delivery, f.base, f.base, prior, prior, noRunAudit, read, &chain)
 		if !strings.Contains(why, "first-parent chain") {
 			t.Fatalf("per-link ancestry accepted: %q", why)
 		}

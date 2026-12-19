@@ -418,6 +418,33 @@ func witnessCells(text string) []string {
 	return cells
 }
 
+// unexecutedResultRe matches the Result cell runWitnesses writes for a row it
+// records WITHOUT executing it: could-not-run, exit=-, then the run's own
+// reason — a prose-led row's proseLedNote (#1805) or a cluster row's
+// clusterPendingMarker (verdict-lane/07), and nothing else. No sandbox token:
+// a row that never started ran under no sandbox.
+var unexecutedResultRe = regexp.MustCompile(`^could-not-run exit=- — (?:` + regexp.QuoteMeta(ruleProseLedCommand) + `: not executed; .+|cluster-row \(pod-runner-pending, probe=[^)]+\))$`)
+
+// unexecutedWitnessCells splits a row runWitnesses wrote for a Verify row it
+// never executed, or returns nil for any other row. witnessCells refuses such
+// a row because its Output cell is a bare `sha256:`: nothing ran, so there was
+// no output to hash. The row is could-not-run by construction and carries no
+// verdict a caller could read as a pass. Only the close step reads it
+// (#9270); every other witness reader still goes through witnessCells alone.
+func unexecutedWitnessCells(text string) []string {
+	cells := briefdoc.SplitRowEscaped(strings.TrimSpace(text))
+	if len(cells) < witnessCellCount {
+		return nil
+	}
+	if strings.TrimSpace(cells[witnessCellOutput]) != "sha256:" {
+		return nil
+	}
+	if !unexecutedResultRe.MatchString(strings.TrimSpace(cells[witnessCellResult])) {
+		return nil
+	}
+	return cells
+}
+
 // isWitnessRow reports whether an Evidence row was written by verifyrun.
 func isWitnessRow(text string) bool { return witnessCells(text) != nil }
 
@@ -438,7 +465,15 @@ func witnessStateOf(text string) string {
 // row is malformed — which `--check` then treats as a text mismatch, i.e.
 // could-not-check, never pass.
 func witnessCommandOf(text string) string {
-	cells := witnessCells(text)
+	return witnessRowCommand(witnessCells(text))
+}
+
+// witnessRowCommand reads the Command cell of an already-split witness row,
+// which verifyrun wrote as exactly one span. It is the single span read over
+// witness rows (the #1805 choke-point guard allow-lists only this function);
+// nil cells read as "". The close step reuses it for the run's own unexecuted
+// row (#9270).
+func witnessRowCommand(cells []string) string {
 	if cells == nil {
 		return ""
 	}
@@ -4078,7 +4113,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int {
 	// The audit does not run the lint, so it refuses an unterminated `<!--`
 	// itself (#1939) rather than report rows the rendered page may hide.
-	findings, refusal := closureWitnesses(verify, evidence, path)
+	// A protected table is audited on its latest run whatever its verdict
+	// (#9248): this reports rows, it credits nothing.
+	findings, refusal := selectLatestRun.closureWitnesses(verify, evidence, path)
 	if refusal != "" {
 		fmt.Fprintf(stdout, "%s: refused — %s\n", path, refusal)
 		return verifyrunExitCouldNot
@@ -4098,7 +4135,22 @@ func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int
 	}
 	fmt.Fprintf(stdout, "%s: %d pass, %d fail, %d could-not-run/missing (of %d Verify rows); %d author-added with no acceptance credit\n",
 		path, counts[statePass], counts[stateFail], counts[stateCouldNotRun], len(findings), counts[stateAuthorAdded])
-	return checkExitCode(findings)
+	code := checkExitCode(findings)
+	// A protected run whose recorded verdict is not PASS never audits clean,
+	// even when every row it carries passed (#3342): the record itself says
+	// the run did not pass. Exit 1 keeps its documented meaning, a recorded
+	// FAILURE: a FAIL verdict exits 1, and any other word (BLOCKED, PARTIAL)
+	// is could-not-run, exit 2 (docs/brief-rules.md, rule 36).
+	if code == verifyrunExitPass && hasProtectedTableMarker(evidence) && protectedSelectsRun(evidence) {
+		if word, _, err := latestEvidenceVerdict(evidence); err == nil && word != "" && word != "PASS" {
+			_, _ = fmt.Fprintf(stdout, "%s: the latest run records VERIFY: %s although every row passed; it is not a passing run\n", path, word)
+			if word == "FAIL" {
+				return verifyrunExitFail
+			}
+			return verifyrunExitCouldNot
+		}
+	}
+	return code
 }
 
 // witnessTargetRepo names the repo a witness row for briefPath is written INTO: the
