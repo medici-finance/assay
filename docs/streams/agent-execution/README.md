@@ -32,7 +32,7 @@ profile. Later adoption, profile qualification and activation gates remain separ
 | 03 | [Enforce qualified profiles and workspace readiness in local execution](brief-03-local-readiness-enforcement.md) | 10 | M | todo | — | — |
 | 04 | [Qualify restored execution against ownership and external effects](brief-04-recovery-effect-qualification.md) | 14 | M | todo | — | — |
 | 05 | [Expose preparation, execution, recovery and acceptance separately](brief-05-lifecycle-projection.md) | 15 | M | todo | — | — |
-| 06 | [Investigate AX compatibility through offline contract fixtures](brief-06-ax-offline-compatibility.md) | 3 | M | todo | — | — |
+| 06 | [Investigate AX compatibility through offline contract fixtures](brief-06-ax-offline-compatibility.md) | 3 | M | implemented | — | — |
 | 07 | [Evaluate governed harness refinement with isolated offline fixtures](brief-07-harness-refinement-evaluation.md) | 3 | M | implemented | — | — |
 | 08 | [Qualify a Kubernetes verification runner through the existing supervisor](brief-08-qualify-a-kubernetes-verification-runner-through-the-existing-supervisor.md) | 14 | M | todo | — | — |
 | 09 | [Qualify interactive Kubernetes standing desks through the shared runner](brief-09-qualify-interactive-kubernetes-standing-desks-through-the-shared-runner.md) | 11 | M | todo | — | — |

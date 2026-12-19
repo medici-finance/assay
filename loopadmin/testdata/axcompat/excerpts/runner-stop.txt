@@ -1,0 +1,33 @@
+
+// stopCommand asks the command's process group to terminate, kills it if it has
+// not exited within the grace period, and returns the command's exit result.
+func stopCommand(cmd *exec.Cmd, exited <-chan error) error {
+	pid := cmd.Process.Pid
+	slog.Info("stopping task command", "pid", pid)
+	_ = syscall.Kill(-pid, syscall.SIGTERM)
+
+	timer := time.NewTimer(stopGracePeriod)
+	defer timer.Stop()
+	select {
+	case err := <-exited:
+		return err
+	case <-timer.C:
+		slog.Warn("task command did not exit within grace period; killing", "pid", pid, "gracePeriod", stopGracePeriod)
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		return <-exited
+	}
+}
+
+// reportExit logs how the command finished and notifies the OnCommandExit hook.
+func reportExit(cfg Config, cmd *exec.Cmd, err error) {
+	exit := CommandExit{Pid: cmd.Process.Pid, ExitCode: -1, Err: err}
+	if cmd.ProcessState != nil {
+		exit.ExitCode = cmd.ProcessState.ExitCode()
+	}
+	if err != nil {
+		slog.Error("task command exited with error", "pid", exit.Pid, "exitCode", exit.ExitCode, "error", err)
+	} else {
+		slog.Info("task command completed successfully", "pid", exit.Pid)
+	}
+	if cfg.OnCommandExit != nil {
+		cfg.OnCommandExit(exit)
