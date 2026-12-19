@@ -269,6 +269,11 @@ type npmLockEntry struct {
 // and every installed entry other than the root must resolve to an https
 // tarball with a sha512 integrity. An entry bundled inside another package's
 // tarball (inBundle) is covered by that tarball's integrity and is passed over.
+// The screen sees installed entries only through the "packages" map. A lock
+// whose map is absent or null gives it nothing to walk, yet npm can still
+// install from it, unscreened; a map without the root entry ("") that npm
+// always writes for version 2 and 3 is not a lock npm wrote. Both refuse: the
+// screen fails closed on any shape it cannot walk whole.
 func npmLockProblem(lock []byte) string {
 	var doc struct {
 		LockfileVersion int                     `json:"lockfileVersion"`
@@ -279,6 +284,12 @@ func npmLockProblem(lock []byte) string {
 	}
 	if doc.LockfileVersion != 2 && doc.LockfileVersion != 3 {
 		return fmt.Sprintf("the attested package-lock.json is lockfileVersion %d; npm staging needs version 2 or 3", doc.LockfileVersion)
+	}
+	if doc.Packages == nil {
+		return "the attested package-lock.json has no packages map, so the lock screen cannot see what npm would install"
+	}
+	if _, ok := doc.Packages[""]; !ok {
+		return "the attested package-lock.json packages map has no root entry, so it is not a lock npm wrote and is not screened"
 	}
 	names := make([]string, 0, len(doc.Packages))
 	for name := range doc.Packages {
@@ -353,6 +364,42 @@ func npmNodeProblem(version string, err error) string {
 	}
 	if major, _ := strconv.Atoi(m[1]); major < npmNodeFloor {
 		return fmt.Sprintf("npm staging needs Node %d or later; the node on PATH is %s", npmNodeFloor, version)
+	}
+	return ""
+}
+
+// npmNpmFloor is the oldest npm major the staging step runs (#9193): the major
+// bundled with Node 22, which the verify-runner image also gates on. The host
+// lane brings its own npm, and one too old to know --logs-dir would write its
+// logs into the cache.
+const npmNpmFloor = 10
+
+// npmStageNpmVersion prints `npm --version` for the npm on env's PATH, run in
+// dir (the step's own empty scratch, so no project npmrc is read). Tests
+// replace it.
+var npmStageNpmVersion = func(dir string, env []string) (string, error) {
+	cmd := exec.Command("npm", "--version")
+	cmd.Dir = dir
+	cmd.Env = env
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// npmVersionRe is an `npm --version` line: <major>.<minor>.<patch>.
+var npmVersionRe = regexp.MustCompile(`^([0-9]+)\.[0-9]+\.[0-9]+$`)
+
+// npmNpmProblem is why the npm the step would run is below npmNpmFloor or
+// unreadable, or "".
+func npmNpmProblem(version string, err error) string {
+	if err != nil {
+		return "cannot run npm --version for npm staging: " + err.Error()
+	}
+	m := npmVersionRe.FindStringSubmatch(version)
+	if m == nil {
+		return fmt.Sprintf("npm --version printed %q, not an npm version", version)
+	}
+	if major, _ := strconv.Atoi(m[1]); major < npmNpmFloor {
+		return fmt.Sprintf("npm staging needs npm %d or later; the npm on PATH is %s", npmNpmFloor, version)
 	}
 	return ""
 }
@@ -484,8 +531,8 @@ func verifierNpmCheck(home, source string, s NpmStaging) error {
 // npmStageRun runs the staging step's npm commands in dir under npmStageEnv,
 // with a fresh HOME and TMPDIR that are removed before it returns. npm writes
 // its logs beside them (--logs-dir), not into the cache, whose default log
-// directory would otherwise change the cache digest. The node on the scrubbed
-// PATH must be npmNodeFloor or later before npm runs.
+// directory would otherwise change the cache digest. The node and npm on the
+// scrubbed PATH must be npmNodeFloor and npmNpmFloor or later before npm runs.
 func npmStageRun(dir, cache string, build bool) error {
 	scratch, home, tmp, err := npmStageDirs()
 	if err != nil {
@@ -494,6 +541,9 @@ func npmStageRun(dir, cache string, build bool) error {
 	defer func() { _ = os.RemoveAll(scratch) }() // best effort; the run's own result is what is reported
 	env := npmStageEnv(os.Environ(), home, tmp)
 	if p := npmNodeProblem(npmStageNodeVersion(env)); p != "" {
+		return Refused(p)
+	}
+	if p := npmNpmProblem(npmStageNpmVersion(tmp, env)); p != "" {
 		return Refused(p)
 	}
 	logs := filepath.Join(scratch, "logs")
@@ -519,12 +569,12 @@ func npmStageRun(dir, cache string, build bool) error {
 // npmStageEnv: an allow-listed environment with a fresh, empty HOME and TMPDIR.
 // (An admitted Verify row's fresh HOME holds a keys-only roster copy; this
 // step's holds nothing.) Before npm runs (#9193), the attested lock must pass
-// npmLockProblem, the node on the scrubbed PATH must be npmNodeFloor or later,
-// and the cache's digest is taken; after it, the cache must still hash to that
-// digest. The home is
-// then closed again with only the staged directories passed over, so the step
-// wrote nothing else, and the digests of the staged directories and of the
-// cache are bound to the run record once. Only a version-1 (same-repository)
+// npmLockProblem, the node and npm on the scrubbed PATH must be npmNodeFloor
+// and npmNpmFloor or later, and the cache's digest is taken; after it, the
+// cache must still hash to that digest. The home is then closed again with
+// only the staged directories passed over, so the step wrote nothing else, and
+// the digests of the staged directories and of the cache are bound to the run
+// record once. Only a version-1 (same-repository)
 // run can be staged.
 func StageVerifierNpm(root, brief, pkg, cache string, build bool) (VerifierReceipt, error) {
 	r, err := verifierLoad(root)

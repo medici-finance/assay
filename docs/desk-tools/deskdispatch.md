@@ -144,7 +144,8 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   and any staged change, still refuses with exit 5. statusgen verifyrun writes the digest
   on the host-lane witness as an Npm-Staging: sha256:<hex> line. Same-repository runs only.
   Before npm runs (#9193), the step refuses (exit 5) when: the package's package-lock.json
-  is not the attested blob; the lock is not lockfileVersion 2 or 3; any installed entry is a
+  is not the attested blob; the lock is not lockfileVersion 2 or 3, or has no packages map
+  holding its root entry (the screen reads installed entries only there); any installed entry is a
   link, resolves to anything but an https tarball (git, file:, http:, or no resolved URL),
   or lacks a sha512 integrity, since npm checks only entries that carry one; CACHE holds
   anything but regular files and directories; or the node on the scrubbed PATH is older

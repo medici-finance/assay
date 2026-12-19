@@ -3978,8 +3978,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if npmStaging != "" {
 			// The npm cache and the staged npm dependency set the rows ran on
 			// (#7572, #9193): an Npm-Cache line above an Npm-Staging line.
-			// Admission bound the cache and the staged directories to these
-			// digests before any row ran.
+			// Admission re-hashed the staged directories against the
+			// Npm-Staging digest before any row ran; the Npm-Cache digest
+			// records the cache staging saw, and admission checks only its
+			// shape.
 			table += "\n" + npmStaging
 		}
 		table += "\n" + attestation + "\n"

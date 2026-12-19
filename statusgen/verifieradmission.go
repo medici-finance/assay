@@ -58,9 +58,11 @@ var npmStagingDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // verifierNpmStagingLine is the witness's npm lines for an admission receipt:
 // the Npm-Cache line, a newline, then the Npm-Staging line; or "" when the run
-// has no npm staging record. Admission has already bound the staged
-// directories and the cache to these digests; a malformed or missing digest
-// refuses.
+// has no npm staging record. Admission has re-hashed the staged directories
+// against the Npm-Staging digest. The Npm-Cache digest is only a record of the
+// cache staging saw (compared before and after npm, inside the staging step):
+// admission checks its shape and compares it with nothing. A malformed or
+// missing digest refuses.
 func verifierNpmStagingLine(out []byte) (string, error) {
 	var receipt struct {
 		NpmStaging *struct{ Digest, Cache string }

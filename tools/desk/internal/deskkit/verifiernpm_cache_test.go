@@ -158,22 +158,26 @@ func npmLock(dep string) string {
 // The lock screen runs before npm: every installed entry must be an https
 // tarball with a sha512 integrity, so npm checks every cached byte it installs
 // and no entry can reach git or a local path. A bundled entry rides on its
-// parent's integrity. A refused lock leaves no record and runs no npm.
+// parent's integrity. A lock with no packages map, or one without its root
+// entry, gives the screen nothing to walk and refuses rather than passing
+// unscreened. A refused lock leaves no record and runs no npm.
 func TestNpmLockScreen(t *testing.T) {
 	good := `{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`
 	cases := map[string]struct{ lock, want string }{
-		"registry":     {npmLock(good), ""},
-		"bundled":      {`{"lockfileVersion":3,"packages":{"":{},"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, ""},
-		"no packages":  {`{"name":"fixture","lockfileVersion":2}`, ""},
-		"git":          {npmLock(`{"version":"1.0.0","resolved":"git+https://example.invalid/dep.git#0123456789abcdef0123456789abcdef01234567"}`), "not an https tarball"},
-		"file":         {npmLock(`{"version":"1.0.0","resolved":"file:../dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
-		"http":         {npmLock(`{"version":"1.0.0","resolved":"http://registry.example.invalid/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
-		"no resolved":  {npmLock(`{"version":"1.0.0","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
-		"no integrity": {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz"}`), "no sha512 integrity"},
-		"sha1 only":    {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk="}`), "no sha512 integrity"},
-		"link":         {npmLock(`{"resolved":"../dep","link":true}`), "is a link to a local directory"},
-		"lockfile v1":  {`{"name":"fixture","lockfileVersion":1,"dependencies":{}}`, "lockfileVersion 1"},
-		"not json":     {`{"name":`, "not valid JSON"},
+		"registry":      {npmLock(good), ""},
+		"bundled":       {`{"lockfileVersion":3,"packages":{"":{},"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, ""},
+		"no packages":   {`{"name":"fixture","lockfileVersion":2}`, "has no packages map"},
+		"null packages": {`{"name":"fixture","lockfileVersion":3,"packages":null}`, "has no packages map"},
+		"no root entry": {`{"name":"fixture","lockfileVersion":3,"packages":{}}`, "has no root entry"},
+		"git":           {npmLock(`{"version":"1.0.0","resolved":"git+https://example.invalid/dep.git#0123456789abcdef0123456789abcdef01234567"}`), "not an https tarball"},
+		"file":          {npmLock(`{"version":"1.0.0","resolved":"file:../dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
+		"http":          {npmLock(`{"version":"1.0.0","resolved":"http://registry.example.invalid/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
+		"no resolved":   {npmLock(`{"version":"1.0.0","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
+		"no integrity":  {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz"}`), "no sha512 integrity"},
+		"sha1 only":     {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk="}`), "no sha512 integrity"},
+		"link":          {npmLock(`{"resolved":"../dep","link":true}`), "is a link to a local directory"},
+		"lockfile v1":   {`{"name":"fixture","lockfileVersion":1,"dependencies":{}}`, "lockfileVersion 1"},
+		"not json":      {`{"name":`, "not valid JSON"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -243,6 +247,58 @@ func TestNpmStagingNodeFloor(t *testing.T) {
 			}
 			if ran {
 				t.Fatalf("npm ran under node %q", c.version)
+			}
+		})
+	}
+}
+
+// regression: #9193
+// The host lane's npm must be npm 10 or later (the major bundled with Node 22):
+// an older or unreadable npm on the scrubbed PATH refuses before npm ci runs,
+// and the probe runs outside the package directory under the scrubbed
+// environment.
+func TestNpmStagingNpmFloor(t *testing.T) {
+	cases := map[string]struct {
+		version string
+		err     error
+		want    string
+	}{
+		"bundled": {"10.9.0", nil, ""},
+		"newer":   {"11.6.2", nil, ""},
+		"old":     {"8.19.4", nil, "needs npm 10 or later"},
+		"garbled": {"v10.9.0", nil, "not an npm version"},
+		"no npm":  {"", errors.New("executable file not found in $PATH"), "cannot run npm --version"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, _, _ := npmStagingFixture(t)
+			var seenDir string
+			var seen []string
+			npmStageNpmVersion = func(dir string, env []string) (string, error) { seenDir, seen = dir, env; return c.version, c.err }
+			ran := false
+			prev := npmStageCommand
+			npmStageCommand = func(dir string, env []string, args ...string) error { ran = true; return prev(dir, env, args...) }
+			t.Setenv("NODE_OPTIONS", "--require=/nonexistent")
+			_, err := StageVerifierNpm(root, "brief.md", npmFixturePkg, npmFixtureCache(t), false)
+			for _, kv := range seen {
+				if strings.HasPrefix(kv, "NODE_OPTIONS=") {
+					t.Errorf("npm version probe ran with %s", kv)
+				}
+			}
+			if seen == nil || seenDir == "" || strings.HasPrefix(seenDir, root) {
+				t.Errorf("npm version probe did not run in the step's own scratch: dir %q", seenDir)
+			}
+			if c.want == "" {
+				if err != nil || !ran {
+					t.Fatalf("npm %s refused: %v", c.version, err)
+				}
+				return
+			}
+			if err == nil || ExitCodeOf(err) != ExitRefused || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want exit %d refusal %q, got exit %d: %v", ExitRefused, c.want, ExitCodeOf(err), err)
+			}
+			if ran {
+				t.Fatalf("npm ran with npm %q", c.version)
 			}
 		})
 	}
