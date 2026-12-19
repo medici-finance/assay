@@ -1,0 +1,136 @@
+---
+brief: assay:assay:statusgen:55
+title: Convert legacy Verify rows to check-spec-v1 specs
+why: >-
+  Hundreds of briefs already carry Verify tables written as shell strings. A typed check format
+  helps only once those rows are in it, and converting them by hand is slow and invites guessed
+  expectations. A dry-run converter that turns each mechanical row into a check-spec-v1 spec,
+  marks what it cannot read instead of guessing, and reports the convertible fraction with the
+  rest grouped by reason shows exactly how much of the corpus moves cleanly and what blocks the
+  remainder, before anyone writes a file.
+wave: 2
+depends: ["statusgen/54"]
+unblocks: []
+effort: M
+gate: human
+risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
+gate-why: >-
+  The converter copies text from existing Verify rows into new committed, public spec files. A
+  row that names a credential variable or embeds a secret would carry it into a spec, and into
+  every run of that spec, since check-spec-v1 passes the environment whole. The converter must
+  never emit a credentials field and must route any credential-shaped content to a refusal, and
+  statusgen/54's credential lint must refuse what slips through. The human confirms the closed
+  reason-code set and how an unwitnessed row's `discriminates` field is filled.
+decision-trigger: start
+issues: []
+schema: brief-v2
+version: 1
+id: 3fd412d6-d120-4f60-a6e5-18becbdbcd39
+outcome: none
+authored: 2026-12-19 by an authoring worker (authoring-only PR)
+sources:
+  - 'statusgen: Convert legacy Verify rows to check-spec-v1 specs'
+  - "freshness-checked 2026-12-19 @ 182915c2c5 (origin/main): no `checks` verb in statusgen/main.go; the row reader is briefdoc.VerifyTable / CompileVerification (statusgen/briefdoc/verification.go:716, :796); 679 tracked brief files under docs/streams/, whose first Verify-table headers take six shapes (`# | Class | Command | Expect` 382, `# | Command | Expect` 130, `# | Command | Expect | Class` 122, `# | Class | Shell | Command | Expect` 20, `# | Class | Env | Command | Expect` 17, `# | Command | Expect | Class | Shell` 8)"
+exec-tier: strong
+exec-tier-why: (a) mapping each row shape and Expect clause to a typed matcher, and choosing what is a refusal, is design the facts bound but do not fully specify; (b) correctness depends on agreeing with statusgen's existing row classifier and the check-spec-v1 validator across every row shape in the tree
+consumers:
+  - "statusgen/checksconvert.go: follow-up statusgen/55 (this brief; the converter and its report)"
+  - "statusgen/main.go: follow-up statusgen/55 (this brief; dispatch for `statusgen checks convert`)"
+  - "spec/check-spec-v1.md: follow-up statusgen/55 (this brief; a Conversion section documenting the recognisers and the closed reason-code set)"
+  - "briefs whose rows are converted with `--write`: out-of-scope (this brief ships the verb and runs it dry; writing specs into a stream is that stream's own reviewed change)"
+---
+
+# Brief 55 — Convert legacy Verify rows to check-spec-v1 specs
+
+## Context
+files: statusgen/checksconvert.go (planned), statusgen/checksconvert_test.go (planned), statusgen/checksconvert-mutations.json (planned), statusgen/testdata/checksconvert/** (planned), statusgen/main.go, spec/check-spec-v1.md, changelog/statusgen-55-checks-convert.md (planned)
+facts:
+- Head: statusgen/54. <!-- graph: encoded statusgen/54→statusgen/55 --> This verb validates every spec it emits with statusgen/54's validator and counts a spec as convertible only when that validator accepts it, so it cannot start before /54 lands. Nothing else blocks it.
+- Row reading (read 2026-12-19 @ 182915c2c5). The converter reuses statusgen's own readers and adds no second parser. These are the recognisers it must cover, each from the real classifier:
+  - **Table and columns.** `VerifyTable` / `CompileVerification` (`statusgen/briefdoc/verification.go:716`, `:796`) find columns by header name (`#`, `Class`, `Shell`, `Env`, `Command`, `Expect`) in any order. A table with no Command column yields no rows; a row shorter than the header is skipped.
+  - **Class.** `resolveRowClass` (`statusgen/rowclass.go:227`): `check:ci`, `check`, `check:cluster`, `gate:model`, `gate:human`; a table with no Class column means every row is `check`. Obligation tokens after the class (`+mutation`, `+flow`, `+dereference`, `+neighbour`) are split by `SplitRowClassCell` (`verification.go:679`).
+  - **Shell.** `resolveRowShell` (`statusgen/rowclass.go:317`): `sh` (default), `cmd`, `pwsh`.
+  - **Env.** `tree`, `host[:<name>]`, `service:<name>[:<NAME>,…]` (declared names split by `splitRowEnvNames`, `rowclass.go:474`), `cluster:<name>`.
+  - **Script rows.** `docs/streams/<stream>/verify.d/brief-NN/row-K.sh` (`statusgen/rowclass.go:41`).
+  - **Command.** `VerifyCommand` (`verification.go:444`): the first `cmd:` span, else the first code span. `ProseLedCommandWhy` (`:539`) refuses a prose mention, a shell comment or a shell no-op (`ShellNoOp`, `ShellCommentOnly`, `:596`, `:630`).
+  - **Expect.** `parseExpect` (`statusgen/verifyrun.go:595`): a leading or marked `exit N`; `output is \`X\`` (exact line); `output is \`N\` or more` / `≥ N` / `>= N` / `at least N` (a floor); `exit N (could-not-check)`; output, stdout or stderr contains or does not contain literals (`statusgen/expectcontains.go:77`, with `--- PASS: Name` anchored); prose alone leaves the result undecided.
+  - **Row tags and gates.** The risk-bearing tag regex (`statusgen/unrun.go:108`), fail-first witnesses in Evidence (`statusgen/failfirst.go`), and consumer-gate rows that run `statusgen --consumers` (`consumerRangeWhy`, `statusgen/consumerdelivery.go:123`).
+- Corpus size: 679 brief files, six header shapes (see `sources:`). Every shape above occurs in the tree, so a converter that skips one silently drops a measurable share.
+- A legacy row records no intent sentence and, unless its Evidence holds a fail-first witness, no claim that it fails before the change. Both fields are required by check-spec-v1, so how they are filled is a rule the converter states, not a guess it makes (Task 3).
+layering: no new component. One Go file in the statusgen package beside statusgen/54's validator, one verb in the existing dispatcher, one section added to the spec.
+design-fit:
+  owner: statusgen/checksconvert.go
+  contract: spec/check-spec-v1.md, Conversion section (added here)
+  retires: []
+  weight: "verbs +1 (`checks convert`); flags +3 (`--root` repeatable, `--write`, `--overwrite`); refusals: the closed reason-code set in Task 4"
+  why-add: hand conversion of several thousand rows guesses expectations and cannot be measured; a converter that refuses rather than guesses gives the measured fraction this format needs before anyone commits to it.
+
+## Human decision
+A converter will turn each existing Verify row into a typed check file. Two of the fields a check
+needs are not written in any legacy row. The intent sentence is copied word for word from the
+row's Expect cell (the descriptive text after its first ` — `, or the whole cell), never
+paraphrased. The other field says whether the check must fail before the change. Where the brief's
+Evidence holds a recorded fail-first witness for the row (red at base), the converter writes
+`discriminates: base`. For every other row it must do one of two things.
+
+Options:
+1. **Write a fixed guard reason** (recommended): `discriminates: {guard: "legacy row: no
+   fail-first witness recorded"}`. The spec is valid and the reason is a recorded fact, visible
+   to every reviewer, not a claim about the row. The convertible fraction then reflects what the
+   converter could read.
+2. **Write a TODO and count the row as not convertible** under reason
+   `discriminates-unrecorded`. Stricter, but most of the corpus would then report as not
+   convertible for a reason no tool can fix, which hides the reasons that can be fixed.
+
+Default if no answer: none — blocks until answered.
+
+## Ground rules
+- NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
+- Stop at `implemented` — you do not set verified/done (a different, non-implementing identity does).
+- Never execute a row command, a script row or anything a row names. The converter reads text only.
+- Never guess a matcher from prose. A cell `parseExpect` leaves undecided becomes a marked TODO and a reason code.
+- Never emit a `credentials` field. Never run `--write` against a real stream in this brief; the golden corpus is synthetic.
+- If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
+
+## Task
+1. **Verb.** `statusgen checks convert --root DIR [--root DIR…] [--write [--overwrite]]`. Dry run by default: print each spec it would write and the report, and write nothing. `--write` writes each spec to `docs/streams/<stream>/checks/<NN>/<row>.yaml` under its root, and refuses (exit 1, naming the path) when the file exists, unless `--overwrite`. Output is deterministic: roots, streams, briefs and rows in sorted order, maps written with sorted keys, so two runs print identical bytes and a second `--write --overwrite` rewrites identical files.
+2. **Recognisers.** Read rows only through `VerifyTable` / `CompileVerification`, `resolveRowClass`, `resolveRowShell`, `splitRowEnvNames`, `VerifyCommand`, `ProseLedCommandWhy` and `parseExpect`, and cover every shape in Context facts. Map: `check:ci` / `check` → `lane: offline` (`host` and `service` Env cells keep lane offline and record the Env cell in `converted-from`); `check:cluster` or a `cluster:` Env cell → `lane: cluster`; `gate:model` → `lane: model`; `gate:human` → `lane: human` with no `run`. A command with no shell operator becomes a plain argv; any other command becomes `argv: [sh, -c, <command>]` with `shell: true` (`pwsh` / `cmd` rows use their own interpreter's flag). A script row becomes `argv: [sh, <script path>]`. Each decided `parseExpect` clause becomes its typed matcher (`exit`, `stdout.equals`, `stdout.lines >=`, `stdout.regex` for an anchored contains, and so on). Every spec carries `converted-from: <stream>/<NN>#<row>`.
+3. **Fields no row states.** `intent` is copied verbatim per the Human decision. `discriminates` is `base` when the brief's Evidence holds a fail-first witness red at base for the row, else per the decided option. `image` is the lock file's default runner image name; `sources` is `[{repo: subject, mount: .}]`; `triggers` is empty.
+4. **Refusals and TODOs.** A row that yields no spec, or whose spec statusgen/54's validator refuses, is listed as `<stream>/<NN>#<row>: <reason>`. A non-mechanical field is written as `TODO(convert:<reason>)`, which the validator refuses, so the row is counted under that reason. The reasons are a closed set, documented in the spec's Conversion section and mirrored by one Go constant list: `table-no-command-column`, `row-short`, `command-missing`, `command-prose-led`, `command-metavar` (an unsubstituted `<placeholder>`), `expect-undecided`, `gotest-unanchored`, `credential-reference` (the command or Expect names a credential-shaped variable or holds a credential-shaped value; the row gets no spec text at all), `spec-invalid` (the validator refused for another rule; its rule id is printed).
+5. **Report.** After the specs: `convertible: <valid>/<rows> (<pct>%)` over all roots, then one `remainder <reason>: <n>` line per reason with a non-zero count, in the closed set's order, then the per-root line `root <path>: <valid>/<rows>`. Exit 0 on a completed dry run whatever the fraction; exit 1 only for a refused overwrite; 2 on usage; 3 when a root cannot be read.
+6. **Corpus.** Under `statusgen/testdata/checksconvert/`: `golden/` (synthetic briefs covering every recogniser in Task 2, each with its expected specs and report), `negative/` (one brief per reason code, each with malformed rows), and `root-b/` (a second root for the multi-root report). One golden row's command is `touch "$CONVERT_MARKER"`.
+7. **Pin it.** `statusgen/checksconvert-mutations.json` with the positive control and these seven mutants: map an undecided Expect to `exit 0`; drop the prose-led refusal; overwrite without `--overwrite`; emit a `credentials` field; skip the validator when counting; drop `converted-from`; iterate rows in map order.
+8. Add the Conversion section to `spec/check-spec-v1.md` (planned). Write the changelog fragment.
+
+## Verify (executable — no prose-only DoD items)
+| # | Class | Command | Expect |
+|---|-------|---------|--------|
+| 1 | check:ci +dereference | `cd statusgen && go test . -run '^TestChecksConvertGolden$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r1.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertGolden' "${TMPDIR:-/tmp}/sg55-r1.out"` | exit 0; output contains "--- PASS: TestChecksConvertGolden" — every golden brief converts to byte-identical expected specs and report; every emitted spec passes statusgen/54's validator; the corpus covers each Class value, each Shell value, each Env kind, a script row, a `cmd:` marker row, a legacy table with no Class column, and each decided Expect clause kind, and the test fails if any of those is missing from the corpus |
+| 2 | check:ci +mutation | `cd statusgen && go test . -run '^TestChecksConvertRefusals$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r2.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertRefusals' "${TMPDIR:-/tmp}/sg55-r2.out"` | exit 0; output contains "--- PASS: TestChecksConvertRefusals" — each negative brief's malformed rows are listed with exactly their reason code and none is counted convertible; a `credential-reference` row produces no spec text; an undecided Expect produces a `TODO(convert:expect-undecided)` field, never a guessed matcher |
+| 3 | check:ci +dereference | `cd statusgen && go test . -run '^TestChecksConvertReasonSet$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r3.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertReasonSet' "${TMPDIR:-/tmp}/sg55-r3.out"` | exit 0; output contains "--- PASS: TestChecksConvertReasonSet" — the reason codes listed in the spec's Conversion section equal the Go constant list, in order, and every code is produced by at least one negative fixture |
+| 4 | check:ci | `cd statusgen && go test . -run '^TestChecksConvertNoExec$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r4.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertNoExec' "${TMPDIR:-/tmp}/sg55-r4.out"` | exit 0; output contains "--- PASS: TestChecksConvertNoExec" — after a dry run and a `--write` over the golden corpus with `CONVERT_MARKER` set to a temporary path, the marker file does not exist; `checksconvert.go` imports neither `os/exec` nor `syscall` |
+| 5 | check:ci +mutation | `cd statusgen && go test . -run '^TestChecksConvertWrite$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r5.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertWrite' "${TMPDIR:-/tmp}/sg55-r5.out"` | exit 0; output contains "--- PASS: TestChecksConvertWrite" — a dry run writes no file; `--write` writes the expected paths; a second `--write` exits 1 naming the existing path and changes nothing; `--write --overwrite` rewrites byte-identical files; two dry runs print identical bytes |
+| 6 | check +flow | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg55-cv.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" checks convert --root . --root statusgen/testdata/checksconvert/root-b > "$d/out" 2>&1 && grep -qE '^convertible: [0-9]+/[0-9]+ \([0-9.]+%\)$' "$d/out" && grep -qE '^remainder [a-z-]+: [0-9]+$' "$d/out" && grep -qE '^root statusgen/testdata/checksconvert/root-b: [0-9]+/[0-9]+$' "$d/out" && test -z "$(git status --porcelain -- docs statusgen/testdata)" && grep -E '^convertible ' "$d/out" && grep -E '^remainder ' "$d/out"` | exit 0 — a dry run over this repository's tree and a second root prints the convertible fraction, at least one remainder line, and the per-root line, writes nothing, and the last lines show the fraction and remainder by reason |
+| 7 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg55-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec checksconvert-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [7-9] caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | exit 0; output contains "0 NOT CAUGHT, 0 could-not-mutate" — the seven Task 7 mutants are each caught (the positive control is reported on its own line, not in `Totals`) |
+| 8 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg55-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/55 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the out-of-scope entry stays a review judgment |
+
+Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
+
+| Failure mode | Caught by |
+|---|---|
+| A prose Expect is turned into `exit 0`, so a converted check passes on anything | rows 2, 7 |
+| A row shape the classifier knows is skipped, so the fraction silently drops part of the tree | row 1 (coverage assertion) |
+| A credential named in a legacy row is copied into a public spec | rows 2, 7 (and statusgen/54's credential lint on every emitted spec) |
+| The converter runs a row command while reading it | row 4 |
+| A second `--write` clobbers a hand-edited spec | rows 5, 7 |
+| Output order varies between runs, so a re-run shows spurious diffs | rows 5, 7 |
+| A spec the validator refuses is counted as convertible | rows 1, 7 |
+| The documented reason codes drift from the ones the code emits | row 3 |
+| The multi-root report cannot be computed by running the verb | row 6 |
+
+## Evidence
+<!-- appended at implementation time by a NON-implementer: one row per Verify item
+     (command, exit code, output line(s) or hash, date, runner). -->
+
+## Review
+Gate: human (from frontmatter — a risk answer is yes). Human gate is MANDATORY. Reviewer records verdict + date in the stream README table.
