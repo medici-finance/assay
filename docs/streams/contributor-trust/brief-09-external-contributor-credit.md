@@ -1154,5 +1154,63 @@ RISK-VALUE: reversible knob, ranked last, no derivation owed — UNRESOLVED = "u
 
 **VERIFY: BLOCKED** — row 16 could-not-check (check-definition): the acceptance-transition run at 56d93ff7ef64 accepted the approved descriptor and ran all 16 rows. Rows 1-15 pass. With statusgen v1.0.101 row 16 now evaluates the delivery, exits 0 and reports 4 corroborated, 0 disproved, 3 unchecked, but the output carries the instrument's standing `PRODUCER-DELIVERY: COULD-NOT-CHECK` qualification, which the delivered Expect forbids; verifyrun records `fail exit=0` and closure refuses the row. That token states that producer identity was not evaluated, not that an obligation failed. The row needs an approved check-definition repair (for example the pinned --delivery/--base form with an exact summary line, as docs/consumer-delivery-checks.md recommends). No obligation was observed to fail. Status stays `implemented`.
 
+### Non-implementer verifier re-run — 2026-12-18, merged main cc23629afd1dcb132ebc59674cbcd84214de8e52, container-netns bracket (no witness written)
+
+Run by a fresh, non-implementer verifier (claude-opus-5-5, strong tier) under attestation medici-finance/assay#9192 (run dccf8b71b534, source cc23629afd1d). This re-verify was woken by changed inputs. `deskdispatch --check-verifier` admitted the run at the source above (exit 0), with the home clean, before any row ran, and admitted it again after this Evidence edit. Every attempt used the installed `statusgen verifyrun` release binary v1.0.104 (not a build from this tree), offline (`KUBECONFIG=/dev/null`), in the host admission bracket with the container run on verify-runner digest sha256:41fdda8a038c (`--pull never --network none --read-only`). The image's own statusgen is also v1.0.104. The risk line is `no` on every question, so the run was not taken fail-first.
+
+What changed since the 2026-12-14 run at 56d93ff7ef64:
+
+- 17842dfb27 changed row 16's Expect from `COULD-NOT-CHECK` to `COULD-NOT-CHECK:` and moved the frontmatter `version: 2` to `3`. It landed through medici-finance/assay#8985 as merge 3cd12ef8f416, first-parent on main. That PR carries the acceptance-transition marker for this brief and asks for link 2 of the ordered chain: predecessor f6d3a9570e1b, amendment 3cd12ef8f416, `rows=16:Expect`.
+- e02747c370 (medici-finance/assay#9121) added a `fetch-depth: 0` line for the release workflow's test-matrix job. That shifted the workflow's later literals by four lines. None of this brief's literals changed value.
+- tools/changelog and changelog/README.md are byte-identical to 56d93ff7ef64.
+
+Forge reads, each made with a verifier-App token scoped to one command:
+
+- medici-finance/assay#5728 holds the link-1 approval: amendment f6d3a9570e1b, rows 1-8, 10, 12, 13 and 15.
+- No approval comment for link 2 was found on medici-finance/assay#8985, on medici-finance/assay#8832 (open, no comments) or on any issue that carries the marker.
+
+Admission refusal before any row (2026-12-18T16:59:20Z to 16:59:29Z, 0 rows run, so the outcome record does not count it as an attempt). It used `--open-bracket` with the link-1 descriptor (delivery c856fec8136b, base a906f6200ed1, original a247bec9993c, amendment f6d3a9570e1b, approval on medici-finance/assay#5728) and `--acceptance-forge`. It was refused before any receipt was written, exit 2: `statusgen verifyrun --open-bracket: refused, no receipt written: protected table: acceptance transition: current Verify differs from the approved amendment`. That is the expected answer while row 16's Expect amendment has no approved link 2.
+
+Attempt 1 (2026-12-18T16:59:36Z to 17:17:57Z, all 16 rows ran, none credited). It used `--open-bracket` without a descriptor, with a fresh empty module cache, a git-history copy and a roster copy, all outside the home. The bracket opened at 16:59:58Z on tree sha256:b450fd4c7ec7 (module cache sha256:3c2a7f823efd, roster copy sha256:f95257488efc, git history sha256:a4e2512f7a13). The container run used exactly the flags the bracket printed. It ran the rows, then refused, exit 2: `statusgen verifyrun: the rows changed the mounted home (tree sha256:b450fd4c7ec7a0ac1d6c87323d72b416682b9bab7d0d1ef6c2161f6f1899fb96 before the rows, sha256:1a064d0d2ea8fa1b9a88cfac53d2b4f5fb54f33dd60d809df206a4e529c040af after, <nil>); no witness written`.
+
+The only change in the home was the git-ignored fixture repository tools/changelog/testdata/credits-fixture-repo. The brief's own rows build it: rows 1-6 run aggregate_test.sh, which calls testdata/make-credits-fixture.sh, and row 13 calls that script directly. The verifier removed that row-generated fixture, and the home's tree read sha256:b450fd4c7ec7 again.
+
+Attempt 2 (2026-12-18T17:19:07Z to 17:32:18Z, all 16 rows ran, none credited) repeated attempt 1 to test whether the refusal is deterministic. The bracket opened at 17:19:39Z on the same tree sha256:b450fd4c7ec7 (module cache sha256:3c2a7f823efd, roster copy sha256:f95257488efc, git history sha256:bb47fd8ff7a2). The container refused the same way, exit 2: `statusgen verifyrun: the rows changed the mounted home (tree sha256:b450fd4c7ec7a0ac1d6c87323d72b416682b9bab7d0d1ef6c2161f6f1899fb96 before the rows, sha256:f77028e67368c24675109da19d5da6d51648a504ab7ea304d1f560d358790b2e after, <nil>); no witness written`. The after-digest differs from attempt 1 because the fixture's commits carry fresh timestamps. The verifier removed the fixture again, and the home is clean.
+
+Result. No witness exists, so the witness grades no row: all 16 rows are missing from any witness and are recorded as could-not-run, with no row result, output hash or bracket digest. No witness grade is reclassified here. Two independent blockers hold the brief:
+
+1. Acceptance (human action). Row 16's Expect amendment (link 2: amendment 3cd12ef8f416, predecessor f6d3a9570e1b, `rows=16:Expect`) has no recorded approval. Until the driver posts the v2 approval on an issue that carries this brief's acceptance-transition marker, no run can earn closure credit for the amended table. The descriptor run is refused at admission, and a run without a descriptor cannot credit rows changed since the delivery.
+2. Admission lane (check definition). The container-netns bracket mounts the home and refuses when the rows change it. Rows 1-6 and 13 always write the git-ignored fixture into tools/changelog/testdata, so this table cannot pass the bracket as written. The refusal is the tool's admission check, not a row result, so it is could-not-run, not a FAIL. Repair options are for the desk to choose: have the fixture script build into a temporary directory instead of the tree, or give the bracket a sanctioned allowance for named git-ignored scratch.
+
+Earlier entries are unchanged. In the 2026-12-14 run, rows 1-15 passed, and row 16 failed only on the standing `PRODUCER-DELIVERY: COULD-NOT-CHECK` stderr notice. The amended Expect (`COULD-NOT-CHECK:` with the colon) no longer matches that notice. No deliverable defect was observed in this dispatch.
+
+Ran by: non-implementer verifier on merged main
+
+Risk-value enumeration, read at cc23629afd1d. The frontmatter answers `no` to every risk question, including irreversible, but the work touches the release workflow, so the step still applies. No literal changed value since the 2026-12-14 run. The release workflow lines below 546 moved by four. Literals introduced by medici-finance/assay#941, medici-finance/assay#949 and medici-finance/assay#980 that are still on main, each re-read at its current line:
+
+1. pull-requests = read @ .github/workflows/release.yml:893 (artifacts job, the credit resolution) and :2063 (changelog-roll job). The job-level line at :140 is unchanged.
+2. _MERGE_PR_RE = `^Merge pull request #(\d+) ` @ tools/changelog/aggregate.py:124.
+3. _SQUASH_PR_RE = `\(#(\d+)\)\s*$` @ tools/changelog/aggregate.py:125.
+4. _LOGIN_RE = `^@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$` @ tools/changelog/aggregate.py:130.
+5. fetch-depth = 0 @ .github/workflows/release.yml:911 and :2073. The new line at :546 belongs to the test-matrix job (medici-finance/assay#9121) and is not this brief's literal.
+6. OPT_OUT_MARKER = `<!-- changelog-credit: no -->` @ tools/changelog/credit-identity.sh:46, matched as a whole line by `grep -qxF` at line 83.
+7. The bot patterns `*'[bot]'` and `app/*` → `skip:bot` @ tools/changelog/credit-identity.sh:116 and :117.
+8. UNRESOLVED = "unresolved" @ tools/changelog/aggregate.py:119.
+9. CREDIT_SUFFIX = " — thanks %s" @ tools/changelog/aggregate.py:115.
+10. curl --retry 3 @ .github/workflows/release.yml:988 and :2151 (the credit steps).
+
+Ranking. The hardest thing to undo is a published release that thanks the wrong person, because a changelog section is forward-only. That puts entries 2-4 and 7 first. Entry 1 comes next, since a widened scope exposes write access for as long as it lasts. Entries 5 and 6 follow. Entries 8-10 are a sentinel, wording and a retry count, all reversible with an edit, so they rank last.
+
+RISK-VALUE: DERIVED — _MERGE_PR_RE = `^Merge pull request #(\d+) ` @ tools/changelog/aggregate.py:124 — the forge writes a merge-commit landing's subject as "Merge pull request #N from owner/branch". The pattern is anchored at the start and needs a trailing space, so it reads only that leading token. The order in which it is consulted is still the medici-finance/assay#5080 observation.
+RISK-VALUE: DERIVED — _SQUASH_PR_RE = `\(#(\d+)\)\s*$` @ tools/changelog/aggregate.py:125 — a squash landing's default subject ends "<title> (#N)", and the end anchor stops a `(#M)` inside the title from being read. Cases C6 and C7 cover a squash landing followed by an unrelated later merge.
+RISK-VALUE: DERIVED — _LOGIN_RE = `^@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$` @ tools/changelog/aggregate.py:130 — forge logins are 1 to 39 characters: alphanumerics and single hyphens, never leading, trailing or doubled. One leading alphanumeric plus at most 38 more gives 39 at most, and the lookahead rejects a hyphen not followed by an alphanumeric.
+RISK-VALUE: DERIVED — `*'[bot]'` / `app/*` → skip:bot @ tools/changelog/credit-identity.sh:116-117 — the forge renders an App's login as `<slug>[bot]` over REST and as `app/<slug>` in other views, so no App login is thanked, whether or not the roster lists it. Case C2b covers an unlisted `[bot]` login.
+RISK-VALUE: DERIVED — pull-requests = read @ .github/workflows/release.yml:893 — the forge half only reads a pull request's author and body, which the read scope covers. A read at cc23629afd1d finds no `pull-requests: write` anywhere in the workflow.
+RISK-VALUE: DERIVED — fetch-depth = 0 @ .github/workflows/release.yml:911 — 0 is the checkout action's full-history setting. The resolver walks back to each fragment's adding commit and the commit that landed it, which a shallow clone cannot reach. The changelog-roll job has the same value at :2073.
+RISK-VALUE: DERIVED — OPT_OUT_MARKER = `<!-- changelog-credit: no -->` @ tools/changelog/credit-identity.sh:46 — byte-identical to the marker the contributor docs give (changelog README line 119, tools/changelog README line 309), so a contributor who follows the docs is matched.
+RISK-VALUE: reversible knob, ranked last, no derivation owed — UNRESOLVED = "unresolved" @ tools/changelog/aggregate.py:119; CREDIT_SUFFIX = " — thanks %s" @ tools/changelog/aggregate.py:115 (configurable wording, by design); curl --retry 3 @ .github/workflows/release.yml:988.
+
+**VERIFY: BLOCKED** — rows 1-16 could-not-run, no witness written at cc23629afd1d. The descriptor run was refused at admission because row 16's Expect amendment (link 2, 3cd12ef8f416, `rows=16:Expect`, medici-finance/assay#8985) has no recorded approval; that is the driver's act. Two container-netns attempts without a descriptor were each refused with "the rows changed the mounted home": rows 1-6 and 13 build the git-ignored fixture under tools/changelog/testdata, so this table cannot pass the bracket until the fixture builds outside the tree or the bracket allows it. No deliverable defect was observed. Status stays `implemented`.
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.
