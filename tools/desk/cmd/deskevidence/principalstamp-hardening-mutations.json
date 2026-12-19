@@ -364,8 +364,8 @@
     {
       "name": "a note line closing a table with App-run text is not refused",
       "file": "cmd/deskevidence/principalstamp.go",
-      "old": "if added(k) && showsAttribution(lines[i]) {",
-      "new": "if false && added(k) && showsAttribution(lines[i]) {"
+      "old": "if added(k) && showsAttribution(withoutAttestedBrief(lines[i])) {",
+      "new": "if false && added(k) && showsAttribution(withoutAttestedBrief(lines[i])) {"
     },
     {
       "name": "a separator line inside a table is not refused",
