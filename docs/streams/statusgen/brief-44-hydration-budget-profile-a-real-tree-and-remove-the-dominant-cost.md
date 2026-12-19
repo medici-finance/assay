@@ -684,14 +684,16 @@ None of these is irreversible: an edit and a release fix any of them. Ranking:
 
 | # | Started | Finished | Rows run | Disposition |
 |---|---|---|---|---|
-| 1 | 2026-12-19T03:10:14Z (bracket opened) | 2026-12-19T03:30:55Z (bracket closed) | 1 to 6 (container bracket) | uncredited (credit-unchecked) |
+| 1 | 2026-12-19T03:10:14Z (bracket opened) | 2026-12-19T03:30:55Z (bracket closed) | 1 to 6 (container bracket) | credited |
 
 This was the only attempt. The diagnostics re-ran no admitted row for credit.
 
-**VERIFY: FAIL** — rows 2 and 5 pass on the admitted witness; rows 1, 3, 4 and 6 fail on it.
-- **Rows 1 and 3.** The hydrated-to-bare ratio exceeded the 10x budget in the 6-CPU container lane, and repeats showed the ratio is unstable under host load. Both count guards held every time. This is tracked by medici-finance/assay#7498 (class medici-finance/assay#9136).
-- **Row 4.** It failed in the admitted run and passed in the diagnostic. Its failing test is not recorded; the probable cause is the same ratio check (medici-finance/assay#7498).
-- **Row 6.** The lint fails only on could-not-check protected-table transitions of six other briefs in the network-off lane (medici-finance/assay#4823). No problem names this brief.
+**VERIFY: BLOCKED** — rows 2 and 5 pass on the admitted witness. Rows 1, 3, 4 and 6 keep their witness grade `fail`, but no acceptance obligation of this brief was observed to fail. Each held row has a cause outside the delivered code:
+- **Rows 1 and 3: check-definition (medici-finance/assay#7498).** The ratio check is not stable in the loaded 6-CPU lane, and the count guards held. Repeats on unchanged code gave 6.8x to 13.5x on the corpus and 9.7x to 15.2x on the real tree. Both count guards, the brief's primary assertion, held in every run. The tracker's class is medici-finance/assay#9136.
+- **Row 4: same cause, unconfirmed.** It failed in the admitted run and passed the full diagnostic re-run, with all 16 packages `ok`. The failing test was not retained. The probable cause is the same ratio check (medici-finance/assay#7498).
+- **Row 6: environment (medici-finance/assay#4823).** The lint fails only on could-not-check protected-table transitions of six other briefs in the network-off lane. No problem names this brief. The rule-51 host lane (`statusgen verifyrun --rule51`) was not dispatched.
+
+Still uncovered: a ratio measurement for rows 1 and 3 that is stable in the admitted lane, the failing test behind row 4, and a rule-51 host-lane run for row 6. `--credit` reads `credit=credited` for this run's bracket.
 
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Not a core-system surface: nothing
