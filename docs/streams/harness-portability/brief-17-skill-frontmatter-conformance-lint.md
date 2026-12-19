@@ -27,6 +27,7 @@ exec-tier-why: >-
   (a): rewriting `pr-review-desk`'s and `install`'s descriptions is trigger-text judgement —
   which phrases a harness must still match on after the cut is a design call the facts do
   not pre-specify. The lint half alone would be `any`.
+version: 2
 ---
 
 # Brief 17 — Skill frontmatter conformance lint
