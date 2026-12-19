@@ -577,10 +577,15 @@ themselves, and what stays with the Job:
   to a `go.mod` that was not screened (under `vendor/` or `testdata/`, outside
   the clone, or absent).
 - It downloads with `GOENV=off` and `GOPRIVATE` naming the repository owner in
-  any letter case, so with `GOVCS=*:off` no module under the owner is fetched. A
-  clone whose module requires another module under its own owner by version, with
-  no directory replacement, is therefore could-not-check on this lane. `deskd`
-  in this repository is such a module.
+  any letter case, so with `GOVCS=*:off` no module under the owner is fetched.
+- A module of the clone that reaches another module declared in the clone by
+  version alone is skipped: no directory replacement in its own `go.mod` covers
+  it, directly or through the directories it replaces. It gets a `stage-skip`
+  line naming it and is never downloaded, so it sends nothing. The rest of the
+  clone is still staged, and a row that needs the skipped module finds no module
+  in the cache. `deskd` in this repository is such a module: it requires
+  `tools/desk` by version. When every module is skipped, the stage is
+  could-not-check.
 - `witness.sh` exits 2 before any row when the witness path already exists. It
   prints the `vr-witness` line only when statusgen's last line of output reports
   writing that file. It keeps that output in memory, not in a file a row could
