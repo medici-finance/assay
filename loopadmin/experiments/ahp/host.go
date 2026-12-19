@@ -111,10 +111,10 @@ func (h *Host) gate(client string) error {
 	return nil
 }
 
-// Initialize negotiates a protocol version. For each offered version and each
-// supported version with the same major, the candidate is the lower of the two,
-// so the result is never newer than either side supports; the highest
-// candidate wins. None: -32005, and the host closes the connection.
+// Initialize negotiates a protocol version. The host answers with a version
+// the client offered and the host itself supports, the highest such one; it
+// never answers with a version the client did not offer. None: -32005, and
+// the host closes the connection.
 func (h *Host) Initialize(client string, offered []string) (string, error) {
 	if err := h.gate(client); err != nil {
 		return "", err
@@ -122,12 +122,11 @@ func (h *Host) Initialize(client string, offered []string) (string, error) {
 	best := ""
 	for _, o := range offered {
 		for _, s := range h.Versions {
-			if major(o) != major(s) || major(o) < 0 {
+			if o != s {
 				continue
 			}
-			cand := lower(o, s)
-			if best == "" || less(best, cand) {
-				best = cand
+			if best == "" || less(best, o) {
+				best = o
 			}
 		}
 	}
@@ -135,22 +134,6 @@ func (h *Host) Initialize(client string, offered []string) (string, error) {
 		return "", &RPCError{Code: CodeUnsupportedProtocolVersion, Message: "supportedVersions: " + strings.Join(h.Versions, ",")}
 	}
 	return best, nil
-}
-
-func major(v string) int {
-	m, _, _ := strings.Cut(v, ".")
-	n, err := strconv.Atoi(m)
-	if err != nil {
-		return -1
-	}
-	return n
-}
-
-func lower(a, b string) string {
-	if less(b, a) {
-		return b
-	}
-	return a
 }
 
 func less(a, b string) bool {
@@ -246,13 +229,19 @@ func (h *Host) Pending(call string) bool {
 // It is how the host records an accepted answer; the experiment's fake
 // executor is the only thing that counts it as an effect. Actions not yet
 // published stay in the log after it, renumbered, so no action is discarded
-// and serverSeq stays contiguous.
+// and serverSeq stays contiguous. Telemetry that follows an unpublished action
+// moves with that action, so it still follows the same action afterwards.
 func (h *Host) Confirm(call string, approve bool) {
 	a := Action{Channel: "chat", Type: "chat/toolCallConfirmed", Call: call, Approved: &approve}
 	rest := append([]Action(nil), h.log[h.head:]...)
 	h.log = append(append(h.log[:h.head:h.head], a), rest...)
 	for i := h.head; i < len(h.log); i++ {
 		h.log[i].Seq = uint64(i + 1)
+	}
+	for i := range h.telemetry {
+		if h.telemetry[i].After > h.Head() {
+			h.telemetry[i].After++
+		}
 	}
 	h.head++
 }

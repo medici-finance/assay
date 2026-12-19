@@ -110,17 +110,17 @@ The results below come from `GOPROXY=off go -C loopadmin test -count=1 -v ./expe
 
 The byte figures are for this fixture only: JSON envelope bytes for AHP and raw bytes for the terminal. They show the shape of the difference, not a rate. Each terminal cursor is derived from the disconnect point of the AHP viewer beside it (`CursorAt`). AHP's replay carries every structured action, terminal content included. The terminal arm carries only bytes. At B's disconnect point, the terminal arm loses nothing while AHP falls back to a snapshot and loses the history of seq 4–12. The two buffer sizes, 3 actions and 32 bytes, are independent test choices, so this shows that the outcomes differ, not that one buffer is larger. When the terminal arm does lose a range, as in the independent seq-2 case, it says so with `resync`. AHP signals nothing, so the viewer has to infer the gap itself. The correction strengthens the baseline and leaves the decision unchanged.
 
-**Negative controls.** Sixteen mutation entries are in `loopadmin/testdata/mutations.json`, and all sixteen are killed: `GOWORK=off go run ./mutate -map testdata/mutations.json -test <Name>` for `TestViewerRecovery`, `TestSessionBinding` and `TestFallback`. Each mutation removes one guard:
+**Negative controls.** Seventeen mutation entries are in `loopadmin/testdata/mutations.json`, and all seventeen are killed: `GOWORK=off go run ./mutate -map testdata/mutations.json -test <Name>` for `TestViewerRecovery`, `TestSessionBinding` and `TestFallback`. Each mutation removes one guard:
 
 - the snapshot gap, and duplicate suppression;
 - the terminal cursor taken from the disconnect point;
 - the telemetry-never-complete rule, and recording delivered telemetry;
 - the incarnation check, read revocation, and the viewer's incarnation reset;
-- a confirmation that neither publishes unpublished actions nor leaves a `serverSeq` gap;
+- a confirmation that neither publishes unpublished actions nor leaves a `serverSeq` gap, and that keeps each telemetry batch after the action it followed;
 - the judge's complete-history and stale-identity checks;
 - the real-PTY requirement;
 - terminal survival when the version is unsupported;
-- version negotiation that never picks a version newer than the host supports;
+- version negotiation that answers only with a version the client offered and the host supports, so a shared major alone gets `-32005`;
 - the no-retry rule.
 
 `TestSessionBinding` also keeps the naive gate as a standing negative control.

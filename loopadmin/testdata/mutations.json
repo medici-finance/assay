@@ -2010,10 +2010,17 @@
   },
   {
     "test": "TestFallback",
-    "why": "agent-execution/12: version negotiation returns the offered version when the host supports only an older one",
+    "why": "agent-execution/12: version negotiation answers with a version the host does not support when only the major matches",
     "file": "experiments/ahp/host.go",
-    "old": "cand := lower(o, s)",
-    "new": "cand := o"
+    "old": "\t\t\tif o != s {\n",
+    "new": "\t\t\tif strings.SplitN(o, \".\", 2)[0] != strings.SplitN(s, \".\", 2)[0] {\n"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: a confirmation leaves telemetry pointing at the action that now holds its old seq",
+    "file": "experiments/ahp/host.go",
+    "old": "\t\t\th.telemetry[i].After++\n",
+    "new": "\t\t\t_ = i\n"
   },
   {
     "test": "TestAXCompatibilityMapping",

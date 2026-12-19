@@ -133,6 +133,7 @@ func TestViewerRecovery(t *testing.T) {
 	_ = a.Attach(h2)
 	h2.Publish(7)
 	_ = a.Poll(h2)
+	aDisconnect := a.Observe().Seq
 	h2.Publish(head)
 	if err := a.Recover(h2); err != nil {
 		t.Fatal(err)
@@ -146,6 +147,7 @@ func TestViewerRecovery(t *testing.T) {
 	_ = b.Attach(h3)
 	h3.Publish(3)
 	_ = b.Poll(h3)
+	bDisconnect := b.Observe().Seq
 	h3.Publish(head)
 	if err := b.Recover(h3); err != nil {
 		t.Fatal(err)
@@ -207,7 +209,8 @@ func TestViewerRecovery(t *testing.T) {
 
 	// Baseline terminal arm on the same output: bytes and a cursor. Each
 	// terminal viewer holds the cursor it had when it disconnected at the
-	// same serverSeq as the AHP viewer it sits beside (A at 7, B at 3).
+	// same serverSeq as the AHP viewer it sits beside: the seq each AHP viewer
+	// had actually seen when it lost its connection, not a literal.
 	r := NewTermRing(e.Terminal.RingBytes)
 	for _, act := range f.Actions {
 		if act.Type == "terminal/data" {
@@ -217,12 +220,13 @@ func TestViewerRecovery(t *testing.T) {
 	if r.Total() != e.Terminal.TotalBytes || r.base != e.Terminal.WindowStart {
 		t.Errorf("terminal model total=%d base=%d, want %d %d", r.Total(), r.base, e.Terminal.TotalBytes, e.Terminal.WindowStart)
 	}
-	if a.Observe().Seq != head || e.Terminal.Recoveries[0].DisconnectSeq != 7 || e.Terminal.Recoveries[1].DisconnectSeq != 3 {
-		t.Fatal("setup: terminal recoveries A and B must pair with the AHP disconnects at 7 and 3")
+	if a.Observe().Seq != head || e.Terminal.Recoveries[0].DisconnectSeq != aDisconnect || e.Terminal.Recoveries[1].DisconnectSeq != bDisconnect {
+		t.Fatalf("setup: terminal recoveries A and B (seq %d, %d) must pair with the AHP disconnects at %d and %d",
+			e.Terminal.Recoveries[0].DisconnectSeq, e.Terminal.Recoveries[1].DisconnectSeq, aDisconnect, bDisconnect)
 	}
 	t.Logf("recovery cost (JSON bytes / raw bytes):")
-	t.Logf("  ahp replay   lastSeen=7 buf=8: kind=replay   bytes=%d complete=%v", a.RecoveredBytes, a.Observe().Complete)
-	t.Logf("  ahp snapshot lastSeen=3 buf=3: kind=snapshot bytes=%d complete=%v gaps=%v", b.RecoveredBytes, b.Observe().Complete, b.Gaps)
+	t.Logf("  ahp replay   lastSeen=%d buf=8: kind=replay   bytes=%d complete=%v", aDisconnect, a.RecoveredBytes, a.Observe().Complete)
+	t.Logf("  ahp snapshot lastSeen=%d buf=3: kind=snapshot bytes=%d complete=%v gaps=%v", bDisconnect, b.RecoveredBytes, b.Observe().Complete, b.Gaps)
 	for _, w := range e.Terminal.Recoveries {
 		tv := &TermViewer{Cursor: CursorAt(f, w.DisconnectSeq)}
 		if tv.Cursor != w.Cursor {
@@ -387,6 +391,18 @@ func TestSessionBinding(t *testing.T) {
 	if lg[len(lg)-1].Type != f.Actions[len(f.Actions)-1].Type {
 		t.Errorf("confirm discarded unpublished actions: last=%+v", lg[len(lg)-1])
 	}
+	// Telemetry still follows the same action after the renumbering.
+	hc.Publish(uint64(len(lg)))
+	moved := hc.TelemetryUpTo()
+	if len(moved) != len(f.Telemetry) {
+		t.Fatalf("confirm: %d telemetry batches published, want %d", len(moved), len(f.Telemetry))
+	}
+	for i, tb := range moved {
+		was, now := f.Actions[f.Telemetry[i].After-1], lg[tb.After-1]
+		if was.Type != now.Type || was.Call != now.Call {
+			t.Errorf("confirm: telemetry batch %d follows %s %s, want %s %s", i, now.Type, now.Call, was.Type, was.Call)
+		}
+	}
 	t.Logf("stale=%d revoked=%d naive-control=%d positive-control=%d writes", len(exec.Writes), len(exec2.Writes), len(naive.Writes), len(ok.Writes))
 }
 
@@ -428,9 +444,13 @@ func TestFallback(t *testing.T) {
 	if _, err := newHost("2.0.0").Initialize("viewer-a", []string{"1.1.0"}); !IsCode(err, CodeUnsupportedProtocolVersion) {
 		t.Errorf("unsupported version: err = %v, want -32005", err)
 	}
-	// A shared major never negotiates a version newer than the host supports.
-	if v, err := newHost("1.0.0").Initialize("viewer-a", []string{"1.1.0"}); err != nil || v != "1.0.0" {
-		t.Errorf("client 1.1.0, host 1.0.0: negotiated %q err=%v, want 1.0.0", v, err)
+	// The host answers only with a version the client offered and the host
+	// supports; a shared major is not enough.
+	if v, err := newHost("1.0.0").Initialize("viewer-a", []string{"1.1.0"}); !IsCode(err, CodeUnsupportedProtocolVersion) {
+		t.Errorf("client 1.1.0, host 1.0.0: negotiated %q err=%v, want -32005", v, err)
+	}
+	if v, err := newHost("1.0.0").Initialize("viewer-a", []string{"1.1.0", "1.0.0"}); err != nil || v != "1.0.0" {
+		t.Errorf("client 1.1.0+1.0.0, host 1.0.0: negotiated %q err=%v, want 1.0.0", v, err)
 	}
 	if v, err := newHost("1.1.0", "1.0.0").Initialize("viewer-a", []string{"1.1.0"}); err != nil || v != "1.1.0" {
 		t.Errorf("client 1.1.0, host 1.1.0: negotiated %q err=%v, want 1.1.0", v, err)
