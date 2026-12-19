@@ -995,7 +995,9 @@ RISK-VALUE: DERIVED — target-change default 0 @ cli.go:100, target-head defaul
 
 Attempts, in order. (1) Container bracket, rows 1-10, 2026-12-19T00:40:38Z to 00:44:46Z, 10 rows. It is the only attempt. The row 4 diagnostic ran outside the bracket, is not a Verify-table run, and earns no credit.
 
-**VERIFY: FAIL** — row 4 fails in the closed container witness at merged main e7f2e0e08fec (muhar cannot restore its mutant on the read-only home, the lane defect medici-finance/assay#6444, so no implementation defect was observed); rows 1-3 and 5-10 pass, 9 of 10, 0 could-not-run, bracket verdict match.
+Row accounting: 10 required rows. Witness grades: 9 pass (rows 1-3 and 5-10), 1 fail (row 4, exit 1, which stands as the witness grade). Row 4's harness never validated its positive control, so no owner test was judged against a mutant and its obligation was not observed: for this run's verdict row 4 is could-not-run for the lane cause (medici-finance/assay#6444, sibling medici-finance/assay#9274). Verdict accounting: 9 pass, 0 fail, 1 could-not-run (row 4).
+
+**VERIFY: BLOCKED** — no acceptance obligation was checked and failed; row 4 is uncovered, could-not-run in the closed container witness at merged main e7f2e0e08fec (muhar cannot restore its mutant on the read-only home, the lane defect medici-finance/assay#6444, sibling medici-finance/assay#9274; no implementation defect observed); rows 1-3 and 5-10 pass, bracket verdict match; gate: model
 
 ## Review
 Gate: model. Check legacy-form coverage against the consumers and that the old parser is gone.
