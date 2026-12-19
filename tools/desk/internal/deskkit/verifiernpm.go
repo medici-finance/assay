@@ -143,8 +143,8 @@ func npmStageDirs() (string, string, string, error) {
 
 // npmPackageProblem validates a --package value and the attested tree under it:
 // a clean, home-relative directory whose package.json and package-lock.json are
-// tracked files, and whose staged directories are neither tracked paths nor
-// prefixes of one. Skipping a staged directory therefore never hides a tracked
+// tracked files, that has no npm-shrinkwrap.json, and whose staged
+// directories are neither tracked paths nor prefixes of one. Skipping a staged directory therefore never hides a tracked
 // file from the closure.
 func npmPackageProblem(pkg string, tree map[string]string, built bool) string {
 	if pkg == "" || !filepath.IsLocal(pkg) || path.Clean(filepath.ToSlash(pkg)) != pkg || strings.Contains(pkg, "\\") {
@@ -154,6 +154,14 @@ func npmPackageProblem(pkg string, tree map[string]string, built bool) string {
 		entry, ok := tree[path.Join(pkg, f)]
 		if !ok || !strings.HasPrefix(entry, "100") {
 			return fmt.Sprintf("npm staging package %s has no attested %s", pkg, f)
+		}
+	}
+	// npm ci reads npm-shrinkwrap.json in place of package-lock.json, so a
+	// package that has one (in any case, for a case-insensitive file system)
+	// would install from a lock the screen never read.
+	for name := range tree {
+		if strings.EqualFold(name, pkg+"/npm-shrinkwrap.json") {
+			return fmt.Sprintf("npm staging package %s has an npm-shrinkwrap.json (%s), which npm ci reads in place of package-lock.json; npm staging screens only package-lock.json", pkg, name)
 		}
 	}
 	for _, dir := range (NpmStaging{Package: pkg, Built: built}).stagedDirs() {
@@ -257,17 +265,19 @@ func npmCacheDigest(cache string) (string, error) {
 // npmLockEntry is the part of one package-lock.json "packages" entry the lock
 // screen reads.
 type npmLockEntry struct {
-	Resolved  string
-	Integrity string
-	Link      bool
-	InBundle  bool
+	Resolved      string
+	Integrity     string
+	Link          bool
+	HasShrinkwrap bool
 }
 
 // npmLockTopKeys and npmLockEntryKeys are the keys the lock screen reads, at
-// the top of the lock and in each "packages" entry.
+// the top of the lock and in each "packages" entry. "inBundle" is not read
+// (no entry is passed over), but a key that only case-folds to it still
+// refuses.
 var (
 	npmLockTopKeys   = []string{"lockfileVersion", "packages"}
-	npmLockEntryKeys = []string{"resolved", "integrity", "link", "inBundle"}
+	npmLockEntryKeys = []string{"resolved", "integrity", "link", "inBundle", "hasShrinkwrap"}
 )
 
 // npmJSONObject decodes one JSON object into its members, matching keys
@@ -344,7 +354,7 @@ func npmLockEntryOf(name string, raw json.RawMessage) (npmLockEntry, string) {
 	for _, m := range []struct {
 		key, kind string
 		v         any
-	}{{"resolved", "string", &e.Resolved}, {"integrity", "string", &e.Integrity}, {"link", "boolean", &e.Link}, {"inBundle", "boolean", &e.InBundle}} {
+	}{{"resolved", "string", &e.Resolved}, {"integrity", "string", &e.Integrity}, {"link", "boolean", &e.Link}, {"hasShrinkwrap", "boolean", &e.HasShrinkwrap}} {
 		if p := npmLockMember(obj, m.key, what, m.kind, m.v); p != "" {
 			return npmLockEntry{}, p
 		}
@@ -357,18 +367,43 @@ func npmLockEntryOf(name string, raw json.RawMessage) (npmLockEntry, string) {
 // domain itself and every subdomain.
 var npmGitHosts = []string{"github.com", "gitlab.com", "bitbucket.org", "sr.ht"}
 
+// npmHostRe is a plain lowercase ASCII host name of two or more labels: no
+// upper case, no port, no trailing dot and nothing outside [a-z0-9-], so no
+// URL parser's host mapping can turn it into a different host.
+var npmHostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+
 // npmTarballProblem is why resolved is not a plain https registry tarball, or
 // "". npm reads an https address as git when it names a hosted-git service,
-// ends in .git or carries a #committish; the screen accepts only an https URL
-// with no credentials and no fragment whose path ends in .tgz, on a host that
-// is not a hosted-git service.
+// ends in .git or carries a #committish, and its URL parser maps some host
+// spellings onto other hosts. So the screen accepts only an https URL of
+// printable ASCII with no backslash, no credentials and no fragment, whose
+// path ends in .tgz and whose host, as written, is a plain lowercase ASCII
+// name (npmHostRe, no xn-- label) that is not a hosted-git service.
 func npmTarballProblem(name, resolved string) string {
-	u, err := url.Parse(resolved)
-	if !strings.HasPrefix(resolved, "https://") || err != nil || u.Host == "" || u.User != nil ||
-		strings.Contains(resolved, "#") || !strings.HasSuffix(u.Path, ".tgz") {
-		return fmt.Sprintf("package-lock.json entry %s resolves to %q, not an https tarball; npm staging installs only registry tarballs", name, resolved)
+	notTarball := fmt.Sprintf("package-lock.json entry %s resolves to %q, not an https tarball; npm staging installs only registry tarballs", name, resolved)
+	rest, ok := strings.CutPrefix(resolved, "https://")
+	if !ok {
+		return notTarball
 	}
-	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	host := rest
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		host = rest[:i]
+	}
+	if strings.Contains(host, "@") {
+		return notTarball
+	}
+	if !npmHostRe.MatchString(host) || strings.HasPrefix(host, "xn--") || strings.Contains(host, ".xn--") {
+		return fmt.Sprintf("package-lock.json entry %s resolves to %q, whose host is not a plain lowercase ASCII host name; npm staging installs only registry tarballs", name, resolved)
+	}
+	for i := 0; i < len(resolved); i++ {
+		if c := resolved[i]; c <= ' ' || c > '~' || c == '\\' {
+			return notTarball
+		}
+	}
+	u, err := url.Parse(resolved)
+	if err != nil || u.Host != host || u.User != nil || strings.Contains(resolved, "#") || !strings.HasSuffix(u.Path, ".tgz") {
+		return notTarball
+	}
 	for _, g := range npmGitHosts {
 		if host == g || strings.HasSuffix(host, "."+g) {
 			return fmt.Sprintf("package-lock.json entry %s resolves to %q, a hosted git address npm would fetch with git; npm staging installs only registry tarballs", name, resolved)
@@ -377,35 +412,25 @@ func npmTarballProblem(name, resolved string) string {
 	return ""
 }
 
-// npmBundledInside reports whether name is nested under another entry the
-// lock lists (".../node_modules/<x>" whose parent path is itself an entry).
-func npmBundledInside(name string, entries map[string]json.RawMessage) bool {
-	i := strings.LastIndex(name, "/node_modules/")
-	if i <= 0 {
-		return false
-	}
-	_, ok := entries[name[:i]]
-	return ok
-}
-
 // npmLockProblem is the lock screen (#9193), run before npm: why the attested
-// package-lock.json cannot be installed from a cache with every byte checked,
-// or "". `npm ci` checks a cached tarball only against a lock entry that
-// carries an integrity value, and a git, file, link or plain-http resolution
-// is installed from bytes no integrity binds (a git one can also reach git
-// transport despite --offline). So the lock must be lockfileVersion 2 or 3,
-// and every installed entry other than the root must resolve to a plain https
-// registry tarball (npmTarballProblem) with a sha512 integrity. The only entry
-// passed over is one npm unpacks from another package's tarball: flagged
-// inBundle, nested under an entry the lock lists, and carrying no resolved,
-// integrity or link of its own; any other inBundle entry is screened like the
-// rest, since npm does not decide what to fetch from that flag. The screen
-// reads keys exactly as npm does (npmJSONObject), so a near-miss, repeated or
-// unclean key refuses. It sees installed entries only through the "packages"
-// map. A lock whose map is absent or null gives it nothing to walk, yet npm
-// can still install from it, unscreened; a map without the root entry ("")
-// that npm always writes for version 2 and 3 is not a lock npm wrote. Both
-// refuse: the screen fails closed on any shape it cannot walk whole.
+// package-lock.json is refused, or "". `npm ci` checks a cached tarball only
+// against a lock entry that carries an integrity value, and a git, file, link
+// or plain-http resolution is installed from bytes no integrity binds (a git
+// one can also reach git transport despite --offline). So the lock must be
+// lockfileVersion 2 or 3, and every entry other than the root must resolve to
+// a plain https registry tarball (npmTarballProblem) with a sha512 integrity
+// and must not set hasShrinkwrap (a shrinkwrap inside a package's tarball
+// lists entries this lock does not). No entry is passed over: a bundled entry,
+// which carries no resolution of its own, refuses like any other, so a lock
+// with bundled dependencies cannot be staged. The screen reads keys exactly
+// as npm does (npmJSONObject), so a near-miss, repeated or unclean key
+// refuses. It sees entries only through the "packages" map; a lock whose map
+// is absent or null, or has no root entry (""), refuses.
+//
+// The screen judges the lock's own text only. It does not check what a
+// registry tarball contains, what the cache holds beyond the before/after
+// digest, or settings in a project .npmrc; it binds the bytes of each entry
+// it judges to that entry's integrity, and nothing more.
 func npmLockProblem(lock []byte) string {
 	if !utf8.Valid(lock) || !json.Valid(lock) {
 		return "the attested package-lock.json is not valid JSON (or not valid UTF-8)"
@@ -453,10 +478,7 @@ func npmLockProblem(lock []byte) string {
 		if p != "" {
 			return p
 		}
-		switch {
-		case e.InBundle && e.Resolved == "" && e.Integrity == "" && !e.Link && npmBundledInside(name, entries):
-			continue
-		case e.Link:
+		if e.Link {
 			return "package-lock.json entry " + name + " is a link to a local directory; npm staging installs only registry tarballs"
 		}
 		if p := npmTarballProblem(name, e.Resolved); p != "" {
@@ -464,6 +486,9 @@ func npmLockProblem(lock []byte) string {
 		}
 		if !npmSha512Re.MatchString(e.Integrity) {
 			return "package-lock.json entry " + name + " has no sha512 integrity, so its cached tarball would be installed unchecked"
+		}
+		if e.HasShrinkwrap {
+			return "package-lock.json entry " + name + " sets hasShrinkwrap; npm would install the entries its own shrinkwrap lists, which the lock screen never sees"
 		}
 	}
 	return ""
@@ -781,6 +806,9 @@ func StageVerifierNpm(root, brief, pkg, cache string, build bool) (VerifierRecei
 		return r.VerifierReceipt, err
 	}
 	dir := filepath.Join(home, filepath.FromSlash(pkg))
+	if _, err := os.Lstat(filepath.Join(dir, "npm-shrinkwrap.json")); err == nil {
+		return r.VerifierReceipt, Refused("npm staging package " + pkg + " has an npm-shrinkwrap.json, which npm ci reads in place of package-lock.json; npm staging screens only package-lock.json")
+	}
 	if err := npmStageRun(dir, cache, build); err != nil {
 		return r.VerifierReceipt, err
 	}

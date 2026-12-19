@@ -26,11 +26,21 @@ func npmStagingFixture(t *testing.T) (string, *verifierForge, VerifierReceipt) {
 // v22.11.0 with its bundled npm 10.9.0.
 func npmStagingFixtureLock(t *testing.T, lock string) (string, *verifierForge, VerifierReceipt) {
 	t.Helper()
-	root, f := verifierFixtureWith(t, "gpt-6-astra", "brief.md", map[string]string{
+	return npmStagingFixtureFiles(t, lock, nil)
+}
+
+// npmStagingFixtureFiles is npmStagingFixtureLock with extra attested files.
+func npmStagingFixtureFiles(t *testing.T, lock string, extra map[string]string) (string, *verifierForge, VerifierReceipt) {
+	t.Helper()
+	files := map[string]string{
 		npmFixturePkg + "/package.json":      `{"name":"fixture","scripts":{"build":"tsc"}}`,
 		npmFixturePkg + "/package-lock.json": lock,
 		npmFixturePkg + "/src/main.ts":       "export const x = 1\n",
-	})
+	}
+	for k, v := range extra {
+		files[k] = v
+	}
+	root, f := verifierFixtureWith(t, "gpt-6-astra", "brief.md", files)
 	receipt, err := IssueVerifierAttestation(root, f)
 	if err != nil {
 		t.Fatal(err)

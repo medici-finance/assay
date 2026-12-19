@@ -157,15 +157,15 @@ func npmLock(dep string) string {
 // regression: #9193
 // The lock screen runs before npm: every installed entry must be an https
 // tarball with a sha512 integrity, so npm checks every cached byte it installs
-// and no entry can reach git or a local path. A bundled entry rides on its
-// parent's integrity. A lock with no packages map, or one without its root
+// and no entry can reach git or a local path. No entry is passed over, a
+// bundled one included. A lock with no packages map, or one without its root
 // entry, gives the screen nothing to walk and refuses rather than passing
 // unscreened. A refused lock leaves no record and runs no npm.
 func TestNpmLockScreen(t *testing.T) {
 	good := `{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`
 	cases := map[string]struct{ lock, want string }{
 		"registry":      {npmLock(good), ""},
-		"bundled":       {`{"lockfileVersion":3,"packages":{"":{},"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, ""},
+		"bundled":       {`{"lockfileVersion":3,"packages":{"":{},"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, "not an https tarball"},
 		"no packages":   {`{"name":"fixture","lockfileVersion":2}`, "has no packages map"},
 		"null packages": {`{"name":"fixture","lockfileVersion":3,"packages":null}`, "has no packages map"},
 		"no root entry": {`{"name":"fixture","lockfileVersion":3,"packages":{}}`, "has no root entry"},
@@ -209,12 +209,17 @@ func TestNpmLockScreen(t *testing.T) {
 // The lock screen reads the lock the way npm does: keys match exactly, so a
 // key that only case-folds to a screened one, a repeated key or a key that
 // does not decode cleanly refuses; an https resolution counts only as a plain
-// registry tarball; and only a bundled entry with nothing of its own to fetch,
-// nested under an entry the lock lists, rides on its parent's integrity.
+// registry tarball on a plain lowercase ASCII host; no entry is passed over,
+// a bundled one included; and an entry that carries its own shrinkwrap
+// refuses.
 func TestNpmLockShapes(t *testing.T) {
 	good := `{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`
 	local := `{"version":"file:../dep/dep-1.0.0.tgz"}`
 	root := `"":{"name":"fixture"}`
+	listed := `{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `","bundleDependencies":["inner"]}`
+	withURL := func(u string) string {
+		return `{"version":"1.0.0","resolved":"` + u + `","integrity":"` + npmGoodIntegrity + `"}`
+	}
 	cases := map[string]struct{ lock, want string }{
 		"plain":            {npmLock(good), ""},
 		"case packages":    {`{"lockfileVersion":3,"Packages":{` + root + `},"dependencies":{"dep":` + local + `}}`, "not \"packages\" exactly"},
@@ -237,7 +242,19 @@ func TestNpmLockShapes(t *testing.T) {
 		"bundled top":      {npmLock(`{"version":"1.0.0","resolved":"file:../dep-1.0.0.tgz","inBundle":true}`), "not an https tarball"},
 		"bundled fetch":    {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"inBundle":true,"resolved":"git+https://example.invalid/o/r.git"}}}`, "not an https tarball"},
 		"bundled orphan":   {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/x/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, "not an https tarball"},
-		"bundled nested":   {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, ""},
+		"bundled nested":   {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, "not an https tarball"},
+		"bundled listed":   {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + listed + `,"node_modules/dep/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, "not an https tarball"},
+		"bundled spec":     {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"version":"https://example.invalid/inner-1.0.0.tgz","inBundle":true}}}`, "not an https tarball"},
+		"host upper":       {npmLock(withURL("https://Registry.npmjs.org/dep/-/dep-1.0.0.tgz")), "not a plain lowercase ASCII host"},
+		"host not ascii":   {npmLock(withURL("https://r\u00e9gistry.example.invalid/dep/-/dep-1.0.0.tgz")), "not a plain lowercase ASCII host"},
+		"host punycode":    {npmLock(withURL("https://xn--rgistry-bya.example.invalid/dep/-/dep-1.0.0.tgz")), "not a plain lowercase ASCII host"},
+		"host port":        {npmLock(withURL("https://registry.npmjs.org:443/dep/-/dep-1.0.0.tgz")), "not a plain lowercase ASCII host"},
+		"host dot":         {npmLock(withURL("https://registry.npmjs.org./dep/-/dep-1.0.0.tgz")), "not a plain lowercase ASCII host"},
+		"host one label":   {npmLock(withURL("https://registry/dep/-/dep-1.0.0.tgz")), "not a plain lowercase ASCII host"},
+		"url not ascii":    {npmLock(withURL("https://registry.npmjs.org/dep/-/d\u00e9p-1.0.0.tgz")), "not an https tarball"},
+		"shrinkwrap entry": {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `","hasShrinkwrap":true}`), "hasShrinkwrap"},
+		"case shrinkwrap":  {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `","HasShrinkwrap":true}`), "not \"hasShrinkwrap\" exactly"},
+		"shrinkwrap false": {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `","hasShrinkwrap":false}`), ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -252,6 +269,37 @@ func TestNpmLockShapes(t *testing.T) {
 				t.Fatalf("want refusal %q, got %q", c.want, got)
 			}
 		})
+	}
+}
+
+// regression: #9193
+// npm ci reads npm-shrinkwrap.json in place of package-lock.json when the
+// package directory holds one, so the step refuses a package that has one
+// (whatever its case) rather than screen a lock npm would not read. A refused
+// package runs no npm and leaves no record.
+func TestNpmShrinkwrapRefused(t *testing.T) {
+	lock := npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`)
+	for _, name := range []string{"npm-shrinkwrap.json", "NPM-Shrinkwrap.json"} {
+		t.Run(name, func(t *testing.T) {
+			root, _, _ := npmStagingFixtureFiles(t, lock, map[string]string{npmFixturePkg + "/" + name: lock})
+			ran := false
+			prev := npmStageCommand
+			npmStageCommand = func(dir string, env []string, args ...string) error { ran = true; return prev(dir, env, args...) }
+			_, err := StageVerifierNpm(root, "brief.md", npmFixturePkg, npmFixtureCache(t), false)
+			if err == nil || ExitCodeOf(err) != ExitRefused || !strings.Contains(err.Error(), "npm-shrinkwrap.json") {
+				t.Fatalf("want exit %d refusal naming npm-shrinkwrap.json, got exit %d: %v", ExitRefused, ExitCodeOf(err), err)
+			}
+			if ran {
+				t.Fatalf("npm ran on a package with a shrinkwrap")
+			}
+			if r, _ := verifierLoad(root); r.NpmStaging != nil {
+				t.Fatalf("a refused staging left a record")
+			}
+		})
+	}
+	tree := map[string]string{"pkg/package.json": "100644 a", "pkg/package-lock.json": "100644 b", "pkg/npm-shrinkwrap.json": "100644 c"}
+	if p := npmPackageProblem("pkg", tree, false); !strings.Contains(p, "npm-shrinkwrap.json") {
+		t.Fatalf("admission's package check passed a shrinkwrap: %q", p)
 	}
 }
 

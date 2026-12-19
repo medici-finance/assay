@@ -147,15 +147,18 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   is not the attested blob; the lock is not lockfileVersion 2 or 3, or has no packages map
   holding its root entry (the screen reads installed entries only there); the screen
   cannot read the lock's keys exactly as npm does (a key that matches a screened key only
-  by case folding, a repeated key, or a key that does not decode cleanly); any installed
-  entry is a link, resolves to anything but a plain https registry tarball (git, file:,
-  http:, no resolved URL, a hosted-git address, credentials or a #fragment in the URL, or
-  a path not ending in .tgz), or lacks a sha512 integrity, since npm checks only entries
-  that carry one (the one entry passed over is a bundled one nested under a listed entry
-  with no resolved, integrity or link of its own, which npm unpacks from its parent's
-  tarball); CACHE holds anything but regular files and directories; the node on the
-  scrubbed PATH is older than Node 22; or the npm on it is older than npm 10 or prints no
-  readable version. It digests CACHE's files before npm runs and again after; a cache that
+  by case folding, a repeated key, or a key that does not decode cleanly); any entry
+  other than the root is a link, resolves to anything but a plain https registry tarball
+  (git, file:, http:, no resolved URL, a host that is not a plain lowercase ASCII name, a
+  hosted-git address, credentials, a #fragment or a non-ASCII byte in the URL, or a path
+  not ending in .tgz), lacks a sha512 integrity (npm checks only entries that carry one),
+  or sets hasShrinkwrap; no entry is passed over, so a lock with bundled dependencies
+  refuses; the package directory holds an npm-shrinkwrap.json, which npm ci would read in
+  place of package-lock.json; CACHE holds anything but regular files and directories; the
+  node on the scrubbed PATH is older than Node 22; or the npm on it is older than npm 10
+  or prints no readable version. The screen judges the lock's text only: it does not
+  check what a registry tarball contains or settings in a project .npmrc, and binds each
+  entry's bytes to that entry's integrity and nothing more. It digests CACHE's files before npm runs and again after; a cache that
   changed refuses and nothing is admitted (an offline npm that finds a cached tarball
   whose bytes miss the lock's integrity drops the entry and fails, never fetching). npm
   logs go beside the step's HOME and TMPDIR, never into CACHE. The cache digest is bound
