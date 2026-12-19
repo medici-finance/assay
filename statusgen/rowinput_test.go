@@ -380,7 +380,9 @@ func TestRowInputValueRefusals(t *testing.T) {
 		riMkdir(t, filepath.Join(alias, "x"))
 		wantA, wantB := riResolved(t, alias), riResolved(t, anc)
 		stubRowInputSameFile(t, func(a, b string) (bool, error) { return a == wantA && b == wantB, nil })
-		wantRefused(t, root, alias, filepath.Join(alias, "x"), inDir, "the same directory as a home directory or one of its ancestors")
+		// The root's own message: the value walk, which now includes the
+		// root, would refuse it too, but under its value message.
+		wantRefused(t, root, alias, filepath.Join(alias, "x"), inDir, "the input root is the same directory as a home directory or one of its ancestors")
 		// The control: with the real comparison the same root is admitted.
 		stubRowInputSameFile(t, func(a, b string) (bool, error) { return false, nil })
 		t.Setenv(inDir, filepath.Join(alias, "x"))
