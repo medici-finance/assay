@@ -2384,6 +2384,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			forgePlan := rowPlan
 			forgePlan.readSet = nil
 			forgePlan.rowDeclared = nil
+			forgePlan.rowPathInputs = nil
 			var n51 string
 			w.Rule51, n51 = runRule51(forgePlan, sandbox, root, w, timeout)
 			if res.redact != nil {
@@ -3033,7 +3034,11 @@ Flags:
                     account's user-database home). Without it every declared path
                     input is refused and its row is could-not-run. Both forms of
                     the root read as <input-root> in row output and the origin
-                    record (statusgen/50)
+                    record. A root below a home directory is accepted (choose
+                    one that holds nothing sensitive), and each value is
+                    checked when its row is admitted, not again when the row
+                    reads it. Outside an admitted run the flag is noted and
+                    checks nothing (statusgen/50)
   --env-file <path> role env-file forwarded to the container as --env-file (the
                     PATH only; its contents are never read or logged). Defaults to
                     the ASSAY_VERIFY_ENV_FILE environment variable. Omit for offline.
@@ -3737,6 +3742,14 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 	}
 
+	// --input-root is read only by an admitted run (statusgen/50). Any other
+	// run says so once rather than ignore it silently: it checks no path
+	// input against the root.
+	if attestation == "" && *inputRoot != "" {
+		if _, werr := fmt.Fprintln(stderr, "statusgen verifyrun: --input-root is read only by an admitted run; this run is not admitted, so no declared path input is checked against it (statusgen/50)"); werr != nil {
+			return verifyrunExitCouldNot
+		}
+	}
 	plan := resolveShellPlan()
 	// Rows run in their own process groups, so statusgen forwards a stop
 	// signal to them itself (verifyinterrupt.go) from here until it returns.

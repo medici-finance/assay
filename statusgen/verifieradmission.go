@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/gitcore"
 )
@@ -882,6 +884,7 @@ var rowInputAliasRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}$`)
 // that is because the account's user-database home could not be determined.
 type rowInputRoot struct {
 	given, resolved string
+	homes           []string
 	refusal         string
 	couldNotCheck   bool
 }
@@ -912,11 +915,13 @@ var rowInputSameFile = func(a, b string) bool {
 
 // rowInputDBHomeLookup is the user-database lookup by uid. On Linux it runs
 // getent (rowInputLinuxHome): os/user is not used there, because a build
-// without cgo, as the release build is, returns a user built from HOME for
-// an account absent from /etc/passwd. On darwin os/user reaches getpwuid_r
-// through the system library with no environment fallback, unless the build
-// carries the osusergo tag (rowInputOSUserGo). No other platform has an
-// accepted lookup.
+// without cgo, as the release build is, reads /etc/passwd alone and so
+// cannot see an account the name service (NSS, a directory) supplies;
+// getent asks the configured name services. On darwin os/user.LookupId
+// reaches getpwuid_r through the system library, unless the build carries
+// the osusergo tag (rowInputOSUserGo), whose pure-Go lookup also reads
+// /etc/passwd alone. Neither route falls back to HOME (that is
+// os/user.Current, not used here). No other platform has an accepted lookup.
 func rowInputDBHomeLookup() (string, error) {
 	uid := os.Getuid()
 	switch runtime.GOOS {
@@ -924,7 +929,7 @@ func rowInputDBHomeLookup() (string, error) {
 		return rowInputLinuxHome(uid)
 	case "darwin":
 		if rowInputOSUserGo {
-			return "", errors.New("this build carries the osusergo tag, whose user lookup can fall back to the environment")
+			return "", errors.New("this build carries the osusergo tag, whose user lookup reads /etc/passwd alone and not the system's directory services")
 		}
 		u, err := user.LookupId(strconv.Itoa(uid))
 		if err != nil {
@@ -955,13 +960,67 @@ func rowInputLinuxHome(uid int) (string, error) {
 	return "", errors.New("no getent at " + strings.Join(rowInputGetent, " or "))
 }
 
+// rowInputGetentTimeout bounds one getent lookup (a hung name service), and
+// rowInputGetentCap bounds what it may print; either limit reached fails the
+// lookup, so the root is could-not-check. A test shortens the timeout.
+var rowInputGetentTimeout = 5 * time.Second
+
+const rowInputGetentCap = 64 << 10
+
+// rowInputCappedBuffer keeps the first rowInputGetentCap bytes written to it
+// and records, without blocking the writer, that more arrived.
+type rowInputCappedBuffer struct {
+	b    bytes.Buffer
+	over bool
+}
+
+func (c *rowInputCappedBuffer) Write(p []byte) (int, error) {
+	if room := rowInputGetentCap - c.b.Len(); len(p) > room {
+		c.over = true
+		c.b.Write(p[:max(room, 0)])
+		return len(p), nil
+	}
+	return c.b.Write(p)
+}
+
 // rowInputGetentRun runs getent at path with a fixed environment, LC_ALL=C
 // and nothing else, so no inherited loader, locale or service setting can
-// change what it prints.
+// change what it prints, within rowInputGetentTimeout and rowInputGetentCap.
 func rowInputGetentRun(path string, uid int) ([]byte, error) {
-	cmd := exec.Command(path, "passwd", strconv.Itoa(uid))
+	ctx, cancel := context.WithTimeout(context.Background(), rowInputGetentTimeout)
+	defer cancel()
+	cmd := rowInputGetentCommand(ctx, path, "passwd", strconv.Itoa(uid))
+	if cmd == nil {
+		return nil, errors.New(path + " is not one of the fixed getent paths")
+	}
 	cmd.Env = []string{"LC_ALL=C"}
-	return cmd.Output()
+	cmd.WaitDelay = time.Second
+	var out rowInputCappedBuffer
+	cmd.Stdout = &out
+	err := cmd.Run()
+	switch {
+	case ctx.Err() != nil:
+		return nil, fmt.Errorf("getent did not finish within %s", rowInputGetentTimeout)
+	case out.over:
+		return nil, fmt.Errorf("getent printed more than %d bytes", rowInputGetentCap)
+	case err != nil:
+		return nil, err
+	}
+	return out.b.Bytes(), nil
+}
+
+// rowInputGetentCommand builds the command for one of the fixed getent paths
+// in rowInputGetent, each spelled as a literal so the executable is known
+// where the command is built; any other path builds nothing. A test replaces
+// it to run a fixture getent.
+var rowInputGetentCommand = func(ctx context.Context, path string, args ...string) *exec.Cmd {
+	switch path {
+	case "/usr/bin/getent":
+		return exec.CommandContext(ctx, "/usr/bin/getent", args...)
+	case "/bin/getent":
+		return exec.CommandContext(ctx, "/bin/getent", args...)
+	}
+	return nil
 }
 
 // rowInputParsePasswd accepts exactly one passwd line of seven fields whose
@@ -1071,12 +1130,38 @@ func admittedInputRoot(flag string) rowInputRoot {
 			}
 		}
 	}
-	return rowInputRoot{given: given, resolved: resolved}
+	return rowInputRoot{given: given, resolved: resolved, homes: homes}
+}
+
+// rowInputHomeIdentity reports whether the resolved value p, or a directory
+// between it and the resolved root, is the same file as a home form or one
+// of its ancestors: a home reached below the root by another spelling (a
+// firmlinked data volume, a bind mount) that relWithin sees as unrelated.
+// The root itself was compared by admittedInputRoot.
+func rowInputHomeIdentity(p string, root rowInputRoot) bool {
+	for a := p; a != root.resolved; a = filepath.Dir(a) {
+		for _, h := range root.homes {
+			for b := h; ; b = filepath.Dir(b) {
+				if rowInputSameFile(a, b) {
+					return true
+				}
+				if filepath.Dir(b) == b {
+					break
+				}
+			}
+		}
+		if filepath.Dir(a) == a {
+			break
+		}
+	}
+	return false
 }
 
 // rowInputDir checks one directory value against the root: not empty, no
 // NUL, newline or carriage return, resolving (symbolic links followed) to an
-// existing directory inside the resolved root. It returns the resolved path
+// existing directory inside the resolved root, with no `|` in the resolved
+// path, and neither it nor a directory between it and the root the same
+// file as a home or a home's ancestor (rowInputHomeIdentity). It returns the resolved path
 // and its path relative to the root, or why it refuses.
 func rowInputDir(value string, root rowInputRoot) (resolved, rel, why string) {
 	if value == "" {
@@ -1093,8 +1178,8 @@ func rowInputDir(value string, root rowInputRoot) (resolved, rel, why string) {
 	if err != nil {
 		return "", "", "its value does not resolve to an existing path"
 	}
-	if strings.ContainsAny(resolved, "\x00\n\r") {
-		return "", "", "its value resolves to a path holding a NUL, newline or carriage return"
+	if strings.ContainsAny(resolved, "\x00\n\r|") {
+		return "", "", "its value resolves to a path holding a NUL, newline, carriage return or a | character (which would split a witness table cell)"
 	}
 	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
 		return "", "", "its value is not a directory"
@@ -1102,6 +1187,9 @@ func rowInputDir(value string, root rowInputRoot) (resolved, rel, why string) {
 	rel, inside := relWithin(root.resolved, resolved)
 	if !inside {
 		return "", "", "its value is not inside the input root"
+	}
+	if rowInputHomeIdentity(resolved, root) {
+		return "", "", "its value, or a directory between it and the input root, is the same directory as a home directory or one of its ancestors"
 	}
 	return resolved, rel, ""
 }

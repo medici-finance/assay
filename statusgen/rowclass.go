@@ -643,7 +643,18 @@ func rowEnvHostDeclProblems(path, where, full string, entries []string) []string
 		name, kind = strings.TrimSpace(name), strings.TrimSpace(kind)
 		switch {
 		case !hasKind || kind == "":
-			out = append(out, fmt.Sprintf("%s: %s declares path input %q in environment %q without a kind — each entry is `<NAME>=<kind>` with <kind> `dir` or `map`; add the kind — statusgen/50", path, where, e, full))
+			// One problem per kind-less entry (desk-containers/35 reads it
+			// as one), still naming a path-input name refusal when it has
+			// one, so a kind added later does not reveal a second problem.
+			refused := ""
+			if why := rowInputNameRefusal(name); why != "" {
+				refused = fmt.Sprintf(" As a path input %q would also be refused: %s.", name, why)
+			}
+			out = append(out, fmt.Sprintf("%s: %s declares %q in environment %q without a kind, but only a `service:<name>` environment may carry declared names (`service:<name>:<NAME>[,<NAME>…]`); a %q environment carries only path inputs, each entry `<NAME>=<kind>` with <kind> `dir` or `map`.%s Move the name to a `service:<name>` row or add the kind — desk-containers/35, statusgen/50", path, where, e, full, rowEnvHost, refused))
+			if seen[name] {
+				out = append(out, fmt.Sprintf("%s: %s declares path input %q twice in environment %q — each name is declared once; drop the duplicate — statusgen/50", path, where, name, full))
+			}
+			seen[name] = true
 			continue
 		case kind != rowInputKindDir && kind != rowInputKindMap:
 			out = append(out, fmt.Sprintf("%s: %s declares path input %q in environment %q with kind %q, which is not a path-input kind — <kind> is `dir` (one directory) or `map` (a JSON object of lower-case aliases to directories); fix the kind — statusgen/50", path, where, name, full, kind))

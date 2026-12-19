@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -214,6 +216,12 @@ func TestRowInputValueRefusals(t *testing.T) {
 		wantRefused(t, root, ir, ok+"/../../"+filepath.Base(outside), inDir, "not inside the input root")
 		wantRefused(t, root, ir, filepath.Join(ir, "out"), inDir, "not inside the input root")
 		wantRefused(t, root, "", ok, inDir, "the run names no --input-root")
+		pipe := filepath.Join(ir, "a|b")
+		if err := os.Mkdir(pipe, 0o755); err != nil {
+			t.Logf("this filesystem refuses a | in a name (%v)", err)
+		} else if _, _, why := rowInputDir(pipe, rowInputRoot{resolved: riResolved(t, ir)}); !strings.Contains(why, "a | ") {
+			t.Errorf("a value holding |: got %q", why)
+		}
 		if _, _, why := rowInputDir("a\x00b", rowInputRoot{resolved: ir}); !strings.Contains(why, "NUL") {
 			t.Errorf("a value holding NUL: got %q", why)
 		}
@@ -272,6 +280,14 @@ func TestRowInputValueRefusals(t *testing.T) {
 
 	t.Run("getent", func(t *testing.T) {
 		uid := os.Getuid()
+		if cmd := rowInputGetentCommand(t.Context(), filepath.Join(t.TempDir(), "getent"), "passwd"); cmd != nil {
+			t.Fatalf("a path off the fixed list built a command: %v", cmd.Args)
+		}
+		oldCmd := rowInputGetentCommand
+		rowInputGetentCommand = func(ctx context.Context, path string, args ...string) *exec.Cmd {
+			return exec.CommandContext(ctx, path, args...)
+		}
+		t.Cleanup(func() { rowInputGetentCommand = oldCmd })
 		fake := func(body string) {
 			p := filepath.Join(t.TempDir(), "getent")
 			if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
@@ -292,12 +308,36 @@ func TestRowInputValueRefusals(t *testing.T) {
 			"empty home":    line(strconv.Itoa(uid), ""),
 			"relative home": line(strconv.Itoa(uid), "fixture/home"),
 			"two lines":     line(strconv.Itoa(uid), "/a") + "; " + line(strconv.Itoa(uid), "/b"),
+			"eight fields":  "echo 'fixture:x:" + strconv.Itoa(uid) + ":20:Fixture:/fixture/home:/bin/sh:extra'",
+			"six fields":    "echo 'fixture:x:" + strconv.Itoa(uid) + ":20:Fixture:/fixture/home'",
 		} {
 			fake(body)
 			if h, err := rowInputLinuxHome(uid); err == nil {
 				t.Errorf("%s: got home %q, want an error", name, h)
 			}
 		}
+		// Each limit names itself: field count, output cap.
+		for body, want := range map[string]string{
+			"echo 'fixture:x:" + strconv.Itoa(uid) + ":20:Fixture:/fixture/home:/bin/sh:extra'":                                                                     "not seven passwd fields",
+			"printf 'fixture:x:" + strconv.Itoa(uid) + ":20:Fixture:/fixture/home:/bin/sh'; head -c " + strconv.Itoa(rowInputGetentCap) + " /dev/zero | tr '\\0' x": "more than",
+		} {
+			fake(body)
+			if h, err := rowInputLinuxHome(uid); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: got %q, %v, want %q", body[:min(len(body), 60)], h, err, want)
+			}
+		}
+		// A lookup that does not finish within the timeout fails.
+		oldTimeout := rowInputGetentTimeout
+		rowInputGetentTimeout = 200 * time.Millisecond
+		fake("exec sleep 30")
+		start := time.Now()
+		if h, err := rowInputLinuxHome(uid); err == nil || !strings.Contains(err.Error(), "did not finish within") {
+			t.Errorf("a hung getent: got %q, %v, want the timeout", h, err)
+		}
+		if d := time.Since(start); d > 10*time.Second {
+			t.Errorf("a hung getent took %s", d)
+		}
+		rowInputGetentTimeout = oldTimeout
 		rowInputGetent = []string{filepath.Join(t.TempDir(), "absent")}
 		if _, err := rowInputLinuxHome(uid); err == nil {
 			t.Error("no getent: want an error")
@@ -341,6 +381,56 @@ func TestRowInputValueRefusals(t *testing.T) {
 		t.Setenv(inDir, filepath.Join(alias, "x"))
 		_, out := inputRows(t, root, alias, [2]string{inDirCell, `test -d "$` + inDir + `"`})
 		wantRow(t, out, "1", "pass")
+		t.Setenv("HOME", home)
+	})
+
+	// The identity rule below the root: a value, or a directory between it
+	// and the root, that is the same file as a home, or as one of a home's
+	// ancestors, refuses, though no spelling relates them (a firmlinked data
+	// volume, a bind mount).
+	t.Run("value-identity", func(t *testing.T) {
+		vr := t.TempDir()
+		riMkdir(t, filepath.Join(vr, "v", "sub"))
+		v, sub := riResolved(t, filepath.Join(vr, "v")), riResolved(t, filepath.Join(vr, "v", "sub"))
+		h, hp := riResolved(t, home), riResolved(t, filepath.Dir(home))
+		for name, same := range map[string][2]string{
+			"value is a home":      {v, h},
+			"ancestor is a home":   {v, h},
+			"value holds a home":   {v, hp},
+			"value is the db home": {v, riResolved(t, dbHome)},
+		} {
+			stubRowInputSameFile(t, func(a, b string) bool { return a == same[0] && b == same[1] })
+			value := v
+			if name == "ancestor is a home" {
+				value = sub
+			}
+			t.Logf("%s", name)
+			wantRefused(t, root, vr, value, inDir, "the same directory as a home directory or one of its ancestors")
+		}
+		// The control: with no identity match the same values are admitted.
+		stubRowInputSameFile(t, func(a, b string) bool { return false })
+		t.Setenv(inDir, sub)
+		_, out := inputRows(t, root, vr, [2]string{inDirCell, `test -d "$` + inDir + `"`})
+		wantRow(t, out, "1", "pass")
+	})
+
+	// The identity rule below the root with the real comparison, where this
+	// host has a firmlinked data volume (darwin): the account's home spelled
+	// through the data volume is the home itself.
+	t.Run("firmlink", func(t *testing.T) {
+		u, err := user.Current()
+		if err != nil || u.HomeDir == "" {
+			t.Skip("firmlink: no account home to compare")
+		}
+		data := "/System/Volumes/Data"
+		spelled := data + u.HomeDir
+		fa, errA := os.Stat(spelled)
+		fb, errB := os.Stat(u.HomeDir)
+		if errA != nil || errB != nil || !os.SameFile(fa, fb) {
+			t.Skip("firmlink: this host has no data volume that holds the home under another spelling")
+		}
+		t.Setenv("HOME", u.HomeDir)
+		wantRefused(t, root, data, spelled, inDir, "the same directory as a home directory or one of its ancestors")
 		t.Setenv("HOME", home)
 	})
 
@@ -495,6 +585,19 @@ func TestRowInputNameDeny(t *testing.T) {
 	}
 	if p := admit(inDir); p.refusal != "" || !slices.Equal(p.env, []string{inDir + "=" + riResolved(t, value)}) {
 		t.Errorf("admission: %s: got %+v, want it passed", inDir, p)
+	}
+	// An inherited environment carrying the name twice refuses, even when
+	// both values would pass: which one the row would read is not settled.
+	dup := admittedRowPathInputs([]rowPathDecl{{name: inDir, kind: rowInputKindDir}},
+		[]string{inDir + "=" + value, inDir + "=" + value}, &ck)
+	if !strings.Contains(dup.refusal, "the inherited environment carries it more than once") || len(dup.env) > 0 {
+		t.Errorf("admission: inherited twice: got %+v, want a refusal and nothing passed", dup)
+	}
+	// A name declared twice refuses at admission with the lint bypassed.
+	twice := admittedRowPathInputs([]rowPathDecl{{name: inDir, kind: rowInputKindDir}, {name: inDir, kind: rowInputKindMap}},
+		[]string{inDir + "=" + value}, &ck)
+	if !strings.Contains(twice.refusal, "it is declared twice") || len(twice.env) > 0 {
+		t.Errorf("admission: declared twice: got %+v, want a refusal and nothing passed", twice)
 	}
 }
 
@@ -778,6 +881,17 @@ func TestRowInputLint(t *testing.T) {
 	} {
 		wantOneEnvProblem(t, rowEnvProblems(t, envHeader, envSep, row(c.class, c.cell)), c.fragments...)
 	}
+	// A kind-less entry is still judged by name: an out-of-namespace name
+	// is named in the one problem, not only the missing kind; an in-namespace
+	// name is not.
+	wantOneEnvProblem(t, rowEnvProblems(t, envHeader, envSep, row("check", "host:fixtures:FIXTURE_DIR")),
+		"without a kind", `As a path input "FIXTURE_DIR" would also be refused`, "outside the path-input namespace")
+	if probs := rowEnvProblems(t, envHeader, envSep, row("check", "host:fixtures:"+inDir)); len(probs) != 1 || strings.Contains(probs[0], "would also be refused") {
+		t.Errorf("kind-less in-namespace entry: got %q, want one problem naming no name refusal", probs)
+	}
+	if probs := rowEnvProblems(t, envHeader, envSep, row("check", "host:fixtures:"+inDir+"=dir,"+inDir)); len(probs) != 2 || !strings.Contains(probs[1], "twice") {
+		t.Errorf("a kind-less repeat of a declared name: got %q, want the missing kind and the duplicate", probs)
+	}
 	if probs := rowEnvProblems(t, envHeader, envSep, row("check", dsnCell)); len(probs) != 0 {
 		t.Errorf("service declaration: got %v, want none", probs)
 	}
@@ -872,4 +986,20 @@ func TestRowInputFlow(t *testing.T) {
 	_, out = inputRows(t, root, "", rows...)
 	wantRow(t, out, "1", "could-not-run", "the run names no --input-root")
 	wantRow(t, out, "2", "could-not-run", "the run names no --input-root")
+}
+
+// regression: statusgen/50
+// TestRowInputRootNotAdmitted: --input-root outside an admitted run is not
+// ignored silently; the run says once that it checks nothing against it.
+func TestRowInputRootNotAdmitted(t *testing.T) {
+	root, _ := admittedFixture(t, false)
+	rowInputHomes(t)
+	ir := t.TempDir()
+	note := "--input-root is read only by an admitted run"
+	if _, out := inputRows(t, root, ir, [2]string{"host", "true"}); !strings.Contains(out, note) {
+		t.Errorf("not admitted, --input-root given: want %q, got %q", note, out)
+	}
+	if _, out := inputRows(t, root, "", [2]string{"host", "true"}); strings.Contains(out, note) {
+		t.Errorf("not admitted, no --input-root: want no notice, got %q", out)
+	}
 }

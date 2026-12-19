@@ -674,7 +674,8 @@ The body MUST contain a `## Verify` section with an executable table:
   filesystem root, neither is nor contains a home directory, and holds no byte
   its map encoding would rewrite; each value MUST resolve, symbolic links
   followed, to a directory inside that root, and the executor passes the resolved
-  path. Evidence names the root only as `<input-root>`. Every refusal is
+  path; the check binds when the row is admitted, not when it reads the path.
+  Evidence names the root only as `<input-root>`. Every refusal is
   could-not-run, never pass or fail.
 - A row MAY hold the brief to a rule of the decisions register (`registers-v1.md` §7.3)
   with the Expect `holds rule <DR-id>/<rule-id>`, the reference optionally in one code

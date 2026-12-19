@@ -1,5 +1,5 @@
 {
-  "test": "go test . -run '^(TestRowInputDirAdmit|TestRowInputValueRefusals|TestRowInputMapShape|TestRowInputNameDeny|TestRowInputLint|TestRowInputContainerLane|TestRowInputFlow)$' -count=1 -timeout 600s",
+  "test": "go test . -run '^(TestRowInputDirAdmit|TestRowInputValueRefusals|TestRowInputMapShape|TestRowInputNameDeny|TestRowInputLint|TestRowInputContainerLane|TestRowInputFlow|TestRowInputRootNotAdmitted)$' -count=1 -timeout 600s",
   "control": {
     "name": "a declared path input is never passed",
     "file": "verifyrun.go",
@@ -96,6 +96,60 @@
       "file": "verifyrun.go",
       "old": "\t\tcase sandbox == sandboxContainerNetns && len(r.pathInputs) > 0:\n",
       "new": "\t\tcase false && sandbox == sandboxContainerNetns && len(r.pathInputs) > 0:\n"
+    },
+    {
+      "name": "drop value identity walk",
+      "file": "verifieradmission.go",
+      "old": "\tif rowInputHomeIdentity(resolved, root) {\n",
+      "new": "\tif false && rowInputHomeIdentity(resolved, root) {\n"
+    },
+    {
+      "name": "identity walk skips home ancestors",
+      "file": "verifieradmission.go",
+      "old": "\t\t\t\tif filepath.Dir(b) == b {\n",
+      "new": "\t\t\t\tif true {\n"
+    },
+    {
+      "name": "admit a | in a value",
+      "file": "verifieradmission.go",
+      "old": "\tif strings.ContainsAny(resolved, \"\\x00\\n\\r|\") {\n",
+      "new": "\tif strings.ContainsAny(resolved, \"\\x00\\n\\r\") {\n"
+    },
+    {
+      "name": "take the first of an inherited duplicate",
+      "file": "verifieradmission.go",
+      "old": "\t\tcase 1:\n\t\t\tvalues[d.name] = found[0]\n",
+      "new": "\t\tcase 1, 2:\n\t\t\tvalues[d.name] = found[0]\n"
+    },
+    {
+      "name": "accept a passwd line of seven or more fields",
+      "file": "verifieradmission.go",
+      "old": "\tif len(f) != 7 {\n",
+      "new": "\tif len(f) < 7 {\n"
+    },
+    {
+      "name": "no getent output cap",
+      "file": "verifieradmission.go",
+      "old": "\tcase out.over:\n",
+      "new": "\tcase false && out.over:\n"
+    },
+    {
+      "name": "no getent timeout",
+      "file": "verifieradmission.go",
+      "old": "\tctx, cancel := context.WithTimeout(context.Background(), rowInputGetentTimeout)\n",
+      "new": "\tctx, cancel := context.WithTimeout(context.Background(), time.Hour+0*rowInputGetentTimeout)\n"
+    },
+    {
+      "name": "kind-less entry hides a refused name",
+      "file": "rowclass.go",
+      "old": "\t\t\tif why := rowInputNameRefusal(name); why != \"\" {\n\t\t\t\trefused",
+      "new": "\t\t\tif why := rowInputNameRefusal(name); false && why != \"\" {\n\t\t\t\trefused"
+    },
+    {
+      "name": "--input-root ignored silently outside an admitted run",
+      "file": "verifyrun.go",
+      "old": "\tif attestation == \"\" && *inputRoot != \"\" {\n",
+      "new": "\tif false && attestation == \"\" && *inputRoot != \"\" {\n"
     }
   ]
 }
