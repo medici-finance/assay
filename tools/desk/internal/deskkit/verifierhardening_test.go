@@ -147,6 +147,89 @@ func TestAttestCaseVariantRoot(t *testing.T) {
 	}
 }
 
+// TestAttestCaseVariantBrief: on a case-insensitive file system an absolute
+// brief path written in another letter case than the home's on-disk name names
+// the same brief, whichever spelling the root is given in: it prepares, and
+// checks under every pairing of root and brief spellings.
+// regression: #9187
+func TestAttestCaseVariantBrief(t *testing.T) {
+	for _, pair := range [][2]string{{"HOME", "HOME"}, {"Home", "HOME"}, {"HOME", "Home"}} {
+		dir := t.TempDir()
+		root := filepath.Join(dir, "Home")
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		a, err := os.Stat(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.Stat(filepath.Join(dir, "HOME")); err != nil || !os.SameFile(a, b) {
+			t.Skip("case-sensitive file system: no second spelling of the home")
+		}
+		verifierFixtureRepo(t, root, nil)
+		given, brief := filepath.Join(dir, pair[0]), filepath.Join(dir, pair[1], "brief.md")
+		if err := PrepareVerifierAttestation(given, "example-org/one", brief, "gpt-6-astra", "strong"); err != nil {
+			t.Fatalf("prepare root %s brief %s: %v", given, brief, err)
+		}
+		f := &verifierForge{actor: "example-desk[bot]"}
+		if _, err := IssueVerifierAttestation(root, f); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range []string{"Home", "HOME"} {
+			for _, b := range []string{"Home", "HOME"} {
+				brief := filepath.Join(dir, b, "brief.md")
+				if _, err := CheckVerifierAttestationWithForge(filepath.Join(dir, r), brief, f); err != nil {
+					t.Fatalf("check root %s brief %s: %v", r, brief, err)
+				}
+			}
+		}
+	}
+}
+
+// TestAttestCaseDistinctHome: on a case-sensitive file system a directory
+// whose name differs from the home's only in letter case is another
+// directory, and its spelling is never folded into the home's. A clone there
+// carrying a copy of the home's record is refused as a different worktree.
+// regression: #9187
+func TestAttestCaseDistinctHome(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Home")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(filepath.Dir(root), "HOME")
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Skip("case-insensitive file system: no second directory differing only in case")
+	}
+	verifierFixtureRepo(t, root, nil)
+	if err := PrepareVerifierAttestation(root, "example-org/one", "brief.md", "gpt-6-astra", "strong"); err != nil {
+		t.Fatal(err)
+	}
+	f := &verifierForge{actor: "example-desk[bot]"}
+	if _, err := IssueVerifierAttestation(root, f); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := verifierFixtureGitCommand("clone", "--no-hardlinks", root, other).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	if out, err := verifierFixtureGitCommand("-C", other, "checkout", "--detach").CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	if _, home, err := verifierHome(other); err != nil || filepath.Base(home) != "HOME" {
+		t.Fatalf("case-distinct directory took another spelling: %q, %v", home, err)
+	}
+	r, err := verifierLoad(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifierSave(other, r); err != nil {
+		t.Fatal(err)
+	}
+	_, err = CheckVerifierAttestationWithForge(other, "brief.md", f)
+	if err == nil || !strings.Contains(err.Error(), "belongs to a different worktree") {
+		t.Fatalf("case-distinct home: want refusal as a different worktree, got %v", err)
+	}
+}
+
 // TestVerifierSameDir: one directory under two spellings is the same; two
 // directories are not, whatever their names.
 func TestVerifierSameDir(t *testing.T) {

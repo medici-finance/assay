@@ -163,6 +163,7 @@ func stubWorkerRead(t *testing.T, r deskkit.WorkerReceipt, err error) *int {
 	return &n
 }
 
+// regression: #9174
 func TestStampOnlyBindsToTheWorkerAttestation(t *testing.T) {
 	line := "Worker-Attestation: " + allowedRepo + "#41 run=" + workerRun
 	for name, tc := range map[string]struct {
@@ -187,7 +188,7 @@ func TestStampOnlyBindsToTheWorkerAttestation(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &stub{}
-			s.install(t)
+			s.installGitHub(t)
 			t.Setenv("DESK_LOOP", "the-desk")
 			gh := installGHStamp(t)
 			gh.prBody = tc.body
@@ -205,7 +206,7 @@ func TestStampOnlyBindsToTheWorkerAttestation(t *testing.T) {
 	}
 	t.Run("branch disagrees", func(t *testing.T) {
 		s := &stub{}
-		s.install(t)
+		s.installGitHub(t)
 		gh := installGHStamp(t)
 		gh.prBody, gh.headRef = line, "feat/elsewhere"
 		stubWorkerRead(t, workerReceiptFixture("gpt-6.1-sol"), nil)
@@ -215,7 +216,7 @@ func TestStampOnlyBindsToTheWorkerAttestation(t *testing.T) {
 	})
 	t.Run("review kit refuses --attestation", func(t *testing.T) {
 		s := &stub{}
-		s.install(t)
+		s.installGitHub(t)
 		t.Setenv("DESK_LOOP", "pr-review-desk")
 		gh := installGHStamp(t)
 		if rc := run(append(onlyArgs("gpt-6.1-sol"), "--kit", "review", "--attestation", "41")); rc != deskkit.ExitRefused || gh.writes != 0 {

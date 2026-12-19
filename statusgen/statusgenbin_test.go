@@ -90,4 +90,7 @@ func removeSharedStatusgenBinaries() {
 			_ = os.RemoveAll(b.dir)
 		}
 	}
+	if skewBaseline.dir != "" {
+		_ = os.RemoveAll(skewBaseline.dir)
+	}
 }

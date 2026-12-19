@@ -118,12 +118,20 @@ func unterminatedCommentIn(verify, evidence string) string {
 // on the rendered page. It refuses such a section (refusal != "", no findings)
 // and otherwise audits the applicable original rows, with any authenticated
 // author-added dispositions reported separately. TestWitnessCallerAllowList
-// pins that those verbs reach checkWitnesses only through here.
+// pins that those verbs reach checkWitnesses only through here. A protected
+// table is audited on the latest strict PASS run; `verifyrun --check` alone
+// uses the runSelection method below to read the latest run of any verdict.
 func closureWitnesses(verify, evidence string, paths ...string) (findings []checkFinding, refusal string) {
+	return selectPassRun.closureWitnesses(verify, evidence, paths...)
+}
+
+// closureWitnesses is the witness audit with the protected run sel names. It
+// carries the unterminated-opener refusal and the one checkWitnesses call.
+func (sel runSelection) closureWitnesses(verify, evidence string, paths ...string) (findings []checkFinding, refusal string) {
 	if what := unterminatedCommentIn(verify, evidence); what != "" {
 		return nil, what
 	}
-	plan, refusal := protectedAcceptance(verify, evidence, paths...)
+	plan, refusal := sel.protectedAcceptance(verify, evidence, "", paths...)
 	if refusal != "" {
 		return nil, refusal
 	}

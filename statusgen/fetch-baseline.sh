@@ -25,6 +25,9 @@ set -euo pipefail
 readonly repo="medici-finance/assay"
 readonly tag="v1.0.52"
 # The commit v1.0.52 points at (git ls-remote ... 'refs/tags/v1.0.52^{}').
+# The witness skew tests read this line to build the baseline when SG_OLD_BIN
+# is unset; on a re-pin, copy that commit's statusgen go.mod requirements and
+# go.sum into testdata/skewbaseline (TestSkewBaselineModSet checks them).
 readonly tag_commit="2718fc978b7454f0f2aa422e1236fb6ad543e0d2"
 
 export_bin() {
