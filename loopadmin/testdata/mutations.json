@@ -2016,6 +2016,48 @@
     "new": "cand := o"
   },
   {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06: drop the invocation identity from the mapped task",
+    "file": "adapters/axcompat/task.go",
+    "old": "\t\t{EnvInvocation, id.Invocation.ID},\n",
+    "new": ""
+  },
+  {
+    "test": "TestAXCompatibilityResumeAndTrustGaps",
+    "why": "agent-execution/06: classify task-visible credentials as a qualified custody boundary",
+    "file": "adapters/axcompat/evidence.go",
+    "old": "case BoundaryNone, BoundaryBrokered:",
+    "new": "case BoundaryNone, BoundaryBrokered, BoundaryTaskVisible:"
+  },
+  {
+    "test": "TestAXCompatibilityEvidenceBindings",
+    "why": "agent-execution/06: ignore a source hash mismatch while keeping a positive classification",
+    "file": "adapters/axcompat/evidence.go",
+    "old": "if digest(b) != x.ExcerptSHA256 {",
+    "new": "if false && digest(b) != x.ExcerptSHA256 {"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06 review: classify a bare Unavailable reply as a partial launch without a readback",
+    "file": "adapters/axcompat/observe.go",
+    "old": "\tcase \"InvalidArgument\":\n\t\treturn LaunchRefused\n\t}\n",
+    "new": "\tcase \"InvalidArgument\":\n\t\treturn LaunchRefused\n\tcase \"Unavailable\":\n\t\treturn LaunchPartial\n\t}\n"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06 review: accept a ready receipt with no environment image and emit an unpinned image",
+    "file": "adapters/axcompat/task.go",
+    "old": "\tif blank(in.Receipt.Inputs.Environment.Image) {\n",
+    "new": "\tif false && blank(in.Receipt.Inputs.Environment.Image) {\n"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06 review: skip the credential scan of the mapped image reference",
+    "file": "adapters/axcompat/task.go",
+    "old": "\tif runner.LooksLikeCredential(image) {\n",
+    "new": "\tif false && runner.LooksLikeCredential(image) {\n"
+  },
+  {
     "test": "TestHarnessRefinementProtectedBundle",
     "why": "agent-execution/07 Verify 1: Compose lets a candidate overwrite a protected policy artifact once the boundary is bypassed",
     "file": "experiments/harnessrefinement/bundle.go",
