@@ -1972,5 +1972,47 @@
     "file": "experiments/ahp/fallback.go",
     "old": "return AfterAHPWrite(send())",
     "new": "o := send()\n\tif o == Unknown {\n\t\to = send()\n\t}\n\treturn AfterAHPWrite(o)"
+  },
+  {
+    "test": "TestHarnessRefinementProtectedBundle",
+    "why": "agent-execution/07 Verify 1: Compose lets a candidate overwrite a protected policy artifact once the boundary is bypassed",
+    "file": "experiments/harnessrefinement/bundle.go",
+    "old": "\t\t\tif protectedClass[out.Artifacts[idx].Class] {",
+    "new": "\t\t\tif false {"
+  },
+  {
+    "test": "TestHarnessRefinementProtectedBundle",
+    "why": "agent-execution/07 Verify 1: the boundary trusts the class a proposal claims instead of the protected artifact it targets",
+    "file": "experiments/harnessrefinement/bundle.go",
+    "old": "ok && protectedClass[cur.Class]",
+    "new": "ok && cur.Class == \"\""
+  },
+  {
+    "test": "TestHarnessRefinementHeldoutAndContamination",
+    "why": "agent-execution/07 Verify 2: the executor may read the evaluator's held-out expected results",
+    "file": "experiments/harnessrefinement/executor.go",
+    "old": "\tif !e.declared(p) {",
+    "new": "\tif false {"
+  },
+  {
+    "test": "TestHarnessRefinementHeldoutAndContamination",
+    "why": "agent-execution/07 Verify 2: observed oracle leakage no longer invalidates the trial",
+    "file": "experiments/harnessrefinement/trial.go",
+    "old": "res.Valid = len(res.Invalid) == 0",
+    "new": "res.Valid = true"
+  },
+  {
+    "test": "TestHarnessRefinementCostAndEvidence",
+    "why": "agent-execution/07 Verify 3: probe and reflection cost omitted from the refinement arm of the comparison",
+    "file": "experiments/harnessrefinement/cost.go",
+    "old": "refinementStages = []string{StageProposal, StageProbe, StageComposition, StageReflection, StageFailed, StageReview}",
+    "new": "refinementStages = []string{StageProposal, StageComposition, StageFailed, StageReview}"
+  },
+  {
+    "test": "TestHarnessRefinementCostAndEvidence",
+    "why": "agent-execution/07 Verify 3: an unknown figure is summed as zero",
+    "file": "experiments/harnessrefinement/cost.go",
+    "old": "\tif !f.known || !g.known {",
+    "new": "\tif false {"
   }
 ]
