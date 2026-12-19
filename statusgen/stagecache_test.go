@@ -161,9 +161,7 @@ func stageCacheStage(t *testing.T, script string, f stageCacheFixture) (int, str
 	}
 	if f.dirs != nil {
 		if raw, err := os.ReadFile(dirsFile); err == nil {
-			for _, d := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
-				*f.dirs = append(*f.dirs, d)
-			}
+			*f.dirs = append(*f.dirs, strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")...)
 		}
 	}
 	var env map[string]string
