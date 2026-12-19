@@ -111,7 +111,7 @@ func TestTransitionContext(t *testing.T) {
 			if !want {
 				transitionClient = func() *ghClient { t.Fatal("invalid context reached approval lookup"); return nil }
 			}
-			effective, revisions, why := acceptanceTransition(f.path, amended, f.history, f.descriptor, f.delivery, f.base, f.base, baseline, delivered, false, read)
+			effective, revisions, why := acceptanceTransition(f.path, amended, f.history, f.descriptor, f.delivery, f.base, f.base, baseline, delivered, noRunAudit, read)
 			if (why == "") != want {
 				t.Fatalf("accepted=%v want=%v: %s", why == "", want, why)
 			}
