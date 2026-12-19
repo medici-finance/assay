@@ -32,6 +32,8 @@ type stageCacheFixture struct {
 	files   map[string]string // clone files; non-nil hands `go mod edit` to the real go
 	links   map[string]string // clone symlinks, name -> target
 	environ []string          // extra caller environment
+	realGo  bool              // `go mod download` runs the real go with GOPROXY=off
+	dirs    *[]string         // when set, receives each directory the download ran in
 }
 
 // stageCacheRun stages one fixture clone whose single go.mod requires dep and
@@ -90,6 +92,17 @@ func stageCacheStage(t *testing.T, script string, f stageCacheFixture) (int, str
 		// the caller's HOME keeps the real go's own state out of the fixture
 		edit = "HOME=" + shq(t, os.Getenv("HOME")) + " exec " + shq(t, real) + " \"$@\""
 	}
+	download := "exit 0"
+	if f.realGo {
+		real, err := exec.LookPath("go")
+		if err != nil {
+			t.Skip("SKIP (could-not-check, not a pass): no go on this host")
+		}
+		// GOPROXY=off: nothing leaves the host; a private path still meets GOVCS
+		// first. The caller's HOME keeps the real go's own state out of the fixture.
+		download = "HOME=" + shq(t, os.Getenv("HOME")) + " GOPROXY=off exec " + shq(t, real) + " \"$@\""
+	}
+	dirsFile := filepath.Join(root, "download.dirs")
 	for name, body := range files {
 		path := filepath.Join(root, "cache", "clone", filepath.FromSlash(name))
 		if strings.HasPrefix(name, "../") {
@@ -115,7 +128,7 @@ func stageCacheStage(t *testing.T, script string, f stageCacheFixture) (int, str
 		"go": "#!/bin/bash\n" +
 			"case \"$1 $2\" in\n" +
 			"  'mod edit') " + edit + " ;;\n" +
-			"  'mod download') printf 'GOPRIVATE=%s\\nGOENV=%s\\nGOWORK=%s\\n' \"${GOPRIVATE-}\" \"${GOENV-}\" \"${GOWORK-}\" > " + shq(t, reached) + "; exit 0 ;;\n" +
+			"  'mod download') printf 'GOPRIVATE=%s\\nGOENV=%s\\nGOWORK=%s\\n' \"${GOPRIVATE-}\" \"${GOENV-}\" \"${GOWORK-}\" > " + shq(t, reached) + "; pwd -P >> " + shq(t, dirsFile) + "; " + download + " ;;\n" +
 			"esac\n" +
 			"exit 99\n",
 	}
@@ -145,6 +158,11 @@ func stageCacheStage(t *testing.T, script string, f stageCacheFixture) (int, str
 		code = ee.ExitCode()
 	} else if err != nil {
 		t.Fatalf("start %s: %v", script, err)
+	}
+	if f.dirs != nil {
+		if raw, err := os.ReadFile(dirsFile); err == nil {
+			*f.dirs = append(*f.dirs, strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")...)
+		}
 	}
 	var env map[string]string
 	if raw, err := os.ReadFile(reached); err == nil {
@@ -416,5 +434,94 @@ func TestStageCacheRefusals(t *testing.T) {
 		if len(bad) != 1 || !strings.HasPrefix(bad[0], m.want+": ") {
 			t.Errorf("%s mutant: failures %q, want exactly that case", m.want, bad)
 		}
+	}
+}
+
+// The in-clone fixture: tools/desk and an in-clone vanity module are
+// downloadable; statusgen reaches tools/desk through a directory replacement;
+// deskd requires tools/desk by version with no replacement, as on main; outer
+// reaches it only through its directory replacement of deskd; uses requires
+// the in-clone vanity module by version.
+var stageCacheInClone = map[string]string{
+	"tools/desk/go.mod": "module github.com/medici-finance/assay/tools/desk\n\ngo 1.16\n",
+	"statusgen/go.mod": "module github.com/medici-finance/assay/statusgen\n\ngo 1.16\n\n" +
+		"require github.com/medici-finance/assay/tools/desk v0.0.0-00010101000000-000000000000\n\n" +
+		"replace github.com/medici-finance/assay/tools/desk => ../tools/desk\n",
+	"deskd/go.mod": "module github.com/medici-finance/assay/deskd\n\ngo 1.16\n\n" +
+		"require github.com/medici-finance/assay/tools/desk v0.0.0-20260908135545-8217692d48e4\n",
+	"outer/go.mod": "module github.com/medici-finance/assay/outer\n\ngo 1.16\n\n" +
+		"require github.com/medici-finance/assay/deskd v0.0.0-00010101000000-000000000000\n\n" +
+		"replace github.com/medici-finance/assay/deskd => ../deskd\n",
+	"lib/go.mod":  "module example.com/inclone/lib\n\ngo 1.16\n",
+	"uses/go.mod": "module example.com/inclone/uses\n\ngo 1.16\n\nrequire example.com/inclone/lib v1.0.0\n",
+}
+
+// stageCacheInCloneProblems stages the in-clone fixture with script and the
+// real go (offline) and returns one line per wrong decision.
+func stageCacheInCloneProblems(t *testing.T, script string) []string {
+	t.Helper()
+	var dirs []string
+	code, out, _ := stageCacheStage(t, script, stageCacheFixture{files: stageCacheInClone, realGo: true, dirs: &dirs})
+	var bad []string
+	if code != 0 || !strings.Contains(out, "stage-done "+stageSourceSHA) {
+		bad = append(bad, "staged: exit "+strconv.Itoa(code)+" "+strconv.Quote(out))
+	}
+	for _, skip := range []string{
+		"stage-skip deskd: requires github.com/medici-finance/assay/tools/desk by version",
+		"stage-skip outer: requires github.com/medici-finance/assay/tools/desk by version",
+		"stage-skip uses: requires example.com/inclone/lib by version",
+	} {
+		if !strings.Contains(out, skip) {
+			bad = append(bad, "no line "+strconv.Quote(skip))
+		}
+	}
+	got := map[string]bool{}
+	for _, d := range dirs {
+		_, rel, _ := strings.Cut(d, "/cache/clone/")
+		got[rel] = true
+	}
+	for _, d := range []string{"tools/desk", "statusgen", "lib"} {
+		if !got[d] {
+			bad = append(bad, "not downloaded: "+d)
+		}
+	}
+	for _, d := range []string{"deskd", "outer", "uses"} {
+		if got[d] {
+			bad = append(bad, "downloaded: "+d)
+		}
+	}
+	return bad
+}
+
+// regression: F-k8s-stage-govcs
+// TestStageCacheInCloneByVersion: a module that reaches a module declared in
+// the clone by version alone (deskd's tools/desk requirement) is skipped and
+// named, never downloaded, so GOVCS=*:off no longer fails the whole stage; a
+// directory-replaced in-clone module is still downloaded.
+func TestStageCacheInCloneByVersion(t *testing.T) {
+	requireStageCacheHost(t)
+	if bad := stageCacheInCloneProblems(t, stageCacheEntrypoint); len(bad) != 0 {
+		t.Fatalf("stage-cache.sh staged the in-clone fixture wrongly:\n%s", strings.Join(bad, "\n"))
+	}
+	raw, err := os.ReadFile(stageCacheEntrypoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const anchor = `  if [ -n "$why" ]; then`
+	if n := strings.Count(string(raw), anchor); n != 1 {
+		t.Fatalf("mutation anchor found %d times, want 1", n)
+	}
+	script := filepath.Join(t.TempDir(), "stage-cache.sh")
+	putFile(t, script, strings.Replace(string(raw), anchor, "  if false; then", 1))
+	if bad := stageCacheInCloneProblems(t, script); len(bad) == 0 {
+		t.Errorf("a stager that downloads every module staged the in-clone fixture cleanly")
+	}
+	// every module skipped: nothing to provision is could-not-check
+	code, out, env := stageCacheStage(t, stageCacheEntrypoint, stageCacheFixture{files: map[string]string{
+		"a/go.mod": "module example.com/inclone/a\n\ngo 1.16\n\nrequire example.com/inclone/b v1.0.0\n",
+		"b/go.mod": "module example.com/inclone/b\n\ngo 1.16\n\nrequire example.com/inclone/a v1.0.0\n",
+	}, realGo: true})
+	if code != 3 || env != nil || !strings.Contains(out, "no module of this clone can be provisioned") {
+		t.Errorf("all modules skipped: exit %d download %v output %q, want could-not-check", code, env != nil, out)
 	}
 }
