@@ -41,6 +41,20 @@ func (r *TermRing) ReadFrom(cursor uint64) (out []byte, start uint64, reset bool
 	return append([]byte(nil), r.buf[cursor-r.base:]...), cursor, false
 }
 
+// CursorAt is the byte cursor a terminal viewer holds when it disconnects at
+// serverSeq seq: the bytes of every terminal action published up to and
+// including seq. It pairs each terminal recovery with the AHP viewer that
+// disconnected at the same point.
+func CursorAt(f *Fixture, seq uint64) uint64 {
+	var n uint64
+	for _, a := range f.Actions {
+		if a.Type == "terminal/data" && a.Seq <= seq {
+			n += uint64(len(a.Data))
+		}
+	}
+	return n
+}
+
 // TermViewer is the baseline read-only viewer: bytes and a cursor, nothing
 // else. It can show that a desk is waiting only if the agent printed so.
 type TermViewer struct {

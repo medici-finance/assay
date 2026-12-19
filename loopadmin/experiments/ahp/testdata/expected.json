@@ -23,11 +23,20 @@
       "calls": {"call-6": "running", "call-7": "pending-confirmation"}
     }
   },
+  "telemetry": {
+    "dropIndex": 1,
+    "deliveredAll": 2,
+    "deliveredAfterDrop": 1
+  },
   "terminal": {
+    "note": "Terminal output is 16 bytes at seq 3, 31 at seq 7 and 39 at seq 11; each cursor is the output a viewer held when it disconnected at disconnectSeq.",
     "ringBytes": 32,
     "totalBytes": 39,
     "windowStart": 16,
-    "fromCursor16": {"resyncs": 0, "bytes": 23},
-    "fromCursor0": {"resyncs": 1, "bytes": 23}
+    "recoveries": [
+      {"name": "A", "disconnectSeq": 7, "cursor": 31, "resyncs": 0, "bytes": 8},
+      {"name": "B", "disconnectSeq": 3, "cursor": 16, "resyncs": 0, "bytes": 23},
+      {"name": "C", "disconnectSeq": 2, "cursor": 0, "resyncs": 1, "bytes": 23}
+    ]
   }
 }

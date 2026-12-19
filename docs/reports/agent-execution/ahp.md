@@ -2,7 +2,7 @@
 
 Decision: **retain the deskd terminal baseline and defer an AHP trial.**
 
-AHP removes no existing deskd code, and it avoids no planned work, because no brief plans the one surface it would serve. The experiment does show one new operator capability: a viewer can name the pending tool call from structured state, which the terminal path cannot do from bytes. That capability keeps controls equal to today's only if deskd adds three things AHP 1.1.0 does not supply: a binding to the desk's incarnation, revocation of reads, and an honest history label. All of it was shown on a synthetic fixture, never against a real host. A trial needs the evidence listed under [What a trial would need](#what-a-trial-would-need). Adoption needs a separately reviewed migration brief.
+AHP removes no existing deskd code, and it avoids no planned work, because no brief plans the one surface it would serve. The experiment does show one new operator capability: a viewer can name the pending tool call from structured state, which the terminal path cannot do from bytes. That capability keeps controls equal to today's only if deskd adds three things AHP 1.1.0 does not supply: a binding to the desk's incarnation, a read-only grant (authority to observe without authority to answer, held per operator behind deskd's one bridge connection), and an honest history label. AHP does supply connection-level read revocation: an empty token revokes, and later reads return `-32009`. All of it was shown on a synthetic fixture, never against a real host. A trial needs the evidence listed under [What a trial would need](#what-a-trial-would-need). Adoption needs a separately reviewed migration brief.
 
 ## Architecture pickup: continue
 
@@ -41,14 +41,14 @@ These are the protocol facts the comparison depends on:
 
 ### One terminal observation, source to consumer (present today)
 
-1. **Process.** `terminal.NewRegistry` and `terminal.NewSupervisor` are wired in `deskd/cmd/deskd/main.go` (lines 276 and 671). The Supervisor is the only caller of `Registry.Attach` (`registry.go`). It attaches a target that `CapabilityFor` classifies: `host-pty` for local desks, `docker-exec` for containers, `unsupported` on Windows, and `could-not-check` for pods.
+1. **Process.** `terminal.NewRegistry` and `terminal.NewSupervisor` are wired in `deskd/cmd/deskd/main.go` (lines 276 and 671). The Supervisor attaches through `Registry.attachHandle` (`registry.go`, called at `supervisor.go:386`); `Registry.Attach` has no non-test caller. It attaches a target that `CapabilityFor` classifies: `host-pty` for local desks, `docker-exec` for containers, `unsupported` on Windows, and `could-not-check` for pods.
 2. **Buffer.** Output enters the handle's ring (`ring.go`). The ring is memory only, holds 1 MiB and 10,000 lines by default, evicts whole lines, and is addressed by a cumulative byte cursor.
 3. **Wake.** A `Follower` (`follow.go`) is a coalesced wake. It reads the ring by cursor, so live delivery and replay share one path, and it holds no session reference, so it cannot write.
 4. **Route.** `handleV1TerminalStream` (`serve/v1_terminal.go`) serves `GET /v1/desks/{id}/terminal/stream`.
    - Gates, in order: 503 when not wired, then 403 from `deskAuthorized`/`cellAuthorized` (checked per cell, before the desk lookup), then 404, then 500.
    - Events: `terminal.output`, `terminal.state` and `resync` (`contract/events.go`).
    - The SSE event id is the byte cursor, and `Last-Event-ID` resumes from it. An unhonourable cursor gets one `resync` event and then the whole window.
-5. **Client.** `contract.Client.TerminalStream` (`deskd/internal/contract/client.go:120`) opens the stream.
+5. **Client.** `contract.Client.TerminalStream` (`deskd/internal/contract/client.go:129`) opens the stream.
 6. **Consumer.** Cockpit has only generated types (`deskd/cockpit/src/client/v1.d.ts`) and no terminal view in `src`. Cockpit's move onto the public API is cell-api/04, still `todo`.
 7. **Deployment evidence.** Could-not-check. No cluster or deployed instance was contacted, and cell-api/05–07, the packaging, operator and handover briefs, are all `todo`.
 
@@ -94,28 +94,33 @@ The results below come from `GOPROXY=off go -C loopadmin test -count=1 -v ./expe
 | Viewer A attached before seq 1, live to 12 | pending `[call-7]`, `inputNeeded [call-7]`, complete history | screen bytes only; no call id |
 | Viewer B attached at seq 5 | the same state and pending call; gap `{1–5}`, complete=false | n/a |
 | Duplicate delivery of seq 9 | ignored (`dups=1`), state unchanged | n/a (the cursor makes replays idempotent) |
-| A disconnects at 7; buffer 8; host reaches 12 | replay, 522 JSON bytes, complete=true | from cursor 16: no resync, 23 raw bytes |
-| B disconnects at 3; buffer 3; host reaches 12 | host sends a snapshot with no gap marker; the viewer records gap `{4–12}`, complete=false; 338 JSON bytes | from cursor 0 with a 32 B ring: one resync, 23 bytes (whole window) |
+| A disconnects at 7; buffer 8; host reaches 12 | replay, 522 JSON bytes, complete=true | disconnected at seq 7, so cursor 31 with a 32 B ring: no resync, 8 raw bytes |
+| B disconnects at 3; buffer 3; host reaches 12 | host sends a snapshot with no gap marker; the viewer records gap `{4–12}`, complete=false; 338 JSON bytes | disconnected at seq 3, so cursor 16, which is exactly the window start: no resync, 23 raw bytes, nothing lost |
+| Independent terminal case: disconnected at seq 2, before any output (no AHP pair) | n/a | cursor 0, older than the window: one `resync`, 23 bytes (the whole window); the first 16 bytes are lost and the loss is signalled |
 | A and B after recovery | identical state, the one pending call `call-7` | n/a |
-| Telemetry dropped | undetectable (no `serverSeq`, no replay); always reported as best effort | n/a |
+| Telemetry dropped: two viewers with complete action history; the second batch is dropped on the way to one of them | the drop leaves no trace: the action observation and state are identical to the viewer that got both batches, no gap appears, and neither viewer claims complete telemetry (received 2 and 1) | n/a |
 | Desk replaced under the same URI, `call-7` pending again | the viewer sees the new incarnation, discards old state and re-snapshots (seq 4, complete=false). The bound gate refuses the stale answer: **0 writes**. The naive URI+call gate is fooled: 1 write (negative control). | the deskd send path binds to the handle epoch (`send.go`) |
 | Authority revoked between view and answer | the gate refuses: **0 writes** | deskd re-checks authority after the wait (`ErrRevoked`) |
-| Read access revoked | poll, reconnect and subscribe each return `-32009`; the disclosure count does not grow; rendered state is dropped | per-cell 403 before the desk lookup |
+| Read access revoked | AHP's own connection-level refusal: poll, reconnect and subscribe each return `-32009`; the disclosure count does not grow; rendered state is dropped. Revoking one operator behind deskd's shared bridge connection is deskd's job, because AHP sees only the connection. | per-cell 403 before the desk lookup |
 | Unsupported version (host 2.0.0, client 1.1.0) | `-32005`; no conversation | the deskd terminal stays available |
 | Host with no terminal channel | conversation shown; no terminal bytes leak in from chat | the deskd terminal stays available |
 | Desk with no PTY backend (`unsupported`) | conversation shown; terminal **absent**, never synthesized | absent |
 | Pod (`could-not-check`), AHP off | none | absent, with the reason |
 | Write outcome unknown over AHP | reported; exactly one write, **never retried** on AHP or terminal | `ErrOutcomeUnknown` is never retried |
 
-The byte figures are for this fixture only: JSON envelope bytes for AHP and raw bytes for the terminal. They show the shape of the difference, not a rate. AHP's replay carries every structured action, terminal content included. The terminal arm carries only bytes, and it signals the loss of the evicted range explicitly with `resync`. AHP signals nothing; the viewer has to infer the gap itself.
+The byte figures are for this fixture only: JSON envelope bytes for AHP and raw bytes for the terminal. They show the shape of the difference, not a rate. Each terminal cursor is derived from the disconnect point of the AHP viewer beside it (`CursorAt`). AHP's replay carries every structured action, terminal content included. The terminal arm carries only bytes. At B's disconnect point, the terminal arm loses nothing while AHP falls back to a snapshot and loses the history of seq 4–12. The two buffer sizes, 3 actions and 32 bytes, are independent test choices, so this shows that the outcomes differ, not that one buffer is larger. When the terminal arm does lose a range, as in the independent seq-2 case, it says so with `resync`. AHP signals nothing, so the viewer has to infer the gap itself. The correction strengthens the baseline and leaves the decision unchanged.
 
-**Negative controls.** Ten mutation entries are in `loopadmin/testdata/mutations.json`, and all ten are killed: `GOWORK=off go run ./mutate -map testdata/mutations.json -test <Name>` for `TestViewerRecovery`, `TestSessionBinding` and `TestFallback`. Each mutation removes one guard:
+**Negative controls.** Sixteen mutation entries are in `loopadmin/testdata/mutations.json`, and all sixteen are killed: `GOWORK=off go run ./mutate -map testdata/mutations.json -test <Name>` for `TestViewerRecovery`, `TestSessionBinding` and `TestFallback`. Each mutation removes one guard:
 
 - the snapshot gap, and duplicate suppression;
+- the terminal cursor taken from the disconnect point;
+- the telemetry-never-complete rule, and recording delivered telemetry;
 - the incarnation check, read revocation, and the viewer's incarnation reset;
+- a confirmation that neither publishes unpublished actions nor leaves a `serverSeq` gap;
 - the judge's complete-history and stale-identity checks;
 - the real-PTY requirement;
 - terminal survival when the version is unsupported;
+- version negotiation that never picks a version newer than the host supports;
 - the no-retry rule.
 
 `TestSessionBinding` also keeps the naive gate as a standing negative control.

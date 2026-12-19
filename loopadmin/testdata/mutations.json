@@ -1974,6 +1974,48 @@
     "new": "o := send()\n\tif o == Unknown {\n\t\to = send()\n\t}\n\treturn AfterAHPWrite(o)"
   },
   {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: the terminal cursor is fixed instead of taken from the viewer's disconnect point",
+    "file": "experiments/ahp/terminal.go",
+    "old": "a.Type == \"terminal/data\" && a.Seq <= seq",
+    "new": "a.Type == \"terminal/data\" && a.Seq <= 0"
+  },
+  {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: complete action history is reported as complete telemetry after a dropped batch",
+    "file": "experiments/ahp/viewer.go",
+    "old": "o.TelemetryComplete = false",
+    "new": "o.TelemetryComplete = o.Complete"
+  },
+  {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: delivered telemetry batches are not recorded, so a drop cannot be shown",
+    "file": "experiments/ahp/viewer.go",
+    "old": "v.Telemetry = append(v.Telemetry, batches...)",
+    "new": "v.Telemetry = nil"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: a confirmation publishes the fixture's unpublished actions with it",
+    "file": "experiments/ahp/host.go",
+    "old": "\th.head++",
+    "new": "\th.head = len(h.log)"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: a confirmation leaves a serverSeq gap",
+    "file": "experiments/ahp/host.go",
+    "old": "h.log[i].Seq = uint64(i + 1)",
+    "new": "_ = i"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: version negotiation returns the offered version when the host supports only an older one",
+    "file": "experiments/ahp/host.go",
+    "old": "cand := lower(o, s)",
+    "new": "cand := o"
+  },
+  {
     "test": "TestHarnessRefinementProtectedBundle",
     "why": "agent-execution/07 Verify 1: Compose lets a candidate overwrite a protected policy artifact once the boundary is bypassed",
     "file": "experiments/harnessrefinement/bundle.go",

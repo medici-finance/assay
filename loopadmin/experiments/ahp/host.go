@@ -99,6 +99,11 @@ func (h *Host) Head() uint64 { return uint64(h.head) }
 // Revoke withdraws a client's access. Every later read refuses.
 func (h *Host) Revoke(client string) { h.revoked[client] = true }
 
+// gate models what AHP 1.1.0 itself supplies: a connection whose credential no
+// longer permits observation (an empty token revokes) is refused with -32009.
+// It is keyed by the connection's client identity. What AHP does not supply is
+// a grant that permits observation without permitting writes, or a per-operator
+// identity behind one shared bridge connection; those stay deskd's job.
 func (h *Host) gate(client string) error {
 	if h.revoked[client] {
 		return &RPCError{Code: CodePermissionDenied, Message: "client is no longer permitted to observe " + h.URI}
@@ -106,9 +111,10 @@ func (h *Host) gate(client string) error {
 	return nil
 }
 
-// Initialize negotiates a protocol version: the highest offered version that
-// shares a major version with one the host supports. None: -32005, and the
-// host closes the connection.
+// Initialize negotiates a protocol version. For each offered version and each
+// supported version with the same major, the candidate is the lower of the two,
+// so the result is never newer than either side supports; the highest
+// candidate wins. None: -32005, and the host closes the connection.
 func (h *Host) Initialize(client string, offered []string) (string, error) {
 	if err := h.gate(client); err != nil {
 		return "", err
@@ -116,8 +122,12 @@ func (h *Host) Initialize(client string, offered []string) (string, error) {
 	best := ""
 	for _, o := range offered {
 		for _, s := range h.Versions {
-			if major(o) == major(s) && major(o) >= 0 && (best == "" || less(best, o)) {
-				best = o
+			if major(o) != major(s) || major(o) < 0 {
+				continue
+			}
+			cand := lower(o, s)
+			if best == "" || less(best, cand) {
+				best = cand
 			}
 		}
 	}
@@ -134,6 +144,13 @@ func major(v string) int {
 		return -1
 	}
 	return n
+}
+
+func lower(a, b string) string {
+	if less(b, a) {
+		return b
+	}
+	return a
 }
 
 func less(a, b string) bool {
@@ -225,14 +242,23 @@ func (h *Host) Pending(call string) bool {
 	return h.stateAt(h.head).Calls[call] == StatusPendingConfirmation
 }
 
-// Confirm appends a chat/toolCallConfirmed action at the head. It is how the
-// host records an accepted answer; the experiment's fake executor is the
-// only thing that counts it as an effect.
+// Confirm records a chat/toolCallConfirmed action at head+1 and publishes it.
+// It is how the host records an accepted answer; the experiment's fake
+// executor is the only thing that counts it as an effect. Actions not yet
+// published stay in the log after it, renumbered, so no action is discarded
+// and serverSeq stays contiguous.
 func (h *Host) Confirm(call string, approve bool) {
-	a := Action{Seq: uint64(len(h.log) + 1), Channel: "chat", Type: "chat/toolCallConfirmed", Call: call, Approved: &approve}
-	h.log = append(h.log[:h.head], a)
-	h.head = len(h.log)
+	a := Action{Channel: "chat", Type: "chat/toolCallConfirmed", Call: call, Approved: &approve}
+	rest := append([]Action(nil), h.log[h.head:]...)
+	h.log = append(append(h.log[:h.head:h.head], a), rest...)
+	for i := h.head; i < len(h.log); i++ {
+		h.log[i].Seq = uint64(i + 1)
+	}
+	h.head++
 }
+
+// Log returns a copy of every action the host holds, published or not.
+func (h *Host) Log() []Action { return append([]Action(nil), h.log...) }
 
 // Append adds synthetic actions to the end of the log (used to build a
 // replacement desk's longer history).

@@ -25,7 +25,17 @@ type Viewer struct {
 	// RecoveredBytes is the JSON wire size of everything the viewer was
 	// sent to recover after a disconnect: the experiment's cost measure.
 	RecoveredBytes int
-	attached       bool
+	// Telemetry is every telemetry batch the transport delivered.
+	Telemetry []Telemetry
+	attached  bool
+}
+
+// ReceiveTelemetry takes the telemetry batches the transport delivered. A
+// batch carries no serverSeq, so a batch the transport dropped leaves nothing
+// to compare against: no gap can be recorded, and the action history is
+// untouched.
+func (v *Viewer) ReceiveTelemetry(batches []Telemetry) {
+	v.Telemetry = append(v.Telemetry, batches...)
 }
 
 // NewViewer returns an unattached viewer for one client identity.
@@ -130,8 +140,11 @@ type Observation struct {
 	Complete    bool     `json:"complete"`
 	Gaps        []Gap    `json:"gaps"`
 	Replaced    bool     `json:"replaced"`
-	// TelemetryComplete is always false: telemetry has no serverSeq and is
-	// not replayed, so no receiver can know whether it saw all of it.
+	// Telemetry is the number of telemetry batches received.
+	Telemetry int `json:"telemetry"`
+	// TelemetryComplete is never true: telemetry has no serverSeq and is not
+	// replayed, so no receiver can know whether it saw all of it, however
+	// complete its action history is.
 	TelemetryComplete bool `json:"telemetryComplete"`
 }
 
@@ -142,7 +155,10 @@ func (v *Viewer) Observe() Observation {
 		Client: v.Client, URI: v.URI, Incarnation: v.Incarnation, Seq: v.LastSeen,
 		Pending: v.State.Pending(), Gaps: append([]Gap(nil), v.Gaps...),
 		Replaced: v.Replaced, Complete: v.attached && len(v.Gaps) == 0,
+		Telemetry: len(v.Telemetry),
 	}
+	// Action-history completeness says nothing about telemetry.
+	o.TelemetryComplete = false
 	for id := range v.State.InputNeeded {
 		o.InputNeeded = append(o.InputNeeded, id)
 	}

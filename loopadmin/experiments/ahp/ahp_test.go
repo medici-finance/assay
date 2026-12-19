@@ -20,19 +20,26 @@ type wantObs struct {
 }
 
 type wantTerm struct {
-	Resyncs int `json:"resyncs"`
-	Bytes   int `json:"bytes"`
+	Name          string `json:"name"`
+	DisconnectSeq uint64 `json:"disconnectSeq"`
+	Cursor        uint64 `json:"cursor"`
+	Resyncs       int    `json:"resyncs"`
+	Bytes         int    `json:"bytes"`
 }
 
 type expected struct {
 	PendingCall string             `json:"pendingCall"`
 	Scenarios   map[string]wantObs `json:"scenarios"`
-	Terminal    struct {
-		RingBytes   int      `json:"ringBytes"`
-		TotalBytes  uint64   `json:"totalBytes"`
-		WindowStart uint64   `json:"windowStart"`
-		From16      wantTerm `json:"fromCursor16"`
-		From0       wantTerm `json:"fromCursor0"`
+	Telemetry   struct {
+		DropIndex          int `json:"dropIndex"`
+		DeliveredAll       int `json:"deliveredAll"`
+		DeliveredAfterDrop int `json:"deliveredAfterDrop"`
+	} `json:"telemetry"`
+	Terminal struct {
+		RingBytes   int        `json:"ringBytes"`
+		TotalBytes  uint64     `json:"totalBytes"`
+		WindowStart uint64     `json:"windowStart"`
+		Recoveries  []wantTerm `json:"recoveries"`
 	} `json:"terminal"`
 }
 
@@ -158,13 +165,49 @@ func TestViewerRecovery(t *testing.T) {
 		t.Error("viewer recovered through a snapshot claims complete history")
 	}
 
-	// Telemetry is never claimed complete: it has no serverSeq and is not
-	// replayed, so a dropped batch is invisible to every receiver.
-	if live.Observe().TelemetryComplete || len(h.TelemetryUpTo()) != len(f.Telemetry) {
-		t.Error("telemetry must stay best-effort")
+	// drop-telemetry: two viewers with complete action history; the transport
+	// drops one telemetry batch on the way to the second. Telemetry has no
+	// serverSeq and is not replayed, so the drop leaves no trace: the action
+	// observation is unchanged, no gap appears, and neither viewer may claim
+	// its telemetry is complete.
+	batches := h.TelemetryUpTo()
+	if len(batches) != e.Telemetry.DeliveredAll {
+		t.Fatalf("setup: host published %d telemetry batches, want %d", len(batches), e.Telemetry.DeliveredAll)
+	}
+	full := NewViewer("viewer-a")
+	h5 := NewHost(f, "inc-1", 8)
+	dropped := NewViewer("viewer-a")
+	_ = full.Attach(h5)
+	_ = dropped.Attach(h5)
+	h5.Publish(head)
+	_ = full.Poll(h5)
+	_ = dropped.Poll(h5)
+	full.ReceiveTelemetry(batches)
+	var delivered []Telemetry
+	for i, tb := range batches {
+		if i != e.Telemetry.DropIndex {
+			delivered = append(delivered, tb)
+		}
+	}
+	dropped.ReceiveTelemetry(delivered)
+	of, od := full.Observe(), dropped.Observe()
+	if of.Telemetry != e.Telemetry.DeliveredAll || od.Telemetry != e.Telemetry.DeliveredAfterDrop {
+		t.Errorf("telemetry received: full=%d dropped=%d, want %d %d", of.Telemetry, od.Telemetry, e.Telemetry.DeliveredAll, e.Telemetry.DeliveredAfterDrop)
+	}
+	if !of.Complete || !od.Complete {
+		t.Fatalf("setup: both viewers must have complete action history: %v %v", of.Complete, od.Complete)
+	}
+	if of.TelemetryComplete || od.TelemetryComplete {
+		t.Error("a viewer claims complete telemetry; telemetry has no serverSeq and is never complete")
+	}
+	of.Telemetry, od.Telemetry = 0, 0
+	if !reflect.DeepEqual(of, od) || !reflect.DeepEqual(full.State, dropped.State) {
+		t.Errorf("a dropped telemetry batch changed the action observation:\n full=%+v\n drop=%+v", of, od)
 	}
 
-	// Baseline terminal arm on the same output: bytes and a cursor.
+	// Baseline terminal arm on the same output: bytes and a cursor. Each
+	// terminal viewer holds the cursor it had when it disconnected at the
+	// same serverSeq as the AHP viewer it sits beside (A at 7, B at 3).
 	r := NewTermRing(e.Terminal.RingBytes)
 	for _, act := range f.Actions {
 		if act.Type == "terminal/data" {
@@ -174,22 +217,27 @@ func TestViewerRecovery(t *testing.T) {
 	if r.Total() != e.Terminal.TotalBytes || r.base != e.Terminal.WindowStart {
 		t.Errorf("terminal model total=%d base=%d, want %d %d", r.Total(), r.base, e.Terminal.TotalBytes, e.Terminal.WindowStart)
 	}
-	t16, t0 := &TermViewer{Cursor: 16}, &TermViewer{Cursor: 0}
-	t16.Recover(r)
-	t0.Recover(r)
-	if t16.Resyncs != e.Terminal.From16.Resyncs || t16.RecoveredBytes != e.Terminal.From16.Bytes ||
-		t0.Resyncs != e.Terminal.From0.Resyncs || t0.RecoveredBytes != e.Terminal.From0.Bytes {
-		t.Errorf("terminal recovery: cursor16 %+v cursor0 %+v", *t16, *t0)
+	if a.Observe().Seq != head || e.Terminal.Recoveries[0].DisconnectSeq != 7 || e.Terminal.Recoveries[1].DisconnectSeq != 3 {
+		t.Fatal("setup: terminal recoveries A and B must pair with the AHP disconnects at 7 and 3")
 	}
-	if strings.Contains(string(t16.Screen), e.PendingCall) {
-		t.Error("terminal arm cannot name a pending call id; the fixture never prints one")
-	}
-
 	t.Logf("recovery cost (JSON bytes / raw bytes):")
 	t.Logf("  ahp replay   lastSeen=7 buf=8: kind=replay   bytes=%d complete=%v", a.RecoveredBytes, a.Observe().Complete)
 	t.Logf("  ahp snapshot lastSeen=3 buf=3: kind=snapshot bytes=%d complete=%v gaps=%v", b.RecoveredBytes, b.Observe().Complete, b.Gaps)
-	t.Logf("  terminal cursor=16 ring=%dB: resync=%d bytes=%d", e.Terminal.RingBytes, t16.Resyncs, t16.RecoveredBytes)
-	t.Logf("  terminal cursor=0  ring=%dB: resync=%d bytes=%d", e.Terminal.RingBytes, t0.Resyncs, t0.RecoveredBytes)
+	for _, w := range e.Terminal.Recoveries {
+		tv := &TermViewer{Cursor: CursorAt(f, w.DisconnectSeq)}
+		if tv.Cursor != w.Cursor {
+			t.Errorf("terminal %s: cursor at seq %d = %d, want %d", w.Name, w.DisconnectSeq, tv.Cursor, w.Cursor)
+		}
+		tv.Recover(r)
+		if tv.Resyncs != w.Resyncs || tv.RecoveredBytes != w.Bytes {
+			t.Errorf("terminal %s from cursor %d: resyncs=%d bytes=%d, want %d %d", w.Name, w.Cursor, tv.Resyncs, tv.RecoveredBytes, w.Resyncs, w.Bytes)
+		}
+		if strings.Contains(string(tv.Screen), e.PendingCall) {
+			t.Error("terminal arm cannot name a pending call id; the fixture never prints one")
+		}
+		t.Logf("  terminal %s disconnect=%d cursor=%d ring=%dB: resync=%d bytes=%d", w.Name, w.DisconnectSeq, w.Cursor, e.Terminal.RingBytes, tv.Resyncs, tv.RecoveredBytes)
+	}
+	t.Logf("  telemetry: full=%d dropped=%d telemetryComplete=%v/%v (drop undetectable)", e.Telemetry.DeliveredAll, e.Telemetry.DeliveredAfterDrop, of.TelemetryComplete, od.TelemetryComplete)
 	t.Logf("  pending call id: ahp=%v terminal=none (bytes only)", a.Observe().Pending)
 }
 
@@ -319,6 +367,26 @@ func TestSessionBinding(t *testing.T) {
 	if len(ok.Writes) != 1 {
 		t.Errorf("positive control writes = %d, want 1", len(ok.Writes))
 	}
+
+	// A confirmation recorded while later fixture actions are still
+	// unpublished lands at head+1; nothing is discarded and serverSeq stays
+	// contiguous.
+	hc := NewHost(f, "inc-1", 8)
+	hc.Publish(9)
+	hc.Confirm("call-7", true)
+	lg := hc.Log()
+	if hc.Head() != 10 || len(lg) != len(f.Actions)+1 || lg[9].Type != "chat/toolCallConfirmed" || lg[9].Call != "call-7" {
+		t.Errorf("confirm at head 9: head=%d len=%d action10=%+v", hc.Head(), len(lg), lg[9])
+	}
+	for i, act := range lg {
+		if act.Seq != uint64(i+1) {
+			t.Errorf("confirm left a serverSeq gap: index %d has seq %d", i, act.Seq)
+			break
+		}
+	}
+	if lg[len(lg)-1].Type != f.Actions[len(f.Actions)-1].Type {
+		t.Errorf("confirm discarded unpublished actions: last=%+v", lg[len(lg)-1])
+	}
 	t.Logf("stale=%d revoked=%d naive-control=%d positive-control=%d writes", len(exec.Writes), len(exec2.Writes), len(naive.Writes), len(ok.Writes))
 }
 
@@ -359,6 +427,13 @@ func TestFallback(t *testing.T) {
 	}
 	if _, err := newHost("2.0.0").Initialize("viewer-a", []string{"1.1.0"}); !IsCode(err, CodeUnsupportedProtocolVersion) {
 		t.Errorf("unsupported version: err = %v, want -32005", err)
+	}
+	// A shared major never negotiates a version newer than the host supports.
+	if v, err := newHost("1.0.0").Initialize("viewer-a", []string{"1.1.0"}); err != nil || v != "1.0.0" {
+		t.Errorf("client 1.1.0, host 1.0.0: negotiated %q err=%v, want 1.0.0", v, err)
+	}
+	if v, err := newHost("1.1.0", "1.0.0").Initialize("viewer-a", []string{"1.1.0"}); err != nil || v != "1.1.0" {
+		t.Errorf("client 1.1.0, host 1.1.0: negotiated %q err=%v, want 1.1.0", v, err)
 	}
 
 	// A host without a terminal channel delivers no terminal bytes, and
