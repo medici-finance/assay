@@ -139,7 +139,7 @@ _Held by per-stream caps: 12 brief(s) across 3 stream(s) — top: desktools-v2. 
 | build-less-brittle | 15 — Witness inputs are recorded, not parsed [exec:strong] | 0 | 3300 |
 | build-less-brittle | 13 — Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle [exec:strong] | 6 | 3050 |
 | derived-board | 07 — this repo's rollout — brief-v2 migration, scheduled reconcile, historical backfill as a drift-report PR; --backfill kept for the reconcile verb | 4 | 2300 |
-| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-7f8a80029000efa354e9b986] | 2 | 2300 |
+| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-274c2e41c8d3206e4b20d7b4] | 2 | 2300 |
 | desktools-v2 | 25 — Migrate deskapps to Cobra and Viper [exec:strong] | 3 | 1800 |
 | desktools-v2 | 49 — Migrate the harness and version guard CLIs to Cobra and Viper [exec:strong] | 3 | 1800 |
 | milestone-support | 10 — Enforce milestone capabilities at dispatch and pickup [exec:strong] | 6 | 1800 |
@@ -159,7 +159,7 @@ _A consumer whose producer declares a `handoffs:` entry for it starts from a con
 
 | Consumer | Producer | Receipt or hold | Owner | Next act |
 |---|---|---|---|---|
-| desk-containers/36 | desk-containers/35 | receipt `cr1-7f8a80029000efa354e9b986` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
+| desk-containers/36 | desk-containers/35 | receipt `cr1-274c2e41c8d3206e4b20d7b4` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
 | forge-neutral/44 | forge-neutral/42 | could-not-check (`delivery-unreadable`) | — | fix the named reason, then re-derive |
 
 ## Delivered, record owed (12)
@@ -271,7 +271,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | statusgen | 09 | implemented | 1300 | 0 | 34d | driver | resolve the recorded blocker before sign-off: hold (no recognised kind), no blocker ref recorded | — | — |
 | statusgen | 16 [exec:strong] | implemented | 1300 | 0 | 34d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#3398 | — | — |
 | windows-port | 10 [exec:strong] | implemented | 1300 | 0 | 34d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
-| statusgen | 53 [exec:strong] | implemented | 1000 | 0 | 6h | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#9188 | — | — |
+| statusgen | 53 [exec:strong] | implemented | 1000 | 0 | 7h | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#9188 | — | — |
 
 ### Awaiting implementer rework (59)
 
