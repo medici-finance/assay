@@ -262,3 +262,23 @@ binary revision alone cannot certify a compatible deployed combination.
 ## Desk instances amendment — requested 25 October 2026
 
 Distinguish desired-population entry, enduring desk instance, execution generation, invocation and work attempt. Desk instances are operational subjects, not workflow instances; display names are locators. Worker/review instances compete under one work-claim authority and cell-wide approximate role work target. Paused/draining subjects remain visible independently of desired successors. See the [instance contract](30-desk-instances-and-rolling-replacement.md) for the controlling proposed delta, applied owner/brief routing and acceptance cases. This adds no implementation or activation claim.
+
+## AHP session transition
+
+Proposed 18 December 2026 for the [Cockpit target](11-target-architecture.md#optional-agent-host-protocol-session-access--proposed-18-december-2026).
+Track the host protocol revision and supported channels separately from the runner profile,
+installed client and deployment evidence.
+
+| Stage | Evidence required to advance |
+|---|---|
+| Current terminal path | Identify the stream, byte cursor, callers and authorization checks. A handler in source alone says nothing about mounted access. |
+| Candidate AHP reader | [Agent-execution/12](../../streams/agent-execution/README.md) compares replay, replacement and fallback offline. Record unknown support explicitly. |
+| Optional adoption | A separate approved change qualifies the host/profile pair, parity across clients and rollback. The filtered Cell API projection passes Cell API /03's mounted authorization and privacy qualification. The host listener is reachable only by deskd's session reader. Any upstream AHP SDK or client is pinned by checksum and kept out of production package graphs until qualified. Keep terminal access for other profiles. |
+| Retirement | Cell API /07 accounts for the last caller, preserved obligations and rollback before removal. The replacement matches or exceeds the terminal path's controls: operator-class only, outbound scrub, per-caller rate limit and a per-request audit record. Keep session replay distinct from cell event delivery. |
+
+Bind each observation to the cell, desk instance, execution attempt, host and opaque session
+URI. Recheck viewer access on reconnect. If the instance changes, discard the binding even
+when the display name matches. A fresh snapshot can restore current state while leaving a
+history gap. Surface the gap and consult durable records before resuming work. On protocol
+failure return to authorized terminal observation or show unavailable. Never retry a pending
+action through another transport.

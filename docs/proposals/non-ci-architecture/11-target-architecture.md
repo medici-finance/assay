@@ -595,3 +595,35 @@ the efficiency spec; this pointer grants no new activation or revision-bound app
 ## Desk instances amendment — requested 25 October 2026
 
 Worker and review roles support multiple automatically named desk instances under the existing runtime. R2 owns instance/generation records and approximate role work target; R3 owns instance process/workspace lifecycle. R4 role authority is unchanged. Qualified replacement starts a successor after the predecessor stops admission, while the predecessor drains; exclusive work claims and outstanding-effect reconciliation remain mandatory. See the [instance contract](30-desk-instances-and-rolling-replacement.md) for the controlling proposed delta, applied owner/brief routing and acceptance cases. This adds no implementation or activation claim.
+
+## Optional Agent Host Protocol session access — proposed 18 December 2026
+
+Cockpit opens the work first. When the selected execution attempt has a qualified
+Agent Host Protocol (AHP) host, deskd can subscribe to that session and serve authorized
+observations through the Cell API. An operator can follow a tool call across viewers
+without reconstructing it from terminal text. A desk with only a terminal remains usable.
+
+```text
+Cockpit / CLI / MCP → Cell API (deskd) → scoped session reader → AHP host
+                                      ↘ terminal driver     → attached desk
+```
+
+The host orders session updates. Assay selects the work, checks viewer scope and
+owns recovery, decisions and acceptance. Clients receive filtered observations through
+the existing ingress. Session observations (tool calls, arguments and outputs) carry the
+terminal-output rule in [the Cell API requirements](21-cell-operator-surface.md#cell-api-requirements-carried-from-send):
+they are operator-class only and are scrubbed for withheld tokens and personal data before
+they are served. An `external` caller gets the allow-listed status projection and never
+session content. The session reader is subscribe-only. While the Cell API stays
+read/plan-only, no AHP action passes through it, including a tool-permission answer or an
+injected message. No host credentials reach a renderer. A tool prompt can explain a wait.
+It cannot authorize an effect. The AHP host's own listener is reachable only by deskd's
+scoped session reader, so no client can reach the session around the Cell API.
+
+[Agent-execution/12](../../streams/agent-execution/README.md)
+tests what can be omitted before adding another synchronization mechanism. The
+[transition](12-future-state-model.md#ahp-session-transition) starts with offline reads.
+Serving external AHP clients is a separate option. It would be a second ingress, which
+conflicts with the rule that the Cell API is the only ingress, so it needs that rule amended
+by a recorded decision as well as a new authority review.
+This proposal leaves existing approvals, delivery gates and deployed behavior unchanged.
