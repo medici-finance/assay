@@ -18,15 +18,26 @@ const npmFixturePkg = "pkg"
 // build script, a fixed dist output.
 func npmStagingFixture(t *testing.T) (string, *verifierForge, VerifierReceipt) {
 	t.Helper()
+	return npmStagingFixtureLock(t, `{"name":"fixture","lockfileVersion":3}`)
+}
+
+// npmStagingFixtureLock is npmStagingFixture with the given attested
+// package-lock.json, and a node on PATH that reports the fleet's pinned
+// v22.11.0.
+func npmStagingFixtureLock(t *testing.T, lock string) (string, *verifierForge, VerifierReceipt) {
+	t.Helper()
 	root, f := verifierFixtureWith(t, "gpt-6-astra", "brief.md", map[string]string{
 		npmFixturePkg + "/package.json":      `{"name":"fixture","scripts":{"build":"tsc"}}`,
-		npmFixturePkg + "/package-lock.json": `{"name":"fixture","lockfileVersion":3}`,
+		npmFixturePkg + "/package-lock.json": lock,
 		npmFixturePkg + "/src/main.ts":       "export const x = 1\n",
 	})
 	receipt, err := IssueVerifierAttestation(root, f)
 	if err != nil {
 		t.Fatal(err)
 	}
+	prevNode := npmStageNodeVersion
+	t.Cleanup(func() { npmStageNodeVersion = prevNode })
+	npmStageNodeVersion = func([]string) (string, error) { return "v22.11.0", nil }
 	prev := npmStageCommand
 	t.Cleanup(func() { npmStageCommand = prev })
 	npmStageCommand = func(dir string, env []string, args ...string) error {

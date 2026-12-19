@@ -143,6 +143,26 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   directories, and only while they still hash to that digest; any other unattested file,
   and any staged change, still refuses with exit 5. statusgen verifyrun writes the digest
   on the host-lane witness as an Npm-Staging: sha256:<hex> line. Same-repository runs only.
+  Before npm runs (#9193), the step refuses (exit 5) when: the package's package-lock.json
+  is not the attested blob; the lock is not lockfileVersion 2 or 3; any installed entry is a
+  link, resolves to anything but an https tarball (git, file:, http:, or no resolved URL),
+  or lacks a sha512 integrity, since npm checks only entries that carry one; CACHE holds
+  anything but regular files and directories; or the node on the scrubbed PATH is older
+  than Node 22. It digests CACHE's files before npm runs and again after; a cache that
+  changed refuses and nothing is admitted (an offline npm that finds a cached tarball
+  whose bytes miss the lock's integrity drops the entry and fails, never fetching). npm
+  logs go beside the step's HOME and TMPDIR, never into CACHE. The cache digest is bound
+  to the run record with the staging digest, and verifyrun writes it as an
+  Npm-Cache: sha256:<hex> line directly above Npm-Staging.
+  Filling CACHE is host provisioning outside the home, before the run, and is the one
+  networked step: from a scratch directory holding only copies of the package's
+  package.json and package-lock.json (as attested), run, under the same kind of scrubbed
+  environment (env -i with PATH, a fresh HOME, npm_config_userconfig and
+  npm_config_globalconfig pointing at absent files, npm_config_update_notifier=false):
+      npm ci --ignore-scripts --no-audit --no-fund --cache CACHE --logs-dir SCRATCH/logs
+  then delete the scratch directory. npm checks each tarball it writes against the
+  lock's sha512 integrity. The digest the record binds is the sha256 over the sorted
+  "path NUL mode NUL sha256-of-bytes NUL" entries of CACHE's regular files.
 
 WORKER PRE-WORK (--attest-worker, opt-in). A fresh worker dispatch (no --pr) otherwise
 reports its stamp PENDING until the change opens. With --attest-worker (worker kits only;

@@ -49,14 +49,21 @@ func verifierAdmission(root, brief string) (string, string, string, string, []by
 // Module-Cache line, written directly above the attestation line.
 const npmStagingPrefix = "Npm-Staging: "
 
+// npmCachePrefix opens the witness line naming the digest of the npm cache the
+// staging step installed from (#9193), written directly above the Npm-Staging
+// line, the way Module-Cache names the Go module cache.
+const npmCachePrefix = "Npm-Cache: "
+
 var npmStagingDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
-// verifierNpmStagingLine is the Npm-Staging witness line for an admission
-// receipt, or "" when the run has no npm staging record. Admission has already
-// bound the staged directories to this digest; a malformed digest refuses.
+// verifierNpmStagingLine is the witness's npm lines for an admission receipt:
+// the Npm-Cache line, a newline, then the Npm-Staging line; or "" when the run
+// has no npm staging record. Admission has already bound the staged
+// directories and the cache to these digests; a malformed or missing digest
+// refuses.
 func verifierNpmStagingLine(out []byte) (string, error) {
 	var receipt struct {
-		NpmStaging *struct{ Digest string }
+		NpmStaging *struct{ Digest, Cache string }
 	}
 	if err := json.Unmarshal(out, &receipt); err != nil {
 		return "", fmt.Errorf("unreadable pre-work verifier receipt: %w", err)
@@ -67,7 +74,10 @@ func verifierNpmStagingLine(out []byte) (string, error) {
 	if !npmStagingDigestRe.MatchString(receipt.NpmStaging.Digest) {
 		return "", fmt.Errorf("pre-work verifier receipt carries a malformed npm staging digest")
 	}
-	return npmStagingPrefix + receipt.NpmStaging.Digest, nil
+	if !npmStagingDigestRe.MatchString(receipt.NpmStaging.Cache) {
+		return "", fmt.Errorf("pre-work verifier receipt carries a missing or malformed npm cache digest")
+	}
+	return npmCachePrefix + receipt.NpmStaging.Cache + "\n" + npmStagingPrefix + receipt.NpmStaging.Digest, nil
 }
 
 func verifierAdmissionReceipt(out []byte, brief string) (string, string, string, error) {
