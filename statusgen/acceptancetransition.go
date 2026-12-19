@@ -114,7 +114,7 @@ func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
 	})
 }
 
-func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error)) (string, map[string]string, string) {
+func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error)) (string, map[string]string, string) {
 	// A relative spelling becomes exactly its absolute twin, working directory
 	// plus the raw spelling uncleaned, so EvalSymlinks resolves it like the OS open.
 	if !filepath.IsAbs(path) {
@@ -245,7 +245,11 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 				}
 				stepRun = append(stepRun, line)
 			}
-			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, audit && i == len(links)-1, read, &link)
+			stepAudit := audit
+			if i != len(links)-1 {
+				stepAudit = noRunAudit
+			}
+			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, stepAudit, read, &link)
 			if why != "" {
 				return "", nil, why
 			}
@@ -263,7 +267,7 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 
 // acceptanceStep is the shared per-link policy for both record forms. A nil
 // chain retains legacy verdicts; chain preflight has no authority-read effects.
-func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error), chain *transitionLink) (string, map[string]string, string) {
+func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error), chain *transitionLink) (string, map[string]string, string) {
 	fail := func(s string) (string, map[string]string, string) {
 		prefix := "acceptance transition: "
 		if chain != nil {
@@ -502,8 +506,8 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if !strings.HasPrefix(strings.TrimSpace(full), strings.TrimSpace(retained)) {
 		return fail("historical Evidence was not preserved")
 	}
-	if audit {
-		p, e := flipLatestPass(full)
+	if audit != noRunAudit {
+		p, e := audit.pick(full)
 		if e != nil {
 			return fail("a fresh completed independent run is required")
 		}
