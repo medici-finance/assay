@@ -28,12 +28,12 @@ profile. Later adoption, profile qualification and activation gates remain separ
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
 | 01 | [Qualified harness, model and backend capability contract](brief-01-qualified-execution-profile.md) | 1 | M | verified | 2026-11-28 assay-verifier-app[bot] @ 7c898ad4973ffff3afc873a76c07bb0a0e2db54a (forge-identity) | — |
-| 02 | [Prepared-environment receipts and reusable workspace port](brief-02-prepared-environment-receipts.md) | 2 | M | implemented | — | — |
+| 02 | [Prepared-environment receipts and reusable workspace port](brief-02-prepared-environment-receipts.md) | 2 | M | verified | 2026-12-18 assay-verifier-app[bot] @ 6c9b2bdfe7d7 (forge-identity) | — |
 | 03 | [Enforce qualified profiles and workspace readiness in local execution](brief-03-local-readiness-enforcement.md) | 10 | M | todo | — | — |
 | 04 | [Qualify restored execution against ownership and external effects](brief-04-recovery-effect-qualification.md) | 14 | M | todo | — | — |
 | 05 | [Expose preparation, execution, recovery and acceptance separately](brief-05-lifecycle-projection.md) | 15 | M | todo | — | — |
 | 06 | [Investigate AX compatibility through offline contract fixtures](brief-06-ax-offline-compatibility.md) | 3 | M | todo | — | — |
-| 07 | [Evaluate governed harness refinement with isolated offline fixtures](brief-07-harness-refinement-evaluation.md) | 3 | M | todo | — | — |
+| 07 | [Evaluate governed harness refinement with isolated offline fixtures](brief-07-harness-refinement-evaluation.md) | 3 | M | implemented | — | — |
 | 08 | [Qualify a Kubernetes verification runner through the existing supervisor](brief-08-qualify-a-kubernetes-verification-runner-through-the-existing-supervisor.md) | 14 | M | todo | — | — |
 | 09 | [Qualify interactive Kubernetes standing desks through the shared runner](brief-09-qualify-interactive-kubernetes-standing-desks-through-the-shared-runner.md) | 11 | M | todo | — | — |
 | 10 | [Evaluate a Pi Durable runner with offline recovery fixtures](brief-10-evaluate-a-pi-durable-runner-with-offline-recovery-fixtures.md) | 1 | M | implemented | — | — |

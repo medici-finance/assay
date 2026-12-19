@@ -768,3 +768,10 @@ func adoptBaseEvidence(ff map[string]failFirst, logs *baseOutputLog, root, sourc
 	}
 	return nil
 }
+
+// Parent evidence is never inferred from a faulted delivery.
+func controlParent(base, head adoptFacts, b, h controlLog) bool {
+	return base.readable && !base.coordinator && !base.gate && head.readable && head.coordinator && head.gate &&
+		b.Step.Row == 10 && b.Step.Side == "base" && b.Step.Command == adoptControl && b.Step.Tree == adoptParent && b.Exit == 42 && len(b.Stdout)+len(b.Stderr) == 0 &&
+		h.Step.Row == 10 && h.Step.Side == "head" && h.Step.Command == adoptControl && h.Exit == 0 && len(h.Stderr) == 0 && regexp.MustCompile(`(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, [0-9]+ brief\(s\) claiming nothing$`).Match(h.Stdout) && !strings.Contains(strings.ToLower(string(h.Stdout)), "could-not-check")
+}

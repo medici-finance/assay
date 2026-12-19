@@ -790,3 +790,44 @@ final=<64 lowercase hex>
 Only a fresh, strong-tier, same-repository verifier admission opened after the third approval is eligible. Use the approved image, full offline Git history, module cache and retained base output. Run all twelve rows with fail-first against the true parent, then at the admitted source in the network-isolated container. Bind each pair to the descriptor, full source and run ID using SHA-256 over those three lines joined by LF without a terminal LF. Keep the step, exit, log name and output digest in each Base cell. Row 10 requires readable Git trees, confirmed absence at the parent with exit 42, both production declarations at head and a successful unchanged audit. Exit 2 proves nothing. Other rows require actual matching test or import violations. A missing package, missing log or generic tool error earns no credit. At this delivery the parent lacks the refresh package. Any obligation that cannot produce its own substantive failure remains held pending a separately approved change.
 
 The planner keeps the later record separate from a historical original. Adjudication keys the prospective definition as `adoption-v1:<record merge>`. Before any live adoption, check the deployed release and pins of the host, runner, audit, adjudication, closure, flip, reconciliation, lint, coverage and board readers against the same complete and forged examples. Require the same decision on each surface. An unsupported reader, missing forge authority, stale evidence or changed record holds credit. Keep the entire historical record. Review-desk owns readiness and verify-desk owns the independent run. Human acceptance remains separate.
+### Independent controls for the read-through coordinator
+
+The [decision for statusgen/53](streams/decisions/DR-fn51-controls.md) adds one successor to the prospective route above. It applies only to the same repository, brief, parent, delivery and brief blob. It never amends v1. The [fault catalogue](proposals/forge-neutral-51-acceptance/independent-controls.md) fixes all seven source inputs and the permitted changes.
+
+An adoption-v2 reader replays the five known first-parent edits from delivery through `5dd1279d7b1a7add25746ce054064273cb68c379`, then every later change, including reverts. It uses the brief parser's Verify boundaries, normalizes CRLF to LF and joins the lines between headings without adding or removing a newline. The original digest is the one above. After the audit pin it must be `fc2cdb672636dc68b48f7d30d16b4d9907e3e55688c4872f3567c4e5a50f998d`. Only the prescribed row 10 command changes are allowed. Evidence must retain its prior bytes as a prefix.
+
+#### Review and human authority
+
+Use the existing file input and one literal line. Substitute the v1 values through `third`, with the version changed to `adoption-v2`. Append the following fields in order, with a single space before each field.
+
+```text
+contract=<merge> contract-review=<pr>/<review> head=<merge> manifest-review=<pr>/<review> manifest=sha256:<hex> mapping=sha256:<hex> release=sha256:<hex> fourth=<comment URL>
+```
+
+The contract merge covers this file. The later manifest merge is the approved head H. It must include `docs/acceptance/forge-neutral-51-controls-v2.json`. The manifest digest binds its exact bytes. The mapping digest binds the full source and assertion inventory at H under `forgeread/refresh/` and `tools/forge-import-check/`. Require identical inventories in the reviewed branch, H and the credit reader's checkout. The release digest identifies the executing statusgen binary. The image digest in the first payload identifies the runner.
+
+Require four distinct two-parent merges for the definition record, declaration control, contract and manifest. Recheck the independent approval at each second parent and the corresponding identical merged blob. Require all reviews and all four decisions on each planning, close and credit read. A withdrawn review, an edited or unavailable comment, or a changed binding withholds credit.
+
+Keep the three marked human approvals above. After the third and the manifest merge, a mapped human posts a fourth unedited comment on a marked decision issue. Repeat the complete third payload and append the following lines. Each predecessor digest covers the canonical payload, with LF separators and no trailing newline.
+
+```text
+predecessor-1=<first URL> sha256:<first digest>
+predecessor-2=<second URL> sha256:<second digest>
+predecessor-3=<third URL> sha256:<third digest>
+contract=<contract merge> <pr>/<review> <contract blob>
+manifest=<H> <pr>/<review> sha256:<manifest digest>
+mapping=sha256:<mapping digest>
+release=sha256:<release digest>
+readers=adoption-v2/controls-v2
+rule=v2;author-added=1-12;historically-unproven=1-9,11,12;parent=10:42;variants=9+5+4;head=12;runs=2;distinct-models;strong>=1
+```
+
+#### Manifest and sealed observations
+
+Canonical manifest bytes are compact Go JSON without a trailing LF. Field names and order match `controlManifest` in `statusgen/controlpairs.go`. Use format `coordinator-controls-v2`, the full delivery ID, clean tree digest, seven ordered path and blob inputs, then eighteen pairs in catalogue order. Each pair binds the row, variant, path, old and new Git blob IDs, resulting tree digest and ordered edits. A zero line identifies a new file with no previous blob. Positive lines use one-based delivery coordinates and exactly one matching preimage. Compute each tree digest over every path in byte order, feeding SHA-256 the relative path, six-digit Git mode and blob ID, each followed by NUL. Apply the same encoding to the two mapped directories for the head inventory. Regenerate and compare the entire manifest before use. Never execute a patch or a command supplied by a record.
+
+Use the admitted network-isolated container with full history, pinned module cache and retained base logs. Only row 10 runs on the parent. Require both declarations absent, exit 42 and empty output. Require both declarations and a successful pinned consumer audit at H. Run every other comparison on fresh delivery copies, checking the full tree before and after. Keep raw results from both sides, including the direct JSON test run when the original shell command hides diagnostics. Require the complete assertion set, race sites and ordinary run, all five release cases, and all four checker diagnostics. A surviving fault, missing event, timeout, skip, extra failure or unavailable input supplies no credit.
+
+Each bracket covers one `Control-Proof-v2: ` line between its twelve rows and its tree digest. The payload uses raw standard base64 of the gzip-compressed canonical JSON stream for `controlProof`. Bind the admission, model, attempt, cache, timeout and ordered commands, trees, exits, streams and digests. A reader reconstructs every expected step and checks each complete raw result. Require two independently admitted runs after the fourth decision, different models and at least one strong admission. Only the dispatcher tiers `strong` and `any` qualify for v2. An `any` admission needs a `strong` partner from a different model. The final closure check rechecks both sealed runs and all four approvals. Version 1 still requires `strong`. Bind each span to its own verifier commit, dispatcher issue and matching bracket. The current head must pass all twelve checks.
+
+Retain all twelve historical author-added classifications. Rows 1–9, 11 and 12 remain unproven on the parent. Only the separate fault observations establish sensitivity. Adjudication uses `adoption-v2:<H>`. Any reader unable to check the full proof withholds credit. This contract creates no real adoption, admission, deployment or release.
