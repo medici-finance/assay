@@ -16,7 +16,10 @@ gate-why: >-
   the eleven-row rule, the genuine parent check and independent controls for one delivery.
   Implementation uses public history and synthetic inputs only.
 decision-trigger: creation
-issues: [8340, 8333]
+decision-issue: 9188
+ruling: "https://github.com/medici-finance/assay/issues/9188#issuecomment-7847345690"
+design: DR-fn51-controls
+issues: [8340, 8333, 9188]
 schema: brief-v2
 version: 1
 authored: 2026-12-17 by worker-desk
