@@ -53,7 +53,11 @@ func enrollmentCount(t *testing.T, root string) int {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() {
+			if err := f.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		dec := json.NewDecoder(f)
 		for {
 			var row struct {
