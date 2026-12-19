@@ -1,0 +1,1 @@
+- Distinguish unknown defect attribution from an observed negative verdict in gate telemetry and flow reports.
