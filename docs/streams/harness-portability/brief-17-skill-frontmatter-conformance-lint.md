@@ -732,6 +732,82 @@ rows_passed=12 rows_total=13
 
 **VERIFY: BLOCKED** — 12/13 rows pass at afc01d2f9a24, and no acceptance obligation was observed to fail. Row 11 could not run: main's head is a skip-status-regen status commit with no skillslint check run. The row's dependence on whatever main's head is when it runs is the check-definition issue medici-finance/assay#4156. Row 13 passes by its rule-51 stamp. Row 9 is recorded with the last heading quoted.
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 13 | `` | could-not-run exit=- — the Verify row has no command | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#9322 run=87a4c5dfcbb057fc286f2cf8f3bef04205df28eca7cde30e30ff5b4008e43f2f source=6f549ff8c23d443de19e7d56d1335afa0b1767d7 brief=docs/streams/harness-portability/brief-17-skill-frontmatter-conformance-lint.md model=claude-opus-5-5 tier=strong
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/desc-1025` | pass exit=1 sandbox=container-netns | sha256:e715cb5375c8 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/desc-1024-multibyte` | pass exit=0 sandbox=container-netns | sha256:9790e87ec8da | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/name-mismatch` | pass exit=1 sandbox=container-netns | sha256:ef7e6bebbab4 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/name-pattern` | pass exit=1 sandbox=container-netns | sha256:f4999d9c6952 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/budget-over` | pass exit=0 sandbox=container-netns | sha256:5c2fd9647504 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --root ../..` | pass exit=0 sandbox=container-netns | sha256:90c13c99cc05 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `(cd tools/skillslint && go build -o /tmp/skillslint-hp17 .) && rm -rf /tmp/hp17-mut && mkdir -p /tmp/hp17-mut/install && git show e284ba9b8:plugins/assay/skills/install/SKILL.md > /tmp/hp17-mut/install/SKILL.md && /tmp/skillslint-hp17 --skills-dir /tmp/hp17-mut` | pass exit=1 sandbox=container-netns | sha256:589fe12cf3df | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/skillslint && go test ./... -count=1` | pass exit=0 sandbox=container-netns | sha256:996d3f2fe626 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:e5ef2a261a338d785bfac6b0580e222fc05a08e296b9fe8fd641c4760d1c86b2
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9322 run=87a4c5dfcbb057fc286f2cf8f3bef04205df28eca7cde30e30ff5b4008e43f2f source=6f549ff8c23d443de19e7d56d1335afa0b1767d7 brief=docs/streams/harness-portability/brief-17-skill-frontmatter-conformance-lint.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=87a4c5dfcbb057fc286f2cf8f3bef04205df28eca7cde30e30ff5b4008e43f2f source=6f549ff8c23d443de19e7d56d1335afa0b1767d7 tree=sha256:e5ef2a261a338d785bfac6b0580e222fc05a08e296b9fe8fd641c4760d1c86b2 witness=sha256:2293759fbab490f3d2606d83daf53a205e6ddb7a61cd618c49233ef640a65833 opened=2026-12-19T02:45:59Z closed=2026-12-19T03:03:25Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+### Verify run 2026-12-19 at 6f549ff8c23d: lanes, hand rows and verdict
+
+Fresh admitted run at merged main 6f549ff8c23d443de19e7d56d1335afa0b1767d7 under attestation medici-finance/assay#9322 (claude-opus-5-5, tier strong). The desk tools are v1.0.104. No result below is copied from an earlier Evidence entry.
+
+- **Admission.** `deskdispatch --check-verifier` exited 0 before any row ran, and again after this entry was written.
+- **Attempt 1 (container-netns).** Rows 1 to 8 ran in one closed admission bracket. The bracket opened at 2026-12-19T02:45:59Z and closed at 03:03:25Z. The rows themselves ran from 02:58:05Z to 03:01:32Z, and the container exited 0. The image was the pinned verify-runner digest sha256:41fdda8a038c, with network none and a read-only root. The bracket also mounted a read-only module cache (sha256:fa061f93bab3, 17 roots) and a read-only git-history copy (sha256:177116e8c07d). `statusgen verifyrun --bracket-digest` reported `verdict=match` for witness sha256:2293759fbab4. That witness is the table directly above, and rows 1 to 8 all pass.
+- **Attempt 2 (host, rule 51).** Row 13 went to the rule-51 host lane named in the dispatch: `statusgen verifyrun --rows 13 --rule51`, run from 03:03:45Z to 03:03:50Z, rc 2. That is the witness table just before the container table. It recorded row 13 as `could-not-run exit=- — the Verify row has no command`. No lint ran, offline or forge.
+- **Rows 9 to 12** were not executed. No lane named in this dispatch can run them. The table below gives each row's reason.
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| 9 | Live Codex probe, in a Codex CLI session with the `assay@assay` plugin installed: `codex exec 'Use the pr-review-desk skill. Quote verbatim the LAST level-2 heading of its SKILL.md, and say whether you were told the skill was truncated.'` | last heading quoted, or truncation reported | could-not-run: not executed. The row needs a live Codex CLI session on the host, and this dispatch names no host lane for it. | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (on-behalf-of human:ian) |
+| 10 | `curl -fsSL -o /tmp/hp17-render.rs https://raw.githubusercontent.com/openai/codex/30fc6864cc1318121eca1843c217fe00ce1212f1/codex-rs/ext/skills/src/render.rs && grep -c -e 'MAX_CATALOG_SKILL_DESCRIPTION_CHARS: usize = 1_024' -e 'MAX_SKILL_PROMPT_BYTES: usize = 8_000' -e 'DEFAULT_SKILL_METADATA_CHAR_BUDGET: usize = 8_000' /tmp/hp17-render.rs` | exit 0; prints `3` | could-not-run: not executed. The row needs the network, the container lane runs with network none, and no host lane is named for it. | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (on-behalf-of human:ian) |
+| 11 | `S=$(git log --first-parent -1 --format=%H HEAD -- . ':(exclude)STATUS.md') && test -n "$S" && R=$(gh api "repos/medici-finance/assay/commits/$S/check-runs?check_name=skillslint&filter=all&per_page=100" --jq 'if .total_count < 1 or .total_count > 100 or .check_runs == [] then "could-not-check" elif any(.check_runs[]; .status == "completed" and .conclusion != "success") then "not-success" elif any(.check_runs[]; .status != "completed") then "could-not-check" else "success" end') && echo "$S $R" && test "$R" = success` (after merge) | prints the source sha and `success` | could-not-run: not executed. The row needs a forge read, which the container lane cannot make, and no host lane is named for it. Its dependence on main's head at run time is still tracked as the check-definition issue medici-finance/assay#4156. | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (on-behalf-of human:ian) |
+| 12 | `M=aa1cc0e3677570d1ec38e36d754a3cfe132bfc8d && D=$(mktemp -d) && git worktree add --detach "$D" "$M" >/dev/null && (cd "$D" && statusgen --consumers --root . --brief harness-portability/17 --base "$M^1"); rc=$?; git worktree remove --force "$D"; test $rc -eq 0` | exit 0; no routing claim disproved | could-not-run: not executed. `git worktree add` needs a writable git dir, the git-history mount in the container lane is read-only, and no host lane is named for it. | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (on-behalf-of human:ian) |
+| 13 | `statusgen --lint --root .` (plus a second, unmarked code span) | exit 0; no PROBLEM naming this brief | could-not-run (witness above): the Verify row has no command. The row's Command cell has a second command-shaped code span (`statusgen/` and `PATH` inside the parenthetical) and no `cmd:` marker. Since v1.0.100 the lift refuses such a cell, so it lifts an empty command. This is a check-definition defect, not a deliverable fault. The same class was found and repaired on windows-port/00 (medici-finance/assay#9026). The fix is a Verify-row amendment that marks `cmd: statusgen --lint --root .`. | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (on-behalf-of human:ian) |
+
+**Whole-table read and credit.**
+
+- After this entry was written, `statusgen verifyrun --check` printed `10 pass, 0 fail, 3 could-not-run/missing (of 13 Verify rows)`. For rows 1 to 8 and row 13 it agrees with this run row for row.
+- It also passes rows 10 and 12. Those passes come from the 2026-12-01 tables at afc01d2f9a24 under this Evidence heading, not from this run. It does not read the hand table above, and in this run rows 10 and 12 could not run. This entry therefore counts 8 pass and 5 could-not-run.
+- `statusgen verifyrun --bracket-digest --credit` on this brief printed `verdict=match` and `credit=not-credited`, with the reason `provenance: L740 differs from HEAD; an uncommitted line has no author`. Neither attempt is credited.
+
+**Delivery code unchanged.** Since the last full pass, tools/skillslint/conformance.go has had no behaviour change. The only commit on it after the implementing change aa1cc0e36 edited a comment, from the desk-tools/53 review-desk rename. Every limit below sits at the same line it held in the 2026-12-01 entry.
+
+**Risk-bearing values.** The brief carries risk metadata, all `no`, and it is reversible. The procedure still runs, because the delivery pins hard limits.
+
+- **Enumerated** from the implementing change aa1cc0e36 and the brief's Deliverables:
+  - maxDescriptionChars = 1024 @ tools/skillslint/conformance.go:69
+  - maxNameChars = 64 @ tools/skillslint/conformance.go:71
+  - namePattern = `^[a-z0-9]+(-[a-z0-9]+)*$` @ tools/skillslint/conformance.go:76
+  - bodyByteBudget = 8000 @ tools/skillslint/conformance.go:83
+  - bodyLineBudget = 500 @ tools/skillslint/conformance.go:85
+  - bodyTokenBudget = 5000 @ tools/skillslint/conformance.go:88
+  - approxBytesPerToken = 4 @ tools/skillslint/conformance.go:92
+  - bundleDescriptionBudget = 8000 @ tools/skillslint/conformance.go:99
+  - the rune counting unit, utf8.RuneCountInString @ tools/skillslint/conformance.go:106 and :119
+- **Ranked.** The three hard limits come first. If one is too loose, a skill that Codex truncates passes CI. If one is too tight, a conforming skill goes red. The counting unit comes next. The five budgets only print a NOTICE (row 5 passes exit 0 with `NOTICE` and `8000`), so they rank last and need no derivation.
+- **Derived.**
+  - RISK-VALUE: DERIVED — maxDescriptionChars = 1024 @ tools/skillslint/conformance.go:69 — the brief's dated sources (facts, line 45) cite agentskills and Codex `MAX_CATALOG_SKILL_DESCRIPTION_CHARS`, which is 1024 Unicode chars at the pinned Codex commit 30fc6864. Row 10 re-reads that pinned file, but it did not run in this attempt. This witness shows the boundary directly: row 1 (1025 chars) exits 1, and row 2 (1024 multibyte chars) exits 0. The limit is therefore inclusive and counted in runes, not bytes.
+  - RISK-VALUE: DERIVED — namePattern = `^[a-z0-9]+(-[a-z0-9]+)*$` @ tools/skillslint/conformance.go:76 — the brief's dated agentskills constraint (facts, line 46) allows lowercase letters, digits and single interior hyphens. The pattern accepts exactly that set. Row 4 shows a non-conforming name refused with exit 1.
+  - RISK-VALUE: DERIVED — maxNameChars = 64 @ tools/skillslint/conformance.go:71 — agentskills allows a name of 1 to 64 chars (facts, line 46). The pattern's `+` enforces the lower bound, and the length check counts runes (conformance.go:119).
+
+**Follow-ups (not filed by this run).**
+
+- Row 13 needs a Verify-row amendment that adds a `cmd:` marker to `statusgen --lint --root .`. No issue tracks this row yet. The windows-port/00 analogue is medici-finance/assay#9026.
+- Rows 9 to 12 need a lane that can reach the host, the network or the forge. A mixed host and container run cannot record verified closure (medici-finance/assay#7994).
+- Row 11's dependence on main's head is medici-finance/assay#4156.
+
+rows_passed=8 rows_total=13
+
+**VERIFY: BLOCKED** — 8/13 rows pass at 6f549ff8c23d (rows 1 to 8, container-netns witness, bracket verdict=match). No acceptance obligation was observed to fail. Rows 9 to 12 could not run, because no lane in this dispatch can reach the live Codex CLI, the network, the forge or a writable git dir; row 11's definition issue is medici-finance/assay#4156. Row 13 could not run because its Command cell lifts no command (check definition: it needs a `cmd:` marker).
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table and
 answers: are the shortened descriptions' opening sentences still the trigger text a harness
