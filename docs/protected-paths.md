@@ -409,6 +409,26 @@ execution requires explicit `--root` and refuses `--fail-first`: the receipt bin
 the head plan, not baseline history. Keep baseline qualification on the host. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
 
+For an approved transition, an independently admitted verifier on the same
+repository's host can run the full table with these options (#9386).
+
+```text
+statusgen verifyrun --root <home> --brief <path> --acceptance-forge \
+  --acceptance-record <record> --fail-first --delivering-commit <full-delivery> \
+  --base <full-first-parent> --base-log <new-absolute-directory-outside-home>
+```
+
+Use the authenticated delivery's **first parent** for the comparison. The
+Verification-Table marker retains its own base, which can differ after a merge.
+This requires a clean checkout of the strongly admitted source and one numbered
+table without supplemental rows. Each risk-bearing command runs against the
+parent before the complete approved table runs at head. Partial runs, ambiguous
+commands, missing output and changes to admission, approval or source stop the run.
+Keep output private and inspect it for missing prerequisites or authority failures
+before relying on a red result. A check that passes on both trees fails the
+comparison. Rule 51 still applies only at head. This grants no closure credit by
+itself and does not change the container or cross-repository rules.
+
 Under cross-repository transition admission (a version-2 binding), cross-repository
 admission may carry an acceptance record on the host and in the bracket. Every coordinate
 resolves in the tracking repository. The plan is computed from the tracking checkout, which

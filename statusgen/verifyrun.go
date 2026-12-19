@@ -3603,6 +3603,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	}
+	var comparison *hostBaseline
 	adoptKey := ""
 	if strings.HasPrefix(transitionDescriptor, adoptMarker) {
 		if !netnsContainer || !*failFirstMode || rowsSet || *baseLog == "" || *dryRun || *ci || container.moduleBase != adoptParent || *historyPack == "" {
@@ -3616,8 +3617,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
-		_, _ = fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
-		return verifyrunExitCouldNot
+		if !transitionRun || netnsContainer || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" {
+			fmt.Fprintln(stderr, "protected fail-first requires a complete approved transition on the admitted host with --root and --base-log")
+			return verifyrunExitCouldNot
+		}
+		comparison = &hostBaseline{
+			root: root, path: path, named: named,
+			record: *transitionRecord, descriptor: transitionDescriptor, plan: protectedExecution,
+			line: attestation, staging: npmStaging, check: admissionCheck,
+		}
 	}
 	// numbered runs index for index with rows: whether each row carried its own
 	// `#` cell, which --rows requires of every row in the run set.
@@ -3643,6 +3651,16 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	if len(rows) == 0 {
 		fmt.Fprintf(stderr, "statusgen verifyrun: %s has a `## Verify` section with no runnable rows\n", path)
 		return verifyrunExitCouldNot
+	}
+	if comparison != nil {
+		if err := hostBaselinePlan(protectedExecution, *deliveringRev, *baseRev, rows, numbered); err != nil {
+			fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
+		if err := hostBaselineSource(root, path, admissionCheck); err != nil {
+			fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
 	}
 	// An admitted run hands a row the values its own Env cell declares, and
 	// a witness is read back by row ID: a declaring row must be the only row
@@ -3844,8 +3862,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		var risk map[string]string
 		if bf, ok, perr := parseBriefFile(path); perr == nil && ok {
 			risk = bf.Risk
+		} else if comparison != nil {
+			fmt.Fprintln(stderr, "protected fail-first: cannot determine brief risk", perr)
+			return verifyrunExitCouldNot
 		}
 		riskyIDs = failFirstRiskyIDs(risk, rows)
+		if comparison != nil && len(riskyIDs) == 0 {
+			fmt.Fprintln(stderr, "protected fail-first: no risk-bearing rows")
+			return verifyrunExitCouldNot
+		}
 		if len(riskyIDs) == 0 {
 			// Under --rows the tagging read only the selected rows: an unselected
 			// risk-bearing row is out of this run, not absent from the table.
@@ -3870,6 +3895,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", ferr)
 			return verifyrunExitCouldNot
 		}
+		if comparison != nil {
+			comparison.logs = retained
+		}
 		if adoptKey != "" {
 			if err := adoptBaseEvidence(ff, retained, baseRoot, bindingSource); err != nil {
 				_, _ = fmt.Fprintln(stderr, err)
@@ -3881,6 +3909,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 				f.Delivering = ffShort(delivering)
 				ff[id] = f
 			}
+		}
+	}
+	if comparison != nil {
+		if err := comparison.recheck(ff, riskyIDs); err != nil {
+			fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
 		}
 	}
 	executionTree := container.cell.RunnerTree
@@ -3914,6 +3948,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// The rule-51 lane stamps the head run only, never a fail-first base run.
 	plan.rule51 = *rule51Mode
 	ws := runWitnessesSandboxed(plan, *sandbox, root, rows, runner, runnerSource, executionTree, nowFunc().Format("2006-01-02"), *timeout, *ci)
+	if comparison != nil {
+		if err := comparison.recheck(ff, riskyIDs); err != nil {
+			fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
+	}
 	if ff != nil {
 		for i := range ws {
 			f := ff[ws[i].ID]
