@@ -741,7 +741,7 @@
     "s151": {
       "operation": "historyGit(dir, \"show\", \"--end-of-options\", rev+\":./\"+file)",
       "why": "Generic native treeish/blob rendering is retained. TestTypedHeaderParity records native blob success where the existing canonical full-commit-decoding accessor rejects malformed unrelated headers; arbitrary selectors, relative/noncanonical paths and tree rendering also exceed the qualified typed contract. No custom raw commit/tree/revision parser or failed-read retry is introduced.",
-      "owner": "statusgen/protectedclosure.go — protectedAcceptanceFor caller maintainer"
+      "owner": "statusgen/protectedclosure.go — protectedAcceptance caller maintainer"
     },
     "s152": {
       "operation": "coverageGit(filepath.Dir(path), \"show\", \"--end-of-options\", sha+\":./\"+filepath.Base(path))",
@@ -1940,7 +1940,7 @@
       "reason": "s150"
     },
     {
-      "key": "protectedclosure.go::protectedAcceptanceFor::seam#1",
+      "key": "protectedclosure.go::method.protectedAcceptance::seam#1",
       "expression": "historyGit(dir, \"show\", \"--end-of-options\", rev+\":./\"+file)",
       "disposition": "retained",
       "reason": "s151"

@@ -166,7 +166,7 @@ func approvalAuthority(path string) (repo, rel, why string) {
 
 // rebaselineAdopt authenticates a re-baseline and returns the owed table (the
 // table at the re-baselining commit). Git checks all run before any forge read.
-func rebaselineAdopt(path, verify, full, run, delivery, base, original string, mark rebaselineMark, chained, audit bool, read func(string) (string, error)) (string, string) {
+func rebaselineAdopt(path, verify, full, run, delivery, base, original string, mark rebaselineMark, chained bool, audit runSelection, read func(string) (string, error)) (string, string) {
 	fail := func(s string) (string, string) { return "", "re-baseline: " + s }
 	if !filepath.IsAbs(path) {
 		wd, e := os.Getwd()
@@ -254,8 +254,8 @@ func rebaselineAdopt(path, verify, full, run, delivery, base, original string, m
 	}
 	// Without a later transition, no earlier run can carry credit: every owed
 	// row needs a fresh witness at or after the re-baselining commit.
-	if audit && !chained {
-		p, e := flipLatestPass(full)
+	if audit != noRunAudit && !chained {
+		p, e := audit.pick(full)
 		if e != nil {
 			return fail("a fresh completed independent run is required")
 		}
