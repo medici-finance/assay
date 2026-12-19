@@ -1680,6 +1680,90 @@ Status is left at implemented.
 
 **VERIFY: FAIL** — 15/21 pass at 873755e9. Row 11 fails on the mutation gate, with deskwt code unchanged since the 2026-11-24 failure. Rows 9, 17 and 18 name the lifted internal/gitcore (check-definition, #1927). Row 17's deskwt half also fails under GIT_CONFIG_GLOBAL=/dev/null (test isolation). Rows 19 and 20 cannot run without Git history in the container lane; both were uncredited-green or other-brief-only on the host.
 
+### Non-implementer verifier re-run — FAIL — 18/21 — 2026-12-18 claude-opus-5-5-verifier
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestPruneRemovalSetUnchanged$' -count=1 -timeout 300s` | pass exit=0 sandbox=container-netns | sha256:3f42a26c46cf | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestPruneHoldsAll' -count=1` | pass exit=0 sandbox=container-netns | sha256:c299389abe52 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestMergeGateBeforeStatus$' -count=1` | pass exit=0 sandbox=container-netns | sha256:5016f5588ac7 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestPruneSkips' -count=1 && go test ./cmd/deskwt/ -run '^TestPruneRefusesSharedCheckout$' -count=1` | pass exit=0 sandbox=container-netns | sha256:a79930225bbe | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestPruneDryRunIsReadOnly$' -count=1` | pass exit=0 sandbox=container-netns | sha256:0bce625c99d3 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestPruneBatch' -count=1` | pass exit=0 sandbox=container-netns | sha256:dac6596d4899 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestRemove' -count=1` | pass exit=0 sandbox=container-netns | sha256:db2bb22c2136 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./internal/gitcore/ -run '^TestOpenWithShares' -count=1 && go test ./internal/gitcore/ -run '^TestOpenStillBuilds' -count=1` | fail exit=1 sandbox=container-netns | sha256:eb0365bd6f1e | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestPruneSingleton' -count=1 -timeout 120s` | pass exit=0 sandbox=container-netns | sha256:ddaed2d9de72 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && N=$(jq '.mutations \| length' cmd/deskwt/prune-mutations.json) && test "$N" -gt 0 && report=$(go run ./cmd/muhar -spec cmd/deskwt/prune-mutations.json) && printf '%s\n' "$report" && case "$report" in *"Totals: $N caught, 0 NOT CAUGHT, 0 could-not-mutate."*) ;; *) exit 1;; esac` | fail exit=1 sandbox=container-netns | sha256:38902e0cfc93 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestPruneInterval' -count=1 -timeout 120s` | pass exit=0 sandbox=container-netns | sha256:d9ba1eef6b07 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 13 | `cd tools/desk && DESKWT_PERF_N=50 go test ./cmd/deskwt/ -run '^TestPruneSweepScalesAtN$' -count=1 -timeout 600s` | pass exit=0 sandbox=container-netns | sha256:c7d248cae10f | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && DESKWT_PERF_N=200 go test ./cmd/deskwt/ -run '^TestPruneSweepScalesAtN$' -count=1 -timeout 900s && DESKWT_PERF_N=600 go test ./cmd/deskwt/ -run '^TestPruneSweepScalesAtN$' -count=1 -timeout 900s` | pass exit=0 sandbox=container-netns | sha256:5e80f8c1a2a5 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 15 | `cd tools/desk && DESKWT_PERF_N=200 go test ./cmd/deskwt/ -run '^TestConcurrentPrunes' -count=1 -timeout 900s` | pass exit=0 sandbox=container-netns | sha256:db7aa6d98c5e | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 16 | `cd tools/desk && go test -bench '^BenchmarkPruneSweepPer' -benchtime 10x -run '^$' ./cmd/deskwt/ > /tmp/dt26-bench.out 2>&1; grep -q 'BenchmarkPruneSweepPerCandidate' /tmp/dt26-bench.out` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 16b | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestLegacyPerCandidate' -count=1 -timeout 600s` | pass exit=0 sandbox=container-netns | sha256:6f280a762234 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 17 | `cd tools/desk && go test -timeout 600s ./cmd/deskwt/... ./internal/gitcore/... -count=1` | fail exit=1 sandbox=container-netns | sha256:ce238193592a | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 18 | `cd tools/desk && gofmt -l cmd/deskwt internal/gitcore > /tmp/dt26-fmt.out; test ! -s /tmp/dt26-fmt.out` | pass exit=0 sandbox=container-netns | sha256:dd008be03068 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 19 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 sandbox=container-netns | sha256:9e0d8454860f | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 20 | `o=$(statusgen --root . --consumers --brief desk-tools/26 --delivery b02ea2b35e9f74b8331478dd59490bb7a8e906dd --base 86e3a434e5f17c4260efda925404b214df48ba74); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 \|\| exit "$s"; case "$o" in *'summary: 3 corroborated, 0 disproved, 6 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | pass exit=0 sandbox=container-netns | sha256:094a07ed1474 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9255 run=eab4fd6472517e805384dbc969fb67c191dd6e28a7e314dc178f620608404d4d source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 brief=docs/streams/desk-tools/brief-26-deskwt-prune-one-walk-and-a-lock.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=eab4fd6472517e805384dbc969fb67c191dd6e28a7e314dc178f620608404d4d source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 tree=sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d witness=sha256:25679eaba15e4e2374e41ec3bd25b373560c46465a6d2ff26fc10adbba25df85 opened=2026-12-18T20:31:17Z closed=2026-12-18T21:06:21Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+The runner did not implement this brief. It is assay-verifier-app[bot] (claude-opus-5-5, tier strong), dispatched by verify-desk under attestation medici-finance/assay#9255 against merged main 5e66e739c4529dd7bf911333ccdf8ea378fd5810, which has the deliverable squash b02ea2b35 (medici-finance/assay#1064) as an ancestor. Tools are v1.0.104. `deskdispatch --check-verifier` exited 0 before any row ran and again after this section was written.
+
+Why this re-run. The last landed witness is the 2026-11-27 section above, at 873755e9. Since then, row 11's command was amended to derive the mutant count from the manifest, now 56 mutants (medici-finance/assay#8937). The deskwt package has also changed, with the latest change in 6a045dfe77. So every row was re-run at 5e66e739 under a new admission.
+
+Lane. All 21 rows ran in one container-netns bracket on the pinned verify-runner image, with `--network none --read-only` and the home mounted read-only. The open step added the Git history copy and the roster copy. Bracket-digest: `verdict=match` (witness sha256:25679eaba15e4e2374e41ec3bd25b373560c46465a6d2ff26fc10adbba25df85). verifyrun ran with `--timeout 35m`, set before the run because row 14 chains two 900s go tests. No row timed out, and no row was re-run.
+
+Totals: 18 of 21 rows pass by witness. Rows 9, 11 and 17 fail. Row 18 passes but does not cover the lifted package. The witness grade binds under §37 (medici-finance/assay#9230), so the causes below are context, not regrades. The diagnostics are not attempts and carry no acceptance credit.
+
+- **Row 9** (container `fail exit=1`, fail). The row names the desk module's internal/gitcore, which was lifted to the top-level gitcore module. A same-image diagnostic of the as-written row printed `stat …/tools/desk/internal/gitcore: directory not found` and `FAIL ./internal/gitcore [setup failed]`. In the lifted module, `cd gitcore && go test` printed `--- PASS: TestOpenWithSharesCache` and `--- PASS: TestOpenStillBuildsItsOwnCache`. This is a check-definition cause and a Verify-row amendment request (medici-finance/assay#1927).
+- **Row 11** (container `fail exit=1`, fail). The cause is the lane, not a surviving mutant. muhar writes each mutant into the tree in place, and the bracket mounts the home read-only. A same-image diagnostic on the read-only home printed `ok … cmd/deskwt 296.772s` for the baseline, then `HARNESS BROKEN — run discarded.` and `restore cmd/deskwt/prune.go: open cmd/deskwt/prune.go: read-only file system`. The home was not modified.
+  - The 2026-11-24 and 2026-11-27 failures came from one surviving mutant: the identity refusal on the reap arm, now at prune.go:1096 (medici-finance/assay#1446). A second diagnostic ran in the same image against a writable `git archive` copy of 5e66e739 outside the home, with a one-mutant spec. It printed `Harness healthy: baseline GREEN, positive control CAUGHT.`, `CAUGHT the identity refusals stop binding the reap arm …` and `Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate.`
+  - The full 56-mutant gate was not run writable, so this run does not show every mutant caught.
+  - No emitted lane gives row 11 a writable tree. The row needs a lane that can mutate the tree, or a muhar spec that uses `-overlay` schemata so the tree stays pristine.
+- **Row 17** (container `fail exit=1`, fail). There are two causes.
+  1. The second package pattern names the lifted internal/gitcore. A same-image diagnostic printed `pattern ./internal/gitcore/...: lstat ./internal/gitcore/: no such file or directory` and `FAIL ./internal/gitcore/... [setup failed]`. This is a check-definition cause (medici-finance/assay#1927).
+  2. The deskwt half fails under the assignment's row environment, GIT_CONFIG_GLOBAL=/dev/null, because tests that isolate HOME still run `git config --global` against the inherited file. A same-image diagnostic printed `error: could not lock config file /dev/null: Permission denied`. At least five tests failed: TestMaintenanceHookPolicy, TestReviewRetirementPinsFSMonitorOutsideTheHold, TestRoleInitPartialProvision, TestRoleInitBadTransport and TestRoleFetchCredentialIsolation. With only GIT_CONFIG_GLOBAL unset, the package printed `ok … cmd/deskwt 222.822s`. This is a test-isolation defect in the deskwt package, not in this brief's prune code. It is unchanged from 2026-11-27 and still unfiled.
+- **Row 18** (container `pass exit=0`, pass). `gofmt -l cmd/deskwt internal/gitcore` writes the missing-path error to stderr. The row tests only stdout, so its exit 0 covers cmd/deskwt alone. This is a Verify-row amendment request: the row should name the top-level gitcore and fail on a gofmt error (medici-finance/assay#1927). It is not a regrade.
+- **Rows 19 and 20** (container `pass exit=0`, pass). These were could-not-run on 2026-11-27 for lack of Git history. With the history and roster copies mounted read-only by the bracket, both now pass in the container. Row 19's Expect is exit-status only.
+- **Rows 1 and 16**: their output hash is the empty-output hash, as expected.
+
+Attempts.
+1. Container bracket, all 21 rows, 2026-12-18T20:31:17Z to 2026-12-18T21:06:21Z. Uncredited, credit-unchecked.
+
+Owed repair.
+- Row 11 lane (instrument). Row 11 needs a writable tree in a credited lane, or a schemata spec, before it can be graded on the deliverable. The identity-refusal gap tracked on medici-finance/assay#1446 caught its mutant in the writable diagnostic; a full writable run is still owed.
+- Rows 9, 17 and 18 (check-definition, owned by the brief author via medici-finance/assay#1927). They must name the top-level gitcore module, and row 18 must also fail on a gofmt error.
+- Row 17, second cause (test isolation, deskwt package). Tests that write global Git config must point GIT_CONFIG_GLOBAL at a per-test file instead of inheriting the caller's. This is unfiled; the verify-desk owes the filing.
+
+Fail-first: no row is risk-bearing (every risk answer is no), so no base witness is owed.
+
+Risk-bearing value. The enumeration covers the non-test files of b02ea2b35 plus the named test gates. It was re-read at 5e66e739, the home was left unmodified, and line numbers moved from the 2026-11-27 enumeration:
+- merge-gate ref = "refs/remotes/origin/main" @ tools/desk/cmd/deskwt/prune.go:759
+- fresh-at-tip ref = "refs/remotes/origin/main" @ prune.go:1573
+- defaultSingletonTTL = 10 * time.Minute @ tools/desk/cmd/deskwt/prunesingleton.go:57
+- pruneStampSchema = "deskwt-prune-singleton-v1" @ prunesingleton.go:51
+- modes 0o700 @ prunesingleton.go:177 and 0o600 @ prunesingleton.go:182
+- lock-ttl "0" @ tools/desk/cmd/deskwt/cli.go:125; singleton-ttl defaultSingletonTTL @ cli.go:128; no-singleton @ cli.go:129
+- 30 * time.Second @ tools/desk/cmd/deskwt/pruneperf_test.go:58; 2*single + 5*time.Second @ pruneperf_test.go:332
+
+Ranked by irreversibility, the merge-gate ref comes first, because a wrong value removes unmerged worktrees. The fresh-at-tip hold comes second, and the rest are reversible knobs.
+
+RISK-VALUE: DERIVED — merge-gate baseline = "refs/remotes/origin/main" @ tools/desk/cmd/deskwt/prune.go:759 — HEAD is merged exactly when it is in the set reachable from origin/main's tip. That set is walked once and assigned at prune.go:743, and a nil set holds every candidate as unverifiable (prune.go:800–804). The membership test is at prune.go:813. Row 2 and row 11's control mutation discriminate it.
+
+RISK-VALUE: DERIVED (second) — fresh-at-tip guard = "refs/remotes/origin/main" @ tools/desk/cmd/deskwt/prune.go:1573 — it is read per candidate, independent of the walk, and a resolve failure holds the worktree as unverifiable (prune.go:1574–1576).
+
+RISK-VALUE: DERIVED (reversible, ranks last) — defaultSingletonTTL = 10 * time.Minute @ tools/desk/cmd/deskwt/prunesingleton.go:57 — a debounce: a wrong value shifts a sweep by at most one TTL and never removes anything.
+
+Status is left at implemented.
+
+**VERIFY: FAIL** — 18/21 pass at 5e66e739. Rows 9 and 17 name the lifted internal/gitcore (check-definition, medici-finance/assay#1927). Row 17's deskwt half also fails under GIT_CONFIG_GLOBAL=/dev/null (test isolation, unfiled). Row 11 fails because the container lane mounts the tree read-only and muhar mutates in place; the formerly surviving mutant (medici-finance/assay#1446) was caught in a writable diagnostic. Row 18 passes but does not cover the lifted package (amendment request).
+
 ## Review
 
 Gate: model (all four risk answers no). Model-gated because the destructive hazard is
