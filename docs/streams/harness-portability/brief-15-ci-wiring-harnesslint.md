@@ -717,7 +717,7 @@ All 12 rows ran once, in one closed container-netns admission bracket: installed
 
 Row accounting (witness grade binds): 11 pass (1, 2, 3, 4, 4a, 5, 5a, 6, 7, 8, 9), 1 fail (2a), 0 could-not-run.
 
-Row 2a, fail exit=1, lane cause. The row's first step plants a canary skill directory inside the home. The bracket mounts the home read-only, so that `mkdir` is refused, the `&&` skips the canary, the harnessgen suite then runs on the unchanged tree and passes, `drift-exit` is 0 and the row exits 1. The planted fault never reached the tool, so the row observed no result for the obligation it guards. The grade stays fail. No open issue tracks this row's read-only refusal; the nearest tracked class is medici-finance/assay#9274 (a row that writes into the source tree cannot pass in the read-only bracket; its remedy options are a tool change or a credited writable lane, which is a Verify-row amendment the driver owns). A row-specific issue is owed; this pass files nothing.
+Row 2a, fail exit=1, lane cause. The row's first step plants a canary skill directory inside the home. The bracket mounts the home read-only, so that `mkdir` is refused, the `&&` skips the canary, the harnessgen suite then runs on the unchanged tree and passes, `drift-exit` is 0 and the row exits 1. The planted fault never reached the tool, so the row observed no result for the obligation it guards. The grade stays fail. This row's read-only refusal is tracked by medici-finance/assay#9383. Its remedy options are an amended row 2a that plants the canary in a scratch copy, as rows 4a and 5a do (a Verify-row amendment the driver owns), or a credited writable or host lane for the row.
 
 Supplemental probe for row 2a (no acceptance credit, not a Verify row; same image, digest and container flags, home read-only, 2026-12-19, this verifier):
 - P1: `mkdir -p` of the canary directory in the home printed "Read-only file system" and exited 1.
@@ -739,7 +739,7 @@ RISK-VALUE: DERIVED — exitClean = 0, exitFailed = 1, exitCannot = 2 @ tools/ha
 RISK-VALUE: NAMED, NOT DERIVED — actions/checkout pin = 3d3c42e5aac5ba805825da76410c181273ba90b1 @ .github/workflows/ci.yml:545 — every job in the file carries the same pin with the comment v7.0.1; this pass made no forge read of the tag to confirm the commit.
 RISK-VALUE: NAMED, NOT DERIVED — runs-on = "medici-builder-public" @ .github/workflows/ci.yml:543 — it matches the other self-hosted jobs in the file; this pass has no read of the runner-group configuration to derive it further.
 
-**VERIFY: BLOCKED** — 11 of 12 rows pass at merged main b58cdc6b4d1b; row 2a fails in the witness only because the read-only bracket refuses its canary write (lane; nearest tracked class medici-finance/assay#9274), and no acceptance obligation was observed to fail. Status stays implemented.
+**VERIFY: BLOCKED** — 11 of 12 rows pass at merged main b58cdc6b4d1b; row 2a fails in the witness only because the read-only bracket refuses its canary write (lane; tracked by medici-finance/assay#9383), and no acceptance obligation was observed to fail. Status stays implemented.
 
 ## Review
 
