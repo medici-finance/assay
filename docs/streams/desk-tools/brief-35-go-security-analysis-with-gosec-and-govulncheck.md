@@ -92,7 +92,7 @@ design-fit:
 
 ## Ground rules
 
-- Follow the dependency-risk and release-age procedure before installing tools. No floating versions.
+- Follow the dependency-risk procedure before installing tools. No floating versions.
 - Preserve existing vet/tests, secret checks, workflow permissions and independent review.
 - Do not push workflow-file changes with a role App that lacks workflow permission; prepare the
   runsheet for the human. Do not dispatch workflows or probe live infrastructure.

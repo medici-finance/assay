@@ -338,8 +338,16 @@ func TestCheckVerifiedAgrees(t *testing.T) {
 // case's edits are applied at test time, never to the fixture. It needs the
 // full history.
 // regression: F-sg49-c-r1-F2
+// regression: #9158
 func TestFlipCorpusSources(t *testing.T) {
-	for _, s := range loadFlipCorpus(t) {
+	cnr := flipCorpusCouldNotRun(t)
+	var absent []string
+	sources := loadFlipCorpus(t)
+	for _, s := range sources {
+		if cnr != "" && !commitPresent(s.Commit) {
+			absent = append(absent, filepath.Base(s.dir))
+			continue
+		}
 		out, err := exec.Command("git", "show", s.Commit+":"+s.Path).Output()
 		if err != nil {
 			var ee *exec.ExitError
@@ -356,6 +364,43 @@ func TestFlipCorpusSources(t *testing.T) {
 			t.Errorf("%s: evidence.md differs from the Evidence section at %s", s.dir, s.Commit[:12])
 		}
 	}
+	if len(absent) > 0 {
+		t.Skipf("could-not-run: %d of %d fixtures' source commits are not in this checkout (%s); %s. The other %d were compared",
+			len(absent), len(sources), strings.Join(absent, ", "), cnr, len(sources)-len(absent))
+	}
+}
+
+// flipCorpusRequireTags is whether the run must have the corpus tags: under
+// GitHub Actions, read before TestMain clears GITHUB_ACTIONS. CI checks out
+// with full history and tags, so there an absent tag is a failure, never a
+// could-not-run.
+var flipCorpusRequireTags = os.Getenv("GITHUB_ACTIONS") == "true"
+
+// flipCorpusCouldNotRun names why this checkout cannot answer for commits
+// that only a corpus tag reaches: it holds no ref at all under
+// flipCorpusTagPrefix, as in a clone made without tags or the verify-runner
+// lane's mounted history, which carries only the admitted source's ancestry
+// (#9158). "" when the checkout has corpus tags or the run requires them
+// (flipCorpusRequireTags): then a missing commit or tag fails as before, so a
+// fixture added without its tag still goes red wherever tags were fetched.
+func flipCorpusCouldNotRun(t *testing.T) string {
+	t.Helper()
+	if flipCorpusRequireTags {
+		return ""
+	}
+	out, err := exec.Command("git", "for-each-ref", "--count=1", "--format=%(refname)", flipCorpusTagPrefix).Output()
+	if err != nil {
+		t.Fatalf("could-not-check: git for-each-ref %s: %v", flipCorpusTagPrefix, err)
+	}
+	if strings.TrimSpace(string(out)) != "" {
+		return ""
+	}
+	return "this checkout holds no tag under " + flipCorpusTagPrefix + " (fetch tags, or run where GITHUB_ACTIONS=true, where this is a failure)"
+}
+
+// commitPresent is whether this checkout holds commit sha.
+func commitPresent(sha string) bool {
+	return exec.Command("git", "cat-file", "-e", sha+"^{commit}").Run() == nil
 }
 
 // flipCorpusTagPrefix is the durable namespace for fixture source commits
@@ -369,9 +414,17 @@ const flipCorpusTagPrefix = "refs/tags/corpus/flipcorpus/"
 // passes only while unprotected side branches survive on the remote. A
 // failure names the fixture and the tag it wants.
 // regression: F-sg49-c-r1-F1
+// regression: #9158
 func TestFlipCorpusReachable(t *testing.T) {
-	for _, s := range loadFlipCorpus(t) {
+	cnr := flipCorpusCouldNotRun(t)
+	var unknown []string
+	sources := loadFlipCorpus(t)
+	for _, s := range sources {
 		if exec.Command("git", "merge-base", "--is-ancestor", s.Commit, "HEAD").Run() == nil {
+			continue
+		}
+		if cnr != "" {
+			unknown = append(unknown, filepath.Base(s.dir))
 			continue
 		}
 		out, err := exec.Command("git", "for-each-ref", "--contains", s.Commit,
@@ -388,5 +441,9 @@ func TestFlipCorpusReachable(t *testing.T) {
 		}
 		t.Errorf("%s: commit %s is not reachable from HEAD and %s (want tag %s%s)",
 			s.dir, s.Commit, why, flipCorpusTagPrefix, filepath.Base(s.dir))
+	}
+	if len(unknown) > 0 {
+		t.Skipf("could-not-run: %d of %d fixtures' commits are not reachable from HEAD (%s) and %s. The other %d are reachable from HEAD",
+			len(unknown), len(sources), strings.Join(unknown, ", "), strings.TrimPrefix(cnr, "this checkout "), len(sources)-len(unknown))
 	}
 }
