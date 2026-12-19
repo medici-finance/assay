@@ -2150,6 +2150,125 @@ and its `echo $?` shape needs a driver Verify-row amendment (#7330).
 
 **VERIFY: BLOCKED** — rows 12 and 15 are could-not-run on this run's witnesses at 9354d68a5d0c; 14/16 rows pass, and no acceptance obligation was observed to fail. Row 12: the bracket's git-history copy has no origin remote, so deskkit and deskdispatch forge-resolving tests fail (#4322; both pass on the host with the remote present), and seven deskwt fixtures cannot configure global git under the declared GIT_CONFIG_GLOBAL=/dev/null (#7322; deskwt passes with it unset). Row 15: its `echo $?` exit decides nothing, and the printed value in reproductions is `1`, from six could-not-check repository-authority problems in other briefs (#7330). This is not a pass; status stays implemented.
 
+### Non-implementer verifier re-run: 2026-12-19, host witness plus container-netns bracket, merged main 1abbf393f45087e56617edda6fbf925d6a34a22e
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestToolRunSaidSkipsPreambleAndCarriesTheToolsOwnMessage$' -count=1 && go test ./internal/deskkit/ -run '^TestToolRunFailShapeAndCarriedDetail$' -count=1` | pass exit=0 sandbox=container-netns | sha256:b03f3a8fc7c2 | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReportErrorOffIsByteIdentical$' -count=1 && go test ./internal/deskkit/ -run '^TestReportErrorOnPrintsChainCommandsAndTimings$' -count=1` | pass exit=0 sandbox=container-netns | sha256:3e1b2c12bd8a | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestScrubRedactsEveryTransportShape$' -count=1` | pass exit=0 sandbox=container-netns | sha256:bc87af0e7a86 | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestTraceNeverPrintsACredential$' -count=1` | pass exit=0 sandbox=container-netns | sha256:44a8ab5f841d | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestRefusedWithCauseStaysARefusal$' -count=1 && go test ./internal/deskkit/ -run '^TestTraceEnabledReadsTheEnvSpellings$' -count=1` | pass exit=0 sandbox=container-netns | sha256:224daf44956f | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestClaimAcquireFailureNamesTheClaimToolsOwnMessage$' -count=1 && go test ./cmd/deskdispatch/ -run '^TestGitOutFailureCarriesGitStderr$' -count=1` | pass exit=0 sandbox=container-netns | sha256:e377dc7ea22e | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeCreateFailureCarriesDeskwtStderrAndTheCommandLine$' -count=1 && go test ./cmd/deskdispatch/ -run '^TestTraceIsOffByDefaultAndOutputIsUnchanged$' -count=1` | pass exit=0 sandbox=container-netns | sha256:38467e6c6dd9 | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestRunGitFailureCarriesStderrCommandAndExitStatus$' -count=1 && go test ./cmd/deskwt/ -run '^TestDeskwtTraceOffIsByteIdenticalAndOnCarriesTheCommand$' -count=1` | pass exit=0 sandbox=container-netns | sha256:3a4244bf6fae | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestTokenPathNoticeIsPrintedOnStderrNotStdout$' -count=1` | pass exit=0 sandbox=container-netns | sha256:a6f6654292a0 | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go test ./cmd/deskfile/ -run '^TestDedupeSearchPropagatesTheForgeDiagnosis$' -count=1 && go test ./cmd/deskfile/ -run '^TestDedupeSearchControlBytesStrippedByBackend$' -count=1` | pass exit=0 sandbox=container-netns | sha256:cefcb815b0ee | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test -timeout 300s ./internal/deskkit/... ./cmd/deskdispatch/... ./cmd/deskwt/... ./cmd/desktoken/... ./cmd/deskfile/... -count=1` | pass exit=0 sandbox=container-netns | sha256:177f2430edca | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 13 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestS2' -count=1 && go test ./internal/deskkit/ -run 'TestCorpus' -count=1` | pass exit=0 sandbox=container-netns | sha256:62606885bd1e | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && gofmt -l internal/deskkit/trace.go internal/deskkit/runtool.go internal/deskkit/scrub.go internal/deskkit/exitcodes.go cmd/deskdispatch cmd/deskwt cmd/desktoken cmd/deskfile > /tmp/dt21-fmt.out; test ! -s /tmp/dt21-fmt.out` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 15 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 sandbox=container-netns | sha256:fe24cfd73293 | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:5d7aa5b5bc7dbec94586e04c0c3ce5656991f35c8a90c55cc3da00969d10ac0f
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9312 run=db4b621fa9e524b73936f2608280308497e94ce32a1769ad6c9b3d4765aa7c0a source=1abbf393f45087e56617edda6fbf925d6a34a22e brief=docs/streams/desk-tools/brief-21-desk-trace-and-cause-carrying-errors.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=db4b621fa9e524b73936f2608280308497e94ce32a1769ad6c9b3d4765aa7c0a source=1abbf393f45087e56617edda6fbf925d6a34a22e tree=sha256:5d7aa5b5bc7dbec94586e04c0c3ce5656991f35c8a90c55cc3da00969d10ac0f witness=sha256:9a34a1413a2d280660bdcc55b670ab443a97838764cf60d2c26e439d3d6dbd3a opened=2026-12-19T01:23:08Z closed=2026-12-19T01:38:14Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 16 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/trace-mutations.json` | pass exit=0 | sha256:ca14ccb73bd2 | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#9312 run=db4b621fa9e524b73936f2608280308497e94ce32a1769ad6c9b3d4765aa7c0a source=1abbf393f45087e56617edda6fbf925d6a34a22e brief=docs/streams/desk-tools/brief-21-desk-trace-and-cause-carrying-errors.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+This is a fresh re-verify at the current merged main, graded under the witness-binding rule of §37
+(medici-finance/assay#9230). Every row was re-run under this run's own admission. No earlier witness is reused;
+the 2026-12-18 pass on medici-finance/assay#9311 (row 12 fail at 5e66e739c452) is superseded by this run, not
+carried into it.
+
+Source: 1abbf393f45087e56617edda6fbf925d6a34a22e. The delivering change is still
+1003557e167b97c74534d83bf5e47811118fa39c (medici-finance/assay#729), an ancestor of the source. Since the last
+witnessed source (5e66e739c452; 64 commits), per `git diff 5e66e739c452 1abbf393f450` over this brief's
+declared inputs:
+
+- trace.go, runtool.go, scrub.go, exitcodes.go, trace_test.go, trace-mutations.json and this brief are
+  byte-unchanged; the Verify table is unchanged.
+- The other changed files in the five touched packages and in cmd/muhar (12 files: deskwt test fixtures and
+  deskkit verifier-source, cross-repo and npm files) are behaviour outside this brief's retrofits.
+
+No Verify row carries a risk-bearing, live, mutating or end-to-end tag, and every answer under the brief's risk
+questions is no, so no row owes a fail-first witness and none was run at base.
+
+Admission: `deskdispatch --check-verifier --root <home> --brief docs/streams/desk-tools/brief-21-desk-trace-and-cause-carrying-errors.md`
+exited 0 for this detached home at the source above (desk tools v1.0.104, attestation medici-finance/assay#9312,
+model claude-opus-5-5, tier strong) before any row ran. Every row ran under the declared Git environment: all
+GIT_* variables and SSH_ASKPASS unset, then GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1,
+GIT_CONFIG_COUNT=0 and GIT_TERMINAL_PROMPT=0, with KUBECONFIG=/dev/null. The rows were split into two disjoint
+selections that together cover all 16 rows.
+
+- Rows 1-15 ran in the container-netns bracket above. The pinned verify-runner image ran by digest with
+  `--pull never --network none --read-only`, every flag the open step printed (read-only module cache,
+  git-history copy and roster copy, uid 501), `--tmpfs /tmp:exec`, HOME=/tmp and GOCACHE=/tmp/go-build. The
+  bracket opened 01:23:08Z, the rows ran 01:29:03Z-01:36:31Z, and the bracket closed 01:38:14Z. Host 1-minute
+  load was 8.51 at the start, between 6.99 and 14.19 across the run (30-second samples), and 11.18 at the end.
+  `--bracket-digest` read bracket=L22 verdict=match
+  span-lines=tree-digest:1,container-image:1,attestation:1 (witness sha256:9a34a1413a2d).
+- Row 16 (class check +mutation) ran on the host (darwin/arm64, no forge credential in the row environment),
+  01:38:24Z-01:40:41Z (1-minute load 7.68), after the bracket closed. It ran there because the mutation
+  harness writes each mutant into the source tree and the bracket's tree is read-only. Its witness table is
+  the second one above.
+
+How each row is counted (the witness grade binds, §37, medici-finance/assay#9230):
+
+- Rows 1-15: pass. Each container witness cell reads pass exit=0 sandbox=container-netns.
+- Row 12: pass, inside its fixed `-timeout 300s` budget this time. The 2026-12-18 fail was the same budget
+  running out at 1-minute host load 58.6 (medici-finance/assay#7027). This run's host load stayed between 6.99
+  and 14.19, and no package hit the budget. No `could not lock config` fixture failure
+  (medici-finance/assay#7322) and no forge-resolution failure (medici-finance/assay#4322) occurred.
+- Row 16: pass. The host witness reads pass exit=0. The harness exits 0 even when a mutant survives
+  (medici-finance/assay#4383), so a labelled supplemental run of the unchanged command (no acceptance credit),
+  01:40:44Z-01:42:53Z, read its summary: "Harness healthy: baseline GREEN, positive control CAUGHT." and
+  "Totals: 10 caught, 0 NOT CAUGHT, 0 could-not-mutate." Each of the ten mutations the row's Expect names was
+  CAUGHT.
+- Row 15: pass on its witness. The row ends in `echo $?`, so its exit status decides nothing and the witness
+  keeps only an output digest (sha256:fe24cfd73293). A labelled reproduction of the unchanged command in the
+  same image and mounts, with the roster copy under HOME, after the bracket closed (no acceptance credit),
+  01:43:08Z-01:45:24Z, printed `LINT: FAIL 6 problem(s)` and then `1`. All six are could-not-check
+  repository-authority readings ("origin has no single fetch URL") on other briefs: agent-execution/01,
+  desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16. The cause is the
+  git-history copy's missing origin fetch URL (medici-finance/assay#4823), and none of the six concerns this
+  brief. The row's `echo $?` shape is a check-definition matter for a driver Verify-row amendment
+  (medici-finance/assay#7330), not a regrade of this witness.
+
+Risk-bearing values, enumerated over trace.go, runtool.go, scrub.go and exitcodes.go at this source (re-read at
+1abbf393f450; each literal below is at the same line as at 5e66e739c452):
+
+- `traceStepCap = 200` @ tools/desk/internal/deskkit/trace.go:54. Ledger size; a reversible operational knob.
+- `envTruthy` spellings `"1", "true", "yes", "on"` @ tools/desk/internal/deskkit/trace.go:98. Reversible.
+- `redactedMarker = "<redacted>"` @ tools/desk/internal/deskkit/scrub.go:51. Reversible display text.
+- `reURLUserinfo`, `reAuthHeader` and `reSecretEnvAssign` @ tools/desk/internal/deskkit/scrub.go:33, :38 and
+  :44-45. These rank first: once a trace that printed a credential has been shared, no redeploy can withdraw it.
+- `RefusedWithCause` builds `Code: ExitRefused` @ tools/desk/internal/deskkit/exitcodes.go:197, with
+  `ExitRefused = 5` @ exitcodes.go:51. A changed code would let a caller treat a refusal as something else;
+  an edit would reverse it.
+- These four files are byte-unchanged since the last witness, so no literal constant, bound or threshold in
+  them changed.
+
+RISK-VALUE: DERIVED — reURLUserinfo = `://([^:/@\s]*):([^@\s]+)@` @ tools/desk/internal/deskkit/scrub.go:33 — RFC 3986 userinfo is `user:password` ending at the first `@` before the host. The user part may be empty, and an `@` inside a password must be percent-encoded. So `[^:/@\s]*` covers every user part, including the empty one of the password-only form, and `[^@\s]+` after the colon spans the whole password of any well-formed URL.
+RISK-VALUE: DERIVED — RefusedWithCause Code = ExitRefused (5) @ tools/desk/internal/deskkit/exitcodes.go:197 — the brief's ground rule "no exit code changes", and its design fact that RefusedWithCause stays a refusal, require the code `Refused` returns (exitcodes.go:183).
+RISK-VALUE: NAMED, NOT DERIVED — reSecretEnvAssign name keywords TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY|PRIVATE_KEY|CREDENTIAL|PAT @ tools/desk/internal/deskkit/scrub.go:44-45 — a keyword list is a heuristic with no closed derivation. A credential variable named outside it (for example, one ending in _AUTH or _KEY) is caught only if its value matches a body-scanner shape. Completeness is tracked by medici-finance/assay#1616.
+RISK-VALUE: NAMED, NOT DERIVED — reAuthHeader = `(?i)(authorization\s*[:=]\s*)(token |bearer |basic )?\S+` @ tools/desk/internal/deskkit/scrub.go:38 — it redacts only the first whitespace-free run after the optional scheme word, which covers the three named schemes. For any other scheme word, the scheme word itself is what gets redacted, and the credential after it is left to the body-scanner shapes. No spec text fixes the scheme set (medici-finance/assay#1616).
+
+Tally: 16 of 16 rows pass on this run's execution witnesses at 1abbf393f450 (rows 1-15 in the closed
+container-netns bracket, row 16 on the host); 0 fail, 0 could-not-run. Row 15's witness pass stands under §37;
+its `echo $?` shape and the `1` its reproduction printed (from could-not-check origin authority on six other
+briefs, medici-finance/assay#4823) remain open as the Verify-row amendment request medici-finance/assay#7330.
+
+**VERIFY: PASS** — 16/16 rows pass on this run's witnesses at 1abbf393f450, 0 fail; row 12 completed inside its 300s budget (1-minute host load 6.99-14.19). Gate model, all four risk answers no; the verified flip is the desk's landing, not this entry's.
+
 ## Review
 
 Gate: model (all four risk answers no). Model-gated because the two hazards this change
