@@ -1756,7 +1756,8 @@ func isCapsKeyAssign(raw string, start int, run string) bool {
 //  1. The key passes looksLikeWords, and the whole token carries no credentialStems entry,
 //     so `databasePassword=<letters>` keeps refusing. The token is read back from raw to
 //     its boundary (start of text, whitespace, or a lowerIdentLead byte other than `-`)
-//     by lowerIdentFullKey, so a stem in an earlier segment counts too.
+//     by lowerIdentFullKey, with its `-` bytes dropped, so a stem in an earlier segment or
+//     split by a dash counts too.
 //  2. The value is 1 to maxLowerIdentValue bytes, every one a-z: no digit, no capital.
 //  3. The run stands alone: it starts the text or follows one of lowerIdentLead, so a key
 //     glued behind `_` or `.` refuses. A leading `+` is stripped only at a line start (a
@@ -1800,13 +1801,15 @@ func isLowerIdentAssign(raw string, start, end int) bool {
 // lowerIdentFullKey returns the whole token whose run-visible tail is key, reading back from
 // start in raw to the token boundary: the start of the text, whitespace, or a lowerIdentLead
 // byte other than `-`. `--client-name=` reaches the loop as `name=` and is read back as
-// `--client-name`; any other joining byte is read across the same way.
+// `--client-name`; any other joining byte is read across the same way. The `-` bytes are
+// dropped from the result, so a word split by dashes is checked whole (`--clientna-me=`
+// is checked as `clientname`).
 func lowerIdentFullKey(raw string, start int, key string) string {
 	i := start
 	for i > 0 && (raw[i-1] == '-' || !strings.ContainsRune(lowerIdentLead, rune(raw[i-1]))) {
 		i--
 	}
-	return raw[i:start] + key
+	return strings.ReplaceAll(raw[i:start], "-", "") + key
 }
 
 // lowerIdentEnds reports whether the token ends at raw[i]: the text ends, a lowerIdentEnd

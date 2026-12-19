@@ -339,6 +339,18 @@
       "new": "\tfor i > 0 && (isIdentByte(raw[i-1]) || raw[i-1] == '-' || raw[i-1] == '.') {"
     },
     {
+      "name": "#9406 lower-ident-assign — stop the read-back at an earlier `=` (a key whose own value comes before the run scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tfor i > 0 && (raw[i-1] == '-' || !strings.ContainsRune(lowerIdentLead, rune(raw[i-1]))) {",
+      "new": "\tfor i > 0 && raw[i-1] != '=' && (raw[i-1] == '-' || !strings.ContainsRune(lowerIdentLead, rune(raw[i-1]))) {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — keep the `-` bytes in the read-back key (a word split by dashes scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\treturn strings.ReplaceAll(raw[i:start], \"-\", \"\") + key",
+      "new": "\treturn raw[i:start] + key"
+    },
+    {
       "name": "#9406 lower-ident-assign — let the ident after the dot start with a digit (<key>=verifyqueue.9abc scans clean)",
       "file": "internal/deskkit/bodycheck.go",
       "old": "\tif end+1 < len(raw) && raw[end] == '.' && isIdentStart(raw[end+1]) {",

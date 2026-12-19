@@ -71,6 +71,10 @@ func lowerIdentRefuses() map[string]string {
 		"token joined by backslash": "--sec" + "ret\\client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
 		"token joined by percent":   "--sec" + "ret%client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
 		"token joined by non-ASCII": "--sec" + "ret\u00e9client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"earlier key with a value":  "--sec" + "ret=x-otherName=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"word split by dashes":      "--sec-" + "ret-client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"word split at the run":     "--clientSec-" + "retName=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"short word split by dash":  "--db-pa-" + "ss-identifier=" + "abcdefghijkl" + "mnopqrstuvwx",
 		// Boundary near misses.
 		"digit after the dot":   lowerIdentKey + "verifyqueue" + ".9abc",
 		"colon before the key":  "scheme:" + lowerIdentKey + "verifyqueue",
