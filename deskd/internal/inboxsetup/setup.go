@@ -154,17 +154,17 @@ func (w *wizard) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	out.Header().Set("Referrer-Policy", "same-origin")
 	out.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'")
 	if r.Host != w.Addr {
-		http.Error(out, "Invalid host", 403)
+		http.Error(out, "Invalid host", http.StatusForbidden)
 		return
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.finished {
-		http.Error(out, "Starting inbox. Open /inbox shortly.", 503)
+		http.Error(out, "Starting inbox. Open /inbox shortly.", http.StatusServiceUnavailable)
 		return
 	}
 	if r.Method == "GET" && r.URL.Path == "/go" {
-		http.Redirect(out, r, "/", 303)
+		http.Redirect(out, r, "/", http.StatusSeeOther)
 		return
 	}
 	if r.URL.Path != "/" && r.URL.Path != "/go" {
@@ -173,13 +173,13 @@ func (w *wizard) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	}
 	v, err := w.current()
 	if err != nil {
-		http.Error(out, "Cannot verify this cell’s existing GitHub App registration. Check the cell inbox directory.", 409)
+		http.Error(out, "Cannot verify this cell’s existing GitHub App registration. Check the cell inbox directory.", http.StatusConflict)
 		return
 	}
 	if r.Method == "POST" {
 		r.Body = http.MaxBytesReader(out, r.Body, 4096)
 		if r.URL.Path != "/go" || r.Header.Get("Origin") != w.Base || r.ParseForm() != nil || subtle.ConstantTimeCompare([]byte(w.nonce), []byte(r.PostForm.Get("nonce"))) != 1 || r.PostForm.Get("stage") != strconv.Itoa(v.Stage) {
-			http.Error(out, "Setup step expired. Reload the setup page.", 403)
+			http.Error(out, "Setup step expired. Reload the setup page.", http.StatusForbidden)
 			return
 		}
 		w.nonce = rand.Text()
@@ -196,7 +196,7 @@ func (w *wizard) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 				break
 			}
 			w.registration = reg
-			http.Redirect(out, r, reg.url, 303)
+			http.Redirect(out, r, reg.url, http.StatusSeeOther)
 			return
 		case 2:
 			if e := w.backend.verify(r.Context(), v.Org); e != nil {
@@ -222,21 +222,21 @@ func (w *wizard) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			}
 			w.finished = true
 			out.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprint(out, `<!doctype html><meta http-equiv="refresh" content="1;url=/auth/login?return_to=%2Finbox"><title>Opening Assay Inbox</title><a href="/auth/login?return_to=%2Finbox">Sign in to open your inbox</a>`)
+			_, _ = fmt.Fprint(out, `<!doctype html><meta http-equiv="refresh" content="1;url=/auth/login?return_to=%2Finbox"><title>Opening Assay Inbox</title><a href="/auth/login?return_to=%2Finbox">Sign in to open your inbox</a>`)
 			close(w.done)
 			return
 		}
 		if v.Error == "" {
-			http.Redirect(out, r, "/", 303)
+			http.Redirect(out, r, "/", http.StatusSeeOther)
 			return
 		}
 	} else if r.Method != "GET" {
-		http.Error(out, "Method not allowed", 405)
+		http.Error(out, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	out.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if v.Error != "" {
-		out.WriteHeader(409)
+		out.WriteHeader(http.StatusConflict)
 	}
 	_ = view.Execute(out, v)
 }
@@ -258,7 +258,11 @@ func (p *Profile) Run(ctx context.Context, ln net.Listener, id, secret string) (
 	child, cancel := context.WithCancel(ctx)
 	b := &tools{profile: p, dir: dir, ctx: child}
 	w := p.wizard(Settings{ClientID: id, Secret: secret, Tokens: dir}, b)
-	clean := func() { cancel(); b.wg.Wait(); os.RemoveAll(dir) }
+	clean := func() {
+		cancel()
+		b.wg.Wait()
+		removeSessionDir(dir)
+	}
 	server := http.Server{Handler: w, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second}
 	exited := make(chan error, 1)
 	go func() { exited <- server.Serve(keepOpen{ln}) }()
@@ -307,6 +311,12 @@ func (p *Profile) Run(ctx context.Context, ln net.Listener, id, secret string) (
 		}
 	}()
 	return settings, clean, nil
+}
+
+func removeSessionDir(dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintln(os.Stderr, "Could not remove the temporary inbox credentials in", dir)
+	}
 }
 
 type keepOpen struct{ net.Listener }

@@ -182,7 +182,7 @@ func main() {
 		if err != nil {
 			fatal(1, "inbox address: %v", err)
 		}
-		defer ln.Close()
+		defer func() { _ = ln.Close() }()
 		settings, clean, err := setupProfile.Run(ctx, ln, os.Getenv(oauthClientEnv), os.Getenv(oauthSecretEnv))
 		if err != nil {
 			fatal(1, "setup: %v", err)

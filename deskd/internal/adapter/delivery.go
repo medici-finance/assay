@@ -32,7 +32,7 @@ type DeliverySnapshot struct {
 	Partial, NoBranch bool
 }
 
-var deliveryError = errors.New("delivery data unavailable")
+var errDeliveryUnavailable = errors.New("delivery data unavailable")
 var oidPattern = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 var boardPath = regexp.MustCompile(`^docs/streams/(?:graph-repos\.yaml|[A-Za-z0-9][A-Za-z0-9_-]*/(?:README\.md|brief-[0-9]+-[A-Za-z0-9_.-]+\.md))$`)
 
@@ -40,7 +40,7 @@ func (r *ReloadingRouter) deliveryClient(repo Repo) (DeliveryReader, error) {
 	route, _ := r.snapshot()
 	c, ok := route.byOwner[repo.Owner].(DeliveryReader)
 	if !ok {
-		return nil, deliveryError
+		return nil, errDeliveryUnavailable
 	}
 	return c, nil
 }
@@ -62,19 +62,19 @@ func (c *Client) deliveryQuery(ctx context.Context, repo Repo, selection string)
 	literal := func(s string) string { v, _ := json.Marshal(s); return string(v) }
 	b, err := c.graphQL(ctx, fmt.Sprintf("query { repository(owner:%s,name:%s){ nameWithOwner %s } }", literal(repo.Owner), literal(repo.Name), selection))
 	if err != nil {
-		return nil, deliveryError
+		return nil, errDeliveryUnavailable
 	}
 	var env struct {
 		Errors []json.RawMessage
 		Data   struct{ Repository map[string]json.RawMessage }
 	}
 	if json.Unmarshal(b, &env) != nil || len(env.Errors) > 0 {
-		return nil, deliveryError
+		return nil, errDeliveryUnavailable
 	}
 	data := env.Data.Repository
 	var name string
 	if json.Unmarshal(data["nameWithOwner"], &name) != nil || !strings.EqualFold(name, repo.String()) {
-		return nil, deliveryError
+		return nil, errDeliveryUnavailable
 	}
 	return data, nil
 }
@@ -88,7 +88,7 @@ func (c *Client) Delivery(ctx context.Context, repo Repo, numbers []int) (Delive
 	}
 	for _, n := range numbers {
 		if n <= 0 {
-			return d, deliveryError
+			return d, errDeliveryUnavailable
 		}
 		fmt.Fprintf(&q, "i%d:issue(number:%d){state updatedAt} ", n, n)
 	}
@@ -113,7 +113,7 @@ func (c *Client) Delivery(ctx context.Context, repo Repo, numbers []int) (Delive
 					Target struct{ OID string }
 				}
 				if json.Unmarshal(data["defaultBranchRef"], &ref) != nil || !oidPattern.MatchString(ref.Target.OID) || ref.Name == "" {
-					return d, deliveryError
+					return d, errDeliveryUnavailable
 				}
 				d.Branch, d.Head = ref.Name, ref.Target.OID
 			}
@@ -136,7 +136,7 @@ func (c *Client) Delivery(ctx context.Context, repo Repo, numbers []int) (Delive
 			}
 		}
 		if json.Unmarshal(data["pullRequests"], &pulls) != nil || pulls.PageInfo == nil || pulls.Nodes == nil {
-			return d, deliveryError
+			return d, errDeliveryUnavailable
 		}
 		for _, p := range pulls.Nodes {
 			if p.Number <= 0 || seen[p.Number] || p.State != "OPEN" {
@@ -165,7 +165,7 @@ func (c *Client) Delivery(ctx context.Context, repo Repo, numbers []int) (Delive
 func (c *Client) BoardFiles(ctx context.Context, repo Repo, sha string, paths []string) (map[string]string, error) {
 	result := map[string]string{}
 	if !oidPattern.MatchString(sha) || len(paths) > 96 {
-		return result, deliveryError
+		return result, errDeliveryUnavailable
 	}
 	for len(paths) > 0 {
 		batch := paths[:min(12, len(paths))]
@@ -173,7 +173,7 @@ func (c *Client) BoardFiles(ctx context.Context, repo Repo, sha string, paths []
 		var q strings.Builder
 		for i, path := range batch {
 			if !boardPath.MatchString(path) {
-				return result, deliveryError
+				return result, errDeliveryUnavailable
 			}
 			fmt.Fprintf(&q, "b%d:object(expression:%q){... on Blob{byteSize text}} ", i, sha+":"+path)
 		}
@@ -188,13 +188,13 @@ func (c *Client) BoardFiles(ctx context.Context, repo Repo, sha string, paths []
 			}
 			raw, ok := data[fmt.Sprintf("b%d", i)]
 			if !ok {
-				return result, deliveryError
+				return result, errDeliveryUnavailable
 			}
 			if string(raw) == "null" {
 				continue
 			}
 			if json.Unmarshal(raw, &blob) != nil || blob.Text == nil || len(*blob.Text) != blob.ByteSize {
-				return result, deliveryError
+				return result, errDeliveryUnavailable
 			}
 			result[path] = *blob.Text
 		}

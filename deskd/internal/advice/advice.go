@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -97,7 +98,11 @@ func (c *cli) Suggest(ctx context.Context, cell string, in Input) (Result, error
 	if err != nil {
 		return empty, ErrRun
 	}
-	defer os.RemoveAll(dir)
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			log.Print("Could not remove temporary inbox advice files")
+		}
+	}()
 	prompt := instruction + string(data)
 	var args []string
 	if c.name == "Codex" {

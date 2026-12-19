@@ -31,7 +31,9 @@ func TestDeliveryPagesAndCommit(t *testing.T) {
 			t.Error("unexpected query")
 			return
 		}
-		fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":"org/repo",%s}}}`, response)
+		if _, err := fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":"org/repo",%s}}}`, response); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer ts.Close()
 	ctx := context.Background()
@@ -54,7 +56,9 @@ func TestDeliveryPagesAndCommit(t *testing.T) {
 
 func TestPRWithoutDefaultBranch(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"data":{"repository":{"nameWithOwner":"org/repo","defaultBranchRef":null,"pullRequests":{"totalCount":1,"nodes":[{"number":12,"state":"OPEN","body":"Blocked by org/home#42"}],"pageInfo":{"hasNextPage":false}}}}}`)
+		if _, err := fmt.Fprint(w, `{"data":{"repository":{"nameWithOwner":"org/repo","defaultBranchRef":null,"pullRequests":{"totalCount":1,"nodes":[{"number":12,"state":"OPEN","body":"Blocked by org/home#42"}],"pageInfo":{"hasNextPage":false}}}}}`); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer ts.Close()
 	c := NewGitHub(ts.URL, "fixture", nil)

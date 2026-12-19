@@ -20,7 +20,7 @@ import (
 )
 
 var permissions = map[string]string{"metadata": "read", "issues": "read", "pull_requests": "read", "contents": "read"}
-var unavailable = errors.New("inbox registration unavailable")
+var errRegistrationUnavailable = errors.New("inbox registration unavailable")
 
 type registration struct {
 	url  string
@@ -56,21 +56,21 @@ func (b *tools) read(owner string) (row, error) {
 	}
 	var state struct{ Apps []row }
 	if e != nil || json.Unmarshal(raw, &state) != nil || len(state.Apps) != 1 {
-		return row{}, unavailable
+		return row{}, errRegistrationUnavailable
 	}
 	a := state.Apps[0]
 	if !strings.EqualFold(a.Owner, owner) || !login.MatchString(a.App) {
-		return row{}, unavailable
+		return row{}, errRegistrationUnavailable
 	}
 	if a.State == "pending" || a.State == "posted" || a.State == "paused" {
 		return row{}, nil
 	}
 	if a.State != "keyed" || !regexp.MustCompile("^[0-9]+$").MatchString(a.ID) {
-		return row{}, unavailable
+		return row{}, errRegistrationUnavailable
 	}
 	st, e := os.Lstat(filepath.Join(dir, a.App+".pem"))
 	if e != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0077 != 0 {
-		return row{}, unavailable
+		return row{}, errRegistrationUnavailable
 	}
 	return a, nil
 }
@@ -89,11 +89,11 @@ func childEnv(dir string) []string {
 }
 func (b *tools) begin(org, account string) (*registration, error) {
 	if !b.profile.Roster.Human(account) {
-		return nil, unavailable
+		return nil, errRegistrationUnavailable
 	}
 	dir := b.home(org)
 	if keys, e := filepath.Glob(filepath.Join(dir, "*.pem")); e != nil || len(keys) > 0 {
-		return nil, unavailable
+		return nil, errRegistrationUnavailable
 	}
 	// Select the account explicitly. Never switch the user's gh login.
 	authCtx, cancelAuth := context.WithTimeout(b.ctx, 15*time.Second)
@@ -102,7 +102,7 @@ func (b *tools) begin(org, account string) (*registration, error) {
 	auth.Env = childEnv(dir)
 	raw, e := auth.Output()
 	if e != nil || strings.TrimSpace(string(raw)) == "" {
-		return nil, unavailable
+		return nil, errRegistrationUnavailable
 	}
 	name := "inbox-" + strings.ToLower(rand.Text()[:12]) + "-app"
 	doc, _ := json.Marshal(map[string]any{"name": name, "description": "Read decisions for the " + b.profile.Cell + " cell.", "url": "https://github.com/" + org, "public": false, "default_permissions": permissions, "default_events": []string{}})
@@ -113,7 +113,7 @@ func (b *tools) begin(org, account string) (*registration, error) {
 	_, e = file.Write(doc)
 	closed := file.Close()
 	if e != nil || closed != nil {
-		return nil, unavailable
+		return nil, errRegistrationUnavailable
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
 	cmd := exec.CommandContext(ctx, "deskapps", "init", "--manifest", file.Name(), "--org", org, "--no-browser", "--port", "0")
@@ -122,7 +122,7 @@ func (b *tools) begin(org, account string) (*registration, error) {
 	pipe, e := cmd.StdoutPipe()
 	if e != nil || cmd.Start() != nil {
 		cancel()
-		return nil, unavailable
+		return nil, errRegistrationUnavailable
 	}
 	stop := func() { cancel(); _ = cmd.Wait(); _ = os.Remove(file.Name()) }
 	line := make(chan string, 1)
@@ -145,7 +145,7 @@ func (b *tools) begin(org, account string) (*registration, error) {
 	case <-time.After(15 * time.Second):
 	}
 	stop()
-	return nil, unavailable
+	return nil, errRegistrationUnavailable
 }
 
 func (b *tools) verify(parent context.Context, org string) error {
@@ -153,13 +153,13 @@ func (b *tools) verify(parent context.Context, org string) error {
 	defer cancel()
 	a, e := b.read(org)
 	if e != nil || a.ID == "" {
-		return unavailable
+		return errRegistrationUnavailable
 	}
 	stage, e := os.MkdirTemp(b.dir, "check-")
 	if e != nil {
 		return e
 	}
-	defer os.RemoveAll(stage)
+	defer removeSessionDir(stage)
 	pem := filepath.Join(b.home(org), a.App+".pem")
 	path := filepath.Join(stage, "read")
 	prefix := strings.TrimSuffix(strings.ToUpper(strings.ReplaceAll(a.App, "-", "_")), "_APP")
@@ -168,23 +168,23 @@ func (b *tools) verify(parent context.Context, org string) error {
 	cmd.Dir = stage
 	cmd.Env = append(childEnv(stage), "WORKER_APP="+a.App, prefix+"_APP_ID="+a.ID, prefix+"_PEM="+pem, prefix+"_TOKEN="+path)
 	if cmd.Run() != nil {
-		return unavailable
+		return errRegistrationUnavailable
 	}
 	raw, e := os.ReadFile(path + ".perms")
 	var perms map[string]string
 	if e != nil || json.Unmarshal(raw, &perms) != nil || !maps.Equal(perms, permissions) {
-		return unavailable
+		return errRegistrationUnavailable
 	}
 	coverage := exec.CommandContext(ctx, "desktoken", "coverage", "worker", "--json")
 	coverage.Dir = stage
 	coverage.Env = append(childEnv(stage), "WORKER_APP="+a.App, "WORKER_APP_ID="+a.ID, "WORKER_PEM="+pem)
 	data, e := coverage.Output()
 	if e != nil || !matches(data, org, b.profile.ByOwner[org]) {
-		return unavailable
+		return errRegistrationUnavailable
 	}
 	st, e := os.Lstat(path)
 	if e != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 65536 {
-		return unavailable
+		return errRegistrationUnavailable
 	}
 	return os.Rename(path, filepath.Join(b.dir, strings.ToUpper(strings.ReplaceAll(org, "-", "_"))))
 }

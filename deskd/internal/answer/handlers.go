@@ -85,11 +85,11 @@ func (h *Handlers) Handler() http.Handler {
 	if h.Advice != nil {
 		mux.HandleFunc("POST /answer/{id}/advice", h.loopback(h.requireSession(func(w http.ResponseWriter, r *http.Request, sess *Session) {
 			if h.AuthLogin == nil || r.Header.Get("X-Assay-Advice") != "1" || r.Header.Get("Origin") == "" {
-				http.Error(w, "Forbidden", 403)
+				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
 			if login, ok := h.AuthLogin(r); !ok || login != sess.Actor {
-				http.Error(w, "Sign in again", 401)
+				http.Error(w, "Sign in again", http.StatusUnauthorized)
 				return
 			}
 			h.Advice(w, r)

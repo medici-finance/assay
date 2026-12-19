@@ -17,7 +17,9 @@ func TestDiscussionPages(t *testing.T) {
 		if r.URL.Path != "/graphql" || json.NewDecoder(r.Body).Decode(&q) != nil || !strings.Contains(q.Query, "issue(number:42)") || !strings.Contains(q.Query, `before:"next"`) {
 			t.Error("missing issue or cursor")
 		}
-		fmt.Fprint(w, response)
+		if _, err := fmt.Fprint(w, response); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer ts.Close()
 	ctx := context.Background()

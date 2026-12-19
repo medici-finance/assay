@@ -21,11 +21,11 @@ func (s *Server) ServeAdvice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) suggest(w http.ResponseWriter, r *http.Request, vm itemVM) {
 	row := vm.Row
 	if vm.Adviser == "" || r.Header.Get("X-Assay-Provider") != vm.Adviser {
-		http.Error(w, "Advice unavailable", 403)
+		http.Error(w, "Advice unavailable", http.StatusForbidden)
 		return
 	}
 	if row.Unparsed || row.Answered || row.Closed || r.Header.Get("X-Assay-Revision") != row.OptionsRev || r.Header.Get("X-Assay-Updated") != row.Updated {
-		http.Error(w, "Reload the issue", 409)
+		http.Error(w, "Reload the issue", http.StatusConflict)
 		return
 	}
 	d, ok := s.readThread(w, r, row.PlatformURL, "")
@@ -51,13 +51,13 @@ func (s *Server) suggest(w http.ResponseWriter, r *http.Request, vm itemVM) {
 	result, err := s.deps.Advice.Suggest(ctx, row.Cell, in)
 	switch {
 	case errors.Is(err, advice.ErrBusy):
-		http.Error(w, "Already running", 429)
+		http.Error(w, "Already running", http.StatusTooManyRequests)
 	case errors.Is(err, context.DeadlineExceeded):
-		http.Error(w, "Timed out", 504)
+		http.Error(w, "Timed out", http.StatusGatewayTimeout)
 	case errors.Is(err, advice.ErrFormat):
-		http.Error(w, "Invalid options", 422)
+		http.Error(w, "Invalid options", http.StatusUnprocessableEntity)
 	case err != nil:
-		http.Error(w, "Advice unavailable", 503)
+		http.Error(w, "Advice unavailable", http.StatusServiceUnavailable)
 	default:
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Content-Type-Options", "nosniff")

@@ -33,7 +33,7 @@ func (f *fakeBackend) verify(context.Context, string) error {
 	if f.ok {
 		return nil
 	}
-	return unavailable
+	return errRegistrationUnavailable
 }
 
 func testProfile(t *testing.T, cell, org, user string) *Profile {
@@ -129,7 +129,7 @@ func TestHandOff(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })}
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(keepOpen{ln}) }()
@@ -139,7 +139,9 @@ func TestHandOff(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		res.Body.Close()
+		if err := res.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if res.StatusCode != 204 {
 			t.Fatal(res.Status)
 		}
@@ -150,11 +152,19 @@ func TestHandOff(t *testing.T) {
 	if e := srv.Shutdown(ctx); e != nil {
 		t.Fatal(e)
 	}
-	<-done
-	ln.(*net.TCPListener).SetDeadline(time.Time{})
+	if err := <-done; err != http.ErrServerClosed {
+		t.Fatalf("Serve returned %v, want http.ErrServerClosed", err)
+	}
+	if err := ln.(*net.TCPListener).SetDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
 	next := http.Server{Handler: srv.Handler}
 	go func() { done <- next.Serve(ln) }()
 	check()
-	next.Close()
-	<-done
+	if err := next.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != http.ErrServerClosed {
+		t.Fatalf("Serve returned %v, want http.ErrServerClosed", err)
+	}
 }

@@ -13,7 +13,7 @@ import (
 )
 
 var loginRE = regexp.MustCompile("^[a-z0-9]+(-[a-z0-9]+)*$")
-var invalidRoster = errors.New("cell roster missing, ambiguous or unsafe")
+var errInvalidRoster = errors.New("cell roster missing, ambiguous or unsafe")
 
 func (r Roster) Human(login string) bool {
 	login = strings.ToLower(login)
@@ -36,12 +36,12 @@ func ReadRoster(path string) (Roster, error) {
 	for _, p := range []string{path, filepath.Dir(path)} {
 		st, e := os.Stat(p)
 		if e != nil || runtime.GOOS != "windows" && st.Mode().Perm()&0022 != 0 || p == path && (!st.Mode().IsRegular() || st.Size() > 1<<20) {
-			return Roster{}, invalidRoster
+			return Roster{}, errInvalidRoster
 		}
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return Roster{}, invalidRoster
+		return Roster{}, errInvalidRoster
 	}
 	vals := map[string]string{}
 	for _, line := range strings.Split(string(raw), "\n") {
@@ -70,7 +70,7 @@ func ReadRoster(path string) (Roster, error) {
 	}
 	rat := split("ASSAY_BLESS_LOGIN")
 	if len(rat) != 1 || clean(rat[0]) == "" {
-		return Roster{}, invalidRoster
+		return Roster{}, errInvalidRoster
 	}
 	r.Ratifier = clean(rat[0])
 	r.ids = make(map[string]int64)
@@ -82,7 +82,7 @@ func ReadRoster(path string) (Roster, error) {
 		if _, suffix, ok := strings.Cut(entry, ":"); ok {
 			id, e := strconv.ParseInt(suffix, 10, 64)
 			if e != nil || id <= 0 || r.ids[l] != 0 && r.ids[l] != id {
-				return Roster{}, invalidRoster
+				return Roster{}, errInvalidRoster
 			}
 			r.ids[l] = id
 		}
