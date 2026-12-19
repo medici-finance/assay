@@ -208,7 +208,7 @@ func verifyRunnerNodeProblem(dockerfile, base, checkPy string) string {
 		return "the node RUN has no bare `" + nodeCheckCmd + "` command"
 	case unpack < 0 || inst < 0 || npm < 0:
 		return "the node RUN does not unpack with `" + nodeUnpackCmd + "` and install the node binary and the npm package"
-	case !(amdArm < curl && armArm < curl && other < curl && curl < check && check < unpack && unpack < inst && unpack < npm):
+	case amdArm >= curl || armArm >= curl || other >= curl || curl >= check || check >= unpack || unpack >= inst || unpack >= npm:
 		return "the node RUN does not choose the pinned sha256 and download, then check, then unpack"
 	case unpack != check+2 || in.segs[check+1] != "mkdir /tmp/node":
 		return "the node RUN runs `" + in.segs[check+1] + "` between the check and the unpack, so the file unpacked need not be the file checked"
