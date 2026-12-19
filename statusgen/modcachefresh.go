@@ -236,6 +236,11 @@ func moduleEgressProblem(home string, roots, owners []string, env []string, stdo
 		if err != nil {
 			return nil, fmt.Errorf("fail-first base %s: %w", ffShort(b.commit), err)
 		}
+		// The stage pod has no public-Assay proof channel. Refuse before the
+		// host-only proof request, even for valid, identical checksums.
+		if b.stage && (len(bindings) != 0 || len(got) != 0) {
+			return nil, fmt.Errorf("the cluster stage cannot fetch modules under the verified owner")
+		}
 		if missing := unprovenBaseBindings(got, bindings); len(missing) > 0 {
 			return nil, fmt.Errorf("could-not-check — the fail-first base %s requires public Assay module versions the head does not bind (%s); nothing was sent to the proxy", ffShort(b.commit), strings.Join(missing, ", "))
 		}
@@ -261,6 +266,7 @@ func moduleEgressProblem(home string, roots, owners []string, env []string, stdo
 // commit, the scratch tree its go.mod and go.sum files were written to, and
 // the manifest roots present at it.
 type egressBase struct {
+	stage        bool
 	commit, tree string
 	roots        []string
 }
@@ -434,7 +440,15 @@ func moduleCachePathProblem(home, cache string) string {
 // head's proof, so no second proof is requested), and each is downloaded under
 // the same environment, after the head roots. The receipt records the base
 // and those roots.
-func prepareModuleCache(home, cache string, owners []string, base string, stdout io.Writer) (receiptModuleCache, error) {
+func prepareModuleCache(home, cache string, owners []string, base string, stdout io.Writer, stage ...protectedStageRequest) (receiptModuleCache, error) {
+	if len(stage) > 0 {
+		if len(stage) != 1 || !slices.Equal(owners, []string{protectedStageOwner}) || stage[0].Base != base {
+			return receiptModuleCache{}, fmt.Errorf("invalid protected stage request")
+		}
+		if err := stage[0].validate(home); err != nil {
+			return receiptModuleCache{}, err
+		}
+	}
 	roots, ok, err := homeModuleRoots(home)
 	if err != nil {
 		return receiptModuleCache{}, err
@@ -462,6 +476,9 @@ func prepareModuleCache(home, cache string, owners []string, base string, stdout
 	}
 	defer os.RemoveAll(scratch)
 	env := moduleDownloadEnv(cache, scratch)
+	if len(stage) > 0 {
+		env = append(env, "GOPRIVATE="+protectedStagePrivate)
+	}
 	// Each root's go.mod and go.sum are read once, before the screen, and the
 	// screen reads a private copy of exactly those bytes. The download below is
 	// then bound to the screened bytes on both sides, so neither the screen nor
@@ -489,7 +506,15 @@ func prepareModuleCache(home, cache string, owners []string, base string, stdout
 		if baseSnaps, baseScreened, err = snapshotModuleRoots(baseTree, baseRoots, filepath.Join(scratch, "base-screened")); err != nil {
 			return receiptModuleCache{}, err
 		}
-		baseScreen = append(baseScreen, egressBase{commit: base, tree: baseScreened, roots: baseRoots})
+		if len(stage) > 0 {
+			if err := stageReplacements(home, roots, env); err != nil {
+				return receiptModuleCache{}, err
+			}
+			if err := stageReplacements(baseTree, baseRoots, env); err != nil {
+				return receiptModuleCache{}, err
+			}
+		}
+		baseScreen = append(baseScreen, egressBase{stage: len(stage) > 0, commit: base, tree: baseScreened, roots: baseRoots})
 	}
 	proof, err := moduleEgressProblem(screened, roots, owners, env, stdout, baseScreen...)
 	if err != nil {
@@ -537,6 +562,9 @@ func prepareModuleCache(home, cache string, owners []string, base string, stdout
 	digest, err := homeTreeDigest(cache)
 	if err != nil {
 		return receiptModuleCache{}, fmt.Errorf("could-not-check — %v", err)
+	}
+	if len(stage) > 0 && digest != stage[0].CacheDigest {
+		return receiptModuleCache{}, fmt.Errorf("fresh stage cache differs from the admitted host digest")
 	}
 	return receiptModuleCache{Digest: digest, Roots: roots, PublicAssay: proof, Base: base, BaseRoots: baseRoots}, nil
 }

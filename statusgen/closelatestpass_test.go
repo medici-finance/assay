@@ -149,7 +149,7 @@ func TestGateCardOnlyWhereCloseCanStamp(t *testing.T) {
 // verify pass" takes its run from latestPassSpan / flipLatestPass — it does
 // not join this list (#5229).
 var stampRowReaders = map[string]bool{
-	"latestPassSpan":       true, // rows after the latest PASS: a refusal
+	"latestVerdictSpan":    true, // latestPassSpan's boundary: rows after the latest verdict are a refusal (#9248)
 	"flipReadRun":          true, // the span latestPassSpan bounds
 	"evidenceVerifierInfo": true, // the run latestPassRunFrom bounds
 	"flipReadLooseRun":     true, // the run latestPassRunFrom bounds
