@@ -510,7 +510,7 @@ Old parser gone, re-checked at acf60c2b823d: the non-test qualgen Go files have 
 
 **VERIFY: BLOCKED** — 7/9 rows checked-clean, 0 acceptance obligations failed, row 4 held (human-action: Verify row amended by #5864 after delivery with no version bump and no acceptance transition, medici-finance/assay#7869), row 9 held on check definition (the post-merge consumers row has no pinned base and cannot fail, #6811); gate: model
 
-### Non-implementer verifier re-run — 2026-12-19 claude-opus-5-5 verifier at 4c5a5505f6ec (container-netns bracket; 8/9 rows pass; row 4 fail in the read-only bracket, medici-finance/assay#9274)
+### Non-implementer verifier re-run — 2026-12-19 claude-opus-5-5 verifier at 4c5a5505f6ec (container-netns bracket; 8/9 rows exit 0; row 4 fail in the read-only bracket, medici-finance/assay#9274)
 
 | # | Command | Result | Output | Date | Runner |
 |---|---------|--------|--------|------|--------|
@@ -537,12 +537,12 @@ Witness grades: rows 1, 2, 3, 5, 6, 7, 8 and 9 pass exit=0; row 4 fail exit=1.
 
 Key output per row (the witness keeps only an output digest; sha256:e3b0c44298fc is the empty output of rows 1, 2, 3 and 6, whose commands send the test log to a file):
 - Rows 1, 2 and 3: exit 0, so each log held exactly one top-level PASS line for its test.
-- Row 4: fail, exit 1. Cause, as context only: the mutation harness writes mutants into the source tree, and the bracket mounts the home read-only. A supplemental run of `go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-19.json` in the same image and mounts printed `HARNESS BROKEN — run discarded.` and `positive control could not be validated (mutation "CONTROL — qualgen: a parse failure exits with the wrong code (usage exit 2 becomes 1)": restore ../../qualgen/cli.go: open ../../qualgen/cli.go: read-only file system)`. That lane defect is tracked on medici-finance/assay#9274 (fix in review on medici-finance/assay#9282). No mutant was planted, so this run says nothing about the owner tests either way. The grade stays fail.
+- Row 4: fail, exit 1. Cause, as context only: the mutation harness writes mutants into the source tree, and the bracket mounts the home read-only. A supplemental run of `go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-19.json` in the same image and mounts printed `HARNESS BROKEN — run discarded.` and `positive control could not be validated (mutation "CONTROL — qualgen: a parse failure exits with the wrong code (usage exit 2 becomes 1)": restore ../../qualgen/cli.go: open ../../qualgen/cli.go: read-only file system)`. That lane defect is tracked on medici-finance/assay#9274 (fix in review on medici-finance/assay#9282). No mutant was planted, so this run says nothing about the owner tests either way. The witness reads fail; the row is counted could-not-run.
 - Row 5: exit 0; 11 `ok` package lines and no FAIL line, including `ok github.com/medici-finance/assay/qualgen`.
 - Row 6: exit 0; no output.
 - Row 7: exit 0; printed `--- PASS: TestCLIOwnerMigrated`.
 - Row 8: exit 0; the floor ended `seed passes=26`.
-- Row 9: exit 0; `consumers: no brief files in the diff against 4c5a5505f6eccc538b33eb841385f18589faf6c2 — nothing to corroborate`. Context only: run post-merge with no pinned base, this check diffs the tree against itself and cannot fail; that check-definition question is tracked on medici-finance/assay#6811 (open) as a Verify-row amendment request. The grade stays pass.
+- Row 9: exit 0; `consumers: no brief files in the diff against 4c5a5505f6eccc538b33eb841385f18589faf6c2 — nothing to corroborate`. Context only: run post-merge with no pinned base, this check diffs the tree against itself and cannot fail; that check-definition question is tracked on medici-finance/assay#6811 (open) as a Verify-row amendment request. The witness grade is pass, but the row is held on check definition and counted uncovered.
 
 The row 4 detail and the row 5, 7, 8 and 9 lines come from supplemental container runs straight after the bracket closed, in the same image with the home mounted read-only and logs kept outside the home. They earn no credit for any row; they only show what the digests stand for.
 
@@ -550,7 +550,7 @@ Row 4 also stands under the re-baseline class on medici-finance/assay#7869. medi
 
 Fail-first: every field in the brief's risk block is "no", so no base run is owed and none was made; no row is graded non-discriminating.
 
-Row accounting: 9 required rows. 8 pass (rows 1, 2, 3, 5, 6, 7, 8 and 9). 1 fail (row 4, lane cause medici-finance/assay#9274). 0 could-not-run.
+Row accounting: 9 required rows. 7 checked-clean (rows 1, 2, 3, 5, 6, 7 and 8). 0 acceptance obligations failed. 2 uncovered: row 4 could-not-run (witness reads fail exit=1, but the harness discarded itself in the read-only bracket before any mutant was planted, medici-finance/assay#9274; credit also needs a re-baseline approval, medici-finance/assay#7869) and row 9 held on check definition (cannot fail post-merge with no pinned base, medici-finance/assay#6811).
 
 Risk-bearing values. qualgen is unchanged since acf60c2b823d, so the enumeration over the delivery diff (medici-finance/assay#3152) and later qualgen changes matches the 2026-12-06 section. Every line below was re-read at 4c5a5505f6ec.
 RISK-VALUE: DERIVED — ciWriterToken = "ci" @ qualgen/report.go:38, bound only through the env setting quality-writer (ciWriterEnv = "QUALGEN_QUALITY_WRITER" @ qualgen/report.go:37; no flag, no default) @ qualgen/cli.go:230. The pre-migration code used the same authority, so the migration adds no new way to authorize the committed-view write; unset and empty both resolve to "", which does not authorize it.
@@ -560,7 +560,7 @@ RISK-VALUE: NAMED, NOT DERIVED — defect-labels default = "bug,defect,incident"
 
 Old parser gone, re-checked at 4c5a5505f6ec: the non-test qualgen Go files import no flag package (cli.go imports cobra, pflag and viper) and call no flag.NewFlagSet or flag.Parse. Each invocation builds its own Viper (viper.NewWithOptions @ qualgen/cli.go:509). Cobra's completion command is disabled (DisableDefaultCmd @ qualgen/cli.go:121) and completion requests are refused (refuseCompletionRequests @ qualgen/cli.go:149).
 
-**VERIFY: FAIL** — 8/9 rows pass, row 4 fail exit=1 (lane cause: the mutation harness cannot write mutants in the read-only bracket, medici-finance/assay#9274; no deliverable defect observed); row 4 also needs a re-baseline approval before any credit (medici-finance/assay#7869); gate: model
+**VERIFY: BLOCKED** — 7/9 rows checked clean, 0 acceptance obligations failed; row 4 could-not-run (the mutation harness cannot write mutants in the read-only bracket, medici-finance/assay#9274; it also needs a re-baseline approval before any credit, medici-finance/assay#7869); row 9 held on check definition (medici-finance/assay#6811); no deliverable defect observed; gate: model
 
 ## Review
 Gate: model. Check legacy-form coverage against the consumers and that the old parser is gone.
