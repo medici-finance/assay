@@ -1609,11 +1609,11 @@ Context for passing rows. None of this changes a grade.
 - Row 11 passes on its exit status. muhar still exits 0 when a mutant survives (medici-finance/assay#4383), and the witness keeps only an output digest, so this run cannot show whether a mutant survived. The deskboard spec's body-edit entry anchor still matches more than one line of the board source; the ambiguous-anchor defect medici-finance/assay#6447 is still open. That entry guards the body-edit class, not this brief's deliverable.
 - Row 12 passes in the bracket, as it did at 5e66e739. The wider non-hermetic test class, medici-finance/assay#4322, stays open.
 - Row 19 passes on its exit status only. Its command ends in `; echo $?`, so the shell always exits 0 (medici-finance/assay#1906). The witness output digest, not the exit, carries the lint result.
-- Row 9's Expect text is out of date. It says `flipConditions` has ten entries, but at this source it has fourteen, because hold-until (medici-finance/assay#8391) and lifecycle-preflight were added. `TestConditionListIsTheDocumentedContract` pins all fourteen. The nine conditions this brief ordered keep their relative order, head-stable stays last, and row 9 passes in the witness. This is check-definition drift, and an Expect amendment is requested.
+- Row 9's Expect text is out of date. It says `flipConditions` has ten entries, but at this source it has fourteen, because hold-until (medici-finance/assay#8391) and lifecycle-preflight were added. `TestConditionListIsTheDocumentedContract` pins all fourteen. The nine conditions this brief ordered keep their relative order, head-stable stays last, and row 9 passes in the witness. This is check-definition drift, and an Expect amendment is requested on medici-finance/assay#7173. That issue still says eleven; the count at this source is fourteen.
 
-Fail-first. The brief's risk metadata answers no to every question, so no fail-first witness is owed and none was taken.
+Fail-first. The brief's four risk answers are all no, but that does not settle fail-first selection. statusgen also selects any row whose Command and Expect text matches its risk-bearing pattern (`risk-bearing`, `live`, `mutating` or `end-to-end`). Row 6's Expect says "the control that the counter is live", so row 6 is selected. Its fail-first witness at base is owed and was not taken in this run, so it is uncovered. The 2026-12-05 run recorded the same selection: row 6 read `base=a864af265482 unproven`.
 
-Risk-bearing values, re-checked at 1fa65146. irreversible is no, and no Verify row is risk-bearing.
+Risk-bearing values, re-checked at 1fa65146. irreversible is no. Row 6 is the one risk-bearing Verify row, by the pattern match above; no other row matches.
 
 ENUMERATE:
 
@@ -1642,6 +1642,7 @@ RISK-VALUE: DERIVED — help tokens = {"-h","-help","--help"} @ tools/desk/inter
 **VERIFY: BLOCKED** — 18 of 20 rows passed in the admitted witness, 0 failed, and 2 could not run. No acceptance obligation failed.
 - Row 18 could not run: its live forge timings need a network-on lane with App identity (medici-finance/assay#4119).
 - Row 20 is could-not-run in the witness because its Expect cell leaves the required exit undecided. That is a Verify-row amendment request. Its `; echo $?` form is medici-finance/assay#1906, and the merged-tree case is medici-finance/assay#1281.
+- Row 6's fail-first witness at base is uncovered. Row 6 is risk-bearing by pattern match, and no run has proven it fails at base. The next verifier owes it.
 
 Status stays where it is.
 
