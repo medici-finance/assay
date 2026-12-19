@@ -137,7 +137,7 @@ _Held by per-stream caps: 10 brief(s) across 3 stream(s) — top: desktools-v2. 
 | build-less-brittle | 15 — Witness inputs are recorded, not parsed [exec:strong] | 0 | 3300 |
 | build-less-brittle | 13 — Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle [exec:strong] | 6 | 3050 |
 | derived-board | 07 — this repo's rollout — brief-v2 migration, scheduled reconcile, historical backfill as a drift-report PR; --backfill kept for the reconcile verb | 4 | 2300 |
-| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-6a2f0f914265d33fa782788a] | 2 | 2300 |
+| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-7f108fa260e7bed5a3335fd2] | 2 | 2300 |
 | desktools-v2 | 25 — Migrate deskapps to Cobra and Viper [exec:strong] | 3 | 1800 |
 | desktools-v2 | 49 — Migrate the harness and version guard CLIs to Cobra and Viper [exec:strong] | 3 | 1800 |
 | milestone-support | 10 — Enforce milestone capabilities at dispatch and pickup [exec:strong] | 6 | 1800 |
@@ -149,7 +149,7 @@ _Held by per-stream caps: 10 brief(s) across 3 stream(s) — top: desktools-v2. 
 | desk-tools | 67 — Pin the verdict transcriber's trust anchors in a committed file [exec:strong] | 1 | 1260 |
 | desk-containers | 40 — Host-surface role secrets — per-role OS identity launch and its verified checks [exec:strong] | 10 | 1220 |
 | desk-tools | 66 — Let the coordinator desk waive the changelog check on briefs-only PRs, and make the gate read who applied the label [exec:strong] | 1 | 1200 |
-| statusgen | 47 — Hold the start: refuse to begin a gated brief whose design record or ruling is missing [exec:strong] | 1 | 1140 |
+| statusgen | 47 — Hold the start: refuse to begin a gated brief whose design record or ruling is missing [exec:strong] | 1 | 1150 |
 | statusgen | 48 — Enforce the incident object and its postmortem gate in the register lint [exec:strong] | 1 | 1030 |
 | agent-execution | 12 — Evaluate Agent Host Protocol for Cockpit and Cell API session access [exec:strong] | 1 | 1000 |
 
@@ -159,7 +159,7 @@ _A consumer whose producer declares a `handoffs:` entry for it starts from a con
 
 | Consumer | Producer | Receipt or hold | Owner | Next act |
 |---|---|---|---|---|
-| desk-containers/36 | desk-containers/35 | receipt `cr1-6a2f0f914265d33fa782788a` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
+| desk-containers/36 | desk-containers/35 | receipt `cr1-7f108fa260e7bed5a3335fd2` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
 | forge-neutral/44 | forge-neutral/42 | could-not-check (`delivery-unreadable`) | — | fix the named reason, then re-derive |
 
 ## Delivered, record owed (12)
@@ -227,7 +227,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | derived-board | 04 | implemented | 3300 | 2 | 33d | driver | human action, cite #1175 | — | — |
 | windows-port | 03 [exec:strong] | implemented | 3300 | 4 | 33d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | milestone-support | 09 [exec:strong] | implemented | 3240 | 4 | 24d | driver | close the sign-off card | — | — |
-| desk-containers | 35 [exec:strong] | implemented | 3070 | 4 | 7d | driver | human action, cite medici-finance/assay#6615 | — | — |
+| desk-containers | 35 [exec:strong] | implemented | 3070 | 4 | 8d | driver | human action, cite medici-finance/assay#6615 | — | — |
 | desk-containers | 27 | implemented | 3020 | 4 | 2d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#9113 | — | — |
 | desktools-v2 | 60 [exec:strong] | implemented | 2800 | 3 | 33d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | forge-neutral | 09 [exec:strong] | implemented | 2800 | 1 | 33d | driver | resolve the recorded blocker before sign-off: hold (check-definition), cite medici-finance/assay#1281 | — | — |
@@ -335,8 +335,8 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | statusgen | 26 [exec:strong] | implemented | 1300 | 0 | 33d | worker | fix, cite medici-finance/assay#4560 | — | — |
 | statusgen | 40 [exec:strong] | implemented | 1300 | 0 | 33d | worker | fix, cite medici-finance/assay#2715 | — | — |
 | desk-tools | 68 [exec:strong] | implemented | 1250 | 0 | 25d | worker | fix, cite medici-finance/assay#7568 | — | — |
-| desk-tools | 33 [exec:strong] | implemented | 1230 | 0 | 23d | worker | fix, cite medici-finance/assay#1927 | — | — |
-| desk-containers | 41 [exec:strong] | implemented | 1140 | 0 | 14d | worker | fix, cite medici-finance/assay#8389 | — | — |
+| desk-tools | 33 [exec:strong] | implemented | 1230 | 0 | 23d | worker | fix, cite medici-finance/assay#8580 | — | — |
+| desk-containers | 41 [exec:strong] | implemented | 1150 | 0 | 15d | worker | fix, cite medici-finance/assay#8389 | — | — |
 | statusgen | 46 [exec:strong] | implemented | 1060 | 0 | 6d | worker | fix, cite medici-finance/assay#8825 | — | — |
 
 ### Environment-blocked (37)
@@ -365,7 +365,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 14 [exec:strong] | implemented | 2300 | 0 | 33d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
 | intake-class-routing | 01 [exec:strong] | implemented | 2300 | 0 | 31d | operator | environment blocker, cite medici-finance/assay#6898 | — | — |
 | intake-class-routing | 03 | implemented | 2300 | 0 | 31d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
-| agent-execution | 10 [exec:strong] | implemented | 1800 | 1 | 30d | operator | environment blocker, cite medici-finance/assay#6208 | — | — |
+| agent-execution | 10 [exec:strong] | implemented | 1800 | 1 | 31d | operator | environment blocker, cite medici-finance/assay#6208 | — | — |
 | desk-supervision | 31 [exec:strong] | implemented | 1800 | 1 | 33d | operator | environment blocker, cite medici-finance/assay#4322 | — | — |
 | desk-supervision | 32 [exec:strong] | implemented | 1800 | 1 | 33d | operator | environment blocker, cite medici-finance/assay#6547 | — | — |
 | desk-supervision | 33 [exec:strong] | implemented | 1800 | 1 | 33d | operator | environment blocker, cite medici-finance/assay#7662 | — | — |
