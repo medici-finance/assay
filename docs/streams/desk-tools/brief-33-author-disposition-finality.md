@@ -271,6 +271,64 @@ RISK-VALUE: DERIVED — Escalate hand-off bound = ONE @ tools/desk/cmd/deskdispa
 RISK-VALUE: DERIVED — legal moves after a disposition = exactly one of two @ tools/desk/cmd/deskdispatch/references/review-prompt.md:783 — the brief's rule names exactly Accept and Escalate, and a re-statement round is neither.
 
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -rq 'resolved-by-author-disposition' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 sandbox=container-netns | sha256:dc51b8c96c2d | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `grep -rq 're-statement round is neither' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 sandbox=container-netns | sha256:dc51b8c96c2d | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `grep -q 'disposition' plugins/assay/skills/pr-review-desk/SKILL.md && echo ok` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt33-sg" . && "${TMPDIR:-/tmp}/dt33-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && cd ../tools/skillslint && go run . --root ../.. > /dev/null 2>&1 && echo ok` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `grep -rq 'never takes the Accept move' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 sandbox=container-netns | sha256:dc51b8c96c2d | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9275 run=91afb5183e8a9f7aa766865ef61252db865edecfdec75c6ae66d060127413531 source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 brief=docs/streams/desk-tools/brief-33-author-disposition-finality.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=91afb5183e8a9f7aa766865ef61252db865edecfdec75c6ae66d060127413531 source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 tree=sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d witness=sha256:8a1f0f10a8031055d62d62e00dfa873dbd63fb837f212292422a46c708df9aaa opened=2026-12-18T21:48:08Z closed=2026-12-18T22:24:03Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Post-merge verification on 2026-12-18 by a non-implementer verifier (model claude-opus-5-5,
+tier strong) at merged main 5e66e739c452, desk tools v1.0.104, darwin arm64 host, admitted by
+the attestation line above (check-verifier exit 0 before the rows and again after this
+Evidence edit). The delivery is PR medici-finance/assay#7643, merge f7621fc3966b, an ancestor
+of the source. All five rows ran in one closed container-netns bracket: the pinned
+verify-runner image sha256:41fdda8a038c, network none, read-only root, the home mounted
+read-only, with the module-cache, git-history and roster copies the open step printed, and a
+per-row timeout of 30m. The bracket digest reports verdict=match. One attempt, five rows.
+The brief's risk fields are all no, so no fail-first base run was owed and none was made.
+Host load average was about 50 during the run.
+
+- Rows 1, 2 and 5: each prints ok. Clause 22 of the review kit carries the
+  resolved-by-author-disposition resolution form, the sentence "A re-statement round is
+  neither" and "The security lane never takes the Accept move".
+- Row 3: fail, exit 1, empty output. The Expect is ok, so the witness grade stands. Cause:
+  desk-tools/53 (commit fc7cb6c476) renamed the pr-review-desk skill to review-desk and left
+  the old skill file as a redirect stub with no procedure, so the word the row greps for is
+  absent there. A supplemental host probe (no acceptance credit) finds the disposition
+  paragraph in the review-desk skill body (6 matching lines, its bullet "An author's explicit
+  disposition on a finding is final"). The Command re-point is a Verify-row amendment, tracked
+  for this row by medici-finance/assay#8580.
+- Row 4: fail, exit 1, empty output. The Expect is ok, so the witness grade stands. Cause, from
+  a supplemental staged probe in the same image and mounts (no acceptance credit): the row's
+  go build exits 0; the built lint exits 1 with LINT: FAIL 6 problem(s), each "protected
+  table: acceptance transition: could-not-check repository authority", on agent-execution/01,
+  desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16; none
+  names desk-tools/33. The open issue for this cause is medici-finance/assay#4823. The
+  skillslint stage now exits 0 (RETIRED-NAME: PASS), so the earlier skillslint cause,
+  medici-finance/assay#8411, no longer applies. The compound command is outside the rule-51
+  command class, so no rule-51 stamp applies.
+
+Counts: 3 pass, 2 fail, 0 could-not-run, matching statusgen verifyrun --check.
+
+Risk-bearing values: the risk fields are all no, the item is not irreversible, and the delivery
+diff (review kit clause 22, the skill paragraph, the mutation and test entries, the changelog
+fragment, the board row) touches no risk-classed path. Enumeration over that diff found two
+prose bounds, both reversible by an edit.
+
+RISK-VALUE: DERIVED — legal moves after a disposition = exactly one of two @ tools/desk/cmd/deskdispatch/references/review-prompt.md:809 — the brief's rule names exactly Accept and Escalate, and a re-statement round is neither.
+RISK-VALUE: DERIVED — Escalate hand-off bound = ONE @ tools/desk/cmd/deskdispatch/references/review-prompt.md:829 — the brief's Context fixes Escalate as one reviewer-named hand-off, never a fresh finding round.
+
+**VERIFY: FAIL** — rows 3 and 4 exit 1 as written; rows 1, 2 and 5 pass. No implementation defect was observed: row 3 needs the re-point in medici-finance/assay#8580, and row 4's lint stage is red on main for a cause outside this brief (medici-finance/assay#4823).
+
 ## Review
 Gate: model (from frontmatter). The reviewer answers, in the verdict: (1) is the rule
 scoped to EXPLICIT dispositions only, with silence and bare "done" left to the ordinary

@@ -1,0 +1,2 @@
+### Fixed
+- The forge-credential guard decides a long Bash command in linear time. It no longer rescans the text before each command or `--json` word, and it skips the `--json` field-list masking and its two regexp scans when a command holds no `gh` word or no field list would be masked. A 1 MiB command with no trigger word is decided in about 60 ms instead of 0.65 s, so `TestForgeScanWorkBounded/megabyte-allow` stays inside its 2 s bound on a loaded runner. Inputs with tens of thousands of commands, which used to take seconds or longer, are decided in milliseconds.
