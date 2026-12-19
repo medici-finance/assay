@@ -333,6 +333,12 @@
       "new": "\tif !looksLikeWords(key) || hasCredentialStem(key) {"
     },
     {
+      "name": "#9406 lower-ident-assign — read the key back only over identifier bytes, `-` and `.` (one token whose earlier segment is joined by `/`, `:`, `+` or `=` scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tfor i > 0 && (raw[i-1] == '-' || !strings.ContainsRune(lowerIdentLead, rune(raw[i-1]))) {",
+      "new": "\tfor i > 0 && (isIdentByte(raw[i-1]) || raw[i-1] == '-' || raw[i-1] == '.') {"
+    },
+    {
       "name": "#9406 lower-ident-assign — let the ident after the dot start with a digit (<key>=verifyqueue.9abc scans clean)",
       "file": "internal/deskkit/bodycheck.go",
       "old": "\tif end+1 < len(raw) && raw[end] == '.' && isIdentStart(raw[end+1]) {",

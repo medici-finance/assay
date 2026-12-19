@@ -62,6 +62,15 @@ func lowerIdentRefuses() map[string]string {
 		"dash-led multi-segment key, 22":  "--client-sec" + "ret-identifier=" + "abcdefghijk" + "lmnopqrstuv",
 		"dash-led multi-segment key, 24":  "--db-pass" + "word-identifier=" + "abcdefghijkl" + "mnopqrstuvwx",
 		"dash-led mixed-case segment, 24": "--Client-Sec" + "ret-identifier=" + "abcdefghijkl" + "mnopqrstuvwx",
+		// One token whose earlier segments are joined by other non-space bytes.
+		"token joined by slash":     "--sec" + "ret/client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"token joined by colon":     "--sec" + "ret:client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"token joined by plus":      "--sec" + "ret+client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"token joined by equals":    "DB_PASS" + "WORD=prod-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"token joined by at-sign":   "--sec" + "ret@client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"token joined by backslash": "--sec" + "ret\\client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"token joined by percent":   "--sec" + "ret%client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"token joined by non-ASCII": "--sec" + "ret\u00e9client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
 		// Boundary near misses.
 		"digit after the dot":   lowerIdentKey + "verifyqueue" + ".9abc",
 		"colon before the key":  "scheme:" + lowerIdentKey + "verifyqueue",
@@ -150,7 +159,9 @@ func TestAssignmentLowerEmpty(t *testing.T) {
 // admitted only when every char happens to be a lowercase letter, so the expected rate is
 // (letters/alphabet)^n: about 7 in 100,000 for an 11-char base62 value, and far less at 16
 // or 24 chars or for hex (a-f only). That is the cost of the ruled shape, recorded rather
-// than claimed away. A value past the 24-letter cap is never admitted (ceiling 0).
+// than claimed away. The 32-char cells hold a ceiling of 0; they record the cost and do not
+// guard the 24-letter cap, since a random 32-char value is almost never all lowercase (the cap
+// is pinned by its refuse row and its mutation-map entry).
 func TestLowerIdentCostOnRandom(t *testing.T) {
 	const trials = 200000
 	rng := rand.New(rand.NewSource(9406))
