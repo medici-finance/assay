@@ -1,0 +1,2 @@
+### Changed
+- `verifyloop plan` can dispatch a human-gated or risk-flagged brief again after its Evidence is gathered, but only when its latest outcome record is a complete `explicit-recheck-with-reason` receipt written by the bound verifier App. The run is `DISPATCH-FOR-EVIDENCE`: Evidence only, never flip-eligible. A missing, incomplete or superseded receipt, a receipt from any other writer, or a wake on another predicate still leaves the brief `awaiting-human`.

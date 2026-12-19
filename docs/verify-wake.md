@@ -94,6 +94,31 @@ counted under `could-not-check`, never under `wait` or `dispatchable`.
 Receipts whose predicate is `referenced-action-completed` or `declared-deadline-reached`
 keep their own evaluation, which is unchanged by this rule.
 
+## Flagged briefs with gathered Evidence
+
+The hold rule above does not decide a brief whose gate is `human` or that has any risk answer
+`yes`. Such a brief is never flipped by a model. While its Evidence is empty it is dispatched for
+Evidence only. Once its Evidence is gathered it stays `awaiting-human`, with one exception: the
+recheck receipt.
+
+A flagged brief with gathered Evidence is dispatched again, Evidence-only, when and only when all
+of these hold:
+
+- its latest outcome record is a complete `verify-wake-v1` receipt (complete as defined at the
+  top of this page) whose predicate is `explicit-recheck-with-reason` and whose
+  `recheck_reason` is not empty;
+- the receipt's `verifier` is the verifier App bound in the roster;
+- the brief is not in repair and its Verify table does not need an online lane.
+
+The plan lists it as `DISPATCH-FOR-EVIDENCE` with the reason
+`<gate or risk>; recheck: <reason>`, at the local tier, with `evidence-only` authority. The run
+records Evidence rows and the outcome record only. It never gains flip authority: the verified
+flip, `--check-verified` and the closure audits treat the brief exactly as before.
+
+Nothing else moves a flagged brief. No receipt, an incomplete receipt, a recheck receipt
+superseded by a newer record, a receipt from any other writer, an unbound verifier role, or a
+wake on another predicate (changed inputs, a closed blocker) leaves it `awaiting-human`.
+
 ## Pending Evidence PRs
 
 The plan joins both single-root and configured-root queue items to open changes through
