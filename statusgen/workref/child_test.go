@@ -56,8 +56,16 @@ const childGrace = 30 * time.Second
 // of the tests it executes. The child stays bounded either way.
 func childBudget(t *testing.T, floor time.Duration) time.Duration {
 	t.Helper()
-	if dl, ok := t.Deadline(); ok {
-		if left := time.Until(dl) - childGrace; left > floor {
+	dl, ok := t.Deadline()
+	return childBudgetAt(time.Now(), dl, ok, floor)
+}
+
+// childBudgetAt is childBudget's arithmetic at the instant now: floor when the
+// test binary has no deadline (ok false), else what is left of deadline less
+// childGrace, never less than floor.
+func childBudgetAt(now, deadline time.Time, ok bool, floor time.Duration) time.Duration {
+	if ok {
+		if left := deadline.Sub(now) - childGrace; left > floor {
 			return left
 		}
 	}
@@ -93,7 +101,7 @@ func childCause(cmd *exec.Cmd, ctxErr error, budget, elapsed time.Duration, err 
 	line := fmt.Sprintf("child %q in %s (-p %d, %s elapsed)", strings.Join(cmd.Args, " "), cmd.Dir, childCap(), elapsed.Round(time.Millisecond))
 	signaled := cmd.ProcessState != nil && !cmd.ProcessState.Exited()
 	switch {
-	case ctxErr != nil:
+	case ctxErr != nil && signaled:
 		return fmt.Errorf("%s: %w: killed by this test's own %s deadline (%v) while the child was still building or running; a cold cache or a loaded runner, not an outside kill", line, err, budget, ctxErr)
 	case signaled:
 		return fmt.Errorf("%s: %w by a signal this test did not send (its %s deadline had not passed); the runner's OOM killer, job preemption or shutdown are candidates this test cannot tell apart", line, err, budget)
@@ -160,8 +168,33 @@ func TestChildCarriesParallelCap(t *testing.T) {
 	if got := strings.Join(childArgs([]string{"version"}), " "); got != "version" {
 		t.Fatalf("non-build child changed: %q", got)
 	}
-	if b := childBudget(t, time.Second); b < time.Second {
-		t.Fatalf("budget %s under its floor", b)
+}
+
+// regression: #9229
+func TestChildBudgetFromDeadline(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	floor := 90 * time.Second
+	for _, tc := range []struct {
+		name     string
+		deadline time.Time
+		ok       bool
+		want     time.Duration
+	}{
+		{"no deadline", now.Add(20 * time.Minute), false, floor},
+		{"far deadline", now.Add(20 * time.Minute), true, 20*time.Minute - childGrace},
+		{"just past floor", now.Add(floor + childGrace + time.Second), true, floor + time.Second},
+		{"near deadline", now.Add(floor), true, floor},
+	} {
+		if got := childBudgetAt(now, tc.deadline, tc.ok, floor); got != tc.want {
+			t.Errorf("%s: budget %s, want %s", tc.name, got, tc.want)
+		}
+	}
+	// childBudget must hand this test binary's own deadline to childBudgetAt.
+	dl, ok := t.Deadline()
+	got := childBudget(t, time.Second)
+	want := childBudgetAt(time.Now(), dl, ok, time.Second)
+	if d := got - want; d < 0 || d > time.Second {
+		t.Errorf("childBudget = %s, want %s (deadline %v, set %v)", got, want, dl, ok)
 	}
 }
 
