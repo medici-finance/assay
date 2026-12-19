@@ -84,6 +84,18 @@
       "file": "verifieradmission.go",
       "old": "\t\t\tif rowInputSameFile(resolved, a) {\n",
       "new": "\t\t\tif false && rowInputSameFile(resolved, a) {\n"
+    },
+    {
+      "name": "lint skips host declarations",
+      "file": "rowclass.go",
+      "old": "\t\t\t\tprobs := rowEnvHostDeclProblems(path, where, full, names)\n",
+      "new": "\t\t\t\tprobs := rowEnvHostDeclProblems(path, where, full, names)[:0]\n"
+    },
+    {
+      "name": "container lane runs a declaring row",
+      "file": "verifyrun.go",
+      "old": "\t\tcase sandbox == sandboxContainerNetns && len(r.pathInputs) > 0:\n",
+      "new": "\t\tcase false && sandbox == sandboxContainerNetns && len(r.pathInputs) > 0:\n"
     }
   ]
 }
