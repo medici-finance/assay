@@ -281,13 +281,13 @@
     {
       "name": "#9406 lower-ident-assign — drop the word-shaped key check (a base62 key in front of =verifyqueue scans clean)",
       "file": "internal/deskkit/bodycheck.go",
-      "old": "\tif !looksLikeWords(key) || hasCredentialStem(key) {",
-      "new": "\tif hasCredentialStem(key) {"
+      "old": "\tif !looksLikeWords(key) || hasCredentialStem(lowerIdentFullKey(raw, start, key)) {",
+      "new": "\tif hasCredentialStem(lowerIdentFullKey(raw, start, key)) {"
     },
     {
       "name": "#9406 lower-ident-assign — drop the credential-stem key check (databasePassword=<lowercase letters> scans clean)",
       "file": "internal/deskkit/bodycheck.go",
-      "old": "\tif !looksLikeWords(key) || hasCredentialStem(key) {",
+      "old": "\tif !looksLikeWords(key) || hasCredentialStem(lowerIdentFullKey(raw, start, key)) {",
       "new": "\tif !looksLikeWords(key) {"
     },
     {
@@ -325,6 +325,36 @@
       "file": "internal/deskkit/bodycheck.go",
       "old": "\tif raw[i] != '.' {\n\t\treturn false\n\t}",
       "new": "\tif raw[i] != '.' {\n\t\treturn true\n\t}"
+    },
+    {
+      "name": "#9406 lower-ident-assign — check the credential stem on the run-visible key only (a dash-led multi-segment key with the stem in an earlier segment scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tif !looksLikeWords(key) || hasCredentialStem(lowerIdentFullKey(raw, start, key)) {",
+      "new": "\tif !looksLikeWords(key) || hasCredentialStem(key) {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — let the ident after the dot start with a digit (<key>=verifyqueue.9abc scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tif end+1 < len(raw) && raw[end] == '.' && isIdentStart(raw[end+1]) {",
+      "new": "\tif end+1 < len(raw) && raw[end] == '.' && isIdentByte(raw[end+1]) {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — add :, ? and & to the lead set (scheme:<key>=verifyqueue and a query-string lead scan clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tlowerIdentLead = \" \\t\\n\\r`'\\\"([{,;-\"",
+      "new": "\tlowerIdentLead = \" \\t\\n\\r`'\\\"([{,;-:?&\""
+    },
+    {
+      "name": "#9406 lower-ident-assign — add @ to the end set (<key>=verifyqueue@host scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tlowerIdentEnd  = \" \\t\\n\\r`'\\\")]},;:\"",
+      "new": "\tlowerIdentEnd  = \" \\t\\n\\r`'\\\")]},;:@\""
+    },
+    {
+      "name": "#9406 lower-ident-assign — drop the empty-value check (a word-shaped key with nothing after = is the entry's shape)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tif len(val) == 0 || len(val) > maxLowerIdentValue {",
+      "new": "\tif len(val) > maxLowerIdentValue {"
     },
     {
       "name": "#6821 godebug — accept any head, not only DefaultGODEBUG/GODEBUG (MYGODEBUG=<name>=1 scans clean)",

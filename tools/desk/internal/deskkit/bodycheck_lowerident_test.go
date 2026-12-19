@@ -58,6 +58,16 @@ func lowerIdentRefuses() map[string]string {
 		"credential-named key":      "database" + "Password=" + "correcthorse" + "battery",
 		"plus marker mid-line":      "x +" + lowerIdentKey + "verifyqueue",
 		"key with an ALL-CAPS tail": "queueContractVERSION=" + "verifyqueue",
+		// Dash-led keys whose earlier segments are part of the full key.
+		"dash-led multi-segment key, 22":  "--client-sec" + "ret-identifier=" + "abcdefghijk" + "lmnopqrstuv",
+		"dash-led multi-segment key, 24":  "--db-pass" + "word-identifier=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"dash-led mixed-case segment, 24": "--Client-Sec" + "ret-identifier=" + "abcdefghijkl" + "mnopqrstuvwx",
+		// Boundary near misses.
+		"digit after the dot":   lowerIdentKey + "verifyqueue" + ".9abc",
+		"colon before the key":  "scheme:" + lowerIdentKey + "verifyqueue",
+		"query mark before key": "?" + lowerIdentKey + "verifyqueue",
+		"ampersand before key":  "&" + lowerIdentKey + "verifyqueue",
+		"at-sign after value":   lowerIdentKey + "verifyqueue" + "@host",
 	}
 }
 
@@ -119,11 +129,28 @@ func TestAssignmentLowerOnlyNew(t *testing.T) {
 	}
 }
 
-// TestLowerIdentCostOnRandom measures the entry on random material. A random base64 run of
-// 32 to 48 chars, alone, essentially never splits into a word-shaped key and a lowercase
-// value. A same-length random value behind the field key is admitted only when every one of
-// its 11 chars happens to be a lowercase letter: about (26/62)^11, roughly 7 in 100,000 for
-// base62. That is the cost of the ruled shape, recorded rather than claimed away.
+// TestAssignmentLowerEmpty: a word-shaped key with nothing after the `=` is not the
+// entry's shape, whatever the other rules decide about it.
+//
+// regression: #9406
+func TestAssignmentLowerEmpty(t *testing.T) {
+	in := "queueContractVersionRecordState" + "="
+	if len(in) < runThreshold {
+		t.Fatalf("%q is shorter than a run", in)
+	}
+	if isLowerIdentAssign(in, 0, len(in)) {
+		t.Errorf("isLowerIdentAssign(%q) = true, want false", in)
+	}
+}
+
+// TestLowerIdentCostOnRandom measures the entry on random values behind word-shaped keys.
+// Every draw is checked to be one full run from the key to the end of the value, so each
+// count is a real measurement. For each key, alphabet and value length it counts how often a random value is admitted,
+// and holds the count under a ceiling of three times the expected rate plus 10. A value is
+// admitted only when every char happens to be a lowercase letter, so the expected rate is
+// (letters/alphabet)^n: about 7 in 100,000 for an 11-char base62 value, and far less at 16
+// or 24 chars or for hex (a-f only). That is the cost of the ruled shape, recorded rather
+// than claimed away. A value past the 24-letter cap is never admitted (ceiling 0).
 func TestLowerIdentCostOnRandom(t *testing.T) {
 	const trials = 200000
 	rng := rand.New(rand.NewSource(9406))
@@ -134,29 +161,46 @@ func TestLowerIdentCostOnRandom(t *testing.T) {
 		}
 		return string(b)
 	}
-	for _, n := range []int{runThreshold, 40, 48} {
-		got := 0
-		for i := 0; i < trials; i++ {
-			s := draw(base64Alphabet, n)
-			if isLowerIdentAssign(s, 0, len(s)) {
-				got++
+	// Each key's run part is at least 21 chars, so key plus an 11-char value is a full run.
+	keys := []string{lowerIdentKey, "deliveryRecordStateName=", "the field reviewerQueueContract="}
+	alphas := []struct {
+		name, alpha string
+		lower       int
+	}{
+		{"base62", benignBase62, 26},
+		{"base64", base64Alphabet, 26},
+		{"hex", benignLowerHex, 6},
+	}
+	for _, key := range keys {
+		for _, a := range alphas {
+			for _, n := range []int{11, 16, 24, 32} {
+				got := 0
+				for i := 0; i < trials; i++ {
+					s := key + draw(a.alpha, n)
+					run := reBase64ish.FindStringIndex(s)
+					if run == nil || run[1] != len(s) || run[1]-run[0] < runThreshold {
+						t.Fatalf("%q is not one full run ending at the value; the draw measures nothing", s)
+					}
+					if isLowerIdentAssign(s, run[0], run[1]) {
+						got++
+					}
+				}
+				want := float64(trials)
+				for i := 0; i < n; i++ {
+					want *= float64(a.lower) / float64(len(a.alpha))
+				}
+				ceiling := int(3*want) + 10
+				if n > maxLowerIdentValue {
+					ceiling = 0
+				}
+				t.Logf("%q + random %d-char %s value: %d of %d admitted (expected %.1f, ceiling %d)",
+					key, n, a.name, got, trials, want, ceiling)
+				if got > ceiling {
+					t.Errorf("%q + random %d-char %s value admitted %d of %d (ceiling %d)",
+						key, n, a.name, got, trials, ceiling)
+				}
 			}
 		}
-		t.Logf("%d-char random base64 runs admitted: %d of %d", n, got, trials)
-		if got > 0 {
-			t.Errorf("%d-char random base64 runs admitted %d of %d (ceiling 0)", n, got, trials)
-		}
-	}
-	got := 0
-	for i := 0; i < trials; i++ {
-		s := lowerIdentKey + draw(benignBase62, 11)
-		if isLowerIdentAssign(s, 0, len(s)) {
-			got++
-		}
-	}
-	t.Logf("random 11-char base62 values behind the field key admitted: %d of %d", got, trials)
-	if got > 40 {
-		t.Errorf("random base62 values behind the field key admitted %d of %d (ceiling 40)", got, trials)
 	}
 }
 

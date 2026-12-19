@@ -1753,8 +1753,10 @@ func isCapsKeyAssign(raw string, start int, run string) bool {
 // identifier-like on its own, so the 32-char run refused. The driver's ruling (option A on
 // medici-finance/assay#1642) admits exactly this shape and nothing beyond it:
 //
-//  1. The key passes looksLikeWords and carries no credentialStems entry, so
-//     `databasePassword=<letters>` keeps refusing.
+//  1. The key passes looksLikeWords, and the full key carries no credentialStems entry,
+//     so `databasePassword=<letters>` keeps refusing. The full key is read back from raw
+//     across the `-`, `.` and `_` joined segments the run class excludes
+//     (lowerIdentFullKey), so a stem in an earlier segment counts too.
 //  2. The value is 1 to maxLowerIdentValue bytes, every one a-z: no digit, no capital.
 //  3. The run stands alone: it starts the text or follows one of lowerIdentLead, so a key
 //     glued behind `_` or `.` refuses. A leading `+` is stripped only at a line start (a
@@ -1774,7 +1776,7 @@ func isLowerIdentAssign(raw string, start, end int) bool {
 		return false
 	}
 	key, val := run[:eq], run[eq+1:]
-	if !looksLikeWords(key) || hasCredentialStem(key) {
+	if !looksLikeWords(key) || hasCredentialStem(lowerIdentFullKey(raw, start, key)) {
 		return false
 	}
 	if len(val) == 0 || len(val) > maxLowerIdentValue {
@@ -1793,6 +1795,17 @@ func isLowerIdentAssign(raw string, start, end int) bool {
 		return lowerIdentEnds(raw, j)
 	}
 	return lowerIdentEnds(raw, end)
+}
+
+// lowerIdentFullKey returns the full key whose run-visible tail is key, reading back from
+// start in raw across identifier bytes and the `-` and `.` that join key segments:
+// `--client-name=` reaches the loop as `name=` and is read back as `--client-name`.
+func lowerIdentFullKey(raw string, start int, key string) string {
+	i := start
+	for i > 0 && (isIdentByte(raw[i-1]) || raw[i-1] == '-' || raw[i-1] == '.') {
+		i--
+	}
+	return raw[i:start] + key
 }
 
 // lowerIdentEnds reports whether the token ends at raw[i]: the text ends, a lowerIdentEnd
