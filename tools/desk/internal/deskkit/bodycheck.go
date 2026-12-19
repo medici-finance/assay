@@ -202,6 +202,12 @@ const (
 	// word-shaped key (#9406). Recorded field values are one or two short words; a longer
 	// letters-only stretch is opaque material in its own right.
 	maxLowerIdentValue = 24
+	// maxLowerIdentReadBack bounds how far isLowerIdentAssign reads back through the token
+	// in front of a run to check the whole key for a credential stem (#9406). A recorded
+	// field's prefix is a flag dash, a quote or a short glued list; 256 bytes is room for
+	// five maxWordSegment words with their joiners. Past it the run refuses (fail closed),
+	// and the bound keeps each run's read-back, and so the scan, linear in the input.
+	maxLowerIdentReadBack = 256
 	// lowerIdentLead is the closed set of bytes that may stand before a run
 	// isLowerIdentAssign admits; lowerIdentEnd the closed set that may end its value.
 	lowerIdentLead = " \t\n\r`'\"([{,;-"
@@ -1755,9 +1761,9 @@ func isCapsKeyAssign(raw string, start int, run string) bool {
 //
 //  1. The key passes looksLikeWords, and the whole token carries no credentialStems entry,
 //     so `databasePassword=<letters>` keeps refusing. The token is read back from raw to
-//     its boundary (start of text, whitespace, or a lowerIdentLead byte other than `-`)
-//     by lowerIdentFullKey, with its `-` bytes dropped, so a stem in an earlier segment or
-//     split by a dash counts too.
+//     the start of the text or whitespace by lowerIdentFullKey, and only its letters and
+//     digits are checked, so a stem anywhere earlier in the token counts too, whatever
+//     bytes split it. A prefix past maxLowerIdentReadBack bytes refuses.
 //  2. The value is 1 to maxLowerIdentValue bytes, every one a-z: no digit, no capital.
 //  3. The run stands alone: it starts the text or follows one of lowerIdentLead, so a key
 //     glued behind `_` or `.` refuses. A leading `+` is stripped only at a line start (a
@@ -1777,7 +1783,8 @@ func isLowerIdentAssign(raw string, start, end int) bool {
 		return false
 	}
 	key, val := run[:eq], run[eq+1:]
-	if !looksLikeWords(key) || hasCredentialStem(lowerIdentFullKey(raw, start, key)) {
+	full, ok := lowerIdentFullKey(raw, start, key)
+	if !ok || !looksLikeWords(key) || hasCredentialStem(full) {
 		return false
 	}
 	if len(val) == 0 || len(val) > maxLowerIdentValue {
@@ -1799,17 +1806,39 @@ func isLowerIdentAssign(raw string, start, end int) bool {
 }
 
 // lowerIdentFullKey returns the whole token whose run-visible tail is key, reading back from
-// start in raw to the token boundary: the start of the text, whitespace, or a lowerIdentLead
-// byte other than `-`. `--client-name=` reaches the loop as `name=` and is read back as
-// `--client-name`; any other joining byte is read across the same way. The `-` bytes are
-// dropped from the result, so a word split by dashes is checked whole (`--clientna-me=`
-// is checked as `clientname`).
-func lowerIdentFullKey(raw string, start int, key string) string {
+// start in raw to the start of the text or to whitespace: `--client-name=` reaches the loop
+// as `name=` and is read back as `--client-name`, and any other byte inside the token is
+// read across the same way. Only the ASCII letters and digits are kept, so a word split by
+// any other byte is checked whole (`--client.na-me=` is checked as `clientname`).
+//
+// The read-back stops after maxLowerIdentReadBack bytes and then reports ok=false, so the
+// caller refuses the run: a token prefix that long is not a recorded field, and the bound
+// keeps the scan linear on a long line with no whitespace.
+func lowerIdentFullKey(raw string, start int, key string) (full string, ok bool) {
 	i := start
-	for i > 0 && (raw[i-1] == '-' || !strings.ContainsRune(lowerIdentLead, rune(raw[i-1]))) {
+	for i > 0 && !isLowerIdentSpace(raw[i-1]) {
+		if start-i >= maxLowerIdentReadBack {
+			return "", false
+		}
 		i--
 	}
-	return strings.ReplaceAll(raw[i:start], "-", "") + key
+	return alnumOnly(raw[i:start] + key), true
+}
+
+// isLowerIdentSpace reports whether c ends a token for lowerIdentFullKey.
+func isLowerIdentSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// alnumOnly returns s with every byte other than an ASCII letter or digit dropped.
+func alnumOnly(s string) string {
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			b = append(b, c)
+		}
+	}
+	return string(b)
 }
 
 // lowerIdentEnds reports whether the token ends at raw[i]: the text ends, a lowerIdentEnd

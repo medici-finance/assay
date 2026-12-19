@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Tests for the lower-ident-assign entry (#9406): a word-shaped key in front of a value that
@@ -75,6 +76,22 @@ func lowerIdentRefuses() map[string]string {
 		"word split by dashes":      "--sec-" + "ret-client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
 		"word split at the run":     "--clientSec-" + "retName=" + "abcdefghijkl" + "mnopqrstuvwx",
 		"short word split by dash":  "--db-pa-" + "ss-identifier=" + "abcdefghijkl" + "mnopqrstuvwx",
+		// The token runs to whitespace: lead bytes inside it do not end the read-back.
+		"single quote opens value": "--sec" + "ret='x-otherName=" + "abcdefghijkl" + "mnopqrstuvwx'",
+		"double quote opens value": "DB_PASS" + "WORD=\"accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx\"",
+		"backtick inside token":    "--sec" + "ret=`accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx`",
+		"comma inside token":       "--sec" + "ret,client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"semicolon inside token":   "--sec" + "ret;client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"paren inside token":       "--sec" + "ret(client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"bracket inside token":     "--sec" + "ret[client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"brace inside token":       "--sec" + "ret{client-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		// A word split by any non-alphanumeric byte is checked whole.
+		"word split by a dot":        "--sec." + "ret-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"word split by underscore":   "--sec_" + "ret-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"word split by a slash":      "--sec/" + "ret-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"word split by a colon":      "--to:" + "ken-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"word split by a comma":      "--sec," + "ret-accessPhrase=" + "abcdefghijkl" + "mnopqrstuvwx",
+		"prefix longer than the cap": strings.Repeat("ab.", 100) + "-deliveryRecordStateName=" + "abcdefghijkl",
 		// Boundary near misses.
 		"digit after the dot":   lowerIdentKey + "verifyqueue" + ".9abc",
 		"colon before the key":  "scheme:" + lowerIdentKey + "verifyqueue",
@@ -153,6 +170,46 @@ func TestAssignmentLowerEmpty(t *testing.T) {
 	}
 	if isLowerIdentAssign(in, 0, len(in)) {
 		t.Errorf("isLowerIdentAssign(%q) = true, want false", in)
+	}
+}
+
+// TestAssignmentLowerReadBackBounded: a 1 MiB line of candidate runs with no whitespace
+// stays linear, because each run reads back at most a fixed number of bytes. An unbounded
+// read-back walks to the start of the line for every run and takes minutes here.
+//
+// regression: #9406
+func TestAssignmentLowerReadBackBounded(t *testing.T) {
+	seg := "-deliveryRecordStateName=" + "abcdefghijkl)"
+	in := strings.Repeat(seg, (1<<20)/len(seg))
+	runs := reBase64ish.FindAllStringIndex(in, -1)
+	if len(runs) < 20000 {
+		t.Fatalf("got %d candidate runs, want at least 20000", len(runs))
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for n, r := range runs {
+		isLowerIdentAssign(in, r[0], r[1])
+		if time.Now().After(deadline) {
+			t.Fatalf("read-back is not bounded: only %d of %d runs checked in 5s", n+1, len(runs))
+		}
+	}
+}
+
+// TestAssignmentLowerReadBackCap: a stem-free token prefix of exactly maxLowerIdentReadBack
+// bytes is read whole and admitted; one byte more and the run refuses.
+//
+// regression: #9406
+func TestAssignmentLowerReadBackCap(t *testing.T) {
+	tail := "deliveryRecordStateName=" + "abcdefghijkl"
+	for _, n := range []int{maxLowerIdentReadBack, maxLowerIdentReadBack + 1} {
+		prefix := strings.Repeat("a.", (n-1)/2) + strings.Repeat("a", (n-1)%2) + "-"
+		if len(prefix) != n {
+			t.Fatalf("prefix is %d bytes, want %d", len(prefix), n)
+		}
+		in := prefix + tail
+		got := isLowerIdentAssign(in, len(prefix), len(in))
+		if want := n <= maxLowerIdentReadBack; got != want {
+			t.Errorf("prefix of %d bytes: isLowerIdentAssign = %v, want %v", n, got, want)
+		}
 	}
 }
 
