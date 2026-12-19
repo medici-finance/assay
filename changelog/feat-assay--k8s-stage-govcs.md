@@ -1,0 +1,2 @@
+### Fixed
+- The cluster verify lane's `stage-cache.sh` no longer fails the whole stage when one module of the clone requires another in-clone module by version with no directory replacement (this repository's `deskd` requires `tools/desk` that way). Such a module is now skipped, named on a `stage-skip` line and never downloaded; the other modules are staged, so verification of this repository is no longer could-not-check before any row runs. No new network egress, and the owner, `GOVCS` and `GOPRIVATE` settings are unchanged.
