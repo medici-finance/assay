@@ -1383,7 +1383,7 @@ Observed against Expect (Date and Runner for every row are the cells in the two 
 Fail-first (`--delivering-commit 8164deac5a712b5209d8434ac3007857a001bd0b`), run although not owed (the frontmatter risk answers are all no): rows 1-8 read `base=- not-selected` (no risk-bearing row among them); row 9 reads `base=40b45182b3c0 red rc=2 · head=6c9b2bdfe7d7`, red at base and failing at head.
 
 Attempts:
-- Attempt 1, 2026-12-18T19:08:57Z to 2026-12-18T19:16:33Z: the container bracket for rows 1-8 (8 rows). Uncredited (credit-unchecked): the scratch witness reads `credit=could-not-check`.
+- Attempt 1, 2026-12-18T19:08:57Z to 2026-12-18T19:16:33Z: the container bracket for rows 1-8 (8 rows). Credited: on the landed brief, `statusgen verifyrun --bracket-digest --credit --source 6c9b2bdfe7d7c407aa79d017c1284f3ea9eb0bbe` reads `credit=credited` for the bracket at L1359. Before landing, the scratch witness read `credit=could-not-check` because it was not inside a work tree.
 - Attempt 2, 2026-12-18T19:28:58Z to 2026-12-18T19:29:10Z: the host run of row 9 (1 row). Uncredited (credit-unchecked).
 - The row 1 probe ran the row's go test command outside verifyrun. It ran no Verify row and is not an attempt.
 
@@ -1403,7 +1403,13 @@ RISK-VALUE: DERIVED — record file mode 0o600 @ tools/desk/internal/deskkit/dis
 
 Ranked last, reversible, not derived: the directory mode at :371, the scanner line cap at :416 and :454, the identifier bounds at :107-:112 (they follow the brief's grammar), the time layout at :80 (the brief's literal ISO-8601 basic form), the {64} digest width (the hex width of a SHA-256 digest) and the {24} consumer-receipt width (a later brief's own format, outside this brief's Deliverables).
 
-**VERIFY: FAIL** — 7/9 rows pass (rows 2-8, in the network-off container bracket); rows 1 and 9 fail as witnessed. Row 1 exited 1 in the container: the five tests this brief names all pass, but 31 other tests in the same packages fail, 30 on forge resolution because the lane's history copy has no origin remote (medici-finance/assay#4322). Row 9 exited 2: an admitted row has an empty HOME and no forge credential, so it cannot read the record store or the claim (medici-finance/assay#4691; re-authoring medici-finance/assay#5226). Status stays implemented.
+**VERIFY: BLOCKED** — 7/9 rows pass (rows 2-8, in the network-off container bracket); rows 1 and 9 are uncovered, and no acceptance obligation was checked and failed. Their cells keep the witness grade `fail` (rule 37); the verdict class is BLOCKED because each failure belongs to the lane or to the row's definition, as in the previous run's block.
+
+Uncovered rows:
+- Row 1, `cd tools/desk && go test -count=1 -timeout 1200s -v ./cmd/deskdispatch/... ./cmd/deskclaim-ref/... ./internal/deskkit/... > "${TMPDIR:-/tmp}/b28-all.out" 2>&1 && test "$(grep -c ... "${TMPDIR:-/tmp}/b28-all.out")" -eq 5` (the full command is the Verify table's row 1). Disposition: could-not-run (environment). Reason: go test exited 1 in the container, but the five tests this brief names all passed (the no-credit probe above). Of the 31 out-of-brief failures, 30 refuse at forge resolution because the lane's git-history copy carries no origin remote. The 31st, TestWorldRecheckRuntime/same-runtime ("write |1: broken pipe"), is not one of this brief's tests, and this run did not establish its cause. Next actor: whoever makes those tests hermetic or gives the history copy an origin remote, under medici-finance/assay#4322.
+- Row 9, `R0=$(git config --get assay.dispatchRef) && ... && deskclaim-ref show "$K" --repo "$R"` (the full command is the Verify table's row 9). Disposition: could-not-run (check-definition). Reason: an admitted row runs with an empty HOME and no forge credential, so it cannot read the record store or the claim; it is red at base for the same cause, so it tells nothing about the delivered code. Next actor: the brief owner, to re-author the row (medici-finance/assay#4691; re-authoring medici-finance/assay#5226).
+
+Status stays implemented.
 
 
 ## Review
