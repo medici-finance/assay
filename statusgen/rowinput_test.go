@@ -438,8 +438,8 @@ func TestRowInputValueRefusals(t *testing.T) {
 		}
 		// A home already spelled through the data volume gains its spelling
 		// without it.
-		if forms := rowInputHomeForms(filepath.Join(vol, "Users", "u")); !slices.Contains(forms, "/Users/u") {
-			t.Errorf("a home spelled through the data volume: forms %q lack /Users/u", forms)
+		if forms := rowInputHomeForms(filepath.Join(vol, "srv", "u")); !slices.Contains(forms, "/srv/u") {
+			t.Errorf("a home spelled through the data volume: forms %q lack /srv/u", forms)
 		}
 		rowInputDataVolume = ""
 		for _, r := range roots {
