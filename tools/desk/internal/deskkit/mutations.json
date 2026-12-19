@@ -279,6 +279,54 @@
       "new": "\t\tif key[i] == 0 {"
     },
     {
+      "name": "#9406 lower-ident-assign — drop the word-shaped key check (a base62 key in front of =verifyqueue scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tif !looksLikeWords(key) || hasCredentialStem(key) {",
+      "new": "\tif hasCredentialStem(key) {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — drop the credential-stem key check (databasePassword=<lowercase letters> scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tif !looksLikeWords(key) || hasCredentialStem(key) {",
+      "new": "\tif !looksLikeWords(key) {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — accept any value byte, not only a-z (a base62, hex or base64 value, or VERIFYQUEUE, behind the key scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\t\tif val[i] < 'a' || val[i] > 'z' {",
+      "new": "\t\tif val[i] == 0 {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — drop the 24-letter value cap (a 25+ letter lowercase value scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tif len(val) == 0 || len(val) > maxLowerIdentValue {",
+      "new": "\tif len(val) == 0 {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — drop the lead boundary (ASSAY_<key>=verifyqueue and cfg.<key>=verifyqueue scan clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\t} else if start > 0 && !strings.ContainsRune(lowerIdentLead, rune(raw[start-1])) {",
+      "new": "\t} else if false {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — strip a + anywhere, not only at a line start (x +<key>=verifyqueue scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tif raw[start] == '+' && (start == 0 || raw[start-1] == '\\n') {",
+      "new": "\tif raw[start] == '+' {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — admit a dotted chain beyond one .Ident (<key>=verifyqueue.Contract.Version scans clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\t\tfor j < len(raw) && isIdentByte(raw[j]) {",
+      "new": "\t\tfor j < len(raw) && (isIdentByte(raw[j]) || raw[j] == '.') {"
+    },
+    {
+      "name": "#9406 lower-ident-assign — accept any byte after the value (<key>=verifyqueue-tail, _tail, a backslash and .Contract/x scan clean)",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\tif raw[i] != '.' {\n\t\treturn false\n\t}",
+      "new": "\tif raw[i] != '.' {\n\t\treturn true\n\t}"
+    },
+    {
       "name": "#6821 godebug — accept any head, not only DefaultGODEBUG/GODEBUG (MYGODEBUG=<name>=1 scans clean)",
       "file": "internal/deskkit/bodycheck.go",
       "old": "!ok || !slices.Contains(godebugHeads, head) || envNameAt(raw, start, head) != head {",

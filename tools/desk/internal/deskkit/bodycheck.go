@@ -198,6 +198,14 @@ const (
 	// already-exempt value (`TEST=`, `PGDATA=`, `HEAD=`). Env-var name parts are short
 	// words; a longer ALL-CAPS stretch is opaque material in its own right.
 	maxCapsAssignKey = 16
+	// maxLowerIdentValue bounds the all-lowercase value isLowerIdentAssign admits behind a
+	// word-shaped key (#9406). Recorded field values are one or two short words; a longer
+	// letters-only stretch is opaque material in its own right.
+	maxLowerIdentValue = 24
+	// lowerIdentLead is the closed set of bytes that may stand before a run
+	// isLowerIdentAssign admits; lowerIdentEnd the closed set that may end its value.
+	lowerIdentLead = " \t\n\r`'\"([{,;-"
+	lowerIdentEnd  = " \t\n\r`'\")]},;:"
 	// minAcronym / maxAcronym bound the ALL-CAPS run that wordDecomposition will accept as
 	// ONE word unit (see shortAcronymUnit). A 1-letter "acronym" is a lone capital — the
 	// shape a truncated token ends on — and carries no acronym meaning; a 5+ letter ALL-CAPS
@@ -1736,6 +1744,78 @@ func isCapsKeyAssign(raw string, start int, run string) bool {
 		}
 	}
 	return true
+}
+
+// isLowerIdentAssign reports whether the run raw[start:end] is a word-shaped key followed by
+// `=` and a lowercase Go identifier, optionally then one `.Ident` (#9406), such as the
+// recorded field `queueContractVersion=verifyqueue`. looksLikeWords strips the key for
+// isAssignmentLike, but a lowercase value with no CamelCase or `-`/`_` split is not
+// identifier-like on its own, so the 32-char run refused. The driver's ruling (option A on
+// medici-finance/assay#1642) admits exactly this shape and nothing beyond it:
+//
+//  1. The key passes looksLikeWords and carries no credentialStems entry, so
+//     `databasePassword=<letters>` keeps refusing.
+//  2. The value is 1 to maxLowerIdentValue bytes, every one a-z: no digit, no capital.
+//  3. The run stands alone: it starts the text or follows one of lowerIdentLead, so a key
+//     glued behind `_` or `.` refuses. A leading `+` is stripped only at a line start (a
+//     diff marker).
+//  4. The value ends the token: the next byte is a lowerIdentEnd boundary, or `.` plus one
+//     identifier that then ends the token. A second `.Ident`, or a `-`, `_`, `/` or `\`
+//     after the value, refuses.
+func isLowerIdentAssign(raw string, start, end int) bool {
+	if raw[start] == '+' && (start == 0 || raw[start-1] == '\n') {
+		start++
+	} else if start > 0 && !strings.ContainsRune(lowerIdentLead, rune(raw[start-1])) {
+		return false
+	}
+	run := raw[start:end]
+	eq := strings.IndexByte(run, '=')
+	if eq <= 0 {
+		return false
+	}
+	key, val := run[:eq], run[eq+1:]
+	if !looksLikeWords(key) || hasCredentialStem(key) {
+		return false
+	}
+	if len(val) == 0 || len(val) > maxLowerIdentValue {
+		return false
+	}
+	for i := 0; i < len(val); i++ {
+		if val[i] < 'a' || val[i] > 'z' {
+			return false
+		}
+	}
+	if end+1 < len(raw) && raw[end] == '.' && isIdentStart(raw[end+1]) {
+		j := end + 1
+		for j < len(raw) && isIdentByte(raw[j]) {
+			j++
+		}
+		return lowerIdentEnds(raw, j)
+	}
+	return lowerIdentEnds(raw, end)
+}
+
+// lowerIdentEnds reports whether the token ends at raw[i]: the text ends, a lowerIdentEnd
+// byte follows, or a `.` follows that itself ends the text or meets whitespace or a closer.
+func lowerIdentEnds(raw string, i int) bool {
+	if i >= len(raw) {
+		return true
+	}
+	if strings.ContainsRune(lowerIdentEnd, rune(raw[i])) {
+		return true
+	}
+	if raw[i] != '.' {
+		return false
+	}
+	return i+1 == len(raw) || strings.ContainsRune(lowerIdentEnd, rune(raw[i+1]))
+}
+
+func isIdentStart(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isIdentByte(c byte) bool {
+	return isIdentStart(c) || (c >= '0' && c <= '9')
 }
 
 // envNameAt returns the full environment-variable name whose run-visible tail is key,
