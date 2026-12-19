@@ -1346,9 +1346,9 @@ Execution witness: all fifteen rows ran in one closed container-netns admission 
 
 Since 9354d68a5d0c nothing under tools/desk/cmd/clusterguard, deskkit's exitcodes.go or rosterconfig.go changed. Lines were added to forgeban's allowlist.go, but none touches the clusterguard entry, which now sits at allowlist.go:354. The brief itself changed only by the 2026-12-05 Evidence entry.
 
-Fail-first: not owed. All four risk answers are no, so no row ran at a base.
+Fail-first: owed for row 7 and not run in this pass. All four risk answers are no, but the statusgen selector still picks row 7, because its Expect contains "refuses a mutating verb" (`riskBearingRowRe`), as every Evidence block since 2026-11-06 records. This run's witness has no Base column, so it records no fail-first witness for row 7. Only a row's latest witness counts, so the obligation is uncovered in this run. The 2026-12-05 base was red only because the package was absent at the base, and medici-finance/assay#4689 still describes that gap.
 
-Row 12 fails. The witness records exit 1, and that grade binds (§37, medici-finance/assay#9230). The cause below is context only. The in-bracket run keeps only the output hash, so S1 re-ran the command after the bracket closed to name the red packages. cmd/clusterguard and internal/forgeban are ok there, as they are in rows 2 to 10.
+Row 12 fails. The witness records exit 1, and that grade binds (docs/brief-rules.md rule 37). The cause below is context only. The in-bracket run keeps only the output hash, so S1 re-ran the command after the bracket closed to name the red packages. cmd/clusterguard and internal/forgeban are ok there, as they are in rows 2 to 10.
 
 Row 14 passes on its witness: the command ends in "; echo $?", so the witness grades exit status only (medici-finance/assay#1906). S2 shows the printed value is 1, not the Expect's 0. That is recorded as context and as a Verify-row amendment request, never a regrade: the row should assert the printed value or drop the "; echo $?". No PROBLEM names desk-tools/07.
 
@@ -1359,6 +1359,7 @@ Row 14 passes on its witness: the command ends in "; echo $?", so the witness gr
 
 Rows not meeting their Expect, and what clears each:
 
+- Row 7's fail-first obligation is uncovered: this run recorded no base witness for it. It clears on a fail-first witness that shows a base that discriminates, not one that is red only because the package is absent (medici-finance/assay#4689).
 - Row 12 clears on an exit 0 witness. S1's red set is the verifier-envelope class triaged on medici-finance/assay#7192 and medici-finance/assay#6547, with medici-finance/assay#7322 and medici-finance/assay#7841. Modules resolved, so medici-finance/assay#4683 does not describe it. None of it is in this brief's files.
 - Row 14 passes on its witness. Its printed value is 1 (S2). The row clears in substance when statusgen --lint prints 0 at the source (medici-finance/assay#4823, medici-finance/assay#4599, medici-finance/assay#9177), and the row's own grading needs the amendment above (medici-finance/assay#1906).
 
@@ -1372,9 +1373,9 @@ Risk-bearing value. The enumeration and ranking are unchanged from 2026-11-18, a
 - RISK-VALUE: DERIVED — EnvAllowCluster = "ASSAY_ALLOW_CLUSTER" @ tools/desk/internal/deskkit/rosterconfig.go:292; ExitOK=0, ExitDisabled=3, ExitRefused=5, ExitUnverifiable=6 @ tools/desk/internal/deskkit/exitcodes.go:41-55.
 - RISK-VALUE: NAMED, NOT DERIVED — the remaining readOnlyVerbs entries @ tools/desk/cmd/clusterguard/shim.go:43-52, because no live CLIs are available offline.
 
-Attempts: one, uncredited (credit-unchecked; the desk lands this block and runs the credit). Attempt 1 ran all 15 rows from 2026-12-18T20:35:19Z to 2026-12-18T21:26:53Z, inside the bracket opened 20:19:39Z and closed 21:27:25Z. The supplemental rows ran after the bracket closed and earn no credit.
+Attempts: one, credited. On the landed brief, `statusgen verifyrun --bracket-digest --witness <brief> --credit --source 5e66e739c4529dd7bf911333ccdf8ea378fd5810` reports `verdict=match span-lines=tree-digest:1,container-image:1,attestation:1 credit=credited` for this bracket. Attempt 1 ran all 15 rows from 2026-12-18T20:35:19Z to 2026-12-18T21:26:53Z, inside the bracket opened 20:19:39Z and closed 21:27:25Z. The supplemental rows ran after the bracket closed and earn no credit.
 
-**VERIFY: FAIL** — 14 of 15 rows pass. Row 12 exits 1 in packages outside this brief's files (medici-finance/assay#7192, medici-finance/assay#6547, medici-finance/assay#7322, medici-finance/assay#7841). No failure was observed in this brief's deliverable: cmd/clusterguard is ok in rows 2 to 10 and in S1, and row 15's mutation harness exits 0. Row 14 passes on exit status, but it prints 1 (medici-finance/assay#1906 amendment request). Status stays implemented.
+**VERIFY: BLOCKED** — 14 of 15 rows pass on the witness, and no acceptance obligation was checked and failed. Row 12 keeps its witness grade, fail exit 1, and is uncovered. Row 12, `cd tools/desk && go test ./... -count=1`: could-not-run (environment). It exits 1 in packages outside this brief's files, on the verifier-envelope class: the image's jq lacks scan/2, desksourceguard refuses the derived linux-arm64 platform, the offline deskperf rebuild tries to download modules, there are GIT_CONFIG_GLOBAL=/dev/null lock failures, and process-survival tests and package deadlines time out on a shared host. Next actor: the verify-runner lane owner (medici-finance/assay#7192, medici-finance/assay#6547, medici-finance/assay#7322, medici-finance/assay#7841). Row 7's fail-first obligation is uncovered: this run recorded no base witness for it (medici-finance/assay#4689). No failure was observed in this brief's deliverable: cmd/clusterguard is ok in rows 2 to 10 and in S1, internal/forgeban (which carries row 12's ledger check) is ok in S1, and row 15's mutation harness exits 0. Row 14 passes on exit status, but it prints 1 (medici-finance/assay#1906 amendment request). Status stays implemented.
 
 ## Review
 
