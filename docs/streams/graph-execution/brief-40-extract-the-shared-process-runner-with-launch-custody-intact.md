@@ -255,7 +255,7 @@ Risk values, re-checked at 2921490fe137. The candidates, ranked by blast radius:
 
 Attempts:
 1. Host lane, rows 1, 2, 3, 4, 5, 6, 8 and 9. Started 2026-12-19T15:06:38Z, finished 15:08:41Z, rows_run 8. uncredited:credit-unchecked.
-2. Container bracket, row 7. Started 15:26:18Z, finished 15:27:13Z, rows_run 1. uncredited:credit-unchecked.
+2. Container bracket, row 7. Started 15:26:18Z, finished 15:27:13Z, rows_run 1. credited: `statusgen verifyrun --bracket-digest --witness <brief> --credit --source 2921490fe137…` on the committed Evidence prints `verdict=match … credit=credited` for this bracket.
 
 The refused fail-first invocation against aae4fbf71bca ran no rows and is not counted as an attempt.
 
