@@ -299,6 +299,7 @@ ENV GOMODCACHE=/go/pkg/mod
 COPY --chmod=0644 images/verify-runner/go-module-roots.txt /usr/local/share/verify-runner/go-module-roots.txt
 COPY tools/desk/go.mod tools/desk/go.sum /tmp/modsrc/tools/desk/
 COPY statusgen/go.mod statusgen/go.sum /tmp/modsrc/statusgen/
+COPY statusgen/testdata/skewbaseline/go.mod statusgen/testdata/skewbaseline/go.sum /tmp/modsrc/statusgen/testdata/skewbaseline/
 COPY qualgen/go.mod qualgen/go.sum /tmp/modsrc/qualgen/
 COPY workflow/go.mod workflow/go.sum /tmp/modsrc/workflow/
 COPY gitcore/go.mod gitcore/go.sum /tmp/modsrc/gitcore/

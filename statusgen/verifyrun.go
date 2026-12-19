@@ -113,6 +113,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
@@ -227,6 +229,11 @@ type witness struct {
 	// row: the row is a record, and free text in a record is where a caption
 	// gets forged.
 	Note string
+	// Tail is console-only too: the redacted last lines of the combined output
+	// of a row that exited 2 or higher (rowOutputTail), so the cause of a
+	// could-not-check exit is visible in the run's console record and not only
+	// as OutHash. Never written into the row (issue #9154).
+	Tail string
 }
 
 // row renders the witness as its Evidence table row.
@@ -411,6 +418,33 @@ func witnessCells(text string) []string {
 	return cells
 }
 
+// unexecutedResultRe matches the Result cell runWitnesses writes for a row it
+// records WITHOUT executing it: could-not-run, exit=-, then the run's own
+// reason — a prose-led row's proseLedNote (#1805) or a cluster row's
+// clusterPendingMarker (verdict-lane/07), and nothing else. No sandbox token:
+// a row that never started ran under no sandbox.
+var unexecutedResultRe = regexp.MustCompile(`^could-not-run exit=- — (?:` + regexp.QuoteMeta(ruleProseLedCommand) + `: not executed; .+|cluster-row \(pod-runner-pending, probe=[^)]+\))$`)
+
+// unexecutedWitnessCells splits a row runWitnesses wrote for a Verify row it
+// never executed, or returns nil for any other row. witnessCells refuses such
+// a row because its Output cell is a bare `sha256:`: nothing ran, so there was
+// no output to hash. The row is could-not-run by construction and carries no
+// verdict a caller could read as a pass. Only the close step reads it
+// (#9270); every other witness reader still goes through witnessCells alone.
+func unexecutedWitnessCells(text string) []string {
+	cells := briefdoc.SplitRowEscaped(strings.TrimSpace(text))
+	if len(cells) < witnessCellCount {
+		return nil
+	}
+	if strings.TrimSpace(cells[witnessCellOutput]) != "sha256:" {
+		return nil
+	}
+	if !unexecutedResultRe.MatchString(strings.TrimSpace(cells[witnessCellResult])) {
+		return nil
+	}
+	return cells
+}
+
 // isWitnessRow reports whether an Evidence row was written by verifyrun.
 func isWitnessRow(text string) bool { return witnessCells(text) != nil }
 
@@ -431,7 +465,15 @@ func witnessStateOf(text string) string {
 // row is malformed — which `--check` then treats as a text mismatch, i.e.
 // could-not-check, never pass.
 func witnessCommandOf(text string) string {
-	cells := witnessCells(text)
+	return witnessRowCommand(witnessCells(text))
+}
+
+// witnessRowCommand reads the Command cell of an already-split witness row,
+// which verifyrun wrote as exactly one span. It is the single span read over
+// witness rows (the #1805 choke-point guard allow-lists only this function);
+// nil cells read as "". The close step reuses it for the run's own unexecuted
+// row (#9270).
+func witnessRowCommand(cells []string) string {
 	if cells == nil {
 		return ""
 	}
@@ -1521,6 +1563,58 @@ func netnsFacility() (unsharePath string, ok bool, why string) {
 	return path, true, ""
 }
 
+// rowTailLines and rowTailBytes bound the output tail a row exiting 2 or
+// higher leaves in the console record.
+const (
+	rowTailLines = 20
+	rowTailBytes = 2048
+)
+
+// rowOutputTail is the console record of a row that executed and exited 2 or
+// higher: the last rowTailLines lines (at most rowTailBytes) of its combined
+// stdout and stderr, each indented under a header naming the exit, which the
+// report prints after "row <id>: " on verifyrun's stderr. The row's
+// redaction set is applied to the whole output before it is cut, so a cut can
+// never leave part of a redacted value behind, and every control or format
+// character but a tab is shown as \uXXXX, so a row cannot move the console
+// cursor or reorder the text a reader sees. A row
+// that exited 0 or 1, or never ran, has none: exit 1 is an ordinary failing
+// check, while 2 and above is how a check says it could not look (issue #9154).
+func rowOutputTail(res runResult) string {
+	if res.exit < 2 || len(res.output) == 0 {
+		return ""
+	}
+	out := string(res.output)
+	if res.redact != nil {
+		out = res.redact.Replace(out)
+	}
+	out = strings.TrimRight(out, "\n")
+	if len(out) > rowTailBytes {
+		out = out[len(out)-rowTailBytes:]
+		for len(out) > 0 && !utf8.RuneStart(out[0]) {
+			out = out[1:]
+		}
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) > rowTailLines {
+		lines = lines[len(lines)-rowTailLines:]
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "output tail (exit=%d; last %d line(s) of combined stdout+stderr):\n", res.exit, len(lines))
+	for _, l := range lines {
+		b.WriteString("  | ")
+		for _, r := range l {
+			if r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError) {
+				fmt.Fprintf(&b, "\\u%04X", r)
+				continue
+			}
+			b.WriteRune(r)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
 // hashOutput is the output fingerprint: the first 12 hex of sha256 over the
 // combined output bytes.
 //
@@ -1758,13 +1852,22 @@ func evidenceOnlyChange(root, brief string) bool {
 	default:
 		return false
 	}
-	head, err := exec.Command("git", "-C", dir, "show", "HEAD:"+rel).Output()
+	head, err := headBlobCmd(dir, rel).Output()
 	if err != nil {
 		return false
 	}
 	a, okA := outsideEvidence(string(head))
 	b, okB := outsideEvidence(string(work))
 	return okA && okB && a == b
+}
+
+// headBlobCmd is the one Git read of a brief's HEAD blob for an Evidence-only
+// comparison, shared by evidenceOnlyChange (verifyrun admission) and
+// evidenceOnlyBriefEdit (consumers), so both compare against the same read and
+// the launch is recorded once in git-launches.json. The caller chooses the
+// environment: consumers isolates it with historyGitEnv, as all its reads are.
+func headBlobCmd(dir, rel string) *exec.Cmd {
+	return exec.Command("git", "-C", dir, "show", "HEAD:"+rel)
 }
 
 // ownReadSetFile reports whether one `git status --porcelain` entry is a new
@@ -2228,6 +2331,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			Sandbox:      rowSandbox,
 			Note:         note,
 			Reads:        rowReads(tree, res),
+			Tail:         rowOutputTail(res),
 		}
 		if res.serviceLane {
 			w.ServiceLane = serviceLaneWitnessJob
@@ -3099,7 +3203,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 				v = cc.credit(c)
 				line += " credit=" + v.verdict
 			}
-			fmt.Fprintln(stdout, line)
+			_, _ = fmt.Fprintln(stdout, line)
 			if c.why != "" {
 				fmt.Fprintf(stderr, "statusgen verifyrun --bracket-digest: bracket=L%d: %s\n", c.bracket, c.why)
 			}
@@ -3189,7 +3293,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openBracket && *failFirstMode && *moduleCacheDir == "":
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
 			return verifyrunExitUsageError
-		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord):
+		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord) &&
+			!contractOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}):
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
@@ -3261,6 +3366,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	var container containerAdmit
 	var runCred *runReadCredential
 	sourceReceipt := false
+	contractRun := false
 	if *sandbox == sandboxContainerNetns && !*checkMode {
 		// Inside a --network none container admission is never run: the host's
 		// receipt is read instead, and the host closes the bracket afterwards.
@@ -3297,12 +3403,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		sourceReceipt = container.cell.Acceptance != nil && container.cell.Acceptance.SourceRecord != ""
 		if sourceReceipt {
+			if *failFirstMode || container.moduleBase != "" {
+				contractRun = contractExecution(container.cell,
+					openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev},
+					*serviceLane, *baseLog, *historyPack, rowsSet || *ci || *dryRun)
+			}
 			var problem string
 			switch {
 			case *rootDir == "":
 				problem = "requires --root"
-			case *failFirstMode:
-				problem = "refuses --fail-first"
+			case (*failFirstMode || container.moduleBase != "") && !contractRun:
+				problem = "refuses --fail-first without the exact protected source comparison"
 			case *inContainer:
 				problem = "refuses --in-container"
 			case *transitionRecord != "":
@@ -3502,7 +3613,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			_, _ = fmt.Fprintln(stderr, err)
 			return verifyrunExitCouldNot
 		}
-	} else if *failFirstMode && transitionDescriptor != "" {
+	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
 		_, _ = fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
 		return verifyrunExitCouldNot
 	}
@@ -3662,6 +3773,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 			bindingVersion, bindingSource = binding.Version, binding.Source
 			crossRepo = crossRepo || bindingVersion == 2
+		}
+		if contractRun {
+			// Ignore Git metadata outside the admitted commit. Import into the
+			// same disposable history used by the ordinary offline pack lane.
+			temp, err := os.MkdirTemp("", "contract-history-")
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
+			defer func() { _ = os.RemoveAll(temp) }()
+			*historyPack = filepath.Join(temp, "history.pack")
+			if err := exportContainerHistory(root, *historyPack, bindingSource); err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
 		}
 		if *historyPack != "" {
 			var err error
@@ -3869,7 +3995,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if w.Note != "" {
 			line += " — " + w.Note
 		}
-		fmt.Fprintln(stdout, line)
+		_, _ = fmt.Fprintln(stdout, line)
+		if w.Tail != "" {
+			_, _ = fmt.Fprintf(stderr, "row %s: %s", w.ID, w.Tail)
+		}
 		switch w.State {
 		case stateCouldNotRun:
 			worst = verifyrunExitCouldNot
@@ -3938,7 +4067,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int {
 	// The audit does not run the lint, so it refuses an unterminated `<!--`
 	// itself (#1939) rather than report rows the rendered page may hide.
-	findings, refusal := closureWitnesses(verify, evidence, path)
+	// A protected table is audited on its latest run whatever its verdict
+	// (#9248): this reports rows, it credits nothing.
+	findings, refusal := selectLatestRun.closureWitnesses(verify, evidence, path)
 	if refusal != "" {
 		fmt.Fprintf(stdout, "%s: refused — %s\n", path, refusal)
 		return verifyrunExitCouldNot
@@ -3958,7 +4089,22 @@ func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int
 	}
 	fmt.Fprintf(stdout, "%s: %d pass, %d fail, %d could-not-run/missing (of %d Verify rows); %d author-added with no acceptance credit\n",
 		path, counts[statePass], counts[stateFail], counts[stateCouldNotRun], len(findings), counts[stateAuthorAdded])
-	return checkExitCode(findings)
+	code := checkExitCode(findings)
+	// A protected run whose recorded verdict is not PASS never audits clean,
+	// even when every row it carries passed (#3342): the record itself says
+	// the run did not pass. Exit 1 keeps its documented meaning, a recorded
+	// FAILURE: a FAIL verdict exits 1, and any other word (BLOCKED, PARTIAL)
+	// is could-not-run, exit 2 (docs/brief-rules.md, rule 36).
+	if code == verifyrunExitPass && hasProtectedTableMarker(evidence) && protectedSelectsRun(evidence) {
+		if word, _, err := latestEvidenceVerdict(evidence); err == nil && word != "" && word != "PASS" {
+			_, _ = fmt.Fprintf(stdout, "%s: the latest run records VERIFY: %s although every row passed; it is not a passing run\n", path, word)
+			if word == "FAIL" {
+				return verifyrunExitFail
+			}
+			return verifyrunExitCouldNot
+		}
+	}
+	return code
 }
 
 // witnessTargetRepo names the repo a witness row for briefPath is written INTO: the
