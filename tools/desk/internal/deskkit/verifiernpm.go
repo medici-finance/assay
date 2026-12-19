@@ -1,12 +1,14 @@
 package deskkit
 
 import (
+	"bytes"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -16,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // NpmStaging is a verifier run's admitted npm dependency set (#7572), the npm
@@ -254,10 +257,135 @@ func npmCacheDigest(cache string) (string, error) {
 // npmLockEntry is the part of one package-lock.json "packages" entry the lock
 // screen reads.
 type npmLockEntry struct {
-	Resolved  string `json:"resolved"`
-	Integrity string `json:"integrity"`
-	Link      bool   `json:"link"`
-	InBundle  bool   `json:"inBundle"`
+	Resolved  string
+	Integrity string
+	Link      bool
+	InBundle  bool
+}
+
+// npmLockTopKeys and npmLockEntryKeys are the keys the lock screen reads, at
+// the top of the lock and in each "packages" entry.
+var (
+	npmLockTopKeys   = []string{"lockfileVersion", "packages"}
+	npmLockEntryKeys = []string{"resolved", "integrity", "link", "inBundle"}
+)
+
+// npmJSONObject decodes one JSON object into its members, matching keys
+// exactly as npm's JSON.parse does (encoding/json's struct decoding folds key
+// case, Unicode folding included, so it could read a member npm never sees).
+// It refuses a key that only case-folds to one of screened, a repeated key
+// (the screen and npm could each keep a different copy), and a key that does
+// not decode cleanly (two such keys can collapse into one here and stay two
+// for npm). A JSON null is a nil map; any other non-object refuses.
+func npmJSONObject(raw []byte, what string, screened []string) (map[string]json.RawMessage, string) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, what + " is not valid JSON: " + err.Error()
+	}
+	if tok == nil {
+		return nil, ""
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return nil, what + " is not a JSON object"
+	}
+	m := map[string]json.RawMessage{}
+	for dec.More() {
+		kt, err := dec.Token()
+		if err != nil {
+			return nil, what + " is not valid JSON: " + err.Error()
+		}
+		k, _ := kt.(string) // inside an object, each key comes back as a string
+		if strings.ContainsRune(k, utf8.RuneError) {
+			return nil, fmt.Sprintf("%s has a key %q that does not decode cleanly, so the lock screen and npm could read different keys", what, k)
+		}
+		if _, dup := m[k]; dup {
+			return nil, fmt.Sprintf("%s repeats the key %q, so the lock screen and npm could read different copies", what, k)
+		}
+		for _, s := range screened {
+			if k != s && strings.EqualFold(k, s) {
+				return nil, fmt.Sprintf("%s has a key %q that is not %q exactly; npm reads only the exact key, so the lock is not screened", what, k, s)
+			}
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, what + " is not valid JSON: " + err.Error()
+		}
+		m[k] = v
+	}
+	return m, ""
+}
+
+// npmLockMember decodes the member key of obj into v, which must be a JSON
+// value of kind (a JSON null or an absent member leaves v as it was).
+func npmLockMember(obj map[string]json.RawMessage, key, what, kind string, v any) string {
+	raw, ok := obj[key]
+	if !ok {
+		return ""
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		return fmt.Sprintf("%s has a %q that is not a %s", what, key, kind)
+	}
+	return ""
+}
+
+// npmLockEntryOf screens one "packages" entry's keys and reads the members
+// the lock screen judges.
+func npmLockEntryOf(name string, raw json.RawMessage) (npmLockEntry, string) {
+	what := "package-lock.json entry " + strconv.Quote(name)
+	obj, p := npmJSONObject(raw, what, npmLockEntryKeys)
+	if p != "" {
+		return npmLockEntry{}, p
+	}
+	if obj == nil {
+		return npmLockEntry{}, what + " is not a JSON object"
+	}
+	var e npmLockEntry
+	for _, m := range []struct {
+		key, kind string
+		v         any
+	}{{"resolved", "string", &e.Resolved}, {"integrity", "string", &e.Integrity}, {"link", "boolean", &e.Link}, {"inBundle", "boolean", &e.InBundle}} {
+		if p := npmLockMember(obj, m.key, what, m.kind, m.v); p != "" {
+			return npmLockEntry{}, p
+		}
+	}
+	return e, ""
+}
+
+// npmGitHosts are the hosted-git services npm resolves an https address on as
+// a git repository (fetched with git, its bytes bound by no integrity), for the
+// domain itself and every subdomain.
+var npmGitHosts = []string{"github.com", "gitlab.com", "bitbucket.org", "sr.ht"}
+
+// npmTarballProblem is why resolved is not a plain https registry tarball, or
+// "". npm reads an https address as git when it names a hosted-git service,
+// ends in .git or carries a #committish; the screen accepts only an https URL
+// with no credentials and no fragment whose path ends in .tgz, on a host that
+// is not a hosted-git service.
+func npmTarballProblem(name, resolved string) string {
+	u, err := url.Parse(resolved)
+	if !strings.HasPrefix(resolved, "https://") || err != nil || u.Host == "" || u.User != nil ||
+		strings.Contains(resolved, "#") || !strings.HasSuffix(u.Path, ".tgz") {
+		return fmt.Sprintf("package-lock.json entry %s resolves to %q, not an https tarball; npm staging installs only registry tarballs", name, resolved)
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	for _, g := range npmGitHosts {
+		if host == g || strings.HasSuffix(host, "."+g) {
+			return fmt.Sprintf("package-lock.json entry %s resolves to %q, a hosted git address npm would fetch with git; npm staging installs only registry tarballs", name, resolved)
+		}
+	}
+	return ""
+}
+
+// npmBundledInside reports whether name is nested under another entry the
+// lock lists (".../node_modules/<x>" whose parent path is itself an entry).
+func npmBundledInside(name string, entries map[string]json.RawMessage) bool {
+	i := strings.LastIndex(name, "/node_modules/")
+	if i <= 0 {
+		return false
+	}
+	_, ok := entries[name[:i]]
+	return ok
 }
 
 // npmLockProblem is the lock screen (#9193), run before npm: why the attested
@@ -266,46 +394,75 @@ type npmLockEntry struct {
 // carries an integrity value, and a git, file, link or plain-http resolution
 // is installed from bytes no integrity binds (a git one can also reach git
 // transport despite --offline). So the lock must be lockfileVersion 2 or 3,
-// and every installed entry other than the root must resolve to an https
-// tarball with a sha512 integrity. An entry bundled inside another package's
-// tarball (inBundle) is covered by that tarball's integrity and is passed over.
-// The screen sees installed entries only through the "packages" map. A lock
-// whose map is absent or null gives it nothing to walk, yet npm can still
-// install from it, unscreened; a map without the root entry ("") that npm
-// always writes for version 2 and 3 is not a lock npm wrote. Both refuse: the
-// screen fails closed on any shape it cannot walk whole.
+// and every installed entry other than the root must resolve to a plain https
+// registry tarball (npmTarballProblem) with a sha512 integrity. The only entry
+// passed over is one npm unpacks from another package's tarball: flagged
+// inBundle, nested under an entry the lock lists, and carrying no resolved,
+// integrity or link of its own; any other inBundle entry is screened like the
+// rest, since npm does not decide what to fetch from that flag. The screen
+// reads keys exactly as npm does (npmJSONObject), so a near-miss, repeated or
+// unclean key refuses. It sees installed entries only through the "packages"
+// map. A lock whose map is absent or null gives it nothing to walk, yet npm
+// can still install from it, unscreened; a map without the root entry ("")
+// that npm always writes for version 2 and 3 is not a lock npm wrote. Both
+// refuse: the screen fails closed on any shape it cannot walk whole.
 func npmLockProblem(lock []byte) string {
-	var doc struct {
-		LockfileVersion int                     `json:"lockfileVersion"`
-		Packages        map[string]npmLockEntry `json:"packages"`
+	if !utf8.Valid(lock) || !json.Valid(lock) {
+		return "the attested package-lock.json is not valid JSON (or not valid UTF-8)"
 	}
-	if err := json.Unmarshal(lock, &doc); err != nil {
-		return "the attested package-lock.json is not valid JSON: " + err.Error()
+	doc, p := npmJSONObject(lock, "the attested package-lock.json", npmLockTopKeys)
+	if p != "" {
+		return p
 	}
-	if doc.LockfileVersion != 2 && doc.LockfileVersion != 3 {
-		return fmt.Sprintf("the attested package-lock.json is lockfileVersion %d; npm staging needs version 2 or 3", doc.LockfileVersion)
+	if doc == nil {
+		return "the attested package-lock.json is not a JSON object"
 	}
-	if doc.Packages == nil {
+	var version int
+	if p := npmLockMember(doc, "lockfileVersion", "the attested package-lock.json", "whole number", &version); p != "" {
+		return p
+	}
+	if version != 2 && version != 3 {
+		return fmt.Sprintf("the attested package-lock.json is lockfileVersion %d; npm staging needs version 2 or 3", version)
+	}
+	raw, ok := doc["packages"]
+	if !ok {
 		return "the attested package-lock.json has no packages map, so the lock screen cannot see what npm would install"
 	}
-	if _, ok := doc.Packages[""]; !ok {
-		return "the attested package-lock.json packages map has no root entry, so it is not a lock npm wrote and is not screened"
+	entries, p := npmJSONObject(raw, "the attested package-lock.json packages map", nil)
+	if p != "" {
+		return p
 	}
-	names := make([]string, 0, len(doc.Packages))
-	for name := range doc.Packages {
+	if entries == nil {
+		return "the attested package-lock.json has no packages map, so the lock screen cannot see what npm would install"
+	}
+	if r, ok := entries[""]; !ok {
+		return "the attested package-lock.json packages map has no root entry, so it is not a lock npm wrote and is not screened"
+	} else if _, p := npmLockEntryOf("", r); p != "" {
+		return p
+	}
+	names := make([]string, 0, len(entries))
+	for name := range entries {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		e := doc.Packages[name]
+		if name == "" {
+			continue
+		}
+		e, p := npmLockEntryOf(name, entries[name])
+		if p != "" {
+			return p
+		}
 		switch {
-		case name == "" || e.InBundle:
+		case e.InBundle && e.Resolved == "" && e.Integrity == "" && !e.Link && npmBundledInside(name, entries):
 			continue
 		case e.Link:
 			return "package-lock.json entry " + name + " is a link to a local directory; npm staging installs only registry tarballs"
-		case !strings.HasPrefix(e.Resolved, "https://"):
-			return fmt.Sprintf("package-lock.json entry %s resolves to %q, not an https tarball; npm staging installs only registry tarballs", name, e.Resolved)
-		case !npmSha512Re.MatchString(e.Integrity):
+		}
+		if p := npmTarballProblem(name, e.Resolved); p != "" {
+			return p
+		}
+		if !npmSha512Re.MatchString(e.Integrity) {
 			return "package-lock.json entry " + name + " has no sha512 integrity, so its cached tarball would be installed unchecked"
 		}
 	}

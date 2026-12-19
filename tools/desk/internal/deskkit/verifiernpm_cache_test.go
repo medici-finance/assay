@@ -206,6 +206,56 @@ func TestNpmLockScreen(t *testing.T) {
 }
 
 // regression: #9193
+// The lock screen reads the lock the way npm does: keys match exactly, so a
+// key that only case-folds to a screened one, a repeated key or a key that
+// does not decode cleanly refuses; an https resolution counts only as a plain
+// registry tarball; and only a bundled entry with nothing of its own to fetch,
+// nested under an entry the lock lists, rides on its parent's integrity.
+func TestNpmLockShapes(t *testing.T) {
+	good := `{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`
+	local := `{"version":"file:../dep/dep-1.0.0.tgz"}`
+	root := `"":{"name":"fixture"}`
+	cases := map[string]struct{ lock, want string }{
+		"plain":            {npmLock(good), ""},
+		"case packages":    {`{"lockfileVersion":3,"Packages":{` + root + `},"dependencies":{"dep":` + local + `}}`, "not \"packages\" exactly"},
+		"case version":     {`{"lockfileVersion":1,"LockfileVersion":3,"packages":{` + root + `}}`, "lockfileVersion"},
+		"case inBundle":    {npmLock(`{"version":"1.0.0","resolved":"file:../dep-1.0.0.tgz","InBundle":true}`), "not \"inBundle\" exactly"},
+		"case resolved":    {npmLock(`{"version":"1.0.0","resolved":"git+ssh://git@example.invalid/o/r.git","Resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`), "not \"resolved\" exactly"},
+		"folded s":         {`{"lockfileVersion":3,"packageſ":{` + root + `},"dependencies":{"dep":` + local + `}}`, "not \"packages\" exactly"},
+		"folded k":         {`{"lockfileVersion":3,"pac\u212aages":{` + root + `},"dependencies":{"dep":` + local + `}}`, "not \"packages\" exactly"},
+		"repeated key":     {`{"lockfileVersion":3,"packages":{` + root + `},"packages":{` + root + `}}`, "repeats the key"},
+		"repeated entry":   {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + local + `,"node_modules/dep":` + good + `}}`, "repeats the key"},
+		"unclean key":      {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/d\ud800":` + local + `,"node_modules/d\ud801":` + good + `}}`, "does not decode cleanly"},
+		"entry not object": {npmLock(`"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz"`), "not a JSON object"},
+		"link not bool":    {npmLock(`{"resolved":"../dep","link":1}`), "not a boolean"},
+		"hosted git sha":   {npmLock(`{"version":"1.0.0","resolved":"https://github.com/o/r.git#0123456789abcdef0123456789abcdef01234567","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
+		"hosted git":       {npmLock(`{"version":"1.0.0","resolved":"https://github.com/o/r","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
+		"hosted git tgz":   {npmLock(`{"version":"1.0.0","resolved":"https://gitlab.com/o/r.tgz","integrity":"` + npmGoodIntegrity + `"}`), "hosted git"},
+		"git suffix":       {npmLock(`{"version":"1.0.0","resolved":"https://example.invalid/o/r.git","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
+		"fragment":         {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz#x","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
+		"userinfo":         {npmLock(`{"version":"1.0.0","resolved":"https://u@registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
+		"bundled top":      {npmLock(`{"version":"1.0.0","resolved":"file:../dep-1.0.0.tgz","inBundle":true}`), "not an https tarball"},
+		"bundled fetch":    {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"inBundle":true,"resolved":"git+ssh://git@example.invalid/o/r.git"}}}`, "not an https tarball"},
+		"bundled orphan":   {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/x/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, "not an https tarball"},
+		"bundled nested":   {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := npmLockProblem([]byte(c.lock))
+			if c.want == "" {
+				if got != "" {
+					t.Fatalf("lock refused: %s", got)
+				}
+				return
+			}
+			if !strings.Contains(got, c.want) {
+				t.Fatalf("want refusal %q, got %q", c.want, got)
+			}
+		})
+	}
+}
+
+// regression: #9193
 // The step runs only under Node 22 or later: an older or unreadable node on
 // the scrubbed PATH refuses before npm runs. The version probe sees the same
 // scrubbed environment npm does.

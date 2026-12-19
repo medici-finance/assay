@@ -145,11 +145,17 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   on the host-lane witness as an Npm-Staging: sha256:<hex> line. Same-repository runs only.
   Before npm runs (#9193), the step refuses (exit 5) when: the package's package-lock.json
   is not the attested blob; the lock is not lockfileVersion 2 or 3, or has no packages map
-  holding its root entry (the screen reads installed entries only there); any installed entry is a
-  link, resolves to anything but an https tarball (git, file:, http:, or no resolved URL),
-  or lacks a sha512 integrity, since npm checks only entries that carry one; CACHE holds
-  anything but regular files and directories; or the node on the scrubbed PATH is older
-  than Node 22. It digests CACHE's files before npm runs and again after; a cache that
+  holding its root entry (the screen reads installed entries only there); the screen
+  cannot read the lock's keys exactly as npm does (a key that matches a screened key only
+  by case folding, a repeated key, or a key that does not decode cleanly); any installed
+  entry is a link, resolves to anything but a plain https registry tarball (git, file:,
+  http:, no resolved URL, a hosted-git address, credentials or a #fragment in the URL, or
+  a path not ending in .tgz), or lacks a sha512 integrity, since npm checks only entries
+  that carry one (the one entry passed over is a bundled one nested under a listed entry
+  with no resolved, integrity or link of its own, which npm unpacks from its parent's
+  tarball); CACHE holds anything but regular files and directories; the node on the
+  scrubbed PATH is older than Node 22; or the npm on it is older than npm 10 or prints no
+  readable version. It digests CACHE's files before npm runs and again after; a cache that
   changed refuses and nothing is admitted (an offline npm that finds a cached tarball
   whose bytes miss the lock's integrity drops the entry and fails, never fetching). npm
   logs go beside the step's HOME and TMPDIR, never into CACHE. The cache digest is bound
@@ -159,7 +165,8 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   networked step: from a scratch directory holding only copies of the package's
   package.json and package-lock.json (as attested), run, under the same kind of scrubbed
   environment (env -i with PATH, a fresh HOME, npm_config_userconfig and
-  npm_config_globalconfig pointing at absent files, npm_config_update_notifier=false):
+  npm_config_globalconfig pointing at two different absent files (npm refuses to start
+  when both name the same path), npm_config_update_notifier=false):
       npm ci --ignore-scripts --no-audit --no-fund --cache CACHE --logs-dir SCRATCH/logs
   then delete the scratch directory. npm checks each tarball it writes against the
   lock's sha512 integrity. The digest the record binds is the sha256 over the sorted
