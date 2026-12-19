@@ -86,7 +86,7 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 50 | [Declared, path-checked row inputs for admitted verify rows](brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md) | 1 | L | todo | — | — |
 | 51 | [Qualify future evidence for the delivered read-through coordinator](brief-51-prospective-acceptance-for-the-read-through-coordinator.md) | 1 | L | implemented | — | — |
 | 52 | [Read every Evidence hold through the run-scoped Result-cell reader: close-verify, autoflip, verify-gate card, human-gate witness and acceptance route](brief-52-run-scoped-hold-reader.md) | 2 | L | todo | — | — |
-| 53 | [Require independent controls for the read-through coordinator](brief-53-require-independent-controls-for-the-read-through-coordinator.md) | 2 | L | todo | — | — |
+| 53 | [Require independent controls for the read-through coordinator](brief-53-require-independent-controls-for-the-read-through-coordinator.md) | 2 | L | implemented | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
