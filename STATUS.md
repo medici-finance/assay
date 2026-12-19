@@ -65,7 +65,7 @@ _gate:model briefs at `verified` that the model auto-flip has not moved to `done
 | [desk-supervision/27](docs/streams/desk-supervision/README.md) | Verify-outcome records carry join keys — delivering PRs, verifier tier and timing, per-row results — and every failure a blocker kind | 33d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desk-tools/15](docs/streams/desk-tools/README.md) | `deskdispatch --dry-run --worktree <path>` — render the prompt against an operator-supplied home | 33d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desk-tools/23](docs/streams/desk-tools/README.md) | Opt-in local usage + timing telemetry — a per-invocation perf record with a 7-day history, and `deskperf` to read it | 33d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [desk-tools/28](docs/streams/desk-tools/README.md) | Role-keyed verdict signing (deskverdict --key) + the R-7 clause-4 cross-repo scan-delta verify path | 11h | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [desk-tools/28](docs/streams/desk-tools/README.md) | Role-keyed verdict signing (deskverdict --key) + the R-7 clause-4 cross-repo scan-delta verify path | 12h | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desk-tools/37](docs/streams/desk-tools/README.md) | Review workflow semantic oracle and matched cost baseline | 33d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desk-tools/68](docs/streams/desk-tools/README.md) | One tracking/deliverable resolver for desk verbs | 2h | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-go-git/06](docs/streams/desktools-go-git/README.md) | migrate push + retire ambient-credential machinery + preflight transport probe | 33d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
@@ -128,23 +128,22 @@ _Shelved streams: excluded from Next-up and every dispatch view, briefs kept. Re
 
 > **Delivered, record owed — held out of dispatch (12 in active streams):** desk-tools/43, desk-tools/49, desk-tools/52, desktools-v2/30, desktools-v2/35, desktools-v2/70, desktools-v2/76, forge-neutral/52, forge-neutral/53, statusgen/27, statusgen/28, statusgen/32. A merged PR delivered each one; the reconcile holds the row on a missing design record, decision issue or ruling. The missing item, the next act and its owner are in `## Delivered, record owed` below, which also lists rows in streams that are not active.
 
-_Next-up: 20 of 32 eligible — 12 held back (9 by per-stream caps, 3 by the span-of-control cap 20). Overflow is itself an alarm (EEMUA-191): clear WIP before pulling more._
+_Next-up: 20 of 31 eligible — 11 held back (10 by per-stream caps, 1 by the span-of-control cap 20). Overflow is itself an alarm (EEMUA-191): clear WIP before pulling more._
 
-_Held by per-stream caps: 9 brief(s) across 2 stream(s) — top: desktools-v2. By stream: desktools-v2 (8), desk-tools (1). A stream at its dispatch cap (perStreamCap 4, a declared max-concurrent, or in-flight claims) offers nothing more until a claiming branch or PR clears — this backlog is capped here, not drained._
+_Held by per-stream caps: 10 brief(s) across 3 stream(s) — top: desktools-v2. By stream: desktools-v2 (8), desk-tools (1), statusgen (1). A stream at its dispatch cap (perStreamCap 4, a declared max-concurrent, or in-flight claims) offers nothing more until a claiming branch or PR clears — this backlog is capped here, not drained._
 
 | Stream | Brief | Wave | Score |
 |---|---|---|---|
-| test-fixture-isolation | 01 — Shared explicit fixture environment [exec:strong] | 0 | 7040 |
+| test-fixture-isolation | 01 — Shared explicit fixture environment [exec:strong] | 0 | 7050 |
 | forge-neutral | 18 — statusgen off gh — one desk-tools read verb on the seam, offline lint by default, one git walk [exec:strong] | 5 | 3800 |
 | build-less-brittle | 15 — Witness inputs are recorded, not parsed [exec:strong] | 0 | 3300 |
 | build-less-brittle | 13 — Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle [exec:strong] | 6 | 3050 |
 | derived-board | 07 — this repo's rollout — brief-v2 migration, scheduled reconcile, historical backfill as a drift-report PR; --backfill kept for the reconcile verb | 4 | 2300 |
-| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-a7e6510b3f8c1074249d9251] | 2 | 2300 |
+| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-dc37b6c9965ebbc9c55d5590] | 2 | 2300 |
 | desktools-v2 | 25 — Migrate deskapps to Cobra and Viper [exec:strong] | 3 | 1800 |
 | desktools-v2 | 49 — Migrate the harness and version guard CLIs to Cobra and Viper [exec:strong] | 3 | 1800 |
 | milestone-support | 10 — Enforce milestone capabilities at dispatch and pickup [exec:strong] | 6 | 1800 |
 | milestone-support | 13 — Trace and report a selected milestone through canonical readers [exec:strong] | 7 | 1800 |
-| agent-execution | 07 — Evaluate governed harness refinement with isolated offline fixtures [exec:strong] | 3 | 1300 |
 | desk-tools | 60 — Operate is human, and the gate ladder — what an agent fleet owns, what a human owns, and the written condition under which a human gate may ever widen (every threshold recorded as not set) | 1 | 1300 |
 | desk-tools | 65 — Read each Verify row's disposition from a field the verifier tooling writes, not from Evidence prose [exec:strong] | 1 | 1300 |
 | statusgen | 34 — One owned scratch path for Verify rows [exec:strong] | 1 | 1300 |
@@ -153,7 +152,8 @@ _Held by per-stream caps: 9 brief(s) across 2 stream(s) — top: desktools-v2. B
 | desk-containers | 40 — Host-surface role secrets — per-role OS identity launch and its verified checks [exec:strong] | 10 | 1220 |
 | desk-tools | 66 — Let the coordinator desk waive the changelog check on briefs-only PRs, and make the gate read who applied the label [exec:strong] | 1 | 1210 |
 | statusgen | 47 — Hold the start: refuse to begin a gated brief whose design record or ruling is missing [exec:strong] | 1 | 1150 |
-| statusgen | 48 — Enforce the incident object and its postmortem gate in the register lint [exec:strong] | 1 | 1030 |
+| statusgen | 48 — Enforce the incident object and its postmortem gate in the register lint [exec:strong] | 1 | 1040 |
+| agent-execution | 12 — Evaluate Agent Host Protocol for Cockpit and Cell API session access [exec:strong] | 1 | 1000 |
 
 ## Waiting on a delivery
 
@@ -161,7 +161,7 @@ _A consumer whose producer declares a `handoffs:` entry for it starts from a con
 
 | Consumer | Producer | Receipt or hold | Owner | Next act |
 |---|---|---|---|---|
-| desk-containers/36 | desk-containers/35 | receipt `cr1-a7e6510b3f8c1074249d9251` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
+| desk-containers/36 | desk-containers/35 | receipt `cr1-dc37b6c9965ebbc9c55d5590` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
 | forge-neutral/44 | forge-neutral/42 | could-not-check (`delivery-unreadable`) | — | fix the named reason, then re-derive |
 
 ## Delivered, record owed (12)
@@ -317,7 +317,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desktools-go-git | 06 | verified | 1800 | 1 | 33d | worker | fix, cite medici-finance/assay#2337 | 2026-10-30 assay-verifier-app[bot] @ 40925e8233c8 (forge-identity) | — |
 | harness-portability | 17 [exec:strong] | implemented | 1800 | 1 | 33d | worker | fix, cite medici-finance/assay#4156 | — | — |
 | desk-tools | 34 [exec:strong] | implemented | 1770 | 1 | 27d | worker | fix, cite medici-finance/assay#7658 | — | — |
-| desk-tools | 61 [exec:strong] | implemented | 1710 | 1 | 22d | worker | fix, cite medici-finance/assay#6978 | — | — |
+| desk-tools | 61 [exec:strong] | implemented | 1720 | 1 | 22d | worker | fix, cite medici-finance/assay#6978 | — | — |
 | desktools-v2 | 48 [exec:strong] | implemented | 1550 | 1 | 5d | worker | fix, cite medici-finance/assay#6811 | — | — |
 | desk-containers | 30 [exec:strong] | implemented | 1300 | 0 | 33d | worker | fix, cite medici-finance/assay#6099 | — | — |
 | desk-supervision | 08 [exec:strong] | implemented | 1300 | 0 | 33d | worker | fix, cite medici-finance/assay#2816 | — | — |
@@ -402,7 +402,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | milestone-support | 04 [exec:strong] | verified | 6300 | 10 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ cd08e97833cb (forge-identity) | — |
 | milestone-support | 03 [exec:strong] | verified | 5800 | 9 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ fede422ee8a5 (forge-identity) | — |
 | milestone-support | 05 [exec:strong] | verified | 5300 | 8 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-11-04 assay-verifier-app[bot] @ 7f61cff94b18 (forge-identity) | — |
-| graph-execution | 34 [exec:strong] | verified | 4530 | 5 | 4d | CI auto-flip | none; stuck after one main run → file | 2026-12-15 assay-verifier-app[bot] @ 4272e5091d00 (forge-identity) | — |
+| graph-execution | 34 [exec:strong] | verified | 4540 | 5 | 4d | CI auto-flip | none; stuck after one main run → file | 2026-12-15 assay-verifier-app[bot] @ 4272e5091d00 (forge-identity) | — |
 | build-less-brittle | 05 [exec:strong] | verified | 4300 | 2 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ fe2217521989 (claude-opus-5-5) | — |
 | build-less-brittle | 06 [exec:strong] | verified | 4300 | 2 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ d6662bbc6b4f (claude-opus-5-5) | — |
 | statusgen | 22 [exec:strong] | verified | 4300 | 6 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 4b15482af5c6 (claude-opus-5-5) | — |
@@ -411,8 +411,8 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | build-less-brittle | 11 [exec:strong] | verified | 3800 | 1 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ ecb8c74a4ae8 (claude-opus-5-5) | — |
 | harness-portability | 06 [exec:strong] | verified | 3800 | 5 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ bed1a31ba875 (claude-opus-5-5) | — |
 | cell-api | 08 [exec:strong] | verified | 3300 | 4 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-11-06 assay-verifier-app[bot] @ 7ded00183785 (forge-identity) | — |
+| desktools-v2 | 46 [exec:strong] | verified | 3300 | 4 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 44a02f3dc7ab (claude-opus-5-5) | — |
 | statusgen | 19 [exec:strong] | verified | 3300 | 4 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 4b15482af5c6 (claude-opus-5-5) | — |
-| desktools-v2 | 46 [exec:strong] | verified | 3290 | 4 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 44a02f3dc7ab (claude-opus-5-5) | — |
 | statusgen | 20 [exec:strong] | verified | 2800 | 3 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-25 assay-verifier-app[bot] @ 0c3b558efec3 (forge-identity) | — |
 | measured-status | 03 [exec:strong] | verified | 2500 | 0 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-22 assay-verifier-app[bot] @ 05dc9fbc88f2 (claude-opus-5-5) | — |
 | derived-board | 11 [exec:strong] | verified | 2300 | 0 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
@@ -434,7 +434,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desktools-v2 | 14 [exec:strong] | verified | 1300 | 0 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ 91f04b81ba06 (claude-opus-5-5) | — |
 | quality | 19 [exec:strong] | verified | 1300 | 0 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 3add8a9ae315 (claude-opus-5-5) | — |
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f758 (claude-opus-5-5) | — |
-| desk-tools | 28 [exec:strong] | verified | 1000 | 0 | 11h | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
+| desk-tools | 28 [exec:strong] | verified | 1000 | 0 | 12h | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
 | desk-tools | 68 [exec:strong] | verified | 1000 | 0 | 2h | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
 
 ### Desk-actionable (23)
@@ -454,7 +454,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | verifyrun-services | 01 [exec:strong] | implemented | 2050 | 2 | 5d | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 73 [exec:strong] | implemented | 1670 | 1 | 17d | verify-desk | triage, then re-bucket | — | — |
 | verifyrun-services | 03 [exec:strong] | implemented | 1540 | 1 | 4d | verify-desk | triage, then re-bucket | — | — |
-| verifyrun-services | 04 [exec:strong] | implemented | 1530 | 1 | 4d | verify-desk | triage, then re-bucket | — | — |
+| verifyrun-services | 04 [exec:strong] | implemented | 1540 | 1 | 4d | verify-desk | triage, then re-bucket | — | — |
 | statusgen | 51 [exec:strong] | implemented | 1520 | 1 | 2d | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 59 | implemented | 1300 | 0 | 33d | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 71 [exec:strong] | implemented | 1300 | 0 | 33d | verify-desk | dispatch one judge | — | — |
@@ -463,7 +463,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 30 [exec:strong] | implemented | 1240 | 0 | 24d | verify-desk | dispatch one judge | — | — |
 | desk-tools | 55 [exec:strong] | implemented | 1180 | 0 | 18d | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 53 [exec:strong] | implemented | 1080 | 0 | 8d | verify-desk | dispatch one judge | — | — |
-| statusgen | 53 [exec:strong] | implemented | 1000 | 0 | — | verify-desk | triage, then re-bucket | — | — |
+| statusgen | 53 [exec:strong] | implemented | 1000 | 0 | <1h | verify-desk | triage, then re-bucket | — | — |
 
 ### Could-not-check (3)
 
