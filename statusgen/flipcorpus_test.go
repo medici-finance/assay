@@ -378,9 +378,9 @@ var flipCorpusRequireTags = os.Getenv("GITHUB_ACTIONS") == "true"
 
 // flipCorpusCouldNotRun names why this checkout cannot answer for commits
 // that only a corpus tag reaches: it holds no ref at all under
-// flipCorpusTagPrefix, as in a clone made without tags or the verify-runner
-// lane's mounted history, which carries only the admitted source's ancestry
-// (#9158). "" when the checkout has corpus tags or the run requires them
+// flipCorpusTagPrefix, as in a clone made without tags (#9158). The
+// verify-runner lane's --git-history copy carries the tags the host holds under
+// flipCorpusTagPrefix (#9263), so it lacks them only when the host does. "" when the checkout has corpus tags or the run requires them
 // (flipCorpusRequireTags): then a missing commit or tag fails as before, so a
 // fixture added without its tag still goes red wherever tags were fetched.
 func flipCorpusCouldNotRun(t *testing.T) string {

@@ -236,3 +236,93 @@ func TestHistoryPackTags(t *testing.T) {
 		t.Fatal("installed the source ref from a pack missing a tag's objects")
 	}
 }
+
+// regression: #9263
+// TestHistoryTagShapes: a lightweight corpus tag travels like an annotated
+// one, while a symbolic ref or a tag of a non-commit under the namespace
+// refuses the whole listing, and the reader refuses a listed tag that does not
+// peel to a commit before it installs any ref.
+func TestHistoryTagShapes(t *testing.T) {
+	const prefix = "refs/tags/corpus/flipcorpus/"
+	setup := func(t *testing.T) (*gittest.Fixture, string) {
+		f := gittest.NewFixture(t)
+		head, err := f.Git("rev-parse", "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f, head
+	}
+	git := func(t *testing.T, f *gittest.Fixture, args ...string) string {
+		t.Helper()
+		out, err := f.Git(args...)
+		if err != nil {
+			t.Fatalf("%v: %v %s", args, err, out)
+		}
+		return out
+	}
+
+	t.Run("lightweight", func(t *testing.T) {
+		f, head := setup(t)
+		id := f.CommitFile(t, "lw.txt", "lw\n", "lw")
+		git(t, f, "tag", "corpus/flipcorpus/lw", id)
+		git(t, f, "reset", "-q", "--hard", head)
+		tags, err := HistoryTags(f.Dir, prefix)
+		if err != nil || len(tags) != 1 || tags[0].Hash != id {
+			t.Fatalf("HistoryTags: %+v %v", tags, err)
+		}
+		var pack bytes.Buffer
+		if err := WriteHistoryPackTags(f.Dir, head, prefix, tags, &pack); err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(t.TempDir(), "imported")
+		if err := ReadHistoryPackTags(dest, head, prefix, tags, bytes.NewReader(pack.Bytes())); err != nil {
+			t.Fatal(err)
+		}
+		r, err := Open(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := r.FileAt(id, "lw.txt"); err != nil || got != "lw\n" {
+			t.Fatalf("lightweight-tagged commit not carried: %q %v", got, err)
+		}
+	})
+
+	t.Run("symbolic", func(t *testing.T) {
+		f, _ := setup(t)
+		git(t, f, "symbolic-ref", prefix+"sym", "refs/heads/main")
+		_, err := HistoryTags(f.Dir, prefix)
+		if err == nil || !strings.Contains(err.Error(), "is a symbolic ref") {
+			t.Fatalf("symbolic ref under the namespace: %v", err)
+		}
+	})
+
+	t.Run("non-commit", func(t *testing.T) {
+		f, _ := setup(t)
+		tree := git(t, f, "rev-parse", "HEAD^{tree}")
+		git(t, f, "tag", "-a", "-m", "tree", "corpus/flipcorpus/tree", tree)
+		_, err := HistoryTags(f.Dir, prefix)
+		if err == nil || !strings.Contains(err.Error(), "not a commit or a tag of one") {
+			t.Fatalf("tag of a tree under the namespace: %v", err)
+		}
+	})
+
+	t.Run("reader peel", func(t *testing.T) {
+		f, head := setup(t)
+		tree := git(t, f, "rev-parse", "HEAD^{tree}")
+		// Listed by hand: HistoryTags would refuse it, so this reaches the
+		// reader's own peel check with every object present in the pack.
+		tags := []HistoryRef{{Name: prefix + "tree", Hash: tree}}
+		var pack bytes.Buffer
+		if err := WriteHistoryPackTags(f.Dir, head, prefix, tags, &pack); err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(t.TempDir(), "imported")
+		err := ReadHistoryPackTags(dest, head, prefix, tags, bytes.NewReader(pack.Bytes()))
+		if err == nil || !strings.Contains(err.Error(), "history pack tag") {
+			t.Fatalf("reader accepted a tag that does not peel to a commit: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(dest, ".git", "refs", "heads", "verification-source")); err == nil {
+			t.Fatal("installed the source ref alongside a tag of a tree")
+		}
+	})
+}
