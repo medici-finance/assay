@@ -735,7 +735,7 @@ Rows 4 and 10 also stand under the post-delivery Verify edit class on medici-fin
 
 Fail-first: every field in the brief's risk block is "no", so no base run is owed and none was made; no row is graded non-discriminating.
 
-Row accounting: 10 required rows. 9 pass (rows 1, 2, 3, 5, 6, 7, 8, 9 and 10). 1 fail (row 4, lane cause medici-finance/assay#9274). 0 could-not-run.
+Row accounting: 10 required rows. Witness grades: 9 pass (rows 1, 2, 3, 5, 6, 7, 8, 9 and 10), 1 fail (row 4), 0 could-not-run. Row 4's fail has a lane cause (medici-finance/assay#9274): no mutant was planted, so it checked no acceptance obligation and is could-not-check for this brief. Row 9's pass is uncovered: unpinned on merged main it diffs the tree against itself and cannot fail (check-definition, medici-finance/assay#5346). Rows 4 and 10 are HELD pending an acceptance-transition or re-baseline approval (medici-finance/assay#7869). Covered, uncontested passes: 7 (rows 1, 2, 3, 5, 6, 7 and 8).
 
 Risk-bearing values. The enumeration covers the delivering change cc86c03eb5d4 (PR medici-finance/assay#3248), PR medici-finance/assay#5861's test and spec change, the brief's Deliverables, and acf60c2b823d..4c5a5505f6ec under tools/desk/cmd/deskboard. Every line below was re-read at 4c5a5505f6ec. None of these values is irreversible; the exit codes rank first because callers branch on them.
 RISK-VALUE: DERIVED — UsageExit = deskkit.ExitRefused (5) @ tools/desk/cmd/deskboard/main.go:284, constant at tools/desk/internal/deskkit/exitcodes.go:51 — unknown flags and bad values map to the shared refused exit, the code the hand-rolled parser returned, so callers branching on exit 5 keep working.
@@ -748,7 +748,7 @@ RISK-VALUE: DERIVED — manifest fixture count 600 @ tools/desk/cmd/deskboard/cl
 
 Old parser gone, re-checked at 4c5a5505f6ec: the non-test deskboard Go files import no flag package and call no flag.NewFlagSet or flag.Parse. Each invocation builds its own Viper (viper.NewWithOptions @ tools/desk/internal/cli/bind.go:262), and Cobra's completion command is disabled (DisableDefaultCmd @ tools/desk/internal/cli/cli.go:60 and :99).
 
-**VERIFY: FAIL** — 9/10 rows pass, row 4 fail exit=1 (lane cause: the mutation harness cannot write mutants in the read-only bracket, medici-finance/assay#9274; no deliverable defect observed); rows 4 and 10 also need an acceptance-transition or re-baseline approval before any credit (medici-finance/assay#7869); gate: model
+**VERIFY: BLOCKED** — no acceptance obligation was checked and failed. Witness grades 9 pass, 1 fail; row 4 is could-not-check (lane cause: the mutation harness cannot write mutants in the read-only bracket, medici-finance/assay#9274; no deliverable defect observed); row 9 is uncovered (cannot fail post-merge, check-definition, medici-finance/assay#5346); rows 4 and 10 are HELD until an acceptance-transition or re-baseline approval (medici-finance/assay#7869); gate: model
 
 
 ## Review
