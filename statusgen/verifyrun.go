@@ -3258,7 +3258,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openBracket && *failFirstMode && *moduleCacheDir == "":
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
 			return verifyrunExitUsageError
-		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord):
+		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord) &&
+			!contractOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}):
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
@@ -3330,6 +3331,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	var container containerAdmit
 	var runCred *runReadCredential
 	sourceReceipt := false
+	contractRun := false
 	if *sandbox == sandboxContainerNetns && !*checkMode {
 		// Inside a --network none container admission is never run: the host's
 		// receipt is read instead, and the host closes the bracket afterwards.
@@ -3366,12 +3368,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		sourceReceipt = container.cell.Acceptance != nil && container.cell.Acceptance.SourceRecord != ""
 		if sourceReceipt {
+			if *failFirstMode || container.moduleBase != "" {
+				contractRun = contractExecution(container.cell,
+					openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev},
+					*serviceLane, *baseLog, *historyPack, rowsSet || *ci || *dryRun)
+			}
 			var problem string
 			switch {
 			case *rootDir == "":
 				problem = "requires --root"
-			case *failFirstMode:
-				problem = "refuses --fail-first"
+			case (*failFirstMode || container.moduleBase != "") && !contractRun:
+				problem = "refuses --fail-first without the exact protected source comparison"
 			case *inContainer:
 				problem = "refuses --in-container"
 			case *transitionRecord != "":
@@ -3571,7 +3578,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			_, _ = fmt.Fprintln(stderr, err)
 			return verifyrunExitCouldNot
 		}
-	} else if *failFirstMode && transitionDescriptor != "" {
+	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
 		_, _ = fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
 		return verifyrunExitCouldNot
 	}
@@ -3731,6 +3738,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 			bindingVersion, bindingSource = binding.Version, binding.Source
 			crossRepo = crossRepo || bindingVersion == 2
+		}
+		if contractRun {
+			// Ignore Git metadata outside the admitted commit. Import into the
+			// same disposable history used by the ordinary offline pack lane.
+			temp, err := os.MkdirTemp("", "contract-history-")
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
+			defer func() { _ = os.RemoveAll(temp) }()
+			*historyPack = filepath.Join(temp, "history.pack")
+			if err := exportContainerHistory(root, *historyPack, bindingSource); err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
 		}
 		if *historyPack != "" {
 			var err error
