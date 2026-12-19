@@ -27,6 +27,7 @@ gate-why: >-
   declaration grammar, the name namespace, the input-root rule and the exclusion of fetched-content
   inputs.
 decision-trigger: creation
+decision-issue: 9407
 issues: []
 schema: brief-v2
 version: 1
