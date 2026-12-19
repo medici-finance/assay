@@ -145,20 +145,32 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   on the host-lane witness as an Npm-Staging: sha256:<hex> line. Same-repository runs only.
   Before npm runs (#9193), the step refuses (exit 5) when: the package's package-lock.json
   is not the attested blob; the lock is not lockfileVersion 2 or 3, or has no packages map
-  holding its root entry (the screen reads installed entries only there); the screen
-  cannot read the lock's keys exactly as npm does (a key that matches a screened key only
-  by case folding, a repeated key, or a key that does not decode cleanly); any entry
-  other than the root is a link, resolves to anything but a plain https registry tarball
-  (git, file:, http:, no resolved URL, a host that is not a plain lowercase ASCII name, a
-  hosted-git address, credentials, a #fragment or a non-ASCII byte in the URL, or a path
-  not ending in .tgz), lacks a sha512 integrity (npm checks only entries that carry one),
-  or sets hasShrinkwrap; no entry is passed over, so a lock with bundled dependencies
-  refuses; the package directory holds an npm-shrinkwrap.json, which npm ci would read in
-  place of package-lock.json; CACHE holds anything but regular files and directories; the
+  holding its root entry (the screen reads installed entries only there), or has an entry
+  key that is not a node_modules path; the screen cannot read the lock's keys exactly as
+  npm does (a key that matches a screened key only by case folding, a repeated key, or a
+  key that does not decode cleanly); any entry other than the root is a link, resolves to
+  anything but a plain https registry tarball (git, file:, http:, no resolved URL, a host
+  that is not a lowercase ASCII name, a hosted-git address, credentials, a #fragment or a
+  non-ASCII byte in the URL, or a path not ending in .tgz), lacks a sha512 integrity (npm
+  checks only entries that carry one), or sets hasShrinkwrap; no entry is passed over, so
+  a lock with bundled dependencies refuses; any lock entry (the root included) or the
+  attested package.json carries, in dependencies, devDependencies, optionalDependencies,
+  peerDependencies or overrides, a spec that is not a registry version range, a tag or an
+  npm: alias of one (a URL, git or hosted-git address, file:, link: or path spec), since
+  npm re-resolves an edge the locked entry does not satisfy and npm ci checks only
+  versions against the lock; CACHE holds anything but regular files and directories; the
   node on the scrubbed PATH is older than Node 22; or the npm on it is older than npm 10
-  or prints no readable version. The screen judges the lock's text only: it does not
-  check what a registry tarball contains or settings in a project .npmrc, and binds each
-  entry's bytes to that entry's integrity and nothing more. It digests CACHE's files before npm runs and again after; a cache that
+  or prints no readable version. Directly before npm ci it refuses when the package
+  directory holds an npm-shrinkwrap.json, which npm ci would read in place of
+  package-lock.json. Directly after npm ci, and before any build script, it refuses unless
+  npm's record of the tree it installed (node_modules/.package-lock.json) exists and every
+  entry in it is an entry of the attested lock with the lock's own resolved URL and
+  integrity (a lock entry npm skipped, such as another platform's optional dependency, is
+  not an error); this reads npm's own record and does not recompute installed bytes. The
+  screen judges the lock's and package.json's text only: it does not check what a
+  registry tarball contains or settings in a project .npmrc, and an all-numeric host may
+  be read by npm as an IPv4 address (npm fetches nothing offline, and the integrity still
+  binds the bytes). It digests CACHE's files before npm runs and again after; a cache that
   changed refuses and nothing is admitted (an offline npm that finds a cached tarball
   whose bytes miss the lock's integrity drops the entry and fails, never fetching). npm
   logs go beside the step's HOME and TMPDIR, never into CACHE. The cache digest is bound

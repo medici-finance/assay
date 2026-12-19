@@ -178,7 +178,13 @@ func npmPackageProblem(pkg string, tree map[string]string, built bool) string {
 // source tree, or "" when the tree has no such blob. npmPackageProblem has
 // already required the entry to be a tracked file.
 func npmLockObject(tree map[string]string, pkg string) string {
-	entry, ok := tree[path.Join(pkg, "package-lock.json")]
+	return npmTreeBlob(tree, pkg, "package-lock.json")
+}
+
+// npmTreeBlob is the attested blob id of file in the package directory, or ""
+// when the tree holds no such regular file.
+func npmTreeBlob(tree map[string]string, pkg, file string) string {
+	entry, ok := tree[path.Join(pkg, file)]
 	if !ok || !strings.HasPrefix(entry, "100") {
 		return ""
 	}
@@ -271,14 +277,136 @@ type npmLockEntry struct {
 	HasShrinkwrap bool
 }
 
+// npmSpecMapKeys are the dependency spec maps npm reads from a package.json
+// and from each package-lock.json entry. npm re-resolves a dependency edge
+// whose spec the locked entry does not satisfy, and npm ci checks only
+// versions against the lock, so each spec in these maps (and in "overrides")
+// is screened (npmSpecProblem).
+var npmSpecMapKeys = []string{"dependencies", "devDependencies", "optionalDependencies", "peerDependencies"}
+
 // npmLockTopKeys and npmLockEntryKeys are the keys the lock screen reads, at
-// the top of the lock and in each "packages" entry. "inBundle" is not read
-// (no entry is passed over), but a key that only case-folds to it still
-// refuses.
+// the top of the lock and in each "packages" entry; npmManifestKeys are the
+// ones it reads from the package's package.json. "inBundle" is not read (no
+// entry is passed over), but a key that only case-folds to it still refuses.
 var (
 	npmLockTopKeys   = []string{"lockfileVersion", "packages"}
-	npmLockEntryKeys = []string{"resolved", "integrity", "link", "inBundle", "hasShrinkwrap"}
+	npmLockEntryKeys = append([]string{"resolved", "integrity", "link", "inBundle", "hasShrinkwrap", "overrides"}, npmSpecMapKeys...)
+	npmManifestKeys  = append([]string{"overrides"}, npmSpecMapKeys...)
 )
+
+// npmNameRe is one package name as npm writes it in a lock key or an npm:
+// alias: an optional @scope/ and a name that does not start with "." (legacy
+// registry names may hold upper case).
+const npmNameRe = `(@[A-Za-z0-9~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*`
+
+var (
+	npmAliasNameRe = regexp.MustCompile(`^` + npmNameRe + `$`)
+	// npmLockKeyRe is a "packages" key that names a directory under
+	// node_modules, nested only through further node_modules directories.
+	npmLockKeyRe = regexp.MustCompile(`^node_modules/` + npmNameRe + `(/node_modules/` + npmNameRe + `)*$`)
+	// npmRangeRe is the character set of a registry version range or tag:
+	// no "/", ":", "@", "#", "\" or "%", so npm cannot read it as a URL, a git
+	// or hosted-git address, a path or an alias.
+	npmRangeRe = regexp.MustCompile(`^[0-9A-Za-z.+^~<>=*| -]*$`)
+)
+
+// npmSpecProblem is why spec is not a registry version range (or tag) or an
+// npm: alias of one, or "". npm reads anything else (a URL, a git or
+// hosted-git address, a file:, link: or path spec) as a source outside the
+// registry, whose bytes the lock's integrity need not bind.
+func npmSpecProblem(what, name, spec string) string {
+	rng := spec
+	if rest, ok := strings.CutPrefix(spec, "npm:"); ok {
+		alias := rest
+		rng = ""
+		if i := strings.LastIndex(rest, "@"); i > 0 {
+			alias, rng = rest[:i], rest[i+1:]
+		}
+		if !npmAliasNameRe.MatchString(alias) {
+			rng = "/"
+		}
+	}
+	if !npmRangeRe.MatchString(rng) || strings.HasPrefix(strings.TrimSpace(rng), ".") {
+		return fmt.Sprintf("%s gives %q the spec %q, which is not a registry version range or an npm: alias of one; npm would resolve it outside the lock", what, name, spec)
+	}
+	return ""
+}
+
+// npmSpecMapsProblem screens the dependency spec maps and "overrides" of one
+// decoded package.json or lock entry. A JSON null is an absent map.
+func npmSpecMapsProblem(what string, obj map[string]json.RawMessage) string {
+	for _, key := range npmSpecMapKeys {
+		m, p := npmSpecObject(what, key, obj[key])
+		if p != "" {
+			return p
+		}
+		for _, name := range npmSortedKeys(m) {
+			var spec string
+			if json.Unmarshal(m[name], &spec) != nil {
+				return fmt.Sprintf("%s %s gives %q a spec that is not a string", what, key, name)
+			}
+			if p := npmSpecProblem(what+" "+key, name, spec); p != "" {
+				return p
+			}
+		}
+	}
+	return npmOverridesProblem(what+" overrides", obj["overrides"])
+}
+
+// npmOverridesProblem screens an "overrides" value: each string is a spec
+// npmSpecProblem accepts or a $name reference to a direct dependency's spec
+// (screened in its own map), and each object is screened the same way, at
+// any depth.
+func npmOverridesProblem(what string, raw json.RawMessage) string {
+	m, p := npmSpecObject(what, "", raw)
+	if p != "" {
+		return p
+	}
+	for _, sel := range npmSortedKeys(m) {
+		v := bytes.TrimSpace(m[sel])
+		if len(v) > 0 && v[0] == '{' {
+			if p := npmOverridesProblem(what+" "+strconv.Quote(sel), v); p != "" {
+				return p
+			}
+			continue
+		}
+		var spec string
+		if json.Unmarshal(v, &spec) != nil {
+			return fmt.Sprintf("%s gives %q a spec that is not a string", what, sel)
+		}
+		if ref, ok := strings.CutPrefix(spec, "$"); ok && npmAliasNameRe.MatchString(ref) {
+			continue
+		}
+		if p := npmSpecProblem(what, sel, spec); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// npmSpecObject decodes one spec map (raw absent or null is an empty map),
+// refusing a non-object and a repeated key.
+func npmSpecObject(what, key string, raw json.RawMessage) (map[string]json.RawMessage, string) {
+	v := bytes.TrimSpace(raw)
+	if len(v) == 0 || string(v) == "null" {
+		return nil, ""
+	}
+	label := strings.TrimSpace(what + " " + key)
+	if v[0] != '{' {
+		return nil, label + " is not an object"
+	}
+	return npmJSONObject(v, label, nil)
+}
+
+// npmSortedKeys is m's keys in order, so the first problem reported is stable.
+func npmSortedKeys(m map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
 
 // npmJSONObject decodes one JSON object into its members, matching keys
 // exactly as npm's JSON.parse does (encoding/json's struct decoding folds key
@@ -314,7 +442,7 @@ func npmJSONObject(raw []byte, what string, screened []string) (map[string]json.
 		}
 		for _, s := range screened {
 			if k != s && strings.EqualFold(k, s) {
-				return nil, fmt.Sprintf("%s has a key %q that is not %q exactly; npm reads only the exact key, so the lock is not screened", what, k, s)
+				return nil, fmt.Sprintf("%s has a key %q that is not %q exactly; npm reads only the exact key, so it is not screened", what, k, s)
 			}
 		}
 		var v json.RawMessage
@@ -359,6 +487,9 @@ func npmLockEntryOf(name string, raw json.RawMessage) (npmLockEntry, string) {
 			return npmLockEntry{}, p
 		}
 	}
+	if p := npmSpecMapsProblem(what, obj); p != "" {
+		return npmLockEntry{}, p
+	}
 	return e, ""
 }
 
@@ -367,18 +498,23 @@ func npmLockEntryOf(name string, raw json.RawMessage) (npmLockEntry, string) {
 // domain itself and every subdomain.
 var npmGitHosts = []string{"github.com", "gitlab.com", "bitbucket.org", "sr.ht"}
 
-// npmHostRe is a plain lowercase ASCII host name of two or more labels: no
-// upper case, no port, no trailing dot and nothing outside [a-z0-9-], so no
-// URL parser's host mapping can turn it into a different host.
+// npmHostRe is a lowercase ASCII host of two or more labels: no upper case, no
+// port, no trailing dot and nothing outside [a-z0-9-], which rules out the case
+// folding and internationalised-name mapping a URL parser applies to a host. It
+// does not rule out a host whose labels are all numeric, which a WHATWG URL
+// parser may read as an IPv4 address in another spelling; that changes where
+// npm would fetch from, not which bytes the entry's integrity binds, and npm
+// staging fetches nothing (--offline).
 var npmHostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
 // npmTarballProblem is why resolved is not a plain https registry tarball, or
 // "". npm reads an https address as git when it names a hosted-git service,
-// ends in .git or carries a #committish, and its URL parser maps some host
-// spellings onto other hosts. So the screen accepts only an https URL of
-// printable ASCII with no backslash, no credentials and no fragment, whose
-// path ends in .tgz and whose host, as written, is a plain lowercase ASCII
-// name (npmHostRe, no xn-- label) that is not a hosted-git service.
+// ends in .git or carries a #committish, and its URL parser folds case and
+// maps internationalised host spellings onto other names. So the screen
+// accepts only an https URL of printable ASCII with no backslash, no
+// credentials and no fragment, whose path ends in .tgz and whose host, as
+// written, is a lowercase ASCII name (npmHostRe, no xn-- label) that is not a
+// hosted-git service.
 func npmTarballProblem(name, resolved string) string {
 	notTarball := fmt.Sprintf("package-lock.json entry %s resolves to %q, not an https tarball; npm staging installs only registry tarballs", name, resolved)
 	rest, ok := strings.CutPrefix(resolved, "https://")
@@ -425,12 +561,22 @@ func npmTarballProblem(name, resolved string) string {
 // with bundled dependencies cannot be staged. The screen reads keys exactly
 // as npm does (npmJSONObject), so a near-miss, repeated or unclean key
 // refuses. It sees entries only through the "packages" map; a lock whose map
-// is absent or null, or has no root entry (""), refuses.
+// is absent or null, or has no root entry (""), refuses, and every other key
+// must name a directory under node_modules (npmLockKeyRe).
+//
+// npm also re-resolves any dependency edge whose spec the locked entry does
+// not satisfy, and npm ci checks only versions against the lock. So every
+// entry, the root included, may carry in its dependency spec maps and
+// overrides only registry version ranges, tags and npm: aliases
+// (npmSpecMapsProblem); the package's own package.json is screened the same
+// way (npmManifestProblem), and after npm ci the tree npm records it
+// installed is checked against the lock (npmInstalledProblem).
 //
 // The screen judges the lock's own text only. It does not check what a
 // registry tarball contains, what the cache holds beyond the before/after
-// digest, or settings in a project .npmrc; it binds the bytes of each entry
-// it judges to that entry's integrity, and nothing more.
+// digest, or settings in a project .npmrc. What it gives is that each entry
+// the lock lists resolves to a registry tarball with a sha512 integrity, which
+// npm ci checks the cached bytes against.
 func npmLockProblem(lock []byte) string {
 	if !utf8.Valid(lock) || !json.Valid(lock) {
 		return "the attested package-lock.json is not valid JSON (or not valid UTF-8)"
@@ -474,6 +620,9 @@ func npmLockProblem(lock []byte) string {
 		if name == "" {
 			continue
 		}
+		if !npmLockKeyRe.MatchString(name) {
+			return "package-lock.json entry " + strconv.Quote(name) + " is not a node_modules path; npm staging installs only registry packages under node_modules"
+		}
 		e, p := npmLockEntryOf(name, entries[name])
 		if p != "" {
 			return p
@@ -499,12 +648,18 @@ var npmSha512Re = regexp.MustCompile(`^sha512-[A-Za-z0-9+/]{86}==$`)
 
 // npmLockBytes reads the package's package-lock.json from the home and
 // requires its git blob id to be the attested one, so the lock screen reads
-// exactly the attested bytes. The id's length names the object format (40 hex
-// for sha1, 64 for sha256), so no git process is run.
+// exactly the attested bytes.
 func npmLockBytes(home, pkg, want string) ([]byte, error) {
-	b, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(pkg), "package-lock.json"))
+	return npmAttestedBytes(home, pkg, "package-lock.json", want)
+}
+
+// npmAttestedBytes reads file in the package directory and requires its git
+// blob id to be want. The id's length names the object format (40 hex for
+// sha1, 64 for sha256), so no git process is run.
+func npmAttestedBytes(home, pkg, file, want string) ([]byte, error) {
+	b, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(pkg), file))
 	if err != nil {
-		return nil, Unverifiable("cannot read the package's package-lock.json", err)
+		return nil, Unverifiable("cannot read the package's "+file, err)
 	}
 	var got string
 	switch len(want) {
@@ -514,9 +669,118 @@ func npmLockBytes(home, pkg, want string) ([]byte, error) {
 		got = verifierBlobID(sha256.New, b)
 	}
 	if got == "" || got != want {
-		return nil, Refused("the package's package-lock.json is not the attested blob " + want)
+		return nil, Refused("the package's " + file + " is not the attested blob " + want)
 	}
 	return b, nil
+}
+
+// npmManifestProblem screens the attested package.json the way the lock
+// screen screens a lock entry (#9193): npm reads its dependency spec maps and
+// overrides alongside the lock and re-resolves an edge the locked entry does
+// not satisfy, so each must hold only registry version ranges, tags and npm:
+// aliases. Its keys are read exactly as npm reads them.
+func npmManifestProblem(manifest []byte) string {
+	what := "the attested package.json"
+	if !utf8.Valid(manifest) || !json.Valid(manifest) {
+		return what + " is not valid JSON (or not valid UTF-8)"
+	}
+	obj, p := npmJSONObject(manifest, what, npmManifestKeys)
+	if p != "" {
+		return p
+	}
+	if obj == nil {
+		return what + " is not a JSON object"
+	}
+	return npmSpecMapsProblem(what, obj)
+}
+
+// npmInstalledProblem checks, after npm ci, the record npm keeps of the tree
+// it installed (node_modules/.package-lock.json) against the attested lock
+// (#9193): every entry in it must be an entry of the lock with the lock's own
+// resolved and integrity, and none may be a link. A lock entry npm did not
+// install (an optional dependency for another platform) is not an error. The
+// check reads npm's own record of what it installed; it does not recompute the
+// installed files' bytes.
+func npmInstalledProblem(dir string, lock []byte) string {
+	p := filepath.Join(dir, "node_modules", ".package-lock.json")
+	noRecord := "npm ci left no record of the tree it installed (node_modules/.package-lock.json), so the installed tree cannot be checked against the attested lock"
+	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
+		return noRecord
+	}
+	b, err := os.ReadFile(p)
+	if err != nil || !utf8.Valid(b) || !json.Valid(b) {
+		return noRecord
+	}
+	installed, msg := npmPackagesOf(b, "npm's record of the installed tree")
+	if msg != "" {
+		return msg
+	}
+	locked, msg := npmPackagesOf(lock, "the attested package-lock.json")
+	if msg != "" {
+		return msg
+	}
+	for _, name := range npmSortedKeys(installed) {
+		if name == "" {
+			continue
+		}
+		got, msg := npmInstalledEntryOf("npm's record of "+strconv.Quote(name), installed[name])
+		if msg != "" {
+			return msg
+		}
+		raw, ok := locked[name]
+		if !ok {
+			return fmt.Sprintf("npm installed %s, which the attested lock does not bind (it has no such entry)", name)
+		}
+		want, msg := npmInstalledEntryOf("package-lock.json entry "+strconv.Quote(name), raw)
+		if msg != "" {
+			return msg
+		}
+		if got.Link || got.Resolved != want.Resolved || got.Integrity != want.Integrity {
+			return fmt.Sprintf("npm installed %s from %q (%s), which the attested lock does not bind (it locks %q, %s)", name, got.Resolved, got.Integrity, want.Resolved, want.Integrity)
+		}
+	}
+	return ""
+}
+
+// npmPackagesOf is the "packages" map of a lock-shaped document.
+func npmPackagesOf(doc []byte, what string) (map[string]json.RawMessage, string) {
+	top, p := npmJSONObject(doc, what, npmLockTopKeys)
+	if p != "" {
+		return nil, p
+	}
+	if top == nil {
+		return nil, what + " is not a JSON object"
+	}
+	entries, p := npmJSONObject(top["packages"], what+" packages map", nil)
+	if p != "" {
+		return nil, p
+	}
+	if entries == nil {
+		return nil, what + " has no packages map"
+	}
+	return entries, ""
+}
+
+// npmInstalledEntryOf reads the resolved, integrity and link members of one
+// entry, keys matched exactly.
+func npmInstalledEntryOf(what string, raw json.RawMessage) (npmLockEntry, string) {
+	obj, p := npmJSONObject(raw, what, []string{"resolved", "integrity", "link"})
+	if p != "" {
+		return npmLockEntry{}, p
+	}
+	if obj == nil {
+		return npmLockEntry{}, what + " is not a JSON object"
+	}
+	var e npmLockEntry
+	for _, m := range []struct {
+		key, kind string
+		v         any
+	}{{"resolved", "string", &e.Resolved}, {"integrity", "string", &e.Integrity}, {"link", "boolean", &e.Link}} {
+		if p := npmLockMember(obj, m.key, what, m.kind, m.v); p != "" {
+			return npmLockEntry{}, p
+		}
+	}
+	return e, ""
 }
 
 // npmNodeFloor is the oldest Node major the staging step runs under (#9193).
@@ -715,7 +979,11 @@ func verifierNpmCheck(home, source string, s NpmStaging) error {
 // its logs beside them (--logs-dir), not into the cache, whose default log
 // directory would otherwise change the cache digest. The node and npm on the
 // scrubbed PATH must be npmNodeFloor and npmNpmFloor or later before npm runs.
-func npmStageRun(dir, cache string, build bool) error {
+// Directly before npm ci, the package directory must hold no
+// npm-shrinkwrap.json (admission refuses a tracked one; this catches one that
+// appeared since); directly after it, the installed tree must match the
+// attested lock (npmInstalledProblem) before any build script runs.
+func npmStageRun(dir, pkg, cache string, lock []byte, build bool) error {
 	scratch, home, tmp, err := npmStageDirs()
 	if err != nil {
 		return Unverifiable("cannot make the npm staging step's own HOME and TMPDIR", err)
@@ -729,8 +997,14 @@ func npmStageRun(dir, cache string, build bool) error {
 		return Refused(p)
 	}
 	logs := filepath.Join(scratch, "logs")
+	if _, err := os.Lstat(filepath.Join(dir, "npm-shrinkwrap.json")); err == nil {
+		return Refused("npm staging package " + pkg + " has an npm-shrinkwrap.json, which npm ci reads in place of package-lock.json; npm staging screens only package-lock.json")
+	}
 	if err := npmStageCommand(dir, env, "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache, "--logs-dir", logs); err != nil {
 		return Unverifiable("npm ci --offline could not stage the package's dependencies from the cache", err)
+	}
+	if p := npmInstalledProblem(dir, lock); p != "" {
+		return Refused(p)
 	}
 	if build {
 		if err := npmStageCommand(dir, env, "run", "build", "--offline", "--ignore-scripts", "--logs-dir", logs); err != nil {
@@ -751,8 +1025,10 @@ func npmStageRun(dir, cache string, build bool) error {
 // npmStageEnv: an allow-listed environment with a fresh, empty HOME and TMPDIR.
 // (An admitted Verify row's fresh HOME holds a keys-only roster copy; this
 // step's holds nothing.) Before npm runs (#9193), the attested lock must pass
-// npmLockProblem, the node and npm on the scrubbed PATH must be npmNodeFloor
-// and npmNpmFloor or later, and the cache's digest is taken; after it, the
+// npmLockProblem and the attested package.json npmManifestProblem, the node
+// and npm on the scrubbed PATH must be npmNodeFloor and npmNpmFloor or later,
+// and the cache's digest is taken; after npm ci, the tree npm records it
+// installed must match the lock (npmInstalledProblem), and after the step the
 // cache must still hash to that digest. The home is then closed again with
 // only the staged directories passed over, so the step wrote nothing else, and
 // the digests of the staged directories and of the cache are bound to the run
@@ -798,6 +1074,13 @@ func StageVerifierNpm(root, brief, pkg, cache string, build bool) (VerifierRecei
 	if p := npmLockProblem(lock); p != "" {
 		return r.VerifierReceipt, Refused(p)
 	}
+	manifest, err := npmAttestedBytes(home, pkg, "package.json", npmTreeBlob(tree, pkg, "package.json"))
+	if err != nil {
+		return r.VerifierReceipt, err
+	}
+	if p := npmManifestProblem(manifest); p != "" {
+		return r.VerifierReceipt, Refused(p)
+	}
 	// The cache's bytes are bound before npm reads them and must be the same
 	// after: with --offline npm only reads the cache, and on a tarball whose
 	// bytes miss the lock's integrity it drops the entry and fails, so a cache
@@ -806,10 +1089,7 @@ func StageVerifierNpm(root, brief, pkg, cache string, build bool) (VerifierRecei
 		return r.VerifierReceipt, err
 	}
 	dir := filepath.Join(home, filepath.FromSlash(pkg))
-	if _, err := os.Lstat(filepath.Join(dir, "npm-shrinkwrap.json")); err == nil {
-		return r.VerifierReceipt, Refused("npm staging package " + pkg + " has an npm-shrinkwrap.json, which npm ci reads in place of package-lock.json; npm staging screens only package-lock.json")
-	}
-	if err := npmStageRun(dir, cache, build); err != nil {
+	if err := npmStageRun(dir, pkg, cache, lock, build); err != nil {
 		return r.VerifierReceipt, err
 	}
 	after, err := npmCacheDigest(cache)
