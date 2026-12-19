@@ -131,10 +131,10 @@ correction, and it is step 1 of that held proposal. It reaches statusgen/37 only
 `feathers:` ordering edge (a notice, never a hold), because only /37's I-2 slice re-routes
 the transition audit whose limits /40 defines.
 statusgen/54 (check-spec-v1 and the `checks lint` validator) → statusgen/55 (`checks convert`).
-I verified /54 is the real head by reading `statusgen/main.go` at 182915c2c5: its verbs
-dispatch on `os.Args[1]` (`newbrief`, `context`, `verifyrun` and others) and no `checks` verb
-exists, and no tracked file names `assay.dev/check`. It showed no schema or validator to build
-on, and /55 counts a spec as convertible only when /54's validator accepts it, so 54 leads 55.
+/54 is the real head. A read of `statusgen/main.go` at 182915c2c5 showed that its verbs dispatch
+on `os.Args[1]` (`newbrief`, `context`, `verifyrun` and others), that no `checks` verb exists,
+and that no tracked file names `assay.dev/check`. There is no schema or validator to build on,
+and /55 counts a spec as convertible only when /54's validator accepts it, so 54 leads 55.
 Both are human-gated; /54 carries the decision on which brief owns the linter.
 Every other brief is independent and self-contained.
 
