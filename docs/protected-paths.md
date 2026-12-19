@@ -481,21 +481,30 @@ acceptance revision. Later row corrections still require their own exact links.
 Use `CommandMarker` only on an ordered v2 link that inserts exactly
 `cmd:` and one space at the start of a single existing visible code span.
 The old cell must have multiple spans and no unambiguous executable command.
-The marked command must be the text of that same span. A second marker, hidden
+The marked command must be the text of that same span and must check
+something: a vacuous command such as `true` refuses. A second marker, hidden
 markup, selection that overrides a command-shaped first span, or any other
-change to the row refuses this approval. The approved full cell is installed
-and parsed again. Its receipt records the changed column as `Command`.
-Neither a prior `Command` approval nor a v1 approval grants this scope.
+change to the row refuses this approval. The delivered row must still equal
+its prior accepted definition, every raw cell included. The approved full cell
+is installed and parsed again. Its receipt records the changed column as
+`Command`, the same net column diff as any other command change; the approval
+itself names `CommandMarker`. Neither a prior `Command` approval nor a v1
+approval grants this scope.
+[Split ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7869934989)
 
-The [split ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7869934989)
-covers a special delivery history. In desk-containers/27, the first-parent
-delivery of #8542 already carried the approved RustFS drill while the original
-cell still described MinIO. Only link 2 for row 9 of that exact Assay delivery
-may cross this difference. The planner pins both historical command cells and
-requires the same drill executable, all surrounding delivered text and all
-other cells. The approval must explicitly name `9:CommandMarker` and the
-actual predecessor. This does not admit a baseline run, authorize an amended
-expectation or confer any verification credit.
+One pinned exception lets the delivered Command cell differ from the prior
+accepted one. In desk-containers/27, the first-parent delivery of #8542 already
+carried the approved RustFS drill while the original cell still described
+MinIO. Only link 2 for row 9 of that exact Assay delivery may cross this
+difference. The planner pins both historical Command cells by digest, the
+delivery, the repository and brief path, and the drill executable. The only
+further edit to the delivered cell may be the marker, and every other cell of
+the row must match the prior accepted definition. A separate human v2 approval
+must name `9:CommandMarker` and the actual predecessor after the amendment
+lands. This does not admit a baseline run, authorize an amended expectation or
+confer any verification credit. `markerDrill` in `statusgen/markerdrill.go`
+owns these coordinates.
+[Exception ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7876091806)
 
 Use `PlainCommand` in a v2 approval when both Git revisions contain an entire
 unformatted shell command in an explicitly classed `check` or `check:ci` row

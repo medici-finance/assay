@@ -24,30 +24,7 @@ func TestMarkerTransition(t *testing.T) {
 		{"unapproved", marked, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			isolateGit(t)
-			f := contextFixture(t, nil, func(stage, body string) string {
-				switch stage {
-				case "original":
-					return strings.Replace(body, "`sh check.sh`", previous, 1)
-				case "amendment":
-					return strings.Replace(body, previous, tc.cell, 1)
-				}
-				return body
-			})
-			descriptor := strings.Replace(f.descriptor, "Acceptance-Transition:", "Acceptance-Transition: link=1", 1)
-			payload := strings.Replace(f.payload, "transition v1", "transition v2", 1)
-			payload = strings.Replace(payload, "amendment=", "link=1\npredecessor="+f.delivery+"\namendment=", 1)
-			payload = strings.Replace(payload, "rows=2", "rows=2:"+tc.token, 1)
-			if tc.token == "v1" {
-				payload = f.payload
-			}
-			login, _ := HumanLogin("alex")
-			f.forge.commentBody = rlCommentJSONWith(login, "User", rlRepo, rlIssue, payload, rlPosted, rlPosted)
-			verify, evidence, err := briefSections(f.path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			plan, why := protectedAcceptanceFor(verify, evidence, descriptor, f.path)
+			f, plan, why := markerLink(t, previous, tc.cell, tc.token)
 			if tc.name != "approved" {
 				if why == "" {
 					t.Fatal("unexpected approval")
@@ -62,6 +39,147 @@ func TestMarkerTransition(t *testing.T) {
 				t.Fatalf("incorrect plan: %+v", plan)
 			}
 		})
+	}
+}
+
+// markerLink plans one v2 link that turns row 2's prior cell into cell,
+// approved as rows=2:<column> ("v1" sends the v1 payload instead).
+func markerLink(t *testing.T, prior, cell, column string) (transitionFixture, protectedPlan, string) {
+	t.Helper()
+	isolateGit(t)
+	f := contextFixture(t, nil, func(stage, body string) string {
+		switch stage {
+		case "original":
+			return strings.Replace(body, "`sh check.sh`", prior, 1)
+		case "amendment":
+			return strings.Replace(body, prior, cell, 1)
+		}
+		return body
+	})
+	descriptor := strings.Replace(f.descriptor, "Acceptance-Transition:", "Acceptance-Transition: link=1", 1)
+	payload := strings.Replace(f.payload, "transition v1", "transition v2", 1)
+	payload = strings.Replace(payload, "amendment=", "link=1\npredecessor="+f.delivery+"\namendment=", 1)
+	payload = strings.Replace(payload, "rows=2", "rows=2:"+column, 1)
+	if column == "v1" {
+		payload = f.payload
+	}
+	login, _ := HumanLogin("alex")
+	f.forge.commentBody = rlCommentJSONWith(login, "User", rlRepo, rlIssue, payload, rlPosted, rlPosted)
+	verify, evidence, err := briefSections(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, why := protectedAcceptanceFor(verify, evidence, descriptor, f.path)
+	return f, plan, why
+}
+
+// Each case passes briefdoc's marker-only edit check, so only the named
+// markerInsertion guard keeps it on the ordinary Command rules, which refuse.
+//
+// regression: #9396
+func TestMarkerGuards(t *testing.T) {
+	for _, tc := range []struct{ name, prior, cell string }{
+		// The old cell already names one command: the marker selects nothing.
+		{"unambiguous before", "`sh check.sh --offline` with `x_test.go`", "`cmd: sh check.sh --offline` with `x_test.go`"},
+		// The marked span is a command that checks nothing.
+		{"vacuous marker", "`kind` then `true`", "`kind` then `cmd: true`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, why := markerLink(t, tc.prior, tc.cell, markerApproval)
+			if !strings.Contains(why, "one unambiguous code span") {
+				t.Fatalf("wanted the ordinary Command refusal, got %q", why)
+			}
+		})
+	}
+}
+
+const (
+	drillOriginal  = "`sh drill.sh` with `kind` and `MinIO`"
+	drillDelivered = "`sh drill.sh` with `kind` and `RustFS`"
+)
+
+// drillChain is the desk-containers/27 shape in a local Git fixture: the
+// delivery already changed row 9's prose, link 1 (when consumer) amends row
+// 10a, and the last link marks row 9's executable. markerDrill is pinned to
+// the fixture and restored afterwards; delivered edits the delivery body.
+func drillChain(t *testing.T, consumer bool, delivered func(string) string) *chainFixture {
+	t.Helper()
+	isolateGit(t)
+	opt := vfDefaults()
+	opt.evidence = ""
+	opt.verify = "| # | Class | Command | Expect | Notes |\n|---|---|---|---|---|\n" +
+		"| 9 | gate:model +flow +mutation | " + drillOriginal + " | exit 0 | kept |\n" +
+		"| 10a | check | `sh route.sh` | exit 0 | kept |\n"
+	root, _ := vfFixture(t, opt)
+	path := vfBrief(root)
+	body := strings.Replace(getFile(t, path), "schema: brief-v1", "schema: brief-v2\nversion: 1", 1)
+	f := &chainFixture{root: root, path: path, issue: rlIssueJSON("<!-- acceptance-transition: " + vfBriefRel + " -->")}
+	f.write(t, body)
+	vfGit(t, root, vfMailHuman, "remote", "add", "origin", "https://github.com/"+rlRepo+".git")
+	vfCommit(t, root, vfMailHuman)
+	f.base = vfRev(t, root, "HEAD")
+	body = strings.Replace(body, drillOriginal, drillDelivered, 1)
+	if delivered != nil {
+		body = delivered(body)
+	}
+	f.write(t, strings.Replace(body, "## Evidence\n", "## Evidence\nExisting evidence.\n", 1))
+	vfCommit(t, root, vfMailWorker)
+	f.delivery = vfRev(t, root, "HEAD")
+	if consumer {
+		f.amend(t, strings.Replace(f.body, "sh route.sh", "sh route.sh --pinned", 1), "10a:Command", true)
+	}
+	f.amend(t, strings.Replace(f.body, "`sh drill.sh`", "`cmd: sh drill.sh`", 1), "9:CommandMarker", true)
+	f.bind(t)
+	pin := markerDrill
+	t.Cleanup(func() { markerDrill = pin })
+	markerDrill = markerPin{repo: rlRepo, brief: vfBriefRel, delivery: f.delivery, link: 2, row: "9",
+		executable: "sh drill.sh", sourceCell: acceptanceSHA([]byte(drillOriginal)), deliveredCell: acceptanceSHA([]byte(drillDelivered))}
+	return f
+}
+
+// The pinned exception through the planner: admitted only at its link, for
+// its repository and brief, with every other cell of the row unchanged.
+//
+// regression: #9396
+func TestMarkerDrillChain(t *testing.T) {
+	t.Run("admitted", func(t *testing.T) {
+		f := drillChain(t, true, nil)
+		plan, why := f.plan(t)
+		if why != "" {
+			t.Fatal(why)
+		}
+		rows := briefVerifyRows(plan.Verify)
+		marked := strings.Replace(drillDelivered, "`sh", "`cmd: sh", 1)
+		if len(rows) != 2 || rows[0].CommandCell != marked || rows[0].Command != "sh drill.sh" || plan.Changes != "9=Command,10a=Command" || plan.Revisions["9"] != f.amendments[1] {
+			t.Fatalf("bad chain: %+v", plan)
+		}
+	})
+	t.Run("link 1", func(t *testing.T) {
+		drillChain(t, false, nil).refuse(t, "bound to another link", true)
+	})
+	t.Run("other repository", func(t *testing.T) {
+		f := drillChain(t, true, nil)
+		markerDrill.repo = "example-org/other-repo"
+		f.refuse(t, "another repository or brief", false)
+	})
+	t.Run("other brief", func(t *testing.T) {
+		f := drillChain(t, true, nil)
+		markerDrill.brief = "docs/streams/vf/brief-02-other.md"
+		f.refuse(t, "another repository or brief", false)
+	})
+	t.Run("row context", func(t *testing.T) {
+		f := drillChain(t, true, func(body string) string {
+			return strings.Replace(body, "exit 0 | kept |", "exit 0 | changed |", 1)
+		})
+		f.refuse(t, "command marker must retain", true)
+	})
+}
+
+// The production pin, not the fixture pin, must match the brief's real cells.
+func TestMarkerDrillPin(t *testing.T) {
+	if markerDrill.repo != "medici-finance/assay" || markerDrill.link != 2 || markerDrill.row != "9" ||
+		markerDrill.brief != "docs/streams/desk-containers/brief-27-cnpg-kubernetes-postgres.md" {
+		t.Fatalf("unexpected pin: %+v", markerDrill)
 	}
 }
 
@@ -81,11 +199,11 @@ func TestMarkerRustFS(t *testing.T) {
 	}
 	approved := strings.Replace(delivered, "`containers/", "`cmd: containers/", 1)
 	for _, tc := range []struct{ name, prior, previous, cell, rev string }{
-		{"exact", original, delivered, approved, drillDelivery},
+		{"exact", original, delivered, approved, markerDrill.delivery},
 		{"other delivery", original, delivered, approved, vfSHA},
-		{"other original", original + " edit", delivered, approved, drillDelivery},
-		{"other delivered prose", original, delivered + " edit", approved + " edit", drillDelivery},
-		{"new target", original, delivered, strings.Replace(approved, "kind-drill", "other", 1), drillDelivery},
+		{"other original", original + " edit", delivered, approved, markerDrill.delivery},
+		{"other delivered prose", original, delivered + " edit", approved + " edit", markerDrill.delivery},
+		{"new target", original, delivered, strings.Replace(approved, "kind-drill", "other", 1), markerDrill.delivery},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			baseline, prior, next := table(tc.prior), table(tc.previous), table(tc.cell)

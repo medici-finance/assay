@@ -434,8 +434,8 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 				return fail("command marker must retain the prior definition and all other cells")
 			}
 			if !reflect.DeepEqual(source, old) {
-				if chain.number != 2 {
-					return fail("the RustFS marker must follow the consumer amendment")
+				if chain.number != markerDrill.link {
+					return fail("the pinned command marker exception is bound to another link")
 				}
 				drillMarker = true
 			}
@@ -575,8 +575,8 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if repo, refusal = crossRepoApprovalRepo(repo, rel); refusal != "" {
 			return fail(refusal)
 		}
-		if drillMarker && (repo != "medici-finance/assay" || rel != drillBrief) {
-			return fail("the RustFS marker is bound to desk-containers/27")
+		if drillMarker && !markerDrill.bound(repo, rel) {
+			return fail("the pinned command marker exception is bound to another repository or brief")
 		}
 		payloadPrefix := fmt.Sprintf("Approve acceptance-transition v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\namendment=%s\nrows=", repo, rel, delivery, base, original, amendment)
 		if !transitionForge {
