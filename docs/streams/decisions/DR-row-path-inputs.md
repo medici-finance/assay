@@ -4,7 +4,7 @@ date: "2026-12-19"
 title: "Admit declared directory and alias-map path inputs to admitted verify rows"
 consequence: major
 decided-by: "human:<name>"
-ruling: "https://github.com/medici-finance/assay/issues/9407#issuecomment-7874004704"
+ruling: "https://github.com/medici-finance/assay/issues/9407#issuecomment-7874825144"
 alternatives:
   - "Admit single directories only: the second offered option; each row that uses an alias map would be rewritten to read one variable per alias. The human selected option 1 instead."
   - "Do not admit path inputs: the third offered option; each held row would be rewritten to work without them or stay unrunnable under admission. The human selected option 1 instead."
@@ -16,12 +16,15 @@ accepted:
   - "The host lane has no filesystem confinement, so a row can still print any other path it can reach; inputs whose file content would be trusted as a fetched copy of a live page are not admitted."
 ---
 
-The human chose option 1 on the decision issue for statusgen/50 on 2026-12-19:
+The human accepted this record as option 1 on the decision issue for statusgen/50 on
+2026-12-19:
 
-https://github.com/medici-finance/assay/issues/9407#issuecomment-7874004704
+https://github.com/medici-finance/assay/issues/9407#issuecomment-7874825144
 
-The comment reads `statusgen/50: 1 — admit directories and alias maps as described
-in this issue.` The issue offered three options: admit directories and alias maps,
+The comment reads `statusgen/50: 1 - accept DR-row-path-inputs.` and its last line is
+`Ruling-Subject: assay:assay:statusgen:b-50@1 card=none`. It restates an earlier comment
+on the same issue that chose option 1 but carried no `Ruling-Subject:` line and did not
+name this record. The issue offered three options: admit directories and alias maps,
 admit single directories only, or admit no path inputs. This record transcribes that
 choice and the issue's description of option 1 as the design statusgen/50 cites in
 `design:`. It records the human act above and makes no independent verification
