@@ -147,11 +147,22 @@ func cmdPlanWorld(args []string, performance verifyPerformance, world *worldGate
 	runner := fs.String("runner", "", "this session's runner identity (author!=runner guard)")
 	noForge := fs.Bool("no-forge", false, "read neither blockers nor pending Evidence: unread observations are could-not-check")
 	asJSON := fs.Bool("json", false, "emit the plan as one JSON document on stdout (diagnostics go to stderr)")
+	var recheck string
+	fs.Func("evidence-recheck", "plan one requested human-gated Evidence rerun by exact stream/NN (requires --root and --runner)", func(id string) error {
+		if recheck != "" || strings.TrimSpace(id) == "" || strings.TrimSpace(id) != id {
+			return fmt.Errorf("expected one exact stream/NN")
+		}
+		recheck = id
+		return nil
+	})
 	baseQueue := fs.Bool("base-queue", false, "compose statusgen's canonical queue classification under the overlays (it can only demote)")
 	if err := fs.Parse(args); err != nil {
 		return deskkit.Refused("bad flags: " + err.Error())
 	}
 
+	if recheck != "" && (!rootFlagGiven(args) || strings.TrimSpace(*root) == "" || strings.TrimSpace(*runner) == "" || *noForge || fs.NArg() != 0) {
+		return deskkit.Refused("--evidence-recheck requires one stream/NN, --root, --runner and live forge scheduling checks")
+	}
 	v := &VerifyLoop{performance: performance, Root: *root, TargetSHA: *sha, RunnerID: *runner, RootRepo: deskkit.RepoSlugForDir(*root),
 		World: world}
 	if !*noForge {
@@ -171,7 +182,7 @@ func cmdPlanWorld(args []string, performance verifyPerformance, world *worldGate
 	//
 	// The plan is built as ONE value (plan.go) and rendered from it, as text or as JSON.
 	doc, err := buildPlan(v, planOpts{root: *root, sha: *sha, runner: *runner,
-		multi: multiRootPlan(args), baseQueue: *baseQueue})
+		multi: multiRootPlan(args), baseQueue: *baseQueue, recheck: recheck})
 	if err != nil {
 		return err
 	}
@@ -334,7 +345,10 @@ Evidence for such a brief — its member line says 'Evidence-only (never flip-el
 never flips it; the human's merge of the checkpoint PR is the flip. When such a brief's Evidence
 is still EMPTY (and nothing else withholds an offline run) it is emitted as a second dispatchable
 class, DISPATCH-FOR-EVIDENCE, after the DISPATCH set: Evidence rows + the outcome sidecar row
-only, flip never. A human-gated brief whose Evidence is already gathered stays awaiting-human.
+only, flip never. Gathered Evidence stays awaiting-human by default.
+For one trusted, acknowledged rerun request, use --root <repo> --runner <id>
+--evidence-recheck <stream/NN>. The exact implemented human item needs a fired
+wake receipt and an offline lane. The selector grants no authority to run or flip.
 
 'plan' HOLDS a verify-fail/blocked brief until its blocker moves (docs/verify-wake.md): a
 complete receipt whose declared inputs are unchanged and whose blocker issue reads open is a

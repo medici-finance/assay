@@ -294,6 +294,7 @@ type planOpts struct {
 	runner    string
 	multi     bool
 	baseQueue bool
+	recheck   string
 }
 
 // buildPlan reads the roots, the queue and (optionally) the canonical base, and returns the
@@ -376,6 +377,17 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 			return nil, deskkit.Unverifiable("cannot read the Awaiting queue", err)
 		}
 	}
+	if o.recheck != "" {
+		matches := 0
+		for _, it := range items {
+			if it.ID == o.recheck {
+				matches++
+			}
+		}
+		if matches != 1 {
+			return nil, deskkit.Refused("--evidence-recheck must match exactly one Awaiting item in this root")
+		}
+	}
 	doc.Counts.Awaiting = len(items)
 
 	baseFor := func(it loopengine.Item) *baseLookup {
@@ -410,6 +422,13 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 		}
 		pi.Tier = tier.String()
 		disp, reason := classifyItem(it, tier)
+		if it.ID == o.recheck && o.recheck != "" {
+			if disp != dispAwaitingHuman {
+				return nil, deskkit.Refused(fmt.Sprintf("--evidence-recheck requires awaiting-human, got %s %s", disp.String(), loopengine.PlanField(reason)))
+			}
+			disp, reason = requestedEvidence(it)
+			pi.Wake = payloadValue(it, "wake_reason")
+		}
 		overlay := disp
 		var pb *planBase
 		disp, reason, pb = applyBase(it, disp, reason, baseFor(it))
@@ -551,6 +570,9 @@ func renderPlanText(p *planDoc) {
 		forEvidence++
 		fmt.Printf("\n=== DISPATCH-FOR-EVIDENCE %s (tier=%s)%s — ROUTE-HUMAN: %s — %s ===\n%s%s\n",
 			it.ID, it.Tier, rootSuffix(it), it.Reason, evidenceOnlyMarker, invocationLine(it), it.Prompt)
+		if it.Wake != "" {
+			fmt.Printf("wake: %s\n", it.Wake)
+		}
 	}
 	if forEvidence > 0 {
 		fmt.Printf("\nverify-desk plan: %d dispatch-for-evidence (Evidence rows + outcome sidecar only; flip never)\n", forEvidence)
