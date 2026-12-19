@@ -1,0 +1,89 @@
+{
+  "test": "go test . -run '^(TestRowInputDirAdmit|TestRowInputValueRefusals|TestRowInputMapShape|TestRowInputNameDeny|TestRowInputLint|TestRowInputContainerLane|TestRowInputFlow)$' -count=1 -timeout 600s",
+  "control": {
+    "name": "a declared path input is never passed",
+    "file": "verifyrun.go",
+    "old": "\t\tin = in.withPaths(p)\n",
+    "new": ""
+  },
+  "mutations": [
+    {
+      "name": "drop containment",
+      "file": "verifieradmission.go",
+      "old": "\tif !inside {\n",
+      "new": "\tif false && !inside {\n"
+    },
+    {
+      "name": "skip symlink resolution",
+      "file": "verifieradmission.go",
+      "old": "\tresolved, err = filepath.EvalSymlinks(abs)\n",
+      "new": "\tresolved, err = abs, nil\n"
+    },
+    {
+      "name": "value to undeclared row",
+      "file": "verifyrun.go",
+      "old": "\t\trows[i].pathInputs = paths[i]\n",
+      "new": "\t\trows[i].pathInputs = slices.Concat(paths...)\n"
+    },
+    {
+      "name": "admit credential-shaped name",
+      "file": "verifieradmission.go",
+      "old": "\t\tif strings.Contains(suffix, part) {\n",
+      "new": "\t\tif false && strings.Contains(suffix, part) {\n"
+    },
+    {
+      "name": "admit name outside namespace",
+      "file": "verifieradmission.go",
+      "old": "\tif !ok || !rowInputSuffixRe.MatchString(suffix) {\n",
+      "new": "\tif ok && !rowInputSuffixRe.MatchString(suffix) {\n"
+    },
+    {
+      "name": "accept root containing home",
+      "file": "verifieradmission.go",
+      "old": "\t\t\tif _, inside := relWithin(f, h); inside {\n",
+      "new": "\t\t\tif _, inside := relWithin(f, h); false && inside {\n"
+    },
+    {
+      "name": "skip root redaction",
+      "file": "verifieradmission.go",
+      "old": "\t\tin.pairs = append(in.pairs, f, rowInputRootPlaceholder)\n",
+      "new": "\t\t_ = f\n"
+    },
+    {
+      "name": "redact only resolved root form",
+      "file": "verifieradmission.go",
+      "old": "\tfor _, f := range []string{root.given, root.resolved} {\n",
+      "new": "\tfor _, f := range []string{root.resolved} {\n"
+    },
+    {
+      "name": "HTML escaping on in map encoder",
+      "file": "verifieradmission.go",
+      "old": "\tmenc.SetEscapeHTML(false)\n",
+      "new": "\tmenc.SetEscapeHTML(true)\n"
+    },
+    {
+      "name": "fall back to HOME on lookup failure",
+      "file": "verifieradmission.go",
+      "old": "\t\treturn rowInputRoot{couldNotCheck: true,\n",
+      "new": "\t\tdb = os.Getenv(\"HOME\")\n\t\t_ = rowInputRoot{couldNotCheck: true,\n"
+    },
+    {
+      "name": "replace Linux getent with os/user.LookupId",
+      "file": "verifieradmission.go",
+      "old": "\tfor _, p := range rowInputGetent {\n",
+      "new": "\tif u, lerr := user.LookupId(strconv.Itoa(uid)); lerr == nil {\n\t\treturn u.HomeDir, nil\n\t}\n\tfor _, p := range rowInputGetent {\n"
+    },
+    {
+      "name": "drop encoder round-trip check",
+      "file": "verifieradmission.go",
+      "old": "\t\tif !rowInputEncodes(f) {\n",
+      "new": "\t\tif false && !rowInputEncodes(f) {\n"
+    },
+    {
+      "name": "drop SameFile check",
+      "file": "verifieradmission.go",
+      "old": "\t\t\tif rowInputSameFile(resolved, a) {\n",
+      "new": "\t\t\tif false && rowInputSameFile(resolved, a) {\n"
+    }
+  ]
+}

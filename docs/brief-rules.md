@@ -1073,7 +1073,31 @@ passing run — which is why they are lint rules and not review vigilance.
     allow-list (naming its class where it is a path-and-home, dynamic-loader,
     interpreter-options, tool-configuration, agent-socket or Assay name, and the
     container-engine exclusion for an `ASSAY_TEST_DOCKER_*` name) and declared
-    names on any kind but `service`.
+    names on any kind but `service` or `host:<name>`.
+
+    A `host:<name>` cell may DECLARE PATH INPUTS (statusgen/50):
+    `host:<name>:<NAME>=<kind>[,<NAME>=<kind>…]`, for example
+    `host:fixtures:ASSAY_INPUT_FIXTURE_DIR=dir`. `<kind>` is `dir` (one directory)
+    or `map` (a JSON object of at most 8 lower-case aliases, each matching
+    `[a-z][a-z0-9-]{0,15}`, to directories). A path input name matches
+    `ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}` and nothing else: no tool reads that
+    namespace, and a structural test (`TestRowInputToolReads`) keeps it unread by
+    every Go module and tracked `*.sh` file outside `testdata/`. Inside the
+    namespace a credential-shaped name (`TOKEN`, `SECRET`, `PASSWORD`,
+    `CREDENTIAL`, `PRIVATE`, a `_KEY` suffix) is refused, and so is a name an
+    admitted run already passes through another channel. An admitted run passes a
+    declared input only to the declaring row, and only when the operator named
+    `verifyrun --input-root <dir>`: the root is refused when it is the filesystem
+    root, is or contains a home directory (`HOME` and the account's user-database
+    home, by spelling and by file identity), or holds a byte the map encoder does
+    not reproduce; each value must resolve, symbolic links followed, to a
+    directory inside the root. The value passed is the resolved path; the row's
+    origin line and every output read the root as `<input-root>`. Every refusal,
+    and a value the run lacks, is could-not-run; a user-database lookup that fails
+    is could-not-check. The container-netns lane passes no path input, so a
+    declaring row is could-not-run there. `statusgen --lint` hard-errors on a host
+    declaration without a kind or with an unknown kind, names on a bare `host`
+    cell, a refused name and a name declared twice.
 
     `<name>` is lower-case letters, digits, `.`, `_` and `-`. In a table that
     carries the column, `statusgen --lint` hard-errors (PROBLEM) on an Env cell

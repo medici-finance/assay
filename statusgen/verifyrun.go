@@ -905,6 +905,11 @@ type shellPlan struct {
 	// rule-51 companion's own plan. admittedRowForgeLane reads both.
 	rowForgeRead     bool
 	rowForgeInternal bool
+	// rowPathInputs is the running row's own path-input declarations
+	// (verifyRow.pathInputs, statusgen/50), set beside rowDeclared. inputRoot
+	// is the run's checked --input-root, nil when the run names none.
+	rowPathInputs []rowPathDecl
+	inputRoot     *rowInputRoot
 	// serviceLane is the run's --service-lane value, set only once the flag
 	// passed serviceLaneFlagRefusal; "" when the run has no lane
 	// (verifyrun-services/03). laneApproved is set per row by
@@ -932,11 +937,11 @@ func admittedScrubbedNote(names []string) string {
 }
 
 // admittedDeclaredUnsetNote is the could-not-run note for an admitted row
-// whose own service tag declares a name the run has no value for
-// (verifyrun-services/02). The row never runs with the name unset, so it
-// never records its own fail.
-func admittedDeclaredUnsetNote(names []string) string {
-	return "the row's service tag declares " + strings.Join(names, ", ") + ", but this run has no value for it"
+// whose own service tag (verifyrun-services/02) or host tag (statusgen/50,
+// a path input) declares a name the run has no value for. The row never runs
+// with the name unset, so it never records its own fail.
+func admittedDeclaredUnsetNote(kind string, names []string) string {
+	return "the row's " + kind + " tag declares " + strings.Join(names, ", ") + ", but this run has no value for it"
 }
 
 // removeRowScratch removes an admitted run's row scratch, first making
@@ -1239,7 +1244,25 @@ func runAdmittedRow(root, command string, timeout time.Duration, wrapper []strin
 		return runResult{exit: -1, couldNotRun: true, reason: "could-not-check: " + why}
 	}
 	if len(in.unset) > 0 {
-		return runResult{exit: -1, couldNotRun: true, reason: admittedDeclaredUnsetNote(in.unset)}
+		return runResult{exit: -1, couldNotRun: true, reason: admittedDeclaredUnsetNote("service", in.unset)}
+	}
+	// Declared path inputs (statusgen/50): a row whose own host tag declares
+	// ASSAY_INPUT_* names receives their inherited values only once each name
+	// and each value passes admission, and only this row. Any refusal makes
+	// the row could-not-run; an undeterminable home, could-not-check.
+	if len(plan.rowPathInputs) > 0 {
+		p := admittedRowPathInputs(plan.rowPathInputs, plan.inherited, plan.inputRoot)
+		if p.refusal != "" {
+			reason := p.refusal
+			if p.couldNotCheck {
+				reason = "could-not-check: " + reason
+			}
+			return runResult{exit: -1, couldNotRun: true, reason: reason}
+		}
+		if len(p.unset) > 0 {
+			return runResult{exit: -1, couldNotRun: true, reason: admittedDeclaredUnsetNote("host", p.unset)}
+		}
+		in = in.withPaths(p)
 	}
 	plan = plan.withDeclared(in)
 	// A row that reads an input the scrub removed (an ASSAY_* variable, or
@@ -1993,6 +2016,9 @@ type verifyRow struct {
 	// forgeRead is set, beside declared, when the row's own Env cell is
 	// `host:forge-read` (rowforgelane.go).
 	forgeRead bool
+	// pathInputs is the path-input declarations of the row's own Env cell
+	// (`host:<name>:NAME=kind,...`, statusgen/50), set beside declared.
+	pathInputs []rowPathDecl
 }
 
 // withRowDeclared sets each row's declared names and service environment
@@ -2003,13 +2029,15 @@ func withRowDeclared(rows []verifyRow, section string) []verifyRow {
 	lists := rowDeclaredLists(section)
 	services := rowServiceList(section)
 	forge := rowForgeReadList(section)
-	if len(lists) != len(rows) || len(services) != len(rows) || len(forge) != len(rows) {
+	paths := rowPathInputLists(section)
+	if len(lists) != len(rows) || len(services) != len(rows) || len(forge) != len(rows) || len(paths) != len(rows) {
 		return rows
 	}
 	for i := range rows {
 		rows[i].declared = lists[i]
 		rows[i].service = services[i]
 		rows[i].forgeRead = forge[i]
+		rows[i].pathInputs = paths[i]
 	}
 	return rows
 }
@@ -2242,6 +2270,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 		rowPlan.rowDeclared = r.declared
 		rowPlan.rowService = r.service
 		rowPlan.rowForgeRead = r.forgeRead
+		rowPlan.rowPathInputs = r.pathInputs
 		// The lane may start a server only in container-netns mode, and only
 		// once this run's loopback-only precheck has passed: the in-process
 		// record that the helper approved the namespace the rows share.
@@ -2258,6 +2287,11 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 		case refused != "":
 			rowSandbox = sandbox
 			res = runResult{exit: -1, couldNotRun: true, reason: refused}
+		case sandbox == sandboxContainerNetns && len(r.pathInputs) > 0:
+			// Path inputs are host paths, and this lane mounts none of them
+			// (statusgen/50): the row never runs without its input.
+			rowSandbox = sandbox
+			res = runResult{exit: -1, couldNotRun: true, reason: rowInputContainerNote}
 		case sandbox == sandboxContainerNetns:
 			rowSandbox = sandbox
 			res = runVerifyCommandWith(root, r.Command, timeout, nil, rowPlan, r.Shell)
@@ -2992,6 +3026,14 @@ Flags:
                     Not with --check, --in-container, --sandbox container-netns or
                     the bracket steps; a container or cross-repository run records
                     every such row could-not-run
+  --input-root <dir> admitted run only: the one directory a row's declared path
+                    inputs (Env ` + "`host:<name>:ASSAY_INPUT_<NAME>=dir|map`" + `) must
+                    resolve inside. It must exist, must not be the filesystem
+                    root and must not be or contain a home directory (HOME or the
+                    account's user-database home). Without it every declared path
+                    input is refused and its row is could-not-run. Both forms of
+                    the root read as <input-root> in row output and the origin
+                    record (statusgen/50)
   --env-file <path> role env-file forwarded to the container as --env-file (the
                     PATH only; its contents are never read or logged). Defaults to
                     the ASSAY_VERIFY_ENV_FILE environment variable. Omit for offline.
@@ -3065,6 +3107,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	envFile := fs.String("env-file", "", "role env-file passed to the container as --env-file (path only; contents never read/logged); defaults to $"+inContainerEnvFileVar)
 	admissionReceipt := fs.String("admission-receipt", "", "container-netns and --close-bracket: the receipt file --open-bracket wrote, read-only and outside the home")
 	imageDigest := fs.String("container-image-digest", "", "container-netns only (required): sha256:<64 hex> digest of the image the rows run in, supplied by the host")
+	inputRoot := fs.String("input-root", "", "admitted run only: the directory every declared path input (`host:<name>:ASSAY_INPUT_<NAME>=dir|map`) must resolve inside (statusgen/50)")
 	serviceLane := fs.String("service-lane", "", "witness Job only: "+serviceLaneWitnessJob+" starts a disposable PostgreSQL server for each `service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN` row; requires --sandbox="+sandboxContainerNetns+" and --admission-receipt")
 	openBracket := fs.Bool("open-bracket", false, "host open step of a container run: run the admission check, digest the home and write the receipt to --out")
 	openOut := fs.String("out", "", "with --open-bracket: a new receipt file outside the home")
@@ -3732,6 +3775,19 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 		} else if kv != "" {
 			plan.env = append(plan.env, kv)
+		}
+		// The input root is checked once for the run (statusgen/50). A
+		// refused one is named here, without its path, and every row that
+		// declares a path input is could-not-run; a row is never told the
+		// root, only the values admitted below it.
+		if *inputRoot != "" {
+			ir := admittedInputRoot(*inputRoot)
+			if ir.refusal != "" {
+				if _, werr := fmt.Fprintf(stderr, "statusgen verifyrun: no declared path input is passed to the rows: %s\n", ir.refusal); werr != nil {
+					return verifyrunExitCouldNot
+				}
+			}
+			plan.inputRoot = &ir
 		}
 		plan.rowScratch = scratch
 		// Every admitted row's fresh HOME holds the roster copy (#7103):

@@ -657,10 +657,25 @@ The body MUST contain a `## Verify` section with an executable table:
   well-formed and MUST NOT repeat; only `DEVENV_` names come from the dev-env
   file, and an `ASSAY_TEST_` name is a test-service name the verifier's own run
   supplies to the declaring row, never read from that file; declared names MUST NOT appear on any
-  kind but `service`. A row passes a declared value to a tool explicitly in its
+  kind but `service`, except the path inputs below on `host:<name>`. A row passes a declared value to a tool explicitly in its
   own command, where review sees it. A conforming linter MUST refuse each
   violation. The file's custody rules are the runtime credential contract's
   (`containers/secrets.md` §4.5 in the reference implementation).
+- A `host:<name>` Env cell MAY declare path inputs, as
+  `host:<name>:<NAME>=<kind>[,<NAME>=<kind>…]`, with `<kind>` either `dir` (one
+  directory) or `map` (a JSON object of at most 8 aliases matching
+  `[a-z][a-z0-9-]{0,15}`, each naming a directory). Each name MUST match
+  `ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}`, a namespace no tool reads; MUST NOT carry a
+  credential-shaped part (`TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `PRIVATE`,
+  a `_KEY` suffix); MUST NOT be a name the executor already passes another way;
+  and MUST NOT repeat. A bare `host` cell carries no names. A conforming linter
+  MUST refuse each violation. An executor passes a declared input only to the
+  declaring row and only under an operator-named input root that is not the
+  filesystem root, neither is nor contains a home directory, and holds no byte
+  its map encoding would rewrite; each value MUST resolve, symbolic links
+  followed, to a directory inside that root, and the executor passes the resolved
+  path. Evidence names the root only as `<input-root>`. Every refusal is
+  could-not-run, never pass or fail.
 - A row MAY hold the brief to a rule of the decisions register (`registers-v1.md` §7.3)
   with the Expect `holds rule <DR-id>/<rule-id>`, the reference optionally in one code
   span and nothing else in the cell. An Expect that names `holds rule` in any other

@@ -544,6 +544,18 @@ func rowEnvProblem(path, where string, r verifyRowCells) []string {
 	env, kind, known := resolveRowEnv(base)
 	if declared {
 		full := strings.TrimSpace(strings.Trim(strings.TrimSpace(r.Env), "`"))
+		if kind == rowEnvHost {
+			if env == rowEnvHost+":" {
+				return []string{rowEnvBareHostProblem(path, where, full)}
+			}
+			if known {
+				probs := rowEnvHostDeclProblems(path, where, full, names)
+				if msg := rowEnvKindProblem(path, where, env, kind, r); msg != "" {
+					probs = append(probs, msg)
+				}
+				return probs
+			}
+		}
 		if kind != rowEnvService {
 			return []string{fmt.Sprintf("%s: %s declares names in environment %q, but only a `service:<name>` environment may carry declared names (`service:<name>:<NAME>[,<NAME>…]`); a %q environment receives nothing from the cell dev-env file. Move the names to a `service:<name>` row or drop them — desk-containers/35", path, where, full, kind)}
 		}
@@ -557,6 +569,9 @@ func rowEnvProblem(path, where string, r verifyRowCells) []string {
 			}
 			return probs
 		}
+	}
+	if !known && kind == rowEnvHost && strings.Contains(env, "=") {
+		return []string{rowEnvBareHostProblem(path, where, strings.TrimSpace(strings.Trim(strings.TrimSpace(r.Env), "`")))}
 	}
 	if !known {
 		return []string{fmt.Sprintf("%s: %s declares environment %q, which is not a defined Verify-row environment — the recognised forms are `tree` (the checkout alone, network-off: what CI re-executes), `host` or `host:<name>` (the witness's own machine), `service:<name>` (a named non-production service instance: a database, an API, a staging deployment) and `cluster:<name>` (a live cluster), where <name> is lower-case letters, digits, `.`, `_` or `-`. An environment the tool cannot resolve routes the row nowhere; fix the cell — issue #6065", path, where, env)}
@@ -609,6 +624,73 @@ func rowDeclaredLists(section string) [][]string {
 	return out
 }
 
+// rowEnvBareHostProblem is the PROBLEM for path-input names on a bare `host`
+// cell (statusgen/50): a declaration needs the `host:<name>:` form, so the
+// row names which host it runs on.
+func rowEnvBareHostProblem(path, where, full string) string {
+	return fmt.Sprintf("%s: %s declares names in environment %q, but a bare `host` cell carries no names — path inputs are declared on a named host, `host:<name>:<NAME>=<kind>[,<NAME>=<kind>…]` with <kind> `dir` or `map`. Name the host or drop the names — statusgen/50", path, where, full)
+}
+
+// rowEnvHostDeclProblems lints the path inputs a `host:<name>:` cell declares
+// (statusgen/50): an entry without a kind or with a kind other than `dir` or
+// `map`, a name the path-input channel refuses (rowInputNameRefusal, the
+// rule admission applies again at run time), and a name declared twice.
+func rowEnvHostDeclProblems(path, where, full string, entries []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range entries {
+		name, kind, hasKind := strings.Cut(e, "=")
+		name, kind = strings.TrimSpace(name), strings.TrimSpace(kind)
+		switch {
+		case !hasKind || kind == "":
+			out = append(out, fmt.Sprintf("%s: %s declares path input %q in environment %q without a kind — each entry is `<NAME>=<kind>` with <kind> `dir` or `map`; add the kind — statusgen/50", path, where, e, full))
+			continue
+		case kind != rowInputKindDir && kind != rowInputKindMap:
+			out = append(out, fmt.Sprintf("%s: %s declares path input %q in environment %q with kind %q, which is not a path-input kind — <kind> is `dir` (one directory) or `map` (a JSON object of lower-case aliases to directories); fix the kind — statusgen/50", path, where, name, full, kind))
+		}
+		if why := rowInputNameRefusal(name); why != "" {
+			out = append(out, fmt.Sprintf("%s: %s declares path input %q in environment %q, which the path-input channel refuses: %s. Rename it into the namespace and read it in the row — statusgen/50", path, where, name, full, why))
+		}
+		if seen[name] {
+			out = append(out, fmt.Sprintf("%s: %s declares path input %q twice in environment %q — each name is declared once; drop the duplicate — statusgen/50", path, where, name, full))
+		}
+		seen[name] = true
+	}
+	return out
+}
+
+// rowEnvPathInputs returns the path inputs a `host:<name>:` Env cell
+// declares, each entry as written (name and kind split at the first `=`),
+// or nil for any other cell. It reads the cell only: the lint judges the
+// entries, and admission (admittedRowPathInputs) judges them again at run
+// time, so an entry the lint would refuse still reaches admission to refuse.
+func rowEnvPathInputs(cell string) []rowPathDecl {
+	base, entries, declared := splitRowEnvNames(cell)
+	if !declared {
+		return nil
+	}
+	env, kind, known := resolveRowEnv(base)
+	if !known || kind != rowEnvHost || env == rowEnvHost+":" {
+		return nil
+	}
+	var out []rowPathDecl
+	for _, e := range entries {
+		name, k, _ := strings.Cut(e, "=")
+		out = append(out, rowPathDecl{name: strings.TrimSpace(name), kind: strings.TrimSpace(k)})
+	}
+	return out
+}
+
+// rowPathInputLists is, index for index with rowDeclaredLists, the path
+// inputs each row's own Env cell declares (rowEnvPathInputs).
+func rowPathInputLists(section string) [][]rowPathDecl {
+	var out [][]rowPathDecl
+	for _, c := range briefdoc.CompileVerification(section) {
+		out = append(out, rowEnvPathInputs(c.EnvCell))
+	}
+	return out
+}
+
 // sharedDeclaredRowID returns the ID of a row that declares names and shares
 // its ID with another row of rows, or "". Such a table cannot say, by ID,
 // which row received the declared values.
@@ -618,7 +700,7 @@ func sharedDeclaredRowID(rows []verifyRow) string {
 		count[r.ID]++
 	}
 	for _, r := range rows {
-		if len(r.declared) > 0 && count[r.ID] > 1 {
+		if (len(r.declared) > 0 || len(r.pathInputs) > 0) && count[r.ID] > 1 {
 			return r.ID
 		}
 	}
