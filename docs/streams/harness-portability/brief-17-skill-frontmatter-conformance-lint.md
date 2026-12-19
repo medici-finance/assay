@@ -776,7 +776,7 @@ Fresh admitted run at merged main 6f549ff8c23d443de19e7d56d1335afa0b1767d7 under
 
 - After this entry was written, `statusgen verifyrun --check` printed `10 pass, 0 fail, 3 could-not-run/missing (of 13 Verify rows)`. For rows 1 to 8 and row 13 it agrees with this run row for row.
 - It also passes rows 10 and 12. Those passes come from the 2026-12-01 tables at afc01d2f9a24 under this Evidence heading, not from this run. It does not read the hand table above, and in this run rows 10 and 12 could not run. This entry therefore counts 8 pass and 5 could-not-run.
-- `statusgen verifyrun --bracket-digest --credit` on this brief printed `verdict=match` and `credit=not-credited`, with the reason `provenance: L740 differs from HEAD; an uncommitted line has no author`. Neither attempt is credited.
+- `statusgen verifyrun --bracket-digest --credit --source 6f549ff8c23d` printed `verdict=match` and `credit=not-credited` before the Evidence commit, with the reason `provenance: L740 differs from HEAD; an uncommitted line has no author`. On the committed brief it prints `credit=credited` for the L740 bracket (attempt 1, rows 1-8). Attempt 2 (row 13, refused at the lift) is not credited, and because the credited attempt must be the last one, the outcome record keeps attempt 1 as `uncredited`.
 
 **Delivery code unchanged.** Since the last full pass, tools/skillslint/conformance.go has had no behaviour change. The only commit on it after the implementing change aa1cc0e36 edited a comment, from the desk-tools/53 review-desk rename. Every limit below sits at the same line it held in the 2026-12-01 entry.
 
