@@ -50,7 +50,7 @@ import (
 // goes red; wording drift strictly INSIDE one clause does not.
 //
 // This IS a live CI gate in this tree, and it is on the RELEASE path:
-// .github/workflows/release.yml runs `cd tools/desk && go test ./... && go vet ./...` as one
+// .github/workflows/release.yml runs `cd tools/desk && go test -timeout 20m ./... && go vet ./...` as one
 // leg of its test matrix, so a divergence here blocks a release rather than merely annoying a
 // developer — which is exactly what happened when the requirement list moved and this test
 // fataled on its own re-point instruction. .github/workflows/ci.yml additionally builds and
