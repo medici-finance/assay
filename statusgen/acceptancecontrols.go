@@ -177,7 +177,8 @@ func (a controlsRecord) payload(d adoptDefinition, contractBlob string) string {
 
 func controlsRulings(c *ghClient, logins map[string]string, a controlsRecord, d adoptDefinition, blob string, dates [4]time.Time) (time.Time, error) {
 	strict := *c
-	strict.doer = controlsComments{c.doer}
+	comments := controlsComments{httpDoer: c.doer, bodies: make(map[string]*bytes.Buffer)}
+	strict.doer = comments
 	c = &strict
 	prior, err := adoptRulings(c, logins, d, a.adoptRecord, dates[0], dates[1])
 	if err != nil {
@@ -199,6 +200,11 @@ func controlsRulings(c *ghClient, logins map[string]string, a controlsRecord, d 
 	})
 	if !decision.Present || decision.Reason != rulingOK || !at.After(prior) || !at.After(dates[3]) || !dates[3].After(dates[2]) || !dates[3].After(dates[1]) || dates[2].IsZero() {
 		return time.Time{}, fmt.Errorf("missing, stale or out-of-order fourth approval: %s", decision.Detail)
+	}
+	for _, url := range []string{a.approvals[0], a.approvals[1], a.approvals[2], a.fourth} {
+		if err := comments.check(url); err != nil {
+			return time.Time{}, err
+		}
 	}
 	return at, nil
 }
@@ -347,31 +353,49 @@ func controlsAuthority(path, verify, full, line string) (controlAuthority, error
 	return controlAuthority{a, d, plan, approved, base, head}, nil
 }
 
-// The shared ruling reader checks issue ownership. For the cumulative
-// chain also corroborate the comment identity in that same response.
-type controlsComments struct{ httpDoer }
+// ghClient remains the sole reader of the HTTP response. Bound the stream
+// before it reaches that client and retain the exact bytes the ruling reader
+// consumed, so corroborating the returned ID and URL needs no second request.
+type controlsComments struct {
+	httpDoer
+	bodies map[string]*bytes.Buffer
+}
+
+const controlsCommentLimit = (1 << 20) - 1
 
 func (r controlsComments) Do(req *http.Request) (*http.Response, error) {
 	resp, err := r.httpDoer.Do(req)
-	const prefix = "/repos/" + adoptRepo + "/issues/comments/"
-	if err != nil || resp.StatusCode != 200 || !strings.HasPrefix(req.URL.Path, prefix) {
-		return resp, err
+	if err != nil {
+		return nil, err
 	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	bounded := http.MaxBytesReader(nil, resp.Body, controlsCommentLimit)
+	resp.Body = bounded
+	const prefix = "/repos/" + adoptRepo + "/issues/comments/"
+	if id, ok := strings.CutPrefix(req.URL.Path, prefix); ok && resp.StatusCode == http.StatusOK {
+		body := new(bytes.Buffer)
+		r.bodies[id] = body
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.TeeReader(bounded, body), bounded}
+	}
+	return resp, nil
+}
+
+func (r controlsComments) check(url string) error {
+	link, ok := parseRulingURL(url)
+	if !ok || link.GitLab || link.Repo != adoptRepo {
+		return fmt.Errorf("ruling URL mismatch")
+	}
+	b := r.bodies[strconv.FormatInt(link.CommentID, 10)]
 	var comment struct {
 		ID  int64
 		URL string `json:"html_url"`
 	}
-	if err != nil || len(b) >= 1<<20 || json.Unmarshal(b, &comment) != nil || strconv.FormatInt(comment.ID, 10) != strings.TrimPrefix(req.URL.Path, prefix) {
-		return nil, fmt.Errorf("ruling identity mismatch")
+	if b == nil || json.Unmarshal(b.Bytes(), &comment) != nil || comment.ID != link.CommentID || comment.URL != url {
+		return fmt.Errorf("ruling identity mismatch")
 	}
-	link, ok := parseRulingURL(comment.URL)
-	if !ok || link.GitLab || link.Repo != adoptRepo || link.CommentID != comment.ID {
-		return nil, fmt.Errorf("ruling URL mismatch")
-	}
-	resp.Body = io.NopCloser(bytes.NewReader(b))
-	return resp, nil
+	return nil
 }
 
 // A single authenticated v2 run is only a candidate. independentControls

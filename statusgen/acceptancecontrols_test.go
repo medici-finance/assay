@@ -214,7 +214,7 @@ func TestAdoptControlsAuthority(t *testing.T) {
 	}
 	for i := 0; i < 4; i++ {
 		id := fmt.Sprintf("/comments/%d", rlComment+i)
-		for _, mode := range []string{"missing", "edited", "withdrawn", "stale", "image", "bot", "reordered", "duplicate"} {
+		for _, mode := range []string{"missing", "edited", "withdrawn", "stale", "image", "bot", "reordered", "duplicate", "wrong-url", "oversized"} {
 			t.Run(fmt.Sprintf("%d/%s", i, mode), func(t *testing.T) {
 				f := controlsForge(a, d, blob)
 				resp := f[id]
@@ -238,6 +238,8 @@ func TestAdoptControlsAuthority(t *testing.T) {
 					}
 				case "duplicate":
 					c["id"] = rlComment + (i+1)%4
+				case "wrong-url":
+					c["html_url"] = fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-%d", adoptRepo, rlIssue+1, rlComment+i)
 				case "image":
 					c["body"] = strings.Replace(c["body"].(string), a.image, a.release, 1)
 				case "bot":
@@ -249,6 +251,9 @@ func TestAdoptControlsAuthority(t *testing.T) {
 						t.Fatal(err)
 					}
 					resp.body = string(raw)
+					if mode == "oversized" {
+						resp.body += strings.Repeat(" ", controlsCommentLimit+1-len(resp.body))
+					}
 					f[id] = resp
 				}
 				if resolve(f) == nil {

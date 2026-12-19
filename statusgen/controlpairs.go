@@ -22,7 +22,12 @@ import (
 )
 
 const (
-	controlPackage     = "forgeread/refresh/"
+	// Use the same repository directory for file edits, the checker and
+	// expected Go test output. The runner does not link the tested package.
+	controlModuleDir   = "forgeread"
+	controlDir         = controlModuleDir + "/refresh"
+	controlPackage     = controlDir + "/"
+	refreshModule      = "github.com/medici-finance/assay/" + controlDir
 	controlCoordinator = controlPackage + "coordinator.go"
 	controlGate        = controlPackage + "gate.go"
 )
@@ -257,8 +262,6 @@ const controlRaceBody = `	controlRace.Do(func() {
 	})
 `
 
-const refreshModule = "github.com/medici-finance/assay/forgeread/refresh"
-
 func controlTest(row int) string {
 	return map[int]string{1: "TestRefreshJoinedFlow", 2: "TestRefreshSharedGate", 3: "TestRefreshFailureBackoff", 4: "TestRefreshScopeEpochs", 5: "TestRefreshFairBudgets", 6: "TestRefreshWaiterCancel", 7: "TestRefreshGateFence", 8: "TestRefreshBoundary", 11: "TestRefreshReleaseAuthority"}[row]
 }
@@ -392,6 +395,7 @@ func controlEvents(pair controlPair, raw string, fault bool) error {
 	seen := map[string]string{}
 	var output strings.Builder
 	started, done := false, false
+	raceFault := pair.Row == 9 && fault
 	raceFail := ""
 	for line := range strings.SplitSeq(strings.TrimSuffix(raw, "\n"), "\n") {
 		var e controlEvent
@@ -419,12 +423,12 @@ func controlEvents(pair controlPair, raw string, fault bool) error {
 			if e.Test != "" && seen[e.Test] != "run" {
 				return fail("output outside test")
 			}
-			if strings.Contains(e.Output, "--- FAIL:") && !(pair.Row == 9 && fault) && !failed[e.Test] {
+			if strings.Contains(e.Output, "--- FAIL:") && !raceFault && !failed[e.Test] {
 				return fail("extra failure diagnostic")
 			}
 			output.WriteString(e.Output)
 			s := strings.TrimSpace(e.Output)
-			if strings.Contains(s, ".go:") && !(pair.Row == 9 && fault) {
+			if strings.Contains(s, ".go:") && !raceFault {
 				site, ok := expected[e.Test]
 				if !ok || !site.matches(s) {
 					return fail("unrelated assertion")
@@ -442,7 +446,7 @@ func controlEvents(pair controlPair, raw string, fault bool) error {
 			if seen[e.Test] != "run" {
 				return fail("missing test start")
 			}
-			if pair.Row == 9 && fault && e.Action == "fail" {
+			if raceFault && e.Action == "fail" {
 				if raceFail != "" && !strings.HasPrefix(raceFail, e.Test+"/") {
 					return fail("unrelated race failure")
 				}
@@ -493,7 +497,7 @@ func controlEvents(pair controlPair, raw string, fault bool) error {
 			return fail("inconclusive output")
 		}
 	}
-	if pair.Row == 9 && fault {
+	if raceFault {
 		if raceFail == "" || !controlRaceReport(text) {
 			return fail("missing ordered race evidence")
 		}
@@ -578,9 +582,9 @@ func unpackControls(line string) (controlProof, error) {
 	if err != nil {
 		return p, err
 	}
-	defer z.Close()
 	decoded, err := io.ReadAll(io.LimitReader(z, 16<<20))
-	if err != nil || len(decoded) >= 16<<20 || json.Unmarshal(decoded, &p) != nil {
+	closeErr := z.Close()
+	if err != nil || closeErr != nil || len(decoded) >= 16<<20 || json.Unmarshal(decoded, &p) != nil {
 		return p, fmt.Errorf("incomplete control proof")
 	}
 	exact, err := p.packed()
@@ -608,7 +612,7 @@ func (c controlAuthority) steps() []controlStep {
 			add := func(kind, cmd string) {
 				steps = append(steps, controlStep{pair.Row, pair.Variant, side, kind, tree, cmd})
 			}
-			const goTest = "cd forgeread && GOWORK=off go test "
+			const goTest = "cd " + controlModuleDir + " && GOWORK=off go test "
 			switch pair.Row {
 			case 9:
 				add("compile", goTest+"-race -c -o \"$TMPDIR/refresh.test\" ./refresh")
@@ -622,7 +626,7 @@ func (c controlAuthority) steps() []controlStep {
 			case 9:
 				add("events", goTest+"-race -count=1 -json ./refresh/...")
 			case 12:
-				add("direct", "GOWORK=off go build -o \"$TMPDIR/check\" tools/forge-import-check/check_env_imports.go && \"$TMPDIR/check\" forgeread/refresh")
+				add("direct", "GOWORK=off go build -o \"$TMPDIR/check\" tools/forge-import-check/check_env_imports.go && \"$TMPDIR/check\" "+controlDir)
 			default:
 				add("events", goTest+"-json -count=1 -run '^"+controlTest(pair.Row)+"$' ./refresh/...")
 				if pair.Row == 8 {
@@ -642,7 +646,7 @@ func controlChecker(l controlLog, fault bool) bool {
 		return l.Exit == 0 && string(l.Stdout) == "0\n" && len(l.Stderr) == 0
 	}
 	name := map[string]string{"raw-os": "os", "raw-syscall": "syscall", "hex-os": "os", "octal-syscall": "syscall"}[l.Step.Variant]
-	want := "forgeread/refresh/control_import.go:3:8: forbidden import " + name + "\n"
+	want := controlPackage + "control_import.go:3:8: forbidden import " + name + "\n"
 	if l.Step.Kind == "original" {
 		want += "exit status 1\n"
 	}
