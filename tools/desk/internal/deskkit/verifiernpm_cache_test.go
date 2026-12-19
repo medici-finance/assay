@@ -220,7 +220,7 @@ func TestNpmLockShapes(t *testing.T) {
 		"case packages":    {`{"lockfileVersion":3,"Packages":{` + root + `},"dependencies":{"dep":` + local + `}}`, "not \"packages\" exactly"},
 		"case version":     {`{"lockfileVersion":1,"LockfileVersion":3,"packages":{` + root + `}}`, "lockfileVersion"},
 		"case inBundle":    {npmLock(`{"version":"1.0.0","resolved":"file:../dep-1.0.0.tgz","InBundle":true}`), "not \"inBundle\" exactly"},
-		"case resolved":    {npmLock(`{"version":"1.0.0","resolved":"git+ssh://git@example.invalid/o/r.git","Resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`), "not \"resolved\" exactly"},
+		"case resolved":    {npmLock(`{"version":"1.0.0","resolved":"git+https://example.invalid/o/r.git","Resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`), "not \"resolved\" exactly"},
 		"folded s":         {`{"lockfileVersion":3,"packageſ":{` + root + `},"dependencies":{"dep":` + local + `}}`, "not \"packages\" exactly"},
 		"folded k":         {`{"lockfileVersion":3,"pac\u212aages":{` + root + `},"dependencies":{"dep":` + local + `}}`, "not \"packages\" exactly"},
 		"repeated key":     {`{"lockfileVersion":3,"packages":{` + root + `},"packages":{` + root + `}}`, "repeats the key"},
@@ -235,7 +235,7 @@ func TestNpmLockShapes(t *testing.T) {
 		"fragment":         {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz#x","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
 		"userinfo":         {npmLock(`{"version":"1.0.0","resolved":"https://u@registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`), "not an https tarball"},
 		"bundled top":      {npmLock(`{"version":"1.0.0","resolved":"file:../dep-1.0.0.tgz","inBundle":true}`), "not an https tarball"},
-		"bundled fetch":    {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"inBundle":true,"resolved":"git+ssh://git@example.invalid/o/r.git"}}}`, "not an https tarball"},
+		"bundled fetch":    {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"inBundle":true,"resolved":"git+https://example.invalid/o/r.git"}}}`, "not an https tarball"},
 		"bundled orphan":   {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/x/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, "not an https tarball"},
 		"bundled nested":   {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/dep":` + good + `,"node_modules/dep/node_modules/inner":{"version":"1.0.0","inBundle":true}}}`, ""},
 	}
