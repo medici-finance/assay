@@ -1,0 +1,35 @@
+{
+  "source": {
+    "kind": "SYNTHETIC FIXTURE: hand-written, not captured from any AHP implementation; not executed interoperability",
+    "spec": "Agent Host Protocol specification 1.1.0, tag spec/v1.1.0, commit a501ea480fde1adc2675243039cb6195085f4b96 (MIT)",
+    "actionNames": "chat/* type strings and session/inputNeededSet are names the 1.1.0 channel pages document; envelopes are reduced to the members this experiment reads",
+    "syntheticLabels": "session/ready and terminal/data are SYNTHETIC labels (session becoming ready; terminal channel content reduced to raw text), not quoted specification names",
+    "inputNeededKey": "session/inputNeededSet is keyed here by the tool call id; the specification's key shape is not modelled",
+    "toolCallEnd": "the chat channel page names no action that completes a tool call, so call-6 is left running rather than completed by an invented action",
+    "telemetry": "telemetry batches carry no serverSeq and are not replayed on reconnect"
+  },
+  "desk": "cell-a/worker",
+  "session": "ahp-session:/7f2c1a9e-0000-4000-8000-00000000c0de",
+  "chat": "ahp-chat:/7f2c1a9e-0000-4000-8000-00000000c0de/main",
+  "terminal": "ahp-terminal:/term-1",
+  "hostVersions": ["1.1.0", "1.0.0"],
+  "replayHint": "replay buffer size is not stated by the specification; tests choose it",
+  "actions": [
+    {"serverSeq": 1, "channel": "session", "type": "session/ready"},
+    {"serverSeq": 2, "channel": "chat", "type": "chat/turnStarted", "turnId": "turn-1"},
+    {"serverSeq": 3, "channel": "terminal", "type": "terminal/data", "data": "$ go test ./pkg\n"},
+    {"serverSeq": 4, "channel": "chat", "type": "chat/toolCallStart", "turnId": "turn-1", "toolCallId": "call-6", "toolName": "shell"},
+    {"serverSeq": 5, "channel": "chat", "type": "chat/toolCallReady", "turnId": "turn-1", "toolCallId": "call-6"},
+    {"serverSeq": 6, "channel": "chat", "type": "chat/toolCallConfirmed", "turnId": "turn-1", "toolCallId": "call-6", "approved": true},
+    {"serverSeq": 7, "channel": "terminal", "type": "terminal/data", "data": "ok  \tpkg\t0.21s\n"},
+    {"serverSeq": 8, "channel": "chat", "type": "chat/toolCallStart", "turnId": "turn-1", "toolCallId": "call-7", "toolName": "write_file"},
+    {"serverSeq": 9, "channel": "chat", "type": "chat/toolCallReady", "turnId": "turn-1", "toolCallId": "call-7"},
+    {"serverSeq": 10, "channel": "session", "type": "session/inputNeededSet", "toolCallId": "call-7"},
+    {"serverSeq": 11, "channel": "terminal", "type": "terminal/data", "data": "waiting\n"},
+    {"serverSeq": 12, "channel": "chat", "type": "chat/delta", "turnId": "turn-1"}
+  ],
+  "telemetry": [
+    {"after": 6, "name": "tokens"},
+    {"after": 10, "name": "tokens"}
+  ]
+}

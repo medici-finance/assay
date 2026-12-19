@@ -1902,5 +1902,75 @@
     "file": "process/run.go",
     "old": "\treturn t.s.Started(p.Pid)",
     "new": "\treturn nil"
+  },
+  {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: a snapshot is reported as history, hiding the unobserved range",
+    "file": "experiments/ahp/viewer.go",
+    "old": "if s.FromSeq > after {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: a duplicate action is applied again instead of ignored",
+    "file": "experiments/ahp/viewer.go",
+    "old": "if a.Seq <= v.LastSeen {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: the answer gate trusts URI and call id, not the desk incarnation",
+    "file": "experiments/ahp/binding.go",
+    "old": "if a.Incarnation != h.Incarnation {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: revocation does not stop disclosure to the client",
+    "file": "experiments/ahp/host.go",
+    "old": "if h.revoked[client] {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: the viewer merges a replacement desk's actions into the old state",
+    "file": "experiments/ahp/viewer.go",
+    "old": "if r.Incarnation != v.Incarnation {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: the judge accepts a false complete-history claim",
+    "file": "experiments/ahp/fallback.go",
+    "old": "if o.Complete && !t.ObservedAll {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: the judge accepts an observation from a previous incarnation",
+    "file": "experiments/ahp/fallback.go",
+    "old": "if o.URI != t.URI || o.Incarnation != t.Incarnation {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: a desk with no PTY or exec backend is shown a terminal",
+    "file": "experiments/ahp/fallback.go",
+    "old": "case in.TerminalCap == CapHostPTY || in.TerminalCap == CapDockerExec:",
+    "new": "case true:"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: an unsupported AHP host removes authorized terminal access",
+    "file": "experiments/ahp/fallback.go",
+    "old": "p.Reason += fmt.Sprintf(\"conversation: %v\", err)",
+    "new": "p.Terminal, p.Reason = \"absent\", p.Reason+fmt.Sprintf(\"conversation: %v\", err)"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: a write whose outcome is unknown is retried",
+    "file": "experiments/ahp/fallback.go",
+    "old": "return AfterAHPWrite(send())",
+    "new": "o := send()\n\tif o == Unknown {\n\t\to = send()\n\t}\n\treturn AfterAHPWrite(o)"
   }
 ]

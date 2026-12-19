@@ -1,0 +1,33 @@
+{
+  "note": "Hand-written expected observations for session.json, derived by reading the fixture, not by running the code.",
+  "pendingCall": "call-7",
+  "scenarios": {
+    "live-from-start": {
+      "seq": 12, "pending": ["call-7"], "inputNeeded": ["call-7"], "complete": true, "gaps": [], "dups": 0,
+      "calls": {"call-6": "running", "call-7": "pending-confirmation"}
+    },
+    "late-attach": {
+      "seq": 12, "pending": ["call-7"], "inputNeeded": ["call-7"], "complete": false, "gaps": [{"from": 1, "to": 5}], "dups": 0,
+      "calls": {"call-6": "running", "call-7": "pending-confirmation"}
+    },
+    "duplicate": {
+      "seq": 12, "pending": ["call-7"], "inputNeeded": ["call-7"], "complete": true, "gaps": [], "dups": 1,
+      "calls": {"call-6": "running", "call-7": "pending-confirmation"}
+    },
+    "replay-within-buffer": {
+      "seq": 12, "pending": ["call-7"], "inputNeeded": ["call-7"], "complete": true, "gaps": [], "dups": 0,
+      "calls": {"call-6": "running", "call-7": "pending-confirmation"}
+    },
+    "replay-exhausted": {
+      "seq": 12, "pending": ["call-7"], "inputNeeded": ["call-7"], "complete": false, "gaps": [{"from": 4, "to": 12}], "dups": 0,
+      "calls": {"call-6": "running", "call-7": "pending-confirmation"}
+    }
+  },
+  "terminal": {
+    "ringBytes": 32,
+    "totalBytes": 39,
+    "windowStart": 16,
+    "fromCursor16": {"resyncs": 0, "bytes": 23},
+    "fromCursor0": {"resyncs": 1, "bytes": 23}
+  }
+}
