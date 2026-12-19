@@ -1324,9 +1324,9 @@ Rows 1-9 and 11-15: pass exit=0 in the bracket. Row 12 matched its version-4 Exp
 
 Row 10 (class `check`): could-not-run exit=127. The exit comes from the row's own `${SIBLING_PR:?…}` guard, because the admitted row environment does not carry `SIBLING_PR` (medici-finance/assay#7582, open). The row also needs a live forge read. The network-off lane cannot make one, the pinned image has no `gh`, and admitted rows have no forge credential path (medici-finance/assay#4700, open). This is an environment hold, not an implementation defect.
 
-Fail-first: none ran. All four risk answers are no, so no row needed a base run. Base is unproven for every row.
+Fail-first: owed for row 10 and not run. All four risk answers are no, but statusgen's risk-bearing selector (`riskBearingRowRe` over Command and Expect) still matches row 10, through "live" in its Expect, as the 2026-11-24 and 2026-12-01 blocks also found. This pass did not run `--rows 10 --fail-first`. Row 10 could not run at head, so its fail-first witness stays owed with row 10's environment hold. No other row is risk-bearing. Base is unproven for every row.
 
-Credit: `statusgen verifyrun --bracket-digest --credit --source 6c9b2bdfe7d7c407aa79d017c1284f3ea9eb0bbe` on the standalone witness printed `credit=could-not-check: --credit needs a --witness file inside a git work tree`. The one attempt is therefore uncredited (credit-unchecked).
+Credit: `statusgen verifyrun --bracket-digest --credit --source 6c9b2bdfe7d7c407aa79d017c1284f3ea9eb0bbe` on the standalone witness printed `credit=could-not-check: --credit needs a --witness file inside a git work tree`. The one attempt is therefore uncredited (credit-unchecked). After the block was committed, the same command run with `--witness <brief>` at the Evidence PR head printed `verdict=match span-lines=tree-digest:1,container-image:1,attestation:1 credit=credited` for this block's bracket.
 
 Supplemental host check (no acceptance credit): all 1048 record files under docs/streams/verify-outcomes/ reproduce the 12-hex digest in their names (0 mismatches). The legacy log docs/streams/verify-outcomes.jsonl and its `merge=union` line (.gitattributes:28) are still present. That is expected while the conditional retirement step is outstanding (medici-finance/assay#1802).
 
