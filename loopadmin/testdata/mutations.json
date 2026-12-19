@@ -1902,5 +1902,26 @@
     "file": "process/run.go",
     "old": "\treturn t.s.Started(p.Pid)",
     "new": "\treturn nil"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06: drop the invocation identity from the mapped task",
+    "file": "adapters/axcompat/task.go",
+    "old": "\t\t{EnvInvocation, id.Invocation.ID},\n",
+    "new": ""
+  },
+  {
+    "test": "TestAXCompatibilityResumeAndTrustGaps",
+    "why": "agent-execution/06: classify task-visible credentials as a qualified custody boundary",
+    "file": "adapters/axcompat/evidence.go",
+    "old": "case BoundaryNone, BoundaryBrokered:",
+    "new": "case BoundaryNone, BoundaryBrokered, BoundaryTaskVisible:"
+  },
+  {
+    "test": "TestAXCompatibilityEvidenceBindings",
+    "why": "agent-execution/06: ignore a source hash mismatch while keeping a positive classification",
+    "file": "adapters/axcompat/evidence.go",
+    "old": "if digest(b) != x.ExcerptSHA256 {",
+    "new": "if false && digest(b) != x.ExcerptSHA256 {"
   }
 ]

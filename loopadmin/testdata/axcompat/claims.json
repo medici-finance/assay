@@ -1,0 +1,149 @@
+{
+  "claims": [
+    {
+      "id": "control-api-access",
+      "statement": "Only an authenticated, authorized caller can create, suspend, resume or delete a task through the control API.",
+      "state": "checked-failed",
+      "evidence": [
+        {"excerpt": "security-trust-boundary", "quote": "The `ax-server` API has no authentication or authorization. Anyone who can reach it can read, create, suspend, resume and delete any Task, Workspace or Model."},
+        {"excerpt": "security-trust-boundary", "quote": "They are not a tenant isolation boundary."}
+      ]
+    },
+    {
+      "id": "debug-execution",
+      "statement": "Arbitrary command execution and file access inside a sandbox are reachable only through a separately authorized path.",
+      "state": "checked-failed",
+      "evidence": [
+        {"excerpt": "security-trust-boundary", "quote": "Setting `spec.debug: true` turns on the guest services, which allow arbitrary command execution and file access inside the sandbox. Whoever can create a Task can set it."},
+        {"excerpt": "proto-task", "quote": "bool debug = 6;"}
+      ]
+    },
+    {
+      "id": "credential-custody",
+      "statement": "Model-provider credentials stay outside the task: the task cannot read them.",
+      "state": "checked-failed",
+      "boundary": "task-visible",
+      "evidence": [
+        {"excerpt": "security-trust-boundary", "quote": "Creating a Task injects the Gemini API key"},
+        {"excerpt": "security-trust-boundary", "quote": "into the sandbox environment, so anyone who can create a Task can read it."},
+        {"excerpt": "reconciler-template", "quote": "extraEnv[geminiSecretKey] = geminiKey"}
+      ]
+    },
+    {
+      "id": "network-enforcement",
+      "statement": "A task's network egress is restricted by a policy the control plane enforces per task.",
+      "state": "checked-failed",
+      "evidence": [
+        {"excerpt": "proto-task", "quote": "message TaskSpec {\n  string image = 1;\n  repeated string command = 2;\n  repeated EnvVar env = 3;\n  ResourcesSpec resources = 4;"},
+        {"excerpt": "proto-task", "quote": "repeated WorkspaceRef workspaces = 5;"},
+        {"excerpt": "roadmap-least-privilege", "quote": "enforcing minimal runtime permissions, network egress, and capabilities on the task actor"}
+      ]
+    },
+    {
+      "id": "cancellation",
+      "statement": "A cancel is confirmed: the control plane observes that the command and its descendants stopped.",
+      "state": "checked-failed",
+      "evidence": [
+        {"excerpt": "runner-contract", "quote": "The control plane does not currently read the command's exit status back from the container."},
+        {"excerpt": "runner-contract", "quote": "Forward it to the command's process group, wait a bounded grace period, then `SIGKILL` whatever is left."},
+        {"excerpt": "runner-stop", "quote": "_ = syscall.Kill(-pid, syscall.SIGKILL)"}
+      ]
+    },
+    {
+      "id": "duplicate-launch",
+      "statement": "Two creates of one invocation can never run two sandboxes.",
+      "state": "could-not-check",
+      "evidence": [
+        {"excerpt": "server-create-task", "quote": "unlock, err := s.locker.Lock(ctx, \"task\", atespace, taskName)"},
+        {"excerpt": "server-create-task", "quote": "already exists and is immutable"},
+        {"excerpt": "design-api", "quote": "tasks are immutable once created"}
+      ]
+    },
+    {
+      "id": "invocation-mapping",
+      "statement": "An invocation maps to one stable task name and an immutable spec that carries its identity.",
+      "state": "checked-clean",
+      "evidence": [
+        {"excerpt": "proto-task", "quote": "message ObjectMeta {\n  string name = 1;\n  string atespace = 2;\n  google.protobuf.Timestamp create_time = 3;\n}"},
+        {"excerpt": "types-name", "quote": "const MaxNameLength = 63"},
+        {"excerpt": "server-create-task", "quote": "!proto.Equal(existing.GetSpec(), task.GetSpec())"},
+        {"excerpt": "reconciler-identity", "quote": "The actor is always named after the task"}
+      ]
+    },
+    {
+      "id": "partial-creation",
+      "statement": "A create is recorded under its name before provisioning, and a transient provisioning failure leaves it Pending and retryable with the same spec.",
+      "state": "checked-clean",
+      "evidence": [
+        {"excerpt": "server-create-task", "quote": "task.Status.Phase = \"Suspended\""},
+        {"excerpt": "server-create-task", "quote": "if err := s.store.SaveTask(ctx, task); err != nil {"},
+        {"excerpt": "server-create-task", "quote": "task.Status.Phase = \"Pending\""},
+        {"excerpt": "server-create-task", "quote": "existing.GetStatus().GetPhase() != \"Pending\""}
+      ]
+    },
+    {
+      "id": "lost-acknowledgment",
+      "statement": "A retry after a lost acknowledgment of a successful create is answered unambiguously.",
+      "state": "checked-failed",
+      "evidence": [
+        {"excerpt": "server-create-task", "quote": "existing.GetStatus().GetPhase() != \"Pending\" || !proto.Equal(existing.GetSpec(), task.GetSpec())"},
+        {"excerpt": "server-create-task", "quote": "codes.FailedPrecondition, \"task %s/%s already exists and is immutable\""}
+      ]
+    },
+    {
+      "id": "preparation",
+      "statement": "Workspace readiness is established outside the sandbox, so an externally validated preparation can stand for it.",
+      "state": "checked-failed",
+      "evidence": [
+        {"excerpt": "runner-contract", "quote": "Return `503` until the workspace is prepared, then `200`. AX polls this to set the task's `WorkspaceReady` condition"},
+        {"excerpt": "security-trust-boundary", "quote": "Don't rely on values reported from inside the sandbox for security decisions."},
+        {"excerpt": "runner-contract", "quote": "**Prepare each workspace once.**"}
+      ]
+    },
+    {
+      "id": "process-completion",
+      "statement": "The control plane observes the task command's actual completion and outcome.",
+      "state": "checked-failed",
+      "evidence": [
+        {"excerpt": "runner-contract", "quote": "The control plane does not currently read the command's exit status back from the container."},
+        {"excerpt": "reconciler-ready", "quote": "\"TaskRunning\", \"Task is running and its workspace is ready\""},
+        {"excerpt": "concepts-lifecycle", "quote": "`Ready` | The task is running and `WorkspaceReady` is True."},
+        {"excerpt": "server-watch-terminal", "quote": "task.Status.Phase == \"Completed\""}
+      ]
+    },
+    {
+      "id": "preservation-files",
+      "statement": "Files on the /workspace volume survive suspend and resume.",
+      "state": "checked-clean",
+      "evidence": [
+        {"excerpt": "runner-contract", "quote": "The `/workspace` volume is what survives suspend and resume."},
+        {"excerpt": "runner-contract", "quote": "so the runner will see the same files but a new process tree."}
+      ]
+    },
+    {
+      "id": "preservation-process",
+      "statement": "The process tree and its memory survive suspend and resume.",
+      "state": "checked-failed",
+      "evidence": [
+        {"excerpt": "runner-contract", "quote": "restores it into a fresh container when the task is resumed, so the runner will see the same files but a new process tree."},
+        {"excerpt": "runner-contract", "quote": "Resume restarts the container"}
+      ]
+    },
+    {
+      "id": "preservation-conversation",
+      "statement": "The harness conversation survives suspend and resume.",
+      "state": "could-not-check",
+      "evidence": [
+        {"excerpt": "runner-contract", "quote": "Flush anything the agent needs to survive a resume before you exit."}
+      ]
+    },
+    {
+      "id": "template-fallback",
+      "statement": "A task runs only on the backend template it asked for; a template it could not get refuses instead of falling back.",
+      "state": "checked-failed",
+      "evidence": [
+        {"excerpt": "reconciler-template", "quote": "could not create custom ActorTemplate, falling back to default template"}
+      ]
+    }
+  ]
+}
