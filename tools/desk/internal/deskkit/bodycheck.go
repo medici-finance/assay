@@ -198,6 +198,20 @@ const (
 	// already-exempt value (`TEST=`, `PGDATA=`, `HEAD=`). Env-var name parts are short
 	// words; a longer ALL-CAPS stretch is opaque material in its own right.
 	maxCapsAssignKey = 16
+	// maxLowerIdentValue bounds the all-lowercase value isLowerIdentAssign admits behind a
+	// word-shaped key (#9406). Recorded field values are one or two short words; a longer
+	// letters-only stretch is opaque material in its own right.
+	maxLowerIdentValue = 24
+	// maxLowerIdentReadBack bounds how far isLowerIdentAssign reads back through the token
+	// in front of a run to check the whole key for a credential stem (#9406). A recorded
+	// field's prefix is a flag dash, a quote or a short glued list; 256 bytes is room for
+	// five maxWordSegment words with their joiners. Past it the run refuses (fail closed),
+	// and the bound keeps each run's read-back, and so the scan, linear in the input.
+	maxLowerIdentReadBack = 256
+	// lowerIdentLead is the closed set of bytes that may stand before a run
+	// isLowerIdentAssign admits; lowerIdentEnd the closed set that may end its value.
+	lowerIdentLead = " \t\n\r`'\"([{,;-"
+	lowerIdentEnd  = " \t\n\r`'\")]},;:"
 	// minAcronym / maxAcronym bound the ALL-CAPS run that wordDecomposition will accept as
 	// ONE word unit (see shortAcronymUnit). A 1-letter "acronym" is a lone capital — the
 	// shape a truncated token ends on — and carries no acronym meaning; a 5+ letter ALL-CAPS
@@ -1775,6 +1789,118 @@ func isCapsKeyAssign(raw string, start int, run string) bool {
 		}
 	}
 	return true
+}
+
+// isLowerIdentAssign reports whether the run raw[start:end] is a word-shaped key followed by
+// `=` and a lowercase Go identifier, optionally then one `.Ident` (#9406), such as the
+// recorded field `queueContractVersion=verifyqueue`. looksLikeWords strips the key for
+// isAssignmentLike, but a lowercase value with no CamelCase or `-`/`_` split is not
+// identifier-like on its own, so the 32-char run refused. The driver's ruling (option A on
+// medici-finance/assay#1642) admits exactly this shape and nothing beyond it:
+//
+//  1. The key passes looksLikeWords, and the whole token carries no credentialStems entry,
+//     so `databasePassword=<letters>` keeps refusing. The token is read back from raw to
+//     the start of the text or whitespace by lowerIdentFullKey, and only its letters and
+//     digits are checked, so a stem anywhere earlier in the token counts too, whatever
+//     bytes split it. A prefix past maxLowerIdentReadBack bytes refuses.
+//  2. The value is 1 to maxLowerIdentValue bytes, every one a-z: no digit, no capital.
+//  3. The run stands alone: it starts the text or follows one of lowerIdentLead, so a key
+//     glued behind `_` or `.` refuses. A leading `+` is stripped only at a line start (a
+//     diff marker).
+//  4. The value ends the token: the next byte is a lowerIdentEnd boundary, or `.` plus one
+//     identifier that then ends the token. A second `.Ident`, or a `-`, `_`, `/` or `\`
+//     after the value, refuses.
+func isLowerIdentAssign(raw string, start, end int) bool {
+	if raw[start] == '+' && (start == 0 || raw[start-1] == '\n') {
+		start++
+	} else if start > 0 && !strings.ContainsRune(lowerIdentLead, rune(raw[start-1])) {
+		return false
+	}
+	run := raw[start:end]
+	eq := strings.IndexByte(run, '=')
+	if eq <= 0 {
+		return false
+	}
+	key, val := run[:eq], run[eq+1:]
+	full, ok := lowerIdentFullKey(raw, start, key)
+	if !ok || !looksLikeWords(key) || hasCredentialStem(full) {
+		return false
+	}
+	if len(val) == 0 || len(val) > maxLowerIdentValue {
+		return false
+	}
+	for i := 0; i < len(val); i++ {
+		if val[i] < 'a' || val[i] > 'z' {
+			return false
+		}
+	}
+	if end+1 < len(raw) && raw[end] == '.' && isIdentStart(raw[end+1]) {
+		j := end + 1
+		for j < len(raw) && isIdentByte(raw[j]) {
+			j++
+		}
+		return lowerIdentEnds(raw, j)
+	}
+	return lowerIdentEnds(raw, end)
+}
+
+// lowerIdentFullKey returns the whole token whose run-visible tail is key, reading back from
+// start in raw to the start of the text or to whitespace: `--client-name=` reaches the loop
+// as `name=` and is read back as `--client-name`, and any other byte inside the token is
+// read across the same way. Only the ASCII letters and digits are kept, so a word split by
+// any other byte is checked whole (`--client.na-me=` is checked as `clientname`).
+//
+// The read-back stops after maxLowerIdentReadBack bytes and then reports ok=false, so the
+// caller refuses the run: a token prefix that long is not a recorded field, and the bound
+// keeps the scan linear on a long line with no whitespace.
+func lowerIdentFullKey(raw string, start int, key string) (full string, ok bool) {
+	i := start
+	for i > 0 && !isLowerIdentSpace(raw[i-1]) {
+		if start-i >= maxLowerIdentReadBack {
+			return "", false
+		}
+		i--
+	}
+	return alnumOnly(raw[i:start] + key), true
+}
+
+// isLowerIdentSpace reports whether c ends a token for lowerIdentFullKey.
+func isLowerIdentSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// alnumOnly returns s with every byte other than an ASCII letter or digit dropped.
+func alnumOnly(s string) string {
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			b = append(b, c)
+		}
+	}
+	return string(b)
+}
+
+// lowerIdentEnds reports whether the token ends at raw[i]: the text ends, a lowerIdentEnd
+// byte follows, or a `.` follows that itself ends the text or meets whitespace or a closer.
+func lowerIdentEnds(raw string, i int) bool {
+	if i >= len(raw) {
+		return true
+	}
+	if strings.ContainsRune(lowerIdentEnd, rune(raw[i])) {
+		return true
+	}
+	if raw[i] != '.' {
+		return false
+	}
+	return i+1 == len(raw) || strings.ContainsRune(lowerIdentEnd, rune(raw[i+1]))
+}
+
+func isIdentStart(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isIdentByte(c byte) bool {
+	return isIdentStart(c) || (c >= '0' && c <= '9')
 }
 
 // envNameAt returns the full environment-variable name whose run-visible tail is key,

@@ -48,6 +48,8 @@ func benignAdmitCases() map[string]string {
 		"digest-key-sha":        "ARG BASE_DIGEST_HEX=" + benignRand("digest-key-sha", benignLowerHex, 64),
 		"arch-pin-arg":          "ARG GH_SHA256_AMD64=" + benignRand("arch-pin-arg", benignLowerHex, 64) + "\n",
 		"caps-key-test-name":    "make test TEST=TestBenignEntries" + "AreBoundedByRefusals",
+		"lower-ident-field":     "the record carries queueContractVersion=verifyqueue here",
+		"lower-ident-dotted":    "it reads queueContractVersion=verifyqueue.Contract here",
 		"pgp-recipient":         "creation_rules:\n  - pgp: " + benignRand("pgp-recipient", benignUpperHex, 40) + "\n",
 		"cnpg-wait-line":        "\tk -n \"$NS\" wait --" + cnpgWaitFlag + cnpgWaitCond + " \"clusters.postgresql.cnpg.io/$CLUSTER\" --timeout=300s",
 	}
@@ -71,6 +73,8 @@ func benignBoundCases() map[string]string {
 		"credential-key-ident": "DB_PA" + "SS=TestBenignEntries" + "AreBoundedByRefusals",
 		"arch-pin-trailing":    "ARG GH_SHA256_AMD64=" + benignRand("arch-pin-trailing", benignLowerHex, 64) + " x",
 		"arch-pin-hex-63":      "ARG GH_SHA256_AMD64=" + benignRand("arch-pin-hex-63", benignLowerHex, 63),
+		"lower-ident-base62":   "queueContractVersion=" + benignRand("lower-ident-base62", benignBase62, 11),
+		"lower-ident-two-dots": "queueContractVersion=verifyqueue" + ".Contract.Version",
 		"upper-hex-unnamed":    "value " + benignRand("upper-hex-unnamed", benignUpperHex, 40),
 		"cnpg-other-condition": "wait --" + cnpgWaitFlag + benignRand("cnpg-other-condition", benignBase62, 24),
 		"cnpg-glued-token":     "wait --" + cnpgWaitFlag + cnpgWaitCond + "-" + benignRand("cnpg-glued-token", benignBase62, 8),

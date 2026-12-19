@@ -386,3 +386,34 @@ func TestNpmStagingRefusesEscapingLinks(t *testing.T) {
 		})
 	}
 }
+
+// TestNpmCacheCaseVariant: on a case-insensitive file system a cache named
+// through another letter case of the home is still inside the home, whichever
+// spelling the root is given in, and its placement is refused.
+// regression: #9187
+func TestNpmCacheCaseVariant(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "Home")
+	if err := os.MkdirAll(filepath.Join(root, "cache"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	a, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.Stat(filepath.Join(dir, "HOME")); err != nil || !os.SameFile(a, b) {
+		t.Skip("case-sensitive file system: no second spelling of the home")
+	}
+	for _, r := range []string{"Home", "HOME"} {
+		_, home, err := verifierHome(filepath.Join(dir, r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []string{"Home", "HOME"} {
+			cache := filepath.Join(dir, c, "cache")
+			if p := npmCacheProblem(home, cache); !strings.Contains(p, "sits inside the home") {
+				t.Fatalf("root %s cache %s: want refusal as inside the home, got %q", r, cache, p)
+			}
+		}
+	}
+}
