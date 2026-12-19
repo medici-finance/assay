@@ -671,10 +671,16 @@ The body MUST contain a `## Verify` section with an executable table:
   and MUST NOT repeat. A bare `host` cell carries no names. A conforming linter
   MUST refuse each violation. An executor passes a declared input only to the
   declaring row and only under an operator-named input root that is not the
-  filesystem root, neither is nor contains a home directory, and holds no byte
-  its map encoding would rewrite; each value MUST resolve, symbolic links
-  followed, to a directory inside that root, and the executor passes the resolved
-  path; the check binds when the row is admitted, not when it reads the path.
+  filesystem root, neither is nor contains a home directory (by spelling,
+  counting each home's spelling through a firmlinked data volume where the
+  platform has one, and by file identity with each home and its ancestors), and
+  holds no byte its map encoding would rewrite; each value MUST resolve, symbolic
+  links followed, to a directory inside that root that neither is nor has,
+  between it and the root, a directory that is, by file identity, a home or one
+  of its ancestors, and the executor passes the resolved path; a path the check
+  cannot read is refused; the check binds when the row is admitted, not when it
+  reads the path. A home a root or value holds below it only through another
+  mount (a bind mount) is outside the check and the operator's to rule out.
   Evidence names the root only as `<input-root>`. Every refusal is
   could-not-run, never pass or fail.
 - A row MAY hold the brief to a rule of the decisions register (`registers-v1.md` §7.3)

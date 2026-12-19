@@ -82,8 +82,8 @@
     {
       "name": "drop SameFile check",
       "file": "verifieradmission.go",
-      "old": "\t\t\tif rowInputSameFile(resolved, a) {\n",
-      "new": "\t\t\tif false && rowInputSameFile(resolved, a) {\n"
+      "old": "\t\t\tif same {\n\t\t\t\treturn refuse(",
+      "new": "\t\t\tif false && same {\n\t\t\t\treturn refuse("
     },
     {
       "name": "lint skips host declarations",
@@ -100,8 +100,8 @@
     {
       "name": "drop value identity walk",
       "file": "verifieradmission.go",
-      "old": "\tif rowInputHomeIdentity(resolved, root) {\n",
-      "new": "\tif false && rowInputHomeIdentity(resolved, root) {\n"
+      "old": "\tif why := rowInputHomeIdentity(resolved, root); why != \"\" {\n",
+      "new": "\tif why := rowInputHomeIdentity(resolved, root); false && why != \"\" {\n"
     },
     {
       "name": "identity walk skips home ancestors",
@@ -150,6 +150,30 @@
       "file": "verifyrun.go",
       "old": "\tif attestation == \"\" && *inputRoot != \"\" {\n",
       "new": "\tif false && attestation == \"\" && *inputRoot != \"\" {\n"
+    },
+    {
+      "name": "no data-volume home spelling",
+      "file": "verifieradmission.go",
+      "old": "\tif rowInputDataVolume == \"\" {\n\t\treturn forms\n",
+      "new": "\tif true {\n\t\treturn forms\n"
+    },
+    {
+      "name": "value walk skips the root",
+      "file": "verifieradmission.go",
+      "old": "\tfor a := p; ; a = filepath.Dir(a) {\n",
+      "new": "\tfor a := p; a != root.resolved; a = filepath.Dir(a) {\n"
+    },
+    {
+      "name": "value walk admits on a stat error",
+      "file": "verifieradmission.go",
+      "old": "\t\t\t\tif err != nil {\n\t\t\t\t\treturn \"its value",
+      "new": "\t\t\t\tif false && err != nil {\n\t\t\t\t\treturn \"its value"
+    },
+    {
+      "name": "root check admits on a stat error",
+      "file": "verifieradmission.go",
+      "old": "\t\t\tif err != nil {\n\t\t\t\treturn refuse(\"the input root could not be read",
+      "new": "\t\t\tif false && err != nil {\n\t\t\t\treturn refuse(\"the input root could not be read"
     }
   ]
 }

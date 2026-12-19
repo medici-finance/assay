@@ -1088,19 +1088,28 @@ passing run — which is why they are lint rules and not review vigilance.
     admitted run already passes through another channel. An admitted run passes a
     declared input only to the declaring row, and only when the operator named
     `verifyrun --input-root <dir>`: the root is refused when it is the filesystem
-    root, is or contains a home directory (`HOME` and the account's user-database
-    home, by spelling and by file identity), or holds a byte the map encoder does
-    not reproduce; each value must resolve, symbolic links followed, to a
-    directory inside the root, holding no `|`, that is not (nor has, between it
-    and the root, a directory that is), by file identity, a home directory or
-    one of its ancestors. The value passed is the resolved path; the row's
-    origin line and every output read the root as `<input-root>`. Two limits are
-    left to the operator: a root inside a home directory (one below a home, not
-    the home or above it) is accepted, so choosing a root that holds nothing
-    sensitive is the operator's act; and a value is resolved when the row is
-    admitted and passed as a path, so a directory under the root that changes
-    between admission and the row's run (an earlier row, another writer) is
-    not re-checked. Every refusal,
+    root, is or contains a home directory, or holds a byte the map encoder does
+    not reproduce. The homes are `HOME` and the account's user-database home,
+    each as given and resolved and, on darwin, also spelled through the data
+    volume (`/System/Volumes/Data`), whose firmlinks give every home that second
+    spelling; the root is compared with them by spelling, and by file identity
+    with each of them and each of their ancestors, and a root that cannot be
+    read for that comparison is refused. Each value must resolve, symbolic links
+    followed, to a directory inside the root, holding no `|`, that is not (nor
+    has, between it and the root, the root included, a directory that is), by
+    file identity, a home directory or one of its ancestors; a directory on that
+    walk that cannot be read refuses the value. The value passed is the
+    resolved path; the row's origin line and every output read the root as
+    `<input-root>`. Three limits are left to the operator: a root inside a home
+    directory (one below a home, not the home or above it) is accepted, so
+    choosing a root that holds nothing sensitive is the operator's act; the
+    check compares the root, each value and the directories between them, not
+    everything below them, so a home that a root or value holds below it only
+    through another mount (a bind mount, a firmlink other than the darwin data
+    volume's) is not found, and ruling such a mount out is the operator's act;
+    and a value is resolved when the row is admitted and passed as a path, so a
+    directory under the root that changes between admission and the row's run
+    (an earlier row, another writer) is not re-checked. Every refusal,
     and a value the run lacks, is could-not-run; a user-database lookup that fails
     is could-not-check. The container-netns lane passes no path input, so a
     declaring row is could-not-run there. `statusgen --lint` hard-errors on a host

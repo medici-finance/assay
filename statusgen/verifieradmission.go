@@ -900,17 +900,52 @@ var rowInputDBHome = rowInputDBHomeLookup
 
 // rowInputSameFile reports whether two paths name one file (os.SameFile), so
 // a directory with two spellings (a case-insensitive volume, a bind mount)
-// still reads as one. A test replaces it.
-var rowInputSameFile = func(a, b string) bool {
+// still reads as one. a is a path the check has just resolved (the root, a
+// value, a directory between them), so a stat error on it is returned and
+// the caller refuses; b is a home form or one of its ancestors, which need
+// not exist, so a stat error on it reads as not the same file. A test
+// replaces it.
+var rowInputSameFile = func(a, b string) (bool, error) {
 	fa, err := os.Stat(a)
 	if err != nil {
-		return false
+		return false, err
 	}
 	fb, err := os.Stat(b)
 	if err != nil {
-		return false
+		return false, nil
 	}
-	return os.SameFile(fa, fb)
+	return os.SameFile(fa, fb), nil
+}
+
+// rowInputDataVolume is darwin's data volume. The system volume firmlinks
+// /Users (and the other writable directories) to the same directories below
+// it, so every home has a second spelling there, which rowInputHomeForms
+// adds. It is "" on every other platform. A test replaces it.
+var rowInputDataVolume = func() string {
+	if runtime.GOOS == "darwin" {
+		return "/System/Volumes/Data"
+	}
+	return ""
+}()
+
+// rowInputHomeForms is a home's forms (rowInputPathForms) and, where there
+// is a data volume, each form's spelling through it: the form below the data
+// volume, or the form with the data volume taken off when it is already
+// spelled through it.
+func rowInputHomeForms(p string) []string {
+	forms := rowInputPathForms(p)
+	if rowInputDataVolume == "" {
+		return forms
+	}
+	out := slices.Clone(forms)
+	for _, f := range forms {
+		if rest, ok := strings.CutPrefix(f, rowInputDataVolume+"/"); ok {
+			out = append(out, "/"+rest)
+		} else {
+			out = append(out, filepath.Join(rowInputDataVolume, f))
+		}
+	}
+	return out
 }
 
 // rowInputDBHomeLookup is the user-database lookup by uid. On Linux it runs
@@ -1075,8 +1110,10 @@ func rowInputPathForms(p string) []string {
 // root that does not exist or is not a directory, either form of which is
 // the filesystem root, does not survive the map encoder, or equals or
 // contains a home directory (HOME when set and the user-database home, each
-// in both forms, by spelling, and the resolved root against each home form
-// and each of its ancestors by file identity). A user-database home that
+// in both forms and, on darwin, also spelled through the data volume
+// (rowInputHomeForms), by spelling, and the resolved root against each home
+// form and each of its ancestors by file identity, refusing a root that
+// cannot be read to compare). A user-database home that
 // cannot be determined refuses the root as could-not-check: the check never
 // falls back to HOME alone. No refusal names the root.
 func admittedInputRoot(flag string) rowInputRoot {
@@ -1105,14 +1142,14 @@ func admittedInputRoot(flag string) rowInputRoot {
 	}
 	var homes []string
 	if h := os.Getenv("HOME"); h != "" {
-		homes = append(homes, rowInputPathForms(h)...)
+		homes = append(homes, rowInputHomeForms(h)...)
 	}
 	db, err := rowInputDBHome()
 	if err != nil {
 		return rowInputRoot{couldNotCheck: true,
 			refusal: "the account's user-database home could not be determined, so the input root cannot be checked against it: " + err.Error()}
 	}
-	homes = append(homes, rowInputPathForms(db)...)
+	homes = append(homes, rowInputHomeForms(db)...)
 	for _, f := range forms {
 		for _, h := range homes {
 			if _, inside := relWithin(f, h); inside {
@@ -1122,7 +1159,11 @@ func admittedInputRoot(flag string) rowInputRoot {
 	}
 	for _, h := range homes {
 		for a := h; ; a = filepath.Dir(a) {
-			if rowInputSameFile(resolved, a) {
+			same, err := rowInputSameFile(resolved, a)
+			if err != nil {
+				return refuse("the input root could not be read to compare it with a home directory")
+			}
+			if same {
 				return refuse("the input root is the same directory as a home directory or one of its ancestors")
 			}
 			if filepath.Dir(a) == a {
@@ -1133,35 +1174,41 @@ func admittedInputRoot(flag string) rowInputRoot {
 	return rowInputRoot{given: given, resolved: resolved, homes: homes}
 }
 
-// rowInputHomeIdentity reports whether the resolved value p, or a directory
-// between it and the resolved root, is the same file as a home form or one
-// of its ancestors: a home reached below the root by another spelling (a
-// firmlinked data volume, a bind mount) that relWithin sees as unrelated.
-// The root itself was compared by admittedInputRoot.
-func rowInputHomeIdentity(p string, root rowInputRoot) bool {
-	for a := p; a != root.resolved; a = filepath.Dir(a) {
+// rowInputHomeIdentity returns why the resolved value p is refused when p,
+// or a directory between it and the resolved root, the root included, is the
+// same file as a home form or one of its ancestors (a home reached by a
+// spelling relWithin sees as unrelated, such as a bind mount), or cannot be
+// read to compare; else "". p is inside the root (relWithin), so the walk
+// ends there.
+func rowInputHomeIdentity(p string, root rowInputRoot) string {
+	for a := p; ; a = filepath.Dir(a) {
 		for _, h := range root.homes {
 			for b := h; ; b = filepath.Dir(b) {
-				if rowInputSameFile(a, b) {
-					return true
+				same, err := rowInputSameFile(a, b)
+				if err != nil {
+					return "its value, or a directory between it and the input root, could not be read to compare it with a home directory"
+				}
+				if same {
+					return "its value, or a directory between it and the input root, is the same directory as a home directory or one of its ancestors"
 				}
 				if filepath.Dir(b) == b {
 					break
 				}
 			}
 		}
-		if filepath.Dir(a) == a {
+		if a == root.resolved || filepath.Dir(a) == a {
 			break
 		}
 	}
-	return false
+	return ""
 }
 
 // rowInputDir checks one directory value against the root: not empty, no
 // NUL, newline or carriage return, resolving (symbolic links followed) to an
 // existing directory inside the resolved root, with no `|` in the resolved
-// path, and neither it nor a directory between it and the root the same
-// file as a home or a home's ancestor (rowInputHomeIdentity). It returns the resolved path
+// path, and neither it nor a directory between it and the root, the root
+// included, the same file as a home or a home's ancestor, each readable
+// (rowInputHomeIdentity). It returns the resolved path
 // and its path relative to the root, or why it refuses.
 func rowInputDir(value string, root rowInputRoot) (resolved, rel, why string) {
 	if value == "" {
@@ -1188,8 +1235,8 @@ func rowInputDir(value string, root rowInputRoot) (resolved, rel, why string) {
 	if !inside {
 		return "", "", "its value is not inside the input root"
 	}
-	if rowInputHomeIdentity(resolved, root) {
-		return "", "", "its value, or a directory between it and the input root, is the same directory as a home directory or one of its ancestors"
+	if why := rowInputHomeIdentity(resolved, root); why != "" {
+		return "", "", why
 	}
 	return resolved, rel, ""
 }

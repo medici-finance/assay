@@ -38,8 +38,12 @@ func stubRowInputDB(t *testing.T, fn func() (string, error)) {
 	t.Cleanup(func() { rowInputDBHome = old })
 }
 
+// rowInputSameFileReal is the file-identity comparison as built, for a test
+// that stubs it and then needs it back.
+var rowInputSameFileReal = rowInputSameFile
+
 // stubRowInputSameFile replaces the file-identity comparison for one test.
-func stubRowInputSameFile(t *testing.T, fn func(a, b string) bool) {
+func stubRowInputSameFile(t *testing.T, fn func(a, b string) (bool, error)) {
 	t.Helper()
 	old := rowInputSameFile
 	rowInputSameFile = fn
@@ -230,7 +234,7 @@ func TestRowInputValueRefusals(t *testing.T) {
 	// Each spelling case holds on its own: the file-identity comparison is
 	// made to see nothing, so only the spelling check can refuse.
 	t.Run("spelling", func(t *testing.T) {
-		stubRowInputSameFile(t, func(a, b string) bool { return false })
+		stubRowInputSameFile(t, func(a, b string) (bool, error) { return false, nil })
 		const contains = "the input root is or contains a home directory"
 		wantRefused(t, root, "/", "/tmp", "the input root is the filesystem root")
 		wantRefused(t, root, home, home, contains)
@@ -328,6 +332,7 @@ func TestRowInputValueRefusals(t *testing.T) {
 		}
 		// A lookup that does not finish within the timeout fails.
 		oldTimeout := rowInputGetentTimeout
+		t.Cleanup(func() { rowInputGetentTimeout = oldTimeout })
 		rowInputGetentTimeout = 200 * time.Millisecond
 		fake("exec sleep 30")
 		start := time.Now()
@@ -374,10 +379,10 @@ func TestRowInputValueRefusals(t *testing.T) {
 		alias := t.TempDir()
 		riMkdir(t, filepath.Join(alias, "x"))
 		wantA, wantB := riResolved(t, alias), riResolved(t, anc)
-		stubRowInputSameFile(t, func(a, b string) bool { return a == wantA && b == wantB })
+		stubRowInputSameFile(t, func(a, b string) (bool, error) { return a == wantA && b == wantB, nil })
 		wantRefused(t, root, alias, filepath.Join(alias, "x"), inDir, "the same directory as a home directory or one of its ancestors")
 		// The control: with the real comparison the same root is admitted.
-		stubRowInputSameFile(t, func(a, b string) bool { return false })
+		stubRowInputSameFile(t, func(a, b string) (bool, error) { return false, nil })
 		t.Setenv(inDir, filepath.Join(alias, "x"))
 		_, out := inputRows(t, root, alias, [2]string{inDirCell, `test -d "$` + inDir + `"`})
 		wantRow(t, out, "1", "pass")
@@ -399,7 +404,7 @@ func TestRowInputValueRefusals(t *testing.T) {
 			"value holds a home":   {v, hp},
 			"value is the db home": {v, riResolved(t, dbHome)},
 		} {
-			stubRowInputSameFile(t, func(a, b string) bool { return a == same[0] && b == same[1] })
+			stubRowInputSameFile(t, func(a, b string) (bool, error) { return a == same[0] && b == same[1], nil })
 			value := v
 			if name == "ancestor is a home" {
 				value = sub
@@ -408,21 +413,108 @@ func TestRowInputValueRefusals(t *testing.T) {
 			wantRefused(t, root, vr, value, inDir, "the same directory as a home directory or one of its ancestors")
 		}
 		// The control: with no identity match the same values are admitted.
-		stubRowInputSameFile(t, func(a, b string) bool { return false })
+		stubRowInputSameFile(t, func(a, b string) (bool, error) { return false, nil })
 		t.Setenv(inDir, sub)
 		_, out := inputRows(t, root, vr, [2]string{inDirCell, `test -d "$` + inDir + `"`})
 		wantRow(t, out, "1", "pass")
 	})
 
-	// The identity rule below the root with the real comparison, where this
-	// host has a firmlinked data volume (darwin): the account's home spelled
-	// through the data volume is the home itself.
+	// The data volume on every host: with a stand-in data volume, each home
+	// gains its spelling through it, so the data volume and each of its
+	// ancestors is a root that contains a home, by spelling alone (the
+	// identity comparison sees nothing). The control: with no data volume the
+	// same roots are admitted.
+	t.Run("data-volume", func(t *testing.T) {
+		stubRowInputSameFile(t, func(a, b string) (bool, error) { return false, nil })
+		top := riResolved(t, t.TempDir())
+		vol := filepath.Join(top, "sys", "vols", "data")
+		riMkdir(t, filepath.Join(vol, "x"))
+		old := rowInputDataVolume
+		t.Cleanup(func() { rowInputDataVolume = old })
+		roots := []string{vol, filepath.Dir(vol), filepath.Dir(filepath.Dir(vol))}
+		rowInputDataVolume = vol
+		for _, r := range roots {
+			wantRefused(t, root, r, filepath.Join(vol, "x"), inDir, "the input root is or contains a home directory")
+		}
+		// A home already spelled through the data volume gains its spelling
+		// without it.
+		if forms := rowInputHomeForms(filepath.Join(vol, "Users", "u")); !slices.Contains(forms, "/Users/u") {
+			t.Errorf("a home spelled through the data volume: forms %q lack /Users/u", forms)
+		}
+		rowInputDataVolume = ""
+		for _, r := range roots {
+			t.Setenv(inDir, filepath.Join(vol, "x"))
+			_, out := inputRows(t, root, r, [2]string{inDirCell, `test -d "$` + inDir + `"`})
+			wantRow(t, out, "1", "pass")
+		}
+	})
+
+	// A value equal to the root (relative path ".") is walked too: the root
+	// is compared again, so a value is refused even if the root's own check
+	// were passed. The control: with no identity match it is admitted as ".".
+	t.Run("value-is-root", func(t *testing.T) {
+		r, h := riResolved(t, t.TempDir()), riResolved(t, t.TempDir())
+		ri := rowInputRoot{resolved: r, homes: []string{h}}
+		stubRowInputSameFile(t, func(a, b string) (bool, error) { return a == r && b == h, nil })
+		if _, _, why := rowInputDir(r, ri); !strings.Contains(why, "the same directory as a home directory or one of its ancestors") {
+			t.Errorf("a value equal to the root that is a home: got %q", why)
+		}
+		stubRowInputSameFile(t, func(a, b string) (bool, error) { return false, nil })
+		if _, rel, why := rowInputDir(r, ri); why != "" || rel != "." {
+			t.Errorf("control: a value equal to the root: got rel %q, refusal %q", rel, why)
+		}
+	})
+
+	// A stat error on the root, on a value or on a directory between them
+	// refuses: the comparison fails closed. A stat error on a home form (a
+	// home that does not exist) reads as not the same file.
+	t.Run("stat-error", func(t *testing.T) {
+		vr := riResolved(t, t.TempDir())
+		riMkdir(t, filepath.Join(vr, "v", "sub"))
+		v, sub := filepath.Join(vr, "v"), filepath.Join(vr, "v", "sub")
+		ri := rowInputRoot{resolved: vr, homes: []string{riResolved(t, home)}}
+		for _, bad := range []string{sub, v, vr} {
+			stubRowInputSameFile(t, func(a, b string) (bool, error) {
+				if a == bad {
+					return false, os.ErrPermission
+				}
+				return false, nil
+			})
+			if _, _, why := rowInputDir(sub, ri); !strings.Contains(why, "could not be read to compare it with a home directory") {
+				t.Errorf("a stat error on %s: got %q", bad, why)
+			}
+		}
+		stubRowInputSameFile(t, func(a, b string) (bool, error) {
+			if a == vr {
+				return false, os.ErrPermission
+			}
+			return false, nil
+		})
+		wantRefused(t, root, vr, sub, inDir, "the input root could not be read to compare it with a home directory")
+		// The real comparison: a home form that does not exist is not a
+		// match and not an error.
+		stubRowInputSameFile(t, rowInputSameFileReal)
+		missing := rowInputRoot{resolved: vr, homes: []string{filepath.Join(t.TempDir(), "absent-home")}}
+		if _, _, why := rowInputDir(sub, missing); why != "" {
+			t.Errorf("a home that does not exist: got %q", why)
+		}
+		if _, err := rowInputSameFileReal(filepath.Join(vr, "absent"), vr); err == nil {
+			t.Error("a walked path that does not exist: want an error")
+		}
+	})
+
+	// The data volume with the real comparison, where this host has one
+	// (darwin): the account's home spelled through it is the home itself, and
+	// the data volume and each of its ancestors is refused as a root.
 	t.Run("firmlink", func(t *testing.T) {
+		if rowInputDataVolume == "" {
+			t.Skip("firmlink: this platform has no data volume")
+		}
 		u, err := user.Current()
 		if err != nil || u.HomeDir == "" {
 			t.Skip("firmlink: no account home to compare")
 		}
-		data := "/System/Volumes/Data"
+		data := rowInputDataVolume
 		spelled := data + u.HomeDir
 		fa, errA := os.Stat(spelled)
 		fb, errB := os.Stat(u.HomeDir)
@@ -430,7 +522,9 @@ func TestRowInputValueRefusals(t *testing.T) {
 			t.Skip("firmlink: this host has no data volume that holds the home under another spelling")
 		}
 		t.Setenv("HOME", u.HomeDir)
-		wantRefused(t, root, data, spelled, inDir, "the same directory as a home directory or one of its ancestors")
+		for _, r := range []string{data, filepath.Dir(data), filepath.Dir(filepath.Dir(data))} {
+			wantRefused(t, root, r, spelled, inDir, "the input root is or contains a home directory")
+		}
 		t.Setenv("HOME", home)
 	})
 

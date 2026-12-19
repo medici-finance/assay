@@ -3035,9 +3035,11 @@ Flags:
                     input is refused and its row is could-not-run. Both forms of
                     the root read as <input-root> in row output and the origin
                     record. A root below a home directory is accepted (choose
-                    one that holds nothing sensitive), and each value is
-                    checked when its row is admitted, not again when the row
-                    reads it. Outside an admitted run the flag is noted and
+                    one that holds nothing sensitive); a home a root or value
+                    holds below it only through another mount (a bind mount)
+                    is not found; and each value is checked when its row is
+                    admitted, not again when the row reads it. Outside an
+                    admitted run the flag is noted and
                     checks nothing (statusgen/50)
   --env-file <path> role env-file forwarded to the container as --env-file (the
                     PATH only; its contents are never read or logged). Defaults to
