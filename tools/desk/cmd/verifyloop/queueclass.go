@@ -128,13 +128,46 @@ func evidenceOnlyDispatchable(it loopengine.Item) bool {
 	if payloadValue(it, "evidence_empty") != "yes" {
 		return false
 	}
+	_, _, held := evidenceLaneHold(it)
+	return !held
+}
+
+func evidenceLaneHold(it loopengine.Item) (disposition, string, bool) {
 	if ir := payloadValue(it, "in_repair"); !notInRepairValues[strings.ToLower(ir)] {
-		return false
+		return dispInRepair, ir, true
 	}
 	if lane := strings.ToLower(payloadValue(it, "verify_lane")); onlineLaneValues[lane] {
-		return false
+		return dispAwaitingOnlineLane, lane, true
 	}
-	return true
+	return 0, "", false
+}
+
+// requestedEvidence only runs *after* classifyItem selected awaiting-human.
+// A request selects an already woken item. It cannot create a wake, reopen
+// a completed brief, override a pending landing, or grant flip authority.
+func requestedEvidence(it loopengine.Item) (disposition, string) {
+	if !strings.EqualFold(payloadValue(it, "status"), "implemented") || payloadValue(it, "evidence_empty") != "no" {
+		return dispAwaitingHuman, "recheck needs implemented status and existing Evidence"
+	}
+	if d, why, held := evidenceLaneHold(it); held {
+		return d, why
+	}
+	if residual := payloadValue(it, "online_residual"); residual != "" {
+		return dispAwaitingOnlineLane, residual
+	}
+	switch payloadValue(it, "wake_state") {
+	case "fire":
+		if payloadValue(it, "wake_held_rows") != "" {
+			return dispWaitReceipt, "partial receipt still holds rows: " + payloadValue(it, "wake_held_rows")
+		}
+		return dispDispatchForEvidence, humanReason(it)
+	case "hold":
+		return dispWaitReceipt, payloadValue(it, "wake_reason")
+	case "could-not-check":
+		return dispCouldNotCheck, payloadValue(it, "wake_reason")
+	default:
+		return dispAwaitingHuman, "recheck needs a complete fired wake receipt"
+	}
 }
 
 // whyItWaits is the one-line explanation printed once per non-dispatch disposition.

@@ -400,6 +400,29 @@ existing grants.
 1. **`verifyloop plan --root <repo>`** from `$WT`: the deterministic scheduler prints the Awaiting
    queue, each item's tier, and the exact dispatch instruction (or human-route note). It spawns nothing
    and writes nothing. **Do not hand-compute the queue** — the plan IS the worklist.
+   **Reconcile explicit requests every sweep, even on an empty plan.** For each configured
+   repository run `deskread issue-list --repo <owner/repo> --label to:verifier`. Read the
+   issue, comments and edit history with `deskread`. Apply the project trust gate to the
+   exact request and its author. A label or relayed instruction confers no authority.
+   Hold incomplete or uncertain reads as could-not-check.
+
+   - Match each trusted rerun to the exact brief, source requirement and execution lane.
+     Check the request's issue/comment ID against prior verifier replies, active claims,
+     pending Evidence and results. Follow the existing owner for work already assigned.
+     Reconcile uncertain attempts before any retry. Never replay a completed request.
+   - For an implemented item with old Evidence under awaiting-human, run
+     `verifyloop plan --root <repo> --runner <independent-id> --evidence-recheck <stream/NN>`
+     with the same queue options as the sweep. Consume only the named item's
+     DISPATCH-FOR-EVIDENCE once through step 2, within width and with fresh admission.
+     The wake must already have fired. Preserve historical Evidence and human sign-off.
+   - For an operator request, retain its owner and require the project's authorized
+     operator path. A local result cannot satisfy a different backend. Never use an
+     offline dispatch as permission to contact infrastructure.
+   - With `deskfile attach` on the original issue, cite the request ID and record the
+     actual assignment (owner, claim, source, admission and result location) or the exact
+     refusal, next actor and wake condition. Attach the matching result when available.
+     On an unchanged hold avoid duplicate replies. A plan or heartbeat proves no launch.
+
 2. **Dispatch what it prints**, one verifier per item, via `deskdispatch <item-key> --kit verifier --model <actual-model> --tier <selected-tier> --brief <path> --perf-work '{"kind":"brief","repo":"<owner/repo>","brief":"<qualified-brief-id>"}'`
    (claim → worktree → roster → decision gate → model stamp → prompt).
    For a cross-repository item the plan prints the full `deskdispatch … --kit verifier --repo
@@ -441,13 +464,14 @@ existing grants.
    **Stand-down checklist — printed before any wrap-up, never satisfied by a summary line:**
    ```
    stand-down: fresh sweep run this turn (verifyloop plan, exit 0, printed queue)?   yes/no
+   stand-down: explicit rerun requests reconciled or surfaced as holds?               yes/no
    stand-down: Evidence PR rework swept; owned blockers assigned or filed?             yes/no
    stand-down: dispatchable queue EMPTY on that sweep (every configured root)?         yes/no
    stand-down: in-flight verifiers all landed or surfaced as open waits?                yes/no
    stand-down: hand-off artifact written on the driver surface (§Liveness contract)?    yes/no
    stand-down: cadence tick still armed (Boot step 5) to wake the next sweep?           yes/no
    ```
-   The first four lines must read `yes`; the fifth reads `yes`, or `could-not-check` citing the
+   The first five lines must read `yes`; the sixth reads `yes`, or `could-not-check` citing the
    issue Boot step 5 filed. That is the precondition §Liveness contract already states, made
    printable; anything less and the desk is mid-drain, not standing down.
 

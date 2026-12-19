@@ -8245,6 +8245,14 @@ gather Evidence for such a brief — its member line reads `Evidence-only (never
 but never flips it; the Evidence-only lane in `Land` writes Evidence with no status flip and the
 human's merge of the checkpoint PR is the flip.
 
+A verifier with a trusted rerun request for an implemented, human-gated brief with
+existing Evidence may pass `plan --root <repo> --runner <id> --evidence-recheck <stream/NN>`.
+Only the exact item can move from awaiting-human to DISPATCH-FOR-EVIDENCE, and only
+after a wake (including a changed input or an explicit recheck receipt). Pending
+landings, online lanes, partial holds, repairs and unreadable prerequisites still block.
+The plan remains read-only. The verify desk checks ownership, acknowledges the request
+on its issue and obtains fresh admission before execution.
+
 **One outcome protocol for the writer and its readers**. The outcome words, the
 row-result reduction and the record codec the verifier writes and the queue reads are defined once in
 `statusgen/evaluation/outcome.go` (the codec in its subpackage `statusgen/evaluation/outcomerecord`);
