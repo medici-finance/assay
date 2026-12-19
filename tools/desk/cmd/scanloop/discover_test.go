@@ -82,10 +82,24 @@ func inboundPoller(t *testing.T) string {
 	return script
 }
 
+// scanTargetForgeRoster plants the fixture roster under a private HOME with the scan target's
+// forge named (ASSAY_REPO_FORGES), so the pass's trust read resolves its forge from the roster
+// and never from the origin remote of whatever checkout runs the suite (#9152): a copy with no
+// origin remote and a host checkout give the same answer.
+func scanTargetForgeRoster(t *testing.T) {
+	t.Helper()
+	state := isolatedDeskHome(t)
+	if err := os.WriteFile(filepath.Join(state, "roster.env"), []byte(fixtureRoster+"ASSAY_REPO_FORGES=medici-finance/assay=github\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deskkit.ReloadConfig()
+}
+
 // livePass runs `scanloop run --dry-run` exactly as the desk skill invokes the drain — NO
 // --scan-pr flags — against the httptest forge, and returns its output.
 func livePass(t *testing.T, f *scanForge) (string, error) {
 	t.Helper()
+	scanTargetForgeRoster(t)
 	srv := httptest.NewServer(f.handler(t))
 	t.Cleanup(srv.Close)
 	oldBase := forgeAPIBase
@@ -111,6 +125,7 @@ func livePass(t *testing.T, f *scanForge) (string, error) {
 
 // regression: duplicate scan carrier PR per tick. A pass with no --scan-pr flags must still find
 // the open draft scan PR another session of the same App opened inside the window, and push into it.
+// regression: #9152
 func TestRun_CoalescesAcrossSessions(t *testing.T) {
 	f := &scanForge{changes: []map[string]any{
 		// Newest first, as the forge returns them. An unrelated PR by the same App is not a scan
@@ -144,6 +159,7 @@ func TestRun_CoalescesAcrossSessions(t *testing.T) {
 // TestRun_ForeignScanPRIgnored — the control on the control: only scan PRs by THIS App
 // coalesce. A scan-shaped branch from another account, or a young non-scan PR by this App, leaves
 // the pass cutting a fresh PR, so the test above cannot be passing by coalescing into anything.
+// regression: #9152
 func TestRun_ForeignScanPRIgnored(t *testing.T) {
 	f := &scanForge{changes: []map[string]any{
 		scanChange(905, "fix/something-else", "assay-issue-loop-app", "Bot", true, coalesceNow.Add(-2*time.Minute)),
@@ -165,6 +181,7 @@ func TestRun_ForeignScanPRIgnored(t *testing.T) {
 // on whether a scan PR is already open. Cutting a fresh PR on that reading is exactly the
 // duplicate this discovery exists to prevent, so the dispatch refuses and the pass exits
 // unverifiable; nothing is pushed and no PR is created.
+// regression: #9152
 func TestRun_UnreadOpenPRsFailClosed(t *testing.T) {
 	f := &scanForge{failList: true}
 	out, err := livePass(t, f)
@@ -184,8 +201,10 @@ func TestRun_UnreadOpenPRsFailClosed(t *testing.T) {
 
 // TestRun_ExplicitScanPRWins — the flags still win: an operator who names the open scan
 // PR is not second-guessed, and the forge is not read for it.
+// regression: #9152
 func TestRun_ExplicitScanPRWins(t *testing.T) {
 	f := &scanForge{}
+	scanTargetForgeRoster(t)
 	srv := httptest.NewServer(f.handler(t))
 	t.Cleanup(srv.Close)
 	oldBase := forgeAPIBase

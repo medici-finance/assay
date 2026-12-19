@@ -334,7 +334,8 @@ if [[ -n "${PR_MONITOR_REVIEW_OBSERVATION:-}" ]]; then
     feedback="$board_dir/feedback.json"
     feedback_args=(--feedback-out "$feedback")
   fi
-  if ! deskboard review-queue --out "$board_dir/observation.json" "${feedback_args[@]}" > /dev/null; then
+  # ${a[@]+"${a[@]}"}: bash 3.2 (stock macOS) treats an empty array as unbound under set -u.
+  if ! deskboard review-queue --out "$board_dir/observation.json" ${feedback_args[@]+"${feedback_args[@]}"} > /dev/null; then
     classified_hold "review-queue incomplete, quarantined, degraded or unavailable"
   fi
   if [[ "$board_dir" != "$stage" ]]; then
