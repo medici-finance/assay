@@ -95,7 +95,7 @@ The results below come from `GOPROXY=off go -C loopadmin test -count=1 -v ./expe
 | Viewer B attached at seq 5 | the same state and pending call; gap `{1–5}`, complete=false | n/a |
 | Duplicate delivery of seq 9 | ignored (`dups=1`), state unchanged | n/a (the cursor makes replays idempotent) |
 | A disconnects at 7; buffer 8; host reaches 12 | replay, 522 JSON bytes, complete=true | from cursor 16: no resync, 23 raw bytes |
-| B disconnects at 3; buffer 3; host reaches 12 | host sends a snapshot with no gap marker; the viewer records gap `{4–12}`, complete=false; 357 JSON bytes | from cursor 0 with a 32 B ring: one resync, 23 bytes (whole window) |
+| B disconnects at 3; buffer 3; host reaches 12 | host sends a snapshot with no gap marker; the viewer records gap `{4–12}`, complete=false; 338 JSON bytes | from cursor 0 with a 32 B ring: one resync, 23 bytes (whole window) |
 | A and B after recovery | identical state, the one pending call `call-7` | n/a |
 | Telemetry dropped | undetectable (no `serverSeq`, no replay); always reported as best effort | n/a |
 | Desk replaced under the same URI, `call-7` pending again | the viewer sees the new incarnation, discards old state and re-snapshots (seq 4, complete=false). The bound gate refuses the stale answer: **0 writes**. The naive URI+call gate is fooled: 1 write (negative control). | the deskd send path binds to the handle epoch (`send.go`) |

@@ -9,8 +9,8 @@
     "telemetry": "telemetry batches carry no serverSeq and are not replayed on reconnect"
   },
   "desk": "cell-a/worker",
-  "session": "ahp-session:/7f2c1a9e-0000-4000-8000-00000000c0de",
-  "chat": "ahp-chat:/7f2c1a9e-0000-4000-8000-00000000c0de/main",
+  "session": "ahp-session:/fixture-session-1",
+  "chat": "ahp-chat:/fixture-session-1/main",
   "terminal": "ahp-terminal:/term-1",
   "hostVersions": ["1.1.0", "1.0.0"],
   "replayHint": "replay buffer size is not stated by the specification; tests choose it",
