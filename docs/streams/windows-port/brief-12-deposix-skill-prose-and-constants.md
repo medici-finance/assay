@@ -952,7 +952,7 @@ This verifier made no code change, filed no issue and made no forge write.
 
 **VERIFY: PASS** — rows 1–11 meet their Expect at 77ff0f2222a2 in one closed, network-off admission bracket (bracket digest verdict=match); the row 11 mutation and row 7 fail-first probes discriminate. Rows 12 (native Windows host, medici-finance/assay#1942) and 13 (live forge identity, medici-finance/assay#4159) are `gate:human` and could not run here; they stay with a person on the verify-gate. Three risk-bearing values remain NAMED, NOT DERIVED on open issues (medici-finance/assay#1940, #3432, #1942).
 
-### Non-implementer verifier run — 2026-12-19, merged main 17891d2825b4 — VERIFY: FAIL
+### Non-implementer verifier run — 2026-12-19, merged main 17891d2825b4 — BLOCKED
 
 | # | Command | Result | Output | Date | Runner |
 |---|---------|--------|--------|------|--------|
@@ -977,7 +977,7 @@ Admission-Bracket: run=a3e52a4b2274467a62faf1001f444eb3985b2e3786154a6c211f33afb
 
 Ran by: non-implementer verifier on merged main
 
-Merged main 17891d2825b48e0b2cba11d9471f030d508b3a90, medici-finance/assay. Dispatched non-implementer verifier (claude-sonnet-5-5, tier any), admitted by `deskdispatch --check-verifier` (medici-finance/assay#9341, run a3e52a4b2274467a62faf1001f444eb3985b2e3786154a6c211f33afb8f9e546); statusgen v1.0.104. Brief frontmatter: gate: model; risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}, so fail-first at base is not owed.
+Merged main 17891d2825b48e0b2cba11d9471f030d508b3a90, medici-finance/assay. Dispatched non-implementer verifier (claude-sonnet-5-5, tier any), admitted by `deskdispatch --check-verifier` (medici-finance/assay#9341, run a3e52a4b2274467a62faf1001f444eb3985b2e3786154a6c211f33afb8f9e546); statusgen v1.0.104. Brief frontmatter: gate: model; risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}. Fail-first selection still applies by row text: `statusgen/failfirst.go:186` also selects a row whose authored Command and Expect match `riskBearingRowRe` (statusgen/unrun.go:108). That selects row 8 (Expect "live end-to-end"), row 11 (Expect "Mutating") and row 13 (Command "live flow", "live forge identity"). This run recorded no fail-first witness. Rows 8 and 11 have no current fail-first witness and stay uncovered. Row 13 is `gate:human`.
 
 One attempt, 2026-12-19T04:34:50Z to 04:42:52Z (bracket open to close). The rows ran through `statusgen verifyrun --sandbox=container-netns` inside one closed admission bracket, in the pinned verify-runner image ghcr.io/medici-finance/verify-runner@sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5 (`--pull never --network none --read-only`, the flags the open step printed, module cache, git-history copy and roster copy mounted read-only). `--close-bracket` exited 0 and `--bracket-digest` reported verdict=match, span-lines=tree-digest:1,container-image:1,attestation:1.
 
@@ -1006,7 +1006,7 @@ None of the NAMED values is one this brief's rows could show wrong, and none was
 
 This verifier made no code change, filed no issue and made no forge write.
 
-**VERIFY: FAIL** — row 8 fails at 17891d2825b4: the pr-review-desk skill is now a redirect stub after medici-finance/assay#8352, so its grep for `deskboard actions --out` finds nothing; the delivered step exists in review-desk (stale check definition, amendment requested on medici-finance/assay#8580). Rows 1-7 and 9-11 pass in the closed bracket (verdict=match); rows 12 and 13 are `gate:human` and could-not-run.
+**VERIFY: BLOCKED** — no acceptance obligation was observed to fail. Row 8 keeps its witness grade `fail` at 17891d2825b4: the pr-review-desk skill is now a redirect stub after medici-finance/assay#8352, so its grep for `deskboard actions --out` finds nothing. The delivered step exists in review-desk (plugins/assay/skills/review-desk/SKILL.md line 394). This is a stale check definition, and an amendment is requested on medici-finance/assay#8580. Rows 1-7 and 9-11 pass in the closed bracket (verdict=match). Rows 12 and 13 are `gate:human` and could-not-run. Still uncovered: fail-first witnesses for the risk-bearing rows 8 and 11, the re-pointed row 8 check, and the human rows 12 and 13. `--credit` reads `credit=credited` for this run's bracket.
 
 ## Review
 Gate: **model**. Reviewer's questions: (1) is the prose diff a pure how-rename — same steps, same
