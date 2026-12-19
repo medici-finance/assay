@@ -851,7 +851,8 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	if adopting && (!ff.on || ff.base != adoptParent || ff.delivering != adoptDelivery || sourceAcceptance) {
 		return refuse("adoption needs the exact fail-first base and delivery with a file descriptor")
 	}
-	if ff.on && (moduleCache == "" || record != "" && !adopting) {
+	contract := contractOpen(sourceAcceptance, record, ff)
+	if ff.on && (moduleCache == "" || record != "" && !adopting && !contract) {
 		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache, and a protected (--transition-record) run takes no --fail-first")
 	}
 	if rosterCopy != "" {
@@ -980,6 +981,9 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			}
 			acceptance.SourceRecord = descriptor
 			acceptance.Verify = ""
+		}
+		if contract && !contractPlan(check, acceptance) {
+			return refuse("protected baseline differs from the approved source and transition chain")
 		}
 		cell.RunnerTree = acceptance.Source
 	}
@@ -1458,6 +1462,19 @@ func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation 
 		}
 		if !reflect.DeepEqual(fresh, observed) {
 			return refuse("acceptance plan differs from the host re-plan (including the byte-exact execution table)")
+		}
+		if receipt.Acceptance.SourceRecord != "" {
+			if receipt.ModuleCache != nil && receipt.ModuleCache.Base != "" {
+				if err := contractWitness(receipt, block, observation); err != nil {
+					return refuse("%v", err)
+				}
+			} else {
+				for _, row := range block.rows {
+					if len(witnessCells(row)) > witnessCellBase {
+						return refuse("unexpected Base cell on a head-only source receipt")
+					}
+				}
+			}
 		}
 		if why := acceptanceWitness(fresh, descriptor, block, current); why != "" {
 			return refuse("%s", why)

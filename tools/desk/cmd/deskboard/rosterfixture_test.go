@@ -31,6 +31,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -68,6 +69,26 @@ func plantFixtureRoster(t *testing.T, home string) {
 	}
 	deskkit.ReloadConfig()
 	t.Cleanup(deskkit.ReloadConfig)
+}
+
+// plantFixtureForges re-plants the fixture roster under a fresh HOME with every allowed repo's
+// forge named (ASSAY_REPO_FORGES=<repo>=github), so a verb that resolves a forge KIND reads it
+// from the roster and never falls through to the origin remote of whatever checkout runs the
+// suite (#9152). Call it after installFakeGH, which relocates HOME itself.
+func plantFixtureForges(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	plantFixtureRoster(t, home)
+	forges := make([]string, 0, len(deskkit.AllowedRepos()))
+	for _, r := range deskkit.AllowedRepos() {
+		forges = append(forges, r+"=github")
+	}
+	roster := fixtureRoster + "ASSAY_REPO_FORGES=" + strings.Join(forges, ",") + "\n"
+	if err := os.WriteFile(filepath.Join(home, ".config", "assay", "roster.env"), []byte(roster), 0o600); err != nil {
+		t.Fatalf("planting the fixture forges: %v", err)
+	}
+	deskkit.ReloadConfig()
 }
 
 func installFixtureRoster() (cleanup func(), err error) {

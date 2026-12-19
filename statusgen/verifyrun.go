@@ -113,6 +113,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
@@ -227,6 +229,11 @@ type witness struct {
 	// row: the row is a record, and free text in a record is where a caption
 	// gets forged.
 	Note string
+	// Tail is console-only too: the redacted last lines of the combined output
+	// of a row that exited 2 or higher (rowOutputTail), so the cause of a
+	// could-not-check exit is visible in the run's console record and not only
+	// as OutHash. Never written into the row (issue #9154).
+	Tail string
 }
 
 // row renders the witness as its Evidence table row.
@@ -1521,6 +1528,58 @@ func netnsFacility() (unsharePath string, ok bool, why string) {
 	return path, true, ""
 }
 
+// rowTailLines and rowTailBytes bound the output tail a row exiting 2 or
+// higher leaves in the console record.
+const (
+	rowTailLines = 20
+	rowTailBytes = 2048
+)
+
+// rowOutputTail is the console record of a row that executed and exited 2 or
+// higher: the last rowTailLines lines (at most rowTailBytes) of its combined
+// stdout and stderr, each indented under a header naming the exit, which the
+// report prints after "row <id>: " on verifyrun's stderr. The row's
+// redaction set is applied to the whole output before it is cut, so a cut can
+// never leave part of a redacted value behind, and every control or format
+// character but a tab is shown as \uXXXX, so a row cannot move the console
+// cursor or reorder the text a reader sees. A row
+// that exited 0 or 1, or never ran, has none: exit 1 is an ordinary failing
+// check, while 2 and above is how a check says it could not look (issue #9154).
+func rowOutputTail(res runResult) string {
+	if res.exit < 2 || len(res.output) == 0 {
+		return ""
+	}
+	out := string(res.output)
+	if res.redact != nil {
+		out = res.redact.Replace(out)
+	}
+	out = strings.TrimRight(out, "\n")
+	if len(out) > rowTailBytes {
+		out = out[len(out)-rowTailBytes:]
+		for len(out) > 0 && !utf8.RuneStart(out[0]) {
+			out = out[1:]
+		}
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) > rowTailLines {
+		lines = lines[len(lines)-rowTailLines:]
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "output tail (exit=%d; last %d line(s) of combined stdout+stderr):\n", res.exit, len(lines))
+	for _, l := range lines {
+		b.WriteString("  | ")
+		for _, r := range l {
+			if r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError) {
+				fmt.Fprintf(&b, "\\u%04X", r)
+				continue
+			}
+			b.WriteRune(r)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
 // hashOutput is the output fingerprint: the first 12 hex of sha256 over the
 // combined output bytes.
 //
@@ -1758,13 +1817,22 @@ func evidenceOnlyChange(root, brief string) bool {
 	default:
 		return false
 	}
-	head, err := exec.Command("git", "-C", dir, "show", "HEAD:"+rel).Output()
+	head, err := headBlobCmd(dir, rel).Output()
 	if err != nil {
 		return false
 	}
 	a, okA := outsideEvidence(string(head))
 	b, okB := outsideEvidence(string(work))
 	return okA && okB && a == b
+}
+
+// headBlobCmd is the one Git read of a brief's HEAD blob for an Evidence-only
+// comparison, shared by evidenceOnlyChange (verifyrun admission) and
+// evidenceOnlyBriefEdit (consumers), so both compare against the same read and
+// the launch is recorded once in git-launches.json. The caller chooses the
+// environment: consumers isolates it with historyGitEnv, as all its reads are.
+func headBlobCmd(dir, rel string) *exec.Cmd {
+	return exec.Command("git", "-C", dir, "show", "HEAD:"+rel)
 }
 
 // ownReadSetFile reports whether one `git status --porcelain` entry is a new
@@ -2228,6 +2296,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			Sandbox:      rowSandbox,
 			Note:         note,
 			Reads:        rowReads(tree, res),
+			Tail:         rowOutputTail(res),
 		}
 		if res.serviceLane {
 			w.ServiceLane = serviceLaneWitnessJob
@@ -3099,7 +3168,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 				v = cc.credit(c)
 				line += " credit=" + v.verdict
 			}
-			fmt.Fprintln(stdout, line)
+			_, _ = fmt.Fprintln(stdout, line)
 			if c.why != "" {
 				fmt.Fprintf(stderr, "statusgen verifyrun --bracket-digest: bracket=L%d: %s\n", c.bracket, c.why)
 			}
@@ -3189,7 +3258,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openBracket && *failFirstMode && *moduleCacheDir == "":
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
 			return verifyrunExitUsageError
-		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord):
+		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord) &&
+			!contractOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}):
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
@@ -3261,6 +3331,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	var container containerAdmit
 	var runCred *runReadCredential
 	sourceReceipt := false
+	contractRun := false
 	if *sandbox == sandboxContainerNetns && !*checkMode {
 		// Inside a --network none container admission is never run: the host's
 		// receipt is read instead, and the host closes the bracket afterwards.
@@ -3297,12 +3368,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		sourceReceipt = container.cell.Acceptance != nil && container.cell.Acceptance.SourceRecord != ""
 		if sourceReceipt {
+			if *failFirstMode || container.moduleBase != "" {
+				contractRun = contractExecution(container.cell,
+					openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev},
+					*serviceLane, *baseLog, *historyPack, rowsSet || *ci || *dryRun)
+			}
 			var problem string
 			switch {
 			case *rootDir == "":
 				problem = "requires --root"
-			case *failFirstMode:
-				problem = "refuses --fail-first"
+			case (*failFirstMode || container.moduleBase != "") && !contractRun:
+				problem = "refuses --fail-first without the exact protected source comparison"
 			case *inContainer:
 				problem = "refuses --in-container"
 			case *transitionRecord != "":
@@ -3502,7 +3578,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			_, _ = fmt.Fprintln(stderr, err)
 			return verifyrunExitCouldNot
 		}
-	} else if *failFirstMode && transitionDescriptor != "" {
+	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
 		_, _ = fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
 		return verifyrunExitCouldNot
 	}
@@ -3662,6 +3738,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 			bindingVersion, bindingSource = binding.Version, binding.Source
 			crossRepo = crossRepo || bindingVersion == 2
+		}
+		if contractRun {
+			// Ignore Git metadata outside the admitted commit. Import into the
+			// same disposable history used by the ordinary offline pack lane.
+			temp, err := os.MkdirTemp("", "contract-history-")
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
+			defer func() { _ = os.RemoveAll(temp) }()
+			*historyPack = filepath.Join(temp, "history.pack")
+			if err := exportContainerHistory(root, *historyPack, bindingSource); err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
 		}
 		if *historyPack != "" {
 			var err error
@@ -3867,7 +3958,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if w.Note != "" {
 			line += " — " + w.Note
 		}
-		fmt.Fprintln(stdout, line)
+		_, _ = fmt.Fprintln(stdout, line)
+		if w.Tail != "" {
+			_, _ = fmt.Fprintf(stderr, "row %s: %s", w.ID, w.Tail)
+		}
 		switch w.State {
 		case stateCouldNotRun:
 			worst = verifyrunExitCouldNot
