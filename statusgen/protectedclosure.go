@@ -16,6 +16,7 @@ import (
 const stateAuthorAdded = "author-added"
 
 type protectedPlan struct {
+	Controls    string // independently qualified head, distinct from any historical original
 	Prospective string // reviewed adoption merge, never the original table
 	Verify      string
 	Evidence    string // only the selected current run; earlier records remain on disk
@@ -92,6 +93,29 @@ func closureRunWitnesses(verify, full, normalizedRun string, paths ...string) ([
 	return closureWitnesses(verify, normalizedRun, paths...)
 }
 
+// runSelection names the run a protected audit reads its witnesses from.
+// selectPassRun is every closure, flip and lint reader: the latest strict
+// PASS run (flipLatestPass). selectLatestRun is the `verifyrun --check` audit
+// alone: the latest run whatever its verdict (latestAuditRun, #9248). An
+// audit reports a run; only a PASS run is ever credited. noRunAudit is the
+// zero value the transition and re-baseline readers take when no run is
+// audited (an execution proposal).
+type runSelection int
+
+const (
+	noRunAudit runSelection = iota
+	selectPassRun
+	selectLatestRun
+)
+
+// pick reads the run sel names out of evidence.
+func (sel runSelection) pick(evidence string) (flipPass, error) {
+	if sel == selectLatestRun {
+		return latestAuditRun(evidence)
+	}
+	return flipLatestPass(evidence)
+}
+
 // protectedAcceptance returns only owed original rows plus explicit uncredited
 // supplemental dispositions. Without a live marker, the ordinary table is owed
 // in full. A quoted example, hash or author-added label grants no exemption.
@@ -101,6 +125,15 @@ func protectedAcceptance(verify, evidence string, paths ...string) (protectedPla
 
 // proposal is a coordinate-only execution request, never an approval or witness.
 func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) (protectedPlan, string) {
+	return selectPassRun.protectedAcceptance(verify, evidence, proposal, paths...)
+}
+
+// protectedAcceptance is protectedAcceptanceFor reading the run sel names.
+func (sel runSelection) protectedAcceptance(verify, evidence, proposal string, paths ...string) (protectedPlan, string) {
+	audit := sel
+	if proposal != "" {
+		audit = noRunAudit
+	}
 	fullEvidence := evidence
 	if proposal != "" {
 		evidence = proposal
@@ -126,12 +159,12 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 	// Select its strict current run here; earlier markers establish protected
 	// context but cannot supply missing current provenance or witnesses.
 	if proposal == "" && protectedSelectsRun(evidence) {
-		p, err := flipLatestPass(evidence)
+		p, err := sel.pick(evidence)
 		if err != nil {
 			return protectedPlan{}, "protected table: " + err.Error()
 		}
 		evidence = p.Run
-		// flipLatestPass normalized the complete Evidence once before slicing
+		// The selector normalized the complete Evidence once before slicing
 		// this run. Scan that view directly, without another comment removal.
 		markers = protectedMarkers(normalizedProtectedEvidence(p.Run))
 	}
@@ -145,13 +178,16 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		return protectedPlan{}, "protected table: Verification-Table must be literal live text, without code spans"
 	}
 	marker := markers[0].text
-	if strings.HasPrefix(marker, adoptMarker) {
+	if strings.HasPrefix(marker, adoptMarker) || strings.HasPrefix(marker, controlsMarker) {
 		if len(paths) != 1 || strings.Contains(evidence, "Acceptance-Transition:") || proposal == "" && !protectedSelectsRun(fullEvidence) {
 			return protectedPlan{}, "protected table: adoption requires a single applicable run"
 		}
+		if strings.HasPrefix(marker, controlsMarker) {
+			return controlsPlan(paths[0], verify, fullEvidence, evidence, marker, proposal == "")
+		}
 		return adoptionPlan(paths[0], verify, fullEvidence, evidence, marker, proposal == "")
 	}
-	if coordinator && (strings.Contains(verify, adoptControl) || strings.Contains(fullEvidence, adoptMarker)) {
+	if coordinator && (strings.Contains(verify, adoptControl) || strings.Contains(fullEvidence, adoptMarker) || strings.Contains(fullEvidence, controlsMarker)) {
 		return protectedPlan{}, "protected table: cannot substitute ordinary provenance for coordinator adoption"
 	}
 	fields := strings.Fields(marker)
@@ -231,7 +267,7 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 	if mark, present, why := rebaselineLine(evidence); why != "" {
 		return protectedPlan{}, why
 	} else if present {
-		owed, why := rebaselineAdopt(paths[0], verify, fullEvidence, evidence, delivery, base, original, mark, strings.Contains(evidence, "Acceptance-Transition:"), proposal == "", read)
+		owed, why := rebaselineAdopt(paths[0], verify, fullEvidence, evidence, delivery, base, original, mark, strings.Contains(evidence, "Acceptance-Transition:"), audit, read)
 		if why != "" {
 			return protectedPlan{}, why
 		}
@@ -242,7 +278,7 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 	if strings.Contains(evidence, "Acceptance-Transition:") {
 		var why string
 		originalVerify := baseline
-		baseline, revisions, why = acceptanceTransition(paths[0], verify, fullEvidence, evidence, chainFrom, base, original, baseline, delivered, proposal == "", read)
+		baseline, revisions, why = acceptanceTransition(paths[0], verify, fullEvidence, evidence, chainFrom, base, original, baseline, delivered, audit, read)
 		if why != "" {
 			if strings.HasPrefix(why, "acceptance transition: link ") {
 				return protectedPlan{}, why
@@ -367,6 +403,11 @@ func acceptanceRecordKind(descriptor string) (transition bool, why string) {
 		}
 	}
 	switch {
+	case strings.HasPrefix(lines[0], controlsMarker):
+		if _, err := parseControls(descriptor); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
 	case strings.HasPrefix(lines[0], "Verification-Table: adoption-"):
 		if _, err := parseAdoption(descriptor); err != nil {
 			return false, err.Error()

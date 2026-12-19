@@ -418,6 +418,33 @@ func witnessCells(text string) []string {
 	return cells
 }
 
+// unexecutedResultRe matches the Result cell runWitnesses writes for a row it
+// records WITHOUT executing it: could-not-run, exit=-, then the run's own
+// reason — a prose-led row's proseLedNote (#1805) or a cluster row's
+// clusterPendingMarker (verdict-lane/07), and nothing else. No sandbox token:
+// a row that never started ran under no sandbox.
+var unexecutedResultRe = regexp.MustCompile(`^could-not-run exit=- — (?:` + regexp.QuoteMeta(ruleProseLedCommand) + `: not executed; .+|cluster-row \(pod-runner-pending, probe=[^)]+\))$`)
+
+// unexecutedWitnessCells splits a row runWitnesses wrote for a Verify row it
+// never executed, or returns nil for any other row. witnessCells refuses such
+// a row because its Output cell is a bare `sha256:`: nothing ran, so there was
+// no output to hash. The row is could-not-run by construction and carries no
+// verdict a caller could read as a pass. Only the close step reads it
+// (#9270); every other witness reader still goes through witnessCells alone.
+func unexecutedWitnessCells(text string) []string {
+	cells := briefdoc.SplitRowEscaped(strings.TrimSpace(text))
+	if len(cells) < witnessCellCount {
+		return nil
+	}
+	if strings.TrimSpace(cells[witnessCellOutput]) != "sha256:" {
+		return nil
+	}
+	if !unexecutedResultRe.MatchString(strings.TrimSpace(cells[witnessCellResult])) {
+		return nil
+	}
+	return cells
+}
+
 // isWitnessRow reports whether an Evidence row was written by verifyrun.
 func isWitnessRow(text string) bool { return witnessCells(text) != nil }
 
@@ -438,7 +465,15 @@ func witnessStateOf(text string) string {
 // row is malformed — which `--check` then treats as a text mismatch, i.e.
 // could-not-check, never pass.
 func witnessCommandOf(text string) string {
-	cells := witnessCells(text)
+	return witnessRowCommand(witnessCells(text))
+}
+
+// witnessRowCommand reads the Command cell of an already-split witness row,
+// which verifyrun wrote as exactly one span. It is the single span read over
+// witness rows (the #1805 choke-point guard allow-lists only this function);
+// nil cells read as "". The close step reuses it for the run's own unexecuted
+// row (#9270).
+func witnessRowCommand(cells []string) string {
 	if cells == nil {
 		return ""
 	}
@@ -821,10 +856,11 @@ var wslLauncherSignatureRe = regexp.MustCompile(`(?i)execvpe\(/bin/bash\)|Create
 // check (issue #1418: a Windows WSL launcher with no distro exits 1 before the
 // row runs).
 type shellPlan struct {
-	bash   string   // the bash executable to invoke; "" when none is usable
-	ok     bool     // a pipefail-capable bash was found AND probed clean
-	reason string   // when !ok, exactly what was tried, for the could-not-run row
-	env    []string // the rows' environment; nil inherits the caller's (rowEnv)
+	controlStreams [2]*bytes.Buffer
+	bash           string   // the bash executable to invoke; "" when none is usable
+	ok             bool     // a pipefail-capable bash was found AND probed clean
+	reason         string   // when !ok, exactly what was tried, for the could-not-run row
+	env            []string // the rows' environment; nil inherits the caller's (rowEnv)
 	// stop is the run's interrupt (watchRunInterrupt): a delivered stop
 	// signal cancels it, and with it every row. nil never cancels.
 	stop context.Context
@@ -1305,7 +1341,7 @@ func runRowCommand(root, command string, timeout time.Duration, wrapper []string
 		}
 		reads = tr.reads
 	}
-	out, err := runRowCmd(ctx, newRowCmd(ctx, root, argv, plan, shell))
+	out, err := runRowStreams(ctx, newRowCmd(ctx, root, argv, plan, shell), plan.controlStreams)
 	res := classifyRowRun(plan, ctx, timeout, posixShell, out, err)
 	if !res.couldNotRun {
 		res.reads = reads
@@ -1365,10 +1401,16 @@ func newRowCmd(ctx context.Context, root string, argv []string, plan shellPlan, 
 // runRowCmd runs an untraced row to completion and returns its combined
 // output and wait error.
 func runRowCmd(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
+	return runRowStreams(ctx, cmd, [2]*bytes.Buffer{})
+}
+func runRowStreams(ctx context.Context, cmd *exec.Cmd, streams [2]*bytes.Buffer) ([]byte, error) {
 	// One buffer for both streams, as CombinedOutput gives: exec shares a
 	// single pipe when Stdout and Stderr are the same writer.
 	var combined bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &combined, &combined
+	if streams[0] != nil {
+		cmd.Stdout, cmd.Stderr = streams[0], streams[1]
+	}
 	err := cmd.Start()
 	if err == nil {
 		// Fires at the row deadline or on a run interrupt, whether or not the
@@ -2756,10 +2798,12 @@ Flags:
                     --lint load it (#6904).
   --git-history <dir>  with --open-bracket on a linked worktree home, build a
                     new git directory outside the home from the admitted
-                    source only (its reachable objects, HEAD and origin/main
-                    at the source, an index of its tree; no host config,
+                    source and the flip-corpus tags only (the objects
+                    reachable from them, HEAD and origin/main at the source,
+                    each tag under refs/tags/corpus/flipcorpus/ and no other
+                    ref, an index of the source's tree; no host config,
                     hooks, remotes or credentials), and record its digest in
-                    the receipt. The step prints the container flag that
+                    the receipt (#9263). The step prints the container flag that
                     mounts it read-only at the gitdir the home's .git file
                     names. Before any row the container run checks that
                     path, the read-only mount and the digest, so head rows
@@ -3027,7 +3071,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	historyOut := fs.String("history-out", "", "with --open-bracket: export admitted HEAD history to a new Git object pack outside the home")
 	moduleCacheDir := fs.String("module-cache", "", "with --open-bracket: download the home's Go module roots into this new directory outside the home and record its digest in the receipt")
 	rosterCopy := fs.String("roster-copy", "", "with --open-bracket: write the host roster's statusgen keys to this new file outside the home for the container, and record its digest in the receipt")
-	gitHistoryDir := fs.String("git-history", "", "with --open-bracket: build a new read-only git directory outside the home from the admitted source, for the container's head rows to mount at the linked worktree's gitdir, and record its digest in the receipt")
+	gitHistoryDir := fs.String("git-history", "", "with --open-bracket: build a new read-only git directory outside the home from the admitted source and the tags under refs/tags/corpus/flipcorpus/ (no other ref), for the container's head rows to mount at the linked worktree's gitdir, and record its digest in the receipt")
 	historyPack := fs.String("history-pack", "", "container-netns --fail-first: read-only admitted-source Git object pack for isolated baseline checkouts")
 	kubeObservation := fs.String("kubernetes-observation", "", "host close only: sha256 digest of observed Kubernetes execution")
 	closeBracket := fs.Bool("close-bracket", false, "host close step of a container run: re-check admission and the tree digest, then append Admission-Bracket to --witness")
@@ -3258,7 +3302,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openBracket && *failFirstMode && *moduleCacheDir == "":
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
 			return verifyrunExitUsageError
-		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord):
+		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord) &&
+			!contractOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}):
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
@@ -3330,6 +3375,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	var container containerAdmit
 	var runCred *runReadCredential
 	sourceReceipt := false
+	contractRun := false
 	if *sandbox == sandboxContainerNetns && !*checkMode {
 		// Inside a --network none container admission is never run: the host's
 		// receipt is read instead, and the host closes the bracket afterwards.
@@ -3366,12 +3412,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		sourceReceipt = container.cell.Acceptance != nil && container.cell.Acceptance.SourceRecord != ""
 		if sourceReceipt {
+			if *failFirstMode || container.moduleBase != "" {
+				contractRun = contractExecution(container.cell,
+					openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev},
+					*serviceLane, *baseLog, *historyPack, rowsSet || *ci || *dryRun)
+			}
 			var problem string
 			switch {
 			case *rootDir == "":
 				problem = "requires --root"
-			case *failFirstMode:
-				problem = "refuses --fail-first"
+			case (*failFirstMode || container.moduleBase != "") && !contractRun:
+				problem = "refuses --fail-first without the exact protected source comparison"
 			case *inContainer:
 				problem = "refuses --in-container"
 			case *transitionRecord != "":
@@ -3560,18 +3611,28 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	adoptKey := ""
-	if strings.HasPrefix(transitionDescriptor, adoptMarker) {
+	controlsMode := strings.HasPrefix(transitionDescriptor, controlsMarker)
+	var controls *controlExecution
+	if controlsMode || strings.HasPrefix(transitionDescriptor, adoptMarker) {
 		if !netnsContainer || !*failFirstMode || rowsSet || *baseLog == "" || *dryRun || *ci || container.moduleBase != adoptParent || *historyPack == "" {
 			_, _ = fmt.Fprintln(stderr, "adoption requires the full admitted fail-first container run, history, base cache and logs")
 			return verifyrunExitCouldNot
 		}
 		var err error
-		adoptKey, err = adoptExecution(transitionDescriptor, attestation, *imageDigest, *baseRev, *deliveringRev)
+		if controlsMode {
+			a, e := parseControls(transitionDescriptor)
+			att, ok := parseContainerAttestation(attestation)
+			if e != nil || !ok || !a.admits(att) || a.image != *imageDigest || *baseRev != adoptParent || *deliveringRev != adoptDelivery {
+				err = fmt.Errorf("invalid controls coordinates")
+			}
+		} else {
+			adoptKey, err = adoptExecution(transitionDescriptor, attestation, *imageDigest, *baseRev, *deliveringRev)
+		}
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return verifyrunExitCouldNot
 		}
-	} else if *failFirstMode && transitionDescriptor != "" {
+	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
 		_, _ = fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
 		return verifyrunExitCouldNot
 	}
@@ -3732,6 +3793,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			bindingVersion, bindingSource = binding.Version, binding.Source
 			crossRepo = crossRepo || bindingVersion == 2
 		}
+		if contractRun {
+			// Ignore Git metadata outside the admitted commit. Import into the
+			// same disposable history used by the ordinary offline pack lane.
+			temp, err := os.MkdirTemp("", "contract-history-")
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
+			defer func() { _ = os.RemoveAll(temp) }()
+			*historyPack = filepath.Join(temp, "history.pack")
+			if err := exportContainerHistory(root, *historyPack, bindingSource); err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
+		}
 		if *historyPack != "" {
 			var err error
 			var cleanup func()
@@ -3806,10 +3882,26 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 			defer retained.close()
 		}
+		if controlsMode {
+			riskyIDs = map[string]bool{"10": true}
+		}
 		ff, ferr = runFailFirstBase(plan, *sandbox, baseRoot, base, rows, riskyIDs, *timeout, *ci, retained)
 		if ferr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", ferr)
 			return verifyrunExitCouldNot
+		}
+		if controlsMode {
+			controls, ferr = executeControls(baseRoot, transitionDescriptor, attestation, container.moduleCache, verify, plan, *timeout, ff, retained)
+			if ferr != nil {
+				_, _ = fmt.Fprintln(stderr, ferr)
+				return verifyrunExitCouldNot
+			}
+			plan.captureOutput = controls.capture
+			for id := range ff {
+				if id != "10" {
+					ff[id] = failFirst{Base: ffShort(adoptParent), State: baseUnproven, Exit: -1}
+				}
+			}
 		}
 		if adoptKey != "" {
 			if err := adoptBaseEvidence(ff, retained, baseRoot, bindingSource); err != nil {
@@ -3889,7 +3981,22 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 		}
 	}
+	var proofLine string
+	if controls != nil {
+		var err error
+		proofLine, err = controls.finish(ws)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return verifyrunExitCouldNot
+		}
+		for i := range ws {
+			ws[i].Base = controlsCell(i+1, controls.proof.Binding, controls.att.source)
+		}
+	}
 	table := witnessTable(ws)
+	if proofLine != "" {
+		table += "\n" + proofLine
+	}
 	if transitionDescriptor != "" {
 		table = transitionDescriptor + "\n\n" + table
 		if protectedExecution.Changes != "" {
@@ -4008,7 +4115,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int {
 	// The audit does not run the lint, so it refuses an unterminated `<!--`
 	// itself (#1939) rather than report rows the rendered page may hide.
-	findings, refusal := closureWitnesses(verify, evidence, path)
+	// A protected table is audited on its latest run whatever its verdict
+	// (#9248): this reports rows, it credits nothing.
+	findings, refusal := selectLatestRun.closureWitnesses(verify, evidence, path)
 	if refusal != "" {
 		fmt.Fprintf(stdout, "%s: refused — %s\n", path, refusal)
 		return verifyrunExitCouldNot
@@ -4028,7 +4137,22 @@ func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int
 	}
 	fmt.Fprintf(stdout, "%s: %d pass, %d fail, %d could-not-run/missing (of %d Verify rows); %d author-added with no acceptance credit\n",
 		path, counts[statePass], counts[stateFail], counts[stateCouldNotRun], len(findings), counts[stateAuthorAdded])
-	return checkExitCode(findings)
+	code := checkExitCode(findings)
+	// A protected run whose recorded verdict is not PASS never audits clean,
+	// even when every row it carries passed (#3342): the record itself says
+	// the run did not pass. Exit 1 keeps its documented meaning, a recorded
+	// FAILURE: a FAIL verdict exits 1, and any other word (BLOCKED, PARTIAL)
+	// is could-not-run, exit 2 (docs/brief-rules.md, rule 36).
+	if code == verifyrunExitPass && hasProtectedTableMarker(evidence) && protectedSelectsRun(evidence) {
+		if word, _, err := latestEvidenceVerdict(evidence); err == nil && word != "" && word != "PASS" {
+			_, _ = fmt.Fprintf(stdout, "%s: the latest run records VERIFY: %s although every row passed; it is not a passing run\n", path, word)
+			if word == "FAIL" {
+				return verifyrunExitFail
+			}
+			return verifyrunExitCouldNot
+		}
+	}
+	return code
 }
 
 // witnessTargetRepo names the repo a witness row for briefPath is written INTO: the
@@ -4156,7 +4280,7 @@ func readAcceptanceRecord(path string) (raw []byte, descriptor string, transitio
 	}
 	descriptor = strings.TrimSpace(string(raw))
 	transition, why = acceptanceRecordKind(descriptor)
-	if strings.HasPrefix(descriptor, adoptMarker) && string(raw) != descriptor && string(raw) != descriptor+"\n" {
+	if (strings.HasPrefix(descriptor, adoptMarker) || strings.HasPrefix(descriptor, controlsMarker)) && string(raw) != descriptor && string(raw) != descriptor+"\n" {
 		why = "noncanonical adoption record"
 	}
 	return

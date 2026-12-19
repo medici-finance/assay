@@ -16,7 +16,10 @@ gate-why: >-
   the eleven-row rule, the genuine parent check and independent controls for one delivery.
   Implementation uses public history and synthetic inputs only.
 decision-trigger: creation
-issues: [8340, 8333]
+decision-issue: 9188
+ruling: "https://github.com/medici-finance/assay/issues/9188#issuecomment-7847345690"
+design: DR-fn51-controls
+issues: [8340, 8333, 9188]
 schema: brief-v2
 version: 1
 authored: 2026-12-17 by worker-desk
@@ -44,7 +47,7 @@ consumers:
 
 ## Context
 
-files: statusgen/acceptanceadoption.go, statusgen/acceptancecontrols.go (new), statusgen/acceptancecontrols_test.go (new), statusgen/acceptancecontrols_e2e_test.go (new), statusgen/controlpairs.go (new), statusgen/controlpairs_test.go (new), statusgen/adoption-controls-mutations.json (new), statusgen/protectedclosure.go, statusgen/acceptancetransition.go, statusgen/acceptanceroutedefinition.go, statusgen/containerbracket.go, statusgen/verifyrun.go, statusgen/failfirst.go, statusgen/verifyclosure.go, docs/protected-paths.md, docs/contracts.md, docs/witness-readers.md, changelog/statusgen-adoption-controls.md (new)
+files: statusgen/acceptanceadoption.go, statusgen/acceptancecontrols.go (new), statusgen/acceptancecontrols_test.go (new), statusgen/acceptancecontrols_e2e_test.go (new), statusgen/controlpairs.go (new), statusgen/controlpairs_test.go (new), statusgen/adoption-controls-mutations.json (new), statusgen/protectedclosure.go, statusgen/acceptancetransition.go, statusgen/acceptanceroutedefinition.go, statusgen/containerbracket.go, statusgen/verifyrun.go, statusgen/failfirst.go, statusgen/verifyclosure.go, statusgen/witnessgate.go, docs/protected-paths.md, docs/contracts.md, docs/witness-readers.md, changelog/statusgen-adoption-controls.md (new)
 
 facts:
 - Delivery: [#5408](https://github.com/medici-finance/assay/pull/5408) introduced the coordinator, tests and all twelve obligations together. The first parent has neither the brief nor the refresh package. The [reviewed controls](../../proposals/forge-neutral-51-acceptance/independent-controls.md) fix the seven delivery blobs and each expected failure.
