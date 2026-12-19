@@ -4030,7 +4030,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int {
 	// The audit does not run the lint, so it refuses an unterminated `<!--`
 	// itself (#1939) rather than report rows the rendered page may hide.
-	findings, refusal := closureWitnesses(verify, evidence, path)
+	// A protected table is audited on its latest run whatever its verdict
+	// (#9248): this reports rows, it credits nothing.
+	findings, refusal := selectLatestRun.closureWitnesses(verify, evidence, path)
 	if refusal != "" {
 		fmt.Fprintf(stdout, "%s: refused — %s\n", path, refusal)
 		return verifyrunExitCouldNot
@@ -4050,7 +4052,22 @@ func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int
 	}
 	fmt.Fprintf(stdout, "%s: %d pass, %d fail, %d could-not-run/missing (of %d Verify rows); %d author-added with no acceptance credit\n",
 		path, counts[statePass], counts[stateFail], counts[stateCouldNotRun], len(findings), counts[stateAuthorAdded])
-	return checkExitCode(findings)
+	code := checkExitCode(findings)
+	// A protected run whose recorded verdict is not PASS never audits clean,
+	// even when every row it carries passed (#3342): the record itself says
+	// the run did not pass. Exit 1 keeps its documented meaning, a recorded
+	// FAILURE: a FAIL verdict exits 1, and any other word (BLOCKED, PARTIAL)
+	// is could-not-run, exit 2 (docs/brief-rules.md, rule 36).
+	if code == verifyrunExitPass && hasProtectedTableMarker(evidence) && protectedSelectsRun(evidence) {
+		if word, _, err := latestEvidenceVerdict(evidence); err == nil && word != "" && word != "PASS" {
+			_, _ = fmt.Fprintf(stdout, "%s: the latest run records VERIFY: %s although every row passed; it is not a passing run\n", path, word)
+			if word == "FAIL" {
+				return verifyrunExitFail
+			}
+			return verifyrunExitCouldNot
+		}
+	}
+	return code
 }
 
 // witnessTargetRepo names the repo a witness row for briefPath is written INTO: the
