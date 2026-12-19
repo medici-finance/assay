@@ -97,6 +97,17 @@ cd tools/pairedversions && go run . --root ../..
 
 Exit codes: `0` consistent · `1` a problem or a could-not-check · `2` usage error.
 
+`pairedversions --help` (and `pairedversions <verb> --help`) prints the command
+tree; `--version` prints the bare build version. Every flag is a declared
+setting; the Go flag package's single-dash spellings (`-root ../..`) still work.
+
+`pairedversions offline --root DIR` runs only the network-free checks — the
+`plugin` pairing, the single release tag, the sha256 shape and the base
+Dockerfile's `DESK_TOOLS_IMAGE` pin — with the same messages and exit codes as
+`plugins/assay/scripts/check-paired-versions.sh`, which is now a thin adapter that
+builds this module and runs that verb. It reads no environment credential and makes
+no network call.
+
 It reads the GitHub REST API (`api.github.com`, or `$GITHUB_API_URL`) for (b),
 (c) and (d), using `$GH_TOKEN` / `$GITHUB_TOKEN` when one is present. It speaks to the
 API directly rather than shelling out to `gh`, because not every self-hosted

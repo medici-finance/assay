@@ -269,12 +269,15 @@ COPY loopadmin/go.mod loopadmin/go.sum /tmp/modsrc/loopadmin/
 COPY cellconfig/go.mod cellconfig/go.sum /tmp/modsrc/cellconfig/
 COPY tools/bugs-gc/go.mod tools/bugs-gc/go.sum /tmp/modsrc/tools/bugs-gc/
 COPY tools/freshness/go.mod tools/freshness/go.sum /tmp/modsrc/tools/freshness/
+COPY tools/harnessgen/go.mod tools/harnessgen/go.sum /tmp/modsrc/tools/harnessgen/
+COPY tools/harnesslint/go.mod tools/harnesslint/go.sum /tmp/modsrc/tools/harnesslint/
 COPY tools/intake-eval/go.mod tools/intake-eval/go.sum /tmp/modsrc/tools/intake-eval/
 COPY tools/loopresolve/go.mod tools/loopresolve/go.sum /tmp/modsrc/tools/loopresolve/
 COPY tools/metrics-harvest/go.mod tools/metrics-harvest/go.sum /tmp/modsrc/tools/metrics-harvest/
 COPY tools/pairedversions/go.mod tools/pairedversions/go.sum /tmp/modsrc/tools/pairedversions/
 COPY tools/plugindrift/go.mod tools/plugindrift/go.sum /tmp/modsrc/tools/plugindrift/
 COPY tools/skillslint/go.mod tools/skillslint/go.sum /tmp/modsrc/tools/skillslint/
+COPY tools/toolvalidation/go.mod tools/toolvalidation/go.sum /tmp/modsrc/tools/toolvalidation/
 COPY tools/winparity/go.mod tools/winparity/go.sum /tmp/modsrc/tools/winparity/
 COPY comms/go.mod /tmp/modsrc/comms/
 COPY deskcore/go.mod /tmp/modsrc/deskcore/
