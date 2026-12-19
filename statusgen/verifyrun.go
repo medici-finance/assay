@@ -3634,6 +3634,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
+		// netnsContainer and --in-container are refused before this point,
+		// and hostBaselineSource also refuses a missing receipt; each term is
+		// kept so this gate states the whole admission scope on its own.
 		if !transitionRun || netnsContainer || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" {
 			_, _ = fmt.Fprintln(stderr, "protected fail-first requires a complete approved transition on the admitted host with --root and --base-log")
 			return verifyrunExitCouldNot

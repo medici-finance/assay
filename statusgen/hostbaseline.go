@@ -48,8 +48,11 @@ func hostBaselineSource(root, path string, check []byte) error {
 		return briefBindingProblem(root, path, b.Brief)
 	}
 	head, err := resolveCommit(root, "HEAD")
-	if err != nil || head != b.Source || treeSHA(root) != ffShort(head) {
-		return fmt.Errorf("require the clean admitted source")
+	if err != nil || head != b.Source {
+		return fmt.Errorf("require the clean admitted source: HEAD is not the admitted source commit")
+	}
+	if treeSHA(root) != ffShort(head) {
+		return fmt.Errorf("require the clean admitted source: the checkout has uncommitted or untracked changes")
 	}
 	return nil
 }
@@ -65,10 +68,22 @@ type hostBaseline struct {
 
 func (h hostBaseline) recheck(ff map[string]failFirst, risky map[string]bool) error {
 	line, _, home, staging, raw, err := verifierAdmission(h.root, h.named)
+	if err != nil {
+		return fmt.Errorf("verifier admission changed during protected comparison: %w", err)
+	}
 	original, _ := checkBinding(h.check)
 	current, bindErr := checkBinding(raw)
-	if err != nil || bindErr != nil || line != h.line || home != "" || staging != h.staging || !reflect.DeepEqual(original, current) {
-		return fmt.Errorf("verifier admission changed during protected comparison")
+	switch {
+	case bindErr != nil:
+		return fmt.Errorf("verifier admission changed during protected comparison: unreadable binding: %w", bindErr)
+	case line != h.line:
+		return fmt.Errorf("verifier admission changed during protected comparison: attestation line differs")
+	case home != "":
+		return fmt.Errorf("verifier admission changed during protected comparison: admission now names a separate home")
+	case staging != h.staging:
+		return fmt.Errorf("verifier admission changed during protected comparison: npm staging differs")
+	case !reflect.DeepEqual(original, current):
+		return fmt.Errorf("verifier admission changed during protected comparison: binding differs")
 	}
 	if err := hostBaselineSource(h.root, h.path, raw); err != nil {
 		return err
@@ -82,22 +97,28 @@ func (h hostBaseline) recheck(ff map[string]failFirst, risky map[string]bool) er
 	if why != "" || !transition || descriptor != h.descriptor || !reflect.DeepEqual(fresh, h.plan) {
 		return fmt.Errorf("protected comparison plan or approval changed: %s", why)
 	}
-	dir, err := h.logs.dir.Stat(".")
-	currentDir, pathErr := os.Lstat(h.logs.dir.Name())
+	return baselineLogsIntact(h.logs, ff, risky)
+}
+
+// baselineLogsIntact requires every risk-bearing row to hold a decided base
+// state whose retained private output is still the file and digest recorded.
+func baselineLogsIntact(logs *baseOutputLog, ff map[string]failFirst, risky map[string]bool) error {
+	dir, err := logs.dir.Stat(".")
+	currentDir, pathErr := os.Lstat(logs.dir.Name())
 	if err != nil || pathErr != nil || !os.SameFile(dir, currentDir) || dir.Mode().Perm() != 0700 {
 		return fmt.Errorf("protected baseline log directory changed")
 	}
 	for id := range risky {
 		f := ff[id]
-		entry, ok := h.logs.rows[id]
+		entry, ok := logs.rows[id]
 		if !ok || (f.State != baseRed && f.State != baseGreen) || entry.digest != f.OutputDigest || entry.name != f.LogName {
 			return fmt.Errorf("row %s lacks a completed comparison with retained output", id)
 		}
-		info, err := h.logs.dir.Lstat(entry.name)
+		info, err := logs.dir.Lstat(entry.name)
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
 			return fmt.Errorf("row %s lost its private baseline log", id)
 		}
-		data, err := h.logs.dir.ReadFile(entry.name)
+		data, err := logs.dir.ReadFile(entry.name)
 		if err != nil || fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != entry.digest {
 			return fmt.Errorf("row %s baseline output changed", id)
 		}
