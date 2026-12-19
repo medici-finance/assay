@@ -452,7 +452,7 @@ original=<sha>
 link=<k>
 predecessor=<previous amendment; delivery for link 1>
 amendment=<sha>
-rows=<id>:<Command|Expect|Command+Expect|PlainCommand|Env|Class|Class+Expect>,...
+rows=<id>:<Command|Expect|Command+Expect|PlainCommand|CommandMarker|Env|Class|Class+Expect>,...
 ```
 
 Rows appear in table order with their exact changed-column token. Every changed
@@ -477,6 +477,25 @@ list, a v1 approval or a changed Verify section cannot authorize this link form.
 It carries the effective table forward unchanged without assigning any row a new
 acceptance revision. Later row corrections still require their own exact links.
 [Design ruling](https://github.com/medici-finance/assay/issues/8440#issuecomment-7438858510)
+
+Use `CommandMarker` only on an ordered v2 link that inserts exactly
+`cmd:` and one space at the start of a single existing visible code span.
+The old cell must have multiple spans and no unambiguous executable command.
+The marked command must be the text of that same span. A second marker, hidden
+markup, selection that overrides a command-shaped first span, or any other
+change to the row refuses this approval. The approved full cell is installed
+and parsed again. Its receipt records the changed column as `Command`.
+Neither a prior `Command` approval nor a v1 approval grants this scope.
+
+The [split ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7869934989)
+covers a special delivery history. In desk-containers/27, the first-parent
+delivery of #8542 already carried the approved RustFS drill while the original
+cell still described MinIO. Only link 2 for row 9 of that exact Assay delivery
+may cross this difference. The planner pins both historical command cells and
+requires the same drill executable, all surrounding delivered text and all
+other cells. The approval must explicitly name `9:CommandMarker` and the
+actual predecessor. This does not admit a baseline run, authorize an amended
+expectation or confer any verification credit.
 
 Use `PlainCommand` in a v2 approval when both Git revisions contain an entire
 unformatted shell command in an explicitly classed `check` or `check:ci` row
