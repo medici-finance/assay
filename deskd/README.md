@@ -67,13 +67,13 @@ existing principal. Selecting that principal preserves the existing custody,
 per-cell `answer_as`, repository, role, origin and capability checks. Custody
 keeps its case-insensitive, whitespace-trimmed login comparison and returns the
 canonical configured identity; the writer verifies that canonical identity.
-An `answer_as` entry alone cannot enable an unconfigured process. The current proving-cell allowlist is exactly `assay` and `house`; it is
+An `answer_as` entry alone cannot enable an unconfigured process. For regular launches the proving-cell allowlist is exactly `assay` and `house`; it is
 code-owned, not configurable. Namespace restrictions are unchanged. Consumer pins,
 runbooks and runtime cutover require separate acceptance; this PR performs none.
 
-## Loopback sign-in for a private proving cell
+## Regular launches with loopback sign-in for a private proving cell
 
-The current policy permits per-user sign-in for private cells named exactly
+Outside the attended setup wizard, per-user sign-in is limited to private cells named exactly
 `assay` or `house`. Their configuration must explicitly set
 `per_user_identity: enabled` and declare a development environment. Merely
 having a development environment or OAuth variables never enables sign-in.
@@ -176,7 +176,7 @@ The process owns the port through sign-in. Stop it with Ctrl-C.
 - Register a private reader for each organization. Select only the listed
   repositories. Setup checks exact repository coverage and the four read
   permissions. It stores App registration state under the cell's inbox
-  directory. Never commit that directory. The reader refreshes every 45 minutes.
+  directory. Never commit that directory. Setup refreshes every reader at final confirmation, then every 45 minutes.
 - Use a separate browser OAuth App. Its callback must match the displayed
   loopback URL. The wizard keeps the client secret in memory for this run.
   Reuse the registration on restart. GitHub's repo scope extends beyond the
@@ -188,6 +188,9 @@ The process owns the port through sign-in. Stop it with Ctrl-C.
   start answering. The cell's blessing authority still determines whether
   a previous reply counts as a ruling. Restart after a roster change.
 
-Setup grants no terminal access. Regular deskd launches retain the existing
-per-user identity rollout rules. This attended preview makes no changes to
-the hosted deployment, the cell's YAML, or its normal startup setting.
+The attended wizard is a separate sign-in opt-in for this process only.
+On an eligible host cell, confirmation on `127.0.0.1` replaces the regular
+`per_user_identity: enabled` flag, the development environment requirement
+and the proving-cell allowlist. The wizard grants no terminal access and
+leaves the cell YAML and regular launch policy unchanged. Stopping the
+process ends the opt-in.

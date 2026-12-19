@@ -50,3 +50,45 @@ func TestBrowserWrittenAnswerAndAckRequireLiveSession(t *testing.T) {
 		t.Fatal("written answer missing")
 	}
 }
+
+func TestAdviceRequiresMatchingBrowser(t *testing.T) {
+	h, sessions := newTestHandlers(t, &fakeWriter{})
+	session, err := sessions.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, header, origin, login string
+		want                        int
+	}{
+		{"valid", "1", "http://127.0.0.1:8787", session.Actor, http.StatusNoContent},
+		{"missing header", "", "http://127.0.0.1:8787", session.Actor, http.StatusForbidden},
+		{"wrong header", "0", "http://127.0.0.1:8787", session.Actor, http.StatusForbidden},
+		{"missing origin", "1", "", session.Actor, http.StatusForbidden},
+		{"other actor", "1", "http://127.0.0.1:8787", "other-" + session.Actor, http.StatusUnauthorized},
+		{"signed out", "1", "http://127.0.0.1:8787", "", http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			h.AuthLogin = func(*http.Request) (string, bool) { return tc.login, tc.login != "" }
+			h.Advice = func(w http.ResponseWriter, _ *http.Request) {
+				called = true
+				w.WriteHeader(http.StatusNoContent)
+			}
+			r := httptest.NewRequest(http.MethodPost, "/answer/sample/advice", nil)
+			r.RemoteAddr = "127.0.0.1:5000"
+			r.AddCookie(&http.Cookie{Name: SessionCookie, Value: session.ID})
+			if tc.origin != "" {
+				r.Header.Set("Origin", tc.origin)
+			}
+			if tc.header != "" {
+				r.Header.Set("X-Assay-Advice", tc.header)
+			}
+			rr := httptest.NewRecorder()
+			h.Handler().ServeHTTP(rr, r)
+			if rr.Code != tc.want || called != (tc.want == http.StatusNoContent) {
+				t.Fatalf("status %d, advice called %t, want status %d", rr.Code, called, tc.want)
+			}
+		})
+	}
+}

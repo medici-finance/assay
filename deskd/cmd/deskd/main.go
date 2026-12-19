@@ -416,8 +416,7 @@ func main() {
 	userSessions := identity.NewSessionStore(nil)
 	oauthCfg := oauthConfigFromEnv(*addr, *apiBase)
 
-	// The ROLLOUT GATE (the service contract Task 9, the authorization contract,
-	// the authorization contract). The per-user path is OFF on every cell that has not
+	// For ordinary launches the per-user path is OFF on every cell that has not
 	// set `per_user_identity: enabled`, and the env vars above are a
 	// PRECONDITION for serving what the config already permitted — never the
 	// enable. Before this, `if oauthCfg.Configured()` was the whole switch,
@@ -425,8 +424,10 @@ func main() {
 	// convention rather than of code.
 	rollout := buildCellRollout(cfg)
 
-	// An explicit, attended local opt-in is confined to this process and
-	// these repositories. The ordinary hosted rollout stays unchanged.
+	// Only the attended loopback wizard can grant a one-process opt-in
+	// without the YAML flag, dev environment or proving-cell allowlist.
+	// Run has verified each reader and received explicit confirmation.
+	// Roster checks below apply before any local session is issued.
 	if setupProfile != nil {
 		oauthCfg.ClientID, oauthCfg.ClientSecret = localSettings.ClientID, localSettings.Secret
 		rollout = &cellRollout{enabled: []string{setupProfile.Cell}, byRepo: map[string]bool{}}

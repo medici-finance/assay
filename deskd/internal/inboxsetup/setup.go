@@ -220,6 +220,17 @@ func (w *wizard) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 				v.Error = "Confirm local sign-in before starting the inbox."
 				break
 			}
+			// Registration and OAuth setup can outlast the readers minted
+			// at stage 2. Start the refresh interval with fresh access.
+			for _, org := range w.Owners {
+				if err := w.backend.verify(r.Context(), org); err != nil {
+					v.Error = "Could not refresh read access for " + org + ". Check the installation and try again."
+					break
+				}
+			}
+			if v.Error != "" {
+				break
+			}
 			w.finished = true
 			out.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = fmt.Fprint(out, `<!doctype html><meta http-equiv="refresh" content="1;url=/auth/login?return_to=%2Finbox"><title>Opening Assay Inbox</title><a href="/auth/login?return_to=%2Finbox">Sign in to open your inbox</a>`)

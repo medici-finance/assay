@@ -106,6 +106,17 @@ func TestSetupFollowsCell(t *testing.T) {
 	if post(4, a.Base, url.Values{}) != 409 || w.finished {
 		t.Fatal("no explicit opt-in")
 	}
+	// Access can lapse between installation and OAuth confirmation.
+	f.ok = false
+	if post(4, a.Base, url.Values{"enable": {"yes"}}) != http.StatusConflict || w.finished {
+		t.Fatal("handed off without refreshing the reader")
+	}
+	select {
+	case <-w.done:
+		t.Fatal("failed refresh ended setup")
+	default:
+	}
+	f.ok = true
 	if post(4, a.Base, url.Values{"enable": {"yes"}}) != 200 || !w.finished {
 		t.Fatal("not started")
 	}
@@ -166,5 +177,34 @@ func TestHandOff(t *testing.T) {
 	}
 	if err := <-done; err != http.ErrServerClosed {
 		t.Fatalf("Serve returned %v, want http.ErrServerClosed", err)
+	}
+}
+
+func TestSetupPostGuards(t *testing.T) {
+	p := testProfile(t, "north", "orchard", "robin")
+	for _, name := range []string{"host", "nonce", "stage"} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeBackend{}
+			w := p.wizard(Settings{}, f)
+			nonce := w.nonce
+			form := url.Values{"stage": {"1"}, "nonce": {nonce}, "account": {"robin"}}
+			if name == "nonce" {
+				form.Set("nonce", "different")
+			}
+			if name == "stage" {
+				form.Set("stage", "2")
+			}
+			req := httptest.NewRequest(http.MethodPost, w.Base+"/go", strings.NewReader(form.Encode()))
+			if name == "host" {
+				req.Host = "example.org"
+			}
+			req.Header.Set("Origin", w.Base)
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rr := httptest.NewRecorder()
+			w.ServeHTTP(rr, req)
+			if rr.Code != http.StatusForbidden || f.keyed || w.nonce != nonce {
+				t.Fatalf("status %d, registered %t, nonce changed %t", rr.Code, f.keyed, w.nonce != nonce)
+			}
+		})
 	}
 }

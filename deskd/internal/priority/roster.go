@@ -32,6 +32,11 @@ func LocalRoster(ctx context.Context) (Roster, error) {
 }
 
 // ReadRoster never sources shell code or merges identities from the launcher's environment.
+// Keep a strict subset of deskcore/trust here. The standalone deskd module
+// builds without a sibling deskcore checkout. ParseDotenv ignores empty
+// assignments and SplitIdentity accepts a trailing colon as unpinned. For
+// browser sign-in a cleared list must revoke trust and a broken pin must
+// fail closed. TestRosterAccountPins covers these deliberate differences.
 func ReadRoster(path string) (Roster, error) {
 	for _, p := range []string{path, filepath.Dir(path)} {
 		st, e := os.Stat(p)
