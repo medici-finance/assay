@@ -98,6 +98,15 @@ PIN_SHA=$(git -c safe.directory="$CLONE" -C "$CLONE" rev-parse --verify 'refs/re
 ORIGIN=$(git -c safe.directory="$CLONE" -C "$CLONE" config --local --get-all remote.origin.url 2>/dev/null) || die "the clone records no origin"
 [ "$ORIGIN" = "https://github.com/$REPO.git" ] || die "the clone's origin is not the selected repository"
 
+# A host-selected comparison uses the released native screener for both
+# revisions. A partial mount or refused cache must never fall back to HEAD.
+if [ -e /run/verify-baseline ] || [ -L /run/verify-baseline ]; then
+  [ "$REPO" = medici-finance/assay ] && [ "$CACHE" = /cache ] || die "wrong protected stage target"
+  /usr/local/bin/statusgen __verifyrun-contract-stage --allow-public-module-downloads "$SHA" || cnc "protected comparison could not prepare the admitted cache"
+  printf 'stage-done %s\n' "$SHA"
+  exit 0
+fi
+
 # --- the module set: every declared module path, before any proxy request -------------------
 # Approved: the module is declared in this clone (a workspace-local module), or its path is on
 # a public vanity host from the list below, or is a github.com path outside the target repo's
