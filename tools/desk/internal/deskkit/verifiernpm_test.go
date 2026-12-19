@@ -65,6 +65,23 @@ func npmStagingFixtureFiles(t *testing.T, lock string, extra map[string]string) 
 		}
 		switch args[0] {
 		case "ci":
+			// npm records the tree it installed in node_modules/.package-lock.json:
+			// the attested lock's entries, without the root.
+			var lock struct {
+				Packages map[string]json.RawMessage `json:"packages"`
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, "package-lock.json")); err == nil {
+				_ = json.Unmarshal(b, &lock) // a lock the screen refused never reaches npm
+			}
+			delete(lock.Packages, "")
+			if lock.Packages == nil {
+				lock.Packages = map[string]json.RawMessage{}
+			}
+			hidden, err := json.Marshal(map[string]any{"lockfileVersion": 3, "packages": lock.Packages})
+			if err != nil {
+				t.Fatal(err)
+			}
+			write("node_modules/.package-lock.json", string(hidden), 0o644)
 			write("node_modules/lib/package.json", `{"name":"lib","version":"1.0.0"}`, 0o644)
 			write("node_modules/lib/bin/tool.js", "#!/usr/bin/env node\n", 0o755)
 			if err := os.MkdirAll(filepath.Join(dir, "node_modules/.bin"), 0o755); err != nil {

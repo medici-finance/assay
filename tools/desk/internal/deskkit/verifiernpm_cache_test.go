@@ -255,6 +255,63 @@ func TestNpmLockShapes(t *testing.T) {
 		"shrinkwrap entry": {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `","hasShrinkwrap":true}`), "hasShrinkwrap"},
 		"case shrinkwrap":  {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `","HasShrinkwrap":true}`), "not \"hasShrinkwrap\" exactly"},
 		"shrinkwrap false": {npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `","hasShrinkwrap":false}`), ""},
+		"key dotdot":       {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/../../escape":` + good + `}}`, "not a node_modules path"},
+		"key vendor":       {`{"lockfileVersion":3,"packages":{` + root + `,"vendor/x":` + good + `}}`, "not a node_modules path"},
+		"key scoped":       {`{"lockfileVersion":3,"packages":{` + root + `,"node_modules/@s/x":` + good + `,"node_modules/@s/x/node_modules/y":` + good + `}}`, ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := npmLockProblem([]byte(c.lock))
+			if c.want == "" {
+				if got != "" {
+					t.Fatalf("lock refused: %s", got)
+				}
+				return
+			}
+			if !strings.Contains(got, c.want) {
+				t.Fatalf("want refusal %q, got %q", c.want, got)
+			}
+		})
+	}
+}
+
+// npmSpecRefused is the lock screen's refusal of a dependency spec that is not
+// a registry version range or an npm: alias.
+const npmSpecRefused = "not a registry version range"
+
+// regression: #9193
+// npm re-resolves a dependency edge whose spec the locked entry does not
+// satisfy, and npm ci checks versions only, so every dependency spec the lock
+// carries (in the root entry and in every other entry, in each of its spec
+// maps) must be a registry version range or an npm: alias of one. One row per
+// spec map; registry ranges, tags and aliases still pass.
+func TestNpmLockSpecMaps(t *testing.T) {
+	good := `"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"`
+	inner := `"node_modules/inner":{` + good + `}`
+	entry := func(member string) string {
+		return `{"lockfileVersion":3,"packages":{"":{"name":"fixture"},"node_modules/dep":{` + good + `,` + member + `},` + inner + `}}`
+	}
+	rootWith := func(member string) string {
+		return `{"lockfileVersion":3,"packages":{"":{"name":"fixture",` + member + `},"node_modules/dep":{` + good + `},` + inner + `}}`
+	}
+	cases := map[string]struct{ lock, want string }{
+		"entry deps url":      {entry(`"dependencies":{"inner":"http://registry.example.invalid/inner-1.0.0.tgz"}`), npmSpecRefused},
+		"entry optional git":  {entry(`"optionalDependencies":{"inner":"git+https://example.invalid/o/r.git"}`), npmSpecRefused},
+		"entry peer file":     {entry(`"peerDependencies":{"inner":"file:../inner"}`), npmSpecRefused},
+		"entry dev path":      {entry(`"devDependencies":{"inner":"../inner"}`), npmSpecRefused},
+		"entry deps dot":      {entry(`"dependencies":{"inner":"."}`), npmSpecRefused},
+		"entry alias url":     {entry(`"dependencies":{"inner":"npm:inner@https://example.invalid/inner.tgz"}`), npmSpecRefused},
+		"entry overrides":     {entry(`"overrides":{"inner":"https://example.invalid/inner-1.0.0.tgz"}`), npmSpecRefused},
+		"root deps url":       {rootWith(`"dependencies":{"dep":"https://example.invalid/dep-1.0.0.tgz"}`), npmSpecRefused},
+		"root dev shorthand":  {rootWith(`"devDependencies":{"dep":"o/r"}`), npmSpecRefused},
+		"root optional git":   {rootWith(`"optionalDependencies":{"dep":"github:o/r"}`), npmSpecRefused},
+		"root peer link":      {rootWith(`"peerDependencies":{"dep":"link:../dep"}`), npmSpecRefused},
+		"root overrides nest": {rootWith(`"overrides":{"dep":{".":"1.0.0","inner":"http://example.invalid/i.tgz"}}`), npmSpecRefused},
+		"deps not a map":      {entry(`"dependencies":"inner"`), "not an object"},
+		"spec not a string":   {entry(`"dependencies":{"inner":1}`), "not a string"},
+		"case dependencies":   {entry(`"Dependencies":{"inner":"http://example.invalid/i.tgz"}`), "not \"dependencies\" exactly"},
+		"registry specs": {rootWith(`"dependencies":{"dep":"^1.0.0","a":"~1.2 || >=2.0.0 <3","b":"latest","c":"npm:@s/real@^1.0.0","d":"*","e":"","f":"1.x","g":"npm:real"},` +
+			`"overrides":{"dep":"$dep","a@1":{".":"1.2.3"}}`), ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -300,6 +357,123 @@ func TestNpmShrinkwrapRefused(t *testing.T) {
 	tree := map[string]string{"pkg/package.json": "100644 a", "pkg/package-lock.json": "100644 b", "pkg/npm-shrinkwrap.json": "100644 c"}
 	if p := npmPackageProblem("pkg", tree, false); !strings.Contains(p, "npm-shrinkwrap.json") {
 		t.Fatalf("admission's package check passed a shrinkwrap: %q", p)
+	}
+}
+
+// regression: #9193
+// A shrinkwrap that appears in the package directory after the home was
+// closed (here, while the npm version probe runs) is still refused before
+// npm ci runs: the on-disk check sits directly before npm.
+func TestNpmShrinkwrapLate(t *testing.T) {
+	lock := npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`)
+	root, _, _ := npmStagingFixtureLock(t, lock)
+	_, home, err := verifierHome(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	npmStageNpmVersion = func(string, []string) (string, error) {
+		return "10.9.0", os.WriteFile(filepath.Join(home, npmFixturePkg, "npm-shrinkwrap.json"), []byte(lock), 0o644)
+	}
+	ran := false
+	prev := npmStageCommand
+	npmStageCommand = func(dir string, env []string, args ...string) error { ran = true; return prev(dir, env, args...) }
+	_, err = StageVerifierNpm(root, "brief.md", npmFixturePkg, npmFixtureCache(t), false)
+	if err == nil || ExitCodeOf(err) != ExitRefused || !strings.Contains(err.Error(), "npm-shrinkwrap.json") {
+		t.Fatalf("want exit %d refusal naming npm-shrinkwrap.json, got exit %d: %v", ExitRefused, ExitCodeOf(err), err)
+	}
+	if ran {
+		t.Fatalf("npm ci ran with a shrinkwrap in the package directory")
+	}
+}
+
+// regression: #9193
+// npm reads the package's own package.json dependency specs and overrides as
+// well as the lock, and re-resolves an edge the locked entry does not satisfy.
+// So each spec map and overrides in the attested package.json must hold only
+// registry version ranges or npm: aliases. One row per map; a refused package
+// runs no npm and leaves no record.
+func TestNpmManifestSpecs(t *testing.T) {
+	lock := npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`)
+	manifest := func(member string) string { return `{"name":"fixture",` + member + `}` }
+	cases := map[string]struct{ manifest, want string }{
+		"deps url":       {manifest(`"dependencies":{"dep":"http://registry.example.invalid/dep-1.0.0.tgz"}`), npmSpecRefused},
+		"dev shorthand":  {manifest(`"devDependencies":{"dep":"o/r"}`), npmSpecRefused},
+		"optional git":   {manifest(`"optionalDependencies":{"dep":"git+https://example.invalid/o/r.git"}`), npmSpecRefused},
+		"peer file":      {manifest(`"peerDependencies":{"dep":"file:../dep"}`), npmSpecRefused},
+		"overrides url":  {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep":"https://example.invalid/dep-1.0.0.tgz"}`), npmSpecRefused},
+		"overrides nest": {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep":{".":"1.0.0","inner":"file:../inner"}}`), npmSpecRefused},
+		"case deps":      {manifest(`"Dependencies":{"dep":"http://example.invalid/d.tgz"}`), "not \"dependencies\" exactly"},
+		"registry":       {manifest(`"dependencies":{"dep":"^1.0.0"},"devDependencies":{"t":"npm:@s/t@~2"},"overrides":{"dep":"$dep","t@2":{".":"2.1.0"}}`), ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, _, _ := npmStagingFixtureFiles(t, lock, map[string]string{npmFixturePkg + "/package.json": c.manifest})
+			ran := false
+			prev := npmStageCommand
+			npmStageCommand = func(dir string, env []string, args ...string) error { ran = true; return prev(dir, env, args...) }
+			staged, err := StageVerifierNpm(root, "brief.md", npmFixturePkg, npmFixtureCache(t), false)
+			if c.want == "" {
+				if err != nil || staged.NpmStaging == nil {
+					t.Fatalf("package refused: %v", err)
+				}
+				return
+			}
+			if err == nil || ExitCodeOf(err) != ExitRefused || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want exit %d refusal %q, got exit %d: %v", ExitRefused, c.want, ExitCodeOf(err), err)
+			}
+			if ran {
+				t.Fatalf("npm ran on a refused package.json")
+			}
+			if r, _ := verifierLoad(root); r.NpmStaging != nil {
+				t.Fatalf("a refused staging left a record")
+			}
+		})
+	}
+}
+
+// regression: #9193
+// After npm ci, the tree npm records it installed (node_modules/.package-lock.json)
+// must hold only entries of the attested lock, each with the lock's own
+// resolved and integrity: an entry npm installed from anything else refuses,
+// as does a missing record. A refused tree leaves no staging record.
+func TestNpmInstalledTree(t *testing.T) {
+	lock := npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`)
+	other := strings.Replace(npmGoodIntegrity, npmGoodIntegrity[7:11], "AAAA", 1)
+	cases := map[string]struct{ hidden, want string }{
+		"as locked":       {"", ""},
+		"resolved other":  {`{"lockfileVersion":3,"packages":{"node_modules/dep":{"version":"1.0.0","resolved":"http://registry.example.invalid/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}}}`, "the attested lock does not bind"},
+		"integrity other": {`{"lockfileVersion":3,"packages":{"node_modules/dep":{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + other + `"}}}`, "the attested lock does not bind"},
+		"not in lock":     {`{"lockfileVersion":3,"packages":{"node_modules/dep":{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"},"node_modules/extra":{"version":"1.0.0","resolved":"https://registry.npmjs.org/extra/-/extra-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}}}`, "the attested lock does not bind"},
+		"no record":       {"-", "no record of the tree it installed"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, _, _ := npmStagingFixtureLock(t, lock)
+			prev := npmStageCommand
+			npmStageCommand = func(dir string, env []string, args ...string) error {
+				if err := prev(dir, env, args...); err != nil || args[0] != "ci" || c.hidden == "" {
+					return err
+				}
+				p := filepath.Join(dir, "node_modules", ".package-lock.json")
+				if c.hidden == "-" {
+					return os.Remove(p)
+				}
+				return os.WriteFile(p, []byte(c.hidden), 0o644)
+			}
+			staged, err := StageVerifierNpm(root, "brief.md", npmFixturePkg, npmFixtureCache(t), false)
+			if c.want == "" {
+				if err != nil || staged.NpmStaging == nil {
+					t.Fatalf("installed tree refused: %v", err)
+				}
+				return
+			}
+			if err == nil || ExitCodeOf(err) != ExitRefused || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want exit %d refusal %q, got exit %d: %v", ExitRefused, c.want, ExitCodeOf(err), err)
+			}
+			if r, _ := verifierLoad(root); r.NpmStaging != nil {
+				t.Fatalf("a refused staging left a record")
+			}
+		})
 	}
 }
 
