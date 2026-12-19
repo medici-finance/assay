@@ -55,11 +55,14 @@ func ReadRoster(path string) (Roster, error) {
 			continue
 		}
 		k := strings.TrimSpace(key)
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && (v[0] == '"' || v[0] == 39) && v[len(v)-1] == v[0] {
-			v = v[1 : len(v)-1]
+		switch k {
+		case "ASSAY_BLESS_LOGIN", "ASSAY_TRUSTED_LOGINS", "ASSAY_TRUSTED_BOT_SLUGS":
+			value, err := rosterValue(v)
+			if err != nil {
+				return Roster{}, err
+			}
+			vals[k] = strings.ToLower(value)
 		}
-		vals[k] = strings.ToLower(v)
 	}
 	split := func(key string) []string {
 		return strings.FieldsFunc(vals[key], func(c rune) bool { return strings.ContainsRune(",; \t\r\n", c) })
@@ -113,4 +116,21 @@ func ReadRoster(path string) (Roster, error) {
 		}
 	}
 	return r, nil
+}
+
+// rosterValue accepts a single list, optionally quoted as a whole, and a
+// trailing comment. No roster identity can contain a literal hash or quote.
+func rosterValue(raw string) (string, error) {
+	value, _, comment := strings.Cut(raw, "#")
+	if comment && value != "" && !strings.HasSuffix(value, " ") && !strings.HasSuffix(value, "\t") {
+		return "", errInvalidRoster
+	}
+	value = strings.TrimSpace(value)
+	if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
+		value = value[1 : len(value)-1]
+	}
+	if strings.ContainsAny(value, "\"'") {
+		return "", errInvalidRoster
+	}
+	return value, nil
 }

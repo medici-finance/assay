@@ -3,6 +3,7 @@ package priority
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -45,5 +46,48 @@ func TestRosterAccountPins(t *testing.T) {
 	r, err = ReadRoster(path)
 	if err != nil || r.Verified("robin", 224) {
 		t.Fatal("cleared trust list retained a login", err)
+	}
+}
+
+func TestRosterAssignments(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "roster.env")
+	read := func(value string) (Roster, error) {
+		t.Helper()
+		data := "ASSAY_BLESS_LOGIN='owner:123' # primary account\r\n" +
+			"export ASSAY_TRUSTED_LOGINS=" + value + "\n" +
+			"ASSAY_TRUSTED_BOT_SLUGS=github:reader:456\t# automation only\n"
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return ReadRoster(path)
+	}
+	for _, value := range []string{
+		`"Robin:224 taylor" # team members`,
+		`'Robin:224,taylor'  # team's accounts`,
+		"Robin:224;taylor\t# team members",
+	} {
+		r, err := read(value)
+		if err != nil {
+			t.Fatalf("read %q: %v", value, err)
+		}
+		if !r.Verified("owner", 123) || !r.Verified("robin", 224) || r.Verified("robin", 225) || !r.Verified("taylor", 91) {
+			t.Errorf("incorrect membership for %q", value)
+		}
+		if r.Human("team") || r.Verified("members", 91) || r.Human("accounts") || len(r.Apps) != 1 || r.Apps[0] != "reader" {
+			t.Errorf("unexpected roster for %q: %v, %v", value, r.Trusted, r.Apps)
+		}
+	}
+	r, err := read(" # no additional people")
+	if err != nil || !slices.Equal(r.Trusted, []string{"owner", "reader[bot]", "app/reader"}) {
+		t.Fatalf("empty list: %v, %v", r.Trusted, err)
+	}
+	for _, value := range []string{`"robin taylor`, `'robin' taylor`, `"robin # taylor"`, "robin#taylor", "robin' taylor"} {
+		if _, err := read(value); err == nil {
+			t.Errorf("accepted ambiguous assignment %q", value)
+		}
 	}
 }
