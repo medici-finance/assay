@@ -1,0 +1,4 @@
+// MaxNameLength is the longest name or atespace a resource may have.
+const MaxNameLength = 63
+
+var nameRegexp = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)

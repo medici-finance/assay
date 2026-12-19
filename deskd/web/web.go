@@ -30,9 +30,12 @@ package web
 import (
 	"embed"
 	"fmt"
+	"github.com/medici-finance/assay/deskd/internal/adapter"
+	"github.com/medici-finance/assay/deskd/internal/advice"
 	"github.com/medici-finance/assay/deskd/internal/humanid"
 	"html/template"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -41,6 +44,7 @@ import (
 	"github.com/medici-finance/assay/deskd/internal/domain"
 	"github.com/medici-finance/assay/deskd/internal/identity"
 	"github.com/medici-finance/assay/deskd/internal/index"
+	"github.com/medici-finance/assay/deskd/internal/priority"
 )
 
 //go:embed templates/*.html static/*
@@ -48,7 +52,10 @@ var assets embed.FS
 
 // Deps are what the web layer reads. It never writes GitHub and holds no token.
 type Deps struct {
-	DB *index.DB
+	Decisions  *priority.Feed
+	Discussion adapter.DiscussionReader
+	Advice     advice.Provider
+	DB         *index.DB
 	// Config is the cell/loop config the Portfolio running-automations strip
 	// derives its rows from (§3.4). It is optional: with no config
 	// the strip renders empty and says so, never a fabricated row.
@@ -128,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /inbox", s.handleInbox)
 	mux.HandleFunc("GET /item/{id}", s.handleItem)
+	mux.HandleFunc("GET /item/{id}/discussion", s.handleItem)
 	// Altitude panes. Each carries the §5.2 ambient strip at its own
 	// scope; all reads are over the derived index.
 	mux.HandleFunc("GET /roadmap", s.handleRoadmap)
@@ -150,7 +158,27 @@ func (s *Server) Handler() http.Handler {
 
 func funcMap() template.FuncMap {
 	return template.FuncMap{
-		"humanAge":   humanAge,
+		"humanAge": humanAge,
+		"kindName": func(kind string) string {
+			switch kind {
+			case "needs-decision":
+				return "Decision"
+			case "question":
+				return "Question"
+			case "help-wanted":
+				return "Help wanted"
+			}
+			return kind
+		},
+		"viewLink": func(f filterVM, view string) string {
+			q := url.Values{"view": {view}}
+			for k, v := range map[string]string{"kind": f.Kind, "cell": f.Cell, "state": f.State, "urgency": f.Urgency} {
+				if v != "" {
+					q.Set(k, v)
+				}
+			}
+			return "/inbox?" + q.Encode()
+		},
 		"humanLogin": humanid.Login,
 		"add":        func(a, b int) int { return a + b },
 	}
@@ -173,6 +201,10 @@ type blockVM struct {
 }
 
 type rowVM struct {
+	Reference   string
+	Updated     string
+	Acked       bool
+	Closed      bool
 	ID          string
 	Title       string
 	Cell        string
@@ -211,6 +243,7 @@ type filterVM struct {
 }
 
 type inboxVM struct {
+	CanRank     bool
 	Filter      filterVM
 	Flat        bool
 	Rows        []rowVM   // flat view
@@ -251,11 +284,16 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 	}
 	vms := s.toRowVMs(rows)
 	vms = s.filterByCapability(r, vms)
+	if f.View == "top" {
+		s.servePriority(w, r, f, vms)
+		return
+	}
 	vms = applyFilters(vms, f)
 
 	vm := inboxVM{Filter: f, Total: len(vms), UrgentCount: urgentCount(vms), QueryString: r.URL.RawQuery, WebMCPDev: s.deps.WebMCPDev}
 	if s.deps.Viewer != nil {
 		vm.Viewer = s.deps.Viewer.SurfaceViewer(r)
+		vm.CanRank = vm.Viewer.Authenticated && s.deps.Decisions != nil
 	}
 	if f.View == "grouped" {
 		vm.Flat = false
@@ -294,7 +332,8 @@ func (s *Server) filterByCapability(r *http.Request, rows []rowVM) []rowVM {
 
 // itemVM carries one escalation's detail plus its artifact-trail escalation node.
 type itemVM struct {
-	Row rowVM
+	Adviser string
+	Row     rowVM
 	// Trail is the item-detail artifact trail (spec §2.5/§2.6). This build
 	// ingests only escalation issues (the read surface sourcesNotRead: no artifact
 	// plane yet), so the trail carries the escalation's own node — dashed-gold
@@ -316,6 +355,7 @@ type trailNodeVM struct {
 }
 
 func (s *Server) handleItem(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	id := r.PathValue("id")
 	rows, err := s.deps.DB.Inbox("", true)
 	if err != nil {
@@ -333,11 +373,22 @@ func (s *Server) handleItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no escalation with that id", http.StatusNotFound)
 		return
 	}
+	if r.Pattern == "GET /item/{id}/discussion" {
+		s.serveDiscussion(w, r, found.Links["platform"])
+		return
+	}
 	rvm := s.toRowVM(*found)
 	vm := itemVM{Row: rvm, Trail: escalationTrail(rvm)}
 	if s.deps.Viewer != nil {
 		owner, name := ownerNameFromURL(rvm.PlatformURL)
 		vm.Viewer = s.deps.Viewer.ViewerFor(r, owner, name)
+	}
+	if s.deps.Advice != nil && vm.Viewer.CanAnswer && vm.Viewer.Authenticated {
+		vm.Adviser = s.deps.Advice.Name(rvm.Cell)
+	}
+	if r.Pattern == "POST /answer/{id}/advice" {
+		s.suggest(w, r, vm)
+		return
 	}
 	if err := s.tmpl.ExecuteTemplate(w, "item.html", vm); err != nil {
 		http.Error(w, "render failed: "+err.Error(), http.StatusInternalServerError)
@@ -389,6 +440,7 @@ func (s *Server) toRowVMs(rows []index.Row) []rowVM {
 
 func (s *Server) toRowVM(r index.Row) rowVM {
 	vm := rowVM{
+		Closed: r.Closed, Acked: r.Acked != nil,
 		ID:          string(r.ID),
 		Title:       r.Title,
 		Cell:        string(r.Cell),
@@ -402,6 +454,13 @@ func (s *Server) toRowVM(r index.Row) rowVM {
 		PlatformURL: r.Links["platform"],
 		Answered:    r.Answer != nil,
 		RawBody:     r.RawBody,
+	}
+	if r.Updated != nil {
+		vm.Updated = r.Updated.UTC().Format(time.RFC3339Nano)
+	}
+	if _, name := ownerNameFromURL(vm.PlatformURL); name != "" {
+		_, num, _ := strings.Cut(vm.PlatformURL, "/issues/")
+		vm.Reference = name + " #" + num
 	}
 	if r.Attention != nil {
 		vm.Glyph, vm.Word, vm.State = r.Attention.Glyph, r.Attention.Word, string(r.Attention.State)
@@ -428,7 +487,11 @@ func (s *Server) toRowVM(r index.Row) rowVM {
 func applyFilters(rows []rowVM, f filterVM) []rowVM {
 	var out []rowVM
 	for _, r := range rows {
-		if f.State != "" && r.State != f.State {
+		if f.State == "open" {
+			if r.Closed || r.Answered {
+				continue
+			}
+		} else if f.State != "" && r.State != f.State {
 			continue
 		}
 		if f.Kind != "" && r.Kind != f.Kind {
