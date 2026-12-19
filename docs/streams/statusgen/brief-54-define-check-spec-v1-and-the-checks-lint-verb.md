@@ -23,7 +23,8 @@ gate-why: >-
   token prefix, a PEM header) in any string field. It cannot recognise a secret that has no known
   shape, so it narrows the risk rather than closing it. The lane, environment and risk-bearing
   rules keep the existing controls: a row that needs a host or service is never put on the lane
-  CI re-runs, and a risk-bearing row cannot drop its fail-first obligation. The human confirms
+  CI re-runs, and a risk-bearing row cannot drop its fail-first obligation, because its rendered
+  Expect cell carries the tag where the fail-first gate reads it (pinned by row 8). The human confirms
   the field set, the lint rules, the credential rule, and that this brief, not the converter,
   owns the linter.
 decision-trigger: start
@@ -63,9 +64,10 @@ facts:
 - The spec's environment model differs from today's runner, and the difference is deliberate. A check declares its whole `env` and the runner passes it as given. Today the runner instead scrubs the inherited environment against an allow-list (`admittedRowEnv`, `verifieradmission.go:222`). Reconciling the two belongs to the later runner brief, not to this one.
 - statusgen already depends on `gopkg.in/yaml.v3` (`statusgen/go.mod`), so the decoder needs no new module.
 - Existing controls the object must keep (read at fbad97fb36):
-  - `rowEnvKindProblem` (`statusgen/rowclass.go:630`) refuses a `check:ci` row whose Env cell names a host, service or cluster, because CI re-runs `check:ci` network-off on the checkout alone (issue #6065). It also refuses a classed `check` row with no Env.
+  - `rowEnvKindProblem` (`statusgen/rowclass.go:630`) refuses a `check:ci` row whose Env cell names a host, service or cluster, because CI re-runs `check:ci` network-off on the checkout alone (issue #6065). In a table that has an Env column it also refuses a classed `check` or `check:cluster` row with an empty Env cell. The rule runs only for tables with an Env column (`rowEnvProblem`, `rowclass.go:539`, called when the table has one at `:756`), so today a classed `check` row in a table with no Env column passes.
   - `service:<name>:<NAME>,…` declares the dev-env names a row may receive. The names are checked against a deny-by-default allow-list (`rowclass.go:378`ff).
-  - The fail-first-closure gate (`failFirstRiskyIDs`, `statusgen/failfirst.go:182`) holds a row when the brief answers any risk question yes, or when the row carries the risk-bearing tag (`riskBearingRowRe`, `statusgen/unrun.go:108`: `risk-bearing`, `live`, `mutating`, `end-to-end`). Obligation words after the class (`+mutation`, `+flow`, `+dereference`, `+neighbour`) are split by `SplitRowClassCell` (`statusgen/briefdoc/verification.go:679`).
+  - The fail-first-closure gate (`failFirstRiskyIDs`, `statusgen/failfirst.go:182`) holds a row when the brief answers any risk question yes, or when the row carries the risk-bearing tag (`riskBearingRowRe`, `statusgen/unrun.go:108`: `risk-bearing`, `live`, `mutating`, `end-to-end`).
+  - The tag is read only from the Command and Expect cells, never from the Class cell. `failFirstRiskyIDs` matches `verifyRow.RiskText`, which is the Command cell plus the Expect cell (`statusgen/verifyrun.go:1979`, built at `:2055`). `unrunFindings` reads the same two cells (`parseVerifyItems`, `statusgen/unrun.go:202`, matched at `:335`). Obligation words after the class (`+mutation`, `+flow`, `+dereference`, `+neighbour`) are split by `SplitRowClassCell` (`statusgen/briefdoc/verification.go:679`).
   - A check object that dropped any of these would let a rendered table lose an input that one of these controls reads.
 layering: no new component. One new spec document, one Go file in the existing statusgen package, one verb in the existing dispatcher.
 design-fit:
@@ -123,10 +125,10 @@ Default if no answer: none — blocks until answered.
    - `apiVersion: assay.dev/check/v1`; `id`: stable, never reused, of the form `<stream>/<NN>#<row>`, equal to the id derived from the file's path `docs/streams/<stream>/checks/<NN>/<row>.yaml`.
    - `lane`: one of `offline`, `env`, `online`, `cluster`, `model`, `human`.
      - `offline` needs the checkout alone.
-     - `env` needs a named host or service and is never re-run by CI.
+     - `env` needs a host or a service (the `name` is optional, as in today's bare `host` Env) and is never re-run by CI.
    - `intent`: one sentence.
    - `environment`: `kind` (one of `tree`, `host`, `service`, `cluster`), an optional `name`, and `declared`. `declared` is the list of dev-env names a `service` check may receive, under the same deny-by-default allow-list `rowclass.go` applies to `service:<name>:<NAME>,…` today. `declared` is empty for every other kind.
-   - `witness`: `ci` (CI re-runs it network-off on the checkout alone) or `non-implementer` (someone other than the implementer runs it where its environment exists).
+   - `witness`: `ci` (CI re-runs it network-off on the checkout alone) or `non-implementer` (someone other than the implementer runs it where its environment exists). `witness` is required on every lane except `human`, and a missing `witness` is refused, never defaulted. In particular, every check whose `environment.kind` is not `tree` must say `witness: non-implementer`.
    - `risk-bearing`: a boolean, true exactly when the fail-first-closure gate would hold the row, meaning the brief answers any risk question yes or the row carries the risk-bearing tag. `obligations`: a list drawn from the closed set `mutation`, `flow`, `dereference`, `neighbour`.
    - `image`: a runner-image name (never a digest or tag), resolved to a digest through the lock file `check-images.lock` at the repository root, read at the commit under test.
    - `sources`: a list of repositories, each at a recorded commit (`subject`, meaning the commit under test, or a pin named in the adopter version file) with a mount path; the first entry is the working directory.
@@ -140,8 +142,10 @@ Default if no answer: none — blocks until answered.
    - **Delivery variables.** The runner injects immutable `DELIVERY_BASE` and `DELIVERY_HEAD`. The spec file is read from the head and supplied to the run separately from the source tree, so a brief added by its own delivering commit still gets a base run.
    - **Rendering.** statusgen renders a brief's Verify table from its checks between generated markers; nothing reads that table back. (Specified here; implemented by a later brief.)
      - The rendered Class cell carries the legacy class: `check:ci` for `witness: ci`, `check` for a non-implementer offline or env check, `check:cluster`, `gate:model`, `gate:human`.
-     - The obligation words follow the class as `+<word>`, and the risk-bearing tag follows them when `risk-bearing` is true.
-     - The Env cell is rendered from `environment`, so the readers that key on these cells today still see every input.
+     - The obligation words follow the class as `+<word>`. `SplitRowClassCell` reads them from there today.
+     - The Env cell is rendered from `environment`.
+     - The Expect cell begins with the rendered `exit N` clause. When `risk-bearing` is true, its last clause is the bare word `risk-bearing`. The tag goes in the Expect cell, not the Class cell, because the fail-first-closure gate and `unrunFindings` read only the Command and Expect cells (see facts). So the readers that key on these cells today still see every input.
+     - This brief delivers the pure function that turns one check into its four cells (`checkSpecRowCells`, in `statusgen/checkspec.go` (planned)), so the rule is tested where it is defined (row 8). Writing whole tables between markers stays with the later brief.
    - **Worked example.** One complete check in a fenced `yaml` block under a heading `## Worked example`, with a `compare_to` matcher and `discriminates: base`.
    - **Lint rules** as a numbered list, one rule id each, matching Task 2.
 2. **Validator, `statusgen/checkspec.go` (planned).** Decode strictly (unknown fields refused) and return every problem with a stable rule id. Rules:
@@ -155,23 +159,26 @@ Default if no answer: none — blocks until answered.
      - `lane: offline` requires `environment.kind: tree`.
      - `witness: ci` requires `lane: offline` with `environment.kind: tree`. This mirrors the `check:ci` refusal in `rowclass.go:630`.
      - `lane: env` requires `environment.kind` `host` or `service` and `witness: non-implementer`.
-     - `lane: cluster` requires `environment.kind: cluster`.
-     - A missing `environment` on a lane that runs a command is refused.
+     - `lane: cluster` requires `environment.kind: cluster` and `witness: non-implementer`.
+     - `lane: online` requires `environment.kind` `tree`, `host` or `service` and `witness: non-implementer`. CI never re-runs an online check.
+     - `lane: model` requires `environment.kind: tree` and `witness: non-implementer`.
+     - `lane: human` must have no `environment` and no `witness`.
+     - A missing `environment` or `witness` on any other lane is refused.
    - `declared-names`: `environment.declared` is non-empty only for `kind: service`, and every name passes the existing allow-list.
    - `guard-risk-bearing`: `discriminates: guard` on a `risk-bearing: true` check is refused. `risk-bearing-brief` (verb only, with `--root`): a check whose brief answers any risk question yes must say `risk-bearing: true`. When the brief cannot be read, the result is could-not-check.
    - `obligation-set`: every `obligations` entry is in the closed set.
    - `compare-nonvacuous`: a `compare_to` argv equal to `run.argv` is refused.
    - `matcher-vacuous`: refused when the only matchers can match anything: a `regex` that matches every string in the spec's fixed probe set, `lines >= 0`, or an `exit` list naming every code 0–255.
    - `prose-only`: a check with no `run` is refused unless `lane: human`.
-   - `id-path`: `id` matches its path; `api-version`: the exact string; `discriminates-set`: one of the two forms, a guard with an empty reason refused; `delivery-reserved`: `env` setting `DELIVERY_BASE` or `DELIVERY_HEAD` is refused; `image-locked`: `image` is a name present in the lock file (when the lock file is absent, could-not-check, never pass); `todo-marker`: any string value starting `TODO(` is refused.
-3. **Verb.** `statusgen checks lint [--root DIR] [FILE…]` lints the named files, or every `docs/streams/*/checks/**/*.yaml` under the root. Exit 0 when every file is clean, 1 when any problem is found (one line each: `path: rule-id: message`), 3 when a file cannot be read, the lock file is absent for an `image-locked` check, or a brief needed by `risk-bearing-brief` cannot be read (could-not-check), 2 on a usage error. Exit 3 wins over exit 0: a run with any could-not-check never exits 0.
+   - `unknown-field`: strict decoding met a field the spec does not define. `id-path`: `id` matches its path; `api-version`: the exact string; `discriminates-set`: one of the two forms, a guard with an empty reason refused; `delivery-reserved`: `env` setting `DELIVERY_BASE` or `DELIVERY_HEAD` is refused; `image-locked`: `image` is a name present in the lock file (when the lock file is absent, could-not-check, never pass); `todo-marker`: any string value starting `TODO(` is refused.
+3. **Verb.** `statusgen checks lint [--root DIR] [FILE…]` lints the named files, or every `docs/streams/*/checks/**/*.yaml` under the root. Exit 0 when every file is clean, 1 when any problem is found (one line each: `path: rule-id: message`), 3 when a file cannot be read, the lock file is absent for an `image-locked` check, or a brief needed by `risk-bearing-brief` cannot be read (could-not-check), 2 on a usage error. Each could-not-check also prints one line, `path: rule-id: could-not-check: reason`, naming the rule that could not decide. Exit 3 wins over exit 0: a run with any could-not-check never exits 0.
 4. **Corpus.** Under `statusgen/testdata/checkspec/`:
    - `valid/`: one clean check per lane (the human one with no `run`), plus a risk-bearing check with `discriminates: base`.
-   - `invalid/`: one file per rule, each named for its rule id.
+   - `invalid/`: at least one file per rule. Each file name begins with the rule id it must trigger, followed by a short case name (for example `credential-shaped--pem-in-argv.yaml`). The strict-decoding refusal of an unknown field has its own rule id, `unknown-field`, listed in Task 2.
    - Three small trees:
      - `tree-clean/` and `tree-bad/`, each with a `check-images.lock` and a brief whose risk answers are all no.
      - `tree-nolock/`, holding one otherwise clean check that names an image, with no `check-images.lock`.
-5. **Pin it.** `statusgen/checkspec-mutations.json` with the positive control and these eleven mutants:
+5. **Pin it.** `statusgen/checkspec-mutations.json` with the positive control and these twelve mutants:
    - accept a scalar argv
    - drop the `shell-visible` check
    - drop the `-run` anchor check
@@ -183,6 +190,7 @@ Default if no answer: none — blocks until answered.
    - accept `witness: ci` off the tree environment
    - accept a guard on a risk-bearing check
    - read an absent lock file as clean
+   - render the risk-bearing tag in the Class cell instead of the Expect cell
 6. Add the index row to `spec/README.md`. Write the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
@@ -190,11 +198,12 @@ Default if no answer: none — blocks until answered.
 |---|-------|---------|--------|
 | 1 | check:ci +dereference | `cd statusgen && go test . -run '^TestCheckSpecDocExample$' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r1.out" 2>&1 && grep -q -- '--- PASS: TestCheckSpecDocExample' "${TMPDIR:-/tmp}/sg54-r1.out"` | exit 0; output contains "--- PASS: TestCheckSpecDocExample" — the test reads `spec/check-spec-v1.md` (planned), extracts the fenced `yaml` block under `## Worked example`, and the validator returns no problems for it; every field name in the spec's field list is a yaml tag of the Go type and every yaml tag is in the field list; every rule id in the spec's lint-rule list is one the validator can emit, and the reverse |
 | 2 | check:ci | `cd statusgen && go test . -run '^TestCheckSpecValidCorpus$' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r2.out" 2>&1 && grep -q -- '--- PASS: TestCheckSpecValidCorpus' "${TMPDIR:-/tmp}/sg54-r2.out"` | exit 0; output contains "--- PASS: TestCheckSpecValidCorpus" — each file under `testdata/checkspec/valid/` (one per lane) validates clean |
-| 3 | check:ci +mutation | `cd statusgen && go test . -run '^TestCheckSpecLintRefusals$' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r3.out" 2>&1 && grep -q -- '--- PASS: TestCheckSpecLintRefusals' "${TMPDIR:-/tmp}/sg54-r3.out"` | exit 0; output contains "--- PASS: TestCheckSpecLintRefusals" — each file under `testdata/checkspec/invalid/` is refused with exactly the rule id in its file name: scalar argv, `bash -c` without `shell: true`, `shell: true` without a shell argv, a free-text expectation, unanchored `go test -run`, credentials on lane offline, a `GH_TOKEN` env name, a PEM value in env, a prose-only offline check, an id that does not match its path, an unknown field, a wrong apiVersion, a guard with an empty reason, env setting `DELIVERY_HEAD`, an image absent from the lock, a `TODO(` value, a PEM value in argv, `lane: offline` with a `service` environment, `witness: ci` with a `host` environment, declared names on a `host` environment, a guard on a risk-bearing check, an unknown obligation word, a `compare_to` argv equal to `run.argv`, and a lone `regex: '.*'` matcher |
-| 4 | check +flow | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-lint.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-clean && { "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-bad > "$d/bad.out" 2>&1; test $? -eq 1; } && grep -q ': credentials-lane: ' "$d/bad.out" && grep -q ': argv-array: ' "$d/bad.out" && grep -q ': lane-environment: ' "$d/bad.out" && { "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-nolock > "$d/nolock.out" 2>&1; test $? -eq 3; }` | exit 0. The verb exits 0 on the clean tree. It exits 1 on the bad tree, naming the `credentials-lane`, `argv-array` and `lane-environment` rules in `path: rule-id: message` lines. It exits 3 (could-not-check), never 0, on the tree with no lock file |
-| 5 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec checkspec-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: 1[1-3] caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | exit 0; output contains "0 NOT CAUGHT, 0 could-not-mutate" — the eleven Task 5 mutants are each caught (the positive control is reported on its own line, not in `Totals`) |
+| 3 | check:ci +mutation | `cd statusgen && go test . -run '^TestCheckSpecLintRefusals$' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r3.out" 2>&1 && grep -q -- '--- PASS: TestCheckSpecLintRefusals' "${TMPDIR:-/tmp}/sg54-r3.out"` | exit 0; output contains "--- PASS: TestCheckSpecLintRefusals" — each file under `testdata/checkspec/invalid/` is refused with exactly the rule id in its file name: scalar argv, `bash -c` without `shell: true`, `shell: true` without a shell argv, a free-text expectation, unanchored `go test -run`, credentials on lane offline, a `GH_TOKEN` env name, a PEM value in env, a prose-only offline check, an id that does not match its path, an unknown field, a wrong apiVersion, a guard with an empty reason, env setting `DELIVERY_HEAD`, an image absent from the lock, a `TODO(` value, a PEM value in argv, `lane: offline` with a `service` environment, `witness: ci` with a `host` environment, declared names on a `host` environment, a guard on a risk-bearing check, an unknown obligation word, a `compare_to` argv equal to `run.argv`, a lone `regex: '.*'` matcher, an offline check with no `witness`, and a `lane: model` check with a `host` environment |
+| 4 | check +flow | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-lint.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-clean && { "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-bad > "$d/bad.out" 2>&1; test $? -eq 1; } && grep -q ': credentials-lane: ' "$d/bad.out" && grep -q ': argv-array: ' "$d/bad.out" && grep -q ': lane-environment: ' "$d/bad.out" && { "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-nolock > "$d/nolock.out" 2>&1; test $? -eq 3; } && grep -q ': image-locked: could-not-check: ' "$d/nolock.out"` | exit 0. The verb exits 0 on the clean tree. It exits 1 on the bad tree, naming the `credentials-lane`, `argv-array` and `lane-environment` rules in `path: rule-id: message` lines. It exits 3 (could-not-check), never 0, on the tree with no lock file, and the could-not-check line names the `image-locked` rule, so the exit is not from some other unreadable input |
+| 5 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec checkspec-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: 1[2-4] caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | exit 0; output contains "0 NOT CAUGHT, 0 could-not-mutate" — the twelve Task 5 mutants are each caught (the positive control is reported on its own line, not in `Totals`) |
 | 6 | check:ci | `grep -q '](./check-spec-v1.md)' spec/README.md && grep -q '^apiVersion: assay.dev/check/v1$' spec/check-spec-v1.md` | exit 0 — the spec index links the new spec, and the spec's worked example carries the exact apiVersion line |
 | 7 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/54 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the statusgen/55 entry and the two out-of-scope entries stay review judgments |
+| 8 | check:ci +dereference | `cd statusgen && go test . -run '^TestCheckSpecRenderedRiskTag$' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r8.out" 2>&1 && grep -q -- '--- PASS: TestCheckSpecRenderedRiskTag' "${TMPDIR:-/tmp}/sg54-r8.out"` | exit 0; output contains "--- PASS: TestCheckSpecRenderedRiskTag" — the test renders the risk-bearing check from `testdata/checkspec/valid/` with `checkSpecRowCells`, builds a one-row Verify table from the four cells, and parses it with the same row parser the gate uses. With a risk map whose answers are all no, `failFirstRiskyIDs` and `unrunFindings` both select that row. The obligation words come back from the Class cell. The same steps on a check with `risk-bearing: false` and no tag word in its argv or matchers select nothing, so the test fails if the tag is rendered only in the Class cell or not at all |
 
 Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 
@@ -211,7 +220,8 @@ Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 | A lone missing lock file reads as clean | rows 4 (`tree-nolock` exits 3), 5 (absent-lock mutant). Row 3 covers only an image missing from a lock that exists |
 | A check that needs a host or service is put on the offline lane, or marked `witness: ci`, so CI re-runs it where its environment does not exist and the non-implementer witness is lost | rows 3, 4, 5 |
 | A risk-bearing check is written as a guard, so the fail-first-closure gate's row is satisfied without a base failure | rows 3, 5 |
-| A rendered table loses the obligation words or the risk-bearing tag the fail-first gate reads | row 1 (field list equals the Go type; Rendering keeps both) |
+| A rendered row puts the risk-bearing tag only in the Class cell, which the fail-first gate never reads, so a risk-bearing row of a risk-all-no brief closes with no fail-first witness | rows 8, 5 (Class-cell mutant) |
+| A rendered row loses its obligation words | row 8 |
 | A `compare_to` or a matcher that can match anything passes a check that tests nothing | row 3 |
 
 ## Evidence
