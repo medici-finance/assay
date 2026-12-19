@@ -425,6 +425,35 @@ After each mutation the original bytes are written back, whatever the verdict.
 If a worker's copy cannot be made, the run is `HARNESS BROKEN` (exit 2). It
 never falls back to sharing one tree.
 
+### Read-only trees
+
+Before the sweep starts, `muhar` checks that it can open each file the spec
+mutates for writing. The check writes nothing. If a file inside `root` (or
+inside the starting directory when `root` is empty) cannot be opened, for
+example because the tree is a read-only mount or the file has no write bit,
+the whole run goes into one temporary copy of the tree, made the same way as
+a `-j` worker's copy. This applies at every `-j`, including the in-place
+cases above. `muhar` then prints this line to stderr:
+
+    muhar: <file> cannot be edited in place (<error>); mutating an isolated copy of <dir>
+
+In the copy, each file the spec mutates is given an owner write bit, and
+nothing else is changed. The verdicts and the report are the same as a
+writable tree gives. If the copy cannot be made, or a mutated file still
+cannot be written or restored inside it, the run is `HARNESS BROKEN` as
+before. Missing files, and files outside the tree, are not checked: a copy
+of the tree would not help with them, so they behave as they always have. A
+tree whose files are all writable is swept exactly as before.
+
+What the copy protects, exactly. A file the spec names by a relative path is
+written only in the copy. The copy keeps symlinks as symlinks (see above), so
+a mutated file that is a symlink, or sits under a directory symlink, is
+resolved first: if it leads out of the copy, or to something that is not a
+regular file, the copy is refused and the run is `HARNESS BROKEN`. Nothing is
+loosened or written through such a link. A `file` given as an absolute path
+is used where it is, as with `-j` (see "Use relative `file` paths" above), so
+the copy does not cover it.
+
 ### Sharing a host budget
 
 The budget is opt-in. Set **both** `MUHAR_LEASE_DIR` (an existing absolute
@@ -747,7 +776,9 @@ from `tools/desk` with no `root`, so their `file` paths are relative to
 - With `-j 1`, and with any `-j` when the run has one mutation or none (see
   [Parallel runs](#parallel-runs--j)), the mutations are written into your own
   tree and restored after each one. Commit or stash your work first, so `git status` after a run shows
-  anything left behind.
+  anything left behind. A tree `muhar` cannot write is swept in a copy
+  instead, and its relative `file` paths are written only in that copy (see
+  [Read-only trees](#read-only-trees) for symlinks and absolute paths).
 - `muhar` makes no network calls. It writes to the tree under test, its
   temporary directories and, when opted in, the explicit shared lease
   directory. Whatever your test command does is up to the test command.
