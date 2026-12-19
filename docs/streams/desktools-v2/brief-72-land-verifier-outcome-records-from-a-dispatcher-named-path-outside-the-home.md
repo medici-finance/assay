@@ -454,6 +454,45 @@ RISK-VALUE: DERIVED — packetMaxAge = 7 * 24 * time.Hour @ tools/desk/cmd/deskd
 
 **VERIFY: BLOCKED** — 4/7 rows pass at source 9354d68a5d0c (rows 1, 2 and 5 in the container lane, row 7 through the rule-51 forge lane). Row 3 is could-not-run: the v1.0.98 git-history copy has no origin remote, so the dispatcher tests cannot resolve the forge (environment, medici-finance/assay#4322, medici-finance/assay#7482). Rows 4 and 6 exit 0 and match their Expect, but they were amended on main after delivery with no approved acceptance-transition payload and cannot be credited (human-action, medici-finance/assay#7869). No obligation of this brief was observed failing because of this delivery.
 
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:ff8dc420818b | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:e9d8bd7e60c3 | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | pass exit=0 sandbox=container-netns | sha256:81c00ecea8fe | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `git diff --exit-code 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:a09d10747675 | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/72 --delivery 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d --base 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 > "$o" && cat "$o" && grep -Fx -- 'summary: 3 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:34ae5753db3f | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `statusgen --root . --lint` | fail exit=1 sandbox=container-netns | sha256:f631b1505d0a | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:96d3f72ec0316c65a0ce3c7e2bf113d4a6e7c4678b3711ca7a606ef6d1b0ed5e
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9353 run=18b678513b2ce4a3403e61a0c62d586f085e6628fa002f283b85a4cda3d9f34f source=1fa6514602d127f9acf4dd001a25ab3c4de98765 brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-sonnet-5-5 tier=any
+Admission-Bracket: run=18b678513b2ce4a3403e61a0c62d586f085e6628fa002f283b85a4cda3d9f34f source=1fa6514602d127f9acf4dd001a25ab3c4de98765 tree=sha256:96d3f72ec0316c65a0ce3c7e2bf113d4a6e7c4678b3711ca7a606ef6d1b0ed5e witness=sha256:b6644680a7db6b7d7009e86a92313a2459e0352f02b5a41ceab710bbc61c3f09 opened=2026-12-19T05:37:14Z closed=2026-12-19T05:52:20Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+### Postmerge verification, 2026-12-19, source 1fa6514602
+
+Verifier: claude-sonnet-5-5, tier any, non-implementer, against merged main source 1fa6514602d1 (attestation medici-finance/assay#9353), statusgen v1.0.104, darwin arm64 host. The admission check (deskdispatch --check-verifier) exited 0 before any row, with Verification-Attestation run 18b678513b2c. Delivery: PR merge 6cdcf0c06a. The closed container-netns bracket above ran all 7 rows from the pinned image ghcr.io/medici-finance/verify-runner@sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5 with --pull never --network none --read-only, the module cache, roster copy and git-history copy mounted read-only, and --user 501:20. The bracket digest reports verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1.
+
+Row accounting from the witness: 7 rows, 6 pass (1, 2, 3, 4, 5, 6) and 1 fail (row 7), no row could-not-run. Rows 1 and 2 pass with the named tests present and run. Row 3 passes in this lane; the earlier dispatcher-test environment blocker (medici-finance/assay#4322, medici-finance/assay#7482) did not recur with the git-history copy. Row 4 is an empty diff for the three admission and record-format files. Row 6 matched the exact summary line, 3 corroborated, 0 disproved, 2 unchecked.
+
+Row 7 is graded fail by the witness: statusgen --root . --lint exited 1. The cause is the lane, not this brief. A supplemental probe in the same container (no acceptance credit) printed LINT: FAIL 6 problem(s), each of the form "protected table: acceptance transition: could-not-check repository authority: repository origin authority is unavailable: origin has no single fetch URL", naming agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16. None names desktools-v2/72, so the Expect clause "no PROBLEM line names this brief" holds; only the exit-0 clause fails, because the git-history copy has no origin fetch URL (medici-finance/assay#4823). The witness grade stays fail and is not regraded; a host lint run with an origin would be needed to see exit 0.
+
+Not run: the mutation checks named in rows 1 and 2 (rewriting the claim key with sanitizeSegment; dropping the pathWithin check). They are not part of the row Commands and no supplemental mutation probe was run in this pass, so no acceptance credit is claimed for them. Fail-first: the brief's risk block is all no, so no base-commit run was made.
+
+Risk-bearing values re-read at this source:
+
+RISK-VALUE: DERIVED — outcomeDirName = "outcomes" @ tools/desk/cmd/deskdispatch/outcomepath.go:25 — Task 1 names the directory form outcomes/<claim key> beside the prompt file.
+RISK-VALUE: DERIVED — directory mode 0o700 @ tools/desk/cmd/deskdispatch/outcomepath.go:135 and :141 — Task 1 requires an owner-only directory, and 0o700 grants the owner alone.
+RISK-VALUE: DERIVED — refusal mask 0o022 @ tools/desk/cmd/deskdispatch/outcomepath.go:164 — the group-write and other-write bits; a private base another user can write to is refused.
+RISK-VALUE: DERIVED — packetMaxAge = 7 * 24 * time.Hour @ tools/desk/cmd/deskdispatch/packet.go:154 — Task 1 asks for the same week-based pruning as packets, and reusing the constant keeps them from drifting.
+
+Attempts: one in this dispatch, 2026-12-19T05:37:14Z to 2026-12-19T05:52:20Z, all 7 rows in the closed bracket, uncredited pending the credit read.
+
+**VERIFY: BLOCKED** — 6 of 7 rows pass; row 7 fails only on the lane defect that leaves the git-history copy with no origin fetch URL (medici-finance/assay#4823), with no PROBLEM naming this brief; no acceptance obligation of this brief failed.
+
 ## Review
 
 Gate: model. Independent correctness review of the exact head.
