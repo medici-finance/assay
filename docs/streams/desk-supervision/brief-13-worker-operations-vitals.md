@@ -1245,7 +1245,11 @@ Risk-bearing values. Every risk field reads `no`. This pass enumerates anyway ov
 - RISK-VALUE: DERIVED — roster dir 0o700 @ tools/desk/internal/deskkit/rosterbeacon.go:140, lock file 0600 @ tools/desk/internal/deskkit/rosterbeacon_unix.go:18, beacon written through os.CreateTemp (0600) @ tools/desk/internal/deskkit/rosterbeacon.go:200. Owner-only modes match the brief's same-uid, same-host trust boundary. Reversible.
 - The brief's 0-100 range for context_pct_used still has no literal behind it (no range check on the parsed flag, no schema minimum or maximum), as earlier passes noted. It has no Verify row and does not change this verdict.
 
-**VERIFY: PASS** — 11/11 rows witnessed pass exit=0 sandbox=container-netns in one closed admission bracket at 6c9b2bdfe7d7 (bracket-digest verdict=match); every row ran.
+Closure. The closure gate does not allow advancement. `statusgen --root . --lint` (v1.0.104) names `Verify row 10 [consumer-delivery-range]` for this brief, and the verified outcome write refuses at the same rule. Row 10's command pins `--base` but no `--delivery`, so its pass is not admissible evidence for its obligation: consumer routing corroborated against the delivery. Uncovered, carried to the next run:
+
+- Row 10 (`statusgen --root . --consumers --brief desk-supervision/13 --base f4cb66a3444e9bc8519990847e3e634ecd446b6e`): could-not-run as an admissible closure row, while the witness grade stays `pass exit=0`. Reason: the row has no immutable delivery pin. It can count once the row pins `--delivery d8552d943f3c0a64d035abd6c80d9b53e93b8d27` with its first-parent `--base`. That Verify-row amendment is a driver act, tracked on medici-finance/assay#9256. Once the Command changes, row 10 must run again before any PASS.
+
+**VERIFY: BLOCKED** — rows 1-11 witnessed pass exit=0 sandbox=container-netns in one closed admission bracket at 6c9b2bdfe7d7 (bracket-digest verdict=match), but row 10 fails the closure lint's consumer-delivery-range rule, so its obligation is uncovered (medici-finance/assay#9256). No obligation was checked and failed.
 
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.
