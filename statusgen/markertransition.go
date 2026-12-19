@@ -17,33 +17,11 @@ const markerApproval = "CommandMarker"
 const drillDelivery = "5cd822baba9f3eb707c60c23a0b45a98d477f412"
 const drillBrief = "docs/streams/desk-containers/brief-27-cnpg-kubernetes-postgres.md"
 
-// markerInsertion accepts only the insertion of the visible, canonical
-// prefix. Removing that exact prefix must recover the complete prior cell.
-// Compare rendered boundaries too, so a literal inside another span cannot
-// become an executable command by substring matching.
+// Keep execution policy here. Only briefdoc reads the Markdown spans.
 func markerInsertion(old, next verifyRow) bool {
-	if (old.Command != "" && old.ProseLed == "") || briefdoc.RawMarkerPresent(old.CommandCell) ||
-		next.Command == "" || next.ProseLed != "" || briefdoc.MarkerOverridesCommandSpan(next.CommandCell) != "" ||
-		!slices.Equal(briefdoc.MarkedCommands(next.CommandCell), []string{next.Command}) || isVacuousCommand(next.Command) {
-		return false
-	}
-	const prefix = briefdoc.CommandMarker + " "
-	before, plain := briefdoc.RenderedCodeSpans(old.CommandCell)
-	after, visible := briefdoc.RenderedCodeSpans(next.CommandCell)
-	if !plain || !visible || len(before) < 2 || len(before) != len(after) {
-		return false
-	}
-	edits := 0
-	for i, span := range before {
-		if span == after[i] {
-			continue
-		}
-		if !span.SpaceLed || !span.CleanEnd || span.Text != next.Command || after[i].Text != prefix+span.Text {
-			return false
-		}
-		edits++
-	}
-	return edits == 1 && strings.Replace(next.CommandCell, "`"+prefix, "`", 1) == old.CommandCell
+	return (old.Command == "" || old.ProseLed != "") && next.ProseLed == "" &&
+		!isVacuousCommand(next.Command) &&
+		briefdoc.OnlyCommandMarkerAdded(old.CommandCell, next.CommandCell, next.Command)
 }
 
 // Compare the authored line as well as the compiled cells. Even whitespace
