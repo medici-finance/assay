@@ -1,0 +1,35 @@
+{
+  "test": "go test ./internal/deskkit/ -count=1 -timeout 300s -run 'TestChainErrRedactsConfigName|TestChainDetailRedactsHelper|TestRedactorEdgeChars|TestCredDetailRedactsToken'",
+  "control": {
+    "name": "CONTROL — the resolver's error leaves its exit unredacted (a credential.<url> / http.<url> name reaches the error and the preflight Check raw)",
+    "file": "internal/deskkit/credhelperchain.go",
+    "old": "\t\terr = errors.New(RedactRemoteUserinfo(err.Error()))\n",
+    "new": "\t\terr = errors.New(err.Error())\n"
+  },
+  "mutations": [
+    {
+      "name": "a stand-in redactor without the shared splice (hides the userinfo as \"***\" + the text from the at sign on)",
+      "file": "internal/deskkit/credhelperchain.go",
+      "old": "\t\terr = errors.New(RedactRemoteUserinfo(err.Error()))\n",
+      "new": "\t\terr = errors.New(\"***\" + err.Error()[strings.LastIndex(err.Error(), \"@\"):])\n"
+    },
+    {
+      "name": "the red detail leaves the exit unredacted (a helper command carrying a userinfo URL is quoted raw)",
+      "file": "internal/deskkit/credhelperchain.go",
+      "old": "\treturn ok, RedactRemoteUserinfo(detail), err\n",
+      "new": "\treturn ok, detail, err\n"
+    },
+    {
+      "name": "Unicode spaces end a token again (a line separator before the at sign, or a no-break space in the password, leaves userinfo visible)",
+      "file": "internal/deskkit/remoterepo.go",
+      "old": "const asciiSpace = \" \\t\\n\\v\\f\\r\"",
+      "new": "const asciiSpace = \" \\t\\n\\v\\f\\r\\u00a0\\u2028\""
+    },
+    {
+      "name": "look-alike at signs no longer end a userinfo span",
+      "file": "internal/deskkit/remoterepo.go",
+      "old": "const lookalikeAts = \"\\uff20\\ufe6b\"",
+      "new": "const lookalikeAts = \"\""
+    }
+  ]
+}
