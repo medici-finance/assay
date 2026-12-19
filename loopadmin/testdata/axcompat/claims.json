@@ -72,12 +72,14 @@
     },
     {
       "id": "partial-creation",
-      "statement": "A create is recorded under its name before provisioning, and a transient provisioning failure leaves it Pending and retryable with the same spec.",
-      "state": "checked-clean",
+      "statement": "A create is recorded under its name before provisioning, but a transient provisioning failure leaves it Pending and retryable only if a best-effort status write succeeds: that write's error is discarded before Unavailable is returned, a failed write leaves the record Suspended so a same-spec retry gets FailedPrecondition, and Unavailable is also the transport code for a request that never reached the server. The reply alone establishes neither the record nor a retryable phase; only a readback does.",
+      "state": "checked-failed",
       "evidence": [
         {"excerpt": "server-create-task", "quote": "task.Status.Phase = \"Suspended\""},
         {"excerpt": "server-create-task", "quote": "if err := s.store.SaveTask(ctx, task); err != nil {"},
         {"excerpt": "server-create-task", "quote": "task.Status.Phase = \"Pending\""},
+        {"excerpt": "server-create-task", "quote": "_ = s.store.UpdateTaskStatus(ctx, atespace, taskName, task.Status)"},
+        {"excerpt": "server-create-task", "quote": "return nil, status.Errorf(codes.Unavailable, \"provisioning task on substrate: %v\", err)"},
         {"excerpt": "server-create-task", "quote": "existing.GetStatus().GetPhase() != \"Pending\""}
       ]
     },

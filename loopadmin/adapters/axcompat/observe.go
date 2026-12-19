@@ -14,8 +14,9 @@ const (
 	// LaunchCreated: a task with this mapping's exact spec exists under its
 	// name. Creation is not preparation, and neither is completed work.
 	LaunchCreated LaunchState = "created"
-	// LaunchPartial: the server recorded the task and a transient
-	// provisioning failure left it Pending (claim partial-creation). A
+	// LaunchPartial: a readback found this mapping's exact spec under its
+	// name in phase Pending, which a transient provisioning failure leaves
+	// when its best-effort status write succeeds (claim partial-creation). A
 	// retry with the same spec is accepted while it stays Pending.
 	LaunchPartial LaunchState = "partial"
 	// LaunchConflict: another spec holds the name.
@@ -27,10 +28,12 @@ const (
 	LaunchUnknown LaunchState = "unknown"
 )
 
-// Readback is a later read of the task by atespace and name.
+// Readback is a later read of the task by atespace and name, with the phase
+// the read reported.
 type Readback struct {
 	Found bool
 	Task  Task
+	Phase string
 }
 
 // ReconcileCreate classifies one create exchange. code is the gRPC status code
@@ -38,24 +41,29 @@ type Readback struct {
 // same answer for this invocation's own earlier success and for a foreign
 // task under the name (claim lost-acknowledgment), so it and every other
 // ambiguous reply need a readback whose spec is compared with the mapping's.
-// A task that is not found after an ambiguous reply is still unknown: AX has
-// no idempotency key, and an earlier create may still be in flight.
+// Unavailable is one of them (claim partial-creation): it is also the
+// transport code for a request that never reached the server, and the
+// server's Pending status write discards its error, so the reply alone
+// establishes neither a record nor a retryable phase. A task that is not
+// found after an ambiguous reply is still unknown: AX has no idempotency
+// key, and an earlier create may still be in flight.
 func ReconcileCreate(mine Task, code string, read *Readback) LaunchState {
 	switch code {
 	case "OK":
 		return LaunchCreated
 	case "InvalidArgument":
 		return LaunchRefused
-	case "Unavailable":
-		return LaunchPartial
 	}
 	if read == nil || !read.Found {
 		return LaunchUnknown
 	}
-	if read.Task.Metadata == mine.Metadata && sameSpec(read.Task.Spec, mine.Spec) {
-		return LaunchCreated
+	if read.Task.Metadata != mine.Metadata || !sameSpec(read.Task.Spec, mine.Spec) {
+		return LaunchConflict
 	}
-	return LaunchConflict
+	if read.Phase == "Pending" {
+		return LaunchPartial
+	}
+	return LaunchCreated
 }
 
 func sameSpec(a, b TaskSpec) bool {

@@ -181,6 +181,9 @@ func Map(in Input) (Mapping, error) {
 	if err := in.Receipt.Admit(inv, in.Owner, in.Instance, req.Workspace); err != nil {
 		return Mapping{}, err
 	}
+	if blank(in.Receipt.Inputs.Environment.Image) {
+		return Mapping{}, fmt.Errorf("%w: receipt environment image", ErrMissing)
+	}
 	if err := checkNeeds(need.Needs); err != nil {
 		return Mapping{}, err
 	}
@@ -203,6 +206,10 @@ func Map(in Input) (Mapping, error) {
 		{EnvWorkspace, id.Workspace},
 		{EnvReceipt, id.ReceiptDigest},
 	}
+	image := in.ImageRepository + "@" + in.Receipt.Inputs.Environment.Image
+	if runner.LooksLikeCredential(image) {
+		return Mapping{}, fmt.Errorf("%w: in the mapped image", runner.ErrCredential)
+	}
 	command := append([]string(nil), in.Command...)
 	for _, s := range command {
 		if runner.LooksLikeCredential(s) {
@@ -218,7 +225,7 @@ func Map(in Input) (Mapping, error) {
 		Task: Task{
 			Metadata: ObjectMeta{Name: TaskName(req.Caller, req.ID), Atespace: in.Atespace},
 			Spec: TaskSpec{
-				Image:      in.ImageRepository + "@" + in.Receipt.Inputs.Environment.Image,
+				Image:      image,
 				Command:    command,
 				Env:        env,
 				Workspaces: []WorkspaceRef{{Name: "prepared", Path: "/workspace/prepared"}},

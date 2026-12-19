@@ -143,8 +143,22 @@ func TestAXCompatibilityMapping(t *testing.T) {
 	if got := ReconcileCreate(m.Task, "", &Readback{}); got != LaunchUnknown {
 		t.Errorf("not found after a lost acknowledgment is %s, want unknown", got)
 	}
-	if got := ReconcileCreate(m.Task, "Unavailable", nil); got != LaunchPartial {
-		t.Errorf("a transient provisioning failure is %s, want partial", got)
+	// Unavailable is ambiguous: the request may never have reached the
+	// server, and the server's Pending status write discards its error.
+	if got := ReconcileCreate(m.Task, "Unavailable", nil); got != LaunchUnknown {
+		t.Errorf("an Unavailable reply without a readback is %s, want unknown", got)
+	}
+	if got := ReconcileCreate(m.Task, "Unavailable", &Readback{}); got != LaunchUnknown {
+		t.Errorf("not found after an Unavailable reply is %s, want unknown", got)
+	}
+	if got := ReconcileCreate(m.Task, "Unavailable", &Readback{Found: true, Task: again.Task, Phase: "Pending"}); got != LaunchPartial {
+		t.Errorf("own task read back Pending after Unavailable is %s, want partial", got)
+	}
+	if got := ReconcileCreate(m.Task, "Unavailable", &Readback{Found: true, Task: again.Task, Phase: "Suspended"}); got != LaunchCreated {
+		t.Errorf("own task read back Suspended after Unavailable is %s, want created", got)
+	}
+	if got := ReconcileCreate(m.Task, "FailedPrecondition", &Readback{Found: true, Task: again.Task, Phase: "Pending"}); got != LaunchPartial {
+		t.Errorf("own task read back Pending after FailedPrecondition is %s, want partial", got)
 	}
 	foreign := m.Task
 	foreign.Spec.Env = append([]EnvVar(nil), m.Task.Spec.Env...)
@@ -155,6 +169,9 @@ func TestAXCompatibilityMapping(t *testing.T) {
 	}
 	if got := ReconcileCreate(m.Task, "FailedPrecondition", &Readback{Found: true, Task: foreign}); got != LaunchConflict {
 		t.Errorf("another invocation's task under the name read back as %s, want conflict", got)
+	}
+	if got := ReconcileCreate(m.Task, "Unavailable", &Readback{Found: true, Task: foreign, Phase: "Pending"}); got != LaunchConflict {
+		t.Errorf("another invocation's task read back after Unavailable is %s, want conflict", got)
 	}
 	if TaskName("controller", "inv-0004") == name || TaskName("other", "inv-0003") == name {
 		t.Error("distinct invocations share a task name")
@@ -173,6 +190,8 @@ func TestAXCompatibilityMapping(t *testing.T) {
 		{"atespace", func(i *Input) { i.Atespace = "Not_A_Label" }, ErrMissing},
 		{"image", func(i *Input) { i.ImageRepository = "" }, ErrMissing},
 		{"command", func(i *Input) { i.Command = nil }, ErrMissing},
+		{"receipt image", func(i *Input) { i.Receipt.Inputs.Environment.Image = "" }, ErrMissing},
+		{"image secret", func(i *Input) { i.ImageRepository = "registry.example/gh" + "p_" + strings.Repeat("a1", 20) }, runner.ErrCredential},
 		{"ext", func(i *Input) { i.Request.Extensions = nil }, ErrMissing},
 		{"profile", func(i *Input) { i.Declared[0].Digest = "sha256:" + strings.Repeat("0", 64) }, runner.ErrUnsupportedMandatory},
 		{"owner", func(i *Input) { i.Owner.Generation = 2 }, ErrOwner},
@@ -253,6 +272,7 @@ func TestAXCompatibilityResumeAndTrustGaps(t *testing.T) {
 	}
 	for id, want := range map[string]State{
 		"control-api-access": CheckedFailed, "credential-custody": CheckedFailed, "debug-execution": CheckedFailed,
+		"partial-creation": CheckedFailed, "lost-acknowledgment": CheckedFailed,
 		"preservation-files": CheckedClean, "preservation-process": CheckedFailed, "preservation-conversation": CouldNotCheck,
 		"process-completion": CheckedFailed,
 	} {
