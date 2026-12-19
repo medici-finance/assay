@@ -8,7 +8,7 @@ why: >-
   original record.
 wave: 1
 depends: []
-unblocks: []
+unblocks: ["statusgen/53"]
 effort: L
 gate: human
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}

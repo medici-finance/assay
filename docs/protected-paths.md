@@ -709,6 +709,32 @@ after the delivery, fails closed. The guard reads coordinates
 only. Crediting the re-baselined table still needs the planner's corroboration. A
 descriptor pull request edits Evidence only and leaves the Verify section unchanged.
 
+### Protected first-parent comparison for forge-neutral/39
+
+The Kubernetes adapter can request a comparison for this one same-repository
+brief. The host opens the existing source acceptance bracket with the exact
+[three-link record](streams/forge-neutral/brief-39-typed-forge-service-contract-and-scoped-client-sdk.md),
+a new module cache, `--fail-first`, `--delivering-commit 322a0f6d7cc67497d89ddae29557d4a039462f2b`
+and `--base 933e3cbb552db7f8ebc1245312c553e221a32362`. The table's original
+revision remains `c2a42d69402f96ec7a1812f4996197452e57344c`. Both ends still
+require the verifier and fresh approval reads. A changed table, added row,
+different descriptor, different repository or partial run refuses the comparison.
+
+The host screens the declared modules from the admitted source and the actual
+first parent. Only the cache container receives a read-only request with the
+source, tree digest and cache digest. It rebuilds that cache in a fresh directory
+and refuses an owner dependency or a digest mismatch. The request grants no
+forge access. The isolated witness uses the admitted checkout's reachable
+history and runs all five rows at the first parent and at the admitted source.
+The witness records the log names and digests. Raw logs stay on the pod.
+
+Close requires a Kubernetes observation and five ordered parent failures with
+exit 1 and five successful head results. Row 4 must have empty parent output.
+Exit 2, missing rows and unproven baselines do not close this comparison. Host
+approval, independent interpretation of failures and release qualification
+remain separate. This change grants no evidence or activation. A matching
+adapter, qualified image and approved stage projection are prerequisites.
+
 ### Prospective acceptance for the read-through coordinator
 
 The only eligible delivery is [forge-neutral/51](streams/forge-neutral/brief-51-store-injected-mirror-read-through-coordinator-and-shared-refresh-gate-port.md) in `medici-finance/assay`. The delivered brief and all twelve checks entered main together. All twelve earlier results remain author-added and earn no acceptance credit. The mechanism defined by [statusgen/51](streams/statusgen/brief-51-prospective-acceptance-for-the-read-through-coordinator.md) confers no approval on its own.

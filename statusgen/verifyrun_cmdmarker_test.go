@@ -385,7 +385,7 @@ func TestTranscribeVerdictRefusesProseLedCheckCI(t *testing.T) {
 // one function, so the lint function must hold no call at all.
 var liftPrimitiveAllowList = map[string]map[string]string{
 	"CodeSpan": {
-		"witnessCommandOf": "reads a WITNESS row's Command cell, which verifyrun wrote as exactly one span",
+		"witnessRowCommand": "reads a WITNESS row's Command cell, which verifyrun wrote as exactly one span",
 	},
 	"CodeSpans": {},
 	"RenderedCodeSpans": {
@@ -460,7 +460,7 @@ func TestVerifyCommandLiftHasOneChokePoint(t *testing.T) {
 		}
 	}
 	// Positive controls: the choke point and the marker scan must be visible.
-	for prim, fn := range map[string]string{"CodeSpan": "witnessCommandOf", "RenderedCodeSpans": "transitionContext"} {
+	for prim, fn := range map[string]string{"CodeSpan": "witnessRowCommand", "RenderedCodeSpans": "transitionContext"} {
 		seen := false
 		for _, c := range callers[prim] {
 			if strings.HasSuffix(c, ":"+fn) {
