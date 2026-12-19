@@ -155,7 +155,7 @@ func TestUpsertOneClosesAndCarriesAnswer(t *testing.T) {
 	ri.Comments = []adapter.RawComment{
 		{Body: "<!-- assay:answer v1 login=operator option=opt-a options_rev=rev1 -->", Login: "operator", CreatedAt: time.Now().UTC()},
 	}
-	ans, ok := adapter.DeriveAnswer(ri, adapter.AnswerVerifier{})
+	ans, ok := adapter.DeriveAnswer(ri, adapter.AnswerVerifier{AnswerAs: "OPERATOR"})
 	if !ok {
 		t.Fatalf("DeriveAnswer did not find the marker in the fixture")
 	}

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
@@ -50,10 +54,23 @@ const (
 	auditDecision closureAudit = "--decision-gate"
 )
 
+var resolveAuditTool = deskkit.InstalledTool
+var auditChildEnv = auditEnvironment
+
+func auditEnvironment() []string {
+	env := []string{"PATH=" + deskkit.DeskPath, "KUBECONFIG=" + os.DevNull}
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "TMPDIR", "LANG", "DESK_LOOP", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
 // statusgenAudit is the only statusgen child constructor. Its closed vocabulary
 // contains closure audits, never row execution. Forge custody is scoped to this
 // child and to explicit approval permission; Git configuration remains observable.
-func statusgenAudit(ctx context.Context, kind closureAudit, root string, options childOptions, args ...string) *exec.Cmd {
+func statusgenAudit(ctx context.Context, kind closureAudit, root string, options childOptions, args ...string) *auditCmd {
 	var argv []string
 	switch kind {
 	case auditLint, auditDecision:
@@ -61,34 +78,27 @@ func statusgenAudit(ctx context.Context, kind closureAudit, root string, options
 	case auditBrief, auditClosure, auditFlip, auditVerdict:
 		argv = []string{string(kind), "--root", root}
 	default:
-		cmd := exec.CommandContext(ctx, "statusgen")
-		cmd.Err = deskkit.Unverifiable("unsupported statusgen closure audit", nil)
-		return cmd
+		return &auditCmd{Cmd: &exec.Cmd{Err: deskkit.Unverifiable("unsupported statusgen closure audit", nil)}}
+	}
+	bin, err := resolveAuditTool("statusgen")
+	if err != nil {
+		return &auditCmd{Cmd: &exec.Cmd{Err: deskkit.Unverifiable("cannot verify installed statusgen", err)}}
 	}
 	argv = append(argv, args...)
 	permitted := options.acceptanceForge
 	argv = options.args(argv...)
-	cmd := exec.CommandContext(ctx, "statusgen", argv...)
+	cmd := exec.CommandContext(ctx, bin, argv...)
 	cmd.Dir = os.TempDir()
-	var env []string
-	for _, kv := range cmd.Environ() {
-		key, _, _ := strings.Cut(kv, "=")
-		switch strings.ToUpper(key) {
-		case "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
-			"GITLAB_TOKEN", "CI_JOB_TOKEN", "CELLCTL_GH_AMBIENT", "GH_HOST", "GH_REPO", "GH_DEBUG":
-			continue
-		}
-		env = append(env, kv)
-	}
+	env := auditChildEnv()
 	cmd.Env = env
 	if permitted {
 		if strings.TrimSpace(options.credential.Token) == "" {
 			cmd.Err = deskkit.Unverifiable("host audit requires a minted verifier credential; ambient forge credentials are not used", nil)
-			return cmd
+			return &auditCmd{Cmd: cmd}
 		}
 		if options.credential.Resolution.Kind != deskkit.ForgeGitHub {
 			cmd.Err = deskkit.Unverifiable("host audit requires GitHub verifier custody; an unknown or foreign-forge credential is not forwarded", nil)
-			return cmd
+			return &auditCmd{Cmd: cmd}
 		}
 		cmd.Env = append(env, "GH_TOKEN="+options.credential.Token, "GH_HOST=github.com")
 	} else {
@@ -97,5 +107,89 @@ func statusgenAudit(ctx context.Context, kind closureAudit, root string, options
 		// follows statusgen's own ghGuard convention and cannot authenticate.
 		cmd.Env = append(env, "GH_TOKEN=stored-login-refused", "GH_HOST=github.com")
 	}
-	return cmd
+	return &auditCmd{Cmd: cmd, forwarded: permitted}
+}
+
+// auditCmd is a statusgen audit child whose result is judged before a caller sees it: an
+// approval read the forge refused for the forwarded credential makes the whole run
+// could-not-check, so its lines are never parsed, counted or diffed as findings.
+type auditCmd struct {
+	*exec.Cmd
+	forwarded bool // the verifier credential is in this child's environment
+}
+
+// refusedReadRe matches statusgen's report of an HTTP 401 on the comment or issue a
+// recorded human approval lives on: the acceptance-transition and evidence-repair wording,
+// and the ruling-link refusal. The wording before the address is required, so content that
+// only mentions a 401 is not mistaken for one.
+var refusedReadRe = regexp.MustCompile(`(?:could-not-check human authority: |human approval could not be corroborated: |` +
+	`unresolvable-link(?:: | — ))(?:comment [0-9]+ on [^\s:]+|issue [^\s:#]+#[0-9]+): HTTP 401\b`)
+
+func (c *auditCmd) refusedRead(outputs ...[]byte) error {
+	if !c.forwarded {
+		return nil
+	}
+	for _, out := range outputs {
+		for _, line := range bytes.Split(out, []byte("\n")) {
+			if refusedReadRe.Match(line) {
+				// No wrapped cause: the child's exit status must not read as a verdict.
+				return deskkit.Unverifiable("could-not-check: the verifier App installation credential was refused "+
+					"on a human-approval read, so this audit is incomplete and none of its lines are counted as "+
+					"findings. Re-run; if a fresh credential is refused too, check the verifier App installation. "+
+					"statusgen said: "+string(bytes.TrimSpace(line)), nil)
+			}
+		}
+	}
+	return nil
+}
+
+// Run, Output and CombinedOutput are the only ways to run an audit child.
+func (c *auditCmd) Run() error {
+	var out, errOut bytes.Buffer
+	also := func(w io.Writer, b *bytes.Buffer) io.Writer {
+		if w == nil {
+			return b
+		}
+		return io.MultiWriter(w, b)
+	}
+	if c.Stdout != nil && c.Stdout == c.Stderr {
+		c.Stdout = also(c.Stdout, &out)
+		c.Stderr = c.Stdout // one writer for both streams keeps the writes serialized
+	} else {
+		c.Stdout, c.Stderr = also(c.Stdout, &out), also(c.Stderr, &errOut)
+	}
+	err := c.Cmd.Run()
+	if refused := c.refusedRead(out.Bytes(), errOut.Bytes()); refused != nil {
+		return refused
+	}
+	return err
+}
+
+func (c *auditCmd) Output() ([]byte, error) {
+	var errOut bytes.Buffer
+	if c.Stderr != nil {
+		c.Stderr = io.MultiWriter(c.Stderr, &errOut)
+	}
+	out, err := c.Cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		errOut.Write(exit.Stderr) // Output keeps stderr here when the caller set none
+	}
+	if refused := c.refusedRead(out, errOut.Bytes()); refused != nil {
+		return out, refused
+	}
+	return out, err
+}
+
+func (c *auditCmd) CombinedOutput() ([]byte, error) {
+	out, err := c.Cmd.CombinedOutput()
+	if refused := c.refusedRead(out); refused != nil {
+		return out, refused
+	}
+	return out, err
+}
+
+// Start is closed: a child collected through Start and Wait would skip the judgment above.
+func (c *auditCmd) Start() error {
+	return deskkit.Unverifiable("a statusgen audit runs through Run, Output or CombinedOutput", nil)
 }

@@ -25,7 +25,7 @@ A GO needs all three reason codes cleared on a re-run: the tuple vetted, rows 2-
 ## Architecture pickup: adapt
 
 - **Continue.** The critical-path head, graph-execution/20's `loopadmin/runner` API and `conformance` kit, is present and unchanged. The pilot consumes `runner.Adapter`, `runner.Client`, `conformance.RunAll`, `conformance.Control` and `conformance.ModelSwitcher` as they are.
-- **Adapt.** The brief names `tools/desk/internal/cellprocess`. That package has since moved into `loopadmin/process` (graph-execution/26's first slice). The deletion map below cites the current path. `loopadmin/supervisor`, `loopadmin/adapters/localharness` and the PostgreSQL journal still do not exist, so every deletion claim below concerns code we could avoid writing, not code to remove.
+- **Adapt.** The brief names the process runner's former package under `tools/desk`. That package has since moved into `loopadmin/process` (graph-execution/26's first slice). The deletion map below cites the current path. `loopadmin/supervisor`, `loopadmin/adapters/localharness` and the PostgreSQL journal still do not exist, so every deletion claim below concerns code we could avoid writing, not code to remove.
 - **Hold:** nothing. No open PR overlapped these paths at pickup.
 
 ## What was built
@@ -102,7 +102,7 @@ These are hypotheses with the evidence held so far. Nothing is deleted by this b
 | Observer that wakes a session to display it | `loopadmin/runner/client.go` `Client.Observe` | **omit** the waking path; read-only observe proven with zero starts or model calls | Bridge `observe` op |
 | Session wake/continuation and writer fencing | Vercel World (not run) | **hold**: only a World-backed arm could qualify it | n/a |
 | Controller admission, ownership/incarnation, outer launch journal, effect ledger, acceptance | graph-execution/26 journal (planned); the pilot's own `ledger.go` stays independent | **keep** | n/a |
-| Process containment and standing launch consumers | `loopadmin/process` `Runner` (moved from `tools/desk/internal/cellprocess`), `tools/desk/internal/cellrunner` | **keep** | The bridge child is a second process the host must contain. The pilot does this with SIGKILL plus reap, plus recorded child PIDs, not with `loopadmin/process` custody. |
+| Process containment and standing launch consumers | `loopadmin/process` `Runner` (moved from its former package under `tools/desk`), `tools/desk/internal/cellrunner` | **keep** | The bridge child is a second process the host must contain. The pilot does this with SIGKILL plus reap, plus recorded child PIDs, not with `loopadmin/process` custody. |
 
 None of the claimed omissions needs a second authority, store or driver. The cost is a Node runtime and a pinned npm dependency set with upgrade and vetting duties.
 

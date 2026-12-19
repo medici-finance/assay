@@ -26,6 +26,16 @@ type reply struct {
 // install wires the recording seam and returns (home, root). root is a REAL directory
 // containing the consumer scripts this verb wraps, because their PRESENCE is a
 // precondition the verb checks on disk.
+// installGitHub is install for a fixture whose forge is the fake GitHub server: it names
+// allowedRepo's forge in the fixture roster, so the stamp and packet steps never resolve it from
+// the enclosing checkout's origin remote, which a verifier host does not have (#9174).
+func (s *stub) installGitHub(t *testing.T) (home, root string) {
+	t.Helper()
+	home, root = s.install(t)
+	pinFixtureForge(t, home, allowedRepo)
+	return home, root
+}
+
 func (s *stub) install(t *testing.T) (home, root string) {
 	t.Helper()
 	oldAttest := attestVerifierDispatchFn
@@ -42,9 +52,9 @@ func (s *stub) install(t *testing.T) (home, root string) {
 	home = t.TempDir()
 	root = t.TempDir()
 	// A real --brief must resolve now (resolveBrief refuses one that names no file), so the item
-	// checkout carries the `spec.md` the human-gate tests pass. It has no frontmatter: it gates on
+	// checkout carries the `spec.md` the human-gate tests pass. It names example/01 and gates on
 	// nothing by itself, so only an explicit --gate-human makes those items human-gated.
-	if err := os.WriteFile(filepath.Join(root, "spec.md"), []byte("# example spec\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "spec.md"), []byte("---\nbrief: example/01\n---\n# example spec\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
@@ -960,6 +970,7 @@ func TestVerifierPlanItemKeyIsTranslatedForTheClaimTool(t *testing.T) {
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/verifier-home")
 
+	bkSpec(t, root, "verdict-lane/05")
 	promptFile := filepath.Join(t.TempDir(), "p.md")
 	rc := run([]string{"verdict-lane/05", "--root", root, "--kit", "verifier", "--model", "gpt-6-astra", "--brief", "spec.md",
 		"--prompt-file", promptFile})
@@ -1111,6 +1122,7 @@ func TestClaimRefusalWithNoHolderIsNotReportedAsACollision(t *testing.T) {
 				c.show,
 			}
 
+			bkSpec(t, root, "verdict-lane/05")
 			err := cmdDispatch(append(c.args, "--root", root))
 			if err == nil {
 				t.Fatal("a refused acquire returned nil")
@@ -1298,5 +1310,19 @@ func TestKillSwitchIsHonoured(t *testing.T) {
 	}
 	if len(s.calls) != 0 {
 		t.Error("a disabled deskdispatch still ran a child process")
+	}
+}
+
+// regression: #8680
+func TestDispatchHelperCustody(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "helper")
+	if err := os.WriteFile(p, []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(p))
+	for _, name := range []string{p, "helper"} {
+		if _, err := dispatchExecutable(name); err == nil {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }

@@ -22,10 +22,9 @@ import (
 // deliverable one as source-repo=, and the brief by its bytes.
 
 const (
-	crossTracking       = "example-org/one"
-	crossSource         = "example-org/two"
-	crossTrackingSource = "dddddddddddddddddddddddddddddddddddddddd"
-	crossCheckout       = "autocrlf=false eol=lf"
+	crossTracking = "example-org/one"
+	crossSource   = "example-org/two"
+	crossCheckout = "autocrlf=false eol=lf"
 )
 
 // newCrossRepoFixture is the container fixture with its brief moved to a
@@ -41,8 +40,32 @@ func newCrossRepoFixture(t *testing.T) (containerFixture, string) {
 		t.Fatal(err)
 	}
 	putFile(t, brief, getFile(t, fx.brief))
+	// The tracking repository holds more than the brief, as a real one does,
+	// so a brief mounted without its tree digests to another tree.
+	putFile(t, filepath.Join(tracking, "README.md"), "tracking repository\n")
 	fx.brief = brief
+	// The tracking checkout is a repository clean at the bound tracking
+	// source, as the host check's isolated tracking home is, and both trees
+	// are mounted read-only, as the container command mounts them.
+	gitInit(t, tracking, "fixture", "fixture@example.invalid")
+	runGit(t, tracking, "add", ".")
+	runGit(t, tracking, "commit", "-q", "-m", "tracking")
+	fx.tracking = tracking
+	stubMountRO(t, true)
+	// The fixture's container step reads the host's own tracking checkout,
+	// whose git directory the container's mount masks.
+	stubGitMasked(t)
 	return fx, tracking
+}
+
+// headOf is the full commit a fixture checkout is at.
+func headOf(t *testing.T, root string) string {
+	t.Helper()
+	full, ok := (coverageRepo{root: root}).ResolveCommit("HEAD")
+	if !ok {
+		t.Fatalf("%s has no HEAD", root)
+	}
+	return full
 }
 
 // crossBinding is a complete version-2 binding for the fixture: the tracking
@@ -52,9 +75,9 @@ func crossBinding(t *testing.T, fx containerFixture) attestation.Binding {
 	t.Helper()
 	sum := sha256.Sum256([]byte(getFile(t, fx.brief)))
 	return attestation.Binding{
-		Version: 2, SourceRepo: crossSource, TrackingSource: crossTrackingSource,
+		Version: 2, SourceRepo: crossSource, TrackingSource: headOf(t, fx.tracking),
 		TrackingHomeSHA256: strings.Repeat("e", 64), TrackingCheckout: crossCheckout,
-		Run: fixtureRun, Repo: crossTracking, Source: fixtureSource, Brief: "docs/brief.md",
+		Run: fixtureRun, Repo: crossTracking, Source: headOf(t, fx.home), Brief: "docs/brief.md",
 		BriefSHA256: hex.EncodeToString(sum[:]), PlanSHA256: strings.Repeat("f", 64), HomeSHA256: strings.Repeat("a", 64),
 		Model: "m", Tier: "strong", Checkout: crossCheckout,
 	}
@@ -166,7 +189,7 @@ func TestCrossRepoBracket(t *testing.T) {
 		t.Fatalf("the close did not append exactly one line under the unchanged witness:\n%s", got)
 	}
 	bracket := fmt.Sprintf(`^run=%s source=%s tree=%s witness=%s opened=%s closed=\S+ before=receipt after=check-verifier\n$`,
-		fixtureRun, fixtureSource, regexp.QuoteMeta(tree[1]), preClose, fixtureOpenedOrAny)
+		fixtureRun, b.Source, regexp.QuoteMeta(tree[1]), preClose, fixtureOpenedOrAny)
 	if !regexp.MustCompile(bracket).MatchString(line) {
 		t.Fatalf("the bracket line %q does not match %s", line, bracket)
 	}

@@ -48,7 +48,7 @@ const (
 	foldRedEv  = witnessHeader + "\n| 1 | `true` | fail exit=1 | sha256:aaaaaaaaaaaa | 2026-10-01 | assay-verifier-app[bot] @ {SHA} |\n" +
 		"\n**VERIFY: FAIL** — row 1 red.\n"
 	foldBlockedEv = witnessHeader + "\n" + foldRow + "\n**VERIFY: BLOCKED** — rows pass; held on an open issue.\n"
-	foldHeldEv    = witnessHeader + "\n" + foldRow + "\nRow 2 HELD — the smoke runner is offline.\n\n**VERIFY: PASS** — row 1 green.\n"
+	foldHeldEv    = witnessHeader + "\n" + "| 1 | `true` | held | sha256:aaaaaaaaaaaa | 2026-10-01 | assay-verifier-app[bot] @ {SHA} |\n" + "\nRow 1 HELD — the smoke runner is offline.\n\n**VERIFY: PASS** — row 1 green.\n"
 )
 
 const (
@@ -220,6 +220,7 @@ func foldMergedPull(n int, briefRef, headSHA string) map[string]any {
 		"number": n, "state": "closed", "body": "Does it.\n\nBrief: " + briefRef + "\n",
 		"merged_at": "2026-10-01T00:00:00Z", "merge_commit_sha": strings.Repeat("a", 40),
 		"head": map[string]any{"sha": headSHA, "ref": "feat/fx"},
+		"base": map[string]any{"ref": "main", "repo": map[string]any{"default_branch": "main"}},
 	}
 }
 
@@ -560,11 +561,22 @@ func TestFoldBlockedVerdictNoWitness(t *testing.T) {
 		"the latest verdict is not a strict PASS")
 }
 
-// TestFoldHeldRowNoWitness: a PASS beside an unrouted HELD row is no
-// verified witness (closeVerify's held refusal).
+// TestFoldHeldRowNoWitness: a PASS over a run whose Result cell reads held is
+// no verified witness (the reader's held layer, statusgen/49).
 func TestFoldHeldRowNoWitness(t *testing.T) {
 	wantCell(t, foldOneModel(t, foldFixtureBrief{ev: foldHeldEv}), "fx/01", "implemented",
 		"a non-deferred HELD row contradicts the PASS")
+}
+
+// TestFoldHeldResultTableNoWitness: the witness row passes, but a second
+// table in the credited run reads Result "held" for Verify row 1. Only the
+// reader's held layer (flipHeldRefusal) refuses it; the witness check alone
+// would admit the run.
+func TestFoldHeldResultTableNoWitness(t *testing.T) {
+	ev := witnessHeader + "\n" + foldRow + "\n| # | Result |\n|---|---|\n| 1 | held |\n" +
+		"\n**VERIFY: PASS** — row 1 green.\n"
+	wantCell(t, foldOneModel(t, foldFixtureBrief{ev: ev}), "fx/01", "implemented",
+		"a Result cell holding row 1 is no verified witness")
 }
 
 // TestFoldImplementerPassNoWitness: a PASS committed by the implementer (the
@@ -1033,6 +1045,7 @@ func foldBackfillPull(n int, num string) map[string]any {
 		"number": n, "state": "closed", "body": "Does it, no trailer.\n",
 		"merged_at": "2026-10-01T00:00:00Z", "merge_commit_sha": strings.Repeat("f", 40),
 		"head": map[string]any{"sha": strings.Repeat("9", 40), "ref": "feat/fx-" + num},
+		"base": map[string]any{"ref": "main", "repo": map[string]any{"default_branch": "main"}},
 	}
 }
 

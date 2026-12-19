@@ -23,10 +23,11 @@ roll remains a separate downstream job under its own existing identity.
 2. In the approved release job, verify the build inputs and use those exact
    Linux statusgen and desk-tools bytes for every image that carries them
    (deskd carries neither: it compiles from source inside its `docker build`,
-   with modules held to `deskd/go.sum`). Build desk-tools first,
-   desk-base from that newly built version, and the five desks from that base.
-   Build assay-harness with the same binaries and prepared plugin source, then
-   deskd from `images/deskd/Dockerfile` with `deskd/` as its only build context
+   with modules held to `deskd/go.sum`). Build desk-tools and assay-harness with the same release binaries.
+   The harness also uses the prepared plugin source. Build desk-base from the
+   new desk-tools image, then build the five desks and codex-runtime from that
+   base. The codex-runtime build context is `containers/codex-runtime/`.
+   Build deskd from `images/deskd/Dockerfile` with `deskd/` as its only build context
    and the source revision as its `REVISION` build argument, and
    verify-runner from the release statusgen plus its digest-pinned Go base and
    the Debian packages (Python libraries and row tools) pinned in
@@ -61,7 +62,7 @@ roll remains a separate downstream job under its own existing identity.
    this release, the archive checksum, a single Docker save manifest naming
    only the expected tag, and a single config whose digest is the receipt's
    image ID. After the load it re-reads the platform and image ID. Any
-   mismatch stops the release before a registry write. The other nine images
+   mismatch stops the release before a registry write. The other ten images
    stay `linux/amd64`.
 3. Check statusgen's version in every image that carries it (all except deskd),
    and in both runner platforms. deskd has no statusgen: its check reads the
@@ -84,15 +85,19 @@ roll remains a separate downstream job under its own existing identity.
    script is a `root:root` regular file, executable, with no set-user-id or
    set-group-id bit, that neither its group nor others can write, and,
    executed directly with no argument, prints its usage and exits 2. It runs
-   the row tools `jq`, `shellcheck`, `tmux` and `yq` from `PATH`, so a release
+   the row tools `jq`, `shellcheck`, `tmux`, `yq`, `rg`, `unshare`, `node` and `pdftotext` from `PATH`, so a release
    whose runner lacks one stops before any push; `yq --version` must also name
-   mikefarah, since rows reject any other program called `yq`. The probe
+   mikefarah, since rows reject any other program called `yq`, and `unshare --version`
+   must name util-linux. The probe
    prints Python and distribution versions into the release build log. It uses
    no pulls, network, mounts or credentials; it runs as user 1000:1000 with a
    read-only root, all capabilities dropped, no new privileges, default seccomp
    and bounded memory, CPU, process count and temporary storage. Run the existing layer-secret
-   gate on the shared desk base, all five desks and deskd. All checks precede the first
-   push. A failure stops the same job before any tag or GitHub release write.
+   gate on the shared desk base, all five desks, codex-runtime and deskd.
+   Before the layer scans, `check_codex_home` inspects the built image and
+   requires `HOME`, `CODEX_HOME` and `XDG_CONFIG_HOME` to match the private
+   job paths documented in the [runtime mount instructions](../containers/README.md#codex-worker-and-review-jobs).
+   All checks precede the first push. A failure stops the same job before any tag or GitHub release write.
 4. Serialize the publication job on the resolved umbrella version before registry
    absence checks, including dispatches with or without a leading `v`.
    Push every image by digest first, under a `staging-<umbrella-tag>` tag in
@@ -132,16 +137,16 @@ future workflow runs; an already-running release keeps its original job graph.
 ## Published reference artifacts
 
 `release-images.json` has schema `release-images-v1`, the umbrella `version`,
-`source_revision`, release `repository`, and exactly ten `images` records:
+`source_revision`, release `repository`, and exactly eleven `images` records:
 
 - desk-tools, assay-harness and desk-base;
 - intake-desk, worker-desk, pr-review-desk, verify-desk and the-desk;
-- deskd;
+- codex-runtime and deskd;
 - verify-runner.
 
 Each record has `name`, `platform` and a complete
 `<repository>:<umbrella-tag>@sha256:<registry-manifest-digest>` reference.
-`platform` is `linux/amd64` for nine images; verify-runner records
+`platform` is `linux/amd64` for ten images. The verify-runner record names
 `linux/amd64,linux/arm64` and its digest is the image index (manifest list)
 digest, not a per-platform one. One reference then serves both host
 architectures: the engine selects the native platform, and the index bytes the
@@ -149,10 +154,12 @@ digest covers name each per-platform manifest digest, so the pin stays
 immutable for both. Records from releases before the multi-arch runner carry
 `linux/amd64` for verify-runner; the contract still accepts them when a consumer
 validates an older release, while a new release must record both platforms.
-Records from releases before deskd carry the other nine images only. By default
-the contract refuses them; a consumer validating such a pinned record passes
-`names=(NAMES, LEGACY_NAMES)` to `validate()`, which accepts exactly the current
-ten names or exactly the legacy nine.
+The producer validates new records against the current eleven-image set.
+For pinned releases, pass `names=(NAMES, PRE_CODEX_NAMES, LEGACY_NAMES)` to
+`validate()` to accept any of the three complete sets. `PRE_CODEX_NAMES`
+covers the ten-image releases that include deskd and predate codex-runtime.
+`LEGACY_NAMES` covers the nine-image releases that predate deskd. A consumer
+that requires deskd can accept just `(NAMES, PRE_CODEX_NAMES)`.
 `verify-runner-image.txt` contains exactly its matching reference plus a newline.
 Both files are listed in `checksums.txt`. `tools/release/images_contract.py`
 rejects missing/duplicate images, wrong tags, repositories, platforms or source
@@ -280,6 +287,32 @@ cover them; their risk summary (publisher, exact versions and release dates, per
 persistence, transitive packages) is recorded on #4771. The `jq` pin is a
 `bookworm-security` version, which the archive drops once superseded, so that build fails
 closed and needs a reviewed pin update sooner than the others.
+`ripgrep=13.0.0-4+b2` is one more direct Debian pin in the same block, added because many
+Verify rows end with an `rg -q` named-PASS guard that exits 127 in a runner without it
+([issue 4811](https://github.com/medici-finance/assay/issues/4811)). It installs only
+`/usr/bin/rg` (plus completions and docs), has no maintainer scripts, and pulls in no package
+the base image does not already ship on `linux/amd64` or `linux/arm64`; its risk summary is
+recorded on #8867. `check.py` runs `rg -q` on a go test PASS line, and
+`verifyrunner_rg_test.go` holds the pin and the probe in place.
+`unshare` has no pin of its own: it ships in the base image's `util-linux`. `check.py`
+probes it anyway, so a base image that drops it stops the release, and the same test
+keeps that probe in place.
+`nodejs=18.20.4+dfsg-1~deb12u3` and `poppler-utils=22.12.0-2+deb12u3` are two more direct
+Debian pins in the same block, added because some Verify rows run a page's script with `node`
+or read a rendered PDF's text with `pdftotext`, and exit 127 in a runner without them. Their
+risk summary (publisher, exact versions and release dates, permissions, persistence,
+transitive packages, the rejected alternative) is recorded on #9054. It admits the two
+packages and exactly the 35 bookworm packages they pull in on `linux/amd64` and
+`linux/arm64` (8 for `nodejs`, 27 for `poppler-utils`), and the Dockerfile pins every one of
+them at its assessed version, so apt chooses none of their versions. Both direct pins are
+bookworm security updates, so like `jq` they fail closed once superseded, and so does any
+transitive pin the archive replaces. As with PostgreSQL, the build does not fail on an extra
+unpinned package, so confirm from the staged build's `packages.txt` that apt installed these 37
+and nothing else new. No package in the set installs a set-id file, a service or a timer; `nodejs` and `fontconfig-config` run a `postinst` at build time only. Bookworm's
+Node.js is the 18.x line, past upstream end of life but still patched by Debian; the runner uses
+it only to run rows offline. `check.py` runs `node --version` and `pdftotext -v`, and
+`verifyrunner_rg_test.go` holds both direct pins, all 35 transitive pins and both probes in
+place. A change to any of them is a new assessment.
 `yq` is not a Debian package: bookworm's `yq` is a different program. The Dockerfile
 fetches mikefarah yq's static release binary over https, checks it against a per-architecture
 sha256 pin (amd64 and arm64) before installing it root-owned at `/usr/local/bin/yq`, and
@@ -287,7 +320,40 @@ fails closed on any other architecture or a mismatch
 ([issue 5531](https://github.com/medici-finance/assay/issues/5531)). A version bump
 updates the version and both checksums together, and `verifyrunner_yq_test.go` must list
 the new trio; its risk summary is recorded on #5531.
-Apt resolves transitive dependencies from the base suite during the approved build;
+
+PostgreSQL 15's server binaries (`initdb`, `postgres` and `pg_ctl` in
+`/usr/lib/postgresql/15/bin`, which is not on PATH) are a separate set of exact Debian pins,
+added for the in-namespace PostgreSQL row lane under DR-verifyrun-pg-lane. Their risk summary
+(publisher, exact versions and release dates, what the packages install and run, persistence,
+transitive packages) is recorded on #8392, where the maintainer confirmed it. It admits
+`postgresql-15=15.20-0+deb12u1` and exactly the 13 bookworm packages it pulls in on
+`linux/amd64` and `linux/arm64`, with zero upgrades and zero removals. The Dockerfile pins all
+14: `postgresql-15=15.20-0+deb12u1`, `postgresql-client-15=15.20-0+deb12u1`,
+`libpq5=15.20-0+deb12u1`, `postgresql-common=248+deb12u2`,
+`postgresql-client-common=248+deb12u2`, `ssl-cert=1.1.2`, `libjson-perl=4.10000-1`,
+`libc-l10n=2.36-9+deb12u14`, `locales=2.36-9+deb12u14`, `libicu72=72.1-3+deb12u1`,
+`libxml2=2.9.14+dfsg-1.3~deb12u6`, `libz3-4=4.8.12-3.1`, `libllvm14=1:14.0.6-12` and
+`libxslt1.1=1.1.35-1+deb12u4`. A build that would select any other package or version needs a
+new assessment, not a wider pin set. The first five are `bookworm-security` versions, so, like
+`jq`, they fail closed once superseded. The image holds binaries only. The install step turns
+off the default cluster before the packages are configured and denies every service start
+while it runs. In the same layer it deletes the service enable links and the generated
+snakeoil key and certificate, then fails the build if any of them, a cluster or a data
+directory is left. `check.py` proves `initdb` and `postgres` run and report major 15 on each
+platform; `witness.sh probe` starts and stops one server inside the probe's own namespace,
+which the release fence cannot. Before publication, confirm from the staged build on
+`RUNNER_BASE` itself, on each platform, that apt resolved exactly the admitted transaction
+(these 14 packages newly installed, nothing else installed, upgraded or removed): the build
+does not fail on a fifteenth unpinned package, and `packages.txt` only records one. Then
+inspect both images and their layers
+against the base, check the installed inventory for advisories, and record the runtime
+account (the package creates the `postgres` system account), the inventory and the
+candidate digest. A pin change updates this paragraph and `verifyrunner_postgres_test.go`
+together.
+[Package assessment](https://github.com/medici-finance/assay/issues/8392) ·
+[Maintainer approval under DR-verifyrun-pg-lane](https://github.com/medici-finance/assay/issues/8392#issuecomment-7419494510)
+
+For the other direct pins, apt resolves transitive dependencies from the base suite during the approved build;
 `/usr/local/share/verify-runner/packages.txt` records every installed Debian package
 and version in the immutable image, including transitive dependencies and Python.
 The capability check logs Python distribution versions separately. This is a record
@@ -384,6 +450,24 @@ The screen reads a copy of each root's `go.mod` and `go.sum` taken once before
 it starts, and the download is bound to those bytes: a root whose files differ
 from the screened copy just before or just after its download refuses.
 
+**Fail-first base modules.** A container `--fail-first` run executes its
+risk-bearing rows at a base commit too, and that commit's module requirements can
+differ from the head's. With `--fail-first` (and `--base` or
+`--delivering-commit`, resolved exactly as the container run resolves them), the
+open step also downloads the base commit's requirements into the same cache. It
+reads every `go.mod` and `go.sum` of the base commit from git into a scratch tree
+outside the home, screens each listed root present at the base the same way, and
+downloads it under the same environment after the head roots. A base that needs
+a public Assay module version the head's proof does not bind refuses, so no
+second proof is requested. The receipt's `module_cache` records `base` and
+`base_roots`. A container `--fail-first` run whose resolved base is not that
+base refuses before any row runs. In a shallow clone, `--fail-first` at the open
+step refuses with could-not-check and sends nothing: the canonical Git reader does
+not read a repository with a shallow boundary, and there is no native Git
+fallback. Without `--fail-first` at the open step, the
+cache holds only the head's requirements, so a base row that needs other modules
+records unproven.
+
 It then prints one line naming the proxy, the checksum
 database, the roots and the cache before it downloads anything. The cache path may
 hold no comma, quote, whitespace or control character, since it is written into
@@ -419,7 +503,7 @@ in the receipt as `roster` and prints the flag that mounts it:
 The path may hold no comma, quote, whitespace or control character. Before any
 row, the container run refuses unless the copy is at that target on a read-only
 mount, digests to the receipt's and loads cleanly. Each admitted row already runs
-under a fresh, empty HOME; under a roster receipt that HOME also holds the copy as
+under a fresh HOME; under a roster receipt that HOME also holds the copy as
 `.config/assay/roster.env` (directory 0700, file 0600, owned by the row's user),
 so the row's statusgen reads it through the unchanged loader. A receipt with no
 `roster` leaves rows as they were.
@@ -428,10 +512,13 @@ so the row's statusgen reads it through the unchanged loader. A receipt with no
 directory outside the home, so a container that mounts only the home has no
 history, and a head row that reads it (a `--consumers` base...HEAD diff, a
 merge-base) exits could-not-check. `--open-bracket --git-history <dir>` builds a
-new git directory at that path, outside the home, from the admitted source only:
-the objects reachable from it, `HEAD` and `refs/remotes/origin/main` at the
-source, and an index listing its tree. No host config, hook, remote, alternate
-or credential travels. It records the directory's digest, the source and the
+new git directory at that path, outside the home, from the admitted source and
+the flip-corpus tags only: the objects reachable from the source and from each
+tag under `refs/tags/corpus/flipcorpus/`, `HEAD` and `refs/remotes/origin/main`
+at the source, those tags and no other ref, and an index listing the source's
+tree. If any ref under that namespace is symbolic, malformed or does not peel
+to a commit, the open refuses. No host config, hook, remote, alternate or
+credential travels. It records the directory's digest, the source and the
 gitdir the home's `.git` file names in the receipt as `git_history`, and prints
 the flag that mounts it: `--mount
 type=bind,source=<dir>,target=<gitdir>,readonly`. The gitdir must be a clean
@@ -493,10 +580,15 @@ themselves, and what stays with the Job:
   to a `go.mod` that was not screened (under `vendor/` or `testdata/`, outside
   the clone, or absent).
 - It downloads with `GOENV=off` and `GOPRIVATE` naming the repository owner in
-  any letter case, so with `GOVCS=*:off` no module under the owner is fetched. A
-  clone whose module requires another module under its own owner by version, with
-  no directory replacement, is therefore could-not-check on this lane. `deskd`
-  in this repository is such a module.
+  any letter case, so with `GOVCS=*:off` no module under the owner is fetched.
+- A module of the clone that reaches another module declared in the clone by
+  version alone is skipped: no directory replacement in its own `go.mod` covers
+  it, directly or through the directories it replaces. It gets a `stage-skip`
+  line naming it and is never downloaded, so it sends nothing. The rest of the
+  clone is still staged, and a row that needs the skipped module finds no module
+  in the cache. `deskd` in this repository is such a module: it requires
+  `tools/desk` by version. When every module is skipped, the stage is
+  could-not-check.
 - `witness.sh` exits 2 before any row when the witness path already exists. It
   prints the `vr-witness` line only when statusgen's last line of output reports
   writing that file. It keeps that output in memory, not in a file a row could

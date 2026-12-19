@@ -80,6 +80,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,6 +94,7 @@ const (
 	baseGreen       = "green"
 	baseUnproven    = "unproven"
 	baseNotSelected = "not-selected"
+	// baseAbsent (failfirst_absent.go) is red by proof, not by a run.
 )
 
 // witnessCellBase is the Base column's position in a fail-first witness row:
@@ -107,7 +109,7 @@ const witnessHeaderFailFirst = "| # | Command | Result | Output | Date | Runner 
 // failFirst is one row's base-run record.
 type failFirst struct {
 	Base         string // short base SHA, "" when the row was not run at base
-	State        string // red | green | unproven | not-selected
+	State        string // red | green | absent | unproven | not-selected
 	Head         string // the head tree token the same witness row ran on
 	Exit         int    // base exit code, -1 when nothing ran
 	Delivering   string // short delivering commit SHA, "" when none was recorded
@@ -116,7 +118,7 @@ type failFirst struct {
 }
 
 // failFirstCellRe reads a Base cell back.
-var failFirstCellRe = regexp.MustCompile(`\bbase=([0-9a-f]{7,40}|-)\s+(red|green|unproven|not-selected)\b(?:\s+rc=(-|\d+))?(?:\s*·\s*head=([^\s|]+))?`)
+var failFirstCellRe = regexp.MustCompile(`\bbase=([0-9a-f]{7,40}|-)\s+(red|green|absent|unproven|not-selected)\b(?:\s+rc=(-|\d+))?(?:\s*·\s*head=([^\s|]+))?`)
 
 // deliveringCellRe reads the delivering commit a Base cell records after its
 // head token.
@@ -163,7 +165,7 @@ func failFirstOf(text string) (failFirst, bool) {
 	}
 	if strings.Contains(cells[witnessCellBase], "delivering=") {
 		d := deliveringCellRe.FindStringSubmatch(cells[witnessCellBase])
-		if d == nil || (f.State != baseRed && f.State != baseGreen) || strings.Count(cells[witnessCellBase], "delivering=") != 1 {
+		if d == nil || (f.State != baseRed && f.State != baseGreen && f.State != baseAbsent) || strings.Count(cells[witnessCellBase], "delivering=") != 1 {
 			return failFirst{}, false
 		}
 		f.Delivering = d[1]
@@ -612,7 +614,9 @@ func runFailFirstBase(plan shellPlan, sandbox, root, base string, rows []verifyR
 	}
 	out := map[string]failFirst{}
 	var sel []verifyRow
+	cmdOf, shellOf := map[string]string{}, map[string]string{}
 	for _, r := range rows {
+		cmdOf[r.ID], shellOf[r.ID] = r.Command, r.Shell
 		out[r.ID] = failFirst{State: baseNotSelected, Exit: -1}
 		if risky[r.ID] {
 			sel = append(sel, r)
@@ -654,6 +658,11 @@ func runFailFirstBase(plan shellPlan, sandbox, root, base string, rows []verifyR
 			f.State = baseRed
 		default:
 			f.State = baseUnproven
+			// #7516: a row whose pass needs the PASS line of a test the base
+			// tree does not name cannot pass there, whatever stopped it running.
+			if absentAtBase(root, base, shellOf[w.ID], cmdOf[w.ID]) {
+				f.State = baseAbsent
+			}
 		}
 		if retained != nil && (f.State == baseRed || f.State == baseGreen) {
 			if record, ok := retained.rows[w.ID]; ok {
@@ -699,7 +708,70 @@ func foldFailFirst(ws []witness, ff map[string]failFirst, risky map[string]bool,
 			}
 		case f.State == baseRed:
 			fmt.Fprintf(stdout, "row %s: fail-first — red at base %s, %s at head\n", w.ID, f.Base, w.State)
+		case f.State == baseAbsent:
+			_, _ = fmt.Fprintf(stdout, "row %s: fail-first — absent at base %s: the row could not run there, but it needs the PASS line of a test that base does not name, so it cannot pass there; %s at head\n", w.ID, f.Base, w.State)
 		}
 	}
 	return worst
+}
+
+// A failed command is insufficient. A missing Go package, an unavailable
+// tool, the audit's exit 2 or an empty log never supplies a red witness.
+func adoptBaseFailure(id string, f failFirst, output []byte, base adoptFacts) bool {
+	if f.State != baseRed || f.OutputDigest == "" || f.LogName == "" || f.OutputDigest != "sha256:"+verifyTableSHA256(string(output)) {
+		return false
+	}
+	if id == "10" {
+		return base.readable && !base.coordinator && !base.gate && f.Exit == 42 && len(output) == 0
+	}
+	if f.Exit != 1 {
+		return false
+	}
+	// This delivery's pinned commands test named refresh behaviours. A
+	// setup failure or the failure of an unrelated test proves nothing.
+	tests := map[string]string{"1": "JoinedFlow", "2": "SharedGate", "3": "FailureBackoff", "4": "ScopeEpochs", "5": "FairBudgets", "6": "WaiterCancel", "7": "GateFence", "8": "Boundary", "11": "ReleaseAuthority"}
+	for _, l := range strings.Split(string(output), "\n") {
+		if id == "12" && strings.Contains(l, ": forbidden import ") && strings.Contains(l, adoptRefreshDir+"/") {
+			return true
+		}
+		for row, name := range tests {
+			if (row == id || id == "9") && strings.HasPrefix(l, "--- FAIL: TestRefresh"+name+" (") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func adoptBaseEvidence(ff map[string]failFirst, logs *baseOutputLog, root, source string) error {
+	if logs == nil || len(ff) != 12 {
+		return fmt.Errorf("all twelve recorded base outputs required")
+	}
+	base, err := adoptTreeFacts(root, adoptParent)
+	if err != nil {
+		return err
+	}
+	head, err := adoptTreeFacts(root, source)
+	if err != nil || !head.readable || !head.coordinator || !head.gate {
+		return fmt.Errorf("production control unavailable at head")
+	}
+	for i := 1; i <= 12; i++ {
+		id := strconv.Itoa(i)
+		f := ff[id]
+		if f.State != baseRed {
+			continue
+		}
+		b, err := logs.dir.ReadFile(f.LogName)
+		if err != nil || !adoptBaseFailure(id, f, b, base) {
+			ff[id] = failFirst{Base: f.Base, Exit: -1, State: baseUnproven}
+		}
+	}
+	return nil
+}
+
+// Parent evidence is never inferred from a faulted delivery.
+func controlParent(base, head adoptFacts, b, h controlLog) bool {
+	return base.readable && !base.coordinator && !base.gate && head.readable && head.coordinator && head.gate &&
+		b.Step.Row == 10 && b.Step.Side == "base" && b.Step.Command == adoptControl && b.Step.Tree == adoptParent && b.Exit == 42 && len(b.Stdout)+len(b.Stderr) == 0 &&
+		h.Step.Row == 10 && h.Step.Side == "head" && h.Step.Command == adoptControl && h.Exit == 0 && len(h.Stderr) == 0 && regexp.MustCompile(`(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, [0-9]+ brief\(s\) claiming nothing$`).Match(h.Stdout) && !strings.Contains(strings.ToLower(string(h.Stdout)), "could-not-check")
 }

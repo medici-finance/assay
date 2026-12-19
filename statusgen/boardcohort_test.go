@@ -287,6 +287,11 @@ func cohortServer(t *testing.T, f cohortFixture, fail map[int]bool) *[]int {
 		b, _ := json.Marshal(r.Pull)
 		var p map[string]any
 		_ = json.Unmarshal(b, &p)
+		if r.Pull.Base.Ref == "" {
+			// The records predate the base field; each recorded merge landed on
+			// main (#8886 reads the base, so the served pull must carry it).
+			p["base"] = map[string]any{"ref": "main", "repo": map[string]any{"default_branch": "main"}}
+		}
 		pulls = append(pulls, p)
 		for _, v := range r.Files {
 			files[r.Pull.Number] = append(files[r.Pull.Number], map[string]any{"filename": v.Filename, "status": v.Status})

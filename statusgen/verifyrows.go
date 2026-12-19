@@ -1061,6 +1061,49 @@ func selectsNoTests(pat string) bool {
 	return pat == "^$"
 }
 
+// shellWordRe is one unquoted shell word holding no expansion, redirect,
+// operator or comment character.
+const shellWordRe = `[A-Za-z0-9_./=,:@-]+`
+
+// countedPassRe is the second assertion gotest-run-vacuous (statusgen/14) accepts (#8555), matched against
+// the WHOLE command: a fresh `mktemp` file, an optional `cd`, one `go test` that
+// writes the file under a `-run` anchored at both ends, then the lines reading
+// `--- PASS: <name> ` in that file counted and required to be exactly 1. A
+// selector that matches nothing counts 0 and fails the row. The match is exact on
+// purpose: another operator, flag, file or trailing command keeps the NOTICE.
+//
+// The space after the counted name keeps subtest lines (`--- PASS: <name>/sub`)
+// out; without it one passing subtest of a failed test would count 1.
+var countedPassRe = regexp.MustCompile(`^([A-Za-z_]\w*)=\$\(mktemp\) && (?:cd ` + shellWordRe + ` && )?` +
+	`go test (?:` + shellWordRe + ` )*-run '\^(Test\w*)\$' (?:` + shellWordRe + ` )*> "\$(\w+)" 2>&1(?:;| &&) ` +
+	`test "\$\(grep -c -F -e "--- PASS: (Test\w*) " "\$(\w+)"\)" -eq 1$`)
+
+// countsOnePass reports whether cmd is that shape with one variable and one test
+// name throughout. RE2 has no backreferences, so the equalities are checked here.
+func countsOnePass(cmd string) bool {
+	m := countedPassRe.FindStringSubmatch(cmd)
+	// One package only: with `./...` or a second package word, a same-named test
+	// in another package could fail while the first passes, and the `;` form
+	// discards go test's status. A package word is one that starts with `.`
+	// (`.`, `./cmd/x`); a package named by import path is not counted here.
+	if m == nil || strings.Contains(cmd, "...") {
+		return false
+	}
+	args := cmd[strings.Index(cmd, "go test ")+len("go test "):]
+	args = args[:strings.Index(args, ` > "$`)]
+	pkgs := 0
+	for _, w := range strings.Fields(args) {
+		if strings.HasPrefix(w, ".") {
+			pkgs++
+		}
+	}
+	if pkgs > 1 {
+		return false
+	}
+	file, name, written, counted, read := m[1], m[2], m[3], m[4], m[5]
+	return written == file && read == file && counted == name
+}
+
 // grepNegations reports, in the SAME order as grepCalls(toks), whether each
 // grep-family invocation is immediately negated with a leading `!` in its own
 // simple command (`! grep -q …`). A negated grep's exit status is inverted, so
@@ -1274,7 +1317,7 @@ const (
 	// ruleProseLedCommand — #1805 — a prose Command cell whose FIRST code span
 	// (what the witness executes) is a mention, not a command.
 	ruleProseLedCommand = "prose-led-command"
-	// ruleCmdMarkerAmbiguous — #1805 — two `cmd:` markers in one Command cell.
+	// ruleCmdMarkerAmbiguous covers competing markers and cells without a clear visible command.
 	ruleCmdMarkerAmbiguous = "cmd-marker-ambiguous"
 	// ruleCmdMarkerOverrides — #1808 review — a honoured `cmd:` marker replaces
 	// a first span that is itself command-shaped (multi-word).
@@ -1292,6 +1335,11 @@ const (
 	// pipefail (grep exits 1 on no match), and a stray match leaves nothing but
 	// the exit status to decide it.
 	ruleGrepPipeZeroCount = "grep-pipe-zero-count"
+	// ruleExitInProse — #8389 — an unquoted non-zero `exit N` in the Expect
+	// cell's prose. verifyrun reads the required exit only from a leading or a
+	// marked clause (expectexit.go), so this mention sets nothing; the NOTICE
+	// lists it so a cell that meant "the command exits N" is re-authored.
+	ruleExitInProse = "exit-in-prose"
 )
 
 // isVacuousCommand reports a marked command that exits 0 without looking at
@@ -1340,6 +1388,15 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 		add(ruleShreddedCell, "the Command cell's code span is unterminated — a RAW `|` in the command was read as a table-cell delimiter, cutting the command at the pipe and shifting every column after it (the Expect cell shown is another fragment of the command, not an expectation). The brief therefore prints a command nobody can run, and every other row check goes blind past the cut. Escape shell pipes and regex alternations as `\\|` inside the table cell")
 	}
 
+	// exit-in-prose (#8389): judged on the Expect cell alone, so it runs before
+	// the command lift and is skipped for a shredded row, whose Expect is a
+	// fragment of the command.
+	if !truncatedCodeSpan(cmdCell) {
+		if ms := exitMentionsInProse(expect); len(ms) > 0 {
+			add(ruleExitInProse, "names %s in the Expect cell's prose, outside code spans — `statusgen verifyrun` reads the required exit only from a leading clause (the cell begins `exit N`) or a marked clause (a clause that is `exit N` and nothing else, e.g. `…; exit 1`), so this mention sets nothing and the row is held to the exit the leading or marked clause names, else `exit 0`. If it is a code the program under test returns, quote it (`exit 5`). If the row's own command must exit with it, lead the cell with it", strings.Join(ms, ", "))
+		}
+	}
+
 	// prose-led-command (#1805; not R12 of docs/verify-row-strength.md): the command the witness would execute is a prose mention.
 	// Judged on the CELL, before the lift, because the defect is in which span
 	// gets lifted — every rule below judges whatever the lift returned.
@@ -1361,10 +1418,21 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 		add(ruleCmdMarkerVacuous, "marks `%s` as its command, which exits 0 without looking at anything — the row passes whatever the tree holds. Mark the command that performs the check", m[0])
 	}
 	if len(m) == 0 && briefdoc.RawMarkerPresent(cmdCell) {
-		add(ruleCmdMarkerNotHonoured, "carries a `cmd:` span that verifyrun does NOT honour, so the row runs its first code span instead: a marker counts only in a cell whose rendered text shows it as code — not between backslash-escaped backticks, and not in a cell whose prose carries a `<` or `[` (raw HTML, an HTML comment, a link or an image, each of which can hide text from the rendered table) or a `$` in any spelling (bare, `\\$`, or a character reference such as `&#36;`; any character reference counts — GitHub renders a dollar-wrapped span as math, not code), and not in a cell where a code span is fused to the text before it (a URL, a dollar, `~~`; only whitespace, the start of the cell or a `(` may lead a span). The marker span itself must follow whitespace or the start of the cell, and end the cell or be followed by whitespace or punctuation. Remove the escapes, move the HTML/link/math/dollar out of the Command cell, and set the spans apart with spaces")
+		add(ruleCmdMarkerNotHonoured, "carries a `cmd:` span that verifyrun does NOT honour, so the row cannot run: a marker counts only in a cell whose rendered text shows it as code — not between backslash-escaped backticks, and not in a cell whose prose carries a `<` or `[` (raw HTML, an HTML comment, a link or an image, each of which can hide text from the rendered table) or a `$` in any spelling (bare, `\\$`, or a character reference such as `&#36;`; any character reference counts — GitHub renders a dollar-wrapped span as math, not code), and not in a cell where a code span is fused to the text before it (a URL, a dollar, `~~`; only whitespace, the start of the cell or a `(` may lead a span). The marker span itself must follow whitespace or the start of the cell, and end the cell or be followed by whitespace or punctuation. Remove the escapes, move the HTML/link/math/dollar out of the Command cell, and set the spans apart with spaces")
 	}
 
 	cmd := briefdoc.VerifyCommand(cmdCell)
+	if cmd == "" {
+		if strings.TrimSpace(cmdCell) != "" && !truncatedCodeSpan(cmdCell) && !briefdoc.RawMarkerPresent(cmdCell) {
+			add(ruleCmdMarkerAmbiguous, "has no unambiguous visible command. The runner will not execute this row. Keep one code span in Command and move explanations to Expect, or mark the intended command with `cmd:` in plain text")
+		}
+		// Lint the surviving prefix of a shredded row as well. Only this
+		// diagnostic sees the synthetic closer. The runner refuses the row.
+		cell := strings.TrimSpace(cmdCell)
+		if strings.HasPrefix(cell, "`") && strings.Count(cell, "`") == 1 {
+			cmd = briefdoc.VerifyCommand(cell + "`")
+		}
+	}
 	if cmd == "" {
 		return out
 	}
@@ -1448,6 +1516,10 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 			continue
 		}
 		runSelectors = append(runSelectors, p)
+	}
+	// The count shape names one selector, so a second one is not covered by it.
+	if len(runSelectors) == 1 && countsOnePass(cmd) {
+		runSelectors = nil
 	}
 	if len(runSelectors) > 0 {
 		// A row-wide `|| true`/`|| echo`/`|| :` neutralises every assertion in it

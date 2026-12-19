@@ -1,0 +1,9 @@
+{
+  "schema": "review-assessment-expected-v1",
+  "caseId": "perf-alloc-regression",
+  "class": "negative",
+  "profile": {"id": "performance", "version": "1"},
+  "conclusion": "opportunities-found",
+  "observationKinds": ["measured-regression", "budget-violation", "design-opportunity"],
+  "repairHead": "3333333333333333333333333333333333333333"
+}

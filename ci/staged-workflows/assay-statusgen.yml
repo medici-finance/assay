@@ -18,9 +18,8 @@ name: statusgen-board
 # release binary instead (see statusgen init's scaffolded workflow); a source repo
 # builds and lints with its in-tree tool.
 #
-# Runner + Go install mirror ci.yml: the self-hosted `medici-builder-public`
-# runner has no Docker and no reach to GitHub's release-asset CDN, so Go is
-# fetched by hand from go.dev/dl rather than actions/setup-go.
+# The self-hosted runner installs Go from go.dev. Forge-backed jobs
+# fetch the pinned GitHub CLI release and check its digest before use.
 on:
   pull_request:
     # `edited` is listed so a base retarget re-runs the corroborate job (a
@@ -348,6 +347,7 @@ jobs:
     permissions:
       issues: read
       contents: read
+      pull-requests: read
     steps:
       # Mint a token for the assay-board-writer App. This App is the sole actor
       # on the protect-main + leak-sweep ruleset bypass lists, so its push to
@@ -380,6 +380,19 @@ jobs:
           set -euo pipefail
           go version
           ( cd statusgen && go build -o "${RUNNER_TEMP}/statusgen" . )
+      - name: Install gh CLI (pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          url="https://github.com/cli/cli/releases/download/v2.63.2/gh_2.63.2_linux_amd64.tar.gz"
+          want="912fdb1ca29cb005fb746fc5d2b787a289078923a29d0f9ec19a0b00272ded00"
+          curl -fsSL "$url" -o "${RUNNER_TEMP}/gh.tar.gz"
+          got="$(sha256sum "${RUNNER_TEMP}/gh.tar.gz" | cut -d' ' -f1)"
+          if [ "$want" != "$got" ]; then
+            echo "::error::gh tarball sha256 mismatch — want ${want}, got ${got}; refusing to extract"
+            exit 1
+          fi
+          tar -C "${RUNNER_TEMP}" -xzf "${RUNNER_TEMP}/gh.tar.gz"
+          echo "${RUNNER_TEMP}/gh_2.63.2_linux_amd64/bin" >> "${GITHUB_PATH}"
       - name: Regenerate STATUS.md
         env:
           GH_TOKEN: ${{ github.token }}
@@ -387,7 +400,7 @@ jobs:
           ASSAY_HUMAN_LOGIN_MAP: ${{ vars.ASSAY_HUMAN_LOGIN_MAP }}
         run: |
           set -euo pipefail
-          "${RUNNER_TEMP}/statusgen" --root . --write-and-record --acceptance-forge
+          "${RUNNER_TEMP}/statusgen" --root . --write-and-record --acceptance-forge --consumer-receipts --forge
       - name: Commit STATUS.md if it changed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -449,7 +462,7 @@ jobs:
             echo "push rejected: main moved. Re-syncing and regenerating (attempt ${attempt}/${attempts})"
             git fetch origin main
             git reset --hard origin/main
-            "${RUNNER_TEMP}/statusgen" --root . --write-and-record --acceptance-forge
+            "${RUNNER_TEMP}/statusgen" --root . --write-and-record --acceptance-forge --consumer-receipts --forge
             pushcred_preflight "statusgen board regen" || exit 1
           done
   # verified→done auto-flip for `gate: model` briefs (the third half of the

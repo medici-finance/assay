@@ -25,7 +25,7 @@ func TestPublicAssayModuleCache(t *testing.T) {
 	dl := stubDownload(t)
 	stubAmbient(t)
 	var stdout bytes.Buffer
-	receipt, err := prepareModuleCache(fx.home, filepath.Join(t.TempDir(), "cache"), []string{"medici-finance"}, &stdout)
+	receipt, err := prepareModuleCache(fx.home, filepath.Join(t.TempDir(), "cache"), []string{"medici-finance"}, "", &stdout)
 	if err != nil || len(dl.calls) != 1 {
 		t.Fatalf("public Assay dependency: downloads=%d err=%v", len(dl.calls), err)
 	}
@@ -129,7 +129,7 @@ func TestPublicAssayScopeAndPrivateDenials(t *testing.T) {
 			dl := stubDownload(t)
 			stubAmbient(t)
 			cache := filepath.Join(t.TempDir(), "cache")
-			_, err := prepareModuleCache(fx.home, cache, []string{"medici-finance"}, io.Discard)
+			_, err := prepareModuleCache(fx.home, cache, []string{"medici-finance"}, "", io.Discard)
 			if err == nil || len(dl.calls) != 0 || *count != 0 {
 				t.Fatalf("refusal: err=%v downloads=%v proof calls=%d", err, dl.calls, *count)
 			}
@@ -291,7 +291,7 @@ func TestPublicAssayNonOwnerProof(t *testing.T) {
 			count := stubPublicAssay(t, tc.status, publicAssayMetadata)
 			dl := stubDownload(t)
 			stubAmbient(t)
-			receipt, err := prepareModuleCache(fx.home, filepath.Join(t.TempDir(), "cache"), []string{"example-org"}, io.Discard)
+			receipt, err := prepareModuleCache(fx.home, filepath.Join(t.TempDir(), "cache"), []string{"example-org"}, "", io.Discard)
 			if *count != 1 {
 				t.Fatalf("proof calls=%d, want 1 for a non-owner adopter", *count)
 			}
@@ -325,7 +325,7 @@ func TestPublicAssayForkReplaceRefuses(t *testing.T) {
 	count := stubPublicAssay(t, http.StatusOK, publicAssayMetadata)
 	dl := stubDownload(t)
 	stubAmbient(t)
-	_, err := prepareModuleCache(fx.home, filepath.Join(t.TempDir(), "cache"), []string{"medici-finance"}, io.Discard)
+	_, err := prepareModuleCache(fx.home, filepath.Join(t.TempDir(), "cache"), []string{"medici-finance"}, "", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), path+" v1.0.0") || *count != 0 || len(dl.calls) != 0 {
 		t.Fatalf("fork replacement: err=%v proof calls=%d downloads=%v", err, *count, dl.calls)
 	}
@@ -350,7 +350,7 @@ func TestPublicAssayScreenWindow(t *testing.T) {
 	t.Cleanup(func() { publicAssayHTTP = orig })
 	dl := stubDownload(t)
 	stubAmbient(t)
-	_, err := prepareModuleCache(fx.home, filepath.Join(t.TempDir(), "cache"), []string{"medici-finance"}, io.Discard)
+	_, err := prepareModuleCache(fx.home, filepath.Join(t.TempDir(), "cache"), []string{"medici-finance"}, "", io.Discard)
 	if err == nil || len(dl.calls) != 0 {
 		t.Fatalf("edited after the screen: err=%v downloads=%v", err, dl.calls)
 	}

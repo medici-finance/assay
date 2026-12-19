@@ -32,9 +32,6 @@ import (
 // rulingSubjectGateFn is the seam cmdEvidence calls; a test stubs it.
 var rulingSubjectGateFn = rulingSubjectGateAt
 
-// rulingHumansFn returns the configured human name → login map.
-var rulingHumansFn = func() map[string]string { return deskkit.EffectiveConfig().HumanLogins }
-
 var (
 	briefPathRe = regexp.MustCompile(`^docs/streams/([^/]+)/brief-([0-9]+)-[^/]*\.md$`)
 	// typedBriefTokenRe finds candidate typed brief references (a b- number, with an
@@ -98,7 +95,7 @@ func rulingSubjectGateAt(fg deskkit.Forge, fr deskkit.ForgeRepo, root, target st
 		ExpectedRepo:  fr.Slug(),
 		ExpectedIssue: expected,
 		ExpectedID:    commentID,
-		Humans:        rulingHumansFn(),
+		Roster:        deskkit.EffectiveConfig(),
 		Declared:      declared,
 		Version:       version,
 		Declaring:     declaring,

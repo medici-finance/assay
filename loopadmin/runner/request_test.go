@@ -635,6 +635,48 @@ func TestNoGraphDependency(t *testing.T) {
 	if err := runnerPackages(site); err != nil {
 		t.Fatalf("positive control: %v", err)
 	}
+	// The command-line modules are admitted in the mutate command's closure only.
+	// pflag (no dependencies of its own) is resolved from the module's own go.sum
+	// lines and the local module cache, offline: imported by mutate it passes,
+	// imported by any other package it is refused.
+	sums, err := os.ReadFile(filepath.Join("..", "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pflagSum string
+	for _, line := range strings.SplitAfter(string(sums), "\n") {
+		if strings.HasPrefix(line, "github.com/spf13/pflag v1.0.9 ") || strings.HasPrefix(line, "github.com/spf13/pflag v1.0.9/go.mod ") {
+			pflagSum += line
+		}
+	}
+	if pflagSum == "" {
+		t.Fatal("go.sum carries no pflag v1.0.9 lines")
+	}
+	if err := os.WriteFile(filepath.Join(site, "go.sum"), []byte(pflagSum), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(site, "mutate"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cliMain := filepath.Join(site, "mutate", "main.go")
+	if err := os.WriteFile(cliMain, []byte("package main\n\nimport _ \"github.com/spf13/pflag\"\n\nfunc main() {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	withCLI := body + "\nrequire github.com/spf13/pflag v1.0.9\n"
+	write(withCLI, "github.com/medici-finance/assay/perfrec")
+	if err := runnerPackages(site); err != nil {
+		t.Fatalf("a CLI module in the mutate command was refused: %v", err)
+	}
+	write(withCLI, "github.com/spf13/pflag")
+	if err := runnerPackages(site); err == nil {
+		t.Fatal("a CLI module imported outside the mutate command passed the package-closure check")
+	}
+	if err := os.RemoveAll(filepath.Join(site, "mutate")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(site, "go.sum")); err != nil {
+		t.Fatal(err)
+	}
 	// An admitted golang.org/x module is admitted only at its pinned, unreplaced
 	// version: a locally replaced copy is refused by both scans.
 	swapped := body + "\nrequire golang.org/x/sys v0.0.0\nreplace golang.org/x/sys => ../xsys\n"
@@ -688,6 +730,30 @@ var admittedModules = map[string]string{
 	"go.uber.org/multierr":            "v1.11.0",
 	"golang.org/x/sync":               "v0.24.0",
 	"golang.org/x/text":               "v0.43.0",
+}
+
+// mutateCommand is the one package admitted the command-line modules below: the
+// mutation gate's command (desktools-v2/48, dependency admission recorded on
+// medici-finance/assay#2970). Cobra and Viper stay out of the loopadmin library and
+// runner packages; the closure scan refuses them anywhere else.
+const mutateCommand = "github.com/medici-finance/assay/loopadmin/mutate"
+
+// cliModules are admitted in the mutate command's closure only, at the exact versions
+// tools/desk already pins, never replaced. mousetrap is Cobra's Windows-only import.
+var cliModules = map[string]string{
+	"github.com/spf13/cobra":               "v1.10.2",
+	"github.com/spf13/pflag":               "v1.0.9",
+	"github.com/spf13/viper":               "v1.20.1",
+	"github.com/fsnotify/fsnotify":         "v1.8.0",
+	"github.com/go-viper/mapstructure/v2":  "v2.5.0",
+	"github.com/inconshreveable/mousetrap": "v1.1.0",
+	"github.com/pelletier/go-toml/v2":      "v2.2.3",
+	"github.com/sagikazarmark/locafero":    "v0.7.0",
+	"github.com/sourcegraph/conc":          "v0.3.0",
+	"github.com/spf13/afero":               "v1.12.0",
+	"github.com/spf13/cast":                "v1.7.1",
+	"github.com/subosito/gotenv":           "v1.6.0",
+	"gopkg.in/yaml.v3":                     "v3.0.1",
 }
 
 type listedModule struct {
@@ -823,9 +889,45 @@ func runnerModules(dir string) error {
 }
 
 // runnerPackages scans the modules that provide a package to the build and
-// test closure.
+// test closure: every package but the mutate command against admittedModules,
+// then the mutate command's own closure, when the module has one, against
+// admittedModules plus cliModules.
 func runnerPackages(dir string) error {
-	out, err := goList(dir, "-deps", "-test", "-json=ImportPath,Module,Standard", "./...")
+	out, err := goList(dir, "-f", "{{.ImportPath}}", "./...")
+	if err != nil {
+		return fmt.Errorf("could not inspect runner package closure: %w", err)
+	}
+	var lib []string
+	hasMutate := false
+	for _, p := range strings.Fields(string(out)) {
+		if p == mutateCommand {
+			hasMutate = true
+			continue
+		}
+		lib = append(lib, p)
+	}
+	if len(lib) == 0 {
+		return fmt.Errorf("runner module has no package outside the mutate command")
+	}
+	if err := scanClosure(dir, admittedModules, lib...); err != nil {
+		return err
+	}
+	if !hasMutate {
+		return nil
+	}
+	both := map[string]string{}
+	for m, v := range admittedModules {
+		both[m] = v
+	}
+	for m, v := range cliModules {
+		both[m] = v
+	}
+	return scanClosure(dir, both, mutateCommand)
+}
+
+// scanClosure scans the build and test closure of pkgs against admitted.
+func scanClosure(dir string, admitted map[string]string, pkgs ...string) error {
+	out, err := goList(dir, append([]string{"-deps", "-test", "-json=ImportPath,Module,Standard"}, pkgs...)...)
 	if err != nil {
 		return fmt.Errorf("could not inspect runner package closure: %w", err)
 	}
@@ -853,7 +955,7 @@ func runnerPackages(dir string) error {
 			}
 			continue
 		}
-		want, ok := admittedModules[pkg.Module.Path]
+		want, ok := admitted[pkg.Module.Path]
 		if !ok {
 			return fmt.Errorf("runner module closure includes an unadmitted dependency")
 		}

@@ -1316,8 +1316,13 @@ func candReadme(t *testing.T, root string) string {
 }
 
 func candServed(p ghPull) map[string]any {
+	base, def := p.Base.Ref, p.Base.Repo.DefaultBranch
+	if base == "" && def == "" {
+		base, def = "main", "main" // a hand-built pull merged into the default branch (#8886)
+	}
 	return map[string]any{"number": p.Number, "state": p.State, "draft": p.Draft, "body": p.Body,
-		"merged_at": p.MergedAt, "merge_commit_sha": p.MergeCommitSHA, "head": map[string]any{"sha": p.Head.SHA, "ref": p.Head.Ref}}
+		"merged_at": p.MergedAt, "merge_commit_sha": p.MergeCommitSHA, "head": map[string]any{"sha": p.Head.SHA, "ref": p.Head.Ref},
+		"base": map[string]any{"ref": base, "repo": map[string]any{"default_branch": def}}}
 }
 
 func candServedPulls(ps []ghPull) []map[string]any {

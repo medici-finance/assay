@@ -9,6 +9,16 @@ description: Run the work-dispatch role of the process desk — keep a standing 
 **review-desk** (a separate window) reviews those PRs and flips them ready; **human:<name>** merges. Run it
 in its own window as a standing loop — ONE window at capacity replaces running two.
 
+**Division of work.** A worker builds, tests and repairs on its own PR. It never approves and
+never runs a ready verb. Marking an enrolled PR ready at the controller's request, after the
+worker's own recheck of enrollment, independent approval of the current head against the
+recorded base, and required CI for that head, is staged until graph-execution/25 ships. Today,
+review-desk flips every PR. Read the receipt or hold on `deskboard dispatch`.
+Let `deskdispatch` recheck each declared delivery before claim. Respect all other gates.
+Record the consumer's first test against the landing separately from pickup, per
+[`consumer-handoff.md`](../../references/consumer-handoff.md). The roles and the routing rules
+are in [desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
+
 **The stream board is a derived, generated surface** — this
 desk opens the PR carrying its link trailer (`Brief: <stream>/<NN>`, or `Issue: #<N>` for
 issue-only work with no brief, or its resolving form `Fixes: #<N>` when merging should close the issue — never for an issue carrying `needs-decision` or `human-decided` (or any decision-gate issue): such work links with `Issue: #<N>` and the close stays on the human-only path); it never hand-edits a stream README's Briefs table.
@@ -353,10 +363,10 @@ it dispatches NOW. Claim under the SAME issue-shaped key the placeholder lane us
 sweep that repeatedly surfaces issues failing rule 4 is an intake-coverage signal: file it, never
 widen this lane. A `design-owed` `error-class` issue is not this lane's (its placeholder fails rule 2):
 intake unparks that row at the trigger, never past rule 4's risk-bearing-surface test (`intake-desk`
-step 1); it dispatches at **strong** tier, and its deliverable is the one its body line names, never code.
-A class also labelled `brittle` dispatches at the same **strong** tier with `docs/brittle-investigation-template.md`
-as its deliverable's shape: the design brief follows only on `redesign`, and `reconcile` yields a fix
-brief whose `retires:` is the investigation's deletion bundle (`accept` and `clear` code nothing).
+step 1); it dispatches at **strong** tier as one incident-refactor run (`docs/incident-refactor-run.md`;
+`brittle` or a strike-two note changes nothing): the investigation (`docs/brittle-investigation-template.md`),
+on `redesign` the oracle, DR amendment and design brief in one PR, then the refactor as its own draft
+PR; `reconcile`, `accept` and `clear` stop as that template says. At most one ask: the oracle's residue.
 
 ## The loop
 
@@ -918,8 +928,7 @@ A hit means exit cleanly (restart by `rm <flag>` + re-arm); never halt mid-dispa
   agent-generated **risk summary**: *source* (publisher, repo, exact version, release date),
   *permissions* (network, filesystem, credentials or scopes it reads), and *persistence* (hooks,
   background processes, auto-update, files written outside its own directory). The PR cites the
-  issue; no issue, no install. Minimum release age is **7 days** — a younger release needs the
-  risk-summary issue PLUS a driver `bless` on it before install, never the worker's own judgment.
+  issue; no issue, no install.
 - **Insight-routing:** a systemic/process insight produced in passing (a wrap-up, a dispatch or drain
   note, an Evidence aside, a "this keeps recurring" observation) MUST also be filed as an issue in the
   project's own toolkit/methodology repo — commentary is not a register. Include the triggering
@@ -937,8 +946,7 @@ A hit means exit cleanly (restart by `rm <flag>` + re-arm); never halt mid-dispa
   [`../../references/desk-common.md`](../../references/desk-common.md) §Driver-act runsheet entry.
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
-  standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`).
+  standing-authorized for every desk/loop** — the worker loop uses `deskpr create`.
   **The verify desk lands verdicts through the project's verdict-transcription lane** where the
   project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
   push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need

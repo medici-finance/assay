@@ -3,6 +3,7 @@ package deskkit
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -134,6 +135,11 @@ func newSelfFixture(t *testing.T, pin string) selfFixture {
 	}
 	hfWriteFile(t, filepath.Join(f.checkout, AssayVersionsFile), "desk-tools "+pin+" "+strings.Repeat("a", 64)+"\n")
 	hfWriteFile(t, filepath.Join(f.pinned, "deskpr"), "#!/bin/sh\n")
+	digest, err := FileSHA256(filepath.Join(f.pinned, "deskpr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hfWriteFile(t, filepath.Join(f.pinned, "MANIFEST.sha256"), digest+"  deskpr\n")
 	hfWriteFile(t, filepath.Join(f.overlay, "bin", "deskpr"), "#!/bin/sh\n")
 	return f
 }
@@ -166,7 +172,14 @@ func TestHotfixSelfCheck(t *testing.T) {
 	entry := HotfixEntry{Tool: "deskpr", SHA256: sum, SourceSHA: "0123456789ab" + strings.Repeat("0", 28),
 		BasePin: "v1.0.41", BuiltAt: built, Expires: live, SourceRule: HotfixSourceRule}
 	hfWriteManifest(t, f.overlay, entry)
-	owner := HotfixOwnedBy(uint32(os.Getuid()))
+	// A temporary fixture shares its ancestors with the system temp directory.
+	fixtureOwner := HotfixOwnedBy(uint32(os.Getuid()))
+	owner := func(path string) error {
+		if WithinDir(os.TempDir(), path) || WithinDir(filepath.Dir(filepath.Dir(f.pinned)), path) {
+			return nil
+		}
+		return fixtureOwner(path)
+	}
 	base := func() hotfixSelfInput {
 		return hotfixSelfInput{
 			Tag: "v1.0.41+hotfix-0123456789ab", Expires: live, BuiltAt: built,
@@ -187,6 +200,7 @@ func TestHotfixSelfCheck(t *testing.T) {
 		in := base()
 		in.Now = now.Add(72 * time.Hour)
 		in.Fallback = fallback
+		in.PinnedVersion = func(string) (string, error) { return "v1.0.41", nil }
 		v := evaluateHotfixSelf(in)
 		if v.Fallback != fallback || !strings.Contains(v.Reason, HotfixReasonExpired) {
 			t.Fatalf("expired with fallback: %+v", v)
@@ -217,9 +231,26 @@ func TestHotfixSelfCheck(t *testing.T) {
 		in := base()
 		in.Cwd = g.checkout
 		in.Fallback = fallback
+		in.PinnedVersion = func(string) (string, error) { return "v1.0.42", nil }
 		v := evaluateHotfixSelf(in)
 		if v.Fallback != fallback || !strings.Contains(v.Reason, HotfixReasonOutlived) {
 			t.Fatalf("pin moved: %+v", v)
+		}
+	})
+	t.Run("invalid-pinned-install", func(t *testing.T) {
+		g := newSelfFixture(t, "v1.0.41")
+		in := base()
+		in.Now = now.Add(72 * time.Hour)
+		in.PinnedBin = g.pinned
+		in.Fallback = filepath.Join(g.pinned, "deskpr")
+		queries := 0
+		in.PinnedVersion = func(string) (string, error) { queries++; return "v1.0.42", nil }
+		if v := evaluateHotfixSelf(in); v.Fallback != "" || queries != 1 {
+			t.Fatalf("version mismatch: %+v, queries=%d", v, queries)
+		}
+		hfWriteFile(t, in.Fallback, "different")
+		if v := evaluateHotfixSelf(in); v.Fallback != "" || queries != 1 {
+			t.Fatal("digest mismatch launched a child")
 		}
 	})
 	t.Run("no-fallback-exits-6", func(t *testing.T) {
@@ -328,6 +359,7 @@ func TestHotfixSelfCheck(t *testing.T) {
 				in := base()
 				in.Exe, in.Overlay, in.PinnedBin, in.Cwd = gexe, g.overlay, g.pinned, g.checkout
 				in.Fallback = filepath.Join(g.pinned, "deskpr")
+				in.PinnedVersion = func(string) (string, error) { return "v1.0.41", nil }
 				if v := evaluateHotfixSelf(in); v.Reason != "" {
 					t.Fatalf("control: the unmutated fixture is refused: %+v", v)
 				}
@@ -336,7 +368,11 @@ func TestHotfixSelfCheck(t *testing.T) {
 				if !strings.Contains(v.Reason, c.reason) {
 					t.Fatalf("reason %q, want %q", v.Reason, c.reason)
 				}
-				if v.Fallback != in.Fallback {
+				if name == "wrong-owner" || name == "no-owner-check" {
+					if v.Fallback != "" {
+						t.Fatal("unverified owner admitted")
+					}
+				} else if v.Fallback != in.Fallback {
 					t.Fatalf("fallback %q, want the pinned %q", v.Fallback, in.Fallback)
 				}
 			})
@@ -608,6 +644,7 @@ func TestValidateHotfix(t *testing.T) {
 func TestHotfixForge(t *testing.T) {
 	status := map[string]string{}
 	files := map[string][]string{}
+	baseSHA := map[string]string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.URL.Path, "/repos/medici-finance/assay/compare/")
 		st, ok := status[key]
@@ -619,7 +656,7 @@ func TestHotfixForge(t *testing.T) {
 		for _, f := range files[key] {
 			fl = append(fl, map[string]string{"filename": f})
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": st, "files": fl})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": st, "base_commit": map[string]string{"sha": baseSHA[key]}, "files": fl})
 	}))
 	defer srv.Close()
 	f := HotfixForge{BaseURL: srv.URL, Repo: HotfixRepoSlug}
@@ -635,14 +672,38 @@ func TestHotfixForge(t *testing.T) {
 	if err := f.CheckSourceOnMain(strings.Repeat("cd", 20)); HotfixCodeOf(err) != 1 {
 		t.Fatalf("unknown sha: %v", err)
 	}
-	status["v1.0.41..."+sha] = "ahead"
-	files["v1.0.41..."+sha] = []string{"tools/desk/cmd/deskpr/main.go"}
-	if err := f.CheckEligible("v1.0.41", sha); err != nil {
-		t.Fatalf("eligible: %v", err)
+	pinSHA := strings.Repeat("0e", 20)
+	key := "v1.0.41..." + sha
+	status[key], baseSHA[key] = "ahead", pinSHA
+	var asked string
+	list := func(fs ...string) HotfixChangedFiles {
+		return func(p string) ([]string, error) { asked = p; return fs, nil }
 	}
-	files["v1.0.41..."+sha] = []string{"tools/desk/cmd/deskpr/main.go", "migrations/0009-x.md"}
-	if err := f.CheckEligible("v1.0.41", sha); HotfixCodeOf(err) != 1 || !strings.Contains(err.Error(), "hotfix-ineligible") || !strings.Contains(err.Error(), "migrations/0009-x.md") {
+	if err := f.CheckEligible("v1.0.41", sha, list("tools/desk/cmd/deskpr/main.go")); err != nil || asked != pinSHA {
+		t.Fatalf("eligible: %v (lister asked for %q, want the forge's base commit %s)", err, asked, pinSHA)
+	}
+	if err := f.CheckEligible("v1.0.41", sha, list("tools/desk/cmd/deskpr/main.go", "migrations/0009-x.md")); HotfixCodeOf(err) != 1 || !strings.Contains(err.Error(), "hotfix-ineligible") || !strings.Contains(err.Error(), "migrations/0009-x.md") {
 		t.Fatalf("ineligible: %v", err)
+	}
+	// The forge's own file listing is never read: a capped listing naming an ineligible path
+	// does not decide, and neither does its length.
+	var many []string
+	for i := 0; i < 300; i++ {
+		many = append(many, fmt.Sprintf("migrations/%03d.md", i))
+	}
+	files[key] = many
+	if err := f.CheckEligible("v1.0.41", sha, list("tools/desk/cmd/deskpr/main.go")); err != nil {
+		t.Fatalf("the forge's listing decided eligibility: %v", err)
+	}
+	if err := f.CheckEligible("v1.0.41", sha, func(string) ([]string, error) { return nil, fmt.Errorf("clone failed") }); HotfixCodeOf(err) != 6 || !strings.Contains(err.Error(), "hotfix-ineligible") {
+		t.Fatalf("a failed lister: %v, want could-not-check (6)", err)
+	}
+	if err := f.CheckEligible("v1.0.41", sha, nil); HotfixCodeOf(err) != 6 {
+		t.Fatalf("no lister: %v, want could-not-check (6)", err)
+	}
+	baseSHA[key] = ""
+	if err := f.CheckEligible("v1.0.41", sha, list()); HotfixCodeOf(err) != 6 || !strings.Contains(err.Error(), "no commit for the pin") {
+		t.Fatalf("no base commit: %v, want could-not-check (6)", err)
 	}
 	dead := HotfixForge{BaseURL: "http://127.0.0.1:1", Repo: HotfixRepoSlug}
 	if err := dead.CheckSourceOnMain(sha); HotfixCodeOf(err) != 6 {

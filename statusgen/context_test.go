@@ -392,3 +392,70 @@ func TestContextHelpOffline(t *testing.T) {
 		t.Errorf("bare context: exit %d, want 2", code)
 	}
 }
+
+// regression: #8721
+func TestContextSummaryFields(t *testing.T) {
+	// Compare the text and canonical receipt for the same active claim.
+	dir := ctxCopyJourney(t)
+	claim := "refs/dispatch/é\x1b\u202e終"
+	enc, err := json.Marshal(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctxEditFile(t, dir, "snapshot.json", "\"refs/dispatch/alpha-04\"", string(enc))
+	var out, diag bytes.Buffer
+	args := []string{"discover", "--snapshot", dir}
+	if code := runContext(append(args, "--json"), &out, &diag); code != 0 {
+		t.Fatalf("discover --json: exit %d: %q", code, diag.String())
+	}
+	h, err := contexthandoff.DecodeHandoff(out.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.ActiveWork) != 1 || h.ActiveWork[0].Claim != claim || out.String() != string(h.Canonical())+"\n" {
+		t.Fatal("canonical receipt changed the claim or its encoding")
+	}
+	out.Reset()
+	if code := runContext(args, &out, &diag); code != 0 {
+		t.Fatalf("discover: exit %d: %q", code, diag.String())
+	}
+	if !strings.Contains(out.String(), "receipt "+h.Digest()) || !strings.Contains(out.String(), "refs/dispatch/é\\u001b\\u202e終") {
+		t.Errorf("discover did not preserve the digest and visibly escape the claim: %q", out.String())
+	}
+
+	// The shared coverage section also prints free-form disposition text.
+	h.Product = &contexthandoff.Product{Dispositions: []contexthandoff.ProductDisposition{{
+		Rationale: "a  b: café ☕\n\t\r\u0085\u2028\u2029\u2066終\u2069",
+	}}}
+	out.Reset()
+	ctxCoverageLines(&out, h)
+	if !strings.HasSuffix(out.String(), "a  b: café ☕\\u000a\\u0009\\u000d\\u0085\\u2028\\u2029\\u2066終\\u2069\n") {
+		t.Errorf("disposition split across lines or lost formatting: %q", out.String())
+	}
+}
+
+// regression: #8721
+func TestContextDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ flag, want string }{
+		{"--bogus\n\u202eflag", "--bogus\\u000a\\u202eflag"},
+		{"--bad\x9b\xff", "--bad\\x9b\\xff"},
+		{"--bad\xff\n�\\file", "--bad\\xff\\u000a�\\file"},
+	} {
+		var out, diag bytes.Buffer
+		code := runContext([]string{"discover", tc.flag}, &out, &diag)
+		want := "statusgen context: unknown flag: " + tc.want + "\nRun 'statusgen context --help' for usage.\n"
+		if code != 2 || out.Len() != 0 || diag.String() != want {
+			t.Errorf("unexpected diagnostic for %q: exit %d, stdout %q, stderr %q", tc.flag, code, out.String(), diag.String())
+		}
+	}
+
+	// The OS supplies the rest of the error for the missing snapshot.
+	var out, diag bytes.Buffer
+	path := filepath.Join(t.TempDir(), "missing\n\u202esnapshot")
+	code := runContext([]string{"discover", "--snapshot", path}, &out, &diag)
+	got := diag.String()
+	if code != 1 || out.Len() != 0 || !strings.HasPrefix(got, "statusgen context discover: snapshot: ") ||
+		!strings.Contains(got, "missing\\u000a\\u202esnapshot") || strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, "\n") {
+		t.Errorf("unexpected diagnostic for missing snapshot: exit %d, stdout %q, stderr %q", code, out.String(), got)
+	}
+}

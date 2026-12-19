@@ -154,7 +154,8 @@ var statusKeyedLintRules = []statusKeyedLintRule{
 	{"deployTransitionProblems", func(e *lintEnv) []string { return deployTransitionProblems(e.root, e.streams) }, deployIncremental},
 	{"attributionProblems", func(e *lintEnv) []string { p, _ := attributionProblems(e.streams); return p }, attributionIncremental},
 	{"verifyRowClassProblems", func(e *lintEnv) []string { return verifyRowClassProblems(e.streams) }, streamLocal},
-	{"protectedClosureProblems", func(e *lintEnv) []string { return protectedClosureProblems(e.streams) }, streamLocal},
+	// The hold keeps the unscoped form: a fork-scoped NOTICE (#8726) never lifts a hold.
+	{"scopedClosureProblems", func(e *lintEnv) []string { return protectedClosureProblems(e.streams) }, streamLocal},
 	{"danglingSatisfiesProblems", func(e *lintEnv) []string { return danglingSatisfiesProblems(e.root, e.streams) }, statusInvariant},
 	// Reads the tree itself (it re-renders each drive-snapshot region from disk),
 	// which is why a move is evaluated with the README already written.
@@ -171,6 +172,7 @@ var statusKeyedLintRules = []statusKeyedLintRule{
 // reading a `.Status` that is NOT a brief row's Status cell, with the reason.
 var statusKeyedNotRows = map[string]string{
 	"requirementRegisterProblems": "reads a requirement-register entry's own status field, never a brief row",
+	"verifyEditGuardProblems":     "reads brief rows only from the pull request's merge-base README, which a reconcile Status write cannot change",
 }
 
 // problems evaluates every registered rule over the whole board, in registry
