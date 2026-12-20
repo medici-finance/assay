@@ -874,6 +874,7 @@ Verification-Attestation: medici-finance/assay#8476 run=264e5a7d59dcd56937d8b55c
 
 Ran by: non-implementer verifier on merged main
 
+### Non-implementer verifier re-run — BLOCKED — 2026-12-19
 
 | # | Command | Result | Output | Date | Runner |
 |---|---------|--------|--------|------|--------|
