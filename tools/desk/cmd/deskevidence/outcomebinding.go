@@ -228,6 +228,10 @@ func validateOutcomeInputShape(root string, receipt deskkit.VerifierReceipt, evi
 	if err != nil {
 		return err
 	}
+	// Other PRs' new changelog fragments are not this brief's change (#9442).
+	if err := hideNewFragments(&after, evidenceLocal, evidence, source); err != nil {
+		return err
+	}
 	changed := func() error {
 		return deskkit.Refused("refused: declared deliverables changed shape between admitted Source and Evidence; fresh independent verification on the current target branch is required before recording an outcome")
 	}

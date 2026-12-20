@@ -1,0 +1,2 @@
+### Fixed
+- `deskevidence` no longer refuses an outcome record for a brief that declares the `changelog/` directory just because other pull requests landed new changelog fragments between the admitted Source and the Evidence commit. Removing a fragment present at Source, a new nested or non-fragment member, a narrower fragment glob, and any change to a path the brief names directly are still refused.
