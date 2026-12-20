@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -191,6 +193,8 @@ func validateOutcomeObservationBinding(root string, fg deskkit.Forge, fr deskkit
 
 // Scope keys retain absence and membership at the observation. Changed
 // membership/kinds between Source and Evidence still require a new admission.
+// The one exemption is another brief's outcome record that landed after Source
+// in the shared record directory (foreignRecordsHidden, #9439).
 func validateOutcomeInputShape(root string, receipt deskkit.VerifierReceipt, evidenceSHA string) error {
 	source, err := newGitOutcomeTree(root, receipt.BriefSource())
 	if err != nil {
@@ -224,7 +228,7 @@ func validateOutcomeInputShape(root string, receipt deskkit.VerifierReceipt, evi
 	if err != nil {
 		return err
 	}
-	after, err := deskkit.ResolveDeclaredScope(evidenceLocal, evidence)
+	after, err := deskkit.ResolveDeclaredScope(evidenceLocal, foreignRecordsHidden{evidence, source, briefRecordKey(receipt.Binding.Brief)})
 	if err != nil {
 		return err
 	}
@@ -237,6 +241,84 @@ func validateOutcomeInputShape(root string, receipt deskkit.VerifierReceipt, evi
 		return changed()
 	}
 	return nil
+}
+
+// outcomeRecordNameRe is a record file's name under OutcomeRecordsDir/<stream>/, as
+// outcomerecord.RecordName writes it: <NN>-<YYYYMMDDTHHMMSSZ>-<digest12>.json.
+var outcomeRecordNameRe = regexp.MustCompile(`^([0-9]+[a-z]?)-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\.json$`)
+
+// briefFileNumRe is the <NN> of a brief-<NN>-<slug>.md file name.
+var briefFileNumRe = regexp.MustCompile(`^brief-([0-9]+[a-z]?)(?:-.*)?\.md$`)
+
+// briefRecordKey is the normalised <stream>/<NN> key of the brief at briefPath, or ""
+// when the path is not a docs/streams/<stream>/brief-<NN>-*.md file.
+func briefRecordKey(briefPath string) string {
+	if !isBriefFile(briefPath) {
+		return ""
+	}
+	m := briefFileNumRe.FindStringSubmatch(path.Base(briefPath))
+	if m == nil {
+		return ""
+	}
+	return briefKey(path.Base(path.Dir(briefPath)) + "/" + m[1])
+}
+
+// outcomeRecordKey is the normalised brief key a verify-outcome record path belongs
+// to, or "" when p is not a record file directly under OutcomeRecordsDir/<stream>/.
+func outcomeRecordKey(p string) string {
+	rest, ok := strings.CutPrefix(p, deskkit.OutcomeRecordsDir+"/")
+	if !ok || path.Clean(p) != p {
+		return ""
+	}
+	stream, name, ok := strings.Cut(rest, "/")
+	if !ok || strings.Contains(name, "/") {
+		return ""
+	}
+	m := outcomeRecordNameRe.FindStringSubmatch(name)
+	if m == nil {
+		return ""
+	}
+	return briefKey(stream + "/" + m[1])
+}
+
+// foreignRecordsHidden is the Evidence tree as the shape comparison reads it (#9439).
+// The verify-outcome record directory is shared by every brief: each landing adds a
+// record there, so a brief declaring that directory would otherwise see its shape
+// change whenever ANY brief lands an outcome between Source and Evidence, and no fresh
+// run could ever outpace that. Its listings omit exactly the records that are another
+// brief's (a well-formed record name keyed to a different brief) AND were absent at
+// Source. Everything else keeps the exact comparison: a record observed at Source that
+// is removed or changes kind, this brief's own new record, any non-record member, and
+// every literal declaration's kind (PathKind is not filtered).
+type foreignRecordsHidden struct {
+	evidence deskkit.OutcomeTree
+	source   deskkit.OutcomeTree
+	ownKey   string
+}
+
+func (t foreignRecordsHidden) PathKind(rel string) (string, error) { return t.evidence.PathKind(rel) }
+
+func (t foreignRecordsHidden) ReadFile(rel string) ([]byte, error) { return t.evidence.ReadFile(rel) }
+
+func (t foreignRecordsHidden) ListFiles(rel string) ([]string, error) {
+	all, err := t.evidence.ListFiles(rel)
+	if err != nil || t.ownKey == "" {
+		return all, err
+	}
+	kept := make([]string, 0, len(all))
+	for _, f := range all {
+		if key := outcomeRecordKey(f); key != "" && key != t.ownKey {
+			kind, err := t.source.PathKind(f)
+			if err != nil {
+				return nil, err
+			}
+			if kind == "" {
+				continue
+			}
+		}
+		kept = append(kept, f)
+	}
+	return kept, nil
 }
 
 // Cross-repository delivery joins must also belong to the observed source,
