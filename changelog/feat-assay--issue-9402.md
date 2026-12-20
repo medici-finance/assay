@@ -1,0 +1,1 @@
+- Check admission, launch refusal, telemetry, lease ownership and child behavior on all four desk process routes. The audit also checks that the shared runner has exactly one registered launch site.

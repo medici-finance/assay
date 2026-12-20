@@ -1,0 +1,2 @@
+### Fixed
+- `deskevidence` no longer refuses an outcome record for a brief that declares the `changelog/` directory just because new changelog fragments landed between the admitted Source and the Evidence commit. Only new regular-file flat fragments are hidden, and the brief's own new fragment is hidden with them, so a brief that must pin its fragment names it directly. Removing a fragment present at Source, a new nested, non-fragment, symlink or gitlink member, a new match under a narrower fragment glob, and any change to a path the brief names directly are still refused.
