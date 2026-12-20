@@ -228,8 +228,12 @@ func validateOutcomeInputShape(root string, receipt deskkit.VerifierReceipt, evi
 	if err != nil {
 		return err
 	}
-	after, err := deskkit.ResolveDeclaredScope(evidenceLocal, foreignRecordsHidden{evidence, source, briefRecordKey(receipt.Binding.Brief)})
+	after, err := deskkit.ResolveDeclaredScope(evidenceLocal, foreignRecordsHidden(evidence, source, briefRecordKey(receipt.Binding.Brief)))
 	if err != nil {
+		return err
+	}
+	// Other PRs' new changelog fragments are not this brief's change (#9442).
+	if err := hideNewFragments(&after, evidenceLocal, evidence, source); err != nil {
 		return err
 	}
 	changed := func() error {
@@ -290,35 +294,12 @@ func outcomeRecordKey(p string) string {
 // Source. Everything else keeps the exact comparison: a record observed at Source that
 // is removed or changes kind, this brief's own new record, any non-record member, and
 // every literal declaration's kind (PathKind is not filtered).
-type foreignRecordsHidden struct {
-	evidence deskkit.OutcomeTree
-	source   deskkit.OutcomeTree
-	ownKey   string
-}
-
-func (t foreignRecordsHidden) PathKind(rel string) (string, error) { return t.evidence.PathKind(rel) }
-
-func (t foreignRecordsHidden) ReadFile(rel string) ([]byte, error) { return t.evidence.ReadFile(rel) }
-
-func (t foreignRecordsHidden) ListFiles(rel string) ([]string, error) {
-	all, err := t.evidence.ListFiles(rel)
-	if err != nil || t.ownKey == "" {
-		return all, err
-	}
-	kept := make([]string, 0, len(all))
-	for _, f := range all {
-		if key := outcomeRecordKey(f); key != "" && key != t.ownKey {
-			kind, err := t.source.PathKind(f)
-			if err != nil {
-				return nil, err
-			}
-			if kind == "" {
-				continue
-			}
-		}
-		kept = append(kept, f)
-	}
-	return kept, nil
+// With no own key (not a brief path) nothing is hidden.
+func foreignRecordsHidden(evidence, source deskkit.OutcomeTree, ownKey string) newMembersHidden {
+	return newMembersHidden{evidence, source, func(f string) (bool, error) {
+		key := outcomeRecordKey(f)
+		return ownKey != "" && key != "" && key != ownKey, nil
+	}}
 }
 
 // Cross-repository delivery joins must also belong to the observed source,
