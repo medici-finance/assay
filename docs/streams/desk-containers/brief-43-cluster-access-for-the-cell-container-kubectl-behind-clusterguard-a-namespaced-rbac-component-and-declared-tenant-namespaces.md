@@ -50,7 +50,7 @@ design-fit:
 # Brief 43 — Cluster access for the cell container: kubectl behind clusterguard, a namespaced RBAC component, and declared tenant namespaces
 
 ## Context
-files: containers/base/Dockerfile, containers/base/check.sh (new), containers/k8s/components/cell-cluster-access/kustomization.yaml (new), containers/k8s/components/cell-cluster-access/rbac.yaml (new), containers/k8s/components/cell-cluster-access/network.yaml (new), containers/k8s/components/cell-cluster-access/check.sh (new), containers/k8s/components/cell-cluster-access/check.mutate.sh (new), containers/k8s/components/cell-cluster-access/admission.yaml (new), containers/k8s/components/cell-cluster-access/admission.check.sh (new), containers/k8s/components/cell-cluster-access/README.md (new), containers/cell/entrypoint.sh, containers/secrets.md, containers/README.md, tools/desk/cmd/clusterguard/main.go, tools/desk/internal/deskkit/rosterconfig.go
+files: containers/base/Dockerfile, containers/base/check.sh (new), containers/k8s/components/cell-cluster-access/kustomization.yaml (new), containers/k8s/components/cell-cluster-access/rbac.yaml (new), containers/k8s/components/cell-cluster-access/network.yaml (new), containers/k8s/components/cell-cluster-access/check.sh (new), containers/k8s/components/cell-cluster-access/check.mutate.sh (new), containers/k8s/components/cell-cluster-access/admission.yaml (new), containers/k8s/components/cell-cluster-access/admission.check.sh (new), containers/k8s/components/cell-cluster-access/testdata/job-pinned.yaml (new), containers/k8s/components/cell-cluster-access/testdata/job-other-sa.yaml (new), containers/k8s/components/cell-cluster-access/testdata/job-automount.yaml (new), containers/k8s/components/cell-cluster-access/README.md (new), containers/cell/entrypoint.sh, containers/secrets.md, containers/README.md, tools/desk/cmd/clusterguard/main.go, tools/desk/internal/deskkit/rosterconfig.go
 facts:
 - The base manifests run each desk as a StatefulSet under ServiceAccount `desk-compat` in namespace
   `assay-desks`, with `automountServiceAccountToken: false` on the account and the pods
@@ -156,7 +156,9 @@ tracker for narrowing the grant above. That ruling adds the two conditions below
   therefore every Secret in the verify namespace that brief 44's admission policy lets a Job
   mount. That policy limits it to the run's own source Secret, mounted only by the stage Job's
   `source` container. Until brief 44's policy is applied, the reach is every Secret in the verify
-  namespace. The verify namespace is therefore to hold no other Secret.
+  namespace. The verify namespace is therefore to hold no other Secret. The example overlay
+  places none there, which row 10 checks on the rendered overlay; keeping it so on a live
+  cluster is the cluster operator's part.
 
 ### Decision 2
 
@@ -238,9 +240,12 @@ the component is not applied to. The driver can drop this condition by declining
    equal to the verify namespace or a declared one; any write verb outside `jobs`; an
    automounted ServiceAccount credential. `check.mutate.sh` adds each forbidden shape in turn and proves
    `check.sh` fails on it. `admission.check.sh` (planned) evaluates the declared-namespace
-   admission policy against Job templates from the cell. It fails when a template naming another
-   ServiceAccount, or one without `automountServiceAccountToken: false`, would be admitted, or
-   when one naming the cell's Job ServiceAccount with the token off would be refused.
+   admission policy against three Job-template fixtures it ships in
+   `containers/k8s/components/cell-cluster-access/testdata/` (planned): `job-pinned.yaml` names
+   the cell's Job ServiceAccount with `automountServiceAccountToken: false`, `job-other-sa.yaml`
+   names another ServiceAccount, and `job-automount.yaml` leaves the token automounted. It fails
+   when `job-other-sa.yaml` or `job-automount.yaml` would be admitted, or when `job-pinned.yaml`
+   would be refused.
 5. **Docs.** Add the projected credential to `containers/secrets.md`, and document the
    component and the opt-in levels in its README and `containers/README.md`.
 
@@ -249,8 +254,9 @@ the component is not applied to. The driver can drop this condition by declining
 All tests below are implementation deliverables (planned). The brief declares
 `sensitive-data: yes`; rows 1 to 4 must fail on the implementation's base.
 
-**Amendment, awaiting the driver's acceptance:** row 9 implements the narrowing to Decision 1.
-The narrowing is ruled; the row itself is not yet accepted. It must also fail on the implementation's base.
+**Amendment, awaiting the driver's acceptance:** rows 9 and 10 implement the narrowing to
+Decision 1. The narrowing is ruled; the rows themselves are not yet accepted. Each must also
+fail on the implementation's base.
 
 | # | Class | Env | Command | Expect |
 |---|---|---|---|---|
@@ -262,7 +268,8 @@ The narrowing is ruled; the row itself is not yet accepted. It must also fail on
 | 6 | check +flow | host | `docker run --rm -e ASSAY_ALLOW_CLUSTER=1 --entrypoint kubectl desk-base:verify version --client` | exit 0; prints the pinned client version. |
 | 7 | gate:human | host | Driver applies the example overlay to a scratch cluster and lists the cell ServiceAccount's permissions in its home namespace, the verify namespace and one declared namespace | The lists match the ruling under Human decision: nothing in the home namespace; no `secrets` in the verify namespace; `secrets` only as `get` in the declared one. |
 | 8 | check | tree | `statusgen --consumers --brief desk-containers/43 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
-| 9 | check | tree | `sh containers/k8s/components/cell-cluster-access/admission.check.sh` | exit 0. In a declared namespace, a Job from the cell that names its Job ServiceAccount with `automountServiceAccountToken: false` is admitted. One that names any other ServiceAccount, or leaves the token automounted, is refused. |
+| 9 | check | tree | `sh containers/k8s/components/cell-cluster-access/admission.check.sh` | exit 0. In a declared namespace, a Job from the cell that names its Job ServiceAccount with `automountServiceAccountToken: false` is admitted. One that names any other ServiceAccount, or leaves the token automounted, is refused. The three cases are the fixtures `job-pinned.yaml`, `job-other-sa.yaml` and `job-automount.yaml` from Task 4. |
+| 10 | check | tree | `kustomize build containers/k8s/components/cell-cluster-access/example > "${TMPDIR:-/tmp}/cca-example.yaml" && ! grep -q -x 'kind: Secret' "${TMPDIR:-/tmp}/cca-example.yaml"` | exit 0: the example overlay renders and places no Secret, in the verify namespace or elsewhere. |
 
 ### Pre-mortem map
 
@@ -274,6 +281,7 @@ The narrowing is ruled; the row itself is not yet accepted. It must also fail on
 | kubectl runs without the opt-in | row 5 |
 | Declaration and bindings drift | row 4 |
 | A Job in a declared namespace runs under another ServiceAccount | row 9 |
+| The verify namespace holds a Secret a Job could mount and log | row 10 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
