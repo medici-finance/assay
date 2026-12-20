@@ -141,7 +141,7 @@ func TestProtectedHostBaselineRefusals(t *testing.T) {
 	}
 	check := os.Getenv("FAKE_DD_RECEIPT")
 	raw := getFile(t, check)
-	for _, pair := range [][2]string{{f.amendment, f.delivery}, {rlRepo, "example-org/wrong"}, {vfBriefRel, "other.md"}, {"strong", "weak"}} {
+	for _, pair := range [][2]string{{f.amendment, f.delivery}, {rlRepo, "example-org/wrong"}, {vfBriefRel, "other.md"}, {"strong", "weak"}, {`"Version":1`, `"Version":2`}} {
 		if err := hostBaselineSource(f.root, f.path, []byte(strings.Replace(raw, pair[0], pair[1], 1))); err == nil {
 			t.Errorf("accepted changed %s", pair[0])
 		}
@@ -174,7 +174,8 @@ func TestProtectedHostEntry(t *testing.T) {
 		{name: "source repo", want: "strong same-repository", setup: receiptEdit(check, raw, `"Tier":"strong"`, `"Tier":"strong","SourceRepo":"example-org/two"`)},
 		{name: "other source", want: "admitted source commit", setup: receiptEdit(check, raw, f.amendment, f.delivery)},
 		{name: "other repository", want: "does not match protected repository", setup: receiptEdit(check, raw, rlRepo, "example-org/wrong")},
-		{name: "version 2", want: "", setup: func(t *testing.T) {
+		{name: "version only", want: "incomplete cross-repository", setup: receiptEdit(check, raw, `"Version":1`, `"Version":2`)},
+		{name: "version 2", want: "admitted deliverable home", setup: func(t *testing.T) {
 			putFile(t, check, strings.Replace(checkJSON(2, fixtureRun, f.amendment, vfBriefRel, "m"), "example-org/one", rlRepo, 1))
 		}},
 		{name: "dirty", want: "untracked changes", setup: func(t *testing.T) {
