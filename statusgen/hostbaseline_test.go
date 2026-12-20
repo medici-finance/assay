@@ -68,6 +68,16 @@ func withoutFlag(args []string, flag string) []string {
 // unchanged and no baseline log directory: nothing ran.
 func refusedBeforeRows(t *testing.T, f transitionFixture, before, log string, args []string, want string) {
 	t.Helper()
+	// A run that wrongly proceeds must not leave its log or evidence for the
+	// next case: each case then fails only for its own guard.
+	t.Cleanup(func() {
+		if err := os.RemoveAll(log); err != nil {
+			t.Error(err)
+		}
+		if getFile(t, f.path) != before {
+			putFile(t, f.path, before)
+		}
+	})
 	result, diag := captureVerifyrunOut(t, args)
 	if result.code != verifyrunExitCouldNot || !strings.Contains(diag, want) {
 		t.Fatalf("exit %d, want %d naming %q: %s", result.code, verifyrunExitCouldNot, want, diag)
