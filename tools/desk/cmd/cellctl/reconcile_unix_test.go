@@ -50,7 +50,50 @@ func liveChild(t *testing.T) *exec.Cmd {
 	return cmd
 }
 
-func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+// alive reports whether pid names a running process. A zombie has exited and is not running,
+// as cellstop's inventory and deskkit.ProcessStart already hold. kill(pid, 0) alone succeeds on a
+// zombie, and an orphan these tests stop is reaped only by PID 1: where PID 1 does not reap (a
+// container whose first process is the test runner's parent), the stopped orphan stays a zombie
+// and a liveness wait on kill(pid, 0) never ends (issue #7192). A could-not-check reads alive.
+func alive(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return false
+	}
+	_, gone, err := deskkit.ProcessStart(pid)
+	return err != nil || !gone
+}
+
+// regression: #7192
+func TestAliveZombieIsNotRunning(t *testing.T) {
+	cmd := exec.Command("/bin/sleep", "300")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	defer func() { _ = cmd.Wait() }() // reaps the zombie this test leaves
+	if !alive(pid) {
+		t.Fatalf("running child %d read not alive", pid)
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	// Not reaped: the killed child stays a zombie until cmd.Wait.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		st, _ := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+		if strings.HasPrefix(strings.TrimSpace(string(st)), "Z") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("killed child %d never read as a zombie (ps stat %q)", pid, st)
+		}
+	}
+	if syscall.Kill(pid, 0) != nil {
+		t.Fatalf("fixture: kill(%d, 0) failed on an unreaped zombie", pid)
+	}
+	if alive(pid) {
+		t.Fatalf("zombie %d read as a running process", pid)
+	}
+}
 
 func writeStale(t *testing.T, c *Cell, role string, pid int, start string, childPID int, childStart string) {
 	t.Helper()
