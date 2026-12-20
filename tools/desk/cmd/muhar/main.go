@@ -526,7 +526,7 @@ func sweep(o options, stdout, stderr io.Writer) (code int) {
 		srcRoot = wd
 	}
 	if cwdErr != nil && n > 1 {
-		fmt.Fprintf(stderr, "muhar: cwd: %v\n", cwdErr)
+		_, _ = fmt.Fprintf(stderr, "muhar: cwd: %v\n", cwdErr)
 		return 1
 	}
 	// A tree muhar cannot write is swept in a copy, never in place (#9274):

@@ -174,7 +174,7 @@ func TestIsolatedCopyStillBreaks(t *testing.T) {
 	// for the copy's file; either way it names that file.
 	why := rep.BrokenReason
 	if !strings.Contains(why, "positive control could not be validated") ||
-		!(strings.Contains(why, "write "+probe) || strings.Contains(why, "restore "+probe)) {
+		!strings.Contains(why, "write "+probe) && !strings.Contains(why, "restore "+probe) {
 		t.Fatalf("the run must break on the failed write or restore in the copy, got: %s", why)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "answer=42\n" {
