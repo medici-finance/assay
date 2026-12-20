@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -71,6 +74,16 @@ func TestFragmentShapeRefused(t *testing.T) {
 		{"dot-member-added", func(t *testing.T, root string) {
 			rvWriteAndAdd(t, root, "changelog/.hidden.md", "- hidden")
 		}},
+		{"symlink-fragment-added", func(t *testing.T, root string) {
+			if err := os.Symlink("../foo/bar.go", filepath.Join(root, "changelog/x.md")); err != nil {
+				t.Fatal(err)
+			}
+			rvGitIn(t, root, "add", "changelog/x.md")
+		}},
+		{"gitlink-fragment-added", func(t *testing.T, root string) {
+			head := rvGitIn(t, root, "rev-parse", "HEAD")
+			rvGitIn(t, root, "update-index", "--add", "--cacheinfo", "160000,"+head+",changelog/sub.md")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -104,12 +117,22 @@ func TestNewRegisterRefused(t *testing.T) {
 }
 
 // Only the bare changelog directory declaration is exempt: a narrower glob over
-// fragments names a family the brief owns, so a new match there is still a change.
+// fragments names a family the brief owns, so a new match there is still a change,
+// including when the brief also declares the whole directory.
 // regression: #9442
 func TestFragmentGlobRefused(t *testing.T) {
+	for name, files := range map[string]string{
+		"glob-only":       "files: `changelog/feat-*.md`\n",
+		"glob-and-folder": "files:\n- `changelog/`\n- `changelog/feat-*.md`\n",
+	} {
+		t.Run(name, func(t *testing.T) { fragmentGlobRefused(t, files) })
+	}
+}
+
+func fragmentGlobRefused(t *testing.T, files string) {
 	root := t.TempDir()
 	rvGitIn(t, root, "init", "-q", "-b", "main")
-	rvWriteAndAdd(t, root, receiptBriefPath, "## Context\nfiles: `changelog/feat-*.md`\n")
+	rvWriteAndAdd(t, root, receiptBriefPath, "## Context\n"+files)
 	rvWriteAndAdd(t, root, "changelog/feat-a.md", "- a")
 	rvGitIn(t, root, "commit", "-qm", "observed source")
 	receipt := deskkit.VerifierReceipt{Binding: deskkit.VerifierBinding{Brief: receiptBriefPath, Source: rvGitIn(t, root, "rev-parse", "HEAD")}}
@@ -118,5 +141,57 @@ func TestFragmentGlobRefused(t *testing.T) {
 	err := validateOutcomeInputShape(root, receipt, rvGitIn(t, root, "rev-parse", "HEAD"))
 	if deskkit.ExitCodeOf(err) != deskkit.ExitRefused || !strings.Contains(err.Error(), "fresh independent verification") {
 		t.Fatalf("glob match reused the old admission: %v", err)
+	}
+}
+
+// fakeModeTree is an OutcomeTree whose reads fail on demand.
+type fakeModeTree struct {
+	files   []string
+	mode    string
+	modeErr error
+	kindErr error
+}
+
+func (f fakeModeTree) PathKind(string) (string, error)    { return "", f.kindErr }
+func (f fakeModeTree) ReadFile(string) ([]byte, error)    { return nil, nil }
+func (f fakeModeTree) ListFiles(string) ([]string, error) { return f.files, nil }
+func (f fakeModeTree) PathMode(string) (string, error)    { return f.mode, f.modeErr }
+
+// A failed read of a fragment's mode at Evidence or its kind at Source must fail
+// the listing, never hide the fragment as if it were new.
+// regression: #9442
+func TestFragmentReadErrors(t *testing.T) {
+	boom := errors.New("read failed")
+	files := []string{"changelog/x.md"}
+	for name, trees := range map[string][2]fakeModeTree{
+		"evidence-mode": {{files: files, modeErr: boom}, {}},
+		"source-kind":   {{files: files, mode: "100644"}, {kindErr: boom}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := newFragmentsHidden(trees[0], trees[1]).ListFiles(changelogDir)
+			if !errors.Is(err, boom) {
+				t.Fatalf("listing = %v, %v; want the read error", got, err)
+			}
+		})
+	}
+}
+
+// With no brief key to tell its own records apart (the receipt names a path that
+// is not a brief file), the shared record view hides nothing, so a record landing
+// in a declared record directory still needs a fresh admission.
+// regression: #9442
+func TestUnkeyedBriefHidesNone(t *testing.T) {
+	root := t.TempDir()
+	const plan = "notes/plan.md"
+	rvGitIn(t, root, "init", "-q", "-b", "main")
+	rvWriteAndAdd(t, root, plan, "## Context\nfiles:\n- `docs/streams/verify-outcomes/`\n")
+	rvWriteAndAdd(t, root, sourceRecord, "{}")
+	rvGitIn(t, root, "commit", "-qm", "observed source")
+	receipt := deskkit.VerifierReceipt{Binding: deskkit.VerifierBinding{Brief: plan, Source: rvGitIn(t, root, "rev-parse", "HEAD")}}
+	rvWriteAndAdd(t, root, foreignRecord, "{}")
+	rvGitIn(t, root, "commit", "-qm", "record lands")
+	err := validateOutcomeInputShape(root, receipt, rvGitIn(t, root, "rev-parse", "HEAD"))
+	if deskkit.ExitCodeOf(err) != deskkit.ExitRefused || !strings.Contains(err.Error(), "fresh independent verification") {
+		t.Fatalf("unkeyed brief hid a new record: %v", err)
 	}
 }
