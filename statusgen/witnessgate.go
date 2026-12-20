@@ -87,23 +87,12 @@ func witnessAbsenceGateChecks(root string, streams []*Stream) (problems, notices
 			if !ok {
 				continue
 			}
-			rows := briefVerifyRows(art.Verify)
-			if len(rows) == 0 {
+			if len(briefVerifyRows(art.Verify)) == 0 {
 				continue // no Verify table: verifySectionProblems' business
 			}
-			evidence := parseEvidenceRows(art.Evidence)
 			var missing []string
-			for _, r := range rows {
-				witnessed := false
-				for _, er := range evidence[r.ID] {
-					if isWitnessRow(er.Text) {
-						witnessed = true
-						break
-					}
-				}
-				if !witnessed {
-					missing = append(missing, "#"+r.ID)
-				}
+			for _, id := range unwitnessedRows(art) {
+				missing = append(missing, "#"+id)
 			}
 			if len(missing) == 0 {
 				continue
@@ -311,7 +300,8 @@ func failFirstClosureChecks(root, id, status string, art briefArtifacts, plan pr
 	evidence := parseEvidenceRows(plan.Evidence)
 	cross, crossWhy, crossRemedy := failFirstCrossAnchor(art.Path, art.Evidence)
 	for _, r := range rows {
-		ff, found, stale := latestFailFirst(evidence[r.ID], r.Command)
+		ff, gap := failFirstWitnessGap(evidence[r.ID], r.Command)
+		found, stale := gap == "", gap == "stale"
 		if !risky[r.ID] {
 			if found && ff.State == baseGreen {
 				notices = append(notices, fmt.Sprintf("%s: Verify row #%s is non-discriminating — green at base %s and at head; it is not risk-bearing, so this is an audit NOTICE, not a closure block", id, r.ID, ff.Base))
@@ -572,4 +562,113 @@ func latestFailFirst(rows []evidenceRow, command string) (ff failFirst, found, s
 		return failFirst{}, false, false
 	}
 	return f, true, false
+}
+
+// ---------------------------------------------------------------------------
+// The close gate's witness predicate, shared with the verify planner (#9453).
+//
+// The close lint refuses a NEW closure on two witness grounds that one more
+// `statusgen verifyrun --fail-first` run settles: a risk-bearing row whose
+// latest witness carries no usable Base cell (failFirstClosureChecks' "stale"
+// and "missing" problems), and a row with no execution witness at all
+// (witnessAbsenceGateChecks). The verify planner (queueFor, awaitInputs) asks
+// the same question of a human-gated PASS before it hands the brief to the
+// driver, so it calls THESE functions, never a copy: the planner and the gate
+// cannot disagree about which rows lack a witness. Neither reads git: the
+// ancestry and held-base problems need a merge-base and stay the gate's alone.
+// ---------------------------------------------------------------------------
+
+// failFirstWitnessGap is the per-row fail-first half: "stale" when the row's
+// latest witness ran a different command, "missing" when it carries no Base
+// cell that ran at base (or there is no witness at all), else "". ff is the
+// latest witness's fail-first record when gap is "".
+func failFirstWitnessGap(rows []evidenceRow, command string) (ff failFirst, gap string) {
+	ff, found, stale := latestFailFirst(rows, command)
+	switch p := evaluation.FailFirstProblem(evaluation.FailFirst{Required: true, Found: found, Stale: stale}); p {
+	case "stale", "missing":
+		return ff, p
+	}
+	return ff, ""
+}
+
+// rowWitnessed is the per-row execution-witness half: whether any Evidence row
+// for the Verify row is a witness row.
+func rowWitnessed(rows []evidenceRow) bool {
+	for _, er := range rows {
+		if isWitnessRow(er.Text) {
+			return true
+		}
+	}
+	return false
+}
+
+// unwitnessedRows lists, in Verify order, the IDs of the brief's Verify rows
+// with no execution witness in its Evidence (witnessAbsenceGateChecks' ground).
+func unwitnessedRows(art briefArtifacts) []string {
+	evidence := parseEvidenceRows(art.Evidence)
+	var out []string
+	for _, r := range briefVerifyRows(art.Verify) {
+		if !rowWitnessed(evidence[r.ID]) {
+			out = append(out, r.ID)
+		}
+	}
+	return out
+}
+
+// failFirstGapRows lists, in Verify order, the IDs of the brief's risk-bearing
+// Verify rows whose latest witness the fail-first gate refuses as stale or
+// missing. It reads the credited plan exactly as failFirstGateChecks does; a
+// plan the protected-table reader refuses yields nil, since that refusal is
+// reported by its own check and no witness run clears it.
+func failFirstGapRows(art briefArtifacts) []string {
+	plan, refusal := protectedAcceptance(art.Verify, art.Evidence, art.Path)
+	if refusal != "" {
+		return nil
+	}
+	rows := briefVerifyRows(plan.Verify)
+	risky := failFirstRiskyIDs(art.Risk, rows)
+	evidence := parseEvidenceRows(plan.Evidence)
+	var out []string
+	for _, r := range rows {
+		if !risky[r.ID] {
+			continue
+		}
+		if _, gap := failFirstWitnessGap(evidence[r.ID], r.Command); gap != "" {
+			out = append(out, r.ID)
+		}
+	}
+	return out
+}
+
+// closeWitnessGaps is the brief-level predicate the verify planner calls: the
+// Verify row IDs, in Verify order and without repeats, that the close gate
+// would refuse a closure of this brief for on either witness ground above.
+// An empty answer means the witness grounds hold; it says nothing about the
+// gate's other checks.
+func closeWitnessGaps(art briefArtifacts) []string {
+	gaps := map[string]bool{}
+	for _, id := range failFirstGapRows(art) {
+		gaps[id] = true
+	}
+	for _, id := range unwitnessedRows(art) {
+		gaps[id] = true
+	}
+	if len(gaps) == 0 {
+		return nil
+	}
+	var out []string
+	for _, r := range briefVerifyRows(art.Verify) {
+		if gaps[r.ID] {
+			out = append(out, r.ID)
+			delete(gaps, r.ID)
+		}
+	}
+	// A credited row the current table does not carry (a protected plan's
+	// original row) still blocks the close: keep it, after the table's rows.
+	rest := make([]string, 0, len(gaps))
+	for id := range gaps {
+		rest = append(rest, id)
+	}
+	sort.Strings(rest)
+	return append(out, rest...)
 }

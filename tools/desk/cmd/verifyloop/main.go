@@ -147,7 +147,7 @@ func cmdPlanWorld(args []string, performance verifyPerformance, world *worldGate
 	runner := fs.String("runner", "", "this session's runner identity (author!=runner guard)")
 	noForge := fs.Bool("no-forge", false, "read neither blockers nor pending Evidence: unread observations are could-not-check")
 	asJSON := fs.Bool("json", false, "emit the plan as one JSON document on stdout (diagnostics go to stderr)")
-	baseQueue := fs.Bool("base-queue", false, "compose statusgen's canonical queue classification under the overlays (it can only demote)")
+	baseQueue := fs.Bool("base-queue", false, "compose statusgen's canonical queue classification under the overlays (it only demotes, but for one Evidence-only lift)")
 	if err := fs.Parse(args); err != nil {
 		return deskkit.Refused("bad flags: " + err.Error())
 	}
@@ -305,12 +305,15 @@ gap and exit 6 (complete=false never exits 0).
 'statusgen --gate-scores' rows, read with STATUSGEN_BIN or statusgen on PATH) under verifyloop's own
 overlays. PRECEDENCE: the overlays decide first (could-not-check, blocked-until, human gate or
 risk, stuck-flip, wake receipt, in-repair, online lane) and a held item stays held; the canonical
-class is applied last and can only DEMOTE an item the overlays would dispatch. A DISPATCH item must
+class is applied last and can only DEMOTE an item the overlays would dispatch, with one
+Evidence-only exception: a human-gate hold whose class is dispatch-for-evidence (the close gate's
+witness predicate refuses its PASS) becomes DISPATCH-FOR-EVIDENCE for the fail-first run its next
+act names, never a flip. A DISPATCH item must
 be judgment-dispatch, else it is held as queue-held (runnable-offline, continuation, human-action,
 paused, parked) with the class, owner and next act on its line; an unreadable class, a row the
 canonical queue does not have, or a statusgen that predates the contract is could-not-check, never
-dispatch. A DISPATCH-FOR-EVIDENCE item stays Evidence-only: human-action and judgment-dispatch keep
-it, the other classes demote it, and it never gains flip authority. Without --base-queue the plan
+dispatch. A DISPATCH-FOR-EVIDENCE item stays Evidence-only: human-action, dispatch-for-evidence and
+judgment-dispatch keep it, the other classes demote it, and it never gains flip authority. Without --base-queue the plan
 is exactly the overlay plan.
 
 Under --base-queue, the JSON also includes candidateObservation for the pure

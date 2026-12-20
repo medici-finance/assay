@@ -33,9 +33,22 @@ const (
 	AuthorityNone     = "none"
 )
 
-// Compose is the existing demotion-only base/overlay join. It cannot turn a
-// held overlay into a dispatch, and Evidence-only never gains flip authority.
+// AwaitingHuman is verifyloop's human-gate / risk hold overlay.
+const AwaitingHuman = "awaiting-human"
+
+// Compose is the base/overlay join. It demotes, with ONE exception: a human
+// hold (AwaitingHuman) whose canonical class is dispatch-for-evidence becomes
+// Evidence-only work. That class is statusgen's report that the close gate's
+// own witness predicate refuses the brief's PASS (#9453), so the driver's
+// sign-off is not yet the next act and a fail-first run is. It is never a
+// dispatch: Evidence-only never gains flip authority, and no other held
+// overlay is lifted.
 func Compose(overlay, reason string, row *verifyqueue.Row) (string, string) {
+	if overlay == AwaitingHuman && row != nil && row.QueueClass == verifyqueue.Evidence &&
+		verifyqueue.Supported(row.QueueVersion, row.QueueClass) && row.QueueValid {
+		return Evidence, "canonical queue: " + verifyqueue.Evidence + " (" + firstNonEmpty(row.QueueBucket, "-") +
+			", owner " + firstNonEmpty(row.QueueOwner, "-") + "): " + row.QueueNextAct
+	}
 	if overlay != Dispatch && overlay != Evidence {
 		return overlay, reason
 	}
@@ -48,7 +61,7 @@ func Compose(overlay, reason string, row *verifyqueue.Row) (string, string) {
 	switch row.QueueClass {
 	case verifyqueue.Judgment:
 		return overlay, reason
-	case verifyqueue.Human:
+	case verifyqueue.Human, verifyqueue.Evidence:
 		if overlay == Evidence {
 			return overlay, reason
 		}

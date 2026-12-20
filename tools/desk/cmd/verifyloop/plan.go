@@ -236,7 +236,11 @@ func itemKey(it loopengine.Item) string {
 //  1. The verifyloop overlays decide first, exactly as classifyItem always has: could-not-check,
 //     blocked-until, human gate / risk, stuck-flip, wake receipt, in-repair, online lane. Each
 //     reads a signal the canonical base cannot see, and an item the overlays HOLD stays held
-//     whatever the base says. The base never promotes anything.
+//     whatever the base says. The base never promotes anything to DISPATCH. The one lift it
+//     makes is Evidence-only (#9453): an awaiting-human item whose canonical class is
+//     dispatch-for-evidence — statusgen's close-gate witness predicate refuses its PASS — becomes
+//     DISPATCH-FOR-EVIDENCE for the fail-first run the base's next act names. No other held
+//     overlay is lifted, and the lift never carries flip authority (verifyflow.Compose).
 //  2. The base is applied last and may only DEMOTE an item the overlays would hand to a model:
 //     - a DISPATCH item must be judgment-dispatch. runnable-offline, continuation, human-action,
 //     paused and parked are not work for a model judge: it is held as queue-held, with the
@@ -253,8 +257,16 @@ func applyBase(it loopengine.Item, disp disposition, reason string, b *baseLooku
 		return disp, reason, nil
 	}
 	if disp != dispDispatch && disp != dispDispatchForEvidence {
-		// Held by an overlay: record what the base thinks when it has a reading, change nothing.
+		// Held by an overlay: record what the base thinks when it has a reading, change nothing —
+		// except the one Evidence-only lift verifyflow.Compose owns (#9453): a human hold whose
+		// canonical class is dispatch-for-evidence (the close gate's own witness predicate refuses
+		// its PASS) becomes the fail-first run, never a flip.
 		if row, ok := b.rows[itemKey(it)]; ok {
+			if disp == dispAwaitingHuman {
+				if joined, why := verifyflow.Compose(disp.String(), reason, &row); joined == verifyflow.Evidence {
+					return dispDispatchForEvidence, why, baseOf(row)
+				}
+			}
 			return disp, reason, baseOf(row)
 		}
 		return disp, reason, nil

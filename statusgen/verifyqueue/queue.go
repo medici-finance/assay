@@ -9,9 +9,14 @@ const (
 	Runner       = "runnable-offline"
 	Continuation = "continuation"
 	Human        = "human-action"
-	Unreadable   = "unreadable"
-	Paused       = "paused"
-	Parked       = "parked"
+	// Evidence is a human-gated brief whose PASS the close gate's witness
+	// predicate refuses: Evidence-only verifier work (a fail-first run) before
+	// the driver's sign-off. It never carries flip authority. An older consumer
+	// that does not know it reads the row as unclassified, a coverage gap.
+	Evidence   = "dispatch-for-evidence"
+	Unreadable = "unreadable"
+	Paused     = "paused"
+	Parked     = "parked"
 )
 
 // Row preserves the historical field ordering and additive v1 queue fields.
@@ -41,7 +46,7 @@ func Supported(version int, class string) bool {
 		return false
 	}
 	switch class {
-	case Judgment, Runner, Continuation, Human, Unreadable, Paused, Parked:
+	case Judgment, Runner, Continuation, Human, Evidence, Unreadable, Paused, Parked:
 		return true
 	}
 	return false
