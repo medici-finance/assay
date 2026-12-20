@@ -217,7 +217,7 @@ All tests below are implementation deliverables (planned). The brief declares
 **Amendment, awaiting the driver's acceptance:** rows 8 to 22 implement the narrowing in Task 2.
 The narrowing is ruled; the rows themselves are not yet accepted. Each must also fail on the implementation's base.
 
-**Amendment, awaiting the driver's acceptance (2026-12-20):** the witness container's pinned
+**Amendment (2026-12-20), under the note above:** the witness container's pinned
 list in Task 2 no longer carries `GIT_CONFIG_COUNT` or the three `GIT_CONFIG_KEY_n` /
 `GIT_CONFIG_VALUE_n` pairs, since nothing in the witness reads them. Row 16 now refuses any
 `GIT_CONFIG_*` name on any container or init container; former rows 18 and 19 are folded into
