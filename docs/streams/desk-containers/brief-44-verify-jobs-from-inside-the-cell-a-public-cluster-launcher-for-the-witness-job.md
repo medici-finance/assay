@@ -47,7 +47,7 @@ design-fit:
 # Brief 44 — Verify Jobs from inside the cell: a public cluster launcher for the witness Job
 
 ## Context
-files: containers/cell/verify-job.sh (new), containers/cell/verify-job.test.sh (new), containers/cell/verify-job.mutate.sh (new), containers/k8s/components/verify-jobs/kustomization.yaml (new), containers/k8s/components/verify-jobs/stage-job.yaml (new), containers/k8s/components/verify-jobs/witness-job.yaml (new), containers/k8s/components/verify-admission/kustomization.yaml (new), containers/k8s/components/verify-admission/policy.yaml (new), containers/k8s/components/verify-admission/check.sh (new), containers/k8s/components/verify-admission/check.mutate.sh (new), containers/k8s/components/verify-jobs/serviceaccount.yaml (new), containers/k8s/components/verify-jobs/rbac.yaml (new), containers/k8s/components/verify-jobs/check.sh (new), containers/k8s/components/verify-jobs/check.mutate.sh (new), containers/cell/entrypoint.sh, docs/release-images.md, containers/README.md
+files: containers/cell/verify-job.sh (new), containers/cell/verify-job.test.sh (new), containers/cell/verify-job.mutate.sh (new), containers/k8s/components/verify-jobs/kustomization.yaml (new), containers/k8s/components/verify-jobs/stage-job.yaml (new), containers/k8s/components/verify-jobs/witness-job.yaml (new), containers/k8s/components/verify-admission/kustomization.yaml (new), containers/k8s/components/verify-admission/policy.yaml (new), containers/k8s/components/verify-admission/check.sh (new), containers/k8s/components/verify-admission/check.mutate.sh (new), containers/k8s/components/verify-admission/check.fixtures.sh (new), containers/k8s/components/verify-admission/testdata/stage-job-env.yaml (new), containers/k8s/components/verify-admission/testdata/witness-job-env.yaml (new), containers/k8s/components/verify-jobs/serviceaccount.yaml (new), containers/k8s/components/verify-jobs/rbac.yaml (new), containers/k8s/components/verify-jobs/check.sh (new), containers/k8s/components/verify-jobs/check.mutate.sh (new), containers/cell/entrypoint.sh, docs/release-images.md, containers/README.md
 facts:
 - The verify-runner image ships three fixed entrypoints in a `root:root` `/usr/local/bin`:
   `stage-source.sh` (the stage Job's init container, the only container that mounts the source
@@ -124,14 +124,25 @@ own checker covers the new Role (Task 6).
    - the image, command and Secret-mount checks above hold for every entry in `initContainers`
      as well as in `containers`;
    - no container takes an env value from a Secret (`valueFrom.secretKeyRef`);
-   - every `env` entry, in `containers` and `initContainers` alike, has a name the entrypoint that
-     container runs states the Job template sets. `stage-source.sh` states its container gets no
-     env, and `witness.sh` states none for `seed` or `witness`. `stage-cache.sh` checks the Go
-     environment the Job template pins: `GOVCS`, `GOPROXY`, `GOSUMDB`, `GOTOOLCHAIN`,
-     `GOMODCACHE` and `GOCACHE`, and only those six names are admitted for the `cache`
-     container. Any other name is refused, including `PATH`, the dynamic loader's variables
-     (`LD_*`) and the `VR_*` test hooks, which the entrypoints state the Job's env allowlist never
-     sets;
+   - each container's `env` is pinned per container, values as well as names. The policy
+     admits exactly these entries and nothing else:
+     - the stage Job's `cache` container: `GOVCS=*:off`, `GOPRIVATE=""`, `GONOPROXY=""`,
+       `GONOSUMDB=""`, `GOPROXY=https://proxy.golang.org`, `GOSUMDB=sum.golang.org`,
+       `GOTOOLCHAIN=local`, `GOCACHE=/tmp/go-build` and `GOMODCACHE=/cache/mod`;
+     - the witness Job's `witness` container: `GOPROXY=off`, `GOTOOLCHAIN=local`,
+       `GOCACHE=/tmp/go-build`, `GOMODCACHE=/cache/mod`, `GIT_CONFIG_COUNT=3`, and the three
+       pairs `GIT_CONFIG_KEY_0=user.name` with `GIT_CONFIG_VALUE_0=verify-runner`,
+       `GIT_CONFIG_KEY_1=user.email` with `GIT_CONFIG_VALUE_1=verifier@example.invalid`, and
+       `GIT_CONFIG_KEY_2=safe.directory` with `GIT_CONFIG_VALUE_2=/work`;
+     - the stage Job's `source` init container, the witness Job's `seed` init container, and any
+       other container or init container: no `env` at all.
+
+     A name outside its container's list is refused, `PATH`, the dynamic loader's variables
+     (`LD_*`) and the `VR_*` test hooks among them, and so is a listed name with any other value.
+     Git configuration must not be injectable through env: the `GIT_CONFIG_*` entries are
+     admitted only as the exact count and the three exact pairs above, so a further pair, a
+     raised count, or a changed key or value is refused. No container or init container sets
+     `envFrom` or takes any env value through `valueFrom`;
    - every volume is of a type on the policy's own allowlist. The allowlist names no `projected`
      and no `csi` volume, and the only `secret` volume it admits is the run's source Secret, in
      the stage Job only.
@@ -140,10 +151,17 @@ own checker covers the new Role (Task 6).
    only when its type is `Opaque`, its name carries the run prefix the launcher uses, and it
    carries no `kubernetes.io/service-account.name` annotation, so the cell cannot create a
    ServiceAccount-token Secret. The Job templates in Task 1 name the verify Job ServiceAccount
-   and set `automountServiceAccountToken: false`, and set no env name outside that list.
+   and set `automountServiceAccountToken: false`, and each container in them sets exactly the
+   env pinned above for it.
    `containers/k8s/components/verify-admission/check.mutate.sh` (planned) takes one shape name
    and mutates a Job template, or a Secret, that way. It exits 0
    only when the policy refuses the result.
+   `containers/k8s/components/verify-admission/testdata/stage-job-env.yaml` (planned) and
+   `containers/k8s/components/verify-admission/testdata/witness-job-env.yaml` (planned) are
+   Job-template fixtures carrying exactly the pinned env of each Job.
+   `containers/k8s/components/verify-admission/check.fixtures.sh` (planned) exits 0 only when
+   the policy admits both fixtures unchanged and each container's env in the Task 1 templates
+   equals its fixture's.
 3. **The launcher.** `containers/cell/verify-job.sh <stream>/<NN> --repo <owner/repo> --sha
    <40hex>`: refuses unless the verify namespace is set and `ASSAY_ALLOW_CLUSTER=mutate`; opens
    the bracket; creates the source credential per the Human decision; creates the stage Job,
@@ -173,7 +191,7 @@ own checker covers the new Role (Task 6).
 All tests below are implementation deliverables (planned). The brief declares
 `sensitive-data: yes`; rows 1 to 3 must fail on the implementation's base.
 
-**Amendment, awaiting the driver's acceptance:** rows 8 to 16 implement the narrowing in Task 2.
+**Amendment, awaiting the driver's acceptance:** rows 8 to 21 implement the narrowing in Task 2.
 The narrowing is ruled; the rows themselves are not yet accepted. Each must also fail on the implementation's base.
 
 | # | Class | Env | Command | Expect |
@@ -193,7 +211,12 @@ The narrowing is ruled; the rows themselves are not yet accepted. Each must also
 | 13 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh projected-volume` | exit 0; a Job template with a `projected` volume is refused. |
 | 14 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh csi-volume` | exit 0; a Job template with a `csi` volume is refused. |
 | 15 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh service-account-token-secret` | exit 0; a Secret of type `kubernetes.io/service-account-token`, or one carrying the `kubernetes.io/service-account.name` annotation, is refused in the verify namespace. |
-| 16 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-name` | exit 0; a Job template with an `env` name outside Task 2's list for its container is refused, for each container and init container, with `PATH`, `LD_PRELOAD` and a `VR_*` name among the names tried. |
+| 16 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-name` | exit 0; a Job template with an `env` name outside Task 2's pinned list for its container is refused, for each container and init container, with `PATH`, `LD_PRELOAD` and a `VR_*` name among the names tried; any `env` entry on the `source` or `seed` init container is refused. |
+| 17 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-value` | exit 0; a Job template where a pinned name carries another value is refused, for each pinned name, with a non-empty `GOPRIVATE` and a `GOPROXY` other than the pinned one among the cases tried. |
+| 18 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh git-config-extra` | exit 0; a witness Job template with a fourth `GIT_CONFIG_KEY_3`/`GIT_CONFIG_VALUE_3` pair, with or without `GIT_CONFIG_COUNT` raised to match, is refused. |
+| 19 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh git-config-changed` | exit 0; a witness Job template where any one of the three `GIT_CONFIG_KEY_n` or `GIT_CONFIG_VALUE_n` entries is changed is refused, with a key set to `core.sshCommand` among the cases tried. |
+| 20 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-source` | exit 0; a Job template with `envFrom`, or with an env value taken through `valueFrom` of any kind (`configMapKeyRef`, `fieldRef`, `resourceFieldRef`), on any container or init container, is refused. |
+| 21 | check | tree | `sh containers/k8s/components/verify-admission/check.fixtures.sh` | exit 0; the policy admits both env fixtures unchanged, and each container's env in the Task 1 templates equals its fixture's. |
 
 ### Pre-mortem map
 
@@ -204,7 +227,10 @@ The narrowing is ruled; the rows themselves are not yet accepted. Each must also
 | The source credential outlives the run or leaks | rows 1, 2, 6 |
 | The cell gains a Secret read in the verify namespace, or one wider than brief 43's `get` in declared namespaces | row 5 |
 | A Job runs under another ServiceAccount or with a token mounted, reaches a Secret through env, a volume or an init container, or the cell creates a ServiceAccount-token Secret | rows 8 to 15 |
-| A container gets an env name its entrypoint does not state, such as a loader variable or a test hook | row 16 |
+| A container gets an env name outside its pinned list, such as a loader variable or a test hook, or a pinned name with another value | rows 16, 17 |
+| A Job injects git configuration through `GIT_CONFIG_*` env | rows 18, 19 |
+| A container takes env through `envFrom` or `valueFrom` | rows 12, 20 |
+| The pin refuses the Job templates the launcher uses | row 21 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
