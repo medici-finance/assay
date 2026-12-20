@@ -38,6 +38,7 @@ import (
 	"github.com/medici-finance/assay/statusgen/evaluation"
 	"os"
 	"strings"
+	"time"
 )
 
 const (
@@ -190,4 +191,76 @@ func baseName(dir string) string {
 		return dir[i+1:]
 	}
 	return dir
+}
+
+func adoptCredit(root, path, run, full string, d adoptDefinition, a adoptRecord, approved time.Time) error {
+	// Re-read the committed file so a preflight, altered working tree or a
+	// detached witness pasted into another record can never furnish evidence.
+	current, ok := (coverageRepo{root: root}).ResolveCommit("HEAD")
+	if !ok {
+		return fmt.Errorf("cannot resolve adoption source")
+	}
+	_, raw, err := readAcceptanceBlob(root, current, adoptPath)
+	if err != nil {
+		return err
+	}
+	_, committed := briefSectionsOf(string(raw))
+	if full != committed {
+		return fmt.Errorf("credit requires committed evidence")
+	}
+	_, line, why := spanOwnLines(strings.Split(run, "\n"))
+	att, ok := parseContainerAttestation(line)
+	if !ok || why != "" || !isObjectID(att.source) {
+		return fmt.Errorf("missing run source")
+	}
+	reader := ordinaryGitCore(root)
+	if reader.err != nil || reader.native != "" {
+		return fmt.Errorf("source unavailable")
+	}
+	src, large, err := reader.repo.FileAtBounded(att.source, adoptPath, 1<<20)
+	if err != nil || large {
+		return fmt.Errorf("source brief unavailable")
+	}
+	v, e := briefSectionsOf(src)
+	if v != d.final || !adoptPreserved(e, full) || strings.Contains(e, att.run) {
+		return fmt.Errorf("source is not the prospective definition before this run")
+	}
+	for _, p := range [][2]string{{a.control, att.source}, {att.source, current}} {
+		bases, err := flipMergeBases(root, p[0], p[1])
+		if err != nil || len(bases) != 1 || bases[0] != p[0] {
+			return fmt.Errorf("wrong source ancestry")
+		}
+	}
+	base, err := adoptTreeFacts(root, adoptParent)
+	if err != nil {
+		return err
+	}
+	head, err := adoptTreeFacts(root, att.source)
+	if err != nil {
+		return err
+	}
+	verifier := scanEffectiveConfig().RoleBots["verifier"]
+	if verifier == "" {
+		return fmt.Errorf("verifier role missing")
+	}
+	_, err = adoptWitness(run, d, a, approved, base, head, strings.TrimSuffix(verifier, "[bot]")+"[bot]")
+	if err != nil {
+		return err
+	}
+	text := string(raw)
+	cc := newCreditContext(path, att.source, text)
+	matches := 0
+	for _, c := range bracketChecks(text) {
+		if c.verdict != "match" || !strings.Contains(cc.lines[c.bracket-1], "run="+att.run+" ") {
+			continue
+		}
+		matches++
+		if !strings.Contains(run, strings.Join(cc.lines[c.header-1:c.bracket], "\n")) || cc.credit(c).verdict != creditCredited {
+			return fmt.Errorf("verifier identity, admission or span credit unavailable")
+		}
+	}
+	if matches != 1 {
+		return fmt.Errorf("missing or replayed admission")
+	}
+	return nil
 }

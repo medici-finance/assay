@@ -184,7 +184,7 @@ func TestPickupFlagMisuse(t *testing.T) {
 			t.Errorf("%s: err=%v calls=%v, want a refusal with no child", name, err, s.calls)
 		}
 	}
-	if _, err := pickupAdmit(dispatchOpts{kit: "review", contextSnapshot: snap, contextReceipt: receipt}); err == nil {
+	if _, err := contextPickupAdmit(dispatchOpts{kit: "review", contextSnapshot: snap, contextReceipt: receipt}); err == nil {
 		t.Error("a review dispatch admitted a context receipt")
 	}
 }
@@ -221,5 +221,22 @@ func TestPickupReceiptBound(t *testing.T) {
 				t.Fatalf("size %d: read without error, want a larger-than refusal", tc.size)
 			}
 		})
+	}
+}
+
+// regression: class consumer-receipt-pickup — pickupAdmit, the pickup assessment before the claim, runs the
+// consumer-receipt recheck itself: a stale receipt holds there even with no context receipt given.
+func TestPickupAdmitRechecksConsumerReceipt(t *testing.T) {
+	root := t.TempDir()
+	plantReceiptTree(t, root, true)
+	calls := useReceiptEligibility(t, receiptRow(`{"producer":"example-stream/06","consumer":"example-stream/07",`+
+		`"contract":"2","state":"unsatisfied","hold":"receipt-stale","owner":"producer"}`), nil)
+	o := dispatchOpts{kit: "worker", root: root, brief: rcptBrief}
+	ctx, receipts, err := pickupAdmit(o, o)
+	if err == nil || !strings.Contains(err.Error(), "receipt-stale") {
+		t.Fatalf("pickupAdmit did not hold a stale consumer receipt: err=%v", err)
+	}
+	if *calls != 1 || ctx != nil || receipts != nil {
+		t.Errorf("derivations=%d context=%v receipts=%v, want one derivation and nothing admitted", *calls, ctx, receipts)
 	}
 }

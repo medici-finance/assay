@@ -256,7 +256,7 @@ func checkMergedRepair(f deskkit.Forge, source deskkit.ForgeRepo, issue int, evi
 		}
 		for _, change := range history.ClosingChanges {
 			if change.Merged && change.Number > 0 && change.Repo != "" {
-				return nil
+				return closingChangeLanded(f, change)
 			}
 		}
 		return deskkit.Refused("no merged closing change; cite the merged repair in the source repository")
@@ -287,12 +287,31 @@ func checkMergedRepair(f deskkit.Forge, source deskkit.ForgeRepo, issue int, evi
 			return deskkit.Unverifiable("cannot place the cited repair's merge in the current issue cycle", err)
 		}
 	}
+	if err := deskkit.RequireDefaultBranchMerge(f, source, change); err != nil {
+		return err // a merge into a side branch never delivered the repair (#8886)
+	}
 	links, err := deskkit.ParseTrailers([]byte(change.Body))
 	if err != nil || len(links) != 1 || links[0].Kind != deskkit.TrailerIssue ||
 		links[0].Value != strconv.Itoa(issue) || (links[0].Repo != "" && !strings.EqualFold(links[0].Repo, source.Slug())) {
 		return deskkit.Refused("the merged repair must name the closed source issue in its work trailer; retain successor-owed work")
 	}
 	return nil
+}
+
+// closingChangeLanded holds a merged closing change to the same rule as a cited
+// repair: its merge must have gone into its repository's default branch (#8886).
+// The closing-change relation carries no base branch, so the change is read.
+func closingChangeLanded(f deskkit.Forge, change deskkit.ClosingChange) error {
+	i := strings.LastIndex(change.Repo, "/")
+	if i <= 0 || i == len(change.Repo)-1 {
+		return deskkit.Unverifiable("cannot identify the closing change's repository", nil)
+	}
+	repo := deskkit.ForgeRepo{Owner: change.Repo[:i], Name: change.Repo[i+1:]}
+	pr, err := f.GetPullRequest(repo, change.Number)
+	if err != nil {
+		return deskkit.Unverifiable("cannot read the merged closing change", err)
+	}
+	return deskkit.RequireDefaultBranchMerge(f, repo, pr)
 }
 
 // Closers have no merge timestamp. Preserve that uncertainty when an issue

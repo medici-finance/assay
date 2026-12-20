@@ -46,9 +46,29 @@ type pickupResult struct {
 	findings                               []contexthandoff.Finding
 }
 
-// pickupAdmit rechecks the dispatch's context receipt against its snapshot. It returns nil
-// when no receipt was given.
-func pickupAdmit(o dispatchOpts) (*pickupResult, error) {
+// pickupAdmit is the pickup assessment before the claim. It rechecks the dispatch's
+// context receipt against its snapshot (contextPickupAdmit), then derives again every
+// consumer receipt that admits this brief against main (receiptPickupAdmit,
+// receiptpickup.go). An optional OpenShell observation may only add a refusal.
+// gate is o carrying the plan's brief key. Every hold precedes the claim.
+func pickupAdmit(o, gate dispatchOpts) (*pickupResult, []receiptHandoff, error) {
+	ctx, err := contextPickupAdmit(o)
+	if err != nil {
+		return nil, nil, err
+	}
+	receipts, err := receiptPickupAdmit(gate)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := openShellPickupAdmit(gate); err != nil {
+		return nil, nil, err
+	}
+	return ctx, receipts, nil
+}
+
+// contextPickupAdmit rechecks the dispatch's context receipt against its snapshot. It
+// returns nil when no receipt was given.
+func contextPickupAdmit(o dispatchOpts) (*pickupResult, error) {
 	snap, rcpt := strings.TrimSpace(o.contextSnapshot), strings.TrimSpace(o.contextReceipt)
 	if snap == "" && rcpt == "" {
 		return nil, nil
@@ -77,7 +97,7 @@ func pickupAdmit(o dispatchOpts) (*pickupResult, error) {
 	if err != nil {
 		return nil, holdPickup("the context snapshot could not be opened (%v): could-not-check", err)
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }() // read-only snapshot root; nothing to flush
 	s, err := contexthandoff.LoadSnapshot(root.FS(), contexthandoff.DefaultLimits)
 	if err != nil {
 		return nil, holdPickup("the context snapshot could not be read (%v): could-not-check", err)

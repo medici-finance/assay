@@ -424,7 +424,18 @@ jobs:
             fi
             # Path-specific add only.
             git add -- "$readme"
-            git commit -m "chore(verify): ${brief} done — human:${CLOSER} sign-off (closes #${ISSUE})"
+            # The sign-off names the closer by the neutral name the roster maps that
+            # login to, never by the login: a login is an account handle, not the
+            # neutral form a human:<name> stamp carries. statusgen resolves it with
+            # the reader every other neutral-name stamp uses, so this step never
+            # parses ASSAY_HUMAN_LOGIN_MAP itself (a second parser stamped names the
+            # canonical one refuses). An unmapped closer, or a roster statusgen
+            # cannot read, gets an unnamed human sign-off.
+            signoff="human sign-off"
+            if closer_name=$("${RUNNER_TEMP}/statusgen" human-name --login "$CLOSER") && [ -n "$closer_name" ]; then
+              signoff="human:${closer_name} sign-off"
+            fi
+            git commit -m "chore(verify): ${brief} done — ${signoff} (closes #${ISSUE})"
             if git push origin HEAD:main; then
               echo "pushed brief ${brief} → done (attempt $attempt)"
               exit 0

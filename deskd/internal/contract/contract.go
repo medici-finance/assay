@@ -250,9 +250,10 @@ type Outcome struct {
 	// Unverified is true when the answer marker on GitHub could not be
 	// verified as the named human's answer (the authorization contract gap 3, item
 	// (5)): a bot-authored record whose signature, key, action, answer_as,
-	// issue or time window fails, or a human-authored record naming someone
-	// else. AnsweredBy is then the comment's real AUTHOR and Option is empty —
-	// an anomaly to surface, never a decision any agent may act on.
+	// issue or time window fails, or a direct record whose author, marker
+	// login and cell answerer disagree. AnsweredBy is then the comment's
+	// real author and Option is empty. Surface this as an anomaly, never
+	// as a decision any agent may act on.
 	Unverified bool `json:"unverified,omitempty"`
 }
 

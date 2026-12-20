@@ -184,7 +184,7 @@ func cmdPlanWorld(args []string, performance verifyPerformance, world *worldGate
 			return deskkit.Unverifiable("cannot render the plan as JSON", err)
 		}
 		for _, g := range doc.Gaps {
-			fmt.Fprintln(os.Stderr, "verifyloop plan: "+g)
+			fmt.Fprintln(os.Stderr, "verifyloop plan: "+loopengine.PlanField(g))
 		}
 	} else {
 		renderPlanText(doc)
@@ -201,7 +201,7 @@ func cmdPlanWorld(args []string, performance verifyPerformance, world *worldGate
 		// keying on the exit code must not read this plan as the whole queue either.
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"the plan is incomplete (%d gap(s): %s) — this plan is not the whole queue",
-			len(doc.Gaps), strings.Join(doc.Gaps, "; ")), nil)
+			len(doc.Gaps), loopengine.PlanField(strings.Join(doc.Gaps, "; "))), nil)
 	}
 	return nil
 }
@@ -248,6 +248,7 @@ func printBuckets(dispatchable int, bucketed map[disposition][]bucketMember) {
 		}
 		fmt.Printf("\n-- %s (%d): %s\n", bucketHeading(disp), len(members), disp.whyItWaits())
 		for _, m := range members {
+			m.ID, m.Reason = loopengine.PlanField(m.ID), loopengine.PlanField(m.Reason)
 			switch {
 			case disp == dispWaitReceipt:
 				// verify-reset/03: one WAIT line per held brief, naming its blocker ref.

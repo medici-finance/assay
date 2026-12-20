@@ -49,6 +49,9 @@ func TestParseExpectReadsTheCorpusConventions(t *testing.T) {
 		// Backticks are stripped only for the exit read; a quoted min-count floor
 		// beside a printed exit token still reads the floor.
 		{"printed exit token beside a quoted floor", "`exit=0`; output ≥ `2`", 0, "", 2, true},
+		// #1702: `output is `N` or more` is a floor, never the exact line `N`.
+		{"output is N or more", "output is `1` or more", 0, "", 1, true},
+		{"exit then output is N or more", "exit 0; output is `3` or more (each ground)", 0, "", 3, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -102,6 +105,111 @@ func TestVerdictThreeState(t *testing.T) {
 				t.Errorf("verdict = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// regression: #1702
+// TestOutputIsOrMoreIsFloor — `output is `N` or more` is a floor on the count,
+// not the exact line `N`. desk-supervision/04 row 7 printed 4 against
+// `output is `1` or more` and was scored "no output line equals "1"".
+func TestOutputIsOrMoreIsFloor(t *testing.T) {
+	cases := []struct {
+		name   string
+		expect string
+		out    string
+		want   string
+	}{
+		{"count above the floor", "output is `1` or more", "4\n", statePass},
+		{"count at the floor", "output is `1` or more", "1\n", statePass},
+		{"count below the floor", "output is `1` or more", "0\n", stateFail},
+		{"floor with prose after it", "output is `2` or more (positive control)", "a\n3\n", statePass},
+		{"floor beside an exit", "exit 0; output is `3` or more (each ground)", "2\n", stateFail},
+		{"floor with no number", "output is `1` or more", "none\n", stateCouldNotRun},
+		// A literal that is not a bare count keeps the exact-line reading.
+		{"non-count literal stays a line", "output is `rc=1` or more", "rc=2\n", stateFail},
+		// A later `N or more` elsewhere in prose does not turn the first
+		// exact clause into a floor (forge-neutral/18 row 3's shape).
+		{"exact clause, later floor prose", "output is `2`, while they remain the output is `4` or more", "4\n", stateFail},
+		{"exact clause, later floor prose, exact", "output is `2`, while they remain the output is `4` or more", "2\n", statePass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, note := parseExpect(tc.expect).verdict(runResult{output: []byte(tc.out)})
+			if got != tc.want {
+				t.Errorf("verdict = %q (%s), want %q", got, note, tc.want)
+			}
+		})
+	}
+}
+
+// regression: S1 (expect-constraint-dropped)
+// TestExpectOverflowNotPass — a number in Expect that does not fit an int is a
+// declared constraint the reader cannot hold. The row is could-not-run, never a
+// pass on what is left of the cell, and it is not in the rule-51 class.
+func TestExpectOverflowNotPass(t *testing.T) {
+	const big = "99999999999999999999"
+	for _, expect := range []string{
+		"output is `" + big + "` or more",
+		"exit 0; output is `" + big + "` or more",
+		"output ≥ `" + big + "`",
+		"exit " + big,
+	} {
+		got, note := parseExpect(expect).verdict(runResult{output: []byte("4\n")})
+		if got != stateCouldNotRun {
+			t.Errorf("verdict(%q) = %q (%s), want %q", expect, got, note, stateCouldNotRun)
+		}
+	}
+	if rule51Class("statusgen --lint", "output is `"+big+"` or more") {
+		t.Error("rule51Class admitted an Expect whose floor overflows")
+	}
+	if rule51Class("statusgen --lint", "exit "+big) {
+		t.Error("rule51Class admitted an Expect whose exit code overflows")
+	}
+	// An overflowing exit also sets proseExit since #8389, so exitUndecided
+	// excludes it too; a `≥` overflow sets only invalid and pins that term.
+	if rule51Class("statusgen --lint", "≥ `"+big+"`") {
+		t.Error("rule51Class admitted an Expect whose ≥ floor overflows")
+	}
+	// An overflowing exit beside a decidable clause: exitUndecided does not
+	// hold it, so only the invalid flag on the exit read keeps it from passing
+	// on exit 0 or entering the rule-51 class.
+	for _, expect := range []string{
+		"exit " + big + "; output is `ok`",
+		"output is `ok`; exit " + big,
+	} {
+		got, note := parseExpect(expect).verdict(runResult{output: []byte("ok\n")})
+		if got != stateCouldNotRun {
+			t.Errorf("verdict(%q) = %q (%s), want %q", expect, got, note, stateCouldNotRun)
+		}
+	}
+	if rule51Class("statusgen --lint", "exit "+big+"; output is `LINT: PASS`") {
+		t.Error("rule51Class admitted an overflowing exit beside an output clause")
+	}
+}
+
+// regression: S2 (expect-constraint-dropped)
+// TestExpectStricterFloorWins — a cell that declares both an `or more` floor
+// and a `≥` floor is held to the larger of the two, in either order.
+func TestExpectStricterFloorWins(t *testing.T) {
+	cases := []struct {
+		expect string
+		min    int
+		out    string
+		want   string
+	}{
+		{"output is `1` or more; ≥ `5`", 5, "2\n", stateFail},
+		{"output is `1` or more; at least 5", 5, "5\n", statePass},
+		{"output is `5` or more; ≥ `1`", 5, "2\n", stateFail},
+		{"output is `5` or more; >= 1", 5, "7\n", statePass},
+	}
+	for _, tc := range cases {
+		spec := parseExpect(tc.expect)
+		if !spec.minSet || spec.minCount != tc.min {
+			t.Errorf("parseExpect(%q) floor = %d (set %v), want %d", tc.expect, spec.minCount, spec.minSet, tc.min)
+		}
+		if got, note := spec.verdict(runResult{output: []byte(tc.out)}); got != tc.want {
+			t.Errorf("verdict(%q, %q) = %q (%s), want %q", tc.expect, tc.out, got, note, tc.want)
+		}
 	}
 }
 

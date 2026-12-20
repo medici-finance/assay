@@ -67,10 +67,12 @@ checks contact Herdr or probe the orca desktop service to make that choice.
 The private tmux session remains the sole process owner and retains the existing
 atomic cell lock. Herdr opens an attachment in a workspace owned by this cell,
 using the existing workspace receipt and metadata ownership checks. The child
-still uses plain git worktrees (`ASSAY_COCKPIT=tmux` for provider/Herdr launches);
-it receives no host Herdr socket or configuration. A failed Herdr attachment is
-reported as a failure, with the private session left inspectable via `status` and
-`down`. It never starts a second harness or silently switches displays.
+receives `ASSAY_COCKPIT=tmux` for provider/Herdr launches and no host Herdr
+socket or configuration. The [scrubbed process policy](cellctl.md#process-isolation)
+prevents the role from creating child worktrees or deleting branches.
+If Herdr cannot attach, the launcher reports the failure and leaves the
+private session available for `status` and `down`. It never starts a second
+harness or silently switches displays.
 
 `down` stops the private session and closes only the workspace whose receipt and
 live ownership metadata match this cell. A recycled workspace ID is refused.

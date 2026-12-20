@@ -42,7 +42,7 @@ func TestDeriveAnswerParsesMarker(t *testing.T) {
 			},
 		},
 	}
-	ans, ok := adapter.DeriveAnswer(iss, adapter.AnswerVerifier{})
+	ans, ok := adapter.DeriveAnswer(iss, adapter.AnswerVerifier{AnswerAs: answerAs})
 	if !ok || ans == nil {
 		t.Fatalf("DeriveAnswer on a closed, marked issue = (%v, %v), want an answer", ans, ok)
 	}
@@ -74,7 +74,7 @@ func TestDeriveAnswerPrefersMostRecentMarker(t *testing.T) {
 			{Body: "<!-- assay:answer v1 login=operator option=opt-b options_rev=rev2 -->", CreatedAt: base.Add(time.Minute), Login: "operator"},
 		},
 	}
-	ans, ok := adapter.DeriveAnswer(iss, adapter.AnswerVerifier{})
+	ans, ok := adapter.DeriveAnswer(iss, adapter.AnswerVerifier{AnswerAs: answerAs})
 	if !ok || ans == nil {
 		t.Fatalf("DeriveAnswer = (%v, %v), want an answer", ans, ok)
 	}

@@ -327,10 +327,14 @@ func parseWorkflowPRTrigger(name, content string) (prTrigger, error) {
 			}
 			events = vals
 		} else {
-			events = []string{wfUnquote(onInline)}
+			events = []string{onInline}
 		}
 		for _, ev := range events {
-			if isPREvent(ev) {
+			event, err := wfEventName(ev)
+			if err != nil {
+				return tr, err
+			}
+			if isPREvent(event) {
 				tr.present = true
 			}
 		}
@@ -368,7 +372,11 @@ func parseWorkflowPRTrigger(name, content string) (prTrigger, error) {
 					return tr, fmt.Errorf("%s: on: item %q is a YAML alias/anchor this parser cannot resolve — "+
 						"unmodelled shape", name, item)
 				}
-				if isPREvent(wfUnquote(item)) {
+				event, err := wfEventName(item)
+				if err != nil {
+					return tr, err
+				}
+				if isPREvent(event) {
 					tr.present = true
 				}
 			}
@@ -428,7 +436,11 @@ func parseWorkflowPRTrigger(name, content string) (prTrigger, error) {
 			return tr, fmt.Errorf("%s: key %q under on: is a YAML merge/alias key this parser cannot resolve — "+
 				"unmodelled shape", name, key)
 		}
-		events = append(events, evLine{name: wfUnquote(key), rest: rest, start: i})
+		event, err := wfEventName(key)
+		if err != nil {
+			return tr, err
+		}
+		events = append(events, evLine{name: event, rest: rest, start: i})
 	}
 	for k := range events {
 		end := len(lines)
@@ -661,6 +673,16 @@ func wfAliasLike(raw string) bool {
 // must not reach one by not seeing the block.
 func wfTabIndented(ln string) bool {
 	return strings.ContainsRune(ln[:len(ln)-len(strings.TrimLeft(ln, " \t"))], '\t')
+}
+
+// wfEventName reads a scalar event name. A flow mapping in its place
+// can contain multiple triggers. Treating it as one unknown event would
+// silently discard all of them. A block event's value may still be {}.
+func wfEventName(raw string) (string, error) {
+	if strings.HasPrefix(raw, "{") {
+		return "", fmt.Errorf("on: flow mapping of workflow events is unsupported")
+	}
+	return wfUnquote(raw), nil
 }
 
 // wfSplitKey splits `key: rest` into the (untrimmed) key and the trimmed

@@ -249,8 +249,8 @@ func TestDirKeyRecordShape(t *testing.T) {
 			t.Errorf("a member key survived: %s", k)
 		}
 	}
-	if len(r.Inputs) != 4 {
-		t.Errorf("inputs = %v, want scope, directory, brief and tool keys", r.Inputs)
+	if len(r.Inputs) != 5 {
+		t.Errorf("inputs = %v, want scope, directory, brief (file: and Evidence-free brief:) and tool keys", r.Inputs)
 	}
 }
 

@@ -230,6 +230,14 @@ outcome. The low-water mark and trim safety floor are serialized only when set
 away from their defaults. See [managed Go caches](cellctl-go-cache.md). The parity
 test requires every other byte of those reports to stay identical.
 
+The `cache-enabled` fixture also pins `CELL_GO_CACHE_MIN_FREE=0` and
+`CELL_GO_CACHE_BYTES=1048576` in its cell.env, so the reports' `minimum_free_bytes` and
+`budget_bytes` read 0 and 1048576 where the recording read the defaults. That is test
+hermeticity, not a product difference. With the default floor, `cache example clean` reports
+`storage-deferred` (exit 6) on any host with less than 10 GiB free. With the default budget,
+the reports add a `launch_shortfall` on any host with less than the floor plus 2 GiB free.
+Either way the transcript would depend on the runner's disk. The deferral itself is unchanged.
+
 `reset` and `comms init` are additional commands. The contained `comms-reader`
 entrypoint consumes an opaque argv. See [cell maintenance](cellctl-maintenance.md).
 
@@ -239,7 +247,7 @@ Issue #2696 changes the default after harness resolution. `desk-house/8` and
 `desk-set-round-trip/3`, and `desk-policy/4` omit the former implicit five-minute cadence diagnostic;
 `up/4` removes those implicit cadence arguments from each role command;
 all other output and persistence behavior remains identical. `desk-scrubbed/2`
-replaces only the skill prompt argument with native Goal admission and readback.
+selects `workspace-write` and supplies native Goal admission and readback in the skill prompt.
 The original pre-migration transcripts are retained, and every other byte still
 must match. Explicit cadence durations and other harnesses keep their behavior.
 See [the cadence contract](cellctl-cadence.md) for continuation limits.
@@ -308,6 +316,12 @@ scaffold bytes and every other output byte retain the existing comparison.
 The Go test runs the full 200-cell matrix and plants unexpected label text,
 changed label states, a false clean summary, an unrelated diagnostic, a changed
 exit code and changed plan bytes; each must produce a named divergence.
+
+On Linux without `/usr/bin/bwrap`, the six scrubbed `check` comparisons keep
+the oracle's active harness on PATH but make its probe return failure. The
+Go binary still has a working stub and must report the missing prerequisite
+through the same failed rows and exit status. Both transcripts remain intact.
+Setting `ASSAY_REQUIRE_BWRAP=1` makes the missing executable a fixture error.
 
 ## A pin outside the active harness namespace
 

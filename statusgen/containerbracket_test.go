@@ -31,6 +31,7 @@ type containerFixture struct {
 	receipt             string // the bracket receipt the container reads
 	witness             string // where the container writes its witness
 	log                 string
+	tracking            string // a cross-repository fixture's tracking checkout, "" otherwise
 }
 
 // newContainerFixture builds the home, its brief (one Verify row that touches
@@ -137,6 +138,15 @@ func (fx containerFixture) writeReceiptRunner(t *testing.T, check, runner string
 	}
 	if runner != "" {
 		runner = "," + runner
+	}
+	if fx.tracking != "" {
+		// A cross-repository receipt records the tracking tree the open step
+		// bound, as the open step does.
+		trackingTree, err := homeTreeDigest(fx.tracking)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner += `,"tracking_tree":"` + trackingTree + `"`
 	}
 	putFile(t, fx.receipt, `{"check":`+check+`,"tree":"`+tree+`","opened":"`+fixtureOpened+`"`+runner+"}\n")
 }
@@ -321,6 +331,42 @@ func TestContainerNetnsReceipt(t *testing.T) {
 	}
 	if calls := getFile(t, fx.log); calls != "" {
 		t.Fatalf("a container run started deskdispatch: %q", calls)
+	}
+}
+
+// regression: #8847
+func TestOpenBracketNewReceipt(t *testing.T) {
+	fx := newContainerFixture(t)
+	t.Setenv("DESK_LOOP", "")
+	putFile(t, fx.check, validCheck)
+	if res, diag := captureVerifyrun(t, fx.openArgs()); res.code != verifyrunExitPass {
+		t.Fatalf("open: exit %d stderr %q", res.code, diag)
+	}
+	if _, _, _, err := readBracketReceipt(fx.receipt, fx.home, fx.brief); err != nil {
+		t.Fatalf("fresh receipt: %v", err)
+	}
+	link := fx.receipt + ".link"
+	if err := os.Symlink(fx.receipt, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, out string }{
+		{"existing", fx.receipt},
+		{"linked", link},
+		{"missing parent", filepath.Join(filepath.Dir(fx.receipt), "missing", "receipt.json")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Make a repeated write observable even when two opens share a timestamp.
+			const original = "previous receipt\n"
+			putFile(t, fx.receipt, original)
+			var stdout, stderr strings.Builder
+			code := runOpenBracket(fx.home, fx.brief, tc.out, "", &stdout, &stderr)
+			if code != verifyrunExitCouldNot || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.out) {
+				t.Errorf("want refusal naming %s, got exit %d stdout %q stderr %q", tc.out, code, stdout.String(), stderr.String())
+			}
+			if getFile(t, fx.receipt) != original {
+				t.Error("previous receipt changed")
+			}
+		})
 	}
 }
 

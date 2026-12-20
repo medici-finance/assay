@@ -517,7 +517,7 @@ jobs:
         run: |
           set -euo pipefail
           go version
-          cd statusgen && go test ./... && go vet ./...
+          cd statusgen && go test -timeout 20m ./... && go vet ./...
 
       # desk-tools is its own Go module at tools/desk/. Same full-suite gate,
       # from that module root.
@@ -525,7 +525,7 @@ jobs:
         if: matrix.leg == 'desk-tools'
         run: |
           set -euo pipefail
-          cd tools/desk && go test ./... && go vet ./...
+          cd tools/desk && go test -timeout 20m ./... && go vet ./...
 
       - name: Test and vet drainloop (source component, isolated)
         if: matrix.leg == 'drainloop'

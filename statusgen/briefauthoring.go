@@ -510,13 +510,14 @@ func backfillTrailerWalkPast(body, briefID string) (bool, string) {
 	return false, ""
 }
 
-// backfillCandidates lists the MERGED pulls that name stream/num in a declared
-// backfill form, newest first — the order matchBackfillPRChecked tries them in.
+// backfillCandidates lists the pulls merged into the default branch (#8886)
+// that name stream/num in a declared backfill form, newest first — the order
+// matchBackfillPRChecked tries them in.
 func backfillCandidates(pulls []ghPull, stream, num string) []ghPull {
 	var cands []ghPull
 	for _, p := range pulls {
-		if p.MergedAt == "" {
-			continue
+		if !p.defaultBranchMerge() {
+			continue // unmerged, or merged into a side branch (#8886)
 		}
 		if containsBackfillForm(p.Head.Ref, stream, num) || containsBackfillForm(p.Body, stream, num) {
 			cands = append(cands, p)

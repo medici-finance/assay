@@ -14,6 +14,8 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
+const darwinGitDriver = "/Library/Developer/CommandLineTools/usr/bin/git"
+
 // shimTemplate is the generated wrapper body. The format has ONE owner, deskkit, because the
 // verifier's instrument pin check admits a shim only when it is byte-for-byte this template
 // rendered for the fields it carries (assay#5288); its rationale is documented there.
@@ -161,6 +163,20 @@ func (c *Cell) genShims() {
 			if werr := os.WriteFile(filepath.Join(shimDir, en.Name()), []byte(body), 0o755); werr != nil {
 				die("desk: cannot write shim %s: %v", en.Name(), werr)
 			}
+		}
+	}
+	if c.Kind == "scrubbed" && runtime.GOOS == "darwin" {
+		// /usr/bin/git invokes xcrun, whose cache is outside the cell.
+		// Link the direct driver inside the existing read-only shim path.
+		if _, err := exec.LookPath(darwinGitDriver); err != nil {
+			die("scrubbed launch needs the Command Line Tools Git driver: %v", err)
+		}
+		link := filepath.Join(shimDir, "git")
+		if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+			die("cannot replace cell Git shim: %v", err)
+		}
+		if err := os.Symlink(darwinGitDriver, link); err != nil {
+			die("cannot install cell Git shim: %v", err)
 		}
 	}
 	cellBin := filepath.Join(c.Dir, "bin")
