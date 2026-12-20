@@ -131,10 +131,11 @@ own checker covers the new Role (Task 6).
        `GOMODCACHE=/cache/mod`, and `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB`, each present and
        set to the empty string;
      - the witness Job's `witness` container: `GOPROXY=off`, `GOTOOLCHAIN=local`,
-       `GOCACHE=/tmp/go-build`, `GOMODCACHE=/cache/mod`, `GIT_CONFIG_COUNT=3`, and the three
-       pairs `GIT_CONFIG_KEY_0=user.name` with `GIT_CONFIG_VALUE_0=verify-runner`,
-       `GIT_CONFIG_KEY_1=user.email` with `GIT_CONFIG_VALUE_1=verifier@example.invalid`, and
-       `GIT_CONFIG_KEY_2=safe.directory` with `GIT_CONFIG_VALUE_2=/work`;
+       `GOCACHE=/tmp/go-build` and `GOMODCACHE=/cache/mod`. The list carries no `GIT_CONFIG_*`
+       entry, because nothing in the witness would read one: `witness.sh` runs no git itself,
+       and before it starts any process it un-exports every name outside `CHILD_ENV_NAMES`,
+       which holds no `GIT_*` name; the one git call on the witness path, `source_proof.py`,
+       runs under its own fixed `git_env()`;
      - the stage Job's `source` init container, the witness Job's `seed` init container, and any
        other container or init container: no `env` at all.
 
@@ -144,16 +145,26 @@ own checker covers the new Role (Task 6).
      with `witness.sh` and the mode word `seed` or `seed-probe` as its args, and a container
      named `witness` only with `witness.sh` and any other mode word the entrypoint accepts. A
      container or init container whose name and entrypoint do not pair this way is refused, so
-     no container can run under another container's list.
+     no container can run under another container's list. `seed` and `witness` set no
+     `command`: `witness.sh` is the first of their args, as the entrypoint's header and the
+     image's Dockerfile ("or the absence of one") state.
 
      Each container's `env` must equal its list. A name outside the list is refused, `PATH`,
      the dynamic loader's variables (`LD_*`), the `VR_*` test hooks, and other names that change
      git or go behaviour, such as `GIT_CONFIG_PARAMETERS` and `GOFLAGS`, among them. A listed
      name with any other value is refused. A container whose `env` leaves out any entry on its
-     list is refused too: the policy requires every pinned entry to be present.
-     Git configuration must not be injectable through env: the `GIT_CONFIG_*` entries are
-     admitted only as the exact count and the three exact pairs above, so a further pair, a
-     raised count, a changed key or value, or a removed count or pair is refused. No container
+     list is refused too: the policy requires every pinned entry to be present. That presence
+     check is its own validation with its own message, distinct from the refusal of an extra
+     name or a changed value, so a refusal for a missing entry is attributable to it and
+     `check.mutate.sh env-missing` matches that message.
+     The API server drops an empty env `value`, so an entry pinned to the empty string reaches
+     the policy as a name with no `value` field. The policy reads `value` only through `has()`
+     and treats an absent `value` as the empty string, so it never refuses the real template
+     on an evaluation error.
+     Git configuration must not be injectable through env: no list carries a `GIT_CONFIG_*`
+     name, so any `GIT_CONFIG_*` name (`GIT_CONFIG_COUNT`, a `GIT_CONFIG_KEY_n` or
+     `GIT_CONFIG_VALUE_n` pair, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`) on any container or
+     init container is refused. No container
      or init container sets `envFrom` or takes any env value through `valueFrom`;
    - every volume is of a type on the policy's own allowlist. The allowlist names no `projected`
      and no `csi` volume, and the only `secret` volume it admits is the run's source Secret, in
@@ -206,6 +217,13 @@ All tests below are implementation deliverables (planned). The brief declares
 **Amendment, awaiting the driver's acceptance:** rows 8 to 22 implement the narrowing in Task 2.
 The narrowing is ruled; the rows themselves are not yet accepted. Each must also fail on the implementation's base.
 
+**Amendment, awaiting the driver's acceptance (2026-12-20):** the witness container's pinned
+list in Task 2 no longer carries `GIT_CONFIG_COUNT` or the three `GIT_CONFIG_KEY_n` /
+`GIT_CONFIG_VALUE_n` pairs, since nothing in the witness reads them. Row 16 now refuses any
+`GIT_CONFIG_*` name on any container or init container; former rows 18 and 19 are folded into
+it and removed, and the remaining rows keep their numbers. Rows 21 and 22 are adjusted to the
+shorter list, to the empty-`value` shape and to the presence check's own message.
+
 | # | Class | Env | Command | Expect |
 |---|---|---|---|---|
 | 1 | check +flow | tree | `sh containers/cell/verify-job.test.sh` | exit 0; covers each case in Task 5. |
@@ -223,13 +241,11 @@ The narrowing is ruled; the rows themselves are not yet accepted. Each must also
 | 13 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh projected-volume` | exit 0; a Job template with a `projected` volume is refused. |
 | 14 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh csi-volume` | exit 0; a Job template with a `csi` volume is refused. |
 | 15 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh service-account-token-secret` | exit 0; a Secret of type `kubernetes.io/service-account-token`, or one carrying the `kubernetes.io/service-account.name` annotation, is refused in the verify namespace. |
-| 16 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-name` | exit 0; a Job template with an `env` name outside Task 2's pinned list for its container is refused, for each container and init container, with `PATH`, `LD_PRELOAD`, a `VR_*` name, and the names that change git or go behaviour `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, `GIT_DIR` and `GOFLAGS` among the names tried; any `env` entry on the `source` or `seed` init container is refused; a container or init container whose name and entrypoint do not pair as Task 2 binds them is refused, with a `cache` container running `witness.sh` among the cases tried. |
+| 16 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-name` | exit 0; a Job template with an `env` name outside Task 2's pinned list for its container is refused, for each container and init container, with `PATH`, `LD_PRELOAD`, a `VR_*` name, and the names that change git or go behaviour `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, `GIT_DIR` and `GOFLAGS` among the names tried; any `env` entry on the `source` or `seed` init container is refused; any `GIT_CONFIG_*` name on any container or init container is refused, with `GIT_CONFIG_COUNT` alone, a `GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` pair with and without `GIT_CONFIG_COUNT`, and a pair whose key is `core.sshCommand` added to the `witness` container among the cases tried; a container or init container whose name and entrypoint do not pair as Task 2 binds them is refused, with a `cache` container running `witness.sh` among the cases tried. |
 | 17 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-value` | exit 0; a Job template where a pinned name carries another value is refused, for each pinned name, with `GOPRIVATE` set to a non-empty value and a `GOPROXY` other than the pinned one among the cases tried. |
-| 18 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh git-config-extra` | exit 0; a witness Job template with a fourth `GIT_CONFIG_KEY_3`/`GIT_CONFIG_VALUE_3` pair, with or without `GIT_CONFIG_COUNT` raised to match, is refused. |
-| 19 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh git-config-changed` | exit 0; a witness Job template where any one of the three `GIT_CONFIG_KEY_n` or `GIT_CONFIG_VALUE_n` entries is changed is refused, with a key set to `core.sshCommand` among the cases tried. |
 | 20 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-source` | exit 0; a Job template with `envFrom`, or with an env value taken through `valueFrom` of any kind (`configMapKeyRef`, `fieldRef`, `resourceFieldRef`), on any container or init container, is refused. |
-| 21 | check | tree | `sh containers/k8s/components/verify-admission/check.fixtures.sh` | exit 0; the policy admits both env fixtures unchanged, and each container's env in the Task 1 templates equals its fixture's. |
-| 22 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-missing` | exit 0; a Job template where the `cache` or `witness` container leaves out one pinned entry is refused by the policy's check that every pinned entry is present, for each pinned entry of each of the two containers in turn, with the `witness` container's `GOPROXY=off` and `GOTOOLCHAIN=local`, `GIT_CONFIG_COUNT`, one `GIT_CONFIG_*` pair, and each of the `cache` container's nine entries among the cases tried. |
+| 21 | check | tree | `sh containers/k8s/components/verify-admission/check.fixtures.sh` | exit 0; the policy admits both env fixtures unchanged, with the `cache` container's `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` given as a name with no `value` field, as the API server stores an empty value; each container's env in the Task 1 templates equals its fixture's; neither fixture nor template carries a `GIT_CONFIG_*` name. |
+| 22 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-missing` | exit 0; a Job template where the `cache` or `witness` container leaves out one pinned entry is refused by the policy's check that every pinned entry is present, for each pinned entry of each of the two containers in turn, with each of the `witness` container's four entries and each of the `cache` container's nine entries among the cases tried; each refusal carries the presence check's own message, which the script matches. |
 
 ### Pre-mortem map
 
@@ -242,9 +258,9 @@ The narrowing is ruled; the rows themselves are not yet accepted. Each must also
 | A Job runs under another ServiceAccount or with a token mounted, reaches a Secret through env, a volume or an init container, or the cell creates a ServiceAccount-token Secret | rows 8 to 15 |
 | A container gets an env name outside its pinned list, such as a loader variable, a test hook or a name that changes git or go behaviour, or a pinned name with another value, or runs under another container's name | rows 16, 17 |
 | A container leaves out a pinned entry | row 22 |
-| A Job injects git configuration through `GIT_CONFIG_*` env | rows 18, 19 |
+| A Job injects git configuration through `GIT_CONFIG_*` env | row 16 |
 | A container takes env through `envFrom` or `valueFrom` | rows 12, 20 |
-| The pin refuses the Job templates the launcher uses | row 21 |
+| The pin refuses the Job templates the launcher uses, an empty value arriving with no `value` field among the causes | row 21 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
