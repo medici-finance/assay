@@ -70,7 +70,7 @@ func TestAliveZombieIsNotRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := cmd.Process.Pid
-	defer cmd.Wait()
+	defer func() { _ = cmd.Wait() }() // reaps the zombie this test leaves
 	if !alive(pid) {
 		t.Fatalf("running child %d read not alive", pid)
 	}
