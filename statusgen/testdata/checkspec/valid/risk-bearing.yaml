@@ -1,0 +1,27 @@
+apiVersion: assay.dev/check/v1
+id: corpus/01#1
+lane: offline
+intent: The parser refuses a malformed header on the checkout alone.
+environment:
+  kind: tree
+witness: ci
+risk-bearing: true
+obligations: [mutation, flow]
+image: go-builder
+sources:
+  - repo: example-org/example-repo
+    commit: subject
+    mount: /src
+fixtures:
+  - name: headers
+    git: refs/tags/fixture-headers-v1
+run:
+  argv: [go, test, ./gate, -run, '^TestGateRefusesUnsigned$', -count=1]
+  timeout: 5m
+expect:
+  - exit: 0
+  - compare_to:
+      stream: stdout
+      argv: [go, run, ./cmd/expected-gate-output]
+discriminates: base
+triggers: ["parser/**"]

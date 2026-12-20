@@ -1,0 +1,5 @@
+apiVersion: assay.dev/check/v1
+id: corpus/01#1
+lane: human
+intent: The driver confirms the field set and the lint rules.
+risk-bearing: false

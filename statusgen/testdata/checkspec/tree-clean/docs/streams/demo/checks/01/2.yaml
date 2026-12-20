@@ -1,0 +1,28 @@
+apiVersion: assay.dev/check/v1
+id: demo/01#2
+lane: env
+intent: The parser refuses a malformed header on the checkout alone.
+environment:
+  kind: service
+  name: disposable-postgres
+  declared: [ASSAY_TEST_POSTGRES_DSN]
+witness: non-implementer
+risk-bearing: false
+obligations: []
+image: go-builder
+sources:
+  - repo: example-org/example-repo
+    commit: subject
+    mount: /src
+fixtures:
+  - name: headers
+    git: refs/tags/fixture-headers-v1
+run:
+  argv: [./scripts/migration-check.sh, --dry]
+  timeout: 10m
+expect:
+  - exit: 0
+  - stdout:
+      equals: "migrations: 0 pending"
+discriminates: base
+triggers: ["parser/**"]

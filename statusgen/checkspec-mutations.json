@@ -1,0 +1,83 @@
+{
+  "test": "go test . -count=1 -timeout 300s -run '^TestCheckSpec(ValidCorpus|LintRefusals|LintVerb|CredentialValues|RenderedRiskTag)$'",
+  "control": {
+    "name": "CONTROL - the obligation word list is never checked",
+    "file": "checkspec.go",
+    "old": "\t\tif !slices.Contains(checkObligations, o) {\n",
+    "new": "\t\tif false && !slices.Contains(checkObligations, o) {\n"
+  },
+  "mutations": [
+    {
+      "name": "a scalar run.argv is accepted",
+      "file": "checkspec.go",
+      "old": "\t\t\tout = append(out, CheckSpecFinding{Rule: ruleArgvArray, Message: \"run.argv is a scalar string;",
+      "new": "\t\t\t_ = append(out, CheckSpecFinding{Rule: ruleArgvArray, Message: \"run.argv is a scalar string;"
+    },
+    {
+      "name": "a shell -c argv without run.shell is accepted",
+      "file": "checkspec.go",
+      "old": "\t\tif shellC && !c.Run.Shell {\n",
+      "new": "\t\tif false && shellC && !c.Run.Shell {\n"
+    },
+    {
+      "name": "go test with an unanchored -run pattern is accepted",
+      "file": "checkspec.go",
+      "old": "\t\tif !strings.HasPrefix(p, \"^\") || !strings.HasSuffix(p, \"$\") {\n",
+      "new": "\t\tif false && (!strings.HasPrefix(p, \"^\") || !strings.HasSuffix(p, \"$\")) {\n"
+    },
+    {
+      "name": "credentials outside the online lane are accepted",
+      "file": "checkspec.go",
+      "old": "\tif len(c.Credentials) > 0 && c.Lane != checkLaneOnline {\n",
+      "new": "\tif false && len(c.Credentials) > 0 && c.Lane != checkLaneOnline {\n"
+    },
+    {
+      "name": "a credential-shaped env name is accepted",
+      "file": "checkspec.go",
+      "old": "\t\t\tif checkCredentialName(name) {\n",
+      "new": "\t\t\tif false && checkCredentialName(name) {\n"
+    },
+    {
+      "name": "a non-human check with no run is accepted",
+      "file": "checkspec.go",
+      "old": "\t\tif !human {\n\t\t\tadd(ruleProseOnly,",
+      "new": "\t\tif false {\n\t\t\tadd(ruleProseOnly,"
+    },
+    {
+      "name": "a TODO( placeholder is accepted",
+      "file": "checkspec.go",
+      "old": "\t\tif strings.HasPrefix(strings.TrimSpace(val), \"TODO(\") {\n",
+      "new": "\t\tif false && strings.HasPrefix(strings.TrimSpace(val), \"TODO(\") {\n"
+    },
+    {
+      "name": "lane offline accepts a host or service environment",
+      "file": "checkspec.go",
+      "old": "\t\tif kind != \"\" && kind != rowEnvTree {\n\t\t\tadd(\"lane offline needs",
+      "new": "\t\tif false {\n\t\t\tadd(\"lane offline needs"
+    },
+    {
+      "name": "witness ci is accepted off the tree environment",
+      "file": "checkspec.go",
+      "old": "\tif c.Witness == checkWitnessCI && (c.Lane != checkLaneOffline || kind != rowEnvTree) {\n",
+      "new": "\tif c.Witness == checkWitnessCI && c.Lane != checkLaneOffline && c.Lane != checkLaneEnv {\n"
+    },
+    {
+      "name": "a risk-bearing check may use a guard",
+      "file": "checkspec.go",
+      "old": "\tif c.RiskBearing && c.Discriminates != nil && c.Discriminates.Form == \"guard\" {\n",
+      "new": "\tif false && c.RiskBearing && c.Discriminates != nil && c.Discriminates.Form == \"guard\" {\n"
+    },
+    {
+      "name": "an absent lock file reads as clean",
+      "file": "checkspec.go",
+      "old": "\tif lock == nil || !lock.Present {\n\t\treturn CheckSpecFinding{Rule: ruleImageLocked, CouldNotCheck: true,",
+      "new": "\tif lock == nil || !lock.Present {\n\t\treturn CheckSpecFinding{}, false\n\t}\n\tif false {\n\t\treturn CheckSpecFinding{Rule: ruleImageLocked, CouldNotCheck: true,"
+    },
+    {
+      "name": "the risk-bearing tag renders into the Class cell, not Expect",
+      "file": "checkspec.go",
+      "old": "\tif c.RiskBearing {\n\t\tclauses = append(clauses, checkSpecRiskTag)\n\t}\n",
+      "new": "\tif c.RiskBearing {\n\t\tclass += \" \" + checkSpecRiskTag\n\t}\n"
+    }
+  ]
+}

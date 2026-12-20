@@ -1,0 +1,32 @@
+apiVersion: assay.dev/check/v1
+id: demo/01#1
+lane: offline
+intent: The parser refuses a malformed header on the checkout alone.
+environment:
+  kind: tree
+witness: ci
+risk-bearing: false
+obligations: [mutation]
+image: go-builder
+sources:
+  - repo: example-org/example-repo
+    commit: subject
+    mount: /src
+fixtures:
+  - name: headers
+    git: refs/tags/fixture-headers-v1
+run:
+  argv: [go, test, ./parser, -run, '^TestParseRejects$', -count=1]
+  env:
+    GOFLAGS: -mod=readonly
+  timeout: 5m
+  resources:
+    cpu: "2"
+    memory: 2Gi
+expect:
+  - exit: 0
+  - stdout:
+      regex: '^ok\s'
+discriminates:
+  guard: "the parser already rejects this input; the test pins that"
+triggers: ["parser/**"]
