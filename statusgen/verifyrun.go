@@ -230,9 +230,10 @@ type witness struct {
 	// gets forged.
 	Note string
 	// Tail is console-only too: the redacted last lines of the combined output
-	// of a row that exited 2 or higher (rowOutputTail), so the cause of a
-	// could-not-check exit is visible in the run's console record and not only
-	// as OutHash. Never written into the row (issue #9154).
+	// of a row that failed or exited 2 or higher (rowOutputTail), so the cause
+	// of a failure or a could-not-check exit is visible in the run's console
+	// record and not only as OutHash. Never written into the row (issues #9154,
+	// #7192).
 	Tail string
 }
 
@@ -1570,25 +1571,27 @@ func netnsFacility() (unsharePath string, ok bool, why string) {
 	return path, true, ""
 }
 
-// rowTailLines and rowTailBytes bound the output tail a row exiting 2 or
-// higher leaves in the console record.
+// rowTailLines and rowTailBytes bound the output tail a row that failed or
+// exited 2 or higher leaves in the console record.
 const (
 	rowTailLines = 20
 	rowTailBytes = 2048
 )
 
-// rowOutputTail is the console record of a row that executed and exited 2 or
-// higher: the last rowTailLines lines (at most rowTailBytes) of its combined
-// stdout and stderr, each indented under a header naming the exit, which the
-// report prints after "row <id>: " on verifyrun's stderr. The row's
-// redaction set is applied to the whole output before it is cut, so a cut can
-// never leave part of a redacted value behind, and every control or format
-// character but a tab is shown as \uXXXX, so a row cannot move the console
-// cursor or reorder the text a reader sees. A row
-// that exited 0 or 1, or never ran, has none: exit 1 is an ordinary failing
-// check, while 2 and above is how a check says it could not look (issue #9154).
-func rowOutputTail(res runResult) string {
-	if res.exit < 2 || len(res.output) == 0 {
+// rowOutputTail is the console record of a row that executed and either
+// failed its Expect (state fail) or exited 2 or higher: the last rowTailLines
+// lines (at most rowTailBytes) of its combined stdout and stderr, each
+// indented under a header naming the exit, which the report prints after
+// "row <id>: " on verifyrun's stderr. The row's redaction set is applied to
+// the whole output before it is cut, so a cut can never leave part of a
+// redacted value behind, and every control or format character but a tab is
+// shown as \uXXXX, so a row cannot move the console cursor or reorder the text
+// a reader sees. A row that passed with exit 0 or 1, or never ran, has none.
+// Exit 2 and above is how a check says it could not look (issue #9154); a
+// failing row keeps its tail because inside an admitted lane nobody can re-run
+// it by hand to see why it failed (issue #7192).
+func rowOutputTail(res runResult, state string) string {
+	if (res.exit < 2 && state != stateFail) || len(res.output) == 0 {
 		return ""
 	}
 	out := string(res.output)
@@ -2338,7 +2341,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			Sandbox:      rowSandbox,
 			Note:         note,
 			Reads:        rowReads(tree, res),
-			Tail:         rowOutputTail(res),
+			Tail:         rowOutputTail(res, state),
 		}
 		if res.serviceLane {
 			w.ServiceLane = serviceLaneWitnessJob
