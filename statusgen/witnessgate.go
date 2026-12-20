@@ -565,16 +565,22 @@ func latestFailFirst(rows []evidenceRow, command string) (ff failFirst, found, s
 }
 
 // ---------------------------------------------------------------------------
-// The close gate's witness predicate, shared with the verify planner (#9453).
+// The close gate's witness predicate, shared with the board's queue class
+// (#9453).
 //
 // The close lint refuses a NEW closure on two witness grounds that one more
 // `statusgen verifyrun --fail-first` run settles: a risk-bearing row whose
 // latest witness carries no usable Base cell (failFirstClosureChecks' "stale"
 // and "missing" problems), and a row with no execution witness at all
-// (witnessAbsenceGateChecks). The verify planner (queueFor, awaitInputs) asks
-// the same question of a human-gated PASS before it hands the brief to the
-// driver, so it calls THESE functions, never a copy: the planner and the gate
-// cannot disagree about which rows lack a witness. Neither reads git: the
+// (witnessAbsenceGateChecks). The board's queue class (queueFor, awaitInputs)
+// asks the same question of a human-gated PASS before it routes the brief to
+// the driver, so it calls THESE functions, never a copy: the class and the
+// gate cannot disagree about which rows lack a witness. The sign-off card
+// issuer (verifyIssues Path B) does not ask it yet and still raises a card for
+// such a PASS. Git: unwitnessedRows reads none; failFirstGapRows reads
+// git history through protectedAcceptance for a brief whose Evidence carries
+// a Verification-Table: marker (the delivery and base snapshots, memoized per
+// blob, as the coverage and Verify-row readers already do at render). The
 // ancestry and held-base problems need a merge-base and stay the gate's alone.
 // ---------------------------------------------------------------------------
 
@@ -640,7 +646,7 @@ func failFirstGapRows(art briefArtifacts) []string {
 	return out
 }
 
-// closeWitnessGaps is the brief-level predicate the verify planner calls: the
+// closeWitnessGaps is the brief-level predicate the queue class calls: the
 // Verify row IDs, in Verify order and without repeats, that the close gate
 // would refuse a closure of this brief for on either witness ground above.
 // An empty answer means the witness grounds hold; it says nothing about the

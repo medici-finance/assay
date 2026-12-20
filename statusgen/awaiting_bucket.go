@@ -26,7 +26,8 @@ import (
 //	| Order | Condition                                                  | Bucket              | Owner         | Next act                              |
 //	|-------|------------------------------------------------------------|---------------------|---------------|---------------------------------------|
 //	| 0     | row 1's implemented PASS, but the close gate's witness     | desk-actionable     | verify-desk   | the fail-first verifyrun, naming the  |
-//	|       | predicate (closeWitnessGaps) names rows it would refuse    |                     |               | rows                                  |
+//	|       | predicate (closeWitnessGaps) names rows it would refuse;   |                     |               | rows                                  |
+//	|       | no recorded blocker, or only a human-action hold           |                     |               |                                       |
 //	| 1     | gate human or irreversible yes, live verdict PASS; or a    | human gate          | driver        | close the sign-off card               |
 //	|       | verified gate:human brief with no live FAIL                |                     |               | (a recorded blocker: the blocker)     |
 //	| 2a    | recorded blocker, kind implementation / check-definition,  | implementer rework  | worker        | fix, cite the issue                   |
@@ -81,9 +82,11 @@ import (
 //     be refused. The rows come from closeWitnessGaps, the predicate the close
 //     lint itself calls (witnessgate.go), and the act is the one
 //     `statusgen verifyrun --fail-first` run that settles them. It wins over a
-//     recorded hold (the close gate refuses whatever the hold says) but not
-//     over a recorded fail, which keeps row 1's blocker act. A verified brief
-//     is not re-asked: its closure is the gate's inherited corpus.
+//     recorded hold of kind human-action (the sign-off wait the close gate
+//     would refuse) and over nothing else: a hold of any other kind
+//     (environment, implementation, check-definition, unnamed) or a recorded
+//     fail keeps row 1's blocker act (witnessRunPrecedes). A verified brief is
+//     not re-asked: its closure is the gate's inherited corpus.
 //   - A gate:human (or irreversible) brief the driver would sign off stays with
 //     the driver when a recorded blocker holds it; the next act names the
 //     blocker instead of the sign-off (heldSignOffAct). Routing it by kind like a
@@ -332,9 +335,10 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 		(b.Gate == "human" && b.Status == "verified" && verdict != verdictFail) {
 		// 0. The close gate would refuse this PASS for missing witnesses
 		// (closeWitnessGaps, the close lint's own predicate): the next act is
-		// the fail-first run, not a sign-off the gate refuses (#9453).
-		if b.Status == "implemented" && verdict == verdictPass && len(b.CloseGaps) > 0 &&
-			(blocker == nil || evaluation.ClassifyOutcome(blocker.Outcome) == evaluation.OutcomeHold) {
+		// the fail-first run, not a sign-off the gate refuses (#9453) — when
+		// nothing is recorded, or the recorded hold is one the witness run
+		// comes before (witnessRunPrecedes).
+		if b.Status == "implemented" && verdict == verdictPass && len(b.CloseGaps) > 0 && witnessRunPrecedes(blocker) {
 			return bucketDeskActionable, ownerVerifyDesk, closeWitnessAct(b)
 		}
 		if blocker != nil {
@@ -537,6 +541,22 @@ func heldSignOffAct(blocker *awaitOutcome) string {
 // closeWitnessAct is row 0's act: the one fail-first verifyrun that gives the
 // close gate the witnesses it refuses the closure without, with the rows named.
 // It leads with nextActCloseWitnessPrefix, which queueClassOf keys on.
+// witnessRunPrecedes reports whether row 0 may route a close-gap brief to the
+// witness run over its recorded blocker. With no blocker it may. Of recorded
+// blockers only a hold (blocked / needs-context) of kind human-action qualifies:
+// on a human-gated PASS that hold is the wait for the person's sign-off, and
+// the close gate refuses that sign-off until the witness lands, so the run is
+// the act before it. A hold of any other kind (environment, implementation,
+// check-definition, or none named) names a blocker a witness run cannot
+// settle, and a fail is never overridden: those keep their held sign-off act.
+func witnessRunPrecedes(blocker *awaitOutcome) bool {
+	if blocker == nil {
+		return true
+	}
+	return evaluation.ClassifyOutcome(blocker.Outcome) == evaluation.OutcomeHold &&
+		strings.ToLower(strings.TrimSpace(blocker.BlockerKind)) == "human-action"
+}
+
 func closeWitnessAct(b awaitBrief) string {
 	ids := make([]string, len(b.CloseGaps))
 	for i, id := range b.CloseGaps {
@@ -867,6 +887,14 @@ type queueFacts struct {
 // queueClassOf maps one bucketAwaiting answer onto the contract's class. Row 0
 // is desk-actionable work whose act is a witness run, not a judgement: its act
 // prefix marks it dispatch-for-evidence.
+//
+// Limit: the class is read off the act text, not a typed field, because
+// bucketAwaiting answers (bucket, owner, act) to every caller. It holds only
+// while closeWitnessAct is the one producer of an act starting with
+// nextActCloseWitnessPrefix; every other desk-actionable act starts with
+// fixed text of its own, never brief-supplied text. A new act sharing the
+// prefix would be classed dispatch-for-evidence; TestFlowQueue's per-class
+// fixtures are the check that catches it.
 func queueClassOf(bucket awaitingBucket, owner, nextAct string) string {
 	switch bucket {
 	case bucketDeskActionable:

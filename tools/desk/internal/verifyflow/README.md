@@ -8,10 +8,8 @@ clock and oldest acceptable observation time, and nonnegative capacity. The call
 qualifies policy approval, authorized scope and source provenance. This API performs
 no provider, filesystem, process, credential, global-state or wall-clock read.
 `statusgen/verifyqueue` is its importable wire contract; statusgen's existing
-`placeAwaiting` remains the classifier. `Compose` is the single base/overlay join
-also used by the existing verifyloop plan. It only demotes, with one Evidence-only
-exception: a human-gate hold whose canonical class is `dispatch-for-evidence` (the close
-gate's witness predicate refuses its PASS) becomes Evidence-only work, never a flip.
+`placeAwaiting` remains the classifier. `Compose` is the single demotion-only
+base/overlay join also used by the existing verifyloop plan.
 
 `verifyloop plan --base-queue --json` includes `candidateObservation`. It records
 the actual canonical rows, overlay outcomes, exact subject revisions and all

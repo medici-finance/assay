@@ -98,39 +98,6 @@ func TestDecisionAuthority(t *testing.T) {
 	}
 }
 
-// regression: #9453
-func TestComposeEvidenceLift(t *testing.T) {
-	e := row("s/01", verifyqueue.Evidence)
-	if got, why := Compose(AwaitingHuman, "r", &e); got != Evidence || why != "canonical queue: dispatch-for-evidence (-, owner -): next act" {
-		t.Errorf("awaiting-human under an Evidence row = %s (%q), want Evidence-only", got, why)
-	}
-	// The only lift: another hold stays held, flip dispatch is held, and an
-	// invalid or unsupported Evidence row lifts nothing.
-	if got, _ := Compose("stuck-flip", "r", &e); got != "stuck-flip" {
-		t.Errorf("another hold under an Evidence row = %s, want it kept", got)
-	}
-	if got, _ := Compose(Dispatch, "r", &e); got != Held {
-		t.Errorf("flip dispatch under an Evidence row = %s, want held", got)
-	}
-	if got, _ := Compose(Evidence, "r", &e); got != Evidence {
-		t.Errorf("Evidence dispatch under an Evidence row = %s, want kept", got)
-	}
-	bad := e
-	bad.QueueValid = false
-	if got, _ := Compose(AwaitingHuman, "r", &bad); got != AwaitingHuman {
-		t.Errorf("awaiting-human under an invalid Evidence row = %s, want it kept", got)
-	}
-	old := e
-	old.QueueVersion = verifyqueue.Version + 1
-	if got, _ := Compose(AwaitingHuman, "r", &old); got != AwaitingHuman {
-		t.Errorf("awaiting-human under an unsupported row = %s, want it kept", got)
-	}
-	h := row("s/02", verifyqueue.Human)
-	if got, _ := Compose(AwaitingHuman, "r", &h); got != AwaitingHuman {
-		t.Errorf("awaiting-human under a human-action row = %s, want it kept", got)
-	}
-}
-
 // regression: F-verify-candidate-parity
 func TestComposeReasonText(t *testing.T) {
 	r := row("s/01", verifyqueue.Unreadable)

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The verify planner's sign-off routing and the close gate share one witness
+// The board's sign-off routing and the close gate share one witness
 // predicate (closeWitnessGaps, witnessgate.go). A human-gated or irreversible
 // PASS that the close gate would refuse is Evidence work for the verify desk,
 // never a driver sign-off ask; with every witness present it still goes to the
@@ -79,11 +79,8 @@ func TestCloseGapsMatchLint(t *testing.T) {
 		}
 		// The close gate's own findings for this brief, as it closes.
 		lint, _ := failFirstClosureChecks(root, "ff/brief-01", "verified", art, plan)
-		if len(briefVerifyRows(art.Verify)) > 0 {
-			if miss := unwitnessedRows(art); len(miss) > 0 {
-				lint = append(lint, "row(s) #"+strings.Join(miss, ", #"))
-			}
-		}
+		absent, _ := witnessAbsenceGateChecks(root, streams)
+		lint = append(lint, absent...)
 		set := map[string]bool{}
 		for _, p := range lint {
 			for _, m := range rowRe.FindAllStringSubmatch(p, -1) {
@@ -102,6 +99,43 @@ func TestCloseGapsMatchLint(t *testing.T) {
 		got := closeWitnessGaps(art)
 		if strings.Join(got, ",") != strings.Join(c.want, ",") || strings.Join(fromLint, ",") != strings.Join(c.want, ",") {
 			t.Errorf("%s: planner gaps %v, close-gate rows %v, want %v", c.name, got, fromLint, c.want)
+		}
+	}
+}
+
+// Row 0 routes a close-gap brief to the witness run over nothing recorded or a
+// human-action hold (the sign-off wait), and over nothing else: a hold of any
+// other kind, or a fail, keeps the driver's held sign-off act.
+
+// regression: #9453
+func TestRowZeroBlockerKinds(t *testing.T) {
+	rows := awaitRowsOf(bucketVerifySection("check:ci|`go test ./...`|exit 0"))
+	pass := awaitEvidence{Text: settledCI + "\n### Re-verify 2026-10-02\n\n**VERIFY: PASS**\n"}
+	const after = "2026-10-05T08:00:00Z"
+	for _, b := range []awaitBrief{
+		{Status: "implemented", Gate: "human", CloseGaps: []string{"1"}, BriefPath: "b.md"},
+		{Status: "implemented", Gate: "model", Irreversible: true, CloseGaps: []string{"1"}, BriefPath: "b.md"},
+	} {
+		cases := []struct {
+			name string
+			rec  *awaitOutcome
+			want awaitingBucket
+		}{
+			{"none recorded", nil, bucketDeskActionable},
+			{"human-action hold", &awaitOutcome{Outcome: "blocked", BlockerKind: "human-action", BlockerRef: "#41", TS: after}, bucketDeskActionable},
+			{"environment hold", &awaitOutcome{Outcome: "blocked", BlockerKind: "environment", BlockerRef: "#41", TS: after}, bucketHumanGate},
+			{"implementation hold", &awaitOutcome{Outcome: "needs-context", BlockerKind: "implementation", BlockerRef: "#41", TS: after}, bucketHumanGate},
+			{"unnamed hold", &awaitOutcome{Outcome: "blocked", TS: after}, bucketHumanGate},
+			{"human-action fail", &awaitOutcome{Outcome: "verify-fail", BlockerKind: "human-action", BlockerRef: "#41", TS: after}, bucketHumanGate},
+		}
+		for _, c := range cases {
+			got, owner, next := bucketAwaiting(b, rows, pass, awaitOutcomes{Latest: c.rec})
+			if got != c.want {
+				t.Errorf("gate %s irreversible %v, %s: bucket %v owner %q (%s), want %v", b.Gate, b.Irreversible, c.name, got, owner, next, c.want)
+			}
+			if run := strings.HasPrefix(next, nextActCloseWitnessPrefix); run != (c.want == bucketDeskActionable) {
+				t.Errorf("gate %s, %s: next act %q, witness run named = %v", b.Gate, c.name, next, run)
+			}
 		}
 	}
 }

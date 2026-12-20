@@ -483,17 +483,11 @@ func TestVerifyPlanParity(t *testing.T) {
 		t.Fatal("missing repair/all-root coverage looked idle")
 	}
 	// Independent base oracle: these are the only judgment rows in the shared
-	// source fixture, irrespective of its derived golden's class labels, plus
-	// the two human-gated/irreversible PASS briefs the close gate would refuse
-	// for missing witnesses (#9453), which are selected as Evidence-only work.
-	expected := map[string]bool{"flowq/06": true, "flowq/07": true, "flowq/11": true, "flowq/12": true}
-	evidenceOnly := map[string]bool{"flowq/11": true, "flowq/12": true}
+	// source fixture, irrespective of its derived golden's class labels.
+	expected := map[string]bool{"flowq/06": true, "flowq/07": true}
 	for _, d := range plan.Candidates {
 		if (d.Disposition == "selected") != expected[d.Candidate.Subject.Brief] {
 			t.Errorf("oracle mismatch %s: %s", d.Candidate.Subject.Brief, d.Disposition)
-		}
-		if evidenceOnly[d.Candidate.Subject.Brief] && d.Authority != vf.AuthorityEvidence {
-			t.Errorf("%s: authority %q, want %q (never flip)", d.Candidate.Subject.Brief, d.Authority, vf.AuthorityEvidence)
 		}
 	}
 	// The same immutable value reruns deterministically after a slot completion;
@@ -520,14 +514,12 @@ func TestVerifyPlanParity(t *testing.T) {
 			selected[d.Candidate.Subject.Repository+":"+d.Candidate.Subject.Brief] = true
 		}
 	}
-	for _, repo := range []string{"example-org/agents", "example-org/tracker"} {
-		for _, b := range []string{"flowq/06", "flowq/07", "flowq/11", "flowq/12"} {
-			if want := repo + ":" + b; !selected[want] {
-				t.Errorf("multi-root work %s not selected: %v", want, selected)
-			}
+	for _, want := range []string{"example-org/agents:flowq/06", "example-org/agents:flowq/07", "example-org/tracker:flowq/06", "example-org/tracker:flowq/07"} {
+		if !selected[want] {
+			t.Errorf("multi-root judgment work %s not selected: %v", want, selected)
 		}
 	}
-	if len(selected) != 8 || across.Idle == "yes" {
+	if len(selected) != 4 || across.Idle == "yes" {
 		t.Fatalf("multi-root selection = %v idle=%s; repair coverage is still unknown", selected, across.Idle)
 	}
 	// Second root work remains visible even when the first root is empty. Explicit

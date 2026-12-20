@@ -13,6 +13,8 @@ const (
 	// predicate refuses: Evidence-only verifier work (a fail-first run) before
 	// the driver's sign-off. It never carries flip authority. An older consumer
 	// that does not know it reads the row as unclassified, a coverage gap.
+	// The canonical base only demotes (DR-desk-tools-45): verifyloop never
+	// promotes a held item on this class; it demotes a dispatch to held.
 	Evidence   = "dispatch-for-evidence"
 	Unreadable = "unreadable"
 	Paused     = "paused"
