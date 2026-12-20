@@ -45,12 +45,12 @@ var chainErrCases = []struct {
 	// it, so a Unicode space in the userinfo must not become a token boundary on the way.
 	{
 		"no-break space in password",
-		"[credential \"u:" + errRedactHead + " " + errRedactSecret + "%0A@example.invalid\"]\n\thelper = store\n",
+		"[credential \"u:" + errRedactHead + "\u00a0" + errRedactSecret + "%0A@example.invalid\"]\n\thelper = store\n",
 		"<redacted>@example.invalid cannot be parsed as a partial URL",
 	},
 	{
 		"line separator before at",
-		"[credential \"u:" + errRedactSecret + "%0A @example.invalid\"]\n\thelper = store\n",
+		"[credential \"u:" + errRedactSecret + "%0A\u2028@example.invalid\"]\n\thelper = store\n",
 		"<redacted>@example.invalid cannot be parsed as a partial URL",
 	},
 	{
@@ -107,8 +107,8 @@ func TestChainErrRedactsConfigName(t *testing.T) {
 func TestChainDetailRedactsHelper(t *testing.T) {
 	for name, userinfo := range map[string]string{
 		"ascii":                    "u:" + errRedactSecret,
-		"no-break space":           "u:" + errRedactHead + " " + errRedactSecret,
-		"line separator before at": "u:" + errRedactSecret + " ",
+		"no-break space":           "u:" + errRedactHead + "\u00a0" + errRedactSecret,
+		"line separator before at": "u:" + errRedactSecret + "\u2028",
 		"next line in password":    "u:" + errRedactHead + "\u0085" + errRedactSecret,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -139,13 +139,13 @@ func TestChainDetailRedactsHelper(t *testing.T) {
 // caller flattens before it redacts. It must never turn a character inside a userinfo into a
 // token boundary, and it must still leave no line break in its output.
 func TestOneLineKeepsUserinfoWhole(t *testing.T) {
-	for _, sp := range []string{" ", " ", " ", "\u0085", "　", " "} {
+	for _, sp := range []string{"\u00a0", "\u2028", "\u2029", "\u0085", "\u3000", "\u1680"} {
 		for _, in := range []string{
 			"see https://u:" + errRedactHead + sp + errRedactSecret + "@example.invalid/o/r now",
 			"see https://u:" + errRedactHead + errRedactSecret + sp + "@example.invalid/o/r now",
 		} {
 			out := oneLine(in)
-			if strings.ContainsAny(out, "\n\r\t\v\f\u0085  ") {
+			if strings.ContainsAny(out, "\n\r\t\v\f\u0085\u2028\u2029") {
 				t.Errorf("oneLine(%q) = %q, want no line break", in, out)
 			}
 			got := RedactRemoteUserinfo(out)

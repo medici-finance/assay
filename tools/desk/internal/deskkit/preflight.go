@@ -317,7 +317,7 @@ func oneLine(s string) string {
 			gap = false
 		}
 		switch r {
-		case '\u0085', ' ', ' ':
+		case '\u0085', '\u2028', '\u2029':
 			fmt.Fprintf(&b, `\u%04X`, r)
 		default:
 			b.WriteRune(r)
