@@ -124,6 +124,14 @@ own checker covers the new Role (Task 6).
    - the image, command and Secret-mount checks above hold for every entry in `initContainers`
      as well as in `containers`;
    - no container takes an env value from a Secret (`valueFrom.secretKeyRef`);
+   - every `env` entry, in `containers` and `initContainers` alike, has a name the entrypoint that
+     container runs states the Job template sets. `stage-source.sh` states its container gets no
+     env, and `witness.sh` states none for `seed` or `witness`. `stage-cache.sh` checks the Go
+     environment the Job template pins: `GOVCS`, `GOPROXY`, `GOSUMDB`, `GOTOOLCHAIN`,
+     `GOMODCACHE` and `GOCACHE`, and only those six names are admitted for the `cache`
+     container. Any other name is refused, including `PATH`, the dynamic loader's variables
+     (`LD_*`) and the `VR_*` test hooks, which the entrypoints state the Job's env allowlist never
+     sets;
    - every volume is of a type on the policy's own allowlist. The allowlist names no `projected`
      and no `csi` volume, and the only `secret` volume it admits is the run's source Secret, in
      the stage Job only.
@@ -132,7 +140,7 @@ own checker covers the new Role (Task 6).
    only when its type is `Opaque`, its name carries the run prefix the launcher uses, and it
    carries no `kubernetes.io/service-account.name` annotation, so the cell cannot create a
    ServiceAccount-token Secret. The Job templates in Task 1 name the verify Job ServiceAccount
-   and set `automountServiceAccountToken: false`.
+   and set `automountServiceAccountToken: false`, and set no env name outside that list.
    `containers/k8s/components/verify-admission/check.mutate.sh` (planned) takes one shape name
    and mutates a Job template, or a Secret, that way. It exits 0
    only when the policy refuses the result.
@@ -165,7 +173,7 @@ own checker covers the new Role (Task 6).
 All tests below are implementation deliverables (planned). The brief declares
 `sensitive-data: yes`; rows 1 to 3 must fail on the implementation's base.
 
-**Amendment, awaiting the driver's acceptance:** rows 8 to 15 implement the narrowing in Task 2.
+**Amendment, awaiting the driver's acceptance:** rows 8 to 16 implement the narrowing in Task 2.
 The narrowing is ruled; the rows themselves are not yet accepted. Each must also fail on the implementation's base.
 
 | # | Class | Env | Command | Expect |
@@ -185,6 +193,7 @@ The narrowing is ruled; the rows themselves are not yet accepted. Each must also
 | 13 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh projected-volume` | exit 0; a Job template with a `projected` volume is refused. |
 | 14 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh csi-volume` | exit 0; a Job template with a `csi` volume is refused. |
 | 15 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh service-account-token-secret` | exit 0; a Secret of type `kubernetes.io/service-account-token`, or one carrying the `kubernetes.io/service-account.name` annotation, is refused in the verify namespace. |
+| 16 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-name` | exit 0; a Job template with an `env` name outside Task 2's list for its container is refused, for each container and init container, with `PATH`, `LD_PRELOAD` and a `VR_*` name among the names tried. |
 
 ### Pre-mortem map
 
@@ -195,6 +204,7 @@ The narrowing is ruled; the rows themselves are not yet accepted. Each must also
 | The source credential outlives the run or leaks | rows 1, 2, 6 |
 | The cell gains a Secret read in the verify namespace, or one wider than brief 43's `get` in declared namespaces | row 5 |
 | A Job runs under another ServiceAccount or with a token mounted, reaches a Secret through env, a volume or an init container, or the cell creates a ServiceAccount-token Secret | rows 8 to 15 |
+| A container gets an env name its entrypoint does not state, such as a loader variable or a test hook | row 16 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
