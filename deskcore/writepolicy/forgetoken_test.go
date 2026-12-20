@@ -141,12 +141,65 @@ func TestForgeScanWorkBounded(t *testing.T) {
 		{"nest-allow", nest("ls"), false},
 		{"megabyte", strings.Repeat("x ", 1<<19) + "; gh auth token", true},
 		{"megabyte-allow", strings.Repeat("x ", 1<<19), false},
+		// #9136: many commands and many --json words. Each one once rescanned
+		// the text before it, so the work grew with the square of the count.
+		{"pieces-allow", strings.Repeat("gh x; ", 1<<15), false},
+		{"listed-allow", strings.Repeat("git status\n", 1<<15) + "gh pr view 1", false},
+		{"json-words-allow", "gh pr view 1 " + strings.Repeat("--json a-b ", 1<<15), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := forgeWithin(t, tc.cmd, 2*time.Second); got != tc.want {
 				t.Errorf("read = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// regression: #9136
+func TestForgePrefixMatchesRescan(t *testing.T) {
+	// forgePrefix, read forward once, reports for every prefix what a rescan
+	// of that prefix reports: the quote left open, the parens left open outside
+	// quotes, and whether a `\` or `#` was read.
+	parenOpen := func(s string) bool {
+		depth, q := 0, byte(0)
+		for i := 0; i < len(s); i++ {
+			switch c := s[i]; {
+			case q != 0:
+				if c == q {
+					q = 0
+				}
+			case c == '\'' || c == '"':
+				q = c
+			case c == '(':
+				depth++
+			case c == ')':
+				depth--
+			}
+		}
+		return depth > 0
+	}
+	const alphabet = "()'\"\\#a \x00"
+	seed := uint32(9136)
+	for round := 0; round < 2000; round++ {
+		b := make([]byte, round%40)
+		for i := range b {
+			seed = seed*1664525 + 1013904223
+			b[i] = alphabet[seed>>24%uint32(len(alphabet))]
+		}
+		s := string(b)
+		p := forgePrefix{s: s}
+		for n := 0; n <= len(s); n++ {
+			p.at(n)
+			if got, want := p.quote != 0, forgeQuoteOpen(s[:n]); got != want {
+				t.Fatalf("%q[:%d]: quote open %v, rescan %v", s, n, got, want)
+			}
+			if got, want := p.depth > 0, parenOpen(s[:n]); got != want {
+				t.Fatalf("%q[:%d]: paren open %v, rescan %v", s, n, got, want)
+			}
+			if got, want := p.esc, strings.ContainsAny(s[:n], `\#`); got != want {
+				t.Fatalf("%q[:%d]: escape or hash %v, rescan %v", s, n, got, want)
+			}
+		}
 	}
 }
 

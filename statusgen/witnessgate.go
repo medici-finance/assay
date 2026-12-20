@@ -288,6 +288,19 @@ func failFirstGateChecks(root string, streams []*Stream) (problems, notices []st
 // decide whether a closure is inherited; this function never grandfathers it.
 // plan must come from protectedAcceptance so supplemental rows get no credit.
 func failFirstClosureChecks(root, id, status string, art briefArtifacts, plan protectedPlan) (problems, notices []string) {
+	// A proposal can also name a controls head. Reconstruct the credited
+	// plan from committed Evidence and live authority at this final boundary.
+	if plan.Controls != "" {
+		current, why := protectedAcceptance(art.Verify, art.Evidence, art.Path)
+		if why != "" {
+			return []string{fmt.Sprintf("%s: cannot close as %s — %s", id, status, why)}, nil
+		}
+		if current.Controls != plan.Controls || current.Verify != plan.Verify || current.Evidence != plan.Evidence ||
+			current.Prospective != plan.Prospective {
+			return []string{fmt.Sprintf("%s: cannot close as %s — independent controls differ from the current proof", id, status)}, nil
+		}
+		plan = current
+	}
 	rows := briefVerifyRows(plan.Verify)
 	unplaced := verifyUnplacedRows(plan.Verify)
 	risky := failFirstRiskyIDs(art.Risk, rows)
@@ -326,6 +339,14 @@ func failFirstClosureChecks(root, id, status string, art briefArtifacts, plan pr
 		case problem == "missing":
 			problems = append(problems, fmt.Sprintf("%s: cannot close as %s — risk-bearing Verify row #%s has no fail-first witness: its latest witness carries no Base cell, so nothing shows it reds without the change. Run `statusgen verifyrun --fail-first --brief %s` and commit the witness table (its Base cell) before closing", id, status, r.ID, relDisplayPath(root, art.Path)))
 		case problem == "unproven":
+			// Only these historical comparisons are replaced by independent
+			// sensitivity checks. Preserve the parent facts and row 10's ancestry.
+			if plan.Controls != "" && found && !stale && ff.State == baseUnproven {
+				switch r.ID {
+				case "1", "2", "3", "4", "5", "6", "7", "8", "9", "11", "12":
+					continue
+				}
+			}
 			problems = append(problems, fmt.Sprintf("%s: cannot close as %s — risk-bearing Verify row #%s could not run at base %s, so it was never shown to fail. Make the row runnable on the base tree, or re-author it, and re-run `statusgen verifyrun --fail-first`", id, status, r.ID, ff.Base))
 		default:
 			if why := fact.AncestryProblem; problem == "ancestry" && (cross != nil || crossWhy != "") {

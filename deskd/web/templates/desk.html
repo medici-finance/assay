@@ -1,0 +1,34 @@
+{{define "mast"}}
+<header class="mast"><div class="bound">
+<a class="identity" href="/inbox?state=open"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" aria-hidden="true">
+  <title>Assay mark</title>
+  <path d="M256 56 L420 138 V286 C420 384 352 442 256 470 C160 442 92 384 92 286 V138 Z"
+        fill="#D4A843" fill-opacity="0.10"
+        stroke="#D4A843" stroke-width="22" stroke-linejoin="round"/>
+  <path d="M176 258 L232 310 L340 194"
+        fill="none" stroke="#D4A843" stroke-width="40"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg> Assay <span>Inbox</span></a>
+<div class="account">
+{{if .Authenticated}}<b>{{.Login}}</b><a href="/auth/logout">sign out</a>{{else}}<a href="/auth/login?return_to=/inbox">Sign in with GitHub</a>{{end}}
+</div></div></header>
+{{end}}
+{{define "session"}}
+<div class="session">
+<div><strong id="session-state">Checking your session…</strong>
+<p id="session-help">You can read issues while the inbox checks your sign-in.</p></div>
+<button id="session-chip" type="button" disabled>Checking…</button>
+<a id="reauth" class="button" href="/auth/login" target="_blank" rel="noopener" hidden>Sign in again ↗</a>
+</div>
+<p id="session-message" role="status"></p>
+{{end}}
+{{define "options"}}
+<ol class="options">
+{{range .}}
+<li><button class="option" type="button" aria-pressed="false" data-option-id="{{.ID}}" data-digit="{{.Digit}}">
+<span class="opt-digit">{{.Digit}}</span><span><strong class="opt-label">{{.Label}}</strong>
+{{if .Consequence}}<span class="opt-consequence">{{.Consequence}}</span>{{end}}</span></button></li>
+{{end}}
+</ol>
+{{end}}
+{{define "feedback"}}<p id="live" role="status" aria-live="polite"></p>{{end}}
