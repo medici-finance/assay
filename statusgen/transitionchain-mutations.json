@@ -40,8 +40,8 @@
     {
       "name": "fresh witnesses checked against link 1",
       "file": "acceptancetransition.go",
-      "old": "audit && i == len(links)-1",
-      "new": "audit && i == 0"
+      "old": "if i != len(links)-1 {",
+      "new": "if i != 0 {"
     },
     {
       "name": "accept link-number gap",

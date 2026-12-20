@@ -4,7 +4,8 @@ package main
 // REAL prior release binary ($SG_OLD_BIN, built by the Verify command from a
 // release tag; in CI fetch-baseline.sh supplies the same tag's published
 // binary, checksum-verified, or on the release runner builds it from source at
-// the tag's pinned commit), never the changed code and never a golden file the
+// the tag's pinned commit; unset, the test builds that pinned commit from this
+// checkout's history), never the changed code and never a golden file the
 // changed code produced.
 //
 // Row 5 (version skew): a v2 witness the new reader releases is REFUSED by the
@@ -26,17 +27,18 @@ import (
 	"testing"
 )
 
-// oldStatusgenBin returns $SG_OLD_BIN. An unset variable FAILS the test in
-// every environment, CI included: a skip would let the skew guard disappear
-// silently. CI exports SG_OLD_BIN from the pinned baseline via
-// statusgen/fetch-baseline.sh: the release binary checked against that
+// oldStatusgenBin returns $SG_OLD_BIN. CI exports it from the pinned baseline
+// via statusgen/fetch-baseline.sh: the release binary checked against that
 // release's checksums.txt, or (release runner) built from source at the tag's
-// pinned commit.
+// pinned commit. When it is unset, the same pinned commit is built from
+// source here (skewBaselineBin, #9158). Neither available FAILS the test in
+// every environment, CI included: a skip would let the skew guard disappear
+// silently.
 func oldStatusgenBin(t *testing.T) string {
 	t.Helper()
 	bin := os.Getenv("SG_OLD_BIN")
 	if bin == "" {
-		t.Fatal("SG_OLD_BIN is unset: point SG_OLD_BIN at the previous release binary (statusgen/fetch-baseline.sh fetches it; this test never skips)")
+		return skewBaselineBin(t)
 	}
 	if _, err := os.Stat(bin); err != nil {
 		t.Fatalf("SG_OLD_BIN %q: %v", bin, err)

@@ -120,6 +120,7 @@ var scrubbedCaseDefRE = regexp.MustCompile(`(?m)^case_([a-z][a-z_]*)\(\)\s*\{`)
 // and its plan-grammar KEY-set row read ASSAY_TELEMETRY from the launching shell (#6175).
 //
 // regression: #6175
+// regression: #9132
 func TestScrubbedCellShellSuite(t *testing.T) {
 	t.Parallel()
 	src, err := os.ReadFile(filepath.Join("..", "..", "..", "cellctl", "tests", "scrubbed-cell.test.sh"))

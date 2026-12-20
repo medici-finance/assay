@@ -27,6 +27,9 @@ gate-why: >-
   declaration grammar, the name namespace, the input-root rule and the exclusion of fetched-content
   inputs.
 decision-trigger: creation
+decision-issue: 9407
+ruling: "https://github.com/medici-finance/assay/issues/9407#issuecomment-7874825144"
+design: DR-row-path-inputs
 issues: []
 schema: brief-v2
 version: 1

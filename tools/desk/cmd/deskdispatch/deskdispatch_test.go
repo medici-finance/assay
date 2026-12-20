@@ -26,6 +26,16 @@ type reply struct {
 // install wires the recording seam and returns (home, root). root is a REAL directory
 // containing the consumer scripts this verb wraps, because their PRESENCE is a
 // precondition the verb checks on disk.
+// installGitHub is install for a fixture whose forge is the fake GitHub server: it names
+// allowedRepo's forge in the fixture roster, so the stamp and packet steps never resolve it from
+// the enclosing checkout's origin remote, which a verifier host does not have (#9174).
+func (s *stub) installGitHub(t *testing.T) (home, root string) {
+	t.Helper()
+	home, root = s.install(t)
+	pinFixtureForge(t, home, allowedRepo)
+	return home, root
+}
+
 func (s *stub) install(t *testing.T) (home, root string) {
 	t.Helper()
 	oldAttest := attestVerifierDispatchFn

@@ -8,9 +8,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
-	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
@@ -100,6 +100,12 @@ func transitionFirstParents(dir, predecessor string) ([]byte, error) {
 	return historyGit(dir, "rev-list", "--first-parent", "--reverse", "HEAD", "^"+predecessor).Output()
 }
 
+// transitionParents reads the parents of an amending or re-baselining commit.
+// It is the one native seam caller both acceptance routes share.
+func transitionParents(dir, rev string) ([]string, error) {
+	return provenanceParents(dir, rev)
+}
+
 // transitionBriefBytes owns the raw version-source read for both record forms.
 // Parsing and refusal wording remain with the existing callers.
 func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
@@ -108,7 +114,7 @@ func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
 	})
 }
 
-func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error)) (string, map[string]string, string) {
+func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error)) (string, map[string]string, string) {
 	// A relative spelling becomes exactly its absolute twin, working directory
 	// plus the raw spelling uncleaned, so EvalSymlinks resolves it like the OS open.
 	if !filepath.IsAbs(path) {
@@ -239,7 +245,11 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 				}
 				stepRun = append(stepRun, line)
 			}
-			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, audit && i == len(links)-1, read, &link)
+			stepAudit := audit
+			if i != len(links)-1 {
+				stepAudit = noRunAudit
+			}
+			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, stepAudit, read, &link)
 			if why != "" {
 				return "", nil, why
 			}
@@ -257,7 +267,7 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 
 // acceptanceStep is the shared per-link policy for both record forms. A nil
 // chain retains legacy verdicts; chain preflight has no authority-read effects.
-func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error), chain *transitionLink) (string, map[string]string, string) {
+func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error), chain *transitionLink) (string, map[string]string, string) {
 	fail := func(s string) (string, map[string]string, string) {
 		prefix := "acceptance transition: "
 		if chain != nil {
@@ -295,7 +305,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if !found {
 		return fail("amendment is not after delivery on the observed first-parent chain")
 	}
-	pp, e := provenanceParents(dir, amendment)
+	pp, e := transitionParents(dir, amendment)
 	if e != nil || (len(pp) != 1 && len(pp) != 2) {
 		return fail("amendment must have one or two parents")
 	}
@@ -496,8 +506,8 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if !strings.HasPrefix(strings.TrimSpace(full), strings.TrimSpace(retained)) {
 		return fail("historical Evidence was not preserved")
 	}
-	if audit {
-		p, e := flipLatestPass(full)
+	if audit != noRunAudit {
+		p, e := audit.pick(full)
 		if e != nil {
 			return fail("a fresh completed independent run is required")
 		}
@@ -540,43 +550,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	} else {
 		// The ruling's body itself binds every immutable coordinate and changed row.
 		// A bot relay or a general APPROVED review cannot satisfy this exact act.
-		rootRaw, e := provenanceRepoTop(dir)
-		if e != nil {
-			return fail("cannot resolve repository")
-		}
-		// Git returns an absolute worktree root, while callers may supply a
-		// relative brief path (notably --root .). Compare physical absolute paths
-		// on both sides so aliases cannot change the ruling's repository coordinate.
-		root, e := filepath.EvalSymlinks(strings.TrimSpace(string(rootRaw)))
-		if e != nil {
-			return fail("cannot resolve canonical repository path")
-		}
-		canonicalPath, e := filepath.EvalSymlinks(path)
-		if e != nil {
-			return fail("cannot resolve canonical brief path")
-		}
-		rel, e := filepath.Rel(root, canonicalPath)
-		if e != nil || !filepath.IsLocal(rel) {
-			return fail("cannot resolve brief path")
-		}
-		rel = filepath.ToSlash(rel)
-		// Command-priority config could replace even a snapshot's explicit reset.
-		// It is outside the snapshot profile and cannot supply approval authority.
-		if gitcore.OriginConfigInjected() {
-			return fail("could-not-check repository authority: injected Git configuration is unsupported")
-		}
-		// The owner's error names a fixed unavailability class, never a URL,
-		// credential or path, so it is reported verbatim.
-		origin, err := gitcore.OriginAuthority(root)
-		if err != nil {
-			return fail("could-not-check repository authority: " + err.Error())
-		}
-		if remoteHost(origin) != "github.com" {
-			return fail("could-not-check repository authority: approval requires a github.com origin")
-		}
-		repo := originOwnerRepo(strings.TrimSpace(origin))
-		if repo == "" {
-			return fail("cannot bind approval to the repository origin")
+		repo, rel, why := approvalAuthority(path)
+		if why != "" {
+			return fail(why)
 		}
 		// Under a version-2 binding the approval repository is binding.Repo,
 		// and an origin that names another repository refuses here, before
@@ -1090,4 +1066,32 @@ func transitionLayout(table string) string {
 		}
 	}
 	return ""
+}
+
+func adoptRulings(c *ghClient, logins map[string]string, d adoptDefinition, a adoptRecord, recordAt, controlAt time.Time) (time.Time, error) {
+	prev := recordAt
+	for i, want := range d.payloads(a) {
+		var created time.Time
+		out := resolveRulingOn(c, adoptRepo, decisionRecordStamp{ID: "acceptance-adoption", Ruling: a.approvals[i]}, logins, rulingIssueBinding{
+			what: "coordinator adoption", rules: func(iss rulingIssue, _ rulingLink) bool {
+				body := strings.ReplaceAll(iss.Body, "\r\n", "\n")
+				return strings.Count(body, "<!-- acceptance-adoption:") == 1 && slices.Contains(strings.Split(body, "\n"), "<!-- acceptance-adoption: "+adoptPath+" -->")
+			},
+			subject: func(body, at, _ string) (rulingReason, string) {
+				created, _ = time.Parse(time.RFC3339, at)
+				if strings.TrimSuffix(strings.ReplaceAll(body, "\r\n", "\n"), "\n") != want {
+					return rulingRecordNotNamed, "adoption payload mismatch"
+				}
+				return rulingOK, ""
+			},
+		})
+		if !out.Present || out.Reason != rulingOK {
+			return time.Time{}, fmt.Errorf("adoption approval %d: %s", i+1, out.Detail)
+		}
+		if !created.After(prev) || (i == 2 && (!controlAt.After(prev) || !created.After(controlAt))) {
+			return time.Time{}, fmt.Errorf("adoption approval %d out of order", i+1)
+		}
+		prev = created
+	}
+	return prev, nil
 }

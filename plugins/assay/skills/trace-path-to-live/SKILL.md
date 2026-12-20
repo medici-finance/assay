@@ -64,7 +64,9 @@ transitive `depends:` closure, with live status, comes from the root that owns t
 
 ## 4. Stitch the graph across roots
 
-- **Verdicts and holds.** Run `statusgen --root <dir> --eligibility --json` in **every** root. It
+- **Verdicts and holds.** Run `statusgen --root <dir> --eligibility --json` in **every** root.
+  For declared handoffs use `--eligibility --consumer-receipts --forge --json` with the
+  authorized desk role. Preserve offline unknowns when that read is unavailable. The output
   gives each brief a verdict (`eligible` / `held` / `eligible-with-notice`) and its typed edges.
   `holds` cover `depends:` and `gates:`, with cross-repo `gates:` resolved through
   `docs/streams/graph-repos.yaml`. An unsatisfied `feathers:` edge is never a hold: it comes

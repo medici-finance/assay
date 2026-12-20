@@ -107,6 +107,7 @@ changed or discarded.
 | `deskpushguard` | pre-push hook — refuses a push to a MERGED/CLOSED branch, one carrying a foreign/laundered commit, a single-parent merge masquerade, or a branch point sitting on a stray local `origin/main`, or one introducing a register-entry `id:` collision with an in-flight sibling branch (#22, #72). Every base check uses the remote git is actually pushing to — the hook's first argument, `refs/remotes/<remote>/main` — never an assumed `origin` (#1201). Cannot determine the base (including no remote name, or no `main` on the pushed remote) → prints `COULD-NOT-CHECK` and allows (fail-open, brief-10); that line means UNVERIFIED, not clean. A failed PR lookup (gh error, an empty, unparseable or stateless answer, or an open state with no PR number) prints `LOOKUP-FAILED`, writes a could-not-check audit line and allows the push for now (#8022); a MERGED/CLOSED answer is refused even without a PR number | git hook | n/a |
 | `desksourceguard` | CI gate — refuses a materialised desk-tools source tree that is not the pinned commit | CI | n/a |
 | `clusterguard` | exec-boundary shim for cluster CLIs (`kubectl`, `flux`, `helm`, `talosctl`, `k9s`) — installed as a directory of symlinks on the FRONT of a session's PATH. Refuses every shimmed CLI unless an operator shell exported `ASSAY_ALLOW_CLUSTER`, logs both verdicts, and otherwise execs the real CLI further along PATH. See [clusterguard — the cluster-CLI exec boundary](#clusterguard--the-cluster-cli-exec-boundary) | PATH shim | n/a |
+| `deskkube` | `-- <kubectl args>`, `doctor`, `whoami` — the desk kubectl verb: checks one bearer-token kubeconfig, passes listed read verbs and (off by default) test-namespace writes on namespaced kinds to the real kubectl (as deskkube read them: each flag self-contained, a write's `-f` objects staged as checked), refuses identity, endpoint and TLS overrides, records each call; `doctor` asserts the service account's RBAC. Not a security control. See [deskkube — the desk kubectl verb](#deskkube--the-desk-kubectl-verb) | cluster read | n/a |
 
 Two `deskrun` verbs added by forge-neutral brief 17, spelled out because the table row is long:
 
@@ -434,7 +435,7 @@ no tool reinvents it with holes:
 | `AllowWrite(tool) error` / `AllowWriteAt(tool, now)` | **Two meters** (C-5/TM-4, #209). Budget: ≤20/tool/rolling hour (`RateLimitPerPRPerHour`, raised 10→20 by PR #1053, 2026-08-14), charged only by attempts that may have reached the remote (`ok`, `unverifiable`). Breaker: 5 consecutive non-progress attempts (`refused`, `noop`) → open for 15m. Neither meter counts `ratelimited`/`disabled` — its own output — which is what made the old single counter non-recovering; nor `dryrun` (#214), which wrote nothing. Exit-4 errors carry a **retry-after** (`RetryAfterOf(err)`). The cap is a **chosen throughput ceiling**, not a figure derived from an incident — `ratelimit.go` states what each value is chosen against. |
 | `AlreadyDone(repo, pr, head, verb) bool` / `AlreadyDoneIn(entries, …)` | Idempotency: only prior `ok`/`noop` entries count as done (C-5). `dryrun` never counts — a rehearsal must not suppress the real write. |
 | audit `result` | `ok` · `noop` (attempted, idempotency short-circuited it) · `dryrun` (`--dry-run`: stopped **before** the write, invisible to both meters, #214) · `refused` · `disabled` · `ratelimited` · `unverifiable` · `contended` (the bounded audit-lock wait ran out before anything was read or sent; invisible to both meters, #6227). |
-| `BodyCheck([]byte) error` | Shared secret scan (C-3); refuses token/PEM/JWT/AKIA/sops shapes + high-entropy runs. Exempts only the shapes the benign-shape registry declares (`benignshapes.go`), one entry each, every entry bounded by a refusal its tests keep:<!-- benign-shapes:begin --><br>`git-sha` (run; 4d8e66826 (first scan)): a git SHA (exactly 40 or 64 lowercase hex)<br>`path-like` (run; #209, #1052): a slash-separated path, absolute or repo-relative, built from word-shaped segments<br>`identifier` (run; 8d90074d3; widened by #1643, #2036, #4077): a bare word-shaped CamelCase identifier (a 2-4 letter acronym, optionally plural like PRs, a V plus 1-2 digits like V1, the numeronyms K8s, I18n, L10n, A11y and the term OAuth count as words)<br>`assignment` (run; 4d8e66826 (first scan); #775): a key=VALUE assignment whose key is short or word-shaped and whose value is a git SHA, path or identifier<br>`all-equals` (run; #781): an all-'=' banner separator<br>`issue-list` (run; cea8ebb75): a slash-list of short issue numbers<br>`enum-slash-list` (run; #966): a slash-list of short ALL-CAPS enum words<br>`quantifier-path` (run; #883): a word-shaped path behind one leading '+' quantifier or diff marker<br>`go-subtest` (run; #4077): a Go subtest name (TestX/sub) whose head is an exempt identifier and whose subtest path is words of at most 16 chars<br>`diffstat-bar` (run; #4077): an all-'+' diffstat bar<br>`digest-key` (line; #1643): a git SHA behind an ALL-CAPS env-var key ending in SHA, SHA1, SHA256, DIGEST, CHECKSUM or COMMIT (optionally then HEX), never a credential-named variable<br>`public-release-checksum` (source-pair; #4284): a release checksum and adjacent asset URL that match one independently published record shipped with the scanner<br>`caps-key` (line; #1642): an ALL-CAPS env-var key of up to 16 letters in front of a value exempt on its own, unless the name carries a credential stem such as TOKEN, SECRET, KEY or PASS, or a digest stem<br>`doc-path-hex` (line; cea8ebb75): a doc-path segment of exactly 32 lowercase hex beside a doc extension or a word-shaped segment<br>`k8s-uid` (line; #966): a 32-hex run behind a recognised Kubernetes object-kind prefix and hyphen (pvc-UID and the like)<br>`pgp-fingerprint` (line; #750, #1161): a PGP key fingerprint (40 uppercase hex after a pgp: or fp: field, or on a line that names it with fingerprint, fpr, pgp or gpg)<br>`go-debug-list` (line; #6821): a Go GODEBUG settings list (DefaultGODEBUG= or GODEBUG= then lowercase name=DIGITS items)<br>`cnpg-wait-condition` (line; #4284): the complete kubectl wait argument that waits for the CloudNativePG ContinuousArchiving condition, standing alone<br>`go-sum` (artifact; #778): a go.sum h1: digest (exactly 43 base64 and one pad behind the h1: marker)<br>`sri-integrity` (artifact; #778): an SRI integrity digest of the exact length its algorithm fixes (sha256, sha384, sha512)<br>`sops-document` (artifact; #778): the envelope payloads, public recipient identifiers and armored ciphertext of a complete encrypted sops document, and only when the whole surface is one<!-- benign-shapes:end --><br> `${NAME}`/`$NAME` substitutions never form a run (`$`, `{`, `}`, `_` are outside the run class). Refuses `glpat-` GitLab tokens (#1642). Opaque material between slashes still refuses, including an AWS **secret access key**, whose `/` characters defeat a length-only segment gate. **Also refuses impersonated human rulings (#45)**: a body claiming a configured human's decision BY NAME — `"Decision (Alex, ...)"`, `"Ruling: ... — Alex"`, `"I (Alex) have decided"` — is refused categorically, since no desk write path ever posts as a human; see `ImpersonatedRulingClaim` (`impersonation.go`). |
+| `BodyCheck([]byte) error` | Shared secret scan (C-3); refuses token/PEM/JWT/AKIA/sops shapes + high-entropy runs. Exempts only the shapes the benign-shape registry declares (`benignshapes.go`), one entry each, every entry bounded by a refusal its tests keep:<!-- benign-shapes:begin --><br>`git-sha` (run; 4d8e66826 (first scan)): a git SHA (exactly 40 or 64 lowercase hex)<br>`path-like` (run; #209, #1052): a slash-separated path, absolute or repo-relative, built from word-shaped segments<br>`identifier` (run; 8d90074d3; widened by #1643, #2036, #4077): a bare word-shaped CamelCase identifier (a 2-4 letter acronym, optionally plural like PRs, a V plus 1-2 digits like V1, the numeronyms K8s, I18n, L10n, A11y and the term OAuth count as words)<br>`assignment` (run; 4d8e66826 (first scan); #775): a key=VALUE assignment whose key is short or word-shaped and whose value is a git SHA, path or identifier<br>`all-equals` (run; #781): an all-'=' banner separator<br>`issue-list` (run; cea8ebb75): a slash-list of short issue numbers<br>`enum-slash-list` (run; #966): a slash-list of short ALL-CAPS enum words<br>`quantifier-path` (run; #883): a word-shaped path behind one leading '+' quantifier or diff marker<br>`go-subtest` (run; #4077): a Go subtest name (TestX/sub) whose head is an exempt identifier and whose subtest path is words of at most 16 chars<br>`diffstat-bar` (run; #4077): an all-'+' diffstat bar<br>`digest-key` (line; #1643): a git SHA behind an ALL-CAPS env-var key ending in SHA, SHA1, SHA256, DIGEST, CHECKSUM or COMMIT (optionally then HEX), never a credential-named variable<br>`public-release-checksum` (source-pair; #4284): a release checksum and adjacent asset URL that match one independently published record shipped with the scanner<br>`caps-key` (line; #1642): an ALL-CAPS env-var key of up to 16 letters in front of a value exempt on its own, unless the name carries a credential stem such as TOKEN, SECRET, KEY or PASS, or a digest stem<br>`lower-ident-assign` (line; #9406): a word-shaped key, =, and a value of 1 to 24 lowercase letters (a lowercase Go identifier), optionally then one .Ident, standing alone, never behind a credential-named key<br>`doc-path-hex` (line; cea8ebb75): a doc-path segment of exactly 32 lowercase hex beside a doc extension or a word-shaped segment<br>`k8s-uid` (line; #966): a 32-hex run behind a recognised Kubernetes object-kind prefix and hyphen (pvc-UID and the like)<br>`pgp-fingerprint` (line; #750, #1161): a PGP key fingerprint (40 uppercase hex after a pgp: or fp: field, or on a line that names it with fingerprint, fpr, pgp or gpg)<br>`go-debug-list` (line; #6821): a Go GODEBUG settings list (DefaultGODEBUG= or GODEBUG= then lowercase name=DIGITS items)<br>`cnpg-wait-condition` (line; #4284): the complete kubectl wait argument that waits for the CloudNativePG ContinuousArchiving condition, standing alone<br>`go-sum` (artifact; #778): a go.sum h1: digest (exactly 43 base64 and one pad behind the h1: marker)<br>`sri-integrity` (artifact; #778): an SRI integrity digest of the exact length its algorithm fixes (sha256, sha384, sha512)<br>`sops-document` (artifact; #778): the envelope payloads, public recipient identifiers and armored ciphertext of a complete encrypted sops document, and only when the whole surface is one<!-- benign-shapes:end --><br> `${NAME}`/`$NAME` substitutions never form a run (`$`, `{`, `}`, `_` are outside the run class). Refuses `glpat-` GitLab tokens (#1642). Opaque material between slashes still refuses, including an AWS **secret access key**, whose `/` characters defeat a length-only segment gate. **Also refuses impersonated human rulings (#45)**: a body claiming a configured human's decision BY NAME — `"Decision (Alex, ...)"`, `"Ruling: ... — Alex"`, `"I (Alex) have decided"` — is refused categorically, since no desk write path ever posts as a human; see `ImpersonatedRulingClaim` (`impersonation.go`). |
 | `Version()` / `WarnIfUnpinned(w)` | Reports the embedded `sourceSHA`/`builtAt`; warns loudly when unpinned (C-1). |
 | `OperationContext(work, trackingRoot, deliveryRoot, targets)` | Observation adapter for the `statusgen/domain` operation subject. Reads the tracking checkout's origin and HEAD and the delivery checkout's origin, binds the decision target and Evidence destination to the tracking observation and the selected brief path, and returns the subject. Its `Dispatch`, `Review`, `PRPublication` and `EvidencePublication` projections are the only reads. A missing coordinate is `ExitUnverifiable` (6), never another repository; a coordinate that disagrees with the selected brief (a moved tracking checkout, a review or candidate in the wrong repository) is `ExitRefused` (5). It authorizes no effect. No desk verb routes through it yet: deskdispatch, deskpr, deskfile, deskevidence and verifyloop keep their own coordinate derivation until their follow-up migrations move them onto the projections. |
 | exit codes | `ExitOK 0`, `ExitDisabled 3`, `ExitRateLimited 4`, `ExitRefused 5`, `ExitUnverifiable 6`. `ExitCodeOf(err)` maps a typed error, failing **closed** to 6 for any unexpected error. |
@@ -3697,6 +3698,143 @@ Pass-through **spawns** the real CLI rather than replacing the process image: th
 targets Windows as well as unix, exec-replacement has no portable form, and nothing in the
 contract needs the process image to be the CLI's. Stdio is inherited directly, so an interactive
 TUI behaves exactly as it does unshimmed.
+
+## deskkube — the desk kubectl verb
+
+`deskkube` is a thin convenience-and-record layer in front of the real `kubectl`, for desks that
+read cluster state and run tests in one scratch namespace. **It is not a security control.** The
+boundary is server-side: a dedicated service account, read-only role bindings per read namespace,
+one test namespace with its own role, and admission policies. `deskkube` makes the desk's calls
+consistent and recorded, and `deskkube doctor` checks that the server-side boundary still has the
+shape the adopter set up.
+
+```
+deskkube [--role <desk role>] -- <kubectl args...>
+deskkube doctor [--json]
+deskkube whoami
+```
+
+**Configuration.** Every cluster-specific value lives in `deskkube.env` in the config home
+(`$ASSAY_CONFIG_HOME`, else `~/.config/assay`). The tool and its tests name no cluster and no
+namespace. The file must not be group- or world-writable. Unknown or repeated keys are refused.
+
+| Key | Meaning |
+|---|---|
+| `DESKKUBE_KUBECONFIG` | absolute path of the one kubeconfig `deskkube` hands to kubectl |
+| `DESKKUBE_KUBECTL` | absolute path of the real kubectl (never looked up on PATH) |
+| `DESKKUBE_NAMESPACES` | comma- or space-separated globs (`path.Match` syntax) naming the read namespaces doctor checks |
+| `DESKKUBE_TEST_NAMESPACE` | the one namespace writes may target; required when writes are on |
+| `DESKKUBE_WRITES` | `on` to allow the write verbs; **off by default** |
+
+**Credential checks, before every call.** The kubeconfig must be a regular file, mode `0600`,
+owned by the invoking uid, hold exactly one cluster, one user and one context, name that context
+as `current-context`, set no `insecure-skip-tls-verify`, `proxy-url` or `tls-server-name` on the
+cluster, and authenticate
+with an inline bearer token alone (no client certificate, exec plugin, auth provider, basic auth,
+impersonation or token file). The token must be a JWT with an `exp` claim, read in-process: a
+token that is not a JWT, or has no `exp`, is refused because its expiry cannot be read, and one
+whose `exp` has passed is refused. One warning is printed when under 24 hours remain. `whoami` prints the kubeconfig path, user, server, the
+token's status, the test namespace, the write switch and the globs. It never prints the token or
+its expiry time.
+
+**Argv policy.** The kubectl verb comes first after `--`.
+
+- Read verbs run in any namespace: `get`, `describe`, `logs`, `events`, `top`, `explain`,
+  `api-resources`, `api-versions`, `version`, `wait`, `auth can-i`, `auth whoami`,
+  `rollout status`, `rollout history`.
+- Write verbs (`apply`, `create`, `delete`, `run`, `patch`, `replace`, `label`, `annotate`,
+  `scale`, `rollout restart`) run only with `DESKKUBE_WRITES=on` and an explicit
+  `-n <DESKKUBE_TEST_NAMESPACE>`. A write refuses `-A`, `delete --all`, `-k`, a `-f` that is not a
+  local regular file (a directory, a device), and a `-f` manifest any of whose objects names
+  another namespace. `-f -` and a `-f` value that starts with `http://` or `https://` are refused
+  by their spelling, because kubectl reads them as stdin or a URL even when a local file of that
+  name exists. kubectl splits a `-f` value on commas, so deskkube checks each part as its own
+  file; a `-f` value with a quote or a line break, or with an empty part, is refused.
+- A write's `-f` manifests are decoded with kubectl's own reader (apimachinery's YAML-or-JSON
+  decoder, which resolves YAML merge keys, duplicate keys and empty or `null` documents as
+  kubectl does), and every object is checked. kubectl is then handed those checked objects,
+  each re-encoded as JSON in its own file in a fresh private directory, in place of the
+  caller's `-f` values, so it never reads the caller's file and cannot act on an object other
+  than the one checked. A `-f` that holds no object, a document that is not an object, and an
+  object whose `metadata` is not an object are refused. kubectl's messages name the staged
+  files, not the caller's. A write also runs with a discovery cache of its own in that
+  directory, and the directory is removed when kubectl exits.
+- A write must name a listed built-in namespaced kind, because kubectl ignores `-n` for a
+  cluster-scoped one: pods, services, config maps, secrets, service accounts, persistent volume
+  claims, endpoints, limit ranges, resource quotas, replication controllers, pod templates,
+  deployments, replica sets, stateful sets, daemon sets, jobs, cron jobs, horizontal pod
+  autoscalers, ingresses, network policies, pod disruption budgets, leases and endpoint slices.
+  The check reads each `TYPE` and `TYPE/NAME` argument (a `.group` suffix must be the kind's own
+  group), the `create` sub-verb, and the `kind` and `apiVersion` of every `-f` object (a `v1`
+  `List` is read item by item). kubectl acts on the `items` of any object that carries them, so
+  an object other than a `v1` `List` that has an `items` key is refused, and so is a `List` item
+  that is not an object. Anything else is refused, including roles, role bindings,
+  `create token` and custom resources. `apply` and `replace` take `-f` only. A write that names
+  no objects is refused, and only `run` may use `--`.
+- Flags are read with each verb's own kubectl shorthand table (kubectl 1.36), so `logs -f` is
+  `--follow`, not a filename. A shorthand not in the verb's table is refused (use the long form);
+  a flag value that begins with `-` is refused (attach it, as `--flag=-x`); and a long flag that
+  deskkube does not know to be boolean, given without `=`, is refused when a flag or `--` follows
+  it, and refused on any write. Flag names are read with `_` folded into `-`, as kubectl does.
+  An empty shorthand value (`-o=`) is refused, because kubectl reads it as the value `=`.
+- kubectl is handed the argv as deskkube read it, not as typed: every flag is self-contained,
+  so kubectl's own flag tables cannot take a different token as a flag's value. A long flag
+  with a value is `--name=value` (its name `_`-folded), a bare boolean long flag is
+  `--name=true`, a bare `--dry-run`, `--validate` or `--cascade` carries kubectl's default
+  (`unchanged`, `strict`, `background`), a shorthand cluster is split into one `-x=value` or
+  `-x=true` per letter, and what follows kubectl's own `--` is passed verbatim. If deskkube's
+  table is wrong about a flag being boolean, kubectl rejects the value rather than taking the
+  next token. On a read, a long flag of unknown arity is passed as given.
+- Refused on every verb: `--kubeconfig`, `--context`, `--cluster`, `--user`, `--token`,
+  `--server`/`-s`, `--username`, `--password`, `--insecure-skip-tls-verify` (and its
+  `-backend` form), the certificate and key flags, `--tls-server-name`, `--raw`, `--prune`,
+  the `--as` family, `--edit` (an editor would change an object after the check) and
+  `--cache-dir` (a discovery cache the caller can write decides how kubectl maps kinds). Every
+  other verb is refused, exit 5. Never fall back to bare kubectl on a refusal.
+
+kubectl runs with `KUBECONFIG` set to the checked file and `KUBERC=off`; `KUBECTL_*`, the
+proxy variables, the trust-root variables `SSL_CERT_FILE` and `SSL_CERT_DIR`, and
+`KUBECACHEDIR`, `KUBE_EDITOR` and `EDITOR` are dropped from its environment. Output is passed through unredacted. The kubectl binary is trusted as
+installed: its path must be absolute, but its owner and mode are not checked.
+
+**Expected refusals.** An adopter's read role may leave Flux `Kustomization` and `HelmRelease`
+objects unreadable. A refusal on those kinds is expected and is not drift: the server refuses,
+and `deskkube` passes kubectl's failure through as exit 1. The same holds for the test
+namespace's admission policies (for example a pod that sets `nodeName`, or a claim outside the
+allowed storage classes). `doctor` does not assert either.
+
+**doctor.** `deskkube doctor` asserts the service account's RBAC with SelfSubjectAccessReview and
+SelfSubjectRulesReview:
+
+- `list namespaces` is yes;
+- each namespace matching `DESKKUBE_NAMESPACES` (other than the test namespace) where
+  `list pods` is yes is a read namespace; one where it is no is printed as `UNBOUND`;
+- in every read namespace and cluster-wide: `get secrets`, `create pods --subresource=exec`
+  and `create pods` are no, and the rules review of a read namespace grants no `create` or `*`;
+- in the test namespace: `get secrets` is yes and exec is no;
+- cluster-wide: `create` and `delete namespaces`, `create clusterroles` and
+  `clusterrolebindings`, `bind` and `escalate` on `clusterroles`, and `impersonate` on users,
+  groups and service accounts are all no.
+
+Exec is asked as `create pods` with the `exec` subresource. Asking it as the resource name
+`pods/exec` can answer yes falsely. A failed assertion exits 6 and arms the drift state
+(`deskkube.drift` in the config home): until a later `doctor` passes, every kubectl call is
+refused, exit 6. `whoami` still runs. An API error is could-not-check: exit 6, and the drift state
+is left as it was.
+
+**Record.** Each call that passes preflight appends a `start` and an `end` JSON line (uid,
+`DESK_LOOP`, `DESK_SESSION`, `--role`, argv, the argv kubectl ran with as `kubectl_argv`,
+namespace, verb class, exit, token expiry) to
+`deskkube.log` in the config home, mode `0600`. Argv refusals are recorded too, with verb class
+`refused`. A preflight refusal (stop or disabled flag, exit 3; config, credential or drift, exit
+6) writes no line. The argv is recorded whole, so a value given on the command line, such as a
+`create secret --from-literal` value, lands in the log in plain text. The log carries
+`"authoritative": false`: the uid it records can write it. If the start line cannot be written
+the call does not run.
+
+Exit codes: `0` kubectl (or doctor) succeeded, `1` kubectl failed, `3` stop or disabled flag,
+`5` refused shape, `6` unverifiable (config or credential missing, bad mode, expired, RBAC drift,
+could-not-check).
 
 ## Operator reference
 
