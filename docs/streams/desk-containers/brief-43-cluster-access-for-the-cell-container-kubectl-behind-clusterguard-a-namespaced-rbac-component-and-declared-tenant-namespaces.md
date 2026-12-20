@@ -50,7 +50,7 @@ design-fit:
 # Brief 43 — Cluster access for the cell container: kubectl behind clusterguard, a namespaced RBAC component, and declared tenant namespaces
 
 ## Context
-files: containers/base/Dockerfile, containers/base/check.sh (new), containers/k8s/components/cell-cluster-access/kustomization.yaml (new), containers/k8s/components/cell-cluster-access/rbac.yaml (new), containers/k8s/components/cell-cluster-access/network.yaml (new), containers/k8s/components/cell-cluster-access/check.sh (new), containers/k8s/components/cell-cluster-access/check.mutate.sh (new), containers/k8s/components/cell-cluster-access/README.md (new), containers/cell/entrypoint.sh, containers/secrets.md, containers/README.md, tools/desk/cmd/clusterguard/main.go, tools/desk/internal/deskkit/rosterconfig.go
+files: containers/base/Dockerfile, containers/base/check.sh (new), containers/k8s/components/cell-cluster-access/kustomization.yaml (new), containers/k8s/components/cell-cluster-access/rbac.yaml (new), containers/k8s/components/cell-cluster-access/network.yaml (new), containers/k8s/components/cell-cluster-access/check.sh (new), containers/k8s/components/cell-cluster-access/check.mutate.sh (new), containers/k8s/components/cell-cluster-access/admission.yaml (new), containers/k8s/components/cell-cluster-access/admission.check.sh (new), containers/k8s/components/cell-cluster-access/README.md (new), containers/cell/entrypoint.sh, containers/secrets.md, containers/README.md, tools/desk/cmd/clusterguard/main.go, tools/desk/internal/deskkit/rosterconfig.go
 facts:
 - The base manifests run each desk as a StatefulSet under ServiceAccount `desk-compat` in namespace
   `assay-desks`, with `automountServiceAccountToken: false` on the account and the pods
@@ -136,6 +136,28 @@ The grant the Task builds is therefore:
 - A Job the cell starts in a declared namespace runs outside the verify namespace's admission
   policy (brief 44), as option C stated.
 
+**Narrowing to Decision 1 (ruling 2026-12-20: A).** The driver ruled A on the project's private
+tracker for narrowing the grant above. That ruling adds the two conditions below to the
+2026-12-05 ruling without rewording it. Both narrow the ruled grant and neither widens it.
+
+- **A Job's identity is pinned.** ServiceAccounts are namespaced, so a Job's pod in a declared
+  namespace cannot run as the cell's own ServiceAccount in the home namespace. The component
+  therefore creates, in each declared namespace, one ServiceAccount for the cell's Jobs. It holds
+  no Role or RoleBinding and sets `automountServiceAccountToken: false`; brief 44 does the same in
+  the verify namespace. A ValidatingAdmissionPolicy and binding in the component, scoped to the
+  declared namespaces and matching only requests made by the cell's ServiceAccount, admits a Job
+  only when its pod template names that Job ServiceAccount in `serviceAccountName` and sets
+  `automountServiceAccountToken: false`. Like brief 44's policy, it is cluster-scoped and applied
+  by the cluster operator, never by the cell. Jobs in declared namespaces still run outside brief
+  44's verify-namespace policy, as the ruling states.
+- **The effective limit in the verify namespace.** The grant holds no verb on `secrets` there.
+  But `create` on `jobs` together with `get` on `pods/log` means a Job that mounts a Secret
+  present in that namespace can write it to a log the cell can read. The effective reach is
+  therefore every Secret in the verify namespace that brief 44's admission policy lets a Job
+  mount. That policy limits it to the run's own source Secret, mounted only by the stage Job's
+  `source` container. Until brief 44's policy is applied, the reach is every Secret in the verify
+  namespace. The verify namespace is therefore to hold no other Secret.
+
 ### Decision 2
 
 **What is decided:** whether the cell's desk windows may carry clusterguard's opt-in, which its
@@ -192,7 +214,9 @@ the component is not applied to. The driver can drop this condition by declining
    Human decision, parameterised by the cell name, the cell's home namespace, the verify
    namespace and the declared namespace list, with an `example/` overlay whose home namespace
    differs from both. The base's `desk-compat` account and every existing desk
-   keep `automountServiceAccountToken: false`.
+   keep `automountServiceAccountToken: false`. Per the narrowing to Decision 1, the
+   component also carries, in `admission.yaml` (planned), the Job ServiceAccount for each declared
+   namespace and the admission policy that pins it.
 3. **The cell's declaration.** The cell container reads its declared namespaces from one
    variable (`CELL_NAMESPACES`, comma-separated). The entrypoint refuses a declared namespace the
    rendered RoleBindings do not cover, and refuses to start when its own namespace is the verify
@@ -213,7 +237,10 @@ the component is not applied to. The driver can drop this condition by declining
    verify namespace nor declared, or any RoleBinding in the home namespace; a home namespace
    equal to the verify namespace or a declared one; any write verb outside `jobs`; an
    automounted ServiceAccount credential. `check.mutate.sh` adds each forbidden shape in turn and proves
-   `check.sh` fails on it.
+   `check.sh` fails on it. `admission.check.sh` (planned) evaluates the declared-namespace
+   admission policy against Job templates from the cell. It fails when a template naming another
+   ServiceAccount, or one without `automountServiceAccountToken: false`, would be admitted, or
+   when one naming the cell's Job ServiceAccount with the token off would be refused.
 5. **Docs.** Add the projected credential to `containers/secrets.md`, and document the
    component and the opt-in levels in its README and `containers/README.md`.
 
@@ -221,6 +248,9 @@ the component is not applied to. The driver can drop this condition by declining
 
 All tests below are implementation deliverables (planned). The brief declares
 `sensitive-data: yes`; rows 1 to 4 must fail on the implementation's base.
+
+**Amendment, awaiting the driver's acceptance:** row 9 implements the narrowing to Decision 1.
+The narrowing is ruled; the row itself is not yet accepted. It must also fail on the implementation's base.
 
 | # | Class | Env | Command | Expect |
 |---|---|---|---|---|
@@ -232,6 +262,7 @@ All tests below are implementation deliverables (planned). The brief declares
 | 6 | check +flow | host | `docker run --rm -e ASSAY_ALLOW_CLUSTER=1 --entrypoint kubectl desk-base:verify version --client` | exit 0; prints the pinned client version. |
 | 7 | gate:human | host | Driver applies the example overlay to a scratch cluster and lists the cell ServiceAccount's permissions in its home namespace, the verify namespace and one declared namespace | The lists match the ruling under Human decision: nothing in the home namespace; no `secrets` in the verify namespace; `secrets` only as `get` in the declared one. |
 | 8 | check | tree | `statusgen --consumers --brief desk-containers/43 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
+| 9 | check | tree | `sh containers/k8s/components/cell-cluster-access/admission.check.sh` | exit 0. In a declared namespace, a Job from the cell that names its Job ServiceAccount with `automountServiceAccountToken: false` is admitted. One that names any other ServiceAccount, or leaves the token automounted, is refused. |
 
 ### Pre-mortem map
 
@@ -242,6 +273,7 @@ All tests below are implementation deliverables (planned). The brief declares
 | A cluster-wide grant slips in | rows 2, 3 |
 | kubectl runs without the opt-in | row 5 |
 | Declaration and bindings drift | row 4 |
+| A Job in a declared namespace runs under another ServiceAccount | row 9 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

@@ -47,7 +47,7 @@ design-fit:
 # Brief 44 — Verify Jobs from inside the cell: a public cluster launcher for the witness Job
 
 ## Context
-files: containers/cell/verify-job.sh (new), containers/cell/verify-job.test.sh (new), containers/cell/verify-job.mutate.sh (new), containers/k8s/components/verify-jobs/kustomization.yaml (new), containers/k8s/components/verify-jobs/stage-job.yaml (new), containers/k8s/components/verify-jobs/witness-job.yaml (new), containers/k8s/components/verify-admission/kustomization.yaml (new), containers/k8s/components/verify-admission/policy.yaml (new), containers/k8s/components/verify-admission/check.sh (new), containers/k8s/components/verify-jobs/rbac.yaml (new), containers/k8s/components/verify-jobs/check.sh (new), containers/k8s/components/verify-jobs/check.mutate.sh (new), containers/cell/entrypoint.sh, docs/release-images.md, containers/README.md
+files: containers/cell/verify-job.sh (new), containers/cell/verify-job.test.sh (new), containers/cell/verify-job.mutate.sh (new), containers/k8s/components/verify-jobs/kustomization.yaml (new), containers/k8s/components/verify-jobs/stage-job.yaml (new), containers/k8s/components/verify-jobs/witness-job.yaml (new), containers/k8s/components/verify-admission/kustomization.yaml (new), containers/k8s/components/verify-admission/policy.yaml (new), containers/k8s/components/verify-admission/check.sh (new), containers/k8s/components/verify-admission/check.mutate.sh (new), containers/k8s/components/verify-jobs/serviceaccount.yaml (new), containers/k8s/components/verify-jobs/rbac.yaml (new), containers/k8s/components/verify-jobs/check.sh (new), containers/k8s/components/verify-jobs/check.mutate.sh (new), containers/cell/entrypoint.sh, docs/release-images.md, containers/README.md
 facts:
 - The verify-runner image ships three fixed entrypoints in a `root:root` `/usr/local/bin`:
   `stage-source.sh` (the stage Job's init container, the only container that mounts the source
@@ -115,6 +115,27 @@ own checker covers the new Role (Task 6).
    three entrypoints, it sets no `envFrom`, and only the stage Job's `source` container mounts a
    Secret. It is cluster-scoped and applied by the cluster operator, never by the cell.
    `check.sh` renders it and the Job templates, and fails when a template would be refused.
+
+   **Narrowing (ruling 2026-12-20: A, on the project's private tracker, alongside brief 43's
+   narrowing to Decision 1).** The policy also admits a Job only when:
+   - its pod template's `serviceAccountName` is the verify Job ServiceAccount, which
+     `containers/k8s/components/verify-jobs/` creates in the verify namespace with no Role or
+     RoleBinding, and the pod sets `automountServiceAccountToken: false`;
+   - the image, command and Secret-mount checks above hold for every entry in `initContainers`
+     as well as in `containers`;
+   - no container takes an env value from a Secret (`valueFrom.secretKeyRef`);
+   - every volume is of a type on the policy's own allowlist. The allowlist names no `projected`
+     and no `csi` volume, and the only `secret` volume it admits is the run's source Secret, in
+     the stage Job only.
+
+   The component adds a second policy, on Secrets created in the verify namespace. It admits one
+   only when its type is `Opaque`, its name carries the run prefix the launcher uses, and it
+   carries no `kubernetes.io/service-account.name` annotation, so the cell cannot create a
+   ServiceAccount-token Secret. The Job templates in Task 1 name the verify Job ServiceAccount
+   and set `automountServiceAccountToken: false`.
+   `containers/k8s/components/verify-admission/check.mutate.sh` (planned) takes one shape name
+   and mutates a Job template, or a Secret, that way. It exits 0
+   only when the policy refuses the result.
 3. **The launcher.** `containers/cell/verify-job.sh <stream>/<NN> --repo <owner/repo> --sha
    <40hex>`: refuses unless the verify namespace is set and `ASSAY_ALLOW_CLUSTER=mutate`; opens
    the bracket; creates the source credential per the Human decision; creates the stage Job,
@@ -144,6 +165,9 @@ own checker covers the new Role (Task 6).
 All tests below are implementation deliverables (planned). The brief declares
 `sensitive-data: yes`; rows 1 to 3 must fail on the implementation's base.
 
+**Amendment, awaiting the driver's acceptance:** rows 8 to 15 implement the narrowing in Task 2.
+The narrowing is ruled; the rows themselves are not yet accepted. Each must also fail on the implementation's base.
+
 | # | Class | Env | Command | Expect |
 |---|---|---|---|---|
 | 1 | check +flow | tree | `sh containers/cell/verify-job.test.sh` | exit 0; covers each case in Task 5. |
@@ -153,6 +177,14 @@ All tests below are implementation deliverables (planned). The brief declares
 | 5 | check | tree | `sh containers/k8s/components/verify-jobs/check.sh && sh containers/k8s/components/verify-jobs/check.mutate.sh` | both exit 0. The listed `secrets` rules are exactly `create` and `delete` in the verify namespace (this brief) and `get` in each declared namespace (brief 43), with no `list` or `watch` anywhere; every mutation in Task 6 makes `check.sh` fail. |
 | 6 | gate:human | host | Driver runs one brief's Verify table through the launcher from a cell container on a scratch cluster | The bracket closes with a passing witness; no Job, pod or Secret from the run remains; the source credential never appears in any log. |
 | 7 | check | tree | `statusgen --consumers --brief desk-containers/44 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
+| 8 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh image` | exit 0; a Job template whose image is not the pinned verify-runner digest is refused. |
+| 9 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh service-account-name` | exit 0; a Job template naming any ServiceAccount other than the verify Job ServiceAccount is refused. |
+| 10 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh automount-token` | exit 0; a Job template that leaves `automountServiceAccountToken` unset or true is refused. |
+| 11 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh init-container` | exit 0; a Job template with an init container whose image or command is outside the policy, or which mounts a Secret, is refused. |
+| 12 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh secret-env` | exit 0; a Job template with a `valueFrom.secretKeyRef` env entry in any container is refused. |
+| 13 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh projected-volume` | exit 0; a Job template with a `projected` volume is refused. |
+| 14 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh csi-volume` | exit 0; a Job template with a `csi` volume is refused. |
+| 15 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh service-account-token-secret` | exit 0; a Secret of type `kubernetes.io/service-account-token`, or one carrying the `kubernetes.io/service-account.name` annotation, is refused in the verify namespace. |
 
 ### Pre-mortem map
 
@@ -162,6 +194,7 @@ All tests below are implementation deliverables (planned). The brief declares
 | The witness is read from the wrong pod | rows 1, 2 |
 | The source credential outlives the run or leaks | rows 1, 2, 6 |
 | The cell gains a Secret read in the verify namespace, or one wider than brief 43's `get` in declared namespaces | row 5 |
+| A Job runs under another ServiceAccount or with a token mounted, reaches a Secret through env, a volume or an init container, or the cell creates a ServiceAccount-token Secret | rows 8 to 15 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
