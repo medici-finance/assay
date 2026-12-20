@@ -1,0 +1,11 @@
+	// 4. Suspend or Resume the Actor
+	// Tasks are suspended by default upon creation until explicitly resumed to "Running".
+	if task.Status.Phase == "Suspended" || task.Status.Phase == "" {
+		slog.Info("suspending actor on Substrate", "actor", actorName)
+		if err := r.client.SuspendActor(ctx, atespace, actorName); err != nil {
+			return task, fmt.Errorf("suspending actor: %w", err)
+		}
+		task.Status.WorkerIp = ""
+		task.Status.Phase = "Suspended"
+		r.setCondition(task, condReady, "False", "TaskSuspended", "Task is suspended", now)
+		slog.Info("task successfully suspended", "name", task.Metadata.Name, "actor", actorName)

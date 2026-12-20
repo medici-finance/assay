@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{if .SignedIn}}Opening your inbox{{else}}Sign in with GitHub{{end}} · Assay Inbox</title>
+<style>
+:root{color-scheme:light dark;--paper:#fbfaf7;--ink:#191a1c;--muted:#525760;--line:#d6d5ce;--blue:#193fb5}
+@media(prefers-color-scheme:dark){:root{--paper:#16161a;--ink:#f7f6f2;--muted:#bdbec7;--line:#42424b;--blue:#3459d3}}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.52 -apple-system,BlinkMacSystemFont,sans-serif}
+header{display:flex;align-items:center;gap:10px;background:#121316;color:white;padding:0 6%;min-height:68px;font:600 26px Charter,Georgia,serif}
+svg{width:36px;height:36px}span{border-left:1px solid #555;padding-left:14px;margin-left:4px;font:12px ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
+main{width:min(580px,88%);margin:clamp(3rem,11vh,8rem) auto}
+h1{font:normal clamp(34px,5vw,49px)/1.1 Charter,Georgia,serif;letter-spacing:-.04em;margin:0 0 18px}
+p{color:var(--muted);margin:0 0 24px}
+a{display:inline-block;padding:13px 20px;border-radius:6px;background:var(--blue);color:white;font-size:16px;font-weight:600;text-decoration:none}
+a:hover{background:#102f91}a:focus-visible{outline:3px solid #658cfc;outline-offset:4px}
+footer{margin-top:32px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:15px}
+</style></head>
+<body><header><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" aria-hidden="true">
+  <title>Assay mark</title>
+  <path d="M256 56 L420 138 V286 C420 384 352 442 256 470 C160 442 92 384 92 286 V138 Z"
+        fill="#D4A843" fill-opacity="0.10"
+        stroke="#D4A843" stroke-width="22" stroke-linejoin="round"/>
+  <path d="M176 258 L232 310 L340 194"
+        fill="none" stroke="#D4A843" stroke-width="40"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg> Assay <span>Inbox</span></header>
+<main>
+{{if .SignedIn}}
+<h1>Opening your inbox…</h1>
+<p>GitHub confirmed your sign-in. If the inbox doesn’t open automatically, continue below.</p>
+<a id="next" href="{{.Next}}">Continue to inbox</a>
+<script>location.replace(document.getElementById("next").href)</script>
+{{else}}
+<h1>Sign in to see your decisions</h1>
+<p>This browser needs a GitHub session to show private issues. Sign in with the account you use to answer decisions.</p>
+<a href="{{.Next}}">Sign in with GitHub ↗</a>
+<footer>GitHub asks for <code>repo</code> access so you can answer private issues. This permission also allows changes to code in repositories you can access. Signing in alone won’t post a reply or close an issue.</footer>
+{{end}}
+</main></body></html>
