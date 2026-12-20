@@ -9,8 +9,8 @@ const (
 	Runner       = "runnable-offline"
 	Continuation = "continuation"
 	Human        = "human-action"
-	// Evidence is a human-gated brief whose PASS the close gate's witness
-	// predicate refuses: Evidence-only verifier work (a fail-first run) before
+	// Evidence is a gate:human or irreversible brief whose PASS the close
+	// gate's witness predicate refuses: Evidence-only verifier work (a fail-first run) before
 	// the driver's sign-off. It never carries flip authority. An older consumer
 	// that does not know it reads the row as unclassified, a coverage gap.
 	// The canonical base only demotes (DR-desk-tools-45): verifyloop never

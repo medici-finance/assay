@@ -208,6 +208,10 @@ type awaitBrief struct {
 	RiskYes      bool   // any risk axis == yes (queueFor's risk fact)
 	Reviewed     string // the README Reviewed cell; "" or "—" = empty
 	BlockedBy    string // "env" or ""
+	// InRepair and VerifyLane are the brief's `in-repair:` and `verify-lane:`
+	// frontmatter values, read against verifyqueue's shared value sets.
+	InRepair   string
+	VerifyLane string
 	// HoldSettled is the shared human-gate hold decision (humanGateHoldDecision)
 	// for an implemented gate:human brief with a PASS: every held row is
 	// settled by separately admitted witnesses. awaitInputs sets it; the card
@@ -324,6 +328,8 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 		return bucketCouldNotCheck, ownerVerifyDesk, couldNotCheckLabel + unordered
 	}
 
+	unrun := unrunAwaitRows(rows.Rows, ev.Text)
+
 	// 1. Human gate: the gate is human (or the change is irreversible) AND the
 	// Evidence's live verdict is PASS, whatever the emphasis of the line. A
 	// verified gate:human brief always has its sign-off card raised
@@ -337,8 +343,10 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 		// (closeWitnessGaps, the close lint's own predicate): the next act is
 		// the fail-first run, not a sign-off the gate refuses (#9453) — when
 		// nothing is recorded, or the recorded hold is one the witness run
-		// comes before (witnessRunPrecedes).
-		if b.Status == "implemented" && verdict == verdictPass && len(b.CloseGaps) > 0 && witnessRunPrecedes(blocker) {
+		// comes before (witnessRunPrecedes), and no dispatch exclusion keeps an
+		// offline run from producing the witnesses (witnessDispatchExcluded).
+		if b.Status == "implemented" && verdict == verdictPass && len(b.CloseGaps) > 0 && witnessRunPrecedes(blocker) &&
+			!witnessDispatchExcluded(b, unrun, blocker) {
 			return bucketDeskActionable, ownerVerifyDesk, closeWitnessAct(b)
 		}
 		if blocker != nil {
@@ -369,25 +377,10 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 		return bucketRunnerPending, ownerCIAutoFlip, nextActAutoFlip
 	}
 
-	unrun := unrunAwaitRows(rows.Rows, ev.Text)
-
 	// 4. Environment-blocked: a row no offline verifier can run, or a recorded
 	// environment blocker.
-	for _, u := range unrun {
-		switch {
-		case u.cells.class() == classCheckCluster || u.clusterParked:
-			return bucketEnvBlocked, ownerOperator, codeSpanContent(u.cells.Command)
-		case billedProbeRowRe.MatchString(u.cells.Command + " " + u.cells.Expect + " " + u.cells.Class):
-			return bucketEnvBlocked, ownerOperator, codeSpanContent(u.cells.Command)
-		case u.cncExact:
-			return bucketEnvBlocked, ownerOperator, codeSpanContent(u.cells.Command)
-		}
-	}
-	if kind == "environment" {
-		return bucketEnvBlocked, ownerOperator, envBlockerAct(blocker.BlockerRef)
-	}
-	if b.BlockedBy == "env" {
-		return bucketEnvBlocked, ownerOperator, nextActNoEnvCmd
+	if act, blocked := envBlockedAct(b, unrun, blocker); blocked {
+		return bucketEnvBlocked, ownerOperator, act
 	}
 
 	// 5. Runner-pending: a gate:model brief with at least one unrun row, every
@@ -538,9 +531,45 @@ func heldSignOffAct(blocker *awaitOutcome) string {
 	return fmt.Sprintf("%s%s (%s), cite %s", nextActHeldPrefix, outcome, kind, ref)
 }
 
-// closeWitnessAct is row 0's act: the one fail-first verifyrun that gives the
-// close gate the witnesses it refuses the closure without, with the rows named.
-// It leads with nextActCloseWitnessPrefix, which queueClassOf keys on.
+// envBlockedAct is row 4's test: a brief no offline verifier can move — an
+// unrun check:cluster row or one parked on a cluster marker, an unrun row
+// naming a billed probe, an unrun row whose Evidence records could-not-check
+// with the exact command, a recorded environment hold, or frontmatter
+// blocked-by: env. It returns row 4's next act. Row 0 asks the same test
+// through witnessDispatchExcluded, so the two cannot drift.
+func envBlockedAct(b awaitBrief, unrun []unrunAwaitRow, blocker *awaitOutcome) (string, bool) {
+	for _, u := range unrun {
+		switch {
+		case u.cells.class() == classCheckCluster || u.clusterParked:
+			return codeSpanContent(u.cells.Command), true
+		case billedProbeRowRe.MatchString(u.cells.Command + " " + u.cells.Expect + " " + u.cells.Class):
+			return codeSpanContent(u.cells.Command), true
+		case u.cncExact:
+			return codeSpanContent(u.cells.Command), true
+		}
+	}
+	if blocker != nil && strings.ToLower(strings.TrimSpace(blocker.BlockerKind)) == "environment" {
+		return envBlockerAct(blocker.BlockerRef), true
+	}
+	if b.BlockedBy == "env" {
+		return nextActNoEnvCmd, true
+	}
+	return "", false
+}
+
+// witnessDispatchExcluded reports whether an offline fail-first run cannot
+// produce this brief's witnesses, so row 0 must not route it to the verify
+// desk: row 4's environment test (envBlockedAct), or the dispatch exclusions
+// verifyloop applies to evidence-only work — an in-flight table repair
+// (`in-repair:`) or an online verify lane (`verify-lane:`), read against
+// verifyqueue's shared value sets. Such a brief keeps row 1's route.
+func witnessDispatchExcluded(b awaitBrief, unrun []unrunAwaitRow, blocker *awaitOutcome) bool {
+	if _, blocked := envBlockedAct(b, unrun, blocker); blocked {
+		return true
+	}
+	return verifyqueue.InRepair(b.InRepair) || verifyqueue.OnlineLane(b.VerifyLane)
+}
+
 // witnessRunPrecedes reports whether row 0 may route a close-gap brief to the
 // witness run over its recorded blocker. With no blocker it may. Of recorded
 // blockers only a hold (blocked / needs-context) of kind human-action qualifies:
@@ -557,6 +586,9 @@ func witnessRunPrecedes(blocker *awaitOutcome) bool {
 		strings.ToLower(strings.TrimSpace(blocker.BlockerKind)) == "human-action"
 }
 
+// closeWitnessAct is row 0's act: the one fail-first verifyrun that gives the
+// close gate the witnesses it refuses the closure without, with the rows named.
+// It leads with nextActCloseWitnessPrefix, which queueClassOf keys on.
 func closeWitnessAct(b awaitBrief) string {
 	ids := make([]string, len(b.CloseGaps))
 	for i, id := range b.CloseGaps {
@@ -734,6 +766,15 @@ func awaitInputs(s *Stream, br *Brief) (awaitBrief, awaitRows, awaitEvidence, aw
 					}
 					if b.BlockedBy == "" {
 						b.BlockedBy = bf.BlockedBy
+					}
+					// The dispatch exclusions verifyloop reads off the same
+					// frontmatter. A block the shared reader refuses reads as
+					// in repair, so row 0 never routes what it cannot read.
+					if f, ferr := briefdoc.ParseFields(briefdoc.Frontmatter(content)); ferr == nil {
+						b.InRepair = f.Values["in-repair"]
+						b.VerifyLane = f.Values["verify-lane"]
+					} else {
+						b.InRepair = "unreadable frontmatter: " + ferr.Error()
 					}
 					// The sign-off act names the card only where the issuer
 					// raises one: the same hold decision, read once here.

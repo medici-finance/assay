@@ -139,3 +139,60 @@ func TestRowZeroBlockerKinds(t *testing.T) {
 		}
 	}
 }
+
+// regression: #9453
+// TestRowZeroExclusions: row 0 applies the dispatch exclusions. A close-gap
+// PASS that an offline run cannot witness (each of row 4's environment
+// markers, an in-flight table repair, an online verify lane) keeps row 1's
+// driver route; with no marker it is verify-desk work.
+func TestRowZeroExclusions(t *testing.T) {
+	const ci = "check:ci|`go test ./...`|exit 0"
+	pass := "\n### Re-verify 2026-10-02\n\n**VERIFY: PASS**\n"
+	cases := []struct {
+		name  string
+		brief awaitBrief
+		rows  []string
+		ev    string
+		want  awaitingBucket
+	}{
+		{"no marker", awaitBrief{}, []string{ci}, settledCI, bucketDeskActionable},
+		{"cluster row", awaitBrief{}, []string{ci, "check:cluster|`kubectl exec p -- probe.sh`|exit 0"}, settledCI, bucketHumanGate},
+		{"cluster-pending row", awaitBrief{}, []string{ci, "check|`probe.sh`|exit 0"},
+			settledCI + "| 2 | `probe.sh` | — | cluster-row (pod-runner-pending, probe=probe.sh) | 2026-10-01 | verifier-model |\n", bucketHumanGate},
+		{"billed probe row", awaitBrief{}, []string{ci, "check|`./probe.sh` (billed, needs the API key)|200"}, settledCI, bucketHumanGate},
+		{"could-not-check row", awaitBrief{}, []string{ci, "check|`probe-live.sh --env staging`|exit 0"},
+			settledCI + "| 2 | `probe-live.sh` | — | could-not-check: needs `$STAGING_TOKEN` offline | 2026-10-01 | verifier-model |\n", bucketHumanGate},
+		{"blocked-by env", awaitBrief{BlockedBy: "env"}, []string{ci}, settledCI, bucketHumanGate},
+		{"in-repair", awaitBrief{InRepair: "table-repair-7"}, []string{ci}, settledCI, bucketHumanGate},
+		{"online verify-lane", awaitBrief{VerifyLane: "online"}, []string{ci}, settledCI, bucketHumanGate},
+	}
+	for _, shape := range []awaitBrief{{Gate: "human"}, {Gate: "model", Irreversible: true}} {
+		for _, c := range cases {
+			b := c.brief
+			b.Status, b.Gate, b.Irreversible = "implemented", shape.Gate, shape.Irreversible
+			b.CloseGaps, b.BriefPath = []string{"1"}, "b.md"
+			got, owner, next := bucketAwaiting(b, awaitRowsOf(bucketVerifySection(c.rows...)), awaitEvidence{Text: c.ev + pass}, awaitOutcomes{})
+			if got != c.want {
+				t.Errorf("gate %s irreversible %v, %s: bucket %v owner %q (%s), want %v", b.Gate, b.Irreversible, c.name, got, owner, next, c.want)
+			}
+			if run := strings.HasPrefix(next, nextActCloseWitnessPrefix); run != (c.want == bucketDeskActionable) {
+				t.Errorf("gate %s, %s: next act %q, witness run named = %v", b.Gate, c.name, next, run)
+			}
+		}
+	}
+}
+
+// regression: #9453
+// TestRowZeroReadsExclusions: awaitInputs carries the brief's own
+// `in-repair:` and `verify-lane:` values to the bucketing.
+func TestRowZeroReadsExclusions(t *testing.T) {
+	s, br, _ := segFixture(t, segFixtureOpts{
+		gate:     "human",
+		extra:    "in-repair: table-repair-7\nverify-lane: online\n",
+		evidence: "Nothing run yet.",
+	})
+	b, _, _, _ := awaitInputs(s, br)
+	if b.InRepair != "table-repair-7" || b.VerifyLane != "online" {
+		t.Errorf("awaitInputs in-repair %q verify-lane %q, want table-repair-7 / online", b.InRepair, b.VerifyLane)
+	}
+}
