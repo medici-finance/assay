@@ -122,9 +122,11 @@ type evalCtx struct {
 	goFloors         GoFloorSource
 	readSetsRecorded bool
 	// readSetDeadline is CoverageInput.ReadSetDeadline, and rsSorted holds
-	// each revision's file listing sorted for presence lookups (readset.go).
+	// each revision's file listing sorted for presence lookups and rsModes
+	// each revision's path -> mode for a listed child's kind (readset.go).
 	readSetDeadline func() string
 	rsSorted        map[string][]string
+	rsModes         map[string]map[string]string
 }
 
 func newEvalCtx(repo Repo, maxLanding int) *evalCtx {

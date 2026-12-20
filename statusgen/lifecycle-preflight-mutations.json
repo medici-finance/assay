@@ -1,0 +1,107 @@
+{
+  "test": "go test . -run '^TestLifecyclePreflight' -count=1 -timeout 120s",
+  "control": {
+    "name": "CONTROL accept wrong immutable head",
+    "file": "lifecyclepreflight.go",
+    "old": "if pull.Head.SHA != head {",
+    "new": "if pull.Head.SHA == head {"
+  },
+  "mutations": [
+    {
+      "name": "drop reconcile hold problems",
+      "file": "lifecyclepreflight.go",
+      "old": "for _, h := range held {",
+      "new": "for _, h := range held[:0] {"
+    },
+    {
+      "name": "drop existing or projected design violation",
+      "file": "lifecyclepreflight.go",
+      "old": "if !exists {",
+      "new": "if false && !exists {"
+    },
+    {
+      "name": "ignore human decision refusal",
+      "file": "lifecyclepreflight.go",
+      "old": "if !verdict.Refused {",
+      "new": "if true || !verdict.Refused {"
+    },
+    {
+      "name": "partial bypasses unreadable file list",
+      "file": "lifecyclepreflight.go",
+      "old": "files := cl.files(n)",
+      "new": "files := cl.files(n)\n\t\tif cl.partials.partial(n, id) { files = filesResult{files: []prFile{{Filename: \"pretend.go\"}}} }"
+    },
+    {
+      "name": "empty delivery declaration silently exempt",
+      "file": "lifecyclepreflight.go",
+      "old": "return nil, fmt.Errorf(\"empty Brief: declaration\")",
+      "new": "return nil, nil"
+    },
+    {
+      "name": "unresolvable record ruling becomes a soft refusal",
+      "file": "lifecyclepreflight.go",
+      "old": "if out.Reason == rulingUnresolvable || out.Reason == rulingRecordUnreadable {",
+      "new": "if false {"
+    },
+    {
+      "name": "readable non-OK record ruling accepted",
+      "file": "lifecyclepreflight.go",
+      "old": "if !out.Present || out.Reason != rulingOK {",
+      "new": "if false {"
+    },
+    {
+      "name": "alias registry read from the judged PR tree",
+      "file": "lifecyclepreflight.go",
+      "old": "aliases := decisionGateAliases(root, baseRev, repo)",
+      "new": "aliases := decisionRepoAliases(root, repo)"
+    },
+    {
+      "name": "Cross-repo-brief delivery passes vacuously",
+      "file": "lifecyclepreflight.go",
+      "old": "if preflightHasCrossRepoDelivery(pull.Body) {",
+      "new": "if false {"
+    },
+    {
+      "name": "unparseable authored skips cited design record",
+      "file": "lifecyclepreflight.go",
+      "old": "\t\tif !ok {\n\t\t\treturn fail(fmt.Errorf(\"Brief: %s authored: %q does not parse",
+      "new": "\t\tif !ok && false {\n\t\t\treturn fail(fmt.Errorf(\"Brief: %s authored: %q does not parse"
+    },
+    {
+      "name": "non-merge checkout falls back to the working tree base",
+      "file": "lifecyclepreflight.go",
+      "old": "\t\treturn \"\", fmt.Errorf(\"judged base unknown: --root is not a PR merge checkout",
+      "new": "\t\treturn rev(\"HEAD\")\n\t\treturn \"\", fmt.Errorf(\"judged base unknown: --root is not a PR merge checkout"
+    },
+    {
+      "name": "Cross-repo-brief beside a Brief: passes with its part unjudged",
+      "file": "lifecyclepreflight.go",
+      "old": "if preflightHasCrossRepoDelivery(pull.Body) {",
+      "new": "if len(refs) == 0 && preflightHasCrossRepoDelivery(pull.Body) {"
+    },
+    {
+      "name": "N2: a row whose brief file is absent is judged on the row alone",
+      "file": "lifecyclepreflight.go",
+      "old": "\t\tif !found {",
+      "new": "\t\tif false && !found {"
+    },
+    {
+      "name": "A1: decision-gate base layer read from the PR tree",
+      "file": "lifecyclepreflight.go",
+      "old": "gateBase, err := gateSnapshotAtRev(root, baseRev)",
+      "new": "gateBase, err := gateSnapshotOnDisk(root), error(nil)"
+    },
+    {
+      "name": "A2: non-delivery re-read ignores a changed declaration",
+      "file": "lifecyclepreflight.go",
+      "old": "if latest.Head.SHA != head || latest.Body != pull.Body {\n\t\t\treturn fail(fmt.Errorf(\"PR head or declaration changed",
+      "new": "if latest.Head.SHA != head {\n\t\t\treturn fail(fmt.Errorf(\"PR head or declaration changed"
+    },
+    {
+      "name": "A2: final delivery re-read ignores a changed declaration",
+      "file": "lifecyclepreflight.go",
+      "old": "if latest.Head.SHA != head || latest.Body != pull.Body {\n\t\treturn fail(fmt.Errorf(\"PR head or delivery trailers changed",
+      "new": "if latest.Head.SHA != head {\n\t\treturn fail(fmt.Errorf(\"PR head or delivery trailers changed"
+    }
+  ]
+}

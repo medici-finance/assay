@@ -23,11 +23,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--offline", action="store_true", help="use a synthetic local API (default)")
     installed = {name: path for name, path in COMPANIONS.items() if path.is_file()}
-    parser.add_argument("--suite", choices=[*GO_TESTS, *installed], default="lifecycle")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--worker-demo", action="store_true",
+                      help="demonstrate one worker offline without qualifying the five roles")
+    mode.add_argument("--suite", choices=[*GO_TESTS, *installed], default="lifecycle")
     parser.add_argument("--self-test", action="store_true", help="run the selected companion suite's controls")
     args = parser.parse_args()
     offline_env = runpy.run_path(str(HERE.parent / "check.py"))["offline_env"]
-    env = offline_env(docker_fixture=args.suite in ("interaction", "controlled-restart"))
+    interaction = args.worker_demo or args.suite == "interaction"
+    env = offline_env(docker_fixture=interaction or args.suite == "controlled-restart")
     if args.suite in installed:
         command = [sys.executable, "-I", str(installed[args.suite]), "--offline"]
         if args.self_test:
@@ -36,14 +40,22 @@ def main():
     if args.self_test:
         parser.error("--self-test requires a suite with self-test controls")
 
-    test = GO_TESTS[args.suite]
-    if args.suite == "interaction":
+    test = "TestKubeCompatWorkerDemo" if args.worker_demo else GO_TESTS[args.suite]
+    if interaction:
         env["ASSAY_QUALIFY_INTERACTION"] = "1"
+
+    if args.worker_demo:
+        env["ASSAY_WORKER_DEMO"] = "1"
+        env.pop("ASSAY_TEST_FIXTURE_IMAGE", None)
 
     candidate = HERE.parent / "components" / "compatibility-cellctl" / "candidate.json"
     roles = sorted(json.loads(candidate.read_text(encoding="utf-8"))["images"])
     if len(roles) != 5:
         raise SystemExit("qualification requires the five-role candidate inventory")
+    if args.worker_demo:
+        if "worker-desk" not in roles:
+            raise SystemExit("missing worker-desk candidate")
+        roles = ["worker-desk"]
     expected = {test, *(f"{test}/{role}" for role in roles)}
     try:
         run = subprocess.run(
@@ -62,7 +74,7 @@ def main():
         if event["Action"] == "pass":
             passed.add(event.get("Test"))
         name = event.get("Test")
-        if args.suite == "interaction" and name in role_tests and event["Action"] == "output":
+        if interaction and name in role_tests and event["Action"] == "output":
             output = event.get("Output", "")
             # test2json can split one long t.Log record across multiple output events.
             if marker in output:
@@ -84,9 +96,19 @@ def main():
     missing = expected - passed
     if missing:
         raise SystemExit("missing named test passes: " + ", ".join(sorted(missing)))
-    if args.suite == "interaction":
+    if interaction:
         if partial or set(records) != set(roles):
-            raise SystemExit("missing or incomplete five-role interaction records")
+            scope = "worker" if args.worker_demo else "five-role"
+            raise SystemExit(f"missing or incomplete {scope} interaction records")
+        if args.worker_demo:
+            record = records["worker-desk"]
+            if (record.get("stop") != "clean-stopped" or record.get("agent_starts") != 1
+                    or record.get("model_requests") != 1 or record.get("reconnects") != 2
+                    or not record.get("result")):
+                raise SystemExit("incomplete worker demo")
+            print(json.dumps({"demo": "worker-desk", "environment": "offline-fixture",
+                              "result": "pass", "observation": record}, sort_keys=True))
+            return 0
         for role in roles:
             print(json.dumps(records[role], sort_keys=True))
     print(json.dumps({"suite": args.suite, "environment": "offline-fixture",

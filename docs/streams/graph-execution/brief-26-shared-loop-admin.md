@@ -34,6 +34,7 @@ issues: [3353]
 schema: brief-v2
 authored: 2026-10-02 by task-workflow authoring session
 sources:
+- "2026-12-17 consumer resolution for #5503 at 796b690b4e6ce6bf65dcea4f8cb2dc4660cb4307. Existing rows and delivery scope unchanged."
 - "medici-finance/assay#3353 — cell startup scratch scan; measurements on v1.0.48"
 - "medici-finance/assay#3099 — remaining parent launch telemetry coverage"
 - "freshness-checked 2026-10-20 @ eb82d5b62 (merged main, installed v1.0.51); the 2026-10-18 v1.0.49 install recorded source 3cb57291e"
@@ -63,7 +64,7 @@ consumers:
 - 'loopadmin/journal PostgreSQL schema and migrations: follow-up graph-execution/26 (this brief; flips to fixed-here when the implementation edits the path)'
 - 'spec/operator-incarnation-v1.md (read before each launch): follow-up graph-execution/16'
 - 'drainloop/ instance-generation work records and role pacing estimate: follow-up graph-execution/26 (desk-instance follow-on from completed graph-execution/16; flips to fixed-here when the implementation edits the path)'
-version: 12
+version: 13
 id: bcbee0b0-8f12-4e7a-b028-0637b2bab0c3
 ---
 
@@ -289,8 +290,16 @@ All new rows are implementation deliverables and must demonstrate the named nega
 | 13 | check:ci +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLoopAdminWaitDoesNotInvokeModel$' ./... > "$o" && grep -F -- '--- PASS: TestLoopAdminWaitDoesNotInvokeModel ' "$o")` | exit 0; named PASS. Production supervisor timers, unchanged observations and repeated receipts do not call adapter Start; one admitted invocation starts once and completion is delivered without a model waiter. Mutation: start a model on each observe timeout; the named test fails. |
 | I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./supervisor/... -run '^TestDeskInstanceOwners$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceOwners ' "$o")` | Named test executes (zero matching tests is not a pass); Distinct mixed-profile peers run, duplicate same-instance starts produce one owner, wrong generation/profile refuses below the caller, and predecessor child usage remains counted during successor start. Mutation: key ownership only by role or treat unknown stop as released makes the test fail. |
 | I2 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd drainloop && GOWORK=off go test -count=1 -v ./... -run '^TestDeskRoleCapacity$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskRoleCapacity ' "$o")` | Named test executes (zero matching tests is not a pass); two workers read active seven at target eight and each launch a different claimed task: actual nine is accepted. Fresh observations/completions stop and later resume refill toward eight; a stale overestimate also corrects. Counter-update failure does not block unrelated authorized work. Mutations: require a centralized capacity lease/mutex, count only per-instance work, never correct stale estimates or make counter maintenance fatal; each fails. Per-item duplicate ownership still refuses independently. |
+| I3 | check +flow +dereference | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/26 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, zero disproved. The independent verifier resolves each required consumer against the actual merged delivery and its first parent. Unchecked required integration holds. |
 
 ## Pre-mortem and dispatch checks
+
+**Consumer resolution (I3).** This supplemental check belongs to the parent.
+Supply full immutable delivery and first-parent commits for each relevant change.
+Record the pins, counts and inspected call paths. Reviewers judge out-of-scope
+claims separately. Attribute only I2 to #7062. Trace I1 to graph-execution/42
+row 8 when delivered and retain the joined check in /43 before parent dispatch.
+A partial delivery cannot establish the whole parent’s consumer coverage.
 
 The plausible wrong implementations are the negative cases named in Verify: stale acceptance, missing durable data, or a bypass that still returns success. Each row must exercise production code and an independent expected outcome, not only serialization. Bypass the upper controller in at least one authority test. Each +mutation row names its mutation, and that mutation must turn the row's named test red. Facts, declared files, risks, consumers and sizing were re-checked against main at 307fe16992caef53fa46c52622753dd400c7b42a on 2026-10-02, after merging main; final implementation design adequacy remains review-only. R2 amendment facts, declared files, edges, consumers and sizing were re-checked against main at 4696d598e on 2026-10-13; rows 6–8 were run at that head and are red because the named tests do not exist yet.
 
@@ -349,7 +358,7 @@ As requested in #7811 (option (a)): this parent stays off Next-up until graph-ex
 is delivered, and it is not dispatched again before then. `depends:` now names
 graph-execution/43, so the board holds it rather than a desk's memory. Its wave moves from 6
 to 8, one after /43, and the waves of the briefs that depend on it, directly or
-transitively, move with it. Row I1 (`TestDeskInstanceOwners`) had no owner in the child
+transitively, move with it. Row I1, `TestDeskInstanceOwners` (planned), had no owner in the child
 mapping; graph-execution/42 now owns it as its row 8, beside the supervisor lifecycle and
 generation checks it shares. The follow-on from /16 (row I2, the drainloop obligation)
 keeps this parent as its owner; no child takes it. The thirteen rows, I1 and I2 stay on

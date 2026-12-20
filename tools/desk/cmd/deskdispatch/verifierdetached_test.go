@@ -25,6 +25,7 @@ import (
 func TestVerifierKitCutsDetachedWorktreeUnderItsOwnName(t *testing.T) {
 	s := &stub{}
 	_, root := s.install(t)
+	bkSpec(t, root, "example-stream/07")
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/verifier-home")
 
@@ -62,6 +63,7 @@ func TestWorkerKitStillCutsTrackingBranchWorktree(t *testing.T) {
 func TestVerifierKitRefusesExplicitBranch(t *testing.T) {
 	s := &stub{}
 	_, root := s.install(t)
+	bkSpec(t, root, "example-stream/07")
 	plantScripts(t, root)
 	rc, stderr := runCapturingStderr(t, []string{"example-stream/07", "--root", root, "--repo", allowedRepo,
 		"--kit", "verifier", "--model", "gpt-6-astra", "--brief", "spec.md", "--branch", "feat/example-stream-07", "--prompt-file", filepath.Join(t.TempDir(), "p.md")})
@@ -78,6 +80,7 @@ func TestVerifierKitRefusesExplicitBranch(t *testing.T) {
 func TestVerifierDryRunPlanNamesNoBranch(t *testing.T) {
 	s := &stub{}
 	_, root := s.install(t)
+	bkSpec(t, root, "example-stream/07")
 	plantScripts(t, root)
 	// A valid forge-shaped outcome recipe needs an observed forge. The
 	// separate unknown-forge test requires a refusal instead of a recipe.
@@ -161,9 +164,13 @@ func captureStdoutOf(t *testing.T, fn func()) string {
 	}
 	old := os.Stdout
 	os.Stdout = w
-	fn()
-	_ = w.Close()
-	os.Stdout = old
+	// Restore on every exit from fn, t.Fatal's included: a capture left installed points the
+	// stream at a pipe nobody reads, and a LATER test's write there fails with a broken pipe
+	// (#9174, TestWorldRecheckRuntime).
+	func() {
+		defer func() { os.Stdout = old; _ = w.Close() }()
+		fn()
+	}()
 	buf := make([]byte, 0, 4096)
 	tmp := make([]byte, 4096)
 	for {

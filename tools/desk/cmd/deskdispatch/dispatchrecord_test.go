@@ -224,7 +224,7 @@ func TestDispatchRecordWrittenAtModelStamp(t *testing.T) {
 		t.Setenv("DESK_SESSION", "any words at all, a name included")
 		var rc int
 		errOut := captureStderr(t, func() {
-			rc = run([]string{"prose--03", "--root", root, "--brief", "prose.md", "--kit", "Worker",
+			rc = run([]string{"prose-item", "--root", root, "--brief", "prose.md", "--kit", "Worker",
 				"--prompt-file", filepath.Join(t.TempDir(), "p.md")})
 		})
 		if rc != deskkit.ExitOK {
@@ -667,7 +667,7 @@ func TestOutOfSetBriefFieldsNull(t *testing.T) {
 			}
 			var rc int
 			errOut := captureStderr(t, func() {
-				rc = run([]string{"oos--03", "--root", root, "--brief", "oos.md",
+				rc = run([]string{"example-stream--28", "--root", root, "--brief", "oos.md",
 					"--prompt-file", filepath.Join(t.TempDir(), "p.md")})
 			})
 			if rc != tc.want {
@@ -692,9 +692,10 @@ func TestOutOfSetBriefFieldsNull(t *testing.T) {
 }
 
 // regression: #7432
+// regression: #9174
 func TestReviewDispatchBindsAcquisitionToTheCheckout(t *testing.T) {
 	s := &stub{}
-	home, root := s.install(t)
+	home, root := s.installGitHub(t)
 	withGoClaimOnPath(t)
 	fixEntropy(t)
 	s.replies = happyReplies(filepath.Join(t.TempDir(), "review-home"))

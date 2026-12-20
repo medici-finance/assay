@@ -409,7 +409,7 @@ func consumersCheck(root string, streams []*Stream) (problems, notices []string)
 			// residue no machine can settle is written for a human to weigh
 			// (F-impl-claims-unproven, recommendation 2).
 			if open && !strings.Contains(bf.Verify, "--consumers") {
-				notice("%s: brief %s carries consumers: but no Verify row runs `statusgen --consumers` — the routing claims are asserted in frontmatter with nothing corroborating them (the bare row `statusgen --consumers --brief %s` also re-runs after the merge, pinned to the delivery its Evidence marker or its single `Brief:` trailer commit names)", path, bf.Brief, bf.Brief)
+				notice("%s: brief %s carries consumers: but no Verify row runs `statusgen --consumers` — the routing claims are asserted in frontmatter with nothing corroborating them (for same-repository post-merge verification use `statusgen --consumers --brief %s --delivery \"$ASSAY_DELIVERY_SHA\" --base \"$ASSAY_DELIVERY_BASE_SHA\"` with verifyrun --fail-first --delivering-commit)", path, bf.Brief, bf.Brief)
 			}
 			for _, raw := range bf.Consumers {
 				e := parseConsumerEntry(raw)
@@ -603,31 +603,25 @@ func consumersRun(root, base, briefFilter string, derive bool) int {
 	// The instrument says COULD-NOT-CHECK instead,
 	// and names the base that would work.
 	if briefFilter != "" {
-		// On the derived path (no --base, no --delivery) the brief counts as
-		// "in the diff" only when a COMMITTED change puts it there. The
-		// working-tree union exists so a pre-commit local loop is honest; it
-		// must not let the verifier's own uncommitted Evidence insertion turn a
-		// could-not-check into a vacuous exit 0 (issue #5479).
-		inDiff := changedSet
-		if derive {
-			inDiff = map[string]bool{}
-			if committed, cerr := committedPathsSince(root, base); cerr == nil {
-				for _, p := range committed {
-					inDiff[p] = true
-				}
+		committed := map[string]bool{}
+		if paths, cerr := committedPathsSince(root, base); cerr == nil {
+			for _, p := range paths {
+				committed[p] = true
 			}
 		}
 		for _, bf := range briefs {
 			rel, err := filepath.Rel(root, bf.Path)
-			if err != nil || inDiff[filepath.ToSlash(rel)] {
+			if err != nil || briefInDiff(root, filepath.ToSlash(rel), committed, changedSet, derive) {
 				continue
 			}
 			if derive {
 				return deriveOrRefuse(root, streams, briefFilter, base, bf.Brief+" is not in the diff")
 			}
 			fmt.Fprintf(os.Stderr, "statusgen: --consumers: COULD-NOT-CHECK: %s is not in the diff against %s, so this run carries no evidence about its claims — no entry was corroborated and none was disproved.\n", bf.Brief, base)
-			fmt.Fprintf(os.Stderr, "  To corroborate a MERGED brief, re-run against the diff that made the claims: check out the branch head and pass its own merge-base.\n")
-			fmt.Fprintf(os.Stderr, "  For a merge commit M:  git checkout M^2 && statusgen --consumers --brief %s --base $(git merge-base M^1 M^2)\n", bf.Brief)
+			if changedSet[filepath.ToSlash(rel)] {
+				fmt.Fprintf(os.Stderr, "  Its only uncommitted change is inside its ## Evidence section, which records a run and is not part of the branch's work.\n")
+			}
+			fmt.Fprintf(os.Stderr, "  To corroborate a MERGED brief, use statusgen --consumers --brief %s --delivery <full-sha> --base <its first parent>.\n", bf.Brief)
 			return 2
 		}
 	}
@@ -1198,6 +1192,43 @@ var changedPathsSince = func(root, base string) ([]string, error) {
 		}
 	}
 	return paths, nil
+}
+
+// briefInDiff is the one decision of whether a named brief is in this run's
+// diff, so that the run carries evidence about its claims. A committed change
+// always counts. On the derived path nothing else does (issue #5479). On an
+// explicit --base, an uncommitted change counts too, so a pre-commit authoring
+// loop stays honest, unless that change lies wholly inside the brief's
+// `## Evidence` section: that is a verifier's own run being recorded, not the
+// branch's work, and it must not turn the could-not-check of a clean tree into
+// a vacuous exit 0 (issue #9154: the same row exited 2 under verifyrun, on the
+// clean tree, and 0 by hand once the Evidence edit was in the working tree).
+func briefInDiff(root, rel string, committed, changed map[string]bool, derive bool) bool {
+	if committed[rel] {
+		return true
+	}
+	if derive || !changed[rel] {
+		return false
+	}
+	return !evidenceOnlyBriefEdit(root, rel)
+}
+
+// evidenceOnlyBriefEdit reports whether the working copy of the brief rel
+// differs from its HEAD blob only inside the `## Evidence` section. A brief new
+// since HEAD, a deleted one, or one either side of which has no parseable
+// Evidence section is not Evidence-only, and so still counts as changed.
+func evidenceOnlyBriefEdit(root, rel string) bool {
+	head, err := historyGitEnv(headBlobCmd(root, rel)).Output()
+	if err != nil {
+		return false
+	}
+	work, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		return false
+	}
+	a, okA := outsideEvidence(string(head))
+	b, okB := outsideEvidence(string(work))
+	return okA && okB && a == b
 }
 
 // committedPathsSince is the committed half of changedPathsSince: the

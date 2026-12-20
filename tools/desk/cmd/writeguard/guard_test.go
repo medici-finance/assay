@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // Fabricated (nonexistent) layout — resolvePath degrades to Clean for paths
@@ -2185,4 +2187,36 @@ func TestIssue1193BlockMessageTeachesReissue(t *testing.T) {
 		t.Fatal("expected block for relative touch from a shared-homed session")
 	}
 	assertGuidance(t, v.Reason)
+}
+
+// regression: #8682
+func TestLoadedHookPathIsHumanOnly(t *testing.T) {
+	path, err := deskkit.HooksPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedRoot, wt := gitFixture(t)
+	t.Setenv("CLAUDE_PROJECT_DIR", wt)
+	cfg, err := observeConfig(sharedRoot, wt, wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The core also recognizes a fixed system path. Check the actual
+	// adapter input so that fallback cannot mask a missing observation.
+	if got := cfg.policy().HookPath; got == "" || got != path {
+		t.Fatalf("observed hook policy path = %q, want %q", got, path)
+	}
+	for _, target := range []string{path, path + ".example"} {
+		input, err := json.Marshal(map[string]any{"cwd": wt, "tool_name": "Write", "tool_input": fileToolInput{FilePath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := run(bytes.NewReader(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Block != (target == path) || (v.Block && !strings.Contains(v.Reason, "desk hooks configuration")) {
+			t.Fatalf("unexpected hook verdict for %q: %+v", target, v)
+		}
+	}
 }

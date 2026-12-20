@@ -1,0 +1,13 @@
+{
+  "id": "legacy-acked",
+  "from": {
+    "cell": "cell-a",
+    "role": "worker-desk"
+  },
+  "verb": "status",
+  "class": "routine",
+  "payload": {
+    "note": "legacy fixture"
+  },
+  "sent": "2026-10-13T09:00:00Z"
+}

@@ -109,6 +109,7 @@ func intentHarness(t *testing.T, bypass bool) *intentRig {
 	writer.SetIntentGateway(gw)
 	svc := answer.NewService(writer, nil, nil, nil)
 	svc.SetAnswerAs("operator")
+	svc.SetSignedAnswerer(func(domain.EscalationID, answer.Ref) string { return "operator" })
 	sessions := answer.NewSessionStore(nil, func() bool { return true })
 	sess, err := sessions.BeginAsPresent("operator", true)
 	if err != nil {

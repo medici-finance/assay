@@ -22,6 +22,8 @@ func glrcWorld(changes string, incomplete bool, mrs ...int) *glWorld {
 		deskreadSchema, glrProject, changes, incomplete), "changes", "--repo", glrProject, "--state", "all")
 	w.set(fmt.Sprintf(`{"schema":%d,"kind":"issue-list","repos":[{"repo":%q,"issues":[],"incomplete":false,"pageCap":10}],"partial":[]}`,
 		deskreadSchema, glrProject), "issue-list", "--repo", glrProject, "--state", "open")
+	w.set(fmt.Sprintf(`{"schema":%d,"kind":"default-branch","repos":[{"repo":%q,"defaultBranch":"main"}],"partial":[]}`,
+		deskreadSchema, glrProject), "default-branch", "--repo", glrProject)
 	for _, n := range mrs {
 		target := fmt.Sprintf("%s#%d", glrProject, n)
 		w.set(glrcChange(n, false), "change", "--change", target)
@@ -93,6 +95,29 @@ func TestGLReconcileMergedMR(t *testing.T) {
 	}
 	if *hits != 0 {
 		t.Fatalf("a GitLab reconcile made %d GitHub API read(s)", *hits)
+	}
+}
+
+// TestGLReconcileSideBranchMR: an MR merged into a target other than the
+// project's default branch writes no row.
+//
+// regression: #8886
+func TestGLReconcileSideBranchMR(t *testing.T) {
+	glrRoster(t, "gitlab")
+	hits := glrcGitHub(t)
+	mr := strings.Replace(glrcMR(30, "MERGED", "Brief: dg/03\n"), `"baseRef":"main"`, `"baseRef":"stack/dg"`, 1)
+	glrcWorld("["+mr+"]", false, 30).install(t)
+	root := copyDesignGateFixture(t)
+	before := readFixtureReadme(t, root)
+	code, stdout := runReconcileCaptured(t, "--apply", "--root", root, "--repo", glrProject, "--json")
+	if code != reconcileOK {
+		t.Fatalf("exit %d, want 0:\n%s", code, stdout)
+	}
+	if got := appliedIDs(t, stdout); len(got) != 0 {
+		t.Fatalf("a side-branch MR flipped a row: %v", got)
+	}
+	if readFixtureReadme(t, root) != before || *hits != 0 {
+		t.Fatalf("README changed or GitHub was read (%d hits)", *hits)
 	}
 }
 

@@ -26,10 +26,8 @@ name: changelog-check
 # and re-run this leg by adding or removing any label. That is why PR_NUMBER is
 # fed to the check below, and why `labeled`/`unlabeled` are in the trigger list.
 #
-# WHERE THIS RUNS — the self-hosted `medici-builder-public` runner, matching
-# ci.yml and the other control legs. It needs no Go toolchain and no network: a
-# git diff against the PR base, a label read off the event payload, and python3
-# (present on the runner) for the shared changelog parser.
+# Run the base revision's checks with the PR object database as input.
+# The two checkouts are siblings on a fresh hosted runner.
 
 on:
   pull_request:
@@ -46,10 +44,17 @@ concurrency:
 
 jobs:
   changelog:
-    runs-on: medici-builder-public
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: gate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: changes
+          persist-credentials: false
           # Full history so both PR-base and PR-head blobs of CHANGELOG.md (and
           # the changelog/ tree) resolve for the diff below (a shallow clone
           # would not carry them).
@@ -71,4 +76,5 @@ jobs:
           # the proxy lookup work. It does NOT fall back to origin/HEAD in any
           # meaningful way — actions/checkout never creates that symref.
           BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: bash tools/changelog/check.sh
+        working-directory: changes
+        run: bash "$GITHUB_WORKSPACE/gate/tools/changelog/check.sh"

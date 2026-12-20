@@ -1,0 +1,9 @@
+# The reference overlay: the desk base plus the PostgreSQL profile with example values. Copy it
+# and set instances, storage, anti-affinity, bucket, endpoint and the cell list for your cluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+components:
+  - ../../components/postgres
+  - ../../components/postgres-networkpolicy
