@@ -141,7 +141,7 @@ func TestProtectedHostBaselineRefusals(t *testing.T) {
 	}
 	check := os.Getenv("FAKE_DD_RECEIPT")
 	raw := getFile(t, check)
-	for _, pair := range [][2]string{{f.amendment, f.delivery}, {rlRepo, "example-org/wrong"}, {vfBriefRel, "other.md"}, {"strong", "weak"}, {`"Version":1`, `"Version":2`}} {
+	for _, pair := range [][2]string{{f.amendment, f.delivery}, {rlRepo, "example-org/wrong"}, {vfBriefRel, "other.md"}, {"strong", "weak"}, {`"Version":1`, `"Version":2`}, {`"Tier"`, `"TrackingSource":"` + f.amendment + `","Tier"`}} {
 		if err := hostBaselineSource(f.root, f.path, []byte(strings.Replace(raw, pair[0], pair[1], 1))); err == nil {
 			t.Errorf("accepted changed %s", pair[0])
 		}
@@ -171,6 +171,9 @@ func TestProtectedHostEntry(t *testing.T) {
 		{name: "unadmitted", want: gate, setup: func(t *testing.T) { t.Setenv("DESK_LOOP", "") }},
 		{name: "weak tier", want: "strong same-repository", setup: receiptEdit(check, raw, `"Tier":"strong"`, `"Tier":"weak"`)},
 		{name: "short run", want: "strong same-repository", setup: receiptEdit(check, raw, fixtureRun, "abc123")},
+		{name: "source not hex", want: "strong same-repository", setup: receiptEdit(check, raw, f.amendment, strings.ToUpper(f.amendment))},
+		{name: "tracking source", want: "strong same-repository", setup: receiptEdit(check, raw, `"Tier":"strong"`, `"Tier":"strong","TrackingSource":"`+f.amendment+`"`)},
+		{name: "binding type", want: "strong same-repository", setup: receiptEdit(check, raw, `"Tier":"strong"`, `"Tier":"strong","Checkout":5`)},
 		{name: "source repo", want: "strong same-repository", setup: receiptEdit(check, raw, `"Tier":"strong"`, `"Tier":"strong","SourceRepo":"example-org/two"`)},
 		{name: "other source", want: "admitted source commit", setup: receiptEdit(check, raw, f.amendment, f.delivery)},
 		{name: "other repository", want: "does not match protected repository", setup: receiptEdit(check, raw, rlRepo, "example-org/wrong")},
@@ -199,6 +202,36 @@ func TestProtectedHostEntry(t *testing.T) {
 			}
 			refusedBeforeRows(t, f, before, log, a, tc.want)
 		})
+	}
+}
+
+// Each brief-binding term refuses alone: the brief path relative to the
+// repository, the brief path relative to --root, and the brief's own
+// resolution. A root below the repository top separates the first two.
+// regression: #9386
+func TestProtectedHostBriefBinding(t *testing.T) {
+	f, _, _ := hostComparison(t, "^live delivery$")
+	raw := getFile(t, os.Getenv("FAKE_DD_RECEIPT"))
+	sub := filepath.Join(f.root, "docs")
+	inSub := strings.TrimPrefix(vfBriefRel, "docs/")
+	for _, tc := range []struct{ name, root, path, brief, want string }{
+		{"repository path", sub, f.path, inSub, "does not match protected repository and brief"},
+		{"root path", sub, f.path, vfBriefRel, "this run's brief is home-relative " + inSub},
+		{"unresolvable brief", f.root, filepath.Join(f.root, "missing.md"), vfBriefRel, "protected source: cannot resolve"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check := strings.Replace(raw, `"Brief":"`+vfBriefRel+`"`, `"Brief":"`+tc.brief+`"`, 1)
+			if !strings.Contains(check, `"Brief":"`+tc.brief+`"`) {
+				t.Fatalf("receipt has no brief %q: %s", tc.brief, check)
+			}
+			err := hostBaselineSource(tc.root, tc.path, []byte(check))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err=%v, want %q", err, tc.want)
+			}
+		})
+	}
+	if err := hostBaselineSource(f.root, f.path, []byte(raw)); err != nil {
+		t.Fatalf("control refused: %v", err)
 	}
 }
 
@@ -292,6 +325,9 @@ func TestProtectedHostBaselineBoundaries(t *testing.T) {
 		}},
 		{"staging added", 2, "npm staging differs", func(t *testing.T, _ transitionFixture, _, check string) {
 			putFile(t, check, strings.Replace(getFile(t, check), "{", staging, 1))
+		}},
+		{"binding unreadable", 2, "unreadable binding", func(t *testing.T, _ transitionFixture, _, check string) {
+			putFile(t, check, strings.Replace(getFile(t, check), `"Tier":"strong"`, `"Tier":"strong","Checkout":5`, 1))
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -396,11 +432,16 @@ func TestProtectedHostTableTerms(t *testing.T) {
 	good := protectedPlan{Delivery: strings.Repeat("a", 40), DeliveryParent: strings.Repeat("b", 40), Verify: vfVerify}
 	rows, n := numberedVerifyRows(good.Verify)
 	for _, tc := range []struct {
-		name string
-		plan func(*protectedPlan)
-		row  func(*verifyRow)
-		num  func([]bool) []bool
+		name, want string
+		plan       func(*protectedPlan)
+		row        func(*verifyRow)
+		num        func([]bool) []bool
+		rows       func([]verifyRow) []verifyRow
 	}{
+		{name: "delivery not an object", want: "exact first parent", plan: func(p *protectedPlan) { p.Delivery = "HEAD" }},
+		{name: "base not an object", want: "exact first parent", plan: func(p *protectedPlan) { p.DeliveryParent = "HEAD~1" }},
+		{name: "no rows", want: "without supplemental rows", num: func([]bool) []bool { return nil }, rows: func([]verifyRow) []verifyRow { return nil }},
+		{name: "ambiguous", want: fmt.Sprint(ruleCmdMarkerAmbiguous), row: func(r *verifyRow) { r.CommandCell = "`cmd: grep -q a b` and `cmd: grep -q c d`" }},
 		{name: "supplemental", plan: func(p *protectedPlan) { p.Added = []checkFinding{{"3", stateAuthorAdded, "supplemental"}} }},
 		{name: "unplaced", plan: func(p *protectedPlan) {
 			p.Verify += "\nA paragraph splits the table.\n\n| 3 | `grep -q x y` | exit 0 |\n"
@@ -410,9 +451,9 @@ func TestProtectedHostTableTerms(t *testing.T) {
 		{name: "no id", row: func(r *verifyRow) { r.ID = "" }},
 		{name: "service", row: func(r *verifyRow) { r.service = "db" }},
 		{name: "prose-led", row: func(r *verifyRow) { r.ProseLed = "prose" }},
-		{name: "overrides", row: func(r *verifyRow) { r.CommandCell = "`grep -q a b` then `cmd: grep -q c d`" }},
-		{name: "vacuous", row: func(r *verifyRow) { r.CommandCell = "`cmd: true`" }},
-		{name: "not honoured", row: func(r *verifyRow) { r.CommandCell = "costs $5 `cmd: grep -q c d`" }},
+		{name: "overrides", want: fmt.Sprint(ruleCmdMarkerOverrides), row: func(r *verifyRow) { r.CommandCell = "`grep -q a b` then `cmd: grep -q c d`" }},
+		{name: "vacuous", want: fmt.Sprint(ruleCmdMarkerVacuous), row: func(r *verifyRow) { r.CommandCell = "`cmd: true`" }},
+		{name: "not honoured", want: fmt.Sprint(ruleCmdMarkerNotHonoured), row: func(r *verifyRow) { r.CommandCell = "costs $5 `cmd: grep -q c d`" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := good
@@ -427,8 +468,72 @@ func TestProtectedHostTableTerms(t *testing.T) {
 			if tc.num != nil {
 				num = tc.num(num)
 			}
-			if err := hostBaselinePlan(p, p.Delivery, p.DeliveryParent, changed, num); err == nil {
-				t.Errorf("accepted %s", tc.name)
+			if tc.rows != nil {
+				changed = tc.rows(changed)
+			}
+			err := hostBaselinePlan(p, p.Delivery, p.DeliveryParent, changed, num)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s: err=%v, want %q", tc.name, err, tc.want)
+			}
+		})
+	}
+}
+
+// The record and plan read before any row runs are compared again at each
+// boundary. Through the command a changed record also changes the plan, which
+// carries the record as its Evidence, so each term is pinned here against a
+// capture that differs in that term alone.
+// regression: #9386
+func TestProtectedHostRecheckPlan(t *testing.T) {
+	f, args, _ := hostComparison(t, "^live delivery$")
+	record := ""
+	for i := range args[:len(args)-1] {
+		if args[i] == "--acceptance-record" {
+			record = args[i+1]
+		}
+	}
+	line, _, home, staging, check, err := verifierAdmission(f.root, f.path)
+	if err != nil || home != "" {
+		t.Fatalf("admission: home %q: %v", home, err)
+	}
+	verify, evidence, err := briefSections(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, descriptor, transition, why := planAcceptanceRecord(f.path, verify, evidence, record)
+	if why != "" || !transition {
+		t.Fatalf("plan: transition %v: %s", transition, why)
+	}
+	dir := filepath.Join(t.TempDir(), "base")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	captured := hostBaseline{root: f.root, path: f.path, named: f.path, record: record, descriptor: descriptor,
+		line: line, staging: staging, check: check, plan: plan, logs: &baseOutputLog{dir: root}}
+	if err := captured.recheck(nil, nil); err != nil {
+		t.Fatalf("unchanged capture refused: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(h *hostBaseline)
+	}{
+		{"descriptor", func(h *hostBaseline) { h.descriptor += "\nEvidence-Repair: other" }},
+		{"plan", func(h *hostBaseline) { h.plan.Changes += " other" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := captured
+			tc.edit(&h)
+			if err := h.recheck(nil, nil); err == nil || !strings.Contains(err.Error(), "plan or approval changed") {
+				t.Fatalf("err=%v", err)
 			}
 		})
 	}
@@ -439,38 +544,59 @@ func TestProtectedHostTableTerms(t *testing.T) {
 func TestBaselineLogsIntact(t *testing.T) {
 	const name = "row-000001.log"
 	for _, tc := range []struct {
-		name string
-		edit func(dir string, ff map[string]failFirst, logs *baseOutputLog) error
+		name, want string
+		edit       func(dir string, ff map[string]failFirst, logs *baseOutputLog) error
 	}{
-		{"intact", nil},
-		{"directory mode", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error { return os.Chmod(dir, 0o750) }},
-		{"file mode", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error {
+		{"intact", "", nil},
+		{"directory mode", "log directory changed", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error { return os.Chmod(dir, 0o750) }},
+		{"file mode", "lost its private baseline log", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error {
 			return os.Chmod(filepath.Join(dir, name), 0o640)
 		}},
-		{"unproven", func(_ string, ff map[string]failFirst, _ *baseOutputLog) error {
+		{"unproven", "lacks a completed comparison", func(_ string, ff map[string]failFirst, _ *baseOutputLog) error {
 			f := ff["1"]
 			f.State = baseUnproven
 			ff["1"] = f
 			return nil
 		}},
-		{"digest", func(_ string, ff map[string]failFirst, _ *baseOutputLog) error {
+		{"digest", "lacks a completed comparison", func(_ string, ff map[string]failFirst, _ *baseOutputLog) error {
 			f := ff["1"]
 			f.OutputDigest = "sha256:" + strings.Repeat("0", 64)
 			ff["1"] = f
 			return nil
 		}},
-		{"name", func(_ string, ff map[string]failFirst, _ *baseOutputLog) error {
+		{"name", "lacks a completed comparison", func(_ string, ff map[string]failFirst, _ *baseOutputLog) error {
 			f := ff["1"]
 			f.LogName = "row-000002.log"
 			ff["1"] = f
 			return nil
 		}},
-		{"unrecorded", func(_ string, _ map[string]failFirst, logs *baseOutputLog) error {
+		{"unrecorded", "lacks a completed comparison", func(_ string, _ map[string]failFirst, logs *baseOutputLog) error {
 			delete(logs.rows, "1")
 			return nil
 		}},
-		{"content", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error {
+		{"content", "baseline output changed", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error {
 			return os.WriteFile(filepath.Join(dir, name), []byte("changed"), 0o600)
+		}},
+		{"replaced directory", "log directory changed", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error {
+			if err := os.Rename(dir, dir+"-old"); err != nil {
+				return err
+			}
+			return os.Mkdir(dir, 0o700)
+		}},
+		{"unrecorded and unbound", "lacks a completed comparison", func(_ string, ff map[string]failFirst, logs *baseOutputLog) error {
+			ff["1"] = failFirst{State: baseRed}
+			delete(logs.rows, "1")
+			return nil
+		}},
+		{"directory in place", "lost its private baseline log", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error {
+			path := filepath.Join(dir, name)
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+			if err := os.Mkdir(path, 0o700); err != nil {
+				return err
+			}
+			return os.Chmod(path, 0o600)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -500,8 +626,8 @@ func TestBaselineLogsIntact(t *testing.T) {
 				}
 			}
 			err = baselineLogsIntact(logs, ff, map[string]bool{"1": true})
-			if (err == nil) != (tc.edit == nil) {
-				t.Fatalf("%s: err=%v", tc.name, err)
+			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%s: err=%v, want %q", tc.name, err, tc.want)
 			}
 		})
 	}
