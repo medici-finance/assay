@@ -136,6 +136,12 @@ func TestReadOnlyTreeSweeps(t *testing.T) {
 //
 // regression: #9274
 func TestIsolatedCopyStillBreaks(t *testing.T) {
+	// The superuser check probes a sentinel of its own, before the run, so
+	// a harness that loosens the planted file cannot turn a failure into a
+	// skip (correctness review C1).
+	if !modeBitsBind(t) {
+		t.Skip("a 0444 file stays writable (superuser); could not check")
+	}
 	src, path := writeSrc(t, "v.txt", "answer=42\n")
 	var probe string
 	inSource := false
@@ -160,10 +166,6 @@ func TestIsolatedCopyStillBreaks(t *testing.T) {
 		},
 	}
 	rep := h.Run()
-	if f, err := os.OpenFile(probe, os.O_WRONLY, 0); err == nil {
-		_ = f.Close()
-		t.Skip("a 0444 file stays writable (superuser); could not check")
-	}
 	if inSource {
 		t.Fatalf("the suite ran in the source tree, not in the isolated copy:\n%s", rep.Summary())
 	}
@@ -265,5 +267,227 @@ func TestUnwritableOutsideTreeKept(t *testing.T) {
 	}
 	if f, err := unwritableFile(root, []string{outside, "missing.txt"}); f != "" {
 		t.Fatalf("unwritableFile = %q (%v), want none", f, err)
+	}
+}
+
+// modeBitsBind reports whether a 0444 file refuses a write here. A superuser
+// ignores the mode bits, and then the read-only routes cannot be checked. It
+// probes a sentinel of its own, never a file the code under test handles.
+func modeBitsBind(t *testing.T) bool {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "sentinel")
+	if err := os.WriteFile(p, []byte("x"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY, 0)
+	if err == nil {
+		_ = f.Close()
+		return false
+	}
+	return true
+}
+
+// writeSpec writes s as a spec file and returns its path.
+func writeSpec(t *testing.T, s spec) string {
+	t.Helper()
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "spec.json")
+	if err := os.WriteFile(p, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A tree whose files are all writable is swept in place, as before #9274:
+// the suite runs in the tree itself and no copy is announced. A spec `file`
+// that names a directory is not a file muhar could write, in place or in a
+// copy, so it stays one COULD_NOT_MUTATE mutation in a healthy run
+// (correctness review C2) instead of sending the run into a copy.
+//
+// regression: #9274 (correctness review C2)
+func TestWritableTreeInPlace(t *testing.T) {
+	answer := Mutation{Name: "answer changes", File: "data/value.txt", Old: "answer=42", New: "answer=43"}
+	dirFile := Mutation{Name: "names a directory", File: "data", Old: "a", New: "b"}
+	for _, tc := range []struct {
+		name string
+		ms   []Mutation
+		want []string
+	}{
+		{"plain", []Mutation{answer}, []string{"Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate."}},
+		{"dir-file", []Mutation{answer, dirFile}, []string{"COULD_NOT_MUTATE", "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{"data/value.txt": "answer=42\nunit=cm\n"})
+			realRoot, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cwds := filepath.Join(t.TempDir(), "cwd.log")
+			code, out, errOut := sweepOut(t, "-spec", writeSpec(t, spec{
+				Root:      root,
+				Test:      "pwd -P >> '" + cwds + "'; grep -q '^answer=42$' data/value.txt",
+				Control:   Mutation{Name: "control: answer moves", File: "data/value.txt", Old: "answer=42", New: "answer=41"},
+				Mutations: tc.ms,
+			}))
+			if code != 0 || !strings.Contains(out, "Harness healthy") {
+				t.Fatalf("exit %d, want 0 and a healthy run\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(out, w) {
+					t.Fatalf("report lacks %q:\n%s", w, out)
+				}
+			}
+			if strings.Contains(errOut, "cannot be edited in place") {
+				t.Fatalf("a writable tree was sent into a copy:\n%s", errOut)
+			}
+			log, err := os.ReadFile(cwds)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, cwd := range strings.Fields(string(log)) {
+				if cwd != realRoot {
+					t.Fatalf("the suite ran in %s, not in the tree %s", cwd, realRoot)
+				}
+			}
+		})
+	}
+}
+
+// A planted path under a directory symlink is not "missing" just because
+// the file is not there yet: if the link does not resolve, or resolves out
+// of the copy, a file that appears there while the suite runs would carry
+// every mutant out of the copy. Provisioning refuses both, whether the link
+// is absolute or relative, and nothing is written.
+//
+// regression: #9274 (security review S1)
+func TestMissingUnderLinkRefused(t *testing.T) {
+	if !modeBitsBind(t) {
+		t.Skip("a 0444 file stays writable (superuser); could not check")
+	}
+	for _, tc := range []struct{ shape, want string }{
+		{"absolute", "does not resolve"},
+		{"relative", "does not resolve"},
+		{"outside-dir", "resolves outside the isolated copy"},
+	} {
+		shape := tc.shape
+		t.Run(shape, func(t *testing.T) {
+			tmp := t.TempDir()
+			root := t.TempDir()
+			seen := filepath.Join(t.TempDir(), "seen.log")
+			if err := os.WriteFile(filepath.Join(root, "ctl.txt"), []byte("ok\n"), 0o444); err != nil {
+				t.Fatal(err)
+			}
+			// Each target is where the copy's link would lead: the relative
+			// one resolves from the copy, which is made under TMPDIR.
+			link, later := filepath.Join(tmp, "out", "later"), filepath.Join(tmp, "out", "later")
+			switch shape {
+			case "relative":
+				link, later = filepath.Join("..", "later"), filepath.Join(tmp, "later")
+			case "outside-dir":
+				// The link resolves, but the file under it is not there yet.
+				if err := os.MkdirAll(later, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink(link, filepath.Join(root, "data")); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("TMPDIR", tmp)
+			code, out, errOut := sweepOut(t, "-spec", writeSpec(t, spec{
+				Root: root,
+				// The suite creates the link's target on its first run.
+				Test: `mkdir -p "$(readlink data)" && { [ -f data/value.txt ] || printf 'answer=42\nunit=cm\n' > data/value.txt; } && ` +
+					"cat data/value.txt >> '" + seen + "'; grep -q '^ok$' ctl.txt",
+				Control: Mutation{Name: "control: ctl moves", File: "ctl.txt", Old: "ok", New: "no"},
+				Mutations: []Mutation{
+					{Name: "answer changes", File: "data/value.txt", Old: "answer=42", New: "answer=43"},
+					{Name: "unit changes", File: "data/value.txt", Old: "unit=cm", New: "unit=mm"},
+				},
+			}))
+			if log, _ := os.ReadFile(seen); strings.Contains(string(log), "answer=43") || strings.Contains(string(log), "unit=mm") {
+				t.Errorf("a mutant was written through the link:\n%s", log)
+			}
+			if got, err := os.ReadFile(filepath.Join(later, "value.txt")); err == nil && string(got) != "answer=42\nunit=cm\n" {
+				t.Errorf("the link's target was changed: %q", got)
+			}
+			if code != 2 || !strings.Contains(out, "HARNESS BROKEN") || !strings.Contains(out, tc.want) {
+				t.Errorf("exit %d, want 2 and HARNESS BROKEN\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+			}
+		})
+	}
+}
+
+// A relative `file` that climbs out of the tree would, in a copy, name a file
+// next to the copy instead of the one the spec meant. The isolated route
+// refuses it, and neither file is written.
+//
+// regression: #9274 (security review S1)
+func TestEscapingFileRefused(t *testing.T) {
+	if !modeBitsBind(t) {
+		t.Skip("a 0444 file stays writable (superuser); could not check")
+	}
+	tmp := t.TempDir()
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"data/value.txt": "answer=42\n"})
+	if err := os.Chmod(filepath.Join(root, "data", "value.txt"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	meant := filepath.Join(filepath.Dir(root), "x.txt")
+	astray := filepath.Join(tmp, "x.txt")
+	for _, p := range []string{meant, astray} {
+		if err := os.WriteFile(p, []byte("x=1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("TMPDIR", tmp)
+	code, out, errOut := sweepOut(t, "-spec", writeSpec(t, spec{
+		Root:      root,
+		Test:      "grep -q '^answer=42$' data/value.txt",
+		Control:   Mutation{Name: "control: answer moves", File: "data/value.txt", Old: "answer=42", New: "answer=41"},
+		Mutations: []Mutation{{Name: "sibling changes", File: "../x.txt", Old: "x=1", New: "x=2"}},
+	}))
+	for _, p := range []string{meant, astray} {
+		if got, _ := os.ReadFile(p); string(got) != "x=1\n" {
+			t.Errorf("%s changed: %q", p, got)
+		}
+	}
+	if code != 2 || !strings.Contains(out, "HARNESS BROKEN") || !strings.Contains(out, "leaves the tree") {
+		t.Errorf("exit %d, want 2 and HARNESS BROKEN\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+}
+
+// The copy's own path is resolved before a planted path is checked against
+// it, so a TMPDIR reached through a symlink does not make every in-copy file
+// look like it leads out of the copy.
+//
+// regression: #9274 (correctness review A2)
+func TestTmpdirSymlinkSweeps(t *testing.T) {
+	both := []Mutation{
+		{Name: "answer changes", File: "data/value.txt", Old: "answer=42", New: "answer=43"},
+		{Name: "unit changes", File: "data/value.txt", Old: "unit=cm", New: "unit=mm"},
+	}
+	root, specPath := roFixture(t, both)
+	if !makeReadOnly(t, root) {
+		t.Skip("the tree stays writable after chmod (running as a superuser); could not check the read-only route")
+	}
+	tmp := t.TempDir()
+	realTmp := filepath.Join(tmp, "real")
+	if err := os.Mkdir(realTmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realTmp, filepath.Join(tmp, "link")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", filepath.Join(tmp, "link"))
+	code, out, errOut := sweepOut(t, "-spec", specPath)
+	if code != 0 || !strings.Contains(out, "Totals: 1 caught, 1 NOT CAUGHT, 0 could-not-mutate.") {
+		t.Fatalf("exit %d, want 0 and the writable tree's verdicts\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	if left, _ := os.ReadDir(realTmp); len(left) != 0 {
+		t.Fatalf("the copy was left behind: %v", left)
 	}
 }

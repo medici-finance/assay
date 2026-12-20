@@ -419,7 +419,9 @@ After each mutation the original bytes are written back, whatever the verdict.
   report shows `NOT_CAUGHT` (or `COULD_NOT_MUTATE` when two workers collide)
   for mutations that are in fact caught. An absolute `file` on the control
   turns this into `HARNESS BROKEN`, but an absolute path on a mutation alone
-  does not. With `-j 1` absolute paths work. (Tracked as
+  does not. With `-j 1` absolute paths work, unless the tree is read-only and
+  the run goes into a copy: then the same applies as under `-j` > 1 (see
+  [Read-only trees](#read-only-trees)). (Tracked as
   [#2645](https://github.com/medici-finance/assay/issues/2645).)
 
 If a worker's copy cannot be made, the run is `HARNESS BROKEN` (exit 2). It
@@ -441,18 +443,27 @@ In the copy, each file the spec mutates is given an owner write bit, and
 nothing else is changed. The verdicts and the report are the same as a
 writable tree gives. If the copy cannot be made, or a mutated file still
 cannot be written or restored inside it, the run is `HARNESS BROKEN` as
-before. Missing files, and files outside the tree, are not checked: a copy
-of the tree would not help with them, so they behave as they always have. A
-tree whose files are all writable is swept exactly as before.
+before. Missing paths, paths that are not regular files (a directory, say),
+and files outside the tree are not checked: a copy of the tree would not
+help with them, so they behave as they always have. When every regular file
+inside the tree that the spec mutates can be opened for writing, the sweep
+runs in place, as it did before this check existed.
 
-What the copy protects, exactly. A file the spec names by a relative path is
-written only in the copy. The copy keeps symlinks as symlinks (see above), so
-a mutated file that is a symlink, or sits under a directory symlink, is
-resolved first: if it leads out of the copy, or to something that is not a
-regular file, the copy is refused and the run is `HARNESS BROKEN`. Nothing is
-loosened or written through such a link. A `file` given as an absolute path
-is used where it is, as with `-j` (see "Use relative `file` paths" above), so
-the copy does not cover it.
+What the copy protects, exactly. A file the spec names by a relative path
+inside the tree is written only in the copy. A relative path that climbs out
+of the tree (`../x.txt`) would name a file next to the copy instead of the
+one you meant, so the copy is refused and the run is `HARNESS BROKEN`. The
+copy keeps symlinks as symlinks (see above), so each mutated path is checked
+component by component: if a symlink on it leads out of the copy or does not
+resolve, or the path names something that is not a regular file, the copy is
+refused and the run is `HARNESS BROKEN`. A path that does not exist yet is
+accepted only when every symlink on the way to it resolves inside the copy.
+Nothing is loosened or written through such a link. A `file` given as
+an absolute path is used where it is, as with `-j` (see "Use relative
+`file` paths" above), so the copy does not cover it: in a tree that is only
+partly read-only, a writable file named by an absolute path is mutated in
+the source while the suite runs in the copy, and its mutants read as
+`NOT_CAUGHT`. Use relative paths.
 
 ### Sharing a host budget
 
@@ -777,7 +788,8 @@ from `tools/desk` with no `root`, so their `file` paths are relative to
   [Parallel runs](#parallel-runs--j)), the mutations are written into your own
   tree and restored after each one. Commit or stash your work first, so `git status` after a run shows
   anything left behind. A tree `muhar` cannot write is swept in a copy
-  instead, and its relative `file` paths are written only in that copy (see
+  instead. Its relative `file` paths inside the tree are written only in that
+  copy, and a relative path that leaves the tree is refused (see
   [Read-only trees](#read-only-trees) for symlinks and absolute paths).
 - `muhar` makes no network calls. It writes to the tree under test, its
   temporary directories and, when opted in, the explicit shared lease
