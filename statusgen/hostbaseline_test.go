@@ -181,7 +181,11 @@ func TestProtectedHostEntry(t *testing.T) {
 		{name: "dirty", want: "untracked changes", setup: func(t *testing.T) {
 			dirt := filepath.Join(f.root, "untracked")
 			putFile(t, dirt, "dirty")
-			t.Cleanup(func() { os.Remove(dirt) })
+			t.Cleanup(func() {
+				if err := os.Remove(dirt); err != nil && !os.IsNotExist(err) {
+					t.Error(err)
+				}
+			})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -436,29 +440,37 @@ func TestBaselineLogsIntact(t *testing.T) {
 	const name = "row-000001.log"
 	for _, tc := range []struct {
 		name string
-		edit func(dir string, ff map[string]failFirst, logs *baseOutputLog)
+		edit func(dir string, ff map[string]failFirst, logs *baseOutputLog) error
 	}{
 		{"intact", nil},
-		{"directory mode", func(dir string, _ map[string]failFirst, _ *baseOutputLog) { os.Chmod(dir, 0o750) }},
-		{"file mode", func(dir string, _ map[string]failFirst, _ *baseOutputLog) { os.Chmod(filepath.Join(dir, name), 0o640) }},
-		{"unproven", func(_ string, ff map[string]failFirst, _ *baseOutputLog) {
+		{"directory mode", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error { return os.Chmod(dir, 0o750) }},
+		{"file mode", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error {
+			return os.Chmod(filepath.Join(dir, name), 0o640)
+		}},
+		{"unproven", func(_ string, ff map[string]failFirst, _ *baseOutputLog) error {
 			f := ff["1"]
 			f.State = baseUnproven
 			ff["1"] = f
+			return nil
 		}},
-		{"digest", func(_ string, ff map[string]failFirst, _ *baseOutputLog) {
+		{"digest", func(_ string, ff map[string]failFirst, _ *baseOutputLog) error {
 			f := ff["1"]
 			f.OutputDigest = "sha256:" + strings.Repeat("0", 64)
 			ff["1"] = f
+			return nil
 		}},
-		{"name", func(_ string, ff map[string]failFirst, _ *baseOutputLog) {
+		{"name", func(_ string, ff map[string]failFirst, _ *baseOutputLog) error {
 			f := ff["1"]
 			f.LogName = "row-000002.log"
 			ff["1"] = f
+			return nil
 		}},
-		{"unrecorded", func(_ string, _ map[string]failFirst, logs *baseOutputLog) { delete(logs.rows, "1") }},
-		{"content", func(dir string, _ map[string]failFirst, _ *baseOutputLog) {
-			os.WriteFile(filepath.Join(dir, name), []byte("changed"), 0o600)
+		{"unrecorded", func(_ string, _ map[string]failFirst, logs *baseOutputLog) error {
+			delete(logs.rows, "1")
+			return nil
+		}},
+		{"content", func(dir string, _ map[string]failFirst, _ *baseOutputLog) error {
+			return os.WriteFile(filepath.Join(dir, name), []byte("changed"), 0o600)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -474,12 +486,18 @@ func TestBaselineLogsIntact(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer root.Close()
+			t.Cleanup(func() {
+				if err := root.Close(); err != nil {
+					t.Error(err)
+				}
+			})
 			digest := fmt.Sprintf("sha256:%x", sha256.Sum256(data))
 			logs := &baseOutputLog{dir: root, rows: map[string]baseOutputRecord{"1": {name: name, digest: digest}}}
 			ff := map[string]failFirst{"1": {State: baseRed, OutputDigest: digest, LogName: name}}
 			if tc.edit != nil {
-				tc.edit(dir, ff, logs)
+				if err := tc.edit(dir, ff, logs); err != nil {
+					t.Fatal(err)
+				}
 			}
 			err = baselineLogsIntact(logs, ff, map[string]bool{"1": true})
 			if (err == nil) != (tc.edit == nil) {
