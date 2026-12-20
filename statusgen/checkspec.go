@@ -1097,7 +1097,7 @@ const (
 // runChecks dispatches `statusgen checks <sub>`; lint is the only sub-verb.
 func runChecks(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "lint" {
-		fmt.Fprintln(stderr, "usage: statusgen checks lint [--root DIR] [FILE...]")
+		_, _ = fmt.Fprintln(stderr, "usage: statusgen checks lint [--root DIR] [FILE...]")
 		return checksLintUsage
 	}
 	return runChecksLint(args[1:], stdout, stderr)
@@ -1118,7 +1118,7 @@ func runChecksLint(args []string, stdout, stderr io.Writer) int {
 	if len(files) == 0 {
 		var err error
 		if files, err = checkSpecFilesUnder(*root); err != nil {
-			fmt.Fprintf(stderr, "checks lint: %s: read: could-not-check: %v\n", *root, err)
+			_, _ = fmt.Fprintf(stderr, "checks lint: %s: read: could-not-check: %v\n", *root, err)
 			return checksLintCouldNotCheck
 		}
 	}
@@ -1127,7 +1127,7 @@ func runChecksLint(args []string, stdout, stderr io.Writer) int {
 	for _, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
-			fmt.Fprintf(stdout, "%s: read: could-not-check: %v\n", f, err)
+			_, _ = fmt.Fprintf(stdout, "%s: read: could-not-check: %v\n", f, err)
 			cnc++
 			continue
 		}
@@ -1144,7 +1144,7 @@ func runChecksLint(args []string, stdout, stderr io.Writer) int {
 		}
 		sortCheckFindings(findings)
 		for _, x := range findings {
-			fmt.Fprintf(stdout, "%s: %s\n", f, x)
+			_, _ = fmt.Fprintf(stdout, "%s: %s\n", f, x)
 			if x.CouldNotCheck {
 				cnc++
 			} else {
@@ -1158,7 +1158,7 @@ func runChecksLint(args []string, stdout, stderr io.Writer) int {
 	case cnc > 0:
 		return checksLintCouldNotCheck
 	}
-	fmt.Fprintf(stdout, "checks lint: %d file(s) clean\n", len(files))
+	_, _ = fmt.Fprintf(stdout, "checks lint: %d file(s) clean\n", len(files))
 	return checksLintClean
 }
 
