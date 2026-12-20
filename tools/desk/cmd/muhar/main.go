@@ -530,9 +530,10 @@ func sweep(o options, stdout, stderr io.Writer) (code int) {
 		return 1
 	}
 	// A tree muhar cannot write is swept in a copy, never in place (#9274):
-	// see readonly.go. A writable tree skips this branch entirely. With an
-	// unreadable cwd there is no tree to locate, so the probe is skipped and a
-	// -j 1 sweep runs in place exactly as it did before the probe existed.
+	// see readonly.go. A tree whose in-tree files are all writable, symlinks
+	// resolved, skips this branch entirely. With an unreadable cwd there is no
+	// tree to locate, so the probe is skipped and a -j 1 sweep runs in place
+	// exactly as it did before the probe existed.
 	probeRoot := srcRoot
 	if abs, err := filepath.Abs(srcRoot); err == nil {
 		probeRoot = abs

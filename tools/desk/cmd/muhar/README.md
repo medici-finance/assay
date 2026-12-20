@@ -443,11 +443,14 @@ In the copy, each file the spec mutates is given an owner write bit, and
 nothing else is changed. The verdicts and the report are the same as a
 writable tree gives. If the copy cannot be made, or a mutated file still
 cannot be written or restored inside it, the run is `HARNESS BROKEN` as
-before. Missing paths, paths that are not regular files (a directory, say),
+before. Missing paths (including a path under a regular file, such as
+`data/value.txt/x`), paths that are not regular files (a directory, say),
 and files outside the tree are not checked: a copy of the tree would not
-help with them, so they behave as they always have. When every regular file
-inside the tree that the spec mutates can be opened for writing, the sweep
-runs in place, as it did before this check existed.
+help with them, so they behave as they always have. A path inside the tree
+that resolves through a symlink to a file outside the tree counts as outside.
+When every regular file inside the tree, symlinks resolved, that the spec
+mutates can be opened for writing, the sweep runs in place, as it did before
+this check existed.
 
 What the copy protects, exactly. A file the spec names by a relative path
 inside the tree is written only in the copy. A relative path that climbs out
@@ -456,8 +459,10 @@ one you meant, so the copy is refused and the run is `HARNESS BROKEN`. The
 copy keeps symlinks as symlinks (see above), so each mutated path is checked
 component by component: if a symlink on it leads out of the copy or does not
 resolve, or the path names something that is not a regular file, the copy is
-refused and the run is `HARNESS BROKEN`. A path that does not exist yet is
-accepted only when every symlink on the way to it resolves inside the copy.
+refused and the run is `HARNESS BROKEN`. A path that does not exist yet, or
+that runs under a regular file, is accepted only when every symlink on the
+way to it resolves inside the copy; it is then `COULD_NOT_MUTATE`, as in
+place.
 Nothing is loosened or written through such a link. A `file` given as
 an absolute path is used where it is, as with `-j` (see "Use relative
 `file` paths" above), so the copy does not cover it: in a tree that is only

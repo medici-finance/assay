@@ -189,7 +189,9 @@ func TestIsolatedCopyStillBreaks(t *testing.T) {
 // so the copy's link still names the original. Provisioning refuses, the run
 // is HARNESS BROKEN as it was before #9274, and the outside file keeps its
 // mode and bytes and never holds a mutant. Both shapes are covered: the file
-// itself is an absolute symlink, and its directory is one.
+// itself is an absolute symlink, and its directory is one. A read-only file
+// inside the tree (ro.txt) sends the run into the copy: an outside file alone
+// is left to the in-place sweep (TestWritableTreeInPlace).
 //
 // regression: #9274 (security review S1)
 func TestSymlinkOutsideCopyRefused(t *testing.T) {
@@ -206,6 +208,9 @@ func TestSymlinkOutsideCopyRefused(t *testing.T) {
 				t.Skip("a 0444 file stays writable (superuser); could not check")
 			}
 			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "ro.txt"), []byte("ro=1\n"), 0o444); err != nil {
+				t.Fatal(err)
+			}
 			if shape == "file-link" {
 				if err := os.Mkdir(filepath.Join(root, "data"), 0o755); err != nil {
 					t.Fatal(err)
@@ -224,6 +229,7 @@ func TestSymlinkOutsideCopyRefused(t *testing.T) {
 				Mutations: []Mutation{
 					{Name: "answer changes", File: "data/value.txt", Old: "answer=42", New: "answer=43"},
 					{Name: "unit changes", File: "data/value.txt", Old: "unit=cm", New: "unit=mm"},
+					{Name: "read-only file", File: "ro.txt", Old: "ro=1", New: "ro=2"},
 				},
 			}
 			raw, err := json.Marshal(s)
@@ -303,25 +309,59 @@ func writeSpec(t *testing.T, s spec) string {
 
 // A tree whose files are all writable is swept in place, as before #9274:
 // the suite runs in the tree itself and no copy is announced. A spec `file`
-// that names a directory is not a file muhar could write, in place or in a
-// copy, so it stays one COULD_NOT_MUTATE mutation in a healthy run
-// (correctness review C2) instead of sending the run into a copy.
+// that no copy of the tree could make writable stays one COULD_NOT_MUTATE
+// mutation in a healthy run instead of sending the run into a copy
+// (correctness review C2): a directory, and an in-tree symlink (absolute,
+// relative, or a directory link) to a read-only file outside the tree. The
+// outside file keeps its mode and bytes.
 //
 // regression: #9274 (correctness review C2)
 func TestWritableTreeInPlace(t *testing.T) {
 	answer := Mutation{Name: "answer changes", File: "data/value.txt", Old: "answer=42", New: "answer=43"}
 	dirFile := Mutation{Name: "names a directory", File: "data", Old: "a", New: "b"}
+	viaLink := Mutation{Name: "via an outside link", File: "ext", Old: "answer=42", New: "answer=43"}
+	viaDir := Mutation{Name: "via an outside dir", File: "lnk/value.txt", Old: "answer=42", New: "answer=43"}
+	oneCNM := []string{"COULD_NOT_MUTATE", "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate."}
 	for _, tc := range []struct {
 		name string
+		link string // "", "abs", "rel" or "dir": how the tree reaches the outside file
 		ms   []Mutation
 		want []string
 	}{
-		{"plain", []Mutation{answer}, []string{"Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate."}},
-		{"dir-file", []Mutation{answer, dirFile}, []string{"COULD_NOT_MUTATE", "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate."}},
+		{"plain", "", []Mutation{answer}, []string{"Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate."}},
+		{"dir-file", "", []Mutation{answer, dirFile}, oneCNM},
+		{"link-abs", "abs", []Mutation{answer, viaLink}, oneCNM},
+		{"link-rel", "rel", []Mutation{answer, viaLink}, oneCNM},
+		{"link-dir", "dir", []Mutation{answer, viaDir}, oneCNM},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeFiles(t, root, map[string]string{"data/value.txt": "answer=42\nunit=cm\n"})
+			var outside string
+			if tc.link != "" {
+				if !modeBitsBind(t) {
+					t.Skip("a 0444 file stays writable (superuser); could not check")
+				}
+				outDir := t.TempDir()
+				outside = filepath.Join(outDir, "value.txt")
+				if err := os.WriteFile(outside, []byte("answer=42\n"), 0o444); err != nil {
+					t.Fatal(err)
+				}
+				at, name := outside, "ext"
+				switch tc.link {
+				case "rel":
+					rel, err := filepath.Rel(root, outside)
+					if err != nil {
+						t.Fatal(err)
+					}
+					at = rel
+				case "dir":
+					at, name = outDir, "lnk"
+				}
+				if err := os.Symlink(at, filepath.Join(root, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
 			realRoot, err := filepath.EvalSymlinks(root)
 			if err != nil {
 				t.Fatal(err)
@@ -333,6 +373,15 @@ func TestWritableTreeInPlace(t *testing.T) {
 				Control:   Mutation{Name: "control: answer moves", File: "data/value.txt", Old: "answer=42", New: "answer=41"},
 				Mutations: tc.ms,
 			}))
+			if outside != "" {
+				info, err := os.Stat(outside)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := os.ReadFile(outside); string(got) != "answer=42\n" || info.Mode().Perm() != 0o444 {
+					t.Errorf("the outside file changed: %q, mode %o", got, info.Mode().Perm())
+				}
+			}
 			if code != 0 || !strings.Contains(out, "Harness healthy") {
 				t.Fatalf("exit %d, want 0 and a healthy run\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 			}
@@ -354,6 +403,29 @@ func TestWritableTreeInPlace(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A `file` under a regular file (data/value.txt/x) names nothing muhar could
+// write. In place that is one COULD_NOT_MUTATE mutation; the isolated copy of
+// a read-only tree must report it the same way, not discard the run
+// (correctness review A4).
+//
+// regression: #9274 (correctness review A4)
+func TestFileUnderFileSkipped(t *testing.T) {
+	root, spec := roFixture(t, []Mutation{
+		{Name: "answer changes", File: "data/value.txt", Old: "answer=42", New: "answer=43"},
+		{Name: "under a file", File: "data/value.txt/x", Old: "a", New: "b"},
+	})
+	if !makeReadOnly(t, root) {
+		t.Skip("the tree stays writable after chmod (running as a superuser); could not check the read-only route")
+	}
+	code, out, errOut := sweepOut(t, "-spec", spec)
+	if code != 0 || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
+		t.Fatalf("exit %d, want 0 and one could-not-mutate\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "cannot be edited in place") {
+		t.Fatalf("the read-only tree did not take the copy route:\n%s", errOut)
 	}
 }
 

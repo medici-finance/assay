@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Read-only source trees (#9274).
@@ -26,7 +27,9 @@ import (
 // of the tree, or when a planted path goes through a symlink that resolves
 // out of the copy or does not resolve. A file named by an absolute path is
 // used where it is, as under -j (README, "Use relative file paths"). A tree
-// whose regular files are all writable takes the in-place path as before.
+// whose in-tree regular files, symlinks resolved, are all writable takes the
+// in-place path as before; a path that resolves outside the tree is left to
+// the in-place sweep, since a copy of the tree would not hold its target.
 
 // unwritableFile returns the first file the spec would mutate that lies
 // inside srcRoot, is a regular file, and cannot be opened for writing, with
@@ -34,13 +37,24 @@ import (
 // not a regular file (a directory, say), is left to the sweep, which already
 // reports it as COULD_NOT_MUTATE: no copy could make it writable. A file
 // outside srcRoot is left alone too: a copy of the tree would not hold it, so
-// copying cannot help.
+// copying cannot help. That includes a path inside the tree that resolves,
+// through a symlink, to a file outside it: the copy keeps the link, so the
+// copy route would refuse it (insideCopy), and in place it stays one
+// COULD_NOT_MUTATE mutation, as before.
 //
 // The probe opens for writing without O_TRUNC or O_CREATE, the same check the
 // schemata planner makes; it changes nothing on disk.
 func unwritableFile(srcRoot string, files []string) (string, error) {
+	realRoot, err := filepath.EvalSymlinks(srcRoot)
+	if err != nil {
+		realRoot = srcRoot
+	}
 	for _, f := range plantedFiles(srcRoot, files) {
-		if info, err := os.Stat(f); err != nil || !info.Mode().IsRegular() {
+		real, err := filepath.EvalSymlinks(f)
+		if err != nil || !within(realRoot, real) {
+			continue
+		}
+		if info, err := os.Stat(real); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
 		w, err := os.OpenFile(f, os.O_WRONLY, 0)
@@ -133,7 +147,7 @@ func readOnlyWorkspace(srcRoot string, files []string) func(id int) (string, fun
 // regular file: the sweep must never write such a path.
 func insideCopy(realDir, rel string) (string, os.FileInfo, error) {
 	cp := filepath.Join(realDir, rel)
-	if _, err := os.Lstat(cp); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(cp); notThere(err) {
 		return "", nil, missingInsideCopy(realDir, rel)
 	}
 	target, err := filepath.EvalSymlinks(cp)
@@ -153,6 +167,14 @@ func insideCopy(realDir, rel string) (string, os.FileInfo, error) {
 	return target, info, nil
 }
 
+// notThere reports whether err means nothing exists at the path: it is
+// missing, or a component above it is a regular file (data/value.txt/x). In
+// place, the sweep reports either as COULD_NOT_MUTATE, so the copy treats
+// both alike.
+func notThere(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
 // missingInsideCopy checks a planted path that Lstat reports missing. Lstat
 // follows every component but the last, so a parent directory that is a
 // dangling symlink reads as missing too, and if the link's target appeared
@@ -165,7 +187,7 @@ func missingInsideCopy(realDir, rel string) error {
 	for _, part := range strings.Split(filepath.Clean(rel), string(filepath.Separator)) {
 		cur = filepath.Join(cur, part)
 		info, err := os.Lstat(cur)
-		if errors.Is(err, fs.ErrNotExist) {
+		if notThere(err) {
 			return nil
 		}
 		if err != nil {
