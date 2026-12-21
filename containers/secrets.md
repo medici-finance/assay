@@ -86,8 +86,9 @@ beyond this document):
 
 | Variable | Purpose |
 |---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | Personal Claude Code subscription for the owner’s own automation. Inject only at runtime from a private, single-owner store. |
 | `ANTHROPIC_API_KEY` | Primary API key for the model endpoint. |
-| `ANTHROPIC_AUTH_TOKEN` | Bearer / OAuth token, the SDK's second-choice credential. |
+| `ANTHROPIC_AUTH_TOKEN` | Bearer token for a gateway. Claude Code subscriptions use the separate variable above. |
 | `ANTHROPIC_IDENTITY_TOKEN` | Workload-identity-federation JWT (inline form). |
 | `ANTHROPIC_IDENTITY_TOKEN_FILE` | Path to a **mounted** WIF JWT file (the file is a mounted secret, like the PEM; only the path is an env value). |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK` | Gateway credentials when the endpoint is reached via Amazon Bedrock. |
@@ -481,11 +482,16 @@ credential **reports exactly what is missing and exits non-zero**. It does not
 start in a degraded or anonymous mode, and — critically — **it never falls back
 to ambient host credentials.**
 
-This last point is specific, not rhetorical. The model SDK/CLI resolves
-credentials through a fallback chain: `ANTHROPIC_API_KEY`, then
-`ANTHROPIC_AUTH_TOKEN`, then an on-disk OAuth profile, then workload-identity
-env vars, then a default profile on disk. Inside a container that chain must
-terminate at the **runtime-injected** credential and nowhere else:
+For [Claude Code subscription authentication](https://code.claude.com/docs/en/authentication),
+use the owner’s `claude setup-token` flow. Keep account credentials private.
+Do not share the subscription across users, alias it to a gateway token or
+combine it with another provider. In particular, use a dedicated per-role
+Secret or private env file, never a shared desk default. Preflight rejects
+conflicting credentials, custom headers and explicit routing overrides.
+The operator must exclude competing managed
+gateway settings and API key helpers. Preflight checks presence and explicit
+route conflicts only. It cannot validate the token or prove billing.
+The effective credential must come from the approved runtime source.
 
 - The image ships **no** baked credential profile, and `$HOME`/config does not
   resolve to any host-mounted profile directory the operator did not

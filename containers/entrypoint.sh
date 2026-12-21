@@ -67,6 +67,24 @@ fi
 # at the runtime-injected credential and NEVER at an ambient host credential —
 # "started on an unknown credential" is the exact failure this forbids.
 model_cred=0
+# Claude Code consumes its subscription token under its own name. Reject
+# ambiguous routes before a higher-priority provider can silently win.
+if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+  case "$CLAUDE_CODE_OAUTH_TOKEN" in
+    *[[:space:]]*) fail "invalid whitespace in Claude Code subscription credential."; missing=1 ;;
+    *) model_cred=1 ;;
+  esac
+  for v in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_CUSTOM_HEADERS \
+           CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY \
+           ANTHROPIC_IDENTITY_TOKEN ANTHROPIC_IDENTITY_TOKEN_FILE ANTHROPIC_PROFILE \
+           AWS_BEARER_TOKEN_BEDROCK GOOGLE_APPLICATION_CREDENTIALS; do
+    eval "val=\${$v:-}"
+    if [ -n "$val" ]; then
+      fail "$v conflicts with CLAUDE_CODE_OAUTH_TOKEN."
+      missing=1
+    fi
+  done
+fi
 for v in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_IDENTITY_TOKEN \
          AWS_BEARER_TOKEN_BEDROCK; do
   eval "val=\${$v:-}"
@@ -91,8 +109,9 @@ if [ "$model_cred" -eq 0 ]; then
   fail "no model credential found in the runtime environment."
   {
     echo "  set at least one of (see containers/secrets.md §3):"
+    echo "    CLAUDE_CODE_OAUTH_TOKEN    — Claude Code subscription"
     echo "    ANTHROPIC_API_KEY           — primary API key"
-    echo "    ANTHROPIC_AUTH_TOKEN        — bearer / OAuth token"
+    echo "    ANTHROPIC_AUTH_TOKEN        — gateway bearer token"
     echo "    ANTHROPIC_IDENTITY_TOKEN    — workload-identity JWT (inline)"
     echo "    ANTHROPIC_IDENTITY_TOKEN_FILE / GOOGLE_APPLICATION_CREDENTIALS"
     echo "                                — a mounted credential file"
