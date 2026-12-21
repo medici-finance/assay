@@ -16,14 +16,15 @@ import (
 const stateAuthorAdded = "author-added"
 
 type protectedPlan struct {
-	Controls    string // independently qualified head, distinct from any historical original
-	Prospective string // reviewed adoption merge, never the original table
-	Verify      string
-	Evidence    string // only the selected current run; earlier records remain on disk
-	Added       []checkFinding
-	Original    string            // authenticated immutable acceptance-definition revision
-	Revisions   map[string]string // approved per-row amendments; omitted rows retain Original
-	Changes     string            // derived changed-column receipt; never approval input
+	Delivery, DeliveryParent string // authenticated ordinary delivery and first parent
+	Controls                 string // independently qualified head, distinct from any historical original
+	Prospective              string // reviewed adoption merge, never the original table
+	Verify                   string
+	Evidence                 string // only the selected current run; earlier records remain on disk
+	Added                    []checkFinding
+	Original                 string            // authenticated immutable acceptance-definition revision
+	Revisions                map[string]string // approved per-row amendments; omitted rows retain Original
+	Changes                  string            // derived changed-column receipt; never approval input
 }
 
 func closureSatisfied(f checkFinding) bool {
@@ -351,7 +352,7 @@ func (sel runSelection) protectedAcceptance(verify, evidence, proposal string, p
 		}
 		added = append(added, checkFinding{row.ID, stateAuthorAdded, "supplemental row; no acceptance credit (immutable original table preserved)"})
 	}
-	return protectedPlan{Verify: baseline, Evidence: evidence, Added: added, Original: accepted, Revisions: revisions, Changes: changes}, ""
+	return protectedPlan{Delivery: delivery, DeliveryParent: parents[0], Verify: baseline, Evidence: evidence, Added: added, Original: accepted, Revisions: revisions, Changes: changes}, ""
 }
 
 // acceptanceRecordKind classifies a verifyrun --acceptance-record descriptor.

@@ -1,2 +1,0 @@
-### Changed
-- graph-execution/36's Verify table gains an `Env` column. The nine rows that need a disposable PostgreSQL fixture now declare `service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN`, so an admitted witness-Job run can hand them the generated DSN, and the history-only consumers row declares `tree`. No Command, Expect or class changed. The change is an Env-only acceptance transition (`version: 5`) and needs the driver's approval after merge.

@@ -1,3 +1,0 @@
-### Changed
-
-- The shared secret scan no longer refuses a recorded field such as `queueContractVersion=verifyqueue` as a high-entropy run. The new `lower-ident-assign` benign shape admits only a word-shaped key, `=`, and a value of 1 to 24 lowercase letters, optionally followed by one `.Ident`, standing alone and never behind a credential-named key. A random base62, hex or base64 value behind the same key still refuses, as do uppercase, mixed-case or digit-bearing values, a second `.Ident`, a key that is not word-shaped, and a value carrying `/`, `-`, `+` or `=`. A versioned path segment is not covered (#9403).

@@ -1,2 +1,0 @@
-### Added
-- `loopadmin/adapters/axcompat` is an offline instrument that checks AX (google/ax at one pinned revision) against the execution-profile and prepared-environment contracts. It maps an admitted launch to the AX Task it would need, and it refuses missing inputs and needs that AX cannot meet. It classifies 15 compatibility claims from hash-bound source excerpts. The decision is recorded in `docs/reports/agent-execution/ax-compatibility.md`: no-go for production, because the control API is unauthenticated and provider credentials are visible inside the task.
