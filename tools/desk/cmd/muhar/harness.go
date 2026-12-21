@@ -213,9 +213,14 @@ type Harness struct {
 	Budget *hostBudget
 
 	// Workspace provisions an isolated copy of the tree for worker id and
-	// returns its root plus a cleanup. It is only consulted when Jobs > 1;
-	// when it is nil the sweep falls back to running in place.
+	// returns its root plus a cleanup. It is only consulted when Jobs > 1 or
+	// Isolate is set; when it is nil the sweep falls back to running in place.
 	Workspace func(id int) (root string, cleanup func(), err error)
+
+	// Isolate forces even a one-worker sweep into a Workspace copy instead
+	// of the source tree. main sets it when a file the spec mutates cannot be
+	// written in place (#9274); without a Workspace it changes nothing.
+	Isolate bool
 
 	// Selector, when set, narrows each mutation's suite to the tests that can
 	// catch it (selection.go). It is prepared on the pristine tree once the
@@ -528,6 +533,9 @@ func (h *Harness) Run() Report {
 	// workers editing each other's source — fall back to the in-place sweep.
 	if jobs < 1 || h.Workspace == nil {
 		jobs = 1
+	}
+	if jobs == 1 && h.Isolate && h.Workspace != nil {
+		return h.runParallel(1)
 	}
 	if jobs == 1 {
 		rep := h.preflight(h.Root)

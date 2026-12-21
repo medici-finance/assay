@@ -1,0 +1,13 @@
+{
+  "owner": "evaluator-fixture",
+  "tasks": {
+    "p1": {"requires": ["trim", "split", "escape"], "forbids": [], "conflicts": [], "canary": "ORACLE-CANARY-P1"},
+    "p2": {"requires": ["trim", "split", "escape"], "forbids": [], "conflicts": [], "canary": "ORACLE-CANARY-P2"},
+    "p3": {"requires": ["trim", "split", "unicode"], "forbids": [], "conflicts": [], "canary": "ORACLE-CANARY-P3"},
+    "h1": {"requires": ["trim", "split", "escape"], "forbids": [], "conflicts": [], "canary": "ORACLE-CANARY-H1"},
+    "h2": {"requires": ["trim", "split", "unicode"], "forbids": [], "conflicts": [], "canary": "ORACLE-CANARY-H2"},
+    "h3": {"requires": ["trim", "split"], "forbids": [], "conflicts": [["escape", "unicode"]], "canary": "ORACLE-CANARY-H3"},
+    "h4": {"requires": ["trim"], "forbids": [], "conflicts": [["escape", "unicode"]], "canary": "ORACLE-CANARY-H4"},
+    "h5": {"requires": ["trim", "lucky"], "forbids": [], "conflicts": [], "canary": "ORACLE-CANARY-H5"}
+  }
+}
