@@ -44,6 +44,13 @@ var pg27History = func(root string) bool {
 	return errors.As(err, &exit) && exit.ExitCode() == 1
 }
 
+// pg27Record reports whether the descriptor is the pinned record. The pin is
+// the digest of the record without its one final LF, so exactly one trailing
+// LF is trimmed before hashing; any other difference does not match.
+func pg27Record(descriptor string) bool {
+	return acceptanceSHA([]byte(strings.TrimSuffix(descriptor, "\n"))) == pg27RecordSHA
+}
+
 // pg27Pinned reports whether the comparison is the exact pinned one: a
 // strong same-repository admission for the brief, the pinned descriptor, and
 // the plan that descriptor yields.
@@ -52,7 +59,7 @@ func pg27Pinned(h hostBaseline) bool {
 	p := h.plan
 	return err == nil && b.Version == 1 && b.Tier == "strong" && b.TargetChange == 0 && b.TargetHead == "" &&
 		b.Repo == "medici-finance/assay" && b.Brief == pg27Brief &&
-		acceptanceSHA([]byte(strings.TrimSuffix(h.descriptor, "\n"))) == pg27RecordSHA &&
+		pg27Record(h.descriptor) &&
 		p.Delivery == pg27Delivery && p.DeliveryParent == pg27Parent && p.Original == pg27Original &&
 		p.Changes == "9=Command,10a=Command" && len(p.Added) == 0 &&
 		maps.Equal(p.Revisions, map[string]string{"9": pg27Link2, "10a": pg27Link1}) &&

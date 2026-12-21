@@ -14,9 +14,13 @@ const pg27Descriptor = "Verification-Table: delivery=" + pg27Delivery + " base="
 	"\nAcceptance-Transition: link=1 amendment=" + pg27Link1 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-7875177664" +
 	"\nAcceptance-Transition: link=2 amendment=" + pg27Link2 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-7894856636"
 
-// pg27Fixture is the pinned comparison after a base run: every risk-bearing
-// row red with a retained log, except row 9 (the script is absent, exit 127,
-// no log) and row 10a (exit 2 with the delivery refusal). Static data only.
+// pg27Fixture is a synthetic pinned comparison after a base run. Row 9 has
+// exit 127 and no log, because the script is absent. Row 10a has exit 2 with
+// the delivery refusal. Every other row is red with a retained log, which the
+// real base does not match: there, rows 3 and 6 exit 0 because the overlay
+// directory is absent, so grep reads empty input and `test $? -eq 1` passes.
+// Those two rows stay under the generic rule. Their Command-only amendment is
+// tracked as #9470 and is out of scope here. Static data only.
 func pg27Fixture(t *testing.T) (hostBaseline, map[string]failFirst, map[string]bool) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", pg27Brief))
@@ -181,6 +185,35 @@ func TestPG27RecheckRows(t *testing.T) {
 		mutate(&h, ff, risky)
 		if err := pg27Intact(h, ff, risky); err == nil {
 			t.Errorf("%s: comparison accepted", name)
+		}
+	}
+}
+
+// regression: #9468
+func TestPG27RecordTrim(t *testing.T) {
+	if acceptanceSHA([]byte(pg27Descriptor)) != pg27RecordSHA {
+		t.Fatal("the trimmed record does not hash to the pin")
+	}
+	if acceptanceSHA([]byte(pg27Descriptor+"\n")) == pg27RecordSHA {
+		t.Fatal("the untrimmed record hashes to the pin")
+	}
+	h, _, _ := pg27Fixture(t)
+	for _, d := range []string{pg27Descriptor, pg27Descriptor + "\n"} {
+		h.descriptor = d
+		if !pg27Record(d) || !pg27Pinned(h) {
+			t.Errorf("record %q refused", d[len(d)-8:])
+		}
+	}
+	for name, d := range map[string]string{
+		"two LFs": pg27Descriptor + "\n\n",
+		"CRLF":    pg27Descriptor + "\r\n",
+		"space":   pg27Descriptor + " ",
+		"link":    strings.Replace(pg27Descriptor, "link=2", "link=3", 1),
+		"base":    strings.Replace(pg27Descriptor, "base="+pg27Original, "base="+pg27Parent, 1),
+	} {
+		h.descriptor = d
+		if pg27Record(d) || pg27Pinned(h) {
+			t.Errorf("%s: altered record engaged the contract", name)
 		}
 	}
 }
