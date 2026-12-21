@@ -200,5 +200,79 @@ Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `cd statusgen && go test . -run '^TestRowInputDirAdmit$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r1.out" 2>&1 && grep -q -- '--- PASS: TestRowInputDirAdmit' "${TMPDIR:-/tmp}/sg50-r1.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+| 2 | `cd statusgen && go test . -run '^TestRowInputValueRefusals$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r2.out" 2>&1 && grep -E -- '^ +--- PASS: TestRowInputValueRefusals/file-identity ' "${TMPDIR:-/tmp}/sg50-r2.out" && grep -E -- '^ +--- [A-Z]+: TestRowInputValueRefusals/case-volume ' "${TMPDIR:-/tmp}/sg50-r2.out" && grep -- '^--- PASS: TestRowInputValueRefusals ' "${TMPDIR:-/tmp}/sg50-r2.out"` | pass exit=0 sandbox=container-netns | sha256:f06447f1ce57 | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+| 3 | `cd statusgen && go test . -run '^TestRowInputMapShape$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r3.out" 2>&1 && grep -q -- '--- PASS: TestRowInputMapShape' "${TMPDIR:-/tmp}/sg50-r3.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+| 4 | `cd statusgen && go test . -run '^TestRowInputNameDeny$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r4.out" 2>&1 && grep -q -- '--- PASS: TestRowInputNameDeny' "${TMPDIR:-/tmp}/sg50-r4.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+| 5 | `cd statusgen && go test . -run '^TestRowInputToolReads$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r5.out" 2>&1 && grep -q -- '--- PASS: TestRowInputToolReads' "${TMPDIR:-/tmp}/sg50-r5.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+| 6 | `cd statusgen && go test . -run '^TestRowInputLint$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r6.out" 2>&1 && grep -q -- '--- PASS: TestRowInputLint' "${TMPDIR:-/tmp}/sg50-r6.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+| 7 | `cd statusgen && go test . -run '^TestRowInputContainerLane$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r7.out" 2>&1 && grep -q -- '--- PASS: TestRowInputContainerLane' "${TMPDIR:-/tmp}/sg50-r7.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+| 8 | `cd statusgen && go test . -run '^TestRowInputFlow$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r8.out" 2>&1 && grep -q -- '--- PASS: TestRowInputFlow' "${TMPDIR:-/tmp}/sg50-r8.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+| 9 | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec rowinput-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-9] caught' "$d/out" && ! grep -qE '^Totals: 1[0-2] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | fail exit=1 sandbox=container-netns | sha256:56791ceb0343 | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/50 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 sandbox=container-netns | sha256:7afab7edfb69 | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=2 · head=b9e66accc2de · delivering=f10d1a53ed43 |
+Tree-Digest: sha256:6a21967245daaf18173c1e30414081ee76e927835a6e3fc1de5c639ff3913786
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9449 run=efa8961bc9492fef277966b95f2887f98a9f216a82f71dd4c6656faaa7535dc1 source=b9e66accc2de0bc490b4c0cdbde971f1826f2717 brief=docs/streams/statusgen/brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=efa8961bc9492fef277966b95f2887f98a9f216a82f71dd4c6656faaa7535dc1 source=b9e66accc2de0bc490b4c0cdbde971f1826f2717 tree=sha256:6a21967245daaf18173c1e30414081ee76e927835a6e3fc1de5c639ff3913786 witness=sha256:8c7086c79f88901bb37ef66c653842df9b5a5d0d29b21b09a3b97819134b5356 opened=2026-12-20T16:05:23Z closed=2026-12-20T16:20:28Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Non-implementer verifier (attestation medici-finance/assay#9449, claude-opus-5-5, strong) at merged main b9e66accc2de, delivery merge f10d1a53ed43 (medici-finance/assay#9412, base 0b09c0cb8ded). All ten rows ran once in one closed container-netns admission bracket: the pinned verify-runner image above, `--pull never --network none --read-only`, a read-only module cache (digest above) and a read-only git history. `statusgen verifyrun --bracket-digest` reads verdict=match. `deskdispatch --check-verifier` exited 0 before any row and again after this entry was written.
+
+Fail-first: the risk answer sensitive-data is yes, so every row also ran at the base commit 0b09c0cb8ded in the same run. All ten rows are red at base (rows 1-9 rc=1, row 10 rc=2).
+
+Per row. The witness grade binds (medici-finance/assay#9230); a cause given below is context, not a regrade.
+
+| Row | Witness grade | Base | Cause / note |
+|-----|---------------|------|--------------|
+| 1 | fail exit=0 | red rc=1 | check-definition, medici-finance/assay#9063 |
+| 2 | pass exit=0 | red rc=1 | pass, discriminating |
+| 3 | fail exit=0 | red rc=1 | check-definition, medici-finance/assay#9063 |
+| 4 | fail exit=0 | red rc=1 | check-definition, medici-finance/assay#9063 |
+| 5 | fail exit=0 | red rc=1 | check-definition, medici-finance/assay#9063 |
+| 6 | fail exit=0 | red rc=1 | check-definition, medici-finance/assay#9063 |
+| 7 | fail exit=0 | red rc=1 | check-definition, medici-finance/assay#9063 |
+| 8 | fail exit=0 | red rc=1 | check-definition, medici-finance/assay#9063 |
+| 9 | fail exit=1 | red rc=1 | environment, medici-finance/assay#9177 |
+| 10 | pass exit=0 | red rc=2 | pass, discriminating |
+
+Totals: 2 pass, 8 fail, 0 could-not-run.
+
+- Rows 1 and 3-8: each command sends the `go test` output to a file and then asserts with `grep -q`. The row therefore prints nothing (output sha256:e3b0c44298fc is the empty string), and its Expect, output containing `--- PASS: TestRowInput…`, cannot be met from the row's own output. Exit 0 means the test passed and grep found the line in the file, but that is not the graded assertion. This is the defect class tracked by medici-finance/assay#9063 (related: medici-finance/assay#7389). Verify-row amendment request: print the matched line, for example by dropping `-q` as row 2 does. Row 2 shows that shape grades correctly.
+- Row 9: muhar finished with rc 0, and the row failed on its `0 NOT CAUGHT` assertion. A supplemental probe (no credit; same pinned image, read-only, no network) re-ran the muhar step with its full output kept:
+  - muhar found the tree read-only and mutated an isolated copy, so the medici-finance/assay#9274 read-only cause did not apply;
+  - "Harness healthy: baseline GREEN, positive control CAUGHT";
+  - "Totals: 27 caught, 1 NOT CAUGHT, 0 could-not-mutate".
+
+  The surviving mutant is "replace Linux getent with os/user.LookupId", which breaks a Task 2 obligation. The test that should catch it, TestRowInputValueRefusals's getent control, needs os/user.LookupId to succeed for the run uid. In the container, uid 501 has no passwd entry (`getent passwd 501` exits 2), so LookupId fails and the mutant falls back to the original getent path. That makes the mutant equivalent in this lane. The missing run-uid passwd entry is a container-lane gap tracked by medici-finance/assay#9177. No deliverable defect was observed. A runner whose uid has a user-database entry is needed to grade this row green.
+
+No acceptance obligation was observed to fail. Every non-pass row is a check-definition defect (rows 1 and 3-8) or a lane gap (row 9).
+
+Risk-bearing values (the diff is reversible, with irreversible: no; sensitive-data: yes). Enumerated from the diff and the Deliverables:
+- `rowInputSuffixRe` (statusgen/verifieradmission.go:831)
+- `rowInputCredentialParts` (:835)
+- the `ASSAY_INPUT_` prefix (:845)
+- the `_KEY` suffix (:854)
+- `rowInputRootPlaceholder` (:873)
+- `rowInputMapMax` (:877)
+- `rowInputAliasRe` (:879)
+- `rowInputGetent` (:894)
+- `rowInputGetentTimeout` (:1001)
+- `rowInputGetentCap` (:1003)
+- the getent environment `LC_ALL=C` (:1031)
+
+Ranked: the name namespace, the credential parts, the map bound and alias grammar, and the getent paths decide what a row can receive. They come first and are derived below. The timeout, the output cap and the placeholder are reversible operational knobs, so they rank last.
+
+RISK-VALUE: DERIVED — rowInputSuffixRe = `^[A-Z][A-Z0-9_]{0,31}$` (after the `ASSAY_INPUT_` prefix) @ statusgen/verifieradmission.go:831 — Task 3 fixes the name grammar as `^ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}$` (the name namespace is one of the points put to the human on decision issue medici-finance/assay#9407); the namespace is the one the Context facts show no Go source or script reads, so the allow-list cannot shadow a tool's own variable.
+RISK-VALUE: DERIVED — rowInputCredentialParts = `{"TOKEN","SECRET","PASSWORD","CREDENTIAL","PRIVATE"}` plus the `_KEY` suffix @ statusgen/verifieradmission.go:835 and :854 — Task 3 lists exactly these parts; refusing a credential-shaped name inside the namespace keeps a secret-carrying variable from being declared as a path input, which is the sensitive-data risk this brief carries.
+RISK-VALUE: DERIVED — rowInputMapMax = `8` @ statusgen/verifieradmission.go:877 — Task 2 and Option 1 set at most eight aliases; the adopting rows each need two, so eight bounds the input without blocking them.
+RISK-VALUE: DERIVED — rowInputAliasRe = `^[a-z][a-z0-9-]{0,15}$` @ statusgen/verifieradmission.go:879 — Task 2 fixes this key grammar so an upper-case source id is refused; the adopters' aliases are short lower-case words.
+RISK-VALUE: DERIVED — rowInputGetent = `{"/usr/bin/getent","/bin/getent"}` @ statusgen/verifieradmission.go:894 — Task 2 requires these absolute paths in this order and never a PATH search, so an inherited PATH cannot substitute the user-database lookup.
+
+**VERIFY: BLOCKED** — no obligation observed to fail; rows 1 and 3-8 check-definition (medici-finance/assay#9063), row 9 lane gap (medici-finance/assay#9177)
+
 ## Review
 Gate: human (from frontmatter — a risk answer is yes). Human gate is MANDATORY. Reviewer records verdict + date in the stream README table.

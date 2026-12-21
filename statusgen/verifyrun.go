@@ -230,9 +230,10 @@ type witness struct {
 	// gets forged.
 	Note string
 	// Tail is console-only too: the redacted last lines of the combined output
-	// of a row that exited 2 or higher (rowOutputTail), so the cause of a
-	// could-not-check exit is visible in the run's console record and not only
-	// as OutHash. Never written into the row (issue #9154).
+	// of a row that failed or exited 2 or higher (rowOutputTail), so the cause
+	// of a failure or a could-not-check exit is visible in the run's console
+	// record and not only as OutHash. Never written into the row (issues #9154,
+	// #7192).
 	Tail string
 }
 
@@ -1593,25 +1594,27 @@ func netnsFacility() (unsharePath string, ok bool, why string) {
 	return path, true, ""
 }
 
-// rowTailLines and rowTailBytes bound the output tail a row exiting 2 or
-// higher leaves in the console record.
+// rowTailLines and rowTailBytes bound the output tail a row that failed or
+// exited 2 or higher leaves in the console record.
 const (
 	rowTailLines = 20
 	rowTailBytes = 2048
 )
 
-// rowOutputTail is the console record of a row that executed and exited 2 or
-// higher: the last rowTailLines lines (at most rowTailBytes) of its combined
-// stdout and stderr, each indented under a header naming the exit, which the
-// report prints after "row <id>: " on verifyrun's stderr. The row's
-// redaction set is applied to the whole output before it is cut, so a cut can
-// never leave part of a redacted value behind, and every control or format
-// character but a tab is shown as \uXXXX, so a row cannot move the console
-// cursor or reorder the text a reader sees. A row
-// that exited 0 or 1, or never ran, has none: exit 1 is an ordinary failing
-// check, while 2 and above is how a check says it could not look (issue #9154).
-func rowOutputTail(res runResult) string {
-	if res.exit < 2 || len(res.output) == 0 {
+// rowOutputTail is the console record of a row that executed and either
+// failed its Expect (state fail) or exited 2 or higher: the last rowTailLines
+// lines (at most rowTailBytes) of its combined stdout and stderr, each
+// indented under a header naming the exit, which the report prints after
+// "row <id>: " on verifyrun's stderr. The row's redaction set is applied to
+// the whole output before it is cut, so a cut can never leave part of a
+// redacted value behind, and every control or format character but a tab is
+// shown as \uXXXX, so a row cannot move the console cursor or reorder the text
+// a reader sees. A row that passed with exit 0 or 1, or never ran, has none.
+// Exit 2 and above is how a check says it could not look (issue #9154); a
+// failing row keeps its tail because inside an admitted lane nobody can re-run
+// it by hand to see why it failed (issue #7192).
+func rowOutputTail(res runResult, state string) string {
+	if (res.exit < 2 && state != stateFail) || len(res.output) == 0 {
 		return ""
 	}
 	out := string(res.output)
@@ -2372,7 +2375,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			Sandbox:      rowSandbox,
 			Note:         note,
 			Reads:        rowReads(tree, res),
-			Tail:         rowOutputTail(res),
+			Tail:         rowOutputTail(res, state),
 		}
 		if res.serviceLane {
 			w.ServiceLane = serviceLaneWitnessJob
@@ -3660,6 +3663,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	}
+	var comparison *hostBaseline
 	adoptKey := ""
 	controlsMode := strings.HasPrefix(transitionDescriptor, controlsMarker)
 	var controls *controlExecution
@@ -3683,8 +3687,18 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
-		_, _ = fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
-		return verifyrunExitCouldNot
+		// netnsContainer and --in-container are refused before this point,
+		// and hostBaselineSource also refuses a missing receipt; each term is
+		// kept so this gate states the whole admission scope on its own.
+		if !transitionRun || netnsContainer || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first requires a complete approved transition on the admitted host with --root and --base-log")
+			return verifyrunExitCouldNot
+		}
+		comparison = &hostBaseline{
+			root: root, path: path, named: named,
+			record: *transitionRecord, descriptor: transitionDescriptor, plan: protectedExecution,
+			line: attestation, staging: npmStaging, check: admissionCheck,
+		}
 	}
 	// numbered runs index for index with rows: whether each row carried its own
 	// `#` cell, which --rows requires of every row in the run set.
@@ -3710,6 +3724,16 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	if len(rows) == 0 {
 		fmt.Fprintf(stderr, "statusgen verifyrun: %s has a `## Verify` section with no runnable rows\n", path)
 		return verifyrunExitCouldNot
+	}
+	if comparison != nil {
+		if err := hostBaselinePlan(protectedExecution, *deliveringRev, *baseRev, rows, numbered); err != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
+		if err := hostBaselineSource(root, path, admissionCheck); err != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
 	}
 	// An admitted run hands a row the values its own Env cell declares, and
 	// a witness is read back by row ID: a declaring row must be the only row
@@ -3932,8 +3956,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		var risk map[string]string
 		if bf, ok, perr := parseBriefFile(path); perr == nil && ok {
 			risk = bf.Risk
+		} else if comparison != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first: cannot determine brief risk", perr)
+			return verifyrunExitCouldNot
 		}
 		riskyIDs = failFirstRiskyIDs(risk, rows)
+		if comparison != nil && len(riskyIDs) == 0 {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first: no risk-bearing rows")
+			return verifyrunExitCouldNot
+		}
 		if len(riskyIDs) == 0 {
 			// Under --rows the tagging read only the selected rows: an unselected
 			// risk-bearing row is out of this run, not absent from the table.
@@ -3961,6 +3992,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", ferr)
 			return verifyrunExitCouldNot
 		}
+		if comparison != nil {
+			comparison.logs = retained
+		}
 		if controlsMode {
 			controls, ferr = executeControls(baseRoot, transitionDescriptor, attestation, container.moduleCache, verify, plan, *timeout, ff, retained)
 			if ferr != nil {
@@ -3985,6 +4019,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 				f.Delivering = ffShort(delivering)
 				ff[id] = f
 			}
+		}
+	}
+	if comparison != nil {
+		if err := comparison.recheck(ff, riskyIDs); err != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
 		}
 	}
 	executionTree := container.cell.RunnerTree
@@ -4018,6 +4058,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// The rule-51 lane stamps the head run only, never a fail-first base run.
 	plan.rule51 = *rule51Mode
 	ws := runWitnessesSandboxed(plan, *sandbox, root, rows, runner, runnerSource, executionTree, nowFunc().Format("2006-01-02"), *timeout, *ci)
+	if comparison != nil {
+		if err := comparison.recheck(ff, riskyIDs); err != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
+	}
 	if ff != nil {
 		for i := range ws {
 			f := ff[ws[i].ID]

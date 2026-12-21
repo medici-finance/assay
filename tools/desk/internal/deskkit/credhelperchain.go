@@ -70,7 +70,23 @@ import (
 // credTransportMatchesApp judges the credential git would present for a push to rawURL from
 // the repository at dir. It returns (true, detail, nil) only when every credential source git
 // consults for that URL is the App token helper. An error is could-not-check.
+//
+// It is the one exit of the resolver, and the one place its text is redacted: the detail and
+// the error both pass through RedactRemoteUserinfo here. Both name config keys and
+// `credential.<url>` / `http.<url>` subsections, which are URLs and can carry a userinfo
+// credential, and git's own stderr, which can echo one. Redacting at this exit rather than at
+// each message means a message added later inside the resolver cannot print a raw name.
 func credTransportMatchesApp(dir, rawURL, appTokenPath string) (bool, string, error) {
+	ok, detail, err := judgeCredTransport(dir, rawURL, appTokenPath)
+	if err != nil {
+		err = errors.New(RedactRemoteUserinfo(err.Error()))
+	}
+	return ok, RedactRemoteUserinfo(detail), err
+}
+
+// judgeCredTransport is credTransportMatchesApp before redaction. Call it only through
+// credTransportMatchesApp.
+func judgeCredTransport(dir, rawURL, appTokenPath string) (bool, string, error) {
 	// Every userinfo is masked, a user half alone included: a credential-only userinfo
 	// (https://<credential>@host) carries the credential in the user half.
 	shown := RedactRemoteUserinfo(rawURL)
