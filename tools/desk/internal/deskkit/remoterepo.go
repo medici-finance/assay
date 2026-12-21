@@ -5,8 +5,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/medici-finance/assay/gitcore"
 )
@@ -126,10 +124,15 @@ func ParseRemoteRepo(raw string) (owner, repo string, err error) {
 // definition. A caller rendering a child process's stderr passes it through StripControl
 // first, so a terminal escape sequence inside a userinfo cannot move the span.
 //
+// Only ASCII whitespace ends a token. A Unicode space (a no-break space, a line separator) is
+// masked with the userinfo around it, so one inside a password or directly before the '@'
+// leaves no part of the userinfo visible. The look-alike at signs U+FF20 (fullwidth) and
+// U+FE6B (small) end a userinfo span the way '@' does: git does not split on them, but the
+// text before one reads as a userinfo, and over-redaction is the accepted direction.
+//
 // It redacts USERINFO only. A credential carried anywhere else is out of its scope: in a query
-// string or fragment (https://host/o/r?access=<secret>), in a path with no '@', behind a
-// look-alike character that is not the ASCII '@' (a fullwidth at sign, say), or in the part of
-// a userinfo before an unencoded whitespace character.
+// string or fragment (https://host/o/r?access=<secret>), in a path with no at sign, or in the
+// part of a userinfo before an unencoded ASCII whitespace character.
 func RedactRemoteUserinfo(raw string) string {
 	return redactUserinfo(raw, nil)
 }
@@ -148,12 +151,12 @@ func RedactRemoteArgv(argv []string) string {
 // redactUserinfo is RedactRemoteUserinfo with one exception hook: a userinfo span for which
 // keep returns true stays visible. A nil keep masks every span.
 func redactUserinfo(raw string, keep func(string) bool) string {
-	if !strings.Contains(raw, "@") {
+	if !strings.Contains(raw, "@") && !strings.ContainsAny(raw, lookalikeAts) {
 		return raw
 	}
 	mask := make([]bool, len(raw))
 	for at := 0; at < len(raw); at++ {
-		if raw[at] != '@' {
+		if !isAtSign(raw, at) {
 			continue
 		}
 		start := userinfoStart(raw, at)
@@ -197,9 +200,8 @@ func RedactRemoteConfigKey(key string) string {
 func userinfoStart(s string, at int) int {
 	head := s[:at]
 	start := 0
-	if k := strings.LastIndexFunc(head, unicode.IsSpace); k >= 0 {
-		_, size := utf8.DecodeRuneInString(head[k:])
-		start = k + size
+	if k := strings.LastIndexAny(head, asciiSpace); k >= 0 {
+		start = k + 1
 	}
 	for start < at && strings.IndexByte(tokenOpeners, head[start]) >= 0 {
 		start++
@@ -220,6 +222,26 @@ func userinfoStart(s string, at int) int {
 		return start
 	}
 	return start + k + 3
+}
+
+// asciiSpace is the whitespace that ends a token for userinfoStart: ASCII only, so a Unicode
+// space inside a userinfo is masked with it rather than ending the span.
+const asciiSpace = " \t\n\v\f\r"
+
+// lookalikeAts are the at-sign look-alikes that end a userinfo span as '@' does.
+const lookalikeAts = "\uff20\ufe6b"
+
+// isAtSign reports whether s[i] starts an '@' or one of lookalikeAts.
+func isAtSign(s string, i int) bool {
+	if s[i] == '@' {
+		return true
+	}
+	for _, r := range lookalikeAts {
+		if strings.HasPrefix(s[i:], string(r)) {
+			return true
+		}
+	}
+	return false
 }
 
 // tokenOpeners are the characters that may open a quoted or bracketed remote.

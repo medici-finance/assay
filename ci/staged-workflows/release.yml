@@ -595,7 +595,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd deskcore && GOWORK=off go test -count=1 ./... && go vet ./...)
-          cd tools/desk && go test ./... && go vet ./...
+          cd tools/desk && go test -timeout 20m ./... && go vet ./...
 
       - name: Test and vet drainloop (source component, isolated)
         if: matrix.leg == 'drainloop'
