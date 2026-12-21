@@ -50,13 +50,14 @@ None. It builds on deskinstall's verifier as it is on main.
 files:
 - `tools/desk/cmd/deskinstall/attest.go` — moves out (whole file)
 - `tools/desk/cmd/deskinstall/sigstore_trusted_root.json` — moves out (the `//go:embed` file)
-- `tools/desk/cmd/deskinstall/attest_test.go` — the verifier's own tests move out with it; install-level tests stay
+- `tools/desk/cmd/deskinstall/attest_test.go` — the verifier's own tests move out with it; install-level tests stay, including those that set `Options.TrustedRoot`
 - `tools/desk/cmd/deskinstall/attest-mutations.json` — moves with the code
-- `tools/desk/cmd/deskinstall/install.go` — the `fetchBundle(assetURL(p) + bundleAssetExt)` / `verifyAttestation(bundle, p.sha256, releasePolicy(p.tag), tm)` step
+- `tools/desk/cmd/deskinstall/install.go` — the `fetchBundle(assetURL(p) + bundleAssetExt)` / `verifyAttestation(bundle, p.sha256, releasePolicy(p.tag), tm)` step; and `Options.TrustedRoot` (install.go:36-38, read at 141-147)
 - **add** `tools/desk/internal/releaseattest/` — `attest.go`, `sigstore_trusted_root.json`, `attest_test.go`, `mutations.json`
 - **add** `tools/desk/internal/releaseattest/internal/root/` (planned) — the trusted-root type and its parser
 - **add** `tools/desk/internal/releaseattest/attesttest/` (planned) — the test-only helper that builds a test root and signs bundles under it
-- `tools/desk/cmd/deskinstall/install.go` `Options.TrustedRoot` (install.go:36-38, read at 141-147) and the deskinstall tests that set it: `attest_test.go`, `install_test.go`, `cli_test.go`
+- `tools/desk/cmd/deskinstall/install_test.go` — the tests that set `Options.TrustedRoot`
+- `tools/desk/cmd/deskinstall/cli_test.go` — the tests that set `Options.TrustedRoot`
 - `tools/desk/cmd/upgrade-assay/main.go` — `fetchFunc`, the `CompositionSource` built in `run`, the exit-code `const` block, `usage`
 - **add** `tools/desk/cmd/upgrade-assay/attested_test.go` (planned)
 - `tools/desk/cmd/upgrade-assay/derived_test.go` — `TestDerived_FetchesFromReleaseHome` now serves a bundle, and a `release-images.json` when it signs at the main ref
