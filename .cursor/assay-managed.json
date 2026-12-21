@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.106",
+  "version": "1.0.107",
   "files": {
     ".cursor/references/agent-change-evaluation.md": "817a32a4808268b95ca0d51e47093f769bc629a8eaa1e980d4fca67d48474dfe",
     ".cursor/references/claude-code.md": "63cd8043647d68f47d8c51ce214e63ee1f5168fe96db5b177312e15470ee4232",
@@ -17,7 +17,7 @@
     ".cursor/references/milestone-authoring.md": "04bf923a07d2c66ac4eb9146b87120ed9f676f428a862f844f303c71b0e5fae7",
     ".cursor/references/standing-note.md": "f08c7aa81ecb6b4a73b89e587a273c984dacaa5aa965d4447e21963e90197654",
     ".cursor/references/tick-contract.md": "8b7fcdae2657afa49eb996ba7ab0e7e68c33bf51fbe35df2bb17fa20669736a2",
-    ".cursor/rules/assay.mdc": "3410fe4aac4872280e1ce3506c6953e2b7a25b176c51b0728f84907567246d81",
+    ".cursor/rules/assay.mdc": "1a2dac00850c82f33bd469d907f863619ba12f07b3af7e0cf28a2038d027db8c",
     ".cursor/skills/adopt/SKILL.md": "e741da3638da505916ba67c91d4b9c40c935daf846696439cec2d0a3c4f634bf",
     ".cursor/skills/article-craft/SKILL.md": "bdf878bc649f477478a6d6def8e2d24b9665c907e85cc91daaf96f67541f6346",
     ".cursor/skills/article-craft/references/editorial-calibration.md": "427332c31e29a73f2b10ad50b5f87dab868787eeeac8f625179396c5d7cd193f",
@@ -55,5 +55,5 @@
     ".cursor/skills/worker-desk/SKILL.md": "0cc5f6bef9c7734ca73adc207d4b5a7c92cb52b4df826cd6eed86f51b1b27475",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
-  "bindingsSha256": "65b073af479c2c5e8ad04bf27312f7536f082984886c0894934b1e84d1bfc4f9"
+  "bindingsSha256": "5a84e33553c1df8e5336b8d022ec68af4dd4f9b11264b68b1128f707bc460def"
 }

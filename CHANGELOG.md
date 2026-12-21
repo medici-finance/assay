@@ -23,6 +23,24 @@ Pending notable changes are recorded as one-file-per-PR fragments under
 here at release time. This section is written only by the release workflow;
 do not add highlight bullets to it directly.
 
+## v1.0.106 — 2026-12-21
+
+### Added
+- Three desk-containers briefs are authored: one container that runs herdr and all five desk roles as a peer cell (42), cluster access for that container with kubectl behind clusterguard and a namespaced RBAC component (43), and a launcher for the verify-runner stage and witness Jobs (44). No code or behaviour changes; each brief waits on its own human decision.
+
+### Fixed
+- An admitted verifier can compare an approved amended table against the delivery's first parent on the same host, retaining private baseline output and checking admission and approval again before recording evidence (#9386).
+- `deskevidence` no longer refuses an outcome record because another brief's verify-outcome record landed in a declared `docs/streams/verify-outcomes/` directory between the admitted Source and the Evidence commit. A change to the brief's own declared deliverables (a kind change, a removed record, this brief's own new record, any non-record member) is still refused.
+- `deskevidence` no longer refuses an outcome record for a brief that declares the `changelog/` directory just because new changelog fragments landed between the admitted Source and the Evidence commit. Only new regular-file flat fragments are hidden, and the brief's own new fragment is hidden with them, so a brief that must pin its fragment names it directly. Removing a fragment present at Source, a new nested, non-fragment, symlink or gitlink member, a new match under a narrower fragment glob, and any change to a path the brief names directly are still refused.
+- `desktoken` and in-process role lookups no longer refuse with `unexpected file` when several callers mint for the same GitHub App installation at once. Mints are now serialised per cache file, and a caller that waited adopts the fresh cache its peer wrote, after the same owner, permission and expiry checks as any reuse.
+- `muhar` no longer discards a sweep as `HARNESS BROKEN` when the source tree is read-only. If a file the spec mutates cannot be written in place, the sweep runs in a temporary copy of the tree and gives the same verdicts a writable tree gives. A relative `file` path that leaves the tree, or a mutated path that goes through a symlink leading out of the copy or not resolving, makes that run `HARNESS BROKEN` instead of being written. When every file inside the tree that the spec mutates can be written (symlinks resolved, so a link to a file outside the tree does not count), the sweep runs in place as before, and a `file` under a regular file is `COULD_NOT_MUTATE` on either route.
+- `statusgen -gate-scores` no longer classes a human-gated or irreversible brief with PASS Evidence as driver sign-off work when the close gate would refuse it for a missing execution witness or a missing fail-first Base cell. Such a brief now reads `dispatch-for-evidence` (verify desk, next act: `statusgen verifyrun --fail-first --brief <path>` naming the rows), decided by the close gate's own witness predicate. A recorded hold of kind human-action does not stop this; a hold of any other kind, or a recorded fail, keeps the brief with the driver. So does any dispatch exclusion an offline run cannot get past: a cluster, cluster-pending, billed-probe or could-not-check row anywhere in the Verify table the run re-executes, `blocked-by: env`, `in-repair:`, an online `verify-lane:`, or frontmatter the shared reader refuses. A brief whose witnesses are present still routes to the driver.
+- `verifyloop plan` routing is unchanged: the canonical queue only demotes, and the verify desk dispatches these briefs from the `dispatch-for-evidence` class, per the driver's ruling https://github.com/medici-finance/assay/issues/9455#issuecomment-7895976591
+
+### Changed
+- Brief desk-containers/44 (amendment awaiting acceptance): the witness container's pinned env no longer carries `GIT_CONFIG_*` entries, since nothing in the witness reads them; the admission policy refuses any `GIT_CONFIG_*` name on every container, reads empty env values with `has()`, and reports a missing pinned entry with its own message.
+- Check admission, launch refusal, telemetry, lease ownership and child behavior on all four desk process routes. The audit also checks that the shared runner has exactly one registered launch site.
+
 ## v1.0.105 — 2026-12-20
 
 ### Added
