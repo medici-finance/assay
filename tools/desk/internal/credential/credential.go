@@ -164,7 +164,8 @@ type Adapters struct {
 	Audit func(Record)
 	// Custody is the custody-file check.
 	Custody Custody
-	// Lock serialises GitLab rotation per role. Required only for a rotation.
+	// Lock serialises GitLab rotation per role and the GitHub mint per cache file. Required
+	// for a rotation and for every GitHub operation.
 	Lock Locker
 	// HTTP is the transport every forge call goes through. Nothing falls back to a default.
 	HTTP *http.Client

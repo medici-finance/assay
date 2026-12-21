@@ -1,0 +1,179 @@
+{
+  "test": "go test . -run '^(TestRowInputDirAdmit|TestRowInputValueRefusals|TestRowInputMapShape|TestRowInputNameDeny|TestRowInputLint|TestRowInputContainerLane|TestRowInputFlow|TestRowInputRootNotAdmitted)$' -count=1 -timeout 600s",
+  "control": {
+    "name": "a declared path input is never passed",
+    "file": "verifyrun.go",
+    "old": "\t\tin = in.withPaths(p)\n",
+    "new": ""
+  },
+  "mutations": [
+    {
+      "name": "drop containment",
+      "file": "verifieradmission.go",
+      "old": "\tif !inside {\n",
+      "new": "\tif false && !inside {\n"
+    },
+    {
+      "name": "skip symlink resolution",
+      "file": "verifieradmission.go",
+      "old": "\tresolved, err = filepath.EvalSymlinks(abs)\n",
+      "new": "\tresolved, err = abs, nil\n"
+    },
+    {
+      "name": "value to undeclared row",
+      "file": "verifyrun.go",
+      "old": "\t\trows[i].pathInputs = paths[i]\n",
+      "new": "\t\trows[i].pathInputs = slices.Concat(paths...)\n"
+    },
+    {
+      "name": "admit credential-shaped name",
+      "file": "verifieradmission.go",
+      "old": "\t\tif strings.Contains(suffix, part) {\n",
+      "new": "\t\tif false && strings.Contains(suffix, part) {\n"
+    },
+    {
+      "name": "admit name outside namespace",
+      "file": "verifieradmission.go",
+      "old": "\tif !ok || !rowInputSuffixRe.MatchString(suffix) {\n",
+      "new": "\tif ok && !rowInputSuffixRe.MatchString(suffix) {\n"
+    },
+    {
+      "name": "accept root containing home",
+      "file": "verifieradmission.go",
+      "old": "\t\t\tif _, inside := relWithin(f, h); inside {\n",
+      "new": "\t\t\tif _, inside := relWithin(f, h); false && inside {\n"
+    },
+    {
+      "name": "skip root redaction",
+      "file": "verifieradmission.go",
+      "old": "\t\tin.pairs = append(in.pairs, f, rowInputRootPlaceholder)\n",
+      "new": "\t\t_ = f\n"
+    },
+    {
+      "name": "redact only resolved root form",
+      "file": "verifieradmission.go",
+      "old": "\tfor _, f := range []string{root.given, root.resolved} {\n",
+      "new": "\tfor _, f := range []string{root.resolved} {\n"
+    },
+    {
+      "name": "HTML escaping on in map encoder",
+      "file": "verifieradmission.go",
+      "old": "\tmenc.SetEscapeHTML(false)\n",
+      "new": "\tmenc.SetEscapeHTML(true)\n"
+    },
+    {
+      "name": "fall back to HOME on lookup failure",
+      "file": "verifieradmission.go",
+      "old": "\t\treturn rowInputRoot{couldNotCheck: true,\n",
+      "new": "\t\tdb = os.Getenv(\"HOME\")\n\t\t_ = rowInputRoot{couldNotCheck: true,\n"
+    },
+    {
+      "name": "replace Linux getent with os/user.LookupId",
+      "file": "verifieradmission.go",
+      "old": "\tfor _, p := range rowInputGetent {\n",
+      "new": "\tif u, lerr := user.LookupId(strconv.Itoa(uid)); lerr == nil {\n\t\treturn u.HomeDir, nil\n\t}\n\tfor _, p := range rowInputGetent {\n"
+    },
+    {
+      "name": "drop encoder round-trip check",
+      "file": "verifieradmission.go",
+      "old": "\t\tif !rowInputEncodes(f) {\n",
+      "new": "\t\tif false && !rowInputEncodes(f) {\n"
+    },
+    {
+      "name": "drop SameFile check",
+      "file": "verifieradmission.go",
+      "old": "\t\t\tif same {\n\t\t\t\treturn refuse(",
+      "new": "\t\t\tif false && same {\n\t\t\t\treturn refuse("
+    },
+    {
+      "name": "lint skips host declarations",
+      "file": "rowclass.go",
+      "old": "\t\t\t\tprobs := rowEnvHostDeclProblems(path, where, full, names)\n",
+      "new": "\t\t\t\tprobs := rowEnvHostDeclProblems(path, where, full, names)[:0]\n"
+    },
+    {
+      "name": "container lane runs a declaring row",
+      "file": "verifyrun.go",
+      "old": "\t\tcase sandbox == sandboxContainerNetns && len(r.pathInputs) > 0:\n",
+      "new": "\t\tcase false && sandbox == sandboxContainerNetns && len(r.pathInputs) > 0:\n"
+    },
+    {
+      "name": "drop value identity walk",
+      "file": "verifieradmission.go",
+      "old": "\tif why := rowInputHomeIdentity(resolved, root); why != \"\" {\n",
+      "new": "\tif why := rowInputHomeIdentity(resolved, root); false && why != \"\" {\n"
+    },
+    {
+      "name": "identity walk skips home ancestors",
+      "file": "verifieradmission.go",
+      "old": "\t\t\t\tif filepath.Dir(b) == b {\n",
+      "new": "\t\t\t\tif true {\n"
+    },
+    {
+      "name": "admit a | in a value",
+      "file": "verifieradmission.go",
+      "old": "\tif strings.ContainsAny(resolved, \"\\x00\\n\\r|\") {\n",
+      "new": "\tif strings.ContainsAny(resolved, \"\\x00\\n\\r\") {\n"
+    },
+    {
+      "name": "take the first of an inherited duplicate",
+      "file": "verifieradmission.go",
+      "old": "\t\tcase 1:\n\t\t\tvalues[d.name] = found[0]\n",
+      "new": "\t\tcase 1, 2:\n\t\t\tvalues[d.name] = found[0]\n"
+    },
+    {
+      "name": "accept a passwd line of seven or more fields",
+      "file": "verifieradmission.go",
+      "old": "\tif len(f) != 7 {\n",
+      "new": "\tif len(f) < 7 {\n"
+    },
+    {
+      "name": "no getent output cap",
+      "file": "verifieradmission.go",
+      "old": "\tcase out.over:\n",
+      "new": "\tcase false && out.over:\n"
+    },
+    {
+      "name": "no getent timeout",
+      "file": "verifieradmission.go",
+      "old": "\tctx, cancel := context.WithTimeout(context.Background(), rowInputGetentTimeout)\n",
+      "new": "\tctx, cancel := context.WithTimeout(context.Background(), time.Hour+0*rowInputGetentTimeout)\n"
+    },
+    {
+      "name": "kind-less entry hides a refused name",
+      "file": "rowclass.go",
+      "old": "\t\t\tif why := rowInputNameRefusal(name); why != \"\" {\n\t\t\t\trefused",
+      "new": "\t\t\tif why := rowInputNameRefusal(name); false && why != \"\" {\n\t\t\t\trefused"
+    },
+    {
+      "name": "--input-root ignored silently outside an admitted run",
+      "file": "verifyrun.go",
+      "old": "\tif attestation == \"\" && *inputRoot != \"\" {\n",
+      "new": "\tif false && attestation == \"\" && *inputRoot != \"\" {\n"
+    },
+    {
+      "name": "no data-volume home spelling",
+      "file": "verifieradmission.go",
+      "old": "\tif rowInputDataVolume == \"\" {\n\t\treturn forms\n",
+      "new": "\tif true {\n\t\treturn forms\n"
+    },
+    {
+      "name": "value walk skips the root",
+      "file": "verifieradmission.go",
+      "old": "\tfor a := p; ; a = filepath.Dir(a) {\n",
+      "new": "\tfor a := p; a != root.resolved; a = filepath.Dir(a) {\n"
+    },
+    {
+      "name": "value walk admits on a stat error",
+      "file": "verifieradmission.go",
+      "old": "\t\t\t\tif err != nil {\n\t\t\t\t\treturn \"its value",
+      "new": "\t\t\t\tif false && err != nil {\n\t\t\t\t\treturn \"its value"
+    },
+    {
+      "name": "root check admits on a stat error",
+      "file": "verifieradmission.go",
+      "old": "\t\t\tif err != nil {\n\t\t\t\treturn refuse(\"the input root could not be read",
+      "new": "\t\t\tif false && err != nil {\n\t\t\t\treturn refuse(\"the input root could not be read"
+    }
+  ]
+}

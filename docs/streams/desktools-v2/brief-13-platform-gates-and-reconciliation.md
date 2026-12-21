@@ -1380,5 +1380,79 @@ RISK-VALUE: DERIVED — desktools-v2/13 glab=0 gitlab-literal=45 @ docs/streams/
 
 **VERIFY: BLOCKED** — 12 of 13 rows pass at merged main 77ff0f2222a2 by the execution witness and by hand reading. Row 6 could-not-run: its in-row lint refuses on configuration (exit 5), it is outside the rule-51 stamp class, and current rule 51 credits no hand record (medici-finance/assay#4823, open); a supplemental forge-enabled lint is clean (exit 0, LINT: PASS, 0 PROBLEMs) but earns no credit. No obligation was observed failing. Row 12 is vacuous on merged main (medici-finance/assay#1281). Gate model, every risk answer no.
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -q -F -e 'GOOS=windows' .github/workflows/ci.yml && grep -q -F -e 'go test -c' .github/workflows/ci.yml` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && sh tools/desk/scripts/forge-ban.sh > "$d/r2.out" && grep -F -e 'class e (glab subprocess):' "$d/r2.out" && grep -F -e 'class f (GitLab API literal):' "$d/r2.out")` | pass exit=0 sandbox=container-netns | sha256:45b21e87d7dc | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `grep -E -e '^desktools-v2/02 [0-9]+$' docs/streams/desktools-v2/forge-ban-baseline.txt && grep -E -e '^desktools-v2/13 glab=[0-9]+ gitlab-literal=[0-9]+$' docs/streams/desktools-v2/forge-ban-baseline.txt` | pass exit=0 sandbox=container-netns | sha256:df26954dfed8 | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `grep -rlE 'windows-(latest\|[0-9]+\|11-arm)\|runs-on:.*windows' .github/workflows/ ci/staged-workflows/; echo "exit=$?"` | pass exit=0 sandbox=container-netns | sha256:cf205dbb8cea | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `grep -n -e 1145 -e 1146 -e 1223 docs/streams/desktools-v2/brief-06-*.md; test $? -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `f=$(ls docs/streams/desktools-v2/brief-06-*.md); grep -q -F -e 'cmd/cellctl' "$f" && grep -q -E -e '^gate: human$' "$f" && grep -q -F -e '(desktools-v2/13 GitLab row)' "$f" && grep -q -F -e '(desktools-v2/13 Windows row)' "$f"` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `miss=0; for n in 641 642 1604 1621 1418 1424 1805 1435 1644 678 1569 1693 1573 1203 655 676 677 1477 1411 1412 1415 865 1667 1794; do grep -q -E -e "^[\|] #$n [\|] desktools-v2/[0-9]+" -e "^[\|] #$n [\|] out-of-scope" docs/streams/desktools-v2/brief-13-platform-gates-and-reconciliation.md \|\| { echo "UNOWNED #$n"; miss=1; }; done; test $miss -eq 0` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `grep -q -E -e '^[\|] 10 [\|].*[\|] implemented [\|]' -e '^[\|] 10 [\|].*[\|] verified [\|]' -e '^[\|] 10 [\|].*[\|] done [\|]' docs/streams/desk-containers/README.md` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/13 --delivery 85aeeb8e1f8debccae0cfed9b3477fa7cfa4374f --base 3a06803b579afea9cab0cf65c27e9a799ef29f7d > "$o" && cat "$o" && grep -Fx -- 'summary: 3 corroborated, 0 disproved, 6 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:fa79bf08e712 | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:a88953adbd2b6aeac00b1d0a8e855837facad48ff707d3c636990d38641baa37
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9294 run=cb69f8eede90a0d5b47e5f01f9af6059b82a20b184f99198f95233ead608c313 source=a03bc896b41040e108155c3dbb437d2b63c1197c brief=docs/streams/desktools-v2/brief-13-platform-gates-and-reconciliation.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=cb69f8eede90a0d5b47e5f01f9af6059b82a20b184f99198f95233ead608c313 source=a03bc896b41040e108155c3dbb437d2b63c1197c tree=sha256:a88953adbd2b6aeac00b1d0a8e855837facad48ff707d3c636990d38641baa37 witness=sha256:86342c04df272eb806174ab15f24091efb2b7b657047f8587ee7ec1c8c83d404 opened=2026-12-18T23:35:26Z closed=2026-12-18T23:45:10Z before=receipt after=check-verifier
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 3 | `sh tools/desk/scripts/forge-ban-probe.sh` | pass exit=0 | sha256:406d6e54ba92 | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `d=$(mktemp -d) && cd statusgen && go test -run '^TestVerifyRowPortability$' -v . > "$d/r5.out" 2>&1 && grep -E -e '^--- PASS: TestVerifyRowPortability \(' "$d/r5.out" && sh testdata/portability-mutation.sh` | pass exit=0 | sha256:757ed9eb9299 | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd statusgen && go run . --root .. --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:56834d61293c pin=v1.0.104 cred=verifier-run-read cred-digest=sha256:c0a2f4062348 stamp=sha256:cdc2a7ed3a9f4b36ed16e8db2078df6c2a20ff652fbaeeb8fb90a49fe14c27f5 | sha256:2b71ef74bd12 | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 13 | `miss=0; for n in 641 642 1604 1621 1418 1424 1805 1435 1644 678 1569 1693 1573 1203 655 676 677 1477 1411 1412 1415 865 1667 1794; do c=$(statusgen rowread comments --issue medici-finance/assay#$n --body-contains '(desktools-v2/13 triage)') \|\| { echo "READ FAILED #$n"; miss=1; continue; }; test -n "$c" \|\| { echo "NO TRIAGE COMMENT #$n"; miss=1; }; done; c=$(statusgen rowread comments --issue medici-finance/assay#1836 --body-contains '(desktools-v2/13 triage)') \|\| { echo "READ FAILED #1836"; miss=1; }; test -z "$c" \|\| { echo "CONTROL MATCHED #1836"; miss=1; }; test $miss -eq 0` | fail exit=1 | sha256:1dc7e9f4c534 | 2026-12-18 | assay-verifier-app[bot] @ a03bc896b410 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#9294 run=cb69f8eede90a0d5b47e5f01f9af6059b82a20b184f99198f95233ead608c313 source=a03bc896b41040e108155c3dbb437d2b63c1197c brief=docs/streams/desktools-v2/brief-13-platform-gates-and-reconciliation.md model=claude-opus-5-5 tier=strong
 
+Ran by: non-implementer verifier on merged main
+
+Target: merged main a03bc896b41040e108155c3dbb437d2b63c1197c, with the home detached at that commit. Date 2026-12-18. Runner: the verifier App, a claude-opus-5-5 verifier at tier strong, under attestation medici-finance/assay#9294. Host: darwin arm64, git 2.56.1, installed statusgen v1.0.104.
+
+Lanes and attempts. The two lanes took disjoint row selections. `statusgen verifyrun --check` reads the whole table, and the last witness for each row wins.
+
+- Attempt 1 used the container-netns lane for rows 1, 2, 4 and 7 to 12. The bracket opened at 23:35:26Z. The rows ran from 23:44:44Z to 23:44:59Z in the pinned verify-runner image, with network none, a read-only root and the home mounted read-only. The bracket closed at 23:45:10Z. All 9 rows pass, and `--bracket-digest` reports verdict=match.
+- Attempt 2 used the host lane for rows 3, 5, 6 and 13, via `statusgen verifyrun --rows 3,5,6,13 --rule51`, from 23:45:18Z to 23:53:27Z. Rows 3 and 5 cannot run in the read-only container: the probe plants a file in the tree, and the mutation script edits the detector in place and restores it on exit. Row 6 is the brief's own rule-51 host lane, and row 13 reads the forge. Rows 3 and 5 pass. Row 6's in-row lint exits 1, and its rule-51 stamp passes. Row 13 fails.
+- `statusgen verifyrun --check` reports 12 pass, 1 fail and 0 could-not-run or missing, of 13 Verify rows, with 0 author-added rows. The counts in this entry match it row for row.
+
+Fail-first: not owed, because every risk answer is no and the gate model applies. This is not a protected table: deskpathguard rederive reports all 13 rows as from-base and none as author-added.
+
+Changes since the last pass at 77ff0f2222a2:
+
+- Rows 6 and 12 were redefined (4322ea54d8, dd00cdc5b2 and 38267e4575). Row 6 is now the rule-51 class command `cd statusgen && go run . --root .. --lint`. Row 12 is now a ranged consumers check, and it is no longer vacuous: medici-finance/assay#1281 no longer applies to it.
+- The forge lane for admitted rows is now default-deny (55adc0359a). Under it, a `statusgen rowread` row gets the row-read socket only when its Env cell declares `host:forge-read`.
+
+Row 6: pass by the rule-51 lane, and `--check` credits the stamp. The forge-backed lint ran at the pinned v1.0.104 and exited 0 (forge-rc=0). Its stamp is sha256:cdc2a7ed3a9f4b36ed16e8db2078df6c2a20ff652fbaeeb8fb90a49fe14c27f5. The in-row offline lint exits 1. I ran the same command again in the home as a diagnostic, for the reader only and with no credit. That run gave LINT: FAIL with 6 PROBLEMs. Each one reads "protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required", on these briefs: agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16. That is the offline-lint class tracked by medici-finance/assay#4823, and it does not fail this brief. The run also listed four stale-FAIL could-not-check notices on other briefs.
+
+Row 13: fail. The witness records exit 1 against Expect exit 0, and that grade stands. The cause is given here as context, not as a regrade.
+
+- This Verify table has no Env column, so row 13 does not declare `host:forge-read`. Since 55adc0359a, an admitted row like that gets no row-read socket, and `statusgen rowread` in it exits 6, could-not-check (statusgen rowforgelane.go, admittedRowForgeLane; docs/row-forge-lane.md, section "Undeclared `statusgen rowread` rows"). The row's own `|| { echo "READ FAILED …"; miss=1; }` branch then turns every read into a miss.
+- The witness keeps only the output hash (sha256:1dc7e9f4c534), so this cause comes from reading the code, not from the row's output.
+- Hand reading, which adds no credit: I ran the same loop outside admission at the source SHA and got miss=0. All 24 issues carry the `(desktools-v2/13 triage)` comment, and the medici-finance/assay#1836 control matches nothing. So the delivered triage holds. What fails is that the row cannot read the forge through the admitted lane as it is defined.
+- What would clear it: add a `host:forge-read` Env declaration to row 13. That is a Verify-row amendment, a driver act, never a verifier edit. The open issue that tracks this row's missing forge path is medici-finance/assay#4700.
+
+Hand reading at a03bc896b410, in the home. It adds no rows.
+
+- Row 2: class e (glab subprocess) is desk=0, statusgen=0. Class f (GitLab API literal) is desk=73, statusgen=12. Forge reach-around sites: 71 (desk 41, statusgen 30). statusgen sites: 30. forgeread sites: 0. The script exits 0.
+- Row 4: the file reads `desktools-v2/02 63` and `desktools-v2/13 glab=0 gitlab-literal=45`.
+- Rows 3 and 5: afterwards the home's git status showed only this brief.
+
+Findings:
+
+- **Row 13 needs a Verify-row amendment** to declare `host:forge-read`, under medici-finance/assay#4700. Until then it cannot pass in any admitted run.
+- **Drift.** These are advisory, and none is a Verify-row failure. The class f desk count is 73 against the recorded gitlab-literal=45. It was 69 at the last pass. statusgen class f is 12. Forge reach-around is 71 against the desktools-v2/02 baseline of 63. Classes e and f feed no total and no gate, row 3 proves they are excluded from both, and `--baseline` corrects the recorded values.
+
+Risk-bearing values. Every risk field is no and the gate model applies. The work touches .github/workflows and a counting control, so I enumerated values over the counter, the probe, the baseline file, the portability detector, the mutation script, ci.yml and rowread.go at this SHA, and re-read every line number.
+
+- desktools-v2/13 glab=0 gitlab-literal=45 @ forge-ban-baseline.txt:2. desktools-v2/02 63 @ :1, which is not this brief's value. Reversible with `--baseline`.
+- GLAB_SUBCMDS (eleven names) @ forge-ban.sh:181. The class f pattern, /api/v4 or gitlab.com, @ forge-ban.sh:187 and :195. BACKEND_EXCLUDE = forge_github, forge_gitlab @ forge-ban.sh:75. Reversible.
+- The probe plants exec.Command("glab", "api") and "/api/v4" @ forge-ban-probe.sh:13 and :14. Reversible.
+- verifyOSMarker, verifyShellC, verifyFindstr and verifyTmpPath @ statusgen verifyportability.go:11 to 14. Notice-level only. Reversible.
+- GOOS=windows GOARCH=amd64 and GOOS=darwin GOARCH=arm64 @ ci.yml:172, :176 and :177. Reversible.
+- rowreadExitCouldNot = 6 @ statusgen rowread.go:50. -timeout 45s @ portability-mutation.sh:17. Operational.
+
+None of these is irreversible. The top-ranked entry:
+
+RISK-VALUE: DERIVED — desktools-v2/13 gitlab-literal = 45 @ docs/streams/desktools-v2/forge-ban-baseline.txt:2 — I recounted with git grep over the commit objects, not with the counter. The recount applied the class f pattern, the counter's desk, cellctl and skills scopes, its *.go and *.sh includes, and its backend and test excludes. It gives 45 at the delivering commit 85aeeb8e1f8d, which is the last commit to write the file, and 73 at a03bc896b410. The class e glab recount is 0 at both. So the recorded value is correct for its delivery, and the drift since then is advisory and reversible.
+
+**VERIFY: FAIL** — at merged main a03bc896b410, 12 of 13 rows pass by the execution witness, and `statusgen verifyrun --check` agrees: 12 pass, 1 fail, 0 could-not-run. Row 6 passes by its rule-51 stamp. Row 13 fails with exit 1. As defined, it declares no `host:forge-read`, so the default-deny forge lane denies its reads. A hand reading outside admission finds the triage complete, but that earns no credit. The fix is a Verify-row amendment tracked under medici-finance/assay#4700. Gate model, and every risk answer is no.
