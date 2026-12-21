@@ -783,6 +783,57 @@ approval, independent interpretation of failures and release qualification
 remain separate. This change grants no evidence or activation. A matching
 adapter, qualified image and approved stage projection are prerequisites.
 
+### Protected first-parent comparison for desk-containers/27
+
+This exception covers one same-repository host comparison, for
+[desk-containers/27](streams/desk-containers/brief-27-cnpg-kubernetes-postgres.md)
+(ruling: https://github.com/medici-finance/assay/issues/9389#issuecomment-7869290230).
+`statusgen/pg27baseline.go` pins its coordinates:
+
+- delivery `5cd822baba9f3eb707c60c23a0b45a98d477f412`
+- first parent `34785624361f9adda6fd6f29eeaac17a52e2a514`
+- original revision `303d5def3644bca5efd7c4795fb8c84cbbcee19b`
+- link 1 `e0f1dd51ddd855ad8f56574beae216ea876b2195` (#9398), which changes row 10a
+- link 2 `1871553e2a00466c89dc4c9d4da281d15b11144c` (#9450), which changes row 9
+
+The pin also fixes the descriptor digest, which covers both approval URLs, the
+digest of the approved table, the change set `9=Command,10a=Command` and the
+commands of rows 9 and 10a. The run must be a strong admission for this
+repository and brief. A plan with an added row is refused.
+
+The pin grants no approval. Both approvals are still read at each recheck. If
+any pinned value differs, the generic host rule in `statusgen/hostbaseline.go`
+applies unchanged.
+
+Only rows 9 and 10a are treated differently:
+
+- **Row 9 is proven red by absence.** The base tree does not hold
+  `containers/postgres/kind-drill.sh`, so the shell exits 127 there and the run
+  keeps no log. The row is recorded `absent` only when all of the following
+  hold:
+  - the base run was at the pinned first parent;
+  - the exit was 127 and no output was retained;
+  - the first parent's tree does not hold the script;
+  - the delivery's tree does hold it.
+
+  Every recheck derives this proof again. Any other base result leaves the row
+  unproven, and the comparison is refused.
+- **Row 10a is red only with the pinned refusal.** At the first parent the
+  pinned delivery is not an ancestor of `HEAD`, so `--consumers --delivery`
+  stops with exit 2. The row counts as red only when all of the following hold:
+  - it exited 2;
+  - its retained output is exactly the line
+    `statusgen: --consumers --delivery: COULD-NOT-CHECK: delivery must be an ancestor of the checkout's HEAD`;
+  - local history shows the first parent is the delivery's first parent and
+    the delivery is not its ancestor.
+
+  Any other base result for row 10a refuses the comparison.
+
+The other risk-bearing rows keep the generic rule: a decided base state with
+an intact retained log. This section does not change what counts as proven red
+for any other brief, row or base. It is not a general fix for the pinned
+`--delivery` case of #7516.
+
 ### Prospective acceptance for the read-through coordinator
 
 The only eligible delivery is [forge-neutral/51](streams/forge-neutral/brief-51-store-injected-mirror-read-through-coordinator-and-shared-refresh-gate-port.md) in `medici-finance/assay`. The delivered brief and all twelve checks entered main together. All twelve earlier results remain author-added and earn no acceptance credit. The mechanism defined by [statusgen/51](streams/statusgen/brief-51-prospective-acceptance-for-the-read-through-coordinator.md) confers no approval on its own.
