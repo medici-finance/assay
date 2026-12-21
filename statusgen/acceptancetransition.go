@@ -348,6 +348,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	}
 	candidates := map[string]verifyRow{}
 	required := map[string]bool{}
+	drillMarker := false
 	columns := map[string]string{}
 	// verifyRow carries no Env, so Env is compared on the compiled cells.
 	oldEnvs, newEnvs, sourceEnvs := transitionEnvs(delivered), transitionEnvs(amended), map[string]string{}
@@ -426,6 +427,19 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 				return fail("a changed command must still carry its complete prior definition")
 			}
 			candidates[old.ID], columns[old.ID], required[old.ID] = next, "Command+Expect", true
+			continue
+		}
+		if chain != nil && markerInsertion(old, next) {
+			if !markerContext(baseline, delivered, amended, delivery, source, old, next) {
+				return fail("command marker must retain the prior definition and all other cells")
+			}
+			if !reflect.DeepEqual(source, old) {
+				if chain.number != markerDrill.link {
+					return fail("the pinned command marker exception is bound to another link")
+				}
+				drillMarker = true
+			}
+			candidates[old.ID], columns[old.ID], required[old.ID] = next, markerApproval, true
 			continue
 		}
 		oldContext, oldOK := transitionContext(old)
@@ -561,6 +575,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if repo, refusal = crossRepoApprovalRepo(repo, rel); refusal != "" {
 			return fail(refusal)
 		}
+		if drillMarker && !markerDrill.bound(repo, rel) {
+			return fail("the pinned command marker exception is bound to another repository or brief")
+		}
 		payloadPrefix := fmt.Sprintf("Approve acceptance-transition v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\namendment=%s\nrows=", repo, rel, delivery, base, original, amendment)
 		if !transitionForge {
 			return fail("could-not-check human authority: --acceptance-forge is required")
@@ -588,6 +605,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 					return fail("only link 1 may cite a v1 approval")
 				}
 				for _, column := range columns {
+					if column == markerApproval {
+						return fail("command marker requires an explicit v2 CommandMarker approval")
+					}
 					if column == plainCommandApproval {
 						return fail("plain-shell replacement requires an explicit v2 PlainCommand approval")
 					}
@@ -724,9 +744,10 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 			}
 			cells[classCol] = classCells[cells[0]]
 		}
-		if columns[cells[0]] == "Command+Expect" || columns[cells[0]] == plainCommandApproval {
+		switch columns[cells[0]] {
+		case "Command+Expect", plainCommandApproval, markerApproval:
 			cells[commandCol] = changed.CommandCell
-		} else if columns[cells[0]] == "Command" {
+		case "Command":
 			originalCell := originals[cells[0]].CommandCell
 			if cells[commandCol] != originalCell {
 				return fail("original command cell does not match its parsed definition")
