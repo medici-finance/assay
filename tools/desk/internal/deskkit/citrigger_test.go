@@ -356,7 +356,7 @@ func ciCrossModuleRegistry() []ciEntry {
 	statusgenJob := ciJobRef{id: "build-test-shard", matrixValue: "statusgen", check: "build-test-shard (statusgen)"}
 	const statusgenInvoke = "cd statusgen && go test -timeout 20m ./..."
 	deskFloorJob := ciJobRef{id: "build-test-shard", matrixValue: "desk-1", check: "build-test-shard (desk-1)"}
-	deskShardInvokes := []string{"go-test-shard.py --shards", `cd tools/desk && go test "${pkgs[@]}"`}
+	deskShardInvokes := []string{"go-test-shard.py --shards", `cd tools/desk && go test -timeout 20m "${pkgs[@]}"`}
 
 	toolsDeskJob := ciJobRef{
 		id:          "test",
