@@ -1,2 +1,0 @@
-### Changed
-- The worker dependency rule no longer sets a 7-day minimum release age, and a young release no longer needs a driver `bless` before install. The rest of the rule is unchanged: before adding or upgrading a dependency, plugin or MCP server, file an issue with a risk summary (source, permissions, persistence) and cite it from the PR; no issue, no install. The worker-desk skill, both worker dispatch prompts, the Go engineering guide and the harness-portable-cells proposal now say the same thing.
