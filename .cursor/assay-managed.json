@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.105",
+  "version": "1.0.107",
   "files": {
     ".cursor/references/agent-change-evaluation.md": "817a32a4808268b95ca0d51e47093f769bc629a8eaa1e980d4fca67d48474dfe",
     ".cursor/references/claude-code.md": "63cd8043647d68f47d8c51ce214e63ee1f5168fe96db5b177312e15470ee4232",
@@ -17,7 +17,7 @@
     ".cursor/references/milestone-authoring.md": "04bf923a07d2c66ac4eb9146b87120ed9f676f428a862f844f303c71b0e5fae7",
     ".cursor/references/standing-note.md": "f08c7aa81ecb6b4a73b89e587a273c984dacaa5aa965d4447e21963e90197654",
     ".cursor/references/tick-contract.md": "8b7fcdae2657afa49eb996ba7ab0e7e68c33bf51fbe35df2bb17fa20669736a2",
-    ".cursor/rules/assay.mdc": "23bb959ba4a837d6447ed46bbc93c57e7577162a37ef88a0e8b98ac290a5c671",
+    ".cursor/rules/assay.mdc": "1a2dac00850c82f33bd469d907f863619ba12f07b3af7e0cf28a2038d027db8c",
     ".cursor/skills/adopt/SKILL.md": "e741da3638da505916ba67c91d4b9c40c935daf846696439cec2d0a3c4f634bf",
     ".cursor/skills/article-craft/SKILL.md": "bdf878bc649f477478a6d6def8e2d24b9665c907e85cc91daaf96f67541f6346",
     ".cursor/skills/article-craft/references/editorial-calibration.md": "427332c31e29a73f2b10ad50b5f87dab868787eeeac8f625179396c5d7cd193f",
@@ -30,7 +30,7 @@
     ".cursor/skills/cut-release/SKILL.md": "2df521c7f987b39290e0ac005dcc80137b644aed8e03b42ff3c681b99bfe46fb",
     ".cursor/skills/human-runsheet/SKILL.md": "65582e3100d05ae991f3e23cc60500175a53426b9fc6c8cf06ca91b0474de6fd",
     ".cursor/skills/install/SKILL.md": "5172db6233b574771c5f33852c4ad020d6e8ae1bd4d902e651a7c2623921480a",
-    ".cursor/skills/intake-desk/SKILL.md": "e0e61535543b3049f425b0a6fa08bda91ba481554f4f4407fe136f6d3a506259",
+    ".cursor/skills/intake-desk/SKILL.md": "d13ac6c3ece2345070b9902d3c691043bc745a7a1ec54c1f790c82bd25ad83a1",
     ".cursor/skills/pdfingest/SETUP.md": "9636918a889243a0289c083f8d61a7d3da7a601ee80e0c3ecd329c6d4b4cba4a",
     ".cursor/skills/pdfingest/SKILL.md": "18d69fb22a5d6ccbb9cb8a174f9d8f5ef5a9154d9cb305a89f630f12991feea9",
     ".cursor/skills/pr-review-desk/SKILL.md": "fc73a4b7ba27f7f46c31a83dd5c6d4678f0fdd02eb78978b49850e5653ef6d51",
@@ -51,9 +51,9 @@
     ".cursor/skills/trace-path-to-live/references/progress.md": "3802a1f2750f6c2141c818c640078ff921c04c0b441adb2ed364836739cf16a4",
     ".cursor/skills/trace-path-to-live/references/report.md": "b7df61b93c53d83c067f6b9efe8f4a0b3e94db7f143dad749ae54ea4eee8c69c",
     ".cursor/skills/upgrade-assay/SKILL.md": "8db8b91be4168d78ef7418d54a8465baa71233b5d56b42193208b00850172d6c",
-    ".cursor/skills/verify-desk/SKILL.md": "6e9b0da1482559cef7ee4f83e442dcc131b5156bbcd5c8c0dda506ed5a091053",
+    ".cursor/skills/verify-desk/SKILL.md": "5b9ad1acb9cbb3e5110062c519a6f0e550eca1760499dd82af2dd4f65ecc2e66",
     ".cursor/skills/worker-desk/SKILL.md": "0cc5f6bef9c7734ca73adc207d4b5a7c92cb52b4df826cd6eed86f51b1b27475",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
-  "bindingsSha256": "cd431e7223924d8f4e774d75630395633f0e59566f46ccb493dd45f8de02b030"
+  "bindingsSha256": "5a84e33553c1df8e5336b8d022ec68af4dd4f9b11264b68b1128f707bc460def"
 }
