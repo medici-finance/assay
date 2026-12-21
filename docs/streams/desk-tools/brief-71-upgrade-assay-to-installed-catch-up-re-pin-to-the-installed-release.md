@@ -11,8 +11,12 @@ wave: 2
 depends: ["desk-tools/69", "desk-tools/70"]
 unblocks: ["desk-tools/72"]
 effort: L
-gate: model
-risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+gate: human
+risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
+gate-why: >-
+  It writes an adopter's supply-chain pins from a fetched release file and adds a reader to the
+  shared hotfix matrix in deskkit, the desk's own gate package. A human confirms the refusals, the
+  mandatory attestation and tag binding, and the byte-exact edits before it ships.
 issues: [9460]
 schema: brief-v2
 version: 2
@@ -50,8 +54,8 @@ consumers:
 
 files:
 - `tools/desk/cmd/upgrade-assay/main.go` — `run` (flags, target selection), `apply`, `repin`, `printReresolve`, `cmpSemver`, the exit-code block, `usage`
-- **add** `tools/desk/cmd/upgrade-assay/catchup.go` (planned), `catchup_test.go`
-- `tools/desk/cmd/upgrade-assay/hotfixreaders_test.go` — add `TestToInstalledHotfixReaders`
+- **add** `tools/desk/cmd/upgrade-assay/catchup.go` (planned), `catchup_test.go` (planned)
+- `tools/desk/cmd/upgrade-assay/hotfixreaders_test.go` — add `TestToInstalledHotfixReaders` (planned)
 - `tools/desk/internal/deskkit/testdata/hotfix-readers.json` — add the `upgrade-assay-installed` reader
 - `tools/desk/cmd/deskboot/binarypin.go` — the ahead line from desk-tools/70
 - `plugins/assay/skills/upgrade-assay/SKILL.md`, `plugins/assay/skills/cut-release/SKILL.md`
@@ -108,7 +112,8 @@ facts:
 2. Add **exit 12** (`exitNoCatchupTarget`), with a distinct message for each case. The first three
    are decided before the marker is read; the fourth after it. All four come before any fetch.
    - an empty stamp (`dev`): an unstamped build has no release to catch up to;
-   - a hotfix stamp: a hotfix is never a re-pin target;
+   - a hotfix stamp: a hotfix is never a re-pin target. Its message names the hotfix, and it is
+     checked before the `bareUmbrella` case, which would also refuse a hotfix stamp;
    - a stamp that is not `bareUmbrella`;
    - an install **behind** the current umbrella pin, by `CompareReleaseTags`: install the pinned
      release; this verb never re-pins down.
@@ -116,7 +121,7 @@ facts:
    Then a `--release-home` other than the default is exit 11 (ground rules). An install equal to
    the pin exits 0 and writes nothing. Add an `upgrade-assay-installed` reader
    to `hotfix-readers.json`: accept on a bare tag, refuse on every other case. Add
-   `TestToInstalledHotfixReaders` to read it. Move `cmpSemver` callers onto
+   `TestToInstalledHotfixReaders` (planned) to read it. Move `cmpSemver` callers onto
    `deskkit.CompareReleaseTags`.
 3. Run the existing `apply` path for that target, unchanged: re-pin, migrations, the marker last.
 4. **Plugin ref.** When `.claude/settings.json` has `extraKnownMarketplaces.assay.source.ref`:
@@ -156,9 +161,9 @@ facts:
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 1 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestToInstalledRepins$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestToInstalledRepins ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. With `deskkit.ReleaseTag` set to a newer bare tag, a test release home that serves `checksums.txt` plus a test-signed bundle, and a fixture repo, every pin line carries the new tag and its digest from the file. Comment lines and trailing comments are byte-identical. The settings ref reads the new tag, every other settings byte is unchanged, CheckPins is clean, and the receipt has each field in Task 5. Red at base: the test does not exist |
-| 2 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestToInstalledRefusals TestToInstalledAtPinNoop TestToInstalledHotfixReaders; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestToInstalledRefusals ' "$L" && grep -F -e '--- PASS: TestToInstalledAtPinNoop ' "$L" && grep -F -e '--- PASS: TestToInstalledHotfixReaders ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. These exit 12: dev, hotfix, malformed stamp, and an install behind the pin. No `--fetch` exits 8. A missing or invalid bundle exits 11. A `checksums.txt` not bound to the target tag exits 11. A non-default `--release-home` exits 11 before any fetch. A disagreeing local `releases/<tag>.checksums.txt` exits 5. A non-release settings ref exits 5. A failed CheckPins exits 5 with both files restored. In each case `.assay-versions` and `.claude/settings.json` are byte-identical to before. At the pin: exit 0, nothing written. Red at base: the tests do not exist. Mutation: delete the `IsHotfix` refusal, and the hotfix subtest and the matrix test must fail |
-| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && go build -ldflags "-X github.com/medici-finance/assay/tools/desk/internal/deskkit.ReleaseTag=v1.0.41+build.7" -o "$D/uam" ./cmd/upgrade-assay && mkdir "$D/r" && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && "$D/ua" --root "$D/r" --to-installed --fetch --release-home invalid.invalid/none --dry-run 2> "$D/e1"; c1=$?; "$D/uam" --root "$D/r" --to-installed --fetch --release-home invalid.invalid/none --dry-run 2> "$D/e2"; c2=$?; [ "$c1" -eq 12 ] && [ "$c2" -eq 12 ] && grep -q -e dev "$D/e1" && grep -q -e 'v1.0.41+build.7' "$D/e2"` | exit 0. A real unstamped build and a real build stamped with a non-release tag both refuse with exit 12, and each names its stamp. Both refuse before the release-home check and before any fetch: a non-default home would exit 11, and the unresolvable home would make a fetch exit 6. A hotfix-stamped build is covered by row 2 only, because the hotfix self-check in `deskkit` init stops a hotfix binary with no expiry stamp before `run`. Red at base: the unknown flag exits 7 |
-| 4 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/upgrade-assay/ ./cmd/deskboot/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskboot/ ./internal/deskkit/ ./cmd/deskinstall/ -count=1 -timeout 1200s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && grep -q -e 'to-installed' cmd/deskboot/binarypin.go && cd ../.. && grep -E -e '^\| 12 \|' plugins/assay/skills/upgrade-assay/SKILL.md && grep -q -e 'to-installed' plugins/assay/skills/cut-release/SKILL.md` | exit 0. The neighbouring packages pass in full, including every hotfix-readers test over the widened matrix. deskboot's ahead remedy names the verb. The skill documents exit 12 and cut-release points at the catch-up. Red at base: no `to-installed` anywhere |
+| 2 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestToInstalledRefusals TestToInstalledAtPinNoop TestToInstalledHotfixReaders; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestToInstalledRefusals ' "$L" && grep -F -e '--- PASS: TestToInstalledRefusals/hotfix_message ' "$L" && grep -F -e '--- PASS: TestToInstalledAtPinNoop ' "$L" && grep -F -e '--- PASS: TestToInstalledHotfixReaders ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. These exit 12: dev, hotfix, malformed stamp, and an install behind the pin. No `--fetch` exits 8. A missing or invalid bundle exits 11. A `checksums.txt` not bound to the target tag exits 11. A non-default `--release-home` exits 11 before any fetch. A disagreeing local `releases/<tag>.checksums.txt` exits 5. A non-release settings ref exits 5. A failed CheckPins exits 5 with both files restored. In each case `.assay-versions` and `.claude/settings.json` are byte-identical to before. At the pin: exit 0, nothing written. The `hotfix_message` subtest (planned) stamps a hotfix tag and asserts exit 12 and the hotfix-specific message, not only the exit code. Red at base: the tests do not exist. Mutation: delete the `IsHotfix` refusal. The stamp then falls through to the not-`bareUmbrella` refusal, which still exits 12, so the `hotfix_message` subtest must fail on the message |
+| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && go build -ldflags "-X github.com/medici-finance/assay/tools/desk/internal/deskkit.ReleaseTag=v1.0.41+build.7" -o "$D/uam" ./cmd/upgrade-assay && mkdir "$D/r" && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && "$D/ua" --root "$D/r" --to-installed --fetch --release-home example.invalid/none --dry-run 2> "$D/e1"; c1=$?; "$D/uam" --root "$D/r" --to-installed --fetch --release-home example.invalid/none --dry-run 2> "$D/e2"; c2=$?; [ "$c1" -eq 12 ] && [ "$c2" -eq 12 ] && grep -q -e dev "$D/e1" && grep -q -e 'v1.0.41+build.7' "$D/e2"` | exit 0. A real unstamped build and a real build stamped with a non-release tag both refuse with exit 12, and each names its stamp. Both refuse before the release-home check and before any fetch. The home given is not the default one, so reaching the release-home check would exit 11, never 12. A hotfix-stamped build is covered by row 2 only, because the hotfix self-check in `deskkit` init stops a hotfix binary with no expiry stamp before `run`. Red at base: the unknown flag exits 7 |
+| 4 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/upgrade-assay/ ./cmd/deskboot/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskboot/ ./internal/deskkit/ ./cmd/deskinstall/ -count=1 -timeout 1200s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && grep -q -e 'to-installed' cmd/deskboot/binarypin.go && cd ../.. && grep -E -e '^[\|] 12 [\|]' plugins/assay/skills/upgrade-assay/SKILL.md && grep -q -e 'to-installed' plugins/assay/skills/cut-release/SKILL.md` | exit 0. The neighbouring packages pass in full, including every hotfix-readers test over the widened matrix. deskboot's ahead remedy names the verb. The skill documents exit 12 and cut-release points at the catch-up. Red at base: no `to-installed` anywhere |
 | 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/71 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up |
 
 ## Threat model and detection
@@ -178,4 +183,4 @@ facts:
      (command, exit code, output line(s) or hash, date, runner). -->
 
 ## Review
-Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.
+Gate: human (from frontmatter; customer: yes, see `gate-why`). Reviewer records verdict + date in the stream README table.

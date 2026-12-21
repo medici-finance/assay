@@ -46,7 +46,7 @@ files:
 - `tools/desk/cmd/cellctl/cadence.go` — `cadenceDir`, `printCadenceStatus`, `runInteractiveHarness`, and the cadenced run loop
 - `tools/desk/cmd/cellctl/cycle.go` — `marketplacePin`, `pinVersion`, `projectRecord`, `claudePluginCLI` (read, not changed)
 - `tools/desk/cmd/cellctl/status.go` — `cmdStatus`
-- **add** `tools/desk/cmd/cellctl/bundlerecord.go` (planned), `bundlerecord_test.go`
+- **add** `tools/desk/cmd/cellctl/bundlerecord.go` (planned), `bundlerecord_test.go` (planned)
 - `docs/cellctl.md` — the "`status` — a read, not a check" section
 - **add** `changelog/cellctl-status-bundle.md` (planned)
 

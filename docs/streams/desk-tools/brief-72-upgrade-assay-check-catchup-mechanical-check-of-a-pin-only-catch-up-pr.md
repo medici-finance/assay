@@ -47,7 +47,7 @@ consumers:
 
 files:
 - `tools/desk/cmd/upgrade-assay/main.go` — flags, `usage`, exit-code block
-- **add** `tools/desk/cmd/upgrade-assay/checkcatchup.go` (planned), `checkcatchup_test.go`
+- **add** `tools/desk/cmd/upgrade-assay/checkcatchup.go` (planned), `checkcatchup_test.go` (planned)
 - `plugins/assay/skills/review-desk/SKILL.md` — "The reviewer's bar"
 - `plugins/assay/skills/upgrade-assay/SKILL.md` — the Catch-up section from desk-tools/71
 - **add** `changelog/upgrade-assay-check-catchup.md` (planned)
@@ -75,8 +75,9 @@ facts:
 - If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
 - **Read-only.** The check writes nothing to the working tree, the index or any ref.
 - **The attestation verify is mandatory** and done by the check itself, every run.
-- **A dev or hotfix reviewer cannot clear a catch-up.** It exits 12 and the PR gets an ordinary
-  review.
+- **Exit 12 is about the reviewer's install, never the PR.** A dev, hotfix or malformed reviewer
+  stamp, or a reviewer tag not ahead of the base's pin, cannot clear a catch-up. The check exits
+  12 and the PR gets an ordinary review. Exit 12 is never a finding against the PR.
 - **The merge stays human.** A passing check clears the reviewer's hash audit, nothing more. The
   review is still a real verdict through the review desk's usual lane, and `deskflip`'s own gates
   still apply.
@@ -114,8 +115,10 @@ facts:
      commit is the merge-base with that branch;
    - exit 0: the verdict cites the match line in place of a hand audit of the hashes, and the
      reviewer still reads the PR body and trailer as usual;
+   - exit 12: the reviewer's own install cannot clear this catch-up; do an ordinary review, and
+     do not raise exit 12 as a finding;
    - exit 13: an ordinary review;
-   - exit 5, 11 or 12: a blocking finding that quotes the refusal;
+   - exit 5 or 11: a blocking finding that quotes the refusal;
    - exit 7: the reviewer's own invocation is wrong; correct `--base` and run it again;
    - never build or run anything from the PR;
    - the merge stays human.
@@ -128,8 +131,8 @@ facts:
 |---|---|---|---|
 | 1 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestCheckCatchupMatch$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestCheckCatchupMatch ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. In a fixture git repo, the head commit is the output of the `--to-installed` path over the base commit. The check, given the base branch, exits 0 and prints the match line. The line names the merge-base commit and the head commit in full, and `git status --porcelain` is empty after it. Red at base: the test does not exist |
 | 2 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestCheckCatchupRefusals$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestCheckCatchupRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0, each subtest on its own exit. Exit 13: an extra file in the diff. Exit 5: one digest changed, a pin comment dropped, a head tag other than the reviewer's, another settings key changed. Exit 11: no bundle, a `checksums.txt` not bound to the reviewer's tag, and a non-default `--release-home`. Exit 7: a `--base` given as a commit id rather than a branch. Exit 12: a reviewer stamped dev, hotfix, or behind the base pin. Red at base: the test does not exist. Mutation: compare only the digest fields and not the whole file, and the dropped-comment and settings-key subtests must fail. A second mutation: skip the path-set step, and the extra-file subtest must fail |
-| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && git -C "$D" init -q r && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && git -C "$D/r" add .assay-versions && git -C "$D/r" -c user.name=t -c user.email=t@example.invalid commit -q -m base && "$D/ua" --root "$D/r" --check-catchup --base HEAD --fetch --release-home invalid.invalid/none 2> "$D/e"; c=$?; [ "$c" -eq 12 ] && grep -q -e dev "$D/e"` | exit 0; a real unstamped reviewer build refuses to clear a catch-up and says why, before any fetch. The stamp is decided before `--base` or `--release-home` is read, so neither value changes the result. Red at base: the unknown flag exits 7 |
-| 4 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/upgrade-assay/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -q -e '^### Catch-up re-pin PR' plugins/assay/skills/review-desk/SKILL.md && grep -q -e 'check-catchup' plugins/assay/skills/review-desk/SKILL.md && grep -E -e '^\| 13 \|' plugins/assay/skills/upgrade-assay/SKILL.md` | exit 0. upgrade-assay passes in full, including the desk-tools/71 tests that share the writer. The review-desk skill has the subsection and names the check, and the upgrade-assay table has exit 13. Red at base: none of the three exists |
+| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && git -C "$D" init -q r && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && git -C "$D/r" add .assay-versions && git -C "$D/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m base && "$D/ua" --root "$D/r" --check-catchup --base HEAD --fetch --release-home example.invalid/none 2> "$D/e"; c=$?; [ "$c" -eq 12 ] && grep -q -e dev "$D/e"` | exit 0; a real unstamped reviewer build refuses to clear a catch-up and says why, before any fetch. The stamp is decided before `--base` or `--release-home` is read, so neither value changes the result. Red at base: the unknown flag exits 7 |
+| 4 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/upgrade-assay/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -q -e '^### Catch-up re-pin PR' plugins/assay/skills/review-desk/SKILL.md && grep -q -e 'check-catchup' plugins/assay/skills/review-desk/SKILL.md && grep -E -e '^[\|] 13 [\|]' plugins/assay/skills/upgrade-assay/SKILL.md` | exit 0. upgrade-assay passes in full, including the desk-tools/71 tests that share the writer. The review-desk skill has the subsection and names the check, and the upgrade-assay table has exit 13. Red at base: none of the three exists |
 | 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/72 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up |
 
 ## Threat model and detection

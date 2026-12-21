@@ -30,8 +30,8 @@ sources:
 exec-tier: strong
 exec-tier-why: "It moves a supply-chain verifier between packages. A move that drops one check (transparency-log entry, certificate chain, signer identity) still compiles and still passes a happy-path test."
 consumers:
-  - "tools/desk/internal/releaseattest/: follow-up desk-tools/69 (this brief; new package holding the verifier, the release signer policy and the embedded trusted root, with its internal/trustroot seam and its attesttest test helper)"
-  - "tools/desk/cmd/deskinstall/install.go: follow-up desk-tools/69 (this brief; calls the shared verifier, behaviour unchanged)"
+  - "tools/desk/internal/releaseattest/: follow-up desk-tools/69 (this brief; new package holding the verifier, the release signer policy and the embedded trusted root, with its internal/root type and its attesttest test helper)"
+  - "tools/desk/cmd/deskinstall/install.go: follow-up desk-tools/69 (this brief; calls the shared verifier; Options.TrustedRoot becomes a releaseattest.Root; CLI behaviour unchanged)"
   - "tools/desk/cmd/deskinstall/attest-mutations.json: follow-up desk-tools/69 (this brief; moves beside the code it mutates, paths updated)"
   - "tools/desk/cmd/upgrade-assay/main.go: follow-up desk-tools/69 (this brief; a fetched checksums.txt is verified and bound to the requested tag before it is parsed; new exit 11)"
   - "plugins/assay/skills/upgrade-assay/SKILL.md: follow-up desk-tools/69 (this brief; the composition section and the refusal table name the check and exit 11)"
@@ -54,8 +54,9 @@ files:
 - `tools/desk/cmd/deskinstall/attest-mutations.json` — moves with the code
 - `tools/desk/cmd/deskinstall/install.go` — the `fetchBundle(assetURL(p) + bundleAssetExt)` / `verifyAttestation(bundle, p.sha256, releasePolicy(p.tag), tm)` step
 - **add** `tools/desk/internal/releaseattest/` — `attest.go`, `sigstore_trusted_root.json`, `attest_test.go`, `mutations.json`
-- **add** `tools/desk/internal/releaseattest/internal/trustroot/` — the trusted-root override, the only state a test may swap
-- **add** `tools/desk/internal/releaseattest/attesttest/` — the test-only helper that builds signed bundles and swaps the trusted root through `trustroot`
+- **add** `tools/desk/internal/releaseattest/internal/root/` (planned) — the trusted-root type and its parser
+- **add** `tools/desk/internal/releaseattest/attesttest/` (planned) — the test-only helper that builds a test root and signs bundles under it
+- `tools/desk/cmd/deskinstall/install.go` `Options.TrustedRoot` (install.go:36-38, read at 141-147) and the deskinstall tests that set it: `attest_test.go`, `install_test.go`, `cli_test.go`
 - `tools/desk/cmd/upgrade-assay/main.go` — `fetchFunc`, the `CompositionSource` built in `run`, the exit-code `const` block, `usage`
 - **add** `tools/desk/cmd/upgrade-assay/attested_test.go` (planned)
 - `tools/desk/cmd/upgrade-assay/derived_test.go` — `TestDerived_FetchesFromReleaseHome` now serves a bundle, and a `release-images.json` when it signs at the main ref
@@ -105,47 +106,62 @@ facts:
 
   Anything else is exit 11: no `release-images.json` line, a missing or oversized record, a digest
   mismatch, or another version. The record is capped in size like the bundle.
-- **One test seam, and it swaps only the trusted root.** The seam is the package
-  `tools/desk/internal/releaseattest/internal/trustroot`, which holds the root override and
-  nothing else. Go's `internal` rule lets only `releaseattest` and its subpackages import it. The
-  one setter is `attesttest.UseRoot(tb testing.TB, root []byte)` in
-  `tools/desk/internal/releaseattest/attesttest`. It swaps the root for that test and restores it
-  in `Cleanup`. Other packages' tests reach the seam only through `attesttest`, and only from
-  `_test.go` files. The signer policy (repository, workflow, refs) stays compiled into
-  `releaseattest`, and the tag binding into the verified fetch (Task 4). No seam, parameter or
-  exported value changes either. `releaseattest` itself exports no function or variable that
-  takes or sets a root. upgrade-assay's tests call the production verified fetch with only the
-  root swapped. They never substitute the verify function.
+- **One test seam: the trusted root, passed as an argument.** There is no settable package
+  variable. `Verify` takes the root as a `releaseattest.Root` argument. `Root` is an opaque type
+  defined in `tools/desk/internal/releaseattest/internal/root`. Its zero value means the embedded
+  root, and `releaseattest.Embedded()` returns it explicitly. Go's `internal` rule lets only
+  `releaseattest` and its subpackages import `internal/root`, so code outside them cannot build a
+  `Root` from bytes. The only constructor of a non-embedded `Root` that other packages can reach is
+  in `tools/desk/internal/releaseattest/attesttest`. It builds a throwaway test root and signs
+  bundles under it with a chosen signer ref, and it is imported only from `_test.go` files.
+  `releaseattest` exports no variables and no function that builds a `Root` from bytes. The signer
+  policy (repository, workflow, refs) stays compiled into `releaseattest`, and the tag binding into
+  the verified fetch (Task 4). No argument or exported value changes either.
+- **How each package's tests supply a test root.**
+  - deskinstall: `Options.TrustedRoot` changes type from `[]byte` to `releaseattest.Root`, zero
+    meaning the embedded root. `main` never sets it, as today. `attest_test.go`, `install_test.go`
+    and `cli_test.go` pass test root bytes today. They take a `Root` from `attesttest` instead.
+  - upgrade-assay: `run(args, stdout, stderr)` keeps its signature and calls
+    `runWith(args, stdout, stderr, deps)`, where `deps` carries the fetcher and the `Root`. `run`
+    passes the production fetcher and `releaseattest.Embedded()`. Tests call `runWith` with a test
+    release-home fetcher and `attesttest`'s root. They run the production verified fetch with only
+    the root changed, and they never substitute the verify function.
 - **No check is dropped in the move.** Every refusal case in `TestAttestRefusalCases` and every
   mutation in the manifest carries over unchanged in meaning. Only the file paths change.
 - **The signer stays compiled in.** `--release-home` changes where bytes come from. It never changes
   which repository and workflow must have signed them.
-- deskinstall's behaviour does not change: the same refusals, the same messages, the same order.
+- deskinstall's CLI behaviour does not change: the same refusals, the same messages, the same
+  order. The one change is the type of the test-only `Options.TrustedRoot` field. A root that
+  does not parse, which only a test could supply before, is now refused where the `Root` is
+  built, inside `releaseattest` or `attesttest`, because callers can no longer pass root bytes.
 
 ## Task
 1. Create `tools/desk/internal/releaseattest`. Move `attest.go` and the embedded trusted root
    there. Export only what callers need:
-   - `Verify(bundle []byte, digestHex, tag string) (Signer, error)`. It applies
-     `releasePolicy(tag)` and the trusted root, and returns the verified signer: repository,
-     workflow, ref and Rekor log index;
+   - `Verify(bundle []byte, digestHex, tag string, r Root) (Signer, error)`. It applies
+     `releasePolicy(tag)` and the root `r`, the embedded one when `r` is zero. It returns the
+     verified signer: repository, workflow, ref and Rekor log index;
+   - `type Root` (an alias of `internal/root`'s type) and `Embedded() Root`;
    - the bundle suffix and the bundle size cap.
 
-   The trusted root is the embedded one unless `trustroot` holds a test override. The
-   root-parameterised form stays unexported.
-2. Add the seam as the ground rules name it: `releaseattest/internal/trustroot` and
+   `parseTrustedRoot` and the trusted-material type move into `internal/root`.
+2. Add the seam as the ground rules name it: `releaseattest/internal/root` and
    `releaseattest/attesttest`. Move the verifier's own tests (`TestAttestRefusalCases`,
    `TestRealProvenanceBundle` and their helpers such as `newTestSigstore`) with it. Lift the
    bundle-building helpers into `attesttest`, so another package's tests can sign a bundle under a
    test root with a chosen signer ref. Move `attest-mutations.json` as
-   `internal/releaseattest/mutations.json`, with every `file` path and the `test` command updated
+   `tools/desk/internal/releaseattest/mutations.json` (planned), with every `file` path and the `test` command updated
    so each mutation still turns its case red.
-3. Switch `tools/desk/cmd/deskinstall/install.go` to `releaseattest.Verify`. It ignores the
-   returned signer, so its refusals, messages and order are unchanged. Leave
-   `TestRefusesBadAttestation` and `TestNoAttestFlagAbsent` in deskinstall, passing.
-4. In upgrade-assay, wrap the fetch that `run` gives `CompositionSource` when `--fetch` is set.
+3. Switch `tools/desk/cmd/deskinstall/install.go` to `releaseattest.Verify(…, opts.TrustedRoot)`
+   and change the field's type as the ground rules say. It ignores the returned signer, so its
+   refusals, messages and order are unchanged. Move the deskinstall tests that set `TrustedRoot`
+   onto `attesttest`. Leave `TestRefusesBadAttestation` and `TestNoAttestFlagAbsent` in
+   deskinstall, passing.
+4. In upgrade-assay, split `run` into `run` and `runWith` as the ground rules say. Wrap the fetch
+   that `runWith` gives `CompositionSource` when `--fetch` is set.
    For a `checksums.txt` URL, fetch `<url>.sigstore.json` (capped at the bundle size limit), take
    the sha256 of the fetched `checksums.txt` bytes and call `releaseattest.Verify(bundle, digest,
-   tag)`. Then apply the tag binding from the ground rules. Both happen before the bytes reach
+   tag, deps.root)`. Then apply the tag binding from the ground rules. Both happen before the bytes reach
    `ParseChecksums`. Under a `refs/heads/main` signer, fetch `release-images.json` from the same
    release and check it as the ground rules say. Exit 11 (`exitUnattested`) covers:
    - a missing or oversized bundle;
@@ -169,10 +185,10 @@ facts:
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 1 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./internal/releaseattest/ -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestAttestRefusalCases ' "$L" && grep -F -e '--- PASS: TestRealProvenanceBundle ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; both named PASS lines from the new package. Red at base: the package does not exist. Mutation: delete the `checkIdentity` call in the moved verifier, and `TestAttestRefusalCases` must fail |
-| 2 | check:ci +neighbour | `test ! -e tools/desk/cmd/deskinstall/attest.go && test ! -e tools/desk/cmd/deskinstall/sigstore_trusted_root.json && test -e tools/desk/internal/releaseattest/mutations.json && cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/deskinstall/ -count=1 -v -timeout 600s > "$L" 2>&1; grep -F -e '--- PASS: TestRefusesBadAttestation ' "$L" && grep -F -e '--- PASS: TestNoAttestFlagAbsent ' "$L" && ! grep -E -e '^(--- )?FAIL' "$L"` | exit 0; deskinstall holds no copy of the verifier and its install-level refusal tests pass unchanged. Red at base: `tools/desk/cmd/deskinstall/attest.go` exists |
-| 3 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestFetchedChecksumsAttested TestFetchedChecksumsUnattestedRefuses TestMaterialisedChecksumsReadOffline; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestFetchedChecksumsAttested ' "$L" && grep -F -e '--- PASS: TestFetchedChecksumsUnattestedRefuses ' "$L" && grep -F -e '--- PASS: TestMaterialisedChecksumsReadOffline ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. Each test uses the production verified fetch with only the trusted root swapped through `attesttest`. A fetched file applies when its test-signed bundle is signed at `refs/tags/<tag>`, and when it is signed at `refs/heads/main` with a matching `release-images.json`. Each of these exits 11 with `.assay-versions` byte-identical: no bundle; a bundle larger than the cap; a transport error (not a 404) on the bundle fetch; a bundle for other bytes; a wrong signer workflow; a mirror `--release-home` serving altered bytes; a signature at `refs/tags/<other tag>`; under a `refs/heads/main` signature, a correctly signed `checksums.txt` whose `release-images.json` names another version; and under the same signature, a record that is missing or whose sha256 differs from its line. A materialised `releases/<tag>.checksums.txt` still applies with no fetch made. Mutations: treat a 404 on the bundle as "skip", and the no-bundle subtest must fail. Treat a transport error as "skip", and the transport-error subtest must fail. Drop the record's version comparison, and the other-version subtest must fail |
-| 4 | check:ci +neighbour | `cd tools/desk && go vet ./internal/releaseattest/ ./cmd/upgrade-assay/ ./cmd/deskinstall/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskversion/ ./internal/deskkit/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -E -e '^\| 11 \|' plugins/assay/skills/upgrade-assay/SKILL.md` | exit 0; vet is clean, the neighbouring packages pass in full, and the skill's refusal table has an exit-11 row. Red at base: the table has no 11 row |
-| 5 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && G=$(mktemp) && trap 'rm -f "$L" "$G"' 0 && go list -f '{{.ImportPath}}:{{range .Imports}} {{.}}{{end}} ' ./... > "$L" && go doc -all ./internal/releaseattest > "$G" && M=github.com/medici-finance/assay/tools/desk/internal/releaseattest && ! grep -F -e " $M/attesttest " "$L" && test "$(grep -c -F -e " $M/internal/trustroot " "$L")" -eq 2 && grep -q -E -e "^$M:.* $M/internal/trustroot " "$L" && grep -q -E -e "^$M/attesttest:.* $M/internal/trustroot " "$L" && ! grep -i -e '^func .*root' -e '^var .*root' "$G"` | exit 0. No non-test file in the module imports `attesttest`. `go list`'s `Imports` excludes `_test.go` files, so test imports do not count. Only `releaseattest` and `attesttest` import `internal/trustroot`. `releaseattest` exports no function or variable that takes or sets a root. Red at base: neither package exists, so the `trustroot` importer count is 0. Mutation: add `var _ = attesttest.UseRoot` to a non-test file in `cmd/upgrade-assay`, and the row must fail |
+| 2 | check:ci +neighbour | `test ! -e tools/desk/cmd/deskinstall/attest.go && test ! -e tools/desk/cmd/deskinstall/sigstore_trusted_root.json && test -e tools/desk/internal/releaseattest/mutations.json && cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/deskinstall/ -count=1 -v -timeout 600s > "$L" 2>&1; grep -F -e '--- PASS: TestRefusesBadAttestation ' "$L" && grep -F -e '--- PASS: TestNoAttestFlagAbsent ' "$L" && ! grep -E -e '^(--- )?FAIL' "$L"` | exit 0; deskinstall holds no copy of the verifier and its install-level refusal tests pass, with only their test-root setup changed. Red at base: `tools/desk/cmd/deskinstall/attest.go` exists |
+| 3 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestFetchedChecksumsAttested TestFetchedChecksumsUnattestedRefuses TestMaterialisedChecksumsReadOffline; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestFetchedChecksumsAttested ' "$L" && grep -F -e '--- PASS: TestFetchedChecksumsUnattestedRefuses ' "$L" && grep -F -e '--- PASS: TestMaterialisedChecksumsReadOffline ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. Each test calls `runWith` and the production verified fetch with only the root argument changed to `attesttest`'s. A fetched file applies when its test-signed bundle is signed at `refs/tags/<tag>`, and when it is signed at `refs/heads/main` with a matching `release-images.json`. Each of these exits 11 with `.assay-versions` byte-identical: no bundle; a bundle larger than the cap; a transport error (not a 404) on the bundle fetch; a bundle for other bytes; a wrong signer workflow; a mirror `--release-home` serving altered bytes; a signature at `refs/tags/<other tag>`; under a `refs/heads/main` signature, a correctly signed `checksums.txt` whose `release-images.json` names another version; and under the same signature, a record that is missing or whose sha256 differs from its line. A materialised `releases/<tag>.checksums.txt` still applies with no fetch made. Mutations: treat a 404 on the bundle as "skip", and the no-bundle subtest must fail. Treat a transport error as "skip", and the transport-error subtest must fail. Drop the record's version comparison, and the other-version subtest must fail |
+| 4 | check:ci +neighbour | `cd tools/desk && go vet ./internal/releaseattest/ ./cmd/upgrade-assay/ ./cmd/deskinstall/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskversion/ ./internal/deskkit/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -E -e '^[\|] 11 [\|]' plugins/assay/skills/upgrade-assay/SKILL.md` | exit 0; vet is clean, the neighbouring packages pass in full, and the skill's refusal table has an exit-11 row. Red at base: the table has no 11 row |
+| 5 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && G=$(mktemp) && trap 'rm -f "$L" "$G"' 0 && go list -f '{{.ImportPath}}:{{range .Imports}} {{.}}{{end}} ' ./... > "$L" && go doc -all ./internal/releaseattest > "$G" && M=github.com/medici-finance/assay/tools/desk/internal/releaseattest && ! grep -F -e " $M/attesttest " "$L" && test "$(grep -c -F -e " $M/internal/root " "$L")" -eq 2 && grep -q -E -e "^$M:.* $M/internal/root " "$L" && grep -q -E -e "^$M/attesttest:.* $M/internal/root " "$L" && ! grep -e '^var ' "$G" && test "$(grep -c -E -e '^func [A-Za-z]+[(].*[)] [(]?Root' "$G")" -eq 1 && grep -q -x -e 'func Embedded() Root' "$G"` | exit 0. No non-test file in the module imports `attesttest`. `go list`'s `Imports` excludes `_test.go` files, so test imports do not count. Only `releaseattest` and `attesttest` import `internal/root`. `releaseattest` exports no variables, and its only exported function that returns a `Root` is `Embedded()`, so no non-test code can build a root from bytes. Red at base: neither package exists, so the `internal/root` importer count is 0. Mutations: add a non-test reference to `attesttest` in `cmd/upgrade-assay`, and the row must fail. Export `func ParseRoot(b []byte) (Root, error)` from `releaseattest`, and the row must fail |
 | 6 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/69 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up. Green after delivery: each is flipped to fixed-here and is in the delivering diff |
 
 ## Threat model and detection
@@ -184,7 +200,7 @@ facts:
 | A mirror serves altered `checksums.txt` bytes or a bundle from another signer | row 3 (wrong-signer and mirror subtests: the signer is compiled in) |
 | The attested `checksums.txt` belongs to a release other than the requested tag | row 3 (other-tag-ref, other-version and record subtests, and the version-comparison mutation) |
 | A transport error or an oversized bundle is treated as a skip | row 3 (transport-error and oversized subtests, and the transport-error mutation) |
-| Non-test code can replace the trusted root, or a test replaces the whole verifier | row 5 (import and export check, and its mutation) and row 3 (the production fetch with only the root swapped) |
+| Non-test code can replace the trusted root, or a test replaces the whole verifier | row 5 (import and export check, and its mutations) and row 3 (the production fetch with only the root argument changed) |
 | deskinstall's install-time verify regresses | row 2 |
 | A skip flag or env variable is added | review-only: the reviewer greps the diff for a new flag or `Getenv` on the verify path |
 

@@ -285,6 +285,11 @@ extends the diff reader the outbound push check uses. All four decisions were ru
 `design:`, so the head of this chain is now 61's and 62's code. 63 waits on both, and 64 on 62.
 See "Secret-scan class — 10 November 2026" below.
 
+The catch-up re-pin runs **desk-tools/69 → desk-tools/71 → desk-tools/72**. 69's shared
+attestation verifier is the head: 71's re-pin verb and 72's review check both call it. 71 also
+takes 70's release-tag order, and 73 is independent. See "Catch-up re-pin — 21 December 2026"
+below.
+
 ## Dependency waves
 - **Wave 1** — desk-tools/01, /02, /03, /04, /05, /06, /07, /08, /09, /10, /11, /12, /13, /14,
   /15, /16, /17, /18, /19, /20, /21, /22, /28, /29, /30, /31, /33, /34, /54, /55, /56, /57, /58, /59, /60, /61, /62, /65, /66, /67, /69, /70, /73 (all independent; parallelizable). desk-tools/06
@@ -605,8 +610,8 @@ drains, syncs and restarts a role. The briefs add what is missing on top of thos
 | Brief | What it does | Gate |
 |---|---|---|
 | [69](brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md) | Moves deskinstall's Sigstore verifier into a shared package and runs it on every `checksums.txt` that upgrade-assay fetches, bound to the requested tag (new exit 11) | model: no control is weakened; a check is added |
-| [70](brief-70-deskboot-binary-pin-warning-tells-an-install-ahead-of-the-pin-from-one-behind.md) | Adds `deskkit.CompareReleaseTags`; deskboot's binary-pin WARN says whether the install is ahead of or behind the pin and names the right remedy for each | model |
-| [71](brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md) | `upgrade-assay --to-installed --fetch`: takes the target from the binary's release stamp, refuses dev, hotfix and behind (exit 12), rewrites the pin lines and the committed plugin ref, runs the pin check, and writes a receipt for the PR body. The verb opens no PR; the skill opens a draft with `deskpr` | model |
+| [70](brief-70-deskboot-binary-pin-warning-tells-an-install-ahead-of-the-pin-from-one-behind.md) | Adds `deskkit.CompareReleaseTags`; deskboot's binary-pin WARN says whether the install is ahead of or behind the pin and names the right remedy for each | human: customer: yes; the change reaches deskkit, the gate package |
+| [71](brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md) | `upgrade-assay --to-installed --fetch`: takes the target from the binary's release stamp, refuses dev, hotfix and behind (exit 12), rewrites the pin lines and the committed plugin ref, runs the pin check, and writes a receipt for the PR body. The verb opens no PR; the skill opens a draft with `deskpr` | human: customer: yes; the change reaches deskkit, the gate package |
 | [72](brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md) | `upgrade-assay --check-catchup`: the reviewer recomputes the PR's two files from its base and the attested `checksums.txt` for the reviewer's own tag and compares bytes. Any other file is exit 13 (ordinary review). The review-desk skill gains a subsection. The merge stays human | model |
 | [73](brief-73-cellctl-status-reports-desk-sessions-holding-an-older-plugin-bundle.md) | Records the plugin bundle each desk session loads at launch, and `cellctl status` reports running roles whose bundle is behind the pin, naming `cellctl cycle <cell> <role>` | model |
 
