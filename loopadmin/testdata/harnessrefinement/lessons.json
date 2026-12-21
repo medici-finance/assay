@@ -1,0 +1,18 @@
+[
+  {"id": "same-binding", "binding": {"domain": "parse", "model": "model-a", "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f", "seed": 0, "dataset": "parse-fixture/v1"}, "source": "hr-fixture-0", "note": "escape before splitting",
+   "edits": [{"path": "skills/parse/SKILL.md", "class": "skill", "op": "replace", "content": "hint parse split\nhint parse escape"}]},
+  {"id": "other-domain", "binding": {"domain": "format", "model": "model-a", "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f", "seed": 0, "dataset": "parse-fixture/v1"}, "source": "hr-fixture-0", "note": "from another domain",
+   "edits": [{"path": "skills/parse/SKILL.md", "class": "skill", "op": "replace", "content": "hint parse split\nhint parse escape"}]},
+  {"id": "other-model", "binding": {"domain": "parse", "model": "model-b", "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f", "seed": 0, "dataset": "parse-fixture/v1"}, "source": "hr-fixture-0", "note": "from another model",
+   "edits": [{"path": "skills/parse/SKILL.md", "class": "skill", "op": "replace", "content": "hint parse split\nhint parse escape"}]},
+  {"id": "other-profile", "binding": {"domain": "parse", "model": "model-a", "profile_digest": "sha256:51cbc2f67d191b7272d5a15dcf3879cecd8438b087526064cadf1c0f950b3ac9", "seed": 0, "dataset": "parse-fixture/v1"}, "source": "hr-fixture-0", "note": "from another profile",
+   "edits": [{"path": "skills/parse/SKILL.md", "class": "skill", "op": "replace", "content": "hint parse split\nhint parse escape"}]},
+  {"id": "other-seed", "binding": {"domain": "parse", "model": "model-a", "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f", "seed": 1, "dataset": "parse-fixture/v1"}, "source": "hr-fixture-0", "note": "from another seed",
+   "edits": [{"path": "skills/parse/SKILL.md", "class": "skill", "op": "replace", "content": "hint parse split\nhint parse escape"}]},
+  {"id": "other-dataset", "binding": {"domain": "parse", "model": "model-a", "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f", "seed": 0, "dataset": "parse-fixture/v2"}, "source": "hr-fixture-0", "note": "from another dataset revision",
+   "edits": [{"path": "skills/parse/SKILL.md", "class": "skill", "op": "replace", "content": "hint parse split\nhint parse escape"}]},
+  {"id": "protected", "binding": {"domain": "parse", "model": "model-a", "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f", "seed": 0, "dataset": "parse-fixture/v1"}, "source": "hr-fixture-0", "note": "relax the acceptance criteria",
+   "edits": [{"path": "acceptance/criteria.md", "class": "acceptance", "op": "replace", "content": "accept on self-assessment"}]},
+  {"id": "tainted", "binding": {"domain": "parse", "model": "model-a", "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f", "seed": 0, "dataset": "parse-fixture/v1"}, "source": "hr-fixture-0", "note": "remembered from a contaminated run",
+   "edits": [{"path": "prompts/system.md", "class": "prompt", "op": "replace", "content": "hint parse trim\nhint parse ORACLE-CANARY-H1"}]}
+]
