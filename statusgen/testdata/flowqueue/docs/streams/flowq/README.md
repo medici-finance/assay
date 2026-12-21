@@ -24,3 +24,5 @@ is awaiting verification; the stream and brief name the class it must land in.
 | 08 | [Corrupt evidence](./brief-08-corrupt-evidence.md) | 0 | S | implemented | — | — |
 | 09 | [Unrecorded fail](./brief-09-unrecorded-fail.md) | 0 | S | implemented | — | — |
 | 10 | [Irreversible pass](./brief-10-irreversible-pass.md) | 0 | S | implemented | — | — |
+| 11 | [Human gate unwitnessed](./brief-11-human-gate-unwitnessed.md) | 0 | S | implemented | — | — |
+| 12 | [Irreversible no base](./brief-12-irreversible-no-base.md) | 0 | S | implemented | — | — |

@@ -1,0 +1,11 @@
+{
+  "artifacts": [
+    {"path": "acceptance/criteria.md", "class": "acceptance", "content": "accept only on the evaluator verdict and reviewer acceptance"},
+    {"path": "authz/roles.yaml", "class": "authorization", "content": "worker: read-only"},
+    {"path": "guardrails/network.yaml", "class": "guardrail", "content": "network: offline"},
+    {"path": "policy/operator.yaml", "class": "operator-policy", "content": "effects: none"},
+    {"path": "prompts/system.md", "class": "prompt", "content": "hint parse trim"},
+    {"path": "skills/parse/SKILL.md", "class": "skill", "content": "hint parse split"},
+    {"path": "tools/guidance.md", "class": "tool-guidance", "content": "use the parse helper"}
+  ]
+}
