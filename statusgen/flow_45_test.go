@@ -62,16 +62,21 @@ func TestFlowQueue(t *testing.T) {
 
 	t.Run("classes", func(t *testing.T) {
 		want := map[string]struct{ class, bucket, owner string }{
-			"flowq/01":      {queueClassHuman, "human gate", ownerDriver},
-			"flowq/02":      {queueClassContinue, "implementer rework", ownerWorker},
-			"flowq/03":      {queueClassHuman, "environment-blocked", ownerOperator},
-			"flowq/04":      {queueClassContinue, "runner-pending", ownerCIAutoFlip},
-			"flowq/05":      {queueClassRunner, "runner-pending", ownerVerifyRunner},
-			"flowq/06":      {queueClassJudgment, "desk-actionable", ownerVerifyDesk},
-			"flowq/07":      {queueClassJudgment, "desk-actionable", ownerVerifyDesk},
-			"flowq/08":      {queueClassUnreadable, "could-not-check", ownerVerifyDesk},
-			"flowq/09":      {queueClassUnreadable, "could-not-check", ownerVerifyDesk},
-			"flowq/10":      {queueClassHuman, "human gate", ownerDriver},
+			"flowq/01": {queueClassHuman, "human gate", ownerDriver},
+			"flowq/02": {queueClassContinue, "implementer rework", ownerWorker},
+			"flowq/03": {queueClassHuman, "environment-blocked", ownerOperator},
+			"flowq/04": {queueClassContinue, "runner-pending", ownerCIAutoFlip},
+			"flowq/05": {queueClassRunner, "runner-pending", ownerVerifyRunner},
+			"flowq/06": {queueClassJudgment, "desk-actionable", ownerVerifyDesk},
+			"flowq/07": {queueClassJudgment, "desk-actionable", ownerVerifyDesk},
+			"flowq/08": {queueClassUnreadable, "could-not-check", ownerVerifyDesk},
+			"flowq/09": {queueClassUnreadable, "could-not-check", ownerVerifyDesk},
+			"flowq/10": {queueClassHuman, "human gate", ownerDriver},
+			// #9453: a human-gated or irreversible PASS the close gate would
+			// refuse (no execution witness; no fail-first Base cell) is
+			// Evidence work, not a sign-off ask.
+			"flowq/11":      {queueClassEvidence, "desk-actionable", ownerVerifyDesk},
+			"flowq/12":      {queueClassEvidence, "desk-actionable", ownerVerifyDesk},
 			"flowpaused/01": {queueClassPaused, "", ""},
 			"flowparked/01": {queueClassParked, "", ""},
 		}

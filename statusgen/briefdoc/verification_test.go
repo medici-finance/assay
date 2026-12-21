@@ -519,3 +519,28 @@ func callsBriefdoc(t *testing.T, file, fn, call string) bool {
 	}
 	return found
 }
+
+// regression: #9396
+func TestOnlyCommandMarkerAdded(t *testing.T) {
+	const prior = "`sh check.sh` using `kind`"
+	const amended = "`cmd: sh check.sh` using `kind`"
+	for _, tc := range []struct {
+		name, before, after, command string
+		want                         bool
+	}{
+		{"exact", prior, amended, "sh check.sh", true},
+		{"parser disagrees", prior, amended, "kind", false},
+		{"other prose", prior, amended + ".", "sh check.sh", false},
+		{"other command", prior, "`cmd: sh other.sh` using `kind`", "sh other.sh", false},
+		{"two markers", prior, "`cmd: sh check.sh` using `cmd: kind`", "sh check.sh", false},
+		{"overrides command", prior, "`sh check.sh` using `cmd: kind`", "kind", false},
+		{"single span", "`sh check.sh`", "`cmd: sh check.sh`", "sh check.sh", false},
+		{"hidden", "<!-- " + prior + " -->", "<!-- " + amended + " -->", "sh check.sh", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := OnlyCommandMarkerAdded(tc.before, tc.after, tc.command); got != tc.want {
+				t.Fatalf("OnlyCommandMarkerAdded = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
