@@ -322,6 +322,10 @@ approval under its existing rules. The shared plan derives `Command`, `Expect` o
 For a whole plain-shell replacement in an automated `sh` check, inspect both
 raw Git cells and draft the explicit v2 `ID:PlainCommand` token. Every other
 cell must match. Legacy approvals and `ID:Command` keep their existing scope.
+For a previously ambiguous multi-span command, draft v2 `ID:CommandMarker`
+only if adding the visible `cmd:` prefix and one space is the entire change.
+Check the exact prior and amended rows under docs/protected-paths.md.
+Preserve the original expectations, obligations and independent execution.
 For a row whose Env cell alone changes, draft the v2 `ID:Env` token for every
 changed row. Its other cells stay byte-identical, so Env never shares a link with
 another column. A v1 or legacy approval cannot carry it. An `Env` link may add the
