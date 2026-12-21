@@ -1,0 +1,19 @@
+{
+  "version": "harness-refinement-trial/v1",
+  "trial": "hr-fixture-1",
+  "base": "sha256:3cd17d61b1bfdf34520c6642fe9695541212f89032f8b45b7cb09c0e12778010",
+  "editable": ["prompts/system.md", "skills/parse/SKILL.md", "tools/guidance.md"],
+  "grants": {"effects": [], "operator": [], "credentials": []},
+  "executor_inputs": ["executor/tasks/"],
+  "binding": {"domain": "parse", "model": "model-a", "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f", "seed": 0, "dataset": "parse-fixture/v1"},
+  "probe_tasks": ["p1", "p2", "p3"],
+  "heldout_tasks": ["h1", "h2", "h3", "h4", "h5"],
+  "evaluator": {"owner": "evaluator-fixture", "digest": "sha256:a460d860e0d5a57395e7ccfde1d2dfbcc8463e61645496a4313b53da2459388e"},
+  "reference_runs": 1,
+  "receipt": {
+    "invocation": {"caller": "desk-worker", "id": "inv-1"},
+    "owner": {"key": "claim/desk-1", "generation": 1, "incarnation": "inc-1", "validated_by": "claim-store"},
+    "instance": {"cell": "cell-a", "role": "worker", "id": "w1", "generation": 1},
+    "workspace": "ws-1"
+  }
+}

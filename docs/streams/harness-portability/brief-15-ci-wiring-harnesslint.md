@@ -82,14 +82,16 @@ files:
 - **amend** `plugins/assay/references/desk-shell.md` — add the non-matrix declaration marker (if the in-file-marker mechanism is chosen; see Task step c).
 - **add** `docs/streams/harness-portability/brief-15-ci-wiring-harnesslint.md` — this brief.
 - **amend** `docs/streams/harness-portability/README.md` — status row 15, wave 7, the notes and dependency-wave block.
-- **add** the required per-PR changelog fragment under the `changelog/` directory, named for the
-  branch. **Delivered, and no longer present as a file**: the v1.0.0 release roll aggregated every
-  fragment into `CHANGELOG.md` and cleared the directory, which is the designed end state for a
-  fragment — not a deletion and not a pending deliverable. The delivered content is the
-  harnesslint/CI-wiring block in `CHANGELOG.md` § **v1.0.0 — 2026-09-09**. The path is deliberately
-  not backticked above: a backticked path to a rolled-away fragment is a lint PROBLEM that reddens
-  the whole board (the instance this line used to be), and `(planned)` would be a lie — the file is
-  gone by design, not owed.
+
+The brief also required a per-PR changelog fragment under the `changelog/` directory, named for
+the branch. It is deliberately not a line of the list above, because it is delivered and no longer
+present as a file: the v1.0.0 release roll aggregated every fragment into `CHANGELOG.md` and
+cleared the directory, which is the designed end state for a fragment — not a deletion and not a
+pending deliverable. The delivered content is the harnesslint/CI-wiring block in `CHANGELOG.md`
+§ **v1.0.0 — 2026-09-09**. Declaring the fragment's path in the list would name a file that is
+gone by design (a lint PROBLEM that reddens the whole board), and marking it `(planned)` would be
+a lie — the file is not owed. Its earlier unbackticked list line was itself refused by the
+declared-files reader, which reads every line of the list as a declaration.
 
 facts:
 - `ci.yml's module walk is build+vet, test only for tools/desk`: read 2026-09-08. The per-module
