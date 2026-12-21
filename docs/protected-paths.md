@@ -824,8 +824,10 @@ Only rows 9 and 10a are treated differently:
   - it exited 2;
   - its retained output is exactly the line
     `statusgen: --consumers --delivery: COULD-NOT-CHECK: delivery must be an ancestor of the checkout's HEAD`;
-  - local history shows the first parent is the delivery's first parent and
-    the delivery is not its ancestor.
+  - the pinned trees still differ in delivered content: the base tree lacks
+    `containers/postgres/kind-drill.sh` and the delivery tree holds it. The
+    check compares the two pinned trees. It does not resolve a parent or walk
+    history.
 
   Any other base result for row 10a refuses the comparison.
 

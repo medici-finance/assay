@@ -67,10 +67,9 @@ func pg27Fixture(t *testing.T) (hostBaseline, map[string]failFirst, map[string]b
 	}
 	plan := protectedPlan{Delivery: pg27Delivery, DeliveryParent: pg27Parent, Original: pg27Original, Verify: table,
 		Changes: "9=Command,10a=Command", Revisions: map[string]string{"9": pg27Link2, "10a": pg27Link1}}
-	prevHeld, prevHistory := pathHeldAt, pg27History
+	prevHeld := pathHeldAt
 	pathHeldAt = func(_, rev, rel string) bool { return rel == pg27Script && rev == pg27Delivery }
-	pg27History = func(string) bool { return true }
-	t.Cleanup(func() { pathHeldAt, pg27History = prevHeld, prevHistory })
+	t.Cleanup(func() { pathHeldAt = prevHeld })
 	return hostBaseline{root: dir, check: check, descriptor: pg27Descriptor + "\n", plan: plan, logs: logs}, ff, risky
 }
 
@@ -88,6 +87,12 @@ func TestPG27PinnedExact(t *testing.T) {
 		"tier":  func(h *hostBaseline) { h.check = []byte(strings.Replace(string(h.check), "strong", "any", 1)) },
 		"cross": func(h *hostBaseline) {
 			h.check = []byte(strings.Replace(string(h.check), `"Version":1`, `"Version":2`, 1))
+		},
+		"target change": func(h *hostBaseline) {
+			h.check = []byte(strings.Replace(string(h.check), `"Version":1`, `"TargetChange":9469,"Version":1`, 1))
+		},
+		"target head": func(h *hostBaseline) {
+			h.check = []byte(strings.Replace(string(h.check), `"Version":1`, `"TargetHead":"`+strings.Repeat("b", 40)+`","Version":1`, 1))
 		},
 		"link":     func(h *hostBaseline) { h.descriptor = strings.Replace(h.descriptor, "link=1", "link=3", 1) },
 		"record":   func(h *hostBaseline) { h.descriptor = strings.Replace(h.descriptor, "7875177664", "7875177665", 1) },
@@ -163,8 +168,25 @@ func TestPG27RecheckRows(t *testing.T) {
 			f.State = baseGreen
 			ff["10a"] = f
 		},
-		"10a history": func(*hostBaseline, map[string]failFirst, map[string]bool) {
-			pg27History = func(string) bool { return false }
+		"10a base": func(_ *hostBaseline, ff map[string]failFirst, _ map[string]bool) {
+			f := ff["10a"]
+			f.Base = ffShort(pg27Original)
+			ff["10a"] = f
+		},
+		"10a padded": func(h *hostBaseline, ff map[string]failFirst, _ map[string]bool) {
+			out := []byte(" " + pg27Refusal + "\n\n")
+			f := ff["10a"]
+			if err := os.WriteFile(filepath.Join(h.root, f.LogName), out, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.OutputDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(out))
+			ff["10a"] = f
+			h.logs.rows["10a"] = baseOutputRecord{name: f.LogName, digest: f.OutputDigest}
+		},
+		"10a content": func(*hostBaseline, map[string]failFirst, map[string]bool) {
+			// The base tree holds the delivered script, so the refusal no
+			// longer speaks for content missing from the base.
+			pathHeldAt = func(string, string, string) bool { return true }
 		},
 		"10a output": func(h *hostBaseline, ff map[string]failFirst, _ map[string]bool) {
 			out := []byte("statusgen: --consumers --delivery: COULD-NOT-CHECK: delivery is not a commit in local history\n")

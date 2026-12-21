@@ -8,10 +8,8 @@ package main
 // the generic rule in baselineLogsIntact. The pins identify the table; they
 // do not authorize it: both approvals are still read at every recheck.
 import (
-	"errors"
 	"fmt"
 	"maps"
-	"os/exec"
 	"strings"
 )
 
@@ -30,18 +28,12 @@ const (
 	pg27Refusal = "statusgen: --consumers --delivery: COULD-NOT-CHECK: delivery must be an ancestor of the checkout's HEAD"
 )
 
-// pg27History reports that the delivery's first parent is pg27Parent and
-// that the delivery is not an ancestor of it. A package var so tests can stand
-// in for git.
-var pg27History = func(root string) bool {
-	parent, err := gitOut(root, "rev-parse", "--verify", "--quiet", pg27Delivery+"^1")
-	if err != nil || parent != pg27Parent {
-		return false
-	}
-	// Exit 1 is "not an ancestor"; any other failure proves nothing.
-	var exit *exec.ExitError
-	err = historyGit(root, "merge-base", "--is-ancestor", pg27Delivery, pg27Parent).Run()
-	return errors.As(err, &exit) && exit.ExitCode() == 1
+// pg27Delivered judges by tree content, never by ancestry: the delivered
+// script is absent from the pinned base tree and held in the pinned delivery
+// tree. Both shas are pinned, so no revision is resolved and no history is
+// walked.
+func pg27Delivered(root string) bool {
+	return !pathHeldAt(root, pg27Parent, pg27Script) && pathHeldAt(root, pg27Delivery, pg27Script)
 }
 
 // pg27Record reports whether the descriptor is the pinned record. The pin is
@@ -91,7 +83,7 @@ func pg27Rows(verify string) bool {
 // the pinned base, and the base tree does not hold it while the delivery does.
 func pg27Absent(root string, f failFirst) bool {
 	return f.Base == ffShort(pg27Parent) && f.Exit == 127 && f.OutputDigest == "" && f.LogName == "" &&
-		!pathHeldAt(root, pg27Parent, pg27Script) && pathHeldAt(root, pg27Delivery, pg27Script)
+		pg27Delivered(root)
 }
 
 // pg27Base records row 9 absent when the pinned proof holds. Nothing else
@@ -108,8 +100,8 @@ func (h hostBaseline) pg27Base(ff map[string]failFirst) {
 
 // pg27Intact replaces baselineLogsIntact for the pinned comparison. Row 9
 // must be absent by the proof above, re-derived here. Row 10a must be red with
-// exit 2 and must have retained exactly the refusal, with the history it
-// names re-read. Every other risk-bearing row keeps the generic rule.
+// exit 2 and must have retained exactly the refusal, with the delivered
+// content re-read from the pinned trees. Every other risk-bearing row keeps the generic rule.
 func pg27Intact(h hostBaseline, ff map[string]failFirst, risky map[string]bool) error {
 	if !risky["9"] || !risky["10a"] {
 		return fmt.Errorf("desk-containers/27 comparison requires rows 9 and 10a to be risk-bearing")
@@ -125,7 +117,7 @@ func pg27Intact(h hostBaseline, ff map[string]failFirst, risky map[string]bool) 
 	f := ff["10a"]
 	data, err := h.logs.dir.ReadFile(f.LogName)
 	if err != nil || f.State != baseRed || f.Exit != 2 || f.Base != ffShort(pg27Parent) ||
-		strings.TrimSpace(string(data)) != pg27Refusal || !pg27History(h.root) {
+		string(data) != pg27Refusal+"\n" || !pg27Delivered(h.root) {
 		return fmt.Errorf("row 10a base output is not the pinned delivery refusal")
 	}
 	return nil
