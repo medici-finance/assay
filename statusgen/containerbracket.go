@@ -960,7 +960,7 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		if why != "" {
 			return refuse("%s", why)
 		}
-		if adopting != strings.HasPrefix(descriptor, adoptMarker) {
+		if adopting != (strings.HasPrefix(descriptor, adoptMarker) || strings.HasPrefix(descriptor, controlsMarker)) {
 			return refuse("acceptance descriptor changed during admission")
 		}
 		if sourceAcceptance {
@@ -1219,6 +1219,12 @@ func findContainerBlock(text string) (containerBlock, error) {
 		if _, _, problem := spanOwnLines(lines[header:n]); problem != "" {
 			return containerBlock{}, fmt.Errorf("the span that ends at the append position is not bound to one run: %s", problem)
 		}
+	}
+	if ti > 0 && strings.HasPrefix(lines[ti-1], controlProofPrefix) {
+		if !strings.HasPrefix(lines[0], controlsMarker) {
+			return containerBlock{}, fmt.Errorf("orphan controls proof")
+		}
+		ti--
 	}
 	containerRows, ownHeader := 0, false
 	var rows []string
@@ -1481,6 +1487,24 @@ func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation 
 						return refuse("unexpected Base cell on a head-only source receipt")
 					}
 				}
+			}
+		}
+		if strings.HasPrefix(descriptor, controlsMarker) {
+			_, e, err := briefSections(brief)
+			if err != nil {
+				return refuse("%v", err)
+			}
+			c, err := controlsAuthority(brief, current, e, descriptor)
+			if err != nil {
+				return refuse("%v", err)
+			}
+			opened, err := parseBracketTime(receipt.Opened)
+			_, header := witnessSpanDigest(block.lines, len(block.lines))
+			if err != nil || header < 0 {
+				return refuse("missing controls span")
+			}
+			if _, err := c.inspect(block.lines[header:], opened, host.Runner); err != nil {
+				return refuse("%v", err)
 			}
 		}
 		if why := acceptanceWitness(fresh, descriptor, block, current); why != "" {
@@ -1955,6 +1979,13 @@ func hostAcceptance(home, brief, record string, check []byte, hostLine string, s
 	}
 	if full != binding.Source {
 		return nil, "", "acceptance source differs from the host check binding"
+	}
+	if strings.HasPrefix(descriptor, controlsMarker) {
+		a, err := parseControls(descriptor)
+		att, ok := parseContainerAttestation(hostLine)
+		if err != nil || !ok || !a.admits(att) || a.head != full || plan.Controls != full {
+			return nil, "", "controls require the approved head and verifier admission"
+		}
 	}
 	a := &receiptAcceptance{DescriptorSHA: acceptanceSHA(raw), Source: full, Verify: plan.Verify,
 		VerifySHA: acceptanceSHA([]byte(plan.Verify)), Changes: plan.Changes, Original: plan.Original, Revisions: plan.Revisions}

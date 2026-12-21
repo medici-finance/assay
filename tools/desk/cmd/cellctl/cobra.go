@@ -601,7 +601,12 @@ func deskdCmd() *cobra.Command {
 		Args:               cobra.ArbitraryArgs,
 		DisableFlagParsing: true, // flaglessVerb: the cell, every further word ignored, as before
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cmdDeskd(cellArg(dropTerminator(rawArgs(args))))
+			words := dropTerminator(rawArgs(args))
+			if len(words) == 2 && words[1] == "--setup" {
+				cmdInboxSetup(cellArg(words))
+				return nil
+			}
+			cmdDeskd(cellArg(words))
 			return nil
 		},
 	}
