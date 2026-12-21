@@ -1,3 +1,0 @@
-### Fixed
-- Verifier attestation binds its home under the one spelling the file system lists for it, resolved component by component by file identity, so a home named in another letter case on a case-insensitive mount (Linux over a macOS bind mount included) is the same home on every platform, while a directory that differs only in case on a case-sensitive file system stays a different home and is refused (#9187).
-- An absolute verifier brief path, a cross-repository tracking brief and each side of a containment check are put in that same file-system spelling before they are compared with the home, so a brief named in the same letter case as a case-variant root is admitted rather than refused (#9187).
