@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -130,5 +131,62 @@ func TestOpenPrintsHostUser(t *testing.T) {
 		if res, out := captureVerifyrunOut(t, fx.openArgs()); res.code != verifyrunExitPass || strings.Contains(out, "--user") {
 			t.Fatalf("uid %d: exit %d, want no --user:\n%s", ids[0], res.code, out)
 		}
+	}
+}
+
+// regression: #9263
+// TestGitHistoryCorpusTags: the history --git-history builds carries the
+// flip-corpus tags and every object they reach, so TestFlipCorpusSources and
+// TestFlipCorpusReachable answer inside the bracket as on the host. It carries
+// no other ref: an unrelated tag, a side branch and the objects only they
+// reach stay out.
+func TestGitHistoryCorpusTags(t *testing.T) {
+	fx := newContainerFixture(t)
+	head := gitOutT(t, fx.home, "rev-parse", "HEAD")
+	// sideCommit commits name on top of head and resets back, so the commit is
+	// reachable only from the ref the caller points at it.
+	sideCommit := func(name, content string) string {
+		putFile(t, filepath.Join(fx.home, name), content)
+		runGit(t, fx.home, "add", name)
+		runGit(t, fx.home, "commit", "-q", "-m", name)
+		id := gitOutT(t, fx.home, "rev-parse", "HEAD")
+		runGit(t, fx.home, "reset", "-q", "--hard", head)
+		return id
+	}
+	corpus := sideCommit("corpus.txt", "landed on a gone branch\n")
+	runGit(t, fx.home, "tag", "-a", "-m", "fixture", "corpus/flipcorpus/fx-1", corpus)
+	unrelated := sideCommit("unrelated.txt", "not for the bracket\n")
+	runGit(t, fx.home, "tag", "-a", "-m", "other", "other/v1", unrelated)
+	runGit(t, fx.home, "branch", "side", sideCommit("side.txt", "side\n"))
+	runGit(t, fx.home, "update-ref", remoteMainRef, head)
+	putFile(t, fx.check, checkJSON(1, fixtureRun, head, "docs/brief.md", "m"))
+	linkGitDir(t, fx.home)
+	stubMountRO(t, true)
+
+	history := filepath.Join(t.TempDir(), "history.git")
+	res, out := captureVerifyrunOut(t, []string{"--open-bracket", "--root", fx.home, "--brief", fx.brief, "--out", fx.receipt, "--git-history", history})
+	if res.code != verifyrunExitPass {
+		t.Fatalf("open: exit %d: %s", res.code, out)
+	}
+	git := func(args ...string) (string, error) {
+		b, err := exec.Command("git", append([]string{"--git-dir=" + history}, args...)...).CombinedOutput()
+		return strings.TrimSpace(string(b)), err
+	}
+	refs, err := git("for-each-ref", "--format=%(refname)")
+	if err != nil {
+		t.Fatalf("for-each-ref: %v %s", err, refs)
+	}
+	want := "refs/heads/verification-source\nrefs/remotes/origin/main\n" + flipCorpusTagPrefix + "fx-1"
+	if refs != want {
+		t.Fatalf("history refs:\n%s\nwant:\n%s", refs, want)
+	}
+	if got, err := git("for-each-ref", "--contains", corpus, "--format=%(refname)", flipCorpusTagPrefix); err != nil || got != flipCorpusTagPrefix+"fx-1" {
+		t.Fatalf("no corpus tag contains %s in the history: %q %v", corpus, got, err)
+	}
+	if got, err := git("show", corpus+":corpus.txt"); err != nil || got != "landed on a gone branch" {
+		t.Fatalf("the corpus commit's tree is not in the history: %q %v", got, err)
+	}
+	if got, err := git("cat-file", "-e", unrelated); err == nil {
+		t.Fatalf("an object only an unrelated ref reaches crossed into the history: %s", got)
 	}
 }
