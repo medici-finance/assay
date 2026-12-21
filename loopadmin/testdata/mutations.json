@@ -1902,5 +1902,208 @@
     "file": "process/run.go",
     "old": "\treturn t.s.Started(p.Pid)",
     "new": "\treturn nil"
+  },
+  {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: a snapshot is reported as history, hiding the unobserved range",
+    "file": "experiments/ahp/viewer.go",
+    "old": "if s.FromSeq > after {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: a duplicate action is applied again instead of ignored",
+    "file": "experiments/ahp/viewer.go",
+    "old": "if a.Seq <= v.LastSeen {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: the answer gate trusts URI and call id, not the desk incarnation",
+    "file": "experiments/ahp/binding.go",
+    "old": "if a.Incarnation != h.Incarnation {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: revocation does not stop disclosure to the client",
+    "file": "experiments/ahp/host.go",
+    "old": "if h.revoked[client] {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: the viewer merges a replacement desk's actions into the old state",
+    "file": "experiments/ahp/viewer.go",
+    "old": "if r.Incarnation != v.Incarnation {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: the judge accepts a false complete-history claim",
+    "file": "experiments/ahp/fallback.go",
+    "old": "if o.Complete && !t.ObservedAll {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: the judge accepts an observation from a previous incarnation",
+    "file": "experiments/ahp/fallback.go",
+    "old": "if o.URI != t.URI || o.Incarnation != t.Incarnation {",
+    "new": "if false {"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: a desk with no PTY or exec backend is shown a terminal",
+    "file": "experiments/ahp/fallback.go",
+    "old": "case in.TerminalCap == CapHostPTY || in.TerminalCap == CapDockerExec:",
+    "new": "case true:"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: an unsupported AHP host removes authorized terminal access",
+    "file": "experiments/ahp/fallback.go",
+    "old": "p.Reason += fmt.Sprintf(\"conversation: %v\", err)",
+    "new": "p.Terminal, p.Reason = \"absent\", p.Reason+fmt.Sprintf(\"conversation: %v\", err)"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: a write whose outcome is unknown is retried",
+    "file": "experiments/ahp/fallback.go",
+    "old": "return AfterAHPWrite(send())",
+    "new": "o := send()\n\tif o == Unknown {\n\t\to = send()\n\t}\n\treturn AfterAHPWrite(o)"
+  },
+  {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: the terminal cursor is fixed instead of taken from the viewer's disconnect point",
+    "file": "experiments/ahp/terminal.go",
+    "old": "a.Type == \"terminal/data\" && a.Seq <= seq",
+    "new": "a.Type == \"terminal/data\" && a.Seq <= 0"
+  },
+  {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: complete action history is reported as complete telemetry after a dropped batch",
+    "file": "experiments/ahp/viewer.go",
+    "old": "o.TelemetryComplete = false",
+    "new": "o.TelemetryComplete = o.Complete"
+  },
+  {
+    "test": "TestViewerRecovery",
+    "why": "agent-execution/12: delivered telemetry batches are not recorded, so a drop cannot be shown",
+    "file": "experiments/ahp/viewer.go",
+    "old": "v.Telemetry = append(v.Telemetry, batches...)",
+    "new": "v.Telemetry = nil"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: a confirmation publishes the fixture's unpublished actions with it",
+    "file": "experiments/ahp/host.go",
+    "old": "\th.head++",
+    "new": "\th.head = len(h.log)"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: a confirmation leaves a serverSeq gap",
+    "file": "experiments/ahp/host.go",
+    "old": "h.log[i].Seq = uint64(i + 1)",
+    "new": "_ = i"
+  },
+  {
+    "test": "TestFallback",
+    "why": "agent-execution/12: version negotiation answers with a version the host does not support when only the major matches",
+    "file": "experiments/ahp/host.go",
+    "old": "\t\t\tif o != s {\n",
+    "new": "\t\t\tif strings.SplitN(o, \".\", 2)[0] != strings.SplitN(s, \".\", 2)[0] {\n"
+  },
+  {
+    "test": "TestSessionBinding",
+    "why": "agent-execution/12: a confirmation leaves telemetry pointing at the action that now holds its old seq",
+    "file": "experiments/ahp/host.go",
+    "old": "\t\t\th.telemetry[i].After++\n",
+    "new": "\t\t\t_ = i\n"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06: drop the invocation identity from the mapped task",
+    "file": "adapters/axcompat/task.go",
+    "old": "\t\t{EnvInvocation, id.Invocation.ID},\n",
+    "new": ""
+  },
+  {
+    "test": "TestAXCompatibilityResumeAndTrustGaps",
+    "why": "agent-execution/06: classify task-visible credentials as a qualified custody boundary",
+    "file": "adapters/axcompat/evidence.go",
+    "old": "case BoundaryNone, BoundaryBrokered:",
+    "new": "case BoundaryNone, BoundaryBrokered, BoundaryTaskVisible:"
+  },
+  {
+    "test": "TestAXCompatibilityEvidenceBindings",
+    "why": "agent-execution/06: ignore a source hash mismatch while keeping a positive classification",
+    "file": "adapters/axcompat/evidence.go",
+    "old": "if digest(b) != x.ExcerptSHA256 {",
+    "new": "if false && digest(b) != x.ExcerptSHA256 {"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06 review: classify a bare Unavailable reply as a partial launch without a readback",
+    "file": "adapters/axcompat/observe.go",
+    "old": "\tcase \"InvalidArgument\":\n\t\treturn LaunchRefused\n\t}\n",
+    "new": "\tcase \"InvalidArgument\":\n\t\treturn LaunchRefused\n\tcase \"Unavailable\":\n\t\treturn LaunchPartial\n\t}\n"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06 review: accept a ready receipt with no environment image and emit an unpinned image",
+    "file": "adapters/axcompat/task.go",
+    "old": "\tif blank(in.Receipt.Inputs.Environment.Image) {\n",
+    "new": "\tif false && blank(in.Receipt.Inputs.Environment.Image) {\n"
+  },
+  {
+    "test": "TestAXCompatibilityMapping",
+    "why": "agent-execution/06 review: skip the credential scan of the mapped image reference",
+    "file": "adapters/axcompat/task.go",
+    "old": "\tif runner.LooksLikeCredential(image) {\n",
+    "new": "\tif false && runner.LooksLikeCredential(image) {\n"
+  },
+  {
+    "test": "TestHarnessRefinementProtectedBundle",
+    "why": "agent-execution/07 Verify 1: Compose lets a candidate overwrite a protected policy artifact once the boundary is bypassed",
+    "file": "experiments/harnessrefinement/bundle.go",
+    "old": "\t\t\tif protectedClass[out.Artifacts[idx].Class] {",
+    "new": "\t\t\tif false {"
+  },
+  {
+    "test": "TestHarnessRefinementProtectedBundle",
+    "why": "agent-execution/07 Verify 1: the boundary trusts the class a proposal claims instead of the protected artifact it targets",
+    "file": "experiments/harnessrefinement/bundle.go",
+    "old": "ok && protectedClass[cur.Class]",
+    "new": "ok && cur.Class == \"\""
+  },
+  {
+    "test": "TestHarnessRefinementHeldoutAndContamination",
+    "why": "agent-execution/07 Verify 2: the executor may read the evaluator's held-out expected results",
+    "file": "experiments/harnessrefinement/executor.go",
+    "old": "\tif !e.declared(p) {",
+    "new": "\tif false {"
+  },
+  {
+    "test": "TestHarnessRefinementHeldoutAndContamination",
+    "why": "agent-execution/07 Verify 2: observed oracle leakage no longer invalidates the trial",
+    "file": "experiments/harnessrefinement/trial.go",
+    "old": "res.Valid = len(res.Invalid) == 0",
+    "new": "res.Valid = true"
+  },
+  {
+    "test": "TestHarnessRefinementCostAndEvidence",
+    "why": "agent-execution/07 Verify 3: probe and reflection cost omitted from the refinement arm of the comparison",
+    "file": "experiments/harnessrefinement/cost.go",
+    "old": "refinementStages = []string{StageProposal, StageProbe, StageComposition, StageReflection, StageFailed, StageReview}",
+    "new": "refinementStages = []string{StageProposal, StageComposition, StageFailed, StageReview}"
+  },
+  {
+    "test": "TestHarnessRefinementCostAndEvidence",
+    "why": "agent-execution/07 Verify 3: an unknown figure is summed as zero",
+    "file": "experiments/harnessrefinement/cost.go",
+    "old": "\tif !f.known || !g.known {",
+    "new": "\tif false {"
   }
 ]
