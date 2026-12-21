@@ -513,22 +513,46 @@ func sweep(o options, stdout, stderr io.Writer) (code int) {
 			return all.String(), clean
 		}
 	}
-	if n > 1 {
-		// The tree to clone is the one the mutations and the suite command
-		// already resolve against: the spec's root, or the process cwd when the
-		// spec leaves it empty.
-		srcRoot := s.Root
-		if srcRoot == "" {
-			wd, err := os.Getwd()
-			if err != nil {
-				fmt.Fprintf(stderr, "muhar: cwd: %v\n", err)
-				return 1
-			}
-			srcRoot = wd
+	// The tree to clone is the one the mutations and the suite command
+	// already resolve against: the spec's root, or the process cwd when the
+	// spec leaves it empty.
+	srcRoot := s.Root
+	var cwdErr error
+	if srcRoot == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			cwdErr = err
 		}
+		srcRoot = wd
+	}
+	if cwdErr != nil && n > 1 {
+		_, _ = fmt.Fprintf(stderr, "muhar: cwd: %v\n", cwdErr)
+		return 1
+	}
+	// A tree muhar cannot write is swept in a copy, never in place (#9274):
+	// see readonly.go. A tree whose in-tree files are all writable, symlinks
+	// resolved, skips this branch entirely. With an unreadable cwd there is no
+	// tree to locate, so the probe is skipped and a -j 1 sweep runs in place
+	// exactly as it did before the probe existed.
+	probeRoot := srcRoot
+	if abs, err := filepath.Abs(srcRoot); err == nil {
+		probeRoot = abs
+	}
+	var f string
+	var ferr error
+	if cwdErr == nil {
+		f, ferr = unwritableFile(probeRoot, specFiles(s))
+	}
+	if f != "" {
+		h.Workspace = readOnlyWorkspace(probeRoot, specFiles(s))
+		h.Isolate = true
+		_, _ = fmt.Fprintf(stderr, "muhar: %s cannot be edited in place (%v); mutating an isolated copy of %s\n", f, ferr, srcRoot)
+	} else if n > 1 {
 		// Each copy keeps its go.mod's relative replace targets resolvable
 		// (#2550): see copyModuleTree.
 		h.Workspace = newWorkspace(srcRoot)
+	}
+	if n > 1 {
 		fmt.Fprintf(stderr, "muhar: %d mutations in flight, one isolated copy of %s per worker\n", n, srcRoot)
 	}
 
