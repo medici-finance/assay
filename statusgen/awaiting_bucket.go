@@ -344,9 +344,10 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 		// the fail-first run, not a sign-off the gate refuses (#9453) — when
 		// nothing is recorded, or the recorded hold is one the witness run
 		// comes before (witnessRunPrecedes), and no dispatch exclusion keeps an
-		// offline run from producing the witnesses (witnessDispatchExcluded).
+		// offline run from producing the witnesses (witnessDispatchExcluded),
+		// over every row the act re-runs.
 		if b.Status == "implemented" && verdict == verdictPass && len(b.CloseGaps) > 0 && witnessRunPrecedes(blocker) &&
-			!witnessDispatchExcluded(b, unrun, blocker) {
+			!witnessDispatchExcluded(b, awaitRowStates(rows.Rows, ev.Text, true), blocker) {
 			return bucketDeskActionable, ownerVerifyDesk, closeWitnessAct(b)
 		}
 		if blocker != nil {
@@ -531,14 +532,15 @@ func heldSignOffAct(blocker *awaitOutcome) string {
 	return fmt.Sprintf("%s%s (%s), cite %s", nextActHeldPrefix, outcome, kind, ref)
 }
 
-// envBlockedAct is row 4's test: a brief no offline verifier can move — an
-// unrun check:cluster row or one parked on a cluster marker, an unrun row
-// naming a billed probe, an unrun row whose Evidence records could-not-check
-// with the exact command, a recorded environment hold, or frontmatter
-// blocked-by: env. It returns row 4's next act. Row 0 asks the same test
-// through witnessDispatchExcluded, so the two cannot drift.
-func envBlockedAct(b awaitBrief, unrun []unrunAwaitRow, blocker *awaitOutcome) (string, bool) {
-	for _, u := range unrun {
+// envBlockedAct is row 4's test: a brief no offline verifier can move — among
+// the rows given, a check:cluster row or one parked on a cluster marker, a row
+// naming a billed probe, or a row whose Evidence records could-not-check with
+// the exact command; or a recorded environment hold, or frontmatter
+// blocked-by: env. It returns row 4's next act. Row 4 passes the unrun rows;
+// row 0 passes every row its act re-runs (witnessDispatchExcluded). One test,
+// so the two cannot drift.
+func envBlockedAct(b awaitBrief, rows []unrunAwaitRow, blocker *awaitOutcome) (string, bool) {
+	for _, u := range rows {
 		switch {
 		case u.cells.class() == classCheckCluster || u.clusterParked:
 			return codeSpanContent(u.cells.Command), true
@@ -559,7 +561,10 @@ func envBlockedAct(b awaitBrief, unrun []unrunAwaitRow, blocker *awaitOutcome) (
 
 // witnessDispatchExcluded reports whether an offline fail-first run cannot
 // produce this brief's witnesses, so row 0 must not route it to the verify
-// desk: row 4's environment test (envBlockedAct), or the dispatch exclusions
+// desk. Row 0's act re-runs the whole Verify table (every row at head, the
+// risk-bearing rows at the merge-base), so rows is every Verify row, settled
+// or not, never only the unrun ones. The test is row 4's environment test
+// (envBlockedAct) over those rows, or the dispatch exclusions
 // verifyloop applies to evidence-only work — an in-flight table repair
 // (`in-repair:`) or an online verify lane (`verify-lane:`), read against
 // verifyqueue's shared value sets. Such a brief keeps row 1's route.
@@ -645,6 +650,13 @@ func reviewedEmpty(cell string) bool {
 // recorded, never that the row did not run, so it is removed before the
 // could-not-check test.
 func unrunAwaitRows(rows []verifyRowCells, evidence string) []unrunAwaitRow {
+	return awaitRowStates(rows, evidence, false)
+}
+
+// awaitRowStates reads each Verify row's Evidence state. With all false it
+// keeps only the unrun rows (unrunAwaitRows); with all true it keeps every
+// row, settled or not, for an act that re-runs the whole table.
+func awaitRowStates(rows []verifyRowCells, evidence string, all bool) []unrunAwaitRow {
 	evRows := parseEvidenceRows(evidence)
 	var out []unrunAwaitRow
 	for i, r := range rows {
@@ -670,7 +682,7 @@ func unrunAwaitRows(rows []verifyRowCells, evidence string) []unrunAwaitRow {
 				settled = true
 			}
 		}
-		if !settled {
+		if all || !settled {
 			out = append(out, u)
 		}
 	}

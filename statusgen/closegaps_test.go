@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/statusgen/verifyqueue"
 )
 
 // The board's sign-off routing and the close gate share one witness
@@ -194,5 +196,69 @@ func TestRowZeroReadsExclusions(t *testing.T) {
 	b, _, _, _ := awaitInputs(s, br)
 	if b.InRepair != "table-repair-7" || b.VerifyLane != "online" {
 		t.Errorf("awaitInputs in-repair %q verify-lane %q, want table-repair-7 / online", b.InRepair, b.VerifyLane)
+	}
+}
+
+// regression: #9453
+// TestRowZeroWholeTable: row 0's act re-runs every Verify row, so an
+// environment-bound row excludes the brief even once it has been run.
+func TestRowZeroWholeTable(t *testing.T) {
+	const ci = "check:ci|`go test ./...`|exit 0"
+	pass := "\n### Re-verify 2026-10-02\n\n**VERIFY: PASS**\n"
+	ranProbe := "| 2 | `./probe.sh` | 0 | ok | 2026-10-01 | verifier-model |\n"
+	cases := []struct {
+		name  string
+		shape awaitBrief
+		gaps  []string
+		rows  []string
+		ev    string
+		want  awaitingBucket
+	}{
+		{"run billed row, other row gap", awaitBrief{Gate: "human"}, []string{"1"},
+			[]string{ci, "check|`./probe.sh` (billed, needs the API key)|200"}, settledCI + ranProbe, bucketHumanGate},
+		{"run billed row, no base cells", awaitBrief{Gate: "model", Irreversible: true}, []string{"1", "2"},
+			[]string{ci, "check|`./probe.sh` (billed, needs the API key)|200"}, settledCI + ranProbe, bucketHumanGate},
+		{"run cluster row, no base cells", awaitBrief{Gate: "model", Irreversible: true}, []string{"1", "2"},
+			[]string{ci, "check:cluster|`./probe.sh`|exit 0"}, settledCI + ranProbe, bucketHumanGate},
+		{"run plain row, no base cells", awaitBrief{Gate: "model", Irreversible: true}, []string{"1", "2"},
+			[]string{ci, "check|`./probe.sh`|exit 0"}, settledCI + ranProbe, bucketDeskActionable},
+	}
+	for _, c := range cases {
+		b := c.shape
+		b.Status, b.CloseGaps, b.BriefPath = "implemented", c.gaps, "b.md"
+		got, owner, next := bucketAwaiting(b, awaitRowsOf(bucketVerifySection(c.rows...)), awaitEvidence{Text: c.ev + pass}, awaitOutcomes{})
+		if got != c.want {
+			t.Errorf("%s: bucket %v owner %q (%s), want %v", c.name, got, owner, next, c.want)
+		}
+	}
+}
+
+// regression: #9453
+// TestRowZeroUnreadableFM: frontmatter the shared reader refuses reads as in
+// repair, so row 0 never routes a brief whose exclusions it cannot read: a
+// close-gap PASS with such frontmatter stays with the driver.
+func TestRowZeroUnreadableFM(t *testing.T) {
+	const body = "**VERIFY: PASS**\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `go test ./...` | exit 0 |\n"
+	for _, c := range []struct{ name, extra string }{
+		{"readable", ""},
+		{"top-level risk key", "irreversible: no\n"},
+		{"decorated policy key", "Gate_: human\n"},
+		{"list in-repair", "in-repair: [a, b]\n"},
+		{"map verify-lane", "verify-lane: {lane: online}\n"},
+	} {
+		s, br, _ := segFixture(t, segFixtureOpts{gate: "human", extra: c.extra, evidence: body})
+		b, _, _, _ := awaitInputs(s, br)
+		if len(b.CloseGaps) == 0 {
+			t.Fatalf("%s: fixture has no close gap; the test proves nothing", c.name)
+		}
+		want := bucketHumanGate
+		if c.extra == "" {
+			want = bucketDeskActionable
+		} else if !verifyqueue.InRepair(b.InRepair) {
+			t.Errorf("%s: in-repair %q, want an in-repair value", c.name, b.InRepair)
+		}
+		if got := placeAwaiting(s, br); got.bucket != want {
+			t.Errorf("%s: bucket %v, want %v", c.name, got.bucket, want)
+		}
 	}
 }
