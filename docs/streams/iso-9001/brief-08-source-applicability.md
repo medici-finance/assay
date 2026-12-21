@@ -33,7 +33,7 @@ consumers:
 - 'schemas: follow-up iso-9001/08'
 - 'docs/iso9001-mapping.md: follow-up iso-9001/08'
 - 'docs/evidence-bundle.md: out-of-scope (this brief defines upstream source records)'
-version: 2
+version: 3
 id: 7722e206-2451-45b4-b077-5c6f17ecf540
 ---
 
@@ -146,10 +146,10 @@ These commands are future implementation obligations. No execution evidence is a
 
 | # | Class | Command | Expect |
 |---|---|---|---|
-| 1 | check:ci +flow +dereference | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceSourcePermissions$" .` | exit 0; named TestAssuranceSourcePermissions executes, with no [no tests to run]; A1: stable revisions and metadata-only input; denied AI use never enters model payload |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceApplicability$" .` | exit 0; named TestAssuranceApplicability executes, with no [no tests to run]; A2: forged identity, stale decision and bypass of candidate validation are rejected |
-| 3 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceReqDereference$" .` | exit 0; named TestAssuranceReqDereference executes, with no [no tests to run]; A3: a real fixture REQ resolves; dangling REQ fails through the production parser |
-| 4 | check:ci +neighbour | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestRequirementValidEntryIsClean$" .` | exit 0; existing requirements without new mappings still parse unchanged |
+| 1 | check:ci +flow +dereference | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestAssuranceSourcePermissions$" . > "$o" 2>&1 && grep -F -- '--- PASS: TestAssuranceSourcePermissions ' "$o")` | exit 0; named TestAssuranceSourcePermissions executes, with no [no tests to run]; A1: stable revisions and metadata-only input; denied AI use never enters model payload |
+| 2 | check:ci +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestAssuranceApplicability$" . > "$o" 2>&1 && grep -F -- '--- PASS: TestAssuranceApplicability ' "$o")` | exit 0; named TestAssuranceApplicability executes, with no [no tests to run]; A2: forged identity, stale decision and bypass of candidate validation are rejected |
+| 3 | check:ci +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestAssuranceReqDereference$" . > "$o" 2>&1 && grep -F -- '--- PASS: TestAssuranceReqDereference ' "$o")` | exit 0; named TestAssuranceReqDereference executes, with no [no tests to run]; A3: a real fixture REQ resolves; dangling REQ fails through the production parser |
+| 4 | check:ci +neighbour | `(git merge-base --is-ancestor b7217d55004a68182290209f1c0f2dc8f35d711f HEAD && cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestRequirementValidEntryIsClean$" . > "$o" 2>&1 && grep -F -- '--- PASS: TestRequirementValidEntryIsClean ' "$o")` | exit 0; existing requirements without new mappings still parse unchanged |
 
 ## Pre-mortem and detection
 
