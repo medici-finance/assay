@@ -6,7 +6,7 @@ package main
 // at base, and only rows 9 and 10a are treated differently, each by a proof
 // pinned to this one table and chain. Every other table, row and base keeps
 // the generic rule in baselineLogsIntact. The pins identify the table; they
-// do not authorize it: both approvals are still read at every recheck.
+// do not authorize it: all three approvals are still read at every recheck.
 import (
 	"fmt"
 	"maps"
@@ -20,8 +20,9 @@ const (
 	pg27Original  = "303d5def3644bca5efd7c4795fb8c84cbbcee19b"
 	pg27Link1     = "e0f1dd51ddd855ad8f56574beae216ea876b2195" // row 10a
 	pg27Link2     = "1871553e2a00466c89dc4c9d4da281d15b11144c" // row 9
-	pg27VerifySHA = "6dfa12bd27ac198226de498f16286327dbd15c808ef81b3ceea470b0fda5eb6d"
-	pg27RecordSHA = "5446d588d80677b8ac64382511e32453d8a8adf850bd1e437ff180a41ae2d3c8"
+	pg27Link3     = "995f0eeffa9941a4cb8d901959e2171c40674f23" // rows 3 and 6
+	pg27VerifySHA = "66c53bcd32b3f03ec70303f7f530950482495295897c7cb9b73c26f683446e0c"
+	pg27RecordSHA = "6b02714999c645fcd2744ae2079fb9ec42dbcf859f4c5a78afadd2200a587153"
 	pg27Script    = "containers/postgres/kind-drill.sh"
 	pg27Consumers = "statusgen --root . --consumers --brief desk-containers/27 --delivery " + pg27Delivery + " --base " + pg27Parent
 	// The one base output row 10a may retain: the delivery is not in the base.
@@ -53,8 +54,8 @@ func pg27Pinned(h hostBaseline) bool {
 		b.Repo == "medici-finance/assay" && b.Brief == pg27Brief &&
 		pg27Record(h.descriptor) &&
 		p.Delivery == pg27Delivery && p.DeliveryParent == pg27Parent && p.Original == pg27Original &&
-		p.Changes == "9=Command,10a=Command" && len(p.Added) == 0 &&
-		maps.Equal(p.Revisions, map[string]string{"9": pg27Link2, "10a": pg27Link1}) &&
+		p.Changes == "3=Command,6=Command,9=Command,10a=Command" && len(p.Added) == 0 &&
+		maps.Equal(p.Revisions, map[string]string{"3": pg27Link3, "6": pg27Link3, "9": pg27Link2, "10a": pg27Link1}) &&
 		acceptanceSHA([]byte(p.Verify)) == pg27VerifySHA && pg27Rows(p.Verify)
 }
 

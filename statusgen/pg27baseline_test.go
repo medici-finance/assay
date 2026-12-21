@@ -12,15 +12,14 @@ import (
 
 const pg27Descriptor = "Verification-Table: delivery=" + pg27Delivery + " base=" + pg27Original + " original=" + pg27Original +
 	"\nAcceptance-Transition: link=1 amendment=" + pg27Link1 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-7875177664" +
-	"\nAcceptance-Transition: link=2 amendment=" + pg27Link2 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-7894856636"
+	"\nAcceptance-Transition: link=2 amendment=" + pg27Link2 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-7894856636" +
+	"\nAcceptance-Transition: link=3 amendment=" + pg27Link3 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-7922777931"
 
 // pg27Fixture is a synthetic pinned comparison after a base run. Row 9 has
 // exit 127 and no log, because the script is absent. Row 10a has exit 2 with
-// the delivery refusal. Every other row is red with a retained log, which the
-// real base does not match: there, rows 3 and 6 exit 0 because the overlay
-// directory is absent, so grep reads empty input and `test $? -eq 1` passes.
-// Those two rows stay under the generic rule. Their Command-only amendment is
-// tracked as #9470 and is out of scope here. Static data only.
+// the delivery refusal. Every other row is red with a retained log. Rows 3
+// and 6 carry link 3's Command cells: at the real base the overlay build
+// fails first, so they exit non-zero under the generic rule. Static data only.
 func pg27Fixture(t *testing.T) (hostBaseline, map[string]failFirst, map[string]bool) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", pg27Brief))
@@ -66,7 +65,7 @@ func pg27Fixture(t *testing.T) (hostBaseline, map[string]failFirst, map[string]b
 		ff[r.ID] = failFirst{Base: ffShort(pg27Parent), State: baseRed, Exit: exit, OutputDigest: digest, LogName: name}
 	}
 	plan := protectedPlan{Delivery: pg27Delivery, DeliveryParent: pg27Parent, Original: pg27Original, Verify: table,
-		Changes: "9=Command,10a=Command", Revisions: map[string]string{"9": pg27Link2, "10a": pg27Link1}}
+		Changes: "3=Command,6=Command,9=Command,10a=Command", Revisions: map[string]string{"3": pg27Link3, "6": pg27Link3, "9": pg27Link2, "10a": pg27Link1}}
 	prevHeld := pathHeldAt
 	pathHeldAt = func(_, rev, rel string) bool { return rel == pg27Script && rev == pg27Delivery }
 	t.Cleanup(func() { pathHeldAt = prevHeld })
@@ -99,17 +98,36 @@ func TestPG27PinnedExact(t *testing.T) {
 		"delivery": func(h *hostBaseline) { h.plan.Delivery = pg27Link1 },
 		"parent":   func(h *hostBaseline) { h.plan.DeliveryParent = pg27Original },
 		"original": func(h *hostBaseline) { h.plan.Original = pg27Parent },
-		"link1":    func(h *hostBaseline) { h.plan.Revisions = map[string]string{"9": pg27Link2, "10a": pg27Link2} },
-		"link2":    func(h *hostBaseline) { h.plan.Revisions = map[string]string{"9": pg27Link1, "10a": pg27Link1} },
-		"extra": func(h *hostBaseline) {
-			h.plan.Revisions = map[string]string{"9": pg27Link2, "10a": pg27Link1, "8": pg27Link1}
+		"link1": func(h *hostBaseline) {
+			h.plan.Revisions = map[string]string{"3": pg27Link3, "6": pg27Link3, "9": pg27Link2, "10a": pg27Link2}
 		},
-		"changes": func(h *hostBaseline) { h.plan.Changes = "9=Command" },
+		"link2": func(h *hostBaseline) {
+			h.plan.Revisions = map[string]string{"3": pg27Link3, "6": pg27Link3, "9": pg27Link1, "10a": pg27Link1}
+		},
+		"link3": func(h *hostBaseline) {
+			h.plan.Revisions = map[string]string{"3": pg27Link2, "6": pg27Link3, "9": pg27Link2, "10a": pg27Link1}
+		},
+		"no link3": func(h *hostBaseline) {
+			h.plan.Revisions = map[string]string{"9": pg27Link2, "10a": pg27Link1}
+		},
+		"link3 record": func(h *hostBaseline) {
+			h.descriptor = strings.Replace(h.descriptor, "7922777931", "7922777932", 1)
+		},
+		"link3 dropped": func(h *hostBaseline) {
+			h.descriptor = h.descriptor[:strings.Index(h.descriptor, "\nAcceptance-Transition: link=3")] + "\n"
+		},
+		"link3 sha": func(h *hostBaseline) {
+			h.descriptor = strings.Replace(h.descriptor, pg27Link3, pg27Link2, 1)
+		},
+		"extra": func(h *hostBaseline) {
+			h.plan.Revisions = map[string]string{"3": pg27Link3, "6": pg27Link3, "9": pg27Link2, "10a": pg27Link1, "8": pg27Link1}
+		},
+		"changes": func(h *hostBaseline) { h.plan.Changes = "9=Command,10a=Command" },
 		"added":   func(h *hostBaseline) { h.plan.Added = []checkFinding{{ID: "11"}} },
 		"table":   func(h *hostBaseline) { h.plan.Verify += "\n" },
 	} {
 		m := h
-		m.plan.Revisions = map[string]string{"9": pg27Link2, "10a": pg27Link1}
+		m.plan.Revisions = map[string]string{"3": pg27Link3, "6": pg27Link3, "9": pg27Link2, "10a": pg27Link1}
 		mutate(&m)
 		if pg27Pinned(m) {
 			t.Errorf("%s: unpinned comparison accepted", name)

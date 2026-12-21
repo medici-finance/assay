@@ -795,13 +795,14 @@ This exception covers one same-repository host comparison, for
 - original revision `303d5def3644bca5efd7c4795fb8c84cbbcee19b`
 - link 1 `e0f1dd51ddd855ad8f56574beae216ea876b2195` (#9398), which changes row 10a
 - link 2 `1871553e2a00466c89dc4c9d4da281d15b11144c` (#9450), which changes row 9
+- link 3 `995f0eeffa9941a4cb8d901959e2171c40674f23` (#9472), which changes rows 3 and 6
 
-The pin also fixes the descriptor digest, which covers both approval URLs, the
-digest of the approved table, the change set `9=Command,10a=Command` and the
-commands of rows 9 and 10a. The run must be a strong admission for this
+The pin also fixes the descriptor digest, which covers all three approval URLs,
+the digest of the approved table, the change set
+`3=Command,6=Command,9=Command,10a=Command` and the commands of rows 9 and 10a. The run must be a strong admission for this
 repository and brief. A plan with an added row is refused.
 
-The pin grants no approval. Both approvals are still read at each recheck. If
+The pin grants no approval. All three approvals are still read at each recheck. If
 any pinned value differs, the generic host rule in `statusgen/hostbaseline.go`
 applies unchanged.
 
@@ -822,8 +823,10 @@ Only rows 9 and 10a are treated differently:
   pinned delivery is not an ancestor of `HEAD`, so `--consumers --delivery`
   stops with exit 2. The row counts as red only when all of the following hold:
   - it exited 2;
+  - it was run at the pinned first parent;
   - its retained output is exactly the line
-    `statusgen: --consumers --delivery: COULD-NOT-CHECK: delivery must be an ancestor of the checkout's HEAD`;
+    `statusgen: --consumers --delivery: COULD-NOT-CHECK: delivery must be an ancestor of the checkout's HEAD`
+    followed by one LF;
   - the pinned trees still differ in delivered content: the base tree lacks
     `containers/postgres/kind-drill.sh` and the delivery tree holds it. The
     check compares the two pinned trees. It does not resolve a parent or walk
@@ -832,7 +835,8 @@ Only rows 9 and 10a are treated differently:
   Any other base result for row 10a refuses the comparison.
 
 The other risk-bearing rows keep the generic rule: a decided base state with
-an intact retained log. This section does not change what counts as proven red
+an intact retained log. That includes rows 3 and 6, whose link 3 commands stop
+when the overlay build fails, so they exit non-zero at the first parent. This section does not change what counts as proven red
 for any other brief, row or base. It is not a general fix for the pinned
 `--delivery` case of #7516.
 
