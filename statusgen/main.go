@@ -1886,6 +1886,7 @@ func main() {
 	// WIP + dwell, constraint location, shift detection, prescribed ToC action.
 	// Self-contained diagnostic sub-command — never reads or writes STATUS.md.
 	bottleneckMode := flag.Bool("bottleneck", false, "emit the daily factory-floor bottleneck report (per-stage WIP + dwell, constraint, shift, action). With --json: a side-effect-free machine-readable emitter (no dated file written) for the publish pipeline")
+	bottleneckOut := flag.String("bottleneck-out", "", "with --bottleneck: write the dated report file to this directory instead of <root>/docs/reports/factory-floor/, so the report runs on a read-only --root. Shift detection still reads the prior reports under --root. Empty = the default location, unchanged. Ignored with --json, which writes no file")
 	intakeHandoffsMode := flag.Bool("intake-handoffs", false, "emit versioned intake handoff companions and classification-needed legacy entries; v1 exits unchanged")
 	intakeExitsMode := flag.Bool("intake-exits", false, "emit the intake register's intake-exit-v1 records (spec/intake-exit-v1.md): with --json, one JSON line per triaged entry that maps to an exit AND carries a complete triage stamp, then a {stamped, unstamped, unmapped} summary line. Could-not-check (exit 6) when no intake register exists")
 	intakeDebtMode := flag.Bool("intake-debt", false, "emit the intake front-door debt aggregate (untriaged count, over-threshold, oldest age). With --json: a leak-safe counts-only object for the publish pipeline (no entry ids/dates)")
@@ -1977,6 +1978,10 @@ func main() {
 	}
 	if *consumersDelivery != "" && !*consumersMode {
 		fmt.Fprintln(os.Stderr, "statusgen: --delivery requires --consumers")
+		exitProcess(2)
+	}
+	if *bottleneckOut != "" && !*bottleneckMode {
+		fmt.Fprintln(os.Stderr, "statusgen: --bottleneck-out requires --bottleneck")
 		exitProcess(2)
 	}
 
@@ -2385,7 +2390,7 @@ func main() {
 	// sub-command — per-stage WIP + dwell, constraint location, shift detection,
 	// prescribed ToC action. Same STATUS.md-free discipline as --dora/--trend.
 	if *bottleneckMode {
-		exitProcess(runBottleneck(*root, *doraJSON))
+		exitProcess(runBottleneckTo(*root, *bottleneckOut, *doraJSON))
 	}
 	// Intake front-door debt emitter (agentic-metrics/02): self-contained,
 	// offline, STATUS.md-free — same discipline as --bottleneck --json.

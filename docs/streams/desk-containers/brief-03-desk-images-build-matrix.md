@@ -3,7 +3,7 @@ brief: assay:assay:desk-containers:03
 title: per-desk images (named by desk) + build matrix + publish wiring
 wave: 2
 depends: ["desk-containers/01", "desk-containers/02"]
-unblocks: ["desk-containers/04", "desk-containers/05", "desk-containers/06"]
+unblocks: ["desk-containers/04", "desk-containers/05", "desk-containers/06", "desk-containers/42"]
 effort: M
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
