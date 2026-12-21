@@ -1,2 +1,0 @@
-### Fixed
-- The `deskwt` test suite now passes when the caller exports `GIT_CONFIG_GLOBAL=/dev/null` (the declared verifier environment). Its shared fixtures point git's global config at each test's own fixture HOME, so a `git config --global` write no longer fails with "could not lock config file", a rule planted in the fixture's `.gitconfig` is actually read, and no test can write a global config file the caller named.
