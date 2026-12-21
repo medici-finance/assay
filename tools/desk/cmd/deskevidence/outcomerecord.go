@@ -415,6 +415,10 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	writeInput := deskkit.WriteFileInput{
 		File: targetRepoPath, Branch: branch, Content: commitContent, ExpectedHead: landedHead,
 	}
+	// The lint below can outlast the credential admission minted (#9484).
+	if err := ac.renewCredential(); err != nil {
+		return err
+	}
 	if flipVerified {
 		paired, err := planOutcomeFlip(landedRoot, landedHead, branch, targetRepoPath, repoSlug, commitContent, fg, fr, receipt, outcome, ac.options)
 		if err != nil {

@@ -139,8 +139,8 @@ func admitVerifierEvidence(root, repo, target string, fg deskkit.Forge, ac *audi
 //
 // Admission reads the forge, so it cannot precede the mint: run first, its read meets the
 // custody step's empty-token refusal and every landing refuses. Both landing shapes call
-// this, and every later read and the write use the forge it returns — one forge, one minted
-// token, for admission and the landing alike.
+// this, and every later read and the write use the forge it returns — one forge for admission
+// and the landing alike, renewed in place after a long phase (renew, #9484).
 //
 // The caller places it after the refusals that need only the command line (and, for an
 // outcome record, the record's own bytes), so those still never mint, and BEFORE any read
@@ -159,6 +159,30 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 	fresh := fg
 	ac.freshForge = fresh
 	fg = deskkit.EvidenceLandingForge(fg, fr, target, branch)
+	// The lint pair can outlast the credential minted above (#9484). At each later phase
+	// (around the lint and at the write window) renew mints again through the same path,
+	// which hands back the held token while it has its full life left. It moves both forges
+	// this landing holds, the snapshot one and the re-read one, in place onto a forge
+	// resolved after that mint, so every reference preparation took follows; and it moves
+	// the statusgen children onto the credential.
+	landing := fg
+	ac.renew = func() error {
+		credential, err := mintTokenFn(repoSlug)
+		if err != nil {
+			return err
+		}
+		next, _, err := forgeForFn(owner, name)
+		if err != nil {
+			return err
+		}
+		for _, held := range []deskkit.Forge{landing, fresh} {
+			if err := deskkit.RenewLandingCredential(held, next); err != nil {
+				return err
+			}
+		}
+		ac.options.credential = credential
+		return nil
+	}
 	receipt, aerr := admitVerifierEvidence(root, repoSlug, target, fg, ac)
 	if aerr != nil {
 		return nil, fr, receipt, aerr
@@ -172,8 +196,8 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 	// Admission (the attestation record, its trust events and labels, the verifier home's
 	// checkout and tree) was read during preparation, outside the audit lock. It is re-run in
 	// the write window through the forge WITHOUT the publication snapshot — so its reads are
-	// fresh, under the same minted credential — and the landing refuses when it no longer
-	// admits, or admits a different binding or read root.
+	// fresh, under the credential renewed for the write window (renew) — and the landing
+	// refuses when it no longer admits, or admits a different binding or read root.
 	ac.addRecheck(func() error {
 		again, err := verifierEvidenceAdmissionFn(root, repoSlug, target, fresh)
 		if err != nil {
@@ -862,9 +886,15 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	if err := gateNonDecisiveVerdict(targetRepoPath, landedRoot, boardEdits, remoteContent, commitContent, remoteExists, ac.options); err != nil {
 		return err
 	}
+	if err := ac.renewCredential(); err != nil {
+		return err
+	}
 	introduced, lerr := lintDiffFn(landedRoot, targetRepoPath, commitContent, ac.options)
 	if lerr != nil {
 		return lerr
+	}
+	if err := ac.renewCredential(); err != nil {
+		return err
 	}
 	if len(introduced) > 0 {
 		return deskkit.Refused(fmt.Sprintf(
@@ -1205,6 +1235,15 @@ type auditCtx struct {
 	rechecks      []func() error  // preparation reads re-validated in the write window (addRecheck)
 	rechecked     bool            // the rechecks ran (once per run)
 	freshForge    deskkit.Forge   // the landing's forge WITHOUT the publication snapshot, for re-reads
+	renew         func() error    // mints again and moves the landing onto it (admitLanding, #9484)
+}
+
+// renewCredential runs the landing's renewal, if it has been admitted (#9484).
+func (a *auditCtx) renewCredential() error {
+	if a.renew == nil {
+		return nil
+	}
+	return a.renew()
 }
 
 func (a *auditCtx) log(result, detail string) {
