@@ -15,7 +15,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [9460]
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-12-21 by a scoping session for issue 9460
 sources:
   - "medici-finance/assay#9460 — item 1 of the catch-up proposal (read the installed tag, verify the attested checksums.txt, rewrite every pin line and the plugin ref, run the pin check, open a draft PR with the receipt; refuse dev, hotfix and a failed attestation)"
@@ -41,8 +41,8 @@ consumers:
 
 ## Dependencies
 
-- **desk-tools/69** — the shared attestation verifier and the verified fetch path. This mode never
-  reads an unverified `checksums.txt`.
+- **desk-tools/69** — the shared attestation verifier and the verified, tag-bound fetch path.
+  This mode never reads a `checksums.txt` that is unverified or not bound to the target tag.
 - **desk-tools/70** — `deskkit.CompareReleaseTags`, used here for the ahead/behind decision, and
   the deskboot line whose remedy this brief rewrites.
 
@@ -85,9 +85,14 @@ facts:
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
 - Stop at `implemented` — you do not set verified/done (a different, non-implementing identity does).
 - If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
-- **The attestation verify is mandatory** (desk-tools/69). `--to-installed` reads the composition
-  only from the verified fetch. A local `releases/<tag>.yaml` or `releases/<tag>.checksums.txt`
-  that disagrees with the attested file refuses (exit 5). It never wins.
+- **The attestation verify and the tag binding are mandatory** (desk-tools/69). `--to-installed`
+  reads the composition only from desk-tools/69's verified fetch. That fetch accepts a
+  `checksums.txt` for the target tag only when its attestation passes and the file is bound to
+  that tag. A local `releases/<tag>.yaml` or `releases/<tag>.checksums.txt` that disagrees with
+  the attested file refuses (exit 5). It never wins.
+- **Default release home only.** `--to-installed` reads from `deskkit.DefaultReleaseHome`. Any
+  other `--release-home` is exit 11, decided after the stamp checks and before any fetch. A mirror
+  stays available to the ordinary `--to` re-pin.
 - **Dev and hotfix installs are refused.** So is any installed tag that is not a bare `vX.Y.Z`.
 - **No hash is typed or accepted on the command line.** Every digest comes from the attested
   `checksums.txt`.
@@ -108,7 +113,8 @@ facts:
    - an install **behind** the current umbrella pin, by `CompareReleaseTags`: install the pinned
      release; this verb never re-pins down.
 
-   An install equal to the pin exits 0 and writes nothing. Add an `upgrade-assay-installed` reader
+   Then a `--release-home` other than the default is exit 11 (ground rules). An install equal to
+   the pin exits 0 and writes nothing. Add an `upgrade-assay-installed` reader
    to `hotfix-readers.json`: accept on a bare tag, refuse on every other case. Add
    `TestToInstalledHotfixReaders` to read it. Move `cmpSemver` callers onto
    `deskkit.CompareReleaseTags`.
@@ -126,6 +132,8 @@ facts:
    - the installed tag and the previous umbrella pin;
    - the `checksums.txt` URL and its sha256;
    - the verified signer (repository, workflow, ref) and the Rekor log index;
+   - the tag binding: the signer ref `refs/tags/<tag>`, or the `release-images.json` version and
+     its sha256;
    - each changed pin line (artifact, old tag, new tag, first 12 hex of the new digest);
    - the plugin ref change, or "not pinned here";
    - the migrations run (none expected for a pure catch-up);
@@ -148,8 +156,8 @@ facts:
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 1 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestToInstalledRepins$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestToInstalledRepins ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. With `deskkit.ReleaseTag` set to a newer bare tag, a test release home that serves `checksums.txt` plus a test-signed bundle, and a fixture repo, every pin line carries the new tag and its digest from the file. Comment lines and trailing comments are byte-identical. The settings ref reads the new tag, every other settings byte is unchanged, CheckPins is clean, and the receipt has each field in Task 5. Red at base: the test does not exist |
-| 2 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestToInstalledRefusals TestToInstalledAtPinNoop TestToInstalledHotfixReaders; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestToInstalledRefusals ' "$L" && grep -F -e '--- PASS: TestToInstalledAtPinNoop ' "$L" && grep -F -e '--- PASS: TestToInstalledHotfixReaders ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. These exit 12: dev, hotfix, malformed stamp, and an install behind the pin. No `--fetch` exits 8. A missing or invalid bundle exits 11. A disagreeing local `releases/<tag>.checksums.txt` exits 5. A non-release settings ref exits 5. A failed CheckPins exits 5 with both files restored. In each case `.assay-versions` and `.claude/settings.json` are byte-identical to before. At the pin: exit 0, nothing written. Red at base: the tests do not exist. Mutation: delete the `IsHotfix` refusal, and the hotfix subtest and the matrix test must fail |
-| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && go build -ldflags "-X github.com/medici-finance/assay/tools/desk/internal/deskkit.ReleaseTag=v1.0.41+build.7" -o "$D/uam" ./cmd/upgrade-assay && mkdir "$D/r" && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && "$D/ua" --root "$D/r" --to-installed --fetch --release-home invalid.invalid/none --dry-run 2> "$D/e1"; c1=$?; "$D/uam" --root "$D/r" --to-installed --fetch --release-home invalid.invalid/none --dry-run 2> "$D/e2"; c2=$?; [ "$c1" -eq 12 ] && [ "$c2" -eq 12 ] && grep -q -e dev "$D/e1" && grep -q -e 'v1.0.41+build.7' "$D/e2"` | exit 0. A real unstamped build and a real build stamped with a non-release tag both refuse with exit 12, and each names its stamp. Both refuse before any fetch: the release home is unresolvable, so a fetch would exit 6 instead. A hotfix-stamped build is covered by row 2 only, because the hotfix self-check in `deskkit` init stops a hotfix binary with no expiry stamp before `run`. Red at base: the unknown flag exits 7 |
+| 2 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestToInstalledRefusals TestToInstalledAtPinNoop TestToInstalledHotfixReaders; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestToInstalledRefusals ' "$L" && grep -F -e '--- PASS: TestToInstalledAtPinNoop ' "$L" && grep -F -e '--- PASS: TestToInstalledHotfixReaders ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. These exit 12: dev, hotfix, malformed stamp, and an install behind the pin. No `--fetch` exits 8. A missing or invalid bundle exits 11. A `checksums.txt` not bound to the target tag exits 11. A non-default `--release-home` exits 11 before any fetch. A disagreeing local `releases/<tag>.checksums.txt` exits 5. A non-release settings ref exits 5. A failed CheckPins exits 5 with both files restored. In each case `.assay-versions` and `.claude/settings.json` are byte-identical to before. At the pin: exit 0, nothing written. Red at base: the tests do not exist. Mutation: delete the `IsHotfix` refusal, and the hotfix subtest and the matrix test must fail |
+| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && go build -ldflags "-X github.com/medici-finance/assay/tools/desk/internal/deskkit.ReleaseTag=v1.0.41+build.7" -o "$D/uam" ./cmd/upgrade-assay && mkdir "$D/r" && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && "$D/ua" --root "$D/r" --to-installed --fetch --release-home invalid.invalid/none --dry-run 2> "$D/e1"; c1=$?; "$D/uam" --root "$D/r" --to-installed --fetch --release-home invalid.invalid/none --dry-run 2> "$D/e2"; c2=$?; [ "$c1" -eq 12 ] && [ "$c2" -eq 12 ] && grep -q -e dev "$D/e1" && grep -q -e 'v1.0.41+build.7' "$D/e2"` | exit 0. A real unstamped build and a real build stamped with a non-release tag both refuse with exit 12, and each names its stamp. Both refuse before the release-home check and before any fetch: a non-default home would exit 11, and the unresolvable home would make a fetch exit 6. A hotfix-stamped build is covered by row 2 only, because the hotfix self-check in `deskkit` init stops a hotfix binary with no expiry stamp before `run`. Red at base: the unknown flag exits 7 |
 | 4 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/upgrade-assay/ ./cmd/deskboot/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskboot/ ./internal/deskkit/ ./cmd/deskinstall/ -count=1 -timeout 1200s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && grep -q -e 'to-installed' cmd/deskboot/binarypin.go && cd ../.. && grep -E -e '^\| 12 \|' plugins/assay/skills/upgrade-assay/SKILL.md && grep -q -e 'to-installed' plugins/assay/skills/cut-release/SKILL.md` | exit 0. The neighbouring packages pass in full, including every hotfix-readers test over the widened matrix. deskboot's ahead remedy names the verb. The skill documents exit 12 and cut-release points at the catch-up. Red at base: no `to-installed` anywhere |
 | 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/71 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up |
 
@@ -159,6 +167,7 @@ facts:
 |---|---|
 | A hotfix or dev install becomes a re-pin target | rows 2 and 3 (unit tests, the matrix, and real unstamped and non-release-stamped builds) |
 | A digest is written from an unverified or local file | row 2 (exit 11 and the disagreeing-local-file case) |
+| The digests come from an attested file of another release than the target tag | desk-tools/69 row 3 (the tag binding) and row 2 here (the not-bound and non-default-home cases) |
 | An install behind the pin re-pins the repo down | row 2 (behind case) |
 | The settings edit rewrites other keys or the formatting | row 1 (every other byte unchanged) |
 | A failed check leaves half-written pins | row 2 (both files restored) |

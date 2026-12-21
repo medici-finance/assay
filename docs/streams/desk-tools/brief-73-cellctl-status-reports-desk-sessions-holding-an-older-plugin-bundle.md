@@ -16,7 +16,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [9460]
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-12-21 by a scoping session for issue 9460
 sources:
   - "medici-finance/assay#9460 — item 4 of the catch-up proposal: after the catch-up merges, cellctl reports which of the cell's desk sessions still hold the older bundle and need a relaunch"
@@ -76,13 +76,23 @@ facts:
   launch goes on.
 - **Could-not-check is not current.** A missing or unreadable record, or an unreadable pin, is
   reported as could-not-check, never as up to date.
+- **Reasons are fixed codes.** The record's `reason` and the status line's `could-not-check`
+  reason are each one code from the closed sets in Task 1 and Task 3. No raw error text, plugin
+  CLI output or file path is written to the record or printed by status.
 
 ## Task
 1. Add a bundle record, `<cadenceDir(role)>/bundle.json`, written atomically:
    `{schema: "bundle-launch-v1", cell, role, harness, version, launched_at, reason}`. `version` is
    the bundle the harness will load: for Claude, the project record's version from the same
-   reader `claudeSync` uses; for Cursor, `.cursor/assay-managed.json`'s version. When it cannot be
-   read, `version` is empty and `reason` says why.
+   reader `claudeSync` uses; for Cursor, `.cursor/assay-managed.json`'s version. When it is read,
+   `reason` is empty. When it cannot be read, `version` is empty and `reason` is exactly one of:
+   - `plugin-cli-failed`: the plugin list command failed or timed out;
+   - `plugin-not-listed`: the list has no project record for the plugin;
+   - `managed-file-missing`: there is no `.cursor/assay-managed.json`;
+   - `managed-file-unreadable`: that file cannot be read or parsed;
+   - `version-malformed`: a version was found but is not `X.Y.Z`.
+
+   The underlying error goes nowhere: not to the record, not to status output.
 2. Write it immediately before each harness process starts: once per run in the cadenced loop, and
    once in the interactive and foreground paths. Reuse the `pluginCLI` seam so tests use a fake.
 3. In `cmdStatus` for a house or peer cell, after each role's cadence line, print one line:
@@ -91,8 +101,9 @@ facts:
      the role is running and the record is behind the pin by `deskkit.CompareReleaseTags` (add the
      `v` the record omits). If desk-tools/70 has not landed when this is picked up, add a local
      order function and note it on the PR;
-   - `[bundle] role=<r> could-not-check: <why>` for no record, an empty version, an unreadable
-     pin, or a record from another cell or role;
+   - `[bundle] role=<r> could-not-check: <code>`, where `<code>` is exactly one of `no-record`,
+     `record-unreadable`, `record-other-cell`, `record-other-role`, `pin-unreadable`, or
+     `version-empty/<reason>` with `<reason>` the record's own code from Task 1;
    - nothing for a stopped role.
 4. Document the line in `docs/cellctl.md`'s `status` section. Add the changelog
    fragment.
@@ -100,8 +111,8 @@ facts:
 ## Verify (executable — no prose-only DoD items)
 | # | Class | Command | Expect |
 |---|---|---|---|
-| 1 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/cellctl/ -run '^TestLaunchRecordsBundle$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestLaunchRecordsBundle ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. With a fake plugin list reporting `1.0.104`, starting a role writes `bundle.json` with that version, the cell and the role. A failing list writes an empty version with a reason and the launch still proceeds. Two cadenced runs write the record twice. Red at base: the test does not exist |
-| 2 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/cellctl/ -run '^TestStatusReportsBundle$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestStatusReportsBundle ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. Running role with record `1.0.104` and pin `v1.0.105`: the `stale` line names `cellctl cycle <cell> <role>`. Equal: `current`. No record: `could-not-check`. A record naming another role: `could-not-check`. Stopped role: no bundle line. The cell dir's file tree is identical before and after status. Red at base: the test does not exist. Mutation: compare for inequality and not order, so a record ahead of the pin reads stale, and the ahead subtest must fail |
+| 1 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/cellctl/ -run '^TestLaunchRecordsBundle$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestLaunchRecordsBundle ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. With a fake plugin list reporting `1.0.104`, starting a role writes `bundle.json` with that version, the cell and the role. A failing list whose error text names a local path writes an empty version with `reason` exactly `plugin-cli-failed`, `bundle.json` contains none of the error text, and the launch still proceeds. Two cadenced runs write the record twice. Red at base: the test does not exist |
+| 2 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/cellctl/ -run '^TestStatusReportsBundle$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestStatusReportsBundle ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. Running role with record `1.0.104` and pin `v1.0.105`: the `stale` line names `cellctl cycle <cell> <role>`. Equal: `current`. No record: `could-not-check: no-record`. A record naming another role: `could-not-check: record-other-role`. A record with an empty version: `could-not-check: version-empty/<its reason>`. No status line contains any text of the fake plugin error. Stopped role: no bundle line. The cell dir's file tree is identical before and after status. Red at base: the test does not exist. Mutation: compare for inequality and not order, so a record ahead of the pin reads stale, and the ahead subtest must fail |
 | 3 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/cellctl/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/cellctl/ -count=1 -timeout 1200s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && grep -q -e '\[bundle\]' ../../docs/cellctl.md` | exit 0. cellctl passes in full, the cycle tests and the generated CLI reference test included, and `docs/cellctl.md` documents the line. Red at base: `docs/cellctl.md` has no `[bundle]` line |
 | 4 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-73-cellctl-status-reports-desk-sessions-holding-an-older-plugin-bundle.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/73 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up |
 

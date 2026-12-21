@@ -16,7 +16,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [9460]
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-12-21 by a scoping session for issue 9460
 sources:
   - "medici-finance/assay#9460 — item 3 of the catch-up proposal: every hash equals the attested checksums.txt, the tag equals the reviewer's own release tag, no other file changed; any other file makes it an ordinary review"
@@ -38,8 +38,8 @@ consumers:
 
 ## Dependencies
 
-- **desk-tools/69** — the shared verifier. The check verifies the attestation itself and never
-  trusts the receipt in the PR body.
+- **desk-tools/69** — the shared verifier and the verified, tag-bound fetch. The check verifies
+  the attestation and the tag binding itself and never trusts the receipt in the PR body.
 - **desk-tools/71** — the exact bytes a catch-up writes. The check recomputes them and compares,
   so it must agree with that writer. Both call the same functions.
 
@@ -57,9 +57,12 @@ facts:
   `repinContent` produces one byte sequence. desk-tools/71 adds the same for the one settings ref
   value. Recomputing from the PR's base and comparing bytes with the PR's head is therefore an
   exact check. It covers digests, tags, comments and line order together.
-- **The reviewer's tag is its own.** A review desk runs the machine's installed desk tools, whose
-  `deskkit.ReleaseTag` was stamped at release and whose binaries deskinstall verified at install.
-  That tag is the target the PR must match.
+- **The reviewer's tag selects the release; it is not evidence.** A review desk runs the
+  machine's installed desk tools, and their `deskkit.ReleaseTag` is the target the PR must match.
+  The check does not verify that stamp. `-ldflags -X` can stamp any tag into a local build
+  (desk-tools/71 row 3 does so), and in a catch-up the authoring and reviewing desks usually share
+  one install. So the tag only chooses which release to fetch. Every byte the check compares comes
+  from the attested `checksums.txt`, bound to that tag by desk-tools/69.
 - **The review desk has no catch-up path today.** Its link-trailer rule already treats a re-pin PR
   as `Issue:` work. Nothing tells the reviewer that a mechanical check exists or what to do with
   its result.
@@ -79,30 +82,41 @@ facts:
   still apply.
 
 ## Task
-1. Add `upgrade-assay --root <checkout> --check-catchup --base <rev> --fetch`. It reads both
-   revisions from git objects (`<base>` and `HEAD`), never from the working tree.
+1. Add `upgrade-assay --root <checkout> --check-catchup --base <branch> --fetch`. `--base` names
+   the PR's base branch as a branch ref, for example `origin/main` for a PR into `main`. The check
+   resolves it under `refs/heads/` or `refs/remotes/` only. A commit id, `HEAD`, a tag or any other
+   expression is exit 7, naming the value. The base commit is `git merge-base <branch> HEAD`; the
+   path set and the recompute both start from it. The check reads both commits from git objects,
+   never from the working tree.
 2. **Target, first.** Take the reviewer's own `deskkit.ReleaseTag` and refuse it as desk-tools/71
    does, before any git read or fetch: exit 12 for dev, hotfix or a malformed tag. After the path
    set, a tag not ahead of the base's umbrella pin is also exit 12. The head's umbrella line must
-   equal the tag, or exit 5.
-3. **Path set.** `git diff --name-only <base>...HEAD` must contain `.assay-versions` and may
+   equal the tag, or exit 5. A `--release-home` other than the default is exit 11, after the stamp
+   checks and before any git read or fetch, as in desk-tools/71.
+3. **Path set.** `git diff --name-only <base commit> HEAD` must contain `.assay-versions` and may
    contain `.claude/settings.json`. Any other path is **exit 13** (`exitNotCatchup`), naming the
    first such path: this is not a catch-up, so review it normally.
-4. **Composition.** Fetch `checksums.txt` for that tag through the desk-tools/69 verified path.
-   Any attestation failure is exit 11.
+4. **Composition.** Fetch `checksums.txt` for that tag from the default release home through the
+   desk-tools/69 verified, tag-bound fetch. Any attestation or tag-binding failure is exit 11.
 5. **Recompute and compare.** Apply the desk-tools/71 writers to the base's `.assay-versions` and
    `.claude/settings.json` with the attested composition. Each must equal the head's bytes exactly.
    On a mismatch, exit 5 and name the first differing line of the first differing file. Run
    `deskkit.CheckPins` over the head's files in a temporary directory, which must be clean.
-6. **Output.** On success print one line: `catch-up: mechanical match — <tag>, <n> pin lines,
-   plugin ref <old>→<new>|not pinned here, attested by <workflow>@<ref> (log index <i>)`. Exit 0.
+6. **Output.** On success print one line: `catch-up: mechanical match — <tag>, base <base
+   commit> head <head commit>, <n> pin lines, plugin ref <old>→<new>|not pinned here, attested by
+   <workflow>@<ref> (log index <i>), bound by <signer ref>|release-images.json <version>`. Both
+   commits are full 40-hex ids. Exit 0.
 7. **Review-desk skill.** Add a "Catch-up re-pin PR" subsection under "The reviewer's bar":
    - when a PR's changed files are only `.assay-versions` and optionally `.claude/settings.json`,
-     run the check from the reviewer's own install in the review worktree at the PR head;
+     run the check from the reviewer's own install in the review worktree at the PR head, with
+     `--base origin/<the PR's base branch>` as the forge reports it;
+   - before citing the match line, confirm its head commit is the PR's current head and its base
+     commit is the merge-base with that branch;
    - exit 0: the verdict cites the match line in place of a hand audit of the hashes, and the
      reviewer still reads the PR body and trailer as usual;
    - exit 13: an ordinary review;
    - exit 5, 11 or 12: a blocking finding that quotes the refusal;
+   - exit 7: the reviewer's own invocation is wrong; correct `--base` and run it again;
    - never build or run anything from the PR;
    - the merge stays human.
 
@@ -112,9 +126,9 @@ facts:
 ## Verify (executable — no prose-only DoD items)
 | # | Class | Command | Expect |
 |---|---|---|---|
-| 1 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestCheckCatchupMatch$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestCheckCatchupMatch ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. In a fixture git repo, the head commit is the output of the `--to-installed` path over the base commit. The check exits 0 and prints the match line, and `git status --porcelain` is empty after it. Red at base: the test does not exist |
-| 2 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestCheckCatchupRefusals$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestCheckCatchupRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0, each subtest on its own exit. Exit 13: an extra file in the diff. Exit 5: one digest changed, a pin comment dropped, a head tag other than the reviewer's, another settings key changed. Exit 11: no bundle. Exit 12: a reviewer stamped dev, hotfix, or behind the base pin. Red at base: the test does not exist. Mutation: compare only the digest fields and not the whole file, and the dropped-comment and settings-key subtests must fail. A second mutation: skip the path-set step, and the extra-file subtest must fail |
-| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && git -C "$D" init -q r && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && git -C "$D/r" add .assay-versions && git -C "$D/r" -c user.name=t -c user.email=t@example.invalid commit -q -m base && "$D/ua" --root "$D/r" --check-catchup --base HEAD --fetch --release-home invalid.invalid/none 2> "$D/e"; c=$?; [ "$c" -eq 12 ] && grep -q -e dev "$D/e"` | exit 0; a real unstamped reviewer build refuses to clear a catch-up and says why, before any fetch. Red at base: the unknown flag exits 7 |
+| 1 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestCheckCatchupMatch$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestCheckCatchupMatch ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. In a fixture git repo, the head commit is the output of the `--to-installed` path over the base commit. The check, given the base branch, exits 0 and prints the match line. The line names the merge-base commit and the head commit in full, and `git status --porcelain` is empty after it. Red at base: the test does not exist |
+| 2 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestCheckCatchupRefusals$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestCheckCatchupRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0, each subtest on its own exit. Exit 13: an extra file in the diff. Exit 5: one digest changed, a pin comment dropped, a head tag other than the reviewer's, another settings key changed. Exit 11: no bundle, a `checksums.txt` not bound to the reviewer's tag, and a non-default `--release-home`. Exit 7: a `--base` given as a commit id rather than a branch. Exit 12: a reviewer stamped dev, hotfix, or behind the base pin. Red at base: the test does not exist. Mutation: compare only the digest fields and not the whole file, and the dropped-comment and settings-key subtests must fail. A second mutation: skip the path-set step, and the extra-file subtest must fail |
+| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && git -C "$D" init -q r && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && git -C "$D/r" add .assay-versions && git -C "$D/r" -c user.name=t -c user.email=t@example.invalid commit -q -m base && "$D/ua" --root "$D/r" --check-catchup --base HEAD --fetch --release-home invalid.invalid/none 2> "$D/e"; c=$?; [ "$c" -eq 12 ] && grep -q -e dev "$D/e"` | exit 0; a real unstamped reviewer build refuses to clear a catch-up and says why, before any fetch. The stamp is decided before `--base` or `--release-home` is read, so neither value changes the result. Red at base: the unknown flag exits 7 |
 | 4 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/upgrade-assay/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -q -e '^### Catch-up re-pin PR' plugins/assay/skills/review-desk/SKILL.md && grep -q -e 'check-catchup' plugins/assay/skills/review-desk/SKILL.md && grep -E -e '^\| 13 \|' plugins/assay/skills/upgrade-assay/SKILL.md` | exit 0. upgrade-assay passes in full, including the desk-tools/71 tests that share the writer. The review-desk skill has the subsection and names the check, and the upgrade-assay table has exit 13. Red at base: none of the three exists |
 | 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/72 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up |
 
@@ -125,6 +139,9 @@ facts:
 | A PR smuggles another file in beside the pin change | row 2 (extra-file subtest and its mutation) |
 | A PR pins a digest that is not the attested one | row 2 (one-digest subtest) |
 | A PR moves the pin to a release other than the one the reviewer runs | row 2 (other-tag subtest) |
+| The attested `checksums.txt` belongs to a release other than the reviewer's tag | desk-tools/69 row 3 (the tag binding) and row 2 here (the not-bound and non-default-home subtests) |
+| The reviewer's own stamp is not the release it claims (a local build stamped by `-ldflags`, or one install shared by the authoring and reviewing desks) | not detected by the check, by design: the tag only selects the release, and every compared byte comes from the attested, tag-bound `checksums.txt` (desk-tools/69 row 3). review-only: the reviewer runs the check from its deskinstall-installed binary, never a local build, and the merge stays human |
+| A `--base` near the head narrows the path set | row 2 (commit-id `--base` subtest), and the match line's base and head commits, which the reviewer checks against the PR before citing it |
 | The check trusts the receipt in the PR body | review-only: the reviewer confirms the check reads no PR body and fetches the bundle itself |
 | The check builds or runs code from the PR | row 3 and review-only: it reads git objects only |
 | A passing check is treated as a merge | the skill text (row 4) and the unchanged human merge gate |

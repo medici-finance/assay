@@ -5,9 +5,11 @@ why: >-
   upgrade-assay writes every digest in `.assay-versions` from a release's `checksums.txt`. With
   `--fetch` it trusts whatever bytes the release home serves. The only Sigstore verifier in the
   desk tools sits in deskinstall's `package main`, so no other verb can check that a
-  `checksums.txt` is the file the release workflow built. This brief moves that verifier into a
-  shared package and runs it on every fetched `checksums.txt`, so a re-pin binds to attested
-  bytes. The catch-up re-pin (desk-tools/71) and its review check (desk-tools/72) both need this.
+  `checksums.txt` is the file the release workflow built for the tag being pinned. This brief
+  moves that verifier into a shared package and runs it on every fetched `checksums.txt`. It also
+  requires the verified file to be bound to the requested tag, so a re-pin binds to the attested
+  file of that release. The catch-up re-pin (desk-tools/71) and its review check (desk-tools/72)
+  both need this.
 wave: 1
 depends: []
 unblocks: ["desk-tools/71", "desk-tools/72"]
@@ -16,21 +18,22 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [9460]
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-12-21 by a scoping session for issue 9460
 sources:
   - "medici-finance/assay#9460 — item 1 of the catch-up proposal: the downloaded checksums.txt has its attestation checked against the release workflow"
   - "tools/desk/cmd/deskinstall/attest.go (verifyAttestation, releasePolicy, parseTrustedRoot, bundleAssetExt, maxBundleBytes, the embedded sigstore_trusted_root.json), install.go (the fetchBundle + verifyAttestation step), attest-mutations.json, attest_test.go (newTestSigstore, TestAttestRefusalCases, TestRealProvenanceBundle), read at c21c198038"
   - "tools/desk/internal/deskkit/compositionsource.go (CompositionSource.Load, ChecksumsURL, Fetcher, HTTPFetch) and tools/desk/cmd/upgrade-assay/main.go (fetchFunc, the exit-code block), read at c21c198038"
-  - ".github/workflows/release.yml — checksums.txt is in the asset list the attest-build-provenance step attests, so every umbrella release carries checksums.txt.sigstore.json, read at c21c198038"
+  - ".github/workflows/release.yml — checksums.txt is in the asset list the attest-build-provenance step attests, so every umbrella release carries checksums.txt.sigstore.json; the workflow runs on a tag push and on workflow_dispatch; release-images.json is listed in checksums.txt and published as an asset, read at c21c198038"
+  - "tools/release/images_contract.py (validate: release-images.json carries schema release-images-v1 and a version equal to the release tag), read at c21c198038"
   - freshness-checked 2026-12-21 @ c21c198038 (origin/main)
 exec-tier: strong
 exec-tier-why: "It moves a supply-chain verifier between packages. A move that drops one check (transparency-log entry, certificate chain, signer identity) still compiles and still passes a happy-path test."
 consumers:
-  - "tools/desk/internal/releaseattest/: follow-up desk-tools/69 (this brief; new package holding the verifier, the release signer policy and the embedded trusted root)"
+  - "tools/desk/internal/releaseattest/: follow-up desk-tools/69 (this brief; new package holding the verifier, the release signer policy and the embedded trusted root, with its internal/trustroot seam and its attesttest test helper)"
   - "tools/desk/cmd/deskinstall/install.go: follow-up desk-tools/69 (this brief; calls the shared verifier, behaviour unchanged)"
   - "tools/desk/cmd/deskinstall/attest-mutations.json: follow-up desk-tools/69 (this brief; moves beside the code it mutates, paths updated)"
-  - "tools/desk/cmd/upgrade-assay/main.go: follow-up desk-tools/69 (this brief; a fetched checksums.txt is verified before it is parsed; new exit 11)"
+  - "tools/desk/cmd/upgrade-assay/main.go: follow-up desk-tools/69 (this brief; a fetched checksums.txt is verified and bound to the requested tag before it is parsed; new exit 11)"
   - "plugins/assay/skills/upgrade-assay/SKILL.md: follow-up desk-tools/69 (this brief; the composition section and the refusal table name the check and exit 11)"
   - ".cursor/skills/upgrade-assay/SKILL.md: follow-up desk-tools/69 (this brief; generated copy, regenerated with tools/harnessgen)"
   - "tools/desk/cmd/deskversion/main.go: out-of-scope (a read-only marker that writes no pin; its --fetch stays as it is, and a later brief may move it onto the same verifier)"
@@ -50,10 +53,12 @@ files:
 - `tools/desk/cmd/deskinstall/attest_test.go` — the verifier's own tests move out with it; install-level tests stay
 - `tools/desk/cmd/deskinstall/attest-mutations.json` — moves with the code
 - `tools/desk/cmd/deskinstall/install.go` — the `fetchBundle(assetURL(p) + bundleAssetExt)` / `verifyAttestation(bundle, p.sha256, releasePolicy(p.tag), tm)` step
-- **add** `tools/desk/internal/releaseattest/` — `attest.go`, `sigstore_trusted_root.json`, `attest_test.go`, `mutations.json`, and a test-only helper for building signed bundles
+- **add** `tools/desk/internal/releaseattest/` — `attest.go`, `sigstore_trusted_root.json`, `attest_test.go`, `mutations.json`
+- **add** `tools/desk/internal/releaseattest/internal/trustroot/` — the trusted-root override, the only state a test may swap
+- **add** `tools/desk/internal/releaseattest/attesttest/` — the test-only helper that builds signed bundles and swaps the trusted root through `trustroot`
 - `tools/desk/cmd/upgrade-assay/main.go` — `fetchFunc`, the `CompositionSource` built in `run`, the exit-code `const` block, `usage`
 - **add** `tools/desk/cmd/upgrade-assay/attested_test.go` (planned)
-- `tools/desk/cmd/upgrade-assay/derived_test.go` — `TestDerived_FetchesFromReleaseHome` now serves a bundle
+- `tools/desk/cmd/upgrade-assay/derived_test.go` — `TestDerived_FetchesFromReleaseHome` now serves a bundle, and a `release-images.json` when it signs at the main ref
 - `plugins/assay/skills/upgrade-assay/SKILL.md` — "Where the composition comes from" and the refusal table
 - **add** `changelog/upgrade-assay-attested-checksums.md` (planned)
 
@@ -67,6 +72,16 @@ facts:
 - **checksums.txt is attested.** release.yml attests every asset it stages, and `checksums.txt` is
   in that list. The bundle is published as `checksums.txt.sigstore.json` beside it, the name
   `bundleAssetExt` gives.
+- **The signer ref does not always name the tag.** release.yml runs on a tag push (signer ref
+  `refs/tags/<tag>`) and on `workflow_dispatch` from main (signer ref `refs/heads/main`). A
+  `refs/tags/<tag>` signature binds the file to that tag. A `refs/heads/main` signature binds it
+  only to a run of the release workflow, and `checksums.txt` itself lists asset names with no
+  version. So the identity check alone does not show which release a fetched `checksums.txt`
+  belongs to.
+- **The release record names the tag.** Every release lists `release-images.json` in
+  `checksums.txt` and publishes it as an asset. release.yml validates it before publishing
+  (`tools/release/images_contract.py`): `schema` is `release-images-v1` and `version` equals the
+  release tag. Its digest in the verified `checksums.txt` makes it attested content too.
 - **upgrade-assay's fetched path is unverified.** With `--fetch`, `CompositionSource.Load` gets
   `ChecksumsURL(home, tag)` through `fetchFunc` (`deskkit.HTTPFetch`) and passes the bytes
   straight to `ParseChecksums`. `--release-home` can point that fetch at a mirror. Every digest a
@@ -80,8 +95,27 @@ facts:
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
 - Stop at `implemented` — you do not set verified/done (a different, non-implementing identity does).
 - If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
-- **The verify is mandatory.** No flag, environment variable or config key skips it. The test seam
-  for the trusted root is a package variable set only from `_test.go` files.
+- **The verify is mandatory.** No flag, environment variable or config key skips it.
+- **The verified file is bound to the requested tag.** A `checksums.txt` is accepted for tag `T`
+  only when its attestation passes and one of these holds:
+  - the signer ref is `refs/tags/T`; or
+  - the signer ref is `refs/heads/main`, and the `release-images.json` fetched beside it has the
+    sha256 its line in the verified `checksums.txt` gives, `schema` `release-images-v1` and
+    `version` equal to `T`.
+
+  Anything else is exit 11: no `release-images.json` line, a missing or oversized record, a digest
+  mismatch, or another version. The record is capped in size like the bundle.
+- **One test seam, and it swaps only the trusted root.** The seam is the package
+  `tools/desk/internal/releaseattest/internal/trustroot`, which holds the root override and
+  nothing else. Go's `internal` rule lets only `releaseattest` and its subpackages import it. The
+  one setter is `attesttest.UseRoot(tb testing.TB, root []byte)` in
+  `tools/desk/internal/releaseattest/attesttest`. It swaps the root for that test and restores it
+  in `Cleanup`. Other packages' tests reach the seam only through `attesttest`, and only from
+  `_test.go` files. The signer policy (repository, workflow, refs) stays compiled into
+  `releaseattest`, and the tag binding into the verified fetch (Task 4). No seam, parameter or
+  exported value changes either. `releaseattest` itself exports no function or variable that
+  takes or sets a root. upgrade-assay's tests call the production verified fetch with only the
+  root swapped. They never substitute the verify function.
 - **No check is dropped in the move.** Every refusal case in `TestAttestRefusalCases` and every
   mutation in the manifest carries over unchanged in meaning. Only the file paths change.
 - **The signer stays compiled in.** `--release-home` changes where bytes come from. It never changes
@@ -90,36 +124,56 @@ facts:
 
 ## Task
 1. Create `tools/desk/internal/releaseattest`. Move `attest.go` and the embedded trusted root
-   there. Export only what callers need: a `Verify(bundle []byte, digestHex, tag string) error`
-   that applies `releasePolicy(tag)` and the embedded root, the bundle suffix, and the bundle size
-   cap. Keep the root-parameterised form unexported, with a test seam.
-2. Move the verifier's own tests (`TestAttestRefusalCases`, `TestRealProvenanceBundle` and their
-   helpers such as `newTestSigstore`) with it. Move `attest-mutations.json` as
+   there. Export only what callers need:
+   - `Verify(bundle []byte, digestHex, tag string) (Signer, error)`. It applies
+     `releasePolicy(tag)` and the trusted root, and returns the verified signer: repository,
+     workflow, ref and Rekor log index;
+   - the bundle suffix and the bundle size cap.
+
+   The trusted root is the embedded one unless `trustroot` holds a test override. The
+   root-parameterised form stays unexported.
+2. Add the seam as the ground rules name it: `releaseattest/internal/trustroot` and
+   `releaseattest/attesttest`. Move the verifier's own tests (`TestAttestRefusalCases`,
+   `TestRealProvenanceBundle` and their helpers such as `newTestSigstore`) with it. Lift the
+   bundle-building helpers into `attesttest`, so another package's tests can sign a bundle under a
+   test root with a chosen signer ref. Move `attest-mutations.json` as
    `internal/releaseattest/mutations.json`, with every `file` path and the `test` command updated
-   so each mutation still turns its case red. Expose a test-only helper so another package's tests
-   can build a bundle signed under a test root.
-3. Switch `tools/desk/cmd/deskinstall/install.go` to `releaseattest.Verify`. Leave `TestRefusesBadAttestation`
-   and `TestNoAttestFlagAbsent` in deskinstall, passing.
+   so each mutation still turns its case red.
+3. Switch `tools/desk/cmd/deskinstall/install.go` to `releaseattest.Verify`. It ignores the
+   returned signer, so its refusals, messages and order are unchanged. Leave
+   `TestRefusesBadAttestation` and `TestNoAttestFlagAbsent` in deskinstall, passing.
 4. In upgrade-assay, wrap the fetch that `run` gives `CompositionSource` when `--fetch` is set.
    For a `checksums.txt` URL, fetch `<url>.sigstore.json` (capped at the bundle size limit), take
    the sha256 of the fetched `checksums.txt` bytes and call `releaseattest.Verify(bundle, digest,
-   tag)` before the bytes reach `ParseChecksums`. A missing bundle, an oversized bundle or a failed
-   verify is **exit 11** (`exitUnattested`). The message names the URL and the failed check, and
-   nothing is written. The cursor-bundle fetch keeps its own digest check against the verified
-   composition and is not changed here.
+   tag)`. Then apply the tag binding from the ground rules. Both happen before the bytes reach
+   `ParseChecksums`. Under a `refs/heads/main` signer, fetch `release-images.json` from the same
+   release and check it as the ground rules say. Exit 11 (`exitUnattested`) covers:
+   - a missing or oversized bundle;
+   - any transport error on the bundle or the record fetch (a 404 or any other failure is never a
+     skip);
+   - a failed verify;
+   - a failed tag binding.
+
+   The message names the URL and the failed check, and nothing is written. The cursor-bundle fetch
+   keeps its own digest check against the verified composition and is not changed here. Expose the
+   verified fetch as one function that returns the composition with its `Signer` and its binding
+   (the signer ref, or the record's version and sha256), so desk-tools/71 and /72 call it and do
+   not rebuild it.
 5. Document exit 11 in `usage`, in the skill's refusal table and in "Where the composition comes
-   from". Say that a fetched `checksums.txt` must carry the release workflow's attestation and that
-   a materialised file is read as the adopter's own act. Regenerate `.cursor/skills/` with
-   `tools/harnessgen`. Add the changelog fragment.
+   from". Say that a fetched `checksums.txt` must carry the release workflow's attestation and be
+   bound to the requested tag, and that a materialised file is read as the adopter's own act. A
+   release that cannot be bound under `--fetch` can still be materialised that way. Regenerate
+   `.cursor/skills/` with `tools/harnessgen`. Add the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 1 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./internal/releaseattest/ -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestAttestRefusalCases ' "$L" && grep -F -e '--- PASS: TestRealProvenanceBundle ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; both named PASS lines from the new package. Red at base: the package does not exist. Mutation: delete the `checkIdentity` call in the moved verifier, and `TestAttestRefusalCases` must fail |
 | 2 | check:ci +neighbour | `test ! -e tools/desk/cmd/deskinstall/attest.go && test ! -e tools/desk/cmd/deskinstall/sigstore_trusted_root.json && test -e tools/desk/internal/releaseattest/mutations.json && cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/deskinstall/ -count=1 -v -timeout 600s > "$L" 2>&1; grep -F -e '--- PASS: TestRefusesBadAttestation ' "$L" && grep -F -e '--- PASS: TestNoAttestFlagAbsent ' "$L" && ! grep -E -e '^(--- )?FAIL' "$L"` | exit 0; deskinstall holds no copy of the verifier and its install-level refusal tests pass unchanged. Red at base: `tools/desk/cmd/deskinstall/attest.go` exists |
-| 3 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestFetchedChecksumsAttested TestFetchedChecksumsUnattestedRefuses TestMaterialisedChecksumsReadOffline; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestFetchedChecksumsAttested ' "$L" && grep -F -e '--- PASS: TestFetchedChecksumsUnattestedRefuses ' "$L" && grep -F -e '--- PASS: TestMaterialisedChecksumsReadOffline ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; a fetched file with a valid test-signed bundle applies. No bundle, a bundle for other bytes, a wrong signer workflow, and a mirror `--release-home` serving altered bytes each exit 11 with `.assay-versions` byte-identical. A materialised `releases/<tag>.checksums.txt` still applies with no fetch made. Mutation: treat a 404 on the bundle as "skip", and the no-bundle subtest must fail |
+| 3 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestFetchedChecksumsAttested TestFetchedChecksumsUnattestedRefuses TestMaterialisedChecksumsReadOffline; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestFetchedChecksumsAttested ' "$L" && grep -F -e '--- PASS: TestFetchedChecksumsUnattestedRefuses ' "$L" && grep -F -e '--- PASS: TestMaterialisedChecksumsReadOffline ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. Each test uses the production verified fetch with only the trusted root swapped through `attesttest`. A fetched file applies when its test-signed bundle is signed at `refs/tags/<tag>`, and when it is signed at `refs/heads/main` with a matching `release-images.json`. Each of these exits 11 with `.assay-versions` byte-identical: no bundle; a bundle larger than the cap; a transport error (not a 404) on the bundle fetch; a bundle for other bytes; a wrong signer workflow; a mirror `--release-home` serving altered bytes; a signature at `refs/tags/<other tag>`; under a `refs/heads/main` signature, a correctly signed `checksums.txt` whose `release-images.json` names another version; and under the same signature, a record that is missing or whose sha256 differs from its line. A materialised `releases/<tag>.checksums.txt` still applies with no fetch made. Mutations: treat a 404 on the bundle as "skip", and the no-bundle subtest must fail. Treat a transport error as "skip", and the transport-error subtest must fail. Drop the record's version comparison, and the other-version subtest must fail |
 | 4 | check:ci +neighbour | `cd tools/desk && go vet ./internal/releaseattest/ ./cmd/upgrade-assay/ ./cmd/deskinstall/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskversion/ ./internal/deskkit/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -E -e '^\| 11 \|' plugins/assay/skills/upgrade-assay/SKILL.md` | exit 0; vet is clean, the neighbouring packages pass in full, and the skill's refusal table has an exit-11 row. Red at base: the table has no 11 row |
-| 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/69 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up. Green after delivery: each is flipped to fixed-here and is in the delivering diff |
+| 5 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && G=$(mktemp) && trap 'rm -f "$L" "$G"' 0 && go list -f '{{.ImportPath}}:{{range .Imports}} {{.}}{{end}} ' ./... > "$L" && go doc -all ./internal/releaseattest > "$G" && M=github.com/medici-finance/assay/tools/desk/internal/releaseattest && ! grep -F -e " $M/attesttest " "$L" && test "$(grep -c -F -e " $M/internal/trustroot " "$L")" -eq 2 && grep -q -E -e "^$M:.* $M/internal/trustroot " "$L" && grep -q -E -e "^$M/attesttest:.* $M/internal/trustroot " "$L" && ! grep -i -e '^func .*root' -e '^var .*root' "$G"` | exit 0. No non-test file in the module imports `attesttest`. `go list`'s `Imports` excludes `_test.go` files, so test imports do not count. Only `releaseattest` and `attesttest` import `internal/trustroot`. `releaseattest` exports no function or variable that takes or sets a root. Red at base: neither package exists, so the `trustroot` importer count is 0. Mutation: add `var _ = attesttest.UseRoot` to a non-test file in `cmd/upgrade-assay`, and the row must fail |
+| 6 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/69 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up. Green after delivery: each is flipped to fixed-here and is in the delivering diff |
 
 ## Threat model and detection
 
@@ -127,7 +181,10 @@ facts:
 |---|---|
 | A check is lost in the move | row 1 (refusal cases and the moved mutation manifest) |
 | upgrade-assay accepts a fetched file when the bundle is missing | row 3 (no-bundle subtest and its mutation) |
-| A mirror substitutes `checksums.txt` and its own bundle | row 3 (wrong-signer and mirror subtests: the signer is compiled in) |
+| A mirror serves altered `checksums.txt` bytes or a bundle from another signer | row 3 (wrong-signer and mirror subtests: the signer is compiled in) |
+| The attested `checksums.txt` belongs to a release other than the requested tag | row 3 (other-tag-ref, other-version and record subtests, and the version-comparison mutation) |
+| A transport error or an oversized bundle is treated as a skip | row 3 (transport-error and oversized subtests, and the transport-error mutation) |
+| Non-test code can replace the trusted root, or a test replaces the whole verifier | row 5 (import and export check, and its mutation) and row 3 (the production fetch with only the root swapped) |
 | deskinstall's install-time verify regresses | row 2 |
 | A skip flag or env variable is added | review-only: the reviewer greps the diff for a new flag or `Getenv` on the verify path |
 
