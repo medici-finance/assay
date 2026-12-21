@@ -1,2 +1,0 @@
-### Changed
-- The two rehearsal fixtures under `tools/desk/internal/testledger/testdata/rehearsal/` now carry the oracles the rehearsal runs produced in place of the hand-authored stand-ins: `complete` from the blind run (#9130), `gap` from the gap run (#8566) at its last commit before its CI-repair pass. `TestResidueFixtures` still reads zero residue for `complete` and the one unexplained behaviour for `gap`. The incident-refactor runbook's rehearsal record now names the gap run and its one decision issue.
