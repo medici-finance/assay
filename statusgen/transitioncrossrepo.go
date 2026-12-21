@@ -108,16 +108,10 @@ func crossRepoBriefDigestProblem(b attestation.Binding, brief string) error {
 // (crossRepoApprovalRepo), so a brief inside a nested repository is refused
 // there.
 func crossRepoTrackingProblem(b attestation.Binding, brief string) error {
-	canonical, err := filepath.EvalSymlinks(brief)
+	top, err := crossRepoTrackingTop(b, brief)
 	if err != nil {
-		return fmt.Errorf("cross-repository transition admission cannot resolve the brief: %w", err)
+		return err
 	}
-	suffix := "/" + b.Brief
-	slashed := filepath.ToSlash(canonical)
-	if b.Brief == "" || !strings.HasSuffix(slashed, suffix) {
-		return fmt.Errorf("the brief's path in the tracking checkout is not the bound brief %s", b.Brief)
-	}
-	top := filepath.FromSlash(strings.TrimSuffix(slashed, suffix))
 	if _, err := os.Lstat(filepath.Join(top, ".git")); err != nil {
 		return fmt.Errorf("the brief's path in the tracking checkout is not the bound brief %s: %s is not a repository root", b.Brief, top)
 	}
@@ -129,6 +123,28 @@ func crossRepoTrackingProblem(b attestation.Binding, brief string) error {
 		return fmt.Errorf("the tracking checkout is at %s, not the bound tracking source %s", full, b.TrackingSource)
 	}
 	return nil
+}
+
+// crossRepoTrackingTop is the tracking tree that holds brief under b: the
+// brief's resolved path with the bound Brief removed from its end. It is
+// derived from the binding, never asked of Git, so it is the same derivation
+// on the host, where the tree is a checkout, and inside a container, where it
+// is a read-only mount that need not carry the checkout's git directory.
+func crossRepoTrackingTop(b attestation.Binding, brief string) (string, error) {
+	canonical, err := filepath.EvalSymlinks(brief)
+	if err != nil {
+		return "", fmt.Errorf("cross-repository transition admission cannot resolve the brief: %w", err)
+	}
+	suffix := "/" + b.Brief
+	slashed := filepath.ToSlash(canonical)
+	if b.Brief == "" || !strings.HasSuffix(slashed, suffix) {
+		return "", fmt.Errorf("the brief's path in the tracking checkout is not the bound brief %s", b.Brief)
+	}
+	top := strings.TrimSuffix(slashed, suffix)
+	if top == "" {
+		return "", fmt.Errorf("the brief %s puts its tracking checkout at the file-system root", canonical)
+	}
+	return filepath.FromSlash(top), nil
 }
 
 // crossRepoApprovalRepo is acceptanceStep's approval repository under a
@@ -156,6 +172,13 @@ func crossRepoApprovalRepo(origin, rel string) (repo, why string) {
 func planCrossRepoAcceptance(b attestation.Binding, home, path, verify, evidence, record string) (protectedPlan, string, bool, string) {
 	refuse := func(why string) (protectedPlan, string, bool, string) {
 		return protectedPlan{}, "", false, "cross-repository transition admission refused; no row ran: " + why
+	}
+	// A re-baselined delivery (#8881) has no cross-repository admission: its
+	// fresh-witness and payload rules are defined for a run in the tracking
+	// repository only, so a Re-Baseline record refuses here, before any forge
+	// read, on the host lane and at bracket open and close alike.
+	if _, descriptor, _, _ := readAcceptanceRecord(record); len(protectedMarkersNamed(normalizeProtectedEvidence(descriptor), rebaselinePrefix)) > 0 {
+		return refuse("a Re-Baseline record is admitted only on a same-repository run")
 	}
 	if err := crossRepoTransitionAdmission(b, home, path); err != nil {
 		return refuse(err.Error())

@@ -48,6 +48,36 @@
       "file": "rowread.go",
       "old": "\tif fs.NArg() != 0 {\n",
       "new": "\tif false && fs.NArg() != 0 {\n"
+    },
+    {
+      "name": "the broker reads through deskread again, a second credential source",
+      "file": "rowforgelane.go",
+      "old": "stop, sock, err := startRowreadBroker(plan.rowScratch, reader)",
+      "new": "stop, sock, err := startRowreadBroker(plan.rowScratch, newDeskreadReader())"
+    },
+    {
+      "name": "an admitted row with no socket falls back to a reader of its own",
+      "file": "rowread.go",
+      "old": "\tif admittedRowEnvMarked() {\n\t\treturn rowreadUndeclared(stderr)\n",
+      "new": "\tif false {\n\t\treturn rowreadUndeclared(stderr)\n"
+    },
+    {
+      "name": "an undeclared row is handed the row-read socket",
+      "file": "rowforgelane.go",
+      "old": "\t\treturn rowForgeLane{credential: true, kind: \"acceptance-forge\"}\n\t}\n\treturn rowForgeLane{}\n",
+      "new": "\t\treturn rowForgeLane{credential: true, kind: \"acceptance-forge\"}\n\t}\n\treturn rowForgeLane{broker: true, kind: \"declared\"}\n"
+    },
+    {
+      "name": "the lane accepts a grant that names actions",
+      "file": "rowforgelane.go",
+      "old": "\t\tif g == \"actions\" {\n",
+      "new": "\t\tif g == \"\" {\n"
+    },
+    {
+      "name": "the witness line carries the credential value",
+      "file": "rowforgelane.go",
+      "old": "hex.EncodeToString(sum[:])[:12]",
+      "new": "hex.EncodeToString(sum[:])[:12] + secret"
     }
   ]
 }

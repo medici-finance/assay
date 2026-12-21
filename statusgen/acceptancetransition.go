@@ -8,9 +8,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
-	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
@@ -100,6 +100,12 @@ func transitionFirstParents(dir, predecessor string) ([]byte, error) {
 	return historyGit(dir, "rev-list", "--first-parent", "--reverse", "HEAD", "^"+predecessor).Output()
 }
 
+// transitionParents reads the parents of an amending or re-baselining commit.
+// It is the one native seam caller both acceptance routes share.
+func transitionParents(dir, rev string) ([]string, error) {
+	return provenanceParents(dir, rev)
+}
+
 // transitionBriefBytes owns the raw version-source read for both record forms.
 // Parsing and refusal wording remain with the existing callers.
 func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
@@ -108,7 +114,7 @@ func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
 	})
 }
 
-func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error)) (string, map[string]string, string) {
+func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error)) (string, map[string]string, string) {
 	// A relative spelling becomes exactly its absolute twin, working directory
 	// plus the raw spelling uncleaned, so EvalSymlinks resolves it like the OS open.
 	if !filepath.IsAbs(path) {
@@ -239,7 +245,11 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 				}
 				stepRun = append(stepRun, line)
 			}
-			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, audit && i == len(links)-1, read, &link)
+			stepAudit := audit
+			if i != len(links)-1 {
+				stepAudit = noRunAudit
+			}
+			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, stepAudit, read, &link)
 			if why != "" {
 				return "", nil, why
 			}
@@ -257,7 +267,7 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 
 // acceptanceStep is the shared per-link policy for both record forms. A nil
 // chain retains legacy verdicts; chain preflight has no authority-read effects.
-func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error), chain *transitionLink) (string, map[string]string, string) {
+func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error), chain *transitionLink) (string, map[string]string, string) {
 	fail := func(s string) (string, map[string]string, string) {
 		prefix := "acceptance transition: "
 		if chain != nil {
@@ -295,7 +305,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if !found {
 		return fail("amendment is not after delivery on the observed first-parent chain")
 	}
-	pp, e := provenanceParents(dir, amendment)
+	pp, e := transitionParents(dir, amendment)
 	if e != nil || (len(pp) != 1 && len(pp) != 2) {
 		return fail("amendment must have one or two parents")
 	}
@@ -338,6 +348,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	}
 	candidates := map[string]verifyRow{}
 	required := map[string]bool{}
+	drillMarker := false
 	columns := map[string]string{}
 	// verifyRow carries no Env, so Env is compared on the compiled cells.
 	oldEnvs, newEnvs, sourceEnvs := transitionEnvs(delivered), transitionEnvs(amended), map[string]string{}
@@ -346,6 +357,12 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	}
 	envs := map[string]string{}
 	var envMixed []string
+	// verifyRow resolves the Class cell; the rewrite needs the authored cells.
+	sourceClassCells, classCells := map[string]string{}, map[string]string{}
+	for _, r := range briefdoc.CompileVerification(baseline) {
+		sourceClassCells[r.ID] = r.ClassCell
+	}
+	newClassCells := transitionClassCells(amended)
 	for i, old := range oldRows {
 		next := newRows[i]
 		if old.ID != next.ID {
@@ -388,6 +405,17 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if !owed {
 			return fail("supplemental rows cannot be amended or promoted")
 		}
+		// A Class change is its own v2 approval column, alone or with Expect.
+		// A row whose Command or Env also changed keeps the refusals below.
+		if chain != nil && source.Class != next.Class && source.CommandCell == next.CommandCell && oldEnvs[i] == newEnvs[i] {
+			column, why := classTransition(source, old, next, sourceClassCells[old.ID], newClassCells[i])
+			if why != "" {
+				return fail(why)
+			}
+			candidates[old.ID], columns[old.ID], required[old.ID] = next, column, true
+			classCells[old.ID] = newClassCells[i]
+			continue
+		}
 		if chain != nil && source.CommandCell != next.CommandCell && source.Expect != next.Expect {
 			comparable := next
 			comparable.Command, comparable.CommandCell, comparable.ProseLed = source.Command, source.CommandCell, source.ProseLed
@@ -399,6 +427,19 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 				return fail("a changed command must still carry its complete prior definition")
 			}
 			candidates[old.ID], columns[old.ID], required[old.ID] = next, "Command+Expect", true
+			continue
+		}
+		if chain != nil && markerInsertion(old, next) {
+			if !markerContext(baseline, delivered, amended, delivery, source, old, next) {
+				return fail("command marker must retain the prior definition and all other cells")
+			}
+			if !reflect.DeepEqual(source, old) {
+				if chain.number != markerDrill.link {
+					return fail("the pinned command marker exception is bound to another link")
+				}
+				drillMarker = true
+			}
+			candidates[old.ID], columns[old.ID], required[old.ID] = next, markerApproval, true
 			continue
 		}
 		oldContext, oldOK := transitionContext(old)
@@ -479,8 +520,8 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if !strings.HasPrefix(strings.TrimSpace(full), strings.TrimSpace(retained)) {
 		return fail("historical Evidence was not preserved")
 	}
-	if audit {
-		p, e := flipLatestPass(full)
+	if audit != noRunAudit {
+		p, e := audit.pick(full)
 		if e != nil {
 			return fail("a fresh completed independent run is required")
 		}
@@ -523,43 +564,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	} else {
 		// The ruling's body itself binds every immutable coordinate and changed row.
 		// A bot relay or a general APPROVED review cannot satisfy this exact act.
-		rootRaw, e := provenanceRepoTop(dir)
-		if e != nil {
-			return fail("cannot resolve repository")
-		}
-		// Git returns an absolute worktree root, while callers may supply a
-		// relative brief path (notably --root .). Compare physical absolute paths
-		// on both sides so aliases cannot change the ruling's repository coordinate.
-		root, e := filepath.EvalSymlinks(strings.TrimSpace(string(rootRaw)))
-		if e != nil {
-			return fail("cannot resolve canonical repository path")
-		}
-		canonicalPath, e := filepath.EvalSymlinks(path)
-		if e != nil {
-			return fail("cannot resolve canonical brief path")
-		}
-		rel, e := filepath.Rel(root, canonicalPath)
-		if e != nil || !filepath.IsLocal(rel) {
-			return fail("cannot resolve brief path")
-		}
-		rel = filepath.ToSlash(rel)
-		// Command-priority config could replace even a snapshot's explicit reset.
-		// It is outside the snapshot profile and cannot supply approval authority.
-		if gitcore.OriginConfigInjected() {
-			return fail("could-not-check repository authority: injected Git configuration is unsupported")
-		}
-		// The owner's error names a fixed unavailability class, never a URL,
-		// credential or path, so it is reported verbatim.
-		origin, err := gitcore.OriginAuthority(root)
-		if err != nil {
-			return fail("could-not-check repository authority: " + err.Error())
-		}
-		if remoteHost(origin) != "github.com" {
-			return fail("could-not-check repository authority: approval requires a github.com origin")
-		}
-		repo := originOwnerRepo(strings.TrimSpace(origin))
-		if repo == "" {
-			return fail("cannot bind approval to the repository origin")
+		repo, rel, why := approvalAuthority(path)
+		if why != "" {
+			return fail(why)
 		}
 		// Under a version-2 binding the approval repository is binding.Repo,
 		// and an origin that names another repository refuses here, before
@@ -567,6 +574,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		var refusal string
 		if repo, refusal = crossRepoApprovalRepo(repo, rel); refusal != "" {
 			return fail(refusal)
+		}
+		if drillMarker && !markerDrill.bound(repo, rel) {
+			return fail("the pinned command marker exception is bound to another repository or brief")
 		}
 		payloadPrefix := fmt.Sprintf("Approve acceptance-transition v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\namendment=%s\nrows=", repo, rel, delivery, base, original, amendment)
 		if !transitionForge {
@@ -595,6 +605,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 					return fail("only link 1 may cite a v1 approval")
 				}
 				for _, column := range columns {
+					if column == markerApproval {
+						return fail("command marker requires an explicit v2 CommandMarker approval")
+					}
 					if column == plainCommandApproval {
 						return fail("plain-shell replacement requires an explicit v2 PlainCommand approval")
 					}
@@ -603,6 +616,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 					}
 					if column == envApproval {
 						return fail("v1 approval cannot authorize Env")
+					}
+					if column == classApproval || column == classExpectApproval {
+						return fail("v1 approval cannot authorize Class")
 					}
 				}
 			} else {
@@ -652,6 +668,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 				if columns[old.ID] == envApproval {
 					return fail("human approval omits a changed Env: row " + old.ID)
 				}
+				if columns[old.ID] == classApproval || columns[old.ID] == classExpectApproval {
+					return fail("human approval omits a changed Class: row " + old.ID)
+				}
 				return fail("human approval omits a changed original command: row " + old.ID)
 			}
 			return fail("human approval omits a changed original command")
@@ -677,7 +696,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 			return fail("cannot add the Env column to the original table")
 		}
 	}
-	commandCol, expectCol, envCol := -1, -1, -1
+	commandCol, expectCol, envCol, classCol := -1, -1, -1, -1
 	rewritten := map[string]bool{}
 	for i, line := range lines {
 		cells := briefdoc.SplitRowEscaped(strings.TrimSpace(line))
@@ -697,6 +716,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 				}
 			}
 			envCol = envColumnIndex(cells)
+			classCol = classColumnIndex(cells)
 			continue
 		}
 		changed, ok := changes[cells[0]]
@@ -706,7 +726,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if commandCol < 0 || commandCol >= len(cells) {
 			return fail("cannot locate the original command cell")
 		}
-		if columns[cells[0]] == "Expect" || columns[cells[0]] == "Command+Expect" {
+		if columns[cells[0]] == "Expect" || columns[cells[0]] == "Command+Expect" || columns[cells[0]] == classExpectApproval {
 			if expectCol < 0 || expectCol >= len(cells) || cells[expectCol] != originals[cells[0]].Expect {
 				return fail("cannot locate the original Expect cell")
 			}
@@ -718,9 +738,16 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 			}
 			cells[envCol] = envs[cells[0]]
 		}
-		if columns[cells[0]] == "Command+Expect" || columns[cells[0]] == plainCommandApproval {
+		if columns[cells[0]] == classApproval || columns[cells[0]] == classExpectApproval {
+			if classCol < 0 || classCol >= len(cells) || cells[classCol] != sourceClassCells[cells[0]] {
+				return fail("cannot locate the original Class cell")
+			}
+			cells[classCol] = classCells[cells[0]]
+		}
+		switch columns[cells[0]] {
+		case "Command+Expect", plainCommandApproval, markerApproval:
 			cells[commandCol] = changed.CommandCell
-		} else if columns[cells[0]] == "Command" {
+		case "Command":
 			originalCell := originals[cells[0]].CommandCell
 			if cells[commandCol] != originalCell {
 				return fail("original command cell does not match its parsed definition")
@@ -770,6 +797,67 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		revisions[id] = amendment
 	}
 	return effective, revisions, ""
+}
+
+// classApproval and classExpectApproval name a row whose execution class
+// changed, alone or with its Expect. They are v2 tokens only: a v1 approval or
+// the legacy one-line form never carries them. Command, shell, Env and every
+// obligation word stay fixed, and the change earns no witness credit.
+const (
+	classApproval       = "Class"
+	classExpectApproval = "Class+Expect"
+)
+
+// classTransition classifies a row whose resolved class differs from its prior
+// effective definition. It returns the approval column, or the refusal.
+// sourceCell and nextCell are the authored Class cells, so an obligation word
+// the resolver does not know still has to stay the same.
+func classTransition(source, old, next verifyRow, sourceCell, nextCell string) (string, string) {
+	comparable := next
+	comparable.Class = source.Class
+	column := classApproval
+	if next.Expect != source.Expect {
+		comparable.Expect, comparable.RiskText = source.Expect, source.RiskText
+		column = classExpectApproval
+	}
+	_, before := briefdoc.SplitRowClassCell(sourceCell)
+	_, after := briefdoc.SplitRowClassCell(nextCell)
+	switch {
+	case !reflect.DeepEqual(source, comparable) || !slices.Equal(before, after):
+		return "", "a Class change must retain the row's command, shell and obligations"
+	case !knownRowClasses[next.Class]:
+		return "", "a Class change must name a known row class"
+	case source.Class == classGateHuman:
+		return "", "a gate:human row cannot change class: a human decides it"
+	case !reflect.DeepEqual(source, old):
+		return "", "a changed class must still carry its complete prior definition"
+	}
+	return column, ""
+}
+
+// transitionClassCells returns each compiled row's trimmed Class cell, index
+// for index with briefVerifyRows.
+func transitionClassCells(table string) []string {
+	var cells []string
+	for _, r := range briefdoc.CompileVerification(table) {
+		cells = append(cells, r.ClassCell)
+	}
+	return cells
+}
+
+// classColumnIndex locates the one Class header cell, matched as VerifyTable
+// matches it. A missing or repeated Class column yields -1.
+func classColumnIndex(header []string) int {
+	col := -1
+	for j, c := range header {
+		if strings.EqualFold(strings.TrimSpace(c), "class") {
+			if col >= 0 {
+				return -1
+			}
+			col = j
+		}
+	}
+	return col
 }
 
 // envApproval names a row whose Env cell alone changed (#8271, D7). It is a v2
@@ -999,4 +1087,32 @@ func transitionLayout(table string) string {
 		}
 	}
 	return ""
+}
+
+func adoptRulings(c *ghClient, logins map[string]string, d adoptDefinition, a adoptRecord, recordAt, controlAt time.Time) (time.Time, error) {
+	prev := recordAt
+	for i, want := range d.payloads(a) {
+		var created time.Time
+		out := resolveRulingOn(c, adoptRepo, decisionRecordStamp{ID: "acceptance-adoption", Ruling: a.approvals[i]}, logins, rulingIssueBinding{
+			what: "coordinator adoption", rules: func(iss rulingIssue, _ rulingLink) bool {
+				body := strings.ReplaceAll(iss.Body, "\r\n", "\n")
+				return strings.Count(body, "<!-- acceptance-adoption:") == 1 && slices.Contains(strings.Split(body, "\n"), "<!-- acceptance-adoption: "+adoptPath+" -->")
+			},
+			subject: func(body, at, _ string) (rulingReason, string) {
+				created, _ = time.Parse(time.RFC3339, at)
+				if strings.TrimSuffix(strings.ReplaceAll(body, "\r\n", "\n"), "\n") != want {
+					return rulingRecordNotNamed, "adoption payload mismatch"
+				}
+				return rulingOK, ""
+			},
+		})
+		if !out.Present || out.Reason != rulingOK {
+			return time.Time{}, fmt.Errorf("adoption approval %d: %s", i+1, out.Detail)
+		}
+		if !created.After(prev) || (i == 2 && (!controlAt.After(prev) || !created.After(controlAt))) {
+			return time.Time{}, fmt.Errorf("adoption approval %d out of order", i+1)
+		}
+		prev = created
+	}
+	return prev, nil
 }

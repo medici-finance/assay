@@ -1,0 +1,17 @@
+{
+  "brief": "desktools-v2/13",
+  "path": "docs/streams/desktools-v2/brief-13-platform-gates-and-reconciliation.md",
+  "commit": "91ea70fbb13d95f9bd4852cbd441bb774de62a3d",
+  "sha": "0cb90058470f",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#6767",
+      "group": 2,
+      "want": "flip",
+      "full_refusal": "lack a passing execution witness",
+      "note": "the reader admits the run; its rows were run outside a verifyrun witness, so the unchanged witness closure refuses"
+    }
+  ]
+}

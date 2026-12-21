@@ -120,6 +120,20 @@ and evidence limits in the affected briefs. Separate profile setup, contract/fak
 and the joined real-consumer qualification where they have different owners; record
 actual producer prerequisites rather than adding another controller to hide a gap.
 
+## Scope capabilities before scheduling
+
+Apply the shared procedure's [Capability-sized delivery and prerequisite splits](../../references/milestone-authoring.md#capability-sized-delivery-and-prerequisite-splits)
+when decomposing work or reviewing a delivery-blocking prerequisite, even without
+milestone reader support. Prefer one coherent, independently testable capability or
+enabling contribution per brief. Identify what each critical dependency supplies;
+extract an earlier delivery when it safely unblocks consumers. Preserve all original
+requirements, controls and evidence obligations, and show the affected path before/after.
+Keep inseparable work together with a reason; this is not a requirement to split every
+feature. A dependency still waits for the named brief's completion unless the producer
+declares a `handoffs:` entry for that consumer ([`consumer-handoff.md`](../../references/consumer-handoff.md));
+a consumer needing only the landed interface may use that instead of a split. The procedure owns
+split conservation and amendment steps; this introduces no schema or runtime gate.
+
 ## The most important judgment call: find the REAL head of the critical path
 
 The critical path is the chain that, if it slips, slips everything. The recurring failure is putting
@@ -169,8 +183,8 @@ nothing earlier can prove it. For each obligation checked after merge, name its 
 failure: it holds a named consumer, it belongs in the daily system check, or it holds the
 release. When a brief sets several such obligations, give it a table with the columns
 Obligation, Earliest stage and A failure holds. When a consumer builds on this brief's landed
-interface before full verification, the `handoffs:` declaration is staged with
-graph-execution/45; until it ships, follow the **Today** steps in
+interface before full verification, keep the consumer's `depends:` edge and declare its
+`handoffs:` entry with the specific Verify row that proves the interface. Follow
 [`consumer-handoff.md`](../../references/consumer-handoff.md). Roles and routing:
 [desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
 
@@ -697,6 +711,7 @@ it is an authoring convention only.
 | `consumers-unrouted` | a `consumers:` entry that names no routing token (`fixed-here` / `follow-up` / `out-of-scope`) | advisory |
 | `eligibility-could-not-check` | a gates: edge (or unsatisfied depends:) the eligibility evaluator could not resolve offline — an unregistered/unpublished alias, an absent sibling checkout, or a forge-backed target — which HOLDS the brief out of Next-up | advisory |
 | `ere-literal-pipe` | a `\|` inside a `grep -E` pattern is a literal pipe, not alternation, so the row matches almost nothing and passes blind — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
+| `exit-in-prose` | an unquoted non-zero `exit N` in an Expect cell's prose, outside the leading or marked exit clause: verifyrun does not read it as the required exit, so the row is held to the exit the leading or marked clause names, else `exit 0`. A cell with neither that clause nor an output assertion is `could-not-run` only when the first unquoted `exit N` in it is non-zero; when that first mention is `exit 0`, a later non-zero mention holds nothing and the row passes on exit 0 alone (#8389). A clause that begins `exit N (could-not-check)` beside a required exit is a declared could-not-check exit, not prose, and is not listed (`docs/brief-rules.md` rule 37) | advisory |
 | `fail-first-closure` | a risk-bearing Verify row of a closure this branch makes (verified/done, and not so at the merge-base) has no current fail-first witness, is unproven or non-discriminating, was run for an earlier command, or names a base that is neither the merge-base nor the first parent of a recorded delivering commit on the default branch's history (with one recorded, the base or the delivering commit must hold the brief at its current path) (docs/verify-row-strength.md) | fatal |
 | `gnu-only` | a GNU-only shell construct that fails on the BSD/macOS userland a reviewer may run the row on — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
 | `gorun-exit` | a `go run` in the Command cell flattens the program's exit code, so a non-zero result reads as success — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
@@ -935,9 +950,10 @@ layer; the floor does not wait on one.)
 
 1. **Reconcile outcomes and inventory the work** — preserve the source's milestone promises;
    map criterion coverage to existing briefs before adding new units. Follow the shared
-   procedure for milestone dependencies, versions and reader support. Each unit selected for implementation becomes
-   a brief; keep them roughly equal-
-   sized (split anything too big — e.g. one brief doing two distinct roles becomes two).
+   procedure for milestone dependencies, versions and reader support. Each unit selected for
+   implementation becomes a brief with a coherent capability and acceptance boundary. Split
+   broad prerequisites where an earlier delivery enables consumers; effort limits still
+   apply, but equal size is not the objective. Preserve and route the remaining requirements.
 2. **Map dependencies** — for each unit, what must exist first (`Depends on`) and what it enables
    (`Unblocks`). This gives the waves (Wave 0 = no deps; Wave N = depends only on <N).
 3. **Derive + verify the critical path** — for each selected milestone, include its contributing

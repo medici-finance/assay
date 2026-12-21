@@ -127,6 +127,6 @@ issue closed citing the rehearsal. A rehearsal runner reads that page, not this 
 
 Numbers are written here, one per line, when the rehearsal runs:
 
-rehearsal-complete-pr: pending
-rehearsal-gap-pr: pending
-rehearsal-gap-issue: pending
+rehearsal-complete-pr: 9130 (repeats run 8563, which was not blind)
+rehearsal-gap-pr: 8566 (counts on its commits up to fe4878f6a9, made before the 2026-12-13 CI-repair pass; that pass opened the case's oracle.md, so the run is blind-broken from there, and nothing from the pass counts: https://github.com/medici-finance/assay/issues/8967#issuecomment-7851879068)
+rehearsal-gap-issue: 8777 (answered `residue: default` by the driver: https://github.com/medici-finance/assay/issues/8777#issuecomment-7851563918)

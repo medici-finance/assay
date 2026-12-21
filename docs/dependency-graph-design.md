@@ -392,3 +392,14 @@ substrate: the brief frontmatter and the stream READMEs. The board derives a bri
 **lifecycle cell** from its witnesses; the graph derives a brief's **edges** from its
 typed fields. Neither is a field a human hand-asserts, and neither is a file committed to
 the default branch that a merge conflict or a regen failure can take down.
+
+The graph decides when a unit of work may start. A workflow pattern
+(`spec/workflow-pattern-v1.md`) decides how that unit runs once it has started. Three
+patterns ship under `spec/workflow-patterns/`. Two of them, `implementation` and
+`research`, start from an authored brief or issue, which is already a node in this graph.
+The third, `signal-triggered` (`spec/workflow-patterns/signal-triggered-v1.yaml`), starts
+from a signal instead: a red main, a red scheduled check, a firing alert or a regression.
+It has no node in this graph when it starts. Its human `file` decision either files a new
+item or attaches the signal to an open one, and only that tracked item joins the graph,
+with whatever edges it is authored with. The pattern's draft-PR exit then runs through the
+same review lane as any other change.

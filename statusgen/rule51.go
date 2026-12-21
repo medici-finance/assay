@@ -79,7 +79,7 @@ func rule51Class(command, expect string) bool {
 		return false
 	}
 	e := parseExpect(expect)
-	return e.exitCode == 0 && !e.minSet && (e.wantLine == "" || e.wantLine == "LINT: PASS")
+	return !e.invalid && e.exitCode == 0 && !e.exitUndecided() && !e.minSet && (e.wantLine == "" || e.wantLine == "LINT: PASS")
 }
 
 // rule51CommandClass is the command half of rule51Class.
@@ -214,6 +214,7 @@ func runRule51(plan shellPlan, sandbox, root string, w witness, timeout time.Dur
 		sum := sha256.Sum256([]byte(secret))
 		s.CredSum = hex.EncodeToString(sum[:])[:12]
 		plan.rowRoster = plan.rule51HostRoster
+		plan.rowForgeInternal = true
 		res := runVerifyCommandWith(root, shellQuoteArg(exe)+" --root . --lint --acceptance-forge", timeout, nil, plan, rowShellSh)
 		s.State = rule51ForgeState(res)
 		s.ForgeRC = res.exit

@@ -85,7 +85,7 @@ roll remains a separate downstream job under its own existing identity.
    script is a `root:root` regular file, executable, with no set-user-id or
    set-group-id bit, that neither its group nor others can write, and,
    executed directly with no argument, prints its usage and exits 2. It runs
-   the row tools `jq`, `shellcheck`, `tmux`, `yq`, `rg` and `unshare` from `PATH`, so a release
+   the row tools `jq`, `shellcheck`, `tmux`, `yq`, `rg`, `unshare`, `node` and `pdftotext` from `PATH`, so a release
    whose runner lacks one stops before any push; `yq --version` must also name
    mikefarah, since rows reject any other program called `yq`, and `unshare --version`
    must name util-linux. The probe
@@ -297,6 +297,22 @@ recorded on #8867. `check.py` runs `rg -q` on a go test PASS line, and
 `unshare` has no pin of its own: it ships in the base image's `util-linux`. `check.py`
 probes it anyway, so a base image that drops it stops the release, and the same test
 keeps that probe in place.
+`nodejs=18.20.4+dfsg-1~deb12u3` and `poppler-utils=22.12.0-2+deb12u3` are two more direct
+Debian pins in the same block, added because some Verify rows run a page's script with `node`
+or read a rendered PDF's text with `pdftotext`, and exit 127 in a runner without them. Their
+risk summary (publisher, exact versions and release dates, permissions, persistence,
+transitive packages, the rejected alternative) is recorded on #9054. It admits the two
+packages and exactly the 35 bookworm packages they pull in on `linux/amd64` and
+`linux/arm64` (8 for `nodejs`, 27 for `poppler-utils`), and the Dockerfile pins every one of
+them at its assessed version, so apt chooses none of their versions. Both direct pins are
+bookworm security updates, so like `jq` they fail closed once superseded, and so does any
+transitive pin the archive replaces. As with PostgreSQL, the build does not fail on an extra
+unpinned package, so confirm from the staged build's `packages.txt` that apt installed these 37
+and nothing else new. No package in the set installs a set-id file, a service or a timer; `nodejs` and `fontconfig-config` run a `postinst` at build time only. Bookworm's
+Node.js is the 18.x line, past upstream end of life but still patched by Debian; the runner uses
+it only to run rows offline. `check.py` runs `node --version` and `pdftotext -v`, and
+`verifyrunner_rg_test.go` holds both direct pins, all 35 transitive pins and both probes in
+place. A change to any of them is a new assessment.
 `yq` is not a Debian package: bookworm's `yq` is a different program. The Dockerfile
 fetches mikefarah yq's static release binary over https, checks it against a per-architecture
 sha256 pin (amd64 and arm64) before installing it root-owned at `/usr/local/bin/yq`, and
@@ -434,6 +450,24 @@ The screen reads a copy of each root's `go.mod` and `go.sum` taken once before
 it starts, and the download is bound to those bytes: a root whose files differ
 from the screened copy just before or just after its download refuses.
 
+**Fail-first base modules.** A container `--fail-first` run executes its
+risk-bearing rows at a base commit too, and that commit's module requirements can
+differ from the head's. With `--fail-first` (and `--base` or
+`--delivering-commit`, resolved exactly as the container run resolves them), the
+open step also downloads the base commit's requirements into the same cache. It
+reads every `go.mod` and `go.sum` of the base commit from git into a scratch tree
+outside the home, screens each listed root present at the base the same way, and
+downloads it under the same environment after the head roots. A base that needs
+a public Assay module version the head's proof does not bind refuses, so no
+second proof is requested. The receipt's `module_cache` records `base` and
+`base_roots`. A container `--fail-first` run whose resolved base is not that
+base refuses before any row runs. In a shallow clone, `--fail-first` at the open
+step refuses with could-not-check and sends nothing: the canonical Git reader does
+not read a repository with a shallow boundary, and there is no native Git
+fallback. Without `--fail-first` at the open step, the
+cache holds only the head's requirements, so a base row that needs other modules
+records unproven.
+
 It then prints one line naming the proxy, the checksum
 database, the roots and the cache before it downloads anything. The cache path may
 hold no comma, quote, whitespace or control character, since it is written into
@@ -469,7 +503,7 @@ in the receipt as `roster` and prints the flag that mounts it:
 The path may hold no comma, quote, whitespace or control character. Before any
 row, the container run refuses unless the copy is at that target on a read-only
 mount, digests to the receipt's and loads cleanly. Each admitted row already runs
-under a fresh, empty HOME; under a roster receipt that HOME also holds the copy as
+under a fresh HOME; under a roster receipt that HOME also holds the copy as
 `.config/assay/roster.env` (directory 0700, file 0600, owned by the row's user),
 so the row's statusgen reads it through the unchanged loader. A receipt with no
 `roster` leaves rows as they were.
@@ -478,10 +512,13 @@ so the row's statusgen reads it through the unchanged loader. A receipt with no
 directory outside the home, so a container that mounts only the home has no
 history, and a head row that reads it (a `--consumers` base...HEAD diff, a
 merge-base) exits could-not-check. `--open-bracket --git-history <dir>` builds a
-new git directory at that path, outside the home, from the admitted source only:
-the objects reachable from it, `HEAD` and `refs/remotes/origin/main` at the
-source, and an index listing its tree. No host config, hook, remote, alternate
-or credential travels. It records the directory's digest, the source and the
+new git directory at that path, outside the home, from the admitted source and
+the flip-corpus tags only: the objects reachable from the source and from each
+tag under `refs/tags/corpus/flipcorpus/`, `HEAD` and `refs/remotes/origin/main`
+at the source, those tags and no other ref, and an index listing the source's
+tree. If any ref under that namespace is symbolic, malformed or does not peel
+to a commit, the open refuses. No host config, hook, remote, alternate or
+credential travels. It records the directory's digest, the source and the
 gitdir the home's `.git` file names in the receipt as `git_history`, and prints
 the flag that mounts it: `--mount
 type=bind,source=<dir>,target=<gitdir>,readonly`. The gitdir must be a clean
@@ -543,10 +580,15 @@ themselves, and what stays with the Job:
   to a `go.mod` that was not screened (under `vendor/` or `testdata/`, outside
   the clone, or absent).
 - It downloads with `GOENV=off` and `GOPRIVATE` naming the repository owner in
-  any letter case, so with `GOVCS=*:off` no module under the owner is fetched. A
-  clone whose module requires another module under its own owner by version, with
-  no directory replacement, is therefore could-not-check on this lane. `deskd`
-  in this repository is such a module.
+  any letter case, so with `GOVCS=*:off` no module under the owner is fetched.
+- A module of the clone that reaches another module declared in the clone by
+  version alone is skipped: no directory replacement in its own `go.mod` covers
+  it, directly or through the directories it replaces. It gets a `stage-skip`
+  line naming it and is never downloaded, so it sends nothing. The rest of the
+  clone is still staged, and a row that needs the skipped module finds no module
+  in the cache. `deskd` in this repository is such a module: it requires
+  `tools/desk` by version. When every module is skipped, the stage is
+  could-not-check.
 - `witness.sh` exits 2 before any row when the witness path already exists. It
   prints the `vr-witness` line only when statusgen's last line of output reports
   writing that file. It keeps that output in memory, not in a file a row could

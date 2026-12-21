@@ -10,7 +10,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-11-15 by statusgen newbrief
 sources:
   - "Measured on this repository's tree with the released v1.0.84 binary, 14 November 2026 (see Context facts): the gap between the bare load and the hydrated load"
@@ -117,7 +117,7 @@ the exact PASS line, so a selector that matches nothing fails the row.
 | 3 | check +flow | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | exit 0; PASS line printed (a skipped test prints no PASS line and fails the row). The same budget holds on this repository's own tree, and the test logs both wall times |
 | 4 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | exit 0; every existing statusgen test still passes, including `TestFlowQueue` (the `--gate-scores` golden), `TestEvaluationLibraryCLIParity`, `TestRunGateScoresHydratesFrontmatter` and the `TestDispatchView*` tests, so the hydrated modes' output is unchanged |
 | 5 | gate:model +dereference | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | exit 0; both lines printed. The reviewer then checks that each function named on the `dominant:` line exists in the tree at the recorded commit and that the diff changes it or its caller |
-| 6 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-44" .) && "${TMPDIR:-/tmp}/sg-44" --root . --lint` | exit 0; output contains "LINT: PASS" |
+| 6 | check | `cd statusgen && go run . --root .. --lint` | exit 0; output contains "LINT: PASS" |
 
 | Failure mode of the work | Caught by |
 |---|---|
@@ -126,6 +126,10 @@ the exact PASS line, so a selector that matches nothing fails the row.
 | The budget passes because the corpus never had the cost | row 2: the planted fixture must fail it |
 | The profile file names a function that was never the cost | row 5: review against the tree |
 | The timing check flakes on a slow host | review-only: the count guard is the primary assertion where one exists; the timing check takes the best of three |
+
+## Verify command amendment — 2026-12-15
+
+Version 2 corrects only row 6's Command, under issue #8825. Version 1 built a binary and then linted with it: `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-44" .) && "${TMPDIR:-/tmp}/sg-44" --root . --lint`. A clean repo-wide lint row is credited only through brief rule 51, and rule 51's class is exact: `statusgen` with `--lint` and at most one `--root .`, or `cd statusgen && go run .` with `--lint` and `--root ..`. The build-then-lint form is outside that class, so `statusgen verifyrun --rule51` cannot stamp it and no lane can credit it as authored. The amended command is the class's own `go run` form, so the lint still runs the statusgen this tree builds. The Expect, class, row order and every other row are unchanged, and so is all historical Evidence. This definition repair is not acceptance or independent verification. After it lands, the explicit human-approved acceptance-transition route in [Protected verifier paths](../../protected-paths.md#explicit-human-approved-acceptance-transitions) must bind this landed amendment and row 6 before a fresh independent run can earn credit.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

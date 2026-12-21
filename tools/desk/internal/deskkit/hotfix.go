@@ -387,12 +387,14 @@ func DefaultHotfixForge() HotfixForge {
 	return HotfixForge{BaseURL: HotfixForgeAPI, Repo: HotfixRepoSlug, HTTP: &http.Client{Timeout: 30 * time.Second}}
 }
 
+// hotfixCompare is the part of the forge's compare answer the hotfix rules read. It carries no
+// file list on purpose: the forge stops listing files at 300, so a list read from it can never
+// prove a source eligible. The changed files come from HotfixChangedFiles instead.
 type hotfixCompare struct {
-	Status string `json:"status"`
-	Files  []struct {
-		Filename         string `json:"filename"`
-		PreviousFilename string `json:"previous_filename"`
-	} `json:"files"`
+	Status     string `json:"status"`
+	BaseCommit struct {
+		SHA string `json:"sha"`
+	} `json:"base_commit"`
 }
 
 // compare reads `base...head`. A 404/422 (the forge does not know a side) is refused (1);
@@ -454,14 +456,19 @@ func (f HotfixForge) CheckSourceOnMain(sha string) error {
 	return hotfixErr(6, HotfixReasonNotOnMain, "could-not-check: forge status %q for main...%s", c.Status, sha)
 }
 
-// hotfixCompareFileCap is the forge's compare file-list cap; a diff that reaches it cannot be
-// proven eligible, so it is could-not-check.
-const hotfixCompareFileCap = 300
+// HotfixChangedFiles lists every repo-relative path that differs between the pin's commit
+// pinSHA (the forge's base_commit for `<pin>...<sha>`) and the source, with a rename listed
+// under both its old and its new path. It must list them all or fail: CheckEligible treats a
+// failure as could-not-check and a short list as proof. The install verb's lister diffs the
+// two commits in its own clone; it never reads the forge's capped compare listing.
+type HotfixChangedFiles func(pinSHA string) ([]string, error)
 
 // CheckEligible refuses a source whose diff against pin touches a HotfixIneligiblePaths
 // entry: exit 1 naming `hotfix-ineligible`, the entry and the first matching path. A source
-// not ahead of its pin is refused too (a hotfix never rolls a tool back).
-func (f HotfixForge) CheckEligible(pin, sha string) error {
+// not ahead of its pin is refused too (a hotfix never rolls a tool back). The forge decides
+// ahead-of-pin and names the pin's commit; changed lists the files. A forge answer with no
+// base commit, or a lister that fails, is could-not-check (6), never a pass.
+func (f HotfixForge) CheckEligible(pin, sha string, changed HotfixChangedFiles) error {
 	c, err := f.compare(pin, sha)
 	if err != nil {
 		var he *HotfixError
@@ -477,17 +484,28 @@ func (f HotfixForge) CheckEligible(pin, sha string) error {
 	default:
 		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: forge status %q for %s...%s", c.Status, pin, sha)
 	}
-	if len(c.Files) >= hotfixCompareFileCap {
-		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: %s...%s lists %d files, the forge cap; eligibility unprovable", pin, sha, len(c.Files))
+	pinSHA := c.BaseCommit.SHA
+	if !IsFullSHA(pinSHA) {
+		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: the forge names no commit for the pin %s (base_commit %q)", pin, pinSHA)
 	}
-	for _, fl := range c.Files {
-		for _, p := range []string{fl.Filename, fl.PreviousFilename} {
-			if p == "" {
-				continue
-			}
-			if rule := HotfixIneligibleMatch(p); rule != "" {
-				return hotfixErr(1, HotfixReasonIneligible, "%s touches %s (HotfixIneligiblePaths entry %s)", sha, p, rule)
-			}
+	if changed == nil {
+		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: no changed-file lister for %s..%s", pin, sha)
+	}
+	files, err := changed(pinSHA)
+	if err != nil {
+		var he *HotfixError
+		if errors.As(err, &he) {
+			he.Reason = HotfixReasonIneligible
+			return he
+		}
+		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: changed files %s (%s)..%s: %v", pin, pinSHA[:12], sha, err)
+	}
+	for _, p := range files {
+		if p == "" {
+			continue
+		}
+		if rule := HotfixIneligibleMatch(p); rule != "" {
+			return hotfixErr(1, HotfixReasonIneligible, "%s touches %s (HotfixIneligiblePaths entry %s)", sha, p, rule)
 		}
 	}
 	return nil
