@@ -142,16 +142,19 @@ type RawIssue struct {
 	// build's candidate list never names as closed (the marker is only
 	// meaningful once an issue has settled), which is the common case for the
 	// open-issue set.
-	Comments []RawComment
+	CommentCount int
+	Comments     []RawComment
 }
 
 // RawComment is one issue comment, platform-shaped. Only the fields
 // [DeriveAnswer] needs are carried — this is not a general comment reader.
 type RawComment struct {
-	Body      string
-	Login     string
-	AuthorBot bool
-	CreatedAt time.Time
+	Edited, Minimized bool
+	URL               string
+	Body              string
+	Login             string
+	AuthorBot         bool
+	CreatedAt         time.Time
 }
 
 // FetchResult is one repo's slice of a poll cycle.
@@ -465,7 +468,7 @@ func (c *Client) deriveByNumber(ctx context.Context, repo Repo, numbers []int) (
 		for i, n := range chunk {
 			fmt.Fprintf(&b, "  a%d: issue(number: %d) { number title body createdAt updatedAt closedAt state url "+
 				"author { login __typename } labels(first: 50) { nodes { name } } "+
-				"comments(last: %d) { nodes { body createdAt author { login __typename } } } }\n", i, n, commentWindow)
+				"comments(last: %d) { totalCount nodes { url lastEditedAt isMinimized body createdAt author { login __typename } } } }\n", i, n, commentWindow)
 		}
 		b.WriteString("} }")
 
@@ -531,9 +534,13 @@ type gqlIssue struct {
 		} `json:"nodes"`
 	} `json:"labels"`
 	Comments struct {
+		Total int `json:"totalCount"`
 		Nodes []struct {
-			Body      string    `json:"body"`
-			CreatedAt time.Time `json:"createdAt"`
+			URL       string     `json:"url"`
+			Edited    *time.Time `json:"lastEditedAt"`
+			Minimized bool       `json:"isMinimized"`
+			Body      string     `json:"body"`
+			CreatedAt time.Time  `json:"createdAt"`
 			Author    *struct {
 				Login    string `json:"login"`
 				TypeName string `json:"__typename"`
@@ -602,8 +609,9 @@ func decodeAliasedIssues(raw []byte, n int) ([]RawIssue, error) {
 		for _, l := range gi.Labels.Nodes {
 			ri.Labels = append(ri.Labels, l.Name)
 		}
+		ri.CommentCount = gi.Comments.Total
 		for _, c := range gi.Comments.Nodes {
-			rc := RawComment{Body: c.Body, CreatedAt: c.CreatedAt}
+			rc := RawComment{Body: c.Body, CreatedAt: c.CreatedAt, Edited: c.Edited != nil, Minimized: c.Minimized, URL: c.URL}
 			if c.Author != nil {
 				rc.Login = c.Author.Login
 				rc.AuthorBot = c.Author.TypeName == "Bot"

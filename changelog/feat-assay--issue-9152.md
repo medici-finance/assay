@@ -1,2 +1,0 @@
-### Fixed
-- Eight desk-tools tests no longer depend on the checkout they run in. `TestSharedReadLowerScope`, four scanloop `run` tests and three deskboard tests used to find out which forge serves a repository from the checkout's origin remote, so they failed in a copy of the repository with no origin remote. Each test now names the forge in its own roster fixture (or pins the forge kind) and passes with or without an origin remote. No assertion changed.

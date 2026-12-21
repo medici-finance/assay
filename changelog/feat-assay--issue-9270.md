@@ -1,2 +1,0 @@
-### Fixed
-- `statusgen verifyrun --close-bracket` no longer refuses a container witness because it carries a row the container run recorded without executing it: a prose-led row such as a `cmd:`-marked shell comment, or a cluster row. The close accepts only the exact could-not-run form the run writes for such a row, still checks its Runner cell, and leaves it could-not-run in the record. Any other row that is not a witness row is still refused, and the acceptance close compares such a row's command with the planned one.

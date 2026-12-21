@@ -26,9 +26,9 @@ sources: []
 
 ## Evidence
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `go test ./...` | 0 | ok | 2026-10-01 | verifier-model |
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `go test ./...` | pass exit=0 | sha256:0123456789ab | 2026-10-01 | verifier-model @ aaaaaaaaaaaa | base=bbbbbbbbbbbb red rc=1 · head=aaaaaaaaaaaa |
 
 **VERIFY: PASS**
 
