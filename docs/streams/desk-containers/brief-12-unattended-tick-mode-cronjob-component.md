@@ -15,7 +15,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-09-23 by the-desk (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "Driver request 2026-09-23: examples for installing assay via Argo CD and Flux, aimed at helping adopters run it in their own clusters"
@@ -90,7 +90,7 @@ independent of the review bridge and the five-desk qualification.
 |---|-------|---------|--------|
 | 1 | check | `kubectl kustomize containers/k8s/overlays/unattended > /dev/null` | exit 0 |
 | 2 | check | `kubectl kustomize containers/k8s/overlays/unattended \| grep -c '^kind: CronJob'` | 5 |
-| 3 | check | `kubectl kustomize containers/k8s/overlays/unattended \| grep -c '^kind: StatefulSet'; test $? -eq 1` | exit 0 — no StatefulSet survives the component |
+| 3 | check | `out=$(kubectl kustomize containers/k8s/overlays/unattended) && { grep -c '^kind: StatefulSet' <<<"$out"; test $? -eq 1; }` | exit 0 — no StatefulSet survives the component |
 | 4 | check | `kubectl kustomize containers/k8s/overlays/unattended \| grep -c 'concurrencyPolicy: Forbid'` | 5 |
 | 5 | check | `kubectl kustomize containers/k8s/overlays/unattended \| grep -c '/run/secrets/assay'` | ≥ 5 — every CronJob keeps the PEM mount |
 | 6 | check +neighbour | `kubectl kustomize containers/k8s/ \| grep -c '^kind: StatefulSet'` | 5 — the base without the component is unchanged |
