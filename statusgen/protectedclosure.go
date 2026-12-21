@@ -16,13 +16,15 @@ import (
 const stateAuthorAdded = "author-added"
 
 type protectedPlan struct {
-	Prospective string // reviewed adoption merge, never the original table
-	Verify      string
-	Evidence    string // only the selected current run; earlier records remain on disk
-	Added       []checkFinding
-	Original    string            // authenticated immutable acceptance-definition revision
-	Revisions   map[string]string // approved per-row amendments; omitted rows retain Original
-	Changes     string            // derived changed-column receipt; never approval input
+	Delivery, DeliveryParent string // authenticated ordinary delivery and first parent
+	Controls                 string // independently qualified head, distinct from any historical original
+	Prospective              string // reviewed adoption merge, never the original table
+	Verify                   string
+	Evidence                 string // only the selected current run; earlier records remain on disk
+	Added                    []checkFinding
+	Original                 string            // authenticated immutable acceptance-definition revision
+	Revisions                map[string]string // approved per-row amendments; omitted rows retain Original
+	Changes                  string            // derived changed-column receipt; never approval input
 }
 
 func closureSatisfied(f checkFinding) bool {
@@ -177,13 +179,16 @@ func (sel runSelection) protectedAcceptance(verify, evidence, proposal string, p
 		return protectedPlan{}, "protected table: Verification-Table must be literal live text, without code spans"
 	}
 	marker := markers[0].text
-	if strings.HasPrefix(marker, adoptMarker) {
+	if strings.HasPrefix(marker, adoptMarker) || strings.HasPrefix(marker, controlsMarker) {
 		if len(paths) != 1 || strings.Contains(evidence, "Acceptance-Transition:") || proposal == "" && !protectedSelectsRun(fullEvidence) {
 			return protectedPlan{}, "protected table: adoption requires a single applicable run"
 		}
+		if strings.HasPrefix(marker, controlsMarker) {
+			return controlsPlan(paths[0], verify, fullEvidence, evidence, marker, proposal == "")
+		}
 		return adoptionPlan(paths[0], verify, fullEvidence, evidence, marker, proposal == "")
 	}
-	if coordinator && (strings.Contains(verify, adoptControl) || strings.Contains(fullEvidence, adoptMarker)) {
+	if coordinator && (strings.Contains(verify, adoptControl) || strings.Contains(fullEvidence, adoptMarker) || strings.Contains(fullEvidence, controlsMarker)) {
 		return protectedPlan{}, "protected table: cannot substitute ordinary provenance for coordinator adoption"
 	}
 	fields := strings.Fields(marker)
@@ -347,7 +352,7 @@ func (sel runSelection) protectedAcceptance(verify, evidence, proposal string, p
 		}
 		added = append(added, checkFinding{row.ID, stateAuthorAdded, "supplemental row; no acceptance credit (immutable original table preserved)"})
 	}
-	return protectedPlan{Verify: baseline, Evidence: evidence, Added: added, Original: accepted, Revisions: revisions, Changes: changes}, ""
+	return protectedPlan{Delivery: delivery, DeliveryParent: parents[0], Verify: baseline, Evidence: evidence, Added: added, Original: accepted, Revisions: revisions, Changes: changes}, ""
 }
 
 // acceptanceRecordKind classifies a verifyrun --acceptance-record descriptor.
@@ -399,6 +404,11 @@ func acceptanceRecordKind(descriptor string) (transition bool, why string) {
 		}
 	}
 	switch {
+	case strings.HasPrefix(lines[0], controlsMarker):
+		if _, err := parseControls(descriptor); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
 	case strings.HasPrefix(lines[0], "Verification-Table: adoption-"):
 		if _, err := parseAdoption(descriptor); err != nil {
 			return false, err.Error()

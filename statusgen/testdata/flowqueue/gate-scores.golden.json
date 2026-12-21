@@ -150,5 +150,31 @@
     "queueRisk": true,
     "queueIrreversible": true,
     "queueValid": true
+  },
+  {
+    "brief": "flowq/11",
+    "status": "implemented",
+    "queueVersion": 1,
+    "queueClass": "dispatch-for-evidence",
+    "queueBucket": "desk-actionable",
+    "queueOwner": "verify-desk",
+    "queueNextAct": "gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/flowq/brief-11-human-gate-unwitnessed.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row)",
+    "queueGate": "human",
+    "queueRisk": false,
+    "queueIrreversible": false,
+    "queueValid": true
+  },
+  {
+    "brief": "flowq/12",
+    "status": "implemented",
+    "queueVersion": 1,
+    "queueClass": "dispatch-for-evidence",
+    "queueBucket": "desk-actionable",
+    "queueOwner": "verify-desk",
+    "queueNextAct": "gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/flowq/brief-12-irreversible-no-base.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row)",
+    "queueGate": "model",
+    "queueRisk": true,
+    "queueIrreversible": true,
+    "queueValid": true
   }
 ]
