@@ -2,13 +2,11 @@ package issueflow
 
 import (
 	"archive/zip"
-	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -37,24 +35,18 @@ func repoRoot(t *testing.T) string {
 //     names the caller's own hermetic proxy.
 func goCheck(t *testing.T, dir string, env []string, names []string, args ...string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
 	root := repoRoot(t)
 	base := []string{"GOWORK=off", "GOPROXY=off", "GOSUMDB=off"}
 	if within(root, dir) && !within(filepath.Join(root, "deskcore"), dir) {
 		base = base[:1]
 		args = append([]string{args[0], "-mod=readonly"}, args[1:]...)
 	}
-	cmd := exec.CommandContext(ctx, "go", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), base...)
-	cmd.Env = append(cmd.Env, env...)
-	raw, err := cmd.CombinedOutput()
+	raw, err := runChild(t, childBudget(t, 90*time.Second), dir, append(base, env...), args...)
 	if err != nil {
 		t.Fatalf("consumer %s: %v\n%s", filepath.Base(dir), err, raw)
 	}
 	for _, name := range names {
-		if !strings.Contains(string(raw), "--- PASS: "+name+" ") {
+		if !strings.Contains(raw, "--- PASS: "+name+" ") {
 			t.Fatalf("missing production PASS %s\n%s", name, raw)
 		}
 	}
@@ -211,14 +203,8 @@ func main() { if p.Select(p.Scanner,p.CandidateForLabels(p.Candidate{},[]string{
 	if err = os.WriteFile(filepath.Join(consumer, "main.go"), []byte("package main\nimport p \""+module+"/issueflow\"\nfunc main(){p.AcceptRepair()}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "build", ".")
-	cmd.Dir = consumer
-	cmd.Env = append(os.Environ(), env...)
-	cmd.Env = append(cmd.Env, "GOWORK=off")
-	raw, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(raw), "undefined: p.AcceptRepair") {
+	raw, err := runChild(t, childBudget(t, 30*time.Second), consumer, append(env, "GOWORK=off"), "build", ".")
+	if err == nil || !strings.Contains(raw, "undefined: p.AcceptRepair") {
 		t.Fatalf("unsupported API did not fail: %v %s", err, raw)
 	}
 }

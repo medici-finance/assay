@@ -275,6 +275,12 @@ func adoptPreserved(old, next string) bool {
 }
 
 func adoptHistory(root, verify, full string, a adoptRecord) (adoptDefinition, error) {
+	return replayAdoptHistory(root, verify, full, a, nil)
+}
+
+// The optional v2 check can only reject a revision. All v1 requirements
+// remain in force, including replay of transient edits and deletions.
+func replayAdoptHistory(root, verify, full string, a adoptRecord, check func(string, string) error) (adoptDefinition, error) {
 	var d adoptDefinition
 	original, err := coordinatorHistory(root)
 	if err != nil {
@@ -307,11 +313,21 @@ func adoptHistory(root, verify, full string, a adoptRecord) (adoptDefinition, er
 		return d, fmt.Errorf("delivery unavailable")
 	}
 	_, prior := briefSectionsOf(raw)
+	if check != nil {
+		if err := check(adoptDelivery, raw); err != nil {
+			return d, err
+		}
+	}
 	pinned, recorded, controlled := false, false, false
 	for _, rev := range log {
 		raw, large, err := r.repo.FileAtBounded(rev, adoptPath, 1<<20)
 		if err != nil || large {
 			return d, fmt.Errorf("missing brief at %s", rev)
+		}
+		if check != nil {
+			if err := check(rev, raw); err != nil {
+				return d, err
+			}
 		}
 		v, e := briefSectionsOf(raw)
 		if !adoptPreserved(prior, e) {
@@ -634,6 +650,10 @@ func adoptionFile(path string) bool {
 	_, line, _, why := readAcceptanceRecord(path)
 	if why != "" {
 		return false
+	}
+	if strings.HasPrefix(line, controlsMarker) {
+		_, err := parseControls(line)
+		return err == nil
 	}
 	_, err := parseAdoption(line)
 	return err == nil
