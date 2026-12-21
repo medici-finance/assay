@@ -1,0 +1,51 @@
+{
+  "digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f",
+  "runner_profile": "profile-a",
+  "roles": [
+    "worker"
+  ],
+  "harness": {
+    "implementation": "harness-x",
+    "version": "1.4.2",
+    "bundle_digest": "sha256:3cd17d61b1bfdf34520c6642fe9695541212f89032f8b45b7cb09c0e12778010",
+    "bundle_provenance": "attestations/harness-x-1.4.2-refinement-base"
+  },
+  "model": {
+    "profile": "model-profile-a",
+    "model": "model-a"
+  },
+  "backend": {
+    "profile": "backend-local",
+    "platform": "linux-arm64"
+  },
+  "preservation": {
+    "resume": {
+      "files": "supported",
+      "conversation": "unsupported",
+      "process_memory": "unsupported",
+      "descendants": "unknown",
+      "pending_interactions": "unknown"
+    },
+    "restart": {
+      "files": "supported",
+      "conversation": "unknown",
+      "process_memory": "unknown",
+      "descendants": "unknown",
+      "pending_interactions": "unknown"
+    }
+  },
+  "cancellation": "supported",
+  "budget_scopes": [
+    "launch",
+    "request"
+  ],
+  "telemetry": "complete",
+  "qualification": {
+    "evidence": [
+      "qualification/harness-x-1.4.2"
+    ],
+    "limits": [
+      "linux-arm64 only"
+    ]
+  }
+}

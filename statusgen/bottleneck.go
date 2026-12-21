@@ -8,7 +8,7 @@ package main
 // a gate.
 //
 // Output: a dated markdown file under docs/reports/factory-floor/<date>.md
-// (append-only history) AND a one-screen summary to stdout. Shift detection reads
+// (append-only history; --bottleneck-out moves it elsewhere) AND a one-screen summary to stdout. Shift detection reads
 // the newest prior dated file; if none exists, it reports "first report — no prior to compare."
 //
 // Honest-limitation discipline: WIP x dwell is a heuristic locator,
@@ -423,10 +423,19 @@ func buildBottleneckJSON(rep BottleneckReport, shiftedFrom string) bottleneckJSO
 	}
 }
 
-// writeBottleneckReport writes the report to docs/reports/factory-floor/<date>.md.
-// Creates the directory if it doesn't exist.
-func writeBottleneckReport(root string, rep BottleneckReport, shiftedFrom string) error {
-	dir := filepath.Join(root, "docs", "reports", "factory-floor")
+// bottleneckReportDir is the one place the dated report's directory is chosen:
+// outDir when set (--bottleneck-out), else <root>/docs/reports/factory-floor.
+func bottleneckReportDir(root, outDir string) string {
+	if outDir != "" {
+		return outDir
+	}
+	return filepath.Join(root, "docs", "reports", "factory-floor")
+}
+
+// writeBottleneckReport writes the report to <dir>/<date>.md, where dir is
+// bottleneckReportDir(root, outDir). Creates the directory if it doesn't exist.
+func writeBottleneckReport(root, outDir string, rep BottleneckReport, shiftedFrom string) error {
+	dir := bottleneckReportDir(root, outDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -439,6 +448,14 @@ func writeBottleneckReport(root string, rep BottleneckReport, shiftedFrom string
 // summary. Self-contained diagnostic sub-command — never reads or writes
 // STATUS.md (same discipline as --dora / --trend).
 func runBottleneck(root string, asJSON bool) int {
+	return runBottleneckTo(root, "", asJSON)
+}
+
+// runBottleneckTo is runBottleneck with the dated report written under outDir
+// (--bottleneck-out) instead of the root. An empty outDir is the default
+// location, byte-identical to runBottleneck. Only the write moves: shift
+// detection still reads the root's prior reports, a read a read-only tree serves.
+func runBottleneckTo(root, outDir string, asJSON bool) int {
 	streams, _, err := loadStreams(root)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "statusgen: bottleneck:", err)
@@ -468,7 +485,7 @@ func runBottleneck(root string, asJSON bool) int {
 	}
 
 	// Write the dated report file (append-only history).
-	if err := writeBottleneckReport(root, rep, shiftedFrom); err != nil {
+	if err := writeBottleneckReport(root, outDir, rep, shiftedFrom); err != nil {
 		fmt.Fprintln(os.Stderr, "statusgen: bottleneck:", err)
 		return 1
 	}
