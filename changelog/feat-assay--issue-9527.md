@@ -1,0 +1,1 @@
+- Proposed rules for distinguishing a failed verification assertion from a missing runner, test or delivery range. The current acceptance rules remain in force pending approval.
