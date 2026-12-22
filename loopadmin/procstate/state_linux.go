@@ -70,8 +70,9 @@ func showsEveryProcess(mountinfo string) bool {
 	found := false
 	for line := range strings.Lines(mountinfo) {
 		// id parent dev root mountpoint options [tags...] - fstype source superoptions
-		mount, fs, ok := strings.Cut(line, " - ")
-		at, kind := strings.Fields(mount), strings.Fields(fs)
+		// One space separates fields; a source can be empty or hold other white space.
+		mount, fs, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " - ")
+		at, kind := strings.Split(mount, " "), strings.Split(fs, " ")
 		if !ok || len(at) < 6 || len(kind) < 3 {
 			return false
 		}

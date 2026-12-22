@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -76,12 +77,54 @@ func zeroLiteral(e ast.Expr) bool {
 }
 
 // procRecord matches a string naming the /proc record of a process's state or
-// command, whole or as the last element of a built path.
-var procRecord = regexp.MustCompile(`^"((.*/)?(stat|comm)|/proc/.*/status)"$`)
+// command, whole or as the last element of a built path. A bare "status" is too
+// common a word to count; namesProcRecord asks for /proc beside it.
+var procRecord = regexp.MustCompile(`^((.*/)?(stat|comm)|/proc/.*/status)$`)
 
+// namesProcRecord reports whether n names a /proc stat, status or comm record,
+// or asks os.Stat or os.Lstat about a /proc path. It reads one expression at a
+// time: a status path put together over several statements is not seen.
 func namesProcRecord(n ast.Node) bool {
-	lit, ok := n.(*ast.BasicLit)
-	return ok && procRecord.MatchString(lit.Value)
+	switch n := n.(type) {
+	case *ast.BasicLit:
+		return procRecord.MatchString(stringValue(n))
+	case *ast.CallExpr, *ast.BinaryExpr:
+		var proc, status bool
+		ast.Inspect(n, func(part ast.Node) bool {
+			if lit, ok := part.(*ast.BasicLit); ok {
+				v := stringValue(lit)
+				proc = proc || v == "/proc" || strings.HasPrefix(v, "/proc/")
+				status = status || v == "status" || strings.HasSuffix(v, "/status")
+			}
+			_, body := part.(*ast.FuncLit)
+			return !body
+		})
+		return proc && (status || asksExistence(n))
+	}
+	return false
+}
+
+// asksExistence matches a call of os.Stat or os.Lstat.
+func asksExistence(n ast.Node) bool {
+	call, ok := n.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, _ := sel.X.(*ast.Ident)
+	return pkg != nil && pkg.Name == "os" && (sel.Sel.Name == "Stat" || sel.Sel.Name == "Lstat")
+}
+
+// stringValue is the value of a string literal in either quoting, else "".
+func stringValue(lit *ast.BasicLit) string {
+	if lit.Kind != token.STRING {
+		return ""
+	}
+	v, _ := strconv.Unquote(lit.Value)
+	return v
 }
 
 // signalZeroSites lists file:function for every signal-0 probe and every /proc
@@ -157,7 +200,7 @@ func TestSignalZeroProbes(t *testing.T) {
 
 	// Positive control: every spelling planted in a scratch tree is reported.
 	root := t.TempDir()
-	src := `package p
+	src := strings.ReplaceAll(`package p
 func group(id int)  { _ = syscall.Kill(-id, 0) }
 func pid(id int)    { _ = unix.Kill(id, syscall.Signal(0)) }
 func handle()       { _ = p.Signal(syscall.Signal(0)) }
@@ -165,13 +208,21 @@ func shell(s string) { _ = exec.Command("kill", "-0", s).Run() }
 func record(s string) { _, _ = os.ReadFile("/proc/" + s + "/stat") }
 func joined(s string) { _, _ = os.ReadFile(filepath.Join("/proc", s, "comm")) }
 func format(id int) { _, _ = os.ReadFile(fmt.Sprintf("/proc/%d/status", id)) }
+func added(s string) { _, _ = os.ReadFile("/proc/" + s + "/status") }
+func parts(s string) { _, _ = os.ReadFile(filepath.Join("/proc", s, "status")) }
+func mixed(s string) { _, _ = os.ReadFile(filepath.Join("/proc", s) + "/status") }
+func assigned(s string) { path := "/proc/" + s + "/status"; _, _ = os.ReadFile(path) }
+func raw(s string) { _, _ = os.ReadFile('/proc/' + s + '/stat') }
+func exists(s string) { _, _ = os.Stat("/proc/" + s) }
+func subcommand(s string) { run("status", s) }
+func other(s string) { _, _ = os.ReadFile("/proc/" + s + "/environ") }
 func stop(id int)   { _ = syscall.Kill(id, syscall.SIGTERM) }
-`
+`, "'", "`")
 	if err := os.WriteFile(filepath.Join(root, "p.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := signalZeroSites(map[string]string{"plant": root})
-	want := "plant/p.go:format plant/p.go:group plant/p.go:handle plant/p.go:joined plant/p.go:pid plant/p.go:record plant/p.go:shell"
+	want := "plant/p.go:added plant/p.go:assigned plant/p.go:exists plant/p.go:format plant/p.go:group plant/p.go:handle plant/p.go:joined plant/p.go:mixed plant/p.go:parts plant/p.go:pid plant/p.go:raw plant/p.go:record plant/p.go:shell"
 	if err != nil || strings.Join(got, " ") != want {
 		t.Fatalf("positive control: got %v (%v), want %s", got, err, want)
 	}
