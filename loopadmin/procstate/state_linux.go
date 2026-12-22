@@ -13,7 +13,12 @@ import (
 // zombiesOnly reads /proc twice: one listing can miss a member forked after it
 // was taken by a parent that then exited before its own record was read.
 func zombiesOnly(pgid int) bool {
-	return scan("/proc", pgid) && scan("/proc", pgid)
+	for range 2 {
+		if !scan("/proc", pgid) {
+			return false
+		}
+	}
+	return true
 }
 
 // scan reports whether proc shows at least one member of group pgid and every
