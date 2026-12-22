@@ -153,7 +153,7 @@ func TestMilestoneReportContract(t *testing.T) {
 		if _, ok := seen["assay:assay:stream-z:m-02@1"]; ok || len(seen) != 6 || len(g.Lines) != len(r.Edges) {
 			t.Errorf("graph boxes = %v with %d lines", seen, len(g.Lines))
 		}
-		if !(seen["assay:assay:build:b-14"] < seen["assay:assay:build:b-12"] && seen["assay:assay:build:b-12"] < seen[r.Selected]) {
+		if seen["assay:assay:build:b-14"] >= seen["assay:assay:build:b-12"] || seen["assay:assay:build:b-12"] >= seen[r.Selected] {
 			t.Errorf("prerequisites are not left of what needs them: %v", seen)
 		}
 		mrpHas(t, mrpOK(t, "milestones", "--html", p), "docs/evidence/", "assay:assay:stream-z:m-02@1</code> requirement satisfied [parked; this report does not activate it]")

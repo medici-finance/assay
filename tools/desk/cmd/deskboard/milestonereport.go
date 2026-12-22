@@ -215,7 +215,7 @@ func parkedMark(parked bool) string {
 
 func renderMilestoneReport(w io.Writer, o milestoneReportOut) {
 	r := o.Report
-	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
+	p := func(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
 	p("MILESTONE REPORT %s", inert(r.Selected, 120))
 	if r.Milestone != nil {
 		p("  %s", inert(r.Milestone.Title, 160))

@@ -405,7 +405,7 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 	// for tables — so neither mode can read as a clean board it did not verify.
 	wantTable := table
 	if o.html && rep.html == nil {
-		fmt.Fprintln(stderr, "deskboard milestones: --html needs one milestone-report/v1 document, not a stream view")
+		_, _ = fmt.Fprintln(stderr, "deskboard milestones: --html needs one milestone-report/v1 document, not a stream view")
 		return deskkit.ExitRefused
 	}
 	if sub == "stalled" {
@@ -437,7 +437,7 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 		printBanners(stderr, hdr)
 		if err := rep.html(out); err != nil {
 			logRun(sub, deskkit.ResultUnverifiable, "html: "+err.Error())
-			fmt.Fprintln(stderr, "deskboard: page write failed:", err)
+			_, _ = fmt.Fprintln(stderr, "deskboard: page write failed:", err)
 			return deskkit.ExitUnverifiable
 		}
 	} else if wantTable {

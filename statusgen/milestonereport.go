@@ -524,7 +524,7 @@ func selectMilestone(want string, owner *workref.Context, reg workref.Registry, 
 	if err != nil {
 		return "", nil, fmt.Errorf("milestone %q: %w", want, err)
 	}
-	key := res.Identity.String()
+	key := res.String()
 	if res.Cell != owner.Cell || res.Repo != owner.Repo {
 		return "", nil, fmt.Errorf("milestone %s is owned by another root; run the report there", key)
 	}
