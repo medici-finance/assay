@@ -104,7 +104,7 @@ _gate:model briefs at `verified` that the model auto-flip has not moved to `done
 | [statusgen/22](docs/streams/statusgen/README.md) | Product target records and compatible requirement parsing | 36d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/23](docs/streams/statusgen/README.md) | Product target binding and context drift assessment | 36d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/24](docs/streams/statusgen/README.md) | Portfolio allocation and capacity accounting | 36d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [statusgen/26](docs/streams/statusgen/README.md) | Extend statusgen phase measurements through the shared performance recorder | — | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [statusgen/26](docs/streams/statusgen/README.md) | Extend statusgen phase measurements through the shared performance recorder | <1h | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [windows-port/00](docs/streams/windows-port/README.md) | Build-tag split for the unix-only syscall sites in statusgen and desk-tools | 36d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 
 ## Parked
@@ -140,7 +140,7 @@ _Held by per-stream caps: 15 brief(s) across 3 stream(s) — top: desktools-v2. 
 | build-less-brittle | 15 — Witness inputs are recorded, not parsed [exec:strong] | 0 | 3300 |
 | build-less-brittle | 13 — Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle [exec:strong] | 6 | 3080 |
 | derived-board | 07 — this repo's rollout — brief-v2 migration, scheduled reconcile, historical backfill as a drift-report PR; --backfill kept for the reconcile verb | 4 | 2300 |
-| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-98f39e756aa291800bf99187] | 2 | 2300 |
+| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-df5c123954c3af2b9b96347b] | 2 | 2300 |
 | desk-tools | 69 — Shared release-attestation verifier for upgrade-assay's fetched checksums [exec:strong] | 1 | 2000 |
 | desk-tools | 70 — deskboot binary-pin warning tells an install ahead of the pin from one behind | 1 | 2000 |
 | desktools-v2 | 25 — Migrate deskapps to Cobra and Viper [exec:strong] | 3 | 1800 |
@@ -159,7 +159,7 @@ _A consumer whose producer declares a `handoffs:` entry for it starts from a con
 
 | Consumer | Producer | Receipt or hold | Owner | Next act |
 |---|---|---|---|---|
-| desk-containers/36 | desk-containers/35 | receipt `cr1-98f39e756aa291800bf99187` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
+| desk-containers/36 | desk-containers/35 | receipt `cr1-df5c123954c3af2b9b96347b` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
 | forge-neutral/44 | forge-neutral/42 | could-not-check (`delivery-unreadable`) | — | fix the named reason, then re-derive |
 
 ## Delivered, record owed (12)
@@ -422,10 +422,10 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desktools-v2 | 14 [exec:strong] | verified | 1300 | 0 | 36d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ 91f04b81ba06 (claude-opus-5-5) | — |
 | quality | 19 [exec:strong] | verified | 1300 | 0 | 36d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 3add8a9ae315 (claude-opus-5-5) | — |
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 36d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f758 (claude-opus-5-5) | — |
-| statusgen | 26 [exec:strong] | verified | 1300 | 0 | — | CI auto-flip | none; stuck after one main run → file | 2026-12-19 assay-verifier-app[bot] @ 1fa6514602d1 (forge-identity) | — |
 | agent-execution | 06 [exec:strong] | implemented | 1020 | 0 | 2d | verify runner | none | — | — |
 | desk-tools | 28 [exec:strong] | verified | 1020 | 0 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
 | desk-tools | 68 [exec:strong] | verified | 1020 | 0 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
+| statusgen | 26 [exec:strong] | verified | 1000 | 0 | <1h | CI auto-flip | none; stuck after one main run → file | 2026-12-19 assay-verifier-app[bot] @ 1fa6514602d1 (forge-identity) | — |
 
 ### Desk-actionable (34)
 
@@ -448,7 +448,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 17 [exec:strong] | implemented | 2300 | 0 | 36d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 14 [exec:strong] | implemented | 2300 | 2 | 36d | verify-desk | triage, then re-bucket | — | — |
 | windows-port | 08 [exec:strong] | implemented | 2300 | 2 | 36d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/windows-port/brief-08-go-native-gitlab-fleet-provisioning.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
-| intake-class-routing | 02 [exec:strong] | implemented | 2260 | 0 | 26d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/intake-class-routing/brief-02-the-scan-publishes-recorded-handoffs-and-land-stops-a-judged-exit-without-one.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
+| intake-class-routing | 02 [exec:strong] | implemented | 2260 | 0 | 27d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/intake-class-routing/brief-02-the-scan-publishes-recorded-handoffs-and-land-stops-a-judged-exit-without-one.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | verifyrun-services | 02 [exec:strong] | implemented | 2150 | 2 | 15d | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 03 [exec:strong] | implemented | 1800 | 1 | 36d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/desktools-v2/brief-03-native-read-client.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | desktools-v2 | 10 [exec:strong] | implemented | 1800 | 1 | 36d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/desktools-v2/brief-10-one-outbound-write-check.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11, #12, #13 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
@@ -502,7 +502,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 | verification-handoff | 36d | 01 |
 | windows-port | 36d | 03 |
 | tool-refactoring | 31d | 06 |
-| intake-class-routing | 26d | 02 |
+| intake-class-routing | 27d | 02 |
 | verifyrun-services | 15d | 02 |
 | comms-core | 5d | 02 |
 
