@@ -7,19 +7,26 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
 )
 
 // Defect class: a liveness check that stops at signal 0 reads a zombie (exited,
-// unreaped) as running. Each function below sends signal 0 and says why that is
-// safe there; any other probe asks procstate.GroupEmpty or deskkit.ProcessStart.
+// unreaped) as running, and one that stops at a missing /proc record reads a
+// hidden process as dead. Each function below sends signal 0 or reads such a
+// record and says why that is safe there; any other probe asks
+// procstate.GroupEmpty or deskkit.ProcessStart.
 var signalZeroAllowed = map[string]string{
-	"loopadmin/procstate/group_unix.go:GroupEmpty":             "reads member states after the probe",
-	"tools/desk/cmd/cellctl/status.go:pidAlive":                "asks deskkit.ProcessStart after the probe",
-	"tools/desk/internal/deskkit/lockproc_darwin.go:procAlive": "its caller procInfo reads SZOMB after the probe",
-	"tools/desk/internal/deskkit/lockproc_other.go:procStart":  "no process state is readable on these platforms",
+	"loopadmin/procstate/group_unix.go:GroupEmpty":                "reads member states after the probe",
+	"loopadmin/procstate/state_linux.go:scan":                     "a view that may hide a process proves nothing",
+	"tools/desk/internal/deskkit/lockproc_linux.go:procStartIn":   "readProc decides what a missing record means",
+	"tools/desk/internal/deskkit/lockproc_linux.go:procCommandIn": "readProc decides what a missing record means",
+	"tools/desk/cmd/cellctl/status.go:pidAlive":                   "asks deskkit.ProcessStart after the probe",
+	"tools/desk/internal/deskkit/lockproc_darwin.go:procAlive":    "its caller procInfo reads SZOMB after the probe",
+	"tools/desk/internal/deskkit/lockproc_linux.go:readProc":      "asked only when /proc has no record; an answer is could-not-check, never running",
+	"tools/desk/internal/deskkit/lockproc_other.go:procStart":     "no process state is readable on these platforms",
 }
 
 // zeroSignal reports whether e spells signal 0.
@@ -68,8 +75,17 @@ func zeroLiteral(e ast.Expr) bool {
 	return ok && lit.Value == "0"
 }
 
-// signalZeroSites lists file:function for every signal-0 probe in the non-test
-// Go files under each root, keyed by the root's repository path.
+// procRecord matches a string naming the /proc record of a process's state or
+// command, whole or as the last element of a built path.
+var procRecord = regexp.MustCompile(`^"((.*/)?(stat|comm)|/proc/.*/status)"$`)
+
+func namesProcRecord(n ast.Node) bool {
+	lit, ok := n.(*ast.BasicLit)
+	return ok && procRecord.MatchString(lit.Value)
+}
+
+// signalZeroSites lists file:function for every signal-0 probe and every /proc
+// record read in the non-test Go files under each root, keyed by the root's repository path.
 func signalZeroSites(roots map[string]string) ([]string, error) {
 	found := map[string]bool{}
 	for prefix, root := range roots {
@@ -100,7 +116,7 @@ func signalZeroSites(roots map[string]string) ([]string, error) {
 					owner = fn.Name.Name
 				}
 				ast.Inspect(decl, func(n ast.Node) bool {
-					if call, ok := n.(*ast.CallExpr); ok && sendsSignalZero(call) {
+					if call, ok := n.(*ast.CallExpr); ok && sendsSignalZero(call) || namesProcRecord(n) {
 						found[prefix+"/"+filepath.ToSlash(rel)+":"+owner] = true
 					}
 					return true
@@ -120,7 +136,7 @@ func signalZeroSites(roots map[string]string) ([]string, error) {
 	return sites, nil
 }
 
-// regression: #9215
+// regression: #9215, #9554
 func TestSignalZeroProbes(t *testing.T) {
 	sites, err := signalZeroSites(map[string]string{"tools/desk": "../..", "loopadmin": "../../../../loopadmin"})
 	if err != nil {
@@ -130,7 +146,7 @@ func TestSignalZeroProbes(t *testing.T) {
 	for _, s := range sites {
 		seen[s] = true
 		if signalZeroAllowed[s] == "" {
-			t.Errorf("R-zombie-liveness: %s probes with signal 0, which a zombie answers (%s)", s, registerHint)
+			t.Errorf("R-zombie-liveness: %s probes with signal 0, which a zombie answers, or reads a /proc record, which can be hidden (%s)", s, registerHint)
 		}
 	}
 	for s := range signalZeroAllowed {
@@ -146,13 +162,16 @@ func group(id int)  { _ = syscall.Kill(-id, 0) }
 func pid(id int)    { _ = unix.Kill(id, syscall.Signal(0)) }
 func handle()       { _ = p.Signal(syscall.Signal(0)) }
 func shell(s string) { _ = exec.Command("kill", "-0", s).Run() }
+func record(s string) { _, _ = os.ReadFile("/proc/" + s + "/stat") }
+func joined(s string) { _, _ = os.ReadFile(filepath.Join("/proc", s, "comm")) }
+func format(id int) { _, _ = os.ReadFile(fmt.Sprintf("/proc/%d/status", id)) }
 func stop(id int)   { _ = syscall.Kill(id, syscall.SIGTERM) }
 `
 	if err := os.WriteFile(filepath.Join(root, "p.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := signalZeroSites(map[string]string{"plant": root})
-	want := "plant/p.go:group plant/p.go:handle plant/p.go:pid plant/p.go:shell"
+	want := "plant/p.go:format plant/p.go:group plant/p.go:handle plant/p.go:joined plant/p.go:pid plant/p.go:record plant/p.go:shell"
 	if err != nil || strings.Join(got, " ") != want {
 		t.Fatalf("positive control: got %v (%v), want %s", got, err, want)
 	}
