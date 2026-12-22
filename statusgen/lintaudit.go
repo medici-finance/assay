@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -38,7 +39,7 @@ type lintAuditConfig struct {
 	root        string
 	logSampler  func(root string) ([]auditSample, error)
 	worktreeFn  func(root, sha string) (dir string, cleanup func(), err error)
-	lintRunner  func(treeDir, executable string) []string
+	lintRunner  func(treeDir, executable string) ([]string, error)
 	testGrepper func(pkgDir, rule string) bool
 }
 
@@ -119,9 +120,15 @@ func lintAuditOutput(cfg lintAuditConfig) (string, error) {
 	firings := map[string]int{}
 	registry := map[string]bool{}
 
+	var notes strings.Builder
+
 	// HEAD seed: register every rule alive on the current tree so a rule that
 	// never fired in the window still appears as a 0-firing row.
-	for _, l := range cfg.lintRunner(cfg.root, exe) {
+	seed, err := cfg.lintRunner(cfg.root, exe)
+	if err != nil {
+		fmt.Fprintf(&notes, "# HEAD seed: could-not-check lint: %v\n", err)
+	}
+	for _, l := range seed {
 		registry[ruleTagFor(l)] = true
 	}
 
@@ -133,19 +140,23 @@ func lintAuditOutput(cfg lintAuditConfig) (string, error) {
 		return "no sampled commits in the 30-day window (git log --since=30.days over docs/streams and statusgen/)\n", nil
 	}
 
-	var notes strings.Builder
 	for _, s := range samples {
 		dir, cleanup, err := cfg.worktreeFn(cfg.root, s.sha)
 		if err != nil {
 			fmt.Fprintf(&notes, "# sample %s (%s): could-not-check worktree: %v\n", s.date, s.sha, err)
 			continue
 		}
-		for _, l := range cfg.lintRunner(dir, exe) {
+		lines, err := cfg.lintRunner(dir, exe)
+		cleanup()
+		if err != nil {
+			fmt.Fprintf(&notes, "# sample %s (%s): could-not-check lint: %v\n", s.date, s.sha, err)
+			continue
+		}
+		for _, l := range lines {
 			tag := ruleTagFor(l)
 			registry[tag] = true
 			firings[tag]++
 		}
-		cleanup()
 	}
 
 	type row struct {
@@ -225,29 +236,28 @@ func productionWorktree(root, sha string) (string, func(), error) {
 	}
 	cmd := exec.Command("git", "-C", root, "worktree", "add", "--detach", "--quiet", dir, sha)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		os.RemoveAll(dir)
-		return "", nil, fmt.Errorf("worktree add %s: %v: %s", sha, err, strings.TrimSpace(string(out)))
+		addErr := fmt.Errorf("worktree add %s: %v: %s", sha, err, strings.TrimSpace(string(out)))
+		return "", nil, errors.Join(addErr, os.RemoveAll(dir))
 	}
 	cleanup := func() {
-		exec.Command("git", "-C", root, "worktree", "remove", "--force", "--quiet", dir).Run()
-		os.RemoveAll(dir)
+		if out, err := exec.Command("git", "-C", root, "worktree", "remove", "--force", dir).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "statusgen: temporary worktree %s was not unregistered: %v: %s\n", dir, err, strings.TrimSpace(string(out)))
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "statusgen: temporary worktree %s was not deleted: %v\n", dir, err)
+		}
 	}
 	return dir, cleanup, nil
 }
 
-// productionLintRunner runs the current binary's --lint against one tree and returns
-// only its PROBLEM/NOTICE lines; the lint exit code is deliberately ignored (the audit
-// tallies firings, and a sample tree may legitimately be red on unrelated checks).
-func productionLintRunner(treeDir, executable string) []string {
+// productionLintRunner runs the current binary's --lint against one tree and
+// returns its PROBLEM/NOTICE lines. A sample tree may legitimately be red; a run
+// that did not complete is an error, so the sample is reported could-not-check
+// rather than tallied as no firings.
+func productionLintRunner(treeDir, executable string) ([]string, error) {
 	cmd := exec.Command(executable, "--root", treeDir, "--lint", "--all") // --all: the audit tallies each rule firing, not the bounded summary
-	out, _ := cmd.CombinedOutput()
-	var lines []string
-	for _, l := range strings.Split(string(out), "\n") {
-		if strings.HasPrefix(l, "PROBLEM:") || strings.HasPrefix(l, "NOTICE:") {
-			lines = append(lines, l)
-		}
-	}
-	return lines
+	problems, notices, err := collectInnerLint(cmd)
+	return append(problems, notices...), err
 }
 
 // productionTestGrepper: does any statusgen _test.go reference the rule tag?

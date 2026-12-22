@@ -151,8 +151,9 @@ Questions the answer must also settle, with the recommended default first:
 - **Scope of the pin.** Only the three anchors. The trusted-login list and the other bot slugs
   stay Actions configuration, and the brief says so rather than implying the roster is pinned.
 
-Default if no answer: none. The brief blocks until answered, because it changes where a trust
-control reads from and a default must not do that. Option 1 is the recommendation.
+Default if no answer: none — blocks until answered.
+It changes where a trust control reads from, and a default must not do that. Option 1 is the
+recommendation.
 
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.

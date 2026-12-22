@@ -716,6 +716,12 @@
       "new": "\tshape, err := checkRecordShape(raw, false)\n\tif false && err != nil {"
     },
     {
+      "name": "a supplied explicit recheck naming no repo or verifier lands and never dispatches (#5112)",
+      "file": "cmd/deskevidence/outcomerecord.go",
+      "old": "\tif err := checkRecheckIdentity(r); err != nil {",
+      "new": "\tif err := checkRecheckIdentity(r); false && err != nil {"
+    },
+    {
       "name": "check passes a supplied wake receipt the landing refuses",
       "file": "cmd/deskevidence/check.go",
       "old": "\t\t\tif err := deskkit.CheckSuppliedReceipt(r); err != nil {",

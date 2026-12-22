@@ -40,7 +40,7 @@ would let differential lint demote a process refusal as pre-existing.
 | Repeated roots | `statusgen --root A --root B --lint` | Same process precondition before root ownership/evaluation; process test |
 | Differential lint | `statusgen --lint --diff-base REF` plus root/budget/changed/scope flags | Same process precondition before self-shell/demotion; process test |
 | `statusgen/difflint.go` | Inner `--root DIR --lint` with optional budget/changed/scope | A refused parent never reaches the runner; child processes enforce the same boundary |
-| `statusgen/lintaudit.go` | Historical `--root DIR --lint`; tallies PROBLEM/NOTICE lines only | Advisory firing audit, not a clean-lint verdict; unchanged |
+| `statusgen/lintaudit.go` | Historical `--root DIR --lint`; tallies PROBLEM/NOTICE lines of completed runs | Advisory firing audit, not a clean-lint verdict; a refused sample is reported could-not-check |
 | `tools/desk/cmd/deskevidence/lintdiff.go` | Before/after `statusgen --root DIR --lint` | Nonzero with zero PROBLEM lines is Unverifiable; new refusal uses this existing route |
 | `tools/desk/cmd/deskpreflight/main.go` | `statusgen-lint` check, `statusgen --root DIR --lint` | Any nonzero result fails the preflight check; unchanged |
 | Installer `plugins/assay/scripts/assay-install.sh` | `statusgen --root COPY --lint` | Requires exit 0 to prove installation; refusal cannot prove installation |

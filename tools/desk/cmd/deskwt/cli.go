@@ -34,6 +34,7 @@ type wtCall struct {
 	objects                   objectsOpts
 	role                      roleFlags
 	stranded                  strandedOpts
+	wirePath, wireRole        string
 }
 
 type addOpts struct {
@@ -150,6 +151,9 @@ func wtBindings() map[string][]cli.Binding {
 		},
 		"role-init":  roleBindings(),
 		"role-clean": roleBindings(),
+		"wire-role": {
+			str("role", "", "desk role whose App identity and transport the worktree gets (loop name or role key)"),
+		},
 		"stranded": {
 			str("repo", "", "report on this repo instead of the current directory"),
 		},
@@ -164,6 +168,14 @@ func roleBindings() []cli.Binding {
 		boolean("no-fetch", "start from the local origin/main as-is instead of fetching it fresh first"),
 	}
 }
+
+const wireRoleLong = `wire-role gives an EXISTING linked worktree the same worktree-scoped config add --role
+writes: the role App's commit identity, an App-only https origin (fetch and push, :443) and the
+role's host-scoped credential helper with the inherited chain reset. Idempotent. Refused, never
+fallen back, when the role has no identity, the path is not a linked worktree, or git does not
+resolve exactly the App transport and identity afterwards. For tools that cut a worktree by a
+route other than add --role or role-init and must not leave it on the operator's global helper
+or identity.`
 
 const maintainLong = `maintain prints a read-only JSON plan of the safe index tasks (pack-refs, commit-graph) for
 the repository's common Git directory. --apply runs them at most once per --min-interval
@@ -277,6 +289,8 @@ func newWtCLI(env wtCLI, argv []string) *cobra.Command {
 	}
 	root.AddCommand(verb("role-init [<role>]", "provision (or reuse) a desk role's own locked, wired worktree; prints its path last", roleLong, cobra.MaximumNArgs(1), role))
 	root.AddCommand(verb("role-clean [<role>]", "unlock and remove a desk role's worktree under remove's guards", roleLong, cobra.MaximumNArgs(1), role))
+	root.AddCommand(verb("wire-role <path>", "give an existing linked worktree a role App's identity, transport and helper; fail closed", wireRoleLong, cobra.ExactArgs(1),
+		func(v *cli.Values, a []string) wtCall { return wtCall{wirePath: a[0], wireRole: v.String("role")} }))
 	root.AddCommand(verb("stranded", "report out-of-prefix worktrees with an ownerless lock, and the git commands that clear the clean, pushed ones (read only)", strandedLong, cobra.NoArgs,
 		func(v *cli.Values, _ []string) wtCall {
 			return wtCall{stranded: strandedOpts{repo: v.String("repo")}}
@@ -346,6 +360,8 @@ func execute(c wtCall) error {
 		return runRoleInit(c.role)
 	case "role-clean":
 		return runRoleClean(c.role)
+	case "wire-role":
+		return runWireRole(c.wirePath, c.wireRole)
 	case "stranded":
 		return runStranded(c.stranded)
 	}

@@ -8,7 +8,7 @@
     ".cursor/references/consumer-handoff.md": "97b99deb786cbecac2d998cdbf734c5e64370d2e33060c7a91e18bd834e35fba",
     ".cursor/references/cursor.md": "88014f82b1e51037a6b8558faa335a26374454133db33c517f5471906283ab46",
     ".cursor/references/desk-common.md": "bdb7e839013a5a51a7d0ff70560b3c88855d49f1f57ef98d9ebd01c9f4498f59",
-    ".cursor/references/desk-shell.md": "7970e57cde6a94ecff2ba655bd6e17ff2bd9fd7469f8a3e8ebbcdb3aaea4c2dc",
+    ".cursor/references/desk-shell.md": "9c5c44f10909a599a970c19e5ebf13ca432c9d2a0e923193dd9d82c42393a468",
     ".cursor/references/handoff-note.md": "db49ec02dced63b33a8a891ae6e9e8465f7bad4c134d93d260ac77fbba987136",
     ".cursor/references/implementation-pickup.md": "8c546416be12ba00bd24b0bc6bac074e1e4e1c8d37afb9a408f4e4703611caad",
     ".cursor/references/intake-class-pass.md": "37bf415a5004ae75cc569d60654e8e35e6a43ce1d890bd8303913b7c672a8475",
@@ -51,7 +51,7 @@
     ".cursor/skills/trace-path-to-live/references/progress.md": "3802a1f2750f6c2141c818c640078ff921c04c0b441adb2ed364836739cf16a4",
     ".cursor/skills/trace-path-to-live/references/report.md": "b7df61b93c53d83c067f6b9efe8f4a0b3e94db7f143dad749ae54ea4eee8c69c",
     ".cursor/skills/upgrade-assay/SKILL.md": "8db8b91be4168d78ef7418d54a8465baa71233b5d56b42193208b00850172d6c",
-    ".cursor/skills/verify-desk/SKILL.md": "5b9ad1acb9cbb3e5110062c519a6f0e550eca1760499dd82af2dd4f65ecc2e66",
+    ".cursor/skills/verify-desk/SKILL.md": "a365f27ba502e9b47d46aa285b52a4af9690c38acf94c06ea9f5566ce70572fd",
     ".cursor/skills/worker-desk/SKILL.md": "0cc5f6bef9c7734ca73adc207d4b5a7c92cb52b4df826cd6eed86f51b1b27475",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
