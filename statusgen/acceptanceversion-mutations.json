@@ -1,0 +1,47 @@
+{
+  "test": "go test . -run '^Test(MigratedRebaseline|MigratedTransition|UnmigratedTransition|UnmigratedRebaseline|MigratedVersionReads)$' -count=1 -timeout 240s",
+  "control": {
+    "name": "no migration counts as version 1",
+    "file": "acceptanceversion.go",
+    "old": "\t\tif migrated[rev] {",
+    "new": "\t\tif false && migrated[rev] {"
+  },
+  "mutations": [
+    {
+      "name": "migration may change Verify",
+      "file": "acceptanceversion.go",
+      "old": "e != nil || now != table {",
+      "new": "e != nil || (false && now != table) {"
+    },
+    {
+      "name": "Verify compared without surrounding space",
+      "file": "acceptanceversion.go",
+      "old": "now != table {",
+      "new": "strings.TrimSpace(now) != strings.TrimSpace(table) {"
+    },
+    {
+      "name": "migration may land at any version",
+      "file": "acceptanceversion.go",
+      "old": "\t\t\tif v != 1 {",
+      "new": "\t\t\tif false && v != 1 {"
+    },
+    {
+      "name": "a brief that never gained a version counts",
+      "file": "acceptanceversion.go",
+      "old": "\t\trun[rev] = true\n\t}\n\treturn none",
+      "new": "\t\trun[rev] = true\n\t}\n\treturn run"
+    },
+    {
+      "name": "explicit version reinterpreted",
+      "file": "acceptanceversion.go",
+      "old": "if e != nil || declared || v > 0 {\n\t\t\treturn v, e\n\t\t}",
+      "new": "if e != nil || v > 0 {\n\t\t\treturn v, e\n\t\t}\n\t\tif declared {\n\t\t\treturn 1, nil\n\t\t}"
+    },
+    {
+      "name": "migration check starts at the re-baselining commit",
+      "file": "protectedclosure.go",
+      "old": "accepted, chainFrom = owed, owed, mark.commit, mark.commit",
+      "new": "accepted, chainFrom = owed, owed, mark.commit, mark.commit\n\t\tversionAt = acceptanceVersions(paths[0], mark.commit, read)"
+    }
+  ]
+}

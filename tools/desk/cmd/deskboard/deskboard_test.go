@@ -1318,7 +1318,7 @@ func TestSecurityReviewRequired_216(t *testing.T) {
 }
 
 // TestNoOpApprovalSuspect_37 reproduces the LIVE EVIDENCE from #37 end-to-end
-// through `deskboard actions`: decks#17 / decks#11 (2026-07-14) both flipped to APPROVED at
+// through `deskboard actions`: two pull requests both flipped to APPROVED at
 // an UNCHANGED head, no intervening commit, while a blocking CHANGES_REQUESTED stood. Before
 // this fix the board read "latest bot review state at head" and would have reported both as
 // FLIP-eligible (draft) / MERGE-NOW (non-draft) — this is the exact gap the live-evidence

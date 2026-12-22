@@ -106,7 +106,9 @@ references and preserving legacy aliases and reader compatibility. Full record I
 cell/repo; colon elisions use context. Capture supported scope, acceptance criteria/evidence and
 authority, versioned prerequisite capabilities and open decisions. Preserve existing promises; do
 not infer milestone order from wave numbers or decompose the execution work here. Carry these
-records into the brief-authoring handoff. While readers lack support, capture proposals in the
+records into the brief-authoring handoff. Once the support check passes, include the output of
+`statusgen milestone-report` for each affected version, with its unknowns, so the brief author
+starts from the recorded graph. While readers lack support, capture proposals in the
 scoping document rather than operational milestone YAML. When a useful outcome includes simulated
 or temporarily absent dependencies, apply the shared procedure's **Outcomes delivered with
 simulated dependencies** section. Capture real/substitute boundaries, evidence limits and

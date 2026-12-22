@@ -23,7 +23,7 @@
 #
 # One reference for both stages: git is built against the libraries of the very
 # image it ships in, so the two stages cannot be bumped apart.
-ARG RUNNER_BASE=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
+ARG RUNNER_BASE=golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e
 
 # ---- git, built from the fleet's pinned upstream release -----------------
 # Its own stage, so the -dev packages never reach the final image. The tarball
@@ -64,6 +64,51 @@ RUN set -eux; \
     make $opts DESTDIR=/out install; \
     /out/usr/bin/git version
 
+# ---- node and npm, from the fleet's pinned upstream release (#9193) --------
+# Rows that run a page's script, and the npm staging step (#7572), need Node 22
+# or later and its npm; bookworm ships Node 18. This stage fetches the SAME
+# pinned release and per-arch sha256 as containers/base/Dockerfile (one Node for
+# the fleet, not a second pin that can drift) and compares the archive with the
+# pin before it is unpacked; a mismatch, an unpinned platform or another version
+# fails the build. Each sha256 is the upstream SHASUMS256.txt entry, verified
+# with gpgv against the Node.js release keys when it was pinned (the bump
+# procedure is in containers/README.md). Only the node binary and the npm
+# package leave this stage: no corepack, no npx, no headers, no globally
+# installed package, and xz-utils stays here. To bump, change both Dockerfiles
+# and tools/desk/internal/deskkit/basepins_test.go in one change;
+# tools/desk/internal/deskkit/verifyrunner_node_test.go holds the three in step.
+# The checksum ARGs are spelled <TOOL>_<ARCH>_SHA256 here, like
+# GIT_TARBALL_SHA256 above; containers/base spells the same values
+# NODE_SHA256_<ARCH>.
+FROM ${RUNNER_BASE} AS nodefetch
+ARG TARGETARCH
+ARG NODE_VERSION=22.11.0
+ARG NODE_AMD64_SHA256=83bf07dd343002a26211cf1fcd46a9d9534219aad42ee02847816940bf610a72
+ARG NODE_ARM64_SHA256=6031d04b98f59ff0f7cb98566f65b115ecd893d3b7870821171708cdbaf7ae6e
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends xz-utils; \
+    rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "${TARGETARCH:-}" in \
+      amd64) node_arch=x64 node_sha="${NODE_AMD64_SHA256}" ;; \
+      arm64) node_arch=arm64 node_sha="${NODE_ARM64_SHA256}" ;; \
+      *) echo "verify-runner: no pinned node checksum for '${TARGETARCH:-}'" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /tmp/node.txz \
+      "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_arch}.tar.xz"; \
+    echo "${node_sha}  /tmp/node.txz" | sha256sum -c -; \
+    mkdir /tmp/node; \
+    tar -C /tmp/node --no-same-owner --strip-components=1 -xJf /tmp/node.txz; \
+    install -d -m 0755 /out/bin /out/lib/nodejs; \
+    install -m 0755 /tmp/node/bin/node /out/bin/node; \
+    cp -R /tmp/node/lib/node_modules/npm /out/lib/nodejs/npm; \
+    printf '#!/bin/sh\nexec /usr/local/bin/node /usr/local/lib/nodejs/npm/bin/npm-cli.js "$@"\n' > /out/bin/npm; \
+    chmod 0755 /out/bin/npm; \
+    chmod -R go-w /out; \
+    test "$(/out/bin/node --version)" = "v${NODE_VERSION}"
+
 # ---- The runner ------------------------------------------------------------
 FROM ${RUNNER_BASE}
 # Dependency admission and update policy: issue #3469. Install only at build time.
@@ -81,10 +126,12 @@ FROM ${RUNNER_BASE}
 # that ends many Verify rows; its risk summary is issue #8867, and it pulls in no
 # package the base does not already ship. check.py proves each one runs.
 #
-# node and pdftotext, for rows that run a page's script or read a rendered PDF's
-# text: Debian nodejs and poppler-utils, exact pins, plus exactly the 35 bookworm
-# packages they pull in on amd64 and arm64 (8 for nodejs, 27 for poppler-utils),
-# each pinned below the two direct pins. Their risk summary is issue #9054.
+# pdftotext, for rows that read a rendered PDF's text: Debian poppler-utils, an
+# exact pin, plus exactly the 27 bookworm packages it pulls in on amd64 and
+# arm64, each pinned below the direct pin. Its risk summary is issue #9054.
+# node is no longer a Debian package here: bookworm's nodejs is Node 18, below
+# the Node 22 floor the npm staging step needs, so node and npm come from the
+# `nodefetch` stage instead (#9193).
 #
 # PostgreSQL 15 server binaries (initdb, postgres, pg_ctl under
 # /usr/lib/postgresql/15/bin, not on PATH) for the witness probe and the in-namespace
@@ -109,16 +156,7 @@ RUN apt-get update \
       shellcheck=0.9.0-1 \
       tmux=3.3a-3 \
       ripgrep=13.0.0-4+b2 \
-      nodejs=18.20.4+dfsg-1~deb12u3 \
       poppler-utils=22.12.0-2+deb12u3 \
-      libnode108=18.20.4+dfsg-1~deb12u3 \
-      libuv1=1.44.2-1+deb12u1 \
-      libc-ares2=1.18.1-3 \
-      node-acorn=8.8.1+ds+~cs25.17.7-2 \
-      node-busboy=1.6.0+~cs2.6.0-2 \
-      node-cjs-module-lexer=1.2.2+dfsg-5 \
-      node-undici=5.15.0+dfsg1+~cs20.10.9.3-1+deb12u4 \
-      node-xtend=4.0.2-3 \
       libpoppler126=22.12.0-2+deb12u3 \
       libcairo2=1.16.0-7 \
       libpixman-1-0=0.42.2-1 \
@@ -298,6 +336,9 @@ COPY --chmod=0755 .release-images/verify-runner/statusgen-linux-${TARGETARCH} /u
 # checkout's mode bits; the install-mode gate in the last RUN fails the build
 # on any one that does not.
 COPY --from=gitbuild /out/usr/ /usr/
+# node and npm from the nodefetch stage (#9193): the node binary and an npm
+# wrapper under /usr/local/bin, the npm package under /usr/local/lib/nodejs.
+COPY --from=nodefetch --chown=0:0 /out/ /usr/local/
 COPY --chmod=0755 containers/scripts/git-floor-check.sh /usr/local/bin/git-floor-check
 
 # The cluster backend's fixed entrypoints. An admission policy that pins each
@@ -332,7 +373,8 @@ RUN chown -R 0:0 /usr/local/lib/verify-runner && chmod 0755 /usr/local/lib/verif
 # finds first.
 #
 # The install-mode gate: every file and directory the runner installs under
-# /usr/local/bin, /usr/local/lib/verify-runner and /usr/local/share/verify-runner
+# /usr/local/bin, /usr/local/lib/verify-runner, /usr/local/share/verify-runner
+# and /usr/local/lib/nodejs (#9193)
 # is root:root, carries no set-id bit, and is writable by nobody but root (no
 # bit of mode 6022). A consumer that checks an installed image before trusting
 # it refuses a group-writable file, and a COPY with no --chmod keeps the build
@@ -359,10 +401,21 @@ RUN set -eux; \
         exit 1; \
     fi; \
     test ! -e /usr/lib/git-core; \
+    test "$(/usr/local/bin/node --version)" = v22.11.0; \
+    if ldd /usr/local/bin/node | grep 'not found'; then \
+        echo "node is missing a shared library" >&2; \
+        exit 1; \
+    fi; \
+    test "$(HOME=/nonexistent NPM_CONFIG_UPDATE_NOTIFIER=false npm_config_cache=/tmp/npm-version /usr/local/bin/npm --version | grep -Ex '10\.[0-9]+\.[0-9]+')" != ''; \
+    rm -rf /tmp/npm-version; \
+    test ! -e /usr/bin/node; \
+    test ! -e /usr/local/bin/npx; \
+    test ! -e /usr/local/bin/corepack; \
+    test -d /usr/local/lib/nodejs; \
     test -d /usr/local/bin; \
     test -d /usr/local/lib/verify-runner; \
     test -d /usr/local/share/verify-runner; \
-    if find /usr/local/bin /usr/local/lib/verify-runner /usr/local/share/verify-runner -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .; then \
+    if find /usr/local/bin /usr/local/lib/verify-runner /usr/local/share/verify-runner /usr/local/lib/nodejs -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .; then \
         echo "an installed runner path is a symlink, is set-id, is not root:root, or is writable by its group or others" >&2; \
         exit 1; \
     fi; \

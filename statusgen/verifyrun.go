@@ -2710,7 +2710,9 @@ one witness row per Verify row to the brief's ` + "`## Evidence`" + ` section:
   | 1 | ` + "`go test ./...`" + ` | pass exit=0 | sha256:6f1a0b3c9d22 | 2026-08-13 | human:alex @ b988d175ab12 |
 
 Flags:
-  --brief <path>    brief file whose Verify table to run (or pass the path positionally).
+  --brief <path>    brief file whose Verify table to run (or pass the path positionally,
+                    after every flag: anything left after the brief is a usage
+                    error and no row runs).
                     With --root, a relative path resolves against --root, never
                     the working directory; the bracket's steps resolve a
                     cross-repository tracking brief the same way. A
@@ -2777,8 +2779,10 @@ Flags:
                     Verify row and no other cell; the byte-prefix check then
                     starts from the Evidence at that commit. Open and
                     close use the same record; the container executes the receipt's
-                    exact planned table, requires --root and refuses --acceptance-forge
-                    and --fail-first (baseline history is outside this plan).
+                    exact planned table, requires --root and refuses
+                    --acceptance-forge. It runs --fail-first for the complete
+                    comparison of an approved transition (see --module-cache and
+                    docs/protected-paths.md); cross-repository admission refuses it.
   --sandbox <mode>  the network-off sandbox (default unshare). unshare wraps each
                     check:ci row in ` + "`unshare --net --map-root-user`" + `.
                     container-netns is an EXPLICIT opt-in for a runner already
@@ -2822,7 +2826,13 @@ Flags:
                     module requirements into the same cache, from that
                     commit's go.mod and go.sum files, and records the base in
                     the receipt; a container --fail-first run refuses any
-                    other base before a row runs (#8409).
+                    other base before a row runs (#8409). With
+                    --acceptance-record the open step takes --fail-first only
+                    for an approved transition, with --base and
+                    --delivering-commit naming its delivery's first parent and
+                    delivery as full commit ids; the container run then
+                    compares the approved table at both and needs
+                    --history-pack and --base-log (#9487).
   --roster-copy <file>  with --open-bracket, read the host roster through the
                     owner-checked loader and write only the keys statusgen
                     reads (trusted identities, repository set, product keys;
@@ -2847,7 +2857,9 @@ Flags:
                     path, the read-only mount and the digest, so head rows
                     that read git history run in the container (#6998).
                     The open step also prints --user <uid>:<gid> on a
-                    non-root POSIX host, so rows run as the host user.
+                    non-root POSIX host, so rows run as the host user. It always
+                    prints --init, so the container's PID 1 reaps the processes
+                    a row orphans.
   --history-pack <file>  with container-netns --fail-first, import that pack
                     into private scratch for baseline checkouts. Its source must
                     equal the admitted source. Head rows still run on --root.
@@ -3146,6 +3158,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		fmt.Fprint(stderr, verifyrunUsage)
 		return verifyrunExitUsageError
 	}
+	// The flag package stops at the first positional argument, so whatever
+	// follows the brief path was never parsed. Running without it would drop a
+	// --dry-run or --rows the caller typed (#9602).
+	leftover := fs.Args()
+	if *briefPath == "" && len(leftover) > 0 {
+		leftover = leftover[1:]
+	}
+	if len(leftover) > 0 {
+		hint := ""
+		if slices.ContainsFunc(leftover, func(a string) bool { return strings.HasPrefix(a, "-") }) {
+			hint = "; flags go before the brief path"
+		}
+		_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: unexpected argument(s) after the brief: %q%s. No row ran\n", leftover, hint)
+		return verifyrunExitUsageError
+	}
 	if *sourceAcceptance && (!*openBracket || *transitionRecord == "") {
 		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --source-acceptance requires --open-bracket and --acceptance-record")
 		return verifyrunExitUsageError
@@ -3355,9 +3382,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openBracket && *failFirstMode && *moduleCacheDir == "":
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
 			return verifyrunExitUsageError
+		// An approved transition's base and delivery, both named, go on to the
+		// open step, which holds them to the authenticated plan (#9487).
 		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord) &&
-			!contractOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}):
-			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			!contractOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}) &&
+			(*sourceAcceptance || *baseRev == "" || *deliveringRev == ""):
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected --fail-first at --open-bracket needs --base and --delivering-commit and takes no --source-acceptance")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket takes exactly --root <home>, --brief <brief> and --out <file>")
@@ -3377,8 +3407,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution needs --root; it never derives a root from Git")
 			return verifyrunExitCouldNot
 		}
-		if *failFirstMode && !adoptionFile(*transitionRecord) {
-			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+		// Only a complete comparison goes on to admission, where the receipt's
+		// authenticated delivery binding is checked (#9487): baseline history,
+		// retained base output, and the base and delivery named exactly.
+		if *failFirstMode && !adoptionFile(*transitionRecord) &&
+			(*historyPack == "" || *baseLog == "" || *baseRev == "" || *deliveringRev == "") {
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container --fail-first needs --history-pack, --base-log, --base and --delivering-commit")
 			return verifyrunExitCouldNot
 		}
 	}
@@ -3557,7 +3591,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// Cross-repository transition admission (DR-crossrepo-transition): a
 	// version-2 run may carry an acceptance record on the host, planned from
 	// the tracking checkout and bound to the binding, but never with
-	// --fail-first, as protected container execution already refuses it.
+	// --fail-first: the protected comparison is same-repository only.
 	if *transitionRecord != "" && admittedHome != "" && *failFirstMode {
 		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --acceptance-record under cross-repository admission cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 		return verifyrunExitCouldNot
@@ -3663,7 +3697,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	}
-	var comparison *hostBaseline
+	var comparison protectedComparison
 	adoptKey := ""
 	controlsMode := strings.HasPrefix(transitionDescriptor, controlsMarker)
 	var controls *controlExecution
@@ -3686,9 +3720,34 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			_, _ = fmt.Fprintln(stderr, err)
 			return verifyrunExitCouldNot
 		}
+	} else if *failFirstMode && transitionDescriptor != "" && !contractRun && netnsContainer {
+		// The container lane of the same contract (#9487). The receipt's
+		// approval was planned and authenticated on the host; its delivery and
+		// first parent are recorded values, since the container reads no Git
+		// and no forge. A receipt without them predates the binding and is
+		// refused. --in-container and a source receipt are
+		// refused before this point; each term is kept so this gate states the
+		// whole admission scope on its own.
+		a := container.cell.Acceptance
+		if a == nil || a.SourceRecord != "" || a.Delivery == "" || a.DeliveryParent == "" {
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container --fail-first needs a receipt that records the delivery and its first parent, without source acceptance; reopen the bracket")
+			return verifyrunExitCouldNot
+		}
+		if !transitionRun || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" || *historyPack == "" {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first requires a complete approved transition on the admitted receipt with --root, --base-log and --history-pack")
+			return verifyrunExitCouldNot
+		}
+		if err := baselineBinding(container.cell.Check); err != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
+		comparison = &containerBaseline{
+			receipt: container.cell, record: *transitionRecord, path: path,
+			descriptor: transitionDescriptor, plan: protectedExecution,
+		}
 	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
-		// netnsContainer and --in-container are refused before this point,
-		// and hostBaselineSource also refuses a missing receipt; each term is
+		// --in-container is refused before this point, and
+		// hostBaselineSource also refuses a missing receipt; each term is
 		// kept so this gate states the whole admission scope on its own.
 		if !transitionRun || netnsContainer || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" {
 			_, _ = fmt.Fprintln(stderr, "protected fail-first requires a complete approved transition on the admitted host with --root and --base-log")
@@ -3730,9 +3789,14 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
 			return verifyrunExitCouldNot
 		}
-		if err := hostBaselineSource(root, path, admissionCheck); err != nil {
-			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
-			return verifyrunExitCouldNot
+		// The container lane's source was bound on the host: the open step
+		// required the clean admitted source, and admission has matched the
+		// mounted home to the receipt's tree digest.
+		if !netnsContainer {
+			if err := hostBaselineSource(root, path, admissionCheck); err != nil {
+				_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+				return verifyrunExitCouldNot
+			}
 		}
 	}
 	// An admitted run hands a row the values its own Env cell declares, and
@@ -3993,7 +4057,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		if comparison != nil {
-			comparison.logs = retained
+			comparison.retain(retained)
 		}
 		if controlsMode {
 			controls, ferr = executeControls(baseRoot, transitionDescriptor, attestation, container.moduleCache, verify, plan, *timeout, ff, retained)
@@ -4141,8 +4205,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.trackingTree, container.moduleCache, attestation)
 	} else if attestation != "" {
 		if npmStaging != "" {
-			// The staged npm dependency set the rows ran on (#7572); admission
-			// bound the staged directories to this digest before any row ran.
+			// The npm cache and the staged npm dependency set the rows ran on
+			// (#7572, #9193): an Npm-Cache line above an Npm-Staging line.
+			// Admission re-hashed the staged directories against the
+			// Npm-Staging digest before any row ran; the Npm-Cache digest
+			// records the cache staging saw, and admission checks only its
+			// shape.
 			table += "\n" + npmStaging
 		}
 		table += "\n" + attestation + "\n"
@@ -4318,13 +4386,57 @@ func witnessAnnotationRepo(declared, origin string) string {
 
 // witnessOriginRepo reads the owner/name of root's `origin` remote for
 // witnessAnnotationRepo's veto. It returns "" when there is no remote or the URL does
-// not parse to owner/name.
+// not parse to owner/name. A remote that is not on the configured forge's own host is
+// returned host-qualified (`host/owner/name`), which is never the roster's `owner/name`.
 func witnessOriginRepo(root string) string {
 	out, err := exec.Command("git", "-C", root, "remote", "get-url", "origin").Output()
 	if err != nil {
 		return ""
 	}
-	return originOwnerRepo(strings.TrimSpace(string(out)))
+	raw := strings.TrimSpace(string(out))
+	repo := originOwnerRepo(raw)
+	if repo == "" || forgeOriginRepo(raw) != "" {
+		return repo
+	}
+	return remoteHost(raw) + "/" + repo
+}
+
+// forgeOriginRepo is originOwnerRepo for a caller that matches the remote against a
+// roster entry: it returns the owner/name only when the remote's host is the configured
+// forge's own (rosterForgeHost) on the scheme's default port, written out or not. Any
+// other host, including an SSH host alias, returns "".
+func forgeOriginRepo(raw string) string {
+	host := rosterForgeHost()
+	if host == "" || remoteHost(raw) != host {
+		return ""
+	}
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return ""
+		}
+		if p := u.Port(); p != "" && p != map[string]string{"https": "443", "ssh": "22"}[u.Scheme] {
+			return ""
+		}
+	} else if before, _, _ := strings.Cut(raw, ":"); strings.Contains(before, "/") {
+		return "" // a slash before the first colon is a local path to git
+	}
+	return originOwnerRepo(raw)
+}
+
+// rosterForgeHost is the one host the roster's owner/name entries are read on: the
+// configured GitLab host when the roster binds the review identity to GitLab, else
+// github.com. "" when the roster names a forge this build does not know, or the GitLab
+// host cannot be read.
+func rosterForgeHost() string {
+	id := modelReviewer()
+	switch {
+	case id.Unresolved != "":
+		return ""
+	case id.Forge == forgeGitLab:
+		return gitlabRulingHost()
+	}
+	return "github.com"
 }
 
 // originOwnerRepo extracts owner/name from a remote URL. It accepts the forms

@@ -44,7 +44,7 @@ var writeVerbSites = []writeVerbSite{
 	{"cmd/desklabel/forge.go", "mintSessionToken"},
 	{"cmd/deskpathguard/forge.go", "mintSessionToken"},
 	{"cmd/deskpr/exec.go", "mintWorkerToken"},
-	{"cmd/deskreply/exec.go", "mintWorkerToken"},
+	{"cmd/deskreply/exec.go", "mintReplyToken"},
 	{"cmd/deskrestamp/forge.go", "mintSessionToken"},
 }
 
