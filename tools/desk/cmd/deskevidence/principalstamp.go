@@ -1871,6 +1871,30 @@ func showsAttribution(line string) bool {
 	})
 }
 
+var (
+	// attestedBriefRe matches a whole Verification-Attestation line in either version verifyrun
+	// writes (statusgen's attestationV1Re and attestationV2Re); group 1 is its brief= value.
+	attestedBriefRe = regexp.MustCompile(`^Verification-Attestation: \S+#[0-9]+ run=\S+ ` +
+		`(?:source-repo=\S+ source=\S+ tracking-source=\S+|source=\S+) brief=(\S+) model=\S+ tier=\S+$`)
+	// plainBriefPathRe is a brief path a renderer shows exactly as written: ASCII letters,
+	// digits, `.`, `-` and `/`, so no markup, entity, escape, tag or emphasis.
+	plainBriefPathRe = regexp.MustCompile(`^[A-Za-z0-9./-]+$`)
+)
+
+// withoutAttestedBrief returns line with the brief path of a witness's Verification-Attestation
+// line replaced by a neutral placeholder, so the path a run writes (which can name the
+// on-behalf-of annotation itself) is never read as attribution text; any other line is returned
+// unchanged. Only a line that is exactly an attestation line, whose brief value is a plain path,
+// is changed, and only that one value: every other field, and any text after the tier, is still
+// read whole by showsAttribution.
+func withoutAttestedBrief(line string) string {
+	m := attestedBriefRe.FindStringSubmatchIndex(line)
+	if m == nil || !plainBriefPathRe.MatchString(line[m[2]:m[3]]) {
+		return line
+	}
+	return line[:m[2]] + "brief.md" + line[m[3]:]
+}
+
 // linkSyntax reports whether s holds Markdown link, image or autolink syntax a renderer shows
 // as other text.
 func linkSyntax(s string) bool {
@@ -1932,7 +1956,8 @@ func gfmDelimiter(line string, n int) bool {
 //
 // A note line is any other line outside a table (prose after a blank line, a heading), or a
 // pipe-less line closing a table that shows no App-run or on-behalf-of text (a renderer shows
-// it as a one-cell row). A `|`-led line under no header is shown as text and read by the lint
+// it as a one-cell row). The brief path of a witness's attestation line is not read for that
+// text (see withoutAttestedBrief). A `|`-led line under no header is shown as text and read by the lint
 // with its last cell as Runner, so it is let through only when no other cell shows as an
 // App-run Runner cell, and only when it is not a separator line (which the lint reads only
 // directly under a header). An added line may also not hold a raw HTML table or heading tag,
@@ -2028,7 +2053,7 @@ func evidenceLayoutProblem(lines []string, start, end int, onBranch map[string]b
 			continue
 		}
 		if !piped {
-			if added(k) && showsAttribution(lines[i]) {
+			if added(k) && showsAttribution(withoutAttestedBrief(lines[i])) {
 				return i, "it closes a table without a blank line, so a renderer shows it as a one-cell row, and it shows App-run or on-behalf-of text the lint never reads as a row"
 			}
 			continue

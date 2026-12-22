@@ -893,7 +893,7 @@ func TestResidueFixtures(t *testing.T) {
 	if len(complete) != 0 || len(gap) != 1 {
 		t.Fatalf("residue: want complete=0 gap=1, got complete=%v gap=%v", complete, gap)
 	}
-	if gap[0].Test != "TestCharKeyCaseFolded" || !strings.HasPrefix(gap[0].Reason, "`Allow` lower-cases the key") {
+	if gap[0].Test != "TestCharKeyCaseFolded" || !strings.HasPrefix(gap[0].Reason, "`Allow` lower-cases every key") {
 		t.Errorf("gap residue is %+v, want the unexplained TestCharKeyCaseFolded, its reason whole", gap[0])
 	}
 	if testledger.DecisionBody(complete) != "" {

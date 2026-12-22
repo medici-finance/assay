@@ -180,6 +180,7 @@ func perfEnv(t testing.TB, work string) {
 	t.Helper()
 	fixtureHome := t.TempDir()
 	setenvTB(t, "HOME", fixtureHome)
+	pinFixtureGlobalConfig(func(k, v string) { setenvTB(t, k, v) }, fixtureHome)
 	setenvTB(t, "DESK_TOOLS_DISABLED", "")
 	setenvTB(t, "CLAUDE_SESSION_ID", "test")
 
