@@ -31,7 +31,8 @@ import (
 // checkCompleteRecord holds a verify-wake-v1 record (or a failed/blocked one, which must be one)
 // to "complete": WakeReceipt.Complete() true — refused naming the FIRST failing field, in
 // Complete()'s own order — plus the join keys every new verify-wake-v1 record carries. The
-// existing validateReceipt checks (blocker_ref included) run later, unchanged.
+// existing validateReceipt checks (blocker_ref included) run later, unchanged. An explicit
+// recheck must also name its repo and verifier (checkRecheckIdentity).
 func checkCompleteRecord(r deskkit.WakeReceipt, join deskkit.JoinInput) error {
 	if field := r.FirstIncompleteField(); field != "" {
 		why := "a " + r.Outcome + " record lands only as a complete " + deskkit.SchemaWakeV1 + " receipt"
@@ -40,8 +41,28 @@ func checkCompleteRecord(r deskkit.WakeReceipt, join deskkit.JoinInput) error {
 		}
 		return deskkit.Refused("refused: " + field + " — " + why)
 	}
+	if err := checkRecheckIdentity(r); err != nil {
+		return err
+	}
 	if r.Schema == deskkit.SchemaWakeV1 {
 		return deskkit.CheckWakeV1RunFields(join)
+	}
+	return nil
+}
+
+// checkRecheckIdentity refuses an explicit-recheck receipt that names no repo or no verifier.
+// `verifyloop plan` honours a recheck of a flagged brief only when both fields match, so a
+// record without one would land and then never dispatch anything (#5112). A supplied receipt is
+// validated as written, so the missing field is refused rather than filled.
+func checkRecheckIdentity(r deskkit.WakeReceipt) error {
+	if r.WakePredicate != deskkit.WakeExplicitRecheck {
+		return nil
+	}
+	for _, f := range []struct{ name, value string }{{"repo", r.Repo}, {"verifier", r.Verifier}} {
+		if strings.TrimSpace(f.value) == "" {
+			return deskkit.Refused("refused: " + f.name + " — an " + deskkit.WakeExplicitRecheck +
+				" receipt must name it, or the planner never honours the recheck")
+		}
 	}
 	return nil
 }
@@ -415,6 +436,10 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	writeInput := deskkit.WriteFileInput{
 		File: targetRepoPath, Branch: branch, Content: commitContent, ExpectedHead: landedHead,
 	}
+	// The lint below can outlast the credential admission minted (#9484).
+	if err := ac.renewCredential(); err != nil {
+		return err
+	}
 	if flipVerified {
 		paired, err := planOutcomeFlip(landedRoot, landedHead, branch, targetRepoPath, repoSlug, commitContent, fg, fr, receipt, outcome, ac.options)
 		if err != nil {
@@ -431,6 +456,10 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	// wake_schema) is not receipt-validated, as today.
 	wr := outcome
 	if wr.Schema == deskkit.SchemaWakeV1 {
+		// It reads the forge after the lint above and before the write window (#9484).
+		if err := ac.renewCredential(); err != nil {
+			return err
+		}
 		if verr := receiptValidateFn(lintRoot, fg, fr, closureRef, repoSlug, wr); verr != nil {
 			return verr
 		}

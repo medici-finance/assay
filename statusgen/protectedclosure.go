@@ -265,10 +265,11 @@ func (sel runSelection) protectedAcceptance(verify, evidence, proposal string, p
 	// A re-baselined delivery (#8881) moves the owed table to the editing
 	// commit's table; a later transition chain starts from that commit.
 	accepted, chainFrom := original, delivery
+	versionAt := acceptanceVersions(paths[0], delivery, read)
 	if mark, present, why := rebaselineLine(evidence); why != "" {
 		return protectedPlan{}, why
 	} else if present {
-		owed, why := rebaselineAdopt(paths[0], verify, fullEvidence, evidence, delivery, base, original, mark, strings.Contains(evidence, "Acceptance-Transition:"), audit, read)
+		owed, why := rebaselineAdopt(paths[0], verify, fullEvidence, evidence, delivery, base, original, mark, strings.Contains(evidence, "Acceptance-Transition:"), audit, read, versionAt)
 		if why != "" {
 			return protectedPlan{}, why
 		}
@@ -279,7 +280,7 @@ func (sel runSelection) protectedAcceptance(verify, evidence, proposal string, p
 	if strings.Contains(evidence, "Acceptance-Transition:") {
 		var why string
 		originalVerify := baseline
-		baseline, revisions, why = acceptanceTransition(paths[0], verify, fullEvidence, evidence, chainFrom, base, original, baseline, delivered, audit, read)
+		baseline, revisions, why = acceptanceTransition(paths[0], verify, fullEvidence, evidence, chainFrom, base, original, baseline, delivered, audit, read, versionAt)
 		if why != "" {
 			if strings.HasPrefix(why, "acceptance transition: link ") {
 				return protectedPlan{}, why

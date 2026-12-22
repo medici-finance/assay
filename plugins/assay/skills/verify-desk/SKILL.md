@@ -364,8 +364,8 @@ after planning; the approval is read from the binding's tracking repository (an 
 naming another repository refuses before any forge read); the rows run in the deliverable
 home. `--in-container` and `--check` with the record still refuse, as does `--fail-first`
 under cross-repository admission. Protected container execution requires explicit `--root` and
-refuses `--fail-first`: baseline history is outside the bound plan; keep baseline
-qualification on the host. Credit is unchanged: `credit=credited` only, never digest match
+runs `--fail-first` for the complete comparison of an approved transition; flags and limits
+are in `docs/protected-paths.md`. Credit is unchanged: `credit=credited` only, never digest match
 alone. Independent whole-table verification and human closure gates remain required.
 
 On failed pre-work stamping, no verifier prompt is emitted and the claim is released.

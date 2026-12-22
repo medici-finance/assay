@@ -168,6 +168,10 @@ func main() {
 type childOptions struct {
 	acceptanceForge bool
 	credential      deskkit.RoleCredential
+	// renew returns the landing's credential, minted again if its life has run down
+	// (admitLanding). Every copy carries it, so a child started late in a check that was
+	// handed one copy up front still starts on a live credential (#9484).
+	renew func() (deskkit.RoleCredential, error)
 }
 
 func (o childOptions) args(args ...string) []string {

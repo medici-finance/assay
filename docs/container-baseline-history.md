@@ -30,7 +30,9 @@ statusgen verifyrun --root /work --brief /work/docs/streams/example/brief-01-exa
 
 Use the actual admitted brief, the commit that delivered the change (its first parent is the
 base) and image digest; these
-examples supply no approval or verification authority. Existing `--rows`
+examples supply no approval or verification authority. A run under
+`--acceptance-record` takes more flags: see the container comparison in
+[protected paths](protected-paths.md). Existing `--rows`
 selection remains available for disjoint host and container obligations.
 The pack is owner-readable only. On POSIX hosts run the container as the host
 UID/GID, as the existing container launcher does; keep the pack mount read-only

@@ -123,7 +123,7 @@ var destinations = []Destination{
 		Substrate: "the suite's reply verb at cmd/deskreply — MEASURED PRESENT in this module",
 		Present:   true,
 		Transmits: true,
-		Identity:  "the WORKER App role. cmd/deskreply/exec.go mints its credential with the worker role; the concrete bot login is resolved from roster config at run time, so it is not fixed in source",
+		Identity:  "the WORKER App role. cmd/deskreply/exec.go mints its credential with the worker role, or the verifier role in the verifier's own window on a PR the verifier App opened; the concrete bot login is resolved from roster config at run time, so it is not fixed in source",
 		Authority: "NONE EXISTS. This is the destination the invariant is actually about: the tool is present, it works, and a single line here would use it",
 		Note:      "REFUSED. Present is true, and it changes nothing — the transmit check runs first precisely so that a working tool nearby cannot become an exit",
 	},
