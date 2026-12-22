@@ -2,9 +2,10 @@
 brief: assay:assay:desk-containers:46
 title: Every desk supervisor runs the maintenance pass on a schedule, and cellctl check reports a stale one
 why: >-
-  Cleanup that someone must remember to run does not happen: one host collected about 73 GB of
-  finished desk files and began refusing new work. This makes every running desk window clean up
-  by itself, and makes the health check say so when cleanup has stopped.
+  Today a desk window clears its temporary folders on a timer, but finished worktrees go only when a
+  desk starts, and some windows never trim the build cache. When cleanup stops, nothing says so.
+  This gives every window one regular cleanup of all three and makes the health check report when
+  it has stopped.
 wave: 9
 depends: ["desk-containers/45"]
 unblocks: []
@@ -12,8 +13,8 @@ effort: M
 gate: human
 risk: {regulatory: no, customer: no, irreversible: yes, sensitive-data: no}
 gate-why: >-
-  This runs an irreversible deletion repeatedly with nobody watching. The human chooses whether it
-  is on by default and confirms that the interval, the off switch and the staleness report are
+  This runs an irreversible deletion every hour with nobody watching, and widens today's timed
+  cleanup to finished worktrees. The human chooses whether it is on by default and confirms that the interval, the off switch and the staleness report are
   enough control over it.
 decision-trigger: start
 issues: []
@@ -21,10 +22,10 @@ schema: brief-v2
 version: 1
 authored: 2026-12-22 by assay-issue-loop-app (scoped from issue #5371)
 sources:
-  - "Issue #5371: finished desk scratch, caches and worktrees fill the disk; the 2026-12-21 scope comment names this work."
+  - "Issue #5371: about 73 GB of scratch on one host, none of it reclaimable that day; the 2026-12-21 scope comment names this work."
   - "Ruling C on issue #7280 (https://github.com/medici-finance/assay/issues/7280#issuecomment-7045128391): the scheduled apply waits for the class in desk-containers/45."
-  - "Issue #9491: prune leaves directories whose .git file is gone; it must close before prune is scheduled."
-  - "freshness-checked 2026-12-22 @ 631d760dd1 (origin/main): tools/desk/cmd/cellctl/{scratch_maintain.go,cadence.go,desk.go,check.go,envkeys.go,gc.go}, tools/desk/cmd/deskwt/{prune.go,prunesingleton.go}, tools/desk/internal/cellcache/maintenance.go. No supervisor schedules prune, and check has no maintenance row."
+  - "Issue #9491: prune leaves directories whose .git file is gone (37.3 GB on one host, where dispatch was refusing reviews for low disk space); it must close before prune is scheduled."
+  - "freshness-checked 2026-12-22 @ 631d760dd1 (origin/main): tools/desk/cmd/cellctl/{scratch_maintain.go,cadence.go,desk.go,check.go,envkeys.go,gc.go}, tools/desk/cmd/deskwt/{prune.go,prunesingleton.go}, tools/desk/cmd/deskboot/boot.go, tools/desk/internal/cellcache/maintenance.go. No supervisor schedules prune, and check has no maintenance row."
 exec-tier: strong
 exec-tier-why: >-
   Yes to (b) two window modes, a child process and three cleaners must agree, and (c) process
@@ -42,7 +43,8 @@ consumers:
 
 ## Context
 
-files: `tools/desk/cmd/cellctl/{scratch_maintain.go,cadence.go,desk.go,check.go,envkeys.go}`,
+files: `tools/desk/cmd/cellctl/{scratch_maintain.go,cadence.go,desk.go,check.go,envkeys.go,gc.go}`,
+`tools/desk/cmd/cellctl/maintain.go` (landed by `desk-containers/45`),
 `tools/desk/cmd/cellctl/maintain_schedule.go` (planned),
 `tools/desk/cmd/cellctl/maintain_schedule_test.go` (planned),
 `tools/desk/cmd/cellctl/scratch_maintain_test.go`,
@@ -52,14 +54,19 @@ files: `tools/desk/cmd/cellctl/{scratch_maintain.go,cadence.go,desk.go,check.go,
 
 facts (freshness-checked 2026-12-22 @ 631d760dd1):
 
-- **The harm.** Issue #5371 records about 73 GB of leftover desk files on one host, and dispatch
-  refusing on its free-space floor. One hand-run sweep then retired several hundred finished
-  worktrees.
+- **The harm, and what this does not reach.** Two separate records. Issue #5371 measured about
+  73 GB of scratch on one host with none reclaimable that day: its tasks were never acknowledged
+  and were younger than the 168-hour limit. The timed scratch sweep was already running, so more
+  frequent cleanup would not have freed it. Issue #9491 records dispatch refusing reviews for low
+  disk space on a host where 37.3 GB sat in worktree directories that prune can no longer list.
+  This brief frees neither. It removes finished worktrees between desk starts, and trims the
+  build cache in windows that never do.
 - **What is scheduled today.** `startScratchMaintenance` (`scratch_maintain.go`) sweeps scratch
   inside the supervisor process: first run after 10 minutes (`scratchSweepDelay`), then every
   `CELL_SCRATCH_SWEEP_INTERVAL` (default 6h, floor 1m, `0` off). `cadenceCacheMaintenance` runs
   `cellcache.Maintain` between passes, in cadence mode only.
-- **What is not.** No supervisor runs `deskwt prune`. An interactive window never maintains the
+- **What is not.** No supervisor runs `deskwt prune`; `deskboot` runs it once, when a desk starts
+  (`tools/desk/cmd/deskboot/boot.go`). An interactive window never maintains the
   build cache.
 - **Old windows run old code.** The scheduler is compiled into the supervisor, so a fix in a newer
   release does nothing until each window restarts.
@@ -101,23 +108,44 @@ a different reason. Verify row 5 stops the timer and requires the row to fail.
 
 Desk windows leave finished temporary folders, build caches and git worktrees on the machine. A
 cleanup command that may run without a person has been specified. It removes only finished work,
-checks each item again at the moment of removal, and obeys the stop flags. Nothing runs it yet.
+checks each item again just before removal, and obeys the stop flags. No schedule runs it yet.
 This decision is whether every running desk window should run it by itself, and how often.
+
+Some cleanup already runs with nobody watching. Every desk window clears finished temporary folders
+every six hours. Windows that work in timed passes also trim the build cache, and each desk clears
+finished worktrees once when it starts. This would replace the first two with one regular pass and
+add two things: finished worktrees go on a timer, and every window trims the build cache.
+Temporary folders keep their own six-hour setting.
 
 Each window would clean up after itself, because a machine may run only one desk. Windows that
 overlap skip work another has just done. One setting changes the interval or turns cleanup off.
 The health check reports when cleanup has not completed for too long.
 
-Deletion cannot be undone from the tool. The cleaners keep anything uncommitted, unpushed,
-unmerged, locked or in use, so the exposure is a fault in one of those rules, repeated hourly and
-without a person watching.
+The cleanup command refuses to start from inside a desk session, as a guard against mistakes. The
+schedule starts it outside the session on purpose, so that guard never stops a scheduled run. The
+stop flags and the off switch do.
+
+Deletion cannot be undone from the tool. By the existing rules:
+- A finished task's temporary folder goes, with any Git data in it, commits never pushed included.
+  A task that ended cleanly can go at the next cleanup; one that failed, or was never signed off,
+  loses its working files after 24 hours. A task still running is kept.
+- A worktree goes only when its commits are merged and no tracked file has changed. An untracked
+  file left in it is deleted too. Unmerged commits, changed tracked files and locked worktrees are
+  kept.
+
+So the exposure is two things, repeated every hour: work left only in those places is lost by
+design, and a fault in a rule could remove more.
 
 Options:
-1. **On by default, hourly (recommended)** — every window cleans up from its next restart. The
-   disk problem ends without any operator action.
+1. **On by default, hourly (recommended)** — every window cleans up from its next restart, with no
+   operator action. This removes finished worktrees and excess build cache sooner. It does not end
+   every disk problem: temporary folders of tasks that never finished keep most of their files,
+   and folders the worktree cleaner can no longer list are separate work.
 2. **Built, but off by default** — an operator turns it on for each cell. Safer on day one; cells
-   nobody configures keep filling up, and the health check says that cleanup is off.
-3. **Do not schedule it** — cleanup stays a command someone must remember to run.
+   nobody configures keep today's cleanup of temporary folders only, and the health check says
+   that the full cleanup is off.
+3. **Do not schedule it** — today's partial cleanup stays as it is. Clearing worktrees between
+   desk starts stays a command someone must remember to run.
 
 Default if no answer: none — blocks until answered
 
@@ -152,8 +180,8 @@ Default if no answer: none — blocks until answered
    `cadence-cache-mutations.json` protect to the new path; do not just delete them.
 5. **Record each pass.** Append one line per pass to `run/maintenance.log`, bounded as
    `run/scratch-maintenance.log` is today, and write the last completed pass (time, outcome, role)
-   atomically to one state file for the cell. A refused pass is recorded with its reason and does
-   not count as completed. The state file only informs; no desk relies on another having swept.
+   atomically to one state file for the cell. A refused, failed or partial pass is recorded with
+   its reason and does not count as completed. The state file only informs; no desk relies on another having swept.
 6. **Report staleness.** Add one row to `cellctl check`:
    - passes when a pass completed within three intervals;
    - fails when the last completed pass is older, or when none completed and a desk has been up
@@ -187,7 +215,7 @@ Rows 1 to 6 are planned tests: each must be red on the base because the test doe
 | 2 | check +flow | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainScheduleFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainScheduleFlow ' "$o")` | Named PASS (planned). A supervisor started with all three desk markers set runs the real built binary as its child on a fixture cell. The finished scratch task and the merged worktree are removed, the live task stays, the state file records a completed pass, and the check row passes. |
 | 3 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOneMaintenanceOwner$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOneMaintenanceOwner ' "$o")` | Named PASS (planned). A walk of the non-test source finds one scheduler and no in-process call to a sweep or cache removal from a supervisor path. A planted second caller is reported by name. |
 | 4 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainChildLifecycle$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainChildLifecycle ' "$o")` | Named PASS (planned). The child is resolved at each tick, so a binary replaced between ticks is the one that runs. Desk stop cancels it and leaves no process. A failing, hanging or missing child is logged, the desk keeps running, and an interactive terminal receives no bytes. |
-| 5 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestCheckMaintenanceStale$' > "$o" 2>&1 && grep -F -- '--- PASS: TestCheckMaintenanceStale ' "$o")` | Named PASS (planned). With the timer disabled and the setting on, the row fails after three intervals. It passes on a recent pass, says off at `0`, says held with the flag's path, and reports could-not-check on an unreadable state file. A refused pass does not refresh it. |
+| 5 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestCheckMaintenanceStale$' > "$o" 2>&1 && grep -F -- '--- PASS: TestCheckMaintenanceStale ' "$o")` | Named PASS (planned). With the timer disabled and the setting on, the row fails after three intervals. It passes on a recent pass, says off at `0`, says held with the flag's path, and reports could-not-check on an unreadable state file. A refused, failed or partial pass does not refresh it. |
 | 6 | check +neighbour | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestScratchIntervalKept$' > "$o" 2>&1 && grep -F -- '--- PASS: TestScratchIntervalKept ' "$o")` | Named PASS (planned). `CELL_SCRATCH_SWEEP_INTERVAL` still sets how often scratch is swept, and `0` still turns that target off while the others run. |
 | 7 | check +dereference | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainDocsMatch$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainDocsMatch ' "$o")` | Named PASS (planned). The default and floor stated in `docs/cellctl.md` equal the declared key's. A planted wrong default fails. |
 | 8 | check | tree | `grep -n -F 'CELL_GC_INTERVAL' tools/desk/cmd/cellctl/envkeys.go && statusgen --root . --consumers --brief desk-containers/46 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | The key is found (red on base), and the summary reads `3 corroborated, 0 disproved, 1 unchecked`. The one UNCHECKED obligation is the `out-of-scope` entry for `CELL_SCRATCH_SWEEP_INTERVAL`. |
