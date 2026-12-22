@@ -1050,6 +1050,17 @@ func TestTransitionRelativeBrief(t *testing.T) {
 			want:     "protected table: acceptance transition: cannot resolve brief path",
 		},
 		{
+			// regression: #9534
+			// The same relative spelling under --check, with no --root: an
+			// --acceptance-record run joins --root to the brief first, so only
+			// this row hands the transition check a relative path.
+			name:     "symlink-dotdot-escape-check",
+			brief:    "docs/streams/vf/esc/../brief-01-flip.md",
+			prepare:  symlinkDotdotEscape,
+			wantCode: verifyrunExitCouldNot,
+			want:     "acceptance transition: cannot resolve brief path",
+		},
+		{
 			// The same escape spelled absolutely: the raw form is the
 			// working directory plus the relative spelling, uncleaned, so
 			// the refusal cannot depend on how the command named the brief.
