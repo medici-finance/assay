@@ -240,7 +240,7 @@ func TestReusedNumberNotHistorical(t *testing.T) {
 // regression: #4273
 func TestDiffBaseResolvedOnce(t *testing.T) {
 	stub := filepath.Join(t.TempDir(), "lint")
-	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf 'NOTICE: %s\\n' \"$*\"\n"), 0o755); err != nil {
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf 'NOTICE: %s\\n' \"$*\"\necho 'LINT: PASS'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	old := diffLintExeFn

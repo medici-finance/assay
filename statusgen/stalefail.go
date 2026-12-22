@@ -74,12 +74,19 @@ func failEvidenceDate(evidence string) (time.Time, bool) {
 	return date, !date.IsZero()
 }
 
+// historyComplete reports whether root's object store is known to hold full
+// history. Shallow and could-not-check both answer false, so a caller never
+// reads truncated history as the whole of it.
+func historyComplete(root string) bool {
+	out, err := gitShallowOutput(root)
+	return err == nil && strings.TrimSpace(string(out)) == "false"
+}
+
 // newestFailFix reads only locally available main history, never HEAD or a
 // network endpoint. An absent/shallow history cannot prove a FAIL current.
 func newestFailFix(root string, bf *BriefFile, date time.Time) (string, bool) {
 	staleFailHistoryQueries.Add(1)
-	shallow, err := gitShallowOutput(root)
-	if err != nil || strings.TrimSpace(string(shallow)) != "false" {
+	if !historyComplete(root) {
 		return "", false
 	}
 	ref := ""

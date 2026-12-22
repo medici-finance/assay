@@ -10,6 +10,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -174,6 +175,23 @@ func TestContainedReaderPinAndFloodCleanup(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("flood blocked EOF cleanup")
+	}
+}
+
+// The three refusals are told apart without naming the path.
+//
+// regression: #9620
+func TestReaderPinRefusalReasons(t *testing.T) {
+	t.Setenv("CELL_READER_FIXTURE", "1")
+	changed, missing, unreadable := fixtureOptions(t), fixtureOptions(t), fixtureOptions(t)
+	changed.SHA256 = strings.Repeat("0", 64)
+	missing.Binary = filepath.Join(t.TempDir(), "codex")
+	unreadable.Binary = t.TempDir() // a directory: present, and not a file to hash
+	for want, o := range map[string]Options{"hash changed": changed, "is missing": missing, "could not be read": unreadable} {
+		err := Serve(context.Background(), o, nil, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), o.Binary) {
+			t.Errorf("refusal %v, want one that says %q without the path", err, want)
+		}
 	}
 }
 

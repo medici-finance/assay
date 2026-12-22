@@ -166,7 +166,7 @@ func approvalAuthority(path string) (repo, rel, why string) {
 
 // rebaselineAdopt authenticates a re-baseline and returns the owed table (the
 // table at the re-baselining commit). Git checks all run before any forge read.
-func rebaselineAdopt(path, verify, full, run, delivery, base, original string, mark rebaselineMark, chained bool, audit runSelection, read func(string) (string, error)) (string, string) {
+func rebaselineAdopt(path, verify, full, run, delivery, base, original string, mark rebaselineMark, chained bool, audit runSelection, read func(string) (string, error), version func(string) (int, error)) (string, string) {
 	fail := func(s string) (string, string) { return "", "re-baseline: " + s }
 	if !filepath.IsAbs(path) {
 		wd, e := os.Getwd()
@@ -175,7 +175,7 @@ func rebaselineAdopt(path, verify, full, run, delivery, base, original string, m
 		}
 		path = wd + string(filepath.Separator) + path
 	}
-	dir, file := filepath.Dir(path), filepath.Base(path)
+	dir := filepath.Dir(path)
 	r := mark.commit
 	if r == delivery {
 		return fail("the re-baselining commit must follow the delivery")
@@ -184,17 +184,6 @@ func rebaselineAdopt(path, verify, full, run, delivery, base, original string, m
 	if e != nil {
 		return fail("cannot read re-baseline ancestry")
 	}
-	version := func(rev string) (int, error) {
-		raw, e := transitionBriefBytes(dir, file, rev)
-		if e != nil {
-			return 0, e
-		}
-		bf, ok, e := parseBriefFileBytes(path, raw)
-		if e != nil || !ok {
-			return 0, fmt.Errorf("unreadable brief definition")
-		}
-		return bf.Version, nil
-	}
 	want, e := version(delivery)
 	if e != nil {
 		return fail("cannot read the delivered version")
@@ -202,6 +191,7 @@ func rebaselineAdopt(path, verify, full, run, delivery, base, original string, m
 	// The ruling's class is "edited without a version bump": every first-parent
 	// revision from delivery through the re-baselining commit keeps the
 	// delivered version. A bumped edit is an acceptance transition instead.
+	// version reads a header-only migration to version 1 as no bump (#9517).
 	found := false
 	for _, rev := range strings.Fields(string(history)) {
 		v, e := version(rev)

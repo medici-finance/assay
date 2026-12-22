@@ -294,6 +294,35 @@ source map below against the checkout; `mutation` exits 0 only after every
 seeded defect is detected by its named assertion and the genuine fixtures
 pass. A missing prerequisite exits 2 (could-not-check).
 
+## Milestone report (`milestone-report/v1`)
+
+`statusgen milestone-report --root <dir> --milestone <ref>@<version> --tz <zone> [--as-of <RFC3339>]`
+writes one report about one milestone version. The type, its strict decoder and its validation live
+in `statusgen/streamview`; `deskboard milestones` renders it. It is a separate document, so
+`stream-view/v2` is unchanged.
+
+| Field | Meaning |
+|---|---|
+| `milestone` | the same item a v2 view carries, or null when the record could not be read |
+| `points` | three seven-day period ends, then seven days. `counts` is null with a reason when the reading is unknown. Counts are briefs of the expanded plan in force at that point: the milestone and every prerequisite milestone it then had, each brief once |
+| `scopeChanges`, `receipts` | briefs that joined or left the expanded plan, and what each acceptance receipt covered |
+| `unfinished`, `completed` | every brief of the prerequisite closure, in exactly one list. The closure stops at a satisfied prerequisite milestone: it stands for its own briefs, which are in neither list |
+| `requirements`, `edges` | prerequisite milestones with their state, and edges between open nodes only |
+| `criticalPath` | the heaviest unfinished chain; `provisional` with reasons when a reading is missing |
+| `coverage`, `unknowns`, `provenance` | what was read and every gap |
+
+The producer takes the graph, readiness, projection and history from their existing readers and
+parses no dependency itself. `Validate` refuses a document whose parts contradict each other: stage
+counts that do not add up, a prerequisite missing from the requirements, pending work missing from
+the unfinished list, an unfinished contributor when none remain, a finished node in an edge, or an
+unqualified path over an incomplete reading. It also refuses malformed evidence.
+The verb exits 0 for any valid document, 2 for bad usage and 6 when the root could not be read.
+
+Current limits: one root per report, so a cross-root prerequisite is `could-not-check` and the
+points that needed it are unknown; and no
+production host supplies acceptance or subject observations, so live acceptance is
+`could-not-check`.
+
 ## Source map
 
 Rows marked `existing` must resolve in this checkout (file present, symbol
@@ -306,6 +335,9 @@ found); rows marked `planned` must still be absent.
 | `statusgen/streamview/milestones.go` | `type Milestones struct` | existing |
 | `statusgen/streammilestones.go` | `func streamViewVersioned(` | existing |
 | `tools/desk/cmd/deskboard/milestones.go` | `func cmdMilestones(` | existing |
+| `statusgen/streamview/milestonereport.go` | `type MilestoneReport struct` | existing |
+| `statusgen/milestonereport.go` | `func buildMilestoneReport(` | existing |
+| `tools/desk/cmd/deskboard/milestonereport.go` | `func cmdMilestoneReport(` | existing |
 | `statusgen/streamview/contract.go` | `func Negotiate(` | existing |
 | `statusgen/streamview/contract.go` | `func Decode(` | existing |
 | `statusgen/streamview/contract.go` | `func ContinuesHistory(` | existing |

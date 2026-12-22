@@ -275,7 +275,8 @@ type containerInvocation struct {
 // the image ref (digest-pinned, not latest), the bind mount, the workdir, the
 // --user mapping, and the --env-file passthrough — without a real Docker.
 func composeDockerArgs(inv containerInvocation) []string {
-	argv := []string{"run", "--rm"}
+	// --init: PID 1 in the container reaps the orphans the rows leave (#9215).
+	argv := []string{"run", "--rm", "--init"}
 	argv = append(argv, "-v", inv.root+":"+containerWorkDir)
 	argv = append(argv, "-w", containerWorkDir)
 	// Mark EXACTLY the bind-mounted /work tree safe for the inner git. On a

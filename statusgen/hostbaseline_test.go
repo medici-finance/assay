@@ -292,7 +292,7 @@ func TestProtectedHostShape(t *testing.T) {
 }
 
 func TestProtectedHostBaselineBoundaries(t *testing.T) {
-	staging := `{"NpmStaging":{"Digest":"sha256:` + strings.Repeat("c", 64) + `"},`
+	staging := `{"NpmStaging":{"Digest":"sha256:` + strings.Repeat("c", 64) + `","Cache":"sha256:` + strings.Repeat("d", 64) + `"},`
 	for _, tc := range []struct {
 		name string
 		read int
