@@ -205,5 +205,39 @@ The desk established that at medici-finance/assay 2c6c21336a60 `statusgen --root
 
 **VERIFY: PASS** — 6 of 6 rows pass (row 4 passing per the ruling above; all other rows pass as written)
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test -count=1 -v ./internal/cli` | pass exit=0 sandbox=container-netns | sha256:a6b850b2d79b | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIInventory " "$f"` | pass exit=0 sandbox=container-netns | sha256:97ebe6c8e06c | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIRoutingMutations$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIRoutingMutations " "$f"` | pass exit=0 sandbox=container-netns | sha256:01a58b6399df | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `statusgen --root . --lint --diff-base refs/remotes/origin/main` | fail exit=1 sandbox=container-netns | sha256:cc40144cdea1 | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 sandbox=container-netns | sha256:777dab04e656 | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `statusgen --root . --consumers` | pass exit=0 sandbox=container-netns | sha256:013cae32a935 | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:e54a8bb55688bb3138cb706e0236462fda71679e7385be5d9630f24583e0691e
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9298 run=ebd7d255917ea83436ab1dc8f2a8a64120bbf3b6c4fb3e82c5241c37c6bd35c3 source=4c5a5505f6eccc538b33eb841385f18589faf6c2 brief=docs/streams/desktools-v2/brief-15-cobra-and-viper-foundation-and-complete-cli-migration-routing.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=ebd7d255917ea83436ab1dc8f2a8a64120bbf3b6c4fb3e82c5241c37c6bd35c3 source=4c5a5505f6eccc538b33eb841385f18589faf6c2 tree=sha256:e54a8bb55688bb3138cb706e0236462fda71679e7385be5d9630f24583e0691e witness=sha256:b0fdf5d9829c262640f4c02fc27d8b64021a87910342108dfdcace3e6f8915c4 opened=2026-12-19T00:00:54Z closed=2026-12-19T00:13:25Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Re-verification of desktools-v2/15 at merged main 4c5a5505f6eccc538b33eb841385f18589faf6c2, admitted by deskdispatch --check-verifier (Verification-Attestation run ebd7d255917e, record medici-finance/assay#9298, model claude-opus-5-5, tier strong). All six Verify rows ran in one closed container-netns admission bracket from the pinned verify-runner image sha256:41fdda8a038c, with network none, a read-only root, the module cache, roster copy and git-history copy from the open step mounted read-only, and the home mounted read-only. `statusgen verifyrun --bracket-digest` on the closed witness reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. Risk answers are all "no" and the item is not irreversible, so no fail-first base run was required. One attempt, no re-run.
+
+verifyrun --check summary: 5 pass, 1 fail, 0 could-not-run/missing (of 6 Verify rows).
+
+**Row 4 fail and its cause.** The witness grades row 4 fail at exit 1, and that grade stands (brief rule 37, medici-finance/assay#9230). Cause, from a separately labelled diagnostic probe that gets no acceptance credit (the same command in the same image, with the same mounts and network none): exit 1, "diff-lint: base-vs-diff comparison UNAVAILABLE — 6 problem(s) reported at full strength, 0 demoted", and exactly six PROBLEM lines, each "protected table: acceptance transition: could-not-check repository authority: repository origin authority is unavailable: origin has no single fetch URL". They name agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16. None names desktools-v2/15. The container's git-history copy carries no origin fetch URL, so protected-table transitions on other briefs cannot be corroborated in this lane. medici-finance/assay#4823 tracks this lane defect. This brief appears in the lint output only as a NOTICE recording the earlier row 4 fail witness from 2026-11-02.
+
+**Rows 1–3, 5 and 6** pass as written: the adapter tests (row 1), the inventory test (row 2), the routing-mutation test (row 3), the regression floor (row 5) and the consumers check (row 6).
+
+**Risk-bearing values** (re-checked at 4c5a5505f6ec; risk answers all "no", not irreversible; enumerated over the delivered CLI adapter, contract harness, migration registry and go.mod pins):
+
+- RISK-VALUE: DERIVED — final_gate = "desktools-v2/17", reference = "desktools-v2/16" @ docs/streams/desktools-v2/cli-migration.json:5-6 — spec section 9 rollout: /16 is the reference adapter every child depends on and /17 is the finish gate; row 3's missing-final-gate-dependency mutation enforces it.
+- RISK-VALUE: DERIVED — MaxSimple = 5 @ tools/desk/internal/clicontract/validate.go:17 — spec section 9 and Task 4: at most five simple binaries per child, and a complex CLI alone (validate.go:266).
+- RISK-VALUE: DERIVED — ExitUsage = 2 @ tools/desk/internal/cli/cli.go:20 — matches the Go flag package usage-error exit, so existing exit semantics are preserved.
+- RISK-VALUE: DERIVED — viper.KeyDelimiter("::") @ tools/desk/internal/cli/bind.go:262 with keyRE ^[a-z][a-z0-9-]*$ @ tools/desk/internal/cli/bind.go:87 — no declared key can contain ':', so no key splits into a nested path.
+- Dependency pins cobra v1.10.2 and viper v1.20.1 @ tools/desk/go.mod:23,25 — reversible, ranked last.
+
+**VERIFY: FAIL** — row 4: lint exit 1 from six protected-table repository-authority problems on other briefs in the container lane (medici-finance/assay#4823); rows 1–3, 5 and 6 pass
+
 ## Review
 Gate: model. Check full inventory coverage, bounded child scope and unchanged domain ownership.
