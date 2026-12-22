@@ -171,6 +171,9 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 		if err != nil {
 			return err
 		}
+		if credential == ac.options.credential {
+			return nil // the held credential still has its full life: nothing moves
+		}
 		next, _, err := forgeForFn(owner, name)
 		if err != nil {
 			return err
