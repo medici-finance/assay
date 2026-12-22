@@ -150,35 +150,27 @@ type gtDefectFinding struct {
 func (f gtDefectFinding) recognized() bool { return f.PR != 0 }
 
 // gtGateFire is one fire of a non-audit-sourced gate class, inline in
-// gates.json.
+// gates.json. BlockedDefect is three-valued: true and false are measured
+// verdicts, and a missing or null value means the source saw the gate fire
+// without judging whether it blocked a real defect.
 type gtGateFire struct {
 	PR            int   `json:"pr"`
 	BlockedDefect *bool `json:"blockedDefect"`
 }
 
-// Missing or null attribution means the source observed a gate fire without
-// adjudicating the defect. Keep explicit historical true/false observations.
-func (g gtGateClass) catchCounts() (blocked int, known bool) {
-	known = true
+// catchCounts splits an inline class's fires into those measured as blocking a
+// defect and those with no verdict. The rest were measured as blocking nothing.
+// A catch rate exists only when unknown is 0.
+func (g gtGateClass) catchCounts() (blocked, unknown int) {
 	for _, fire := range g.Fires {
-		if fire.BlockedDefect == nil {
-			known = false
-			continue
-		}
-		if *fire.BlockedDefect {
+		switch {
+		case fire.BlockedDefect == nil:
+			unknown++
+		case *fire.BlockedDefect:
 			blocked++
 		}
 	}
-	return
-}
-
-// The new window separates unknown attribution from a negative judgement.
-func loadGateClasses(root string) ([]gtGateClass, gtSource, error) {
-	name := "gate-events.json"
-	if _, err := os.Stat(filepath.Join(root, name)); os.IsNotExist(err) {
-		name = "gates.json"
-	}
-	return loadGtJSON[gtGateClass](filepath.Join(root, name), name)
+	return blocked, unknown
 }
 
 // gtGateClass is one row of gates.json — a gate class (App review verdict,
@@ -274,7 +266,7 @@ func runGateTelemetry(root string) int {
 		fmt.Fprintln(os.Stderr, "statusgen: gate-telemetry: defect-findings.json:", err)
 		return gtExitCheckedFailed
 	}
-	gates, gatesSrc, err := loadGateClasses(root)
+	gates, gatesSrc, err := loadGtJSON[gtGateClass](filepath.Join(root, "gates.json"), "gates.json")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "statusgen: gate-telemetry: gates.json:", err)
 		return gtExitCheckedFailed
@@ -410,11 +402,14 @@ func runGateTelemetry(root string) int {
 		sort.Slice(sorted, func(i, j int) bool { return sorted[i].Class < sorted[j].Class })
 		for _, g := range sorted {
 			if !g.AuditSourced {
-				blocked, known := g.catchCounts()
+				blocked, unknown := g.catchCounts()
 				printGateClassLine(gtGateReport{
-					class: g.Class, fires: len(g.Fires), blocked: blocked,
-					catchKnown: known, mutationTested: g.MutationTested,
+					class: g.Class, fires: len(g.Fires), blocked: blocked, unknown: unknown,
+					catchKnown: true, mutationTested: g.MutationTested,
 				})
+				if unknown > 0 {
+					note()
+				}
 				continue
 			}
 			if !auditSrc.usable() {
@@ -459,12 +454,14 @@ func runGateTelemetry(root string) int {
 	return 0
 }
 
-// gtGateReport is one gate class's resolved numbers, plus whether the catch
-// rate was observable at all on the surface that supplied the fires.
+// gtGateReport is one gate class's resolved numbers. catchKnown says whether
+// the surface that supplied the fires can carry a defect verdict at all;
+// unknown counts the fires on such a surface that carry none.
 type gtGateReport struct {
 	class          string
 	fires          int
 	blocked        int
+	unknown        int
 	catchKnown     bool
 	mutationTested bool
 }
@@ -492,6 +489,10 @@ func printGateClassLine(r gtGateReport) {
 		fmt.Printf("gate-class %s: fires=%d mutationTested=%t catch-rate=could-not-check "+
 			"(this surface records that the gate fired, not whether the fire blocked a real defect)\n",
 			r.class, r.fires, r.mutationTested)
+	case r.unknown > 0:
+		fmt.Printf("gate-class %s: fires=%d blocked=%d unknown=%d mutationTested=%t catch-rate=could-not-check "+
+			"(%d of %d fire(s) carry no blockedDefect verdict; blocked counts only the %d measured)\n",
+			r.class, r.fires, r.blocked, r.unknown, r.mutationTested, r.unknown, r.fires, r.fires-r.unknown)
 	case r.blocked == 0:
 		fmt.Printf("gate-class %s: fires=%d blocked=0 mutationTested=%t catch-rate=0/%d fires-without-catching%s\n",
 			r.class, r.fires, r.mutationTested, r.fires, denominatorMarker(r.fires))
