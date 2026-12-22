@@ -67,7 +67,7 @@ func newForgeRecorder(t *testing.T) *forgeRecorder {
 		// #562, moved down a layer: the minted token's value names the installation owner it
 		// was minted for. A token from the wrong installation cannot see this repo, and the
 		// forge says so in the words GitHub uses.
-		const prefix = "fake-worker-installation-token-for-"
+		const prefix = "-installation-token-for-"
 		tokenOwner := ""
 		if i := strings.Index(rec.Auth, prefix); i >= 0 {
 			tokenOwner = strings.TrimSpace(rec.Auth[i+len(prefix):])
@@ -116,10 +116,14 @@ func newForgeRecorder(t *testing.T) *forgeRecorder {
 			if !set {
 				headRepo = baseRepo
 			}
+			author, set := os.LookupEnv("FAKEGH_PR_AUTHOR")
+			if !set {
+				author = "worker[bot]"
+			}
 			enc(map[string]any{
 				"number": 7, "state": strings.ToLower(env("FAKEGH_PR_STATE", "OPEN")),
 				"draft": false, "node_id": "PR_node", "changed_files": 1,
-				"user": map[string]any{"login": "worker[bot]", "id": 99},
+				"user": map[string]any{"login": author, "id": 99},
 				"base": map[string]any{"repo": map[string]any{"full_name": baseRepo}},
 				"head": map[string]any{
 					"repo": map[string]any{"full_name": headRepo},

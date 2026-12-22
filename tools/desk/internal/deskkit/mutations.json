@@ -1103,8 +1103,8 @@
     {
       "name": "#5457: a write verb forks the desktoken program again (deskreply names the binary beside its credential read)",
       "file": "cmd/deskreply/exec.go",
-      "old": "\tcred, err := deskkit.WriteVerbRoleCredential(\"deskreply\", \"worker\", repo)\n",
-      "new": "\tcred, err := deskkit.WriteVerbRoleCredential(\"deskreply\", \"worker\", repo)\n\t_ = \"desktoken\"\n"
+      "old": "\tcred, err := deskkit.WriteVerbRoleCredential(\"deskreply\", role, repo)\n",
+      "new": "\tcred, err := deskkit.WriteVerbRoleCredential(\"deskreply\", role, repo)\n\t_ = \"desktoken\"\n"
     },
     {
       "name": "#5457: a write-verb site bypasses the choke point (deskclose resolves the credential directly, no verb-scoped read)",

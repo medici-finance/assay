@@ -13,7 +13,7 @@ ruling: "https://github.com/medici-finance/assay/issues/4523#issuecomment-692369
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-17 by statusgen newbrief
 sources:
   - docs/desk-workflow-efficiency-spec.md
@@ -106,7 +106,7 @@ is asserted. Each test covers production flow plus the stated wrong-but-plausibl
 |---|-------|---------|--------|
 | 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPrepareFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewPrepareFlow ' "$o")` | exit 0; named PASS. Real dispatch preparation uses one exact-source context for round and packet; an allocated worktree at another head still yields assigned-head bytes, and duplicate immutable reads are counted once. |
 | 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPrepareInvalidation$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewPrepareInvalidation ' "$o")` | exit 0; named PASS. Head/base/body/review/check/access changes invalidate applicable inputs; a saved observation cannot bypass claim, attestation, authorization or immediate consequential freshness rechecks. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief desk-tools/41` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
+| 3 | check:ci +dereference | `statusgen --root . --consumers --brief desk-tools/41 --delivery 8a6d345ed3c38c0c0efe9d7a10e56b6d8e8b9a88 --base 1f579542d540633425d6fd4fe647d5805f1c9cfb` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
 
 ## Pre-mortem and detection
 
