@@ -13,15 +13,15 @@ import (
 func TestGuardRefusesEveryWriteShape(t *testing.T) {
 	permitted := [][]string{
 		{"gh", "api", "graphql", "-f", "query=query{viewer{login}}"},
-		{"gh", "api", "graphql", "-f", "query=query{viewer{login}}", "-F", "o=example-org", "-F", "r=loans"},
-		{"gh", "api", "repos/example-org/loans/issues", "-X", "GET"},
+		{"gh", "api", "graphql", "-f", "query=query{viewer{login}}", "-F", "o=example-org", "-F", "r=alpha"},
+		{"gh", "api", "repos/example-org/alpha/issues", "-X", "GET"},
 		// Field flags on a REST path ARE permitted once the read method is
 		// stated: that is gh's documented way to send them as a query string.
 		// Without this control the new rule could be satisfied by refusing
 		// every field flag, which would refuse the registry's own count probe.
-		{"gh", "api", "repos/example-org/loans/issues", "--method", "GET", "-f", "state=open"},
-		{"gh", "api", "repos/example-org/loans/issues", "-XGET", "-fstate=open"},
-		{"gh", "issue", "list", "-R", "example-org/loans", "--state", "open"},
+		{"gh", "api", "repos/example-org/alpha/issues", "--method", "GET", "-f", "state=open"},
+		{"gh", "api", "repos/example-org/alpha/issues", "-XGET", "-fstate=open"},
+		{"gh", "issue", "list", "-R", "example-org/alpha", "--state", "open"},
 		{"gh", "pr", "view", "12", "--json", "number"},
 		{"gh", "run", "list", "--limit", "5"},
 		{"statusgen", "--root", ".", "--lint"},

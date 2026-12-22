@@ -52,7 +52,7 @@ retired — see desk-supervision/24's Task step 8). Either shape's content is ex
 | `blocker_ref` | issue/PR/action the blocker points at |
 | `wake_predicate` | the checkable wake condition, one of the closed set below |
 | `deadline` | RFC3339/date, for `declared-deadline-reached` |
-| `recheck_reason` | required for `explicit-recheck-with-reason` |
+| `recheck_reason` | required for `explicit-recheck-with-reason`, which `deskevidence` also refuses without `repo` and `verifier` |
 | `prs` | the merged changes that delivered the brief: a list of `{repo, number, merge_sha}`, or — on a landed record, written by the writer only — `{withheld}` for a change the register's audience may not see. **Verifier-asserted, writer-dereferenced** (see "Join keys") |
 | `prs_unknown_reason` | closed set (`no-pr-delivery`); required exactly when `prs` is an explicit empty list, and valid only then |
 | `verifier_tier` | `any` or `strong` — the tier the run was admitted at; never a vendor or model name. Must equal the admitted binding's tier when it carries one |

@@ -986,8 +986,9 @@ passing run — which is why they are lint rules and not review vigilance.
       tracking commit and brief digest, each equal to the binding's.
       `--in-container` and `--check` with the record still refuse, and so does
       `--fail-first` under cross-repository admission. Protected
-      container execution needs explicit `--root` and refuses `--fail-first`,
-      whose baseline history is outside this plan. Credit is unchanged (`credit=credited` only); a digest match alone grants none.
+      container execution needs explicit `--root` and runs `--fail-first` for the
+      complete comparison of an approved transition
+      ([protected paths](protected-paths.md)). Credit is unchanged (`credit=credited` only); a digest match alone grants none.
     - `check` — deterministic but ENV-BOUND (a live PEM, a real queue, a tool on
       PATH). A runner executes it; CI skips an explicitly-classed one (its verdict
       rests on the verifier's authorship+signature, not on a CI re-run).

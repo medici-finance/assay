@@ -332,7 +332,7 @@ reversible desk default. All are now ruled on #8271. Each ruling's link is on it
 | The fixture role is not a superuser. | Grant `SUPERUSER`. |
 | While a tagged row's server is up, no other row starts; the next row starts only after teardown has confirmed the server is gone. | Start the next row before teardown completes, or run rows concurrently while a service is up. |
 | From the runner's own namespace, the server's port is refused while the row runs. | Listen on a non-loopback address. |
-| `netnsWrapperArgv` stays the only place a namespace argv is built, and the server starts only after the helper has approved. | Start the server before the helper. |
+| `netnsWrapperArgv` stays the only place a network-namespace argv is built, and the server starts only after the helper has approved. | Start the server before the helper. |
 
 ### Existing tests the D1 change touches
 

@@ -1,12 +1,12 @@
 // Command deskreply is the WORKER-side desk tool.
 // It encodes ONE workflow verb — "post a plain reply comment on MY OWN open PR" — as the
-// worker App (the worker App), so the worker can satisfy the PR review loop policy's
-// step 2 (workers MUST reply on findings) without a permission prompt every
-// iteration.
+// worker App (in the verifier's window, on a PR the verifier App opened, as the verifier
+// App: #9515), so the author can satisfy the PR review loop policy's step 2 (workers
+// MUST reply on findings) without a permission prompt every iteration.
 //
 // Identity separation is the POINT of this tool: the worker voice and the reviewer
-// App voice never share a tool. deskreply mints the WORKER App token read in process (deskkit.WriteVerbRoleCredential);
-// it NEVER mints the reviewer App token — it never reads REVIEWER_APP_ID /
+// App voice never share a tool. deskreply reads the worker or verifier App token in
+// process (deskkit.WriteVerbRoleCredential); it NEVER mints the reviewer App token — it never reads REVIEWER_APP_ID /
 // REVIEWER_INSTALL_ID / any reviewer App key, and never imports deskpost's mint code.
 // The unforgeable review gate depends on the reviewer App's voice being mintable ONLY
 // via deskpost's audited path; a worker tool that could post as the reviewer App would
@@ -32,9 +32,11 @@ USAGE:
   deskreply <owner/repo> <pr> --workpad --body-file F [--kind mr] [--dry-run]
   deskreply --version
 
-deskreply posts as the worker App (the worker App) — never as the reviewer App. It has
+deskreply posts as the worker App, never as the reviewer App. One exception: under the
+verify-desk loop, on a PR the verifier App opened, it posts as the verifier App. In that
+loop it refuses (exit 6) when the PR's author cannot be read. It has
 TWO verbs, both scoped to YOUR OWN open PR: a plain reply (always a new comment), and
---workpad (find the newest unresolved comment authored by the worker identity that
+--workpad (find the newest unresolved comment authored by the posting identity that
 carries the workpad marker and edit it in place, or create the first one — never a
 second). Neither verb reviews, verdicts, readies, or merges. Before writing, it
 checks that the PR is OPEN and its head is in the same repository. This checkout must

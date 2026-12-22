@@ -852,8 +852,12 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		return refuse("adoption needs the exact fail-first base and delivery with a file descriptor")
 	}
 	contract := contractOpen(sourceAcceptance, record, ff)
-	if ff.on && (moduleCache == "" || record != "" && !adopting && !contract) {
-		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache, and a protected (--transition-record) run takes no --fail-first")
+	// comparing is the protected comparison's open step: it downloads the
+	// delivery's first parent's modules (#9487). The names given here are
+	// held to the authenticated plan below, before any download.
+	comparing := ff.on && record != "" && !adopting && !contract
+	if ff.on && (moduleCache == "" || comparing && (sourceAcceptance || ff.base == "" || ff.delivering == "")) {
+		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache; a protected (--transition-record) run also needs --base and --delivering-commit and takes no --source-acceptance")
 	}
 	if rosterCopy != "" {
 		if p := rosterCopyPathProblem(home, rosterCopy); p != "" {
@@ -984,6 +988,13 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		}
 		if contract && !contractPlan(check, acceptance) {
 			return refuse("protected baseline differs from the approved source and transition chain")
+		}
+		if comparing {
+			transition, why := acceptanceRecordKind(descriptor)
+			if why != "" || !transition || baselineBinding(check) != nil ||
+				ff.base != acceptance.DeliveryParent || ff.delivering != acceptance.Delivery {
+				return refuse("--fail-first on a protected (--transition-record) run needs a complete same-repository transition, with --base and --delivering-commit its delivery's first parent and delivery as full commit ids")
+			}
 		}
 		cell.RunnerTree = acceptance.Source
 	}
@@ -1513,6 +1524,12 @@ func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation 
 		if why := acceptanceWitness(fresh, descriptor, block, current); why != "" {
 			return refuse("%s", why)
 		}
+		// Adoption, controls and source receipts hold their own Base cells.
+		if receipt.Acceptance.SourceRecord == "" && !strings.HasPrefix(descriptor, adoptMarker) && !strings.HasPrefix(descriptor, controlsMarker) {
+			if err := containerBaselineWitness(home, brief, check, fresh, descriptor, block); err != nil {
+				return refuse("%v", err)
+			}
+		}
 	}
 	opened, _ := time.Parse(time.RFC3339, receipt.Opened)
 	closed := nowFunc().UTC()
@@ -1925,6 +1942,12 @@ type receiptAcceptance struct {
 	// bytes are unchanged.
 	TrackingSource string `json:"tracking_source,omitempty"`
 	BriefSHA256    string `json:"brief_sha256,omitempty"`
+	// Delivery and DeliveryParent are the authenticated delivery and its
+	// first parent the host planner bound the approval to. The container reads
+	// no Git, so a protected comparison takes its base and delivery from these
+	// recorded values only (#9487). Both are empty when the plan names none.
+	Delivery       string `json:"delivery,omitempty"`
+	DeliveryParent string `json:"delivery_parent,omitempty"`
 }
 
 func acceptanceSHA(raw []byte) string {
@@ -1991,7 +2014,8 @@ func hostAcceptance(home, brief, record string, check []byte, hostLine string, s
 		}
 	}
 	a := &receiptAcceptance{DescriptorSHA: acceptanceSHA(raw), Source: full, Verify: plan.Verify,
-		VerifySHA: acceptanceSHA([]byte(plan.Verify)), Changes: plan.Changes, Original: plan.Original, Revisions: plan.Revisions}
+		VerifySHA: acceptanceSHA([]byte(plan.Verify)), Changes: plan.Changes, Original: plan.Original, Revisions: plan.Revisions,
+		Delivery: plan.Delivery, DeliveryParent: plan.DeliveryParent}
 	for _, row := range briefVerifyRows(plan.Verify) {
 		a.RunSet = append(a.RunSet, row.ID)
 	}
@@ -2109,7 +2133,7 @@ func containerAcceptance(receipt bracketReceipt, record, verify string) (protect
 	if !slices.Equal(added, a.Added) {
 		return fail("current author-added rows differ from receipt")
 	}
-	plan := protectedPlan{Verify: a.Verify, Original: a.Original, Revisions: a.Revisions, Changes: a.Changes}
+	plan := protectedPlan{Delivery: a.Delivery, DeliveryParent: a.DeliveryParent, Verify: a.Verify, Original: a.Original, Revisions: a.Revisions, Changes: a.Changes}
 	for _, id := range added {
 		plan.Added = append(plan.Added, checkFinding{ID: id, State: stateAuthorAdded})
 	}

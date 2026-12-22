@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -504,5 +505,92 @@ func TestGateTelemetryMalformedAuditLine(t *testing.T) {
 	code := runGateTelemetry(root)
 	if code != gtExitCheckedFailed {
 		t.Fatalf("exit = %d, want %d (gtExitCheckedFailed)", code, gtExitCheckedFailed)
+	}
+}
+
+// gtInlineGateWindow is a window whose every other source is usable, so the
+// exit code depends only on the inline ci-red class's fires.
+func gtInlineGateWindow(t *testing.T, fires string) string {
+	t.Helper()
+	return gtWindow(t, "[]", "[]", `[{"class":"ci-red","fires":[`+fires+`]}]`,
+		gtDeskLine("deskpost", gtVerbReadyReversal, 1, "ok")+"\n")
+}
+
+// gtAttributionCases is shared by the text and flow views so both are held to
+// the same counts. The measured rows pin output that predates unknown support.
+var gtAttributionCases = []struct {
+	name, fires, line, row, reason string
+	exit                           int
+}{
+	{
+		name:  "measured",
+		fires: `{"pr":1,"blockedDefect":true},{"pr":2,"blockedDefect":false}`,
+		line:  "gate-class ci-red: fires=2 blocked=1 mutationTested=false catch-rate=1/2 small-n (n=2)\n",
+		row:   `[{"class":"ci-red","fires":2,"blocked":1,"catch_known":true}]`,
+	},
+	{
+		name:  "measured-none-blocked",
+		fires: `{"pr":1,"blockedDefect":false},{"pr":2,"blockedDefect":false}`,
+		line:  "gate-class ci-red: fires=2 blocked=0 mutationTested=false catch-rate=0/2 fires-without-catching small-n (n=2)\n",
+		row:   `[{"class":"ci-red","fires":2,"blocked":0,"catch_known":true}]`,
+	},
+	{
+		name:  "mixed",
+		fires: `{"pr":1,"blockedDefect":true},{"pr":2,"blockedDefect":false},{"pr":3,"blockedDefect":null},{"pr":4}`,
+		line: "gate-class ci-red: fires=4 blocked=1 unknown=2 mutationTested=false catch-rate=could-not-check " +
+			"(2 of 4 fire(s) carry no blockedDefect verdict; blocked counts only the 2 measured)\n",
+		row:    `[{"class":"ci-red","fires":4,"blocked":1,"unknown":2,"catch_known":false}]`,
+		reason: "gate-class ci-red: 2 of 4 fire(s) carry no blockedDefect verdict",
+		exit:   gtExitCouldNotCheck,
+	},
+	{
+		name:  "all-unknown",
+		fires: `{"pr":1,"blockedDefect":null},{"pr":2}`,
+		line: "gate-class ci-red: fires=2 blocked=0 unknown=2 mutationTested=false catch-rate=could-not-check " +
+			"(2 of 2 fire(s) carry no blockedDefect verdict; blocked counts only the 0 measured)\n",
+		row:    `[{"class":"ci-red","fires":2,"blocked":0,"unknown":2,"catch_known":false}]`,
+		reason: "gate-class ci-red: 2 of 2 fire(s) carry no blockedDefect verdict",
+		exit:   gtExitCouldNotCheck,
+	},
+}
+
+// regression: #8336
+func TestInlineGateUnknownAttribution(t *testing.T) {
+	for _, c := range gtAttributionCases {
+		t.Run(c.name, func(t *testing.T) {
+			root := gtInlineGateWindow(t, c.fires)
+			var code int
+			out := captureStdout(t, func() { code = runGateTelemetry(root) })
+			if !strings.Contains(out, c.line) {
+				t.Errorf("missing line %q in:\n%s", c.line, out)
+			}
+			if code != c.exit {
+				t.Errorf("exit = %d, want %d", code, c.exit)
+			}
+		})
+	}
+}
+
+// regression: #8336
+func TestFlowGateAttribution(t *testing.T) {
+	for _, c := range gtAttributionCases {
+		t.Run(c.name, func(t *testing.T) {
+			got := computeGateCatchOverride(gtInlineGateWindow(t, c.fires))
+			row, err := json.Marshal(got.GateClasses)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(row) != c.row {
+				t.Errorf("gate_classes = %s, want %s", row, c.row)
+			}
+			if got.Reason != c.reason {
+				t.Errorf("reason = %q, want %q", got.Reason, c.reason)
+			}
+			// The other flow source is held at "ok" so only this one decides.
+			rep := FlowReport{CISlotSaturation: FlowCISlotSaturation{Status: "ok"}, GateCatchOverride: got}
+			if code := flowExitCode(rep); code != c.exit {
+				t.Errorf("exit = %d, want %d (status %q)", code, c.exit, got.Status)
+			}
+		})
 	}
 }
