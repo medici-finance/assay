@@ -131,6 +131,8 @@ func TestRecheckWithoutTrustHolds(t *testing.T) {
 	verified.Outcome = "verified"
 	otherRepo := recheckRcpt("r-01", trusted, "fixture rebuilt", "2026-09-20T00:00:00Z")
 	otherRepo.Repo = "medici-finance/other"
+	absentRepo := recheckRcpt("r-01", trusted, "fixture rebuilt", "2026-09-20T00:00:00Z")
+	absentRepo.Repo = ""
 	cases := []struct {
 		name     string
 		roster   bool
@@ -153,6 +155,7 @@ func TestRecheckWithoutTrustHolds(t *testing.T) {
 		{"deadline predicate, stray reason", true, strayReason(deskkit.WakeDeadlineReached), nil},
 		{"verified outcome", true, []deskkit.WakeReceipt{verified}, nil},
 		{"another repository's receipt", true, []deskkit.WakeReceipt{otherRepo}, nil},
+		{"receipt names no repository", true, []deskkit.WakeReceipt{absentRepo}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -179,14 +182,44 @@ func TestRecheckWithoutTrustHolds(t *testing.T) {
 	}
 	// An unknown root repository cannot bind the receipt, even to one that names no repository.
 	plantAllowedRoster(t, "medici-finance/assay")
-	noRepo := recheckRcpt("r-01", trusted, "fixture rebuilt", "2026-09-20T00:00:00Z")
-	noRepo.Repo = ""
 	root := planFixtureRoot(t, map[string]string{"01": filledRiskBrief()})
-	writeReceipts(t, root, noRepo)
+	writeReceipts(t, root, absentRepo)
 	v := recheckLoop(root)
 	v.RootRepo = ""
 	if disp, _, _ := dispositionsOf(t, v); disp[recheckBrief] != dispAwaitingHuman {
 		t.Errorf("unknown root repository: classified %v; want awaiting-human", disp[recheckBrief])
+	}
+}
+
+// The receipt binds to the scanned root's own repository: a configured root's Repo when the plan
+// runs over configured roots, else the home repository. The match ignores case.
+// regression: #5112
+func TestRecheckRootBinding(t *testing.T) {
+	plantAllowedRoster(t, "medici-finance/assay", "medici-finance/other")
+	const home, second = "medici-finance/assay", "medici-finance/other"
+	for _, c := range []struct {
+		name, configured, receipt string
+		want                      disposition
+	}{
+		{"configured root, its own receipt", second, second, dispDispatchForEvidence},
+		{"configured root, home receipt", second, home, dispAwaitingHuman},
+		{"configured root, no repo", second, "", dispAwaitingHuman},
+		{"home root, mixed case", "", "Medici-Finance/Assay", dispDispatchForEvidence},
+		{"configured root, mixed case", second, "Medici-Finance/Other", dispDispatchForEvidence},
+	} {
+		root := planFixtureRoot(t, map[string]string{"01": filledRiskBrief()})
+		rec := recheckRcpt("r-01", "assay-verifier-app[bot]", "fixture rebuilt", "2026-09-20T00:00:00Z")
+		rec.Repo = c.receipt
+		writeReceipts(t, root, rec)
+		v, id := recheckLoop(root), recheckBrief
+		if c.configured != "" {
+			v.Roots = []deskkit.RootConfig{{Repo: c.configured, Path: root}}
+			id = c.configured + ":" + recheckBrief
+		}
+		disp, reason, _ := dispositionsOf(t, v)
+		if got, ok := disp[id]; !ok || got != c.want {
+			t.Errorf("%s: classified %v (found %v, reason %q); want %v", c.name, got, ok, reason[id], c.want)
+		}
 	}
 }
 
