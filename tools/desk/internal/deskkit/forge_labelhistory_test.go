@@ -36,7 +36,7 @@ func TestLabelEventsCarryActorID(t *testing.T) {
 		s := newGoldenServer(t)
 		s.timeline = []map[string]any{
 			{"event": "labeled", "label": map[string]any{"name": "a"}, "actor": map[string]any{"login": "desk[bot]", "id": 4242}},
-			{"event": "unlabeled", "label": map[string]any{"name": "a"}, "actor": map[string]any{"login": "ian", "id": 20959}},
+			{"event": "unlabeled", "label": map[string]any{"name": "a"}, "actor": map[string]any{"login": "ian", "id": 1001}},
 			{"event": "unlabeled", "label": map[string]any{"name": "b"}},
 		}
 		f := &GitHubForge{Token: "stub", BaseURL: s.srv.URL}
@@ -52,7 +52,7 @@ func TestLabelEventsCarryActorID(t *testing.T) {
 				t.Fatalf("%s: %v", read.name, err)
 			}
 			if len(got) != 3 || got[0].AppliedBy != "desk[bot]" || got[0].AppliedByID != 4242 || got[0].Removed ||
-				got[1].AppliedBy != "ian" || got[1].AppliedByID != 20959 || !got[1].Removed ||
+				got[1].AppliedBy != "ian" || got[1].AppliedByID != 1001 || !got[1].Removed ||
 				got[2].AppliedBy != "" || got[2].AppliedByID != 0 {
 				t.Errorf("%s: events = %+v", read.name, got)
 			}
