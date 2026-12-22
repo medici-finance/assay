@@ -646,6 +646,23 @@ func TestMergedNotClosed(t *testing.T) {
 		}
 	})
 
+	// regression: #8886
+	t.Run("superseded by a PR merged into a side branch is refused", func(t *testing.T) {
+		s, rul := baseWorld(t)
+		s.pulls[testRepo+"#"+fmt.Sprint(unmergedPR)] =
+			fmt.Sprintf(`{"number":%d,"state":"closed","merged":true,"base":{"ref":"stack/side"}}`, unmergedPR)
+		delete(s.threads, testRepo+"#"+fmt.Sprint(subjectIssue))
+		s.plantProposal(testRepo, subjectIssue, workerLogin, fmt.Sprintf("#%d", unmergedPR))
+		code, out := execCLI(modeSuperseded, "-R", testRepo, fmt.Sprint(subjectIssue),
+			"--by", fmt.Sprintf("#%d", unmergedPR), "--rulings", rul)
+		if code != deskkit.ExitRefused {
+			t.Fatalf("want exit 5, got %d\n%s", code, out)
+		}
+		if s.closes() != 0 {
+			t.Fatalf("closed %d items against a side-branch merge", s.closes())
+		}
+	})
+
 	t.Run("control: the same PR merged closes", func(t *testing.T) {
 		s, rul := baseWorld(t)
 		s.pulls[testRepo+"#"+fmt.Sprint(unmergedPR)] = pullJSON(unmergedPR, "closed", true)

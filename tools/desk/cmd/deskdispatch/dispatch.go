@@ -166,6 +166,8 @@ type dispatchOpts struct {
 	npmPackage string
 	npmCache   string
 	npmBuild   bool
+	// signal is --signal-gate's input (cli.go executeSignalGate).
+	signal signalGateOpts
 	// itemAlias is the `<alias>:` prefix split off the item key (deliverable.go) — the alias the
 	// brief is TRACKED under. item carries the key WITHOUT it, so every derivation below (claim
 	// key, branch, worktree name) sees the ordinary grammar.
@@ -1368,7 +1370,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 	// way (#6173). It is resolved here, pre-claim, and a key whose brief cannot be read is REFUSED
 	// rather than reported as "not human-gated". It feeds the gate steps and the phantom check's
 	// `delivery:` set-aside (gateOpts).
-	if !plan.gateHuman && strings.TrimSpace(o.brief) == "" {
+	// Keep the tracking path already selected at split-repo admission.
+	if !plan.gateHuman && plan.keyBrief == "" && strings.TrimSpace(o.brief) == "" {
 		kb, shown, kerr := keyBriefFn(o)
 		if kerr != nil {
 			return plan, kerr

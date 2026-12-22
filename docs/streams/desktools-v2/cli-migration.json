@@ -362,6 +362,11 @@
       "reason": "throwaway-server verification drill for the local PostgreSQL scripts (desk-containers/26 Verify row 7): starts its own two disposable compose projects, runs one pass of about 21 checks against provision-cell.sh and restore.sh and exits non-zero on any failure (it carries no mutation code: the five mutations are manual edit-and-rerun steps in the brief's Verify row 7); a test instrument, never the operator's backup, restore or provisioning path"
     },
     {
+      "class": "test",
+      "pattern": "containers/postgres/kind-drill.sh",
+      "reason": "throwaway-cluster verification drill for the CloudNativePG path (desk-containers/27 Verify row 9): creates its own kind cluster and source compose project, runs migrate-cell.sh and the restore and isolation checks against them, and deletes both on every exit; --mutation M1 to M4 plants one defect in a copy under its own temporary directory, never in the checkout; it refuses any kube context but its own; a test instrument, never the operator's migration path"
+    },
+    {
       "class": "library",
       "pattern": "containers/postgres/lib.sh",
       "reason": "shared helper sourced by the containers/postgres operator scripts (desk-containers/26); no shebang, no main guard, no argument parser and never run on its own"
@@ -415,6 +420,11 @@
       "class": "demo",
       "pattern": "docs/proposals/verifyrun-disposable-postgres/prototype.sh",
       "reason": "throwaway prototype for the staged design of issue #8271: run by hand inside a local --network none container per the proposal page, named by no workflow, Makefile or plugin bundle, never installed or released as an operator CLI"
+    },
+    {
+      "class": "demo",
+      "pattern": "docs/proposals/non-ci-architecture/examples/population_rehearsal.py",
+      "reason": "disposable decision rehearsal for issue #5502: takes no arguments, is run by hand per its proposal page to execute four named offline Go tests with module downloads disabled, is named by no workflow, Makefile or plugin bundle, and is never installed or released as an operator CLI"
     },
     {
       "class": "fixture",
@@ -1226,6 +1236,21 @@
       "basis": "1057 LOC, ~2 verbs, ~0 flags at 3ad1ad83c871",
       "owner": "desktools-v2/35",
       "state": "migrated"
+    },
+    {
+      "executable": "deskkube",
+      "path": "tools/desk/cmd/deskkube",
+      "kind": "go",
+      "module": "tools/desk",
+      "release": "desk-tools release archive (release.yml cmd/* loop) and Makefile DESK_CMDS",
+      "consumers": [
+        "tools/desk/README.md"
+      ],
+      "parser": "Cobra through tools/desk/internal/cli; generic owner fixture qualification pending",
+      "complexity": "simple",
+      "basis": "1 pass-through root plus 2 verbs (doctor, whoami), 2 command flags; the kubectl argv policy belongs to the package's own tests and mutation spec, shared CLI qualification to this owner",
+      "owner": "desktools-v2/56",
+      "state": "pending"
     },
     {
       "executable": "desklabel",
@@ -2399,6 +2424,22 @@
       "complexity": "simple",
       "basis": "85 lines at 176847f81475",
       "owner": "desktools-v2/57",
+      "state": "pending"
+    },
+    {
+      "executable": "migrate-cell.sh",
+      "path": "containers/postgres/migrate-cell.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "repo tooling; run by an operator on the host that runs the local PostgreSQL compose project, with a kube context for the CloudNativePG cluster, to move one cell to it (docs/postgres.md); not released or built by a workflow",
+      "consumers": [
+        "docs/postgres.md",
+        "containers/k8s/components/postgres/cell-example-cell.yaml"
+      ],
+      "parser": "bash manual flag loop",
+      "complexity": "simple",
+      "basis": "427 lines at c7f8a9118f (desk-containers/27)",
+      "owner": "desktools-v2/35",
       "state": "pending"
     },
     {

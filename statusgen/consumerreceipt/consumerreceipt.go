@@ -302,7 +302,26 @@ func (s rowScan) note() string {
 	return " (ignored: " + strings.Join(s.skipped, "; ") + ")"
 }
 
-var runnerRe = regexp.MustCompile(`^(.+?)\s+@\s+([0-9a-f]{12})(\+dirty|\+unknown)?$`)
+var runnerRe = regexp.MustCompile(`^(.+?)\s+@\s+([0-9a-f]{12})(\+dirty|\+unknown)?( .*)?$`)
+var runnerSeparatorRe = regexp.MustCompile(`\s+@\s+`)
+var runnerAttributionRe = regexp.MustCompile(`^(?: \(on-behalf-of human:[^\s()|]+\))?(?: \((?:forge-identity|ci-env|git-config)\))?$`)
+
+// validRunnerProvenance follows verifyrun's runnerCellWithReads order. A
+// could-not-check here describes the read recorder, not the contract result.
+// Consume one complete token at the start so stray text cannot disappear.
+func validRunnerProvenance(tail string) bool {
+	if strings.HasPrefix(tail, " (reads ") {
+		digest, reason, ok := evaluation.ReadSetToken(tail)
+		if !ok || (digest == "" && strings.TrimSpace(reason) == "") {
+			return false
+		}
+		tail, ok = strings.CutPrefix(tail, " "+evaluation.ReadSetCellToken(digest, reason))
+		if !ok {
+			return false
+		}
+	}
+	return runnerAttributionRe.MatchString(tail)
+}
 
 // contractRow reads every Evidence row for the contract id at the main head and
 // picks one of those that qualify. A row qualifies only when every one of its
@@ -373,7 +392,7 @@ func (g gitReader) contractRow(in Input, raw, head, landing, contract string) (r
 		}
 		runner := strings.Trim(strings.TrimSpace(cells[runnerIdx]), "`")
 		m := runnerRe.FindStringSubmatch(runner)
-		if m == nil {
+		if m == nil || runnerSeparatorRe.MatchString(m[1]) || !validRunnerProvenance(m[4]) {
 			scan.skipped = append(scan.skipped, fmt.Sprintf("line %d Runner %q is not `<identity> @ <12-char SHA>`", n, runner))
 			continue
 		}

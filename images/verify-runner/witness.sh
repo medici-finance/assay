@@ -37,7 +37,11 @@
 # namespace id, then runs
 #   unshare --user --map-root-user --net statusgen __verifyrun-netns <outer-id> \
 #     statusgen verifyrun --sandbox container-netns --brief <path> --root /work/checkout \
-#       --admission-receipt <receipt> --container-image-digest <digest> --witness <file>
+#       --admission-receipt <receipt> --container-image-digest <digest> --witness <file> \
+#       --service-lane witness-job
+# The last flag selects the disposable-PostgreSQL lane (verifyrun-services/03): a row tagged
+# service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN gets its own server inside this one
+# namespace, after the helper has approved it. No other caller passes it.
 # statusgen's own helper raises lo inside the new namespace (a new namespace starts with lo
 # DOWN) and proves lo is up, no other interface is up and the namespace differs from <outer-id>,
 # and only then execs verifyrun. Every boundary failure is terminal: there is no unsandboxed
@@ -423,13 +427,23 @@ case $1 in
         || die "execution source proof failed: no row ran"
     fi
     admission
+    # An explicit protected comparison is selected by the host receipt.
+    # No new pod input, script or external history path is accepted.
+    baseline=()
+    if [ "$1" = forge-neutral/39 ]; then
+      parent=$(/usr/bin/jq -er 'if .acceptance.source_record != null and .module_cache.base != null then .module_cache.base else "none" end' "$RECEIPT") || die "invalid source receipt"
+      if [ "$parent" != none ]; then
+        [ "$SOURCE_PROOF" = 1 ] && [ "$parent" = 933e3cbb552db7f8ebc1245312c553e221a32362 ] || die "unbound comparison"
+        baseline=(--fail-first --base "$parent" --delivering-commit 322a0f6d7cc67497d89ddae29557d4a039462f2b --base-log /tmp/verify-parent-output)
+      fi
+    fi
     [ -z "$DELIVERY_SHA" ] || export ASSAY_DELIVERY_SHA="$DELIVERY_SHA"
     [ -z "$DELIVERY_BASE" ] || export ASSAY_DELIVERY_BASE_SHA="$DELIVERY_BASE"
     # statusgen's output goes to the log as it comes and is kept in this shell's memory, never
     # in a file a row could also write
     exec 3>&1
     out=$(netns_run statusgen verifyrun --sandbox container-netns --brief "$BRIEF" --root "$WORK" \
-      --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS" \
+      --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS" --service-lane witness-job ${baseline[@]+"${baseline[@]}"} \
       | { while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%s\n' "$l"; done; }
       exit "${PIPESTATUS[0]}")
     rc=$?

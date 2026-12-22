@@ -356,7 +356,7 @@ func ciCrossModuleRegistry() []ciEntry {
 	statusgenJob := ciJobRef{id: "build-test-shard", matrixValue: "statusgen", check: "build-test-shard (statusgen)"}
 	const statusgenInvoke = "cd statusgen && go test -timeout 20m ./..."
 	deskFloorJob := ciJobRef{id: "build-test-shard", matrixValue: "desk-1", check: "build-test-shard (desk-1)"}
-	deskShardInvokes := []string{"go-test-shard.py --shards", `cd tools/desk && go test "${pkgs[@]}"`}
+	deskShardInvokes := []string{"go-test-shard.py --shards", `cd tools/desk && go test -timeout 20m "${pkgs[@]}"`}
 
 	toolsDeskJob := ciJobRef{
 		id:          "test",
@@ -501,6 +501,10 @@ func ciCrossModuleRegistry() []ciEntry {
 			reads:      []string{"schemas/review-observation-v1.json"},
 			runInvokes: deskShardInvokes,
 			why:        "the review observation wire schema must qualify against its actual internal Go decoder and planner; the unconditional desk module test job runs on schema-only changes"},
+		{test: "tools/desk/internal/reviewprofile/contract_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"schemas/review-assessment-v1.json", "spec/review-assessment-v1.md"},
+			runInvokes: deskShardInvokes,
+			why:        "the review assessment wire schema must match the reviewprofile reader's closed shape and the spec's manifest digest vector must match its digest; the unconditional desk module test job runs on schema- and spec-only changes"},
 		{
 			test: "loopadmin/runner/request_test.go", module: "loopadmin",
 			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,

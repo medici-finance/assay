@@ -846,8 +846,22 @@ func repoRoot() (string, error) {
 	}
 }
 
+// caseOrRoot resolves a characterization tag's oracle path in the case directory first, then
+// from the repository root. A case's own tests name its `oracle.md`; a rehearsal run's tests
+// name the oracle it writes from the repository root (docs/incident-refactor-rehearsal.md
+// §Outputs). Both must resolve, so neither shape reads as untriaged for want of a path (#8774).
+type caseOrRoot struct{ caseFS, rootFS fs.FS }
+
+func (c caseOrRoot) Open(name string) (fs.File, error) {
+	f, err := c.caseFS.Open(name)
+	if err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return f, err
+	}
+	return c.rootFS.Open(name)
+}
+
 // residueOf reads one rehearsal fixture's oracle and checks its module against it: every
-// characterization test in the fixture module has a §3 row.
+// characterization test in the fixture module has a §3 row in the oracle its tag names.
 func residueOf(t *testing.T, name string) []testledger.TriageRow {
 	t.Helper()
 	dir := filepath.Join("testdata", "rehearsal", name)
@@ -855,12 +869,16 @@ func residueOf(t *testing.T, name string) []testledger.TriageRow {
 	if err != nil {
 		t.Fatalf("read %s oracle: %v", name, err)
 	}
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatalf("repository root: %v", err)
+	}
 	fsys := os.DirFS(dir)
 	tests, err := testledger.Tests(fsys)
 	if err != nil || len(tests) == 0 {
 		t.Fatalf("Tests(%s): %d tests, %v", dir, len(tests), err)
 	}
-	if u := testledger.Untriaged(tests, fsys); len(u) != 0 {
+	if u := testledger.Untriaged(tests, caseOrRoot{fsys, os.DirFS(root)}); len(u) != 0 {
 		t.Errorf("%s: characterization tests with no §3 row: %v", name, u)
 	}
 	return testledger.Residue(string(b))
@@ -875,7 +893,7 @@ func TestResidueFixtures(t *testing.T) {
 	if len(complete) != 0 || len(gap) != 1 {
 		t.Fatalf("residue: want complete=0 gap=1, got complete=%v gap=%v", complete, gap)
 	}
-	if gap[0].Test != "TestCharKeyCaseFolded" || !strings.HasPrefix(gap[0].Reason, "`Allow` lower-cases the key") {
+	if gap[0].Test != "TestCharKeyCaseFolded" || !strings.HasPrefix(gap[0].Reason, "`Allow` lower-cases every key") {
 		t.Errorf("gap residue is %+v, want the unexplained TestCharKeyCaseFolded, its reason whole", gap[0])
 	}
 	if testledger.DecisionBody(complete) != "" {
@@ -883,6 +901,39 @@ func TestResidueFixtures(t *testing.T) {
 	}
 	if n := strings.Count(testledger.DecisionBody(gap), "\n## Question "); n != 1 {
 		t.Errorf("gap ask has %d questions, want 1", n)
+	}
+}
+
+// TestResidueRootTagResolves pins caseOrRoot: a tag naming the case's own oracle and a tag
+// naming an oracle from the repository root both resolve, and a test neither oracle triages
+// is still listed, so the fallback never hides an untriaged test.
+//
+// regression: #8774
+func TestResidueRootTagResolves(t *testing.T) {
+	src := func(name, oracle string) string {
+		return "package c\n\nimport \"testing\"\n\n// characterization: c " + oracle + "\nfunc " + name + "(t *testing.T) {}\n"
+	}
+	table := func(names ...string) string {
+		s := "## 3. Current behaviour\n\n| test | verdict | reason | maps to |\n|---|---|---|---|\n"
+		for _, n := range names {
+			s += "| " + n + " | keep | sourced | S-c |\n"
+		}
+		return s + "\n## 4. Invariants\n"
+	}
+	caseFS := fstest.MapFS{
+		"local_test.go": {Data: []byte(src("TestCharLocal", "oracle.md"))},
+		"root_test.go":  {Data: []byte(src("TestCharRoot", "docs/investigations/c-oracle.md"))},
+		"stray_test.go": {Data: []byte(src("TestCharStray", "docs/investigations/c-oracle.md"))},
+		"oracle.md":     {Data: []byte(table("TestCharLocal"))},
+	}
+	rootFS := fstest.MapFS{"docs/investigations/c-oracle.md": {Data: []byte(table("TestCharRoot"))}}
+	tests, err := testledger.Tests(caseFS)
+	if err != nil || len(tests) != 3 {
+		t.Fatalf("Tests: %d tests, %v", len(tests), err)
+	}
+	got := testledger.Untriaged(tests, caseOrRoot{caseFS, rootFS})
+	if len(got) != 1 || !strings.Contains(got[0], ".TestCharStray (docs/investigations/c-oracle.md has no row for it)") {
+		t.Errorf("Untriaged = %q, want only TestCharStray listed as having no row", got)
 	}
 }
 

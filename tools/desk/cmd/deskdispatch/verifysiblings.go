@@ -51,8 +51,9 @@ func writeVerifyParentLine(b *strings.Builder, home string, siblings []string) {
 		for _, s := range siblings {
 			names = append(names, fmt.Sprintf("`../%s` → `%s`", s, filepath.Join(parent, s)))
 		}
-		fmt.Fprintf(b, "- **Sibling snapshots:** %s — READ-ONLY extracts of each declared sibling repository's merged "+
-			"main (`refs/remotes/origin/main`), owned by this run alone. Never write there; never read a sibling's "+
+		fmt.Fprintf(b, "- **Sibling snapshots:** %s — READ-ONLY git checkouts of each declared sibling repository's merged "+
+			"main (HEAD detached at the commit `refs/remotes/origin/main` names), owned by this run alone, so a "+
+			"Verify row's `git -C ../<repo>` reads that commit. Never write there; never read a sibling's "+
 			"shared working tree instead.\n", strings.Join(names, ", "))
 	}
 	// The common clause C7 binds every dispatched agent to the INHERITED GOCACHE and

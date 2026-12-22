@@ -1,0 +1,11 @@
+# PostgreSQL on Kubernetes with CloudNativePG (docs/postgres.md, "Kubernetes").
+# Namespaced objects only. The operator, the Barman Cloud Plugin, cert-manager and the assay-pg
+# namespace are prerequisites the cluster operator installs; nothing here creates them.
+# secret.example.yaml is deliberately NOT listed: Secrets are created out of band.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - cluster.yaml
+  - objectstore.yaml
+  - scheduledbackup.yaml
+  - cell-example-cell.yaml
