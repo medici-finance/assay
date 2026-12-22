@@ -23,8 +23,6 @@ func TestArchDigestPinAdmits(t *testing.T) {
 		"uname-aarch64": "ARG GIT_TARBALL_SHA256_AARCH64=" + archHex("a-uname-aarch64", 64),
 		"indented":      "    GH_SHA256_ARM64=" + archHex("a-indented", 64),
 		"trailing-crlf": "ARG GH_SHA256_AMD64=" + archHex("a-trailing-crlf", 64) + " \t\r\n",
-		"added-marker":  "+ARG GH_SHA256_AMD64=" + archHex("a-added-marker", 64),
-		"removed-mark":  "-ARG GH_SHA256_AMD64=" + archHex("a-removed-mark", 64),
 		"dockerfile": "ARG GH_VERSION=2.0.0\n" +
 			"ARG GH_SHA256_AMD64=" + archHex("a-df-amd64", 64) + "\n" +
 			"ARG GH_SHA256_ARM64=" + archHex("a-df-arm64", 64) + "\n" +
@@ -56,6 +54,10 @@ func TestArchDigestPinDiff(t *testing.T) {
 // TestArchDigestPinRefuses: every row is one step outside the exempt shape and must keep
 // its high-entropy-run refusal. Each row also scans CLEAN with the entry forced open, so the
 // refusal is the entry's narrowness at work, not another arm catching the row first.
+// The two marker rows are the raw text of a diff line: every diff reader strips the marker
+// before it scans (TestArchDigestPinDiff), so the entry does not admit one.
+//
+// regression: #9265
 func TestArchDigestPinRefuses(t *testing.T) {
 	pin := func(name string) string { return archHex("r-"+name, 64) }
 	cases := map[string]string{
@@ -71,6 +73,8 @@ func TestArchDigestPinRefuses(t *testing.T) {
 		"trailing-text":   "ARG GH_SHA256_AMD64=" + pin("trailing-text") + " # pinned",
 		"trailing-cont":   "ENV GH_SHA256_AMD64=" + pin("trailing-cont") + " \\",
 		"leading-text":    "x ARG GH_SHA256_AMD64=" + pin("leading-text"),
+		"plus-marker":     "+ARG GH_SHA256_AMD64=" + pin("plus-marker"),
+		"minus-marker":    "-ARG GH_SHA256_AMD64=" + pin("minus-marker"),
 		"export-form":     "export GH_SHA256_AMD64=" + pin("export-form"),
 		"credential-tool": "ARG SIGNING_SEC" + "RET_SHA256_AMD64=" + pin("credential-tool"),
 		"base62-value":    "ARG GH_SHA256_AMD64=" + benignRand("r-base62", benignBase62, 64),

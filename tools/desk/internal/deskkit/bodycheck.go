@@ -1705,11 +1705,12 @@ func isDigestKeyAssign(raw string, start int, run string) bool {
 }
 
 // reArchPinHead is everything an arch-pinned digest line may carry in front of its `=`:
-// an optional diff marker, optional indentation, an optional Dockerfile ARG or ENV, then
-// the key TOOL_SHA256_ARCH. TOOL is one or more ALL-CAPS words joined by `_`; ARCH is one
-// of archPinArches. Anything else on the line before the `=` fails the match.
+// optional indentation, an optional Dockerfile ARG or ENV, then the key TOOL_SHA256_ARCH.
+// TOOL is one or more ALL-CAPS words joined by `_`; ARCH is one of archPinArches. Anything
+// else on the line before the `=` fails the match, a diff's `+` or `-` included: the diff
+// readers (DiffLineIndex, AddedLinesByFile) strip that marker before they scan.
 var reArchPinHead = regexp.MustCompile(
-	`^[+-]?[ \t]*(?:(?:ARG|ENV)[ \t]+)?([A-Z][A-Z0-9]*(?:_[A-Z][A-Z0-9]*)*)_SHA256_(` +
+	`^[ \t]*(?:(?:ARG|ENV)[ \t]+)?([A-Z][A-Z0-9]*(?:_[A-Z][A-Z0-9]*)*)_SHA256_(` +
 		strings.Join(archPinArches, "|") + `)$`)
 
 // isArchDigestPin reports whether the run raw[start:end] is the tail of a per-architecture
@@ -1723,9 +1724,9 @@ var reArchPinHead = regexp.MustCompile(
 //     uppercase, nothing glued on.
 //  2. The run ends the line: only blanks (and a CR) may follow it before the newline or the
 //     end of the surface. A pin followed by any other text is refused.
-//  3. The line up to the `=` matches reArchPinHead in full: optional diff marker,
-//     indentation, ARG or ENV, then TOOL_SHA256_ARCH with ARCH on the closed archPinArches
-//     list. Text in front of the key, a lowercase key or any other suffix is refused.
+//  3. The line up to the `=` matches reArchPinHead in full: optional indentation,
+//     ARG or ENV, then TOOL_SHA256_ARCH with ARCH on the closed archPinArches list. Text in
+//     front of the key, a lowercase key or any other suffix is refused.
 //  4. TOOL carries no credentialStems entry, the same fence isDigestKeyAssign keeps.
 func isArchDigestPin(raw string, start, end int) bool {
 	run := raw[start:end]
