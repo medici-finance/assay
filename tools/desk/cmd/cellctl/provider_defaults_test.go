@@ -212,7 +212,7 @@ func TestProviderDefaultsBuiltBinaryLaunch(t *testing.T) {
 		t.Run(tc.provider, func(t *testing.T) {
 			f := catalogFixture(t)
 			f.prepareLocalLaunch(t)
-			r := f.run(t, []string{"CELLCTL_DESKWT=0", "ANTHROPIC_DEFAULT_OPUS_MODEL=stale-alias", "CLAUDE_CODE_EFFORT_LEVEL=low", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true"}, "desk", "example", tc.role, "--provider", tc.provider)
+			r := f.run(t, []string{"CELLCTL_DESKWT=0", "CELL_VERIFY_SHARED_ROOTS=1", "ANTHROPIC_DEFAULT_OPUS_MODEL=stale-alias", "CLAUDE_CODE_EFFORT_LEVEL=low", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true"}, "desk", "example", tc.role, "--provider", tc.provider)
 			if r.code != 0 {
 				t.Fatalf("launch: %+v", r)
 			}

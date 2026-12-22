@@ -27,8 +27,9 @@ import (
 // the credential of the role its loop acts under, so this read applies the same check
 // (RequireLoopRole) before any custody is read: a refusal is returned as is. The two verbs
 // whose posting identity is fixed by design (deskreply posts as worker, deskevidence as
-// verifier, from whichever window calls them) are the exception the fork made through
-// --cross-role: for them a refusal is admitted, and the override is written to the audit
+// verifier, from whichever window calls them; deskreply also asks for the verifier's own role
+// in the verifier's own loop, #9515, which this check admits as is) are the exception
+// the fork made through --cross-role: for them a refusal is admitted, and the override is written to the audit
 // log as a desktoken row carrying the same text the CLI records, on every use. No other
 // verb gets an override, exactly as before.
 //

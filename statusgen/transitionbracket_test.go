@@ -323,7 +323,7 @@ func TestTransitionBracketRefusals(t *testing.T) {
 				t.Fatalf("not refused before witness: %d %s", r.code, diag)
 			}
 			f.containerFixture.assertNothingRan(t, getFile(t, f.brief))
-			if name == "fail-first" && !strings.Contains(diag, "protected container execution cannot run --fail-first") {
+			if name == "fail-first" && !strings.Contains(diag, "protected container --fail-first needs --history-pack") {
 				t.Fatalf("history path was not refused before Git: %s", diag)
 			}
 			if name == "no-root" && !strings.Contains(diag, "protected container execution needs --root") {

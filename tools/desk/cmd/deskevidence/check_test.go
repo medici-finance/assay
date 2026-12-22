@@ -101,13 +101,26 @@ func TestCheckRefusesAsLanding(t *testing.T) {
 		{"legacy without tier", "verifier_tier", map[string]any{"verifier_tier": nil}},
 		{"wake-v1 without prs", "prs", map[string]any{"wake_schema": deskkit.SchemaWakeV1, "receipt_id": "r1",
 			"wake_predicate": "explicit-recheck-with-reason", "recheck_reason": "x",
+			"repo": "example-org/tracker", "verifier": "example-verifier-app[bot]",
 			"prs": nil, "prs_unknown_reason": nil}},
 		{"wake-v1 blocker_ref prose", "blocker_ref", map[string]any{"wake_schema": deskkit.SchemaWakeV1,
 			"receipt_id": "r1", "wake_predicate": "explicit-recheck-with-reason", "recheck_reason": "x",
+			"repo": "example-org/tracker", "verifier": "example-verifier-app[bot]",
 			"blocker_ref": "to file"}},
+		// regression: #5112 — the planner reads both fields before it honours a recheck.
+		{"recheck without repo", "refused: repo", map[string]any{"wake_schema": deskkit.SchemaWakeV1,
+			"receipt_id": "r1", "wake_predicate": "explicit-recheck-with-reason", "recheck_reason": "x",
+			"verifier": "example-verifier-app[bot]"}},
+		{"recheck with blank repo", "refused: repo", map[string]any{"wake_schema": deskkit.SchemaWakeV1,
+			"receipt_id": "r1", "wake_predicate": "explicit-recheck-with-reason", "recheck_reason": "x",
+			"repo": "  ", "verifier": "example-verifier-app[bot]"}},
+		{"recheck without verifier", "refused: verifier", map[string]any{"wake_schema": deskkit.SchemaWakeV1,
+			"receipt_id": "r1", "wake_predicate": "explicit-recheck-with-reason", "recheck_reason": "x",
+			"repo": "example-org/tracker"}},
 		{"short sha", "full Evidence commit SHA", map[string]any{"sha": "abcdef12",
 			"wake_schema": deskkit.SchemaWakeV1, "receipt_id": "r1",
-			"wake_predicate": "explicit-recheck-with-reason", "recheck_reason": "x"}},
+			"wake_predicate": "explicit-recheck-with-reason", "recheck_reason": "x",
+			"repo": "example-org/tracker", "verifier": "example-verifier-app[bot]"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

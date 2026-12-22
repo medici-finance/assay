@@ -18,17 +18,17 @@ func prStateQuestion(t *testing.T) Question {
 // Dropping the unjoinable ones is what silently shrinks a total.
 func TestJoinLosesNoRows(t *testing.T) {
 	actions := []ActionRow{
-		{Repo: "example-org/loans", Number: 1, Action: "review"},
-		{Repo: "example-org/loans", Number: 2, Action: "merge"},
-		{Repo: "example-org/ledger", Number: 9, Action: "review"},
+		{Repo: "example-org/alpha", Number: 1, Action: "review"},
+		{Repo: "example-org/alpha", Number: 2, Action: "merge"},
+		{Repo: "example-org/beta", Number: 9, Action: "review"},
 	}
 	prs := []PRRow{
-		{Repo: "example-org/loans", Number: 1, HeadSHA: "aaa1111"},
-		{Repo: "example-org/loans", Number: 2, HeadSHA: ""}, // present, but no key
-		{Repo: "example-org/loans", Number: 3, HeadSHA: "ccc3333"},
+		{Repo: "example-org/alpha", Number: 1, HeadSHA: "aaa1111"},
+		{Repo: "example-org/alpha", Number: 2, HeadSHA: ""}, // present, but no key
+		{Repo: "example-org/alpha", Number: 3, HeadSHA: "ccc3333"},
 	}
-	// The union of the two key sets is 4: loans#1 and loans#2 appear on both
-	// sides, loans#3 only in the inventory, ledger#9 only in the actions.
+	// The union of the two key sets is 4: alpha#1 and alpha#2 appear on both
+	// sides, alpha#3 only in the inventory, beta#9 only in the actions.
 	rows := Join(actions, prs)
 	if got, want := len(rows), 4; got != want {
 		t.Fatalf("join produced %d rows, want %d (the union of both key sets)", got, want)
@@ -62,8 +62,8 @@ func TestJoinLosesNoRows(t *testing.T) {
 func TestJoinThatResolvesNothingIsCouldNotCheck(t *testing.T) {
 	q := prStateQuestion(t)
 	rows := Join(
-		[]ActionRow{{Repo: "example-org/loans", Number: 1, Action: "review"}},
-		[]PRRow{{Repo: "example-org/ledger", Number: 7, HeadSHA: "ddd"}},
+		[]ActionRow{{Repo: "example-org/alpha", Number: 1, Action: "review"}},
+		[]PRRow{{Repo: "example-org/beta", Number: 7, HeadSHA: "ddd"}},
 	)
 	a := CountJoined(q, rows, func(r JoinedRow) bool { return r.Action == "review" }, testStamp())
 	if a.State() != CouldNotCheck {
@@ -84,11 +84,11 @@ func TestPartialJoinReportsItsRemainderAsABound(t *testing.T) {
 	q := prStateQuestion(t)
 	rows := Join(
 		[]ActionRow{
-			{Repo: "example-org/loans", Number: 1, Action: "review"},
-			{Repo: "example-org/loans", Number: 2, Action: "review"},
-			{Repo: "example-org/loans", Number: 3, Action: "review"},
+			{Repo: "example-org/alpha", Number: 1, Action: "review"},
+			{Repo: "example-org/alpha", Number: 2, Action: "review"},
+			{Repo: "example-org/alpha", Number: 3, Action: "review"},
 		},
-		[]PRRow{{Repo: "example-org/loans", Number: 1, HeadSHA: "aaa"}},
+		[]PRRow{{Repo: "example-org/alpha", Number: 1, HeadSHA: "aaa"}},
 	)
 	a := CountJoined(q, rows, func(r JoinedRow) bool { return r.Action == "review" }, testStamp())
 	if a.State() != Checked {
@@ -112,8 +112,8 @@ func TestPartialJoinReportsItsRemainderAsABound(t *testing.T) {
 func TestFullyResolvedJoinCarriesNoPartialCaveat(t *testing.T) {
 	q := prStateQuestion(t)
 	rows := Join(
-		[]ActionRow{{Repo: "example-org/loans", Number: 1, Action: "review"}},
-		[]PRRow{{Repo: "example-org/loans", Number: 1, HeadSHA: "aaa"}},
+		[]ActionRow{{Repo: "example-org/alpha", Number: 1, Action: "review"}},
+		[]PRRow{{Repo: "example-org/alpha", Number: 1, HeadSHA: "aaa"}},
 	)
 	a := CountJoined(q, rows, func(r JoinedRow) bool { return r.Action == "review" }, testStamp())
 	if strings.Contains(a.Render(), "PARTIAL JOIN") {
