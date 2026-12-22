@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -21,6 +24,7 @@ func TestRuleTagFor(t *testing.T) {
 	}
 }
 
+// regression: #9510
 func TestLintAuditTalliesPerRuleAndFlagsCold(t *testing.T) {
 	var runnerDirs []string
 	cfg := lintAuditConfig{
@@ -35,20 +39,20 @@ func TestLintAuditTalliesPerRuleAndFlagsCold(t *testing.T) {
 		worktreeFn: func(root, sha string) (string, func(), error) {
 			return "tree-" + sha, func() {}, nil
 		},
-		lintRunner: func(treeDir, executable string) []string {
+		lintRunner: func(treeDir, executable string) ([]string, error) {
 			runnerDirs = append(runnerDirs, treeDir)
 			switch treeDir {
 			case "/fixture": // HEAD seed run: registers a rule that never fires in history
-				return []string{"PROBLEM: x [cold-rule]: never fires"}
+				return []string{"PROBLEM: x [cold-rule]: never fires"}, nil
 			case "tree-a1":
 				return []string{
 					"PROBLEM: /x/brief.md: [link-refs]: broken",
 					"NOTICE: [budget]: over words",
-				}
+				}, nil
 			case "tree-a2":
-				return []string{"PROBLEM: [budget]: over words again"}
+				return []string{"PROBLEM: [budget]: over words again"}, nil
 			default:
-				return nil
+				return nil, errors.New("the lint did not complete")
 			}
 		},
 		testGrepper: func(pkgDir, rule string) bool { return rule == "link-refs" },
@@ -62,6 +66,7 @@ func TestLintAuditTalliesPerRuleAndFlagsCold(t *testing.T) {
 	}
 
 	for _, want := range []string{
+		"# sample 2026-07-27 (a3): could-not-check lint: the lint did not complete",
 		"rule | 30-day firings | gates-a-test?",
 		"budget | 2",
 		"link-refs | 1",
@@ -99,13 +104,45 @@ func TestLintAuditEmptyWindowReportsNoSamples(t *testing.T) {
 			return nil, nil
 		},
 		worktreeFn: func(root, sha string) (string, func(), error) { return "", func() {}, nil },
-		lintRunner: func(treeDir, executable string) []string {
-			return []string{"PROBLEM: [some-rule]: present today"}
+		lintRunner: func(treeDir, executable string) ([]string, error) {
+			return []string{"PROBLEM: [some-rule]: present today"}, nil
 		},
 		testGrepper: func(pkgDir, rule string) bool { return false },
 	}
 	out := lintAuditReport(cfg)
 	if !strings.Contains(out, "no sampled commits") {
 		t.Errorf("empty window should report no sampled commits:\n%s", out)
+	}
+}
+
+// A sampled commit's worktree is unregistered when the sample is done.
+//
+// regression: #9510
+func TestAuditSampleWorktreeRemoved(t *testing.T) {
+	repo := t.TempDir()
+	dhWrite(t, repo, map[string]string{"a.txt": "x\n"})
+	gitRun(t, repo, "init", "-q")
+	standingCommit(t, repo, "one")
+	list := func() int {
+		t.Helper()
+		out, err := exec.Command("git", "-C", repo, "worktree", "list", "--porcelain").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(out), "worktree ")
+	}
+	dir, cleanup, err := productionWorktree(repo, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := list(); n != 2 {
+		t.Fatalf("%d worktrees during the sample, want 2", n)
+	}
+	cleanup()
+	if n := list(); n != 1 {
+		t.Errorf("%d worktrees registered after the sample, want only the main checkout", n)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("sample directory still present: %v", err)
 	}
 }

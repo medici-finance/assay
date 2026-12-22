@@ -405,8 +405,9 @@ byte-exact table and witness descriptor, changes and commands before appending a
 `deskdispatch --check-verifier` runs only on the dispatch host. A different-runtime
 runner still refuses `environment changed since admission: runtime`; the runtime
 recheck is unchanged and the container is never re-admitted. Protected container
-execution requires explicit `--root` and refuses `--fail-first`: the receipt binds
-the head plan, not baseline history. Keep baseline qualification on the host. Credit is unchanged:
+execution requires explicit `--root`. It runs `--fail-first` for the complete
+comparison of an approved transition, described below; cross-repository admission
+refuses it. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
 
 For an approved transition, an independently admitted verifier on the same
@@ -427,7 +428,39 @@ commands, missing output and changes to admission, approval or source stop the r
 Keep output private and inspect it for missing prerequisites or authority failures
 before relying on a red result. A check that passes on both trees fails the
 comparison. Rule 51 still applies only at head. This grants no closure credit by
-itself and does not change the container or cross-repository rules.
+itself and does not change the cross-repository rules.
+
+The same comparison runs in the container-netns bracket (#9487). Open the bracket
+with the approved record and export the history. When the home has Go module
+roots, also name the comparison at open, so the module cache holds the first
+parent's modules too:
+
+```text
+statusgen verifyrun --open-bracket --root <home> --brief <path> --out <receipt> \
+  --acceptance-forge --acceptance-record <record> --history-out <pack> \
+  [--module-cache <new-directory> --fail-first --base <full-first-parent> --delivering-commit <full-delivery>]
+
+statusgen verifyrun --root <home> --brief <path> --sandbox=container-netns \
+  --admission-receipt <receipt> --container-image-digest <digest> --witness <new-file> \
+  --acceptance-record <record> --fail-first --base <full-first-parent> \
+  --delivering-commit <full-delivery> --history-pack <pack> \
+  --base-log <new-absolute-directory-outside-home>
+```
+
+The open step authenticates the delivery and its first parent and records both in
+the receipt. The container reads no host Git and no forge, so it takes them from
+the receipt only. The container run needs `--history-pack`, `--base-log`, `--base`
+and `--delivering-commit`. It refuses any other base or delivery, a receipt
+without the recorded pair, `--rows`, `--dry-run`, supplemental rows, a
+source-acceptance receipt and a cross-repository receipt.
+The approved table runs at the first parent and then at head. Close the bracket
+with the same record and `--acceptance-forge`: close re-reads the approval. When
+the witness carries Base cells, close refuses, appending nothing, unless every
+risk-bearing row records the first parent, the delivery, a red or green base
+result and its retained output. A witness with no Base cell closes as a
+head-only run, and the closure gate still refuses a risk-bearing row that has no
+Base cell. The pinned container runner must hold this support; a newer host binary alone does
+not.
 
 Under cross-repository transition admission (a version-2 binding), cross-repository
 admission may carry an acceptance record on the host and in the bracket. Every coordinate
@@ -610,6 +643,28 @@ reads each commit's table and version, so its cost grows with history since deli
 It deliberately retains the complete walk rather than applying path-history
 simplification that could omit an acceptance edit.
 
+#### Versions before a brief-v2 migration
+
+A brief delivered as brief-v1 has no `version:`. Moving its header to brief-v2 adds
+`version: 1`, which is a schema change and not a change to the acceptance
+definition ([#9517](https://github.com/medici-finance/assay/issues/9517)). Both
+planners, the acceptance transition and the [re-baseline](#re-baselined-deliveries),
+read versions through one function, which counts a revision without `version:` as
+version 1 only when all of these hold:
+
+- it is the delivery or a later commit on the delivery's first-parent chain, before
+  the first revision that declares a `version:`;
+- that first declared version is exactly 1;
+- the Verify section is byte-identical at every first-parent revision from the
+  delivery through that one, after the walk's existing normalization.
+
+The delivery here is always the original one, also when a re-baseline precedes the
+chain, so an edit made before the migration is never hidden. A migration that also
+edits Verify, or that lands at another version, gives no version to the revisions
+before it, and a transition chain that starts at a revision without a version still
+refuses. This rule grants no approval: every later edit still needs its own, and
+every row still needs a fresh witness.
+
 The same protected planner produces one effective table, per-row last approved
 amendment revisions, and one net `Acceptance-Changes:` receipt. Each changed row
 appears once in table order, with changed columns joined by `+` in the order
@@ -694,8 +749,9 @@ The planner checks the Git graph before any forge read. The re-baselining commit
 must be on the observed first-parent chain after delivery and have one parent or
 two (a merge whose divergence table equals its first parent's). It must change the
 Verify section, and every first-parent revision from delivery through it must keep
-the delivered `version:`. A bumped edit is an acceptance transition and stays on
-that route. Without later chain lines, the current Verify section must equal the
+the delivered `version:`, read as under
+[Versions before a brief-v2 migration](#versions-before-a-brief-v2-migration). A
+bumped edit is an acceptance transition and stays on that route. Without later chain lines, the current Verify section must equal the
 table at the re-baselining commit. With them, the chain starts at that commit: each
 link's `delivery=` and link 1's `predecessor=` name it. That is the mixed history
 "re-baseline, then one approval per bump" in the scope ruling. The plan's original
@@ -804,7 +860,9 @@ repository and brief. A plan with an added row is refused.
 
 The pin grants no approval. All three approvals are still read at each recheck. If
 any pinned value differs, the generic host rule in `statusgen/hostbaseline.go`
-applies unchanged.
+applies unchanged. The pin applies on the host only. The container form of
+the comparison never uses it, so there row 9, which has no retained base
+output, is refused.
 
 Only rows 9 and 10a are treated differently:
 

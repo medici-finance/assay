@@ -581,6 +581,7 @@ to the ratchet is an amendment of the inventory, not an edit of the classifier a
 list of changed briefs cannot be read, nothing is promoted and the run prints
 `NOTICE: notice-ratchet could-not-check` and `notice-ratchet comparison UNAVAILABLE`; it never
 prints a "0 new notices" line it did not compute. The existing full-strength problem behaviour
-for an unavailable base is unchanged. Untouched briefs are never gated, so the frozen history of
+for an unavailable base is unchanged. A head or base lint that does not complete is different:
+the run stops as could-not-check and nothing is compared, problems included. Untouched briefs are never gated, so the frozen history of
 closed records stays as it is: this ratchet stops new debt on the briefs a branch touches and does
 not retire the debt already in the register.

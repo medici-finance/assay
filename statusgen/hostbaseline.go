@@ -32,11 +32,28 @@ func hostBaselinePlan(p protectedPlan, delivery, base string, rows []verifyRow, 
 	return nil
 }
 
-func hostBaselineSource(root, path string, check []byte) error {
+// protectedComparison is the admission a protected fail-first run holds
+// across its base and head runs, on the host or in the container.
+type protectedComparison interface {
+	retain(logs *baseOutputLog)
+	recheck(ff map[string]failFirst, risky map[string]bool) error
+}
+
+// baselineBinding is the binding half of hostBaselineSource, which the
+// container lane checks without Git.
+func baselineBinding(check []byte) error {
 	b, err := checkBinding(check)
 	if err != nil || b.Version != 1 || b.Tier != "strong" || !hex64Re.MatchString(b.Run) || !hex40Re.MatchString(b.Source) || b.SourceRepo != "" || b.TrackingSource != "" {
 		return fmt.Errorf("require strong same-repository verifier admission")
 	}
+	return nil
+}
+
+func hostBaselineSource(root, path string, check []byte) error {
+	if err := baselineBinding(check); err != nil {
+		return err
+	}
+	b, _ := checkBinding(check)
 	repo, rel, why := approvalAuthority(path)
 	if why != "" {
 		return fmt.Errorf("protected source: %s", why)
@@ -66,7 +83,9 @@ type hostBaseline struct {
 	logs                                                 *baseOutputLog
 }
 
-func (h hostBaseline) recheck(ff map[string]failFirst, risky map[string]bool) error {
+func (h *hostBaseline) retain(logs *baseOutputLog) { h.logs = logs }
+
+func (h *hostBaseline) recheck(ff map[string]failFirst, risky map[string]bool) error {
 	line, _, home, staging, raw, err := verifierAdmission(h.root, h.named)
 	if err != nil {
 		return fmt.Errorf("verifier admission changed during protected comparison: %w", err)
@@ -97,8 +116,8 @@ func (h hostBaseline) recheck(ff map[string]failFirst, risky map[string]bool) er
 	if why != "" || !transition || descriptor != h.descriptor || !reflect.DeepEqual(fresh, h.plan) {
 		return fmt.Errorf("protected comparison plan or approval changed: %s", why)
 	}
-	if pg27Pinned(h) {
-		return pg27Intact(h, ff, risky)
+	if pg27Pinned(*h) {
+		return pg27Intact(*h, ff, risky)
 	}
 	return baselineLogsIntact(h.logs, ff, risky)
 }

@@ -34,6 +34,7 @@ func jrec(t testing.TB, over map[string]any) string {
 		"ts": "2026-10-06T14:20:00Z", "brief": "example-stream/14", "outcome": "verify-fail", "sha": jSHA,
 		"wake_schema": deskkit.SchemaWakeV1, "receipt_id": "vw1-0123456789abcdef", "blocker_kind": "implementation",
 		"wake_predicate": "explicit-recheck-with-reason", "recheck_reason": "fixture",
+		"repo": jRegister, "verifier": "example-verifier-app[bot]",
 		"prs":           []any{map[string]any{"repo": jRegister, "number": 7, "merge_sha": jMerge}},
 		"verifier_tier": "strong", "started": "2026-10-06T14:00:00Z", "finished": "2026-10-06T14:10:00Z",
 		"rows_passed": 0, "rows_total": 1,
@@ -674,7 +675,7 @@ func TestOutcomeRecord_NonPrivateRedaction(t *testing.T) {
 		f.visibility = "public"
 		f.visibilityByRepo = map[string]string{jHiddenA: "private"}
 		hiddenPR(f, jHiddenA, 9)
-		line := hiddenRec(t, jHiddenA, nil)
+		line := hiddenRec(t, jHiddenA, map[string]any{"repo": pubRegister})
 		code, msg := jlandAt(t, pubRegister, line)
 		if code != deskkit.ExitOK {
 			t.Fatalf("a record naming a withheld repo must be rewritten, not refused: exit = %d (stderr %q)", code, msg)
