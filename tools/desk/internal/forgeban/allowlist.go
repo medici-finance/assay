@@ -419,6 +419,18 @@ var UnresolvedArgv = []Allowance{
 			"that freshly built path, never a forge CLI; the build itself is a constant `go`.",
 	},
 	{
+		Key:    "cmd/verifyloop/verdictrun.go::offlineGo.run::<unresolved>",
+		Reason: "The offline check runs through the system sandbox launcher selected by platform. The payload itself is a verification command that this checker cannot certify.",
+	},
+	{
+		Key:    "cmd/verifyloop/verdictrun.go::deriveRepo::<unresolved>",
+		Reason: "SystemGit resolves the installed Git executable to read the local origin setting. No network request is made.",
+	},
+	{
+		Key:    "cmd/verifyloop/verdictrun.go::deriveHead::<unresolved>",
+		Reason: "SystemGit resolves the installed Git executable to read the local HEAD revision.",
+	},
+	{
 		Key: "cmd/verifyloop/plan.go::baseQueueRows::<unresolved>",
 		Reason: "the canonical queue base read (two sites: exec.LookPath, then exec.Command): runs the statusgen " +
 			"binary named by STATUSGEN_BIN, else the one on PATH, as `statusgen --gate-scores --root <root>`. " +

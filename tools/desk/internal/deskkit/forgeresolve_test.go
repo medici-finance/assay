@@ -49,6 +49,7 @@ func TestForgeForUnconfiguredRepoRefuses(t *testing.T) {
 }
 
 func TestForgeForResolvesFromRepoConfig(t *testing.T) {
+	withGitLabOrigin(t, "https://gitlab.example.invalid")
 	repo := ForgeRepo{Owner: "example-org", Name: "gitlab-pilot"}
 	roster := goldenRoster()
 	roster[EnvRepoForges] = repo.Slug() + "=gitlab"
