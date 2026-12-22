@@ -191,7 +191,7 @@
     "s039": {
       "operation": "gitCurrentSHA(root)",
       "why": "Qualified typed read uses the canonical gitcore owner on the complete supported profile. Its existing native branch is selected before reading for positively observed repository/configuration, shallow, filesystem or selector limitations. Ordinary and isolated provenance policies remain distinct; actual read errors never retry natively. TestGoGitReadParity exercises cold upper calls with native execution poisoned.",
-      "owner": "statusgen/coverage.go — currentTreeRevision caller maintainer"
+      "owner": "statusgen/coverage.go — fullTreeRevision maintainer (callers: currentTreeRevision; milestonereport.go readMilestoneReport)"
     },
     "s040": {
       "operation": "exec.Command(\"git\", append([]string{\"--no-replace-objects\", \"-C\", root}, args...)...)",
@@ -836,7 +836,7 @@
     "s171": {
       "operation": "gitShallowOutput(root)",
       "why": "Qualified typed read uses the canonical gitcore owner on the complete supported profile. Its existing native branch is selected before reading for positively observed repository/configuration, shallow, filesystem or selector limitations. Ordinary and isolated provenance policies remain distinct; actual read errors never retry natively. TestGoGitReadParity exercises cold upper calls with native execution poisoned.",
-      "owner": "statusgen/stalefail.go — newestFailFix caller maintainer"
+      "owner": "statusgen/stalefail.go — historyComplete maintainer (callers: newestFailFix; milestonereport.go readReportMembership)"
     },
     "s172": {
       "operation": "gitShowObject(root, base, relpath)",
@@ -1232,7 +1232,7 @@
       "reason": "s038"
     },
     {
-      "key": "coverage.go::currentTreeRevision::seam#1",
+      "key": "coverage.go::fullTreeRevision::seam#1",
       "expression": "gitCurrentSHA(root)",
       "disposition": "moved",
       "reason": "s039"
@@ -2060,7 +2060,7 @@
       "reason": "s169"
     },
     {
-      "key": "stalefail.go::newestFailFix::seam#1",
+      "key": "stalefail.go::historyComplete::seam#1",
       "expression": "gitShallowOutput(root)",
       "disposition": "moved",
       "reason": "s171"

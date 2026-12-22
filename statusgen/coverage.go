@@ -353,14 +353,17 @@ func evaluationPatterns(docs map[string]patternDoc) map[string]evaluation.Patter
 // when root carries no git history to read (a bare testdata copy) — callers
 // must treat that as "nothing to compare", never a match or a mismatch.
 func currentTreeRevision(root string) string {
-	sha := gitCurrentSHA(root)
-	if sha == "" {
-		return ""
-	}
+	sha := fullTreeRevision(root)
 	if len(sha) > treeSHALen {
 		sha = sha[:treeSHALen]
 	}
 	return sha
+}
+
+// fullTreeRevision is root's HEAD as a full commit id, "" when it cannot be
+// read. The milestone report cites it whole; coverage shortens it.
+func fullTreeRevision(root string) string {
+	return gitCurrentSHA(root)
 }
 
 // coverageLine renders one brief's --coverage (non-JSON) line: `<id>
