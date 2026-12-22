@@ -20,7 +20,7 @@ gate-why: >-
 issues: [9460]
 decision-issue: 9611
 schema: brief-v2
-version: 2
+version: 3
 authored: 2026-12-21 by a scoping session for issue 9460
 sources:
   - "medici-finance/assay#9460 — item 2 of the catch-up proposal: a direction-aware boot warning"
