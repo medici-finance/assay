@@ -137,6 +137,8 @@ unreadable, so a missing kit is a red row, never a vacuous pass. The inputs, all
   `DT03_TOKENS_BASE` — that token set as it stood before this brief's ratchet.
 - `DT03_SHAPE_ALLOW` — the sweep owner's reviewed shape-allow file, read from the owner's trusted
   checkout and never from the swept tree. Each entry permits exact values in one named file.
+  The runner takes its SHA-256 with `shasum -a 256` and writes it in the Observed cell of row 8's
+  Evidence, because the sweep does not print it.
 
 A row's capture files under `/tmp` and every sweep report can name withheld tokens: they stay on
 the verifying machine and never enter a public surface. Every negative grep has a positive
