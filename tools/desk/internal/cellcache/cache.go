@@ -781,10 +781,16 @@ func (m *manager) trimEntry(path string, cutoff time.Time) (int64, bool, error) 
 	}
 	if st.IsDir() {
 		size, _, err := m.verifiedTreeSize(path)
+		if m.vanished(path, err) {
+			return 0, false, nil
+		}
 		if err != nil {
 			return 0, false, fmt.Errorf("refused compiler cache directory %s: %w", path, err)
 		}
 		if err = m.removeTree(path); err != nil {
+			if m.vanished(path, err) {
+				return 0, false, nil
+			}
 			return 0, false, err
 		}
 		return size, true, nil
@@ -798,11 +804,29 @@ func (m *manager) trimEntry(path string, cutoff time.Time) (int64, bool, error) 
 	return st.Size(), true, nil
 }
 
+// vanished reports whether err means that path, a directory this pass listed,
+// was removed by its owner while the pass handled it: err is "no such file" and
+// path itself is gone now. A member missing from a directory still there, and
+// every other error, stays a refusal.
+func (m *manager) vanished(path string, err error) bool {
+	if !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	_, err = m.r.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// beforeTreeWalk is the test seam between a listed directory's own stat and the
+// walk of its members: the window in which its owner can remove it. Production
+// code never sets it.
+var beforeTreeWalk = func(string) {}
+
 // verifiedTreeSize walks a directory entry through the verified root, applying
 // checkEntry to every member, and sums its regular files. It also returns the
 // latest modification time of the entry or any member. Any violation refuses
 // the whole directory before a byte of it is removed.
 func (m *manager) verifiedTreeSize(name string) (int64, time.Time, error) {
+	beforeTreeWalk(name)
 	var total int64
 	var newest time.Time
 	err := deskkit.BoundedWalkDir(m.r.FS(), name, m.inventoryLimit(), func(path string, d fs.DirEntry, err error) error {

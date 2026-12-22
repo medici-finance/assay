@@ -165,11 +165,8 @@ func (f lintFinding) identity() string {
 // dot in the line, ".md" included).
 func relativizeNoticeLine(line, treeRoot string) string {
 	s := stripProblemPrefix(line)
-	if abs, err := filepath.Abs(treeRoot); err == nil && abs != "" && abs != "/" {
-		s = strings.ReplaceAll(s, abs+string(filepath.Separator), "")
-	}
-	if tr := filepath.Clean(treeRoot); tr != "." && tr != "" && tr != "/" {
-		s = strings.ReplaceAll(s, tr+string(filepath.Separator), "")
+	for _, root := range rootSpellings(filepath.Clean(treeRoot)) {
+		s = strings.ReplaceAll(s, root+string(filepath.Separator), "")
 	}
 	s = strings.ReplaceAll(s, "./docs/", "docs/")
 	return filepath.ToSlash(s)
