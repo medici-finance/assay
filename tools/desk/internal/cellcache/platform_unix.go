@@ -87,9 +87,8 @@ func changeTime(r *os.Root, name string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	defer f.Close()
 	var s unix.Stat_t
-	if err := unix.Fstat(int(f.Fd()), &s); err != nil {
+	if err := errors.Join(unix.Fstat(int(f.Fd()), &s), f.Close()); err != nil {
 		return time.Time{}, err
 	}
 	return time.Unix(s.Ctim.Unix()), nil

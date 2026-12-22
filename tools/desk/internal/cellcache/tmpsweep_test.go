@@ -413,7 +413,9 @@ func TestCacheTmpOther(t *testing.T) {
 	if !present(t, linked) || !present(t, shared) {
 		t.Fatal("a directory with a linked or other-writable member was removed")
 	}
-	l.Finish(true)
+	if err := l.Finish(true); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // enrolled is a fixture whose root one released consumer has created and marked.
@@ -424,7 +426,9 @@ func enrolled(t *testing.T) Policy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Finish(true)
+	if err := l.Finish(true); err != nil {
+		t.Fatal(err)
+	}
 	return p
 }
 
