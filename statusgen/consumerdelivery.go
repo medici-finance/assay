@@ -24,9 +24,15 @@ const noMarkerReason = "the committed Evidence has no Verification-Table marker 
 // delivery, including claims inherited from a separate authoring change. Ordinary
 // branch mode retains its entry-inheritance protection for Evidence-only edits.
 func runDeliveryConsumers(root, base, brief, delivery string) int {
-	fail := func(err any) int {
+	return consumerExit(deliveryObservation(root, base, brief, delivery))
+}
+
+// deliveryObservation distinguishes an evaluated discrepancy from a refusal
+// before any shell or CLI rendering. It never infers a result from log text.
+func deliveryObservation(root, base, brief, delivery string) evaluation.BaseObservation {
+	fail := func(err any) evaluation.BaseObservation {
 		fmt.Fprintf(os.Stderr, "statusgen: --consumers --delivery: COULD-NOT-CHECK: %v\n", err)
-		return 2
+		return evaluation.BaseUnavailable
 	}
 	if brief == "" || !consumerCommit.MatchString(delivery) || !consumerCommit.MatchString(base) {
 		return fail("requires a named --brief and full immutable commit SHAs for --delivery and --base")

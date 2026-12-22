@@ -231,7 +231,9 @@ codes and JSON envelopes are unchanged. graph-execution/19 consumes this package
 extracting a second evaluator.
 
 **Provenance.** `evaluation.CurrentIdentity()` reports the evaluator version
-(`statusgen-evaluation/6`) and a policy digest over the rule constants the verdicts depend on. Generation 6
+(`statusgen-evaluation/7`) and a policy digest over the rule constants the verdicts depend on.
+Generation 7 withholds ambiguous historical failures at execution and import under
+[DR-fail-first-proof](streams/decisions/DR-fail-first-proof.md). Generation 6
 adds optional milestone readiness within this owner, preserving the nil-input eligibility
 projection and existing evidence/coverage semantics. The same
 input yields the same verdicts under the same identity, and a change to a policy constant changes the digest, and a change to rule

@@ -85,6 +85,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
 // Base-run states. "unproven" (the row could not run at base) deliberately
@@ -170,7 +171,39 @@ func failFirstOf(text string) (failFirst, bool) {
 		}
 		f.Delivering = d[1]
 	}
+	if f.State == baseRed {
+		f.State = legacyFailureState(witnessRowCommand(cells), strings.TrimSpace(cells[0]), f)
+	}
 	return f, true
+}
+
+// Apply the same veto when producing a Base cell and when importing an
+// independently supplied one. Command inspection can only withhold credit.
+// Do not infer the checker's result from a shell wrapper or its output.
+func legacyFailureState(command, id string, f failFirst) string {
+	// Preserve only the coordinator's existing declaration probe. Its
+	// separate adoption checks still bind the exact source and retained log.
+	control := id == "10" && f.Base == ffShort(adoptParent) && command == adoptControl
+	if evaluation.HoldLegacyFailure(f.Exit, mayRunConsumers(command), control) {
+		return baseUnproven
+	}
+	return baseRed
+}
+
+// This conservative screen includes nested shell scripts and quoted flags.
+// It can deny a legacy result, never attest that a consumer check ran.
+func mayRunConsumers(command string) bool {
+	if strings.Contains(command, "-consumers") {
+		return true
+	}
+	for _, part := range splitSimpleCommands(tokenizeCommand(command)) {
+		for _, word := range cmdWords(part.toks) {
+			if strings.Contains(word, "-consumers") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // failFirstRiskyIDs returns the Verify row ids that are risk-bearing: every
@@ -653,15 +686,15 @@ func runFailFirstBase(plan shellPlan, sandbox, root, base string, rows []verifyR
 			out[w.ID] = failFirst{State: baseNotSelected, Exit: -1}
 			continue
 		case statePass:
-			f.State = baseGreen
+			f.State = evaluation.BaseProofState(evaluation.BaseMatch)
 		case stateFail:
-			f.State = baseRed
+			f.State = legacyFailureState(cmdOf[w.ID], w.ID, f)
 		default:
 			f.State = baseUnproven
 			// #7516: a row whose pass needs the PASS line of a test the base
 			// tree does not name cannot pass there, whatever stopped it running.
 			if absentAtBase(root, base, shellOf[w.ID], cmdOf[w.ID]) {
-				f.State = baseAbsent
+				f.State = evaluation.BaseProofState(evaluation.BaseRequiredAbsent)
 			}
 		}
 		if retained != nil && (f.State == baseRed || f.State == baseGreen) {
