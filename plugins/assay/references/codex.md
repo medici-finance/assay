@@ -151,6 +151,7 @@ session states the ruled posture rather than improvising it.
 | Skill | Codex CLI |
 |---|---|
 | `adopt` | **runs** — needs only `resident-rules-channel` §3.1, `skills-discovery` §3.2, `install-mechanism` §3.10, all `supported`; no dispatch/isolation/gate surface. |
+| `adversarial-review` | **runs** — reads the corpus and writes findings as local files; a single session can cover every lens, so reviewer agents are optional. The draft PR needs `gh` and network access; where the sandbox blocks the push (§3.8), the findings stay in local files and that is stated in-session.  *(Derived from the skill body and this harness's capability rows; not a live measurement.)* |
 | `ask-decision` | **runs** — interactive decision text; its one write (filing or commenting the decision issue) is a `gh` write → `danger-full-access` precondition (§3.8, blocked under `workspace-write`), else it composes the decision text and states the write is blocked. No dispatch/isolation/gate surface. |
 | `author-brief` | **runs** — pure authoring/planning text; touches no dispatch, no isolation, no gate. |
 | `author-spec` | **runs** — specification authoring and review; uses available source-reading and editing tools. |
