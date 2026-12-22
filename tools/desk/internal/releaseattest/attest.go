@@ -1,7 +1,7 @@
-package main
-
-// Attestation verification — the second, independent check on every release
-// asset, run after the sha256 pin check and before anything is placed.
+// Package releaseattest verifies the attestation on a release asset: the second,
+// independent check, run after any sha256 pin check and before the bytes are used.
+// deskinstall runs it on every asset it places, upgrade-assay on every
+// checksums.txt it fetches.
 //
 // The sha256 pin proves the downloaded bytes are the bytes the reviewed
 // manifest names. It cannot tell whether the bytes the manifest names were
@@ -26,13 +26,20 @@ package main
 //     v1 and one of whose subjects carries the asset's sha256.
 //
 // Any failure is a refusal. There is no flag that skips this check, and no
-// warn-and-continue path: an asset without a verifiable bundle is not placed.
+// warn-and-continue path: an asset without a verifiable bundle is not used.
+//
+// The trusted root is the one argument a caller supplies, and only the attesttest
+// helper can build one other than the embedded root (see internal/root). The
+// signer policy is compiled in. Verify returns the signer because a pass does not
+// say which release the bytes belong to: a run dispatched from main signs with
+// refs/heads/main for any tag, so a caller that needs that binding checks it.
 //
 // Not checked, by design of this minimal verifier: the inclusion proof and
 // checkpoint (the SET is the log's signed promise of inclusion and carries the
 // time the chain check uses), the certificate's embedded SCT, and Rekor v2
 // entries (which carry no SET) — a bundle whose only log entry is a Rekor v2
 // entry is REFUSED, never accepted on weaker evidence.
+package releaseattest
 
 import (
 	"bytes"
@@ -54,12 +61,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest/internal/root"
 )
 
 const (
-	// bundleAssetExt is appended to an asset's release-download URL to locate its
+	// BundleAssetExt is appended to an asset's release-download URL to locate its
 	// attestation bundle: statusgen-windows-amd64.exe -> statusgen-windows-amd64.exe.sigstore.json.
-	bundleAssetExt = ".sigstore.json"
+	BundleAssetExt = ".sigstore.json"
 
 	// The signer identity an asset's attestation must carry. Compiled in, never
 	// read from the manifest: a manifest an attacker can edit must not be able to
@@ -72,12 +81,11 @@ const (
 	inTotoStatementV1 = "https://in-toto.io/Statement/v1"
 	inTotoPayloadType = "application/vnd.in-toto+json"
 
-	// maxBundleBytes bounds what a single bundle download may be; a real one is
-	// a few KiB to a few tens of KiB. The production fetch reads the bundle
-	// through readBounded (install.go), so a larger response is refused without
-	// being buffered; verifyAttestation re-checks the bound on whatever bytes an
-	// injected Fetcher hands it.
-	maxBundleBytes = 1 << 20
+	// MaxBundleBytes bounds what a single bundle download may be; a real one is
+	// a few KiB to a few tens of KiB. A caller's fetch stops at the bound, so a
+	// larger response is refused without being buffered; verifyAttestation
+	// re-checks it on whatever bytes a caller hands it.
+	MaxBundleBytes = 1 << 20
 )
 
 // Fulcio certificate extensions carrying the OIDC issuer: .1.8 is the
@@ -95,6 +103,37 @@ var (
 //
 //go:embed sigstore_trusted_root.json
 var embeddedTrustedRoot []byte
+
+// Root is a trusted root. Its zero value means the embedded one.
+type Root = root.Root
+
+// Embedded returns the embedded public-good trusted root. If that root did not
+// parse it returns the zero Root, and Verify refuses with the parse error.
+func Embedded() Root {
+	r, _ := root.Parse(embeddedTrustedRoot)
+	return r
+}
+
+// Signer is the verified identity behind an attestation.
+type Signer struct {
+	Repository string // owner/name
+	Workflow   string // repo-relative workflow path
+	Ref        string // the git ref the workflow ran at
+	LogIndex   int64  // the Rekor log index of the verified entry
+}
+
+// Verify verifies an attestation bundle for an artifact whose sha256 is
+// digestHex, as built by this repository's release workflow for tag. The error
+// is nil only when every check in the package comment held.
+func Verify(bundle []byte, digestHex, tag string, r Root) (Signer, error) {
+	if root.IsZero(r) {
+		var err error
+		if r, err = root.Parse(embeddedTrustedRoot); err != nil {
+			return Signer{}, err
+		}
+	}
+	return verifyAttestation(bundle, digestHex, releasePolicy(tag), r)
+}
 
 // signerPolicy is the certificate identity an attestation must carry.
 type signerPolicy struct {
@@ -123,124 +162,18 @@ func releasePolicy(tag string) signerPolicy {
 	}
 }
 
-func (p signerPolicy) allows(san string) bool {
-	prefix := "https://github.com/" + p.repo + "/" + p.workflow + "@"
-	if !strings.HasPrefix(san, prefix) {
-		return false
+// refOf returns the git ref a signer SAN names, when the policy accepts it.
+func (p signerPolicy) refOf(san string) (string, bool) {
+	ref, ok := strings.CutPrefix(san, "https://github.com/"+p.repo+"/"+p.workflow+"@")
+	if !ok {
+		return "", false
 	}
-	ref := strings.TrimPrefix(san, prefix)
 	for _, r := range p.refs {
 		if ref == r {
-			return true
+			return ref, true
 		}
 	}
-	return false
-}
-
-// ---------------------------------------------------------------------------
-// Trusted root (trusted_root.json, protobuf-JSON)
-// ---------------------------------------------------------------------------
-
-type validFor struct {
-	Start time.Time `json:"start"`
-	End   time.Time `json:"end"`
-}
-
-func (v validFor) contains(t time.Time) bool {
-	if v.Start.IsZero() || t.Before(v.Start) {
-		return false
-	}
-	return v.End.IsZero() || !t.After(v.End)
-}
-
-type trustedRootDoc struct {
-	Tlogs []struct {
-		PublicKey struct {
-			RawBytes   []byte   `json:"rawBytes"`
-			KeyDetails string   `json:"keyDetails"`
-			ValidFor   validFor `json:"validFor"`
-		} `json:"publicKey"`
-		LogID struct {
-			KeyID []byte `json:"keyId"`
-		} `json:"logId"`
-	} `json:"tlogs"`
-	CertificateAuthorities []struct {
-		CertChain struct {
-			Certificates []struct {
-				RawBytes []byte `json:"rawBytes"`
-			} `json:"certificates"`
-		} `json:"certChain"`
-		ValidFor validFor `json:"validFor"`
-	} `json:"certificateAuthorities"`
-}
-
-type tlogKey struct {
-	pub      *ecdsa.PublicKey
-	validFor validFor
-}
-
-type certAuthority struct {
-	roots, intermediates *x509.CertPool
-	validFor             validFor
-}
-
-// trustedMaterial is the parsed trust root: the transparency logs whose SETs
-// are accepted (keyed by hex log ID) and the CAs a leaf may chain to.
-type trustedMaterial struct {
-	tlogs map[string]tlogKey
-	cas   []certAuthority
-}
-
-// parseTrustedRoot parses a trusted_root.json document. Only ECDSA log keys
-// can sign a SET, so other log key types (Rekor v2's Ed25519 shard key) are
-// skipped; a root that yields no usable log or no CA is refused.
-func parseTrustedRoot(b []byte) (*trustedMaterial, error) {
-	var doc trustedRootDoc
-	if err := json.Unmarshal(b, &doc); err != nil {
-		return nil, fmt.Errorf("trusted root: %w", err)
-	}
-	tm := &trustedMaterial{tlogs: map[string]tlogKey{}}
-	for _, l := range doc.Tlogs {
-		if !strings.HasPrefix(l.PublicKey.KeyDetails, "PKIX_ECDSA_") {
-			continue
-		}
-		pub, err := x509.ParsePKIXPublicKey(l.PublicKey.RawBytes)
-		if err != nil {
-			return nil, fmt.Errorf("trusted root: tlog key: %w", err)
-		}
-		ek, ok := pub.(*ecdsa.PublicKey)
-		if !ok {
-			return nil, fmt.Errorf("trusted root: tlog key is %T, keyDetails says ECDSA", pub)
-		}
-		id := sha256.Sum256(l.PublicKey.RawBytes)
-		if !bytes.Equal(id[:], l.LogID.KeyID) {
-			return nil, errors.New("trusted root: tlog logId is not the sha256 of its key")
-		}
-		tm.tlogs[hex.EncodeToString(id[:])] = tlogKey{pub: ek, validFor: l.PublicKey.ValidFor}
-	}
-	for _, ca := range doc.CertificateAuthorities {
-		certs := ca.CertChain.Certificates
-		if len(certs) == 0 {
-			continue
-		}
-		c := certAuthority{roots: x509.NewCertPool(), intermediates: x509.NewCertPool(), validFor: ca.ValidFor}
-		for i, raw := range certs {
-			cert, err := x509.ParseCertificate(raw.RawBytes)
-			if err != nil {
-				return nil, fmt.Errorf("trusted root: CA certificate: %w", err)
-			}
-			if i == len(certs)-1 {
-				c.roots.AddCert(cert)
-			} else {
-				c.intermediates.AddCert(cert)
-			}
-		}
-		tm.cas = append(tm.cas, c)
-	}
-	if len(tm.tlogs) == 0 || len(tm.cas) == 0 {
-		return nil, errors.New("trusted root: no usable transparency log or certificate authority")
-	}
-	return tm, nil
+	return "", false
 }
 
 // ---------------------------------------------------------------------------
@@ -350,18 +283,18 @@ func dssePAE(payloadType string, payload []byte) []byte {
 }
 
 // verifyAttestation verifies an attestation bundle for an artifact whose
-// sha256 is digestHex, against the signer policy and the trusted material.
-// A nil return means every check in this file's header held.
-func verifyAttestation(raw []byte, digestHex string, pol signerPolicy, tm *trustedMaterial) error {
-	if len(raw) > maxBundleBytes {
-		return fmt.Errorf("attestation bundle is %d bytes, over the %d-byte bound", len(raw), maxBundleBytes)
+// sha256 is digestHex, against the signer policy and the trusted root.
+// A nil error means every check in the package comment held.
+func verifyAttestation(raw []byte, digestHex string, pol signerPolicy, tr Root) (Signer, error) {
+	if len(raw) > MaxBundleBytes {
+		return Signer{}, fmt.Errorf("attestation bundle is %d bytes, over the %d-byte bound", len(raw), MaxBundleBytes)
 	}
 	var b bundleJSON
 	if err := json.Unmarshal(raw, &b); err != nil {
-		return fmt.Errorf("attestation bundle does not parse: %w", err)
+		return Signer{}, fmt.Errorf("attestation bundle does not parse: %w", err)
 	}
 	if !bundleMediaTypes[b.MediaType] {
-		return fmt.Errorf("attestation bundle media type %q is not a Sigstore bundle", b.MediaType)
+		return Signer{}, fmt.Errorf("attestation bundle media type %q is not a Sigstore bundle", b.MediaType)
 	}
 
 	// 1. Leaf certificate and DSSE envelope.
@@ -372,83 +305,84 @@ func verifyAttestation(raw []byte, digestHex string, pol signerPolicy, tm *trust
 	case vm.X509CertificateChain != nil && len(vm.X509CertificateChain.Certificates) > 0:
 		leafDER = vm.X509CertificateChain.Certificates[0].RawBytes
 	default:
-		return errors.New("attestation bundle carries no signing certificate (a bare public key is not accepted)")
+		return Signer{}, errors.New("attestation bundle carries no signing certificate (a bare public key is not accepted)")
 	}
 	leaf, err := x509.ParseCertificate(leafDER)
 	if err != nil {
-		return fmt.Errorf("attestation signing certificate does not parse: %w", err)
+		return Signer{}, fmt.Errorf("attestation signing certificate does not parse: %w", err)
 	}
 	env := b.DSSEEnvelope
 	if env == nil {
-		return errors.New("attestation bundle carries no DSSE envelope")
+		return Signer{}, errors.New("attestation bundle carries no DSSE envelope")
 	}
 	if env.PayloadType != inTotoPayloadType {
-		return fmt.Errorf("attestation payload type %q is not %s", env.PayloadType, inTotoPayloadType)
+		return Signer{}, fmt.Errorf("attestation payload type %q is not %s", env.PayloadType, inTotoPayloadType)
 	}
 	if len(env.Signatures) != 1 {
-		return fmt.Errorf("attestation envelope carries %d signatures, want exactly 1", len(env.Signatures))
+		return Signer{}, fmt.Errorf("attestation envelope carries %d signatures, want exactly 1", len(env.Signatures))
 	}
 	sig := env.Signatures[0].Sig
 
 	// 3. Transparency-log entry: a verified SET supplies the signing time.
-	signedAt, err := verifyTlog(b, leafDER, sig, env.Payload, tm)
+	signedAt, logIndex, err := verifyTlog(b, leafDER, sig, env.Payload, tr)
 	if err != nil {
-		return err
+		return Signer{}, err
 	}
 	if signedAt.Before(leaf.NotBefore) || signedAt.After(leaf.NotAfter) {
-		return fmt.Errorf("attestation was logged at %s, outside the signing certificate's validity window %s–%s",
+		return Signer{}, fmt.Errorf("attestation was logged at %s, outside the signing certificate's validity window %s–%s",
 			signedAt.UTC().Format(time.RFC3339), leaf.NotBefore.UTC().Format(time.RFC3339), leaf.NotAfter.UTC().Format(time.RFC3339))
 	}
 
 	// 2. Certificate chain to a trusted CA, evaluated at the logged time.
-	if err := verifyChain(leaf, signedAt, tm); err != nil {
-		return err
+	if err := verifyChain(leaf, signedAt, tr); err != nil {
+		return Signer{}, err
 	}
 
 	// 4. DSSE signature under the leaf key.
 	if err := verifySig(leaf.PublicKey, dssePAE(env.PayloadType, env.Payload), sig); err != nil {
-		return fmt.Errorf("attestation envelope signature does not verify: %w", err)
+		return Signer{}, fmt.Errorf("attestation envelope signature does not verify: %w", err)
 	}
 
 	// 5. Signer identity.
-	if err := checkIdentity(leaf, pol); err != nil {
-		return err
+	ref, err := checkIdentity(leaf, pol)
+	if err != nil {
+		return Signer{}, err
 	}
 
 	// 6. Statement: SLSA provenance naming this artifact.
 	var st inTotoStatement
 	if err := json.Unmarshal(env.Payload, &st); err != nil {
-		return fmt.Errorf("attestation statement does not parse: %w", err)
+		return Signer{}, fmt.Errorf("attestation statement does not parse: %w", err)
 	}
 	if st.Type != inTotoStatementV1 {
-		return fmt.Errorf("attestation statement _type %q is not %s", st.Type, inTotoStatementV1)
+		return Signer{}, fmt.Errorf("attestation statement _type %q is not %s", st.Type, inTotoStatementV1)
 	}
 	if st.PredicateType != slsaProvenanceV1 {
-		return fmt.Errorf("attestation predicateType %q is not %s", st.PredicateType, slsaProvenanceV1)
+		return Signer{}, fmt.Errorf("attestation predicateType %q is not %s", st.PredicateType, slsaProvenanceV1)
 	}
 	want := strings.ToLower(digestHex)
 	for _, s := range st.Subject {
 		if strings.ToLower(s.Digest["sha256"]) == want {
-			return nil
+			return Signer{Repository: pol.repo, Workflow: pol.workflow, Ref: ref, LogIndex: logIndex}, nil
 		}
 	}
-	return fmt.Errorf("attestation has no subject with sha256 %s — these bytes are not the bytes the release workflow attested", want)
+	return Signer{}, fmt.Errorf("attestation has no subject with sha256 %s — these bytes are not the bytes the release workflow attested", want)
 }
 
 // verifyTlog finds a log entry from a trusted log whose SET verifies and whose
-// body is bound to this bundle, and returns its integrated time.
-func verifyTlog(b bundleJSON, leafDER, sig, payload []byte, tm *trustedMaterial) (time.Time, error) {
+// body is bound to this bundle, and returns its integrated time and log index.
+func verifyTlog(b bundleJSON, leafDER, sig, payload []byte, tr Root) (time.Time, int64, error) {
 	entries := b.VerificationMaterial.TlogEntries
 	if len(entries) == 0 {
-		return time.Time{}, errors.New("attestation bundle carries no transparency-log entry")
+		return time.Time{}, 0, errors.New("attestation bundle carries no transparency-log entry")
 	}
 	if len(entries) > 8 {
-		return time.Time{}, fmt.Errorf("attestation bundle carries %d transparency-log entries, over the bound of 8", len(entries))
+		return time.Time{}, 0, fmt.Errorf("attestation bundle carries %d transparency-log entries, over the bound of 8", len(entries))
 	}
 	var reasons []string
 	for _, e := range entries {
 		id := hex.EncodeToString(e.LogID.KeyID)
-		key, ok := tm.tlogs[id]
+		key, ok := root.Log(tr, id)
 		if !ok {
 			reasons = append(reasons, "entry from a log not in the trusted root")
 			continue
@@ -458,7 +392,7 @@ func verifyTlog(b bundleJSON, leafDER, sig, payload []byte, tm *trustedMaterial)
 			continue
 		}
 		at := time.Unix(int64(e.IntegratedTime), 0)
-		if !key.validFor.contains(at) {
+		if !key.ValidFor.Contains(at) {
 			reasons = append(reasons, "log key not valid at the entry's integrated time")
 			continue
 		}
@@ -469,10 +403,10 @@ func verifyTlog(b bundleJSON, leafDER, sig, payload []byte, tm *trustedMaterial)
 			LogIndex:       int64(e.LogIndex),
 		})
 		if err != nil {
-			return time.Time{}, err
+			return time.Time{}, 0, err
 		}
 		h := sha256.Sum256(setDoc)
-		if !ecdsa.VerifyASN1(key.pub, h[:], e.InclusionPromise.SignedEntryTimestamp) {
+		if !ecdsa.VerifyASN1(key.Pub, h[:], e.InclusionPromise.SignedEntryTimestamp) {
 			reasons = append(reasons, "signed entry timestamp does not verify")
 			continue
 		}
@@ -480,9 +414,9 @@ func verifyTlog(b bundleJSON, leafDER, sig, payload []byte, tm *trustedMaterial)
 			reasons = append(reasons, err.Error())
 			continue
 		}
-		return at, nil
+		return at, int64(e.LogIndex), nil
 	}
-	return time.Time{}, fmt.Errorf("attestation has no verifiable transparency-log entry: %s", strings.Join(reasons, "; "))
+	return time.Time{}, 0, fmt.Errorf("attestation has no verifiable transparency-log entry: %s", strings.Join(reasons, "; "))
 }
 
 // checkLogBody binds a dsse/0.0.1 log entry to this bundle: the entry must
@@ -490,7 +424,7 @@ func verifyTlog(b bundleJSON, leafDER, sig, payload []byte, tm *trustedMaterial)
 // payload's sha256. Other entry kinds are refused.
 func checkLogBody(kind, version string, body, leafDER, sig, payload []byte) error {
 	if kind != "dsse" || version != "0.0.1" {
-		return fmt.Errorf("log entry kind %s/%s is not supported (want dsse/0.0.1)", kind, version)
+		return fmt.Errorf("log entry kind %q/%q is not supported (want dsse/0.0.1)", kind, version)
 	}
 	var rb rekorDSSEBody
 	if err := json.Unmarshal(body, &rb); err != nil {
@@ -521,15 +455,15 @@ func checkLogBody(kind, version string, body, leafDER, sig, payload []byte) erro
 	return nil
 }
 
-func verifyChain(leaf *x509.Certificate, at time.Time, tm *trustedMaterial) error {
+func verifyChain(leaf *x509.Certificate, at time.Time, tr Root) error {
 	var last error
-	for _, ca := range tm.cas {
-		if !ca.validFor.contains(at) {
+	for _, ca := range root.Authorities(tr) {
+		if !ca.ValidFor.Contains(at) {
 			continue
 		}
 		_, err := leaf.Verify(x509.VerifyOptions{
-			Roots:         ca.roots,
-			Intermediates: ca.intermediates,
+			Roots:         ca.Roots,
+			Intermediates: ca.Intermediates,
 			CurrentTime:   at,
 			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning},
 		})
@@ -572,14 +506,16 @@ func verifySig(pub crypto.PublicKey, msg, sig []byte) error {
 	}
 }
 
-func checkIdentity(leaf *x509.Certificate, pol signerPolicy) error {
+// checkIdentity checks the leaf's OIDC issuer and signer SAN, and returns the
+// git ref the SAN names.
+func checkIdentity(leaf *x509.Certificate, pol signerPolicy) (string, error) {
 	issuer := ""
 	for _, ext := range leaf.Extensions {
 		switch {
 		case ext.Id.Equal(oidIssuerV2):
 			var s string
 			if rest, err := asn1.UnmarshalWithParams(ext.Value, &s, "utf8"); err != nil || len(rest) != 0 {
-				return errors.New("attestation certificate issuer extension is malformed")
+				return "", errors.New("attestation certificate issuer extension is malformed")
 			}
 			issuer = s
 		case ext.Id.Equal(oidIssuerV1) && issuer == "":
@@ -587,15 +523,16 @@ func checkIdentity(leaf *x509.Certificate, pol signerPolicy) error {
 		}
 	}
 	if issuer != attestIssuer {
-		return fmt.Errorf("attestation certificate OIDC issuer %q is not %s", issuer, attestIssuer)
+		return "", fmt.Errorf("attestation certificate OIDC issuer %q is not %s", issuer, attestIssuer)
 	}
 	if len(leaf.URIs) != 1 {
-		return fmt.Errorf("attestation certificate carries %d URI SANs, want exactly 1", len(leaf.URIs))
+		return "", fmt.Errorf("attestation certificate carries %d URI SANs, want exactly 1", len(leaf.URIs))
 	}
 	san := leaf.URIs[0].String()
-	if !pol.allows(san) {
-		return fmt.Errorf("attestation signer %q is not %s's %s at %s",
+	ref, ok := pol.refOf(san)
+	if !ok {
+		return "", fmt.Errorf("attestation signer %q is not %s's %s at %s",
 			san, pol.repo, pol.workflow, strings.Join(pol.refs, " or "))
 	}
-	return nil
+	return ref, nil
 }
