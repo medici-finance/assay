@@ -156,7 +156,8 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   a lock with bundled dependencies refuses; any lock entry (the root included) or the
   attested package.json carries, in dependencies, devDependencies, optionalDependencies,
   peerDependencies or overrides, a spec that is not a registry version range, a tag or an
-  npm: alias of one (a URL, git or hosted-git address, file:, link: or path spec), since
+  npm: alias of one (a URL, git or hosted-git address, file:, link: or path spec), or that
+  is a valid range or tag outside the plain spellings the screen accepts, since
   npm re-resolves an edge the locked entry does not satisfy and npm ci checks only
   versions against the lock; CACHE holds anything but regular files and directories; the
   node on the scrubbed PATH is older than Node 22; or the npm on it is older than npm 10

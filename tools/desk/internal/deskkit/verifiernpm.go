@@ -304,16 +304,20 @@ var (
 	// npmLockKeyRe is a "packages" key that names a directory under
 	// node_modules, nested only through further node_modules directories.
 	npmLockKeyRe = regexp.MustCompile(`^node_modules/` + npmNameRe + `(/node_modules/` + npmNameRe + `)*$`)
-	// npmRangeRe is the character set of a registry version range or tag:
-	// no "/", ":", "@", "#", "\" or "%", so npm cannot read it as a URL, a git
-	// or hosted-git address, a path or an alias.
-	npmRangeRe = regexp.MustCompile(`^[0-9A-Za-z.+^~<>=*| -]*$`)
+	// npmRangeRe is the plain spelling of a registry version range or tag. It
+	// has no "/", ":", "@", "#", "\" or "%", and every "." follows a letter,
+	// digit or "*" and precedes a digit, "x" or "*". So npm cannot read it as a
+	// URL, a git or hosted-git address, an alias, or a local path: npm takes a
+	// spec with no "/" as a path only when it starts with "." or ends in a
+	// tarball file extension (".tgz", ".tar", ".tar.gz"). A valid range or tag
+	// with a letter after a "." ("1.0.0-alpha.beta") refuses too.
+	npmRangeRe = regexp.MustCompile(`^(?:[0-9A-Za-z*](?:\.[0-9xX*])*|[+^~<>=| -])*$`)
 )
 
-// npmSpecProblem is why spec is not a registry version range (or tag) or an
-// npm: alias of one, or "". npm reads anything else (a URL, a git or
-// hosted-git address, a file:, link: or path spec) as a source outside the
-// registry, whose bytes the lock's integrity need not bind.
+// npmSpecProblem is why spec is not a registry version range (or tag) in the
+// plain spelling of npmRangeRe, or an npm: alias of one, or "". npm reads a
+// URL, a git or hosted-git address, a file:, link: or path spec as a source
+// outside the registry, whose bytes the lock's integrity need not bind.
 func npmSpecProblem(what, name, spec string) string {
 	rng := spec
 	if rest, ok := strings.CutPrefix(spec, "npm:"); ok {
@@ -326,8 +330,8 @@ func npmSpecProblem(what, name, spec string) string {
 			rng = "/"
 		}
 	}
-	if !npmRangeRe.MatchString(rng) || strings.HasPrefix(strings.TrimSpace(rng), ".") {
-		return fmt.Sprintf("%s gives %q the spec %q, which is not a registry version range or an npm: alias of one; npm would resolve it outside the lock", what, name, spec)
+	if !npmRangeRe.MatchString(rng) {
+		return fmt.Sprintf("%s gives %q the spec %q, which is not a registry version range or tag in a spelling the screen accepts, or an npm: alias of one; npm could resolve it outside the lock", what, name, spec)
 	}
 	return ""
 }
