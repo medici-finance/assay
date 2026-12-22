@@ -8,7 +8,9 @@ package main
 // zero remaining work never reads as accepted, and a provisional path says so.
 
 import (
+	"bytes"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
@@ -62,7 +64,11 @@ var (
 func cmdMilestoneReport(hdr Header, file string, data []byte) (*Report, error) {
 	r, err := streamview.DecodeMilestoneReport(data)
 	if err != nil {
-		return nil, deskkit.Refused("refused: milestones: " + inert(file, 80) + ": " + flatMilestoneErr(err.Error()))
+		why := flatMilestoneErr(err.Error())
+		if namesHiddenRepo(data) {
+			why = "the report is invalid; the detail is withheld because the report names a repository outside the board's allow-list"
+		}
+		return nil, deskkit.Refused("refused: milestones: " + inert(file, 80) + ": " + why)
 	}
 	if !deskkit.IsAllowedRepo(r.Repo) {
 		return nil, deskkit.Refused("refused: milestones: " + inert(file, 80) + ": the report is about a repository outside the board's allow-list")
@@ -76,6 +82,17 @@ func cmdMilestoneReport(hdr Header, file string, data []byte) (*Report, error) {
 		html:   func(w io.Writer) error { return renderMilestonePage(w, out) },
 		detail: fmt.Sprintf("milestone-report unfinished=%d completed=%d coverage=%s withheldLocators=%d", len(r.Unfinished), len(r.Completed), r.Coverage, out.WithheldLocators),
 	}, nil
+}
+
+// namesHiddenRepo reads a refused document leniently and reports whether it is
+// about, or cites, a repository the board may not name. The decoder's error
+// quotes the document, so it is shown only when this is false.
+func namesHiddenRepo(data []byte) bool {
+	var r streamview.MilestoneReport
+	_ = json.Unmarshal(data, &r) // a refused document still yields the members that parsed
+	o := milestoneReportOut{Report: &r}
+	o.withhold()
+	return r.Repo != "" && !deskkit.IsAllowedRepo(r.Repo) || o.WithheldLocators > 0
 }
 
 // withhold removes every locator the board may not show and counts it.
@@ -134,7 +151,7 @@ func reportDisagreements(r *streamview.MilestoneReport) []string {
 	}
 	if now != last.Counts.Remaining {
 		return []string{fmt.Sprintf("The latest history reading (%s) has %d remaining; the current records have %d. History is behind the records or was read at another revision.",
-			last.Label, last.Counts.Remaining, now)}
+			inert(last.Label, 40), last.Counts.Remaining, now)}
 	}
 	return nil
 }
@@ -161,7 +178,7 @@ func acceptanceLine(r *streamview.MilestoneReport) string {
 		s = m.Acceptance.State
 	}
 	if m.Acceptance.Reason != "" {
-		s += ": " + deskkit.StripControl(m.Acceptance.Reason)
+		s += ": " + inert(m.Acceptance.Reason, 160)
 	}
 	return s + "."
 }
@@ -317,6 +334,8 @@ type (
 		W, H  int
 		Boxes []graphBox
 		Lines []graphLine
+		// Omitted is the node count of a graph too large to draw, else 0.
+		Omitted int
 	}
 	pageData struct {
 		milestoneReportOut
@@ -327,6 +346,10 @@ type (
 		Open, Met   []streamview.ReportRequirement
 	}
 )
+
+// graphNodeLimit bounds the drawing: its layout time grows with nodes times
+// edges, and a larger picture is unreadable. The tables below it list every node.
+const graphNodeLimit = 400
 
 const (
 	panelW, panelH           = 300.0, 84.0
@@ -390,6 +413,9 @@ func prerequisiteGraph(r *streamview.MilestoneReport) graphView {
 		}
 		boxes = append(boxes, graphBox{Ref: n.Ref, Sub: sub, Kind: "brief"})
 	}
+	if len(boxes) > graphNodeLimit {
+		return graphView{Omitted: len(boxes)}
+	}
 	depth := map[string]int{}
 	for range boxes {
 		for _, e := range r.Edges {
@@ -449,5 +475,12 @@ func renderMilestonePage(w io.Writer, o milestoneReportOut) error {
 	d := pageData{milestoneReportOut: o, Lines: reportLines, Also: reportDisclosures, Graph: prerequisiteGraph(o.Report),
 		Open: openRequirements(o.Report), Met: satisfiedRequirements(o.Report)}
 	d.Panels, d.Max = chartPanels(o.Report.Points)
-	return t.Execute(w, d)
+	var page bytes.Buffer
+	if err := t.Execute(&page, d); err != nil {
+		return err
+	}
+	// One pass over the finished page, so no field can carry a control character
+	// into the file whichever helper its template action used.
+	_, err = w.Write(bytes.Map(printable, page.Bytes()))
+	return err
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"html"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -67,9 +68,9 @@ func TestMilestoneReportContract(t *testing.T) {
 			t.Fatal("fixture must have no remaining work")
 		}
 		for _, mode := range []string{"--html", "--table"} {
-			out := mrpOK(t, "milestones", mode, p)
+			out := html.UnescapeString(mrpOK(t, "milestones", mode, p))
 			mrpHas(t, out, "0 remaining", "Acceptance outstanding. No briefs remain, but the outcome has not been accepted.",
-				countsNotice, "The latest history reading (2026-07-24 UTC) has 3 remaining; the current records have 0.",
+				countsNotice, `The latest history reading ("2026-07-24 UTC") has 3 remaining; the current records have 0.`,
 				"assay:assay:build:b-13")
 			if strings.Contains(out, "Accepted.") {
 				t.Errorf("%s: finished work reads as an accepted outcome", mode)
@@ -219,7 +220,14 @@ func TestMilestoneReportContract(t *testing.T) {
 			"gap-without-reason":     {func(r *streamview.MilestoneReport) { r.Points[0].Unknown = nil }, "no counts and no reason"},
 			"dropped-prerequisite":   {func(r *streamview.MilestoneReport) { r.Requirements = r.Requirements[1:] }, "not among the requirements"},
 			"unknown-shown-as-known": {func(r *streamview.MilestoneReport) { r.Coverage = streamview.CoverageUnknown }, "no unknown is listed"},
-			"other-contract":         {func(r *streamview.MilestoneReport) { r.Contract = "milestone-report/v2" }, "milestone-report/v2"},
+			"accepted-over-open-work": {func(r *streamview.MilestoneReport) {
+				m := r.Milestone
+				m.Work.Remaining, m.Work.Pending, m.Acceptance = 0, nil, streamview.MilestoneAcceptance{State: streamview.AcceptanceAccepted}
+			}, "none remain"},
+			"malformed-item-evidence": {func(r *streamview.MilestoneReport) {
+				r.Completed[0].Evidence = &streamview.EvidenceRef{Kind: streamview.EvidencePath, Repo: msAllowed, Path: "../plan.md"}
+			}, "completed[0] evidence"},
+			"other-contract": {func(r *streamview.MilestoneReport) { r.Contract = "milestone-report/v2" }, "milestone-report/v2"},
 		} {
 			_, r := mrpFixture(t, "known")
 			c.mutate(r)

@@ -32,6 +32,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/streamview"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -101,7 +102,7 @@ func cmdMilestones(hdr Header, files []string) (*Report, error) {
 	for _, f := range files {
 		data, err := readStreamView(f)
 		if err != nil {
-			return nil, deskkit.Unverifiable("milestones: cannot read "+inert(f, 80)+": "+err.Error(), err)
+			return nil, deskkit.Unverifiable("milestones: cannot read "+inert(f, 80)+": "+flatMilestoneErr(err.Error()), err)
 		}
 		if streamview.ContractOf(data) == streamview.MilestoneReportVersion {
 			if len(files) != 1 {
@@ -301,8 +302,22 @@ func appendUnique(dst []string, vals ...string) []string {
 	return dst
 }
 
+// flatMilestoneErr puts an error on one line without any character a terminal
+// acts on; StripControl alone keeps C1 and bidirectional characters.
 func flatMilestoneErr(s string) string {
-	return strings.Join(strings.Fields(deskkit.StripControl(s)), " ")
+	return strings.Map(printable, strings.Join(strings.Fields(deskkit.StripControl(s)), " "))
+}
+
+// printable is a strings.Map function that keeps printable text, line breaks and
+// tabs, turns any other space into a plain one and drops the rest.
+func printable(c rune) rune {
+	switch {
+	case unicode.IsPrint(c) || c == '\n' || c == '\t':
+		return c
+	case unicode.In(c, unicode.White_Space):
+		return ' '
+	}
+	return -1
 }
 
 // evidenceLocator renders one evidence reference, withholding any locator that

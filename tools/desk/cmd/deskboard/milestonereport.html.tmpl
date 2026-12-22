@@ -83,10 +83,14 @@ details{margin:8px 0}summary{cursor:pointer}li{overflow-wrap:anywhere}
 <section>
 <h2>Work dependencies</h2>
 <p>Unfinished briefs and unsatisfied milestone requirements only. Prerequisites are on the left. A dashed outline is a milestone. Parked work is shown and is not activated by this report.</p>
+{{- if .Graph.Omitted}}
+<p>The drawing is left out: it would hold {{.Graph.Omitted}} nodes. The lists below name every one.</p>
+{{- else}}
 <div class="scroll"><svg width="{{.Graph.W}}" height="{{.Graph.H}}" role="img" aria-label="Prerequisite graph, listed in the tables below">
 {{- range .Graph.Lines}}<path class="edge" d="M{{.X1}} {{.Y1}}C{{.MX}} {{.Y1}} {{.MX}} {{.Y2}} {{.X2}} {{.Y2}}"/>{{end}}
 {{- range .Graph.Boxes}}<g transform="translate({{.X}} {{.Y}})"><title>{{txt .Ref}}</title><rect class="box {{.Kind}}" width="250" height="46" rx="5"/><text class="t1" x="10" y="19">{{.Label}}</text><text class="t2" x="10" y="36">{{.Sub}}</text></g>{{end}}
 </svg></div>
+{{- end}}
 {{- if $r.Unfinished}}
 <h3>Unfinished briefs</h3>
 <div class="scroll"><table><thead><tr><th>Brief</th><th>Status</th><th>Title</th></tr></thead><tbody>

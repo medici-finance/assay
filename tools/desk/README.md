@@ -1843,9 +1843,13 @@ mix it with stream views.
   missing reading is labelled `PROVISIONAL` with its reasons.
 - The counts cover the milestone and its prerequisite milestones, each brief once. When the
   latest complete history reading and the current records disagree on remaining work, both
-  numbers stay and a notice names the difference. Withdrawn briefs are left out of both. A document that contradicts itself is refused.
+  numbers stay and a notice names the difference. Withdrawn briefs are left out of both. A document
+  that fails the contract's consistency checks is refused.
 - A report about a repository outside the allow-list is refused without naming it; evidence and
-  source locators for such a repository are withheld and counted.
+  source locators for such a repository are withheld and counted. When an invalid report names one,
+  the refusal withholds its detail.
+- Text from the document is quoted on the terminal, and the page carries no control characters. A
+  dependency drawing of more than 400 nodes is left out; the lists still name every node.
 
 ## deskboard stalled — the stalled-draft detector
 

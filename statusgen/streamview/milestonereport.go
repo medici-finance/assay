@@ -155,8 +155,9 @@ type MilestoneReport struct {
 	Points       []ReportPoint       `json:"points"`
 	ScopeChanges []ReportScopeChange `json:"scopeChanges,omitempty"`
 	Receipts     []ReportReceipt     `json:"receipts,omitempty"`
-	// Unfinished holds every closure brief that is not done; Completed holds
-	// the done ones with their evidence. A brief is in exactly one of them.
+	// Unfinished holds every closure brief that is not done; Completed holds the
+	// done ones with their evidence. No brief is in both. The closure stops at a
+	// satisfied prerequisite milestone, which stands for its own briefs.
 	Unfinished   []ReportNode        `json:"unfinished,omitempty"`
 	Completed    []ReportNode        `json:"completed,omitempty"`
 	Requirements []ReportRequirement `json:"requirements,omitempty"`
@@ -265,7 +266,15 @@ func (r *MilestoneReport) validateGraph() []error {
 		}
 		known[ref] = true
 	}
+	evidence := func(n ReportNode, where string) {
+		if n.Evidence != nil {
+			if err := n.Evidence.Validate(); err != nil {
+				bad("%s %w", where, err) // item-evidence
+			}
+		}
+	}
 	for i, n := range r.Unfinished {
+		evidence(n, fmt.Sprintf("unfinished[%d]", i))
 		add(n.Ref, fmt.Sprintf("unfinished[%d]", i))
 		unfinished[n.Ref], open[n.Ref] = true, true
 		if !reportStatuses[n.Status] || n.Status == "done" {
@@ -279,6 +288,7 @@ func (r *MilestoneReport) validateGraph() []error {
 		}
 	}
 	for i, n := range r.Completed {
+		evidence(n, fmt.Sprintf("completed[%d]", i))
 		add(n.Ref, fmt.Sprintf("completed[%d]", i))
 		if n.Status != "done" {
 			bad("completed[%d] has status %q, want done", i, n.Status)
@@ -302,7 +312,7 @@ func (r *MilestoneReport) validateGraph() []error {
 	}
 	for i, e := range r.Edges {
 		if !open[e.From] || !open[e.To] || !reportEdgeKinds[e.Kind] {
-			bad("edges[%d] %s -> %s (%s) names a finished or unlisted node, or no known kind", i, e.From, e.To, e.Kind)
+			bad("edges[%d] %q -> %q (%q) names a finished or unlisted node, or no known kind", i, e.From, e.To, e.Kind)
 		}
 	}
 	if it := r.Milestone; it != nil {
@@ -318,6 +328,9 @@ func (r *MilestoneReport) validateGraph() []error {
 		for _, w := range it.Scope {
 			if !known[w] {
 				bad("contributor %q is in neither the unfinished graph nor the completed work", w)
+			}
+			if unfinished[w] && it.Work.State == WorkKnown && it.Work.Remaining == 0 {
+				bad("contributor %q is unfinished but the milestone says none remain", w) // none-remain
 			}
 		}
 		for _, w := range it.Work.Pending {

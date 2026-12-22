@@ -172,6 +172,69 @@
       "module": "tools/desk",
       "package": "./cmd/deskboard",
       "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "table-reason-unquoted",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "inert(m.Acceptance.Reason, 160)",
+      "new": "m.Acceptance.Reason",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportHostileFields"
+    },
+    {
+      "name": "table-label-unquoted",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "inert(last.Label, 40), last.Counts",
+      "new": "last.Label, last.Counts",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportHostileFields"
+    },
+    {
+      "name": "page-control-characters",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "bytes.Map(printable, page.Bytes())",
+      "new": "page.Bytes()",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportHostileFields"
+    },
+    {
+      "name": "refusal-names-hidden-repo",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "if namesHiddenRepo(data) {",
+      "new": "if false {",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportRefusalNames"
+    },
+    {
+      "name": "drawing-unbounded",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "if len(boxes) > graphNodeLimit {",
+      "new": "if false {",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportGraphLimit"
+    },
+    {
+      "name": "accepted-over-open-work",
+      "target": "statusgen/streamview/milestonereport.go",
+      "old": "if unfinished[w] && it.Work.State == WorkKnown && it.Work.Remaining == 0 {",
+      "new": "if false {",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "item-evidence-unchecked",
+      "target": "statusgen/streamview/milestonereport.go",
+      "old": "if n.Evidence != nil {",
+      "new": "if false {",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
     }
   ]
 }

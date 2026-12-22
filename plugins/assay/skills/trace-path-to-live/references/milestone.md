@@ -54,5 +54,6 @@ each other. Fix the source record or report the refusal; never edit the JSON.
   decision to put to the driver, not a move this report makes.
 - **A provisional path may change.** Keep the label and its reasons whenever a reading is missing.
 - **Completed work leaves the graph, not the page.** Its evidence stays in the completed section.
+  A satisfied prerequisite milestone stands for its own briefs; read its own report for their evidence.
 
 The report is read-only. It claims nothing, accepts nothing and contacts no cluster.
