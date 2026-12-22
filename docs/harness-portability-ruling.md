@@ -23,8 +23,10 @@ the text of the three rulings.
 
 ## What has changed since the ruling
 
-Apart from one skill's name, the options, facts and matrix below are kept as they stood
-when the driver ruled. Two things have moved since:
+The options, facts, recommendations and matrix below have been shortened and reworded for
+publication, and one skill's name is updated. The options offered, the two recommendations
+(A1 and B3) and every verdict in the matrix are the same as in the text the driver ruled
+on. Two things have moved since:
 
 - **The skills.** The matrix covers the nine skills bundled at the time. The bundle has
   changed: `dailies` and `market-intelligence` are no longer in it, and the review skill has
