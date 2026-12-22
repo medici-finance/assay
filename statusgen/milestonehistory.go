@@ -447,7 +447,7 @@ func membershipObservations(commits []milestoneCommit, in membershipSource, rece
 			}
 			requires := []string{}
 			for _, q := range rec.RequiresMilestones {
-				requires = append(requires, q.Identity.String()+"@"+strconv.FormatUint(q.Revision, 10))
+				requires = append(requires, q.String()+"@"+strconv.FormatUint(q.Revision, 10))
 			}
 			out[len(out)-1].Prerequisites = requires
 		}
