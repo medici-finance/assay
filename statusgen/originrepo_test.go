@@ -39,6 +39,17 @@ func originRoot(t *testing.T, origin string) string {
 	return root
 }
 
+// noPullRead fails the test if a pull request's files are asked for.
+func noPullRead(t *testing.T) {
+	t.Helper()
+	files := corroborateFilesFn
+	t.Cleanup(func() { corroborateFilesFn = files })
+	corroborateFilesFn = func(string, int) ([]ghPRFile, error) {
+		t.Error("a pull request was read")
+		return nil, io.EOF
+	}
+}
+
 // regression: #9630
 func TestRepoFromOriginFullAddress(t *testing.T) {
 	scanWithRoster(t, witnessVisibilityRoster())
@@ -70,6 +81,7 @@ func TestRepoFromOriginGitLab(t *testing.T) {
 			t.Errorf("repoFromOriginAt with origin %q = %q, want %q", origin, got, want)
 		}
 	}
+	noPullRead(t)
 	// A pull request is read on github.com, so this forge's project is not one.
 	stderr := captureStderr(t, func() {
 		if code := runDecisionGate(originRoot(t, "https://gitlab.example/group/one.git"), "1", ""); code != 1 {
@@ -89,12 +101,7 @@ func TestGateCallersFullAddress(t *testing.T) {
 	runGit(t, root, "init", "-q")
 	runGit(t, root, "remote", "add", "origin", "https://other.example/"+rlRepo+".git")
 	t.Chdir(root)
-	files := corroborateFilesFn
-	t.Cleanup(func() { corroborateFilesFn = files })
-	corroborateFilesFn = func(string, int) ([]ghPRFile, error) {
-		t.Error("a pull request was read")
-		return nil, io.EOF
-	}
+	noPullRead(t)
 	for name, tc := range map[string]struct {
 		run  func() int
 		want int

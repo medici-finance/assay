@@ -241,6 +241,8 @@ func TestWitnessOriginRepoParsesRemoteForms(t *testing.T) {
 }
 
 // TestFullPushDestinationForms compares the full push destination in every URL form a checkout carries.
+//
+// regression: #9630
 func TestFullPushDestinationForms(t *testing.T) {
 	const repo = "example-org/one"
 	user := "git" + "@"
