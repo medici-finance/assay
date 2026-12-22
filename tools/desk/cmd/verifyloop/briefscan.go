@@ -839,7 +839,7 @@ func deriveContentSignalsRows(fm *briefFrontmatter, rows []verifyRow) {
 
 // onlineLanePhrases are the substrings in a Verify row that mean the row's substrate is a live
 // cluster / online / live-session lane, not this repo's offline tree — an offline verifier run
-// cannot produce the verdict. Each maps to a canonical lane value in onlineLaneValues so the
+// cannot produce the verdict. Each maps to a canonical lane value verifyqueue.OnlineLane accepts so the
 // existing classifyItem online-lane path fires on the derived value exactly as on an authored one.
 var onlineLanePhrases = []struct {
 	phrase string

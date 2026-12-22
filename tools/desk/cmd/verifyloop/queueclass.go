@@ -5,6 +5,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/statusgen/verifyqueue"
 
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
@@ -134,10 +135,10 @@ func recheckEvidenceOnly(it loopengine.Item) (string, bool) {
 	if reason == "" || payloadValue(it, "evidence_empty") != "no" {
 		return "", false
 	}
-	if ir := payloadValue(it, "in_repair"); !notInRepairValues[strings.ToLower(ir)] {
+	if verifyqueue.InRepair(payloadValue(it, "in_repair")) {
 		return "", false
 	}
-	if lane := strings.ToLower(payloadValue(it, "verify_lane")); onlineLaneValues[lane] {
+	if verifyqueue.OnlineLane(payloadValue(it, "verify_lane")) {
 		return "", false
 	}
 	return reason, true
@@ -152,10 +153,10 @@ func evidenceOnlyDispatchable(it loopengine.Item) bool {
 	if payloadValue(it, "evidence_empty") != "yes" {
 		return false
 	}
-	if ir := payloadValue(it, "in_repair"); !notInRepairValues[strings.ToLower(ir)] {
+	if verifyqueue.InRepair(payloadValue(it, "in_repair")) {
 		return false
 	}
-	if lane := strings.ToLower(payloadValue(it, "verify_lane")); onlineLaneValues[lane] {
+	if verifyqueue.OnlineLane(payloadValue(it, "verify_lane")) {
 		return false
 	}
 	return true
@@ -187,24 +188,8 @@ func (d disposition) whyItWaits() string {
 	}
 }
 
-// onlineLaneValues is the set of `verify-lane:` values that mean "not this repo's offline tree".
-// A value outside this set (or empty) is not an online lane and does not bucket the brief.
-var onlineLaneValues = map[string]bool{
-	"online":       true,
-	"live":         true,
-	"live-session": true,
-	"cluster":      true,
-	"session":      true,
-}
-
-// notInRepairValues are the falsey `in-repair:` values that DO NOT bucket a brief, so an author
-// can carry the field explicitly set to "no" without stranding the brief out of the queue.
-var notInRepairValues = map[string]bool{
-	"no":    true,
-	"false": true,
-	"none":  true,
-	"":      true,
-}
+// The `verify-lane:` and `in-repair:` value sets live in verifyqueue (OnlineLane, InRepair),
+// shared with statusgen's board so the two exclusion lists cannot drift.
 
 // classifyItem places one queue item in exactly one disposition. It takes the tier the loop's
 // TierPolicy already computed (so the human gate is the engine's own routing, reused, not a
@@ -272,13 +257,13 @@ func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string
 	case "could-not-check":
 		return dispCouldNotCheck, payloadValue(it, "wake_reason")
 	}
-	if ir := payloadValue(it, "in_repair"); !notInRepairValues[strings.ToLower(ir)] {
+	if ir := payloadValue(it, "in_repair"); verifyqueue.InRepair(ir) {
 		return dispInRepair, ir
 	}
 	if d, reason, held := evidenceHeld(it); held {
 		return d, reason
 	}
-	if lane := strings.ToLower(payloadValue(it, "verify_lane")); onlineLaneValues[lane] {
+	if lane := strings.ToLower(payloadValue(it, "verify_lane")); verifyqueue.OnlineLane(lane) {
 		return dispAwaitingOnlineLane, lane
 	}
 	return dispDispatch, ""
