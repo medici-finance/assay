@@ -286,7 +286,8 @@ var npmSpecMapKeys = []string{"dependencies", "devDependencies", "optionalDepend
 
 // npmRefusedKeys are the other members npm adds dependency edges from: local
 // workspace directories, and (npm 12) specs added to other packages. Neither is
-// screened, so a package.json or lock entry that sets one refuses.
+// screened, so a package.json or lock entry that sets one refuses (but see
+// npmLockEntryOf on "workspaces").
 var npmRefusedKeys = []string{"workspaces", "packageExtensions"}
 
 // npmLockTopKeys and npmLockEntryKeys are the keys the lock screen reads, at
@@ -539,6 +540,11 @@ func npmLockEntryOf(name string, raw json.RawMessage) (npmLockEntry, string) {
 		if p := npmLockMember(obj, m.key, what, m.kind, m.v); p != "" {
 			return npmLockEntry{}, p
 		}
+	}
+	if name != "" {
+		// npm copies a dependency's own "workspaces" into its entry and reads
+		// only the root's.
+		delete(obj, "workspaces")
 	}
 	if p := npmSpecMapsProblem(what, obj); p != "" {
 		return npmLockEntry{}, p

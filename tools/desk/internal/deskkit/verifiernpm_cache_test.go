@@ -389,6 +389,9 @@ func TestNpmSpecSources(t *testing.T) {
 	}
 	for pn, screen := range places {
 		for name, c := range rows {
+			if pn == "entry" && name == "workspaces" {
+				c.want = "" // npm reads only the root's
+			}
 			t.Run(pn+" "+name, func(t *testing.T) {
 				got := screen(c.member)
 				if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {

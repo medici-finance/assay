@@ -159,8 +159,8 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   npm: alias of one (a URL, git or hosted-git address, file:, link: or path spec), or that
   is a valid range or tag outside the plain spellings the screen accepts (a spec in an
   overrides selector is screened the same way, every dependency and selector name must be
-  a plain package name, a null spec refuses, and so does a workspaces or
-  packageExtensions member, whose dependencies the screen does not read), since
+  a plain package name, a null spec refuses, and so does a packageExtensions
+  member, or a workspaces member of the root or package.json, whose dependencies the screen does not read), since
   npm re-resolves an edge the locked entry does not satisfy and npm ci checks only
   versions against the lock; CACHE holds anything but regular files and directories; the
   node on the scrubbed PATH is older than Node 22; or the npm on it is older than npm 10
