@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -98,6 +99,7 @@ func pidAlive(pid string) bool {
 	if exec.Command("kill", "-0", strconv.Itoa(n)).Run() != nil {
 		return false
 	}
-	_, gone, err := deskkit.ProcessStart(n)
-	return err != nil || !gone
+	// The lock records a pid and no start time, so only a proven departure makes it stale.
+	start, gone, err := deskkit.ProcessStart(n)
+	return !cellcadence.JudgeProcess("", cellcadence.ProcessProbe{Start: start, Gone: gone, Err: err}).Departed()
 }
