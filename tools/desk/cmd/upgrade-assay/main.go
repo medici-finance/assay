@@ -247,20 +247,20 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 		check    = fs.Bool("check", false, "read-only selected-version Cursor placement check; requires --harness cursor")
 		adopt    = fs.Bool("adopt-umbrella-from-pins", false, "when .assay-versions has no `assay` umbrella line, infer it from the per-artifact pins after verifying every digest against that release's checksums.txt")
 	)
-	fs.Usage = func() { fmt.Fprintln(stderr, usage) }
+	fs.Usage = func() { _, _ = fmt.Fprintln(stderr, usage) }
 	if err := fs.Parse(args); err != nil {
 		return exitWrongVersionKind
 	}
 
 	if *version {
 		sha, built := deskkit.Version()
-		fmt.Fprintf(stdout, "upgrade-assay sourceSHA=%s builtAt=%s releaseTag=%s\n",
+		_, _ = fmt.Fprintf(stdout, "upgrade-assay sourceSHA=%s builtAt=%s releaseTag=%s\n",
 			sha, built, deskkit.ReleaseTagOrDev())
 		return exitOK
 	}
 
 	if (*harness != "" && *harness != "cursor") || (*check && *harness != "cursor") || (*check && *dryRun) || (*harness == "cursor" && *forge != "github" && *forge != "gitlab") {
-		fmt.Fprintln(stderr, "upgrade-assay: choose --harness cursor with --forge github|gitlab and at most one of --dry-run or --check")
+		_, _ = fmt.Fprintln(stderr, "upgrade-assay: choose --harness cursor with --forge github|gitlab and at most one of --dry-run or --check")
 		return exitWrongVersionKind
 	}
 
@@ -281,14 +281,14 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	target := *to
 	if target != "" {
 		if strings.Contains(target, "/") {
-			fmt.Fprintf(stderr,
+			_, _ = fmt.Fprintf(stderr,
 				"upgrade-assay: refusing — %q is a per-artifact tag, not an umbrella version.\n"+
 					"This verb moves the whole umbrella, never a single artifact. Name a bare\n"+
 					"umbrella version instead, e.g. `--to v0.13.0`.\n", target)
 			return exitWrongVersionKind
 		}
 		if !bareUmbrella.MatchString(target) {
-			fmt.Fprintf(stderr,
+			_, _ = fmt.Fprintf(stderr,
 				"upgrade-assay: refusing — %q is not a bare umbrella version (want strict vX.Y.Z,\n"+
 					"e.g. `--to v0.13.0`). Only bare umbrella versions resolve.\n", target)
 			return exitWrongVersionKind
@@ -301,7 +301,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	// the release home itself is asked about a named target (step 3).
 	published, err := discoverPublished(src)
 	if err != nil {
-		fmt.Fprintf(stderr, "upgrade-assay: refusing — cannot read release manifests under %s: %v\n", relDir, err)
+		_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — cannot read release manifests under %s: %v\n", relDir, err)
 		return exitUnknownTarget
 	}
 
@@ -310,13 +310,13 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	// could-not state, NEVER a nearest-match guess.
 	if target == "" {
 		if homeLatest, ok, lerr := src.LatestReleaseTag(); lerr != nil {
-			fmt.Fprintf(stderr, "upgrade-assay: refusing — %v\n", lerr)
+			_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — %v\n", lerr)
 			return exitUnknownTarget
 		} else if ok && bareUmbrella.MatchString(homeLatest) {
 			if _, found, lerr := src.Load(homeLatest); refusedUnattested(stderr, *root, relDir, false, lerr) {
 				return exitUnattested
 			} else if lerr != nil {
-				fmt.Fprintf(stderr, "upgrade-assay: refusing — %v\n", lerr)
+				_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — %v\n", lerr)
 				return exitUnknownTarget
 			} else if found {
 				published[homeLatest] = true
@@ -324,7 +324,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 		}
 		latest, ok := latestOf(published)
 		if !ok {
-			fmt.Fprintf(stderr, "upgrade-assay: refusing — no published umbrella release is materialised under %s to resolve as latest stable (pass --fetch to ask the release home, or materialise releases/<tag>.checksums.txt).\n", relDir)
+			_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — no published umbrella release is materialised under %s to resolve as latest stable (pass --fetch to ask the release home, or materialise releases/<tag>.checksums.txt).\n", relDir)
 			return exitUnknownTarget
 		}
 		target = latest
@@ -334,11 +334,11 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 			return exitUnattested
 		}
 		if lerr != nil {
-			fmt.Fprintf(stderr, "upgrade-assay: refusing — %s: %v\n", target, lerr)
+			_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — %s: %v\n", target, lerr)
 			return exitUnknownTarget
 		}
 		if !found {
-			fmt.Fprintf(stderr,
+			_, _ = fmt.Fprintf(stderr,
 				"upgrade-assay: refusing — %s names no published umbrella release (looked in: %s).\n"+
 					"This is unsupported / could-not-resolve: the tool refuses rather than guessing\n"+
 					"a neighbouring version. Name a published umbrella version.\n", target, src.Describe(target))
@@ -363,13 +363,13 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 			return exitUnattested
 		}
 		if !*adopt || !marker.NoUmbrellaLine {
-			fmt.Fprint(stdout, marker.Report())
-			fmt.Fprintln(stderr, "upgrade-assay: refusing — the current umbrella version could not be determined; not moving anything (no version is guessed).")
+			_, _ = fmt.Fprint(stdout, marker.Report())
+			_, _ = fmt.Fprintln(stderr, "upgrade-assay: refusing — the current umbrella version could not be determined; not moving anything (no version is guessed).")
 			switch {
 			case marker.NoUmbrellaLine:
-				fmt.Fprintf(stderr, "upgrade-assay: %s carries no `assay` umbrella line. If its per-artifact lines all pin one bare release, re-run with --adopt-umbrella-from-pins: it adopts that release only after every pinned sha256 matches the release's published checksums.txt, and refuses otherwise.\n", deskkit.AssayVersionsFile)
+				_, _ = fmt.Fprintf(stderr, "upgrade-assay: %s carries no `assay` umbrella line. If its per-artifact lines all pin one bare release, re-run with --adopt-umbrella-from-pins: it adopts that release only after every pinned sha256 matches the release's published checksums.txt, and refuses otherwise.\n", deskkit.AssayVersionsFile)
 			case *adopt:
-				fmt.Fprintln(stderr, "upgrade-assay: --adopt-umbrella-from-pins applies only when the pin file is readable and carries no `assay` umbrella line; this cause is not that one.")
+				_, _ = fmt.Fprintln(stderr, "upgrade-assay: --adopt-umbrella-from-pins applies only when the pin file is readable and carries no `assay` umbrella line; this cause is not that one.")
 			}
 			return exitUndetermined
 		}
@@ -378,26 +378,26 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 			return exitUnattested
 		}
 		if ierr != nil {
-			fmt.Fprint(stdout, marker.Report())
-			fmt.Fprintf(stderr, "upgrade-assay: refusing — --adopt-umbrella-from-pins could not prove one umbrella from the pins: %v; not moving anything (no version is guessed).\n", ierr)
+			_, _ = fmt.Fprint(stdout, marker.Report())
+			_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — --adopt-umbrella-from-pins could not prove one umbrella from the pins: %v; not moving anything (no version is guessed).\n", ierr)
 			return deskkit.ExitCodeOf(ierr) // 5 on a digest mismatch, 6 otherwise
 		}
-		fmt.Fprint(stdout, inf.Evidence())
+		_, _ = fmt.Fprint(stdout, inf.Evidence())
 		from, adopted, adoptedComp = inf.Umbrella, true, inf.Composition
 	case deskkit.MarkerInconsistent:
-		fmt.Fprint(stdout, marker.Report())
-		fmt.Fprintln(stderr, "upgrade-assay: refusing — the adopter's records are inconsistent (named above); resolve the disagreement before upgrading.")
+		_, _ = fmt.Fprint(stdout, marker.Report())
+		_, _ = fmt.Fprintln(stderr, "upgrade-assay: refusing — the adopter's records are inconsistent (named above); resolve the disagreement before upgrading.")
 		return exitInconsistent
 	default:
 		if *adopt {
-			fmt.Fprintf(stderr, "upgrade-assay: note — --adopt-umbrella-from-pins has no effect: %s already carries the umbrella line (%s).\n", deskkit.AssayVersionsFile, from)
+			_, _ = fmt.Fprintf(stderr, "upgrade-assay: note — --adopt-umbrella-from-pins has no effect: %s already carries the umbrella line (%s).\n", deskkit.AssayVersionsFile, from)
 		}
 	}
 
 	// ── 5. Idempotent no-op: already at the target. An adopted umbrella is never a
 	// no-op: the umbrella line is still missing, and the re-pin writes it.
 	if from == target && *harness != "cursor" && !adopted {
-		fmt.Fprintf(stdout, "upgrade-assay: already at %s — nothing to do (no migrations re-run, nothing re-pinned).\n", target)
+		_, _ = fmt.Fprintf(stdout, "upgrade-assay: already at %s — nothing to do (no migrations re-run, nothing re-pinned).\n", target)
 		return exitOK
 	}
 
@@ -412,7 +412,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 		return exitUnattested
 	}
 	if err != nil || !found {
-		fmt.Fprintf(stderr, "upgrade-assay: refusing — cannot read the current composition for %s: %v\n", from, err)
+		_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — cannot read the current composition for %s: %v\n", from, err)
 		return exitUndetermined
 	}
 	toComp, found, err := src.Load(target)
@@ -420,41 +420,41 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 		return exitUnattested
 	}
 	if err != nil || !found {
-		fmt.Fprintf(stderr, "upgrade-assay: refusing — cannot read the target composition for %s: %v\n", target, err)
+		_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — cannot read the target composition for %s: %v\n", target, err)
 		return exitArtifactsGone
 	}
 	if toComp.Origin != "" {
-		fmt.Fprintf(stdout, "target composition derived from %s\n", toComp.Origin)
+		_, _ = fmt.Fprintf(stdout, "target composition derived from %s\n", toComp.Origin)
 	}
 
 	var cursorPlan *cursorbundle.Plan
 	if *harness == "cursor" {
 		if toComp.Umbrella != target {
-			fmt.Fprintln(stderr, "upgrade-assay: selected Cursor composition version mismatch")
+			_, _ = fmt.Fprintln(stderr, "upgrade-assay: selected Cursor composition version mismatch")
 			return exitArtifactsGone
 		}
 		bundle, cleanup, err := cursorbundle.Acquire(src, toComp)
 		if err != nil {
-			fmt.Fprintln(stderr, "upgrade-assay: refusing Cursor upgrade:", err)
+			_, _ = fmt.Fprintln(stderr, "upgrade-assay: refusing Cursor upgrade:", err)
 			return exitArtifactsGone
 		}
 		defer cleanup()
 		opts := cursorbundle.Options{BundleDir: bundle, RepoRoot: *root, Forge: *forge}
 		// The copy-skills inventory names the release its payload came from (#4775).
 		if installed, err := cursorbundle.InstalledVersion(*root); err == nil && installed != "" {
-			fmt.Fprintf(stdout, "Cursor inventory records plugin v%s; selected %s\n", installed, target)
+			_, _ = fmt.Fprintf(stdout, "Cursor inventory records plugin v%s; selected %s\n", installed, target)
 		}
 		if *check {
 			findings, err := cursorbundle.Check(opts)
 			if err != nil {
-				fmt.Fprintln(stderr, "upgrade-assay: could-not-check Cursor placement:", err)
+				_, _ = fmt.Fprintln(stderr, "upgrade-assay: could-not-check Cursor placement:", err)
 				return exitArtifactsGone
 			}
 			for _, finding := range findings {
-				fmt.Fprintln(stdout, finding)
+				_, _ = fmt.Fprintln(stdout, finding)
 			}
 			if from != target {
-				fmt.Fprintf(stdout, "umbrella marker differs: %s, selected %s\n", from, target)
+				_, _ = fmt.Fprintf(stdout, "umbrella marker differs: %s, selected %s\n", from, target)
 			}
 			// The host's Cursor CLI attribution is reported, never edited, and never changes
 			// the --check verdict, which is about the placement and the marker alone.
@@ -462,16 +462,16 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 				cursorbundle.CheckAttribution().Write(stdout, stderr)
 				return 1
 			}
-			fmt.Fprintf(stdout, "Cursor placement and umbrella marker match %s (integrity verified; provenance not asserted)\n", target)
+			_, _ = fmt.Fprintf(stdout, "Cursor placement and umbrella marker match %s (integrity verified; provenance not asserted)\n", target)
 			cursorbundle.CheckAttribution().Write(stdout, stderr)
 			return exitOK
 		}
 		cursorPlan, err = cursorbundle.Prepare(opts)
 		if err != nil {
-			fmt.Fprintln(stderr, "upgrade-assay: refusing Cursor update before migration:", err)
+			_, _ = fmt.Fprintln(stderr, "upgrade-assay: refusing Cursor update before migration:", err)
 			return exitArtifactsGone
 		}
-		fmt.Fprintf(stdout, "Cursor bundle %s: published SHA-256, internal version and closed manifest verified (integrity, not provenance)\n", target)
+		_, _ = fmt.Fprintf(stdout, "Cursor bundle %s: published SHA-256, internal version and closed manifest verified (integrity, not provenance)\n", target)
 		cursorbundle.CheckAttribution().Write(stdout, stderr)
 	}
 
@@ -486,12 +486,12 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	if forward {
 		migs, err := deskkit.LoadMigrations(filepath.Join(*root, deskkit.MigrationsDir))
 		if err != nil {
-			fmt.Fprintln(stderr, err.Error())
+			_, _ = fmt.Fprintln(stderr, err.Error())
 			return deskkit.ExitCodeOf(err)
 		}
 		selected, err = deskkit.SelectMigrations(migs, from, target)
 		if err != nil {
-			fmt.Fprintln(stderr, err.Error())
+			_, _ = fmt.Fprintln(stderr, err.Error())
 			return deskkit.ExitCodeOf(err)
 		}
 	}
@@ -502,7 +502,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	// The probe passes io.Discard: apply's real re-pin prints the carry-forward warnings
 	// once, and a dry-run (which writes nothing) prints none.
 	if _, _, err := repinContent(*root, relDir, target, toComp, io.Discard); errors.Is(err, errBarePinAssetMissing) {
-		fmt.Fprintf(stderr, "upgrade-assay: refusing — %v; nothing was migrated or re-pinned.\n", err)
+		_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — %v; nothing was migrated or re-pinned.\n", err)
 		return exitArtifactsGone
 	}
 
@@ -512,7 +512,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 		}
 		code := dryRunReport(stdout, *root, from, target, forward, deltas, selected, cursorPlan != nil)
 		if adopted && code == exitOK {
-			fmt.Fprintf(stdout, "would add the umbrella line `%s %s` to %s (it has none today).\n", deskkit.UmbrellaArtifact, target, deskkit.AssayVersionsFile)
+			_, _ = fmt.Fprintf(stdout, "would add the umbrella line `%s %s` to %s (it has none today).\n", deskkit.UmbrellaArtifact, target, deskkit.AssayVersionsFile)
 		}
 		return code
 	}

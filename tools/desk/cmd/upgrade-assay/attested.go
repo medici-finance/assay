@@ -78,7 +78,7 @@ type attestedFetch struct {
 // directly. An attestation or binding refusal is an *unattestedError.
 func (f attestedFetch) load(tag string) (attestedRelease, error) {
 	url := deskkit.ChecksumsURL(f.releaseHome(), tag)
-	fmt.Fprintf(f.announce, "fetching %s\n", url)
+	_, _ = fmt.Fprintf(f.announce, "fetching %s\n", url)
 	raw, signer, binding, err := f.checksums(url, tag)
 	if err != nil {
 		return attestedRelease{}, err
@@ -125,7 +125,7 @@ func (f attestedFetch) checksums(url, tag string) ([]byte, releaseattest.Signer,
 		return nil, releaseattest.Signer{}, tagBinding{}, err
 	}
 	bundleURL := url + releaseattest.BundleAssetExt
-	fmt.Fprintf(f.announce, "fetching %s\n", bundleURL)
+	_, _ = fmt.Fprintf(f.announce, "fetching %s\n", bundleURL)
 	bundle, err := f.fetch(bundleURL)
 	if err != nil {
 		return refuse("its attestation bundle could not be fetched: %v", err)
@@ -147,7 +147,7 @@ func (f attestedFetch) checksums(url, tag string) ([]byte, releaseattest.Signer,
 		return refuse("tag binding: %v", err)
 	}
 	recordURL := strings.TrimSuffix(url, deskkit.ChecksumsAsset) + recordAsset
-	fmt.Fprintf(f.announce, "fetching %s\n", recordURL)
+	_, _ = fmt.Fprintf(f.announce, "fetching %s\n", recordURL)
 	record, err := f.fetch(recordURL)
 	if err != nil {
 		return refuse("tag binding: %s could not be fetched: %v", recordAsset, err)
@@ -215,10 +215,10 @@ func refusedUnattested(stderr io.Writer, root, relDir string, pinned bool, err e
 	if pinned {
 		role = "the release pinned now"
 	}
-	fmt.Fprintf(stderr, "upgrade-assay: refusing — %s is %s, and its fetched checksums.txt is not accepted.\n"+
+	_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — %s is %s, and its fetched checksums.txt is not accepted.\n"+
 		"  url: %s\n  failed check: %s\nNothing was written.\n", u.tag, role, u.url, u.check)
 	if pinned {
-		fmt.Fprintf(stderr, "To go on, save that release's checksums.txt as %s and run again: a file you place there is read as your own act, without a fetch. Releases before v1.0.62 publish no attestation.\n",
+		_, _ = fmt.Fprintf(stderr, "To go on, save that release's checksums.txt as %s and run again: a file you place there is read as your own act, without a fetch. Releases before v1.0.62 publish no attestation.\n",
 			filepath.Join(relDir, deskkit.ChecksumsFileName(u.tag)))
 	}
 	return true
