@@ -1,0 +1,16 @@
+{
+  "brief": "desktools-go-git/06",
+  "path": "docs/streams/desktools-go-git/brief-06-migrate-push-retire-ambient.md",
+  "commit": "fbe0331e2fc9f5c822c4edeafb8a18865c916828",
+  "sha": "4b7568de0124",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4200",
+      "group": 1,
+      "want": "flip",
+      "note": "a risk-value cell reading maps to could-not-check"
+    }
+  ]
+}

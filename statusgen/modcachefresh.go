@@ -236,6 +236,11 @@ func moduleEgressProblem(home string, roots, owners []string, env []string, stdo
 		if err != nil {
 			return nil, fmt.Errorf("fail-first base %s: %w", ffShort(b.commit), err)
 		}
+		// The stage pod has no public-Assay proof channel. Refuse before the
+		// host-only proof request, even for valid, identical checksums.
+		if b.stage && (len(bindings) != 0 || len(got) != 0) {
+			return nil, fmt.Errorf("the cluster stage cannot fetch modules under the verified owner")
+		}
 		if missing := unprovenBaseBindings(got, bindings); len(missing) > 0 {
 			return nil, fmt.Errorf("could-not-check — the fail-first base %s requires public Assay module versions the head does not bind (%s); nothing was sent to the proxy", ffShort(b.commit), strings.Join(missing, ", "))
 		}
@@ -261,6 +266,7 @@ func moduleEgressProblem(home string, roots, owners []string, env []string, stdo
 // commit, the scratch tree its go.mod and go.sum files were written to, and
 // the manifest roots present at it.
 type egressBase struct {
+	stage        bool
 	commit, tree string
 	roots        []string
 }
@@ -434,9 +440,19 @@ func moduleCachePathProblem(home, cache string) string {
 // head's proof, so no second proof is requested), and each is downloaded under
 // the same environment, after the head roots. The receipt records the base
 // and those roots.
-func prepareModuleCache(home, cache string, owners []string, base string, stdout io.Writer) (receiptModuleCache, error) {
-	manifest := filepath.Join(home, filepath.FromSlash(moduleRootsManifest))
-	roots, ok := bakedModuleRoots(manifest)
+func prepareModuleCache(home, cache string, owners []string, base string, stdout io.Writer, stage ...protectedStageRequest) (receiptModuleCache, error) {
+	if len(stage) > 0 {
+		if len(stage) != 1 || !slices.Equal(owners, []string{protectedStageOwner}) || stage[0].Base != base {
+			return receiptModuleCache{}, fmt.Errorf("invalid protected stage request")
+		}
+		if err := stage[0].validate(home); err != nil {
+			return receiptModuleCache{}, err
+		}
+	}
+	roots, ok, err := homeModuleRoots(home)
+	if err != nil {
+		return receiptModuleCache{}, err
+	}
 	if !ok {
 		return receiptModuleCache{}, fmt.Errorf("could-not-check — the home lists no Go module roots in %s, so there is nothing to download for --module-cache", moduleRootsManifest)
 	}
@@ -460,6 +476,9 @@ func prepareModuleCache(home, cache string, owners []string, base string, stdout
 	}
 	defer os.RemoveAll(scratch)
 	env := moduleDownloadEnv(cache, scratch)
+	if len(stage) > 0 {
+		env = append(env, "GOPRIVATE="+protectedStagePrivate)
+	}
 	// Each root's go.mod and go.sum are read once, before the screen, and the
 	// screen reads a private copy of exactly those bytes. The download below is
 	// then bound to the screened bytes on both sides, so neither the screen nor
@@ -487,7 +506,15 @@ func prepareModuleCache(home, cache string, owners []string, base string, stdout
 		if baseSnaps, baseScreened, err = snapshotModuleRoots(baseTree, baseRoots, filepath.Join(scratch, "base-screened")); err != nil {
 			return receiptModuleCache{}, err
 		}
-		baseScreen = append(baseScreen, egressBase{commit: base, tree: baseScreened, roots: baseRoots})
+		if len(stage) > 0 {
+			if err := stageReplacements(home, roots, env); err != nil {
+				return receiptModuleCache{}, err
+			}
+			if err := stageReplacements(baseTree, baseRoots, env); err != nil {
+				return receiptModuleCache{}, err
+			}
+		}
+		baseScreen = append(baseScreen, egressBase{stage: len(stage) > 0, commit: base, tree: baseScreened, roots: baseRoots})
 	}
 	proof, err := moduleEgressProblem(screened, roots, owners, env, stdout, baseScreen...)
 	if err != nil {
@@ -535,6 +562,9 @@ func prepareModuleCache(home, cache string, owners []string, base string, stdout
 	digest, err := homeTreeDigest(cache)
 	if err != nil {
 		return receiptModuleCache{}, fmt.Errorf("could-not-check — %v", err)
+	}
+	if len(stage) > 0 && digest != stage[0].CacheDigest {
+		return receiptModuleCache{}, fmt.Errorf("fresh stage cache differs from the admitted host digest")
 	}
 	return receiptModuleCache{Digest: digest, Roots: roots, PublicAssay: proof, Base: base, BaseRoots: baseRoots}, nil
 }
@@ -670,7 +700,7 @@ func onlyModuleProxyStreamResets(out []byte) bool {
 
 func changedModuleRootFile(dir string, snapshot [2][]byte) string {
 	for i, name := range moduleRootFiles {
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		data, err := readHomeFile(dir, name)
 		if err != nil || !bytes.Equal(data, snapshot[i]) {
 			return name
 		}
@@ -681,15 +711,16 @@ func changedModuleRootFile(dir string, snapshot [2][]byte) string {
 // moduleRootFiles are the two files of a module root the download is bound to.
 var moduleRootFiles = [2]string{"go.mod", "go.sum"}
 
-// snapshotModuleRoots reads every root's go.mod and go.sum once and writes a
-// copy of exactly those bytes under dst, at the same home-relative paths, for
-// the egress screen to read. It returns the bytes per root and dst.
+// snapshotModuleRoots reads every root's go.mod and go.sum once, each only from
+// a regular file (readHomeFile), and writes a copy of exactly those bytes under
+// dst, at the same home-relative paths, for the egress screen to read. It
+// returns the bytes per root and dst.
 func snapshotModuleRoots(home string, roots []string, dst string) (map[string][2][]byte, string, error) {
 	snaps := map[string][2][]byte{}
 	for _, r := range roots {
 		var snap [2][]byte
 		for i, f := range moduleRootFiles {
-			b, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(r), f))
+			b, err := readHomeFile(home, r+"/"+f)
 			if err != nil {
 				return nil, "", fmt.Errorf("could-not-check — module root %s: %v; the download is bound to each root's go.mod and go.sum, and nothing was sent to the proxy", r, err)
 			}
@@ -716,7 +747,10 @@ func snapshotModuleRoots(home string, roots []string, dst string) (map[string][2
 // that lists none needs a receipt carrying none. A receipt from an open step
 // that predates the cache, or one edited after it, refuses here.
 func moduleCacheRequirementProblem(home string, mc *receiptModuleCache) error {
-	roots, listed := bakedModuleRoots(filepath.Join(home, filepath.FromSlash(moduleRootsManifest)))
+	roots, listed, err := homeModuleRoots(home)
+	if err != nil {
+		return err
+	}
 	switch {
 	case listed && mc == nil:
 		return fmt.Errorf("could-not-check — the home lists Go module roots in %s, but the receipt carries no module_cache; its rows would resolve from the image's baked cache. Re-open the bracket with --module-cache", moduleRootsManifest)

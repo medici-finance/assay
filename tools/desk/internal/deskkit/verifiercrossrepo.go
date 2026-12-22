@@ -28,6 +28,9 @@ func verifierContains(root, file string) bool {
 	if err != nil {
 		return false
 	}
+	// Both sides in their one file-system spelling (verifierSpelling), so a
+	// caller's letter case never decides containment.
+	root, file = verifierSpelling(root), verifierSpelling(file)
 	rel, err := filepath.Rel(root, file)
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
@@ -56,6 +59,9 @@ func verifierTrackingBrief(brief, expectedRoot string) (string, string, error) {
 	if err != nil || filepath.Join(parent, filepath.Base(abs)) != real {
 		return "", "", Refused("verifier tracking brief must not be a symlink")
 	}
+	// The tracking root comes back from verifierHome in its one spelling; the
+	// brief takes the same one so the two compare whatever case the caller used.
+	real = verifierSpelling(real)
 	tracking, err := verifierGit(filepath.Dir(real), "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", "", Unverifiable("missing tracking repository provenance", err)

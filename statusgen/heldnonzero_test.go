@@ -97,8 +97,8 @@ func TestHeldNonZeroFailStillRefuses(t *testing.T) {
 	vfRefuses(t, o, "lack a passing execution witness (row 2: fail)")
 	defer func(on bool) { heldPassRule = on }(heldPassRule)
 	heldPassRule = false
-	if err := flipHeldRefusal("vf/01", "implemented", ev); err == nil {
-		t.Error("flipHeldRefusal admitted a latest run whose row 2 failed")
+	if err := heldRefusal("vf/01", "implemented", ev, true); err == nil {
+		t.Error("the rule-3c scan admitted a latest run whose row 2 failed")
 	}
 	if err := closeVerifyHeldRefusal("vf/01", "implemented", ev); err == nil {
 		t.Error("closeVerifyHeldRefusal admitted a latest run whose row 2 failed")

@@ -1,15 +1,23 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/gitcore"
 )
@@ -186,7 +194,8 @@ func sameDirectory(a, b string) bool {
 // of the stored login) and the GITHUB_* token variables (admittedRowForgeToken).
 // An inherited row-read socket variable is removed as well: the run names its
 // own socket after this function, and no other. The caller gives each row a
-// fresh, empty HOME and TMPDIR of its own (admittedRowDirs, withRowVars). This
+// fresh HOME and TMPDIR of its own, the HOME holding only the run's keys-only
+// roster copy when it has one (admittedRowDirs, admittedRowRoster). This
 // function only builds the rows' copy. A row reads
 // forge state through the run's own read-only lanes: statusgen rowread, which
 // the run answers from its own process (rowreadbroker.go), or the run's
@@ -547,9 +556,9 @@ func admittedRowScrubbedRefs(command string, env []string) []string {
 // earlier row of the same run left behind. It returns that directory, which
 // the caller removes when the row ends, and the two variables to set.
 //
-// With roster (a container run whose receipt carries the open step's roster
-// copy, rostercopy.go) the fresh HOME also holds that copy as its config-home
-// roster, and nothing else.
+// With roster (admittedRowRoster: a container run's receipted copy, or a host
+// run's keys-only copy of the host roster, rostercopy.go) the fresh HOME also
+// holds that copy as its config-home roster, and nothing else.
 func admittedRowDirs(scratch string, roster []byte) (string, []string, error) {
 	dir, err := os.MkdirTemp(scratch, "row-")
 	if err != nil {
@@ -604,6 +613,9 @@ type rowDeclaredInputs struct {
 	env []string
 	// unset names each declared name the run has no value for.
 	unset []string
+	// pairs is the redaction set redact is built from, value then
+	// placeholder, longest value first; withPaths extends it.
+	pairs []string
 }
 
 // The origins a declared value can have: inherited from the run's invoking
@@ -713,6 +725,7 @@ func admittedRowDeclaredInputsWith(declared, inherited, generated []string, secr
 	}
 	if len(pairs) > 0 {
 		in.redact = strings.NewReplacer(pairs...)
+		in.pairs = pairs
 	}
 	// (2) The origin record: one entry per received name.
 	for i, name := range names {
@@ -789,4 +802,622 @@ func admittedRowShellStartup(key string) bool {
 // GIT_* and shell startup variables are.
 func admittedRowForgeToken(key string) bool {
 	return slices.Contains([]string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}, strings.ToUpper(key))
+}
+
+// ---------------------------------------------------------------------------
+// Declared path inputs (statusgen/50)
+// ---------------------------------------------------------------------------
+//
+// A `host:<name>:<NAME>=<kind>[,<NAME>=<kind>…]` Env cell declares the path
+// inputs its row needs. An admitted run passes the inherited value of each
+// declared name to that row only, after the scrub, and only once the name is
+// in the ASSAY_INPUT_ namespace (rowInputNameRefusal) and the value resolves
+// to a directory inside the root the operator named with --input-root
+// (admittedInputRoot, admittedRowPathInputs). Both forms of the root join
+// the row's redaction set as rowInputRootPlaceholder, and the origin record
+// names each received value relative to the root. Every refusal leaves the
+// row could-not-run, never pass or fail, and no note carries the value or
+// the root.
+
+// The kinds a path input can be declared with: one directory, or a JSON
+// object mapping short lower-case aliases to directories.
+const (
+	rowInputKindDir = "dir"
+	rowInputKindMap = "map"
+)
+
+// rowInputSuffixRe is what follows the namespace prefix in a path input
+// name: `^ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}$` in full.
+var rowInputSuffixRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,31}$`)
+
+// rowInputCredentialParts are the credential-shaped parts a path input name
+// may not hold anywhere in it; a name ending in `_KEY` is refused too.
+var rowInputCredentialParts = []string{"TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "PRIVATE"}
+
+// rowInputNameRefusal is the name rule of the path-input channel, read by the
+// lint (rowEnvHostDeclProblems) and again by admission at run time
+// (admittedRowPathInputs), whatever the brief's lint state: "" for a name the
+// channel may pass, else why it refuses. A name must be in the one
+// allow-listed namespace, hold no credential-shaped part, and be none of the
+// names an admitted run already passes, so a declaration can never shadow or
+// duplicate one of them.
+func rowInputNameRefusal(name string) string {
+	suffix, ok := strings.CutPrefix(name, "ASSAY_INPUT_")
+	if !ok || !rowInputSuffixRe.MatchString(suffix) {
+		return "it is outside the path-input namespace: a path input name matches `ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}` and nothing else"
+	}
+	for _, part := range rowInputCredentialParts {
+		if strings.Contains(suffix, part) {
+			return "it holds the credential-shaped part " + part + ", and a path input never names a credential"
+		}
+	}
+	if strings.HasSuffix(name, "_KEY") {
+		return "it ends in the credential-shaped part _KEY, and a path input never names a credential"
+	}
+	if slices.Contains(admittedRowPassNames, name) || slices.Contains(admittedRowInputs, name) || name == admittedReplayInputVar {
+		return "an admitted run already passes it through another channel"
+	}
+	return ""
+}
+
+// rowPathDecl is one `NAME=kind` entry of a host Env cell's declaration, as
+// written. The lint and admission each judge it; rowEnvPathInputs only reads.
+type rowPathDecl struct{ name, kind string }
+
+// rowInputContainerNote is the could-not-run note for a row declaring path
+// inputs in the container-netns lane, which mounts no host path for them.
+const rowInputContainerNote = "the row's host tag declares path inputs, which are admitted on the host lane only; the container-netns lane passes none, so the row cannot run as written here"
+
+// rowInputRootPlaceholder is what both forms of the input root read as in
+// everything verifyrun writes for a row that received a path input.
+const rowInputRootPlaceholder = "<input-root>"
+
+// rowInputMapMax is the most entries a map input may carry, and
+// rowInputAliasRe the shape of each of its keys.
+const rowInputMapMax = 8
+
+var rowInputAliasRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}$`)
+
+// rowInputRoot is the run's checked --input-root: the given form
+// (filepath.Abs of the flag) and the resolved form (filepath.EvalSymlinks of
+// that). refusal is set when the root may not be used; couldNotCheck when
+// that is because the account's user-database home could not be determined.
+type rowInputRoot struct {
+	given, resolved string
+	homes           []string
+	refusal         string
+	couldNotCheck   bool
+}
+
+// rowInputGetent is where the Linux user-database lookup looks for getent,
+// in order. It is never searched for on PATH.
+var rowInputGetent = []string{"/usr/bin/getent", "/bin/getent"}
+
+// rowInputDBHome returns the account's user-database home, looked up by its
+// numeric uid through a route that never reads the environment. A test
+// replaces it.
+var rowInputDBHome = rowInputDBHomeLookup
+
+// rowInputSameFile reports whether two paths name one file (os.SameFile), so
+// a directory with two spellings (a case-insensitive volume, a bind mount)
+// still reads as one. a is a path the check has just resolved (the root, a
+// value, a directory between them), so a stat error on it is returned and
+// the caller refuses; b is a home form or one of its ancestors, which need
+// not exist, so a stat error on it reads as not the same file. A test
+// replaces it.
+var rowInputSameFile = func(a, b string) (bool, error) {
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false, err
+	}
+	fb, err := os.Stat(b)
+	if err != nil {
+		return false, nil
+	}
+	return os.SameFile(fa, fb), nil
+}
+
+// rowInputDataVolume is darwin's data volume. The system volume firmlinks
+// /Users (and the other writable directories) to the same directories below
+// it, so every home has a second spelling there, which rowInputHomeForms
+// adds. It is "" on every other platform. A test replaces it.
+var rowInputDataVolume = func() string {
+	if runtime.GOOS == "darwin" {
+		return "/System/Volumes/Data"
+	}
+	return ""
+}()
+
+// rowInputHomeForms is a home's forms (rowInputPathForms) and, where there
+// is a data volume, each form's spelling through it: the form below the data
+// volume, or the form with the data volume taken off when it is already
+// spelled through it.
+func rowInputHomeForms(p string) []string {
+	forms := rowInputPathForms(p)
+	if rowInputDataVolume == "" {
+		return forms
+	}
+	out := slices.Clone(forms)
+	for _, f := range forms {
+		if rest, ok := strings.CutPrefix(f, rowInputDataVolume+"/"); ok {
+			out = append(out, "/"+rest)
+		} else {
+			out = append(out, filepath.Join(rowInputDataVolume, f))
+		}
+	}
+	return out
+}
+
+// rowInputDBHomeLookup is the user-database lookup by uid. On Linux it runs
+// getent (rowInputLinuxHome): os/user is not used there, because a build
+// without cgo, as the release build is, reads /etc/passwd alone and so
+// cannot see an account the name service (NSS, a directory) supplies;
+// getent asks the configured name services. On darwin os/user.LookupId
+// reaches getpwuid_r through the system library, unless the build carries
+// the osusergo tag (rowInputOSUserGo), whose pure-Go lookup also reads
+// /etc/passwd alone. Neither route falls back to HOME (that is
+// os/user.Current, not used here). No other platform has an accepted lookup.
+func rowInputDBHomeLookup() (string, error) {
+	uid := os.Getuid()
+	switch runtime.GOOS {
+	case "linux":
+		return rowInputLinuxHome(uid)
+	case "darwin":
+		if rowInputOSUserGo {
+			return "", errors.New("this build carries the osusergo tag, whose user lookup reads /etc/passwd alone and not the system's directory services")
+		}
+		u, err := user.LookupId(strconv.Itoa(uid))
+		if err != nil {
+			return "", err
+		}
+		if u.HomeDir == "" || !filepath.IsAbs(u.HomeDir) {
+			return "", errors.New("the user database gives no absolute home")
+		}
+		return u.HomeDir, nil
+	}
+	return "", errors.New("there is no accepted user-database lookup on " + runtime.GOOS)
+}
+
+// rowInputLinuxHome looks uid up with `getent passwd <uid>`, run by absolute
+// path from rowInputGetent (rowInputGetentRun), and accepts only a passwd
+// line for that uid with an absolute home (rowInputParsePasswd).
+func rowInputLinuxHome(uid int) (string, error) {
+	for _, p := range rowInputGetent {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		out, err := rowInputGetentRun(p, uid)
+		if err != nil {
+			return "", fmt.Errorf("getent passwd %d failed: %v", uid, err)
+		}
+		return rowInputParsePasswd(out, uid)
+	}
+	return "", errors.New("no getent at " + strings.Join(rowInputGetent, " or "))
+}
+
+// rowInputGetentTimeout bounds one getent lookup (a hung name service), and
+// rowInputGetentCap bounds what it may print; either limit reached fails the
+// lookup, so the root is could-not-check. A test shortens the timeout.
+var rowInputGetentTimeout = 5 * time.Second
+
+const rowInputGetentCap = 64 << 10
+
+// rowInputCappedBuffer keeps the first rowInputGetentCap bytes written to it
+// and records, without blocking the writer, that more arrived.
+type rowInputCappedBuffer struct {
+	b    bytes.Buffer
+	over bool
+}
+
+func (c *rowInputCappedBuffer) Write(p []byte) (int, error) {
+	if room := rowInputGetentCap - c.b.Len(); len(p) > room {
+		c.over = true
+		c.b.Write(p[:max(room, 0)])
+		return len(p), nil
+	}
+	return c.b.Write(p)
+}
+
+// rowInputGetentRun runs getent at path with a fixed environment, LC_ALL=C
+// and nothing else, so no inherited loader, locale or service setting can
+// change what it prints, within rowInputGetentTimeout and rowInputGetentCap.
+func rowInputGetentRun(path string, uid int) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), rowInputGetentTimeout)
+	defer cancel()
+	cmd := rowInputGetentCommand(ctx, path, "passwd", strconv.Itoa(uid))
+	if cmd == nil {
+		return nil, errors.New(path + " is not one of the fixed getent paths")
+	}
+	cmd.Env = []string{"LC_ALL=C"}
+	cmd.WaitDelay = time.Second
+	var out rowInputCappedBuffer
+	cmd.Stdout = &out
+	err := cmd.Run()
+	switch {
+	case ctx.Err() != nil:
+		return nil, fmt.Errorf("getent did not finish within %s", rowInputGetentTimeout)
+	case out.over:
+		return nil, fmt.Errorf("getent printed more than %d bytes", rowInputGetentCap)
+	case err != nil:
+		return nil, err
+	}
+	return out.b.Bytes(), nil
+}
+
+// rowInputGetentCommand builds the command for one of the fixed getent paths
+// in rowInputGetent, each spelled as a literal so the executable is known
+// where the command is built; any other path builds nothing. A test replaces
+// it to run a fixture getent.
+var rowInputGetentCommand = func(ctx context.Context, path string, args ...string) *exec.Cmd {
+	switch path {
+	case "/usr/bin/getent":
+		return exec.CommandContext(ctx, "/usr/bin/getent", args...)
+	case "/bin/getent":
+		return exec.CommandContext(ctx, "/bin/getent", args...)
+	}
+	return nil
+}
+
+// rowInputParsePasswd accepts exactly one passwd line of seven fields whose
+// third is uid and whose sixth, the home, is a non-empty absolute path.
+func rowInputParsePasswd(out []byte, uid int) (string, error) {
+	line, _ := strings.CutSuffix(string(out), "\n")
+	if line == "" || strings.ContainsAny(line, "\n\r") {
+		return "", errors.New("getent did not print exactly one line")
+	}
+	f := strings.Split(line, ":")
+	if len(f) != 7 {
+		return "", errors.New("getent printed a line that is not seven passwd fields")
+	}
+	if f[2] != strconv.Itoa(uid) {
+		return "", errors.New("getent printed another uid's line")
+	}
+	if f[5] == "" || !filepath.IsAbs(f[5]) {
+		return "", errors.New("getent printed no absolute home")
+	}
+	return f[5], nil
+}
+
+// rowInputEncodes reports whether s survives the map encoder byte for byte:
+// written as a JSON string with HTML escaping off, the text between the
+// quotes is s. A root that does not survive would reach a row's map value
+// re-written, and the literal redaction would miss it.
+func rowInputEncodes(s string) bool {
+	var b bytes.Buffer
+	renc := json.NewEncoder(&b)
+	renc.SetEscapeHTML(false)
+	if renc.Encode(s) != nil {
+		return false
+	}
+	return b.String() == `"`+s+`"`+"\n"
+}
+
+// rowInputPathForms is a path's given form and, when it resolves, its
+// resolved form.
+func rowInputPathForms(p string) []string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return []string{filepath.Clean(p)}
+	}
+	forms := []string{abs}
+	if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs {
+		forms = append(forms, real)
+	}
+	return forms
+}
+
+// admittedInputRoot checks the run's --input-root flag once. It refuses a
+// root that does not exist or is not a directory, either form of which is
+// the filesystem root, does not survive the map encoder, or equals or
+// contains a home directory (HOME when set and the user-database home, each
+// in both forms and, on darwin, also spelled through the data volume
+// (rowInputHomeForms), by spelling, and the resolved root against each home
+// form and each of its ancestors by file identity, refusing a root that
+// cannot be read to compare). A user-database home that
+// cannot be determined refuses the root as could-not-check: the check never
+// falls back to HOME alone. No refusal names the root.
+func admittedInputRoot(flag string) rowInputRoot {
+	refuse := func(why string) rowInputRoot { return rowInputRoot{refusal: why} }
+	given, err := filepath.Abs(flag)
+	if err != nil {
+		return refuse("the input root cannot be made absolute")
+	}
+	resolved, err := filepath.EvalSymlinks(given)
+	if err != nil {
+		return refuse("the input root does not exist")
+	}
+	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
+		return refuse("the input root is not a directory")
+	}
+	forms := []string{given, resolved}
+	for _, f := range forms {
+		if filepath.Dir(f) == f {
+			return refuse("the input root is the filesystem root")
+		}
+	}
+	for _, f := range forms {
+		if !rowInputEncodes(f) {
+			return refuse("the input root holds a character the map encoder does not write as itself (a quote, a backslash, a control character, U+2028, U+2029 or invalid UTF-8)")
+		}
+	}
+	var homes []string
+	if h := os.Getenv("HOME"); h != "" {
+		homes = append(homes, rowInputHomeForms(h)...)
+	}
+	db, err := rowInputDBHome()
+	if err != nil {
+		return rowInputRoot{couldNotCheck: true,
+			refusal: "the account's user-database home could not be determined, so the input root cannot be checked against it: " + err.Error()}
+	}
+	homes = append(homes, rowInputHomeForms(db)...)
+	for _, f := range forms {
+		for _, h := range homes {
+			if _, inside := relWithin(f, h); inside {
+				return refuse("the input root is or contains a home directory")
+			}
+		}
+	}
+	for _, h := range homes {
+		for a := h; ; a = filepath.Dir(a) {
+			same, err := rowInputSameFile(resolved, a)
+			if err != nil {
+				return refuse("the input root could not be read to compare it with a home directory")
+			}
+			if same {
+				return refuse("the input root is the same directory as a home directory or one of its ancestors")
+			}
+			if filepath.Dir(a) == a {
+				break
+			}
+		}
+	}
+	return rowInputRoot{given: given, resolved: resolved, homes: homes}
+}
+
+// rowInputHomeIdentity returns why the resolved value p is refused when p,
+// or a directory between it and the resolved root, the root included, is the
+// same file as a home form or one of its ancestors (a home reached by a
+// spelling relWithin sees as unrelated, such as a bind mount), or cannot be
+// read to compare; else "". p is inside the root (relWithin), so the walk
+// ends there.
+func rowInputHomeIdentity(p string, root rowInputRoot) string {
+	for a := p; ; a = filepath.Dir(a) {
+		for _, h := range root.homes {
+			for b := h; ; b = filepath.Dir(b) {
+				same, err := rowInputSameFile(a, b)
+				if err != nil {
+					return "its value, or a directory between it and the input root, could not be read to compare it with a home directory"
+				}
+				if same {
+					return "its value, or a directory between it and the input root, is the same directory as a home directory or one of its ancestors"
+				}
+				if filepath.Dir(b) == b {
+					break
+				}
+			}
+		}
+		if a == root.resolved || filepath.Dir(a) == a {
+			break
+		}
+	}
+	return ""
+}
+
+// rowInputDir checks one directory value against the root: not empty, no
+// NUL, newline or carriage return, resolving (symbolic links followed) to an
+// existing directory inside the resolved root, with no `|` in the resolved
+// path, and neither it nor a directory between it and the root, the root
+// included, the same file as a home or a home's ancestor, each readable
+// (rowInputHomeIdentity). It returns the resolved path
+// and its path relative to the root, or why it refuses.
+func rowInputDir(value string, root rowInputRoot) (resolved, rel, why string) {
+	if value == "" {
+		return "", "", "its value is empty"
+	}
+	if strings.ContainsAny(value, "\x00\n\r") {
+		return "", "", "its value holds a NUL, newline or carriage return"
+	}
+	abs, err := filepath.Abs(value)
+	if err != nil {
+		return "", "", "its value cannot be made absolute"
+	}
+	resolved, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", "", "its value does not resolve to an existing path"
+	}
+	if strings.ContainsAny(resolved, "\x00\n\r|") {
+		return "", "", "its value resolves to a path holding a NUL, newline, carriage return or a | character (which would split a witness table cell)"
+	}
+	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
+		return "", "", "its value is not a directory"
+	}
+	rel, inside := relWithin(root.resolved, resolved)
+	if !inside {
+		return "", "", "its value is not inside the input root"
+	}
+	if why := rowInputHomeIdentity(resolved, root); why != "" {
+		return "", "", why
+	}
+	return resolved, rel, ""
+}
+
+// rowInputOrigin is a value's place in the origin record: the root's
+// placeholder and the path below it, as it is.
+func rowInputOrigin(rel string) string {
+	if rel == "." {
+		return rowInputRootPlaceholder
+	}
+	return rowInputRootPlaceholder + "/" + rel
+}
+
+// rowInputMap checks one map value: exactly one JSON object, no duplicate
+// key, at most rowInputMapMax entries, each key an alias, each value a
+// string that rowInputDir passes. It returns the object re-serialised with
+// sorted keys and resolved paths, HTML escaping off, and its origin record.
+func rowInputMap(value string, root rowInputRoot) (out, origin, why string) {
+	dec := json.NewDecoder(strings.NewReader(value))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return "", "", "its value is not one JSON object"
+	}
+	entries := map[string]string{}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, isKey := tok.(string)
+		if err != nil || !isKey {
+			return "", "", "its value is not one JSON object"
+		}
+		if _, dup := entries[key]; dup {
+			return "", "", "its map names one key twice"
+		}
+		tok, err = dec.Token()
+		v, isString := tok.(string)
+		if err != nil || !isString {
+			return "", "", "its map holds a value that is not a string"
+		}
+		entries[key] = v
+		if len(entries) > rowInputMapMax {
+			return "", "", "its map holds more than " + strconv.Itoa(rowInputMapMax) + " entries"
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return "", "", "its value is not one JSON object"
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return "", "", "its value is not one JSON object"
+	}
+	resolved := map[string]string{}
+	var origins []string
+	for _, k := range slices.Sorted(maps.Keys(entries)) {
+		if !rowInputAliasRe.MatchString(k) {
+			return "", "", "its map holds a key that is not a lower-case alias (`[a-z][a-z0-9-]{0,15}`)"
+		}
+		real, rel, bad := rowInputDir(entries[k], root)
+		if bad != "" {
+			return "", "", "an entry of its map refuses: " + bad
+		}
+		resolved[k] = real
+		origins = append(origins, k+":"+rowInputOrigin(rel))
+	}
+	var b bytes.Buffer
+	menc := json.NewEncoder(&b)
+	menc.SetEscapeHTML(false)
+	if err := menc.Encode(resolved); err != nil {
+		return "", "", "its map cannot be re-serialised"
+	}
+	return strings.TrimSuffix(b.String(), "\n"), "{" + strings.Join(origins, ",") + "}", ""
+}
+
+// rowPathInputs is what admittedRowPathInputs admits for one row: the
+// add-back, its origin record and the root's redaction pairs; or the names
+// the run has no value for; or a refusal.
+type rowPathInputs struct {
+	env, origins, pairs, unset []string
+	refusal                    string
+	couldNotCheck              bool
+}
+
+// admittedRowPathInputs checks one row's path-input declarations against
+// the run's inherited environment and its checked root (nil when the run
+// names no --input-root). One refusal refuses every path input of the row.
+func admittedRowPathInputs(decls []rowPathDecl, inherited []string, root *rowInputRoot) rowPathInputs {
+	refuse := func(name, why string) rowPathInputs {
+		return rowPathInputs{refusal: "the row's host tag declares " + name + ", which this run refuses: " + why}
+	}
+	var seen, unset []string
+	values := map[string]string{}
+	for _, d := range decls {
+		if why := rowInputNameRefusal(d.name); why != "" {
+			return refuse(d.name, why)
+		}
+		if d.kind != rowInputKindDir && d.kind != rowInputKindMap {
+			return refuse(d.name, "it is declared without the kind `dir` or `map`")
+		}
+		if slices.Contains(seen, d.name) {
+			return refuse(d.name, "it is declared twice")
+		}
+		seen = append(seen, d.name)
+		var found []string
+		for _, kv := range inherited {
+			if k, v, _ := strings.Cut(kv, "="); k == d.name {
+				found = append(found, v)
+			}
+		}
+		switch len(found) {
+		case 0:
+			unset = append(unset, d.name)
+		case 1:
+			values[d.name] = found[0]
+		default:
+			return refuse(d.name, "the inherited environment carries it more than once")
+		}
+	}
+	if len(unset) > 0 {
+		return rowPathInputs{unset: unset}
+	}
+	if len(decls) == 0 {
+		return rowPathInputs{}
+	}
+	if root == nil {
+		return refuse(decls[0].name, "the run names no --input-root")
+	}
+	if root.refusal != "" {
+		p := refuse(decls[0].name, root.refusal)
+		p.couldNotCheck = root.couldNotCheck
+		return p
+	}
+	var in rowPathInputs
+	for _, d := range decls {
+		if d.kind == rowInputKindDir {
+			real, rel, why := rowInputDir(values[d.name], *root)
+			if why != "" {
+				return refuse(d.name, why)
+			}
+			in.env = append(in.env, d.name+"="+real)
+			in.origins = append(in.origins, d.name+"="+rowInputKindDir+":"+rowInputOrigin(rel))
+			continue
+		}
+		out, origin, why := rowInputMap(values[d.name], *root)
+		if why != "" {
+			return refuse(d.name, why)
+		}
+		in.env = append(in.env, d.name+"="+out)
+		in.origins = append(in.origins, d.name+"="+rowInputKindMap+":"+origin)
+	}
+	// Both forms of the root, each written as the placeholder; withPaths
+	// orders them longest first. A form shorter than the redaction floor
+	// cannot be redacted literally.
+	for _, f := range []string{root.given, root.resolved} {
+		if slices.Contains(in.pairs, f) {
+			continue
+		}
+		if len(f) < rowRedactMinLen {
+			return rowPathInputs{couldNotCheck: true, refusal: "the input root is shorter than " + strconv.Itoa(rowRedactMinLen) + " bytes, so the row's redaction set cannot be built"}
+		}
+		in.pairs = append(in.pairs, f, rowInputRootPlaceholder)
+	}
+	return in
+}
+
+// withPaths returns in with a row's admitted path inputs added: their
+// values in the add-back, their origin lines after the declared names', and
+// the root's two forms in the redaction set, the whole set rebuilt longest
+// value first.
+func (in rowDeclaredInputs) withPaths(p rowPathInputs) rowDeclaredInputs {
+	if len(p.env) == 0 {
+		return in
+	}
+	in.env = append(slices.Clone(in.env), p.env...)
+	in.origins = append(slices.Clone(in.origins), p.origins...)
+	pairs := append(slices.Clone(in.pairs), p.pairs...)
+	order := make([]int, len(pairs)/2)
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return len(pairs[2*b]) - len(pairs[2*a]) })
+	in.pairs = nil
+	for _, i := range order {
+		in.pairs = append(in.pairs, pairs[2*i], pairs[2*i+1])
+	}
+	in.redact = strings.NewReplacer(in.pairs...)
+	return in
 }

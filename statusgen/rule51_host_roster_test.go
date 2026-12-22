@@ -49,9 +49,23 @@ func TestRule51HostLintRoster(t *testing.T) {
 	prevExe := rule51Executable
 	rule51Executable = func() (string, error) { return native, nil }
 	t.Cleanup(func() { rule51Executable = prevExe })
-	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Host rows now load the same roster copy (#7103), so the goodrepo lint
+	// passes offline. The authored rows reach the companion only when red
+	// offline, as an in-class row is when it needs the forge: the statusgen
+	// on the rows' PATH models that offline red, and the companion still runs
+	// the built binary through the native wrapper above.
+	offline := filepath.Join(dir, "offline")
+	if err := os.MkdirAll(offline, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(offline, "statusgen"), []byte("#!/bin/sh\necho 'LINT: could-not-check (offline)'\nexit 5\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", offline+string(os.PathListSeparator)+os.Getenv("PATH"))
 	brief := filepath.Join(t.TempDir(), "brief.md")
-	ordinary := "| 2 | `test ! -f \"$HOME/.config/assay/roster.env\"` | exit 0 |\n"
+	// An ordinary host row gets the same keys-only copy (#7103), never the
+	// host roster's other keys.
+	ordinary := "| 2 | `test -f \"$HOME/.config/assay/roster.env\" && ! grep -q UNUSED_FIXTURE_VALUE \"$HOME/.config/assay/roster.env\"` | exit 0 |\n"
 	otherLint := "| 3 | `statusgen --lint` | exit 0 |\n"
 	putFile(t, brief, "# Fixture\n\n## Verify\n\n"+r51Verify("statusgen --root . --lint")+ordinary+otherLint+"\n## Evidence\n")
 	run := func() string {

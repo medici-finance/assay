@@ -725,6 +725,63 @@ func runLaterCases(t *testing.T, cases []laterCase) {
 	}
 }
 
+// regression: #8636 — verify-run records provenance after the tree token.
+func TestConsumerReceiptRunnerProvenance(t *testing.T) {
+	const provenance = " (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:driver) (forge-identity)"
+	for _, suffix := range []string{
+		provenance,
+		" (reads sha256:" + strings.Repeat("a", 64) + ") (ci-env)",
+		" (git-config)",
+	} {
+		t.Run(suffix, func(t *testing.T) {
+			r, _, landing, _ := fxBase(t)
+			fxUnrelated(r, 1)
+			at := r.git(fxImpl, "rev-parse", "HEAD")
+			r.addRow(fxVerify, fxRow("2", "pass exit=0", at, suffix))
+			out := Derive(fxInput(r, landing))
+			if out.Receipt == nil {
+				t.Fatalf("no receipt: %+v", out)
+			}
+			if got := out.Receipt.Contract; got.Runner != fxVerifier+" @ "+at[:12]+suffix || got.Result != "pass exit=0" {
+				t.Fatalf("lost witness provenance: %+v", got)
+			}
+		})
+	}
+	for _, suffix := range []string{
+		"+dirty" + provenance, "+unknown" + provenance, " (reads sha256:abc)",
+		" (reads could-not-check: )", " (reads could-not-check: unfinished", " (on-behalf-of human:)",
+		" (reads sha256:" + strings.Repeat("b", 64) + ")" + provenance,
+		" (forge-identity) (ci-env)", " (unknown)", " @ 0123456789ab", provenance + " trailing",
+	} {
+		t.Run(suffix, func(t *testing.T) {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, suffix))
+			out := Derive(fxInput(r, landing))
+			if out.Receipt != nil || out.Hold != evaluation.HoldAwaitingContractRun {
+				t.Fatalf("invalid runner should hold: %+v", out)
+			}
+		})
+	}
+	t.Run("second tree after malformed token", func(t *testing.T) {
+		r, _, landing, _ := fxBase(t)
+		r.addRow(fxVerify, fxRow("2", "pass", "0123456789ab", "c\t@\t"+landing[:12]+provenance))
+		out := Derive(fxInput(r, landing))
+		if out.Receipt != nil || out.Hold != evaluation.HoldAwaitingContractRun {
+			t.Fatalf("ambiguous runner should hold: %+v", out)
+		}
+	})
+	t.Run("annotated failure supersedes pass", func(t *testing.T) {
+		r, _, landing, _ := fxBase(t)
+		r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+		at := r.git(fxImpl, "rev-parse", "HEAD")
+		r.addRow(fxVerify, fxRow("2", "fail exit=1", at, provenance))
+		out := Derive(fxInput(r, landing))
+		if out.Receipt != nil || out.Hold != evaluation.HoldContractFailed {
+			t.Fatalf("later failure should hold: %+v", out)
+		}
+	})
+}
+
 // regression: #8649 — a contract row run at a commit on main's first-parent chain after the
 // landing commit stands for the delivery; one off that chain, or on no commit, does not
 func TestConsumerReceiptLaterRun(t *testing.T) {

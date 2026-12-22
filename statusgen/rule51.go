@@ -214,6 +214,7 @@ func runRule51(plan shellPlan, sandbox, root string, w witness, timeout time.Dur
 		sum := sha256.Sum256([]byte(secret))
 		s.CredSum = hex.EncodeToString(sum[:])[:12]
 		plan.rowRoster = plan.rule51HostRoster
+		plan.rowForgeInternal = true
 		res := runVerifyCommandWith(root, shellQuoteArg(exe)+" --root . --lint --acceptance-forge", timeout, nil, plan, rowShellSh)
 		s.State = rule51ForgeState(res)
 		s.ForgeRC = res.exit

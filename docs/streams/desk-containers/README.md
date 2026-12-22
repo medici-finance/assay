@@ -56,7 +56,7 @@ component list, build/run topology, and open questions.
 | 24 | [`cellctl gc <cell>` — one housekeeping verb, plan-first: cache, scratch, worktrees, stale claims, orphaned processes, expired plans](brief-24-gc.md) | 15 | M | todo | — | — |
 | 25 | [`cellctl desk --force` — diagnose a failed desk boot, repair what it can, ask before each destructive step, `-y` answers yes](brief-25-desk-force-repair.md) | 2 | M | todo | — | — |
 | 26 | [Local PostgreSQL in Docker for a multi-cell host — pinned image, one database and restricted role per cell, runtime credentials, backup and restore drill, and the `cell.env` keys a cell reads its DSN from](brief-26-local-docker-postgres.md) | 3 | M | implemented | — | — |
-| 27 | [PostgreSQL on Kubernetes with CloudNativePG — a Kustomize component with one Cluster, a database and role per cell, out-of-band Secrets, object-store backups, and the explicit local-to-CNPG migration procedure](brief-27-cnpg-kubernetes-postgres.md) | 4 | L | todo | — | — |
+| 27 | [PostgreSQL on Kubernetes with CloudNativePG — a Kustomize component with one Cluster, a database and role per cell, out-of-band Secrets, object-store backups, and the explicit local-to-CNPG migration procedure](brief-27-cnpg-kubernetes-postgres.md) | 4 | L | implemented | — | — |
 | 28 | [Package in-cluster cellctl and bind the interactive desk profile](brief-28-package-in-cluster-cellctl-and-bind-the-interactive-desk-profile.md) | 12 | M | todo | — | — |
 | 29 | [Qualify the Kubernetes desk cell and operator recovery end to end](brief-29-qualify-the-kubernetes-desk-cell-and-operator-recovery-end-to-end.md) | 14 | M | todo | — | — |
 | 30 | [Role instructions for Codex windows and dispatched agents](brief-30-role-instructions-for-codex-windows-and-dispatched-agents.md) | 0 | L | implemented | — | — |
@@ -71,6 +71,9 @@ component list, build/run topology, and open questions.
 | 39 | [Adopter migration — retire per-desk .env files for the cell dev-env file](brief-39-adopters-retire-per-desk-env-files.md) | 4 | S | todo | — | — |
 | 40 | [Host-surface role secrets — per-role OS identity launch and its verified checks](brief-40-host-surface-role-identity-launch.md) | 10 | M | todo | — | — |
 | 41 | [A peer cell kind — house mechanics under the cell's own roster and App identities](brief-41-peer-cell-kind-house-mechanics-own-identities.md) | 1 | L | implemented | — | — |
+| 42 | [One container that runs herdr and all five desks as a peer cell](brief-42-one-container-that-runs-herdr-and-all-five-desks-as-a-peer-cell.md) | 3 | L | todo | — | — |
+| 43 | [Cluster access for the cell container: kubectl behind clusterguard, a namespaced RBAC component, and declared tenant namespaces](brief-43-cluster-access-for-the-cell-container-kubectl-behind-clusterguard-a-namespaced-rbac-component-and-declared-tenant-namespaces.md) | 5 | L | todo | — | — |
+| 44 | [Verify Jobs from inside the cell: a public cluster launcher for the witness Job](brief-44-verify-jobs-from-inside-the-cell-a-public-cluster-launcher-for-the-witness-job.md) | 6 | L | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path

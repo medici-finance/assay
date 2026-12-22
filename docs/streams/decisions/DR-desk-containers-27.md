@@ -4,7 +4,7 @@ date: "2026-11-29"
 title: "PostgreSQL on Kubernetes through CloudNativePG as briefed: an opt-in component, standalone per-cell Database and DatabaseRole objects, out-of-band Secrets, plugin backups, and a migration that never loads cell data as the superuser"
 consequence: major
 decided-by: "human:<name>"
-ruling: "https://github.com/medici-finance/assay/issues/7875#issuecomment-7257175435"
+ruling: "https://github.com/medici-finance/assay/issues/7875#issuecomment-7777905106"
 alternatives:
   - "Per-cell roles in the shared Cluster's spec.managed.roles — ruled out by the brief: every cell add or remove edits the one cluster definition, and a role there has no reclaim policy of its own."
   - "An init Job that creates each cell's database and role — ruled out by the brief: it is imperative and nothing reconciles it."
@@ -24,6 +24,18 @@ accepted:
   - "Independent verification of the implementation and final acceptance remain open, exactly as the ruling states. This design approval supplies neither."
 ---
 
+**Version 3 (2026-12-16).** The [driver confirmed the December 14 clarification](https://github.com/medici-finance/assay/issues/7875#issuecomment-7777905106)
+for `assay:assay:desk-containers:b-27@3`. This approval covers the design and
+implementation scope. Independent verification and final acceptance remain open.
+
+**Clarification (2026-12-14).** The [driver's later ruling](https://github.com/medici-finance/assay/issues/7875#issuecomment-7708399098)
+keeps the entire automated migration, WAL archiving, backup and second-cluster
+recovery drill in this brief. The disposable kind overlay uses RustFS 1.0.6
+pinned by digest as recorded in [issue 7887](https://github.com/medici-finance/assay/issues/7887). The drill must use synthetic credentials
+and data, refuse existing contexts and tear down its own cluster. All four
+mutations, isolation and custody checks remain required. Verification, readiness
+and final acceptance remain independent of this implementation approval.
+
 **Ruling recorded (2026-11-29): approve as briefed.** The driver (`human:<name>`) ruled in a
 [comment on issue 7875](https://github.com/medici-finance/assay/issues/7875#issuecomment-7257175435),
 posted under the driver's own login on 29 November 2026 at 14:16:27 UTC and not edited
@@ -36,7 +48,7 @@ and final acceptance are still required.
 
 Issue 2957 had already been answered "approve as briefed" (option 1) on 22 October 2026,
 but that answer names neither the brief nor a design record, so the design-approval gate
-could not resolve it. The ruling cited above names both. This record copies that ruling
+could not resolve it. The original and clarifying rulings name both. This record carries both
 into the register for the lifecycle's design-approval gate (`spec/lifecycle-v1.md` §4.4).
 It is not a new decision.
 

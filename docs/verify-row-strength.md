@@ -113,7 +113,11 @@ is present but yields no path, the result is **COULD-NOT-CHECK**, never a findin
 
 `statusgen verifyrun --brief <path> --fail-first` runs each risk-bearing row twice. The first run
 is on the base, checked out into a temporary worktree, with the same sandbox and `--ci` mode as the
-head run. The second is the ordinary run at head. The default base is the merge-base of HEAD and
+head run. The second is the ordinary run at head. On an admitted run the base rows also get the
+head rows' roster copy in their fresh `HOME` (see "What an admitted row can reach"), so a base row
+that reads the roster (a desk tool, a `statusgen --lint`) is graded on the base code. Before the
+host lane carried the copy, such a row went red at base only because it found no roster, and that
+environmental red counted as an observed base red. The default base is the merge-base of HEAD and
 `origin/main`. Without `--delivering-commit`, `--base <rev>` may name that merge-base and nothing
 else: a branch commit, an older ancestor and an unknown object are all refused. A base that is
 HEAD itself is refused on every arm, so after a merge, when the merge-base IS HEAD, the default
@@ -151,6 +155,41 @@ The base states are:
 - **`red`**: the row failed at base. This is what a row that discriminates looks like.
 - **`green`**: the row passed at base. If it also passes at head, it is **non-discriminating**:
   it passes with or without the change.
+- **`absent`**: the row could not run at base, but it cannot pass there either: its command needs
+  the `--- PASS: <name>` line of a Go test that no `.go` file at base names and some `.go` file at
+  HEAD does. The gate treats it as red, and the base-binding checks below still apply. The runner
+  records it only for a row that would otherwise be `unproven`, that runs under bash (no `cmd` or
+  `pwsh` Shell), and only when the command has this shape.
+
+  First, the command must lex in a small grammar whose meaning in bash is fixed, so the proof reads
+  the same words bash passes. Outside quotes a word holds only letters, digits and `_ . / : = , + -`.
+  `'…'` strings are literal. `"…"` strings may hold no `$`, backquote, backslash or `!`, except a
+  whole `"$NAME"` or `"${NAME}"` word. The only other forms are the word `NAME=$(mktemp)`, the
+  redirects `>` (or `1>`) followed by a target word and `2>&1`, the operator `&&`, and `(` / `)`
+  around whole commands (never `((`). Any other byte outside quotes refuses the row: a backslash,
+  `#`, `{`, `}`, `$` (so no `$'…'`), `~`, a glob, `!`, `|`, `;`, `<`, `&` on its own, a newline.
+  Then every simple command must be one of these:
+  - a `NAME=$(mktemp)` assignment;
+  - a `cd` whose operand is a relative path of letters, digits, `_`, `.`, `/` and `-`, with no
+    `..` component;
+  - `trap 'rm -f "$NAME"' 0` (or `EXIT`);
+  - a `go test` whose single `>` writes that file. Its package operands are `.` or start with
+    `./`; Go reads any other operand (`strings`, `all`, `example.com/x`, a bare `sub`) as an
+    import path whose tests are not in the tree. Its flags come from an allow-list: `-v`, `-short`,
+    `-failfast`, `-json`, `-race`, `-run`, `-skip`, `-count`, `-timeout`, `-tags`, `-p`,
+    `-parallel`, `-cpu` and `-shuffle`. Every other flag, such as `-exec`, `-toolexec`, `-C`,
+    `-ldflags`, `-gcflags`, `-args` or one Go adds later, refuses the row. The only environment
+    it may set is `GOWORK=off`, `CGO_ENABLED=0|1` and `GOTOOLCHAIN=local|auto|go1.N[.M]`;
+  - a grep. One grep has no options but `-F`, `-q`, `-s`, `-e` and `--`, the single pattern
+    `--- PASS: <name>` (an optional trailing space) and that file as its only operand.
+
+  Every `"$NAME"` must name a mktemp variable assigned earlier in the same or an enclosing
+  subshell. A row with any other command, operator, redirect, flag, environment value or
+  reference, or with any syntax outside the grammar above, stays `unproven`. The proof trusts the
+  base tree and the runner's own environment: it scans only `.go` files, so a symlink in the tree
+  that leads out of it, or a `testdata`, assembly, cgo or embedded file that prints the line, is
+  not modelled, and neither is a runner variable such as `GOFLAGS`, `BASH_ENV` or `CDPATH`. The
+  cell carries no `rc=`: no exit code proved it.
 - **`unproven`**: the row could not run at base.
 - **`not-selected`**: the row is not risk-bearing, or `--ci` skips it, and it was not run at base.
 
@@ -307,7 +346,15 @@ Registry entry: `verify-unplaced-rows`.
 ### What an admitted row can reach
 
 An admitted run (one with a verifier admission receipt) does not hand its rows the invoking
-environment. Each row gets a fresh, empty `HOME` and `TMPDIR` of its own, and its environment is
+environment. Each row gets a fresh `HOME` and `TMPDIR` of its own. The `HOME` holds one file,
+a copy of the invoking user's roster cut down to the keys statusgen reads (trusted identities,
+the repository set, product keys) at `.config/assay/roster.env`, so a desk tool or `statusgen`
+in the row loads its trust configuration. No other key, credential or file from the invoking
+home is copied. A container-netns run hands its rows the copy its receipt names instead; a
+container-netns run with no roster receipt leaves the `HOME` empty and prints no note, as before.
+A host run with no usable roster (none at the config path, or one the loader refuses) leaves the
+`HOME` empty and says why on stderr (`admitted rows get no roster in their HOME: <why>`). A
+`--fail-first` run's base rows get the same copy as its head rows (see "Fail-first"). The row's environment is
 built from an allow-list: an inherited variable reaches the row only when it is the search path
 (`PATH`), the account and shell names (`USER`, `LOGNAME`, `SHELL`), the bare `CI` flag, a locale
 or terminal setting (`LANG`, `LC_*`, `TERM`, `TZ` and similar), a Go toolchain

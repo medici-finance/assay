@@ -21,7 +21,7 @@
     },
     {
       "name": "origin host binding removed",
-      "file": "acceptancetransition.go",
+      "file": "rebaseline.go",
       "old": "if remoteHost(origin) != \"github.com\" {",
       "new": "if false && remoteHost(origin) != \"github.com\" {"
     },
@@ -165,7 +165,7 @@
     },
     {
       "name": "containment gate on the cleaned path",
-      "file": "acceptancetransition.go",
+      "file": "rebaseline.go",
       "old": "canonicalPath, e := filepath.EvalSymlinks(path)",
       "new": "canonicalPath, e := filepath.EvalSymlinks(filepath.Clean(path))"
     }

@@ -25,13 +25,15 @@ import (
 //
 //  1. host open: with --git-history <dir>, `verifyrun --open-bracket` builds a
 //     new git directory at <dir>, outside the home, from the admitted source
-//     only: the objects reachable from it (gitcore.WriteHistoryPack, then
-//     ReadHistoryPack, so no host config, hook, remote, alternate or
-//     credential travels), HEAD and origin/main at that source, and an index
-//     listing the source's tree (gitcore.WriteHistoryIndex). It records the
-//     directory's digest, the source and the git-directory path the home's
-//     .git file names in the receipt, and prints the container flag that
-//     mounts the directory READ-ONLY at exactly that path;
+//     and the flip-corpus tags only (#9263): the objects reachable from them
+//     (gitcore.WriteHistoryPackTags, then ReadHistoryPackTags, so no host
+//     config, hook, remote, alternate or credential travels), HEAD and
+//     origin/main at that source, each tag under flipCorpusTagPrefix and no
+//     other ref, and an index listing the source's tree
+//     (gitcore.WriteHistoryIndex). It records the directory's digest, the
+//     source and the git-directory path the home's .git file names in the
+//     receipt, and prints the container flag that mounts the directory
+//     READ-ONLY at exactly that path;
 //  2. container: before any row, the run requires the home's .git file to
 //     name the receipt's path, and that path to be a read-only mount whose
 //     digest is the receipt's (containerGitHistory). Rows then reach history
@@ -40,6 +42,14 @@ import (
 //     and the network-off sandbox is unchanged.
 //
 // A receipt with no git_history leaves the run as it was.
+
+// flipCorpusTagPrefix is the durable namespace for fixture source commits
+// that are on no main commit: one annotated tag per fixture, named
+// flipCorpusTagPrefix + <fixture dir>. A full-history checkout fetches tags,
+// so these commits stay readable after the branches they landed on are gone.
+// The flip-corpus tests read it, so --git-history carries it into the
+// container (#9263); it is the only tag namespace the copy carries.
+const flipCorpusTagPrefix = "refs/tags/corpus/flipcorpus/"
 
 // receiptGitHistory is the receipt's record of the open step's git directory.
 type receiptGitHistory struct {
@@ -131,9 +141,15 @@ func writeGitHistory(home, dir, source string) (*receiptGitHistory, error) {
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	repo := filepath.Join(tmp, "repo")
+	tags, err := gitcore.HistoryTags(home, flipCorpusTagPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("--git-history: %w", err)
+	}
 	pr, pw := io.Pipe()
-	go func() { pw.CloseWithError(gitcore.WriteHistoryPack(home, source, pw)) }()
-	err = gitcore.ReadHistoryPack(repo, source, pr)
+	go func() {
+		pw.CloseWithError(gitcore.WriteHistoryPackTags(home, source, flipCorpusTagPrefix, tags, pw))
+	}()
+	err = gitcore.ReadHistoryPackTags(repo, source, flipCorpusTagPrefix, tags, pr)
 	pr.CloseWithError(io.ErrClosedPipe)
 	if err != nil {
 		return nil, fmt.Errorf("--git-history: %w", err)
