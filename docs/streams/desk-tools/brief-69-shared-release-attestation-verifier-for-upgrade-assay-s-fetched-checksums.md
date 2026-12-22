@@ -18,7 +18,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [9460]
 schema: brief-v2
-version: 3
+version: 4
 authored: 2026-12-21 by a scoping session for issue 9460
 sources:
   - "medici-finance/assay#9460 — item 1 of the catch-up proposal: the downloaded checksums.txt has its attestation checked against the release workflow"

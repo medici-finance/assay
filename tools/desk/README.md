@@ -7494,10 +7494,15 @@ claim protocols, and two claim protocols dispatch the same item twice. The decis
 is `deskdecision ensure` whenever it is on PATH (installed with desk-tools, #6131), else the
 consumer script `tools/decision-issue.sh` when the resolved root carries it, else a refusal
 naming both (exit 6). `deskdecision` is the port of that script. It uses the same argv, exit
-codes and issue body, and the same `<!-- decision-gate: <id> -->` marker, with the legacy
+codes and title, and the same `<!-- decision-gate: <id> -->` marker, with the legacy
 `<!-- needs-decision: <id> -->` marker and the brief's `decision-issue: <N>` frontmatter also
 read for dedupe. So a repo that switches between the two never gets a second issue for one
-brief. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
+brief. The bodies differ in the reply instructions: `deskdecision` prints the whole reply a
+driver pastes, the board id with the option and then the `Ruling-Subject:` line, built from the
+brief's identity, its explicit integer `version:` and any typed card the issue carries. Where
+no line would be accepted (no `version:`, an unreadable or mismatched card, a `brief:` value
+that is not a brief reference) the issue says why, offers no line to paste, and stderr carries a
+`NOTICE:`. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
 worktree-scoped, through the same shared resolver `role-init` uses, so a verifier dispatched
 from a desk checkout commits — and reports its runner — under the verifier App, never the
