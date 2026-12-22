@@ -5,6 +5,7 @@ package cellcache
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -152,7 +153,8 @@ func TestCacheTmpSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	recent := workDir(t, p, "go-build333", now.Add(-time.Hour))
-	foreign := workDir(t, p, "not-a-build", old)
+	// Backdated by its creator: its change time still says it is new.
+	backdated := workDir(t, p, "TestBackdated1", old)
 
 	dry, err := Check(p, true)
 	if err != nil {
@@ -171,10 +173,13 @@ func TestCacheTmpSweep(t *testing.T) {
 	if r.Tmp == nil || !slices.Equal(r.Tmp.Removed, []string{"go-build111"}) || r.Tmp.RemovedBytes != int64(len("binary")) {
 		t.Fatalf("sweep: %+v", r.Tmp)
 	}
+	if r.Tmp.Other != (TmpOther{Kept: 1}) {
+		t.Errorf("a directory with a backdated modification time: %+v", r.Tmp.Other)
+	}
 	if present(t, idle) {
 		t.Fatal("an idle work directory past the build trim age was kept")
 	}
-	for _, keep := range []string{deep, recent, foreign} {
+	for _, keep := range []string{deep, recent, backdated} {
 		if !present(t, keep) {
 			t.Errorf("%s was removed", filepath.Base(keep))
 		}
@@ -273,4 +278,174 @@ func TestCacheTmpMaintainFresh(t *testing.T) {
 	if r.Tmp == nil || !slices.Equal(r.Tmp.Removed, []string{"go-build777"}) || present(t, idle) {
 		t.Fatalf("fresh maintenance did not sweep GOTMPDIR: %+v", r.Tmp)
 	}
+}
+
+// onTreeWalk runs f before each directory walk until the test ends.
+func onTreeWalk(t *testing.T, f func(path string)) {
+	t.Helper()
+	old := beforeTreeWalk
+	t.Cleanup(func() { beforeTreeWalk = old })
+	beforeTreeWalk = f
+}
+
+// TestCacheTmpSweepVanished: a work directory its build removes after the
+// listing, before its own stat or during its walk, is neither kept nor
+// refused, and every other eligible directory is still removed.
+//
+// regression: #9544
+func TestCacheTmpSweepVanished(t *testing.T) {
+	names := []string{"go-build111", "go-build222", "go-build333"}
+	for _, tc := range []struct {
+		name   string
+		victim func(walked string) string
+	}{
+		{"before its stat", func(walked string) string {
+			for _, n := range names {
+				if n != walked {
+					return n
+				}
+			}
+			return ""
+		}},
+		{"during its walk", func(walked string) string { return walked }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := enrolled(t)
+			for _, n := range names {
+				workDir(t, p, n, time.Now().Add(-2*p.BuildAge()))
+			}
+			gone := ""
+			onTreeWalk(t, func(path string) {
+				if gone != "" || !strings.HasPrefix(path, tmpDir+"/") {
+					return
+				}
+				gone = tc.victim(filepath.Base(path))
+				if err := os.RemoveAll(filepath.Join(p.Root, tmpDir, gone)); err != nil {
+					t.Error(err)
+				}
+			})
+			r := sweepAt(t, p, time.Now(), false)
+			want := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == gone })
+			slices.Sort(r.Removed)
+			if gone == "" || !slices.Equal(r.Removed, want) || r.Kept != 0 || r.Reason != "" {
+				t.Fatalf("%q vanished: %+v", gone, r)
+			}
+		})
+	}
+}
+
+// TestCacheTrimVanished: the compiler-cache trim shares the walk, so a listed
+// directory entry that vanishes during it is not a refusal there either.
+//
+// regression: #9544
+func TestCacheTrimVanished(t *testing.T) {
+	p := enrolled(t)
+	material(t, p, "build/ab/entry-d/tool", 8)
+	m := managed(t, p)
+	onTreeWalk(t, func(path string) {
+		if err := os.RemoveAll(filepath.Join(p.Root, path)); err != nil {
+			t.Error(err)
+		}
+	})
+	// A member missing from a directory that is still there stays a refusal.
+	if m.vanished("build/ab/entry-d", fs.ErrNotExist) || m.vanished("build/absent", fs.ErrPermission) {
+		t.Fatal("a missing member or another error passed for a vanished directory")
+	}
+	size, removed, err := m.trimEntry("build/ab/entry-d", time.Now().Add(time.Hour))
+	if err != nil || removed || size != 0 {
+		t.Fatalf("vanished trim entry: size %d removed %v err %v", size, removed, err)
+	}
+}
+
+// TestCacheTmpOther: a test's leftover temporary directory goes once it is past
+// the trim age and older than every live record; a held one is kept and
+// counted with its size, a linked or other-writable member refuses its
+// directory, and a dry run removes nothing. Time is moved by the sweep's clock,
+// because a change time cannot be set back.
+//
+// regression: #9544
+func TestCacheTmpOther(t *testing.T) {
+	p := enrolled(t)
+	now := time.Now()
+	left := workDir(t, p, "TestLeft1", now)
+	linked := workDir(t, p, "TestLinked2", now)
+	if err := os.Symlink(left, filepath.Join(linked, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	shared := workDir(t, p, "TestShared3", now)
+	if err := os.Chmod(filepath.Join(shared, "b001"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if r := sweepAt(t, p, now.Add(p.BuildAge()/2), false); r.Other != (TmpOther{Kept: 3}) || r.Reason != "" {
+		t.Fatalf("inside the trim age: %+v", r)
+	}
+
+	later := now.Add(2 * p.BuildAge())
+	l, err := Acquire(p.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := sweepAt(t, p, later, false)
+	if want := (TmpOther{Kept: 3, Held: 1, HeldBytes: 6, Refused: 2}); r.Other != want || !present(t, left) {
+		t.Fatalf("under a live record: %+v, want %+v", r.Other, want)
+	}
+	// The same live record, enrolled an hour after the directory was created.
+	at := now.Add(time.Hour)
+	record := filepath.Join(p.Root, l.record)
+	b, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(b), "\n")
+	if err := os.WriteFile(record, []byte(at.UTC().Format(time.RFC3339Nano)+"\n"+rest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(record, at, at); err != nil {
+		t.Fatal(err)
+	}
+	want := TmpOther{Removed: 1, RemovedBytes: 6, Kept: 2, Refused: 2}
+	for _, dry := range []bool{true, false} {
+		r = sweepAt(t, p, later, dry)
+		if r.Other != want || !strings.HasPrefix(r.Reason, "could-not-check: refused ") || strings.Contains(r.Reason, ";") || present(t, left) != dry {
+			t.Fatalf("dry %v: %+v, want %+v", dry, r, want)
+		}
+	}
+	if !present(t, linked) || !present(t, shared) {
+		t.Fatal("a directory with a linked or other-writable member was removed")
+	}
+	l.Finish(true)
+}
+
+// enrolled is a fixture whose root one released consumer has created and marked.
+func enrolled(t *testing.T) Policy {
+	t.Helper()
+	p := fixture(t)
+	l, err := Acquire(p.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Finish(true)
+	return p
+}
+
+// managed opens p's root under its custody lock until the test ends.
+func managed(t *testing.T, p Policy) *manager {
+	t.Helper()
+	m, err := open(p, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.close)
+	return m
+}
+
+// sweepAt runs one sweep of p's tmp/ with the clock at now.
+func sweepAt(t *testing.T, p Policy, now time.Time, dry bool) *TmpSweep {
+	t.Helper()
+	m, err := open(p, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.close()
+	return m.sweepTmp(now, dry)
 }
