@@ -15,7 +15,9 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: >-
   This gate decides whether checks protecting credentials and isolation earn credit.
   The maintainer must choose whether controlled faults can qualify preservation
-  and range checks, and how to treat an absent subject. Keep raw logs private.
+  and range checks, and how to treat an absent subject. The first option widens
+  R-original-table-closure, which today admits fault comparisons for one brief only,
+  with four human approvals and two models. Keep raw logs private.
 decision-trigger: creation
 issues: [9527]
 regression-of: "medici-finance/assay#5910"
@@ -28,6 +30,8 @@ sources:
   - "https://github.com/medici-finance/assay/issues/9527 — four admitted incidents"
   - "https://github.com/medici-finance/assay/issues/7898#issuecomment-7933425895 — strike two"
   - "https://github.com/medici-finance/assay/issues/7516 — pinned ranges, case 2"
+  - "docs/contracts.md — R-original-table-closure, the rule option 1 would widen"
+  - "docs/streams/decisions/DR-fn51-controls.md — the only approved fault-comparison route and its approval bar"
   - "docs/streams/build-less-brittle/design-delivery-binding.md — immutable coordinates"
   - freshness-checked 2026-12-21 @ 57c7209843 (origin/main)
 exec-tier: strong
@@ -39,17 +43,30 @@ consumers:
   - "statusgen/containerbracket.go: follow-up statusgen/56 (same decision on import)"
   - "statusgen/witnessgate.go: follow-up statusgen/56 (check proof at closure)"
   - "statusgen/consumerdelivery.go: follow-up statusgen/56 (distinguish refusal and evaluated mismatch)"
-  - "docs/contracts.md: follow-up statusgen/56 (extend S-evidence-coverage)"
+  - "statusgen/hostbaseline.go: follow-up statusgen/56 (host base run uses the same observations)"
+  - "statusgen/protectedbaseline.go: follow-up statusgen/56 (protected parent comparison reads the base state)"
+  - "statusgen/heldscope.go: follow-up statusgen/56 (parses the Base cell)"
+  - "statusgen/acceptanceadoption.go: follow-up statusgen/56 (reads the base state; adoption rules unchanged)"
+  - "statusgen/acceptancecontrols.go: follow-up statusgen/56 (reads the base state; coordinator authority unchanged)"
+  - "statusgen/controlpairs.go: follow-up statusgen/56 (extract the shared comparison steps; coordinator inventory unchanged)"
+  - "statusgen/protectedclosure.go: follow-up statusgen/56 (only if ruling 1 widens R-original-table-closure)"
+  - "statusgen/evaluation/coverage.go: follow-up statusgen/56 (credits the result; shared with the I-2 slice of statusgen/37)"
+  - "docs/witness-readers.md: follow-up statusgen/56 (reader inventory held by TestWitnessReaderCensus)"
+  - "docs/protected-paths.md: follow-up statusgen/56 (only if ruling 1 widens R-original-table-closure)"
+  - "docs/contracts.md: follow-up statusgen/56 (extend S-evidence-coverage; amend R-original-table-closure only under ruling 1)"
   - "protected Verify tables: out-of-scope (each amendment needs separate review and landed approval)"
 ---
 
 # Brief 56 — Prove what failed at the fail-first base
 
 ## Context
-files: statusgen/failfirst.go, statusgen/failfirst_absent.go, statusgen/verifyrun.go, statusgen/consumerdelivery.go, statusgen/hostbaseline.go, statusgen/containerbracket.go, statusgen/evaluation/selectedclosure.go, statusgen/witnessgate.go, statusgen/evaluation/failfirstproof_test.go (planned), statusgen/failfirstproof_test.go (planned), docs/contracts.md
+files: statusgen/failfirst.go, statusgen/failfirst_absent.go, statusgen/verifyrun.go, statusgen/consumerdelivery.go, statusgen/hostbaseline.go, statusgen/containerbracket.go, statusgen/evaluation/selectedclosure.go, statusgen/witnessgate.go, statusgen/protectedbaseline.go, statusgen/heldscope.go, statusgen/acceptanceadoption.go, statusgen/acceptancecontrols.go, statusgen/controlpairs.go, statusgen/protectedclosure.go, statusgen/evaluation/coverage.go, statusgen/evaluation/failfirstproof_test.go (planned), statusgen/failfirstproof_test.go (planned), docs/contracts.md, docs/protected-paths.md, docs/witness-readers.md
 facts:
 - At `57c7209843`, `runDeliveryConsumers` returns 2 when the delivery is not an ancestor of the checkout. That is inevitable at its first parent. `runFailFirstBase` turns every `stateFail` into `baseRed`. `evaluation.FailFirstProblem` cannot tell which assertion ran. A check can therefore earn credit without inspecting its subject.
 - The verifier must prove a property, whether the subject is a working isolation boundary or the completeness of a set of declared consumers. A failed launch proves neither. Under the same ancestry refusal, a bare exit-zero expectation currently produces red rc=2 while an explicit exit-2 unavailable clause produces unproven. The typed result must not depend on that wording. A check that protects an existing property can legitimately pass both before and after delivery.
+- [R-original-table-closure](../../contracts.md) governs closure of protected tables. It lets only coordinator adoption v2 use independent fault comparisons for historically unproven rows. That route requires four human approvals and two distinct admitted models, at least one strong. The rule ends its list of requirements with "No other override". [DR-fn51-controls](../decisions/DR-fn51-controls.md) limits the route to the coordinator delivered in #5408. Option 1 below would widen this rule. Option 2 leaves it unchanged.
+- A controlled fault comparison already exists. statusgen/53 delivered it in `statusgen/controlpairs.go` (fresh copies, tree digests, sealed clean and faulted runs) and `statusgen/acceptancecontrols.go` (authority and credit). Its inputs, faults and row numbers are fixed to the coordinator.
+- The I-2 slice of statusgen/37, still `todo`, changes several of the same files. It decides which delivery revision is judged and owns the common acceptance evaluator. This brief decides what an observation at the base proves.
 - The trusted intake record on #9527 supplies the following cases. Each remains active as of 2026-12-22. All four are confirmed defects from admitted App sources. The introducing revisions are unknown. Preserve the original issues and Evidence.
 
 | Incident group and origin | Observation and scope | Disposition |
@@ -57,16 +74,16 @@ facts:
 | desk-containers-26-base-rows, #7898, 2026-11-27 | First parent `045546c4d0cf`, delivery `bfcfe9a6f0f5`. Five command repairs in #5910 still yielded unproven results. | First fixture below. Rows 9 and 11 may already pass at base. Keep the sign-off and row 10 unchanged. |
 | desktools-v2-63-fail-first, #7516, 2026-11-23 | `52f341a6e0dc`, base `b787e831d0be`. Rows 1–3 add tests. Row 4 pins a delivery absent from the base history. | Retain #9015 for named tests. Reproduce the exit 2 false credit and cover case 2 below. |
 | forge-neutral-48-fail-first, #8409, 2026-12-04 | `76a42880d740`, delivery `6bceac0fa40e`, base `9ec2680d0d24`. Rows 1–3 lacked logs. Row 4 stayed green. | Retain #8998's module cache fix. Verify-desk still owes a fresh run. Exercise row 4 as preservation. |
-| iso-9001-08-missing-base-tests, #9481, 2026-12-21 | Delivery `b7217d55`, base `86c1f6328806`. No matching tests returned zero on rows 1–3. Row 4 protects a neighbour. | Exercise the exact named PASS contract used in #9483, the empty selection and a fault in the neighbour. |
+| iso-9001-08-missing-base-tests, #9481, 2026-12-21 | Delivery `b7217d55`, base `86c1f6328806`. No matching tests returned zero on rows 1–3. Row 4 protects a neighbour. | Exercise the exact named PASS contract that draft #9483 uses on rows 1–3, the empty selection and a fault in the neighbour. Do not copy its row 4. That row counts an ancestry refusal as red, which this brief forbids. It needs the preservation route or a hold. |
 
 Related cases #7389 and #9402 add no incident count. A feature already delivered before the selected change remains green. It cannot qualify as preservation by relabelling it after a run.
 
 layering: The runner must show it reached the declared assertion. Independently, closure must recheck identity, inputs and the comparison from bound observations. A broken runner could otherwise supply its own reason for accepting a failure.
 design-fit:
   owner: statusgen/evaluation/selectedclosure.go under S-evidence-coverage, with execution and filesystem access confined to statusgen adapters
-  contract: docs/contracts.md (S-evidence-coverage and R-consumer-delivery-range)
+  contract: docs/contracts.md (S-evidence-coverage and R-consumer-delivery-range; ruling 1 also amends R-original-table-closure and docs/protected-paths.md)
   retires: ["blanket stateFail to baseRed conversion", "reliance on the tested tree to provide its own comparison harness", "manual rewriting of delivery ranges for each comparison"]
-  weight: "verbs +0, flags +0, refusal categories +1 (unsubstantiated comparison), rule-text lines +1 contract entry amendment"
+  weight: "verbs +0, flags +0, refusal categories +1 (unsubstantiated comparison), rule-text lines +1 contract entry amendment, or +2 and a protected-paths section under ruling 1"
   why-add: Extend the existing decision and reuse unproven. A shell rewrite at each site leaves imported witnesses unchecked.
 
 ## Human decision
@@ -76,6 +93,14 @@ broken test setup. A check for unchanged behaviour should normally pass there.
 A delivery comparison cannot find a later commit in that earlier checkout.
 Decide what proof can qualify these checks before implementation begins.
 
+**Option 1 widens an existing trust rule.** Some acceptance tables are protected:
+their checks cannot be changed or excused without approval. The rule for closing
+them, R-original-table-closure, lets one named brief, the read-through coordinator,
+use planted faults in place of missing historical proof. That exception needed four
+human approvals and two different models, at least one of them strong. The rule then
+says "No other override". Option 1 would open a similar route to other protected
+tables.
+
 Options:
 1. **Require a proven mismatch and allow two controlled comparisons (recommended).**
    Use the same reviewed runner on both versions. Allow missing product material
@@ -83,11 +108,34 @@ Options:
    read the tree. For an explicitly approved preservation or delivery-range
    check, require a clean pass, a targeted failure after an isolated fault and
    another clean pass. Keep the real historical result visible. An unavailable
-   runner or an invalid range never earns credit.
+   runner or an invalid range never earns credit. This amends
+   R-original-table-closure, so an answer of 1 must also choose the approval bar:
+   - **1a.** Keep the coordinator's bar for each protected brief: four human
+     approvals and two different models, at least one strong.
+   - **1b.** Accept one human approval for each named row. This is a lower bar
+     than the only exception approved so far.
 2. **Require a proven mismatch only.** Apply the same runner and refusal rules.
    Keep preservation and delivery-range checks blocked until they have a
    separately approved proof. This prevents false credit but leaves those
-   checks unable to finish through this path.
+   checks unable to finish through this path. R-original-table-closure stays
+   as it is.
+
+An answer of 1 without a bar leaves every protected row on hold.
+
+The rule can be read two ways, and the maintainer should say which is right.
+Read strictly, "No other override" bars this route for every other protected
+table, so option 1 is an exception to it. Read narrowly, the sentence limits only
+the coordinator, and option 1 adds a route the rule never addressed. This brief
+assumes the strict reading until told otherwise. The choice of bar is needed
+under both.
+
+Both options also settle case 2 of #7516, which is waiting for its own decision.
+[Its three choices](https://github.com/medici-finance/assay/issues/7516#issuecomment-7725381862)
+concern checks that name a commit the earlier version cannot contain. Both
+options here adopt its choice 3: record "could not check" as unproven, never as
+a failure. Both reject its choice 1, rewriting the check to use an older range.
+Only option 1 here also adopts its choice 2, a named replacement proof. Under
+option 2, those checks stop closing.
 
 Neither choice approves a specific row amendment, releases a held item or
 changes a previous verdict. Independent verification remains required.
@@ -98,6 +146,7 @@ Default if no answer: none — blocks until answered
 - Record the maintainer's choice in the decision record and bind the ruling to this brief before implementation. An authoring merge grants no new authority.
 - Use synthetic fixtures and offline worktrees. No live services, credentials, workflow triggers or writes to reviewed trees. Keep verification and sign-off independent.
 - Retain the scope of each protected command, expectation, obligation and existing acceptance transition. No retrofit of old Evidence.
+- Until the maintainer rules, R-original-table-closure stands as written. Under ruling 1, land its amendment and the matching section of `docs/protected-paths.md` before any reader grants credit. Under ruling 2, change neither.
 
 ## Task
 
@@ -110,11 +159,14 @@ Default if no answer: none — blocks until answered
 4. **Compare only where authorised.** For #7516 case 2, take option 3 under both rulings. Never rewrite the pins to the parent's own range (option 1). Only under ruling 1 above, also take option 2 with these replacements for historical red. Under ruling 2, report the refusal or green observation and hold.
    - For a predeclared preservation or neighbour obligation, require green on both actual trees. On a disposable copy of the delivery, inject exactly the reviewed fault in the protected property. Require the identical check to reach the matching assertion and reject the fault. Repeat on a fresh clean copy and require green. A build failure, an unrelated changed input or an inert mutation fails the comparison.
    - For a declared range obligation, bind the original delivery and its actual first parent through the existing resolver. Require a real successful consumer check in complete history containing the delivery. Only the expected parent-side ancestry refusal can take this route. In a separate fixture, pass the same immutable diff and declarations to the same consumer evaluator, remove one required route and require that specific discrepancy. Restore it and require a pass. Refuse empty ranges, unresolved pins, wrong parents and independently broken history. Never present the fixture as an actual Git revision or treat an ancestry refusal as red.
-   - Require explicit row-scoped approval for either replacement. A plant alone cannot establish that a change introduced behaviour. The protected approval for one row does not cover another.
+   - Reuse the comparison delivered by statusgen/53. Extract its shared steps from `statusgen/controlpairs.go` (fresh copy, tree binding, sealed clean and faulted runs, independence of two runs) and supply this brief's reviewed inputs to them. Add no second comparison engine. The coordinator's fixed inventory, its v1 and v2 records and its authority checks keep their current results.
+   - Require explicit row-scoped approval for either replacement. On a protected table, also require the approval bar chosen in ruling 1. Hold when any part of that bar is missing or cannot be checked. A plant alone cannot establish that a change introduced behaviour. The protected approval for one row does not cover another.
 
 5. **Check before credit.** Bind each result to the repository, brief and version, row and command/expectation digest, policy and ruling, runner digest, first parent, delivery, verified head, controls, asserted reason and retained output hashes. Include the fault identity and before/after input hashes for controlled comparisons. Preserve the original Base cell and private primary output. Keep the comparison distinct from historical red. Recheck at closure against trusted records independently of row output. Reject missing, replayed, mismatched or forged observations, even with a plausible red cell. Stage readers before writers. Old readers must see a hold for new proof forms. Keep prior closed history intact. Require fresh evidence on affected open work.
-   - Exercise host and container execution, retained output import, lint, selected closure, brief-info and verified flip through that same decision. Keep adoption controls and cross-repository restrictions intact. Coordinate with #9506 on protected container admission. Do not depend on the proposed check schema in statusgen/54 or its converter statusgen/55, or introduce another runner executable.
-   - Retire #5910's dependence on the tested checkout for the harness and its missing-file exit as evidence. Preserve its positive controls. Replace the recurring manual pins from #1908 and #8576 with the existing delivery-binding path where approved. Keep explicit historical coordinates and require protected amendments for old rows. Update the owner row in `docs/contracts.md`.
+   - Exercise host and container execution, retained output import, lint, selected closure, brief-info and verified flip through that same decision. Keep adoption controls and cross-repository restrictions intact. Coordinate with #9506 on protected container admission. Cover every base-result reader listed in `consumers:` and keep `docs/witness-readers.md` current.
+   - Split the work with the I-2 slice of statusgen/37 by question. That slice selects the admitted delivery and owns the common acceptance evaluator. This brief supplies the proof result to that evaluator and adds no evaluator or delivery resolver. Neither brief waits for the other. Whichever lands second merges the first and reruns the tests of both on the shared files.
+   - Do not depend on the proposed check schema in statusgen/54 or its converter statusgen/55, or introduce another runner executable.
+   - Retire #5910's dependence on the tested checkout for the harness and its missing-file exit as evidence. Preserve its positive controls. Replace the recurring manual pins from #1908 and #8576 with the existing delivery-binding path where approved. Keep explicit historical coordinates and require protected amendments for old rows. Update the S-evidence-coverage row in `docs/contracts.md`.
 
 ### First acceptance case
 
@@ -124,9 +176,9 @@ Use synthetic reproductions of desk-containers/26 at `bfcfe9a6f0f56673b7590ee257
 |---|---|
 | 3, 5 | Reproduce a missing secrets directory and a synthetic inline password respectively. Require the specific Compose or credential assertion. An absent Compose input cannot demonstrate safe configuration. |
 | 7, 12 | Distinguish an actual cross-cell permission or wrong database selection from a missing drill, service or client. The latter cannot prove a product defect. |
-| 9, 11 | Exercise the two clean results and plant one parity drift or lint violation respectively. Keep the historical green. Hold without approved preservation proof. |
+| 9, 11 | Exercise the two clean results and plant one parity drift or lint violation respectively. Keep the historical green. Hold without approved preservation proof under ruling 1. Under ruling 2, hold. |
 | 10 | Preserve the command. Require independent base evidence. Hold if the package check or its harness cannot run. |
-| 11a | Use the exact pair above. Distinguish an unavailable range from the controlled loss of one consumer declaration. Require protected approval before changing any pin. |
+| 11a | Use the exact pair above. Distinguish an unavailable range from the controlled loss of one consumer declaration. Require protected approval before changing any pin. The controlled comparison earns credit only under ruling 1. |
 
 ## Verify (executable — no prose-only DoD items)
 | # | Class | Command | Expect |
@@ -135,8 +187,8 @@ Use synthetic reproductions of desk-containers/26 at `bfcfe9a6f0f56673b7590ee257
 | 2 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstRefusalGuard$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstRefusalGuard ' "$out"` | exit 0 — plant a second false red at an independent witness import site and reject it. Cover raw consumer exit 2, explicit unavailable exit 2, a genuine unrelated assertion with exit 2, missing script exit 127, empty selection exit 0 and exact named Go PASS |
 | 3 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstCustody$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstCustody ' "$out"` | exit 0 — reject a swapped runner, an escaped path, a missing control and a forged output digest |
 | 4 | check:ci +flow | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstDC26$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstDC26 ' "$out"` | exit 0 — run all eight DC/26 cases through synthetic base, delivery and closure. Keep row 10 unchanged and hold on incomplete evidence |
-| 5 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstRangeAndPreservation$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstRangeAndPreservation ' "$out"` | exit 0 — require the selected policy on each proof, a rejected planted route or parity fault, the clean rerun and rejection of wrong pins, inert faults and unapproved substitutes |
-| 6 | check:ci +flow +neighbour | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstClosureAgreement$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstClosureAgreement ' "$out"` | exit 0 — round-trip host and container observations through import, lint, brief-info and selected flip. Reject stale approvals and replays. Preserve closed history, protected and cross-repository controls |
+| 5 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstRangeAndPreservation$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstRangeAndPreservation ' "$out"` | exit 0 — require the selected policy on each proof, a rejected planted route or parity fault, the clean rerun and rejection of wrong pins, inert faults, unapproved substitutes and approval below the ruled bar. Under ruling 2, neither replacement earns credit |
+| 6 | check:ci +flow +neighbour | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstClosureAgreement$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstClosureAgreement ' "$out"` | exit 0 — round-trip host and container observations through import, lint, brief-info and selected flip. Reject stale approvals and replays. Every reader listed in `consumers:` returns the same result. Preserve closed history, the coordinator results, protected and cross-repository controls |
 
 ## Evidence
 <!-- Independent verifier appends evidence after delivery. -->

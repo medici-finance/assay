@@ -1,1 +1,1 @@
-- Proposed rules for distinguishing a failed verification assertion from a missing runner, test or delivery range. The current acceptance rules remain in force pending approval.
+- Proposed rules for distinguishing a failed verification assertion from a missing runner, test or delivery range. One option would widen the rule for closing protected tables. The current acceptance rules remain in force until a maintainer decides.
