@@ -70,7 +70,7 @@ facts (freshness-checked 2026-12-22 @ 631d760dd1):
   unattended, finished work only, one `cell-op-v1` result, refused with `desk-session` or
   `stopped`. It does not exist on the freshness base.
 - **Prune has its own debounce.** It skips when another sweep holds its lock or finished less than
-  10 minutes ago (`deskwt/prunesingleton.go`).
+  10 minutes ago (`tools/desk/cmd/deskwt/prunesingleton.go`).
 - **A known prune defect.** Issue #9491, open on 2026-12-22 with no fix PR: when the OS has deleted
   a worktree's `.git` file, prune clears the registration and leaves the directory on disk. That
   host had 455 such directories of 1,062, holding 37.3 GB. An hourly prune would turn more of them

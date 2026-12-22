@@ -158,7 +158,7 @@ Default if no answer: none — blocks until answered
 
 ## Task
 
-1. **Record the ruling.** Land `docs/streams/decisions/DR-desk-containers-45.md` with the human's
+1. **Record the ruling.** Land `docs/streams/decisions/DR-desk-containers-45.md` (planned) with the human's
    own comment as `ruling:`. It amends `DR-cell-op-contract` for this one class and says so; do
    not edit that record's text.
 2. **Specify the class.** Add a section "Maintenance class" to `spec/cell-op-v1.md` with:
