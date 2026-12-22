@@ -49,6 +49,16 @@ ASSAY_ALLOWED_REPOS=example-org/tracker:ci:private,example-org/agents:ci:private
 ASSAY_HUMAN_LOGIN_MAP=alex:ada
 `
 
+// pinFixtureGlobalConfig points git's global config at home/.gitconfig through setenv. It is
+// the one place the package's fixtures choose the global config file (withEnv, perfEnv and
+// TestMain's roster home all call it), so a `git config --global` write in any test lands in
+// that test's own fixture HOME. Git ignores $HOME/.gitconfig while GIT_CONFIG_GLOBAL is set;
+// without this pin a caller's GIT_CONFIG_GLOBAL=/dev/null makes every such write fail with
+// "could not lock config file", and a caller pinning a real file would have it written.
+func pinFixtureGlobalConfig(setenv func(key, value string), home string) {
+	setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
+}
+
 // plantFixtureRoster writes the fixture roster under home. A test that relocates
 // HOME for its own reasons relocates the CONFIG HOME with it, so it must call this
 // or every trust decision in that test correctly answers "unconfigured".
@@ -81,12 +91,29 @@ func installFixtureRoster() (cleanup func(), err error) {
 	if err := os.Setenv("HOME", home); err != nil {
 		return nil, err
 	}
+	// The process-wide backstop for a test that never calls withEnv: its global git config
+	// is the fixture HOME's file too, never one the caller's GIT_CONFIG_GLOBAL names.
+	prevGlobal, hadGlobal := os.LookupEnv("GIT_CONFIG_GLOBAL")
+	var setErr error
+	pinFixtureGlobalConfig(func(k, v string) {
+		if err := os.Setenv(k, v); err != nil && setErr == nil {
+			setErr = err
+		}
+	}, home)
+	if setErr != nil {
+		return nil, setErr
+	}
 	deskkit.ReloadConfig()
 	return func() {
 		if had {
 			_ = os.Setenv("HOME", prev)
 		} else {
 			_ = os.Unsetenv("HOME")
+		}
+		if hadGlobal {
+			_ = os.Setenv("GIT_CONFIG_GLOBAL", prevGlobal)
+		} else {
+			_ = os.Unsetenv("GIT_CONFIG_GLOBAL")
 		}
 		os.RemoveAll(home)
 		deskkit.ReloadConfig()
