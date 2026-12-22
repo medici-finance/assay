@@ -23,12 +23,12 @@ the text of the three rulings.
 
 ## What has changed since the ruling
 
-The options, facts and matrix below are kept as they stood when the driver ruled. Two
-things have moved since:
+Apart from one skill's name, the options, facts and matrix below are kept as they stood
+when the driver ruled. Two things have moved since:
 
 - **The skills.** The matrix covers the nine skills bundled at the time. The bundle has
-  changed: for example, `pr-review-desk` is now an alias of `review-desk`, and `dailies` and
-  `market-intelligence` are no longer in it.
+  changed: `dailies` and `market-intelligence` are no longer in it, and the review skill has
+  been renamed. This document uses its current name, `review-desk`.
 - **The Codex facts.** Later checks revised some of them. For example, `codex exec
   --worktree` can now create a worktree before a session starts, and `git add` and
   `git commit` were found to be denied under the `workspace-write` sandbox. The refusal
@@ -129,7 +129,7 @@ commits v1 to nothing.
 | `dailies` | runs. Reports are generated in sequence. Any fan-out degrades to serial, stated in the session. | runs |
 | `intake-desk` | runs. `gh` writes need the `danger-full-access` sandbox (§3.8). That is a precondition, not a weaker gate. | runs |
 | `market-intelligence` | runs. It researches and reads, and needs no dispatch, isolation or gate. | runs |
-| `pr-review-desk` | runs. The verdict never degrades. Posting it, and the draft-to-ready flip, need `danger-full-access` (§3.8). The gate is upheld or the skill refuses. | runs |
+| `review-desk` | runs. The verdict never degrades. Posting it, and the draft-to-ready flip, need `danger-full-access` (§3.8). The gate is upheld or the skill refuses. | runs |
 | `the-desk` | runs. If `multi_agent` is off (§3.5), worker fan-out degrades to serial, stated in the session. The human still merges. Isolating implementers is left to `worker-desk`. | runs |
 | `verify-desk` | runs. It runs the Verify table and records real command output. `gh` writes need `danger-full-access` (§3.8). | runs |
 | `worker-desk` | refuses under `workspace-write`. The CLI has no built-in worktree management (§3.9), and that sandbox blocks the branch writes needed to create a worktree (§3.8). It refuses rather than implement in the shared checkout. Under `danger-full-access` it runs. Without parallel dispatch, the pool degrades to one brief at a time, stated in the session. | runs, using App-managed worktrees (§3.9) |
@@ -138,7 +138,7 @@ commits v1 to nothing.
 
 - Isolation: `worker-desk` refuses when it cannot isolate.
 - Evidence: `verify-desk` runs with real evidence.
-- Review gates: `pr-review-desk` and `the-desk` uphold them, and the human merges.
+- Review gates: `review-desk` and `the-desk` uphold them, and the human merges.
 - The only degradation is dispatch, in `worker-desk`, `the-desk` and `dailies`. It becomes
   serial and is always stated.
 
