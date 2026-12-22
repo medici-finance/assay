@@ -405,8 +405,9 @@ byte-exact table and witness descriptor, changes and commands before appending a
 `deskdispatch --check-verifier` runs only on the dispatch host. A different-runtime
 runner still refuses `environment changed since admission: runtime`; the runtime
 recheck is unchanged and the container is never re-admitted. Protected container
-execution requires explicit `--root` and refuses `--fail-first`: the receipt binds
-the head plan, not baseline history. Keep baseline qualification on the host. Credit is unchanged:
+execution requires explicit `--root`. It runs `--fail-first` only for the
+comparison of an approved transition described below, and refuses it for every
+other acceptance record. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
 
 For an approved transition, an independently admitted verifier on the same
@@ -427,7 +428,36 @@ commands, missing output and changes to admission, approval or source stop the r
 Keep output private and inspect it for missing prerequisites or authority failures
 before relying on a red result. A check that passes on both trees fails the
 comparison. Rule 51 still applies only at head. This grants no closure credit by
-itself and does not change the container or cross-repository rules.
+itself and does not change the cross-repository rules.
+
+The same comparison runs in the container-netns bracket (#9487). Open the bracket
+with the approved record and export the history. When the home has Go module
+roots, also name the comparison at open, so the module cache holds the first
+parent's modules too:
+
+```text
+statusgen verifyrun --open-bracket --root <home> --brief <path> --out <receipt> \
+  --acceptance-forge --acceptance-record <record> --history-out <pack> \
+  [--module-cache <new-directory> --fail-first --base <full-first-parent> --delivering-commit <full-delivery>]
+
+statusgen verifyrun --root <home> --brief <path> --sandbox=container-netns \
+  --admission-receipt <receipt> --container-image-digest <digest> --witness <new-file> \
+  --acceptance-record <record> --fail-first --base <full-first-parent> \
+  --delivering-commit <full-delivery> --history-pack <pack> \
+  --base-log <new-absolute-directory-outside-home>
+```
+
+The open step authenticates the delivery and its first parent and records both in
+the receipt. The container reads no host Git and no forge, so it takes them from
+the receipt only. It requires both flags as given above and refuses any other
+base or delivery, a receipt without the recorded pair, `--rows`, `--dry-run`,
+supplemental rows, a source-acceptance receipt and a cross-repository receipt.
+The approved table runs at the first parent and then at head. Close the bracket
+with the same record and `--acceptance-forge`: close re-reads the approval and
+refuses, appending nothing, unless every risk-bearing row records the first
+parent, the delivery, a red or green base result and its retained output. The
+pinned container runner must hold this support; a newer host binary alone does
+not.
 
 Under cross-repository transition admission (a version-2 binding), cross-repository
 admission may carry an acceptance record on the host and in the bracket. Every coordinate
