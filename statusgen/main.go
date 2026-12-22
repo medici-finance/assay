@@ -64,7 +64,7 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	if len(budget) > 0 {
 		bp, err := checkBudget(root, budget)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "statusgen:", err)
+			fmt.Fprintf(os.Stderr, "statusgen: %v\n%s\n", err, runStoppedLine)
 			finalVerdict(mode, 1)
 			return 1
 		}
@@ -78,7 +78,7 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 		for _, p := range budgetProblems {
 			fmt.Fprintln(os.Stderr, "PROBLEM:", p)
 		}
-		fmt.Fprintln(os.Stderr, "statusgen:", err)
+		fmt.Fprintf(os.Stderr, "statusgen: %v\n%s\n", err, runStoppedLine)
 		finalVerdict(mode, len(budgetProblems)+1)
 		return 1
 	}
@@ -1657,6 +1657,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "checks" {
 		exitProcess(runChecks(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "milestone-report" {
+		exitProcess(runMilestoneReport(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	// UNKNOWN POSITIONAL SUBCOMMAND — fail closed (#1075).
 	//
@@ -1678,7 +1681,7 @@ func main() {
 		first := os.Args[1]
 		if first != "" && !strings.HasPrefix(first, "-") {
 			fmt.Fprintf(os.Stderr, "statusgen: unknown subcommand %q\n", first)
-			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, checks, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, lifecycle-preflight, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, enforcement-status, phantoms, preview-stamps, version")
+			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, checks, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, lifecycle-preflight, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, milestone-report, enforcement-status, phantoms, preview-stamps, version")
 			fmt.Fprintln(os.Stderr, "(for the default regenerate, pass flags only — e.g. --root DIR, --check, --lint)")
 			exitProcess(2)
 		}
@@ -1700,7 +1703,7 @@ func main() {
 	instrumentRootsFlag := flag.String("roots", "", "--instrument-audit: comma-separated directories to grep for flag consumers (default: the day-one consumer surface under --root); a house root adds its own workflows/skills/tools")
 	allowEmptyRootFlag := flag.Bool("allow-empty-root", false, "allow a root whose docs/streams exists but resolves to 0 streams (default: hard PROBLEM, same class as a missing/unreadable docs/streams); with this flag it downgrades to a NOTICE, for a root that has genuinely adopted the methodology but has not authored a stream yet")
 	allNoticesFlag := flag.Bool("all", false, "--lint only: list every historical notice (a finding about a record already verified/done at the merge-base) as its own line. By default --lint prints actionable findings plus one bounded per-rule historical total; nothing is removed either way and no PROBLEM or exit code changes")
-	diffBaseFlag := flag.String("diff-base", "", "--lint only: make the lint DIFFERENTIAL against this base ref (e.g. refs/remotes/origin/main). Evaluates the register at the merge-base of HEAD and <ref> AND at the working tree, fires PROBLEM only for problems the diff INTRODUCES, demotes pre-existing base-side problems to NOTICE, and promotes an actionable NOTICE the diff introduces on an added or edited brief to PROBLEM (notice ratchet; docs/verify-row-strength.md); always prints a base-vs-diff summary line. Fails safe to a full-strength lint (nothing demoted, ratchet reported could-not-check) when the base cannot be resolved or materialised")
+	diffBaseFlag := flag.String("diff-base", "", "--lint only: make the lint DIFFERENTIAL against this base ref (e.g. refs/remotes/origin/main). Evaluates the register at the merge-base of HEAD and <ref> AND at the working tree, fires PROBLEM only for problems the diff INTRODUCES, demotes pre-existing base-side problems to NOTICE, and promotes an actionable NOTICE the diff introduces on an added or edited brief to PROBLEM (notice ratchet; docs/verify-row-strength.md); always prints a base-vs-diff summary line. Fails safe to a full-strength lint (nothing demoted, ratchet reported could-not-check) when the base cannot be resolved or materialised; a head or base lint that does not complete (a tree statusgen cannot load) stops the run as could-not-check, with no comparison")
 	recordBaseFlag := flag.String("record-base", "", "internal, --lint only: the commit whose closed rows count as historical notices (--diff-base sets it on its inner runs)")
 	var budget budgetFlags
 	flag.Var(&budget, "budget", "word-budget check: relpath:maxwords (repeatable); overrides --lint's default of "+defaultBudgetSpec)

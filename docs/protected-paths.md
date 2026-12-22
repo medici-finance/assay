@@ -405,9 +405,62 @@ byte-exact table and witness descriptor, changes and commands before appending a
 `deskdispatch --check-verifier` runs only on the dispatch host. A different-runtime
 runner still refuses `environment changed since admission: runtime`; the runtime
 recheck is unchanged and the container is never re-admitted. Protected container
-execution requires explicit `--root` and refuses `--fail-first`: the receipt binds
-the head plan, not baseline history. Keep baseline qualification on the host. Credit is unchanged:
+execution requires explicit `--root`. It runs `--fail-first` for the complete
+comparison of an approved transition, described below; cross-repository admission
+refuses it. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
+
+For an approved transition, an independently admitted verifier on the same
+repository's host can run the full table with these options (#9386).
+
+```text
+statusgen verifyrun --root <home> --brief <path> --acceptance-forge \
+  --acceptance-record <record> --fail-first --delivering-commit <full-delivery> \
+  --base <full-first-parent> --base-log <new-absolute-directory-outside-home>
+```
+
+Use the authenticated delivery's **first parent** for the comparison. The
+Verification-Table marker retains its own base, which can differ after a merge.
+This requires a clean checkout of the strongly admitted source and one numbered
+table without supplemental rows. Each risk-bearing command runs against the
+parent before the complete approved table runs at head. Partial runs, ambiguous
+commands, missing output and changes to admission, approval or source stop the run.
+Keep output private and inspect it for missing prerequisites or authority failures
+before relying on a red result. A check that passes on both trees fails the
+comparison. Rule 51 still applies only at head. This grants no closure credit by
+itself and does not change the cross-repository rules.
+
+The same comparison runs in the container-netns bracket (#9487). Open the bracket
+with the approved record and export the history. When the home has Go module
+roots, also name the comparison at open, so the module cache holds the first
+parent's modules too:
+
+```text
+statusgen verifyrun --open-bracket --root <home> --brief <path> --out <receipt> \
+  --acceptance-forge --acceptance-record <record> --history-out <pack> \
+  [--module-cache <new-directory> --fail-first --base <full-first-parent> --delivering-commit <full-delivery>]
+
+statusgen verifyrun --root <home> --brief <path> --sandbox=container-netns \
+  --admission-receipt <receipt> --container-image-digest <digest> --witness <new-file> \
+  --acceptance-record <record> --fail-first --base <full-first-parent> \
+  --delivering-commit <full-delivery> --history-pack <pack> \
+  --base-log <new-absolute-directory-outside-home>
+```
+
+The open step authenticates the delivery and its first parent and records both in
+the receipt. The container reads no host Git and no forge, so it takes them from
+the receipt only. The container run needs `--history-pack`, `--base-log`, `--base`
+and `--delivering-commit`. It refuses any other base or delivery, a receipt
+without the recorded pair, `--rows`, `--dry-run`, supplemental rows, a
+source-acceptance receipt and a cross-repository receipt.
+The approved table runs at the first parent and then at head. Close the bracket
+with the same record and `--acceptance-forge`: close re-reads the approval. When
+the witness carries Base cells, close refuses, appending nothing, unless every
+risk-bearing row records the first parent, the delivery, a red or green base
+result and its retained output. A witness with no Base cell closes as a
+head-only run, and the closure gate still refuses a risk-bearing row that has no
+Base cell. The pinned container runner must hold this support; a newer host binary alone does
+not.
 
 Under cross-repository transition admission (a version-2 binding), cross-repository
 admission may carry an acceptance record on the host and in the bracket. Every coordinate
@@ -452,7 +505,7 @@ original=<sha>
 link=<k>
 predecessor=<previous amendment; delivery for link 1>
 amendment=<sha>
-rows=<id>:<Command|Expect|Command+Expect|PlainCommand|Env|Class|Class+Expect>,...
+rows=<id>:<Command|Expect|Command+Expect|PlainCommand|CommandMarker|Env|Class|Class+Expect>,...
 ```
 
 Rows appear in table order with their exact changed-column token. Every changed
@@ -477,6 +530,34 @@ list, a v1 approval or a changed Verify section cannot authorize this link form.
 It carries the effective table forward unchanged without assigning any row a new
 acceptance revision. Later row corrections still require their own exact links.
 [Design ruling](https://github.com/medici-finance/assay/issues/8440#issuecomment-7438858510)
+
+Use `CommandMarker` only on an ordered v2 link that inserts exactly
+`cmd:` and one space at the start of a single existing visible code span.
+The old cell must have multiple spans and no unambiguous executable command.
+The marked command must be the text of that same span and must check
+something: a vacuous command such as `true` refuses. A second marker, hidden
+markup, selection that overrides a command-shaped first span, or any other
+change to the row refuses this approval. The delivered row must still equal
+its prior accepted definition, every raw cell included. The approved full cell
+is installed and parsed again. Its receipt records the changed column as
+`Command`, the same net column diff as any other command change; the approval
+itself names `CommandMarker`. Neither a prior `Command` approval nor a v1
+approval grants this scope.
+[Split ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7869934989)
+
+One pinned exception lets the delivered Command cell differ from the prior
+accepted one. In desk-containers/27, the first-parent delivery of #8542 already
+carried the approved RustFS drill while the original cell still described
+MinIO. Only link 2 for row 9 of that exact Assay delivery may cross this
+difference. The planner pins both historical Command cells by digest, the
+delivery, the repository and brief path, and the drill executable. The only
+further edit to the delivered cell may be the marker, and every other cell of
+the row must match the prior accepted definition. A separate human v2 approval
+must name `9:CommandMarker` and the actual predecessor after the amendment
+lands. This does not admit a baseline run, authorize an amended expectation or
+confer any verification credit. `markerDrill` in `statusgen/markerdrill.go`
+owns these coordinates.
+[Exception ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7876091806)
 
 Use `PlainCommand` in a v2 approval when both Git revisions contain an entire
 unformatted shell command in an explicitly classed `check` or `check:ci` row
@@ -562,6 +643,28 @@ reads each commit's table and version, so its cost grows with history since deli
 It deliberately retains the complete walk rather than applying path-history
 simplification that could omit an acceptance edit.
 
+#### Versions before a brief-v2 migration
+
+A brief delivered as brief-v1 has no `version:`. Moving its header to brief-v2 adds
+`version: 1`, which is a schema change and not a change to the acceptance
+definition ([#9517](https://github.com/medici-finance/assay/issues/9517)). Both
+planners, the acceptance transition and the [re-baseline](#re-baselined-deliveries),
+read versions through one function, which counts a revision without `version:` as
+version 1 only when all of these hold:
+
+- it is the delivery or a later commit on the delivery's first-parent chain, before
+  the first revision that declares a `version:`;
+- that first declared version is exactly 1;
+- the Verify section is byte-identical at every first-parent revision from the
+  delivery through that one, after the walk's existing normalization.
+
+The delivery here is always the original one, also when a re-baseline precedes the
+chain, so an edit made before the migration is never hidden. A migration that also
+edits Verify, or that lands at another version, gives no version to the revisions
+before it, and a transition chain that starts at a revision without a version still
+refuses. This rule grants no approval: every later edit still needs its own, and
+every row still needs a fresh witness.
+
 The same protected planner produces one effective table, per-row last approved
 amendment revisions, and one net `Acceptance-Changes:` receipt. Each changed row
 appears once in table order, with changed columns joined by `+` in the order
@@ -646,8 +749,9 @@ The planner checks the Git graph before any forge read. The re-baselining commit
 must be on the observed first-parent chain after delivery and have one parent or
 two (a merge whose divergence table equals its first parent's). It must change the
 Verify section, and every first-parent revision from delivery through it must keep
-the delivered `version:`. A bumped edit is an acceptance transition and stays on
-that route. Without later chain lines, the current Verify section must equal the
+the delivered `version:`, read as under
+[Versions before a brief-v2 migration](#versions-before-a-brief-v2-migration). A
+bumped edit is an acceptance transition and stays on that route. Without later chain lines, the current Verify section must equal the
 table at the re-baselining commit. With them, the chain starts at that commit: each
 link's `delivery=` and link 1's `predecessor=` name it. That is the mixed history
 "re-baseline, then one approval per bump" in the scope ruling. The plan's original

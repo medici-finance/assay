@@ -111,11 +111,14 @@ type FlowRate struct {
 }
 
 // FlowGateClassRow is one non-audit-sourced gate class's fires/blocked count,
-// re-emitted from gatetelemetry.go's own gates.json shape.
+// re-emitted from gatetelemetry.go's own gates.json shape. Unknown counts the
+// fires with no defect verdict; it is omitted when every fire was measured,
+// which is exactly when CatchKnown is true.
 type FlowGateClassRow struct {
 	Class      string `json:"class"`
 	Fires      int    `json:"fires"`
 	Blocked    int    `json:"blocked"`
+	Unknown    int    `json:"unknown,omitempty"`
 	CatchKnown bool   `json:"catch_known"`
 }
 
@@ -545,10 +548,15 @@ func computeGateCatchOverride(root string) FlowGateCatchOverride {
 	}
 
 	out := FlowGateCatchOverride{Status: "ok"}
-	verdictsSrcUsable := verdictsSrc.usable()
-	if !verdictsSrcUsable {
+	note := func(reason string) {
 		out.Status = "could-not-check"
-		out.Reason = "override-rate: " + verdictsSrc.reason
+		if out.Reason != "" {
+			out.Reason += "; "
+		}
+		out.Reason += reason
+	}
+	if !verdictsSrc.usable() {
+		note("override-rate: " + verdictsSrc.reason)
 	} else {
 		num, den := 0, 0
 		for _, v := range verdicts {
@@ -571,21 +579,16 @@ func computeGateCatchOverride(root string) FlowGateCatchOverride {
 			if g.AuditSourced {
 				continue // audit-sourced legs: read --gate-telemetry directly (deliberately not replicated here)
 			}
-			blocked := 0
-			for _, f := range g.Fires {
-				if f.BlockedDefect {
-					blocked++
-				}
-			}
+			blocked, unknown := g.catchCounts()
 			out.GateClasses = append(out.GateClasses, FlowGateClassRow{
-				Class: g.Class, Fires: len(g.Fires), Blocked: blocked, CatchKnown: true,
+				Class: g.Class, Fires: len(g.Fires), Blocked: blocked, Unknown: unknown, CatchKnown: unknown == 0,
 			})
+			if unknown > 0 {
+				note(fmt.Sprintf("gate-class %s: %d of %d fire(s) carry no blockedDefect verdict", g.Class, unknown, len(g.Fires)))
+			}
 		}
-	} else if out.Status == "ok" {
-		out.Status = "could-not-check"
-		out.Reason = "gate-classes: " + gatesSrc.reason
 	} else {
-		out.Reason += "; gate-classes: " + gatesSrc.reason
+		note("gate-classes: " + gatesSrc.reason)
 	}
 	return out
 }

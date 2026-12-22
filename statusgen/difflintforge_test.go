@@ -15,12 +15,16 @@ import (
 const forgeStubLint = `#!/bin/sh
 case " $* " in
 *" --acceptance-forge "*)
-  echo "PROBLEM: s/2: protected table: acceptance transition: human approval could not be corroborated: no approval" ;;
+  echo "PROBLEM: s/2: protected table: acceptance transition: human approval could not be corroborated: no approval"
+  n=1 ;;
 *)
   echo "PROBLEM: s/1: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
-  echo "PROBLEM: s/2: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required" ;;
+  echo "PROBLEM: s/2: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
+  n=2 ;;
 esac
 printf 'NOTICE: args %s\n' "$*"
+echo "LINT: FAIL $n problem(s)"
+exit 1
 `
 
 func withForgeStub(t *testing.T, forge bool) {

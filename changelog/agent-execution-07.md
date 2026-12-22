@@ -1,2 +1,0 @@
-### Added
-- Added an offline harness-refinement experiment (`loopadmin/experiments/harnessrefinement`) and its report. Synthetic fixtures check that proposals cannot change protected controls, that the held-out evaluator stays out of executor reach, that selection is frozen before results are revealed, and that every trial cost is counted, with unmeasured costs kept as unknown. The verdict is UNKNOWN: fixtures establish protocol validity only, not model-backed benefit.

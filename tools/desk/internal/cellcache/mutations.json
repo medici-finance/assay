@@ -476,10 +476,34 @@
       "new": "return total, newest, newest.Before(ageCut) || true, nil"
     },
     {
-      "name": "GOTMPDIR sweep selects names cmd/go never created",
+      "name": "GOTMPDIR sweep trusts a settable modification time for a directory cmd/go did not name",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "if !strings.HasPrefix(name, goBuildPrefix) {",
+      "old": "if byChange {",
       "new": "if false {"
+    },
+    {
+      "name": "a work directory that vanished during the pass is refused",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "if m.vanished(tmpDir+\"/\"+name, err) {",
+      "new": "if false {"
+    },
+    {
+      "name": "a missing member passes for a vanished directory",
+      "file": "internal/cellcache/cache.go",
+      "old": "\t_, err = m.r.Lstat(path)\n\treturn errors.Is(err, fs.ErrNotExist)",
+      "new": "\treturn true"
+    },
+    {
+      "name": "a compiler-cache directory that vanished during the walk is refused",
+      "file": "internal/cellcache/cache.go",
+      "old": "\t\tif m.vanished(path, err) {\n\t\t\treturn 0, false, nil\n\t\t}\n\t\tif err != nil {",
+      "new": "\t\tif err != nil {"
+    },
+    {
+      "name": "every refused test directory is named in the report",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "res.Other.Refused > 1 {",
+      "new": "false {"
     },
     {
       "name": "a dry GOTMPDIR sweep removes",

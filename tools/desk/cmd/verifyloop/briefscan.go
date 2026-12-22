@@ -260,6 +260,18 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 				defaultRepo = homeRepo
 			}
 			deriveWakePayload(payload, rec, br.verifyRows, reader, issues, defaultRepo, now)
+			// #5112: the recheck lane for a human/risk-flagged brief is the receipt alone.
+			// The marker is set only for the latest record that is a complete
+			// explicit-recheck receipt for this root's repository whose verifier names the
+			// bound verifier App, so the classifier never reads wake_state to decide a
+			// flagged brief.
+			rootRepo := r.Repo
+			if rootRepo == "" {
+				rootRepo = homeRepo
+			}
+			if reason, ok := trustedRecheckReason(rec, rootRepo); ok {
+				payload[recheckReceiptKey] = reason
+			}
 		}
 		if r.Repo != "" {
 			id = r.Repo + ":" + id
@@ -588,6 +600,35 @@ func deriveWakePayload(payload map[string]string, rec deskkit.WakeReceipt, verif
 	holdOrPartial(payload, rec, verifyRows, reason)
 }
 
+// recheckReceiptKey carries the reason of a trusted, complete explicit-recheck receipt onto
+// the payload (#5112). It is the only trigger that moves a human/risk-flagged brief whose
+// Evidence is already gathered into an Evidence-only dispatch.
+const recheckReceiptKey = "recheck_receipt"
+
+// trustedRecheckReason returns the recheck reason when rec is a complete verify-wake-v1
+// receipt on the explicit-recheck predicate whose verifier field names the bound verifier App
+// and whose repo is rootRepo, the scanned root's own repository. An incomplete receipt, another
+// predicate, an unbound verifier role, any other verifier, another repository or an unknown
+// rootRepo returns false, and the flagged brief stays awaiting-human. The check reads what the
+// record declares; who wrote it is established by how it reached the default branch.
+func trustedRecheckReason(rec deskkit.WakeReceipt, rootRepo string) (string, bool) {
+	if !rec.Complete() || rec.WakePredicate != deskkit.WakeExplicitRecheck {
+		return "", false
+	}
+	reason := strings.TrimSpace(rec.RecheckReason)
+	if reason == "" {
+		return "", false
+	}
+	verifier, bound := deskkit.RoleAppLogin("verifier")
+	if !bound || !deskkit.SameActor(rec.Verifier, verifier) {
+		return "", false
+	}
+	if rootRepo == "" || !strings.EqualFold(rec.Repo, rootRepo) {
+		return "", false
+	}
+	return reason, true
+}
+
 // holdOrPartial writes a hold, or — when the receipt holds only some of the brief's Verify rows —
 // a fire for rows whose PASS has not already been observed at unchanged inputs.
 // Inconsistent coverage remains could-not-check, never a completion claim.
@@ -808,7 +849,7 @@ func deriveContentSignalsRows(fm *briefFrontmatter, rows []verifyRow) {
 
 // onlineLanePhrases are the substrings in a Verify row that mean the row's substrate is a live
 // cluster / online / live-session lane, not this repo's offline tree — an offline verifier run
-// cannot produce the verdict. Each maps to a canonical lane value in onlineLaneValues so the
+// cannot produce the verdict. Each maps to a canonical lane value verifyqueue.OnlineLane accepts so the
 // existing classifyItem online-lane path fires on the derived value exactly as on an authored one.
 var onlineLanePhrases = []struct {
 	phrase string

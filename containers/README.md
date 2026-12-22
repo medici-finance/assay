@@ -242,7 +242,10 @@ reviewed row before the test passes.
    the list. Then set the version and sha256 ARGs in the Dockerfile and add the
    same values as a row in `knownToolTarballs` (`basepins_test.go`) or
    `knownGitTarballs` (`gitfloor_test.go`) in the same change. Go also stays
-   level with the `go` line in `tools/desk/go.mod`.
+   level with the `go` line in `tools/desk/go.mod`. Node also stays level with
+   the `nodefetch` stage of `images/verify-runner/Dockerfile` and `NODE_VERSION`
+   in `images/verify-runner/check.py` (#9193): change all of them in the same
+   change, or `TestVerifyRunnerImageInstallsNode` goes red.
 2. *An image digest.* Read the digest of the tag you mean to pin with
    `docker buildx imagetools inspect <image>:<tag>`: the top-level `Digest:`.
    For a multi-arch image (debian, the frontend) that is the index, and it
