@@ -4386,13 +4386,57 @@ func witnessAnnotationRepo(declared, origin string) string {
 
 // witnessOriginRepo reads the owner/name of root's `origin` remote for
 // witnessAnnotationRepo's veto. It returns "" when there is no remote or the URL does
-// not parse to owner/name.
+// not parse to owner/name. A remote that is not on the configured forge's own host is
+// returned host-qualified (`host/owner/name`), which is never the roster's `owner/name`.
 func witnessOriginRepo(root string) string {
 	out, err := exec.Command("git", "-C", root, "remote", "get-url", "origin").Output()
 	if err != nil {
 		return ""
 	}
-	return originOwnerRepo(strings.TrimSpace(string(out)))
+	raw := strings.TrimSpace(string(out))
+	repo := originOwnerRepo(raw)
+	if repo == "" || forgeOriginRepo(raw) != "" {
+		return repo
+	}
+	return remoteHost(raw) + "/" + repo
+}
+
+// forgeOriginRepo is originOwnerRepo for a caller that matches the remote against a
+// roster entry: it returns the owner/name only when the remote's host is the configured
+// forge's own (rosterForgeHost) on the scheme's default port, written out or not. Any
+// other host, including an SSH host alias, returns "".
+func forgeOriginRepo(raw string) string {
+	host := rosterForgeHost()
+	if host == "" || remoteHost(raw) != host {
+		return ""
+	}
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return ""
+		}
+		if p := u.Port(); p != "" && p != map[string]string{"https": "443", "ssh": "22"}[u.Scheme] {
+			return ""
+		}
+	} else if before, _, _ := strings.Cut(raw, ":"); strings.Contains(before, "/") {
+		return "" // a slash before the first colon is a local path to git
+	}
+	return originOwnerRepo(raw)
+}
+
+// rosterForgeHost is the one host the roster's owner/name entries are read on: the
+// configured GitLab host when the roster binds the review identity to GitLab, else
+// github.com. "" when the roster names a forge this build does not know, or the GitLab
+// host cannot be read.
+func rosterForgeHost() string {
+	id := modelReviewer()
+	switch {
+	case id.Unresolved != "":
+		return ""
+	case id.Forge == forgeGitLab:
+		return gitlabRulingHost()
+	}
+	return "github.com"
 }
 
 // originOwnerRepo extracts owner/name from a remote URL. It accepts the forms
