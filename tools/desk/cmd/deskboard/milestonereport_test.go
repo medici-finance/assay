@@ -59,7 +59,7 @@ func mrpOK(t *testing.T, args ...string) string {
 	return out
 }
 
-// regression: milestone-support/13
+// regression: the milestone report — finished work is not acceptance, and a gap is not zero
 func TestMilestoneReportContract(t *testing.T) {
 	t.Run("done-work-is-not-acceptance", func(t *testing.T) {
 		p, r := mrpFixture(t, "outstanding")
