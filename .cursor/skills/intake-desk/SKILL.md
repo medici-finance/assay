@@ -507,7 +507,10 @@ Stated once for every desk; this skill adds only what is its own above.
   current in this same cycle**. A `git fetch` can fail silently and leave the tree as stale as
   before, and comparing the checkout's `HEAD` with its own `origin/main` proves nothing: confirm
   with an INDEPENDENT read over a different protocol — `git -C <checkout> rev-parse origin/main`
-  against `gh api repos/<owner>/<repo>/commits/<branch> --jq .sha`. A stale tree returns confident,
+  against the independent branch SHA. Use the [ref helper](../../references/desk-shell.md#ref-arguments)
+  with the repo and branch read as data. Set `endpoint="$(desk_ref_argument branch "$repo" "$branch")"`,
+  stop if it fails, then use `gh api "$endpoint" --jq .commit.sha` inside the authenticated
+  role recipe. A stale tree returns confident,
   precise, *wrong* line numbers. State the SHA a sibling-repo detail was cross-checked against, or
   don't cite it; cannot reach the remote and cannot cross-check → **could-not-check**, never a
   claim badged as re-verified.
@@ -518,10 +521,12 @@ Stated once for every desk; this skill adds only what is its own above.
   use `deskfile attach` on issues or `deskreply` on this desk's own PRs; `deskpost comment`
   is reserved for `review-desk`. A shared
   human/operator login makes authorship ambiguous; a token 404-ing on a repo it should cover means
-  the wrong installation, never "App not installed". **Fallback:** the App genuinely not installed on
-  a target repo (`desktoken coverage <role> --repo <owner>/<repo>` exits 5; a missing human `gh`
-  login is never this case) → work as the shared operator account WITH a logged note in the artifact (PR body /
-  issue comment / register entry), never silently.
+  the wrong installation, never "App not installed". **App not installed is a STOP:** the App
+  genuinely not installed on a target repo (`desktoken coverage <role> --repo <owner>/<repo>`
+  exits 5; a missing human `gh` login is never this case) → stop that repo's work and file a
+  `help wanted` (`deskfile new -R <home-owner>/<home-repo> --raised-by <role>`) on a tracker the
+  App does cover, this desk's own, naming the App and the repository it must be installed on. Never
+  work as a human or shared operator login in its place, with or without a note.
 - **Git push policy (R8).** NEVER push to `main`, merge, close a human-decision issue, or trigger
   workflows / mutating `kubectl` without human:<name>'s go. Branch push + draft PR is
   standing-authorized (scan commits, tooling, brief authoring, close-out carriers). A blocked push or

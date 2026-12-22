@@ -172,6 +172,14 @@ var benignShapes = []benignShape{
 		},
 	},
 	{
+		ID: "lower-ident-assign", Context: ctxLine, Issue: "#9406",
+		Doc: "a word-shaped key, =, and a value of 1 to 24 lowercase letters (a lowercase Go identifier), " +
+			"optionally then one .Ident, standing alone, never behind a credential-named key",
+		Admitted: []string{"case:lower-ident-field", "case:lower-ident-dotted"},
+		Bounds:   []string{"case:lower-ident-base62", "case:lower-ident-two-dots"},
+		line:     isLowerIdentAssign,
+	},
+	{
 		ID: "doc-path-hex", Context: ctxLine, Issue: "cea8ebb75",
 		Doc:      "a doc-path segment of exactly 32 lowercase hex beside a doc extension or a word-shaped segment",
 		Admitted: []string{"neg-doc-path-hex-segment.txt"},
@@ -225,7 +233,7 @@ var benignShapes = []benignShape{
 	},
 	{
 		ID: "sops-document", Context: ctxArtifact, Issue: "#778",
-		Doc: "the envelope payloads, metadata block and armor bodies of a complete encrypted sops " +
+		Doc: "the envelope payloads, public recipient identifiers and armored ciphertext of a complete encrypted sops " +
 			"document, and only when the whole surface is one",
 		Admitted: []string{"neg-sops-encrypted-manifest.txt"},
 		Bounds:   []string{"pos-unanchored-digest-runs.txt", "pos-opaque-token-material.txt"},

@@ -1,8 +1,6 @@
 package main
 
 import (
-	"github.com/medici-finance/assay/statusgen/briefdoc"
-
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
@@ -73,11 +73,48 @@ func loadBrief(repo, repoRoot, brief string) (loadedBrief, error) {
 	if err != nil {
 		return loadedBrief{}, err
 	}
+	// Both preview and publication execute the row. Resolve the path and verify
+	// the exact bytes being parsed against a regular blob on the fetched base.
+	root, err := canonicalPath(repoRoot)
+	if err != nil {
+		return loadedBrief{}, err
+	}
+	path, err = canonicalPath(path)
+	if err != nil {
+		return loadedBrief{}, err
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		return loadedBrief{}, fmt.Errorf("brief resolves outside --root")
+	}
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return loadedBrief{}, fmt.Errorf("expected a regular brief in --root")
+	}
+	checkout, err := gitcore.Open(root)
+	if err != nil {
+		return loadedBrief{}, err
+	}
+	base, found, err := checkout.LocalRefHash(baseRef)
+	if err != nil || !found {
+		return loadedBrief{}, fmt.Errorf("cannot establish fetched base %s", baseRef)
+	}
+	head, err := checkout.HeadID()
+	if err != nil || head != base {
+		return loadedBrief{}, fmt.Errorf("expected HEAD at %s", baseRef)
+	}
+	status, ok := gitOutput(root, "--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--", filepath.ToSlash(rel))
+	if !ok || status != "" {
+		return loadedBrief{}, fmt.Errorf("expected a clean, tracked brief at %s", rel)
+	}
 	raw, rerr := os.ReadFile(path)
 	if rerr != nil {
 		return loadedBrief{}, fmt.Errorf("owning brief %q resolved to %s but could not be read: %w", brief, path, rerr)
 	}
-	content := string(raw)
+	content, oversized, err := checkout.FileAtBounded(base, filepath.ToSlash(rel), int64(len(raw)))
+	if err != nil || oversized || content != string(raw) {
+		return loadedBrief{}, fmt.Errorf("brief %s must match its tracked contents at %s", rel, baseRef)
+	}
 	classed, reason, hasFrontmatter := deskkit.RiskFromBriefContent(content)
 	lb := loadedBrief{Path: path, Content: content, Rows: parseVerifyRows(content)}
 	for i := range lb.Rows {

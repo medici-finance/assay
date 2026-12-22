@@ -16,7 +16,7 @@ import (
 	rf "github.com/medici-finance/assay/tools/desk/internal/reviewflow"
 )
 
-func dhSweep(t *testing.T, draft bool, body string) (actionRow, string) {
+func dhSweep(t *testing.T, draft bool, body string, opts ...func(*prBase, *forgeHookSet)) (actionRow, string) {
 	t.Helper()
 	const repo = "example-org/tracker"
 	head := strings.Repeat("a", 40)
@@ -32,16 +32,20 @@ func dhSweep(t *testing.T, draft bool, body string) (actionRow, string) {
 		{ID: 1, Author: reviewer, State: "APPROVED", CommitID: head, Body: body, SubmittedAt: "2026-09-14T16:00:00Z"},
 		{ID: 2, Author: reviewer, State: "COMMENTED", CommitID: head, Body: "Security-Review: pass", SubmittedAt: "2026-09-14T16:01:00Z"},
 	}
+	hooks := forgeHookSet{
+		reviews:      func(string, int) ([]deskkit.Review, error) { return reviews, nil },
+		queueReviews: func(string, int) ([]deskkit.Review, error) { return reviews, nil },
+	}
+	for _, opt := range opts {
+		opt(&p, &hooks)
+	}
 	js, err := json.Marshal([]prBase{p})
 	if err != nil {
 		t.Fatal(err)
 	}
 	installBoardRoster(t, classDegradeRoster)
 	t.Setenv("DESKBOARD_GH_PRLIST_JSON", string(js))
-	stubForgeHooks(t, forgeHookSet{
-		reviews:      func(string, int) ([]deskkit.Review, error) { return reviews, nil },
-		queueReviews: func(string, int) ([]deskkit.Review, error) { return reviews, nil },
-	})
+	stubForgeHooks(t, hooks)
 	part, err := sweepActionsRepo(repo, nil, nil, nil, time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatalf("sweepActionsRepo: %v", err)

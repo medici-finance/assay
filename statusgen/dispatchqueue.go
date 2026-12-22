@@ -32,14 +32,15 @@ import (
 // dispatchRow is one dispatchable pick: a todo/in-progress brief that is eligible
 // and unclaimed, after per-stream and span-of-control capping.
 type dispatchRow struct {
-	Brief        string `json:"brief"` // "<stream>/<NN>"
-	Stream       string `json:"stream"`
-	Status       string `json:"status"` // todo | in-progress
-	Score        int    `json:"score"`  // Total(): base score + any active-drive term
-	BlockedCount int    `json:"blockedCount"`
-	Repo         string `json:"repo,omitempty"`
-	CriticalArm  string `json:"criticalArm,omitempty"` // set iff an active drive marks it critical
-	DriveSlug    string `json:"driveSlug,omitempty"`   // the drive that supplied the steer, if any
+	ReceiptDigest string `json:"receiptDigest,omitempty"`
+	Brief         string `json:"brief"` // "<stream>/<NN>"
+	Stream        string `json:"stream"`
+	Status        string `json:"status"` // todo | in-progress
+	Score         int    `json:"score"`  // Total(): base score + any active-drive term
+	BlockedCount  int    `json:"blockedCount"`
+	Repo          string `json:"repo,omitempty"`
+	CriticalArm   string `json:"criticalArm,omitempty"` // set iff an active drive marks it critical
+	DriveSlug     string `json:"driveSlug,omitempty"`   // the drive that supplied the steer, if any
 }
 
 // dispatchView is the whole --next-up payload: the dispatchable rows PLUS the
@@ -47,19 +48,21 @@ type dispatchRow struct {
 // one. Every count mirrors a field the real Next-up board renders (nextup.go), so
 // the emitter and STATUS.md agree on WHY a brief is not shown.
 type dispatchView struct {
-	Repo              string        `json:"repo,omitempty"`
-	Rows              []dispatchRow `json:"rows"`
-	Eligible          int           `json:"eligible"`        // total eligible before capping
-	Shown             int           `json:"shown"`           // len(Rows)
-	Span              int           `json:"span"`            // span-of-control cap applied
-	HeldByStreamCap   int           `json:"heldByStreamCap"` // held back by per-stream caps
-	HeldBySpan        int           `json:"heldBySpan"`      // held back by the span cap
-	HeldByDriveCap    int           `json:"heldByDriveCap"`  // held back by the drive anti-starvation floor
-	ClaimsKnown       bool          `json:"claimsKnown"`     // false => rows are an UNFILTERED superset
-	ClaimsReason      string        `json:"claimsReason,omitempty"`
-	SerializedUnknown []string      `json:"serializedUnknown,omitempty"`
-	MeasuresGated     []string      `json:"measuresGated,omitempty"`
-	MeasuresUnknown   []string      `json:"measuresUnknown,omitempty"`
+	// Include held and capped edges as well as those that reached Rows.
+	Handoffs          []HandoffVerdict `json:"handoffs,omitempty"`
+	Repo              string           `json:"repo,omitempty"`
+	Rows              []dispatchRow    `json:"rows"`
+	Eligible          int              `json:"eligible"`        // total eligible before capping
+	Shown             int              `json:"shown"`           // len(Rows)
+	Span              int              `json:"span"`            // span-of-control cap applied
+	HeldByStreamCap   int              `json:"heldByStreamCap"` // held back by per-stream caps
+	HeldBySpan        int              `json:"heldBySpan"`      // held back by the span cap
+	HeldByDriveCap    int              `json:"heldByDriveCap"`  // held back by the drive anti-starvation floor
+	ClaimsKnown       bool             `json:"claimsKnown"`     // false => rows are an UNFILTERED superset
+	ClaimsReason      string           `json:"claimsReason,omitempty"`
+	SerializedUnknown []string         `json:"serializedUnknown,omitempty"`
+	MeasuresGated     []string         `json:"measuresGated,omitempty"`
+	MeasuresUnknown   []string         `json:"measuresUnknown,omitempty"`
 	// Worker-pool floor (drives phase 3). Present only while a drive is active, so a
 	// no-drive payload is unchanged. driveWorkerCap is the floor; driveInFlight the
 	// claimed drive work it subtracts; heldByDriveWorkerCap the drive picks this
@@ -164,6 +167,7 @@ func buildDispatchView(nu NextUp, streams []*Stream, repo string, claimSource Cl
 	// how many open briefs it unblocks.
 	rev, status := buildRevDeps(streams)
 	view := dispatchView{
+		Handoffs:          nu.DeliveryWaits,
 		Repo:              repo,
 		Rows:              make([]dispatchRow, 0, len(nu.Picks)),
 		Eligible:          nu.Eligible,
@@ -199,14 +203,15 @@ func buildDispatchView(nu NextUp, streams []*Stream, repo string, claimSource Cl
 		}
 		id := p.Stream.Name + "/" + p.Brief.Num
 		view.Rows = append(view.Rows, dispatchRow{
-			Brief:        id,
-			Stream:       p.Stream.Name,
-			Status:       p.Brief.Status,
-			Score:        p.Total(),
-			BlockedCount: blockedCount(rev, status, id),
-			Repo:         repo,
-			CriticalArm:  p.CriticalArm,
-			DriveSlug:    p.DriveSlug,
+			ReceiptDigest: p.ReceiptDigest,
+			Brief:         id,
+			Stream:        p.Stream.Name,
+			Status:        p.Brief.Status,
+			Score:         p.Total(),
+			BlockedCount:  blockedCount(rev, status, id),
+			Repo:          repo,
+			CriticalArm:   p.CriticalArm,
+			DriveSlug:     p.DriveSlug,
 		})
 	}
 	view.Shown = len(view.Rows)

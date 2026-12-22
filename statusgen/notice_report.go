@@ -60,6 +60,7 @@ var noticeRuleInventory = []noticeRuleDef{
 	{ruleCmdMarkerAmbiguous, "A"}, {ruleCmdMarkerOverrides, "A"},
 	{ruleCmdMarkerNotHonoured, "A"}, {ruleCmdMarkerVacuous, "A"},
 	{ruleGrepPipeZeroCount, "A"}, {ruleVerifyRowPortability, "A"},
+	{ruleExitInProse, "A"},
 
 	{ruleTriviallyGreen, "B"}, {ruleNoOutputAssert, "B"}, {ruleTableNoFiles, "B"},
 	{ruleIDDereference, "B"}, {ruleRiskFilesCrossRead, "B"},

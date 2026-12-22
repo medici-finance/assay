@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
 
 // runCellctlSuite runs one tools/cellctl/tests suite against a binary built from this tree, under
@@ -45,6 +47,9 @@ func runCellctlSuite(t *testing.T, suite string, tools []string, args ...string)
 	cmd.Env = []string{
 		"PATH=" + strings.Join(path, string(os.PathListSeparator)),
 		"CELLCTL=" + cellctlBinary(t), "TMPDIR=" + tmp, "HOME=" + tmp, "LC_ALL=C",
+	}
+	if suite == "scrubbed-cell.test.sh" && testfixture.MissingBubblewrap(t) {
+		cmd.Env = append(cmd.Env, "CELLCTL_EXPECT_MISSING_BWRAP=1")
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "\n"+suite+": OK\n") {
@@ -115,6 +120,7 @@ var scrubbedCaseDefRE = regexp.MustCompile(`(?m)^case_([a-z][a-z_]*)\(\)\s*\{`)
 // and its plan-grammar KEY-set row read ASSAY_TELEMETRY from the launching shell (#6175).
 //
 // regression: #6175
+// regression: #9132
 func TestScrubbedCellShellSuite(t *testing.T) {
 	t.Parallel()
 	src, err := os.ReadFile(filepath.Join("..", "..", "..", "cellctl", "tests", "scrubbed-cell.test.sh"))

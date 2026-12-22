@@ -70,12 +70,15 @@ Work in your **own worktree** (`capability:isolate-workspace`), never the shared
 
 > **Every `gh` call carries this role's `GH_TOKEN`, reads included.** When no desk verb covers a forge call, run it only through the recipe in [§Forge CLI as the role](../../references/desk-shell.md#forge-cli-as-the-role), never a hand-typed shortcut. That recipe takes the role from `$DESK_LOOP`, mints it with `desktoken`, scopes the token to that one command without exporting it, and stops before `gh` unless the mint exited 0 and the token file holds a non-whitespace token. A bare `gh` call runs as the host's stored login, which is usually a human's, so a desk never runs one, not even for a read.
 
+Read the numeric PR number into `pr` from structured output. Use the
+[ref helper](../../references/desk-shell.md#ref-arguments) to validate it and run
+`deskgit fetch --as worker --pr "$pr"`. Stop on any failure.
+
 ```bash
-git fetch origin <branch>:<branch>            # branch may not exist locally yet
-git worktree add ../pr-<N> <branch>           # or check the PR out inside your own worktree
-git -C ../pr-<N> fetch origin
-git -C ../pr-<N> checkout -- STATUS.md 2>/dev/null || true   # discard generated churn first
-git -C ../pr-<N> merge origin/main            # merge, NEVER rebase — force-push is denied
+desk_ref_argument pr "$pr" &&
+deskgit fetch --as worker &&
+git worktree add -b "resume-$pr" "../pr-$pr" "refs/heads/pr$pr" &&
+git -C "../pr-$pr" merge refs/remotes/origin/main
 ```
 
 - **The generated board is single-writer (main's CI)** — never hand-merge `STATUS.md`; discard
@@ -86,31 +89,22 @@ git -C ../pr-<N> merge origin/main            # merge, NEVER rebase — force-pu
   conflict-resolving merge edits the PR's own files, so the review desk will RE-REVIEW it. A
   clean keep-current merge changes none of the PR's files and needs no re-review.
 
-### The head branch is checked out somewhere else — resume by refspec, never by force
+### Resume by PR number
 
-Another worktree may already hold `<head-branch>`, or you may be resuming a PR whose branch is
-not yours. Do not fight the lock, do not delete the other worktree, and do not rebase. Cut a
-detached resume branch **from the remote head** and push back to the PR's own ref:
+Make and test the changes, then commit locally. Set `repo` to the verified
+owner/repository and `body` to the reply file. Publish from the verified worktree.
 
 ```bash
-git fetch origin
-git checkout -B resume-<N> refs/remotes/origin/<head-branch>
-# ... commits ...
-git push origin HEAD:<head-branch>
+deskpr update --pr "$pr" || exit 1
+deskreply "$repo" "$pr" --body-file "$body" || exit 1
 ```
 
-Spell the base `refs/remotes/origin/<head-branch>` in full: git resolves `refs/heads/` ahead of
-`refs/remotes/`, so in a checkout that has ever acquired a local branch of that literal name the
-bare form silently starts you on the stale local copy and every push carries the deficit.
-
-**Know the cost before you take this shape.** With HEAD on `resume-<N>` rather than on
-`<head-branch>`, the branch precondition the desk write verbs check no longer holds, and
-`deskpr` / `deskreply` **refuse** — they re-verify their preconditions in-tool and refuse on any
-state they cannot positively verify. That refusal is a *predictable consequence of a shape this
-skill mandates*, and it is the one place a shepherd is authorized to fall back to the forge CLI
-directly (`gh pr comment <N> --body-file <file>`). Say so in the comment. It is **not** a
-licence to route around a refusal you did not cause: any other guard, hook or permission BLOCK
-is a STOP signal — quote it and escalate (§5).
+Stop on any refusal or unverifiable step. Preserve the diagnostic and escalate
+before attempting another write. The update checks the head repository and lineage and publishes to the PR's own branch.
+Keep the forge branch name out of shell text. If the local resume branch or worktree
+already exists, check that it is yours and contains the fetched PR head before resuming.
+Never reset another checkout or force a push. A guard or permission refusal is a stop
+signal. Quote it and escalate (§5).
 
 ### Do not fabricate an empty merge on a transient DIRTY
 
@@ -248,8 +242,7 @@ discarded; it must never be the explanation for a verdict you cannot show.
   NEW PR.
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
-  standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`).
+  standing-authorized for every desk/loop** — the worker loop uses `deskpr create`.
   **The verify desk lands verdicts through the project's verdict-transcription lane** where the
   project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
   push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need

@@ -1,0 +1,49 @@
+# Selects every CloudNativePG pod in the namespace, so a cluster created by recovery under a new
+# name is covered too. Admits:
+#   - the desk namespace, to PostgreSQL only;
+#   - the operator, to the instance status port and PostgreSQL (it must reach both);
+#   - the cluster's own pods, to PostgreSQL (replication) and the status port.
+# Nothing else is admitted. Egress is not restricted here. The desk namespace denies egress by
+# default, so a desk that talks to the database also needs an egress allowance of its own.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: assay-pg-ingress
+  namespace: assay-pg
+spec:
+  podSelector:
+    matchExpressions:
+      - key: cnpg.io/cluster
+        operator: Exists
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: assay-desks
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 5432
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: cnpg.io/cluster
+                operator: Exists
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000

@@ -203,9 +203,10 @@ func TestVerificationDefinitionMatrix(t *testing.T) {
 	t.Run("cmd-marker shared vectors", func(t *testing.T) {
 		var doc struct {
 			Vectors []struct {
-				Name   string  `json:"name"`
-				Cell   string  `json:"cell"`
-				Marked *string `json:"marked"`
+				Name    string  `json:"name"`
+				Cell    string  `json:"cell"`
+				Marked  *string `json:"marked"`
+				Refused bool    `json:"refused"`
 			} `json:"vectors"`
 		}
 		loadVectorTable(t, "cmd-marker-vectors.json", &doc)
@@ -223,6 +224,9 @@ func TestVerificationDefinitionMatrix(t *testing.T) {
 			want := CodeSpan(v.Cell)
 			if v.Marked != nil {
 				want = *v.Marked
+			}
+			if v.Refused {
+				want = ""
 			}
 			if got := VerifyCommand(v.Cell); got != want {
 				t.Errorf("%s: VerifyCommand(%q) = %q, want %q", v.Name, v.Cell, got, want)
@@ -514,4 +518,29 @@ func callsBriefdoc(t *testing.T, file, fn, call string) bool {
 		})
 	}
 	return found
+}
+
+// regression: #9396
+func TestOnlyCommandMarkerAdded(t *testing.T) {
+	const prior = "`sh check.sh` using `kind`"
+	const amended = "`cmd: sh check.sh` using `kind`"
+	for _, tc := range []struct {
+		name, before, after, command string
+		want                         bool
+	}{
+		{"exact", prior, amended, "sh check.sh", true},
+		{"parser disagrees", prior, amended, "kind", false},
+		{"other prose", prior, amended + ".", "sh check.sh", false},
+		{"other command", prior, "`cmd: sh other.sh` using `kind`", "sh other.sh", false},
+		{"two markers", prior, "`cmd: sh check.sh` using `cmd: kind`", "sh check.sh", false},
+		{"overrides command", prior, "`sh check.sh` using `cmd: kind`", "kind", false},
+		{"single span", "`sh check.sh`", "`cmd: sh check.sh`", "sh check.sh", false},
+		{"hidden", "<!-- " + prior + " -->", "<!-- " + amended + " -->", "sh check.sh", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := OnlyCommandMarkerAdded(tc.before, tc.after, tc.command); got != tc.want {
+				t.Fatalf("OnlyCommandMarkerAdded = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }

@@ -12,11 +12,12 @@ import (
 
 // Exercise repeated dispatch through real local git allocation and a fake forge.
 // A previous review's tracked and untracked evidence must survive byte-for-byte.
+// regression: #9174
 func TestReviewFreshAllocation(t *testing.T) {
 	for _, lane := range []string{"assay--pr-77", "assay--pr-77--security"} {
 		t.Run(lane, func(t *testing.T) {
 			s := &stub{}
-			_, root := s.install(t)
+			_, root := s.installGitHub(t)
 			plantScripts(t, root)
 			gh := installGHStamp(t)
 			ddGit(t, "", "init", "-b", "main", root)
@@ -71,9 +72,8 @@ func TestReviewFreshAllocation(t *testing.T) {
 						}
 					}
 					argv = append(argv, target, "refs/remotes/origin/main")
-					c := exec.Command("sh", append([]string{"-c", "git \"$@\" >&2 && printf '%s\\n' \"$REVIEW_TARGET\"", "fixture"}, argv...)...)
-					c.Env = append(os.Environ(), "REVIEW_TARGET="+target)
-					return c
+					// The fixture's target is shell data. The runner owns the child environment.
+					return exec.Command("sh", append([]string{"-c", "git \"$@\" >&2 && printf '%s\\n' \"$0\"", target}, argv...)...)
 				}
 				return prior(name, args...)
 			}

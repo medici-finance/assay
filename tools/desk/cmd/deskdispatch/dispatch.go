@@ -166,6 +166,8 @@ type dispatchOpts struct {
 	npmPackage string
 	npmCache   string
 	npmBuild   bool
+	// signal is --signal-gate's input (cli.go executeSignalGate).
+	signal signalGateOpts
 	// itemAlias is the `<alias>:` prefix split off the item key (deliverable.go) — the alias the
 	// brief is TRACKED under. item carries the key WITHOUT it, so every derivation below (claim
 	// key, branch, worktree name) sees the ordinary grammar.
@@ -186,6 +188,8 @@ type dispatchOpts struct {
 	// contextSnapshot and contextReceipt are --context-snapshot / --context-receipt (statusgen/21,
 	// pickup.go): the receipt is rechecked against the snapshot before the claim.
 	contextSnapshot, contextReceipt string
+	openShellProof, openShellBundle string
+	openShellRequested              bool
 	// briefShown is how the prompt spells the specification: the caller's own spelling when the file
 	// sits under --root, else its absolute path (resolveBrief). brief itself is the resolved absolute
 	// path every reader uses.
@@ -242,9 +246,7 @@ func dispatch(o dispatchOpts) error {
 	if err := storageAdmission(o.dryRun, o.root); err != nil {
 		return err
 	}
-	// --brief is resolved ONCE, first, to the absolute path every later reader uses (resolveBrief):
-	// a brief found only under --claim-root must gate, file its decision issue and scope its writes
-	// from the SAME file the deliverable resolution read.
+	// Resolve the caller's specification before comparing it with the key's record.
 	o, err := resolveBrief(o)
 	if err != nil {
 		return err
@@ -263,10 +265,15 @@ func dispatch(o dispatchOpts) error {
 	if err != nil {
 		return err
 	}
-	// CONTEXT PICKUP — before the claim and before any child process (pickup.go): a receipt
-	// that must be reconciled or cannot be confirmed holds here, never after a launch.
-	if plan.pickup, err = pickupAdmit(o); err != nil {
+	// PICKUP — before the claim (pickup.go): a context receipt that must be reconciled or
+	// cannot be confirmed holds here, before any child process; then every consumer receipt
+	// that admits this brief is derived again against main, and a stale or wrong-consumer
+	// one holds here too, never after a launch.
+	if plan.pickup, plan.receipts, err = pickupAdmit(o, plan.sourceOpts(o)); err != nil {
 		return err
+	}
+	for _, r := range plan.receipts {
+		o.say("%s", receiptSummary(r))
 	}
 	if err := resolveResume(o, &plan); err != nil {
 		return err
@@ -361,8 +368,8 @@ func dispatch(o dispatchOpts) error {
 	// PRs are declared `covers: partial` deliveries (#8364), come back as a FOLLOW-UP: the plan's
 	// branch is moved off the merged branch's name here, still pre-claim, so the worktree, the claim
 	// and the prompt all see the follow-up branch. With no --brief it reads the brief the item key
-	// names (plan.gateOpts), so the `delivery:` set-aside (#6751) holds on the key-only path too.
-	followUp, err := phantomCheckFor(plan.gateOpts(o), repo, plan.dl)
+	// names (plan.sourceOpts), so the `delivery:` set-aside (#6751) holds on the key-only path too.
+	followUp, err := phantomCheckFor(plan.sourceOpts(o), repo, plan.dl)
 	if err != nil {
 		return err
 	}
@@ -644,7 +651,7 @@ func dispatch(o dispatchOpts) error {
 	// claim is RELEASED so a corrected re-run is not wedged behind a dispatcher that never
 	// dispatched. The hook is the checked form of the KUBECONFIG=/dev/null envelope every
 	// agent is otherwise asked to remember.
-	if _, herr := deskkit.RunHook(deskkit.HookBeforeRun, deskkit.HookEnv{
+	if _, herr := runLifecycleHook(deskkit.HookBeforeRun, deskkit.HookEnv{
 		RunKey: plan.claimKey, Worktree: home, Repo: repo, Role: o.kit,
 	}); herr != nil {
 		released := held.release()
@@ -843,10 +850,8 @@ type dispatchPlan struct {
 	// and the prompt's human-gated line all read the SAME answer — keying the gate on
 	// --gate-human alone silently dropped the metadata half of the contract.
 	gateHuman bool
-	// keyBrief is the brief the ITEM KEY names, read for the human gate when no --brief was given
-	// (#6173, briefkey.go): absolute path, and its shown spelling. Empty when --brief was given or
-	// the key is not brief-shaped. Only the gate steps and the phantom check's `delivery:` set-aside
-	// (#6751) read it, both through gateOpts.
+	// keyBrief is the canonical file named by a brief-shaped item key. The gate
+	// uses it even when --brief names a copy.
 	keyBrief, keyBriefShown string
 	// claimKey is the key the durable claim is taken (and later released) under —
 	// derived once from the item key by claimKeyFor, so the acquire call and the release
@@ -911,6 +916,9 @@ type dispatchPlan struct {
 	dl deliverable
 	// pickup is the admitted context recheck (pickup.go), or nil when no receipt was given.
 	pickup *pickupResult
+	// receipts are the consumer receipts the pickup derived again and admitted
+	// (receiptpickup.go), or nil when no handoff edge admits this brief.
+	receipts []receiptHandoff
 	// followUpOf is the MERGED PR a --rework dispatch follows up (0 = not a follow-up). Set by
 	// applyFollowUp, pre-claim, so the worktree branch and the prompt agree. followUpPartial marks a
 	// fresh dispatch following a declared `covers: partial` merged PR (#8364) rather than a rework.
@@ -1025,8 +1033,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 				"launched, so an unrecognised value must not be recorded as though it meant something.",
 			stepModelStamp, o.tier, strings.Join(deskkit.DispatchTiers(), "|")))
 	}
-	// The brief's own exec-tier against --tier (briefadmission.go): pure, so here, pre-claim.
-	if err := briefTierRefusal(o); err != nil {
+	admission, admissionID, err := explicitAdmission(o)
+	if err != nil {
 		return plan, err
 	}
 
@@ -1109,6 +1117,9 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 		return plan, err
 	}
 	plan.dl = dl
+	if err := plan.checkBriefAdmission(o, admission, admissionID); err != nil {
+		return plan, err
+	}
 	if o.kit == "verifier" && dl.crossRepo(o.root) {
 		if err := verifierPrivatePromptDestination(verifierEmittedDest(o.promptFile)); err != nil {
 			return plan, err
@@ -1354,12 +1365,13 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 			"step %s: --gate-human needs --brief <path> — the decision issue's content is DERIVED from "+
 				"the item's own specification, never invented by the dispatcher.", stepDecisionGate))
 	}
-	plan.gateHuman = o.gateHuman
+	plan.gateHuman = o.gateHuman || plan.gateHuman
 	// No --brief: a brief-shaped item key still names a brief, and its `gate: human` binds the same
 	// way (#6173). It is resolved here, pre-claim, and a key whose brief cannot be read is REFUSED
 	// rather than reported as "not human-gated". It feeds the gate steps and the phantom check's
 	// `delivery:` set-aside (gateOpts).
-	if !plan.gateHuman && strings.TrimSpace(o.brief) == "" {
+	// Keep the tracking path already selected at split-repo admission.
+	if !plan.gateHuman && plan.keyBrief == "" && strings.TrimSpace(o.brief) == "" {
 		kb, shown, kerr := keyBriefFn(o)
 		if kerr != nil {
 			return plan, kerr
@@ -1376,14 +1388,9 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 		// --cross-repo dispatch keyed on the deliverable missed the existing issue and filed (or
 		// failed on) a second one there. An unknown tracking repo refuses here, before the claim,
 		// rather than fall through to the deliverable.
-		target, known := plan.dl.decisionTarget(o.root, plan.repo)
-		if !known {
-			return plan, deskkit.Unverifiable(fmt.Sprintf(
-				"step %s: this human-gated item is tracked under alias %q, which the registry at %s reserves but "+
-					"does not publish, so the repo its decision issue lives in cannot be resolved (could-not-check). "+
-					"The gate never falls back to the deliverable repo %s. Point --claim-root at a tracking "+
-					"checkout whose registry publishes %q. Nothing was claimed.",
-				stepDecisionGate, plan.dl.homeAlias, plan.dl.registryPath, plan.repo, plan.dl.homeAlias), nil)
+		target, err := plan.dl.decisionTarget(o.root, plan.repo)
+		if err != nil {
+			return plan, err
 		}
 		plan.decision = target
 		// The decision helper resolves in the claim tool's order (issue 6131): its pure-Go PATH
@@ -2793,3 +2800,5 @@ func aliasHolderLine(showOut string) string {
 	}
 	return ""
 }
+
+var runLifecycleHook = deskkit.RunHook

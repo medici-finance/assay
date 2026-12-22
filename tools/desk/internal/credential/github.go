@@ -99,9 +99,15 @@ type GitHubRequest struct {
 	Fresh bool
 	// PathOnly resolves the cache path and returns it without reading or minting (--ttl).
 	PathOnly bool
+	// MinRemaining is the least life a CACHED token must have left to be reused; with less, a
+	// new one is minted over it. Zero applies only the reuse window and the recorded expiry.
+	MinRemaining time.Duration
 	// BeforeRename is a test seam run between the synced temp write and the publishing
 	// rename of a newly minted token.
 	BeforeRename func()
+	// LockWait bounds how long a mint waits for a peer's mint of the same cache file; zero
+	// is DefaultGitHubMintLockWait.
+	LockWait time.Duration
 }
 
 // TokenResult is the relevant fields of the access_tokens response.
@@ -132,14 +138,16 @@ var ErrInstallationGone = errors.New("installation not found")
 // CONTROLS, IN ORDER. Required adapters present (else refused); the live guard (DISABLED,
 // STOP, heartbeat — its own row on refusal); the request's host, role, App, installation and
 // scope admissible; the cache refused when it is a symlink or not exactly 0600; the private
-// key refused when missing or readable by others.
+// key refused when missing or readable by others. A mint runs under the per-cache mint lock
+// (GitHubMintLockPath) and re-checks the cache once it holds it, so parallel callers adopt
+// one peer's fresh token instead of racing their writes (#8792).
 //
 // RECORDS. A reuse writes none. A mint writes one. A refusal past the guard writes one. A
 // path-only lookup writes none (its caller reports the TTL and owns that row).
 // semantic: S-role-credential
 func GitHub(req GitHubRequest, ad Adapters) (Credential, error) {
 	const verb = "mint"
-	if e := ad.check(false); e != nil {
+	if e := ad.check(true); e != nil {
 		ad.audit(verb, e, e.Error())
 		return Credential{}, e
 	}
@@ -255,10 +263,29 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		return Credential{Path: tokenPath, Outcome: OutcomePathOnly, InstallID: installID}, "", false, nil
 	}
 
-	// --fresh: drop the cached token and EVERY sidecar before the reuse check, so a mint that
-	// follows a GitHub-App permission change cannot be short-circuited by the reuse window,
-	// and so .perms is rewritten with the NEW grant (#571). Idempotent.
+	// Reuse the cached token while it is inside the reuse window — first WITHOUT the mint lock,
+	// so the common case (a fresh cache) never waits on a peer. --fresh skips reuse entirely.
+	if !req.Fresh {
+		if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID, req.MinRemaining); rerr != nil || ok {
+			return cred, detail, ok, rerr
+		}
+	}
+
+	// SERIALISE THE MINT PER CACHE FILE (#8792). Parallel callers that all find the cache stale
+	// would otherwise each mint and each rename a new token over the one path; the loser's
+	// post-rename identity check then sees the winner's file and refuses ("unexpected file").
+	// The lock spans the re-check, the exchange and every cache and sidecar write.
+	lock, lerr := acquireGitHubMintLock(ad.Lock, req.LockWait, role, tokenPath)
+	if lerr != nil {
+		return Credential{}, "", false, lerr
+	}
+	defer lock.release()
+
 	if req.Fresh {
+		// --fresh: drop the cached token and EVERY sidecar, so a mint that follows a GitHub-App
+		// permission change cannot be short-circuited by the reuse window, and so .perms is
+		// rewritten with the NEW grant (#571). Idempotent. Done under the lock, so a peer's
+		// mint cannot interleave with the removal.
 		if rmErr := os.Remove(tokenPath); rmErr != nil && !os.IsNotExist(rmErr) {
 			return Credential{}, "", false, unverifiable("cannot remove cached token for --fresh: "+tokenPath, rmErr)
 		}
@@ -271,46 +298,11 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		if rmErr := os.Remove(ExpirySidecarPath(tokenPath)); rmErr != nil && !os.IsNotExist(rmErr) {
 			return Credential{}, "", false, unverifiable("cannot remove token .expires sidecar for --fresh: "+ExpirySidecarPath(tokenPath), rmErr)
 		}
-	}
-
-	// Reuse the cached token while it is inside the reuse window. Lstat, not Stat: the cache is
-	// this provider's own regular file, so a symlink here is refused — never handed out as the
-	// role's token, and never written through by the mint below.
-	if _, fi, serr := ad.Custody.Lstat(tokenPath, false); serr == nil {
-		if fi.Mode().Perm() != 0o600 {
-			return Credential{}, "", false, unverifiable(
-				fmt.Sprintf("token cache at %s has permissions %o; must be 0600", tokenPath, fi.Mode().Perm()), nil)
-		}
-		now := ad.Now()
-		age := now.Sub(fi.ModTime())
-		expires, recorded := cachedExpiry(tokenPath, fi.ModTime())
-		if age < ReuseWindow && (!recorded || now.Before(expires)) {
-			raw, rerr := os.ReadFile(tokenPath)
-			if rerr != nil {
-				return Credential{}, "", false, unverifiable("cannot read token cache: "+tokenPath, rerr)
-			}
-			if tok := strings.TrimSpace(string(raw)); tok != "" {
-				// ADOPT this cache file for the probe if it is not adopted already. Writing a
-				// separate file does not touch the token's mtime, so adopting never extends
-				// its life — it only lets the NEXT call recognise it without resolving.
-				if owner != "" && !SidecarMatches(tokenPath, appName, owner) {
-					writeOwnerSidecar(tokenPath, appName, owner)
-				}
-				detail = fmt.Sprintf("reused cached %s token [app=%s install %s] (%dm old)", role, appName, installID, int(age.Minutes()))
-				return Credential{
-					Secret:    Secret{v: tok},
-					Path:      tokenPath,
-					ExpiresAt: expires,
-					Outcome:   OutcomeReused,
-					InstallID: installID,
-				}, detail, true, nil // no network call, no mint, nothing changed — no record
-			}
-			// An EMPTY cache is not a credential: fall through and replace it.
-		}
-	} else if ad.Custody.IsLinkRefusal(serr) {
-		return Credential{}, "", false, unverifiable(serr.Error(), nil)
-	} else if !os.IsNotExist(serr) {
-		return Credential{}, "", false, unverifiable("cannot stat token cache: "+tokenPath, serr)
+	} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID, req.MinRemaining); rerr != nil || ok {
+		// RE-CHECK UNDER THE LOCK: a peer that held it may have just minted. Its token is
+		// adopted only through the SAME checks as any reuse — no link, owner-only custody,
+		// inside the reuse window, recorded expiry not past, non-empty.
+		return cred, detail, ok, rerr
 	}
 
 	// --- Mint new token ---
@@ -338,12 +330,6 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		return Credential{}, "", false, unverifiable("exchange JWT for installation token", xerr)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(tokenPath), 0o700); err != nil {
-		return Credential{}, "", false, unverifiable("mkdir token dir", err)
-	}
-	if err := os.Chmod(filepath.Dir(tokenPath), 0o700); err != nil {
-		return Credential{}, "", false, unverifiable("chmod token dir", err)
-	}
 	if err := WriteTokenCache(tokenPath, result.Token, req.BeforeRename); err != nil {
 		return Credential{}, "", false, unverifiable("write token to "+tokenPath, err)
 	}
@@ -361,6 +347,121 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		Outcome:   OutcomeMinted,
 		InstallID: installID,
 	}, detail, false, nil
+}
+
+// reuseGitHubCache returns the cached token when it may be handed out: ok=true with the
+// reused credential, ok=false (no error) when the caller must mint, or a refusal. Lstat, not
+// Stat: the cache is this provider's own regular file, so a symlink here is refused — never
+// handed out as the role's token, and never written through by the mint. The file must be
+// owner-only, inside the reuse window, before any recorded expiry, non-empty, and (when
+// minRemaining is set) left with at least that much life.
+func reuseGitHubCache(ad Adapters, tokenPath, role, appName, owner, installID string, minRemaining time.Duration) (Credential, string, bool, error) {
+	_, fi, serr := ad.Custody.Lstat(tokenPath, false)
+	if serr != nil {
+		if ad.Custody.IsLinkRefusal(serr) {
+			return Credential{}, "", false, unverifiable(serr.Error(), nil)
+		}
+		if !os.IsNotExist(serr) {
+			return Credential{}, "", false, unverifiable("cannot stat token cache: "+tokenPath, serr)
+		}
+		return Credential{}, "", false, nil
+	}
+	if err := ad.Custody.OwnerOnly(tokenPath, fi); err != nil {
+		return Credential{}, "", false, unverifiable("token cache at "+tokenPath, err)
+	}
+	now := ad.Now()
+	age := now.Sub(fi.ModTime())
+	expires, recorded := cachedExpiry(tokenPath, fi.ModTime())
+	// A caller with long work ahead passes over a cache with less life left than it asked for.
+	if minRemaining > 0 && expires.Sub(now) < minRemaining {
+		age = ReuseWindow // treated as past the window: mint over it
+	}
+	if age >= ReuseWindow || (recorded && !now.Before(expires)) {
+		return Credential{}, "", false, nil
+	}
+	raw, rerr := os.ReadFile(tokenPath)
+	if rerr != nil {
+		return Credential{}, "", false, unverifiable("cannot read token cache: "+tokenPath, rerr)
+	}
+	tok := strings.TrimSpace(string(raw))
+	if tok == "" {
+		// An EMPTY cache is not a credential: the caller mints and replaces it.
+		return Credential{}, "", false, nil
+	}
+	// ADOPT this cache file for the probe if it is not adopted already. Writing a separate
+	// file does not touch the token's mtime, so adopting never extends its life — it only
+	// lets the NEXT call recognise it without resolving.
+	if owner != "" && !SidecarMatches(tokenPath, appName, owner) {
+		writeOwnerSidecar(tokenPath, appName, owner)
+	}
+	detail := fmt.Sprintf("reused cached %s token [app=%s install %s] (%dm old)", role, appName, installID, int(age.Minutes()))
+	return Credential{
+		Secret:    Secret{v: tok},
+		Path:      tokenPath,
+		ExpiresAt: expires,
+		Outcome:   OutcomeReused,
+		InstallID: installID,
+	}, detail, true, nil // no network call, no mint, nothing changed — no record
+}
+
+// GitHubMintLockPath is the per-cache serialisation file beside the token cache. It is a
+// separate file because the cache is replaced by rename, which would orphan a lock held on
+// the cache inode. Its name never matches the probe's <role>-token-<digits> shape.
+func GitHubMintLockPath(tokenPath string) string { return tokenPath + ".lock" }
+
+// DefaultGitHubMintLockWait bounds how long a mint waits for a peer's mint of the same cache
+// when the request names no wait: one exchange plus the cache writes, with margin.
+const DefaultGitHubMintLockWait = 60 * time.Second
+
+type githubMintLock struct {
+	f  *os.File
+	lk Locker
+}
+
+func (l *githubMintLock) release() {
+	if l == nil || l.f == nil {
+		return
+	}
+	_ = l.lk.Unlock(l.f)
+	_ = l.f.Close()
+}
+
+// acquireGitHubMintLock takes the per-cache mint lock, waiting up to wait for a peer to finish.
+// It FAILS CLOSED: a lock it cannot take is a refusal, never an unserialised mint.
+func acquireGitHubMintLock(lk Locker, wait time.Duration, role, tokenPath string) (*githubMintLock, *Error) {
+	if wait <= 0 {
+		wait = DefaultGitHubMintLockWait
+	}
+	lockPath := GitHubMintLockPath(tokenPath)
+	if err := ensureCacheDirectory(filepath.Dir(tokenPath)); err != nil {
+		return nil, unverifiable("prepare token directory for the mint lock at "+lockPath, err)
+	}
+	f, oerr := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if oerr != nil {
+		return nil, unverifiable(fmt.Sprintf("cannot open the %s mint lock at %s — refusing to mint unserialised",
+			role, lockPath), oerr)
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		lerr := lk.TryLock(f)
+		if lerr == nil {
+			return &githubMintLock{f: f, lk: lk}, nil
+		}
+		if !lk.IsBusy(lerr) {
+			_ = f.Close()
+			return nil, unverifiable(fmt.Sprintf("cannot acquire the %s mint lock at %s — refusing to mint unserialised",
+				role, lockPath), lerr)
+		}
+		if time.Now().After(deadline) {
+			_ = f.Close()
+			return nil, unverifiable(fmt.Sprintf(
+				"another %s mint has held the mint lock at %s for >%s — refusing to start a second, overlapping mint of %s. "+
+					"Re-run once the other mint finishes. (The lock is released by the OS when its holder exits, "+
+					"so a leftover lock file is never itself the cause — do not delete it.)",
+				role, lockPath, wait, tokenPath), nil)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 // signAppJWT reads and checks the App private key and signs the App JWT. The key is READ
@@ -631,37 +732,81 @@ func mintedExpiry(tokenPath, expiresAt string, now time.Time) time.Time {
 // directory, synced, renamed over the path. A symlink at path is replaced, not written
 // through. beforeRename, when non-nil, runs between the synced temp write and the rename.
 func WriteTokenCache(path, token string, beforeRename func()) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp in %s: %w", dir, err)
+	if err := ensureCacheDirectory(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("prepare token directory: %w", err)
 	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }()
+	return writeCredential(path, token, beforeRename)
+}
 
-	if _, err := tmp.Write([]byte(token)); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp: %w", err)
+func writeCredential(path, token string, beforeRename func()) (err error) {
+	dir := filepath.Dir(path)
+	tmpName := filepath.Join(dir, "."+filepath.Base(path)+"."+rand.Text()+".tmp")
+	st, err := writeNewPrivate(tmpName, token)
+	if err != nil {
+		return fmt.Errorf("prepare temporary file: %w", err)
 	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
+	defer func() {
+		if tmpName != "" {
+			err = errors.Join(err, os.Remove(tmpName))
+		}
+	}()
 	if beforeRename != nil {
 		beforeRename()
+	}
+	if err := verifyPrivatePath(tmpName, false, st); err != nil {
+		return err
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("rename temp over %s: %w", path, err)
 	}
+	tmpName = "" // The rename consumed the temporary name.
 	SyncDir(dir)
-	return nil
+	return verifyPrivatePath(path, false, st)
+}
+
+// Verify the new handle before writing the first byte, then retain its
+// identity for both the pre-publication and final path checks.
+func writeNewPrivate(path, content string) (os.FileInfo, error) {
+	f, err := createPrivate(path)
+	if err != nil {
+		return nil, err
+	}
+	err = verifyPrivateHandle(f, false)
+	if err == nil {
+		_, err = f.WriteString(content)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	st, statErr := f.Stat()
+	if err == nil {
+		err = statErr
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, errors.Join(err, os.Remove(path))
+	}
+	return st, nil
+}
+
+func verifyPrivatePath(path string, directory bool, want os.FileInfo) error {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if directory && !st.IsDir() || !directory && !st.Mode().IsRegular() || want != nil && !os.SameFile(st, want) {
+		return fmt.Errorf("unexpected file at %s", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
+		return errors.Join(fmt.Errorf("%s changed while opening", path), err, f.Close())
+	}
+	return errors.Join(verifyPrivateHandle(f, directory), f.Close())
 }
 
 // writePerms records the granted permission map next to the token cache, 0600, through the

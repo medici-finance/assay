@@ -112,15 +112,42 @@ func TestLandingUnreadableChangeListRefuses(t *testing.T) {
 	}
 }
 
-func TestLandingIncompleteWindowIsReportedNotCleared(t *testing.T) {
+// regression: #8549
+func TestLandingPartialReadRefuses(t *testing.T) {
 	f, errBuf := setupFake(t)
 	f.setFile("docs/streams/x/brief.md", "old\n")
 	scriptChanges(f, true)
+	if code := landOn(t, reuseBranch); code != deskkit.ExitUnverifiable {
+		t.Fatalf("exit = %d, want %d (stderr %q)", code, deskkit.ExitUnverifiable, errBuf.String())
+	}
+	if f.putCalls != 0 {
+		t.Fatalf("landed %d times with the branch's change list unfinished", f.putCalls)
+	}
+}
+
+// regression: #8549
+func TestLandingSeesOldMergedChange(t *testing.T) {
+	f, errBuf := setupFake(t)
+	f.setFile("docs/streams/x/brief.md", "old\n")
+	f.beyondWindow = []deskkit.ChangeRef{{Number: 12, State: "MERGED", HeadRef: reuseBranch}}
+	if code := landOn(t, reuseBranch); code != deskkit.ExitRefused {
+		t.Fatalf("a merged change older than the recent window was not seen: exit = %d (stderr %q)", code, errBuf.String())
+	}
+	if f.putCalls != 0 || len(f.writes) != 0 {
+		t.Fatalf("a refused landing wrote: puts=%d writes=%d", f.putCalls, len(f.writes))
+	}
+}
+
+// regression: #8549
+func TestLandingOldHistoryDecides(t *testing.T) {
+	f, errBuf := setupFake(t)
+	f.setFile("docs/streams/x/brief.md", "old\n")
+	f.beyondWindow = []deskkit.ChangeRef{{Number: 12, State: "MERGED", HeadRef: "feat/other"}}
 	if code := landOn(t, reuseBranch); code != deskkit.ExitOK {
 		t.Fatalf("exit = %d (stderr %q)", code, errBuf.String())
 	}
-	if !strings.Contains(errBuf.String(), "could-not-check") {
-		t.Fatalf("a cut-off change list was not reported as could-not-check: %q", errBuf.String())
+	if strings.Contains(errBuf.String(), "could-not-check") {
+		t.Fatalf("a repository longer than the window left the branch check undecided: %q", errBuf.String())
 	}
 }
 

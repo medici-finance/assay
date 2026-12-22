@@ -11,11 +11,12 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "Adds a third-party dependency to the image that runs every admitted witness, which widens the supply chain of the hermetic verification control. D6 requires the risk-summary issue and the admission record before install; the human confirms that record."
 decision-trigger: creation
 decision-issue: 8271
+ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427431622"
 design: DR-verifyrun-pg-lane
 issues: []
 outcome: none
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-12-03 by the-desk (assay:author-brief)
 sources:
   - docs/streams/verifyrun-services/README.md (stream spec)
@@ -116,8 +117,8 @@ Until that issue exists and is confirmed, this brief is held and no image change
 | 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerProbeStartsPostgres$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerProbeStartsPostgres ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. With fake `unshare`, `initdb`, `postgres` and `pg_ctl` on PATH recording their calls, `witness.sh probe` starts the server only inside `netns_run`, under a nested user namespace with a non-zero uid, listens on `127.0.0.1` only, stops it with `-m immediate`, removes the data directory and fails the probe when a fake server survives or `initdb` fails; mutation: skip the survivor check, and the named test must fail |
 | 4 | check:ci +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerProbeRequiresPassword$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerProbeRequiresPassword ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. With fake `initdb` and `postgres` on PATH recording their calls, `witness.sh probe` creates the cluster with a password client-authentication method for both the Unix socket and loopback, and fails the probe when the cluster's `pg_hba.conf` holds any entry that admits a connection without a password. The connection-level check (a wrong or missing password is refused) is brief 03's row 9, because this image carries no client tools; mutation: drop the method so `initdb`'s default applies, and the named test must fail |
 | 5 | check:ci +mutation | `(out=$(mktemp) && trap 'rm -f "$out"' 0 && python3 -B -m unittest tools.release.images_test -v > "$out" 2>&1 && grep -q -- '^test_verify_runner_checks_postgres .* ok$' "$out")` | exit 0; fail-first: the case is absent at the base, so the grep fails there. The release probe script embeds `initdb --version` and `postgres --version` checks that require the pinned major version; mutation: drop the `postgres` check from `check.py`, and the case must fail |
-| 6 | check:ci | `statusgen --consumers --brief verifyrun-services/01 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
-| 7 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
+| 6 | check:ci | `grep -nE '^[[:space:]]+postgresql-15=[^[:space:]]+' images/verify-runner/Dockerfile && statusgen --root . --consumers --brief verifyrun-services/01 --delivery cd2b55f8b795d6ee3a79dbde6c1cf3595ab50e4b --base 260ed9e3a35337b9155066a1382c6c8c9c314306` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 7 | check | `(grep -Fx 'ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427431622"' docs/streams/verifyrun-services/brief-01-postgresql-server-binaries-in-the-verify-runner-image.md && m=cd2b55f8b795d6ee3a79dbde6c1cf3595ab50e4b && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E '^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$' "$d/log" && grep -F 'diff-lint: notice-ratchet: 0 new actionable notice(s)' "$d/log")` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
 
 Pre-mortem (threat model):
 - An unpinned or floating package enters the witness image. Row 1 catches it.

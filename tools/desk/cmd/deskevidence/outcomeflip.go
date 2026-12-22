@@ -19,6 +19,10 @@ type outcomeFlipPlan struct {
 	Updated []byte
 }
 
+// verifyOutcomeFlipPlanFn plans the paired landing: the verified outcome record
+// and the flip to verified land together, judged by `statusgen verifyflip
+// --plan-outcome` on the candidate record. It is the one sanctioned order
+// (docs/witness-readers.md, "Flip and outcome record ordering"; statusgen/49).
 var verifyOutcomeFlipPlanFn = statusgenOutcomeFlipPlan
 
 func statusgenOutcomeFlipPlan(root, brief, source, runner, binding string, record []byte, options childOptions) (outcomeFlipPlan, error) {

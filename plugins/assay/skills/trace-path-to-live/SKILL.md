@@ -15,7 +15,7 @@ can be done now to move it forward. The answer is a page with:
 
 - the six-line monthly progress chart first, under any stall statement;
 - banked evidence; burn beside scope growth;
-- separate seven-day and four-week movement boards, with evidence-backed focus;
+- compact seven-day and four-week numeric movement tables, with evidence-backed focus;
 - outcome context in details;
 - the prerequisite graph, showing only work that is not fully done;
 - the critical path;
@@ -64,7 +64,9 @@ transitive `depends:` closure, with live status, comes from the root that owns t
 
 ## 4. Stitch the graph across roots
 
-- **Verdicts and holds.** Run `statusgen --root <dir> --eligibility --json` in **every** root. It
+- **Verdicts and holds.** Run `statusgen --root <dir> --eligibility --json` in **every** root.
+  For declared handoffs use `--eligibility --consumer-receipts --forge --json` with the
+  authorized desk role. Preserve offline unknowns when that read is unavailable. The output
   gives each brief a verdict (`eligible` / `held` / `eligible-with-notice`) and its typed edges.
   `holds` cover `depends:` and `gates:`, with cross-repo `gates:` resolved through
   `docs/streams/graph-repos.yaml`. An unsatisfied `feathers:` edge is never a hold: it comes
@@ -136,6 +138,8 @@ Read [Report presentation](references/report.md) and
 stall statement, six-line chart, banked evidence, burn and growth, movement and outcome
 views, comparisons, blockers, obstacles, graph and coverage; hide only `done` nodes
 and retain `verified` work awaiting final approval.
+Default to the compact comparison layout: keep related periods aligned in numeric tables,
+with restrained row shading and inspectable evidence, rather than a chart card per metric.
 Write the self-contained report outside repositories and never commit it.
 
 ## Boundaries

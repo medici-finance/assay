@@ -30,7 +30,7 @@ files: `spec/review-assessment-v1.md` (planned), `schemas/review-assessment-v1.j
 facts:
 - At the pinned main there are four review lanes, existing advisory design-fit and architectural fitness tests; no calibrated performance/architecture routing policy exists.
 - Review finding identity, scope and rounds retain their existing owner; required acceptance evidence and budget accounting do not depend on optional telemetry.
-- This brief implements only its Task; the profile spec remains a draft and actual model/data use requires a permitted scoped budget.
+- This brief implements only its Task; the profile spec is the plan of record, and actual model/data use requires a permitted scoped budget.
 
 layering: pure assessment contracts/evaluation in tools/desk/internal/reviewprofile; deskkit and existing commands adapt inputs/effects. No controller, credential store, general service or parallel finding ledger. Task and Verify exercise that boundary.
 
@@ -83,6 +83,46 @@ All Task cases are demonstrated through the Verify tests and a reproducible loca
 ## Evidence
 
 Independent verifier appends evidence after implementation; none is claimed by authoring.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestAssessmentContract$' ./internal/reviewprofile > "$o" && grep -F -- '--- PASS: TestAssessmentContract ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b7d0e8e2bcba | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit` | fail exit=1 sandbox=container-netns | sha256:5516099a30f5 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `statusgen --root . --consumers --brief review-profiles/01` | pass exit=0 sandbox=container-netns | sha256:c1bf75dce9f5 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:9ef74242b4736fe75fe315aea6cc8ab7afe78b51a5fd0b4d31b5b65188aedc25
+Container-Image: sha256:76763eba817411284ea7a54d2b773d67753743150ef38a212cc4e6fd1347e88c
+Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
+Verification-Attestation: medici-finance/assay#9092 run=663e4cb632d123df1d7d6c2a3237dfd50d4846fe70d0fd1652e9618b9feba7b6 source=265acf69f9833ab5f4b928da149cbdfbf8a604f3 brief=docs/streams/review-profiles/brief-01-freeze-assessment-contracts-and-the-offline-replay-kit.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=663e4cb632d123df1d7d6c2a3237dfd50d4846fe70d0fd1652e9618b9feba7b6 source=265acf69f9833ab5f4b928da149cbdfbf8a604f3 tree=sha256:9ef74242b4736fe75fe315aea6cc8ab7afe78b51a5fd0b4d31b5b65188aedc25 witness=sha256:69cf16a62cfbcb2429c8194da8af1fdaa405d121d0b1f676c6f3a27b98f306e5 opened=2026-12-16T04:48:18Z closed=2026-12-16T05:02:20Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Envelope: merged main 265acf69f9833ab5f4b928da149cbdfbf8a604f3, detached admitted home, clean before and after. Host: darwin arm64 with OrbStack, installed statusgen and desk-tools v1.0.102, KUBECONFIG=/dev/null, the declared verifier Git environment. Admission (deskdispatch --check-verifier) exit 0 before the first row and again after the Evidence edit. All three rows are check:ci and this host has no unshare sandbox, so they ran in one rule-45 admission bracket: host open with a fresh module cache for the listed Go roots, a roster copy and an admitted git-history directory; then docker run --network none --read-only --cap-drop ALL with no-new-privileges and the default seccomp, the home mounted read-only, a writable GOCACHE outside the home, GOPROXY=off and GOTOOLCHAIN=local, image ghcr.io/medici-finance/verify-runner:v1.0.102@sha256:76763eba8174 (the digest in tools/verify-runner/image.lock at the source); then host close. bracket-digest: verdict=match, span-lines=tree-digest:1,container-image:1,attestation:1. No cluster and no network was reached.
+
+Row 1 passed: TestAssessmentContract ran its offline kit replay against the independent expected results (positive, negative and transition classes), the assessment refusal table (wrong subject revisions, contract source off the contract revision, observation without evidence, unknown usage written as zero, unsupported profile and schema versions), the replay binding refusals (missing or wrong candidate, wrong contract revision, wrong source scope, wrong profile version, unsupported packet and kit schemas), the packet-withholding check, the unknown-usage round trip and the schema-to-reader match. Row 3 passed: the consumers check exited 0 on the delivered routing claims. With no --base or --delivery given, the tool took its delivery from history (merge 8aab45ce2471, pinned to first parent bc9152af379f). It judged all five declared consumer routes against that fixed snapshot, so the lint notice about the default base did not apply to this run (S3). The tool itself states that it judges only consumer routing; row 1 covers the contract implementation.
+
+Row 2 is could-not-run in an admissible lane. In the bracket it exited 1. internal/arch passed, and in internal/deskkit every test passed except TestSharedReadLowerScope, which stopped at its fixture setup: it could not resolve which forge serves the synthetic repository, because no roster ASSAY_REPO_FORGES entry names it and the checkout has no origin remote. The admitted git-history directory is built without remotes by design, so this lane cannot give that test the origin remote it reads. Neither this test nor its subject changed in this brief's delivery. On the host, where the home's origin remote names github.com, the same test passes. The host has no unshare sandbox, so a host run of a check:ci row earns no acceptance credit. Row 2 needs a container lane that supplies the forge mapping, or a test that does not read the ambient origin remote.
+
+Supplemental diagnostics, no acceptance credit:
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| S1 | row 2 command run again in the same pinned image, mounts and network-off flags, with an explicit -timeout 15m, output kept outside the home | locate the failing test | exit 1; internal/arch ok; internal/deskkit FAIL with only TestSharedReadLowerScope failing, at sharedread_test.go line 94 (no forge for the synthetic repository: no ASSAY_REPO_FORGES entry and no origin remote) | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
+| S2 | go test -count=1 -timeout 5m -v -run '^TestSharedReadLowerScope$' ./internal/deskkit, on the host in tools/desk, GOPROXY=off, with the fresh module cache | isolate the environment dependency | exit 0; --- PASS: TestSharedReadLowerScope | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
+| S3 | row 3 command run again on the host in the declared verifier Git environment, output kept outside the home | read the routing result behind the witness hash | exit 0; delivery derived from history, base bc9152af379f..8aab45ce2471 (immutable delivered snapshot); CORROBORATED for spec/review-assessment-v1.md, schemas/review-assessment-v1.json, contract.go, contract_test.go and testdata/ (10 paths); summary: 5 corroborated, 0 disproved, 0 unchecked | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
+
+Risk-bearing values (gate model; the risk frontmatter is present with every key no, irreversible no). Enumerated over the delivered contract.go, replay.go and the schema:
+
+- RISK-VALUE: DERIVED — hexRevision = ^[0-9a-f]{40}([0-9a-f]{24})?$ @ tools/desk/internal/reviewprofile/contract.go:292 — a full git object name is 40 hex (SHA-1) or 64 hex (SHA-256, 40+24). The spec subject row and the schema revision pattern carry the same bound.
+- RISK-VALUE: DERIVED — digestForm = ^sha256:[0-9a-f]{64}$ @ tools/desk/internal/reviewprofile/contract.go:294 — SHA-256 output is 32 bytes, so 64 lowercase hex. The schema manifestDigest pattern matches it.
+- RISK-VALUE: DERIVED — localID = ^[a-z0-9][a-z0-9._-]{0,63}$ @ tools/desk/internal/reviewprofile/contract.go:293 — 1 + 63 = 64 characters, matching the spec's "at most 64 characters" and the schema localId pattern. The bound is reversible by a version edit.
+- RISK-VALUE: DERIVED — b.Samples < 1 refused @ tools/desk/internal/reviewprofile/contract.go:417 — a benchmark with zero samples measures nothing. The spec reads samples ≥ 1 and the schema has minimum 1.
+- RISK-VALUE: DERIVED — *m.Value < 0 refused @ tools/desk/internal/reviewprofile/contract.go:838 — a resource count cannot be negative. The spec requires a non-negative integer and the schema has minimum 0. Unknown stays a separate state and is never zero.
+- RISK-VALUE: DERIVED — AuthorityAdvisory = "advisory" @ tools/desk/internal/reviewprofile/contract.go:47 — the spec makes every v1 assessment advisory. Any other value is refused, so an assessment can never act as a blocking verdict.
+
+Attempts: attempt 1, the bracket over rows 1 to 3, from 2026-12-16T04:48:18Z to 2026-12-16T05:02:20Z. Credit could not be checked before landing because the witness file sits outside a work tree. Probes S1 to S3 ran after the bracket closed. They are diagnostics and earn no credit.
+
+**VERIFY: BLOCKED** — rows 1 and 3 pass; row 2 is could-not-run in an admissible lane. TestSharedReadLowerScope needs an origin remote or a roster forge mapping, and the admitted container git history carries neither. The host run of that test passes, which gives no credit.
 
 ## Review
 

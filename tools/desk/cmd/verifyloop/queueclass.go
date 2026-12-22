@@ -3,7 +3,9 @@ package main
 import (
 	"strings"
 
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/statusgen/verifyqueue"
 
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
@@ -127,10 +129,10 @@ func evidenceOnlyDispatchable(it loopengine.Item) bool {
 	if payloadValue(it, "evidence_empty") != "yes" {
 		return false
 	}
-	if ir := payloadValue(it, "in_repair"); !notInRepairValues[strings.ToLower(ir)] {
+	if verifyqueue.InRepair(payloadValue(it, "in_repair")) {
 		return false
 	}
-	if lane := strings.ToLower(payloadValue(it, "verify_lane")); onlineLaneValues[lane] {
+	if verifyqueue.OnlineLane(payloadValue(it, "verify_lane")) {
 		return false
 	}
 	return true
@@ -148,11 +150,11 @@ func (d disposition) whyItWaits() string {
 	case dispInRepair:
 		return "an in-flight table-repair pipeline already owns this Verify table — leave it to the repair"
 	case dispCouldNotCheck:
-		return "the brief file could not be resolved/read — gate and risk answers are UNKNOWN, so it is never dispatchable; fix the board row or the file"
+		return "the brief file could not be resolved/read, or its Evidence carries a FAIL/BLOCKED whose blocker class no verify-outcome record names — the answer is UNKNOWN, so it is never dispatchable; fix the row or file, or record the outcome"
 	case dispStuckFlip:
 		return "a verified outcome is in the sidecar and Evidence is filled, but the status flip has not landed — file/point at the stuck flip, never re-run"
 	case dispWaitReceipt:
-		return "a failed/blocked verification whose wake condition is unchanged — re-verifying now reproduces the same non-verdict; the line names the blocker, the next actor, and what will wake it"
+		return "a failed/blocked verification (a wake receipt or the Evidence verdict) whose wake condition is unchanged — re-verifying now reproduces the same non-verdict; the line names the blocker, the next actor, and what will wake it"
 	case dispBaseHeld:
 		return "the canonical verification queue classes it as something other than judge-dispatch work (runner, continuation, human action, paused or parked) — the line names the class, owner and next act"
 	case dispAwaitingMerge:
@@ -162,24 +164,8 @@ func (d disposition) whyItWaits() string {
 	}
 }
 
-// onlineLaneValues is the set of `verify-lane:` values that mean "not this repo's offline tree".
-// A value outside this set (or empty) is not an online lane and does not bucket the brief.
-var onlineLaneValues = map[string]bool{
-	"online":       true,
-	"live":         true,
-	"live-session": true,
-	"cluster":      true,
-	"session":      true,
-}
-
-// notInRepairValues are the falsey `in-repair:` values that DO NOT bucket a brief, so an author
-// can carry the field explicitly set to "no" without stranding the brief out of the queue.
-var notInRepairValues = map[string]bool{
-	"no":    true,
-	"false": true,
-	"none":  true,
-	"":      true,
-}
+// The `verify-lane:` and `in-repair:` value sets live in verifyqueue (OnlineLane, InRepair),
+// shared with statusgen's board so the two exclusion lists cannot drift.
 
 // classifyItem places one queue item in exactly one disposition. It takes the tier the loop's
 // TierPolicy already computed (so the human gate is the engine's own routing, reused, not a
@@ -204,8 +190,11 @@ var notInRepairValues = map[string]bool{
 //  3. stuck-flip — the sidecar already records a verified outcome and the Evidence is filled;
 //     only the flip is missing, and a re-run cannot land it.
 //  4. in-repair — a pipeline owns the table; do not race it.
-//  5. online lane — no offline verdict is possible.
-//  6. otherwise DISPATCH.
+//  5. Evidence verdict (evidenceHeld) — with no wake receipt deciding, a live FAIL or BLOCKED
+//     is held (WAIT, or could-not-check when no outcome is recorded) and an online-only
+//     could-not-check residual awaits its online lane.
+//  6. online lane — no offline verdict is possible.
+//  7. otherwise DISPATCH.
 func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string) {
 	if cnc := payloadValue(it, "could_not_check"); cnc != "" {
 		return dispCouldNotCheck, cnc
@@ -237,13 +226,56 @@ func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string
 	case "could-not-check":
 		return dispCouldNotCheck, payloadValue(it, "wake_reason")
 	}
-	if ir := payloadValue(it, "in_repair"); !notInRepairValues[strings.ToLower(ir)] {
+	if ir := payloadValue(it, "in_repair"); verifyqueue.InRepair(ir) {
 		return dispInRepair, ir
 	}
-	if lane := strings.ToLower(payloadValue(it, "verify_lane")); onlineLaneValues[lane] {
+	if d, reason, held := evidenceHeld(it); held {
+		return d, reason
+	}
+	if lane := strings.ToLower(payloadValue(it, "verify_lane")); verifyqueue.OnlineLane(lane) {
 		return dispAwaitingOnlineLane, lane
 	}
 	return dispDispatch, ""
+}
+
+// evidenceHeld reads the brief's held state from its Evidence verdict — the single source of
+// truth (docs/verifyloop-evidence-verdict.md) — when no complete wake receipt has already decided
+// it. A complete receipt owns the WAKE decision: its hold table is the record of what will move
+// the blocker, and a fired receipt dispatches. An absent or incomplete receipt carries no wake
+// condition, so its one classification pass is spent only when the Evidence holds nothing:
+//
+//   - online-only residual (no live PASS/FAIL; every could-not-check row an online-lane row) →
+//     awaiting-online-lane: an offline re-run cannot settle those rows.
+//   - live FAIL or BLOCKED with no verify-outcome record → could-not-check: the blocker class
+//     is unrecorded (the board's reading of the same Evidence).
+//   - live FAIL or BLOCKED with a recorded outcome but no wake receipt → WAIT: a re-run
+//     reproduces the same non-verdict; an explicit recheck receipt wakes it.
+//
+// A PASS, an empty Evidence and an Evidence with no live verdict fall through unchanged.
+func evidenceHeld(it loopengine.Item) (disposition, string, bool) {
+	if ws, wr := payloadValue(it, "wake_state"), payloadValue(it, "wake_reason"); ws != "" || (wr != "" && wr != wakeClassificationPass) {
+		return 0, "", false
+	}
+	verdict := payloadValue(it, "evidence_verdict")
+	if rows := payloadValue(it, "online_residual"); rows != "" {
+		return dispAwaitingOnlineLane, "online-only residual: " + rows, true
+	}
+	var word string
+	switch verdict {
+	case string(briefdoc.VerdictFail):
+		word = "FAIL"
+	case string(briefdoc.VerdictBlocked):
+		word = "BLOCKED"
+	default:
+		return 0, "", false
+	}
+	outcome := payloadValue(it, "sidecar_outcome")
+	if outcome == "" {
+		return dispCouldNotCheck, "Evidence's last verdict is " + word +
+			" but no verify-outcome record names this brief — the blocker class is unrecorded; record it, never re-run to rediscover it", true
+	}
+	return dispWaitReceipt, "Evidence's last verdict is " + word + " (recorded " + outcome + " " + payloadValue(it, "sidecar_ts") +
+		") with no wake receipt — held; an explicit recheck receipt wakes it", true
 }
 
 // stuckFlip reports whether the item is the stuck-flip shape — latest sidecar outcome

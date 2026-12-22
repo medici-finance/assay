@@ -77,6 +77,12 @@ import (
 // It is NEVER looked up in the human-login map.
 const decisionPlaceholderName = "<name>"
 
+// isDecisionPlaceholder reports whether a decided-by value is exactly the documented
+// placeholder `human:<name>` (surrounding whitespace ignored). Nothing else matches.
+func isDecisionPlaceholder(decidedBy string) bool {
+	return strings.TrimSpace(decidedBy) == "human:"+decisionPlaceholderName
+}
+
 // rulingURLGrammar names the documented ruling-link forms, quoted in messages:
 // a GitHub issue comment, or a GitLab issue note on the configured GitLab host
 // (rulinggitlab.go, #7252).

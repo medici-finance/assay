@@ -69,8 +69,8 @@ image.
   the binaries plus `git`, `gh`, and `ca-certificates` under a non-root user.
 - `.github/workflows/release.yml` owns image publication as part of the umbrella
   release. Its single approved release job uses the prepared Linux binaries,
-  builds/checks every image in the release set (the desk images, verify-runner
-  and deskd), pushes them, then publishes the tag and release
+  builds/checks every image in the release set (including the desks, codex-runtime,
+  verify-runner and deskd), pushes them, then publishes the tag and release
   assets with checksummed immutable image references. `dry_run` builds and checks
   without publishing. See [the release contract](release-images.md).
 
@@ -429,6 +429,9 @@ pinned by digest, each checked against the releasing build's own
 mounting is disabled, ingress is denied, and no Service or Ingress exposes a terminal. Storage class and deployment
 values belong in an adopter overlay. The package requires no Windows host,
 compose stack, CronJob, workflow controller or desktop multiplexer.
+
+A database for cells on a cluster is a separate, opt-in package:
+[PostgreSQL on Kubernetes](postgres.md#postgresql-on-kubernetes).
 
 This is the **compatibility** credential profile under
 [`containers/secrets.md`](../containers/secrets.md), whose /02 human acceptance

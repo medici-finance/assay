@@ -28,16 +28,6 @@ type gitFacts struct {
 	repo   string // owner/name parsed from origin
 }
 
-// prView is the slice of the change deskreply needs: enough to verify the PR is OPEN and
-// that the worktree's branch is the PR's head branch, plus the head oid the idempotency key
-// is built on and the URL a successful reply reports.
-type prView struct {
-	State       string
-	URL         string
-	HeadRefName string
-	HeadRefOid  string
-}
-
 // auditCtx accumulates the fields for the ONE audit line every invocation emits
 // ("audit every path"). finalize is deferred so exactly one line is written no matter
 // which branch returns.
@@ -102,7 +92,7 @@ func (a *auditCtx) finalize(err error) {
 
 // cmdReply implements the single verb `deskreply <owner/repo> <pr> --body-file F`.
 // Flow: parse args → read+scan body → verify worktree is my own PR's checkout
-// → verify the PR is OPEN and this checkout is its own (my branch is its head branch, or my
+// → verify the PR is OPEN, same-repository and this checkout is its own (my branch is its head branch, or my
 // HEAD is its head commit — deskkit.CheckOwnPR) → idempotency
 // → rate limit → PostComment through the resolved forge, as the worker App → audit.
 func cmdReply(args []string) (err error) {
@@ -152,7 +142,7 @@ func cmdReply(args []string) (err error) {
 	}
 	// --dry-run used to refuse outright without --workpad, so the plain reply path had no
 	// rehearsal at all. It is now widened: on the plain path it runs every check a real
-	// reply runs — including the forge reads (viewPR, the write-budget gate) — and stops
+	// reply runs — including the forge reads (GetPullRequest, the write-budget gate) — and stops
 	// immediately before PostComment, exactly as --workpad's own dry-run already stops
 	// before its write. It is NOT an offline check (unlike deskpr --check): it is a
 	// rehearsal of the real call, so a network hiccup a real reply would hit, this hits too.
@@ -260,14 +250,24 @@ func cmdReply(args []string) (err error) {
 		return gerr
 	}
 
-	// Verify the PR is OPEN and that this checkout is its own. Any API/parse failure is
-	// unverifiable (exit 6), never a silent assume-open.
-	view, verr := viewPR(fg, fr, pr)
+	// Establish the head repository before comparing branch names or commit IDs.
+	// Both can be identical across repositories.
+	view, verr := fg.GetPullRequest(fr, pr)
 	if verr != nil {
 		return deskkit.Unverifiable("cannot read PR state — refuse rather than guess", verr)
 	}
+	if view == nil || view.State == "" || view.HeadRef == "" {
+		return deskkit.Unverifiable(fmt.Sprintf("the forge reported PR #%d without a state or head branch", pr), nil)
+	}
 	if view.URL != "" {
 		ac.detail = view.URL
+	}
+	switch view.CrossRepo {
+	case deskkit.CrossRepoSame:
+	case deskkit.CrossRepoFork:
+		return deskkit.Refused(fmt.Sprintf("refused: PR #%d has a head in another repository", pr))
+	default:
+		return deskkit.Unverifiable(fmt.Sprintf("cannot confirm the head repository of PR #%d", pr), nil)
 	}
 	// The own-PR guard is the ONE shared deskkit.CheckOwnPR (#1901): the PR must be OPEN, and
 	// this checkout is its own when its branch IS the PR's head branch OR its HEAD commit IS
@@ -276,11 +276,11 @@ func cmdReply(args []string) (err error) {
 	// will not let it check out, reply from the head commit it pushed.
 	if _, oerr := deskkit.CheckOwnPR("deskreply",
 		deskkit.OwnPRLocal{Branch: facts.branch, Head: facts.head},
-		deskkit.OwnPRRemote{Number: pr, State: view.State, HeadRef: view.HeadRefName, HeadOid: view.HeadRefOid},
+		deskkit.OwnPRRemote{Number: pr, State: view.State, HeadRef: view.HeadRef, HeadOid: view.HeadSHA},
 	); oerr != nil {
 		return oerr
 	}
-	ac.head = view.HeadRefOid
+	ac.head = view.HeadSHA
 
 	// --workpad replaces everything below this point with the find-or-create upsert
 	// decision (workpad.go): it has its own write-budget check and its own post/edit call,
@@ -411,30 +411,6 @@ func preflight(dir string) (*gitFacts, error) {
 		return nil, deskkit.Refused("refused: origin " + repo + " is not in the desk-tools repo set")
 	}
 	return &gitFacts{dir: dir, branch: branch, head: headHash.String(), repo: repo}, nil
-}
-
-// viewPR reads the PR's state / head branch / head oid / url through the resolved forge
-// backend, as the worker App.
-//
-// A read that comes back MISSING either field it is consulted for is an error, not a value
-// to proceed on. Both are load-bearing: an empty state would fail the OPEN check as "not
-// open" and an empty head branch would fail the own-PR check — so both happen to fail closed
-// today, and neither is left depending on that. A field the forge did not state is
-// could-not-check, and the caller wraps this as exit 6.
-func viewPR(fg deskkit.Forge, fr deskkit.ForgeRepo, pr int) (*prView, error) {
-	ch, err := fg.GetPullRequest(fr, pr)
-	if err != nil {
-		return nil, err
-	}
-	if ch.State == "" || ch.HeadRef == "" {
-		return nil, fmt.Errorf("the forge reported PR #%d with no state and/or no head branch", pr)
-	}
-	return &prView{
-		State:       ch.State,
-		URL:         ch.URL,
-		HeadRefName: ch.HeadRef,
-		HeadRefOid:  ch.HeadSHA,
-	}, nil
 }
 
 // parseRepo extracts owner/name from a git remote URL in every shape git accepts, plus the
