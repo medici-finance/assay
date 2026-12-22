@@ -166,17 +166,17 @@ func TestContainerCmpRefusals(t *testing.T) {
 		{"no delivery", bare, func(_ *testing.T, f containerCmp) []string {
 			return withoutFlag(f.cmpArgs(), "--delivering-commit")
 		}},
-		{"no record", "", func(_ *testing.T, f containerCmp) []string {
+		{"no record", "must both be present", func(_ *testing.T, f containerCmp) []string {
 			return withoutFlag(f.cmpArgs(), "--acceptance-record")
 		}},
 		{"other record", "descriptor", func(t *testing.T, f containerCmp) []string {
 			putFile(t, f.record, f.descriptor+"\n\n")
 			return f.cmpArgs()
 		}},
-		{"other base", "", func(_ *testing.T, f containerCmp) []string {
+		{"other base", "exact first parent", func(_ *testing.T, f containerCmp) []string {
 			return swapFlag(f.cmpArgs(), "--base", f.amendment)
 		}},
-		{"other delivery", "", func(_ *testing.T, f containerCmp) []string {
+		{"other delivery", "exact first parent", func(_ *testing.T, f containerCmp) []string {
 			return swapFlag(f.cmpArgs(), "--delivering-commit", f.amendment)
 		}},
 		{"rows", "complete approved transition", func(_ *testing.T, f containerCmp) []string {
