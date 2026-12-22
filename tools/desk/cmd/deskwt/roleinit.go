@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -807,13 +808,50 @@ func setCommitIdentity(target, botName, botEmail string) error {
 	if _, err := runGit(target, "config", "extensions.worktreeConfig", "true"); err != nil {
 		return deskkit.Unverifiable("cannot enable worktree-scoped config at "+target, err)
 	}
-	if _, err := runGit(target, "config", "--worktree", "user.name", botName); err != nil {
-		return deskkit.Unverifiable("cannot set worktree user.name at "+target, err)
+	if err := dropIdentityOverrides(target); err != nil {
+		return err
 	}
-	if _, err := runGit(target, "config", "--worktree", "user.email", botEmail); err != nil {
-		return deskkit.Unverifiable("cannot set worktree user.email at "+target, err)
+	return setWorktreeIdent(target, "user", botName, botEmail)
+}
+
+// dropIdentityOverrides removes author.* and committer.* from the worktree's own config. `git
+// worktree add` run inside a linked worktree COPIES that tree's config.worktree, so a home cut
+// from a root wire-role stamped arrives with the root's role in keys that outrank user.*. They
+// are removed, not blanked: review retirement holds a home whose own config carries any
+// identity key beyond user.* (reviewhome.DataOnlyWorktreeKey).
+func dropIdentityOverrides(target string) error {
+	for _, key := range []string{"author.name", "author.email", "committer.name", "committer.email"} {
+		if _, err := runGit(target, "config", "--worktree", "--unset-all", key); err != nil {
+			var de *deskkit.DeskError
+			if !errors.As(err, &de) || de.ExitStatus != 5 { // 5: nothing to unset
+				return deskkit.Unverifiable("cannot remove the inherited worktree "+key+" at "+target, err)
+			}
+		}
 	}
 	return nil
+}
+
+// setWorktreeIdent writes <section>.name and <section>.email at worktree scope. It is the one
+// writer of a role identity's keys, whichever of user, author or committer they belong to.
+func setWorktreeIdent(target, section, botName, botEmail string) error {
+	for _, kv := range [][2]string{{section + ".name", botName}, {section + ".email", botEmail}} {
+		if _, err := runGit(target, "config", "--worktree", kv[0], kv[1]); err != nil {
+			return deskkit.Unverifiable("cannot set worktree "+kv[0]+" at "+target, err)
+		}
+	}
+	return nil
+}
+
+// setIdentityOverrides stamps author.* and committer.* at worktree scope with the same App
+// identity. git resolves the AUTHOR and COMMITTER ident from those keys ahead of user.*, and
+// worktree scope outranks global config, so an operator's global author.* or committer.*
+// cannot author commits in this worktree whichever HOME git runs under. wire-role is its only
+// caller: every other path leaves these keys absent (dropIdentityOverrides).
+func setIdentityOverrides(target, botName, botEmail string) error {
+	if err := setWorktreeIdent(target, "author", botName, botEmail); err != nil {
+		return err
+	}
+	return setWorktreeIdent(target, "committer", botName, botEmail)
 }
 
 // clearCommitIdentity SHADOWS the shared checkout's user.name/user.email with an EMPTY
@@ -829,16 +867,7 @@ func setCommitIdentity(target, botName, botEmail string) error {
 // first (`deskwt add --role`, `role-init`, or a per-commit `git -c user.*`). Scoped via
 // extensions.worktreeConfig so the shared checkout's config is never mutated.
 func clearCommitIdentity(target string) error {
-	if _, err := runGit(target, "config", "extensions.worktreeConfig", "true"); err != nil {
-		return deskkit.Unverifiable("cannot enable worktree-scoped config at "+target, err)
-	}
-	if _, err := runGit(target, "config", "--worktree", "user.name", ""); err != nil {
-		return deskkit.Unverifiable("cannot clear worktree user.name at "+target, err)
-	}
-	if _, err := runGit(target, "config", "--worktree", "user.email", ""); err != nil {
-		return deskkit.Unverifiable("cannot clear worktree user.email at "+target, err)
-	}
-	return nil
+	return setCommitIdentity(target, "", "")
 }
 
 // adoptRetiredRoleWorktree points p at the worktree this role and session already hold under a

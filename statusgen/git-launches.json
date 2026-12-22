@@ -634,7 +634,7 @@
       "owner": "statusgen/lintaudit.go — productionWorktree caller maintainer"
     },
     "s129": {
-      "operation": "exec.Command(\"git\", \"-C\", root, \"worktree\", \"remove\", \"--force\", \"--quiet\", dir)",
+      "operation": "exec.Command(\"git\", \"-C\", root, \"worktree\", \"remove\", \"--force\", dir)",
       "why": "Native worktree/archive lifecycle is retained, including linked administrative registration, attributes/export behavior, cleanup and caller materialization guards. Canonical linked-worktree reading does not implement the same provisioning/archive contract.",
       "owner": "statusgen/lintaudit.go — productionWorktree caller maintainer"
     },
@@ -1815,7 +1815,7 @@
     },
     {
       "key": "lintaudit.go::productionWorktree::direct#2",
-      "expression": "exec.Command(\"git\", \"-C\", root, \"worktree\", \"remove\", \"--force\", \"--quiet\", dir)",
+      "expression": "exec.Command(\"git\", \"-C\", root, \"worktree\", \"remove\", \"--force\", dir)",
       "disposition": "retained",
       "reason": "s129"
     },
