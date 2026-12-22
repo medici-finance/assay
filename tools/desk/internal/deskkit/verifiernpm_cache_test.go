@@ -360,6 +360,7 @@ func TestNpmSpecSources(t *testing.T) {
 		"dot null":        {`"overrides":{"dep":{".":null}}`, "not a string"},
 		"rule null":       {`"overrides":{"dep":null}`, "not a string"},
 		"selector name":   {`"overrides":{"../dep":"1.0.0"}`, "not a plain package name"},
+		"selector file":   {`"overrides":{"dep.TAR.GZ":"1.0.0"}`, "not a plain package name"},
 		"extensions":      {`"packageExtensions":{"dep@1":{"dependencies":{"inner":"1.0.0"}}}`, "packageExtensions"},
 		"extensions case": {`"PackageExtensions":{}`, "not \"packageExtensions\" exactly"},
 		"workspaces":      {`"workspaces":["dep"]`, "workspaces"},
@@ -369,6 +370,8 @@ func TestNpmSpecSources(t *testing.T) {
 	for _, key := range npmSpecMapKeys {
 		rows[key+" null"] = row{`"` + key + `":{"dep":null}`, "not a string"}
 		rows[key+" name"] = row{`"` + key + `":{"../dep":"1.0.0"}`, "not a plain package name"}
+		rows[key+" file name"] = row{`"` + key + `":{"dep.tgz":"1.0.0"}`, "not a plain package name"}
+		rows[key+" alias file"] = row{`"` + key + `":{"dep":"npm:real.tar@1.0.0"}`, npmSpecRefused}
 	}
 	rules := map[string]string{"empty": `{}`, "child": `{"inner":"1.0.0"}`, "blank": `{".":""}`, "dot": `{".":"1.0.0"}`, "string": `"1.0.0"`}
 	specs := map[string]string{"url": "https://example.invalid/p.tgz", "git": "git+https://example.invalid/o/r.git", "short": "o/r", "file": "file:../p", "local": "other.tgz", "alias": "npm:../p@1", "ref": "$dep"}
