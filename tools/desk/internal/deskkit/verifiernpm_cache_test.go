@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -339,6 +340,60 @@ func TestNpmLockSpecMaps(t *testing.T) {
 }
 
 // regression: #9193
+// The screen covers every part of the spec maps, names and overrides selectors
+// included, and refuses the members it does not read specs from. Each row runs
+// against the package.json, the lock's root entry and another lock entry.
+func TestNpmSpecSources(t *testing.T) {
+	good := `"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"`
+	places := map[string]func(member string) string{
+		"manifest": func(m string) string { return npmManifestProblem([]byte(`{"name":"fixture",` + m + `}`)) },
+		"root": func(m string) string {
+			return npmLockProblem([]byte(`{"lockfileVersion":3,"packages":{"":{"name":"fixture",` + m + `},"node_modules/dep":{` + good + `}}}`))
+		},
+		"entry": func(m string) string {
+			return npmLockProblem([]byte(`{"lockfileVersion":3,"packages":{"":{"name":"fixture"},"node_modules/dep":{` + good + `,` + m + `}}}`))
+		},
+	}
+	type row struct{ member, want string }
+	rows := map[string]row{
+		"dot object":      {`"overrides":{"dep":{".":{".":"1.0.0"}}}`, "not a string"},
+		"dot null":        {`"overrides":{"dep":{".":null}}`, "not a string"},
+		"rule null":       {`"overrides":{"dep":null}`, "not a string"},
+		"selector name":   {`"overrides":{"../dep":"1.0.0"}`, "not a plain package name"},
+		"extensions":      {`"packageExtensions":{"dep@1":{"dependencies":{"inner":"1.0.0"}}}`, "packageExtensions"},
+		"extensions case": {`"PackageExtensions":{}`, "not \"packageExtensions\" exactly"},
+		"workspaces":      {`"workspaces":["dep"]`, "workspaces"},
+		"selectors pass":  {`"overrides":{"dep@^1.0.0":"1.2.0","@s/n@1 || 2.x":{".":"2.0.0","dep":"$dep"},"@s/n":{"dep@latest":{}},"a@npm:@s/b@1":"3"}`, ""},
+		"absent pass":     {`"workspaces":null,"packageExtensions":null,"overrides":null,"dependencies":null`, ""},
+	}
+	for _, key := range npmSpecMapKeys {
+		rows[key+" null"] = row{`"` + key + `":{"dep":null}`, "not a string"}
+		rows[key+" name"] = row{`"` + key + `":{"../dep":"1.0.0"}`, "not a plain package name"}
+	}
+	rules := map[string]string{"empty": `{}`, "child": `{"inner":"1.0.0"}`, "blank": `{".":""}`, "dot": `{".":"1.0.0"}`, "string": `"1.0.0"`}
+	specs := map[string]string{"url": "https://example.invalid/p.tgz", "git": "git+https://example.invalid/o/r.git", "short": "o/r", "file": "file:../p", "local": "other.tgz", "alias": "npm:../p@1", "ref": "$dep"}
+	for sn, spec := range specs {
+		for _, name := range []string{"dep", "@s/dep"} {
+			sel := strconv.Quote(name + "@" + spec)
+			for rn, rule := range rules {
+				rows[strings.Join([]string{"sel", sn, name, rn}, " ")] = row{`"overrides":{` + sel + `:` + rule + `}`, npmSpecRefused}
+			}
+			rows[strings.Join([]string{"sel", sn, name, "nested"}, " ")] = row{`"overrides":{"top":{` + sel + `:{}}}`, npmSpecRefused}
+		}
+	}
+	for pn, screen := range places {
+		for name, c := range rows {
+			t.Run(pn+" "+name, func(t *testing.T) {
+				got := screen(c.member)
+				if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+					t.Fatalf("want refusal %q, got %q", c.want, got)
+				}
+			})
+		}
+	}
+}
+
+// regression: #9193
 // npm ci reads npm-shrinkwrap.json in place of package-lock.json when the
 // package directory holds one, so the step refuses a package that has one
 // (whatever its case) rather than screen a lock npm would not read. A refused
@@ -413,6 +468,7 @@ func TestNpmManifestSpecs(t *testing.T) {
 		"overrides nest":  {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep":{".":"1.0.0","inner":"file:../inner"}}`), npmSpecRefused},
 		"deps local":      {manifest(`"dependencies":{"dep":"other.tgz"}`), npmSpecRefused},
 		"overrides local": {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep":"other.tar.gz"}`), npmSpecRefused},
+		"overrides rule":  {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep@` + "file:../dep" + `":{}}`), npmSpecRefused},
 		"case deps":       {manifest(`"Dependencies":{"dep":"http://example.invalid/d.tgz"}`), "not \"dependencies\" exactly"},
 		"registry":        {manifest(`"dependencies":{"dep":"^1.0.0"},"devDependencies":{"t":"npm:@s/t@~2"},"overrides":{"dep":"$dep","t@2":{".":"2.1.0"}}`), ""},
 	}
