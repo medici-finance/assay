@@ -10,7 +10,9 @@ import (
 // GroupEmpty reports whether no process in group pgid is still running. A group
 // that holds only zombies is empty. A member state that cannot be read is not
 // proof: the group is then reported as not empty, with the signal-0 error when
-// there was one (EPERM for a member this user may not signal).
+// there was one (EPERM for a member this user may not signal). On Linux a /proc
+// mounted with hidepid is such a case for every group that signal 0 still finds,
+// because a running member could be hidden from it.
 func GroupEmpty(pgid int) (bool, error) {
 	err := syscall.Kill(-pgid, 0)
 	switch {

@@ -96,11 +96,11 @@ func changeTime(r *os.Root, name string) (time.Time, error) {
 }
 func filesystemName(dev uint64) string { return fmt.Sprintf("device:%d", dev) }
 
-// groupEmpty reports whether process group id has no process left. A group
-// this account may not signal (EPERM) still has a process in it: not empty.
-// A reused group id reads as not empty, which keeps a record live, never
-// sweeps one.
-// groupEmpty reads a group this user may not signal as running, not as a failure.
+// groupEmpty reports whether no process in group id is still running; a group
+// that holds only zombies is empty. A group with a running or unreadable member
+// that this account may not signal (EPERM) reads as not empty, not as a failure.
+// A reused group id reads as not empty, which keeps a record live, never sweeps
+// one.
 func groupEmpty(id int) (bool, error) {
 	empty, err := procstate.GroupEmpty(id)
 	if errors.Is(err, syscall.EPERM) {

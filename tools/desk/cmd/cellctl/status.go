@@ -82,8 +82,9 @@ func readPid(lockdir string) string {
 }
 
 // pidAlive is the oracle's `kill -0 <pid>`, the process exists and this user may signal it,
-// less one case: a zombie answers signal 0 but has exited, and a lock it held is stale. A
-// state that cannot be read reads alive.
+// less one case: a zombie answers signal 0 but has exited, and a lock it held is stale. Once
+// signal 0 is answered, a state that cannot be read reads alive; on Linux that covers a process
+// /proc does not show (hidepid, or /proc not mounted) and one whose first thread alone exited.
 //
 // It shells to `kill` rather than sending signal 0 in-process ON PURPOSE. Signal 0 in Go needs
 // the low-level system-call package, and this package uses NONE of it — brief
