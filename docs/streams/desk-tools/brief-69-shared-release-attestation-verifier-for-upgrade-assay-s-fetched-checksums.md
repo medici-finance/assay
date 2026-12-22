@@ -37,7 +37,7 @@ consumers:
   - "tools/desk/cmd/deskinstall/attest-mutations.json: fixed-here (this brief; moves beside the code it mutates, paths updated)"
   - "tools/desk/cmd/upgrade-assay/main.go: fixed-here (this brief; a fetched checksums.txt is verified and bound to the requested tag before it is parsed; new exit 11)"
   - "plugins/assay/skills/upgrade-assay/SKILL.md: fixed-here (this brief; the composition section and the refusal table name the check and exit 11)"
-  - ".cursor/skills/upgrade-assay/SKILL.md: fixed-here (this brief; generated copy, regenerated with tools/harnessgen)"
+  - ".cursor/skills/upgrade-assay/SKILL.md: fixed-here (this brief; generated copy, regenerated with deskinstall --harness cursor)"
   - "tools/release/bundles.py: fixed-here (this brief; the comment over BUNDLE_EXT names the constants' new file)"
   - "tools/desk/cmd/deskversion/main.go: out-of-scope (a read-only marker that writes no pin; its --fetch stays as it is, and a later brief may move it onto the same verifier)"
 ---

@@ -172,7 +172,8 @@ compositions:      <releases>/<vX.Y.Z>.yaml when authored; else DERIVED from the
                    refuses (11). v1.0.62 is the first release with one. For an
                    older release, the one pinned now included, save its
                    checksums.txt as <releases>/<vX.Y.Z>.checksums.txt first: a
-                   materialised file is read as your own act, unverified.
+                   materialised file is NOT verified. Never do that for a
+                   file that was fetched and failed the check.
 
   A per-artifact tag (e.g. statusgen/v0.13.0) is NOT a target: the verb moves the
   whole umbrella, never one artifact. Bare umbrella versions only.

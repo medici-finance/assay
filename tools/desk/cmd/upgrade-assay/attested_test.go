@@ -292,7 +292,7 @@ func TestFetchedChecksumsUnattestedRefuses(t *testing.T) {
 			if code != exitUnattested {
 				t.Fatalf("exit %d, want %d\n%s", code, exitUnattested, out)
 			}
-			for _, want := range []string{"v0.12.0 is the release pinned now", "releases/v0.12.0.checksums.txt", h.url("v0.12.0", deskkit.ChecksumsAsset)} {
+			for _, want := range []string{"v0.12.0 is the release pinned now", "releases/v0.12.0.checksums.txt", "is NOT verified", h.url("v0.12.0", deskkit.ChecksumsAsset)} {
 				if !strings.Contains(out, want) {
 					t.Errorf("message lacks %q:\n%s", want, out)
 				}
@@ -306,6 +306,59 @@ func TestFetchedChecksumsUnattestedRefuses(t *testing.T) {
 			}
 			if code, out := h.run(args...); code != exitOK || !strings.Contains(pins(t, root), "assay "+tag+"\n") {
 				t.Errorf("with the file materialised: exit %d, want 0 and a re-pin\n%s", code, out)
+			}
+		})
+	}
+}
+
+// The hand-save remedy skips the check, so it is offered only when the pinned release's
+// evidence could not be fetched, never when what was fetched failed the check.
+//
+// regression: #9460
+func TestFetchedChecksumsRemedy(t *testing.T) {
+	const pinned, target = "v0.12.0", "v0.14.0"
+	const bundleAsset = deskkit.ChecksumsAsset + releaseattest.BundleAssetExt
+	for _, c := range []struct {
+		name    string
+		setup   func(h *releaseHome)
+		offered bool
+	}{
+		{"no bundle", func(h *releaseHome) { delete(h.served, h.url(pinned, bundleAsset)) }, true},
+		{"record missing", func(h *releaseHome) {
+			h.publishAtMain(pinned, checksumsFor('1'), record(pinned))
+			delete(h.served, h.url(pinned, recordAsset))
+		}, true},
+		{"wrong bytes", func(h *releaseHome) {
+			h.served[h.url(pinned, deskkit.ChecksumsAsset)] = []byte(checksumsFor('4'))
+		}, false},
+		{"wrong signer", func(h *releaseHome) {
+			h.publish(pinned, checksumsFor('1'), attesttest.Options{SAN: attesttest.SAN("refs/tags/v0.13.0")})
+		}, false},
+		{"record names another version", func(h *releaseHome) {
+			h.publishAtMain(pinned, checksumsFor('1'), record("v0.13.0"))
+		}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := writeDerivedFixture(t)
+			if err := os.Remove(filepath.Join(root, "releases", pinned+".checksums.txt")); err != nil {
+				t.Fatal(err)
+			}
+			h := newReleaseHome(t)
+			h.publish(pinned, checksumsFor('1'), attesttest.Options{})
+			h.publish(target, checksumsFor('3'), attesttest.Options{})
+			c.setup(h)
+			code, out := h.run("--root", root, "--to", target, "--fetch")
+			if code != exitUnattested || !strings.Contains(out, pinned+" is the release pinned now") {
+				t.Fatalf("exit %d, want %d for the pinned release\n%s", code, exitUnattested, out)
+			}
+			if got := strings.Contains(out, "To go on from one, save its checksums.txt as "); got != c.offered {
+				t.Errorf("remedy offered = %v, want %v:\n%s", got, c.offered, out)
+			}
+			if got := strings.Contains(out, "Do not save this checksums.txt by hand"); got == c.offered {
+				t.Errorf("warning printed = %v, want %v:\n%s", got, !c.offered, out)
+			}
+			if !strings.Contains(out, "is NOT verified") {
+				t.Errorf("message does not say a hand-saved file is not verified:\n%s", out)
 			}
 		})
 	}

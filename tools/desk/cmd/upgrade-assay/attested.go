@@ -44,6 +44,9 @@ type unattestedError struct {
 	url   string // the checksums.txt that was refused
 	tag   string
 	check string // which check failed, and how
+	// unfetched: the bundle or the record could not be fetched. False means what was
+	// fetched failed a check, so a hand-saved copy of it would only skip that check.
+	unfetched bool
 }
 
 func (e *unattestedError) Error() string {
@@ -120,6 +123,9 @@ func (f attestedFetch) checksums(url, tag string) ([]byte, releaseattest.Signer,
 	refuse := func(format string, a ...any) ([]byte, releaseattest.Signer, tagBinding, error) {
 		return nil, releaseattest.Signer{}, tagBinding{}, &unattestedError{url: url, tag: tag, check: fmt.Sprintf(format, a...)}
 	}
+	unfetched := func(format string, a ...any) ([]byte, releaseattest.Signer, tagBinding, error) {
+		return nil, releaseattest.Signer{}, tagBinding{}, &unattestedError{url: url, tag: tag, check: fmt.Sprintf(format, a...), unfetched: true}
+	}
 	raw, err := f.fetch(url)
 	if err != nil {
 		return nil, releaseattest.Signer{}, tagBinding{}, err
@@ -128,7 +134,7 @@ func (f attestedFetch) checksums(url, tag string) ([]byte, releaseattest.Signer,
 	_, _ = fmt.Fprintf(f.announce, "fetching %s\n", bundleURL)
 	bundle, err := f.fetch(bundleURL)
 	if err != nil {
-		return refuse("its attestation bundle could not be fetched: %v", err)
+		return unfetched("its attestation bundle could not be fetched: %v", err)
 	}
 	signer, err := releaseattest.Verify(bundle, sha256Hex(raw), tag, f.root)
 	if err != nil {
@@ -150,7 +156,7 @@ func (f attestedFetch) checksums(url, tag string) ([]byte, releaseattest.Signer,
 	_, _ = fmt.Fprintf(f.announce, "fetching %s\n", recordURL)
 	record, err := f.fetch(recordURL)
 	if err != nil {
-		return refuse("tag binding: %s could not be fetched: %v", recordAsset, err)
+		return unfetched("tag binding: %s could not be fetched: %v", recordAsset, err)
 	}
 	if len(record) > maxRecordBytes {
 		return refuse("tag binding: %s exceeds %d bytes", recordAsset, maxRecordBytes)
@@ -202,7 +208,8 @@ func sha256Hex(b []byte) string {
 
 // refusedUnattested prints the exit-11 refusal and reports true when err carries an
 // unattestedError. pinned says the release was read as the one pinned now; a target that
-// is also the recorded umbrella counts as pinned.
+// is also the recorded umbrella counts as pinned. The hand-save remedy is offered only
+// for the pinned release, and only when its evidence could not be fetched.
 func refusedUnattested(stderr io.Writer, root, relDir string, pinned bool, err error) bool {
 	var u *unattestedError
 	if !errors.As(err, &u) {
@@ -217,8 +224,11 @@ func refusedUnattested(stderr io.Writer, root, relDir string, pinned bool, err e
 	}
 	_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — %s is %s, and its fetched checksums.txt is not accepted.\n"+
 		"  url: %s\n  failed check: %s\nNothing was written.\n", u.tag, role, u.url, u.check)
-	if pinned {
-		_, _ = fmt.Fprintf(stderr, "To go on, save that release's checksums.txt as %s and run again: a file you place there is read as your own act, without a fetch. Releases before v1.0.62 publish no attestation.\n",
+	switch {
+	case !u.unfetched:
+		_, _ = fmt.Fprintln(stderr, "Do not save this checksums.txt by hand to go on: what was fetched failed the check, and a hand-saved file is NOT verified.")
+	case pinned:
+		_, _ = fmt.Fprintf(stderr, "Releases before v1.0.62 publish no attestation. To go on from one, save its checksums.txt as %s and run again. A file you place there is NOT verified: upgrade-assay uses it as it is, so take it from a source you trust.\n",
 			filepath.Join(relDir, deskkit.ChecksumsFileName(u.tag)))
 	}
 	return true

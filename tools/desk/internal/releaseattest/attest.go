@@ -424,7 +424,7 @@ func verifyTlog(b bundleJSON, leafDER, sig, payload []byte, tr Root) (time.Time,
 // payload's sha256. Other entry kinds are refused.
 func checkLogBody(kind, version string, body, leafDER, sig, payload []byte) error {
 	if kind != "dsse" || version != "0.0.1" {
-		return fmt.Errorf("log entry kind %s/%s is not supported (want dsse/0.0.1)", kind, version)
+		return fmt.Errorf("log entry kind %q/%q is not supported (want dsse/0.0.1)", kind, version)
 	}
 	var rb rekorDSSEBody
 	if err := json.Unmarshal(body, &rb); err != nil {

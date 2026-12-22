@@ -10,14 +10,14 @@
     {
       "name": "404 on the bundle is a skip",
       "file": "cmd/upgrade-assay/attested.go",
-      "old": "\t\treturn refuse(\"its attestation bundle could not be fetched: %v\", err)\n",
-      "new": "\t\tif errors.Is(err, deskkit.ErrNotFound) {\n\t\t\treturn raw, releaseattest.Signer{}, tagBinding{}, nil\n\t\t}\n\t\treturn refuse(\"its attestation bundle could not be fetched: %v\", err)\n"
+      "old": "\t\treturn unfetched(\"its attestation bundle could not be fetched: %v\", err)\n",
+      "new": "\t\tif errors.Is(err, deskkit.ErrNotFound) {\n\t\t\treturn raw, releaseattest.Signer{}, tagBinding{}, nil\n\t\t}\n\t\treturn unfetched(\"its attestation bundle could not be fetched: %v\", err)\n"
     },
     {
       "name": "transport error on the bundle is a skip",
       "file": "cmd/upgrade-assay/attested.go",
-      "old": "\t\treturn refuse(\"its attestation bundle could not be fetched: %v\", err)\n",
-      "new": "\t\tif !errors.Is(err, deskkit.ErrNotFound) {\n\t\t\treturn raw, releaseattest.Signer{}, tagBinding{}, nil\n\t\t}\n\t\treturn refuse(\"its attestation bundle could not be fetched: %v\", err)\n"
+      "old": "\t\treturn unfetched(\"its attestation bundle could not be fetched: %v\", err)\n",
+      "new": "\t\tif !errors.Is(err, deskkit.ErrNotFound) {\n\t\t\treturn raw, releaseattest.Signer{}, tagBinding{}, nil\n\t\t}\n\t\treturn unfetched(\"its attestation bundle could not be fetched: %v\", err)\n"
     },
     {
       "name": "pinned release refusal falls through to could-not-determine",
@@ -64,7 +64,7 @@
     {
       "name": "record fetch error is a skip",
       "file": "cmd/upgrade-assay/attested.go",
-      "old": "\t\treturn refuse(\"tag binding: %s could not be fetched: %v\", recordAsset, err)",
+      "old": "\t\treturn unfetched(\"tag binding: %s could not be fetched: %v\", recordAsset, err)",
       "new": "\t\treturn raw, signer, binding, nil"
     },
     {
@@ -78,6 +78,12 @@
       "file": "cmd/upgrade-assay/attested.go",
       "old": "if digest != \"\" {",
       "new": "if false && digest != \"\" {"
+    },
+    {
+      "name": "hand-save remedy offered when a check failed",
+      "file": "cmd/upgrade-assay/attested.go",
+      "old": "\tcase !u.unfetched:",
+      "new": "\tcase false && !u.unfetched:"
     }
   ]
 }

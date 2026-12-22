@@ -135,7 +135,13 @@ func TestAttestRefusalCases(t *testing.T) {
 			Mutate: func(b *attesttest.Doc) {
 				entry(b)["kindVersion"] = map[string]any{"kind": "hashedrekord", "version": "0.0.1"}
 			},
-		}, want: "log entry kind hashedrekord/0.0.1 is not supported"},
+		}, want: `log entry kind "hashedrekord"/"0.0.1" is not supported`},
+		"unsupported entry kind is quoted": {o: attesttest.Options{
+			MutateBody: func(b map[string]any) { b["kind"], b["apiVersion"] = `other "kind"`, `0.0.1 "x"` },
+			Mutate: func(b *attesttest.Doc) {
+				entry(b)["kindVersion"] = map[string]any{"kind": `other "kind"`, "version": `0.0.1 "x"`}
+			},
+		}, want: `log entry kind "other \"kind\""/"0.0.1 \"x\"" is not supported`},
 
 		// Log body edited AFTER the SET was signed: the SET check catches it.
 		"log body edited after SET": {o: attesttest.Options{Mutate: func(b *attesttest.Doc) {

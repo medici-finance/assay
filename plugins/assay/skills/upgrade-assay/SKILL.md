@@ -60,8 +60,9 @@ A **fetched** `checksums.txt` is parsed only once it carries the release workflo
 own ref, or signed at `main` with a `release-images.json` that the verified file lists and that
 names the tag. Anything else is exit 11. No flag skips the check, and `--release-home` moves where
 the bytes come from, never who must have signed them. A **materialised** file is read as the
-adopter's own act and is not checked, so a release that cannot be bound under `--fetch` can still
-be used by materialising it. The check covers the release the repo is pinned at now as well as the
+adopter's own act and is **not verified**, so a release that publishes no attestation can still
+be used by materialising it. Never materialise a file that was fetched and failed the check: that
+only skips the check. The check covers the release the repo is pinned at now as well as the
 target. v1.0.62 is the first release with an attestation: a repo pinned at an older one
 materialises that release's `checksums.txt` before it runs with `--fetch`.
 
@@ -130,7 +131,7 @@ process result alone:
 | 7 | **not a bare umbrella version** | a `<component>/`-prefixed per-artifact tag, or a malformed version — "this verb moves the whole umbrella; name a bare umbrella version, e.g. `v0.13.0`" |
 | 8 | **no such published release** | a bare `vX.Y.Z` that names no published umbrella — no manifest, no materialised `checksums.txt`, and none at the release home (or no `--fetch`, in which case the refusal names the flag); the refusal names where it looked. Unsupported / could-not-resolve, **never a nearest-match guess** |
 | 9 | **artifacts unavailable** | the target resolves but its artifacts can no longer be fetched (a release pruned from the cache), or its `checksums.txt` lists no `<artifact>-linux-amd64` asset for a bare pin line the pin file carries — the refusal names the missing asset, and nothing is migrated or re-pinned |
-| 11 | **fetched checksums not attested** | under `--fetch`, a `checksums.txt` whose attestation bundle is missing, unreachable, oversized or does not verify, or that is not bound to the requested tag. The refusal names the URL, the release, whether it is the one pinned now or the target, and the failed check; nothing is written. For the release pinned now it gives the way through: save that release's `checksums.txt` as `releases/<tag>.checksums.txt` and run again |
+| 11 | **fetched checksums not attested** | under `--fetch`, a `checksums.txt` whose attestation bundle is missing, unreachable, oversized or does not verify, or that is not bound to the requested tag. The refusal names the URL, the release, whether it is the one pinned now or the target, and the failed check; nothing is written. When the evidence for the release pinned now could not be fetched, it gives the way through: save that release's `checksums.txt` as `releases/<tag>.checksums.txt` and run again; that file is **not verified**. When what was fetched failed the check, it warns against saving the file by hand |
 
 The `refus`-al wording never contains "assuming", "nearest", or "latest" on the undetermined and
 unknown-target paths — those words are how a guess sneaks in.
