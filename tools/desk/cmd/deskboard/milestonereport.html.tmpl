@@ -40,7 +40,7 @@ details{margin:8px 0}summary{cursor:pointer}li{overflow-wrap:anywhere}
 <dt>Coverage</dt><dd>{{$r.Coverage}}{{if $r.Unknowns}}; see <a href="#coverage">what was checked and what is unknown</a>{{end}}</dd>
 </dl>
 </header>
-{{- range .Notices}}<p class="warn">{{.}}</p>{{end}}
+{{- range .Disagreements}}<p class="warn">{{.}}</p>{{end}}
 
 <section>
 <h2>Progress over the last month</h2>

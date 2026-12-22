@@ -28,9 +28,9 @@ const countsNotice = "Counts are briefs. They do not measure effort or a share o
 type milestoneReportOut struct {
 	Header
 	Report *streamview.MilestoneReport `json:"report"`
-	// Notices are contradictions between readings of different age. Both
+	// Disagreements are contradictions between readings of different age. Both
 	// readings stay on the page; neither is corrected.
-	Notices []string `json:"notices,omitempty"`
+	Disagreements []string `json:"disagreements,omitempty"`
 	// WithheldEvidence lists the refs whose evidence names a repository outside
 	// the board's allow-list; the locator itself is never echoed.
 	WithheldEvidence []string `json:"withheldEvidence,omitempty"`
@@ -69,7 +69,7 @@ func cmdMilestoneReport(hdr Header, file string, data []byte) (*Report, error) {
 	}
 	out := milestoneReportOut{Header: hdr, Report: r}
 	out.withhold()
-	out.Notices = reportNotices(r)
+	out.Disagreements = reportDisagreements(r)
 	return &Report{
 		value:  out,
 		render: func(w io.Writer) { renderMilestoneReport(w, out) },
@@ -117,8 +117,8 @@ func (o *milestoneReportOut) withhold() {
 	}
 }
 
-// reportNotices compares the latest history reading with the current records.
-func reportNotices(r *streamview.MilestoneReport) []string {
+// reportDisagreements compares the latest history reading with the current records.
+func reportDisagreements(r *streamview.MilestoneReport) []string {
 	last := r.Points[len(r.Points)-1]
 	if r.Milestone == nil || last.Counts == nil || r.Milestone.Work.State != streamview.WorkKnown {
 		return nil
@@ -222,7 +222,7 @@ func renderMilestoneReport(w io.Writer, o milestoneReportOut) {
 	}
 	p("  work: %s | acceptance: %s | coverage: %s", reportWork(r), acceptanceLine(r), r.Coverage)
 	p("  %s", countsNotice)
-	for _, n := range o.Notices {
+	for _, n := range o.Disagreements {
 		p("  NOTICE: %s", n)
 	}
 	p("\nPROGRESS (three period ends, then seven days; * = some briefs unread)")

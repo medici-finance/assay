@@ -16,13 +16,12 @@ to work around. The same holds for a milestone that exists only as a proposal in
 
 ## 2. Read the canonical records
 
-Membership over time comes from first-parent history, so an extracted archive is not enough. In
-scratch, make a full clone of the root that owns the milestone, at its fetched default branch:
+Membership over time comes from first-parent history, so an extracted archive or a shallow
+checkout is not enough. Read a full, clean checkout of the root that owns the milestone, at its
+fetched default branch. Use a workspace you were given; this report creates none.
 
 ```bash
-git clone --no-hardlinks <checkout> <scratch>/<basename>
-git -C <scratch>/<basename> checkout --detach <default-branch sha>
-statusgen milestone-report --root <scratch>/<basename> \
+statusgen milestone-report --root <checkout> \
   --milestone <cell>:<repo>:<stream>:m-<NN>@<version> --tz <report timezone> > <scratch>/report.json
 ```
 

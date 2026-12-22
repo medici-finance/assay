@@ -573,13 +573,13 @@ func readMilestoneReport(root, want, tz string, asOf, now time.Time) (*streamvie
 	if err != nil {
 		return nil, err
 	}
-	head, err := gitHeadOutput(root)
-	if err != nil {
-		return nil, fmt.Errorf("no source revision: %w", err)
+	head := gitCurrentSHA(root)
+	if head == "" {
+		return nil, errors.New("no source revision: the root's HEAD could not be read")
 	}
 	in := milestoneReportInput{Ref: ref, Repo: reg.Aliases[owner.Repo].Repo, Observed: now, Stream: s, Streams: streams,
 		Graph: s.MilestoneGraph, Readiness: s.MilestoneReadiness, TZ: tz, AsOf: asOf, BriefPaths: map[string]string{}}
-	in.Source = streamview.SourceRef{Repo: in.Repo, Path: path.Join("docs", "streams", s.Name, "README.md"), Revision: strings.TrimSpace(string(head))}
+	in.Source = streamview.SourceRef{Repo: in.Repo, Path: path.Join("docs", "streams", s.Name, "README.md"), Revision: head}
 	if in.Graph != nil {
 		for key, row := range in.Graph.Rows {
 			if rel, err := filepath.Rel(root, briefPathFor(row.Stream, row.Num)); err == nil {
