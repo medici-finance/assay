@@ -83,6 +83,12 @@ func TestReg1145ShimCredential(t *testing.T) {
 	shellFloor(t, "tools/cellctl/tests/gen-shims-gh-token.test.sh")
 }
 
+// Exercise the shared desk image entrypoint offline, before any model call.
+// regression: #9498
+func TestDeskSubscriptionPreflight(t *testing.T) {
+	shellFloor(t, "containers/entrypoint-subscription.test.sh")
+}
+
 // TestDeskRunLauncherSuite runs the offline suite for containers/desk-run.sh, the
 // desktop launcher that mounts the bot App PEM read-only and passes the model
 // env-file to docker. The suite is the only regression signal for that mount, for the
