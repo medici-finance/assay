@@ -1781,10 +1781,10 @@ for sh in bash sh; do
     "$sh: a token read for the driver's login posts the ruling under that token" "stub log: $(cat "$PLOG")"
 done
 
-# ---------------------------------------------------------------- CMD10 -----
+# ---------------------------------------------------------------- CMD15 -----
 # #9628: a decision-gate issue takes a ruling only with its own Ruling-Subject line. The gate
 # itself judges the posted body in tools/desk/cmd/deskinbox (TestGateReplyCommandBinds).
-echo "CMD10 — on a decision-gate issue the reply and the command carry the issue's subject line"
+echo "CMD15 — on a decision-gate issue the reply and the command carry the issue's subject line"
 
 GATE_MARK='<!-- decision-gate: example:ex:sdlc:18 -->
 '
