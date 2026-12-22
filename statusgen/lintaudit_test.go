@@ -22,6 +22,7 @@ func TestRuleTagFor(t *testing.T) {
 	}
 }
 
+// regression: #9510
 func TestLintAuditTalliesPerRuleAndFlagsCold(t *testing.T) {
 	var runnerDirs []string
 	cfg := lintAuditConfig{
