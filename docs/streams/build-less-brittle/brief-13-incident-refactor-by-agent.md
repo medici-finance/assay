@@ -251,6 +251,9 @@ Implementer self-run. It is not verification: a non-implementer still runs the t
 - PR-C (complete run): #9130, closed unmerged. It repeats #8563, which was not blind.
 - PR-G (gap run): #8566, closed unmerged on 2026-12-22. Its oracle §3 still reads `unknown` for
   `TestCharKeyCaseFolded`: the driver's reply was not written back on that branch before the close.
+- Gap-run repair history: between `fe4878f6a9` (last pre-repair commit) and `b3abd42176`, the diff of
+  the oracle and its decision record changes no `Test` or `class #` row and no `divergence:` or
+  `recommendation:` line. PR-C had no repair pass.
 - ISSUE-G (gap decision): #8777. The driver's reply is `residue: default`:
   https://github.com/medici-finance/assay/issues/8777#issuecomment-7851563918
 - Rows 5 and 6 fail as written because their searches also match #8967, a decision about the
