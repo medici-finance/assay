@@ -89,7 +89,7 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 53 | [Require independent controls for the read-through coordinator](brief-53-require-independent-controls-for-the-read-through-coordinator.md) | 2 | L | done | 2026-12-19 assay-verifier-app[bot] @ c13fcf2f8172 (on-behalf-of human:ian) (forge-identity) | 2026-12-19 human:reviewer |
 | 54 | [Define check-spec-v1 and the checks lint verb](brief-54-define-check-spec-v1-and-the-checks-lint-verb.md) | 1 | M | todo | — | — |
 | 55 | [Convert legacy Verify rows to check-spec-v1 specs](brief-55-convert-legacy-verify-rows-to-check-spec-v1-specs.md) | 2 | M | todo | — | — |
-| 56 | [Prove what failed at the fail-first base](brief-56-prove-what-failed-at-the-fail-first-base.md) | 1 | M | todo | — | — |
+| 56 | [Prove what failed at the fail-first base](brief-56-prove-what-failed-at-the-fail-first-base.md) | 1 | M | in-progress | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
@@ -137,9 +137,8 @@ on `os.Args[1]` (`newbrief`, `context`, `verifyrun` and others), that no `checks
 and that no tracked file names `assay.dev/check`. There is no schema or validator to build on,
 and /55 counts a spec as convertible only when /54's validator accepts it, so 54 leads 55.
 Both are human-gated; /54 carries the decision on which brief owns the linter.
-statusgen/56 begins with a maintainer decision on what proves a failed assertion.
-Its recommended option would widen R-original-table-closure and give ordinary tables a
-planted-fault route, so that choice also sets an approval bar for every table that uses it. Its first acceptance case is desk-containers/26. It does not depend on the check
+The [statusgen/56 ruling](../decisions/DR-fail-first-proof.md) selects option 1b for both marked and unmarked tables.
+Each row using a controlled comparison requires its own prior approval. Its first acceptance case is desk-containers/26. It does not depend on the check
 schema in /54 and /55, and it reuses the fault comparison /53 delivered. It shares files with
 /37's I-2 slice. /37 decides which delivery is judged and owns the common evaluator; /56 decides
 what a base observation proves. Neither waits for the other, and the second to land merges the

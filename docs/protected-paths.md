@@ -894,6 +894,45 @@ final=<64 lowercase hex>
 Only a fresh, strong-tier, same-repository verifier admission opened after the third approval is eligible. Use the approved image, full offline Git history, module cache and retained base output. Run all twelve rows with fail-first against the true parent, then at the admitted source in the network-isolated container. Bind each pair to the descriptor, full source and run ID using SHA-256 over those three lines joined by LF without a terminal LF. Keep the step, exit, log name and output digest in each Base cell. Row 10 requires readable Git trees, confirmed absence at the parent with exit 42, both production declarations at head and a successful unchanged audit. Exit 2 proves nothing. Other rows require actual matching test or import violations. A missing package, missing log or generic tool error earns no credit. At this delivery the parent lacks the refresh package. Any obligation that cannot produce its own substantive failure remains held pending a separately approved change.
 
 The planner keeps the later record separate from a historical original. Adjudication keys the prospective definition as `adoption-v1:<record merge>`. Before any live adoption, check the deployed release and pins of the host, runner, audit, adjudication, closure, flip, reconciliation, lint, coverage and board readers against the same complete and forged examples. Require the same decision on each surface. An unsupported reader, missing forge authority, stale evidence or changed record holds credit. Keep the entire historical record. Review-desk owns readiness and verify-desk owns the independent run. Human acceptance remains separate.
+### Controlled comparisons for preservation and delivery ranges
+
+[Option 1b](streams/decisions/DR-fail-first-proof.md) applies to marked and
+unmarked tables. It leaves the read-through coordinator's stricter controls
+intact. **A reader that cannot recheck the whole comparison must hold the
+row.** No new comparison can earn credit through legacy witness cells alone.
+
+1. Establish the obligation before the run. Keep the original history and
+   every protected command, expectation and amendment. A change claim needs
+   an actual assertion mismatch at the delivery's first parent. A refusal,
+   unavailable tool or missing fixture proves no mismatch.
+2. Independently review and merge the fault list. Then obtain a separate,
+   unedited comment by a mapped human on the decision issue for each named
+   row. Bind the proof kind, exact fault or removed route, reviewed runner
+   digest and delivery. Reject approval by proxy and earlier runs.
+3. Pin the same external runner, fixtures, dependencies and isolation for both
+   versions. Exercise known-good and known-bad controls. Require two new
+   independent admissions on the same source, different verification issues
+   and different models, at least one strong. Each run must satisfy the
+   applicable comparison below and the other rows still need their ordinary
+   successful run.
+4. Preserve private primary output and its digest. Bind the repository, brief
+   version, row, command and expectation, policy, ruling, runner, source,
+   delivery, first parent, fault, input digests and observed assertion.
+   Recheck the review, approval and both runs at every credit decision.
+   Preserve closed history. Never reuse an old run as a controlled comparison.
+
+**Preservation.** Require the property on both real trees. In a disposable
+delivery copy, change only the approved input. The identical checker must
+reject it for the specified reason, then pass on a fresh clean copy. A
+compilation failure, unrelated error or undetected change supplies no proof.
+
+**Delivery range.** Preserve the actual first-parent ancestry refusal as
+unproven. Only that expected refusal is eligible. Require a successful
+check of the original nonempty range in complete history. In a separate
+fixture give the same evaluator the immutable diff and declarations.
+Remove the approved route, require that precise discrepancy, restore the
+route and require success. Keep the fixture separate from Git history.
+
 ### Independent controls for the read-through coordinator
 
 The [decision for statusgen/53](streams/decisions/DR-fn51-controls.md) adds one successor to the prospective route above. It applies only to the same repository, brief, parent, delivery and brief blob. It never amends v1. The [fault catalogue](proposals/forge-neutral-51-acceptance/independent-controls.md) fixes all seven source inputs and the permitted changes.
