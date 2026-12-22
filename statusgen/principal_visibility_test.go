@@ -221,8 +221,8 @@ func TestWitnessOriginRepoParsesRemoteForms(t *testing.T) {
 		"/some/local/path":                           "",
 		"":                                           "",
 	} {
-		if got := originOwnerRepo(in); got != want {
-			t.Errorf("originOwnerRepo(%q) = %q, want %q", in, got, want)
+		if got := originRepoOn(in, "github.com"); got != want {
+			t.Errorf("originRepoOn(%q) = %q, want %q", in, got, want)
 		}
 	}
 
@@ -265,6 +265,13 @@ func TestFullPushDestinationForms(t *testing.T) {
 			"https://github.com:22/" + repo:            "",
 			"ssh://" + user + "github.com:443/" + repo: "",
 			"./dir/" + user + "github.com:" + repo:     "",
+			"ssh://one%40two@github.com/" + repo:       "",
+			"ssh://one@two@github.com/" + repo:         "",
+			"ssh://github.com#one/" + repo:             "",
+			"ssh://github.com?one/" + repo:             "",
+			"http://github.com/" + repo:                "",
+			"https://github.com/group/" + repo:         "",
+			"https://github.com/" + repo + "?one":      "",
 			"/some/local/path":                         "",
 			"":                                         "",
 		})
@@ -280,6 +287,20 @@ func TestFullPushDestinationForms(t *testing.T) {
 			"https://github.com/" + repo + ".git":     "",
 		})
 	})
+}
+
+// TestRosterForgeHostUnknown: a roster that names a forge this build does not know has no host,
+// so no address matches it.
+func TestRosterForgeHostUnknown(t *testing.T) {
+	r := witnessVisibilityRoster()
+	r[scanEnvTrustedBotSlugs] = "reviewer=otherforge:assay-reviewer:300000004"
+	scanWithRoster(t, r)
+	if got := rosterForgeHost(); got != "" {
+		t.Fatalf("rosterForgeHost = %q, want none", got)
+	}
+	if got := forgeOriginRepo("https://github.com/example-org/one.git"); got != "" {
+		t.Fatalf("forgeOriginRepo = %q, want none", got)
+	}
 }
 
 // TestFullDestinationWitness compares the full destination for the witness row.

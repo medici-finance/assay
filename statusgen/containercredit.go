@@ -35,6 +35,7 @@ package main
 
 import (
 	"github.com/medici-finance/assay/deskcore/attestation"
+	"github.com/medici-finance/assay/gitcore"
 
 	"bytes"
 	"context"
@@ -211,13 +212,13 @@ func (cc *creditContext) recordSetup() creditVerdict {
 // attestation admission and reconciliation. It reads only local configuration;
 // it supplies repository identity, not record admission or execution credit.
 func attestationTrackingRepo(dir string) (string, error) {
-	origin, err := historyGit(dir, "remote", "get-url", "origin").Output()
-	if err != nil || remoteHost(string(origin)) != "github.com" {
-		return "", fmt.Errorf("the brief's repository needs a github.com origin to name the repository its record must be in")
+	if gitcore.OriginConfigInjected() {
+		return "", fmt.Errorf("injected Git configuration cannot supply the repository a record must be in")
 	}
-	repo := originOwnerRepo(strings.TrimSpace(string(origin)))
-	if repo == "" {
-		return "", fmt.Errorf("cannot read owner/name from the origin remote")
+	origin, err := historyGit(dir, "remote", "get-url", "origin").Output()
+	repo := originRepoOn(string(origin), "github.com")
+	if err != nil || repo == "" {
+		return "", fmt.Errorf("the brief's repository needs a github.com origin to name the repository its record must be in: %s", plainOriginHint("github.com"))
 	}
 	return repo, nil
 }
