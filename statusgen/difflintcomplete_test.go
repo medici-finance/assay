@@ -156,6 +156,7 @@ func TestInnerLintMustComplete(t *testing.T) {
 		"no_verdict":       {`echo 'NOTICE: n'`, -1},
 		"cut_short":        {`echo 'PROBLEM: a'; exit 1`, -1},
 		"count_no_lines":   {`echo 'statusgen: unreadable' >&2; echo 'LINT: FAIL 1 problem(s)'; exit 1`, -1},
+		"stopped":          {`echo 'PROBLEM: a'; echo "` + runStoppedLine + `"; echo 'LINT: FAIL 1 problem(s)'; exit 1`, -1},
 		"count_over_lines": {`echo 'PROBLEM: a'; echo 'LINT: FAIL 2 problem(s)'; exit 1`, -1},
 		"pass_nonzero":     {`echo 'LINT: PASS'; exit 1`, -1},
 		"refused":          {`echo 'LINT: REFUSED configuration'; exit 5`, -1},
@@ -242,5 +243,63 @@ func planted(exe string) { out, _ := exec.Command(exe, "--lint").CombinedOutput(
 	}
 	if len(loose) > 0 {
 		t.Errorf("these read an inner --lint without collectInnerLint: %q", loose)
+	}
+}
+
+// A stream directory whose name carries a newline and a PROBLEM: line cannot
+// make a stopped lint look like a completed one: the head is not read, so the
+// run stops, whatever lines the name adds to the output.
+//
+// regression: #9510
+func TestDiffBaseLineInjection(t *testing.T) {
+	useBuiltLint(t)
+	const board = "docs/streams/demo/README.md"
+	base := map[string]string{board: strings.Replace(deadLinkBoard, "priority: P2", "priority: P9", 1)}
+	const known = `PROBLEM: demo: invalid priority "P9"`
+	for name, dir := range map[string]string{
+		"plain":           "zz",
+		"problem":         "zz\n" + known + "\nq",
+		"problem+verdict": "zz\n" + known + "\nLINT: FAIL 1 problem(s)\nq",
+		"pass verdict":    "zz\nLINT: PASS\nq",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := t.TempDir()
+			twoCommitRepo(t, repo, base, map[string]string{"docs/streams/" + dir + "/note.txt": "x\n"})
+			var exit int
+			stdout, stderr := captureBoth(t, func() {
+				exit = runDiffLintRoots([]string{repo}, remoteMainRef, nil, "", "")
+			})
+			if exit != 1 || !strings.Contains(stdout, "could not be linted") ||
+				!strings.Contains(stderr, "could-not-check: head lint of ") {
+				t.Errorf("exit=%d stdout=%q, want a run stopped on the unread head; stderr:\n%s", exit, stdout, stderr)
+			}
+		})
+	}
+}
+
+// Every stop before the checks prints runStoppedLine as a line of its own; a
+// run that reaches the checks never does.
+//
+// regression: #9510
+func TestRunStoppedLine(t *testing.T) {
+	const board = "docs/streams/demo/README.md"
+	for name, c := range map[string]struct {
+		files   map[string]string
+		budget  []string
+		stopped bool
+	}{
+		"unreadable board": {map[string]string{board: unreadableBoard}, nil, true},
+		"budget error":     {map[string]string{board: deadLinkBoard, "big/x": "x\n"}, []string{"big=5"}, true},
+		"red board":        {map[string]string{board: deadLinkBoard}, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dhWrite(t, root, c.files)
+			var exit int
+			_, stderr := captureBoth(t, func() { exit = run(root, "lint", c.budget, nil, "") })
+			if got := slices.Contains(strings.Split(stderr, "\n"), runStoppedLine); exit != 1 || got != c.stopped {
+				t.Errorf("exit=%d stopped line printed=%v, want exit 1 and %v; stderr:\n%s", exit, got, c.stopped, stderr)
+			}
+		})
 	}
 }

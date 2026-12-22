@@ -239,7 +239,7 @@ func productionWorktree(root, sha string) (string, func(), error) {
 		return "", nil, fmt.Errorf("worktree add %s: %v: %s", sha, err, strings.TrimSpace(string(out)))
 	}
 	cleanup := func() {
-		exec.Command("git", "-C", root, "worktree", "remove", "--force", "--quiet", dir).Run()
+		exec.Command("git", "-C", root, "worktree", "remove", "--force", dir).Run()
 		os.RemoveAll(dir)
 	}
 	return dir, cleanup, nil

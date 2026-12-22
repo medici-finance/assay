@@ -64,7 +64,7 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	if len(budget) > 0 {
 		bp, err := checkBudget(root, budget)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "statusgen:", err)
+			fmt.Fprintf(os.Stderr, "statusgen: %v\n%s\n", err, runStoppedLine)
 			finalVerdict(mode, 1)
 			return 1
 		}
@@ -78,7 +78,7 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 		for _, p := range budgetProblems {
 			fmt.Fprintln(os.Stderr, "PROBLEM:", p)
 		}
-		fmt.Fprintln(os.Stderr, "statusgen:", err)
+		fmt.Fprintf(os.Stderr, "statusgen: %v\n%s\n", err, runStoppedLine)
 		finalVerdict(mode, len(budgetProblems)+1)
 		return 1
 	}

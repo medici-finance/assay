@@ -26,6 +26,8 @@ job (typically triggered on push to the default branch) ever commits
 After evaluating sources, both gate modes end stdout with exactly one
 machine-parseable verdict line: `LINT: PASS` / `LINT: FAIL <n> problem(s)` for
 `--lint`, and `CHECK: PASS` / `CHECK: DRIFT <n>` for `--check`.
+A run that an internal error stopped first (for example a stream directory with
+no `README.md`) also prints `statusgen: stopped before the checks ran` on stderr.
 
 A configuration refusal stops `--lint` **before evaluation**, with exit **5**
 and exactly `LINT: REFUSED configuration; trust-dependent checks could-not-check`
