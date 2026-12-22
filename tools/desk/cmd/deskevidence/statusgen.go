@@ -92,6 +92,13 @@ func statusgenAudit(ctx context.Context, kind closureAudit, root string, options
 	env := auditChildEnv()
 	cmd.Env = env
 	if permitted {
+		if options.renew != nil {
+			// An earlier child of the same check may have outlasted the credential (#9484).
+			if options.credential, err = options.renew(); err != nil {
+				cmd.Err = deskkit.Unverifiable("cannot renew the verifier credential for a host audit", err)
+				return &auditCmd{Cmd: cmd}
+			}
+		}
 		if strings.TrimSpace(options.credential.Token) == "" {
 			cmd.Err = deskkit.Unverifiable("host audit requires a minted verifier credential; ambient forge credentials are not used", nil)
 			return &auditCmd{Cmd: cmd}

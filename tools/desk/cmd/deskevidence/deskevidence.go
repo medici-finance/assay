@@ -164,7 +164,8 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 		return nil, fr, receipt, aerr
 	}
 	// The lint pair can outlast the credential minted above (#9484). At each later phase
-	// (around the lint and at the write window) renew mints again through the same path,
+	// (around the lint, before each statusgen child given the credential, and at the write
+	// window) renew mints again through the same path,
 	// which hands back the held token while it has its full life left. It moves both forges
 	// this landing holds, the snapshot one and the re-read one, in place onto a forge
 	// resolved after that mint, so every reference preparation took follows; and it moves
@@ -189,6 +190,10 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 		}
 		ac.options.credential = credential
 		return nil
+	}
+	ac.options.renew = func() (deskkit.RoleCredential, error) {
+		err := ac.renew()
+		return ac.options.credential, err
 	}
 	fg = ac.guardBase(fg)
 	// A merged or closed change's branch is done: refuse before anything is written to it. Read
