@@ -573,7 +573,7 @@ func readMilestoneReport(root, want, tz string, asOf, now time.Time) (*streamvie
 	if err != nil {
 		return nil, err
 	}
-	head := gitCurrentSHA(root)
+	head := fullTreeRevision(root)
 	if head == "" {
 		return nil, errors.New("no source revision: the root's HEAD could not be read")
 	}
@@ -608,7 +608,7 @@ func readReportMembership(root, stream, repo string, now time.Time) ([]*Membersh
 	if ids == nil {
 		return nil, nil, "brief identities could not be read"
 	}
-	if out, err := gitShallowOutput(root); err != nil || strings.TrimSpace(string(out)) != "false" {
+	if !historyComplete(root) {
 		return nil, ids, "the clone is shallow or its depth is unknown, so the membership history is incomplete"
 	}
 	commits, err := readMilestoneCommits(root, stream)
