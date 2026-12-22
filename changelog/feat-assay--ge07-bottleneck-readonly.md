@@ -1,2 +1,0 @@
-### Added
-- `statusgen --bottleneck --bottleneck-out <dir>` writes the dated factory-floor report to `<dir>` instead of `<root>/docs/reports/factory-floor/`, so the report runs on a read-only `--root` (a read-only checkout or container bind) and no longer leaves an untracked file in the tree. Without the flag the report is written where it always was; shift detection still reads the prior reports under `--root`.
