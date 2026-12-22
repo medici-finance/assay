@@ -34,8 +34,8 @@
     {
       "name": "disable crash recovery",
       "file": "internal/cellscratch/group_unix.go",
-      "old": "return true, nil",
-      "new": "return false, nil"
+      "old": "return procstate.GroupEmpty(id)",
+      "new": "_, err := procstate.GroupEmpty(id); return false, err"
     },
     {
       "name": "lose failure result",

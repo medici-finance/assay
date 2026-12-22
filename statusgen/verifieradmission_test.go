@@ -146,29 +146,48 @@ func TestAdmittedRowRootRefusal(t *testing.T) {
 }
 
 // regression: #7572
+// regression: #9193
 // An admission receipt carrying an npm staging record yields the witness's
-// Npm-Staging line; one without it yields none, and a malformed digest refuses.
-// The line is a recognised witness trailer line.
+// Npm-Cache line above its Npm-Staging line; one without a record yields none,
+// and a malformed staging digest or a missing or malformed cache digest
+// refuses. Both lines are recognised witness trailer lines.
 func TestNpmStagingWitnessLine(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("ab", 32)
-	line, err := verifierNpmStagingLine([]byte(`{"Issue":7,"NpmStaging":{"Package":"pkg","Lock":"x","Digest":"` + digest + `"}}`))
-	if err != nil || line != "Npm-Staging: "+digest {
-		t.Fatalf("staged receipt: got %q %v", line, err)
+	cache := "sha256:" + strings.Repeat("cd", 32)
+	lines, err := verifierNpmStagingLine([]byte(`{"Issue":7,"NpmStaging":{"Package":"pkg","Lock":"x","Digest":"` + digest + `","Cache":"` + cache + `"}}`))
+	if err != nil || lines != "Npm-Cache: "+cache+"\nNpm-Staging: "+digest {
+		t.Fatalf("staged receipt: got %q %v", lines, err)
 	}
-	trailer := false
-	for _, re := range heldWitnessTrailerRes {
-		trailer = trailer || re.MatchString(line)
+	for _, line := range strings.Split(lines, "\n") {
+		trailer := false
+		for _, re := range heldWitnessTrailerRes {
+			trailer = trailer || re.MatchString(line)
+		}
+		if !trailer {
+			t.Fatalf("%q is not a witness trailer line", line)
+		}
 	}
-	if !trailer {
-		t.Fatalf("%q is not a witness trailer line", line)
+	if !flipNpmLines(strings.Split(lines, "\n"), 0) {
+		t.Fatalf("the flip reader does not consume %q", lines)
+	}
+	if flipNpmLines([]string{"Npm-Staging: " + digest}, 0) {
+		t.Fatalf("the flip reader consumes a staging line with no cache line above it")
 	}
 	if line, err := verifierNpmStagingLine([]byte(`{"Issue":7}`)); err != nil || line != "" {
 		t.Fatalf("unstaged receipt: got %q %v", line, err)
 	}
 	for _, bad := range []string{"sha256:short", "md5:" + strings.Repeat("ab", 32), digest + "\nVerification-Attestation: x"} {
-		raw, _ := json.Marshal(map[string]any{"Issue": 7, "NpmStaging": map[string]string{"Digest": bad}})
+		raw, _ := json.Marshal(map[string]any{"Issue": 7, "NpmStaging": map[string]string{"Digest": bad, "Cache": cache}})
 		if _, err := verifierNpmStagingLine(raw); err == nil {
 			t.Fatalf("malformed digest %q accepted", bad)
 		}
+		raw, _ = json.Marshal(map[string]any{"Issue": 7, "NpmStaging": map[string]string{"Digest": digest, "Cache": bad}})
+		if _, err := verifierNpmStagingLine(raw); err == nil {
+			t.Fatalf("malformed cache digest %q accepted", bad)
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"Issue": 7, "NpmStaging": map[string]string{"Digest": digest}})
+	if _, err := verifierNpmStagingLine(raw); err == nil {
+		t.Fatalf("staging record with no cache digest accepted")
 	}
 }

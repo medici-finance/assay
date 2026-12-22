@@ -2855,7 +2855,9 @@ Flags:
                     path, the read-only mount and the digest, so head rows
                     that read git history run in the container (#6998).
                     The open step also prints --user <uid>:<gid> on a
-                    non-root POSIX host, so rows run as the host user.
+                    non-root POSIX host, so rows run as the host user. It always
+                    prints --init, so the container's PID 1 reaps the processes
+                    a row orphans.
   --history-pack <file>  with container-netns --fail-first, import that pack
                     into private scratch for baseline checkouts. Its source must
                     equal the admitted source. Head rows still run on --root.
@@ -4186,8 +4188,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.trackingTree, container.moduleCache, attestation)
 	} else if attestation != "" {
 		if npmStaging != "" {
-			// The staged npm dependency set the rows ran on (#7572); admission
-			// bound the staged directories to this digest before any row ran.
+			// The npm cache and the staged npm dependency set the rows ran on
+			// (#7572, #9193): an Npm-Cache line above an Npm-Staging line.
+			// Admission re-hashed the staged directories against the
+			// Npm-Staging digest before any row ran; the Npm-Cache digest
+			// records the cache staging saw, and admission checks only its
+			// shape.
 			table += "\n" + npmStaging
 		}
 		table += "\n" + attestation + "\n"
