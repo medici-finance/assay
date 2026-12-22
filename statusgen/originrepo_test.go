@@ -18,7 +18,7 @@ func originForms() map[string]string {
 	return map[string]string{
 		"https://github.com/" + repo + ".git":       repo,
 		"https://github.com:443/" + repo:            repo,
-		"https://one:two@github.com/" + repo:        repo,
+		"https://one:***@github.com/" + repo:        repo,
 		user + "github.com:" + repo + ".git":        repo,
 		"ssh://" + user + "github.com:22/" + repo:   repo,
 		"https://other.example/" + repo + ".git":    "",
@@ -26,7 +26,7 @@ func originForms() map[string]string {
 		user + "other.example:" + repo + ".git":     "",
 		"ssh://" + user + "other.example/" + repo:   "",
 		"./dir/" + user + "github.com:" + repo:      "",
-		"https://one:two@other.example/" + repo:     "",
+		"https://one:***@other.example/" + repo:     "",
 		"https://github.com/group/" + repo + ".git": "",
 	}
 }
@@ -126,13 +126,13 @@ func TestGitLabAPIShownOrigin(t *testing.T) {
 		t.Setenv(k, "")
 	}
 	for origin, want := range map[string]string{
-		"https://one:two@gitlab.example": `"https://gitlab.example"`,
-		"https://one:two@/group/proj":    "an address in a form this check does not read",
-		"https://one:two@bad host/group": "an address in a form this check does not read",
+		"https://one:***@gitlab.example": `"https://gitlab.example"`,
+		"https://one:***@/group/proj":    "an address in a form this check does not read",
+		"https://one:***@bad host/group": "an address in a form this check does not read",
 	} {
 		stubRemoteOriginURL(t, origin, nil)
 		_, err := resolveGitLabAPI(t.TempDir())
-		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "two") {
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "***") {
 			t.Errorf("origin %q: error = %v, want it to show %s only", origin, err, want)
 		}
 	}
@@ -190,7 +190,7 @@ func TestApprovalFullAddress(t *testing.T) {
 		t.Errorf("approvalAuthority = %q, %q; want no repository and the hint", repo, why)
 	}
 	user := "git" + "@"
-	for _, origin := range []string{"https://github.com/", "https://one:two" + "@" + "github.com:443/", user + "github.com:", "ssh://" + user + "github.com:22/"} {
+	for _, origin := range []string{"https://github.com/", "https://one:***@github.com:443/", user + "github.com:", "ssh://" + user + "github.com:22/"} {
 		runGit(t, root, "remote", "set-url", "origin", origin+rlRepo+".git")
 		if repo, _, why := approvalAuthority(vfBrief(root)); repo != rlRepo {
 			t.Errorf("approvalAuthority with origin %s = %q, %q; want %s", origin, repo, why, rlRepo)
@@ -223,7 +223,7 @@ func TestScanFixHint(t *testing.T) {
 		origin, second, read string
 	}{
 		"alias":  {user + "work-alias:" + target + ".git", "", `"work-alias:` + target + `.git"`},
-		"port":   {"https://one:two@github.com:8443/" + target, "", `"https://github.com:8443/` + target + `"`},
+		"port":   {"https://one:***@github.com:8443/" + target, "", `"https://github.com:8443/` + target + `"`},
 		"path":   {"/some/local/path", "", "a local path"},
 		"two":    {"https://github.com/" + target, "https://github.com/" + target, "2 addresses"},
 		"absent": {"", "", "no origin remote"},
@@ -246,7 +246,7 @@ func TestScanFixHint(t *testing.T) {
 				return res, stderr
 			}
 			_, stderr := scan()
-			if want := "read as " + tc.read + ", expected " + target + " on github.com"; !strings.Contains(stderr, want) || strings.Contains(stderr, "two@") {
+			if want := "read as " + tc.read + ", expected " + target + " on github.com"; !strings.Contains(stderr, want) || strings.Contains(stderr, "***") {
 				t.Fatalf("note lacks %q:\n%s", want, stderr)
 			}
 			m := regexp.MustCompile(`run in that checkout: git (.+)`).FindStringSubmatch(stderr)
