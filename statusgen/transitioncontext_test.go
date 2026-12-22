@@ -126,6 +126,20 @@ func TestTransitionContext(t *testing.T) {
 			}
 		})
 	}
+	// regression: #9534
+	// The parser returns no command for a cell it cannot read plainly, so no
+	// parsed row gets this far; a hand-built row holds transitionContext's own
+	// refusal of one.
+	t.Run("not-plain-row", func(t *testing.T) {
+		row := verifyRow{Command: "sh check.sh", CommandCell: "`sh check.sh`" + contextNote}
+		if _, ok := transitionContext(row); !ok {
+			t.Fatal("control: a plain cell has no context")
+		}
+		row.CommandCell += " <b>host</b>"
+		if ctx, ok := transitionContext(row); ok {
+			t.Fatalf("context admitted from a cell that is not plain: %q", ctx)
+		}
+	})
 }
 
 // regression: #3492
