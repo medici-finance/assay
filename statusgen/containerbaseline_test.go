@@ -141,7 +141,7 @@ func (f containerCmp) refusedRun(t *testing.T, args []string, want string) {
 	if code == 0 || !strings.Contains(diag, want) {
 		t.Fatalf("exit %d, want a refusal naming %q: %s", code, want, diag)
 	}
-	f.containerFixture.assertNothingRan(t, before)
+	f.assertNothingRan(t, before)
 	if _, err := os.Lstat(f.log); !os.IsNotExist(err) {
 		t.Fatalf("a refused run made the base log directory: %v", err)
 	}
