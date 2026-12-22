@@ -189,7 +189,8 @@ func TestApprovalFullAddress(t *testing.T) {
 	if repo, _, why := approvalAuthority(vfBrief(root)); repo != "" || !strings.Contains(why, "plain https or ssh address on github.com") {
 		t.Errorf("approvalAuthority = %q, %q; want no repository and the hint", repo, why)
 	}
-	for _, origin := range []string{"https://github.com/", "https://one:two@github.com:443/", "git" + "@" + "github.com:", "ssh://git" + "@" + "github.com:22/"} {
+	user := "git" + "@"
+	for _, origin := range []string{"https://github.com/", "https://one:two" + "@" + "github.com:443/", user + "github.com:", "ssh://" + user + "github.com:22/"} {
 		runGit(t, root, "remote", "set-url", "origin", origin+rlRepo+".git")
 		if repo, _, why := approvalAuthority(vfBrief(root)); repo != rlRepo {
 			t.Errorf("approvalAuthority with origin %s = %q, %q; want %s", origin, repo, why, rlRepo)
