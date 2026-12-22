@@ -1,5 +1,8 @@
 # Report presentation
 
+For a selected milestone version, follow [Milestone report](milestone.md): its counts use the
+scope recorded at each reading, and its page is rendered by the canonical reader.
+
 ### Default: compact comparisons with inspectable evidence
 
 Use a data-first layout: the monthly trend chart, the banked-evidence and burn views that

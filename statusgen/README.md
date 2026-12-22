@@ -461,6 +461,17 @@ another brief as a notice, which that brief must fix (#4823).
 Its release must be paired with a statusgen release supporting this flag; an older
 statusgen returns an unknown-flag error and publication fails closed.
 
+### `milestone-report` — one milestone's progress, open work and history
+
+`statusgen milestone-report --root <checkout> --tz <zone> --milestone <stream>:m-NN@V` writes one
+`milestone-report/v1` document to standard output. It reads the same graph, readiness,
+projection and history readers as the other verbs, writes nothing in the checkout, and is a
+reading: it never accepts a milestone. What it could not read is listed in the document, and an
+incomplete reading makes the longest sequence of work provisional. It covers one root, so a
+prerequisite in another root is could-not-check. The shape is described in
+[the stream-view contract](../docs/stream-view-contract.md); `deskboard milestones --html`
+renders it as a page.
+
 ### `phantoms` — the sibling-merge-unreconciled dedicated exit code
 
 A brief tracked on one repo's board can be delivered by a PR merged in a

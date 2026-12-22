@@ -1321,6 +1321,16 @@ could-not-check cluster row** — a could-not-check is not a pass (the three-sta
 off a cluster row is the online lane's alone, never this desk's. This is already what a careful verifier
 does; writing it as a contract keeps the two halves of the lane meeting instead of drifting.
 
+## Briefs that contribute to a milestone
+
+Verify the brief's own rows. A PASS, or every contributing brief reaching `done`, does not accept
+the milestone. Where the installed `statusgen` has the `milestone-report` verb and the stream's coverage is known,
+run it at the verified commit and include the milestone's acceptance state in the hand-off. If it
+says acceptance is outstanding, name the authority in the milestone record and route it through the
+project's existing decision path; this desk writes no acceptance. If the verb is absent or coverage
+is unknown, record the acceptance state as `could-not-check`. Neither result changes the brief's
+verdict.
+
 ## Live / billed / externally-authenticated probe rows — a Phase-0 implementer obligation, not a Verify gate
 
 A **live / billed / externally-authenticated probe row** — a Verify row reproducible **only by the

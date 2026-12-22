@@ -1,0 +1,13 @@
+{"ts":"2026-07-01T12:00:00Z","brief":"build/11","from":"","to":"todo","sha":"1111111111111111111111111111111111111111"}
+{"ts":"2026-07-01T12:00:00Z","brief":"build/12","from":"","to":"todo","sha":"2222222222222222222222222222222222222222"}
+{"ts":"2026-07-01T12:00:00Z","brief":"stream-y/01","from":"","to":"todo","sha":"3333333333333333333333333333333333333333"}
+{"ts":"2026-07-01T12:00:00Z","brief":"stream-z/01","from":"","to":"done","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+{"ts":"2026-07-02T12:00:00Z","brief":"build/13","from":"","to":"todo","sha":"4444444444444444444444444444444444444444"}
+{"ts":"2026-07-06T12:00:00Z","brief":"build/11","from":"todo","to":"in-progress","sha":"5555555555555555555555555555555555555555"}
+{"ts":"2026-07-08T12:00:00Z","brief":"build/11","from":"in-progress","to":"implemented","sha":"6666666666666666666666666666666666666666"}
+{"ts":"2026-07-10T12:00:00Z","brief":"build/13","from":"todo","to":"in-progress","sha":"7777777777777777777777777777777777777777"}
+{"ts":"2026-07-12T12:00:00Z","brief":"build/11","from":"implemented","to":"verified","sha":"8888888888888888888888888888888888888888"}
+{"ts":"2026-07-15T12:00:00Z","brief":"build/12","from":"todo","to":"blocked","sha":"9999999999999999999999999999999999999999"}
+{"ts":"2026-07-18T12:00:00Z","brief":"build/11","from":"verified","to":"done","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"ts":"2026-07-19T12:00:00Z","brief":"build/12","from":"blocked","to":"todo","sha":"1111111111111111111111111111111111111111"}
+{"ts":"2026-07-21T12:00:00Z","brief":"build/13","from":"in-progress","to":"implemented","sha":"2222222222222222222222222222222222222222"}

@@ -1827,6 +1827,30 @@ consumer of the versioned projection (`docs/stream-view-contract.md`): it decode
   Views from, and evidence or source locators naming, a repository outside the board's
   allow-list are `[withheld]` and counted.
 
+### One milestone report: text or a self-contained page
+
+`deskboard milestones [--table | --html] <milestone-report.json>` renders one
+`milestone-report/v1` document written by `statusgen milestone-report`
+(`docs/stream-view-contract.md`, "Milestone report"). It accepts exactly one report and does not
+mix it with stream views.
+
+- `--html` writes one page with inline styles, no script and no external request. Pair it with
+  `--out` and a file in the directory `deskboard scratch` returns, so it lands outside
+  repositories. `--html` with `--table`, `--json`, `--quiet` or a stream view is refused (exit 5).
+- The six counts use one panel each on a shared scale. An unknown reading is a marked gap in the
+  line and `unknown` in the table, never zero.
+- Zero remaining briefs with acceptance outstanding says so in words. A path that rests on a
+  missing reading is labelled `PROVISIONAL` with its reasons.
+- The counts cover the milestone and its prerequisite milestones, each brief once. When the
+  latest complete history reading and the current records disagree on remaining work, both
+  numbers stay and a notice names the difference. Withdrawn briefs are left out of both. A document
+  that fails the contract's consistency checks is refused.
+- A report about a repository outside the allow-list is refused without naming it; evidence and
+  source locators for such a repository are withheld and counted. When an invalid report names one,
+  the refusal withholds its detail.
+- Text from the document is quoted on the terminal, and the page carries no control characters. A
+  dependency drawing of more than 400 nodes is left out; the lists still name every node.
+
 ## deskboard stalled — the stalled-draft detector
 
 A PR whose owning brief is `withdrawn` receives advisory disposition `reconcile`,
