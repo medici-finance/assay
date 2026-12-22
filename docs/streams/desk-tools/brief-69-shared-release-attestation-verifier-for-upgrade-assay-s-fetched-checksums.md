@@ -32,13 +32,13 @@ sources:
 exec-tier: strong
 exec-tier-why: "It moves a supply-chain verifier between packages. A move that drops one check (transparency-log entry, certificate chain, signer identity) still compiles and still passes a happy-path test."
 consumers:
-  - "tools/desk/internal/releaseattest/: follow-up desk-tools/69 (this brief; new package holding the verifier, the release signer policy and the embedded trusted root, with its internal/root type and its attesttest test helper)"
-  - "tools/desk/cmd/deskinstall/install.go: follow-up desk-tools/69 (this brief; calls the shared verifier; Options.TrustedRoot becomes a releaseattest.Root; CLI behaviour unchanged)"
-  - "tools/desk/cmd/deskinstall/attest-mutations.json: follow-up desk-tools/69 (this brief; moves beside the code it mutates, paths updated)"
-  - "tools/desk/cmd/upgrade-assay/main.go: follow-up desk-tools/69 (this brief; a fetched checksums.txt is verified and bound to the requested tag before it is parsed; new exit 11)"
-  - "plugins/assay/skills/upgrade-assay/SKILL.md: follow-up desk-tools/69 (this brief; the composition section and the refusal table name the check and exit 11)"
-  - ".cursor/skills/upgrade-assay/SKILL.md: follow-up desk-tools/69 (this brief; generated copy, regenerated with tools/harnessgen)"
-  - "tools/release/bundles.py: follow-up desk-tools/69 (this brief; the comment over BUNDLE_EXT names the constants' new file)"
+  - "tools/desk/internal/releaseattest/: fixed-here (this brief; new package holding the verifier, the release signer policy and the embedded trusted root, with its internal/root type and its attesttest test helper)"
+  - "tools/desk/cmd/deskinstall/install.go: fixed-here (this brief; calls the shared verifier; Options.TrustedRoot becomes a releaseattest.Root; CLI behaviour unchanged)"
+  - "tools/desk/cmd/deskinstall/attest-mutations.json: fixed-here (this brief; moves beside the code it mutates, paths updated)"
+  - "tools/desk/cmd/upgrade-assay/main.go: fixed-here (this brief; a fetched checksums.txt is verified and bound to the requested tag before it is parsed; new exit 11)"
+  - "plugins/assay/skills/upgrade-assay/SKILL.md: fixed-here (this brief; the composition section and the refusal table name the check and exit 11)"
+  - ".cursor/skills/upgrade-assay/SKILL.md: fixed-here (this brief; generated copy, regenerated with tools/harnessgen)"
+  - "tools/release/bundles.py: fixed-here (this brief; the comment over BUNDLE_EXT names the constants' new file)"
   - "tools/desk/cmd/deskversion/main.go: out-of-scope (a read-only marker that writes no pin; its --fetch stays as it is, and a later brief may move it onto the same verifier)"
 ---
 

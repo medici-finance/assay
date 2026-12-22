@@ -27,7 +27,9 @@
 // `checksums.txt` whenever a hand-authored manifest is absent: a materialised
 // `<releases>/<vX.Y.Z>.checksums.txt` first (offline), else — ONLY under an
 // explicit `--fetch` — fetched from the release home for exactly that tag
-// (`--release-home` re-points it), the URL printed to stderr before contact.
+// (`--release-home` re-points it), the URL printed to stderr before contact. A
+// fetched checksums.txt is parsed only after the release workflow's attestation on
+// it verified and it was bound to the requested tag (attested.go).
 // Without `--fetch` the verb never reaches the network and refuses, naming the
 // flag, when neither local source exists. A hand-authored manifest still wins when
 // present; a present-but-broken one still refuses. The digests a derived
@@ -98,6 +100,9 @@
 //	            line the pin file carries (errBarePinAssetMissing)
 //	10 refused: a local write to .assay-versions failed (a filesystem refusal in
 //	            the adopter's own repo — not an artifacts-availability problem)
+//	11 refused: a checksums.txt fetched under --fetch, for the release pinned now or
+//	            for the target, carries no attestation that verifies, or is not
+//	            bound to the requested tag (attested.go)
 //
 // APPLY ORDER — migrations first, optional Cursor placement next, re-pin last. apply() runs the in-span migrations
 // BEFORE advancing the version marker in .assay-versions, and re-pins only once they
@@ -123,12 +128,13 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cursorbundle"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
 	"gopkg.in/yaml.v3"
 )
 
 // upgrade-assay exit codes — the refusal spine, one distinct code per outcome so a
 // caller can branch on the process result alone. 0/5/6 reuse the deskkit contract
-// (ExitOK / ExitRefused / ExitUnverifiable); 7/8/9 are this verb's own refusal
+// (ExitOK / ExitRefused / ExitUnverifiable); 7 to 11 are this verb's own refusal
 // kinds, following deskpins' precedent of local validator codes above the shared
 // set.
 const (
@@ -139,6 +145,7 @@ const (
 	exitUnknownTarget    = 8                        // 8  no such published umbrella
 	exitArtifactsGone    = 9                        // 9  target resolves, artifacts unavailable
 	exitLocalWriteFailed = 10                       // 10 a local write to .assay-versions failed
+	exitUnattested       = 11                       // 11 a fetched checksums.txt is unattested or not bound to its tag
 )
 
 const usage = `upgrade-assay — move an adopter to latest-stable or a named umbrella version.
@@ -160,6 +167,12 @@ compositions:      <releases>/<vX.Y.Z>.yaml when authored; else DERIVED from the
                    materialised (offline), else — only under --fetch — fetched
                    from the release home, the URL printed to stderr first.
                    Without --fetch the verb never reaches the network.
+                   A fetched checksums.txt must carry the release workflow's
+                   attestation and be bound to the requested tag, or the run
+                   refuses (11). v1.0.62 is the first release with one. For an
+                   older release, the one pinned now included, save its
+                   checksums.txt as <releases>/<vX.Y.Z>.checksums.txt first: a
+                   materialised file is read as your own act, unverified.
 
   A per-artifact tag (e.g. statusgen/v0.13.0) is NOT a target: the verb moves the
   whole umbrella, never one artifact. Bare umbrella versions only.
@@ -184,7 +197,7 @@ Cursor:           --harness cursor verifies the selected release's bundle digest
 
 exit: 0 ok/dry-run/already-at · 5 inconsistent · 6 undetermined ·
       7 not-a-bare-umbrella · 8 no-such-release · 9 artifacts-unavailable ·
-      10 local-write-failed
+      10 local-write-failed · 11 fetched-checksums-unattested
 
 There is no rollback: the platform has no downgrade verb and prunes cached prior
 versions after ~14 days. Moving to an older named version re-points and
@@ -202,7 +215,23 @@ func main() {
 	}))
 }
 
+// deps is what a run takes from outside the process. Tests change the fetchers and
+// the trusted root; the verified fetch between them (attested.go) is never replaced.
+type deps struct {
+	fetch       deskkit.Fetcher
+	cursorFetch deskkit.Fetcher
+	root        releaseattest.Root
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
+	return runWith(args, stdout, stderr, deps{
+		fetch:       deskkit.HTTPFetch,
+		cursorFetch: deskkit.HTTPFetchCursorBundle,
+		root:        releaseattest.Embedded(),
+	})
+}
+
+func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	fs := flag.NewFlagSet("upgrade-assay", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
@@ -241,8 +270,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	src := deskkit.CompositionSource{ReleasesDir: relDir, ReleaseHome: *home, Announce: stderr}
 	if *fetch {
-		src.Fetch = fetchFunc
-		src.CursorFetch = cursorFetchFunc
+		src.Fetch = attestedFetch{home: *home, fetch: d.fetch, root: d.root, announce: stderr}.fetchURL
+		src.CursorFetch = d.cursorFetch
 	}
 
 	// ── 1. Target KIND — checked BEFORE the marker, so a per-artifact tag or a
@@ -284,7 +313,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "upgrade-assay: refusing — %v\n", lerr)
 			return exitUnknownTarget
 		} else if ok && bareUmbrella.MatchString(homeLatest) {
-			if _, found, lerr := src.Load(homeLatest); lerr != nil {
+			if _, found, lerr := src.Load(homeLatest); refusedUnattested(stderr, *root, relDir, false, lerr) {
+				return exitUnattested
+			} else if lerr != nil {
 				fmt.Fprintf(stderr, "upgrade-assay: refusing — %v\n", lerr)
 				return exitUnknownTarget
 			} else if found {
@@ -299,6 +330,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		target = latest
 	} else if !published[target] {
 		_, found, lerr := src.Load(target)
+		if refusedUnattested(stderr, *root, relDir, false, lerr) {
+			return exitUnattested
+		}
 		if lerr != nil {
 			fmt.Fprintf(stderr, "upgrade-assay: refusing — %s: %v\n", target, lerr)
 			return exitUnknownTarget
@@ -323,6 +357,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var adoptedComp deskkit.Composition
 	switch marker.State {
 	case deskkit.MarkerCouldNotDetermine:
+		// An attestation refusal is a finding about the fetched file, not a gap in the
+		// adopter's records, so it keeps its own code.
+		if refusedUnattested(stderr, *root, relDir, true, marker.Err) {
+			return exitUnattested
+		}
 		if !*adopt || !marker.NoUmbrellaLine {
 			fmt.Fprint(stdout, marker.Report())
 			fmt.Fprintln(stderr, "upgrade-assay: refusing — the current umbrella version could not be determined; not moving anything (no version is guessed).")
@@ -335,6 +374,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return exitUndetermined
 		}
 		inf, ierr := deskkit.InferUmbrellaFromPins(*root, src)
+		if refusedUnattested(stderr, *root, relDir, true, ierr) {
+			return exitUnattested
+		}
 		if ierr != nil {
 			fmt.Fprint(stdout, marker.Report())
 			fmt.Fprintf(stderr, "upgrade-assay: refusing — --adopt-umbrella-from-pins could not prove one umbrella from the pins: %v; not moving anything (no version is guessed).\n", ierr)
@@ -366,11 +408,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if !adopted { // an adopted umbrella's composition is already loaded (and verified)
 		fromComp, found, err = src.Load(from)
 	}
+	if refusedUnattested(stderr, *root, relDir, true, err) {
+		return exitUnattested
+	}
 	if err != nil || !found {
 		fmt.Fprintf(stderr, "upgrade-assay: refusing — cannot read the current composition for %s: %v\n", from, err)
 		return exitUndetermined
 	}
 	toComp, found, err := src.Load(target)
+	if refusedUnattested(stderr, *root, relDir, false, err) {
+		return exitUnattested
+	}
 	if err != nil || !found {
 		fmt.Fprintf(stderr, "upgrade-assay: refusing — cannot read the target composition for %s: %v\n", target, err)
 		return exitArtifactsGone
@@ -646,11 +694,6 @@ func printDeltas(stdout io.Writer, deltas []delta) {
 func discoverPublished(src deskkit.CompositionSource) (map[string]bool, error) {
 	return src.LocalUmbrellas(bareUmbrella.MatchString)
 }
-
-// fetchFunc is the release-home fetcher; a package variable so tests swap in an
-// offline fake and the binary never needs the network under test.
-var fetchFunc deskkit.Fetcher = deskkit.HTTPFetch
-var cursorFetchFunc deskkit.Fetcher = deskkit.HTTPFetchCursorBundle
 
 func latestOf(published map[string]bool) (string, bool) {
 	var best string
