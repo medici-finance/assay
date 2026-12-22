@@ -1,0 +1,9 @@
+
+	// 2. The actor is always named after the task, so the two can be used
+	// interchangeably (for example in the router's ate-target-actor header).
+	// Whatever a client put in status.actor is overwritten.
+	actorName := task.Metadata.Name
+	task.Status.Actor = actorName
+	if task.Status.Id == "" {
+		task.Status.Id = fmt.Sprintf("task-%s-%d", task.Metadata.Name, now.Unix())
+	}

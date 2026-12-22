@@ -6,6 +6,7 @@
 # TestModuleRootsCoverTree holds that.
 tools/desk
 statusgen
+statusgen/testdata/skewbaseline
 qualgen
 workflow
 gitcore
