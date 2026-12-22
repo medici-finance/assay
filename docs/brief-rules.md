@@ -798,7 +798,7 @@ passing run — which is why they are lint rules and not review vigilance.
       there against its committed `go.sum` with checksum verification on,
       records the cache's digest as the receipt's `module_cache` (a failed
       download is could-not-check with no receipt, never the image's baked
-      cache) and prints the container flags that mount it read-only; (2) in the container, `verifyrun --sandbox=container-netns
+      cache) and prints the container flags that mount it read-only, plus `--init` on every open (the container runs with it, so PID 1 reaps the processes a row orphans: a zombie still answers signal 0); (2) in the container, `verifyrun --sandbox=container-netns
       --admission-receipt <receipt> --container-image-digest sha256:<64 hex>
       --witness <file>` never runs admission or derives an identity itself,
       refuses `could-not-attribute` before any row when the receipt names no

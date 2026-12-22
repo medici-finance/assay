@@ -1123,6 +1123,9 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	if user := containerUserFlags(); user != nil {
 		_, _ = fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(user, " "))
 	}
+	// An init as PID 1 reaps the orphans a row leaves; without it they stay
+	// zombies, which still answer signal 0 (#9215).
+	_, _ = fmt.Fprintln(stdout, "container flags: --init")
 	return verifyrunExitPass
 }
 

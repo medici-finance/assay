@@ -202,10 +202,10 @@ with no edit to the home between the steps:
    the step downloads those modules there against the home's `go.sum` and prints the
    container flags that mount the cache read-only. A failed download is could-not-check;
    never fall back to the image's baked cache.
-2. Container run: `statusgen verifyrun --sandbox=container-netns --brief <path>
-   --admission-receipt <receipt> --container-image-digest sha256:<64 hex> --witness
-   <file>`, with the receipt mounted read-only, the flags the open step printed, and
-   `<file>` a new file outside the home.
+2. Container run, in a container started with `--init`: `statusgen verifyrun
+   --sandbox=container-netns --brief <path> --admission-receipt <receipt>
+   --container-image-digest sha256:<64 hex> --witness <file>`, with the receipt mounted
+   read-only, the flags the open step printed, and `<file>` a new file outside the home.
    It refuses before any row unless the mounted root digests to the receipt's tree, and
    refuses after the rows if they changed it, writing no attestation or `Tree-Digest`.
    Without a receipt it refuses outright.
