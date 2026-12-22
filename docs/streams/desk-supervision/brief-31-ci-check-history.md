@@ -1363,7 +1363,7 @@ Row results, one class per row, as the witness grades them:
 
 - Rows 2–8 pass. These are the delivered behaviour tests: both record kinds, dedupe, no extra forge reads, the read unchanged when the recorder fails, the flip leaving records, no free-text fields, and the single forge construction site.
 - Row 1 fails (exit 1). The witness grade binds. The witness keeps only a digest of the output, so the failing packages inside the admitted row are not known from it. A supplemental diagnostic re-run of the same command ran afterwards in the same image and envelope, outside the bracket and for no credit (19:31:28Z–19:52:31Z, exit 1). It lacked verifyrun's per-row HOME and roster, so it suggests causes but does not prove them. It passed 63 packages and failed 13:
-  - Four packages hit Go's 10-minute per-package test deadline: internal/deskkit (running TestMPTCPOffInEveryWorkload), cmd/cellctl, cmd/deskevidence and cmd/muhar. cmd/writeguard's TestWriteHookParity also failed when its child fixture hit a 45-second deadline. The test deadline is one of the open runner-lane gaps of medici-finance/assay#6547. On the 2026-12-05 run of the same lane, internal/deskkit failed only on the forge-resolution class below, and cmd/cellctl and cmd/deskevidence passed. So the deadline failures look like runner load rather than a code change. The delivered code is byte-identical between the two sources.
+  - Four packages hit Go's 10-minute per-package test deadline: internal/deskkit (running TestMPTCPOffInEveryWorkload), cmd/cellctl, cmd/deskevidence and cmd/muhar. cmd/writeguard's TestWriteHookParity also failed when its child fixture hit a 45-second deadline. The test deadline is one of the open runner-lane gaps of medici-finance/assay#6547. On the 2026-12-05 run of the same lane, internal/deskkit failed only on the forge-resolution class below, and cmd/cellctl and cmd/deskevidence passed. That comparison does not settle the cause. Between the two sources, internal/deskkit, cmd/cellctl and cmd/deskevidence all changed (cmd/muhar did not), and so did two files the delivery edited, internal/deskkit/forge.go and internal/deskkit/forge_github.go. Runner load and growth of those suites both remain possible.
   - cmd/deskboard, cmd/deskdispatch (the stamp-only and model-stamp tests, exit 6) and four cmd/scanloop TestRun cases fail. Each stops on "cannot resolve which forge serves …: no ASSAY_REPO_FORGES entry names it, and the origin remote's host is absent". The container's git history carries no remotes, so this is the non-hermetic test class of medici-finance/assay#4322. cmd/deskpreflight's TestRealFixtures and TestRealRepo_GitStorageIsOutOfScope also fail there, because the envelope has no roster.
   - cmd/deskinbox fails on "jq: error: scan/2 is not defined" under jq 1.6. cmd/deskperf TestV4ReadReportFlow fails because its child build cannot download modules offline. cmd/desksourceguard TestDefaultPlatform fails on the linux-arm64 platform. All three are medici-finance/assay#6547.
   - cmd/deskwt fails its maintenance-hook, review-retirement, role-init and role-fetch fixture tests under the declared verifier Git pin (medici-finance/assay#7322).
@@ -1376,7 +1376,7 @@ statusgen verifyrun --check reads 8 pass, 1 fail and 1 could-not-run, which matc
 
 Fail-first: the brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword. So no fail-first witness is owed, and no row ran at the base commit.
 
-Credit: statusgen verifyrun --bracket-digest --credit on the scratch witness file printed credit=could-not-check, because that file sits outside a git work tree. Attempt 1 is the only attempt inside the bracket, and it stays uncredited until the desk credits it.
+Credit: statusgen verifyrun --bracket-digest --credit on the scratch witness file printed credit=could-not-check, because that file sits outside a git work tree. Attempt 1 is the only attempt inside the bracket. After landing, the same check on this brief with --source 6c9b2bdfe7d7c407aa79d017c1284f3ea9eb0bbe printed credit=credited for this bracket, so the attempt is credited.
 
 Delivered code: cicheckhistory.go and its test, the mutation manifest, the ci-check-v1 spec, outboundforge.go and the deskflip CI-check test are byte-identical to the 2026-12-05 source, 9354d68a5d0c. Both rollup queries still select the CheckRun databaseId.
 
@@ -1402,7 +1402,7 @@ RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/intern
 
 Next actors:
 
-- Row 1: medici-finance/assay#6547, medici-finance/assay#4322 and medici-finance/assay#7322.
+- Row 1: medici-finance/assay#6547 and medici-finance/assay#4322. The cmd/deskwt cause, medici-finance/assay#7322, closed on 2026-12-18 after this run; the next run shows whether that clears it.
 - Row 9 amendment: medici-finance/assay#3481.
 - Row 10: the driver decision on medici-finance/assay#6991.
 
