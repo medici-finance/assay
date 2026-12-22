@@ -27,7 +27,7 @@ sources:
   - "Issue #5371: about 73 GB of scratch on one host, none of it reclaimable that day; the 2026-12-21 scope comment names this work."
   - "Ruling C on issue #7280 (https://github.com/medici-finance/assay/issues/7280#issuecomment-7045128391): the scheduled apply is held until this class is specified."
   - "DR-cell-op-contract: the terminal-only choice this brief amends for one command."
-  - "freshness-checked 2026-12-22 @ 631d760dd1 (origin/main): spec/cell-op-v1.md, schemas/cell-op-v1.json, tools/desk/cmd/cellctl/{gc.go,cobra.go,cellop_cli.go,cadence.go,consent_flag_test.go}, tools/desk/cmd/deskwt/{prune.go,prunesingleton.go}, tools/desk/cmd/deskboot/boot.go, tools/desk/internal/cellscratch/store.go, tools/desk/internal/cellcache/maintenance.go. No maintenance class exists."
+  - "freshness-checked 2026-12-22 @ 631d760dd1 (origin/main): spec/cell-op-v1.md, schemas/cell-op-v1.json, tools/desk/cmd/cellctl/{gc.go,cobra.go,cellop_cli.go,cadence.go,consent_flag_test.go}, tools/desk/cmd/deskwt/{prune.go,prunesingleton.go,claimfree.go,admissionhold.go}, tools/desk/cmd/deskboot/boot.go, tools/desk/internal/cellscratch/store.go, tools/desk/internal/cellcache/maintenance.go. No maintenance class exists."
 exec-tier: strong
 exec-tier-why: >-
   Yes to (a) the class boundary is a design choice, (b) spec, schema, command tree and four
@@ -39,7 +39,7 @@ consumers:
   - "schemas/cell-op-v1.json: follow-up desk-containers/45 (this brief: the new reason and the partial description)"
   - "tools/desk/internal/cellop/: follow-up desk-containers/45 (this brief: the reason constant and its schema test)"
   - "tools/desk/cmd/cellctl/: follow-up desk-containers/45 (this brief: the form, its gate and the consent lists)"
-  - "tools/desk/cmd/deskwt/: follow-up desk-containers/45 (this brief: the lock re-read before a removal)"
+  - "tools/desk/cmd/deskwt/: follow-up desk-containers/45 (this brief: the lock, claim and admission re-read before a removal)"
   - "docs/cellctl.md: follow-up desk-containers/45 (this brief: the gc section)"
   - "docs/cellctl-cli-reference.md: follow-up desk-containers/45 (this brief: the new form)"
   - "docs/cellctl-machine-seam.md: follow-up desk-containers/45 (this brief: the class beside the three forms)"
@@ -56,7 +56,7 @@ files: `spec/cell-op-v1.md`, `schemas/cell-op-v1.json`,
 `tools/desk/cmd/cellctl/{gc.go,cobra.go,cellop_cli.go,consent_flag_test.go}`,
 `tools/desk/cmd/cellctl/maintain.go` (planned),
 `tools/desk/cmd/cellctl/maintain_test.go` (planned), `tools/desk/internal/cellop/`,
-`tools/desk/cmd/deskwt/prune.go`,
+`tools/desk/cmd/deskwt/{prune.go,claimfree.go,admissionhold.go}`,
 `docs/cellctl.md`, `docs/cellctl-cli-reference.md`, `docs/cellctl-machine-seam.md`,
 `docs/proposals/non-ci-architecture/21-cell-operator-surface.md`,
 `docs/streams/decisions/DR-desk-containers-45.md` (planned),
@@ -89,13 +89,22 @@ facts (freshness-checked 2026-12-22 @ 631d760dd1):
     task goes whole, and a finished task never acknowledged loses its work directory after 24
     hours, unpushed commits included.
   - `cellcache` takes its own locks and re-validates before it removes.
-  - `deskwt prune` takes an exclusive lock and keeps a worktree that is locked, current, unmerged
-    or has uncommitted changes to tracked files. Its clean check ignores untracked files, so an
-    untracked file in a merged worktree is deleted with it. It also retires an exited review
+  - `deskwt prune` keeps a worktree that is locked, current, unmerged, claimed by a dispatched run,
+    recently admitted for verification, or has uncommitted changes to tracked files. Its clean
+    check ignores untracked files, so an untracked or git-ignored file in a merged worktree is
+    deleted with it. Its exclusive lock only stops a second sweep: `prunesingleton.go` calls it an
+    efficiency mechanism, never a safety control, and dispatch does not take it. It also retires an exited review
     checkout whose head is published, merged or not (`reviewretire.go`), and deletes local branches
     whose content is proven to be on main (`branchgc.go`).
-- **Prune reads locks early.** It reads the worktree lock list before the candidate loop
-  (`prune.go`, `lockedWorktrees`), so a lock taken later in the same sweep is not seen.
+- **Prune reads three "in use" signals early.** The ordinary removal reads none of them again, so
+  a change later in the same sweep is not seen:
+  - the worktree lock list (`prune.go`, `lockedWorktrees`), read before the candidate loop;
+  - the verifier admissions (`admissionhold.go`, `verifierAdmissions`), read once per sweep;
+  - the dispatch claims (`claimfree.go`, `claimFor`), answered from one listing per repository per
+    sweep. `claimStillFree` in the same file reads a fresh listing. The dead-session removal, review
+    retirement and `deskwt remove` call it; the ordinary removal, which this form uses, does not.
+  Dispatching into an existing home takes the claim and does not lock the worktree, so a lock
+  re-read alone would miss it.
 - **A gap in apply.** The dry run passes the role to `deskwt prune`; `gcApplyAction` passes an
   empty role (`gc.go`, the `worktrees:` case).
 - **The gates.** `gateStateChanging` (`cellop_cli.go`) refuses `not-interactive`, then
@@ -120,8 +129,10 @@ design-fit:
 **Single point of failure.** Who may start the form is not a control: any process under the
 operator's account can run it, as it can run `rm`. The design therefore depends on two things
 that fail for different reasons: the form can only name finished work (no flag widens it), and
-each target re-checks liveness under its own lock at the moment it removes. Verify rows 3 and 4
-break them one at a time.
+each target checks again, at the moment it removes, that the item has not come back into use.
+Scratch and the build cache do that under their own locks; worktrees do it by reading the lock,
+the claim and the admission afresh (Task 4). Prune's own exclusive lock is not part of this
+argument. Verify rows 3 and 4 break the two one at a time.
 
 ## Read first
 
@@ -148,9 +159,13 @@ The proposed rules:
 - A closed list of unattended maintenance commands. It has one entry: the cleanup command.
   Adding a second entry needs a new recorded decision.
 - The unattended form removes only work each cleaner already treats as finished, and re-checks
-  each item just before it removes it. No option widens that.
+  each item just before it removes it. For a worktree, that second check is whether it has been
+  locked, taken by a new run or admitted for verification since the pass began; if that cannot be
+  read, the worktree stays. An instant remains between the check and the deletion. No option widens
+  what may be removed.
 - It takes one cell. Worktrees are cleared for each code checkout that cell uses, so if two cells
-  share a checkout, one cell's run covers both.
+  share a checkout, one cell's run covers both. The other cell's own stop flag does not hold that
+  run.
 - It obeys the stop flags, and it refuses when started from inside a desk session.
 - It writes a record of what it removed.
 
@@ -159,11 +174,12 @@ What each cleaner deletes, by its existing rules:
   never pushed go too. A task that ended cleanly can go at the next cleanup; one that failed, or
   was never signed off, loses its working files after 24 hours. A task still running is kept.
 - **Worktrees:** one is removed only when its commits are merged and no tracked file has changed.
-  An untracked file left in a merged worktree is deleted with it. Unmerged commits, changed
-  tracked files and locked worktrees are kept. The same cleaner removes two more things. A finished
-  review's checkout goes once the review has been handed over and the commit it was reading is
-  published, even if that commit is not merged. A local branch goes only when everything on it is
-  already on the main branch.
+  An untracked or ignored file left in a merged worktree, such as local settings or test output,
+  is deleted with it. Unmerged commits, changed tracked files, locked worktrees and worktrees a
+  current run holds are kept. The same cleaner removes two more things. A finished review's
+  checkout goes once the review has been handed over and the commit it was reading is published,
+  even if that commit is not merged. A local branch goes only when everything on it is already on
+  the main branch.
 - **Build cache:** entries over the size limit go. They can be rebuilt.
 
 What this gives up: this command no longer needs a person at a terminal. The desk-session refusal
@@ -189,8 +205,8 @@ Default if no answer: none — blocks until answered
 - Tests use temporary cells, scratch roots, caches and repositories. None touches the operator's
   real cell or caches.
 - Do not weaken a removal rule in `cellscratch`, `cellcache` or `deskwt`. If a step seems to need
-  that, stop and report NEEDS_CONTEXT. The lock re-read in Task 4 makes prune stricter and is
-  intended; make no other change to these rules.
+  that, stop and report NEEDS_CONTEXT. The re-reads in Task 4 (lock, claim and
+  admission) make prune stricter and are intended; make no other change to these rules.
 - `--run`, `--apply` and every other verb keep their terminal rule and their existing tests.
 - Stop at `implemented`; a non-implementer verifies.
 
@@ -203,7 +219,7 @@ Default if no answer: none — blocks until answered
    - the closed list, as a table with one row: `cellctl gc <cell> --role <role> --maintain`;
    - the admission rule: a new row needs its own decision record;
    - what the class skips: the terminal test, the stored plan, the typed confirm and the consume;
-   - what it never skips: the re-measure of each item under the target's own lock, the
+   - what it never skips: the second check of each item immediately before it is removed, the
      `desk-session` refusal, the stop flags, the one-cell scope and the result document;
    - the plain statement that the `desk-session` refusal is a mistake guard and not authorization.
 
@@ -225,9 +241,16 @@ Default if no answer: none — blocks until answered
    - `scratch`: open the store with `cellscratch.OpenMaintenance` and sweep with the cell's own policy.
    - `go-cache`: `cellcache.Maintain`, which skips the walk when its accounting is fresh.
    - `worktrees:<root>`: `deskwt prune` as today, with the role passed. Pass it on `--run` and
-     `--apply` too. Change `deskwt prune` to read a candidate's lock state again immediately
-     before it removes it: a lock that appeared since the first read keeps the worktree, and an
-     unreadable one does too.
+     `--apply` too. Change the ordinary removal in `deskwt prune` to read three things
+     again, after the `before_remove` hook and immediately before the delete:
+     - the worktree's lock state;
+     - the run key the worktree records now, and that key's dispatch claim from a fresh listing
+       (`claimStillFree`), never from the sweep's cached one;
+     - the worktree's verifier admission.
+
+     Any of them showing the worktree in use keeps it, and so does any that cannot be read. The
+     skip names which one. A worktree that still records no run key has no claim to read. This
+     costs one claim listing per removed worktree, which is accepted.
 5. **Report.** Emit one `cell-op-v1` result with one action per target, naming each item removed.
    - A target that had nothing to do is `ok`. A prune that stood aside because another sweep holds
      its lock, or has just finished, is `not-run`, with that reason in `detail`.
@@ -269,7 +292,7 @@ Exit statuses inside a test are asserted by that test.
 | 1 | check +flow | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainFlow ' "$o")` | Named PASS (planned). The test builds the binary and runs it with no terminal and no marker on a fixture cell that holds a finished and a live scratch task, an over-budget cache, and a merged and a dirty worktree. The finished task and the merged worktree are gone. The live task and the dirty worktree remain. Standard output validates against the schema, with one action per target. |
 | 2 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainRefusals$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainRefusals ' "$o")` | Named PASS (planned). Each case removes nothing and names its reason: each of the three desk markers alone; each stop-flag path; an unreadable stop flag; no role; `--maintain` with `--plan`, `--run` or `--apply`; a cell name that is not this cell. `--run` off a terminal still refuses `not-interactive`. |
 | 3 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainClassClosed$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainClassClosed ' "$o")` | Named PASS (planned). The real tree passes. A planted second command carrying `--maintain`, a listed command missing from the tree, and a planted widening flag on gc's form are each reported by name. |
-| 4 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainRemeasures$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainRemeasures ' "$o")` | Named PASS (planned). With the gate bypassed, an item that is finished when listed and becomes live before removal is kept, for a scratch task and for a worktree. The worktree case is a lock taken after prune's first lock read. A lock state that cannot be read at that point also keeps the worktree. |
+| 4 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainRemeasures$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainRemeasures ' "$o")` | Named PASS (planned). With the gate bypassed, an item that is finished when listed and becomes live before removal is kept, for a scratch task and for a worktree. The worktree cases each change one signal after prune's first read of it: a lock is taken; the dispatch claim is taken again with no lock; a run is recorded in a worktree that had none, with its claim held; a verifier admission is recorded. Each of the lock, claim and admission reads failing at that point also keeps the worktree. Every kept worktree's skip names its signal. A control worktree with no change is removed. |
 | 5 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainPartialFailure$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainPartialFailure ' "$o")` | Named PASS (planned). A failing `deskwt` leaves the other targets run and the outcome `partial`. The same holds when the first target is the one that fails. A prune that stood aside for another sweep is `not-run`, and the outcome stays `ok` when nothing failed. When every target fails the outcome is `failed`. The recorded child call carries the role, on `--maintain` and on `--run`. |
 | 6 | check +dereference | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainSpecMatches$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainSpecMatches ' "$o")` | Named PASS (planned). The table in the spec's Maintenance class section equals the code's list, and the reason enum in the schema, the reasons listed in the spec's §2 and the reasons the code can emit are the same set. A planted extra table row fails, and so does a reason removed from §2 alone. |
 | 7 | check | tree | `grep -n -F -- '--maintain' spec/cell-op-v1.md && grep -n -F -- '--maintain' docs/cellctl.md && grep -n -F -- '--maintain' docs/cellctl-cli-reference.md && grep -n -F -- '--maintain' docs/cellctl-machine-seam.md && grep -n -F -- '--maintain' docs/proposals/non-ci-architecture/21-cell-operator-surface.md && grep -E '^ruling: "https://github.com/medici-finance/assay/issues/[0-9]+#issuecomment-[0-9]+"$' docs/streams/decisions/DR-desk-containers-45.md` | Every grep matches: each of the five documents names the form, and the decision record carries its `ruling:` line. On base none of them names the form, so the first grep fails. |

@@ -111,7 +111,9 @@ a different reason. Verify row 5 stops the timer and requires the row to fail.
 
 Desk windows leave finished temporary folders, build caches and git worktrees on the machine. A
 cleanup command that may run without a person has been specified. It removes only finished work,
-checks each item again just before removal, and obeys the stop flags. No schedule runs it yet.
+checks each item again just before removal, and obeys the stop flags. For a worktree, that second
+check is whether it has been locked, taken by a new run or admitted for verification since the pass
+began. No schedule runs it yet.
 This decision is whether every running desk window should run it by itself, and how often.
 
 Some cleanup already runs with nobody watching. Every desk window clears finished temporary folders
@@ -136,8 +138,8 @@ Deletion cannot be undone from the tool. By the existing rules:
   A task that ended cleanly can go at the next cleanup; one that failed, or was never signed off,
   loses its working files after 24 hours. A task still running is kept.
 - A worktree goes only when its commits are merged and no tracked file has changed. An untracked
-  file left in it is deleted too. Unmerged commits, changed tracked files and locked worktrees are
-  kept.
+  or ignored file left in it, such as local settings or test output, is deleted too. Unmerged
+  commits, changed tracked files and locked worktrees are kept.
 - A finished review's checkout goes once the review has been handed over and the commit it was
   reading is published, even if that commit is not merged.
 - A local branch goes only when everything on it is already on the main branch.
