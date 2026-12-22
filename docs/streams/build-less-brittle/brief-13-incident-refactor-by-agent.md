@@ -52,7 +52,7 @@ consumers:
   - "docs/refactor-oracle-template.md §6 Residue: fixed-here"
   - "plugins/assay/skills/worker-desk/SKILL.md §Un-briefed issues: fixed-here (4 lines rewritten in 4, offset)"
   - "tools/desk/internal/testledger (Residue, DecisionBody, ResidueAsk, ParseResidue and ResidueReply, pure functions over an oracle file): fixed-here"
-  - "the rehearsal record (two synthetic class issues, two closed draft PRs, one answered decision issue): follow-up build-less-brittle/13 (this brief; filed at the 3-per-24h budget)"
+  - "the rehearsal record (two synthetic class issues, two closed draft PRs, one answered decision issue): fixed-here"
   - "installed deskdispatch binaries: out-of-scope (no kit text changes; the runbook is read from the tree at dispatch time)"
 ---
 
