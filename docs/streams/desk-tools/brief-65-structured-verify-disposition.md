@@ -24,10 +24,14 @@ gate-why: >-
   written only as prose no longer refuses. The human confirms that trade, the fail-closed
   rules that bound it, and the dated end of the prose fallback.
 decision-trigger: creation
+decision-issue: 9609
 issues: [4721]
 outcome: none
-schema: brief-v2
+schema: brief-v3
 version: 1
+withdrawn-date: "2026-12-22"
+superseded-by: ["statusgen/49", "statusgen/52"]
+withdrawn-reason: "The driver's ruling on statusgen/49 (D2 option A, #8983) moved the verified flip off Evidence prose: it now reads each row's hold from the leading token of the credited run's Result cell, and refuses on held, could-not-check, blocked or an unknown token. statusgen/52 (class ruling on #8244) moves the remaining prose readers onto the same reader. A second typed field would record the same fact twice. Not carried over: the verifyrun hold and defer flags, and a refusal on a VERIFY: HELD line inside a run that also carries a PASS."
 authored: 2026-11-16 by a worker-desk authoring session (design proposal; no ruling recorded yet)
 sources:
   - "medici-finance/assay#6638 (open: adds held-scan rule 7 for quoted output and names the unquoted prose-count residual this brief removes)"
@@ -53,6 +57,8 @@ id: 973762b5-72c4-4430-b5dd-0b84d7564282
 ---
 
 # Brief 65 — Read each Verify row's disposition from a field the verifier tooling writes
+
+> **Withdrawn 2026-12-22 — superseded by `statusgen/49` and `statusgen/52`.** The driver's ruling on statusgen/49 (D2 option A, #8983) moved the verified flip off Evidence prose: it now reads each row's hold from the leading token of the credited run's Result cell, and refuses on held, could-not-check, blocked or an unknown token. statusgen/52 (class ruling on #8244) moves the remaining prose readers onto the same reader. A second typed field would record the same fact twice. Not carried over: the verifyrun hold and defer flags, and a refusal on a VERIFY: HELD line inside a run that also carries a PASS. Not executable.
 
 ## Dependencies
 - No typed edge. The witness table, `verifyrun` and the flip readers all exist on main.
