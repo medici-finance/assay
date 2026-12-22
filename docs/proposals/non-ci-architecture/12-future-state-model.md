@@ -272,12 +272,13 @@ installed client and deployment evidence.
 | Stage | Evidence required to advance |
 |---|---|
 | Current terminal path | Identify the stream, byte cursor, callers and authorization checks. A handler in source alone says nothing about mounted access. |
-| Candidate AHP reader | [Agent-execution/12](../../streams/agent-execution/README.md) compares replay, replacement and fallback offline. Record unknown support explicitly. |
+| Candidate AHP reader | [Agent-execution/12](../../streams/agent-execution/brief-12-evaluate-ahp-session-access.md) compared replay, replacement and fallback offline, using a synthetic fixture. Its report defers a trial until the evidence in [What a trial would need](../../reports/agent-execution/ahp.md#what-a-trial-would-need) exists. Record unknown support explicitly. |
 | Optional adoption | A separate approved change qualifies the host/profile pair, parity across clients and rollback. The filtered Cell API projection passes Cell API /03's mounted authorization and privacy qualification. The host listener is reachable only by deskd's session reader. Any upstream AHP SDK or client is pinned by checksum and kept out of production package graphs until qualified. Keep terminal access for other profiles. |
-| Retirement | Cell API /07 accounts for the last caller, preserved obligations and rollback before removal. The replacement matches or exceeds the terminal path's controls: operator-class only, outbound scrub, per-caller rate limit and a per-request audit record. Keep session replay distinct from cell event delivery. |
+| Retirement | Cell API /07 accounts for the last caller, preserved obligations and rollback before removal. The replacement matches or exceeds the terminal path's controls: operator-class only, outbound scrub, per-caller rate limit and an audit record of every request and reply digest. Keep session replay distinct from cell event delivery. |
 
 Bind each observation to the cell, desk instance, execution attempt, host and opaque session
-URI. Recheck viewer access on reconnect. If the instance changes, discard the binding even
+URI. Recheck viewer access on every read and on reconnect, and revoke active streams within
+the bound approved under Cell API /03. If the instance changes, discard the binding even
 when the display name matches. A fresh snapshot can restore current state while leaving a
 history gap. Surface the gap and consult durable records before resuming work. On protocol
 failure return to authorized terminal observation or show unavailable. Never retry a pending

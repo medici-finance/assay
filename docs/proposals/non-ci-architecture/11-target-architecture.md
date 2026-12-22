@@ -620,9 +620,12 @@ injected message. No host credentials reach a renderer. A tool prompt can explai
 It cannot authorize an effect. The AHP host's own listener is reachable only by deskd's
 scoped session reader, so no client can reach the session around the Cell API.
 
-[Agent-execution/12](../../streams/agent-execution/README.md)
-tests what can be omitted before adding another synchronization mechanism. The
-[transition](12-future-state-model.md#ahp-session-transition) starts with offline reads.
+[Agent-execution/12](../../streams/agent-execution/brief-12-evaluate-ahp-session-access.md)
+tested offline what a compatible host could replace or avoid. [Its report](../../reports/agent-execution/ahp.md)
+found no existing deskd code to remove and no planned work to avoid. It recommends keeping the
+terminal path and deferring an AHP trial, so this section describes an option and schedules
+no work. The [transition](12-future-state-model.md#ahp-session-transition) lists what each
+later step must prove.
 Serving external AHP clients is a separate option. It would be a second ingress, which
 conflicts with the rule that the Cell API is the only ingress, so it needs that rule amended
 by a recorded decision as well as a new authority review.

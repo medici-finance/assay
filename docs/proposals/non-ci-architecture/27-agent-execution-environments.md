@@ -216,8 +216,9 @@ Bind qualified harness/model/provider/backend and preparation references to a de
 
 ## Optional session access — research proposal, 18 December 2026
 
-[Agent-execution/12](../../streams/agent-execution/README.md)
-evaluates Agent Host Protocol (AHP) as an optional way to observe a qualified harness.
+[Agent-execution/12](../../streams/agent-execution/brief-12-evaluate-ahp-session-access.md)
+evaluated Agent Host Protocol (AHP) as an optional way to observe a qualified harness.
+[Its report](../../reports/agent-execution/ahp.md) recommends deferring a trial.
 Assess version, channels, replay limits and fallback separately from execution readiness
 and durability. R7 retains operator access under the [target architecture](11-target-architecture.md#optional-agent-host-protocol-session-access--proposed-18-december-2026).
 The study does not amend approved profiles, require AHP for execution or block /03–05.
