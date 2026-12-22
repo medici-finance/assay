@@ -451,7 +451,7 @@ The open step authenticates the delivery and its first parent and records both i
 the receipt. The container reads no host Git and no forge, so it takes them from
 the receipt only. The container run needs `--history-pack`, `--base-log`, `--base`
 and `--delivering-commit`. It refuses any other base or delivery, a receipt
-without the recorded pair, `--rows`, `--dry-run`, supplemental rows, a
+without the recorded pair, `--rows`, `--dry-run`, supplemental rows (except the D7 case below), a
 source-acceptance receipt and a cross-repository receipt.
 The approved table runs at the first parent and then at head. Close the bracket
 with the same record and `--acceptance-forge`: close re-reads the approval. When
@@ -475,7 +475,7 @@ Source acceptance is refused for a version-2 receipt. Execution with `--acceptan
 and `--in-container` or `--check` still refuses, as does `--fail-first` under
 cross-repository admission. The fenced runner gains no network access.
 Row retirement, shell changes, a class change outside an ordered v2 `Class` link
-(see below), row add/delete/renumber, supplemental amendment or promotion, and table-layout migrations other than the `Env`-column addition of an
+(see below), row add/delete/renumber, supplemental amendment (except the D7 case below) or promotion, and table-layout migrations other than the `Env`-column addition of an
 ordered `Env` link remain unsupported. Human closure gates, independent review and release/pin
 requirements remain separate; this mechanism performs none of those actions.
 
@@ -589,6 +589,20 @@ Env on an unnamed row, but `statusgen --lint` refuses one on a `check` or
 name every env-bound row. An `Env` link earns no
 credit: every original row still needs a fresh witness at or after the final
 amendment. The receipt below names each net Env change as `Env`.
+
+**Graph-execution/41 only.** The [D7 extension](https://github.com/medici-finance/assay/issues/8271#issuecomment-7962166099)
+allows one Env-only change to the supplemental runtime-grants check.
+Link 2 follows the row 6 amendment in #7786 and must name
+`rows=1:Env,2:Env,4:Env,5:Env,7:Env,8:Env` after landing. Only rows 1, 2,
+4, 5 and 8 declare the disposable PostgreSQL service. Row 7 declares `tree`
+and unsets the DSN. The receipt reports `8=Env` for execution only.
+
+Use the protected container comparison above with `--service-lane witness-job`.
+Compare rows 1–7 against the first parent with retained outputs. Each tagged
+execution starts a fresh server, including on the parent. Missing infrastructure
+holds the run. Row 8 runs only at head with Base unselected. Require its separate
+successful result marked `author-added` with no acceptance credit. The approval,
+source, freshness and independent review requirements still apply to the full run.
 
 Use `Class` (`rows=<id>:Class`) in a v2 approval for a row whose execution class
 alone changes, for example `check +dereference` to `gate:model +dereference`.

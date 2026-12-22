@@ -49,7 +49,8 @@ func containerBaselineWitness(home, brief string, check []byte, a *receiptAccept
 			based = true
 		}
 	}
-	if !based {
+	journal := a.Delivery == journalDelivery && a.Changes == journalChanges
+	if !based && !journal {
 		return nil
 	}
 	refuse := func(format string, args ...any) error {
@@ -63,11 +64,21 @@ func containerBaselineWitness(home, brief string, check []byte, a *receiptAccept
 	}
 	rows, numbered := numberedVerifyRows(a.Verify)
 	rows = withRowDeclared(rows, a.Verify)
-	plan := protectedPlan{Delivery: a.Delivery, DeliveryParent: a.DeliveryParent, Verify: a.Verify}
+	plan := protectedPlan{Delivery: a.Delivery, DeliveryParent: a.DeliveryParent, Verify: a.Verify, Original: a.Original, Revisions: a.Revisions, Changes: a.Changes}
 	for _, id := range a.Added {
 		plan.Added = append(plan.Added, checkFinding{ID: id, State: stateAuthorAdded})
 	}
-	if err := hostBaselinePlan(plan, a.Delivery, a.DeliveryParent, rows, numbered); err != nil {
+	current := a.Verify
+	if journal {
+		var err error
+		current, _, err = briefSections(brief)
+		if err != nil {
+			return refuse("cannot read journal table")
+		}
+		rows, numbered = protectedRows(plan, current)
+
+	}
+	if err := comparisonPlan(plan, a.Delivery, a.DeliveryParent, rows, numbered, current, check); err != nil {
 		return refuse("%v", err)
 	}
 	bf, ok, err := parseBriefFile(brief)
@@ -75,6 +86,9 @@ func containerBaselineWitness(home, brief string, check []byte, a *receiptAccept
 		return refuse("cannot determine brief risk %v", err)
 	}
 	risky := failFirstRiskyIDs(bf.Risk, rows)
+	if journal {
+		risky = journalComparisons()
+	}
 	if len(risky) == 0 {
 		return refuse("no risk-bearing rows")
 	}
@@ -89,6 +103,11 @@ func containerBaselineWitness(home, brief string, check []byte, a *receiptAccept
 			return refuse("every row needs its Base cell")
 		}
 		id := strings.TrimSpace(cells[0])
+		if journal {
+			if seen[id] || (!risky[id] && id != "8") || !journalWitness(id, strings.TrimSpace(cells[witnessCellResult])) {
+				return refuse("unexpected journal witness for row %s", id)
+			}
+		}
 		seen[id] = true
 		if !risky[id] {
 			if f.State != baseNotSelected {
@@ -100,6 +119,9 @@ func containerBaselineWitness(home, brief string, check []byte, a *receiptAccept
 			f.Delivering != ffShort(a.Delivery) || f.OutputDigest == "" || f.LogName == "" {
 			return refuse("row %s lacks the exact first-parent comparison with retained output", id)
 		}
+	}
+	if journal && !seen["8"] {
+		return refuse("missing runtime grants execution")
 	}
 	for id := range risky {
 		if !seen[id] {

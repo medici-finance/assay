@@ -3749,26 +3749,23 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	rows, numbered := numberedVerifyRows(verify)
 	rows = withRowDeclared(rows, verify)
 	if transitionDescriptor != "" {
-		current, currentNumbered := rows, numbered
-		rows, numbered = numberedVerifyRows(protectedExecution.Verify)
-		rows = withRowDeclared(rows, protectedExecution.Verify)
-		added := map[string]bool{}
-		for _, a := range protectedExecution.Added {
-			added[a.ID] = true
-		}
-		for i, r := range current {
-			if added[r.ID] {
-				rows = append(rows, r)
-				numbered = append(numbered, currentNumbered[i])
-			}
-		}
+		rows, numbered = protectedRows(protectedExecution, verify)
 	}
 	if len(rows) == 0 {
 		fmt.Fprintf(stderr, "statusgen verifyrun: %s has a `## Verify` section with no runnable rows\n", path)
 		return verifyrunExitCouldNot
 	}
+	journal := journalTable(verify)
+	var journalCheck []byte
+	if journal {
+		if comparison == nil || !netnsContainer || *serviceLane != serviceLaneWitnessJob {
+			fmt.Fprintln(stderr, "journal runtime grants require the complete protected witness Job comparison")
+			return verifyrunExitCouldNot
+		}
+		journalCheck = container.cell.Check
+	}
 	if comparison != nil {
-		if err := hostBaselinePlan(protectedExecution, *deliveringRev, *baseRev, rows, numbered); err != nil {
+		if err := comparisonPlan(protectedExecution, *deliveringRev, *baseRev, rows, numbered, verify, journalCheck); err != nil {
 			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
 			return verifyrunExitCouldNot
 		}
@@ -4008,6 +4005,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		riskyIDs = failFirstRiskyIDs(risk, rows)
+		if journal {
+			riskyIDs = journalComparisons()
+		}
 		if comparison != nil && len(riskyIDs) == 0 {
 			_, _ = fmt.Fprintln(stderr, "protected fail-first: no risk-bearing rows")
 			return verifyrunExitCouldNot
@@ -4136,6 +4136,16 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			ws[i].HostOnBehalfOf, ws[i].OnBehalfOf = true, container.cell.OnBehalfOf
 		}
 	}
+	// Keep the supplemental outcome for the exit code before rendering
+	// the non-credit label. A setup failure is never an assertion failure.
+	grantState := ""
+	if journal {
+		if len(ws) != 8 || ws[7].ID != "8" || ws[7].ServiceLane != serviceLaneWitnessJob || (ws[7].State != statePass && ws[7].State != stateFail) {
+			fmt.Fprintln(stderr, "journal runtime grants could not run in the witness Job")
+			return verifyrunExitCouldNot
+		}
+		grantState = ws[7].State
+	}
 	if transitionDescriptor != "" {
 		for i := range ws {
 			for _, a := range protectedExecution.Added {
@@ -4201,6 +4211,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 
 	worst := verifyrunExitPass
 	report := func(w witness) {
+		if grantState != "" && w.ID == "8" {
+			w.State = grantState
+		}
 		if w.State == stateSkipped {
 			// A skip is neither a run nor a verdict — report it, but it never
 			// enters the exit-code fold and it is not in the witness table.

@@ -224,6 +224,9 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 		revisions := map[string]string{}
 		for i, link := range links {
 			link.preflight = preflight
+			if delivery == journalDelivery && link.predecessor == journalFirst && len(links) != 2 {
+				return fail(i+1, "the journal execution amendment must be the final link")
+			}
 			amended, e := read(link.amendment)
 			if e != nil {
 				return fail(i+1, "cannot read amendment")
@@ -346,6 +349,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	candidates := map[string]verifyRow{}
 	required := map[string]bool{}
 	drillMarker := false
+	journalEnv := false
 	columns := map[string]string{}
 	// verifyRow carries no Env, so Env is compared on the compiled cells.
 	oldEnvs, newEnvs, sourceEnvs := transitionEnvs(delivered), transitionEnvs(amended), map[string]string{}
@@ -372,10 +376,16 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 			if chain == nil {
 				return fail("Env changes require a v2 approval chain")
 			}
-			if !owed {
-				return fail("supplemental rows cannot be amended or promoted")
-			}
 			prior, changed := envRowContext(delivered, old.ID), envRowContext(amended, next.ID)
+			if !owed {
+				if !envAdded || old.ID != "8" || !journalLink(delivery, base, original, chain, amended) || oldEnvs[i] != "" ||
+					!reflect.DeepEqual(old, next) || prior == nil || !slices.Equal(prior, changed) {
+					return fail("supplemental rows cannot be amended or promoted")
+				}
+				journalEnv = true
+				candidates[old.ID], columns[old.ID], required[old.ID] = next, envApproval, true
+				continue
+			}
 			if reflect.DeepEqual(old, next) && prior != nil && slices.Equal(prior, changed) {
 				if !reflect.DeepEqual(source, old) || sourceEnvs[old.ID] != oldEnvs[i] {
 					return fail("a changed Env must still carry its complete prior definition")
@@ -524,7 +534,11 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if e = flipProvenance(path, full, p.Marks, p.RunStart); e != nil {
 			return fail(e.Error())
 		}
-		for _, r := range briefVerifyRows(baseline) {
+		freshRows := baseline
+		if journalEnv {
+			freshRows = amended
+		}
+		for _, r := range briefVerifyRows(freshRows) {
 			var latest string
 			for _, er := range parseEvidenceRows(run)[r.ID] {
 				if isWitnessRow(er.Text) {
@@ -570,6 +584,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		var refusal string
 		if repo, refusal = crossRepoApprovalRepo(repo, rel); refusal != "" {
 			return fail(refusal)
+		}
+		if journalEnv && (repo != "medici-finance/assay" || rel != journalBrief) {
+			return fail("the journal execution amendment is bound to another repository or brief")
 		}
 		if drillMarker && !markerDrill.bound(repo, rel) {
 			return fail("the pinned command marker exception is bound to another repository or brief")
@@ -682,6 +699,11 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	}
 	if !matched || len(ids) == 0 || strings.Join(ids, ",") != rawIDs {
 		return fail("human approval does not name the exact transition payload")
+	}
+	if journalEnv {
+		// The signed payload includes row 8. The obligation table and its
+		// revision map never do. The current table supplies its execution.
+		delete(changes, "8")
 	}
 	// Rewrite only approved columns in the original table. Unselected Expect
 	// drift retains its original obligation; a command change is never optional.

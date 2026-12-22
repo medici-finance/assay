@@ -10,15 +10,27 @@ import (
 // A baseline belongs to the effective approved table. The table's merge
 // base is NOT necessarily the tree immediately before the delivery.
 func hostBaselinePlan(p protectedPlan, delivery, base string, rows []verifyRow, numbered []bool) error {
+	if len(p.Added) != 0 {
+		return fmt.Errorf("require one complete protected table without supplemental rows")
+	}
+	for _, r := range rows {
+		if r.service != "" {
+			return fmt.Errorf("row %q needs a unique number and a runnable host command", r.ID)
+		}
+	}
+	return baselineRowChecks(p, delivery, base, rows, numbered)
+}
+
+func baselineRowChecks(p protectedPlan, delivery, base string, rows []verifyRow, numbered []bool) error {
 	if !isObjectID(delivery) || delivery != p.Delivery || !isObjectID(base) || base != p.DeliveryParent {
 		return fmt.Errorf("require the protected delivery and its exact first parent")
 	}
-	if len(p.Added) != 0 || len(verifyUnplacedRows(p.Verify)) != 0 || len(rows) == 0 || len(rows) != len(numbered) {
+	if len(verifyUnplacedRows(p.Verify)) != 0 || len(rows) == 0 || len(rows) != len(numbered) {
 		return fmt.Errorf("require one complete protected table without supplemental rows")
 	}
 	seen := make(map[string]bool)
 	for i, r := range rows {
-		if !numbered[i] || r.ID == "" || seen[r.ID] || r.Class == classCheckCluster || r.service != "" || r.Command == "" || r.ProseLed != "" {
+		if !numbered[i] || r.ID == "" || seen[r.ID] || r.Class == classCheckCluster || r.Command == "" || r.ProseLed != "" {
 			return fmt.Errorf("row %q needs a unique number and a runnable host command", r.ID)
 		}
 		seen[r.ID] = true

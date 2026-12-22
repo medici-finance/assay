@@ -72,6 +72,17 @@ The rulings, quoted as written:
   > service:disposable-postgres Env tag per brief, each through the existing
   > acceptance-transition route, after the lane ships.
 
+**D7 extension for graph-execution/41.** The driver
+[approved the execution design](https://github.com/medici-finance/assay/issues/8271#issuecomment-7962166099)
+for verifyrun-services/05. Link 2 adds only Env cells. Rows 1, 2, 4, 5 and 8 each
+get a fresh disposable PostgreSQL server. Row 7 uses `tree` and keeps the DSN
+unset. The same-repository witness Job compares all seven original obligations
+at the delivery parent and head with separate instances and retained output.
+An unavailable service leaves the comparison unproven. Run the supplemental
+runtime-grants check at head and require its separate result without giving it
+acceptance credit. The [amendment](https://github.com/medici-finance/assay/issues/9588)
+still requires exact human approval and fresh independent verification.
+
 **Not decided here.** The span-lines evidence format
 ([docs/proposals/verifyrun-service-evidence-span-lines/README.md](../../proposals/verifyrun-service-evidence-span-lines/README.md))
 keeps its open decisions O1–O6, revised in medici-finance/assay#8326; D4 settles only that
