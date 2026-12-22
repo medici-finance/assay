@@ -44,7 +44,7 @@ consumers:
 ## Context
 
 files: `tools/desk/cmd/cellctl/{scratch_maintain.go,cadence.go,desk.go,check.go,envkeys.go,gc.go}`,
-`tools/desk/cmd/cellctl/maintain.go` (landed by `desk-containers/45`),
+`tools/desk/cmd/cellctl/maintain.go` (planned), landed by `desk-containers/45`,
 `tools/desk/cmd/cellctl/maintain_schedule.go` (planned),
 `tools/desk/cmd/cellctl/maintain_schedule_test.go` (planned),
 `tools/desk/cmd/cellctl/scratch_maintain_test.go`,
