@@ -125,4 +125,20 @@ keeping its record, output tail and Git data. Acknowledgment never overrides liv
 and bounds failed-run diagnostics. No role adds a shell deletion hook. Older unmarked or
 harness owned scratch remains inventory-only until its ownership and evidence are proved.
 See `docs/cellctl-scratch.md` and the shipped desk-shell reference, "Managed task scratch".
+
+## C8. Stop a process only by a recorded process id
+
+> Never use `pkill`, `killall`, or a `kill` fed by `pgrep`.
+> Record the process id (`$!`) when you start the process.
+> Before you stop it, confirm it with `ps -p <pid> -o command=`,
+> then run `kill <pid>`.
+> Do not discard the output of the stop command.
+> If you recorded no id, leave the process running and report it; never pick one by
+> matching a name or a command line.
+
+A pattern match selects processes across the whole host: other agent sessions, their tests
+and builds, unrelated applications. It can also select far more than the command appears
+to: BSD `pkill` stops reading options at the first pattern, so every later word, option
+flags included, is one more pattern. A background task started through the runtime's own
+task facility is stopped through that facility, by the task id it returned.
 <!-- common-clauses:end -->

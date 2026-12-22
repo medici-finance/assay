@@ -180,6 +180,9 @@ func npmCacheProblem(home, cache string) string {
 	if err != nil {
 		return fmt.Sprintf("npm cache %s: %v", cache, err)
 	}
+	// home is in its one spelling (verifierHome); the cache is put in the same
+	// one before the two are compared, whatever case the caller used.
+	resolved = verifierSpelling(resolved)
 	if rel, err := filepath.Rel(home, resolved); err == nil && filepath.IsLocal(rel) || resolved == home {
 		return fmt.Sprintf("npm cache %s sits inside the home; the cache must be outside it", cache)
 	}

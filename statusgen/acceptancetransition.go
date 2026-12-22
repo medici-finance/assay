@@ -114,7 +114,7 @@ func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
 	})
 }
 
-func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error)) (string, map[string]string, string) {
+func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error)) (string, map[string]string, string) {
 	// A relative spelling becomes exactly its absolute twin, working directory
 	// plus the raw spelling uncleaned, so EvalSymlinks resolves it like the OS open.
 	if !filepath.IsAbs(path) {
@@ -245,7 +245,11 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 				}
 				stepRun = append(stepRun, line)
 			}
-			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, audit && i == len(links)-1, read, &link)
+			stepAudit := audit
+			if i != len(links)-1 {
+				stepAudit = noRunAudit
+			}
+			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, stepAudit, read, &link)
 			if why != "" {
 				return "", nil, why
 			}
@@ -263,7 +267,7 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 
 // acceptanceStep is the shared per-link policy for both record forms. A nil
 // chain retains legacy verdicts; chain preflight has no authority-read effects.
-func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error), chain *transitionLink) (string, map[string]string, string) {
+func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error), chain *transitionLink) (string, map[string]string, string) {
 	fail := func(s string) (string, map[string]string, string) {
 		prefix := "acceptance transition: "
 		if chain != nil {
@@ -344,6 +348,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	}
 	candidates := map[string]verifyRow{}
 	required := map[string]bool{}
+	drillMarker := false
 	columns := map[string]string{}
 	// verifyRow carries no Env, so Env is compared on the compiled cells.
 	oldEnvs, newEnvs, sourceEnvs := transitionEnvs(delivered), transitionEnvs(amended), map[string]string{}
@@ -424,6 +429,19 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 			candidates[old.ID], columns[old.ID], required[old.ID] = next, "Command+Expect", true
 			continue
 		}
+		if chain != nil && markerInsertion(old, next) {
+			if !markerContext(baseline, delivered, amended, delivery, source, old, next) {
+				return fail("command marker must retain the prior definition and all other cells")
+			}
+			if !reflect.DeepEqual(source, old) {
+				if chain.number != markerDrill.link {
+					return fail("the pinned command marker exception is bound to another link")
+				}
+				drillMarker = true
+			}
+			candidates[old.ID], columns[old.ID], required[old.ID] = next, markerApproval, true
+			continue
+		}
 		oldContext, oldOK := transitionContext(old)
 		nextContext, nextOK := transitionContext(next)
 		column := "Command"
@@ -502,8 +520,8 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if !strings.HasPrefix(strings.TrimSpace(full), strings.TrimSpace(retained)) {
 		return fail("historical Evidence was not preserved")
 	}
-	if audit {
-		p, e := flipLatestPass(full)
+	if audit != noRunAudit {
+		p, e := audit.pick(full)
 		if e != nil {
 			return fail("a fresh completed independent run is required")
 		}
@@ -557,6 +575,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if repo, refusal = crossRepoApprovalRepo(repo, rel); refusal != "" {
 			return fail(refusal)
 		}
+		if drillMarker && !markerDrill.bound(repo, rel) {
+			return fail("the pinned command marker exception is bound to another repository or brief")
+		}
 		payloadPrefix := fmt.Sprintf("Approve acceptance-transition v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\namendment=%s\nrows=", repo, rel, delivery, base, original, amendment)
 		if !transitionForge {
 			return fail("could-not-check human authority: --acceptance-forge is required")
@@ -584,6 +605,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 					return fail("only link 1 may cite a v1 approval")
 				}
 				for _, column := range columns {
+					if column == markerApproval {
+						return fail("command marker requires an explicit v2 CommandMarker approval")
+					}
 					if column == plainCommandApproval {
 						return fail("plain-shell replacement requires an explicit v2 PlainCommand approval")
 					}
@@ -720,9 +744,10 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 			}
 			cells[classCol] = classCells[cells[0]]
 		}
-		if columns[cells[0]] == "Command+Expect" || columns[cells[0]] == plainCommandApproval {
+		switch columns[cells[0]] {
+		case "Command+Expect", plainCommandApproval, markerApproval:
 			cells[commandCol] = changed.CommandCell
-		} else if columns[cells[0]] == "Command" {
+		case "Command":
 			originalCell := originals[cells[0]].CommandCell
 			if cells[commandCol] != originalCell {
 				return fail("original command cell does not match its parsed definition")

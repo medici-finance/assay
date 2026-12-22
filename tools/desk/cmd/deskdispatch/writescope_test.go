@@ -133,6 +133,7 @@ func TestDispatch_OverlapWarnsAndProceeds(t *testing.T) {
 	rOut, wOut, _ := os.Pipe()
 	oldErr := os.Stderr
 	os.Stderr = wOut
+	defer func() { os.Stderr = oldErr }() // restored even if run never returns (#9174)
 
 	promptFile := filepath.Join(t.TempDir(), "prompt.md")
 	rc := run([]string{"alpha/01", "--repo", allowedRepo, "--root", root,

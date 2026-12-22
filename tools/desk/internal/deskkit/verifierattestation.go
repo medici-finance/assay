@@ -211,6 +211,9 @@ func verifierLocalCheck(root, brief string, r verifierLocal, phase verifierPhase
 	if err != nil {
 		return err
 	}
+	// given is in the home's one spelling (verifierHome); the brief is put in
+	// the same one before the two are compared, whatever case the caller used.
+	path = verifierSpelling(path)
 	rel, err := filepath.Rel(given, path)
 	if err != nil {
 		return err
@@ -342,6 +345,7 @@ func prepareVerifierAt(root, repo, brief, model, tier string, t VerifierHeadTarg
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(given, path)
 	}
+	path = verifierSpelling(filepath.Clean(path))
 	rel, err := filepath.Rel(given, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return Refused("verifier brief must be inside its source worktree")
