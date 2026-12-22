@@ -622,9 +622,10 @@ or opens a PR", so the skill step opens it with `deskpr`. Item 4 is reshaped: `c
 already relaunches a role at the pin, and the gap is only the launch-time record and the report.
 
 **Critical path: 69 → 71 → 72.** I verified that desk-tools/69 is the real head by reading
-`tools/desk/cmd/deskinstall/attest.go`. Its first line is `package main`, and its header says
-"There is no flag that skips this check". That showed the one verifier that the catch-up verb
-must call is in a package no other command can import. Brief 71 cannot carry its mandatory
+deskinstall's `attest.go`, before 69 moved it to `tools/desk/internal/releaseattest/attest.go`. Its
+first line was `package main`, and its header said "There is no flag that skips this check". That
+showed the one verifier that the catch-up verb must call was in a package no other command could
+import. Brief 71 cannot carry its mandatory
 attestation check until 69 lands. 70 and 73 are independent; 71 also takes 70's comparator.
 
 - Wave 1: 69, 70, 73.
