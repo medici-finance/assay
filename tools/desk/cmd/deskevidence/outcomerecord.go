@@ -435,6 +435,10 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	// wake_schema) is not receipt-validated, as today.
 	wr := outcome
 	if wr.Schema == deskkit.SchemaWakeV1 {
+		// It reads the forge after the lint above and before the write window (#9484).
+		if err := ac.renewCredential(); err != nil {
+			return err
+		}
 		if verr := receiptValidateFn(lintRoot, fg, fr, closureRef, repoSlug, wr); verr != nil {
 			return verr
 		}

@@ -114,3 +114,37 @@ func TestWriteWindowRemints(t *testing.T) {
 			clk.mints, wrote, gateCred)
 	}
 }
+
+// A wake receipt is validated against the forge after the lint, ahead of the write window, so
+// the outcome-record landing renews again between the two.
+//
+// regression: #9484
+func TestOutcomeReceiptReadRemints(t *testing.T) {
+	f, errBuf := setupFake(t)
+	clk := &credClock{now: time.Unix(1_800_000_000, 0), token: "cred-0"}
+	clk.expires = clk.now.Add(verifierCredentialLife)
+	mintTokenFn = clk.mint
+	var wrote string
+	forgeForFn = func(owner, name string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+		e := &expiringForge{fakeForge: f, clk: clk, token: ghToken, expires: clk.expires, wrote: &wrote}
+		return deskkit.OutboundChecked(e, "verifier"), deskkit.ForgeRepo{Owner: owner, Name: name}, nil
+	}
+	lintDiffFn = func(string, string, []byte, childOptions) ([]string, error) {
+		clk.now = clk.now.Add(verifierCredentialLife) // the long lint
+		return nil, nil
+	}
+	receiptValidateFn = func(_ string, fg deskkit.Forge, fr deskkit.ForgeRepo, _, _ string, _ deskkit.WakeReceipt) error {
+		_, err := fg.GetIssueTyped(fr, 1, deskkit.TargetIssue)
+		return err
+	}
+
+	line := completeFail(t, `{"ts":"2026-09-07T02:00:00Z","brief":"example-stream/14","outcome":"verify-fail","sha":"0000002"}`)
+	recFile := writeRepoFile(t, "record.json", line+"\n")
+	code := run([]string{"example-org/tracker", "main", "--outcome-record", recFile})
+	if code != deskkit.ExitOK || f.putCalls != 1 {
+		t.Fatalf("exit=%d writes=%d, want 0 and 1; stderr:\n%s", code, f.putCalls, errBuf.String())
+	}
+	if wrote != "cred-1" {
+		t.Fatalf("write under %q, want cred-1", wrote)
+	}
+}

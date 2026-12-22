@@ -159,6 +159,10 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 	fresh := fg
 	ac.freshForge = fresh
 	fg = deskkit.EvidenceLandingForge(fg, fr, target, branch)
+	receipt, aerr := admitVerifierEvidence(root, repoSlug, target, fg, ac)
+	if aerr != nil {
+		return nil, fr, receipt, aerr
+	}
 	// The lint pair can outlast the credential minted above (#9484). At each later phase
 	// (around the lint and at the write window) renew mints again through the same path,
 	// which hands back the held token while it has its full life left. It moves both forges
@@ -185,10 +189,6 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 		}
 		ac.options.credential = credential
 		return nil
-	}
-	receipt, aerr := admitVerifierEvidence(root, repoSlug, target, fg, ac)
-	if aerr != nil {
-		return nil, fr, receipt, aerr
 	}
 	fg = ac.guardBase(fg)
 	// A merged or closed change's branch is done: refuse before anything is written to it. Read
