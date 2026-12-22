@@ -63,26 +63,7 @@ The /42 outcome also cites #3584 and #3931. The verifier selects the delivery ap
 
 ## Human decision
 
-Some checks are run twice: once on the merged change and once on the code just before it, to show
-that the check fails without the change. The offline runner has only the modules that the merged
-code needs. When the older code needs a version that was not downloaded, the second run cannot reach
-the check. This brief adds a networked preparation step that downloads those versions first. The
-decision is what that step may take as its input, because the input decides which historical module
-paths are requested from the network.
-
-Options:
-1. **One verifier-selected merged pull request (recommended).** It must belong to this same
-   repository and brief, and is corroborated through the existing admitted host-side forge reader,
-   with its immutable merge and exact first parent checked in the source history. Historical
-   dependency requests pass the existing public-module and checksum rules. An unavailable or
-   ambiguous binding returns could-not-check. A supplied raw revision, a mutable branch, an ambient
-   module cache or an unexamined first pull request in a list is insufficient as the input.
-2. **No preparation step.** Checks whose older code needs a version that was not downloaded keep
-   their host-based fail-first execution. Other checks still run twice offline, as they do now.
-   This brief is then withdrawn, because the preparation step is all it adds.
-
-Default if no answer: none — blocks until answered.
-It allows new network requests, so it waits for a ruling. Option 1 is the recommendation.
+Approve the bounded input to the networked preparation step. The recommended scope is one verifier-selected merged PR for this same repository and brief, corroborated through the existing admitted host-side forge reader, with its immutable merge and exact first parent checked in the source history. Historical dependency requests pass the existing public-module and checksum rules. An unavailable or ambiguous binding returns could-not-check. The alternative is continued host-based fail-first execution for these rows. A supplied raw revision, a mutable branch, an ambient module cache or an unexamined first PR in a list is insufficient.
 
 ## Task
 
