@@ -307,11 +307,20 @@ func TestNpmLockSpecMaps(t *testing.T) {
 		"root optional git":   {rootWith(`"optionalDependencies":{"dep":"github:o/r"}`), npmSpecRefused},
 		"root peer link":      {rootWith(`"peerDependencies":{"dep":"link:../dep"}`), npmSpecRefused},
 		"root overrides nest": {rootWith(`"overrides":{"dep":{".":"1.0.0","inner":"http://example.invalid/i.tgz"}}`), npmSpecRefused},
+		"root deps local":     {rootWith(`"dependencies":{"dep":"other.tgz"}`), npmSpecRefused},
+		"root dev local":      {rootWith(`"devDependencies":{"dep":"other.TAR.GZ"}`), npmSpecRefused},
+		"root optional local": {rootWith(`"optionalDependencies":{"dep":"1.0.0-x.tgz"}`), npmSpecRefused},
+		"root peer local":     {rootWith(`"peerDependencies":{"dep":"^1.0.0 || 1.x.tar "}`), npmSpecRefused},
+		"root override local": {rootWith(`"overrides":{"dep":{"inner":"other.tgz"}}`), npmSpecRefused},
+		"entry deps local":    {entry(`"dependencies":{"inner":"other.tar"}`), npmSpecRefused},
+		"entry peer local":    {entry(`"peerDependencies":{"inner":"other.tarxgz"}`), npmSpecRefused},
+		"entry alias local":   {entry(`"dependencies":{"inner":"npm:inner@^1.0.0-x.tgz"}`), npmSpecRefused},
 		"deps not a map":      {entry(`"dependencies":"inner"`), "not an object"},
 		"spec not a string":   {entry(`"dependencies":{"inner":1}`), "not a string"},
 		"case dependencies":   {entry(`"Dependencies":{"inner":"http://example.invalid/i.tgz"}`), "not \"dependencies\" exactly"},
 		"registry specs": {rootWith(`"dependencies":{"dep":"^1.0.0","a":"~1.2 || >=2.0.0 <3","b":"latest","c":"npm:@s/real@^1.0.0","d":"*","e":"","f":"1.x","g":"npm:real"},` +
 			`"overrides":{"dep":"$dep","a@1":{".":"1.2.3"}}`), ""},
+		"registry spellings": {rootWith(`"dependencies":{"a":"1.2.3-rc.1 - 2.X","b":"v10.20.30","c":"^19.0.0-rc-66855b96-20241106","d":"1.0.0+7.12","e":">= 1.*","f":"tgz","g":"npm:real@1.0.0-beta.12"}`), ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -396,14 +405,16 @@ func TestNpmManifestSpecs(t *testing.T) {
 	lock := npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`)
 	manifest := func(member string) string { return `{"name":"fixture",` + member + `}` }
 	cases := map[string]struct{ manifest, want string }{
-		"deps url":       {manifest(`"dependencies":{"dep":"http://registry.example.invalid/dep-1.0.0.tgz"}`), npmSpecRefused},
-		"dev shorthand":  {manifest(`"devDependencies":{"dep":"o/r"}`), npmSpecRefused},
-		"optional git":   {manifest(`"optionalDependencies":{"dep":"git+https://example.invalid/o/r.git"}`), npmSpecRefused},
-		"peer file":      {manifest(`"peerDependencies":{"dep":"file:../dep"}`), npmSpecRefused},
-		"overrides url":  {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep":"https://example.invalid/dep-1.0.0.tgz"}`), npmSpecRefused},
-		"overrides nest": {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep":{".":"1.0.0","inner":"file:../inner"}}`), npmSpecRefused},
-		"case deps":      {manifest(`"Dependencies":{"dep":"http://example.invalid/d.tgz"}`), "not \"dependencies\" exactly"},
-		"registry":       {manifest(`"dependencies":{"dep":"^1.0.0"},"devDependencies":{"t":"npm:@s/t@~2"},"overrides":{"dep":"$dep","t@2":{".":"2.1.0"}}`), ""},
+		"deps url":        {manifest(`"dependencies":{"dep":"http://registry.example.invalid/dep-1.0.0.tgz"}`), npmSpecRefused},
+		"dev shorthand":   {manifest(`"devDependencies":{"dep":"o/r"}`), npmSpecRefused},
+		"optional git":    {manifest(`"optionalDependencies":{"dep":"git+https://example.invalid/o/r.git"}`), npmSpecRefused},
+		"peer file":       {manifest(`"peerDependencies":{"dep":"file:../dep"}`), npmSpecRefused},
+		"overrides url":   {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep":"https://example.invalid/dep-1.0.0.tgz"}`), npmSpecRefused},
+		"overrides nest":  {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep":{".":"1.0.0","inner":"file:../inner"}}`), npmSpecRefused},
+		"deps local":      {manifest(`"dependencies":{"dep":"other.tgz"}`), npmSpecRefused},
+		"overrides local": {manifest(`"dependencies":{"dep":"1.0.0"},"overrides":{"dep":"other.tar.gz"}`), npmSpecRefused},
+		"case deps":       {manifest(`"Dependencies":{"dep":"http://example.invalid/d.tgz"}`), "not \"dependencies\" exactly"},
+		"registry":        {manifest(`"dependencies":{"dep":"^1.0.0"},"devDependencies":{"t":"npm:@s/t@~2"},"overrides":{"dep":"$dep","t@2":{".":"2.1.0"}}`), ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -444,6 +455,7 @@ func TestNpmInstalledTree(t *testing.T) {
 		"resolved other":  {`{"lockfileVersion":3,"packages":{"node_modules/dep":{"version":"1.0.0","resolved":"http://registry.example.invalid/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}}}`, "the attested lock does not bind"},
 		"integrity other": {`{"lockfileVersion":3,"packages":{"node_modules/dep":{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + other + `"}}}`, "the attested lock does not bind"},
 		"not in lock":     {`{"lockfileVersion":3,"packages":{"node_modules/dep":{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"},"node_modules/extra":{"version":"1.0.0","resolved":"https://registry.npmjs.org/extra/-/extra-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}}}`, "the attested lock does not bind"},
+		"link":            {`{"lockfileVersion":3,"packages":{"node_modules/dep":{"version":"1.0.0","link":true,"resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}}}`, "the attested lock does not bind"},
 		"no record":       {"-", "no record of the tree it installed"},
 	}
 	for name, c := range cases {
