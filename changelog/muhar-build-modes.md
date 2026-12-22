@@ -1,2 +1,0 @@
-### Added
-- `muhar` has an internal direct build mode that compiles each mutant's suite once with `go test -c` and then runs the test binaries directly. No flag turns it on. Shipped builds keep the classic path, and the README records the benchmark that decided this. `BenchmarkMutationBuildModes` measures the classic, direct and schemata modes on one compile-heavy fixture. `TestDirectParity` and `TestDirectUnsupported` check that direct mode gives the same per-mutant verdicts as the classic path and falls back to it, naming the reason, for any suite it cannot model.

@@ -158,3 +158,26 @@ func TestFinishNamesTheCheckoutWhoseLeaseCannotBeProved(t *testing.T) {
 		t.Fatalf("exit=%d deletes=%d; refusal must name the checkout that lacks evidence: %s", code, h.deletes(), h.errOut.String())
 	}
 }
+
+// A lease minted in a cell window carries the writer's cell marker between branch= and
+// review-run=; it is still the holder's lease, and nothing else may take that slot.
+func TestReviewLeaseMatchesCellMarkedClaim(t *testing.T) {
+	const base = "dispatch-claim " + finishClaimKey + " owner=reviews state=dispatched branch=-"
+	for _, tc := range []struct {
+		name, msg string
+		want      bool
+	}{
+		{"no cell marker", base + " review-run=" + firstReviewRun, true},
+		{"cell marker", base + " cell=acme review-run=" + firstReviewRun, true},
+		{"cell marker and note", base + " cell=acme review-run=" + firstReviewRun + " note=x y", true},
+		{"empty cell marker", base + " cell= review-run=" + firstReviewRun, false},
+		{"other field in the cell slot", base + " extra=1 review-run=" + firstReviewRun, false},
+		{"cell marker, other run", base + " cell=acme review-run=" + nextReviewRun, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := reviewLeaseMatches(tc.msg, finishClaimKey, "reviews", firstReviewRun); got != tc.want {
+				t.Fatalf("reviewLeaseMatches(%q) = %v, want %v", tc.msg, got, tc.want)
+			}
+		})
+	}
+}

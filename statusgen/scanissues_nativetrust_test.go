@@ -100,16 +100,20 @@ func TestScanIssuesTrustAndUnblockReadsUseNativeForgeNotGH(t *testing.T) {
 	writeStubBin(t, bin, "gh", "#!/bin/sh\necho 'gh: HTTP 401: Requires authentication (stub)' >&2\nexit 1\n")
 	writeStubBin(t, bin, "deskread", nativeDeskreadStub)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// The two pre-#1255 readers below launch the failing stub through ghGuard.
+	fakeGHBehindGuard(t)
 
 	repo := scanHomeRepo()
 
 	// Guard: the gh stub is effective — the pre-#1255 readers error. Without this a default
 	// that silently fell back to gh could pass on a broken stub.
-	if _, err := ghIssueBlessChecker(repo, 610); err == nil {
-		t.Fatal("ghIssueBlessChecker succeeded with `gh` stubbed to fail — the stub is not effective")
+	// Each error must be the stub's own: inside an admitted Verify row ghGuard
+	// refuses the launch first, and that refusal proves nothing about the stub.
+	if _, err := ghIssueBlessChecker(repo, 610); err == nil || !strings.Contains(err.Error(), "(stub)") {
+		t.Fatalf("ghIssueBlessChecker err = %v with `gh` stubbed to fail — the stub did not run", err)
 	}
-	if _, err := issueCommentLister(repo, 611); err == nil {
-		t.Fatal("issueCommentLister succeeded with `gh` stubbed to fail — the stub is not effective")
+	if _, err := issueCommentLister(repo, 611); err == nil || !strings.Contains(err.Error(), "(stub)") {
+		t.Fatalf("issueCommentLister err = %v with `gh` stubbed to fail — the stub did not run", err)
 	}
 
 	// Unit level: each production default reads with no working gh.

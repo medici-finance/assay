@@ -78,10 +78,18 @@ func TestVerifyflipProtectedOldHold(t *testing.T) {
 	if held, why := verifyPassHeldWitnessed(evidence, path); held {
 		t.Errorf("the autoflip read finds a superseded hold: %s", why)
 	}
-	// The plain read (close-verify, latestRun false) still reports it.
-	if held, _ := unroutedHeldLine(evidence, false); !held {
-		t.Errorf("the plain held read no longer sees the earlier hold")
+	// The plain read (close-verify, latestRun false) reads it only with rule
+	// 3d off; with 3d on the later strict PASS entry supersedes it there too.
+	if held, why := unroutedHeldLine(evidence, false); held {
+		t.Errorf("the plain held read finds a superseded hold: %s", why)
 	}
+	func() {
+		defer func(on bool) { heldPassRule = on }(heldPassRule)
+		heldPassRule = false
+		if held, _ := unroutedHeldLine(evidence, false); !held {
+			t.Errorf("with rule 3d off the plain held read no longer sees the earlier hold")
+		}
+	}()
 	if code, out, diag := runVF(t, root, "--sha", delivery); code != verifyflipExitOK {
 		t.Fatalf("flip refused: code=%d out=%s diag=%s", code, out, diag)
 	}
@@ -117,8 +125,10 @@ func TestVerifyflipProtectedLatestHold(t *testing.T) {
 		want   string
 	}{
 		"hold in the latest run": {
-			latest: func(rows, extra string) string { return rows + extra + "\n" + vlHeldProse + vfPass + "\n" },
-			want:   "still says HELD/could-not-check",
+			latest: func(rows, extra string) string {
+				return strings.Replace(rows, "| pass exit=1 |", "| could-not-check exit=-1 |", 1) + extra + "\n" + vlHeldProse + vfPass + "\n"
+			},
+			want: "could-not-check",
 		},
 		"latest run misses row 1": {
 			latest: func(rows, extra string) string { return dropRow(rows, "| 1 |") + extra + "\n" + vfPass + "\n" },
@@ -182,8 +192,11 @@ func TestHeldLatestTransitionMarker(t *testing.T) {
 			}
 			split := vlPart1 + marker + vlUTCTable(vfRow1, vlRow2) + "\n\n" + vlHeldProse + vlPart2 +
 				witnessTableFor(vfRow1) + "\n\n" + vfPass
-			if heldScanScope(split, true).latest {
-				t.Errorf("rule 3c is on with a credited witness table above the latest heading")
+			// Since statusgen/49 the Date (UTC) table above the heading is
+			// outside the credited run (the run boundary), so no reader the
+			// flip runs credits it.
+			if p, err := flipLatestPass(split); err == nil && strings.Contains(p.Run, "Date (UTC)") {
+				t.Errorf("the credited run reaches the Date (UTC) table above the latest heading")
 			}
 		})
 	}

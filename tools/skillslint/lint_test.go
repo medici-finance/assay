@@ -130,7 +130,7 @@ func TestLintSkills_TamperEvidentBareClaimFails(t *testing.T) {
 }
 
 // TestLintSkills_QualifiedUnforgeableClaimPasses proves the check does not
-// false-positive on the sanctioned phrasing already live in pr-review-desk
+// false-positive on the sanctioned phrasing already live in review-desk
 // and verify-desk SKILL.md: a banned word that is explicitly negated or
 // flagged as retired on the same line is not a bare overclaim.
 func TestLintSkills_QualifiedUnforgeableClaimPasses(t *testing.T) {

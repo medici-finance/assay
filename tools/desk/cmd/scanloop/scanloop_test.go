@@ -115,6 +115,11 @@ func TestTierPolicy_NeverRoutesToAHumanTier(t *testing.T) {
 // TestClassify_UnreadableLocalStateRoutesToJudgment — the bounded direction. A mechanical lane must
 // never act on state it could not read.
 func TestClassify_UnreadableLocalStateRoutesToJudgment(t *testing.T) {
+	// A uid-0 runner (a container row as root, #6998) still reads a mode-000
+	// directory, so the unreadable state cannot be staged there.
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-000 directory")
+	}
 	root := t.TempDir()
 	dir := filepath.Join(root, deskkit.ScanDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

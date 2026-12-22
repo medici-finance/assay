@@ -35,7 +35,9 @@ const Version = "1"
 
 // roles and outcomes are the closed sets, in the reference's order.
 var (
-	roles    = []string{"the-desk", "intake-desk", "worker-desk", "pr-review-desk", "verify-desk"}
+	// review-desk was renamed from pr-review-desk; the retired spelling stays in the
+	// closed set so a tick line from a window still presenting it keeps validating.
+	roles    = []string{"the-desk", "intake-desk", "worker-desk", "review-desk", "pr-review-desk", "verify-desk"}
 	outcomes = []string{"ok", "noop", "refused", "could-not-check"}
 )
 

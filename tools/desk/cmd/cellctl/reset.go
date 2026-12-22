@@ -451,7 +451,7 @@ func (c *Cell) cockpitWantValue() string {
 
 func cmdReset(cell string, hard bool) {
 	c := loadCell(cell)
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		die("reset currently supports house cells only")
 	}
 	plan, err := c.planReset(hard)

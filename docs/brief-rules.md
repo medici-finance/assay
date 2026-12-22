@@ -42,10 +42,11 @@ written, and what proves the Verify table can fail — and are stated once there
    the prose then survives as a caption on a real edge. `statusgen --lint` flags gate-shaped
    prose with no matching edge as an `ordering-gate` NOTICE (design: `docs/dependency-graph-design.md`
    §3.4); a per-line `<!-- graph: not-a-gate -->` waiver silences a false positive.
-5. **Data-first, roughly equal-sized pieces.** Split anything too big (a brief doing two
-   distinct roles becomes two). Reason: uneven briefs stall a wave and hide the real
-   critical path. Rough test: if the Task needs more than ~5 steps or touches >2 subsystems,
-   split at authoring time.
+5. **Data-first, capability-sized pieces.** Scope each brief to one coherent, testable
+   capability or enabling contribution (brief spec §1.2, §5.5); a brief doing two distinct,
+   separately deliverable roles becomes two. Task length and subsystem count are cues to
+   review scope, not split criteria. Split a broad prerequisite when a consumer needs only
+   an earlier part of it, and account for every original requirement when you do.
 6. **Find and verify the REAL head of the critical path.** The critical path is the chain
    that, if it slips, slips everything. The recurring failure is sequencing work behind a
    step that is itself blocked by something not even in the path. For each "smallest
@@ -162,23 +163,19 @@ nothing measured.
      (tracked in other-repo#NN)"`.
 
    Three rules follow from that table:
-   - **The brief carries a Verify row that runs the corroboration** —
-     `statusgen --consumers --brief <stream>/<NN>` — so the claims are re-run by whoever
-     verifies, not asserted once by whoever wrote them.
+   - **The brief carries a Verify row that checks the delivery.** In the same repository,
+     use `statusgen --root . --consumers --brief <stream>/<NN> --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"`.
+     Assert the exact summary counts. In a risk-bearing row, first test the delivered behavior
+     so its absence explains the failure on the parent.
    - **The `UNCHECKED` residue belongs in that row's "Expect" column**, in words a reviewer
      can weigh ("the two out-of-scope exclusions are judgements — reviewer confirms the
      frozen tree really has no live reader"). It does not get restated as fact in the
      frontmatter, where it would read as settled.
-   - **After the merge, the same row re-runs against the delivery.** On merged main HEAD
-     equals the base, so the branch diff is no evidence either way. The bare row then pins
-     itself to the brief's delivery and its first parent, read locally: the committed
-     Evidence's `Verification-Table:` marker when there is one, otherwise the one first-parent
-     commit whose message, or a commit it merged, carries `Brief: <stream>/<NN>`. The commit
-     that delivers the brief must therefore carry that trailer, and it must be the only one
-     (see [consumer delivery checks](consumer-delivery-checks.md)). When neither source names
-     exactly one delivery it exits **2 (COULD-NOT-CHECK)**; pass `--delivery <full-sha>
-     --base <its first parent>` explicitly. Exit 2 is deliberate — "could not check" must
-     never render as "checked clean".
+   - **After the merge**, run `statusgen verifyrun --brief <path> --fail-first --delivering-commit <landed-sha>`.
+     The runner supplies the delivery and first-parent IDs to both runs. An explicit
+     `--base` alone selects a branch diff, which can be empty on merged main.
+     See [consumer delivery checks](consumer-delivery-checks.md) for the history lookup
+     on existing bare commands and the cases that return exit 2.
 
    What the gate does **not** establish: that the list is COMPLETE. It judges the entries
    that were written; a consumer left off the list is invisible to it, and the run says so on
@@ -259,7 +256,7 @@ nothing measured.
     |---|---|
     | `pass` | the row ran and satisfied every constraint readable from its Expect cell |
     | `fail` | the row ran and contradicted one |
-    | `could-not-run` | **no verdict was produced** — command not found or not executable, an unsubstituted `<placeholder>`, a timeout, or a row whose Expect declares a numeric floor the output carries no number to compare against |
+    | `could-not-run` | **no verdict was produced** — command not found or not executable, an unsubstituted `<placeholder>`, a timeout, a row whose Expect declares a numeric floor the output carries no number to compare against, a piped row with a count floor whose last stage counted 0 after an upstream stage exited 126 or 127 (an upstream exit of 1 stays `fail`), or a command that returned an exit its Expect declares as could-not-check (below) |
 
     `verifyrun --check <path>` re-reads the section and exits **0** (every row witnessed,
     matching and passing), **1** (a witness records a failure), or **2** (a row has no witness,
@@ -284,6 +281,32 @@ nothing measured.
     reports that as exit 1 is recorded `fail`. And a row whose Expect is pure prose is decided
     on its exit status alone — the run says so on that row, and the output hash is what a
     reviewer weighs for the rest. `verifyrun` narrows the unproven set; it does not close it.
+
+    **Declaring a command's own could-not-check exit.** When the command under test has an
+    exit that means "I did not look" (no model logged in, no credential, an offline cache),
+    the Expect cell may name it beside the required exit, in a clause of its own that begins
+    `exit N (could-not-check)`:
+
+    ```text
+    exit 0; exit 4 (could-not-check) when no model is logged in
+    ```
+
+    A run that returns 4 is then `could-not-run` with a note naming the declared exit; a run
+    that returns 0 is judged as before; any other exit is `fail`. The clause is never the
+    required exit, even at the head of the cell, so a declared exit can never pass-count a
+    row. `could not check` and any letter case read the same; prose may follow the marker,
+    but the marker must sit directly after the code, at the head of its clause. The
+    declaration is read only where it is unambiguous:
+
+    - the cell must also name its required exit (a leading or marked `exit N` clause). In a
+      cell with no required exit, the clause declares nothing and the row is decided exactly
+      as before;
+    - a marker on `exit 0`, or on the required exit itself, declares nothing: that code
+      decides the row and cannot also mean the check did not look;
+    - an `exit N` without the marker stays prose, so a run returning it is `fail` — only a
+      declared exit leaves the fail set.
+
+    A declared exit is not prose, so the `exit-in-prose` lint does not list it.
 
 51. **A Verify row whose Expect is a clean repo-wide statusgen lint is credited when `statusgen --lint --acceptance-forge` is clean at the pinned revision, witnessed in the host lane.** Ruling: https://github.com/medici-finance/assay/issues/4823#issuecomment-6725046323
 
@@ -545,9 +568,14 @@ another instrument acts on — reports in three states, never two: **checked-cle
     view is the wrong read surface because another open PR may have already claimed the
     same number. The durable fix is **slug-identified briefs** (``<stream>/brief-01-three-state``
     instead of ``brief-01``) — the findings and intake registers already use this
-    pattern and have eliminated the collision class. Until slugs are adopted, the
-    CI check in ``.github/workflows/statusgen.yml`` flags a brief-NN filename whose
-    number duplicates one claimed by another open PR. Reason: three parallel sessions
+    pattern and have eliminated the collision class. Until slugs are adopted, two
+    checks hold the line. ``statusgen newbrief`` is the authoring check: it skips
+    any number an open PR already touches in the stream. ``statusgen --lint`` is
+    the gate: it refuses two brief files carrying one ``brief:`` ID and names both
+    paths, and CI runs it on the PR merged with main. Two open PRs that pick one
+    ID both pass until the first merges; the second goes red on its next CI run
+    after that (a push or a merge of main), and a run from before the first merge
+    does not re-lint it. Reason: three parallel sessions
     each picking next-free from merged main all claim the same number; at least one
     must renumber after the fact. Slug identity kills the counter entirely.
 19. **A register with per-entry files uses slugs, not sequential numbers.** Findings
@@ -671,6 +699,17 @@ passing run — which is why they are lint rules and not review vigilance.
     satisfy a named selector.
     - Write: `go test -run '^Name$' -v ./pkg/... > "${TMPDIR:-/tmp}/x.out" 2>&1
       && grep -F -e '--- PASS: Name' "${TMPDIR:-/tmp}/x.out"`.
+
+    A count of exactly one is accepted as well (#8555), in this one shape and no
+    other: `f=$(mktemp) && cd dir && go test -count=1 -v . -run '^Name$' > "$f"
+    2>&1; test "$(grep -c -F -e "--- PASS: Name " "$f")" -eq 1` (`; test` and
+    `&& test` both work). The selector is anchored at both ends, the file is
+    fresh, and the pattern ends with a space so that a passing subtest of a
+    failed test does not count. A test that matches nothing counts 0 and fails
+    the row. The shape is for one package: a package pattern with `...`, or a
+    second package word starting with `.`, keeps the notice. Any other comparison (`-ge`, `-eq 2`), a second selector,
+    another file, a command before the shape, or a trailing `; …`, `|| …` or
+    `| …` keeps the notice.
 
     `-run '^$'` is exempt: it is the standard idiom for running NO tests
     alongside `-bench`/`-fuzz`, deliberately matches no test name, and so has
@@ -866,8 +905,9 @@ passing run — which is why they are lint rules and not review vigilance.
       version 2 span whose source repository is outside that set is
       `credit=not-credited`.
       Known limits: a
-      linked worktree's git directory is not mounted in the container, so rows
-      that need git history run on the host, and the container takes its
+      linked worktree's git directory is not mounted in the container unless the
+      open step took `--git-history` and it is mounted read-only as printed, so
+      otherwise rows that need git history run on the host, and the container takes its
       Runner cell only from the receipt, which is keyless: the close step's
       host re-derivation is what confirms it, and a receipt written by an
       older `statusgen` (no `runner` or `runner_tree`) is refused; the
@@ -934,8 +974,18 @@ passing run — which is why they are lint rules and not review vigilance.
       Close compares the exact table, descriptor, source, changes and witness
       commands. `deskdispatch --check-verifier` runs only on the dispatch host:
       a different runtime still refuses `environment changed since admission:
-      runtime`; never re-admit inside the runner. `--in-container`, `--check`
-      and cross-repository admission with the record stay refused. Protected
+      runtime`; never re-admit inside the runner. Under
+      cross-repository transition admission (a version-2 binding),
+      cross-repository admission may carry the record on the host and in the
+      bracket: the plan is computed from the tracking
+      checkout, which must be clean at the bound tracking commit and hold the
+      bound brief bytes before and after planning; the approval is read from
+      the binding's tracking repository, and an `origin` naming another
+      repository refuses before any forge read; the rows run in the deliverable
+      home at the bound source. The receipt's acceptance member also carries the
+      tracking commit and brief digest, each equal to the binding's.
+      `--in-container` and `--check` with the record still refuse, and so does
+      `--fail-first` under cross-repository admission. Protected
       container execution needs explicit `--root` and refuses `--fail-first`,
       whose baseline history is outside this plan. Credit is unchanged (`credit=credited` only); a digest match alone grants none.
     - `check` — deterministic but ENV-BOUND (a live PEM, a real queue, a tool on
@@ -1007,15 +1057,64 @@ passing run — which is why they are lint rules and not review vigilance.
     which admits neither `:` nor `,`, so the form parses without ambiguity. A row
     that declares no names receives none from the cell's dev-env file
     ([`../containers/secrets.md`](../containers/secrets.md) §4.5). A declarable
-    name matches `DEVENV_[A-Z0-9_]+` and nothing else (deny by default): no shell,
-    loader, interpreter, forge client, git or Assay component reads that namespace
-    on its own. The row passes a declared value to its tool explicitly in its own
+    name matches `DEVENV_[A-Z0-9_]+`, or `ASSAY_TEST_[A-Z0-9_]+` except every name
+    under `ASSAY_TEST_DOCKER_`, and nothing else (deny by default): no shell,
+    loader, interpreter, forge client, git or Assay component reads the `DEVENV_`
+    namespace on its own. Only `DEVENV_` names come from the dev-env file. An
+    `ASSAY_TEST_` name is the test-service exception (verifyrun-services/02,
+    [D1 amendment](https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987)):
+    an admitted run adds back, after its scrub, the inherited value of each one the
+    row's own cell declares, and only to that row; it is never read from the file.
+    An `ASSAY_TEST_DOCKER_*` name points a row at a container engine and is never
+    declarable. The row passes a declared value to its tool explicitly in its own
     command (`PGHOST="$DEVENV_PGHOST" psql …`), where review sees it. In every
     table with the column, whatever the row's class, `statusgen --lint`
     hard-errors on a malformed name, a duplicate name, a name outside the
     allow-list (naming its class where it is a path-and-home, dynamic-loader,
-    interpreter-options, tool-configuration, agent-socket or Assay name) and
-    declared names on any kind but `service`.
+    interpreter-options, tool-configuration, agent-socket or Assay name, and the
+    container-engine exclusion for an `ASSAY_TEST_DOCKER_*` name) and declared
+    names on any kind but `service` or `host:<name>`.
+
+    A `host:<name>` cell may DECLARE PATH INPUTS (statusgen/50):
+    `host:<name>:<NAME>=<kind>[,<NAME>=<kind>…]`, for example
+    `host:fixtures:ASSAY_INPUT_FIXTURE_DIR=dir`. `<kind>` is `dir` (one directory)
+    or `map` (a JSON object of at most 8 lower-case aliases, each matching
+    `[a-z][a-z0-9-]{0,15}`, to directories). A path input name matches
+    `ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}` and nothing else: no tool reads that
+    namespace, and a structural test (`TestRowInputToolReads`) keeps it unread by
+    every Go module and tracked `*.sh` file outside `testdata/`. Inside the
+    namespace a credential-shaped name (`TOKEN`, `SECRET`, `PASSWORD`,
+    `CREDENTIAL`, `PRIVATE`, a `_KEY` suffix) is refused, and so is a name an
+    admitted run already passes through another channel. An admitted run passes a
+    declared input only to the declaring row, and only when the operator named
+    `verifyrun --input-root <dir>`: the root is refused when it is the filesystem
+    root, is or contains a home directory, or holds a byte the map encoder does
+    not reproduce. The homes are `HOME` and the account's user-database home,
+    each as given and resolved and, on darwin, also spelled through the data
+    volume (`/System/Volumes/Data`), whose firmlinks give every home that second
+    spelling; the root is compared with them by spelling, and by file identity
+    with each of them and each of their ancestors, and a root that cannot be
+    read for that comparison is refused. Each value must resolve, symbolic links
+    followed, to a directory inside the root, holding no `|`, that is not (nor
+    has, between it and the root, the root included, a directory that is), by
+    file identity, a home directory or one of its ancestors; a directory on that
+    walk that cannot be read refuses the value. The value passed is the
+    resolved path; the row's origin line and every output read the root as
+    `<input-root>`. Three limits are left to the operator: a root inside a home
+    directory (one below a home, not the home or above it) is accepted, so
+    choosing a root that holds nothing sensitive is the operator's act; the
+    check compares the root, each value and the directories between them, not
+    everything below them, so a home that a root or value holds below it only
+    through another mount (a bind mount, a firmlink other than the darwin data
+    volume's) is not found, and ruling such a mount out is the operator's act;
+    and a value is resolved when the row is admitted and passed as a path, so a
+    directory under the root that changes between admission and the row's run
+    (an earlier row, another writer) is not re-checked. Every refusal,
+    and a value the run lacks, is could-not-run; a user-database lookup that fails
+    is could-not-check. The container-netns lane passes no path input, so a
+    declaring row is could-not-run there. `statusgen --lint` hard-errors on a host
+    declaration without a kind or with an unknown kind, names on a bare `host`
+    cell, a refused name and a name declared twice.
 
     `<name>` is lower-case letters, digits, `.`, `_` and `-`. In a table that
     carries the column, `statusgen --lint` hard-errors (PROBLEM) on an Env cell
@@ -1030,7 +1129,7 @@ passing run — which is why they are lint rules and not review vigilance.
     the checkout. A row that needs a project secret or a live service is witnessed
     by someone other than the implementer, in the environment it names; the
     implementer's own report of its run is not that witness (see the verify-desk
-    and pr-review-desk skills).
+    and review-desk skills).
 
     *(Numbering note: the authoring repo's copy of this file allocated this rule and
     the typed-edge rule in the Dependencies section the same number in parallel —

@@ -73,6 +73,7 @@ func dispatchPromptOriginRC(t *testing.T, origin, kit, item string, extra ...str
 	args := []string{item, "--root", root, "--repo", allowedRepo, "--kit", kit,
 		"--dry-run", "--prompt-file", promptFile}
 	if kit == "verifier" {
+		bkSpec(t, root, briefIDFromItem(item))
 		args = append(args, "--model", "gpt-6-astra", "--brief", "spec.md")
 	}
 	args = append(args, extra...)

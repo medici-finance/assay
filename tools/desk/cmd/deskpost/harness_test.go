@@ -136,6 +136,9 @@ type fakeGH struct {
 	// prBody is the PR description GET /pulls/{n} serves (the desk-decided block's surface).
 	// The PR's labels in that payload are prLabels, the same set the label routes mutate.
 	prBody string
+	// deps is the status of each OTHER pull a `Hold-until:` line may name, by number (#8391):
+	// "open", "closed", "merged", or "error".
+	deps map[int]string
 	// onSecondPullRead, when set, runs (under the fake's lock) just before the SECOND
 	// GET /pulls/{n} is served — ready's pre-mutation re-read — so a test can edit the PR's
 	// labels or body between the precondition checks and the mutation without moving the head.
@@ -356,6 +359,18 @@ func (f *fakeGH) handler(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		if st := f.deps[n]; st != "" {
+			switch st {
+			case "error":
+				w.WriteHeader(http.StatusInternalServerError)
+			case "merged":
+				writeJSON(map[string]any{"number": n, "state": "closed", "merged": true,
+					"merged_at": "2026-01-03T00:00:00Z"})
+			default:
+				writeJSON(map[string]any{"number": n, "state": st, "merged": false})
+			}
+			return
+		}
 		f.mu.Lock()
 		call := f.pullCalls
 		f.pullCalls++
@@ -368,7 +383,8 @@ func (f *fakeGH) handler(w http.ResponseWriter, r *http.Request) {
 			ChangedFiles: f.reportedChangedFiles(),
 			Head: struct {
 				SHA string `json:"sha"`
-			}{SHA: f.headFor(call)},
+				Ref string `json:"ref"`
+			}{SHA: f.headFor(call), Ref: "feat/x"},
 			Body: f.prBody,
 		}
 		f.mu.Lock()

@@ -45,7 +45,7 @@ is not a pass.
   security-gate carve-out, quoting the rule it is bound by rather than restating
   it). It IS a site for git-push-policy and no-attribution, which bind every role
   that pushes.
-- **pr-review-desk / insight-routing** — pr-review-desk carries a one-line
+- **review-desk / insight-routing** — review-desk carries a one-line
   *pointer* to the insight-routing rule inside its discovery-routing table, not a
   restatement. A pointer needs no derivation, so it is not a declared site.
 
@@ -65,7 +65,7 @@ repo, not as commentary. The per-loop example lists that made the old copies wra
 differently are folded into one shared list — the examples were always
 illustrative, not per-loop policy.
 
-pr-review-desk is deliberately not a site (it carries a one-line pointer, not a
+review-desk is deliberately not a site (it carries a one-line pointer, not a
 restatement). intake-desk: see "What is NOT here".
 
 - site: plugins/assay/skills/the-desk/SKILL.md
@@ -113,15 +113,14 @@ irreducibles, not drift. intake-desk: see "What is NOT here".
 
 - site: plugins/assay/skills/the-desk/SKILL.md
 - site: plugins/assay/skills/worker-desk/SKILL.md
-- site: plugins/assay/skills/pr-review-desk/SKILL.md
+- site: plugins/assay/skills/review-desk/SKILL.md
 - site: plugins/assay/skills/verify-desk/SKILL.md
 - site: plugins/assay/skills/pr-shepherd/SKILL.md
 
 ```text
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
-  standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`).
+  standing-authorized for every desk/loop** — the worker loop uses `deskpr create`.
   **The verify desk lands verdicts through the project's verdict-transcription lane** where the
   project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
   push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need
@@ -144,7 +143,7 @@ history rewrite.
 
 - site: plugins/assay/skills/the-desk/SKILL.md
 - site: plugins/assay/skills/worker-desk/SKILL.md
-- site: plugins/assay/skills/pr-review-desk/SKILL.md
+- site: plugins/assay/skills/review-desk/SKILL.md
 - site: plugins/assay/skills/verify-desk/SKILL.md
 - site: plugins/assay/skills/pr-shepherd/SKILL.md
 
@@ -180,7 +179,7 @@ with them.
 
 - site: plugins/assay/skills/the-desk/SKILL.md
 - site: plugins/assay/skills/worker-desk/SKILL.md
-- site: plugins/assay/skills/pr-review-desk/SKILL.md
+- site: plugins/assay/skills/review-desk/SKILL.md
 - site: plugins/assay/skills/verify-desk/SKILL.md
 - site: plugins/assay/skills/intake-desk/SKILL.md
 - site: plugins/assay/skills/pr-shepherd/SKILL.md
@@ -226,7 +225,7 @@ each loop needs in hand, not a second statement of the contract.
 
 - site: plugins/assay/skills/the-desk/SKILL.md
 - site: plugins/assay/skills/worker-desk/SKILL.md
-- site: plugins/assay/skills/pr-review-desk/SKILL.md
+- site: plugins/assay/skills/review-desk/SKILL.md
 - site: plugins/assay/skills/verify-desk/SKILL.md
 - site: plugins/assay/skills/intake-desk/SKILL.md
 
@@ -278,7 +277,7 @@ it are exactly the cross-desk hand-offs this block governs.
 
 - site: plugins/assay/skills/the-desk/SKILL.md
 - site: plugins/assay/skills/worker-desk/SKILL.md
-- site: plugins/assay/skills/pr-review-desk/SKILL.md
+- site: plugins/assay/skills/review-desk/SKILL.md
 - site: plugins/assay/skills/verify-desk/SKILL.md
 - site: plugins/assay/skills/intake-desk/SKILL.md
 - site: plugins/assay/skills/pr-shepherd/SKILL.md

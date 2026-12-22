@@ -29,6 +29,7 @@ const freshWorktreeSafetyWindow = beaconFreshWindow
 
 // pruneResult is the outcome of one sweep.
 type pruneResult struct {
+	reviews    reviewBacklog
 	bookkept   int // admin entries dropped by `git worktree prune` (dirs already gone)
 	removed    int // merged+clean worktrees removed
 	lockedHeld int // the subset of skips held by the lock gate
@@ -386,9 +387,13 @@ func runPrune(f pruneFlags) (err error) {
 		}
 		pruneMaintenance(ctx, dir, opts, os.Stderr)
 		ac.detail = pruneAuditDetail(res)
-		if res.bookkept == 0 && res.removed == 0 && res.reaped == 0 && len(res.reclaimed) == 0 &&
+		if res.bookkept == 0 && res.removed == 0 && res.reviews.retired == 0 && res.reaped == 0 && len(res.reclaimed) == 0 &&
 			len(res.staleRegs) == 0 && res.branchGC.collected() == 0 && res.cache.reclaimed == 0 && len(res.cache.reaped) == 0 {
 			ac.successResult = deskkit.ResultNoop
+		}
+		if opts.dryRun {
+			// The audit row of a dry run says so: it removed nothing, whatever it counted.
+			ac.successResult = deskkit.ResultDryRun
 		}
 		return nil
 	}
@@ -411,48 +416,70 @@ func runPrune(f pruneFlags) (err error) {
 // facts and only one of them should ever read as zero. The cache pressure pass's segment
 // appears only when that pass acted or found pressure (cachepressure.go, the noise-floor
 // contract): a sweep whose caches are all within policy says nothing about them.
+//
+// A --dry-run line leads with `deskwt prune --dry-run:` and words every count of an act as
+// the plan it is (sweepCounts).
 func pruneSummaryLine(res pruneResult) string {
+	if res.dryRun {
+		return "deskwt prune --dry-run: " + sweepCounts(res)
+	}
+	return "deskwt prune: " + sweepCounts(res)
+}
+
+// pruneAuditDetail is the same counts in the audit line's detail field.
+func pruneAuditDetail(res pruneResult) string {
+	if res.dryRun {
+		return "dry-run: " + sweepCounts(res)
+	}
+	return sweepCounts(res)
+}
+
+// sweepCounts is the ONE wording of a sweep's counts, shared by the summary line and the
+// audit detail so the two cannot drift apart.
+//
+// Under --dry-run the sweep removed, unlocked, reaped, cleared, retired and collected
+// NOTHING, so every count of an act is worded as the plan it is: "would remove 3
+// merged+clean worktrees", never "removed 3" (issue #8628 — an operator who previewed a
+// sweep read "removed 39 merged+clean worktrees" and could not tell the plan from an act).
+// A count of HOLDS reads the same in both modes, because a hold is a judgement, not an act.
+// The cache segment needs no plan form: a dry run reclaims and reaps nothing, so those
+// counts stay zero, and a root it would act on is counted as deferred, which is true.
+func sweepCounts(res pruneResult) string {
+	act := func(live, plan string) string {
+		if res.dryRun {
+			return plan
+		}
+		return live
+	}
+	gc := fmt.Sprintf("%s %d (merged %d, cherry-clean %d), branches-held %d",
+		act("branches-gc", "branches-gc-would-collect"),
+		res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
 	if res.branchGC.only {
 		// --branches-only: the worktree arms did not run, so their zeros are not counts of
 		// anything and the line leads with the half that did.
-		return fmt.Sprintf("deskwt prune: branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
-			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
+		return gc
 	}
-	line := fmt.Sprintf(
-		"deskwt prune: pruned %d bookkeeping entr%s, removed %d merged+clean worktree%s, held %d (locked-held %d), locks-reclaimed %d, dead-session-reaped %d, branches-deleted %d",
-		res.bookkept, plural(res.bookkept, "y", "ies"),
-		res.removed, plural(res.removed, "", "s"),
-		len(res.skips), res.lockedHeld, len(res.reclaimed), res.reaped, len(res.branches))
-	line += staleRegSegment(len(res.staleRegs))
-	line += verifyParentSegment(res.verifyParents)
+	line := fmt.Sprintf("%s %d bookkeeping entr%s, %s %d merged+clean worktree%s, held %d (locked-held %d), %s %d, %s %d",
+		act("pruned", "would prune"), res.bookkept, plural(res.bookkept, "y", "ies"),
+		act("removed", "would remove"), res.removed, plural(res.removed, "", "s"),
+		len(res.skips), res.lockedHeld,
+		act("locks-reclaimed", "locks-would-reclaim"), len(res.reclaimed),
+		act("dead-session-reaped", "dead-session-would-reap"), res.reaped)
+	if !res.dryRun {
+		// The stale branch of a reaped tree is resolved and deleted only by a live reap, so
+		// a dry run has no branch count to report; its REAP plan rows name each tree.
+		line += fmt.Sprintf(", branches-deleted %d", len(res.branches))
+	}
+	line += ", " + res.reviews.summary(res.dryRun)
+	line += staleRegSegment(len(res.staleRegs), res.dryRun)
+	line += verifyParentSegment(res.verifyParents, res.dryRun)
 	if res.branchGC.ran {
-		line += fmt.Sprintf(", branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
-			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
+		line += ", " + gc
 	}
 	if res.cache.ran && res.cache.notable() {
 		line += ", " + res.cache.summarySegment()
 	}
 	return line
-}
-
-// pruneAuditDetail is the same counts in the audit line's detail field.
-func pruneAuditDetail(res pruneResult) string {
-	if res.branchGC.only {
-		return fmt.Sprintf("branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
-			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
-	}
-	detail := fmt.Sprintf("pruned %d bookkeeping, removed %d, held %d (locked-held %d), locks-reclaimed %d, dead-session-reaped %d, branches-deleted %d",
-		res.bookkept, res.removed, len(res.skips), res.lockedHeld, len(res.reclaimed), res.reaped, len(res.branches))
-	detail += staleRegSegment(len(res.staleRegs))
-	detail += verifyParentSegment(res.verifyParents)
-	if res.branchGC.ran {
-		detail += fmt.Sprintf(", branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
-			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
-	}
-	if res.cache.ran && res.cache.notable() {
-		detail += ", " + res.cache.summarySegment()
-	}
-	return detail
 }
 
 // renderSweepDetail writes the lines that must never be reduced to a count: every lock this
@@ -473,7 +500,11 @@ func renderSweepDetail(w io.Writer, res pruneResult) {
 		fmt.Fprintln(w, "  "+staleRegLine(e, res.dryRun))
 	}
 	for _, r := range res.reclaimed {
-		fmt.Fprintf(w, "  reclaimed lock on %s — reason %s — stale: %s\n", r.path, lockReasonText(r.reason), r.why)
+		verb := "reclaimed lock on"
+		if res.dryRun {
+			verb = "would reclaim lock on"
+		}
+		_, _ = fmt.Fprintf(w, "  %s %s — reason %s — stale: %s\n", verb, r.path, lockReasonText(r.reason), r.why)
 	}
 	// The dead-session plan. A DRY RUN prints it whole — every worktree the arm considered,
 	// REAP and KEEP alike, with the session it attributed and the reason — because
@@ -553,7 +584,7 @@ func runPruneLoop(guard *pathGuard, dir, cwd string, interval time.Duration, opt
 		if !swept {
 			fmt.Fprintf(os.Stdout, "%s deskwt prune tick %d: %s — skipped\n", nowStamp(), ticks, why)
 		} else {
-			totalRemoved += res.removed
+			totalRemoved += res.removed + res.reviews.retired
 			totalReclaimed += len(res.reclaimed)
 			var tick string
 			if res.branchGC.only {
@@ -565,6 +596,7 @@ func runPruneLoop(guard *pathGuard, dir, cwd string, interval time.Duration, opt
 			} else {
 				tick = fmt.Sprintf("%s deskwt prune tick %d: bookkept=%d removed=%d held=%d locked_held=%d locks_reclaimed=%d",
 					nowStamp(), ticks, res.bookkept, res.removed, len(res.skips), res.lockedHeld, len(res.reclaimed))
+				tick += " " + res.reviews.summary(res.dryRun)
 				if res.branchGC.ran {
 					tick += fmt.Sprintf(" branches_gc=%d (merged=%d cherry=%d) branches_held=%d",
 						res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
@@ -866,8 +898,22 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// Under --dry-run this pass REPORTS what it would unlock and unlocks nothing: a dry run
 	// that silently retired locks would be a worse surprise than one that silently pruned
 	// bookkeeping, and both are now off the dry-run path.
+	// A pending review owns its lock even during opt-in stale-lock recovery. The admin map
+	// is read once per sweep. A failed read is kept, not returned: the sweep continues and
+	// every tree it cannot map is held below, never judged idle or free of a review handoff.
+	admins, adminsErr := guard.worktreeAdminDirs()
 	if opts.reclaimStaleLocks {
-		reclaimed, warns, rerr := reclaimStaleLocksMode(guard, dir, cwd, opts.lockTTL, opts.dryRun, staleRegHeldLocked(staleVerdicts))
+		except := staleRegHeldLocked(staleVerdicts)
+		if except == nil {
+			except = map[string]bool{}
+		}
+		for rt := range locked {
+			// With no readable registry, any lock may belong to a pending review.
+			if adminsErr != nil || hasReviewReceipt(admins[rt]) {
+				except[rt] = true
+			}
+		}
+		reclaimed, warns, rerr := reclaimStaleLocksMode(guard, dir, cwd, opts.lockTTL, opts.dryRun, except)
 		res.reclaimed = reclaimed
 		res.warns = append(res.warns, warns...)
 		if rerr != nil {
@@ -935,15 +981,6 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// candidate this sweep.
 	admissions, admErr := guard.verifierAdmissions()
 
-	// The activity gate's admin map, read once per sweep (after the reclaim pass's
-	// bookkeeping prune, so it maps the registration as it stands). A failed read is kept,
-	// not returned: every candidate is then HELD as unverifiable, never judged idle.
-	var admins map[string]string
-	var adminsErr error
-	if opts.minIdle > 0 {
-		admins, adminsErr = guard.worktreeAdminDirs()
-	}
-
 	// pendingRemoved collects the trees deleted in this loop. Their admin entries are
 	// dropped ONCE after the loop (see the batched deregistration below), not per removal.
 	var pendingRemoved []string
@@ -1009,6 +1046,31 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 				admHold = admissionHoldReason(admissions, rt, sweepNow)
 			}
 		}
+		if admins[rt] == "" && !protected {
+			// Without its admin entry a pending review handoff cannot be ruled out.
+			why := "could-not-check: no admin entry points at this worktree"
+			if adminsErr != nil {
+				why = "could-not-check: worktree registry (" + errText(adminsErr) + ")"
+			}
+			res.skips = append(res.skips, skipEntry{rt, why})
+			continue
+		}
+		reviewHold := admHold
+		if protected {
+			reviewHold = protectedReason(guard, cwd, rt)
+		} else if isLocked {
+			reviewHold = lockedReason(reason)
+		} else if reviewHold == "" {
+			reviewHold = idleHold
+		}
+		if handled, removed := checkReviewReceipt(guard, sc, admins[rt], dir, rt, reviewHold, opts, &res); handled {
+			if removed {
+				removedPaths = append(removedPaths, rt)
+			} else if isLocked {
+				res.lockedHeld++
+			}
+			continue
+		}
 		if opts.reapDeadSessions && admHold != "" {
 			v := reapVerdict{path: rt, reason: admHold}
 			if isLocked {
@@ -1051,6 +1113,10 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 					res.reaped++
 					res.plan = append(res.plan, v)
 					removedPaths = append(removedPaths, rt)
+					continue
+				}
+				if hasReviewReceipt(admins[rt]) {
+					res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
 					continue
 				}
 				branch, rerr := reapWorktree(sc, dir, rt, isLocked)
@@ -1233,6 +1299,10 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// A worktree closes its own repo handle's reference here: the sweep may hold an
 		// open *gitcore.Repo on a tree it is about to delete, and nothing reads it again.
 		delete(sc.repos, rt)
+		if hasReviewReceipt(admins[rt]) {
+			res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
+			continue
+		}
 		if rmErr := removeWorktreeTree(rt); rmErr != nil {
 			res.skips = append(res.skips, skipEntry{rt, "removal failed: " + rmErr.Error()})
 			continue

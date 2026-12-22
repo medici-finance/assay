@@ -236,8 +236,8 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	if cockpit.Cockpit != "" {
 		fmt.Printf("[cockpit] %s=%s (%s)\n", envAssayCockpit, cockpit.Cockpit, cockpit.Why)
 	}
-	fmt.Printf("[launch] %s/%s kind=%s model=%s effort=%s provider=%s harness=%s session=%s config=%s cwd=%s desk_roots=%s (desk verbs → HOME=%s)\n",
-		c.Name, role, c.Kind, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, session, cfg, wt, orDefault(deskRoots, "unset"), c.Home)
+	fmt.Printf("[launch] %s/%s kind=%s%s model=%s effort=%s provider=%s harness=%s session=%s config=%s cwd=%s desk_roots=%s (desk verbs → HOME=%s)\n",
+		c.Name, role, c.Kind, c.identityShown(), modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, session, cfg, wt, orDefault(deskRoots, "unset"), c.Home)
 
 	// A host window binds no role secret (rolesecret.go): a path variable the launching shell
 	// carried is removed, so no host window looks like, or is, a holding window.
@@ -248,6 +248,15 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	}
 	if harness != "codex" {
 		env = envSet(env, "PATH", filepath.Join(c.Dir, "shim")+string(filepath.ListSeparator)+c.Env.Get("PATH"))
+	}
+	// A peer window (#5877) is composed from this shell with every identity, git,
+	// ssh and netrc name removed and the cell's own paths and the fail-closed marker set, by the
+	// same function the custody check composes with. Both harness arms take it.
+	if c.Kind == "peer" {
+		if err := c.writePeerGitWrapper(); err != nil {
+			die("desk: %v", err)
+		}
+		env, _ = c.peerWindowEnv(env)
 	}
 	// The pinned desk-tools directory the shims above were generated against (genShims reads
 	// the same deskToolsBin), so deskboot's binary-pin step classifies them against the SAME
@@ -336,7 +345,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 				die("cursor cadence: %v", err)
 			}
 		}
-		argv = c.cursorLaunchArgv(role, model, wt)
+		argv = c.cursorLaunchArgv(role, model, wt, policyRes)
 		env = cursorLaunchEnv(env)
 	} else {
 		env = envSet(env, "CLAUDE_CONFIG_DIR", cfg)
@@ -416,6 +425,25 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 	if _, err := exec.LookPath("tmux"); err != nil {
 		die("desk: tmux is required for a scrubbed cell (the private-socket session) and is not on PATH")
 	}
+	scope, err := c.scrubbedRoleScope(wt)
+	if err != nil {
+		die("scrubbed launch refused: %v", err)
+	}
+	if err := c.checkIsolation(scope, harness); err != nil {
+		die("scrubbed launch refused: %v", err)
+	}
+	// The provider entrypoint validates the original role path, then resolves
+	// the registration again before starting the harness.
+	if provider == "" {
+		wt = scope.Worktree
+	}
+	argv := c.scrubbedLaunchArgv(role, harness, model, session, wt, provider)
+	if provider == "" {
+		argv, err = scope.Command(argv)
+		if err != nil {
+			die("scrubbed launch refused: %v", err)
+		}
+	}
 	_ = os.MkdirAll(filepath.Join(c.Dir, "run"), 0o700)
 	sockpath := filepath.Join(c.Dir, "run", "tmux.sock")
 	sessname := c.Name + "-cell"
@@ -434,25 +462,19 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 		child := deskkit.PerfAgentContext(performance[0], perfDeskFunction(role), nil, nil)
 		env.Pairs = deskkit.PerfContextEnv(env.Pairs, child, false)
 	}
-	argv := c.scrubbedLaunchArgv(role, harness, model, session, wt, provider)
 	if p, err := c.cachePolicy(); err != nil {
 		die("Go cache policy: %v", err)
 	} else if p != nil {
 		argv = append([]string{selfPath(), "cache-run"}, argv...)
 	}
-	var cmdline strings.Builder
-	cmdline.WriteString("env -i")
-	for _, kv := range env.Pairs {
-		cmdline.WriteString(" ")
-		cmdline.WriteString(bashQuote(kv))
-	}
-	for _, a := range argv {
-		cmdline.WriteString(" ")
-		cmdline.WriteString(bashQuote(a))
-	}
+	// tmux executes multiple arguments directly, without parsing policy text
+	// or environment values as shell input.
+	launch := []string{"-S", sockpath, "new-session", "-d", "-s", sessname, "-c", scope.Worktree, "/usr/bin/env", "-i"}
+	launch = append(launch, env.Pairs...)
+	launch = append(launch, argv...)
 	fmt.Printf("[launch] %s/%s kind=scrubbed model=%s harness=%s session=%s cwd=%s (env -i composed — see docs/cellctl.md Scrubbed cells)\n",
 		c.Name, role, model, harness, sessname, wt)
-	if err := exec.Command("tmux", "-S", sockpath, "new-session", "-d", "-s", sessname, "-c", wt, cmdline.String()).Run(); err != nil {
+	if err := exec.Command("tmux", launch...).Run(); err != nil {
 		_ = os.RemoveAll(lockdir)
 		die("scrubbed session launch failed: %v", err)
 	}

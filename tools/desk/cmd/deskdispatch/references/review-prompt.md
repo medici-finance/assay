@@ -54,6 +54,32 @@ Do NOT approve over red CI whatever local verification shows. A red rollup outra
 local trace: CI runs the real toolchain and a local stub does not, so when they disagree CI
 wins and the reviewer investigates WHY.
 
+<!-- lane:correctness:begin -->
+**Brief lifecycle preflight.** The gate is adopted when the base branch's required status
+checks include `lifecycle-preflight` (read the branch protection or ruleset required set; the
+same predicate `deskflip` reads). Where adopted, require a successful `lifecycle-preflight` check at the current head for every PR carrying a
+`Brief:` or `Cross-repo-brief:` delivery trailer, including a declared partial delivery. Only a
+check run created by GitHub Actions counts; a commit status of that name is not the result.
+Check runs are keyed by commit, so the run must also be titled for this PR
+(`lifecycle-preflight PR #<n>`); a success titled for another PR at the same head is not this
+PR's result. Read its classification and
+transition diagnostics against the current body and diff: a stored `todo` row and green lint
+do not prove the proposed delivery can advance. Genuine brief authoring and declared partial
+work may be exempt from an `implemented` transition only when statusgen classifies them that
+way; a prose claim or a skipped job grants no exemption. Missing, stale, skipped or unreadable
+evidence is could-not-check and blocks approval (clause 5). Cite the head and result in the
+verdict. Do not edit generated boards or invent an approval record to clear a failure:
+statusgen owns lifecycle policy; the reviewer inspects its result and `deskflip` enforces it.
+Before adoption, record the absent coverage as a note that does not block approval and route
+provisioning to the desk; do not report the prevention as live. A `Cross-repo-brief:` delivery
+is the exception to the blocking rule: statusgen never judges another repository's board, so its
+could-not-check result is expected. Record it as a maintainer-lane note (the brief's lifecycle is
+confirmed in its own repository and the PR is flipped by hand) and judge the rest of the PR on
+its merits; do not block approval on that result alone. On a mixed body that also carries a
+local `Brief:`, the note says the maintainer must confirm that local brief's lifecycle too, since
+no instrument judges it in this lane.
+<!-- lane:correctness:end -->
+
 **Stub-validation trap.** Proving a script emits the right argv is NOT proving the tool
 accepts it. A reviewer that stubs a binary to inspect its inputs must say so, and may not
 present that as end-to-end proof.
@@ -264,9 +290,11 @@ still yours to post, as an ordinary clause-13 finding.
 - **Post, confirm and release in one step.** `deskpost finish review|security-review
   <owner/repo> <N> --verdict … --head <full sha> --body-file F --claim <claim key>` posts the
   verdict, reads it back, and only then releases your dispatch claim; your assignment spells it
-  out when your claim key is one it accepts. Run the whole command, including its change
-  into the assigned review checkout, so finish reads that checkout’s lease receipt. Use an
-  absolute path to the verdict body. If it stops at its release step, the verdict
+  out when your claim key is one it accepts, with the exact checkout and dispatch ref when
+  available. Run the whole command, including its change into the assigned review checkout, so
+  finish reads that checkout’s lease receipt. Use an absolute path to the verdict body. Save
+  supporting artifacts outside the checkout and report their location to the desk before
+  exiting. If it stops at its release step, the verdict
   stands. Retry transient failures from the same checkout. Leave a changed or unprovable lease with the dispatching desk. A post may
   also print `verdict-time labels: applied <labels>` — the verb's own advisory size and
   surface labels, not a write of yours.

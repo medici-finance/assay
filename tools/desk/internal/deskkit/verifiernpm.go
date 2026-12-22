@@ -180,6 +180,9 @@ func npmCacheProblem(home, cache string) string {
 	if err != nil {
 		return fmt.Sprintf("npm cache %s: %v", cache, err)
 	}
+	// home is in its one spelling (verifierHome); the cache is put in the same
+	// one before the two are compared, whatever case the caller used.
+	resolved = verifierSpelling(resolved)
 	if rel, err := filepath.Rel(home, resolved); err == nil && filepath.IsLocal(rel) || resolved == home {
 		return fmt.Sprintf("npm cache %s sits inside the home; the cache must be outside it", cache)
 	}
@@ -335,8 +338,9 @@ func npmStageRun(dir, cache string, build bool) error {
 //
 // and, with build, `npm run build --offline --ignore-scripts` (the package's
 // own attested build script; no dependency's install script runs), both under
-// npmStageEnv: an allow-listed environment with a fresh, empty HOME and TMPDIR,
-// as an admitted Verify row gets. The home is
+// npmStageEnv: an allow-listed environment with a fresh, empty HOME and TMPDIR.
+// (An admitted Verify row's fresh HOME holds a keys-only roster copy; this
+// step's holds nothing.) The home is
 // then closed again with only the staged directories passed over, so the step
 // wrote nothing else, and the digest of the staged directories is bound to the
 // run record once. Only a version-1 (same-repository) run can be staged.

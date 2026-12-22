@@ -1,0 +1,41 @@
+{
+  "test": "go test . -run '^(TestFlipCorpusAdmit|TestFlipCorpusRefuse|TestFlipCorpusPlants|TestFlipOutcomeOrder|TestRunnerGrammarWriters)$' -count=1 -timeout 300s",
+  "control": {
+    "name": "reader admits every entry",
+    "file": "flipreader.go",
+    "old": "\tstamp, run, marks, runStart, err := flipStampFromEvidence(evidence, wantSHA, wantRunner)\n\tif err != nil {\n\t\treturn flipEvidence{}, err\n\t}",
+    "new": "\tstamp, run, marks, runStart, err := flipStampFromEvidence(evidence, wantSHA, wantRunner)\n\tif err != nil {\n\t\treturn flipEvidence{Stamp: \"2026-12-03 any @ 0000000\", Run: evidence}, nil\n\t}"
+  },
+  "mutations": [
+    {
+      "name": "witness closure reads the whole entry",
+      "file": "flipreader.go",
+      "old": "findings, refusal := closureRunWitnesses(verify, evidence, ev.Run, path)",
+      "new": "findings, refusal := closureRunWitnesses(verify, evidence, evidence, path)"
+    },
+    {
+      "name": "held layer scans prose of the whole entry",
+      "file": "verifyissues.go",
+      "old": "\treturn flipRunHeldRefusal(briefID, verify, run)\n}",
+      "new": "\treturn heldRefusal(briefID, \"implemented\", run, true)\n}"
+    },
+    {
+      "name": "descriptive grammar admits any text",
+      "file": "flipreader.go",
+      "old": "\treturn `^(?:` + strings.Join(parts, \"|\") + `)$`",
+      "new": "\treturn `^.+$`"
+    },
+    {
+      "name": "identity source contradiction ignored",
+      "file": "runnercell.go",
+      "old": "\t\t\t\tif src != \"\" && q != src {",
+      "new": "\t\t\t\tif false && src != \"\" && q != src {"
+    },
+    {
+      "name": "record at the credited source not read",
+      "file": "flipoutcome.go",
+      "old": "\tw := strings.ToLower(strings.TrimSpace(wantSHA))\n\tif w == \"\" {\n\t\treturn nil\n\t}",
+      "new": "\tw := strings.ToLower(strings.TrimSpace(wantSHA))\n\tif w != \"\" || w == \"\" {\n\t\treturn nil\n\t}"
+    }
+  ]
+}

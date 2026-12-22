@@ -1,2 +1,0 @@
-### Added
-- `deskwt stranded` is a read-only report on worktrees outside the sanctioned prefixes whose lock names no session. It prints the `git worktree unlock` and `git worktree remove` commands for each one that is clean (ignored files included) and whose HEAD equals its upstream, and lists the rest with the reason they are kept. Every row shows the lock reason. A held-branch refusal now names such a holder and the report, and `prune --reap-dead-sessions --dry-run` states how many out-of-prefix worktrees it keeps before it lists them.

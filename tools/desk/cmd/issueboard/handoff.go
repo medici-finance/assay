@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/deskcore/issueflow"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 func assessIssueHandoff(ph placeholderRow, item string, labels []string, now time.Time) issueflow.IntakeAssessment {
-	facts := issueflow.IntakeFacts{Item: item, Opened: ph.HandoffOpened, Candidate: issueflow.CandidateForLabels(issueflow.Candidate{Excluded: hasExcludedLabel(labels), DecisionOwed: hasDecisionLabel(labels)}, labels)}
+	facts := issueflow.IntakeFacts{Item: item, Opened: ph.HandoffOpened, Candidate: issueflow.CandidateForLabels(issueflow.Candidate{Excluded: hasExcludedLabel(labels), DecisionOwed: hasDecisionLabel(labels)}, deskkit.FoldAddressedToLoopNames(labels))}
 	for _, label := range labels {
 		if strings.EqualFold(strings.TrimSpace(label), "help wanted") {
 			facts.Candidate.HelpWanted = true

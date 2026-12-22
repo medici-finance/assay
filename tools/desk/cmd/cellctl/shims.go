@@ -14,6 +14,8 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
+const darwinGitDriver = "/Library/Developer/CommandLineTools/usr/bin/git"
+
 // shimTemplate is the generated wrapper body. The format has ONE owner, deskkit, because the
 // verifier's instrument pin check admits a shim only when it is byte-for-byte this template
 // rendered for the fields it carries (assay#5288); its rationale is documented there.
@@ -103,14 +105,26 @@ func hotfixShimBody(c *Cell, ghWrapDir string, ch deskkit.HotfixShimChoice) stri
 		"__CELL_HOME__", c.Home,
 		"__GH_WRAP__", ghWrapDir,
 		`"__BIN__"`, `"$bin"`,
-	).Replace(shimTemplate)
+	).Replace(c.shimTemplateFor())
 	nl := strings.IndexByte(body, '\n')
 	return body[:nl+1] + prelude + body[nl+1:]
 }
 
 // shimBody is the ordinary shim for one desk verb, exec'ing bin.
 func shimBody(c *Cell, ghWrapDir, bin string) string {
+	if c.Kind == "peer" {
+		return deskkit.RenderCellctlPeerShim(c.Name, c.Home, bin)
+	}
 	return deskkit.RenderCellctlShim(c.Name, c.Home, ghWrapDir, bin)
+}
+
+// shimTemplateFor is the shim template for this cell's kind: a peer cell's shim never reads the
+// operator's gh login (#5877); every other kind keeps the house template.
+func (c *Cell) shimTemplateFor() string {
+	if c.Kind == "peer" {
+		return deskkit.CellctlPeerShimTemplate
+	}
+	return shimTemplate
 }
 
 // genShims writes one wrapper per installed desk verb into <cell>/shim, the cell's `gh` wrapper
@@ -149,6 +163,20 @@ func (c *Cell) genShims() {
 			if werr := os.WriteFile(filepath.Join(shimDir, en.Name()), []byte(body), 0o755); werr != nil {
 				die("desk: cannot write shim %s: %v", en.Name(), werr)
 			}
+		}
+	}
+	if c.Kind == "scrubbed" && runtime.GOOS == "darwin" {
+		// /usr/bin/git invokes xcrun, whose cache is outside the cell.
+		// Link the direct driver inside the existing read-only shim path.
+		if _, err := exec.LookPath(darwinGitDriver); err != nil {
+			die("scrubbed launch needs the Command Line Tools Git driver: %v", err)
+		}
+		link := filepath.Join(shimDir, "git")
+		if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+			die("cannot replace cell Git shim: %v", err)
+		}
+		if err := os.Symlink(darwinGitDriver, link); err != nil {
+			die("cannot install cell Git shim: %v", err)
 		}
 	}
 	cellBin := filepath.Join(c.Dir, "bin")

@@ -53,7 +53,7 @@ func rsFixture(t *testing.T) (c *Cell, root, secret string) {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
-	newNativeContainer(cells, "sample", "example-org/example-repo", config, "the-desk worker-desk verify-desk pr-review-desk", "")
+	newNativeContainer(cells, "sample", "example-org/example-repo", config, "the-desk worker-desk verify-desk review-desk", "")
 	secretDir := filepath.Join(t.TempDir(), "secrets")
 	if err := os.Mkdir(secretDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestRoleSecretScope(t *testing.T) {
 	if ok, out := rsCheck(t, c); !ok {
 		t.Fatalf("a valid container-surface binding failed check:\n%s", out)
 	}
-	for _, role := range []string{"the-desk", "worker-desk", "verify-desk", "pr-review-desk"} {
+	for _, role := range []string{"the-desk", "worker-desk", "verify-desk", "review-desk"} {
 		p := c.nativeContainerPlan(role, "", "")
 		holder := role == "worker-desk" || role == "verify-desk"
 		m, mounted := rsSecretMount(p)
@@ -145,7 +145,7 @@ func TestRoleSecretScope(t *testing.T) {
 	}
 
 	// A binding to the reviewer (or intake, or the coordinator) refuses everywhere.
-	for _, bad := range []string{"pr-review-desk", "intake-desk", "the-desk"} {
+	for _, bad := range []string{"review-desk", "intake-desk", "the-desk"} {
 		_, _, secret := rsFixture(t)
 		c := rsBind(t, envRoleSecretSurface+"=container", envRoleSecrets+"=example-org/example-repo:"+bad+":fake-svc="+secret)
 		if _, err := c.roleSecretBindings(); err == nil || !strings.Contains(err.Error(), "only worker-desk and verify-desk") {
@@ -307,7 +307,7 @@ func TestRoleSecretCheck(t *testing.T) {
 		if !strings.Contains(out, want) || !strings.Contains(out, `dst=/run/secrets/role-fake-svc\,readonly`) {
 			t.Fatalf("dry run does not name the binding:\n%s", out)
 		}
-		out = captureStdout(t, func() { c.nativeContainer("desk", "pr-review-desk", "--harness", "codex", "--model", "test-model") })
+		out = captureStdout(t, func() { c.nativeContainer("desk", "review-desk", "--harness", "codex", "--model", "test-model") })
 		if strings.Contains(out, "role-secret") || strings.Contains(out, "ASSAY_ROLE_SECRET_") {
 			t.Fatalf("reviewer dry run carries a binding:\n%s", out)
 		}
@@ -350,7 +350,7 @@ func TestRoleSecretRevoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A non-holder writes nothing.
-	rp, rcfg := c.nativeContainerPlanCfg("pr-review-desk", "", "")
+	rp, rcfg := c.nativeContainerPlanCfg("review-desk", "", "")
 	if err := c.writeRoleSecretReceipts(rcfg, rp); err != nil {
 		t.Fatal(err)
 	}

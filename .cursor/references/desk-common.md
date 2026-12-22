@@ -3,7 +3,7 @@
 
 <!-- assay:harnesslint non-matrix-reference — harness-neutral procedure shared by the desk-role skills, not a per-harness capability binding; the capability-to-mechanism matrix and the per-skill degradation cells live in claude-code.md, codex.md and cursor.md -->
 
-The five desk-role skills (`the-desk`, `intake-desk`, `worker-desk`, `pr-review-desk`,
+The five desk-role skills (`the-desk`, `intake-desk`, `worker-desk`, `review-desk`,
 `verify-desk`) each carried the same procedure blocks, word for word. This file states each such
 block ONCE. Where a desk body used to carry the block it now carries a pointer here, under the same
 heading, so an in-body `§` cross-reference still lands; a sentence that belongs to one desk alone
@@ -153,10 +153,12 @@ other pipeline stages remain independently readable. Inbox forwards the selected
 `PR_MONITOR_REVIEW_OBSERVATION` to that reader. This adapter requires the source
 change shipping with this recipe; v1.0.59 alone does not contain this new flag.
 
-The prior supported recipe remains: run the unselected event monitor, retain the
-independent classified `deskboard actions --delta --quiet` cadence, and plan with
-`reviewloop plan --actions ACTIONS --prs PRS` using unique scratch files from
-`deskboard actions --out ACTIONS` and `deskboard prs --out PRS`. Legacy dispatch
+For the legacy recipe, run the unselected event monitor and keep the independent
+`deskboard actions --delta --quiet` cadence. Run `deskboard scratch` once to create
+a private directory. Use fresh filenames in that directory for `deskboard actions
+--out ACTIONS` and `deskboard prs --out PRS`, then pass those same paths to
+`reviewloop plan --actions ACTIONS --prs PRS`. See the review-desk skill for the
+complete example and desk-shell.md §Scratch files for older tools. Legacy dispatch
 omits `--observation`, and legacy throughput omits `--review-observation`. Run only
 one recipe’s effects. Before rollback, retain outstanding findings/handles, invalidate
 new-mode artifacts and reconcile completed effects; a mode switch does not cancel a
@@ -178,6 +180,65 @@ ENFILE incident, 2026-07-23: sprawl exhausted the system open-file table).
   `BLOCKED-ON-HUMAN`; filed under `question`, `help wanted` or `needs-decision` alone, the Act block
   rests on this rule, with no tool backstop.
 
+## Division of work and routing
+
+This section was written here first, not moved from the bodies. The `worker-desk`, `review-desk`,
+`the-desk`, `verify-desk` and `author-brief` skills point to it. Each desk's own grant or denial
+stays resident in its body, and no gate moves here. The split follows the maintainer's ruling on
+#8598 (https://github.com/medici-finance/assay/issues/8598#issuecomment-7539909824), which also
+covers the ready-gate change (https://github.com/medici-finance/assay/issues/8598#issuecomment-7559033476).
+
+| Role | Owns | Never |
+|---|---|---|
+| Worker (dispatched by `worker-desk`) | builds, tests and repairs on its own PR; answers each finding with a commit or with evidence | approves or merges its own PR |
+| Reviewer (`review-desk`) | the independent review of the current head, and of the recorded base once graph-execution/25 ships | edits the PR it reviews; merges |
+| Controller (`the-desk`) | reads CI and review state; for an enrolled PR, asks the worker to mark it ready (staged) | holds a worker credential; approves; marks ready; merges |
+| Maintainer (`human:<name>`) | the merge | |
+
+**The ready act is staged until graph-execution/25 ships its §Ready transition.** After that, for
+an enrolled PR, the controller asks and the worker acts. The worker first rechecks three facts
+itself: the PR is still enrolled, an independent reviewer approved the current head against the
+recorded base, and required CI passed for that head. Only then does it call `deskflip` under its
+own loop and App. The request carries a work reference only. A verdict, CI result or enrollment
+claim inside it is ignored. Missing or stale evidence keeps the PR in draft, with the reason and
+its owner on the work record. Enrollment is operator configuration, and it ships enrolling
+nothing. **Today**, and afterwards for every PR that is not enrolled, the manual equivalent
+holds: `deskflip`'s caller-role condition admits only `review-desk`, so review-desk flips. The
+worker never runs a ready verb, and the controller never flips.
+
+**The recorded base is staged with graph-execution/25.** After it ships, a verdict binds both the
+head and the base it was reviewed against, and a moved base needs a fresh review even at the same
+head. **Today** a verdict binds the head alone. When the head moves, a merge of main included,
+review-desk either re-anchors the verdict (the PR's own paths are unchanged and the reviewed tip
+is an ancestor) or dispatches a re-review, per its `references/re-anchor.md`.
+
+**Route each Verify obligation to the earliest stage that can prove it.** From earliest to latest
+the stages are:
+
+1. PR CI on offline fixtures.
+2. The verifier at the landing commit, for a contract row promised to a named consumer. Record
+   that row as soon as it can be proved independently. See [consumer handoff](./consumer-handoff.md).
+3. The consumer's pickup and its first test.
+4. Verification after merge.
+5. The daily system check.
+6. Release qualification.
+
+A row that PR CI can prove never waits for verification after merge. A row that needs a live
+profile is never faked in PR CI.
+
+**Route each failure class to exactly one outcome.** Before merge, a failure holds only its PR.
+After merge, a failure has exactly one of these three outcomes:
+
+| A failure of | Holds |
+|---|---|
+| a contract the producer promised one named consumer (its `contract:` row at the landing commit, or the receipt at pickup) | that named consumer only |
+| behaviour the system must keep: consumer routing on a landed delivery, a role-separation suite rerun daily, credential, fixture or profile drift | the daily system check |
+| a release-candidate journey, or a qualification on the authorized profile | the release, never a consumer |
+
+The verify-desk FAIL route stays the same in every case: a filed `bug` and a repair obligation.
+The outcome adds what waits on the failure. [`consumer-handoff.md`](./consumer-handoff.md) walks
+through how a delivery unblocks a named consumer, step by step.
+
 ## Boundary — what is not here yet
 
 Only blocks the desk bodies stated IDENTICALLY moved here; moving text is not the place to choose
@@ -186,3 +247,6 @@ stop-flag check, the fresh-sweep hard gate, refresh-don't-remember, file-and-exi
 line, the output contract, the subagent-verdict re-probe, the changelog-fragment clause — stay in
 each body until one wording is settled for each; each then moves here in the same way, or, if it is
 a hard gate, into the resident rules.
+
+§Division of work and routing is the one section written here first instead of moved. Each
+body carries a pointer to it and keeps its own grants resident.

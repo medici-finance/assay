@@ -1,0 +1,23 @@
+{
+  "schema": "review-assessment-packet-v1",
+  "caseId": "perf-alloc-regression",
+  "profile": {"id": "performance", "version": "1"},
+  "subject": {
+    "repository": "example/render-service",
+    "base": "1111111111111111111111111111111111111111",
+    "head": "2222222222222222222222222222222222222222"
+  },
+  "context": {
+    "trigger": "pr",
+    "contractRevision": "cccccccccccccccccccccccccccccccccccccccc",
+    "architectureRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "migrationStage": "none",
+    "manifestDigest": "sha256:0ccff29bdc72bebe433c0baeb2018a1dbf1ae15ac02ea04bcc921600135cd17b",
+    "sources": [
+      {"path": "internal/render/batch.go", "revision": "2222222222222222222222222222222222222222", "scope": "changed", "freshness": "current"},
+      {"path": "spec/render-budget.md", "revision": "cccccccccccccccccccccccccccccccccccccccc", "scope": "contract", "freshness": "current"}
+    ],
+    "unavailable": []
+  },
+  "workload": "render-batch@1"
+}

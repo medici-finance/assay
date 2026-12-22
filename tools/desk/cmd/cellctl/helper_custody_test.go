@@ -206,3 +206,47 @@ func TestDeskHelperEnvReplacesCustodyWithoutChangingParent(t *testing.T) {
 		t.Fatal("Unix case-sensitive key removed")
 	}
 }
+
+// regression: #5877
+func TestPeerHelperEnvStripsIdentity(t *testing.T) {
+	parent := []string{"GH_TOKEN=x", "GITHUB_TOKEN=x", "WORKER_APP_PEM=/op/k.pem", "ASSAY_CONFIG_HOME=/op", "CLAUDE_CODE_OAUTH_TOKEN=k", "KEEP=value"}
+	for _, kind := range []string{"peer", "house"} {
+		c := &Cell{Kind: kind, Home: "/cell/home", Config: "/cell/config", Env: envWith(nil)}
+		got := strings.Join(c.deskHelperEnv(parent, "worker-desk", "s"), "\n")
+		for _, name := range []string{"GH_TOKEN=", "GITHUB_TOKEN=", "WORKER_APP_PEM="} {
+			if strings.Contains(got, name) != (kind == "house") {
+				t.Errorf("%s helper env, %s present=%v", kind, name, strings.Contains(got, name))
+			}
+		}
+		for _, want := range []string{"KEEP=value", "CLAUDE_CODE_OAUTH_TOKEN=k", "ASSAY_CONFIG_HOME=/cell/config"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s helper env lost %s", kind, want)
+			}
+		}
+	}
+}
+
+// regression: #5877
+func TestPeerHelperEnvStripsGit(t *testing.T) {
+	inherited := []string{"SSH_AUTH_SOCK=/op/agent", "GIT_ASKPASS=/op/askpass", "SSH_ASKPASS=/op/askpass",
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=store",
+		"GIT_CONFIG_PARAMETERS='credential.helper'='store'", "GIT_CONFIG_GLOBAL=/op/.gitconfig", "NETRC=/op/.netrc"}
+	parent := append([]string{"KEEP=value"}, inherited...)
+	for _, kind := range []string{"peer", "house"} {
+		c := &Cell{Kind: kind, Dir: "/cells/demo", Home: "/cell/home", Config: "/cell/config", Env: envWith(nil)}
+		got := c.deskHelperEnv(parent, "worker-desk", "s")
+		for _, kv := range inherited {
+			if present := valueIn(kv, got); present != (kind == "house") {
+				t.Errorf("%s helper env, %s present=%v", kind, kv, present)
+			}
+		}
+		if kind != "peer" {
+			continue
+		}
+		for _, v := range c.peerWindowValues() {
+			if lookupEnv(got, v[0]) != v[1] {
+				t.Errorf("peer helper env %s=%q, want the window's %q", v[0], lookupEnv(got, v[0]), v[1])
+			}
+		}
+	}
+}

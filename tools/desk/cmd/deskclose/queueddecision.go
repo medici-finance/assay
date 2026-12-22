@@ -41,6 +41,7 @@ func verifyQueueReply(it item, ruling ghComment, thread []deskkit.Comment, idx i
 	if answer != strings.TrimSpace(deskkit.VisibleDecisionText(c.Body)) {
 		return deskkit.Refused("refused: the decision must be the human’s own visible reply")
 	}
+	labelID, labelled := "", false
 	if strings.Contains(it.Body, "<!-- decision-gate:") {
 		if rec.Brief == "" || !strings.HasPrefix(answer, rec.Brief+":") {
 			return deskkit.Refused("refused: the ruling must name this decision's board ID")
@@ -51,10 +52,17 @@ func verifyQueueReply(it item, ruling ghComment, thread []deskkit.Comment, idx i
 		case "ratified", "i ratify", "approved":
 			return nil // ParseRulingPick matched the trusted relay to an offered option.
 		}
+	} else {
+		// `Ruling: A.` then prose (#8949): the one reply that may carry more than its id.
+		// ParseRulingPick has already screened the whole reply for questions, negations,
+		// conditionals, other ids and ambiguity; rec.Picked must agree with the label.
+		labelID, labelled = deskkit.RulingLabelID(answer)
 	}
 	answer = strings.TrimPrefix(answer, "Option ")
 	for _, opt := range rec.Options {
-		if answer == opt.ID && rec.Picked == opt.ID {
+		// The id is upper-case; a whole-reply lower-case letter is the same choice (#8629),
+		// and rec.Picked already holds the parse's reading of it.
+		if (strings.EqualFold(answer, opt.ID) || (labelled && labelID == opt.ID)) && rec.Picked == opt.ID {
 			return nil
 		}
 	}

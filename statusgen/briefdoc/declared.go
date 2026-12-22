@@ -409,6 +409,14 @@ func declarationLine(line string) (paths []DeclaredPath, described bool, err err
 		}
 		var p string
 		planned := false
+		// A plain "NEW" marker word directly before a code-span path (#5807),
+		// as in "`a.go` + NEW `b.go`", declares that same path, which does not
+		// exist yet. Only a code span may follow it: "NEW a/b.go" stays refused.
+		if rest, ok := strings.CutPrefix(line, "NEW "); ok {
+			if rest = strings.TrimSpace(rest); strings.HasPrefix(rest, "`") {
+				line, planned = rest, true
+			}
+		}
 		if strings.HasPrefix(line, "`") {
 			i := strings.IndexByte(line[1:], '`')
 			if i < 0 {
@@ -416,7 +424,7 @@ func declarationLine(line string) (paths []DeclaredPath, described bool, err err
 			}
 			quoted := line[1 : i+1]
 			p, line = TrimScopeAnnotation(quoted), line[i+2:]
-			planned = plannedPathAnnotation.MatchString(quoted[len(p):])
+			planned = planned || plannedPathAnnotation.MatchString(quoted[len(p):])
 		} else {
 			i, braces := 0, 0
 			for i < len(line) {

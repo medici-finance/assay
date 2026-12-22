@@ -12,8 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // The verb's exit contract, stated here rather than read from rowread.go, so the
@@ -32,19 +30,15 @@ func rowreadFakeToken(tag string) string {
 // rowreadTokenShape is the shape scan run over everything a row could see.
 var rowreadTokenShape = regexp.MustCompile(`(ghs|ghp|gho|ghu|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}`)
 
-// rowreadStatusgen builds this package into the test's own temp dir, so a
-// Verify row can run the real `statusgen rowread` from PATH and nothing is
-// left behind when the test ends.
+// rowreadStatusgen returns the package's shared build (statusgenbin_test.go),
+// alone in its own temp dir, so a Verify row can run the real
+// `statusgen rowread` from PATH. TestMain removes it when the run ends.
 func rowreadStatusgen(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain unavailable")
 	}
-	path := filepath.Join(t.TempDir(), "statusgen")
-	if out, err := goquiet.Cmd(exec.Command("go", "build", "-o", path, ".")).CombinedOutput(); err != nil {
-		t.Fatalf("build statusgen: %v\n%s", err, out)
-	}
-	return path
+	return sharedStatusgenBinary(t)
 }
 
 // rowreadStub puts a stub `deskread` running script on PATH. The stub answers
@@ -135,15 +129,13 @@ func rowreadAssertTree(t *testing.T, secrets []string, dir string) {
 }
 
 // regression: #4700
-// TestRowreadHoldsNoToken: an admitted Verify row reads forge comments through
-// `statusgen rowread`, and the credential the read needs never reaches the row:
-// not its environment, not the reader's argv or environment, not a file under
-// its HOME or TMPDIR, not its output. The fake forge proves the read used one.
+// TestRowreadHoldsNoToken: an admitted Verify row that declares
+// host:forge-read reads forge comments through `statusgen rowread`, and the
+// credential the read needs never reaches the row: not its environment, not a
+// file under its HOME or TMPDIR, not its output. The fake forge proves the
+// read used the run credential, and the deskread verb never started.
 func TestRowreadHoldsNoToken(t *testing.T) {
-	sg := rowreadStatusgen(t)
-	root, _ := admittedFixture(t, true)
-	f := newRowreadForge(t, `"triage done (fixture triage)"`)
-	t.Setenv("PATH", filepath.Dir(sg)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	f := newLaneForge(t, rcRead)
 	// The invoking environment may carry credential-shaped variables that
 	// admittedRowEnv leaves in place by design (its out-of-scope note names
 	// the families it does not remove). Clear them, so the scan below asserts
@@ -166,19 +158,20 @@ func TestRowreadHoldsNoToken(t *testing.T) {
 	rowHome, rowTmp := filepath.Join(rec, "home"), filepath.Join(rec, "tmp")
 	row := `statusgen rowread comments --issue example-org/one#7 --body-contains '(fixture triage)' > "$TMPDIR/out" && env > "$TMPDIR/rowenv" && test -s "$TMPDIR/out"` +
 		` && cp -R "$HOME" '` + rowHome + `' && cp -R "$TMPDIR" '` + rowTmp + `'`
-	if code := verifyrunRow(t, root, row); code != verifyrunExitPass {
-		t.Fatalf("admitted rowread row exit %d, want pass", code)
+	if code, out := forgeLaneRun(t, rowEnvForgeRead, row); code != verifyrunExitPass {
+		t.Fatalf("admitted rowread row exit %d, want pass\n%s", code, out)
 	}
-	f.mu.Lock()
-	auth := append([]string(nil), f.auth...)
-	f.mu.Unlock()
+	auth, _ := f.requests()
 	if len(auth) == 0 {
 		t.Fatal("the fake forge received no request")
 	}
 	for _, a := range auth {
-		if a != "token "+f.minted {
-			t.Fatalf("the fake forge did not receive the reader's own credential on every request")
+		if a != "Bearer "+f.minted {
+			t.Fatalf("the fake forge did not receive the run credential on every request")
 		}
+	}
+	if f.deskreadStarted() {
+		t.Fatal("the run read through deskread, a second credential source")
 	}
 	rowenv, err := os.ReadFile(filepath.Join(rowTmp, "rowenv"))
 	if err != nil || len(rowenv) == 0 {
@@ -188,18 +181,7 @@ func TestRowreadHoldsNoToken(t *testing.T) {
 	if !strings.Contains(string(out), `"number":7`) || strings.Contains(string(out), "fixture triage") {
 		t.Errorf("rowread output = %q, want the matching comment named, its body withheld", out)
 	}
-	for _, name := range []string{"argv", "env"} {
-		b, err := os.ReadFile(filepath.Join(f.rec, name))
-		if err != nil {
-			t.Fatalf("the reader did not record its %s: %v", name, err)
-		}
-		rowreadAssertClean(t, secrets, "reader "+name, b)
-	}
 	rowreadAssertClean(t, secrets, "row environment", rowenv)
-	// The read ran with the run's read role, which the row itself never held.
-	if readerEnv, _ := os.ReadFile(filepath.Join(f.rec, "env")); !strings.Contains(string(readerEnv), "DESK_LOOP=verify-desk") {
-		t.Error("the reader did not run with the run's own read role")
-	}
 	if strings.Contains(string(rowenv), "DESK_LOOP=") {
 		t.Error("the row's environment names a read role")
 	}

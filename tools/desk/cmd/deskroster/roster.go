@@ -253,8 +253,8 @@ func (aliases beaconRepoAliases) candidates(name string) []string {
 // these reads need already exist on the interface — GetPullRequest carries state,
 // draft and title; ListOpenChanges carries number, title and draft — so the
 // migration needs no new op (spec §6 freeze rule) and no ambient credential.
-// Both fail SOFT: a resolver or read error returns nil/empty and the caller
-// renders "?"/omits the row, exactly as the former gh shell-out did on failure.
+// A missing detail leaves a beacon's state unknown. A missing or partial list
+// makes the ownership report incomplete, even when some rows can be displayed.
 
 // ghViewPR reads a single change's state/draft/title via the Forge seam and
 // maps it to the roster's PRInfo. Returns nil if the forge cannot be resolved
@@ -278,22 +278,34 @@ func ghViewPR(fullRepo string, pr int) *PRInfo {
 	return &PRInfo{Number: pr, Title: p.Title, State: state, IsDraft: p.Draft}
 }
 
-// ghListOpenPRs reads a repo's OPEN changes via the Forge seam and maps them to
-// PRInfo. Returns nil on failure (forge unresolvable, read error).
-func ghListOpenPRs(fullRepo string) []PRInfo {
+// ghListOpenPRs returns the observed rows and any gap in list coverage.
+// Only the forge knows whether a full page means there may be more rows.
+func ghListOpenPRs(fullRepo string) ([]PRInfo, error) {
 	f, fr, err := forgeFor(fullRepo)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	oc, err := f.ListOpenChanges(fr)
-	if err != nil || oc == nil {
-		return nil
+	if err != nil {
+		return nil, err
+	}
+	if oc == nil {
+		return nil, errors.New("no result")
 	}
 	out := make([]PRInfo, 0, len(oc.Changes))
 	for _, c := range oc.Changes {
 		out = append(out, PRInfo{Number: c.Number, Title: c.Title, State: c.State, IsDraft: c.Draft})
 	}
-	return out
+	if oc.TruncatedAtCap {
+		return out, fmt.Errorf("open changes may be truncated at the cap of %d", oc.Cap)
+	}
+	return out, nil
+}
+
+// rosterLine folds tabs and line breaks after the desk's terminal filters.
+func rosterLine(s string) string {
+	text := deskkit.UntrustEscape([]byte(deskkit.StripControl(s)))
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // ---- commands ----
@@ -400,7 +412,7 @@ func cmdSet(args []string) error {
 		// never touches the beacon at all — see width.go's header for the full argument.
 		if role == "" {
 			return deskkit.Refused("set --width requires --role naming the loop whose pool to size " +
-				"(e.g. --role pr-review-desk --width 8); a width with no loop is a number with no pool")
+				"(e.g. --role review-desk --width 8); a width with no loop is a number with no pool")
 		}
 		if repo != "" || pr != 0 || what != "" {
 			return deskkit.Refused("set --width is a pool-size directive for a loop, not a work entry: " +
@@ -627,9 +639,14 @@ func cmdList() error {
 	openByRepo := make(map[string][]PRInfo, len(repos))
 	observedOpen := make(map[repoPR]*PRInfo)
 	for _, repo := range repos {
-		openByRepo[repo] = ghListOpenPRs(repo)
-		for i := range openByRepo[repo] {
-			pr := &openByRepo[repo][i]
+		list, listErr := ghListOpenPRs(repo)
+		if listErr != nil {
+			reason := rosterLine(deskkit.Scrub(listErr.Error()))
+			snapshotErrors = append(snapshotErrors, fmt.Errorf("open changes for %s: %s", repo, reason))
+		}
+		openByRepo[repo] = list
+		for i := range list {
+			pr := &list[i]
 			if pr.State == "OPEN" {
 				observedOpen[repoPR{repo: repo, pr: pr.Number}] = pr
 			}
@@ -805,7 +822,7 @@ func cmdList() error {
 			if len(snapshotErrors) > 0 {
 				owner = "(unknown)"
 			}
-			fmt.Printf("%-12s #%-5d %-8s %s\n", owner, pr.Number, state, pr.Title)
+			fmt.Printf("%-12s #%-5d %-8s %s\n", owner, pr.Number, state, rosterLine(pr.Title))
 		}
 	}
 

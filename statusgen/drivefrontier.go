@@ -62,6 +62,9 @@ type FrontierItem struct {
 	Unblocks string // operator-act: what it unblocks
 	Since    string // operator-act: the YYYY-MM-DD its aging clock started
 	AgeDays  int    // operator-act: whole UTC-days from Since to `now` (>=0)
+	// Hold is the handoff hold code (graph-execution/45) when a handoff edge
+	// holds this brief, read from the same evaluator verdict as State; "" else.
+	Hold string
 }
 
 // DriveStatus bundles a live drive with its computed frontier and derived state —
@@ -183,6 +186,7 @@ func driveFrontier(d Drive, streams []*Stream, claimed map[string]bool, now time
 					Kind:  "brief",
 					Ref:   s.Name + "/" + b.Num,
 					State: briefFrontierState(streams, s, b, claimed, elig),
+					Hold:  handoffHoldCode(elig[s.Name+"/"+b.Num]),
 				})
 			}
 		case "brief":
@@ -200,6 +204,7 @@ func driveFrontier(d Drive, streams []*Stream, claimed map[string]bool, now time
 						Kind:  "brief",
 						Ref:   it.Ref,
 						State: briefFrontierState(streams, s, b, claimed, elig),
+						Hold:  handoffHoldCode(elig[s.Name+"/"+b.Num]),
 					})
 				}
 			}
@@ -306,4 +311,14 @@ func (st DriveStatus) oldestActDays() int {
 		}
 	}
 	return oldest
+}
+
+// handoffHoldCode is the first handoff hold code holding a brief, "" when none.
+func handoffHoldCode(e Eligibility) string {
+	for _, h := range e.Handoffs {
+		if h.Hold != "" {
+			return h.Hold
+		}
+	}
+	return ""
 }

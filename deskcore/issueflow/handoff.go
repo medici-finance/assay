@@ -87,7 +87,8 @@ var (
 
 func knownRole(r string) bool {
 	switch r {
-	case "the-desk", "worker-desk", "pr-review-desk", "verify-desk", "intake-desk", "driver":
+	// pr-review-desk is the retired name of review-desk; both stay known.
+	case "the-desk", "worker-desk", "review-desk", "pr-review-desk", "verify-desk", "intake-desk", "driver":
 		return true
 	}
 	return false

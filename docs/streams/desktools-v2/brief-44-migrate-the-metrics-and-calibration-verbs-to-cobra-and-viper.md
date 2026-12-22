@@ -508,5 +508,158 @@ RISK-VALUE: DERIVED — strconv.ParseInt(seed, 0, 64) @ tools/desk/cmd/deskcalib
 
 **VERIFY: BLOCKED** — rows 1-8 pass at merged main 77ff0f2222a2 (host witness rows 4 and 9, with row 4 asserting its all-caught Totals line; bracketed network-off container witness rows 1-3 and 5-8, bracket verdict match). Row 9 exits 0 as written, but its admitted command judges no delivery range on merged main. Blocker: check-definition, medici-finance/assay#1927 (consumer-delivery-range). Next actor: the brief owner (re-author row 9 with a pinned delivery range, then a fresh dispatch). 8 of 9 credited; 0 fail; gate model; no risk flag.
 
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/opmetrics ./cmd/deskcalibrate ./cmd/deskreconcile ./cmd/muhar -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 4` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
+| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/opmetrics ./cmd/deskcalibrate ./cmd/deskreconcile ./cmd/muhar -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 4` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
+| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/opmetrics ./cmd/deskcalibrate ./cmd/deskreconcile ./cmd/muhar -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 4` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
+| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-44.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:759fa492c41d | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
+| 5 | `cd tools/desk && go test -count=1 ./cmd/opmetrics/... ./cmd/deskcalibrate/... ./cmd/deskreconcile/... ./cmd/muhar/...` | pass exit=0 | sha256:f8dcdd67fe30 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
+| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/opmetrics ./cmd/deskcalibrate ./cmd/deskreconcile ./cmd/muhar` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
+| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/44 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:ffad9bf6394b | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
+| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:2fcf702049fb | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
+| 9 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/44 --delivery 6e3d42887efb787c20a4aea3065cc6d36ae85e09 --base cad1291a10d2f9cb053714db3966c0ba1065a285 > "$o" && cat "$o" && grep -Fx -- 'summary: 5 corroborated, 0 disproved, 8 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:abb14e37c8a4 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
+Verification-Attestation: medici-finance/assay#8578 run=5f2a7b873cbefad0ecf1f0503e2104846df5a0f851ab952a3adccde19df127a2 source=acf60c2b823d4bb08ac1299e8556ca5042e43b4c brief=docs/streams/desktools-v2/brief-44-migrate-the-metrics-and-calibration-verbs-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+Re-verification on 2026-12-06 at merged main acf60c2b823d4bb08ac1299e8556ca5042e43b4c by a non-implementer verifier: model claude-opus-5-5, tier strong, statusgen and deskdispatch v1.0.98, go1.27.4 darwin-arm64 and git 2.56.1 on the host. The packet named the same commit. `deskdispatch --check-verifier` admitted the run before any row (run 5f2a7b873cbe, dispatch medici-finance/assay#8578). Delivering PR medici-finance/assay#4762, merge 6e3d42887efb, base cad1291a10d2.
+
+What this pass corrects. A draft for this brief at 9354d68a5d0c on 2026-12-05 held only row 9 and said rows 1 to 8 matched the delivered table. That is wrong for row 4, which was also rewritten after delivery (below). This pass replaces that draft; it was never merged. No owned path changed between 9354d68a5d0c and acf60c2b823d. Since the 77ff0f2222a2 pass above, the four owned command directories changed in 16 files (+1534/-39); counting the mutation spec, changelog/cli-metrics.md and the migration registry as well, 17 files (+1554/-39). muhar gained a direct build mode that is off by default, child processes started in a directory now get a matching PWD, and the selection code gained skip support, with tests and README text. None of these changes touches a parser, a default or an exit code that this brief owns.
+
+The witness is the table directly above. All nine rows ran on the host through `statusgen verifyrun --fail-first --delivering-commit 6e3d42887efb` from the home root, from 03:30:19Z to 03:42:22Z, with no forge credential, KUBECONFIG=/dev/null, GOPROXY=off and every GIT_* variable cleared. No container bracket was used; every row is class check, so the host is its declared lane. Each Runner cell keeps the tool's own read-set annotation unchanged; it does not affect any result. `statusgen verifyrun --check` on the result: 9 pass, 0 fail, 0 could-not-run of 9. That checker does not look at post-delivery table edits, so its count is not credit for rows 4 and 9.
+
+Key output per row (sha256:e3b0c44298fc is empty output):
+- Rows 1, 2 and 3: exit 0. Each command counts the PASS lines for its test with grep -c and requires 4, one per owned package.
+- Row 4: exit 0. The spec holds 12 mutations, and the command itself requires muhar's last line to be "Totals: 12 caught, 0 NOT CAUGHT, 0 could-not-mutate.", so exit 0 means every planted mutation was caught.
+- Rows 5 to 8: exit 0.
+- Row 9: exit 0. The command ends in grep -Fx on the exact Expect summary line, "summary: 5 corroborated, 0 disproved, 8 unchecked, 0 brief(s) claiming nothing", so exit 0 means that line was printed.
+
+Attempts: one. From 03:30:19Z to 03:42:22Z, all nine rows ran on the host and all exited 0. It is the table above, recorded as uncredited, credit-unchecked.
+
+Fail-first: no row owes a fail-first witness. All four risk fields are "no", and no row is tagged risk-bearing, live, mutating or end-to-end. The tool recorded every row as not-selected at base.
+
+Post-delivery table edits. A diff of the Verify table at the delivery merge 6e3d42887efb against main shows two changed rows. Rows 1 to 3 and 5 to 8 are unchanged since delivery. The brief carries no Acceptance-Transition marker.
+- Row 4 was changed by medici-finance/assay#5864 (commits e4c6eec9b18c and a0ce63a7635e, merge 3b0f97a4f47b, 2026-11-08). The bare muhar Command became a subshell that compares muhar's last line with the spec's mutation count, and the Expect gained a clause about that comparison. Both Command and Expect changed, and version stayed at 1.
+- Row 9 was changed by medici-finance/assay#7786 (dd00cdc5b2, merge 2e231c5fab, 2026-11-25). Command and Expect changed together, and version went from 1 to 2.
+
+Under the acceptance-transition rule, neither a merged edit nor a version bump authorises a changed delivered row, and one legacy approval cannot change both the Command and the Expect of the same row. Rows 4 and 9 each changed both.
+
+Driver ruling of 2026-12-06 (split by version), recorded on medici-finance/assay#7869
+It applies to this brief as follows:
+- Row 4: the editing PR did not bump the version, so option b applies. That PR's merge 3b0f97a4f47b is treated as the re-baselining delivery for this table.
+- Row 9: the editing PR bumped the version in one step, so option a applies: one v2 approval that binds the row 9 change.
+- The ruling also says held records supersede earlier PASS records against amended tables. Here, the BLOCKED records above at 612750a12406, 0cd6ebd07609, 44a02f3dc7ab and 77ff0f2222a2 counted the amended row 4 as passing, and this held record supersedes that row 4 credit. The PASS records at 5729430698d4, 011f14965ef2 and 40a7aace82c8 and the run at 2e1ddcbd72c2 come before the row 4 edit and graded the delivered table.
+
+Why both rows are still held. The ruling sets the route, but nothing has carried it out yet. The protected-table check still reads 6e3d42887efb as the delivery. No re-baselined delivery coordinate and no approved transition exists that the closure tools accept. The ruling's batch of per-brief approvals has not been presented. A verifier may not repoint the delivery itself. Rows 4 and 9 therefore take no credit, although each passes as written.
+
+Held rows:
+- Row 4: deferred, human-action, medici-finance/assay#7869. It needs the option b re-baseline at 3b0f97a4f47b recorded in a form the closure tools accept, then a fresh dispatch.
+- Row 9: deferred, human-action, medici-finance/assay#7869. It needs the option a v2 approval that covers the dd00cdc5b2 edit, bound to the re-baselined delivery, then a fresh dispatch.
+
+Risk-bearing values. Risk metadata is present and every answer is no. The enumeration covers the diff of the owned paths since the 77ff0f2222a2 pass; nothing in them changed after 9354d68a5d0c. It found one new literal, buildMode = "classic" @ tools/desk/cmd/muhar/direct.go:56. That value selects the build path that every earlier pass ran, and only a link-time flag can change it. The other literals that earlier passes derived were re-read at acf60c2b823d and are byte-unchanged:
+- UsageExit = deskkit.ExitRefused (5) @ tools/desk/cmd/opmetrics/main.go:160, deskcalibrate/main.go:183 and deskreconcile/main.go:157; ExitRefused = 5 @ tools/desk/internal/deskkit/exitcodes.go:51.
+- ExitUsage = 2 @ tools/desk/internal/cli/cli.go:20; exitErr(1) @ tools/desk/cmd/muhar/main.go:294; interrupt 130 @ main.go:339 and :537.
+- 0o600 @ tools/desk/cmd/muhar/state.go:94; 0o022 @ :81; stateSchema = 1 @ :25.
+- cdPrefix @ tools/desk/cmd/muhar/runner.go:268; cdDirWord `^[A-Za-z0-9._/-]+$` @ :271; a leading "/" or "-" is refused @ :341.
+- Flag defaults: state "" @ muhar/main.go:266, j 1 @ :269 and select false @ :273; n DefaultSampleSize @ deskcalibrate/main.go:126; root ".", branch defaultBranch, issue 0 and dry-run false @ deskreconcile/main.go:119-125; trend 0 and stdout false @ opmetrics/main.go:120-123.
+- strconv.ParseInt(seed, 0, 64) @ deskcalibrate/main.go:244.
+
+The ranking puts exit codes first, because scripts branch on them. The state-file checks and the build mode come next; the build mode decides how muhar builds a mutant. The cd-follow alphabet follows, because it decides where a build runs. Flag defaults and the seed parse come last.
+
+RISK-VALUE: DERIVED — UsageExit = deskkit.ExitRefused (5) @ tools/desk/cmd/opmetrics/main.go:160, tools/desk/cmd/deskcalibrate/main.go:183, tools/desk/cmd/deskreconcile/main.go:157 — the ground rule preserves existing exit codes, and at base cad1291a10d2 each tool refused a parse failure with code 5; unchanged since the pass above.
+RISK-VALUE: DERIVED — ExitUsage = 2 @ tools/desk/internal/cli/cli.go:20 (muhar), exitErr(1) @ tools/desk/cmd/muhar/main.go:294 — at base muhar exited 2 on a parse error and 1 on a missing -spec, and the source keeps both.
+RISK-VALUE: DERIVED — state file mode 0o600 @ tools/desk/cmd/muhar/state.go:94 and refusal mask 0o022 @ state.go:81 — only the owner can read or write a created state file, and muhar refuses a file that group or others can write before resuming from it, so another local user cannot plant a CAUGHT verdict. Unchanged since the pass above.
+RISK-VALUE: DERIVED — stateSchema = 1 @ tools/desk/cmd/muhar/state.go:25 — on a schema or identity-digest mismatch muhar refuses with "use a new state path", so it never merges a stale or foreign state file into a run. Unchanged since the pass above.
+RISK-VALUE: DERIVED — buildMode = "classic" @ tools/desk/cmd/muhar/direct.go:56 — the default keeps the build path every earlier pass witnessed; only a link-time flag selects direct mode, and that mode checks for a single test count before it runs, so a default build changes no verdict.
+RISK-VALUE: DERIVED — cdDirWord `^[A-Za-z0-9._/-]+$` @ tools/desk/cmd/muhar/runner.go:271, with cdPrefix @ :268 and the leading "/" or "-" refusal @ :341 — a followed directory admits no quote, expansion, glob, tilde or operator character and must resolve inside the enclosing checkout, so a spec cannot move a build outside it.
+RISK-VALUE: DERIVED — state "" @ tools/desk/cmd/muhar/main.go:266, j 1 @ :269, select false @ :273; n DefaultSampleSize @ tools/desk/cmd/deskcalibrate/main.go:126; root ".", branch defaultBranch, issue 0, dry-run false @ tools/desk/cmd/deskreconcile/main.go:119-125; trend 0, stdout false @ tools/desk/cmd/opmetrics/main.go:120-123 — each pre-existing default equals the one the base parser declared at cad1291a10d2, so no default changed, as "weight: flags +0" requires.
+RISK-VALUE: DERIVED — strconv.ParseInt(seed, 0, 64) @ tools/desk/cmd/deskcalibrate/main.go:244 — the base seed was fs.Int64, which the flag package parses with the same call, so the accepted spellings are unchanged.
+
+**VERIFY: BLOCKED** — rows 1-3 and 5-8 pass at merged main acf60c2b823d (host witness). Rows 4 and 9 pass as written but were rewritten after delivery with no approved acceptance transition, so both are held (row 4 by merge 3b0f97a4f47b with no version bump, row 9 by dd00cdc5b2 with version 1 to 2). Blocker: human-action, medici-finance/assay#7869. Next actor: the desk, which carries out the recorded split-by-version ruling (row 4 re-baselined at 3b0f97a4f47b, then one v2 approval for row 9), then a fresh dispatch. 9 of 9 exit 0: 7 pass, 2 held, 0 fail; no credit is claimed by this host run; gate model; no risk flag.
+
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/opmetrics ./cmd/deskcalibrate ./cmd/deskreconcile ./cmd/muhar -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 4` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/opmetrics ./cmd/deskcalibrate ./cmd/deskreconcile ./cmd/muhar -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 4` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/opmetrics ./cmd/deskcalibrate ./cmd/deskreconcile ./cmd/muhar -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 4` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test -count=1 ./cmd/opmetrics/... ./cmd/deskcalibrate/... ./cmd/deskreconcile/... ./cmd/muhar/...` | pass exit=0 sandbox=container-netns | sha256:b778b56740fe | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/opmetrics ./cmd/deskcalibrate ./cmd/deskreconcile ./cmd/muhar` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/44 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 sandbox=container-netns | sha256:8dac86c36246 | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 sandbox=container-netns | sha256:1a912ad9a032 | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/44 --delivery 6e3d42887efb787c20a4aea3065cc6d36ae85e09 --base cad1291a10d2f9cb053714db3966c0ba1065a285 > "$o" && cat "$o" && grep -Fx -- 'summary: 5 corroborated, 0 disproved, 8 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:a39d0344991c | 2026-12-19 | assay-verifier-app[bot] @ 1abbf393f450 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:5d7aa5b5bc7dbec94586e04c0c3ce5656991f35c8a90c55cc3da00969d10ac0f
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9308 run=2d88e5c90adce2b2f6caf838f682280b1dc9877ad10af369ea38ae73280f3a37 source=1abbf393f45087e56617edda6fbf925d6a34a22e brief=docs/streams/desktools-v2/brief-44-migrate-the-metrics-and-calibration-verbs-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=2d88e5c90adce2b2f6caf838f682280b1dc9877ad10af369ea38ae73280f3a37 source=1abbf393f45087e56617edda6fbf925d6a34a22e tree=sha256:5d7aa5b5bc7dbec94586e04c0c3ce5656991f35c8a90c55cc3da00969d10ac0f witness=sha256:9ba3afb8b7d63664db53ee14c435f67c7573a9c6783b3e55b79597c005b1494b opened=2026-12-19T01:02:31Z closed=2026-12-19T01:14:59Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Re-verification on 2026-12-19 at merged main 1abbf393f45087e56617edda6fbf925d6a34a22e by a non-implementer verifier: model claude-opus-5-5, tier strong, statusgen and deskdispatch v1.0.104 on a darwin/arm64 host with git 2.56.1; the rows ran with the Go toolchain inside the pinned image. The packet named the same commit. `deskdispatch --check-verifier` admitted the run before any row (run 2d88e5c90adc, dispatch medici-finance/assay#9308). Delivering PR medici-finance/assay#4762, merge 6e3d42887efb, base cad1291a10d2.
+
+What changed since the acf60c2b823d pass. The Verify table is byte-unchanged; the brief changed only through Evidence landings. In the owned paths only the opmetrics day-file writer changed, in 2 files (+87/-3), by medici-finance/assay#8692 (commits c34b6d30da and 8fed14ed6a): it now creates the day-file directory through a root handle and replaces the file in one step, with the same directory and file modes as before. No parser, flag default or exit code changed, and no row this brief owns in the CLI registry changed. The re-baseline descriptor that the 2026-12-14 tool ruling asked for has landed (medici-finance/assay#8887, merged 2026-12-17), but no per-brief approval for this brief exists yet (see Held rows).
+
+The witness is the table directly above: rows 1-3 and 5-9 in one closed container-netns admission bracket. The container was the pinned verify-runner image, addressed by digest only (sha256:41fdda8a038c), started with `--pull never --network none --read-only --init`, a tmpfs /tmp holding HOME and GOCACHE, GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly. The bracket's own module cache, its git history copy and the home were bind-mounted read-only, and the rows ran as the host user. `statusgen verifyrun --bracket-digest` on the closed witness reports verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. Each Runner cell keeps the tool's own annotations unchanged, including "reads could-not-check: no read-set recorder in this build", which affects no result.
+
+Row 4 was left out of the container run with `--rows`. The muhar sweep writes each mutant into the source tree, and the bracket mounts the home read-only, so the row cannot pass in this lane (medici-finance/assay#9274; fix PR medici-finance/assay#9282 is open). This dispatch names no host lane, so row 4 has no witness verdict in this run. `statusgen verifyrun --check` after this entry reports row 4 as pass. That reading comes from the host witness in the acf60c2b823d entry above, not from this bracket. Row 4 is held on its acceptance transition (below) either way, so no witness of it earns credit yet.
+
+Key output per row (sha256:e3b0c44298fc is empty output):
+- Rows 1, 2 and 3: exit 0. Each command counts the PASS lines for its test with grep -c and requires 4, one per owned package.
+- Rows 5 and 6: exit 0.
+- Row 7: exit 0. The command ends in a grep for the TestCLIOwnerMigrated PASS line.
+- Row 8: exit 0. The floor script exits non-zero on any seed without a top-level PASS line.
+- Row 9: exit 0, reading the bracket's git history copy. The command ends in grep -Fx on the exact Expect summary line, "summary: 5 corroborated, 0 disproved, 8 unchecked, 0 brief(s) claiming nothing", so exit 0 means that line was printed.
+
+Attempts: one. From 01:08:23Z to 01:13:36Z (bracket opened 01:02:31Z, closed 01:14:59Z), rows 1-3 and 5-9 ran in the container and all exited 0.
+
+Fail-first: no row owes a fail-first witness. All four risk fields are "no", and no row is tagged risk-bearing, live, mutating or end-to-end.
+
+Held rows. The table still carries the two post-delivery edits the acf60c2b823d pass recorded, and the brief still carries no Acceptance-Transition or Re-Baseline marker:
+- Row 4: Command and Expect rewritten by medici-finance/assay#5864 (merge 3b0f97a4f47b, 2026-11-08), version unchanged at 1.
+- Row 9: Command and Expect rewritten by medici-finance/assay#7786 (dd00cdc5b2, 2026-11-25), version 1 to 2.
+
+The driver's split-by-version ruling on medici-finance/assay#7869 routes row 4 to a re-baseline at 3b0f97a4f47b and row 9 to one v2 approval:
+https://github.com/medici-finance/assay/issues/7869#issuecomment-7450466206
+
+The scope ruling applies that split to briefs not yet done, "b then a" for mixed history such as this one:
+https://github.com/medici-finance/assay/issues/7869#issuecomment-7702857318
+
+The tool ruling adds that no verifier may credit an unmarked current-table run until the descriptor exists:
+https://github.com/medici-finance/assay/issues/7869#issuecomment-7703899104
+
+The descriptor now exists, but it needs an acceptance-rebaseline approval comment for this brief on an issue that carries the brief's marker, then one v2 approval link for the row 9 bump. A forge search on 2026-12-19 found no such approval for this brief, and medici-finance/assay#7869 has no comment after 2026-12-14. This run is an unmarked current-table run, so rows 4 and 9 stay held:
+- Row 4: not run in this bracket (medici-finance/assay#9274); its latest witness, the acf60c2b823d host run, is pass. Held as human-action on medici-finance/assay#7869. It needs the re-baseline approval at 3b0f97a4f47b and a writable lane for the muhar sweep, then a fresh dispatch.
+- Row 9: passes as written in the bracket, and held as human-action on medici-finance/assay#7869. It needs the v2 approval link for the dd00cdc5b2 edit after the re-baseline, then a fresh dispatch.
+
+Risk-bearing values. Risk metadata is present and every answer is no. The enumeration covers the diff of the owned paths since the acf60c2b823d pass, which touches only the opmetrics day-file writer. It found these literals:
+- directory mode 0o755 @ tools/desk/cmd/opmetrics/emit.go:306;
+- file mode 0o644 @ tools/desk/cmd/opmetrics/emit.go:318;
+- date layout time.DateOnly @ tools/desk/cmd/opmetrics/emit.go:297;
+- the path parts "docs", "reports", "daily" @ tools/desk/cmd/opmetrics/emit.go:305, and the file name "opmetrics.json" @ :318 (DayFilePath @ :275 is unchanged).
+
+The other literals that earlier passes derived were re-read at 1abbf393f450 and are byte-unchanged at the same lines:
+- UsageExit = deskkit.ExitRefused (5) @ tools/desk/cmd/opmetrics/main.go:160, deskcalibrate/main.go:183 and deskreconcile/main.go:157; ExitRefused = 5 @ tools/desk/internal/deskkit/exitcodes.go:51.
+- ExitUsage = 2 @ tools/desk/internal/cli/cli.go:20; exitErr(1) @ tools/desk/cmd/muhar/main.go:294; interrupt 130 @ main.go:339 and :537.
+- 0o600 @ tools/desk/cmd/muhar/state.go:94; 0o022 @ :81; stateSchema = 1 @ :25.
+- buildMode = "classic" @ tools/desk/cmd/muhar/direct.go:56.
+- cdPrefix @ tools/desk/cmd/muhar/runner.go:268; cdDirWord `^[A-Za-z0-9._/-]+$` @ :271.
+- Flag defaults in muhar/main.go, deskcalibrate/main.go, deskreconcile/main.go and opmetrics/main.go, and strconv.ParseInt(seed, 0, 64) @ deskcalibrate/main.go:244.
+
+The ranking puts exit codes first, because scripts branch on them. The state-file checks and the build mode come next, then the cd-follow alphabet, then the day-file modes and path, then flag defaults and the seed parse.
+
+RISK-VALUE: DERIVED — UsageExit = deskkit.ExitRefused (5) @ tools/desk/cmd/opmetrics/main.go:160, tools/desk/cmd/deskcalibrate/main.go:183, tools/desk/cmd/deskreconcile/main.go:157 — the ground rule preserves existing exit codes, and at base cad1291a10d2 each tool refused a parse failure with code 5; unchanged since the pass above.
+RISK-VALUE: DERIVED — ExitUsage = 2 @ tools/desk/internal/cli/cli.go:20 (muhar), exitErr(1) @ tools/desk/cmd/muhar/main.go:294 — at base muhar exited 2 on a parse error and 1 on a missing -spec, and the source keeps both.
+RISK-VALUE: DERIVED — state file mode 0o600 @ tools/desk/cmd/muhar/state.go:94 and refusal mask 0o022 @ state.go:81 — only the owner can read or write a created state file, and muhar refuses a file that group or others can write before resuming from it, so another local user cannot plant a CAUGHT verdict. Unchanged since the pass above.
+RISK-VALUE: DERIVED — stateSchema = 1 @ tools/desk/cmd/muhar/state.go:25 — on a schema or identity-digest mismatch muhar refuses with "use a new state path", so it never merges a stale or foreign state file into a run. Unchanged since the pass above.
+RISK-VALUE: DERIVED — buildMode = "classic" @ tools/desk/cmd/muhar/direct.go:56 — the default keeps the build path every earlier pass witnessed; only a link-time flag selects direct mode. Unchanged since the pass above.
+RISK-VALUE: DERIVED — cdDirWord `^[A-Za-z0-9._/-]+$` @ tools/desk/cmd/muhar/runner.go:271, with cdPrefix @ :268 — a followed directory admits no quote, expansion, glob, tilde or operator character, so a spec cannot move a build outside the checkout. Unchanged since the pass above.
+RISK-VALUE: DERIVED — directory mode 0o755 @ tools/desk/cmd/opmetrics/emit.go:306 and file mode 0o644 @ tools/desk/cmd/opmetrics/emit.go:318 — these are the modes the replaced MkdirAll and WriteFile calls used at acf60c2b823d, so readers of the day-file see the same permissions; the day-file is a published report, not a secret.
+RISK-VALUE: DERIVED — time.DateOnly @ tools/desk/cmd/opmetrics/emit.go:297 and the path parts @ :305 with "opmetrics.json" @ :318 — the layout is the same YYYY-MM-DD form the CLI already enforces before any write (refusal with ExitRefused at tools/desk/cmd/opmetrics/main.go:218-220), and the parts equal DayFilePath @ :275, so the CLI accepts the same dates and writes the same path as before.
+RISK-VALUE: DERIVED — muhar, deskcalibrate, deskreconcile and opmetrics flag defaults and strconv.ParseInt(seed, 0, 64) @ tools/desk/cmd/deskcalibrate/main.go:244 — byte-unchanged since the pass above, which derived each against the base parser at cad1291a10d2.
+
+**VERIFY: BLOCKED** — rows 1-3 and 5-8 pass at merged main 1abbf393f450 in one closed network-off container bracket (bracket verdict match). Row 9 passes as written in the same bracket but is held: it was rewritten after delivery (dd00cdc5b2, version 1 to 2) and no v2 approval exists. Row 4 did not run in this bracket because the read-only bracket cannot host the muhar sweep (medici-finance/assay#9274). Its latest witness, the acf60c2b823d host run, is pass. It is held on its own unapproved post-delivery rewrite (medici-finance/assay#5864, merge 3b0f97a4f47b), which needs a re-baseline. Blocker: human-action, medici-finance/assay#7869. Next actor: the driver. For this brief they approve the re-baseline for row 4, then one v2 link for row 9, through the descriptor of medici-finance/assay#8887; then a fresh dispatch. `--check`: 9 pass, 0 fail, 0 could-not-run. Graded: 7 pass, 2 held, 0 fail. Gate model; no risk flag.
+
 ## Review
 Gate: model. Check legacy-form coverage against the consumers and that the old parser is gone.

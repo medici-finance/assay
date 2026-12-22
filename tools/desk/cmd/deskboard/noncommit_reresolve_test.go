@@ -58,6 +58,7 @@ func TestClassify_NonCommitResolution_ReFlags(t *testing.T) {
 
 // TestDetectNonCommitResolution drives the detector over the label-event + body-edit
 // signals, with ghRun stubbed to serve the issues-events payload.
+// regression: #9152
 func TestDetectNonCommitResolution(t *testing.T) {
 	const repo = "example-org/tracker"
 	reviewAt := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
@@ -68,6 +69,12 @@ func TestDetectNonCommitResolution(t *testing.T) {
 	// event at the given time — the typed replacement for the old issues/events gh stub.
 	stubEvents := func(t *testing.T, name, createdAt string) {
 		installFakeForge(t)
+		// Pin the forge kind (#9152): with no edit time read, the detector asks which forge
+		// serves the repo, and that answer must not come from the origin remote of whatever
+		// checkout runs the suite.
+		prevKind := forgeKindOf
+		forgeKindOf = func(string) (deskkit.ForgeKind, error) { return deskkit.ForgeGitHub, nil }
+		t.Cleanup(func() { forgeKindOf = prevKind })
 		forgeHooks.labelEvents = func(string, int) ([]deskkit.LabelEvent, error) {
 			return []deskkit.LabelEvent{{Name: name, CreatedAt: createdAt}}, nil
 		}

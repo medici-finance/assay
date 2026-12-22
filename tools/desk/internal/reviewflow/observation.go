@@ -82,8 +82,8 @@ type ClassificationFacts struct {
 	RiskReason              string      `json:"riskReason"`
 	NonCommitResolution     bool        `json:"nonCommitResolution"`
 	NonCommitResolutionNote string      `json:"nonCommitResolutionNote"`
-	// DeclarationHold (#2690) is the ready gate's desk-decided refusal reason, reduced by
-	// the producer with deskkit.DeskDecidedRefusal; see ClassifyInput.DeclarationHold. It
+	// DeclarationHold (#2690) is the ready gate's desk-decided or hold-until refusal
+	// reason, reduced by the producer; see ClassifyInput.DeclarationHold. It
 	// is the second additive v1 fact (after ChangeFact.Mergeable, #6262): omitted when no
 	// hold stands, so an observation without a hold is byte-identical to the earlier
 	// profile and older v1 snapshots stay readable. Explicit null is still malformed.

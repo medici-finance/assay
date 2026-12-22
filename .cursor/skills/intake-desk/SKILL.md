@@ -2,7 +2,7 @@
 name: intake-desk
 description: >-
   Run the intake-desk — the generic front door of the process desk and the first of four desks in
-  the pipeline (intake-desk → worker-desk → pr-review-desk → verify-desk). Ingests ALL inbound —
+  the pipeline (intake-desk → worker-desk → review-desk → verify-desk). Ingests ALL inbound —
   open GitHub issues, the intake register (docs/streams/intake entries), and any incoming request or
   idea — and converts each into one of five tracked exits: spec/brief · bug/issue · finding ·
   needs-decision · rejected/watching. Scans issues into placeholders, triages raw intake entries
@@ -30,7 +30,7 @@ description: >-
 > Procedure every desk role shares — liveness, supervision and context, worktree hygiene, the driver-act runsheet entry — is stated once in [`../../references/desk-common.md`](../../references/desk-common.md); read it at boot. Hard gates never move there: they stay resident in this body.
 
 The **intake-desk** is the generic front door of the process-desk pipeline — the first of the four
-desks (`intake-desk → worker-desk → pr-review-desk → verify-desk`). Where pr-review-desk watches
+desks (`intake-desk → worker-desk → review-desk → verify-desk`). Where review-desk watches
 work *leaving* the system (PRs → ready), this desk watches work *arriving* from **any** source:
 GitHub issues filed by anyone, intake-register entries (raw ideas), and any incoming request. Its
 job is to convert each inbound item into exactly one of **five tracked exits**:
@@ -53,7 +53,7 @@ tracked exit per item and fails the pass otherwise. The code slug is what the ex
   output is the placeholder; it does **not** fan out workers. The shared dispatch claim (a GitHub
   ref keyed `<repo>--issue-<NN>`, methodology/42, so it is visible to a desk on any machine) is
   worker-desk's, not this desk's.
-- **pr-review-desk** **reviews this desk's PRs** and flips them ready. Every write this desk makes
+- **review-desk** **reviews this desk's PRs** and flips them ready. Every write this desk makes
   leaves as a draft PR (scan commits, tooling, brief authoring, close-out carriers). This desk never
   flips its own PRs ready and never merges.
 - **verify-desk** drains `implemented → verified`. **human:<name>** decides the `needs-decision`
@@ -507,7 +507,10 @@ Stated once for every desk; this skill adds only what is its own above.
   current in this same cycle**. A `git fetch` can fail silently and leave the tree as stale as
   before, and comparing the checkout's `HEAD` with its own `origin/main` proves nothing: confirm
   with an INDEPENDENT read over a different protocol — `git -C <checkout> rev-parse origin/main`
-  against `gh api repos/<owner>/<repo>/commits/<branch> --jq .sha`. A stale tree returns confident,
+  against the independent branch SHA. Use the [ref helper](../../references/desk-shell.md#ref-arguments)
+  with the repo and branch read as data. Set `endpoint="$(desk_ref_argument branch "$repo" "$branch")"`,
+  stop if it fails, then use `gh api "$endpoint" --jq .commit.sha` inside the authenticated
+  role recipe. A stale tree returns confident,
   precise, *wrong* line numbers. State the SHA a sibling-repo detail was cross-checked against, or
   don't cite it; cannot reach the remote and cannot cross-check → **could-not-check**, never a
   claim badged as re-verified.
@@ -516,12 +519,14 @@ Stated once for every desk; this skill adds only what is its own above.
   is an explicit act, never a side effect) — never a hand-rolled mint script; a `gh`
   call no verb covers runs as the role App per desk-shell.md §Forge CLI as the role. For comments,
   use `deskfile attach` on issues or `deskreply` on this desk's own PRs; `deskpost comment`
-  is reserved for `pr-review-desk`. A shared
+  is reserved for `review-desk`. A shared
   human/operator login makes authorship ambiguous; a token 404-ing on a repo it should cover means
-  the wrong installation, never "App not installed". **Fallback:** the App genuinely not installed on
-  a target repo (`desktoken coverage <role> --repo <owner>/<repo>` exits 5; a missing human `gh`
-  login is never this case) → work as the shared operator account WITH a logged note in the artifact (PR body /
-  issue comment / register entry), never silently.
+  the wrong installation, never "App not installed". **App not installed is a STOP:** the App
+  genuinely not installed on a target repo (`desktoken coverage <role> --repo <owner>/<repo>`
+  exits 5; a missing human `gh` login is never this case) → stop that repo's work and file a
+  `help wanted` (`deskfile new -R <home-owner>/<home-repo> --raised-by <role>`) on a tracker the
+  App does cover, this desk's own, naming the App and the repository it must be installed on. Never
+  work as a human or shared operator login in its place, with or without a note.
 - **Git push policy (R8).** NEVER push to `main`, merge, close a human-decision issue, or trigger
   workflows / mutating `kubectl` without human:<name>'s go. Branch push + draft PR is
   standing-authorized (scan commits, tooling, brief authoring, close-out carriers). A blocked push or
@@ -550,7 +555,7 @@ Stated once for every desk; this skill adds only what is its own above.
 
 **This desk's own grants and denials.** Branch push + draft PR is standing-authorized (scan commits,
 tooling, brief authoring, close-out carriers). This desk does **not** flip its own PRs ready
-(pr-review-desk), merge, commit Evidence (verify-desk), fan out workers (worker-desk), or trigger
+(review-desk), merge, commit Evidence (verify-desk), fan out workers (worker-desk), or trigger
 workflows / mutating `kubectl`. Filing issues is allowed; closing is bounded by §"Close authority".
 
 ## Cross-desk hand-offs — the lane verbs

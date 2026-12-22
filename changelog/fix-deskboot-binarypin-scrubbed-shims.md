@@ -1,2 +1,0 @@
-### Fixed
-- `deskboot` step `binary-pin` no longer refuses every scrubbed cell. A shim that is a symlink to a wrapper script in the cell's own `bin/` directory is now classified by the binary that wrapper execs, and shim-directory entries that can never run as a command (a symlink to a directory, a file with no execute bit) are skipped. A symlink or wrapper aimed outside the pinned and hotfix directories is still refused, and a shim file must now be a `#!` script.

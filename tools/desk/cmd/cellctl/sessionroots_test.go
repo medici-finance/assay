@@ -167,7 +167,7 @@ func TestSessionRootsScope(t *testing.T) {
 	if !c.wantsSessionRoots("verify-desk") {
 		t.Error("house verify-desk: want session roots")
 	}
-	for _, role := range []string{"the-desk", "worker-desk", "pr-review-desk", "intake-desk"} {
+	for _, role := range []string{"the-desk", "worker-desk", "review-desk", "intake-desk"} {
 		if c.wantsSessionRoots(role) {
 			t.Errorf("%s: session roots are verify-desk only", role)
 		}

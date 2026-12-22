@@ -95,6 +95,7 @@ func ddRunCapture(t *testing.T, args []string) (out, errOut string, rc int) {
 		t.Fatalf("pipe: %v", err)
 	}
 	os.Stdout, os.Stderr = wOut, wErr
+	defer func() { os.Stdout, os.Stderr = oldOut, oldErr }() // restored even if run never returns (#9174)
 	rc = run(args)
 	_ = wOut.Close()
 	_ = wErr.Close()

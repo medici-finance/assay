@@ -10,8 +10,9 @@
 //     form error, not a head mismatch: see headFormError) — a verdict never lands on
 //     unreviewed code;
 //   - the ready flip happens ONLY when the App has APPROVED at the CURRENT head, CI is
-//     green, (for risk-classed PRs) a Security-Review: pass verdict exists at head, and the
-//     desk-decided condition deskflip enforces holds (deskkit.DeskDecidedRefusal, #1694);
+//     green, (for risk-classed PRs) a Security-Review: pass verdict exists at head, the
+//     desk-decided condition deskflip enforces holds (deskkit.DeskDecidedRefusal, #1694),
+//     and no `Hold-until: #N` line in the description is unlifted (deskkit.HoldUntilGate);
 //   - the security verdict is its own verb and its own REVIEW (`security-review`), because
 //     the flip gate reads reviews and never comments — a comment-shaped pass is invisible
 //     to it (#513 / #438);
@@ -525,6 +526,9 @@ the two verdict verbs (a risk-classed PR needs BOTH at the same head):
                    security pass as a plain comment: `+"`ready`"+` admits on reviews, never
                    on comments, so a comment-shaped pass leaves a risk-classed PR
                    unflippable (#513 / #438).
+  ready            a description line `+"`Hold-until: #<number>`"+` refuses the flip (exit 6) until that
+                   pull request of the same repository has merged; a hold line that cannot be
+                   read is exit 5 (hold-until, the condition deskflip and deskautolane run).
   ready            also refuses (exit 6, could-not-check) a head the post-flip check below
                    already returned to draft: a trusted comment carrying that check's hidden
                    marker for the CURRENT head, while a fresh merge-requirement read shows
@@ -587,6 +591,9 @@ finishing a review (one command instead of three):
                       and write an audit line for the release.
                  Then ONE line on stdout:
                    deskpost finish: review=<link or id> state=<STATE> head=<sha> claim=released|already-released
+                 Review assignments supply --review-home <checkout> and --dispatch-ref <attempt>.
+                 Finish saves the confirmed review handoff before releasing the claim. After the
+                 parent acknowledges reviewer exit, deskwt retires the checkout when eligible.
                  A stop names the step and what was and was not done; nothing after the
                  failed step runs. Running the same command again does not post the verdict
                  a second time: a review by the reviewer identity with this body at --head is

@@ -44,10 +44,28 @@
       "new": "for _, base := range []string{o.root} {"
     },
     {
-      "name": "the key-named brief overrides an explicit --brief; TestExplicitBriefUnchanged/key-names-gated must go red",
-      "file": "cmd/deskdispatch/dispatch.go",
-      "old": "if !plan.gateHuman && strings.TrimSpace(o.brief) == \"\" {",
-      "new": "if !plan.gateHuman {"
+      "name": "The explicit copy's gate need not match the canonical record",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "b.Gate != canonical.Gate",
+      "new": "false && b.Gate != canonical.Gate"
+    },
+    {
+      "name": "The explicit copy's execution tier need not match the canonical record",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "cmp.Or(b.ExecTier, \"any\") != cmp.Or(canonical.ExecTier, \"any\")",
+      "new": "false && cmp.Or(b.ExecTier, \"any\") != cmp.Or(canonical.ExecTier, \"any\")"
+    },
+    {
+      "name": "The canonical record declares another ID",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "deskkit.CanonicalBriefID(canonical.ID) != id",
+      "new": "false && deskkit.CanonicalBriefID(canonical.ID) != id"
+    },
+    {
+      "name": "The gate reads the matching copy instead of the canonical record",
+      "file": "cmd/deskdispatch/briefkey.go",
+      "old": "if p.keyBrief != \"\" {",
+      "new": "if p.keyBrief != \"\" && o.brief == \"\" {"
     },
     {
       "name": "the SKIPPED line does not say the key-named brief was read; TestBriefKeyNonGatedSkips must go red",
@@ -76,7 +94,7 @@
     {
       "name": "#6751 the phantom check reads the raw options again, so a key-only dispatch never reads the key-named brief's delivery: list and refuses a partially delivered row as already DELIVERED; TestPhantomKeyOnlyPartialAdmits must go red",
       "file": "cmd/deskdispatch/dispatch.go",
-      "old": "\tfollowUp, err := phantomCheckFor(plan.gateOpts(o), repo, plan.dl)",
+      "old": "\tfollowUp, err := phantomCheckFor(plan.sourceOpts(o), repo, plan.dl)",
       "new": "\tfollowUp, err := phantomCheckFor(o, repo, plan.dl)"
     },
     {
@@ -84,6 +102,54 @@
       "file": "internal/deskkit/partialdelivery.go",
       "old": "\tif why := briefFileNames(values, briefID); why != \"\" {",
       "new": "\tif why := briefFileNames(values, briefID); false && why != \"\" {"
+    },
+    {
+      "name": "An explicit brief need not match the dispatch item",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "deskkit.CanonicalBriefID(b.ID) != id",
+      "new": "false && deskkit.CanonicalBriefID(b.ID) != id"
+    },
+    {
+      "name": "Fallback fields stand in for parsed frontmatter",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "!b.Frontmatter || deskkit.CanonicalBriefID(b.ID) != id",
+      "new": "deskkit.CanonicalBriefID(b.ID) != id"
+    },
+    {
+      "name": "OpenShell pickup gets the canonical path instead of the actual input",
+      "file": "cmd/deskdispatch/dispatch.go",
+      "old": "pickupAdmit(o, plan.sourceOpts(o))",
+      "new": "pickupAdmit(o, plan.gateOpts(o))"
+    },
+    {
+      "name": "A split dispatch reads the delivery brief ahead of the tracking brief",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "lookup.root, lookup.claimRoot = p.dl.trackingRoot, \"\"",
+      "new": "lookup = o"
+    },
+    {
+      "name": "Only explicit paths select the canonical record for split delivery",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "id != \"\" && (o.brief != \"\" || split)",
+      "new": "id != \"\" && o.brief != \"\""
+    },
+    {
+      "name": "The later gate lookup replaces the tracking brief with a delivery copy",
+      "file": "cmd/deskdispatch/dispatch.go",
+      "old": "!plan.gateHuman && plan.keyBrief == \"\" && strings.TrimSpace(o.brief) == \"\"",
+      "new": "!plan.gateHuman && strings.TrimSpace(o.brief) == \"\""
+    },
+    {
+      "name": "The delivery checkout can stand in for a separate tracking root",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "os.SameFile(tracking, delivery)",
+      "new": "tracking == nil || delivery == nil"
+    },
+    {
+      "name": "An unpublished home alias suppresses the tracking root check",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "o.brief == \"\" && p.dl.crossRepoBrief",
+      "new": "o.brief == \"\" && p.dl.crossRepo(o.root)"
     }
   ]
 }

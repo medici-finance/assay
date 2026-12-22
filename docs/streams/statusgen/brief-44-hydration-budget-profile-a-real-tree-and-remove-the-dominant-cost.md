@@ -10,7 +10,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-11-15 by statusgen newbrief
 sources:
   - "Measured on this repository's tree with the released v1.0.84 binary, 14 November 2026 (see Context facts): the gap between the bare load and the hydrated load"
@@ -117,7 +117,7 @@ the exact PASS line, so a selector that matches nothing fails the row.
 | 3 | check +flow | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | exit 0; PASS line printed (a skipped test prints no PASS line and fails the row). The same budget holds on this repository's own tree, and the test logs both wall times |
 | 4 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | exit 0; every existing statusgen test still passes, including `TestFlowQueue` (the `--gate-scores` golden), `TestEvaluationLibraryCLIParity`, `TestRunGateScoresHydratesFrontmatter` and the `TestDispatchView*` tests, so the hydrated modes' output is unchanged |
 | 5 | gate:model +dereference | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | exit 0; both lines printed. The reviewer then checks that each function named on the `dominant:` line exists in the tree at the recorded commit and that the diff changes it or its caller |
-| 6 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-44" .) && "${TMPDIR:-/tmp}/sg-44" --root . --lint` | exit 0; output contains "LINT: PASS" |
+| 6 | check | `cd statusgen && go run . --root .. --lint` | exit 0; output contains "LINT: PASS" |
 
 | Failure mode of the work | Caught by |
 |---|---|
@@ -126,6 +126,10 @@ the exact PASS line, so a selector that matches nothing fails the row.
 | The budget passes because the corpus never had the cost | row 2: the planted fixture must fail it |
 | The profile file names a function that was never the cost | row 5: review against the tree |
 | The timing check flakes on a slow host | review-only: the count guard is the primary assertion where one exists; the timing check takes the best of three |
+
+## Verify command amendment — 2026-12-15
+
+Version 2 corrects only row 6's Command, under issue #8825. Version 1 built a binary and then linted with it: `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-44" .) && "${TMPDIR:-/tmp}/sg-44" --root . --lint`. A clean repo-wide lint row is credited only through brief rule 51, and rule 51's class is exact: `statusgen` with `--lint` and at most one `--root .`, or `cd statusgen && go run .` with `--lint` and `--root ..`. The build-then-lint form is outside that class, so `statusgen verifyrun --rule51` cannot stamp it and no lane can credit it as authored. The amended command is the class's own `go run` form, so the lint still runs the statusgen this tree builds. The Expect, class, row order and every other row are unchanged, and so is all historical Evidence. This definition repair is not acceptance or independent verification. After it lands, the explicit human-approved acceptance-transition route in [Protected verifier paths](../../protected-paths.md#explicit-human-approved-acceptance-transitions) must bind this landed amendment and row 6 before a fresh independent run can earn credit.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -454,6 +458,242 @@ Attempt 1 (host rows 3, 5 and 6) ran outside any bracket and is recorded as uncr
 - Row 6: lint has no operator configuration or forge authority in the row's environment ([#4823](https://github.com/medici-finance/assay/issues/4823)).
 
 Row 1 passed this time, but diagnostic runs straddle the 10x bound in the same lane (7.9x, 11.4x, 11.4x), so the core-count risk on [#6900](https://github.com/medici-finance/assay/issues/6900) stands.
+### Non-implementer re-verify, 2026-12-14: claude-opus-5-5, strong
+
+Admitted source is merged main af683a2dfcd041f36b9a0a210cb3e69009bdc867, dispatcher attestation [#8852](https://github.com/medici-finance/assay/issues/8852). This pass re-runs the table after the 2026-11-25 BLOCKED above. The deliveries are unchanged: [PR #6575](https://github.com/medici-finance/assay/pull/6575) (merge 05995daf1da1c307c39b23af41bbe77ffa1611b2) and [PR #6975](https://github.com/medici-finance/assay/pull/6975) (merge ea87dfee864959669a7cb3e09ba7b4f71ea47f97), both written by the worker App. Since the 2026-11-25 source 77ff0f2222, the hydration-path files changed only by additions that carry no budget value: a handoffs parse and duplicate-brief-ID check in statusgen/brieffile.go, a wider findings heading pattern and two text-parser splits in statusgen/load.go, and a git object memo reset in statusgen/readmemo.go. hydrate_budget_test.go, the plant fixture and the bench files are unchanged. Commit e6f1327c137470de51fe0885f1905517c8d689ee drains the test capture pipes while the function runs, which fixes the row 4 deadlock recorded on [#7771](https://github.com/medici-finance/assay/issues/7771). `deskpathguard rederive` reports 6 rows, 0 author-added, base af683a2dfcd0. The runner is not the implementer. Every frontmatter risk answer is `no`, so no row carries a fail-first obligation. The host rows ran first and the container bracket last.
+
+#### Host rows 3, 5 and 6 (verifyrun, before the bracket opened)
+
+Rows 3, 5 and 6 are not `check:ci`, so they ran on the darwin host from 02:01:21Z to 02:01:36Z with `statusgen verifyrun --rows 3,5,6 --dry-run`, before the bracket opened. The host selection and the container selection below are disjoint, and together they cover all six rows.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | pass exit=0 | sha256:094669abc14f | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | pass exit=0 | sha256:f83e1f0906e1 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-44" .) && "${TMPDIR:-/tmp}/sg-44" --root . --lint` | fail exit=5 | sha256:23e973a6d2c7 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8852 run=be490ea7de46a79a75f524faa8ba928b059a743d298f0d8ee0f55ff113c00ea2 source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 brief=docs/streams/statusgen/brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md model=claude-opus-5-5 tier=strong
+
+#### Container execution witness (closed bracket)
+
+These are the bytes of the closed witness file as the bracket steps wrote them. The host open started at 02:07:10Z (receipt opened=02:08:01Z), the container run of rows 1, 2 and 4 ran from 02:19:53Z to 02:31:55Z, and the host close ran at 02:32:13Z. All three steps ran with no edit to the home in between. On the closed file, `statusgen verifyrun --bracket-digest` reported `verdict=match` with `span-lines=tree-digest:1,container-image:1,attestation:1`.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:c84de0965a22 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudgetPlant$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudgetPlant " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:e7dc215a240a | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | fail exit=1 sandbox=container-netns | sha256:56983150767b | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:96ab83aeaba40a753bec7729c75b8ec5f6bd703cb2ea58a39f4338863c9a709c
+Container-Image: sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b
+Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
+Verification-Attestation: medici-finance/assay#8852 run=be490ea7de46a79a75f524faa8ba928b059a743d298f0d8ee0f55ff113c00ea2 source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 brief=docs/streams/statusgen/brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=be490ea7de46a79a75f524faa8ba928b059a743d298f0d8ee0f55ff113c00ea2 source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 tree=sha256:96ab83aeaba40a753bec7729c75b8ec5f6bd703cb2ea58a39f4338863c9a709c witness=sha256:79eb277d2b51d2067ab92f390a1bf685a467ae92c056f3a94a219ce91f538664 opened=2026-12-14T02:08:01Z closed=2026-12-14T02:32:13Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+#### Execution envelope
+
+Darwin has no host network-namespace lane, so rows 1, 2 and 4 ran in the pinned v1.0.101 runner image ghcr.io/medici-finance/verify-runner@sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b, launched by digest with no platform flag (native arm64). The container saw 6 CPUs and its statusgen reported v1.0.101.
+
+- **Container flags.** `--network none --read-only --cap-drop ALL --tmpfs /tmp:exec`, with `HOME`, `GOCACHE` and `TMPDIR` under /tmp.
+- **Mounts.** The home was mounted at its own path, and the receipt was mounted read-only.
+- **Flags printed by the open step.** The container got every one:
+  - the module cache from `--open-bracket --module-cache`, mounted read-only at /go/pkg/mod;
+  - the `--roster-copy` file, mounted read-only;
+  - the `--git-history` directory, mounted read-only at the gitdir that the home's .git file names;
+  - `--user` set to the host user;
+  - `GOPROXY=off`, `GOTOOLCHAIN=local` and `GOFLAGS=-mod=readonly`.
+- **Timeout.** The container step passed `--timeout 30m` as the per-row limit, in place of the 10-minute default. The Verify commands are unchanged. The whole container step took 12 minutes.
+
+The host rows ran with the declared verifier Git environment: every `GIT_*` variable unset, plus `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_COUNT=0` and `GIT_TERMINAL_PROMPT=0`. They also ran with `KUBECONFIG=/dev/null`, with no forge credential, and with statusgen v1.0.101 as installed. No locally built statusgen ran an admitted row.
+
+Rows 1 to 3 send verbose output to a temporary file and print only the grep'd PASS line, so their recorded output hashes cover only that line.
+
+#### Observed per row
+
+- **Row 1, PASS.** The admitted container witness exited 0 with the PASS line. After the bracket, I ran the same test three more times as diagnostics: same image, mounts and flags, home read-only, 02:37:47Z to 02:38:14Z, no acceptance credit. All three passed, at 8.5x, 7.1x and 7.1x, each with 0 history queries and 32 parses for 32 briefs. Example line: `hydrate_budget_test.go:176: 32 briefs: bare 82.001µs, hydrated 583.964µs (7.1x), history queries 0, parses 32`. The 2026-11-25 diagnostics in this 6-CPU lane gave 7.9x, 11.4x and 11.4x; this pass saw no run above 10x.
+- **Row 2, PASS.** Exit 0 with the PASS line. `TestHydrateBudgetPlant` sets the hook `briefHistoryNoticesInHydration` to true on the committed fixture under statusgen/testdata/hydrate-plant/. The hook is declared at statusgen/brieffile.go:1696 and set only at statusgen/hydrate_budget_test.go:190. The test requires the budget failure to name both the count and the ratio; the supplemental probe below shows the planted message.
+- **Row 3, PASS.** Exit 0 with the PASS line. The test skips only when `ASSAY_HYDRATE_TREE` is empty, and the row sets it. It logs both wall times. The supplemental probe below shows 8.8x on this tree, under the 10x budget.
+- **Row 4, could-not-run (the row environment lacks SG_OLD_BIN, [#7662](https://github.com/medici-finance/assay/issues/7662)).** The container witness exited 1.
+  - **Diagnostic of the full command.** After the bracket I re-ran the same command with the same image, mounts and flags and the home read-only (02:32:24Z to 02:37:37Z, no acceptance credit). The statusgen package took 275 s. Every other statusgen package reported `ok`, including statusgen/internal/gitlaunch now that the git history is mounted.
+  - **The only failures.** `--- FAIL: TestWitnessSkewOldReader` at statusgen/witnessv2_skew_test.go:103 and `--- FAIL: TestWitnessV1Unchanged` at statusgen/witnessv2_skew_test.go:209. Both print `SG_OLD_BIN is unset: point SG_OLD_BIN at the previous release binary (statusgen/fetch-baseline.sh fetches it; this test never skips)`. These tests need the prior release binary, which the admitted row environment drops ([#7662](https://github.com/medici-finance/assay/issues/7662)). Neither delivery touched either file.
+  - **Named neighbours.** A second diagnostic ran them with `-v` (02:37:47Z). TestFlowQueue, TestEvaluationLibraryCLIParity, TestRunGateScoresHydratesFrontmatter, TestDispatchViewSurfacesTodoAndInProgressUnclaimed and TestDispatchViewHeldBackDecompositionAndDegraded all printed `--- PASS`.
+  - **Result.** The deadlock that blocked this row on 2026-11-25 did not recur. The row's obligation is that every statusgen test passes. For the two skew tests it remains unobserved, and this pass did not see the delivery fail it.
+- **Row 5, PASS.** Both lines printed: `commit: 1db3085ddbdc8314ab46cdcd8a0ac4e256580d68` and the `dominant:` line, which names newestFailFix, waitingBriefNotice, checkBriefFiles and loadHydratedStreams. That commit is an ancestor of this source. The dereference holds:
+
+  | Function | At 1db3085 | At this source |
+  |---|---|---|
+  | newestFailFix | `func newestFailFix` at statusgen/stalefail.go:79 | counts `staleFailHistoryQueries.Add(1)` at statusgen/stalefail.go:80 |
+  | waitingBriefNotice | `func waitingBriefNotice` at statusgen/stalefail.go:221 | its call is gated by `if includeCostlyNotices` at statusgen/brieffile.go:2170 |
+  | checkBriefFiles | `func checkBriefFiles` at statusgen/brieffile.go:1613 | is `return checkBriefFilesMode(streams, allStreams, true)` at statusgen/brieffile.go:1689 |
+  | loadHydratedStreams | `func loadHydratedStreams` at statusgen/load.go:366 | calls `checkBriefFilesMode(streams, streams, briefHistoryNoticesInHydration)` at statusgen/load.go:391 |
+- **Row 6, could-not-run (instrument configuration, [#4823](https://github.com/medici-finance/assay/issues/4823)).** The witness exited 5. Two diagnostic runs of the same build (no acceptance credit, 02:01:43Z to 02:06:55Z) show why:
+  - With an empty HOME it exits 5 with `LINT: REFUSED configuration; trust-dependent checks could-not-check`.
+  - With the cell's roster it exits 1 with `LINT: FAIL 6 problem(s)`. All six PROBLEMs read `protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required`, for agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16.
+
+  No PROBLEM names this brief or a delivered file. A whole-tree lint at this source needs operator configuration and forge authority, and the row command supplies neither. The obligation is therefore unobserved here, and this delivery did not fail it.
+
+#### Supplemental probe (no acceptance credit)
+
+Date 2026-12-14; Runner assay-verifier-app[bot] @ af683a2dfcd0. On the darwin host after the bracket closed, `ASSAY_HYDRATE_TREE=<this home> GOWORK=off go test -count=1 -v -run '^(TestHydrateRealTree|TestHydrateBudgetPlant)$' .` exited 0 with these logged lines:
+
+- `hydrate_budget_test.go:194: planted: count: 32 git history queries during hydration (32 briefs), want 0; ratio: hydrated 485.308125ms is 445.4x bare 1.0895ms, budget 10x`
+- `hydrate_budget_test.go:218: … 661 briefs, bare 4.279792ms, hydrated 37.451333ms (8.8x), history queries 0, parses 661`
+
+#### Risk-bearing values: enumerate, rank, derive
+
+Every frontmatter risk answer is `no`. The enumeration covers both deliveries plus the hydration-path changes since the 2026-11-25 source; those changes add no budget, bound or count. It lists production and test literals, cited at this source:
+
+- `hydrateRatioBudget = 10.0` @ statusgen/hydrate_budget_test.go:29
+- `hydrateRealTreeBudget = 10.0` @ statusgen/hydrate_budget_test.go:30
+- `hydrateRuns = 9` @ statusgen/hydrate_budget_test.go:31
+- `hydrateSynthRuns = 9` @ statusgen/hydrate_budget_test.go:32
+- history-query bound `m.historyQueries != 0` @ statusgen/hydrate_budget_test.go:158
+- parse bound `m.parses > int64(m.briefs)` @ statusgen/hydrate_budget_test.go:161
+- `hydrateCorpus = hydrateShape{streams: 4, briefsPerStream: 8, merges: 24}` @ statusgen/hydrate_budget_test.go:170
+- worker count `min(runtime.GOMAXPROCS(0), len(unique))` @ statusgen/brieffile.go:594
+- `checkBriefFilesMode(streams, allStreams, true)` @ statusgen/brieffile.go:1689
+- `var briefHistoryNoticesInHydration bool` (zero value false) @ statusgen/brieffile.go:1696, which gates `if includeCostlyNotices` @ statusgen/brieffile.go:1801 and @ statusgen/brieffile.go:2170
+- read buffer `size := 512` @ statusgen/readmemo.go:199
+- placeholder globs `"issue-*.md", "*-issue-*.md"` @ statusgen/placeholder.go:216 and :232
+
+Nothing here is irreversible: an edit and a release fix any of these values. Ranking:
+1. The two ratio budgets and the worker count. Together they decide whether the brief's 10x holds where the row runs.
+2. The production mode arguments. A wrong value restores the cost or drops a lint notice.
+3. Run counts, corpus shape, buffer size and globs. These are reversible knobs.
+
+- RISK-VALUE: DERIVED — hydrateRatioBudget = 10.0 @ statusgen/hydrate_budget_test.go:29 — the bound the brief pins: Task 4 and Verify row 1 say hydrated is at most 10 times bare.
+- RISK-VALUE: DERIVED — hydrateRealTreeBudget = 10.0 @ statusgen/hydrate_budget_test.go:30 — Verify row 3 requires "the same budget" as row 1.
+- RISK-VALUE: NAMED, NOT DERIVED — worker count min(runtime.GOMAXPROCS(0), len(unique)) @ statusgen/brieffile.go:594 — the 10x result depends on it. At 6 CPUs this pass saw 7.1x to 8.5x; the 2026-11-25 pass saw up to 11.4x in the same lane. The margin varies with the host. Deriving the bound would need the floor ratio as a function of available CPUs, which the delivery does not supply.
+- RISK-VALUE: DERIVED — briefHistoryNoticesInHydration = false (zero value) @ statusgen/brieffile.go:1696, with checkBriefFilesMode(streams, allStreams, true) @ statusgen/brieffile.go:1689 — hydration calls checkBriefFiles only for its frontmatter side effect and discards its problems and notices, so nothing reads the notices gated by includeCostlyNotices there. Lint and STATUS pass true, so no reported notice disappears.
+- RISK-VALUE: DERIVED — history-query bound 0 @ statusgen/hydrate_budget_test.go:158 and parse bound one per brief @ statusgen/hydrate_budget_test.go:161 — with notices off, any history query during hydration means the removed cost has returned, and the brief asks for countable work at most once per brief.
+
+#### Attempts
+
+| # | Started | Finished | Rows run | Disposition |
+|---|---|---|---|---|
+| 1 | 2026-12-14T02:01:21Z | 2026-12-14T02:01:36Z | 3, 5, 6 (host) | uncredited (credit-unchecked) |
+| 2 | 2026-12-14T02:07:10Z (open step) | 2026-12-14T02:32:13Z (close step) | 1, 2, 4 (container bracket) | credited, once `--credit` on the landed brief reads `credit=credited` |
+
+Attempt 1 ran outside any bracket. Attempt 2 is the last attempt and the closed bracket. Before landing, this runner established no credit: the witness file sits outside a git work tree. The diagnostics for rows 1, 4 and 6 and the supplemental probe re-ran no admitted row for credit.
+
+**VERIFY: BLOCKED** — rows 1, 2, 3 and 5 pass on their admitted witnesses. Rows 4 and 6 could not run, and no obligation was observed to fail.
+
+- **Row 4.** The full statusgen suite now completes in the container lane. Only the two SG_OLD_BIN skew tests fail, because the admitted row environment has no prior release binary ([#7662](https://github.com/medici-finance/assay/issues/7662)). The deadlock on [#7771](https://github.com/medici-finance/assay/issues/7771) is fixed at this source.
+- **Row 6.** Lint has no operator configuration or forge authority in the row's environment ([#4823](https://github.com/medici-finance/assay/issues/4823)).
+
+### Non-implementer re-verify, 2026-12-19: claude-opus-5-5, strong
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudgetPlant$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudgetPlant " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:ac33082dd656 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | fail exit=1 sandbox=container-netns | sha256:168b3c588b62 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | pass exit=0 sandbox=container-netns | sha256:f83e1f0906e1 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd statusgen && go run . --root .. --lint` | fail exit=1 sandbox=container-netns | sha256:8e208075b139 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:e5ef2a261a338d785bfac6b0580e222fc05a08e296b9fe8fd641c4760d1c86b2
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9326 run=da541e81b95bd9e5d44ab402cdb86ce563f3a1fbd454e933a4c3b76f0cac667e source=6f549ff8c23d443de19e7d56d1335afa0b1767d7 brief=docs/streams/statusgen/brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=da541e81b95bd9e5d44ab402cdb86ce563f3a1fbd454e933a4c3b76f0cac667e source=6f549ff8c23d443de19e7d56d1335afa0b1767d7 tree=sha256:e5ef2a261a338d785bfac6b0580e222fc05a08e296b9fe8fd641c4760d1c86b2 witness=sha256:2b30cc02fd9da4c386a5ad4b583b4c28c74d341ef575f8c8539869311cb1db1c opened=2026-12-19T03:10:14Z closed=2026-12-19T03:30:55Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Admitted source is merged main 6f549ff8c23d443de19e7d56d1335afa0b1767d7, dispatcher attestation medici-finance/assay#9326. Admission (`deskdispatch --check-verifier`, desk tools v1.0.104) exited 0 before any row. `deskpathguard rederive` exited 0: 6 rows, 0 author-added, and row 6 is the amended version 2 command. This pass re-runs the table after the 2026-12-14 BLOCKED above. The deliveries are unchanged: medici-finance/assay#6575 (merge 05995daf1da1c307c39b23af41bbe77ffa1611b2) and medici-finance/assay#6975 (merge ea87dfee864959669a7cb3e09ba7b4f71ea47f97). Since the 2026-12-14 source af683a2dfcd0, the hydration path changed in two places:
+- statusgen/brieffile.go: a comment-only edit in hasHumanReviewer.
+- statusgen/witnessv2_skew_test.go: the skew tests now build their baseline from git history when SG_OLD_BIN is unset (statusgen/skewbaseline_test.go:68).
+
+hydrate_budget_test.go, the plant fixture and the bench files are unchanged.
+
+#### Execution envelope
+
+All six rows ran in one container-netns admission bracket. The image was ghcr.io/medici-finance/verify-runner@sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5, launched by digest with `--pull never` and no platform flag (native arm64). The container saw 6 CPUs, and its statusgen reported v1.0.104.
+
+- **Container flags.** `--network none --read-only --tmpfs /tmp:exec`, with `HOME` and `GOCACHE` on that tmpfs.
+- **Mounts.** The home was mounted read-only at its own path, and the receipt was mounted read-only.
+- **Flags printed by the open step.** The container got every one:
+  - the new, empty `--module-cache` (17 roots, digest above);
+  - the `--roster-copy` file;
+  - the `--git-history` directory;
+  - `--user` set to the host user;
+  - `GOPROXY=off`, `GOTOOLCHAIN=local` and `GOFLAGS=-mod=readonly`.
+- **Timeout.** The container step passed `--timeout 30m` as the per-row limit, in place of the 10-minute default, for row 4's suite. The Verify commands are unchanged, and no row timed out.
+- **Environment.** The open and close steps ran with the declared verifier Git environment: every `GIT_*` variable unset, plus `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_COUNT=0` and `GIT_TERMINAL_PROMPT=0`, and `KUBECONFIG=/dev/null`.
+
+The close step's `--bracket-digest` reported `verdict=match` (witness sha256:2b30cc02fd9da4c386a5ad4b583b4c28c74d341ef575f8c8539869311cb1db1c).
+
+Rows 1 to 3 send their verbose output to a temporary file and print only the PASS line. An empty output hash (e3b0c44298fc) therefore means the PASS line was missing. No other output from those rows was kept.
+
+#### Observed per row
+
+- **Row 1, FAIL (witness).** Exit 1 with no PASS line.
+  - **First diagnostic** (no acceptance credit). Same image, mounts and flags, home read-only, roster copy as HOME, 03:31:13Z to 03:39:12Z. It passed at 7.9x: `hydrate_budget_test.go:176: 32 briefs: bare 95.334µs, hydrated 751.005µs (7.9x), history queries 0, parses 32`.
+  - **Second diagnostic.** Five more runs at 03:41:05Z to 03:41:57Z gave 10.3x, 7.0x, 6.8x, 8.5x and 13.5x. Two of the five failed, for example `hydration budget: ratio: hydrated 997.299µs is 10.3x bare 97.042µs, budget 10x`.
+  - **Count guards.** Both held in every run: 0 history queries, and parses equal to briefs.
+  - **Reading.** The ratio check is not stable in this 6-CPU lane when the host is under load. The host load average was about 13 to 16 during the diagnostics. This is the loaded-runner ratio failure tracked by medici-finance/assay#7498, an instance of class medici-finance/assay#9136. The row stays a fail.
+- **Row 2, PASS (witness).** Exit 0 with the PASS line. `TestHydrateBudgetPlant` sets the hook `briefHistoryNoticesInHydration` to true on the committed fixture under statusgen/testdata/hydrate-plant/. The hook is declared at statusgen/brieffile.go:1698 and set only at statusgen/hydrate_budget_test.go:190.
+- **Row 3, FAIL (witness).** Exit 1 with no PASS line.
+  - **First diagnostic.** It passed narrowly: `678 briefs, bare 9.651701ms, hydrated 93.139895ms (9.7x), history queries 0, parses 678`.
+  - **Second diagnostic.** All five repeats failed, at 14.7x, 12.2x, 13.8x, 12.9x and 15.2x, each with 0 history queries and 678 parses for 678 briefs. Example: `hydration budget: ratio: hydrated 110.626241ms is 14.7x bare 7.518517ms, budget 10x`. The 2026-12-14 host probe measured 8.8x on 661 briefs.
+  - **Reading.** On this tree the ratio sits at or above the 10x budget in this lane. The count guards hold. The cause is the same as row 1 (medici-finance/assay#7498).
+- **Row 4, FAIL (witness).** Exit 1, output hash 168b3c588b62.
+  - **Diagnostic.** The full command re-run in the first diagnostic exited 0. The statusgen package was `ok` after 332.9 s, and so were all 16 packages, including the skew tests that now build their baseline from history.
+  - **Cause not established.** The witness keeps only the output hash, so the failing test is not known. The likeliest cause is the same ratio check (`TestHydrateBudget` runs inside the package), but that is not confirmed. The row stays a fail, and medici-finance/assay#7498 is cited as the probable blocker.
+- **Row 5, PASS (witness).** Both lines printed: `commit: 1db3085ddbdc8314ab46cdcd8a0ac4e256580d68` and the `dominant:` line, which names newestFailFix, waitingBriefNotice, checkBriefFiles and loadHydratedStreams. That commit is an ancestor of this source. The dereference holds:
+
+  | Function | At 1db3085 | At this source |
+  |---|---|---|
+  | newestFailFix | `func newestFailFix` at statusgen/stalefail.go:79 | counts `staleFailHistoryQueries.Add(1)` at statusgen/stalefail.go:80 |
+  | waitingBriefNotice | `func waitingBriefNotice` at statusgen/stalefail.go:221 | its call is gated by `if includeCostlyNotices` at statusgen/brieffile.go:2172 |
+  | checkBriefFiles | `func checkBriefFiles` at statusgen/brieffile.go:1613 | is `return checkBriefFilesMode(streams, allStreams, true)` at statusgen/brieffile.go:1691 |
+  | loadHydratedStreams | `func loadHydratedStreams` at statusgen/load.go:366 | calls `checkBriefFilesMode(streams, streams, briefHistoryNoticesInHydration)` at statusgen/load.go:391 |
+- **Row 6, FAIL (witness).** Exit 1, output hash 8e208075b139.
+  - **Diagnostic.** The same command with the roster copy as HOME exited 1 with `LINT: FAIL 6 problem(s)`. Each PROBLEM reads `protected table: acceptance transition: could-not-check repository authority: repository origin authority is unavailable: origin has no single fetch URL`. They are for agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16.
+  - **Not about this brief.** No PROBLEM names statusgen/44 or a delivered file. Those briefs are could-not-check in the network-off container (medici-finance/assay#4823), and that is not a finding against this brief. The row stays a fail on the witness.
+  - **Rule 51.** Credit under brief rule 51 needs the host forge lane (`statusgen verifyrun --rule51`). This dispatch named no host lane, so it was not attempted.
+
+#### Risk-bearing values: enumerate, rank, derive
+
+Every frontmatter risk answer is `no`, so fail-first is not owed. The enumeration covers both deliveries plus the hydration-path changes since af683a2dfcd0, which add no budget, bound or count. Values are cited at this source:
+
+- `hydrateRatioBudget = 10.0` @ statusgen/hydrate_budget_test.go:29
+- `hydrateRealTreeBudget = 10.0` @ statusgen/hydrate_budget_test.go:30
+- `hydrateRuns = 9` @ statusgen/hydrate_budget_test.go:31
+- `hydrateSynthRuns = 9` @ statusgen/hydrate_budget_test.go:32
+- history-query bound `m.historyQueries != 0` @ statusgen/hydrate_budget_test.go:158
+- parse bound `m.parses > int64(m.briefs)` @ statusgen/hydrate_budget_test.go:161
+- `hydrateCorpus = hydrateShape{streams: 4, briefsPerStream: 8, merges: 24}` @ statusgen/hydrate_budget_test.go:170
+- worker count `min(runtime.GOMAXPROCS(0), len(unique))` @ statusgen/brieffile.go:594
+- `checkBriefFilesMode(streams, allStreams, true)` @ statusgen/brieffile.go:1691
+- `var briefHistoryNoticesInHydration bool` (zero value false) @ statusgen/brieffile.go:1698, which gates `if includeCostlyNotices` @ statusgen/brieffile.go:1803 and @ statusgen/brieffile.go:2172
+- read buffer `size := 512` @ statusgen/readmemo.go:199
+- placeholder globs @ statusgen/placeholder.go:216 and :232
+
+None of these is irreversible: an edit and a release fix any of them. Ranking:
+1. The two ratio budgets and the worker count. Together they decide whether 10x holds where the row runs, and this pass measured that it does not hold reliably in the 6-CPU lane.
+2. The production mode arguments. A wrong value restores the cost or drops a lint notice.
+3. Run counts, corpus shape, buffer size and globs. These are reversible knobs.
+
+- RISK-VALUE: DERIVED — hydrateRatioBudget = 10.0 @ statusgen/hydrate_budget_test.go:29 — the bound the brief pins: Task 4 and Verify row 1 say hydrated is at most 10 times bare.
+- RISK-VALUE: DERIVED — hydrateRealTreeBudget = 10.0 @ statusgen/hydrate_budget_test.go:30 — Verify row 3 requires "the same budget" as row 1.
+- RISK-VALUE: NAMED, NOT DERIVED — worker count min(runtime.GOMAXPROCS(0), len(unique)) @ statusgen/brieffile.go:594 — the 10x result depends on it. At 6 CPUs under host load, this pass saw 6.8x to 13.5x on the corpus and 9.7x to 15.2x on the real tree. Deriving the bound would need the floor ratio as a function of available CPUs and load, which the delivery does not supply (medici-finance/assay#7498).
+- RISK-VALUE: DERIVED — briefHistoryNoticesInHydration = false (zero value) @ statusgen/brieffile.go:1698, with checkBriefFilesMode(streams, allStreams, true) @ statusgen/brieffile.go:1691 — hydration calls checkBriefFiles only for its frontmatter side effect and discards its problems and notices, so nothing reads the notices gated there. Lint and STATUS pass true, so no reported notice disappears.
+- RISK-VALUE: DERIVED — history-query bound 0 @ statusgen/hydrate_budget_test.go:158 and parse bound one per brief @ statusgen/hydrate_budget_test.go:161 — with notices off, any history query during hydration means the removed cost has returned. Both bounds held in every run this pass.
+
+#### Attempts
+
+| # | Started | Finished | Rows run | Disposition |
+|---|---|---|---|---|
+| 1 | 2026-12-19T03:10:14Z (bracket opened) | 2026-12-19T03:30:55Z (bracket closed) | 1 to 6 (container bracket) | credited |
+
+This was the only attempt. The diagnostics re-ran no admitted row for credit.
+
+**VERIFY: BLOCKED** — rows 2 and 5 pass on the admitted witness. Rows 1, 3, 4 and 6 keep their witness grade `fail`, but no acceptance obligation of this brief was observed to fail. Each held row has a cause outside the delivered code:
+- **Rows 1 and 3: check-definition (medici-finance/assay#7498).** The ratio check is not stable in the loaded 6-CPU lane, and the count guards held. Repeats on unchanged code gave 6.8x to 13.5x on the corpus and 9.7x to 15.2x on the real tree. Both count guards, the brief's primary assertion, held in every run. The tracker's class is medici-finance/assay#9136.
+- **Row 4: same cause, unconfirmed.** It failed in the admitted run and passed the full diagnostic re-run, with all 16 packages `ok`. The failing test was not retained. The probable cause is the same ratio check (medici-finance/assay#7498).
+- **Row 6: environment (medici-finance/assay#4823).** The lint fails only on could-not-check protected-table transitions of six other briefs in the network-off lane. No problem names this brief. The rule-51 host lane (`statusgen verifyrun --rule51`) was not dispatched.
+
+Still uncovered: a ratio measurement for rows 1 and 3 that is stable in the admitted lane, the failing test behind row 4, and a rule-51 host-lane run for row 6. `--credit` reads `credit=credited` for this run's bracket.
 
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Not a core-system surface: nothing

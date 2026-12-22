@@ -575,6 +575,10 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	// tree-only. Declared source: statusgen/verifiedrunneragree.go.
 	notices = append(notices, verifiedRunnerDisagreementNotices(checkStreams)...)
 	problems = append(problems, verifySectionProblems(checkStreams)...)
+	// A pull request that edits a delivered brief's Verify table must carry an
+	// acceptance transition (#7870). Inert outside a pull_request event; reads
+	// the merge-base board, never the working tree's rows.
+	problems = append(problems, verifyEditGuardProblems(root)...)
 	// An unterminated `<!--` in a Verify or Evidence section (#1939): the row
 	// parsers read past it, a rendered page may hide everything after it, so it
 	// is a PROBLEM rather than a silent disagreement between the two views.
@@ -648,7 +652,11 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	// cell. Transition-scoped like unrunGateChecks below: only a closure
 	// this branch made is a PROBLEM. See witnessgate.go.
 	wgProblems, wgNotices := witnessGateChecks(root, checkStreams)
-	problems = append(problems, protectedClosureProblems(checkStreams)...)
+	// On a fork pull_request run only, the unbound-verifier could-not-check on a
+	// brief the diff does not touch is a NOTICE (protectedforkscope.go, #8726).
+	pcProblems, pcNotices := scopedClosureProblems(root, checkStreams)
+	problems = append(problems, pcProblems...)
+	notices = append(notices, pcNotices...)
 	problems = append(problems, wgProblems...)
 	notices = append(notices, wgNotices...)
 	// Missing EXECUTION WITNESS, but only for closures THIS branch makes: a
@@ -1282,6 +1290,13 @@ func (b *budgetFlags) Set(v string) error {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "__verifyrun-contract-stage" {
+		exitProcess(runComparisonStage(os.Args[2:], os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "lifecycle-preflight" {
+		exitProcess(runLifecyclePreflight(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
 	// The check:ci network-off sandbox re-executes statusgen as its in-namespace
 	// helper (netns.go, issue #1925). Dispatched first: it brings loopback up,
 	// proves isolation and execs the row — or refuses — and never returns.
@@ -1338,6 +1353,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "preview-stamps" {
 		exitProcess(runPreviewStamps(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `statusgen receipt` — the consumer-receipt-v1 derivation
+	// (consumerreceipts.go, graph-execution/45); read-only, own flag namespace.
+	if len(os.Args) > 1 && os.Args[1] == "receipt" {
+		exitProcess(runReceipt(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "verifyrun" {
 		exitProcess(runVerifyrun(os.Args[2:], os.Stdout, os.Stderr))
 	}
@@ -1384,7 +1404,7 @@ func main() {
 	// collision (see mergecheck.go's header).
 	//
 	// Intercepted before flag parsing for the same reason `verifyrun` and `init`
-	// are: it owns its own flag namespace, and its `--base`/`--head`/`--exec` mean
+	// are: it owns its own flag namespace, and its `--base`/`--head`/`--probe` mean
 	// nothing to the parent parser.
 	//
 	// Never part of `--lint`. The lint is offline and side-effect-free; mergecheck
@@ -1629,6 +1649,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "acceptance-route" {
 		exitProcess(runAcceptanceRoute(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "human-name" {
+		exitProcess(runHumanName(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	// UNKNOWN POSITIONAL SUBCOMMAND — fail closed (#1075).
 	//
@@ -1650,7 +1673,7 @@ func main() {
 		first := os.Args[1]
 		if first != "" && !strings.HasPrefix(first, "-") {
 			fmt.Fprintf(os.Stderr, "statusgen: unknown subcommand %q\n", first)
-			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, regen, migrate, lint, verify-gate-close, acceptance-route, enforcement-status, phantoms, preview-stamps, version")
+			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, lifecycle-preflight, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, enforcement-status, phantoms, preview-stamps, version")
 			fmt.Fprintln(os.Stderr, "(for the default regenerate, pass flags only — e.g. --root DIR, --check, --lint)")
 			exitProcess(2)
 		}
@@ -1851,7 +1874,7 @@ func main() {
 	// human-stamp corroboration mode below is forge-backed.
 	consumersMode := flag.Bool("consumers", false, "corroborate the consumers: routing claims of the briefs this branch touches against its own diff (exit 1 = a claim is DISPROVED, 2 = the diff could not be taken)")
 	consumersDelivery := flag.String("delivery", "", "--consumers: immutable full delivery commit SHA; requires --brief and --base set to its first parent; evaluates delivered claims and tree, never the working tree")
-	consumersBase := flag.String("base", remoteMainRef, "--consumers: base ref for the three-dot diff; with --brief and no --base/--delivery, a brief the diff does not carry is pinned to the delivery its committed Verification-Table marker records (first parent as base), else COULD-NOT-CHECK")
+	consumersBase := flag.String("base", remoteMainRef, "--consumers: base ref for the three-dot diff; with --brief and no --base/--delivery, a brief outside the diff needs a committed Verification-Table marker or a unique Brief trailer delivery. For post-merge checks pin --delivery and its first-parent --base")
 	consumersBrief := flag.String("brief", "", "brief ID (<stream>/<NN>); optional for --consumers, required for --coverage-replay-at")
 	corroborateMode := flag.Bool("corroborate", false, "check human:<name> stamps against PR reviews/comments for corroboration (requires --pr)")
 	corroboratePRs := flag.String("pr", "", "comma-separated PR numbers (required with --corroborate; with --decision-gate, the PRs to judge)")
@@ -1863,6 +1886,7 @@ func main() {
 	// WIP + dwell, constraint location, shift detection, prescribed ToC action.
 	// Self-contained diagnostic sub-command — never reads or writes STATUS.md.
 	bottleneckMode := flag.Bool("bottleneck", false, "emit the daily factory-floor bottleneck report (per-stage WIP + dwell, constraint, shift, action). With --json: a side-effect-free machine-readable emitter (no dated file written) for the publish pipeline")
+	bottleneckOut := flag.String("bottleneck-out", "", "with --bottleneck: write the dated report file to this directory instead of <root>/docs/reports/factory-floor/, so the report runs on a read-only --root. Shift detection still reads the prior reports under --root. Empty = the default location, unchanged. Ignored with --json, which writes no file")
 	intakeHandoffsMode := flag.Bool("intake-handoffs", false, "emit versioned intake handoff companions and classification-needed legacy entries; v1 exits unchanged")
 	intakeExitsMode := flag.Bool("intake-exits", false, "emit the intake register's intake-exit-v1 records (spec/intake-exit-v1.md): with --json, one JSON line per triaged entry that maps to an exit AND carries a complete triage stamp, then a {stamped, unstamped, unmapped} summary line. Could-not-check (exit 6) when no intake register exists")
 	intakeDebtMode := flag.Bool("intake-debt", false, "emit the intake front-door debt aggregate (untriaged count, over-threshold, oldest age). With --json: a leak-safe counts-only object for the publish pipeline (no entry ids/dates)")
@@ -1922,7 +1946,8 @@ func main() {
 	// plus the held-back decomposition. Reuses --span / --overflow-threshold /
 	// --require-claims.
 	nextUpMode := flag.Bool("next-up", false, "emit the DISPATCH queue as JSON: the claim-filtered, capped Next-up selection (todo/in-progress, unclaimed, eligible) plus the held-back decomposition (eligible/shown/heldByStreamCap/heldBySpan/claimsKnown). NOT --gate-scores, which is the awaiting-verification backlog")
-	eligibilityMode := flag.Bool("eligibility", false, "emit the eligibility evaluator's verdict for every brief (graph-execution/01): gates:/feathers:/depends: become gating, with a reason. One line per brief (`<id>  <verdict>  <holds…>`), or --json for the full {id,verdict,holds,notices} structure. Exit 0 on any verdict; exit 2 when the tree cannot be read. Offline by construction — a forge-backed gate reports could-not-check regardless of --forge")
+	eligibilityMode := flag.Bool("eligibility", false, "emit the eligibility evaluator's verdict for every brief (graph-execution/01): gates:/feathers:/depends: become gating, with a reason. One line per brief (`<id>  <verdict>  <holds…>`), or --json for the full {id,verdict,holds,notices} structure. Exit 0 on any verdict; exit 2 when the tree cannot be read. Offline by construction — a forge-backed gate reports could-not-check regardless of --forge, except that --consumer-receipts --forge derives the handoff receipts")
+	consumerReceiptsMode := flag.Bool("consumer-receipts", false, "with --forge: derive a consumer-receipt-v1 for every declared `handoffs:` entry (graph-execution/45) so a handoff edge can be satisfied before its producer is verified. Read-only. Without --forge, or without this flag, every handoff edge is could-not-check `receipt-unavailable-offline` and the consumer waits as it did before. Refused with --drive-snapshot, which is offline")
 	coverageMode := flag.Bool("coverage", false, "emit the evidence coverage verdict for every brief (graph-execution/03): every mandatory claim (its own Verify rows, plus a bound pattern node's mandatory evidence) must resolve `pass` at the item's revision or the brief is `held`, with the first reason. One line per brief (`<id> released|held <n-claims> <reason>`), or --json for the full {brief,released,claims} structure. Exit 0 on any verdict; exit 2 when the tree cannot be read. Offline by construction, same discipline as --eligibility")
 	coverageReplayAt := flag.String("coverage-replay-at", "", "with --coverage --brief, compare one brief's coverage at HEAD and a full local ancestor commit SHA; read-only, no closure credit")
 	clusterPendingQueueMode := flag.Bool("cluster-pending-queue", false, "emit the pod verify runner's worklist as JSON (verdict-lane/07): the briefs code-verified but cluster-pending — status implemented, every declared `check:cluster` probe parked by the offline lane (a could-not-check marker in Evidence), no VERIFY:FAIL. Each entry carries completion: flip (gate:model, no risk axis yes) or evidence-only (land Evidence, human signs). Read-only, STATUS.md-free")
@@ -1953,6 +1978,10 @@ func main() {
 	}
 	if *consumersDelivery != "" && !*consumersMode {
 		fmt.Fprintln(os.Stderr, "statusgen: --delivery requires --consumers")
+		exitProcess(2)
+	}
+	if *bottleneckOut != "" && !*bottleneckMode {
+		fmt.Fprintln(os.Stderr, "statusgen: --bottleneck-out requires --bottleneck")
 		exitProcess(2)
 	}
 
@@ -2076,6 +2105,12 @@ func main() {
 				name, len(resolvedRoots))
 			exitProcess(2)
 		}
+	}
+	// --consumer-receipts is armed before any sub-command can exit, so every reader of the
+	// evaluator sees the same handoff observations (graph-execution/45).
+	if err := armConsumerReceipts(*consumerReceiptsMode, *forgeMode, *driveSnapshotSlug != ""); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "statusgen: "+err.Error())
+		exitProcess(2)
 	}
 	if *coverageReplayAt != "" {
 		exitProcess(runCoverageReplay(*root, *consumersBrief, *coverageReplayAt, *doraJSON, os.Stdout, os.Stderr))
@@ -2330,11 +2365,22 @@ func main() {
 	// sub-command; never reads or writes STATUS.md. Exits 1 when the branch diff
 	// DISPROVES a routing claim, 2 when the diff itself could not be taken.
 	if *consumersMode {
+		// Empty expansions must never switch a pinned request to history
+		// inference, a branch diff or an untargeted scan.
+		baseGiven := false
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "base", "delivery", "brief":
+				if f.Value.String() == "" {
+					fmt.Fprintf(os.Stderr, "statusgen: --consumers: COULD-NOT-CHECK: explicit --%s is empty\n", f.Name)
+					exitProcess(2)
+				}
+				baseGiven = baseGiven || f.Name == "base"
+			}
+		})
 		if *consumersDelivery != "" {
 			exitProcess(runDeliveryConsumers(*root, *consumersBase, *consumersBrief, *consumersDelivery))
 		}
-		baseGiven := false
-		flag.Visit(func(f *flag.Flag) { baseGiven = baseGiven || f.Name == "base" })
 		if !baseGiven && *consumersBrief != "" {
 			exitProcess(runConsumersDerived(*root, *consumersBrief))
 		}
@@ -2344,7 +2390,7 @@ func main() {
 	// sub-command — per-stage WIP + dwell, constraint location, shift detection,
 	// prescribed ToC action. Same STATUS.md-free discipline as --dora/--trend.
 	if *bottleneckMode {
-		exitProcess(runBottleneck(*root, *doraJSON))
+		exitProcess(runBottleneckTo(*root, *bottleneckOut, *doraJSON))
 	}
 	// Intake front-door debt emitter (agentic-metrics/02): self-contained,
 	// offline, STATUS.md-free — same discipline as --bottleneck --json.
@@ -2433,13 +2479,15 @@ func main() {
 	}
 	// Next-up (DISPATCH queue) emitter: self-contained JSON output for deskboard
 	// consumption. Same STATUS.md-free discipline as --gate-scores; the span/overflow
-	// and require-claims knobs are already wired above.
+	// and require-claims knobs are already wired above; --consumer-receipts is armed
+	// near the top (armConsumerReceipts).
 	if *nextUpMode {
 		exitProcess(runNextUp(*root))
 	}
 	// Eligibility evaluator emitter (graph-execution/01): self-contained,
 	// STATUS.md-free, same discipline as --next-up / --gate-scores. Offline by
-	// construction — it never reads --forge.
+	// construction — it never reads --forge, apart from the handoff receipts
+	// armed above.
 	if *eligibilityMode {
 		exitProcess(runEligibility(*root, *doraJSON))
 	}

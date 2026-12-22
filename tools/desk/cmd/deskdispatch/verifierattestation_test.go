@@ -248,9 +248,10 @@ func TestVerifierDispatchFailedStampEmitsNoPromptAndReleasesClaim(t *testing.T) 
 	}
 }
 
+// regression: #9174
 func TestWorkerDeskPostOpenCoordinatorHandoff(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies(t.TempDir())
 	t.Setenv("DESK_LOOP", "worker-desk")

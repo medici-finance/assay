@@ -92,9 +92,10 @@ schema but load-bearing together once `kind: observe` is used:
 signal can be watched. Where no deploy exists, the kind is **omitted entirely** —
 never recorded with `signal`/`band`/`window`/`source` present but empty, which
 would read as "declared and inapplicable" rather than "not applicable at all".
-Neither pattern this document's reference implementation ships
-(`spec/workflow-patterns/implementation-v1.yaml`, `spec/workflow-patterns/research-v1.yaml`)
-carries an `observe` entry, because neither pattern's own nodes assert a deploy —
+None of the patterns this document's reference implementation ships
+(`spec/workflow-patterns/implementation-v1.yaml`, `spec/workflow-patterns/research-v1.yaml`,
+`spec/workflow-patterns/signal-triggered-v1.yaml`) carries an `observe` entry, because none
+of their own nodes asserts a deploy —
 `implementation`'s `merge` node is a human decision that produces a merge commit, not a running deploy. The
 shape below is illustrative only, under a placeholder `example-org` deploy:
 
@@ -148,11 +149,53 @@ external signal (a red main, a firing alert, a dashboard crossing a band) rather
 authored artifact. Its top-level `signal-classes` names each class of signal the input
 admits.
 
-**Not active in this version.** No runtime in this version reads a signal pattern, refuses
-a run at admission, enforces a class's route or holds an instance on liveness. A signal
-pattern MUST NOT be activated (instantiated from a live signal) until a dispatch brief that
-enforces all three has landed. Until then a signal pattern is a reviewed definition only,
-and the lint below is the only layer.
+**The signal gate.** A signal pattern MUST NOT be activated except through the signal gate
+(`deskdispatch --signal-gate`), called before each node of an instance runs. The gate is
+stateless. It reads the pattern file once, pinned to an expected sha256, and decides one
+node in this order:
+
+1. **Revision and load.** A file whose sha256 is not the expected digest is refused
+   (`pattern-revision`), and a file it cannot read holds (`pattern-unreadable`). It refuses
+   (`pattern-invalid`) a schema other than `workflow-pattern-v1`; no signal input, or more
+   than one; a duplicate key in a mapping it decodes; a merge key anywhere in the file; a
+   second document; a key outside the closed list of a signal class, its `admission` or the
+   signal input; an empty `source`; an exit naming no node; and a class with no exit, with
+   half of an exit pair, or with `exit` beside either half. An `admission` wider than rule
+   3's floor below is refused
+   (`admission-floor`). That floor is compiled into the gate, so a pattern cannot widen it.
+2. **Admission.** It refuses an undeclared class or one the signal input does not list
+   (`class-unknown`); a class with no `admission`, whether or not any node declares effects
+   (`admission-missing`); a trigger the class does not admit (`admission-trigger`); and a
+   `push` whose ref is not byte-equal to a `push-refs` entry (`admission-ref`).
+3. **Route.** The exit is selected as **Exits and routes** below states, and a node off the
+   route to that exit is refused (`route-off`).
+4. **Liveness.** Only a `live` result for the pattern's declared `source` continues. A
+   `dead` result holds (`liveness-dead`). An absent result, any other state, or a result
+   naming another source holds as could-not-check (`liveness-could-not-check`).
+
+A refusal therefore beats a hold. The gate does not enforce the other lint rules of this
+section at run time: the remedy set and the `refused-paths` floor, the replay fixture, the
+containment, judgement, decision-option and culprit-record rules, effect permissions, and
+the rest of `pattern-signal-input`. For those the lint and review are the only layers. The
+gate also resolves no actor and does not read a node's `role`, so an admit never authorizes
+a person's act at a human decision node.
+
+**Activation.** An activating brief MUST carry its own human gate. Its caller binds
+trigger, ref, liveness, class, culprit class, node, root, pattern and expected digest each
+to a value the run cannot choose. Liveness is an observation made at run time, never a
+value fixed in source. The expected digest comes from outside any root the run can write,
+and reading it from a writable checkout does not count. Culprit class is a classifier's
+output produced during the run, so that condition does not cover it until the activating
+brief supplies the binding. The others come from its platform or reviewed source. An
+activating brief MUST supply the culprit-class binding before its caller passes a culprit
+class, and until it does its caller MUST pass none, so a class with two exits takes its
+judgement exit and a run cannot select the mechanical exit. A caller MUST proceed only on
+the admit exit (exit 0) together with a `--json` verdict record whose `verdict` is `admit`.
+Exit 0 without that record, or with any other verdict, never counts. A refuse, a hold, a
+usage error, a disabled tool, a missing binary and a crash each stop its next step. The
+gate exits 0 only on an admit: `help`, `-h`, `--help` and `--version` evaluate nothing, and
+in this mode they exit nonzero with no verdict record. A class's `limits` are the
+activating implementation's to enforce; the gate reads none of them.
 
 **Exits and routes.** A class names its exit node(s):
 
@@ -189,7 +232,12 @@ A `push-refs` entry is a fully qualified ref (`refs/heads/main`), never a bare b
 so a tag named `main` can never satisfy it.
 
 **Liveness.** A signal pattern's `liveness-check` is a precondition a runtime MUST hold on:
-when the check resolves `could-not-check`, the instance is held, never run.
+when the source is dead or the check resolves `could-not-check`, the instance is held, never
+run. An activating brief MUST name the source whose result it passes and the brief that
+owns that result, and a constant or otherwise unprobed value is not a liveness result. A
+caller MUST observe liveness again for each node, and a result from an earlier node does
+not count. A hold never blocks a person: it stops the calling automation's next step, and
+never a person acting, including at a `human` decision node.
 
 **Rules (MUST).** Each is a `statusgen patterns --lint` rule, reported even when the schema
 also refuses the same node:
@@ -234,6 +282,31 @@ also refuses the same node:
    the node is `kind: decision`, `role: human`, with no `effects` and no `default` (no
    outcome of the containment step is pre-selected, `none-needed` included); and a pattern
    with a signal input has exactly one such node.
+
+**The shipped signal pattern.** `spec/workflow-patterns/signal-triggered-v1.yaml` is the
+one signal pattern this document's reference implementation ships. A signal, not an
+authored item, instantiates it: the entry node `contain` declares the `signal` input, so an
+instance exists only once a reading of the named source falls into one of the classes
+`outage`, `regression` or `gate-red`, and no brief or issue precedes it. The tracked item
+is an output of the pattern instead: the human decision `file` files a new item or attaches
+the signal to an open one that `confirm` matched. The input's `liveness-check` comes
+before all of this. A runtime evaluates it before it creates an instance, and when the
+check resolves `could-not-check`, because the source has no completed run inside its own
+schedule interval or its run history cannot be read, the instance is held: no automation
+runs a node of it, `contain` included. As **Liveness** above states, the hold stops the
+calling automation and never a person, who may still contain, file or mitigate by hand. A
+silent source therefore never reads as a quiet one. No activating brief exists for the
+pattern yet, so nothing runs it through the signal gate: the file is a reviewed
+definition, and until a brief activates it the lint and review of the file are its only
+enforcement. The lint covers
+part of it. `pattern-containment-set` holds `contain` to an effect-free human decision,
+`pattern-judgement-no-default` holds the gate-red judgement exit `judge` to a human
+decision with a default, and `pattern-effect-exceeds-role` bounds every node's effects to
+§7, so no node can merge or deploy. No rule requires `file` or the outage exit `mitigate`
+to be a human decision, or the `outage` exit to stay at `mitigate`:
+`pattern-human-role-not-decision` constrains only a node that already declares
+`role: human`. Human ownership of filing and of the outage mitigation rests on review of
+the pattern file alone.
 
 ## 5. `risk-input` — risk class as a declared input
 

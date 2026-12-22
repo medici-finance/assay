@@ -1,0 +1,12 @@
+# The verification image runs as the Assay desk account. No provider is needed.
+version: 1
+filesystem_policy:
+  include_workdir: false
+  read_only: [/opt/assay-verify, /usr, /lib, /etc, /proc, /dev/urandom]
+  read_write: [/tmp, /dev/null]
+landlock:
+  compatibility: hard_requirement
+process:
+  run_as_user: "999"
+  run_as_group: "999"
+network_policies: {}

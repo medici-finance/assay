@@ -1,2 +1,0 @@
-### Changed
-- The cell Go-cache mutation gate's docs now give its real runtime (hours: 90 suite runs, each capped by the suite limit) instead of "about ten minutes", and the staged `cellcache-mutate.yml` header says which baseline outcomes exit 1 (a baseline red only from per-package `go test -timeout` hits, reported could-not-check) and which exit 2 (any other red baseline, an uncaught control, a bad spec or suite limit).

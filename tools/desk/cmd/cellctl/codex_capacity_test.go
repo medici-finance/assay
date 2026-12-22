@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -39,8 +40,14 @@ func TestCodexFeatureProbeUsesEffectiveCLI(t *testing.T) {
 	// reach it through the cell's Codex home (harness knob), not this process's environment.
 	cellCodex := filepath.Join(c.Home, ".codex")
 	harnessKnob(t, cellCodex, "FEATURE_EXPECT_HOME", cellCodex)
-	harnessKnob(t, cellCodex, "FEATURE_EXPECT_CWD", c.Repo)
+	harnessKnob(t, cellCodex, "FEATURE_EXPECT_CWD", c.Home)
 	harnessKnob(t, cellCodex, "FEATURE_OUTPUT", "multi_agent stable true\n")
+	if testfixture.MissingBubblewrap(t) {
+		if c.codexMultiAgentOn() || c.codexProbe("", "features", "list").Err == nil {
+			t.Fatal("Codex probe did not refuse missing isolation")
+		}
+		return
+	}
 	if !c.codexMultiAgentOn() {
 		t.Fatal("effective default-on rejected")
 	}
@@ -59,7 +66,7 @@ func TestCodexCapacityUsesCellPool(t *testing.T) {
 	t.Setenv(deskkit.EnvTokenConcurrencyTrip, "")
 	c := &Cell{Config: t.TempDir()}
 	for _, tc := range []struct{ role, want string }{
-		{"worker-desk", "8"}, {"pr-review-desk", "5"}, {"verify-desk", "6"},
+		{"worker-desk", "8"}, {"review-desk", "5"}, {"verify-desk", "6"},
 		{"intake-desk", "1"}, {"the-desk", "1"},
 	} {
 		args, err := c.codexCapacityArgs(tc.role)

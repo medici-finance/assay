@@ -21,7 +21,9 @@ import (
 // ~/.config/assay/roster.env, which the container does not have. A host roster
 // bind-mounted straight into that path does not help either: the loader's
 // owner check (checkFileOwner) refuses a file the container's user does not
-// own, and each admitted row runs under a fresh, empty HOME of its own anyway.
+// own, and each admitted row runs under a fresh HOME of its own anyway. (A host
+// run's rows get the same keys-only copy of the host roster in that HOME,
+// admittedRowRoster, #7103.)
 //
 //  1. host open: with --roster-copy <file>, `verifyrun --open-bracket` reads
 //     the host roster through the same owner-checked loader, refuses one that
@@ -34,7 +36,7 @@ import (
 //     mounts it read-only at containerRosterTarget;
 //  2. container: before any row, the run requires the copy at the target, on
 //     a read-only mount, digesting to the receipt's and loading cleanly
-//     (containerRosterCopy). Each admitted row already gets a fresh, empty
+//     (containerRosterCopy). Each admitted row already gets a fresh
 //     HOME; under a roster receipt that HOME also holds the copy as its
 //     config-home roster (directory 0700, file 0600, owned by the row's user;
 //     installRowRoster), so the row's statusgen reads it through the
@@ -74,16 +76,19 @@ func rosterCopyPathProblem(home, copyPath string) string {
 
 // renderRosterCopy reads the host roster through the owner-checked loader and
 // renders the copy: the keys statusgen reads, sorted, one KEY=value per line.
+// Its errors name no flag: an admitted host run renders the copy without one
+// (admittedRowRoster), so only the --roster-copy callers (the open step's
+// precheck and writeRosterCopy) prefix the flag's name.
 func renderRosterCopy() ([]byte, []string, error) {
 	vals, path, err := scanReadConfigFile()
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, fmt.Errorf("could-not-check — --roster-copy: no host roster at %s", path)
+			return nil, nil, fmt.Errorf("could-not-check — no host roster at %s", path)
 		}
-		return nil, nil, fmt.Errorf("--roster-copy: refusing the host roster %s: %v", path, err)
+		return nil, nil, fmt.Errorf("refusing the host roster %s: %v", path, err)
 	}
 	if cfg := scanParseConfig(scanClassWrite, "config file "+path, vals); len(cfg.Problems) > 0 {
-		return nil, nil, fmt.Errorf("--roster-copy: the host roster %s does not load (%s); the container would refuse it too", path, strings.Join(cfg.Problems, "; "))
+		return nil, nil, fmt.Errorf("the host roster %s does not load (%s), so a row would refuse it too", path, scanProblemText(cfg.Problems, "; "))
 	}
 	kept := map[string]string{}
 	for _, k := range scanRosterReadKeys() {
@@ -100,9 +105,29 @@ func renderRosterCopy() ([]byte, []string, error) {
 	// A value the line format cannot carry back unchanged is refused, never
 	// silently altered.
 	if back := scanParseDotenv(b.String()); !maps.Equal(back, kept) {
-		return nil, nil, fmt.Errorf("--roster-copy: a value in %s does not survive the copy's KEY=value format unchanged", path)
+		return nil, nil, fmt.Errorf("a value in %s does not survive the copy's KEY=value format unchanged", path)
 	}
 	return b.Bytes(), keys, nil
+}
+
+// admittedRowRoster is the one place an admitted run decides what roster its
+// rows' fresh HOMEs hold (#7103). A container-netns run has no host roster:
+// its rows get the receipted copy (containerRosterCopy) or, with no roster
+// receipt, none. A host run's rows get renderRosterCopy of the invoking
+// user's roster, the same validated keys-only copy the container lane is
+// handed and the rule-51 companion uses, so a row's desk tool or statusgen
+// loads its trust configuration while no other key, credential or path from
+// the invoking HOME reaches it. A missing or refused host roster yields no
+// copy and says why; rows then run under an empty HOME, as before.
+func admittedRowRoster(netnsContainer bool, receipted []byte) ([]byte, string) {
+	if netnsContainer {
+		return receipted, ""
+	}
+	raw, _, err := renderRosterCopy()
+	if err != nil {
+		return nil, err.Error()
+	}
+	return raw, ""
 }
 
 func rosterDigest(raw []byte) string {
@@ -114,7 +139,7 @@ func rosterDigest(raw []byte) string {
 func writeRosterCopy(copyPath string) (*receiptRoster, error) {
 	raw, keys, err := renderRosterCopy()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("--roster-copy: %w", err)
 	}
 	f, err := os.OpenFile(copyPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -183,7 +208,7 @@ func containerRosterCopy(root string, r *receiptRoster) ([]byte, error) {
 		return nil, fmt.Errorf("the roster copy at %s digests to %s, not the %s the open step wrote; mount the open step's copy, never another", target, got, r.Digest)
 	}
 	if cfg := scanParseConfig(scanClassWrite, "roster copy "+target, scanParseDotenv(string(raw))); len(cfg.Problems) > 0 {
-		return nil, fmt.Errorf("the roster copy at %s does not load (%s)", target, strings.Join(cfg.Problems, "; "))
+		return nil, fmt.Errorf("the roster copy at %s does not load (%s)", target, scanProblemText(cfg.Problems, "; "))
 	}
 	return raw, nil
 }

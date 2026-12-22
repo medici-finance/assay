@@ -112,6 +112,8 @@ type planItem struct {
 	Base    *planBase `json:"base,omitempty"`
 
 	disp disposition
+	// Only set when interpolated fields need a different spelling in text.
+	textPrompt string
 }
 
 // planCounts is the summary the text's last lines print.
@@ -426,6 +428,9 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 			pi.Kind, pi.Prompt, pi.Authority = kindForEvidence, prompt, authEvidenceOnly
 			pi.Invocation = crossRepoInvocation(it)
 			pi.Tier = loopengine.TierLocal.String()
+			if display, changed := it.ForPlanText("verify_table"); changed || loopengine.PlanField(reason) != reason {
+				pi.textPrompt = renderEvidenceOnlyPrompt(display, loopengine.PlanField(reason))
+			}
 			doc.Counts.ForEvidence++
 		case dispDispatch:
 			prompt := renderDispatchPrompt(it, tier)
@@ -435,6 +440,9 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 			pi.Kind, pi.Prompt, pi.Authority = kindDispatch, prompt, authFlip
 			pi.Invocation = crossRepoInvocation(it)
 			pi.Wake = payloadValue(it, "wake_reason")
+			if display, changed := it.ForPlanText("verify_table"); changed {
+				pi.textPrompt = renderDispatchPrompt(display, tier)
+			}
 			doc.Counts.Dispatchable++
 		default:
 			pi.Kind = kindBucketed
@@ -470,12 +478,25 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 
 // --- render -----------------------------------------------------------------------------
 
+func (it planItem) forText() planItem {
+	it.ID = loopengine.PlanField(it.ID)
+	it.Repo = loopengine.PlanField(it.Repo)
+	it.Root = loopengine.PlanField(it.Root)
+	it.Reason = loopengine.PlanField(it.Reason)
+	it.Wake = loopengine.PlanField(it.Wake)
+	it.Invocation = loopengine.PlanField(it.Invocation)
+	it.Prompt = firstNonEmpty(it.textPrompt, it.Prompt)
+	return it
+}
+
 // renderPlanText prints the plan value as the text `verifyloop plan` has always printed (plus,
 // only under --base-queue, one coverage line per root that was not canonical).
 func renderPlanText(p *planDoc) {
 	if p.Multi {
 		fmt.Printf("verify-desk plan: %d configured root(s) (%s)\n", p.configured, deskkit.RootsEnv)
 		for _, r := range p.Roots {
+			r.Repo, r.Path = loopengine.PlanField(r.Repo), loopengine.PlanField(r.Path)
+			r.Reason = loopengine.PlanField(r.Reason)
 			switch r.State {
 			case rootUnreadable:
 				fmt.Printf("-- root %s: could-not-check — skipped: %s\n", r.Repo, r.Reason)
@@ -490,7 +511,7 @@ func renderPlanText(p *planDoc) {
 		for _, r := range p.Roots {
 			if r.State == rootHealthy && r.Queue != baseCanonical {
 				fmt.Printf("-- canonical queue %s (%s): %s — %s\n",
-					firstNonEmpty(r.Repo, r.Path), r.Path, r.Queue, r.QueueReason)
+					loopengine.PlanField(firstNonEmpty(r.Repo, r.Path)), loopengine.PlanField(r.Path), r.Queue, loopengine.PlanField(r.QueueReason))
 			}
 		}
 	}
@@ -508,6 +529,7 @@ func renderPlanText(p *planDoc) {
 	}
 
 	for _, it := range p.Items {
+		it = it.forText()
 		switch it.Kind {
 		case kindRefused:
 			fmt.Printf("\n-- %s: REFUSED (%s) — needs a different runner\n", it.ID, it.Reason)
@@ -525,6 +547,7 @@ func renderPlanText(p *planDoc) {
 		if it.Kind != kindForEvidence {
 			continue
 		}
+		it = it.forText()
 		forEvidence++
 		fmt.Printf("\n=== DISPATCH-FOR-EVIDENCE %s (tier=%s)%s — ROUTE-HUMAN: %s — %s ===\n%s%s\n",
 			it.ID, it.Tier, rootSuffix(it), it.Reason, evidenceOnlyMarker, invocationLine(it), it.Prompt)

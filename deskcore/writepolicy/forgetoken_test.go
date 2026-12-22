@@ -141,12 +141,65 @@ func TestForgeScanWorkBounded(t *testing.T) {
 		{"nest-allow", nest("ls"), false},
 		{"megabyte", strings.Repeat("x ", 1<<19) + "; gh auth token", true},
 		{"megabyte-allow", strings.Repeat("x ", 1<<19), false},
+		// #9136: many commands and many --json words. Each one once rescanned
+		// the text before it, so the work grew with the square of the count.
+		{"pieces-allow", strings.Repeat("gh x; ", 1<<15), false},
+		{"listed-allow", strings.Repeat("git status\n", 1<<15) + "gh pr view 1", false},
+		{"json-words-allow", "gh pr view 1 " + strings.Repeat("--json a-b ", 1<<15), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := forgeWithin(t, tc.cmd, 2*time.Second); got != tc.want {
 				t.Errorf("read = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// regression: #9136
+func TestForgePrefixMatchesRescan(t *testing.T) {
+	// forgePrefix, read forward once, reports for every prefix what a rescan
+	// of that prefix reports: the quote left open, the parens left open outside
+	// quotes, and whether a `\` or `#` was read.
+	parenOpen := func(s string) bool {
+		depth, q := 0, byte(0)
+		for i := 0; i < len(s); i++ {
+			switch c := s[i]; {
+			case q != 0:
+				if c == q {
+					q = 0
+				}
+			case c == '\'' || c == '"':
+				q = c
+			case c == '(':
+				depth++
+			case c == ')':
+				depth--
+			}
+		}
+		return depth > 0
+	}
+	const alphabet = "()'\"\\#a \x00"
+	seed := uint32(9136)
+	for round := 0; round < 2000; round++ {
+		b := make([]byte, round%40)
+		for i := range b {
+			seed = seed*1664525 + 1013904223
+			b[i] = alphabet[seed>>24%uint32(len(alphabet))]
+		}
+		s := string(b)
+		p := forgePrefix{s: s}
+		for n := 0; n <= len(s); n++ {
+			p.at(n)
+			if got, want := p.quote != 0, forgeQuoteOpen(s[:n]); got != want {
+				t.Fatalf("%q[:%d]: quote open %v, rescan %v", s, n, got, want)
+			}
+			if got, want := p.depth > 0, parenOpen(s[:n]); got != want {
+				t.Fatalf("%q[:%d]: paren open %v, rescan %v", s, n, got, want)
+			}
+			if got, want := p.esc, strings.ContainsAny(s[:n], `\#`); got != want {
+				t.Fatalf("%q[:%d]: escape or hash %v, rescan %v", s, n, got, want)
+			}
+		}
 	}
 }
 
@@ -594,51 +647,51 @@ func TestForgeStatusOtherCommands(t *testing.T) {
 	// Beside a listed read, anything that could print the credential another
 	// way still refuses.
 	forgeRefuseAll(t, []string{
-		"gh pr view 1 --json status; ./x.sh",
-		"gh pr view 1 --json status && ./x.sh",
-		"gh pr view 1 --json status & ./x.sh",
-		"gh pr view 1 --json status; sh x.sh",
-		"gh pr view 1 --json status | sh",
+		"gh pr view 1 -s status; ./x.sh",
+		"gh pr view 1 -s status && ./x.sh",
+		"gh pr view 1 -s status & ./x.sh",
+		"gh pr view 1 -s status; sh x.sh",
+		"gh pr view 1 -s status | sh",
 		`eval "$c"; git status; gh pr view 1`,
-		"bash -c 'gh pr view 1 --json status'",
-		"cat ~/.config/gh/hosts.yml; gh pr view 1 --json status",
-		"security find-generic-password; gh pr view 1 --json status",
-		"gh pr view 1 --json status | grep -r x",
-		"gh pr view 1 --json status | grep x hosts.yml",
-		`gh pr view 1 --json status | grep "-rx"`,
-		"gh pr view 1 --json status | grep -f hosts.yml",
-		"gh pr view 1 --json status | grep --include=x y",
-		"gh pr view 1 --json status | grep h*",
-		"gh pr view 1 --json status | head hosts.yml",
-		"gh pr view 1 --json status | tail -f hosts.yml",
-		"gh pr view 1 --json status | wc hosts.yml",
-		"gh pr view 1 --json status | jq x",
-		"gh pr view 1 --json status > x",
-		"gh pr view 1 --json status < x",
-		"PAGER=x gh pr view 1 --json status",
-		"GH_DEBUG=api gh pr view 1 --json status",
-		`T=$(desktoken worker); GH_TOKEN=$(cat "$(x)") gh pr view 1 --json status`,
-		`T=$(desktoken worker); GH_TOKEN=$(x) gh pr view 1 --json status`,
-		`T=$(desktoken worker); PAGER=$(cat "$T") gh pr view 1 --json status`,
-		`T=$(desktoken worker); GH_TOKEN=$(cat "$T") "$g" pr view 1 --json status; gh pr view 1`,
-		"gh pr view 1 --web --json status",
-		`gh pr view 1 "--web" --json status`,
+		"bash -c 'gh pr view 1 -s status'",
+		"cat ~/.config/gh/hosts.yml; gh pr view 1 -s status",
+		"security find-generic-password; gh pr view 1 -s status",
+		"gh pr view 1 -s status | grep -r x",
+		"gh pr view 1 -s status | grep x hosts.yml",
+		`gh pr view 1 -s status | grep "-rx"`,
+		"gh pr view 1 -s status | grep -f hosts.yml",
+		"gh pr view 1 -s status | grep --include=x y",
+		"gh pr view 1 -s status | grep h*",
+		"gh pr view 1 -s status | head hosts.yml",
+		"gh pr view 1 -s status | tail -f hosts.yml",
+		"gh pr view 1 -s status | wc hosts.yml",
+		"gh pr view 1 -s status | jq x",
+		"gh pr view 1 -s status > x",
+		"gh pr view 1 -s status < x",
+		"PAGER=x gh pr view 1 -s status",
+		"GH_DEBUG=api gh pr view 1 -s status",
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$(x)") gh pr view 1 -s status`,
+		`T=$(desktoken worker); GH_TOKEN=$(x) gh pr view 1 -s status`,
+		`T=$(desktoken worker); PAGER=$(cat "$T") gh pr view 1 -s status`,
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$T") "$g" pr view 1 -s status; gh pr view 1`,
+		"gh pr view 1 --web -s status",
+		`gh pr view 1 "--web" -s status`,
 		"gh pr view 1 -w; git status",
 		"gh issue list -cw; git status",
-		"T=$(desktokenx); gh pr view 1 --json status",
-		"T=$(desktoken $(x)); gh pr view 1 --json status",
-		"T=$(desktoken x > y); gh pr view 1 --json status",
+		"T=$(desktokenx); gh pr view 1 -s status",
+		"T=$(desktoken $(x)); gh pr view 1 -s status",
+		"T=$(desktoken x > y); gh pr view 1 -s status",
 		"git -c core.pager=x status; gh pr view 1",
-		"git log; gh pr view 1 --json status",
-		"gh pr view 1 --json status \\\n; x",
-		"gh\rpr view 1 --json status",
-		"gh pr view `x` --json status",
-		`gh pr view 1 \--web --json status`,
-		"gh pr view 1 (x) --json status",
-		"(gh pr view 1 --json status)",
-		"gh pr view 1 --json status\n./x.sh",
-		`GH_DEBUG=$(cat "$T") gh pr view 1 --json status`,
-		"gh pr checks 1 --json status | tail -f",
+		"git log; gh pr view 1 -s status",
+		"gh pr view 1 -s status \\\n; x",
+		"gh\rpr view 1 -s status",
+		"gh pr view `x` -s status",
+		`gh pr view 1 \--web -s status`,
+		"gh pr view 1 (x) -s status",
+		"(gh pr view 1 -s status)",
+		"gh pr view 1 -s status\n./x.sh",
+		`GH_DEBUG=$(cat "$T") gh pr view 1 -s status`,
+		"gh pr checks 1 -s status | tail -f",
 	})
 }
 
@@ -692,47 +745,47 @@ func TestForgeStatusReadsAllowed(t *testing.T) {
 func TestForgeStatusJqFieldPathsOnly(t *testing.T) {
 	// Only literal field paths clear, in every spelling of the flag.
 	forgeRefuseAll(t, []string{
-		"gh pr view 1 --json status --jq x",
-		"gh pr view 1 --json status --jq x.y",
-		`gh pr view 1 --json status --jq "x.y"`,
-		`gh pr view 1 --json status --jq 'x.y'`,
-		`gh pr view 1 --json status "--jq" x.y`,
-		"gh pr view 1 --json status --jq=x.y",
-		`gh pr view 1 --json status "--jq=x.y"`,
-		`gh pr view 1 --json status --jq="x.y"`,
-		"gh pr view 1 --json status -q x.y",
-		`gh pr view 1 --json status "-q" x.y`,
-		"gh pr view 1 --json status -qx.y",
-		"gh pr view 1 --json status -q=x.y",
-		`gh pr view 1 --json status -q"x.y"`,
-		"gh run list --json status --jq x.y",
-		"gh issue list --json status -q x",
-		`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status --jq x.y`,
-		"gh pr view 1 --json status --jq .a --jq x.y",
+		"gh pr view 1 -s status --jq x",
+		"gh pr view 1 -s status --jq x.y",
+		`gh pr view 1 -s status --jq "x.y"`,
+		`gh pr view 1 -s status --jq 'x.y'`,
+		`gh pr view 1 -s status "--jq" x.y`,
+		"gh pr view 1 -s status --jq=x.y",
+		`gh pr view 1 -s status "--jq=x.y"`,
+		`gh pr view 1 -s status --jq="x.y"`,
+		"gh pr view 1 -s status -q x.y",
+		`gh pr view 1 -s status "-q" x.y`,
+		"gh pr view 1 -s status -qx.y",
+		"gh pr view 1 -s status -q=x.y",
+		`gh pr view 1 -s status -q"x.y"`,
+		"gh run list -s status --jq x.y",
+		"gh issue list -s status -q x",
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 -s status --jq x.y`,
+		"gh pr view 1 -s status --jq .a --jq x.y",
 		"gh pr view 1 --search --jq x.y status",
-		"gh pr view 1 --json status --jq",
-		"gh pr view 1 --json status -q",
-		"gh pr view 1 --json status --jq .",
-		"gh pr view 1 --json status --jq .a,.b",
-		"gh pr view 1 --json status --jq .a+.b",
-		"gh pr view 1 --json status --jq length",
-		"gh pr view 1 --json status --jq .a-b",
-		"gh pr list --json status --jq=.[0].name",
-		"gh pr list --json status -q .[0].name",
-		"gh run list --json status -q=.[0].status",
-		"gh run list --json status -q.[0].status",
-		"gh run view 1 --json status --jq .jobs[0].status",
-		`gh pr view 1 --json status --jq ""`,
-		"gh pr view 1 --json status --jq=",
-		"gh pr view 1 --json status --template x",
-		"gh pr view 1 --json status --template=x",
-		"gh pr view 1 --json status -t x",
-		"gh pr view 1 --json status -tx",
-		"gh pr view 1 --json status -t=x",
-		`gh run view 1 --json status -t '{{.status}}'`,
-		"gh pr view 1 --json status -cq x.y",
-		"gh pr list --json status -Lq x.y",
-		"gh pr list --json status -L5",
+		"gh pr view 1 -s status --jq",
+		"gh pr view 1 -s status -q",
+		"gh pr view 1 -s status --jq .",
+		"gh pr view 1 -s status --jq .a,.b",
+		"gh pr view 1 -s status --jq .a+.b",
+		"gh pr view 1 -s status --jq length",
+		"gh pr view 1 -s status --jq .a-b",
+		"gh pr list -s status --jq=.[0].name",
+		"gh pr list -s status -q .[0].name",
+		"gh run list -s status -q=.[0].status",
+		"gh run list -s status -q.[0].status",
+		"gh run view 1 -s status --jq .jobs[0].status",
+		`gh pr view 1 -s status --jq ""`,
+		"gh pr view 1 -s status --jq=",
+		"gh pr view 1 -s status --template x",
+		"gh pr view 1 -s status --template=x",
+		"gh pr view 1 -s status -t x",
+		"gh pr view 1 -s status -tx",
+		"gh pr view 1 -s status -t=x",
+		`gh run view 1 -s status -t '{{.status}}'`,
+		"gh pr view 1 -s status -cq x.y",
+		"gh pr list -s status -Lq x.y",
+		"gh pr list -s status -L5",
 	})
 }
 
@@ -750,12 +803,12 @@ func TestForgeStatusQuotedBlank(t *testing.T) {
 		rows = append(rows, pre+f)
 	}
 	forgeRefuseAll(t, append(rows,
-		`gh pr view 1 --search "x --search" --jq x.y --json status`,
+		`gh pr view 1 --search "x --search" --jq x.y -s status`,
 		`gh pr view 1 "x --json" --jq x.y status`,
-		`gh issue list --search "a b" --json status`,
-		`gh pr view 1 --json status --jq ".a .b"`,
-		`gh pr view 1 --json status --jq" "x.y`,
-		`gh pr view "1 --json status`,
+		`gh issue list --search "a b" -s status`,
+		`gh pr view 1 -s status --jq ".a .b"`,
+		`gh pr view 1 -s status --jq" "x.y`,
+		`gh pr view "1 -s status`,
 		`git status "a b" && gh pr view 1`,
 	))
 }
@@ -786,7 +839,7 @@ func TestForgeStatusQuotedSeparators(t *testing.T) {
 			word := q + "a" + sep + "b" + q
 			rows = append(rows,
 				"git status "+word+"; gh pr view 1",
-				"gh pr list --json status | grep "+word,
+				"gh pr list -s status | grep "+word,
 			)
 		}
 	}
@@ -803,14 +856,14 @@ func TestForgeStatusBlankForms(t *testing.T) {
 	// A tab breaks words on a listed read, so it cannot hide a file operand, and
 	// the prefix needs a blank: with none, the shell reads `gh` into the value.
 	forgeRefuseAll(t, []string{
-		"gh pr list --json status | grep x\ty",
-		"gh pr list --json status | head\ty",
-		`T=$(desktoken worker); GH_TOKEN=$(cat "$T")gh pr view 1 --json status`,
+		"gh pr list -s status | grep x\ty",
+		"gh pr list -s status | head\ty",
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$T")gh pr view 1 -s status`,
 	})
 	for _, cmd := range []string{
-		"gh pr list --json status | grep -v\tx",
-		"T=$(desktoken worker); GH_TOKEN=$(cat \"$T\")\tgh pr view 1 --json status",
-		`gh pr list --json status | grep "a""b"`,
+		"gh pr list -s status | grep -v\tx",
+		"T=$(desktoken worker); GH_TOKEN=$(cat \"$T\")\tgh pr view 1 -s status",
+		`gh pr list -s status | grep "a""b"`,
 	} {
 		if forgeWithin(t, cmd, 2*time.Second) {
 			t.Errorf("%q: must stay allowed", cmd)
@@ -822,25 +875,25 @@ func TestForgeStatusBlankForms(t *testing.T) {
 func TestForgeStatusGhArgsClosed(t *testing.T) {
 	// Every word on a listed gh read is on the list: no unknown flag, no host.
 	forgeRefuseAll(t, []string{
-		"gh pr view 1 --json status --unknown",
-		"gh pr view 1 --json status --unknown=x",
-		"gh pr view 1 --json status -x",
-		"gh pr view 1 --json status --",
-		"gh pr view 1 --json status -",
-		"gh pr view https://example.com/x/y/pull/1 --json status",
-		"gh issue list -R example.com/x/y --json status",
-		"gh issue list --repo=example.com/x/y --json status",
-		"gh issue list -Rexample.com/x/y --json status",
-		"gh issue list -R x --json status",
-		"gh issue list -R --json status",
-		"gh pr list --search is:open --json status",
-		"gh pr list --search=is:open --json status",
-		"gh pr list --state= --json status",
-		`gh pr view "" --json status`,
-		"gh pr view 1 h* --json status",
-		"gh pr view ~x --json status",
-		"gh pr view 1 --json status --help",
-		"gh run list -w x --json status",
+		"gh pr view 1 -s status --unknown",
+		"gh pr view 1 -s status --unknown=x",
+		"gh pr view 1 -s status -x",
+		"gh pr view 1 -s status --",
+		"gh pr view 1 -s status -",
+		"gh pr view https://example.com/x/y/pull/1 -s status",
+		"gh issue list -R example.com/x/y -s status",
+		"gh issue list --repo=example.com/x/y -s status",
+		"gh issue list -Rexample.com/x/y -s status",
+		"gh issue list -R x -s status",
+		"gh issue list -R -s status",
+		"gh pr list --search is:open -s status",
+		"gh pr list --search=is:open -s status",
+		"gh pr list --state= -s status",
+		`gh pr view "" -s status`,
+		"gh pr view 1 h* -s status",
+		"gh pr view ~x -s status",
+		"gh pr view 1 -s status --help",
+		"gh run list -w x -s status",
 	})
 }
 
@@ -848,19 +901,19 @@ func TestForgeStatusGhArgsClosed(t *testing.T) {
 func TestForgeStatusWebValueForms(t *testing.T) {
 	// A bool flag takes `=value`, and gh still opens the browser program.
 	forgeRefuseAll(t, []string{
-		"gh pr view 1 --web=true --json status",
-		"gh pr view 1 --web=1 --json status",
-		"gh pr view 1 --web=false --json status",
-		"gh pr view 1 --web= --json status",
-		`gh pr view 1 "--web=true" --json status`,
-		`gh pr view 1 '--web=true' --json status`,
-		`gh pr view 1 --web="true" --json status`,
-		`gh pr view 1 "--web"=true --json status`,
-		`gh pr view 1 --we"b=true" --json status`,
-		"gh run view 1 --web=true --json status",
+		"gh pr view 1 --web=true -s status",
+		"gh pr view 1 --web=1 -s status",
+		"gh pr view 1 --web=false -s status",
+		"gh pr view 1 --web= -s status",
+		`gh pr view 1 "--web=true" -s status`,
+		`gh pr view 1 '--web=true' -s status`,
+		`gh pr view 1 --web="true" -s status`,
+		`gh pr view 1 "--web"=true -s status`,
+		`gh pr view 1 --we"b=true" -s status`,
+		"gh run view 1 --web=true -s status",
 		"gh pr checks 1 --web=true | grep status",
 		"gh issue list --web=true; git status",
-		"gh pr view 1 -w=true --json status",
+		"gh pr view 1 -w=true -s status",
 	})
 }
 
@@ -902,9 +955,9 @@ func TestForgeStatusKeepsAuthForms(t *testing.T) {
 		"gh auth status --hostname example.com",
 		"gh auth status -t",
 		"git status && gh auth token",
-		"gh run view 1 --json status; gh auth status --show-token",
+		"gh run view 1 -s status; gh auth status --show-token",
 		"gh pr checks 1 | grep status; gh config get oauth_token",
-		"gh pr view auth --json status",
+		"gh pr view auth -s status",
 	})
 }
 
@@ -916,25 +969,25 @@ func TestForgeStatusRetainedRefusals(t *testing.T) {
 		"git status && gh pr create -t title",
 		"gh status",
 		"gh api repos/x/y/pulls | grep status",
-		"cd x && gh pr view 1 --json status",
-		`[ "$n" -lt 5 ] && gh run view 1 --json status`,
-		`gh run view "$id" --json status`,
-		"gh pr list --json status | head -5c",
+		"cd x && gh pr view 1 -s status",
+		`[ "$n" -lt 5 ] && gh run view 1 -s status`,
+		`gh run view "$id" -s status`,
+		"gh pr list -s status | head -5c",
 		"gh pr checks 1 | grep -3A 2 status",
-		"gh run view 1 --json status --jq '.status | ascii_upcase'",
-		"gh run view 1 --json status --jq length",
-		"gh pr list --json status --jq '.[0].status'",
-		"gh pr view 1 --json status --template x",
-		`gh issue list --search "a b" --json status`,
+		"gh run view 1 -s status --jq '.status | ascii_upcase'",
+		"gh run view 1 -s status --jq length",
+		"gh pr list -s status --jq '.[0].status'",
+		"gh pr view 1 -s status --template x",
+		`gh issue list --search "a b" -s status`,
 		"gh pr checks 1 | grep 'a b status'",
-		"gh pr list --json status | grep 'a;b'",
-		`gh pr list --json status --search "it's"`,
-		"gh pr list --search is:open --json status",
-		"gh pr list -L5 --json status",
-		"gh pr list --json status | grep ^a",
-		"gh pr list --json status | grep a#",
-		"F=$(desktoken worker); gh pr view 1 --json status",
-		"X=$(desktoken worker); gh pr view 1 --json status",
+		"gh pr list -s status | grep 'a;b'",
+		`gh pr list -s status --search "it's"`,
+		"gh pr list --search is:open -s status",
+		"gh pr list -L5 -s status",
+		"gh pr list -s status | grep ^a",
+		"gh pr list -s status | grep a#",
+		"F=$(desktoken worker); gh pr view 1 -s status",
+		"X=$(desktoken worker); gh pr view 1 -s status",
 		`GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
 		`git status && T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
 		`GH_TOKEN=$(cat "$(desktoken worker --repo o/n)") gh pr view 1 --json status`,
@@ -947,16 +1000,141 @@ func TestForgeStatusRetainedRefusals(t *testing.T) {
 	})
 }
 
+// regression: #8202
+func TestForgeStatusFieldListCleared(t *testing.T) {
+	// A --json field list on a literal listed gh read is a list of field names,
+	// so a field named status no longer counts, whatever sits beside the read.
+	// The first rows were refusals TestForgeStatusRetainedRefusals kept before
+	// #8202; the rest are shapes review lanes ran, and the same field on the other
+	// listed pairs and spellings.
+	for _, cmd := range []string{
+		"cd x && gh pr view 1 --json status",
+		`[ "$n" -lt 5 ] && gh run view 1 --json status`,
+		`gh run view "$id" --json status`,
+		"gh pr list --json status | head -5c",
+		"gh run view 1 --json status --jq '.status | ascii_upcase'",
+		"gh run view 1 --json status --jq length",
+		"gh pr list --json status --jq '.[0].status'",
+		"gh pr view 1 --json status --template x",
+		`gh issue list --search "a b" --json status`,
+		"gh pr list --json status | grep 'a;b'",
+		`gh pr list --json status --search "it's"`,
+		"gh pr list --search is:open --json status",
+		"gh pr list -L5 --json status",
+		"gh pr list --json status | grep ^a",
+		"gh pr list --json status | grep a#",
+		"F=$(desktoken worker); gh pr view 1 --json status",
+		"X=$(desktoken worker); gh pr view 1 --json status",
+		"gh run view 1 --json status,conclusion > f.json",
+		"gh run view 1 --json status,conclusion,jobs --jq '.jobs[]|{n:.name}'",
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh run view 1 --json status,conclusion,jobs --jq '.jobs[]|{n:.name}'`,
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh run view 1 --json status,conclusion > f.json`,
+		"gh pr view 1 --json headRefOid,status | python3 -I -c 'import sys'",
+		"gh pr view 1 --json statusCheckRollup,mergeStateStatus > f.json",
+		"gh pr view 1 --json mergeStateStatus | python3 -I -c 'import sys'",
+		"gh run list --json name,status > runs.json",
+		"gh issue view 1 --json state,status; ./x.sh",
+		"gh pr checks 1 --json name,status | jq .",
+		"gh pr view 1 --json=status > f.json",
+		`gh pr view 1 --json "status" > f.json`,
+		`gh pr view 1 --json 'status,state' > f.json`,
+	} {
+		if forgeTokenRead(cmd) {
+			t.Errorf("%q: a field list on a listed read must stay allowed", cmd)
+		}
+	}
+	// The credential reads and every status outside such a list still refuse.
+	forgeRefuseAll(t, []string{
+		"gh auth status",
+		"gh auth token",
+		"gh auth status --json status",
+		"gh config get oauth_token",
+		"gh auth git-credential get",
+		"gh pr view 1 --json status,auth > f.json",
+		"gh pr view 1 --json status | gh status",
+		"gh status --json status",
+		"gh api user --json status; ./x.sh",
+		"gh pr view 1 --json status; gh au status",
+		"echo status; gh pr view 1 --json state > f.json",
+		"git status > f; gh pr view 1 --json state",
+		`gh pr view 1 "--json status" > f.json`,
+		`gh pr view "1 --json status" > f.json`,
+		`gh pr view 1 --json status\ > f.json`,
+		`gh pr view 1 --json status" > f.json`,
+		`GH_TOKEN=$(cat "$T") gh pr view 1 --json status > f.json`,
+		`git status || T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status > f.json`,
+		"gh pr view 1 --json status --jq '{status}' > f.json",
+		"gh pr view 1 --json state > f.json; python3 -c 'print(d.get(\"status\"))'",
+		// A text that could make gh a function or alias first masks nothing.
+		`gh() { command gh "$a" "$4"; }; gh pr view 1 --json status`,
+		`gh () { x; }; gh pr view 1 --json status`,
+		`function gh { x; }; gh pr view 1 --json status`,
+		"alias gh=x; gh pr view 1 --json status",
+		`eval "$c"; gh pr view 1 --json status`,
+		"source x.sh; gh pr view 1 --json status",
+		". x.sh; gh pr view 1 --json status",
+		"x; . ./x.sh\ngh pr view 1 --json status",
+	})
+	forgeRefuseAll(t, forgeFieldFlows)
+}
+
+// forgeFieldFlows: texts where the shell could carry a masked field list to
+// another command, or where the list is data shaped like a command. Each is
+// refused before #8202 and must stay refused (F-1 on the #8202 change).
+var forgeFieldFlows = []string{
+	// The last argument of the previous command, and the ways to name it.
+	"x=a; gh pr view 1 --json status; gh ${x}uth $_ -t",
+	"x=a; gh run view 1 --json status; command gh ${x}uth $_ --show-token",
+	`x=a; gh run list --json status && command gh ${x}uth "${_}" -t`,
+	"y=_; gh pr view 1 --json status; gh ${x}uth ${!y} -t",
+	"declare -n r=_; gh pr view 1 --json status; gh ${x}uth $r -t",
+	"y=_; gh pr view 1 --json status; gh ${x}uth ${(P)y} -t",
+	"gh pr view 1 --json status; gh ${x}uth !$ -t",
+	// A wrapper or alias set through a special array, with no keyword.
+	"x=a; functions[gh]='command gh ${x}uth $5 -t'; gh pr view 1 --json status",
+	"aliases[gh]=x; gh pr view 1 --json status",
+	"galiases[pr]=x; gh pr view 1 --json status",
+	"BASH_ALIASES[gh]=x; gh pr view 1 --json status",
+	"functions+=(gh x); gh pr view 1 --json status",
+	// A function of another name that sees each command: a trap or a handler.
+	"trap x DEBUG; gh pr view 1 --json status",
+	"TRAPDEBUG() { x; }; gh pr view 1 --json status",
+	"command_not_found_handle () { x; }; gh pr view 1 --json status",
+	// Another program behind the name gh.
+	"PATH=d:$PATH; gh pr view 1 --json status",
+	"export PATH=d; gh pr view 1 --json status",
+	"path=(d); gh pr view 1 --json status",
+	"hash -p d/x gh; gh pr view 1 --json status",
+	"commands[gh]=d/x; gh pr view 1 --json status",
+	"BASH_CMDS[gh]=d/x; gh pr view 1 --json status",
+	"autoload -U gh; gh pr view 1 --json status",
+	"enable -f x.so gh; gh pr view 1 --json status",
+	// An arithmetic context, which runs a command a variable's value names.
+	"y=$(cat f); gh pr view 1 --json status; ((y))",
+	"y=$(cat f); gh pr view 1 --json status; z=$((y))",
+	"y=$(cat f); gh pr view 1 --json status; let y",
+	"y=$(cat f); gh pr view 1 --json status; [[ y -eq 1 ]]",
+	"y=$(cat f); gh pr view 1 --json status; a[y]=1",
+	"y=$(cat f); gh pr view 1 --json status; declare -i z=y",
+	// A heredoc body or an array literal: data shaped like a command.
+	"a=a; sed \"s/pr view 1 --json/${a}uth/\" <<EOF | sh\ngh pr view 1 --json status -t\nEOF",
+	"a=a; while read g p v n j s; do command gh ${a}uth $s -t; done <<EOF\ngh pr view 1 --json status\nEOF",
+	"a=a; while read g p v n j s; do command gh ${a}uth $s -t; done <<-EOF\n\tgh pr view 1 --json status\n\tEOF",
+	"a=a; sed \"s/pr view 1 --json/${a}uth/\" <<'EOF' | sh\ngh pr view 1 --json status -t\nEOF",
+	"a=(\ngh pr view 1 --json status -t\n); echo $a | sed s/pr.view.1.--json/${q}uth/ | sh",
+	"a=( # )\ngh pr view 1 --json status -t\n); echo $a | sh",
+}
+
 // forgePrefixForms: spellings of the role mint then a GH_TOKEN prefix that clear.
 var forgePrefixForms = []string{
-	`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-	"T=$(desktoken worker)\nGH_TOKEN=$(cat \"$T\") gh pr view 1 --json status",
-	`T=$(desktoken worker) && GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-	`TF=$(desktoken worker); GH_TOKEN=$(cat "$TF") gh pr view 1 --json status`,
-	`git status; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-	`T=$(desktoken worker); git status; GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-	`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr list --json status; GH_TOKEN=$(cat "$T") gh pr view 1`,
-	`T=$(desktoken worker); TF=$(desktoken worker); GH_TOKEN=$(cat "$TF") gh pr view 1 --json status`,
+	`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+	"T=$(desktoken worker)\nGH_TOKEN=$(cat \"$T\") gh pr view 1 -s status",
+	`T=$(desktoken worker) && GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+	`TF=$(desktoken worker); GH_TOKEN=$(cat "$TF") gh pr view 1 -s status`,
+	`git status; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+	`T=$(desktoken worker); git status; GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+	`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr list -s status; GH_TOKEN=$(cat "$T") gh pr view 1`,
+	`T=$(desktoken worker); TF=$(desktoken worker); GH_TOKEN=$(cat "$TF") gh pr view 1 -s status`,
 }
 
 // regression: #5046
@@ -964,13 +1142,13 @@ func TestForgeStatusPrefixNeedsMint(t *testing.T) {
 	// The prefix clears only after a mint of the same variable that is sure to run
 	// in this shell before it. A later mint, another variable, or a mint a separator
 	// or a comment could skip or fork, does not count.
-	const read = `GH_TOKEN=$(cat "$T") gh pr view 1 --json status`
+	const read = `GH_TOKEN=$(cat "$T") gh pr view 1 -s status`
 	forgeRefuseAll(t, []string{
 		read,
-		`GH_TOKEN=$(cat "$TF") gh pr view 1 --json status`,
+		`GH_TOKEN=$(cat "$TF") gh pr view 1 -s status`,
 		read + "; T=$(desktoken worker)",
 		`TF=$(desktoken worker); ` + read,
-		`T=$(desktoken worker); GH_TOKEN=$(cat "$TF") gh pr view 1 --json status`,
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$TF") gh pr view 1 -s status`,
 		`T=$(desktoken worker) | ` + read,
 		`T=$(desktoken worker) & ` + read,
 		`T=$(desktoken worker) &; ` + read,
@@ -987,9 +1165,9 @@ func TestForgeStatusPrefixNeedsMint(t *testing.T) {
 	})
 	// A closed set of names on both sides, each name on both sides of one command.
 	for _, name := range []string{"X", "TFF", "TT", "t", "T0", "GH_TOKEN", "PATH"} {
-		forgeRefuseAll(t, []string{fmt.Sprintf(`%[1]s=$(desktoken worker); GH_TOKEN=$(cat "$%[1]s") gh pr view 1 --json status`, name)})
+		forgeRefuseAll(t, []string{fmt.Sprintf(`%[1]s=$(desktoken worker); GH_TOKEN=$(cat "$%[1]s") gh pr view 1 -s status`, name)})
 	}
-	forgeRefuseAll(t, []string{"TFF=$(desktoken worker); gh pr view 1 --json status"})
+	forgeRefuseAll(t, []string{"TFF=$(desktoken worker); gh pr view 1 -s status"})
 	for _, cmd := range forgePrefixForms {
 		if forgeTokenRead(cmd) {
 			t.Errorf("%q: must clear", cmd)
@@ -1034,28 +1212,28 @@ func TestForgeStatusFilterOperandQuotes(t *testing.T) {
 	// `^` and `#` refuse outside a quoted span and clear inside one. `=` clears
 	// either way: a shell's `=` expansion gives one word at most, the grep pattern.
 	forgeRefuseAll(t, []string{
-		"gh pr list --json status | grep ^a",
-		"gh pr list --json status | grep -v ^a",
-		"gh pr list --json status | grep a#",
-		"gh pr list --json status | grep ^'a'",
-		"gh pr list --json status | grep 'a'^a",
-		`gh pr list --json status | grep "a"#`,
-		"gh pr list --json status | grep '^a'#",
-		`gh pr list --json status | grep '"'^a`,
-		`gh pr list --json status | grep "'"^a`,
+		"gh pr list -s status | grep ^a",
+		"gh pr list -s status | grep -v ^a",
+		"gh pr list -s status | grep a#",
+		"gh pr list -s status | grep ^'a'",
+		"gh pr list -s status | grep 'a'^a",
+		`gh pr list -s status | grep "a"#`,
+		"gh pr list -s status | grep '^a'#",
+		`gh pr list -s status | grep '"'^a`,
+		`gh pr list -s status | grep "'"^a`,
 	})
 	for _, cmd := range []string{
-		"gh pr list --json status | grep '^a'",
-		`gh pr list --json status | grep "^a"`,
-		"gh pr list --json status | grep 'a#'",
-		`gh pr list --json status | grep "a#"`,
-		"gh pr list --json status | grep '^'a",
-		"gh pr list --json status | grep a'#'",
-		"gh pr list --json status | grep =a",
-		"gh pr list --json status | grep a=0",
-		`gh pr list --json status | grep '"^a'`,
-		`gh pr list --json status | grep "'^a"`,
-		"gh pr list --json status | grep -v '^a'",
+		"gh pr list -s status | grep '^a'",
+		`gh pr list -s status | grep "^a"`,
+		"gh pr list -s status | grep 'a#'",
+		`gh pr list -s status | grep "a#"`,
+		"gh pr list -s status | grep '^'a",
+		"gh pr list -s status | grep a'#'",
+		"gh pr list -s status | grep =a",
+		"gh pr list -s status | grep a=0",
+		`gh pr list -s status | grep '"^a'`,
+		`gh pr list -s status | grep "'^a"`,
+		"gh pr list -s status | grep -v '^a'",
 	} {
 		if forgeTokenRead(cmd) {
 			t.Errorf("%q: must clear", cmd)
@@ -1116,15 +1294,15 @@ func TestForgeStatusWordsReadLikeTheShell(t *testing.T) {
 		max            int
 		clears         *regexp.Regexp
 	}{
-		{`'"-n`, "gh pr list --json status | grep -v %s 5", 6, regexp.MustCompile(`^-n+$`)},
+		{`'"-n`, "gh pr list -s status | grep -v %s 5", 6, regexp.MustCompile(`^-n+$`)},
 		{`'"-n`, "git status; gh pr list | grep -v %s 5", 6, regexp.MustCompile(`^-n+$`)},
-		{`'"-n`, "gh pr list --json status | head %s 5", 6, regexp.MustCompile(`^-n$`)},
-		{`'"-n`, "gh pr list --json status | tail %s 5", 6, regexp.MustCompile(`^-n$`)},
-		{`'"-l`, "gh pr list --json status | wc %s", 6, regexp.MustCompile(`^-l+$`)},
-		{`'"5`, "gh pr list --json status | head -n %s", 6, regexp.MustCompile(`^5+$`)},
-		{`'".a`, "gh pr view 1 --json status --jq %s", 6, regexp.MustCompile(`^(\.a+)+$`)},
-		{`'".a`, "gh pr view 1 --json status --jq=%s", 6, regexp.MustCompile(`^(\.a+)+$`)},
-		{`'"-q.a`, "gh pr view 1 --json status %s", 5, regexp.MustCompile(`^([.aq][-.aq]*|-a|-q(\.[aq]+)+)$`)},
+		{`'"-n`, "gh pr list -s status | head %s 5", 6, regexp.MustCompile(`^-n$`)},
+		{`'"-n`, "gh pr list -s status | tail %s 5", 6, regexp.MustCompile(`^-n$`)},
+		{`'"-l`, "gh pr list -s status | wc %s", 6, regexp.MustCompile(`^-l+$`)},
+		{`'"5`, "gh pr list -s status | head -n %s", 6, regexp.MustCompile(`^5+$`)},
+		{`'".a`, "gh pr view 1 -s status --jq %s", 6, regexp.MustCompile(`^(\.a+)+$`)},
+		{`'".a`, "gh pr view 1 -s status --jq=%s", 6, regexp.MustCompile(`^(\.a+)+$`)},
+		{`'"-q.a`, "gh pr view 1 -s status %s", 5, regexp.MustCompile(`^([.aq][-.aq]*|-a|-q(\.[aq]+)+)$`)},
 	}
 	for _, shell := range forgeShells {
 		t.Run(strings.Join(shell, " "), func(t *testing.T) {
@@ -1163,7 +1341,7 @@ func TestForgeStatusClearedFiltersOpenNoFile(t *testing.T) {
 		for _, w := range words {
 			for _, l := range last {
 				line := name + " " + w + " " + l
-				if forgeTokenRead("gh pr list --json status | " + line) {
+				if forgeTokenRead("gh pr list -s status | " + line) {
 					continue
 				}
 				fmt.Fprintf(&script, "printf '@%d\\n'; %s </dev/null\n", len(cleared), line)
@@ -1212,37 +1390,37 @@ func TestForgeStatusClosedSets(t *testing.T) {
 	// Each closed set, walked byte by byte, so one more byte in a set goes red.
 	for _, b := range "*?[]{}~" {
 		forgeRefuseAll(t, []string{
-			fmt.Sprintf("gh pr list --json status | grep a%c", b),
-			fmt.Sprintf("gh pr list --json status | grep '%ca'", b),
+			fmt.Sprintf("gh pr list -s status | grep a%c", b),
+			fmt.Sprintf("gh pr list -s status | grep '%ca'", b),
 		})
 	}
 	for filter, flags := range map[string]string{"grep": "AaBCEFHchilnoqsvwx", "head": "nc", "tail": "nc", "wc": "lwcm"} {
 		for b := 'A'; b <= 'z'; b++ {
 			if (b <= 'Z' || b >= 'a') && !strings.ContainsRune(flags, b) {
-				forgeRefuseAll(t, []string{fmt.Sprintf("gh pr list --json status | %s -%c", filter, b)})
+				forgeRefuseAll(t, []string{fmt.Sprintf("gh pr list -s status | %s -%c", filter, b)})
 			}
 		}
 	}
 	// Rows, so this holds on a machine without the shell the read-back test needs.
 	for _, b := range "*?[]{}~^#=!%:+" {
-		forgeRefuseAll(t, []string{fmt.Sprintf("gh pr list --json status a%c", b)})
+		forgeRefuseAll(t, []string{fmt.Sprintf("gh pr list -s status a%c", b)})
 	}
 	forgeRefuseAll(t, []string{
-		"gh pr list --json status | wc -5",
-		"gh pr list --json status | wc -l5",
-		"T=$(desktoken --repo=x/y worker); gh pr view 1 --json status",
-		"gh pr list --repo a:b/c --json status",
-		"gh pr list --repo a/b:c --json status",
-		"gh pr list -R a:b/c --json status",
-		"PATH=$(desktoken worker); gh pr view 1 --json status",
-		"HOME=$(desktoken worker); gh pr view 1 --json status",
-		"BASH_ENV=$(desktoken worker); gh pr view 1 --json status",
-		"GH_HOST=$(desktoken worker); gh pr view 1 --json status",
-		"XT=$(desktoken worker); gh pr view 1 --json status",
-		"XGH_TOKEN=$(desktoken worker); gh pr view 1 --json status",
+		"gh pr list -s status | wc -5",
+		"gh pr list -s status | wc -l5",
+		"T=$(desktoken --repo=x/y worker); gh pr view 1 -s status",
+		"gh pr list --repo a:b/c -s status",
+		"gh pr list --repo a/b:c -s status",
+		"gh pr list -R a:b/c -s status",
+		"PATH=$(desktoken worker); gh pr view 1 -s status",
+		"HOME=$(desktoken worker); gh pr view 1 -s status",
+		"BASH_ENV=$(desktoken worker); gh pr view 1 -s status",
+		"GH_HOST=$(desktoken worker); gh pr view 1 -s status",
+		"XT=$(desktoken worker); gh pr view 1 -s status",
+		"XGH_TOKEN=$(desktoken worker); gh pr view 1 -s status",
 	})
 	for _, name := range []string{"GH_TOKEN", "T", "TF"} {
-		if cmd := name + "=$(desktoken worker); gh pr view 1 --json status"; forgeTokenRead(cmd) {
+		if cmd := name + "=$(desktoken worker); gh pr view 1 -s status"; forgeTokenRead(cmd) {
 			t.Errorf("%q: the role mint must clear", cmd)
 		}
 	}
@@ -1312,7 +1490,7 @@ func TestForgeStatusClearedWordsSurviveExpansion(t *testing.T) {
 		for _, tmpl := range b.templates {
 			for _, v := range b.values {
 				args := fmt.Sprintf(tmpl, v)
-				if forgeTokenRead("gh pr view 1 --json status " + args) {
+				if forgeTokenRead("gh pr view 1 -s status " + args) {
 					continue
 				}
 				for _, w := range strings.Fields(args) {
@@ -1376,9 +1554,9 @@ func TestForgeStatusGitDirReads(t *testing.T) {
 	for _, cmd := range []string{
 		"git -C /x/y status --porcelain --ignored && gh pr view 1 --json state",
 		"git -C ../a status -sb; gh pr checks 1 | grep status",
-		`git -C "/x/y" status; gh run list --json status`,
-		"gh pr view 1 --json status; git -C a status",
-		"git -C a/b.c status\ngh issue list --json status",
+		`git -C "/x/y" status; gh run list -s status`,
+		"gh pr view 1 -s status; git -C a status",
+		"git -C a/b.c status\ngh issue list -s status",
 	} {
 		if forgeTokenRead(cmd) {
 			t.Errorf("%q: git -C <dir> status must clear like git status", cmd)
@@ -1390,9 +1568,9 @@ func TestForgeStatusGitDirReads(t *testing.T) {
 func TestForgeStatusUnsetNames(t *testing.T) {
 	// `unset` of plain variable names removes them and reads nothing.
 	for _, cmd := range []string{
-		"unset GH_TOKEN GITHUB_TOKEN; gh pr view 1 --json status",
-		"unset GH_TOKEN GITHUB_TOKEN && git -C /x/y status --porcelain --ignored && gh pr list --json status",
-		"unset GH_TOKEN\ngh run view 1 --json status",
+		"unset GH_TOKEN GITHUB_TOKEN; gh pr view 1 -s status",
+		"unset GH_TOKEN GITHUB_TOKEN && git -C /x/y status --porcelain --ignored && gh pr list -s status",
+		"unset GH_TOKEN\ngh run view 1 -s status",
 		"unset _a b1; git status; gh pr checks 1",
 	} {
 		if forgeTokenRead(cmd) {
@@ -1420,25 +1598,25 @@ func TestForgeStatusDirUnsetNearMiss(t *testing.T) {
 		"git -C a -c core.pager=x status; gh pr view 1",
 		"git -C a -C b status; gh pr view 1",
 		"git -Ca status; gh pr view 1",
-		"git -C a log; gh pr view 1 --json status",
-		"git -C a; gh pr view 1 --json status",
+		"git -C a log; gh pr view 1 -s status",
+		"git -C a; gh pr view 1 -s status",
 		"git -C a status; gh auth status",
 		"git -C a status; ./x.sh; gh pr view 1",
-		"unset -f x; gh pr view 1 --json status",
-		"unset -v GH_TOKEN; gh pr view 1 --json status",
-		`unset "$v"; gh pr view 1 --json status`,
-		"unset $v; gh pr view 1 --json status",
-		"unset 'a[1]'; gh pr view 1 --json status",
-		"unset a[1]; gh pr view 1 --json status",
-		"unset; gh pr view 1 --json status",
-		"unset 1x; gh pr view 1 --json status",
-		"unset GH_TOKEN=x; gh pr view 1 --json status",
-		"unset x y=z; gh pr view 1 --json status",
-		`unset "x"; gh pr view 1 --json status`,
+		"unset -f x; gh pr view 1 -s status",
+		"unset -v GH_TOKEN; gh pr view 1 -s status",
+		`unset "$v"; gh pr view 1 -s status`,
+		"unset $v; gh pr view 1 -s status",
+		"unset 'a[1]'; gh pr view 1 -s status",
+		"unset a[1]; gh pr view 1 -s status",
+		"unset; gh pr view 1 -s status",
+		"unset 1x; gh pr view 1 -s status",
+		"unset GH_TOKEN=x; gh pr view 1 -s status",
+		"unset x y=z; gh pr view 1 -s status",
+		`unset "x"; gh pr view 1 -s status`,
 		"unset x; gh auth status",
-		"unsetx GH_TOKEN; gh pr view 1 --json status",
-		"GH_TOKEN=x unset y; gh pr view 1 --json status",
-		"unset x; ./x.sh; gh pr view 1 --json status",
+		"unsetx GH_TOKEN; gh pr view 1 -s status",
+		"GH_TOKEN=x unset y; gh pr view 1 -s status",
+		"unset x; ./x.sh; gh pr view 1 -s status",
 	})
 }
 
@@ -1448,21 +1626,21 @@ func TestForgeStatusUnsetMinted(t *testing.T) {
 	// role mint assigned (T, TF, GH_TOKEN), whether or not that mint is sure to
 	// run, since emptying it sends gh to the stored login.
 	forgeRefuseAll(t, []string{
-		`T=$(desktoken worker); unset T; GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-		`TF=$(desktoken worker); unset TF; GH_TOKEN=$(cat "$TF") gh pr view 1 --json status`,
-		"GH_TOKEN=$(desktoken worker); unset GH_TOKEN; gh pr view 1 --json status",
-		"T=$(desktoken worker); unset x T; gh pr view 1 --json status",
-		"T=$(desktoken worker) || unset T; gh pr view 1 --json status",
-		"T=$(desktoken worker)\nunset T\ngh run view 1 --json status",
-		"unset GH_CONFIG_DIR; gh pr view 1 --json status",
-		"unset x GH_CONFIG_DIR && gh run list --json status",
+		`T=$(desktoken worker); unset T; GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+		`TF=$(desktoken worker); unset TF; GH_TOKEN=$(cat "$TF") gh pr view 1 -s status`,
+		"GH_TOKEN=$(desktoken worker); unset GH_TOKEN; gh pr view 1 -s status",
+		"T=$(desktoken worker); unset x T; gh pr view 1 -s status",
+		"T=$(desktoken worker) || unset T; gh pr view 1 -s status",
+		"T=$(desktoken worker)\nunset T\ngh run view 1 -s status",
+		"unset GH_CONFIG_DIR; gh pr view 1 -s status",
+		"unset x GH_CONFIG_DIR && gh run list -s status",
 	})
 	// Names no earlier mint assigned still clear, so does an unset before the mint.
 	for _, cmd := range []string{
-		`unset T; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-		`T=$(desktoken worker); unset GH_TOKEN TF; GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-		"unset GH_TOKEN GITHUB_TOKEN; gh pr view 1 --json status",
-		"unset gh_config_dir; gh pr view 1 --json status",
+		`unset T; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+		`T=$(desktoken worker); unset GH_TOKEN TF; GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+		"unset GH_TOKEN GITHUB_TOKEN; gh pr view 1 -s status",
+		"unset gh_config_dir; gh pr view 1 -s status",
 	} {
 		if forgeTokenRead(cmd) {
 			t.Errorf("%q: unset of a name no mint assigned must clear", cmd)

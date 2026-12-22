@@ -68,7 +68,7 @@ func TestBinaryCellHookReadsTheLaunchDefaults(t *testing.T) {
 	recordingClaude(t, f)
 	cellDir, policy := defaultsPolicyCell(t, f)
 
-	r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "demo", "pr-review-desk")
+	r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "demo", "review-desk")
 	if r.code != 0 {
 		t.Fatalf("launch: exit %d\nstdout:\n%s\nstderr:\n%s", r.code, r.stdout, r.stderr)
 	}
@@ -102,7 +102,7 @@ func TestBinaryCellHookReadsTheLaunchDefaults(t *testing.T) {
 	sha := policySHA(t, policy)
 	hook := func(pre []string, dir string) string {
 		parts := append([]string{cellctlBinary(t)}, pre...)
-		parts = append(parts, "model-policy", "hook", dir, "pr-review-desk", "anthropic", "", "claude", sha)
+		parts = append(parts, "model-policy", "hook", dir, "review-desk", "anthropic", "", "claude", sha)
 		for i, p := range parts {
 			parts[i] = bashQuote(p)
 		}

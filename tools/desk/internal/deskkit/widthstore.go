@@ -74,7 +74,7 @@ func LoadWidth(loop string, now time.Time) (*WidthEntry, bool, error) {
 	if err != nil {
 		return nil, false, Unverifiable("cannot resolve the width store path", err)
 	}
-	return loadWidthInDir(canonical, dir, now)
+	return loadWidthInDir(storedWidthName(canonical, dir), dir, now)
 }
 
 func loadWidthInDir(canonical, dir string, now time.Time) (*WidthEntry, bool, error) {
@@ -170,7 +170,8 @@ func ResolvedWidthInStateDir(loop, stateDir string, now time.Time) (width int, s
 			return 0, "", err
 		}
 	}
-	stored, fresh, lerr := loadWidthInDir(canonical, filepath.Join(stateDir, "roster", "width"), now)
+	dir := filepath.Join(stateDir, "roster", "width")
+	stored, fresh, lerr := loadWidthInDir(storedWidthName(canonical, dir), dir, now)
 	return resolveStoredWidth(canonical, stored, fresh, lerr)
 }
 
@@ -223,4 +224,21 @@ func ResolvedReserveAt(loop string, now time.Time) (reserve map[string]int, sour
 		return nil, "", derr
 	}
 	return def, "shipped default", nil
+}
+
+// storedWidthName is the file stem a loop's stored width is read from. The canonical name
+// wins; when no entry exists under it, an entry a coordinator stored under one of the loop's
+// retired names (a width set before a rename) is read instead, so a rename never silently
+// drops a stored width back to the shipped default. Writes always go to the canonical name.
+func storedWidthName(canonical, dir string) string {
+	if _, err := os.Stat(filepath.Join(dir, canonical+".json")); err == nil {
+		return canonical
+	}
+	names, _ := LoopFlagNames(canonical)
+	for _, n := range names {
+		if _, err := os.Stat(filepath.Join(dir, n+".json")); err == nil {
+			return n
+		}
+	}
+	return canonical
 }

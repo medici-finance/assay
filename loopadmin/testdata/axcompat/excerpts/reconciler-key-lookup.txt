@@ -1,0 +1,18 @@
+// lookupGeminiKey resolves the Gemini API key for the task container, preferring the
+// Kubernetes secret in the task's atespace and falling back to the server's own
+// environment. It returns "" when neither source has a value.
+func (r *TaskReconciler) lookupGeminiKey(ctx context.Context, atespace string) string {
+	if r.SecretResolver != nil {
+		lookupCtx, cancel := context.WithTimeout(ctx, secretLookupTimeout)
+		defer cancel()
+		if key, err := r.SecretResolver(lookupCtx, atespace, geminiSecretName, geminiSecretKey); err == nil && key != "" {
+			slog.Info("resolved GEMINI_API_KEY from kubernetes secret for actor template", "atespace", atespace)
+			return key
+		}
+	}
+	if key := os.Getenv(geminiSecretKey); key != "" {
+		slog.Info("resolved GEMINI_API_KEY from server environment for actor template")
+		return key
+	}
+	return ""
+}

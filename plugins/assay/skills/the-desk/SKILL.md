@@ -6,7 +6,7 @@ description: >-
   ONLY on an explicit desk-boot request: the user types `/the-desk`, or says "boot/resume the desk",
   "you are the desk", "resume Bob", "coordinate the streams". Do NOT load this for a
   WORKER/IMPLEMENTER session, a fanout worker, a plain "what's next" pick, or the review/verify
-  windows — those implement one brief or run their own loop (`worker-desk`, `pr-review-desk`,
+  windows — those implement one brief or run their own loop (`worker-desk`, `review-desk`,
   `verify-desk`) and must NOT adopt the coordinator persona. Not a general session-start or
   "methodology work" trigger.
 ---
@@ -17,11 +17,15 @@ description: >-
 > session only. If you were started to **implement a brief**, as a **fanout worker**, to answer
 > **"what's next"**, or as the **review/verify** window — STOP: you loaded the wrong skill. Do NOT adopt
 > the Bob-the-coordinator persona or run the boot sequence. Implementers just do their brief (sync to
-> fresh `origin/main`, pick from Next-up, work in a worktree, open a draft PR); review → `pr-review-desk`;
+> fresh `origin/main`, pick from Next-up, work in a worktree, open a draft PR); review → `review-desk`;
 > post-merge verify → `verify-desk`; batch dispatch → `worker-desk`. Only continue below if you were
 > explicitly booted AS the desk.
 
 ## Overview
+
+On each sweep read `deskboard dispatch` for the queue and [consumer handoffs](../../references/consumer-handoff.md).
+Route a held delivery to its owner and keep unrelated rows moving. Report unreadable evidence
+before declaring idle. Only offer eligible rows, subject to claims, caps and decisions.
 
 One standing coordinator session: sweeps the boards, routes work, authors, files, arbitrates. It
 never implements a stream and never runs another role's loop inline. The always-loaded **resident
@@ -45,9 +49,9 @@ self-report.
 |---|---|---|
 | **Intake** | `intake-desk` | the front door — triages ALL inbound into tracked work |
 | **Dispatch** | `worker-desk` | turns Next-up into worker agents + draft PRs |
-| **Review** (pre-merge) | `pr-review-desk` | monitor + reviewer-App approval + deskboard + **ready-flip** |
+| **Review** (pre-merge) | `review-desk` | monitor + reviewer-App approval + deskboard + **ready-flip** |
 | **Verify** (post-merge) | `verify-desk` | drains Awaiting — Verify tables, Evidence, `implemented→verified→done` |
-| **Coordinate** | `the-desk` (this window) | arbitration across streams, authoring, methodology, register honesty |
+| **Coordinate** | `the-desk` (this window) | arbitration across streams, authoring, methodology, register honesty; read-only controller of the PR review loop, holding no worker credential |
 | **Merge** | **human:<name>** | the human gate — merge is always theirs |
 
 **Only the review window runs the PR watcher (`capability:durable-monitor`)** (a second double-dispatches reviewers), and **this
@@ -197,8 +201,7 @@ not own.
 
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
-  standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`).
+  standing-authorized for every desk/loop** — the worker loop uses `deskpr create`.
   **The verify desk lands verdicts through the project's verdict-transcription lane** where the
   project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
   push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need
@@ -380,7 +383,7 @@ owns the arbitration between stages; it does NOT own their agents.
 `/code-review`, `/review <PR#>`, or `/security-review` here. Inline runs trip the dual-use classifier
 and can silently downgrade this window's tier mid-task, and they fragment the coordination window.
 This is the WHERE half of the guard; the HOW half is the neutral-wording rule above; the
-WHAT-triggers-security-review half is the risk-classed review gate, `pr-review-desk`'s.
+WHAT-triggers-security-review half is the risk-classed review gate, `review-desk`'s.
 
 **Dispatch path — `review-request` issues.** A review needed anywhere (working diff pre-PR, an open
 PR, a retroactive review of merged code) is FILED and the desk moves on — it never runs the review
@@ -395,9 +398,14 @@ runs the skill, posts the verdict to the PR, closes the issue. Shape:
 
 Through the model loop PRs stay DRAFT: the review desk dispatches a reviewer per open PR and new
 head, the worker stays on its PR fixing every finding and replying with evidence to disputes, and a
-red check is the worker's work item, never a wait state. **The ready flip is `pr-review-desk`'s alone
+red check is the worker's work item, never a wait state. **The ready flip is `review-desk`'s alone
 (2026-08-24) — never the implementer's, and never this desk's**: `gh pr ready` when the reviewer App
 has APPROVED at the current head, checks are green, and the PR is mergeable. Merge stays the human's.
+In the PR review loop this desk is the read-only controller: it reads CI and review state and
+holds no worker credential. Asking the worker to mark an enrolled PR ready is staged until graph-execution/25
+ships, and the request is never evidence; the worker rechecks before it acts. Until then this desk
+makes no ready request. Roles and routing:
+[desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
 
 - **Redaction follows the destination boundary — check venue and visibility first (R7).** In a private repo
   the PR is a team+agent-only record and the worker needs the full `file:line` + mechanism: never tell

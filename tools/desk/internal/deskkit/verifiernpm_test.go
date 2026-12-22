@@ -290,7 +290,8 @@ func TestNpmStagingStepRefuses(t *testing.T) {
 
 // regression: #7572
 // The staging step's npm commands run under an allow-list scrub with a fresh,
-// empty HOME and TMPDIR, as an admitted Verify row does: no credential-shaped
+// empty HOME and TMPDIR (an admitted Verify row's HOME also holds a roster
+// copy; this step's holds nothing): no credential-shaped
 // variable, npm config variable, NODE_OPTIONS or proxy login reaches either
 // command, and the step's HOME and TMPDIR are gone once it ends.
 func TestNpmStagingEnvScrubbed(t *testing.T) {
@@ -383,5 +384,36 @@ func TestNpmStagingRefusesEscapingLinks(t *testing.T) {
 				t.Fatalf("%s: a refused staging left a record", mode)
 			}
 		})
+	}
+}
+
+// TestNpmCacheCaseVariant: on a case-insensitive file system a cache named
+// through another letter case of the home is still inside the home, whichever
+// spelling the root is given in, and its placement is refused.
+// regression: #9187
+func TestNpmCacheCaseVariant(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "Home")
+	if err := os.MkdirAll(filepath.Join(root, "cache"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	a, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.Stat(filepath.Join(dir, "HOME")); err != nil || !os.SameFile(a, b) {
+		t.Skip("case-sensitive file system: no second spelling of the home")
+	}
+	for _, r := range []string{"Home", "HOME"} {
+		_, home, err := verifierHome(filepath.Join(dir, r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []string{"Home", "HOME"} {
+			cache := filepath.Join(dir, c, "cache")
+			if p := npmCacheProblem(home, cache); !strings.Contains(p, "sits inside the home") {
+				t.Fatalf("root %s cache %s: want refusal as inside the home, got %q", r, cache, p)
+			}
+		}
 	}
 }

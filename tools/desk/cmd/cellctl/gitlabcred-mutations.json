@@ -1,0 +1,35 @@
+{
+  "test": "go test ./cmd/cellctl -count=1 -timeout 120s -run '^(TestGitLabCred|TestNoUnscopedHelper)'",
+  "control": {
+    "name": "CONTROL: own-host assertion inverted",
+    "file": "cmd/cellctl/gitlabcred_test.go",
+    "old": "if _, auths := own.seen(); !carriesFixtureToken(auths) {",
+    "new": "if _, auths := own.seen(); carriesFixtureToken(auths) {"
+  },
+  "mutations": [
+    {
+      "name": "helper restored to the unscoped key",
+      "file": "cmd/cellctl/git.go",
+      "old": "\"credential.https://\"+host+\".helper=\"+",
+      "new": "\"credential.helper=\"+"
+    },
+    {
+      "name": "redirect pin dropped",
+      "file": "cmd/cellctl/git.go",
+      "old": "args := []string{\"-c\", \"credential.helper=\", \"-c\", \"http.followRedirects=false\"}",
+      "new": "args := []string{\"-c\", \"credential.helper=\"}"
+    },
+    {
+      "name": "plain-http API base scoped anyway",
+      "file": "cmd/cellctl/git.go",
+      "old": "u.Scheme != \"https\" || ",
+      "new": ""
+    },
+    {
+      "name": "unscoped literal helper reintroduced",
+      "file": "cmd/cellctl/git.go",
+      "old": "args := []string{\"-c\", \"credential.helper=\", \"-c\", \"http.followRedirects=false\"}",
+      "new": "args := []string{\"-c\", \"credential.helper=\", \"-c\", \"http.followRedirects=false\", \"-c\", \"credential.helper=!true\"}"
+    }
+  ]
+}

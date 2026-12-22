@@ -25,14 +25,15 @@ type wtCLI struct {
 // wtCall is one parsed invocation: the verb and that verb's typed options. Nothing in it
 // has been validated beyond its type; every domain rule stays in the handler.
 type wtCall struct {
-	verb     string
-	add      addOpts
-	remove   removeOpts
-	prune    pruneFlags
-	maintain maintainOpts
-	objects  objectsOpts
-	role     roleFlags
-	stranded strandedOpts
+	verb                      string
+	reviewHome, reviewAttempt string
+	add                       addOpts
+	remove                    removeOpts
+	prune                     pruneFlags
+	maintain                  maintainOpts
+	objects                   objectsOpts
+	role                      roleFlags
+	stranded                  strandedOpts
 }
 
 type addOpts struct {
@@ -247,6 +248,8 @@ func newWtCLI(env wtCLI, argv []string) *cobra.Command {
 		func(v *cli.Values, a []string) wtCall {
 			return wtCall{remove: removeOpts{path: a[0], dryRun: v.Bool("dry-run"), claimRepo: v.String("claim-repo")}}
 		}))
+	root.AddCommand(verb("review-exited <checkout> <dispatch-ref>", "acknowledge reviewer exit and saved evidence for a confirmed review", "Run from the checkout base (the repository the checkout was cut from, which may differ from the PR's repository) after the reviewer exits and its evidence has been saved. Attempts retirement now, which also waits for the prune idle window (60 minutes by default), so a fresh exit usually queues. Prune retries when the checkout becomes eligible.", cobra.ExactArgs(2),
+		func(_ *cli.Values, a []string) wtCall { return wtCall{reviewHome: a[0], reviewAttempt: a[1]} }))
 	root.AddCommand(verb("prune", "sweep stale worktrees, locks, branches and caches under the safety gates", pruneLong, cobra.NoArgs,
 		func(v *cli.Values, _ []string) wtCall {
 			return wtCall{prune: pruneFlags{repo: v.String("repo"), interval: v.String("interval"), reclaim: v.Bool("reclaim-stale-locks"),
@@ -331,6 +334,8 @@ func execute(c wtCall) error {
 		return runAdd(c.add)
 	case "remove":
 		return runRemove(c.remove)
+	case "review-exited":
+		return runReviewExited(c.reviewHome, c.reviewAttempt)
 	case "prune":
 		return runPrune(c.prune)
 	case "maintain":
@@ -375,13 +380,18 @@ const (
 	addLong = `add --detach --verify-parent [--sibling NAME]... places a verifier home in its own
 per-run parent, <repo-root>/.claude/worktrees/verify-<key>/tracker-<name> (key = the name less
 a leading "verify-"), under the prefix the path guard already admits. The parent is created
-with an exclusive mkdir, so two runs never share one. Each --sibling is extracted read-only into
-verify-<key>/<NAME> from the tree of that sibling repository's refs/remotes/origin/main, read
-from its object store (the checkout beside this one; never its working tree, and add does not
-fetch; regular and executable files only, no symlinks or submodules), so ../<NAME>
-from the home resolves to this run's snapshot. An empty per-run module cache,
-verify-<key>/.modcache, goes with it. The parent and each snapshot carry an inert .git file,
-so git run in them fails with "not a git repository" instead of reaching the shared checkout.
+with an exclusive mkdir, so two runs never share one. Each --sibling is checked out read-only
+into verify-<key>/<NAME> as a git checkout of its own, HEAD detached at the commit that sibling
+repository's refs/remotes/origin/main names, read from its object store (the checkout beside
+this one, through an object alternate; never its working tree, and add does not fetch), so
+../<NAME> from the home resolves to this run's snapshot and git run there reads that commit.
+The snapshot records that origin/main and no other ref. Its files are written as the commit
+stores them: no .gitattributes filter (eol conversion, LFS smudge) is applied. A snapshot that
+is not such a checkout, or that holds an entry resolving outside the snapshot (or one whose
+resolution cannot be confirmed), refuses the add as could-not-check. An empty per-run
+module cache, verify-<key>/.modcache, goes with it. The parent carries an inert .git file, so
+git run in it or the cache fails with "not a git repository" instead of reaching the shared
+checkout.
 remove and prune delete the whole parent once its home is gone and it holds only its marker,
 the cache, that .git file and the snapshots the marker names.
 
@@ -517,7 +527,8 @@ role-clean unlocks and removes it under the same safety guards as remove.
 
 <role> is EVERY desk role desktoken mints (desk, worker, reviewer, verifier, issue-loop,
 intake-loop), spelled either as that token role or as the loop name deskboot boots
-(the-desk, worker-desk, pr-review-desk, verify-desk, intake-desk); --role <role> is the
+(the-desk, worker-desk, review-desk, verify-desk, intake-desk; a retired spelling such as
+pr-review-desk still resolves); --role <role> is the
 same thing spelled as a flag. --repo-root names the checkout to provision FROM (default:
 the working directory). The shared checkout's index and user.* config are never touched:
 the identity lands in the NEW worktree's own config, and the one shared-config write is

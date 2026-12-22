@@ -198,7 +198,7 @@ func decodeStrict(raw []byte, v any) error {
 
 // duplicateKey walks the first JSON value in raw and reports an object key that repeats within
 // its object. encoding/json keeps the LAST of two equal keys and says nothing, so without this
-// a second "pr-review-desk" entry would replace the first and `check` would print ok. Keys are
+// a second "review-desk" entry would replace the first and `check` would print ok. Keys are
 // compared the way the decoder matches struct fields — without regard to case — so a repeat
 // spelled in another case is refused too. A role name is a map key and is matched exactly, so
 // for two role names that differ only by case the refusal gives that as its reason instead.
@@ -512,6 +512,9 @@ func loadRoleContext(path, cellDir string) (*roleContextDecl, error) {
 	}
 	sum := sha256.Sum256(raw)
 	d := &roleContextDecl{Path: path, SHA256: hex.EncodeToString(sum[:]), Roles: map[string]*roleContext{}}
+	// A declaration written before the review-desk rename keys the role by its retired
+	// spelling; it is folded, and a new-name key wins when both are present.
+	top.Roles = foldRoleKeys(top.Roles)
 	roles := make([]string, 0, len(top.Roles))
 	for role := range top.Roles {
 		roles = append(roles, role)
@@ -1253,7 +1256,7 @@ func (c *Cell) checkRoleContext(k *checker, cfgArg string, harnessOf func(role s
 				k.warn("role context: %s memory_dir %s has no MEMORY.md — the role starts with an EMPTY memory index (seed it from the shared one first; docs/cellctl-role-context.md)", role, rc.MemoryDir)
 			}
 		}
-		worktree := filepath.Join(c.Dir, "worktrees", role)
+		worktree := roleStatePath(filepath.Join(c.Dir, "worktrees"), role)
 		for _, note := range rc.pluginsOffNotes() {
 			k.warn("role context: %s %s", role, note)
 		}

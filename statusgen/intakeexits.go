@@ -58,7 +58,10 @@ type intakeExitSummary struct {
 // drawn from: the five canonical desk loop names plus `driver`. Membership is checked against this
 // list, never a pattern — a pattern that admits a role slug also admits a person's login, and the
 // register is committed to git.
-var intakeExitRoles = []string{"the-desk", "worker-desk", "pr-review-desk", "verify-desk", "intake-desk", "driver"}
+// `pr-review-desk`, the retired name of `review-desk`, sits after them and before `driver`: it
+// stays a member forever so a record already written with it keeps validating, and new records
+// emit `review-desk`. `driver` stays last; landRole's refusal message relies on that.
+var intakeExitRoles = []string{"the-desk", "worker-desk", "review-desk", "verify-desk", "intake-desk", "pr-review-desk", "driver"}
 
 // intakeExitTiers are the tiers a register stamp may carry. A stamp is always a judgment.
 var intakeExitTiers = []string{"any", "strong"}
