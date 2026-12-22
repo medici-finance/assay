@@ -105,6 +105,7 @@ beyond this document):
 | `ANTHROPIC_PROFILE` | Selects a named on-disk credential profile (see §5 — a mounted profile, never a host one). |
 | `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` | Workload-identity-federation non-secret selectors. |
 | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` | Route the agent CLI through Bedrock / Vertex. |
+| `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, `CLAUDE_CODE_USE_MANTLE` | The CLI's other provider selectors. Preflight reads them only to refuse them beside `CLAUDE_CODE_OAUTH_TOKEN` (§5); it has no credential check for these routes. |
 | `AWS_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID`, `CLOUD_ML_REGION` | Gateway region / project selectors. |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | Endpoint-reachability proxy configuration. |
 
@@ -482,16 +483,9 @@ credential **reports exactly what is missing and exits non-zero**. It does not
 start in a degraded or anonymous mode, and — critically — **it never falls back
 to ambient host credentials.**
 
-For [Claude Code subscription authentication](https://code.claude.com/docs/en/authentication),
-use the owner’s `claude setup-token` flow. Keep account credentials private.
-Do not share the subscription across users, alias it to a gateway token or
-combine it with another provider. In particular, use a dedicated per-role
-Secret or private env file, never a shared desk default. Preflight rejects
-conflicting credentials, custom headers and explicit routing overrides.
-The operator must exclude competing managed
-gateway settings and API key helpers. Preflight checks presence and explicit
-route conflicts only. It cannot validate the token or prove billing.
-The effective credential must come from the approved runtime source.
+The model SDK and CLI can also find credentials on disk. Whichever credential
+type a desk uses, that search must end at the **runtime-injected** credential
+and nowhere else:
 
 - The image ships **no** baked credential profile, and `$HOME`/config does not
   resolve to any host-mounted profile directory the operator did not
@@ -500,6 +494,27 @@ The effective credential must come from the approved runtime source.
   silently succeed by resolving to whatever profile or host credential happens
   to be reachable. "Started successfully on an unknown credential" is the exact
   failure this rule forbids.
+
+**Subscriptions.** For [Claude Code subscription authentication](https://code.claude.com/docs/en/authentication),
+use the owner’s `claude setup-token` flow. Keep account credentials private.
+Do not share the subscription across users, alias it to a gateway token or
+combine it with another provider. Use a dedicated per-role Secret or private
+env file, never a shared desk default.
+
+When `CLAUDE_CODE_OAUTH_TOKEN` is set, preflight refuses to start if any of
+these is also non-empty:
+
+- `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_IDENTITY_TOKEN`,
+  `ANTHROPIC_IDENTITY_TOKEN_FILE`, `ANTHROPIC_PROFILE`,
+  `AWS_BEARER_TOKEN_BEDROCK`, `GOOGLE_APPLICATION_CREDENTIALS`
+- `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`
+- `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
+  `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`,
+  `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, `CLAUDE_CODE_USE_MANTLE`
+
+Preflight checks presence and these conflicts only. It cannot validate the
+token, prove billing, or see managed gateway settings and API key helpers; the
+operator must exclude those.
 
 The boot sequence therefore checks, before doing any signing or model call:
 
