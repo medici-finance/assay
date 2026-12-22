@@ -644,19 +644,37 @@ func newGitOutcomeTree(root, sha string) (gitOutcomeTree, error) {
 }
 
 func (g gitOutcomeTree) PathKind(rel string) (string, error) {
+	fields, err := g.entry(rel)
+	if err != nil || fields == nil {
+		return "", err
+	}
+	return fields[1], nil
+}
+
+// PathMode is rel's git file mode (100644, 120000, 160000, ...), "" when absent.
+func (g gitOutcomeTree) PathMode(rel string) (string, error) {
+	fields, err := g.entry(rel)
+	if err != nil || fields == nil {
+		return "", err
+	}
+	return fields[0], nil
+}
+
+// entry is rel's ls-tree mode, type and object fields; nil when rel is absent.
+func (g gitOutcomeTree) entry(rel string) ([]string, error) {
 	// ls-tree distinguishes a successful absent lookup from a read failure.
 	out, err := outcomeGit(g.root, "ls-tree", "-z", g.sha, "--", ":(literal)"+rel).Output()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(out) == 0 {
-		return "", nil
+		return nil, nil
 	}
 	fields := strings.Fields(strings.SplitN(string(out), "\t", 2)[0])
 	if len(fields) != 3 {
-		return "", fmt.Errorf("unreadable input kind")
+		return nil, fmt.Errorf("unreadable input kind")
 	}
-	return fields[1], nil
+	return fields, nil
 }
 
 func (g gitOutcomeTree) ReadFile(rel string) ([]byte, error) { return gitShowAt(g.root, g.sha, rel) }

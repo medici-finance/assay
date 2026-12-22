@@ -851,7 +851,8 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	if adopting && (!ff.on || ff.base != adoptParent || ff.delivering != adoptDelivery || sourceAcceptance) {
 		return refuse("adoption needs the exact fail-first base and delivery with a file descriptor")
 	}
-	if ff.on && (moduleCache == "" || record != "" && !adopting) {
+	contract := contractOpen(sourceAcceptance, record, ff)
+	if ff.on && (moduleCache == "" || record != "" && !adopting && !contract) {
 		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache, and a protected (--transition-record) run takes no --fail-first")
 	}
 	if rosterCopy != "" {
@@ -959,7 +960,7 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		if why != "" {
 			return refuse("%s", why)
 		}
-		if adopting != strings.HasPrefix(descriptor, adoptMarker) {
+		if adopting != (strings.HasPrefix(descriptor, adoptMarker) || strings.HasPrefix(descriptor, controlsMarker)) {
 			return refuse("acceptance descriptor changed during admission")
 		}
 		if sourceAcceptance {
@@ -980,6 +981,9 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			}
 			acceptance.SourceRecord = descriptor
 			acceptance.Verify = ""
+		}
+		if contract && !contractPlan(check, acceptance) {
+			return refuse("protected baseline differs from the approved source and transition chain")
 		}
 		cell.RunnerTree = acceptance.Source
 	}
@@ -1216,6 +1220,12 @@ func findContainerBlock(text string) (containerBlock, error) {
 			return containerBlock{}, fmt.Errorf("the span that ends at the append position is not bound to one run: %s", problem)
 		}
 	}
+	if ti > 0 && strings.HasPrefix(lines[ti-1], controlProofPrefix) {
+		if !strings.HasPrefix(lines[0], controlsMarker) {
+			return containerBlock{}, fmt.Errorf("orphan controls proof")
+		}
+		ti--
+	}
 	containerRows, ownHeader := 0, false
 	var rows []string
 	for i := ti - 1; i >= 0 && strings.HasPrefix(lines[i], "|"); i-- {
@@ -1245,7 +1255,8 @@ func findContainerBlock(text string) (containerBlock, error) {
 // containerRowRunnerProblem is the close step's check of the Runner cell of
 // every row of the container's own table (rows run upward from the Tree-Digest
 // line, so the last one is the header's separator line, which is skipped):
-// each must be a witness row whose Runner cell is exactly want, the cell the
+// each must be a witness row, or a row the run recorded could-not-run without
+// executing it (unexecutedWitnessCells), whose Runner cell is exactly want, the cell the
 // host derived, byte for byte: runner, tree token, on-behalf-of annotation and
 // source tag. A row the container wrote under any other identity, tree or
 // principal, or with none, refuses the close.
@@ -1255,6 +1266,12 @@ func containerRowRunnerProblem(rows []string, want string) string {
 			continue
 		}
 		cells := witnessCells(row)
+		if cells == nil {
+			// A row the run recorded without executing it (a prose-led or a
+			// cluster row) is the run's own could-not-run record, and its
+			// Runner cell is held to the same check below (#9270).
+			cells = unexecutedWitnessCells(row)
+		}
 		if cells == nil {
 			return fmt.Sprintf("the container table carries a row that is not a witness row: %q", row)
 		}
@@ -1458,6 +1475,37 @@ func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation 
 		}
 		if !reflect.DeepEqual(fresh, observed) {
 			return refuse("acceptance plan differs from the host re-plan (including the byte-exact execution table)")
+		}
+		if receipt.Acceptance.SourceRecord != "" {
+			if receipt.ModuleCache != nil && receipt.ModuleCache.Base != "" {
+				if err := contractWitness(receipt, block, observation); err != nil {
+					return refuse("%v", err)
+				}
+			} else {
+				for _, row := range block.rows {
+					if len(witnessCells(row)) > witnessCellBase {
+						return refuse("unexpected Base cell on a head-only source receipt")
+					}
+				}
+			}
+		}
+		if strings.HasPrefix(descriptor, controlsMarker) {
+			_, e, err := briefSections(brief)
+			if err != nil {
+				return refuse("%v", err)
+			}
+			c, err := controlsAuthority(brief, current, e, descriptor)
+			if err != nil {
+				return refuse("%v", err)
+			}
+			opened, err := parseBracketTime(receipt.Opened)
+			_, header := witnessSpanDigest(block.lines, len(block.lines))
+			if err != nil || header < 0 {
+				return refuse("missing controls span")
+			}
+			if _, err := c.inspect(block.lines[header:], opened, host.Runner); err != nil {
+				return refuse("%v", err)
+			}
 		}
 		if why := acceptanceWitness(fresh, descriptor, block, current); why != "" {
 			return refuse("%s", why)
@@ -1932,6 +1980,13 @@ func hostAcceptance(home, brief, record string, check []byte, hostLine string, s
 	if full != binding.Source {
 		return nil, "", "acceptance source differs from the host check binding"
 	}
+	if strings.HasPrefix(descriptor, controlsMarker) {
+		a, err := parseControls(descriptor)
+		att, ok := parseContainerAttestation(hostLine)
+		if err != nil || !ok || !a.admits(att) || a.head != full || plan.Controls != full {
+			return nil, "", "controls require the approved head and verifier admission"
+		}
+	}
 	a := &receiptAcceptance{DescriptorSHA: acceptanceSHA(raw), Source: full, Verify: plan.Verify,
 		VerifySHA: acceptanceSHA([]byte(plan.Verify)), Changes: plan.Changes, Original: plan.Original, Revisions: plan.Revisions}
 	for _, row := range briefVerifyRows(plan.Verify) {
@@ -2115,6 +2170,11 @@ func acceptanceWitness(a *receiptAcceptance, descriptor string, block containerB
 		}
 		cells := witnessCells(raw)
 		if cells == nil {
+			// The run's own could-not-run record of a row it did not execute
+			// is held to the planned Command like any other row (#9270).
+			cells = unexecutedWitnessCells(raw)
+		}
+		if cells == nil {
 			return "acceptance witness contains a malformed row"
 		}
 		id := strings.TrimSpace(cells[0])
@@ -2123,7 +2183,7 @@ func acceptanceWitness(a *receiptAcceptance, descriptor string, block containerB
 		}
 		seen[id] = true
 		if row, ok := planned[id]; ok {
-			if normalizeCommandText(witnessCommandOf(raw)) != normalizeCommandText(row.Command) {
+			if normalizeCommandText(witnessRowCommand(cells)) != normalizeCommandText(row.Command) {
 				return "witness row " + id + " command differs from its planned Command"
 			}
 		} else {

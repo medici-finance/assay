@@ -230,9 +230,10 @@ type witness struct {
 	// gets forged.
 	Note string
 	// Tail is console-only too: the redacted last lines of the combined output
-	// of a row that exited 2 or higher (rowOutputTail), so the cause of a
-	// could-not-check exit is visible in the run's console record and not only
-	// as OutHash. Never written into the row (issue #9154).
+	// of a row that failed or exited 2 or higher (rowOutputTail), so the cause
+	// of a failure or a could-not-check exit is visible in the run's console
+	// record and not only as OutHash. Never written into the row (issues #9154,
+	// #7192).
 	Tail string
 }
 
@@ -418,6 +419,33 @@ func witnessCells(text string) []string {
 	return cells
 }
 
+// unexecutedResultRe matches the Result cell runWitnesses writes for a row it
+// records WITHOUT executing it: could-not-run, exit=-, then the run's own
+// reason — a prose-led row's proseLedNote (#1805) or a cluster row's
+// clusterPendingMarker (verdict-lane/07), and nothing else. No sandbox token:
+// a row that never started ran under no sandbox.
+var unexecutedResultRe = regexp.MustCompile(`^could-not-run exit=- — (?:` + regexp.QuoteMeta(ruleProseLedCommand) + `: not executed; .+|cluster-row \(pod-runner-pending, probe=[^)]+\))$`)
+
+// unexecutedWitnessCells splits a row runWitnesses wrote for a Verify row it
+// never executed, or returns nil for any other row. witnessCells refuses such
+// a row because its Output cell is a bare `sha256:`: nothing ran, so there was
+// no output to hash. The row is could-not-run by construction and carries no
+// verdict a caller could read as a pass. Only the close step reads it
+// (#9270); every other witness reader still goes through witnessCells alone.
+func unexecutedWitnessCells(text string) []string {
+	cells := briefdoc.SplitRowEscaped(strings.TrimSpace(text))
+	if len(cells) < witnessCellCount {
+		return nil
+	}
+	if strings.TrimSpace(cells[witnessCellOutput]) != "sha256:" {
+		return nil
+	}
+	if !unexecutedResultRe.MatchString(strings.TrimSpace(cells[witnessCellResult])) {
+		return nil
+	}
+	return cells
+}
+
 // isWitnessRow reports whether an Evidence row was written by verifyrun.
 func isWitnessRow(text string) bool { return witnessCells(text) != nil }
 
@@ -438,7 +466,15 @@ func witnessStateOf(text string) string {
 // row is malformed — which `--check` then treats as a text mismatch, i.e.
 // could-not-check, never pass.
 func witnessCommandOf(text string) string {
-	cells := witnessCells(text)
+	return witnessRowCommand(witnessCells(text))
+}
+
+// witnessRowCommand reads the Command cell of an already-split witness row,
+// which verifyrun wrote as exactly one span. It is the single span read over
+// witness rows (the #1805 choke-point guard allow-lists only this function);
+// nil cells read as "". The close step reuses it for the run's own unexecuted
+// row (#9270).
+func witnessRowCommand(cells []string) string {
 	if cells == nil {
 		return ""
 	}
@@ -821,10 +857,11 @@ var wslLauncherSignatureRe = regexp.MustCompile(`(?i)execvpe\(/bin/bash\)|Create
 // check (issue #1418: a Windows WSL launcher with no distro exits 1 before the
 // row runs).
 type shellPlan struct {
-	bash   string   // the bash executable to invoke; "" when none is usable
-	ok     bool     // a pipefail-capable bash was found AND probed clean
-	reason string   // when !ok, exactly what was tried, for the could-not-run row
-	env    []string // the rows' environment; nil inherits the caller's (rowEnv)
+	controlStreams [2]*bytes.Buffer
+	bash           string   // the bash executable to invoke; "" when none is usable
+	ok             bool     // a pipefail-capable bash was found AND probed clean
+	reason         string   // when !ok, exactly what was tried, for the could-not-run row
+	env            []string // the rows' environment; nil inherits the caller's (rowEnv)
 	// stop is the run's interrupt (watchRunInterrupt): a delivered stop
 	// signal cancels it, and with it every row. nil never cancels.
 	stop context.Context
@@ -869,6 +906,11 @@ type shellPlan struct {
 	// rule-51 companion's own plan. admittedRowForgeLane reads both.
 	rowForgeRead     bool
 	rowForgeInternal bool
+	// rowPathInputs is the running row's own path-input declarations
+	// (verifyRow.pathInputs, statusgen/50), set beside rowDeclared. inputRoot
+	// is the run's checked --input-root, nil when the run names none.
+	rowPathInputs []rowPathDecl
+	inputRoot     *rowInputRoot
 	// serviceLane is the run's --service-lane value, set only once the flag
 	// passed serviceLaneFlagRefusal; "" when the run has no lane
 	// (verifyrun-services/03). laneApproved is set per row by
@@ -896,11 +938,11 @@ func admittedScrubbedNote(names []string) string {
 }
 
 // admittedDeclaredUnsetNote is the could-not-run note for an admitted row
-// whose own service tag declares a name the run has no value for
-// (verifyrun-services/02). The row never runs with the name unset, so it
-// never records its own fail.
-func admittedDeclaredUnsetNote(names []string) string {
-	return "the row's service tag declares " + strings.Join(names, ", ") + ", but this run has no value for it"
+// whose own service tag (verifyrun-services/02) or host tag (statusgen/50,
+// a path input) declares a name the run has no value for. The row never runs
+// with the name unset, so it never records its own fail.
+func admittedDeclaredUnsetNote(kind string, names []string) string {
+	return "the row's " + kind + " tag declares " + strings.Join(names, ", ") + ", but this run has no value for it"
 }
 
 // removeRowScratch removes an admitted run's row scratch, first making
@@ -1203,7 +1245,25 @@ func runAdmittedRow(root, command string, timeout time.Duration, wrapper []strin
 		return runResult{exit: -1, couldNotRun: true, reason: "could-not-check: " + why}
 	}
 	if len(in.unset) > 0 {
-		return runResult{exit: -1, couldNotRun: true, reason: admittedDeclaredUnsetNote(in.unset)}
+		return runResult{exit: -1, couldNotRun: true, reason: admittedDeclaredUnsetNote("service", in.unset)}
+	}
+	// Declared path inputs (statusgen/50): a row whose own host tag declares
+	// ASSAY_INPUT_* names receives their inherited values only once each name
+	// and each value passes admission, and only this row. Any refusal makes
+	// the row could-not-run; an undeterminable home, could-not-check.
+	if len(plan.rowPathInputs) > 0 {
+		p := admittedRowPathInputs(plan.rowPathInputs, plan.inherited, plan.inputRoot)
+		if p.refusal != "" {
+			reason := p.refusal
+			if p.couldNotCheck {
+				reason = "could-not-check: " + reason
+			}
+			return runResult{exit: -1, couldNotRun: true, reason: reason}
+		}
+		if len(p.unset) > 0 {
+			return runResult{exit: -1, couldNotRun: true, reason: admittedDeclaredUnsetNote("host", p.unset)}
+		}
+		in = in.withPaths(p)
 	}
 	plan = plan.withDeclared(in)
 	// A row that reads an input the scrub removed (an ASSAY_* variable, or
@@ -1305,7 +1365,7 @@ func runRowCommand(root, command string, timeout time.Duration, wrapper []string
 		}
 		reads = tr.reads
 	}
-	out, err := runRowCmd(ctx, newRowCmd(ctx, root, argv, plan, shell))
+	out, err := runRowStreams(ctx, newRowCmd(ctx, root, argv, plan, shell), plan.controlStreams)
 	res := classifyRowRun(plan, ctx, timeout, posixShell, out, err)
 	if !res.couldNotRun {
 		res.reads = reads
@@ -1365,10 +1425,16 @@ func newRowCmd(ctx context.Context, root string, argv []string, plan shellPlan, 
 // runRowCmd runs an untraced row to completion and returns its combined
 // output and wait error.
 func runRowCmd(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
+	return runRowStreams(ctx, cmd, [2]*bytes.Buffer{})
+}
+func runRowStreams(ctx context.Context, cmd *exec.Cmd, streams [2]*bytes.Buffer) ([]byte, error) {
 	// One buffer for both streams, as CombinedOutput gives: exec shares a
 	// single pipe when Stdout and Stderr are the same writer.
 	var combined bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &combined, &combined
+	if streams[0] != nil {
+		cmd.Stdout, cmd.Stderr = streams[0], streams[1]
+	}
 	err := cmd.Start()
 	if err == nil {
 		// Fires at the row deadline or on a run interrupt, whether or not the
@@ -1528,25 +1594,27 @@ func netnsFacility() (unsharePath string, ok bool, why string) {
 	return path, true, ""
 }
 
-// rowTailLines and rowTailBytes bound the output tail a row exiting 2 or
-// higher leaves in the console record.
+// rowTailLines and rowTailBytes bound the output tail a row that failed or
+// exited 2 or higher leaves in the console record.
 const (
 	rowTailLines = 20
 	rowTailBytes = 2048
 )
 
-// rowOutputTail is the console record of a row that executed and exited 2 or
-// higher: the last rowTailLines lines (at most rowTailBytes) of its combined
-// stdout and stderr, each indented under a header naming the exit, which the
-// report prints after "row <id>: " on verifyrun's stderr. The row's
-// redaction set is applied to the whole output before it is cut, so a cut can
-// never leave part of a redacted value behind, and every control or format
-// character but a tab is shown as \uXXXX, so a row cannot move the console
-// cursor or reorder the text a reader sees. A row
-// that exited 0 or 1, or never ran, has none: exit 1 is an ordinary failing
-// check, while 2 and above is how a check says it could not look (issue #9154).
-func rowOutputTail(res runResult) string {
-	if res.exit < 2 || len(res.output) == 0 {
+// rowOutputTail is the console record of a row that executed and either
+// failed its Expect (state fail) or exited 2 or higher: the last rowTailLines
+// lines (at most rowTailBytes) of its combined stdout and stderr, each
+// indented under a header naming the exit, which the report prints after
+// "row <id>: " on verifyrun's stderr. The row's redaction set is applied to
+// the whole output before it is cut, so a cut can never leave part of a
+// redacted value behind, and every control or format character but a tab is
+// shown as \uXXXX, so a row cannot move the console cursor or reorder the text
+// a reader sees. A row that passed with exit 0 or 1, or never ran, has none.
+// Exit 2 and above is how a check says it could not look (issue #9154); a
+// failing row keeps its tail because inside an admitted lane nobody can re-run
+// it by hand to see why it failed (issue #7192).
+func rowOutputTail(res runResult, state string) string {
+	if (res.exit < 2 && state != stateFail) || len(res.output) == 0 {
 		return ""
 	}
 	out := string(res.output)
@@ -1951,6 +2019,9 @@ type verifyRow struct {
 	// forgeRead is set, beside declared, when the row's own Env cell is
 	// `host:forge-read` (rowforgelane.go).
 	forgeRead bool
+	// pathInputs is the path-input declarations of the row's own Env cell
+	// (`host:<name>:NAME=kind,...`, statusgen/50), set beside declared.
+	pathInputs []rowPathDecl
 }
 
 // withRowDeclared sets each row's declared names and service environment
@@ -1961,13 +2032,15 @@ func withRowDeclared(rows []verifyRow, section string) []verifyRow {
 	lists := rowDeclaredLists(section)
 	services := rowServiceList(section)
 	forge := rowForgeReadList(section)
-	if len(lists) != len(rows) || len(services) != len(rows) || len(forge) != len(rows) {
+	paths := rowPathInputLists(section)
+	if len(lists) != len(rows) || len(services) != len(rows) || len(forge) != len(rows) || len(paths) != len(rows) {
 		return rows
 	}
 	for i := range rows {
 		rows[i].declared = lists[i]
 		rows[i].service = services[i]
 		rows[i].forgeRead = forge[i]
+		rows[i].pathInputs = paths[i]
 	}
 	return rows
 }
@@ -2200,6 +2273,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 		rowPlan.rowDeclared = r.declared
 		rowPlan.rowService = r.service
 		rowPlan.rowForgeRead = r.forgeRead
+		rowPlan.rowPathInputs = r.pathInputs
 		// The lane may start a server only in container-netns mode, and only
 		// once this run's loopback-only precheck has passed: the in-process
 		// record that the helper approved the namespace the rows share.
@@ -2216,6 +2290,11 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 		case refused != "":
 			rowSandbox = sandbox
 			res = runResult{exit: -1, couldNotRun: true, reason: refused}
+		case sandbox == sandboxContainerNetns && len(r.pathInputs) > 0:
+			// Path inputs are host paths, and this lane mounts none of them
+			// (statusgen/50): the row never runs without its input.
+			rowSandbox = sandbox
+			res = runResult{exit: -1, couldNotRun: true, reason: rowInputContainerNote}
 		case sandbox == sandboxContainerNetns:
 			rowSandbox = sandbox
 			res = runVerifyCommandWith(root, r.Command, timeout, nil, rowPlan, r.Shell)
@@ -2296,7 +2375,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			Sandbox:      rowSandbox,
 			Note:         note,
 			Reads:        rowReads(tree, res),
-			Tail:         rowOutputTail(res),
+			Tail:         rowOutputTail(res, state),
 		}
 		if res.serviceLane {
 			w.ServiceLane = serviceLaneWitnessJob
@@ -2308,6 +2387,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			forgePlan := rowPlan
 			forgePlan.readSet = nil
 			forgePlan.rowDeclared = nil
+			forgePlan.rowPathInputs = nil
 			var n51 string
 			w.Rule51, n51 = runRule51(forgePlan, sandbox, root, w, timeout)
 			if res.redact != nil {
@@ -2756,10 +2836,12 @@ Flags:
                     --lint load it (#6904).
   --git-history <dir>  with --open-bracket on a linked worktree home, build a
                     new git directory outside the home from the admitted
-                    source only (its reachable objects, HEAD and origin/main
-                    at the source, an index of its tree; no host config,
+                    source and the flip-corpus tags only (the objects
+                    reachable from them, HEAD and origin/main at the source,
+                    each tag under refs/tags/corpus/flipcorpus/ and no other
+                    ref, an index of the source's tree; no host config,
                     hooks, remotes or credentials), and record its digest in
-                    the receipt. The step prints the container flag that
+                    the receipt (#9263). The step prints the container flag that
                     mounts it read-only at the gitdir the home's .git file
                     names. Before any row the container run checks that
                     path, the read-only mount and the digest, so head rows
@@ -2948,6 +3030,20 @@ Flags:
                     Not with --check, --in-container, --sandbox container-netns or
                     the bracket steps; a container or cross-repository run records
                     every such row could-not-run
+  --input-root <dir> admitted run only: the one directory a row's declared path
+                    inputs (Env ` + "`host:<name>:ASSAY_INPUT_<NAME>=dir|map`" + `) must
+                    resolve inside. It must exist, must not be the filesystem
+                    root and must not be or contain a home directory (HOME or the
+                    account's user-database home). Without it every declared path
+                    input is refused and its row is could-not-run. Both forms of
+                    the root read as <input-root> in row output and the origin
+                    record. A root below a home directory is accepted (choose
+                    one that holds nothing sensitive); a home a root or value
+                    holds below it only through another mount (a bind mount)
+                    is not found; and each value is checked when its row is
+                    admitted, not again when the row reads it. Outside an
+                    admitted run the flag is noted and
+                    checks nothing (statusgen/50)
   --env-file <path> role env-file forwarded to the container as --env-file (the
                     PATH only; its contents are never read or logged). Defaults to
                     the ASSAY_VERIFY_ENV_FILE environment variable. Omit for offline.
@@ -3021,13 +3117,14 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	envFile := fs.String("env-file", "", "role env-file passed to the container as --env-file (path only; contents never read/logged); defaults to $"+inContainerEnvFileVar)
 	admissionReceipt := fs.String("admission-receipt", "", "container-netns and --close-bracket: the receipt file --open-bracket wrote, read-only and outside the home")
 	imageDigest := fs.String("container-image-digest", "", "container-netns only (required): sha256:<64 hex> digest of the image the rows run in, supplied by the host")
+	inputRoot := fs.String("input-root", "", "admitted run only: the directory every declared path input (`host:<name>:ASSAY_INPUT_<NAME>=dir|map`) must resolve inside (statusgen/50)")
 	serviceLane := fs.String("service-lane", "", "witness Job only: "+serviceLaneWitnessJob+" starts a disposable PostgreSQL server for each `service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN` row; requires --sandbox="+sandboxContainerNetns+" and --admission-receipt")
 	openBracket := fs.Bool("open-bracket", false, "host open step of a container run: run the admission check, digest the home and write the receipt to --out")
 	openOut := fs.String("out", "", "with --open-bracket: a new receipt file outside the home")
 	historyOut := fs.String("history-out", "", "with --open-bracket: export admitted HEAD history to a new Git object pack outside the home")
 	moduleCacheDir := fs.String("module-cache", "", "with --open-bracket: download the home's Go module roots into this new directory outside the home and record its digest in the receipt")
 	rosterCopy := fs.String("roster-copy", "", "with --open-bracket: write the host roster's statusgen keys to this new file outside the home for the container, and record its digest in the receipt")
-	gitHistoryDir := fs.String("git-history", "", "with --open-bracket: build a new read-only git directory outside the home from the admitted source, for the container's head rows to mount at the linked worktree's gitdir, and record its digest in the receipt")
+	gitHistoryDir := fs.String("git-history", "", "with --open-bracket: build a new read-only git directory outside the home from the admitted source and the tags under refs/tags/corpus/flipcorpus/ (no other ref), for the container's head rows to mount at the linked worktree's gitdir, and record its digest in the receipt")
 	historyPack := fs.String("history-pack", "", "container-netns --fail-first: read-only admitted-source Git object pack for isolated baseline checkouts")
 	kubeObservation := fs.String("kubernetes-observation", "", "host close only: sha256 digest of observed Kubernetes execution")
 	closeBracket := fs.Bool("close-bracket", false, "host close step of a container run: re-check admission and the tree digest, then append Admission-Bracket to --witness")
@@ -3258,7 +3355,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openBracket && *failFirstMode && *moduleCacheDir == "":
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
 			return verifyrunExitUsageError
-		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord):
+		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord) &&
+			!contractOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}):
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
@@ -3330,6 +3428,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	var container containerAdmit
 	var runCred *runReadCredential
 	sourceReceipt := false
+	contractRun := false
 	if *sandbox == sandboxContainerNetns && !*checkMode {
 		// Inside a --network none container admission is never run: the host's
 		// receipt is read instead, and the host closes the bracket afterwards.
@@ -3366,12 +3465,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		sourceReceipt = container.cell.Acceptance != nil && container.cell.Acceptance.SourceRecord != ""
 		if sourceReceipt {
+			if *failFirstMode || container.moduleBase != "" {
+				contractRun = contractExecution(container.cell,
+					openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev},
+					*serviceLane, *baseLog, *historyPack, rowsSet || *ci || *dryRun)
+			}
 			var problem string
 			switch {
 			case *rootDir == "":
 				problem = "requires --root"
-			case *failFirstMode:
-				problem = "refuses --fail-first"
+			case (*failFirstMode || container.moduleBase != "") && !contractRun:
+				problem = "refuses --fail-first without the exact protected source comparison"
 			case *inContainer:
 				problem = "refuses --in-container"
 			case *transitionRecord != "":
@@ -3559,21 +3663,42 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	}
+	var comparison *hostBaseline
 	adoptKey := ""
-	if strings.HasPrefix(transitionDescriptor, adoptMarker) {
+	controlsMode := strings.HasPrefix(transitionDescriptor, controlsMarker)
+	var controls *controlExecution
+	if controlsMode || strings.HasPrefix(transitionDescriptor, adoptMarker) {
 		if !netnsContainer || !*failFirstMode || rowsSet || *baseLog == "" || *dryRun || *ci || container.moduleBase != adoptParent || *historyPack == "" {
 			_, _ = fmt.Fprintln(stderr, "adoption requires the full admitted fail-first container run, history, base cache and logs")
 			return verifyrunExitCouldNot
 		}
 		var err error
-		adoptKey, err = adoptExecution(transitionDescriptor, attestation, *imageDigest, *baseRev, *deliveringRev)
+		if controlsMode {
+			a, e := parseControls(transitionDescriptor)
+			att, ok := parseContainerAttestation(attestation)
+			if e != nil || !ok || !a.admits(att) || a.image != *imageDigest || *baseRev != adoptParent || *deliveringRev != adoptDelivery {
+				err = fmt.Errorf("invalid controls coordinates")
+			}
+		} else {
+			adoptKey, err = adoptExecution(transitionDescriptor, attestation, *imageDigest, *baseRev, *deliveringRev)
+		}
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return verifyrunExitCouldNot
 		}
-	} else if *failFirstMode && transitionDescriptor != "" {
-		_, _ = fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
-		return verifyrunExitCouldNot
+	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
+		// netnsContainer and --in-container are refused before this point,
+		// and hostBaselineSource also refuses a missing receipt; each term is
+		// kept so this gate states the whole admission scope on its own.
+		if !transitionRun || netnsContainer || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first requires a complete approved transition on the admitted host with --root and --base-log")
+			return verifyrunExitCouldNot
+		}
+		comparison = &hostBaseline{
+			root: root, path: path, named: named,
+			record: *transitionRecord, descriptor: transitionDescriptor, plan: protectedExecution,
+			line: attestation, staging: npmStaging, check: admissionCheck,
+		}
 	}
 	// numbered runs index for index with rows: whether each row carried its own
 	// `#` cell, which --rows requires of every row in the run set.
@@ -3599,6 +3724,16 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	if len(rows) == 0 {
 		fmt.Fprintf(stderr, "statusgen verifyrun: %s has a `## Verify` section with no runnable rows\n", path)
 		return verifyrunExitCouldNot
+	}
+	if comparison != nil {
+		if err := hostBaselinePlan(protectedExecution, *deliveringRev, *baseRev, rows, numbered); err != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
+		if err := hostBaselineSource(root, path, admissionCheck); err != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
 	}
 	// An admitted run hands a row the values its own Env cell declares, and
 	// a witness is read back by row ID: a declaring row must be the only row
@@ -3633,6 +3768,14 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 	}
 
+	// --input-root is read only by an admitted run (statusgen/50). Any other
+	// run says so once rather than ignore it silently: it checks no path
+	// input against the root.
+	if attestation == "" && *inputRoot != "" {
+		if _, werr := fmt.Fprintln(stderr, "statusgen verifyrun: --input-root is read only by an admitted run; this run is not admitted, so no declared path input is checked against it (statusgen/50)"); werr != nil {
+			return verifyrunExitCouldNot
+		}
+	}
 	plan := resolveShellPlan()
 	// Rows run in their own process groups, so statusgen forwards a stop
 	// signal to them itself (verifyinterrupt.go) from here until it returns.
@@ -3671,6 +3814,19 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 		} else if kv != "" {
 			plan.env = append(plan.env, kv)
+		}
+		// The input root is checked once for the run (statusgen/50). A
+		// refused one is named here, without its path, and every row that
+		// declares a path input is could-not-run; a row is never told the
+		// root, only the values admitted below it.
+		if *inputRoot != "" {
+			ir := admittedInputRoot(*inputRoot)
+			if ir.refusal != "" {
+				if _, werr := fmt.Fprintf(stderr, "statusgen verifyrun: no declared path input is passed to the rows: %s\n", ir.refusal); werr != nil {
+					return verifyrunExitCouldNot
+				}
+			}
+			plan.inputRoot = &ir
 		}
 		plan.rowScratch = scratch
 		// Every admitted row's fresh HOME holds the roster copy (#7103):
@@ -3732,6 +3888,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			bindingVersion, bindingSource = binding.Version, binding.Source
 			crossRepo = crossRepo || bindingVersion == 2
 		}
+		if contractRun {
+			// Ignore Git metadata outside the admitted commit. Import into the
+			// same disposable history used by the ordinary offline pack lane.
+			temp, err := os.MkdirTemp("", "contract-history-")
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
+			defer func() { _ = os.RemoveAll(temp) }()
+			*historyPack = filepath.Join(temp, "history.pack")
+			if err := exportContainerHistory(root, *historyPack, bindingSource); err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected history:", err)
+				return verifyrunExitCouldNot
+			}
+		}
 		if *historyPack != "" {
 			var err error
 			var cleanup func()
@@ -3785,8 +3956,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		var risk map[string]string
 		if bf, ok, perr := parseBriefFile(path); perr == nil && ok {
 			risk = bf.Risk
+		} else if comparison != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first: cannot determine brief risk", perr)
+			return verifyrunExitCouldNot
 		}
 		riskyIDs = failFirstRiskyIDs(risk, rows)
+		if comparison != nil && len(riskyIDs) == 0 {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first: no risk-bearing rows")
+			return verifyrunExitCouldNot
+		}
 		if len(riskyIDs) == 0 {
 			// Under --rows the tagging read only the selected rows: an unselected
 			// risk-bearing row is out of this run, not absent from the table.
@@ -3806,10 +3984,29 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 			defer retained.close()
 		}
+		if controlsMode {
+			riskyIDs = map[string]bool{"10": true}
+		}
 		ff, ferr = runFailFirstBase(plan, *sandbox, baseRoot, base, rows, riskyIDs, *timeout, *ci, retained)
 		if ferr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", ferr)
 			return verifyrunExitCouldNot
+		}
+		if comparison != nil {
+			comparison.logs = retained
+		}
+		if controlsMode {
+			controls, ferr = executeControls(baseRoot, transitionDescriptor, attestation, container.moduleCache, verify, plan, *timeout, ff, retained)
+			if ferr != nil {
+				_, _ = fmt.Fprintln(stderr, ferr)
+				return verifyrunExitCouldNot
+			}
+			plan.captureOutput = controls.capture
+			for id := range ff {
+				if id != "10" {
+					ff[id] = failFirst{Base: ffShort(adoptParent), State: baseUnproven, Exit: -1}
+				}
+			}
 		}
 		if adoptKey != "" {
 			if err := adoptBaseEvidence(ff, retained, baseRoot, bindingSource); err != nil {
@@ -3822,6 +4019,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 				f.Delivering = ffShort(delivering)
 				ff[id] = f
 			}
+		}
+	}
+	if comparison != nil {
+		if err := comparison.recheck(ff, riskyIDs); err != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
 		}
 	}
 	executionTree := container.cell.RunnerTree
@@ -3855,6 +4058,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// The rule-51 lane stamps the head run only, never a fail-first base run.
 	plan.rule51 = *rule51Mode
 	ws := runWitnessesSandboxed(plan, *sandbox, root, rows, runner, runnerSource, executionTree, nowFunc().Format("2006-01-02"), *timeout, *ci)
+	if comparison != nil {
+		if err := comparison.recheck(ff, riskyIDs); err != nil {
+			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
+			return verifyrunExitCouldNot
+		}
+	}
 	if ff != nil {
 		for i := range ws {
 			f := ff[ws[i].ID]
@@ -3889,7 +4098,22 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 		}
 	}
+	var proofLine string
+	if controls != nil {
+		var err error
+		proofLine, err = controls.finish(ws)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return verifyrunExitCouldNot
+		}
+		for i := range ws {
+			ws[i].Base = controlsCell(i+1, controls.proof.Binding, controls.att.source)
+		}
+	}
 	table := witnessTable(ws)
+	if proofLine != "" {
+		table += "\n" + proofLine
+	}
 	if transitionDescriptor != "" {
 		table = transitionDescriptor + "\n\n" + table
 		if protectedExecution.Changes != "" {
@@ -4008,7 +4232,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int {
 	// The audit does not run the lint, so it refuses an unterminated `<!--`
 	// itself (#1939) rather than report rows the rendered page may hide.
-	findings, refusal := closureWitnesses(verify, evidence, path)
+	// A protected table is audited on its latest run whatever its verdict
+	// (#9248): this reports rows, it credits nothing.
+	findings, refusal := selectLatestRun.closureWitnesses(verify, evidence, path)
 	if refusal != "" {
 		fmt.Fprintf(stdout, "%s: refused — %s\n", path, refusal)
 		return verifyrunExitCouldNot
@@ -4028,7 +4254,22 @@ func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int
 	}
 	fmt.Fprintf(stdout, "%s: %d pass, %d fail, %d could-not-run/missing (of %d Verify rows); %d author-added with no acceptance credit\n",
 		path, counts[statePass], counts[stateFail], counts[stateCouldNotRun], len(findings), counts[stateAuthorAdded])
-	return checkExitCode(findings)
+	code := checkExitCode(findings)
+	// A protected run whose recorded verdict is not PASS never audits clean,
+	// even when every row it carries passed (#3342): the record itself says
+	// the run did not pass. Exit 1 keeps its documented meaning, a recorded
+	// FAILURE: a FAIL verdict exits 1, and any other word (BLOCKED, PARTIAL)
+	// is could-not-run, exit 2 (docs/brief-rules.md, rule 36).
+	if code == verifyrunExitPass && hasProtectedTableMarker(evidence) && protectedSelectsRun(evidence) {
+		if word, _, err := latestEvidenceVerdict(evidence); err == nil && word != "" && word != "PASS" {
+			_, _ = fmt.Fprintf(stdout, "%s: the latest run records VERIFY: %s although every row passed; it is not a passing run\n", path, word)
+			if word == "FAIL" {
+				return verifyrunExitFail
+			}
+			return verifyrunExitCouldNot
+		}
+	}
+	return code
 }
 
 // witnessTargetRepo names the repo a witness row for briefPath is written INTO: the
@@ -4156,7 +4397,7 @@ func readAcceptanceRecord(path string) (raw []byte, descriptor string, transitio
 	}
 	descriptor = strings.TrimSpace(string(raw))
 	transition, why = acceptanceRecordKind(descriptor)
-	if strings.HasPrefix(descriptor, adoptMarker) && string(raw) != descriptor && string(raw) != descriptor+"\n" {
+	if (strings.HasPrefix(descriptor, adoptMarker) || strings.HasPrefix(descriptor, controlsMarker)) && string(raw) != descriptor && string(raw) != descriptor+"\n" {
 		why = "noncanonical adoption record"
 	}
 	return
