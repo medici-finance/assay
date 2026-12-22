@@ -107,7 +107,8 @@ of these hold:
 - its latest outcome record is a complete `verify-wake-v1` receipt (complete as defined at the
   top of this page) whose predicate is `explicit-recheck-with-reason` and whose
   `recheck_reason` is not empty;
-- the receipt's `verifier` is the verifier App bound in the roster;
+- the receipt's `verifier` field names the verifier App bound in the roster, and its `repo` is
+  the scanned root's own repository;
 - the brief is not in repair and its Verify table does not need an online lane.
 
 The plan lists it as `DISPATCH-FOR-EVIDENCE` with the reason
@@ -115,9 +116,14 @@ The plan lists it as `DISPATCH-FOR-EVIDENCE` with the reason
 records Evidence rows and the outcome record only. It never gains flip authority: the verified
 flip, `--check-verified` and the closure audits treat the brief exactly as before.
 
+The receipt keeps dispatching the brief on every pass while it is the latest record. The run's own
+outcome record supersedes it. Under `plan --base-queue` the canonical queue can still hold the
+item, as it can any other dispatch.
+
 Nothing else moves a flagged brief. No receipt, an incomplete receipt, a recheck receipt
-superseded by a newer record, a receipt from any other writer, an unbound verifier role, or a
-wake on another predicate (changed inputs, a closed blocker) leaves it `awaiting-human`.
+superseded by a newer record, a receipt that names any other verifier or repository, an unbound
+verifier role, an unknown root repository, or a wake on another predicate (changed inputs, a
+closed blocker) leaves it `awaiting-human`.
 
 ## Pending Evidence PRs
 

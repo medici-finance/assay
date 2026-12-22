@@ -59,8 +59,9 @@ const (
 	// ROUTE-HUMAN bucket. A human-gated brief whose Evidence is already gathered stays in
 	// awaiting-human: re-gathering it every pass is the treadmill item 3 closes. The one
 	// exception is the receipt-only recheck lane (#5112): when the brief's latest outcome record
-	// is a complete explicit-recheck receipt written by the bound verifier App, the gathered
-	// brief is dispatched here once more, still Evidence-only and never flip-eligible.
+	// is a complete explicit-recheck receipt whose verifier names the bound verifier App, the
+	// gathered brief is dispatched here again until a newer record supersedes the receipt,
+	// still Evidence-only and never flip-eligible.
 	dispDispatchForEvidence
 	// dispStuckFlip: the sidecar's latest row for this brief is `outcome: verified` and its
 	// Evidence is FILLED, yet the board row still awaits (the implemented→verified flip — a
@@ -126,9 +127,9 @@ func (d disposition) String() string {
 // recheckEvidenceOnly is the receipt-only recheck lane for a human/risk-flagged brief whose
 // Evidence is already gathered (#5112). It admits the brief to an Evidence-only dispatch when,
 // and only when, scanAwaiting carried a recheck_receipt marker: the latest outcome record is a
-// complete explicit-recheck-with-reason receipt written by the bound verifier App. No receipt,
-// an incomplete one, one superseded by a newer record, or one from any other writer leaves the
-// marker unset and the brief awaiting-human. The run stays Evidence-only: the flip authority
+// complete explicit-recheck-with-reason receipt for this repository whose verifier names the
+// bound verifier App. No receipt, an incomplete one, one superseded by a newer record, or one
+// naming any other verifier or repository leaves the marker unset and the brief awaiting-human. The run stays Evidence-only: the flip authority
 // is never granted on this lane.
 func recheckEvidenceOnly(it loopengine.Item) (string, bool) {
 	reason := strings.TrimSpace(payloadValue(it, recheckReceiptKey))
@@ -213,7 +214,7 @@ func (d disposition) whyItWaits() string {
 //     may never flip it, so the gate/risk answers decide here regardless of the computed tier.
 //     Inside the arm, DISPATCH-FOR-EVIDENCE takes an item whose Evidence is empty, or (#5112)
 //     one whose Evidence is gathered and whose latest record is a complete explicit-recheck
-//     receipt from the bound verifier App. Every other flagged item is awaiting-human. The wake
+//     receipt naming the bound verifier App. Every other flagged item is awaiting-human. The wake
 //     state below never decides a flagged item.
 //  3. stuck-flip — the sidecar already records a verified outcome and the Evidence is filled;
 //     only the flip is missing, and a re-run cannot land it.

@@ -262,9 +262,14 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 			deriveWakePayload(payload, rec, br.verifyRows, reader, issues, defaultRepo, now)
 			// #5112: the recheck lane for a human/risk-flagged brief is the receipt alone.
 			// The marker is set only for the latest record that is a complete
-			// explicit-recheck receipt written by the bound verifier App, so the
-			// classifier never reads wake_state to decide a flagged brief.
-			if reason, ok := trustedRecheckReason(rec); ok {
+			// explicit-recheck receipt for this root's repository whose verifier names the
+			// bound verifier App, so the classifier never reads wake_state to decide a
+			// flagged brief.
+			rootRepo := r.Repo
+			if rootRepo == "" {
+				rootRepo = homeRepo
+			}
+			if reason, ok := trustedRecheckReason(rec, rootRepo); ok {
 				payload[recheckReceiptKey] = reason
 			}
 		}
@@ -601,10 +606,12 @@ func deriveWakePayload(payload map[string]string, rec deskkit.WakeReceipt, verif
 const recheckReceiptKey = "recheck_receipt"
 
 // trustedRecheckReason returns the recheck reason when rec is a complete verify-wake-v1
-// receipt on the explicit-recheck predicate whose writer is the bound verifier App.
-// An incomplete receipt, another predicate, an unbound verifier role or any other writer
-// returns false, and the flagged brief stays awaiting-human.
-func trustedRecheckReason(rec deskkit.WakeReceipt) (string, bool) {
+// receipt on the explicit-recheck predicate whose verifier field names the bound verifier App
+// and whose repo is rootRepo, the scanned root's own repository. An incomplete receipt, another
+// predicate, an unbound verifier role, any other verifier, another repository or an unknown
+// rootRepo returns false, and the flagged brief stays awaiting-human. The check reads what the
+// record declares; who wrote it is established by how it reached the default branch.
+func trustedRecheckReason(rec deskkit.WakeReceipt, rootRepo string) (string, bool) {
 	if !rec.Complete() || rec.WakePredicate != deskkit.WakeExplicitRecheck {
 		return "", false
 	}
@@ -614,6 +621,9 @@ func trustedRecheckReason(rec deskkit.WakeReceipt) (string, bool) {
 	}
 	verifier, bound := deskkit.RoleAppLogin("verifier")
 	if !bound || !deskkit.SameActor(rec.Verifier, verifier) {
+		return "", false
+	}
+	if rootRepo == "" || !strings.EqualFold(rec.Repo, rootRepo) {
 		return "", false
 	}
 	return reason, true

@@ -6,8 +6,8 @@ package main
 // awaiting-human from the human arm of classifyItem before the wake state was read, so a complete
 // explicit-recheck receipt could never move it. The brief had no lane back into an
 // Evidence-only run. The ruling allows exactly one trigger: the latest outcome record is a
-// COMPLETE explicit-recheck-with-reason receipt written by the bound verifier App. The run it
-// admits is Evidence-only and never flip-eligible. Everything else stays awaiting-human.
+// COMPLETE explicit-recheck-with-reason receipt for this repository whose verifier names the
+// bound verifier App. The run it admits is Evidence-only and never flip-eligible. Everything else stays awaiting-human.
 
 import (
 	"strings"
@@ -43,7 +43,7 @@ func holdReceipt(id, ts string) deskkit.WakeReceipt {
 }
 
 func recheckLoop(root string) *VerifyLoop {
-	return &VerifyLoop{Root: root, Issues: openIssues, Now: fixedClock("2026-09-20T12:00:00Z"),
+	return &VerifyLoop{Root: root, RootRepo: "medici-finance/assay", Issues: openIssues, Now: fixedClock("2026-09-20T12:00:00Z"),
 		WakeReader: fakeWake{revs: map[string]string{"file:pkg/x.go": "rev1"}}}
 }
 
@@ -117,6 +117,20 @@ func TestRecheckWithoutTrustHolds(t *testing.T) {
 	noSchema.Schema = ""
 	noID := recheckRcpt("", trusted, "fixture rebuilt", "2026-09-20T00:00:00Z")
 	inputsChanged := holdReceipt("r-01", "2026-09-20T00:00:00Z")
+	// A complete, trusted receipt on another predicate that also carries a recheck_reason:
+	// only the predicate check holds it. An empty reason would hold it for another cause.
+	strayReason := func(predicate string) []deskkit.WakeReceipt {
+		rec := recheckRcpt("r-01", trusted, "stray reason", "2026-09-20T00:00:00Z")
+		rec.WakePredicate, rec.Deadline = predicate, "2026-09-19T00:00:00Z"
+		if !rec.Complete() {
+			t.Fatalf("fixture: the %s receipt must be complete", predicate)
+		}
+		return []deskkit.WakeReceipt{rec}
+	}
+	verified := recheckRcpt("r-01", trusted, "fixture rebuilt", "2026-09-20T00:00:00Z")
+	verified.Outcome = "verified"
+	otherRepo := recheckRcpt("r-01", trusted, "fixture rebuilt", "2026-09-20T00:00:00Z")
+	otherRepo.Repo = "medici-finance/other"
 	cases := []struct {
 		name     string
 		roster   bool
@@ -134,6 +148,11 @@ func TestRecheckWithoutTrustHolds(t *testing.T) {
 		{"untrusted human writer", true, []deskkit.WakeReceipt{recheckRcpt("r-01", "ada", "fixture rebuilt", "2026-09-20T00:00:00Z")}, nil},
 		{"unbound verifier role", false, []deskkit.WakeReceipt{recheckRcpt("r-01", trusted, "fixture rebuilt", "2026-09-20T00:00:00Z")}, nil},
 		{"other predicate fires", true, []deskkit.WakeReceipt{inputsChanged}, map[string]string{"file:pkg/x.go": "rev2"}},
+		{"inputs predicate, stray reason", true, strayReason(deskkit.WakeRelevantInputChanged), map[string]string{"file:pkg/x.go": "rev2"}},
+		{"action predicate, stray reason", true, strayReason(deskkit.WakeReferencedActionDone), nil},
+		{"deadline predicate, stray reason", true, strayReason(deskkit.WakeDeadlineReached), nil},
+		{"verified outcome", true, []deskkit.WakeReceipt{verified}, nil},
+		{"another repository's receipt", true, []deskkit.WakeReceipt{otherRepo}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -157,6 +176,17 @@ func TestRecheckWithoutTrustHolds(t *testing.T) {
 				t.Fatalf("classified %v (reason %q); want awaiting-human", disp[recheckBrief], reason[recheckBrief])
 			}
 		})
+	}
+	// An unknown root repository cannot bind the receipt, even to one that names no repository.
+	plantAllowedRoster(t, "medici-finance/assay")
+	noRepo := recheckRcpt("r-01", trusted, "fixture rebuilt", "2026-09-20T00:00:00Z")
+	noRepo.Repo = ""
+	root := planFixtureRoot(t, map[string]string{"01": filledRiskBrief()})
+	writeReceipts(t, root, noRepo)
+	v := recheckLoop(root)
+	v.RootRepo = ""
+	if disp, _, _ := dispositionsOf(t, v); disp[recheckBrief] != dispAwaitingHuman {
+		t.Errorf("unknown root repository: classified %v; want awaiting-human", disp[recheckBrief])
 	}
 }
 
