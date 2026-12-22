@@ -555,6 +555,149 @@ func TestNpmInstalledTree(t *testing.T) {
 }
 
 // regression: #9193
+// The npm project root is fixed to the package: both npm calls name the
+// package directory, absolute, as --prefix.
+func TestNpmRootFixed(t *testing.T) {
+	root, _, _ := npmStagingFixture(t)
+	_, home, err := verifierHome(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, npmFixturePkg)
+	var calls []string
+	prev := npmStageCommand
+	npmStageCommand = func(dir string, env []string, args ...string) error {
+		calls = append(calls, args[0])
+		if got := npmArg(args, "--prefix"); got != want || !filepath.IsAbs(got) {
+			t.Errorf("npm %s: project root is %q, want the package directory %q", args[0], got, want)
+		}
+		return prev(dir, env, args...)
+	}
+	if _, err := StageVerifierNpm(root, "brief.md", npmFixturePkg, npmFixtureCache(t), true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(calls, " ") != "ci run" {
+		t.Fatalf("npm calls = %q, want ci then run", calls)
+	}
+}
+
+// regression: #9193
+// A package.json in a directory above the package, up to the home, that sets
+// workspaces refuses, as does one whose keys cannot be read as npm reads them.
+// A refused package runs no npm and leaves no record; a parent package.json
+// without workspaces, or one beside the package's parents, stages as before.
+func TestNpmParentWorkspaces(t *testing.T) {
+	const pkg = "apps/web"
+	lock := npmLock(`{"version":"1.0.0","resolved":"https://registry.npmjs.org/dep/-/dep-1.0.0.tgz","integrity":"` + npmGoodIntegrity + `"}`)
+	cases := map[string]struct{ file, body, want string }{
+		"home":       {"package.json", `{"name":"top","workspaces":["apps/*"]}`, "package.json sets workspaces"},
+		"between":    {"apps/package.json", `{"workspaces":{"packages":["web"]}}`, "apps/package.json sets workspaces"},
+		"other glob": {"package.json", `{"workspaces":["libs/*"]}`, "package.json sets workspaces"},
+		"repeated":   {"package.json", `{"workspaces":["apps/*"],"workspaces":null}`, "repeats the key"},
+		"case":       {"package.json", `{"Workspaces":["apps/*"]}`, "not \"workspaces\" exactly"},
+		"not json":   {"package.json", `{"workspaces":["apps/*"]`, "not valid JSON"},
+		"not object": {"package.json", `[]`, "not a JSON object"},
+		"none":       {"package.json", `{"name":"top","private":true}`, ""},
+		"sibling":    {"libs/package.json", `{"workspaces":["x"]}`, ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, _, _ := npmStagingFixtureFiles(t, lock, map[string]string{
+				pkg + "/package.json": `{"name":"web"}`, pkg + "/package-lock.json": lock, c.file: c.body})
+			ran := false
+			prev := npmStageCommand
+			npmStageCommand = func(dir string, env []string, args ...string) error { ran = true; return prev(dir, env, args...) }
+			staged, err := StageVerifierNpm(root, "brief.md", pkg, npmFixtureCache(t), false)
+			if c.want == "" {
+				if err != nil || staged.NpmStaging == nil {
+					t.Fatalf("package refused: %v", err)
+				}
+				return
+			}
+			if err == nil || ExitCodeOf(err) != ExitRefused || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want exit %d refusal %q, got exit %d: %v", ExitRefused, c.want, ExitCodeOf(err), err)
+			}
+			if ran {
+				t.Fatalf("npm ran below a refused package.json")
+			}
+			if r, _ := verifierLoad(root); r.NpmStaging != nil {
+				t.Fatalf("a refused staging left a record")
+			}
+		})
+	}
+}
+
+// regression: #9193
+// The check for a late npm-shrinkwrap.json passes only on "no such file": any
+// other error (here the package directory became a file) stops before npm ci.
+func TestNpmShrinkwrapUnread(t *testing.T) {
+	root, _, _ := npmStagingFixture(t)
+	_, home, err := verifierHome(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, npmFixturePkg)
+	npmStageNpmVersion = func(string, []string) (string, error) {
+		if err := os.Rename(dir, dir+".moved"); err != nil {
+			return "", err
+		}
+		return "10.9.0", os.WriteFile(dir, nil, 0o644)
+	}
+	ran := false
+	npmStageCommand = func(string, []string, ...string) error { ran = true; return nil }
+	_, err = StageVerifierNpm(root, "brief.md", npmFixturePkg, npmFixtureCache(t), false)
+	if err == nil || ExitCodeOf(err) != ExitUnverifiable || !strings.Contains(err.Error(), "npm-shrinkwrap.json") {
+		t.Fatalf("want exit %d naming npm-shrinkwrap.json, got exit %d: %v", ExitUnverifiable, ExitCodeOf(err), err)
+	}
+	if ran {
+		t.Fatalf("npm ci ran after an unreadable shrinkwrap check")
+	}
+}
+
+// regression: #9193
+// A package at the home's root (--package .) is checked for a tracked
+// npm-shrinkwrap.json like any other.
+func TestNpmShrinkwrapAtRoot(t *testing.T) {
+	tree := map[string]string{"package.json": "100644 a", "package-lock.json": "100644 b"}
+	if p := npmPackageProblem(".", tree, false); p != "" {
+		t.Fatalf("root package refused: %q", p)
+	}
+	tree["npm-shrinkwrap.json"] = "100644 c"
+	if p := npmPackageProblem(".", tree, false); !strings.Contains(p, "npm-shrinkwrap.json") {
+		t.Fatalf("root package's shrinkwrap passed: %q", p)
+	}
+}
+
+// regression: #9193
+// Names and values from npm's record of the installed tree are quoted in a
+// refusal, so a control character in one never reaches the terminal.
+func TestNpmInstalledQuoted(t *testing.T) {
+	const esc = `\u001b[2J`
+	entry := func(integrity string) string { return `{"resolved":"r","integrity":"` + integrity + `"}` }
+	doc := func(name, integrity string) string {
+		return `{"lockfileVersion":3,"packages":{"` + name + `":` + entry(integrity) + `}}`
+	}
+	for name, c := range map[string]struct{ hidden, lock string }{
+		"no such entry": {doc("node_modules/"+esc, "i"), doc("node_modules/dep", "i")},
+		"differs":       {doc("node_modules/"+esc, "a"+esc), doc("node_modules/"+esc, "b"+esc)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "node_modules"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "node_modules", ".package-lock.json"), []byte(c.hidden), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			p := npmInstalledProblem(dir, []byte(c.lock))
+			if !strings.Contains(p, "the attested lock does not bind") || strings.Contains(p, "\x1b") {
+				t.Fatalf("want a quoted refusal, got %q", p)
+			}
+		})
+	}
+}
+
+// regression: #9193
 // The step runs only under Node 22 or later: an older or unreadable node on
 // the scrubbed PATH refuses before npm runs. The version probe sees the same
 // scrubbed environment npm does.
