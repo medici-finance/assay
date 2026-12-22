@@ -610,6 +610,28 @@ reads each commit's table and version, so its cost grows with history since deli
 It deliberately retains the complete walk rather than applying path-history
 simplification that could omit an acceptance edit.
 
+#### Versions before a brief-v2 migration
+
+A brief delivered as brief-v1 has no `version:`. Moving its header to brief-v2 adds
+`version: 1`, which is a schema change and not a change to the acceptance
+definition ([#9517](https://github.com/medici-finance/assay/issues/9517)). Both
+planners, the acceptance transition and the [re-baseline](#re-baselined-deliveries),
+read versions through one function, which counts a revision without `version:` as
+version 1 only when all of these hold:
+
+- it is the delivery or a later commit on the delivery's first-parent chain, before
+  the first revision that declares a `version:`;
+- that first declared version is exactly 1;
+- the Verify section is byte-identical at every first-parent revision from the
+  delivery through that one, after the walk's existing normalization.
+
+The delivery here is always the original one, also when a re-baseline precedes the
+chain, so an edit made before the migration is never hidden. A migration that also
+edits Verify, or that lands at another version, gives no version to the revisions
+before it, and a transition chain that starts at a revision without a version still
+refuses. This rule grants no approval: every later edit still needs its own, and
+every row still needs a fresh witness.
+
 The same protected planner produces one effective table, per-row last approved
 amendment revisions, and one net `Acceptance-Changes:` receipt. Each changed row
 appears once in table order, with changed columns joined by `+` in the order
@@ -694,8 +716,9 @@ The planner checks the Git graph before any forge read. The re-baselining commit
 must be on the observed first-parent chain after delivery and have one parent or
 two (a merge whose divergence table equals its first parent's). It must change the
 Verify section, and every first-parent revision from delivery through it must keep
-the delivered `version:`. A bumped edit is an acceptance transition and stays on
-that route. Without later chain lines, the current Verify section must equal the
+the delivered `version:`, read as under
+[Versions before a brief-v2 migration](#versions-before-a-brief-v2-migration). A
+bumped edit is an acceptance transition and stays on that route. Without later chain lines, the current Verify section must equal the
 table at the re-baselining commit. With them, the chain starts at that commit: each
 link's `delivery=` and link 1's `predecessor=` name it. That is the mixed history
 "re-baseline, then one approval per bump" in the scope ruling. The plan's original

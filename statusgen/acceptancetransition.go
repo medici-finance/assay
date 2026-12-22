@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -114,7 +115,7 @@ func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
 	})
 }
 
-func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error)) (string, map[string]string, string) {
+func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error), versionAt func(string) (int, error)) (string, map[string]string, string) {
 	// A relative spelling becomes exactly its absolute twin, working directory
 	// plus the raw spelling uncleaned, so EvalSymlinks resolves it like the OS open.
 	if !filepath.IsAbs(path) {
@@ -129,22 +130,18 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 		return "", nil, why
 	}
 	if len(links) == 0 {
-		return acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered, audit, read, nil)
+		return acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered, audit, read, versionAt, nil)
 	}
 	fail := func(k int, s string) (string, map[string]string, string) {
 		return "", nil, fmt.Sprintf("acceptance transition: link %d: %s", k, s)
 	}
-	dir, file := filepath.Dir(path), filepath.Base(path)
+	dir := filepath.Dir(path)
 	version := func(rev string) (int, error) {
-		raw, e := transitionBriefBytes(dir, file, rev)
-		if e != nil {
-			return 0, e
+		v, e := versionAt(rev)
+		if e == nil && v < 1 {
+			e = errVersionDefinition
 		}
-		bf, ok, e := parseBriefFileBytes(path, raw)
-		if e != nil || !ok || bf.Version < 1 {
-			return 0, fmt.Errorf("transition requires a versioned brief-v2 definition")
-		}
-		return bf.Version, nil
+		return v, e
 	}
 	// Account for every Verify OR version change, including a reverted edit.
 	// The one exception (#6599, human ruling there): a span that leaves the
@@ -249,7 +246,7 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 			if i != len(links)-1 {
 				stepAudit = noRunAudit
 			}
-			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, stepAudit, read, &link)
+			next, revs, why := acceptanceStep(path, amended, full, strings.Join(stepRun, "\n"), delivery, base, original, effective, prior, stepAudit, read, versionAt, &link)
 			if why != "" {
 				return "", nil, why
 			}
@@ -267,7 +264,7 @@ func acceptanceTransition(path, verify, full, run, delivery, base, original, bas
 
 // acceptanceStep is the shared per-link policy for both record forms. A nil
 // chain retains legacy verdicts; chain preflight has no authority-read effects.
-func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error), chain *transitionLink) (string, map[string]string, string) {
+func acceptanceStep(path, verify, full, run, delivery, base, original, baseline, delivered string, audit runSelection, read func(string) (string, error), versionAt func(string) (int, error), chain *transitionLink) (string, map[string]string, string) {
 	fail := func(s string) (string, map[string]string, string) {
 		prefix := "acceptance transition: "
 		if chain != nil {
@@ -483,15 +480,14 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	// Bind the existing brief-v2 acceptance version, not an invented counter.
 	versions := map[string]int{}
 	for _, rev := range []string{pp[0], amendment} {
-		raw, err := transitionBriefBytes(dir, file, rev)
-		if err != nil {
+		v, err := versionAt(rev)
+		if err != nil && !errors.Is(err, errVersionDefinition) {
 			return fail("cannot read acceptance version")
 		}
-		bf, ok, err := parseBriefFileBytes(path, raw)
-		if err != nil || !ok || bf.Version < 1 {
-			return fail("transition requires a versioned brief-v2 definition")
+		if err != nil || v < 1 {
+			return fail(errVersionDefinition.Error())
 		}
-		versions[rev] = bf.Version
+		versions[rev] = v
 	}
 	if versions[amendment] != versions[pp[0]]+1 {
 		return fail("amendment must increment the acceptance version exactly once")
