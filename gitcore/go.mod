@@ -2,7 +2,7 @@ module github.com/medici-finance/assay/gitcore
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376

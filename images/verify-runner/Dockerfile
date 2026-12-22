@@ -23,7 +23,7 @@
 #
 # One reference for both stages: git is built against the libraries of the very
 # image it ships in, so the two stages cannot be bumped apart.
-ARG RUNNER_BASE=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
+ARG RUNNER_BASE=golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e
 
 # ---- git, built from the fleet's pinned upstream release -----------------
 # Its own stage, so the -dev packages never reach the final image. The tarball

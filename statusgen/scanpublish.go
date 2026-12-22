@@ -294,9 +294,10 @@ func publicFormRefusal(h issueflow.IntakeHandoff) string {
 
 // scanRootPublic reports whether the root's judgments must be treated as published to a public
 // repository. It is true unless ALL of these hold: a target was supplied, the root's origin PUSH
-// destination names that same repository, and the roster marks it private. Everything else (no
-// target, an origin that cannot be read or does not parse as one repository, an origin that names a
-// different repository, an unlisted or unmarked repository) answers public.
+// destination is that same repository on the configured forge's own host, and the roster marks it
+// private. Everything else (no target, an origin that cannot be read or does not parse as one
+// repository, an origin that names a different repository or host, an unlisted or unmarked
+// repository) answers public.
 //
 // The target is a declared name and the bytes are pushed to the origin, so the declaration alone is
 // not trusted: the push destination is read the way deskpr reads it (`git remote get-url --push
@@ -315,7 +316,7 @@ func scanRootPublic(root, target string) bool {
 	if len(dests) != 1 {
 		return true
 	}
-	if dest := originOwnerRepo(dests[0]); dest == "" || !strings.EqualFold(dest, target) {
+	if dest := forgeOriginRepo(dests[0]); dest == "" || !strings.EqualFold(dest, target) {
 		return true
 	}
 	return onBehalfOfPublicForm(target)

@@ -282,6 +282,7 @@ var envKeyOtherReads = map[string]envOtherRead{
 	"Source(key)@cobra.go:flagOnly":            {why: "whether a setting came from its flag; the key is a flag name"},
 	"Source(key)@cobra.go:needValue":           {why: "whether a setting came from its flag; the key is a flag name"},
 	"Source(hostOnly)@up.go:cmdUp":             {why: "whether one of up's own flags was given to a desk line; the keys are flag names"},
+	"IsSet(name)@comms_init.go:cmdCommsInit":   {why: "whether another init option was given with --repin-reader; the keys are flag names"},
 	`Source("roles")@new.go:scaffoldCell`:      {why: "whether --roles was given; a flag name"},
 	`IsSet("harness")@smoke.go:cmdSmoke`:       {why: "whether --harness was given; a flag name"},
 	`IsSet("max-age")@scratch.go:cmdScratch`:   {why: "whether --max-age was given; a flag name"},
