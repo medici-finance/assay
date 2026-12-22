@@ -449,9 +449,10 @@ statusgen verifyrun --root <home> --brief <path> --sandbox=container-netns \
 
 The open step authenticates the delivery and its first parent and records both in
 the receipt. The container reads no host Git and no forge, so it takes them from
-the receipt only. It requires both flags as given above and refuses any other
-base or delivery, a receipt without the recorded pair, `--rows`, `--dry-run`,
-supplemental rows, a source-acceptance receipt and a cross-repository receipt.
+the receipt only. The container run needs `--history-pack`, `--base-log`, `--base`
+and `--delivering-commit`. It refuses any other base or delivery, a receipt
+without the recorded pair, `--rows`, `--dry-run`, supplemental rows, a
+source-acceptance receipt and a cross-repository receipt.
 The approved table runs at the first parent and then at head. Close the bracket
 with the same record and `--acceptance-forge`: close re-reads the approval and
 refuses, appending nothing, unless every risk-bearing row records the first
