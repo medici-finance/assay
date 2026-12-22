@@ -2710,7 +2710,9 @@ one witness row per Verify row to the brief's ` + "`## Evidence`" + ` section:
   | 1 | ` + "`go test ./...`" + ` | pass exit=0 | sha256:6f1a0b3c9d22 | 2026-08-13 | human:alex @ b988d175ab12 |
 
 Flags:
-  --brief <path>    brief file whose Verify table to run (or pass the path positionally).
+  --brief <path>    brief file whose Verify table to run (or pass the path positionally,
+                    after every flag: anything left after the brief is a usage
+                    error and no row runs).
                     With --root, a relative path resolves against --root, never
                     the working directory; the bracket's steps resolve a
                     cross-repository tracking brief the same way. A
@@ -3154,6 +3156,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return 0
 		}
 		fmt.Fprint(stderr, verifyrunUsage)
+		return verifyrunExitUsageError
+	}
+	// The flag package stops at the first positional argument, so whatever
+	// follows the brief path was never parsed. Running without it would drop a
+	// --dry-run or --rows the caller typed (#9602).
+	leftover := fs.Args()
+	if *briefPath == "" && len(leftover) > 0 {
+		leftover = leftover[1:]
+	}
+	if len(leftover) > 0 {
+		hint := ""
+		if slices.ContainsFunc(leftover, func(a string) bool { return strings.HasPrefix(a, "-") }) {
+			hint = "; flags go before the brief path"
+		}
+		_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: unexpected argument(s) after the brief: %q%s. No row ran\n", leftover, hint)
 		return verifyrunExitUsageError
 	}
 	if *sourceAcceptance && (!*openBracket || *transitionRecord == "") {
