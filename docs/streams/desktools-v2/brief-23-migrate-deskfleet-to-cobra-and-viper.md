@@ -547,5 +547,82 @@ Verdict accounting: one attempt (rows 1–9, 2026-12-06T03:53:58Z to 03:57:21Z);
 
 **VERIFY: BLOCKED** — rows 4 and 9, human-action, medici-finance/assay#7869; rows 1–3 and 5–8 pass on the host, mutation harness 11/11 caught.
 
+### Independent verification — 2026-12-19 (run 10, source e7f2e0e08, container-netns bracket)
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskfleet -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskfleet -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskfleet -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-23.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | fail exit=1 sandbox=container-netns | sha256:c08b988eebaa | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test -count=1 ./cmd/deskfleet/...` | pass exit=0 sandbox=container-netns | sha256:a24361ee6d75 | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskfleet` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/23 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 sandbox=container-netns | sha256:c6f94fcb9d24 | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 sandbox=container-netns | sha256:dda8252d5699 | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/23 --delivery 3f15da841717fa597b7473eb8c0efbbd46e594c3 --base 90da708cb3a192d0fd32b7b85185c0c3fead5392 > "$o" 2>&1 && grep -F -e 'summary: 3 corroborated, 0 disproved, 4 unchecked,' "$o" && test "$(grep -c -F -e '  CORROBORATED  tools/desk/cmd/deskfleet:' -e '  CORROBORATED  tools/desk/README.md:' -e '  CORROBORATED  docs/streams/desktools-v2/cli-migration.json:' "$o")" -eq 3` | pass exit=0 sandbox=container-netns | sha256:17b6cb9e87bc | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:0269545390fc0d7beaaa94c657433fa5c91e3ed86257f6fc325c5021a4e85f69
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9305 run=345be535a90417d4aa555fea67779ff2e5428a7f279246daeaf188962012fa8b source=e7f2e0e08fecf47bac2adaa047e18c2f67c6b48b brief=docs/streams/desktools-v2/brief-23-migrate-deskfleet-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=345be535a90417d4aa555fea67779ff2e5428a7f279246daeaf188962012fa8b source=e7f2e0e08fecf47bac2adaa047e18c2f67c6b48b tree=sha256:0269545390fc0d7beaaa94c657433fa5c91e3ed86257f6fc325c5021a4e85f69 witness=sha256:570b6c7ef0219207944b8ed34578fa25892e086966f12d28349fe8706cc72f83 opened=2026-12-19T00:50:26Z closed=2026-12-19T00:58:18Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Runner: assay-verifier-app[bot], model claude-opus-5-5, admitted tier strong; independent non-implementer, fresh context. Observed source: merged main e7f2e0e08fecf47bac2adaa047e18c2f67c6b48b, the commit the dispatch packet named, detached home admitted by `deskdispatch --check-verifier` (medici-finance/assay#9305, run 345be535a904; exit 0, capability verifier-attestation=checked-clean, tool v1.0.104) before any row. `deskpathguard rederive` exit 0: 9 rows, 0 author-added, base e7f2e0e08fec. The Verify table at this source is identical to the one run 9 graded; since run 9 (source acf60c2b823d) this brief changed only in its Evidence. Since run 9 the deskfleet command, the muhar harness and this brief's mutation spec are unchanged. What did change: the desk module's go.mod and go.sum, three regression-floor test files, a new mutation spec for desktools-v2/48 in the clicontract testdata, and the cli-migration registry. The registry changes add or edit rows owned by desktools-v2/35, /56 and /57; no row owned by this brief changed. Rows 5, 7 and 8 ran against those changes.
+
+Delivery: the merge of medici-finance/assay#4500 (3f15da841717fa597b7473eb8c0efbbd46e594c3, 2026-10-26; first parent 90da708cb3a192d0fd32b7b85185c0c3fead5392), an ancestor of the observed source, at brief version 1. Two rows changed after delivery, as run 9 recorded: row 4 by medici-finance/assay#5864 (no version bump) and row 9 by medici-finance/assay#7477 (version 1 to 2 in one step). Rows 1–3 and 5–8 equal their delivered definitions.
+
+Runner class: every row ran inside one closed container-netns admission bracket. The bracket had three steps:
+- Host open: `statusgen verifyrun --open-bracket` (v1.0.104), with `--module-cache`, `--git-history` and `--roster-copy`, each on a new path outside the home.
+- Container: `statusgen verifyrun --sandbox=container-netns` in the pinned verify-runner image (sha256:41fdda8a038c, linux/arm64), started with `--pull never --network none --read-only`, every flag the open step printed (module cache, git history and roster copy mounted read-only, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, the host user), a tmpfs scratch mount with exec holding HOME and GOCACHE, the verifier Git environment, KUBECONFIG=/dev/null and no forge credential.
+- Host close: `statusgen verifyrun --close-bracket`.
+
+The home, like the module cache, git history and roster copy, was mounted read-only at its host path. The close step re-admitted the run with the same tree digest, and the home was clean after it. `statusgen verifyrun --bracket-digest` on the witness file: verdict=match, span-lines=tree-digest:1,container-image:1,attestation:1. The block above is the closed witness file's bytes, unchanged.
+
+Attempts. Two attempts, both under the same admission (run 345be535a904) at the same tree digest:
+- Attempt 1, discarded as superseded: rows 1–9, container step 2026-12-19T00:39:33Z to 00:43:23Z, in a bracket opened 00:33:06Z and closed 00:46:12Z (bracket-digest verdict=match). That container run mounted the home writable, which departs from the read-only bracket this lane uses, so it is not landed and earns nothing. For context only: its witness graded all 9 rows pass, and row 4's harness reported 11 of 11 mutants caught there.
+- Attempt 2, the block above: a new bracket opened 00:50:26Z, container step 00:55:57Z to 00:58:08Z, closed 00:58:18Z, home read-only. `--bracket-digest --credit` on the witness file before landing refused with credit=could-not-check, because the file sits outside a git work tree. On the brief before landing it printed credit=not-credited ("provenance: L552 differs from HEAD; an uncommitted line has no author"). The landing desk's own credit audit on the landed brief decides its credit.
+
+Rows 7 and 8 print test timings, so their output digests differ between the two attempts; both attempts pass them.
+
+`statusgen verifyrun --check` on the brief after this write: exit 1; rows 1–3 and 5–9 "pass — witness matches the row and passed", row 4 "fail — the witness records a failure"; "8 pass, 1 fail, 0 could-not-run/missing (of 9 Verify rows); 0 author-added with no acceptance credit". The check reads the current table only, so it does not see the two post-delivery amendments.
+
+Row 4 fails in the witness: exit 1, expected 0. The fail stands. Cause, as context: the mutation harness writes each mutant into the source file and restores it, which a read-only home refuses. Supplemental S4 below shows the line. That lane defect is tracked by medici-finance/assay#9274, and medici-finance/assay#9282 (open, unmerged at this source) proposes mutating an isolated copy. Attempt 1 and S2 ran the same harness on a writable mount and caught all 11 mutants. That says the code under test is sound, but it is not a regrade.
+
+Supplemental observations: diagnostics only. They earn no acceptance credit for any row and are not Evidence rows. They ran in the same image with the same network-off flags, by the same verifier run at source e7f2e0e08fec, to name the key line behind each digest. The home was clean afterwards.
+
+- S1 to S3 ran on 2026-12-19 from 00:46:30Z to 00:47:53Z, after attempt 1's bracket closed, with the home mounted writable as in attempt 1.
+- S1 — rows 1–3 test names in one run: exit 0; --- PASS: TestCLIHelpOffline (3.22s); --- PASS: TestCLIConfigFlow (0.01s); --- PASS: TestCLILegacyForms (0.00s); ok for the deskfleet package.
+- S2 — the muhar run with output kept, writable home: exit 0; "Harness healthy: baseline GREEN, positive control CAUGHT."; last line "Totals: 11 caught, 0 NOT CAUGHT, 0 could-not-mutate." jq reads 11 entries in the spec's mutations list, so no mutant survived.
+- S3 — the row 9 statusgen call with output kept: exit 0; "summary: 3 corroborated, 0 disproved, 4 unchecked, 0 brief(s) claiming nothing". Corroborated: the deskfleet command directory, the desk-tools README and the cli-migration registry. Unchecked: the install skill, the two adopting guides and the regression MANIFEST. The tool prints "PRODUCER-DELIVERY: COULD-NOT-CHECK".
+- S4 — the muhar run with the home read-only, as in attempt 2, 00:58:33Z to 00:59:00Z after attempt 2's bracket closed: exit 1; "HARNESS BROKEN — run discarded."; "positive control could not be validated (mutation "CONTROL: usage exit is wrong": restore cmd/deskfleet/cli.go: open cmd/deskfleet/cli.go: read-only file system) — discard the run".
+
+Held rows. Row 9 passes in the witness as written but gets no acceptance credit. Row 4 fails, and would be held even once its lane is fixed. Both rows are held, human-action, on medici-finance/assay#7869. The driver's rulings there, read on 2026-12-19:
+
+Ruling (split by version): https://github.com/medici-finance/assay/issues/7869#issuecomment-7450466206
+Ruling (scope): https://github.com/medici-finance/assay/issues/7869#issuecomment-7702857318
+Ruling (re-baseline as a tool change): https://github.com/medici-finance/assay/issues/7869#issuecomment-7703899104
+
+The third ruling says no verifier may credit an unmarked current-table run until the re-baseline descriptor exists. That descriptor merged as medici-finance/assay#8887 on 2026-12-17, and the tracker for it, medici-finance/assay#8881, is still open. This brief carries no `Re-Baseline:` line and no acceptance-transition marker. A forge search on 2026-12-19 found no acceptance-rebaseline approval issue and no v2 acceptance approval naming this brief. So both rows still need their recorded human approvals:
+- Row 4 (option b): an `Approve acceptance-rebaseline v1` approval that names medici-finance/assay#5864 as the re-baselining delivery, plus a `Re-Baseline:` line that the protected-table evaluator accepts.
+- Row 9 (option a): one v2 approval for the medici-finance/assay#7477 amendment, which binds the row 9 Command change. The scope ruling orders mixed history as b then a, one approval per bump. The amended row 9 Expect also does not say how the 4 unchecked self-routes in S3 are read, and brief-rule 9 puts that in the Expect column.
+
+Fail-first. The brief's risk answers are all "no", gate model, not irreversible. No row carries a risk-bearing, live, mutating or end-to-end tag; the tags are +dereference, +flow and +mutation only. So no row owes a fail-first witness, and none was run at base.
+
+Risk-bearing values. The trigger does not fire: risk metadata is present, all "no", and the item is reversible. The enumeration over the delivery diff's non-test Go source (90da708cb3a1..3f15da841717) is carried forward anyway. The deskfleet package is unchanged since run 9, and each line below was re-read at the observed source:
+
+- RISK-VALUE: DERIVED — pat-expiry-days Default = 7 @ tools/desk/cmd/deskfleet/cli.go:157 — the brief's design-fit allows "flags +0" and Task 4 requires existing behaviour kept. The replaced Go-flag parser declared the same default 7 (provision.go:55 at the delivery's first parent), and the 1–365 bound (provision.go:72 here) keeps the same literals.
+- RISK-VALUE: DERIVED — exitUsage = 2 @ tools/desk/cmd/deskfleet/main.go:96, wired as UsageExit @ tools/desk/cmd/deskfleet/cli.go:278 — the brief requires exit codes preserved ("refusals +0"). The command's documented contract is "2 usage", the first parent declared the same exitUsage = 2 (main.go:128), and the positive control in row 4's harness is caught on a writable mount (S2).
+
+Verdict accounting:
+- Graded attempt: attempt 2 (rows 1–9, 2026-12-19T00:55:57Z to 00:58:08Z); 9 required rows. Attempt 1 is discarded as superseded.
+- The witness grades 8 rows pass and 1 fail (row 4); 0 could-not-run.
+- Row 4 fails on the read-only lane defect, medici-finance/assay#9274.
+- Row 9 passes in the witness but is held, human-action, on medici-finance/assay#7869. Row 4 is also held there.
+- Rows 1–3 and 5–8 pass and carry no hold.
+- No deliverable defect was observed.
+
+**VERIFY: FAIL** — row 4 fails in the read-only container-netns bracket (environment, medici-finance/assay#9274); rows 4 and 9 are also held, human-action, on medici-finance/assay#7869; rows 1–3 and 5–8 pass.
+
 ## Review
 Gate: model. Check legacy-form coverage against the consumers and that the old parser is gone.
