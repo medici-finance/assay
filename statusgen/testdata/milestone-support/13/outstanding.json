@@ -9,7 +9,7 @@
       {
         "repo": "example-org/tracker",
         "path": "docs/streams/build/README.md",
-        "revision": "9bce374b3400be84993c25d9d964d9c416e85727"
+        "revision": "9f9fb7ef76b49d89d0574aa85cc927d2fdd1fb3f"
       }
     ],
     "observed_at": "2026-07-24T12:00:00Z"
@@ -70,9 +70,9 @@
       "label": "2026-07-10 UTC",
       "at": "2026-07-10T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 2,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 4,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 1,
         "awaitingFinalApproval": 0,
@@ -82,7 +82,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@83b0e0866df5a6f67fe89c638a227b281ec549f2"
+        "assay:assay:build:m-03@1@5044dc3ec578382e14bc30923dbf5d5d040f1f2d",
+        "assay:assay:stream-y:m-01@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493",
+        "assay:assay:stream-z:m-02@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493"
       ]
     },
     {
@@ -90,9 +92,9 @@
       "label": "2026-07-17 UTC",
       "at": "2026-07-17T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 2,
-        "remaining": 2,
-        "notStarted": 0,
+        "totalWork": 4,
+        "remaining": 3,
+        "notStarted": 1,
         "beingImplemented": 0,
         "awaitingVerification": 0,
         "awaitingFinalApproval": 1,
@@ -105,7 +107,9 @@
         "assay:assay:build:b-12"
       ],
       "sources": [
-        "assay:assay:build:m-03@1@83b0e0866df5a6f67fe89c638a227b281ec549f2"
+        "assay:assay:build:m-03@1@5044dc3ec578382e14bc30923dbf5d5d040f1f2d",
+        "assay:assay:stream-y:m-01@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493",
+        "assay:assay:stream-z:m-02@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493"
       ]
     },
     {
@@ -113,9 +117,9 @@
       "label": "2026-07-18 UTC",
       "at": "2026-07-18T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 2,
-        "remaining": 1,
-        "notStarted": 0,
+        "totalWork": 4,
+        "remaining": 2,
+        "notStarted": 1,
         "beingImplemented": 0,
         "awaitingVerification": 0,
         "awaitingFinalApproval": 0,
@@ -128,7 +132,9 @@
         "assay:assay:build:b-12"
       ],
       "sources": [
-        "assay:assay:build:m-03@1@83b0e0866df5a6f67fe89c638a227b281ec549f2"
+        "assay:assay:build:m-03@1@5044dc3ec578382e14bc30923dbf5d5d040f1f2d",
+        "assay:assay:stream-y:m-01@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493",
+        "assay:assay:stream-z:m-02@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493"
       ]
     },
     {
@@ -136,9 +142,9 @@
       "label": "2026-07-19 UTC",
       "at": "2026-07-19T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 2,
-        "remaining": 1,
-        "notStarted": 1,
+        "totalWork": 4,
+        "remaining": 2,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 0,
         "awaitingFinalApproval": 0,
@@ -148,7 +154,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@83b0e0866df5a6f67fe89c638a227b281ec549f2"
+        "assay:assay:build:m-03@1@5044dc3ec578382e14bc30923dbf5d5d040f1f2d",
+        "assay:assay:stream-y:m-01@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493",
+        "assay:assay:stream-z:m-02@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493"
       ]
     },
     {
@@ -156,9 +164,9 @@
       "label": "2026-07-20 UTC",
       "at": "2026-07-20T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 3,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 5,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 1,
         "awaitingVerification": 0,
         "awaitingFinalApproval": 0,
@@ -168,7 +176,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@f42d645f0dc69a47ac486652ed4bb229be6f208c"
+        "assay:assay:build:m-03@1@7c5842bb2629afc0a0b846924db179a283f04346",
+        "assay:assay:stream-y:m-01@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493",
+        "assay:assay:stream-z:m-02@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493"
       ]
     },
     {
@@ -176,9 +186,9 @@
       "label": "2026-07-21 UTC",
       "at": "2026-07-21T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 3,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 5,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 1,
         "awaitingFinalApproval": 0,
@@ -188,7 +198,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@f42d645f0dc69a47ac486652ed4bb229be6f208c"
+        "assay:assay:build:m-03@1@7c5842bb2629afc0a0b846924db179a283f04346",
+        "assay:assay:stream-y:m-01@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493",
+        "assay:assay:stream-z:m-02@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493"
       ]
     },
     {
@@ -199,7 +211,7 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "unknown": [
-        "assay:assay:build:m-03@1: membership unknown at c87d7d94f07bce0e74b51c2150b5fb59914b03cd"
+        "assay:assay:build:m-03@1: membership unknown at e7a318f0fcacaeff83fba10d6c9a97e11c1e53c7"
       ]
     },
     {
@@ -207,9 +219,9 @@
       "label": "2026-07-23 UTC",
       "at": "2026-07-23T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 3,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 5,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 1,
         "awaitingFinalApproval": 0,
@@ -219,7 +231,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@9bce374b3400be84993c25d9d964d9c416e85727"
+        "assay:assay:build:m-03@1@9f9fb7ef76b49d89d0574aa85cc927d2fdd1fb3f",
+        "assay:assay:stream-y:m-01@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493",
+        "assay:assay:stream-z:m-02@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493"
       ]
     },
     {
@@ -227,9 +241,9 @@
       "label": "2026-07-24 UTC",
       "at": "2026-07-24T12:00:00Z",
       "counts": {
-        "totalWork": 3,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 5,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 1,
         "awaitingFinalApproval": 0,
@@ -239,23 +253,27 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@9bce374b3400be84993c25d9d964d9c416e85727"
+        "assay:assay:build:m-03@1@9f9fb7ef76b49d89d0574aa85cc927d2fdd1fb3f",
+        "assay:assay:stream-y:m-01@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493",
+        "assay:assay:stream-z:m-02@1@d5f4d7e9c13e6090251da2a92686445b1fbcd493"
       ]
     }
   ],
   "scopeChanges": [
     {
       "at": "2026-07-05T10:00:00Z",
-      "revision": "83b0e0866df5a6f67fe89c638a227b281ec549f2",
+      "revision": "5044dc3ec578382e14bc30923dbf5d5d040f1f2d",
       "coverage": "observed",
       "added": [
         "assay:assay:build:b-11",
-        "assay:assay:build:b-12@2"
+        "assay:assay:build:b-12@2",
+        "assay:assay:stream-y:b-01",
+        "assay:assay:stream-z:b-01"
       ]
     },
     {
       "at": "2026-07-20T10:00:00Z",
-      "revision": "f42d645f0dc69a47ac486652ed4bb229be6f208c",
+      "revision": "7c5842bb2629afc0a0b846924db179a283f04346",
       "coverage": "observed",
       "added": [
         "assay:assay:build:b-13"
@@ -263,12 +281,12 @@
     },
     {
       "at": "2026-07-22T08:00:00Z",
-      "revision": "c87d7d94f07bce0e74b51c2150b5fb59914b03cd",
+      "revision": "e7a318f0fcacaeff83fba10d6c9a97e11c1e53c7",
       "coverage": "unknown"
     },
     {
       "at": "2026-07-23T08:00:00Z",
-      "revision": "9bce374b3400be84993c25d9d964d9c416e85727",
+      "revision": "9f9fb7ef76b49d89d0574aa85cc927d2fdd1fb3f",
       "coverage": "observed"
     }
   ],

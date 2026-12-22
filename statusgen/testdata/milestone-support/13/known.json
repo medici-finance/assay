@@ -9,7 +9,7 @@
       {
         "repo": "example-org/tracker",
         "path": "docs/streams/build/README.md",
-        "revision": "4c463ff8bfed39120abf1dc510915ffa54124e1e"
+        "revision": "59094ca21aaa0675ec7ce0a6c9628602c31591e5"
       }
     ],
     "observed_at": "2026-07-24T12:00:00Z"
@@ -99,9 +99,9 @@
       "label": "2026-07-10 UTC",
       "at": "2026-07-10T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 2,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 4,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 1,
         "awaitingFinalApproval": 0,
@@ -111,7 +111,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@c58e8ac950596be4efd410af6aa63a7069e1ff2f"
+        "assay:assay:build:m-03@1@48c662e82b222a7033139600868b2df03a931646",
+        "assay:assay:stream-y:m-01@1@2954b89fcae218169ca4e4acad42039f49dcd555",
+        "assay:assay:stream-z:m-02@1@2954b89fcae218169ca4e4acad42039f49dcd555"
       ]
     },
     {
@@ -119,9 +121,9 @@
       "label": "2026-07-17 UTC",
       "at": "2026-07-17T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 2,
-        "remaining": 2,
-        "notStarted": 0,
+        "totalWork": 4,
+        "remaining": 3,
+        "notStarted": 1,
         "beingImplemented": 0,
         "awaitingVerification": 0,
         "awaitingFinalApproval": 1,
@@ -134,7 +136,9 @@
         "assay:assay:build:b-12"
       ],
       "sources": [
-        "assay:assay:build:m-03@1@c58e8ac950596be4efd410af6aa63a7069e1ff2f"
+        "assay:assay:build:m-03@1@48c662e82b222a7033139600868b2df03a931646",
+        "assay:assay:stream-y:m-01@1@2954b89fcae218169ca4e4acad42039f49dcd555",
+        "assay:assay:stream-z:m-02@1@2954b89fcae218169ca4e4acad42039f49dcd555"
       ]
     },
     {
@@ -142,9 +146,9 @@
       "label": "2026-07-18 UTC",
       "at": "2026-07-18T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 2,
-        "remaining": 1,
-        "notStarted": 0,
+        "totalWork": 4,
+        "remaining": 2,
+        "notStarted": 1,
         "beingImplemented": 0,
         "awaitingVerification": 0,
         "awaitingFinalApproval": 0,
@@ -157,7 +161,9 @@
         "assay:assay:build:b-12"
       ],
       "sources": [
-        "assay:assay:build:m-03@1@c58e8ac950596be4efd410af6aa63a7069e1ff2f"
+        "assay:assay:build:m-03@1@48c662e82b222a7033139600868b2df03a931646",
+        "assay:assay:stream-y:m-01@1@2954b89fcae218169ca4e4acad42039f49dcd555",
+        "assay:assay:stream-z:m-02@1@2954b89fcae218169ca4e4acad42039f49dcd555"
       ]
     },
     {
@@ -165,9 +171,9 @@
       "label": "2026-07-19 UTC",
       "at": "2026-07-19T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 2,
-        "remaining": 1,
-        "notStarted": 1,
+        "totalWork": 4,
+        "remaining": 2,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 0,
         "awaitingFinalApproval": 0,
@@ -177,7 +183,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@c58e8ac950596be4efd410af6aa63a7069e1ff2f"
+        "assay:assay:build:m-03@1@48c662e82b222a7033139600868b2df03a931646",
+        "assay:assay:stream-y:m-01@1@2954b89fcae218169ca4e4acad42039f49dcd555",
+        "assay:assay:stream-z:m-02@1@2954b89fcae218169ca4e4acad42039f49dcd555"
       ]
     },
     {
@@ -185,9 +193,9 @@
       "label": "2026-07-20 UTC",
       "at": "2026-07-20T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 3,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 5,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 1,
         "awaitingVerification": 0,
         "awaitingFinalApproval": 0,
@@ -197,7 +205,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@ed6207a2b53fbedbc1b81e9be642f826dbd097e9"
+        "assay:assay:build:m-03@1@90e21613f2d6c76884d867213f577f34e6b990a3",
+        "assay:assay:stream-y:m-01@1@2954b89fcae218169ca4e4acad42039f49dcd555",
+        "assay:assay:stream-z:m-02@1@2954b89fcae218169ca4e4acad42039f49dcd555"
       ]
     },
     {
@@ -205,9 +215,9 @@
       "label": "2026-07-21 UTC",
       "at": "2026-07-21T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 3,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 5,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 1,
         "awaitingFinalApproval": 0,
@@ -217,7 +227,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@ed6207a2b53fbedbc1b81e9be642f826dbd097e9"
+        "assay:assay:build:m-03@1@90e21613f2d6c76884d867213f577f34e6b990a3",
+        "assay:assay:stream-y:m-01@1@2954b89fcae218169ca4e4acad42039f49dcd555",
+        "assay:assay:stream-z:m-02@1@2954b89fcae218169ca4e4acad42039f49dcd555"
       ]
     },
     {
@@ -228,7 +240,7 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "unknown": [
-        "assay:assay:build:m-03@1: membership unknown at 8369943ea2581bb8bdca89d8e1ca094db4e44586"
+        "assay:assay:build:m-03@1: membership unknown at 930d2eaef3a176984f50507a81df2d1ed7a844a1"
       ]
     },
     {
@@ -236,9 +248,9 @@
       "label": "2026-07-23 UTC",
       "at": "2026-07-23T23:59:59.999999999Z",
       "counts": {
-        "totalWork": 3,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 5,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 1,
         "awaitingFinalApproval": 0,
@@ -248,7 +260,9 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@4c463ff8bfed39120abf1dc510915ffa54124e1e"
+        "assay:assay:build:m-03@1@59094ca21aaa0675ec7ce0a6c9628602c31591e5",
+        "assay:assay:stream-y:m-01@1@2954b89fcae218169ca4e4acad42039f49dcd555",
+        "assay:assay:stream-z:m-02@1@2954b89fcae218169ca4e4acad42039f49dcd555"
       ]
     },
     {
@@ -256,9 +270,9 @@
       "label": "2026-07-24 UTC",
       "at": "2026-07-24T12:00:00Z",
       "counts": {
-        "totalWork": 3,
-        "remaining": 2,
-        "notStarted": 1,
+        "totalWork": 5,
+        "remaining": 3,
+        "notStarted": 2,
         "beingImplemented": 0,
         "awaitingVerification": 1,
         "awaitingFinalApproval": 0,
@@ -268,23 +282,27 @@
       "incomplete": false,
       "unknownLifecycle": 0,
       "sources": [
-        "assay:assay:build:m-03@1@4c463ff8bfed39120abf1dc510915ffa54124e1e"
+        "assay:assay:build:m-03@1@59094ca21aaa0675ec7ce0a6c9628602c31591e5",
+        "assay:assay:stream-y:m-01@1@2954b89fcae218169ca4e4acad42039f49dcd555",
+        "assay:assay:stream-z:m-02@1@2954b89fcae218169ca4e4acad42039f49dcd555"
       ]
     }
   ],
   "scopeChanges": [
     {
       "at": "2026-07-05T10:00:00Z",
-      "revision": "c58e8ac950596be4efd410af6aa63a7069e1ff2f",
+      "revision": "48c662e82b222a7033139600868b2df03a931646",
       "coverage": "observed",
       "added": [
         "assay:assay:build:b-11",
-        "assay:assay:build:b-12@2"
+        "assay:assay:build:b-12@2",
+        "assay:assay:stream-y:b-01",
+        "assay:assay:stream-z:b-01"
       ]
     },
     {
       "at": "2026-07-20T10:00:00Z",
-      "revision": "ed6207a2b53fbedbc1b81e9be642f826dbd097e9",
+      "revision": "90e21613f2d6c76884d867213f577f34e6b990a3",
       "coverage": "observed",
       "added": [
         "assay:assay:build:b-13"
@@ -292,12 +310,12 @@
     },
     {
       "at": "2026-07-22T08:00:00Z",
-      "revision": "8369943ea2581bb8bdca89d8e1ca094db4e44586",
+      "revision": "930d2eaef3a176984f50507a81df2d1ed7a844a1",
       "coverage": "unknown"
     },
     {
       "at": "2026-07-23T08:00:00Z",
-      "revision": "4c463ff8bfed39120abf1dc510915ffa54124e1e",
+      "revision": "59094ca21aaa0675ec7ce0a6c9628602c31591e5",
       "coverage": "observed"
     }
   ],

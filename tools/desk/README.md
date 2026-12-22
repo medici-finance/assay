@@ -1841,8 +1841,9 @@ mix it with stream views.
   line and `unknown` in the table, never zero.
 - Zero remaining briefs with acceptance outstanding says so in words. A path that rests on a
   missing reading is labelled `PROVISIONAL` with its reasons.
-- When the latest history reading and the current records disagree, both numbers stay and a
-  notice names the difference. A document that contradicts itself is refused.
+- The counts cover the milestone and its prerequisite milestones, each brief once. When the
+  latest complete history reading and the current records disagree on remaining work, both
+  numbers stay and a notice names the difference. Withdrawn briefs are left out of both. A document that contradicts itself is refused.
 - A report about a repository outside the allow-list is refused without naming it; evidence and
   source locators for such a repository are withheld and counted.
 

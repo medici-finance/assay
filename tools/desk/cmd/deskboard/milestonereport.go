@@ -117,13 +117,22 @@ func (o *milestoneReportOut) withhold() {
 	}
 }
 
-// reportDisagreements compares the latest history reading with the current records.
+// reportDisagreements compares the latest history reading with the current
+// records. Both count the expanded plan. History leaves withdrawn briefs out of
+// remaining work, so they are left out here too; a reading that could not read
+// every lifecycle is marked incomplete and proves no disagreement.
 func reportDisagreements(r *streamview.MilestoneReport) []string {
 	last := r.Points[len(r.Points)-1]
-	if r.Milestone == nil || last.Counts == nil || r.Milestone.Work.State != streamview.WorkKnown {
+	if r.Milestone == nil || last.Counts == nil || last.Incomplete || r.Milestone.Work.State != streamview.WorkKnown {
 		return nil
 	}
-	if now := r.Milestone.Work.Remaining; now != last.Counts.Remaining {
+	now := r.Milestone.Work.Remaining
+	for _, n := range r.Unfinished {
+		if n.Status == "withdrawn" && slices.Contains(r.Milestone.Work.Pending, n.Ref) {
+			now-- // withdrawn-not-remaining
+		}
+	}
+	if now != last.Counts.Remaining {
 		return []string{fmt.Sprintf("The latest history reading (%s) has %d remaining; the current records have %d. History is behind the records or was read at another revision.",
 			last.Label, last.Counts.Remaining, now)}
 	}

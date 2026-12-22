@@ -43,8 +43,8 @@ each other. Fix the source record or report the refusal; never edit the JSON.
 ## 4. Read it correctly
 
 - **Counts are briefs.** They are neither effort nor a percentage of usable capability. The six
-  lines cover three seven-day period ends, then seven days, each with the scope in force at that
-  time. This replaces the rule in [Report presentation](report.md) that pins today's scope backwards.
+  lines cover three seven-day period ends, then seven days, each with the plan in force at that
+  time, prerequisite milestones included and each brief counted once. This replaces the rule in [Report presentation](report.md) that pins today's scope backwards.
 - **An unknown reading is a gap.** Never fill it, carry the last value forward or call it zero.
 - **Scope changes explain movement.** A higher total may be added scope. A receipt covers the
   work it accepted, never work added later.

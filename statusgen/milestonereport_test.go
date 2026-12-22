@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -189,15 +190,16 @@ func TestMilestoneReportReaders(t *testing.T) {
 		if p[7].Counts != nil || !strings.Contains(p[7].Unknown[0], "membership unknown") {
 			t.Errorf("unreadable record: %+v", p[7])
 		}
-		// 17 July counts the scope then in force, not today's.
-		if c := p[2].Counts; c == nil || c.TotalWork != 2 || c.Blocked != 1 || c.AwaitingFinalApproval != 1 || !slices.Equal(p[2].Blocked, []string{"assay:assay:build:b-12"}) {
+		// 17 July counts the plan then in force, prerequisite milestones included:
+		// brief 13 joined later, and stream-y and stream-z add one brief each.
+		if c := p[2].Counts; c == nil || c.TotalWork != 4 || c.Remaining != 3 || c.Blocked != 1 || c.AwaitingFinalApproval != 1 || !slices.Equal(p[2].Blocked, []string{"assay:assay:build:b-12"}) {
 			t.Errorf("17 July: %+v %+v", p[2], c)
 		}
-		if c := p[9].Counts; c == nil || c.TotalWork != 3 || c.Remaining != 2 || c.NotStarted != 1 || c.AwaitingVerification != 1 {
+		if c := p[9].Counts; c == nil || c.TotalWork != 5 || c.Remaining != 3 || c.NotStarted != 2 || c.AwaitingVerification != 1 {
 			t.Errorf("24 July: %+v", c)
 		}
 		s := live.ScopeChanges
-		if len(s) != 4 || !slices.Equal(s[1].Added, []string{"assay:assay:build:b-13"}) || s[2].Coverage != "unknown" || len(s[3].Added)+len(s[3].Removed) != 0 {
+		if len(s) != 4 || len(s[0].Added) != 4 || !slices.Contains(s[0].Added, "assay:assay:stream-y:b-01") || !slices.Equal(s[1].Added, []string{"assay:assay:build:b-13"}) || s[2].Coverage != "unknown" || len(s[3].Added)+len(s[3].Removed) != 0 {
 			t.Errorf("scope changes %+v", s)
 		}
 	})
@@ -206,7 +208,7 @@ func TestMilestoneReportReaders(t *testing.T) {
 		accept, open := evaluation.AcceptanceAccepted, evaluation.AcceptanceOutstanding
 		known := mrObserved(t, root, map[string]evaluation.AcceptanceState{mrRef: open, "assay:assay:stream-y:m-01@1": open, "assay:assay:stream-z:m-02@1": accept})
 		mrGolden(t, "known.json", known)
-		if m := known.Milestone; m.Work.Remaining != 3 || m.Acceptance.State != streamview.AcceptanceNotDue || known.CriticalPath.Provisional {
+		if m := known.Milestone; m.Work.Remaining != 3 || m.Acceptance.State != streamview.AcceptanceNotDue || known.CriticalPath.Provisional || known.Points[9].Counts.Remaining != m.Work.Remaining {
 			t.Errorf("known: %+v %+v", m, known.CriticalPath)
 		}
 		for _, q := range known.Requirements {
@@ -320,5 +322,90 @@ func TestMilestoneReportVerb(t *testing.T) {
 	}
 	if code, out, _ := run(append(base, "build:m-03@7")...); code != 0 || !strings.Contains(out, "no record of this version") {
 		t.Errorf("a missing version must be unknown: exit %d %s", code, out)
+	}
+}
+
+// regression: history counts the plan each milestone had at that point, prerequisites included
+func TestHistoryExpandedPlan(t *testing.T) {
+	const sel, pre, shared = "a:a:s:m-01@1", "a:a:s:m-02@1", "a:a:s:m-03@1"
+	rec := func(ref, at string, members, requires []string) *MembershipRecord {
+		return &MembershipRecord{DeliveryRef: ref, Observation: "members", Coverage: "observed", Revision: "rev-" + at[:10],
+			OccurredAt: mhTime(at), Members: members, Prerequisites: requires}
+	}
+	recs := []*MembershipRecord{
+		rec(sel, "2026-07-01T10:00:00Z", []string{"u1"}, []string{}),
+		rec(pre, "2026-07-01T10:00:00Z", []string{"u2"}, []string{shared}),
+		rec(shared, "2026-07-01T10:00:00Z", []string{"u1", "u3"}, []string{sel}), // a cycle must end
+		rec(sel, "2026-07-08T10:00:00Z", []string{"u1"}, []string{pre, shared}),
+	}
+	plan := func(at string) string {
+		p := planAt(recs, []string{sel}, true, mhTime(at))
+		return strings.Join(append(p.members, p.unknown...), " ")
+	}
+	if got := plan("2026-07-07T00:00:00Z"); got != "u1" {
+		t.Errorf("a later prerequisite was projected backwards: %s", got)
+	}
+	if got := plan("2026-07-09T00:00:00Z"); got != "u1 u2 u3" {
+		t.Errorf("shared prerequisites are not counted once: %s", got)
+	}
+	same := func(ids []string) []string { return ids }
+	ch := scopeChanges(recs, sel, mhTime("2026-07-05T00:00:00Z"), mhTime("2026-07-10T00:00:00Z"), same)
+	if len(ch) != 1 || !slices.Equal(ch[0].Added, []string{"u2", "u3"}) || ch[0].Revision != "rev-2026-07-08" {
+		t.Errorf("a new prerequisite does not explain the growth: %+v", ch)
+	}
+	recs[1].Prerequisites = nil // a record that does not say what it requires
+	if got := plan("2026-07-09T00:00:00Z"); !strings.Contains(got, "prerequisites") {
+		t.Errorf("unread prerequisites count as none: %s", got)
+	}
+}
+
+// regression: a milestone that requires itself is refused by naming the cycle
+func TestReportSelfRequirement(t *testing.T) {
+	advertiseMilestones(t)
+	root := mrTree(t, map[string]func(string) string{"build/milestones/m-03-build-less-brittle.md": func(s string) string {
+		return strings.Replace(s, `requires-milestones: ["stream-y:m-01@1"`, `requires-milestones: ["build:m-03@1", "stream-y:m-01@1"`, 1)
+	}})
+	_, err := readMilestoneReport(root, "build:m-03", "UTC", mrAsOf, mrAsOf)
+	if err == nil || !strings.Contains(err.Error(), mrRef+" requires itself") {
+		t.Errorf("self-requirement: %v", err)
+	}
+}
+
+// regression: a documented milestone-report command without the required --tz exits 2
+func TestReportCommandDocs(t *testing.T) {
+	command := regexp.MustCompile("statusgen milestone-report --[^`]*")
+	found := 0
+	for _, dir := range []string{"../plugins", "../.cursor", "../docs", "../changelog", "../tools/desk/README.md", "README.md"} {
+		err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() && filepath.ToSlash(p) == "../docs/streams" {
+				return filepath.SkipDir
+			}
+			if d.IsDir() || filepath.Ext(p) != ".md" {
+				return nil
+			}
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			for _, c := range command.FindAllString(string(raw), -1) {
+				if strings.HasPrefix(c, "statusgen milestone-report --help") {
+					continue
+				}
+				found++
+				if !strings.Contains(c, "--tz") || strings.Contains(c, "[--tz") {
+					t.Errorf("%s: %q omits the required --tz", p, c)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found == 0 {
+		t.Error("no documented command was found")
 	}
 }

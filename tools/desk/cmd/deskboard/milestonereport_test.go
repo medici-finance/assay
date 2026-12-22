@@ -69,11 +69,43 @@ func TestMilestoneReportContract(t *testing.T) {
 		for _, mode := range []string{"--html", "--table"} {
 			out := mrpOK(t, "milestones", mode, p)
 			mrpHas(t, out, "0 remaining", "Acceptance outstanding. No briefs remain, but the outcome has not been accepted.",
-				countsNotice, "The latest history reading (2026-07-24 UTC) has 2 remaining; the current records have 0.",
+				countsNotice, "The latest history reading (2026-07-24 UTC) has 3 remaining; the current records have 0.",
 				"assay:assay:build:b-13")
 			if strings.Contains(out, "Accepted.") {
 				t.Errorf("%s: finished work reads as an accepted outcome", mode)
 			}
+		}
+	})
+
+	// Both numbers must count the same briefs before they can disagree.
+	t.Run("current-records-do-not-disagree", func(t *testing.T) {
+		p, r := mrpFixture(t, "known")
+		if !slices.Contains(r.Milestone.Work.Pending, "assay:assay:stream-y:b-01") {
+			t.Fatal("fixture must have open work in a prerequisite milestone")
+		}
+		// Withdrawn work is pending for readiness and is not remaining in history.
+		withdrawn := *r
+		withdrawn.Unfinished = slices.Clone(r.Unfinished)
+		i := slices.IndexFunc(withdrawn.Unfinished, func(n streamview.ReportNode) bool { return n.Ref == "assay:assay:stream-y:b-01" })
+		withdrawn.Unfinished[i].Status = "withdrawn"
+		withdrawn.Points = slices.Clone(r.Points)
+		c := *r.Points[9].Counts
+		c.TotalWork, c.Remaining, c.NotStarted, c.Withdrawn = c.TotalWork-1, c.Remaining-1, c.NotStarted-1, 1
+		withdrawn.Points[9].Counts = &c
+		for name, file := range map[string]string{"known": p, "withdrawn": mrpWrite(t, &withdrawn)} {
+			for _, mode := range []string{"--html", "--table"} {
+				if strings.Contains(mrpOK(t, "milestones", mode, file), "The latest history reading") {
+					t.Errorf("%s %s: current history is reported as behind the records", name, mode)
+				}
+			}
+		}
+		// A reading that lacks some lifecycles is marked; it proves no disagreement.
+		partial := *r
+		partial.Points = slices.Clone(r.Points)
+		c.Withdrawn = 0
+		partial.Points[9].Counts, partial.Points[9].Incomplete, partial.Points[9].UnknownLifecycle = &c, true, 1
+		if d := reportDisagreements(&partial); d != nil {
+			t.Errorf("an incomplete reading is compared: %v", d)
 		}
 	})
 

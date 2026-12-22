@@ -296,7 +296,7 @@ pass. A missing prerequisite exits 2 (could-not-check).
 
 ## Milestone report (`milestone-report/v1`)
 
-`statusgen milestone-report --root <dir> --milestone <ref>@<version> [--tz <zone>] [--as-of <RFC3339>]`
+`statusgen milestone-report --root <dir> --milestone <ref>@<version> --tz <zone> [--as-of <RFC3339>]`
 writes one report about one milestone version. The type, its strict decoder and its validation live
 in `statusgen/streamview`; `deskboard milestones` renders it. It is a separate document, so
 `stream-view/v2` is unchanged.
@@ -304,8 +304,8 @@ in `statusgen/streamview`; `deskboard milestones` renders it. It is a separate d
 | Field | Meaning |
 |---|---|
 | `milestone` | the same item a v2 view carries, or null when the record could not be read |
-| `points` | three seven-day period ends, then seven days. `counts` is null with a reason when the reading is unknown. Counts are briefs, in the scope in force at that point |
-| `scopeChanges`, `receipts` | membership changes, and what each acceptance receipt covered |
+| `points` | three seven-day period ends, then seven days. `counts` is null with a reason when the reading is unknown. Counts are briefs of the expanded plan in force at that point: the milestone and every prerequisite milestone it then had, each brief once |
+| `scopeChanges`, `receipts` | briefs that joined or left the expanded plan, and what each acceptance receipt covered |
 | `unfinished`, `completed` | every brief of the prerequisite closure, in exactly one list |
 | `requirements`, `edges` | prerequisite milestones with their state, and edges between open nodes only |
 | `criticalPath` | the heaviest unfinished chain; `provisional` with reasons when a reading is missing |
@@ -317,7 +317,8 @@ counts that do not add up, a prerequisite missing from the requirements, pending
 the unfinished list, a finished node in an edge, or an unqualified path over an incomplete reading.
 The verb exits 0 for any valid document, 2 for bad usage and 6 when the root could not be read.
 
-Current limits: one root per report, so a cross-root prerequisite is `could-not-check`; and no
+Current limits: one root per report, so a cross-root prerequisite is `could-not-check` and the
+points that needed it are unknown; and no
 production host supplies acceptance or subject observations, so live acceptance is
 `could-not-check`.
 

@@ -87,6 +87,8 @@ func buildMilestoneReport(in milestoneReportInput) (*streamview.MilestoneReport,
 		r.Unknowns = append(append([]string{why}, sec.Unknowns...), sec.Provenance.Diagnostics...)
 	} else if in.Graph == nil {
 		return nil, errors.New("milestone report: a milestone record was read but no canonical graph was supplied")
+	} else if slices.Contains(r.Milestone.Prerequisites, in.Ref) {
+		return nil, fmt.Errorf("milestone report: dependency cycle: %s requires itself", in.Ref) // self-requirement
 	}
 	if err := reportHistory(r, in); err != nil {
 		return nil, err
@@ -107,7 +109,7 @@ func buildMilestoneReport(in milestoneReportInput) (*streamview.MilestoneReport,
 // reportHistory fills the points, scope changes and receipts.
 func reportHistory(r *streamview.MilestoneReport, in milestoneReportInput) error {
 	points, err := MilestoneHistoryCounts(HistoryCountInput{
-		TZ: in.TZ, AsOf: in.AsOf, Milestones: []string{in.Ref},
+		TZ: in.TZ, AsOf: in.AsOf, Milestones: []string{in.Ref}, Expand: true, // expanded-counts
 		Membership: in.Membership, History: in.History, Identities: in.Identities,
 	})
 	if err != nil {
@@ -166,46 +168,55 @@ func reportNames(g *retainedMilestoneGraph) func([]string) []string {
 	}
 }
 
-// scopeChanges compares consecutive membership readings of ref after from and up
-// to to. An unreadable record is reported as unknown; the next readable one is
-// compared with the last known set, so a gap never reads as removed scope.
+// scopeChanges compares consecutive readings of ref's expanded plan, reporting
+// those after from and up to to, so it explains the same total the points count.
+// An unreadable record is reported as unknown; the next readable plan is compared
+// with the last known one, so a gap never reads as removed scope.
 func scopeChanges(recs []*MembershipRecord, ref string, from, to time.Time, name func([]string) []string) []streamview.ReportScopeChange {
 	var instants []time.Time
 	for _, m := range recs {
-		if m.DeliveryRef == ref && m.Observation == "members" && m.OccurredAt.After(from) && !m.OccurredAt.After(to) {
+		if m.Observation == "members" && !m.OccurredAt.After(to) {
 			instants = append(instants, m.OccurredAt)
 		}
 	}
 	slices.SortFunc(instants, time.Time.Compare)
 	instants = slices.CompactFunc(instants, time.Time.Equal)
-	// The baseline is the last readable set at or before the window opens.
-	var last []string
-	var baseline time.Time
-	for _, m := range recs {
-		if m.DeliveryRef == ref && m.Observation == "members" && m.Coverage != "unknown" && !m.OccurredAt.After(from) && !m.OccurredAt.Before(baseline) {
-			last, baseline = m.Members, m.OccurredAt
-		}
-	}
-	blind := false
-	if m := membershipAt(recs, ref, from); m != nil {
-		blind = m.Coverage == "unknown"
-	}
 	var out []streamview.ReportScopeChange
+	var last []string
+	blind, partial := false, false
 	for _, at := range instants {
-		m := membershipAt(recs, ref, at)
-		c := streamview.ReportScopeChange{At: at.UTC(), Revision: m.Revision, Coverage: m.Coverage}
-		if m.Coverage == "unknown" {
-			blind = true
-			out = append(out, c)
-			continue
+		if membershipAt(recs, ref, at) == nil {
+			continue // the selected milestone does not exist yet
 		}
-		c.Added, c.Removed = name(without(m.Members, last)), name(without(last, m.Members))
-		if blind || m.Coverage == "partial" || len(c.Added)+len(c.Removed) > 0 {
+		plan := planAt(recs, []string{ref}, true, at)
+		c := streamview.ReportScopeChange{At: at.UTC(), Revision: revisionAt(append(plan.records, recs...), at), Coverage: "observed"}
+		changed := false
+		if len(plan.unknown) > 0 {
+			c.Coverage = "unknown"
+			changed, blind = !blind, true
+		} else {
+			if plan.partial {
+				c.Coverage = "partial"
+			}
+			c.Added, c.Removed = name(without(plan.members, last)), name(without(last, plan.members))
+			changed = blind || plan.partial != partial || len(c.Added)+len(c.Removed) > 0
+			last, blind, partial = plan.members, false, plan.partial
+		}
+		if changed && at.After(from) {
 			out = append(out, c)
 		}
-		last, blind = m.Members, false
 	}
 	return out
+}
+
+// revisionAt is the commit of the first of recs that changed at exactly at.
+func revisionAt(recs []*MembershipRecord, at time.Time) string {
+	for _, m := range recs {
+		if m.Observation == "members" && m.OccurredAt.Equal(at) {
+			return m.Revision
+		}
+	}
+	return ""
 }
 
 func without(list, drop []string) []string {
@@ -601,7 +612,8 @@ func readMilestoneReport(root, want, tz string, asOf, now time.Time) (*streamvie
 	return buildMilestoneReport(in)
 }
 
-// readReportMembership replays the stream's records on the first-parent line.
+// readReportMembership replays the stream's records on the first-parent line,
+// then those of every stream in this root that a replayed record ever required.
 // The gap names what is missing; a shallow clone hides commits, so it is one.
 func readReportMembership(root, stream, repo string, now time.Time) ([]*MembershipRecord, *briefIdentities, string) {
 	ids := treeIdentities(root)
@@ -611,15 +623,29 @@ func readReportMembership(root, stream, repo string, now time.Time) ([]*Membersh
 	if !historyComplete(root) {
 		return nil, ids, "the clone is shallow or its depth is unknown, so the membership history is incomplete"
 	}
-	commits, err := readMilestoneCommits(root, stream)
-	if err != nil {
-		return nil, ids, "the milestone directory's commits could not be read"
+	var out []*MembershipRecord
+	queue := []string{stream}
+	for i := 0; i < len(queue); i++ {
+		commits, err := readMilestoneCommits(root, queue[i])
+		if err != nil {
+			return nil, ids, "the commits of stream " + queue[i] + "'s milestone directory could not be read"
+		}
+		recs, _, err := membershipObservations(commits, membershipSource{Stream: queue[i], Owner: *ids.declaring, Registry: ids.bound, Repo: repo}, now)
+		if err != nil {
+			return nil, ids, "the milestone membership replay failed for stream " + queue[i]
+		}
+		out = append(out, recs...)
+		for _, m := range recs {
+			for _, ref := range m.Prerequisites {
+				// Another root has no history here, so its points stay unknown.
+				q, err := workref.Parse(ref, workref.TypedMilestone)
+				if err == nil && q.Cell == ids.declaring.Cell && q.Repo == ids.declaring.Repo && !slices.Contains(queue, q.Stream) {
+					queue = append(queue, q.Stream)
+				}
+			}
+		}
 	}
-	recs, _, err := membershipObservations(commits, membershipSource{Stream: stream, Owner: *ids.declaring, Registry: ids.bound, Repo: repo}, now)
-	if err != nil {
-		return nil, ids, "the milestone membership replay failed"
-	}
-	return recs, ids, ""
+	return out, ids, ""
 }
 
 func runMilestoneReport(args []string, stdout, stderr io.Writer) int {

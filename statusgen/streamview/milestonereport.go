@@ -67,7 +67,7 @@ type ReportCounts struct {
 	Withdrawn             int `json:"withdrawn"`
 }
 
-// ReportPoint is one end-of-day or period-end observation of the scope in force
+// ReportPoint is one end-of-day or period-end observation of the expanded plan in force
 // at that instant. Counts is null when the point is unknown; it is never zero.
 type ReportPoint struct {
 	Kind             string        `json:"kind"`

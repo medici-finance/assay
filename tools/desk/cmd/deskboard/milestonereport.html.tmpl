@@ -44,7 +44,7 @@ details{margin:8px 0}summary{cursor:pointer}li{overflow-wrap:anywhere}
 
 <section>
 <h2>Progress over the last month</h2>
-<p>{{notice}} Three seven-day period ends come first, then seven daily readings; each uses the scope in force at that time. All panels share one scale, 0 to {{.Max}}. A question mark is a reading that could not be made.</p>
+<p>{{notice}} Three seven-day period ends come first, then seven daily readings; each counts the plan in force at that time: this milestone and its prerequisite milestones, every brief once. All panels share one scale, 0 to {{.Max}}. A question mark is a reading that could not be made.</p>
 <div class="panels">
 {{- range .Panels}}
 <figure><figcaption><span>{{.Name}}</span><b>{{.Last}}</b></figcaption>

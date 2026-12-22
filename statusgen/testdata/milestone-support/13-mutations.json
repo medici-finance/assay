@@ -118,6 +118,60 @@
       "module": "tools/desk",
       "package": "./cmd/deskboard",
       "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "direct-members-only",
+      "target": "statusgen/milestonereport.go",
+      "old": "Expand: true, // expanded-counts",
+      "new": "Expand: false, // expanded-counts",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneReportReaders"
+    },
+    {
+      "name": "prerequisites-projected-backwards",
+      "target": "statusgen/milestonehistory.go",
+      "old": "queue = append(queue, m.Prerequisites...) // expanded-plan",
+      "new": "queue = append(queue, membershipAt(recs, ref, recs[len(recs)-1].OccurredAt).Prerequisites...) // expanded-plan",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestHistoryExpandedPlan"
+    },
+    {
+      "name": "unread-prerequisites-as-none",
+      "target": "statusgen/milestonehistory.go",
+      "old": "if m.Prerequisites == nil {",
+      "new": "if false {",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestHistoryExpandedPlan"
+    },
+    {
+      "name": "self-requirement-unnamed",
+      "target": "statusgen/milestonereport.go",
+      "old": "} else if slices.Contains(r.Milestone.Prerequisites, in.Ref) {",
+      "new": "} else if false {",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestReportSelfRequirement"
+    },
+    {
+      "name": "withdrawn-as-remaining",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "now-- // withdrawn-not-remaining",
+      "new": "_ = now // withdrawn-not-remaining",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "incomplete-reading-compared",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "last.Counts == nil || last.Incomplete ||",
+      "new": "last.Counts == nil ||",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
     }
   ]
 }
