@@ -162,11 +162,14 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   a plain package name, a null spec refuses, and so does a packageExtensions
   member, or a workspaces member of the root or package.json, whose dependencies the screen does not read), since
   npm re-resolves an edge the locked entry does not satisfy and npm ci checks only
-  versions against the lock; CACHE holds anything but regular files and directories; the
+  versions against the lock; a package.json in a directory above DIR, up to and including
+  HOME, sets workspaces or cannot be read as npm reads it (the npm project root is fixed to
+  the package: both npm commands name DIR as --prefix); CACHE holds anything but regular
+  files and directories; the
   node on the scrubbed PATH is older than Node 22; or the npm on it is older than npm 10
   or prints no readable version. Directly before npm ci it refuses when the package
   directory holds an npm-shrinkwrap.json, which npm ci would read in place of
-  package-lock.json. Directly after npm ci, and before any build script, it refuses unless
+  package-lock.json, and stops (exit 6) if it cannot tell. Directly after npm ci, and before any build script, it refuses unless
   npm's record of the tree it installed (node_modules/.package-lock.json) exists and every
   entry in it is an entry of the attested lock with the lock's own resolved URL and
   integrity (a lock entry npm skipped, such as another platform's optional dependency, is

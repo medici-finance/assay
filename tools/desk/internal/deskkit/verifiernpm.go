@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -160,7 +161,7 @@ func npmPackageProblem(pkg string, tree map[string]string, built bool) string {
 	// package that has one (in any case, for a case-insensitive file system)
 	// would install from a lock the screen never read.
 	for name := range tree {
-		if strings.EqualFold(name, pkg+"/npm-shrinkwrap.json") {
+		if strings.EqualFold(name, path.Join(pkg, "npm-shrinkwrap.json")) {
 			return fmt.Sprintf("npm staging package %s has an npm-shrinkwrap.json (%s), which npm ci reads in place of package-lock.json; npm staging screens only package-lock.json", pkg, name)
 		}
 	}
@@ -753,6 +754,41 @@ func npmManifestProblem(manifest []byte) string {
 	return npmSpecMapsProblem(what, obj)
 }
 
+// npmParentCheck refuses a package that has, in a directory above it up to and
+// including the home, a package.json that sets workspaces (#9193): such a
+// package can belong to its parent's npm project, and the step screens and
+// stages the package alone. It reads the files on disk, which the home's
+// closure has already held to the attested source. A package.json whose keys
+// cannot be read exactly as npm reads them refuses too.
+func npmParentCheck(home, pkg string) error {
+	for dir := pkg; dir != "."; {
+		dir = path.Dir(dir)
+		name := path.Join(dir, "package.json")
+		b, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(name)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return Unverifiable("cannot read "+name+", above npm staging package "+pkg, err)
+		}
+		what := name + ", above npm staging package " + pkg + ","
+		if !utf8.Valid(b) || !json.Valid(b) {
+			return Refused(what + " is not valid JSON (or not valid UTF-8)")
+		}
+		obj, p := npmJSONObject(b, what, []string{"workspaces"})
+		if p != "" {
+			return Refused(p)
+		}
+		if obj == nil {
+			return Refused(what + " is not a JSON object")
+		}
+		if _, ok := obj["workspaces"]; ok {
+			return Refused(name + " sets workspaces above npm staging package " + pkg + "; npm staging stages only a package that is its own npm project")
+		}
+	}
+	return nil
+}
+
 // npmInstalledProblem checks, after npm ci, the record npm keeps of the tree
 // it installed (node_modules/.package-lock.json) against the attested lock
 // (#9193): every entry in it must be an entry of the lock with the lock's own
@@ -788,14 +824,14 @@ func npmInstalledProblem(dir string, lock []byte) string {
 		}
 		raw, ok := locked[name]
 		if !ok {
-			return fmt.Sprintf("npm installed %s, which the attested lock does not bind (it has no such entry)", name)
+			return fmt.Sprintf("npm installed %q, which the attested lock does not bind (it has no such entry)", name)
 		}
 		want, msg := npmInstalledEntryOf("package-lock.json entry "+strconv.Quote(name), raw)
 		if msg != "" {
 			return msg
 		}
 		if got.Link || got.Resolved != want.Resolved || got.Integrity != want.Integrity {
-			return fmt.Sprintf("npm installed %s from %q (%s), which the attested lock does not bind (it locks %q, %s)", name, got.Resolved, got.Integrity, want.Resolved, want.Integrity)
+			return fmt.Sprintf("npm installed %q from %q (%q), which the attested lock does not bind (it locks %q, %q)", name, got.Resolved, got.Integrity, want.Resolved, want.Integrity)
 		}
 	}
 	return ""
@@ -1040,7 +1076,9 @@ func verifierNpmCheck(home, source string, s NpmStaging) error {
 // scrubbed PATH must be npmNodeFloor and npmNpmFloor or later before npm runs.
 // Directly before npm ci, the package directory must hold no
 // npm-shrinkwrap.json (admission refuses a tracked one; this catches one that
-// appeared since); directly after it, the installed tree must match the
+// appeared since, and stops on any error but "no such file"). Both npm
+// commands name dir, which is absolute, as --prefix, so the npm project root is
+// fixed to the package. Directly after npm ci, the installed tree must match the
 // attested lock (npmInstalledProblem) before any build script runs.
 func npmStageRun(dir, pkg, cache string, lock []byte, build bool) error {
 	scratch, home, tmp, err := npmStageDirs()
@@ -1056,17 +1094,20 @@ func npmStageRun(dir, pkg, cache string, lock []byte, build bool) error {
 		return Refused(p)
 	}
 	logs := filepath.Join(scratch, "logs")
-	if _, err := os.Lstat(filepath.Join(dir, "npm-shrinkwrap.json")); err == nil {
+	switch _, err := os.Lstat(filepath.Join(dir, "npm-shrinkwrap.json")); {
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return Unverifiable("cannot check npm staging package "+pkg+" for an npm-shrinkwrap.json", err)
+	case err == nil:
 		return Refused("npm staging package " + pkg + " has an npm-shrinkwrap.json, which npm ci reads in place of package-lock.json; npm staging screens only package-lock.json")
 	}
-	if err := npmStageCommand(dir, env, "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache, "--logs-dir", logs); err != nil {
+	if err := npmStageCommand(dir, env, "ci", "--prefix", dir, "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache, "--logs-dir", logs); err != nil {
 		return Unverifiable("npm ci --offline could not stage the package's dependencies from the cache", err)
 	}
 	if p := npmInstalledProblem(dir, lock); p != "" {
 		return Refused(p)
 	}
 	if build {
-		if err := npmStageCommand(dir, env, "run", "build", "--offline", "--ignore-scripts", "--logs-dir", logs); err != nil {
+		if err := npmStageCommand(dir, env, "run", "build", "--prefix", dir, "--offline", "--ignore-scripts", "--logs-dir", logs); err != nil {
 			return Unverifiable("the package's build script failed during npm staging", err)
 		}
 	}
@@ -1077,14 +1118,16 @@ func npmStageRun(dir, pkg, cache string, lock []byte, build bool) error {
 // local pre-work admission first, so nothing is staged into a home that already
 // holds an unattested file. It runs, in the package directory,
 //
-//	npm ci --offline --ignore-scripts --no-audit --no-fund --cache <cache>
+//	npm ci --prefix <package> --offline --ignore-scripts --no-audit --no-fund --cache <cache>
 //
-// and, with build, `npm run build --offline --ignore-scripts` (the package's
-// own attested build script; no dependency's install script runs), both under
-// npmStageEnv: an allow-listed environment with a fresh, empty HOME and TMPDIR.
+// and, with build, `npm run build --prefix <package> --offline
+// --ignore-scripts` (the package's own attested build script; no dependency's
+// install script runs), both under npmStageEnv: an allow-listed environment
+// with a fresh, empty HOME and TMPDIR.
 // (An admitted Verify row's fresh HOME holds a keys-only roster copy; this
 // step's holds nothing.) Before npm runs (#9193), the attested lock must pass
-// npmLockProblem and the attested package.json npmManifestProblem, the node
+// npmLockProblem and the attested package.json npmManifestProblem, no
+// package.json above the package may set workspaces (npmParentCheck), the node
 // and npm on the scrubbed PATH must be npmNodeFloor and npmNpmFloor or later,
 // and the cache's digest is taken; after npm ci, the tree npm records it
 // installed must match the lock (npmInstalledProblem), and after the step the
@@ -1139,6 +1182,9 @@ func StageVerifierNpm(root, brief, pkg, cache string, build bool) (VerifierRecei
 	}
 	if p := npmManifestProblem(manifest); p != "" {
 		return r.VerifierReceipt, Refused(p)
+	}
+	if err := npmParentCheck(home, pkg); err != nil {
+		return r.VerifierReceipt, err
 	}
 	// The cache's bytes are bound before npm reads them and must be the same
 	// after: with --offline npm only reads the cache, and on a tarball whose
