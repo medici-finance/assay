@@ -36,7 +36,7 @@ domain: complicated
 outcome: none
 consumers:
   - "spec/cell-op-v1.md: follow-up desk-containers/45 (this brief: the class section and the amended sections)"
-  - "schemas/cell-op-v1.json: follow-up desk-containers/45 (this brief: the new reason)"
+  - "schemas/cell-op-v1.json: follow-up desk-containers/45 (this brief: the new reason and the partial description)"
   - "tools/desk/internal/cellop/: follow-up desk-containers/45 (this brief: the reason constant and its schema test)"
   - "tools/desk/cmd/cellctl/: follow-up desk-containers/45 (this brief: the form, its gate and the consent lists)"
   - "tools/desk/cmd/deskwt/: follow-up desk-containers/45 (this brief: the lock re-read before a removal)"
@@ -77,8 +77,9 @@ facts (freshness-checked 2026-12-22 @ 631d760dd1):
   without even the mistake guard.
 - **What already deletes unattended.** Every desk supervisor sweeps scratch, every 6 hours by
   default (`scratch_maintain.go`). Supervisors in cadence mode also trim the Go cache between
-  passes. Every desk boot runs `deskwt prune` once (`tools/desk/cmd/deskboot/boot.go`). None of
-  these goes through `cellctl gc`.
+  passes. Every desk boot runs `deskwt prune` once (`tools/desk/cmd/deskboot/boot.go`), and an
+  operator can install a host timer that runs `deskwt prune --interval` (`tools/desk/README.md`,
+  "The prune loop"). None of these goes through `cellctl gc`.
 - **What gc does.** `cellctl gc <cell>` is a dry run over three kinds of target: `scratch`,
   `go-cache` and one `worktrees:<root>` per checkout (`gc.go`, `gcTargets`). `--run` and `--apply`
   change state on a terminal only, through `gcApplyAction`.
@@ -90,7 +91,9 @@ facts (freshness-checked 2026-12-22 @ 631d760dd1):
   - `cellcache` takes its own locks and re-validates before it removes.
   - `deskwt prune` takes an exclusive lock and keeps a worktree that is locked, current, unmerged
     or has uncommitted changes to tracked files. Its clean check ignores untracked files, so an
-    untracked file in a merged worktree is deleted with it.
+    untracked file in a merged worktree is deleted with it. It also retires an exited review
+    checkout whose head is published, merged or not (`reviewretire.go`), and deletes local branches
+    whose content is proven to be on main (`branchgc.go`).
 - **Prune reads locks early.** It reads the worktree lock list before the candidate loop
   (`prune.go`, `lockedWorktrees`), so a lock taken later in the same sweep is not seen.
 - **A gap in apply.** The dry run passes the role to `deskwt prune`; `gcApplyAction` passes an
@@ -122,7 +125,7 @@ break them one at a time.
 
 ## Read first
 
-- `spec/cell-op-v1.md` §1 and §§5 to 10.
+- `spec/cell-op-v1.md` §1, §2 and §§5 to 10.
 - `docs/streams/decisions/DR-cell-op-contract.md`: this brief amends one of its choices.
 - `tools/desk/cmd/cellctl/gc.go` in full, and `consent_flag_test.go`.
 - Related, not needed to start: `desk-containers/24` (the gc verb), `desk-containers/46` (the schedule).
@@ -136,8 +139,9 @@ it were written down. This decision is whether to accept those rules.
 
 Some cleanup already runs with nobody watching. Every desk window clears finished temporary folders
 every six hours. Windows that work in timed passes also trim the build cache, and each desk clears
-finished worktrees once when it starts. Between starts nothing clears worktrees, and a window left
-open for a person never trims the build cache.
+finished worktrees once when it starts. Between starts, worktrees are cleared only on a machine
+where an operator has installed a separate timer for it. A window left open for a person never
+trims the build cache.
 
 The proposed rules:
 
@@ -156,7 +160,10 @@ What each cleaner deletes, by its existing rules:
   was never signed off, loses its working files after 24 hours. A task still running is kept.
 - **Worktrees:** one is removed only when its commits are merged and no tracked file has changed.
   An untracked file left in a merged worktree is deleted with it. Unmerged commits, changed
-  tracked files and locked worktrees are kept.
+  tracked files and locked worktrees are kept. The same cleaner removes two more things. A finished
+  review's checkout goes once the review has been handed over and the commit it was reading is
+  published, even if that commit is not merged. A local branch goes only when everything on it is
+  already on the main branch.
 - **Build cache:** entries over the size limit go. They can be rebuilt.
 
 What this gives up: this command no longer needs a person at a terminal. The desk-session refusal
@@ -170,7 +177,7 @@ Options:
 1. **Accept the class with cleanup as its only member (recommended)** — the rules are written into
    the contract, the command gains the unattended form, and scheduling work can follow.
 2. **Keep cleanup at a terminal only** — nothing changes. Today's partial cleanup goes on, clearing
-   worktrees between desk starts stays a manual chore, and the scheduling work is withdrawn.
+   worktrees between desk starts still needs the separate timer or a person, and the scheduling work is withdrawn.
 
 Default if no answer: none — blocks until answered
 
@@ -201,7 +208,9 @@ Default if no answer: none — blocks until answered
    - the plain statement that the `desk-session` refusal is a mistake guard and not authorization.
 
    Then amend §1, §2, §5, §6, §8, §9 and §10 so none of them contradicts it. In §2, add `stopped`
-   to the list of reasons, and define the outcomes of a class run as Task 5 states them. In §6,
+   to the list of reasons, and define the outcomes of a class run as Task 5 states them. The
+   schema's `outcome` description defines `partial` as a later action failing: change it with §2,
+   so that both allow the failure in either order. In §6,
    exempt the class from the opening terminal sentence and from the plan, confirm and consume
    steps. API apply and approval-based apply stay deferred.
 3. **Add the gate.** In `maintain.go`, declare the class as one list in code and a
