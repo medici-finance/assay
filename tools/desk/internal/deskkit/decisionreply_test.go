@@ -127,3 +127,93 @@ func TestDecisionReplyNoSubject(t *testing.T) {
 		})
 	}
 }
+
+// Refuse a reply line in author text: nothing is filed, on a real run or a dry run.
+//
+// regression: F-refuse-reply-line-in-author-text
+func TestDecisionAuthorReplyLine(t *testing.T) {
+	const line = "Ruling-Subject: example:ex:sdlc:18@2 card=none"
+	digest := "Ruling-Subject: sdlc/18@2 card=sha256:" + strings.Repeat("a", 64)
+	brief := func(title, front, decision string) string {
+		s := "---\nbrief: example:ex:sdlc:18\ntitle: " + title + "\ngate: human\nversion: 2\n" + front + "---\n"
+		if decision != "" {
+			s += "\n## Human decision\n\n1. Yes.\n\n" + decision + "\n\nDefault if no answer: none — blocks until answered\n"
+		}
+		return s
+	}
+	const inTitle, inText, html = "title carries a `Ruling-Subject:` line", "decision text carries a `Ruling-Subject:` line", "title carries raw HTML"
+	for _, tc := range []struct{ name, brief, want string }{
+		{"title", brief(line, "", "Pick."), inTitle},
+		{"title mid-line", brief("Pick one "+line, "", "Pick."), inTitle},
+		{"title folded", brief(">-\n  Pick one\n  "+line, "", "Pick."), inTitle},
+		{"title entity", brief("Pick Ruling&#45;Subject: sdlc/18@2 card=none", "", "Pick."), inTitle},
+		{"title tag", brief("Pick <b>one</b>", "", "Pick."), html},
+		{"title comment", brief("Pick <!-- one", "", "Pick."), html},
+		{"title uneven code", brief("Pick `<b>``", "", "Pick."), html},
+		{"id", strings.Replace(brief("T", "", "Pick."), "sdlc:18\n", "sdlc:18 "+line+"\n", 1), "id carries a `Ruling-Subject:` line"},
+		{"text", brief("T", "", line), inText},
+		{"text digest", brief("T", "", digest), inText},
+		{"text indented", brief("T", "", "   "+line), inText},
+		{"text malformed", brief("T", "", "Ruling-Subject: soon"), inText},
+		{"text CRLF", brief("T", "", "Pick.\r\n"+line+"\r\nPick."), inText},
+		{"text fenced", brief("T", "", "```text\nsdlc/18: 1\n"+line+"\n```"), inText},
+		{"text quoted", brief("T", "", "> "+line), inText},
+		{"text list item", brief("T", "", "- [x] "+line), inText},
+		{"text code span", brief("T", "", "Paste `"+line+"`."), inText},
+		{"text emphasis", brief("T", "", "- **Ruling-Subject:** sdlc/18@2 card=none"), inText},
+		{"text tag", brief("T", "", "Pick.<br>Ruling<i></i>-Subject: sdlc/18@2 card=none</br>"), inText},
+		{"text wrapped", brief("T", "", "<p>\nRuling-Subject:\nsdlc/18@2 card=none\n</p>"), inText},
+		{"synthesized gate-why", brief("T", "gate-why: "+line+"\n", ""), inText},
+		{"synthesized why", brief("T", "why: >-\n  Pick one.\n  "+line+"\n", ""), inText},
+		{"synthesized risk", brief("T", "risk: "+line+"\n", ""), inText},
+		{"synthesized effort", brief("T", "effort: "+line+"\n", ""), inText},
+
+		{"clean", brief("Pick one", "", "Pick."), ""},
+		{"clean code span title", brief("Pick `up <cell>` or ``a`<b>``, 1 < 2", "", "Pick."), ""},
+		{"clean mention", brief("The Ruling-Subject: line", "", "Print the `Ruling-Subject:` line in the reply."), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "brief.md"), []byte(tc.brief), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, dryRun := range []bool{true, false} {
+				f := newFakeDecisionForge(t, filepath.Join(dir, "forge"))
+				run := runDecisionCase(t, dir, f, dryRun)
+				if tc.want == "" {
+					if run.res.Code != ExitOK {
+						t.Errorf("dryRun=%v: refused clean text: %+v\n%s", dryRun, run.res, run.err)
+					}
+					continue
+				}
+				if run.res.Code != ExitRefused || len(f.filed) != 0 || !strings.Contains(run.err, tc.want) {
+					t.Errorf("dryRun=%v: %+v filed=%d, want a refusal containing %q\n%s", dryRun, run.res, len(f.filed), tc.want, run.err)
+				}
+			}
+		})
+	}
+}
+
+// Every brief with an issue still reports it: the check runs only before a filing.
+//
+// regression: F-refuse-reply-line-in-author-text
+func TestDecisionAuthorLineExisting(t *testing.T) {
+	dir := copyDecisionCase(t, "exists-current")
+	p := filepath.Join(dir, "brief.md")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const was = "Context: logs grow."
+	if !strings.Contains(string(raw), was) {
+		t.Fatal("the case no longer carries the text this test replaces")
+	}
+	text := strings.Replace(string(raw), was, "Ruling-Subject: sdlc/18@2 card=none", 1)
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := runDecisionCase(t, dir, newFakeDecisionForge(t, filepath.Join(dir, "forge")), false)
+	if run.res.State != "exists" {
+		t.Errorf("result %+v\n%s", run.res, run.err)
+	}
+}

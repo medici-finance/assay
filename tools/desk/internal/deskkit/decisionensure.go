@@ -18,7 +18,8 @@ package deskkit
 //     issue state — so a brief that ever had a decision issue never gets a second one;
 //   - the composed issue: the same title and body marker, so either side's filing dedupes
 //     against the other's. The bodies differ in the reply instructions only: this port
-//     prints the whole reply a ruling needs (decisionreply.go).
+//     prints the whole reply a ruling needs (decisionreply.go). It also refuses a reply line
+//     in author text (decisionAuthorTextProblem).
 //
 // ORDER IS LOAD-BEARING. Every existing-record lookup runs before the body is composed and
 // gated: a brief that already has an issue reports `exists:` and is never refused over a body
@@ -329,6 +330,10 @@ func (e *decisionEnsure) run() DecisionEnsureResult {
 	} else {
 		e.err("NOTICE: no author default — blocks (no '## Human decision' section; falling back to the synthesized body, which the tool composes with its own 'none' default — an author-written one is preferred)")
 		core = decisionSynthesizedCore(fm)
+	}
+	// Author text only: the tool's own reply block is composed after this check.
+	if problem := decisionAuthorTextProblem(briefID, title, core); problem != "" {
+		return e.refused("%s", problem)
 	}
 	reply, noSubject := decisionReplyHelp(fm, briefID, core)
 	if noSubject != "" {

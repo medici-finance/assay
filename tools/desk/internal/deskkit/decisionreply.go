@@ -9,6 +9,8 @@ package deskkit
 
 import (
 	"fmt"
+	"html"
+	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/workref"
@@ -92,3 +94,104 @@ func decisionSameBrief(a, b workref.Identity) bool {
 	same := func(x, y string) bool { return x == "" || y == "" || x == y }
 	return a.Stream == b.Stream && a.Number == b.Number && same(a.Cell, b.Cell) && same(a.Repo, b.Repo)
 }
+
+// decisionAuthorTextProblem refuses a reply line in author text: the brief id, the title and
+// the decision text must carry no `Ruling-Subject:` line, and the id and title no raw HTML.
+// It returns the refusal, or "" when the text is fine.
+func decisionAuthorTextProblem(briefID, title, core string) string {
+	for _, p := range []struct{ name, text string }{
+		{"`brief:` id", briefID}, {"title", title}, {"decision text", core},
+	} {
+		if decisionHasReplyLine(p.text) {
+			return "the brief's " + p.name + " carries a `" + workref.RulingSubjectPrefix + "` line — remove it; the tool prints the reply line itself"
+		}
+	}
+	for _, p := range []struct{ name, text string }{{"`brief:` id", briefID}, {"title", title}} {
+		if decisionHasRawHTML(p.text) {
+			return "the brief's " + p.name + " carries raw HTML — remove it, or put a literal `<...>` in a code span"
+		}
+	}
+	return ""
+}
+
+var (
+	decisionTagRe = regexp.MustCompile(`(?s)<!--.*?-->|<[A-Za-z/!?][^>]*>`)
+	// decisionMarkup drops the inline Markdown characters that do not show when rendered.
+	decisionMarkup = strings.NewReplacer("*", "", "_", "", "`", "", "~", "", `\`, "", "[", "", "]", " ")
+)
+
+// decisionHasReplyLine reports whether the ruling reader finds a subject line in text: any
+// line it reads as one, well formed or not, or a complete one anywhere in the text, as
+// written or with its markup removed. A bare mention of the prefix in a sentence is not one.
+func decisionHasReplyLine(text string) bool {
+	reads := func(s string) bool {
+		line, err := workref.ParseRulingSubject(s)
+		return line != nil || err != nil
+	}
+	if reads(text) {
+		return true
+	}
+	for _, s := range []string{text, decisionTagRe.ReplaceAllString(text, "")} {
+		s = decisionMarkup.Replace(html.UnescapeString(s))
+		if reads(s) {
+			return true
+		}
+		for {
+			i := strings.Index(s, workref.RulingSubjectPrefix)
+			if i < 0 {
+				break
+			}
+			s = s[i:]
+			if f := strings.Fields(s); len(f) >= 3 {
+				card := f[2]
+				if end := strings.IndexFunc(card, func(r rune) bool {
+					return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyz0123456789=:", r)
+				}); end >= 0 {
+					card = card[:end]
+				}
+				if line, _ := workref.ParseRulingSubject(f[0] + " " + f[1] + " " + card); line != nil {
+					return true
+				}
+			}
+			s = s[len(workref.RulingSubjectPrefix):]
+		}
+	}
+	return false
+}
+
+// decisionHasRawHTML reports an HTML tag, comment or declaration opener in one line of
+// Markdown, outside code spans and backslash escapes. A code span closes at the next backtick
+// run of the same length; an unclosed run is literal.
+func decisionHasRawHTML(s string) bool {
+	run := func(i int) int {
+		n := 0
+		for i+n < len(s) && s[i+n] == '`' {
+			n++
+		}
+		return n
+	}
+	for i := 0; i < len(s); {
+		switch {
+		case s[i] == '\\':
+			i += 2
+		case s[i] == '`':
+			n := run(i)
+			i += n
+			for j := i; j < len(s); {
+				m := run(j)
+				if m == n {
+					i = j + m
+					break
+				}
+				j += max(m, 1)
+			}
+		case decisionTagOpenRe.MatchString(s[i:]):
+			return true
+		default:
+			i++
+		}
+	}
+	return false
+}
+
+var decisionTagOpenRe = regexp.MustCompile(`^<[A-Za-z/!?]`)
