@@ -38,7 +38,7 @@ profile. Later adoption, profile qualification and activation gates remain separ
 | 09 | [Qualify interactive Kubernetes standing desks through the shared runner](brief-09-qualify-interactive-kubernetes-standing-desks-through-the-shared-runner.md) | 11 | M | todo | — | — |
 | 10 | [Evaluate a Pi Durable runner with offline recovery fixtures](brief-10-evaluate-a-pi-durable-runner-with-offline-recovery-fixtures.md) | 1 | M | implemented | — | — |
 | 11 | [Evaluate Vercel durable-harness hosting against the Pi runner baseline](brief-11-evaluate-vercel-durable-harness-hosting-against-the-pi-runner-baseline.md) | 2 | M | todo | — | — |
-| 12 | [Evaluate Agent Host Protocol for Cockpit and Cell API session access](brief-12-evaluate-ahp-session-access.md) | 1 | M | todo | — | — |
+| 12 | [Evaluate Agent Host Protocol for Cockpit and Cell API session access](brief-12-evaluate-ahp-session-access.md) | 1 | M | implemented | — | — |
 <!-- statusgen:briefs:end -->
 
 The generator owns the table. All briefs are M-sized, strong-tier work. New tests and
