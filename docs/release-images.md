@@ -85,10 +85,10 @@ roll remains a separate downstream job under its own existing identity.
    script is a `root:root` regular file, executable, with no set-user-id or
    set-group-id bit, that neither its group nor others can write, and,
    executed directly with no argument, prints its usage and exits 2. It runs
-   the row tools `jq`, `shellcheck`, `tmux`, `yq`, `rg`, `unshare`, `node` and `pdftotext` from `PATH`, so a release
+   the row tools `jq`, `shellcheck`, `tmux`, `yq`, `rg`, `unshare`, `node`, `npm` and `pdftotext` from `PATH`, so a release
    whose runner lacks one stops before any push; `yq --version` must also name
    mikefarah, since rows reject any other program called `yq`, and `unshare --version`
-   must name util-linux. The probe
+   must name util-linux, and `node --version` must print the pinned Node version. The probe
    prints Python and distribution versions into the release build log. It uses
    no pulls, network, mounts or credentials; it runs as user 1000:1000 with a
    read-only root, all capabilities dropped, no new privileges, default seccomp
@@ -297,22 +297,37 @@ recorded on #8867. `check.py` runs `rg -q` on a go test PASS line, and
 `unshare` has no pin of its own: it ships in the base image's `util-linux`. `check.py`
 probes it anyway, so a base image that drops it stops the release, and the same test
 keeps that probe in place.
-`nodejs=18.20.4+dfsg-1~deb12u3` and `poppler-utils=22.12.0-2+deb12u3` are two more direct
-Debian pins in the same block, added because some Verify rows run a page's script with `node`
-or read a rendered PDF's text with `pdftotext`, and exit 127 in a runner without them. Their
-risk summary (publisher, exact versions and release dates, permissions, persistence,
-transitive packages, the rejected alternative) is recorded on #9054. It admits the two
-packages and exactly the 35 bookworm packages they pull in on `linux/amd64` and
-`linux/arm64` (8 for `nodejs`, 27 for `poppler-utils`), and the Dockerfile pins every one of
-them at its assessed version, so apt chooses none of their versions. Both direct pins are
-bookworm security updates, so like `jq` they fail closed once superseded, and so does any
-transitive pin the archive replaces. As with PostgreSQL, the build does not fail on an extra
-unpinned package, so confirm from the staged build's `packages.txt` that apt installed these 37
-and nothing else new. No package in the set installs a set-id file, a service or a timer; `nodejs` and `fontconfig-config` run a `postinst` at build time only. Bookworm's
-Node.js is the 18.x line, past upstream end of life but still patched by Debian; the runner uses
-it only to run rows offline. `check.py` runs `node --version` and `pdftotext -v`, and
-`verifyrunner_rg_test.go` holds both direct pins, all 35 transitive pins and both probes in
-place. A change to any of them is a new assessment.
+`poppler-utils=22.12.0-2+deb12u3` is one more direct Debian pin in the same block, added
+because some Verify rows read a rendered PDF's text with `pdftotext` and exit 127 in a runner
+without it. Its risk summary (publisher, exact versions and release dates, permissions,
+persistence, transitive packages, the rejected alternative) is recorded on #9054. It admits the
+package and exactly the 27 bookworm packages it pulls in on `linux/amd64` and `linux/arm64`,
+and the Dockerfile pins every one of them at its assessed version, so apt chooses none of
+their versions. The direct pin is a bookworm security update, so like `jq` it fails closed once
+superseded, and so does any transitive pin the archive replaces. As with PostgreSQL, the build
+does not fail on an extra unpinned package, so confirm from the staged build's `packages.txt`
+that apt installed these 28 and nothing else new. No package in the set installs a set-id
+file, a service or a timer; `fontconfig-config` runs a `postinst` at build time only.
+`check.py` runs `pdftotext -v`, and `verifyrunner_rg_test.go` holds the direct pin, all 27
+transitive pins and the probe in place. A change to any of them is a new assessment.
+`node` and `npm` are not Debian packages
+([issue 9193](https://github.com/medici-finance/assay/issues/9193)). #9054 first shipped
+bookworm's `nodejs` (Node 18, with 8 transitive packages and no `npm`), but the npm staging
+step needs Node 22 or later and its `npm`. The `nodefetch` build stage now fetches the fleet's
+pinned upstream release, the same `NODE_VERSION` and per-architecture sha256 ARGs as
+`containers/base/Dockerfile`, over https, checks the `.tar.xz` against the pin before unpacking
+it, and fails closed on any other architecture or a mismatch. Only the `node` binary, the
+`npm` package bundled with that release and a two-line `npm` wrapper reach the final stage, as
+`root:root` under `/usr/local/bin` and `/usr/local/lib/nodejs`: no `corepack`, no `npx`, no
+headers and no globally installed package, and `xz-utils` stays in the build stage. The last
+RUN gates `node --version` on the pin and `npm --version` on major 10, refuses an
+`/usr/bin/node`, `npx` or `corepack`, and adds `/usr/local/lib/nodejs` to the install-mode
+gate. `check.py` requires `node --version` to print exactly the pinned version and runs
+`npm --version`. `verifyrunner_node_test.go` holds the pin equal to the base image's and to a
+reviewed `knownToolTarballs` row, and holds the check, the copy, the gates and both probes in
+place. To bump Node, follow the base image's procedure in `containers/README.md` and change
+both Dockerfiles, `basepins_test.go` and `check.py` in one change. The version bundled with
+`npm` follows from the Node pin and is not pinned separately.
 `yq` is not a Debian package: bookworm's `yq` is a different program. The Dockerfile
 fetches mikefarah yq's static release binary over https, checks it against a per-architecture
 sha256 pin (amd64 and arm64) before installing it root-owned at `/usr/local/bin/yq`, and
@@ -473,7 +488,7 @@ database, the roots and the cache before it downloads anything. The cache path m
 hold no comma, quote, whitespace or control character, since it is written into
 the container's `--mount` option list. It refuses if the download changes either file, records
 the cache's digest and roots in the receipt as `module_cache`, and prints the
-container flags the run needs: `--network none --read-only`, the cache mounted
+container flags the run needs: `--init` (printed on every open), `--network none --read-only`, the cache mounted
 read-only at `/go/pkg/mod`, and `GOMODCACHE=/go/pkg/mod`, `GOPROXY=off`,
 `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly`. A failed download is could-not-check
 with no receipt. The image's baked cache is never a fall-back.

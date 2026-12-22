@@ -2,10 +2,10 @@ module github.com/medici-finance/assay/statusgen
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
-	github.com/go-git/go-git/v5 v5.19.4
+	github.com/go-git/go-git/v5 v5.19.5
 	github.com/medici-finance/assay/deskcore v0.0.0-00010101000000-000000000000
 	github.com/medici-finance/assay/forgeread v0.0.0-00010101000000-000000000000
 	github.com/medici-finance/assay/gitcore v0.0.0-00010101000000-000000000000
@@ -46,8 +46,8 @@ require (
 	github.com/xanzy/ssh-agent v0.3.3 // indirect
 	go.uber.org/atomic v1.9.0 // indirect
 	go.uber.org/multierr v1.9.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
 

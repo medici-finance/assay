@@ -443,9 +443,9 @@ func TestReadyIdempotentNoop(t *testing.T) {
 // defends the AUTHOR account. GitHub's self-approval block has nothing to say about a
 // third-party App re-posting a verdict, and the reviewer App's private key is readable by
 // every session running as the same OS user — any of them can mint the App's token and post
-// whatever review it likes. LIVE EVIDENCE (2026-07-14, decks#17 and decks#11, 34 seconds
+// whatever review it likes. LIVE EVIDENCE (two pull requests, seconds
 // apart): both flipped to APPROVED at an UNCHANGED head, with no intervening commit, while a
-// blocking CHANGES_REQUESTED stood — on #17 that blocker was the repo owner's own direct instruction
+// blocking CHANGES_REQUESTED stood — on one of them that blocker was the repo owner's own direct instruction
 // given 20 minutes earlier. "An approval at an unchanged head cannot be a re-verification —
 // there is nothing new to verify."
 //
@@ -456,7 +456,7 @@ func TestReadyIdempotentNoop(t *testing.T) {
 // head, then a second review from the same App flips to APPROVED at the SAME head (no push,
 // no new commit_id in between). Before this fix, latestAppVerdict took "the chronologically
 // last decisive review" unconditionally, so this sequence satisfied gate (b) and flipped —
-// this test is what would have caught decks#17 / decks#11 before they were live.
+// this test is what would have caught both cases before they were live.
 func TestReadyNoOpApprovalSameHeadExit5(t *testing.T) {
 	f, _ := setupFake(t)
 	f.reviews = []reviewInfo{

@@ -83,8 +83,9 @@ or traversal into another storage domain. Each cell has its own byte budget;
 cells on the same filesystem sample the same available-space pool. There is no
 aggregate cross-cell quota or reservation for future build writes. `gopath` is
 stable but never reclaimed: installed executables are not disposable compiler
-or module cache entries. `tmp` is outside the budget too: it holds only build
-work directories, which the sweep in "Build work directories" removes by age.
+or module cache entries. `tmp` is outside the budget too: it holds build work
+directories and test temporary directories, which the sweep in "Build work
+directories" removes by age.
 Scratch, worktrees and session evidence are excluded.
 
 ## Build work directories
@@ -116,9 +117,22 @@ removed only when both hold:
   directory. This also covers a `GOTMPDIR` user the records cannot see, such as
   a shell that copied the variables.
 
-A directory that is not named `go-build*`, or that fails either test, is kept.
+A directory that fails either test is kept. One that its build removes while the
+sweep runs is already gone: it is neither kept nor refused.
+
+`go test` also creates each test's temporary directory (`t.TempDir()`) under
+`GOTMPDIR`, and a killed test binary leaves it behind. The sweep applies the same
+two tests to every entry not named `go-build*`, with one addition: a test can set
+its directory's modification time back, so the directory's inode change time,
+which cannot be set, must pass both tests too. There can be hundreds of these, so
+the report counts them in `tmp_sweep.other` and does not name them: `removed` and
+`removed_bytes`, and `kept`, which includes `held` (with `held_bytes`) and
+`refused`. When any is refused, `reason` names the first. A temporary directory
+that holds a symlink or a hard link is refused, so it stays until someone removes
+it by hand.
+
 The sweep never holds admission: a refusal is reported in the pass's
-`tmp_sweep` object (`removed`, `removed_bytes`, `kept`, `held` and a `reason`
+`tmp_sweep` object (`removed`, `removed_bytes`, `kept`, `held`, `other` and a `reason`
 starting `could-not-check`), never as a pass failure. A dry run (`status`) lists
 what it would remove and removes nothing.
 
@@ -127,7 +141,7 @@ alone. A standing role window is an active record for as long as it runs, so
 every work directory created after it enrolled is kept, whichever consumer
 created it, including consumers that have already exited: the sweep cannot tell
 whose directory it is, and no PID or age is accepted as proof. Each such
-directory is listed in `held` with the record that holds it, so a window holding
+`go-build*` directory is listed in `held` with the record that holds it, so a window holding
 the sweep is visible in the report. The record named is the oldest live one. A
 directory goes at the first pass after every live record that enrolled before it
 last changed is released; until then each pass names the oldest such record

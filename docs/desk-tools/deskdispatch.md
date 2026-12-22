@@ -143,6 +143,56 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   directories, and only while they still hash to that digest; any other unattested file,
   and any staged change, still refuses with exit 5. statusgen verifyrun writes the digest
   on the host-lane witness as an Npm-Staging: sha256:<hex> line. Same-repository runs only.
+  Before npm runs (#9193), the step refuses (exit 5) when: the package's package-lock.json
+  is not the attested blob; the lock is not lockfileVersion 2 or 3, or has no packages map
+  holding its root entry (the screen reads installed entries only there), or has an entry
+  key that is not a node_modules path; the screen cannot read the lock's keys exactly as
+  npm does (a key that matches a screened key only by case folding, a repeated key, or a
+  key that does not decode cleanly); any entry other than the root is a link, resolves to
+  anything but a plain https registry tarball (git, file:, http:, no resolved URL, a host
+  that is not a lowercase ASCII name, a hosted-git address, credentials, a #fragment or a
+  non-ASCII byte in the URL, or a path not ending in .tgz), lacks a sha512 integrity (npm
+  checks only entries that carry one), or sets hasShrinkwrap; no entry is passed over, so
+  a lock with bundled dependencies refuses; any lock entry (the root included) or the
+  attested package.json carries, in dependencies, devDependencies, optionalDependencies,
+  peerDependencies or overrides, a spec that is not a registry version range, a tag or an
+  npm: alias of one (a URL, git or hosted-git address, file:, link: or path spec), or that
+  is a valid range or tag outside the plain spellings the screen accepts (a spec in an
+  overrides selector is screened the same way, every dependency and selector name must be
+  a plain package name, a null spec refuses, and so does a packageExtensions
+  member, or a workspaces member of the root or package.json, whose dependencies the screen does not read), since
+  npm re-resolves an edge the locked entry does not satisfy and npm ci checks only
+  versions against the lock; a package.json in a directory above DIR, up to and including
+  HOME, sets workspaces or cannot be read as npm reads it (the npm project root is fixed to
+  the package: both npm commands name DIR as --prefix); CACHE holds anything but regular
+  files and directories; the
+  node on the scrubbed PATH is older than Node 22; or the npm on it is older than npm 10
+  or prints no readable version. Directly before npm ci it refuses when the package
+  directory holds an npm-shrinkwrap.json, which npm ci would read in place of
+  package-lock.json, and stops (exit 6) if it cannot tell. Directly after npm ci, and before any build script, it refuses unless
+  npm's record of the tree it installed (node_modules/.package-lock.json) exists and every
+  entry in it is an entry of the attested lock with the lock's own resolved URL and
+  integrity (a lock entry npm skipped, such as another platform's optional dependency, is
+  not an error); this reads npm's own record and does not recompute installed bytes. The
+  screen judges the lock's and package.json's text only: it does not check what a
+  registry tarball contains or settings in a project .npmrc, and an all-numeric host may
+  be read by npm as an IPv4 address (npm fetches nothing offline, and the integrity still
+  binds the bytes). It digests CACHE's files before npm runs and again after; a cache that
+  changed refuses and nothing is admitted (an offline npm that finds a cached tarball
+  whose bytes miss the lock's integrity drops the entry and fails, never fetching). npm
+  logs go beside the step's HOME and TMPDIR, never into CACHE. The cache digest is bound
+  to the run record with the staging digest, and verifyrun writes it as an
+  Npm-Cache: sha256:<hex> line directly above Npm-Staging.
+  Filling CACHE is host provisioning outside the home, before the run, and is the one
+  networked step: from a scratch directory holding only copies of the package's
+  package.json and package-lock.json (as attested), run, under the same kind of scrubbed
+  environment (env -i with PATH, a fresh HOME, npm_config_userconfig and
+  npm_config_globalconfig pointing at two different absent files (npm refuses to start
+  when both name the same path), npm_config_update_notifier=false):
+      npm ci --ignore-scripts --no-audit --no-fund --cache CACHE --logs-dir SCRATCH/logs
+  then delete the scratch directory. npm checks each tarball it writes against the
+  lock's sha512 integrity. The digest the record binds is the sha256 over the sorted
+  "path NUL mode NUL sha256-of-bytes NUL" entries of CACHE's regular files.
 
 WORKER PRE-WORK (--attest-worker, opt-in). A fresh worker dispatch (no --pr) otherwise
 reports its stamp PENDING until the change opens. With --attest-worker (worker kits only;

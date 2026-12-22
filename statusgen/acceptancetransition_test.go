@@ -25,7 +25,7 @@ func contextFixture(t *testing.T, merge []bool, edit func(string, string) string
 	return contextHistoryFixture(t, merge, edit, nil)
 }
 
-func contextHistoryFixture(t *testing.T, merge []bool, edit func(string, string) string, historyEdit func(string) string) transitionFixture {
+func contextHistoryFixture(t *testing.T, merge []bool, edit func(string, string) string, historyEdit func(string) string, seed ...func(string)) transitionFixture {
 	t.Helper()
 	change := func(stage, body string) string {
 		if edit != nil {
@@ -55,6 +55,9 @@ func contextHistoryFixture(t *testing.T, merge []bool, edit func(string, string)
 	}
 	if e = os.WriteFile(filepath.Join(root, "check.sh"), []byte("#!/bin/sh\n# Synthetic local check; the option tightens execution policy.\nexit 1\n"), 0644); e != nil {
 		t.Fatal(e)
+	}
+	for _, plant := range seed {
+		plant(root)
 	}
 	vfGit(t, root, vfMailHuman, "remote", "add", "origin", "https://github.com/"+rlRepo+".git")
 	vfCommit(t, root, vfMailHuman)
@@ -1045,6 +1048,17 @@ func TestTransitionRelativeBrief(t *testing.T) {
 			prepare:  symlinkDotdotEscape,
 			wantCode: verifyrunExitCouldNot,
 			want:     "protected table: acceptance transition: cannot resolve brief path",
+		},
+		{
+			// regression: #9534
+			// The same relative spelling under --check, with no --root: an
+			// --acceptance-record run joins --root to the brief first, so only
+			// this row hands the transition check a relative path.
+			name:     "symlink-dotdot-escape-check",
+			brief:    "docs/streams/vf/esc/../brief-01-flip.md",
+			prepare:  symlinkDotdotEscape,
+			wantCode: verifyrunExitCouldNot,
+			want:     "acceptance transition: cannot resolve brief path",
 		},
 		{
 			// The same escape spelled absolutely: the raw form is the

@@ -474,7 +474,7 @@ func ciReadErr(what, head string, err error) error {
 // GitHub's self-approval block has no opinion on a third-party App re-posting a verdict.
 // Any session that can read the reviewer App's private key can mint its token and post an
 // APPROVED over a standing CHANGES_REQUESTED at an unchanged head — LIVE EVIDENCE on
-// decks#17 / decks#11 (2026-07-14, 34 seconds apart): both flipped APPROVED at an
+// two pull requests, seconds apart: both flipped APPROVED at an
 // unchanged head with a blocking review still standing, one of them over the repo owner's
 // own direct instruction. "An approval at an unchanged head cannot be a re-verification — there is
 // nothing new to verify." Once a commit carries a CHANGES_REQUESTED, only a NEW commit_id

@@ -101,10 +101,10 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
   # sha256 of go${GO_VERSION}.linux-amd64.tar.gz from go.dev/dl; the corroborate
   # job refuses any other tarball. Bump both together.
-  GO_LINUX_AMD64_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+  GO_LINUX_AMD64_SHA256: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
 
 jobs:
   lint:

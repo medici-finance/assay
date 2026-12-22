@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Milestone report: {{txt .Report.Selected}}</title>
+<style>
+:root{color-scheme:light dark;--page:#f9f9f9;--card:#fff;--ink:#191919;--muted:#666;--line:#e7e7e7;--axis:#c2c2c2;--mark:#257de0;--warn:#fbb315}
+@media (prefers-color-scheme:dark){:root{--page:#0b0b0b;--card:#191919;--ink:#efefef;--muted:#9c9c9c;--line:#303030;--axis:#474747;--mark:#338ced}}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:24px 20px 60px}
+h1{font-size:24px;line-height:1.25;margin:0 0 4px}h2{font-size:18px;margin:36px 0 8px}
+p{margin:6px 0;max-width:75ch}.muted{color:var(--muted)}code{font-size:13px;overflow-wrap:anywhere}
+.warn{border:1px solid var(--warn);border-radius:6px;padding:8px 12px;margin:12px 0;background:var(--card)}
+.state{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:14px 0}.state dt{color:var(--muted)}.state dd{margin:0}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+figcaption{display:flex;justify-content:space-between}figcaption b{font-variant-numeric:tabular-nums}
+svg{display:block}.panels svg{width:100%;height:auto}
+.trend{fill:none;stroke:var(--mark);stroke-width:2;stroke-linejoin:round}.dot{fill:var(--mark);stroke:var(--card);stroke-width:2}
+.axis{stroke:var(--axis)}.grid{stroke:var(--line)}.gap{fill:var(--muted);font-size:11px;text-anchor:middle}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.num td,.num thead th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.num tbody th{font-weight:500;white-space:nowrap}
+.box{fill:var(--card);stroke:var(--axis)}.milestone{stroke-dasharray:5 3}.selected{stroke:var(--mark);stroke-width:2}
+.edge{fill:none;stroke:var(--muted)}.t1{fill:var(--ink);font:12px ui-monospace,monospace}.t2{fill:var(--muted);font-size:12px}
+details{margin:8px 0}summary{cursor:pointer}li{overflow-wrap:anywhere}
+</style>
+</head>
+<body><main>
+{{- $r := .Report}}
+<header>
+<h1>{{if $r.Milestone}}{{txt $r.Milestone.Title}}{{else}}Milestone could not be read{{end}}</h1>
+<p><code>{{txt $r.Selected}}</code> <span class="muted">in {{$r.Repo}}, read {{day $r.GeneratedAt}}</span></p>
+<dl class="state">
+<dt>Work</dt><dd>{{work $r}}</dd>
+<dt>Acceptance</dt><dd><strong>{{acceptance $r}}</strong></dd>
+{{- if $r.Milestone}}<dt>Availability</dt><dd>{{$r.Milestone.Availability}}</dd>{{end}}
+<dt>Coverage</dt><dd>{{$r.Coverage}}{{if $r.Unknowns}}; see <a href="#coverage">what was checked and what is unknown</a>{{end}}</dd>
+</dl>
+</header>
+{{- range .Disagreements}}<p class="warn">{{.}}</p>{{end}}
+
+<section>
+<h2>Progress over the last month</h2>
+<p>{{notice}} Three seven-day period ends come first, then seven daily readings; each counts the plan in force at that time: this milestone and its prerequisite milestones, every brief once. All panels share one scale, 0 to {{.Max}}. A question mark is a reading that could not be made.</p>
+<div class="panels">
+{{- range .Panels}}
+<figure><figcaption><span>{{.Name}}</span><b>{{.Last}}</b></figcaption>
+<svg viewBox="0 0 300 106" role="img" aria-label="{{.Name}}, values in the table below">
+<line class="grid" x1="0" x2="300" y1="8" y2="8"/><line class="axis" x1="0" x2="300" y1="92" y2="92"/>
+{{- range .Lines}}<polyline class="trend" points="{{.}}"/>{{end}}
+{{- range .Dots}}<circle class="dot" cx="{{.X}}" cy="{{.Y}}" r="4"><title>{{.Label}}</title></circle>{{end}}
+{{- range .Gaps}}<text class="gap" x="{{.X}}" y="104">?<title>{{.Label}}</title></text>{{end}}
+</svg></figure>
+{{- end}}
+</div>
+<h3>The same readings as numbers</h3>
+<div class="scroll"><table class="num">
+<thead><tr><th scope="col">Briefs</th>{{range $r.Points}}<th scope="col">{{if eq .Kind "period"}}Period to {{end}}{{.Label}}</th>{{end}}</tr></thead>
+<tbody>
+{{- range $l := .Lines}}<tr><th scope="row">{{$l.Name}}</th>{{range $r.Points}}<td>{{cell . $l}}</td>{{end}}</tr>{{end}}
+{{- range $l := .Also}}<tr><th scope="row">{{$l.Name}}</th>{{range $r.Points}}<td>{{cell . $l}}</td>{{end}}</tr>{{end}}
+</tbody></table></div>
+<p class="muted">An asterisk marks a reading in which the lifecycle of some briefs could not be read. Remaining work includes blocked briefs. Withdrawn briefs are listed for disclosure.</p>
+{{- range $r.Points}}{{if or .Unknown .Blocked .UnknownLifecycle}}
+<details><summary>{{.Label}}{{if not .Counts}}: unknown{{end}}{{if .Blocked}}: {{len .Blocked}} blocked{{end}}{{if .UnknownLifecycle}}: {{.UnknownLifecycle}} unread{{end}}</summary><ul>
+{{- range .Unknown}}<li>Unknown: {{txt .}}</li>{{end}}{{range .Blocked}}<li>Blocked: {{txt .}}</li>{{end}}</ul></details>
+{{- end}}{{end}}
+</section>
+
+<section>
+<h2>Scope changes</h2>
+{{- if $r.ScopeChanges}}
+<div class="scroll"><table><thead><tr><th>When</th><th>Reading</th><th>Added</th><th>Removed</th></tr></thead><tbody>
+{{- range $r.ScopeChanges}}<tr><td>{{day .At}}<br><code>{{rev .Revision}}</code></td><td>{{.Coverage}}{{if eq .Coverage "unknown"}}: the record could not be read; the scope did not become empty{{end}}</td><td>{{range .Added}}<div>{{txt .}}</div>{{end}}</td><td>{{range .Removed}}<div>{{txt .}}</div>{{end}}</td></tr>{{end}}
+</tbody></table></div>
+{{- else}}<p>No scope change was observed in the history that was read.</p>{{end}}
+{{- range $r.Receipts}}<p>Receipt <code>{{txt .Receipt}}</code> ({{txt .State}}, {{.Coverage}}) covers {{range $i, $a := .Accepted}}{{if $i}}, {{end}}{{txt $a}}{{else}}no listed briefs{{end}}.{{if .AddedAfter}} Added after it, and not covered by it: {{range $i, $a := .AddedAfter}}{{if $i}}, {{end}}{{txt $a}}{{end}}.{{end}}</p>{{end}}
+</section>
+
+<section>
+<h2>Work dependencies</h2>
+<p>Unfinished briefs and unsatisfied milestone requirements only. Prerequisites are on the left. A dashed outline is a milestone. Parked work is shown and is not activated by this report.</p>
+{{- if .Graph.Omitted}}
+<p>The drawing is left out: it would hold {{.Graph.Omitted}} nodes. The lists below name every one.</p>
+{{- else}}
+<div class="scroll"><svg width="{{.Graph.W}}" height="{{.Graph.H}}" role="img" aria-label="Prerequisite graph, listed in the tables below">
+{{- range .Graph.Lines}}<path class="edge" d="M{{.X1}} {{.Y1}}C{{.MX}} {{.Y1}} {{.MX}} {{.Y2}} {{.X2}} {{.Y2}}"/>{{end}}
+{{- range .Graph.Boxes}}<g transform="translate({{.X}} {{.Y}})"><title>{{txt .Ref}}</title><rect class="box {{.Kind}}" width="250" height="46" rx="5"/><text class="t1" x="10" y="19">{{.Label}}</text><text class="t2" x="10" y="36">{{.Sub}}</text></g>{{end}}
+</svg></div>
+{{- end}}
+{{- if $r.Unfinished}}
+<h3>Unfinished briefs</h3>
+<div class="scroll"><table><thead><tr><th>Brief</th><th>Status</th><th>Title</th></tr></thead><tbody>
+{{- range $r.Unfinished}}<tr><td><code>{{txt .Ref}}</code></td><td>{{.Status}}{{parked .Parked}}</td><td>{{txt .Title}}{{if .Reason}}<br><span class="muted">{{txt .Reason}}</span>{{end}}</td></tr>{{end}}
+</tbody></table></div>
+{{- else if $r.Milestone}}<p>No unfinished briefs were found. {{acceptance $r}}</p>{{end}}
+{{- if .Open}}
+<h3>Milestone requirements not satisfied</h3>
+<ul>{{range .Open}}<li><code>{{txt .Ref}}</code>: {{.State}}. {{txt .Reason}}{{parked .Parked}}</li>{{end}}</ul>
+{{- end}}
+{{- if $r.Edges}}<details><summary>Every dependency shown, as a list</summary><ul>{{range $r.Edges}}<li>{{txt .From}} → {{txt .To}} ({{.Kind}})</li>{{end}}</ul></details>{{end}}
+</section>
+
+<section>
+<h2>Longest sequence of dependent work{{provisional $r.CriticalPath}}</h2>
+{{- if $r.CriticalPath.Nodes}}<ol>{{range $r.CriticalPath.Nodes}}<li><code>{{txt .}}</code></li>{{end}}</ol>{{else}}<p>No sequence could be established.</p>{{end}}
+<p class="muted">Relative weight {{$r.CriticalPath.Weight}}. It is an estimate for comparing sequences; it is not days.</p>
+{{- if $r.CriticalPath.Provisional}}<div class="warn">This sequence may change, because:<ul>{{range $r.CriticalPath.Reasons}}<li>{{txt .}}</li>{{end}}</ul></div>{{end}}
+</section>
+
+<section>
+<h2>Completed work and evidence</h2>
+{{- if or $r.Completed .Met}}
+<details><summary>{{len $r.Completed}} completed briefs, {{len .Met}} satisfied requirements</summary><ul>
+{{- range $r.Completed}}<li><code>{{txt .Ref}}</code> {{txt .Title}}. Evidence: {{txt (evidence .)}}</li>{{end}}
+{{- range .Met}}<li><code>{{txt .Ref}}</code> requirement satisfied{{parked .Parked}}</li>{{end}}</ul></details>
+{{- else}}<p>None recorded.</p>{{end}}
+{{- if $r.Milestone}}{{if $r.Milestone.Evidence}}<p>Milestone evidence: {{range $i, $e := $r.Milestone.Evidence}}{{if $i}}, {{end}}{{txt (locator $e)}}{{end}}</p>{{end}}{{end}}
+</section>
+
+<section id="coverage">
+<h2>What was checked and what is unknown</h2>
+<p>Record availability: {{$r.Provenance.Availability}}.{{if $r.Provenance.Reason}} {{txt $r.Provenance.Reason}}{{end}}</p>
+{{- if $r.Unknowns}}<ul>{{range $r.Unknowns}}<li>{{txt .}}</li>{{end}}</ul>{{end}}
+{{- if $r.Provenance.Diagnostics}}<ul>{{range $r.Provenance.Diagnostics}}<li>{{txt .}}</li>{{end}}</ul>{{end}}
+{{- if $r.Provenance.Sources}}<p>Sources:</p><ul>{{range $r.Provenance.Sources}}<li>{{.Repo}}:{{txt .Path}} at <code>{{rev .Revision}}</code></li>{{end}}</ul>{{end}}
+{{- if .WithheldLocators}}<p>{{.WithheldLocators}} locator(s) are withheld because they name a repository outside the board's allow-list.</p>{{end}}
+</section>
+</main></body></html>
