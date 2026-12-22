@@ -20,4 +20,4 @@
 # excludes. internal/gitexec/ratchet_test.go also re-measures the PR's base tree with
 # the head's script and fails if the head count exceeds the base count, so a raised
 # pin alone cannot let a site in.
-243
+241

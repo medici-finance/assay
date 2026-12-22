@@ -2972,6 +2972,7 @@ deskwt prune --no-branches                             # …or skip the branch G
 deskwt prune --no-cache                                # …or skip the cell-cache pressure pass (Step D)
 deskwt role-init <role> [--repo-root <checkout>] [--session <s>] [--no-fetch]   # a desk role's own locked worktree
 deskwt role-clean <role> [--repo-root <checkout>] [--session <s>]              # …and its teardown
+deskwt wire-role <path> --role <role>                  # give an existing linked worktree a role App's identity and transport
 deskwt stranded [--repo <path>]                        # read-only: out-of-prefix, ownerless-locked trees and how to clear them
 ```
 
