@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 const noFollow = unix.O_NOFOLLOW
@@ -77,6 +78,21 @@ func diskFree(path string) (uint64, error) {
 		return 0, fmt.Errorf("filesystem block size unavailable")
 	}
 	return uint64(s.Bavail) * uint64(s.Bsize), nil
+}
+
+// changeTime is the inode change time of the directory name under r. It is
+// never earlier than the directory's creation and, unlike the modification
+// time, no caller can set it.
+func changeTime(r *os.Root, name string) (time.Time, error) {
+	f, err := r.OpenFile(name, os.O_RDONLY|noFollow|noBlock, 0)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var s unix.Stat_t
+	if err := errors.Join(unix.Fstat(int(f.Fd()), &s), f.Close()); err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(s.Ctim.Unix()), nil
 }
 func filesystemName(dev uint64) string { return fmt.Sprintf("device:%d", dev) }
 
