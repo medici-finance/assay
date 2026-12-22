@@ -62,7 +62,7 @@
 # ---- Reused binary suite --------------------------------------------------
 # Pin the already-published desk-tools image; its static binaries (desk-tools
 # suite + statusgen) are copied into the final stage rather than recompiled.
-ARG DESK_TOOLS_IMAGE=ghcr.io/medici-finance/assay/desk-tools:v1.0.101@sha256:b2337315ccd8c6dbcd855758a608f44d0fc61212d9054064d912865046125555
+ARG DESK_TOOLS_IMAGE=ghcr.io/medici-finance/assay/desk-tools:v1.0.106@sha256:768eef586addad4ca033c54eae420c8a5905d6c278b7fc2ac8639910c6849373
 FROM ${DESK_TOOLS_IMAGE} AS desktools
 
 # ---- git, built from a pinned upstream release ---------------------------
@@ -127,9 +127,9 @@ ARG TARGETARCH=amd64
 #   NODE_VERSION — Node LTS; the runtime the interactive agent CLI installs onto.
 #                 Checksums: https://nodejs.org/dist/v<version>/SHASUMS256.txt
 #                 (signed by the Node release keys: SHASUMS256.txt.asc)
-ARG GO_VERSION=1.27.4
-ARG GO_SHA256_AMD64=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
-ARG GO_SHA256_ARM64=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
+ARG GO_VERSION=1.27.5
+ARG GO_SHA256_AMD64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+ARG GO_SHA256_ARM64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
 ARG GH_VERSION=2.63.2
 ARG GH_SHA256_AMD64=912fdb1ca29cb005fb746fc5d2b787a289078923a29d0f9ec19a0b00272ded00
 ARG GH_SHA256_ARM64=0f31e2a8549c64b5c1679f0b99ce5e0dac7c91da9e86f6246adb8805b0f0b4bb
@@ -225,9 +225,25 @@ RUN set -eux; \
     node --version; \
     npm --version
 
-# desk-tools suite + statusgen: the compiled, version-stamped static binaries
-# from the pinned desk-tools image, onto PATH. No source, no re-compile.
-COPY --from=desktools /usr/local/bin/ /usr/local/bin/
+# Keep the suite at its existing paths and hard-link the pickup tools into
+# the trusted directory in the same layer. Use the pinned upstream Git build and
+# a fixed launcher for the one checksum-pinned gh installation.
+RUN --mount=type=bind,from=desktools,source=/usr/local/bin,target=/mnt/suite \
+    set -eu; \
+    install -d -m 0755 /opt/desk-tools/bin; \
+    for src in /mnt/suite/*; do \
+        test -f "$src" && test ! -L "$src" && test -x "$src" || exit 1; \
+        name=${src##*/}; \
+        install -m 0755 "$src" "/usr/local/bin/$name"; \
+        case "$name" in \
+            statusgen|deskdispatch|deskgit|deskboard|deskdecision|deskread|desktoken) \
+                ln "/usr/local/bin/$name" "/opt/desk-tools/bin/$name" ;; \
+        esac; \
+    done; \
+    test ! -e /usr/bin/git; test ! -e /usr/bin/gh; \
+    install -m 0755 /usr/local/bin/git /usr/bin/git; \
+    printf '%s\n' '#!/bin/sh' 'exec /usr/local/bin/gh "$@"' > /usr/bin/gh; \
+    chmod 0755 /usr/bin/gh
 
 # The assay plugin baked from this repo: skills, commands, hooks. A desk session
 # finds its skill by public desk name under /opt/assay/plugin/skills. The
@@ -286,7 +302,7 @@ ENV HOME=/work \
     GOCACHE=/work/.cache/go-build \
     NPM_CONFIG_PREFIX=/work/.npm-global \
     ASSAY_PLUGIN_DIR=/opt/assay/plugin \
-    PATH=/usr/local/go/bin:/work/.npm-global/bin:/work/go/bin:/usr/local/bin:/usr/bin:/bin
+    PATH=/opt/desk-tools/bin:/usr/local/go/bin:/work/.npm-global/bin:/work/go/bin:/usr/local/bin:/usr/bin:/bin
 
 # Create /work owned by desk BEFORE declaring the volume, so a fresh named
 # volume inherits desk ownership. VOLUME marks it as persistent working state.
@@ -339,6 +355,24 @@ RUN set -eux; \
         echo "a symlink under /usr/local resolves outside it" >&2; \
         exit 1; \
     fi; \
+    test "$(command -v statusgen)" = /opt/desk-tools/bin/statusgen; \
+    test -x /usr/local/bin/gh; test ! -L /usr/local/bin/gh; \
+    ( export PATH=/opt/desk-tools/bin:/usr/bin:/bin; \
+      for name in gh git statusgen deskdispatch deskgit deskboard; do \
+          case "$name" in gh|git) bin=/usr/bin/$name ;; *) bin=/opt/desk-tools/bin/$name ;; esac; \
+          test "$(command -v "$name")" = "$bin"; \
+          test -f "$bin"; test -x "$bin"; \
+          current=$bin; \
+          while test "$current" != /; do \
+              test ! -L "$current"; \
+              test "$(stat -c %u:%g "$current")" = 0:0; \
+              mode=$(stat -c %a "$current"); \
+              test "$((0$mode & 06022))" = 0; \
+              current=$(dirname "$current"); \
+          done; \
+          "$bin" --version; \
+      done; \
+      test -x "$(git --exec-path)/git-remote-https" ); \
     if find /opt/assay -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .; then \
         echo "a path under /opt/assay is a symlink, is set-id, is not root:root, or is writable by its group or others" >&2; \
         exit 1; \

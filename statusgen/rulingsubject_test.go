@@ -1,7 +1,10 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/workref"
@@ -100,6 +103,35 @@ func TestDecisionGateRulingSubject(t *testing.T) {
 				t.Fatalf("exit 0, want a refusal:\n%s", out)
 			}
 			wantContains(t, "--decision-gate report", out, dhBoardID+" REFUSED", tc.want)
+		})
+	}
+}
+
+// The reply each composed decision issue prints passes the decision-gate hold, after the
+// cutover, with only the option filled in. The bodies are the desk composer's own output
+// (tools/desk TestDecisionReplyPassesGate holds the composer to them).
+//
+// regression: #7560
+func TestDecisionReplyStatusgenGate(t *testing.T) {
+	const dir = "../tools/desk/internal/deskkit/testdata/decisionreply"
+	for name, version := range map[string]string{"plain": "2", "elided": "3", "carded": "1", "synth": "4"} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join(dir, name, "body.golden"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := strings.TrimSuffix(string(raw), "\n")
+			_, rest, ok := strings.Cut(body, "\n```text\n")
+			reply, _, closed := strings.Cut(rest, "\n```\n")
+			if !ok || !closed {
+				t.Fatalf("no pasteable reply block in:\n%s", body)
+			}
+			reply = strings.Replace(reply, "<option>", "1", 1)
+			code, out := subjRun(t, version, reply, "2026-12-02T10:00:00Z", body)
+			if code != 0 {
+				t.Fatalf("exit %d for the pasted reply:\n%s\n%s", code, reply, out)
+			}
+			wantContains(t, "--decision-gate report", out, dhBoardID+" RULED")
 		})
 	}
 }

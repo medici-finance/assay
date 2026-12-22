@@ -3,6 +3,7 @@ package deskkit
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 )
 
 // EvidenceLandingForge scopes read reuse to ONE evidence publication. It retains
@@ -24,6 +25,36 @@ func EvidenceLandingForge(f Forge, repo ForgeRepo, file, branch string) Forge {
 	default:
 		return f
 	}
+}
+
+// RenewLandingCredential moves landing, a checked forge (an evidence landing's or a plain
+// one), onto the backend of next: a forge ResolveForge returned for the SAME role after the
+// caller minted again through its usual path. A landing whose preparation outlives the
+// credential it started with then re-checks and writes under the fresh one (#9484). The
+// publication snapshot stays where it is; only the backend under it changes, and only to
+// one of the same kind. No credential is taken from the caller: next was built by custody
+// exactly as landing was.
+func RenewLandingCredential(landing, next Forge) error {
+	lo, ok := landing.(*outboundForge)
+	no, nok := next.(*outboundForge)
+	if !ok || !nok {
+		return Refused("credential renewal needs two checked forges")
+	}
+	if lo.role != no.role {
+		return Refused(fmt.Sprintf("credential renewal refused: role %q cannot take the forge of role %q", lo.role, no.role))
+	}
+	if _, wrapped := no.Forge.(*evidenceLandingForge); wrapped {
+		return Refused("credential renewal needs a freshly resolved forge, not another landing")
+	}
+	slot := &lo.Forge
+	if e, ok := lo.Forge.(*evidenceLandingForge); ok {
+		slot = &e.Forge
+	}
+	if reflect.TypeOf(*slot) != reflect.TypeOf(no.Forge) {
+		return Refused(fmt.Sprintf("credential renewal refused: the forge changed from %T to %T", *slot, no.Forge))
+	}
+	*slot = no.Forge
+	return nil
 }
 
 type evidenceLandingForge struct {

@@ -77,7 +77,7 @@ changed or discarded.
 | `deskflip` | `<N>` — the adapter verb for a loop's LAND seam: the ready-flip gate. Refuses unless the reviewer App approved AT HEAD, checks are green, the PR is mergeable, no `Hold-until: #N` line in the description is unlifted, the `desk-decided` label and body block agree with no standing `Undeclared-desk-decision:` finding, a risk-classed PR carries a security verdict at head, and the caller is the review role | outward write | no |
 | `deskpost` | `review`, `security-review`, `comment`, `ready` — as the reviewer App; `finish` posts a verdict, confirms it at the reviewed head and releases the review claim in one command | outward write | yes |
 | `deskpr` | `create` (draft-only), `update` (follow-up push), `edit` (body/title of the branch's open PR, no push; its link trailer is fixed except through `--relink-from N --relink-to M --relink-reason TEXT`, all three or none, which runs only from the PR's own checkout and moves only a same-repository `Issue:`/`Fixes:` link to an open, trusted-or-blessed, ungated issue (a pull-request number refuses) and posts an audit comment naming old, new and reason BEFORE the body edit — #5020); each takes `--check`, an OFFLINE gate run — every local check the write path runs, stopped before any token mint or connection; `--decided <file>` on `create`/`edit` declares a desk-taken reversible default as a `## Desk-decided` body section (decision:/alternative:/cost: triples) plus the `desk-decided` label — see "Desk-decided: the merge is the gate" below; a branch-diff secret-scan refusal names where the offending line lives as `<path>:<line> (<side>)` — the line in the head file for an `added` or `context` line, in the base file for a `removed` one, and `unknown line` when the diff does not number it (never a guess), with a path that carries control or bidi characters printed Go-quoted — and `--explain` prints the same as `line=<n> path=<path> side=<side>` (#3196) | outward write | yes |
-| `deskreply` | PR reply comment under the **worker** identity; `--workpad` upserts ONE marked progress comment per PR (find the worker's own newest unresolved comment carrying the workpad marker and edit it in place, or create the first one) instead of always posting a new reply — `--dry-run` (plain reply or `--workpad`) reports what would post without writing; `--kind mr` names the merge request where a GitLab number also names an issue (without it that number refuses could-not-check, exit 6), and `--kind issue` is refused because the verb replies only on your own PR | outward write | yes |
+| `deskreply` | PR reply comment under the **worker** identity, or the **verifier** identity in a `verify-desk` window on a PR the verifier App opened (#9515); `--workpad` upserts ONE marked progress comment per PR (find the posting identity's own newest unresolved comment carrying the workpad marker and edit it in place, or create the first one) instead of always posting a new reply — `--dry-run` (plain reply or `--workpad`) reports what would post without writing; `--kind mr` names the merge request where a GitLab number also names an issue (without it that number refuses could-not-check, exit 6), and `--kind issue` is refused because the verb replies only on your own PR | outward write | yes |
 | `deskfile` | `new`, `attach`, `check` — the issue-filing gate (dedupe first) | outward write | yes |
 | `deskclose` | `duplicate`, `superseded` (two-role: a worker token proposes, a reviewer token confirms or disputes), `review-request`, `manifest` (the documented human-ruled BATCH lane) — the issue-CLOSING gate (a fetched human authorization or nothing); plus two identity+structure lanes that cite no artifact because they close nothing belonging to another party: `self-withdraw` (the authoring App's own draft, pinned by login AND bot id) and `verify-gate-refire` (the verifier session reopens + re-closes a closed `verify-gate` card) | outward write | yes |
 | `desklabel` | `add`, `rm` — set or clear ONE label on an issue or change as the session's own App role, against a closed role-keyed vocabulary (shared escalation set for any role — the topology decision-owed labels read from the topology loader, plus `help wanted`; `superseded?`/`disposition:*` worker-owned; `authorization-needed`/`approval-needed` reviewer-owned; `human-decided` refused for every role; anything else refused, exit 5). The check runs before any forge call; the target kind comes from the seam's own read (`--kind issue|mr` for a GitLab both-resolve); present/absent = no-op; `--dry-run` stops before the write. `vocabulary` prints the table | outward write | yes |
@@ -107,6 +107,7 @@ changed or discarded.
 | `deskpushguard` | pre-push hook — refuses a push to a MERGED/CLOSED branch, one carrying a foreign/laundered commit, a single-parent merge masquerade, or a branch point sitting on a stray local `origin/main`, or one introducing a register-entry `id:` collision with an in-flight sibling branch (#22, #72). Every base check uses the remote git is actually pushing to — the hook's first argument, `refs/remotes/<remote>/main` — never an assumed `origin` (#1201). Cannot determine the base (including no remote name, or no `main` on the pushed remote) → prints `COULD-NOT-CHECK` and allows (fail-open, brief-10); that line means UNVERIFIED, not clean. A failed PR lookup (gh error, an empty, unparseable or stateless answer, or an open state with no PR number) prints `LOOKUP-FAILED`, writes a could-not-check audit line and allows the push for now (#8022); a MERGED/CLOSED answer is refused even without a PR number | git hook | n/a |
 | `desksourceguard` | CI gate — refuses a materialised desk-tools source tree that is not the pinned commit | CI | n/a |
 | `clusterguard` | exec-boundary shim for cluster CLIs (`kubectl`, `flux`, `helm`, `talosctl`, `k9s`) — installed as a directory of symlinks on the FRONT of a session's PATH. Refuses every shimmed CLI unless an operator shell exported `ASSAY_ALLOW_CLUSTER`, logs both verdicts, and otherwise execs the real CLI further along PATH. See [clusterguard — the cluster-CLI exec boundary](#clusterguard--the-cluster-cli-exec-boundary) | PATH shim | n/a |
+| `deskkube` | `-- <kubectl args>`, `doctor`, `whoami` — the desk kubectl verb: checks one bearer-token kubeconfig, passes listed read verbs and (off by default) test-namespace writes on namespaced kinds to the real kubectl (as deskkube read them: each flag self-contained, a write's `-f` objects staged as checked), refuses identity, endpoint and TLS overrides, records each call; `doctor` asserts the service account's RBAC. Not a security control. See [deskkube — the desk kubectl verb](#deskkube--the-desk-kubectl-verb) | cluster read | n/a |
 
 Two `deskrun` verbs added by forge-neutral brief 17, spelled out because the table row is long:
 
@@ -317,7 +318,7 @@ how you notice you are on a stale binary.
 | Open your draft PR | `deskpr create --title T (--body-file F \| --body-min B)` | `git push -u origin <branch>` + `gh pr create --draft`, then **verify `isDraft: true`** |
 | Push a follow-up | `deskpr update` | `git push` |
 | Correct the PR's own body/title | `deskpr edit --body-file F [--title T]` | `gh pr edit` — but see below: the fallback runs none of the gates |
-| Reply on **your own** PR as the worker | `deskreply <owner/repo> <pr> --body-file F` | `gh pr comment` |
+| Reply on **your own** PR as the worker (as the verifier on the verifier's own PR) | `deskreply <owner/repo> <pr> --body-file F` | `gh pr comment` |
 | Upsert your ONE workpad comment on your own PR | `deskreply <owner/repo> <pr> --workpad --body-file F` | none — the edit path needs the candidate comment's GraphQL node id, which only the tool's own find step resolves; escalate on exit 6 rather than guess |
 | Post a review verdict / flip ready | `deskpost review\|comment\|ready` | Stop and report the outcome to the owning desk. Do not submit through another route. |
 | Finish a review: post the verdict, confirm it, release the claim | `deskpost finish review\|security-review … --claim <claim key>` | Stop. Record the last confirmed step. Check the reviewer's submission at that head and lane before any later attempt. |
@@ -434,7 +435,7 @@ no tool reinvents it with holes:
 | `AllowWrite(tool) error` / `AllowWriteAt(tool, now)` | **Two meters** (C-5/TM-4, #209). Budget: ≤20/tool/rolling hour (`RateLimitPerPRPerHour`, raised 10→20 by PR #1053, 2026-08-14), charged only by attempts that may have reached the remote (`ok`, `unverifiable`). Breaker: 5 consecutive non-progress attempts (`refused`, `noop`) → open for 15m. Neither meter counts `ratelimited`/`disabled` — its own output — which is what made the old single counter non-recovering; nor `dryrun` (#214), which wrote nothing. Exit-4 errors carry a **retry-after** (`RetryAfterOf(err)`). The cap is a **chosen throughput ceiling**, not a figure derived from an incident — `ratelimit.go` states what each value is chosen against. |
 | `AlreadyDone(repo, pr, head, verb) bool` / `AlreadyDoneIn(entries, …)` | Idempotency: only prior `ok`/`noop` entries count as done (C-5). `dryrun` never counts — a rehearsal must not suppress the real write. |
 | audit `result` | `ok` · `noop` (attempted, idempotency short-circuited it) · `dryrun` (`--dry-run`: stopped **before** the write, invisible to both meters, #214) · `refused` · `disabled` · `ratelimited` · `unverifiable` · `contended` (the bounded audit-lock wait ran out before anything was read or sent; invisible to both meters, #6227). |
-| `BodyCheck([]byte) error` | Shared secret scan (C-3); refuses token/PEM/JWT/AKIA/sops shapes + high-entropy runs. Exempts only the shapes the benign-shape registry declares (`benignshapes.go`), one entry each, every entry bounded by a refusal its tests keep:<!-- benign-shapes:begin --><br>`git-sha` (run; 4d8e66826 (first scan)): a git SHA (exactly 40 or 64 lowercase hex)<br>`path-like` (run; #209, #1052): a slash-separated path, absolute or repo-relative, built from word-shaped segments<br>`identifier` (run; 8d90074d3; widened by #1643, #2036, #4077): a bare word-shaped CamelCase identifier (a 2-4 letter acronym, optionally plural like PRs, a V plus 1-2 digits like V1, the numeronyms K8s, I18n, L10n, A11y and the term OAuth count as words)<br>`assignment` (run; 4d8e66826 (first scan); #775): a key=VALUE assignment whose key is short or word-shaped and whose value is a git SHA, path or identifier<br>`all-equals` (run; #781): an all-'=' banner separator<br>`issue-list` (run; cea8ebb75): a slash-list of short issue numbers<br>`enum-slash-list` (run; #966): a slash-list of short ALL-CAPS enum words<br>`quantifier-path` (run; #883): a word-shaped path behind one leading '+' quantifier or diff marker<br>`go-subtest` (run; #4077): a Go subtest name (TestX/sub) whose head is an exempt identifier and whose subtest path is words of at most 16 chars<br>`diffstat-bar` (run; #4077): an all-'+' diffstat bar<br>`digest-key` (line; #1643): a git SHA behind an ALL-CAPS env-var key ending in SHA, SHA1, SHA256, DIGEST, CHECKSUM or COMMIT (optionally then HEX), never a credential-named variable<br>`public-release-checksum` (source-pair; #4284): a release checksum and adjacent asset URL that match one independently published record shipped with the scanner<br>`caps-key` (line; #1642): an ALL-CAPS env-var key of up to 16 letters in front of a value exempt on its own, unless the name carries a credential stem such as TOKEN, SECRET, KEY or PASS, or a digest stem<br>`doc-path-hex` (line; cea8ebb75): a doc-path segment of exactly 32 lowercase hex beside a doc extension or a word-shaped segment<br>`k8s-uid` (line; #966): a 32-hex run behind a recognised Kubernetes object-kind prefix and hyphen (pvc-UID and the like)<br>`pgp-fingerprint` (line; #750, #1161): a PGP key fingerprint (40 uppercase hex after a pgp: or fp: field, or on a line that names it with fingerprint, fpr, pgp or gpg)<br>`go-debug-list` (line; #6821): a Go GODEBUG settings list (DefaultGODEBUG= or GODEBUG= then lowercase name=DIGITS items)<br>`cnpg-wait-condition` (line; #4284): the complete kubectl wait argument that waits for the CloudNativePG ContinuousArchiving condition, standing alone<br>`go-sum` (artifact; #778): a go.sum h1: digest (exactly 43 base64 and one pad behind the h1: marker)<br>`sri-integrity` (artifact; #778): an SRI integrity digest of the exact length its algorithm fixes (sha256, sha384, sha512)<br>`sops-document` (artifact; #778): the envelope payloads, public recipient identifiers and armored ciphertext of a complete encrypted sops document, and only when the whole surface is one<!-- benign-shapes:end --><br> `${NAME}`/`$NAME` substitutions never form a run (`$`, `{`, `}`, `_` are outside the run class). Refuses `glpat-` GitLab tokens (#1642). Opaque material between slashes still refuses, including an AWS **secret access key**, whose `/` characters defeat a length-only segment gate. **Also refuses impersonated human rulings (#45)**: a body claiming a configured human's decision BY NAME — `"Decision (Alex, ...)"`, `"Ruling: ... — Alex"`, `"I (Alex) have decided"` — is refused categorically, since no desk write path ever posts as a human; see `ImpersonatedRulingClaim` (`impersonation.go`). |
+| `BodyCheck([]byte) error` | Shared secret scan (C-3); refuses token/PEM/JWT/AKIA/sops shapes + high-entropy runs. Exempts only the shapes the benign-shape registry declares (`benignshapes.go`), one entry each, every entry bounded by a refusal its tests keep:<!-- benign-shapes:begin --><br>`git-sha` (run; 4d8e66826 (first scan)): a git SHA (exactly 40 or 64 lowercase hex)<br>`path-like` (run; #209, #1052): a slash-separated path, absolute or repo-relative, built from word-shaped segments<br>`identifier` (run; 8d90074d3; widened by #1643, #2036, #4077): a bare word-shaped CamelCase identifier (a 2-4 letter acronym, optionally plural like PRs, a V plus 1-2 digits like V1, the numeronyms K8s, I18n, L10n, A11y and the term OAuth count as words)<br>`assignment` (run; 4d8e66826 (first scan); #775): a key=VALUE assignment whose key is short or word-shaped and whose value is a git SHA, path or identifier<br>`all-equals` (run; #781): an all-'=' banner separator<br>`issue-list` (run; cea8ebb75): a slash-list of short issue numbers<br>`enum-slash-list` (run; #966): a slash-list of short ALL-CAPS enum words<br>`quantifier-path` (run; #883): a word-shaped path behind one leading '+' quantifier or diff marker<br>`go-subtest` (run; #4077): a Go subtest name (TestX/sub) whose head is an exempt identifier and whose subtest path is words of at most 16 chars<br>`diffstat-bar` (run; #4077): an all-'+' diffstat bar<br>`digest-key` (line; #1643): a git SHA behind an ALL-CAPS env-var key ending in SHA, SHA1, SHA256, DIGEST, CHECKSUM or COMMIT (optionally then HEX), never a credential-named variable<br>`arch-digest-pin` (line; #9265): a per-architecture pin line TOOL_SHA256_ARCH= then exactly 64 lowercase hex, ARCH one of AMD64, ARM64, X86_64 or AARCH64, behind at most ARG or ENV and with nothing else on the line, never a credential-named TOOL<br>`public-release-checksum` (source-pair; #4284): a release checksum and adjacent asset URL that match one independently published record shipped with the scanner<br>`caps-key` (line; #1642): an ALL-CAPS env-var key of up to 16 letters in front of a value exempt on its own, unless the name carries a credential stem such as TOKEN, SECRET, KEY or PASS, or a digest stem<br>`lower-ident-assign` (line; #9406): a word-shaped key, =, and a value of 1 to 24 lowercase letters (a lowercase Go identifier), optionally then one .Ident, standing alone, never behind a credential-named key<br>`doc-path-hex` (line; cea8ebb75): a doc-path segment of exactly 32 lowercase hex beside a doc extension or a word-shaped segment<br>`k8s-uid` (line; #966): a 32-hex run behind a recognised Kubernetes object-kind prefix and hyphen (pvc-UID and the like)<br>`pgp-fingerprint` (line; #750, #1161): a PGP key fingerprint (40 uppercase hex after a pgp: or fp: field, or on a line that names it with fingerprint, fpr, pgp or gpg)<br>`go-debug-list` (line; #6821): a Go GODEBUG settings list (DefaultGODEBUG= or GODEBUG= then lowercase name=DIGITS items)<br>`cnpg-wait-condition` (line; #4284): the complete kubectl wait argument that waits for the CloudNativePG ContinuousArchiving condition, standing alone<br>`go-sum` (artifact; #778): a go.sum h1: digest (exactly 43 base64 and one pad behind the h1: marker)<br>`sri-integrity` (artifact; #778): an SRI integrity digest of the exact length its algorithm fixes (sha256, sha384, sha512)<br>`sops-document` (artifact; #778): the envelope payloads, public recipient identifiers and armored ciphertext of a complete encrypted sops document, and only when the whole surface is one<!-- benign-shapes:end --><br> `${NAME}`/`$NAME` substitutions never form a run (`$`, `{`, `}`, `_` are outside the run class). Refuses `glpat-` GitLab tokens (#1642). Opaque material between slashes still refuses, including an AWS **secret access key**, whose `/` characters defeat a length-only segment gate. **Also refuses impersonated human rulings (#45)**: a body claiming a configured human's decision BY NAME — `"Decision (Alex, ...)"`, `"Ruling: ... — Alex"`, `"I (Alex) have decided"` — is refused categorically, since no desk write path ever posts as a human; see `ImpersonatedRulingClaim` (`impersonation.go`). |
 | `Version()` / `WarnIfUnpinned(w)` | Reports the embedded `sourceSHA`/`builtAt`; warns loudly when unpinned (C-1). |
 | `OperationContext(work, trackingRoot, deliveryRoot, targets)` | Observation adapter for the `statusgen/domain` operation subject. Reads the tracking checkout's origin and HEAD and the delivery checkout's origin, binds the decision target and Evidence destination to the tracking observation and the selected brief path, and returns the subject. Its `Dispatch`, `Review`, `PRPublication` and `EvidencePublication` projections are the only reads. A missing coordinate is `ExitUnverifiable` (6), never another repository; a coordinate that disagrees with the selected brief (a moved tracking checkout, a review or candidate in the wrong repository) is `ExitRefused` (5). It authorizes no effect. No desk verb routes through it yet: deskdispatch, deskpr, deskfile, deskevidence and verifyloop keep their own coordinate derivation until their follow-up migrations move them onto the projections. |
 | exit codes | `ExitOK 0`, `ExitDisabled 3`, `ExitRateLimited 4`, `ExitRefused 5`, `ExitUnverifiable 6`. `ExitCodeOf(err)` maps a typed error, failing **closed** to 6 for any unexpected error. |
@@ -1826,6 +1827,30 @@ consumer of the versioned projection (`docs/stream-view-contract.md`): it decode
   Views from, and evidence or source locators naming, a repository outside the board's
   allow-list are `[withheld]` and counted.
 
+### One milestone report: text or a self-contained page
+
+`deskboard milestones [--table | --html] <milestone-report.json>` renders one
+`milestone-report/v1` document written by `statusgen milestone-report`
+(`docs/stream-view-contract.md`, "Milestone report"). It accepts exactly one report and does not
+mix it with stream views.
+
+- `--html` writes one page with inline styles, no script and no external request. Pair it with
+  `--out` and a file in the directory `deskboard scratch` returns, so it lands outside
+  repositories. `--html` with `--table`, `--json`, `--quiet` or a stream view is refused (exit 5).
+- The six counts use one panel each on a shared scale. An unknown reading is a marked gap in the
+  line and `unknown` in the table, never zero.
+- Zero remaining briefs with acceptance outstanding says so in words. A path that rests on a
+  missing reading is labelled `PROVISIONAL` with its reasons.
+- The counts cover the milestone and its prerequisite milestones, each brief once. When the
+  latest complete history reading and the current records disagree on remaining work, both
+  numbers stay and a notice names the difference. Withdrawn briefs are left out of both. A document
+  that fails the contract's consistency checks is refused.
+- A report about a repository outside the allow-list is refused without naming it; evidence and
+  source locators for such a repository are withheld and counted. When an invalid report names one,
+  the refusal withholds its detail.
+- Text from the document is quoted on the terminal, and the page carries no control characters. A
+  dependency drawing of more than 400 nodes is left out; the lists still name every node.
+
 ## deskboard stalled — the stalled-draft detector
 
 A PR whose owning brief is `withdrawn` receives advisory disposition `reconcile`,
@@ -2971,6 +2996,7 @@ deskwt prune --no-branches                             # …or skip the branch G
 deskwt prune --no-cache                                # …or skip the cell-cache pressure pass (Step D)
 deskwt role-init <role> [--repo-root <checkout>] [--session <s>] [--no-fetch]   # a desk role's own locked worktree
 deskwt role-clean <role> [--repo-root <checkout>] [--session <s>]              # …and its teardown
+deskwt wire-role <path> --role <role>                  # give an existing linked worktree a role App's identity and transport
 deskwt stranded [--repo <path>]                        # read-only: out-of-prefix, ownerless-locked trees and how to clear them
 ```
 
@@ -3698,6 +3724,143 @@ targets Windows as well as unix, exec-replacement has no portable form, and noth
 contract needs the process image to be the CLI's. Stdio is inherited directly, so an interactive
 TUI behaves exactly as it does unshimmed.
 
+## deskkube — the desk kubectl verb
+
+`deskkube` is a thin convenience-and-record layer in front of the real `kubectl`, for desks that
+read cluster state and run tests in one scratch namespace. **It is not a security control.** The
+boundary is server-side: a dedicated service account, read-only role bindings per read namespace,
+one test namespace with its own role, and admission policies. `deskkube` makes the desk's calls
+consistent and recorded, and `deskkube doctor` checks that the server-side boundary still has the
+shape the adopter set up.
+
+```
+deskkube [--role <desk role>] -- <kubectl args...>
+deskkube doctor [--json]
+deskkube whoami
+```
+
+**Configuration.** Every cluster-specific value lives in `deskkube.env` in the config home
+(`$ASSAY_CONFIG_HOME`, else `~/.config/assay`). The tool and its tests name no cluster and no
+namespace. The file must not be group- or world-writable. Unknown or repeated keys are refused.
+
+| Key | Meaning |
+|---|---|
+| `DESKKUBE_KUBECONFIG` | absolute path of the one kubeconfig `deskkube` hands to kubectl |
+| `DESKKUBE_KUBECTL` | absolute path of the real kubectl (never looked up on PATH) |
+| `DESKKUBE_NAMESPACES` | comma- or space-separated globs (`path.Match` syntax) naming the read namespaces doctor checks |
+| `DESKKUBE_TEST_NAMESPACE` | the one namespace writes may target; required when writes are on |
+| `DESKKUBE_WRITES` | `on` to allow the write verbs; **off by default** |
+
+**Credential checks, before every call.** The kubeconfig must be a regular file, mode `0600`,
+owned by the invoking uid, hold exactly one cluster, one user and one context, name that context
+as `current-context`, set no `insecure-skip-tls-verify`, `proxy-url` or `tls-server-name` on the
+cluster, and authenticate
+with an inline bearer token alone (no client certificate, exec plugin, auth provider, basic auth,
+impersonation or token file). The token must be a JWT with an `exp` claim, read in-process: a
+token that is not a JWT, or has no `exp`, is refused because its expiry cannot be read, and one
+whose `exp` has passed is refused. One warning is printed when under 24 hours remain. `whoami` prints the kubeconfig path, user, server, the
+token's status, the test namespace, the write switch and the globs. It never prints the token or
+its expiry time.
+
+**Argv policy.** The kubectl verb comes first after `--`.
+
+- Read verbs run in any namespace: `get`, `describe`, `logs`, `events`, `top`, `explain`,
+  `api-resources`, `api-versions`, `version`, `wait`, `auth can-i`, `auth whoami`,
+  `rollout status`, `rollout history`.
+- Write verbs (`apply`, `create`, `delete`, `run`, `patch`, `replace`, `label`, `annotate`,
+  `scale`, `rollout restart`) run only with `DESKKUBE_WRITES=on` and an explicit
+  `-n <DESKKUBE_TEST_NAMESPACE>`. A write refuses `-A`, `delete --all`, `-k`, a `-f` that is not a
+  local regular file (a directory, a device), and a `-f` manifest any of whose objects names
+  another namespace. `-f -` and a `-f` value that starts with `http://` or `https://` are refused
+  by their spelling, because kubectl reads them as stdin or a URL even when a local file of that
+  name exists. kubectl splits a `-f` value on commas, so deskkube checks each part as its own
+  file; a `-f` value with a quote or a line break, or with an empty part, is refused.
+- A write's `-f` manifests are decoded with kubectl's own reader (apimachinery's YAML-or-JSON
+  decoder, which resolves YAML merge keys, duplicate keys and empty or `null` documents as
+  kubectl does), and every object is checked. kubectl is then handed those checked objects,
+  each re-encoded as JSON in its own file in a fresh private directory, in place of the
+  caller's `-f` values, so it never reads the caller's file and cannot act on an object other
+  than the one checked. A `-f` that holds no object, a document that is not an object, and an
+  object whose `metadata` is not an object are refused. kubectl's messages name the staged
+  files, not the caller's. A write also runs with a discovery cache of its own in that
+  directory, and the directory is removed when kubectl exits.
+- A write must name a listed built-in namespaced kind, because kubectl ignores `-n` for a
+  cluster-scoped one: pods, services, config maps, secrets, service accounts, persistent volume
+  claims, endpoints, limit ranges, resource quotas, replication controllers, pod templates,
+  deployments, replica sets, stateful sets, daemon sets, jobs, cron jobs, horizontal pod
+  autoscalers, ingresses, network policies, pod disruption budgets, leases and endpoint slices.
+  The check reads each `TYPE` and `TYPE/NAME` argument (a `.group` suffix must be the kind's own
+  group), the `create` sub-verb, and the `kind` and `apiVersion` of every `-f` object (a `v1`
+  `List` is read item by item). kubectl acts on the `items` of any object that carries them, so
+  an object other than a `v1` `List` that has an `items` key is refused, and so is a `List` item
+  that is not an object. Anything else is refused, including roles, role bindings,
+  `create token` and custom resources. `apply` and `replace` take `-f` only. A write that names
+  no objects is refused, and only `run` may use `--`.
+- Flags are read with each verb's own kubectl shorthand table (kubectl 1.36), so `logs -f` is
+  `--follow`, not a filename. A shorthand not in the verb's table is refused (use the long form);
+  a flag value that begins with `-` is refused (attach it, as `--flag=-x`); and a long flag that
+  deskkube does not know to be boolean, given without `=`, is refused when a flag or `--` follows
+  it, and refused on any write. Flag names are read with `_` folded into `-`, as kubectl does.
+  An empty shorthand value (`-o=`) is refused, because kubectl reads it as the value `=`.
+- kubectl is handed the argv as deskkube read it, not as typed: every flag is self-contained,
+  so kubectl's own flag tables cannot take a different token as a flag's value. A long flag
+  with a value is `--name=value` (its name `_`-folded), a bare boolean long flag is
+  `--name=true`, a bare `--dry-run`, `--validate` or `--cascade` carries kubectl's default
+  (`unchanged`, `strict`, `background`), a shorthand cluster is split into one `-x=value` or
+  `-x=true` per letter, and what follows kubectl's own `--` is passed verbatim. If deskkube's
+  table is wrong about a flag being boolean, kubectl rejects the value rather than taking the
+  next token. On a read, a long flag of unknown arity is passed as given.
+- Refused on every verb: `--kubeconfig`, `--context`, `--cluster`, `--user`, `--token`,
+  `--server`/`-s`, `--username`, `--password`, `--insecure-skip-tls-verify` (and its
+  `-backend` form), the certificate and key flags, `--tls-server-name`, `--raw`, `--prune`,
+  the `--as` family, `--edit` (an editor would change an object after the check) and
+  `--cache-dir` (a discovery cache the caller can write decides how kubectl maps kinds). Every
+  other verb is refused, exit 5. Never fall back to bare kubectl on a refusal.
+
+kubectl runs with `KUBECONFIG` set to the checked file and `KUBERC=off`; `KUBECTL_*`, the
+proxy variables, the trust-root variables `SSL_CERT_FILE` and `SSL_CERT_DIR`, and
+`KUBECACHEDIR`, `KUBE_EDITOR` and `EDITOR` are dropped from its environment. Output is passed through unredacted. The kubectl binary is trusted as
+installed: its path must be absolute, but its owner and mode are not checked.
+
+**Expected refusals.** An adopter's read role may leave Flux `Kustomization` and `HelmRelease`
+objects unreadable. A refusal on those kinds is expected and is not drift: the server refuses,
+and `deskkube` passes kubectl's failure through as exit 1. The same holds for the test
+namespace's admission policies (for example a pod that sets `nodeName`, or a claim outside the
+allowed storage classes). `doctor` does not assert either.
+
+**doctor.** `deskkube doctor` asserts the service account's RBAC with SelfSubjectAccessReview and
+SelfSubjectRulesReview:
+
+- `list namespaces` is yes;
+- each namespace matching `DESKKUBE_NAMESPACES` (other than the test namespace) where
+  `list pods` is yes is a read namespace; one where it is no is printed as `UNBOUND`;
+- in every read namespace and cluster-wide: `get secrets`, `create pods --subresource=exec`
+  and `create pods` are no, and the rules review of a read namespace grants no `create` or `*`;
+- in the test namespace: `get secrets` is yes and exec is no;
+- cluster-wide: `create` and `delete namespaces`, `create clusterroles` and
+  `clusterrolebindings`, `bind` and `escalate` on `clusterroles`, and `impersonate` on users,
+  groups and service accounts are all no.
+
+Exec is asked as `create pods` with the `exec` subresource. Asking it as the resource name
+`pods/exec` can answer yes falsely. A failed assertion exits 6 and arms the drift state
+(`deskkube.drift` in the config home): until a later `doctor` passes, every kubectl call is
+refused, exit 6. `whoami` still runs. An API error is could-not-check: exit 6, and the drift state
+is left as it was.
+
+**Record.** Each call that passes preflight appends a `start` and an `end` JSON line (uid,
+`DESK_LOOP`, `DESK_SESSION`, `--role`, argv, the argv kubectl ran with as `kubectl_argv`,
+namespace, verb class, exit, token expiry) to
+`deskkube.log` in the config home, mode `0600`. Argv refusals are recorded too, with verb class
+`refused`. A preflight refusal (stop or disabled flag, exit 3; config, credential or drift, exit
+6) writes no line. The argv is recorded whole, so a value given on the command line, such as a
+`create secret --from-literal` value, lands in the log in plain text. The log carries
+`"authoritative": false`: the uid it records can write it. If the start line cannot be written
+the call does not run.
+
+Exit codes: `0` kubectl (or doctor) succeeded, `1` kubectl failed, `3` stop or disabled flag,
+`5` refused shape, `6` unverifiable (config or credential missing, bad mode, expired, RBAC drift,
+could-not-check).
+
 ## Operator reference
 
 Ported from #1169, re-verified against this tree. Where the original recorded a fact
@@ -3792,6 +3955,11 @@ Two verbs pass it themselves because their posting identity is fixed: `deskreply
 `worker` and `deskevidence` mints `verifier` from whichever window calls them, each with a
 reason that names the verb and the loop.
 
+`deskreply` has one exception (#9515). In a `verify-desk` window it reads the PR as `verifier`
+and, when the PR's author is the verifier App, posts as `verifier` with no override. When the
+author is anyone else it mints `worker` with the override, as above. When the author or the
+verifier's roster binding cannot be read it refuses (exit 6) and posts nothing.
+
 `deskpost review`, `security-review` and `finish` refuse a verdict unless `$DESK_LOOP` acts
 as `reviewer`. The check sits in the shared verdict path, before the body check, the mint and
 any forge read, so a caller that skips the CLI is refused too.
@@ -3885,7 +4053,7 @@ agent's own shell, which is the CLI in that shell, not a child of `deskdispatch`
 
 | Site | Status |
 |---|---|
-| `cmd/deskclose/forge.go`, `cmd/deskdisposition/forge.go`, `cmd/deskevidence/github.go`, `cmd/deskfile/github.go`, `cmd/desklabel/forge.go`, `cmd/deskpathguard/forge.go`, `cmd/deskpr/exec.go`, `cmd/deskreply/exec.go`, `cmd/deskrestamp/forge.go` | migrated (#5457): in process through `deskkit.WriteVerbRoleCredential`, which reads GitLab custody read-only and never rotates. Each reads only its own loop's role, except the two verbs whose posting identity is fixed: `deskreply` (`worker`) and `deskevidence` (`verifier`) admit an audited cross-role read from another window (#6069; see [Role separation](#role-separation-a-loop-takes-only-its-own-role-6069)) |
+| `cmd/deskclose/forge.go`, `cmd/deskdisposition/forge.go`, `cmd/deskevidence/github.go`, `cmd/deskfile/github.go`, `cmd/desklabel/forge.go`, `cmd/deskpathguard/forge.go`, `cmd/deskpr/exec.go`, `cmd/deskreply/exec.go`, `cmd/deskrestamp/forge.go` | migrated (#5457): in process through `deskkit.WriteVerbRoleCredential`, which reads GitLab custody read-only and never rotates. Each reads only its own loop's role, except the two verbs whose posting identity is fixed: `deskreply` (`worker`; `verifier` on the verifier's own PR, #9515) and `deskevidence` (`verifier`) admit an audited cross-role read from another window (#6069; see [Role separation](#role-separation-a-loop-takes-only-its-own-role-6069)) |
 | `cmd/repohardenguard/forge.go` | migrated (#1573): in process through `deskkit.GitHubRoleToken` (the `auditor` role) |
 | `internal/deskkit/roletoken.go` (`tokenMinter`), and every caller of the shared resolver: `RoleTokenForOwner`, `RoleTokenForRepo`, `GitHubRoleToken`, `GitHubRoleTokenForDestinations` or `ResolveRoleCredential` in `cellctl` (`deskd.go`), `deskautolane`, `deskboard`, `deskdispatch`, `deskflip`, `deskgit`, `deskinbox`, `deskmerge`, `deskmonitor`, `deskread`, `deskroster`, `deskrun`, `deskwt`, `issueboard` and `scanloop`, and every `ForgeFor` caller that installs no custody minter of its own | migrated: runs the provider in process for GitHub; on GitLab it reads the provisioned custody file and never rotates. This path mints whichever role its caller names and does not apply the loop-role check (`RequireLoopRole`): only the `desktoken` CLI and `WriteVerbRoleCredential` apply it. That is by design (`deskdispatch` takes the `desk` role from worker and verifier windows); the separation is the per-window config home, which holds only the role keys that window acts as (see [Role separation](#role-separation-a-loop-takes-only-its-own-role-6069)) |
 | `cmd/deskpost/github.go` (`mintInstallationToken`, installed by `init` as the resolver's GitHub custody minter through `deskkit.SetGitHubCustodyMinter`) | separate, not moved onto the provider: `deskpost` reads the reviewer App key, signs its own JWT and exchanges it for an installation token in process, with no `desktoken` child. It mints fresh on every run and writes no token cache. Its tests are in `cmd/deskpost/token_test.go` (`TestMintTokenSuccess` and the refusal cases) |
@@ -7326,10 +7494,15 @@ claim protocols, and two claim protocols dispatch the same item twice. The decis
 is `deskdecision ensure` whenever it is on PATH (installed with desk-tools, #6131), else the
 consumer script `tools/decision-issue.sh` when the resolved root carries it, else a refusal
 naming both (exit 6). `deskdecision` is the port of that script. It uses the same argv, exit
-codes and issue body, and the same `<!-- decision-gate: <id> -->` marker, with the legacy
+codes and title, and the same `<!-- decision-gate: <id> -->` marker, with the legacy
 `<!-- needs-decision: <id> -->` marker and the brief's `decision-issue: <N>` frontmatter also
 read for dedupe. So a repo that switches between the two never gets a second issue for one
-brief. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
+brief. The bodies differ in the reply instructions: `deskdecision` prints the whole reply a
+driver pastes, the board id with the option and then the `Ruling-Subject:` line, built from the
+brief's identity, its explicit integer `version:` and any typed card the issue carries. Where
+no line would be accepted (no `version:`, an unreadable or mismatched card, a `brief:` value
+that is not a brief reference) the issue says why, offers no line to paste, and stderr carries a
+`NOTICE:`. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
 worktree-scoped, through the same shared resolver `role-init` uses, so a verifier dispatched
 from a desk checkout commits — and reports its runner — under the verifier App, never the

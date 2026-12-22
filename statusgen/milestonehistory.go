@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -227,13 +228,17 @@ const (
 // milestone record's contributor set at one commit, or a pointer to an
 // existing acceptance receipt and its decision.
 type MembershipRecord struct {
-	FactID          string
-	DeliveryRef     string // <cell>:<repo>:<stream>:m-<NN>@<version>
-	Observation     string // members | acceptance
-	RecordPath      string
-	RecordDigest    string
-	Members         []string // uuid[@revision], sorted; nil when coverage is unknown
-	Unbound         int
+	FactID       string
+	DeliveryRef  string // <cell>:<repo>:<stream>:m-<NN>@<version>
+	Observation  string // members | acceptance
+	RecordPath   string
+	RecordDigest string
+	Members      []string // uuid[@revision], sorted; nil when coverage is unknown
+	Unbound      int
+	// Prerequisites are the milestone versions the record required at this
+	// commit. The replay sets them; the serialized record does not carry them,
+	// so nil means not read, never none.
+	Prerequisites   []string
 	Receipt         string
 	Decision        *domain.DecisionPointer
 	State           string // accepted | revoked | superseded
@@ -440,6 +445,11 @@ func membershipObservations(commits []milestoneCommit, in membershipSource, rece
 			if err := emit(ref, p, d, members, unbound, true); err != nil {
 				return nil, refused, err
 			}
+			requires := []string{}
+			for _, q := range rec.RequiresMilestones {
+				requires = append(requires, q.String()+"@"+strconv.FormatUint(q.Revision, 10))
+			}
+			out[len(out)-1].Prerequisites = requires
 		}
 		absent := make([]string, 0, len(lastRef))
 		for p := range lastRef {
@@ -683,6 +693,9 @@ type HistoryCountInput struct {
 	TZ         string // IANA name; required
 	AsOf       time.Time
 	Milestones []string // delivery refs
+	// Expand also counts the prerequisite milestones each one required at the
+	// point (the expanded plan of milestone-v1 §8), every brief once.
+	Expand     bool
 	Membership []*MembershipRecord
 	History    []HistoryEntry
 	Identities *briefIdentities
@@ -729,24 +742,61 @@ func MilestoneHistoryCounts(in HistoryCountInput) ([]HistoryPoint, error) {
 	return out, nil
 }
 
+// planReading is the membership in force at one instant: of the named
+// milestones, or of those and every prerequisite they had then.
+type planReading struct {
+	members []string // uuid[@revision], sorted and distinct
+	records []*MembershipRecord
+	unknown []string
+	partial bool
+}
+
+// planAt reads the plan at an instant from the observations of that instant, so
+// neither today's members nor today's prerequisites are projected backwards.
+func planAt(recs []*MembershipRecord, refs []string, expand bool, at time.Time) planReading {
+	var out planReading
+	seen := map[string]bool{}
+	queue := append([]string(nil), refs...)
+	for len(queue) > 0 {
+		ref := queue[0]
+		queue = queue[1:]
+		if seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		m := membershipAt(recs, ref, at)
+		if m == nil {
+			out.unknown = append(out.unknown, ref+": no membership observation at or before this point")
+			continue
+		}
+		if m.Coverage == "unknown" {
+			out.unknown = append(out.unknown, ref+": membership unknown at "+m.Revision)
+			continue
+		}
+		out.records = append(out.records, m)
+		out.members = append(out.members, m.Members...)
+		out.partial = out.partial || m.Coverage == "partial"
+		if expand {
+			if m.Prerequisites == nil {
+				out.unknown = append(out.unknown, ref+": prerequisites were not read at "+m.Revision)
+			}
+			queue = append(queue, m.Prerequisites...) // expanded-plan
+		}
+	}
+	sort.Strings(out.members)
+	out.members = slices.Compact(out.members)
+	return out
+}
+
 func pointCounts(p *HistoryPoint, in HistoryCountInput, traj map[string][]HistoryEntry, at time.Time) *CountLines {
+	plan := planAt(in.Membership, in.Milestones, in.Expand, at)
+	p.Unknown, p.Incomplete = plan.unknown, plan.partial
+	for _, m := range plan.records {
+		p.Sources = append(p.Sources, m.DeliveryRef+"@"+m.Revision)
+	}
 	members := map[string]bool{}
-	for _, ref := range in.Milestones {
-		m := membershipAt(in.Membership, ref, at)
-		switch {
-		case m == nil:
-			p.Unknown = append(p.Unknown, ref+": no membership observation at or before this point")
-			continue
-		case m.Coverage == "unknown":
-			p.Unknown = append(p.Unknown, ref+": membership unknown at "+m.Revision)
-			continue
-		case m.Coverage == "partial":
-			p.Incomplete = true
-		}
-		p.Sources = append(p.Sources, ref+"@"+m.Revision)
-		for _, x := range m.Members {
-			members[memberKey(x)] = true // counted once by uuid
-		}
+	for _, x := range plan.members {
+		members[memberKey(x)] = true // counted once by uuid
 	}
 	if len(p.Unknown) > 0 {
 		return nil // unknown-not-zero

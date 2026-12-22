@@ -55,11 +55,11 @@ A verdict judges the deliverable, never the hardening of the environment it ran 
 **Routing.** Each Verify obligation belongs at the earliest stage that can prove it. After merge,
 each failure has one outcome: it holds a named consumer, it belongs in the daily system check, or
 it holds the release ([desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing)).
-The outcome adds what waits on a FAIL; the filing route in §On VERIFY: FAIL is unchanged. Recording
-a producer's `contract:` row at the landing commit ahead of the rest of its table, so that one
-named consumer can start, is staged with graph-execution/45
-([`consumer-handoff.md`](../../references/consumer-handoff.md) §2). Today this desk runs the whole
-table on merged main, and the consumer waits for the producer to reach `verified`.
+The outcome adds what waits on a FAIL; the filing route in §On VERIFY: FAIL is unchanged. When a
+producer declares a handoff, check its contract row first on merged main if independently
+runnable. Record the actual result through the normal Evidence path. Follow
+[`consumer-handoff.md`](../../references/consumer-handoff.md) §2 and continue the remaining
+table. A passing contract alone leaves the producer's overall status unchanged.
 
 ## HARD GATE — never claim "idle / caught up" without a fresh sweep
 
@@ -202,10 +202,10 @@ with no edit to the home between the steps:
    the step downloads those modules there against the home's `go.sum` and prints the
    container flags that mount the cache read-only. A failed download is could-not-check;
    never fall back to the image's baked cache.
-2. Container run: `statusgen verifyrun --sandbox=container-netns --brief <path>
-   --admission-receipt <receipt> --container-image-digest sha256:<64 hex> --witness
-   <file>`, with the receipt mounted read-only, the flags the open step printed, and
-   `<file>` a new file outside the home.
+2. Container run, in a container started with `--init`: `statusgen verifyrun
+   --sandbox=container-netns --brief <path> --admission-receipt <receipt>
+   --container-image-digest sha256:<64 hex> --witness <file>`, with the receipt mounted
+   read-only, the flags the open step printed, and `<file>` a new file outside the home.
    It refuses before any row unless the mounted root digests to the receipt's tree, and
    refuses after the rows if they changed it, writing no attestation or `Tree-Digest`.
    Without a receipt it refuses outright.
@@ -323,6 +323,10 @@ approval under its existing rules. The shared plan derives `Command`, `Expect` o
 For a whole plain-shell replacement in an automated `sh` check, inspect both
 raw Git cells and draft the explicit v2 `ID:PlainCommand` token. Every other
 cell must match. Legacy approvals and `ID:Command` keep their existing scope.
+For a previously ambiguous multi-span command, draft v2 `ID:CommandMarker`
+only if adding the visible `cmd:` prefix and one space is the entire change.
+Check the exact prior and amended rows under docs/protected-paths.md.
+Preserve the original expectations, obligations and independent execution.
 For a row whose Env cell alone changes, draft the v2 `ID:Env` token for every
 changed row. Its other cells stay byte-identical, so Env never shares a link with
 another column. A v1 or legacy approval cannot carry it. An `Env` link may add the
@@ -361,8 +365,8 @@ after planning; the approval is read from the binding's tracking repository (an 
 naming another repository refuses before any forge read); the rows run in the deliverable
 home. `--in-container` and `--check` with the record still refuse, as does `--fail-first`
 under cross-repository admission. Protected container execution requires explicit `--root` and
-refuses `--fail-first`: baseline history is outside the bound plan; keep baseline
-qualification on the host. Credit is unchanged: `credit=credited` only, never digest match
+runs `--fail-first` for the complete comparison of an approved transition; flags and limits
+are in `docs/protected-paths.md`. Credit is unchanged: `credit=credited` only, never digest match
 alone. Independent whole-table verification and human closure gates remain required.
 
 On failed pre-work stamping, no verifier prompt is emitted and the claim is released.
@@ -601,9 +605,10 @@ hold. The SHA recorded in Evidence is the one the cross-check confirmed, not the
   `statusgen verifyrun --brief <path> --fail-first` before landing the Evidence, not the plain
   run. It checks a base out into a temporary worktree, runs each risk-bearing row there with the
   same sandbox and `--ci` mode as the head run, then runs the table at head, and the witness
-  gains a `Base` column (`base=<sha> red|green|unproven · head=<sha>`) as its LAST column. A row
+  gains a `Base` column (`base=<sha> red|green|absent|unproven · head=<sha>`) as its LAST column. A row
   green at base and at head is **non-discriminating**: it passes with or without the change, so
-  it proves nothing about it.
+  it proves nothing about it. `absent` is a row that could not run at base but needs the PASS
+  line of a Go test the base does not name; the gate reads it as red (docs/verify-row-strength.md).
   **Name the delivering commit.** The default base is the merge-base of HEAD and `origin/main`.
   In this desk's flow the change is already merged, so the default base already CONTAINS the
   change and every row would be green. Pass `--delivering-commit <oid>`, where `<oid>` is the
@@ -1316,6 +1321,16 @@ This desk **NEVER runs the cluster row itself** (the offline envelope) and **NEV
 could-not-check cluster row** — a could-not-check is not a pass (the three-state instrument), and signing
 off a cluster row is the online lane's alone, never this desk's. This is already what a careful verifier
 does; writing it as a contract keeps the two halves of the lane meeting instead of drifting.
+
+## Briefs that contribute to a milestone
+
+Verify the brief's own rows. A PASS, or every contributing brief reaching `done`, does not accept
+the milestone. Where the installed `statusgen` has the `milestone-report` verb and the stream's coverage is known,
+run it at the verified commit and include the milestone's acceptance state in the hand-off. If it
+says acceptance is outstanding, name the authority in the milestone record and route it through the
+project's existing decision path; this desk writes no acceptance. If the verb is absent or coverage
+is unknown, record the acceptance state as `could-not-check`. Neither result changes the brief's
+verdict.
 
 ## Live / billed / externally-authenticated probe rows — a Phase-0 implementer obligation, not a Verify gate
 

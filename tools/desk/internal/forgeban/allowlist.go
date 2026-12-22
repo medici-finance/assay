@@ -170,7 +170,7 @@ var UnresolvedArgv = []Allowance{
 		Key:    "internal/confinement/command.go::Scope.Command::<unresolved>",
 		Reason: "LookPath resolves a local payload before constructing the platform sandbox arguments. The lookup starts no process and does not certify the payload.",
 	},
-	{Key: "cmd/cellctl/comms_init.go::Cell.initComms::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
+	{Key: "cmd/cellctl/comms_repin.go::probeCodex::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
 	{
 		Key: "cmd/cellctl/hotfix.go::hotfixRunTimeout::<unresolved>",
 		Reason: "the local hotfix overlay's build runner (cellctl hotfix install): git and the Go toolchain " +
@@ -356,6 +356,13 @@ var UnresolvedArgv = []Allowance{
 			"resolved from PATH for the CLI name it was invoked as, and the shimmed set is a compiled-in " +
 			"five (kubectl, flux, helm, talosctl, k9s) — no forge CLI is in it, and no caller can widen it. " +
 			"It is reachable only past the operator opt-in, and never through a shell.",
+	},
+	{
+		Key: "cmd/deskkube/main.go::passThrough::<unresolved>",
+		Reason: "the desk kubectl verb's ONE pass-through site. argv[0] is the absolute kubectl path from " +
+			"the operator's private deskkube.env, the argv has passed the compiled-in verb policy and the " +
+			"per-verb flag policy that refuses the kubeconfig, context, endpoint and TLS flags, and the " +
+			"child's environment pins KUBECONFIG to the checked file. No forge CLI is reachable, and never through a shell.",
 	},
 	{
 		Key:    "cmd/deskadvisory/advisory.go::runChecks::<unresolved>",

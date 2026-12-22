@@ -276,9 +276,9 @@ func printExcused(w io.Writer, target string, excused []string) {
 //
 //   - exit 0                    → the tree linted clean; return no problems.
 //   - exit nonzero, ≥1 PROBLEM: → the normal "problems found" outcome, not a runner
-//     failure; return those PROBLEM lines. Mirrors statusgen's own self-shell in
-//     statusgen/difflint.go (productionDiffLintRunner), which draws the same
-//     *exec.ExitError-is-not-an-error line.
+//     failure; return those PROBLEM lines. statusgen's own inner lint
+//     (statusgen/innerlint.go, collectInnerLint) is stricter: it also refuses a run
+//     whose verdict disagrees or that says it stopped early. Neither is checked here.
 //   - exit nonzero, 0 PROBLEM:  → statusgen could not EVALUATE this root at all. It printed
 //     a structural diagnostic (`statusgen: reading …/docs/streams: no such file or
 //     directory`, `statusgen: stream directory x has no README.md`, …) and `LINT: FAIL`,

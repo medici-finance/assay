@@ -20,9 +20,13 @@ func captureStdout(t *testing.T, fn func()) string {
 	}
 	old := os.Stdout
 	os.Stdout = w
-	fn()
-	_ = w.Close()
-	os.Stdout = old
+	// Restore on every exit from fn, t.Fatal's included: a capture left installed points the
+	// stream at a pipe nobody reads, and a LATER test's write there fails with a broken pipe
+	// (#9174, TestWorldRecheckRuntime).
+	func() {
+		defer func() { os.Stdout = old; _ = w.Close() }()
+		fn()
+	}()
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(r)
 	return buf.String()

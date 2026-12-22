@@ -1,0 +1,10 @@
+			if !ok {
+				return nil
+			}
+			if err := stream.Send(&v1alpha1.WatchTaskResponse{Task: task, Action: "MODIFIED"}); err != nil {
+				return err
+			}
+			if task.Status != nil && (task.Status.Phase == "Failed" || task.Status.Phase == "Completed") {
+				return nil
+			}
+		}

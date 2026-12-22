@@ -198,6 +198,20 @@ const (
 	// already-exempt value (`TEST=`, `PGDATA=`, `HEAD=`). Env-var name parts are short
 	// words; a longer ALL-CAPS stretch is opaque material in its own right.
 	maxCapsAssignKey = 16
+	// maxLowerIdentValue bounds the all-lowercase value isLowerIdentAssign admits behind a
+	// word-shaped key (#9406). Recorded field values are one or two short words; a longer
+	// letters-only stretch is opaque material in its own right.
+	maxLowerIdentValue = 24
+	// maxLowerIdentReadBack bounds how far isLowerIdentAssign reads back through the token
+	// in front of a run to check the whole key for a credential stem (#9406). A recorded
+	// field's prefix is a flag dash, a quote or a short glued list; 256 bytes is room for
+	// five maxWordSegment words with their joiners. Past it the run refuses (fail closed),
+	// and the bound keeps each run's read-back, and so the scan, linear in the input.
+	maxLowerIdentReadBack = 256
+	// lowerIdentLead is the closed set of bytes that may stand before a run
+	// isLowerIdentAssign admits; lowerIdentEnd the closed set that may end its value.
+	lowerIdentLead = " \t\n\r`'\"([{,;-"
+	lowerIdentEnd  = " \t\n\r`'\")]},;:"
 	// minAcronym / maxAcronym bound the ALL-CAPS run that wordDecomposition will accept as
 	// ONE word unit (see shortAcronymUnit). A 1-letter "acronym" is a lone capital — the
 	// shape a truncated token ends on — and carries no acronym meaning; a 5+ letter ALL-CAPS
@@ -1690,6 +1704,46 @@ func isDigestKeyAssign(raw string, start int, run string) bool {
 	return false
 }
 
+// reArchPinHead is everything an arch-pinned digest line may carry in front of its `=`:
+// optional indentation, an optional Dockerfile ARG or ENV, then the key TOOL_SHA256_ARCH.
+// TOOL is one or more ALL-CAPS words joined by `_`; ARCH is one of archPinArches. Anything
+// else on the line before the `=` fails the match, a diff's `+` or `-` included: the diff
+// readers (DiffLineIndex, AddedLinesByFile) strip that marker before they scan.
+var reArchPinHead = regexp.MustCompile(
+	`^[ \t]*(?:(?:ARG|ENV)[ \t]+)?([A-Z][A-Z0-9]*(?:_[A-Z][A-Z0-9]*)*)_SHA256_(` +
+		strings.Join(archPinArches, "|") + `)$`)
+
+// isArchDigestPin reports whether the run raw[start:end] is the tail of a per-architecture
+// SHA-256 pin line, `ARG GH_SHA256_AMD64=<64 hex>` (#9265). The key's ARCH suffix sits after
+// the digest word, so the run reaches the loop as `AMD64=<64 hex>` (70 characters) and
+// isDigestKeyAssign, which reads only the tail behind the last `_`, never sees SHA256. The
+// maintainer's ruling on #9243 exempts exactly this one shape. Every condition is
+// load-bearing:
+//
+//  1. The VALUE after the one `=` is exactly 64 lowercase hex: no other length, no
+//     uppercase, nothing glued on.
+//  2. The run ends the line: only blanks (and a CR) may follow it before the newline or the
+//     end of the surface. A pin followed by any other text is refused.
+//  3. The line up to the `=` matches reArchPinHead in full: optional indentation,
+//     ARG or ENV, then TOOL_SHA256_ARCH with ARCH on the closed archPinArches list. Text in
+//     front of the key, a lowercase key or any other suffix is refused.
+//  4. TOOL carries no credentialStems entry, the same fence isDigestKeyAssign keeps.
+func isArchDigestPin(raw string, start, end int) bool {
+	run := raw[start:end]
+	eq := strings.IndexByte(run, '=')
+	if eq <= 0 || len(run)-eq-1 != 64 || !reLowerHex.MatchString(run[eq+1:]) {
+		return false
+	}
+	for i := end; i < len(raw) && raw[i] != '\n'; i++ {
+		if raw[i] != ' ' && raw[i] != '\t' && raw[i] != '\r' {
+			return false
+		}
+	}
+	ls := strings.LastIndexByte(raw[:start], '\n') + 1
+	m := reArchPinHead.FindStringSubmatch(raw[ls : start+eq])
+	return m != nil && !hasCredentialStem(m[1])
+}
+
 // isCapsKeyAssign reports whether run, starting at offset start in raw, is an ALL-CAPS
 // `KEY=<value>` assignment whose value is already exempt on its own: the
 // `make test TEST=<GoTestName>` selector a brief's Verify row carries (#1642), an
@@ -1736,6 +1790,118 @@ func isCapsKeyAssign(raw string, start int, run string) bool {
 		}
 	}
 	return true
+}
+
+// isLowerIdentAssign reports whether the run raw[start:end] is a word-shaped key followed by
+// `=` and a lowercase Go identifier, optionally then one `.Ident` (#9406), such as the
+// recorded field `queueContractVersion=verifyqueue`. looksLikeWords strips the key for
+// isAssignmentLike, but a lowercase value with no CamelCase or `-`/`_` split is not
+// identifier-like on its own, so the 32-char run refused. The driver's ruling (option A on
+// medici-finance/assay#1642) admits exactly this shape and nothing beyond it:
+//
+//  1. The key passes looksLikeWords, and the whole token carries no credentialStems entry,
+//     so `databasePassword=<letters>` keeps refusing. The token is read back from raw to
+//     the start of the text or whitespace by lowerIdentFullKey, and only its letters and
+//     digits are checked, so a stem anywhere earlier in the token counts too, whatever
+//     bytes split it. A prefix past maxLowerIdentReadBack bytes refuses.
+//  2. The value is 1 to maxLowerIdentValue bytes, every one a-z: no digit, no capital.
+//  3. The run stands alone: it starts the text or follows one of lowerIdentLead, so a key
+//     glued behind `_` or `.` refuses. A leading `+` is stripped only at a line start (a
+//     diff marker).
+//  4. The value ends the token: the next byte is a lowerIdentEnd boundary, or `.` plus one
+//     identifier that then ends the token. A second `.Ident`, or a `-`, `_`, `/` or `\`
+//     after the value, refuses.
+func isLowerIdentAssign(raw string, start, end int) bool {
+	if raw[start] == '+' && (start == 0 || raw[start-1] == '\n') {
+		start++
+	} else if start > 0 && !strings.ContainsRune(lowerIdentLead, rune(raw[start-1])) {
+		return false
+	}
+	run := raw[start:end]
+	eq := strings.IndexByte(run, '=')
+	if eq <= 0 {
+		return false
+	}
+	key, val := run[:eq], run[eq+1:]
+	full, ok := lowerIdentFullKey(raw, start, key)
+	if !ok || !looksLikeWords(key) || hasCredentialStem(full) {
+		return false
+	}
+	if len(val) == 0 || len(val) > maxLowerIdentValue {
+		return false
+	}
+	for i := 0; i < len(val); i++ {
+		if val[i] < 'a' || val[i] > 'z' {
+			return false
+		}
+	}
+	if end+1 < len(raw) && raw[end] == '.' && isIdentStart(raw[end+1]) {
+		j := end + 1
+		for j < len(raw) && isIdentByte(raw[j]) {
+			j++
+		}
+		return lowerIdentEnds(raw, j)
+	}
+	return lowerIdentEnds(raw, end)
+}
+
+// lowerIdentFullKey returns the whole token whose run-visible tail is key, reading back from
+// start in raw to the start of the text or to whitespace: `--client-name=` reaches the loop
+// as `name=` and is read back as `--client-name`, and any other byte inside the token is
+// read across the same way. Only the ASCII letters and digits are kept, so a word split by
+// any other byte is checked whole (`--client.na-me=` is checked as `clientname`).
+//
+// The read-back stops after maxLowerIdentReadBack bytes and then reports ok=false, so the
+// caller refuses the run: a token prefix that long is not a recorded field, and the bound
+// keeps the scan linear on a long line with no whitespace.
+func lowerIdentFullKey(raw string, start int, key string) (full string, ok bool) {
+	i := start
+	for i > 0 && !isLowerIdentSpace(raw[i-1]) {
+		if start-i >= maxLowerIdentReadBack {
+			return "", false
+		}
+		i--
+	}
+	return alnumOnly(raw[i:start] + key), true
+}
+
+// isLowerIdentSpace reports whether c ends a token for lowerIdentFullKey.
+func isLowerIdentSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// alnumOnly returns s with every byte other than an ASCII letter or digit dropped.
+func alnumOnly(s string) string {
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			b = append(b, c)
+		}
+	}
+	return string(b)
+}
+
+// lowerIdentEnds reports whether the token ends at raw[i]: the text ends, a lowerIdentEnd
+// byte follows, or a `.` follows that itself ends the text or meets whitespace or a closer.
+func lowerIdentEnds(raw string, i int) bool {
+	if i >= len(raw) {
+		return true
+	}
+	if strings.ContainsRune(lowerIdentEnd, rune(raw[i])) {
+		return true
+	}
+	if raw[i] != '.' {
+		return false
+	}
+	return i+1 == len(raw) || strings.ContainsRune(lowerIdentEnd, rune(raw[i+1]))
+}
+
+func isIdentStart(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isIdentByte(c byte) bool {
+	return isIdentStart(c) || (c >= '0' && c <= '9')
 }
 
 // envNameAt returns the full environment-variable name whose run-visible tail is key,

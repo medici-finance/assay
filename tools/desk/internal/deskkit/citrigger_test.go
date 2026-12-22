@@ -356,7 +356,7 @@ func ciCrossModuleRegistry() []ciEntry {
 	statusgenJob := ciJobRef{id: "build-test-shard", matrixValue: "statusgen", check: "build-test-shard (statusgen)"}
 	const statusgenInvoke = "cd statusgen && go test -timeout 20m ./..."
 	deskFloorJob := ciJobRef{id: "build-test-shard", matrixValue: "desk-1", check: "build-test-shard (desk-1)"}
-	deskShardInvokes := []string{"go-test-shard.py --shards", `cd tools/desk && go test "${pkgs[@]}"`}
+	deskShardInvokes := []string{"go-test-shard.py --shards", `cd tools/desk && go test -timeout 20m "${pkgs[@]}"`}
 
 	toolsDeskJob := ciJobRef{
 		id:          "test",
@@ -494,6 +494,9 @@ func ciCrossModuleRegistry() []ciEntry {
 			reads:      []string{"plugins/assay/scripts/pr-monitor.sh", "plugins/assay/scripts/pr-monitor.test.sh"},
 			runInvokes: deskShardInvokes,
 			why:        "caller qualification executes shipped shell monitor and compatibility tests; the source workflow is unfiltered"},
+		{test: "tools/desk/internal/arch/signalzero_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads: []string{"loopadmin/", "tools/desk/"}, runInvokes: deskShardInvokes,
+			why: "scans every non-test Go file under tools/desk and loopadmin for a signal-0 liveness probe (#9215); ci.yml has no path filter and pkg ./internal/arch is in shard desk-1"},
 		{test: "tools/desk/internal/reviewtest/callers_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads: []string{"plugins/assay/scripts/pr-monitor.sh"}, runInvokes: deskShardInvokes,
 			why: "prose/discrete parity executes the actual monitor against a production collector fixture and built planner; unfiltered desk CI runs after shell-only edits"},

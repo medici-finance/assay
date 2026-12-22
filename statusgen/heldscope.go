@@ -1967,6 +1967,7 @@ var (
 		regexp.MustCompile(`^Container-Image: sha256:[0-9a-f]{64}$`),
 		regexp.MustCompile(`^Kubernetes-Observation: sha256:[0-9a-f]{64}$`),
 		regexp.MustCompile(`^Module-Cache: sha256:[0-9a-f]{64}$`),
+		regexp.MustCompile(`^Npm-Cache: sha256:[0-9a-f]{64}$`),
 		regexp.MustCompile(`^Npm-Staging: sha256:[0-9a-f]{64}$`),
 		regexp.MustCompile(`^Verification-Attestation: [A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+ run=[0-9a-f]{64} (?:source-repo=[A-Za-z0-9._-]+/[A-Za-z0-9._-]+ )?source=[0-9a-f]{40} (?:tracking-source=[0-9a-f]{40} )?brief=[A-Za-z0-9._/-]+ model=[A-Za-z0-9._:\[\]-]+ tier=[a-z]+$`),
 		regexp.MustCompile(`^Admission-Bracket: run=[0-9a-f]{64} source=[0-9a-f]{40} tree=sha256:[0-9a-f]{64} witness=sha256:[0-9a-f]{64} opened=[0-9TZ:+.-]+ closed=[0-9TZ:+.-]+ before=receipt after=check-verifier$`),
@@ -2893,7 +2894,7 @@ var (
 	// renders it and, after red or green, the delivering commit when the run
 	// named one (#2721). It records the run at the merge-base, never the
 	// head outcome, and none of it is caller text.
-	heldBaseCellRe = regexp.MustCompile(`^base=(?:[0-9a-f]{7,40}|-) (?:(?:red|green) rc=(?:-|[0-9]+) · head=(?:[0-9a-f]{7,40}(?:\+dirty|\+unknown)?|no-git)(?: · delivering=[0-9a-f]{7,40})?(?: output=sha256:[0-9a-f]{64} log=row-[0-9]{6}\.log)?|(?:unproven|not-selected) · head=(?:[0-9a-f]{7,40}(?:\+dirty|\+unknown)?|no-git))$`)
+	heldBaseCellRe = regexp.MustCompile(`^base=(?:[0-9a-f]{7,40}|-) (?:(?:red|green) rc=(?:-|[0-9]+) · head=(?:[0-9a-f]{7,40}(?:\+dirty|\+unknown)?|no-git)(?: · delivering=[0-9a-f]{7,40})?(?: output=sha256:[0-9a-f]{64} log=row-[0-9]{6}\.log)?|absent · head=(?:[0-9a-f]{7,40}(?:\+dirty|\+unknown)?|no-git)(?: · delivering=[0-9a-f]{7,40})?|(?:unproven|not-selected) · head=(?:[0-9a-f]{7,40}(?:\+dirty|\+unknown)?|no-git))$`)
 	// heldStrikeRe is a struck span as GFM renders one: the text between the
 	// tildes neither starts nor ends with a space. "~~ HELD ~~" is not a
 	// strike on GitHub, so the cover keeps it.

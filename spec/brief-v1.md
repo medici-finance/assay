@@ -3,7 +3,7 @@
 **Version:** v1.0-draft
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be
 made without a major-version bump; no stability commitment.
-**Describes reference implementation:** `statusgen` v1.0.104
+**Describes reference implementation:** `statusgen` v1.0.107
 
 ## 1. Scope
 
@@ -17,6 +17,38 @@ that satisfy every MUST in this document.
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
 "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be
 interpreted as described in RFC 2119.
+
+### 1.2 Delivery units and prerequisite boundaries
+
+A brief SHOULD deliver one coherent, independently testable capability or enabling
+contribution. It need not be independently useful to an end user; a bounded library,
+contract or qualification contribution can enable a useful outcome. File boundaries,
+equal effort and the complete end-state feature set are not sufficient reasons to group
+work. A milestone owns the usable outcome; a wave orders actual dependencies.
+
+For a dependency that controls delivery order, authors SHOULD identify the capability
+consumed, its supported interface/environment and the acceptance evidence needed before
+the consumer starts. If the prerequisite bundles that capability with unrelated later
+work, assess a separate delivery that lets the consumer proceed earlier. Split only at
+a coherent, testable boundary with a material delivery or coordination benefit; do not
+fragment work merely to increase completion counts. A dependency remains a whole-brief
+completion requirement unless the producer declares a `handoffs:` entry for that consumer
+(§3.2); an implemented subtask or partial Evidence does not satisfy it. Where a consumer
+needs only the producer's landed interface, a declared handoff is the alternative to a
+split. Do not introduce implicit sub-brief readiness semantics.
+
+A split MUST account for all original deliverables, acceptance obligations, consumers
+and necessary correctness/security prerequisites. Allocate them explicitly to the
+resulting briefs, including joined qualification and deferred work; do not silently drop
+requirements or make them optional. Apply existing Task/Verify amendment, version,
+risk-conservation, withdrawal and active-work acknowledgement rules. Each extracted child
+SHOULD carry a lettered numeric stem or a `split-from` so §3.4 can find its parent; a
+cross-repository child SHOULD state the inherited `gate`/`risk` floor in its Context.
+Preserve identities,
+completed Evidence and acceptance history. Recalculate affected inverse edges, waves,
+criterion coverage and critical paths; a split alone establishes no completion or
+acceptance. Use existing Context, Task and Verify prose and supported dependency fields;
+this guidance adds no schema field, lint rule or scheduling behavior.
 
 ## 2. File location and naming
 
@@ -625,10 +657,32 @@ The body MUST contain a `## Verify` section with an executable table:
   well-formed and MUST NOT repeat; only `DEVENV_` names come from the dev-env
   file, and an `ASSAY_TEST_` name is a test-service name the verifier's own run
   supplies to the declaring row, never read from that file; declared names MUST NOT appear on any
-  kind but `service`. A row passes a declared value to a tool explicitly in its
+  kind but `service`, except the path inputs below on `host:<name>`. A row passes a declared value to a tool explicitly in its
   own command, where review sees it. A conforming linter MUST refuse each
   violation. The file's custody rules are the runtime credential contract's
   (`containers/secrets.md` §4.5 in the reference implementation).
+- A `host:<name>` Env cell MAY declare path inputs, as
+  `host:<name>:<NAME>=<kind>[,<NAME>=<kind>…]`, with `<kind>` either `dir` (one
+  directory) or `map` (a JSON object of at most 8 aliases matching
+  `[a-z][a-z0-9-]{0,15}`, each naming a directory). Each name MUST match
+  `ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}`, a namespace no tool reads; MUST NOT carry a
+  credential-shaped part (`TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `PRIVATE`,
+  a `_KEY` suffix); MUST NOT be a name the executor already passes another way;
+  and MUST NOT repeat. A bare `host` cell carries no names. A conforming linter
+  MUST refuse each violation. An executor passes a declared input only to the
+  declaring row and only under an operator-named input root that is not the
+  filesystem root, neither is nor contains a home directory (by spelling,
+  counting each home's spelling through a firmlinked data volume where the
+  platform has one, and by file identity with each home and its ancestors), and
+  holds no byte its map encoding would rewrite; each value MUST resolve, symbolic
+  links followed, to a directory inside that root that neither is nor has,
+  between it and the root, a directory that is, by file identity, a home or one
+  of its ancestors, and the executor passes the resolved path; a path the check
+  cannot read is refused; the check binds when the row is admitted, not when it
+  reads the path. A home a root or value holds below it only through another
+  mount (a bind mount) is outside the check and the operator's to rule out.
+  Evidence names the root only as `<input-root>`. Every refusal is
+  could-not-run, never pass or fail.
 - A row MAY hold the brief to a rule of the decisions register (`registers-v1.md` §7.3)
   with the Expect `holds rule <DR-id>/<rule-id>`, the reference optionally in one code
   span and nothing else in the cell. An Expect that names `holds rule` in any other
@@ -778,9 +832,11 @@ implementation checks only partly, and section 9.2 says which:
 
 ### 5.5 Data-first decomposition
 
-A brief implementing two distinct roles SHOULD be split into two. A brief whose Task
-section exceeds approximately five steps or touches more than two subsystems SHOULD
-be split at authoring time.
+Apply §1.2's capability and prerequisite boundaries. A brief implementing distinct,
+separately deliverable roles SHOULD be split. Task length and subsystem count are cues
+to review scope, not automatic split criteria: one coherent delivery may cross several
+subsystems, while a short brief may still bundle capabilities needed at different times.
+Do not split a required invariant or joined acceptance merely to meet a size heuristic.
 
 ## 6. Execution tiering
 

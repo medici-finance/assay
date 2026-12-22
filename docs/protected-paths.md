@@ -405,9 +405,62 @@ byte-exact table and witness descriptor, changes and commands before appending a
 `deskdispatch --check-verifier` runs only on the dispatch host. A different-runtime
 runner still refuses `environment changed since admission: runtime`; the runtime
 recheck is unchanged and the container is never re-admitted. Protected container
-execution requires explicit `--root` and refuses `--fail-first`: the receipt binds
-the head plan, not baseline history. Keep baseline qualification on the host. Credit is unchanged:
+execution requires explicit `--root`. It runs `--fail-first` for the complete
+comparison of an approved transition, described below; cross-repository admission
+refuses it. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
+
+For an approved transition, an independently admitted verifier on the same
+repository's host can run the full table with these options (#9386).
+
+```text
+statusgen verifyrun --root <home> --brief <path> --acceptance-forge \
+  --acceptance-record <record> --fail-first --delivering-commit <full-delivery> \
+  --base <full-first-parent> --base-log <new-absolute-directory-outside-home>
+```
+
+Use the authenticated delivery's **first parent** for the comparison. The
+Verification-Table marker retains its own base, which can differ after a merge.
+This requires a clean checkout of the strongly admitted source and one numbered
+table without supplemental rows. Each risk-bearing command runs against the
+parent before the complete approved table runs at head. Partial runs, ambiguous
+commands, missing output and changes to admission, approval or source stop the run.
+Keep output private and inspect it for missing prerequisites or authority failures
+before relying on a red result. A check that passes on both trees fails the
+comparison. Rule 51 still applies only at head. This grants no closure credit by
+itself and does not change the cross-repository rules.
+
+The same comparison runs in the container-netns bracket (#9487). Open the bracket
+with the approved record and export the history. When the home has Go module
+roots, also name the comparison at open, so the module cache holds the first
+parent's modules too:
+
+```text
+statusgen verifyrun --open-bracket --root <home> --brief <path> --out <receipt> \
+  --acceptance-forge --acceptance-record <record> --history-out <pack> \
+  [--module-cache <new-directory> --fail-first --base <full-first-parent> --delivering-commit <full-delivery>]
+
+statusgen verifyrun --root <home> --brief <path> --sandbox=container-netns \
+  --admission-receipt <receipt> --container-image-digest <digest> --witness <new-file> \
+  --acceptance-record <record> --fail-first --base <full-first-parent> \
+  --delivering-commit <full-delivery> --history-pack <pack> \
+  --base-log <new-absolute-directory-outside-home>
+```
+
+The open step authenticates the delivery and its first parent and records both in
+the receipt. The container reads no host Git and no forge, so it takes them from
+the receipt only. The container run needs `--history-pack`, `--base-log`, `--base`
+and `--delivering-commit`. It refuses any other base or delivery, a receipt
+without the recorded pair, `--rows`, `--dry-run`, supplemental rows, a
+source-acceptance receipt and a cross-repository receipt.
+The approved table runs at the first parent and then at head. Close the bracket
+with the same record and `--acceptance-forge`: close re-reads the approval. When
+the witness carries Base cells, close refuses, appending nothing, unless every
+risk-bearing row records the first parent, the delivery, a red or green base
+result and its retained output. A witness with no Base cell closes as a
+head-only run, and the closure gate still refuses a risk-bearing row that has no
+Base cell. The pinned container runner must hold this support; a newer host binary alone does
+not.
 
 Under cross-repository transition admission (a version-2 binding), cross-repository
 admission may carry an acceptance record on the host and in the bracket. Every coordinate
@@ -452,7 +505,7 @@ original=<sha>
 link=<k>
 predecessor=<previous amendment; delivery for link 1>
 amendment=<sha>
-rows=<id>:<Command|Expect|Command+Expect|PlainCommand|Env|Class|Class+Expect>,...
+rows=<id>:<Command|Expect|Command+Expect|PlainCommand|CommandMarker|Env|Class|Class+Expect>,...
 ```
 
 Rows appear in table order with their exact changed-column token. Every changed
@@ -477,6 +530,34 @@ list, a v1 approval or a changed Verify section cannot authorize this link form.
 It carries the effective table forward unchanged without assigning any row a new
 acceptance revision. Later row corrections still require their own exact links.
 [Design ruling](https://github.com/medici-finance/assay/issues/8440#issuecomment-7438858510)
+
+Use `CommandMarker` only on an ordered v2 link that inserts exactly
+`cmd:` and one space at the start of a single existing visible code span.
+The old cell must have multiple spans and no unambiguous executable command.
+The marked command must be the text of that same span and must check
+something: a vacuous command such as `true` refuses. A second marker, hidden
+markup, selection that overrides a command-shaped first span, or any other
+change to the row refuses this approval. The delivered row must still equal
+its prior accepted definition, every raw cell included. The approved full cell
+is installed and parsed again. Its receipt records the changed column as
+`Command`, the same net column diff as any other command change; the approval
+itself names `CommandMarker`. Neither a prior `Command` approval nor a v1
+approval grants this scope.
+[Split ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7869934989)
+
+One pinned exception lets the delivered Command cell differ from the prior
+accepted one. In desk-containers/27, the first-parent delivery of #8542 already
+carried the approved RustFS drill while the original cell still described
+MinIO. Only link 2 for row 9 of that exact Assay delivery may cross this
+difference. The planner pins both historical Command cells by digest, the
+delivery, the repository and brief path, and the drill executable. The only
+further edit to the delivered cell may be the marker, and every other cell of
+the row must match the prior accepted definition. A separate human v2 approval
+must name `9:CommandMarker` and the actual predecessor after the amendment
+lands. This does not admit a baseline run, authorize an amended expectation or
+confer any verification credit. `markerDrill` in `statusgen/markerdrill.go`
+owns these coordinates.
+[Exception ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7876091806)
 
 Use `PlainCommand` in a v2 approval when both Git revisions contain an entire
 unformatted shell command in an explicitly classed `check` or `check:ci` row
@@ -531,7 +612,7 @@ link. The receipt names the change as `Class` or `Class+Expect`.
 Every first-parent Verify or version change from delivery through HEAD must be
 exactly one ordered amendment, with one exception, the byte-identical round trip
 (human ruling on #6599). A span of unlinked first-parent changes that leaves the
-accepted state, which is the delivery or the last link, is a no-op when it returns
+accepted state, which is the delivery (or its re-baselining commit) or the last link, is a no-op when it returns
 to that state before the next link. The return must make the Verify section
 byte-identical to the accepted one and `version:` equal to the accepted version.
 Byte-identical means equal after the walk's existing normalization: CRLF line
@@ -561,6 +642,28 @@ There is no chain-length cap and no approval cache. The complete first-parent wa
 reads each commit's table and version, so its cost grows with history since delivery.
 It deliberately retains the complete walk rather than applying path-history
 simplification that could omit an acceptance edit.
+
+#### Versions before a brief-v2 migration
+
+A brief delivered as brief-v1 has no `version:`. Moving its header to brief-v2 adds
+`version: 1`, which is a schema change and not a change to the acceptance
+definition ([#9517](https://github.com/medici-finance/assay/issues/9517)). Both
+planners, the acceptance transition and the [re-baseline](#re-baselined-deliveries),
+read versions through one function, which counts a revision without `version:` as
+version 1 only when all of these hold:
+
+- it is the delivery or a later commit on the delivery's first-parent chain, before
+  the first revision that declares a `version:`;
+- that first declared version is exactly 1;
+- the Verify section is byte-identical at every first-parent revision from the
+  delivery through that one, after the walk's existing normalization.
+
+The delivery here is always the original one, also when a re-baseline precedes the
+chain, so an edit made before the migration is never hidden. A migration that also
+edits Verify, or that lands at another version, gives no version to the revisions
+before it, and a transition chain that starts at a revision without a version still
+refuses. This rule grants no approval: every later edit still needs its own, and
+every row still needs a fresh witness.
 
 The same protected planner produces one effective table, per-row last approved
 amendment revisions, and one net `Acceptance-Changes:` receipt. Each changed row
@@ -627,3 +730,208 @@ could-not-check. Without an `Evidence-Repair:` line, a reshaped history refuses 
 before with "historical Evidence was not preserved". A repair grants no witness,
 admission or acceptance credit, and every original row still needs a fresh witness
 after the final link.
+
+#### Re-baselined deliveries
+
+Some delivered briefs had their Verify table edited after delivery without a
+`version:` bump. Under
+[the class ruling on #7869](https://github.com/medici-finance/assay/issues/7869#issuecomment-7703899104)
+(scope: [#7869](https://github.com/medici-finance/assay/issues/7869#issuecomment-7702857318)),
+the editing commit's table becomes the owed table for such a brief. A
+`Re-Baseline:` line, directly after the `Verification-Table:` line, records it:
+
+```text
+Verification-Table: delivery=<sha> base=<sha> original=<sha>
+Re-Baseline: commit=<sha> approval=<url>
+```
+
+The planner checks the Git graph before any forge read. The re-baselining commit
+must be on the observed first-parent chain after delivery and have one parent or
+two (a merge whose divergence table equals its first parent's). It must change the
+Verify section, and every first-parent revision from delivery through it must keep
+the delivered `version:`, read as under
+[Versions before a brief-v2 migration](#versions-before-a-brief-v2-migration). A
+bumped edit is an acceptance transition and stays on that route. Without later chain lines, the current Verify section must equal the
+table at the re-baselining commit. With them, the chain starts at that commit: each
+link's `delivery=` and link 1's `predecessor=` name it. That is the mixed history
+"re-baseline, then one approval per bump" in the scope ruling. The plan's original
+revision is the re-baselining commit. Every owed row needs a fresh witness at or
+after it (or after the final link), so no earlier run is credited.
+
+Corroboration needs `--acceptance-forge`, like any transition. No list of briefs
+is compiled into the tool. The approval is an unedited comment by a mapped human,
+in the brief's own repository, on an issue whose body carries
+`<!-- acceptance-rebaseline: <brief path> -->`. Its whole text is exactly:
+
+```text
+Approve acceptance-rebaseline v1
+repo=<owner/repo>
+brief=<repository-relative brief path>
+delivery=<sha>
+base=<sha>
+original=<sha>
+rebaseline=<sha>
+ruling=https://github.com/medici-finance/assay/issues/7869#issuecomment-7703899104
+```
+
+The planner then re-reads the class ruling. It must still sit on #7869, unedited,
+by a personal account that maps to the same human who wrote the approval. A brief
+without such an approval, an approval naming another brief, commit or ruling, and a
+missing, edited, bot-written or other-human ruling all refuse. A `Re-Baseline:`
+line without a `Verification-Table:` line refuses, so an unmarked current-table run
+gains no credit. The verify-desk hold on unmarked runs whose rows differ from the
+original is unchanged.
+
+**Cross-repository runs.** Every coordinate in the line and the payload (`repo=`,
+the brief, the delivery, base, original and re-baselining commits) resolves in the
+brief's own (tracking) repository, and the approval is read from that repository by
+the same resolver transitions use. Version-2 cross-repository admission of
+transition records exists (see the cross-repository admission above), but it does
+not cover a re-baseline: the fresh-witness rule here reads merge bases in the
+tracking repository, which a run homed in the deliverable repository does not
+have. A version-2 run with a record that carries a `Re-Baseline:` line therefore
+refuses at planning, on the host lane and at bracket open and close alike, before
+any forge read and before any row runs. Cross-repository re-baseline admission is
+follow-up work. `statusgen verifyrun` still refuses `--acceptance-record` with
+`--in-container` or `--check`.
+
+**Verify-edit guard anchor.** After a re-baseline, the accepted table is the table
+at the re-baselining commit or at the last link after it, at the same `version:`.
+The pull-request Verify-edit guard, which lets a pull request return a delivered
+brief's table to its accepted state, starts its first-parent walk at that commit,
+not at the original delivery: `rebaselineHistoryStart` takes the walk, the
+delivery's index in it and the brief at the guard's base, and returns where the
+walk starts. A pull request that returns
+the table to its state before the re-baseline therefore finds no accepted state to
+match. Evidence re-records the line on each run, so a brief verified more than
+once carries it more than once: identical lines count as one, and lines that name
+different commits or approvals fail closed. The commit is searched from the
+delivery itself, and for a brief archived after its re-baselining commit the walk
+starts at the later of the archive move and that commit. A malformed
+`Re-Baseline:` line, or one naming a commit that is not on the first-parent history
+after the delivery, fails closed. The guard reads coordinates
+only. Crediting the re-baselined table still needs the planner's corroboration. A
+descriptor pull request edits Evidence only and leaves the Verify section unchanged.
+
+### Protected first-parent comparison for forge-neutral/39
+
+The Kubernetes adapter can request a comparison for this one same-repository
+brief. The host opens the existing source acceptance bracket with the exact
+[three-link record](streams/forge-neutral/brief-39-typed-forge-service-contract-and-scoped-client-sdk.md),
+a new module cache, `--fail-first`, `--delivering-commit 322a0f6d7cc67497d89ddae29557d4a039462f2b`
+and `--base 933e3cbb552db7f8ebc1245312c553e221a32362`. The table's original
+revision remains `c2a42d69402f96ec7a1812f4996197452e57344c`. Both ends still
+require the verifier and fresh approval reads. A changed table, added row,
+different descriptor, different repository or partial run refuses the comparison.
+
+The host screens the declared modules from the admitted source and the actual
+first parent. Only the cache container receives a read-only request with the
+source, tree digest and cache digest. It rebuilds that cache in a fresh directory
+and refuses an owner dependency or a digest mismatch. The request grants no
+forge access. The isolated witness uses the admitted checkout's reachable
+history and runs all five rows at the first parent and at the admitted source.
+The witness records the log names and digests. Raw logs stay on the pod.
+
+Close requires a Kubernetes observation and five ordered parent failures with
+exit 1 and five successful head results. Row 4 must have empty parent output.
+Exit 2, missing rows and unproven baselines do not close this comparison. Host
+approval, independent interpretation of failures and release qualification
+remain separate. This change grants no evidence or activation. A matching
+adapter, qualified image and approved stage projection are prerequisites.
+
+### Prospective acceptance for the read-through coordinator
+
+The only eligible delivery is [forge-neutral/51](streams/forge-neutral/brief-51-store-injected-mirror-read-through-coordinator-and-shared-refresh-gate-port.md) in `medici-finance/assay`. The delivered brief and all twelve checks entered main together. All twelve earlier results remain author-added and earn no acceptance credit. The mechanism defined by [statusgen/51](streams/statusgen/brief-51-prospective-acceptance-for-the-read-through-coordinator.md) confers no approval on its own.
+
+The planner requires the original GitHub origin, full first-parent history, and a readable tree at the unique merge base, also the delivery's first parent. The brief must be absent there. Recompute the ordered table from the delivered blob. Preserve every byte of the Verify section with LF endings, including all whitespace. Use lowercase SHA-256 of the section as returned by the brief section reader. Reject any other baseline or definition. Examine every subsequent first-parent change, including reverts. Keep earlier Evidence intact and append each new run separately.
+
+An independent reviewer must approve the exact definition on the PR that introduces `docs/acceptance/forge-neutral-51-v1.txt`. The complete canonical record is the following UTF-8 text with one final LF. Replace the last placeholder with the immutable image digest of the reviewed verifier release.
+
+```text
+acceptance-adoption v1
+repo=medici-finance/assay
+brief=docs/streams/forge-neutral/brief-51-store-injected-mirror-read-through-coordinator-and-shared-refresh-gate-port.md
+delivery=8d7308e4f8db3c042f29898113694f7a79264511
+base=2f2fa9f4bfc475463212e2d8ca2e754432b508c6
+blob=a9fc906c787d12b9f5d8f3c4d0819481a8300702
+verify=a7029c3a77d2a677242c3937f54a8f56476b5191f4e2ce38630c7fafab748a4a
+image=sha256:<64 lowercase hex>
+```
+
+The host reads one literal descriptor through the existing acceptance record input. Use the same line in the new verifier run. Use one space between fields, no quotes and at most one final LF. Use full lowercase merge IDs, positive decimal PR and review IDs and canonical same-repository issue comment URLs. Each review must be APPROVED by a configured independent reviewer on the exact second parent before merge. Check both the live PR and review, including the merged blob. A dismissed review or a changed definition holds the run. Only a two-parent merge commit qualifies. A squash or rebase merge of the record or control PR has no reviewed head as its second parent, so it never qualifies; merge both PRs with a merge commit. Independence is from the PR author. The record and control PRs may have the same reviewer.
+
+```text
+Verification-Table: adoption-v1 record=<merge> review=<pr>/<review> control=<merge> control-review=<pr>/<review> image=sha256:<64 lowercase hex> first=<url> second=<url> third=<url>
+```
+
+Require three distinct, unedited comments from mapped humans. Each issue body must contain exactly one literal marker line, `<!-- acceptance-adoption: <brief path> -->`, using the path from the record. Apply the ordinary ruling resolver. Read the comments again on every credit decision. The payloads are cumulative. Replace the placeholders below with actual values and join lines with LF. An optional final newline is allowed.
+
+1. After the record merges, prefix its first line with `Approve ` and retain every subsequent record line. Append the following two lines.
+
+```text
+record=<record merge>
+review=<record pr>/<review>
+```
+
+2. After the first approval, repeat the entire first payload and append the following lines. Compute the digest after replacing only the row 10 Command with the audit pinned at the named amendment. Require exact equality with Git.
+
+```text
+first=<first comment URL>
+amendment=9799b72920467e655bffa481b4b09cead435e604
+rows=10.Command
+pinned=<64 lowercase hex>
+```
+
+3. After the second approval, independently review and merge the row 10 control. Repeat the entire second payload and append the following lines. Use the exact command defined by `adoptControl` in `statusgen/acceptanceadoption.go`, including the pinned audit. Reject all other column or row changes.
+
+```text
+second=<second comment URL>
+control=<control merge>
+control-review=<control pr>/<review>
+final=<64 lowercase hex>
+```
+
+Only a fresh, strong-tier, same-repository verifier admission opened after the third approval is eligible. Use the approved image, full offline Git history, module cache and retained base output. Run all twelve rows with fail-first against the true parent, then at the admitted source in the network-isolated container. Bind each pair to the descriptor, full source and run ID using SHA-256 over those three lines joined by LF without a terminal LF. Keep the step, exit, log name and output digest in each Base cell. Row 10 requires readable Git trees, confirmed absence at the parent with exit 42, both production declarations at head and a successful unchanged audit. Exit 2 proves nothing. Other rows require actual matching test or import violations. A missing package, missing log or generic tool error earns no credit. At this delivery the parent lacks the refresh package. Any obligation that cannot produce its own substantive failure remains held pending a separately approved change.
+
+The planner keeps the later record separate from a historical original. Adjudication keys the prospective definition as `adoption-v1:<record merge>`. Before any live adoption, check the deployed release and pins of the host, runner, audit, adjudication, closure, flip, reconciliation, lint, coverage and board readers against the same complete and forged examples. Require the same decision on each surface. An unsupported reader, missing forge authority, stale evidence or changed record holds credit. Keep the entire historical record. Review-desk owns readiness and verify-desk owns the independent run. Human acceptance remains separate.
+### Independent controls for the read-through coordinator
+
+The [decision for statusgen/53](streams/decisions/DR-fn51-controls.md) adds one successor to the prospective route above. It applies only to the same repository, brief, parent, delivery and brief blob. It never amends v1. The [fault catalogue](proposals/forge-neutral-51-acceptance/independent-controls.md) fixes all seven source inputs and the permitted changes.
+
+An adoption-v2 reader replays the five known first-parent edits from delivery through `5dd1279d7b1a7add25746ce054064273cb68c379`, then every later change, including reverts. It uses the brief parser's Verify boundaries, normalizes CRLF to LF and joins the lines between headings without adding or removing a newline. The original digest is the one above. After the audit pin it must be `fc2cdb672636dc68b48f7d30d16b4d9907e3e55688c4872f3567c4e5a50f998d`. Only the prescribed row 10 command changes are allowed. Evidence must retain its prior bytes as a prefix.
+
+#### Review and human authority
+
+Use the existing file input and one literal line. Substitute the v1 values through `third`, with the version changed to `adoption-v2`. Append the following fields in order, with a single space before each field.
+
+```text
+contract=<merge> contract-review=<pr>/<review> head=<merge> manifest-review=<pr>/<review> manifest=sha256:<hex> mapping=sha256:<hex> release=sha256:<hex> fourth=<comment URL>
+```
+
+The contract merge covers this file. The later manifest merge is the approved head H. It must include `docs/acceptance/forge-neutral-51-controls-v2.json`. The manifest digest binds its exact bytes. The mapping digest binds the full source and assertion inventory at H under `forgeread/refresh/` and `tools/forge-import-check/`. Require identical inventories in the reviewed branch, H and the credit reader's checkout. The release digest identifies the executing statusgen binary. The image digest in the first payload identifies the runner.
+
+Require four distinct two-parent merges for the definition record, declaration control, contract and manifest. Recheck the independent approval at each second parent and the corresponding identical merged blob. Require all reviews and all four decisions on each planning, close and credit read. A withdrawn review, an edited or unavailable comment, or a changed binding withholds credit.
+
+Keep the three marked human approvals above. After the third and the manifest merge, a mapped human posts a fourth unedited comment on a marked decision issue. Repeat the complete third payload and append the following lines. Each predecessor digest covers the canonical payload, with LF separators and no trailing newline.
+
+```text
+predecessor-1=<first URL> sha256:<first digest>
+predecessor-2=<second URL> sha256:<second digest>
+predecessor-3=<third URL> sha256:<third digest>
+contract=<contract merge> <pr>/<review> <contract blob>
+manifest=<H> <pr>/<review> sha256:<manifest digest>
+mapping=sha256:<mapping digest>
+release=sha256:<release digest>
+readers=adoption-v2/controls-v2
+rule=v2;author-added=1-12;historically-unproven=1-9,11,12;parent=10:42;variants=9+5+4;head=12;runs=2;distinct-models;strong>=1
+```
+
+#### Manifest and sealed observations
+
+Canonical manifest bytes are compact Go JSON without a trailing LF. Field names and order match `controlManifest` in `statusgen/controlpairs.go`. Use format `coordinator-controls-v2`, the full delivery ID, clean tree digest, seven ordered path and blob inputs, then eighteen pairs in catalogue order. Each pair binds the row, variant, path, old and new Git blob IDs, resulting tree digest and ordered edits. A zero line identifies a new file with no previous blob. Positive lines use one-based delivery coordinates and exactly one matching preimage. Compute each tree digest over every path in byte order, feeding SHA-256 the relative path, six-digit Git mode and blob ID, each followed by NUL. Apply the same encoding to the two mapped directories for the head inventory. Regenerate and compare the entire manifest before use. Never execute a patch or a command supplied by a record.
+
+Use the admitted network-isolated container with full history, pinned module cache and retained base logs. Only row 10 runs on the parent. Require both declarations absent, exit 42 and empty output. Require both declarations and a successful pinned consumer audit at H. Run every other comparison on fresh delivery copies, checking the full tree before and after. Keep raw results from both sides, including the direct JSON test run when the original shell command hides diagnostics. Require the complete assertion set, race sites and ordinary run, all five release cases, and all four checker diagnostics. A surviving fault, missing event, timeout, skip, extra failure or unavailable input supplies no credit.
+
+Each bracket covers one `Control-Proof-v2: ` line between its twelve rows and its tree digest. The payload uses raw standard base64 of the gzip-compressed canonical JSON stream for `controlProof`. Bind the admission, model, attempt, cache, timeout and ordered commands, trees, exits, streams and digests. A reader reconstructs every expected step and checks each complete raw result. Require two independently admitted runs after the fourth decision, different models and at least one strong admission. Only the dispatcher tiers `strong` and `any` qualify for v2. An `any` admission needs a `strong` partner from a different model. The final closure check rechecks both sealed runs and all four approvals. Version 1 still requires `strong`. Bind each span to its own verifier commit, dispatcher issue and matching bracket. The current head must pass all twelve checks.
+
+Retain all twelve historical author-added classifications. Rows 1–9, 11 and 12 remain unproven on the parent. Only the separate fault observations establish sensitivity. Adjudication uses `adoption-v2:<H>`. Any reader unable to check the full proof withholds credit. This contract creates no real adoption, admission, deployment or release.

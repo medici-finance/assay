@@ -42,7 +42,8 @@ Before operational declarations, establish both the contract's approval state an
 actual pinned readers' advertised support for milestone records, stream discovery,
 brief start requirements and affected dispatch/report consumers. Record what was checked;
 a successful legacy lint or tolerance of unknown YAML keys does not prove support.
-Do not guess capability commands, introduce a `brief-v4` declaration, or claim an
+The presence of the `statusgen milestone-report` verb is not support either: read the coverage it
+reports for the stream. Do not guess capability commands, introduce a `brief-v4` declaration, or claim an
 unshipped parser/gate exists. Follow milestone §10 for coordinated reader adoption.
 
 While approval or support is absent/unknown, still capture the requested planning work:
@@ -127,6 +128,62 @@ scripted launch/observe/cancel journey. It cannot establish real model execution
 cluster deployment. Replacing that runner preserves the old fake evidence and requires
 new provider-contract and end-to-end evidence for the real subject.
 
+## Capability-sized delivery and prerequisite splits
+
+Apply this reasoning to staged work and delivery-blocking dependencies even before
+operational milestone support. Brief §1.2 owns the delivery-unit contract; use existing
+Context, Task, DoD and Verify prose, not new frontmatter or a second task system.
+
+For specs, distinguish the first useful supported journey from later automation,
+scale or generalisation. State who can use it, in which environment, which steps remain
+manual, and what joined evidence establishes that exact outcome. Keep later capabilities
+explicitly planned. Do not weaken security/correctness controls to manufacture an early
+outcome. A real integration target needs real integration evidence; fixture success is
+not deployed capability. Leave brief scheduling to author-brief.
+
+For brief authoring or a proposed split:
+
+1. Identify one coherent capability or enabling contribution per brief, with its
+   consumer and independently testable contract. Not every brief needs an end-user
+   interface. Prefer a usable journey over a collection of completed layers; retain
+   necessary library/contract work and explicitly assign joined qualification.
+2. For each dependency controlling delivery order, name what the consumer needs, why it
+   needs it before starting, and the interface/profile and evidence that establish it.
+   Inspect the producer and its actual consumers. Ask whether the consumer needs the
+   producer's whole scope or only an earlier deliverable. Keep final-only acceptance
+   needs separate; a dependency is not justified by shared theme or wave alone.
+3. Split a broad prerequisite when the required capability can be delivered and verified
+   separately and this enables earlier use, useful parallel work or a clearer acceptance
+   boundary. Retain it intact when splitting would create an unusable intermediate
+   state, break a required invariant or cost more coordination than it saves; record
+   the reason where material. Do not recursively split every ancestor or optimise for
+   brief counts. Delivery splits produce separate briefs, unlike `parallel-streams:`,
+   which shards implementation of one brief without an earlier completion boundary.
+4. Before changing active scope, map every original deliverable/criterion and consumer
+   to its resulting brief or existing evidence; assign remaining features and joined
+   checks explicitly. Record this mapping in the existing source/authoring change.
+   Preserve required controls and risk gates; use normal amendment/version/withdrawal
+   and active-owner acknowledgement procedures. Make each extracted child visible to
+   brief §3.4 split-flag conservation: a lettered stem (`02a`) or a declared `split-from`.
+   Where neither resolves (a cross-repository split), state the inherited `gate`/`risk`
+   floor in the child's Context. A changed promise needs the source
+   decision and explicit consumer adoption; a split does not grant that authority.
+5. Rewire only consumers needing the extracted capability, preserve inverse edges and
+   derive affected waves again. Check cycles, coverage and the actual critical-path
+   head. Show the previous wait, the proposed earlier delivery and what can proceed;
+   if the real blocker remains unchanged, say so. A brief dependency still requires
+   completion of its named brief unless the producer declares a `handoffs:` entry for
+   that consumer (brief §3.2, [consumer-handoff.md](./consumer-handoff.md)); a merged
+   subtask does not satisfy the old broad brief. Where the consumer needs only the
+   producer's landed interface, prefer a declared handoff to a split.
+   Keep completed identities/Evidence intact and bind any new claim to its real subject.
+
+For example, producer A promises X, Y and Z while consumer B needs only X. A1 can
+provide X and its contract checks; B and A2 (Y/Z) can proceed after A1 only if their
+actual prerequisites permit it. Any joined outcome check remains assigned. Consumers
+requiring all of A still wait for all required work. Existing accepted milestone refs
+stay unchanged when their promise is preserved; do not repoint them to A1 by implication.
+
 ## Author-spec: establish the promises
 
 1. Identify independently useful outcomes and owning streams from the requested scope.
@@ -179,8 +236,9 @@ affected unfinished work and consumers through the existing context-handoff mech
    summarize their span per milestone rather than assign milestone waves. Validate cycles
    over completion and start relationships, including a brief requiring its own milestone.
 5. Check each outcome's actual blocking head and readiness, including parked-stream holds,
-   external evidence and unknown roots. A proposed dependency graph is a manual assessment
-   until implemented readers exist; do not report it as machine-validated. Deduplicate shared
+   external evidence and unknown roots. When the support check passes, take the graph, holds
+   and history from `statusgen milestone-report`. Otherwise a proposed dependency graph is a
+   manual assessment; do not report it as machine-validated. Deduplicate shared
    work in projections; unknown and blocked remain distinct. A required parked stream is a
    decision to surface, not permission to activate it.
 6. Review criterion coverage, contribution changes and affected consumers together. Splitting
@@ -190,7 +248,8 @@ affected unfinished work and consumers through the existing context-handoff mech
 7. Hand off the source/contract revisions, milestone IDs/versions, criterion coverage,
    remaining work, acceptance outstanding, blockers and unknowns. All contributors `done`
    does not establish milestone acceptance or current availability. Link the existing
-   acceptance/evidence mechanism; authoring does not execute it or grant approval.
+   acceptance/evidence mechanism; authoring does not execute it or grant approval. A
+   `milestone-report/v1` document is a reading of these facts, never an acceptance record.
 
 For example, `build:m-03@1` includes briefs `build:b-11` and `build:b-12` and requires
 `stream-y:m-01@1` and `stream-z:m-02@1` for acceptance. If only brief 12 needs Y to start,

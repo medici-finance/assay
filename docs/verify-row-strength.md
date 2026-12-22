@@ -155,6 +155,41 @@ The base states are:
 - **`red`**: the row failed at base. This is what a row that discriminates looks like.
 - **`green`**: the row passed at base. If it also passes at head, it is **non-discriminating**:
   it passes with or without the change.
+- **`absent`**: the row could not run at base, but it cannot pass there either: its command needs
+  the `--- PASS: <name>` line of a Go test that no `.go` file at base names and some `.go` file at
+  HEAD does. The gate treats it as red, and the base-binding checks below still apply. The runner
+  records it only for a row that would otherwise be `unproven`, that runs under bash (no `cmd` or
+  `pwsh` Shell), and only when the command has this shape.
+
+  First, the command must lex in a small grammar whose meaning in bash is fixed, so the proof reads
+  the same words bash passes. Outside quotes a word holds only letters, digits and `_ . / : = , + -`.
+  `'…'` strings are literal. `"…"` strings may hold no `$`, backquote, backslash or `!`, except a
+  whole `"$NAME"` or `"${NAME}"` word. The only other forms are the word `NAME=$(mktemp)`, the
+  redirects `>` (or `1>`) followed by a target word and `2>&1`, the operator `&&`, and `(` / `)`
+  around whole commands (never `((`). Any other byte outside quotes refuses the row: a backslash,
+  `#`, `{`, `}`, `$` (so no `$'…'`), `~`, a glob, `!`, `|`, `;`, `<`, `&` on its own, a newline.
+  Then every simple command must be one of these:
+  - a `NAME=$(mktemp)` assignment;
+  - a `cd` whose operand is a relative path of letters, digits, `_`, `.`, `/` and `-`, with no
+    `..` component;
+  - `trap 'rm -f "$NAME"' 0` (or `EXIT`);
+  - a `go test` whose single `>` writes that file. Its package operands are `.` or start with
+    `./`; Go reads any other operand (`strings`, `all`, `example.com/x`, a bare `sub`) as an
+    import path whose tests are not in the tree. Its flags come from an allow-list: `-v`, `-short`,
+    `-failfast`, `-json`, `-race`, `-run`, `-skip`, `-count`, `-timeout`, `-tags`, `-p`,
+    `-parallel`, `-cpu` and `-shuffle`. Every other flag, such as `-exec`, `-toolexec`, `-C`,
+    `-ldflags`, `-gcflags`, `-args` or one Go adds later, refuses the row. The only environment
+    it may set is `GOWORK=off`, `CGO_ENABLED=0|1` and `GOTOOLCHAIN=local|auto|go1.N[.M]`;
+  - a grep. One grep has no options but `-F`, `-q`, `-s`, `-e` and `--`, the single pattern
+    `--- PASS: <name>` (an optional trailing space) and that file as its only operand.
+
+  Every `"$NAME"` must name a mktemp variable assigned earlier in the same or an enclosing
+  subshell. A row with any other command, operator, redirect, flag, environment value or
+  reference, or with any syntax outside the grammar above, stays `unproven`. The proof trusts the
+  base tree and the runner's own environment: it scans only `.go` files, so a symlink in the tree
+  that leads out of it, or a `testdata`, assembly, cgo or embedded file that prints the line, is
+  not modelled, and neither is a runner variable such as `GOFLAGS`, `BASH_ENV` or `CDPATH`. The
+  cell carries no `rc=`: no exit code proved it.
 - **`unproven`**: the row could not run at base.
 - **`not-selected`**: the row is not risk-bearing, or `--ci` skips it, and it was not run at base.
 
@@ -546,6 +581,7 @@ to the ratchet is an amendment of the inventory, not an edit of the classifier a
 list of changed briefs cannot be read, nothing is promoted and the run prints
 `NOTICE: notice-ratchet could-not-check` and `notice-ratchet comparison UNAVAILABLE`; it never
 prints a "0 new notices" line it did not compute. The existing full-strength problem behaviour
-for an unavailable base is unchanged. Untouched briefs are never gated, so the frozen history of
+for an unavailable base is unchanged. A head or base lint that does not complete is different:
+the run stops as could-not-check and nothing is compared, problems included. Untouched briefs are never gated, so the frozen history of
 closed records stays as it is: this ratchet stops new debt on the briefs a branch touches and does
 not retire the debt already in the register.

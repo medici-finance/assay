@@ -26,7 +26,7 @@ sources:
   - "The monitor the new script mirrors line for line where the concern is shared: `plugins/assay/scripts/inbound-monitor.sh` — per-repo state files, seed-silently-on-first-sight, `MONITOR-ARMED:` / `MONITOR-DEGRADED:` lines, the truncation and collapse guards, the `.assay/repos.txt` repo resolution; and its test harness `inbound-monitor.test.sh` (fake `gh` on PATH)."
   - "The outward-write budget is NOT the control here — the monitor makes reads — but the breaker vocabulary it should echo when degraded: `tools/desk/internal/deskkit/ratelimit.go`."
   - "Brief and Verify shape: `spec/brief-v1.md`; status semantics: `spec/lifecycle-v1.md`."
-version: 1
+version: 2
 id: 4d8f2fa6-99c4-43a7-bb1d-7a3c1d34a062
 ---
 
@@ -101,7 +101,7 @@ facts:
 | 3 | check:ci | `bash plugins/assay/scripts/inbound-monitor.test.sh` | exit 0 — the inbound script's existing suite is unchanged and green with the pacing knob |
 | 4 | check:ci | `bash plugins/assay/scripts/pr-monitor.test.sh --case rate-limit-stops-cycle` | exit 0 — the NEGATIVE control: after the 403 signature the fake `gh` records NO further call, and every remaining repo carries a `MONITOR-DEGRADED` line |
 | 5 | check:ci | `bash plugins/assay/scripts/pr-monitor.test.sh --case pacing-honoured` | exit 0 — with pace 1 and three repos, the fake's call log spans ≥ 2 seconds |
-| 6 | check:ci +flow | `test -x plugins/assay/scripts/pr-monitor.sh && grep -q 'pr-monitor.sh' plugins/assay/skills/pr-review-desk/SKILL.md && grep -q 'ASSAY_MONITOR_PACE_SECONDS' tools/desk/README.md && grep -q 'ASSAY_MONITOR_PACE_SECONDS' plugins/assay/scripts/pr-monitor.sh && grep -q 'ASSAY_MONITOR_PACE_SECONDS' plugins/assay/scripts/inbound-monitor.sh` | exit 0 — the cross-component path: the skill names a script that exists and is executable, and the knob the README documents is the knob BOTH scripts read |
+| 6 | check:ci +flow | `test -x plugins/assay/scripts/pr-monitor.sh && grep -q 'pr-monitor.sh' plugins/assay/skills/review-desk/SKILL.md && grep -q 'ASSAY_MONITOR_PACE_SECONDS' tools/desk/README.md && grep -q 'ASSAY_MONITOR_PACE_SECONDS' plugins/assay/scripts/pr-monitor.sh && grep -q 'ASSAY_MONITOR_PACE_SECONDS' plugins/assay/scripts/inbound-monitor.sh` | exit 0 — the cross-component path: the skill names a script that exists and is executable, and the knob the README documents is the knob BOTH scripts read |
 | 7 | check:ci +dereference | `d=$(grep -o 'ASSAY_MONITOR_PACE_SECONDS:-[0-9]*' plugins/assay/scripts/pr-monitor.sh \| head -1 \| sed 's/.*-//'); [ -n "$d" ] && grep -q "ASSAY_MONITOR_PACE_SECONDS.*default.*$d" tools/desk/README.md` | exit 0 — the default the README states is dereferenced against the default the script implements, not restated |
 | 8 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 

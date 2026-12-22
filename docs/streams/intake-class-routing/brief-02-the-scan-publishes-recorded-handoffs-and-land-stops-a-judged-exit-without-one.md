@@ -25,7 +25,7 @@ design: DR-handoff-publish
 issues: []
 outcome: none
 schema: brief-v2
-version: 1
+version: 2
 id: d3c50cab-89f6-4bdc-9079-fccb194019ee
 authored: "2026-11-12 by a strong-tier authoring session (read-only review)"
 exec-tier: strong
@@ -115,7 +115,7 @@ Ruled: option 2 (option A on the decision issue), recorded by the `ruling:` link
 
 ## Verify (executable — no prose-only DoD items)
 
-Every row names a test this brief delivers. Fail-first: before the change, record rows 1 and 3 red.
+Rows 1 to 4 each name a test this brief delivers. Rows 5 and 6 each run a regression test that predates it, then a test this brief delivers. Fail-first: before the change, every row fails.
 
 | # | Class | Env | Command | Expect |
 |---|---|---|---|---|
@@ -123,11 +123,11 @@ Every row names a test this brief delivers. Fail-first: before the change, recor
 | 2 | check:ci +mutation | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLandRefusesBareJudgedExit$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestLandRefusesBareJudgedExit ' "$o")` | exit 0 and the named PASS; the two judged exits are refused with no record written, and the exempt exits still land |
 | 3 | check:ci +mutation | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishScrubBoundary$' . > "$o" && grep -q -- '--- PASS: TestScanPublishScrubBoundary ' "$o")` | exit 0 and the named PASS; in a public root and in an unmarked root, free-prose evidence and an external-prerequisite judgment's free-text action and wake condition are not published and are named; in a private root they are. The commit target's marking decides both ways when the issue's source repository is marked differently, a home repository marked private does not make another commit target private, a scan given no commit target publishes no free text, and a supplied target that the root's origin does not name publishes none either |
 | 4 | check:ci +neighbour | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishKeepsRegister$' . > "$o" && grep -q -- '--- PASS: TestScanPublishKeepsRegister ' "$o")` | exit 0 and the named PASS; the register lane's export is unchanged by a publishing scan |
-| 5 | check:ci +dereference | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanHandoffAdmission$' . > "$o" && grep -q -- '--- PASS: TestScanHandoffAdmission ' "$o")` | exit 0 and the named PASS; the existing admission behaviour still holds |
-| 6 | check:ci | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakeHandoffDisposition$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestIntakeHandoffDisposition ' "$o")` | exit 0 and the named PASS; the existing writer behaviour still holds |
+| 5 | check:ci +dereference | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanHandoffAdmission$' . > "$o" && grep -q -- '--- PASS: TestScanHandoffAdmission ' "$o" && GOWORK=off go test -count=1 -v -run '^TestScanPublishPublicAllowlist$' . > "$o" && grep -q -- '--- PASS: TestScanPublishPublicAllowlist ' "$o")` | exit 0 and both named PASS lines; the existing admission behaviour still holds, and a publishing scan of a public root publishes a fully typed judgment and withholds, naming the field, one that carries free prose in a role, tier, successor or verification-source field, or overlong evidence |
+| 6 | check:ci | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakeHandoffDisposition$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestIntakeHandoffDisposition ' "$o" && GOWORK=off go test -count=1 -v -run '^TestScanCarrierLane_SuppliesJudgments$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestScanCarrierLane_SuppliesJudgments ' "$o")` | exit 0 and both named PASS lines; the existing writer behaviour still holds, and the drain hands the scan the local judgment log that writer appends to, together with the resolved scan target |
 | 7 | check:ci | tree | `statusgen --consumers --brief assay:assay:intake-class-routing:02` | exit 0; output contains "0 disproved" |
 
-Failure modes mapped: publication the board cannot read → row 1; a stale judgment published against a newer event → row 1's negative case; the refusal not firing, or firing on an exempt exit → row 2; free text reaching a public repository against the ruling, through any of the three fields, through a root the roster does not list, through a decision keyed on the issue's source repository or on the roster's home repository instead of the commit target, through a scan that was given no commit target, or through a declared target that differs from the repository the root's origin pushes to → row 3; the register lane changed by accident → row 4; regressions in the shipped path → rows 5 and 6. Whether the refusal message reads clearly is review-only.
+Failure modes mapped: publication the board cannot read → row 1; a stale judgment published against a newer event → row 1's negative case; the refusal not firing, or firing on an exempt exit → row 2; free text reaching a public repository against the ruling, through any of the three fields, through a root the roster does not list, through a decision keyed on the issue's source repository or on the roster's home repository instead of the commit target, through a scan that was given no commit target, or through a declared target that differs from the repository the root's origin pushes to → row 3; the register lane changed by accident → row 4; regressions in the shipped path → the first test in rows 5 and 6; free prose published through a field other than the three ruled ones → row 5's second test; a drain that runs the scan without the judgments or the target → row 6's second test. Whether the refusal message reads clearly is review-only.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

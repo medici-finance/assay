@@ -111,7 +111,7 @@ func TestTransitionContext(t *testing.T) {
 			if !want {
 				transitionClient = func() *ghClient { t.Fatal("invalid context reached approval lookup"); return nil }
 			}
-			effective, revisions, why := acceptanceTransition(f.path, amended, f.history, f.descriptor, f.delivery, f.base, f.base, baseline, delivered, false, read)
+			effective, revisions, why := acceptanceTransition(f.path, amended, f.history, f.descriptor, f.delivery, f.base, f.base, baseline, delivered, noRunAudit, read, acceptanceVersions(f.path, f.delivery, read))
 			if (why == "") != want {
 				t.Fatalf("accepted=%v want=%v: %s", why == "", want, why)
 			}
@@ -126,6 +126,20 @@ func TestTransitionContext(t *testing.T) {
 			}
 		})
 	}
+	// regression: #9534
+	// The parser returns no command for a cell it cannot read plainly, so no
+	// parsed row gets this far; a hand-built row holds transitionContext's own
+	// refusal of one.
+	t.Run("not-plain-row", func(t *testing.T) {
+		row := verifyRow{Command: "sh check.sh", CommandCell: "`sh check.sh`" + contextNote}
+		if _, ok := transitionContext(row); !ok {
+			t.Fatal("control: a plain cell has no context")
+		}
+		row.CommandCell += " <b>host</b>"
+		if ctx, ok := transitionContext(row); ok {
+			t.Fatalf("context admitted from a cell that is not plain: %q", ctx)
+		}
+	})
 }
 
 // regression: #3492

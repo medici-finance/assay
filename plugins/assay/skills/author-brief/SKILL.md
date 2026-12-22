@@ -111,13 +111,30 @@ proposals; disclose the limitation. Do not rewrite existing identities or Eviden
 owned by the milestone, not a second brief field. Separate actual brief start needs from
 prerequisites for final outcome acceptance. If the source lacks a consequential outcome/scope
 decision, reconcile it with `author-spec` before committing affected work; continue independent
-authoring. Unsupported declarations remain proposals, not live YAML.
+authoring. Unsupported declarations remain proposals, not live YAML. After the support check
+passes, run `statusgen milestone-report --root <dir> --milestone <ref>@<version> --tz <zone>` on the
+result and confirm that the graph shows the start and acceptance needs you intended. Unknown coverage in that
+report means the mapping is unconfirmed.
 
 For a source using simulated dependencies, apply the shared procedure's **Outcomes
 delivered with simulated dependencies** section. Preserve its real/substitute matrix
 and evidence limits in the affected briefs. Separate profile setup, contract/fake work
 and the joined real-consumer qualification where they have different owners; record
 actual producer prerequisites rather than adding another controller to hide a gap.
+
+## Scope capabilities before scheduling
+
+Apply the shared procedure's [Capability-sized delivery and prerequisite splits](../../references/milestone-authoring.md#capability-sized-delivery-and-prerequisite-splits)
+when decomposing work or reviewing a delivery-blocking prerequisite, even without
+milestone reader support. Prefer one coherent, independently testable capability or
+enabling contribution per brief. Identify what each critical dependency supplies;
+extract an earlier delivery when it safely unblocks consumers. Preserve all original
+requirements, controls and evidence obligations, and show the affected path before/after.
+Keep inseparable work together with a reason; this is not a requirement to split every
+feature. A dependency still waits for the named brief's completion unless the producer
+declares a `handoffs:` entry for that consumer ([`consumer-handoff.md`](../../references/consumer-handoff.md));
+a consumer needing only the landed interface may use that instead of a split. The procedure owns
+split conservation and amendment steps; this introduces no schema or runtime gate.
 
 ## The most important judgment call: find the REAL head of the critical path
 
@@ -168,8 +185,8 @@ nothing earlier can prove it. For each obligation checked after merge, name its 
 failure: it holds a named consumer, it belongs in the daily system check, or it holds the
 release. When a brief sets several such obligations, give it a table with the columns
 Obligation, Earliest stage and A failure holds. When a consumer builds on this brief's landed
-interface before full verification, the `handoffs:` declaration is staged with
-graph-execution/45; until it ships, follow the **Today** steps in
+interface before full verification, keep the consumer's `depends:` edge and declare its
+`handoffs:` entry with the specific Verify row that proves the interface. Follow
 [`consumer-handoff.md`](../../references/consumer-handoff.md). Roles and routing:
 [desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
 
@@ -935,9 +952,10 @@ layer; the floor does not wait on one.)
 
 1. **Reconcile outcomes and inventory the work** — preserve the source's milestone promises;
    map criterion coverage to existing briefs before adding new units. Follow the shared
-   procedure for milestone dependencies, versions and reader support. Each unit selected for implementation becomes
-   a brief; keep them roughly equal-
-   sized (split anything too big — e.g. one brief doing two distinct roles becomes two).
+   procedure for milestone dependencies, versions and reader support. Each unit selected for
+   implementation becomes a brief with a coherent capability and acceptance boundary. Split
+   broad prerequisites where an earlier delivery enables consumers; effort limits still
+   apply, but equal size is not the objective. Preserve and route the remaining requirements.
 2. **Map dependencies** — for each unit, what must exist first (`Depends on`) and what it enables
    (`Unblocks`). This gives the waves (Wave 0 = no deps; Wave N = depends only on <N).
 3. **Derive + verify the critical path** — for each selected milestone, include its contributing

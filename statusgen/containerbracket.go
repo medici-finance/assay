@@ -847,8 +847,17 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			return refuse("%s", p)
 		}
 	}
-	if ff.on && (moduleCache == "" || record != "") {
-		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache, and a protected (--transition-record) run takes no --fail-first")
+	adopting := adoptionFile(record)
+	if adopting && (!ff.on || ff.base != adoptParent || ff.delivering != adoptDelivery || sourceAcceptance) {
+		return refuse("adoption needs the exact fail-first base and delivery with a file descriptor")
+	}
+	contract := contractOpen(sourceAcceptance, record, ff)
+	// comparing is the protected comparison's open step: it downloads the
+	// delivery's first parent's modules (#9487). The names given here are
+	// held to the authenticated plan below, before any download.
+	comparing := ff.on && record != "" && !adopting && !contract
+	if ff.on && (moduleCache == "" || comparing && (sourceAcceptance || ff.base == "" || ff.delivering == "")) {
+		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache; a protected (--transition-record) run also needs --base and --delivering-commit and takes no --source-acceptance")
 	}
 	if rosterCopy != "" {
 		if p := rosterCopyPathProblem(home, rosterCopy); p != "" {
@@ -955,6 +964,9 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		if why != "" {
 			return refuse("%s", why)
 		}
+		if adopting != (strings.HasPrefix(descriptor, adoptMarker) || strings.HasPrefix(descriptor, controlsMarker)) {
+			return refuse("acceptance descriptor changed during admission")
+		}
 		if sourceAcceptance {
 			current, _, err := briefSections(brief)
 			if err != nil {
@@ -973,6 +985,16 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			}
 			acceptance.SourceRecord = descriptor
 			acceptance.Verify = ""
+		}
+		if contract && !contractPlan(check, acceptance) {
+			return refuse("protected baseline differs from the approved source and transition chain")
+		}
+		if comparing {
+			transition, why := acceptanceRecordKind(descriptor)
+			if why != "" || !transition || baselineBinding(check) != nil ||
+				ff.base != acceptance.DeliveryParent || ff.delivering != acceptance.Delivery {
+				return refuse("--fail-first on a protected (--transition-record) run needs a complete same-repository transition, with --base and --delivering-commit its delivery's first parent and delivery as full commit ids")
+			}
 		}
 		cell.RunnerTree = acceptance.Source
 	}
@@ -1112,6 +1134,9 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	if user := containerUserFlags(); user != nil {
 		_, _ = fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(user, " "))
 	}
+	// An init as PID 1 reaps the orphans a row leaves; without it they stay
+	// zombies, which still answer signal 0 (#9215).
+	_, _ = fmt.Fprintln(stdout, "container flags: --init")
 	return verifyrunExitPass
 }
 
@@ -1209,6 +1234,12 @@ func findContainerBlock(text string) (containerBlock, error) {
 			return containerBlock{}, fmt.Errorf("the span that ends at the append position is not bound to one run: %s", problem)
 		}
 	}
+	if ti > 0 && strings.HasPrefix(lines[ti-1], controlProofPrefix) {
+		if !strings.HasPrefix(lines[0], controlsMarker) {
+			return containerBlock{}, fmt.Errorf("orphan controls proof")
+		}
+		ti--
+	}
 	containerRows, ownHeader := 0, false
 	var rows []string
 	for i := ti - 1; i >= 0 && strings.HasPrefix(lines[i], "|"); i-- {
@@ -1238,7 +1269,8 @@ func findContainerBlock(text string) (containerBlock, error) {
 // containerRowRunnerProblem is the close step's check of the Runner cell of
 // every row of the container's own table (rows run upward from the Tree-Digest
 // line, so the last one is the header's separator line, which is skipped):
-// each must be a witness row whose Runner cell is exactly want, the cell the
+// each must be a witness row, or a row the run recorded could-not-run without
+// executing it (unexecutedWitnessCells), whose Runner cell is exactly want, the cell the
 // host derived, byte for byte: runner, tree token, on-behalf-of annotation and
 // source tag. A row the container wrote under any other identity, tree or
 // principal, or with none, refuses the close.
@@ -1248,6 +1280,12 @@ func containerRowRunnerProblem(rows []string, want string) string {
 			continue
 		}
 		cells := witnessCells(row)
+		if cells == nil {
+			// A row the run recorded without executing it (a prose-led or a
+			// cluster row) is the run's own could-not-run record, and its
+			// Runner cell is held to the same check below (#9270).
+			cells = unexecutedWitnessCells(row)
+		}
 		if cells == nil {
 			return fmt.Sprintf("the container table carries a row that is not a witness row: %q", row)
 		}
@@ -1452,8 +1490,45 @@ func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation 
 		if !reflect.DeepEqual(fresh, observed) {
 			return refuse("acceptance plan differs from the host re-plan (including the byte-exact execution table)")
 		}
+		if receipt.Acceptance.SourceRecord != "" {
+			if receipt.ModuleCache != nil && receipt.ModuleCache.Base != "" {
+				if err := contractWitness(receipt, block, observation); err != nil {
+					return refuse("%v", err)
+				}
+			} else {
+				for _, row := range block.rows {
+					if len(witnessCells(row)) > witnessCellBase {
+						return refuse("unexpected Base cell on a head-only source receipt")
+					}
+				}
+			}
+		}
+		if strings.HasPrefix(descriptor, controlsMarker) {
+			_, e, err := briefSections(brief)
+			if err != nil {
+				return refuse("%v", err)
+			}
+			c, err := controlsAuthority(brief, current, e, descriptor)
+			if err != nil {
+				return refuse("%v", err)
+			}
+			opened, err := parseBracketTime(receipt.Opened)
+			_, header := witnessSpanDigest(block.lines, len(block.lines))
+			if err != nil || header < 0 {
+				return refuse("missing controls span")
+			}
+			if _, err := c.inspect(block.lines[header:], opened, host.Runner); err != nil {
+				return refuse("%v", err)
+			}
+		}
 		if why := acceptanceWitness(fresh, descriptor, block, current); why != "" {
 			return refuse("%s", why)
+		}
+		// Adoption, controls and source receipts hold their own Base cells.
+		if receipt.Acceptance.SourceRecord == "" && !strings.HasPrefix(descriptor, adoptMarker) && !strings.HasPrefix(descriptor, controlsMarker) {
+			if err := containerBaselineWitness(home, brief, check, fresh, descriptor, block); err != nil {
+				return refuse("%v", err)
+			}
 		}
 	}
 	opened, _ := time.Parse(time.RFC3339, receipt.Opened)
@@ -1867,6 +1942,12 @@ type receiptAcceptance struct {
 	// bytes are unchanged.
 	TrackingSource string `json:"tracking_source,omitempty"`
 	BriefSHA256    string `json:"brief_sha256,omitempty"`
+	// Delivery and DeliveryParent are the authenticated delivery and its
+	// first parent the host planner bound the approval to. The container reads
+	// no Git, so a protected comparison takes its base and delivery from these
+	// recorded values only (#9487). Both are empty when the plan names none.
+	Delivery       string `json:"delivery,omitempty"`
+	DeliveryParent string `json:"delivery_parent,omitempty"`
 }
 
 func acceptanceSHA(raw []byte) string {
@@ -1925,8 +2006,16 @@ func hostAcceptance(home, brief, record string, check []byte, hostLine string, s
 	if full != binding.Source {
 		return nil, "", "acceptance source differs from the host check binding"
 	}
+	if strings.HasPrefix(descriptor, controlsMarker) {
+		a, err := parseControls(descriptor)
+		att, ok := parseContainerAttestation(hostLine)
+		if err != nil || !ok || !a.admits(att) || a.head != full || plan.Controls != full {
+			return nil, "", "controls require the approved head and verifier admission"
+		}
+	}
 	a := &receiptAcceptance{DescriptorSHA: acceptanceSHA(raw), Source: full, Verify: plan.Verify,
-		VerifySHA: acceptanceSHA([]byte(plan.Verify)), Changes: plan.Changes, Original: plan.Original, Revisions: plan.Revisions}
+		VerifySHA: acceptanceSHA([]byte(plan.Verify)), Changes: plan.Changes, Original: plan.Original, Revisions: plan.Revisions,
+		Delivery: plan.Delivery, DeliveryParent: plan.DeliveryParent}
 	for _, row := range briefVerifyRows(plan.Verify) {
 		a.RunSet = append(a.RunSet, row.ID)
 	}
@@ -2044,7 +2133,7 @@ func containerAcceptance(receipt bracketReceipt, record, verify string) (protect
 	if !slices.Equal(added, a.Added) {
 		return fail("current author-added rows differ from receipt")
 	}
-	plan := protectedPlan{Verify: a.Verify, Original: a.Original, Revisions: a.Revisions, Changes: a.Changes}
+	plan := protectedPlan{Delivery: a.Delivery, DeliveryParent: a.DeliveryParent, Verify: a.Verify, Original: a.Original, Revisions: a.Revisions, Changes: a.Changes}
 	for _, id := range added {
 		plan.Added = append(plan.Added, checkFinding{ID: id, State: stateAuthorAdded})
 	}
@@ -2108,6 +2197,11 @@ func acceptanceWitness(a *receiptAcceptance, descriptor string, block containerB
 		}
 		cells := witnessCells(raw)
 		if cells == nil {
+			// The run's own could-not-run record of a row it did not execute
+			// is held to the planned Command like any other row (#9270).
+			cells = unexecutedWitnessCells(raw)
+		}
+		if cells == nil {
 			return "acceptance witness contains a malformed row"
 		}
 		id := strings.TrimSpace(cells[0])
@@ -2116,7 +2210,7 @@ func acceptanceWitness(a *receiptAcceptance, descriptor string, block containerB
 		}
 		seen[id] = true
 		if row, ok := planned[id]; ok {
-			if normalizeCommandText(witnessCommandOf(raw)) != normalizeCommandText(row.Command) {
+			if normalizeCommandText(witnessRowCommand(cells)) != normalizeCommandText(row.Command) {
 				return "witness row " + id + " command differs from its planned Command"
 			}
 		} else {
