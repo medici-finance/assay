@@ -83,10 +83,10 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 47 | [Hold the start: refuse to begin a gated brief whose design record or ruling is missing](brief-47-hold-the-start-refuse-to-begin-a-gated-brief-whose-design-record-or-ruling-is-missing.md) | 1 | M | todo | — | — |
 | 48 | [Enforce the incident object and its postmortem gate in the register lint](brief-48-enforce-the-incident-object-and-its-postmortem-gate-in-the-register-lint.md) | 1 | M | todo | — | — |
 | 49 | [Read the latest Verify run as data at the verified flip, with a two-direction regression corpus](brief-49-run-scoped-flip-reader.md) | 1 | L | implemented | — | — |
-| 50 | [Declared, path-checked row inputs for admitted verify rows](brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md) | 1 | L | todo | — | — |
+| 50 | [Declared, path-checked row inputs for admitted verify rows](brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md) | 1 | L | implemented | — | — |
 | 51 | [Qualify future evidence for the delivered read-through coordinator](brief-51-prospective-acceptance-for-the-read-through-coordinator.md) | 1 | L | implemented | — | — |
 | 52 | [Read every Evidence hold through the run-scoped Result-cell reader: close-verify, autoflip, verify-gate card, human-gate witness and acceptance route](brief-52-run-scoped-hold-reader.md) | 2 | L | todo | — | — |
-| 53 | [Require independent controls for the read-through coordinator](brief-53-require-independent-controls-for-the-read-through-coordinator.md) | 2 | L | implemented | — | — |
+| 53 | [Require independent controls for the read-through coordinator](brief-53-require-independent-controls-for-the-read-through-coordinator.md) | 2 | L | done | 2026-12-19 assay-verifier-app[bot] @ c13fcf2f8172 (on-behalf-of human:ian) (forge-identity) | 2026-12-19 human:reviewer |
 | 54 | [Define check-spec-v1 and the checks lint verb](brief-54-define-check-spec-v1-and-the-checks-lint-verb.md) | 1 | M | todo | — | — |
 | 55 | [Convert legacy Verify rows to check-spec-v1 specs](brief-55-convert-legacy-verify-rows-to-check-spec-v1-specs.md) | 2 | M | todo | — | — |
 <!-- statusgen:briefs:end -->

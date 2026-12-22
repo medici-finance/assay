@@ -409,6 +409,26 @@ execution requires explicit `--root` and refuses `--fail-first`: the receipt bin
 the head plan, not baseline history. Keep baseline qualification on the host. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
 
+For an approved transition, an independently admitted verifier on the same
+repository's host can run the full table with these options (#9386).
+
+```text
+statusgen verifyrun --root <home> --brief <path> --acceptance-forge \
+  --acceptance-record <record> --fail-first --delivering-commit <full-delivery> \
+  --base <full-first-parent> --base-log <new-absolute-directory-outside-home>
+```
+
+Use the authenticated delivery's **first parent** for the comparison. The
+Verification-Table marker retains its own base, which can differ after a merge.
+This requires a clean checkout of the strongly admitted source and one numbered
+table without supplemental rows. Each risk-bearing command runs against the
+parent before the complete approved table runs at head. Partial runs, ambiguous
+commands, missing output and changes to admission, approval or source stop the run.
+Keep output private and inspect it for missing prerequisites or authority failures
+before relying on a red result. A check that passes on both trees fails the
+comparison. Rule 51 still applies only at head. This grants no closure credit by
+itself and does not change the container or cross-repository rules.
+
 Under cross-repository transition admission (a version-2 binding), cross-repository
 admission may carry an acceptance record on the host and in the bracket. Every coordinate
 resolves in the tracking repository. The plan is computed from the tracking checkout, which
@@ -452,7 +472,7 @@ original=<sha>
 link=<k>
 predecessor=<previous amendment; delivery for link 1>
 amendment=<sha>
-rows=<id>:<Command|Expect|Command+Expect|PlainCommand|Env|Class|Class+Expect>,...
+rows=<id>:<Command|Expect|Command+Expect|PlainCommand|CommandMarker|Env|Class|Class+Expect>,...
 ```
 
 Rows appear in table order with their exact changed-column token. Every changed
@@ -477,6 +497,34 @@ list, a v1 approval or a changed Verify section cannot authorize this link form.
 It carries the effective table forward unchanged without assigning any row a new
 acceptance revision. Later row corrections still require their own exact links.
 [Design ruling](https://github.com/medici-finance/assay/issues/8440#issuecomment-7438858510)
+
+Use `CommandMarker` only on an ordered v2 link that inserts exactly
+`cmd:` and one space at the start of a single existing visible code span.
+The old cell must have multiple spans and no unambiguous executable command.
+The marked command must be the text of that same span and must check
+something: a vacuous command such as `true` refuses. A second marker, hidden
+markup, selection that overrides a command-shaped first span, or any other
+change to the row refuses this approval. The delivered row must still equal
+its prior accepted definition, every raw cell included. The approved full cell
+is installed and parsed again. Its receipt records the changed column as
+`Command`, the same net column diff as any other command change; the approval
+itself names `CommandMarker`. Neither a prior `Command` approval nor a v1
+approval grants this scope.
+[Split ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7869934989)
+
+One pinned exception lets the delivered Command cell differ from the prior
+accepted one. In desk-containers/27, the first-parent delivery of #8542 already
+carried the approved RustFS drill while the original cell still described
+MinIO. Only link 2 for row 9 of that exact Assay delivery may cross this
+difference. The planner pins both historical Command cells by digest, the
+delivery, the repository and brief path, and the drill executable. The only
+further edit to the delivered cell may be the marker, and every other cell of
+the row must match the prior accepted definition. A separate human v2 approval
+must name `9:CommandMarker` and the actual predecessor after the amendment
+lands. This does not admit a baseline run, authorize an amended expectation or
+confer any verification credit. `markerDrill` in `statusgen/markerdrill.go`
+owns these coordinates.
+[Exception ruling](https://github.com/medici-finance/assay/issues/9389#issuecomment-7876091806)
 
 Use `PlainCommand` in a v2 approval when both Git revisions contain an entire
 unformatted shell command in an explicitly classed `check` or `check:ci` row

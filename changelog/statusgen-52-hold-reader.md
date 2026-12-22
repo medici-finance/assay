@@ -1,2 +1,0 @@
-### Added
-- Brief `statusgen/52` plans one run-scoped hold reader for every gate after the verified flip: close-verify, the model autoflip, the verify-gate card, the sign-off card, the human-gate witness and the acceptance route. A row is held only by the Result cell of the run being credited, so a negative-path row that names could-not-check in an expectation cell is no longer held by one gate and admitted by another.
