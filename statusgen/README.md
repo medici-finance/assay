@@ -32,6 +32,11 @@ and exactly `LINT: REFUSED configuration; trust-dependent checks could-not-check
 on stdout. The existing `assay-config: REFUSED` diagnostics and a summary on
 stderr explain the unavailable trust axis. This also applies to repeated
 `--root` and `--diff-base`; a refusal is never a demotable source problem.
+Under `--diff-base`, a head or base lint that does not complete (for example a
+tree statusgen cannot load, including a base with no `docs/streams`) stops the
+run with exit **1**: stderr names that tree as could-not-check and no
+base-vs-diff comparison is made. It is never read as a tree with no problems.
+A plain `--lint` still judges the head on its own.
 Ordinary lint success remains exit **0**, source problems exit **1**, and
 argument/usage errors exit **2**. Check the exit status from the same invocation;
 `go run` wraps a binary's nonzero status, so use the built binary when the exact

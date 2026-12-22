@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -35,20 +36,20 @@ func TestLintAuditTalliesPerRuleAndFlagsCold(t *testing.T) {
 		worktreeFn: func(root, sha string) (string, func(), error) {
 			return "tree-" + sha, func() {}, nil
 		},
-		lintRunner: func(treeDir, executable string) []string {
+		lintRunner: func(treeDir, executable string) ([]string, error) {
 			runnerDirs = append(runnerDirs, treeDir)
 			switch treeDir {
 			case "/fixture": // HEAD seed run: registers a rule that never fires in history
-				return []string{"PROBLEM: x [cold-rule]: never fires"}
+				return []string{"PROBLEM: x [cold-rule]: never fires"}, nil
 			case "tree-a1":
 				return []string{
 					"PROBLEM: /x/brief.md: [link-refs]: broken",
 					"NOTICE: [budget]: over words",
-				}
+				}, nil
 			case "tree-a2":
-				return []string{"PROBLEM: [budget]: over words again"}
+				return []string{"PROBLEM: [budget]: over words again"}, nil
 			default:
-				return nil
+				return nil, errors.New("the lint did not complete")
 			}
 		},
 		testGrepper: func(pkgDir, rule string) bool { return rule == "link-refs" },
@@ -62,6 +63,7 @@ func TestLintAuditTalliesPerRuleAndFlagsCold(t *testing.T) {
 	}
 
 	for _, want := range []string{
+		"# sample 2026-07-27 (a3): could-not-check lint: the lint did not complete",
 		"rule | 30-day firings | gates-a-test?",
 		"budget | 2",
 		"link-refs | 1",
@@ -99,8 +101,8 @@ func TestLintAuditEmptyWindowReportsNoSamples(t *testing.T) {
 			return nil, nil
 		},
 		worktreeFn: func(root, sha string) (string, func(), error) { return "", func() {}, nil },
-		lintRunner: func(treeDir, executable string) []string {
-			return []string{"PROBLEM: [some-rule]: present today"}
+		lintRunner: func(treeDir, executable string) ([]string, error) {
+			return []string{"PROBLEM: [some-rule]: present today"}, nil
 		},
 		testGrepper: func(pkgDir, rule string) bool { return false },
 	}
