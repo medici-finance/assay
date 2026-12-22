@@ -170,7 +170,7 @@ var UnresolvedArgv = []Allowance{
 		Key:    "internal/confinement/command.go::Scope.Command::<unresolved>",
 		Reason: "LookPath resolves a local payload before constructing the platform sandbox arguments. The lookup starts no process and does not certify the payload.",
 	},
-	{Key: "cmd/cellctl/comms_init.go::Cell.initComms::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
+	{Key: "cmd/cellctl/comms_repin.go::probeCodex::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
 	{
 		Key: "cmd/cellctl/hotfix.go::hotfixRunTimeout::<unresolved>",
 		Reason: "the local hotfix overlay's build runner (cellctl hotfix install): git and the Go toolchain " +
