@@ -284,14 +284,19 @@ type npmLockEntry struct {
 // is screened (npmSpecProblem).
 var npmSpecMapKeys = []string{"dependencies", "devDependencies", "optionalDependencies", "peerDependencies"}
 
+// npmRefusedKeys are the other members npm adds dependency edges from: local
+// workspace directories, and (npm 12) specs added to other packages. Neither is
+// screened, so a package.json or lock entry that sets one refuses.
+var npmRefusedKeys = []string{"workspaces", "packageExtensions"}
+
 // npmLockTopKeys and npmLockEntryKeys are the keys the lock screen reads, at
 // the top of the lock and in each "packages" entry; npmManifestKeys are the
 // ones it reads from the package's package.json. "inBundle" is not read (no
 // entry is passed over), but a key that only case-folds to it still refuses.
 var (
 	npmLockTopKeys   = []string{"lockfileVersion", "packages"}
-	npmLockEntryKeys = append([]string{"resolved", "integrity", "link", "inBundle", "hasShrinkwrap", "overrides"}, npmSpecMapKeys...)
-	npmManifestKeys  = append([]string{"overrides"}, npmSpecMapKeys...)
+	npmLockEntryKeys = append([]string{"resolved", "integrity", "link", "inBundle", "hasShrinkwrap"}, npmManifestKeys...)
+	npmManifestKeys  = append(append([]string{"overrides"}, npmRefusedKeys...), npmSpecMapKeys...)
 )
 
 // npmNameRe is one package name as npm writes it in a lock key or an npm:
@@ -301,6 +306,8 @@ const npmNameRe = `(@[A-Za-z0-9~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-
 
 var (
 	npmAliasNameRe = regexp.MustCompile(`^` + npmNameRe + `$`)
+	// npmFileNameRe is a name npm reads as a local file (its own pattern).
+	npmFileNameRe = regexp.MustCompile(`(?i)\.(?:tgz|tar.gz|tar)$`)
 	// npmLockKeyRe is a "packages" key that names a directory under
 	// node_modules, nested only through further node_modules directories.
 	npmLockKeyRe = regexp.MustCompile(`^node_modules/` + npmNameRe + `(/node_modules/` + npmNameRe + `)*$`)
@@ -326,7 +333,7 @@ func npmSpecProblem(what, name, spec string) string {
 		if i := strings.LastIndex(rest, "@"); i > 0 {
 			alias, rng = rest[:i], rest[i+1:]
 		}
-		if !npmAliasNameRe.MatchString(alias) {
+		if npmNameProblem("", alias) != "" {
 			rng = "/"
 		}
 	}
@@ -336,17 +343,44 @@ func npmSpecProblem(what, name, spec string) string {
 	return ""
 }
 
+// npmSpecString decodes raw, which must be a JSON string: encoding/json reads
+// a null into a string as "", which is not what npm reads.
+func npmSpecString(raw json.RawMessage) (spec string, ok bool) {
+	v := bytes.TrimSpace(raw)
+	ok = len(v) > 0 && v[0] == '"' && json.Unmarshal(v, &spec) == nil
+	return spec, ok
+}
+
+// npmNameProblem is why name is not a plain package name, or "". npm parses a
+// name and its spec as one string in places, so a name must not carry a spec or
+// read as a file.
+func npmNameProblem(what, name string) string {
+	if !npmAliasNameRe.MatchString(name) || npmFileNameRe.MatchString(name) {
+		return fmt.Sprintf("%s has the key %q, which is not a plain package name", what, name)
+	}
+	return ""
+}
+
 // npmSpecMapsProblem screens the dependency spec maps and "overrides" of one
-// decoded package.json or lock entry. A JSON null is an absent map.
+// decoded package.json or lock entry, and refuses npmRefusedKeys. A JSON null
+// is an absent member.
 func npmSpecMapsProblem(what string, obj map[string]json.RawMessage) string {
+	for _, key := range npmRefusedKeys {
+		if v := bytes.TrimSpace(obj[key]); len(v) > 0 && string(v) != "null" {
+			return fmt.Sprintf("%s sets %q, whose dependencies the screen does not read", what, key)
+		}
+	}
 	for _, key := range npmSpecMapKeys {
 		m, p := npmSpecObject(what, key, obj[key])
 		if p != "" {
 			return p
 		}
 		for _, name := range npmSortedKeys(m) {
-			var spec string
-			if json.Unmarshal(m[name], &spec) != nil {
+			if p := npmNameProblem(what+" "+key, name); p != "" {
+				return p
+			}
+			spec, ok := npmSpecString(m[name])
+			if !ok {
 				return fmt.Sprintf("%s %s gives %q a spec that is not a string", what, key, name)
 			}
 			if p := npmSpecProblem(what+" "+key, name, spec); p != "" {
@@ -357,28 +391,43 @@ func npmSpecMapsProblem(what string, obj map[string]json.RawMessage) string {
 	return npmOverridesProblem(what+" overrides", obj["overrides"])
 }
 
-// npmOverridesProblem screens an "overrides" value: each string is a spec
-// npmSpecProblem accepts or a $name reference to a direct dependency's spec
-// (screened in its own map), and each object is screened the same way, at
-// any depth.
+// npmOverridesProblem screens an "overrides" value. Each key other than "." is
+// a selector: a plain package name, alone or with "@" and a spec, which is
+// screened like any other. Each string is a spec npmSpecProblem accepts or a
+// $name reference to a direct dependency's spec (screened in its own map), and
+// each object is screened the same way, at any depth ("." takes a string only).
 func npmOverridesProblem(what string, raw json.RawMessage) string {
 	m, p := npmSpecObject(what, "", raw)
 	if p != "" {
 		return p
 	}
 	for _, sel := range npmSortedKeys(m) {
+		if sel != "." {
+			// npm splits a selector at its first "@" past the start.
+			rest, scoped := strings.CutPrefix(sel, "@")
+			name, own, _ := strings.Cut(rest, "@")
+			if scoped {
+				name = "@" + name
+			}
+			if p := npmNameProblem(what, name); p != "" {
+				return p
+			}
+			if p := npmSpecProblem(what+" selector", sel, own); p != "" {
+				return p
+			}
+		}
 		v := bytes.TrimSpace(m[sel])
-		if len(v) > 0 && v[0] == '{' {
+		if sel != "." && len(v) > 0 && v[0] == '{' {
 			if p := npmOverridesProblem(what+" "+strconv.Quote(sel), v); p != "" {
 				return p
 			}
 			continue
 		}
-		var spec string
-		if json.Unmarshal(v, &spec) != nil {
+		spec, ok := npmSpecString(v)
+		if !ok {
 			return fmt.Sprintf("%s gives %q a spec that is not a string", what, sel)
 		}
-		if ref, ok := strings.CutPrefix(spec, "$"); ok && npmAliasNameRe.MatchString(ref) {
+		if ref, ok := strings.CutPrefix(spec, "$"); ok && npmNameProblem("", ref) == "" {
 			continue
 		}
 		if p := npmSpecProblem(what, sel, spec); p != "" {
@@ -571,8 +620,8 @@ func npmTarballProblem(name, resolved string) string {
 // npm also re-resolves any dependency edge whose spec the locked entry does
 // not satisfy, and npm ci checks only versions against the lock. So every
 // entry, the root included, may carry in its dependency spec maps and
-// overrides only registry version ranges, tags and npm: aliases
-// (npmSpecMapsProblem); the package's own package.json is screened the same
+// overrides (selectors included) only registry version ranges, tags and npm:
+// aliases (npmSpecMapsProblem); the package's own package.json is screened the same
 // way (npmManifestProblem), and after npm ci the tree npm records it
 // installed is checked against the lock (npmInstalledProblem).
 //
