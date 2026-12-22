@@ -3369,6 +3369,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		// open step, which holds them to the authenticated plan (#9487).
 		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord) &&
 			!contractOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}) &&
+			!journalOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}) &&
 			(*sourceAcceptance || *baseRev == "" || *deliveringRev == ""):
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected --fail-first at --open-bracket needs --base and --delivering-commit and takes no --source-acceptance")
 			return verifyrunExitUsageError
@@ -3446,6 +3447,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	var runCred *runReadCredential
 	sourceReceipt := false
 	contractRun := false
+	journalRun := false
 	if *sandbox == sandboxContainerNetns && !*checkMode {
 		// Inside a --network none container admission is never run: the host's
 		// receipt is read instead, and the host closes the bracket afterwards.
@@ -3483,6 +3485,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		sourceReceipt = container.cell.Acceptance != nil && container.cell.Acceptance.SourceRecord != ""
 		if sourceReceipt {
 			if *failFirstMode || container.moduleBase != "" {
+				journalRun = journalExecution(container.cell, openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev}, *serviceLane, *baseLog, *historyPack, rowsSet || *ci || *dryRun)
 				contractRun = contractExecution(container.cell,
 					openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev},
 					*serviceLane, *baseLog, *historyPack, rowsSet || *ci || *dryRun)
@@ -3491,7 +3494,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			switch {
 			case *rootDir == "":
 				problem = "requires --root"
-			case (*failFirstMode || container.moduleBase != "") && !contractRun:
+			case (*failFirstMode || container.moduleBase != "" || container.cell.Acceptance.SourceVerifySHA != "") && !contractRun && !journalRun:
 				problem = "refuses --fail-first without the exact protected source comparison"
 			case *inContainer:
 				problem = "refuses --in-container"
@@ -3655,7 +3658,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	var transitionRun bool
 	if netnsContainer && (container.cell.Acceptance != nil || *transitionRecord != "") {
 		var why string
-		protectedExecution, transitionDescriptor, transitionRun, why = containerAcceptance(container.cell, *transitionRecord, verify)
+		protectedExecution, transitionDescriptor, transitionRun, why = containerAcceptance(container.cell, *transitionRecord, verify, root)
 		if why != "" {
 			fmt.Fprintln(stderr, why)
 			return verifyrunExitCouldNot
@@ -3706,17 +3709,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	} else if *failFirstMode && transitionDescriptor != "" && !contractRun && netnsContainer {
 		// The container lane of the same contract (#9487). The receipt's
 		// approval was planned and authenticated on the host; its delivery and
-		// first parent are recorded values, since the container reads no Git
-		// and no forge. A receipt without them predates the binding and is
-		// refused. --in-container and a source receipt are
-		// refused before this point; each term is kept so this gate states the
-		// whole admission scope on its own.
+		// first parent are recorded values. The journal profile reconstructs
+		// its table from admitted source history. Other comparisons here
+		// require the host history pack. Neither route reads the forge.
 		a := container.cell.Acceptance
-		if a == nil || a.SourceRecord != "" || a.Delivery == "" || a.DeliveryParent == "" {
+		if a == nil || (a.SourceRecord != "" && !journalRun) || a.Delivery == "" || a.DeliveryParent == "" {
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container --fail-first needs a receipt that records the delivery and its first parent, without source acceptance; reopen the bracket")
 			return verifyrunExitCouldNot
 		}
-		if !transitionRun || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" || *historyPack == "" {
+		if !transitionRun || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" || (*historyPack == "" && !journalRun) {
 			_, _ = fmt.Fprintln(stderr, "protected fail-first requires a complete approved transition on the admitted receipt with --root, --base-log and --history-pack")
 			return verifyrunExitCouldNot
 		}
@@ -3725,7 +3726,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		comparison = &containerBaseline{
-			receipt: container.cell, record: *transitionRecord, path: path,
+			receipt: container.cell, record: *transitionRecord, path: path, home: root,
 			descriptor: transitionDescriptor, plan: protectedExecution,
 		}
 	} else if *failFirstMode && transitionDescriptor != "" && !contractRun {
@@ -3759,7 +3760,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	var journalCheck []byte
 	if journal {
 		if comparison == nil || !netnsContainer || *serviceLane != serviceLaneWitnessJob {
-			fmt.Fprintln(stderr, "journal runtime grants require the complete protected witness Job comparison")
+			_, _ = fmt.Fprintln(stderr, "journal runtime grants require the complete protected witness Job comparison")
 			return verifyrunExitCouldNot
 		}
 		journalCheck = container.cell.Check
@@ -3932,7 +3933,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			bindingVersion, bindingSource = binding.Version, binding.Source
 			crossRepo = crossRepo || bindingVersion == 2
 		}
-		if contractRun {
+		if contractRun || journalRun {
 			// Ignore Git metadata outside the admitted commit. Import into the
 			// same disposable history used by the ordinary offline pack lane.
 			temp, err := os.MkdirTemp("", "contract-history-")
@@ -4111,6 +4112,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	}
+	if journal {
+		journalDiagnostics(ff, ws)
+	}
 	if ff != nil {
 		for i := range ws {
 			f := ff[ws[i].ID]
@@ -4141,7 +4145,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	grantState := ""
 	if journal {
 		if len(ws) != 8 || ws[7].ID != "8" || ws[7].ServiceLane != serviceLaneWitnessJob || (ws[7].State != statePass && ws[7].State != stateFail) {
-			fmt.Fprintln(stderr, "journal runtime grants could not run in the witness Job")
+			_, _ = fmt.Fprintln(stderr, "journal runtime grants could not run in the witness Job")
 			return verifyrunExitCouldNot
 		}
 		grantState = ws[7].State

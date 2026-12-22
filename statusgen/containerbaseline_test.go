@@ -361,7 +361,7 @@ func TestContainerCmpRecheck(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, descriptor, _, why := containerAcceptance(receipt, f.record, verify)
+			plan, descriptor, _, why := containerAcceptance(receipt, f.record, verify, "")
 			if why != "" {
 				t.Fatal(why)
 			}

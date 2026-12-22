@@ -67,14 +67,9 @@ func journalPlan(check []byte, p protectedPlan, current string, rows []verifyRow
 		b.Repo != "medici-finance/assay" || b.Brief != journalBrief ||
 		p.Delivery != journalDelivery || p.DeliveryParent != journalParent || p.Original != journalParent ||
 		p.Changes != journalChanges || len(p.Added) != 1 || p.Added[0].ID != "8" || p.Added[0].State != stateAuthorAdded ||
-		len(p.Revisions) != 6 || p.Revisions["6"] != journalFirst || !isObjectID(p.Revisions["1"]) ||
+		!journalRevisions(p.Revisions, p.Revisions["1"]) ||
 		!journalTable(current) || len(briefVerifyRows(p.Verify)) != 7 || len(rows) != 8 || !reflect.DeepEqual(rows, withRowDeclared(briefVerifyRows(current), current)) {
 		return fmt.Errorf("require the exact approved graph-execution/41 journal comparison")
-	}
-	for _, id := range []string{"2", "4", "5", "7"} {
-		if p.Revisions[id] != p.Revisions["1"] {
-			return fmt.Errorf("journal Env approvals must share one amendment")
-		}
 	}
 	for _, r := range rows {
 		if journalService(r.ID) {

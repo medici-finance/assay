@@ -23,7 +23,7 @@ func TestProtectedStageSignals(t *testing.T) {
 	d := stubDownload(t)
 	requests := stubPublicAssay(t, 200, publicAssayMetadata)
 	digest := "sha256:" + strings.Repeat("1", 64)
-	good := protectedStageRequest{Source: strings.Repeat("a", 40), Delivery: protectedStageDelivery, Base: protectedStageParent, Tree: digest, CacheDigest: digest}
+	good := protectedStageRequest{Profile: "forge-neutral/39-v1", Source: strings.Repeat("a", 40), Delivery: protectedStageDelivery, Base: protectedStageParent, Tree: digest, CacheDigest: digest}
 	for name, mutate := range map[string]func(*protectedStageRequest){
 		"delivery":    func(r *protectedStageRequest) { r.Delivery = r.Source },
 		"table-base":  func(r *protectedStageRequest) { r.Base = "c2a42d69402f96ec7a1812f4996197452e57344c" },

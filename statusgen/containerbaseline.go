@@ -15,10 +15,10 @@ import (
 )
 
 type containerBaseline struct {
-	receipt                  bracketReceipt
-	record, path, descriptor string
-	plan                     protectedPlan
-	logs                     *baseOutputLog
+	receipt                        bracketReceipt
+	record, path, descriptor, home string
+	plan                           protectedPlan
+	logs                           *baseOutputLog
 }
 
 func (c *containerBaseline) retain(logs *baseOutputLog) { c.logs = logs }
@@ -31,7 +31,7 @@ func (c *containerBaseline) recheck(ff map[string]failFirst, risky map[string]bo
 	if err != nil {
 		return err
 	}
-	fresh, descriptor, transition, why := containerAcceptance(c.receipt, c.record, verify)
+	fresh, descriptor, transition, why := containerAcceptance(c.receipt, c.record, verify, c.home)
 	if why != "" || !transition || descriptor != c.descriptor || !reflect.DeepEqual(fresh, c.plan) {
 		return fmt.Errorf("protected comparison plan or approval changed: %s", why)
 	}
@@ -76,7 +76,6 @@ func containerBaselineWitness(home, brief string, check []byte, a *receiptAccept
 			return refuse("cannot read journal table")
 		}
 		rows, numbered = protectedRows(plan, current)
-
 	}
 	if err := comparisonPlan(plan, a.Delivery, a.DeliveryParent, rows, numbered, current, check); err != nil {
 		return refuse("%v", err)
@@ -115,7 +114,7 @@ func containerBaselineWitness(home, brief string, check []byte, a *receiptAccept
 			}
 			continue
 		}
-		if f.Base != ffShort(a.DeliveryParent) || (f.State != baseRed && f.State != baseGreen) ||
+		if (journal && f.State == baseRed && f.Exit != 1) || f.Base != ffShort(a.DeliveryParent) || (f.State != baseRed && f.State != baseGreen) ||
 			f.Delivering != ffShort(a.Delivery) || f.OutputDigest == "" || f.LogName == "" {
 			return refuse("row %s lacks the exact first-parent comparison with retained output", id)
 		}

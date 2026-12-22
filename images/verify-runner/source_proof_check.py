@@ -3,6 +3,7 @@
 Only local synthetic Git objects and fake row processes are used. No container,
 network, model, forge admission or acceptance is exercised by this probe.
 """
+import json
 import os
 import re
 from pathlib import Path
@@ -58,6 +59,9 @@ def probe(helper, witness):
         brief.parent.mkdir(parents=True)
         brief.write_text('## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n'
                          '| 1 | check | `true` | exit 0 |\n| 2 | check:ci | `true` | exit 0 |\n')
+        journal = root / 'docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md'
+        journal.parent.mkdir()
+        journal.write_bytes(brief.read_bytes())
         (root / 'payload.txt').write_text('fixture payload')
         git('add', '.')
         git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid',
@@ -101,6 +105,7 @@ timeout() { printf 'timeout\n' >> "$VR_TEST_NETWORK"; return 1; }
 getent() { printf 'getent\n' >> "$VR_TEST_NETWORK"; return 1; }
 statusgen() {
   if [ "$1" = __verifyrun-netns ]; then shift 2; "$@"; return $?; fi
+  printf '%s\n' "$@" > "$VR_TEST_ARGS"
   printf 'check\ncheck:ci\n' > "$VR_TEST_ROWS"
   printf '%s\n%s\n' "${ASSAY_DELIVERY_SHA-unset}" "${ASSAY_DELIVERY_BASE_SHA-unset}" > "$VR_TEST_DELIVERY"
 }
@@ -124,7 +129,7 @@ env() {
         (admit / 'image-digest').write_text('sha256:' + 'a' * 64)
         runenv = dict(env, PATH='/usr/bin:/bin', BASH_ENV=str(seams), VR_CACHE_DIR=str(base / 'cache'),
                       VR_ADMISSION_DIR=str(admit), VR_SCRATCH_DIR=str(base), VR_TEST_WORK_VOLUME=str(base / 'work'),
-                      VR_TEST_ROWS=str(marker), VR_TEST_DELIVERY=str(base / 'delivery'),
+                      VR_TEST_ROWS=str(marker), VR_TEST_ARGS=str(base / 'args'), VR_TEST_DELIVERY=str(base / 'delivery'),
                       VR_TEST_NETWORK=str(network),
                       ASSAY_DELIVERY_SHA='ambient-poison', ASSAY_DELIVERY_BASE_SHA='ambient-poison')
         # Seed into a fresh checkout beneath a work volume before exercising the
@@ -190,6 +195,29 @@ env() {
         run(good=False, case='missing')
         (root / 'payload.txt').write_text('current fixture payload')
         run() # restored source really reaches the row seam again
+        # Exercise the actual image's profile selection. The row seam records
+        # arguments only. Native admission independently checks the whole plan.
+        key = 'graph-execution/41'
+        delivery = 'c390a492abceafc7b6d8ac993296216cbf3ca8c5'
+        first = '802417f24038d39f96854886bfaf1fa852e76304'
+        def receipt(cache=first, **changes):
+            plan = dict(source=sha, source_record='fixture', delivery=delivery, delivery_parent=first)
+            plan.update(changes)
+            (admit / 'receipt.json').write_text(json.dumps(
+                {'acceptance': plan, 'module_cache': {'base': cache}}))
+        receipt()
+        run(key=key)
+        args = (base / 'args').read_text().splitlines()
+        require(args[-9:] == ['--service-lane', 'witness-job', '--fail-first', '--base', first,
+                              '--delivering-commit', delivery, '--base-log', '/tmp/verify-parent-output'],
+                'journal:comparison')
+        run(key=key, source=False, proof=False, good=False, case='journal-proof')
+        for flag in ('--delivery-sha=' + delivery, '--delivery-base-sha=' + first):
+            run([flag], key=key, good=False, case='journal-override')
+        for name, value in [('cache', None), ('cache', parent), ('source', older),
+                            ('source_record', ''), ('delivery', head), ('delivery_parent', parent)]:
+            receipt(**{name: value})
+            run(key=key, good=False, case='journal-' + name)
         # Source proof supplies no admission; the existing receipt gate remains required.
         (admit / 'receipt.json').unlink()
         run(good=False, case='receipt')

@@ -827,10 +827,34 @@ after the delivery, fails closed. The guard reads coordinates
 only. Crediting the re-baselined table still needs the planner's corroboration. A
 descriptor pull request edits Evidence only and leaves the Verify section unchanged.
 
+### Protected first-parent comparison for graph-execution/41
+
+[D7](https://github.com/medici-finance/assay/issues/8271#issuecomment-7962166099)
+covers only the [journal brief](streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md)
+in this repository. The host binds delivery `c390a492abceafc7b6d8ac993296216cbf3ca8c5`
+to first parent and original `802417f24038d39f96854886bfaf1fa852e76304`.
+It checks the [row 6 ruling](https://github.com/medici-finance/assay/issues/9507#issuecomment-7934464050)
+followed by the landed Env amendment's approval on [#9588](https://github.com/medici-finance/assay/issues/9588)
+at both open and close. The design ruling cannot serve as either approval.
+
+The witness Job uses the admitted checkout history and a freshly screened
+cache for both revisions. External history packs and partial runs are refused.
+The receipt binds the eight source rows in `source_verify_sha256` and the
+seven approved obligations in `verify_sha256`. The witness reconstructs
+the latter using the original preamble and the approved source rows.
+Each execution of rows 1, 2, 4 and 5 gets a fresh disposable PostgreSQL
+instance. Rows 3, 6 and 7 run without a database. Row 8 must succeed on
+its own instance at head and receives no acceptance credit.
+
+Retain the seven parent logs privately. Close requires the Kubernetes
+observation, ordered results and matching log digests. A parent pass,
+unavailable comparison or missing grants result blocks success. Inspect the
+logs for setup failures before counting any exit 1 as an assertion failure.
+Image qualification and independent verification remain separate gates.
+
 ### Protected first-parent comparison for forge-neutral/39
 
-The Kubernetes adapter can request a comparison for this one same-repository
-brief. The host opens the existing source acceptance bracket with the exact
+This profile applies only to the same-repository forge-neutral/39 brief. The host opens the existing source acceptance bracket with the exact
 [three-link record](streams/forge-neutral/brief-39-typed-forge-service-contract-and-scoped-client-sdk.md),
 a new module cache, `--fail-first`, `--delivering-commit 322a0f6d7cc67497d89ddae29557d4a039462f2b`
 and `--base 933e3cbb552db7f8ebc1245312c553e221a32362`. The table's original

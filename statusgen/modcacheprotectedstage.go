@@ -18,10 +18,23 @@ const (
 )
 
 // protectedStageRequest is the bounded input the stage adapter projects
-// from the already admitted forge-neutral/39 request. No credential or command
+// from the admitted comparison request. No credential or command
 // is transported. The cache digest is checked again in the offline witness.
 type protectedStageRequest struct {
-	Source, Delivery, Base, Tree, CacheDigest string
+	Profile, Source, Delivery, Base, Tree, CacheDigest string
+}
+
+// Each selector pins both sides of its delivery boundary. Never accept a
+// caller-supplied revision or mix coordinates from separate comparisons.
+func stageCoordinates(profile string) (delivery, parent string, ok bool) {
+	switch profile {
+	case "forge-neutral/39-v1":
+		return protectedStageDelivery, protectedStageParent, true
+	case "graph-execution/41-v1":
+		return journalDelivery, journalParent, true
+	default:
+		return "", "", false
+	}
 }
 
 // prepareProtectedStageCache takes a fresh private output directory outside the
@@ -32,7 +45,8 @@ func prepareProtectedStageCache(home, fresh string, request protectedStageReques
 }
 
 func (r protectedStageRequest) validate(home string) error {
-	if r.Delivery != protectedStageDelivery || r.Base != protectedStageParent ||
+	delivery, parent, ok := stageCoordinates(r.Profile)
+	if !ok || r.Delivery != delivery || r.Base != parent ||
 		!isObjectID(r.Source) || !sha256DigestRe.MatchString(r.CacheDigest) || !sha256DigestRe.MatchString(r.Tree) {
 		return fmt.Errorf("invalid protected stage coordinates")
 	}
@@ -55,6 +69,16 @@ func (r protectedStageRequest) validate(home string) error {
 	}
 	if digest, err := homeTreeDigest(home); err != nil || digest != r.Tree {
 		return fmt.Errorf("stage source differs from admitted host tree")
+	}
+	if delivery == journalDelivery {
+		raw, err := readHomeFile(home, journalBrief)
+		if err != nil {
+			return fmt.Errorf("stage journal source: %w", err)
+		}
+		verify, _ := briefSectionsOf(string(raw))
+		if acceptanceSHA([]byte(verify)) != journalSourceSHA {
+			return fmt.Errorf("stage journal table differs from the reviewed definition")
+		}
 	}
 	return nil
 }
