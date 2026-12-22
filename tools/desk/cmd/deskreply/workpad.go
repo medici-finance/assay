@@ -9,19 +9,19 @@ import (
 )
 
 // workpad.go is deskreply's `--workpad` verb: find-or-create ONE upserted progress
-// comment per PR, authored by the worker identity, carrying the deskkit.WorkpadMarker
-// line. It calls the same preflight/mint/gate/scan machinery cmdReply already runs for a
+// comment per PR, authored by the posting identity (replyRole: the worker App, or the
+// verifier App on its own Evidence PR), carrying the deskkit.WorkpadMarker line. It calls the same preflight/mint/gate/scan machinery cmdReply already runs for a
 // plain reply — see cmdReply's --workpad branch — and adds exactly one further decision on
 // top: is there ALREADY a candidate comment to edit, or does this call create the first
 // one.
 //
 // SINGLE POINT OF FAILURE (brief): the marker match. Everything downstream of it —
-// filterWorkpadCandidates requiring the WORKER identity (never a look-alike human
+// filterWorkpadCandidates requiring the POSTING identity (never a look-alike human
 // comment), the trust gate already refusing every write verb on an untrusted PR — is a
 // layer this file leans on rather than re-implements.
 
 // workpadCandidate is one comment that survived filterWorkpadCandidates — a comment
-// authored by the worker identity, carrying the marker, not minimised.
+// authored by the posting identity, carrying the marker, not minimised.
 type workpadCandidate struct {
 	// CommentID is the forge's OPAQUE comment id — EditComment's target. It is whatever the
 	// backend minted (a GraphQL global id on GitHub, a project-scoped coordinate on GitLab)
@@ -42,19 +42,19 @@ type workpadCandidate struct {
 // actually the newest.
 
 // filterWorkpadCandidates is the pure identity/marker/resolution filter: a node is a
-// candidate ONLY when its author is the worker identity (deskkit.SameActor, which folds
+// candidate ONLY when its author is the posting identity (deskkit.SameActor, which folds
 // the gh-CLI and REST renderings of one App identity), it carries the exact-match workpad
 // marker as its own line (deskkit.HasWorkpadMarker), and it is NOT minimised.
 //
 // This is what makes "a human writes the marker and the bot overwrites their comment"
 // (Verify row 3) and "a resolved worker comment is skipped and a new one created"
 // structurally impossible rather than merely untested: a human-authored node never has
-// SameActor(node.Author.Login, workerLogin) true, and a minimised node never survives the
+// SameActor(node.Author.Login, ownLogin) true, and a minimised node never survives the
 // IsMinimized check, so NEITHER can ever reach the caller's edit path.
-func filterWorkpadCandidates(nodes []deskkit.Comment, workerLogin string) []workpadCandidate {
+func filterWorkpadCandidates(nodes []deskkit.Comment, ownLogin string) []workpadCandidate {
 	var cands []workpadCandidate
 	for _, n := range nodes {
-		if !deskkit.SameActor(n.Author.Login, workerLogin) {
+		if !deskkit.SameActor(n.Author.Login, ownLogin) {
 			continue
 		}
 		if !deskkit.HasWorkpadMarker(n.Body) {
@@ -82,14 +82,14 @@ func newestWorkpadCandidate(cands []workpadCandidate) (workpadCandidate, bool) {
 }
 
 // listWorkpadCandidates is the REAL transport behind workpadFinder: ONE bounded comment read
-// through the resolved forge backend, filtered to the worker's own unminimised marked
+// through the resolved forge backend, filtered to the poster's own unminimised marked
 // comments.
-func listWorkpadCandidates(fg deskkit.Forge, fr deskkit.ForgeRepo, pr int, workerLogin string) ([]workpadCandidate, error) {
+func listWorkpadCandidates(fg deskkit.Forge, fr deskkit.ForgeRepo, pr int, ownLogin string) ([]workpadCandidate, error) {
 	comments, err := fg.ListComments(fr, pr)
 	if err != nil {
 		return nil, err
 	}
-	return filterWorkpadCandidates(comments, workerLogin), nil
+	return filterWorkpadCandidates(comments, ownLogin), nil
 }
 
 // editWorkpadComment is the REAL transport behind workpadEditor: the seam's EditComment,
@@ -180,23 +180,23 @@ func checkCommentBody(body []byte) error {
 
 // cmdWorkpadUpsert is cmdReply's --workpad tail: it runs strictly AFTER the same
 // preflight/mint/public-repo-gate/PR-state verification the plain-reply path already ran
-// (ac.head is already set, the worker token already minted), and replaces the plain
+// (ac.head is already set, role's token already minted), and replaces the plain
 // path's idempotency+post block with the find-or-create decision.
-func cmdWorkpadUpsert(ac *auditCtx, fg deskkit.Forge, fr deskkit.ForgeRepo, dir, repo string, pr int, kind deskkit.TargetKind, body []byte, dryRun bool) error {
+func cmdWorkpadUpsert(ac *auditCtx, fg deskkit.Forge, fr deskkit.ForgeRepo, role, dir, repo string, pr int, kind deskkit.TargetKind, body []byte, dryRun bool) error {
 	// Cheapest check first, and again here even though cmdReply already ran it: this is the
 	// seam a caller with a body already in hand enters, and the size/marker refusal must
 	// precede the comment list, not follow it.
 	if cerr := checkCommentBody(body); cerr != nil {
 		return cerr
 	}
-	workerLogin, ok := deskkit.RoleAppLogin("worker")
+	ownLogin, ok := deskkit.RoleAppLogin(role)
 	if !ok {
 		return deskkit.Unverifiable(
-			"cannot resolve the worker App identity (role \"worker\" is unbound in the roster) — "+
+			"cannot resolve the "+role+" App identity (role \""+role+"\" is unbound in the roster) — "+
 				"refuse rather than guess which comment is mine to edit", nil)
 	}
 
-	cands, lerr := workpadFinder(fg, fr, pr, workerLogin)
+	cands, lerr := workpadFinder(fg, fr, pr, ownLogin)
 	if lerr != nil {
 		return deskkit.Unverifiable("cannot list PR comments for the workpad upsert decision", lerr)
 	}

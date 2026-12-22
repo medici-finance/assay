@@ -57,7 +57,11 @@ const (
 	// enforces the no-flip structurally). It is emitted AFTER the DISPATCH set so the desk's
 	// declared worklist is the tool's output, not a hand-computed union of DISPATCH and the
 	// ROUTE-HUMAN bucket. A human-gated brief whose Evidence is already gathered stays in
-	// awaiting-human: re-gathering it every pass is the treadmill item 3 closes.
+	// awaiting-human: re-gathering it every pass is the treadmill item 3 closes. The one
+	// exception is the receipt-only recheck lane (#5112): when the brief's latest outcome record
+	// is a complete explicit-recheck receipt whose verifier names the bound verifier App, the
+	// gathered brief is dispatched here again until a newer record supersedes the receipt,
+	// still Evidence-only and never flip-eligible.
 	dispDispatchForEvidence
 	// dispStuckFlip: the sidecar's latest row for this brief is `outcome: verified` and its
 	// Evidence is FILLED, yet the board row still awaits (the implemented→verified flip — a
@@ -118,6 +122,27 @@ func (d disposition) String() string {
 	default:
 		return "unknown"
 	}
+}
+
+// recheckEvidenceOnly is the receipt-only recheck lane for a human/risk-flagged brief whose
+// Evidence is already gathered (#5112). It admits the brief to an Evidence-only dispatch when,
+// and only when, scanAwaiting carried a recheck_receipt marker: the latest outcome record is a
+// complete explicit-recheck-with-reason receipt for this repository whose verifier names the
+// bound verifier App. No receipt, an incomplete one, one superseded by a newer record, or one
+// naming any other verifier or repository leaves the marker unset and the brief awaiting-human. The run stays Evidence-only: the flip authority
+// is never granted on this lane.
+func recheckEvidenceOnly(it loopengine.Item) (string, bool) {
+	reason := strings.TrimSpace(payloadValue(it, recheckReceiptKey))
+	if reason == "" || payloadValue(it, "evidence_empty") != "no" {
+		return "", false
+	}
+	if verifyqueue.InRepair(payloadValue(it, "in_repair")) {
+		return "", false
+	}
+	if verifyqueue.OnlineLane(payloadValue(it, "verify_lane")) {
+		return "", false
+	}
+	return reason, true
 }
 
 // evidenceOnlyDispatchable reports whether an awaiting-human item is the DISPATCH-FOR-EVIDENCE
@@ -187,6 +212,10 @@ func (d disposition) whyItWaits() string {
 //     control that catches a fail-open in TierPolicy (a re-cased gate, a future edit that hands a
 //     risk-bearing brief a dispatchable tier). A model may gather Evidence for such a brief but
 //     may never flip it, so the gate/risk answers decide here regardless of the computed tier.
+//     Inside the arm, DISPATCH-FOR-EVIDENCE takes an item whose Evidence is empty, or (#5112)
+//     one whose Evidence is gathered and whose latest record is a complete explicit-recheck
+//     receipt naming the bound verifier App. Every other flagged item is awaiting-human. The wake
+//     state below never decides a flagged item.
 //  3. stuck-flip — the sidecar already records a verified outcome and the Evidence is filled;
 //     only the flip is missing, and a re-run cannot land it.
 //  4. in-repair — a pipeline owns the table; do not race it.
@@ -208,6 +237,9 @@ func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string
 	if tier == loopengine.TierHuman || loopengine.GateIsHuman(it.Gate) || it.Risk.Any() {
 		if evidenceOnlyDispatchable(it) {
 			return dispDispatchForEvidence, humanReason(it)
+		}
+		if reason, ok := recheckEvidenceOnly(it); ok {
+			return dispDispatchForEvidence, humanReason(it) + "; recheck: " + reason
 		}
 		return dispAwaitingHuman, riskReason(it.Risk)
 	}

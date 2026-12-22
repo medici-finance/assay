@@ -1,0 +1,2 @@
+### Changed
+- The desk secret scan (`deskpr`, `deskpost`, `deskreply` and the pre-push check) no longer refuses a per-architecture SHA-256 pin line such as `ARG GH_SHA256_AMD64=` followed by 64 lowercase hex. The exemption is one new benign-shape entry, `arch-digest-pin`: the architecture must be AMD64, ARM64, X86_64 or AARCH64, the line may carry only an optional `ARG` or `ENV` in front, nothing may follow the hash, and a credential-named key still refuses. Every other refusal is unchanged.

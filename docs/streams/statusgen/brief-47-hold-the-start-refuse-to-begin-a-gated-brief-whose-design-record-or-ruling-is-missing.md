@@ -126,7 +126,8 @@ started by hand. The queue shrink is real and is the cost of the rule as written
 names each held item and its owner, so the missing approvals become a visible list for the
 human rather than a silent backlog.
 
-Default if no answer: none. This tightens a gate for every adopter, so it waits for a ruling.
+Default if no answer: none — blocks until answered.
+This tightens a gate for every adopter, so it waits for a ruling.
 
 ## Read first
 

@@ -29,15 +29,19 @@ derives the receipt when it lands the record:
   placeholder such as `to file` is refused with exit 5. A run URL is accepted, but a run has
   no open or closed state, so the planner always reads it as could-not-check.
 - `repo` is set to the repository the record lands in when the caller gave none, so a bare
-  `#N` is read in that repository.
+  `#N` is read in that repository. This applies only to a receipt derived here, never to one
+  the caller supplies (next paragraph).
 
 A record that already carries a `verify-wake-v1` receipt is validated as written and is not
 derived again. It lands only when the receipt is complete: a `receipt_id`, a `blocker_kind`
 and a `wake_predicate` from their closed sets, a reference `blocker_ref`, and the field its
-predicate needs (`inputs`, `deadline` or `recheck_reason`). Otherwise it is refused with exit
-5, naming the field, and nothing lands. For an input-change receipt, supplied input hashes
-must also match the admitted Source and landed Evidence brief. Deadline and explicit-action
-predicates retain their existing contracts.
+predicate needs (`inputs`, `deadline` or `recheck_reason`). An `explicit-recheck-with-reason`
+receipt must also name its `repo` and its `verifier`: neither is filled in, and the planner
+honours a recheck of a flagged brief only when both match. Otherwise it is refused with exit
+5, naming the field, and nothing lands. `deskevidence check` reports the same refusal offline.
+For an input-change receipt, supplied input hashes must also match the admitted Source and
+landed Evidence brief. Deadline and explicit-action predicates retain their existing
+contracts.
 
 `verifyloop plan` then decides, per brief, whether its latest record is worth another run. It
 makes two independent reads, and each one can return could-not-check:
@@ -93,6 +97,37 @@ counted under `could-not-check`, never under `wait` or `dispatchable`.
 
 Receipts whose predicate is `referenced-action-completed` or `declared-deadline-reached`
 keep their own evaluation, which is unchanged by this rule.
+
+## Flagged briefs with gathered Evidence
+
+The hold rule above does not decide a brief whose gate is `human` or that has any risk answer
+`yes`. Such a brief is never flipped by a model. While its Evidence is empty it is dispatched for
+Evidence only. Once its Evidence is gathered it stays `awaiting-human`, with one exception: the
+recheck receipt.
+
+A flagged brief with gathered Evidence is dispatched again, Evidence-only, when and only when all
+of these hold:
+
+- its latest outcome record is a complete `verify-wake-v1` receipt (complete as defined at the
+  top of this page) whose predicate is `explicit-recheck-with-reason` and whose
+  `recheck_reason` is not empty;
+- the receipt's `verifier` field names the verifier App bound in the roster, and its `repo` is
+  the scanned root's own repository;
+- the brief is not in repair and its Verify table does not need an online lane.
+
+The plan lists it as `DISPATCH-FOR-EVIDENCE` with the reason
+`<gate or risk>; recheck: <reason>`, at the local tier, with `evidence-only` authority. The run
+records Evidence rows and the outcome record only. It never gains flip authority: the verified
+flip, `--check-verified` and the closure audits treat the brief exactly as before.
+
+The receipt keeps dispatching the brief on every pass while it is the latest record. The run's own
+outcome record supersedes it. Under `plan --base-queue` the canonical queue can still hold the
+item, as it can any other dispatch.
+
+Nothing else moves a flagged brief. No receipt, an incomplete receipt, a recheck receipt
+superseded by a newer record, a receipt that names no verifier or repository or any other one, an
+unbound verifier role, an unknown root repository, or a wake on another predicate (changed inputs, a
+closed blocker) leaves it `awaiting-human`.
 
 ## Pending Evidence PRs
 

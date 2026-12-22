@@ -134,8 +134,9 @@ Options:
 3. **No tool change; verifiers reword Evidence** — this rewrites true records to suit the gate. The
    source issue rules it out.
 
-Default if no answer: none. The brief blocks until answered, because it changes a verification
-control and the default must not do that. Option 1 is the recommendation.
+Default if no answer: none — blocks until answered.
+It changes a verification control, and a default must not do that. Option 1 is the
+recommendation.
 
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
