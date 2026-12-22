@@ -246,6 +246,7 @@ func TestWitnessOriginRepoParsesRemoteForms(t *testing.T) {
 func TestFullPushDestinationForms(t *testing.T) {
 	const repo = "example-org/one"
 	user := "git" + "@"
+	userEscaped := "git%40" + user
 	type want map[string]string
 	check := func(t *testing.T, w want) {
 		t.Helper()
@@ -267,7 +268,7 @@ func TestFullPushDestinationForms(t *testing.T) {
 			"https://github.com:22/" + repo:               "",
 			"ssh://" + user + "github.com:443/" + repo:    "",
 			"./dir/" + user + "github.com:" + repo:        "",
-			"ssh://git%40" + user + "github.com/" + repo:  "",
+			"ssh://" + userEscaped + "github.com/" + repo: "",
 			"ssh://" + user + user + "github.com/" + repo: "",
 			"ssh://github.com#one/" + repo:                "",
 			"ssh://github.com?one/" + repo:                "",
