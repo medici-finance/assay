@@ -2855,7 +2855,9 @@ Flags:
                     path, the read-only mount and the digest, so head rows
                     that read git history run in the container (#6998).
                     The open step also prints --user <uid>:<gid> on a
-                    non-root POSIX host, so rows run as the host user.
+                    non-root POSIX host, so rows run as the host user. It always
+                    prints --init, so the container's PID 1 reaps the processes
+                    a row orphans.
   --history-pack <file>  with container-netns --fail-first, import that pack
                     into private scratch for baseline checkouts. Its source must
                     equal the admitted source. Head rows still run on --root.

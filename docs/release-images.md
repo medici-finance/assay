@@ -488,7 +488,7 @@ database, the roots and the cache before it downloads anything. The cache path m
 hold no comma, quote, whitespace or control character, since it is written into
 the container's `--mount` option list. It refuses if the download changes either file, records
 the cache's digest and roots in the receipt as `module_cache`, and prints the
-container flags the run needs: `--network none --read-only`, the cache mounted
+container flags the run needs: `--init` (printed on every open), `--network none --read-only`, the cache mounted
 read-only at `/go/pkg/mod`, and `GOMODCACHE=/go/pkg/mod`, `GOPROXY=off`,
 `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly`. A failed download is could-not-check
 with no receipt. The image's baked cache is never a fall-back.

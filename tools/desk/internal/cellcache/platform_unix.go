@@ -5,6 +5,7 @@ package cellcache
 import (
 	"errors"
 	"fmt"
+	"github.com/medici-finance/assay/loopadmin/procstate"
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
@@ -83,13 +84,11 @@ func filesystemName(dev uint64) string { return fmt.Sprintf("device:%d", dev) }
 // this account may not signal (EPERM) still has a process in it: not empty.
 // A reused group id reads as not empty, which keeps a record live, never
 // sweeps one.
+// groupEmpty reads a group this user may not signal as running, not as a failure.
 func groupEmpty(id int) (bool, error) {
-	err := syscall.Kill(-id, 0)
-	switch {
-	case err == nil, errors.Is(err, syscall.EPERM):
+	empty, err := procstate.GroupEmpty(id)
+	if errors.Is(err, syscall.EPERM) {
 		return false, nil
-	case errors.Is(err, syscall.ESRCH):
-		return true, nil
 	}
-	return false, err
+	return empty, err
 }
