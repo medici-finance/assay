@@ -391,6 +391,33 @@ func MarkedCommands(cell string) []string {
 	return out
 }
 
+// OnlyCommandMarkerAdded checks a proposed edit against the command chosen
+// by VerifyCommand. The only difference allowed is one visible marker before
+// the same text in an existing span of a multi-span cell.
+func OnlyCommandMarkerAdded(prior, amended, command string) bool {
+	if command == "" || RawMarkerPresent(prior) || VerifyCommand(amended) != command ||
+		len(MarkedCommands(amended)) != 1 || MarkerOverridesCommandSpan(amended) != "" {
+		return false
+	}
+	const prefix = CommandMarker + " "
+	before, plain := RenderedCodeSpans(prior)
+	after, visible := RenderedCodeSpans(amended)
+	if !plain || !visible || len(before) < 2 || len(before) != len(after) {
+		return false
+	}
+	edits := 0
+	for i, span := range before {
+		if span == after[i] {
+			continue
+		}
+		if !span.SpaceLed || !span.CleanEnd || span.Text != command || after[i].Text != prefix+span.Text {
+			return false
+		}
+		edits++
+	}
+	return edits == 1 && strings.Replace(amended, "`"+prefix, "`", 1) == prior
+}
+
 // RawMarkerPresent reports whether a raw-backtick scan of cell finds a
 // `cmd:`-marked span — including one the rendered cell does not show as code.
 // It is the lint's half of the hidden-marker check: raw marker present, but
