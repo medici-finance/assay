@@ -16,8 +16,9 @@ package deskkit
 //     then a body marker `<!-- decision-gate: <id> -->`, then the legacy
 //     `<!-- needs-decision: <id> -->` marker — under either spelling of the brief id, every
 //     issue state — so a brief that ever had a decision issue never gets a second one;
-//   - the composed issue: the same title, the same body, byte for byte, so either side's
-//     filing dedupes against the other's.
+//   - the composed issue: the same title and body marker, so either side's filing dedupes
+//     against the other's. The bodies differ in the reply instructions only: this port
+//     prints the whole reply a ruling needs (decisionreply.go).
 //
 // ORDER IS LOAD-BEARING. Every existing-record lookup runs before the body is composed and
 // gated: a brief that already has an issue reports `exists:` and is never refused over a body
@@ -329,11 +330,11 @@ func (e *decisionEnsure) run() DecisionEnsureResult {
 		e.err("NOTICE: no author default — blocks (no '## Human decision' section; falling back to the synthesized body, which the tool composes with its own 'none' default — an author-written one is preferred)")
 		core = decisionSynthesizedCore(fm)
 	}
-	boardID := alt
-	if boardID == "" {
-		boardID = briefID
+	reply, noSubject := decisionReplyHelp(fm, briefID, core)
+	if noSubject != "" {
+		e.err("NOTICE: no Ruling-Subject line — %s; no reply on this issue can rule until that is fixed.", noSubject)
 	}
-	body := decisionIssueBody(briefID, title, boardID, core)
+	body := decisionIssueBody(briefID, title, reply, core)
 
 	// --- self-containment lint: the reader sees only this body ---
 	if bad := decisionGrepN(body, decisionLinkRe); len(bad) > 0 {
@@ -640,15 +641,12 @@ func decisionSynthesizedCore(fm []string) string {
 }
 
 // decisionIssueBody is the filed body, without its final newline: the marker, the reply
-// instruction naming the board id, and the decision core.
-func decisionIssueBody(briefID, title, boardID, core string) string {
+// instructions (decisionReplyHelp), and the decision core.
+func decisionIssueBody(briefID, title, reply, core string) string {
 	body := "<!-- " + DecisionGateMarkerPrefix + ": " + briefID + " -->\n\n" +
 		"A human decision is needed on work item `" + briefID + "` — **" + title + "**. Everything needed to\n" +
 		"decide is in this issue.\n\n" +
-		"How to reply: comment from your own account with the board id of this item and the chosen option,\n" +
-		"as `" + boardID + ": <option>` (for example `" + boardID + ": 1`); the comment is the decision\n" +
-		"record. Name the board id in your own words — a bare option number or a one-word \"approved\"\n" +
-		"is not accepted as a ruling when the item later moves on the board. The desk can close this decision issue with your reply and the continuing tracker.\n\n" +
+		reply + "\n\n" +
 		core
 	return strings.TrimRight(body, "\n")
 }

@@ -71,6 +71,11 @@ component list, build/run topology, and open questions.
 | 39 | [Adopter migration — retire per-desk .env files for the cell dev-env file](brief-39-adopters-retire-per-desk-env-files.md) | 4 | S | todo | — | — |
 | 40 | [Host-surface role secrets — per-role OS identity launch and its verified checks](brief-40-host-surface-role-identity-launch.md) | 10 | M | todo | — | — |
 | 41 | [A peer cell kind — house mechanics under the cell's own roster and App identities](brief-41-peer-cell-kind-house-mechanics-own-identities.md) | 1 | L | implemented | — | — |
+| 42 | [One container that runs herdr and all five desks as a peer cell](brief-42-one-container-that-runs-herdr-and-all-five-desks-as-a-peer-cell.md) | 3 | L | todo | — | — |
+| 43 | [Cluster access for the cell container: kubectl behind clusterguard, a namespaced RBAC component, and declared tenant namespaces](brief-43-cluster-access-for-the-cell-container-kubectl-behind-clusterguard-a-namespaced-rbac-component-and-declared-tenant-namespaces.md) | 5 | L | todo | — | — |
+| 44 | [Verify Jobs from inside the cell: a public cluster launcher for the witness Job](brief-44-verify-jobs-from-inside-the-cell-a-public-cluster-launcher-for-the-witness-job.md) | 6 | L | todo | — | — |
+| 45 | [An unattended maintenance class in the cell-operation contract, with cellctl gc as its only member](brief-45-an-unattended-maintenance-class-in-the-cell-operation-contract-with-cellctl-gc-as-its-only-member.md) | 8 | M | todo | — | — |
+| 46 | [Every desk supervisor runs the maintenance pass on a schedule, and cellctl check reports a stale one](brief-46-every-desk-supervisor-runs-the-maintenance-pass-on-a-schedule-and-cellctl-check-reports-a-stale-one.md) | 9 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
@@ -327,6 +332,25 @@ nothing upstream has to land first. The pacing item is 40's human decision.
 Tempting-but-wrong first step: deleting the host case in `roleSecretSurfaceProblem()` and adding
 the map before the probes exist. That would let a one-user desktop cell bind a secret that every
 window can open.
+
+### The maintenance class — `45 → 46` (added 2026-12-22, issue #5371)
+
+`desk-containers/45` writes the rules for unattended cleanup into the cell-operation contract and
+gives `cellctl gc` the one form that may use them. `desk-containers/46` makes every desk window run
+that form on a schedule and makes `cellctl check` report when it stops. Each brief has its own
+human decision: the rule first, then the default schedule.
+
+I verified the human ruling on the class is the real head by reading `gc.go`: "The scheduled,
+off-terminal apply stays held by the ruling on #7280 until cell-op-v1 specifies a non-interactive
+maintenance class." It showed that no code may be scheduled first, and the spec has no such class.
+46 has a second prerequisite outside this stream: issue #9491, still open, under which prune leaves
+directories it can no longer list. Scheduling prune before that closes would make more of them.
+
+Tempting-but-wrong first step: adding a timer that runs today's `gc --apply`. It is refused off a
+terminal, and removing that refusal would open every other verb that shares it.
+
+- **Wave 8** — `desk-containers/45` (depends on 15, implemented).
+- **Wave 9** — `desk-containers/46` (depends on 45; also waits for issue #9491).
 
 ## Shared conventions
 

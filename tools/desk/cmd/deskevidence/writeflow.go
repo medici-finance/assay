@@ -99,6 +99,11 @@ func (a *auditCtx) enterWriteWindow(tool, repo string, pr int) error {
 	// a refusal here spends nothing and writes nothing.
 	if !a.rechecked {
 		a.rechecked = true
+		// The rechecks and the write must not run on a credential minted before a long
+		// preparation (#9484): renew it first, through the landing's own mint path.
+		if err := a.renewCredential(); err != nil {
+			return err
+		}
 		for _, check := range a.rechecks {
 			if err := check(); err != nil {
 				return err

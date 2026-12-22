@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // hexSHARe is an abbreviated-or-full commit id as a witness records it.
@@ -200,4 +202,19 @@ func nativeGitEnvSet() []string {
 		}
 	}
 	return out
+}
+
+// checkStageDelivery checks only the origin of the fail-first base before
+// staging dependencies. The caller has pinned HEAD and origin/main to source
+// and qualified all three commits. Stay on that same reader. Tree and cache
+// contents are checked separately and no execution is credited here.
+func checkStageDelivery(repo *gitcore.Repo, source, delivery, base string) error {
+	parents, err := repo.ParentHashes(delivery)
+	if err != nil || len(parents) == 0 || parents[0] != base {
+		return errors.New("stage baseline is not the first parent")
+	}
+	if ok, err := repo.IsAncestor(delivery, source); err != nil || !ok {
+		return errors.New("delivery is outside stage source history")
+	}
+	return nil
 }

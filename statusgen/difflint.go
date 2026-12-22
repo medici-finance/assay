@@ -40,12 +40,15 @@ import (
 // merge behind a green lint. Unavailable inputs report could-not-check instead
 // of a clean comparison.
 //
-// Fail-safe direction: whenever the base cannot be resolved, materialised, or
-// linted (a shallow CI checkout lacking the base commit, an unresolvable ref, a
+// Fail-safe direction: whenever the base cannot be resolved or materialised (a
+// shallow CI checkout lacking the base commit, an unresolvable ref, a
 // git-archive export with no history), NOTHING is demoted — every head problem
 // stays a PROBLEM (identical to a plain `--lint`) and a could-not-check NOTICE
-// says the differential was unavailable. A three-state instrument that did not
-// look never rounds up to green (docs/three-state-instrument-rule.md).
+// says the differential was unavailable. An inner lint that did not complete
+// (head or base; see collectInnerLint) instead stops the run as could-not-check,
+// naming the tree it could not read, and no comparison is made. A three-state
+// instrument that did not look never rounds up to green
+// (docs/three-state-instrument-rule.md).
 //
 // Inert on main itself: when the base resolves to HEAD (nothing to diff against,
 // e.g. a run on main or a branch not ahead of it), the run falls back to a
@@ -127,8 +130,8 @@ func runDiffLintRootsWith(roots []string, cfgFor func(root string) diffLintConfi
 		}
 		res, err := runDiffLintOne(cfgFor(root))
 		if err != nil {
-			// A head lint that would not even execute is a genuine failure, not a
-			// demotable problem: report it and fail the root.
+			// A lint that did not complete is a genuine failure, not a demotable
+			// problem: report it and fail the root.
 			fmt.Fprintln(os.Stderr, "statusgen: --diff-base:", err)
 			exit = 1
 			failedRoots++
@@ -141,7 +144,7 @@ func runDiffLintRootsWith(roots []string, cfgFor func(root string) diffLintConfi
 		}
 	}
 	// The stdout summary must never contradict the process exit code. A root
-	// whose head lint could not execute sets exit=1 without contributing to
+	// whose lint did not complete sets exit=1 without contributing to
 	// `total`, so gating PASS on `total == 0` alone would print `LINT: PASS` on a
 	// run that returns 1 (reviewer finding on #172). Fold
 	// execution failures into the summary so stdout and the exit code agree.
@@ -159,11 +162,11 @@ func runDiffLintRootsWith(roots []string, cfgFor func(root string) diffLintConfi
 // runDiffLintOne performs the differential for a single root.
 func runDiffLintOne(cfg diffLintConfig) (diffLintResult, error) {
 	// Head lint first — its problems and notices are the run's subject. A head
-	// lint that cannot execute at all is a hard error (returned to the caller);
-	// a head lint that merely reports problems is the normal case.
+	// lint that does not complete is a hard error (returned to the caller); a
+	// head lint that merely reports problems is the normal case.
 	headProblems, headNotices, err := cfg.lintRunner(cfg.root, cfg.budget, cfg.changed, cfg.scope)
 	if err != nil {
-		return diffLintResult{}, fmt.Errorf("head lint: %w", err)
+		return diffLintResult{}, fmt.Errorf("could-not-check: head lint of %s: %w — no base-vs-diff comparison was made", cfg.root, err)
 	}
 	res := diffLintResult{notices: headNotices}
 
@@ -202,7 +205,7 @@ func runDiffLintOne(cfg diffLintConfig) (diffLintResult, error) {
 	}
 	baseProblems, baseNotices, err := baseRunner(baseRoot, cfg.budget, cfg.changed, cfg.scope)
 	if err != nil {
-		return fail(fmt.Sprintf("base lint against %s failed to execute (%v) — full-strength lint, none demoted", short(baseSHA), err))
+		return diffLintResult{}, fmt.Errorf("could-not-check: base lint of %s (commit %s): %w — no base-vs-diff comparison was made", baseRoot, short(baseSHA), err)
 	}
 
 	// Compare on the tree-relative form so absolute paths (which differ between
@@ -326,18 +329,34 @@ func emitDiffLintResult(res diffLintResult) int {
 // whether it came from the head root or the temp base worktree.
 func normalizeDiffProblem(line, treeRoot string) string {
 	s := stripProblemPrefix(line)
-	if abs, err := filepath.Abs(treeRoot); err == nil && abs != "" {
-		s = strings.ReplaceAll(s, abs, "")
-	}
-	// A "." (or empty) root must not be replaced as a string: that deletes every
-	// dot in the line. Both trees are normalised alike, so matching is unchanged.
-	if treeRoot != "" && treeRoot != "." {
-		s = strings.ReplaceAll(s, treeRoot, "")
+	for _, root := range rootSpellings(treeRoot) {
+		s = strings.ReplaceAll(s, root, "")
 	}
 	// A stripped absolute root leaves a leading separator ("/repo/docs/..." ->
 	// "/docs/..."); trim it so the key is a clean tree-relative path. Both trees
 	// are normalised the same way, so this only affects legibility, not matching.
 	return strings.TrimPrefix(strings.TrimSpace(s), "/")
+}
+
+// rootSpellings lists the ways one tree root can appear in a lint line: as
+// given, absolute, and with symlinks resolved (git and go-git report that one,
+// so a line can carry it when --root does not). Longest first, because one
+// spelling can contain another ("/private/var/x" holds "/var/x").
+//
+// A "." (or empty, or "/") root is left out: replacing it as a string would
+// delete every dot or separator in the line. Both trees are normalised alike, so
+// matching is unchanged.
+func rootSpellings(treeRoot string) []string {
+	spellings := []string{treeRoot}
+	if abs, err := filepath.Abs(treeRoot); err == nil {
+		spellings = append(spellings, abs)
+		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			spellings = append(spellings, resolved)
+		}
+	}
+	spellings = slices.DeleteFunc(spellings, func(s string) bool { return s == "" || s == "." || s == "/" })
+	slices.SortStableFunc(spellings, func(a, b string) int { return len(b) - len(a) })
+	return slices.Compact(spellings)
 }
 
 func stripProblemPrefix(line string) string {
@@ -430,6 +449,13 @@ func productionRelFromTop(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// git reports the worktree top with symlinks resolved, so resolve the root
+	// the same way: otherwise a symlinked --root yields "../.." segments that
+	// point outside the materialised base tree.
+	absRoot, err = filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return "", err
+	}
 	rel, err := filepath.Rel(strings.TrimSpace(string(top)), absRoot)
 	if err != nil {
 		return "", err
@@ -439,10 +465,9 @@ func productionRelFromTop(root string) (string, error) {
 
 // productionDiffLintRunner self-shells the current binary as `--lint` against
 // one tree and returns its PROBLEM/NOTICE lines. It never passes --diff-base,
-// so the inner run is an ordinary lint (no recursion). The lint exit code is
-// deliberately ignored: a base or head tree legitimately reports problems, and
-// the differential is a set comparison, not an exit-code relay. A genuine
-// inability to execute the binary is surfaced as an error.
+// so the inner run is an ordinary lint (no recursion). A base or head tree
+// legitimately reports problems (exit 1); a run that did not complete is an
+// error (collectInnerLint).
 //
 // base marks the run against the BASE tree. That run gets the inherited
 // environment minus the pull request event (withoutPREvent): the PR being
@@ -484,25 +509,7 @@ func productionDiffLintRunner(treeRoot string, budget []string, changed, scope, 
 	if base {
 		cmd.Env = withoutPREvent(cmd.Environ())
 	}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		// exec.ExitError means the binary ran and exited non-zero (the normal
-		// "problems found" case) — that is NOT a runner error. Any other error
-		// (binary not found, permission) is a genuine execution failure.
-		if _, ok := err.(*exec.ExitError); !ok {
-			return nil, nil, fmt.Errorf("exec %s --lint: %w", exe, err)
-		}
-	}
-	var problems, notices []string
-	for _, l := range strings.Split(string(out), "\n") {
-		switch {
-		case strings.HasPrefix(l, "PROBLEM:"):
-			problems = append(problems, l)
-		case strings.HasPrefix(l, "NOTICE:"):
-			notices = append(notices, l)
-		}
-	}
-	return problems, notices, nil
+	return collectInnerLint(cmd)
 }
 
 // diffLintExeFn names the binary the differential re-runs; tests point it at a

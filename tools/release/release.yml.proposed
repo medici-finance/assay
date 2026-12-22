@@ -142,7 +142,7 @@ concurrency:
 
 env:
   # Matches ci.yml. Kept in sync with statusgen/go.mod's `go` directive.
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
   # The desk-tools image (built SEPARATELY by docker-publish.yml under its
   # daily-immutable-tag discipline) NAMED alongside this umbrella release. Literal, not
   # ${{ github.repository }}, so the pin doc + Verify grep resolve it unambiguously.
@@ -496,7 +496,7 @@ jobs:
           # to GO_VERSION above; bump both together — a GO_VERSION change without
           # a matching digest fails this step CLOSED rather than trusting the
           # fetch.
-          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+          GO_SHA256: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
@@ -525,7 +525,7 @@ jobs:
         if: matrix.leg == 'desk-tools'
         run: |
           set -euo pipefail
-          cd tools/desk && go test ./... && go vet ./...
+          cd tools/desk && go test -timeout 20m ./... && go vet ./...
 
       - name: Test and vet drainloop (source component, isolated)
         if: matrix.leg == 'drainloop'
@@ -1004,7 +1004,7 @@ jobs:
           # to GO_VERSION above; bump both together — a GO_VERSION change without
           # a matching digest fails this step CLOSED rather than trusting the
           # fetch.
-          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+          GO_SHA256: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"

@@ -45,6 +45,9 @@ func readAcceptanceDefinition(root string, source acceptanceSource) (acceptanceD
 		// The manifest uses a string key. Never serialize a later record
 		// as though it were the ID of a historical original.
 		definition = "adoption-v1:" + plan.Prospective
+		if plan.Controls != "" {
+			definition = "adoption-v2:" + plan.Controls
+		}
 	}
 	if (plan.Prospective == "" && !isObjectID(definition)) || len(briefVerifyRows(plan.Verify)) == 0 {
 		return acceptanceDefinition{}, fmt.Errorf("acceptance definition: protected original table coordinates are missing")

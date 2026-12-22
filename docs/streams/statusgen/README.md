@@ -59,7 +59,7 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 23 | [Product target binding and context drift assessment](brief-23-product-target-binding-and-context-drift-assessment.md) | 3 | M | verified | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
 | 24 | [Portfolio allocation and capacity accounting](brief-24-portfolio-allocation-and-capacity-accounting.md) | 2 | M | verified | 2026-10-29 assay-verifier-app[bot] @ 4264d1027198 (forge-identity) | — |
 | 25 | [Read-only portfolio and drift projections](brief-25-read-only-portfolio-and-drift-projections.md) | 4 | M | todo | — | — |
-| 26 | [Extend statusgen phase measurements through the shared performance recorder](brief-26-extend-statusgen-phase-measurements-through-the-shared-performance-recorder.md) | 4 | M | implemented | — | — |
+| 26 | [Extend statusgen phase measurements through the shared performance recorder](brief-26-extend-statusgen-phase-measurements-through-the-shared-performance-recorder.md) | 4 | M | verified | 2026-12-19 assay-verifier-app[bot] @ 1fa6514602d1 (forge-identity) | — |
 | 27 | [Reject newly introduced actionable lint notices on changed briefs](brief-27-reject-newly-introduced-actionable-lint-notices-on-changed-briefs.md) | 1 | M | todo | — | — |
 | 28 | [Separate frozen historical notices from actionable lint findings](brief-28-separate-frozen-historical-notices-from-actionable-lint-findings.md) | 1 | M | todo | — | — |
 | 29 | [Run the existing structural row checks before writing a new brief](brief-29-run-the-existing-structural-row-checks-before-writing-a-new-brief.md) | 3 | L | todo | — | — |
@@ -83,8 +83,13 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 47 | [Hold the start: refuse to begin a gated brief whose design record or ruling is missing](brief-47-hold-the-start-refuse-to-begin-a-gated-brief-whose-design-record-or-ruling-is-missing.md) | 1 | M | todo | — | — |
 | 48 | [Enforce the incident object and its postmortem gate in the register lint](brief-48-enforce-the-incident-object-and-its-postmortem-gate-in-the-register-lint.md) | 1 | M | todo | — | — |
 | 49 | [Read the latest Verify run as data at the verified flip, with a two-direction regression corpus](brief-49-run-scoped-flip-reader.md) | 1 | L | implemented | — | — |
-| 50 | [Declared, path-checked row inputs for admitted verify rows](brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md) | 1 | L | todo | — | — |
+| 50 | [Declared, path-checked row inputs for admitted verify rows](brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md) | 1 | L | implemented | — | — |
 | 51 | [Qualify future evidence for the delivered read-through coordinator](brief-51-prospective-acceptance-for-the-read-through-coordinator.md) | 1 | L | implemented | — | — |
+| 52 | [Read every Evidence hold through the run-scoped Result-cell reader: close-verify, autoflip, verify-gate card, human-gate witness and acceptance route](brief-52-run-scoped-hold-reader.md) | 2 | L | todo | — | — |
+| 53 | [Require independent controls for the read-through coordinator](brief-53-require-independent-controls-for-the-read-through-coordinator.md) | 2 | L | done | 2026-12-19 assay-verifier-app[bot] @ c13fcf2f8172 (on-behalf-of human:ian) (forge-identity) | 2026-12-19 human:reviewer |
+| 54 | [Define check-spec-v1 and the checks lint verb](brief-54-define-check-spec-v1-and-the-checks-lint-verb.md) | 1 | M | todo | — | — |
+| 55 | [Convert legacy Verify rows to check-spec-v1 specs](brief-55-convert-legacy-verify-rows-to-check-spec-v1-specs.md) | 2 | M | todo | — | — |
+| 56 | [Prove what failed at the fail-first base](brief-56-prove-what-failed-at-the-fail-first-base.md) | 1 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
@@ -126,17 +131,31 @@ carries (rule 48). It unblocks the acceptance of desk-containers/17 and the held
 correction, and it is step 1 of that held proposal. It reaches statusgen/37 only as a
 `feathers:` ordering edge (a notice, never a hold), because only /37's I-2 slice re-routes
 the transition audit whose limits /40 defines.
+statusgen/54 (check-spec-v1 and the `checks lint` validator) → statusgen/55 (`checks convert`).
+/54 is the real head. A read of `statusgen/main.go` at 182915c2c5 showed that its verbs dispatch
+on `os.Args[1]` (`newbrief`, `context`, `verifyrun` and others), that no `checks` verb exists,
+and that no tracked file names `assay.dev/check`. There is no schema or validator to build on,
+and /55 counts a spec as convertible only when /54's validator accepts it, so 54 leads 55.
+Both are human-gated; /54 carries the decision on which brief owns the linter.
+statusgen/56 begins with a maintainer decision on what proves a failed assertion.
+Its recommended option would widen R-original-table-closure and give ordinary tables a
+planted-fault route, so that choice also sets an approval bar for every table that uses it. Its first acceptance case is desk-containers/26. It does not depend on the check
+schema in /54 and /55, and it reuses the fault comparison /53 delivered. It shares files with
+/37's I-2 slice. /37 decides which delivery is judged and owns the common evaluator; /56 decides
+what a base observation proves. Neither waits for the other, and the second to land merges the
+first and reruns both sets of tests.
 Every other brief is independent and self-contained.
 
 ## Dependency waves
 - **Wave 1** — statusgen/01, statusgen/02, statusgen/04, statusgen/05, statusgen/06,
   statusgen/07, statusgen/09, statusgen/10, statusgen/11, statusgen/12, statusgen/13,
   statusgen/14, statusgen/15, statusgen/19, statusgen/22, statusgen/36, statusgen/40,
-  statusgen/44 (all independent; parallelizable).
+  statusgen/44, statusgen/54, statusgen/56 (all independent; parallelizable).
 - **Wave 2** — statusgen/03 (depends on statusgen/02), statusgen/08 (depends on statusgen/07),
   statusgen/18 (depends on statusgen/17), statusgen/20 (depends on statusgen/19),
   statusgen/24 (depends on statusgen/22; cross-stream: continuing-operations/01 is also wave 2),
-  statusgen/37 (depends on statusgen/36), statusgen/39 (depends on statusgen/44).
+  statusgen/37 (depends on statusgen/36), statusgen/39 (depends on statusgen/44),
+  statusgen/55 (depends on statusgen/54).
 - **Wave 3** — statusgen/23 (depends on statusgen/20 and statusgen/22; cross-stream:
   continuing-operations/02, depending on continuing-operations/01, is also wave 3),
   statusgen/38 (depends on statusgen/37), statusgen/41 and statusgen/42 (each depends on

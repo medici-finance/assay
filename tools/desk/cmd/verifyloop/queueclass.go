@@ -5,6 +5,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/statusgen/verifyqueue"
 
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
@@ -56,7 +57,11 @@ const (
 	// enforces the no-flip structurally). It is emitted AFTER the DISPATCH set so the desk's
 	// declared worklist is the tool's output, not a hand-computed union of DISPATCH and the
 	// ROUTE-HUMAN bucket. A human-gated brief whose Evidence is already gathered stays in
-	// awaiting-human: re-gathering it every pass is the treadmill item 3 closes.
+	// awaiting-human: re-gathering it every pass is the treadmill item 3 closes. The one
+	// exception is the receipt-only recheck lane (#5112): when the brief's latest outcome record
+	// is a complete explicit-recheck receipt whose verifier names the bound verifier App, the
+	// gathered brief is dispatched here again until a newer record supersedes the receipt,
+	// still Evidence-only and never flip-eligible.
 	dispDispatchForEvidence
 	// dispStuckFlip: the sidecar's latest row for this brief is `outcome: verified` and its
 	// Evidence is FILLED, yet the board row still awaits (the implemented→verified flip — a
@@ -119,6 +124,27 @@ func (d disposition) String() string {
 	}
 }
 
+// recheckEvidenceOnly is the receipt-only recheck lane for a human/risk-flagged brief whose
+// Evidence is already gathered (#5112). It admits the brief to an Evidence-only dispatch when,
+// and only when, scanAwaiting carried a recheck_receipt marker: the latest outcome record is a
+// complete explicit-recheck-with-reason receipt for this repository whose verifier names the
+// bound verifier App. No receipt, an incomplete one, one superseded by a newer record, or one
+// naming any other verifier or repository leaves the marker unset and the brief awaiting-human. The run stays Evidence-only: the flip authority
+// is never granted on this lane.
+func recheckEvidenceOnly(it loopengine.Item) (string, bool) {
+	reason := strings.TrimSpace(payloadValue(it, recheckReceiptKey))
+	if reason == "" || payloadValue(it, "evidence_empty") != "no" {
+		return "", false
+	}
+	if verifyqueue.InRepair(payloadValue(it, "in_repair")) {
+		return "", false
+	}
+	if verifyqueue.OnlineLane(payloadValue(it, "verify_lane")) {
+		return "", false
+	}
+	return reason, true
+}
+
 // evidenceOnlyDispatchable reports whether an awaiting-human item is the DISPATCH-FOR-EVIDENCE
 // shape: its Evidence is KNOWN empty (the scan writes evidence_empty=yes; an item with no such
 // payload is not known and stays awaiting-human, fail-safe) and nothing below the human arm in
@@ -128,10 +154,10 @@ func evidenceOnlyDispatchable(it loopengine.Item) bool {
 	if payloadValue(it, "evidence_empty") != "yes" {
 		return false
 	}
-	if ir := payloadValue(it, "in_repair"); !notInRepairValues[strings.ToLower(ir)] {
+	if verifyqueue.InRepair(payloadValue(it, "in_repair")) {
 		return false
 	}
-	if lane := strings.ToLower(payloadValue(it, "verify_lane")); onlineLaneValues[lane] {
+	if verifyqueue.OnlineLane(payloadValue(it, "verify_lane")) {
 		return false
 	}
 	return true
@@ -163,24 +189,8 @@ func (d disposition) whyItWaits() string {
 	}
 }
 
-// onlineLaneValues is the set of `verify-lane:` values that mean "not this repo's offline tree".
-// A value outside this set (or empty) is not an online lane and does not bucket the brief.
-var onlineLaneValues = map[string]bool{
-	"online":       true,
-	"live":         true,
-	"live-session": true,
-	"cluster":      true,
-	"session":      true,
-}
-
-// notInRepairValues are the falsey `in-repair:` values that DO NOT bucket a brief, so an author
-// can carry the field explicitly set to "no" without stranding the brief out of the queue.
-var notInRepairValues = map[string]bool{
-	"no":    true,
-	"false": true,
-	"none":  true,
-	"":      true,
-}
+// The `verify-lane:` and `in-repair:` value sets live in verifyqueue (OnlineLane, InRepair),
+// shared with statusgen's board so the two exclusion lists cannot drift.
 
 // classifyItem places one queue item in exactly one disposition. It takes the tier the loop's
 // TierPolicy already computed (so the human gate is the engine's own routing, reused, not a
@@ -202,6 +212,10 @@ var notInRepairValues = map[string]bool{
 //     control that catches a fail-open in TierPolicy (a re-cased gate, a future edit that hands a
 //     risk-bearing brief a dispatchable tier). A model may gather Evidence for such a brief but
 //     may never flip it, so the gate/risk answers decide here regardless of the computed tier.
+//     Inside the arm, DISPATCH-FOR-EVIDENCE takes an item whose Evidence is empty, or (#5112)
+//     one whose Evidence is gathered and whose latest record is a complete explicit-recheck
+//     receipt naming the bound verifier App. Every other flagged item is awaiting-human. The wake
+//     state below never decides a flagged item.
 //  3. stuck-flip — the sidecar already records a verified outcome and the Evidence is filled;
 //     only the flip is missing, and a re-run cannot land it.
 //  4. in-repair — a pipeline owns the table; do not race it.
@@ -224,6 +238,9 @@ func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string
 		if evidenceOnlyDispatchable(it) {
 			return dispDispatchForEvidence, humanReason(it)
 		}
+		if reason, ok := recheckEvidenceOnly(it); ok {
+			return dispDispatchForEvidence, humanReason(it) + "; recheck: " + reason
+		}
 		return dispAwaitingHuman, riskReason(it.Risk)
 	}
 	if reason, stuck := stuckFlip(it); stuck {
@@ -241,13 +258,13 @@ func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string
 	case "could-not-check":
 		return dispCouldNotCheck, payloadValue(it, "wake_reason")
 	}
-	if ir := payloadValue(it, "in_repair"); !notInRepairValues[strings.ToLower(ir)] {
+	if ir := payloadValue(it, "in_repair"); verifyqueue.InRepair(ir) {
 		return dispInRepair, ir
 	}
 	if d, reason, held := evidenceHeld(it); held {
 		return d, reason
 	}
-	if lane := strings.ToLower(payloadValue(it, "verify_lane")); onlineLaneValues[lane] {
+	if lane := strings.ToLower(payloadValue(it, "verify_lane")); verifyqueue.OnlineLane(lane) {
 		return dispAwaitingOnlineLane, lane
 	}
 	return dispDispatch, ""

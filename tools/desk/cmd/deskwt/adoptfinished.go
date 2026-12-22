@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -64,7 +65,7 @@ func adoptProof(guard *pathGuard, dir, candidate, br, base, runKey string) (stri
 	if reason, ok := locked[rt]; ok {
 		return "", "it is locked (" + reason + ") — a lock marks a live owner", nil
 	}
-	if top, err := runGit(rt, "rev-parse", "--show-toplevel"); err != nil || resolvePath(top) != rt {
+	if top, err := gitcore.Toplevel(rt); err != nil || resolvePath(top) != rt {
 		return "", "its git link is missing or broken", nil
 	}
 	if !worktreeConfigEnabled(rt) {

@@ -202,10 +202,10 @@ with no edit to the home between the steps:
    the step downloads those modules there against the home's `go.sum` and prints the
    container flags that mount the cache read-only. A failed download is could-not-check;
    never fall back to the image's baked cache.
-2. Container run: `statusgen verifyrun --sandbox=container-netns --brief <path>
-   --admission-receipt <receipt> --container-image-digest sha256:<64 hex> --witness
-   <file>`, with the receipt mounted read-only, the flags the open step printed, and
-   `<file>` a new file outside the home.
+2. Container run, in a container started with `--init`: `statusgen verifyrun
+   --sandbox=container-netns --brief <path> --admission-receipt <receipt>
+   --container-image-digest sha256:<64 hex> --witness <file>`, with the receipt mounted
+   read-only, the flags the open step printed, and `<file>` a new file outside the home.
    It refuses before any row unless the mounted root digests to the receipt's tree, and
    refuses after the rows if they changed it, writing no attestation or `Tree-Digest`.
    Without a receipt it refuses outright.
@@ -323,6 +323,10 @@ approval under its existing rules. The shared plan derives `Command`, `Expect` o
 For a whole plain-shell replacement in an automated `sh` check, inspect both
 raw Git cells and draft the explicit v2 `ID:PlainCommand` token. Every other
 cell must match. Legacy approvals and `ID:Command` keep their existing scope.
+For a previously ambiguous multi-span command, draft v2 `ID:CommandMarker`
+only if adding the visible `cmd:` prefix and one space is the entire change.
+Check the exact prior and amended rows under docs/protected-paths.md.
+Preserve the original expectations, obligations and independent execution.
 For a row whose Env cell alone changes, draft the v2 `ID:Env` token for every
 changed row. Its other cells stay byte-identical, so Env never shares a link with
 another column. A v1 or legacy approval cannot carry it. An `Env` link may add the
@@ -361,8 +365,8 @@ after planning; the approval is read from the binding's tracking repository (an 
 naming another repository refuses before any forge read); the rows run in the deliverable
 home. `--in-container` and `--check` with the record still refuse, as does `--fail-first`
 under cross-repository admission. Protected container execution requires explicit `--root` and
-refuses `--fail-first`: baseline history is outside the bound plan; keep baseline
-qualification on the host. Credit is unchanged: `credit=credited` only, never digest match
+runs `--fail-first` for the complete comparison of an approved transition; flags and limits
+are in `docs/protected-paths.md`. Credit is unchanged: `credit=credited` only, never digest match
 alone. Independent whole-table verification and human closure gates remain required.
 
 On failed pre-work stamping, no verifier prompt is emitted and the claim is released.
@@ -1317,6 +1321,16 @@ This desk **NEVER runs the cluster row itself** (the offline envelope) and **NEV
 could-not-check cluster row** — a could-not-check is not a pass (the three-state instrument), and signing
 off a cluster row is the online lane's alone, never this desk's. This is already what a careful verifier
 does; writing it as a contract keeps the two halves of the lane meeting instead of drifting.
+
+## Briefs that contribute to a milestone
+
+Verify the brief's own rows. A PASS, or every contributing brief reaching `done`, does not accept
+the milestone. Where the installed `statusgen` has the `milestone-report` verb and the stream's coverage is known,
+run it at the verified commit and include the milestone's acceptance state in the hand-off. If it
+says acceptance is outstanding, name the authority in the milestone record and route it through the
+project's existing decision path; this desk writes no acceptance. If the verb is absent or coverage
+is unknown, record the acceptance state as `could-not-check`. Neither result changes the brief's
+verdict.
 
 ## Live / billed / externally-authenticated probe rows — a Phase-0 implementer obligation, not a Verify gate
 

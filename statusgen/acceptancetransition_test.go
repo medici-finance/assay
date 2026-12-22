@@ -25,7 +25,7 @@ func contextFixture(t *testing.T, merge []bool, edit func(string, string) string
 	return contextHistoryFixture(t, merge, edit, nil)
 }
 
-func contextHistoryFixture(t *testing.T, merge []bool, edit func(string, string) string, historyEdit func(string) string) transitionFixture {
+func contextHistoryFixture(t *testing.T, merge []bool, edit func(string, string) string, historyEdit func(string) string, seed ...func(string)) transitionFixture {
 	t.Helper()
 	change := func(stage, body string) string {
 		if edit != nil {
@@ -56,6 +56,9 @@ func contextHistoryFixture(t *testing.T, merge []bool, edit func(string, string)
 	if e = os.WriteFile(filepath.Join(root, "check.sh"), []byte("#!/bin/sh\n# Synthetic local check; the option tightens execution policy.\nexit 1\n"), 0644); e != nil {
 		t.Fatal(e)
 	}
+	for _, plant := range seed {
+		plant(root)
+	}
 	vfGit(t, root, vfMailHuman, "remote", "add", "origin", "https://github.com/"+rlRepo+".git")
 	vfCommit(t, root, vfMailHuman)
 	base := vfRev(t, root, "HEAD")
@@ -63,10 +66,24 @@ func contextHistoryFixture(t *testing.T, merge []bool, edit func(string, string)
 	body = strings.Replace(body, "| 1 | `true` | exit 0 |", "| 1 | `false` | exit 9 |", 1)
 	body = strings.Replace(body, "\n\n## Evidence", "\n| 3 | `printf supplemental` | exit 0 |\n\n## Evidence", 1)
 	body = change("delivery", body)
+	// merge[2] delivers by a two-parent merge whose first parent is a later
+	// mainline commit, so the marker base is not the delivery's first parent.
+	mergeDelivery := len(merge) > 2 && merge[2]
+	if mergeDelivery {
+		vfGit(t, root, vfMailHuman, "checkout", "-q", "-b", "delivery")
+	}
 	if e = os.WriteFile(path, []byte(body), 0644); e != nil {
 		t.Fatal(e)
 	}
 	vfCommit(t, root, vfMailWorker)
+	if mergeDelivery {
+		vfGit(t, root, vfMailHuman, "checkout", "-q", "main")
+		if e = os.WriteFile(filepath.Join(root, "mainline.txt"), []byte("later mainline change\n"), 0644); e != nil {
+			t.Fatal(e)
+		}
+		vfCommit(t, root, vfMailHuman)
+		vfGit(t, root, vfMailHuman, "merge", "--no-ff", "-q", "-m", "delivery", "delivery")
+	}
 	delivery := vfRev(t, root, "HEAD")
 	history := "Historical result: row 2 failed; retained for diagnosis.\n"
 	body = strings.Replace(body, "## Evidence\n", "## Evidence\n"+history, 1)
@@ -1031,6 +1048,17 @@ func TestTransitionRelativeBrief(t *testing.T) {
 			prepare:  symlinkDotdotEscape,
 			wantCode: verifyrunExitCouldNot,
 			want:     "protected table: acceptance transition: cannot resolve brief path",
+		},
+		{
+			// regression: #9534
+			// The same relative spelling under --check, with no --root: an
+			// --acceptance-record run joins --root to the brief first, so only
+			// this row hands the transition check a relative path.
+			name:     "symlink-dotdot-escape-check",
+			brief:    "docs/streams/vf/esc/../brief-01-flip.md",
+			prepare:  symlinkDotdotEscape,
+			wantCode: verifyrunExitCouldNot,
+			want:     "acceptance transition: cannot resolve brief path",
 		},
 		{
 			// The same escape spelled absolutely: the raw form is the

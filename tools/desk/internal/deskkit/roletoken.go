@@ -176,7 +176,8 @@ func RequireLoopRole(verb, role string) (loop, loopRole string, err error) {
 }
 
 // CrossRoleReason is the override a verb whose posting identity is FIXED by design passes to
-// desktoken: deskreply always posts as worker, deskevidence always as verifier. It returns ""
+// desktoken: deskreply posts as worker (except on the verifier's own PR from the verifier's
+// own loop, which needs no override: #9515), deskevidence always as verifier. It returns ""
 // when RequireLoopRole would admit the mint anyway, so the override is recorded only when it
 // is actually used.
 func CrossRoleReason(verb, role string) string {

@@ -12,6 +12,9 @@ The census pattern (kept in sync with `witnessCensusPattern` in `statusgen/witne
 
 | File | Disposition | Note |
 |---|---|---|
+| `statusgen/containerbaseline.go` | judges through the library | The container lane's form of the protected comparison. Requires the first-parent comparison in each risk-bearing row's Base cell via witnessCells and failFirstOf, against the delivery pair from the host re-plan. The bracket reader binds the Runner and rechecks the source before close. |
+| `statusgen/protectedbaseline.go` | judges through the library | Requires five ordered comparisons via witnessCells and failFirstOf. The bracket reader binds the Runner and rechecks the source before close. |
+| `statusgen/acceptancecontrols.go` | judges through the library | Rechecks both admitted spans with the shared Runner parser and verifier credit reader. Reconstructs the ordered comparison results with `controlpairs.go`. The protected planner supplies the same decision to closure, witness audit, adjudication, flip, reconciliation, lint, coverage and board readers. |
 | `statusgen/acceptanceadoption.go` | judges through the library | Uses the shared Runner cell parser to bind a prospective coordinator run to its admitted source and verifier. Other witness schemas remain held. |
 | `statusgen/acceptancetransition.go` | migrates in statusgen/37 | reads the tree token of a Runner cell as a commit and refuses a cell whose token is not an object id, so a v2 cell fails closed until statusgen/37 migrates it |
 | `statusgen/attribution.go` | reads informational fields only | identity token and Result cell for attribution and the verifier floor; takes the whole token, never splits on the marker |

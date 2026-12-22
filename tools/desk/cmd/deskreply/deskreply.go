@@ -218,21 +218,25 @@ func cmdReply(args []string) (err error) {
 			repo, facts.repo))
 	}
 
-	// Mint/rewrite the worker App installation token, scoped to THIS repo (facts.repo,
-	// already verified above to equal the caller-given repo), so every subsequent gh
-	// invocation (view PR state and post comment) authenticates as the worker App
+	// Mint/rewrite the role App installation token, scoped to THIS repo (facts.repo,
+	// already verified above to equal the caller-given repo), so every subsequent forge
+	// call (view PR state and post comment) authenticates as the App
 	// installation that actually has access to it (#562: omitting --repo let desktoken
 	// fall back to its example-org default, minting a token for the wrong installation
 	// whenever deskreply ran against a medici-finance/* repo).
-	if merr := mintWorkerToken(facts.repo); merr != nil {
-		return deskkit.Unverifiable("cannot mint worker token for deskreply", merr)
+	role, roleErr := startingRole()
+	if roleErr != nil {
+		return roleErr
+	}
+	if merr := mintReplyToken(facts.repo, role); merr != nil {
+		return deskkit.Unverifiable("cannot mint "+role+" token for deskreply", merr)
 	}
 
 	// WHICH FORGE serves this repo is the resolver's answer, taken once and used for every
 	// read and the write below. It is resolved AFTER the mint (the resolver is handed the
 	// token this tool already holds) and BEFORE the first forge call, so no read and no
 	// write can happen on an ambient credential.
-	fg, fr, ferr := forgeForFn(repo)
+	fg, fr, ferr := forgeForFn(repo, role)
 	if ferr != nil {
 		return ferr
 	}
@@ -282,11 +286,26 @@ func cmdReply(args []string) (err error) {
 	}
 	ac.head = view.HeadSHA
 
+	// The PR's author settles which App speaks. A verifier window on a PR the verifier App
+	// did not open drops to the worker here, before any write.
+	postAs, roleErr := replyRole(role, view.Author.Login, pr)
+	if roleErr != nil {
+		return roleErr
+	}
+	if postAs != role {
+		if merr := mintReplyToken(facts.repo, postAs); merr != nil {
+			return deskkit.Unverifiable("cannot mint "+postAs+" token for deskreply", merr)
+		}
+		if fg, fr, ferr = forgeForFn(repo, postAs); ferr != nil {
+			return ferr
+		}
+	}
+
 	// --workpad replaces everything below this point with the find-or-create upsert
 	// decision (workpad.go): it has its own write-budget check and its own post/edit call,
 	// and it never falls through to the plain-reply idempotency/post logic.
 	if *workpad {
-		return cmdWorkpadUpsert(ac, fg, fr, dir, repo, pr, kind, body, *dryRun)
+		return cmdWorkpadUpsert(ac, fg, fr, postAs, dir, repo, pr, kind, body, *dryRun)
 	}
 
 	// idempotency, key (repo, pr, headSHA, bodyDigest): this exact reply body already
