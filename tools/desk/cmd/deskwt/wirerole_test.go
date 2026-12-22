@@ -112,16 +112,7 @@ func TestWireRoleRefusesOperatorIdentityOverride(t *testing.T) {
 	}
 }
 
-// writeGlobalConfig points git's global scope at a fixture file holding body.
-func writeGlobalConfig(t *testing.T, body string) {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GIT_CONFIG_GLOBAL", p)
-}
-
+// regression: F-verify-root-wire
 // TestWireRoleHoldsUnderOperatorHome is the cross-HOME case: wire-role runs under one HOME
 // (the cell home) while the window's git runs under another whose global config carries
 // author.* and committer.*. The identity must hold under the second HOME too.

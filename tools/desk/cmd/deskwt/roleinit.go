@@ -807,11 +807,16 @@ func setCommitIdentity(target, botName, botEmail string) error {
 	if _, err := runGit(target, "config", "extensions.worktreeConfig", "true"); err != nil {
 		return deskkit.Unverifiable("cannot enable worktree-scoped config at "+target, err)
 	}
-	if _, err := runGit(target, "config", "--worktree", "user.name", botName); err != nil {
-		return deskkit.Unverifiable("cannot set worktree user.name at "+target, err)
-	}
-	if _, err := runGit(target, "config", "--worktree", "user.email", botEmail); err != nil {
-		return deskkit.Unverifiable("cannot set worktree user.email at "+target, err)
+	return setWorktreeIdent(target, "user", botName, botEmail)
+}
+
+// setWorktreeIdent writes <section>.name and <section>.email at worktree scope. It is the one
+// writer of a role identity's keys, whichever of user, author or committer they belong to.
+func setWorktreeIdent(target, section, botName, botEmail string) error {
+	for _, kv := range [][2]string{{section + ".name", botName}, {section + ".email", botEmail}} {
+		if _, err := runGit(target, "config", "--worktree", kv[0], kv[1]); err != nil {
+			return deskkit.Unverifiable("cannot set worktree "+kv[0]+" at "+target, err)
+		}
 	}
 	return nil
 }
@@ -821,15 +826,10 @@ func setCommitIdentity(target, botName, botEmail string) error {
 // worktree scope outranks global config, so an operator's global author.* or committer.*
 // cannot author commits in this worktree whichever HOME git runs under.
 func setIdentityOverrides(target, botName, botEmail string) error {
-	for _, kv := range [][2]string{
-		{"author.name", botName}, {"author.email", botEmail},
-		{"committer.name", botName}, {"committer.email", botEmail},
-	} {
-		if _, err := runGit(target, "config", "--worktree", kv[0], kv[1]); err != nil {
-			return deskkit.Unverifiable("cannot set worktree "+kv[0]+" at "+target, err)
-		}
+	if err := setWorktreeIdent(target, "author", botName, botEmail); err != nil {
+		return err
 	}
-	return nil
+	return setWorktreeIdent(target, "committer", botName, botEmail)
 }
 
 // clearCommitIdentity SHADOWS the shared checkout's user.name/user.email with an EMPTY
