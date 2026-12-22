@@ -18,6 +18,7 @@ gate-why: >-
   every adopter's desks print. A human confirms the order rejects every non-release tag and that
   the shared hotfix-reader verdicts do not change.
 issues: [9460]
+decision-issue: 9611
 schema: brief-v2
 version: 2
 authored: 2026-12-21 by a scoping session for issue 9460
@@ -28,8 +29,8 @@ sources:
   - "tools/desk/cmd/upgrade-assay/main.go cmpSemver — the only semver order in the desk tools today, private to that command"
   - freshness-checked 2026-12-21 @ c21c198038 (origin/main)
 consumers:
-  - "tools/desk/internal/deskkit/releasetagorder.go: follow-up desk-tools/70 (this brief; new CompareReleaseTags)"
-  - "tools/desk/cmd/deskboot/binarypin.go: follow-up desk-tools/70 (this brief; binaryPinWarnLag splits ahead from behind)"
+  - "tools/desk/internal/deskkit/releasetagorder.go: fixed-here (new CompareReleaseTags)"
+  - "tools/desk/cmd/deskboot/binarypin.go: fixed-here (binaryPinWarnLag splits ahead from behind)"
   - "tools/desk/cmd/upgrade-assay/main.go: out-of-scope (desk-tools/71 moves its private cmpSemver onto CompareReleaseTags and changes the ahead remedy to --to-installed)"
 ---
 
