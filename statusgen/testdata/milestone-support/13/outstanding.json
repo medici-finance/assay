@@ -1,0 +1,318 @@
+{
+  "contract": "milestone-report/v1",
+  "selected": "assay:assay:build:m-03@1",
+  "repo": "example-org/tracker",
+  "generatedAt": "2026-07-24T12:00:00Z",
+  "provenance": {
+    "availability": "available",
+    "sources": [
+      {
+        "repo": "example-org/tracker",
+        "path": "docs/streams/build/README.md",
+        "revision": "9bce374b3400be84993c25d9d964d9c416e85727"
+      }
+    ],
+    "observed_at": "2026-07-24T12:00:00Z"
+  },
+  "coverage": "known",
+  "milestone": {
+    "ref": "assay:assay:build:m-03@1",
+    "title": "Build changes are less brittle",
+    "owner": "fixture maintainers",
+    "scope": [
+      "assay:assay:build:b-11",
+      "assay:assay:build:b-12",
+      "assay:assay:build:b-13"
+    ],
+    "work": {
+      "state": "known",
+      "remaining": 0
+    },
+    "acceptance": {
+      "state": "outstanding"
+    },
+    "availability": "blocked",
+    "prerequisites": [
+      "assay:assay:stream-y:m-01@1",
+      "assay:assay:stream-z:m-02@1"
+    ],
+    "holds": [
+      {
+        "ref": "assay:assay:build:m-03@1",
+        "kind": "acceptance",
+        "state": "unsatisfied",
+        "reason": "acceptance outstanding: no receipt accepts the current subject"
+      }
+    ],
+    "evidence": [
+      {
+        "kind": "path",
+        "repo": "example-org/tracker",
+        "path": "docs/evidence/c01.md"
+      }
+    ]
+  },
+  "timezone": "UTC",
+  "points": [
+    {
+      "kind": "period",
+      "label": "2026-07-03 UTC",
+      "at": "2026-07-03T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "assay:assay:build:m-03@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "period",
+      "label": "2026-07-10 UTC",
+      "at": "2026-07-10T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 2,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 1,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@83b0e0866df5a6f67fe89c638a227b281ec549f2"
+      ]
+    },
+    {
+      "kind": "period",
+      "label": "2026-07-17 UTC",
+      "at": "2026-07-17T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 2,
+        "remaining": 2,
+        "notStarted": 0,
+        "beingImplemented": 0,
+        "awaitingVerification": 0,
+        "awaitingFinalApproval": 1,
+        "blocked": 1,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "blocked": [
+        "assay:assay:build:b-12"
+      ],
+      "sources": [
+        "assay:assay:build:m-03@1@83b0e0866df5a6f67fe89c638a227b281ec549f2"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-18 UTC",
+      "at": "2026-07-18T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 2,
+        "remaining": 1,
+        "notStarted": 0,
+        "beingImplemented": 0,
+        "awaitingVerification": 0,
+        "awaitingFinalApproval": 0,
+        "blocked": 1,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "blocked": [
+        "assay:assay:build:b-12"
+      ],
+      "sources": [
+        "assay:assay:build:m-03@1@83b0e0866df5a6f67fe89c638a227b281ec549f2"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-19 UTC",
+      "at": "2026-07-19T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 2,
+        "remaining": 1,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 0,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@83b0e0866df5a6f67fe89c638a227b281ec549f2"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-20 UTC",
+      "at": "2026-07-20T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 3,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 1,
+        "awaitingVerification": 0,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@f42d645f0dc69a47ac486652ed4bb229be6f208c"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-21 UTC",
+      "at": "2026-07-21T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 3,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 1,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@f42d645f0dc69a47ac486652ed4bb229be6f208c"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-22 UTC",
+      "at": "2026-07-22T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "assay:assay:build:m-03@1: membership unknown at c87d7d94f07bce0e74b51c2150b5fb59914b03cd"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-23 UTC",
+      "at": "2026-07-23T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 3,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 1,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@9bce374b3400be84993c25d9d964d9c416e85727"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-24 UTC",
+      "at": "2026-07-24T12:00:00Z",
+      "counts": {
+        "totalWork": 3,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 1,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@9bce374b3400be84993c25d9d964d9c416e85727"
+      ]
+    }
+  ],
+  "scopeChanges": [
+    {
+      "at": "2026-07-05T10:00:00Z",
+      "revision": "83b0e0866df5a6f67fe89c638a227b281ec549f2",
+      "coverage": "observed",
+      "added": [
+        "assay:assay:build:b-11",
+        "assay:assay:build:b-12@2"
+      ]
+    },
+    {
+      "at": "2026-07-20T10:00:00Z",
+      "revision": "f42d645f0dc69a47ac486652ed4bb229be6f208c",
+      "coverage": "observed",
+      "added": [
+        "assay:assay:build:b-13"
+      ]
+    },
+    {
+      "at": "2026-07-22T08:00:00Z",
+      "revision": "c87d7d94f07bce0e74b51c2150b5fb59914b03cd",
+      "coverage": "unknown"
+    },
+    {
+      "at": "2026-07-23T08:00:00Z",
+      "revision": "9bce374b3400be84993c25d9d964d9c416e85727",
+      "coverage": "observed"
+    }
+  ],
+  "completed": [
+    {
+      "ref": "assay:assay:build:b-11",
+      "title": "Independent",
+      "status": "done",
+      "effort": "S",
+      "gate": "model"
+    },
+    {
+      "ref": "assay:assay:build:b-12",
+      "title": "Gated",
+      "status": "done",
+      "effort": "L",
+      "gate": "human"
+    },
+    {
+      "ref": "assay:assay:build:b-13",
+      "title": "Joined later",
+      "status": "done",
+      "effort": "M",
+      "gate": "model"
+    }
+  ],
+  "requirements": [
+    {
+      "ref": "assay:assay:stream-y:m-01@1",
+      "state": "satisfied",
+      "direct": true
+    },
+    {
+      "ref": "assay:assay:stream-z:m-02@1",
+      "state": "satisfied",
+      "direct": true,
+      "parked": true
+    }
+  ],
+  "criticalPath": {
+    "nodes": [
+      "assay:assay:build:m-03@1"
+    ],
+    "weight": 0,
+    "provisional": false
+  }
+}

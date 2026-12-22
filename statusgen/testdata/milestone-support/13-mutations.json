@@ -1,0 +1,123 @@
+{
+  "schema": "milestone-report-mutations-v1",
+  "runner": "python3 statusgen/testdata/milestone-support/13-mutate.py",
+  "cases": [
+    {
+      "name": "missing-reading-accepted",
+      "target": "statusgen/streamview/milestonereport.go",
+      "old": "if len(p.Unknown) == 0 {\n\t\t\t\tbad(\"points[%d] has no counts and no reason\", i) // missing-reading",
+      "new": "if false {\n\t\t\t\tbad(\"points[%d] has no counts and no reason\", i) // missing-reading",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneReportReaders"
+    },
+    {
+      "name": "dropped-prerequisite-accepted",
+      "target": "statusgen/streamview/milestonereport.go",
+      "old": "if _, ok := states[p]; !ok {",
+      "new": "if _, ok := states[p]; false && !ok {",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneReportReaders"
+    },
+    {
+      "name": "source-gap-silent",
+      "target": "statusgen/milestonereport.go",
+      "old": "rp.Unknown = append([]string{gap}, p.Unknown...) // source-gap",
+      "new": "rp.Unknown = p.Unknown // source-gap",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneReportReaders"
+    },
+    {
+      "name": "depends-edge-lost",
+      "target": "statusgen/milestonereport.go",
+      "old": "w.edge(d, key, streamview.EdgeDepends) // depends-edge",
+      "new": "_ = d // depends-edge",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneReportReaders"
+    },
+    {
+      "name": "finished-reads-as-accepted",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "return \"Acceptance outstanding. No briefs remain, but the outcome has not been accepted.\" // outstanding-at-zero",
+      "new": "return \"Accepted.\" // outstanding-at-zero",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "unknown-shown-as-zero",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "return \"unknown\" // unknown-cell",
+      "new": "return \"0\" // unknown-cell",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "chart-bridges-gap",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "flush() // chart-gap",
+      "new": "_ = flush // chart-gap",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "satisfied-in-open-graph",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "if q.State != streamview.RequirementSatisfied { // satisfied-hidden",
+      "new": "if true { // satisfied-hidden",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "provisional-label-dropped",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "return \" (PROVISIONAL)\" // provisional-label",
+      "new": "return \"\" // provisional-label",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "disagreement-hidden",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "now != last.Counts.Remaining {",
+      "new": "false && now != 0 {",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "hidden-locator-shown",
+      "target": "tools/desk/cmd/deskboard/milestonereport.go",
+      "old": "\tout.withhold()\n",
+      "new": "",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "inconsistent-stages-accepted",
+      "target": "statusgen/streamview/milestonereport.go",
+      "old": "sum != c.Remaining ||",
+      "new": "false && sum != 0 ||",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    },
+    {
+      "name": "pending-work-dropped",
+      "target": "statusgen/streamview/milestonereport.go",
+      "old": "if !unfinished[w] {",
+      "new": "if false && !unfinished[w] {",
+      "module": "tools/desk",
+      "package": "./cmd/deskboard",
+      "test": "TestMilestoneReportContract"
+    }
+  ]
+}

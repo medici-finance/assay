@@ -91,7 +91,7 @@ func boardCode(n int) error {
 }
 
 type boardOptions struct {
-	table, delta, quiet, json                 bool
+	table, delta, quiet, json, html           bool
 	out, tier, reviewObservation, feedbackOut string
 	minAge, floor                             int
 	merge, unreviewed                         time.Duration
@@ -178,6 +178,12 @@ func executeRecorded(args []string, stdout, stderr io.Writer, pre func(io.Writer
 						}
 					}
 				}
+				if sub == "milestones" {
+					o.html, _ = command.Flags().GetBool("html")
+					if o.html && (o.table || o.json) {
+						return deskkit.Refused("deskboard milestones: --html, --table and --json are contradictory; pass one")
+					}
+				}
 				if o.reviewObservation != "" && sub != "throughput" {
 					return deskkit.Refused("deskboard: --review-observation is supported only by throughput")
 				}
@@ -249,7 +255,8 @@ func executeRecorded(args []string, stdout, stderr io.Writer, pre func(io.Writer
 				cmd.Flags().String("feedback-out", "", "write the same collection's advisory monitor fingerprints to a separate private file")
 			}
 			if name == "milestones" {
-				cmd.Use += " <stream-view.json>..."
+				cmd.Use += " <stream-view.json>... | <milestone-report.json>"
+				cmd.Flags().Bool("html", false, "one milestone report as a self-contained page; pair with --out")
 				cmd.Args = cobra.MinimumNArgs(1)
 			}
 			if name == "change" || name == "reviews" || name == "diff" || name == "files" {
@@ -397,6 +404,10 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 	// paths still carry the STALE/audit banners — in-band on JSON, on stderr
 	// for tables — so neither mode can read as a clean board it did not verify.
 	wantTable := table
+	if o.html && rep.html == nil {
+		fmt.Fprintln(stderr, "deskboard milestones: --html needs one milestone-report/v1 document, not a stream view")
+		return deskkit.ExitRefused
+	}
 	if sub == "stalled" {
 		if table && jsonOut {
 			// Contradictory output flags. Picking one silently gives the operator a shape
@@ -422,7 +433,14 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 	if outPath != "" {
 		out = &rendered
 	}
-	if wantTable {
+	if o.html {
+		printBanners(stderr, hdr)
+		if err := rep.html(out); err != nil {
+			logRun(sub, deskkit.ResultUnverifiable, "html: "+err.Error())
+			fmt.Fprintln(stderr, "deskboard: page write failed:", err)
+			return deskkit.ExitUnverifiable
+		}
+	} else if wantTable {
 		printBanners(stderr, hdr)
 		if err := rep.table(out); err != nil {
 			logRun(sub, deskkit.ResultUnverifiable, "table: "+err.Error())

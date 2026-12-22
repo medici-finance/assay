@@ -112,7 +112,10 @@ proposals; disclose the limitation. Do not rewrite existing identities or Eviden
 owned by the milestone, not a second brief field. Separate actual brief start needs from
 prerequisites for final outcome acceptance. If the source lacks a consequential outcome/scope
 decision, reconcile it with `author-spec` before committing affected work; continue independent
-authoring. Unsupported declarations remain proposals, not live YAML.
+authoring. Unsupported declarations remain proposals, not live YAML. After the support check
+passes, run `statusgen milestone-report --root <dir> --milestone <ref>@<version>` on the result and
+confirm that the graph shows the start and acceptance needs you intended. Unknown coverage in that
+report means the mapping is unconfirmed.
 
 For a source using simulated dependencies, apply the shared procedure's **Outcomes
 delivered with simulated dependencies** section. Preserve its real/substitute matrix

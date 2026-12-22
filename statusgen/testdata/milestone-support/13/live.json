@@ -1,0 +1,457 @@
+{
+  "contract": "milestone-report/v1",
+  "selected": "assay:assay:build:m-03@1",
+  "repo": "example-org/tracker",
+  "generatedAt": "2026-07-24T12:00:00Z",
+  "provenance": {
+    "availability": "partial",
+    "sources": [
+      {
+        "repo": "example-org/tracker",
+        "path": "docs/streams/build/README.md",
+        "revision": "4c463ff8bfed39120abf1dc510915ffa54124e1e"
+      }
+    ],
+    "observed_at": "2026-07-24T12:00:00Z",
+    "reason": "milestone coverage is incomplete"
+  },
+  "coverage": "unknown",
+  "unknowns": [
+    "assay:assay:build:m-03@1: exact current subject acceptance observation unavailable or ambiguous",
+    "assay:assay:stream-y:m-01@1: exact current subject acceptance observation unavailable or ambiguous",
+    "assay:assay:stream-y:m-01@1: prerequisite subject/profile does not match consuming milestone",
+    "assay:assay:stream-z:m-02@1: exact current subject acceptance observation unavailable or ambiguous",
+    "assay:assay:stream-z:m-02@1: prerequisite subject/profile does not match consuming milestone"
+  ],
+  "milestone": {
+    "ref": "assay:assay:build:m-03@1",
+    "title": "Build changes are less brittle",
+    "owner": "fixture maintainers",
+    "scope": [
+      "assay:assay:build:b-11",
+      "assay:assay:build:b-12",
+      "assay:assay:build:b-13"
+    ],
+    "work": {
+      "state": "unknown",
+      "remaining": 0,
+      "reason": "readiness coverage for this milestone is incomplete"
+    },
+    "acceptance": {
+      "state": "could-not-check",
+      "reason": "readiness coverage for this milestone is incomplete"
+    },
+    "availability": "unknown",
+    "prerequisites": [
+      "assay:assay:stream-y:m-01@1",
+      "assay:assay:stream-z:m-02@1"
+    ],
+    "holds": [
+      {
+        "ref": "assay:assay:build:b-12",
+        "kind": "work",
+        "state": "unsatisfied",
+        "reason": "contributor assay:assay:build:b-12 is todo"
+      },
+      {
+        "ref": "assay:assay:build:b-13",
+        "kind": "work",
+        "state": "unsatisfied",
+        "reason": "contributor assay:assay:build:b-13 is implemented"
+      },
+      {
+        "ref": "assay:assay:stream-y:b-01",
+        "kind": "work",
+        "state": "unsatisfied",
+        "reason": "contributor assay:assay:stream-y:b-01 is todo"
+      },
+      {
+        "ref": "assay:assay:stream-y:m-01@1",
+        "kind": "prerequisite",
+        "state": "could-not-check",
+        "reason": "prerequisite subject/profile does not match consuming milestone"
+      },
+      {
+        "ref": "assay:assay:stream-z:m-02@1",
+        "kind": "prerequisite",
+        "state": "could-not-check",
+        "reason": "prerequisite subject/profile does not match consuming milestone"
+      },
+      {
+        "ref": "assay:assay:build:m-03@1",
+        "kind": "acceptance",
+        "state": "could-not-check",
+        "reason": "exact current subject acceptance observation unavailable or ambiguous"
+      }
+    ],
+    "evidence": [
+      {
+        "kind": "path",
+        "repo": "example-org/tracker",
+        "path": "docs/evidence/c01.md"
+      }
+    ]
+  },
+  "timezone": "UTC",
+  "points": [
+    {
+      "kind": "period",
+      "label": "2026-07-03 UTC",
+      "at": "2026-07-03T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "assay:assay:build:m-03@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "period",
+      "label": "2026-07-10 UTC",
+      "at": "2026-07-10T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 2,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 1,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@c58e8ac950596be4efd410af6aa63a7069e1ff2f"
+      ]
+    },
+    {
+      "kind": "period",
+      "label": "2026-07-17 UTC",
+      "at": "2026-07-17T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 2,
+        "remaining": 2,
+        "notStarted": 0,
+        "beingImplemented": 0,
+        "awaitingVerification": 0,
+        "awaitingFinalApproval": 1,
+        "blocked": 1,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "blocked": [
+        "assay:assay:build:b-12"
+      ],
+      "sources": [
+        "assay:assay:build:m-03@1@c58e8ac950596be4efd410af6aa63a7069e1ff2f"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-18 UTC",
+      "at": "2026-07-18T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 2,
+        "remaining": 1,
+        "notStarted": 0,
+        "beingImplemented": 0,
+        "awaitingVerification": 0,
+        "awaitingFinalApproval": 0,
+        "blocked": 1,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "blocked": [
+        "assay:assay:build:b-12"
+      ],
+      "sources": [
+        "assay:assay:build:m-03@1@c58e8ac950596be4efd410af6aa63a7069e1ff2f"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-19 UTC",
+      "at": "2026-07-19T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 2,
+        "remaining": 1,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 0,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@c58e8ac950596be4efd410af6aa63a7069e1ff2f"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-20 UTC",
+      "at": "2026-07-20T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 3,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 1,
+        "awaitingVerification": 0,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@ed6207a2b53fbedbc1b81e9be642f826dbd097e9"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-21 UTC",
+      "at": "2026-07-21T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 3,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 1,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@ed6207a2b53fbedbc1b81e9be642f826dbd097e9"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-22 UTC",
+      "at": "2026-07-22T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "assay:assay:build:m-03@1: membership unknown at 8369943ea2581bb8bdca89d8e1ca094db4e44586"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-23 UTC",
+      "at": "2026-07-23T23:59:59.999999999Z",
+      "counts": {
+        "totalWork": 3,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 1,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@4c463ff8bfed39120abf1dc510915ffa54124e1e"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-24 UTC",
+      "at": "2026-07-24T12:00:00Z",
+      "counts": {
+        "totalWork": 3,
+        "remaining": 2,
+        "notStarted": 1,
+        "beingImplemented": 0,
+        "awaitingVerification": 1,
+        "awaitingFinalApproval": 0,
+        "blocked": 0,
+        "withdrawn": 0
+      },
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "sources": [
+        "assay:assay:build:m-03@1@4c463ff8bfed39120abf1dc510915ffa54124e1e"
+      ]
+    }
+  ],
+  "scopeChanges": [
+    {
+      "at": "2026-07-05T10:00:00Z",
+      "revision": "c58e8ac950596be4efd410af6aa63a7069e1ff2f",
+      "coverage": "observed",
+      "added": [
+        "assay:assay:build:b-11",
+        "assay:assay:build:b-12@2"
+      ]
+    },
+    {
+      "at": "2026-07-20T10:00:00Z",
+      "revision": "ed6207a2b53fbedbc1b81e9be642f826dbd097e9",
+      "coverage": "observed",
+      "added": [
+        "assay:assay:build:b-13"
+      ]
+    },
+    {
+      "at": "2026-07-22T08:00:00Z",
+      "revision": "8369943ea2581bb8bdca89d8e1ca094db4e44586",
+      "coverage": "unknown"
+    },
+    {
+      "at": "2026-07-23T08:00:00Z",
+      "revision": "4c463ff8bfed39120abf1dc510915ffa54124e1e",
+      "coverage": "observed"
+    }
+  ],
+  "unfinished": [
+    {
+      "ref": "assay:assay:build:b-12",
+      "title": "Gated",
+      "status": "todo",
+      "effort": "L",
+      "gate": "human",
+      "evidence": {
+        "kind": "path",
+        "repo": "example-org/tracker",
+        "path": "docs/streams/build/brief-12-gated.md"
+      }
+    },
+    {
+      "ref": "assay:assay:build:b-13",
+      "title": "Joined later",
+      "status": "implemented",
+      "effort": "M",
+      "gate": "model",
+      "evidence": {
+        "kind": "path",
+        "repo": "example-org/tracker",
+        "path": "docs/streams/build/brief-13-joined-later.md"
+      }
+    },
+    {
+      "ref": "assay:assay:build:b-14",
+      "title": "Enabling work",
+      "status": "in-progress",
+      "effort": "M",
+      "gate": "model",
+      "evidence": {
+        "kind": "path",
+        "repo": "example-org/tracker",
+        "path": "docs/streams/build/brief-14-enabling-work.md"
+      }
+    },
+    {
+      "ref": "assay:assay:stream-y:b-01",
+      "title": "Y work",
+      "status": "todo",
+      "effort": "S",
+      "gate": "model",
+      "evidence": {
+        "kind": "path",
+        "repo": "example-org/tracker",
+        "path": "docs/streams/stream-y/brief-01-y-work.md"
+      }
+    }
+  ],
+  "completed": [
+    {
+      "ref": "assay:assay:build:b-11",
+      "title": "Independent",
+      "status": "done",
+      "effort": "S",
+      "gate": "model",
+      "evidence": {
+        "kind": "path",
+        "repo": "example-org/tracker",
+        "path": "docs/streams/build/brief-11-independent.md"
+      }
+    },
+    {
+      "ref": "assay:assay:stream-z:b-01",
+      "title": "Z work",
+      "status": "done",
+      "effort": "S",
+      "gate": "model",
+      "parked": true,
+      "evidence": {
+        "kind": "path",
+        "repo": "example-org/tracker",
+        "path": "docs/streams/stream-z/brief-01-z-work.md"
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "ref": "assay:assay:stream-y:m-01@1",
+      "state": "unsatisfied",
+      "reason": "1 contributing briefs remain",
+      "direct": true
+    },
+    {
+      "ref": "assay:assay:stream-z:m-02@1",
+      "state": "could-not-check",
+      "reason": "prerequisite subject/profile does not match consuming milestone",
+      "direct": true,
+      "parked": true
+    }
+  ],
+  "edges": [
+    {
+      "from": "assay:assay:build:b-12",
+      "to": "assay:assay:build:m-03@1",
+      "kind": "contributes"
+    },
+    {
+      "from": "assay:assay:build:b-13",
+      "to": "assay:assay:build:m-03@1",
+      "kind": "contributes"
+    },
+    {
+      "from": "assay:assay:build:b-14",
+      "to": "assay:assay:build:b-12",
+      "kind": "depends"
+    },
+    {
+      "from": "assay:assay:stream-y:b-01",
+      "to": "assay:assay:stream-y:m-01@1",
+      "kind": "contributes"
+    },
+    {
+      "from": "assay:assay:stream-y:m-01@1",
+      "to": "assay:assay:build:b-12",
+      "kind": "start-requirement"
+    },
+    {
+      "from": "assay:assay:stream-y:m-01@1",
+      "to": "assay:assay:build:m-03@1",
+      "kind": "requires"
+    },
+    {
+      "from": "assay:assay:stream-z:m-02@1",
+      "to": "assay:assay:build:m-03@1",
+      "kind": "requires"
+    }
+  ],
+  "criticalPath": {
+    "nodes": [
+      "assay:assay:build:b-14",
+      "assay:assay:build:b-12",
+      "assay:assay:build:m-03@1"
+    ],
+    "weight": 6,
+    "provisional": true,
+    "reasons": [
+      "milestone coverage is unknown",
+      "assay:assay:stream-z:m-02@1 could not be checked"
+    ]
+  }
+}

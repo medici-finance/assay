@@ -21,6 +21,9 @@ package main
 //     [withheld] — an inaccessible locator is never echoed;
 //   - legacy aliases collapse onto the canonical milestone: an alias never
 //     adds a row and never changes approval state.
+//
+// A single milestone-report/v1 document takes the report renderer instead
+// (milestonereport.go).
 
 import (
 	"fmt"
@@ -99,6 +102,12 @@ func cmdMilestones(hdr Header, files []string) (*Report, error) {
 		data, err := readStreamView(f)
 		if err != nil {
 			return nil, deskkit.Unverifiable("milestones: cannot read "+inert(f, 80)+": "+err.Error(), err)
+		}
+		if streamview.ContractOf(data) == streamview.MilestoneReportVersion {
+			if len(files) != 1 {
+				return nil, deskkit.Refused("refused: milestones: a milestone report is rendered alone; pass exactly one document")
+			}
+			return cmdMilestoneReport(hdr, f, data)
 		}
 		v, err := streamview.Decode(data)
 		if err != nil {
