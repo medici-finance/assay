@@ -67,8 +67,8 @@ type ReportCounts struct {
 	Withdrawn             int `json:"withdrawn"`
 }
 
-// ReportPoint is one end-of-day or period-end observation of the expanded plan in force
-// at that instant. Counts is null when the point is unknown; it is never zero.
+// ReportPoint is one end-of-day or period-end observation of the expanded
+// plan in force at that instant. Counts is null when the point is unknown; it is never zero.
 type ReportPoint struct {
 	Kind             string        `json:"kind"`
 	Label            string        `json:"label"`
@@ -81,7 +81,7 @@ type ReportPoint struct {
 	Sources          []string      `json:"sources,omitempty"`
 }
 
-// ReportScopeChange is one change of the milestone's contributor set. Coverage
+// ReportScopeChange is one change of the briefs in the expanded plan. Coverage
 // unknown means the record was unreadable at Revision, not that scope emptied.
 type ReportScopeChange struct {
 	At       time.Time `json:"at"`
