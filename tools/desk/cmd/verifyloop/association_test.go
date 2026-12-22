@@ -15,8 +15,9 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/regression"
 )
 
-// Fixture environment isolation also addresses the helper tracked in
-// https://github.com/medici-finance/assay/issues/3750.
+// associationGit runs fixture Git with every inherited GIT_* variable removed, so a
+// caller's GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE cannot redirect fixture writes.
+// TestAssociationFixtureIsolation pins it.
 func associationGit(t testing.TB, root string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
@@ -71,6 +72,34 @@ func associationFixture(t *testing.T) (loopengine.Item, string, string) {
 		t.Fatal(err)
 	}
 	return got, source, tracking
+}
+
+// A hook may export GIT_DIR and related variables while running this suite.
+// Association fixture setup (init, config, remote, staging, commit, ref update,
+// detach) must write only its own temporary repository. This covers the fixture
+// helper only; production association code is exercised by the suites that call it.
+// regression: #3750
+func TestAssociationFixtureIsolation(t *testing.T) {
+	victim := regression.HostileGitDir(t)
+	before := regression.SnapshotTree(t, victim)
+	// Checked at cleanup too, so a setup step that fails after writing to the
+	// caller repository still reports what it changed.
+	t.Cleanup(func() {
+		if changes := before.Changes(regression.SnapshotTree(t, victim)); changes != "" {
+			t.Errorf("association fixture modified caller repository:\n%s", changes)
+		}
+	})
+	fixture := associationRepo(t, "example-org/tracker", map[string]string{"nested/fixture.txt": "fixture\n"})
+	head := associationGit(t, fixture, "rev-parse", "HEAD")
+	if got := associationGit(t, fixture, "config", "--get", "remote.origin.url"); got != "https://github.com/example-org/tracker.git" {
+		t.Fatalf("fixture origin = %q", got)
+	}
+	if got := associationGit(t, fixture, "rev-parse", "refs/remotes/origin/main"); got != head {
+		t.Fatalf("fixture origin/main = %q, want %q", got, head)
+	}
+	if got := associationGit(t, fixture, "show", "HEAD:nested/fixture.txt"); got != "fixture" {
+		t.Fatalf("fixture commit content = %q", got)
+	}
 }
 
 // regression: #2485
@@ -292,8 +321,44 @@ func TestCrossRepoAssociationRefusals(t *testing.T) {
 		impostor := associationRepo(t, "example-org/tracker", map[string]string{"source.txt": "source\n"})
 		t.Setenv(deskkit.RootsEnv, "example-org/agents="+impostor+",example-org/tracker="+tracking)
 		it := loopengine.Item{ID: "sample/01", BriefPath: brief, Payload: map[string]string{"repo": "example-org/tracker", "root": tracking}}
-		if _, err := associateVerifierItem(it, tracking); err == nil || !strings.Contains(err.Error(), "deliverable root has the wrong origin") {
+		if _, err := associateVerifierItem(it, tracking); err == nil || !strings.Contains(err.Error(), "has the wrong origin") {
 			t.Fatalf("deliverable root of another repository not refused by its origin: %v", err)
 		}
 	})
+}
+
+// The 2026-11-18 instance of #6274: a brief homed in a repository that has no docs/streams.
+// Such a checkout cannot be a DESK_ROOTS entry (the board refuses a stream-less root), so the
+// association could not resolve the deliverable home at all and the item stayed
+// could-not-check. The shared resolver answers it from DESK_CHECKOUTS, without asking for
+// streams, and an unconfigured deliverable stays could-not-check.
+// regression: #6274
+func TestCrossRepoAssociationStreamlessDeliverable(t *testing.T) {
+	const brief = "docs/streams/sample/brief-01.md"
+	associationRoster(t)
+	source := associationRepo(t, "example-org/agents", map[string]string{"source.txt": "source\n"}) // no docs/streams
+	tracking := associationRepo(t, "example-org/tracker", map[string]string{
+		brief:                           "---\nhomed-in: example-org/agents\n---\n# Plan\n",
+		"docs/streams/graph-repos.yaml": "schema: graph-repos-v1\nrepos:\n  source:\n    repo: example-org/agents\n",
+	})
+	t.Setenv(deskkit.RootsEnv, "example-org/tracker="+tracking)
+	it := loopengine.Item{ID: "sample/01", BriefPath: brief, Payload: map[string]string{"repo": "example-org/tracker", "root": tracking}}
+
+	t.Setenv(deskkit.CheckoutsEnv, "")
+	if _, err := associateVerifierItem(it, tracking); deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable {
+		t.Fatalf("an unconfigured deliverable checkout must stay could-not-check, got %v", err)
+	}
+
+	t.Setenv(deskkit.CheckoutsEnv, "example-org/agents="+source)
+	got, err := associateVerifierItem(it, tracking)
+	if err != nil {
+		t.Fatalf("a stream-less deliverable named by %s must associate: %v", deskkit.CheckoutsEnv, err)
+	}
+	if got.Payload["source_repo"] != "example-org/agents" || got.Payload["source_root"] != source ||
+		got.TargetSHA != associationGit(t, source, "rev-parse", "HEAD") {
+		t.Fatalf("wrong association: %+v", got)
+	}
+	if err := checkQueuedAssociation(got); err != nil {
+		t.Fatalf("the queued association must re-derive identically: %v", err)
+	}
 }

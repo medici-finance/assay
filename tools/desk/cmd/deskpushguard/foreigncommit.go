@@ -46,7 +46,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // shaRe bounds localSHA before it ever reaches a constructed git argv: a real pre-push
@@ -422,12 +422,8 @@ func checkForeignCommits(dir, remoteName, ownBranch, localSHA string) (baseFindi
 			}
 		}
 
-		// `branch -r --contains <sha>` -> RefsContaining, restricted to refs/remotes/. This
-		// does not surface the symbolic origin/HEAD alias (gitcore's Refs omits symbolic
-		// refs — see gitcore.go's RefsContaining doc), which is harmless here exactly as it
-		// is for registerid.go's equivalent scan: the alias always mirrors a concrete branch
-		// ref (e.g. origin/main) that IS returned, and that concrete ref is excluded below
-		// by name anyway.
+		// RefsContaining already omits symbolic aliases such as origin/HEAD.
+		// A concrete branch name can end in HEAD, including a nested topic/HEAD.
 		refNames, berr := repo.RefsContaining(sha, "refs/remotes/")
 		if berr != nil {
 			out.cannotCheck("could not list remote branches containing %s (%v) — foreign-commit "+
@@ -436,7 +432,7 @@ func checkForeignCommits(dir, remoteName, ownBranch, localSHA string) (baseFindi
 		}
 		for _, ref := range refNames {
 			b := strings.TrimPrefix(ref, "refs/remotes/")
-			if b == "" || b == ownRemote || b == remoteName+"/main" || strings.HasSuffix(b, "HEAD") {
+			if b == "" || b == ownRemote || b == remoteName+"/main" {
 				continue
 			}
 			// "b is already merged into origin/main" is exactly "b's tip is in origin/main's

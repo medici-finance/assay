@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/gitmaintenance"
 )
 
@@ -209,14 +209,14 @@ func resolveRepoRoot(repo, override string) (string, error) {
 		return "", deskkit.Refused(fmt.Sprintf(
 			"refused: %s's origin resolves to %d fetch URLs (%s) — a multi-valued remote.origin.url "+
 				"list names no single project, so deskmerge will not compute a merge in it. Set exactly one",
-			abs, len(urls), deskkit.StripControl(strings.Join(urls, ", "))))
+			abs, len(urls), deskkit.RedactRemoteUserinfo(deskkit.StripControl(strings.Join(urls, ", ")))))
 	}
 	url := urls[0]
 	if !originNames(url, repo) {
 		return "", deskkit.Refused(fmt.Sprintf(
 			"refused: %s's origin is %s, which does not name %s — deskmerge will not compute a merge "+
 				"in one project's checkout and push it to another's",
-			abs, deskkit.StripControl(url), deskkit.StripControl(repo)))
+			abs, deskkit.RedactRemoteUserinfo(deskkit.StripControl(url)), deskkit.StripControl(repo)))
 	}
 	return abs, nil
 }
@@ -255,6 +255,9 @@ func originNames(url, repo string) bool {
 	return strings.HasSuffix(u, "/"+strings.ToLower(repo)) ||
 		strings.HasSuffix(u, ":"+strings.ToLower(repo))
 }
+
+// completeTempRef lets tests supply a cleanup refusal independently of the installed Git.
+var completeTempRef = (*gitmaintenance.TempRef).Complete
 
 // cleanupWarn receives best-effort temporary-ref cleanup warnings (a test seam).
 var cleanupWarn io.Writer = os.Stderr
@@ -302,7 +305,7 @@ func fetchFromOrigin(root, repo string, refSpecs []string) error {
 	}
 	url := urls[0]
 	if !originNames(url, repo) {
-		return fmt.Errorf("origin %s does not name %s", deskkit.StripControl(url), deskkit.StripControl(repo))
+		return fmt.Errorf("origin %s does not name %s", deskkit.RedactRemoteUserinfo(deskkit.StripControl(url)), deskkit.StripControl(repo))
 	}
 	opts := gitcore.FetchOpts{RefSpecs: refSpecs, Force: true}
 	lower := strings.ToLower(url)
@@ -317,7 +320,7 @@ func fetchFromOrigin(root, repo string, refSpecs []string) error {
 		opts.URL = url
 	default:
 		return fmt.Errorf("origin %s is not an https URL or a local repository — no in-process transport carries it",
-			deskkit.StripControl(url))
+			deskkit.RedactRemoteUserinfo(deskkit.StripControl(url)))
 	}
 	return fetchFn(root, opts)
 }
@@ -346,7 +349,7 @@ func fetchState(root, repo string, p prInfo) (baseSHA, headSHA string, err error
 		// Cleanup is best-effort and never changes the verdict: both SHAs were
 		// observed before completion and everything downstream uses only them.
 		// Recovery can consume the retained receipt only after durable completion.
-		if _, cleanupErr := tmp.Complete(context.Background()); cleanupErr != nil {
+		if _, cleanupErr := completeTempRef(tmp, context.Background()); cleanupErr != nil {
 			fmt.Fprintf(cleanupWarn, "deskmerge: warning: temporary fetch ref %s was not removed (%s); its receipt is retained; recovery requires confirmed producer completion before a later `deskwt maintain objects --apply` pass\n",
 				deskkit.StripControl(tmp.Name), deskkit.StripControl(cleanupErr.Error()))
 		}

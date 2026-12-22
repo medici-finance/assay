@@ -54,6 +54,10 @@
         },
         "Title": {
           "type": "string"
+        },
+        "Mergeable": {
+          "type": "string",
+          "description": "Optional independent forge conflict verdict. Older v1 snapshots omit this field; absence supplies no evidence for ready evaluation of a BLOCKED draft."
         }
       },
       "required": [
@@ -124,6 +128,10 @@
         },
         "ciRequired": {
           "type": "boolean"
+        },
+        "declarationHold": {
+          "type": "string",
+          "description": "Optional ready-gate desk-decided refusal reason. Present and non-empty when a declaration hold stands, so the row cannot classify FLIP or MERGE-NOW. Omitted when no hold stands; older v1 snapshots omit it."
         },
         "nonCommitResolution": {
           "type": "boolean"

@@ -77,7 +77,7 @@ that where a row says Advisory, the record is a claim and not an observation.
 
 | Clause | What it asks | Assay artifact (this repo) | Enf. | What the adopter must still supply |
 |---|---|---|---|---|
-| 5.1.1 Leadership and commitment | Top management accountable for the QMS; ensure policy and objectives; integrate requirements into business processes; ensure resources | The human merge gate — nothing in the loop merges itself ([`docs/how-assay-works.md`](how-assay-works.md), the desk loop's **HUMAN MERGE** step; [`docs/adopting-assay.md`](adopting-assay.md) §"Human-gate quick reference (never autonomous)") | A | All of it. Evidence that decisions are *attributed* is available; evidence of commitment to a management system is not, because Assay ships no management system to commit to |
+| 5.1.1 Leadership and commitment | Top management accountable for the QMS; ensure policy and objectives; integrate requirements into business processes; ensure resources | The human merge gate — no desk or agent merges a product-code change on its own ([`docs/how-assay-works.md`](how-assay-works.md), the desk loop's **HUMAN MERGE** step; the narrow automated writes that are not product-code merges, such as the generated-board push, the verifier's Evidence landing and the optional Evidence auto-merge, are listed with their open gaps in [`docs/autonomy-control-matrix.md`](autonomy-control-matrix.md), which notes that the auto-merge's `docs/streams/` scope is checked when it arms a merge, not on a later push; [`docs/adopting-assay.md`](adopting-assay.md) §"Human-gate quick reference (never autonomous)") | A | All of it. Evidence that decisions are *attributed* is available; evidence of commitment to a management system is not, because Assay ships no management system to commit to |
 | 5.1.2 Customer focus | Ensure customer and statutory requirements are determined and met; address risks; enhance satisfaction | Brief `risk: {customer: yes/no}`, which is one of the four answers the review `gate:` is derived from | **E** (risk/gate consistency is lint-enforced) | The customer-requirement register and the satisfaction measurement (see 9.1.2) |
 | 5.2 Quality policy | Establish, maintain and communicate a policy appropriate to purpose, committing to satisfying requirements and to continual improvement | Not an artifact. Doctrine that a policy could draw on exists in prose: [`README.md`](../README.md) ("the aim is not a green dashboard but a set of gates that make a passing state hard to fake"), [`docs/lifecycle.md`](lifecycle.md) §"claim the weaker, true thing", [`docs/mistake-proofing.md`](mistake-proofing.md) §1 ("errors are inevitable; defects are not") | — | The policy. One approved, versioned, communicated page, owned by the adopter's top management. Assay has opinions about engineering honesty; it does not have your quality policy and must not be read as one |
 | 5.3 Roles, responsibilities and authorities | Assign, communicate, and ensure understanding of responsibilities and authorities | Separate identities for author, reviewer and verifier — a review verdict must come from an identity the implementer cannot write on its own behalf ([`docs/how-assay-works.md`](how-assay-works.md) claim 3); the trust gate names whose issues the tooling will act on at all (`statusgen/trustgate.go`); `statusgen --lint`'s attribution family (`attribution.go`, `evidenceactor.go`, `humanstamp.go`) refuses several self-attestation shapes | **E** (attribution, human-stamp validation, evidence-actor) | The organisational assignment: who owns document control, who owns nonconformity handling, by name. Assay assigns authority over *work items*, not over the QMS |
@@ -286,10 +286,14 @@ release" into "a person clicked approve".
   `requirements:`) before the pack has anything to walk — a release cut with no scope
   frontmatter is a real release with an EMPTY declared pack, not an error, and not yet an
   automated part of the release workflow itself.
-- **Integrity is sha256-only.** There is no provenance attestation and no signing anywhere in
-  the pipeline. A pinned sha256 stops a silent re-tag, which is the threat the pin contract
-  claims to address; it does not establish *who built the artifact*. Anyone reading this page
-  as a supply-chain assurance should stop at that sentence.
+- **Provenance is new and only as strong as its verifier.** A pinned sha256 stops a silent
+  re-tag, which is the threat the pin contract claims to address; it does not establish *who
+  built the artifact*. The release workflow now attests every published asset with SLSA build
+  provenance and publishes the Sigstore bundle beside each one (`<asset>.sigstore.json`,
+  #3094), which `deskinstall` verifies before placing anything. Releases cut before that
+  change carry no bundle, so for them integrity is still sha256-only. The attestation names
+  the workflow that built the bytes; it is not a review of the source, and the human approval
+  in the gated release environment is still the authorization.
 - **Release notes are not classified by behavioural impact.** An adopter's revalidation
   trigger is a change to the software, its configuration, its intended use or the underlying
   risk. Undifferentiated notes force either full revalidation every release or an
@@ -385,6 +389,8 @@ it downstream accordingly.
 ---
 
 ## Related pages
+
+- [What Assay is and is not](what-assay-is-and-is-not.md) — the short handover summary of these claim boundaries.
 
 - [`docs/evidence-bundle.md`](evidence-bundle.md) — the export format and the SOC2 CC8.1
   mapping this page is modelled on, including its "what the bundle does not claim" list.

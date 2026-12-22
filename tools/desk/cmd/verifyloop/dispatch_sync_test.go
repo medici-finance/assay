@@ -50,7 +50,7 @@ import (
 // goes red; wording drift strictly INSIDE one clause does not.
 //
 // This IS a live CI gate in this tree, and it is on the RELEASE path:
-// .github/workflows/release.yml runs `cd tools/desk && go test ./... && go vet ./...` as one
+// .github/workflows/release.yml runs `cd tools/desk && go test -timeout 20m ./... && go vet ./...` as one
 // leg of its test matrix, so a divergence here blocks a release rather than merely annoying a
 // developer — which is exactly what happened when the requirement list moved and this test
 // fataled on its own re-point instruction. .github/workflows/ci.yml additionally builds and
@@ -394,7 +394,7 @@ func TestDispatchPrompt_NoSharedCheckoutMarker(t *testing.T) {
 // regression: #3461
 func TestLoopCarriesAcceptanceClauses(t *testing.T) {
 	prompt := strings.Join(strings.Fields(renderDispatchPrompt(loopengine.Item{}, loopengine.TierLocal)), " ")
-	for _, anchor := range []string{"Preflight the exact acceptance commands", "Account for the original row inventory"} {
+	for _, anchor := range []string{"Preflight the exact acceptance commands", "Account for the original row inventory", "Route rule 51 lint before opening the bracket", "runs in the container lane"} {
 		matched := false
 		for _, clause := range kitPromptClauses(t) {
 			if strings.Contains(clause, anchor) {

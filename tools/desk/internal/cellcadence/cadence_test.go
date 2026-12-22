@@ -283,6 +283,103 @@ func TestBudgetAndGuard(t *testing.T) {
 	}
 }
 
+// The guard trips only while a pass is running, so only the heartbeat-time
+// call inside the running-pass loop can stop the run. The loop-top call always
+// sees a checkpoint that is not running and returns nil.
+//
+// regression: #3383
+func TestCadenceHeartbeatGuard(t *testing.T) {
+	dir := t.TempDir()
+	l := take(t, dir)
+	cfg := testConfig()
+	cfg.Interval = time.Hour
+	cfg.Budget = time.Hour // the budget must not be what ends the pass
+	cfg.Guard = func() error {
+		if s, err := Read(dir); err == nil && s.Running {
+			return errStop
+		}
+		return nil
+	}
+	// Bound a missing heartbeat guard; the healthy path returns in a few beats.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var launches atomic.Int32
+	passErr := make(chan error, 1)
+	err := l.Run(ctx, cfg, func(pass context.Context) Result {
+		launches.Add(1)
+		<-pass.Done()
+		passErr <- pass.Err()
+		return Result{Err: pass.Err()}
+	})
+	if !errors.Is(err, errStop) {
+		t.Fatalf("heartbeat guard did not stop the run: %v", err)
+	}
+	if got := <-passErr; !errors.Is(got, context.Canceled) {
+		t.Fatalf("pass context was not cancelled by the guard: %v", got)
+	}
+	if launches.Load() != 1 {
+		t.Fatalf("launches=%d", launches.Load())
+	}
+	s, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Running || s.Sequence != 1 || s.Outcome != "could-not-check" || s.Summary != "" {
+		t.Fatalf("guard-stopped pass recorded healthy %#v", s)
+	}
+}
+
+// The guard trips only while between-pass maintenance is running. The loop-top
+// call and the running-pass heartbeat call never see that state, so only the
+// heartbeat-time call inside the maintenance wait loop can stop the run.
+//
+// regression: #3383
+func TestCadenceMaintenanceHeartbeatGuard(t *testing.T) {
+	dir := t.TempDir()
+	l := take(t, dir)
+	cfg := testConfig()
+	cfg.Interval = time.Hour
+	cfg.Budget = time.Hour
+	var inMaintenance atomic.Bool
+	cfg.Guard = func() error {
+		if inMaintenance.Load() {
+			return errStop
+		}
+		return nil
+	}
+	var entries atomic.Int32
+	maintenanceErr := make(chan error, 1)
+	cfg.BetweenPasses = func(ctx context.Context) error {
+		entries.Add(1)
+		inMaintenance.Store(true)
+		defer inMaintenance.Store(false)
+		<-ctx.Done()
+		maintenanceErr <- ctx.Err()
+		return ctx.Err()
+	}
+	// Bound a missing maintenance guard; the healthy path returns in a few beats.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var launches atomic.Int32
+	err := l.Run(ctx, cfg, func(context.Context) Result { launches.Add(1); return good() })
+	if !errors.Is(err, errStop) {
+		t.Fatalf("maintenance heartbeat guard did not stop the run: %v", err)
+	}
+	if got := <-maintenanceErr; !errors.Is(got, context.Canceled) {
+		t.Fatalf("maintenance context was not cancelled by the guard: %v", got)
+	}
+	if launches.Load() != 1 || entries.Load() != 1 {
+		t.Fatalf("launches=%d maintenance entries=%d", launches.Load(), entries.Load())
+	}
+	s, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Running || s.Sequence != 1 || s.Maintenance != "could-not-check" {
+		t.Fatalf("guard-stopped maintenance recorded healthy %#v", s)
+	}
+}
+
 func TestMissingSummaryDegrades(t *testing.T) {
 	for _, result := range []Result{{Outcome: "ok"}, {Outcome: "noop", Summary: good().Summary, ExitCode: 1}, {Outcome: "ok", Summary: good().Summary, Err: errors.New("secret-must-not-persist")}} {
 		dir := t.TempDir()
@@ -347,5 +444,64 @@ func TestCorruptCheckpointRefused(t *testing.T) {
 		if string(got) != raw {
 			t.Fatal("corrupt checkpoint overwritten")
 		}
+	}
+}
+
+// regression: #3054
+func TestCheckpointConcurrentPublication(t *testing.T) {
+	for _, name := range []string{"stable", "published", "published-again", "malformed-publication"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			now := time.Now().UTC()
+			state := State{Schema: Schema, Mode: "interactive", Cell: "fixture", Role: "comms", PID: 123,
+				Sequence: 1, Running: true, LastStart: now, NextDue: now, Heartbeat: now, Outcome: "running"}
+			publish := func() {
+				t.Helper()
+				if err := write(dir, state); err != nil {
+					t.Fatal(err)
+				}
+			}
+			publish()
+			samples := 0
+			// Use the real atomic writer at precise observation boundaries.
+			inspect := func(path string) (os.FileInfo, error) {
+				samples++
+				if samples == 2 && name == "published-again" {
+					// Model a third publication's directory entry. Windows cannot
+					// rename over an open handle, so obtain its real file identity
+					// from an independent publication directory on every platform.
+					next := t.TempDir()
+					state.Sequence++
+					if err := write(next, state); err != nil {
+						t.Fatal(err)
+					}
+					return os.Lstat(filepath.Join(next, "checkpoint.json"))
+				}
+				info, err := os.Lstat(path)
+				if err == nil && samples == 1 && name != "stable" {
+					state.Sequence++
+					if name == "malformed-publication" {
+						state.Schema = "unknown-fixture-schema"
+					}
+					publish()
+				}
+				return info, err
+			}
+			got, err := readCheckpoint(dir, inspect)
+			switch name {
+			case "stable", "published":
+				if err != nil || got.Sequence != state.Sequence {
+					t.Fatalf("read sequence %d, want %d: %v", got.Sequence, state.Sequence, err)
+				}
+			case "published-again":
+				if err == nil || err.Error() != "cadence checkpoint identity changed" || samples != 2 {
+					t.Fatalf("unstable checkpoint must stay held after one reinspection: samples=%d err=%v", samples, err)
+				}
+			case "malformed-publication":
+				if err == nil || err.Error() != "invalid cadence checkpoint fields" {
+					t.Fatalf("published content did not go through validation: %v", err)
+				}
+			}
+		})
 	}
 }

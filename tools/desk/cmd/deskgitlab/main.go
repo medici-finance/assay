@@ -64,7 +64,9 @@ a NOTICE, never a failure.
 
 Exit status: 0 when every step succeeded; 1 when any step failed (a failed
 settings step does not abort the ones after it — every step runs and the
-failures are listed in the summary); 2 for a usage error, before any effect.`
+failures are listed in the summary); 2 for a usage error, before any effect;
+6 (could-not-check) when an answer's body could not be read whole — cut off,
+over the size bound, or empty where a result was expected.`
 
 func main() {
 	selected := perfrec.ResolveContext(perfrec.ContextInput{})
@@ -259,8 +261,8 @@ func validate(o options) error {
 	if o.noAvatars && o.avatarsDir != "" {
 		return &refusal{msg: "error: --avatars-dir and --no-avatars are contradictory"}
 	}
-	if n, err := strconv.Atoi(o.patExpiryDays); err != nil || n < 1 || strings.HasPrefix(o.patExpiryDays, "+") {
-		return &refusal{msg: "error: --pat-expiry-days must be a whole number of days, 1 or more (got '" + o.patExpiryDays + "')", usage: true}
+	if n, err := strconv.Atoi(o.patExpiryDays); err != nil || n < 1 || n > 365 || strings.HasPrefix(o.patExpiryDays, "+") {
+		return &refusal{msg: "error: --pat-expiry-days must be a whole number of days, 1-365 (got '" + o.patExpiryDays + "')", usage: true}
 	}
 	if err := validateGitLabURL(o.gitlabURL); err != nil {
 		return &refusal{msg: err.Error()}

@@ -97,6 +97,11 @@ var envKeys = buildEnvKeys()
 
 func buildEnvKeys() []envKey {
 	keys := []envKey{
+		// Explicit host-budget inputs, reviewed through the existing registry.
+		{key: "MUHAR_LEASE_DIR", class: envMachine, group: envGroupHarness,
+			desc: "Explicit shared host mutation slot directory; requires MUHAR_TOTAL_SLOTS. Unset by default."},
+		{key: "MUHAR_TOTAL_SLOTS", class: envMachine, group: envGroupHarness,
+			desc: "Explicit positive host mutation worker total; requires MUHAR_LEASE_DIR. Unset by default."},
 		// ── settable machine-wide ────────────────────────────────────────────────────────────
 		{key: "CELL_GO_CACHE", class: envMachine, group: envGroupCache, def: "off",
 			desc: "Managed per-cell Go build cache: on or off (macOS and Linux only)."},
@@ -116,6 +121,10 @@ func buildEnvKeys() []envKey {
 			desc: "Age past which managed task scratch is swept, as a duration."},
 		{key: "CELL_SCRATCH_MAX_BYTES", class: envMachine, group: envGroupCache, def: "268435456",
 			desc: "Total size past which managed task scratch is swept oldest first, in bytes (256 MiB)."},
+		{key: "CELL_SCRATCH_ACK_ON_CLOSE", class: envMachine, group: envGroupCache, def: "on",
+			desc: "Acknowledge a desk session's managed scratch when it exits 0, so the next sweep reclaims it instead of waiting out the 24h handoff grace: on or off."},
+		{key: "CELL_SCRATCH_SWEEP_INTERVAL", class: envMachine, group: envGroupCache, def: "6h",
+			desc: "How often a running desk supervisor sweeps managed task scratch, as a duration of at least 1m; 0 turns it off."},
 
 		{key: envAssayTelemetry, class: envMachine, group: envGroupHarness, def: "0",
 			desc: "Local desk-tool performance logging: exactly 1 opts in; any other value is off. No upload."},
@@ -140,6 +149,8 @@ func buildEnvKeys() []envKey {
 			desc: "Time one tick may run, a duration from 61s to 24h. Default: 20m once a cadence is set; without a cadence a launch refuses it."},
 		{key: "CELL_FF_ROOTS", class: envMachine, group: envGroupCadence, def: "0",
 			desc: "1 fast-forwards, at desk boot, every stream root that can move without a decision."},
+		{key: "CELL_VERIFY_SHARED_ROOTS", class: envMachine, group: envGroupCadence, def: "0",
+			desc: "1 gives a house verify-desk window the shared stream roots; otherwise it reads per-session trees kept at each root's origin/main."},
 		{key: "CELLCTL_DESKWT", class: envMachine, group: envGroupCadence, def: deskwtDefault,
 			desc: "1 lets an installed deskwt name each role worktree; any other value uses cellctl's own worktree path."},
 		{key: "CELLCTL_GENERATED_FILES", class: envMachine, group: envGroupCadence, def: "STATUS.md docs/streams/FINDINGS.md",
@@ -170,7 +181,11 @@ func buildEnvKeys() []envKey {
 	for _, harness := range []string{"claude", "codex", "cursor"} {
 		for _, level := range []string{"TOP", "MID", "FAST"} {
 			k := "TIER_MODEL_" + level + "_" + strings.ToUpper(harness)
-			keys = append(keys, envKey{key: k, class: envMachine, group: envGroupModels, def: tierModelDefaults[k], desc: tier})
+			desc := tier
+			if k == "TIER_MODEL_TOP_CURSOR" {
+				desc = tier + " On cursor it is also the strong-tier model id the standing desk boot prompt names for a strong subagent; unset or auto names none."
+			}
+			keys = append(keys, envKey{key: k, class: envMachine, group: envGroupModels, def: tierModelDefaults[k], desc: desc})
 		}
 	}
 	keys = append(keys,
@@ -206,6 +221,12 @@ func buildEnvKeys() []envKey {
 			why: "is the one checkout a cell's role worktrees are created from"},
 		envKey{key: "CELL_REPO_SLUG", class: envCell, desc: "Scrubbed cells: the one repository the cell is scoped to.",
 			why: "is the one repository a scrubbed cell is scoped to"},
+		// CELL_WORKSPACE_STORES_V1, the one key a managed-aware reader will use to find the
+		// managed-store mapping (workspace_repository.go), is proposed and deliberately NOT
+		// registered here: nothing reads it until the activation step. It has no default, and the
+		// mapping's contents are never exported beside CELL_ROOTS.
+		envKey{key: "CELL_LABELS_TOKEN_FILE", class: envCell, desc: "House cells: a FILE holding an operator credential that can read labels; `check` reads the cell's forge label set with it (unset: the labels rows are could-not-check).",
+			why: "is one operator credential file for one cell's repos"},
 		envKey{key: "CELL_ROOTS", class: envCell, desc: "The cell's stream-root map, exported to its role windows.",
 			why: "is one cell's stream-root map, the scope its desks read"},
 		envKey{key: "CELLS_CONFIG", class: envCell, desc: "The cell's cells.yaml slice (default: cells-<cell>.yaml in the cell's directory).",
@@ -222,6 +243,8 @@ func buildEnvKeys() []envKey {
 			why: "is one cell's session name, which `down` stops"},
 		envKey{key: "CELL_GO_CACHE_ROOT", class: envCell, desc: "The cell's managed Go cache root (default: go-cache in the cell's directory).",
 			why: "is a cache root marked for exactly one cell; a second cell is refused it"},
+		envKey{key: "CELL_KUBERNETES_CONFIG", class: envCell, desc: "K8s cells: explicit trusted compatibility profile; absent preserves the local path.",
+			why: "binds one cell to one explicit Kubernetes API, image and role-custody profile"},
 		envKey{key: "CELL_CONTAINER_CONFIG", class: envCell, desc: "Container cells: the configuration file the cell is defined in.",
 			why: "binds one cell to its container definition"},
 		envKey{key: "CELL_CONTAINER_LAUNCHER", class: envCell, desc: "Container cells: the launcher the cell is started with.",
@@ -247,11 +270,21 @@ func buildEnvKeys() []envKey {
 			unread: "written into cell.env by `cellctl new` and documented; the deskd credential now comes from the role credential path, so nothing in cellctl reads it back"},
 		envKey{key: "ORGS", class: envCell, desc: "GitHub cells: the orgs the cell's deskd reads.",
 			why: "is the set of organisations one cell mints tokens for"},
+		envKey{key: "CELL_DB_DSN", class: envCell, desc: "The cell database's libpq connection string, with no password; exported to every role window as ASSAY_CELL_DB_DSN (unset: no database).",
+			why: "is one cell's own database and role"},
+		envKey{key: "CELL_DB_PASSFILE", class: envCell, desc: "The absolute path of the cell database's pgpass file (mode 0600 or 0400); exported as PGPASSFILE when CELL_DB_DSN is set.",
+			why: "is one cell's database credential file"},
+		envKey{key: "CELL_ROLE_SECRETS", class: envCell, desc: "Role-secret bindings, <owner>/<repo>:<role>:<service>=<abs path>,...: an owner-only file mounted read-only into the worker-desk or verify-desk container only, its PATH exported as ASSAY_ROLE_SECRET_<SERVICE>_FILE (unset: none). Read from cell.env only; container surface only.",
+			why: "binds one cell's project secrets to its own roles"},
+		envKey{key: "CELL_ROLE_SECRET_SURFACE", class: envCell, desc: "The read-isolation surface that keeps role secrets from non-holding windows; only container is accepted (host is not built yet). Unset: no role secret binds.",
+			why: "declares one cell's read-isolation surface for its role secrets"},
 
 		// ── not a lever: switches for one run ────────────────────────────────────────────────
 		envKey{key: "CELLS_ROOT", class: envNotLever, from: envFromRun,
 			desc: "Where cells live, or --cells-root (default: assay/cells under the user data directory).",
 			why:  "locates this file and every cell, and is resolved before the file is read"},
+		envKey{key: "DESK_TOOLS_HOTFIX", class: envNotLever, from: envFromHost,
+			why: "locates the hotfix overlay directory for one run; a file-borne value would let shim generation and deskboot disagree about which directory is trusted, and the directory must be root-owned wherever it is"},
 		envKey{key: "DRY_RUN", class: envNotLever, from: envFromRun,
 			desc: "1 prints what one command would do and changes nothing.",
 			why:  "is one run's switch, and would turn every launch on the machine into a dry run"},
@@ -326,6 +359,8 @@ func buildEnvKeys() []envKey {
 			why: "is where Windows installs the desk verbs (DESK_TOOLS_BIN is the lever for that directory)"},
 		envKey{key: "PATH", class: envNotLever, from: envFromHost,
 			why: "is the launching shell's search path (DESK_TOOLS_BIN and CELL_PATH are the levers for the parts cellctl composes)"},
+		envKey{key: "SUDO_USER", class: envNotLever, from: envFromHost,
+			why: "is the login sudo records for `cellctl hotfix`, which builds the commit as that user and never as root"},
 		envKey{key: "TERM", class: envNotLever, from: envFromHost,
 			why: "describes the terminal one command runs in"},
 		envKey{key: "LANG", class: envNotLever, from: envFromHost,

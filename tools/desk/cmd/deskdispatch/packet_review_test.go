@@ -780,9 +780,10 @@ func TestReviewPacketNeutralisesHostileText(t *testing.T) {
 
 // TestReviewDispatchCarriesThePacketLine: a full review dispatch writes the packet beside
 // its prompt file and the assignment names it once.
+// regression: #9174
 func TestReviewDispatchCarriesThePacketLine(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies(filepath.Join(t.TempDir(), "review-home"))
 	t.Setenv("DESK_LOOP", "pr-review-desk")
@@ -825,6 +826,7 @@ func TestReviewDispatchCarriesThePacketLine(t *testing.T) {
 // TestReviewDispatchSurvivesAForgeThatWillNotServeThePacket drives the REAL forge seam at a
 // forge that answers the change read and nothing else the packet asks for, then at one that
 // fails the change read outright. Either way the dispatch exits 0 with its prompt.
+// regression: #9174
 func TestReviewDispatchSurvivesAForgeThatWillNotServeThePacket(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -839,7 +841,7 @@ func TestReviewDispatchSurvivesAForgeThatWillNotServeThePacket(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &stub{}
-			_, root := s.install(t)
+			_, root := s.installGitHub(t)
 			plantScripts(t, root)
 			s.replies = happyReplies(filepath.Join(t.TempDir(), "review-home"))
 			t.Setenv("DESK_LOOP", "pr-review-desk")

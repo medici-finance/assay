@@ -2,7 +2,7 @@
 //
 // Usage:
 //
-//	muhar -spec mutations.json [-j N] [-shard i/n] [-select]
+//	muhar -spec mutations.json [-j N] [-shard i/n] [-select] [-state PATH]
 //
 // -j is how many mutations to have in flight at once. The default, 1, runs the
 // sweep sequentially in place — the historical behaviour. -j 0 sizes the pool to
@@ -46,7 +46,7 @@
 //
 //	{
 //	  "root": "/abs/path/to/checkout",   // optional; relative file paths resolve here
-//	  "test": "go test ./...",           // suite command; NON-ZERO exit == mutation caught
+//	  "test": "go test ./...",           // suite command; ordinary NON-ZERO exit == mutation caught
 //	  "control": {                        // a mutation the suite MUST catch
 //	    "name": "value-conservation invariant",
 //	    "file": "config/Example/Core.json",
@@ -69,9 +69,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -81,6 +82,11 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/medici-finance/assay/tools/desk/internal/cli"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 type spec struct {
@@ -210,61 +216,192 @@ func envWithout(env []string, names ...string) []string {
 // rate limit do not apply. This is the same documented exemption class as
 // writeguard; halting local mutation testing serves no safety purpose.
 func main() {
-	specPath := flag.String("spec", "", "path to the mutation spec JSON")
-	jobs := flag.Int("j", 1, "mutations in flight at once (1 = sequential, in place; 0 = one per CPU, capped at 2 to bound peak memory)")
-	shard := flag.String("shard", "", `run only this invocation's share of the spec: "i/n" (0-based shard i of n; the n shards partition the spec's mutations). Baseline + control still run in full per shard.`)
-	useSelect := flag.Bool("select", false, "run each mutation against only the tests that execute the mutated function (plus the spec's select.always list); opt-in")
-	flag.Parse()
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
-	if *specPath == "" {
-		fmt.Fprintln(os.Stderr, "muhar: -spec is required")
-		os.Exit(1)
+// helpLong is the root help's prose; the usage line and the flags are generated from the
+// command tree (desktools-v2/44).
+const helpLong = `muhar — mutation-testing harness with a proven-landed guarantee.
+
+It proves the suite green on pristine source, proves the spec's positive control is
+caught, then plants each mutation and reports whether the suite caught it.
+
+Exit codes: 0 run healthy (see the per-mutation verdicts on stdout) · 2 HARNESS BROKEN
+(baseline red or control not caught; also a command line muhar cannot parse) · 1 usage,
+spec or IO error.`
+
+// options is the parsed command line the sweep runs with.
+type options struct {
+	spec      string
+	jobs      int
+	shard     string
+	useSelect bool
+	state     string
+}
+
+// sweepFn is the typed handler the command tree calls; the contract tests replace it to
+// observe the values that reach it.
+var sweepFn = sweep
+
+// onResolve, when set, sees every invocation's resolved settings (the contract tests' window on
+// which source won).
+var onResolve func(*cli.Values)
+
+// exitErr is a handler's exit code carried as an error, so cli.Run keeps it.
+type exitErr int
+
+func (e exitErr) Error() string { return "exit " + strconv.Itoa(int(e)) }
+func (e exitErr) ExitCode() int { return int(e) }
+
+// versionLine is what --version and -version print.
+func versionLine() string {
+	sha, built := deskkit.Version()
+	return fmt.Sprintf("muhar sourceSHA=%s builtAt=%s releaseTag=%s", sha, built, deskkit.ReleaseTagOrDev())
+}
+
+// bindings are every setting muhar declares: flags and defaults only. muhar has no
+// configuration file; the separate host budget reads two explicit environment inputs.
+func bindings() []cli.Binding {
+	return []cli.Binding{
+		{Key: "state", Kind: cli.String, Flag: "state", Usage: "caller-owned resumable JSONL state path"},
+		{Key: "spec", Kind: cli.String, Flag: "spec",
+			Usage: "`path` to the mutation spec JSON (required)"},
+		{Key: "j", Kind: cli.Int, Flag: "j", Short: "j", Default: 1,
+			Usage: "mutations in flight at once (1 = sequential, in place; 0 = one per CPU, capped at 2 to bound peak memory)"},
+		{Key: "shard", Kind: cli.String, Flag: "shard",
+			Usage: `run only this invocation's share of the spec: "i/n" (0-based shard i of n; the n shards partition the spec's mutations). Baseline + control still run in full per shard.`},
+		{Key: "select", Kind: cli.Bool, Flag: "select", Default: false,
+			Usage: "run each mutation against only the tests that execute the mutated function (plus the spec's select.always list); opt-in"},
 	}
+}
 
-	raw, err := os.ReadFile(*specPath)
+// run parses args against a fresh command tree and runs the sweep. Callers write the Go-flag
+// spellings (-spec F -j 0 -shard i/n), so GoFlagCompat keeps them; a command line muhar
+// cannot parse exits 2, as the flag package's ExitOnError did.
+func run(args []string, stdout, stderr io.Writer) int {
+	build := func() *cobra.Command {
+		root := cli.NewRoot("muhar", "mutation-testing harness with a proven-landed guarantee")
+		root.Long = helpLong
+		set := cli.Declare(root, bindings()...)
+		// Words after the flags were ignored by the flag package, and still are, except a
+		// `help` word: the adapter always routes that to its help command, so `-spec F help`
+		// is now a parse refusal (exit 2) rather than a sweep.
+		root.Args = cobra.ArbitraryArgs
+		root.RunE = func(*cobra.Command, []string) error {
+			v, err := set.Resolve(cli.Inputs{})
+			if err != nil {
+				fmt.Fprintln(stderr, "muhar:", err)
+				return exitErr(1)
+			}
+			if onResolve != nil {
+				onResolve(v)
+			}
+			o := options{spec: v.String("spec"), jobs: v.Int("j"), shard: v.String("shard"), useSelect: v.Bool("select"), state: v.String("state")}
+			if code := sweepFn(o, stdout, stderr); code != 0 {
+				return exitErr(code)
+			}
+			return nil
+		}
+		return root
+	}
+	return cli.Run(build, args, cli.Options{
+		IO:              cli.IO{Out: stdout, Err: stderr},
+		Version:         versionLine(),
+		VersionTemplate: "{{.Version}}\n",
+		GoFlagCompat:    true,
+	})
+}
+
+// sweep is the run itself: read and check the spec, then baseline, control and mutations.
+func sweep(o options, stdout, stderr io.Writer) (code int) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-sig:
+			// Close admission/start custody before waking lease waiters. No early
+			// return can exit the parent ahead of the child-group kill.
+			liveGroups.killAll()
+			cancel()
+		case <-done:
+		}
+	}()
+	// The registry closes before the context is canceled, so either one marks
+	// the run interrupted before a killed command's failure can return.
+	interrupted := func() bool { return ctx.Err() != nil || liveGroups.stopped() }
+	defer func() {
+		if interrupted() {
+			code = 130
+		}
+	}()
+	budget, err := loadBudget(ctx, os.LookupEnv, stderr)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "muhar: read spec: %v\n", err)
-		os.Exit(1)
-	}
-	var s spec
-	if err := json.Unmarshal(raw, &s); err != nil {
-		fmt.Fprintf(os.Stderr, "muhar: parse spec: %v\n", err)
-		os.Exit(1)
-	}
-	if s.Test == "" {
-		fmt.Fprintln(os.Stderr, "muhar: spec.test (the suite command) is required")
-		os.Exit(1)
-	}
-	if _, err := s.Timeout.policy(); err != nil {
-		fmt.Fprintf(os.Stderr, "muhar: %v\n", err)
-		os.Exit(1)
-	}
-	if s.Control.Name == "" || s.Control.Old == "" {
-		fmt.Fprintln(os.Stderr, "muhar: spec.control is required (a mutation the suite MUST catch) — a harness with no failing control is a green light with no bulb (#34)")
-		os.Exit(1)
+		fmt.Fprintln(stderr, "muhar: budget:", err)
+		return 1
 	}
 
+	if o.spec == "" {
+		fmt.Fprintln(stderr, "muhar: -spec is required")
+		return 1
+	}
+	s, code := loadSpec(o.spec, stderr)
+	if code != 0 {
+		return code
+	}
+	var state *runState
+	if o.state != "" {
+		state, err = openRunState(o.state)
+		if err != nil {
+			fmt.Fprintln(stderr, "muhar: state:", err)
+			return 1
+		}
+		defer state.close()
+		identity, err := stateIdentity(s, o)
+		if err != nil {
+			fmt.Fprintln(stderr, "muhar: state identity:", err)
+			return 1
+		}
+		if err := state.bind(identity); err != nil {
+			fmt.Fprintln(stderr, "muhar: state:", err)
+			return 1
+		}
+	}
+	indices := make([]int, len(s.Mutations))
+	for i := range indices {
+		indices[i] = i
+	}
 	// Sharding narrows the mutation list — and ONLY the mutation list. The
 	// baseline and the positive control are untouched, so every shard still
 	// proves the instrument before reporting a single verdict. Echo the
 	// selection to stderr: a shard's report is a partial sweep by design, and
 	// the echo is what keeps it from being read as a complete one.
-	if *shard != "" {
-		i, n, err := parseShard(*shard)
+	if o.shard != "" {
+		i, n, err := parseShard(o.shard)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "muhar: %v\n", err)
-			os.Exit(1)
+			fmt.Fprintf(stderr, "muhar: %v\n", err)
+			return 1
 		}
 		total := len(s.Mutations)
 		s.Mutations = shardSelect(s.Mutations, i, n)
-		fmt.Fprintf(os.Stderr, "muhar: shard %d/%d — running %d of %d mutations (indices ≡ %d mod %d); the other shards own the rest\n",
+		indices = nil
+		for idx := 0; idx < total; idx++ {
+			if idx%n == i {
+				indices = append(indices, idx)
+			}
+		}
+		fmt.Fprintf(stderr, "muhar: shard %d/%d — running %d of %d mutations (indices ≡ %d mod %d); the other shards own the rest\n",
 			i, n, len(s.Mutations), total, i, n)
 	}
 
-	n := resolveJobs(*jobs, runtime.NumCPU())
+	n := budget.clamp(resolveJobs(o.jobs, runtime.NumCPU()))
 	if n < 1 {
-		fmt.Fprintln(os.Stderr, "muhar: -j must be >= 0")
-		os.Exit(1)
+		fmt.Fprintln(stderr, "muhar: -j must be >= 0")
+		return 1
 	}
 
 	// Quarantine the Go build cache for this run. Every mutant is a unique
@@ -274,35 +411,30 @@ func main() {
 	// compile-time constant, not a knob). One throwaway cache for the WHOLE
 	// run — mutants of one package share most build artifacts, so per-run
 	// keeps the intra-run speedup — removed when the run ends, whatever the
-	// exit path. os.Exit skips defers, so the Broken exit below removes it
-	// explicitly; the defer covers a normal return.
+	// exit path, including interruption: child processes are killed first, then
+	// the sweep unwinds source/workspace and cache cleanup before returning 130.
 	gocache, err := os.MkdirTemp("", "assay-mutant-gocache-*")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "muhar: create per-run GOCACHE: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "muhar: create per-run GOCACHE: %v\n", err)
+		return 1
 	}
 	defer func() { _ = os.RemoveAll(gocache) }()
 	// An interrupt mid-run must not strand the cache either. Every suite and
 	// build runs in its own process group, which a terminal Ctrl-C does not
 	// reach, so kill those groups first: an interrupted run leaves no suite
 	// running behind it.
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sig
-		liveGroups.killAll()
-		_ = os.RemoveAll(gocache)
-		selectTemps.removeAll() // -select's coverage binaries, if a pass is running
-		os.Exit(130)
-	}()
 
 	runEnv := envWithGOCACHE(os.Environ(), gocache)
 	h := &Harness{
-		Root:      s.Root,
-		Control:   s.Control,
-		Mutations: s.Mutations,
-		Jobs:      n,
-		Timeout:   s.Timeout,
+		Root:        s.Root,
+		Budget:      budget,
+		State:       state,
+		Indices:     indices,
+		Interrupted: interrupted,
+		Control:     s.Control,
+		Mutations:   s.Mutations,
+		Jobs:        n,
+		Timeout:     s.Timeout,
 		RunTest: func(root string, timeout time.Duration) CommandResult {
 			return runShell(root, s.Test, runEnv, timeout)
 		},
@@ -310,26 +442,31 @@ func main() {
 			return buildMutation(root, m, s.Build, s.Test, runEnv, timeout)
 		},
 	}
-	if *useSelect {
+	// The direct build mode (direct.go) is internal: only a build that sets
+	// buildMode reaches it, and it keeps the classic path for anything it
+	// cannot model, saying why.
+	if buildMode == "direct" {
+		if d, reason := directEligible(s, s.Root, runEnv, os.Getenv("GOFLAGS"), o.useSelect); d != nil {
+			d.wire(h)
+			_, _ = fmt.Fprintln(stderr, "muhar: build mode direct: one go test -c per mutant, test binaries run directly")
+		} else {
+			_, _ = fmt.Fprintf(stderr, "muhar: build mode direct unavailable (%s); every mutation runs the classic path\n", reason)
+		}
+	}
+	if o.useSelect {
 		cmd, err := parseGoTest(s.Test)
 		if err != nil {
-			_ = os.RemoveAll(gocache) // os.Exit skips the deferred cleanup
-			fmt.Fprintf(os.Stderr, "muhar: %v\n", err)
-			os.Exit(1)
+			fmt.Fprintf(stderr, "muhar: %v\n", err)
+			return 1
 		}
 		env := envWithGOCACHE(os.Environ(), gocache)
-		h.Selector = newCoverSelector(s, cmd, n, env, os.Stderr, func(root string, args []string) bool {
-			c := exec.Command("go", args...)
-			if root != "" {
-				c.Dir = root
-			}
-			c.Env = env
-			c.Stdout = os.Stderr
-			c.Stderr = os.Stderr
-			return c.Run() != nil // non-zero exit during the pristine selection proof
+		h.Selector = newCoverSelector(s, cmd, n, env, stderr, func(root string, args []string) bool {
+			out := runGoArgs(root, args, env, 0)
+			return out.Failed || out.TimedOut || out.Err != nil // pristine proof
 		}, func(root string, args []string, timeout time.Duration) CommandResult {
 			return runGoArgs(root, withTimeout(args, timeout), env, timeout)
 		})
+		h.Selector.(*coverSelector).budget = budget
 	}
 	// Mutant schemata (#2635), for a spec that opts in: eligible mutants share
 	// one build per worker and are picked per run by an environment selector,
@@ -337,10 +474,10 @@ func main() {
 	// RED is taken from it (see schemata.go); every other verdict still comes
 	// from the classic run.
 	if s.Schemata && !schemataUsable(s.Test, os.Getenv("GOFLAGS"), os.TempDir()) {
-		fmt.Fprintln(os.Stderr, "muhar: schemata: the spec asks for it, but needs a go test -count=1 suite, no -overlay of its own and a TMPDIR without spaces; every mutation rebuilds the suite")
+		fmt.Fprintln(stderr, "muhar: schemata: the spec asks for it, but needs a go test -count=1 suite, no -overlay of its own and a TMPDIR without spaces; every mutation rebuilds the suite")
 	}
 	if s.Schemata && schemataUsable(s.Test, os.Getenv("GOFLAGS"), os.TempDir()) {
-		h.Log = os.Stderr
+		h.Log = stderr
 		h.SchemaTest = func(root, overlay, selector string) bool {
 			out := h.SchemaRun(root, overlay, selector, h.MutationTimeout)
 			return out.Failed || out.TimedOut || out.Err != nil
@@ -363,11 +500,11 @@ func main() {
 			for i, d := range dirs {
 				out := filepath.Join(filepath.Dir(overlay), fmt.Sprintf("probe-%d.out", i))
 				cmd := exec.Command("go", "build", "-gcflags=-e", "-o", out, d)
-				if root != "" {
-					cmd.Dir = root
-				}
 				cmd.Env = env
-				b, err := cmd.CombinedOutput()
+				if root != "" {
+					startIn(cmd, root)
+				}
+				b, err := trackedOutput(cmd, true)
 				all.Write(b)
 				if err != nil {
 					clean = false
@@ -376,30 +513,83 @@ func main() {
 			return all.String(), clean
 		}
 	}
-	if n > 1 {
-		// The tree to clone is the one the mutations and the suite command
-		// already resolve against: the spec's root, or the process cwd when the
-		// spec leaves it empty.
-		srcRoot := s.Root
-		if srcRoot == "" {
-			wd, err := os.Getwd()
-			if err != nil {
-				_ = os.RemoveAll(gocache) // os.Exit skips the deferred cleanup
-				fmt.Fprintf(os.Stderr, "muhar: cwd: %v\n", err)
-				os.Exit(1)
-			}
-			srcRoot = wd
+	// The tree to clone is the one the mutations and the suite command
+	// already resolve against: the spec's root, or the process cwd when the
+	// spec leaves it empty.
+	srcRoot := s.Root
+	var cwdErr error
+	if srcRoot == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			cwdErr = err
 		}
+		srcRoot = wd
+	}
+	if cwdErr != nil && n > 1 {
+		_, _ = fmt.Fprintf(stderr, "muhar: cwd: %v\n", cwdErr)
+		return 1
+	}
+	// A tree muhar cannot write is swept in a copy, never in place (#9274):
+	// see readonly.go. A tree whose in-tree files are all writable, symlinks
+	// resolved, skips this branch entirely. With an unreadable cwd there is no
+	// tree to locate, so the probe is skipped and a -j 1 sweep runs in place
+	// exactly as it did before the probe existed.
+	probeRoot := srcRoot
+	if abs, err := filepath.Abs(srcRoot); err == nil {
+		probeRoot = abs
+	}
+	var f string
+	var ferr error
+	if cwdErr == nil {
+		f, ferr = unwritableFile(probeRoot, specFiles(s))
+	}
+	if f != "" {
+		h.Workspace = readOnlyWorkspace(probeRoot, specFiles(s))
+		h.Isolate = true
+		_, _ = fmt.Fprintf(stderr, "muhar: %s cannot be edited in place (%v); mutating an isolated copy of %s\n", f, ferr, srcRoot)
+	} else if n > 1 {
 		// Each copy keeps its go.mod's relative replace targets resolvable
 		// (#2550): see copyModuleTree.
 		h.Workspace = newWorkspace(srcRoot)
-		fmt.Fprintf(os.Stderr, "muhar: %d mutations in flight, one isolated copy of %s per worker\n", n, srcRoot)
+	}
+	if n > 1 {
+		fmt.Fprintf(stderr, "muhar: %d mutations in flight, one isolated copy of %s per worker\n", n, srcRoot)
 	}
 
 	rep := h.Run()
-	fmt.Print(rep.Summary())
-	_ = os.RemoveAll(gocache) // os.Exit skips the deferred cleanup
-	if rep.Broken {
-		os.Exit(2)
+	if interrupted() {
+		return 130
 	}
+	fmt.Fprint(stdout, rep.Summary())
+	if rep.Broken {
+		return 2
+	}
+	return 0
+}
+
+// loadSpec reads and checks the mutation spec; host admission has its own explicit inputs.
+func loadSpec(path string, stderr io.Writer) (spec, int) {
+	var s spec
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "muhar: read spec: %v\n", err)
+		return s, 1
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		fmt.Fprintf(stderr, "muhar: parse spec: %v\n", err)
+		return s, 1
+	}
+	if s.Test == "" {
+		fmt.Fprintln(stderr, "muhar: spec.test (the suite command) is required")
+		return s, 1
+	}
+	if _, err := s.Timeout.policy(); err != nil {
+		fmt.Fprintf(stderr, "muhar: %v\n", err)
+		return s, 1
+	}
+	if s.Control.Name == "" || s.Control.Old == "" {
+		fmt.Fprintln(stderr, "muhar: spec.control is required (a mutation the suite MUST catch) — a harness with no failing control is a green light with no bulb (#34)")
+		return s, 1
+	}
+	return s, 0
 }

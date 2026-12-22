@@ -9,6 +9,11 @@ unblocks:
 - graph-execution/12
 effort: M
 gate: human
+decision-issue: 1992
+delivery:
+  - in: "assay#1993"
+    covers: partial
+    note: "Preparatory validation and subprocess boundary only; approved artifact bundle, executable loader, OS isolation and real smoke remain owed (PR #1993)."
 risk:
   regulatory: no
   customer: no
@@ -46,6 +51,8 @@ single-point-of-failure: the new contract or policy alone cannot establish safe 
 ## Human decision
 
 Decision-trigger: spec. At implementation pickup, prepare concrete policy choices and negative-path evidence, then file a self-contained decision issue. No response permits no activation; schema/test work may proceed within the declared scope.
+
+Blocked (2026-11-14): the preparation scope delivered in #1993 passes all four Verify rows on main, and the ruling on #1992 (option A, 2026-10-25) keeps the provider disabled until a reviewed local read-only artifact bundle and a network-denying sandbox exist (CPU only, no CUDA or MPS fallback). `providers/laya/artifacts.example.json` deliberately holds `OWNER_MUST_SELECT_EXACT_REVISION`. No further implementation is dispatchable until then; this row returns to `todo` only once both exist: a reviewed local read-only artifact bundle, with its exact revision chosen by the owner, and the network-denying sandbox.
 
 ## Read first
 

@@ -1,16 +1,9 @@
 # hooks.example.yaml — the shipped lifecycle-hook defaults, documented.
 #
 # ── THE SOURCE RULE ──────────────────────────────────────────────────────────
-# Hooks are read from ONE place: the desk-tools STATE DIRECTORY (~/.config/assay/hooks.yaml),
-# the same $HOME-anchored directory the kill switch and the audit log live in. They are read
-# from NOWHERE ELSE. There is no --hooks flag; a hooks.yaml placed inside a worktree or a
-# repo root is NEVER read. This is deliberate: the state directory is not operator-relocatable
-# (relocating it would move the kill switch too), and the item's own tree is UNTRUSTED content
-# — an agent or a PR head that could drop a hooks.yaml the tools would execute is exactly the
-# surface this rule closes.
-#
-# To adopt these defaults:  cp tools/desk/hooks.example.yaml ~/.config/assay/hooks.yaml
-# (then edit for your deployment — the commit identity below is deployment-specific).
+# An operator reviews these defaults and installs the deployment-specific
+# configuration at /opt/desk-tools/etc/hooks.yaml. The file and its parent
+# directories must be root-owned and writable only by root. Links are refused.
 #
 # ── LIFECYCLE MOMENTS & FAILURE CLASSES (mirrors OpenAI Symphony §5.3.4) ──────
 #   after_create  — a NEW worktree only (deskwt add). Failure ABORTS creation (rolled back).

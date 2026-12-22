@@ -31,7 +31,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // perfN reads the fixture size for this run.
@@ -180,6 +180,7 @@ func perfEnv(t testing.TB, work string) {
 	t.Helper()
 	fixtureHome := t.TempDir()
 	setenvTB(t, "HOME", fixtureHome)
+	pinFixtureGlobalConfig(func(k, v string) { setenvTB(t, k, v) }, fixtureHome)
 	setenvTB(t, "DESK_TOOLS_DISABLED", "")
 	setenvTB(t, "CLAUDE_SESSION_ID", "test")
 

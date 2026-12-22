@@ -118,6 +118,7 @@ var lintRuleRegistry = []LintRule{
 	{ruleERELiteralPipe, "a `\\|` inside a `grep -E` pattern is a literal pipe, not alternation, so the row matches almost nothing and passes blind — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief", StatusFatal},
 	{ruleGrepZeroCount, "a `grep -c` whose pass bar is satisfied by a zero count measures nothing — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief", StatusFatal},
 	{ruleGrepPipeZeroCount, "a grep feeding a later pipeline stage under a zero-count Expect fails on its own success path under pipefail (grep exits 1 on no match), and passes on exit status alone when a match is present", StatusAdvisory},
+	{ruleExitInProse, "an unquoted non-zero `exit N` in an Expect cell's prose, outside the leading or marked exit clause: verifyrun does not read it as the required exit, so the row is held to the exit the leading or marked clause names, else `exit 0`. A cell with neither that clause nor an output assertion is `could-not-run` only when the first unquoted `exit N` in it is non-zero; when that first mention is `exit 0`, a later non-zero mention holds nothing and the row passes on exit 0 alone (#8389). A clause that begins `exit N (could-not-check)` beside a required exit is a declared could-not-check exit, not prose, and is not listed (`docs/brief-rules.md` rule 37)", StatusAdvisory},
 	{ruleExitSwallowed, "a shell pipeline whose real exit status is sunk by a later stage, so the row cannot fail — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief", StatusFatal},
 	{ruleRE2LiteralPipe, "a `\\|` inside a `go test -run`/`-bench` selector is a literal pipe in RE2, not alternation — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief", StatusFatal},
 	{ruleMetavar, "an unsubstituted `<metavar>` placeholder left in the Command cell, so the row cannot be run as written — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief", StatusFatal},
@@ -127,10 +128,10 @@ var lintRuleRegistry = []LintRule{
 	{ruleMovingRef, "a diff base pinned to a moving ref (a branch name, not a SHA) makes the row's result drift under it — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief", StatusFatal},
 	{rulePortability, "a GNU-only shell construct that fails on the BSD/macOS userland a reviewer may run the row on — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief", StatusFatal},
 	{ruleGoTestRunVacuous, "a `go test -run` selector with no `--- PASS` assertion in the same command, so the row passes whether or not the named test exists, is built, or was ever renamed away (open briefs only; a closed brief's rows are summarised, not individually flagged)", StatusAdvisory},
-	{ruleProseLedCommand, "a prose Command cell whose first code span — the text the lift returns — is a mention (a file, a path, an `owner/repo`, a code identifier, a word ahead of the real command), not a command; verifyrun records the row could-not-run until the command is marked with a `cmd:` code span", StatusAdvisory},
-	{ruleCmdMarkerAmbiguous, "a Command cell carrying more than one `cmd:`-marked code span, so which command the row names is ambiguous", StatusAdvisory},
+	{ruleProseLedCommand, "a Command cell whose lift — the `cmd:`-marked command, else the first code span — is not a command: a prose mention (a file, a path, an `owner/repo`, a code identifier, a word ahead of the real command), a shell comment, or a shell no-op (`:`, a cmd.exe `REM` / `::` remark); verifyrun and the desk executors record the row could-not-run. Fix a mention by marking the real command with a `cmd:` code span; fix a comment or no-op, marked or not, by replacing it with the command that performs the check", StatusAdvisory},
+	{ruleCmdMarkerAmbiguous, "a Command cell with competing `cmd:` markers or no unambiguous visible command", StatusAdvisory},
 	{ruleCmdMarkerOverrides, "a `cmd:` marker that replaces a first code span which reads as a command itself (multi-word), so the row runs something other than the span a reader sees first", StatusAdvisory},
-	{ruleCmdMarkerNotHonoured, "a `cmd:` span verifyrun ignores because the rendered cell may not show it as code (backslash-escaped backticks; raw HTML, a link, an image, a dollar in any spelling or a character reference in the cell's prose; a span fused to the text before it; or a marker not set apart by whitespace), so the row runs its first span", StatusAdvisory},
+	{ruleCmdMarkerNotHonoured, "a `cmd:` span verifyrun ignores because the rendered cell may not show it as code (backslash-escaped backticks; raw HTML, a link, an image, a dollar in any spelling or a character reference in the cell's prose; a span fused to the text before it; or a marker not set apart by whitespace), so the row cannot run", StatusAdvisory},
 	{ruleCmdMarkerVacuous, "a `cmd:`-marked command that cannot fail (`true`, `:`, `exit 0`, a lone `echo`), so the row passes whatever the tree holds", StatusAdvisory},
 	// Verify-row strength heuristics R11–R13 (strength.go, verify-integrity/03):
 	// advisory everywhere — they flag weak rows, not provably unfailable ones.
@@ -141,8 +142,12 @@ var lintRuleRegistry = []LintRule{
 	// Fail-first closure gate (failfirst.go, witnessgate.go, verify-integrity/03):
 	// fatal only for a closure the branch makes (verified/done, and not so at the
 	// merge-base); a missing origin/main degrades it to a NOTICE.
-	{"fail-first-closure", "a risk-bearing Verify row of a closure this branch makes (verified/done, and not so at the merge-base) has no current fail-first witness, is unproven or non-discriminating, was run for an earlier command, or names a base that is not the merge-base or an ancestor of it that already holds the brief at its current path (only the merge-base itself when the brief was created or renamed on the branch) (docs/verify-row-strength.md)", StatusFatal},
+	{"fail-first-closure", "a risk-bearing Verify row of a closure this branch makes (verified/done, and not so at the merge-base) has no current fail-first witness, is unproven or non-discriminating, was run for an earlier command, or names a base that is neither the merge-base nor the first parent of a recorded delivering commit on the default branch's history (with one recorded, the base or the delivering commit must hold the brief at its current path) (docs/verify-row-strength.md)", StatusFatal},
 	{"verify-unplaced-rows", "a closure this branch makes whose `## Verify` section holds text `statusgen verifyrun` cannot place and that looks like Verify rows: a numbered row that lost its table header (a prose paragraph split the table), a table headed `Expect` with no `Command` column, or a row too short to reach `Command`. A `Failure mode | Caught by` map, a mutation map or a legend is not Verify-shaped and is not reported", StatusFatal},
+
+	// Duplicate brief ID (brieffile.go, issue #8622): the merge-time backstop
+	// behind newbrief's authoring-time open-PR number check.
+	{"brief-id-duplicate", "two brief files in the tree carry the same `brief:` ID (one stream directory, one brief number, `07` and `7` alike); a file with no `brief:` frontmatter, such as a sidecar contract, carries no ID. CI lints the pull request merged with main, so a collision with main goes red; a collision between two open pull requests is caught by `statusgen newbrief` when it allots the number", StatusFatal},
 
 	// consumers: routed-consumer lint (consumers.go). One class is fatal.
 	{"consumers-followup-missing-brief", "a `consumers: follow-up <stream>/<NN>` whose target is not a brief in any stream README — the routing claim is false", StatusFatal},
@@ -157,7 +162,7 @@ var lintRuleRegistry = []LintRule{
 	// Stream WIP cap + parked lane (attention-budget/04). Differential: a full lint
 	// only NOTICEs; the PR-diff gate makes each a PROBLEM, so both are fatal.
 	{"stream-cap", "a change that adds an active stream past the per-root active-stream cap (ASSAY_STREAM_CAP) with no offsetting park — no net new streams past the cap", StatusFatal},
-	{"stream-source", "a change that adds an active stream README citing no `spec:`, or a `spec:` whose header is not `**Status:** approved` — a stream is scaffolded only from an approved spec", StatusFatal},
+	{"stream-source", "a newly active stream must cite a readable `spec:` with an `approved` or `routed` lifecycle header", StatusFatal},
 
 	// Eligibility evaluator could-not-check surface (eligibilitycli.go,
 	// graph-execution/01). Advisory: the underlying hold already excludes the
@@ -174,7 +179,18 @@ var lintRuleRegistry = []LintRule{
 	{rulePatternReviewSameRole, "a pattern node whose evidence includes a review claim but shares its role with the node that produced its input — the implementer<->reviewer separation is not machine-checked", StatusFatal},
 	{rulePatternJoinNotCheck, "a pattern's `join` names a node whose kind is not `check` — the pattern has no independent integration check", StatusFatal},
 	{rulePatternRiskInputMissing, "a pattern's `risk-input` omits one of the four risk-class verdicts (low/standard/elevated/human) — an instance of that risk class has no declared mandatory gates", StatusFatal},
+	{rulePatternHumanFloor, "a pattern node that outputs a human-floor artifact (`merge-commit`, `release`, `deployment`) without being a human decision, or any effect targeting one — an automated node could take an act reserved to a person", StatusFatal},
+	{rulePatternHumanRole, "a pattern node with `role: human` that is not a `kind: decision` or that declares effects — human ownership could become an automated act", StatusFatal},
+	{rulePatternSchemaViolation, "a pattern file that breaks workflow-pattern-v1's shape (an unknown key, a missing field, a value outside its enum) — a generated instance would read a pattern the schema does not describe", StatusFatal},
 	{rulePatternEffectTargetUnowned, "a non-effect-kind pattern node declares an effect whose target is not among its own outputs — a node claiming a consequence outside its own declared output boundary", StatusFatal},
+	{rulePatternSignalInput, "a signal pattern whose signal input is malformed or off an entry node, whose input classes differ from the declared signal classes, that has a node unreachable from the signal input, or whose class names a missing exit or an incomplete gate-red record — a class could escape the rules that range over the input", StatusFatal},
+	{rulePatternReplayMandatory, "a signal pattern with no node producing the reserved `replay-fixture` artifact, or a producer that owes it under no mandatory command claim — a fix could land with no reproduction of the failure", StatusFatal},
+	{rulePatternAdmissionOpen, "a signal class admitting a trigger outside schedule/push, push from a ref other than refs/heads/main, or no admission at all while any node in the pattern declares effects — a run of unchecked provenance could reach an automated effect", StatusFatal},
+	{rulePatternRemedySetOpen, "a signal class listing a remedy outside the closed remedy set, a mechanical exit with no remedy or not kind effect, or no `.github/` refused-path while any node declares effects — an automated fix could touch gate configuration", StatusFatal},
+	{rulePatternJudgementDefault, "a signal class whose judgement exit is not a human decision with options and a default among them — the person closing the decision gets no recommended next step", StatusFatal},
+	{rulePatternCulpritRecord, "a culprit record whose fields are not the fixed six, or whose default or withheld class is not judgement, or whose withheld file is not null — a withheld or unresolved culprit could route to the mechanical exit", StatusFatal},
+	{rulePatternDecisionOptions, "`options`, `default` or `containment` on a node that is not a decision, a default outside the node's options, or a duplicate option — a non-decision node would carry a person's choice", StatusFatal},
+	{rulePatternContainmentSet, "a containment list that is not exactly the five containment values, on a node that is not an effect-free human decision, with a pre-selected default, or a signal pattern without exactly one containment node — containment could become an automated act", StatusFatal},
 
 	// Runtime resource record lint (sdlc/24, runtimeresource.go,
 	// docs/runtime-adapters.md). Enforced by the separate `statusgen
@@ -229,7 +245,7 @@ func renderEnforcementBlock(rules []LintRule) (string, error) {
 	b.WriteString("## Enforcement status of these rules (generated — do not hand-edit)\n")
 	b.WriteString("\n")
 	b.WriteString("Regenerate with `statusgen enforcement-status` piped through the skillslint sync\n")
-	b.WriteString("(`go run ./tools/skillslint --sync`); the byte-diff gate in the skillslint CI job fails\n")
+	b.WriteString("(`cd tools/skillslint && go run . --sync --root ../..`); the byte-diff gate in the skillslint CI job fails\n")
 	b.WriteString("if this block drifts from the lint's rule registry. Hand-edit it and the gate reddens.\n")
 	b.WriteString("\n")
 	b.WriteString("This table reports what `statusgen --lint` enforces, **not** what the methodology\n")

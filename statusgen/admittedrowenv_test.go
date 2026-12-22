@@ -18,6 +18,7 @@ import (
 // that admits any run. It returns the home and the second tree.
 func admittedFixture(t *testing.T, admit bool) (string, string) {
 	t.Helper()
+	clearAdmittedRowPins(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX-only: the fake checker is a #!/bin/sh script on PATH")
 	}
@@ -129,8 +130,18 @@ func TestAdmittedRowEnvShape(t *testing.T) {
 // the row's own, inherited), the container hand-off (which runs no row on
 // the host) and the provenance git reads' environment (historyGitEnv: it only
 // wraps historyGit's literal `git` reads, which start no Verify row, and adds
-// GIT_GRAFT_FILE to what a fixed-tool launch would inherit anyway).
-var rowEnvAllowed = []string{"rowEnv", "runVerifyrun", "runNetnsHelper", "runInContainer", "historyGitEnv"}
+// GIT_GRAFT_FILE to what a fixed-tool launch would inherit anyway) and the
+// forge CLI guard (ghGuard: it only wraps statusgen's own literal `gh` reads,
+// which start no Verify row, snapshots the existing CI environment for retries,
+// removes CELLCTL_GH_AMBIENT when admission requires it, and adds a placeholder
+// for an unset token family) and the hotfix self-check's environment
+// (sgFallbackEnv: it only reaches the pinned install replacing a refused hotfix and only
+// ever removes DESK_HOTFIX_FALLBACK; when the refused hotfix is the check:ci network-off
+// helper, that pinned install runs the row with the row's own inherited environment, less
+// that one variable) and the run credential's minter (execRunCredentialMint: it
+// only runs the desktoken it resolved itself, which starts no Verify row, with
+// the forge credential variables and runCredentialEnv removed).
+var rowEnvAllowed = []string{"rowEnv", "runVerifyrun", "runNetnsHelper", "runInContainer", "historyGitEnv", "ghGuard", "sgFallbackEnv", "execRunCredentialMint"}
 
 // rowLaunchShells are the programs a Verify row's command text runs under.
 var rowLaunchShells = []string{"sh", "bash", "pwsh", "powershell", "cmd"}
@@ -138,10 +149,10 @@ var rowLaunchShells = []string{"sh", "bash", "pwsh", "powershell", "cmd"}
 // implicitEnvAllowed names every function that may start a shell or a program
 // it does not name literally without setting the process environment, so the
 // process inherits the caller's: the statusgen self re-runs of the lint and
-// diff-lint audits, the forge reader binary, the merge check (which runs the
-// operator's own command line, not a Verify row) and the probes that run only
+// diff-lint audits, the forge reader binary (readVerb, the one launch behind the per-item and
+// merged-list reads; IssueList and OpenIssues keep their own) and the probes that run only
 // `exit 0` or `true` to learn what the host supports.
-var implicitEnvAllowed = []string{"productionDiffLintRunner", "productionLintRunner", "OpenIssues", "readItem", "execOverTree", "probeShell", "networkOffWrapper", "netnsFacility"}
+var implicitEnvAllowed = []string{"productionDiffLintRunner", "productionLintRunner", "OpenIssues", "readVerb", "IssueList", "probeShell", "networkOffWrapper", "netnsFacility"}
 
 // environCallers returns "file: func" for every os.Environ call outside the
 // allowed functions in the given sources, and for every function outside
@@ -288,10 +299,10 @@ func TestAdmittedRowsShellEnv(t *testing.T) {
 
 // TestAdmittedRowsKeepNarrowing: an admitted run's rows read without system
 // config, terminal prompt or askpass helper, whether the launch set those
-// narrowing settings or the caller's environment widened them, and a launch's
-// global config naming the home's own file survives (the row proves it is the
-// only one read: an XDG config beside it is not). The unadmitted control
-// proves the widening plant lands.
+// narrowing settings or the caller's environment widened them. A launch's
+// global config naming the home's own file does not survive (that file can
+// name a credential helper): the row reads neither it nor the XDG config
+// beside it. The unadmitted control proves the widening plant lands.
 func TestAdmittedRowsKeepNarrowing(t *testing.T) {
 	const pinned = `test "$GIT_CONFIG_NOSYSTEM" = 1 && test "$GIT_TERMINAL_PROMPT" = 0 && test "${GIT_ASKPASS-unset}" = ""`
 	for _, mode := range []string{"launch", "widened", "control"} {
@@ -316,7 +327,7 @@ func TestAdmittedRowsKeepNarrowing(t *testing.T) {
 				t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 				t.Setenv("GIT_TERMINAL_PROMPT", "0")
 				t.Setenv("GIT_ASKPASS", "")
-				row = `test "$(git config --get-all fixture.probe)" = global && ` + pinned
+				row = `test -z "$(git config --get-all fixture.probe)" && ` + pinned
 			} else {
 				t.Setenv("GIT_CONFIG_NOSYSTEM", "0")
 				t.Setenv("GIT_TERMINAL_PROMPT", "1")
@@ -343,7 +354,7 @@ func TestAdmittedEnvNarrowOnly(t *testing.T) {
 		kv   string
 		keep bool
 	}{
-		{"GIT_CONFIG_GLOBAL=" + global, true},
+		{"GIT_CONFIG_GLOBAL=" + global, false},
 		{"GIT_CONFIG_GLOBAL=" + os.DevNull, true},
 		{"GIT_CONFIG_GLOBAL=" + filepath.Join(elsewhere, ".gitconfig"), false},
 		{"GIT_CONFIG_GLOBAL=.gitconfig", false},
@@ -368,5 +379,70 @@ func TestAdmittedEnvNarrowOnly(t *testing.T) {
 		if want := map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": ""}[key]; !slices.Equal(vals, []string{want}) {
 			t.Errorf("%s: row environment carries %s=%q, want only %q", kv, key, vals, want)
 		}
+	}
+}
+
+// forgeTokenVars are the forge credential variables the forge CLI reads.
+var forgeTokenVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+
+// regression: #4612
+// TestAdmittedRowsDropForgeTokens: an admitted run's rows no longer inherit
+// the forge credential variables the invoking process holds, while that
+// process keeps them, so its own forge read (the acceptance-approval client)
+// still resolves the token after the rows ran. The unadmitted control proves
+// the plant lands: the same row inherits the variables there. This pins the
+// row's own environment only; a same-user row can still read the invoking
+// process's environment (admittedRowEnv's out-of-scope list).
+func TestAdmittedRowsDropForgeTokens(t *testing.T) {
+	row := "test -z \"${GH_TOKEN+x}${GITHUB_TOKEN+x}${GH_ENTERPRISE_TOKEN+x}${GITHUB_ENTERPRISE_TOKEN+x}\""
+	for _, admit := range []bool{true, false} {
+		t.Run(map[bool]string{true: "admitted", false: "control"}[admit], func(t *testing.T) {
+			root, _ := admittedFixture(t, admit)
+			for _, name := range forgeTokenVars {
+				t.Setenv(name, "fixture-"+strings.ToLower(name))
+			}
+			code := verifyrunRow(t, root, row)
+			if admit && code != verifyrunExitPass {
+				t.Fatalf("admitted row saw a forge credential variable (exit %d)", code)
+			}
+			if !admit && code != verifyrunExitFail {
+				t.Fatalf("plant did not land: unadmitted row did not see the variables (exit %d)", code)
+			}
+			for _, name := range forgeTokenVars {
+				if got, want := os.Getenv(name), "fixture-"+strings.ToLower(name); got != want {
+					t.Errorf("invoking process lost %s: %q, want %q", name, got, want)
+				}
+			}
+			if got := rulingForgeClient().token; got != "fixture-gh_token" {
+				t.Errorf("approval client token after the run = %q, want the invoking GH_TOKEN", got)
+			}
+		})
+	}
+}
+
+// TestAdmittedEnvDropsForgeTokens pins the removal one variable at a time,
+// whatever its case, beside a variable that only shares a prefix. The forge
+// token check itself (shared with the broker and the minter) must not match
+// that variable; the row environment drops it anyway, as it is off the pass
+// list.
+func TestAdmittedEnvDropsForgeTokens(t *testing.T) {
+	in := []string{"PATH=/bin", "GITHUB_TOKEN_FILE=kept", "Gh_Token=x"}
+	for _, name := range forgeTokenVars {
+		in = append(in, name+"=x")
+	}
+	for _, kv := range admittedRowEnv(in) {
+		key, _, _ := strings.Cut(kv, "=")
+		if slices.ContainsFunc(forgeTokenVars, func(n string) bool { return strings.EqualFold(n, key) }) {
+			t.Errorf("admitted row environment carries %s", kv)
+		}
+	}
+	if !slices.Contains(admittedRowEnv(in), "PATH=/bin") {
+		t.Error("admitted row environment dropped PATH=/bin")
+	}
+	if admittedRowForgeToken("GITHUB_TOKEN_FILE") {
+		t.Error("the forge token check matches GITHUB_TOKEN_FILE, which only shares a prefix")
+	}
+	if slices.Contains(admittedRowEnv(in), "GITHUB_TOKEN_FILE=kept") {
+		t.Error("admitted row environment carries GITHUB_TOKEN_FILE, which is off the pass list")
 	}
 }

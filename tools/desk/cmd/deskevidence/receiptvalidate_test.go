@@ -112,6 +112,18 @@ func TestReceiptInputsCoverDeliverables(t *testing.T) {
 		}
 	})
 
+	// regression: #4865
+	t.Run("a file:<dir>/ digest covers the directory", func(t *testing.T) {
+		dirKey := deskkit.WakeReceipt{Brief: "example-stream/03", SHA: sha3, Inputs: map[string]string{"tool": "v1", "file:foo/": "h"}}
+		if err := validateReceiptInputsCoverDeliverables(dir, dirKey); err != nil {
+			t.Fatalf("file:foo/ must cover every member of foo/: %v", err)
+		}
+		other := deskkit.WakeReceipt{Brief: "example-stream/03", SHA: sha3, Inputs: map[string]string{"tool": "v1", "file:fo/": "h", "file:foo/bar.go": "h1"}}
+		if err := validateReceiptInputsCoverDeliverables(dir, other); deskkit.ExitCodeOf(err) != deskkit.ExitRefused || !strings.Contains(err.Error(), "foo/baz.go") {
+			t.Fatalf("an unrelated directory key covered foo/: %v", err)
+		}
+	})
+
 	t.Run("the brief is read at the record's sha, not the working tree", func(t *testing.T) {
 		wtDir := t.TempDir()
 		rvGitIn(t, wtDir, "init", "-q", "-b", "main")
@@ -289,6 +301,31 @@ func TestReceiptBriefHashAsLanded(t *testing.T) {
 		}}
 		if err := validateReceiptBriefHashAsLanded(fg, deskkit.ForgeRepo{Owner: "example-org", Name: "example"}, "main", dir, wr); err != nil {
 			t.Fatalf("want nil, got %v", err)
+		}
+	})
+
+	// regression: F-brief-digest-landing — a receipt whose file: hash matches the landed brief
+	// but whose Evidence-free brief: digest describes a different brief must be refused, or a
+	// stale digest lands and hides a later edit from the planner. Control: the same receipt
+	// carrying the landed brief's own brief: digest passes.
+	t.Run("a brief: digest that does not match the landed brief exits 5", func(t *testing.T) {
+		const path = "docs/streams/example-stream/brief-01-x.md"
+		fg := &rvBriefHashForge{content: map[string][]byte{"main:" + path: asLanded}}
+		other := []byte(briefWithFiles("foo/baz.go"))
+		wr := deskkit.WakeReceipt{Brief: "example-stream/01", Inputs: map[string]string{
+			"file:" + path:                     deskkit.Sha256Hex(asLanded),
+			deskkit.InputKeyBriefPrefix + path: deskkit.BriefInputDigest(other),
+		}}
+		err := validateReceiptBriefHashAsLanded(fg, deskkit.ForgeRepo{Owner: "example-org", Name: "example"}, "main", dir, wr)
+		if deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
+			t.Fatalf("exit = %v, want Refused (err=%v)", deskkit.ExitCodeOf(err), err)
+		}
+		if !strings.Contains(err.Error(), deskkit.InputKeyBriefPrefix+path) {
+			t.Fatalf("err = %v, want it to name the brief: key", err)
+		}
+		wr.Inputs[deskkit.InputKeyBriefPrefix+path] = deskkit.BriefInputDigest(asLanded)
+		if err := validateReceiptBriefHashAsLanded(fg, deskkit.ForgeRepo{Owner: "example-org", Name: "example"}, "main", dir, wr); err != nil {
+			t.Fatalf("control: want nil, got %v", err)
 		}
 	})
 

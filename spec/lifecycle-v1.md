@@ -433,10 +433,23 @@ decided, never what they decided.
   Where the base revision cannot be resolved or its board cannot be read, this layer
   MUST fail closed (a PROBLEM) while any `gate: human` brief after the change sits at
   `implemented` or later, and MAY report a notice otherwise. A relabel or drop judged
-  against an unreadable base is left to layer two.
+  against an unreadable base is left to layer two. On a pull request, the brief that reconcile
+  credits to the pull request on merge is judged as moved to `implemented`. That brief is the
+  one named by a body carrying exactly one `Brief:` trailer, joined to the board id as the row
+  spells it, and only when its row stands at `todo` or `in-progress`, the statuses reconcile
+  writes from. A body with no trailer or with several, a value reconcile cannot join, and a
+  row at `blocked`, `withdrawn`, `implemented` or later are not judged as moved. Neither is a
+  brief whose `delivery:` list declares that pull request a partial delivery, or one whose
+  partial claim cannot be resolved (reconcile derives it unknown and moves nothing); the
+  latter MAY be reported as a notice. Only the boards in the linted tree are read, so a
+  delivery credited to a brief in another stream root is not judged. A differential run
+  MUST NOT judge the base tree against the pull request's delivery. The design-approval gate (section 4.4) judges that move
+  the same way. A pull request event whose payload cannot be read is a PROBLEM, whether or
+  not the tree has a base to judge against.
 - **Layer two (network).** The linked comment is fetched and MUST pass every condition of
   the design-decision ruling-link check (`registers-v1.md` §7.5): an unedited comment by a
-  login mapped to a human, never a bot, on the brief's recorded decision issue. The issue
+  login mapped to a human, from a personal account (type `User`, never a bot), on the
+  brief's recorded decision issue. The issue
   binding is the brief's own: the decision issue's body carries a decision-gate marker
   (`<!-- decision-gate: <board id> -->`) naming this brief, and the ruling comment's text
   names the brief by its board id. A colon-form marker that names a repository names this
@@ -445,6 +458,12 @@ decided, never what they decided.
   registry leaves the name alone. Where the comment, the issue or the login map cannot
   be read, the result is `could-not-check`, which refuses the transition; it is never a
   pass.
+- **A ruling link added or changed.** On a pull request, any brief (whatever its gate or
+  status) whose frontmatter `ruling:` link, or the `decision-issue:` it points into, the
+  pull request adds or changes is judged by both layers above, move or no move: the link
+  must point at the recorded decision issue and pass every layer-two condition. A link
+  that cannot be resolved is refused, never skipped. A brief file moved or renumbered with
+  its link and decision issue unchanged carries no new link.
 
 **Where it runs.** Layer two runs on the pull request that carries the transition, and on
 every landing path that bypasses a pull request: an evidence landing or a close-to-done
@@ -783,3 +802,17 @@ A conforming implementation that models deployment:
    statement: a release rollback and a deployment rollback are different operations
    (`docs/deploy-model.md` § "Rollback"), and this section reconciles the vocabulary rather
    than reversing either claim.
+
+## 10. Proposed delivery milestone boundary (not shipped)
+
+The draft [`milestone-v1.md`](./milestone-v1.md) and
+[`stream-v1.md`](./stream-v1.md) describe an optional future outcome layer. They do not
+add a brief lifecycle state, approve a source document, change spec routing, or relax
+any design, review, deployment or human decision gate in this specification.
+
+Contributing briefs being `done` is necessary for the declared completion work but does
+not prove the outcome is accepted, deployed or currently available. Acceptance must bind
+the exact milestone promise, subject and evidence through existing authorized mechanisms;
+missing acceptance remains outstanding even with no briefs left. Milestone record edits
+must not rewrite past brief Evidence or historical acceptance. Existing non-opted-in
+streams retain all current behavior; a draft milestone does not veto approved work.

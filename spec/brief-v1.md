@@ -3,7 +3,7 @@
 **Version:** v1.0-draft
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be
 made without a major-version bump; no stability commitment.
-**Describes reference implementation:** `statusgen` v1.0.55
+**Describes reference implementation:** `statusgen` v1.0.107
 
 ## 1. Scope
 
@@ -17,6 +17,38 @@ that satisfy every MUST in this document.
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
 "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be
 interpreted as described in RFC 2119.
+
+### 1.2 Delivery units and prerequisite boundaries
+
+A brief SHOULD deliver one coherent, independently testable capability or enabling
+contribution. It need not be independently useful to an end user; a bounded library,
+contract or qualification contribution can enable a useful outcome. File boundaries,
+equal effort and the complete end-state feature set are not sufficient reasons to group
+work. A milestone owns the usable outcome; a wave orders actual dependencies.
+
+For a dependency that controls delivery order, authors SHOULD identify the capability
+consumed, its supported interface/environment and the acceptance evidence needed before
+the consumer starts. If the prerequisite bundles that capability with unrelated later
+work, assess a separate delivery that lets the consumer proceed earlier. Split only at
+a coherent, testable boundary with a material delivery or coordination benefit; do not
+fragment work merely to increase completion counts. A dependency remains a whole-brief
+completion requirement unless the producer declares a `handoffs:` entry for that consumer
+(§3.2); an implemented subtask or partial Evidence does not satisfy it. Where a consumer
+needs only the producer's landed interface, a declared handoff is the alternative to a
+split. Do not introduce implicit sub-brief readiness semantics.
+
+A split MUST account for all original deliverables, acceptance obligations, consumers
+and necessary correctness/security prerequisites. Allocate them explicitly to the
+resulting briefs, including joined qualification and deferred work; do not silently drop
+requirements or make them optional. Apply existing Task/Verify amendment, version,
+risk-conservation, withdrawal and active-work acknowledgement rules. Each extracted child
+SHOULD carry a lettered numeric stem or a `split-from` so §3.4 can find its parent; a
+cross-repository child SHOULD state the inherited `gate`/`risk` floor in its Context.
+Preserve identities,
+completed Evidence and acceptance history. Recalculate affected inverse edges, waves,
+criterion coverage and critical paths; a split alone establishes no completion or
+acceptance. Use existing Context, Task and Verify prose and supported dependency fields;
+this guidance adds no schema field, lint rule or scheduling behavior.
 
 ## 2. File location and naming
 
@@ -65,6 +97,7 @@ validated against the value set given.
 | `exec-tier-why` | string | CONDITIONAL | One-line rationale. REQUIRED when `exec-tier` is `strong`; a `strong` brief without it MUST be flagged. |
 | `decision-issue` | integer | OPTIONAL | Tracker issue that carries the human sign-off for a `gate: human` brief. A conforming linter SHOULD emit a non-fatal notice when a `gate: human` brief is in flight (`in-progress`, `implemented`, or `verified`) without one, and MUST NOT hard-error on its absence as such. A change that MOVES, relabels or drops a `gate: human` brief is a different matter: without a decision issue and a recorded ruling that change is refused by the decision-gate hold (`lifecycle-v1.md` §4.5). |
 | `ruling` | string | OPTIONAL | Link to the comment on `decision-issue` that records the human ruling, as an issue-comment URL `https://github.com/<owner>/<repo>/issues/<N>#issuecomment-<ID>`. A wrong TYPE is a parse error. The link's grammar, and what it must resolve to (an unedited comment by a human login on the brief's own decision issue, naming the brief by its board id), are the decision-gate hold's (`lifecycle-v1.md` §4.5); absence is never flagged on its own. |
+| `independence-override` | string | OPTIONAL | A recorded override, naming a human, of the committer-identity independence check, for one brief whose authoring commit and every Evidence commit share one git identity in a repository with several identities (a legitimate post-verification re-touch). Grammar: `human:<name> YYYY-MM-DD <reason>`, the human token first, the date a real calendar date and the reason non-empty. A wrong TYPE is a parse error. It is honored ONLY when `<name>` resolves through the CURRENT human-login map, is not the brief's own author, the brief is not in a declared fixture corpus, the committed line was last written by a commit whose git author identity (the commit object's own email, not a mailmap-resolved one) differs from the one it excuses, the date is no more than one day after that commit's committer date (one day of slack for timezones), and the Evidence section has not changed since that commit. An uncommitted value is not honored. Otherwise the independence failure stands and names why the override was refused; an honored override is reported as a notice, never silently, and the notice says that lint does not corroborate the named human's authorization. These offline conditions read git metadata, which the committer sets: they refuse an override committed under the excused identity's own author email, but they do not tie `<name>` to the person who made the commit. That binding is the network corroboration lane, which checks the `human:<name>` token on an added override line like any other stamp, and it holds only where that lane runs on the change that adds the override. |
 | `domain` | string | OPTIONAL | Cynefin classification of the work — one of `clear`, `complicated`, `complex`, or `chaotic`. Absent is equivalent to `complicated` (the safe Ordered default) at read time. An out-of-set value MUST be flagged. |
 | `blocked-by` | string | OPTIONAL | Environment-blocked marker; the only defined value is `env` (the brief is blocked on infrastructure or environment). Absent means the brief is not blocked. An out-of-set value MUST be flagged. |
 | `homed-in` | string | OPTIONAL | The `<owner>/<repo>` the brief's deliverable was re-homed to (a de-housing) — exactly one `/`, both sides non-empty, no whitespace. Absent means a normal in-repo brief. A malformed shape MUST be flagged; the value MUST NOT be checked against a repo allowlist (the shape is all a linter can validate locally). |
@@ -73,8 +106,10 @@ validated against the value set given.
 | `design` | string | CONDITIONAL | The design-decision record this brief was approved against, as a typed reference `DR-<slug>` into the DECISIONS register (`registers-v1.md` §7). REQUIRED for a **risk-gated** brief in the design-approval gate's scope (`lifecycle-v1.md` §4.4) once it is at `in-progress` or later; OPTIONAL — and never flagged when absent — otherwise. A present value that is not a valid `DR-<slug>` reference, or that dereferences to no record in the register, MUST be flagged; a wrong TYPE is a parse error. The gate is grandfathered (§4.4), so absence is flagged only for briefs in the gate's live scope, never for grandfathered legacy briefs. |
 | `budget` | scalar | OPTIONAL | What the brief is sized to spend, beside `effort`, WITH its unit: `<amount>[k\|M] <unit>` (the multiplier is case-sensitive: `k` thousand, `M` million), the unit being `tokens` or a three-letter currency code (`400k tokens`, `25 USD`). Absent means no budget checkpoint applies and MUST NOT be flagged. A present value without a unit (`budget: 400`), with an unrecognised unit, or with a non-positive amount MUST be flagged by value; a bare number is read as the scalar it is so it reaches that flag rather than failing as a type error. A non-scalar is a parse error. |
 | `outcome` | string | OPTIONAL | What the brief is meant to move: a requirement id from the requirement register (`registers-v1.md` §6) — `REQ-<slug>` in-repo or `<alias>:REQ-<slug>` cross-repo, the same grammar as `satisfies` — or the literal `none`. The register's ids ARE the vocabulary; there is no second one. A value that is neither `none` nor a requirement reference MUST be flagged, and so MUST a well-formed in-repo id the register does not define (an unknown outcome id). A cross-repo id names a register the offline linter cannot read and is a could-not-check NOTICE, never a pass. A wrong TYPE is a parse error. Absence is never a PROBLEM; a conforming linter SHOULD emit an advisory NOTICE for a brief authored after the key's introduction that carries neither an id nor `none` — `none` is a decision, absence is not. |
+| `outcome-revision` | string | OPTIONAL | The approved product target revision of the brief's `outcome` that the brief was selected against (statusgen/23): a revision name matching `^[a-z0-9][a-z0-9._-]*$`, such as `r1`. It qualifies `outcome` and never changes its grammar; there is no `REQ@revision` form. A present value MUST be flagged when the brief carries no `outcome` or `outcome: none` (a revision binds no requirement) or when it does not match the revision grammar. A wrong TYPE is a parse error. Absence is never flagged: a brief without it is **unbound**, which a [context-handoff-v3](./context-handoff-v3.md) receipt reports as an unknown product assessment, never as aligned. |
 | `parallel-streams` | array[mapping] | OPTIONAL | Declared shards of an intra-brief split. Each entry is a mapping with a REQUIRED `name` (string) and an OPTIONAL `files` (array of path globs the shard owns); no other key is permitted in an entry. Absent means one worker per brief. Only the entry SHAPE is validated in frontmatter — whether a declared split may actually be dispatched is decided by `statusgen shardcheck` against the file tree, not by the frontmatter linter. A declaration that parses is a request, not a permission. |
 | `split-from` | string | OPTIONAL | The `<stream>/<NN>` id of the brief this brief was split off from — the explicit parent for the split-flag conservation gate (§3.4), used when the parentage is NOT encoded in the numbering (a split across streams, or a renumbered child). Absent means the brief is not a declared split child. A value that is not a `<stream>/<NN>` in-repo brief reference, or that names the brief itself, MUST be flagged; a wrong TYPE is a parse error. A value that does not resolve to a brief in the tree is a `could-not-check` NOTICE (the parent may have been retired in the same change), never a silent pass. |
+| `handoffs` | array[mapping] | OPTIONAL (`brief-v2` and later) | Producer handoffs: each entry is a closed mapping with `consumer:` (one consumer brief id; `<stream>/<NN>`, or under `brief-v4` any typed brief reference), `needs:` (one line: what the consumer builds on) and `contract:` (the `#` id of THIS brief's Verify row that proves it). The named consumer's `depends:` edge on this brief is then satisfied by a valid `consumer-receipt-v1` receipt for this brief's landed delivery, before this brief is `verified`; no other edge, `gates:` entry, human gate or release gate is ever satisfied by a receipt. A conforming linter MUST flag an entry whose consumer does not list this brief in its own `depends:`, whose `contract:` row is not in this brief's Verify table, or a consumer named twice. Under `brief-v1` the key MUST be refused: a `brief-v1` reader tolerates unknown keys, so the handoff would be in force for no reader. Absent means today's semantics: the consumer waits for `verified`/`done`. |
 
 ### 3.3 Frontmatter linter requirements
 
@@ -84,7 +119,7 @@ with the `risk` answers, any `wave` value inconsistent with `depends`, any empty
 `exec-tier`, and any `exec-tier: strong` brief missing `exec-tier-why`. It MUST also flag
 any out-of-set `domain`, `blocked-by`, or `measures` value, any malformed `homed-in`
 shape, any `budget` without a unit, any `outcome` that is neither `none` nor a registered
-requirement id, and any `parallel-streams` entry that carries a key other than `name`/`files`, is
+requirement id, any `outcome-revision` that binds no outcome or is not a revision name, and any `parallel-streams` entry that carries a key other than `name`/`files`, is
 missing `name`, or gives `name` a non-string value. For every optional field in section
 3.2 the rule is the same: an ABSENT field is never flagged, and a wrong *type* is a parse
 error, while a present-but-out-of-set *value* is the semantic flag described here.
@@ -164,6 +199,7 @@ is a strict superset of the one before it; no field is removed or changed in mea
 | `brief-v1` | this document's fields (§3.1, §3.2) | `schemas/brief-v1.json` | v0.9.0 (the earliest published release) |
 | `brief-v2` | the hierarchical `brief:` id `<cell>:<repo>:<stream>:<NN>`, `version:`, and the identity/graph keys `id`, `supersedes`, `gates`, `feathers`, `verify` | `schemas/brief-v2.json` | v1.0.0 |
 | `brief-v3` | the withdrawn-status keys `withdrawn-date`, `withdrawn-reason`, `superseded-by` (§3.6) | `schemas/brief-v3.json` | v1.0.50 |
+| `brief-v4` | the colon-only prefixed definition id `<cell>:<repo>:<stream>:b-<NN>`, required `version` and `id`, `requires-milestones` (§3.7), typed brief references with optional `@<version>` selectors (§3.8), and a REQUIRED top-level `reader-requirements` envelope that requires `syntax` support for `brief-v4` | `schemas/brief-v4.json` | unreleased (negotiated; §3.7–3.8) |
 
 A `statusgen` release declares the versions it reads, and the first release of each, in
 machine-readable form: `statusgen --version --json` prints
@@ -256,15 +292,121 @@ Use `statusgen withdrawal-audit` and the [rollout runbook](../docs/withdrawal-ro
 to reconcile open implementation and evidence PRs. A missing context never suppresses
 those checks, and a supplied context never grants merge, closure or verification authority.
 
-### Product-target binding planning (13 October 2026)
+### Product-target binding (statusgen/23)
 
-The [future architecture amendment](../docs/proposals/non-ci-architecture/26-product-intent-and-portfolio.md)
-routes optional `outcome-revision` and versioned context bindings to statusgen/23.
-This note does not add a supported field to the frontmatter contract: parser, schemas,
-version negotiation and all consuming readers must land together. Keep `outcome` and
-`satisfies` grammar unchanged; missing legacy bindings remain explicitly unbound.
+The [architecture amendment](../docs/proposals/non-ci-architecture/26-product-intent-and-portfolio.md)
+routed optional `outcome-revision` and versioned context bindings to statusgen/23, which
+ships them together: the §3.2 key, the brief reader and linter, and the
+[context-handoff-v3](./context-handoff-v3.md) receipt that compares each binding with the
+current approved product target. The `outcome` and `satisfies` grammar is unchanged;
+missing legacy bindings remain explicitly unbound.
 Observation syntax belongs to the continuing-operations impact extension, not a second
 brief lifecycle or a universal observation mandate.
+
+### 3.7 Delivery milestone integration (`brief-v4`; negotiated, not operational)
+
+The draft [`milestone-v1.md`](./milestone-v1.md) defines a separate, versioned outcome
+contract. The negotiated brief schema `brief-v4` (allocated in the table above; no
+supporting release yet) adds an optional `requires-milestones: array[string]` containing exact versioned
+milestone references per milestone §2: `<stream>:m-<NN>@<version>` for the current
+root, `<repo>:<stream>:m-<NN>@<version>` within the declaring cell, or
+`<cell>:<repo>:<stream>:m-<NN>@<version>` for explicit qualification.
+These use the new typed milestone-reference grammar, not the existing brief-only
+`qualifiedRef` parser; brief §3.8 defines `:b-<NN>[@<version>]` and compatibility
+with the existing internal brief `fullId` `<cell>:<repo>:<stream>:<NN>`. Its presence means the capability is required before
+the consuming brief starts; absent/empty means no additional milestone start requirement.
+Unknown, unreadable or unaccepted required capabilities cannot be treated as ready.
+The brief Context must identify the capability it uses and the relevant supported
+environment/profile; an acceptance for a different subject cannot satisfy that need.
+
+`depends` and `unblocks` continue to name briefs; do not insert milestone IDs into their
+existing grammar or into `outcome`/`satisfies`, which name requirements. Existing brief
+waves continue to describe brief dependencies. The additional capability gate is shown
+separately and participates in mixed-graph cycle checks; a wave alone is not readiness.
+The implementation must recheck eligibility at dispatch/pickup using current capability
+observations, without retroactively rewriting completed execution or evidence.
+
+Milestone contribution membership is authored only in the milestone's `contributes`
+list; reverse brief membership is generated. Contributing to a milestone does not
+inherit that milestone's final-acceptance prerequisites as brief start dependencies.
+A brief may serve several milestones. Existing Task/Verify amendment, version, risk,
+design and review obligations still apply to edits prompted by a milestone change.
+
+This field MUST NOT be added to a legacy operational brief merely because its
+parser tolerates extra keys; a conforming linter refuses `requires-milestones` on any
+schema other than `brief-v4`. The reference `statusgen` reads the key and holds the
+consuming brief while a requirement is declared, reporting the milestone gate as
+`could-not-check` until milestone observations are wired to eligibility. Schema negotiation, dispatch refusal, all graph readers and
+report consumers must ship together before operational use (milestone §10).
+
+### 3.8 Colon-only brief references and deprecation (`brief-v4`; negotiated, not operational)
+
+For new authoring with negotiated reader support, the canonical brief ID is
+`<cell>:<repo>:<stream>:b-<NN>`, for example `example-cell:tools:build:b-11`.
+A brief definition's `brief` field uses that full, unversioned ID; its existing
+positive integer `version` field records the Task/Verify revision separately.
+References may optionally pin that revision as `:b-<NN>@<version>`.
+Milestone references use `:m-<NN>@<contract-version>` instead. The prefixes name
+different work types, and the two version counters have different meanings.
+
+The future typed brief adapter accepts these colon-only forms:
+
+| Written reference | Expanded identity |
+|---|---|
+| `<cell>:<repo>:<stream>:b-<NN>[@<version>]` | Explicit owning cell, repo and stream. |
+| `<repo>:<stream>:b-<NN>[@<version>]` | Declaring cell; explicit repo and stream. |
+| `<stream>:b-<NN>[@<version>]` | Declaring cell/repo; explicit stream. |
+
+Brackets above indicate an optional suffix; they are not literal syntax. Names,
+repo-alias lookup and brief-number grammar follow context-handoff §2. Expansion uses
+the declaration's actual cell/root, never a fuzzy search. A present version is a
+positive integer and MUST resolve to that exact authored brief revision. A missing
+or unreadable requested revision is unknown; a newer revision cannot silently replace
+it. With no suffix, resolve the brief at the selected source snapshot and record its
+observed version/commit before execution or assessment. No implicit global latest.
+The revision selector is not part of logical work identity and MUST NOT allocate a
+second task, claim or workflow. Conflicting revision requirements must be surfaced.
+
+### Compatibility and canonical writes
+
+Existing `<stream>/<NN>`, `<stream>:<NN>`, `<repo>:<stream>:<NN>`,
+`<cell>:<repo>:<stream>:<NN>`, `<repo>:<stream>/<NN>` and
+`<cell>:<repo>:<stream>/<NN>` references remain compatibility inputs under their
+existing resolution rules. Earlier prefixed draft slash labels (`<stream>/b-<NN>`
+and `<cell>:<repo>:<stream>/b-<NN>`, optionally versioned) may also be read by the
+new negotiated adapter. New writes emit colon-only prefixed IDs/references; legacy
+unprefixed and slash forms are **deprecated for new authoring after adoption**, not
+invalid historical records. No compatibility read may reinterpret a milestone as a brief.
+
+All aliases normalize to the same existing permanent UUID/work identity. The current
+internal brief `fullId` `<cell>:<repo>:<stream>:<NN>` used by context-handoff and
+verification-domain remains an internal compatibility representation, not a second
+work item. Existing `qualifiedRef` and verification-domain APIs are not changed by
+this draft: they still reject `b-`, `m-`, slash and revision suffixes. The future
+adapter resolves type, identity and revision, then supplies the existing normalized
+ID plus separately bound version/subject to those APIs. Never feed new syntax to an
+old parser and assume it understood it. Unknown/ambiguous aliases refuse or remain
+unknown; aliases resolving to different UUIDs are a collision, not duplicates to merge.
+
+Preserve brief versions, lifecycle, Evidence, source locators and historical aliases.
+Label conversion alone does not bump Task/Verify version or establish completion.
+The `brief-<NN>-<slug>.md` filename convention is unchanged. No bulk rename, UUID
+reminting or historical Evidence rewrite is required.
+
+The new references require the negotiated brief schema `brief-v4` (§3.5, §3.7). A
+`brief-v1`–`brief-v3` file that uses the prefixed `b-` definition form is refused. Update generator/scaffolding, graph/dependency
+readers, board/eligibility, PR trailers/claims, workflow/handoff adapters, the
+human-gate ruling-link/board-ID check (lifecycle §4.5), and history/export/import
+consumers together. Old/new aliases must bind the same brief in human rulings;
+normalization must not bypass or weaken a human gate. Advertise support and refuse required
+unsupported semantics. This change adds no supporting release or operational YAML.
+
+Authoring skills MUST write the new colon-only form once the pinned generator and all
+required consumers support it. Until then capture proposed IDs in scoping prose;
+executable briefs retain the pinned reader's supported legacy form with the limitation
+disclosed. The pilot must show old/new aliases deduplicate, optional revision pins bind
+exactly, unversioned reads bind a source snapshot, unknown versions stay unknown,
+unsupported readers refuse, cross-root elisions resolve, and `m-` never becomes brief work.
 
 ## 4. Body structure
 
@@ -303,6 +445,15 @@ The body MUST contain a `## Context` section. It MUST include:
   Abbreviations, placeholders, recursive `**` and malformed/escaping paths MUST
   be reported explicitly, never interpreted as absent deliverables. See the
   [declaration and observation contract](../docs/declared-input-scope.md).
+- An OPTIONAL column-zero `inputs:` field narrowing a Verify row's witness scope to
+  the literal repository-relative files and directories (a trailing `/`) its Commands read. It
+  reads a strict subset of the `files:` grammar: bare or backtick-quoted entries as an inline
+  value or `- ` list items, separated by commas, semicolons or spaces, ended by an em dash;
+  globs, braces, backslashes, absolute paths and `..` make the whole declaration unreadable,
+  and an unreadable or absent `inputs:` means the witness scope is the whole tree. A Command
+  that names a repository path outside the declared set is refused by the witness reader
+  (`witness-input-undeclared`) and flagged by `--lint`. STATUS.md and `docs/streams/**` are
+  never inputs. See [declared-input-scope](../docs/declared-input-scope.md).
 - A `facts:` block containing 3-5 project facts as `key: value` pairs (no narrative prose).
 
 If the brief changes a SHARED VALUE (a party, identity, environment variable name,
@@ -487,6 +638,113 @@ The body MUST contain a `## Verify` section with an executable table:
   `\<` or `\[` to use those characters in prose; keep dollars out of a marked
   Command cell.
 - Rows MUST NOT be prose-only assertions without a command.
+- A table MAY carry an optional `Class` column (who executes the row: `check:ci`,
+  hermetic and re-executed by CI network-off on the checkout alone; `check`,
+  env-bound and runner-executed; `gate:model`; `gate:human`) and an optional `Env`
+  column (where the row runs: `tree`, `host[:<name>]`, `service:<name>` or
+  `cluster:<name>`), each located by header name, never position. A row that
+  needs anything beyond the checkout SHOULD name it in `Env`. A row that needs a
+  database or another service MUST name, as `service:<name>`, the NON-PRODUCTION
+  instance it runs against, and the brief or its spec MUST describe that
+  instance. A row whose environment is not `tree` MUST NOT be classed `check:ci`,
+  because no CI job reaches it.
+- A `service:<name>` Env cell MAY declare the cell dev-env variable names the row
+  needs, as `service:<name>:<NAME>[,<NAME>…]`; `<name>` admits neither `:` nor
+  `,`, so the form parses without ambiguity. A row that declares no names
+  receives none from the cell's dev-env file. Each declared name MUST match
+  `DEVENV_[A-Z0-9_]+` or `ASSAY_TEST_[A-Z0-9_]+` (an allow-list that denies every
+  other name by default), MUST NOT start with `ASSAY_TEST_DOCKER_`, MUST be
+  well-formed and MUST NOT repeat; only `DEVENV_` names come from the dev-env
+  file, and an `ASSAY_TEST_` name is a test-service name the verifier's own run
+  supplies to the declaring row, never read from that file; declared names MUST NOT appear on any
+  kind but `service`, except the path inputs below on `host:<name>`. A row passes a declared value to a tool explicitly in its
+  own command, where review sees it. A conforming linter MUST refuse each
+  violation. The file's custody rules are the runtime credential contract's
+  (`containers/secrets.md` §4.5 in the reference implementation).
+- A `host:<name>` Env cell MAY declare path inputs, as
+  `host:<name>:<NAME>=<kind>[,<NAME>=<kind>…]`, with `<kind>` either `dir` (one
+  directory) or `map` (a JSON object of at most 8 aliases matching
+  `[a-z][a-z0-9-]{0,15}`, each naming a directory). Each name MUST match
+  `ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}`, a namespace no tool reads; MUST NOT carry a
+  credential-shaped part (`TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `PRIVATE`,
+  a `_KEY` suffix); MUST NOT be a name the executor already passes another way;
+  and MUST NOT repeat. A bare `host` cell carries no names. A conforming linter
+  MUST refuse each violation. An executor passes a declared input only to the
+  declaring row and only under an operator-named input root that is not the
+  filesystem root, neither is nor contains a home directory (by spelling,
+  counting each home's spelling through a firmlinked data volume where the
+  platform has one, and by file identity with each home and its ancestors), and
+  holds no byte its map encoding would rewrite; each value MUST resolve, symbolic
+  links followed, to a directory inside that root that neither is nor has,
+  between it and the root, a directory that is, by file identity, a home or one
+  of its ancestors, and the executor passes the resolved path; a path the check
+  cannot read is refused; the check binds when the row is admitted, not when it
+  reads the path. A home a root or value holds below it only through another
+  mount (a bind mount) is outside the check and the operator's to rule out.
+  Evidence names the root only as `<input-root>`. Every refusal is
+  could-not-run, never pass or fail.
+- A row MAY hold the brief to a rule of the decisions register (`registers-v1.md` §7.3)
+  with the Expect `holds rule <DR-id>/<rule-id>`, the reference optionally in one code
+  span and nothing else in the cell. An Expect that names `holds rule` in any other
+  spelling (another case, punctuation, markup or a no-break space between the words, an
+  invisible format or combining character, fullwidth, mathematical or accented letters,
+  a letter, digit or symbol from the executor's fixed table of lookalikes of its letters,
+  alone or together; an invisible character that joins a word to its neighbour) is
+  refused as a malformed citation, never run as an ordinary row. Its Command cell MUST be the same reference (as its
+  command code span): the row names a rule, not a command, and an executor runs nothing
+  the cell says. An executor resolves the reference at run time against the register at
+  one stated commit, the register commit: a full 40-hex commit on the trunk branch's
+  first-parent line (the reference implementation's `verifyrun --register-commit`,
+  default the tip of `refs/remotes/origin/main`, refused when it is not one of that
+  tip's first-parent commits; a commit reached only through a merge's second parent is
+  refused, because the register never stood at it on trunk).
+  The executor MUST refuse the rule, running nothing and recording the row
+  could-not-run, when the reference is malformed or names no record or no rule at that
+  commit; when the rule has any shape problem or its record has any register lint
+  problem (`registers-v1.md` §9.2 items 13 and 14, text a top-level merge or alias key
+  brings in included); when the rule is on a `supersedes` cycle (could-not-check); when
+  the rule is superseded (the note names the current rule or rules, which the brief
+  should cite instead); and when `registers-v1.md` §3.1 does not hold for it (below). A
+  rule with `check:` runs only that check, which is a Go test `<pkg/path>:<TestName>`
+  and nothing else: the executor refuses any other value before running anything, and
+  runs `go test -json -count=1 -run '^<TestName>$' ./<rel>` with no shell, in the
+  package's own Go module inside the checkout (every path segment a real directory,
+  never a symlink), under the run's ordinary sandbox, timeout and environment, so record
+  text never chooses a command, a path outside the checkout or an environment variable.
+  The row passes only when the test reports a `pass` event for that exact name and the
+  run exits 0; a `fail` event with a non-zero exit fails it; a skip, no such test or a
+  build failure is could-not-run. A rule with `judged: prose` binds the brief the same
+  way, but no tool checks it: the row is could-not-run, and the note says the rule needs
+  the verifier's judgement against its statement. Such a row never reads as passed on
+  its own; the verifier's judgement is recorded the way other prose judgements are.
+- The witness of a `holds rule` row records, in its Result cell after the state and exit,
+  `register=<40 hex>` (the register commit), `rule=<DR-id>/<rule-id>`, either
+  `check=<pkg/path>:<TestName>` or `judged=prose` (or `check=refused` for a check the
+  grammar refuses), and `statement=sha256:<12 hex>`, the digest of the rule's statement
+  as the register holds it at that commit (the statement itself is never copied into the
+  witness). With the brief's delivered Verify table, those fields are enough to re-derive
+  the verdict: the rule, its statement and its check are read again from the register at
+  that commit. A witness checker MUST NOT credit a passing `holds rule` row whose Result
+  cell lacks the register commit, the same reference or a check in the Go-test form. An
+  audit that can read the register (the reference implementation's `verifyrun --check`)
+  re-derives the row: it reads the register again at the recorded commit, which must be
+  on the trunk's first-parent line, and credits the pass only when the witness's check
+  and statement digest are the cited rule's there; a register it cannot read there is
+  could-not-run.
+- The register commit pins what the rule said when the row ran, and `registers-v1.md`
+  §3.1 (a landed record is append-only) is what makes that text the rule's only text: a
+  rule changed after it landed would leave two texts for one id, and the commit alone
+  would not show which one a delivered brief was judged against. The executor does not
+  take §3.1 on trust. For each cited rule it reads every version of the register on the
+  trunk's first-parent history up to the trunk tip, finds the rule's record in each by
+  its `id` (never by its file name, so a record moved or renamed to another file is the
+  same record), and refuses the rule when any
+  version that carries it states it differently from the register commit, when the
+  record has since dropped it, or when it was dropped and put back; history it cannot
+  read in full (a shallow clone, a version holding a record that does not parse or is not
+  a regular file, or a version holding the record's id in more than one file) is
+  could-not-check. A changed rule comes in as
+  a new rule that supersedes the old one, which the superseded refusal then reports.
 - Prose deliverables (docs, articles) MUST use PRESENCE gates: checks that required
   elements exist (file, section, token). The Verify section MUST state that
   it gates presence, not quality; quality is owned by the review gate.
@@ -574,9 +832,11 @@ implementation checks only partly, and section 9.2 says which:
 
 ### 5.5 Data-first decomposition
 
-A brief implementing two distinct roles SHOULD be split into two. A brief whose Task
-section exceeds approximately five steps or touches more than two subsystems SHOULD
-be split at authoring time.
+Apply §1.2's capability and prerequisite boundaries. A brief implementing distinct,
+separately deliverable roles SHOULD be split. Task length and subsystem count are cues
+to review scope, not automatic split criteria: one coherent delivery may cross several
+subsystems, while a short brief may still bundle capabilities needed at different times.
+Do not split a required invariant or joined acceptance merely to meet a size heuristic.
 
 ## 6. Execution tiering
 
@@ -669,3 +929,20 @@ A conforming linter MUST:
 Items 5, 7, and 10 are the clauses where the reference implementation is presently
 non-conforming. They are stated as MUSTs because the specification governs; they are
 labelled here so an adopter is not surprised by a green lint that did not check them.
+
+## Allocated reader negotiation contract
+
+[reader-capabilities-v1](reader-capabilities-v1.md) defines the versioned advertisement
+and `reader-requirements` envelope used by the shared preflight. JSON version discovery
+adds `readerCapabilities`; the existing fields and bare version output are unchanged.
+`brief-v4` is allocated (§3.5). `statusgen newbrief` writes it only on an explicit
+`--schema brief-v4` after every supplied required reader's advertisement (`--reader-caps`)
+and its own are assessed `supported` for the record's `reader-requirements`; zero supplied
+advertisements, an unreadable or malformed one, or any `unsupported` reader refuses before
+any write. `--schema legacy` is the explicitly selected supported legacy mode, and a
+`--requires-milestone` without `brief-v4` is refused, never silently dropped. The `reader-requirements` envelope is required on every `brief-v4` record: a
+reader that checks only envelopes treats a record without one as carrying no requirement
+and would read it as a legacy brief. The parser refuses a `brief-v4` record whose envelope
+is absent, or whose requirements a reader advertising only `brief-v1`..`brief-v3` would
+assess as supported. Milestone-start
+keys stay off legacy schemas. The §3.7–3.8 rollout holds on operational use remain in force.

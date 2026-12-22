@@ -28,27 +28,28 @@ schema: paired-versions-v1
 
 # LEFT side of the pairing: the plugin version this manifest is paired for.
 # Must match plugins/assay/.claude-plugin/plugin.json `version`.
-plugin: "1.0.55"
+plugin: "1.0.107"
 
 # RIGHT side: the statusgen release the plugin above is paired with.
 statusgen:
   # Release home the umbrella statusgen binaries are published from (public).
   release_home: medici-finance/assay
   # Concrete, pinned repo-level semver tag. Never a floating/rolling ref.
-  tag: v1.0.52
+  tag: v1.0.106
   # Per-platform channel-E pins: `<artifact> <tag> <sha256>`, the exact shape the adopter's
-  # `.assay-versions` carries. sha256 values harvested from the v1.0.52 release checksums.txt.
+  # `.assay-versions` carries. sha256 values harvested from the v1.0.106 release checksums.txt.
   platforms:
-    darwin-arm64: statusgen-darwin-arm64 v1.0.52 01aed27b2b9002278f4bf5f9d53bd8009a780e695452f26723968d23d11daa49
-    darwin-amd64: statusgen-darwin-amd64 v1.0.52 4b38cc1f248e0057cb913ec2f5e814ca237fac32587f0f1b2885c03a0de882b1
-    linux-amd64:  statusgen-linux-amd64  v1.0.52 91ca2fa232edcb48164dd11d24fe31b950ccc6806ca4903216c8881ee24d680e
-    windows-amd64: statusgen-windows-amd64.exe v1.0.52 4d5fa52d4ffbbbf5fd1026ab9ece89cd59d5020c334e6f72520d00d95cd20bd6
-    windows-arm64: statusgen-windows-arm64.exe v1.0.52 08717c78ec71372f7505fa71167485cd50632238b9516c0263eade45742bd99b
-    # linux-arm64: no published statusgen-linux-arm64 asset in the v1.0.52 release either.
-    #   Left out deliberately rather than pinned to an invented hash; the install skill REFUSES
-    #   (never guesses) when the pin line for a detected platform is absent.
+    darwin-arm64: statusgen-darwin-arm64 v1.0.106 e0ce04f8c5cd643d391b347071fb3fa746fad86dba030524bf8e8e388957c3d3
+    darwin-amd64: statusgen-darwin-amd64 v1.0.106 c7cd83d9ad8bf8094381544a0fbc2d1de2e34794229235662a74965bd12a1946
+    linux-amd64:  statusgen-linux-amd64  v1.0.106 c9d539aa8ef2612e15c864bc98606d1bcdc7400166330d2b143e7ba70ef7fe14
+    windows-amd64: statusgen-windows-amd64.exe v1.0.106 f3213182cd2e0657d4e1100acad93247cf077e5944d014962cf7528b85c77df5
+    windows-arm64: statusgen-windows-arm64.exe v1.0.106 be06894f7c8393e76a13fe56d77edd2c28ed61e742789374835132baaabe8b8a
+    # linux-arm64: the v1.0.106 release now publishes a statusgen-linux-arm64 asset, but this
+    #   re-pin does not add a pin line for it (the desk-tools side still has no linux-arm64
+    #   asset). Left out until a deliberate follow-up; the install skill REFUSES (never guesses)
+    #   when the pin line for a detected platform is absent.
     # The two windows arms above are pinned like any other platform: `statusgen-windows-
-    #   {amd64,arm64}.exe` have shipped in every release since v0.26.0, and v1.0.52 publishes both,
+    #   {amd64,arm64}.exe` have shipped in every release since v0.26.0, and v1.0.106 publishes both,
     #   so both hashes come from its checksums.txt.
 
 # The optional desk-role binaries (deskboard, deskpr, deskevidence, deskfile, deskpost, …), shipped
@@ -59,20 +60,20 @@ desk-tools:
   # Same public release home the statusgen binaries are published from.
   release_home: medici-finance/assay
   # Pinned to the SAME tag as statusgen above — the desk binaries and statusgen are cut together.
-  tag: v1.0.52
+  tag: v1.0.106
   # Per-platform channel-E pins: `<artifact> <tag> <sha256>`. The artifact is a `.tar.gz` (the
   # desk-tools ship as a tarball of binaries, not a single file). sha256 values harvested from the
-  # v1.0.52 release checksums.txt — never hand-invented.
+  # v1.0.106 release checksums.txt — never hand-invented.
   platforms:
-    darwin-arm64: desk-tools-darwin-arm64.tar.gz v1.0.52 0337a4ae86967f40a050f38ca3e6458ace2a33229b61714cc4ac897c5b7ff4a4
-    darwin-amd64: desk-tools-darwin-amd64.tar.gz v1.0.52 c3203bd3067f15094bbdb66fbebdd58ec4f34e144532019cfcb95a61bd707cda
-    linux-amd64:  desk-tools-linux-amd64.tar.gz  v1.0.52 26483f7a95b5e513ce72b71147bc6bff28c5a0e78a19ea73cfa0f11c9b6ed6a9
-    windows-amd64: desk-tools-windows-amd64.tar.gz v1.0.52 ba471d85b997667e204382e5b4ba013fbfcf6d701ec04050418e3d5bd52f73d0
-    windows-arm64: desk-tools-windows-arm64.tar.gz v1.0.52 e728a16651070c066899454f4d970e1b4cba8cf3026de8f87fe2e968b1db32a2
-    # linux-arm64: no published desk-tools-linux-arm64 asset in the v1.0.52 release either.
+    darwin-arm64: desk-tools-darwin-arm64.tar.gz v1.0.106 01e9925463d5c6cfb25f36ef82452e0ea859b918f5b6028f20778c4fdab526e2
+    darwin-amd64: desk-tools-darwin-amd64.tar.gz v1.0.106 5df79704525a369da35a32330da052818f711936a60b664b1804644542cb486b
+    linux-amd64:  desk-tools-linux-amd64.tar.gz  v1.0.106 35c900f8abaed207a9877a1af722e1a3dfe320117cf447ff2607f188a08ddaa8
+    windows-amd64: desk-tools-windows-amd64.tar.gz v1.0.106 8a455f08301010b4fb9fa30a2d0298357b4cbb3aed0b9bee9bc2656e207b7571
+    windows-arm64: desk-tools-windows-arm64.tar.gz v1.0.106 4362356a4519714f99c9d6b8fbf03877f9abc2108da946afa03f2ca2b82399c6
+    # linux-arm64: no published desk-tools-linux-arm64 asset in the v1.0.106 release either.
     #   Left out deliberately rather than pinned to an invented hash; the acquisition REFUSES
     #   (never guesses) when the pin line for a detected platform is absent — same as statusgen.
-    # The two windows arms above mirror the statusgen ones: v1.0.52 publishes
+    # The two windows arms above mirror the statusgen ones: v1.0.106 publishes
     #   `desk-tools-windows-{amd64,arm64}.tar.gz`, so they are pinned rather than deferred.
 
 # The HARNESS CONTAINER IMAGE — the witness-runner container `statusgen verifyrun --in-container`
@@ -98,5 +99,5 @@ desk-tools:
 harness:
   release_home: medici-finance/assay
   image: ghcr.io/medici-finance/assay/desk-tools
-  tag: v1.0.52
-  digest: sha256:64f131ec208def087b50565a4ddd407b95bd89ac418a86597ad1bac1d29047d3
+  tag: v1.0.106
+  digest: sha256:768eef586addad4ca033c54eae420c8a5905d6c278b7fc2ac8639910c6849373

@@ -26,18 +26,35 @@ type reply struct {
 // install wires the recording seam and returns (home, root). root is a REAL directory
 // containing the consumer scripts this verb wraps, because their PRESENCE is a
 // precondition the verb checks on disk.
+// installGitHub is install for a fixture whose forge is the fake GitHub server: it names
+// allowedRepo's forge in the fixture roster, so the stamp and packet steps never resolve it from
+// the enclosing checkout's origin remote, which a verifier host does not have (#9174).
+func (s *stub) installGitHub(t *testing.T) (home, root string) {
+	t.Helper()
+	home, root = s.install(t)
+	pinFixtureForge(t, home, allowedRepo)
+	return home, root
+}
+
 func (s *stub) install(t *testing.T) (home, root string) {
 	t.Helper()
 	oldAttest := attestVerifierDispatchFn
 	attestVerifierDispatchFn = func(dispatchOpts, string, string) (string, error) { return "OK: fixture pre-work attestation", nil }
 	t.Cleanup(func() { attestVerifierDispatchFn = oldAttest })
+	// A brief-shaped item key names a brief, and one that resolves nowhere is refused (#6173). Most
+	// fixtures here dispatch a brief-shaped key over a checkout that carries no board at all, so the
+	// harness relaxes only that case (boardlessKeyBrief); a fixture that plants the stream's
+	// directory gets the real resolver, and briefkey_test.go pins the refusal itself.
+	oldKeyBrief := keyBriefFn
+	keyBriefFn = boardlessKeyBrief
+	t.Cleanup(func() { keyBriefFn = oldKeyBrief })
 	t.Setenv("DESK_LOOP", "the-desk")
 	home = t.TempDir()
 	root = t.TempDir()
 	// A real --brief must resolve now (resolveBrief refuses one that names no file), so the item
-	// checkout carries the `spec.md` the human-gate tests pass. It has no frontmatter: it gates on
+	// checkout carries the `spec.md` the human-gate tests pass. It names example/01 and gates on
 	// nothing by itself, so only an explicit --gate-human makes those items human-gated.
-	if err := os.WriteFile(filepath.Join(root, "spec.md"), []byte("# example spec\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "spec.md"), []byte("---\nbrief: example/01\n---\n# example spec\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
@@ -342,6 +359,17 @@ func TestStaleClaimIsNotReportedAsLive(t *testing.T) {
 		{"dispatched within the 120m TTL is a genuine live holder", held("dispatched", 42), false},
 		{"claimed past the shorter 20m TTL (never reached progress)", held("claimed", 25), true},
 		{"claimed within the 20m TTL is still setting up — live", held("claimed", 5), false},
+		{"reclaim note describes the previous holder", strings.Replace(held("claimed", 8), " at=", " note=TTL:_state=claimed_age=35m_>=_20m at=", 1), false},
+		{"a young historic age cannot hide an expired claim", strings.Replace(held("claimed", 21), " at=", " note=old_age=2m at=", 1), true},
+		{"a diagnostic before the primary record", "claim store notice\n" + held("claimed", 21), true},
+		{"age missing on primary held line", strings.Replace(held("claimed", 5), "age=5m", "age=?m", 1) + "\ndispatch-claim: ALIAS-HELD other — state=claimed age=45m", false},
+		// A steal reason's newline (sanitized to a space by older writers) or tab leaves a
+		// standalone age= token in the note, ahead of the tool's own trailing age= field.
+		{"newline-split note age on a young claim", strings.Replace(held("claimed", 8), " at=", " note=reclaim age=35m at=", 1), false},
+		{"tab-split note age on a young claim", strings.Replace(held("claimed", 8), " at=", " note=reclaim\tage=35m at=", 1), false},
+		{"newline-split young note age on an old claim", strings.Replace(held("claimed", 25), " at=", " note=reclaim age=2m at=", 1), true},
+		{"note age cannot stand in for an unreadable age", strings.Replace(strings.Replace(held("claimed", 5), "age=5m", "age=?m", 1), " at=", " note=x age=35m at=", 1), false},
+		{"note state cannot stand in for the claim's state", "dispatch-claim: HELD assay--item-1 — dispatch-claim assay--item-1 owner=other-session note=x state=claimed at=2026-08-24T00:00:00Z age=45m", false},
 	}
 	for _, c := range cases {
 		t.Run(c.why, func(t *testing.T) {
@@ -359,6 +387,10 @@ func TestStaleClaimIsNotReportedAsLive(t *testing.T) {
 			}
 			if deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
 				t.Fatalf("rc = %d, want %d (refused)", deskkit.ExitCodeOf(err), deskkit.ExitRefused)
+			}
+			// The refusal names the requested key's own HELD line, never a diagnostic before it.
+			if !strings.Contains(err.Error(), "Existing claim: dispatch-claim: HELD assay--item-1 ") {
+				t.Errorf("the refusal does not name the primary HELD line: %s", err.Error())
 			}
 			isStale := strings.Contains(err.Error(), "STALE")
 			isLive := strings.Contains(err.Error(), "already claimed by a LIVE holder")
@@ -859,6 +891,7 @@ func TestCommonKitIsNotSelectableAsAClass(t *testing.T) {
 
 // EVERY class gets the common clauses. This is the assertion that stops a class kit's
 // "see the common kit" pointer from being a promise nothing keeps.
+// regression: #9505
 func TestEveryClassPromptCarriesTheCommonClauses(t *testing.T) {
 	for _, kit := range kitNames() {
 		s := &stub{}
@@ -879,6 +912,16 @@ func TestEveryClassPromptCarriesTheCommonClauses(t *testing.T) {
 			"NEVER re-attempt the same effect",    // C2, no-evasion
 			"KUBECONFIG=/dev/null",                // C3, offline envelope
 			"could-not-check",                     // C4, three-state instruments
+			// C2's one tool-change exception, and its condition.
+			"write the IDENTICAL content to the SAME target",
+			"When the refusal itself names a data-only remedy",
+			// C8, stop a process only by a recorded id.
+			"Never use `pkill`, `killall`, or a `kill` fed by `pgrep`.",
+			"Record the process id (`$!`) when you start the process.",
+			"`ps -p <pid> -o command=`",
+			"then run `kill <pid>`.",
+			"Do not discard the output of the stop command.",
+			"leave the process running and report it",
 		} {
 			if !strings.Contains(string(body), want) {
 				t.Errorf("the %q prompt is missing the common clause %q", kit, want)
@@ -935,6 +978,7 @@ func TestVerifierPlanItemKeyIsTranslatedForTheClaimTool(t *testing.T) {
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/verifier-home")
 
+	bkSpec(t, root, "verdict-lane/05")
 	promptFile := filepath.Join(t.TempDir(), "p.md")
 	rc := run([]string{"verdict-lane/05", "--root", root, "--kit", "verifier", "--model", "gpt-6-astra", "--brief", "spec.md",
 		"--prompt-file", promptFile})
@@ -1086,6 +1130,7 @@ func TestClaimRefusalWithNoHolderIsNotReportedAsACollision(t *testing.T) {
 				c.show,
 			}
 
+			bkSpec(t, root, "verdict-lane/05")
 			err := cmdDispatch(append(c.args, "--root", root))
 			if err == nil {
 				t.Fatal("a refused acquire returned nil")
@@ -1273,5 +1318,19 @@ func TestKillSwitchIsHonoured(t *testing.T) {
 	}
 	if len(s.calls) != 0 {
 		t.Error("a disabled deskdispatch still ran a child process")
+	}
+}
+
+// regression: #8680
+func TestDispatchHelperCustody(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "helper")
+	if err := os.WriteFile(p, []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(p))
+	for _, name := range []string{p, "helper"} {
+		if _, err := dispatchExecutable(name); err == nil {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }

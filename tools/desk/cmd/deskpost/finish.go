@@ -78,10 +78,9 @@ package main
 // `finish security-review`. The check stops a run from releasing the OTHER lane's
 // conventionally named claim; it does not prove which lane a key was dispatched for.
 //
-// WHAT THE RELEASE DOES NOT CHECK: who holds the claim. The claim record names the
-// dispatcher that placed it, and a reviewer is handed the key and nothing that identifies
-// that dispatcher, so there is nothing sound to compare. A run holding this lane's key for
-// this change can release that claim whoever placed it.
+// A held claim is released only when its holder and review-run field match the
+// dispatch evidence in this checkout, at the revision the store returned.
+//
 //
 // TWO AUDIT ROWS ON A FULL RUN. The first is the post step's, as for the plain verdict verbs;
 // its argument digest is this invocation's. Confirm is a read and writes none. The second is
@@ -92,13 +91,15 @@ package main
 // toward that budget afterwards like any other.
 
 import (
-	"errors"
 	"flag"
 	"fmt"
-	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/reviewhome"
 )
 
 const (
@@ -153,8 +154,10 @@ func cmdFinish(argv []string) int {
 	// The SAME parse the verdict verb runs, plus --claim. argv[1:] is exactly what that verb
 	// is handed, so the positionals, the three required flags, the full-sha rule and the
 	// shared modifiers are parsed once, in one place.
-	var claim *string
+	var claim, home, attempt *string
 	a, code, ok := parseVerdictArgs(lane.verb, lane.verdictValues, argv[1:], func(fs *flag.FlagSet) {
+		home = fs.String("review-home", "", "dispatched checkout for retirement")
+		attempt = fs.String("dispatch-ref", "", "exact checkout dispatch attempt")
 		claim = fs.String("claim", "", "the dispatch claim key to release once the verdict is confirmed (required)")
 	})
 	if !ok {
@@ -191,6 +194,42 @@ func cmdFinish(argv []string) int {
 		}
 		return 2
 	}
+	if (*home == "") != (*attempt == "") || (*attempt != "" && !deskkit.ValidDispatchRef(key, *attempt)) {
+		_, _ = fmt.Fprintln(stderr, "deskpost finish: --review-home and its matching --dispatch-ref are required together")
+		return 2
+	}
+	// A reviewer invoking the legacy spelling from its dispatched checkout also
+	// hands off its own attempt. Other working directories retain the plain finish:
+	// a directory whose review stamp cannot be read proves no handoff, so it posts
+	// without one (the checkout then keeps its ordinary cleanup rules), and only a
+	// stamp that IS read binds the strict checks below.
+	if *home == "" {
+		if top, err := gitcore.Toplevel("."); err == nil {
+			admin, err := gitcore.GitDir(top)
+			var stamp reviewhome.Stamp
+			if err == nil {
+				stamp, err = reviewhome.ReadStamp(admin)
+			}
+			if err != nil {
+				_, _ = fmt.Fprintf(stderr, "deskpost finish: no checkout handoff (the review stamp in %s cannot be read: %v)\n", top, err)
+			} else if stamp.ReviewAttempt != "" {
+				*home, *attempt = top, stamp.Attempt
+			}
+		}
+	}
+	var checkout reviewhome.Receipt
+	if *home != "" {
+		rt, err := filepath.EvalSymlinks(*home)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return deskkit.ExitUnverifiable
+		}
+		checkout = reviewhome.Receipt{Home: rt, Repo: repo, PR: a.pr, Key: key, Attempt: *attempt, Head: a.head}
+		if _, _, err := checkout.Identity(); err != nil {
+			_, _ = fmt.Fprintf(stderr, "deskpost finish: checkout handoff: %v\n", err)
+			return deskkit.ExitUnverifiable
+		}
+	}
 	shape, ok := lane.shapeFor(a.verdict)
 	if !ok {
 		// Hand the bad value to the verb's own writer so the message and exit code are its.
@@ -224,12 +263,20 @@ func cmdFinish(argv []string) int {
 		return deskkit.ExitUnverifiable
 	}
 
+	if *home != "" {
+		checkout.Review = finishReviewRef(repo, a.pr, posted)
+		if err := checkout.Confirm(); err != nil {
+			_, _ = fmt.Fprintf(stderr, "deskpost finish: verdict confirmed, checkout handoff failed before claim release: %v\n", err)
+			return deskkit.ExitUnverifiable
+		}
+	}
+
 	// Step 3 — release the dispatch claim.
 	state, err := releaseReviewClaimFn(a.owner, a.name, key)
 	finishReleaseAudit(argv, repo, a.pr, a.head, key, state, err)
 	if err != nil {
 		fmt.Fprintf(stderr, "deskpost finish: STOPPED at step 3 of 3 (release) — the verdict IS posted and confirmed (%s, %s at %s), "+
-			"but the claim %s is STILL HELD: %s. Run this command again, or release the claim with the release command in your assignment\n",
+			"but the claim %s is STILL HELD: %s. Retry from the original review checkout for a transient failure. If ownership is unproven, leave the claim with the dispatching desk\n",
 			finishReviewRef(repo, a.pr, posted), posted.State, a.head, key, firstLineOf(err.Error()))
 		if c := deskkit.ExitCodeOf(err); c != deskkit.ExitOK {
 			return c
@@ -318,65 +365,77 @@ func finishReviewRef(repo string, pr int, r reviewInfo) string {
 	return fmt.Sprintf("%s#%d/review-%d", repo, pr, r.ID)
 }
 
-// releaseReviewClaim releases the review-dispatch claim key on owner/name and reports
-// "released" or "already-released". key has already passed ValidateReviewClaimKey.
-//
-// WHERE THE CLAIM IS. The store is resolved the way every claim writer resolves it
-// (deskkit.ResolveClaimStore) and a configured store is released through its own Remove — the
-// configured store is never swapped for another one. With no store configured the claim is a
-// ref on the forge under deskkit.DispatchClaimActiveRefsPrefix — the namespace the claim tool
-// writes and the one this tool's own liveness read looks in (claimliveness.go) — and it is
-// deleted through the reviewer identity's typed forge operation, which validates the ref path
-// before any request exists.
-//
-// "ALREADY GONE" IS VERIFIED, NEVER ASSUMED. A delete the forge answers with not-found (or
-// with unprocessable, which is how some forges answer a delete of a missing ref) is followed
-// by a read of that one ref: only a positive "absent" is reported as already-released. A
-// forbidden, a server error or an unreadable ref is a failure — the claim may still be held.
-func releaseReviewClaim(owner, name, key string) (string, error) {
-	repo := owner + "/" + name
-	res, err := deskkit.ResolveClaimStore(repo)
-	if err != nil {
-		return "", err
-	}
-	if res.Store != nil {
-		outcome, existed := res.Store.Remove(key)
-		if outcome != deskkit.ClaimWriteApplied {
-			return "", deskkit.Unverifiable(fmt.Sprintf("the %s claim store did not release %s (%s)",
-				res.Label(), key, res.Store.TransportCause()), nil)
-		}
-		if !existed {
-			return finishClaimAlreadyReleased, nil
-		}
-		return finishClaimReleased, nil
-	}
-	if !res.Legacy {
-		return "", deskkit.Unverifiable(fmt.Sprintf("the %s claim store is configured for %s but this tool was given no handle to it",
-			res.Label(), repo), nil)
-	}
+type finishLease interface {
+	Read(string) (deskkit.ClaimStoreRecord, deskkit.ClaimReadStatus)
+	RemoveFrom(string, string) deskkit.ClaimWriteOutcome
+	TransportCause() string
+}
 
-	fr := deskkit.ForgeRepo{Owner: owner, Name: name}
-	fg, err := forgeForReviewer(fr)
+var checkoutReviewIdentity = deskkit.WorktreeReviewLeaseIdentity
+
+var reviewerLease = func(repo deskkit.ForgeRepo) (finishLease, error) { return deskkit.ReviewerClaimLease(repo) }
+
+func releaseReviewClaim(owner, name, key string) (string, error) {
+	repo := deskkit.ForgeRepo{Owner: owner, Name: name}
+	res, err := deskkit.ResolveClaimStore(repo.Slug())
 	if err != nil {
 		return "", err
 	}
-	ref := strings.TrimPrefix(deskkit.DispatchClaimActiveRefsPrefix, "refs/") + key
-	derr := fg.DeleteRef(fr, ref)
-	if derr == nil {
+	var lease finishLease = res.Store
+	if lease == nil {
+		if !res.Legacy {
+			return "", deskkit.Unverifiable(fmt.Sprintf("the %s claim store is configured for %s but this tool was given no handle to it", res.Label(), repo.Slug()), nil)
+		}
+		lease, err = reviewerLease(repo)
+		if err != nil {
+			return "", err
+		}
+	}
+	rec, status := lease.Read(key)
+	switch status {
+	case deskkit.ClaimReadFree:
+		return finishClaimAlreadyReleased, nil
+	case deskkit.ClaimReadHeld:
+	default:
+		return "", deskkit.Unverifiable(fmt.Sprintf("could not read %s from %s: %s", key, res.Label(), lease.TransportCause()), nil)
+	}
+	holder, run := checkoutReviewIdentity(repo.Slug(), key)
+	if rec.Version == "" || !reviewLeaseMatches(rec.Msg, key, holder, run) {
+		dir, err := os.Getwd()
+		if err != nil {
+			return "", deskkit.Unverifiable("could not identify the current review directory; run finish from the assigned review checkout", err)
+		}
+		return "", deskkit.Refused(fmt.Sprintf("directory %q and the held review lease do not identify the same dispatch run and holder; run finish from the review checkout named in your assignment", dir))
+	}
+	switch lease.RemoveFrom(key, rec.Version) {
+	case deskkit.ClaimWriteApplied:
 		return finishClaimReleased, nil
+	case deskkit.ClaimWriteRejected:
+		return "", deskkit.Refused("the lease changed after its holder and dispatch run were read; the current claim was preserved")
+	default:
+		return "", deskkit.Unverifiable(fmt.Sprintf("could not conditionally release %s from %s: %s", key, res.Label(), lease.TransportCause()), nil)
 	}
-	var ae *deskkit.ForgeAPIError
-	if errors.As(derr, &ae) && (ae.Status == http.StatusNotFound || ae.Status == http.StatusUnprocessableEntity) {
-		exists, rerr := fg.RefExists(fr, ref)
-		if rerr == nil && !exists {
-			return finishClaimAlreadyReleased, nil
-		}
-		if rerr != nil {
-			return "", deskkit.Unverifiable(fmt.Sprintf("the forge would not delete the claim (HTTP %d) and whether it still exists could not be read", ae.Status), rerr)
-		}
-		return "", deskkit.Unverifiable(fmt.Sprintf("the forge would not delete the claim (HTTP %d) and it still exists", ae.Status), derr)
+}
+
+// The claim writer emits the holder, state, branch, an optional cell marker (written in a
+// cell window that sets ASSAY_CELL) and the review-run, in this order. Ignore a free-form
+// note only after all the structural fields.
+func reviewLeaseMatches(message, key, holder, run string) bool {
+	if holder == "" || holder == "unknown" || !deskkit.ValidDispatchRef(key, run) {
+		return false
 	}
-	return "", derr
+	body, _, _ := strings.Cut(message, " note=")
+	fields := strings.Fields(body)
+	if len(fields) == 7 {
+		cell, ok := strings.CutPrefix(fields[5], "cell=")
+		if !ok || cell == "" {
+			return false
+		}
+		fields = append(fields[:5:5], fields[6])
+	}
+	return len(fields) == 6 && fields[0] == "dispatch-claim" && fields[1] == key &&
+		fields[2] == "owner="+holder && (fields[3] == "state=claimed" || fields[3] == "state=dispatched") &&
+		strings.HasPrefix(fields[4], "branch=") && len(fields[4]) > len("branch=") && fields[5] == "review-run="+run
 }
 
 // firstLineOf is the first line of a possibly multi-line message, for a one-line stop.

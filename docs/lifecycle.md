@@ -48,7 +48,9 @@ distinct, owned step, not a side effect of merge.
   `spec/workflow-pattern-v1.md`), the working-diff/PR review above is the pattern's `review`
   node (role `reviewer`, `evidence: review`); post-merge verification is the pattern's `verify`
   node (role `verifier`, `evidence: witness`), which is also the pattern's `join` — its
-  integration check.
+  integration check. Between review and verify, `merge` is a human decision node
+  (`role: human`, no actor or effects), closed by the person's authenticated merge of the
+  approved head. Its decision record declares that act; it does not authenticate its author.
 - A **workflow instance** (`spec/workflow-instance-v1.md`) binds that pattern to one work
   item in one Cell and pins the acceptance version the gates review against. A brief's
   `version:` bump makes an instance bound to the earlier version stale; it is superseded by a
@@ -70,7 +72,15 @@ publication receipt and retirement are separate observations. Execution can succ
 while acceptance is held; accepted work can await publication; Complete can retain a
 resource-retirement hold. Observation times and typed hold owners/events are explicit.
 This contract wires no runtime and changes no independent review, verification, human
-decision or publication gate. Complete applicability context remains graph-execution/30.
+decision or publication gate. [`evaluation-context-v1`](../spec/evaluation-context-v1.md) adds complete explicit
+source/fact/dependency frontiers, evaluator/query/options/policy/environment identities,
+access epoch, generation, cutoff and lease/access expiry. Its fingerprint identifies
+immutable derivation, not authority. Pure applicability holds incomplete inputs and
+requires reevaluation when membership, epochs, policies or generations change, or at
+the earliest expiry even with unchanged source hashes. Current admission independently
+checks authorization and authority; offline computation retains its snapshot cutoff.
+Planned admission /14 consumes current context; store /19 preserves original bounds
+on reload rather than renewing them. No production gate cache is activated.
 
 ## STATUS.md — a single-writer generated artifact
 
@@ -109,6 +119,20 @@ prevent). It weighs:
   `could-not-check`, never silently treated as satisfied. An **in-progress** brief is never
   re-gated by this rule — eligibility only governs whether `todo` work starts, not whether
   started work continues.
+- **Handoff edge (graph-execution/45)** — a producer brief may declare `handoffs:` naming one
+  consumer that can start from the producer's landed delivery before the producer is
+  `verified`. This is an extra satisfaction path for that ONE `depends:` edge, not a new
+  lifecycle state: the producer still moves `implemented` → `verified` → `done` as above. The
+  edge is satisfied by a `consumer-receipt-v1` record (`statusgen receipt`), derived from the
+  mainline landing commit of the delivering PR and the producer's contract Verify row,
+  recorded by the id-pinned verifier at that commit, or at a later commit on main's
+  first-parent chain up to the main head. Without a valid receipt the edge holds
+  with one typed code and owner (`awaiting-delivery`, `awaiting-contract-run`,
+  `contract-failed`, `receipt-stale`, `receipt-wrong-consumer`); offline it is
+  `could-not-check` and the consumer waits as before. A receipt never satisfies a `gates:`
+  entry, a human gate or a release gate. Before claim, `deskdispatch` derives the receipt
+  again against main as its checkout last fetched it, and ignores any receipt carried with
+  the request. The board's "Waiting on a delivery" section lists each such edge.
 
 **When the claim read fails, the board says so.** Claim exclusion needs `git ls-remote
 origin`; when that times out or errors, Next-up is an *unfiltered superset* — it lists briefs

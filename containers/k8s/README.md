@@ -21,6 +21,9 @@ packaging review does not supply it. Agent-execution/09 owns managed boot and
 isolation; desk-containers/28 owns the managed operator; /29 owns real-profile
 qualification. A Running Pod does not acquire a role lease or authorize effects.
 
+The [five-role lifecycle rehearsal](../../docs/kubernetes-compatibility-qualification.md)
+exercises the compiled CLI against a local Kubernetes fixture.
+
 Each desk's container log is also a session transcript: `tty: true` sends terminal
 output, including echoed input and anything a command prints, to the runtime log.
 Treat logs as compatibility key-custody material even if a session normally prints
@@ -56,12 +59,21 @@ not measured capacity promises. Supply an approved storage class with suitable
 retention, backup and access controls. StatefulSet deletion and scale-down
 retain PVCs; namespace deletion or explicit PVC deletion can still destroy data.
 
-The process uses the pinned images' `desk` account at UID/GID 999, with fsGroup 999
+The process uses the pinned images' `desk` account at UID/GID 999 (pinned in the
+base image build; see "Image account verification" below), with fsGroup 999
 granting write access to `/work` and group read on the 0440 Secret volume. No privileged ownership-fix init
 container is used. Validate CSI fsGroup handling and preflight readability before
 admitting a profile. Kubernetes Secret files otherwise default to root ownership;
 0400 alone would be unreadable to this non-root process. The mount remains
 read-only, and only `app.pem` is projected.
+
+Each role container carries exactly three inline env entries: `ASSAY_DESK`, the
+canonical `ASSAY_APP_PEM_FILE` path, and `GODEBUG=multipathtcp=0`. The last one
+turns off the MPTCP listeners Go has opened by default since 1.24, as a stopgap
+for CVE-2026-98432 (a Linux kernel use-after-free in that path). It is fragile:
+it covers only Go programs that read it, and a later override undoes it. Patched
+node kernels are the real fix. The checker rejects a role container that drops it
+or turns MPTCP back on.
 
 `secrets.example.yaml` contains empty named skeletons for all ten Secrets, with
 required keys listed only in comments; it is excluded from the build. These
@@ -90,9 +102,12 @@ sh containers/k8s/check.sh --source-secrets --self-test
 
 Required installed tools: Kustomize **v5.8.3**, kubeconform **v0.8.0**, gitleaks
 **8.30.1** (the existing repository scanner pin), Python 3.9+ and the repository's
-Go toolchain with its existing `gopkg.in/yaml.v3 v3.0.1` module cached. No tool is
-installed by the checker. The small Go YAML-to-JSON adapter runs from the existing
-desk module; Python's standard library performs the package assertions. No new
+Go toolchain with its existing `gopkg.in/yaml.v3 v3.0.1` module cached. Self-tests
+also require the Python bytecode inventory of both checker import roots, this
+package and `tools/release`, to remain unchanged. The checker disables bytecode
+writes before importing package fixtures or the image-record contract in every mode.
+No tool is installed by the checker. The small Go YAML-to-JSON adapter runs from
+the existing desk module; Python's standard library performs the package assertions. No new
 parser or package dependency is introduced. The scanner uses the repository's
 existing `.gitleaks.toml`, redacts output, ignores inline allow directives and
 also scans decoded Secret.data. Its staged positive controls prove that an
@@ -107,6 +122,10 @@ local schemas, without a default/HTTP fallback. Missing tools/caches report
 only completed clean checks exit 0. No kubectl or discovery call runs. These
 checks prove packaging; runtime behavior, endpoint reachability, effective policy,
 model usage and recovery remain for qualification.
+
+Offline tooling uses Go’s default cache locations or the exported `GOPATH`,
+`GOMODCACHE`, `GOCACHE` and `GOTMPDIR` paths. Export a custom cache path
+when it was configured through `go env -w`. The child processes set `GOENV=off`.
 
 The package source scan is independent of the repository-wide credential scan.
 It scans the whole tracked/unignored package, including unrendered examples and
@@ -125,10 +144,35 @@ The five manifests consume the `linux/amd64` immutable role references from
 `release-images.json`, SHA-256
 `ff9237178e5bbf9523012a83e2366b99d2ff3cd0092c6116ad4c0dee08afdd64`.
 Published source revision: `2718fc978b7454f0f2aa422e1236fb6ad543e0d2`.
-The node selector matches that published platform. To update, verify the new
-release asset against its published checksums, update all five references from
-that same release and repeat both offline checks. No registry lookup occurs
-inside `check.sh`; a well-formed digest is not a fresh image availability proof.
+The node selector matches that published platform.
+
+[`release-images.json`](release-images.json) in this directory is that release
+asset, kept **byte for byte**: it is the record the release build itself wrote
+(schema `release-images-v1`, see [release images](../../docs/release-images.md)),
+naming the umbrella version, the source revision it was built from and the
+registry manifest digest of every image it pushed. Its SHA-256 is the one listed
+for it in that release's `checksums.txt`. Each manifest's `image:` line cites it,
+and `check.sh --base` binds them: it requires the record's bytes to hash to the
+SHA-256 pinned in `check.py` (`RECORD_SHA256`, the value stated above, which
+this README must also state), validates the record with the release's own
+contract validator (`tools/release/images_contract.py`), explicitly allowing
+the pre-deskd image set `LEGACY_NAMES` that this pinned record predates, and rejects any role
+reference that is not exactly the one the record holds for that role (a digest no
+release recorded, another role's digest, or a recorded digest under another
+tag). `testdata/mutations.py` plants each of those at every role, plus a
+fabricated digest written into both the record and one manifest, which only the
+pin rejects. The check is offline and never contacts the release: the pin makes
+a record edit change `check.py` and this README too, and a reviewer confirms that
+value against the release's `checksums.txt`.
+
+To update, from one selected release: download its `checksums.txt` and
+`release-images.json`, confirm `sha256sum -c` passes for the record, replace this
+file with the downloaded bytes unchanged, copy the five role references from it
+into the manifests, update the release, SHA-256 and source revision above and
+`RECORD_SHA256` in `check.py`, and repeat both offline checks. Never hand-edit the record: a record that is not the
+release's own bytes no longer binds anything. No registry lookup occurs inside
+`check.sh`; a well-formed digest is not a fresh image availability proof, and the
+record states integrity and version alignment, not a signed build attestation.
 
 ### Image account verification
 
@@ -140,10 +184,16 @@ negative control failed Node user lookup with `ENOENT` in every image. No model
 entrypoint, credentials, host mounts or container network were used. This verifies
 the pinned image account; it does not qualify CSI or live Secret permissions.
 
-The Dockerfile allocates a system account without a numeric pin. A rebuild or
-matching source line alone therefore does not prove the published artifact's
-identity. At each image update, acquire the exact reviewed digests explicitly,
-then run this local check for **every** role before adopting those references.
+`containers/base/Dockerfile` now pins the account: `groupadd --gid 999` and
+`useradd --uid 999`, followed by a build step that fails unless `desk` resolves to
+`999:999`. `tools/desk/internal/deskkit/deskuid_test.go` holds that Dockerfile
+line and all five manifests' `runAsUser`, `runAsGroup` and `fsGroup` to the same
+value on every PR, so 999 holds by construction for images built from that
+Dockerfile. The v1.0.52 images above were built before the pin, when system-ID
+allocation happened to yield 999; the check recorded above is what establishes
+their account. Until the manifests move to a release built with the pin, and as a
+cheap confirmation afterwards, acquire the exact reviewed digests explicitly and
+run this local check for **every** role before adopting those references.
 `--pull never` makes a missing local artifact a failure, not an implicit download:
 
 ```sh
@@ -167,6 +217,7 @@ done
 ```
 
 Record each digest and the result. Missing artifacts or an account mismatch hold
-adoption. Update the manifests, the checker's identity invariant, fixtures and
-this procedure together if the image account changes. The static checker rejects
+adoption. Update the Dockerfile pin, `deskuid_test.go`, the manifests, the
+checker's identity invariant, fixtures and this procedure together if the image
+account changes. The static checker rejects
 a different UID, GID or fsGroup at every role; it does not inspect registry images.

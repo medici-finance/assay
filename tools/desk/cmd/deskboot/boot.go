@@ -29,6 +29,7 @@ const (
 	stepBoardFetch      = "board-fetch"
 	stepWorktreeCurrent = "worktree-current"
 	stepFirstSweep      = "first-sweep-prereqs"
+	stepBinaryPin       = "binary-pin"
 )
 
 // bootSteps is the ordered step list, used for the plan output and pinned by a test so a
@@ -50,6 +51,7 @@ var bootSteps = []string{
 	stepBoardFetch,
 	stepWorktreeCurrent,
 	stepFirstSweep,
+	stepBinaryPin,
 }
 
 // loopToTokenRole maps a desk LOOP name (what a session presents in $DESK_LOOP, and what
@@ -195,7 +197,7 @@ func boot(o bootOpts) error {
 	// boot reports something other than red. The refusal text reports what the alarm actually
 	// did; it never claims a filing that did not happen.
 	began = time.Now()
-	if r := runCmd("", "deskroster", "preflight", "--role", tokenRole, "--root", o.root); r.err != nil {
+	if r := runCmd("", "deskroster", preflightArgs(o, tokenRole)...); r.err != nil {
 		summary := preflightSummary(r.stderr, r.stdout)
 		outcome, aerr := fileRedPreflightAlarm(o, tokenRole, summary)
 		if aerr != nil {
@@ -247,6 +249,13 @@ func boot(o bootOpts) error {
 		return err
 	}
 	o.say("%s OK: %s", stepFirstSweep, prereqs)
+
+	// 10 — the binary marker (local hotfix overlay, layer 3). Every cell shim is classified by
+	// the path it execs; a hotfix is printed at every boot and re-checked here, so a hotfix
+	// that outlived its pin, its expiry or the ruling is a refusal, not a silent run.
+	if err := binaryPinStep(o); err != nil {
+		return err
+	}
 
 	fmt.Printf("deskboot: BOOT COMPLETE — role=%s token-role=%s root=%s (%d/%d steps)\n",
 		o.role, tokenRole, o.root, len(bootSteps), len(bootSteps))
@@ -601,6 +610,18 @@ func countLines(s string) int {
 	return strings.Count(s, "\n") + 1
 }
 
+// preflightArgs is the envelope preflight's argv. An explicit --repo is forwarded, so the
+// preflight resolves the same repository (and so the same forge) the token-mint step's
+// resolveRepo does; without it the preflight derives the repository from the landing
+// remote itself, as before (#7533).
+func preflightArgs(o bootOpts, tokenRole string) []string {
+	args := []string{"preflight", "--role", tokenRole, "--root", o.root}
+	if repo := strings.TrimSpace(o.repo); repo != "" {
+		args = append(args, "--repo", repo)
+	}
+	return args
+}
+
 // resolveRepo returns the owner/name the token mints against: --repo when given, else the
 // root's origin remote. A remote it cannot parse is UNVERIFIABLE, never a guess — minting
 // against a guessed installation is how a desk ends up holding a token for the wrong
@@ -620,7 +641,7 @@ func (o bootOpts) resolveRepo() (string, error) {
 		return "", deskkit.Unverifiable(fmt.Sprintf(
 			"step %s: origin %q does not parse to an owner/name — pass --repo <owner/name> rather than "+
 				"letting the mint default to an installation nobody chose.",
-			stepTokenMint, r.stdout), nil)
+			stepTokenMint, deskkit.RedactRemoteUserinfo(r.stdout)), nil)
 	}
 	return slug, nil
 }

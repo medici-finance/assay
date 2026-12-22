@@ -11,6 +11,10 @@ import subprocess
 import sys
 import tempfile
 
+# Self-test fixture imports must leave an admitted verifier's source tree intact
+# in every mode, including source-secret checks that never read image records.
+sys.dont_write_bytecode = True
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 LABEL = 'app.kubernetes.io/name'
@@ -32,13 +36,37 @@ def need(condition, message):
         raise Invalid(message)
 
 
+def bytecode_state():
+    # Every import root the checker loads from: this package (fixtures) and
+    # tools/release (the image-record contract).
+    return {path: (path.stat().st_mtime_ns, path.read_bytes())
+            for base in (HERE, ROOT / 'tools/release')
+            for path in base.rglob('*.pyc')}
+
+
+def offline_env(*, docker_fixture=False):
+    """Environment for local qualification tools and synthetic test children."""
+    names = (
+        'PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'XDG_CACHE_HOME',
+        'GOPATH', 'GOROOT', 'GOCACHE', 'GOMODCACHE', 'GOTMPDIR',
+        'SDKROOT', 'DEVELOPER_DIR', 'MACOSX_DEPLOYMENT_TARGET',
+        'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'LC_COLLATE', 'LC_MESSAGES',
+        'LC_MONETARY', 'LC_NUMERIC', 'LC_TIME', 'TZ',
+    )
+    if docker_fixture:
+        names += ('ASSAY_TEST_DOCKER_HOST', 'ASSAY_TEST_FIXTURE_IMAGE')
+    env = {name: os.environ[name] for name in names if name in os.environ}
+    env.update(KUBECONFIG=os.devnull, GOPROXY='off', GOSUMDB='off', GONOPROXY='none',
+               GOVCS='*:off', GOAUTH='off', GOENV='off', GOTOOLCHAIN='local', GOWORK='off', GOFLAGS='',
+               GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='file')
+    return env
+
+
 def run(args, data=None, cwd=ROOT):
     try:
         return subprocess.run(args, input=data, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, cwd=cwd, timeout=90,
-                              env={**os.environ, 'KUBECONFIG': '/dev/null',
-                                   'GOPROXY': 'off', 'GOSUMDB': 'off',
-                                   'GOTOOLCHAIN': 'local'})
+                              env=offline_env())
     except (OSError, subprocess.TimeoutExpired) as err:
         raise Unavailable(f'{args[0]} could not complete') from err
 
@@ -82,6 +110,43 @@ def roles():
 def safe_file(path, home=HERE):
     need(path.is_file() and not path.is_symlink(), 'manifest must be a regular local file')
     need(path.resolve().is_relative_to(home.resolve()), 'manifest escapes the package')
+
+
+RECORD = HERE / 'release-images.json'
+# The sha256 the selected release's checksums.txt lists for release-images.json.
+# README.md "Image provenance" states the same value; both move together with
+# the record, so a record edit cannot pass without changing this line too.
+RECORD_SHA256 = 'ff9237178e5bbf9523012a83e2366b99d2ff3cd0092c6116ad4c0dee08afdd64'
+RECORD_PIN_MISMATCH = 'release image record is not the pinned release asset'
+
+
+def recorded_images(raw=None):
+    # The release build's own image record (release-images-v1), kept verbatim.
+    # The release's checksums.txt lists the sha256 of these exact bytes, so the
+    # file binds each role digest to the release and source revision that built
+    # it. Its contract validator is reused rather than restated here.
+    if raw is None:
+        safe_file(RECORD)
+        raw = RECORD.read_bytes()
+    need(hashlib.sha256(raw).hexdigest() == RECORD_SHA256, RECORD_PIN_MISMATCH)
+    readme = HERE / 'README.md'
+    safe_file(readme)
+    need(RECORD_SHA256 in readme.read_text(encoding='utf-8'),
+         'README.md does not state the pinned release image record sha256')
+    sys.path.insert(0, str(ROOT / 'tools/release'))
+    try:
+        from images_contract import LEGACY_NAMES, NAMES, PRE_CODEX_NAMES, validate
+    finally:
+        sys.path.pop(0)
+    try:
+        record = json.loads(raw)
+        refs = {i['name']: i['ref'] for i in record['images']}
+        # The pinned v1.0.52 record predates deskd; accept that set by name.
+        return validate(record, record['version'], record['source_revision'],
+                        refs['verify-runner'] + '\n', 'medici-finance/assay',
+                        names=(NAMES, PRE_CODEX_NAMES, LEGACY_NAMES))
+    except (ValueError, KeyError, TypeError) as err:
+        raise Invalid('release image record is not a valid release-images-v1 record') from err
 
 
 def render():
@@ -145,8 +210,9 @@ def schema_check(docs):
     return len(docs)
 
 
-def structured(docs):
+def structured(docs, record=None):
     expected = set(roles())
+    recorded = recorded_images(record)
     need(docs, 'empty render')
     allowed = {'Namespace', 'ServiceAccount', 'StatefulSet', 'NetworkPolicy'}
     seen, workloads, namespaces, accounts, policies = set(), {}, [], [], []
@@ -195,8 +261,8 @@ def structured(docs):
                   'shareProcessNamespace', 'initContainers', 'ephemeralContainers']),
              'host namespaces and additional containers forbidden')
         sec = pod.get('securityContext', {})
-        # The published v1.0.52 images resolve desk as 999:999. Recheck the actual
-        # pinned artifacts per README when updating images, not just a rebuild.
+        # containers/base/Dockerfile pins desk to 999:999 and asserts it at build
+        # time; the v1.0.52 images predate that pin and were checked per README.
         need(sec.get('runAsNonRoot') is True
              and all(sec.get(k) == 999 for k in ['runAsUser', 'runAsGroup', 'fsGroup'])
              and sec.get('seccompProfile') == {'type': 'RuntimeDefault'},
@@ -210,6 +276,7 @@ def structured(docs):
         image = container.get('image', '')
         need(re.fullmatch(r'ghcr\.io/medici-finance/assay/' + re.escape(role)
                           + r':v[0-9.]+@sha256:[a-f0-9]{64}', image), 'immutable role image required')
+        need(image == recorded.get(role), 'role image is not the reference its release build recorded')
         need(not container.get('command') and not container.get('args'), 'preserve role image boot')
         need(not container.get('ports'), 'terminal port exposure forbidden')
         csec = container.get('securityContext', {})
@@ -221,8 +288,9 @@ def structured(docs):
         for group in ['requests', 'limits']:
             need(all(resources.get(group, {}).get(k) for k in ['cpu', 'memory']), 'declared resources required')
         need(container.get('env') == [{'name': 'ASSAY_DESK', 'value': role},
-             {'name': 'ASSAY_APP_PEM_FILE', 'value': '/run/secrets/assay/app.pem'}],
-             'only role identity and canonical PEM path may be inline env')
+             {'name': 'ASSAY_APP_PEM_FILE', 'value': '/run/secrets/assay/app.pem'},
+             {'name': 'GODEBUG', 'value': 'multipathtcp=0'}],
+             'only role identity, canonical PEM path and MPTCP-off GODEBUG may be inline env')
         env = container.get('envFrom', [])
         need(len(env) == 1 and set(env[0]) == {'secretRef'}, 'one role-specific model Secret required')
         model = env[0]['secretRef']
@@ -298,14 +366,214 @@ def scan_sources(paths):
     return len(paths)
 
 
+
+def compatibility_render():
+    component = HERE / 'components/compatibility-cellctl'
+    path = component / 'kustomization.yaml'
+    safe_file(path)
+    conf = yaml_docs(path.read_bytes())
+    need(len(conf) == 1 and conf[0] == {
+        'apiVersion': 'kustomize.config.k8s.io/v1beta1', 'kind': 'Kustomization',
+        'resources': ['../../base', 'rbac.yaml'], 'patches': [{'path': 'workloads.yaml'}]},
+        'compatibility component must use only reviewed local base/patch/RBAC')
+    for name in ['workloads.yaml', 'rbac.yaml', 'candidate.json', 'custody.json']:
+        safe_file(component / name)
+    version('kustomize')
+    return yaml_docs(success(run(['kustomize', 'build', str(component),
+                          '--load-restrictor=LoadRestrictionsRootOnly']), 'compatibility render'))
+
+
+def candidate_images():
+    component = HERE / 'components/compatibility-cellctl'
+    candidate = json.loads((component / 'candidate.json').read_bytes())
+    if candidate.get('state') != 'published':
+        raise Unavailable('compatibility candidate image is unbuilt/unpublished; actual immutable release pin required')
+    need(candidate.get('schema') == 'cell-kube-compat-candidate-v1', 'candidate contract differs')
+    record_path = component / 'candidate-release-images.json'
+    safe_file(record_path)
+    raw = record_path.read_bytes()
+    need(hashlib.sha256(raw).hexdigest() == candidate.get('record_sha256'), 'candidate release record pin differs')
+    record = json.loads(raw)
+    need(record.get('source_revision') == candidate.get('source_revision'), 'candidate source differs')
+    sys.path.insert(0, str(ROOT / 'tools/release'))
+    try:
+        from images_contract import NAMES, PRE_CODEX_NAMES, validate
+    finally:
+        sys.path.pop(0)
+    refs = {item['name']: item['ref'] for item in record['images']}
+    try:
+        # The candidate is stamped from a published release record: accept the
+        # current set, and the pre-codex-runtime set for an older pin.
+        images = validate(record, record['version'], record['source_revision'],
+                          refs['verify-runner'] + '\n', 'medici-finance/assay', names=(NAMES, PRE_CODEX_NAMES))
+    except (KeyError, ValueError, TypeError) as error:
+        raise Invalid('candidate record is not actual release-images-v1') from error
+    need(candidate.get('images') == {role: images[role] for role in roles()}, 'candidate image consumers differ')
+    # Dereference the release's source locally: no GitHub/registry lookup. A source
+    # hash is evidence of source presence, never a substitute for manifest digests.
+    source = candidate['source_revision']
+    need(re.fullmatch('[a-f0-9]{40}', source), 'immutable candidate source required')
+    launcher = success(run(['git', 'show', source + ':containers/k8s/compatibility/desk-session.py']),
+                       'candidate source dereference')
+    need(b'pty.fork()' in launcher and b'compatibility launch and execution-group stop' in launcher,
+         'candidate source has no bounded actual-agent launcher')
+    historical = recorded_images()
+    need(all(images[role] != historical[role] for role in roles()), 'old shell-only image is not an agent candidate')
+    return images
+
+
+def compatibility_structured(docs, pins, custody):
+    need(custody == {'schema': 'cell-kube-compat-custody-v1',
+         'operator': 'existing-role-custodian-only', 'terminal': 'role-custodian',
+         'logs': 'role-custodian', 'nodes': 'role-custodian', 'downstream_logs': 'excluded',
+         'network': 'existing-default-deny-and-explicit-endpoint-allowlist',
+         'activation': 'held-pending-human-qualification'}, 'terminal/log/node/network custody declaration missing')
+    copied = json.loads(json.dumps(docs))
+    normal = [doc for doc in copied if doc['kind'] not in ['Role', 'RoleBinding']]
+    grants = [doc for doc in copied if doc['kind'] in ['Role', 'RoleBinding']]
+    need(len(grants) == 10, 'exact five role-custodian grants/bindings required')
+    old = recorded_images()
+    for role in roles():
+        workload = next((doc for doc in normal if doc.get('kind') == 'StatefulSet' and
+                         doc.get('metadata', {}).get('name') == role), None)
+        need(workload is not None, 'compatibility role missing')
+        spec = workload['spec']; pod = spec['template']['spec']; container = pod['containers'][0]
+        need(spec.get('replicas') == 0, 'installation workloads must be paused')
+        need(container.get('image') == pins[role] and pins[role] != old[role], 'actual new candidate image binding required')
+        need(container.get('args') == ['/usr/local/bin/desk-session'] and not container.get('command'),
+             'preserve credential entrypoint and select bounded agent launcher')
+        need(container.get('readinessProbe') == {'exec': {'command': ['/usr/local/bin/desk-session', '--ready']},
+             'periodSeconds': 2, 'timeoutSeconds': 1, 'failureThreshold': 1}, 'actual agent readiness probe required')
+        need(container.get('terminationMessagePath') == '/dev/termination-log' and
+             container.get('terminationMessagePolicy') == 'File', 'exact lower termination message required')
+        env = container.get('env', [])
+        by_name = {item.get('name'): item for item in env}
+        for name in ('ASSAY_COMPAT_LAUNCH_ID', 'ASSAY_COMPAT_INIT_ID'):
+            value = by_name.get(name, {}).get('value')
+            need(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value),
+                 f'prepared launch identity missing or invalid for {role}: {name}. '
+                 "Use workload_env from that role's preparation handoff.")
+        need(len(env) == 6 and len(by_name) == 6 and
+             by_name.get('ASSAY_POD_UID') == {'name': 'ASSAY_POD_UID', 'valueFrom': {'fieldRef': {'fieldPath': 'metadata.uid'}}},
+             'exact downward Pod UID and launch identity required')
+        need(spec['template']['metadata']['labels'].get('assay.dev/profile') == 'compatibility-cellctl', 'opt-in profile label missing')
+        # Reuse the historical base assertions for every unchanged custody/isolation
+        # constraint. These changes are in an in-memory comparison copy only.
+        spec['replicas'] = 1; container['image'] = old[role]; container.pop('args')
+        container['env'] = [by_name['ASSAY_DESK'], by_name['ASSAY_APP_PEM_FILE'], by_name.get('GODEBUG')]
+        spec['template']['metadata']['labels']['assay.dev/profile'] = 'compatibility'
+        for kind in ['Role', 'RoleBinding']:
+            matches = [doc for doc in grants if doc.get('kind') == kind and
+                       doc.get('metadata') == {'name': 'compat-custodian-' + role, 'namespace': 'assay-desks'}]
+            need(len(matches) == 1, 'role-custodian grant identity differs')
+            grant = matches[0]
+            if kind == 'Role':
+                expected = [
+                    {'apiGroups': ['apps'], 'resources': ['statefulsets'], 'resourceNames': [role], 'verbs': ['get']},
+                    {'apiGroups': ['apps'], 'resources': ['statefulsets/scale'], 'resourceNames': [role], 'verbs': ['get', 'update']},
+                    {'apiGroups': [''], 'resources': ['pods'], 'resourceNames': [role + '-0'], 'verbs': ['get']},
+                    {'apiGroups': [''], 'resources': ['pods/attach'], 'resourceNames': [role + '-0'], 'verbs': ['create']}]
+                need(grant.get('rules') == expected, 'broad/foreign-role/log/debug credential scope forbidden')
+            else:
+                need(grant.get('roleRef') == {'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Role', 'name': 'compat-custodian-' + role},
+                     'foreign custodian binding')
+                subjects = grant.get('subjects', [])
+                need(len(subjects) == 1 and set(subjects[0]) == {'apiGroup', 'kind', 'name'} and
+                     subjects[0].get('apiGroup') == 'rbac.authorization.k8s.io' and subjects[0].get('kind') == 'Group' and
+                     subjects[0].get('name') and not subjects[0]['name'].startswith('REQUIRES_'), 'existing custodian subject unresolved')
+    structured(normal)
+
+
+def compatibility_mutations(docs, pins, custody):
+    # Synthetic fixture pins prove discrimination only. candidate_images() is a
+    # separate mandatory gate before any actual-component checked-clean output.
+    import copy
+    def workloads(value):
+        return [item for item in value if item.get('kind') == 'StatefulSet']
+    cases = [
+        ('live-replicas', lambda value: workloads(value)[0]['spec'].update(replicas=1)),
+        ('old-shell-image', lambda value: workloads(value)[0]['spec']['template']['spec']['containers'][0].update(image=recorded_images()[roles()[0]])),
+        ('token-automount', lambda value: workloads(value)[0]['spec']['template']['spec'].update({'automountServiceAccountToken': True})),
+        ('missing-readiness', lambda value: workloads(value)[0]['spec']['template']['spec']['containers'][0].pop('readinessProbe')),
+        ('broad-mount', lambda value: workloads(value)[0]['spec']['template']['spec']['volumes'].append({'name': 'broad', 'hostPath': {'path': '/'}})),
+        ('wildcard-rbac', lambda value: next(item for item in value if item['kind'] == 'Role')['rules'][0].update(resources=['*'])),
+        ('foreign-attach', lambda value: next(item for item in value if item['kind'] == 'Role')['rules'][-1].update(resourceNames=['foreign-0'])),
+        ('log-read', lambda value: next(item for item in value if item['kind'] == 'Role')['rules'][-1].update(resources=['pods/log'])),
+        ('debug', lambda value: next(item for item in value if item['kind'] == 'Role')['rules'][-1].update(resources=['pods/ephemeralcontainers'])),
+        ('missing-network', lambda value: value.remove(next(item for item in value if item['kind'] == 'NetworkPolicy'))),
+        # regression: #6213 (CVE-2026-98432) — the profile patch must not drop or flip the MPTCP-off GODEBUG.
+        ('mptcp-missing', lambda value: workloads(value)[-1]['spec']['template']['spec']['containers'][0].update(
+            env=[e for e in workloads(value)[-1]['spec']['template']['spec']['containers'][0]['env'] if e['name'] != 'GODEBUG']
+            + [{'name': 'ASSAY_EXTRA', 'value': 'x'}])),
+        ('mptcp-enabled', lambda value: next(e for e in workloads(value)[1]['spec']['template']['spec']['containers'][0]['env']
+            if e['name'] == 'GODEBUG').update(value='multipathtcp=1'))]
+    compatibility_structured(docs, pins, custody)
+    for name, mutate in cases:
+        changed = copy.deepcopy(docs); mutate(changed)
+        try:
+            compatibility_structured(changed, pins, custody)
+        except Invalid:
+            print('rejected: compatibility-' + name)
+        else:
+            raise Invalid('compatibility hostile fixture escaped: ' + name)
+    # Operators need the role and binding to correct a five-role manifest.
+    for name, value in [('ASSAY_COMPAT_LAUNCH_ID', None), ('ASSAY_COMPAT_INIT_ID', 2026)]:
+        changed = copy.deepcopy(docs)
+        workload = workloads(changed)[-1]
+        env = workload['spec']['template']['spec']['containers'][0]['env']
+        binding = next(entry for entry in env if entry['name'] == name)
+        if value is None:
+            env.remove(binding)
+        else:
+            binding['value'] = value
+        try:
+            compatibility_structured(changed, pins, custody)
+        except Invalid as err:
+            need(workload['metadata']['name'] in str(err) and name in str(err),
+                 'missing or malformed preparation binding must identify its role and name')
+            print(f'rejected: compatibility-preparation-binding-{name}')
+        else:
+            raise Invalid(f'invalid preparation binding accepted: {name}')
+    changed = dict(custody); changed.pop('logs')
+    try:
+        compatibility_structured(docs, pins, changed)
+    except Invalid:
+        print('rejected: compatibility-missing-log-custody')
+    else:
+        raise Invalid('missing custody fixture escaped')
+    print('checked-clean: compatibility mutation fixtures; actual candidate remains a separate gate')
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--base', action='store_true')
+    mode.add_argument('--compatibility-cellctl', action='store_true')
     mode.add_argument('--source-secrets', action='store_true')
     parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args()
-    if args.base:
+    bytecode_before = bytecode_state() if args.self_test else None
+    if args.compatibility_cellctl:
+        docs = compatibility_render()
+        component = HERE / 'components/compatibility-cellctl'
+        custody = json.loads((component / 'custody.json').read_bytes())
+        if args.self_test:
+            fixture = json.loads(json.dumps(docs))
+            pins = {role: 'ghcr.io/medici-finance/assay/' + role + ':fixture@sha256:' + 'a' * 64 for role in roles()}
+            for item in fixture:
+                if item.get('kind') == 'StatefulSet':
+                    role = item['metadata']['name']
+                    container = item['spec']['template']['spec']['containers'][0]
+                    container['image'] = pins[role]
+                    for env in container['env']:
+                        if env['name'] in ['ASSAY_COMPAT_LAUNCH_ID', 'ASSAY_COMPAT_INIT_ID']:
+                            env['value'] = 'b' * 64
+                if item.get('kind') == 'RoleBinding':
+                    item['subjects'][0]['name'] = 'synthetic-existing-custodian'
+            compatibility_mutations(fixture, pins, custody)
+        pins = candidate_images()
+        compatibility_structured(docs, pins, custody)
+        print('checked-clean: compatibility cellctl profile')
+    elif args.base:
         docs = yaml_docs(render())
         structured(docs)
         count = schema_check(docs)
@@ -317,6 +585,18 @@ def main():
                 try:
                     structured(mutant)
                 except Invalid:
+                    print(f'rejected: {name}')
+                    rejected += 1
+                else:
+                    raise Invalid(f'hostile fixture escaped: {name}')
+            # A fabricated digest written into the record AND the manifest agrees
+            # with itself; only the record pin may reject it.
+            from testdata.mutations import record_cases
+            for name, mutant, record in record_cases(docs, RECORD.read_bytes()):
+                try:
+                    structured(mutant, record)
+                except Invalid as err:
+                    need(str(err) == RECORD_PIN_MISMATCH, f'{name} rejected for another reason: {err}')
                     print(f'rejected: {name}')
                     rejected += 1
                 else:
@@ -360,6 +640,11 @@ def main():
                         print('rejected: excluded-example-' + ('base64' if encoded else 'credential'))
                     else:
                         raise Invalid('unrendered credential positive control escaped')
+
+    if args.self_test:
+        need(bytecode_state() == bytecode_before,
+             'self-test changed Python bytecode in the source tree')
+        print('checked-clean: self-test created or changed no Python bytecode')
 
 
 

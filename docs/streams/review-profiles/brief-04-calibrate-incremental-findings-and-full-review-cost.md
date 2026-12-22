@@ -25,12 +25,12 @@ consumers: ["tools/desk/cmd/deskcalibrate/profilepilot.go: follow-up review-prof
 
 ## Context
 
-files: `tools/desk/cmd/deskcalibrate/profilepilot.go` (planned), `tools/desk/cmd/deskcalibrate/profilepilot_test.go` (planned), `tools/desk/internal/reviewprofile/calibration.go` (planned), `tools/desk/internal/reviewprofile/calibration_test.go` (planned), `docs/review-profile-calibration.md` (planned). New profile, calibration and operations files are planned deliverables; existing desk owners remain controlling.
+files: `tools/desk/cmd/deskcalibrate/profilepilot.go` (planned), `tools/desk/cmd/deskcalibrate/profilepilot_test.go` (planned), `tools/desk/internal/reviewprofile/calibration.go` (planned), `tools/desk/internal/reviewprofile/calibration_test.go` (planned), `docs/review-profile-calibration.md` (planned) — New profile, calibration and operations files are planned deliverables; existing desk owners remain controlling.
 
 facts:
 - At the pinned main there are four review lanes, existing advisory design-fit and architectural fitness tests; no calibrated performance/architecture routing policy exists.
 - Review finding identity, scope and rounds retain their existing owner; required acceptance evidence and budget accounting do not depend on optional telemetry.
-- This brief implements only its Task; the profile spec remains a draft and actual model/data use requires a permitted scoped budget.
+- This brief implements only its Task; the profile spec is the plan of record, and actual model/data use requires a permitted scoped budget.
 
 layering: pure assessment contracts/evaluation in tools/desk/internal/reviewprofile; deskkit and existing commands adapt inputs/effects. No controller, credential store, general service or parallel finding ledger. Task and Verify exercise that boundary.
 

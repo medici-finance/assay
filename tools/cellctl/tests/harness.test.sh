@@ -8,9 +8,11 @@
 #           codex is visible in DRY_RUN=1 (harness=codex) and, live, execs
 #           `codex --sandbox danger-full-access -C <wt> -m <model> "<invoke-by-name prompt>"` with
 #           the same DESK_LOOP/DESK_SESSION/DESK_ROOTS/shim-PATH env the claude arm gets; an
-#           unknown --harness value is refused (non-zero exit); the resident-rules fragment is
-#           appended to the worktree's AGENTS.md on first codex boot and NOT duplicated on a second
-#           boot of the same worktree; the roster beacon (DESK_SESSION) notes a non-claude harness;
+#           unknown --harness value is refused (non-zero exit); the resident-rules fragment, read
+#           from the installed Assay plugin bundle (the repo has no plugins/), is appended to the
+#           worktree's AGENTS.md on first codex boot, NOT duplicated on a second boot, replaced when
+#           its version stamp is stale (content outside the markers kept), and a missing bundle is
+#           a NOTICE naming the path tried; the roster beacon (DESK_SESSION) notes a non-claude harness;
 #           the the-desk/Opus refusal binds the claude arm only — an Opus pin is NOT refused when
 #           --harness codex is given, and prints the resolved model as is
 #   check   a claude cell reports the codex harness block n/a; a codex cell reports MISS rows when
@@ -29,7 +31,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The binary under test. $CELLCTL lets the SAME suite run against either implementation
 # (the bash oracle, the default, or the Go port) — desk-containers/10.
 CELLCTL="${CELLCTL:-$HERE/../testdata/cellctl-shell-oracle.sh}"; [[ "$CELLCTL" == /* ]] || CELLCTL="$PWD/$CELLCTL"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cellctl-harness.XXXXXX")" && pwd -P)"
+# Fail closed before the EXIT trap: on bash 3.2 `cd ""` succeeds, so a failed mktemp
+# must never leave T at the caller's directory for the trap to delete (#6161).
+made="$(mktemp -d "${TMPDIR:-/tmp}/cellctl-harness.XXXXXX")" || exit 1
+[ -n "$made" ] && [ -d "$made" ] || exit 1
+T="$(cd "$made" && pwd -P)" || exit 1
+[ -n "$T" ] || exit 1
 trap 'suite_status=$?; if declare -F private_deskwt_finish >/dev/null; then private_deskwt_finish || suite_status=1; fi; rm -rf "$T"; exit "$suite_status"' EXIT
 fails=0
 assert(){ if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
@@ -58,15 +65,21 @@ git -C "$T/seed" push -q origin main
 git clone -q "$T/origin.git" "$T/checkout"
 REPO="$T/checkout"
 ROOTS="example-org/example-repo=$REPO"
-# The resident-rules fragment lives in the CHECKOUT (CELL_REPO), not in the worktree — cellctl
-# reads it from there and appends it to the worktree's own AGENTS.md at boot.
-mkdir -p "$REPO/plugins/assay/codex"
-printf '## Assay resident operating rules\n\n1. EVIDENCE-NOT-CLAIMS: ...\n' > "$REPO/plugins/assay/codex/AGENTS-assay.md"
+# The resident-rules fragment is a SHIPPED plugin artifact: cellctl reads it from the newest Assay
+# bundle installed in the Codex home (here $HOME/.codex, CODEX_HOME unset), never from the checkout.
+# This checkout is an ADOPTER's: it carries no plugins/ at all (#8116). An older bundle sits beside
+# the newer one so the newest-version pick is exercised too.
+unset CODEX_HOME
+PLUGIN_CACHE="$HOME/.codex/plugins/cache/assay/assay"
+FRAG="$PLUGIN_CACHE/9.9.9/codex/AGENTS-assay.md"
+mkdir -p "$PLUGIN_CACHE/1.0.0/codex" "$(dirname "$FRAG")"
+printf '## Assay resident operating rules\n\nRESIDENT OPERATING RULES (assay plugin v1.0.0)\n\nOLD-BUNDLE-TEXT\n\nSee the assay skill bodies for the full operating manual.\n' > "$PLUGIN_CACHE/1.0.0/codex/AGENTS-assay.md"
+printf '## Assay resident operating rules\n\nRESIDENT OPERATING RULES (assay plugin v9.9.9)\n\n1. EVIDENCE-NOT-CLAIMS: ...\n\nSee the assay skill bodies for the full operating manual.\n' > "$FRAG"
 # The checkout's OWN root AGENTS.md already carries the fragment (the steady state an adopter
 # reaches by committing it) — `check`'s resident-rules row reads THIS file; the codex boot arm's
-# own idempotent-append (proven separately below) targets the per-role WORKTREE's AGENTS.md, a
-# different file entirely.
-cp "$REPO/plugins/assay/codex/AGENTS-assay.md" "$REPO/AGENTS.md"
+# own refresh (proven separately below) targets the per-role WORKTREE's AGENTS.md, a different
+# file entirely.
+cp "$FRAG" "$REPO/AGENTS.md"
 export DESK_TOOLS_BIN="$T/desk-tools"; mkdir -p "$DESK_TOOLS_BIN" "$T/bin"
 for v in deskboot deskroster deskwt deskboard deskdispatch deskpr deskfile deskpost desktoken; do
   printf '#!/usr/bin/env bash\nexit 0\n' > "$DESK_TOOLS_BIN/$v"; chmod +x "$DESK_TOOLS_BIN/$v"
@@ -104,7 +117,7 @@ EOF
 chmod +x "$T/bin/claude"
 # The codex stub. Control files under $CODEX_TEST_DIR (exported, so it survives cellctl's own
 # `env VAR=... codex ...` exec — env only ADDS vars, it does not clear the inherited ones) toggle
-# authentication, the multi_agent config value, and skills-discoverable, independent of PATH
+# authentication, the multi_agent effective feature state, and skills-discoverable, independent of PATH
 # presence (removing/restoring the binary itself is the "codex missing" case).
 export CODEX_TEST_DIR="$T/codex-state"; mkdir -p "$CODEX_TEST_DIR"
 cat > "$T/bin/codex" <<'EOF'
@@ -115,9 +128,10 @@ esac
 case "${1:-} ${2:-}" in
   "login status")
     [[ -f "$CODEX_TEST_DIR/authed" ]] && exit 0 || exit 1 ;;
-  "config --help") printf 'Commands:\n  get     read a config value\n  set     write a config value\n'; exit 0 ;;
-  "config get")
-    if [[ -f "$CODEX_TEST_DIR/multiagent" ]]; then cat "$CODEX_TEST_DIR/multiagent"; else echo ""; fi
+  # cellctl reads Codex's EFFECTIVE feature state from `codex features list` (one
+  # `<name> <stage> <true|false>` row per feature), never a literal config read (f53fed97f, ea4f9842d).
+  "features list")
+    if [[ -f "$CODEX_TEST_DIR/multiagent" ]]; then printf 'multi_agent stable %s\n' "$(cat "$CODEX_TEST_DIR/multiagent")"; fi
     exit 0 ;;
   "plugin --help") printf 'Commands:\n  list    list installed plugins\n  add     add a plugin\n'; exit 0 ;;
   "plugin list")
@@ -215,6 +229,27 @@ occurrences_before="$(grep -c "Assay resident operating rules" "$WT/AGENTS.md")"
 "$CELLCTL" desk house-cell worker-desk --harness codex >/dev/null 2>&1 || true
 occurrences_after="$(grep -c "Assay resident operating rules" "$WT/AGENTS.md")"
 assert "a second codex boot does not duplicate the fragment" '[[ "$occurrences_before" -eq 1 && "$occurrences_after" -eq 1 ]]'
+assert "the repo carries no plugins/ (adopter cell)" '[[ ! -e "$REPO/plugins" ]]'
+assert "the newest installed bundle is the one used" 'grep -qF "assay plugin v9.9.9" "$WT/AGENTS.md" && ! grep -qF "OLD-BUNDLE-TEXT" "$WT/AGENTS.md"'
+assert "the block sits inside the bindings delimiters" 'grep -qxF "<!-- assay:bindings:begin -->" "$WT/AGENTS.md" && grep -qxF "<!-- assay:bindings:end -->" "$WT/AGENTS.md"'
+
+echo "[desk: a stale resident-rules block is replaced; content outside it survives]"
+printf '# Worktree notes\n\nKEEP-BEFORE\n\n<!-- assay:bindings:begin -->\n## Assay resident operating rules\n\nRESIDENT OPERATING RULES (assay plugin v1.0.0)\n\nSTALE-RULE-TEXT\n<!-- assay:bindings:end -->\n\nKEEP-AFTER\n' > "$WT/AGENTS.md"
+out="$("$CELLCTL" desk house-cell worker-desk --harness codex 2>&1)" && rc=0 || rc=$?
+assert "stale-block boot exits 0" '[[ $rc -eq 0 ]]'
+assert "the stale block text is gone" '! grep -qF "STALE-RULE-TEXT" "$WT/AGENTS.md"'
+assert "the block now carries the installed stamp" 'grep -qF "assay plugin v9.9.9" "$WT/AGENTS.md"'
+assert "content outside the markers survives" 'grep -qxF "KEEP-BEFORE" "$WT/AGENTS.md" && grep -qxF "KEEP-AFTER" "$WT/AGENTS.md" && head -n1 "$WT/AGENTS.md" | grep -qxF "# Worktree notes"'
+assert "the refresh names the version step" 'grep -qF "refreshed v1.0.0 -> v9.9.9" <<<"$out"'
+
+echo "[desk: a missing plugin fragment is a NOTICE naming the path tried]"
+mv "$HOME/.codex/plugins" "$T/plugins.away"
+cp "$WT/AGENTS.md" "$T/agents.before"
+out="$("$CELLCTL" desk house-cell worker-desk --harness codex 2>&1)" && rc=0 || rc=$?
+assert "missing-fragment boot still exits 0" '[[ $rc -eq 0 ]]'
+assert "the NOTICE names the plugin path tried" 'grep -qF "NOTICE: no resident-rules fragment in the installed Assay plugin at $HOME/.codex/plugins/cache/assay/assay/" <<<"$out"'
+assert "the worktree AGENTS.md is left untouched" 'cmp -s "$T/agents.before" "$WT/AGENTS.md"'
+mv "$T/plugins.away" "$HOME/.codex/plugins"
 
 # ---------------------------------------------------------------- desk: unknown harness refused
 echo "[desk: unknown harness refused]"
@@ -262,7 +297,7 @@ assert "check passes when every codex precondition holds" '[[ $rc -eq 0 ]]'
 assert "codex on PATH row is ok" 'grep -q "ok    codex on PATH" <<<"$out"'
 assert "codex --version row is ok" 'grep -q "ok    codex --version" <<<"$out"'
 assert "codex authenticated row is ok" 'grep -q "ok    codex authenticated" <<<"$out"'
-assert "multi_agent row is ok" 'grep -q "ok    \[features\] multi_agent" <<<"$out"'
+assert "multi_agent row is ok" 'grep -qF "ok    Codex multi_agent effective state is enabled (codex features list)" <<<"$out"'
 assert "resident-rules fragment row is ok" 'grep -q "ok    resident-rules fragment present" <<<"$out"'
 assert "skills discoverable row is ok" 'grep -q "ok    skills discoverable" <<<"$out"'
 
@@ -298,7 +333,7 @@ echo "[check: codex cell — multi_agent off]"
 printf 'false\n' > "$CODEX_TEST_DIR/multiagent"
 out="$("$CELLCTL" check codex-cell 2>&1)" && rc=0 || rc=$?
 assert "check fails when multi_agent is off (exit 1)" '[[ $rc -ne 0 ]]'
-assert "names the multi_agent row as the MISS" 'grep -q "MISS  \[features\] multi_agent" <<<"$out"'
+assert "names the multi_agent row as the MISS" 'grep -qF "MISS  Codex multi_agent effective state is enabled (codex features list)" <<<"$out"'
 printf 'true\n' > "$CODEX_TEST_DIR/multiagent"
 
 echo "[check: codex cell — resident-rules fragment missing]"
@@ -323,12 +358,15 @@ out="$("$CELLCTL" set house-cell CELL_HARNESS=codex 2>&1)" && rc=0 || rc=$?
 assert "set exits 0" '[[ $rc -eq 0 ]]'
 assert "cell.env now carries CELL_HARNESS=codex" 'grep -qx "CELL_HARNESS=codex" "$CELL/cell.env"'
 assert "prints before -> after" 'grep -q "CELL_HARNESS: claude -> codex" <<<"$out"'
+# The refusal names every accepted harness. The Go binary accepts cursor too (f53fed97f) and
+# says "one of claude|codex|cursor"; the shell oracle predates cursor and says "claude or codex".
+harness_refusal="CELL_HARNESS must be (claude or codex|one of claude\|codex\|cursor), got 'bogus'"
 out="$("$CELLCTL" set house-cell CELL_HARNESS=bogus 2>&1)" && rc=0 || rc=$?
 assert "an invalid CELL_HARNESS value is refused (non-zero exit)" '[[ $rc -ne 0 ]]'
-assert "names claude or codex" 'grep -q "CELL_HARNESS must be claude or codex" <<<"$out"'
+assert "names every accepted harness" 'grep -qE "$harness_refusal" <<<"$out"'
 assert "cell.env is untouched by the refusal" 'grep -qx "CELL_HARNESS=codex" "$CELL/cell.env"'
 out="$("$CELLCTL" set house-cell CELL_HARNESS=bogus --force 2>&1)" && rc=0 || rc=$?
-assert "--force does not bypass the value check" '[[ $rc -ne 0 ]] && grep -q "CELL_HARNESS must be claude or codex" <<<"$out"'
+assert "--force does not bypass the value check" '[[ $rc -ne 0 ]] && grep -qE "$harness_refusal" <<<"$out"'
 # restore claude for the remaining tests
 "$CELLCTL" set house-cell CELL_HARNESS=claude >/dev/null
 

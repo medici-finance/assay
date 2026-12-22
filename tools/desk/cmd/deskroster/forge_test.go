@@ -168,14 +168,17 @@ func TestGhViewPR_SoftFailsOnForgeError(t *testing.T) {
 }
 
 // TestGhListOpenPRs_MapsChanges pins that ListOpenChanges' rows map onto PRInfo by
-// number/title/draft, and that a read error is a soft nil.
+// number/title/draft, and that a failed read reports an error.
 func TestGhListOpenPRs_MapsChanges(t *testing.T) {
 	oc := &deskkit.OpenChanges{Cap: 50, Changes: []deskkit.OpenChange{
 		{Number: 11, Title: "first", Draft: true, State: "OPEN"},
 		{Number: 12, Title: "second", Draft: false, State: "OPEN"},
 	}}
 	stubForgeReturning(t, nil, nil, oc, nil)
-	got := ghListOpenPRs("example-org/tracker")
+	got, err := ghListOpenPRs("example-org/tracker")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != 2 {
 		t.Fatalf("got %d PRInfo, want 2 (%+v)", len(got), got)
 	}
@@ -187,7 +190,164 @@ func TestGhListOpenPRs_MapsChanges(t *testing.T) {
 	}
 
 	stubForgeReturning(t, nil, nil, nil, deskkit.Unverifiable("read failed", nil))
-	if got := ghListOpenPRs("example-org/tracker"); got != nil {
-		t.Fatalf("ghListOpenPRs on a read error = %+v, want nil", got)
+	if got, err := ghListOpenPRs("example-org/tracker"); got != nil || err == nil {
+		t.Fatalf("ghListOpenPRs on a read error = (%+v, %v), want nil rows and an error", got, err)
+	}
+}
+
+type rosterCostForge struct {
+	fakeRosterForge
+	lists   map[string]int
+	details []int
+}
+
+func (f *rosterCostForge) ListOpenChanges(repo deskkit.ForgeRepo) (*deskkit.OpenChanges, error) {
+	f.lists[repo.Slug()]++
+	if repo.Name != "tracker" {
+		return &deskkit.OpenChanges{}, nil
+	}
+	return &deskkit.OpenChanges{Changes: []deskkit.OpenChange{
+		{Number: 11, State: "OPEN", Draft: true, Title: repo.Slug() + "#11"},
+		{Number: 12, State: "OPEN", Title: repo.Slug() + "#12"},
+	}}, nil
+}
+
+func (f *rosterCostForge) GetPullRequest(_ deskkit.ForgeRepo, n int) (*deskkit.PullRequest, error) {
+	f.details = append(f.details, n)
+	return &deskkit.PullRequest{Number: n, State: "closed", Merged: true}, nil
+}
+
+func installRosterCostForge(t *testing.T) *rosterCostForge {
+	t.Helper()
+	provider := &rosterCostForge{lists: make(map[string]int)}
+	previous := forgeFor
+	t.Cleanup(func() { forgeFor = previous })
+	forgeFor = func(slug string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+		owner, name, _ := strings.Cut(slug, "/")
+		return provider, deskkit.ForgeRepo{Owner: owner, Name: name}, nil
+	}
+	return provider
+}
+
+func TestListReusesPositiveOpenRowsAndConfirmsMissingBeacons(t *testing.T) {
+	home := rosterSetup(t)
+	writeTestBeacon(t, home, Beacon{Session: "worker", OpenWork: []WorkEntry{
+		{Repo: "tracker", PR: 11}, {Repo: "tracker", PR: 12}, {Repo: "tracker", PR: 13},
+	}})
+	provider := installRosterCostForge(t)
+	if err := cmdList(); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.details) != 1 || provider.details[0] != 13 {
+		t.Fatalf("individual reads = %v, want only 13", provider.details)
+	}
+	for _, slug := range deskkit.AllowedRepos() {
+		if provider.lists[slug] != 1 {
+			t.Fatalf("repository %s read %d times, want one", slug, provider.lists[slug])
+		}
+	}
+	got := readTestBeacon(t, home, "worker")
+	if got == nil || len(got.OpenWork) != 2 || got.OpenWork[0].PR != 11 || got.OpenWork[1].PR != 12 {
+		t.Fatalf("unexpected surviving work: %+v", got)
+	}
+}
+
+func TestListAmbiguousLegacyBeaconPreservesOwnership(t *testing.T) {
+	home := installRosterEnv(t, partialRosterNoRepos+"ASSAY_ALLOWED_REPOS=a/tracker:ci:private,b/tracker:ci:private\n")
+	writeTestBeacon(t, home, Beacon{Session: "worker", OpenWork: []WorkEntry{
+		{Repo: "tracker", PR: 11, What: "ambiguous open"},
+		{Repo: "a/tracker", PR: 12, What: "explicit owner"},
+		{Repo: "tracker", PR: 13, What: "ambiguous missing"},
+	}})
+	provider := installRosterCostForge(t)
+
+	var rc int
+	out := captureStdout(t, func() { rc = run([]string{"list"}) })
+	if rc != deskkit.ExitOK {
+		t.Fatalf("list exit %d: %s", rc, out)
+	}
+	for _, title := range []string{"a/tracker#11", "b/tracker#11", "a/tracker#12"} {
+		if strings.Contains(out, title) {
+			t.Errorf("possibly owned PR advertised as unclaimed: %s in %s", title, out)
+		}
+	}
+	if !strings.Contains(out, "b/tracker#12") {
+		t.Errorf("full ID in one repository hid another's unclaimed PR: %s", out)
+	}
+	for _, description := range []string{"ambiguous open", "ambiguous missing"} {
+		if !strings.Contains(strings.Join(strings.Fields(out), " "), "? "+description) {
+			t.Errorf("ambiguous state should be unknown for %s: %s", description, out)
+		}
+	}
+	saved := readTestBeacon(t, home, "worker")
+	if saved == nil || len(saved.OpenWork) != 3 || len(provider.details) != 0 {
+		t.Errorf("ambiguous references must survive without guessed detail reads: saved=%+v, reads=%v", saved, provider.details)
+	}
+	out = captureStdout(t, func() { rc = run([]string{"mine", "--session", "worker"}) })
+	fields := strings.Join(strings.Fields(out), " ")
+	if rc != deskkit.ExitOK || !strings.Contains(fields, "? ambiguous open") || !strings.Contains(fields, "? ambiguous missing") {
+		t.Errorf("mine should show unknown state for ambiguous entries: exit %d: %s", rc, out)
+	}
+	if len(provider.details) != 1 || provider.details[0] != 12 {
+		t.Errorf("mine detail reads %v, want only the explicit repository entry", provider.details)
+	}
+}
+
+// regression: #8709
+func TestListChangeCoverage(t *testing.T) {
+	const repo = "example-org/tracker"
+	changes := []deskkit.OpenChange{
+		{Number: 11, State: "OPEN", Title: "café review"},
+		{Number: 12, State: "OPEN", Draft: true, Title: "first\nsecond\tline\u2028end\x1b\u202E"},
+	}
+	for _, tc := range []struct {
+		name        string
+		list        *deskkit.OpenChanges
+		err         error
+		wantProblem string
+	}{
+		{"empty", &deskkit.OpenChanges{}, nil, ""},
+		{"complete at cap", &deskkit.OpenChanges{Changes: changes, Cap: 2}, nil, ""},
+		{"capped", &deskkit.OpenChanges{Changes: changes, Cap: 2, TruncatedAtCap: true}, nil, "cap of 2"},
+		{"failed", nil, deskkit.Unverifiable("read failed", nil), "read failed"},
+		{"missing", nil, nil, "no result"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			installRosterEnv(t, partialRosterNoRepos+"ASSAY_ALLOWED_REPOS="+repo+":ci:private\n")
+			stubForgeReturning(t, nil, nil, tc.list, tc.err)
+			var err error
+			out := captureStdout(t, func() { err = cmdList() })
+			owner := "(none)"
+			if tc.wantProblem != "" {
+				owner = "(unknown)"
+				if deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable ||
+					!strings.Contains(err.Error(), repo) || !strings.Contains(err.Error(), tc.wantProblem) {
+					t.Errorf("incomplete listing must report %s and %q at exit 6, got %v", repo, tc.wantProblem, err)
+				}
+				if strings.Contains(out, "(none)") || strings.Contains(out, "unclaimed") || strings.Contains(out, "no registered work") {
+					t.Errorf("incomplete listing claimed absence: %q", out)
+				}
+			} else if err != nil {
+				t.Fatalf("complete listing: %v", err)
+			}
+			if tc.list == nil || len(tc.list.Changes) == 0 {
+				if strings.Contains(out, "TITLE") {
+					t.Errorf("unexpected title table: %q", out)
+				}
+				return
+			}
+			if tc.wantProblem != "" && !strings.Contains(out, "ownership unverified") {
+				t.Errorf("missing ownership warning: %q", out)
+			}
+			if strings.Count(out, "first") != 1 || !strings.Contains(out, "first second line end\\u202E\n") {
+				t.Errorf("expected one line per title: %q", out)
+			}
+			table := strings.Join(strings.Fields(out), " ")
+			for _, want := range []string{owner + " #11 READY café review", owner + " #12 draft first second line end"} {
+				if !strings.Contains(table, want) {
+					t.Errorf("missing %q in %q", want, out)
+				}
+			}
+		})
 	}
 }

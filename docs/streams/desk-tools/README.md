@@ -125,7 +125,7 @@ go-git walks repeated PER CANDIDATE, and most of that is work no gate reads — 
 walk to render a commit COUNT inside a skip string nothing parses, an unmemoized ancestor walk
 that runs to exhaustion for the 19-in-20 candidates that are genuinely unmerged, and a full
 `Status()` over ~4,100 files run BEFORE the merge gate that would have held the worktree anyway.
-This is the same defect the stream's own `tools/desk/internal/gitcore/contains.go` header
+This is the same defect the stream's own [pre-lift containment reader](https://github.com/medici-finance/assay/blob/ee2b42102c5f57e7737379bc88dc5902f0624f83/tools/desk/internal/gitcore/contains.go) header
 already diagnoses and fixes for a different caller, so the brief takes the same shape: ONE walk
 per sweep into an
 ancestor-hash set, the merge gate ahead of `Status()`, one shared object cache, and the count
@@ -207,31 +207,51 @@ signed verdict issue yet, and the lane's enactment gate cannot arm on this repo 
 | 25 | [One token lookup per owner per process — a memo in front of the minter, and `desktoken` consulting its cache BEFORE it resolves the install id](brief-25-token-memo-and-cache-before-install-id.md) | 2 | M | done | 2026-09-18 sonnet-5-verifier (desk-tools/25 dispatched verifier; 18/19 rows checked-clean direct, 1 pre-existing unrelated drift filed separately; risk-values DERIVED) | 2026-09-19 assay-reviewer-app[bot] (approved PR #1315 @ 7d1c1e09e432ce88ced8b65151708d06702c1e8f) |
 | 26 | [`deskwt prune` — one origin/main walk per sweep, the merge gate before `Status()`, batched removal, a read-only `--dry-run`, and a prune singleton](brief-26-deskwt-prune-one-walk-and-a-lock.md) | 2 | M | implemented | — | — |
 | 27 | [`deskboard`'s last serial repo loops onto the pool, `throughput` from one root resolution, `deskflip`'s cheapest gate first, and refusals that name the offline check](brief-27-deskboard-concurrency-and-refusal-ergonomics.md) | 2 | M | implemented | — | — |
-| 28 | [Role-keyed verdict signing (deskverdict --key) + the R-7 clause-4 cross-repo scan-delta verify path](brief-28-deskverdict-role-keys-and-scan-delta-verify.md) | 1 | M | implemented | — | — |
+| 28 | [Role-keyed verdict signing (deskverdict --key) + the R-7 clause-4 cross-repo scan-delta verify path](brief-28-deskverdict-role-keys-and-scan-delta-verify.md) | 1 | M | verified | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
 | 29 | [`verifyloop verdict --unsigned-out <file>` — compose the verdict-v1 payload with no key, so a fenced runner composes and the host signs](brief-29-verifyloop-unsigned-compose.md) | 1 | L | implemented | — | — |
-| 30 | [verify-desk lands verdicts through the verdict-transcription lane; `deskevidence` demoted to break-glass](brief-30-verify-desk-landing-by-verdict-issue.md) | 1 | M | todo | — | — |
+| 30 | [verify-desk lands verdicts through the verdict-transcription lane; `deskevidence` demoted to break-glass](brief-30-verify-desk-landing-by-verdict-issue.md) | 1 | M | implemented | — | — |
 | 31 | [The correctness lane carries a coverage contract — a named bug-class register every class of which is accounted in the verdict body (finding, checked-clean, n/a with a reason, or could-not-check)](brief-31-correctness-lane-coverage-contract.md) | 1 | M | implemented | — | — |
-| 33 | [An author's explicit disposition on a finding is final for the reviewer — accept it or escalate it once, never spend a round re-stating it](brief-33-author-disposition-finality.md) | 1 | S | todo | — | — |
-| 34 | [Pinned golangci-lint across every Go module](brief-34-pinned-golangci-lint-across-every-go-module.md) | 1 | M | todo | — | — |
+| 33 | [An author's explicit disposition on a finding is final for the reviewer — accept it or escalate it once, never spend a round re-stating it](brief-33-author-disposition-finality.md) | 1 | S | implemented | — | — |
+| 34 | [Pinned golangci-lint across every Go module](brief-34-pinned-golangci-lint-across-every-go-module.md) | 1 | M | implemented | — | — |
 | 35 | [Go security analysis with gosec and govulncheck](brief-35-go-security-analysis-with-gosec-and-govulncheck.md) | 2 | L | todo | — | — |
 | 36 | [The scheduled board reconcile's PR class becomes generated output — auto-approve lane (default) or direct-CI single-writer, per the driver's ruling on #2688](brief-36-reconcile-generated-class.md) | 1 | S | implemented | — | — |
-| 37 | [Review workflow semantic oracle and matched cost baseline](brief-37-review-workflow-semantic-oracle-and-matched-cost-baseline.md) | 1 | M | implemented | — | — |
+| 37 | [Review workflow semantic oracle and matched cost baseline](brief-37-review-workflow-semantic-oracle-and-matched-cost-baseline.md) | 1 | M | verified | 2026-11-19 assay-verifier-app[bot] @ 62a6169dc364 (claude-opus-5-5) | — |
 | 38 | [Correct desk performance attribution and counter coverage](brief-38-correct-desk-performance-attribution-and-counter-coverage.md) | 2 | M | implemented | — | — |
-| 39 | [Extract shared review observation and pure planning contracts](brief-39-extract-shared-review-observation-and-pure-planning-contracts.md) | 2 | M | todo | — | — |
-| 40 | [Deliver one review queue observation and offline planning bridge](brief-40-deliver-one-review-queue-observation-and-offline-planning-bridge.md) | 3 | M | todo | — | — |
-| 41 | [Share exact-source review preparation context](brief-41-share-exact-source-review-preparation-context.md) | 3 | M | todo | — | — |
-| 42 | [Narrow issue discovery projections before enrichment](brief-42-narrow-issue-discovery-projections-before-enrichment.md) | 3 | M | in-progress | — | — |
+| 39 | [Extract shared review observation and pure planning contracts](brief-39-extract-shared-review-observation-and-pure-planning-contracts.md) | 2 | M | done | 2026-11-19 assay-verifier-app[bot] @ 5649360b6fa405a9239de442136db48e21bc1eee (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) | 2026-11-27 human:reviewer |
+| 40 | [Deliver one review queue observation and offline planning bridge](brief-40-deliver-one-review-queue-observation-and-offline-planning-bridge.md) | 3 | M | implemented | — | — |
+| 41 | [Share exact-source review preparation context](brief-41-share-exact-source-review-preparation-context.md) | 3 | M | implemented | — | — |
+| 42 | [Narrow issue discovery projections before enrichment](brief-42-narrow-issue-discovery-projections-before-enrichment.md) | 3 | M | implemented | — | — |
 | 43 | [Migrate review callers with qualified versions and rollback](brief-43-migrate-review-callers-with-qualified-versions-and-rollback.md) | 4 | M | todo | — | — |
 | 44 | [Qualify complete workflow cost and last-consumer retirement](brief-44-qualify-complete-workflow-cost-and-last-consumer-retirement.md) | 5 | M | todo | — | — |
-| 45 | [Expose the canonical verification queue to its consumers](brief-45-expose-the-canonical-verification-queue-to-its-consumers.md) | 1 | M | todo | — | — |
-| 46 | [Reuse accepted verification inputs to stop repeated PASS dispatch](brief-46-reuse-accepted-verification-inputs-to-stop-repeated-pass-dispatch.md) | 2 | M | todo | — | — |
-| 47 | [Resume interrupted Evidence landing through the existing sanctioned paths](brief-47-resume-interrupted-evidence-landing-through-the-existing-sanctioned-paths.md) | 3 | M | todo | — | — |
-| 48 | [Report remaining landing capacity from the enforced budget owners](brief-48-report-remaining-landing-capacity-from-the-enforced-budget-owners.md) | 2 | M | todo | — | — |
+| 45 | [Expose the canonical verification queue to its consumers](brief-45-expose-the-canonical-verification-queue-to-its-consumers.md) | 1 | M | implemented | — | — |
+| 46 | [Reuse accepted verification inputs to stop repeated PASS dispatch](brief-46-reuse-accepted-verification-inputs-to-stop-repeated-pass-dispatch.md) | 3 | M | todo | — | — |
+| 47 | [Resume interrupted Evidence landing through the existing sanctioned paths](brief-47-resume-interrupted-evidence-landing-through-the-existing-sanctioned-paths.md) | 4 | M | todo | — | — |
+| 48 | [Report remaining landing capacity from the enforced budget owners](brief-48-report-remaining-landing-capacity-from-the-enforced-budget-owners.md) | 2 | M | implemented | — | — |
 | 49 | [Deduplicate verifier filings by their canonical work identity](brief-49-deduplicate-verifier-filings-by-their-canonical-work-identity.md) | 1 | M | todo | — | — |
-| 50 | [Bind verifier environment evidence to the run admission](brief-50-bind-verifier-environment-evidence-to-the-run-admission.md) | 1 | M | todo | — | — |
-| 51 | [Drive the verifier skill from the current queue and landing contract](brief-51-drive-the-verifier-skill-from-the-current-queue-and-landing-contract.md) | 4 | M | todo | — | — |
+| 50 | [Bind verifier environment evidence to the run admission](brief-50-bind-verifier-environment-evidence-to-the-run-admission.md) | 1 | M | implemented | — | — |
+| 51 | [Drive the verifier skill from the current queue and landing contract](brief-51-drive-the-verifier-skill-from-the-current-queue-and-landing-contract.md) | 5 | M | todo | — | — |
 | 52 | [Link decision and verification cards without conflating their authority](brief-52-link-decision-and-verification-cards-without-conflating-their-authority.md) | 1 | M | todo | — | — |
-| 53 | [Rename pr-review-desk to review-desk without breaking live windows or adopters](brief-53-rename-pr-review-desk-to-review-desk.md) | 1 | L | todo | — | — |
+| 53 | [Rename pr-review-desk to review-desk without breaking live windows or adopters](brief-53-rename-pr-review-desk-to-review-desk.md) | 1 | L | implemented | — | — |
+| 54 | [Ship one normalised claim-sweep helper and make a claim-gone verdict paste its command](brief-54-claim-sweep-helper.md) | 1 | M | todo | — | — |
+| 55 | [Adopt parity-checked prune mutation selection](brief-55-adopt-parity-checked-prune-mutation-selection.md) | 1 | M | implemented | — | — |
+| 56 | [Make mutation reports resumable and measurable](brief-56-make-mutation-reports-resumable-and-measurable.md) | 1 | M | implemented | — | — |
+| 57 | [Budget concurrent mutation work across the host](brief-57-budget-concurrent-mutation-work-across-the-host.md) | 1 | M | implemented | — | — |
+| 58 | [Benchmark compile-once mutation execution](brief-58-benchmark-compile-once-mutation-execution.md) | 1 | M | done | 2026-12-04 assay-verifier-app[bot] @ 76a42880d740 (forge-identity) | 2026-12-05 assay-reviewer-app[bot] (approved PR #8013 @ 6dc96d10a1cddabd883bbc56ab0c77eb5a2714c9) |
+| 59 | [Remove incidental prune mutation fixture work](brief-59-remove-incidental-prune-mutation-fixture-work.md) | 1 | M | implemented | — | — |
+| 60 | [Operate is human, and the gate ladder — what an agent fleet owns, what a human owns, and the written condition under which a human gate may ever widen (every threshold recorded as not set)](brief-60-operate-is-human-and-the-gate-ladder.md) | 1 | S | todo | — | — |
+| 61 | [Declare the secret scan's benign shapes in one registry, each entry bounded by a refusal it must keep](brief-61-benign-shape-registry.md) | 1 | L | implemented | — | — |
+| 62 | [Name the file, line and side of a branch-diff secret-scan refusal, not its line in the stripped diff](brief-62-diff-finding-file-line.md) | 1 | M | implemented | — | — |
+| 63 | [Admit the open false-positive shapes as registry entries, each with the refusals that bound it, and cap word-shaped admission](brief-63-registry-acceptance-shapes.md) | 2 | L | todo | — | — |
+| 64 | [Decide which lines of a branch diff the secret scan reads, and pin the answer](brief-64-diff-scan-scope.md) | 2 | M | todo | — | — |
+| 65 | [Read each Verify row's disposition from a field the verifier tooling writes, not from Evidence prose](brief-65-structured-verify-disposition.md) | 1 | L | todo | — | — |
+| 66 | [Let the coordinator desk waive the changelog check on briefs-only PRs, and make the gate read who applied the label](brief-66-changelog-skip-labeler-allow-list.md) | 1 | M | todo | — | — |
+| 67 | [Pin the verdict transcriber's trust anchors in a committed file](brief-67-pin-the-verdict-transcriber-s-trust-anchors-in-a-committed-file.md) | 1 | M | todo | — | — |
+| 68 | [One tracking/deliverable resolver for desk verbs](brief-68-one-tracking-deliverable-resolver-for-desk-verbs.md) | 1 | L | verified | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
+| 69 | [Shared release-attestation verifier for upgrade-assay's fetched checksums](brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md) | 1 | M | todo | — | — |
+| 70 | [deskboot binary-pin warning tells an install ahead of the pin from one behind](brief-70-deskboot-binary-pin-warning-tells-an-install-ahead-of-the-pin-from-one-behind.md) | 1 | S | todo | — | — |
+| 71 | [upgrade-assay --to-installed: catch-up re-pin to the installed release](brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md) | 2 | L | todo | — | — |
+| 72 | [upgrade-assay --check-catchup: mechanical check of a pin-only catch-up PR](brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md) | 3 | M | todo | — | — |
+| 73 | [cellctl status reports desk sessions holding an older plugin bundle](brief-73-cellctl-status-reports-desk-sessions-holding-an-older-plugin-bundle.md) | 1 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
@@ -255,9 +275,24 @@ includes a human-applied workflow commit; a local pass does not satisfy deployed
 These new briefs carry the scope left by closed-unmerged PR #2535 and the selections merged
 in PR #2620. They do not mark desk-tools/32 implemented or resurrect its closed branch.
 
+The secret-scan class work runs **desk-tools/61 → desk-tools/63**, with **desk-tools/62 →
+desk-tools/63** and **desk-tools/62 → desk-tools/64** beside it. 63's entries need 61's registry
+and 62's diff line index; 64's narrowed scope is a side filter over that same index. 61 and 64
+are each `gate: human` with a decision at creation. 62 is `gate: human` at start, because it
+extends the diff reader the outbound push check uses. All four decisions were ruled on #4284 on
+10 November 2026. 61's admission ruling and 63's entry ruling are recorded in DR-scan-admission,
+62's in DR-scan-diff-reader, and 64's in DR-secret-scan-scope. Each brief cites its record with
+`design:`, so the head of this chain is now 61's and 62's code. 63 waits on both, and 64 on 62.
+See "Secret-scan class — 10 November 2026" below.
+
+The catch-up re-pin runs **desk-tools/69 → desk-tools/71 → desk-tools/72**. 69's shared
+attestation verifier is the head: 71's re-pin verb and 72's review check both call it. 71 also
+takes 70's release-tag order, and 73 is independent. See "Catch-up re-pin — 21 December 2026"
+below.
+
 ## Dependency waves
 - **Wave 1** — desk-tools/01, /02, /03, /04, /05, /06, /07, /08, /09, /10, /11, /12, /13, /14,
-  /15, /16, /17, /18, /19, /20, /21, /22, /28, /29, /30, /31, /33, /34 (all independent; parallelizable). desk-tools/06
+  /15, /16, /17, /18, /19, /20, /21, /22, /28, /29, /30, /31, /33, /34, /54, /55, /56, /57, /58, /59, /60, /61, /62, /65, /66, /67, /69, /70, /73 (all independent; parallelizable). desk-tools/06
   is a design-direction brief: it records the direction and names a follow-on implementation
   brief-set, implementing none of it.
 - **Wave 2** — desk-tools/35 (depends on desk-tools/34), desk-tools/23 (depends on desk-tools/21's one subprocess runner, which is
@@ -271,6 +306,10 @@ in PR #2620. They do not mark desk-tools/32 implemented or resurrect its closed 
   than made to wait on anything), and desk-tools/27 (no typed prerequisite — every deliverable
   and every Verify row in 27 is implementable and provable with the shell's own timer, which is
   how its baselines were taken). Legacy briefs 23–27 are dispatchable now; brief 35 waits for 34.
+  desk-tools/63 (depends on desk-tools/61 and desk-tools/62) and desk-tools/64 (depends on
+  desk-tools/62) are the secret-scan class's second wave.
+  desk-tools/71 (depends on desk-tools/69 and desk-tools/70) is the catch-up re-pin's second wave.
+- **Wave 3** — desk-tools/72 (depends on desk-tools/69 and desk-tools/71).
   <!-- graph: not-a-gate -->
 
 ## Design notes
@@ -306,7 +345,7 @@ whole mirror, a persistent cache, or the future runtime first does not resolve t
 - Wave 5: 44 after 41+42+43.
 
 The richer phase schema, adapters and tool panel amend performance-collection/01, /02,
-/07 (stream remains parked). Future serving amends forge-neutral/37–45; only its /39
+/07. Future serving amends forge-neutral/37–45; only its /39
 public contract mapping waits for desk-tools/39 and /45 qualification for desk-tools/43–44.
 The early lane has no reverse service/DB dependency. Active parser ports #3248/#3302,
 proposed supervision #3325 and generic improvement #3305 are pickup checkpoints, not
@@ -430,3 +469,164 @@ list, spec role sets, worktrees and claims. The issue label values (`to:reviewer
 least one release, a thin deprecated `pr-review-desk` skill redirects to `review-desk`, and a
 skillslint gate fails on any new bare use of the old name. The matching change to the
 maintainers' house layer is a separate brief there.
+
+## Candidate-plus-priority planner reuse — requested 23 October 2026
+
+See the [single contract and ranked provider-cost model](../../desk-workflow-efficiency-spec.md#21-candidate-plus-priority-planner--requested-amendment-23-october-2026)
+and [owner map](../../desk-workflow-efficiency-change-map.md#candidate-plus-priority-ownership-reconciliation--23-october-2026).
+Extend existing /39–40 pure observation/planning, /43 caller and /44 parity/cost work;
+/42 retains issue projection ownership and /45,/51 retain verification queue/skill ownership.
+No new brief IDs or generated status changes. Both prose and discrete clients consume the
+same role-qualified plan; graph-execution/27 composes all five existing role evaluators.
+
+Critical path stays /37 -> /39 -> /40 -> /43 -> /44 for the review bridge. All-five-role
+runtime parity in graph-execution/27 also waits on /42, /45 and the actual prose adapter
+from /43. Those edges are reciprocal. From 16 November 2026 /51 is an ordering notice there,
+not a hold: verify-role parity is reported unavailable until /51’s prose adapter lands; R6
+cross-window reuse follows its own route.
+Completed Evidence remains intact. A modified active assignment is rebound only through its
+owner checkpoint; authoring this amendment does not replace its current contract.
+
+## Operate is human, and the gate ladder — 27 October 2026
+
+Brief 60 is the public half of a downstream house's plan item. Its house-side check (a site-copy
+rule that refuses a page claiming a gate relaxation no ladder rung backs) has already landed
+downstream. What remains lives here: a short normative subsection in `spec/lifecycle-v1.md`
+§9 stating what an agent fleet may own and what stays human, a gate ladder with every
+threshold recorded as `not set`, and a review finding class, "claims a relaxation", that blocks
+a change asserting a widening the ladder does not back. The rung row is a fixed contract
+because downstream tools parse it. It is `gate: human` with a creation-time decision, and
+nothing in it changes any gate's behaviour.
+
+## Fixed-delivery completion amendment — 2026-10-27
+
+Use the [controlling proposal and owner map](../../proposals/fixed-delivery-verification/README.md#ownership-assignments-made-in-this-pr).
+The earlier flow-refresh waves are the 2026-10-17 snapshot; current typed dependencies
+include statusgen's admitted fixed-delivery contract. /45, /49 and /50 are already in
+v1.0.63 source ancestry and owe their existing independent acceptance/integration rather
+than duplicate implementation. /46, /47 and /51 remain unfinished and are amended here.
+
+```text
+statusgen/36 -> /37 -> desk-tools/46 -> desk-tools/47 -> desk-tools/51
+statusgen/36 -> /37 -> /29 ------------------------> desk-tools/51
+statusgen/37 -> /38 -------------------------------> desk-tools/51 -> handoff/06
+```
+
+/46 also retains /45; /51 retains /45–50 and /52. /46 is wave 3 after /37, /47 wave 4,
+and /51 wave 5 after its actual tool/context dependencies. /48 capacity and /52 card
+purpose remain declared prerequisites; no second limiter or approval meaning is added.
+/47 also unblocks handoff/02's durable recovery and statusgen/35's historical corpus;
+/46 unblocks handoff/05's exact-subject recheck. /51's tools/skill version qualification
+feeds handoff/06 rather than an additional qualification stage.
+
+/46 owns accepted D/A/run scheduling identity, /47 remaining sanctioned effects, and
+/51 the released context-versus-tests lane/action contract. The ready-flip code and
+authoring integration belong to amended statusgen/29 and existing PR 4139. Review owns
+context readiness; Verify accepts the admitted delivery; existing CI owns main health.
+Human/risk, custody and activation limits remain. No actual implementation or dispatch
+occurs here, and original Verify tables and Evidence remain unchanged.
+
+## Secret-scan class — 10 November 2026
+
+Seeded by the error-class issue #4284: the shared secret scan clears benign shapes by enumerated
+exception. The high-entropy loop refuses every run of 32 or more base64-alphabet characters, then
+admits a run when one of 14 hand-ordered predicates, 3 whole-artifact grammars or 7 closed word
+lists recognises it. The record holds ten widenings since August (#750, #883, #966, #1161, #1643,
+#2036, #4077 among them), and three narrowings that had to follow (one after #1643 admitted eight
+synthetic credentials at its head). Eight false-positive issues are still open: #929, #1642,
+#2321, #3196, #4723, #5257, #5825 and #5974. A second mechanism sits beside the first: the
+whole-artifact grammars (go.sum, SRI, sops) only work on a whole document, and a diff fragment is
+never one, which is #5257. The literal credential arms (#5332, #5348, #5320 are recent ones) are
+not exemptions and stay outside every change below.
+
+| Brief | What it does | Gate |
+|---|---|---|
+| [61](brief-61-benign-shape-registry.md) | Moves every existing admission, unchanged, into one declared registry, where each entry names its bounding refusals. A recorded-verdict golden, run on the old and new trees, proves nothing changed. | human, at creation; ruled option 1: https://github.com/medici-finance/assay/issues/4284#issuecomment-6774184501 |
+| [62](brief-62-diff-finding-file-line.md) | Reports a branch-diff refusal as file, line and side, not its line in the stripped diff (#3196 part 2; the deskevidence precedent is #3283, closed by #3300). No verdict changes. | human, at start; ruled option 1: https://github.com/medici-finance/assay/issues/4284#issuecomment-6774271356 |
+| [63](brief-63-registry-acceptance-shapes.md) | Adds the open shapes as entries, each with paired refusals: go build-info hashes (#4723), platform-suffixed digest assignments (#2321), sops armor anchored to its file (#5257), Kubernetes qualified keys and `+`-joined identifiers (#1642, #2009). It adds an entropy cap to word-shaped admission (#4097) and keeps labelled 32-hex digests refused per the ruling on #3280 (#3196 part 1, guidance on #5156). The ruling adopts no vendor-example allowlist (#929 part 2). | human, at start; ruled option 1: https://github.com/medici-finance/assay/issues/4284#issuecomment-6774321215 |
+| [64](brief-64-diff-scan-scope.md) | Pins which diff lines the scan reads (#929 part 1, #1642): added and removed lines, with unchanged context skipped only when the diff's base is proven to be on the remote, and scanned in full otherwise. | human, at creation; ruled option 2: https://github.com/medici-finance/assay/issues/4284#issuecomment-6774347835 |
+
+Builds on, without duplicating: desk-tools/14 (corpus and `--explain`), desktools-v2/10 (one
+outbound check that moves existing scans and drops none), desktools-v2/14 (the regression
+floor), and build-less-brittle/07 and /10 (one implementation per meaning; the scan's ceiling
+stays 1). #6062 (closing #6060) documented the remote check's full-diff breadth, which 64's ruling keeps.
+#6063 (closing #6059) fixed the override form the refusal names. The worker change for the
+`KEY=<value>` shape (#1642's latest occurrence, #5825, #5974) is not duplicated: it becomes one
+registry entry. The sibling class fix for a different scanner (#5142, draft #3350) is cited and
+not folded in.
+
+## Structured Verify disposition — 16 November 2026
+
+The implemented-to-verified flip (`statusgen verifyflip`, and the reconcile fold through the same
+reader) refuses when the credited run's Evidence reads HELD or could-not-check on a row not marked
+deferred. It finds those words in free prose, behind six exclusion rules in `statusgen/heldscope.go`.
+#6638 (open) proposes a seventh for quoted output and names the residual it leaves: a prose count
+such as "Could-not-check (3)". The source is the driver's ruling on the originating house issue,
+which asks the gate to read a structured disposition instead of prose.
+
+| Brief | What it does | Gate |
+|---|---|---|
+| [65](brief-65-structured-verify-disposition.md) | `verifyrun` writes a `disp=` field into each witness Result cell (pass, fail, held, could-not-check, or deferred with an issue reference), and the flip reads that field. A missing, unknown or contradictory field refuses as could-not-check. Runs without the field keep the prose rules until 2027-01-31, then refuse. | human, at creation; not yet answered |
+
+Close-verify, the card emitter and autoflip keep the prose rules. This brief changes the flip read
+only, the same scope #6638 takes.
+
+## Pinned verdict-transcriber trust anchors — 22 November 2026
+
+The verdict transcriber (`statusgen --transcribe-verdict`) decides whom to believe from three
+values it reads out of the repository's Actions configuration: the blessing login, the verifier
+role binding and the verifier public key. Anyone who can write that configuration can change all
+three in one step, and the change shows in neither the tree nor a review. desk-tools/30 recorded
+that as an accepted residual and named the pin as the follow-up. #2354 asks for it.
+
+| Brief | What it does | Gate |
+|---|---|---|
+| [67](brief-67-pin-the-verdict-transcriber-s-trust-anchors-in-a-committed-file.md) | Adds a committed file on main holding the three anchors. The transcriber reads it first and refuses, naming the anchor, when the Actions copy is set and differs. The Actions read stays as the fallback for an installation with no file, and the report says which source was used. The path, where the equality check runs and whether the file needs an owner rule are the open questions. The trusted-login list and the other bot slugs stay Actions configuration | human, decision at creation: it changes where a trust control reads its anchors from |
+
+This brief narrows one residual and does not claim to remove the trust boundary. It moves it from
+"write access to Actions configuration" to "a merged pull request that edits the file".
+
+## Cross-repository item resolver — 23 November 2026
+
+A brief can be tracked in one repository and deliver into another. Each desk verb chose between
+the two on its own, so every fix aligned one verb while the next still read the other repository.
+#6274 records the class: a decision hold that read the deliverable, a verifier association and
+wake reader that could not find a deliverable with no streams, and an outcome record that could
+not read its own Evidence commit (fixed separately by #7492).
+
+| Brief | What it does | Gate |
+|---|---|---|
+| [68](brief-68-one-tracking-deliverable-resolver-for-desk-verbs.md) | Adds `ItemRepos`, which names the tracking and deliverable repository for each role, and `CheckoutForRepo`, which finds a repository's checkout from `DESK_ROOTS`, then `DESK_CHECKOUTS`, then the sibling directory, and proves it by origin. Moves the decision hold, the verifier association and the wake reader onto it. The remaining verbs are listed as follow-ups F1 to F7 in the brief | model: it changes which repository a verb reads and weakens no control |
+
+## Catch-up re-pin — 21 December 2026
+
+Several cells can run on one machine and share one desk-tools install. When a second cell on the
+same machine installs a newer release, this cell's desks already run it, but this cell's repo
+still pins the old one. #9460 proposed four pieces of work, and this set scopes them against the
+code on main. `upgrade-assay` already re-pins `.assay-versions` to a named umbrella with digests
+taken from `checksums.txt`, so no hash is typed on that path today. `cellctl cycle` already
+drains, syncs and restarts a role. The briefs add what is missing on top of those two verbs.
+
+| Brief | What it does | Gate |
+|---|---|---|
+| [69](brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md) | Moves deskinstall's Sigstore verifier into a shared package and runs it on every `checksums.txt` that upgrade-assay fetches, bound to the requested tag (new exit 11) | model: no control is weakened; a check is added |
+| [70](brief-70-deskboot-binary-pin-warning-tells-an-install-ahead-of-the-pin-from-one-behind.md) | Adds `deskkit.CompareReleaseTags`; deskboot's binary-pin WARN says whether the install is ahead of or behind the pin and names the right remedy for each | human: customer: yes; the change reaches deskkit, the gate package |
+| [71](brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md) | `upgrade-assay --to-installed --fetch`: takes the target from the binary's release stamp, refuses dev, hotfix, behind and a span with a migration (exit 12), rewrites the pin lines and the committed plugin ref, runs the pin check, and writes a receipt for the PR body. The verb opens no PR; the skill opens a draft with `deskpr` | human: customer: yes; the change reaches deskkit, the gate package |
+| [72](brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md) | `upgrade-assay --check-catchup`: the reviewer recomputes the PR's two files from its base and the attested `checksums.txt` for the reviewer's own tag and compares bytes. Any other file, or a span with a migration, is exit 13 (ordinary review). The review-desk skill gains a subsection. The merge stays human | model |
+| [73](brief-73-cellctl-status-reports-desk-sessions-holding-an-older-plugin-bundle.md) | Records the plugin bundle each desk session loads at launch, and `cellctl status` reports running roles whose bundle is behind the pin, naming `cellctl cycle <cell> <role>`, or ahead of it | model |
+
+**Reshaped from the proposal.** Item 1 is split. The attestation check is its own brief (69),
+because the only verifier sits in deskinstall's `package main` and cannot be imported. The verb
+also does not open the PR: upgrade-assay's skill records that the verb "deliberately never pushes
+or opens a PR", so the skill step opens it with `deskpr`. Item 4 is reshaped: `cellctl cycle`
+already relaunches a role at the pin, and the gap is only the launch-time record and the report.
+
+**Critical path: 69 → 71 → 72.** I verified that desk-tools/69 is the real head by reading
+`tools/desk/cmd/deskinstall/attest.go`. Its first line is `package main`, and its header says
+"There is no flag that skips this check". That showed the one verifier that the catch-up verb
+must call is in a package no other command can import. Brief 71 cannot carry its mandatory
+attestation check until 69 lands. 70 and 73 are independent; 71 also takes 70's comparator.
+
+- Wave 1: 69, 70, 73.
+- Wave 2: 71, after 69 and 70.
+- Wave 3: 72, after 69 and 71.

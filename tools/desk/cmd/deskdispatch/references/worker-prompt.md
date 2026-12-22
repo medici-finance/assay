@@ -163,8 +163,7 @@ reliably caught an inverted or false desk claim.
   risk summary: source (publisher, repo, exact version, release date), permissions (network,
   filesystem, credentials or scopes it reads), and persistence (hooks, background processes,
   auto-update, files written outside its own directory). The PR cites that issue; no issue,
-  no install. Minimum release age is 7 days: a younger release needs the risk-summary issue
-  plus a driver `bless` on it before install, never your own judgment.
+  no install.
 - **Strike two — a second fix in one class is a design note, not a fix.** Before coding a defect
   fix, read the item's `error-class` issue (none linked: search for an open one naming the
   mechanism). If it records a merged fix, STOP — the one carve-out from "never re-litigated": post
@@ -178,7 +177,12 @@ reliably caught an inverted or false desk claim.
   `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -rev=<sha>`
   — plus `git diff --shortstat <merge-base>...HEAD` (none: `could-not-check (no weight counter)`).
   A positive ratcheted delta carries `why-add:`. Material claim: a wrong line is a review finding.
-- No attribution or generated-by lines in commits, PR bodies, issues, or comments.
+- No attribution or generated-by lines in commits, PR bodies, issues, or comments. If a push is
+  refused over an attribution trailer your harness added, not you (on Cursor the host setting
+  `attribution.attributeCommitsToAgent`, and `attribution.attributePRsToAgent` for PR footers;
+  both default to true), STOP: never rewrite history or re-commit to strip it, and never push by
+  another route. Report `BLOCKED: harness attribution — <setting> is on on this host; it must be
+  false` with the refusal line, and leave the branch as it is. The host's operator changes it.
 - Push and open the PR through the desk write verbs, not raw `git push`/`gh`:
   `deskpr create` / `deskpr update` for the branch and its draft PR, `deskpr edit
   --body-file F [--title T]` to correct that PR's own body or title (never raw
@@ -286,10 +290,13 @@ it is the same code either way, and the round trip is better spent on the wordin
 ## 11. Changelog fragment — part of the deliverable where the repo enforces one
 
 > If the target repo carries `changelog/README.md`, your PR is INCOMPLETE until it adds a
-> `changelog/<slug>.md` fragment — `<slug>` is your branch name — holding at least one
-> `- …` highlight bullet (optionally grouped under an `### Added`, `### Fixed`, or
-> `### Changed` heading). Never edit a top-level `CHANGELOG.md`; the aggregate is assembled
-> from the per-PR fragments at release time.
+> `changelog/<slug>.md` fragment — `<slug>` is your branch name with every `/` replaced by
+> `-` (or the issue or brief slug), so `feat/foo` becomes `changelog/feat-foo.md` — holding
+> at least one `- …` highlight bullet (optionally grouped under an `### Added`, `### Fixed`,
+> or `### Changed` heading). The fragment MUST be a single flat file directly under
+> `changelog/`, never in a subdirectory: a nested path such as `changelog/feat/foo.md` is
+> never aggregated. Never edit a top-level `CHANGELOG.md`; the aggregate is assembled from
+> the per-PR fragments at release time.
 
 Detect it, do not remember it: `test -f changelog/README.md` in the checked-out tree tells
 you whether this repo enforces a fragment. Most repos do not, and there this clause is inert.

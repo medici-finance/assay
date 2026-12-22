@@ -28,6 +28,7 @@ func runCapturingStderr(t *testing.T, args []string) (int, string) {
 	}
 	old := os.Stderr
 	os.Stderr = w
+	defer func() { os.Stderr = old }() // restored even if run never returns (#9174)
 	rc := run(args)
 	_ = w.Close()
 	os.Stderr = old

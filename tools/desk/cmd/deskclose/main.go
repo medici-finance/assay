@@ -55,6 +55,8 @@ const usage = `deskclose — close issues/PRs only as propagation of a human-aut
 USAGE:
   deskclose duplicate      -R <owner/repo> <item> --of <ref> --mined <summary> [--kind K] [--of-kind K]
   deskclose superseded     -R <owner/repo> <item> --by <ref> [--kind K] [--by-kind K] [--dispute <reason>]
+      A worker proposes. A reviewer confirms or disputes the last visible proposal
+      from the worker login and numeric account ID pinned in the roster.
   deskclose review-request -R <owner/repo> <item> [--kind K]
   deskclose manifest       -R <owner/repo> --file <manifest.yaml> [--resume-from <N>]
                                                                  [--max-wait <dur>]
@@ -66,7 +68,7 @@ USAGE:
       the authoring App closes its OWN DRAFT — pinned by login AND roster bot id;
       no ruling, no disposition record; --because superseded requires --by (recorded,
       not verified), --because abandoned refuses it. Not a draft → refused; another
-      author → refused; needs-decision → refused.
+      author → refused; needs-decision (or older decision-needed) → refused.
   deskclose verify-gate-refire -R <owner/repo> <item> --reason <text> [--kind K]
       the VERIFIER session reopens, comments on, and re-closes a CLOSED issue carrying
       the verify-gate label, so its close event fires again. Any other role → refused
@@ -83,12 +85,17 @@ USAGE:
       comment ON the issue authored by a roster-trusted account and not minimized (a
       bare marker string, a minimized one, or one by an untrusted author does NOT
       authorize). --disposition human-decided closes only on the human's OWN ruling
-      comment on the issue (--decision <url>), fetched and its author verified as the
-      blessing authority — a blanket ruling grant never stands in for it. --tracker is
+      comment on the issue (--decision <url>: a GitHub #issuecomment-<id> permalink or a
+      GitLab #note_<id> link, on the forge, host and project serving the issue), fetched
+      and its author verified as the blessing authority — a blanket ruling grant never
+      stands in for it. --tracker is
       never authority: when given it must name an EXISTING item (verified by a read),
       and it is required for human-decided (the close NAMES the continuing work). A
-      needs-decision item is refused in both dispositions; not-planned also refuses a
-      human-decided item; a pull-request target is refused; already-closed is a no-op.
+      queued decision requires an unedited human choice of an offered option. The
+      command adds and confirms human-decided, then removes needs-decision (and the
+      older decision-needed spelling) before closing. not-planned refuses every
+      decision label. PRs are refused; an
+      already-closed issue is a no-op.
   deskclose --version
 
 Every mode accepts --dry-run (validate + read the remote, write nothing) and

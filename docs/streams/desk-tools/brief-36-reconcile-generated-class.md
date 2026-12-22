@@ -81,6 +81,11 @@ ruling governs the class from this brief's landing forward.
 4. **#2651 itself is out of scope** — it merges under standing rules; the first
    post-landing reconcile tick is the ruling's caught-by.
 
+files:
+- **edit** — the lane config + rulings.md (Task 2A; exact paths cited at implementation)
+- docs/runsheets/reconcile-lane-hunk.md (planned) — Task 2B only
+- changelog/desk-tools-36.md (planned) — Task 3
+
 ## Task
 
 **Task 1 — locate and read the lane machinery.** Find where deskautolane reads its
@@ -97,21 +102,18 @@ one-line apply command; the worker touches zero workflow files.
 
 **Task 3 — changelog fragment.** changelog/desk-tools-36.md (planned), one bullet.
 
-files:
-- the lane config + rulings.md (Task 2A; exact paths cited at implementation)
-- docs/runsheets/reconcile-lane-hunk.md (planned) — Task 2B only
-- changelog/desk-tools-36.md (planned) — Task 3
-
 ## Verify (executable — no prose-only DoD items)
 
-Row 1 is discriminating under either mechanism; rows 2–3 apply per mechanism chosen; row 4
-passes today and must still pass. Run from the repo root.
+Row 1 is discriminating under either mechanism. The delivery chose mechanism B (direct-CI
+single writer), so rows 2 and 3 are written for B, and the mechanism-A lane-config row was
+retired because it no longer applies. Row 4 passes today and must still pass. Run from the
+repo root.
 
 | # | Class | Command | Expect |
 |---|-------|---------|--------|
 | 1 | check | `grep -rq '2688' docs/streams/issue-flow/rulings.md && echo ok` | prints `ok`: the register the implementation CREATES carries the R-8 enactment line citing the ruling. FAILS today: the register does not exist (grep exits 2 on the missing file — the fail-state is the absent artifact, stated as such). |
-| 2 | check | `deskautolane --help > /dev/null 2>&1 && grep -rqF 'chore(board): reconcile' <the lane-config path cited in the PR body> && echo ok` | prints `ok` (mechanism A only; under B record not-applicable with the reason): the lane config carries the title match — AND the PR body demonstrates the REAL admission predicate against the installed deskautolane: the exact-title + exact-author case ADMITS, and the two negatives (same title, different author; near-miss title, correct author) each REFUSE, quoting the verb's own output. A bare title grep passes on an unused or mis-authored entry and proves nothing — round 1 demonstrated exactly that false pass. |
-| 3 | check +flow | READ FROM THE FORGE after the first scheduled reconcile tick following this brief's merge: the reconcile PR either does not exist (B: direct-CI landing on main) or exists merged by the reviewer App via deskautolane (A) with no dispatched reviewer verdict and no authorization-needed label. | The ruling's caught-by: the class stops consuming a reviewer slot and a human gate. Could-not-check at authoring: no post-landing tick has run. |
+| 2 | check | `shasum -a 256 docs/runsheets/reconcile-lane-hunk.diff \| grep -q '^1c9cb1953c9b9a8bd11d3a73d09a1ae2f43f2a0c3d093a25c2641fe2f210b680 ' && { git apply --check docs/runsheets/reconcile-lane-hunk.diff 2>/dev/null \|\| git apply --reverse --check docs/runsheets/reconcile-lane-hunk.diff; } && echo ok` | prints `ok`: the carried conversion is the pinned bytes, and it either applies cleanly to this tree or is already applied. This is the mechanism-B half of the delivery. FAILS when main has moved under the diff and it is neither applicable nor applied, which is the stale-serialization state the 2026-10-18 to 2026-10-30 passes recorded. |
+| 3 | check +flow | `git fetch -q origin main && test "$(gh pr list -R medici-finance/assay --head board/reconcile --state open --json number --jq length)" = 0 && git log FETCH_HEAD --first-parent --no-merges --since=7.days --format=%s \| grep -q '^chore(board): reconcile' && echo ok` | prints `ok`: no `board/reconcile` pull request is open, and a reconcile commit landed directly on main's first-parent line in the last 7 days. A reconcile that comes in through a pull request sits on a merge's second parent, so the log check only passes for a direct-CI landing. This is the ruling's caught-by: the class stops consuming a reviewer slot and a human gate. Run it after the first scheduled tick that follows the driver's apply of the runsheet (row 2). Until that apply lands it FAILS by design. |
 | 4 | check +neighbour | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt36-sg" . && "${TMPDIR:-/tmp}/dt36-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && echo ok` | prints `ok`: the tree lints clean. Passes today and must still pass. |
 
 ## Evidence
@@ -210,6 +212,278 @@ the diff pin (sha256 and 112,747 bytes, runsheet lines 29-30), and the patch bas
 
 **VERIFY: FAIL** — row 3: the failure still holds at 50bef70d5 with the v1.0.50 tools. The 2026-10-19T01:13Z tick refreshed reconcile draft PR #3200. The direct-CI conversion is unapplied, and its carried diff still does not apply to main, so it must be re-serialized before the driver can apply it (tracked on #2688). Rows 1 and 4 PASS; row 2 is not applicable under mechanism B.
 
+**Re-verify pass, 2026-10-21.** Run by a dispatched non-implementer verifier (verify-desk) at merged
+main 8e7bce689. Each row was run by hand in the admitted detached home; the statusgen binary and
+lint output were written outside it.
+
+Verification-Attestation: medici-finance/assay#3892 run=120ad84da5241560abd836f50bfc963e0d7eee95b29decff994d63af02fd7efe source=8e7bce68999af4f6bf6c3151cc2103c3e55dd224 brief=docs/streams/desk-tools/brief-36-reconcile-generated-class.md model=claude-opus-5-5 tier=strong
+
+| # | Command | Expect | Observed | Date | Runner |
+|---|---------|--------|----------|------|--------|
+| 1 | `grep -rq '2688' docs/streams/issue-flow/rulings.md && echo ok` | prints ok | exit 0, prints `ok`. The R-8 section cites 2688; its Sign-off line (line 36) is still empty. | 2026-10-21 | assay-verifier-app[bot] @ 8e7bce68999af4f6bf6c3151cc2103c3e55dd224 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
+| 2 | `deskautolane --help > /dev/null 2>&1 && grep -rqF 'chore(board): reconcile' <the lane-config path cited in the PR body> && echo ok` | prints ok under mechanism A; under B, not applicable with the reason | could-not-check: not applicable under mechanism B. The delivery chose B, so no lane config entry exists and no lane config path was cited; the placeholder has no value to substitute. Neighbour check: `deskautolane --help` exits 0 (build sourceSHA 0f6d392a). | 2026-10-21 | assay-verifier-app[bot] @ 8e7bce68999af4f6bf6c3151cc2103c3e55dd224 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
+| 3 | `gh pr list -R medici-finance/assay --head board/reconcile --state all --limit 6 --json number,title,state,isDraft,author,mergedBy,labels` | reconcile PR absent under B, or merged via deskautolane under A, with no reviewer verdict and no authorization-needed label | FAIL as observed. Scheduled assay-statusgen runs succeeded at 2026-10-20T22:16Z, 2026-10-21T00:38Z, 05:59Z, 11:42Z and 17:07Z, and the reconcile still lands as a pull request. PR #3200 (`chore(board): reconcile`, author app/assay-board-writer) took dispatched reviewer verdicts (assay-reviewer-app CHANGES_REQUESTED twice on 2026-10-20, APPROVED 2026-10-21T09:38Z), carried the approval-needed label, and was merged at 2026-10-21T09:44Z by a human account, not via deskautolane. The 17:07Z tick then opened a new draft, PR #3873 (`chore(board): reconcile`, head 92ee58da9, `chore(board): reconcile 2026-10-21`), with no reviews yet. The live workflow still has the step "Push board/reconcile and open or refresh its draft PR" (line 823). The runsheet diff still does not apply: `git apply --check` exits 1 (fails on the live workflow at line 679 and the staged twin at line 478), and the reverse check exits 1, so it is not already applied. Its sha256 and size still match the pin. The ruling issue #2688 is open, last updated 2026-10-18; no re-serialized diff and no driver act. | 2026-10-21 | assay-verifier-app[bot] @ 8e7bce68999af4f6bf6c3151cc2103c3e55dd224 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
+| 4 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt36-sg" . && "${TMPDIR:-/tmp}/dt36-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && echo ok` | prints ok | exit 0, prints `ok`. Lint tail is `LINT: PASS`, 0 lines starting PROBLEM (NOTICE lines only; this brief's three notices are the row-2 placeholder, no consumers row, and an absent outcome). | 2026-10-21 | assay-verifier-app[bot] @ 8e7bce68999af4f6bf6c3151cc2103c3e55dd224 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
+
+**Risk-bearing value.** The enumeration covers the same delivery diff (PR #2706) as the earlier passes:
+the changelog fragment, the rulings register, the issue-flow README, the staged-workflows README, the
+runsheet with its diff file, and the stream index row. It introduces three literals, ranked: the R-8
+Sign-off line (empty, rulings register line 36), the diff pin (sha256 and 112,747 bytes, runsheet
+lines 29-30), and the patch base ca0dad5c4 (runsheet line 34). No commit since 50bef70d5 has changed
+the rulings register, the runsheet or its diff file.
+
+- RISK-VALUE: DERIVED — R-8 Sign-off = (empty) @ docs/streams/issue-flow/rulings.md:36. Mechanism B keeps the class out of the lane, so nothing may be enacted, and the line is still empty at 8e7bce689.
+- RISK-VALUE: DERIVED — reconcile-lane-hunk.diff sha256 = f4e3e0df93e1d7d47088021c61cf2e232cd4b9ca91564e919cb8687f9a866cd8, size = 112,747 @ docs/runsheets/reconcile-lane-hunk.md:29-30. Recomputed at 8e7bce689 with `shasum -a 256` and `wc -c`: same digest, 112747 bytes.
+- RISK-VALUE: NAMED, NOT DERIVED — runsheet base = ca0dad5c4162a7203167340c49d4c241e14060bb @ docs/runsheets/reconcile-lane-hunk.md:34. The base is accurate for the bytes, but the runsheet's clean-apply claim still fails at the tip. A re-serialization against a current base is still owed (help wanted on #2688), and a verifier cannot author it.
+
+**VERIFY: FAIL** — row 3: at 8e7bce689 the reconcile class still lands as a pull request. PR #3200 consumed dispatched reviewer verdicts and a human merge, and the 2026-10-21T17:07Z tick opened PR #3873. The direct-CI conversion is unapplied and its carried diff still does not apply to main (tracked on #2688). Rows 1 and 4 PASS; row 2 is not applicable under mechanism B.
+
+**Re-verify pass, 2026-10-21 (second).** Run by a dispatched non-implementer verifier (verify-desk) at
+merged main af92fe827. Each row was run by hand in the admitted detached home; the statusgen binary and
+lint output were written outside it. 46 commits landed since 8e7bce689; none changed the rulings
+register, the runsheet, its diff file, or the live or staged statusgen workflow.
+
+Verification-Attestation: medici-finance/assay#3984 run=0b37e3c671cffad39fc6b3c556044866f8f44bb20b7f45fcc497248b918a2912 source=af92fe827146129bc50af0df2ddb1cbc82fe0bfe brief=docs/streams/desk-tools/brief-36-reconcile-generated-class.md model=claude-opus-5-5 tier=strong
+
+| # | Command | Expect | Observed | Date | Runner |
+|---|---------|--------|----------|------|--------|
+| 1 | `grep -rq '2688' docs/streams/issue-flow/rulings.md && echo ok` | prints ok | exit 0, prints `ok`. The R-8 section cites 2688; its Sign-off line (line 36) is still empty. | 2026-10-21 | assay-verifier-app[bot] @ af92fe827146 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
+| 2 | `deskautolane --help > /dev/null 2>&1 && grep -rqF 'chore(board): reconcile' <the lane-config path cited in the PR body> && echo ok` | prints ok under mechanism A; under B, not applicable with the reason | could-not-check: not applicable under mechanism B. The delivery chose B, so no lane config entry exists and no lane config path was cited; the placeholder has no value to substitute. Neighbour check: `deskautolane --help` exits 0 (v1.0.54 tools, sourceSHA 0f6d392a). | 2026-10-21 | assay-verifier-app[bot] @ af92fe827146 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
+| 3 | `gh pr list -R medici-finance/assay --head board/reconcile --state all --limit 6 --json number,title,state,isDraft,author,mergedBy,labels` | reconcile PR absent under B, or merged via deskautolane under A, with no reviewer verdict and no authorization-needed label | FAIL as observed. Scheduled assay-statusgen runs succeeded at 2026-10-21T17:07Z and 20:36Z (and earlier), and the reconcile still lands as a pull request. PR #3873 (`chore(board): reconcile`, author app/assay-board-writer) is an OPEN draft, no reviews and no labels yet; its head 3cc4d0f35 (`chore(board): reconcile 2026-10-21`, committed 21:09Z) was refreshed by the 20:36Z tick. PR #3200 remains merged by a human account with the approval-needed label, not via deskautolane. The live workflow still has the step "Push board/reconcile and open or refresh its draft PR" (line 823). The runsheet diff still does not apply: `git apply --check` exits 1 (live workflow at line 679, staged twin at line 478), and the reverse check exits 1, so it is not already applied. Its sha256 and size still match the pin. Ruling issue #2688 is open; its newest comment is the prior verifier relay, with no re-serialized diff and no driver act. | 2026-10-21 | assay-verifier-app[bot] @ af92fe827146 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
+| 4 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt36-sg" . && "${TMPDIR:-/tmp}/dt36-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && echo ok` | prints ok | exit 0, prints `ok` (binary output directory pointed at verifier scratch outside the home). Lint exits 0, tail `LINT: PASS`, 0 lines starting PROBLEM (NOTICE lines only). | 2026-10-21 | assay-verifier-app[bot] @ af92fe827146 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
+
+**Risk-bearing value.** The enumeration covers the same delivery diff (PR #2706) as the earlier passes:
+the changelog fragment, the rulings register, the issue-flow README, the staged-workflows README, the
+runsheet with its diff file, and the stream index row. It introduces three literals, ranked: the R-8
+Sign-off line (empty, rulings register line 36), the diff pin (sha256 and 112,747 bytes, runsheet
+lines 29-30), and the patch base ca0dad5c4 (runsheet line 34).
+
+- RISK-VALUE: DERIVED — R-8 Sign-off = (empty) @ docs/streams/issue-flow/rulings.md:36. Mechanism B keeps the class out of the lane, so nothing may be enacted, and the line is still empty at af92fe827.
+- RISK-VALUE: DERIVED — reconcile-lane-hunk.diff sha256 = f4e3e0df93e1d7d47088021c61cf2e232cd4b9ca91564e919cb8687f9a866cd8, size = 112,747 @ docs/runsheets/reconcile-lane-hunk.md:29-30. Recomputed at af92fe827 with `shasum -a 256` and `wc -c`: same digest, 112747 bytes.
+- RISK-VALUE: NAMED, NOT DERIVED — runsheet base = ca0dad5c4162a7203167340c49d4c241e14060bb @ docs/runsheets/reconcile-lane-hunk.md:34. The base is accurate for the bytes, but the runsheet's clean-apply claim still fails at the tip. A re-serialization against a current base is still owed (help wanted on #2688), and a verifier cannot author it.
+
+**VERIFY: FAIL** — row 3: at af92fe827 the reconcile class still lands as a pull request; the 20:36Z tick refreshed draft PR #3873. The direct-CI conversion is unapplied and its carried diff still does not apply to main (tracked on #2688). Rows 1 and 4 PASS; row 2 is not applicable under mechanism B.
+
+**Re-verify pass, 2026-10-22.** Run by a dispatched non-implementer verifier (verify-desk) at merged
+main 05dc9fbc8, which equals forge main. The table below is the execution witness, written by
+`statusgen verifyrun` from the admitted detached home on a clean tree; the prose after it records
+the hand checks.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -rq '2688' docs/streams/issue-flow/rulings.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
+| 2 | `deskautolane --help > /dev/null 2>&1 && grep -rqF 'chore(board): reconcile' <the lane-config path cited in the PR body> && echo ok` | could-not-run exit=- — unsubstituted placeholder(s) <the lane-config path cited in the PR body> — the row cannot run as written | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
+| 3 | `READ FROM THE FORGE after the first scheduled reconcile tick following this brief's merge: the reconcile PR either does not exist (B: direct-CI landing on main) or exists merged by the reviewer App via deskautolane (A) with no dispatched reviewer verdict and no authorization-needed label.` | fail exit=2 | sha256:80dd39947a6e | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt36-sg" . && "${TMPDIR:-/tmp}/dt36-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#4050 run=bda3d59be9a5abf0c460a5ee00595eb1c06f9741df5f712029f0d86e63019254 source=05dc9fbc88f2b1b23cd78bebc8634c564327eca4 brief=docs/streams/desk-tools/brief-36-reconcile-generated-class.md model=claude-opus-5-5 tier=strong
+
+**Hand checks at 05dc9fbc8.** 137 commits landed since af92fe827; none changed the rulings
+register, the runsheet, its diff file, or the live or staged statusgen workflow. No row is classed
+check:ci, so no container run was needed.
+
+- Row 1: pass. The command exits 0 and prints `ok`. The register cites 2688 twice in the R-8
+  section, and its Sign-off line (line 36) is still empty.
+- Row 2: could-not-check: not applicable under mechanism B. The delivery chose B, so no lane
+  config entry exists and no lane config path was cited; the placeholder has no value to
+  substitute, and the witness records the row as could-not-run for that reason. Neighbour check:
+  `deskautolane --help` exits 0 (build sourceSHA 0f6d392a).
+- Row 3: FAIL as observed. Scheduled assay-statusgen runs succeeded at 2026-10-21T17:07Z, 20:36Z
+  and 23:59Z, and the reconcile still lands as a pull request. PR #3873 (`chore(board): reconcile`,
+  authored by the board-writer App) is an OPEN draft whose head b1140868c
+  (`chore(board): reconcile 2026-10-22`, committed 2026-10-22T00:01Z) was pushed by the 23:59Z
+  tick. It now carries the authorization-needed label and the dispatched-tier and dispatched-model
+  labels, so it has entered the review lane; it has no reviews yet. PR #3200 remains merged by a
+  human account, not via deskautolane. The live workflow still has the step "Push board/reconcile
+  and open or refresh its draft PR" (line 823). The runsheet diff still does not apply:
+  `git apply --check` exits 1 (live workflow at line 679, staged twin at line 478), and the
+  reverse check exits 1, so it is not already applied. Ruling issue #2688 is open; its newest
+  comment is the prior verifier relay, with no re-serialized diff and no driver act.
+- Row 4: pass. The command exits 0 and prints `ok`; the binary was built to verifier scratch
+  outside the home. A separate lint run with the same binary exits 0, tail `LINT: PASS`, 0 lines
+  starting PROBLEM (NOTICE lines only; this brief's three notices are the row-2 placeholder, no
+  consumers row, and an absent outcome).
+
+**Risk-bearing value.** The enumeration covers the same delivery diff (PR #2706) as the earlier
+passes: the changelog fragment, the rulings register, the issue-flow README, the staged-workflows
+README, the runsheet with its diff file, and the stream index row. It introduces three literals,
+ranked: the R-8 Sign-off line (empty, rulings register line 36), the diff pin (sha256 and 112,747
+bytes, runsheet lines 29-30), and the patch base ca0dad5c4 (runsheet line 34).
+
+- RISK-VALUE: DERIVED — R-8 Sign-off = (empty) @ docs/streams/issue-flow/rulings.md:36. Mechanism B keeps the class out of the lane, so nothing may be enacted, and the line is still empty at 05dc9fbc8.
+- RISK-VALUE: DERIVED — reconcile-lane-hunk.diff sha256 = f4e3e0df93e1d7d47088021c61cf2e232cd4b9ca91564e919cb8687f9a866cd8, size = 112,747 @ docs/runsheets/reconcile-lane-hunk.md:29-30. Recomputed at 05dc9fbc8 with `shasum -a 256` and `wc -c`: same digest, 112747 bytes.
+- RISK-VALUE: NAMED, NOT DERIVED — runsheet base = ca0dad5c4162a7203167340c49d4c241e14060bb @ docs/runsheets/reconcile-lane-hunk.md:34. The base is accurate for the bytes, but the runsheet's clean-apply claim still fails at the tip. A re-serialization against a current base is still owed (help wanted on #2688), and a verifier cannot author it. Question filed: #4129.
+
+**VERIFY: FAIL** — row 3: at 05dc9fbc8 the reconcile class still lands as a pull request; the 23:59Z tick refreshed draft PR #3873, which now carries the authorization-needed label. The direct-CI conversion is unapplied and its carried diff still does not apply to main (tracked on open issue #2688). Rows 1 and 4 PASS; row 2 is could-not-check (not applicable under mechanism B).
+**Re-verify pass, 2026-10-27.** Run by a dispatched non-implementer verifier (verify-desk) at merged
+main 0f2b208ce. The table below is the execution witness, printed by `statusgen verifyrun` (v1.0.63)
+from the admitted detached home on a clean tree; the prose after it records the hand checks.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -rq '2688' docs/streams/issue-flow/rulings.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (on-behalf-of human:ian) (forge-identity) |
+| 2 | `deskautolane --help > /dev/null 2>&1 && grep -rqF 'chore(board): reconcile' <the lane-config path cited in the PR body> && echo ok` | could-not-run exit=- — unsubstituted placeholder(s) <the lane-config path cited in the PR body> — the row cannot run as written | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (on-behalf-of human:ian) (forge-identity) |
+| 3 | `READ FROM THE FORGE after the first scheduled reconcile tick following this brief's merge: the reconcile PR either does not exist (B: direct-CI landing on main) or exists merged by the reviewer App via deskautolane (A) with no dispatched reviewer verdict and no authorization-needed label.` | fail exit=2 | sha256:80dd39947a6e | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt36-sg" . && "${TMPDIR:-/tmp}/dt36-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#4678 run=f147ebbe24eab4523d622566c2eace7d1bb254aec4e01e310b3a0c7081d12688 source=0f2b208cebc30af31269e7482b8b9159b602867d brief=docs/streams/desk-tools/brief-36-reconcile-generated-class.md model=claude-opus-5-5 tier=strong
+
+**Hand checks at 0f2b208ce.** No row is classed check:ci, so no container run was needed. No row
+is risk-bearing (all four risk fields are `no` and no row carries a risk-bearing, live, mutating
+or end-to-end tag), so no fail-first run was required. Since 05dc9fbc8, no commit changed the
+rulings register, the runsheet or its diff file. Four commits changed the live or staged statusgen
+workflow (877716f60, 0c87f6511, 53c285cf3, 689d461d0); none of them is the direct-CI conversion.
+
+- Row 1: pass. The command exits 0 and prints `ok`. The register cites 2688 twice in the R-8
+  section, and its Sign-off line (line 36) is still empty.
+- Row 2: could-not-check: not applicable under mechanism B. The delivery chose B, so no lane
+  config entry exists and no lane config path was cited; the placeholder has no value to
+  substitute, and the witness records the row as could-not-run for that reason. Neighbour check:
+  `deskautolane --help` exits 0 (build sourceSHA 125611dfb).
+- Row 3: FAIL as observed. The witness's exit 2 comes from running the prose cell as a shell
+  command, so it is not the observation; the forge read is. Scheduled assay-statusgen runs
+  succeeded at 2026-10-27T02:01Z, 14:25Z and 20:03Z, and the reconcile still lands as a pull
+  request. PR #3873 (`chore(board): reconcile`, authored by the board-writer App) is an OPEN
+  draft whose head c23e7fd29 (`chore(board): reconcile 2026-10-27`, committed
+  2026-10-27T20:05Z) was pushed by the 20:03Z tick. It carries the authorization-needed label
+  and the dispatched-tier and dispatched-model labels, and it has two dispatched reviewer
+  verdicts (CHANGES_REQUESTED, 2026-10-27T21:46Z). So the class still consumes a reviewer slot
+  and a human gate. PR #3200 remains merged by a human account, not via deskautolane. The live
+  workflow still has the step "Push board/reconcile and open or refresh its draft PR" (line 825).
+  The runsheet diff still does not apply: `git apply --check` exits 1 (live workflow at line
+  679, staged twin at line 478), and the reverse check exits 1, so it is not already applied.
+  Ruling issue #2688 is open, last updated 2026-10-21; question #4129 (re-derive the runsheet
+  base) is open with no comments. No re-serialized diff and no driver act has appeared.
+- Row 4: pass. The command exits 0 and prints `ok`; the binary was built to verifier scratch
+  outside the home.
+
+**Risk-bearing value.** The enumeration covers the same delivery diff (PR #2706, squash commit
+2c1653f35, parent edc387436) as the earlier passes: the changelog fragment, the rulings register,
+the issue-flow README, the staged-workflows README, the runsheet with its diff file, and the
+stream index row. It introduces three literals, ranked: the R-8 Sign-off line (empty, rulings
+register line 36), the diff pin (sha256 and 112,747 bytes, runsheet lines 29-30), and the patch
+base ca0dad5c4 (runsheet line 34).
+
+- RISK-VALUE: DERIVED — R-8 Sign-off = (empty) @ docs/streams/issue-flow/rulings.md:36. Mechanism B keeps the class out of the lane, so nothing may be enacted, and the line is still empty at 0f2b208ce.
+- RISK-VALUE: DERIVED — reconcile-lane-hunk.diff sha256 = f4e3e0df93e1d7d47088021c61cf2e232cd4b9ca91564e919cb8687f9a866cd8, size = 112,747 @ docs/runsheets/reconcile-lane-hunk.md:29-30. Recomputed at 0f2b208ce with `shasum -a 256` and `wc -c`: same digest, 112747 bytes.
+- RISK-VALUE: NAMED, NOT DERIVED — runsheet base = ca0dad5c4162a7203167340c49d4c241e14060bb @ docs/runsheets/reconcile-lane-hunk.md:34. The base is accurate for the bytes, but the runsheet's clean-apply claim still fails at the tip. A re-serialization against a current base is still owed (open question #4129, ruling issue #2688), and a verifier cannot author it.
+
+**VERIFY: FAIL** — row 3: at 0f2b208ce the reconcile class still lands as a pull request; the 2026-10-27T20:03Z tick refreshed draft PR #3873, which carries the authorization-needed label and two dispatched reviewer verdicts. The direct-CI conversion is unapplied and its carried diff still does not apply to main (tracked on open issues #2688 and #4129). Rows 1 and 4 PASS; row 2 is could-not-check (not applicable under mechanism B).
+**Re-verify pass, 2026-10-30.** Run by a dispatched non-implementer verifier (verify-desk) at merged
+main 40925e823, which equals forge main. The table below is the execution witness, printed by
+`statusgen verifyrun` (v1.0.66) from the admitted detached home on a clean tree, with no forge token
+in its environment; the prose after it records the hand checks.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -rq '2688' docs/streams/issue-flow/rulings.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 2 | `deskautolane --help > /dev/null 2>&1 && grep -rqF 'chore(board): reconcile' <the lane-config path cited in the PR body> && echo ok` | could-not-run exit=- — unsubstituted placeholder(s) <the lane-config path cited in the PR body> — the row cannot run as written | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 3 | `READ FROM THE FORGE after the first scheduled reconcile tick following this brief's merge: the reconcile PR either does not exist (B: direct-CI landing on main) or exists merged by the reviewer App via deskautolane (A) with no dispatched reviewer verdict and no authorization-needed label.` | fail exit=2 | sha256:80dd39947a6e | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt36-sg" . && "${TMPDIR:-/tmp}/dt36-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && echo ok` | fail exit=1 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#4966 run=81fa7eb7ee8ffd6c8eed0f6d293dc215bb433b84b2427cdcb36502a0bd0bdc4f source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/desk-tools/brief-36-reconcile-generated-class.md model=claude-opus-5-5 tier=strong
+
+**Hand checks at 40925e823.** No row is classed check:ci, so no container run was needed. No row
+is risk-bearing (all four risk fields are `no` and no row carries a risk-bearing, live, mutating
+or end-to-end tag), so no fail-first run was required. Since 0f2b208ce, no commit changed the
+rulings register, the runsheet or its diff file. One commit changed the live and staged statusgen
+workflows (d3a464391, two lines each); it is not the direct-CI conversion.
+
+- **Row 1** (2026-10-30): `grep -rq '2688' docs/streams/issue-flow/rulings.md && echo ok` — expected
+  prints ok; observed exit 0, prints `ok`. The register cites 2688 twice in the R-8 section, and
+  its Sign-off line (line 36) is still empty.
+- **Row 2** (2026-10-30): `deskautolane --help > /dev/null 2>&1 && grep -rqF 'chore(board): reconcile' <the lane-config path cited in the PR body> && echo ok`
+  — expected prints ok under mechanism A, not applicable under B with the reason; observed
+  could-not-check: not applicable under mechanism B. The delivery chose B, so no lane config
+  entry exists and no lane config path was cited; the placeholder has no value to substitute,
+  and the witness records the row as could-not-run for that reason. Neighbour check:
+  `deskautolane --help` exits 0 (build sourceSHA 9ded17ff6).
+- **Row 3** (2026-10-30): forge read after the first scheduled reconcile tick following the merge
+  — expected the reconcile PR absent under B, or merged via deskautolane under A, with no
+  dispatched reviewer verdict and no authorization-needed label; observed FAIL. The witness's
+  exit 2 comes from running the prose cell as a shell command, so it is not the observation; the
+  forge read is. Scheduled assay-statusgen runs succeeded at 2026-10-29T09:52Z, 16:54Z, 21:47Z
+  and 2026-10-30T01:55Z, and the reconcile still lands as a pull request. PRs #3873, #4804, #4806
+  and #4886 (`chore(board): reconcile`, authored by the board-writer App) each carried the
+  approval-needed label and were merged by a human account, not via deskautolane; #4886 took a
+  dispatched reviewer APPROVED verdict (2026-10-29T22:49Z) before its merge at
+  2026-10-30T00:25Z. The 01:55Z tick then opened PR #4952 (head 8267d1163), OPEN with the
+  approval-needed and dispatched-tier and dispatched-model labels and a dispatched reviewer
+  APPROVED verdict at 02:17Z. So the class still consumes a reviewer slot and a human gate. The
+  live workflow still has the step "Push board/reconcile and open or refresh its draft PR"
+  (line 827). The runsheet diff still does not apply: `git apply --check` exits 1 (live workflow
+  at line 679, staged twin at line 478), and the reverse check exits 1, so it is not already
+  applied. Ruling issue #2688 is open, last updated 2026-10-21; question #4129 (re-derive the
+  runsheet base) is open with no comments. No re-serialized diff and no driver act has appeared.
+- **Row 4** (2026-10-30): `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt36-sg" . && "${TMPDIR:-/tmp}/dt36-sg" --root .. --lint 2>&1 | grep -q 'LINT: PASS' && echo ok`
+  — expected prints ok; observed could-not-check, witness exit 1. The build succeeds (binary
+  written to verifier scratch outside the home), and the lint ends `LINT: FAIL 1 problem(s)`.
+  The sole PROBLEM is the neighbour brief desktools-v2/65: "protected table: acceptance
+  transition: could-not-check human authority: --acceptance-forge is required". That is the
+  lint instrument declining a forge read the row's command does not grant, not a defect this
+  brief introduced; it is tracked on open bug #4823. Supplemental probe, no acceptance credit:
+  the same binary with `--lint --acceptance-forge` exits 0, `LINT: PASS`, 0 PROBLEM lines.
+
+**Risk-bearing value.** The enumeration covers the same delivery diff (PR #2706, squash commit
+2c1653f35) as the earlier passes: the changelog fragment, the rulings register, the issue-flow
+README, the staged-workflows README, the runsheet with its diff file, and the stream index row. It
+introduces three literals, ranked: the R-8 Sign-off line (empty, rulings register line 36), the
+diff pin (sha256 and 112,747 bytes, runsheet lines 29-30), and the patch base ca0dad5c4 (runsheet
+line 34).
+
+- RISK-VALUE: DERIVED — R-8 Sign-off = (empty) @ docs/streams/issue-flow/rulings.md:36. Mechanism B keeps the class out of the lane, so nothing may be enacted, and the line is still empty at 40925e823.
+- RISK-VALUE: DERIVED — reconcile-lane-hunk.diff sha256 = f4e3e0df93e1d7d47088021c61cf2e232cd4b9ca91564e919cb8687f9a866cd8, size = 112,747 @ docs/runsheets/reconcile-lane-hunk.md:29-30. Recomputed at 40925e823 with `shasum -a 256` and `wc -c`: same digest, 112747 bytes.
+- RISK-VALUE: NAMED, NOT DERIVED — runsheet base = ca0dad5c4162a7203167340c49d4c241e14060bb @ docs/runsheets/reconcile-lane-hunk.md:34. The base is accurate for the bytes, but the runsheet's clean-apply claim still fails at the tip. A re-serialization against a current base is still owed (open question #4129, ruling issue #2688), and a verifier cannot author it.
+
+**VERIFY: FAIL** — row 3: at 40925e823 the reconcile class still lands as a pull request; reconcile PRs #4806 and #4886 took dispatched reviewer verdicts and human merges under the approval-needed label, and the 2026-10-30T01:55Z tick opened PR #4952 the same way. The direct-CI conversion is unapplied and its carried diff still does not apply to main (tracked on open issues #2688 and #4129). Row 1 PASS; row 2 is could-not-check (not applicable under mechanism B); row 4 is could-not-check (the only lint PROBLEM is neighbour desktools-v2/65 needing --acceptance-forge, open bug #4823).
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -rq '2688' docs/streams/issue-flow/rulings.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `shasum -a 256 docs/runsheets/reconcile-lane-hunk.diff \| grep -q '^1c9cb1953c9b9a8bd11d3a73d09a1ae2f43f2a0c3d093a25c2641fe2f210b680 ' && { git apply --check docs/runsheets/reconcile-lane-hunk.diff 2>/dev/null \|\| git apply --reverse --check docs/runsheets/reconcile-lane-hunk.diff; } && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `git fetch -q origin main && test "$(gh pr list -R medici-finance/assay --head board/reconcile --state open --json number --jq length)" = 0 && git log FETCH_HEAD --first-parent --no-merges --since=7.days --format=%s \| grep -q '^chore(board): reconcile' && echo ok` | fail exit=1 | sha256:69f5519080ea | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt36-sg" . && "${TMPDIR:-/tmp}/dt36-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && echo ok` | fail exit=1 | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#7136 run=621f752da533431be8d73236e5630685bd32a09ad14d7714f8ccb861c1b1e4a1 source=37483b76bfad14f33b00940feb4115b6ea1340ec brief=docs/streams/desk-tools/brief-36-reconcile-generated-class.md model=claude-opus-5-5 tier=strong
+
+**Verifier pass — 2026-11-19, dispatched non-implementer verifier (verify-desk), merged main
+37483b76b.** The witness table above is the `statusgen verifyrun` (v1.0.88) host run of all four
+rows. It is one attempt, 2026-11-19T03:46:21Z to 03:46:29Z, with the verifier App's minted
+credential passed to the run for row 3's forge read. No row is classed check:ci, so no container
+bracket was needed. All four risk fields are `no`, and no row carries a risk-bearing, live,
+mutating or end-to-end tag, so no fail-first run was required. The rows run against the Verify
+table that the re-serialization commit 83809c637 rewrote; that commit also re-pinned the runsheet
+diff onto base fe3ec16a4. The probes below were run separately and earn no acceptance credit.
+
+- **Row 1:** pass. The rulings register cites 2688 in its R-8 section. Its Sign-off line
+  (line 36) is still empty.
+- **Row 2:** pass. The diff's sha256 is the pinned 1c9cb195…b680, at 113409 bytes.
+  `git apply --check` exits 0 on the source tree and the reverse check exits 1, so the diff
+  applies forward and is not yet applied. Probe: an apply check against a temporary index read
+  from base fe3ec16a4 also exits 0. Commits 88654b888 and 6c47c718c touched the target files
+  after that base, and the diff still applies at the source.
+- **Row 3:** fail, which is the failure the row's Expect predicts until the driver's apply lands.
+  Probe at fetched main 44a02f3dc: no `board/reconcile` pull request is open. The first-parent
+  line holds zero direct `chore(board): reconcile` commits in the last 7 days. It does hold three
+  reconcile merges from the board/reconcile branch: #6078 (2026-11-17T15:14Z), #6807
+  (2026-11-18T00:04Z) and #7063 (2026-11-18T23:08Z). The live workflow still has its step "Push
+  board/reconcile and open or refresh its draft PR" (line 912), and that step runs
+  `gh pr create --draft` (line 977). So the class still lands as a pull request, and the direct-CI
+  conversion is still unapplied.
+- **Row 4:** fail exit 1. Probe: the build succeeds. The lint ends `LINT: FAIL 3 problem(s)`, and
+  all three PROBLEMs are neighbour briefs: desk-tools/37, desktools-v2/65 and forge-neutral/54.
+  Each one reads "protected table: acceptance transition: could-not-check human authority:
+  --acceptance-forge is required". This brief has no PROBLEM. The same binary run with
+  `--lint --acceptance-forge` and the verifier credential exits 0 and prints `LINT: PASS`. This is
+  the class tracked on open bug #4823: the lint instrument declines a forge read that the row
+  does not grant.
+
+**Risk-bearing value.** The enumeration covers commit 83809c637: the runsheet, its diff file,
+the changelog fragment and this brief's Verify table. It also covers the rulings register from
+the original delivery. The literals, ranked by irreversibility:
+
+- RISK-VALUE: DERIVED — R-8 Sign-off = (empty) @ docs/streams/issue-flow/rulings.md:36 — under mechanism B the class stays out of the auto-lane, so nothing may be enacted. The line is still empty at 37483b76b.
+- RISK-VALUE: DERIVED — reconcile-lane-hunk.diff sha256 = 1c9cb1953c9b9a8bd11d3a73d09a1ae2f43f2a0c3d093a25c2641fe2f210b680, size = 113,409 @ docs/runsheets/reconcile-lane-hunk.md:29-30 — `shasum -a 256` and `wc -c` at 37483b76b give the same digest and 113409 bytes. Row 2 pins the same digest.
+- RISK-VALUE: DERIVED — runsheet base = fe3ec16a4c705beaf6518296f8bdb567277128fa @ docs/runsheets/reconcile-lane-hunk.md:31 — the base is an ancestor of the source, and a cached apply check against its tree exits 0. The runsheet's clean-apply claim also holds at the source.
+- Ranked last, no derivation needed (reversible): the mutants count 37 @ docs/runsheets/reconcile-lane-hunk.md:60 and :138, and row 3's 7-day window (`--since=7.days`, Verify row 3).
+
+**VERIFY: FAIL** — row 3: at 37483b76b (fetched main 44a02f3dc) the reconcile class still lands as a pull request, with no direct first-parent reconcile commit in 7 days and merges #6078, #6807 and #7063 from board/reconcile; the driver's apply of the runsheet (open ruling issue #2688) has not landed. Rows 1 and 2 pass, and the re-serialized diff applies to main again. Row 4's witness fails only on three neighbour lint PROBLEMs that need --acceptance-forge (open bug #4823); with that flag the lint passes.
 
 ## Review
 Gate: model (from frontmatter). The reviewer answers, in the verdict: (1) is the lane

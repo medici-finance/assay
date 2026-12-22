@@ -307,7 +307,7 @@ var mergeStateFixtures = map[string]mergeVerdict{
 	// it never verified against the base a merge would actually use.
 	"BEHIND":  mergeVerdictBehind,
 	"DIRTY":   mergeVerdictBlocked,
-	"BLOCKED": mergeVerdictBlocked,
+	"BLOCKED": mergeVerdictPolicyBlocked,
 	// The three that carry NO verdict: still computing, absent from the payload, and a
 	// value GitHub may add to the enum later. All three are could-not-check.
 	"UNKNOWN":        mergeVerdictUnknown,
@@ -332,13 +332,13 @@ func TestReadMergeState_UnknownStatesAreNotMergeable(t *testing.T) {
 			}
 		}
 	}
-	// The positive control: the declaration must actually exercise all three verdicts,
+	// The positive control: the declaration must actually exercise every declared verdict,
 	// or "every value matched" would be satisfiable by a table of one.
 	seen := map[mergeVerdict]int{}
 	for _, v := range mergeStateFixtures {
 		seen[v]++
 	}
-	for _, v := range []mergeVerdict{mergeVerdictOK, mergeVerdictBlocked, mergeVerdictUnknown, mergeVerdictBehind} {
+	for _, v := range []mergeVerdict{mergeVerdictOK, mergeVerdictBlocked, mergeVerdictUnknown, mergeVerdictBehind, mergeVerdictPolicyBlocked} {
 		if seen[v] == 0 {
 			t.Errorf("no fixture declares verdict %d — the table would assert nothing about it", v)
 		}
@@ -445,6 +445,9 @@ func expectedAction(rf rollupFixture, mv mergeVerdict, rs reviewState,
 		}
 		if humanGate {
 			return actHumanGate
+		}
+		if mv == mergeVerdictPolicyBlocked {
+			return actMergeStateUnknown // inventory payloads omit the independent mergeable field
 		}
 		if unknownMerge {
 			if draft {
@@ -769,7 +772,8 @@ func TestClassify_ActionInventory(t *testing.T) {
 											// `in.mergeBehind`.
 											if in.mergeConflict != (wantVerdict == mergeVerdictBlocked) ||
 												in.mergeStateUnknown != (wantVerdict == mergeVerdictUnknown) ||
-												in.mergeBehind != (wantVerdict == mergeVerdictBehind) {
+												in.mergeBehind != (wantVerdict == mergeVerdictBehind) ||
+												in.mergePolicyBlocked != (wantVerdict == mergeVerdictPolicyBlocked) {
 												t.Fatalf("%s: buildClassifyInput read mergeConflict=%v unknown=%v behind=%v, but %q is "+
 													"declared verdict %d", desc, in.mergeConflict, in.mergeStateUnknown, in.mergeBehind, ms, wantVerdict)
 											}
@@ -879,15 +883,19 @@ const (
 // added to main.go and classified nowhere is the exact "classified nowhere" hole this
 // guard exists to catch.
 var verbScopeClass = map[string]scopeClass{
-	"prs":         sweepsRepos,
-	"actions":     sweepsRepos,
-	"queue":       sweepsRepos,
-	"health":      sweepsRepos,
-	"scope":       sweepsRepos,
-	"policydrift": sweepsRepos,
-	"awaiting":    sweepsRoots,
-	"nextup":      sweepsRoots,
-	"stalled":     sweepsRepos,
+	"review-queue": sweepsRepos,
+	"prs":          sweepsRepos,
+	"actions":      sweepsRepos,
+	"queue":        sweepsRepos,
+	"health":       sweepsRepos,
+	"scope":        sweepsRepos,
+	"policydrift":  sweepsRepos,
+	"awaiting":     sweepsRoots,
+	"nextup":       sweepsRoots,
+	"stalled":      sweepsRepos,
+	// milestones reads caller-named stream-view documents in process; it sweeps
+	// neither repos nor roots, so it states no scope.
+	"milestones": nonSweeping,
 	// throughput spans BOTH coverage axes: it sweeps the repo set for its review depth and
 	// the configured ROOTS for its dispatch/verify depths. It is declared repo-sweeping
 	// because that is the obligation with teeth — `scope` must be present and must agree
@@ -896,6 +904,7 @@ var verbScopeClass = map[string]scopeClass{
 	// to be absent, and a verb that really does sweep the repo set would then be forbidden
 	// from stating the coverage it has.
 	"throughput": sweepsRepos,
+	"change":     nonSweeping,
 	"reviews":    nonSweeping,
 	"diff":       nonSweeping,
 	"files":      nonSweeping,
@@ -963,6 +972,7 @@ func dispatchVerbs(t *testing.T) []string {
 // verb at a time. Round 1 pinned four of the five sweeping verbs; `scope`'s own header
 // `scope` could still be deleted with the whole suite green. Rather than add a fifth
 // assertion, this asserts over the dispatcher itself.
+// regression: #9152
 func TestDispatch_VerbInventory(t *testing.T) {
 	verbs := dispatchVerbs(t)
 
@@ -998,7 +1008,11 @@ func TestDispatch_VerbInventory(t *testing.T) {
 			argv := []string{v}
 			switch class {
 			case nonSweeping:
-				argv = append(argv, repo, "1")
+				if v == "milestones" {
+					argv = append(argv, "testdata/milestones/stream-view-v2.json")
+				} else {
+					argv = append(argv, repo, "1")
+				}
 			case sweepsRoots:
 				installFakeStatusgen(t)
 			}
@@ -1015,6 +1029,13 @@ func TestDispatch_VerbInventory(t *testing.T) {
 				`[{"number":1,"title":"t","body":"","isDraft":true,"author":{"login":"shared-agent"},"createdAt":"`+
 					time.Now().UTC().Format(time.RFC3339)+`","labels":[],"headRefOid":"abc123",`+
 					`"headRefName":"b","mergeStateStatus":"CLEAN","statusCheckRollup":[]}]`)
+			if v == "change" {
+				inspectionSubjectFixture(t)
+			}
+			if v == "review-queue" {
+				t.Setenv("DESKBOARD_GH_PRLIST_JSON", "[]")
+				plantFixtureForges(t) // review-queue resolves each repo's forge kind (#9152)
+			}
 			if class == sweepsRoots {
 				twoRoots(t)
 			}
@@ -1041,6 +1062,16 @@ func TestDispatch_VerbInventory(t *testing.T) {
 				t.Fatalf("%v: %v\n%s", argv, err, out.String())
 			}
 			scope, hasScope := m["scope"].(map[string]any)
+			if v == "review-queue" {
+				inputs := m["inputs"].(map[string]any)
+				requested := inputs["requested"].([]any)
+				admitted := inputs["admitted"].([]any)
+				population := inputs["population"].([]any)
+				if len(requested) != len(deskkit.AllowedRepos()) || len(admitted) != len(requested) || len(population) != len(requested) {
+					t.Fatal("observation scope incomplete", inputs)
+				}
+				scope, hasScope = map[string]any{"count": float64(len(admitted))}, true
+			}
 
 			switch class {
 			case sweepsRepos:

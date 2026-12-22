@@ -1238,7 +1238,7 @@ throughput_fixture() {
      stages:[
        {stage:"dispatch", loop:"worker-desk", depth:5, slots:8, slotsSource:"shipped default",
         ratio:0.625, maxSlots:12, boundBy:"ceiling", depthNote:"eligible, unclaimed Next-up briefs"},
-       {stage:"review", loop:"pr-review-desk", depth:9, slots:3, slotsSource:"shipped default",
+       {stage:"review", loop:"review-desk", depth:9, slots:3, slotsSource:"shipped default",
         ratio:3, maxSlots:8, boundBy:"ceiling", depthNote:"open PRs with no verdict at head"},
        {stage:"verify", loop:"verify-desk", depth:11, slots:4, slotsSource:"shipped default",
         ratio:2.75, maxSlots:6, boundBy:"ceiling", depthNote:"briefs at implemented awaiting a verifier"},

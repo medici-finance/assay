@@ -84,16 +84,33 @@ type HumanDecisionRecord struct {
 
 // ---------------------------------------------------------------- the Options parse
 
-// The Options grammar — byte-for-byte the oracle's (assay-inbox.sh, the `$oraw`/`$opts`
-// block), formerly inline in cmd/deskinbox/format.go.
+// The Options grammar — the oracle's (assay-inbox.sh, the `$oraw`/`$opts` block), formerly
+// inline in cmd/deskinbox/format.go, extended past it by the `Options:` line and the
+// shapes marked #8629 below. On every shape the oracle parses, the walk renders the same
+// option texts, in the same order, with the same recommendation. The ids can differ: a
+// numbered list whose options open with distinct `(a)`-style labels takes the labels as
+// its ids where the oracle keeps the numbers.
 var (
-	decOptionsHeadingRe = regexp.MustCompile(`(?i)^[ \t]*#{1,6}[ \t]*Options?\b`)
+	decOptionsHeadingRe = regexp.MustCompile(`(?i)^[ \t]*(?:#{1,6}[ \t]*Options?\b|Options?:[ \t]*$)`)
 	decHTMLCommentRe    = regexp.MustCompile(`^[ \t]*<!--`)
 	decHeadingLineRe    = regexp.MustCompile(`^[ \t]*#{1,6}[ \t]`)
 	decOptionLineRe     = regexp.MustCompile(`^(?:[-*][ \t]*)?(?:\*\*)?[A-Da-d1-4][.)][ \t]`)
 	decOptionCaptureRe  = regexp.MustCompile(`^(?:[-*][ \t]*)?(?:\*\*)?([A-Da-d1-4])[.)][ \t]*(.+)$`)
 	decRecTokenRe       = regexp.MustCompile(`(?i)\(recommended\)`)
+	// Beyond the oracle's grammar (#8629): an ask with no Options heading may open its
+	// options with a bold paragraph label (`**Options** (recommended default first):`). That
+	// section ends at the next heading or at the next bold paragraph label (`**Reply
+	// shape.**`): one in column 0, outside a list item, that is not itself an option line.
+	decBoldOptionsRe = regexp.MustCompile(`(?i)^[ \t]*` + decBoldOptions)
+	decBoldLabelRe   = regexp.MustCompile(`^\*\*[^*]+\*\*`)
+	// A Markdown list item's first line: a bullet or a number marker, indented 0–3 spaces.
+	decListItemRe = regexp.MustCompile(`^[ ]{0,3}(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]|$)`)
+	// A numbered option whose text opens with a lettered label, `1. **(a) Approve …**`: the
+	// label is the id the ask shows the ruler, so it is the option's id (#8629).
+	decParenLabelRe = regexp.MustCompile(`^\(([A-Da-d])\)[ \t]+\S`)
 )
+
+const decBoldOptions = `\*\*Options?[ \t]*[.:]?[ \t]*\*\*(?:[^*\w]|$)`
 
 // DecisionOptions is one ask's parsed Options section, in SOURCE order (the order and the
 // letters the ask itself wrote). Options whose text cleans to empty are already dropped.
@@ -123,42 +140,31 @@ func (o DecisionOptions) Walk() []int {
 }
 
 // ParseDecisionOptions parses the Options section of an ask (an issue body or a relay
-// comment): the lines between the first `# Options` heading (any level) and the next
-// heading, the first four lettered list lines, and a recommendation only when exactly one
-// standalone `(recommended)` marker (decMarkerSpans) appears across those options, every
-// marker cut from the text. HTML comments are invisible.
+// comment): the lines between the first `# Options` heading (any level) or `Options:` line
+// and the next heading — or, only when the ask has neither, between the first bold
+// `**Options**` label and the next heading or column-0 bold paragraph label outside a list
+// item — the first four lettered list lines, and a recommendation only when
+// exactly one standalone `(recommended)` marker (decMarkerSpans) appears across those
+// options, every marker cut from the text. HTML comments are invisible. When every option is
+// numbered and opens with a distinct lettered label — `1. (a) …`, `2. (b) …` — the labels
+// are the ids (the text keeps them); any other mix keeps the list's own markers.
 func ParseDecisionOptions(body string) DecisionOptions {
-	var bl []string
-	inComment := false
-	for _, l := range decLines(body) {
-		for {
-			if inComment {
-				end := strings.Index(l, "-->")
-				if end < 0 {
-					l = ""
-					break
-				}
-				l = l[end+3:]
-				inComment = false
-				continue
-			}
-			start := strings.Index(l, "<!--")
-			if start < 0 {
-				break
-			}
-			end := strings.Index(l[start+4:], "-->")
-			if end < 0 {
-				l = l[:start]
-				inComment = true
-				break
-			}
-			l = l[:start] + l[start+4+end+3:]
-		}
-		bl = append(bl, l)
-	}
+	return parseDecisionOptions(body, decClean)
+}
+
+// ParseDecisionOptionsControlOnly is ParseDecisionOptions with the cleaning it had before
+// format (Cf) characters were dropped: control characters only. The inbox risk veto's base
+// screen (deskinbox baseVeto) compares options with it, so it picks the same anchor the
+// screen picked before that change.
+func ParseDecisionOptionsControlOnly(body string) DecisionOptions {
+	return parseDecisionOptions(body, decCleanControl)
+}
+
+func parseDecisionOptions(body string, clean func(string) string) DecisionOptions {
+	bl := decLines(VisibleDecisionText(body))
 	type rawOpt struct{ let, txt string }
-	var raw []rawOpt
-	for _, l := range decSection(bl, decOptionsHeadingRe) {
+	var all []rawOpt
+	for _, l := range decOptionsSection(bl) {
 		if !decHasNonSpace(l) {
 			continue
 		}
@@ -170,14 +176,39 @@ func ParseDecisionOptions(body string) DecisionOptions {
 		if m == nil {
 			continue
 		}
-		raw = append(raw, rawOpt{let: strings.ToUpper(m[1]), txt: m[2]})
-		if len(raw) == maxDecisionOptions {
+		all = append(all, rawOpt{let: strings.ToUpper(m[1]), txt: m[2]})
+	}
+	raw := all
+	if len(raw) > maxDecisionOptions {
+		raw = raw[:maxDecisionOptions]
+	}
+	// Lettered labels inside a numbered list replace the numbers only when every option
+	// carries one and no two share a letter; a partial or repeated labelling is left as the
+	// list numbered it, so a reply naming a label resolves to no option rather than a guess.
+	// The check reads the whole list, past the four-option cap, so a repeat the cap would
+	// hide from the record still keeps the numbers. The label stays in the text: the walk
+	// renders the text, and on a heading-opened list the oracle parses too, the walk stays
+	// byte-identical to it (TestParityWalk).
+	labelled := make([]rawOpt, 0, len(all))
+	seen := map[string]bool{}
+	for _, o := range all {
+		m := decParenLabelRe.FindStringSubmatch(decStrip(clean(decDemd(o.txt))))
+		if m == nil || !strings.Contains("1234", o.let) || seen[strings.ToUpper(m[1])] {
+			labelled = nil
 			break
+		}
+		seen[strings.ToUpper(m[1])] = true
+		labelled = append(labelled, rawOpt{let: strings.ToUpper(m[1]), txt: o.txt})
+	}
+	if len(labelled) > 0 {
+		raw = labelled
+		if len(raw) > maxDecisionOptions {
+			raw = raw[:maxDecisionOptions]
 		}
 	}
 	rec, marks := -1, 0
 	for i, o := range raw {
-		if n := len(decMarkerSpans(decStrip(decClean(decDemd(o.txt))))); n > 0 {
+		if n := len(decMarkerSpans(decStrip(clean(decDemd(o.txt))))); n > 0 {
 			rec = i
 			marks += n
 		}
@@ -187,7 +218,7 @@ func ParseDecisionOptions(body string) DecisionOptions {
 	}
 	out := DecisionOptions{Recommended: -1}
 	for i, o := range raw {
-		v := decStrip(decClean(decDemd(o.txt)))
+		v := decStrip(clean(decDemd(o.txt)))
 		v = decStrip(decCutMarkers(v))
 		if v == "" {
 			continue // dropped, as the oracle drops it; a dropped mark is no mark
@@ -271,7 +302,23 @@ func decDemd(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "**", ""), "`", "")
 }
 
+// decClean is the oracle's `clean`: it drops control (Cc) and format (Cf) runes, so option
+// text never carries a bidi override or a zero-width character into a terminal, and the
+// recommendation marker cannot be split by one.
 func decClean(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if !unicode.IsControl(r) && !unicode.Is(unicode.Cf, r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// decCleanControl is decClean as it was before format characters were dropped: control
+// runes only.
+func decCleanControl(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
@@ -280,6 +327,42 @@ func decClean(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// decOptionsSection is the Options section. A `# Options` heading or an `Options:` line
+// opens it wherever one exists, exactly as the oracle reads it; a bold `**Options**` label
+// opens it only when the ask has neither, so a bold `**Options**` paragraph in the prose
+// never displaces the real heading. A section the bold label opened also ends at the next
+// bold paragraph label (`**Reply shape.**`) that is not itself an option line: such an ask
+// marks its other parts that way, and a list under them is not an option. Only a label in
+// column 0 and outside a list item ends it; a bold line that continues an option
+// (`   **Cost:** …` under `1. …`) does not.
+func decOptionsSection(bl []string) []string {
+	for _, l := range bl {
+		if decOptionsHeadingRe.MatchString(l) {
+			return decSection(bl, decOptionsHeadingRe)
+		}
+	}
+	sec := decSection(bl, decBoldOptionsRe)
+	inItem, prevBlank := false, true
+	for i, l := range sec {
+		if !decHasNonSpace(l) {
+			prevBlank = true
+			continue
+		}
+		item := decListItemRe.MatchString(l) || decOptionLineRe.MatchString(decStrip(l))
+		if !item && decBoldLabelRe.MatchString(l) && (prevBlank || !inItem) {
+			return sec[:i]
+		}
+		switch {
+		case item:
+			inItem = true
+		case prevBlank && !strings.HasPrefix(l, " ") && !strings.HasPrefix(l, "\t"):
+			inItem = false // a column-0 paragraph after a blank line closes the list item
+		}
+		prevBlank = false
+	}
+	return sec
 }
 
 // decSection is the oracle's section($re): the lines strictly between the first heading
@@ -300,16 +383,84 @@ func decSection(bl []string, re *regexp.Regexp) []string {
 	return nil
 }
 
+// VisibleDecisionText ignores HTML comments, fenced samples, block quotes and indented code when
+// screening for a ruling, an option or the fields of a reversible default.
+func VisibleDecisionText(body string) string {
+	var lines []string
+	var fence string
+	var hidden bool
+	for _, line := range decLines(body) {
+		// A comment closes even on an indented or quoted line. Consume its
+		// terminator before deciding how Markdown treats the remaining text.
+		if hidden {
+			_, tail, ok := strings.Cut(line, "-->")
+			if !ok {
+				continue
+			}
+			line, hidden = tail, false
+		}
+		trim := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(trim, fence) && strings.Trim(trim, fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if !hidden && (strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~")) {
+			fence = trim[:len(trim)-len(strings.TrimLeft(trim, trim[:1]))]
+			continue
+		}
+		if strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") || strings.HasPrefix(trim, ">") {
+			continue
+		}
+		var visible strings.Builder
+		for len(line) > 0 {
+			if hidden {
+				_, tail, ok := strings.Cut(line, "-->")
+				if !ok {
+					break
+				}
+				line = tail
+				hidden = false
+			} else {
+				part, tail, ok := strings.Cut(line, "<!--")
+				visible.WriteString(part)
+				if !ok {
+					break
+				}
+				line = tail
+				hidden = true
+			}
+		}
+		lines = append(lines, visible.String())
+	}
+	return strings.Join(lines, "\n")
+}
+
 // ---------------------------------------------------------------- the anchor and the pick
 
 // The ruling grammar. Its first-line shapes are the oracle's `isruling` (assay-inbox.sh): the
 // first content line names an offered letter ("B", "B.", "Option C — …") or ratifies
-// ("ratified", "I ratify", "approved"). The oracle only screens an item for a desk that then
+// ("ratified", "I ratify", "approved"). The labelled form `Ruling: B.` is read here only; the
+// oracle does not recognise it, so the inbox leaves such a reply to a desk to reconcile. The oracle only screens an item for a desk that then
 // reads the comment; the record is read by nobody, so the record's reading is stricter: a
 // question, a refusal, a hold or a qualifier anywhere in the comment, or any SECOND offered
 // id named anywhere in it, is `unparsed`, never a definite pick.
 var (
 	rulingLetterRe = regexp.MustCompile(`^(?:[Oo]ption\s+)?([A-D1-4])(?:$|[.)!:,]|\s*[—–-])`)
+	// A lower-case letter is a ruling only as the WHOLE reply ("a", "a."): the reply shape an
+	// ask with `(a)`/`(b)` labels requests (#8629). In prose a lone "a" is an article, so it is
+	// never read inside a longer reply.
+	rulingBareLowerRe = regexp.MustCompile(`^([a-d])[.!]?$`)
+	// A labelled ruling (#8949): the first line opens `Ruling: <id>.`, an upper-case offered
+	// id and a period, then whitespace and prose or the end. Only that exact shape; every
+	// screen below still applies. A labelled ruling that carries one of the listed
+	// conditional words or phrases anywhere is unparsed. The list is closed: prose that
+	// qualifies the pick without one of these words is not caught by it.
+	rulingLabelRe       = regexp.MustCompile(`^Ruling: +([A-D1-4])\.(?:\s|$)`)
+	rulingConditionalRe = regexp.MustCompile(`(?i)\b(?:if|once|when|whenever|until|till|provided|providing|` +
+		`assuming|subject\s+to|conditional(?:ly)?|depending|depends|only|after|before|contingent|` +
+		`as\s+long\s+as|so\s+long\s+as|on\s+(?:the\s+)?condition|given\s+that|in\s+case)\b`)
 	rulingRatifyRe = regexp.MustCompile(`(?i)^(?:i\s+)?(?:ratif(?:y|ied)|approved?)\b`)
 	// A refusal, a hold, or a qualifier that changes what was ratified or picked.
 	rulingNegatesRe = regexp.MustCompile(`(?i)\b(?:no|not|none|neither|nor|don'?t|didn'?t|won'?t|hold|wait|later|` +
@@ -320,7 +471,7 @@ var (
 	relayAnswerRe       = regexp.MustCompile(`\b[Aa]nswer:\s*`)
 	relayAnswerLetterRe = regexp.MustCompile(`^([A-D1-4])(?:$|[^A-Za-z0-9])`)
 	// The brief marker statusgen writes: one whole line `<!-- needs-decision: <stream>/<NN> -->`.
-	decisionBriefLineRe = regexp.MustCompile(`^<!-- needs-decision: (\S+) -->$`)
+	decisionBriefLineRe = regexp.MustCompile(`^<!-- (?:needs-decision|decision-gate): (\S+) -->$`)
 	// A brief id: `<stream>/<NN>`, lower-case stream, at most 64 + 1 + 4 bytes.
 	decBriefIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}/[0-9]{1,4}$`)
 )
@@ -374,10 +525,14 @@ func parseDecisionBrief(body string) string {
 		if m == nil {
 			continue
 		}
-		if !decBriefIDRe.MatchString(m[1]) || (brief != "" && brief != m[1]) {
+		id := m[1]
+		if alt := otherDecisionBriefSpelling(id); alt != "" {
+			id = alt
+		}
+		if !decBriefIDRe.MatchString(id) || (brief != "" && brief != id) {
 			return ""
 		}
-		brief = m[1]
+		brief = id
 	}
 	return brief
 }
@@ -469,6 +624,17 @@ func mentionedIDs(text string, ids map[string]bool) map[string]bool {
 	return out
 }
 
+// RulingLabelID returns the id a reply's labelled first line names (`Ruling: A. …`), read on
+// the reply exactly as given: no Markdown is stripped, so `**Ruling:** A.` names nothing. It is
+// the one grammar for that shape; the caller still needs ParseRulingPick's verdict to agree.
+func RulingLabelID(reply string) (string, bool) {
+	m := rulingLabelRe.FindStringSubmatch(reply)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
 // ParseRulingPick resolves the ruling to an offered id of the anchor ask, or to one of the
 // closed tokens `ambiguous` / `unparsed`, and says how it was picked.
 //
@@ -511,18 +677,36 @@ func parseRulingPick(body string, comments []Comment, anchorIdx, rulingIdx int, 
 		anchorIdx = -1
 	}
 
-	ls := rulingContentLines(ruling.Body)
+	reply := ruling.Body
+	if board := parseDecisionBrief(body); board != "" {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(reply), board+":"); ok {
+			reply = strings.TrimSpace(value)
+		}
+	}
+	ls := rulingContentLines(reply)
 	if len(ls) == 0 {
 		return DecisionPickUnparsed, DecisionViaDirect, relayIdx
 	}
 	all := strings.Join(ls, " ")
 	first := ls[0]
 	letter := rulingLetterRe.FindStringSubmatch(first)
+	if letter == nil && len(ls) == 1 {
+		if m := rulingBareLowerRe.FindStringSubmatch(first); m != nil {
+			letter = []string{m[0], strings.ToUpper(m[1])}
+		}
+	}
+	labelled := false
+	if letter == nil {
+		if m := rulingLabelRe.FindStringSubmatch(first); m != nil {
+			letter, labelled = m, true
+		}
+	}
 	via = DecisionViaDirect
 	if letter == nil && rulingRatifyRe.MatchString(first) {
 		via = DecisionViaRatified
 	}
-	if strings.Contains(all, "?") || rulingNegatesRe.MatchString(all) {
+	if strings.Contains(all, "?") || rulingNegatesRe.MatchString(all) ||
+		(labelled && rulingConditionalRe.MatchString(all)) {
 		return DecisionPickUnparsed, via, relayIdx
 	}
 	ids := map[string]bool{}

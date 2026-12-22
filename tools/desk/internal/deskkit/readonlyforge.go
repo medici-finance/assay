@@ -22,8 +22,10 @@ package deskkit
 // forge and checks every method against the test-side classification table (obClass).
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/medici-finance/assay/forgeread/adapters"
 )
 
 // readOnlyRefusalText is the phrase every refusal of this decorator carries. Tests and the
@@ -137,8 +139,16 @@ func (r *readOnlyForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead,
 	return r.inner.ChecksAtHead(repo, sha)
 }
 
+func (r *readOnlyForge) CheckSuitesAtHead(repo ForgeRepo, sha string) (*CheckSuitesAtHead, error) {
+	return r.inner.CheckSuitesAtHead(repo, sha)
+}
+
 func (r *readOnlyForge) RequiredStatusChecks(repo ForgeRepo, branch string) ([]string, error) {
 	return r.inner.RequiredStatusChecks(repo, branch)
+}
+
+func (r *readOnlyForge) MergeRequirements(repo ForgeRepo, number int) (*MergeRequirements, error) {
+	return r.inner.MergeRequirements(repo, number)
 }
 
 func (r *readOnlyForge) IssueReactions(repo ForgeRepo, number int) ([]Reaction, error) {
@@ -225,6 +235,10 @@ func (r *readOnlyForge) RunStatus(repo ForgeRepo, run RunRef) (*RunState, error)
 	return r.inner.RunStatus(repo, run)
 }
 
+func (r *readOnlyForge) RunLog(repo ForgeRepo, run RunRef) ([]RunLogPart, error) {
+	return r.inner.RunLog(repo, run)
+}
+
 func (r *readOnlyForge) PushTransportHint(repo ForgeRepo) PushTransport {
 	return r.inner.PushTransportHint(repo)
 }
@@ -261,6 +275,10 @@ func (r *readOnlyForge) PostReview(repo ForgeRepo, number int, in ReviewInput) e
 
 func (r *readOnlyForge) MarkReadyForReview(nodeID string) error {
 	return readOnlyRefusal("MarkReadyForReview")
+}
+
+func (r *readOnlyForge) ConvertToDraft(nodeID string) error {
+	return readOnlyRefusal("ConvertToDraft")
 }
 
 func (r *readOnlyForge) ApplyLabels(repo ForgeRepo, number int, change LabelChange) (*LabelOutcome, error) {
@@ -301,4 +319,16 @@ func (r *readOnlyForge) RunWorkflow(repo ForgeRepo, in RunWorkflowInput) (RunRef
 
 func (r *readOnlyForge) ApproveGate(repo ForgeRepo, run RunRef, in ApproveGateInput) error {
 	return readOnlyRefusal("ApproveGate")
+}
+
+func (r *readOnlyForge) RetryRun(repo ForgeRepo, run RunRef) error {
+	return readOnlyRefusal("RetryRun")
+}
+
+func (r *readOnlyForge) ChangesUpdatedSince(ctx context.Context, repo ForgeRepo, q adapters.UpdateQuery) (adapters.ChangeUpdates, error) {
+	return r.inner.ChangesUpdatedSince(ctx, repo, q)
+}
+
+func (r *readOnlyForge) IssuesUpdatedSince(ctx context.Context, repo ForgeRepo, q adapters.UpdateQuery) (adapters.IssueUpdates, error) {
+	return r.inner.IssuesUpdatedSince(ctx, repo, q)
 }

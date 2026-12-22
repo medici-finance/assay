@@ -1,0 +1,95 @@
+{
+  "test": "go test ./cmd/deskpathguard/... -count=1",
+  "control": {
+    "name": "CONTROL — a failed label write no longer exits non-zero (the state line alone claims the label landed)",
+    "file": "cmd/deskpathguard/check.go",
+    "old": "\tif _, werr := fg.ApplyLabels(fr, req.number, change); werr != nil {",
+    "new": "\tif _, werr := fg.ApplyLabels(fr, req.number, change); false && werr != nil {"
+  },
+  "mutations": [
+    {
+      "name": "--kind mr reads the ISSUE at the same number (the flag evaluates the wrong object)",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "\treturn fg.GetIssueTyped(fr, req.number, req.kind)",
+      "new": "\treturn fg.GetIssueTyped(fr, req.number, deskkit.TargetIssue)"
+    },
+    {
+      "name": "--kind is ignored and the untyped read runs (a colliding number still refuses with the flag)",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "\tif req.kind == \"\" {",
+      "new": "\tif true || req.kind == \"\" {"
+    },
+    {
+      "name": "--kind issue is no longer refused (an issue's author and labels are judged against the change's diff)",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "\t\tif kind == deskkit.TargetIssue {",
+      "new": "\t\tif false && kind == deskkit.TargetIssue {"
+    },
+    {
+      "name": "Rename evaluation omits the previous path",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "[]string{f.Filename, f.PreviousFilename}",
+      "new": "[]string{f.Filename}"
+    },
+    {
+      "name": "A brief leaving its tree is treated as an ordinary move",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "touched := isBriefPath(f.PreviousFilename) && !isBriefPath(f.Filename)",
+      "new": "touched := false"
+    },
+    {
+      "name": "A missing rename header is treated as a clean change",
+      "file": "cmd/deskpathguard/verifysection.go",
+      "old": "if !matched || ambiguous",
+      "new": "if false && !matched || ambiguous"
+    },
+    {
+      "name": "A later rename hunk inherits the prior section despite missing its own heading",
+      "file": "cmd/deskpathguard/verifysection.go",
+      "old": "section = \"\"",
+      "new": "// keep the prior section"
+    },
+    {
+      "name": "A different file supplies the rename header",
+      "file": "cmd/deskpathguard/verifysection.go",
+      "old": "inHunk = true",
+      "new": "inHunk = inFile"
+    },
+    {
+      "name": "A different revision pair can clear the pending briefs",
+      "file": "cmd/deskpathguard/verifycomparison.go",
+      "old": "before == (changeRevisions{}) || before != after",
+      "new": "before == (changeRevisions{})"
+    },
+    {
+      "name": "Matching invalid revisions permit file reads",
+      "file": "cmd/deskpathguard/verifycomparison.go",
+      "old": "before == (changeRevisions{}) || before != after",
+      "new": "before != after"
+    },
+    {
+      "name": "Changed sections compare equal",
+      "file": "cmd/deskpathguard/verifycomparison.go",
+      "old": "if base != head {",
+      "new": "if false && base != head {"
+    },
+    {
+      "name": "A missing document clears the review",
+      "file": "cmd/deskpathguard/verifycomparison.go",
+      "old": "note(b, \"could-not-compare (head Verify table unreadable)\")\n\t\t\tcontinue",
+      "new": "head = base"
+    },
+    {
+      "name": "Only parsed row cells are compared, so Shell and Env edits clear",
+      "file": "cmd/deskpathguard/verifycomparison.go",
+      "old": "return text, true",
+      "new": "return rows[0].Num + rows[0].Class + rows[0].Command + rows[0].Expect, true"
+    },
+    {
+      "name": "Missing section context suppresses comparison",
+      "file": "cmd/deskpathguard/verifysection.go",
+      "old": "if section == \"\" || heading {",
+      "new": "if heading {"
+    }
+  ]
+}

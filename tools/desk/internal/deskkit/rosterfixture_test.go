@@ -27,6 +27,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 )
 
@@ -95,12 +96,12 @@ func installFixtureRoster() (cleanup func(), err error) {
 }
 
 // startupBuildCaches are resolved before fixture HOME hides the caller's go env file.
-// Only the synthetic command build uses them; runtime children keep isolated HOME.
+// Only fixture Go commands use them; runtime children keep isolated HOME.
 var startupBuildCaches map[string]string
 var startupBuildCacheErr error
 
 func resolveStartupBuildCaches() {
-	out, err := exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE").Output()
+	out, err := goquiet.Cmd(exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE")).Output()
 	if err != nil {
 		startupBuildCacheErr = fmt.Errorf("resolve test build caches: %w", err)
 		return
@@ -117,9 +118,27 @@ func resolveStartupBuildCaches() {
 	}
 }
 
+// offlineFixtureGo runs a test Go command with the caches prepared before the
+// roster replaced HOME. Runtime invocations keep their own fixture environment.
+func offlineFixtureGo(t *testing.T, cmd *exec.Cmd, settings ...string) *exec.Cmd {
+	t.Helper()
+	if startupBuildCacheErr != nil {
+		t.Fatal(startupBuildCacheErr)
+	}
+	cmd.Env = []string{"GOWORK=off", "GOPROXY=off", "GOENV=off", "GOTOOLCHAIN=local",
+		"GOMODCACHE=" + startupBuildCaches["GOMODCACHE"], "GOCACHE=" + startupBuildCaches["GOCACHE"]}
+	for _, key := range []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "TMPDIR", "TMP", "TEMP"} {
+		if value, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+	}
+	cmd.Env = append(cmd.Env, settings...)
+	return goquiet.Cmd(cmd)
+}
+
 func TestMain(m *testing.M) {
 	// Reexecuted protocol fixtures may deliberately have no Go tool on PATH.
-	// Cache-resolution errors belong only to the test that needs a build child.
+	// Cache-resolution errors belong only to the test that needs the Go toolchain.
 	resolveStartupBuildCaches()
 
 	// Resolve the operator's REAL state directory before anything redirects the home, and

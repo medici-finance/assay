@@ -41,6 +41,7 @@ func TestForgeSurfaceUnchangedByDeskread(t *testing.T) {
 	sort.Strings(got)
 
 	want := []string{
+		"ChangesUpdatedSince", "IssuesUpdatedSince",
 		"ApplyLabels", "ApproveGate", "ChangeDiff", "ChecksAtHead", "CloseIssue", "CloseIssueTyped",
 		"CompareRefs", "CreateDraftChange", "DeleteRef", "EditChange", "EditComment",
 		"FileIssue", "GetCommit", "GetIssue", "GetIssueTyped", "GetPullRequest",
@@ -56,8 +57,18 @@ func TestForgeSurfaceUnchangedByDeskread(t *testing.T) {
 		"SetMergeHold", "WriteFile",
 		// Ops 55-58, added under the freeze rule by forge-neutral brief 33 with deskread kinds as consumers.
 		"ListIssues", "IssueStateEvents", "ListChangeCommits", "RepoDefaultBranch",
+		// Ops 62-63, added under the freeze rule by forge-neutral brief 17 with deskrun log and retry as consumers.
+		"RunLog", "RetryRun",
 		// Op 64, added under the freeze rule by the label-removal hold brief with deskread's `label-events` kind as its consumer.
 		"IssueLabelHistory",
+		// Added under the freeze rule with the checks-green conditions of cmd/deskflip and
+		// cmd/deskautolane merge, and cmd/deskpost ready's precondition (c'), as its consumers (#6234).
+		"CheckSuitesAtHead",
+		// Added under the freeze rule with the post-flip backstop of cmd/deskflip and deskpost ready as its consumer (#6508).
+		"MergeRequirements",
+		// Op 68, the post-flip backstop's un-ready, admitted for that one use by the ruling
+		// https://github.com/medici-finance/assay/issues/6242#issuecomment-6812384155
+		"ConvertToDraft",
 	}
 	sort.Strings(want)
 

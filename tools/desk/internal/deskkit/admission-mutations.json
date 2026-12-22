@@ -204,6 +204,36 @@
       "file": "internal/deskkit/admission.go",
       "old": "\tif subjectValid(r.Subject) {\n\t\tsubject = r.Subject",
       "new": "\tif true {\n\t\tsubject = r.Subject"
+    },
+    {
+      "name": "map bounded-agent-work to risk input \"low\" instead of \"standard\" (the disposition adds fewer gates than its pinned verdict)",
+      "file": "internal/deskkit/admission.go",
+      "old": "\tAdmitBoundedAgentWork: \"standard\",",
+      "new": "\tAdmitBoundedAgentWork: \"low\","
+    },
+    {
+      "name": "map supervised-agent to risk input \"standard\" instead of \"elevated\" (the disposition adds fewer gates than its pinned verdict)",
+      "file": "internal/deskkit/admission.go",
+      "old": "\tAdmitSupervisedAgent:  \"elevated\",",
+      "new": "\tAdmitSupervisedAgent:  \"standard\","
+    },
+    {
+      "name": "map human-led to risk input \"low\" instead of \"human\" (the disposition adds fewer gates than its pinned verdict)",
+      "file": "internal/deskkit/admission.go",
+      "old": "\tAdmitHumanLed:         \"human\",",
+      "new": "\tAdmitHumanLed:         \"low\","
+    },
+    {
+      "name": "map discovery-only to risk input \"low\" instead of \"human\" (the disposition adds fewer gates than its pinned verdict)",
+      "file": "internal/deskkit/admission.go",
+      "old": "\tAdmitDiscoveryOnly:    \"human\",",
+      "new": "\tAdmitDiscoveryOnly:    \"low\","
+    },
+    {
+      "name": "map blocked to risk input \"low\" instead of \"human\" (the disposition adds fewer gates than its pinned verdict)",
+      "file": "internal/deskkit/admission.go",
+      "old": "\tAdmitBlocked:          \"human\",",
+      "new": "\tAdmitBlocked:          \"low\","
     }
   ]
 }

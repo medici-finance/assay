@@ -167,7 +167,7 @@ func TestCacheAdmitTakesLock(t *testing.T) {
 		{name: "stale estimate", want: "stale", env: func(e *admitEnv) {
 			e.now = func() time.Time { return time.Now().Add(AdmitMaxAge + time.Minute) }
 		}},
-		{name: "future estimate", want: "stale or future", env: func(e *admitEnv) {
+		{name: "future estimate", want: "unstamped or future-dated", env: func(e *admitEnv) {
 			e.now = func() time.Time { return time.Now().Add(-time.Hour) }
 		}},
 		{name: "missing report", want: "no readable recorded measurement", setup: func(t *testing.T, p *Policy) {
@@ -260,7 +260,7 @@ func TestCacheAdmitTakesLock(t *testing.T) {
 			if c.env != nil {
 				c.env(&env)
 			}
-			if _, why := cheapClean(p, false, env); !strings.Contains(why, c.want) {
+			if _, why := cheapClean(p, false, env, AdmitMaxAge); !strings.Contains(why, c.want) {
 				t.Fatalf("cheap test verdict %q, want it to say %q", why, c.want)
 			}
 			r, err := admit(p, false, env)
@@ -273,7 +273,7 @@ func TestCacheAdmitTakesLock(t *testing.T) {
 	p := warmed(t)
 	p.Floor = 1 << 30
 	calls := 0
-	if r, why := cheapClean(p, false, envWith(1<<30+admitBudget/4, &calls)); why != "" || r.Admission != "precheck" {
+	if r, why := cheapClean(p, false, envWith(1<<30+admitBudget/4, &calls), AdmitMaxAge); why != "" || r.Admission != "precheck" {
 		t.Fatalf("exact margin not admitted: %q", why)
 	}
 }
@@ -347,26 +347,26 @@ func TestCacheSkipsSecondWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.close()
-	// measure reads free space once per walk, so the count is the walk count.
-	walks := 0
-	m.free = func(string) (uint64, error) { walks++; return bigFree, nil }
+	// Observe actual traversals; statfs is also rechecked at the final boundary.
+	m.walks = 0
+	m.free = func(string) (uint64, error) { return bigFree, nil }
 	r := m.check(false)
-	if walks != 1 || r.Outcome != "checked-clean" || *r.After.LogicalBytes != 100 || *r.Before.LogicalBytes != 100 {
-		t.Fatalf("clean pass walked %d times: %+v", walks, r)
+	if m.walks != 1 || r.Outcome != "checked-clean" || *r.After.LogicalBytes != 100 || *r.Before.LogicalBytes != 100 {
+		t.Fatalf("clean pass walked %d times: %+v", m.walks, r)
 	}
 	// A pass that removes something still re-measures, so After is real.
 	m.p.Budget = 10
-	walks = 0
+	m.walks = 0
 	r = m.check(false)
-	if walks != 2 || r.Reclaimed != 100 || *r.After.LogicalBytes != 0 {
-		t.Fatalf("removal pass did not re-measure: walks=%d %+v", walks, r)
+	if m.walks != 2 || r.Reclaimed != 100 || *r.After.LogicalBytes != 0 {
+		t.Fatalf("removal pass did not re-measure: walks=%d %+v", m.walks, r)
 	}
 	// A removal that fails part way still re-measures: its effect is unknown.
 	material(t, p, "build/b", 100)
 	m.remove = func(string) error { return errors.New("removal denied") }
-	walks = 0
+	m.walks = 0
 	r = m.check(false)
-	if walks != 2 || r.Outcome != "could-not-check" {
-		t.Fatalf("failed removal skipped the re-measure: walks=%d %+v", walks, r)
+	if m.walks != 2 || r.Outcome != "could-not-check" {
+		t.Fatalf("failed removal skipped the re-measure: walks=%d %+v", m.walks, r)
 	}
 }

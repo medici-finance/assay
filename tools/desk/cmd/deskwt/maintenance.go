@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -62,7 +61,7 @@ func maintenanceGit(ctx context.Context, dir string, args ...string) deskkit.Too
 func maintenanceRead(ctx context.Context, dir string, args ...string) (string, error) {
 	r := maintenanceGit(ctx, dir, args...)
 	if r.Failed() || r.Stderr != "" {
-		return "", r.Fail(deskkit.ExitUnverifiable, "maintenance inventory: git %s", strings.Join(args, " "))
+		return "", r.Fail(deskkit.ExitUnverifiable, "maintenance inventory: git %s", deskkit.RedactRemoteArgv(args))
 	}
 	return r.Stdout, nil
 }
@@ -70,11 +69,13 @@ func maintenanceRead(ctx context.Context, dir string, args ...string) (string, e
 // maintenanceCheckHooks uses Git's effective configuration, including global and
 // worktree settings. Never interpret list display prefixes as proof a hook is disabled:
 // configured names can contain the same bytes. Refuse every listed relevant entry.
-func maintenanceCheckHooks(ctx context.Context, dir string) error {
+// Custody follows hooks. held names a live owner of that custody: report it and
+// do no work.
+func maintenanceCheckHooks(ctx context.Context, dir string) (held string, err error) {
 	if err := gitmaintenance.CheckHooksWithStart(ctx, dir, maintenanceCommand); err != nil {
-		return err
+		return "", err
 	}
-	return gitmaintenance.CheckCustody(ctx, dir)
+	return gitmaintenance.PreflightCustody(ctx, dir)
 }
 
 func inventoryMaintenance(ctx context.Context, dir string) (*maintenanceInventory, error) {
@@ -167,24 +168,13 @@ func maintenanceLock(common string, interval time.Duration) (*os.File, string, e
 	return f, "run", nil
 }
 
-func cmdMaintain(args []string) (err error) {
-	if len(args) > 0 && args[0] == "objects" {
-		return cmdObjectMaintenance(args[1:])
-	}
+func runMaintain(o maintainOpts) (err error) {
 	audit := auditCtx{verb: "maintain"}
 	defer func() { audit.finalize(err) }()
-	fs := flag.NewFlagSet("maintain", flag.ContinueOnError)
-	repo := fs.String("repo", "", "repository or linked worktree")
-	apply := fs.Bool("apply", false, "apply safe index tasks; otherwise read-only plan")
-	interval := fs.Duration("min-interval", 6*time.Hour, "minimum time between attempts (at least 1h)")
-	timeout := fs.Duration("timeout", 30*time.Second, "total work budget (1s to 5m)")
-	if e := fs.Parse(args); e != nil {
-		if deskkit.IsHelpRequest(e) {
-			return deskkit.ErrHelpRequested
-		}
-		return deskkit.Refused("bad maintenance flags: " + e.Error())
-	}
-	if fs.NArg() != 0 || *interval < time.Hour || *timeout < time.Second || *timeout > 5*time.Minute {
+	// The one Cobra tree (cli.go) parsed the flags (durations included) and refused any
+	// positional before this handler ran; the bounds stay a domain refusal.
+	repo, apply, interval, timeout := &o.repo, &o.apply, &o.interval, &o.timeout
+	if *interval < time.Hour || *timeout < time.Second || *timeout > 5*time.Minute {
 		return deskkit.Refused("maintain requires no positional args, min-interval >=1h and timeout between 1s and 5m")
 	}
 	if *repo == "" {
@@ -213,8 +203,15 @@ func cmdMaintain(args []string) (err error) {
 			err = e
 		}
 	}()
-	if e := maintenanceCheckHooks(ctx, *repo); e != nil {
+	held, e := maintenanceCheckHooks(ctx, *repo)
+	if e != nil {
 		return e
+	}
+	if held != "" {
+		report.Status = "held"
+		audit.successResult = deskkit.ResultNoop
+		audit.detail = held
+		return nil
 	}
 	if *apply {
 		lock, status, e := maintenanceLock(common, *interval)

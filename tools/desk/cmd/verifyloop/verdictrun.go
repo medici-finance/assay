@@ -48,10 +48,13 @@ import (
 type rowExec func(root, command string) (exit int, output string)
 
 // shellExec is the default rowExec: run the command via `sh -c` from the repo root, exactly
-// as a human running the Verify row would. The exit code is the verdict.
+// as a human running the Verify row would. The exit code is the verdict. The row runs under
+// the declared verifier Git environment (deskkit.VerifierGitEnv): the operator's global and
+// system Git configuration never reach a verifier row.
 func shellExec(root, command string) (int, string) {
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = root
+	cmd.Env = deskkit.VerifierGitEnv(os.Environ())
 	out, err := cmd.CombinedOutput()
 	return exitCodeOf(err), string(out)
 }
@@ -459,11 +462,12 @@ func runBriefRows(root string, it loopengine.Item, execFn rowExec) []rowResult {
 		}
 		var exit int
 		var output string
-		if why := commentRefusal(row); why != "" {
-			// A command that is only a shell comment exits 0 with no output, so running
-			// it would record a PASS for a check that never looked (#2684). Fail closed
+		if why := rowRefusal(row); why != "" {
+			// A shell comment or no-op exits 0 having looked at nothing, and a prose
+			// mention or blank lift is not the check, so running any of them could
+			// record a PASS for a check that never ran (#2684, #3147). Fail closed
 			// without executing, exactly as an unrunnable command does.
-			exit, output = commentOnlyExit, "could-not-run: "+why
+			exit, output = couldNotRunExit, "could-not-run: "+why
 		} else {
 			exit, output = execFn(root, row.Command)
 		}
@@ -479,20 +483,20 @@ func runBriefRows(root string, it loopengine.Item, execFn rowExec) []rowResult {
 	return results
 }
 
-// commentRefusal is why row must not run as a shell comment, or "": the reason
-// parseVerifyRows recorded from the raw cell, else the lifted command itself
-// starting `#` (a row built without a cell).
-func commentRefusal(row verifyRow) string {
-	if row.CommentLed == "" && verifycmd.CommentOnly(row.Command) {
-		return verifycmd.UnmarkedCommentWhy
+// rowRefusal is why row must not run, or "": the reason parseVerifyRows recorded
+// from the raw cell, else the lifted command itself judged (a row built without
+// a cell): blank, a shell comment or a no-op.
+func rowRefusal(row verifyRow) string {
+	if row.Refused != "" {
+		return row.Refused
 	}
-	return row.CommentLed
+	return verifycmd.CommandRefused(row.Command)
 }
 
-// commentOnlyExit is the exit code recorded for a Verify command that is only a
-// shell comment: 127, the shell's own "nothing runnable" code, so the row is a
-// non-zero verdict and never a silent pass.
-const commentOnlyExit = 127
+// couldNotRunExit is the exit code recorded for a refused Verify command: 127,
+// the shell's own "nothing runnable" code, so the row is a non-zero verdict and
+// never a silent pass.
+const couldNotRunExit = 127
 
 // resolveVerifierPEMPath resolves the verifier private-key PEM, honouring (in order) an
 // explicit override, the VERIFIER_PEM env, and finally verifier-app.pem on the App-credential
@@ -528,7 +532,9 @@ func expandHomePath(p string) string {
 // deriveRepo returns owner/name from the git origin URL of root, or "" when it cannot be
 // determined (the payload then carries an empty repo, which a consumer treats as a refuse).
 func deriveRepo(root string) string {
-	out, err := exec.Command("git", "-C", root, "config", "--get", "remote.origin.url").CombinedOutput()
+	cmd := exec.Command("git", "-C", root, "config", "--get", "remote.origin.url")
+	cmd.Env = deskkit.VerifierGitEnv(os.Environ())
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""
 	}
@@ -551,7 +557,9 @@ func repoFromRemote(url string) string {
 
 // deriveHead returns the current git HEAD SHA of root, or "" when unavailable.
 func deriveHead(root string) string {
-	out, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").CombinedOutput()
+	cmd := exec.Command("git", "-C", root, "rev-parse", "HEAD")
+	cmd.Env = deskkit.VerifierGitEnv(os.Environ())
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""
 	}

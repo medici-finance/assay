@@ -110,6 +110,37 @@ func writeWorkerAttestationSection(b *strings.Builder, o dispatchOpts, repo stri
 		line, repo, o.model, o.tier, o.kit, num)
 }
 
+// attestedResumeHold keeps a resume dispatch off an attested change's authoring pair (#8122).
+// A worker-kit dispatch with --pr (a fix round) used to write authored-model:/authored-tier:
+// with the fix-round selection, so the pair stopped matching the change's Worker-Attestation:
+// record and the ready flip refused it until a coordinator re-stamped. Authorship is the
+// attested original: the only authored-pair write on such a change is --stamp-only, bound to
+// the record by checkStampOnlyAttestation. The fix-round selection stays in this dispatch's own
+// report and dispatch record (model_stamp=skipped), never on the change.
+//
+// A description whose attestation line cannot be read is held the same way: whether the change
+// is attested is unknown, and writing the pair over a possible record is the expensive side.
+// ok=false only for --stamp-only, a non-authoring kit, or a change that names no record.
+func attestedResumeHold(o dispatchOpts, repo string, change *deskkit.PullRequest) (string, bool) {
+	if o.stampOnly || stampKindForKit(o.kit) != deskkit.StampAuthored {
+		return "", false
+	}
+	ref, onChange, err := deskkit.ParseWorkerAttestationLine(change.Body)
+	if err != nil {
+		return fmt.Sprintf("SKIPPED: %s#%d's description carries an unreadable %s line (%s), so whether a worker "+
+			"attestation binds its authoring pair is could-not-check; this resume dispatch (model=%s tier=%s) "+
+			"left authored-model:/authored-tier: as they stand; nothing written",
+			repo, o.pr, deskkit.WorkerAttestationLinePrefix, firstLine(err.Error()), o.model, o.tier), true
+	}
+	if !onChange {
+		return "", false
+	}
+	return fmt.Sprintf("SKIPPED: %s#%d names worker attestation %s#%d; authorship is the attested original, so this "+
+		"resume dispatch (fix-round model=%s tier=%s) left authored-model:/authored-tier: as they stand; only "+
+		"--stamp-only bound to that record writes them; nothing written",
+		repo, o.pr, ref.Repo, ref.Issue, o.model, o.tier), true
+}
+
 // readWorkerAttestationFn is the stamp-only read seam; the reader itself is tested in deskkit.
 var readWorkerAttestationFn = deskkit.ReadWorkerAttestation
 

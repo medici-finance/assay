@@ -16,7 +16,7 @@ exec-tier: "strong"
 exec-tier-why: "Cross-component protocol, recovery and authority boundaries require design judgment."
 domain: "complicated"
 outcome: "none"
-consumers: ["loopadmin/adapters/axcompat: follow-up agent-execution/06 (this brief; flips to fixed-here when the implementation edits the path)", "docs/reports/agent-execution/ax-compatibility.md: follow-up agent-execution/06 (this brief; flips to fixed-here when the implementation edits the path)", "production AX adapter: out-of-scope (requires separately authored implementation and authorized qualification after this report)", "celld S5 and S6 experiments: out-of-scope (existing remote/cluster questions and authorization remain separate)"]
+consumers: ["loopadmin/adapters/axcompat: fixed-here", "docs/reports/agent-execution/ax-compatibility.md: fixed-here", "production AX adapter: out-of-scope (requires separately authored implementation and authorized qualification after this report)", "celld S5 and S6 experiments: out-of-scope (existing remote/cluster questions and authorization remain separate)"]
 version: 1
 id: "acdc950e-3762-4ab4-ac30-fab52bfc86d7"
 ---
@@ -25,7 +25,7 @@ id: "acdc950e-3762-4ab4-ac30-fab52bfc86d7"
 
 ## Context
 
-files: `loopadmin/adapters/axcompat/` (planned), `loopadmin/testdata/axcompat/` (planned), `docs/reports/agent-execution/ax-compatibility.md` (planned). All new paths are implementation deliverables. Include a changelog fragment and module/path-trigger changes where the implementation needs them.
+files: `loopadmin/adapters/axcompat/` (planned), `loopadmin/testdata/axcompat/` (planned), `docs/reports/agent-execution/ax-compatibility.md` (planned) — All new paths are implementation deliverables. Include a changelog fragment and module/path-trigger changes where the implementation needs them.
 
 single-point-of-failure: compatibility classification against required boundaries — backed by fixture mapping tests and independent source/report review; no executable production backend is installed.
 

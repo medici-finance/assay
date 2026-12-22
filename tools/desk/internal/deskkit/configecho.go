@@ -11,9 +11,13 @@ package deskkit
 // So the DEFAULT is one line carrying a digest of the full block, and the full block prints
 // whenever any of these holds:
 //
-//   - the configuration carries a problem or an unrecognised key — those lines are never quieter
-//     than they were (the REFUSED and unrecognised-keys lines are part of the full block);
-//   - the run is in CI (CI=true, or GITHUB_ACTIONS=true), so CI history keeps the whole block;
+//   - the configuration carries a problem, an unrecognised key or a NOTICE (an entry not applied)
+//     — those lines are never quieter than they were (the REFUSED, unrecognised-keys and NOTICE
+//     lines are part of the full block);
+//   - the run is in CI (CI=true, or GITHUB_ACTIONS=true), so CI history keeps the whole block —
+//     in its MASKED form: every key and line is kept, every configured value is masked
+//     (trustcore.MaskEchoLines), because a CI log is often public and the values are adopter
+//     identity data (#8360);
 //   - ASSAY_CONFIG_ECHO=full is set — or ASSAY_CONFIG_ECHO holds any value other than
 //     "compact": an unrecognised value never makes the echo quieter. This forced form is
 //     exactly the echo before the digest existed: it neither reads nor writes the state file;
@@ -48,6 +52,8 @@ package deskkit
 // always prints the full block (configEchoStateful), so a test that runs tool code against the
 // operator's own config home neither leaves a state file there nor prints a different form
 // depending on what an earlier real run recorded. This package's own echo tests opt back in.
+// Likewise a test binary never masks the CI form (configEchoMaskCI), so a test asserting an
+// echoed value reads the same block on a runner as on a laptop; the masking tests opt in.
 
 import (
 	"crypto/sha256"
@@ -60,6 +66,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	trustcore "github.com/medici-finance/assay/deskcore/trust"
 )
 
 // EnvConfigEcho selects the echo form. "full" forces the full block; "compact" (or unset) is the
@@ -75,6 +83,41 @@ const configEchoStateMax = 512
 // configEchoStateful reports whether the echo may consult and record the state file. It is false
 // inside a test binary (see the file comment); this package's echo tests set it.
 var configEchoStateful = !testing.Testing()
+
+// configEchoMaskCI reports whether a CI run masks the echoed values. It is false inside a test
+// binary (see the file comment); the masking tests set it.
+var configEchoMaskCI = !testing.Testing()
+
+// echoMaskValues reports whether this run prints the masked CI form of the block.
+func echoMaskValues() bool { return configEchoMaskCI && echoInCI() }
+
+// problemText joins roster problems for an error or refusal text. It is the ONE place a
+// problem list becomes text (a source guard pins that): a problem quotes the offending
+// configured entry, so in CI each quoted span is masked like the echo's REFUSED line (#8360).
+func problemText(problems []string, sep string) string {
+	s := strings.Join(problems, sep)
+	if echoMaskValues() {
+		s = trustcore.MaskQuotedSpans(s)
+	}
+	return s
+}
+
+// shownValue is one configured value as a refusal or notice shows it: masked in CI, verbatim
+// otherwise (#8360).
+func shownValue(v string) string {
+	if echoMaskValues() {
+		return "(" + trustcore.EchoMask + ")"
+	}
+	return v
+}
+
+// shownConfigLines is the block as this run prints it: masked in CI, verbatim otherwise.
+func shownConfigLines(lines []string) []string {
+	if echoMaskValues() {
+		return trustcore.MaskEchoLines(lines)
+	}
+	return lines
+}
 
 // configEchoStatePath is where the last-seen digest for this config home is recorded.
 func configEchoStatePath() string {
@@ -95,7 +138,7 @@ func EchoEffectiveConfig(w io.Writer) {
 // exits 0. Recording there would mark a digest "seen" that nobody saw, and the next run someone
 // does see would print compact.
 func EchoEffectiveConfigUnsurfaced(w io.Writer) {
-	for _, l := range EffectiveConfig().EffectiveConfigLines() {
+	for _, l := range shownConfigLines(EffectiveConfig().EffectiveConfigLines()) {
 		fmt.Fprintln(w, l)
 	}
 }
@@ -132,6 +175,10 @@ func writeConfigHelpNotice(w io.Writer, c Config) {
 	if len(c.UnknownKeys) > 0 {
 		_, _ = fmt.Fprintf(w, "assay-config: unrecognised-keys=%s (IGNORED)\n", strings.Join(c.UnknownKeys, ","))
 	}
+	if len(c.Notices) > 0 {
+		_, _ = fmt.Fprintf(w, "assay-config: NOTICE — %d roster entr(ies) not applied; run the verb to see them\n",
+			len(c.Notices))
+	}
 }
 
 // UnsurfacedEchoEnv returns env with ASSAY_CONFIG_ECHO=full in place of any existing setting. A
@@ -167,7 +214,7 @@ func writeConfigEcho(w io.Writer, c Config, statePath string) {
 		return
 	}
 	var werr error
-	for _, l := range lines {
+	for _, l := range shownConfigLines(lines) {
 		if _, err := fmt.Fprintln(w, l); err != nil && werr == nil {
 			werr = err
 		}
@@ -219,11 +266,17 @@ func ConfigDigest(lines []string) string {
 // state the full block's first line carries, the leading 12 hex digits of the digest, and the
 // sizes of the identity and scope sets.
 func compactConfigLine(c Config, sum string) string {
+	// A human-name assertion is counted on the one-line form too, so a waiver is visible
+	// without the full block. Absent, the line stays byte-identical to its earlier shape.
+	asserted := ""
+	if n := len(c.AssertedHumans); n > 0 {
+		asserted = fmt.Sprintf(" asserted=%d", n)
+	}
 	return fmt.Sprintf("assay-config: class=%s source=%s configured=%t digest=sha256:%s "+
-		"humans=%d bots=%d roles=%d repos=%d (full: %s=full)",
+		"humans=%d bots=%d roles=%d repos=%d%s (full: %s=full)",
 		c.Class, c.Source, c.Configured(), sum[:12],
 		len(c.Humans), len(c.BotIdents), len(c.RoleBots), len(c.Repos)+len(c.RepoPatterns),
-		EnvConfigEcho)
+		asserted, EnvConfigEcho)
 }
 
 // echoInCI reports whether the process runs on a CI runner, for the echo only. It is wider than
@@ -239,7 +292,7 @@ func echoInCI() bool {
 // digest differs from the last recorded one (or the record is unreadable). It reads the state file
 // but never writes it; writeConfigEcho records once the block is out.
 func configEchoForm(c Config, sum, statePath string) (full, record bool) {
-	if len(c.Problems) > 0 || len(c.UnknownKeys) > 0 {
+	if len(c.Problems) > 0 || len(c.UnknownKeys) > 0 || len(c.Notices) > 0 {
 		return true, false
 	}
 	if echoInCI() {

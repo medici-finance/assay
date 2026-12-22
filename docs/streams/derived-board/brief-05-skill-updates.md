@@ -22,7 +22,7 @@ sources:
   - "freshness-checked 2026-08-22 @ f78ea24 — PR #69 open; the private twin lives in the private toolkit"
 consumers:
   - "private toolkit .claude/skills/{author-brief,worker-desk,pr-review-desk,verify-desk}/SKILL.md: follow-up derived-board/07 (overlay re-stage with the rollout)"
-version: 1
+version: 2
 id: ea11d1ed-a626-4e3b-801b-28495a41c072
 ---
 
@@ -30,20 +30,10 @@ id: ea11d1ed-a626-4e3b-801b-28495a41c072
 
 ## Context
 files:
-- `plugins/assay/skills/author-brief/SKILL.md` — template block: `schema: brief-v2`, the
-  reserved keys, the "no status: key" note; README structure: the generated-markers table,
-  `board: generated` in stream frontmatter; Working-method step 6 rewritten (status is
-  derived; author the `why:` and the edges, not the cell).
-- `plugins/assay/skills/worker-desk/SKILL.md` — §Board claim and the Board row bullet
-  replaced: the PR body carries `Brief: <stream>/<NN>` (deskpr refuses otherwise); the
-  worker NEVER edits the README table; `in-progress` appears when the draft PR opens,
-  `implemented` when it merges.
-- `plugins/assay/skills/pr-review-desk/SKILL.md` — bounce rule: a PR whose diff touches
-  a generated table region, or whose body lacks the trailer, is bounced with the one-line
-  reason; no reviewer edits the board.
-- `plugins/assay/skills/verify-desk/SKILL.md` — `verified`/`done` unchanged in mechanism
-  (witness + Evidence row); remove any instruction to edit the README cell by hand;
-  the verifier's deliverable is the witness, the board follows.
+- `plugins/assay/skills/author-brief/SKILL.md` — template block: `schema: brief-v2`, the reserved keys, the "no status: key" note; README structure: the generated-markers table, `board: generated` in stream frontmatter; Working-method step 6 rewritten (status is derived; author the `why:` and the edges, not the cell).
+- `plugins/assay/skills/worker-desk/SKILL.md` — §Board claim and the Board row bullet replaced: the PR body carries `Brief: <stream>/<NN>` (deskpr refuses otherwise); the worker NEVER edits the README table; `in-progress` appears when the draft PR opens, `implemented` when it merges.
+- `plugins/assay/skills/pr-review-desk/SKILL.md` — bounce rule: a PR whose diff touches a generated table region, or whose body lacks the trailer, is bounced with the one-line reason; no reviewer edits the board.
+- `plugins/assay/skills/verify-desk/SKILL.md` — `verified`/`done` unchanged in mechanism (witness + Evidence row); remove any instruction to edit the README cell by hand; the verifier's deliverable is the witness, the board follows.
 
 facts:
 - Public-tree content must be self-contained — no private issue numbers or slugs in the
@@ -69,9 +59,9 @@ facts:
 | 1 | `grep -c 'Brief: <stream>/<NN>' plugins/assay/skills/worker-desk/SKILL.md` | ≥ 2 |
 | 2 | `! grep -n -E -e 'flips? the (brief.s )?row' -e 'flips? its (brief.s )?row' -e 'Board row — part of the deliverable' plugins/assay/skills/worker-desk/SKILL.md` | exit 0 (the hand-flip instruction is gone) |
 | 3 | `grep -c 'schema: brief-v2' plugins/assay/skills/author-brief/SKILL.md` | `1` |
-| 4 | `grep -c -E -e 'generated table' -e 'statusgen:briefs:begin' plugins/assay/skills/pr-review-desk/SKILL.md` | ≥ 1 |
+| 4 | `grep -c -E -e 'generated table' -e 'statusgen:briefs:begin' plugins/assay/skills/review-desk/SKILL.md` | ≥ 1 |
 | 5 | `! grep -n -i -E -e 'edit the (stream )?README.*verified' -e 'edit the (stream )?README.*done' plugins/assay/skills/verify-desk/SKILL.md` | exit 0 |
-| 6 | `! grep -rn -E '[a-z-]+#[0-9]{3,}' plugins/assay/skills/author-brief/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md` | exit 0 (self-contained: no private issue refs) |
+| 6 | `! grep -rn -E '[a-z-]+#[0-9]{3,}' plugins/assay/skills/author-brief/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md` | exit 0 (self-contained: no private issue refs) |
 | 7 | `statusgen --root . --lint` | exit 0 |
 
 ## Evidence

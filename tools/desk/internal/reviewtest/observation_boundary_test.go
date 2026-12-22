@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	rf "github.com/medici-finance/assay/tools/desk/internal/reviewflow"
 )
 
@@ -164,7 +165,7 @@ func TestReviewBoundary(t *testing.T) {
 		cmd := exec.CommandContext(ctx, "go", "build", ".")
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off")
-		out, e := cmd.CombinedOutput()
+		out, e := goquiet.Cmd(cmd).CombinedOutput()
 		if e == nil || !strings.Contains(string(out), "use of internal package github.com/medici-finance/assay/tools/desk/internal/reviewflow not allowed") {
 			t.Fatalf("wanted Go internal-boundary refusal, got %v\n%s", e, out)
 		}
@@ -329,7 +330,11 @@ func schemaShape(t *testing.T, root map[string]any, typ reflect.Type) {
 			}
 			props := def["properties"].(map[string]any)
 			required := def["required"].([]any)
-			if len(props) != typ.NumField() || len(required) != typ.NumField() || def["additionalProperties"] != false {
+			expectedRequired := typ.NumField()
+			if typ == reflect.TypeOf(rf.ChangeFact{}) || typ == reflect.TypeOf(rf.ClassificationFacts{}) {
+				expectedRequired--
+			} // only Mergeable and declarationHold are additive/optional
+			if len(props) != typ.NumField() || len(required) != expectedRequired || def["additionalProperties"] != false {
 				t.Fatalf("schema differs from closed Go type %s", typ)
 			}
 			for i := 0; i < typ.NumField(); i++ {
@@ -340,6 +345,16 @@ func schemaShape(t *testing.T, root map[string]any, typ reflect.Type) {
 				}
 				if _, ok := props[key]; !ok {
 					t.Fatalf("schema missing field %s.%s", typ, key)
+				}
+				isRequired := false
+				for _, name := range required {
+					if name == key {
+						isRequired = true
+					}
+				}
+				wantRequired := !rf.OptionalObservationField(typ, key)
+				if isRequired != wantRequired {
+					t.Fatalf("schema requiredness differs for %s.%s", typ, key)
 				}
 				walk(f.Type)
 			}

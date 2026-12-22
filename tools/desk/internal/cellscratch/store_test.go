@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 func scratchStore(t *testing.T) *Store {
@@ -116,7 +118,7 @@ func TestScratchRetention(t *testing.T) {
 	}
 }
 func TestScratchProtection(t *testing.T) {
-	for _, kind := range []string{"pending", "resumable", "git", "foreign", "symlink", "unproved", "uncertain"} {
+	for _, kind := range []string{"pending", "resumable", "foreign", "symlink", "unproved", "uncertain"} {
 		t.Run(kind, func(t *testing.T) {
 			s := scratchStore(t)
 			r := scratchRun(t, s)
@@ -132,8 +134,6 @@ func TestScratchProtection(t *testing.T) {
 				if err := s.Acknowledge(r.Record.ID, "evidence", true); err != nil {
 					t.Fatal(err)
 				}
-			case "git":
-				os.WriteFile(filepath.Join(r.Work(), ".git"), []byte("gitdir: somewhere"), 0600)
 			case "foreign":
 				r.Record.Owner = "another"
 				s.save(r.Record)
@@ -146,6 +146,10 @@ func TestScratchProtection(t *testing.T) {
 				r.Record.Reaped = false
 				r.Record.ChildGroup = 0
 				s.save(r.Record)
+			}
+			// The plan must keep it too: a later deletion recheck is not the only guard.
+			if dry := sweep(t, s, Policy{}, false); dry.Entries[0].Action != "keep" {
+				t.Fatal(kind, "planned for reclaim", dry)
 			}
 			got := sweep(t, s, Policy{}, true)
 			if got.Entries[0].Action != "keep" || !exists(t, sentinel) || !exists(t, filepath.Join(s.Path, r.Record.ID)) {
@@ -188,7 +192,7 @@ func TestScratchPartial(t *testing.T) {
 	acknowledge(t, r)
 	finish(t, r, 0)
 	original := s.remove
-	s.remove = func(path string) error {
+	s.remove = func(path string, seen pins) error {
 		if err := s.root.Remove(path + "/build"); err != nil {
 			return err
 		}
@@ -264,7 +268,9 @@ func TestScratchDeleteGuard(t *testing.T) {
 			sites = append(sites, e.Name()+":"+site)
 		}
 	}
-	if !reflect.DeepEqual(sites, []string{"store.go:r.RemoveAll"}) {
+	// Both sites are removeAllWritable's: the attempt and the retry after clearing
+	// read-only directories.
+	if !reflect.DeepEqual(sites, []string{"store.go:r.RemoveAll", "store.go:r.RemoveAll"}) {
 		t.Fatal("unowned deletion site:", sites)
 	}
 }
@@ -280,7 +286,7 @@ func TestScratchPartialWorkspaceRestart(t *testing.T) {
 			finish(t, r, code)
 			original := s.remove
 			var calls []string
-			s.remove = func(path string) error {
+			s.remove = func(path string, seen pins) error {
 				calls = append(calls, path)
 				if path != r.Record.ID+"/work" {
 					t.Fatalf("metadata retired before workspace: %s", path)
@@ -314,6 +320,111 @@ func TestScratchPartialWorkspaceRestart(t *testing.T) {
 			}
 			if got = sweep(t, recovered, Policy{}, true); len(got.Entries) != 0 {
 				t.Fatal("not idempotent", got)
+			}
+		})
+	}
+}
+
+// regression: #3353
+func TestMaintenanceScanBound(t *testing.T) {
+	s := scratchStore(t)
+	small := scratchRun(t, s)
+	finish(t, small, 0)
+	acknowledge(t, small)
+	r := scratchRun(t, s)
+	finish(t, r, 0)
+	acknowledge(t, r)
+	for i := 0; i < 65; i++ {
+		if err := os.WriteFile(filepath.Join(r.Work(), fmt.Sprintf("wide-%03d", i)), []byte("retain"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("ASSAY_MAINTENANCE_ENTRY_LIMIT", "32")
+	// Any failed inspection still withdraws authority from the whole plan: the
+	// measured tasks beside it are not reclaimed.
+	locked := filepath.Join(s.Path, "legacy-locked", "locked")
+	must(t, os.MkdirAll(locked, 0700))
+	must(t, os.Chmod(locked, 0))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
+	rep, err := s.Sweep(DefaultPolicy(), true)
+	if err == nil || !rep.Partial || rep.Reclaimed != 0 || !exists(t, small.Work()) {
+		t.Fatalf("failed inspection did not fail the plan closed: %+v %v", rep, err)
+	}
+	if !exists(t, filepath.Join(r.Work(), "build")) {
+		t.Fatal("failed inspection deleted acknowledged work")
+	}
+	must(t, os.Chmod(locked, 0700))
+	must(t, os.RemoveAll(filepath.Dir(locked)))
+	// A task wider than the bound is paged through and measured in full (#5560):
+	// both acknowledged tasks are reclaimed and the sweep is complete.
+	rep, err = s.Sweep(DefaultPolicy(), true)
+	if err != nil || rep.Partial || exists(t, small.Work()) || exists(t, r.Work()) {
+		t.Fatalf("wide task not paged through: %+v %v", rep, err)
+	}
+	late := scratchRun(t, s)
+	finish(t, late, 0)
+	acknowledge(t, late)
+	for i := 0; i < 40; i++ {
+		if err := os.Mkdir(filepath.Join(s.Path, fmt.Sprintf("wide-%03d", i)), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err = s.Sweep(DefaultPolicy(), true)
+	if err == nil || !rep.Partial || len(rep.Entries) != 0 || rep.Reclaimed != 0 {
+		t.Fatalf("partial root listing gained authority: %+v %v", rep, err)
+	}
+	t.Setenv("ASSAY_MAINTENANCE_ENTRY_LIMIT", "256")
+	rep, err = s.Sweep(DefaultPolicy(), true)
+	if err != nil || rep.Partial || rep.Reclaimed == 0 {
+		t.Fatalf("finite raised-budget recovery failed: %+v %v", rep, err)
+	}
+
+}
+
+// One entry too deep to walk inside the inventory bound is kept and named, and the
+// rest of the plan still runs: an ordinary reclaimable task beside it is reclaimed.
+// The sweep stays partial, so the periodic stamp is not written.
+//
+// regression: #5560
+func TestScanBoundPerEntry(t *testing.T) {
+	for _, kind := range []string{"task", "unverified"} {
+		t.Run(kind, func(t *testing.T) {
+			s := scratchStore(t)
+			ordinary := scratchRun(t, s)
+			acknowledge(t, ordinary)
+			finish(t, ordinary, 0)
+			id, wide := "legacy-wide", filepath.Join(s.Path, "legacy-wide")
+			if kind == "task" {
+				r := scratchRun(t, s)
+				acknowledge(t, r)
+				finish(t, r, 0)
+				id, wide = r.Record.ID, r.Work()
+			} else if err := os.Mkdir(wide, 0700); err != nil {
+				t.Fatal(err)
+			}
+			// Since #5560 a wide tree is paged through; only the fixed depth bound
+			// still leaves an entry unmeasured.
+			deep := filepath.Join(wide, "wide-000", strings.Repeat("d/", 70))
+			must(t, os.MkdirAll(deep, 0700))
+			must(t, os.WriteFile(filepath.Join(deep, "leaf"), []byte("retain"), 0600))
+			rep, ran, err := s.SweepIfDue(DefaultPolicy(), time.Hour, true)
+			rows := map[string]Entry{}
+			for _, e := range rep.Entries {
+				rows[e.ID] = e
+			}
+			done := rows[ordinary.Record.ID]
+			if !ran || exists(t, filepath.Join(s.Path, ordinary.Record.ID)) || done.Action != "remove" || rep.Reclaimed == 0 || rep.Reclaimed != done.Reclaimed {
+				t.Fatalf("one over-limit entry blocked the rest: ran=%v err=%v %+v", ran, err, rep)
+			}
+			kept := rows[id]
+			if !exists(t, filepath.Join(wide, "wide-000")) || kept.Action != "keep" || !strings.Contains(kept.Reason, "inventory limit") {
+				t.Fatalf("over-limit entry not kept with its reason: %+v", kept)
+			}
+			if err == nil || !rep.Partial || !errors.Is(err, deskkit.ErrScanLimit) || !strings.Contains(err.Error(), id) {
+				t.Fatalf("unmeasured entry not reported by name: err=%v %+v", err, rep)
+			}
+			if exists(t, filepath.Join(s.Path, maintenanceStampName)) || !exists(t, filepath.Join(s.Path, maintenanceAttemptName)) {
+				t.Fatal("incomplete accounting stamped the interval as done")
 			}
 		})
 	}

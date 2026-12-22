@@ -7,8 +7,11 @@
 // The ratchet has three parts: a `// regression: #<N>` doc-comment tag that says what a test
 // pins, a `Retires-test: <Name> — <why>` commit trailer that says why a test leaves, and this
 // report, which lists every departure for the reviewer to judge: an untrailed one as such, a
-// trailed one with each trailer's commit and reason. A trailer never hides a departure, so the
-// report is `clean` only when nothing departed.
+// trailed one with each trailer's commit and reason. A trailer never hides a departure. A
+// `// characterization: <module> <oracle-file>` tag marks a test written to record today's
+// behaviour ahead of a redesign; the report also lists each one its oracle's triage table
+// (`## 3.`) has no row for (docs/refactor-oracle-template.md). The report is `clean` only when
+// nothing departed and every characterization test is triaged.
 //
 // DEFINITIONS (over every `*_test.go` outside testdata/, vendor/, node_modules/ and dot or
 // underscore directories):
@@ -20,6 +23,9 @@
 //	           ", ", where a ref is `#<N>`, `F-<slug>` (slug: lower-case letters and digits
 //	           in hyphen-separated runs) or `class #<N>`. A line with anything else after the
 //	           prefix is prose that happens to wrap there, and is not a tag.
+//	char tag — the doc-comment line `// characterization: <module> <oracle-file>`: exactly
+//	           two fields, the second a slash path ending `.md`; otherwise prose, not a tag.
+//	triaged  — the oracle's `## 3.` section has a table row whose first cell is the bare name.
 //	hash     — the func body's token stream (comments and layout dropped), hashed.
 //	deleted  — in base, not in head (same package, same name).
 //	renamed  — a deletion paired with an addition in the same package whose hash, or else
@@ -38,6 +44,11 @@
 // read by the code that runs it: a reviewer runs it from a current-main checkout, never the
 // tree under review, and names each side by full commit id (a name that is also a directory
 // where it runs is could-not-check).
+//
+// RESIDUE (docs/incident-refactor-run.md). Residue reads an oracle's `## 3.` rows the record
+// does not settle, DecisionBody renders the one ask for them, ResidueAsk wraps it in the body
+// `deskfile new` files (the class line, evidence and the fork-test block), and ResidueReply returns the
+// driver's own `residue:` reply, read by forge author and never from the text.
 //
 // The report is a rubric, never a gate: nothing here decides that a departure is wrong.
 // Every function is pure; the git reads live in ledger_test.go (TestReportTestLedger).
@@ -63,6 +74,10 @@ import (
 // TagPrefix opens the doc-comment line that tags a regression test.
 const TagPrefix = "// regression: "
 
+// CharPrefix opens the doc-comment line that marks a characterization test: one written to
+// record what code does today, ahead of a redesign, and triaged in a refactor oracle.
+const CharPrefix = "// characterization: "
+
 // TestFunc is one test function in a tree.
 type TestFunc struct {
 	Pkg  string // slash directory path relative to the tree root ("." at the root)
@@ -70,6 +85,8 @@ type TestFunc struct {
 	Tag  string // the tag's refs joined ", "; empty when untagged
 	Hash string // normalised body hash
 	File string // slash path of the declaring file
+	// Module and Oracle are the characterization tag's two fields; both empty when untagged.
+	Module, Oracle string
 }
 
 // Rename pairs a deleted test with the added test that replaced it.
@@ -161,12 +178,15 @@ func fileTests(p string, src []byte) ([]TestFunc, error) {
 			continue
 		}
 		body := src[fset.Position(fn.Body.Pos()).Offset:fset.Position(fn.Body.End()).Offset]
+		module, oracle := characterization(fn.Doc)
 		out = append(out, TestFunc{
-			Pkg:  path.Dir(p),
-			Name: fn.Name.Name,
-			Tag:  tag(fn.Doc),
-			Hash: bodyHash(body),
-			File: p,
+			Pkg:    path.Dir(p),
+			Name:   fn.Name.Name,
+			Tag:    tag(fn.Doc),
+			Hash:   bodyHash(body),
+			File:   p,
+			Module: module,
+			Oracle: oracle,
 		})
 	}
 	return out, nil
@@ -209,6 +229,26 @@ func tag(doc *ast.CommentGroup) string {
 		}
 	}
 	return strings.Join(refs, ", ")
+}
+
+// characterization reads the doc-comment line `// characterization: <module> <oracle-file>`:
+// exactly two fields, the second a valid slash path ending `.md`. Anything else after the
+// prefix is prose that happens to wrap there, and is not a tag.
+func characterization(doc *ast.CommentGroup) (module, oracle string) {
+	if doc == nil {
+		return "", ""
+	}
+	for _, c := range doc.List {
+		v, ok := strings.CutPrefix(c.Text, CharPrefix)
+		if !ok {
+			continue
+		}
+		f := strings.Fields(v)
+		if len(f) == 2 && strings.HasSuffix(f[1], ".md") && fs.ValidPath(f[1]) {
+			return f[0], f[1]
+		}
+	}
+	return "", ""
 }
 
 // allRefs reports whether every element is a tag ref: `#<N>`, `F-<slug>` or `class #<N>`.
@@ -551,4 +591,237 @@ func covering(retired []Retirement, name string, newName func(string) bool) stri
 		fmt.Fprintf(&b, "; Retires-test in %s: %s%q", c, renamed, x.Why)
 	}
 	return b.String()
+}
+
+// Untriaged returns one `characterization-untriaged` line per characterization test in head
+// whose oracle's triage table has no row for it. A row counts only inside the oracle's
+// `## 3.` section, with the test's bare name (backticks and spaces trimmed) as its first
+// cell: a name anywhere else in the oracle is prose, not a triage. An oracle that cannot be
+// read lists each of its tests with the read error, never as triaged.
+func Untriaged(head []TestFunc, fsys fs.FS) []string {
+	var out []string
+	rows := map[string]map[string]bool{}
+	errs := map[string]error{}
+	for _, f := range head {
+		if f.Oracle == "" {
+			continue
+		}
+		if _, seen := rows[f.Oracle]; !seen {
+			rows[f.Oracle], errs[f.Oracle] = triageRows(fsys, f.Oracle)
+		}
+		switch {
+		case errs[f.Oracle] != nil:
+			out = append(out, fmt.Sprintf("characterization-untriaged: %s.%s (%s could not be read: %v)", f.Pkg, f.Name, f.Oracle, errs[f.Oracle]))
+		case !rows[f.Oracle][f.Name]:
+			out = append(out, fmt.Sprintf("characterization-untriaged: %s.%s (%s has no row for it)", f.Pkg, f.Name, f.Oracle))
+		}
+	}
+	return out
+}
+
+// triageRows returns the first cells of the table rows in the oracle's `## 3.` section.
+func triageRows(fsys fs.FS, oracle string) (map[string]bool, error) {
+	b, err := fs.ReadFile(fsys, oracle)
+	if err != nil {
+		return nil, err
+	}
+	names, in := map[string]bool{}, false
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "## ") {
+			in = strings.HasPrefix(line, "## 3.")
+			continue
+		}
+		if in && strings.HasPrefix(line, "|") {
+			names[strings.Trim(strings.SplitN(line[1:], "|", 2)[0], " `")] = true
+		}
+	}
+	return names, nil
+}
+
+// placeholderCell holds the maps-to spellings that name no source. A cell that reads as one
+// of them is unsourced, like an empty cell, so its row reaches the ask.
+var placeholderCell = map[string]bool{"—": true, "–": true, "-": true, "n/a": true, "na": true}
+
+// TriageRow is one row of an oracle's `## 3.` triage table: `| test | verdict | reason | maps to |`.
+type TriageRow struct {
+	Test, Verdict, Reason, MapsTo string
+}
+
+// Residue returns the rows of the oracle's `## 3.` triage table that the record does not
+// settle: every row whose verdict is not `keep` or `drop`, and every `keep` or `drop` whose
+// maps-to cell is empty, reads `none`, or holds only a placeholder (`—`, `-`, `n/a`): an
+// unsourced verdict is an `unknown` (docs/refactor-oracle-template.md §3). Only rows whose
+// test cell starts `Test` count, so the header, the separator and tables outside §3 never do.
+// Zero rows means zero asks.
+func Residue(oracle string) []TriageRow {
+	var out []TriageRow
+	section := false
+	for _, line := range strings.Split(strings.ReplaceAll(oracle, "\r", ""), "\n") {
+		if strings.HasPrefix(line, "## ") {
+			section = strings.HasPrefix(line, "## 3.")
+			continue
+		}
+		if !section || !strings.HasPrefix(line, "|") {
+			continue
+		}
+		c := strings.Split(strings.TrimSuffix(strings.TrimSpace(line[1:]), "|"), "|")
+		for i := range c {
+			c[i] = strings.TrimSpace(c[i])
+		}
+		if len(c) < 4 || !strings.HasPrefix(strings.Trim(c[0], "`"), "Test") {
+			continue
+		}
+		r := TriageRow{Test: strings.Trim(c[0], "`"), Verdict: c[1], Reason: c[2], MapsTo: c[3]}
+		mapsTo := strings.ToLower(strings.Trim(r.MapsTo, "`"))
+		unsourced := mapsTo == "" || strings.HasPrefix(mapsTo, "none") || placeholderCell[mapsTo]
+		if (r.Verdict != "keep" && r.Verdict != "drop") || unsourced {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Recommendation is the verdict the session recommends for a residue row: `drop` when its
+// reason cell carries `recommend: drop`, otherwise `keep` (the behaviour stays until the
+// driver says it was an accident).
+func (r TriageRow) Recommendation() string {
+	if strings.Contains(r.Reason, "recommend: drop") {
+		return "drop"
+	}
+	return "keep"
+}
+
+// DecisionBody renders the one `needs-decision` ask for the residue in the ask-decision shape:
+// one `## Question k of n` block per row (the test, what it observes, the recommendation, the
+// default, the two options, recommended first), the immutable-options line and the reply
+// grammar. No rows renders "": nothing is asked.
+func DecisionBody(rows []TriageRow) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Residue of a refactor oracle: %d behaviour(s) no brief, DR, incident, finding or test settles. One reply answers all of them.\n", len(rows))
+	opt := map[string]string{
+		"keep": "keep: intent; the test stays and the refactor must preserve it",
+		"drop": "drop: accident; the test leaves with `Retires-test: TEST — accident per oracle §3`",
+	}
+	for i, r := range rows {
+		rec := r.Recommendation()
+		other := map[string]string{"keep": "drop", "drop": "keep"}[rec]
+		fmt.Fprintf(&b, "\n## Question %d of %d: %s\n\n", i+1, len(rows), r.Test)
+		fmt.Fprintf(&b, "Observes: %s\n", r.Reason)
+		fmt.Fprintf(&b, "Recommended: %s\nDefault: %s\n\n", rec, rec)
+		fmt.Fprintf(&b, "- A. %s (recommended)\n", strings.ReplaceAll(opt[rec], "TEST", r.Test))
+		fmt.Fprintf(&b, "- B. %s\n", strings.ReplaceAll(opt[other], "TEST", r.Test))
+	}
+	b.WriteString("\nOptions are immutable at filing: a new option is a new decision, never an edit to this one.\n\n")
+	b.WriteString("Reply with one line, as a comment from the driver's own login: " +
+		"`residue: default`, `residue: keep <test…>; drop rest` or `residue: drop <test…>; keep rest`.\n")
+	return b.String()
+}
+
+// ResidueAsk renders the whole body of the one `needs-decision` issue, in the shape
+// `deskfile new` files: the class line (the class issue's number and title), DecisionBody(rows),
+// an `### Evidence` section fencing evidence verbatim (a command run this tick: its command
+// line first, then its output), and a `### Fork test` block in deskfile's grammar
+// (tools/desk/README.md). The block says `caught-by: nothing` and has no `subject:` line, so the
+// filing stays on `needs-decision`: the residue is what no record settles, and only the driver's
+// reply catches a wrong default. No rows renders "", nil: nothing is asked. A class line that is
+// empty or spans lines, or empty evidence, is an error: deskfile refuses a blocker claim with
+// nothing to quote.
+func ResidueAsk(class string, rows []TriageRow, evidence string) (string, error) {
+	if len(rows) == 0 {
+		return "", nil
+	}
+	class = strings.TrimSpace(class)
+	if class == "" || strings.ContainsAny(class, "\r\n") {
+		return "", fmt.Errorf("the class line must be one non-empty line naming the class issue, got %q", class)
+	}
+	evidence = strings.TrimRight(strings.ReplaceAll(evidence, "\r", ""), "\n")
+	if strings.TrimSpace(evidence) == "" {
+		return "", fmt.Errorf("no evidence: give the command line and the output of a read run this tick")
+	}
+	fence := "```"
+	for strings.Contains(evidence, fence) {
+		fence += "`"
+	}
+	var b strings.Builder
+	b.WriteString(class + "\n\n")
+	b.WriteString(DecisionBody(rows))
+	fmt.Fprintf(&b, "\n### Evidence\n\n%s\n%s\n%s\n", fence, evidence, fence)
+	b.WriteString("\n### Fork test\n\n")
+	b.WriteString("option: A — every row takes its recommendation (`residue: default`) | " +
+		"works-because: each question above states its recommendation | " +
+		"consequence: each row's test is kept or retired as recommended\n")
+	b.WriteString("option: B — the named rows take the other verdict (`residue: keep <test…>; drop rest` or " +
+		"`residue: drop <test…>; keep rest`) | works-because: the reply grammar names any subset of the rows | " +
+		"consequence: the named rows take the verdict given and every other row the inverse\n")
+	b.WriteString("default: A\n")
+	b.WriteString("caught-by: nothing — no record settles these rows, so only the driver's reply catches a wrong default\n")
+	fmt.Fprintf(&b, "ruled-check: Residue over the oracle's §3 table → %d row(s) no brief, DR, incident, finding or test settles\n", len(rows))
+	return b.String(), nil
+}
+
+// Comment is one issue comment as the forge records it: Author is the forge's login, never
+// a name read from the body.
+type Comment struct {
+	Author, Body, URL string
+}
+
+// Reply is a parsed `residue:` line. Default applies every recommendation; otherwise Named
+// get Verdict and every other residue row gets the inverse.
+type Reply struct {
+	Comment
+	Default bool
+	Verdict string
+	Named   []string
+}
+
+// ParseResidue reads a comment body in the reply grammar: exactly one line, `residue: default`,
+// `residue: keep <test…>; drop rest` or `residue: drop <test…>; keep rest`, names separated by
+// spaces or commas.
+func ParseResidue(body string) (Reply, bool) {
+	body = strings.TrimSpace(strings.ReplaceAll(body, "\r", ""))
+	v, ok := strings.CutPrefix(body, "residue: ")
+	if !ok || strings.Contains(body, "\n") {
+		return Reply{}, false
+	}
+	if strings.TrimSpace(v) == "default" {
+		return Reply{Default: true}, true
+	}
+	for verb, inverse := range map[string]string{"keep": "drop", "drop": "keep"} {
+		names, ok := strings.CutPrefix(v, verb+" ")
+		if !ok {
+			continue
+		}
+		names, ok = strings.CutSuffix(strings.TrimSpace(names), "; "+inverse+" rest")
+		f := strings.Fields(strings.ReplaceAll(names, ",", " "))
+		if !ok || len(f) == 0 {
+			return Reply{}, false
+		}
+		for _, n := range f {
+			if !isIdent(n) {
+				return Reply{}, false
+			}
+		}
+		return Reply{Verdict: verb, Named: f}, true
+	}
+	return Reply{}, false
+}
+
+// ResidueReply returns the first comment whose forge author is exactly driver and whose body
+// parses in the reply grammar. A `residue:` line from any other login is never returned, and
+// an empty driver matches no one: the author check is the one control that turns a reply into
+// applied verdicts.
+func ResidueReply(comments []Comment, driver string) (Reply, bool) {
+	for _, c := range comments {
+		if driver == "" || c.Author != driver {
+			continue
+		}
+		if r, ok := ParseResidue(c.Body); ok {
+			r.Comment = c
+			return r, true
+		}
+	}
+	return Reply{}, false
 }

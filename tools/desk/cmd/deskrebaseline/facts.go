@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
 
@@ -15,20 +16,27 @@ import (
 // missing one, and (only when the pinned path is intact) whether the row's command still
 // runs and returns a different result. Gathering is kept OUT of classify.go so the decision
 // is a pure function of facts; the git and command seams below are package vars so a test
-// can supply a fixture without a checkout.
+// can supply a fixture without a checkout. The safe:count history proof lives in count.go and
+// the safe:idiom list in idiom.go.
 
 // gitOutput runs `git -C dir <args...>` and returns stdout (trimmed) and whether it
 // succeeded. It is a package var so tests can stub git. It never contacts a remote — every
 // call the gatherer makes reads local history only (offline envelope, common clause C3).
 var gitOutput = func(dir string, args ...string) (string, bool) {
-	cmd := exec.Command("git", args...)
+	git, err := deskkit.SystemGit()
+	if err != nil {
+		return "", false
+	}
+	cmd := exec.Command(git, args...)
+	cmd.Env = []string{"PATH=" + deskkit.SystemPath, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_NO_REPLACE_OBJECTS=1"}
 	cmd.Dir = dir
 	out, err := cmd.Output()
-	return strings.TrimSpace(string(out)), err == nil
+	// Preserve whitespace in rename destinations, including the final record.
+	return strings.TrimSuffix(string(out), "\n"), err == nil
 }
 
 // runCommand runs the row's command in dir under `sh -c` and reports whether it EXECUTED at
-// all (ran) plus its exit code. ran is false for the shell's could-not-execute codes (127
+// all (ran), its exit code and its combined output (the Expect judge reads it). ran is false for the shell's could-not-execute codes (127
 // command-not-found, 126 not-executable): those are stale-path signals, not behaviour
 // changes. It is a package var so tests can probe behaviour without executing anything.
 //
@@ -38,23 +46,29 @@ var gitOutput = func(dir string, args ...string) (string, bool) {
 // command"). As defence in depth for the offline envelope (common clause C3) the probe
 // forces KUBECONFIG=/dev/null in the child's environment, so a row command that would reach a
 // cluster cannot, whatever the ambient KUBECONFIG (F-dryrun-executes-command, PR #1511).
-var runCommand = func(dir, command string) (ran bool, rc int) {
+var runCommand = func(dir, command string) (ran bool, rc int, out string) {
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "KUBECONFIG=/dev/null")
-	err := cmd.Run()
+	b, err := cmd.CombinedOutput()
 	if err == nil {
-		return true, 0
+		return true, 0, string(b)
 	}
 	if ee, ok := err.(*exec.ExitError); ok {
 		code := ee.ExitCode()
 		if code == 126 || code == 127 {
-			return false, code
+			return false, code, string(b)
 		}
-		return true, code
+		return true, code, string(b)
 	}
 	// The process could not be started at all — not a behaviour signal.
-	return false, -1
+	return false, -1, string(b)
+}
+
+// probeRow runs command and judges it against the row's raw Expect cell (expect.go).
+func probeRow(dir, command, expectCell string) (ran bool, j judgement) {
+	ran, rc, out := runCommand(dir, command)
+	return ran, parseExpect(expectCell).judge(ran, rc, out)
 }
 
 // pathToken matches a path-like token in a command cell: a run of path characters that
@@ -78,22 +92,46 @@ func gatherRowFacts(repoRoot string, row verifyRow, riskBearing bool, riskReason
 
 	f.PathRef, f.PathExists, f.RenameHop = resolvePinnedPath(repoRoot, row.Command)
 
-	// NOTE: this gatherer populates the rename + behaviour-probe facts only. It does NOT set
-	// CountShaped/OnlyAdditions (safe:count) or RetiredIdiom (safe:idiom): those classes are
-	// classifier-ready scaffolding not yet wired to a real fact source, so the shipped verb
-	// produces only safe:rename among the safe verdicts. Wiring them is a tracked follow-up;
-	// docs/rebaseline.md marks safe:count/safe:idiom not-yet-implemented for that reason.
+	// mayRun is the ONE gate both execution paths below test, the rename-proof re-run
+	// and the behaviour probe: a row whose raw cell statusgen refuses (a shell comment,
+	// a no-op, a prose mention, a blank lift) is never executed, nor is a lifted command
+	// that is itself blank, a comment or a no-op (a row built without a cell). Each exits
+	// 0 having checked nothing, and either probe would read that zero as proof: a rename
+	// proven safe, or a row that still passes (#2684, #3147).
+	mayRun := row.Refused == "" && verifycmd.CommandRefused(row.Command) == ""
+
+	// A rename hop is only proof once the row, rewritten to the hop, passes its own Expect
+	// against the renamed file (#1953). This runs the rewritten command, even in dry-run.
+	if mayRun && f.PathRef != "" && !f.PathExists && f.RenameHop != "" {
+		if rewritten := renamed(row.Command, f); rewritten != row.Command && validRename(f.RenameHop) {
+			_, f.RenameProbe = probeRow(repoRoot, rewritten, renamed(row.ExpectCell, f))
+		}
+	}
+
+	// safe:idiom (#5529). Only an idiom the checked-in, ruling-referenced list retires is a
+	// candidate (idiom.go), and it is proof only once the row, rewritten to the replacement,
+	// passes its own Expect. Like the behaviour probe it runs only on an intact path.
+	if e, ok := retiredIdiomIn(row.Command); ok {
+		f.RetiredIdiom, f.IdiomRuling = e.Idiom, e.Ruling
+		if cmd, ok := rewriteIdiom(row.Command, e); ok && mayRun && (f.PathRef == "" || f.PathExists) {
+			_, f.IdiomProbe = probeRow(repoRoot, cmd, row.ExpectCell)
+		}
+	}
 
 	// Behaviour probe only when there is no stale-path question to answer first.
-	if f.PathRef == "" || f.PathExists {
-		// A command that is only a shell comment runs nothing and exits 0 (#2684): the
-		// probe would read that as "the row still passes", so it is not probed. The
-		// raw cell's verdict is used when the row was parsed from one (review S1).
-		if row.Command != "" && row.CommentLed == "" && !verifycmd.CommentOnly(row.Command) {
-			ran, rc := runCommand(repoRoot, row.Command)
-			f.CommandProbed = true
-			f.CommandRan = ran
-			f.RCDiffers = ran && rc != 0 // a passing row historically exited 0
+	if mayRun && (f.PathRef == "" || f.PathExists) {
+		ran, rc, out := runCommand(repoRoot, row.Command)
+		j := parseExpect(row.ExpectCell).judge(ran, rc, out)
+		f.CommandProbed = true
+		f.CommandRan = ran
+		f.RCDiffers = j == judgeFail // judged against the row's Expect, not rc != 0 (#1953)
+		// safe:count (#5529): a failing run that is only its one pinned count grown is
+		// CountShaped; OnlyAdditions is then proven, or not, from git history (count.go).
+		if f.RCDiffers {
+			if now, ok := countDrift(rc, out, row); ok {
+				f.CountShaped, f.CountNow = true, now
+				f.CountEvidence, f.OnlyAdditions = countAdditionsOnly(repoRoot, row)
+			}
 		}
 	}
 	return f
@@ -133,6 +171,14 @@ func resolvePinnedPath(repoRoot, command string) (pathRef string, exists bool, r
 	return "", false, ""
 }
 
+// Rewriting a whole literal token must preserve one argument in every
+// supported quoting context, including unquoted operands.
+var renamePath = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./-]*$`)
+
+func validRename(path string) bool {
+	return renamePath.MatchString(path) && filepath.IsLocal(path) && filepath.ToSlash(filepath.Clean(path)) == path && path != "."
+}
+
 // singleRenameHop reports whether git records a SINGLE rename hop from a now-missing path to
 // a path that exists today. had is true only when the path has rename history at all (so the
 // caller can tell "gone with a chain / no existing endpoint" — refused:gone — from "never a
@@ -151,7 +197,7 @@ func singleRenameHop(repoRoot, missing string) (hop string, had bool) {
 	}
 	var hops []string
 	for _, line := range strings.Split(out, "\n") {
-		fields := strings.Split(strings.TrimSpace(line), "\t")
+		fields := strings.Split(line, "\t")
 		if len(fields) != 3 || !strings.HasPrefix(fields[0], "R") {
 			continue
 		}
@@ -165,7 +211,7 @@ func singleRenameHop(repoRoot, missing string) (hop string, had bool) {
 	}
 	// Exactly one recorded hop, and its target exists now → a single, verifiable hop.
 	uniq := dedupe(hops)
-	if len(uniq) == 1 && fileExists(repoRoot, uniq[0]) {
+	if len(uniq) == 1 && validRename(uniq[0]) && fileExists(repoRoot, uniq[0]) {
 		return uniq[0], true
 	}
 	// A chain, or an endpoint that no longer exists: history exists but no single safe hop.

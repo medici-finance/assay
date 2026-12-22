@@ -1,0 +1,65 @@
+{
+  "test": "go test ./... -count=1 -timeout=120s",
+  "control": {
+    "name": "CONTROL \u2014 accept a checksums line of any shape (a malformed line is no longer refused)",
+    "file": "github.go",
+    "old": "\t\tif len(f) != 2 {",
+    "new": "\t\tif len(f) == 2 {"
+  },
+  "mutations": [
+    {
+      "name": "read the checksums asset truncated (an over-bound checksums.txt is parsed as its first maxAssetBytes bytes)",
+      "file": "github.go",
+      "old": "\treturn readCapped(resp.Body, \"GET \"+url, maxAssetBytes)",
+      "new": "\treturn io.ReadAll(io.LimitReader(resp.Body, maxAssetBytes))"
+    },
+    {
+      "name": "readCapped reads only up to the bound (an over-bound answer is handed back as its first limit bytes, never refused)",
+      "file": "github.go",
+      "old": "\traw, err := io.ReadAll(io.LimitReader(body, limit+1))",
+      "new": "\traw, err := io.ReadAll(io.LimitReader(body, limit))"
+    },
+    {
+      "name": "read the release answer uncapped (a release past the bound is decoded)",
+      "file": "github.go",
+      "old": "\traw, err := readCapped(resp.Body, \"GET \"+url, maxAPIBodyBytes)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tvar gr ghRelease",
+      "new": "\traw, err := io.ReadAll(resp.Body)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tvar gr ghRelease"
+    },
+    {
+      "name": "read a release-list page uncapped (a page past the bound is decoded)",
+      "file": "github.go",
+      "old": "\traw, err := readCapped(resp.Body, \"GET \"+url, maxAPIBodyBytes)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tvar batch []ghReleaseMeta",
+      "new": "\traw, err := io.ReadAll(resp.Body)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tvar batch []ghReleaseMeta"
+    },
+    {
+      "name": "candidate currency never fails (a pin lagging past the grace window is only a note)",
+      "file": "candidate.go",
+      "old": "\tif l.lag <= currencyGrace {\n\t\tc.notef(\"%s pins %s;",
+      "new": "\tif true {\n\t\tc.notef(\"%s pins %s;"
+    },
+    {
+      "name": "candidate record copy is never compared with the published checksums.txt",
+      "file": "candidate.go",
+      "old": "\t} else if want != recSHA {\n\t\tc.failf(\"%s hashes to %s but release",
+      "new": "\t} else if want != recSHA && false {\n\t\tc.failf(\"%s hashes to %s but release"
+    },
+    {
+      "name": "candidate consumers are never read (workloads may name any image)",
+      "file": "candidate.go",
+      "old": "\tfor _, consumer := range candidateConsumers {\n\t\tc.checkConsumer(root, consumer, refs)\n\t}",
+      "new": "\tfor range candidateConsumers {\n\t}"
+    },
+    {
+      "name": "candidate record_sha256 is not compared with the record copy",
+      "file": "candidate.go",
+      "old": "\tif recSHA != cand.RecordSHA256 {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "stamp accepts a record the checksums do not list",
+      "file": "candidate.go",
+      "old": "\t} else if want != recSHA {\n\t\treturn \"\", fmt.Errorf",
+      "new": "\t} else if want != recSHA && false {\n\t\treturn \"\", fmt.Errorf"
+    }
+  ]
+}

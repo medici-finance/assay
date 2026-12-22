@@ -21,7 +21,7 @@ package deskkit
 //
 // The consequence is worth stating plainly, because it changes the strings: the roles are
 // the ROSTER's role names (`reviewer`, `verifier`, `worker`, `issue-loop`, `intake-loop`,
-// `desk`), not the SKILL file names (`pr-review-desk`, `verify-desk`, `worker-desk`,
+// `desk`), not the SKILL file names (`review-desk`, `verify-desk`, `worker-desk`,
 // `intake-desk`). The skill names are a second naming of the same six things, and they
 // are hand-maintained prose. Deriving from the roster is what makes the vocabulary
 // checkable at all.
@@ -62,6 +62,8 @@ package deskkit
 import (
 	"sort"
 	"strings"
+
+	"github.com/medici-finance/assay/deskcore/issueflow"
 )
 
 // RaisedByPrefix is the label prefix carrying the provenance stamp. It is the ONE spelling
@@ -112,7 +114,15 @@ func (s RaisedByState) Answered() bool { return s == RaisedByStamped }
 // second copy the derive-or-diff rule exists to prevent, and it would let a tool stamp a
 // role the deployment does not have.
 func RaisedByRoles() []string {
-	c := EffectiveConfig()
+	return EffectiveConfig().BoundRoles()
+}
+
+// BoundRoles is RaisedByRoles over an explicit Config rather than the process's effective
+// one: the roles c binds, lowercased and sorted, or nil when c is unconfigured. It is the
+// ONE projection of the role vocabulary — RaisedByRoles is this over EffectiveConfig — so a
+// caller that loads a roster other than its own (cellctl reading a cell's roster) derives
+// exactly the vocabulary `deskfile --raised-by` / `--to` resolve against inside that cell.
+func (c Config) BoundRoles() []string {
 	if !c.Configured() {
 		return nil
 	}
@@ -191,40 +201,12 @@ func RaisedByOf(labels []string) (role string, state RaisedByState) {
 // raised-by metric: a `to:` inbox that collapses "no addressee" and "two conflicting
 // addressees" into one bucket routes on a guess.
 func stampOf(labels []string, prefix string) (role string, state RaisedByState) {
-	found := ""
-	count := 0
-	empty := false
-	for _, l := range labels {
-		name := strings.ToLower(strings.TrimSpace(l))
-		if !strings.HasPrefix(name, prefix) {
-			continue
-		}
-		count++
-		r := strings.TrimSpace(strings.TrimPrefix(name, prefix))
-		if r == "" {
-			empty = true
-			continue
-		}
-		if found != "" && found != r {
-			// Two DIFFERENT roles: conflicting provenance/addressee, adjudicating is not
-			// this package's call.
-			return "", RaisedByIndeterminate
-		}
-		found = r
+	role, unknown := issueflow.Stamp(labels, prefix)
+	if unknown {
+		return "", RaisedByIndeterminate
 	}
-	switch {
-	case count == 0:
+	if role == "" {
 		return "", RaisedByUnknown
-	case empty:
-		// A stamp with no role half is malformed. It is not Unknown — something DID try
-		// to record a role and produced an unreadable answer, and those two need
-		// different remedies.
-		return "", RaisedByIndeterminate
-	case found == "":
-		return "", RaisedByIndeterminate
-	default:
-		// count may exceed 1 here only when every stamp named the SAME role (a
-		// duplicate label is not a conflict).
-		return found, RaisedByStamped
 	}
+	return role, RaisedByStamped
 }

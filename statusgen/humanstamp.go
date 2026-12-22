@@ -20,12 +20,13 @@ type stampKey struct {
 }
 
 // ambiguousStampName is the sentinel name used for a "human:" occurrence that
-// the done-gate's hasHumanReviewer (brieffile.go) accepts but humanStampRe
-// cannot parse into a name — e.g. "human: alice" (a space between the colon and
-// the name splits it into two whitespace fields, so hasHumanReviewer's
-// strings.Fields + HasPrefix(tok, "human:") is satisfied by the bare "human:"
-// token alone). humanStampRe requires a name character immediately after the
-// colon with no separating whitespace, so it does not see this at all — a
+// humanStampRe cannot parse into a name — e.g. "human: alice" (a space between
+// the colon and the name splits it into two whitespace fields). The done-gate's
+// hasHumanReviewer (brieffile.go) once accepted that bare "human:" field alone;
+// since issue #2282 it requires a name in the same field and refuses it, and this
+// gain guard still reports the form on a branch. humanStampRe requires a name
+// character immediately after the colon with no separating whitespace, so it
+// does not see this at all — a
 // one-character edit on a PR branch previously satisfied the done-gate while
 // staying invisible to this control ("the gate
 // can be made to accept a stamp the human did not write"). It cannot collide
@@ -36,10 +37,9 @@ const ambiguousStampName = "\x00ambiguous-human-token"
 // looseHumanTokenRe finds a bare "human:" token — the same left-boundary rule
 // as humanStampRe (a consumed non-identifier character or start-of-string),
 // but requiring the colon to be followed by whitespace or end-of-string
-// rather than a name character. This is exactly the token shape that
-// hasHumanReviewer treats as satisfying "names a human": a whitespace-
-// separated field equal to "human:" is enough for it, independent of whether
-// a name follows in a later field. Mutually exclusive with humanStampRe:
+// rather than a name character. hasHumanReviewer once treated this shape as
+// naming a human; since issue #2282 it refuses it, and this guard still
+// reports it as an ambiguous gain. Mutually exclusive with humanStampRe:
 // wherever humanStampRe matches, the colon is followed by a name character,
 // not whitespace/end, so the two never double-count the same occurrence.
 var looseHumanTokenRe = regexp.MustCompile(`(?:^|[^0-9A-Za-z_-])human:(?:\s|$)`)
@@ -83,7 +83,7 @@ func humanStampProblems(root string, streams []*Stream) (problems, notices []str
 	}
 
 	// Resolve HEAD SHA to compare against the merge-base.
-	headOut, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	headOut, err := gitHeadOutput(root)
 	if err != nil {
 		// Cannot determine HEAD — emit NOTICE, don't silently skip.
 		notices = append(notices, "human-stamp guard: cannot resolve HEAD; running degraded (no gain detection on this run)")
@@ -154,7 +154,7 @@ func humanStampProblems(root string, streams []*Stream) (problems, notices []str
 // undetected the first time). An explicit backslash-to-slash replacement
 // normalizes deterministically regardless of which OS is running the
 // binary, so TestRelPath_HandlesBothSeparatorStyles proves the fix on every
-// CI leg, not only windows-smoke.
+// CI leg; no native-Windows leg runs since #4106, so it is the only proof.
 func relPath(dir string) string {
 	dir = strings.ReplaceAll(dir, `\`, "/")
 	// The dir is typically an absolute path like /repo/docs/streams/name.
@@ -272,9 +272,8 @@ func checkGainedStamps(s *Stream, baseStamps, curStamps map[stampKey]map[string]
 					"%s/brief-%s: %s cell gained an ambiguous human: token "+
 						"(a bare \"human:\" with no name character immediately "+
 						"after the colon, e.g. \"human: name\" with a separating "+
-						"space) — this satisfies brieffile.go's hasHumanReviewer "+
-						"done-gate check (a whitespace-split \"human:\" token) but "+
-						"is not a stamp verify-gate-close.yml writes and cannot be "+
+						"space) — the done-gate does not count it as naming a "+
+						"human, it is not a stamp verify-gate-close.yml writes, and it cannot be "+
 						"parsed to a name. Treated as an unauthorized human-stamp "+
 						"gain: write the canonical form human:<name> with no space.",
 					s.Name, key.brief, key.cell))

@@ -1,5 +1,6 @@
 {
-  "test": "go test ./internal/gitquiet/ ./internal/regression/ ./cmd/deskclaim-ref/ -count=1 -timeout 300s -run '^Test(NewReposForkNoMaintenance|TemplateConfigParses|TemplateDirExplicit|GitPackagesInstallQuiet|GuardControl|ShellFixtureReposQuiet|Reg727WorktreeOrigin|GitDirFixtureIsolation)$'",
+  "build": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null ./internal/gitquiet && GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null ./internal/regression && GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null ./cmd/deskclaim-ref && (cd ../../gitquiet && GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null ./goquiet)",
+  "test": "go test ./internal/gitquiet/ ./internal/regression/ ./cmd/deskclaim-ref/ -count=1 -timeout 300s -run '^Test(NewReposForkNoMaintenance|TemplateConfigParses|TemplateDirExplicit|GitPackagesInstallQuiet|GuardControl|ShellFixtureReposQuiet|Reg727WorktreeOrigin|GitDirFixtureIsolation|GoPackagesQuietHome|GoGuardControl|GoQuietOffPin|GoQuietHostUntouched|AdapterRefusesTempInRepo)$'",
   "control": {
     "name": "CONTROL — the desk adapter never installs the shared template",
     "file": "internal/gitquiet/gitquiet.go",
@@ -28,8 +29,8 @@
     {
       "name": "guard: a package whose only git use is the shared gittest harness is not treated as a git-test package",
       "file": "internal/gitquiet/gitquiet_test.go",
-      "old": "strings.HasSuffix(p, \"/internal/gittest\")",
-      "new": "strings.HasSuffix(p, \"/internal/gittest-never\")"
+      "old": "strings.HasSuffix(p, \"/gitcore/gittest\")",
+      "new": "strings.HasSuffix(p, \"/gitcore/gittest-never\")"
     },
     {
       "name": "guard: the launcher arm is dropped — a package whose tests reach git only through its own non-test launcher (internal/gitexec's shape) is never examined",
@@ -54,6 +55,72 @@
       "file": "cmd/deskclaim-ref/regression_test.go",
       "old": "\t\t\t\"GIT_TEMPLATE_DIR=\"+template)\n",
       "new": "\t\t\t\"GITQUIET_UNUSED=\"+template)\n"
+    },
+    {
+      "name": "go guard: the go-binary matcher stops matching — no package is examined and the scan reports clean",
+      "file": "internal/gitquiet/goquiet_test.go",
+      "old": "namesGo = namesGo || s == \"go\"",
+      "new": "namesGo = namesGo || s == \"go-never\""
+    },
+    {
+      "name": "go guard: a \"HOME=\" env entry no longer counts as moving HOME",
+      "file": "internal/gitquiet/goquiet_test.go",
+      "old": "moves = moves || eq && homeKey(k)",
+      "new": "moves = moves || eq && homeKey(k) && false"
+    },
+    {
+      "name": "go guard: t.Setenv/os.Setenv of HOME no longer counts as moving HOME",
+      "file": "internal/gitquiet/goquiet_test.go",
+      "old": "if s, ok := str(n.Args[0]); ok && homeKey(s) {",
+      "new": "if s, ok := str(n.Args[0]); ok && homeKey(s) && false {"
+    },
+    {
+      "name": "go guard: XDG_CONFIG_HOME is not treated as moving the config directory",
+      "file": "internal/gitquiet/goquiet_test.go",
+      "old": "return s == \"HOME\" || s == \"XDG_CONFIG_HOME\"",
+      "new": "return s == \"HOME\""
+    },
+    {
+      "name": "go guard: a non-test harness file importing testing is skipped",
+      "file": "internal/gitquiet/goquiet_test.go",
+      "old": "\t\tif p, _ := strconv.Unquote(imp.Path.Value); p == \"testing\" {",
+      "new": "\t\tif p, _ := strconv.Unquote(imp.Path.Value); p == \"testing-never\" {"
+    },
+    {
+      "name": "go guard: any call at all counts as quieting telemetry",
+      "file": "internal/gitquiet/goquiet_test.go",
+      "old": "quiet = quiet || a == \"telemetry\" && b == \"off\"",
+      "new": "quiet = true || a == b"
+    },
+    {
+      "name": "goquiet: Off never runs `go telemetry off`",
+      "file": "../../gitquiet/goquiet/goquiet.go",
+      "old": "\tgobin, err := exec.LookPath(\"go\")\n\tif err != nil {",
+      "new": "\tgobin, err := exec.LookPath(\"go\")\n\tif err == nil {"
+    },
+    {
+      "name": "goquiet: the host config directory is treated as scratch (Off would flip the developer's own telemetry)",
+      "file": "../../gitquiet/goquiet/goquiet.go",
+      "old": "if dir == \"\" || !filepath.IsAbs(dir) || dir == host {",
+      "new": "if dir == \"\" || !filepath.IsAbs(dir) {"
+    },
+    {
+      "name": "goquiet: Wrote never reports a counter file",
+      "file": "../../gitquiet/goquiet/goquiet.go",
+      "old": "rel != \"mode\" {",
+      "new": "rel == \"never\" {"
+    },
+    {
+      "name": "temp-root refusal: the shared Run never checks the temporary roots — the adapter's binary runs with TMPDIR inside a repository",
+      "file": "../../gitquiet/gitquiet.go",
+      "old": "\tif err := checkTempRoots(); err != nil {",
+      "new": "\tif err := error(nil); err != nil {"
+    },
+    {
+      "name": "temp-root refusal: the adapter installs the template but skips the shared Run's check — the planted set-url rewrites the enclosing repository's origin",
+      "file": "internal/gitquiet/gitquiet.go",
+      "old": "return shared.Run(m)",
+      "new": "return func() int { restore, err := shared.Install(); if err != nil { return 1 }; defer restore(); return m.Run() }()"
     }
   ]
 }

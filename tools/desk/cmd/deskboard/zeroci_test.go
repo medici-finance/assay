@@ -576,8 +576,8 @@ func TestZeroCI_Unverified_AllSkipped(t *testing.T) {
 	}
 }
 
-// TestZeroCI_Unverified_CheckRunsReadError pins funnel K of R3 (PR #428 review
-// @ d79aafd1): a transient failure reading check-runs at head must NEVER fall
+// TestZeroCI_Unverified_CheckRunsReadError pins funnel K of R3 (the funnel review
+// of R3): a transient failure reading check-runs at head must NEVER fall
 // through to no-checks. Before this test the funnel was asserted in prose
 // ("the fail-closed contract is asserted at 11 call sites") but never
 // exercised end-to-end — a K-shaped mutant (treat the read error as
@@ -721,6 +721,29 @@ func assertFailedClosed(t *testing.T, row actionRow, shape string) {
 	}
 	if row.Action != actCheck {
 		t.Errorf("Action = %s, want %s — could-not-check is never a flip signal", row.Action, actCheck)
+	}
+}
+
+// regression: #8734
+func TestZeroCI_Unverified_FlowEventMap(t *testing.T) {
+	for _, tc := range []struct{ name, workflow string }{
+		{"inline", "on: {pull_request: {}}\n"},
+		{"mixed", "'on': {push: {}, pull_request_target: {branches: [main]}} # events\n"},
+		{"continued", "on: # events\n  {push: {}, pull_request: {}}\n"},
+		{"flow list", "on: [push, {pull_request: {}}]\n"},
+		{"block list", "on:\n  - push\n  - {pull_request: {}}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const reason = "flow mapping"
+			if _, err := parseWorkflowPRTrigger("ci.yml", tc.workflow); err == nil || !strings.Contains(err.Error(), reason) {
+				t.Errorf("want unsupported flow mapping, got %v", err)
+			}
+			row := zeroCIWorkflowRow(t, 507, tc.workflow)
+			assertFailedClosed(t, row, tc.name)
+			if !strings.Contains(row.CIZeroDetail, reason) {
+				t.Errorf("missing reason in board detail %q", row.CIZeroDetail)
+			}
+		})
 	}
 }
 

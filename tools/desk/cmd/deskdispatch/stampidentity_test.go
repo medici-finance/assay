@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -40,6 +41,8 @@ import (
 // reads the re-stamp needs — the change (with its CURRENT labels) and its label timeline —
 // and accepts the ensure/apply/remove writes, recording each request.
 type ghStampServer struct {
+	number int // zero retains the existing subject 77 fixture
+
 	srv      *httptest.Server
 	mu       sync.Mutex // guards fields a fixture handler shares with the test goroutine
 	requests []ghStampReq
@@ -108,8 +111,13 @@ func (s *ghStampServer) handle(w http.ResponseWriter, r *http.Request) {
 		Auth: r.Header.Get("Authorization")})
 	enc := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	path := r.URL.Path
+	number := s.number
+	if number == 0 {
+		number = 77
+	}
+	subject := strconv.Itoa(number)
 	switch {
-	case r.Method == http.MethodGet && strings.HasSuffix(path, "/pulls/77"):
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/pulls/"+subject):
 		if s.failPR || (s.failAfter && s.writes > 0) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -119,7 +127,7 @@ func (s *ghStampServer) handle(w http.ResponseWriter, r *http.Request) {
 			labels = append(labels, map[string]any{"name": l})
 		}
 		enc(map[string]any{
-			"number": 77, "state": func() string {
+			"number": number, "state": func() string {
 				if s.state != "" {
 					return s.state
 				}
@@ -133,7 +141,7 @@ func (s *ghStampServer) handle(w http.ResponseWriter, r *http.Request) {
 			}()},
 			"base": map[string]any{"ref": "main"}, "user": map[string]any{"login": "example-bot[bot]", "id": 1},
 		})
-	case r.Method == http.MethodGet && strings.HasSuffix(path, "/issues/77/timeline"):
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/issues/"+subject+"/timeline"):
 		if s.failTL {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -152,7 +160,7 @@ func (s *ghStampServer) handle(w http.ResponseWriter, r *http.Request) {
 		enc(evs)
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/labels"):
 		// Model the standing set and append-only history for readback.
-		if strings.HasSuffix(path, "/issues/77/labels") {
+		if strings.HasSuffix(path, "/issues/"+subject+"/labels") {
 			s.writes++
 			if s.failWrite {
 				w.WriteHeader(500)
@@ -181,14 +189,14 @@ func (s *ghStampServer) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusCreated)
 		enc([]map[string]any{})
-	case r.Method == http.MethodDelete && strings.Contains(path, "/issues/77/labels/"):
+	case r.Method == http.MethodDelete && strings.Contains(path, "/issues/"+subject+"/labels/"):
 		s.writes++
 		if s.failWrite {
 			w.WriteHeader(500)
 			return
 		}
 		if !s.dropWrites {
-			_, l, _ := strings.Cut(path, "/issues/77/labels/")
+			_, l, _ := strings.Cut(path, "/issues/"+subject+"/labels/")
 			var keep []string
 			for _, v := range s.labels {
 				if v != l {
@@ -247,9 +255,10 @@ func stampArgs(t *testing.T, root string, extra ...string) []string {
 // session here presents the review loop while dispatching the WORKER kit, which is precisely
 // the case that produced the field failure: the ambient identity is not the dispatcher of the
 // lane being launched, and a stamp under it is a stamp the floor cannot trust.
+// regression: #9174
 func TestStampAppliedAsDispatcherApp(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/worker-home")
 	t.Setenv("DESK_LOOP", "pr-review-desk")
@@ -296,9 +305,10 @@ func TestStampAppliedAsDispatcherApp(t *testing.T) {
 // all or carried one whose applier was not the identity that launched the session, and either
 // way a correctly-run review could never present a floor-trusted attestation. Dispatcher and
 // applier are the same identity again exactly when this resolution asks for the lane's own role.
+// regression: #9174
 func TestReviewKitStampsAsTheReviewerApp(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/worker-home")
 	t.Setenv("DESK_LOOP", "pr-review-desk")
@@ -373,9 +383,10 @@ func TestStampNeverUsesAmbientIdentity(t *testing.T) {
 // Every forge read and write now goes through the resolved backend, and this pins that no
 // forge CLI is launched on a stamped dispatch — the argv recorder that used to be the
 // harness is now the guard.
+// regression: #9174
 func TestStampLaunchesNoForgeCLI(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/worker-home")
 	installGHStamp(t)
@@ -414,9 +425,10 @@ func unlabeled(label, actor string) ghStampEvt {
 // stayed stamped by that login no matter how often the dispatcher re-ran, and every
 // authority-bearing write on it kept refusing. A forge's label history is append-only, so the
 // only repair it offers is to REMOVE the label and re-apply it as the dispatcher.
+// regression: #9174
 func TestStampReplacesAForeignAppliedStamp(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/worker-home")
 	model := deskkit.AuthoredModelPrefix + "example-model-1"
@@ -459,9 +471,10 @@ func TestStampReplacesAForeignAppliedStamp(t *testing.T) {
 // under the dispatcher, so clearing only FOREIGN labels removes nothing and the conflict
 // survives: re-dispatch reports OK while the authored stamp remains unreadable. The re-stamp
 // must therefore drop the stale slug the dispatcher itself left, not just foreign labels.
+// regression: #9174
 func TestStampClearsADispatcherAppliedConflictingStamp(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/worker-home")
 	d := dispatcherAppLogin(t)
@@ -492,9 +505,10 @@ func TestStampClearsADispatcherAppliedConflictingStamp(t *testing.T) {
 // no label churn on every re-dispatch. Without this the step would remove and re-apply the
 // labels on every run, filling the history with noise and briefly leaving the PR unstamped.
 // An identical existing stamp is a NO-OP, and the step says so.
+// regression: #9174
 func TestStampLeavesItsOwnStampAlone(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/worker-home")
 	d := dispatcherAppLogin(t)
@@ -516,9 +530,10 @@ func TestStampLeavesItsOwnStampAlone(t *testing.T) {
 // repaired this PR, and removing the label again would undo its own repair. The forge's
 // label-event read serves applications only, in order, so the LAST application of each label
 // is the standing one — here the dispatcher's.
+// regression: #9174
 func TestStampDoesNotRemoveAnAlreadyRepairedStamp(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies("/private/tmp/worker-home")
 	d := dispatcherAppLogin(t)

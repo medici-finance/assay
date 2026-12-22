@@ -1,0 +1,70 @@
+{{define "item.html"}}<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Row.Reference}} · {{.Row.Title}} · Assay Inbox</title>
+<link rel="stylesheet" href="/static/inbox.css">
+</head>
+<body data-human-login="{{humanLogin}}" class="item">
+{{template "mast" .Viewer}}
+<main class="detail bound" data-id="{{.Row.ID}}" data-gold="{{.Row.Gold}}" data-answered="{{or .Row.Answered .Row.Closed}}" data-options-rev="{{.Row.OptionsRev}}" data-platform-url="{{.Row.PlatformURL}}" data-updated="{{.Row.Updated}}" data-acked="{{.Row.Acked}}">
+<nav class="back"><a id="back" href="/inbox?state=open">← Inbox</a>
+<a href="{{.Row.PlatformURL}}" target="_blank" rel="noopener noreferrer">{{.Row.Reference}} ↗</a></nav>
+{{if and .Viewer.CanAnswer (not .Row.Unparsed) (not .Row.Answered) (not .Row.Closed)}}<a class="jump" href="#answer-block">Jump to your answer ↓</a>{{end}}
+<div class="spread">
+<article>
+<div class="eyebrow">{{kindName .Row.Kind}} · {{humanAge .Row.AgeSeconds}} ago · {{.Row.Urgency}}</div>
+<h1>{{.Row.Title}}</h1>
+<p class="byline">{{if or .Row.Closed .Row.Answered}}Closed{{else if .Row.Word}}{{.Row.Glyph}} {{.Row.Word}}{{else}}Open{{end}} · {{.Row.Provenance}} <a href="#discussion" id="jump-discussion">Discussion ↓</a></p>
+{{if .Row.Unparsed}}<pre>{{.Row.RawBody}}</pre>{{else}}
+<div class="situation">{{.Row.Situation}}</div>
+{{range .Row.Blocks}}<p>Blocks {{.Kind}} {{.Ident}}</p>{{end}}{{end}}
+<section id="discussion" aria-labelledby="discussion-title" tabindex="-1">
+<div class="thread-heading"><h2 id="discussion-title">Discussion <span id="discussion-total"></span></h2>
+<button type="button" id="reload-thread">Refresh</button></div>
+<p id="discussion-status" role="status">Loading comments from GitHub…</p>
+<button type="button" id="earlier" hidden>Load earlier comments</button>
+<ol id="comments" aria-label="GitHub comments"></ol>
+<div class="thread-end"><a href="{{.Row.PlatformURL}}" target="_blank" rel="noopener noreferrer">View discussion on GitHub ↗</a>
+{{if and .Viewer.CanAnswer (not .Row.Unparsed) (not .Row.Answered) (not .Row.Closed)}}<a href="#answer-block">Go to your answer →</a>{{end}}</div>
+</section>
+</article>
+<aside>
+{{if or .Row.Answered .Row.Closed}}<h2>Issue closed</h2><p>Review the discussion for the outcome.</p>
+{{else if .Row.Unparsed}}<h2>Review on GitHub</h2><p>Assay couldn’t read the answer choices. Use the original issue to respond.</p>
+{{else if .Viewer.CanAnswer}}
+<section id="answer-block">
+<h2>Your answer</h2>
+<p class="hint">You’ll answer as {{.Viewer.Login}} on <b>{{.Row.Reference}}</b>.</p>
+{{template "session"}}
+{{template "feedback"}}
+{{if .Row.Gold}}<p class="warning">This decision is irreversible. Review the full issue before sending.</p>{{end}}
+{{if .Row.Options}}<div id="options"><h3>Choose an option</h3>{{template "options" .Row.Options}}</div>{{end}}
+{{if .Adviser}}
+<section id="advice" aria-label="Advice from {{.Adviser}}">
+<button type="button" id="ask-advice" data-provider="{{.Adviser}}" aria-describedby="advice-help" disabled>Ask for advice</button>
+<button type="button" id="cancel-advice" hidden>Cancel request</button>
+<p id="advice-help" class="hint">Send this issue and up to 25 recent comments to {{.Adviser}} for suggested replies. Your draft stays on this computer.</p>
+<p id="advice-status" role="status"></p>
+<div id="suggestions"></div>
+</section>
+{{end}}
+<label for="answer-text">{{if .Row.Options}}Add context (optional){{else}}Write your answer{{end}}</label>
+<textarea id="answer-text" rows="6" placeholder="What should happen next?" aria-describedby="draft-status"></textarea>
+<p id="draft-status" role="status"></p>
+<p id="confirm-chip" hidden></p>
+<button id="commit" disabled>Answer &amp; close</button>
+<p class="hint">Posts your answer as a GitHub comment and closes this issue.</p>
+<div class="ack-block">
+<button id="ack" disabled>{{if .Row.Acked}}Acknowledged{{else}}Acknowledge{{end}}</button>
+<p class="hint">Adds an 👀 reaction and leaves the issue open.</p></div>
+</section>
+{{else if not .Viewer.Authenticated}}<h2>Sign in to respond</h2>
+<a href="/auth/login?return_to=/item/{{.Row.ID}}">Sign in with GitHub</a>
+{{else}}<h2>Read only</h2><p>This account can’t close decisions in this repository.</p>{{end}}
+{{if .Viewer.CanComment}}<section id="comment-block">
+<a href="{{.Row.PlatformURL}}" target="_blank" rel="noopener noreferrer">Discuss on GitHub ↗</a>
+<p class="hint">You can comment as {{.Viewer.Login}} without closing the issue.</p></section>{{end}}
+</aside></div>
+</main>
+<script src="/static/app.js"></script>
+</body></html>{{end}}

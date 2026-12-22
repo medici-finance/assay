@@ -20,6 +20,7 @@
     "StatusTotalCount": 1,
     "Statuses": [
       {
+        "RunID": "78",
         "State": "success",
         "Context": "pipeline",
         "CreatedAt": "2026-09-15T10:00:00Z"
@@ -28,20 +29,26 @@
     "CheckRunsTotalCount": 2,
     "CheckRuns": [
       {
+        "JobID": "9201",
+        "RunID": "78",
         "ID": "9201",
         "Name": "statusgen-lint",
         "Status": "completed",
         "Conclusion": "success",
         "StartedAt": "",
-        "CompletedAt": ""
+        "CompletedAt": "",
+        "AppSlug": ""
       },
       {
+        "JobID": "9202",
+        "RunID": "78",
         "ID": "9202",
         "Name": "flaky-probe",
         "Status": "completed",
         "Conclusion": "neutral",
         "StartedAt": "",
-        "CompletedAt": ""
+        "CompletedAt": "",
+        "AppSlug": ""
       }
     ]
   }

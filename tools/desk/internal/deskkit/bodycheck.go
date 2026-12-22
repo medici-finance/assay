@@ -3,6 +3,7 @@ package deskkit
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -11,7 +12,6 @@ import (
 // GitHub. It is a seatbelt plus friction against ACCIDENTAL credential paste,
 // not a complete exfiltration defence — a deliberately encoding adversary can evade
 // pattern filters. There is NO override flag anywhere.
-
 var (
 	reGitHubToken = regexp.MustCompile(`(ghp_|github_pat_|ghs_|gho_|ghu_|ghr_)[A-Za-z0-9_]+`)
 	reAWSKeyID    = regexp.MustCompile(`AKIA[0-9A-Z]{16}`)
@@ -194,6 +194,24 @@ const (
 	// key this short can contribute at most two characters of opaque material, far under
 	// runThreshold. A longer key must earn its exemption by being word-shaped.
 	maxBareAssignKey = 2
+	// maxCapsAssignKey bounds the ALL-CAPS key isCapsKeyAssign accepts in front of an
+	// already-exempt value (`TEST=`, `PGDATA=`, `HEAD=`). Env-var name parts are short
+	// words; a longer ALL-CAPS stretch is opaque material in its own right.
+	maxCapsAssignKey = 16
+	// maxLowerIdentValue bounds the all-lowercase value isLowerIdentAssign admits behind a
+	// word-shaped key (#9406). Recorded field values are one or two short words; a longer
+	// letters-only stretch is opaque material in its own right.
+	maxLowerIdentValue = 24
+	// maxLowerIdentReadBack bounds how far isLowerIdentAssign reads back through the token
+	// in front of a run to check the whole key for a credential stem (#9406). A recorded
+	// field's prefix is a flag dash, a quote or a short glued list; 256 bytes is room for
+	// five maxWordSegment words with their joiners. Past it the run refuses (fail closed),
+	// and the bound keeps each run's read-back, and so the scan, linear in the input.
+	maxLowerIdentReadBack = 256
+	// lowerIdentLead is the closed set of bytes that may stand before a run
+	// isLowerIdentAssign admits; lowerIdentEnd the closed set that may end its value.
+	lowerIdentLead = " \t\n\r`'\"([{,;-"
+	lowerIdentEnd  = " \t\n\r`'\")]},;:"
 	// minAcronym / maxAcronym bound the ALL-CAPS run that wordDecomposition will accept as
 	// ONE word unit (see shortAcronymUnit). A 1-letter "acronym" is a lone capital — the
 	// shape a truncated token ends on — and carries no acronym meaning; a 5+ letter ALL-CAPS
@@ -215,66 +233,6 @@ const (
 	// group behind a capital is token material.
 	maxVersionDigits = 2
 )
-
-// numeronyms are the closed list of letter-digit-letter abbreviations an identifier may
-// carry as ONE CamelCase word unit (#1642): `…Under|K8s|Is…`. The lone capital and the
-// short lowercase tail would otherwise each sink the run. A closed list, like
-// twoLetterWords, rather than a shape rule: a general "capital, digits, letter" unit is
-// common in random base62, an exact four-entry list is not.
-var numeronyms = []string{"K8s", "I18n", "L10n", "A11y"}
-
-// digestKeys are the closed list of env-var name TAILS isDigestKeyAssign will strip in
-// front of a git-SHA-shaped value (#1642). A closed list, not an ALL-CAPS shape rule: a
-// shape rule admits `TOKEN=<64 hex>`, and a 64-hex value is exactly what `openssl rand -hex
-// 32` prints, so the key is the only thing telling a digest from a credential (#1643 review).
-// `HEX` is not on the list: it names an encoding, not a digest, so it is admitted only
-// directly behind one of these (`…_DIGEST_HEX`, `…_SHA256_HEX`).
-var digestKeys = []string{"SHA", "SHA1", "SHA256", "DIGEST", "CHECKSUM", "COMMIT"}
-
-// credentialStems refuse the digest-key strip when any of them appears ANYWHERE in the
-// full env-var name, so `SIGNING_SECRET_SHA=` or `ENCRYPTION_KEY_DIGEST_HEX=` never pass on
-// their digest-looking tail. This is a second fence behind digestKeys, not a substitute:
-// a stem nobody listed still has to get past the closed tail list and the SHA-only value.
-var credentialStems = []string{
-	"SECRET", "TOKEN", "PASS", "PWD", "KEY", "AUTH", "CRED", "PRIV", "SESSION",
-	"COOKIE", "SIGN", "HMAC", "SALT", "API", "CERT", "BEARER", "JWT", "SEED",
-}
-
-// twoLetterWords are the two-letter units that count as WORDS in a CamelCase
-// decomposition even though they carry only one lowercase letter after the capital
-// (see wordDecomposition's capital branch, which otherwise requires two).
-//
-// The membership rule is deliberately a CLOSED LIST OF ENGLISH WORDS rather than the
-// broader "a capital followed by any single lowercase letter", and the difference is
-// measurable rather than stylistic. Both spellings clear the reported false positives
-// equally well, so the only thing that can choose between them is what each costs on real
-// token material: against 2,000,000 uniformly random 32-char base64 runs the blanket
-// relaxation exempts 35, while this list exempts 0 — the same as the stricter rule it
-// replaces. The list buys back the whole false-positive class without measurably loosening
-// the scanner's grip. TestTwoLetterWordsCostAlmostNothing pins that comparison against a
-// fixed seed, so a future widening to "any capital plus one lowercase" — or a list grown
-// long enough to amount to the same thing — cannot be waved through on intuition.
-//
-// The list is grounded in this repo's own identifiers, not guessed: the units that
-// actually block real long CamelCase names here are, in frequency order, Is (124),
-// No (48), On (41), At, By, In, To, As, An, Of, Up, Do, Or, It, So, Me, Be — every one an
-// English function word. The debris further down that same frequency table (Ym, Jl, Vh,
-// Zm, Qx, Px, Xo) comes from base64 test fixtures, and an English-word list leaves all of
-// it on the opaque budget where it belongs.
-//
-// `Id` and `Ok` are the only two non-words admitted: both are universal Go identifier
-// idioms (`UserIdIsStable`, `ReportsOkOnEmptyInput`) and both are English-lexicon enough
-// to be indistinguishable in cost from the rest of the list. Do NOT extend this to
-// general abbreviations (`Db`, `Ui`, `Io`, `Pr`, `Cd`, `Tx`) — each addition is another
-// face on the die that random base64 gets to roll, and the frequency table above shows
-// they buy back almost nothing: one or two identifiers each.
-var twoLetterWords = map[string]bool{
-	"Am": true, "An": true, "As": true, "At": true, "Be": true, "By": true,
-	"Do": true, "Go": true, "He": true, "If": true, "In": true, "Is": true,
-	"It": true, "Me": true, "My": true, "No": true, "Of": true, "On": true,
-	"Or": true, "So": true, "To": true, "Up": true, "Us": true, "Vs": true,
-	"We": true, "Id": true, "Ok": true,
-}
 
 // sopsCiteRemedy is appended to every sops-block refusal, on every surface (#2060). It is
 // the one sanctioned way to refer to sops material in prose: cite where it is and say what
@@ -305,50 +263,18 @@ const SurfaceBody = "body"
 //     PER-VALUE: one encrypted field elsewhere in the document does not license a
 //     plaintext field beside it. A bare `sops:` metadata mapping is not itself a
 //     secret and is no longer refused (#585).
-//   - any run of ≥32 base64ish chars, EXCEPT:
-//   - an exactly-40- or exactly-64-char lowercase-hex run (git SHAs — the
-//     methodology quotes them constantly; refusing them would brick every verdict).
-//   - a run shaped like a filesystem or module path, absolute OR repo-relative,
-//     built out of word-shaped segments (see isPathLike). This exempts
-//     `/Users/operator/work/example/slides` (#1052), the mandated `file:line`
-//     finding format `tools/desk/internal/deskkit/bodycheck.go:45`, and Go module
-//     paths (#209) while still refusing opaque token material carried
-//     between slashes — including an AWS secret access key, whose `/` characters
-//     defeat a purely length-based segment gate.
-//   - that same path-shaped run behind ONE leading `+` (see isQuantifierGluedPath). `+`
-//     is in the base64 alphabet and so in the run's character class, which means a regex
-//     quantifier (`grep -E '^FRESH +plugins/…'`, the Verify-row idiom) or a unified-diff
-//     add marker is read as the path's first character — and isPathLike refuses any run
-//     containing `+` outright. The exemption is earned by the REMAINDER being path-like,
-//     never by the `+`, which carries no payload (#879).
-//   - a run that is itself a single bare identifier built entirely out of words (see
-//     isIdentifierLike). This exempts long CamelCase Go identifiers — test names like
-//     `HonoredFilterLeavesTripwireSilent` routinely clear the 32-char run threshold
-//     with no `/` to trigger the path exemption above (#253) — while
-//     still refusing a bare random token. MIXED-case token material fails the
-//     word-decomposition almost immediately (a lone capital, an ALL-CAPS stretch, or
-//     1-2 char lowercase debris); LOWERCASE token material — hex or base36, whose
-//     digit groups split it into several letter-word units — is kept out by the
-//     requirement that at least one word unit be capital-led (#582
-//     review; see isIdentifierLike). A two-letter English word inside such an
-//     identifier (`…IsOn…`, `…VsScheduled…`) counts as a word rather than as debris —
-//     see twoLetterWords, which is what unblocked the #781 class.
-//   - a `key=<path>` shell assignment whose VALUE is itself exempt by one of the two
-//     rules above (see isAssignmentLike). This is the Verify/Evidence command idiom
-//     `f=docs/streams/…; test -f "$f" && …` (#775), which could not be
-//     reworded without desyncing a recorded audit trail from what was actually run.
-//   - a run composed ENTIRELY of `=` (see isAllEquals): a console-banner separator
-//     line (`echo "===================="`, #781) is base64 padding with no
-//     payload, so it cannot carry a credential. This does NOT exempt a `VAR=secret`
-//     shell assignment, whose run carries the secret's own base64 after the `=`.
-//   - the marker-anchored digest fields of a RECOGNISED structured format (see
-//     structuredExemptSpans in structured.go, #778): go.sum `h1:` checksums, SRI
-//     integrity digests, and — inside a SANCTIONED sops document only — the ciphertext
-//     payloads of complete envelopes, the generated `sops:` metadata block, and armored
-//     ciphertext bodies. The sops pass is earned by the FULL envelope grammar PLUS the
-//     document signature, never by a bracket or a BEGIN line in isolation: a lone
-//     envelope pasted into prose, a bare `sops:` footer, and an armored blob outside any
-//     sops document all still refuse.
+//   - a URL whose userinfo carries a password (scheme://user:<password>@host, or
+//     scheme://:<password>@host with no username) that is not a placeholder (see
+//     urlUserinfoAt). It runs after every other arm, so a surface that
+//     trips another arm too keeps that arm's rule id.
+//   - any run of ≥32 base64ish chars, EXCEPT a run an entry of the benign-shape
+//     registry admits (benignShapes in benignshapes.go). Each entry declares its context
+//     (the run alone, its line, or a recognised artifact such as go.sum, an SRI integrity
+//     field or a sanctioned sops document), the issue that admitted it, the corpus or
+//     in-test examples it admits, and the refusals that bound it; the registry's tests
+//     prove every entry is bounded and that no entry reaches a literal arm. The refusal
+//     message and the tools README render their list of exempt shapes from the same
+//     entries.
 //
 // Test vectors for BOTH directions (SHAs and paths pass, every credential pattern —
 // including one wearing a path disguise — refuses) are exercised by this package's tests.
@@ -369,7 +295,7 @@ func BodyCheck(body []byte) error { return ScanSurface(SurfaceBody, body) }
 // "branch diff vs origin/main"). The DETECTION is identical on every surface; only the
 // message differs.
 func ScanSurface(surface string, content []byte) error {
-	return scanSurface(surface, content, true)
+	return scanSurface(surface, content, true, benignShapes)
 }
 
 // ScanSurfaceSecrets is ScanSurface WITHOUT the impersonated-human-ruling guard: every
@@ -393,7 +319,7 @@ func ScanSurface(surface string, content []byte) error {
 // removal direction, and ScanSurface (which includes the ruling-claim guard) is the
 // correct scan there.
 func ScanSurfaceSecrets(surface string, content []byte) error {
-	return scanSurface(surface, content, false)
+	return scanSurface(surface, content, false, benignShapes)
 }
 
 // ScanSurfaceRulingClaim runs ONLY the impersonated-human-ruling guard
@@ -420,15 +346,23 @@ func ScanSurfaceRulingClaim(surface string, content []byte) error {
 // in the arm order — after the literal-marker arms, before the high-entropy loop — is
 // unchanged from when it was inlined, so refusal precedence on a surface tripping more
 // than one arm is exactly what it was.
+//
+// reg is the benign-shape registry the high-entropy loop walks. Production passes the one
+// registry value, benignShapes; a test passes a modified copy to prove each entry is
+// bounded (benignshapes_test.go).
 // semantic: S-publication-scan
-func scanSurface(surface string, content []byte, rulingClaim bool) error {
+func scanSurface(surface string, content []byte, rulingClaim bool, reg []benignShape) error {
+	return scanSourceSurface(surface, content, rulingClaim, reg, nil, nil)
+}
+
+func scanSourceSurface(surface string, content []byte, rulingClaim bool, reg []benignShape, pair sourcePair, refs []DiffLineRef) error {
 	if surface == "" {
 		surface = SurfaceBody
 	}
 	// TWO VIEWS OF THE SAME SURFACE.
 	//
 	//   raw  every byte, exactly as the caller handed it over. The high-entropy-run loop at
-	//        the bottom reads this, minus whatever structuredExemptSpans accounts for.
+	//        the bottom reads this, minus whatever the registry's artifact entries account for.
 	//   s    the MARKER SURFACE: raw with every marker that structured recognition has
 	//        already accounted for neutralised. The literal-marker arms below read this.
 	//
@@ -450,6 +384,9 @@ func scanSurface(surface string, content []byte, rulingClaim bool) error {
 	// self-reference problem the two neutralisations below exist for, applied to a marker
 	// this file did not carry when #380 was written.
 	raw := StripWorkpadMarkerLine(string(content))
+	if len(raw) != len(content) {
+		refs = nil // A normalized surface cannot prove a complete file.
+	}
 	s := markerSurface(raw)
 	switch {
 	case reGitHubToken.MatchString(s):
@@ -475,11 +412,11 @@ func scanSurface(surface string, content []byte, rulingClaim bool) error {
 	// sanctioned document. Reading `s` therefore made a CORRECTLY sops-encrypted Secret
 	// look decrypted and refused it: a false positive on the exact artifact #778 exists to
 	// let through, caught by the corpus fixture neg-sops-encrypted-manifest.
-	case k8sLine(raw) > 0:
+	case k8sDiffLine(raw, refs) > 0:
 		return RefusedFinding("refused: "+surface+" contains a DECRYPTED Kubernetes Secret "+
 			"(kind: Secret with a data/stringData value that is not ENC[AES256_GCM…]) — "+
 			"sops-encrypt every value before committing",
-			&ScanFinding{Rule: "decrypted-k8s-secret", Line: k8sLine(raw), Shape: "k8s-plaintext-value"})
+			&ScanFinding{Rule: "decrypted-k8s-secret", Line: k8sDiffLine(raw, refs), Shape: "k8s-plaintext-value"})
 	// The sops arm STAYS, and #778 is still satisfied. An earlier draft of this branch
 	// deleted it outright on the reasoning that ciphertext at rest is sanctioned. Deleting
 	// it opens false negatives the entropy loop structurally cannot cover: a sops IMITATION
@@ -532,6 +469,16 @@ func scanSurface(surface string, content []byte, rulingClaim bool) error {
 	//     parse rather than a wider regex, which is its own change. A LONG value in
 	//     either shape still refuses on entropy; a SHORT one is admitted, which is the
 	//     same blind spot recorded above for short plaintext generally.
+	//   - A data/stringData mapping is judged against the kind of the DOCUMENT it sits in
+	//     (k8sOwnerIndex, #7893): a mapping nested under a non-Secret object, such as a
+	//     custom resource's `spec.configuration.data`, is that object's setting, not Secret
+	//     data, and a Secret elsewhere in the same text no longer arms the rule for it. A
+	//     plaintext credential placed in such a nested mapping therefore has exactly the
+	//     coverage plaintext in any non-Secret document has (the prefix, AWS key ID, JWT,
+	//     PEM and high-entropy arms) and no more: a SHORT one is admitted, the same blind
+	//     spot recorded above. A document with no kind, an item of a bare List without its
+	//     own kind, and anything under a Secret, a typed list or an unreadable kind are
+	//     never narrowed.
 	//   - The `kind:`/`data:` match is CASE-SENSITIVE, matching Kubernetes' own
 	//     case-sensitivity. `kind: secret` or `Data:` is therefore admitted by this rule —
 	//     measured — but such a manifest is not a Secret Kubernetes would accept either,
@@ -550,91 +497,130 @@ func scanSurface(surface string, content []byte, rulingClaim bool) error {
 			return impersonationRefusal(surface, name)
 		}
 	}
-	// Structured-format spans are computed ONCE over the whole surface, before the loop, so
-	// a recognised field is judged by its FORMAT rather than by the run's own shape. See
-	// structured.go for why every span is anchored on a field marker and length-exact.
+	// The high-entropy loop. A run is admitted only when an entry of the benign-shape
+	// registry admits it (benignshapes.go); every other run of the class refuses. The
+	// registry's artifact entries find their spans ONCE over the whole surface, before the
+	// loop, so a recognised field is judged by its FORMAT rather than by the run's own shape.
 	//
-	// The ciphertext exemption is structuredExemptSpans' ALONE. An earlier draft of #778
+	// The ciphertext exemption is the sops-document entry's ALONE. An earlier draft of #778
 	// also exempted anything inside a complete `ENC[AES256_GCM,…]` bracket or a complete
 	// armor block (isEncryptedMaterial). That is too wide, and the corpus proves it: a
 	// lone envelope pasted into prose, a sops footer whose only envelope is its own `mac:`,
 	// and an armored blob outside any sops document were all ADMITTED. The pass has to be
 	// earned by the FULL envelope grammar PLUS the document signature — see
 	// sanctionedSopsDocument — never by a bracket or a BEGIN line in isolation.
-	exempt := structuredExemptSpans(raw)
+	walk := newBenignWalk(reg, raw)
 	for _, loc := range reBase64ish.FindAllStringIndex(raw, -1) {
+		if _, ok := walk.admitting(raw, loc[0], loc[1], pair); ok {
+			continue
+		}
 		run := raw[loc[0]:loc[1]]
-		if coveredBy(exempt, loc[0], loc[1]) {
-			continue
-		}
-		if isGitSHA(run) || isPathLike(run) || isIdentifierLike(run) || isAssignmentLike(run) || isAllEquals(run) {
-			continue
-		}
-		if isDigestKeyAssign(raw, loc[0], run) {
-			continue
-		}
-		// Rule 1 (doc-extension arm) and Rule 2. Both are NARROWER than the
-		// class they clear and each is bounded by a paired positive fixture that stays
-		// refused: isDocPathHexSegment admits a 32-hex doc-path FILENAME stem
-		// (pos-hex-token-wearing-a-doc-path keeps every other length and the no-neighbour
-		// case refused); isIssueNumberList admits a slash-list of short numeric groups
-		// (pos-digit-token-wearing-slashes keeps 8-digit+ groups and bare numeric tokens
-		// refused). Rule 1's SLASH arm lives in isPathLike, where the run keeps its '/'.
-		if isDocPathHexSegment(raw, loc[0], loc[1]) || isIssueNumberList(run) {
-			continue
-		}
-		// Rule 5 (enum/status slash-list arm) and Rule 6 (Kubernetes generated-name hex
-		// arm), both #966. Bounded the same way Rules 1-2 are: isEnumSlashList admits a
-		// slash-list of short ALL-CAPS words (a stream/status enum already reviewed and
-		// merged, e.g. a Verify row citing `PENDING/RUNNING/BLOCKED/DONE`), bounded by the
-		// paired positive pos-enum-word-too-long (an out-of-bounds group, or one carrying
-		// anything but A-Z, stays refused); isK8sUIDHexSegment admits a 32-hex run directly
-		// behind a hyphen and a CLOSED list of Kubernetes object-kind prefixes (a
-		// PersistentVolumeClaim's bound PersistentVolume name, `pvc-<uid>`), bounded by the
-		// paired positive pos-hex-after-unlisted-prefix (a prefix not in k8sUIDPrefixes —
-		// `token-`, `key-` — stays refused, so a real secret pasted as `key-<32hex>` is not
-		// laundered by this rule).
-		if isEnumSlashList(run) || isK8sUIDHexSegment(raw, loc[0], loc[1]) {
-			continue
-		}
-		// Rule 3 (PGP-key-fingerprint arm). NARROWER than the class it clears and bounded by
-		// paired positive fixtures (TestPGPFingerprintExemption,
-		// TestBodyCheckPGPFingerprintAnnotatedLine): isPGPFingerprint admits a 40-char
-		// UPPERCASE-hex OpenPGP key fingerprint ONLY when a `pgp:`/`fp:` recipient key anchors
-		// it — a `.sops.yaml` creation-rules recipient and a sops `fp:` field both take that
-		// shape — or when the SAME LINE names it as one (`fingerprint`, `fpr`, `pgp`, `gpg`;
-		// #1161). A bare uppercase-hex run, a lowercase/mixed 40-char run, and a genuine
-		// secret wearing the same field or word all stay refused.
-		if isPGPFingerprint(raw, loc[0], loc[1]) {
-			continue
-		}
-		// Rule 4 (quantifier-glued-path arm). NARROWER than the class it clears and bounded
-		// by the paired positive pos-token-wearing-a-leading-plus: isQuantifierGluedPath
-		// strips ONE leading '+' — a regex quantifier or a unified-diff add marker, neither
-		// of which carries payload — and admits the run only if the REMAINDER is already
-		// exempt under Rule 1. A '+' on opaque material, and a second '+', both stay refused.
-		if isQuantifierGluedPath(run) {
-			continue
-		}
 		return RefusedFinding(fmt.Sprintf(
-			"refused: %s contains a %d-char high-entropy run (possible secret); "+
-				"only git SHAs (40/64 lowercase hex), slash-separated paths built from "+
-				"word-shaped segments (optionally behind one leading '+' quantifier or "+
-				"diff marker), bare word-shaped CamelCase identifiers (a 2-4 letter "+
-				"acronym, optionally plural like PRs, a V plus 1-2 digits like V1, and the "+
-				"numeronyms K8s/I18n/L10n/A11y "+
-				"count as words), key=<sha|path|identifier> assignments whose key is short "+
-				"or word-shaped, a git SHA behind an ALL-CAPS digest key (…_SHA, …_DIGEST, "+
-				"…_DIGEST_HEX; never a credential-named variable), all-'=' banner separators, a PGP key fingerprint (40 "+
-				"uppercase hex after a pgp:/fp: field, or on a line that names it with "+
-				"fingerprint/fpr/pgp/gpg), a slash-list of short ALL-CAPS "+
-				"enum words, a 32-hex run behind a recognised Kubernetes object-kind "+
-				"prefix and hyphen (pvc-<uid>…), and the marker-anchored digest fields "+
-				"of a recognised structured format (go.sum h1:, SRI integrity, a "+
-				"complete sops envelope) are exempt", surface, len(run)),
+			"refused: %s contains a %d-char high-entropy run (possible secret); %s",
+			surface, len(run), benignRefusalText(reg)),
 			&ScanFinding{Rule: "high-entropy-run", Line: lineOf(raw, loc[0]), Length: len(run), Shape: redactShape(run)})
 	}
+	// The url-userinfo arm runs LAST, so every refusal above keeps its rule id and message;
+	// it only refuses a surface that would otherwise have returned nil. A password carried
+	// in a URL's userinfo (scheme://user:<password>@host) is a credential at any length,
+	// so the 32-char run threshold above is no measure of it. See urlUserinfoAt.
+	if at, pw := urlUserinfoAt(s); at >= 0 {
+		return RefusedFinding("refused: "+surface+" contains a URL carrying a password in its "+
+			"userinfo (scheme://user:<password>@host) — remove the credential; a placeholder "+
+			"such as <token>, ${VAR}, $VAR or *** is accepted",
+			&ScanFinding{Rule: "url-userinfo", Line: lineOf(s, at), Length: len(pw),
+				Shape: "userinfo-password (" + runClass(pw) + ")"})
+	}
 	return nil
+}
+
+// urlUserinfoAt returns the byte offset and password of the first URL in s whose userinfo
+// carries a real password, or -1 when there is none. It matches with reURLUserinfo, the
+// same pattern Scrub redacts with (scrub.go), so the two agree on what a userinfo
+// credential is. A match is NOT a credential when:
+//   - either half holds '/', '?', '#', '[' or ']': RFC 3986 never allows these in
+//     userinfo, so the match ran past a URL's authority (a host:port followed by a path or
+//     query that has an '@' in it) or is not a URL at all (a regular expression);
+//   - its password half is a placeholder: isPlaceholderSecretValue's forms (<token>,
+//     ${VAR}, {{…}}, REDACTED, PLACEHOLDER), a shell expansion ($VAR, $(cmd)), a mask or
+//     elision made only of '*', '.' and '…', or the bare word naming the field
+//     (password, passwd, pass, pw, secret, token: the user:password@host of a usage
+//     line);
+//   - is source concatenation: an optional backslash, a quote, then '+' (the shape a Go or
+//     shell string building the URL around a variable leaves behind).
+//
+// The username half is never judged, and may be empty: a password-only userinfo
+// (scheme://:<password>@host) is judged on its password like any other. A username-only
+// form (user@host, x-access-token@…) has no ':' before the '@' and does not match at all.
+//
+// A skipped match does not end the search inside it: a URL nested in a longer one's path or
+// query (https://host:8080/cb?next=scheme://user:<password>@host) is judged on its own
+// userinfo. See userinfoResume.
+func urlUserinfoAt(s string) (int, string) {
+	for pos := 0; pos < len(s); {
+		m := reURLUserinfo.FindStringSubmatchIndex(s[pos:])
+		if m == nil {
+			break
+		}
+		for i := range m {
+			m[i] += pos // offsets into s, not into the searched tail
+		}
+		pw := s[m[4]:m[5]]
+		bad := strings.LastIndexAny(s[m[2]:m[5]], "/?#[]")
+		if bad >= 0 {
+			bad += m[2] // an offset into s
+		}
+		if bad < 0 && !isUserinfoPlaceholder(pw) {
+			return m[0], pw
+		}
+		pos = userinfoResume(s, m, bad)
+	}
+	return -1, ""
+}
+
+// userinfoResume returns where urlUserinfoAt searches next after skipping the match m
+// (submatch offsets into s). bad is the offset of the last '/', '?', '#', '[' or ']' inside
+// the match's user and password halves, or -1 when it has none.
+//
+// A skipped match can hold a further URL: a link whose own host:port is followed by a path
+// or query that carries another scheme://user:<password>@host. Every userinfo match that
+// begins inside the skipped one ends at the same '@', because the password half stops at the
+// first '@' or whitespace. Such an inner match is a credential only when its own halves hold
+// none of those characters, so it can only be the one whose "://" supplies the last of them:
+// the search resumes at that "://" when it is there, and after the whole match otherwise.
+// That reaches every match a rescan from each "://" in turn would, in one step and not one
+// per "://", so a long run of repeated "://a:" fragments costs a single extra search.
+func userinfoResume(s string, m []int, bad int) int {
+	if bad >= 0 && bad-2 > m[0] && s[bad-2:bad+1] == "://" {
+		return bad - 2
+	}
+	return m[1]
+}
+
+// reShellExpansion is a whole-value shell expansion: $NAME, $1, ${…} or $(…).
+var reShellExpansion = regexp.MustCompile(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]|\{[^}]*\}|\([^)]*\))$`)
+
+// isUserinfoPlaceholder reports whether a userinfo password is a stand-in rather than a
+// secret (see urlUserinfoAt for the forms).
+func isUserinfoPlaceholder(pw string) bool {
+	if isPlaceholderSecretValue(pw) {
+		return true
+	}
+	if reShellExpansion.MatchString(pw) {
+		return true
+	}
+	if strings.Trim(pw, "*.…") == "" {
+		return true
+	}
+	switch strings.ToLower(pw) {
+	case "password", "passwd", "pass", "pw", "secret", "token":
+		return true
+	}
+	rest := strings.TrimPrefix(pw, `\`)
+	if rest != "" && strings.ContainsRune(`"'`+"`", rune(rest[0])) {
+		return strings.HasPrefix(strings.TrimLeft(rest[1:], " "), "+")
+	}
+	return false
 }
 
 // isGitSHA reports whether run is an exactly-40 (sha1) or exactly-64 (sha256)
@@ -748,6 +734,207 @@ func isQuantifierGluedPath(run string) bool {
 		return false
 	}
 	return isPathLike(rest)
+}
+
+// maxSubtestOpaque bounds the characters a Go subtest name may carry in tail segments
+// that are NOT word-shaped: the same 2-4 letter budget a short acronym gets
+// (maxAcronym). It is a TOTAL across every tail segment, not a per-segment allowance,
+// so `…/ab/cd/ef/gh` cannot assemble a token out of short pieces.
+const maxSubtestOpaque = maxAcronym
+
+// maxSubtestTail caps the WHOLE subtest path after the first slash — every segment and
+// the slashes between them — at half runThreshold. A tail that short is a fragment the
+// scanner would never flag on its own, so gluing it behind an already-exempt head adds no
+// run the scanner was holding back. Without it the word-shaped arm (looksLikeWords) has no
+// cap below maxWordSegment, and a random all-lowercase run is one long "word": a 32-char
+// lowercase tail behind a valid test name would pass (TestSubtestTailCostOnRandom). The
+// longest tail the admitted fixtures need is 13 (`rejects/stale`).
+const maxSubtestTail = runThreshold / 2
+
+// isGoSubtestName reports whether run is a Go test name with a subtest path —
+// `TestX/sub`, as `go test -run` and the test output print it — whose top-level name is
+// itself an exempt identifier and whose subtest segments are words (Rule 7).
+//
+// Why it is needed: `/` is in the base64 alphabet, so the slash that joins a test name to
+// its subtest makes ONE run of the two. A name like `TestSupersedeMarker…Rejects/no`
+// (Verify Expect cells quote these verbatim) then reaches isPathLike, which reads the
+// CamelCase head and the two-letter `no` as path segments — the head is too long, or
+// carries an acronym, for looksLikeWords, and `no` is below minLowerWord — so the run has
+// no more word segments than opaque ones and refuses. Without the `/no` the same head
+// passes isIdentifierLike on its own.
+//
+// The exemption is earned by the parts, never by the slash:
+//
+//   - the head must open with a goTestPrefixes entry AND pass isIdentifierLike by itself,
+//     i.e. it is already exempt as a bare run;
+//   - the tail (everything after the first slash) is at most maxSubtestTail (16)
+//     characters long;
+//   - every tail segment must be non-empty and either word-shaped by the same test a
+//     path segment gets (looksLikeWords) or a short lowercase-alphanumeric piece (`no`,
+//     `go`, `v2`); the short pieces together may carry at most maxSubtestOpaque
+//     characters.
+//
+// So the run can carry no more payload than an exempt identifier plus a 16-character
+// tail — a sub-threshold fragment — of which at most four characters are not word-shaped.
+// A credential glued behind a test name (`TestFoo/<token>`), a random head that merely
+// starts with `Test`, and a tail split into many short pieces all still refuse
+// (TestSubtestNameControls), and on uniformly random base64 runs the rule admits nothing
+// (TestSubtestRuleCostOnRandom).
+func isGoSubtestName(run string) bool {
+	head, tail, ok := strings.Cut(run, "/")
+	if !ok || len(tail) > maxSubtestTail || !hasGoTestPrefix(head) || !isIdentifierLike(head) {
+		return false
+	}
+	opaque := 0
+	for _, seg := range strings.Split(tail, "/") {
+		switch {
+		case seg == "":
+			return false
+		case looksLikeWords(seg):
+		case len(seg) <= maxSubtestOpaque && isLowerAlnum(seg):
+			opaque += len(seg)
+		default:
+			return false
+		}
+	}
+	return opaque <= maxSubtestOpaque
+}
+
+// hasGoTestPrefix reports whether name opens with a goTestPrefixes entry followed by a
+// non-lowercase character — the rule `go test` itself applies (`Testify` is not a test).
+func hasGoTestPrefix(name string) bool {
+	for _, p := range goTestPrefixes {
+		if rest, ok := strings.CutPrefix(name, p); ok && rest != "" && !(rest[0] >= 'a' && rest[0] <= 'z') {
+			return true
+		}
+	}
+	return false
+}
+
+// isLowerAlnum reports whether s is non-empty and made only of lowercase ASCII letters
+// and digits — the shape `go test` gives a short subtest name (`no`, `ok`, `v2`, `4xx`).
+func isLowerAlnum(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// isDiffstatBar reports whether run is composed ENTIRELY of '+' — the change bar of a
+// pasted `git diff --stat` line (`docs/x.md | 108 ++++…`), which reaches the run
+// threshold on any change of roughly fifty lines (Rule 8). It is the twin of isAllEquals
+// and safe for the same reason: a run of one repeated character carries no information,
+// so it cannot encode a credential of any length. Only '+' is admitted — the reported
+// shape — and a bar's '-' half is outside reBase64ish's charset already. A run of one
+// repeated LETTER or DIGIT (`AAAA…`, `XXXX…`) is NOT admitted: those stay placeholder-
+// or test-token-shaped material the scanner keeps refusing (TestDiffstatBarControls).
+func isDiffstatBar(run string) bool {
+	return run != "" && strings.Trim(run, "+") == ""
+}
+
+const (
+	// maxGoDebugName is one past the longest setting name Go registers (27 characters
+	// in go1.27's internal/godebugs table). A longer name stays refused.
+	maxGoDebugName = 28
+	// maxGoDebugNameDigits is the most digits Go puts in one setting name (6).
+	maxGoDebugNameDigits = 6
+	// maxGoDebugValue caps a setting's value at four digits. The build-info defaults
+	// are all 0 or 1; the runtime also takes small sizes such as 8192.
+	maxGoDebugValue = 4
+)
+
+// isGoDebugList reports whether the run at raw[start:] heads a Go GODEBUG settings
+// list: `DefaultGODEBUG=` or `GODEBUG=`, then comma-joined `name=<digits>` settings
+// (Rule 9, #6821). A committed build-info dump carries the list as a `build` row,
+// `DefaultGODEBUG=<name>=1,<name>=0,…`. The comma is outside reBase64ish, so
+// the list splits per setting, and only the head glued to the first setting can reach
+// the threshold: that is 33 characters in the reported row. No other rule reads it. The
+// key is mixed case, and the value carries a second '='.
+//
+// The exemption is bounded by the list's own grammar, never by the head alone:
+//
+//   - the head is a godebugHeads entry and the whole env name: a `_` or name byte in
+//     front of it (`TOKEN_GODEBUG=`, `MYGODEBUG=`) refuses;
+//   - the token is read on past the run through every name, base64 and comma byte, and
+//     each comma-separated item must be one setting, so a glued `/`, `+`, third '=' or
+//     non-setting item refuses;
+//   - a setting name is lowercase letters and digits, opens with a letter, is at most
+//     maxGoDebugName long, carries at most maxGoDebugNameDigits digits and at least one
+//     letter outside a-f, so a mixed-case or hex run in the name position refuses;
+//   - the value is 1 to maxGoDebugValue digits.
+//
+// A token written as the value (`DefaultGODEBUG=<base64>`, pos-godebug-token-value)
+// has no `=<digits>` tail and refuses (TestBodycheckGoDebugControls). A random base64 run
+// admits nothing, behind the head or not (TestBodycheckGoDebugOnRandom).
+func isGoDebugList(raw string, start int) bool {
+	end := start
+	for end < len(raw) && (isEnvNameByte(raw[end]) || strings.IndexByte("+/=,", raw[end]) >= 0) {
+		end++
+	}
+	head, list, ok := strings.Cut(raw[start:end], "=")
+	if !ok || !slices.Contains(godebugHeads, head) || envNameAt(raw, start, head) != head {
+		return false
+	}
+	for _, item := range strings.Split(strings.TrimSuffix(list, ","), ",") {
+		if !isGoDebugSetting(item) {
+			return false
+		}
+	}
+	return true
+}
+
+// isGoDebugSetting reports whether item is one `name=<digits>` setting within
+// Rule 9's bounds (see isGoDebugList).
+func isGoDebugSetting(item string) bool {
+	name, value, ok := strings.Cut(item, "=")
+	if !ok || name == "" || len(name) > maxGoDebugName || name[0] < 'a' || name[0] > 'z' ||
+		value == "" || len(value) > maxGoDebugValue || strings.Trim(value, "0123456789") != "" ||
+		!isLowerAlnum(name) || !strings.ContainsAny(name, "ghijklmnopqrstuvwxyz") {
+		return false
+	}
+	digits := 0
+	for i := 0; i < len(name); i++ {
+		if name[i] >= '0' && name[i] <= '9' {
+			digits++
+		}
+	}
+	return digits <= maxGoDebugNameDigits
+}
+
+// cnpgWaitArg is the one kubectl wait argument Rule 10 admits, without its leading
+// dashes: CloudNativePG's ContinuousArchiving condition, as its v1.30.2 docs spell it.
+const cnpgWaitArg = "for=condition=" + "ContinuousArchiving"
+
+// isCNPGWaitArg reports whether the run raw[start:end] is the complete kubectl wait
+// argument `--for=condition=` then `ContinuousArchiving` (Rule 10, #4284,
+// DR-scan-admission). The argument is a fixed public string of 33 characters, one past
+// runThreshold, and no other rule reads it: the value carries a second '='.
+//
+// The run must be exactly cnpgWaitArg, so no other condition name, glued token or case
+// change is admitted. It must sit behind `--`, that behind the start of the surface or an
+// argument delimiter (blank or quote), and end at the end of the surface or a delimiter.
+// Every other run on the line, including the command's other operands, is still scanned
+// on its own (TestBodycheckCNPGWaitPaired, TestBodycheckCNPGWaitOthers).
+func isCNPGWaitArg(raw string, start, end int) bool {
+	if raw[start:end] != cnpgWaitArg || start < 2 || raw[start-2:start] != "--" {
+		return false
+	}
+	if start > 2 && !isArgDelim(raw[start-3]) {
+		return false
+	}
+	return end == len(raw) || isArgDelim(raw[end])
+}
+
+// isArgDelim reports whether c ends a shell or markdown argument: a blank, a line break
+// or a quote.
+func isArgDelim(c byte) bool {
+	return strings.IndexByte(" \t\r\n\"'`", c) >= 0
 }
 
 // regexFinding builds the explain ScanFinding for a literal-marker arm: the rule id, the
@@ -909,20 +1096,6 @@ func isEnumSlashList(run string) bool {
 		sawGroup = true
 	}
 	return sawGroup
-}
-
-// k8sUIDPrefixes are the short Kubernetes object-KIND prefixes isK8sUIDHexSegment's
-// anchor recognises immediately before the hyphen — a CLOSED list, the same discipline
-// twoLetterWords uses for the same reason (see its comment): an anchor that admitted "any
-// lowercase word before a hyphen" would just as happily launder a real secret pasted as
-// `token-<32hex>` or `key-<32hex>`, so the list is grounded in Kubernetes' OWN
-// generated-name convention rather than widened to anything word-shaped. `pvc`/`pv` are
-// #966's own repro (a PersistentVolumeClaim's bound PersistentVolume); the rest are the
-// other object kinds whose default name generator suffixes a hash or a UID onto a base
-// name the same way.
-var k8sUIDPrefixes = map[string]bool{
-	"pvc": true, "pv": true, "pod": true, "rs": true, "rc": true,
-	"ds": true, "sts": true, "job": true, "cm": true, "svc": true,
 }
 
 // reK8sNamePrefix anchors isK8sUIDHexSegment's lookbehind: a lowercase-alnum word,
@@ -1089,11 +1262,20 @@ func decryptedK8sSecret(s string) bool {
 // / absent. The switch arm reads it so the explain finding can name WHERE the plaintext
 // value is; decryptedK8sSecret is the boolean wrapper the tests exercise directly.
 func k8sLine(s string) int {
+	return k8sDiffLine(s, nil)
+}
+
+// k8sDiffLine is k8sLine with optional DiffLineIndex refs. With nil refs (PR bodies,
+// comments, the outbound push check) it reads only the whole-text owner index. With
+// refs that align one-to-one with s, a data mapping the whole-text readings cannot place
+// may still be proven by indexedK8sFiles, which honours only complete new files carrying
+// Git new-file provenance. The refs can only narrow the refusal, never widen it.
+func k8sDiffLine(s string, refs []DiffLineRef) int {
 	if !reK8sSecretKind.MatchString(s) {
 		return 0
 	}
 	lines := strings.Split(s, "\n")
-	var owners *k8sOwnerIndex // built on first use: most texts never reach a data mapping
+	var owners, files *k8sOwnerIndex // built on first use: most texts never reach a data mapping
 	for i, line := range lines {
 		m := reK8sSecretData.FindStringSubmatch(strings.TrimRight(line, " \t\r"))
 		if m == nil {
@@ -1105,6 +1287,12 @@ func k8sLine(s string) int {
 		}
 		if owners.ownedByOtherKind(i, m[2]) {
 			continue // a YAML parse proves this mapping's owning object is not a Secret
+		}
+		if files == nil && len(refs) != 0 {
+			files = indexedK8sFiles(lines, refs)
+		}
+		if files != nil && files.ownedByOtherKind(i, m[2]) {
+			continue // the complete new file's own YAML proves a non-Secret owner
 		}
 		for j := i + 1; j < len(lines); j++ {
 			body := strings.TrimRight(lines[j], " \t\r")
@@ -1466,6 +1654,7 @@ func isIdentifierLike(run string) bool {
 //     under looksLikeWords (`file`, `manifest` — name material, not credential material).
 //     `AWS_SECRET_ACCESS_KEY=<key>` reduces to a run keyed `KEY`, which is three
 //     characters of ALL-CAPS: too long to be bare, not word-shaped, so refused here too.
+//     ALL-CAPS keys are isCapsKeyAssign's, which reads the full name back from the line.
 //  3. The value carries no `+` either. isPathLike and isIdentifierLike both already
 //     refuse `+`; the check is restated here on purpose, so that a future loosening of
 //     either predicate cannot quietly open a padding-bearing route through this one.
@@ -1498,16 +1687,9 @@ func isDigestKeyAssign(raw string, start int, run string) bool {
 	if eq <= 0 || !isGitSHA(run[eq+1:]) {
 		return false
 	}
-	i := start
-	for i > 0 && isEnvNameByte(raw[i-1]) {
-		i--
-	}
-	name := raw[i:start] + run[:eq]
-	up := strings.ToUpper(name)
-	for _, stem := range credentialStems {
-		if strings.Contains(up, stem) {
-			return false
-		}
+	name := envNameAt(raw, start, run[:eq])
+	if hasCredentialStem(name) {
+		return false
 	}
 	segs := strings.Split(name, "_")
 	tail := segs[len(segs)-1]
@@ -1516,6 +1698,189 @@ func isDigestKeyAssign(raw string, start int, run string) bool {
 	}
 	for _, k := range digestKeys {
 		if tail == k {
+			return true
+		}
+	}
+	return false
+}
+
+// isCapsKeyAssign reports whether run, starting at offset start in raw, is an ALL-CAPS
+// `KEY=<value>` assignment whose value is already exempt on its own: the
+// `make test TEST=<GoTestName>` selector a brief's Verify row carries (#1642), an
+// env-var data directory `PGDATA=/var/lib/…` (#5825), or a recorded input
+// `DELIVERY_HEAD=<git sha>` (#5974). isAssignmentLike already strips a short or
+// word-shaped key, but looksLikeWords never reads an ALL-CAPS key of 5+ letters (or one
+// with no lowercase behind its capitals) as word-shaped, so the key turned an exempt value
+// into a refusal. This rule is narrower than isAssignmentLike on every axis, and each
+// condition is load-bearing:
+//
+//  1. The VALUE must pass isGitSHA, isPathLike or isIdentifierLike standing alone (none
+//     of which admits an `=` or a `+`). The rule adds no admission for the value: a name
+//     opening with a short acronym, a CamelCase head on an entropy tail, 48 hex or a path
+//     with an opaque segment refuses here exactly as it refuses bare.
+//  2. The key is 1 to maxCapsAssignKey letters, every one A-Z: no digit, no lowercase.
+//  3. The FULL env-var name, read back from raw across `_`, contains no credentialStems
+//     entry, so `PASSWORD=<CamelCase passphrase>`, `WEBHOOK_SECRET=<40 hex>` and
+//     `API_KEY_TEST=<identifier>` keep refusing (the #1643 review's SR-1643-1 case: the
+//     key is the only context that tells `openssl rand -hex 20` output from a digest).
+//  4. No part of that name is a digestKeys entry or HEX. A digest-named variable is
+//     isDigestKeyAssign's alone, so `ARG BASE_DIGEST_HEX=<passphrase>` and
+//     `MASTER_HEX=<64 hex>` keep the 1643-F1 refusals.
+func isCapsKeyAssign(raw string, start int, run string) bool {
+	eq := strings.IndexByte(run, '=')
+	if eq <= 0 || eq > maxCapsAssignKey {
+		return false
+	}
+	key, val := run[:eq], run[eq+1:]
+	for i := 0; i < len(key); i++ {
+		if key[i] < 'A' || key[i] > 'Z' {
+			return false
+		}
+	}
+	if !isGitSHA(val) && !isPathLike(val) && !isIdentifierLike(val) {
+		return false
+	}
+	name := envNameAt(raw, start, key)
+	if hasCredentialStem(name) {
+		return false
+	}
+	for _, seg := range strings.Split(name, "_") {
+		if seg == "HEX" || slices.Contains(digestKeys, seg) {
+			return false
+		}
+	}
+	return true
+}
+
+// isLowerIdentAssign reports whether the run raw[start:end] is a word-shaped key followed by
+// `=` and a lowercase Go identifier, optionally then one `.Ident` (#9406), such as the
+// recorded field `queueContractVersion=verifyqueue`. looksLikeWords strips the key for
+// isAssignmentLike, but a lowercase value with no CamelCase or `-`/`_` split is not
+// identifier-like on its own, so the 32-char run refused. The driver's ruling (option A on
+// medici-finance/assay#1642) admits exactly this shape and nothing beyond it:
+//
+//  1. The key passes looksLikeWords, and the whole token carries no credentialStems entry,
+//     so `databasePassword=<letters>` keeps refusing. The token is read back from raw to
+//     the start of the text or whitespace by lowerIdentFullKey, and only its letters and
+//     digits are checked, so a stem anywhere earlier in the token counts too, whatever
+//     bytes split it. A prefix past maxLowerIdentReadBack bytes refuses.
+//  2. The value is 1 to maxLowerIdentValue bytes, every one a-z: no digit, no capital.
+//  3. The run stands alone: it starts the text or follows one of lowerIdentLead, so a key
+//     glued behind `_` or `.` refuses. A leading `+` is stripped only at a line start (a
+//     diff marker).
+//  4. The value ends the token: the next byte is a lowerIdentEnd boundary, or `.` plus one
+//     identifier that then ends the token. A second `.Ident`, or a `-`, `_`, `/` or `\`
+//     after the value, refuses.
+func isLowerIdentAssign(raw string, start, end int) bool {
+	if raw[start] == '+' && (start == 0 || raw[start-1] == '\n') {
+		start++
+	} else if start > 0 && !strings.ContainsRune(lowerIdentLead, rune(raw[start-1])) {
+		return false
+	}
+	run := raw[start:end]
+	eq := strings.IndexByte(run, '=')
+	if eq <= 0 {
+		return false
+	}
+	key, val := run[:eq], run[eq+1:]
+	full, ok := lowerIdentFullKey(raw, start, key)
+	if !ok || !looksLikeWords(key) || hasCredentialStem(full) {
+		return false
+	}
+	if len(val) == 0 || len(val) > maxLowerIdentValue {
+		return false
+	}
+	for i := 0; i < len(val); i++ {
+		if val[i] < 'a' || val[i] > 'z' {
+			return false
+		}
+	}
+	if end+1 < len(raw) && raw[end] == '.' && isIdentStart(raw[end+1]) {
+		j := end + 1
+		for j < len(raw) && isIdentByte(raw[j]) {
+			j++
+		}
+		return lowerIdentEnds(raw, j)
+	}
+	return lowerIdentEnds(raw, end)
+}
+
+// lowerIdentFullKey returns the whole token whose run-visible tail is key, reading back from
+// start in raw to the start of the text or to whitespace: `--client-name=` reaches the loop
+// as `name=` and is read back as `--client-name`, and any other byte inside the token is
+// read across the same way. Only the ASCII letters and digits are kept, so a word split by
+// any other byte is checked whole (`--client.na-me=` is checked as `clientname`).
+//
+// The read-back stops after maxLowerIdentReadBack bytes and then reports ok=false, so the
+// caller refuses the run: a token prefix that long is not a recorded field, and the bound
+// keeps the scan linear on a long line with no whitespace.
+func lowerIdentFullKey(raw string, start int, key string) (full string, ok bool) {
+	i := start
+	for i > 0 && !isLowerIdentSpace(raw[i-1]) {
+		if start-i >= maxLowerIdentReadBack {
+			return "", false
+		}
+		i--
+	}
+	return alnumOnly(raw[i:start] + key), true
+}
+
+// isLowerIdentSpace reports whether c ends a token for lowerIdentFullKey.
+func isLowerIdentSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// alnumOnly returns s with every byte other than an ASCII letter or digit dropped.
+func alnumOnly(s string) string {
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			b = append(b, c)
+		}
+	}
+	return string(b)
+}
+
+// lowerIdentEnds reports whether the token ends at raw[i]: the text ends, a lowerIdentEnd
+// byte follows, or a `.` follows that itself ends the text or meets whitespace or a closer.
+func lowerIdentEnds(raw string, i int) bool {
+	if i >= len(raw) {
+		return true
+	}
+	if strings.ContainsRune(lowerIdentEnd, rune(raw[i])) {
+		return true
+	}
+	if raw[i] != '.' {
+		return false
+	}
+	return i+1 == len(raw) || strings.ContainsRune(lowerIdentEnd, rune(raw[i+1]))
+}
+
+func isIdentStart(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isIdentByte(c byte) bool {
+	return isIdentStart(c) || (c >= '0' && c <= '9')
+}
+
+// envNameAt returns the full environment-variable name whose run-visible tail is key,
+// reading back from start in raw across the `_`-joined parts the run class excludes:
+// `ARG BASE_DIGEST_HEX=` reaches the loop as `HEX=` and is read back as BASE_DIGEST_HEX.
+func envNameAt(raw string, start int, key string) string {
+	i := start
+	for i > 0 && isEnvNameByte(raw[i-1]) {
+		i--
+	}
+	return raw[i:start] + key
+}
+
+// hasCredentialStem reports whether any credentialStems entry appears anywhere in name,
+// case-insensitively.
+func hasCredentialStem(name string) bool {
+	up := strings.ToUpper(name)
+	for _, stem := range credentialStems {
+		if strings.Contains(up, stem) {
 			return true
 		}
 	}
@@ -1849,11 +2214,15 @@ func versionUnit(seg string, k, acronymsSoFar int) (int, bool) {
 	return 0, false
 }
 
-// numeronymAt returns the length of the closed-list numeronym starting at i, or 0. The
-// numeronym must end the run or be followed by a capital, so `K8s` is a word while `K8sx`
-// and `K8s9` are not — the unit never ends mid-token.
+// closedListUnits is numeronyms followed by mixedCaseWords: every closed-list unit
+// numeronymAt may consume.
+var closedListUnits = append(append([]string{}, numeronyms...), mixedCaseWords...)
+
+// numeronymAt returns the length of the closed-list numeronym (or mixedCaseWords entry)
+// starting at i, or 0. The unit must end the run or be followed by a capital, so `K8s` is
+// a word while `K8sx` and `K8s9` are not — the unit never ends mid-token.
 func numeronymAt(seg string, i int) int {
-	for _, w := range numeronyms {
+	for _, w := range closedListUnits {
 		if strings.HasPrefix(seg[i:], w) {
 			e := i + len(w)
 			if e == len(seg) || (seg[e] >= 'A' && seg[e] <= 'Z') {

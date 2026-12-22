@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 )
 
@@ -47,7 +48,7 @@ func cellopFixtureBinary(t *testing.T) string {
 		out := filepath.Join(tmp, "cellctl")
 		cmd := exec.Command("go", "build", "-tags", "cellopfixture", "-o", out, "./cmd/cellctl")
 		cmd.Dir = filepath.Join(wd, "..", "..")
-		if b, err := cmd.CombinedOutput(); err != nil {
+		if b, err := goquiet.Cmd(cmd).CombinedOutput(); err != nil {
 			fixtureBinErr = fmt.Errorf("go build -tags cellopfixture ./cmd/cellctl: %v\n%s", err, b)
 			return
 		}
@@ -97,18 +98,13 @@ func (w *cellopWorld) store() cellop.Store { return cellop.StoreFor(w.cellDir) }
 // fixturePlan stores a valid plan for the example cell, as `cellop-fixture --plan` would.
 func (w *cellopWorld) fixturePlan(t *testing.T, verb string) cellop.Plan {
 	t.Helper()
-	id, err := cellop.NewID()
+	p, err := w.store().SaveNew(func(id string) (cellop.Plan, error) {
+		return cellop.NewPlan(id, verb, []string{"example"}, []cellop.Action{{
+			ID: verb, Cell: "example", Summary: "fixture: " + verb,
+			Preconditions: []cellop.Precondition{{Key: "fixture/state", Value: "absent"}},
+		}}, nil, time.Now())
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := cellop.NewPlan(id, verb, []string{"example"}, []cellop.Action{{
-		ID: verb, Cell: "example", Summary: "fixture: " + verb,
-		Preconditions: []cellop.Precondition{{Key: "fixture/state", Value: "absent"}},
-	}}, nil, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.store().Save(p); err != nil {
 		t.Fatal(err)
 	}
 	return p

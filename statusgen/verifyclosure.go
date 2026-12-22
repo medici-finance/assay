@@ -19,23 +19,12 @@ package main
 // runs nothing, writes nothing — so unlike `verifyrun` it has no business
 // executing Verify rows and is never part of `--lint`.
 //
-// ACCEPTANCE — two independent halves, BOTH required (the same pair the issue
-// names: "Verified stamp + verifyrun witness present"):
-//
-//  1. THE STAMP. The brief's stream-README row is at Status `verified` or
-//     `done`, and its Verified cell carries a dated runner (verifiedCellRe).
-//     A brief still at `implemented` fails here — that is the stuck-flip shape.
-//
-//  2. THE WITNESS. Every Verify row the brief carries has a matching, passing
-//     EXECUTION WITNESS in its Evidence (checkWitnesses / checkExitCode, the
-//     same audit `verifyrun --check` runs). Filled-but-unwitnessed Evidence
-//     fails here. A brief with NO Verify rows has nothing to witness and clears
-//     this half on the stamp alone.
-//
-// Both halves reuse the existing acceptance code — the register Status/Verified
-// cells and verifiedCellRe (the stamp), checkWitnesses/checkExitCode (the
-// witness) — so the criteria live in ONE place and this command can never drift
-// from what the board and the witness audit already mean.
+// ACCEPTANCE is owned by checkSelectedClosure, the same per-brief validator
+// brief --check-verified uses: verified/done status, dated stamp, non-empty
+// applicable Verify rows, passing current witnesses, a human stamp for gate:human
+// rows, and current fail-first evidence for risk-bearing rows. The fail-first
+// policy is also the one corpus lint calls, with its own transition scope.
+// Attribution and landing authorization are separate caller responsibilities.
 //
 // THREE-STATE (common-clause C4). A brief whose file or board row cannot be read
 // is could-not-check (exit 2), never rounded to accepted and never to refused:
@@ -46,8 +35,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/medici-finance/assay/statusgen/evaluation"
 	"os"
 	"strings"
+	"time"
 )
 
 const (
@@ -69,7 +60,7 @@ const verifyclosureUsage = `statusgen verifyclosure — is a lint-valid ` + "`ve
 Usage:
   statusgen verifyclosure --brief <stream>/<NN> [--root <dir>]
 
-Reads ONLY the board and the brief; runs nothing, writes nothing. Exit 0 when the
+Reads the board, brief and local Git provenance; runs no Verify commands and writes nothing. Exit 0 when the
 tree accepts a ` + "`verified`" + ` closure for the brief (the Verified stamp is present AND
 every Verify row carries a passing execution witness), exit 1 when it does not
 (the stuck-flip shape a ` + "`verified`" + ` sidecar row must not record), exit 2 when the
@@ -128,47 +119,19 @@ func runVerifyclosure(args []string, stdout, stderr *os.File) int {
 		return verifyclosureExitCouldNotCheck
 	}
 
-	// Half 1 — the stamp. A brief still at implemented (or any non-closed state),
-	// or one at verified/done with no dated runner in the Verified cell, does not
-	// present a lint-valid closure. This is the stuck-flip discriminator.
-	if br.Status != "verified" && br.Status != "done" {
-		fmt.Fprintf(stdout, "%s: NOT accepted — Status is %q, not verified/done — a `verified` sidecar row for a brief the board still calls %q is the stuck-flip mismatch (#1309)\n", key, br.Status, br.Status)
-		return verifyclosureExitNotAccepted
-	}
-	if !verifiedCellRe.MatchString(br.Verified) {
-		fmt.Fprintf(stdout, "%s: NOT accepted — Status is %q but the Verified cell %q carries no dated runner stamp (YYYY-MM-DD <runner>)\n", key, br.Status, br.Verified)
-		return verifyclosureExitNotAccepted
-	}
-
-	// Half 2 — the witness. Every Verify row must carry a matching, passing
-	// execution witness. A brief with no Verify rows has nothing to witness and
-	// clears this half on the stamp alone.
 	art, ok := loadBriefArtifacts(s, num)
 	if !ok {
 		fmt.Fprintf(stderr, "statusgen verifyclosure: could-not-check — cannot read the brief file for %s under %s\n", key, root)
 		return verifyclosureExitCouldNotCheck
 	}
-	// This verb does not run the lint, so it refuses an unterminated `<!--`
-	// itself (#1939): a line-start one hides the witness table on the page.
-	findings, refusal := closureWitnesses(art.Verify, art.Evidence, art.Path)
-	if refusal != "" {
-		fmt.Fprintf(stdout, "%s: NOT accepted — %s\n", key, refusal)
-		return verifyclosureExitNotAccepted
-	}
-	if len(findings) == 0 {
-		// No Verify rows: nothing to witness. The stamp already passed.
-		fmt.Fprintf(stdout, "%s: accepted — Status %q with a stamped Verified cell; no Verify rows to witness\n", key, br.Status)
-		return verifyclosureExitAccepted
-	}
-	if code := checkExitCode(findings); code != verifyrunExitPass {
-		var missing []string
-		for _, f := range findings {
-			if !closureSatisfied(f) {
-				missing = append(missing, fmt.Sprintf("row %s: %s", f.ID, f.State))
-			}
+	findings, err := checkSelectedClosure(root, key, br.Status, br.Verified, art)
+	if err != nil {
+		var structural *evaluation.ClosureStructureError
+		if errors.As(err, &structural) {
+			fmt.Fprintf(stdout, "%s: NOT accepted — %s\n", key, structural.Detail)
+		} else {
+			fmt.Fprintf(stdout, "%s: NOT accepted — %v\n", key, err)
 		}
-		fmt.Fprintf(stdout, "%s: NOT accepted — Status %q but %d Verify row(s) lack a passing execution witness (%s) — `statusgen verifyrun --brief <path>` writes one\n",
-			key, br.Status, len(missing), strings.Join(missing, "; "))
 		return verifyclosureExitNotAccepted
 	}
 
@@ -228,4 +191,76 @@ func baseName(dir string) string {
 		return dir[i+1:]
 	}
 	return dir
+}
+
+func adoptCredit(root, path, run, full string, d adoptDefinition, a adoptRecord, approved time.Time) error {
+	// Re-read the committed file so a preflight, altered working tree or a
+	// detached witness pasted into another record can never furnish evidence.
+	current, ok := (coverageRepo{root: root}).ResolveCommit("HEAD")
+	if !ok {
+		return fmt.Errorf("cannot resolve adoption source")
+	}
+	_, raw, err := readAcceptanceBlob(root, current, adoptPath)
+	if err != nil {
+		return err
+	}
+	_, committed := briefSectionsOf(string(raw))
+	if full != committed {
+		return fmt.Errorf("credit requires committed evidence")
+	}
+	_, line, why := spanOwnLines(strings.Split(run, "\n"))
+	att, ok := parseContainerAttestation(line)
+	if !ok || why != "" || !isObjectID(att.source) {
+		return fmt.Errorf("missing run source")
+	}
+	reader := ordinaryGitCore(root)
+	if reader.err != nil || reader.native != "" {
+		return fmt.Errorf("source unavailable")
+	}
+	src, large, err := reader.repo.FileAtBounded(att.source, adoptPath, 1<<20)
+	if err != nil || large {
+		return fmt.Errorf("source brief unavailable")
+	}
+	v, e := briefSectionsOf(src)
+	if v != d.final || !adoptPreserved(e, full) || strings.Contains(e, att.run) {
+		return fmt.Errorf("source is not the prospective definition before this run")
+	}
+	for _, p := range [][2]string{{a.control, att.source}, {att.source, current}} {
+		bases, err := flipMergeBases(root, p[0], p[1])
+		if err != nil || len(bases) != 1 || bases[0] != p[0] {
+			return fmt.Errorf("wrong source ancestry")
+		}
+	}
+	base, err := adoptTreeFacts(root, adoptParent)
+	if err != nil {
+		return err
+	}
+	head, err := adoptTreeFacts(root, att.source)
+	if err != nil {
+		return err
+	}
+	verifier := scanEffectiveConfig().RoleBots["verifier"]
+	if verifier == "" {
+		return fmt.Errorf("verifier role missing")
+	}
+	_, err = adoptWitness(run, d, a, approved, base, head, strings.TrimSuffix(verifier, "[bot]")+"[bot]")
+	if err != nil {
+		return err
+	}
+	text := string(raw)
+	cc := newCreditContext(path, att.source, text)
+	matches := 0
+	for _, c := range bracketChecks(text) {
+		if c.verdict != "match" || !strings.Contains(cc.lines[c.bracket-1], "run="+att.run+" ") {
+			continue
+		}
+		matches++
+		if !strings.Contains(run, strings.Join(cc.lines[c.header-1:c.bracket], "\n")) || cc.credit(c).verdict != creditCredited {
+			return fmt.Errorf("verifier identity, admission or span credit unavailable")
+		}
+	}
+	if matches != 1 {
+		return fmt.Errorf("missing or replayed admission")
+	}
+	return nil
 }

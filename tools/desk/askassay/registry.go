@@ -125,8 +125,9 @@ type Question struct {
 	// SaturatesAt is the cap at which this question's count stops being a
 	// count. When a probe returns a value at or above it, [Computed]
 	// downgrades to could-not-check, because a full page and a truncated page
-	// are the same bytes. 0 means the source has no row cap — which is a
-	// claim the Limit field has to justify in words.
+	// are the same bytes. 0 means no cap applies to the final count.
+	// Per-repository caps apply before aggregation and are checked by
+	// Classify against the report. Limit describes the scope in words.
 	SaturatesAt int64
 
 	// EmptyMeansZero declares that an empty payload from THIS source is a
@@ -185,6 +186,12 @@ func (q Question) Validate() error {
 	}
 	return nil
 }
+
+const (
+	actionReportCmd    = "deskboard actions --json"
+	inventoryReportCmd = "deskboard prs --json"
+	prCountLimit       = "100 open PRs per watched repository. A capped or unreadable repository makes the count unavailable."
+)
 
 // registry is the closed set of question classes this pane can answer. A
 // question that is not here has no source, and a figure with no source does
@@ -323,10 +330,10 @@ var registry = map[string]Question{
 		Text:  "how many PRs are waiting on an action?",
 		Class: ClassPRState,
 		Source: Source{
-			Cmd:    `deskboard actions --json`,
-			Probe:  "count of action rows whose action field equals <action>",
+			Cmd:    actionReportCmd,
+			Probe:  "when prPopulation.complete is true, count entries in rows whose action equals <action>",
 			Window: "instantaneous, over the watched repo set",
-			Limit:  "the watched repo set, and the forge's own paging behind the verb. A 403 from the secondary rate limit surfaces as an empty or short set with a non-zero exit — which is why an empty payload here is could-not-check",
+			Limit:  prCountLimit,
 		},
 		Caveats: []string{CaveatNoHeadSHA},
 	},
@@ -336,10 +343,10 @@ var registry = map[string]Question{
 		Text:  "how many PRs are open?",
 		Class: ClassPRState,
 		Source: Source{
-			Cmd:    `deskboard prs --json`,
-			Probe:  "the length of the returned PR array",
+			Cmd:    inventoryReportCmd,
+			Probe:  "when prPopulation.complete is true and repoCoverage lists no unreadable repositories, count entries in prs",
 			Window: "instantaneous, over the watched repo set",
-			Limit:  "the watched repo set. This verb DOES carry a head SHA per row; it is the only place one comes from",
+			Limit:  prCountLimit,
 		},
 		Caveats: []string{CaveatNoReviewState},
 	},

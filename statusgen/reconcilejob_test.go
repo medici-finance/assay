@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // The scheduled reconcile tick — the reconcile job's own clone, compute and
@@ -332,6 +334,9 @@ func stepEnv(t *testing.T, st wfStep, outputs map[string]string) []string {
 		"${{ github.token }}":                 readTokenSentinel,
 		appTokenExpr:                          writeTokenSentinel,
 		"${{ steps.compute.outputs.commit }}": outputs["commit"],
+		// The model-autoflip step's stuck-candidate switch: unset by default,
+		// which is how the rig runs it (exit 2 warns, never fails).
+		"${{ vars.ASSAY_AUTOFLIP_STUCK_FAILS }}": "",
 	}
 	for _, r := range rosterEnv {
 		known[r.expr] = r.fixture
@@ -804,7 +809,7 @@ func TestReconcileJobBuildIgnoresGoWork(t *testing.T) {
 		cmd := exec.Command("go", "env", "GOWORK")
 		cmd.Dir = build
 		cmd.Env = env
-		out, err := cmd.CombinedOutput()
+		out, err := goquiet.Cmd(cmd).CombinedOutput()
 		if err != nil {
 			t.Fatalf("go env GOWORK: %v\n%s", err, out)
 		}

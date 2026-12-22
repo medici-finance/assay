@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/deskcore/issueflow"
 	"gopkg.in/yaml.v3"
 )
 
@@ -26,18 +27,21 @@ import (
 // it is not a brief-*.md file, so every brief-v1 gate — which globs brief-*.md —
 // simply never sees it. Its lifecycle is issue-driven (close-out).
 type Placeholder struct {
-	Path      string
-	Brief     string   // "<stream>/<stem>", e.g. "issue-loop/issue-300"
-	Issue     int      // GitHub issue number
-	Repo      string   // "owner/name"
-	Wave      int      // default 0
-	Effort    string   // DERIVED (default M) unless overridden in frontmatter
-	Gate      string   // DERIVED from labels/title (model|human) unless overridden
-	Status    string   // lifecycle token; default "todo"
-	Labels    []string // issue labels — drives gate derivation + the bug-label boost
-	Value     string   // optional low|med|high scoring input
-	Blocked   string   // "" or "awaiting-issue-response"; excludes from Next-up
-	BlockedAt string   // ISO 8601 timestamp when blocked was set; "" when not blocked
+	HandoffAssessment issueflow.IntakeAssessment
+	Handoff           string
+	HandoffOpened     string // the `handoff-opened:` key, as written
+	Path              string
+	Brief             string   // "<stream>/<stem>", e.g. "issue-loop/issue-300"
+	Issue             int      // GitHub issue number
+	Repo              string   // "owner/name"
+	Wave              int      // default 0
+	Effort            string   // DERIVED (default M) unless overridden in frontmatter
+	Gate              string   // DERIVED from labels/title (model|human) unless overridden
+	Status            string   // lifecycle token; default "todo"
+	Labels            []string // issue labels — drives gate derivation + the bug-label boost
+	Value             string   // optional low|med|high scoring input
+	Blocked           string   // "" or "awaiting-issue-response"; excludes from Next-up
+	BlockedAt         string   // ISO 8601 timestamp when blocked was set; "" when not blocked
 	// CloseCandidate is the optional (D4) verdict marking a
 	// placeholder whose DELIVERABLE is a reviewed close-PR that no merge would
 	// produce (FIXED-NOT-CLOSED|WONTFIX|DUPLICATE|STALE). "" for the normal
@@ -184,23 +188,37 @@ func derivePlaceholderEffort(labels []string, title string) string {
 // placeholderFilePaths returns the sorted, de-duplicated placeholder file paths
 // (issue-<NN>.md and <repo-slug>-issue-<NN>.md) in a stream directory. Non-
 // conforming names that a loose glob may catch are filtered by placeholderNameRe.
+//
+// It matches both globs against ONE listing of the directory, read through
+// readDirMemo, which briefFilePaths then shares, instead of two filepath.Glob
+// listings per stream: on a real tree each directory open is a measurable part of
+// what hydration costs next to the bare load (statusgen/44, issue #6900). An
+// unreadable directory yields no paths, as Glob did.
 func placeholderFilePaths(s *Stream) []string {
-	var matches []string
-	for _, pat := range []string{"issue-*.md", "*-issue-*.md"} {
-		m, _ := filepath.Glob(filepath.Join(s.Dir, pat))
-		matches = append(matches, m...)
+	entries, err := readDirMemo(s.Dir)
+	if err != nil {
+		return nil
 	}
-	seen := map[string]bool{}
 	var out []string
-	for _, p := range matches {
-		if seen[p] || !placeholderNameRe.MatchString(filepath.Base(p)) {
+	for _, e := range entries {
+		name := e.Name()
+		if !placeholderGlobMatch(name) || !placeholderNameRe.MatchString(name) {
 			continue
 		}
-		seen[p] = true
-		out = append(out, p)
+		out = append(out, filepath.Join(s.Dir, name))
 	}
 	sort.Strings(out)
 	return out
+}
+
+// placeholderGlobMatch reports whether name matches either placeholder glob.
+func placeholderGlobMatch(name string) bool {
+	for _, pat := range []string{"issue-*.md", "*-issue-*.md"} {
+		if ok, _ := filepath.Match(pat, name); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // archivedPlaceholderFilePaths returns the sorted, de-duplicated placeholder file
@@ -358,6 +376,12 @@ func parsePlaceholderFile(path string) (*Placeholder, bool, error) {
 	if len(bad) > 0 {
 		return nil, false, fmt.Errorf("%s: %s", path, strings.Join(bad, "; "))
 	}
+	handoff, _ := data["handoff"].(string)
+	ph.Handoff = handoff
+	opened, _ := data["handoff-opened"].(string)
+	ph.HandoffOpened = opened
+	h, herr := readIntakeHandoff(path, handoff)
+	ph.HandoffAssessment = assessRecordedIntake(h, fmt.Sprintf("%s#%d", ph.Repo, ph.Issue), opened, ph.Labels, herr == nil)
 	return ph, true, nil
 }
 
@@ -383,15 +407,19 @@ func (p *Placeholder) toBrief() Brief {
 	if p.Blocked != "" {
 		title = fmt.Sprintf("[blocked:%s] %s", p.Blocked, title)
 	}
+	if !issueflow.RepairDispositionSettled(p.HandoffAssessment) {
+		title = fmt.Sprintf("[intake:%s] %s", firstIntakeState(p.HandoffAssessment.State), title)
+	}
 	return Brief{
-		Num:     placeholderNum(p.Path),
-		Title:   title,
-		Wave:    p.Wave,
-		Effort:  p.Effort,
-		Status:  p.Status,
-		Schema:  "placeholder-v1",
-		Value:   p.Value,
-		Blocked: p.Blocked,
+		IntakeAssessment: p.HandoffAssessment,
+		Num:              placeholderNum(p.Path),
+		Title:            title,
+		Wave:             p.Wave,
+		Effort:           p.Effort,
+		Status:           p.Status,
+		Schema:           "placeholder-v1",
+		Value:            p.Value,
+		Blocked:          p.Blocked,
 		// The placeholder's own issue, as a full ref, for the main-red arm.
 		IssueRefs: []string{fmt.Sprintf("%s#%d", p.Repo, p.Issue)},
 	}
@@ -506,4 +534,11 @@ func claimedPlaceholders(streams []*Stream, branches []string) map[string]bool {
 		}
 	}
 	return claimed
+}
+
+func firstIntakeState(state string) string {
+	if state == "" {
+		return "classification-needed"
+	}
+	return state
 }

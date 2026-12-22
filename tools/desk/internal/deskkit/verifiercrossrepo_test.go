@@ -21,7 +21,15 @@ func crossRepoVisibilityRoster(t *testing.T, tracking, source string) {
 	t.Helper()
 	cfgMu.Lock()
 	previous, once := cfgValue, cfgOnce
-	cfgValue = parseConfig(ClassWrite, "offline fixture", parseDotenv(strings.ReplaceAll(raisedByFixtureRoster, "example-desk-app", "example-desk")+"\nASSAY_ALLOWED_REPOS=example-org/one:ci:"+source+",example-org/tracking:ci:"+tracking+"\n"))
+	// "unknown" writes a bare entry with no visibility token, so that side reads
+	// VisibilityUnknown rather than a parse problem.
+	entry := func(slug, vis string) string {
+		if vis == "unknown" {
+			return slug
+		}
+		return slug + ":ci:" + vis
+	}
+	cfgValue = parseConfig(ClassWrite, "offline fixture", parseDotenv(strings.ReplaceAll(raisedByFixtureRoster, "example-desk-app", "example-desk")+"\nASSAY_ALLOWED_REPOS="+entry("example-org/one", source)+","+entry("example-org/tracking", tracking)+"\n"))
 	cfgOnce = true
 	cfgMu.Unlock()
 	t.Cleanup(func() { cfgMu.Lock(); cfgValue, cfgOnce = previous, once; cfgMu.Unlock() })
@@ -443,4 +451,68 @@ func attestGitOutput(t *testing.T, root string, args ...string) string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// TestVerifierVisibilityRank — the tracking destination may not be MORE visible than the
+// deliverable repository: private < internal < public. An internal tracker must refuse a
+// private source, which a check keyed only on "public" would admit.
+//
+// regression: #4978
+func TestVerifierVisibilityRank(t *testing.T) {
+	for _, tc := range []struct {
+		tracking, source string
+		ok               bool
+	}{
+		{"internal", "private", false},
+		{"public", "internal", false},
+		{"internal", "internal", true},
+		{"internal", "public", true},
+		{"private", "internal", true},
+		// An unstated visibility on either side cannot be ranked and refuses, even
+		// against the least exposed (private) or most exposed (public) other side.
+		{"unknown", "private", false},
+		{"public", "unknown", false},
+	} {
+		t.Run(tc.tracking+"-"+tc.source, func(t *testing.T) {
+			crossRepoVisibilityRoster(t, tc.tracking, tc.source)
+			if !EffectiveConfig().Configured() {
+				t.Fatalf("fixture roster did not load: %v", EffectiveConfig().Problems)
+			}
+			err := verifierVisibility("example-org/tracking", "example-org/one")
+			if (err == nil) != tc.ok {
+				t.Fatalf("verifierVisibility(tracking=%s, source=%s) = %v, want ok=%v", tc.tracking, tc.source, err, tc.ok)
+			}
+		})
+	}
+}
+
+// TestCrossRepoCaseVariantBrief: on a case-insensitive file system a tracking
+// brief named through another letter case of its checkout is the same brief,
+// and prepares as a cross-repository run.
+// regression: #9187
+func TestCrossRepoCaseVariantBrief(t *testing.T) {
+	crossRepoRoster(t)
+	home := crossRepoGitFixture(t, "example-org/one", "source.txt", "observed deliverable\n")
+	brief := "docs/streams/sample/brief-01-check.md"
+	tracking := crossRepoGitFixture(t, "example-org/tracking", brief, "# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `test -f source.txt` | exit 0 |\n\n## Evidence\n\nPending.\n")
+	parent := filepath.Dir(tracking)
+	variant := filepath.Join(filepath.Dir(parent), strings.ToUpper(filepath.Base(parent)), filepath.Base(tracking))
+	a, err := os.Stat(tracking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.Stat(variant); variant == tracking || err != nil || !os.SameFile(a, b) {
+		t.Skip("case-sensitive file system: no second spelling of the tracking checkout")
+	}
+	if err := PrepareVerifierAttestation(home, "example-org/one", filepath.Join(variant, brief), "gpt-6-astra", "strong"); err != nil {
+		t.Fatalf("case-variant tracking brief refused: %v", err)
+	}
+	r, err := verifierLoad(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(r.TrackingHome)) })
+	if r.Binding.Brief != brief {
+		t.Fatalf("bound brief %q, want %q", r.Binding.Brief, brief)
+	}
 }

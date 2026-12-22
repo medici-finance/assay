@@ -10,8 +10,9 @@
 //     form error, not a head mismatch: see headFormError) — a verdict never lands on
 //     unreviewed code;
 //   - the ready flip happens ONLY when the App has APPROVED at the CURRENT head, CI is
-//     green, (for risk-classed PRs) a Security-Review: pass verdict exists at head, and the
-//     desk-decided condition deskflip enforces holds (deskkit.DeskDecidedRefusal, #1694);
+//     green, (for risk-classed PRs) a Security-Review: pass verdict exists at head, the
+//     desk-decided condition deskflip enforces holds (deskkit.DeskDecidedRefusal, #1694),
+//     and no `Hold-until: #N` line in the description is unlifted (deskkit.HoldUntilGate);
 //   - the security verdict is its own verb and its own REVIEW (`security-review`), because
 //     the flip gate reads reviews and never comments — a comment-shaped pass is invisible
 //     to it (#513 / #438);
@@ -21,9 +22,11 @@
 // verdict verbs and reads the verdict back. It does make one write the other verbs do not —
 // it releases the review-dispatch claim named by --claim, which must be this change's claim
 // for the lane whose verdict it just posted — and it writes a second audit line for that
-// release. It does not check who placed the claim.
+// release. It checks the holder and the checkout's dispatch ref before releasing.
 //
-// The tool has NO other verbs — no merge, close, un-ready, edit, or label.
+// The tool has NO other verbs — no merge, close, un-ready, edit, or label. `ready`'s
+// post-flip backstop is the one un-ready, and it is never a verb of its own (ruling:
+// https://github.com/medici-finance/assay/issues/6242#issuecomment-6812384155).
 // Every invocation runs the deskkit kill switch first, audits exactly one line (`finish`:
 // one for the post step and, when it reaches the release, one for the release),
 // and fails closed on anything it cannot positively verify.
@@ -254,8 +257,8 @@ func parseVerdictArgs(verb, verdictValues string, argv []string, extra ...func(*
 // WHY THE TOOL EMITS IT (#197). `deskpost review --head` exists so a verdict
 // cannot be misattributed to a commit it did not assess. The sanctioned fallback,
 // `gh pr review`, has NO head-pinning flag: it attaches to whatever the head is AT POST
-// TIME. Observed on #195 — exit 4, re-posted via the install token, and a
-// CHANGES_REQUESTED written against `151ebe99` landed on `2bbf529c`, a commit that had
+// TIME. Observed once — exit 4, re-posted via the install token, and a
+// CHANGES_REQUESTED written against an earlier commit landed on a later one that had
 // already fixed two of its three findings. Both exit 0; nothing in the output signals it.
 // A stale CHANGES_REQUESTED blocks a flip on closed findings; a stale APPROVED certifies
 // a commit nobody reviewed.
@@ -399,8 +402,8 @@ func cmdComment(argv []string) int {
 	//
 	// When it IS given, it is enforced exactly as `review --head` is (#513,
 	// second defect). Without it the tool stamps whichever head is live at POST time into
-	// the audit ledger and the idempotency key — on #505 the reviewer examined
-	// f9c9ca94 and the recorded head was d7b2d1d3, because a merge landed mid-review. That
+	// the audit ledger and the idempotency key — on one review the reviewer examined
+	// one commit and the recorded head was a later one, because a merge landed mid-review. That
 	// one was a clean keep-current merge so the body's conclusions still held, but the tool
 	// guaranteed nothing: it would have stamped the new head identically had the push been
 	// real work, and a head-pinned claim recorded against a commit nobody read is the same
@@ -520,9 +523,19 @@ the two verdict verbs (a risk-classed PR needs BOTH at the same head):
                    review — state COMMENTED, so `+"`ready`"+`'s gate (e) can read it while the
                    board's review state is NOT flipped to APPROVED over live correctness
                    findings. A FAIL is submitted as REQUEST_CHANGES. Do NOT post a clean
-                   security pass as a plain comment: `+"`ready`"+` reads reviews, never
-                   comments, so a comment-shaped pass leaves a risk-classed PR unflippable
-                   (#513 / #438).
+                   security pass as a plain comment: `+"`ready`"+` admits on reviews, never
+                   on comments, so a comment-shaped pass leaves a risk-classed PR
+                   unflippable (#513 / #438).
+  ready            a description line `+"`Hold-until: #<number>`"+` refuses the flip (exit 6) until that
+                   pull request of the same repository has merged; a hold line that cannot be
+                   read is exit 5 (hold-until, the condition deskflip and deskautolane run).
+  ready            also refuses (exit 6, could-not-check) a head the post-flip check below
+                   already returned to draft: a trusted comment carrying that check's hidden
+                   marker for the CURRENT head, while a fresh merge-requirement read shows
+                   the cause the marker records still holds (#7096). The same condition as
+                   deskflip's not-reverted. It is the one read of the comment thread `+"`ready`"+`
+                   makes, and it can only refuse, never admit. A comment thread or a
+                   requirement read it cannot read is also exit 6. A new head clears it (#6254).
 
 targets:
   comment        reviewer-role callers only: DESK_LOOP must resolve to reviewer.
@@ -544,6 +557,28 @@ targets:
                  pull requests ONLY. Given an issue number they refuse (exit 5) and name
                  `+"`comment`"+` — they never report it as unverifiable (exit 6).
 
+after the ready flip:
+  ready          reads the forge's merge state (GitHub's mergeStateStatus) with the PR's
+                 draft flag, re-reading an UNKNOWN or DRAFT state, or a PR that still reads
+                 as a draft, for up to 30s: ready means mergeable per the forge. GitHub
+                 reports a draft as BLOCKED, so a draft read is never a revert. DIRTY on a
+                 PR that is NOT a draft returns it to draft with one comment naming the
+                 state and the head, and exits 5 (exit 6, nothing retried, if the return
+                 to draft fails). BLOCKED is computed for the reader, so on a BLOCKED read
+                 it reads the requirements every reader sees alike (no merge conflict,
+                 the review decision, every required check at the head): any one unmet,
+                 a read that fails, or a base-branch rule the read sees but does not
+                 evaluate (conversation resolution, signed commits, a merge queue ...)
+                 reverts the same way and the comment names it, its marker recording the
+                 cause; all met, with no such rule, leaves it ready with a could-not-check
+                 comment and notice. A mergeable verdict of UNKNOWN is re-read within the
+                 same 30s bound; still UNKNOWN then, it is could-not-check and never a
+                 recorded cause (#7096).
+                 CLEAN, HAS_HOOKS, UNSTABLE and BEHIND leave it ready. Anything else at 30s, a draft included, leaves it ready with a
+                 could-not-check comment and notice. This is
+                 the only un-ready and never a verb of its own (ruling:
+                 https://github.com/medici-finance/assay/issues/6242#issuecomment-6812384155).
+
 finishing a review (one command instead of three):
   finish         `+"`finish review …`"+` / `+"`finish security-review …`"+` take that verb's arguments plus
                  --claim <claim key> (the dispatch claim your assignment names). In order,
@@ -556,6 +591,9 @@ finishing a review (one command instead of three):
                       and write an audit line for the release.
                  Then ONE line on stdout:
                    deskpost finish: review=<link or id> state=<STATE> head=<sha> claim=released|already-released
+                 Review assignments supply --review-home <checkout> and --dispatch-ref <attempt>.
+                 Finish saves the confirmed review handoff before releasing the claim. After the
+                 parent acknowledges reviewer exit, deskwt retires the checkout when eligible.
                  A stop names the step and what was and was not done; nothing after the
                  failed step runs. Running the same command again does not post the verdict
                  a second time: a review by the reviewer identity with this body at --head is
@@ -566,7 +604,8 @@ finishing a review (one command instead of three):
                  claim is released LAST because the post step needs it held. --claim must be
                  a review claim of this change AND of this lane — a key with a "security"
                  segment for "finish security-review", one without for "finish review" (exit
-                 2 otherwise, before anything is posted). Who placed the claim is not checked.
+                 2 otherwise, before anything is posted). Run finish from the assigned review checkout. Its receipt must match the holder and dispatch run.
+                 Older claims lacking run evidence stay held for the dispatching desk.
                  With --dry-run only step 1 is rehearsed.
 
 modifiers (every mutating verb; both default off):

@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"os/exec"
-	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -59,9 +58,10 @@ func runGitStreams(dir string, args ...string) (stdout, stderr string, err error
 	// any git argv" assertion still runs against the real constructed argv.
 	r := deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Start: execCommand})
 	if r.Failed() {
-		// The message reads as it always did — `git <argv> failed — git said: <first line>`
-		// — but the whole diagnosis now RIDES on the error rather than only being rendered
-		// into it: git's exit status, its stderr in full, and the argv as executed, which is
+		// The message reads `git <argv> failed — git said: <stderr>`, every stderr line joined
+		// onto one line (deskkit ToolRun.Said): git prints progress such as `Preparing worktree`
+		// ahead of the `fatal:` line that names the cause (#6115). The whole diagnosis also
+		// RIDES on the error rather than only being rendered into it: git's exit status, its stderr in full, and the argv as executed, which is
 		// what DESK_TRACE prints. Before this, a deskwt failure gave a trace nothing to show.
 		//
 		// The verdict is deliberately ExitUnverifiable, not ExitRefused. git's own exit
@@ -69,7 +69,7 @@ func runGitStreams(dir string, args ...string) (stdout, stderr string, err error
 		// control said no". Every caller that turns a git failure into a REFUSAL does so on
 		// its own reading of the repository state, above this line — see cmdAdd's branch
 		// guard — and that reading is untouched here.
-		return r.Stdout, r.Stderr, r.Fail(deskkit.ExitUnverifiable, "git %s", strings.Join(args, " "))
+		return r.Stdout, r.Stderr, r.Fail(deskkit.ExitUnverifiable, "git %s", deskkit.RedactRemoteArgv(args))
 	}
 	return r.Stdout, r.Stderr, nil
 }

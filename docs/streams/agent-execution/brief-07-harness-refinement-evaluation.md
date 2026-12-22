@@ -16,7 +16,7 @@ exec-tier: "strong"
 exec-tier-why: "Experimental validity, protected authority boundaries and cross-task evidence require design judgment."
 domain: "complex"
 outcome: "none"
-consumers: ["loopadmin/experiments/harnessrefinement: follow-up agent-execution/07 (this brief; flips to fixed-here when the implementation edits the path)", "docs/reports/agent-execution/harness-refinement.md: follow-up agent-execution/07 (this brief; flips to fixed-here when the implementation edits the path)", "performance-collection/09 proposal loop: out-of-scope (retains proposal scheduling, approved effects and promotion; this investigation only supplies experimental evidence)", "installed skills and runtime profiles: out-of-scope (no live edit or promotion in this brief)"]
+consumers: ["loopadmin/experiments/harnessrefinement: fixed-here", "docs/reports/agent-execution/harness-refinement.md: fixed-here", "performance-collection/09 proposal loop: out-of-scope (retains proposal scheduling, approved effects and promotion; this investigation only supplies experimental evidence)", "installed skills and runtime profiles: out-of-scope (no live edit or promotion in this brief)"]
 version: 1
 id: "a39c5fdb-370a-4459-a7a7-59b083eb7585"
 ---
@@ -25,7 +25,7 @@ id: "a39c5fdb-370a-4459-a7a7-59b083eb7585"
 
 ## Context
 
-files: `loopadmin/experiments/harnessrefinement/` (planned), `loopadmin/testdata/harnessrefinement/` (planned), `docs/reports/agent-execution/harness-refinement.md` (planned), and a changelog fragment. These are an offline experiment and report, not a production refinement engine.
+files: `loopadmin/experiments/harnessrefinement/` (planned), `loopadmin/testdata/harnessrefinement/` (planned), `docs/reports/agent-execution/harness-refinement.md` (planned) — and a changelog fragment. These are an offline experiment and report, not a production refinement engine.
 
 single-point-of-failure: the allowed-change boundary on a proposed profile — behind it, execution fixtures have no publisher/operator capability and an independently owned held-out evaluator rejects regressions and contaminated results.
 
@@ -76,6 +76,35 @@ Probe overfit, contaminated grading, harmful composition, control edits and omit
 ## Evidence
 
 <!-- Independent verifier records exact command, result, subject/environment and date. -->
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd loopadmin && refinement_out=$(mktemp) && trap 'rm -f "$refinement_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementProtectedBundle$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementProtectedBundle " "$refinement_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 645bb0f94808 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd loopadmin && refinement_out=$(mktemp) && trap 'rm -f "$refinement_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementHeldoutAndContamination$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementHeldoutAndContamination " "$refinement_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 645bb0f94808 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `(cd loopadmin && refinement_out=$(mktemp) && trap 'rm -f "$refinement_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementCostAndEvidence$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementCostAndEvidence " "$refinement_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 645bb0f94808 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `statusgen --consumers --brief agent-execution/07 --base $(git merge-base origin/main HEAD)` | fail exit=2 sandbox=container-netns | sha256:ff892dfc5fcb | 2026-12-19 | assay-verifier-app[bot] @ 645bb0f94808 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:d0aad7d23b545bb24bf5ca5cf1556a1df1edf819bd5f4fc6caedf02ea4d052d0
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9410 run=e9e89dbf8602eaecca74106bde1bbfd72f80622e566a75772d4d18b5338ea20b source=645bb0f94808083a8decede3d6c113111daecbff brief=docs/streams/agent-execution/brief-07-harness-refinement-evaluation.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=e9e89dbf8602eaecca74106bde1bbfd72f80622e566a75772d4d18b5338ea20b source=645bb0f94808083a8decede3d6c113111daecbff tree=sha256:d0aad7d23b545bb24bf5ca5cf1556a1df1edf819bd5f4fc6caedf02ea4d052d0 witness=sha256:6c1406a9e9063e6da0a7d64046c7e555a4c6d7f713ea39d9d6f5245b92b68268 opened=2026-12-19T18:12:59Z closed=2026-12-19T18:22:05Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Verified at merged main 645bb0f94808083a8decede3d6c113111daecbff (admission medici-finance/assay#9410, model claude-opus-5-5, tier strong) in the container-netns bracket: pinned verify-runner image, network none, read-only root, git history and roster copy mounted read-only. The bracket digest reports verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The delivering change is 96bde65fce7a39016962deac8f123110ba5f59c2, merged by medici-finance/assay#9397. Fail-first was not required: every risk answer in the frontmatter is "no".
+
+Row accounting from the witness: 3 pass (rows 1, 2, 3), 1 fail (row 4), 0 could-not-run.
+
+- Rows 1, 2 and 3 pass in the container: each named test reports PASS at exit 0.
+- Row 4 is graded fail by the witness at exit 2, and that grade stands. The cause is the check definition, not the delivery. The command takes its base from the merge-base of origin/main and HEAD. On merged main that base is HEAD itself, so the diff is empty and statusgen printed "COULD-NOT-CHECK: assay:assay:agent-execution:07 is not in the diff against 645bb0f94808083a8decede3d6c113111daecbff, so this run carries no evidence about its claims — no entry was corroborated and none was disproved." The row's obligation, delivery-site corroboration, therefore had no verdict from this command. This is the post-merge consumers-row class tracked in medici-finance/assay#6099. Row 4 needs a Verify-row amendment that pins the delivery and its base, as was done for agent-execution/02. This is an amendment request, not a regrade.
+
+Supplemental probes (no acceptance credit, run in the same image or on a scratch copy outside the admitted tree):
+- statusgen --consumers --brief assay:assay:agent-execution:07 --delivery 96bde65fce7a39016962deac8f123110ba5f59c2 --base 9bc5dca4b348921987fa63c08bff0274f0eec7b5 gave: 2 corroborated (loopadmin/experiments/harnessrefinement and docs/reports/agent-execution/harness-refinement.md, both self-routes carried by the diff), 0 disproved, and 2 out-of-scope entries UNCHECKED and left to the reviewer (performance-collection/09 proposal loop; installed skills and runtime profiles).
+- I applied the six agent-execution/07 mutations retained in loopadmin/testdata/mutations.json one at a time to a scratch copy of the merged tree. Each named test failed under its mutation: two for row 1 (protected-policy overwrite after the bypass; class taken from the proposal), two for row 2 (executor reads held-out results; leakage no longer invalidates), and two for row 3 (probe and reflection cost omitted; unknown summed as zero). All six were killed. The unmutated copy passed first.
+
+Risk-bearing values: the trigger did not fire. Risk metadata is present, every answer is "no", and the item is reversible. Enumeration over the delivering diff's Go sources found no numeric threshold or bound. The literals are an authority binding, editableClass = {prompt, skill, tool-guidance} at loopadmin/experiments/harnessrefinement/bundle.go:43, with its complement protectedClass at bundle.go:45-48; the manifest floor m.Reference < 1 at bundle.go:269; and the fixture value reference_runs = 1 in loopadmin/testdata/harnessrefinement/trial.json. All of them are confined to an offline experiment and can be changed by an edit, and mutations M1 and M2 exercise the protected-class boundary. The brief selects no benefit threshold.
+
+**VERIFY: BLOCKED** — rows 1-3 pass; row 4 failed on its check definition (merge-base equals HEAD on merged main, so COULD-NOT-CHECK, exit 2), tracked as a class in medici-finance/assay#6099; no acceptance obligation was observed to fail.
 
 ## Review
 

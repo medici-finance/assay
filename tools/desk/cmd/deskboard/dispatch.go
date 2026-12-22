@@ -39,7 +39,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -50,6 +52,7 @@ import (
 // statusgen-side struct of the same name). The held-back counts travel WITH the
 // rows so an empty `rows` is never bare — see statusgen/dispatchqueue.go.
 type dispatchView struct {
+	Handoffs          []dispatchHandoff  `json:"handoffs,omitempty"`
 	Repo              string             `json:"repo"`
 	Rows              []statusgenDispRow `json:"rows"`
 	Eligible          int                `json:"eligible"`
@@ -74,27 +77,29 @@ type dispatchView struct {
 
 // statusgenDispRow is one row of `statusgen --next-up` before repo re-attribution.
 type statusgenDispRow struct {
-	Brief        string `json:"brief"`
-	Stream       string `json:"stream"`
-	Status       string `json:"status"`
-	Score        int    `json:"score"`
-	BlockedCount int    `json:"blockedCount"`
-	Repo         string `json:"repo"`
-	CriticalArm  string `json:"criticalArm"`
-	DriveSlug    string `json:"driveSlug"`
+	ReceiptDigest string `json:"receiptDigest,omitempty"`
+	Brief         string `json:"brief"`
+	Stream        string `json:"stream"`
+	Status        string `json:"status"`
+	Score         int    `json:"score"`
+	BlockedCount  int    `json:"blockedCount"`
+	Repo          string `json:"repo"`
+	CriticalArm   string `json:"criticalArm"`
+	DriveSlug     string `json:"driveSlug"`
 }
 
 // dispatchRow is one merged, repo-attributed row of the cross-repo dispatch queue.
 type dispatchRow struct {
-	Repo         string `json:"repo"`
-	Root         string `json:"root"`
-	Brief        string `json:"brief"`
-	Stream       string `json:"stream"`
-	Status       string `json:"status"`
-	Score        int    `json:"score"`
-	BlockedCount int    `json:"blockedCount"`
-	CriticalArm  string `json:"criticalArm,omitempty"`
-	DriveSlug    string `json:"driveSlug,omitempty"`
+	ReceiptDigest string `json:"receiptDigest,omitempty"`
+	Repo          string `json:"repo"`
+	Root          string `json:"root"`
+	Brief         string `json:"brief"`
+	Stream        string `json:"stream"`
+	Status        string `json:"status"`
+	Score         int    `json:"score"`
+	BlockedCount  int    `json:"blockedCount"`
+	CriticalArm   string `json:"criticalArm,omitempty"`
+	DriveSlug     string `json:"driveSlug,omitempty"`
 	// ExecTier is the brief's `exec-tier:` as the admission filter read it, "" when the
 	// brief declares none or was not read (admission.go).
 	ExecTier string `json:"execTier,omitempty"`
@@ -117,7 +122,26 @@ const (
 		"and the two sets are close to disjoint (#321)."
 )
 
+// Handoffs describe dependency edges, including those outside the capped queue.
+// Only Rows is a list of work to offer. Pickup rechecks every receipt.
+type dispatchHandoff struct {
+	Repo     string `json:"repo,omitempty"`
+	Producer string `json:"producer"`
+	Consumer string `json:"consumer"`
+	Needs    string `json:"needs,omitempty"`
+	Contract string `json:"contract"`
+	State    string `json:"state"`
+	Hold     string `json:"hold,omitempty"`
+	Owner    string `json:"owner,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Digest   string `json:"digest,omitempty"`
+	Landing  string `json:"landing_commit,omitempty"`
+	Result   string `json:"result,omitempty"`
+	Next     string `json:"next,omitempty"`
+}
+
 type dispatchReport struct {
+	Handoffs []dispatchHandoff `json:"handoffs,omitempty"`
 	Header
 	// Population / PopulationStatuses / PopulationNote state WHICH set these rows
 	// are, in-band, on every run — the same anti-conflation discipline cmdAwaiting
@@ -166,21 +190,76 @@ type dispatchReport struct {
 	// names rows KEPT because their brief or decision could not be read.
 	DispatchTier     string                  `json:"dispatchTier,omitempty"`
 	HeldByExecTier   int                     `json:"heldByExecTier"`
+	HeldByIssuePR    int                     `json:"heldByIssuePR,omitempty"`
+	IssuePRUnknown   int                     `json:"issuePRUnknown,omitempty"`
 	HeldByDecision   int                     `json:"heldByDecision"`
 	AdmissionHeld    []dispatchAdmissionHeld `json:"admissionHeld,omitempty"`
 	AdmissionUnknown []dispatchDegraded      `json:"admissionUnknown,omitempty"`
 	Rows             []dispatchRow           `json:"rows"`
 }
 
+var installedReceiptTool = deskkit.InstalledTool
+
+// Only a trusted installation may receive the desk's repository credential.
+// A diagnostic STATUSGEN_BIN override still works offline. Never substitute a
+// stored CLI login for the bound role or send the token to an arbitrary helper.
+func boardReceiptEnv(bin, repo string) ([]string, string) {
+	trusted, err := installedReceiptTool("statusgen")
+	if err != nil || bin != trusted {
+		return nil, "installed statusgen unavailable"
+	}
+	role, _, err := sessionRoleFn("deskboard")
+	if err != nil {
+		return nil, "no bound desk role"
+	}
+	token, _, err := mintTokenFn(role, repo)
+	if err != nil || strings.TrimSpace(token) == "" {
+		return nil, "role credential unavailable"
+	}
+	env := deskkit.DeskChildEnv(deskkit.StripRoleSecretEnv(os.Environ()))
+	out := env[:0]
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(key, "GH_") || strings.HasPrefix(key, "GITHUB_") {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return append(out, "GH_HOST=github.com", "GH_TOKEN="+token), ""
+}
+
+var receiptEnvForDispatch = boardReceiptEnv
+
 // nextUpForRoot runs `statusgen --next-up` against ONE root and returns its view.
 // Every failure is Unverifiable and names the root — the caller aborts (fail-closed).
 func nextUpForRoot(bin, absRoot, repo string) (dispatchView, error) {
+	var offline string
+	var env []string
+	declared := deskkit.TreeDeclaresHandoffs(filepath.Join(absRoot, "docs", "streams"))
+	if declared {
+		// A cell's PATH resolves a shim. For a normal sweep pass the role
+		// credential only to the installed executable, never through the shim.
+		if strings.TrimSpace(os.Getenv(statusgenBinEnv)) == "" {
+			if installed, err := installedReceiptTool("statusgen"); err == nil {
+				bin = installed
+			}
+		}
+		env, offline = receiptEnvForDispatch(bin, repo)
+	}
 	cmd := exec.Command(bin, "--next-up", "--root", absRoot, "--role-claims")
+	if declared && offline == "" {
+		cmd.Args = append(cmd.Args, "--consumer-receipts", "--forge")
+		cmd.Env = env
+		cmd.Dir = absRoot
+	}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := deskkit.OutputProcess(cmd)
 	if err != nil {
 		detail := strings.TrimSpace(stderr.String())
+		if cmd.Env != nil {
+			detail = ""
+		}
 		if detail != "" {
 			detail = ": " + detail
 		}
@@ -191,6 +270,13 @@ func nextUpForRoot(bin, absRoot, repo string) (dispatchView, error) {
 	if err := json.Unmarshal(out, &v); err != nil {
 		return dispatchView{}, deskkit.Unverifiable(
 			fmt.Sprintf("cannot parse statusgen --next-up output for %s (root %s)", repo, absRoot), err)
+	}
+	if offline != "" {
+		for i, h := range v.Handoffs {
+			if h.Reason == "receipt-unavailable-offline" {
+				v.Handoffs[i].Next = offline
+			}
+		}
 	}
 	return v, nil
 }
@@ -253,17 +339,22 @@ func mergeDispatch(hdr Header, verbUsed string, resolved []deskkit.RootConfig, v
 				Repo: repo, Root: r.Path, Reason: v.ClaimsReason,
 			})
 		}
+		for _, h := range v.Handoffs {
+			h.Repo = repo
+			rep.Handoffs = append(rep.Handoffs, h)
+		}
 		for _, row := range v.Rows {
 			rep.Rows = append(rep.Rows, dispatchRow{
-				Repo:         repo,
-				Root:         r.Path,
-				Brief:        row.Brief,
-				Stream:       row.Stream,
-				Status:       row.Status,
-				Score:        row.Score,
-				BlockedCount: row.BlockedCount,
-				CriticalArm:  row.CriticalArm,
-				DriveSlug:    row.DriveSlug,
+				ReceiptDigest: row.ReceiptDigest,
+				Repo:          repo,
+				Root:          r.Path,
+				Brief:         row.Brief,
+				Stream:        row.Stream,
+				Status:        row.Status,
+				Score:         row.Score,
+				BlockedCount:  row.BlockedCount,
+				CriticalArm:   row.CriticalArm,
+				DriveSlug:     row.DriveSlug,
 			})
 		}
 	}
@@ -349,6 +440,7 @@ func dispatchFromRoots(hdr Header, verbUsed string, rs rootSet, tier string) (*d
 	if err != nil {
 		return nil, err
 	}
+	applyDispatchIssueAdmission(rep)
 	applyBriefAdmission(rep, tier)
 	rep.Shown = len(rep.Rows)
 	return rep, nil
@@ -376,9 +468,7 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 		fmt.Fprintf(w, "population: %s (todo/in-progress, unclaimed) — the queue to START from; NOT `awaiting` (implemented/verified) (#321)\n",
 			rep.Population)
 		if rep.StatusgenSkew {
-			fmt.Fprintf(w, "WARN statusgen %s does not match the .assay-versions pin %s — "+
-				"reinstall the pinned binary (tools/statusgen/README.md)\n",
-				rep.StatusgenVersion, rep.StatusgenPinned)
+			fmt.Fprintln(w, statusgenSkewLine(rep.StatusgenVersion, rep.StatusgenPinned))
 		}
 		for _, r := range rep.Roots {
 			fmt.Fprintf(w, "  root %-24s %s\n", shortRepo(r.Repo), r.Path)
@@ -406,12 +496,21 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 		}
 		// Held-back decomposition: printed on EVERY run so an empty queue is never a
 		// bare "0". heldBackLine names which cap fired.
+		for _, h := range rep.Handoffs {
+			_, _ = fmt.Fprintf(w, "HANDOFF %s %s -> %s row %s: %s", h.Repo, h.Producer, h.Consumer, h.Contract, h.State)
+			for _, detail := range []string{h.Digest, h.Landing, h.Result, h.Hold, h.Reason, h.Owner, h.Next} {
+				if detail != "" {
+					_, _ = fmt.Fprintf(w, "  %s", detail)
+				}
+			}
+			_, _ = fmt.Fprintln(w)
+		}
 		fmt.Fprintf(w, "queue: %d shown of %d eligible; %s\n", rep.Shown, rep.Eligible, dispatchHeldBackLine(rep))
 		if len(rep.Rows) == 0 {
 			if rep.Eligible == 0 {
 				fmt.Fprintf(w, "(no dispatchable briefs — all %d configured root(s) read successfully; nothing at todo/in-progress is eligible + unclaimed)\n", len(rep.Roots))
 			} else {
-				fmt.Fprintf(w, "(0 shown but %d eligible — everything is held back by caps, NOT drained; see the queue line above)\n", rep.Eligible)
+				_, _ = fmt.Fprintf(w, "(0 shown but %d eligible — rows are held back; the queue is not drained; see the queue line above)\n", rep.Eligible)
 			}
 			return
 		}
@@ -429,6 +528,9 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 // drive is active, so a no-drive board renders exactly as before.
 func driveRowTags(r dispatchRow) string {
 	var s string
+	if r.ReceiptDigest != "" {
+		s += "  receipt:" + r.ReceiptDigest
+	}
 	if r.CriticalArm != "" {
 		s += "  critical:" + r.CriticalArm
 	}
@@ -443,7 +545,7 @@ func driveRowTags(r dispatchRow) string {
 // every run so "0 shown" is always accompanied by WHY.
 func dispatchHeldBackLine(rep *dispatchReport) string {
 	held := rep.HeldByStreamCap + rep.HeldBySpan + rep.HeldByDriveCap + rep.HeldByDriveWorkerCap +
-		rep.HeldByExecTier + rep.HeldByDecision
+		rep.HeldByExecTier + rep.HeldByDecision + rep.HeldByIssuePR + rep.IssuePRUnknown
 	if held == 0 {
 		return "0 held back"
 	}
@@ -463,6 +565,12 @@ func dispatchHeldBackLine(rep *dispatchReport) string {
 	}
 	if rep.HeldByExecTier > 0 {
 		parts = append(parts, fmt.Sprintf("%d by exec-tier stricter than --tier %s", rep.HeldByExecTier, rep.DispatchTier))
+	}
+	if rep.HeldByIssuePR > 0 {
+		parts = append(parts, fmt.Sprintf("%d represented by issue PRs", rep.HeldByIssuePR))
+	}
+	if rep.IssuePRUnknown > 0 {
+		parts = append(parts, fmt.Sprintf("%d issue PR reads unknown", rep.IssuePRUnknown))
 	}
 	if rep.HeldByDecision > 0 {
 		parts = append(parts, fmt.Sprintf("%d by an unruled human decision", rep.HeldByDecision))

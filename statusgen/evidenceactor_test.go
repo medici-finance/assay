@@ -66,22 +66,22 @@ func TestGithubIdentityFromEmail(t *testing.T) {
 // re-registered by somebody else must NOT match.
 func TestActorRefMatchesPrefersID(t *testing.T) {
 	pinned := actorRef{Login: "assay-verifier-app", ID: 300000005}
-	if !pinned.matches("assay-verifier-app", 300000005) {
+	if !pinned.Matches("assay-verifier-app", 300000005) {
 		t.Error("the pinned identity must match itself")
 	}
-	if pinned.matches("assay-verifier-app", 999) {
+	if pinned.Matches("assay-verifier-app", 999) {
 		t.Error("SAME LOGIN, DIFFERENT ACCOUNT must not match a pinned ref — that is the " +
 			"login-re-registration case the id exists to refuse")
 	}
-	if !pinned.matches("anything-else", 300000005) {
+	if !pinned.Matches("anything-else", 300000005) {
 		t.Error("the id is the comparison; the display login is not consulted when pinned")
 	}
 
 	unpinned := actorRef{Login: "assay-verifier-app"}
-	if !unpinned.matches("ASSAY-VERIFIER-APP", 42) {
+	if !unpinned.Matches("ASSAY-VERIFIER-APP", 42) {
 		t.Error("an unpinned ref falls back to a case-insensitive login match")
 	}
-	if unpinned.matches("someone-else", 42) {
+	if unpinned.Matches("someone-else", 42) {
 		t.Error("an unpinned ref must still reject a different login")
 	}
 }
@@ -569,6 +569,42 @@ func TestEvidenceActorRealRepoUncommittedIsNotBacked(t *testing.T) {
 	joined := strings.Join(evidenceActorNotices(root, streams), "\n")
 	if !strings.Contains(joined, "wip/01") {
 		t.Fatalf("an uncommitted rewrite of the whole Evidence section must not read as backed; got:\n%s", joined)
+	}
+}
+
+// regression: graph-execution/45 — the consumer receipt blames the producer brief at a
+// main-head commit through the same launch site as the working-tree Evidence read. A rev
+// must reach git: blaming the working tree instead would read a later author.
+func TestBlameEvidenceOutputAtCommit(t *testing.T) {
+	root := t.TempDir()
+	evActorGit(t, root, "init", "-q", "-b", "main")
+	path := filepath.Join(root, "brief.md")
+	if err := os.WriteFile(path, []byte("| 1 | `true` | pass | 2026-08-13 | v |\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAs(t, root, fixtureVerifierName, fixtureVerifierEmail, "verifier row")
+	rev, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("| 1 | `true` | pass | 2026-08-14 | v |\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAs(t, root, fixtureWorkerName, fixtureWorkerEmail, "worker rewrites the row")
+
+	at, err := blameEvidenceOutput(root, strings.TrimSpace(string(rev)), "brief.md", 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(at, "author-mail <"+fixtureVerifierEmail+">") {
+		t.Fatalf("blame at the verifier's commit must read the verifier; got:\n%s", at)
+	}
+	now, err := blameEvidenceOutput(root, "", "brief.md", 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(now, "author-mail <"+fixtureWorkerEmail+">") {
+		t.Fatalf("blame of the working tree must read the latest author; got:\n%s", now)
 	}
 }
 

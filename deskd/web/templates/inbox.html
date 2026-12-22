@@ -1,0 +1,83 @@
+{{define "inbox.html"}}<!doctype html>
+<html lang="en" data-view="{{.Filter.View}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decision inbox · Assay</title>
+<link rel="stylesheet" href="/static/inbox.css">
+{{if .WebMCPDev}}<script>
+// WebMCP diagnostics dev flag is ON (the service contract, DESKD_WEBMCP_DEV=1).
+// Read-only error buffer, wired as early as possible so it catches errors from
+// the rest of this page's load, not just from webmcp-diagnostics.js onward.
+// Never present when the flag is off — see web/web.go Deps.WebMCPDev.
+window.__webmcpDiagnostics = { errors: [] };
+window.addEventListener("error", function (e) {
+  window.__webmcpDiagnostics.errors.push({
+    type: "error", message: e.message || "", source: e.filename || "",
+    line: e.lineno || 0, at: new Date().toISOString(),
+  });
+});
+window.addEventListener("unhandledrejection", function (e) {
+  window.__webmcpDiagnostics.errors.push({
+    type: "unhandledrejection", message: String(e.reason), at: new Date().toISOString(),
+  });
+});
+</script>{{end}}
+</head>
+<body data-human-login="{{humanLogin}}" class="inbox">
+{{template "mast" .Viewer}}
+<main class="bound" id="queue">
+<div class="headline"><div>
+<p class="eyebrow">GitHub · This computer</p>
+<h1>Decision inbox</h1>
+<p class="stats"><span id="total">{{.Total}}</span> {{if eq .Total 1}}issue{{else}}issues{{end}} · <span class="urgent-count" data-urgent="{{.UrgentCount}}">{{.UrgentCount}} urgent</span>{{if .Filter.Cell}} · {{.Filter.Cell}}{{end}}{{if .Filter.Urgency}} · {{.Filter.Urgency}}{{end}}</p>
+</div>{{template "session"}}</div>
+<nav aria-label="Inbox filters" class="views">
+<a {{if and (not .Filter.Kind) (eq .Filter.State "open")}}aria-current="page"{{end}} href="/inbox?state=open">Open issues</a>
+<a {{if eq .Filter.Kind "needs-decision"}}aria-current="page"{{end}} href="/inbox?kind=needs-decision&amp;state=waiting">Waiting decisions</a>
+<a {{if eq .Filter.Kind "help-wanted"}}aria-current="page"{{end}} href="/inbox?kind=help-wanted&amp;state=open">Help wanted</a>
+<a {{if eq .Filter.Kind "question"}}aria-current="page"{{end}} href="/inbox?kind=question&amp;state=open">Questions</a>
+<a {{if and (not .Filter.Kind) (not .Filter.State)}}aria-current="page"{{end}} href="/inbox">All issues</a>
+</nav>
+<div class="tools">
+{{if .CanRank}}<a class="rank-link" data-delivery-check href="/inbox?view=top{{if .Filter.Cell}}&amp;cell={{.Filter.Cell}}{{end}}">Top 5 decisions <span aria-hidden="true">→</span></a>{{end}}
+<input type="search" id="search" aria-label="Filter current list" placeholder="Filter by title, repository or #…">
+<span id="matches" role="status"></span>
+<nav aria-label="Layout"><a {{if .Flat}}aria-current="page"{{end}} href="{{viewLink .Filter "flat"}}">List</a><a {{if not .Flat}}aria-current="page"{{end}} href="{{viewLink .Filter "grouped"}}">Grouped</a></nav>
+</div>
+<div role="status" id="delivery-progress"></div>
+{{template "feedback"}}
+<div id="empty" {{if .Total}}hidden{{end}}><h2>No matching issues</h2><p>Check the current filters or <a href="/inbox?state=open">view open issues</a>.</p></div>
+{{if .Flat}}
+<ul class="rows">{{range .Rows}}{{template "row" .}}{{end}}</ul>
+{{else}}
+{{range .Groups}}
+<section class="group {{if not .Collapsible}}no-collapse{{end}}" data-collapsible="{{.Collapsible}}" data-has-urgent="{{.HasUrgent}}">
+<h2>{{.Name}} · <span>{{len .Rows}}</span>{{if .HasUrgent}} · urgent{{end}}</h2>
+<ul class="rows">{{range .Rows}}{{template "row" .}}{{end}}</ul></section>
+{{end}}{{end}}
+<footer>Open an issue to answer it. <kbd>J</kbd> / <kbd>K</kbd> move between issues · <kbd>Space</kbd> preview · <kbd>Enter</kbd> open · <kbd>Esc</kbd> cancel selection</footer>
+</main>
+<script src="/static/app.js"></script>
+{{if .WebMCPDev}}<script src="/static/webmcp-diagnostics.js"></script>{{end}}
+</body></html>{{end}}
+{{define "row"}}
+<li class="row{{if .Gold}} gold{{end}}" data-id="{{.ID}}" data-gold="{{.Gold}}" data-answered="{{or .Answered .Closed}}" data-options-rev="{{.OptionsRev}}" data-platform-url="{{.PlatformURL}}" data-unparsed="{{.Unparsed}}" data-updated="{{.Updated}}" data-acked="{{.Acked}}">
+<div class="row-line">
+<a class="open-item" href="/item/{{.ID}}">
+<span class="ref">{{.Reference}}</span><span class="title">{{.Title}}</span>
+<span class="meta"><span class="chip-kind">{{kindName .Kind}}</span>
+<span class="chip-urg urg-{{.Urgency}}">{{.Urgency}}</span>
+{{if or .Closed .Answered}}Closed{{else if .Acked}}Acknowledged{{else if .Word}}{{.Glyph}} {{.Word}}{{end}}</span>
+<span class="age">{{humanAge .AgeSeconds}}</span></a>
+<button class="preview" aria-expanded="false" aria-controls="peek-{{.ID}}" aria-label="Preview {{.Reference}}">Preview</button>
+</div>
+<div id="peek-{{.ID}}" class="peek" hidden>
+{{if .Unparsed}}<pre>{{.RawBody}}</pre>{{else}}
+<div class="situation">{{.Situation}}</div>
+{{if .Gold}}<p class="warning">This decision is gold / irreversible. Open the issue to review it before answering.</p>
+{{else if and .Options (not .Answered) (not .Closed)}}{{template "options" .Options}}
+<button class="quick" type="button" disabled>Answer &amp; close</button>
+{{end}}{{range .Blocks}}<p>Blocks {{.Kind}} {{.Ident}}</p>{{end}}{{end}}
+<div class="row-links"><a href="/item/{{.ID}}">Open issue →</a><a href="{{.PlatformURL}}" target="_blank" rel="noopener noreferrer">View on GitHub ↗</a><small>{{.Provenance}}</small></div>
+</div></li>{{end}}

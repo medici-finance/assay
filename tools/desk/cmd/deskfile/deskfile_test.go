@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -134,7 +135,7 @@ func runTests(m *testing.M) int {
 	build := exec.Command("go", "build", "-o", filepath.Join(dir, "gh"), ".")
 	build.Dir = dir
 	build.Env = fakeBuildEnv()
-	if out, berr := build.CombinedOutput(); berr != nil {
+	if out, berr := goquiet.Cmd(build).CombinedOutput(); berr != nil {
 		fmt.Fprintf(os.Stderr, "build fake gh: %v\n%s\n", berr, out)
 		return 1
 	}
@@ -1515,7 +1516,17 @@ func TestSearchQueryIsAndOfTermsNotAPhrase(t *testing.T) {
 	if rc != deskkit.ExitOK {
 		t.Fatalf("check on a unique title should pass, got %d\n%s", rc, out)
 	}
-	got := curForge.lastQuery
+	// The whole-title query runs FIRST; the phrase queries after it (#8023) are pinned by
+	// TestDedupePhraseOverlapReachesScoring. Every query must be qualifier-free.
+	if len(curForge.queries) == 0 {
+		t.Fatal("check ran no SearchIssues query")
+	}
+	for _, in := range curForge.queries {
+		if strings.Contains(in.Query, ":") {
+			t.Fatalf("a search query carries a %q qualifier character: %q", ":", in.Query)
+		}
+	}
+	got := curForge.queries[0].Query
 	if got != strings.Join(tokens, " ") {
 		t.Fatalf("SearchIssues query = %q, want the tokens space-joined %q (AND-of-terms, not a phrase)",
 			got, strings.Join(tokens, " "))

@@ -81,8 +81,81 @@ var itemRefShortRe = regexp.MustCompile(`^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?
 
 // itemRefURLRe matches a forge web URL for one numbered object: everything between the host
 // and the kind segment is the project path, and the kind segment names the kind. GitLab
-// spells a project-scoped path with a `/-/` separator; GitHub does not.
-var itemRefURLRe = regexp.MustCompile(`^https?://[^/]+/(.+?)/(?:-/)?(issues|pull|pulls|merge_requests)/([0-9]+)/?$`)
+// spells a project-scoped path with a `/-/` separator; GitHub does not. The groups are
+// (scheme, host, project path, `-/` separator, kind segment, number); parseItemURL is the
+// only reader of them.
+var itemRefURLRe = regexp.MustCompile(`^(https?)://([^/]+)/(.+?)/(-/)?(issues|pull|pulls|merge_requests)/([0-9]+)/?$`)
+
+// itemURLHostRe is the host an item web URL may carry: a DNS name (letters, digits, dots
+// and hyphens, starting and ending alphanumeric) with an optional numeric port. itemRefURLRe
+// captures the host as anything up to the first `/`, so this is what keeps user info,
+// whitespace, mention or Markdown syntax out of a URL that is otherwise read as a reference.
+var itemURLHostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`)
+
+// itemURLSegRe is the charset of one project-path segment — the same characters the short
+// form's `owner/repo` accepts, so a URL cannot carry into ItemRef.Repo a value the short form
+// would refuse.
+var itemURLSegRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+// itemURL is one web URL read by itemRefURLRe: the parsed reference plus the URL facts a
+// caller that has to tell the forges apart needs (the comment-permalink parser).
+type itemURL struct {
+	scheme  string
+	host    string
+	dashSep bool   // the path carried GitLab's `/-/` separator
+	segment string // the kind segment as written: issues, pull, pulls or merge_requests
+	ref     ItemRef
+}
+
+// parseItemURL reads s as an item web URL. ok is false when s is not URL-shaped at all (the
+// caller then tries the short forms); a URL-shaped s that does not reduce to one repository
+// coordinate is an error, never a guess.
+func parseItemURL(s string) (itemURL, bool, error) {
+	m := itemRefURLRe.FindStringSubmatch(s)
+	if m == nil {
+		return itemURL{}, false, nil
+	}
+	// The host and every project-path segment are checked BEFORE anything else reads the
+	// URL, and a failure does not repeat the value: text that is not a host name or a path
+	// segment is exactly the text no refusal, receipt or comment should carry onward.
+	if !itemURLHostRe.MatchString(m[2]) {
+		return itemURL{}, true, Refused("refused: an item web URL's host must be a plain host name " +
+			"(letters, digits, dots and hyphens, optionally :port); this one is not, and the value is not " +
+			"repeated here — " + TypedRefForms())
+	}
+	segs := strings.Split(strings.Trim(m[3], "/"), "/")
+	for _, seg := range segs {
+		if !itemURLSegRe.MatchString(seg) {
+			return itemURL{}, true, Refused("refused: an item web URL's project path may hold only letters, " +
+				"digits, `_`, `.` and `-` in each segment; this one does not, and the value is not repeated " +
+				"here — " + TypedRefForms())
+		}
+	}
+	n, err := parseItemRefNumber(s, m[6])
+	if err != nil {
+		return itemURL{}, true, err
+	}
+	kind := TargetChange
+	if m[5] == "issues" {
+		kind = TargetIssue
+	}
+	// The project path between the host and the kind segment must reduce to the
+	// `owner/name` coordinate a ForgeRepo carries. A GitLab project nested more than one
+	// group deep does not, and picking two of its segments would address a DIFFERENT
+	// project that may well exist — so it is a refusal naming the shortfall rather than a
+	// silent re-target.
+	if len(segs) != 2 {
+		return itemURL{}, true, Refused(fmt.Sprintf(
+			"refused: cannot read an owner/repo coordinate out of %s — its project path is %q, which is "+
+				"not the two segments a repository coordinate carries. Address it as owner/repo%s%d, or as "+
+				"a bare %s%d against the repository the verb was given.",
+			StripControl(s), StripControl(m[3]), sigilFor(kind), n, sigilFor(kind), n))
+	}
+	return itemURL{
+		scheme: m[1], host: m[2], dashSep: m[4] != "", segment: m[5],
+		ref: ItemRef{Repo: segs[0] + "/" + segs[1], Number: n, Kind: kind},
+	}, true, nil
+}
 
 // ParseItemRef parses one item reference. It is the single home of the grammar this file's
 // header documents; no desk verb re-implements it.
@@ -96,31 +169,11 @@ func ParseItemRef(s string) (ItemRef, error) {
 		return ItemRef{}, Refused("refused: an empty item reference names nothing — " + TypedRefForms())
 	}
 
-	if m := itemRefURLRe.FindStringSubmatch(trimmed); m != nil {
-		n, err := parseItemRefNumber(trimmed, m[3])
+	if u, ok, err := parseItemURL(trimmed); ok {
 		if err != nil {
 			return ItemRef{}, err
 		}
-		kind := TargetChange
-		if m[2] == "issues" {
-			kind = TargetIssue
-		}
-		// The project path between the host and the kind segment must reduce to the
-		// `owner/name` coordinate a ForgeRepo carries. A GitLab project nested more than one
-		// group deep does not, and picking two of its segments would address a DIFFERENT
-		// project that may well exist — so it is a refusal naming the shortfall rather than a
-		// silent re-target.
-		segs := strings.Split(strings.Trim(m[1], "/"), "/")
-		switch len(segs) {
-		case 2:
-			return ItemRef{Repo: segs[0] + "/" + segs[1], Number: n, Kind: kind}, nil
-		default:
-			return ItemRef{}, Refused(fmt.Sprintf(
-				"refused: cannot read an owner/repo coordinate out of %s — its project path is %q, which is "+
-					"not the two segments a repository coordinate carries. Address it as owner/repo%s%d, or as "+
-					"a bare %s%d against the repository the verb was given.",
-				StripControl(trimmed), StripControl(m[1]), sigilFor(kind), n, sigilFor(kind), n))
-		}
+		return u.ref, nil
 	}
 
 	m := itemRefShortRe.FindStringSubmatch(trimmed)
@@ -188,10 +241,11 @@ func sigilFor(kind TargetKind) string {
 
 // parseItemRefNumber turns the digits out of a reference into a positive number. Zero is
 // refused: no forge numbers an object 0, so a `#0` is a malformed reference rather than an
-// object nobody has filed yet.
+// object nobody has filed yet. A leading zero is refused too: no forge writes `#040`, and
+// reading it as `#40` would accept a spelling that is not the reference it renders as.
 func parseItemRefNumber(ref, digits string) (int, error) {
 	n, err := strconv.Atoi(digits)
-	if err != nil || n <= 0 {
+	if err != nil || n <= 0 || strings.HasPrefix(digits, "0") {
 		return 0, Refused(fmt.Sprintf(
 			"refused: %s names item number %q, which is not a positive number",
 			StripControl(ref), StripControl(digits)))

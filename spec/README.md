@@ -12,21 +12,28 @@ specification for the Assay methodology — the brief format, the register syste
 and the lifecycle and status board. These documents define what a conforming
 implementation MUST do.
 
-The specification covers three domains:
+The specification covers the following contracts:
 
 | Document | Domain |
 |----------|--------|
+| [`milestone-v1.md`](./milestone-v1.md) | **Proposed, unimplemented:** delivery outcomes, scope and acceptance, versioned capability dependencies, contribution ownership, change propagation and report history. |
+| [`stream-v1.md`](./stream-v1.md) | **Proposed, unimplemented:** stream ownership and integration of milestone records and generated views; preserves existing stream behavior. |
 | [`brief-v1.md`](./brief-v1.md) | The brief-v1 schema: frontmatter fields, body structure, dependency rules, Verify tables, execution tiering, mid-flight change routing, and conformance requirements. |
 | [`registers-v1.md`](./registers-v1.md) | The append-only registers (FINDINGS, INTAKE; RETRO informative): per-entry-file storage and generated views, slug IDs, append-only and tombstone rules, deletion detection, and linter conformance. |
 | [`lifecycle-v1.md`](./lifecycle-v1.md) | The brief lifecycle (`todo` through `done`), the single-writer STATUS.md board, the Next-up work-queue semantics, review gates, and what the board does and does not measure. |
 | [`workflow-pattern-v1.md`](./workflow-pattern-v1.md) | The workflow-pattern-v1 schema: the node contract (kind, role, inputs, outputs, evidence, effects), risk class as a declared input (`risk-input`), the integration-check `join` node, and the role-to-effect-kind permission table. |
 | [`workflow-instance-v1.md`](./workflow-instance-v1.md) | The workflow-instance-v1 contract: one reviewed pattern bound to one work item in one Cell with pinned acceptance, policy, input and dependency references; instance, node and attempt identities; immutable contract with supersession, append-only records and a generation-keyed assignment projection; export/import with a seal and old-reader capability refusal; the role packet view and its handoff; human decisions as external authenticated acts. |
-| [`brief-flow-event-v1.md`](./brief-flow-event-v1.md) | The brief-flow event contract: stable-uuid brief identity with effective-dated aliases, canonical fact ids and corroboration, source precedence, role-only actors, the stage reducer (first milestones versus episodes), the board-historian adapter, the portable export, and report grouping and quantile rules. |
+| [`brief-flow-event-v1.md`](./brief-flow-event-v1.md) | The brief-flow event contract: stable-uuid brief identity with effective-dated aliases, canonical fact ids and corroboration, source precedence, role-only actors, the stage reducer (first milestones versus episodes), the board-historian adapter, the portable export, report grouping and quantile rules, and the wait, measurement-context and human-intervention records with their restricted and committed projection profiles. |
 | [`intake-exit-v1.md`](./intake-exit-v1.md) | The intake exit record: one text-free line per triaged inbound item naming its one exit, the deciding role (a closed role set, never a login) and tier, the times, and a typed ref to what the item became; written by the issue lane and exported from the intake register. |
 | [`loop-admin-runner-v1.md`](./loop-admin-runner-v1.md) | The loop-admin runner protocol: start, observe, cancel and reconcile under a stable launch identity, standing-desk and workflow-stage modes, capability declarations, the generation fence on result acceptance with the caller's own recheck, and credential exclusion. |
+| [`loop-admin-execution-profile-v1.md`](./loop-admin-execution-profile-v1.md) | The `execution-profile/v1` runner extension: qualified harness, model and backend profiles bound to their qualification evidence, resume and restart preservation per dimension with unknown kept apart from unsupported, admission before Start by the client and the adapter, and the execution report checked at acceptance. |
+| [`prepared-environment-v1.md`](./prepared-environment-v1.md) | Prepared-environment receipts: exact revisions, recipe, tool, skill, harness-bundle and image inputs, writable paths and policy references checked against what an observer reports before launch; per-instance-generation readiness bindings over a shared cell preparation; restoration with explicit continuity; reconcile before retry, no checkout over unpublished files, and release that holds or delegates to the retirement owner, never deletes. |
 | [`cell-workspaces-v1.md`](./cell-workspaces-v1.md) | The shared workspace contract: cell, repository, collision-resistant repository key, kind, owner scope, attempt, request and allocation identity; strict decoding and the canonical payload digest; idempotent allocation that refuses a reused key with a changed payload; the generation-checked lifecycle; typed refused, conflict and unknown outcomes; effect ports; and the caller dispositions the workspace caller census records. |
 | [`project-obligations-v1.md`](./project-obligations-v1.md) | Versioned source revisions with permitted use, obligation mappings that reference existing REQ ids, and project applicability decisions whose acceptance is a link to an existing DECISIONS record bound by an exact-subject digest; the model-input gate and the three-way split between source identity, permitted use and semantic correctness. |
 | [`context-handoff-v1.md`](./context-handoff-v1.md) | The context handoff a spec author gives a brief author when a change moves the plan: seven records (target and intent, discovery receipt, impact obligation, amendment obligation, preserved history, active-work binding, decisions and readiness), the revision-bound amendment manifest, qualified brief IDs and their two elisions, the refusal rules, and the canonical digest. |
+| [`portfolio-measurement-v1.md`](./portfolio-measurement-v1.md) | **Draft, advisory:** a versioned allocation policy (qualified REQ buckets, independent agent and human targets, an explicit weight table, optional authorized limits) and the read-only capacity ledger over runner segments and human decisions: dedupe and reconciliation, unknown coverage, undefined shares and divergence without effect. |
+| [`performance-event-v1.md`](./performance-event-v1.md) | **Proposed/draft:** the pseudonymous local performance event (closed kinds, typed measurement basis, aliased context, `log2ms-v1` distributions), consent and profiles, the collection policy, the local spool with its coverage manifest, retention and rollups, the report snapshot, and the batch and receipt a future collector answers with, plus the fixture conformance suite. |
+| [`review-assessment-v1.md`](./review-assessment-v1.md) | **Draft, advisory:** the performance and architecture review-profile assessment envelope, its context manifest and digest, observation kinds that keep measured results, budget violations, design opportunities and unknowns apart, finding references by review-finding-v1 identity, optional three-state usage, and the offline replay kit with packets that withhold labels and later repairs. |
 | [`cell-op-v1.md`](./cell-op-v1.md) | The cell-operation result and plan: the result document and its outcomes, reasons and exit codes, the plan with its JCS digest, fixed expiry and confirm code, batch plans, the state-changing invocations, the interactive apply order (confirm, re-measure, atomic consume, run), and the confirm's stated limit; approvals are deferred. |
 
 This specification does not state which repository or licence the Assay artifacts ship
@@ -90,6 +97,16 @@ declare itself conforming, and nothing in this specification checks that it is. 
 machine-checkable conformance fixture set is the intended remedy; until one exists, a
 conformance claim carries exactly the weight of its author's reputation.
 
+## Proposed delivery milestone contracts
+
+The milestone and stream integration drafts, and the explicitly proposed sections in
+the brief and lifecycle contracts, are not claims of reference-implementation support.
+The proposed prefixed brief labels and deprecation in brief §3.8 likewise require
+coordinated reader support; canonical internal brief IDs remain unchanged. These drafts
+do not add supported YAML fields, require existing streams to migrate, or authorize
+implementation. Their capability negotiation and rollout requirements must be implemented
+before use; they are excluded from current reference-implementation conformance claims.
+
 ## Reference implementation
 
 The reference implementation is `statusgen` — a repo-agnostic Go tool that
@@ -133,7 +150,8 @@ An adopter's green lint is silent about all of them.
 | `brief-v1.md` §9.2.10 (diagnostic shape) | No diagnostic carries a line number; the rule reference appears on some only. | A diagnostic is not machine-locatable within its file. | — |
 | `brief-v1.md` §5.4 (`unblocks` inversion) | Each `unblocks` entry is resolved to a real brief, but mutual inversion with the target's `depends` is never verified. | A one-way dependency edge lints clean, and the wave graph derived from it is wrong in one direction. | — |
 | `registers-v1.md` §9.2.6 (scoped-but-`new`) | Not implemented; the tool has the *inverse* alarm (it ages entries still marked `new`). | An entry scoped into a stream but left `new` is not flagged. | — |
-| `registers-v1.md` §9.2.8 (entry format) for FINDINGS | An entry with an empty `affects:` lints clean, though §4.3 requires one or more brief IDs. Holds for INTAKE (date + disposition key). | A finding that affects nothing passes, and excludes nothing. | — |
+| `registers-v1.md` §9.2.8 (entry format) for FINDINGS | An entry with an empty `affects:` lints clean, though §4.3 requires one or more brief IDs. Holds for INTAKE (date + disposition key). An incident (`kind: incident`, §4.6) may have an empty `affects:`, so this row does not cover incidents. | A finding that affects nothing passes, and excludes nothing. | — |
+| `registers-v1.md` §4.6 and §9.2.13 (incident object, postmortem gate) | Not implemented. The findings parser ignores `kind`, `sev`, `trigger`, `timeline`, `root-cause`, `actions`, `actions-become`, `run-by`, `postmortem-by` and `postmortem-ruling`, so an incident lints as an ordinary finding. | An incident with no severity, no cause or no tracked actions lints clean, and one closed with `resolved: true` and no independent postmortem sign-off is not flagged. The gate is specified; nothing enforces it yet. Even once enforced, the gate checks independence by normalised name only, and where a responder or the signer is the `human:<name>` placeholder (every human stamp on a public repository), including an agent-only `run-by` with a placeholder signer, it reports could-not-check (`independence-unchecked`) and the incident cannot close; a stamp that is neither a real name nor the placeholder is could-not-check too (`stamp-unparsed`). | — |
 | `registers-v1.md` §2.2 (generated view) for REQUIREMENTS | The entry directory is parsed and validated, but `docs/streams/REQUIREMENTS.md` is not generated: there is no view writer for this register. | A reader who wants the whole register reads the entry directory. No view can go stale, because none is written — but the single-writer view the section requires does not exist. | — |
 
 `brief-v1.md` §9.2.3 (wave-versus-`depends`) is **not** in this table: the specification

@@ -62,7 +62,7 @@
 # ---- Reused binary suite --------------------------------------------------
 # Pin the already-published desk-tools image; its static binaries (desk-tools
 # suite + statusgen) are copied into the final stage rather than recompiled.
-ARG DESK_TOOLS_IMAGE=ghcr.io/medici-finance/assay/desk-tools:v1.0.52@sha256:64f131ec208def087b50565a4ddd407b95bd89ac418a86597ad1bac1d29047d3
+ARG DESK_TOOLS_IMAGE=ghcr.io/medici-finance/assay/desk-tools:v1.0.106@sha256:768eef586addad4ca033c54eae420c8a5905d6c278b7fc2ac8639910c6849373
 FROM ${DESK_TOOLS_IMAGE} AS desktools
 
 # ---- git, built from a pinned upstream release ---------------------------
@@ -74,10 +74,11 @@ FROM ${DESK_TOOLS_IMAGE} AS desktools
 # (made over the uncompressed tar, by the git maintainer's release key), BEFORE
 # copying anything from it. Then set both ARGs from the release's entry and add
 # the same pair to knownGitTarballs in
-# tools/desk/internal/deskkit/gitfloor_test.go.
+# tools/desk/internal/deskkit/gitfloor_test.go, and set the same two ARGs in
+# images/verify-runner/Dockerfile (a test requires the two pairs to match).
 FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587 AS gitbuild
-ARG GIT_VERSION=2.56.0
-ARG GIT_TARBALL_SHA256=26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3
+ARG GIT_VERSION=2.56.1
+ARG GIT_TARBALL_SHA256=f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
 ENV DEBIAN_FRONTEND=noninteractive
 RUN set -eux; \
     apt-get update; \
@@ -126,9 +127,9 @@ ARG TARGETARCH=amd64
 #   NODE_VERSION — Node LTS; the runtime the interactive agent CLI installs onto.
 #                 Checksums: https://nodejs.org/dist/v<version>/SHASUMS256.txt
 #                 (signed by the Node release keys: SHASUMS256.txt.asc)
-ARG GO_VERSION=1.27.2
-ARG GO_SHA256_AMD64=ecbadb99091a3f46e31f5f934b068b1864eafa7995211b39eaddf76996045fe5
-ARG GO_SHA256_ARM64=94f3e30b8e374bc285e7dadc11e0865726b9bc6e85b841ccceaabc0214c6b7c8
+ARG GO_VERSION=1.27.4
+ARG GO_SHA256_AMD64=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+ARG GO_SHA256_ARM64=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
 ARG GH_VERSION=2.63.2
 ARG GH_SHA256_AMD64=912fdb1ca29cb005fb746fc5d2b787a289078923a29d0f9ec19a0b00272ded00
 ARG GH_SHA256_ARM64=0f31e2a8549c64b5c1679f0b99ce5e0dac7c91da9e86f6246adb8805b0f0b4bb
@@ -168,7 +169,7 @@ RUN set -eux; \
 # home can re-check itself. The floor is proven by the LAST RUN of this stage
 # (GIT FLOOR CHECK below), so no later layer can bring in a git unchecked.
 COPY --from=gitbuild /out/usr/local/ /usr/local/
-COPY containers/scripts/git-floor-check.sh /usr/local/bin/git-floor-check
+COPY --chmod=0755 containers/scripts/git-floor-check.sh /usr/local/bin/git-floor-check
 
 # Go toolchain, pinned, from the official distribution tarball, checked against
 # its pinned sha256 before it is unpacked.
@@ -224,19 +225,48 @@ RUN set -eux; \
     node --version; \
     npm --version
 
-# desk-tools suite + statusgen: the compiled, version-stamped static binaries
-# from the pinned desk-tools image, onto PATH. No source, no re-compile.
-COPY --from=desktools /usr/local/bin/ /usr/local/bin/
+# Keep the suite at its existing paths and hard-link the pickup tools into
+# the trusted directory in the same layer. Use the pinned upstream Git build and
+# a fixed launcher for the one checksum-pinned gh installation.
+RUN --mount=type=bind,from=desktools,source=/usr/local/bin,target=/mnt/suite \
+    set -eu; \
+    install -d -m 0755 /opt/desk-tools/bin; \
+    for src in /mnt/suite/*; do \
+        test -f "$src" && test ! -L "$src" && test -x "$src" || exit 1; \
+        name=${src##*/}; \
+        install -m 0755 "$src" "/usr/local/bin/$name"; \
+        case "$name" in \
+            statusgen|deskdispatch|deskgit|deskboard|deskdecision|deskread|desktoken) \
+                ln "/usr/local/bin/$name" "/opt/desk-tools/bin/$name" ;; \
+        esac; \
+    done; \
+    test ! -e /usr/bin/git; test ! -e /usr/bin/gh; \
+    install -m 0755 /usr/local/bin/git /usr/bin/git; \
+    printf '%s\n' '#!/bin/sh' 'exec /usr/local/bin/gh "$@"' > /usr/bin/gh; \
+    chmod 0755 /usr/bin/gh
 
 # The assay plugin baked from this repo: skills, commands, hooks. A desk session
-# finds its skill by public desk name under /opt/assay/plugin/skills.
-COPY plugins/assay/ /opt/assay/plugin/
+# finds its skill by public desk name under /opt/assay/plugin/skills. The
+# symbolic mode keeps each hook and script executable and every file writable by
+# root alone, whatever mode the checkout gave it.
+COPY --chmod=u=rwX,go=rX plugins/assay/ /opt/assay/plugin/
+
+# Bounded compatibility launcher; existing shell defaults and credential preflight stay.
+COPY --chmod=0755 containers/k8s/compatibility/desk-session.sh /usr/local/bin/desk-session
+COPY --chmod=0755 containers/k8s/compatibility/desk-session.py /usr/local/lib/assay/desk-session.py
 
 # Non-root user. Home is routed onto the persistent volume (see ENV below) so
 # the parts of $HOME that must survive a container restart live on /work.
+# UID/GID 999 are PINNED, not left to system-ID allocation: the Kubernetes
+# manifests (containers/k8s/base/*.yaml) run as 999:999 with fsGroup 999, so the
+# number is a contract with them. groupadd/useradd fail if 999 is already taken,
+# and the id check fails the build if the account resolves to anything else.
+# tools/desk/internal/deskkit/deskuid_test.go holds this line and the manifests
+# to the same value on every PR.
 RUN set -eux; \
-    groupadd --system desk; \
-    useradd --system --gid desk --create-home --home-dir /home/desk --shell /bin/bash desk
+    groupadd --system --gid 999 desk; \
+    useradd --system --uid 999 --gid desk --create-home --home-dir /home/desk --shell /bin/bash desk; \
+    test "$(id -u desk):$(id -g desk)" = "999:999"
 
 # First-run installer for the interactive agent CLI. The CLI is proprietary and
 # is NOT redistributed inside this public image; this script installs it into
@@ -272,7 +302,7 @@ ENV HOME=/work \
     GOCACHE=/work/.cache/go-build \
     NPM_CONFIG_PREFIX=/work/.npm-global \
     ASSAY_PLUGIN_DIR=/opt/assay/plugin \
-    PATH=/usr/local/go/bin:/work/.npm-global/bin:/work/go/bin:/usr/local/bin:/usr/bin:/bin
+    PATH=/opt/desk-tools/bin:/usr/local/go/bin:/work/.npm-global/bin:/work/go/bin:/usr/local/bin:/usr/bin:/bin
 
 # Create /work owned by desk BEFORE declaring the volume, so a fresh named
 # volume inherits desk ownership. VOLUME marks it as persistent working state.
@@ -288,8 +318,19 @@ RUN set -eux; \
 # missing binary fail (ldd alone would print its error to stderr and let the
 # grep pass); the ldd check catches a shared library the apt list above stopped
 # providing (git-remote-http carries the libcurl link). /usr/local must be
-# root-owned throughout, since git now lives there.
+# root-owned throughout, since git now lives there. Nothing installed under
+# /usr/local or /opt/assay may be set-id or writable by its group or others (no
+# bit of mode 6022): a COPY from the build context keeps the checkout's mode
+# unless it names --chmod, so a checkout made under umask 002 would otherwise
+# ship group-writable files on PATH. Both roots are tested to exist first: find
+# on a missing root only writes to stderr, the pipeline's status is grep's, and
+# the gate would pass on a tree it never read. Any symlink under /opt/assay
+# fails, since its own mode says nothing about its target. /usr/local holds
+# legitimate in-root links (the node archive's npm, npx and corepack, and
+# base-files' /usr/local/man), so there a link fails only if it dangles or
+# resolves outside /usr/local, whose files the first find already checks.
 RUN set -eux; \
+    test "$(/usr/local/bin/git version)" = "git version 2.56.1"; \
     test -x /usr/local/bin/git; \
     test -x /usr/local/libexec/git-core/git-remote-http; \
     if ldd /usr/local/bin/git /usr/local/libexec/git-core/git-remote-http | grep 'not found'; then \
@@ -298,6 +339,42 @@ RUN set -eux; \
     fi; \
     if find /usr/local -xdev \( ! -user 0 -o ! -group 0 \) -print | grep .; then \
         echo "/usr/local holds files not owned by root:root" >&2; \
+        exit 1; \
+    fi; \
+    test -d /usr/local; \
+    test -d /opt/assay; \
+    if find /usr/local -xdev ! -type l \( -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .; then \
+        echo "an installed file is set-id, is not root:root, or is writable by its group or others" >&2; \
+        exit 1; \
+    fi; \
+    if find /usr/local -xdev -xtype l -print | grep .; then \
+        echo "a symlink under /usr/local dangles" >&2; \
+        exit 1; \
+    fi; \
+    if find /usr/local -xdev -type l -exec realpath -m {} + | grep -v '^/usr/local/'; then \
+        echo "a symlink under /usr/local resolves outside it" >&2; \
+        exit 1; \
+    fi; \
+    test "$(command -v statusgen)" = /opt/desk-tools/bin/statusgen; \
+    test -x /usr/local/bin/gh; test ! -L /usr/local/bin/gh; \
+    ( export PATH=/opt/desk-tools/bin:/usr/bin:/bin; \
+      for name in gh git statusgen deskdispatch deskgit deskboard; do \
+          case "$name" in gh|git) bin=/usr/bin/$name ;; *) bin=/opt/desk-tools/bin/$name ;; esac; \
+          test "$(command -v "$name")" = "$bin"; \
+          test -f "$bin"; test -x "$bin"; \
+          current=$bin; \
+          while test "$current" != /; do \
+              test ! -L "$current"; \
+              test "$(stat -c %u:%g "$current")" = 0:0; \
+              mode=$(stat -c %a "$current"); \
+              test "$((0$mode & 06022))" = 0; \
+              current=$(dirname "$current"); \
+          done; \
+          "$bin" --version; \
+      done; \
+      test -x "$(git --exec-path)/git-remote-https" ); \
+    if find /opt/assay -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .; then \
+        echo "a path under /opt/assay is a symlink, is set-id, is not root:root, or is writable by its group or others" >&2; \
         exit 1; \
     fi; \
     git-floor-check
@@ -321,3 +398,7 @@ CMD ["/bin/bash"]
 
 # Disable next-prompt generation for interactive and scheduled Claude processes.
 ENV CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false
+
+# CVE-2026-98432 stopgap: Go >= 1.24 opens MPTCP listeners by default; turn
+# them off. A fragile stopgap only; patched node kernels are the real fix.
+ENV GODEBUG=multipathtcp=0

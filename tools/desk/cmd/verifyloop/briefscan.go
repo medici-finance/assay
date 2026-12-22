@@ -10,9 +10,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
+	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
 
 // briefRow is one parsed stream-README table row plus its resolved brief file.
@@ -41,6 +46,7 @@ type briefRow struct {
 // self-contained (the deliberate "desk mirrors statusgen, does not import it" pattern —
 // statusgen is package main and unimportable anyway).
 type briefFrontmatter struct {
+	ParseError  string
 	Gate        string
 	Risk        loopengine.RiskFlags
 	Effort      string
@@ -72,6 +78,16 @@ type briefFrontmatter struct {
 	// verifier records exactly those rows as explicitly unrun and runs the rest. Rows are
 	// deferred; the brief is deferred only when EVERY row is.
 	DeferredRows string
+
+	// EvidenceVerdict is NOT a frontmatter field: it is the brief's live Evidence verdict
+	// (pass, fail, blocked, or empty) read by briefdoc.LastVerdict — the one reader the board
+	// shares (docs/verifyloop-evidence-verdict.md).
+	EvidenceVerdict string
+	// OnlineResidual is NOT a frontmatter field: when the Evidence has no live PASS or FAIL,
+	// leaves at least one Verify row could-not-check, and every could-not-check row is an
+	// online-lane row, it names those rows ("<id>: online lane (<lane>); …"). An offline
+	// re-run cannot settle them.
+	OnlineResidual string
 }
 
 // scanAwaiting reads every stream README under <root>/docs/streams/*/README.md, applies the
@@ -199,6 +215,19 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 			"in_repair":      br.fm.InRepair,
 			"evidence_empty": yesNo(br.evidenceEmpty),
 			"deferred_rows":  br.fm.DeferredRows,
+		}
+		// The Evidence verdict is the held state (docs/verifyloop-evidence-verdict.md).
+		if br.fm.EvidenceVerdict != "" {
+			payload["evidence_verdict"] = br.fm.EvidenceVerdict
+		}
+		if br.fm.OnlineResidual != "" {
+			payload["online_residual"] = br.fm.OnlineResidual
+		}
+		// #5759: a verified or done brief's BLOCKED or could-not-check re-run is recorded in
+		// the outcome record only — deskevidence refuses its Evidence append — so the dispatch
+		// prompt names the outcome-only landing and no Evidence PR is opened for it.
+		if s := strings.ToLower(strings.TrimSpace(br.Status)); s == "verified" || s == "done" {
+			payload[nonDecisiveKey] = nonDecisiveOutcomeOnly
 		}
 		if br.couldNotCheck != "" {
 			payload["could_not_check"] = br.couldNotCheck
@@ -393,9 +422,8 @@ func headerIndex(line string) map[string]int {
 	return idx
 }
 
-func splitRow(line string) []string {
-	return strings.Split(strings.Trim(strings.TrimSpace(line), "|"), "|")
-}
+// splitRow is verifycmd.SplitRow: an escaped `\|` stays inside its cell (#1953).
+func splitRow(line string) []string { return verifycmd.SplitRow(line) }
 
 func normalizeMark(s string) string {
 	switch strings.TrimSpace(s) {
@@ -426,13 +454,76 @@ func resolveBrief(root, streamsDir, dir, num string) (relPath string, fm briefFr
 	}
 	rel := relTo(root, path)
 	fm = parseFrontmatter(string(raw))
+	if fm.ParseError != "" {
+		return rel, fm, true, "brief frontmatter unreadable: " + fm.ParseError, nil
+	}
 	deriveContentSignals(&fm, extractVerify(string(raw)))
-	evidenceEmpty = !evidenceHasContent(extractEvidence(string(raw)))
-	for _, vr := range parseVerifyRowsIn(extractVerify(string(raw))) {
+	evidence := extractEvidence(string(raw))
+	evidenceEmpty = !evidenceHasContent(evidence)
+	parsed := parseVerifyRowsIn(extractVerify(string(raw)))
+	for _, vr := range parsed {
 		verifyRows = append(verifyRows, vr.ID)
+	}
+	if !evidenceEmpty {
+		fm.EvidenceVerdict = string(briefdoc.LastVerdict(evidence, true))
+		fm.OnlineResidual = onlineResidual(evidence, fm.EvidenceVerdict, parsed)
 	}
 	return rel, fm, evidenceEmpty, "", verifyRows
 }
+
+// onlineResidual names the Verify rows an Evidence leaves could-not-check when every such row
+// is an online-lane row and no live PASS or FAIL was recorded; otherwise "". Only Evidence table
+// rows are read (a row's first cell is its Verify row id), on the same lines the verdict reader
+// reads, so a quoted or struck-through row is not a residual.
+func onlineResidual(evidence, verdict string, rows []verifyRow) string {
+	if verdict == string(briefdoc.VerdictPass) || verdict == string(briefdoc.VerdictFail) {
+		return ""
+	}
+	online := map[string]string{}
+	for _, r := range rows {
+		if lane := deriveOnlineLane(r.Cell); lane != "" {
+			online[briefdoc.NormalizeRowID(string(r.ID))] = fmt.Sprintf("%s: online lane (%s)", r.ID, lane)
+		}
+	}
+	if len(online) == 0 {
+		return ""
+	}
+	var notes []string
+	seen := map[string]bool{}
+	offline := false
+	briefdoc.WalkVerdictLines(evidence, func(line string, _ []briefdoc.Verdict) {
+		t := strings.TrimSpace(line)
+		if !strings.HasPrefix(t, "|") || !strings.Contains(strings.ToLower(t), "could-not-check") {
+			return
+		}
+		cells := briefdoc.SplitRowEscaped(t)
+		id := ""
+		for _, c := range cells {
+			if c = strings.TrimSpace(c); c != "" {
+				id = briefdoc.NormalizeRowID(c)
+				break
+			}
+		}
+		note, ok := online[id]
+		if !ok {
+			offline = true
+			return
+		}
+		if !seen[id] {
+			seen[id] = true
+			notes = append(notes, note)
+		}
+	})
+	if offline || len(notes) == 0 {
+		return ""
+	}
+	return strings.Join(notes, "; ")
+}
+
+// wakeClassificationPass is the wake_reason of an absent or incomplete receipt: one ordinary
+// pass that writes a receipt — unless the Evidence verdict already holds the brief
+// (evidenceHeld), since that pass would only reproduce the recorded FAIL or BLOCKED.
+const wakeClassificationPass = "classification pass, writes a receipt"
 
 // deriveWakePayload evaluates one failed/blocked receipt against the hold table
 // (docs/verify-wake.md; first match wins) and writes the wake markers classifyItem reads:
@@ -470,7 +561,7 @@ func deriveWakePayload(payload map[string]string, rec deskkit.WakeReceipt, verif
 		deriveLegacyWake(payload, rec, verifyRows, reader, now)
 		return
 	case !rec.Complete() || strings.TrimSpace(rec.BlockerRef) == "":
-		payload["wake_reason"] = "classification pass, writes a receipt"
+		payload["wake_reason"] = wakeClassificationPass
 		return
 	}
 	ref := strings.TrimSpace(rec.BlockerRef)
@@ -605,69 +696,38 @@ func joinRowIDs(ids []deskkit.VerifyRowID) string {
 // pendingWakeRows reuses observations only after the wake evaluator established
 // unchanged inputs and an unresolved blocker. No provider reads or persistent cache.
 func pendingWakeRows(rec deskkit.WakeReceipt, all []deskkit.VerifyRowID) ([]deskkit.VerifyRowID, error) {
-	// An empty held set names the whole brief, as in existing wake-v1 receipts.
-	if len(rec.Rows) == 0 {
-		return nil, nil
+	// The reconciliation of a receipt with the current Verify table is the shared reduction's
+	// (evaluation.ReduceRows, bound to the table); this adapter only converts types.
+	set := evaluation.RowSet{
+		Held:             rowIDStrings(rec.Rows),
+		HasTotal:         rec.RowsTotal > 0,
+		Total:            rec.RowsTotal,
+		HasPassed:        rec.RowsPassed > 0,
+		Passed:           rec.RowsPassed,
+		HasResults:       len(rec.RowResults) > 0,
+		BoundToInventory: true,
+		Inventory:        rowIDStrings(all),
 	}
-	held := heldRowSet(rec.Rows)
-	known := map[deskkit.VerifyRowID]bool{}
-	for _, id := range all {
-		if _, ok := deskkit.ParseVerifyRowID(string(id)); !ok || known[id] {
-			return nil, fmt.Errorf("invalid or duplicate Verify row %q", id)
-		}
-		known[id] = true
+	for _, rr := range rec.RowResults {
+		set.Results = append(set.Results, evaluation.RowResultEntry{Row: string(rr.Row), Result: rr.Result})
 	}
-	if len(known) == 0 {
-		return nil, fmt.Errorf("Verify row identities unavailable")
+	red, fault := evaluation.ReduceRows(set)
+	if fault != nil {
+		return nil, fault
 	}
-	for _, id := range rec.Rows {
-		if !known[id] {
-			return nil, fmt.Errorf("held row %q is not in the current Verify table", id)
-		}
+	var out []deskkit.VerifyRowID
+	for _, id := range red.Runnable {
+		out = append(out, deskkit.VerifyRowID(id))
 	}
-	if len(held) != len(rec.Rows) {
-		return nil, fmt.Errorf("duplicate held row")
+	return out, nil
+}
+
+func rowIDStrings(ids []deskkit.VerifyRowID) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = string(id)
 	}
-	remaining := runnableRemainder(all, held)
-	if len(rec.RowResults) > 0 {
-		if rec.RowsTotal != len(all) || len(rec.RowResults) != len(all) {
-			return nil, fmt.Errorf("row_results does not cover the current Verify table")
-		}
-		seen := map[deskkit.VerifyRowID]bool{}
-		passed := map[deskkit.VerifyRowID]bool{}
-		for _, rr := range rec.RowResults {
-			if !known[rr.Row] || seen[rr.Row] || !deskkit.ValidRowResult(rr.Result) {
-				return nil, fmt.Errorf("unknown, duplicate or invalid result row %q", rr.Row)
-			}
-			seen[rr.Row] = true
-			if rr.Result == deskkit.RowPass {
-				if held[rr.Row] {
-					return nil, fmt.Errorf("held row %q also claims PASS", rr.Row)
-				}
-				passed[rr.Row] = true
-			}
-		}
-		if len(passed) != rec.RowsPassed {
-			return nil, fmt.Errorf("row_results PASS count disagrees with rows_passed")
-		}
-		return runnableRemainder(remaining, passed), nil
-	}
-	// Older numeric-only receipts carry counts but no per-row pass observations.
-	// They prove completion only when ALL non-held rows passed, with exact totals.
-	if rec.RowsTotal > 0 || rec.RowsPassed > 0 {
-		if rec.RowsTotal != len(all) || rec.RowsPassed < 0 || rec.RowsPassed > len(remaining) {
-			return nil, fmt.Errorf("receipt counts disagree with the current Verify table")
-		}
-		for i, id := range all {
-			if string(id) != strconv.Itoa(i+1) {
-				return nil, fmt.Errorf("non-contiguous or suffixed rows require exact row_results")
-			}
-		}
-		if rec.RowsPassed == len(remaining) {
-			return nil, nil
-		}
-	}
-	return remaining, nil
+	return out
 }
 
 func joinInts(xs []int) string {
@@ -714,8 +774,10 @@ func deriveContentSignalsRows(fm *briefFrontmatter, rows []verifyRow) {
 	runnable := 0
 	lane, blocked := "", ""
 	for _, r := range rows {
-		rl := deriveOnlineLane(r.Command)
-		rb := deriveBlockedUntil(r.Command)
+		// The whole cell, not the lift: the lane and window phrases are prose
+		// around the command, which the first-span lift drops (#3147).
+		rl := deriveOnlineLane(r.Cell)
+		rb := deriveBlockedUntil(r.Cell)
 		if rl == "" && rb == "" {
 			runnable++
 			continue
@@ -746,7 +808,7 @@ func deriveContentSignalsRows(fm *briefFrontmatter, rows []verifyRow) {
 
 // onlineLanePhrases are the substrings in a Verify row that mean the row's substrate is a live
 // cluster / online / live-session lane, not this repo's offline tree — an offline verifier run
-// cannot produce the verdict. Each maps to a canonical lane value in onlineLaneValues so the
+// cannot produce the verdict. Each maps to a canonical lane value verifyqueue.OnlineLane accepts so the
 // existing classifyItem online-lane path fires on the derived value exactly as on an authored one.
 var onlineLanePhrases = []struct {
 	phrase string
@@ -771,8 +833,29 @@ var onlineLanePhrases = []struct {
 	{"hand-off to the pod", "online"},
 	{"offline→pod", "online"},
 	{"offline->pod", "online"},
+	// A Verify row whose command needs a container registry cannot run offline either.
+	// `crane ` carries its trailing space so a longer word does not match. "registry" alone is
+	// ordinary prose (a plugin registry, a registry file), so only compound phrases that name a
+	// container-registry read are listed. The docker verbs are in onlineLaneWords below.
+	{"crane ", "online"},
+	{"from the registry", "online"},
+	{"registry digest", "online"},
+	{"registry manifest", "online"},
 	{"live session", "live-session"},
 	{"live-session", "live-session"},
+}
+
+// onlineLaneWords extend onlineLanePhrases with phrases that match only as whole words, so
+// "docker pull" does not match "docker pullthrough". These docker verbs always reach a registry.
+// A bare `docker run` is deliberately absent: a local image run with `--network none` or
+// `--pull never` is offline-runnable, and a row that needs a remote image says `docker pull`.
+var onlineLaneWords = []struct {
+	phrase string
+	lane   string
+}{
+	{"docker pull", "online"},
+	{"docker push", "online"},
+	{"docker login", "online"},
 }
 
 // deriveOnlineLane returns the canonical lane if a Verify row's COMMAND cell names an
@@ -784,7 +867,35 @@ func deriveOnlineLane(command string) string {
 			return p.lane
 		}
 	}
+	for _, p := range onlineLaneWords {
+		if containsWholeWords(lc, p.phrase) {
+			return p.lane
+		}
+	}
 	return ""
+}
+
+// containsWholeWords reports whether phrase occurs in s with no word character (letter, digit
+// or underscore) directly before or after it.
+func containsWholeWords(s, phrase string) bool {
+	for from := 0; ; {
+		i := strings.Index(s[from:], phrase)
+		if i < 0 {
+			return false
+		}
+		start := from + i
+		end := start + len(phrase)
+		before, _ := utf8.DecodeLastRuneInString(s[:start])
+		after, _ := utf8.DecodeRuneInString(s[end:])
+		if (start == 0 || !isWordRune(before)) && (end == len(s) || !isWordRune(after)) {
+			return true
+		}
+		from = start + 1
+	}
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // longitudinalPhrases are the substrings in a Verify row's exit criteria that mean the brief can

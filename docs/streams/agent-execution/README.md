@@ -2,7 +2,7 @@
 stream: agent-execution
 repo: medici-finance/assay
 serves: assay
-status: parked
+status: active
 priority: P2
 track: platform
 issues: [2500]
@@ -14,30 +14,34 @@ spec: docs/proposals/non-ci-architecture/27-agent-execution-environments.md
 
 Deliver portable, qualified execution through the existing runner, workspace, coordination
 and effect owners. The [future-state amendment](../../proposals/non-ci-architecture/27-agent-execution-environments.md)
-is the controlling specification. These are authored implementation obligations; every
-brief begins todo and no runtime is activated. The stream is parked: its controlling
-amendment is a requested proposal, not an approved spec, so admission to dispatch is
-pending. Activation needs that amendment's own approval provenance recorded on its spec;
-the earlier revision-bound architecture decision does not supply it. Later adoption and
-activation gates stay separate, and existing human and deployment gates still bind consumers.
+is the controlling specification. Approval of amendment 27 for implementation and activation
+of this stream are proposed by [PR #4349](https://github.com/medici-finance/assay/pull/4349)
+and take effect on the maintainer's merge of it, the ruling record under lifecycle §8.4.
+The nine briefs authored before admission (01–09) retain their statuses,
+dependencies, individual human decisions and independent verification requirements.
+Stream admission does not activate a runtime or approve a concrete custody or deployment
+profile. Later adoption, profile qualification and activation gates remain separate.
 
 ## Briefs
 
 <!-- statusgen:briefs:begin -->
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
-| 01 | [Qualified harness, model and backend capability contract](brief-01-qualified-execution-profile.md) | 1 | M | todo | — | — |
-| 02 | [Prepared-environment receipts and reusable workspace port](brief-02-prepared-environment-receipts.md) | 2 | M | todo | — | — |
-| 03 | [Enforce qualified profiles and workspace readiness in local execution](brief-03-local-readiness-enforcement.md) | 8 | M | todo | — | — |
-| 04 | [Qualify restored execution against ownership and external effects](brief-04-recovery-effect-qualification.md) | 12 | M | todo | — | — |
-| 05 | [Expose preparation, execution, recovery and acceptance separately](brief-05-lifecycle-projection.md) | 13 | M | todo | — | — |
-| 06 | [Investigate AX compatibility through offline contract fixtures](brief-06-ax-offline-compatibility.md) | 3 | M | todo | — | — |
-| 07 | [Evaluate governed harness refinement with isolated offline fixtures](brief-07-harness-refinement-evaluation.md) | 3 | M | todo | — | — |
-| 08 | [Qualify a Kubernetes verification runner through the existing supervisor](brief-08-qualify-a-kubernetes-verification-runner-through-the-existing-supervisor.md) | 12 | M | todo | — | — |
-| 09 | [Qualify interactive Kubernetes standing desks through the shared runner](brief-09-qualify-interactive-kubernetes-standing-desks-through-the-shared-runner.md) | 9 | M | todo | — | — |
+| 01 | [Qualified harness, model and backend capability contract](brief-01-qualified-execution-profile.md) | 1 | M | verified | 2026-11-28 assay-verifier-app[bot] @ 7c898ad4973ffff3afc873a76c07bb0a0e2db54a (forge-identity) | — |
+| 02 | [Prepared-environment receipts and reusable workspace port](brief-02-prepared-environment-receipts.md) | 2 | M | verified | 2026-12-18 assay-verifier-app[bot] @ 6c9b2bdfe7d7 (forge-identity) | — |
+| 03 | [Enforce qualified profiles and workspace readiness in local execution](brief-03-local-readiness-enforcement.md) | 10 | M | todo | — | — |
+| 04 | [Qualify restored execution against ownership and external effects](brief-04-recovery-effect-qualification.md) | 14 | M | todo | — | — |
+| 05 | [Expose preparation, execution, recovery and acceptance separately](brief-05-lifecycle-projection.md) | 15 | M | todo | — | — |
+| 06 | [Investigate AX compatibility through offline contract fixtures](brief-06-ax-offline-compatibility.md) | 3 | M | implemented | — | — |
+| 07 | [Evaluate governed harness refinement with isolated offline fixtures](brief-07-harness-refinement-evaluation.md) | 3 | M | implemented | — | — |
+| 08 | [Qualify a Kubernetes verification runner through the existing supervisor](brief-08-qualify-a-kubernetes-verification-runner-through-the-existing-supervisor.md) | 14 | M | todo | — | — |
+| 09 | [Qualify interactive Kubernetes standing desks through the shared runner](brief-09-qualify-interactive-kubernetes-standing-desks-through-the-shared-runner.md) | 11 | M | todo | — | — |
+| 10 | [Evaluate a Pi Durable runner with offline recovery fixtures](brief-10-evaluate-a-pi-durable-runner-with-offline-recovery-fixtures.md) | 1 | M | implemented | — | — |
+| 11 | [Evaluate Vercel durable-harness hosting against the Pi runner baseline](brief-11-evaluate-vercel-durable-harness-hosting-against-the-pi-runner-baseline.md) | 2 | M | todo | — | — |
+| 12 | [Evaluate Agent Host Protocol for Cockpit and Cell API session access](brief-12-evaluate-ahp-session-access.md) | 1 | M | implemented | — | — |
 <!-- statusgen:briefs:end -->
 
-The generator owns the table. All eight briefs are M-sized, strong-tier work. New tests and
+The generator owns the table. All briefs are M-sized, strong-tier work. New tests and
 paths named by their Verify tables are future deliverables, not authoring-time evidence.
 
 ## Critical path and checked head
@@ -61,7 +65,7 @@ graph-execution/20 -> 01 -> 02 ---------> 06 AX offline feasibility (independent
 graph-execution/26 -> 22 + 02 -> 03 local readiness/capability enforcement
 graph-execution/21 + 25 + 03 -> 04 integrated recovery -> 05 truthful lifecycle
 graph-execution/27 -------------------------------> 05
-graph-execution/21 + 25 + 03 -> 08 Kubernetes profile (parked, separately gated)
+graph-execution/21 + 25 + 03 -> 08 Kubernetes profile (separately gated)
 ```
 
 The inherited integration head still includes graph-execution/02 independent verification
@@ -76,12 +80,13 @@ Global waves include the existing graph-execution prerequisites:
 
 | Wave | New work | Existing prerequisite |
 |---|---|---|
-| 1 | 01 qualified execution profile contract | graph-execution/20, wave 0 |
-| 2 | 02 prepared-environment receipt and workspace port | 01 |
+| 1 | 01 qualified execution profile contract; 10 offline Pi Durable runner investigation (optional input, not a prerequisite) | graph-execution/20, wave 0 |
+| 1 | 12 AHP session access and replacement study | Independent offline research |
+| 2 | 02 prepared-environment receipt and workspace port; 11 Vercel durable-harness evaluation (optional input, not a prerequisite) | 01; 10 for 11 |
 | 3 | 06 AX compatibility and 07 Harness² refinement investigations | 01–02; independent of core integration |
-| 8 | 03 local supervisor/adapter readiness enforcement | 02 and graph-execution/22 (7), /26 (6) |
-| 12 | 04 recovery and external-effect qualification; 08 Kubernetes executor profile | 03 and graph-execution/21 (7), /25 (11) |
-| 13 | 05 lifecycle projection and operator status | 03–04 and graph-execution/27 (8) |
+| 10 | 03 local supervisor/adapter readiness enforcement | 02 and graph-execution/22 (9), /26 (8) |
+| 14 | 04 recovery and external-effect qualification; 08 Kubernetes executor profile | 03 and graph-execution/21 (9), /25 (13) |
+| 15 | 05 lifecycle projection and operator status | 03–04 and graph-execution/27 (10) |
 
 ## Existing owners and completion boundary
 
@@ -123,8 +128,13 @@ can be modified by a generated composition. Core /01–05 remain independent of 
 [Brief 08](brief-08-qualify-a-kubernetes-verification-runner-through-the-existing-supervisor.md)
 adds one executor profile through the existing supervisor after /03 and graph-execution/21,
 /25 (wave 12). It does not block the interim local evidence pilot. Offline adapter proof
-and later disposable-cluster qualification are distinct. The stream remains parked; neither
-the new brief nor the user's implementation-planning request activates a cluster profile.
+and later disposable-cluster qualification are distinct. That authoring did not activate the stream or a cluster profile.
+Stream admission under amendment 27 takes effect on the maintainer's merge of
+[PR #4349](https://github.com/medici-finance/assay/pull/4349); it activates no cluster
+profile, and separate profile and deployment gates remain.
+
+Waves recalculated 2026-12-03 (#7811): /08 is wave 14, after graph-execution/21 (wave 9) and
+/25 (wave 13).
 
 ## Interactive Kubernetes standing profile — 20 October 2026
 
@@ -134,5 +144,67 @@ Existing /08 additionally follows /09 for shared transport, retaining its distin
 verifier Job restrictions and controller/publication prerequisites. /09 -> desk-containers/28
 -> /29 supplies the in-cluster operator and complete five-role qualification. No native
 Windows dependency or second runtime owner. Current optimization, custody and unknown-stop
-contracts remain. The stream stays parked pending its controlling amendment's admission;
-authoring /09 does not activate a profile.
+contracts remain. Authoring /09 did not activate a profile, and neither does stream
+activation under amendment 27, which takes effect on the maintainer's merge of
+[PR #4349](https://github.com/medici-finance/assay/pull/4349); /09's individual human
+decision and qualification requirements remain.
+
+Waves recalculated 2026-12-03 (#7811): /09 is wave 11, after /03 and graph-execution/27 (both
+wave 10).
+
+
+## Desk-instance amendment — 25 October 2026
+
+The [requested instance contract](../../proposals/non-ci-architecture/30-desk-instances-and-rolling-replacement.md) amends unfinished owner briefs (completed ones are left unchanged; unfinished or new owner briefs carry their deltas) without changing lifecycle status or completed Evidence. R2/R3 exact instance ownership and approximate role pacing → standing clients (graph-execution/27) → desired-population adapter (desk-containers/33) → lifecycle/Kubernetes consumers. API contract work can proceed against the declared versioned shape; runtime activation still requires its actual dependencies and independent qualification. Paused instances and draining predecessors remain part of pickup/retirement inventory.
+
+## Pi Durable runner investigation — 22 October 2026
+
+[Brief 10](brief-10-evaluate-a-pi-durable-runner-with-offline-recovery-fixtures.md)
+adds a wave-1 offline experiment after the implemented graph-execution/20 runner contract.
+The fresh source check at `ecc895ce2dd5989ff2119fb7aeeed5e1e0b8761e` found the runner kit
+and no supervisor or workflow implementation; those absent components are not its first
+blocker. Stream admission under amendment 27 activates no runtime or profile, and this brief adds none.
+
+The experiment uses real Pi durable tasks with scripted models and synthetic effects to
+produce a go/no-go/unknown decision, recovery evidence and a concrete omission/deletion
+map. It has no managed store/profile, provider call, deployment or default adapter change.
+Graph-execution/22 and /26 retain adapter/supervisor ownership and can proceed independently.
+A favorable report is optional input to those owners and agent-execution/01, /03-04; it
+does not satisfy their qualification or activation obligations. Vercel World hosting was
+a separately labeled optional arm within the same cap, not another scheduler. The pilot did
+not run it; brief 11 below carries the separately capped comparison.
+
+```text
+graph-execution/20 (existing runner contract) -> 10 offline Pi investigation (wave 1)
+                                              -> optional source/evidence input to /22, /26, /01, /03-04
+```
+
+The second arrow is an advisory handoff, not a new hard dependency on core runtime work.
+No live trial or performance/savings claim is created by this authoring change.
+
+## Vercel durable-harness evaluation — 22 October 2026
+
+[Brief 11](brief-11-evaluate-vercel-durable-harness-hosting-against-the-pi-runner-baseline.md)
+adds a wave-2 offline evaluation after /10's plain-Pi baseline and conformance workload.
+It compares the public World-backed Pi adapter with the same dependency tuple and inputs,
+covering queued recovery, real competing writers, stale effects, read-only observation,
+unknown cancellation, replay cost and honest backend portability. /10 ran no Vercel arm, so
+there is no earlier Vercel-arm evidence to reuse; no second Pi pilot is commissioned.
+
+```text
+graph-execution/20 -> 10 Pi baseline -> 11 World-host evaluation (wave 2)
+                                            -> optional evidence for /22, /26, /01, /03-04
+```
+
+The final arrow is advisory, not a new hard dependency of core runtime work. Local World
+feasibility, incremental simplification and managed portability have separate verdicts.
+Postgres/hosted behavior is source-classified only; a local result grants no runtime-store,
+Kubernetes, Sandbox or profile adoption. Stream admission under amendment 27 activates no
+runtime or profile, and existing approval, verification and activation owners are unchanged.
+
+## Independent session research
+
+[Brief 12](brief-12-evaluate-ahp-session-access.md) compares Agent Host Protocol with
+existing terminal access, planned Cell API work and a hypothetical Cockpit conversation
+view, which the briefs read for this study did not plan as of 2026-12-18. It can run in wave 1
+without either durable runner evaluation. The outcome informs a separate adoption decision.

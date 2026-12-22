@@ -77,10 +77,12 @@ func (m *memForgeClaimStore) UpdateFrom(id, oldVersion, msg string) ClaimWriteOu
 	return ClaimWriteApplied
 }
 
-func (m *memForgeClaimStore) Remove(id string) (ClaimWriteOutcome, bool) {
-	_, existed := m.refs[id]
+func (m *memForgeClaimStore) RemoveFrom(id, old string) ClaimWriteOutcome {
+	if r, ok := m.refs[id]; !ok || r.Version != old {
+		return ClaimWriteRejected
+	}
 	delete(m.refs, id)
-	return ClaimWriteApplied, existed
+	return ClaimWriteApplied
 }
 
 func (m *memForgeClaimStore) List() ([]string, ClaimReadStatus) {
@@ -251,20 +253,51 @@ func TestClaimStoreConformance(t *testing.T) {
 				}
 			})
 
-			t.Run("release: remove reports it existed, then is an idempotent no-op", func(t *testing.T) {
+			t.Run("release: remove only the exact observed revision", func(t *testing.T) {
 				s, _ := fresh(t)
 				s.CreateIfAbsent(id, holder(id, "sess-A", "dispatched", "", ""))
-				if out, existed := s.Remove(id); out != ClaimWriteApplied || !existed {
-					t.Fatalf("Remove of a held claim = (%v, %t), want (applied, true)", out, existed)
+				ref := mustRead(t, s, id)
+				if got := s.RemoveFrom(id, "stale"); got != ClaimWriteRejected {
+					t.Fatalf("stale removal = %v, want rejected", got)
+				}
+				if got := s.RemoveFrom(id, ref.Version); got != ClaimWriteApplied {
+					t.Fatalf("remove = %v, want applied", got)
 				}
 				if _, st := s.Read(id); st != ClaimReadFree {
 					t.Fatalf("after release Read = %v, want free", st)
 				}
-				if out, existed := s.Remove(id); out != ClaimWriteApplied || existed {
-					t.Fatalf("Remove of an absent claim = (%v, %t), want (applied, false)", out, existed)
-				}
 				if got := s.CreateIfAbsent(id, holder(id, "sess-B", "claimed", "", "")); got != ClaimWriteApplied {
 					t.Fatalf("a create after release = %v, want applied", got)
+				}
+			})
+
+			// regression: #9022 — the ClaimStore doc comment says "A changed or missing revision is
+			// rejected": RemoveFrom of a claim that is no longer there is a lost compare-and-swap,
+			// never an applied delete. "A release already absent at the initial read is a no-op" is
+			// the release verb's own Read-free path, which never calls RemoveFrom.
+			t.Run("release: removing an absent claim is rejected", func(t *testing.T) {
+				s, _ := fresh(t)
+				s.CreateIfAbsent(id, holder(id, "sess-A", "dispatched", "", ""))
+				ref := mustRead(t, s, id)
+				if got := s.RemoveFrom(id, ref.Version); got != ClaimWriteApplied {
+					t.Fatalf("remove = %v, want applied", got)
+				}
+				// A late second release from the same observed revision: the claim is gone.
+				if got := s.RemoveFrom(id, ref.Version); got != ClaimWriteRejected {
+					t.Fatalf("RemoveFrom of an already-removed claim = %v, want rejected", got)
+				}
+				// A key that never held a claim, with a version this store really minted.
+				const never = "example--issue-404"
+				if got := s.RemoveFrom(never, ref.Version); got != ClaimWriteRejected {
+					t.Fatalf("RemoveFrom of a never-held key = %v, want rejected", got)
+				}
+				for _, k := range []string{id, never} {
+					if _, st := s.Read(k); st != ClaimReadFree {
+						t.Fatalf("after a rejected RemoveFrom, Read(%s) = %v, want free", k, st)
+					}
+				}
+				if ids, st := s.List(); st != ClaimReadHeld || len(ids) != 0 {
+					t.Fatalf("after rejected removals List = (%v, %v), want (none, verified)", ids, st)
 				}
 			})
 
@@ -277,7 +310,7 @@ func TestClaimStoreConformance(t *testing.T) {
 				for _, k := range held {
 					s.CreateIfAbsent(k, holder(k, "s", "claimed", "", ""))
 				}
-				s.Remove("other--stream--01")
+				s.RemoveFrom("other--stream--01", mustRead(t, s, "other--stream--01").Version)
 				ids, st := s.List()
 				if st != ClaimReadHeld {
 					t.Fatalf("List status = %v, want verified", st)

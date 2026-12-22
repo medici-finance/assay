@@ -2,10 +2,11 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 // Unfailable-Verify-row lint.
@@ -26,581 +27,6 @@ import (
 //
 // Severity: NOTICE, except R1–R10 on a closure the branch makes — see
 // unfailableRowAudit and docs/verify-row-strength.md (verify-integrity/03).
-
-// ---------------------------------------------------------------------------
-// Markdown table cells
-// ---------------------------------------------------------------------------
-
-// splitRowEscaped splits a markdown table row into cells on UNESCAPED pipes.
-//
-// The `\|` escapes are PRESERVED VERBATIM in the returned cells. Resolving them
-// to `|` here would erase the exact signal rule 1 detects — the lint would be
-// structurally unable to see the defect it reports on, which is the failure this
-// whole check exists to prevent. The escape decides cell boundaries and nothing
-// else; interpreting it is tokenizeCommand's job, which has the quoting context
-// needed to tell a shell pipe from pattern content.
-//
-// It exists because the package-wide splitRow ONCE split on every `|` byte,
-// which shredded exactly the rows this lint hunts: a Command cell reading
-//
-//	`ls x \| grep -cE "a\|b"`
-//
-// split into five cells and truncated the command at the first `\|` — the lint
-// would be blind to the very text it is looking for. splitRow is escape-aware
-// now too, so the two agree on where the cell boundaries are; they still differ
-// in how they trim the row's outer delimiters (splitRow drops every zero-length
-// leading/trailing cell, matching the `strings.Trim(line, "|")` it grew out of,
-// while this drops at most one blank cell at each end), so this local variant
-// stays rather than being folded into it.
-//
-// In GitHub Flavored Markdown, `\|` is the ONLY way to put a pipe inside a table
-// cell — the escape is processed before inline parsing, so it applies even inside
-// a `code span`. That is what makes the raw text ambiguous, and is the whole
-// subject of escapedPipeOutsideBracket below.
-func splitRowEscaped(line string) []string {
-	s := strings.TrimSpace(line)
-	var cells []string
-	var cur strings.Builder
-	for i := 0; i < len(s); i++ {
-		switch {
-		case s[i] == '\\' && i+1 < len(s) && s[i+1] == '|':
-			cur.WriteString(`\|`) // escaped pipe: cell content, not a delimiter
-			i++
-		case s[i] == '|':
-			cells = append(cells, cur.String())
-			cur.Reset()
-		default:
-			cur.WriteByte(s[i])
-		}
-	}
-	cells = append(cells, cur.String())
-	// A well-formed row starts and ends with a delimiter, yielding empty
-	// leading/trailing cells; drop them to match splitRow's contract.
-	if len(cells) > 0 && strings.TrimSpace(cells[0]) == "" {
-		cells = cells[1:]
-	}
-	if len(cells) > 0 && strings.TrimSpace(cells[len(cells)-1]) == "" {
-		cells = cells[:len(cells)-1]
-	}
-	return cells
-}
-
-// codeSpan lifts the content of the first `backtick` code span in a cell, or the
-// trimmed cell text when there is none. Verify commands are authored as code
-// spans; the surrounding prose ("(post out-of-repo apply)") is not part of the
-// command.
-func codeSpan(cell string) string {
-	s := strings.TrimSpace(cell)
-	start := strings.Index(s, "`")
-	if start < 0 {
-		return s
-	}
-	// Support ``…`` fences (used when the command itself contains a backtick).
-	ticks := 0
-	for start+ticks < len(s) && s[start+ticks] == '`' {
-		ticks++
-	}
-	fence := strings.Repeat("`", ticks)
-	rest := s[start+ticks:]
-	end := strings.Index(rest, fence)
-	if end < 0 {
-		return strings.TrimSpace(rest)
-	}
-	return strings.TrimSpace(rest[:end])
-}
-
-// ---------------------------------------------------------------------------
-// The explicit command marker — `cmd: <command>` (issue #1805)
-// ---------------------------------------------------------------------------
-//
-// codeSpan's rule — "the command is the FIRST code span" — is right for the
-// cell shape the corpus mostly uses (a cell that is one code span, or one span
-// followed by a parenthetical). It is WRONG for a prose cell that mentions a
-// token before the command: "In `PublicRepoGate` (`repovis.go`) change … then
-// `cd tools/desk && go test …`" lifts `PublicRepoGate`, and the execution
-// witness runs THAT — exit 127, recorded could-not-run, and the check the row
-// was written for is never witnessed on any runner.
-//
-// The fix is an explicit marker the author writes, never a guess the tool
-// makes: a code span whose content starts `cmd:` names the command, wherever it
-// sits in the cell, and verifyCommand prefers it over the first span:
-//
-//	| 3 | In `PublicRepoGate` change the check, then `cmd: cd tools/desk && go test ./internal/deskkit/ -count=1` | exit 1 |
-//
-// WHY `cmd:` AND NOT `run:`. `run:` is the GitHub Actions step key, and this
-// corpus quotes workflow lines inside Verify prose (a planted `run: echo …`
-// fixture line, "never inside `run:`"). A `run:` marker would turn every such
-// quotation into the command the witness executes — the #1805 defect again, by a
-// different door. `cmd:` appears in no code span in the corpus and is no CI
-// system's step key.
-//
-// WHY A MARKER RATHER THAN A SMARTER GUESS. Choosing "the span that looks most
-// like a command" would make the executed text a function of a heuristic that
-// can change under a row nobody edited — and the witness binds a recorded run to
-// the command text, so the command must be a property of what the author wrote.
-// The heuristic (proseLedCommandWhy) never selects WHICH command runs. It
-// decides only WHETHER the first span may run: the lint ADVISES the author to add
-// the marker, and a row it flags prose-led is not executed — verifyrun records it
-// could-not-run, the transcribe-verdict check:ci lane refuses it, and --check
-// does not audit an old pass witness on it as pass (#1808 review).
-//
-// COMPATIBILITY. A cell with no marked span lifts exactly what codeSpan lifts
-// today, byte for byte, so no row already on main changes command. A row the
-// lint flags prose-led does change outcome on its next run: whatever its witness
-// recorded, the new witness is could-not-run (no flagged row on main records a
-// pass). A cell that is one code span needs no marker; the marker is for cells
-// that mix prose and spans.
-const verifyCommandMarker = "cmd:"
-
-// codeSpans returns the content of every inline code span in cell, in order,
-// each trimmed. It uses codeSpan's own delimiter rule (a run of N backticks
-// closes at the next run of N) so its FIRST element is what codeSpan lifts
-// whenever the cell's first span is terminated. An unterminated span ends the
-// scan: its tail is a shredded cell (rule 8), not a span.
-func codeSpans(cell string) []string {
-	var out []string
-	s := cell
-	for {
-		start := strings.Index(s, "`")
-		if start < 0 {
-			return out
-		}
-		ticks := 0
-		for start+ticks < len(s) && s[start+ticks] == '`' {
-			ticks++
-		}
-		fence := strings.Repeat("`", ticks)
-		rest := s[start+ticks:]
-		end := strings.Index(rest, fence)
-		if end < 0 {
-			return out
-		}
-		out = append(out, strings.TrimSpace(rest[:end]))
-		s = rest[end+ticks:]
-	}
-}
-
-// proseOutsideSpans returns the cell's text with every terminated code span
-// removed, trimmed — "" for a cell that is nothing but code spans.
-func proseOutsideSpans(cell string) string {
-	var b strings.Builder
-	s := cell
-	for {
-		start := strings.Index(s, "`")
-		if start < 0 {
-			b.WriteString(s)
-			break
-		}
-		b.WriteString(s[:start])
-		ticks := 0
-		for start+ticks < len(s) && s[start+ticks] == '`' {
-			ticks++
-		}
-		rest := s[start+ticks:]
-		end := strings.Index(rest, strings.Repeat("`", ticks))
-		if end < 0 {
-			b.WriteString(s[start:])
-			break
-		}
-		s = rest[end+ticks:]
-	}
-	return strings.TrimSpace(b.String())
-}
-
-// renderedCodeSpans returns every inline code span a Markdown renderer
-// DISPLAYS in cell, in order, each trimmed and with how it sits in the cell —
-// and plain=false when the cell's prose carries a construct that can hide text
-// from the rendered page or re-pair its backticks.
-//
-// It exists because the marker must never select text the reader of the
-// rendered Verify table cannot see (#1808 review, SR-1808-1). codeSpans reads
-// raw backticks, so a `cmd:` span inside an HTML comment, or between two
-// backslash-escaped backticks, would count as a marker there although the page
-// shows no code at all. This scan follows CommonMark instead:
-//
-//   - outside a span, a backslash escapes the ASCII punctuation after it (so
-//     "\`" is a literal backtick, never a span delimiter);
-//   - a run of N backticks is closed only by the next run of EXACTLY N, and an
-//     opener with no closer is literal text, not a span.
-//
-// Rather than model every construct that can carry hidden text (an HTML
-// comment, a tag's attribute, a link title, an image's alt text, a footnote), a
-// cell whose prose outside code spans carries an unescaped `<` or `[` is not
-// plain. Nor is one whose prose carries a `$` written any way — bare,
-// backslash-escaped, or as a character reference such as `&#36;`: GitHub
-// renders a span wrapped in dollar signs as math, not code, and it applies
-// math after escapes and references are resolved. Any character reference in
-// prose makes the cell not plain, whatever it names.
-//
-// A code span also has to stand clear of the prose around it. GitHub's
-// extended autolinks run through a backtick, and math, strikethrough and
-// references glue onto one, so a span whose opening run is fused to the text
-// before it may not render as the span this scan paired — and when one opener
-// is swallowed, every later pairing shifts. So a cell is not plain when any
-// span's opening run is preceded by anything but whitespace, the start of the
-// cell, or a run of `(` that itself follows whitespace or the start. The
-// marker span itself is held tighter (markedCommands): its opening run must
-// follow whitespace or the start of the cell, and its closing run must be at
-// the end of the cell or followed by whitespace or plain punctuation.
-//
-// markedCommands honours no marker in a cell that is not plain, and the lint
-// says why (ruleCmdMarkerNotHonoured). A cell with no marker never reaches this
-// rule's consequences — verifyCommand falls back to codeSpan exactly as before.
-//
-// The same rule is implemented for tools/desk's executors in
-// tools/desk/internal/verifycmd; both are held to one shared vector table,
-// testdata/cmd-marker-vectors.json.
-func renderedCodeSpans(cell string) (spans []renderedSpan, plain bool) {
-	plain = true
-	i := 0
-	for i < len(cell) {
-		c := cell[i]
-		switch {
-		case c == '\\' && i+1 < len(cell) && isASCIIPunct(cell[i+1]):
-			if cell[i+1] == '$' {
-				plain = false // an escaped dollar still opens math on GitHub
-			}
-			i += 2
-		case c == '<' || c == '[':
-			plain = false
-			i++
-		case c == '$':
-			plain = false
-			i++
-		case c == '&' && charRefRe.MatchString(cell[i:]):
-			plain = false
-			i++
-		case c == '`':
-			n := backtickRun(cell, i)
-			closeAt := -1
-			for j := i + n; j < len(cell); {
-				if cell[j] != '`' {
-					j++
-					continue
-				}
-				m := backtickRun(cell, j)
-				if m == n {
-					closeAt = j
-					break
-				}
-				j += m
-			}
-			if closeAt < 0 {
-				i += n // an unclosed opener is literal backticks
-				continue
-			}
-			if !parenLed(cell, i) {
-				plain = false // the opener is fused to the prose before it
-			}
-			spans = append(spans, renderedSpan{
-				text:     strings.TrimSpace(cell[i+n : closeAt]),
-				spaceLed: i == 0 || isSpaceByte(cell[i-1]),
-				cleanEnd: cleanSpanEnd(cell, closeAt+n),
-			})
-			i = closeAt + n
-		default:
-			i++
-		}
-	}
-	return spans, plain
-}
-
-// renderedSpan is one code span renderedCodeSpans found: its trimmed content,
-// and how it sits in the cell. spaceLed: the opening run is at the start of
-// the cell or right after whitespace. cleanEnd: the closing run is at the end
-// of the cell or right before whitespace or plain punctuation.
-type renderedSpan struct {
-	text     string
-	spaceLed bool
-	cleanEnd bool
-}
-
-// charRefRe matches a character reference at the start of a string — a named
-// one (`&dollar;`), a decimal one (`&#36;`) or a hex one (`&#x24;`).
-var charRefRe = regexp.MustCompile(`^&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
-
-// isSpaceByte reports whether b is a space or a tab.
-func isSpaceByte(b byte) bool { return b == ' ' || b == '\t' }
-
-// parenLed reports whether the backtick run at cell[i] follows whitespace or
-// the start of the cell, allowing a run of `(` between them: "(`x`)" stands
-// clear of the prose, "a/`x`" does not.
-func parenLed(cell string, i int) bool {
-	j := i
-	for j > 0 && cell[j-1] == '(' {
-		j--
-	}
-	return j == 0 || isSpaceByte(cell[j-1])
-}
-
-// cleanSpanEnd reports whether a code span's closing run, ending just before
-// cell[k], is at the end of the cell or followed by whitespace or plain
-// punctuation.
-func cleanSpanEnd(cell string, k int) bool {
-	return k == len(cell) || isSpaceByte(cell[k]) || strings.IndexByte(".,;:!?)", cell[k]) >= 0
-}
-
-// backtickRun is the length of the run of backticks starting at s[i].
-func backtickRun(s string, i int) int {
-	n := 0
-	for i+n < len(s) && s[i+n] == '`' {
-		n++
-	}
-	return n
-}
-
-// isASCIIPunct reports whether b is ASCII punctuation — the set a CommonMark
-// backslash escapes.
-func isASCIIPunct(b byte) bool {
-	return strings.IndexByte("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", b) >= 0
-}
-
-// markerContent returns the command a span names when it is a `cmd:` marker,
-// or ok=false. A span that is the bare marker with nothing after it is a
-// MENTION of the marker (as in this repo's own docs), not a marked command.
-// The match is a case-sensitive PREFIX: `CMD:` and `echo cmd: x` are not
-// markers.
-func markerContent(span string) (string, bool) {
-	if !strings.HasPrefix(span, verifyCommandMarker) {
-		return "", false
-	}
-	c := strings.TrimSpace(strings.TrimPrefix(span, verifyCommandMarker))
-	return c, c != ""
-}
-
-// markedCommands returns the command of every `cmd:`-marked span the RENDERED
-// cell shows as code (renderedCodeSpans), marker stripped and trimmed — and
-// none at all for a cell that is not plain, whose marker the reader of the
-// rendered table might not see. A marker span that does not stand clear of its
-// prose — opening run after anything but whitespace or the start of the cell,
-// or closing run before anything but whitespace, plain punctuation or the end
-// — makes the whole cell honour none: the rendered page may not show it as
-// code.
-func markedCommands(cell string) []string {
-	spans, plain := renderedCodeSpans(cell)
-	if !plain {
-		return nil
-	}
-	var out []string
-	for _, sp := range spans {
-		c, ok := markerContent(sp.text)
-		if !ok {
-			continue
-		}
-		if !sp.spaceLed {
-			return nil
-		}
-		if !sp.cleanEnd {
-			return nil
-		}
-		out = append(out, c)
-	}
-	return out
-}
-
-// rawMarkerPresent reports whether a raw-backtick scan of cell finds a
-// `cmd:`-marked span — including one the rendered cell does not show as code.
-// It is the lint's half of the hidden-marker check: raw marker present, but
-// markedCommands empty, means the author wrote a marker verifyrun will not
-// honour.
-func rawMarkerPresent(cell string) bool {
-	for _, sp := range codeSpans(cell) {
-		if _, ok := markerContent(sp); ok {
-			return true
-		}
-	}
-	return false
-}
-
-// markerOverridesCommandSpan returns the cell's first rendered code span when a
-// honoured marker overrides it AND that first span is itself command-shaped
-// (multi-word), or "" otherwise. The shape the marker exists for has one-token
-// MENTIONS ahead of it; a multi-word first span that the marker silently
-// replaces is what a reader of the rendered table would take for the command
-// (#1808 review, SR-1808-1).
-func markerOverridesCommandSpan(cell string) string {
-	if len(markedCommands(cell)) == 0 {
-		return ""
-	}
-	spans, _ := renderedCodeSpans(cell)
-	if len(spans) == 0 {
-		return ""
-	}
-	first := spans[0].text
-	if _, ok := markerContent(first); ok {
-		return ""
-	}
-	if !strings.ContainsAny(first, " \t") {
-		return ""
-	}
-	return first
-}
-
-// verifyCommand lifts the command a Verify row's Command cell names. It is the
-// ONE place a Verify command is lifted out of its cell — every site that runs,
-// re-executes, or lints the command goes through it (the class guard,
-// TestVerifyCommandLiftHasOneChokePoint, fails on a new site that calls codeSpan
-// on a Verify cell directly). The first `cmd:`-marked span wins; with no marked
-// span the result is codeSpan's, unchanged. A cell carrying more than one marked
-// span is ambiguous and the lint says so (ruleCmdMarkerAmbiguous); the first
-// still runs, so the row's behaviour never depends on the lint having been read.
-func verifyCommand(cell string) string {
-	if m := markedCommands(cell); len(m) > 0 {
-		return m[0]
-	}
-	return codeSpan(cell)
-}
-
-// ---------------------------------------------------------------------------
-// Rule 12 — a prose-led Command cell whose first span is not a command (#1805)
-// ---------------------------------------------------------------------------
-
-// nonExecExtensions are file extensions a bare command word never carries: a
-// source, doc or data file. A first span ending in one of these is a file the
-// prose MENTIONS. Script extensions (.sh, .py, .ps1, .exe, …) are deliberately
-// absent — a script path can be the command.
-var nonExecExtensions = map[string]bool{
-	".go": true, ".md": true, ".yaml": true, ".yml": true, ".json": true, ".jsonl": true,
-	".toml": true, ".txt": true, ".mod": true, ".sum": true, ".ts": true,
-	".tsx": true, ".js": true, ".html": true, ".css": true, ".csv": true, ".lock": true,
-	".xml": true, ".proto": true, ".rs": true, ".tf": true, ".svg": true, ".png": true,
-	".pdf": true,
-}
-
-// scriptExtensions are the extensions that keep a path-shaped span from being
-// read as a mere mention: `scripts/check.sh` can be the whole command.
-var scriptExtensions = map[string]bool{
-	".sh": true, ".bash": true, ".py": true, ".ps1": true, ".exe": true, ".rb": true, ".pl": true,
-}
-
-// codeIdentRe is a code identifier — `PublicRepoGate`, `runSupersededLane`,
-// `pkg.Func`, `Foo()` — as opposed to a command word. It only counts as one when
-// it carries an upper-case letter or a call's `()`: command names are lower case.
-var codeIdentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*(\(\))?$`)
-
-// bareWordRe is a lone lower-case word — `release-runner`, `make`, `grep`.
-var bareWordRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
-
-// proseLedCommandWhy reports why a Command cell's lifted command is a prose
-// MENTION rather than a command — returning that first span too, for the
-// NOTICE text, so the lint never re-lifts it with codeSpan — or two empty
-// strings when the cell is not flagged.
-//
-// It is deliberately CONSERVATIVE — a NOTICE that fires on a real command is
-// noise an author learns to skip, so every arm needs positive evidence the span
-// is not a command:
-//
-//   - the cell carries a `cmd:` marker → never flagged (the author said which);
-//   - the cell is ONE code span and nothing else → never flagged (the span is,
-//     unambiguously, what the author wrote as the command);
-//   - the first span has whitespace in it → never flagged (a multi-word span is
-//     read as a command line; judging it is the other rules' job).
-//
-// ONE arm runs ahead of those exemptions, the marker's included, because it needs
-// no heuristic: a lifted command whose first non-blank character is `#` is a shell
-// comment (#2684 — an inline `## Coverage` heading in a procedure). It is flagged
-// whatever surrounds it, including as the cell's only span and as the command a
-// `cmd:` marker names: a marker names the command to run, and a comment runs
-// nothing, so a marked comment is refused exactly as the tools/desk executors
-// (verifyloop, deskrebaseline) refuse it (#2684 review F2).
-//
-// Otherwise a single-token first span is flagged when it is: a dotted extension
-// or dotfile (`.exe`); a file with a source/doc/data extension (`repovis.go`); a
-// relative path or `owner/repo` / `stream/NN` reference (`windows-port/00`); a
-// code identifier (`PublicRepoGate`, `Foo()`); or a lone lower-case word that a
-// LATER span in the same cell follows with a multi-word command (`release-runner`
-// … `cd tools/desk && go test …`) — that last arm needs the later span, so a
-// lone `make` in prose is never flagged on its own. A bare `cmd:` span ahead of
-// the command is flagged too: it is a mention of the marker, not a marker, so
-// verifyrun would run the text `cmd:` itself.
-func proseLedCommandWhy(cell string) (span, why string) {
-	// A command that is nothing but a shell comment is never a command, however
-	// many spans or words surround it (#2684): the shell ignores it, exits 0 with
-	// no output, and a witness would record a pass for a check that never ran. It
-	// is judged on what the lift returns — the marked command, else the first
-	// span, else the whole cell — and BEFORE the marker, one-span and whitespace
-	// exemptions below, because each of those assumes a command line.
-	if m := markedCommands(cell); len(m) > 0 {
-		if shellCommentOnly(m[0]) {
-			return m[0], shellCommentMarkedWhy
-		}
-		return "", "" // a marked real command: the author named it
-	}
-	if lifted := verifyCommand(cell); shellCommentOnly(lifted) {
-		return lifted, shellCommentWhy
-	}
-	spans := codeSpans(cell)
-	if len(spans) == 0 {
-		return "", ""
-	}
-	if len(spans) == 1 && proseOutsideSpans(cell) == "" {
-		return "", ""
-	}
-	first := spans[0]
-	if first == "" || strings.ContainsAny(first, " \t") {
-		return "", ""
-	}
-	if w := proseLedShape(first, spans[1:]); w != "" {
-		return first, w
-	}
-	return "", ""
-}
-
-// shellCommentWhy is the reason text proseLedCommandWhy gives a comment-led
-// span; the NOTICE and the could-not-run note read "...is <shellCommentWhy>, not a command".
-// shellCommentMarkedWhy is the same reason for a `cmd:`-marked command.
-const (
-	shellCommentDetail    = "(a command starting `#` is ignored by the shell: it exits 0 with no output and measures nothing)"
-	shellCommentWhy       = "a shell comment " + shellCommentDetail
-	shellCommentMarkedWhy = "a `cmd:`-marked shell comment " + shellCommentDetail
-)
-
-// proseLedRemedy is the fix a prose-led NOTICE, could-not-run note or check:ci
-// refusal names for its reason: a comment-led cell needs the real command marked
-// (or stays a manual procedure); a marked comment needs the comment REPLACED, since
-// the row is already marked; any other mention needs the marker.
-func proseLedRemedy(why string) string {
-	switch {
-	case strings.HasSuffix(why, shellCommentMarkedWhy):
-		return "Replace the cmd:-marked comment with the command that performs the check"
-	case strings.HasSuffix(why, shellCommentWhy):
-		return "Mark the real command with a cmd: code span where one exists; otherwise keep the row a manual procedure with its evidence, never a command that merely exits 0"
-	}
-	return "Mark the command with a cmd: code span"
-}
-
-// shellCommentOnly reports whether a lifted command is a shell comment: its first
-// non-blank character is `#`. A `#` later in the command is untouched — a trailing
-// ` # comment`, a quoted `'#'` or `a#b` all leave a real command.
-func shellCommentOnly(cmd string) bool {
-	return strings.HasPrefix(strings.TrimSpace(cmd), "#")
-}
-
-// proseLedShape is proseLedCommandWhy's shape test on a single-token first span.
-func proseLedShape(first string, later []string) string {
-	ext := strings.ToLower(filepath.Ext(first))
-	switch {
-	case first == verifyCommandMarker:
-		return "a bare mention of the `cmd:` marker (a marker needs a command after it)"
-	case strings.HasPrefix(first, ".") && !strings.HasPrefix(first, "./") && !strings.HasPrefix(first, "../") && first != ".":
-		return "a file extension or dotfile name"
-	case nonExecExtensions[ext]:
-		return "a " + ext + " file name"
-	case strings.Contains(first, "/") && !scriptExtensions[ext] &&
-		!strings.HasPrefix(first, "./") && !strings.HasPrefix(first, "../") &&
-		!strings.HasPrefix(first, "/") && !strings.HasPrefix(first, "~") && !strings.HasPrefix(first, "$"):
-		return "a path or `owner/repo` / `stream/NN` reference"
-	case codeIdentRe.MatchString(first) && (strings.ToLower(first) != first || strings.HasSuffix(first, "()")):
-		return "a code identifier"
-	case bareWordRe.MatchString(first):
-		for _, sp := range later {
-			if strings.ContainsAny(strings.TrimSpace(sp), " \t") {
-				return "a lone word mentioned ahead of the command span"
-			}
-		}
-	}
-	return ""
-}
 
 // ---------------------------------------------------------------------------
 // Shell-ish tokenizer
@@ -1635,6 +1061,49 @@ func selectsNoTests(pat string) bool {
 	return pat == "^$"
 }
 
+// shellWordRe is one unquoted shell word holding no expansion, redirect,
+// operator or comment character.
+const shellWordRe = `[A-Za-z0-9_./=,:@-]+`
+
+// countedPassRe is the second assertion gotest-run-vacuous (statusgen/14) accepts (#8555), matched against
+// the WHOLE command: a fresh `mktemp` file, an optional `cd`, one `go test` that
+// writes the file under a `-run` anchored at both ends, then the lines reading
+// `--- PASS: <name> ` in that file counted and required to be exactly 1. A
+// selector that matches nothing counts 0 and fails the row. The match is exact on
+// purpose: another operator, flag, file or trailing command keeps the NOTICE.
+//
+// The space after the counted name keeps subtest lines (`--- PASS: <name>/sub`)
+// out; without it one passing subtest of a failed test would count 1.
+var countedPassRe = regexp.MustCompile(`^([A-Za-z_]\w*)=\$\(mktemp\) && (?:cd ` + shellWordRe + ` && )?` +
+	`go test (?:` + shellWordRe + ` )*-run '\^(Test\w*)\$' (?:` + shellWordRe + ` )*> "\$(\w+)" 2>&1(?:;| &&) ` +
+	`test "\$\(grep -c -F -e "--- PASS: (Test\w*) " "\$(\w+)"\)" -eq 1$`)
+
+// countsOnePass reports whether cmd is that shape with one variable and one test
+// name throughout. RE2 has no backreferences, so the equalities are checked here.
+func countsOnePass(cmd string) bool {
+	m := countedPassRe.FindStringSubmatch(cmd)
+	// One package only: with `./...` or a second package word, a same-named test
+	// in another package could fail while the first passes, and the `;` form
+	// discards go test's status. A package word is one that starts with `.`
+	// (`.`, `./cmd/x`); a package named by import path is not counted here.
+	if m == nil || strings.Contains(cmd, "...") {
+		return false
+	}
+	args := cmd[strings.Index(cmd, "go test ")+len("go test "):]
+	args = args[:strings.Index(args, ` > "$`)]
+	pkgs := 0
+	for _, w := range strings.Fields(args) {
+		if strings.HasPrefix(w, ".") {
+			pkgs++
+		}
+	}
+	if pkgs > 1 {
+		return false
+	}
+	file, name, written, counted, read := m[1], m[2], m[3], m[4], m[5]
+	return written == file && read == file && counted == name
+}
+
 // grepNegations reports, in the SAME order as grepCalls(toks), whether each
 // grep-family invocation is immediately negated with a leading `!` in its own
 // simple command (`! grep -q …`). A negated grep's exit status is inverted, so
@@ -1702,59 +1171,9 @@ func grepNegations(toks []shellTok) []bool {
 // by header NAME, never position, so adding Class between # and Command does not
 // disturb any existing caller.
 func verifyRowTable(section string, fn func(verifyRowCells)) {
-	cmdIdx, expIdx, numIdx, classIdx, shellIdx := -1, -1, -1, -1, -1
-	for _, raw := range strings.Split(section, "\n") {
-		line := strings.TrimSpace(raw)
-		if !strings.HasPrefix(line, "|") {
-			cmdIdx, expIdx, numIdx, classIdx, shellIdx = -1, -1, -1, -1, -1 // left the table
-			continue
-		}
-		if separatorRowRe.MatchString(strings.Trim(line, "|")) {
-			continue
-		}
-		cells := splitRowEscaped(line)
-		if cmdIdx < 0 {
-			for j, c := range cells {
-				switch strings.ToLower(strings.TrimSpace(c)) {
-				case "command":
-					cmdIdx = j
-				case "expect":
-					expIdx = j
-				case "#":
-					numIdx = j
-				case "class":
-					classIdx = j
-				case "shell":
-					shellIdx = j
-				}
-			}
-			continue // the header row is not a data row
-		}
-		if cmdIdx >= len(cells) {
-			continue
-		}
-		num := ""
-		if numIdx >= 0 && numIdx < len(cells) {
-			num = strings.TrimSpace(cells[numIdx])
-		}
-		expect := ""
-		if expIdx >= 0 && expIdx < len(cells) {
-			expect = strings.TrimSpace(cells[expIdx])
-		}
-		class := ""
-		if classIdx >= 0 && classIdx < len(cells) {
-			class = strings.TrimSpace(cells[classIdx])
-		}
-		// The `Shell` column is OPTIONAL and INDEPENDENT of `Class` (issue #1424):
-		// an absent column, or an empty cell, resolves to the default `sh` — the
-		// whole inherited corpus is untouched. Located by header NAME, never
-		// position, exactly like `Class`.
-		shell := ""
-		if shellIdx >= 0 && shellIdx < len(cells) {
-			shell = strings.TrimSpace(cells[shellIdx])
-		}
-		fn(verifyRowCells{Num: num, Class: class, Command: cells[cmdIdx], Expect: expect, Classed: classIdx >= 0, Shell: shell})
-	}
+	briefdoc.VerifyTable(section, func(r briefdoc.RowCells) {
+		fn(verifyRowCells{Num: r.Num, Class: r.Class, Command: r.Command, Expect: r.Expect, Classed: r.Classed, Shell: r.Shell, Env: r.Env, EnvCol: r.EnvCol})
+	})
 }
 
 // unfailableRowNotices flags Verify rows whose command cannot fail.
@@ -1772,21 +1191,15 @@ func verifyRowTable(section string, fn func(verifyRowCells)) {
 // Correcting a CLOSED brief's row is not in scope for the backfill: the row is a
 // historical record of what was actually run. Note the defect in Evidence instead.
 //
-// CLOSED-BRIEF SCOPING — `gotest-run-vacuous` (statusgen/14) and `prose-led-command`. Measured
-// 2026-09-23: 233 of the 684 rows this rule's shape can hit already sit in 62
-// `done` briefs. Emitting one NOTICE per such row would swamp every real run
-// with historical rows nobody is about to rewrite (the same falsification the
-// paragraph above already rules out) and would drown the per-row notices on the
-// OPEN briefs this rule exists to catch before they close. So a brief whose
-// README status is `done` or `verified` emits NO per-row `gotest-run-vacuous`
-// notice; instead the whole run emits exactly ONE summary NOTICE counting the
-// rows and briefs it suppressed, so the class stays visible without being
-// unreadable. A brief absent from its stream's README table (no row at all)
-// counts as open — silence about a brief's status is never grounds to suppress
-// its notices. `prose-led-command` (#1805) is scoped the same way, for the same
-// reason (#1808 review: its advice to mark the command is not actionable on a
-// closed record). Every OTHER rule is unscoped by brief status; this scoping
-// applies to these two tags only.
+// CLOSED-BRIEF SCOPING (statusgen/28). A pre-existing closed record's findings are
+// emitted here like any other — one line per row, per rule, never summarised or
+// dropped by this function. WHICH of them are historical, and how their totals
+// are reported, is decided in ONE place, notice_report.go (the shared reporter
+// that `--lint`, `--lint --json` and the differential all use). This function
+// used to keep its own private aggregates for gotest-run-vacuous,
+// prose-led-command and the strength tags — a second, independent
+// classification — and so could not be counted, listed (`--all`) or compared
+// consistently with the other rule families.
 //
 // This is the R1–R10 family's (and the two scoped tags') NOTICE surface, with no
 // merge-base and without the R11–R13 strength heuristics, which are
@@ -1796,21 +1209,25 @@ func unfailableRowNotices(streams []*Stream) []string {
 	return notices
 }
 
+// rowCellEscaper takes every "[" out of a "#" cell. Backslash is doubled first,
+// so two different cells never render alike.
+var rowCellEscaper = strings.NewReplacer(`\`, `\\`, "[", `\x5b`)
+
+// verifyRowCell is the one rendering of a row's "#" cell in a lint line. The
+// cell is author text, and the notice classifiers read a bracketed tag after
+// "Verify row " as the emitter's own, so a cell such as `1 [trivially-green]`
+// must not carry one. TestRowCellOneRenderer fails on a raw cell there.
+func verifyRowCell(num string) string { return rowCellEscaper.Replace(num) }
+
 // unfailableRowAudit applies every row rule (rowFindingsCtx) and the per-table
 // R13 check to every brief. With baseOK, a brief whose README status is
 // verified/done and which is NOT in grandfathered is a closure THIS branch made
-// (post-base): its R1–R10 findings are PROBLEMs (verify-integrity/03), and it
-// is exempt from the closed-brief scoping above — the branch closing it is the
-// moment its rows can still be fixed. Every other finding is a NOTICE. With
+// (post-base): its R1–R10 findings are PROBLEMs (verify-integrity/03) — the
+// branch closing it is the moment its rows can still be fixed. Every other
+// finding is a NOTICE (the shared reporter marks a pre-existing closed record's
+// as historical). With
 // strength false the R11–R13 heuristics are skipped.
 func unfailableRowAudit(streams []*Stream, grandfathered map[string]bool, baseOK, strength bool) (problems, notices []string) {
-	closedRows := 0
-	closedBriefs := map[string]bool{}
-	closedProseRows := 0
-	closedProseBriefs := map[string]bool{}
-	closedStrength := 0
-	closedStrengthBriefs := map[string]bool{}
-
 	for _, s := range streams {
 		statusByNum := map[string]string{}
 		for _, b := range s.Briefs {
@@ -1830,7 +1247,6 @@ func unfailableRowAudit(streams []*Stream, grandfathered map[string]bool, baseOK
 				closed = status == "done" || status == "verified"
 			}
 			postBase := closed && okName && baseOK && !grandfathered[briefID]
-			scoped := closed && !postBase // a pre-existing closed record
 			verify := bf.Verify
 			if closed {
 				if plan, refusal := protectedAcceptance(bf.Verify, bf.Evidence, path); refusal == "" {
@@ -1841,28 +1257,13 @@ func unfailableRowAudit(streams []*Stream, grandfathered map[string]bool, baseOK
 			verifyRowTable(verify, func(r verifyRowCells) {
 				where := "a Verify row"
 				if r.Num != "" {
-					where = "Verify row " + r.Num
+					where = "Verify row " + verifyRowCell(r.Num)
 				}
-				if c := verifyCommand(r.Command); c != "" {
+				if c := briefdoc.VerifyCommand(r.Command); c != "" {
 					cmds = append(cmds, c)
 				}
 				for _, f := range rowFindingsCtx(r.Command, r.Expect, bf.DeclaredPaths) {
 					if !strength && (f.rule == ruleTriviallyGreen || f.rule == ruleNoOutputAssert) {
-						continue
-					}
-					if scoped && f.rule == ruleGoTestRunVacuous {
-						closedRows++
-						closedBriefs[briefID] = true
-						continue
-					}
-					if scoped && f.rule == ruleProseLedCommand {
-						closedProseRows++
-						closedProseBriefs[briefID] = true
-						continue
-					}
-					if scoped && (f.rule == ruleTriviallyGreen || f.rule == ruleNoOutputAssert) {
-						closedStrength++
-						closedStrengthBriefs[briefID] = true
 						continue
 					}
 					line := fmt.Sprintf("%s: %s [%s] %s", path, where, f.rule, f.msg)
@@ -1876,24 +1277,12 @@ func unfailableRowAudit(streams []*Stream, grandfathered map[string]bool, baseOK
 			msg, cnc := tableFilesCheck(cmds, bf.DeclaredPaths, filesLabelPresent(bf.Body))
 			switch {
 			case !strength, msg == "" && !cnc:
-			case scoped:
-				closedStrength++
-				closedStrengthBriefs[briefID] = true
 			case cnc:
 				notices = append(notices, fmt.Sprintf("%s: [%s] COULD-NOT-CHECK — the `files:` line is present but yields no path, so whether the Verify table touches the deliverable cannot be read (never a pass)", path, ruleTableNoFiles))
 			default:
 				notices = append(notices, fmt.Sprintf("%s: [%s] %s", path, ruleTableNoFiles, msg))
 			}
 		}
-	}
-	if closedStrength > 0 {
-		notices = append(notices, fmt.Sprintf("[%s/%s/%s] %d strength finding(s) in %d closed brief(s) — closed records are not rewritten; the per-row notice covers open briefs and closures this branch makes (docs/verify-row-strength.md)", ruleTriviallyGreen, ruleNoOutputAssert, ruleTableNoFiles, closedStrength, len(closedStrengthBriefs)))
-	}
-	if closedRows > 0 {
-		notices = append(notices, fmt.Sprintf("[%s] %d Verify row(s) in %d closed brief(s) carry an unasserted go test -run selector — closed records are not rewritten; the per-row notice covers open briefs only", ruleGoTestRunVacuous, closedRows, len(closedBriefs)))
-	}
-	if closedProseRows > 0 {
-		notices = append(notices, fmt.Sprintf("[%s] %d Verify row(s) in %d closed brief(s) have a prose mention as their first code span — closed records are not rewritten, and verifyrun records such a row could-not-run; the per-row notice covers open briefs only", ruleProseLedCommand, closedProseRows, len(closedProseBriefs)))
 	}
 	sort.Strings(problems)
 	sort.Strings(notices)
@@ -1928,7 +1317,7 @@ const (
 	// ruleProseLedCommand — #1805 — a prose Command cell whose FIRST code span
 	// (what the witness executes) is a mention, not a command.
 	ruleProseLedCommand = "prose-led-command"
-	// ruleCmdMarkerAmbiguous — #1805 — two `cmd:` markers in one Command cell.
+	// ruleCmdMarkerAmbiguous covers competing markers and cells without a clear visible command.
 	ruleCmdMarkerAmbiguous = "cmd-marker-ambiguous"
 	// ruleCmdMarkerOverrides — #1808 review — a honoured `cmd:` marker replaces
 	// a first span that is itself command-shaped (multi-word).
@@ -1946,6 +1335,11 @@ const (
 	// pipefail (grep exits 1 on no match), and a stray match leaves nothing but
 	// the exit status to decide it.
 	ruleGrepPipeZeroCount = "grep-pipe-zero-count"
+	// ruleExitInProse — #8389 — an unquoted non-zero `exit N` in the Expect
+	// cell's prose. verifyrun reads the required exit only from a leading or a
+	// marked clause (expectexit.go), so this mention sets nothing; the NOTICE
+	// lists it so a cell that meant "the command exits N" is re-authored.
+	ruleExitInProse = "exit-in-prose"
 )
 
 // isVacuousCommand reports a marked command that exits 0 without looking at
@@ -1994,31 +1388,51 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 		add(ruleShreddedCell, "the Command cell's code span is unterminated — a RAW `|` in the command was read as a table-cell delimiter, cutting the command at the pipe and shifting every column after it (the Expect cell shown is another fragment of the command, not an expectation). The brief therefore prints a command nobody can run, and every other row check goes blind past the cut. Escape shell pipes and regex alternations as `\\|` inside the table cell")
 	}
 
+	// exit-in-prose (#8389): judged on the Expect cell alone, so it runs before
+	// the command lift and is skipped for a shredded row, whose Expect is a
+	// fragment of the command.
+	if !truncatedCodeSpan(cmdCell) {
+		if ms := exitMentionsInProse(expect); len(ms) > 0 {
+			add(ruleExitInProse, "names %s in the Expect cell's prose, outside code spans — `statusgen verifyrun` reads the required exit only from a leading clause (the cell begins `exit N`) or a marked clause (a clause that is `exit N` and nothing else, e.g. `…; exit 1`), so this mention sets nothing and the row is held to the exit the leading or marked clause names, else `exit 0`. If it is a code the program under test returns, quote it (`exit 5`). If the row's own command must exit with it, lead the cell with it", strings.Join(ms, ", "))
+		}
+	}
+
 	// prose-led-command (#1805; not R12 of docs/verify-row-strength.md): the command the witness would execute is a prose mention.
 	// Judged on the CELL, before the lift, because the defect is in which span
 	// gets lifted — every rule below judges whatever the lift returned.
-	if first, why := proseLedCommandWhy(cmdCell); why != "" {
-		if why == shellCommentWhy || why == shellCommentMarkedWhy {
-			add(ruleProseLedCommand, "lifts `%s` as its command, which is %s, not a command — `statusgen verifyrun`, the check:ci lane, `verifyloop` and `deskrebaseline` all record the row could-not-run without executing it, so the check this row describes is never witnessed. %s", first, why, proseLedRemedy(why))
+	if first, why := briefdoc.ProseLedCommandWhy(cmdCell); why != "" {
+		if why == briefdoc.ShellCommentWhy || why == briefdoc.ShellCommentMarkedWhy || why == briefdoc.ShellNoOpWhy || why == briefdoc.ShellNoOpMarkedWhy {
+			add(ruleProseLedCommand, "lifts `%s` as its command, which is %s, not a command — `statusgen verifyrun`, the check:ci lane, `verifyloop` and `deskrebaseline` all record the row could-not-run without executing it, so the check this row describes is never witnessed. %s", first, why, briefdoc.ProseLedRemedy(why))
 		} else {
 			add(ruleProseLedCommand, "is a prose cell whose FIRST code span `%s` is %s, not a command — `statusgen verifyrun` executes the first code span of a Command cell, so verifyrun records the row could-not-run without executing `%s`, and the check this row describes is never witnessed. Mark the real command with the explicit marker: write it as a code span starting `cmd:` (e.g. `cmd: cd tools/desk && go test ./pkg/ -count=1`), which verifyrun prefers over the first span — or make the Command cell exactly one code span and move the prose to Expect. A row that names no command at all (a cold read, a human judgment) cannot be fixed with the marker; it stays could-not-run until it is re-authored with a command", first, why, first)
 		}
 	}
-	m := markedCommands(cmdCell)
+	m := briefdoc.MarkedCommands(cmdCell)
 	if len(m) > 1 {
 		add(ruleCmdMarkerAmbiguous, "carries %d `cmd:`-marked code spans — the marker names THE command, so two of them leave the row ambiguous (verifyrun runs the first, `%s`). Join them into one marked span (`cmd: a && b`) or split the row", len(m), m[0])
 	}
-	if first := markerOverridesCommandSpan(cmdCell); first != "" {
+	if first := briefdoc.MarkerOverridesCommandSpan(cmdCell); first != "" {
 		add(ruleCmdMarkerOverrides, "has a `cmd:` marker that REPLACES its first code span `%s`, which reads as a command itself — verifyrun runs `%s`, not the span a reader of the table sees first. The marker is for cells whose earlier spans are mentions (a function, a file, a label); make the marked span the first span, or move the other command out of this row", first, m[0])
 	}
 	if len(m) > 0 && isVacuousCommand(m[0]) {
 		add(ruleCmdMarkerVacuous, "marks `%s` as its command, which exits 0 without looking at anything — the row passes whatever the tree holds. Mark the command that performs the check", m[0])
 	}
-	if len(m) == 0 && rawMarkerPresent(cmdCell) {
-		add(ruleCmdMarkerNotHonoured, "carries a `cmd:` span that verifyrun does NOT honour, so the row runs its first code span instead: a marker counts only in a cell whose rendered text shows it as code — not between backslash-escaped backticks, and not in a cell whose prose carries a `<` or `[` (raw HTML, an HTML comment, a link or an image, each of which can hide text from the rendered table) or a `$` in any spelling (bare, `\\$`, or a character reference such as `&#36;`; any character reference counts — GitHub renders a dollar-wrapped span as math, not code), and not in a cell where a code span is fused to the text before it (a URL, a dollar, `~~`; only whitespace, the start of the cell or a `(` may lead a span). The marker span itself must follow whitespace or the start of the cell, and end the cell or be followed by whitespace or punctuation. Remove the escapes, move the HTML/link/math/dollar out of the Command cell, and set the spans apart with spaces")
+	if len(m) == 0 && briefdoc.RawMarkerPresent(cmdCell) {
+		add(ruleCmdMarkerNotHonoured, "carries a `cmd:` span that verifyrun does NOT honour, so the row cannot run: a marker counts only in a cell whose rendered text shows it as code — not between backslash-escaped backticks, and not in a cell whose prose carries a `<` or `[` (raw HTML, an HTML comment, a link or an image, each of which can hide text from the rendered table) or a `$` in any spelling (bare, `\\$`, or a character reference such as `&#36;`; any character reference counts — GitHub renders a dollar-wrapped span as math, not code), and not in a cell where a code span is fused to the text before it (a URL, a dollar, `~~`; only whitespace, the start of the cell or a `(` may lead a span). The marker span itself must follow whitespace or the start of the cell, and end the cell or be followed by whitespace or punctuation. Remove the escapes, move the HTML/link/math/dollar out of the Command cell, and set the spans apart with spaces")
 	}
 
-	cmd := verifyCommand(cmdCell)
+	cmd := briefdoc.VerifyCommand(cmdCell)
+	if cmd == "" {
+		if strings.TrimSpace(cmdCell) != "" && !truncatedCodeSpan(cmdCell) && !briefdoc.RawMarkerPresent(cmdCell) {
+			add(ruleCmdMarkerAmbiguous, "has no unambiguous visible command. The runner will not execute this row. Keep one code span in Command and move explanations to Expect, or mark the intended command with `cmd:` in plain text")
+		}
+		// Lint the surviving prefix of a shredded row as well. Only this
+		// diagnostic sees the synthetic closer. The runner refuses the row.
+		cell := strings.TrimSpace(cmdCell)
+		if strings.HasPrefix(cell, "`") && strings.Count(cell, "`") == 1 {
+			cmd = briefdoc.VerifyCommand(cell + "`")
+		}
+	}
 	if cmd == "" {
 		return out
 	}
@@ -2102,6 +1516,10 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 			continue
 		}
 		runSelectors = append(runSelectors, p)
+	}
+	// The count shape names one selector, so a second one is not covered by it.
+	if len(runSelectors) == 1 && countsOnePass(cmd) {
+		runSelectors = nil
 	}
 	if len(runSelectors) > 0 {
 		// A row-wide `|| true`/`|| echo`/`|| :` neutralises every assertion in it

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/publication"
 )
 
 // knownCellEnvKey reports a key `cellctl set` writes without --force: a lever in the key
@@ -108,6 +111,18 @@ func envFileValue(envfile, key string) (string, bool) {
 func validateKindChange(envfile, kind string, kvs []string) {
 	need := ""
 	e := effectiveCellEnv(envfile, kvs)
+	from := effectiveCellEnv(envfile, nil).GetOr("CELL_KIND", "k8s")
+	switch {
+	case kind == "house" && from == "peer":
+		die("set: refused: a peer cell does not become a house cell — its own keys would be replaced by a link to the operator's config home; nothing written")
+	case from == "peer" && kind != "peer":
+		// No kind change leads out of peer (#5877).
+		die("set: refused: a peer cell keeps CELL_KIND=peer — no kind change leads out of peer (scaffold a new cell of the kind you want); nothing written")
+	case kind == "peer" && from == "house":
+		die("set: refused: a house cell's config home is the operator's, and converting it would mean copying the operator's credentials — scaffold a new peer cell (cellctl new <cell> --kind peer); nothing written")
+	case kind == "peer" && from != "peer" && from != "k8s" && from != "scrubbed":
+		die("set: refused: CELL_KIND=peer is reachable only from k8s or scrubbed, not %s; nothing written", from)
+	}
 	switch kind {
 	case "container":
 		if cfg := e.Get("CELL_CONTAINER_CONFIG"); cfg != "" {
@@ -120,7 +135,7 @@ func validateKindChange(envfile, kind string, kvs []string) {
 			return
 		}
 		need = "CELL_CONTAINER_LAUNCHER"
-	case "house":
+	case "house", "peer":
 		need = "CELL_ROOTS"
 	case "scrubbed":
 		need = "CELL_REPO_SLUG"
@@ -140,6 +155,12 @@ func validateKindChange(envfile, kind string, kvs []string) {
 	}
 	if kind == "container" && !isExecFile(v) {
 		die("set: CELL_KIND=container needs an absolute executable CELL_CONTAINER_LAUNCHER, got '%s'; nothing written", v)
+	}
+	if kind == "peer" && from != "peer" {
+		c := peerCellForSet(envfile, kvs)
+		if miss := c.peerCustodyMisses(os.Environ()); len(miss) > 0 {
+			die("set: refused: CELL_KIND=peer needs the cell to pass every custody row as it stands on disk (cellctl check %s after the change); nothing written:\n  MISS  %s", c.Name, strings.Join(miss, "\n  MISS  "))
+		}
 	}
 }
 
@@ -161,13 +182,7 @@ func validateKindChange(envfile, kind string, kvs []string) {
 // happens to run `set` neither satisfies a precondition (a launcher, a stream-root map) nor
 // hides a missing line the next launch, from another shell, would trip on.
 func effectiveCellEnv(envfile string, kvs []string) *Env {
-	boot := newEnvFromProcess()
-	if _, _, err := overlayCellDefaults(boot, cellDefaultsFor(envfile)); err != nil {
-		die("set: %v; nothing written", err)
-	}
-	if err := parseCellEnv(boot, envfile); err != nil {
-		die("set: %v", err)
-	}
+	boot := bootCellEnv(envfile)
 	for _, kv := range kvs {
 		if k, v, ok := splitKV(kv); ok {
 			if k != "CELL_COMMS_CONFIG" {
@@ -183,6 +198,22 @@ func effectiveCellEnv(envfile string, kvs []string) *Env {
 		}
 	}
 	return e
+}
+
+// bootCellEnv is the environment a launch from this shell builds before any per-kind step: the
+// process environment, the machine-wide defaults file, then the cell's own file read through the
+// loader. effectiveCellEnv overlays a call's pairs on it and keeps only the two file layers;
+// shadowedPinNotices keeps all of it, because where the shared model files live is a process
+// setting (CELLS_ROOT) as much as a file one.
+func bootCellEnv(envfile string) *Env {
+	boot := newEnvFromProcess()
+	if _, _, err := overlayCellDefaults(boot, cellDefaultsFor(envfile)); err != nil {
+		die("set: %v; nothing written", err)
+	}
+	if err := parseCellEnv(boot, envfile); err != nil {
+		die("set: %v", err)
+	}
+	return boot
 }
 
 func splitKV(kv string) (string, string, bool) {
@@ -219,7 +250,20 @@ func applyEnvKVsKind(e *Env, envfile string, force bool, kvs []string, pinKind s
 	// house cell is accepted atomically and an unsupported combination writes nothing.
 	final := envWithFileForCursor(envfile, kvs)
 	if final.Get("CELL_HARNESS") == "cursor" {
-		if err := cursorConfigurationError(final.GetOr("CELL_KIND", "k8s"), final.Get("CELL_PROVIDER"), final.Get("CELL_MODEL_POLICY") != ""); err != nil {
+		// A named policy is judged by its contents, fail-closed: one that cannot be loaded,
+		// or that has no cursor provider, refuses the Cursor configuration.
+		var policy *ModelPolicy
+		if path := final.Get("CELL_MODEL_POLICY"); path != "" {
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(filepath.Dir(envfile), path)
+			}
+			m, err := loadModelPolicy(path)
+			if err != nil {
+				die("set: cursor cannot be checked against CELL_MODEL_POLICY: %v; nothing written", err)
+			}
+			policy = m
+		}
+		if err := cursorConfigurationError(final.GetOr("CELL_KIND", "k8s"), final.Get("CELL_PROVIDER"), policy); err != nil {
 			die("set: %v; nothing written", err)
 		}
 	}
@@ -236,17 +280,97 @@ func applyEnvKVsKind(e *Env, envfile string, force bool, kvs []string, pinKind s
 	recordPins(envfile, kvs, pinKind, time.Now())
 }
 
-// backupCellEnv writes one `cell.env.bak-<stamp>` copy of envfile and returns its path.
-func backupCellEnv(envfile string) string {
-	backup := envfile + ".bak-" + time.Now().UTC().Format("20060102T150405Z")
-	raw, err := os.ReadFile(envfile)
+// shadowedPinNotices names every model pin in kvs that the cell, as it now stands, will not read.
+// namespaceChosen is true for the role-sugar call that names --harness: the operator picked the pin
+// namespace on purpose (the flag selects it and is not persisted), so a pin there is not an accident
+// of the cell's own harness and gets no namespace notice. A policy or provider defaults still do.
+// It runs after the write: it judges the cell the next launch will build. Two things make a
+// written pin dead. The cell resolves its models through a policy file or the provider defaults,
+// which supersede every DESK_MODEL_*/CODEX_MODEL_*/CURSOR_MODEL_* pin outright (the same
+// cellModelPolicy a launch asks, so the two cannot disagree); or the pin sits in a namespace the
+// cell's harness does not read. The write is never refused here: a pin written ahead of removing
+// a provider-defaults file is legitimate, so this only says what decides instead.
+func shadowedPinNotices(envfile string, kvs []string, namespaceChosen bool) []string {
+	var notes []string
+	var c *Cell
+	var policySource string
+	var policyErr error
+	for _, kv := range kvs {
+		key, _, _ := splitKV(kv)
+		pinHarness, _, ok := modelPinKey(key)
+		if !ok {
+			continue
+		}
+		if c == nil {
+			e := bootCellEnv(envfile)
+			c = &Cell{Dir: filepath.Dir(envfile), Env: e, Kind: e.GetOr("CELL_KIND", "k8s"), Harness: e.GetOr("CELL_HARNESS", "claude")}
+			var policy *ModelPolicy
+			policy, policySource, policyErr = c.cellModelPolicy()
+			if policyErr == nil && policy == nil {
+				policySource = ""
+			}
+		}
+		switch {
+		case policyErr != nil:
+			notes = append(notes, fmt.Sprintf("[set] could not check whether %s is read: %v", key, policyErr))
+		case c.Env.Get("CELL_MODEL_POLICY") != "":
+			notes = append(notes, fmt.Sprintf("[set] notice: %s is written but NOT read: this cell takes its models from the model policy %s (CELL_MODEL_POLICY), which supersedes every model pin in cell.env; edit that file to change the role's model", key, policySource))
+		case policySource != "":
+			shared, _ := configuredPath(c.Env, "CELL_PROVIDER_DEFAULTS", "providers.json", cellsRoot(c.Env))
+			local, _ := configuredPath(c.Env, "CELL_PROVIDER_OVERRIDES", "providers.json", c.Dir)
+			notes = append(notes, fmt.Sprintf("[set] notice: %s is written but NOT read: this cell takes its models from the provider defaults %s, which supersede every model pin in cell.env; change the role's tier in that file (every cell) or in this cell's own override file %s (this cell only), and restart the cell's running windows", key, shared, local))
+		case pinHarness != c.Harness && !namespaceChosen:
+			prefix, def := "", ""
+			for _, sp := range pinSpaces {
+				if sp.harness == c.Harness {
+					prefix, def = sp.prefix, sp.def
+				}
+			}
+			notes = append(notes, fmt.Sprintf("[set] notice: %s is written but NOT read: this cell's harness is %s, which reads %s<role> and %s, not the %s pins; set the %s key instead, or change CELL_HARNESS", key, c.Harness, prefix, def, pinHarness, c.Harness))
+		}
+	}
+	return notes
+}
+
+// Pin the resolved cell directory for the read and subsequent publication.
+// Never resolve the cell.env entry itself.
+func readCellEnvForEdit(envfile string) (*os.Root, os.FileInfo, []byte) {
+	dir, err := os.OpenRoot(filepath.Dir(envfile))
 	if err != nil {
-		die("set: cannot read %s: %v", envfile, err)
+		die("set: cannot open cell directory: %v", err)
 	}
-	if err := os.WriteFile(backup, raw, 0o600); err != nil {
-		die("set: cannot write %s: %v", backup, err)
+	st, err := dir.Lstat("cell.env")
+	if err != nil || !st.Mode().IsRegular() || filepath.Base(envfile) != "cell.env" {
+		die("set: %v", errors.Join(fmt.Errorf("%s must be a regular file", envfile), err, dir.Close()))
 	}
-	return backup
+	f, err := dir.Open("cell.env")
+	if err != nil {
+		die("set: cannot read %s: %v", envfile, errors.Join(err, dir.Close()))
+	}
+	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
+		die("set: %v", errors.Join(fmt.Errorf("%s changed while opening", envfile), err, f.Close(), dir.Close()))
+	}
+	raw, err := io.ReadAll(f)
+	if err = errors.Join(err, f.Close()); err != nil {
+		die("set: cannot read %s: %v", envfile, errors.Join(err, dir.Close()))
+	}
+	return dir, st, raw
+}
+
+// backupCellEnv writes one private copy before editing the configuration.
+func backupCellEnv(envfile string) string {
+	dir, _, raw := readCellEnvForEdit(envfile)
+	stamp := time.Now().UTC()
+	name := "cell.env.bak-" + stamp.Format("20060102T150405Z")
+	err := publication.Create(dir, name, raw)
+	if os.IsExist(err) {
+		name = "cell.env.bak-" + stamp.Format("20060102T150405.000000000Z")
+		err = publication.Create(dir, name, raw)
+	}
+	if err = errors.Join(err, dir.Close()); err != nil {
+		die("set: cannot write %s: %v", name, err)
+	}
+	return filepath.Join(filepath.Dir(envfile), name)
 }
 
 func envWithFileForCursor(envfile string, kvs []string) *Env {
@@ -276,10 +400,7 @@ func writeEnvKey(envfile, key, value string, force bool) string {
 // directory, renamed over it), so a reader never sees a half-written cell.env. The caller has
 // validated the pairs. It returns each key's previous value, in order.
 func writeEnvKeys(envfile string, kvs []string) []string {
-	raw, err := os.ReadFile(envfile)
-	if err != nil {
-		die("set: cannot read %s: %v", envfile, err)
-	}
+	dir, st, raw := readCellEnvForEdit(envfile)
 	out := string(raw)
 	befores := make([]string, 0, len(kvs))
 	for _, kv := range kvs {
@@ -294,12 +415,8 @@ func writeEnvKeys(envfile string, kvs []string) []string {
 		out, before = rewriteEnvLine(out, key, stored)
 		befores = append(befores, before)
 	}
-	st, serr := os.Stat(envfile)
-	mode := os.FileMode(0o600)
-	if serr == nil {
-		mode = st.Mode().Perm()
-	}
-	if err := writeFileAtomic(envfile, []byte(out), mode); err != nil {
+	err := publication.Replace(dir, "cell.env", []byte(out), st.Mode().Perm(), st)
+	if err = errors.Join(err, dir.Close()); err != nil {
 		die("set: cannot write %s: %v", envfile, err)
 	}
 	return befores
@@ -330,30 +447,14 @@ func rewriteEnvLine(raw, key, stored string) (string, string) {
 	return out, before
 }
 
-// writeFileAtomic replaces path with data through a temp file in the target's own directory and
-// a rename. A symlinked path is resolved first, so the link survives and its target is replaced.
+// writeFileAtomic publishes auxiliary cell files alongside the configuration.
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	dir, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	err = publication.Replace(dir, filepath.Base(path), data, mode, nil)
+	return errors.Join(err, dir.Close())
 }
 
 // activeHarnessOf is the LAST `CELL_HARNESS=` line in a cell.env, or `claude` when the file
@@ -388,11 +489,11 @@ func cmdSet(cell string, v *cli.Values, pos []string) {
 		switch {
 		case strings.Contains(a, "="):
 			kvs = append(kvs, a)
-		case valueIn(a, knownRoles):
+		case valueIn(normalizeRole(a), knownRoles):
 			if role != "" {
 				die("set: '%s' — a role was already given ('%s'); only one role-sugar call at a time", a, role)
 			}
-			role = a
+			role = normalizeRole(a)
 		default:
 			die("set: '%s' is not KEY=VALUE (or a role name, with --model and optionally --harness)", a)
 		}
@@ -458,4 +559,9 @@ func cmdSet(cell string, v *cli.Values, pos []string) {
 		}
 	}
 	applyEnvKVsKind(e, envfile, force, kvs, pinKind)
+	// After the normal success lines, never instead of them: the write stands and the exit code
+	// is unchanged. A pin nothing reads is the one outcome those lines cannot show.
+	for _, note := range shadowedPinNotices(envfile, kvs, role != "" && harness != "") {
+		fmt.Fprintln(os.Stderr, note)
+	}
 }

@@ -1,11 +1,14 @@
 package deskkit
 
 import (
+	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/medici-finance/assay/forgeread/adapters"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -54,7 +57,9 @@ type goldenServer struct {
 	files      []map[string]any
 	status     map[string]any
 	checks     map[string]any
+	suites     map[string]any
 	reqChecks  map[string]any
+	brRules    []map[string]any // branch-rules read (the RULESET half of the required set); nil serves `[]`
 	reactions  []map[string]any
 	pull       map[string]any
 	issue      map[string]any
@@ -75,8 +80,13 @@ type goldenServer struct {
 	contentsGetStatus int
 	// contentsPut is the Contents-API write response (WriteFile). Served with 201.
 	contentsPut map[string]any
+	// fileEntry is the GraphQL answer to ReadFile's tree-entry lookup (the FileEntryMode
+	// query). When nil, the entry served is a regular file (mode 100644) holding the blob
+	// contentsGet names, so a case that serves a plain file needs no second fixture.
+	fileEntry map[string]any
 	// pullsList is the GET /pulls list response (OpenChangeForBranch's head-filtered read).
-	pullsList []map[string]any
+	pullsList         []map[string]any
+	incrementalIssues []map[string]any
 	// searchIssues is the GET /search/issues response (SearchIssues).
 	searchIssues map[string]any
 	// repoLabels is the GET /repos/{o}/{r}/labels response (ListLabels).
@@ -103,12 +113,17 @@ type goldenServer struct {
 	workflowRuns       map[string]any
 	pendingDeployments []map[string]any
 	run                map[string]any
+	// runLogZip is the archive the run-log route redirects to (forge-neutral brief 17's RunLog).
+	runLogZip []byte
 	// fileCommits is the path-filtered commits LIST (ListFileCommits) and commitPulls the
 	// commit's associated-PRs LIST (ListCommitChanges).
 	fileCommits []map[string]any
 	commitPulls []map[string]any
 	// pullCommits is a pull request's commits LIST (op 57, forge-neutral brief 33), served on page 1.
 	pullCommits []map[string]any
+	// gitBlobs is the git blobs API, keyed by object id: ReadFile's second read of a file the
+	// Contents API served with its content left out (#7933). An id with no entry is a 404.
+	gitBlobs map[string]map[string]any
 }
 
 var (
@@ -121,9 +136,11 @@ var (
 	gIssueRoot = regexp.MustCompile(`^/repos/[^/]+/[^/]+/issues$`)
 	gStatus    = regexp.MustCompile(`/commits/[^/]+/status$`)
 	gChecks    = regexp.MustCompile(`/commits/[^/]+/check-runs$`)
+	gSuites    = regexp.MustCompile(`/commits/[^/]+/check-suites$`)
 	gCommits   = regexp.MustCompile(`^/repos/[^/]+/[^/]+/commits$`)
 	gCommitPRs = regexp.MustCompile(`^/repos/[^/]+/[^/]+/commits/[^/]+/pulls$`)
 	gReqChecks = regexp.MustCompile(`/branches/[^/]+/protection/required_status_checks$`)
+	gBrRules   = regexp.MustCompile(`^/repos/[^/]+/[^/]+/rules/branches/[^/]+$`)
 	gRepo      = regexp.MustCompile(`^/repos/[^/]+/[^/]+$`)
 	gReactions = regexp.MustCompile(`/issues/[0-9]+/reactions$`)
 	gGitRef    = regexp.MustCompile(`^/repos/[^/]+/[^/]+/git/refs/.+$`)
@@ -133,6 +150,7 @@ var (
 	gPRLabel1  = regexp.MustCompile(`/issues/[0-9]+/labels/[^/]+$`)
 	gRepoLabel = regexp.MustCompile(`^/repos/[^/]+/[^/]+/labels$`)
 	gContents  = regexp.MustCompile(`^/repos/[^/]+/[^/]+/contents/`)
+	gGitBlob   = regexp.MustCompile(`^/repos/[^/]+/[^/]+/git/blobs/([^/]+)$`)
 	gSearchIss = regexp.MustCompile(`^/search/issues$`)
 
 	// op 40's routes: the ruleset two-hop plus the four fixed-endpoint hardening kinds.
@@ -148,6 +166,11 @@ var (
 	gWorkflowRuns     = regexp.MustCompile(`^/repos/[^/]+/[^/]+/actions/workflows/[^/]+/runs$`)
 	gRunPending       = regexp.MustCompile(`^/repos/[^/]+/[^/]+/actions/runs/[0-9]+/pending_deployments$`)
 	gRun1             = regexp.MustCompile(`^/repos/[^/]+/[^/]+/actions/runs/[0-9]+$`)
+	// forge-neutral brief 17's run-log and retry routes: the logs route answers a redirect to an
+	// archive path (as GitHub redirects to a signed blob URL), which this server then serves.
+	gRunLogs    = regexp.MustCompile(`^/repos/[^/]+/[^/]+/actions/runs/[0-9]+/logs$`)
+	gRunArchive = regexp.MustCompile(`^/_run_archive/[0-9]+\.zip$`)
+	gRunRerun   = regexp.MustCompile(`^/repos/[^/]+/[^/]+/actions/runs/[0-9]+/rerun-failed-jobs$`)
 
 	// forge-neutral brief 33's pull-commits route (op 57).
 	gPullCommits = regexp.MustCompile(`^/repos/[^/]+/[^/]+/pulls/[0-9]+/commits$`)
@@ -177,9 +200,19 @@ func (s *goldenServer) handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		enc(s.contentsGet)
+	case r.Method == http.MethodGet && gGitBlob.MatchString(path) && s.gitBlobs[gGitBlob.FindStringSubmatch(path)[1]] != nil:
+		enc(s.gitBlobs[gGitBlob.FindStringSubmatch(path)[1]])
 	case r.Method == http.MethodPut && gContents.MatchString(path):
 		w.WriteHeader(http.StatusCreated)
 		enc(s.contentsPut)
+	case r.Method == http.MethodPost && path == "/graphql" && bytes.Contains(body, []byte("query FileEntryMode(")):
+		if s.fileEntry != nil {
+			enc(s.fileEntry)
+			return
+		}
+		sha, _ := s.contentsGet["sha"].(string)
+		enc(map[string]any{"data": map[string]any{"repository": map[string]any{"object": map[string]any{
+			"__typename": "Commit", "file": map[string]any{"mode": 0o100644, "oid": sha}}}}})
 	case r.Method == http.MethodPost && path == "/graphql":
 		enc(s.graphql)
 	case r.Method == http.MethodGet && gTimeline.MatchString(path):
@@ -251,10 +284,18 @@ func (s *goldenServer) handler(w http.ResponseWriter, r *http.Request) {
 		enc(s.status)
 	case r.Method == http.MethodGet && gChecks.MatchString(path):
 		enc(s.checks)
+	case r.Method == http.MethodGet && gSuites.MatchString(path):
+		enc(s.suites)
 	case r.Method == http.MethodGet && gCommits.MatchString(path):
 		enc(s.fileCommits)
 	case r.Method == http.MethodGet && gCommitPRs.MatchString(path):
 		enc(s.commitPulls)
+	case r.Method == http.MethodGet && gBrRules.MatchString(path):
+		if s.brRules == nil {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		enc(s.brRules)
 	case r.Method == http.MethodGet && gReqChecks.MatchString(path):
 		// A branch with no protection (or no required checks) answers 404 — the "nothing
 		// required" case, distinct from a served object. A case that wants the 404 sets it via
@@ -287,6 +328,8 @@ func (s *goldenServer) handler(w http.ResponseWriter, r *http.Request) {
 			"id": 1, "node_id": "IC_node1",
 			"html_url": "https://example/pull/7#issuecomment-1",
 		})
+	case r.Method == http.MethodGet && gIssueRoot.MatchString(path):
+		enc(s.incrementalIssues)
 	case r.Method == http.MethodPost && gIssueRoot.MatchString(path):
 		w.WriteHeader(http.StatusCreated)
 		enc(s.createResp)
@@ -328,6 +371,14 @@ func (s *goldenServer) handler(w http.ResponseWriter, r *http.Request) {
 		enc([]map[string]any{{"id": 1}})
 	case r.Method == http.MethodGet && gRun1.MatchString(path):
 		enc(s.run)
+	case r.Method == http.MethodGet && gRunLogs.MatchString(path):
+		id := strings.TrimSuffix(strings.TrimPrefix(path[strings.Index(path, "/runs/")+len("/runs/"):], ""), "/logs")
+		http.Redirect(w, r, "/_run_archive/"+id+".zip", http.StatusFound)
+	case r.Method == http.MethodGet && gRunArchive.MatchString(path):
+		w.Header().Set("Content-Type", "application/zip")
+		_, _ = w.Write(s.runLogZip)
+	case r.Method == http.MethodPost && gRunRerun.MatchString(path):
+		w.WriteHeader(http.StatusCreated)
 	case r.Method == http.MethodGet && gRepo.MatchString(path):
 		enc(s.repo)
 	default:
@@ -388,6 +439,24 @@ func TestForgeGithubGolden(t *testing.T) {
 		setup func(s *goldenServer)
 		run   func(f *GitHubForge) (any, error)
 	}{
+		{
+			name: "incremental_changes",
+			setup: func(s *goldenServer) {
+				s.pullsList = []map[string]any{{"number": 7, "state": "closed", "updated_at": "2026-10-01T12:00:00Z", "merged_at": "2026-10-01T12:00:00Z", "head": map[string]any{"sha": "head", "ref": "topic"}, "base": map[string]any{"sha": "base", "ref": "main", "repo": map[string]any{"full_name": forgeTestRepo.Slug()}}}}
+			},
+			run: func(f *GitHubForge) (any, error) {
+				return f.ChangesUpdatedSince(context.Background(), forgeTestRepo, adapters.UpdateQuery{})
+			},
+		},
+		{
+			name: "incremental_issues",
+			setup: func(s *goldenServer) {
+				s.incrementalIssues = []map[string]any{{"number": 8, "state": "closed", "state_reason": "not_planned", "updated_at": "2026-10-01T12:00:00Z", "title": "issue", "body": "body", "user": map[string]any{"id": 7, "login": "author", "type": "User"}}}
+			},
+			run: func(f *GitHubForge) (any, error) {
+				return f.IssuesUpdatedSince(context.Background(), forgeTestRepo, adapters.UpdateQuery{})
+			},
+		},
 		{
 			name: "get_pull_request",
 			setup: func(s *goldenServer) {
@@ -495,7 +564,8 @@ func TestForgeGithubGolden(t *testing.T) {
 				s.checks = map[string]any{"total_count": 2,
 					"check_runs": []map[string]any{
 						{"id": 41234567890, "name": "go-test", "status": "completed", "conclusion": "success",
-							"started_at": "2026-08-24T00:00:00Z", "completed_at": "2026-08-24T00:05:00Z"},
+							"started_at": "2026-08-24T00:00:00Z", "completed_at": "2026-08-24T00:05:00Z",
+							"app": map[string]any{"slug": "github-actions"}},
 						{"name": "lint", "status": "completed", "conclusion": "success",
 							"started_at": "2026-08-24T00:00:00Z", "completed_at": "2026-08-24T00:04:00Z"},
 					}}
@@ -503,9 +573,50 @@ func TestForgeGithubGolden(t *testing.T) {
 			run: func(f *GitHubForge) (any, error) { return f.ChecksAtHead(forgeTestRepo, "abc123") },
 		},
 		{
+			// #6234: the check suites at a head, including the shape the rollup cannot see — a
+			// suite with no conclusion and ZERO runs. A null conclusion maps to "", and the run
+			// count is the suite's latest_check_runs_count. One request: the suite list alone.
+			name: "check_suites_at_head",
+			setup: func(s *goldenServer) {
+				s.suites = map[string]any{"total_count": 2,
+					"check_suites": []map[string]any{
+						{"id": 116700446469, "status": "completed", "conclusion": "success",
+							"app": map[string]any{"slug": "github-actions"}, "latest_check_runs_count": 1,
+							"created_at": "2026-11-11T20:09:57Z"},
+						{"id": 116705687855, "status": "queued", "conclusion": nil,
+							"app": map[string]any{"slug": "github-actions"}, "latest_check_runs_count": 0,
+							"created_at": "2026-11-11T20:23:15Z"},
+					}}
+			},
+			run: func(f *GitHubForge) (any, error) { return f.CheckSuitesAtHead(forgeTestRepo, "abc123") },
+		},
+		{
+			// #6508: the merge-requirement read is ONE POST /graphql. A ruleset requires
+			// build-test (absent from the rollup) and changelog (latest run SUCCESS after a
+			// CANCELLED one); leak-sweep is required through the rollup's isRequired flag.
+			name: "merge_requirements",
+			setup: func(s *goldenServer) {
+				s.graphql = map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
+					"mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "abc123",
+					"baseRef": map[string]any{"branchProtectionRule": nil, "rules": map[string]any{"totalCount": 1,
+						"nodes": []any{map[string]any{"type": "REQUIRED_STATUS_CHECKS", "parameters": map[string]any{
+							"requiredStatusChecks": []any{map[string]any{"context": "build-test"}, map[string]any{"context": "changelog"}}}}}}},
+					"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": "abc123",
+						"statusCheckRollup": map[string]any{"contexts": map[string]any{"totalCount": 3, "nodes": []any{
+							map[string]any{"__typename": "CheckRun", "name": "changelog", "status": "COMPLETED", "conclusion": "CANCELLED", "startedAt": "2026-11-11T20:00:00Z", "isRequired": true},
+							map[string]any{"__typename": "CheckRun", "name": "changelog", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-11-11T20:05:00Z", "isRequired": true},
+							map[string]any{"__typename": "CheckRun", "name": "leak-sweep", "status": "IN_PROGRESS", "conclusion": nil, "startedAt": "2026-11-11T20:01:00Z", "isRequired": true},
+						}}}}}}},
+				}}}}
+			},
+			run: func(f *GitHubForge) (any, error) { return f.MergeRequirements(forgeTestRepo, 7) },
+		},
+		{
 			// Branch protection with required checks in BOTH shapes GitHub serves: the legacy
 			// flat `contexts` list and the newer `checks` array. The two are unioned, and a
-			// context named in both (go-test) appears once.
+			// context named in both (go-test) appears once. The legacy endpoint does not show
+			// rulesets, so the branch-rules read follows and its contexts are unioned in
+			// (changelog here; leak-sweep is named by both and appears once).
 			name: "required_status_checks",
 			setup: func(s *goldenServer) {
 				s.reqChecks = map[string]any{
@@ -514,15 +625,30 @@ func TestForgeGithubGolden(t *testing.T) {
 						{"context": "go-test"}, {"context": "leak-sweep"},
 					},
 				}
+				s.brRules = []map[string]any{{"type": "required_status_checks", "parameters": map[string]any{
+					"required_status_checks": []map[string]any{{"context": "leak-sweep"}, {"context": "changelog"}}}}}
 			},
 			run: func(f *GitHubForge) (any, error) { return f.RequiredStatusChecks(forgeTestRepo, "main") },
 		},
 		{
-			// An unprotected branch (or one requiring no checks) answers 404, which the backend
-			// reads as the EMPTY required set — nothing required, no error.
+			// An unprotected branch (or one whose classic protection requires no checks) answers
+			// 404: the classic half is empty. With no rulesets either, the required set is
+			// EMPTY — nothing required, no error.
 			name: "required_status_checks_unprotected_branch",
 			setup: func(s *goldenServer) {
 				s.forceStatus["/required_status_checks"] = http.StatusNotFound
+			},
+			run: func(f *GitHubForge) (any, error) { return f.RequiredStatusChecks(forgeTestRepo, "main") },
+		},
+		{
+			// #6198: the legacy endpoint 404s (classic protection requires nothing) while a
+			// ruleset requires three contexts. The required set is the ruleset contexts.
+			name: "required_status_checks_legacy_404_rulesets",
+			setup: func(s *goldenServer) {
+				s.forceStatus["/required_status_checks"] = http.StatusNotFound
+				s.brRules = []map[string]any{{"type": "required_status_checks", "parameters": map[string]any{
+					"required_status_checks": []map[string]any{
+						{"context": "leak-sweep"}, {"context": "build-test"}, {"context": "changelog"}}}}}
 			},
 			run: func(f *GitHubForge) (any, error) { return f.RequiredStatusChecks(forgeTestRepo, "main") },
 		},
@@ -565,6 +691,14 @@ func TestForgeGithubGolden(t *testing.T) {
 				s.graphql = map[string]any{"data": map[string]any{"markPullRequestReadyForReview": map[string]any{"pullRequest": map[string]any{"isDraft": false}}}}
 			},
 			run: func(f *GitHubForge) (any, error) { return nil, f.MarkReadyForReview("PR_node") },
+		},
+		{
+			// The post-flip backstop's revert (#6242) — the inverse mutation, same transport.
+			name: "convert_to_draft",
+			setup: func(s *goldenServer) {
+				s.graphql = map[string]any{"data": map[string]any{"convertPullRequestToDraft": map[string]any{"pullRequest": map[string]any{"isDraft": true}}}}
+			},
+			run: func(f *GitHubForge) (any, error) { return nil, f.ConvertToDraft("PR_node") },
 		},
 		{
 			// The applier-aware label-event read: `labeled` events survive with the actor
@@ -1119,12 +1253,109 @@ func TestForgeGithubGolden(t *testing.T) {
 			run: func(f *GitHubForge) (any, error) { return f.RunStatus(forgeTestRepo, RunRef{ID: "501"}) },
 		},
 		{
+			// regression: #4139
+			// ReadWorkflowRunSubject: the run read for what it ran for; the "@ref" suffix
+			// GitHub appends to a pull_request run's workflow path is removed.
+			name: "workflow_run_subject",
+			setup: func(s *goldenServer) {
+				s.run = map[string]any{"id": 501, "event": "pull_request", "status": "completed",
+					"path":          ".github/workflows/lifecycle-preflight.yml@refs/pull/7/merge",
+					"display_title": "lifecycle-preflight PR #7", "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+			},
+			run: func(f *GitHubForge) (any, error) {
+				return ReadWorkflowRunSubject(f, forgeTestRepo, RunRef{ID: "501"})
+			},
+		},
+		{
 			name: "run_status_waiting",
 			setup: func(s *goldenServer) {
 				s.run = map[string]any{"id": 501, "status": "waiting", "conclusion": nil,
 					"html_url": "https://example/actions/runs/501"}
 			},
 			run: func(f *GitHubForge) (any, error) { return f.RunStatus(forgeTestRepo, RunRef{ID: "501"}) },
+		},
+		// --- forge-neutral brief 17: RunLog and RetryRun ---
+		{
+			// RunLog: the logs route redirects to an archive in GitHub's REAL layout — a top-level
+			// whole-job file per job plus a directory of per-step files per job. One part per JOB
+			// comes back (the whole-job files, in archive order); the step files are not parts.
+			name: "run_log",
+			setup: func(s *goldenServer) {
+				s.runLogZip = zipOf(t, [][2]string{
+					{"0_build.txt", "ready\ncompiled\n"},
+					{"1_test.txt", "ready\nFAIL: TestThing\n"},
+					{"build/1_Set up job.txt", "ready\n"},
+					{"build/2_Compile.txt", "compiled\n"},
+					{"test/1_Set up job.txt", "ready\n"},
+					{"test/2_Run tests.txt", "FAIL: TestThing\n"},
+				})
+			},
+			run: func(f *GitHubForge) (any, error) { return f.RunLog(forgeTestRepo, RunRef{ID: "501"}) },
+		},
+		{
+			// A MIXED archive: build and test have whole-job files, lint only its step directory.
+			// lint is still a part (after the whole-file jobs); build's and test's step files are not.
+			name: "run_log_mixed_whole_and_steps",
+			setup: func(s *goldenServer) {
+				s.runLogZip = zipOf(t, [][2]string{
+					{"0_build.txt", "ready\ncompiled\n"},
+					{"build/1_Set up job.txt", "ready\n"},
+					{"lint/1_Set up job.txt", "ready\n"},
+					{"lint/2_Lint.txt", "lint: 3 findings\n"},
+					{"2_test.txt", "ready\nFAIL: TestThing\n"},
+					{"test/1_Set up job.txt", "ready\n"},
+				})
+			},
+			run: func(f *GitHubForge) (any, error) { return f.RunLog(forgeTestRepo, RunRef{ID: "501"}) },
+		},
+		{
+			// An archive carrying only per-step files: each job directory is one part, its steps
+			// joined in archive order.
+			name: "run_log_steps_only",
+			setup: func(s *goldenServer) {
+				s.runLogZip = zipOf(t, [][2]string{{"build/1_Set up job.txt", "ready\n"}, {"build/2_Run tests.txt", "FAIL: TestThing\n"}})
+			},
+			run: func(f *GitHubForge) (any, error) { return f.RunLog(forgeTestRepo, RunRef{ID: "501"}) },
+		},
+		{
+			// An archive with no log file is a could-not-check, never an empty success.
+			name:  "run_log_empty_archive",
+			setup: func(s *goldenServer) { s.runLogZip = zipOf(t, nil) },
+			run:   func(f *GitHubForge) (any, error) { return f.RunLog(forgeTestRepo, RunRef{ID: "501"}) },
+		},
+		{
+			// A log that expired or was deleted answers 404: surfaced as not-found, never as an
+			// empty success.
+			name:  "run_log_expired",
+			setup: func(s *goldenServer) { s.forceStatus["/runs/501/logs"] = http.StatusNotFound },
+			run:   func(f *GitHubForge) (any, error) { return f.RunLog(forgeTestRepo, RunRef{ID: "501"}) },
+		},
+		{
+			// A path-shaped run id is refused with ZERO requests.
+			name:  "run_log_refuses_path_shaped_id",
+			setup: func(s *goldenServer) {},
+			run:   func(f *GitHubForge) (any, error) { return f.RunLog(forgeTestRepo, RunRef{ID: "501/logs"}) },
+		},
+		{
+			// RetryRun: ONE POST to the failed-jobs route (never the whole-run `rerun`), no body.
+			name:  "retry_run",
+			setup: func(s *goldenServer) {},
+			run:   func(f *GitHubForge) (any, error) { return nil, f.RetryRun(forgeTestRepo, RunRef{ID: "501"}) },
+		},
+		{
+			// The credential lacks actions: write: the forge's 403 surfaces, nothing else is tried.
+			name:  "retry_run_forbidden",
+			setup: func(s *goldenServer) { s.forceStatus["/rerun-failed-jobs"] = http.StatusForbidden },
+			run:   func(f *GitHubForge) (any, error) { return nil, f.RetryRun(forgeTestRepo, RunRef{ID: "501"}) },
+		},
+		{
+			// The backend layer's own refusal: no minted token, zero requests.
+			name:  "retry_run_refuses_unminted_token",
+			setup: func(s *goldenServer) {},
+			run: func(f *GitHubForge) (any, error) {
+				f.Token = ""
+				return nil, f.RetryRun(forgeTestRepo, RunRef{ID: "501"})
+			},
 		},
 		// --- forge-neutral brief 33: ops 55-58 and the widened fields ---
 		{
@@ -1393,4 +1624,23 @@ func ghRunFixture(id int, created, branch, actor string) map[string]any {
 		"created_at": created, "html_url": fmt.Sprintf("https://example/actions/runs/%d", id),
 		"actor": map[string]any{"login": actor},
 	}
+}
+
+// zipOf builds an archive of (name, content) entries in the given order, the shape GitHub's
+// run-log download returns.
+func zipOf(t *testing.T, files [][2]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, f := range files {
+		w, err := zw.Create(f[0])
+		if err != nil {
+			t.Fatalf("zip entry %q: %v", f[0], err)
+		}
+		_, _ = w.Write([]byte(f[1]))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zip close: %v", err)
+	}
+	return buf.Bytes()
 }

@@ -31,7 +31,6 @@ package deskkit
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -82,9 +81,13 @@ func (f *HTTPGitLabAccountFetcher) baseURL() string {
 	return GitLabAPIBase
 }
 
+// client is the injected Client with redirects refused (a copy — the caller's client is left
+// as it is), or the no-redirect default. An injected client used as given followed redirects
+// with PRIVATE-TOKEN on (review finding SEC-1); outboundforge.go hands this fetcher the
+// binding's Client, so the refusal cannot depend on the client being nil.
 func (f *HTTPGitLabAccountFetcher) client() *http.Client {
 	if f.Client != nil {
-		return f.Client
+		return gitlabNoRedirectClient(f.Client)
 	}
 	return gitlabAccountFetcherDefaultClient
 }
@@ -122,7 +125,7 @@ func (f *HTTPGitLabAccountFetcher) GetAccount(login string) (*Account, error) {
 		return nil, fmt.Errorf("GET %s returned HTTP %d", reqURL, resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, gitlabAccountFetcherMaxBody))
+	body, err := ReadForgeBodyUpTo(resp.Body, "GET "+reqURL, gitlabAccountFetcherMaxBody)
 	if err != nil {
 		return nil, err
 	}

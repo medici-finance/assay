@@ -32,6 +32,9 @@ type fakeForge struct {
 
 	mu    sync.Mutex
 	files map[string]string // repo-path -> content served by ReadFile / written by WriteFile
+	// refFiles is what ReadFile serves at one named ref, whatever the path: a side branch
+	// that already holds content the base does not.
+	refFiles map[string]string
 
 	// defaultBranch, when set, makes a WriteFile targeting it return the
 	// DefaultBranchNotWritable sentinel (nothing recorded) — the GitLab-shaped closed default.
@@ -58,6 +61,8 @@ type fakeForge struct {
 	// onPut runs at the top of WriteFile, inside deskevidence's audit flock — the
 	// serialisation tests use it to observe what a concurrent invocation can do.
 	onPut func()
+	// onRead runs at the top of ReadFile, before any lock.
+	onRead func()
 
 	// cmpFiles are the files CompareRefs reports the branch changed since the base ref;
 	// cmpErr is its error; cmpIncomplete marks the commit interval as not fully read;
@@ -126,6 +131,48 @@ type fakeForge struct {
 	// joinReads records every record-driven read, in order: "GetPullRequest owner/name#N",
 	// "CompareRefs owner/name base...head", "RepoDefaultBranch owner/name", "RepoVisibility owner/name".
 	joinReads []string
+
+	// changeList is what ListChanges serves (the branch-reuse gate's read); listChangesErr is its
+	// error; listChangesCalls counts the reads.
+	changeList       *deskkit.ChangeList
+	listChangesErr   error
+	listChangesCalls int
+	// changeListLater, when set, is served from the second read on: the write-window recheck
+	// sees it while admission saw changeList (a change that merged between the two).
+	changeListLater *deskkit.ChangeList
+	// beyondWindow are changes the forge holds outside its recent-changes window: an unscoped
+	// read omits them and reports Incomplete, a read asked by head branch returns them.
+	beyondWindow []deskkit.ChangeRef
+}
+
+// ListChanges answers the branch-reuse gate: no change on any branch unless a test scripts one.
+func (f *fakeForge) ListChanges(_ deskkit.ForgeRepo, states deskkit.ChangeStates) (*deskkit.ChangeList, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listChangesCalls++
+	if f.listChangesErr != nil {
+		return nil, f.listChangesErr
+	}
+	src := f.changeList
+	if f.changeListLater != nil && f.listChangesCalls > 1 {
+		src = f.changeListLater
+	}
+	if src == nil {
+		src = &deskkit.ChangeList{}
+	}
+	out := &deskkit.ChangeList{Incomplete: src.Incomplete}
+	all := append([]deskkit.ChangeRef(nil), src.Changes...)
+	if states.HeadRef != "" {
+		all = append(all, f.beyondWindow...)
+	} else if len(f.beyondWindow) > 0 {
+		out.Incomplete = true
+	}
+	for _, c := range all {
+		if states.Want(c.State) && (states.HeadRef == "" || c.HeadRef == states.HeadRef) {
+			out.Changes = append(out.Changes, c)
+		}
+	}
+	return out, nil
 }
 
 // joinRead records one record-driven read (the caller holds f.mu).
@@ -220,11 +267,17 @@ func (f *fakeForge) setFile(path, content string) {
 }
 
 func (f *fakeForge) ReadFile(_ deskkit.ForgeRepo, in deskkit.ReadFileInput) (*deskkit.FileContent, error) {
+	if f.onRead != nil {
+		f.onRead()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.hits = append(f.hits, "GET "+in.File)
 	f.reads = append(f.reads, in)
 	c, sha, ok := f.serveLocked(in.File)
+	if held, set := f.refFiles[in.Ref]; set {
+		c, sha, ok = held, "sha-"+in.Ref, true
+	}
 	if !ok {
 		return nil, deskkit.Unverifiable("not found: "+in.File,
 			&deskkit.ForgeAPIError{Status: 404, Method: "GET", Path: in.File})
@@ -265,7 +318,14 @@ func (f *fakeForge) WriteFile(_ deskkit.ForgeRepo, in deskkit.WriteFileInput) (*
 	if f.files == nil {
 		f.files = map[string]string{}
 	}
-	f.files[in.File] = string(in.Content)
+	if in.Delete {
+		delete(f.files, in.File)
+	} else {
+		f.files[in.File] = string(in.Content)
+		for _, c := range in.Companions {
+			f.files[c.File] = string(c.Content)
+		}
+	}
 	author := f.writeAuthor
 	if f.emptyAuthor {
 		author = ""
@@ -397,7 +457,10 @@ func setupFake(t *testing.T) (*fakeForge, *bytes.Buffer) {
 	t.Cleanup(func() { forgeForFn = oldForge })
 
 	oldMint := mintTokenFn
-	mintTokenFn = func(string) error { ghToken = "test-verifier-token"; return nil }
+	mintTokenFn = func(string) (deskkit.RoleCredential, error) {
+		ghToken = "test-verifier-token"
+		return deskkit.RoleCredential{Token: ghToken, Resolution: deskkit.ForgeResolution{Kind: deskkit.ForgeGitHub}}, nil
+	}
 	t.Cleanup(func() { mintTokenFn = oldMint; ghToken = "" })
 
 	// verify-reset/03: the receipt derivation reads git history at the record's sha, which
@@ -425,21 +488,23 @@ func setupFake(t *testing.T) (*fakeForge, *bytes.Buffer) {
 	// calling cmdEvidence. Tests specifically exercising the check override this seam
 	// themselves (see the lint-diff tests below).
 	oldLintDiff := lintDiffFn
-	lintDiffFn = func(string, string, []byte) ([]string, error) { return nil, nil }
+	lintDiffFn = func(string, string, []byte, childOptions) ([]string, error) { return nil, nil }
 	t.Cleanup(func() { lintDiffFn = oldLintDiff })
 	oldDecisionGate := decisionGateDiffFn
-	decisionGateDiffFn = func(string, string, []byte, bool, []byte, []boardEdit) ([]string, error) { return nil, nil }
+	decisionGateDiffFn = func(string, string, []byte, bool, []byte, []boardEdit, childOptions) ([]string, error) {
+		return nil, nil
+	}
 	t.Cleanup(func() { decisionGateDiffFn = oldDecisionGate })
 	oldBranchBoard := decisionGateBranchBoardFn
 	decisionGateBranchBoardFn = func(deskkit.Forge, deskkit.ForgeRepo, string, string, string) ([]boardEdit, error) { return nil, nil }
 	t.Cleanup(func() { decisionGateBranchBoardFn = oldBranchBoard })
 	oldLanded := landedClosureFn
-	landedClosureFn = func(root, target string, before, after []byte, exists bool, f deskkit.Forge, r deskkit.ForgeRepo, branch string) (string, string, func(), error) {
+	landedClosureFn = func(root, target string, before, after []byte, exists bool, f deskkit.Forge, r deskkit.ForgeRepo, branch string, _ deskkit.VerifierReceipt) (string, string, func(), error) {
 		return root, "", func() {}, nil
 	}
 	t.Cleanup(func() { landedClosureFn = oldLanded })
 	oldOutcome := outcomeGuardFn
-	outcomeGuardFn = func(string, string, string, []byte, []byte, deskkit.Forge, deskkit.ForgeRepo, string) error {
+	outcomeGuardFn = func(string, string, string, []byte, []byte, deskkit.Forge, deskkit.ForgeRepo, string, childOptions) error {
 		return nil
 	}
 	t.Cleanup(func() { outcomeGuardFn = oldOutcome })
@@ -448,8 +513,16 @@ func setupFake(t *testing.T) (*fakeForge, *bytes.Buffer) {
 	// in the general suite never shells a real statusgen. Tests exercising the gate override
 	// this seam themselves (see verifiedgate_test.go).
 	oldClosure := verifiedClosureCheckFn
-	verifiedClosureCheckFn = func(string, string) (closureVerdict, string, error) { return closureAccepted, "", nil }
+	verifiedClosureCheckFn = func(string, string, childOptions) (closureVerdict, string, error) { return closureAccepted, "", nil }
 	t.Cleanup(func() { verifiedClosureCheckFn = oldClosure })
+
+	// The non-decisive verdict gate (#5759) defaults to "landable" for the same reason;
+	// verdictgate_test.go restores the real statusgen-backed check.
+	oldVerdict := evidenceVerdictCheckFn
+	evidenceVerdictCheckFn = func(string, string, []byte, []byte, bool, string, childOptions) (closureVerdict, string, error) {
+		return closureAccepted, "", nil
+	}
+	t.Cleanup(func() { evidenceVerdictCheckFn = oldVerdict })
 
 	var errBuf bytes.Buffer
 	oldOut, oldErr := stdout, stderr
@@ -665,12 +738,26 @@ func TestSecretScanRefusedNoRemote(t *testing.T) {
 	}
 }
 
+// TestBriefOverOldCapLands: a brief file between the old 256 KiB cap and the raised bound
+// is no longer refused for size (#6861).
+// regression: #6861
+func TestBriefOverOldCapLands(t *testing.T) {
+	f, errBuf := setupFake(t)
+	content := strings.Repeat("witness line\n", maxBytes/13+1)
+	evidencePath := "docs/streams/x/brief.md"
+	root := rootWithFile(t, evidencePath, content)
+	f.setFile(evidencePath, "old\n")
+	if code := run([]string{"example-org/tracker", "main", "--evidence-file", evidencePath, "--root", root}); code != deskkit.ExitOK {
+		t.Fatalf("brief over old cap exit = %d (stderr %q), want 0", code, errBuf.String())
+	}
+}
+
 // TestOversizeRefused: a local file over the byte cap is refused before the landing reads the
 // branch. It runs after the mint and admission (admitLanding), which this suite stubs, so
 // "reached the forge" below means the landing's own forge, not admission's record read.
 func TestOversizeRefused(t *testing.T) {
 	f, _ := setupFake(t)
-	big := strings.Repeat("x", maxBytes+1)
+	big := strings.Repeat("x", maxEvidenceFileBytes+1)
 	evidencePath := "docs/streams/x/big.md"
 	root := rootWithFile(t, evidencePath, big)
 	if code := run([]string{"example-org/tracker", "main", "--evidence-file", evidencePath, "--root", root}); code != deskkit.ExitRefused {
@@ -707,7 +794,7 @@ func TestVerifyOutcomesJsonlWriteRefusedRegardlessOfSize(t *testing.T) {
 // judged by the general maxBytes cap alone — unchanged by #1338's retirement.
 func TestVerifyOutcomesSidecarNameNotOverridenOutsideDocsStreamsRoot(t *testing.T) {
 	f, _ := setupFake(t)
-	content := strings.Repeat("x", maxBytes+1)
+	content := strings.Repeat("x", maxEvidenceFileBytes+1)
 	evidencePath := "docs/streams/some-stream/verify-outcomes.jsonl"
 	root := rootWithFile(t, evidencePath, content)
 
@@ -943,6 +1030,39 @@ func TestMergeEvidenceIntoBrief(t *testing.T) {
 	// The merged content keeps the existing row AND appends the new one.
 	if !strings.Contains(f.putContent, "| 1 | a | b |") || !strings.Contains(f.putContent, "| 2 | c | d |") {
 		t.Fatalf("merged content missing a row:\n%s", f.putContent)
+	}
+}
+
+// TestMergeEvidenceLocatesBodySection: --brief-path merges into the section the lint and the
+// on-behalf-of stamp read (evidenceSpan) — the first body line that trims to `## Evidence`,
+// after the frontmatter block, ending at the next `## ` heading. A `## Evidence` line inside the
+// frontmatter is not the section; a heading with trailing whitespace is the section (no second
+// one is appended); and an empty section followed straight by a heading takes the rows before
+// that heading. In each case exactly the merged row lands inside the body's Evidence section.
+//
+// regression: #4070
+func TestMergeEvidenceLocatesBodySection(t *testing.T) {
+	cases := []struct{ name, remote, want string }{
+		{"frontmatter-heading",
+			"---\nschema: brief-v1\n## Evidence\ngate: model\n---\n\n# Brief\n\n## Evidence\n| 1 | a | b |\n",
+			"---\nschema: brief-v1\n## Evidence\ngate: model\n---\n\n# Brief\n\n## Evidence\n| 1 | a | b |\n| 2 | c | d |\n"},
+		{"trailing-space-heading",
+			"# Brief\n\n## Evidence \n| 1 | a | b |\n",
+			"# Brief\n\n## Evidence \n| 1 | a | b |\n| 2 | c | d |\n"},
+		{"empty-section-then-heading",
+			"# Brief\n\n## Evidence\n## Notes\nx\n",
+			"# Brief\n\n## Evidence\n| 2 | c | d |\n## Notes\nx\n"},
+		{"heading-ends-file",
+			"# Brief\n\n## Evidence",
+			"# Brief\n\n## Evidence\n| 2 | c | d |\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _ := mergeEvidenceContent([]byte(tc.remote), []byte("| 2 | c | d |\n"))
+			if string(got) != tc.want {
+				t.Fatalf("merged:\n%q\nwant:\n%q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -1471,7 +1591,7 @@ func TestLintDiffIntroducedProblemRefused(t *testing.T) {
 	f, _ := setupFake(t)
 	const problemLine = "PROBLEM: docs/streams/x/brief.md: backticked path \"../sibling/x\" does not exist — " +
 		"for a sibling-repo file, prefix it ../<repo>/../sibling/x"
-	lintDiffFn = func(root, target string, content []byte) ([]string, error) {
+	lintDiffFn = func(root, target string, content []byte, options childOptions) ([]string, error) {
 		return []string{problemLine}, nil
 	}
 	evidencePath := "docs/streams/x/brief.md"
@@ -1503,7 +1623,7 @@ func TestLintDiffCleanCommits(t *testing.T) {
 	var gotContent []byte
 	evidencePath := "docs/streams/x/brief.md"
 	root := rootWithFile(t, evidencePath, "content\n")
-	lintDiffFn = func(r, target string, content []byte) ([]string, error) {
+	lintDiffFn = func(r, target string, content []byte, options childOptions) ([]string, error) {
 		gotRoot, gotTarget, gotContent = r, target, content
 		return nil, nil
 	}
@@ -1532,7 +1652,7 @@ func TestLintDiffCleanCommits(t *testing.T) {
 // to a pass and never treated as the specific "introduced a PROBLEM" refusal (exit 5).
 func TestLintDiffCouldNotCheckIsUnverifiable(t *testing.T) {
 	f, _ := setupFake(t)
-	lintDiffFn = func(string, string, []byte) ([]string, error) {
+	lintDiffFn = func(string, string, []byte, childOptions) ([]string, error) {
 		return nil, deskkit.Unverifiable("statusgen is not on PATH", nil)
 	}
 	evidencePath := "docs/streams/x/brief.md"
@@ -1553,7 +1673,7 @@ func TestLintDiffCouldNotCheckIsUnverifiable(t *testing.T) {
 func TestLintDiffSkippedForNoop(t *testing.T) {
 	f, _ := setupFake(t)
 	called := false
-	lintDiffFn = func(string, string, []byte) ([]string, error) {
+	lintDiffFn = func(string, string, []byte, childOptions) ([]string, error) {
 		called = true
 		return nil, nil
 	}
@@ -1615,7 +1735,7 @@ func TestDryRunRefusesOnMintFailure(t *testing.T) {
 		errors.New("mint boom"))
 
 	oldMint := mintTokenFn
-	mintTokenFn = func(string) error { return mintErr }
+	mintTokenFn = func(string) (deskkit.RoleCredential, error) { return deskkit.RoleCredential{}, mintErr }
 	t.Cleanup(func() { mintTokenFn = oldMint })
 
 	evidencePath := "docs/streams/x/brief.md"

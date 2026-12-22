@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/medici-finance/assay/tools/desk/internal/cellprocess"
+	"github.com/medici-finance/assay/tools/desk/internal/cellrunner"
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 )
@@ -56,7 +56,7 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		if len(command) != 0 {
 			die("scratch sweep takes no command")
 		}
-		report, err := s.Sweep(policy, apply)
+		report, err := sweepScratch(s, policy, apply)
 		scratchJSON(report)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -84,15 +84,12 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		if err != nil {
 			die("scratch source: %v", err)
 		}
-		if _, err = s.Sweep(policy, true); err != nil {
-			die("scratch startup recovery: %v", err)
-		}
 		r, err := s.Begin(session, task, sha)
 		if err != nil {
 			die("scratch begin: %v", err)
 		}
 		defer r.Close()
-		ctx, stop := cellprocess.NotifyContext(context.Background())
+		ctx, stop := cellrunner.NotifyContext(context.Background())
 		defer stop()
 		code, uncertain := -1, false
 		runErr := error(nil)
@@ -106,11 +103,12 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		if runErr == nil {
 			env := c.telemetryEnv(os.Environ())
 			cellsRoot, cellName := c.reenter()
-			for k, v := range map[string]string{"TMPDIR": r.Work(), "TMP": r.Work(), "TEMP": r.Work(), "ASSAY_SCRATCH_ID": r.Record.ID, "ASSAY_SCRATCH_ROOT": root, "ASSAY_SCRATCH_CELL": cellName, "CELLS_ROOT": cellsRoot, "ASSAY_SOURCE_ROOT": abs, "ASSAY_SOURCE_REVISION": sha} {
+			env = taskTempEnv(env, r.Work())
+			for k, v := range map[string]string{"ASSAY_SCRATCH_ID": r.Record.ID, "ASSAY_SCRATCH_ROOT": root, "ASSAY_SCRATCH_CELL": cellName, "CELLS_ROOT": cellsRoot, "ASSAY_SOURCE_ROOT": abs, "ASSAY_SOURCE_REVISION": sha} {
 				env = envSet(env, k, v)
 			}
 			fmt.Fprintf(os.Stderr, "[scratch] id=%s work=%s source=%s revision=%s; evidence pending\n", r.Record.ID, r.Work(), abs, sha)
-			code, uncertain, runErr = cellprocess.RunObserved(ctx, command, env, r.Work(), io.MultiWriter(os.Stdout, tail), io.MultiWriter(os.Stderr, tail), r.Started)
+			code, uncertain, runErr = cellrunner.RunObserved(ctx, command, env, r.Work(), io.MultiWriter(os.Stdout, tail), io.MultiWriter(os.Stderr, tail), r.Started)
 		}
 		if runErr != nil {
 			fmt.Fprintln(os.Stderr, "scratch task:", runErr)
@@ -121,20 +119,18 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		if err = r.Finish(code, !uncertain); err != nil {
 			die("scratch finish: %v", err)
 		}
-		// Release before sweep; all destruction still flows through the same owner.
+		// Release ownership promptly; maintenance remains with the store.
 		if err = r.Close(); err != nil {
 			die("scratch release: %v", err)
 		}
-		report, sweepErr := s.Sweep(policy, true)
-		scratchJSON(report)
+		// Finalization retains the record and evidence. The scratch sweep, explicit
+		// or a supervisor's periodic one, owns all recursive accounting and
+		// reclamation, outside the task critical path.
 		if code < 0 {
 			code = 1
 		}
-		if code == 0 && (runErr != nil || sweepErr != nil || report.OverBudget) {
+		if code == 0 && runErr != nil {
 			code = 1
-		}
-		if sweepErr != nil {
-			fmt.Fprintln(os.Stderr, "scratch cleanup:", sweepErr)
 		}
 		exitWith(code)
 	default:
@@ -145,4 +141,11 @@ func scratchJSON(v any) {
 	if err := json.NewEncoder(os.Stdout).Encode(v); err != nil {
 		die("scratch output: %v", err)
 	}
+}
+
+// This explicit maintenance boundary is cellctl's only direct caller of Sweep. The
+// other route to reclamation is the supervisor's periodic SweepIfDue
+// (scratch_maintain.go); neither runs on the launch or completion path.
+func sweepScratch(s *cellscratch.Store, p cellscratch.Policy, apply bool) (cellscratch.Report, error) {
+	return s.Sweep(p, apply)
 }

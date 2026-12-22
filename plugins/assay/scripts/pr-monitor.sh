@@ -17,7 +17,7 @@
 #      depend on whoever happens to be logged in. So this one UNSETS
 #      GH_TOKEN/GITHUB_TOKEN at the top (an inherited token is never a read
 #      identity) and, for EACH repo, mints that repo's installation token for the
-#      session's role with `desktoken <role> --repo <owner>/<repo>` INSIDE the
+#      session's role with `desktoken <role> --forge github --repo <owner>/<repo>` INSIDE the
 #      poll (the role comes from $DESK_LOOP). The token file's content is handed
 #      to that single `gh pr list` as `GH_TOKEN=... gh ...` and is never exported,
 #      never printed, never reused for another repo. A mint that fails — no role
@@ -92,10 +92,17 @@ prints one line per change:
 
   PR-EVENT: <slug>#<num> <kind> <old> -> <new>
     kind ∈ opened | pushed | draft-flip | state | merge-state | closed
+           | review | checks (when the installed Go monitor supports feedback)
+
+Forge-aware read: when `deskmonitor` is on PATH, a legacy cycle is run by
+`deskmonitor pr` (same arguments, knobs, state files, output and exit codes), which
+reads each repo through the forge the roster maps it to. Its exit outside 0/1/2 is
+reported as `MONITOR-DEGRADED: ... could-not-check` and exit 2. Without it, the
+script's own reader below is GitHub-only.
 
 It never silently goes blind:
   · it reads each repo as the session's role App, minting that repo's token with
-    `desktoken <role> --repo <slug>` ($DESK_LOOP names the role) and handing it to
+    `desktoken <role> --forge github --repo <slug>` ($DESK_LOOP names the role) and handing it to
     that one `gh` call only; an inherited GH_TOKEN/GITHUB_TOKEN is unset and the
     ambient `gh` login is NEVER used;
   · a repo whose token cannot be minted (no role for $DESK_LOOP, no `desktoken`,
@@ -113,6 +120,14 @@ It never floods the forge:
   · a secondary-rate-limit or 429 signature ends the cycle without further calls,
     marking every remaining repo `MONITOR-DEGRADED: <slug> rate-limited, skipped`.
 
+Qualified mode (launcher-selected, producer/plugin matrix in
+ docs/review-efficiency-compatibility.md): set PR_MONITOR_REVIEW_OBSERVATION to
+ a private artifact path, PR_MONITOR_REVIEW_POLICY to current SelectionPolicy JSON,
+ and PR_MONITOR_REVIEW_CAPACITY to current available proposal capacity. The script
+ collects review-queue once, runs the shared offline planner, emits REVIEW-PLAN and
+ REVIEW-OBSERVATION, and derives events from that same observation. A hold exits 2,
+ invalidates the output and retains prior event baselines; no legacy fallback in-cycle.
+
 Environment:
   PR_MONITOR_STATE_DIR             per-repo state (default $TMPDIR/assay-pr-monitor).
   PR_MONITOR_LIMIT                 per-repo fetch cap for `gh pr list` (default 100).
@@ -126,7 +141,7 @@ Exit codes:
      `MONITOR-DEGRADED: <reason>` line is printed on STDOUT first (the line the
      watch filter matches); stderr alone is invisible to it.
   2  at least one repo went DEGRADED (token mint failed, read failed, truncated, or
-     rate-limited) — state RETAINED
+     rate-limited) — state RETAINED; or the forge-aware reader exited outside 0/1/2
 EOF
 }
 
@@ -135,7 +150,32 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   exit 0
 fi
 
+# ---- FORGE-AWARE READ: the legacy cycle runs on `deskmonitor pr` when it is installed ----
+# This script's own reader below speaks to GitHub only (`gh pr list`). Which forge serves a
+# repo is the roster's answer (ASSAY_REPO_FORGES, then the origin host), and only the shared
+# Go resolver reads it — the same deskkit.ForgeFor path `deskboard actions` reads through. A
+# second copy of that resolver in shell would drift from it, so the legacy cycle is handed,
+# whole, to `deskmonitor pr`: the Go port of this script, with the same arguments, knobs,
+# state files, output grammar and exit codes, reading through that resolver. Without the
+# handoff a repo the roster maps to another forge is read with that forge's credential
+# against GitHub, which answers 401 and leaves the repo without a baseline every cycle.
+#
+# Qualified (classified) mode never hands off: its one collector is `deskboard review-queue`.
+# An exit outside the 0/1/2 contract (an inactive verb, a crash) prints nothing the watch
+# filter matches, so it is reported here as MONITOR-DEGRADED and exit 2, never as a quiet cycle.
+if [[ -z "${PR_MONITOR_REVIEW_OBSERVATION:-}" ]] && command -v deskmonitor >/dev/null 2>&1; then
+  deskmonitor pr "$@"
+  _dm_rc=$?
+  case "$_dm_rc" in
+    0|1|2) exit "$_dm_rc" ;;
+  esac
+  printf 'MONITOR-DEGRADED: forge-aware reader deskmonitor exited %s — could-not-check this cycle; no repo read, no baseline changed\n' "$_dm_rc"
+  exit 2
+fi
+
+if [[ -z "${PR_MONITOR_REVIEW_OBSERVATION:-}" ]]; then
 command -v gh >/dev/null 2>&1 || { echo "pr-monitor: gh CLI not found" >&2; exit 1; }
+fi
 command -v jq >/dev/null 2>&1 || { echo "pr-monitor: jq not found" >&2; exit 1; }
 
 # Numeric knobs must be non-negative integers — a non-numeric value would poison
@@ -230,6 +270,109 @@ statefile() {
   printf '%s/%s.state' "$STATE_DIR" "$(printf '%s' "$slug" | sed 's#/#__#g')"
 }
 
+# Qualified classified mode is explicitly selected by the launcher. The one
+# collector owns the whole configured scope. No legacy read runs on either success
+# or hold; rolling back means selecting the prior recipe on the NEXT cycle.
+CLASSIFIED=0
+CLASSIFIED_JSON=""
+if [[ -n "${PR_MONITOR_REVIEW_OBSERVATION:-}" ]]; then
+  CLASSIFIED=1
+  classified_hold() {
+    # Attempt atomic replacement with private invalid files. If output IO fails,
+    # explicitly reject any surviving prior artifact as evidence for this cycle.
+    local invalid target
+    # Report the hold before attempting IO: even an unwritable output directory
+    # must wake the monitor owner. Never truncate a possibly replaced symlink.
+    printf 'MONITOR-DEGRADED: complete review cycle held (%s); use the supported legacy recipe next cycle or repair and retry; no PR dropped\n' "$1"
+    for target in "$PR_MONITOR_REVIEW_OBSERVATION" "${PR_MONITOR_REVIEW_OBSERVATION}.plan"; do
+      if invalid=$(mktemp "${target}.XXXXXX"); then
+        if ! mv "$invalid" "$target"; then
+          rm -f "$invalid"
+          printf 'MONITOR-DEGRADED: artifact invalidation failed (replacement unavailable); previous output may remain and must not be reused\n'
+        fi
+      else
+        printf 'MONITOR-DEGRADED: artifact invalidation failed (temporary file unavailable); previous output may remain and must not be reused\n'
+      fi
+    done
+    exit 2
+  }
+  [[ "$MAX_REPOS" -eq 0 ]] || classified_hold "classified mode requires the full scope, no cursor cap"
+  [[ -n "${PR_MONITOR_REVIEW_POLICY:-}" && -n "${PR_MONITOR_REVIEW_CAPACITY:-}" ]] || classified_hold "explicit current policy and capacity required"
+  [[ "$PR_MONITOR_REVIEW_CAPACITY" =~ ^[0-9]+$ ]] || classified_hold "capacity must be nonnegative"
+  command -v deskboard >/dev/null 2>&1 && command -v reviewloop >/dev/null 2>&1 || classified_hold "qualified producer tools unavailable"
+  # Producer-first release gate. Do not guess a future release or auto-upgrade a pin.
+  for tool in deskboard reviewloop; do
+    v=$("$tool" --version 2>/dev/null) || classified_hold "producer version unavailable"
+    tag="${v##*releaseTag=}"
+    if ! printf '%s' "$tag" | awk -F. '$1 ~ /^v[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { if (substr($1,2)>1 || (substr($1,2)==1 && ($2>0 || ($2==0 && $3>=59)))) ok=1 } END {exit !ok}'; then
+      classified_hold "producer requires released v1.0.59 or later"
+    fi
+  done
+  # Keep publication on the destination filesystem. New boards require unused
+  # names in their own private directory. Older producers accept the staging paths.
+  umask 077
+  stage=$(mktemp -d "${PR_MONITOR_REVIEW_OBSERVATION}.XXXXXX") || classified_hold "artifact directory unavailable"
+  observed="$stage/observation.json"
+  planned="$stage/plan.json"
+  board_dir="$stage"
+  cleanup_review_files() {
+    rm -f "$board_dir/feedback.json" "$board_dir/observation.json" "$observed" "$planned"
+    if [[ "$board_dir" != "$stage" ]]; then rmdir "$board_dir"; fi
+    rmdir "$stage"
+  }
+  trap cleanup_review_files EXIT
+  board_help=$(deskboard review-queue --help 2>/dev/null) || classified_hold "producer capabilities unavailable"
+  if [[ "$board_help" == *"deskboard scratch"* ]]; then
+    scratch=$(deskboard scratch) || classified_hold "board scratch unavailable"
+    [[ -n "$scratch" && -d "$scratch" ]] || classified_hold "board scratch invalid"
+    board_dir="$scratch"
+  fi
+  feedback_args=()
+  feedback=""
+  if command -v deskmonitor >/dev/null 2>&1 && [[ "$(deskmonitor pr --help 2>/dev/null)" == *"--from-review"* ]] &&
+     [[ "$board_help" == *"--feedback-out"* ]]; then
+    feedback="$board_dir/feedback.json"
+    feedback_args=(--feedback-out "$feedback")
+  fi
+  # ${a[@]+"${a[@]}"}: bash 3.2 (stock macOS) treats an empty array as unbound under set -u.
+  if ! deskboard review-queue --out "$board_dir/observation.json" ${feedback_args[@]+"${feedback_args[@]}"} > /dev/null; then
+    classified_hold "review-queue incomplete, quarantined, degraded or unavailable"
+  fi
+  if [[ "$board_dir" != "$stage" ]]; then
+    cp "$board_dir/observation.json" "$observed" || classified_hold "observation staging failed"
+  fi
+  # Explicit requested scope comes from the launcher's repo list, not the artifact.
+  scope=$(printf '%s\n' "${REPOS[@]}" | jq -Rsc 'split("\n") | map(select(length>0) | {provider:"github",host:"github.com",repository:ascii_downcase})')
+  moment=$(jq -nr 'now as $n | ($n | todateiso8601 | rtrimstr("Z")) + "." + (("000000" + (($n - ($n|floor))*1000000|floor|tostring))[-6:]) + "Z"')
+  oldest=$(jq -nr 'now - 300 | todateiso8601')
+  selection=$(jq -nc --argjson policy "$PR_MONITOR_REVIEW_POLICY" --argjson capacity "$PR_MONITOR_REVIEW_CAPACITY" --argjson scope "$scope" --arg oldest "$oldest" --slurpfile o "$observed" \
+    '{Policy:$policy,Capacity:$capacity,Scope:$scope,ObservationPolicy:$o[0].inputs.policy,Oldest:$oldest}') || {
+      rm -f "$observed" "$planned"; classified_hold "policy invocation invalid";
+    }
+  if ! reviewloop plan --snapshot "$observed" --selection "$selection" --now "$moment" > "$planned"; then
+    rm -f "$observed" "$planned"; classified_hold "shared planner refused observation/policy";
+  fi
+  if [[ -z "$feedback" ]]; then
+    CLASSIFIED_JSON=$(jq -ce '[.inputs.changes[] | {repo:.identity.repository.repository, number:.identity.number, headRefOid:.identity.head, isDraft:.facts.change.IsDraft, state:"OPEN", mergeStateStatus:.facts.change.MergeStateStatus}]' "$observed") || {
+      rm -f "$observed" "$planned"; classified_hold "invalid classified event inputs";
+    }
+  fi
+  # Hand off private artifact paths, not the full population on every wake.
+  # The complete plan remains advisory and consumers validate the observation.
+  mv "$planned" "${PR_MONITOR_REVIEW_OBSERVATION}.plan" || { rm -f "$observed" "$planned"; classified_hold "plan publication failed"; }
+  mv "$observed" "$PR_MONITOR_REVIEW_OBSERVATION" || { rm -f "$observed"; classified_hold "artifact publication failed"; }
+  if [[ -n "$feedback" ]]; then
+    deskmonitor pr --from-review "$PR_MONITOR_REVIEW_OBSERVATION" "$feedback" "${REPOS[@]}" || classified_hold "feedback or event checkpoint unavailable"
+    printf 'REVIEW-PLAN: %s\n' "${PR_MONITOR_REVIEW_OBSERVATION}.plan"
+    printf 'REVIEW-OBSERVATION: %s\n' "$PR_MONITOR_REVIEW_OBSERVATION"
+    exit 0
+  fi
+  cleanup_review_files
+  trap - EXIT
+  printf 'REVIEW-PLAN: %s\n' "${PR_MONITOR_REVIEW_OBSERVATION}.plan"
+  printf 'REVIEW-OBSERVATION: %s\n' "$PR_MONITOR_REVIEW_OBSERVATION"
+fi
+
 CURSOR_FILE="$STATE_DIR/.cursor"
 
 TMP_CUR=$(mktemp)
@@ -259,7 +402,7 @@ if [[ -n "${DESK_LOOP:-}" ]]; then
   case "$DESK_LOOP" in
     the-desk)                  ROLE="desk" ;;
     worker-desk|batch-fanout)  ROLE="worker" ;;
-    pr-review-desk)            ROLE="reviewer" ;;
+    review-desk|pr-review-desk) ROLE="reviewer" ;;  # pr-review-desk: the retired name
     verify-desk)               ROLE="verifier" ;;
     intake-desk|issue-loop)    ROLE="issue-loop" ;;
     *) ROLE_WHY="DESK_LOOP '$(printf '%s' "$DESK_LOOP" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-40)' has no App role to mint a read token as" ;;
@@ -290,7 +433,12 @@ mint_for_repo() {
   # ASSAY_CONFIG_ECHO=full: the minter prints its effective-config preamble on stderr,
   # which this captures and mostly discards; "full" keeps that echo stateless so no
   # digest is recorded as seen that nobody saw. The diagnosis is the LAST stderr line.
-  out=$(ASSAY_CONFIG_ECHO=full desktoken "$ROLE" --repo "$repo" 2>"$TMP_MINT"); rc=$?
+  # --forge github: the one reader below is `gh`, which speaks to GitHub only. Without
+  # it the minter follows the roster's forge for the repo, and a repo mapped to another
+  # forge gets THAT forge's credential — sent to GitHub, a 401 every cycle. Pinned, such
+  # a repo fails here as could-not-check (no read, no baseline) instead. The forge-aware
+  # path is `deskmonitor pr` (handoff above), which this fallback runs without.
+  out=$(ASSAY_CONFIG_ECHO=full desktoken "$ROLE" --forge github --repo "$repo" 2>"$TMP_MINT"); rc=$?
   if [[ "$rc" -ne 0 ]]; then
     MINT_WHY="desktoken $ROLE exited $rc: $(grep . "$TMP_MINT" | tail -n 1 | cut -c1-200)"
     return 1
@@ -365,12 +513,15 @@ while [[ "$idx" -lt "$proc_n" ]]; do
   # and the captured-stderr file is emptied so a stale rate-limit signature from
   # an earlier repo cannot be mistaken for this one's.
   mint_failed=0
-  if ! mint_for_repo "$repo"; then
+  if [[ "$CLASSIFIED" -eq 0 ]] && ! mint_for_repo "$repo"; then
     mint_failed=1
     : > "$TMP_ERR"
   fi
 
-  if [[ "$mint_failed" -eq 1 ]]; then
+  if [[ "$CLASSIFIED" -eq 1 ]]; then
+    hits=$(printf '%s' "$CLASSIFIED_JSON" | jq -c --arg repo "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" '[.[] | select(.repo==$repo)]')
+    read_ok=1
+  elif [[ "$mint_failed" -eq 1 ]]; then
     read_ok=0
     hits=""
   else
@@ -422,7 +573,7 @@ while [[ "$idx" -lt "$proc_n" ]]; do
     cur_n=$(countlines "$TMP_CUR")
     # A read that comes back at EXACTLY the limit is TRUNCATED: `gh` keeps only
     # the newest LIMIT and gives no truncation signal of its own.
-    [[ "$cur_n" -ge "$LIMIT" ]] && at_limit=1
+    [[ "$CLASSIFIED" -eq 0 && "$cur_n" -ge "$LIMIT" ]] && at_limit=1
   else
     cur_n=0
   fi

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/medici-finance/assay/statusgen/verifyqueue"
 	"os"
 	"path/filepath"
 	"sort"
@@ -55,21 +56,27 @@ func flowQueueRows(t *testing.T, root string) (string, []flowQueueRow) {
 // paused/parked placements and the unknown (could-not-check) state map to one
 // class; the legacy fields stay first and unchanged; and corrupt input is an
 // explicit invalid row, never an empty queue.
+// regression: F-queue-contract
 func TestFlowQueue(t *testing.T) {
 	raw, rows := flowQueueRows(t, flowQueueRoot)
 
 	t.Run("classes", func(t *testing.T) {
 		want := map[string]struct{ class, bucket, owner string }{
-			"flowq/01":      {queueClassHuman, "human gate", ownerDriver},
-			"flowq/02":      {queueClassContinue, "implementer rework", ownerWorker},
-			"flowq/03":      {queueClassHuman, "environment-blocked", ownerOperator},
-			"flowq/04":      {queueClassContinue, "runner-pending", ownerCIAutoFlip},
-			"flowq/05":      {queueClassRunner, "runner-pending", ownerVerifyRunner},
-			"flowq/06":      {queueClassJudgment, "desk-actionable", ownerVerifyDesk},
-			"flowq/07":      {queueClassJudgment, "desk-actionable", ownerVerifyDesk},
-			"flowq/08":      {queueClassUnreadable, "could-not-check", ownerVerifyDesk},
-			"flowq/09":      {queueClassUnreadable, "could-not-check", ownerVerifyDesk},
-			"flowq/10":      {queueClassHuman, "human gate", ownerDriver},
+			"flowq/01": {queueClassHuman, "human gate", ownerDriver},
+			"flowq/02": {queueClassContinue, "implementer rework", ownerWorker},
+			"flowq/03": {queueClassHuman, "environment-blocked", ownerOperator},
+			"flowq/04": {queueClassContinue, "runner-pending", ownerCIAutoFlip},
+			"flowq/05": {queueClassRunner, "runner-pending", ownerVerifyRunner},
+			"flowq/06": {queueClassJudgment, "desk-actionable", ownerVerifyDesk},
+			"flowq/07": {queueClassJudgment, "desk-actionable", ownerVerifyDesk},
+			"flowq/08": {queueClassUnreadable, "could-not-check", ownerVerifyDesk},
+			"flowq/09": {queueClassUnreadable, "could-not-check", ownerVerifyDesk},
+			"flowq/10": {queueClassHuman, "human gate", ownerDriver},
+			// #9453: a human-gated or irreversible PASS the close gate would
+			// refuse (no execution witness; no fail-first Base cell) is
+			// Evidence work, not a sign-off ask.
+			"flowq/11":      {queueClassEvidence, "desk-actionable", ownerVerifyDesk},
+			"flowq/12":      {queueClassEvidence, "desk-actionable", ownerVerifyDesk},
 			"flowpaused/01": {queueClassPaused, "", ""},
 			"flowparked/01": {queueClassParked, "", ""},
 		}
@@ -77,6 +84,9 @@ func TestFlowQueue(t *testing.T) {
 			t.Fatalf("got %d rows, want %d: %+v", len(rows), len(want), rows)
 		}
 		for _, r := range rows {
+			if !verifyqueue.Supported(r.QueueVersion, r.QueueClass) {
+				t.Errorf("producer emitted unsupported contract: %+v", r)
+			}
 			w, ok := want[r.Brief]
 			if !ok {
 				t.Errorf("unexpected row %s", r.Brief)

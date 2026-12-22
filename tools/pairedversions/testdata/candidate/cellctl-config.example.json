@@ -1,0 +1,25 @@
+{
+  "schema": "cell-kube-compat-v1",
+  "roles": {
+    "the-desk": {
+      "image": "ghcr.io/example-org/example-releases/the-desk:v1.2.3@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "launch_id": "REQUIRES_PREPARED_LAUNCH_DIGEST"
+    },
+    "intake-desk": {
+      "image": "ghcr.io/example-org/example-releases/intake-desk:v1.2.3@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "launch_id": "REQUIRES_PREPARED_LAUNCH_DIGEST"
+    },
+    "worker-desk": {
+      "image": "ghcr.io/example-org/example-releases/worker-desk:v1.2.3@sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "launch_id": "REQUIRES_PREPARED_LAUNCH_DIGEST"
+    },
+    "pr-review-desk": {
+      "image": "ghcr.io/example-org/example-releases/pr-review-desk:v1.2.3@sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "launch_id": "REQUIRES_PREPARED_LAUNCH_DIGEST"
+    },
+    "verify-desk": {
+      "image": "ghcr.io/example-org/example-releases/verify-desk:v1.2.3@sha256:5555555555555555555555555555555555555555555555555555555555555555",
+      "launch_id": "REQUIRES_PREPARED_LAUNCH_DIGEST"
+    }
+  }
+}

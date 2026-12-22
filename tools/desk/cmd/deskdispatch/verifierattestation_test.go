@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"net/http"
 	"os"
@@ -73,7 +74,7 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 	}
 	for _, model := range []string{"gpt-6-astra", "gpt-6.1-sol"} {
 		t.Run(model, func(t *testing.T) {
-			cache, err := exec.Command("go", "env", "GOMODCACHE").Output()
+			cache, err := goquiet.Cmd(exec.Command("go", "env", "GOMODCACHE")).Output()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,8 +100,13 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			git("config", "user.name", "fixture")
 			git("config", "user.email", "fixture@example.invalid")
 			outputHome := t.TempDir()
-			t.Setenv("VERIFY_OUTPUT", outputHome)
-			body := "# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | " + string(rune(96)) + "touch \"$VERIFY_OUTPUT/row-one\"" + string(rune(96)) + " | exit 0 |\n| 2 | " + string(rune(96)) + "touch \"$VERIFY_OUTPUT/row-two\"" + string(rune(96)) + " | exit 0 |\n\n## Evidence\n\nPending.\n"
+			// An admitted row's environment is an allow-list (#6792), so a
+			// fixture-only variable never reaches it: each row names its output
+			// file by absolute path instead.
+			touch := func(name string) string {
+				return string(rune(96)) + "touch '" + filepath.Join(outputHome, name) + "'" + string(rune(96))
+			}
+			body := "# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | " + touch("row-one") + " | exit 0 |\n| 2 | " + touch("row-two") + " | exit 0 |\n\n## Evidence\n\nPending.\n"
 			os.WriteFile(filepath.Join(home, "spec.md"), []byte(body), 0600)
 			git("add", "spec.md")
 			git("commit", "-m", "fixture")
@@ -118,7 +124,10 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			if rc := run([]string{"example/01", "--root", root, "--repo", allowedRepo, "--kit", "verifier", "--model", model, "--tier", "strong", "--brief", "spec.md", "--prompt-file", prompt}); rc != 0 {
 				t.Fatalf("real verifier-desk dispatch rc=%d", rc)
 			}
-			if len(claimRoles) != 1 || claimRoles[0] != deskkit.DispatcherRole {
+			// The claim runs under the verify-desk window's own verifier App, so the window
+			// advances and releases it without a cross-role desk mint (#7815). The stamp below
+			// stays on the existing desk custody.
+			if len(claimRoles) != 1 || claimRoles[0] != verifierClaimRole {
 				t.Fatalf("claim custody %v", claimRoles)
 			}
 			for _, mint := range gh.minted {
@@ -142,7 +151,7 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			bin := filepath.Join(t.TempDir(), "statusgen")
 			build := exec.Command("go", "build", "-o", bin, ".")
 			build.Dir = "../../../../statusgen"
-			if out, err := build.CombinedOutput(); err != nil {
+			if out, err := goquiet.Cmd(build).CombinedOutput(); err != nil {
 				t.Fatalf("build statusgen: %s %v", out, err)
 			}
 			helperDir := t.TempDir()
@@ -190,6 +199,22 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			if _, err := deskkit.CheckVerifierEvidence(home, allowedRepo, "spec.md"); err != nil {
 				t.Fatalf("normal Evidence preparation deadlocked: %v", err)
 			}
+			// The closure stays as tight as before the read-set recorder: an
+			// untracked file in the home, even one shaped like a read-set file,
+			// still refuses. The recorder writes under the git dir instead.
+			planted := filepath.Join(home, "reads", strings.Repeat("a", 64))
+			if err := os.MkdirAll(filepath.Dir(planted), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(planted, []byte("x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := deskkit.CheckVerifierEvidence(home, allowedRepo, "spec.md"); err == nil || !strings.Contains(err.Error(), "unattested worktree file: reads/") {
+				t.Fatalf("an untracked read-set-shaped file in the home was admitted: %v", err)
+			}
+			if err := os.RemoveAll(filepath.Dir(planted)); err != nil {
+				t.Fatal(err)
+			}
 			if err := receipt.CheckEvidenceContent("spec.md", after, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -223,9 +248,10 @@ func TestVerifierDispatchFailedStampEmitsNoPromptAndReleasesClaim(t *testing.T) 
 	}
 }
 
+// regression: #9174
 func TestWorkerDeskPostOpenCoordinatorHandoff(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies(t.TempDir())
 	t.Setenv("DESK_LOOP", "worker-desk")

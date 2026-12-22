@@ -30,6 +30,7 @@
         "CreatedAt": ""
       },
       {
+        "RunID": "55",
         "State": "failure",
         "Context": "pipeline",
         "CreatedAt": ""
@@ -38,28 +39,36 @@
     "CheckRunsTotalCount": 3,
     "CheckRuns": [
       {
+        "JobID": "9001",
+        "RunID": "55",
         "ID": "9001",
         "Name": "go-test",
         "Status": "completed",
         "Conclusion": "success",
         "StartedAt": "",
-        "CompletedAt": ""
+        "CompletedAt": "",
+        "AppSlug": ""
       },
       {
+        "JobID": "9002",
+        "RunID": "55",
         "ID": "9002",
         "Name": "lint",
         "Status": "completed",
         "Conclusion": "failure",
         "StartedAt": "",
-        "CompletedAt": ""
+        "CompletedAt": "",
+        "AppSlug": ""
       },
       {
+        "RunID": "55",
         "ID": "",
         "Name": "deploy",
         "Status": "queued",
         "Conclusion": "",
         "StartedAt": "",
-        "CompletedAt": ""
+        "CompletedAt": "",
+        "AppSlug": ""
       }
     ]
   }

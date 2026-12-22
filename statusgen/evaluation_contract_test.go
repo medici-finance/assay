@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
@@ -190,14 +191,11 @@ func mustJSON(t *testing.T, v any) string {
 	return string(b)
 }
 
-// buildStatusgenBinary builds this package's CLI once for a test.
+// buildStatusgenBinary returns this package's CLI, built once per test binary
+// (statusgenbin_test.go).
 func buildStatusgenBinary(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "statusgen")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	return bin
+	return sharedStatusgenBinary(t)
 }
 
 func runCLIJSON(t *testing.T, bin, root, mode string) string {
@@ -264,7 +262,14 @@ func TestEvaluationLibraryCLIParity(t *testing.T) {
 		}
 		// And the binary, for the scenarios the command line can express.
 		if sc.Options == nil {
-			cli := runCLIJSON(t, bin, b.Root, "--coverage")
+			// The verdict fields are compared byte for byte; the CLI's added
+			// witness reporting (coverage_json.go) is not part of the verdict
+			// and is checked by its own tests, so it is decoded away here.
+			var cliRows []evaluation.Coverage
+			if err := json.Unmarshal([]byte(runCLIJSON(t, bin, b.Root, "--coverage")), &cliRows); err != nil {
+				t.Fatalf("coverage %s: %v", sc.Name, err)
+			}
+			cli := mustJSON(t, cliRows)
 			if got := mustJSON(t, asCoverageRows(lib)); got != cli {
 				t.Errorf("coverage %s: library and CLI binary disagree\nlibrary: %s\n    cli: %s", sc.Name, got, cli)
 			}
@@ -446,7 +451,7 @@ func goListDeps(t *testing.T, dir, pattern string, env ...string) map[string]lis
 	cmd.Env = append(os.Environ(), append([]string{"GOWORK=off", "GOFLAGS=-mod=mod"}, env...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := goquiet.Cmd(cmd).Output()
 	if err != nil {
 		t.Fatalf("go list -deps %s in %s: %v\n%s", pattern, dir, err, stderr.String())
 	}
@@ -930,7 +935,7 @@ func TestEvaluationExternalConsumer(t *testing.T) {
 		cmd.Env = env(dir, source)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		err := cmd.Run()
+		err := goquiet.Cmd(cmd).Run()
 		if err != nil {
 			return stdout.String() + stderr.String(), err
 		}

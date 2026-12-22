@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"io"
 	"io/fs"
@@ -27,7 +28,7 @@ import (
 // here reads a forge, a roster or the kill switch.
 
 // visibleVerbs is every subcommand the root help lists.
-var visibleVerbs = []string{"walk", "html", "flow"}
+var visibleVerbs = []string{"walk", "html", "flow", "show", "changes"}
 
 var (
 	binOnce sync.Once
@@ -48,7 +49,7 @@ func toolBinary(t *testing.T) string {
 		if runtime.GOOS == "windows" {
 			out += ".exe"
 		}
-		if b, err := exec.Command("go", "build", "-o", out, ".").CombinedOutput(); err != nil {
+		if b, err := goquiet.Cmd(exec.Command("go", "build", "-o", out, ".")).CombinedOutput(); err != nil {
 			binErr = fmt.Errorf("go build: %v\n%s", err, b)
 			return
 		}

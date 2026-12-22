@@ -7,7 +7,9 @@ import (
 )
 
 // The public-repo WRITE gate authorizes an outward write by the REPOSITORY, not the item:
-// a public/internal repo listed in the allowed-repos set with the `:public` token passes,
+// a public repo listed in the allowed-repos set with the `:public` token passes (an internal
+// repo needs the `:internal` token, and a `:public` mislabel on it is tolerated — see
+// TestGateInternalToken and TestGateExposureRank),
 // and the former per-item `+1` reaction check is gone. These tests drive the decision
 // table over (live visibility × configured entry) with the package stub fetcher — no
 // network, no reaction fixtures.
@@ -27,8 +29,9 @@ ASSAY_ALLOWED_REPOS=example-org/*
 `
 
 // TestPublicRepoGateListedPublicPasses — a repo listed with :public passes for every write
-// shape (the signature no longer distinguishes create / comment / verdict), against both a
-// live "public" and a live "internal" read.
+// shape (the signature no longer distinguishes create / comment / verdict) against a live
+// "public" read. A live "internal" read on the same :public entry also passes: the entry's
+// token ranks at least as exposed as the live value (TestGateExposureRank).
 func TestPublicRepoGateListedPublicPasses(t *testing.T) {
 	installRoster(t, gateRoster)
 
@@ -43,10 +46,13 @@ func TestPublicRepoGateListedPublicPasses(t *testing.T) {
 		})
 	}
 
+	// #5514: the gate tolerates a `:public` mislabel on a live-internal repo (the entry states
+	// a wider audience), so a live "internal" read on it passes. `:internal` stays the
+	// accurate token (TestGateExposureRank drives the whole rank table).
 	t.Run("internal_listed_public_passes", func(t *testing.T) {
 		f := &stubRepoInfoFetcher{visibility: "internal"}
 		if err := PublicRepoGate(f, "example-org", "pubrepo"); err != nil {
-			t.Fatalf("listed :public repo, live internal should pass, got %v", err)
+			t.Fatalf("listed :public repo, live internal: got %v, want nil — the gate tolerates a :public mislabel on an internal repo", err)
 		}
 	})
 
@@ -297,4 +303,150 @@ func TestIsBlessAuthorityIDStrictRejectsZero(t *testing.T) {
 		t.Fatal("IsBlessAuthorityID no longer admits id==0 — it and IsBlessAuthorityIDStrict have collapsed " +
 			"into one; either delete the strict variant deliberately or restore the arm")
 	}
+}
+
+// internalGateRoster carries one entry per visibility token plus a bare entry, so every
+// (live visibility x configured token) cell of the internal arm has a repo to read.
+const internalGateRoster = `ASSAY_BLESS_LOGIN=ada:2001
+ASSAY_TRUSTED_LOGINS=ada:2001
+ASSAY_HUMAN_LOGIN_MAP=ada:ada
+ASSAY_ALLOWED_REPOS=example-org/inner:ci:internal,example-org/pubrepo:ci:public,example-org/privrepo:ci:private,example-org/bare
+`
+
+// TestGateInternalToken — live visibility `internal` has its own allowed-repos token. The
+// gate accepts a live-internal repo on an explicit `:internal` entry (or a `:public` one,
+// TestGateExposureRank), refuses
+// `:internal` on a live-public repo, and keeps the internal repo under every public-form
+// requirement (risk-classing, the self-containment scan, the neutral on-behalf-of form).
+//
+// regression: #4978
+func TestGateInternalToken(t *testing.T) {
+	installRoster(t, internalGateRoster)
+
+	t.Run("internal_token_on_live_public_refuses", func(t *testing.T) {
+		f := &stubRepoInfoFetcher{visibility: "public"}
+		err := PublicRepoGate(f, "example-org", "inner")
+		if !IsRefused(err) {
+			t.Fatalf(":internal entry, live public: got %v, want Refused/exit 5 — :internal must never authorize a public write", err)
+		}
+		if !containsRemedy(err) {
+			t.Fatalf("refusal names no :public remedy: %v", err)
+		}
+	})
+
+	t.Run("live_internal_without_authorizing_token_refuses", func(t *testing.T) {
+		for _, repo := range []string{"bare", "privrepo", "not-in-set"} {
+			f := &stubRepoInfoFetcher{visibility: "internal"}
+			err := PublicRepoGate(f, "example-org", repo)
+			if !IsRefused(err) {
+				t.Fatalf("%s, live internal: got %v, want Refused/exit 5", repo, err)
+			}
+			if msg := err.Error(); !strings.Contains(msg, "example-org/"+repo+":internal") || !strings.Contains(msg, EnvAllowedRepos) {
+				t.Fatalf("%s: refusal does not name the :internal remedy: %v", repo, err)
+			}
+		}
+	})
+
+	t.Run("live_internal_with_internal_token_passes", func(t *testing.T) {
+		for _, v := range []string{"internal", "INTERNAL", " internal\n"} {
+			f := &stubRepoInfoFetcher{visibility: v}
+			if err := PublicRepoGate(f, "example-org", "inner"); err != nil {
+				t.Fatalf("live %q on an :internal entry should pass, got %v", v, err)
+			}
+		}
+	})
+
+	t.Run("internal_keeps_public_form", func(t *testing.T) {
+		const repo = "example-org/inner"
+		if RepoVisibility(repo) != VisibilityInternal {
+			t.Fatalf("RepoVisibility(%q) = %v, want internal", repo, RepoVisibility(repo))
+		}
+		if !publicFormRequired(repo) {
+			t.Fatalf("publicFormRequired(%q) = false — an internal repo must take the public form", repo)
+		}
+		if !VisibilityRiskClassed(repo) {
+			t.Fatalf("VisibilityRiskClassed(%q) = false — an internal repo must be risk-classed", repo)
+		}
+		if !SelfContainApplies(repo) {
+			t.Fatalf("SelfContainApplies(%q) = false — an internal repo must be self-containment scanned", repo)
+		}
+	})
+}
+
+// rankGateRoster carries one explicit entry per visibility token, a bare entry, and an
+// owner/* pattern for a second owner, so every (live visibility x configured entry) cell
+// of the exposure rank has a repo to read.
+const rankGateRoster = `ASSAY_BLESS_LOGIN=ada:2001
+ASSAY_TRUSTED_LOGINS=ada:2001
+ASSAY_ALLOWED_REPOS=example-org/inner:ci:internal,example-org/pubrepo:ci:public,example-org/privrepo:ci:private,example-org/bare,example-pattern/*
+`
+
+// TestGateExposureRank — the gate ranks exposure private < internal < public and passes a
+// live read only on an explicit, non-private entry whose token ranks at least as exposed as
+// the live value. A `:public` entry therefore authorizes a live-internal repo, and nothing
+// passes that is more exposed than its entry states. Every refusal names its cause.
+//
+// regression: #5514
+func TestGateExposureRank(t *testing.T) {
+	installRoster(t, rankGateRoster)
+	for _, tc := range []struct {
+		live, owner, repo string
+		pass              bool
+		cause             string // substring the refusal must carry; empty on a pass
+	}{
+		{"internal", "example-org", "inner", true, ""},
+		{"internal", "example-org", "pubrepo", true, ""},
+		{"public", "example-org", "pubrepo", true, ""},
+		{"public", "example-org", "inner", false, "configured visibility: internal, less exposed than live-public"},
+		{"internal", "example-org", "privrepo", false, "a :private entry authorizes no outward write"},
+		{"public", "example-org", "privrepo", false, "a :private entry authorizes no outward write"},
+		{"internal", "example-org", "bare", false, "the entry carries no visibility token"},
+		{"public", "example-org", "bare", false, "the entry carries no visibility token"},
+		{"internal", "example-pattern", "anything", false, "matched only by an owner/* pattern"},
+		{"public", "example-pattern", "anything", false, "matched only by an owner/* pattern"},
+		{"internal", "example-org", "not-in-set", false, "no allowed-repos entry names it"},
+		{"public", "example-org", "not-in-set", false, "no allowed-repos entry names it"},
+	} {
+		name := tc.live + "_" + tc.owner + "/" + tc.repo
+		t.Run(name, func(t *testing.T) {
+			err := PublicRepoGate(&stubRepoInfoFetcher{visibility: tc.live}, tc.owner, tc.repo)
+			if tc.pass {
+				if err != nil {
+					t.Fatalf("%s: got %v, want nil", name, err)
+				}
+				return
+			}
+			if !IsRefused(err) {
+				t.Fatalf("%s: got %v, want Refused/exit 5", name, err)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, tc.cause) {
+				t.Fatalf("%s: refusal does not name its cause %q: %v", name, tc.cause, err)
+			}
+			if !strings.Contains(msg, tc.owner+"/"+tc.repo+":"+tc.live) || !strings.Contains(msg, EnvAllowedRepos) {
+				t.Fatalf("%s: refusal does not name the %s remedy: %v", name, tc.live, err)
+			}
+			if tc.live == "public" && strings.Contains(msg, ":internal") {
+				t.Fatalf("%s: a live-public refusal must never offer :internal as a remedy: %v", name, err)
+			}
+			if tc.live == "internal" && strings.Contains(msg, ":public") {
+				t.Fatalf("%s: a live-internal refusal must never offer :public as a remedy: %v", name, err)
+			}
+		})
+	}
+
+	// The live read stays load-bearing: an unreadable or unrecognised read is exit 6 even on
+	// the widest entry, never a pass on the configured claim alone.
+	t.Run("read_error_on_public_entry_is_unverifiable", func(t *testing.T) {
+		err := PublicRepoGate(&stubRepoInfoFetcher{visibilityErr: errors.New("boom")}, "example-org", "pubrepo")
+		if err == nil || IsRefused(err) {
+			t.Fatalf("read error on a :public entry: got %v, want Unverifiable/exit 6", err)
+		}
+	})
+	t.Run("unknown_live_value_on_public_entry_is_unverifiable", func(t *testing.T) {
+		err := PublicRepoGate(&stubRepoInfoFetcher{visibility: "restricted"}, "example-org", "pubrepo")
+		if err == nil || IsRefused(err) {
+			t.Fatalf("unrecognised live value on a :public entry: got %v, want Unverifiable/exit 6", err)
+		}
+	})
 }

@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GO_VERSION: "1.27.2"
+  GO_VERSION: "1.27.4"
 
 jobs:
   sweep:
@@ -41,7 +41,7 @@ jobs:
         env:
           # sha256 of go${GO_VERSION}.linux-amd64.tar.gz from go.dev/dl — the same pin
           # truth-suite.yml and release.yml carry for this GO_VERSION; bump them together.
-          GO_SHA256: "ecbadb99091a3f46e31f5f934b068b1864eafa7995211b39eaddf76996045fe5"
+          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           go version
-          # The checkout is the disposable root: mutant copies go under it (see run.sh).
+          # run.sh sweeps a copy of the checkout without .git and never writes the checkout (see run.sh).
           bash tools/gremlins/run.sh --root . -o "${RUNNER_TEMP}/gremlins-out"
 
       - name: Job summary

@@ -507,6 +507,11 @@ func nonProbingVerbs() []nonProbingVerb {
 			`[{"number":1,"title":"t","state":"OPEN","isDraft":true,"author":{"login":"shared-agent"},"headRefOid":"abc123","mergeStateStatus":"BLOCKED","statusCheckRollup":[]}]`)
 	}
 	return []nonProbingVerb{
+		{verb: "change", args: []string{"change", repo, "1"}, setup: inspectionSubjectFixture},
+		{verb: "review-queue", args: []string{"review-queue"}, setup: func(t *testing.T) {
+			t.Setenv("DESKBOARD_GH_PRLIST_JSON", "[]")
+			plantFixtureForges(t) // review-queue resolves each repo's forge kind (#9152)
+		}},
 		{verb: "prs", args: []string{"prs"}, setup: prList},
 		{verb: "queue", args: []string{"queue"}},
 		{verb: "awaiting", args: []string{"awaiting"}, setup: func(t *testing.T) {
@@ -554,6 +559,7 @@ func nonProbingVerbs() []nonProbingVerb {
 			prList(t)
 			t.Setenv("DESKBOARD_GH_PUBLIC_REPOS", strings.Join(publicRepos(), " "))
 		}},
+		{verb: "milestones", args: []string{"milestones", "testdata/milestones/stream-view-v2.json"}},
 		{verb: "reviews", args: []string{"reviews", repo, "1"}, setup: prList},
 		{verb: "diff", args: []string{"diff", repo, "1"}, setup: prList},
 		{verb: "files", args: []string{"files", repo, "1"}, setup: prList},
@@ -581,6 +587,7 @@ var healthMarkers = []string{"mainHealth", "main-health:", "MAIN-RED", "MAIN-UNK
 //
 // The positive-control half is TestProbingVerbs_CarryMainHealth below: without it this
 // test would also pass if the markers were never emitted anywhere.
+// regression: #9152
 func TestNonProbingVerbs_OmitMainHealth(t *testing.T) {
 	for _, c := range nonProbingVerbs() {
 		for _, mode := range []string{"json", "table"} {
@@ -594,7 +601,14 @@ func TestNonProbingVerbs_OmitMainHealth(t *testing.T) {
 					args = append(args, "--table")
 				}
 				var out, errb bytes.Buffer
-				if code := run(args, &out, &errb); code != deskkit.ExitOK {
+				code := run(args, &out, &errb)
+				if c.verb == "review-queue" && mode == "table" {
+					if code != deskkit.ExitRefused {
+						t.Fatal("review-queue table must refuse", code)
+					}
+					return
+				}
+				if code != deskkit.ExitOK {
 					t.Fatalf("run(%v) = exit %d, stderr=%s", args, code, errb.String())
 				}
 				// --table sends banners to stderr and the table to stdout; check both.

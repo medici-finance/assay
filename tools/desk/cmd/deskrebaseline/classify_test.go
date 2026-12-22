@@ -71,7 +71,8 @@ func TestSafeRename(t *testing.T) {
 	}
 	gitCommit(t, root, "move widget")
 
-	row := verifyRow{Num: 1, Class: "check", Command: "test -f tools/old/widget.go", Expect: "exists"}
+	// The Expect names its exit: a rename is proven only by a decided pass (#1953).
+	row := verifyRow{Num: 1, Class: "check", Command: "test -f tools/old/widget.go", Expect: "exit 0", ExpectCell: "exit 0"}
 	facts := gatherRowFacts(root, row, false, "")
 	got := Classify(facts)
 	if got.Verdict != SafeRename {
@@ -140,6 +141,8 @@ func TestRefusesRiskBearing(t *testing.T) {
 	// gate:human brief is risk-bearing; a non-risk brief is not.
 	riskBrief := filepath.Join(root, "risk-brief.md")
 	os.WriteFile(riskBrief, []byte("---\ngate: human\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\n---\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|-------|---------|--------|\n| 2 | check | `test -f a/x.go` | exists |\n"), 0o644)
+	gitCommit(t, root, "add risk brief")
+	gitRun(t, root, "update-ref", baseRef, "HEAD")
 	lb, err := loadBrief("", root, riskBrief)
 	if err != nil {
 		t.Fatal(err)
@@ -160,10 +163,11 @@ func TestRefusesDifferentRC(t *testing.T) {
 	gitCommit(t, root, "add present")
 
 	row := verifyRow{
-		Num:     3,
-		Class:   "check",
-		Command: "test -f pkg/present.txt && exit 3", // runs, exits 3 (differs from the pinned pass)
-		Expect:  "exit 0",
+		Num:        3,
+		Class:      "check",
+		Command:    "test -f pkg/present.txt && exit 3", // runs, exits 3 (differs from the pinned pass)
+		Expect:     "exit 0",
+		ExpectCell: "exit 0",
 	}
 	facts := gatherRowFacts(root, row, false, "")
 	if !facts.CommandProbed || !facts.CommandRan {

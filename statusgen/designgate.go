@@ -45,6 +45,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 // decisionsDirName is the DECISIONS entry directory under docs/streams/
@@ -59,7 +61,7 @@ const decisionsDirName = "decisions"
 // risk-gated briefs authored after the rule lands — which is the whole feature.
 // A named constant, not a magic literal, because it is exactly the lifecycle-cost
 // decision the human ratifies at the gate.
-const designGateCutover = "2026-09-05"
+const designGateCutover = briefdoc.DesignGateCutover
 
 // decisionEntry is one DECISIONS record's frontmatter (a design-decision record).
 // Alternatives is a list because enumerating the paths NOT taken — and why each
@@ -78,8 +80,16 @@ type decisionEntry struct {
 	Ruling       string   `yaml:"ruling"`
 	Alternatives []string `yaml:"alternatives"`
 	Accepted     []string `yaml:"accepted"`
-	Body         string   `yaml:"-"`
-	File         string   `yaml:"-"` // basename, for messages
+	// Rules is the OPTIONAL rules: list (registers-v1 §7.2, §7.3): the record's
+	// rules as data, each referenced as <DR-id>/<rule-id>. decisionrules.go
+	// validates and indexes it; a record without it is unchanged.
+	// A mistyped value is a PROBLEM on the rule, never an unreadable register.
+	Rules decisionRuleList `yaml:"rules"`
+	Body  string           `yaml:"-"`
+	File  string           `yaml:"-"` // basename, for messages
+	// indirect lists each top-level merge key or alias key in the frontmatter,
+	// which the lint flags on the record (registers-v1 §7.3).
+	indirect []string
 }
 
 // decisionConsequenceOrder is the ordered severity axis registers-v1 §3.5
@@ -125,27 +135,60 @@ func parseDecisionsDir(root string) ([]decisionEntry, error) {
 	}
 	var entries []decisionEntry
 	for _, f := range files {
-		if f.IsDir() || !strings.HasSuffix(f.Name(), ".md") || f.Name() == "README.md" {
+		if f.IsDir() || !decisionRecordName(f.Name()) {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, f.Name()))
 		if err != nil {
 			return nil, fmt.Errorf("reading %s/%s: %w", decisionsDirName, f.Name(), err)
 		}
-		fm, body, ferr := splitFrontmatter(string(raw))
-		if ferr != nil {
-			return nil, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, f.Name(), ferr)
+		e, err := parseDecisionRecord(f.Name(), raw)
+		if err != nil {
+			return nil, err
 		}
-		var e decisionEntry
-		if uerr := yaml.Unmarshal([]byte(fm), &e); uerr != nil {
-			return nil, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, f.Name(), uerr)
-		}
-		e.Body = strings.TrimSpace(body)
-		e.File = f.Name()
 		entries = append(entries, e)
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
+	sortDecisionEntries(entries)
 	return entries, nil
+}
+
+// decisionRecordName reports whether a file in the decisions directory is a
+// record: every .md file but the README.
+func decisionRecordName(name string) bool {
+	return strings.HasSuffix(name, ".md") && name != "README.md"
+}
+
+// sortDecisionEntries orders records by id, as every register reader returns
+// them.
+func sortDecisionEntries(entries []decisionEntry) {
+	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
+}
+
+// parseDecisionRecord parses one decision record's bytes, named name in the
+// decisions directory. The working-tree reader (parseDecisionsDir) and the
+// reader of the register at a commit (ruleverify.go) share it, so a record
+// reads the same from either.
+func parseDecisionRecord(name string, raw []byte) (decisionEntry, error) {
+	fm, body, ferr := splitFrontmatter(string(raw))
+	if ferr != nil {
+		return decisionEntry{}, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, name, ferr)
+	}
+	var e decisionEntry
+	if uerr := yaml.Unmarshal([]byte(fm), &e); uerr != nil {
+		return decisionEntry{}, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, name, uerr)
+	}
+	// A rules: value written as an alias reaches the rules decoder already
+	// resolved, so it is flagged here, as a rules: value of the wrong shape;
+	// a top-level merge key or alias key is kept for the lint to flag on the
+	// record (registers-v1 §7.3).
+	aliasedRules, indirect := frontmatterIndirection(fm)
+	if aliasedRules {
+		e.Rules = decisionRuleList{notList: yamlKindName(&yaml.Node{Kind: yaml.AliasNode})}
+	}
+	e.indirect = indirect
+	e.Body = strings.TrimSpace(body)
+	e.File = name
+	return e, nil
 }
 
 // decisionRegisterProblems validates the DECISIONS register at root — every rule
@@ -156,17 +199,24 @@ func decisionRegisterProblems(root string) []string {
 	if err != nil {
 		return []string{fmt.Sprintf("decisions register unreadable: %v", err)}
 	}
+	return decisionEntriesProblems(entries, func(e decisionEntry) string {
+		if e.File != "" {
+			return "docs/streams/" + decisionsDirName + "/" + e.File
+		}
+		return "decisions register"
+	})
+}
+
+// decisionEntriesProblems is decisionRegisterProblems over records already
+// read. Every PROBLEM about one record starts with label(e) and ": ", so a
+// caller can tell which record each PROBLEM is about (ruleverify.go refuses a
+// rule whose record has any).
+func decisionEntriesProblems(entries []decisionEntry, label func(decisionEntry) string) []string {
 	if len(entries) == 0 {
 		return nil
 	}
 	var problems []string
 	add := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
-	label := func(e decisionEntry) string {
-		if e.File != "" {
-			return "docs/streams/" + decisionsDirName + "/" + e.File
-		}
-		return "decisions register"
-	}
 	idOwner := map[string]string{}
 	for _, e := range entries {
 		p := label(e)
@@ -200,7 +250,12 @@ func decisionRegisterProblems(root string) []string {
 		// stand in for it. Every on-behalf-of relay is removed first
 		// (hasHumanAuthority): a relay records which human an App acted for and is
 		// never that human's approval, and the online stamp lane strips it.
-		if !hasHumanAuthority(e.DecidedBy) {
+		// The one exception is the documented placeholder `human:<name>`
+		// (registers-v1 §7.5, decisionPlaceholderName): a public record cannot carry
+		// a real name, so its authority is the ruling link the --corroborate ruling
+		// lane resolves, never this offline shape check. Only that exact literal
+		// passes; any other name the stamp parser cannot read is still refused.
+		if !hasHumanAuthority(e.DecidedBy) && !isDecisionPlaceholder(e.DecidedBy) {
 			add(`%s: decided-by %q must name a human ("human:<name>") — a design decision on a risk-gated brief is a recorded human act, not a model self-sign-off`, p, e.DecidedBy)
 		}
 		// ruling: is optional, but when present it must be the ONE documented
@@ -220,6 +275,10 @@ func decisionRegisterProblems(root string) []string {
 			add("%s: accepted must state at least one consequence accepted — a decision that accepts nothing hides its cost", p)
 		}
 	}
+	// rules: is optional; a record without it adds nothing here. A supersedes:
+	// reference resolves against the whole register, so this runs over every
+	// record at once rather than inside the per-record loop above.
+	problems = append(problems, decisionRuleProblems(entries, label)...)
 	return problems
 }
 
@@ -275,8 +334,12 @@ func designGateProblems(root string, streams []*Stream) []string {
 	if !ok {
 		return problems
 	}
+	// A pull request's Brief: trailer moves the brief on merge
+	// (decisiongatedelivery.go). An unreadable event payload is the
+	// decision-gate hold's fail-closed PROBLEM; it is not reported twice.
+	delivery, _ := prDeliveryFn(root)
 	for _, s := range streams {
-		problems = append(problems, designGateStreamProblems(s, known)...)
+		problems = append(problems, designGateStreamProblems(s, known, delivery)...)
 	}
 	return problems
 }
@@ -309,7 +372,9 @@ func designGateRegister(root string) (problems []string, known map[string]bool, 
 
 // designGateStreamProblems is the gate over ONE stream's brief files, in the
 // stream's file order: the per-stream half designGateProblems concatenates.
-func designGateStreamProblems(s *Stream, known map[string]bool) []string {
+// A brief the pull request under judgment delivers (delivery) is judged at
+// implemented, the status reconcile writes for it on merge.
+func designGateStreamProblems(s *Stream, known map[string]bool, delivery gateDelivery) []string {
 	var problems []string
 	for _, path := range briefFilePaths(s) {
 		bf, ok, perr := parseBriefFile(path)
@@ -334,14 +399,28 @@ func designGateStreamProblems(s *Stream, known map[string]bool) []string {
 				break
 			}
 		}
-		if row == nil || !designGateStatuses[row.Status] {
-			continue // no row, or a status before the guarded transition (todo)
+		if row == nil {
+			continue
+		}
+		status := row.Status
+		if !designGateStatuses[status] {
+			if !reconcileMovesFrom(status) {
+				continue // blocked, withdrawn or another status reconcile never writes from
+			}
+			pr := delivery.delivers(filepath.Base(s.Dir), num)
+			if pr == 0 && s.Name != "" {
+				pr = delivery.delivers(s.Name, num)
+			}
+			if pr == 0 {
+				continue // a status before the guarded transition (todo)
+			}
+			status = fmt.Sprintf("implemented (PR #%d's Brief: trailer delivers it; reconcile moves the row from %q on merge)", pr, row.Status)
 		}
 		label := fmt.Sprintf("%s/brief-%s", s.Name, num)
 		ref := strings.TrimSpace(bf.Design)
 		switch {
 		case ref == "":
-			add := fmt.Sprintf("%s: risk-gated brief at %q has no design: record — a brief authored after %s may not move to in-progress until an approved design-decision record (DR-<slug> under docs/streams/decisions/) is cited (spec/lifecycle-v1.md §4.4)", label, row.Status, designGateCutover)
+			add := fmt.Sprintf("%s: risk-gated brief at %s has no design: record — a brief authored after %s may not move to in-progress until an approved design-decision record (DR-<slug> under docs/streams/decisions/) is cited (spec/lifecycle-v1.md §4.4)", label, designGateStatusLabel(status, row.Status), designGateCutover)
 			problems = append(problems, add)
 		case !designRefRe.MatchString(ref):
 			problems = append(problems, fmt.Sprintf("%s: design: %q is not a valid design-decision reference (want DR-<slug>, slug 10-20 chars of [a-z0-9-] starting and ending alphanumeric)", label, ref))
@@ -422,4 +501,13 @@ func decisionCountPhrase(n int) string {
 		return "1 design-decision record"
 	}
 	return fmt.Sprintf("%d design-decision records", n)
+}
+
+// designGateStatusLabel quotes a row status as the gate always has, and leaves
+// a delivered brief's description unquoted.
+func designGateStatusLabel(status, row string) string {
+	if status == row {
+		return fmt.Sprintf("%q", status)
+	}
+	return status
 }

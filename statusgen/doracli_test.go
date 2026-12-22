@@ -40,10 +40,7 @@ func TestBackCompatFlagsParse(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain unavailable")
 	}
-	bin := filepath.Join(t.TempDir(), "statusgen")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	bin := sharedStatusgenBinary(t)
 
 	// A root carrying a multi-week backlog history so --trend / --verif-backlog
 	// produce a real curve and exit 0.

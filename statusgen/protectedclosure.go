@@ -9,16 +9,22 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 const stateAuthorAdded = "author-added"
 
 type protectedPlan struct {
-	Verify    string
-	Evidence  string // only the selected current run; earlier records remain on disk
-	Added     []checkFinding
-	Original  string            // authenticated immutable acceptance-definition revision
-	Revisions map[string]string // approved per-row amendments; omitted rows retain Original
+	Delivery, DeliveryParent string // authenticated ordinary delivery and first parent
+	Controls                 string // independently qualified head, distinct from any historical original
+	Prospective              string // reviewed adoption merge, never the original table
+	Verify                   string
+	Evidence                 string // only the selected current run; earlier records remain on disk
+	Added                    []checkFinding
+	Original                 string            // authenticated immutable acceptance-definition revision
+	Revisions                map[string]string // approved per-row amendments; omitted rows retain Original
+	Changes                  string            // derived changed-column receipt; never approval input
 }
 
 func closureSatisfied(f checkFinding) bool {
@@ -59,7 +65,18 @@ func protectedMarkersNamed(text normalizedProtectedEvidence, prefix string) []pr
 
 func hasProtectedTableMarker(evidence string) bool {
 	text := normalizeProtectedEvidence(evidence)
-	return len(protectedMarkers(text)) > 0 || len(protectedMarkersNamed(text, "Acceptance-Transition:")) > 0
+	return len(protectedMarkers(text)) > 0 || len(protectedMarkersNamed(text, "Acceptance-Transition:")) > 0 ||
+		len(protectedMarkersNamed(text, rebaselinePrefix)) > 0
+}
+
+// protectedSelectsRun reports whether the protected audit of evidence reads
+// its witnesses from the latest strict PASS run alone (flipLatestPass's Run)
+// rather than from the full record: it does whenever the Evidence records a
+// verdict. protectedAcceptanceFor selects its run on this, and rule 3c's
+// witness gate (heldCreditedAbove) reads the same answer, so the two cannot
+// drift apart (#5541).
+func protectedSelectsRun(evidence string) bool {
+	return len(flipVerdictTokens(strings.Split(string(normalizeProtectedEvidence(evidence)), "\n"))) > 0
 }
 
 // closureRunWitnesses owns the full-record/selected-run boundary. Protected
@@ -77,6 +94,29 @@ func closureRunWitnesses(verify, full, normalizedRun string, paths ...string) ([
 	return closureWitnesses(verify, normalizedRun, paths...)
 }
 
+// runSelection names the run a protected audit reads its witnesses from.
+// selectPassRun is every closure, flip and lint reader: the latest strict
+// PASS run (flipLatestPass). selectLatestRun is the `verifyrun --check` audit
+// alone: the latest run whatever its verdict (latestAuditRun, #9248). An
+// audit reports a run; only a PASS run is ever credited. noRunAudit is the
+// zero value the transition and re-baseline readers take when no run is
+// audited (an execution proposal).
+type runSelection int
+
+const (
+	noRunAudit runSelection = iota
+	selectPassRun
+	selectLatestRun
+)
+
+// pick reads the run sel names out of evidence.
+func (sel runSelection) pick(evidence string) (flipPass, error) {
+	if sel == selectLatestRun {
+		return latestAuditRun(evidence)
+	}
+	return flipLatestPass(evidence)
+}
+
 // protectedAcceptance returns only owed original rows plus explicit uncredited
 // supplemental dispositions. Without a live marker, the ordinary table is owed
 // in full. A quoted example, hash or author-added label grants no exemption.
@@ -86,28 +126,46 @@ func protectedAcceptance(verify, evidence string, paths ...string) (protectedPla
 
 // proposal is a coordinate-only execution request, never an approval or witness.
 func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) (protectedPlan, string) {
+	return selectPassRun.protectedAcceptance(verify, evidence, proposal, paths...)
+}
+
+// protectedAcceptance is protectedAcceptanceFor reading the run sel names.
+func (sel runSelection) protectedAcceptance(verify, evidence, proposal string, paths ...string) (protectedPlan, string) {
+	audit := sel
+	if proposal != "" {
+		audit = noRunAudit
+	}
 	fullEvidence := evidence
 	if proposal != "" {
 		evidence = proposal
 	}
 	text := normalizeProtectedEvidence(evidence)
 	markers := protectedMarkers(text)
+	coordinator := len(paths) == 1 && adoptIsCoordinator(paths[0])
 	if len(markers) == 0 {
+		if coordinator && (strings.Contains(verify, adoptControl) || strings.Contains(evidence, "VERIFY: PASS")) {
+			return protectedPlan{}, "protected table: coordinator requires its reviewed adoption"
+		}
 		if proposal != "" || len(protectedMarkersNamed(text, "Acceptance-Transition:")) > 0 {
 			return protectedPlan{}, "protected table: acceptance transition requires immutable delivery provenance"
+		}
+		// A re-baseline never stands alone: without coordinates it would be a
+		// path to credit the unmarked current table (#8881).
+		if len(protectedMarkersNamed(text, rebaselinePrefix)) > 0 {
+			return protectedPlan{}, "protected table: a Re-Baseline line requires immutable delivery provenance"
 		}
 		return protectedPlan{Verify: verify, Evidence: evidence}, ""
 	}
 	// Selected-run callers preserve record classification through closureRunWitnesses.
 	// Select its strict current run here; earlier markers establish protected
 	// context but cannot supply missing current provenance or witnesses.
-	if proposal == "" && len(flipVerdictTokens(strings.Split(string(text), "\n"))) > 0 {
-		p, err := flipLatestPass(evidence)
+	if proposal == "" && protectedSelectsRun(evidence) {
+		p, err := sel.pick(evidence)
 		if err != nil {
 			return protectedPlan{}, "protected table: " + err.Error()
 		}
 		evidence = p.Run
-		// flipLatestPass normalized the complete Evidence once before slicing
+		// The selector normalized the complete Evidence once before slicing
 		// this run. Scan that view directly, without another comment removal.
 		markers = protectedMarkers(normalizedProtectedEvidence(p.Run))
 	}
@@ -121,6 +179,18 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		return protectedPlan{}, "protected table: Verification-Table must be literal live text, without code spans"
 	}
 	marker := markers[0].text
+	if strings.HasPrefix(marker, adoptMarker) || strings.HasPrefix(marker, controlsMarker) {
+		if len(paths) != 1 || strings.Contains(evidence, "Acceptance-Transition:") || proposal == "" && !protectedSelectsRun(fullEvidence) {
+			return protectedPlan{}, "protected table: adoption requires a single applicable run"
+		}
+		if strings.HasPrefix(marker, controlsMarker) {
+			return controlsPlan(paths[0], verify, fullEvidence, evidence, marker, proposal == "")
+		}
+		return adoptionPlan(paths[0], verify, fullEvidence, evidence, marker, proposal == "")
+	}
+	if coordinator && (strings.Contains(verify, adoptControl) || strings.Contains(fullEvidence, adoptMarker) || strings.Contains(fullEvidence, controlsMarker)) {
+		return protectedPlan{}, "protected table: cannot substitute ordinary provenance for coordinator adoption"
+	}
 	fields := strings.Fields(marker)
 	if len(fields) != 4 || !strings.HasPrefix(fields[1], "delivery=") || !strings.HasPrefix(fields[2], "base=") || !strings.HasPrefix(fields[3], "original=") {
 		return protectedPlan{}, "protected table: expected Verification-Table: delivery=<full-sha> base=<full-sha> original=<full-sha>"
@@ -128,6 +198,10 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 	delivery, base, original := strings.TrimPrefix(fields[1], "delivery="), strings.TrimPrefix(fields[2], "base="), strings.TrimPrefix(fields[3], "original=")
 	if !isObjectID(delivery) || !isObjectID(base) || !isObjectID(original) || len(paths) != 1 || paths[0] == "" {
 		return protectedPlan{}, "protected table: full object ids and the brief's repository path are required"
+	}
+	// Chain grammar is checked before even deliveryCoordinates reads Git.
+	if _, why := transitionLinks(evidence); why != "" {
+		return protectedPlan{}, why
 	}
 	dir, file := filepath.Dir(paths[0]), filepath.Base(paths[0])
 	refuse := func(err any) (protectedPlan, string) { return protectedPlan{}, fmt.Sprint("protected table: ", err) }
@@ -139,7 +213,9 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		return refuse(why)
 	}
 	read := func(rev string) (string, error) {
-		b, err := historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+		b, err := memoBlobAt(dir, rev, file, func() ([]byte, error) {
+			return historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+		})
 		if err != nil {
 			return "", err
 		}
@@ -186,13 +262,31 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 	if !reflect.DeepEqual(briefVerifyRows(old), briefVerifyRows(baseline)) {
 		return refuse("original table differs from pre-delivery baseline; independent re-derivation is required")
 	}
+	// A re-baselined delivery (#8881) moves the owed table to the editing
+	// commit's table; a later transition chain starts from that commit.
+	accepted, chainFrom := original, delivery
+	if mark, present, why := rebaselineLine(evidence); why != "" {
+		return protectedPlan{}, why
+	} else if present {
+		owed, why := rebaselineAdopt(paths[0], verify, fullEvidence, evidence, delivery, base, original, mark, strings.Contains(evidence, "Acceptance-Transition:"), audit, read)
+		if why != "" {
+			return protectedPlan{}, why
+		}
+		baseline, delivered, accepted, chainFrom = owed, owed, mark.commit, mark.commit
+	}
 	var revisions map[string]string
+	var changes string
 	if strings.Contains(evidence, "Acceptance-Transition:") {
 		var why string
-		baseline, revisions, why = acceptanceTransition(paths[0], verify, fullEvidence, evidence, delivery, base, original, baseline, delivered, proposal == "", read)
+		originalVerify := baseline
+		baseline, revisions, why = acceptanceTransition(paths[0], verify, fullEvidence, evidence, chainFrom, base, original, baseline, delivered, audit, read)
 		if why != "" {
+			if strings.HasPrefix(why, "acceptance transition: link ") {
+				return protectedPlan{}, why
+			}
 			return refuse(why)
 		}
+		changes = acceptanceChanges(originalVerify, baseline, revisions)
 		delivered = verify
 	}
 	if strings.TrimSpace(verify) != strings.TrimSpace(delivered) {
@@ -228,8 +322,15 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		// remains owed. Output assertions retain the ordinary witness contract:
 		// the committed verifier record and its output hash need independent review.
 		if len(cells) > 0 && witnessStateOf(latest) == statePass {
+			spec := parseExpect(row.Expect)
+			if spec.invalid {
+				return refuse("original row " + row.ID + " names a number too large to read (an exit code or a count floor), so the row cannot be decided and a pass witness cannot be credited")
+			}
+			if spec.exitUndecided() {
+				return refuse("original row " + row.ID + " names its exit only in prose, so its owed exit is undecided and a pass witness cannot be credited")
+			}
 			exit := witnessResultRe.FindStringSubmatch(cells[witnessCellResult])
-			if len(exit) != 2 || exit[1] != fmt.Sprint(parseExpect(row.Expect).exitCode) {
+			if len(exit) != 2 || exit[1] != fmt.Sprint(spec.exitCode) {
 				return refuse("original row " + row.ID + " witness exit contradicts the original Expect")
 			}
 		}
@@ -251,7 +352,93 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		}
 		added = append(added, checkFinding{row.ID, stateAuthorAdded, "supplemental row; no acceptance credit (immutable original table preserved)"})
 	}
-	return protectedPlan{Verify: baseline, Evidence: evidence, Added: added, Original: original, Revisions: revisions}, ""
+	return protectedPlan{Delivery: delivery, DeliveryParent: parents[0], Verify: baseline, Evidence: evidence, Added: added, Original: accepted, Revisions: revisions, Changes: changes}, ""
+}
+
+// acceptanceRecordKind classifies a verifyrun --acceptance-record descriptor.
+// One Verification-Table line is a protected record (#4499): it names the
+// immutable delivery coordinates and nothing else, so which rows are original
+// and which are supplemental is derived from git at those coordinates, never
+// read from the record. That line plus one legacy Acceptance-Transition line
+// or ordered chain lines is a transition. Any other shape, including a line that would
+// carry a verifier-supplied row list, is refused.
+func acceptanceRecordKind(descriptor string) (transition bool, why string) {
+	lines := strings.Split(descriptor, "\n")
+	// Trailing Evidence-Repair lines (#6616) follow a transition, never stand alone.
+	repaired := len(lines)
+	for repaired > 2 && strings.HasPrefix(lines[repaired-1], "Evidence-Repair:") {
+		repaired--
+	}
+	if repaired < len(lines) {
+		if _, why := evidenceRepairs(strings.Join(lines[repaired:], "\n")); why != "" {
+			return false, "statusgen verifyrun: --acceptance-record: " + why
+		}
+		lines = lines[:repaired]
+	}
+	// A Re-Baseline line (#8881) sits directly after the Verification-Table
+	// line, optionally followed by ordered chain lines. It always needs the
+	// forge, so it classifies as a transition.
+	if len(lines) > 1 && strings.HasPrefix(lines[0], "Verification-Table:") && strings.HasPrefix(lines[1], rebaselinePrefix) {
+		if _, _, why := rebaselineLine(lines[1]); why != "" {
+			return false, "statusgen verifyrun: --acceptance-record: " + why
+		}
+		if len(lines) == 2 {
+			return true, ""
+		}
+		links, why := transitionLinks(strings.Join(lines[2:], "\n"))
+		if why != "" {
+			return false, "statusgen verifyrun: --acceptance-record: " + why
+		}
+		if len(links) > 0 && len(links) == len(lines)-2 {
+			return true, ""
+		}
+		return false, "statusgen verifyrun: --acceptance-record: a Re-Baseline line may be followed only by ordered chain lines and then Evidence-Repair lines"
+	}
+	if len(lines) > 1 && strings.HasPrefix(lines[0], "Verification-Table:") {
+		links, why := transitionLinks(strings.Join(lines[1:], "\n"))
+		if why != "" {
+			return false, "statusgen verifyrun: --acceptance-record: " + why
+		}
+		if len(links) > 0 && len(links) == len(lines)-1 {
+			return true, ""
+		}
+	}
+	switch {
+	case strings.HasPrefix(lines[0], controlsMarker):
+		if _, err := parseControls(descriptor); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
+	case strings.HasPrefix(lines[0], "Verification-Table: adoption-"):
+		if _, err := parseAdoption(descriptor); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
+	case len(lines) == 1 && strings.HasPrefix(lines[0], "Verification-Table:"):
+		return false, ""
+	case len(lines) == 2 && strings.HasPrefix(lines[0], "Verification-Table:") && strings.HasPrefix(lines[1], "Acceptance-Transition:"):
+		return true, ""
+	}
+	return false, "statusgen verifyrun: --acceptance-record must hold one Verification-Table line, optionally followed by one Re-Baseline line, one Acceptance-Transition line or ordered chain lines, and then Evidence-Repair lines, and nothing else"
+}
+
+// originalDefinitionDrift refuses a protected record whose original rows were
+// redefined at delivery. Without a transition the closure audits an original
+// row against its pre-delivery definition, so a row whose command, Expect or
+// class changed at delivery would be credited on a command nobody delivered.
+// Such a change is an acceptance transition, with its own approval, and stays
+// on that route.
+func originalDefinitionDrift(baseline, delivered string) string {
+	current := map[string]verifyRow{}
+	for _, row := range briefVerifyRows(delivered) {
+		current[row.ID] = row
+	}
+	for _, row := range briefVerifyRows(baseline) {
+		if got, ok := current[row.ID]; !ok || !reflect.DeepEqual(got, row) {
+			return "protected table: original row " + row.ID + " differs from its delivered definition; a changed original row needs an Acceptance-Transition record and its approval"
+		}
+	}
+	return ""
 }
 
 // deliveryCoordinates authenticates a recorded delivery/base/original triple
@@ -260,22 +447,34 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 // closure and the consumer-delivery derivation (consumerdelivery.go) both call
 // it, so a triple that fails here fails both. It does NOT choose which marker
 // supplies the triple: the closure reads the current run's marker, the
-// derivation reads every marker in the committed Evidence and refuses
-// distinct triples. why is empty on success.
+// derivation authenticates each distinct triple in the committed Evidence
+// and requires them all to name one delivery. why is empty on success.
 func deliveryCoordinates(dir, delivery, base, original string) (parents []string, why string) {
-	head, err := historyGit(dir, "rev-parse", "--verify", "HEAD^{commit}").Output()
-	if err != nil || !isObjectID(strings.TrimSpace(string(head))) {
+	parents, why = deliveryBaseCoordinates(dir, delivery, base)
+	if why != "" {
+		return nil, why
+	}
+	bases, err := flipMergeBases(dir, original, base)
+	if err != nil || len(bases) != 1 || bases[0] != original {
+		return nil, "base is not the exact delivery baseline, or original is not its ancestor"
+	}
+	return parents, ""
+}
+
+// The delivery and its parent can be established without an original definition.
+func deliveryBaseCoordinates(dir, delivery, base string) (parents []string, why string) {
+	head, ok := (coverageRepo{root: dir}).ResolveCommit("HEAD")
+	if !ok || !isObjectID(head) {
 		return nil, "cannot resolve HEAD as an immutable commit"
 	}
-	bases, err := flipMergeBases(dir, delivery, strings.TrimSpace(string(head)))
+	bases, err := flipMergeBases(dir, delivery, head)
 	if err != nil || len(bases) != 1 || bases[0] != delivery {
 		return nil, "delivery is absent or not an ancestor of HEAD"
 	}
-	out, err := historyGit(dir, "show", "-s", "--format=%P", "--end-of-options", delivery).Output()
+	parents, err = provenanceParents(dir, delivery)
 	if err != nil {
 		return nil, "cannot read delivery parents"
 	}
-	parents = strings.Fields(string(out))
 	var expected string
 	switch len(parents) {
 	case 1:
@@ -297,7 +496,9 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 	if !isObjectID(parents[0]) {
 		return nil, "delivery first parent is not an immutable object id"
 	}
-	mainline, err := historyGit(dir, "rev-list", "--first-parent", "--end-of-options", strings.TrimSpace(string(head)), "^"+parents[0]).Output()
+	mainline, err := memoFirstParents(dir, head, parents[0], func() ([]byte, error) {
+		return historyGit(dir, "rev-list", "--first-parent", "--end-of-options", head, "^"+parents[0]).Output()
+	})
 	if err != nil {
 		return nil, "cannot read the immutable first-parent delivery history"
 	}
@@ -308,8 +509,7 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 	if !onMainline {
 		return nil, "delivery is not on the observed HEAD's first-parent chain; record the actual mainline delivery and re-derive its baseline"
 	}
-	bases, err = flipMergeBases(dir, original, base)
-	if base != expected || err != nil || len(bases) != 1 || bases[0] != original {
+	if base != expected {
 		return nil, "base is not the exact delivery baseline, or original is not its ancestor"
 	}
 	return parents, ""
@@ -317,19 +517,36 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 
 // The lint shares exactly the same original-row audit as the closure verbs.
 // This also refuses malformed or forged markers in a newly asserted closure.
+// It is the unscoped form: every refusal is a PROBLEM.
 func protectedClosureProblems(streams []*Stream) []string {
-	var problems []string
+	problems, _ := protectedClosureScoped(streams, nil)
+	return problems
+}
+
+// scopedClosureProblems is run()'s form. It is protectedClosureProblems except on
+// a fork pull_request run, where the unbound-verifier could-not-check on a brief
+// the pull request's diff does not touch is a NOTICE (protectedforkscope.go).
+// Every other run, and every other refusal, is judged exactly as the unscoped form.
+func scopedClosureProblems(root string, streams []*Stream) (problems, notices []string) {
+	return protectedClosureScoped(streams, newForkProvenanceScope(root, streams))
+}
+
+func protectedClosureScoped(streams []*Stream, scope *forkProvenanceScope) (problems, notices []string) {
 	for _, s := range streams {
 		for _, b := range s.Briefs {
 			if b.Status != "verified" && b.Status != "done" {
 				continue
 			}
 			art, ok := loadBriefArtifacts(s, b.Num)
-			if !ok || (!strings.Contains(art.Evidence, "Verification-Table:") && !strings.Contains(art.Evidence, "Acceptance-Transition:")) {
+			if !ok || (!strings.Contains(art.Evidence, "Verification-Table:") && !strings.Contains(art.Evidence, "Acceptance-Transition:") && !strings.Contains(art.Evidence, rebaselinePrefix)) {
 				continue
 			}
 			findings, refusal := closureWitnesses(art.Verify, art.Evidence, art.Path)
 			if refusal != "" {
+				if scope.untouchedUnbound(s, b, refusal) {
+					notices = append(notices, s.Name+"/"+b.Num+": "+refusal+forkScopeNoticeSuffix)
+					continue
+				}
 				problems = append(problems, s.Name+"/"+b.Num+": "+refusal)
 				continue
 			}
@@ -340,5 +557,40 @@ func protectedClosureProblems(streams []*Stream) []string {
 			}
 		}
 	}
-	return problems
+	return problems, append(notices, scope.notes()...)
+}
+
+// acceptanceChanges describes the exact approved columns from authenticated
+// snapshots. It is output only: neither descriptors nor witnesses can supply it.
+func acceptanceChanges(original, effective string, revisions map[string]string) string {
+	// The execution projection drops Env. Compare compiled cells directly
+	// so separate links on the same row yield one net receipt.
+	old := map[string]briefdoc.VerificationRow{}
+	for _, row := range briefdoc.CompileVerification(original) {
+		old[row.ID] = row
+	}
+	var changes []string
+	for _, row := range briefdoc.CompileVerification(effective) {
+		if revisions[row.ID] == "" {
+			continue
+		}
+		before := old[row.ID]
+		var columns []string
+		if row.ClassCell != before.ClassCell {
+			columns = append(columns, "Class")
+		}
+		if row.CommandCell != before.CommandCell {
+			columns = append(columns, "Command")
+		}
+		if row.Expect != before.Expect {
+			columns = append(columns, "Expect")
+		}
+		if row.EnvCell != before.EnvCell {
+			columns = append(columns, "Env")
+		}
+		if len(columns) > 0 {
+			changes = append(changes, row.ID+"="+strings.Join(columns, "+"))
+		}
+	}
+	return strings.Join(changes, ",")
 }

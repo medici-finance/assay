@@ -12,12 +12,9 @@ import (
 
 // regression: #3057
 func TestLintConfigRefusal(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "statusgen")
+	bin := sharedStatusgenBinary(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
 	// Exercise the actual file-class configuration loader, independently of the
 	// package fixture and the caller's Actions variables, roster and telemetry.
 	var env []string

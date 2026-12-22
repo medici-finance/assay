@@ -87,6 +87,9 @@ const (
 // counters (their meanings live on as counters with explicit coverage). wallMs and cpuMs
 // are deltas over Boundary; CPU names the CPU coverage state, and cpuMs is present only when
 // it is CPUMeasured.
+//
+// perf-v5: exactly the perf-v2 field set plus ReleaseTag — the release tag the writing binary
+// was stamped with, which only WithRelease sets and no other schema carries.
 type Record struct {
 	Schema      string `json:"schema"`
 	TS          string `json:"ts"`
@@ -105,6 +108,9 @@ type Record struct {
 
 	// perf-v3 only; legacy wire shapes never include it.
 	V3 *V3Data `json:"v3,omitempty"`
+	// V4 is a closed typed extension registry. Unsupported reader payloads are
+	// discarded; no raw extension names or values cross this API.
+	V4 *V4Data `json:"-"`
 
 	// perf-v2 and perf-v3 interval fields.
 	Boundary     string            `json:"boundary,omitempty"`
@@ -113,6 +119,9 @@ type Record struct {
 	PhaseOverlap bool              `json:"phaseOverlap,omitempty"`
 	Counters     map[Counter]int64 `json:"counters,omitempty"`
 	Unavailable  []Counter         `json:"unavailable,omitempty"`
+
+	// perf-v5 only: the writing binary's release tag (ReleasePattern), never inferred.
+	ReleaseTag string `json:"releaseTag,omitempty"`
 }
 
 // Enabled reports whether local perf logging is armed: ASSAY_TELEMETRY compared to "1"
@@ -339,11 +348,29 @@ func (w *Writer) Append(stateDir string, rec Record) { _ = w.Write(stateDir, rec
 // Write is Append's body with the error kept, for the tests that need to see WHY a write did
 // not land. Production callers go through Append, which discards it.
 func (w *Writer) Write(stateDir string, rec Record) error {
-	if rec.Schema == SchemaV3 {
+	return w.WriteEnabled((rec.Schema != SchemaV3 && rec.Schema != SchemaV4) || Enabled(), stateDir, rec)
+}
+
+// WriteEnabled records with the application's resolved consent. Applications
+// that resolve configuration after process entry use the same writer and sink;
+// this value changes no retention, schema, redaction or observation contract.
+// V3 additionally requires the exact process-environment opt-in at the writer;
+// resolved application consent cannot extend the v3 consent boundary.
+func (w *Writer) WriteEnabled(enabled bool, stateDir string, rec Record) error {
+	if !enabled {
+		return errors.New("perfrec: recording is disabled")
+	}
+	if rec.Schema == SchemaV3 || rec.Schema == SchemaV4 {
 		if !Enabled() {
 			return errors.New("perfrec: v3 recording is disabled")
 		}
-		if err := validV3(rec); err != nil {
+		var err error
+		if rec.Schema == SchemaV4 {
+			err = validateV4(rec, true)
+		} else {
+			err = validV3(rec)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -351,7 +378,7 @@ func (w *Writer) Write(stateDir string, rec Record) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if rec.Schema == SchemaV3 {
+	if rec.Schema == SchemaV3 || rec.Schema == SchemaV4 {
 		if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return errors.New("perfrec: unsafe v3 directory")
 		}

@@ -24,11 +24,14 @@ package main
 // could-not-check, which refuses the landing (Unverifiable), never a silent pass.
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/evaluation"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -41,10 +44,6 @@ const (
 	closureNotAccepted                       // the stuck-flip shape: no stamp, or an unwitnessed/failing row
 	closureCouldNotErr                       // could-not-check (unreadable/unknown brief); carried as an error
 )
-
-// verifiedGateOutcome is the value of a sidecar row's `outcome` field this gate
-// keys on. Only `verified` is gated.
-const verifiedGateOutcome = "verified"
 
 // verifiedOutcomeGateRow is the subset of a verify-outcomes sidecar row the gate reads.
 type verifiedOutcomeGateRow struct {
@@ -75,7 +74,7 @@ func verifiedBriefsAdded(remoteContent, commitContent []byte, remoteExists bool)
 			continue
 		}
 		brief := strings.TrimSpace(row.Brief)
-		if brief == "" || row.Outcome != verifiedGateOutcome {
+		if brief == "" || evaluation.ClassifyOutcome(row.Outcome) != evaluation.OutcomePass {
 			continue
 		}
 		if seen[brief] {
@@ -103,7 +102,7 @@ var verifiedClosureCheckFn = verifiedClosureCheckAt
 //   - exit 2, or a run that could not start → closureCouldNotErr with an
 //     Unverifiable error (could-not-check; refuses the landing rather than trust
 //     an un-evaluable answer).
-func verifiedClosureCheckAt(root, briefKey string) (closureVerdict, string, error) {
+func verifiedClosureCheckAt(root, briefKey string, options childOptions) (closureVerdict, string, error) {
 	if _, err := exec.LookPath("statusgen"); err != nil {
 		return closureCouldNotErr, "", deskkit.Unverifiable(
 			"statusgen is not on PATH — cannot check whether "+briefKey+" presents a lint-valid verified closure before landing its verified sidecar row", err)
@@ -112,7 +111,7 @@ func verifiedClosureCheckAt(root, briefKey string) (closureVerdict, string, erro
 	if aerr != nil {
 		return closureCouldNotErr, "", deskkit.Unverifiable("cannot resolve an absolute path for the landing root "+root, aerr)
 	}
-	cmd := exec.Command("statusgen", acceptanceArgs("verifyclosure", "--root", absRoot, "--brief", briefKey)...)
+	cmd := statusgenAudit(context.Background(), auditClosure, absRoot, options, "--brief", briefKey)
 	cmd.Dir = os.TempDir()
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
@@ -149,13 +148,13 @@ func verifiedClosureCheckAt(root, briefKey string) (closureVerdict, string, erro
 // adds no `verified` rows (a pure `verify-fail` append never reaches statusgen).
 // The FIRST not-accepted brief refuses the whole landing; a could-not-check on any
 // brief refuses it as Unverifiable.
-func gateVerifiedSidecarLanding(targetRepoPath, lintRoot string, remoteContent, commitContent []byte, remoteExists bool) error {
+func gateVerifiedSidecarLanding(targetRepoPath, lintRoot string, remoteContent, commitContent []byte, remoteExists bool, options childOptions) error {
 	if !isVerifyOutcomesSidecar(targetRepoPath) {
 		return nil
 	}
 	briefs := verifiedBriefsAdded(remoteContent, commitContent, remoteExists)
 	for _, brief := range briefs {
-		verdict, reason, err := verifiedClosureCheckFn(lintRoot, brief)
+		verdict, reason, err := verifiedClosureCheckFn(lintRoot, brief, options)
 		if err != nil {
 			return err
 		}

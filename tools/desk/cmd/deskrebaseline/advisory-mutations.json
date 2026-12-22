@@ -1,0 +1,209 @@
+{
+  "test": "go test ./cmd/deskrebaseline ./cmd/verifyloop ./internal/verifycmd -count=1 -timeout=60s -run 'Test(RenameKeepsGuardPath|RenameWholePaths|NumericExitWinsProse|ExpectStaysFailClosed|CommentRenameNeverRuns|RenameJudgesRenamedExpect|EscapedPipeStaysInCommand|CommandColumnLiftsViaLift|RebaselineCommentCells|RunBriefRowsCommentCells|RunnerGetsWholePipeline|RenameRerunsAgainstTarget|ProbeCouldNotRunIsNotChanged|EvidenceKeepsPipedCommand|StreamTableHonoursEscapedPipe|RenameUndecidableExpectRefused|RefusedRenameNeverRuns|SafeCount|SafeCountDirAdds|CountDeletionMixedIn|CountRenameInTarget|CountBinaryInTarget|CountModeChange|CountNoEvidenceCommit|CountShallowHistory|CountRowEditedAfter|CountDirtyTarget|CountNotDrift|SafeIdiom|IdiomRefusals|IdiomListLoads)$'",
+  "control": {
+    "name": "CONTROL: exact path rewrite disabled",
+    "file": "cmd/deskrebaseline/rename.go",
+    "old": "return prefix + quote + f.RenameHop + quote",
+    "new": "return prefix + quote + value + quote"
+  },
+  "mutations": [
+    {
+      "name": "substring rewrite also changes the guard path",
+      "file": "cmd/deskrebaseline/rename.go",
+      "old": "\tspans := renameTokens.FindAllStringIndex(s, -1)",
+      "new": "\tif true { return strings.ReplaceAll(s, f.PathRef, f.RenameHop) }\n\tspans := renameTokens.FindAllStringIndex(s, -1)"
+    },
+    {
+      "name": "non-zero prose overrides explicit numeric exit",
+      "file": "cmd/deskrebaseline/expect.go",
+      "old": "spec.nonZero = !spec.exitFrom && expectNonZeroRe.MatchString(exitRest)",
+      "new": "spec.nonZero = expectNonZeroRe.MatchString(exitRest)"
+    },
+    {
+      "name": "rename-proof re-run is no longer gated",
+      "file": "cmd/deskrebaseline/facts.go",
+      "old": "if mayRun && f.PathRef != \"\" && !f.PathExists && f.RenameHop != \"\" {",
+      "new": "if f.PathRef != \"\" && !f.PathExists && f.RenameHop != \"\" {"
+    },
+    {
+      "name": "behaviour probe is no longer gated",
+      "file": "cmd/deskrebaseline/facts.go",
+      "old": "if mayRun && (f.PathRef == \"\" || f.PathExists) {",
+      "new": "if f.PathRef == \"\" || f.PathExists {"
+    },
+    {
+      "name": "gate judges the lift only, not the raw cell",
+      "file": "cmd/deskrebaseline/facts.go",
+      "old": "mayRun := row.Refused == \"\" && verifycmd.CommandRefused(row.Command) == \"\"",
+      "new": "mayRun := verifycmd.CommandRefused(row.Command) == \"\""
+    },
+    {
+      "name": "direct row judged on the raw cell only",
+      "file": "cmd/deskrebaseline/facts.go",
+      "old": "mayRun := row.Refused == \"\" && verifycmd.CommandRefused(row.Command) == \"\"",
+      "new": "mayRun := row.Refused == \"\" && (verifycmd.CommandRefused(row.Command) == \"\" || true)"
+    },
+    {
+      "name": "rebaseline parser loses raw-cell refusal",
+      "file": "cmd/deskrebaseline/brief.go",
+      "old": "Refused:    verifycmd.Refused(cell(cmdCol))",
+      "new": "Refused:    \"\""
+    },
+    {
+      "name": "overflowed expectation can pass its output check",
+      "file": "cmd/deskrebaseline/expect.go",
+      "old": "return !e.invalid && !e.nonZero &&",
+      "new": "return !e.nonZero &&"
+    },
+    {
+      "name": "open consumer bypasses whole-token rewrite",
+      "file": "cmd/deskrebaseline/open.go",
+      "old": "newCommand, newExpect = renamed(newCommand, f), renamed(newExpect, f)",
+      "new": "newCommand, newExpect = strings.ReplaceAll(newCommand, f.PathRef, f.RenameHop), strings.ReplaceAll(newExpect, f.PathRef, f.RenameHop)"
+    },
+    {
+      "name": "rename proof uses unrewritten Expect",
+      "file": "cmd/deskrebaseline/facts.go",
+      "old": "rewritten, renamed(row.ExpectCell, f)",
+      "new": "rewritten, row.ExpectCell"
+    },
+    {
+      "name": "rebaseline parser loses escaped-pipe lift",
+      "file": "cmd/deskrebaseline/brief.go",
+      "old": "verifycmd.UnescapePipes(verifycmd.Lift(cell(cmdCol)))",
+      "new": "verifycmd.Lift(cell(cmdCol))"
+    },
+    {
+      "name": "runner parser loses raw-cell refusal",
+      "file": "cmd/verifyloop/verifyrows.go",
+      "old": "Refused: verifycmd.Refused(cell(cmdCol))",
+      "new": "Refused: \"\""
+    },
+    {
+      "name": "runner parser loses pipe unescaping",
+      "file": "cmd/verifyloop/verifyrows.go",
+      "old": "verifycmd.UnescapePipes(verifycmd.Lift(cell(cmdCol)))",
+      "new": "verifycmd.Lift(cell(cmdCol))"
+    },
+    {
+      "name": "failing rename becomes unclassified",
+      "file": "cmd/deskrebaseline/classify.go",
+      "old": "return Classification{RefusedBehaviourChanged, \"pinned path",
+      "new": "return Classification{RefusedUnclassified, \"pinned path"
+    },
+    {
+      "name": "could-not-run probe becomes behaviour-changed",
+      "file": "cmd/deskrebaseline/facts.go",
+      "old": "f.RCDiffers = j == judgeFail",
+      "new": "f.RCDiffers = ran && j != judgePass"
+    },
+    {
+      "name": "evidence no longer escapes command pipes",
+      "file": "cmd/verifyloop/land.go",
+      "old": "verifycmd.EscapePipes(row.Command)",
+      "new": "func() string { _ = verifycmd.EscapePipes; return row.Command }()"
+    },
+    {
+      "name": "README table splits on escaped pipe",
+      "file": "cmd/verifyloop/briefscan.go",
+      "old": "func splitRow(line string) []string { return verifycmd.SplitRow(line) }",
+      "new": "func splitRow(line string) []string { _ = verifycmd.SplitRow; return strings.Split(strings.Trim(strings.TrimSpace(line), \"|\"), \"|\") }"
+    },
+    {
+      "name": "undecided rename treated as proof",
+      "file": "cmd/deskrebaseline/classify.go",
+      "old": "case judgePass:",
+      "new": "case judgePass, judgeUndecided:"
+    },
+    {
+      "name": "count history accepts a deleted line",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "if err1 != nil || err2 != nil || add < 0 || del != 0 {",
+      "new": "if err1 != nil || err2 != nil || add < 0 || del < 0 {"
+    },
+    {
+      "name": "count history accepts a binary numstat",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "if err1 != nil || err2 != nil || add < 0 || del != 0 {",
+      "new": "if (err1 != nil || err2 != nil) && f[0] != \"-\" || del != 0 {"
+    },
+    {
+      "name": "count history accepts a rename",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "\t\tcase f[4] == \"A\":",
+      "new": "\t\tcase f[4] == \"A\", strings.HasPrefix(f[4], \"R\"):"
+    },
+    {
+      "name": "count history accepts a mode change",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "case f[4] == \"M\" && f[0] == f[1]:",
+      "new": "case f[4] == \"M\":"
+    },
+    {
+      "name": "count accepts a row edited after its Evidence",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "\"merge-base\", \"--is-ancestor\", rowSha, evSha); !ok {",
+      "new": "\"merge-base\", \"--is-ancestor\", rowSha, evSha); !ok && false {"
+    },
+    {
+      "name": "count accepts failing Evidence",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "if len(result) == 0 || result[0] != \"pass\" {",
+      "new": "if len(result) == 0 {"
+    },
+    {
+      "name": "count accepts Evidence for another command",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "verifycmd.UnescapePipes(verifycmd.Lift(cell(\"command\"))) != row.Command {",
+      "new": "verifycmd.UnescapePipes(verifycmd.Lift(cell(\"command\"))) == \"\" {"
+    },
+    {
+      "name": "count accepts a dirty target",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "if st, ok := gitOutput(repoRoot, stArgs...); !ok || st != \"\" {",
+      "new": "if _, ok := gitOutput(repoRoot, stArgs...); !ok {"
+    },
+    {
+      "name": "count accepts a lower count",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "measured <= pinned {",
+      "new": "measured == pinned {"
+    },
+    {
+      "name": "count accepts an Expect naming two numbers",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "if len(runs) != 1 || runs[0] != spec.wantLine {",
+      "new": "if len(runs) == 0 {"
+    },
+    {
+      "name": "safe:count skips the history proof",
+      "file": "cmd/deskrebaseline/classify.go",
+      "old": "if f.CountShaped && f.OnlyAdditions && f.CommandProbed && f.CommandRan {",
+      "new": "if f.CountShaped && f.CommandProbed && f.CommandRan {"
+    },
+    {
+      "name": "open writes a count it did not prove",
+      "file": "cmd/deskrebaseline/open.go",
+      "old": "if !ran || !ok || now != f.CountNow {",
+      "new": "if !ran || !ok {"
+    },
+    {
+      "name": "idiom entry without a ruling is used",
+      "file": "cmd/deskrebaseline/idiom.go",
+      "old": "if !rulingRef.MatchString(e.Ruling) {",
+      "new": "if false {"
+    },
+    {
+      "name": "idiom matches a longer word",
+      "file": "cmd/deskrebaseline/idiom.go",
+      "old": "return token == idiom || strings.HasPrefix(token, idiom+\"=\")",
+      "new": "return strings.HasPrefix(token, idiom)"
+    },
+    {
+      "name": "idiom rewrite that cannot run is proof",
+      "file": "cmd/deskrebaseline/classify.go",
+      "old": "\t\tcase judgePass:\n\t\t\treturn Classification{SafeIdiom",
+      "new": "\t\tcase judgePass, judgeCouldNotRun:\n\t\t\treturn Classification{SafeIdiom"
+    }
+  ]
+}

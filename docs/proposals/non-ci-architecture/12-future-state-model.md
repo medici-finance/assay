@@ -248,3 +248,17 @@ define the immediate manual path. statusgen/20 owns reusable discovery/recheck;
 statusgen/21 owns author/worker and dispatch integration once that interface ships.
 The same receipt and append-only continue/adapt/hold disposition are reused; no
 parallel checker, target registry or unsupported frontmatter field is introduced.
+
+## Wire compatibility in architecture targets — 21 October 2026
+
+Contract-version records must distinguish core major, named extension versions and
+required capabilities. Transition records carry producer/consumer compatibility and
+retained historical-reader obligations. The [JSON contract census](29-extensible-json-contracts.md)
+assigns migration families; observation of an unknown optional facet is unavailable,
+not absence, and an unsupported required facet prevents conformance. A source or
+binary revision alone cannot certify a compatible deployed combination.
+
+
+## Desk instances amendment — requested 25 October 2026
+
+Distinguish desired-population entry, enduring desk instance, execution generation, invocation and work attempt. Desk instances are operational subjects, not workflow instances; display names are locators. Worker/review instances compete under one work-claim authority and cell-wide approximate role work target. Paused/draining subjects remain visible independently of desired successors. See the [instance contract](30-desk-instances-and-rolling-replacement.md) for the controlling proposed delta, applied owner/brief routing and acceptance cases. This adds no implementation or activation claim.

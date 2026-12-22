@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // repoRoot is the checkout root relative to this package.
@@ -233,6 +235,19 @@ func TestCLIRoutingMutations(t *testing.T) {
 		t.Fatalf("owner brief %s: %v", victimOwner, err)
 	}
 	complexOwner := rowFor(t, ref, "statusgen").Owner
+	// The imports check needs a Go row whose code imports neither cobra nor the adapter. It is
+	// picked from the pending rows, so migrating any one row (deskaudit was the fixed pick until
+	// desktools-v2/47 migrated it) never breaks this case.
+	unported := ""
+	for _, e := range ref.Entrypoints {
+		if e.Kind == "go" && e.State == StatePending && !importsAdapter(base, e.Path) {
+			unported = e.Path
+			break
+		}
+	}
+	if unported == "" {
+		t.Fatal("no pending Go row left that imports neither cobra nor the adapter; retire the imports-only-migration case")
+	}
 
 	type mutation struct {
 		name  string
@@ -332,8 +347,8 @@ func TestCLIRoutingMutations(t *testing.T) {
 			},
 			want: "row tools/desk/cmd/deskaudit has no owner"},
 		{name: "imports-only-migration",
-			edit: func(r *Registry) { rowFor(t, r, "tools/desk/cmd/deskaudit").State = StateMigrated },
-			want: "migrated row tools/desk/cmd/deskaudit imports neither"},
+			edit: func(r *Registry) { rowFor(t, r, unported).State = StateMigrated },
+			want: "migrated row " + unported + " imports neither"},
 		{name: "migrated-script-without-target",
 			edit: func(r *Registry) { rowFor(t, r, "plugins/assay/scripts/pdfingest.sh").State = StateMigrated },
 			want: "migrated script plugins/assay/scripts/pdfingest.sh must name"},
@@ -491,7 +506,7 @@ func runOwnerTests(t *testing.T, pkg string) {
 	cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "-v",
 		"-run", "^("+strings.Join(ownerTests, "|")+")$", target)
 	cmd.Dir = filepath.Join(repoRoot, filepath.FromSlash(mod))
-	out, err := cmd.CombinedOutput()
+	out, err := goquiet.Cmd(cmd).CombinedOutput()
 	if err != nil {
 		t.Errorf("go test %s in %s: %v\n%s", target, mod, err, out)
 		return

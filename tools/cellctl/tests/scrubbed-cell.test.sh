@@ -27,8 +27,19 @@ CELLCTL="${CELLCTL:-$HERE/../testdata/cellctl-shell-oracle.sh}"; [[ "$CELLCTL" =
 # (`<cell>/run/tmux.sock`), and `sun_path` has a hard ~104-108 byte limit every platform enforces
 # — macOS's default $TMPDIR (/var/folders/.../T/, ~50 bytes on its own) blows that budget once
 # `cells/<longest-case-name>/run/tmux.sock` is appended; /tmp does not.
-T="$(cd "$(mktemp -d "/tmp/cellctl-scrubbed.XXXXXX")" && pwd -P)"
+# Fail closed before the EXIT trap: on bash 3.2 `cd ""` succeeds, so a failed mktemp
+# must never leave T at the caller's directory for the trap to delete (#6161).
+made="$(mktemp -d "/tmp/cellctl-scrubbed.XXXXXX")" || exit 1
+[ -n "$made" ] && [ -d "$made" ] || exit 1
+T="$(cd "$made" && pwd -P)" || exit 1
+[ -n "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
+# The fixtures must not take mode bits from the host. Where /tmp carries the setgid bit, every
+# directory made under it inherits that bit, and GNU chmod keeps it on a numeric `700`: the
+# check-home-mode case would then hand the check a 2700 config home, not the 0700 it names
+# (#9132). Clear it on this root once and stop if it will not clear. The 0700 rows are unchanged.
+chmod g-s "$T" 2>/dev/null
+[ ! -g "$T" ] || { echo "scrubbed-cell.test.sh: cannot clear the setgid bit on the fixture root $T" >&2; exit 2; }
 fails=0
 assert(){ if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
 
@@ -47,9 +58,9 @@ export GIT_CONFIG_NOSYSTEM=1
 git init -q --bare -b main "$T/origin.git"
 git clone -q "$T/origin.git" "$T/seed" 2>/dev/null
 mkdir -p "$T/seed/docs/streams"; echo "# streams" > "$T/seed/docs/streams/README.md"
-mkdir -p "$T/seed/plugins/assay/codex"
-printf '## Assay resident operating rules\n\n1. EVIDENCE-NOT-CLAIMS: ...\n' > "$T/seed/plugins/assay/codex/AGENTS-assay.md"
-cp "$T/seed/plugins/assay/codex/AGENTS-assay.md" "$T/seed/AGENTS.md"
+# The checkout's root AGENTS.md carries the resident rules (`check` reads it); cellctl reads the
+# fragment itself from the installed plugin bundle, never from the checkout.
+printf '## Assay resident operating rules\n\n1. EVIDENCE-NOT-CLAIMS: ...\n' > "$T/seed/AGENTS.md"
 git -C "$T/seed" add -A && git -C "$T/seed" -c user.name=x -c user.email=x@example.invalid commit -q -m "seed"
 git -C "$T/seed" push -q origin main
 git clone -q "$T/origin.git" "$T/checkout"
@@ -80,23 +91,22 @@ export CELLCTL_DESKWT=0
 # Stub claude/codex. Output paths are baked into the stub's SOURCE (expanded when the heredoc is
 # written), never read from an environment variable at run time — the whole point of the scrubbed
 # launch is that `env -i` strips everything not on the allowlist, a test-only var included.
-CLAUDE_STATE="$T/claude-state"; CODEX_STATE="$T/codex-state"; mkdir -p "$CLAUDE_STATE" "$CODEX_STATE"
 cat > "$T/bin/claude" <<EOF
 #!/usr/bin/env bash
 case "\${1:-}" in
   --version) echo "claude 0.0.0-test"; exit 0 ;;
 esac
 if [[ "\${1:-}" == "-p" ]]; then
-  { echo "ARGS=\$*"; echo "HOME=\$HOME"; } > "$T/claude-smoke.out"
-  rc=0; [[ -f "$CLAUDE_STATE/exit-code" ]] && rc="\$(cat "$CLAUDE_STATE/exit-code")"
-  if [[ -f "$CLAUDE_STATE/answer" ]]; then cat "$CLAUDE_STATE/answer"; else echo READY; fi
+  { echo "ARGS=\$*"; echo "HOME=\$HOME"; } > "\$HOME/claude-smoke.out"
+  rc=0; [[ -f "\$HOME/claude-state/exit-code" ]] && rc="\$(cat "\$HOME/claude-state/exit-code")"
+  if [[ -f "\$HOME/claude-state/answer" ]]; then cat "\$HOME/claude-state/answer"; else echo READY; fi
   exit "\$rc"
 fi
 {
   echo "PWD=\$(pwd -P)"
   for e in "\$@"; do echo "ARG=\$e"; done
   env | sort
-} > "$T/claude-launch.out"
+} > "\$HOME/claude-launch.out"
 sleep 3
 EOF
 chmod +x "$T/bin/claude"
@@ -105,27 +115,28 @@ cat > "$T/bin/codex" <<EOF
 case "\${1:-}" in --version) echo "codex-cli 0.1.0-test"; exit 0 ;; esac
 case "\${1:-} \${2:-}" in
   "login status")
-    [[ -f "$CODEX_STATE/authed" ]] && exit 0 || exit 1 ;;
-  "config --help") printf 'Commands:\n  get     read a config value\n'; exit 0 ;;
-  "config get")
-    if [[ -f "$CODEX_STATE/multiagent" ]]; then cat "$CODEX_STATE/multiagent"; else echo ""; fi
+    [[ -f "\$HOME/codex-state/authed" ]] && exit 0 || exit 1 ;;
+  # cellctl reads Codex's EFFECTIVE feature state from "codex features list" (one
+  # "<name> <stage> <true|false>" row per feature), never a literal config read (f53fed97f, ea4f9842d).
+  "features list")
+    if [[ -f "\$HOME/codex-state/multiagent" ]]; then printf 'multi_agent stable %s\n' "\$(cat "\$HOME/codex-state/multiagent")"; fi
     exit 0 ;;
   "plugin --help") printf 'Commands:\n  list    list installed plugins\n'; exit 0 ;;
   "plugin list")
-    if [[ -f "$CODEX_STATE/skills" ]]; then cat "$CODEX_STATE/skills"; else echo ""; fi
+    if [[ -f "\$HOME/codex-state/skills" ]]; then cat "\$HOME/codex-state/skills"; else echo ""; fi
     exit 0 ;;
 esac
 if [[ "\${1:-}" == "exec" ]]; then
-  { echo "ARGS=\$*"; echo "HOME=\$HOME"; } > "$T/codex-smoke.out"
-  rc=0; [[ -f "$CODEX_STATE/exit-code" ]] && rc="\$(cat "$CODEX_STATE/exit-code")"
-  if [[ -f "$CODEX_STATE/answer" ]]; then cat "$CODEX_STATE/answer"; else echo READY; fi
+  { echo "ARGS=\$*"; echo "HOME=\$HOME"; } > "\$HOME/codex-smoke.out"
+  rc=0; [[ -f "\$HOME/codex-state/exit-code" ]] && rc="\$(cat "\$HOME/codex-state/exit-code")"
+  if [[ -f "\$HOME/codex-state/answer" ]]; then cat "\$HOME/codex-state/answer"; else echo READY; fi
   exit "\$rc"
 fi
 {
   echo "PWD=\$(pwd -P)"
   for e in "\$@"; do echo "ARG=\$e"; done
   env | sort
-} > "$T/codex-launch.out"
+} > "\$HOME/codex-launch.out"
 sleep 3
 EOF
 chmod +x "$T/bin/codex"
@@ -146,7 +157,9 @@ case_new(){
   assert "new: cell.env CELL_REPO_SLUG is the --repo-slug value" 'grep -qx "CELL_REPO_SLUG=example-org/example-repo" "$C/cell.env"'
   assert "new: cell.env DESKD=0" 'grep -qx "DESKD=0" "$C/cell.env"'
   assert "new: home/.config/assay is a REAL directory (never a symlink)" '[[ -d "$C/home/.config/assay" && ! -L "$C/home/.config/assay" ]]'
-  assert "new: home/.config/assay mode 0700" '[[ "$(stat -f "%Lp" "$C/home/.config/assay" 2>/dev/null || stat -c "%a" "$C/home/.config/assay")" == "700" ]]'
+  # GNU spelling first: GNU `stat -f` is --file-system, which prints the filesystem record and
+  # exits non-zero, so a BSD-first probe returns that record glued to the mode on Linux.
+  assert "new: home/.config/assay mode 0700" 'hn=home; cfgd="$C/$hn/.config/assay"; [[ "$(stat -c "%a" "$cfgd" 2>/dev/null || stat -f "%Lp" "$cfgd")" == "700" ]]'
   assert "new: roster scopes ASSAY_ALLOWED_REPOS to the slug" 'grep -qx "ASSAY_ALLOWED_REPOS=example-org/example-repo" "$C/home/.config/assay/roster.env"'
   assert "new: gitconfig present, empty, never linked to the operator's" '[[ -f "$C/home/.gitconfig" && ! -L "$C/home/.gitconfig" && ! -s "$C/home/.gitconfig" ]]'
   assert "new: gh config dir present, a REAL directory" '[[ -d "$C/home/.config/gh" && ! -L "$C/home/.config/gh" ]]'
@@ -164,20 +177,27 @@ case_check_pass(){
   local cell="case-check-pass"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
   local C="$CELLS_ROOT/$cell"
+  local fixture_home="$C/home"
   printf 'CELL_HARNESS=codex\n' >> "$C/cell.env"
-  printf 'fake pem\n' > "$C/home/.config/assay/worker-desk-app.pem"; chmod 600 "$C/home/.config/assay/worker-desk-app.pem"
+  printf 'fake pem\n' > "$fixture_home/.config/assay/worker-desk-app.pem"; chmod 600 "$fixture_home/.config/assay/worker-desk-app.pem"
   # FULLY provisioned means the roster hand step the scaffold's own README names has run too.
   # `cellctl new --kind scrubbed` writes ASSAY_ALLOWED_REPOS and a "fill in by hand" comment for
   # the rest, and a roster with no bless authority does not LOAD — the real `deskroster` exits 6
   # on one. Without these two lines the case was asserting "all preconditions met" on a cell
   # whose roster no desk verb would accept.
-  printf 'ASSAY_BLESS_LOGIN=example-human:1\nASSAY_TRUSTED_LOGINS=example-human:1\n' >> "$C/home/.config/assay/roster.env"
+  printf 'ASSAY_BLESS_LOGIN=example-human:1\nASSAY_TRUSTED_LOGINS=example-human:1\n' >> "$fixture_home/.config/assay/roster.env"
+  local CODEX_STATE="$fixture_home/codex-state"
   rm -rf "$CODEX_STATE"; mkdir -p "$CODEX_STATE"
   touch "$CODEX_STATE/authed"
   printf 'true\n' > "$CODEX_STATE/multiagent"
   printf '[{"id":"assay@assay","enabled":true}]\n' > "$CODEX_STATE/skills"
   local out rc=0
   out="$("$CELLCTL" check "$cell" 2>&1)" || rc=$?
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert "check-pass: unavailable isolation fails the probe" '[[ $rc -eq 1 ]] && grep -q "MISS  codex --version" <<<"$out"'
+    assert "check-pass: unavailable isolation cannot report login success" 'grep -q "MISS  harness login under the cell home" <<<"$out"'
+    return
+  fi
   assert "check-pass: exits 0 on a fully-provisioned scrubbed cell" '[[ $rc -eq 0 ]]'
   assert "check-pass: reports all preconditions met" 'grep -q "all preconditions met" <<<"$out"'
   assert "check-pass: PEM row ok" 'grep -q "ok    PEM .*worker-desk-app.pem is regular, mode 0600" <<<"$out"'
@@ -241,31 +261,45 @@ case_check_home_mode(){
   assert "check-home-mode: 0700 config home is ok" 'grep -q "ok    config home mode 0700" <<<"$out"'
 }
 
+# On a Linux host without bubblewrap, a real launch must fail before it
+# creates any session state. The hosted qualification runs the success cases.
+assert_launch_refused(){
+  local cell="$1" out rc=0
+  out="$("$CELLCTL" desk "$cell" worker-desk </dev/null 2>&1)" || rc=$?
+  assert "$cell: isolation refusal" '[[ $rc -ne 0 ]] && grep -q "scrubbed launch refused: .*usr/bin/bwrap" <<<"$out"'
+  assert "$cell: no lock or socket" '[[ ! -e "$CELLS_ROOT/$cell/run/lock.d" && ! -e "$CELLS_ROOT/$cell/run/tmux.sock" ]]'
+}
+
 # ---------------------------------------------------------------- env-scrub
 case_env_scrub(){
   local cell="case-env-scrub"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo \
     --roots "example-org/example-repo=$REPO" >/dev/null
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_launch_refused "$cell"
+    return
+  fi
   local C="$CELLS_ROOT/$cell"
+  local fixture_home="$C/home"
   mkdir -p "$T/canary"; : > "$T/canary/canary-tool"; chmod +x "$T/canary/canary-tool"
-  rm -f "$T/claude-launch.out"
+  rm -f "$fixture_home/claude-launch.out"
   local expected_path="$C/shim:$DESK_TOOLS_BIN:$T/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   (
     GH_TOKEN=canary-parent SSH_AUTH_SOCK=/nonexistent ANTHROPIC_API_KEY=canary CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
     PATH="$T/canary:$PATH" TERM="${TERM:-xterm-256color}" LANG="${LANG:-en_US.UTF-8}" \
     "$CELLCTL" desk "$cell" worker-desk </dev/null >"$T/env-scrub-desk.out" 2>&1
   )
-  for i in $(seq 1 50); do [[ -s "$T/claude-launch.out" ]] && break; sleep 0.1; done
-  local envf="$T/claude-launch.out"
+  for i in $(seq 1 50); do [[ -s "$fixture_home/claude-launch.out" ]] && break; sleep 0.1; done
+  local envf="$fixture_home/claude-launch.out"
   assert "env-scrub: the harness stub ran (launch happened)" '[[ -s "$envf" ]]'
   assert "env-scrub: no GH_TOKEN canary reaches the harness" '! grep -q "^GH_TOKEN=" "$envf"'
   assert "env-scrub: no SSH_AUTH_SOCK canary reaches the harness" '! grep -q "^SSH_AUTH_SOCK=" "$envf"'
   assert "env-scrub: no ANTHROPIC_API_KEY canary reaches the harness" '! grep -q "^ANTHROPIC_API_KEY=" "$envf"'
-  assert "env-scrub: HOME is the cell home" 'grep -qxF "HOME=$C/home" "$envf"'
+  assert "env-scrub: HOME is the cell home" 'grep -qxF "HOME=$fixture_home" "$envf"'
   assert "env-scrub: TMPDIR is the cell tmp dir" 'grep -qxF "TMPDIR=$C/tmp" "$envf"'
   assert "env-scrub: KUBECONFIG=/dev/null" 'grep -qx "KUBECONFIG=/dev/null" "$envf"'
   assert "env-scrub: GIT_TERMINAL_PROMPT=0" 'grep -qx "GIT_TERMINAL_PROMPT=0" "$envf"'
-  assert "env-scrub: CLAUDE_CONFIG_DIR under the cell home (claude arm)" 'grep -qxF "CLAUDE_CONFIG_DIR=$C/home/.claude" "$envf"'
+  assert "env-scrub: CLAUDE_CONFIG_DIR under the cell home (claude arm)" 'grep -qxF "CLAUDE_CONFIG_DIR=$fixture_home/.claude" "$envf"'
   assert "env-scrub: suggestions disabled despite parent true" 'grep -qx "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false" "$envf"'
   assert "env-scrub: no CODEX_HOME on the claude arm (harness-namespaced, mutually exclusive)" '! grep -q "^CODEX_HOME=" "$envf"'
   assert "env-scrub: DESK_ROOTS exported from CELL_ROOTS" 'grep -qxF "DESK_ROOTS=example-org/example-repo=$REPO" "$envf"'
@@ -279,7 +313,10 @@ case_plan_grammar(){
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo \
     --roots "example-org/example-repo=$REPO" >/dev/null
   local out
-  out="$(TERM=xterm-256color LANG=en_US.UTF-8 DRY_RUN=1 "$CELLCTL" desk "$cell" the-desk 2>&1)"
+  # TERM, LANG and ASSAY_TELEMETRY are composed only when the launching shell carries them
+  # (ASSAY_TELEMETRY since c893a16f2), so set each here: the KEY-set row below must not depend on
+  # the host shell.
+  out="$(TERM=xterm-256color LANG=en_US.UTF-8 ASSAY_TELEMETRY=0 DRY_RUN=1 "$CELLCTL" desk "$cell" the-desk 2>&1)"
   local lines; lines="$(printf '%s\n' "$out" | grep -E '^\[dry-run\]|^\[plan\]')"
   assert "plan-grammar: the existing [dry-run] line comes first" '[[ "$(head -n1 <<<"$lines")" == \[dry-run\]* ]]'
   local env_keys; env_keys="$(grep '^\[plan\] env ' <<<"$lines" | sed -E 's/^\[plan\] env //; s/=.*$//')"
@@ -304,35 +341,58 @@ case_plan_grammar(){
   assert "plan-grammar: [plan] env KEY set equals SCRUBBED_ENV_KEYS minus the inactive harness var" '[[ "$got" == "$want" ]]'
 }
 
+assert_smoke_refused(){
+  local cell="$1" fixture_home="$2" out rc
+  local harness
+  for harness in claude codex; do
+    rc=0
+    out="$("$CELLCTL" smoke "$cell" --harness "$harness" 2>&1)" || rc=$?
+    assert "$cell: $harness smoke refused" '[[ $rc -ne 0 ]] && grep -q "scrubbed smoke refused: .*usr/bin/bwrap" <<<"$out"'
+    assert "$cell: $harness did not run" '[[ ! -e "$fixture_home/$harness-smoke.out" ]]'
+  done
+}
+
 # ---------------------------------------------------------------- smoke-ready
 case_smoke_ready(){
   local cell="case-smoke-ready"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
   local C="$CELLS_ROOT/$cell"
+  local fixture_home="$C/home"
+  local CLAUDE_STATE="$fixture_home/claude-state" CODEX_STATE="$fixture_home/codex-state"
   rm -rf "$CLAUDE_STATE" "$CODEX_STATE"; mkdir -p "$CLAUDE_STATE" "$CODEX_STATE"
   printf 'READY\n' > "$CLAUDE_STATE/answer"; printf 'READY\n' > "$CODEX_STATE/answer"
-  rm -f "$T/claude-smoke.out" "$T/codex-smoke.out"
+  rm -f "$fixture_home/claude-smoke.out" "$fixture_home/codex-smoke.out"
   local out rc=0
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_smoke_refused "$cell" "$fixture_home"
+    return
+  fi
   out="$("$CELLCTL" smoke "$cell" --harness claude 2>&1)" || rc=$?
   assert "smoke-ready(claude): exits 0" '[[ $rc -eq 0 ]]'
   assert "smoke-ready(claude): prints READY" '[[ "$(tail -n1 <<<"$out")" == "READY" ]]'
-  assert "smoke-ready(claude): invoked with -p (claude arm)" 'grep -q -- "-p" "$T/claude-smoke.out"'
-  assert "smoke-ready(claude): under the cell home" "grep -qxF \"HOME=\$C/home\" \"\$T/claude-smoke.out\""
+  assert "smoke-ready(claude): invoked with -p (claude arm)" 'grep -q -- "-p" "$fixture_home/claude-smoke.out"'
+  assert "smoke-ready(claude): under the cell home" 'grep -qxF "HOME=$fixture_home" "$fixture_home/claude-smoke.out"'
   rc=0
   out="$("$CELLCTL" smoke "$cell" --harness codex 2>&1)" || rc=$?
   assert "smoke-ready(codex): exits 0" '[[ $rc -eq 0 ]]'
   assert "smoke-ready(codex): prints READY" '[[ "$(tail -n1 <<<"$out")" == "READY" ]]'
-  assert "smoke-ready(codex): invoked with exec --ephemeral --sandbox read-only (codex arm)" 'grep -q -- "--ephemeral --sandbox read-only" "$T/codex-smoke.out"'
-  assert "smoke-ready(codex): under the cell home" "grep -qxF \"HOME=\$C/home\" \"\$T/codex-smoke.out\""
+  assert "smoke-ready(codex): invoked with exec --ephemeral --sandbox read-only (codex arm)" 'grep -q -- "--ephemeral --sandbox read-only" "$fixture_home/codex-smoke.out"'
+  assert "smoke-ready(codex): under the cell home" 'grep -qxF "HOME=$fixture_home" "$fixture_home/codex-smoke.out"'
 }
 
 # ---------------------------------------------------------------- smoke-not-ready
 case_smoke_not_ready(){
   local cell="case-smoke-not-ready"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  local fixture_home="$CELLS_ROOT/$cell/home"
+  local CLAUDE_STATE="$fixture_home/claude-state"
   rm -rf "$CLAUDE_STATE"; mkdir -p "$CLAUDE_STATE"
   printf 'READY\n' > "$CLAUDE_STATE/answer"; printf '2\n' > "$CLAUDE_STATE/exit-code"
   local out rc=0
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_smoke_refused "$cell" "$fixture_home"
+    return
+  fi
   out="$("$CELLCTL" smoke "$cell" --harness claude 2>&1)" || rc=$?
   assert "smoke-not-ready: READY-but-nonzero-exit → exit 1" '[[ $rc -eq 1 ]]'
   assert "smoke-not-ready: READY-but-nonzero-exit → 'smoke: not ready:' line" 'grep -q "smoke: not ready:" <<<"$out"'
@@ -348,6 +408,10 @@ case_smoke_not_ready(){
 case_lock(){
   local cell="case-lock"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_launch_refused "$cell"
+    return
+  fi
   local C="$CELLS_ROOT/$cell"
   "$CELLCTL" desk "$cell" worker-desk </dev/null >/dev/null 2>&1
   for i in $(seq 1 50); do [[ -f "$C/run/lock.d/pid" ]] && break; sleep 0.1; done
@@ -383,6 +447,10 @@ case_lock(){
 case_status(){
   local cell="case-status"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_launch_refused "$cell"
+    return
+  fi
   local out
   out="$("$CELLCTL" status "$cell")"
   assert "status: a fresh cell is stopped" '[[ "$out" == "stopped" ]]'
@@ -398,6 +466,10 @@ case_status(){
 case_down(){
   local cell="case-down"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_launch_refused "$cell"
+    return
+  fi
   local C="$CELLS_ROOT/$cell"
   "$CELLCTL" desk "$cell" worker-desk </dev/null >/dev/null 2>&1
   local wt="$C/worktrees/worker-desk"

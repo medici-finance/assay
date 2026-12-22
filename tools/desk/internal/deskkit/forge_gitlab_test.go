@@ -2,10 +2,12 @@ package deskkit
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/medici-finance/assay/forgeread/adapters"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -68,6 +70,12 @@ type glServer struct {
 	commitMRs []map[string]any
 	statuses  []map[string]any
 	jobs      []map[string]any
+	// traces maps a job id (decimal string) to the plain-text trace its trace route serves;
+	// an id absent from it answers 404 (forge-neutral brief 17's RunLog).
+	traces map[string]string
+	// retryForbid names job ids (decimal string) whose retry route answers 403 — a retry that
+	// fails part-way through a pipeline's failed jobs.
+	retryForbid map[string]bool
 	// pipelines is the project-pipelines LIST payload, served by SHA: an entry is returned only
 	// when its "sha" equals the request's ?sha=, so a fixture cannot answer for a head it does
 	// not belong to. Empty/absent → the instance ran no pipeline at that head.
@@ -97,7 +105,15 @@ type glServer struct {
 	// and the give-up path (set it at/above the cap). It names the request's own
 	// source_branch in the message, so a fixture cannot fake a branch it was not asked for.
 	createMRTransientFails int
-	labelEvents            []map[string]any
+	// createMRTransientKeyed switches the transient 400 above to GitLab's FIELD-KEYED
+	// validation body, `{"message":{"source_branch":["does not exist"]}}` — the shape the
+	// reporter of issue #6281 received, which the sentence-form classifier never matched.
+	createMRTransientKeyed bool
+	// mrListStatus, when non-zero, is the status the merge-request LIST route answers instead
+	// of 200 (forceStatus cannot fail it alone: the CREATE route shares its path). It models
+	// the duplicate-guard read failing between two create attempts (issue #6281).
+	mrListStatus int
+	labelEvents  []map[string]any
 	// issueList is the project-issues LIST payload (SearchIssues), and projLabels the
 	// project-labels LIST payload (ListLabels).
 	issueList  []map[string]any
@@ -112,6 +128,11 @@ type glServer struct {
 	// not yet on the not-yet-created target branch. When nil, the GET is ref-agnostic — a file
 	// in repoFile is served on any ref, which is what every pre-existing case relies on.
 	repoFileRefs map[string]bool
+	// repoTree is the Repository Tree API listing (ReadFile's tree-entry mode lookup, #6163),
+	// keyed by the request's `path` query ("" for the repository root). Absent → 404. When
+	// repoTreePerPage > 0 the listing is served in pages of that size with X-Next-Page.
+	repoTree        map[string][]map[string]any
+	repoTreePerPage int
 	// updateFileStatus, when set, is the status the Commit API update-action route returns
 	// instead of 201 — the failed-update case (a race that removed the path between the probe
 	// and the write, or a caller bug), which must surface as could-not-check and NEVER be
@@ -225,6 +246,7 @@ var (
 	lMRNote1     = regexp.MustCompile(`/merge_requests/[0-9]+/notes/[0-9]+$`)
 	lProjLabels  = regexp.MustCompile(`^/api/v4/projects/[^/]+/labels$`)
 	lRepoFile    = regexp.MustCompile(`^/api/v4/projects/[^/]+/repository/files/[^/]+$`)
+	lRepoTree    = regexp.MustCompile(`^/api/v4/projects/[^/]+/repository/tree$`)
 	// the forge-gitlab merge-hold brief adds the merge-hold marker thread's discussion endpoints. lMRDiscNote
 	// (the note sub-resource) is matched BEFORE lMRDisc1 (the discussion resource) and
 	// lMRDiscussions (the list/create collection), same ordering discipline lMRNote1 already
@@ -242,6 +264,8 @@ var (
 	lTrigger     = regexp.MustCompile(`^/api/v4/projects/[^/]+/trigger/pipeline$`)
 	lPipeline1   = regexp.MustCompile(`^/api/v4/projects/[^/]+/pipelines/[0-9]+$`)
 	lJobPlay     = regexp.MustCompile(`^/api/v4/projects/[^/]+/jobs/[0-9]+/play$`)
+	lJobTrace    = regexp.MustCompile(`^/api/v4/projects/[^/]+/jobs/([0-9]+)/trace$`)
+	lJobRetry    = regexp.MustCompile(`^/api/v4/projects/[^/]+/jobs/[0-9]+/retry$`)
 	lDeployments = regexp.MustCompile(`^/api/v4/projects/[^/]+/deployments$`)
 	lDeployApprv = regexp.MustCompile(`^/api/v4/projects/[^/]+/deployments/[0-9]+/approval$`)
 	// forge-neutral brief 33's routes (ops 56 and 57).
@@ -313,6 +337,30 @@ func (s *glServer) handler(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Next-Page", fmt.Sprintf("%d", n+1))
 		}
 		enc(nonNilList(out))
+	case r.Method == http.MethodGet && lRepoTree.MatchString(path):
+		entries, ok := s.repoTree[r.URL.Query().Get("path")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			enc(map[string]any{"message": "404 Tree Not Found"})
+			return
+		}
+		if s.repoTreePerPage > 0 {
+			n := 1
+			if page != "" {
+				_, _ = fmt.Sscanf(page, "%d", &n)
+			}
+			lo, hi := (n-1)*s.repoTreePerPage, n*s.repoTreePerPage
+			if hi < len(entries) {
+				w.Header().Set("X-Next-Page", fmt.Sprintf("%d", n+1))
+			} else {
+				hi = len(entries)
+			}
+			if lo > hi {
+				lo = hi
+			}
+			entries = entries[lo:hi]
+		}
+		enc(nonNilList(entries))
 	case lRepoFile.MatchString(path):
 		// Repository Files API: GET reads, POST creates, PUT updates. The file path is the
 		// last segment, which the client library escapes fully (a "." becomes %2E), so it is
@@ -411,6 +459,10 @@ func (s *glServer) handler(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut && lMR.MatchString(path):
 		enc(s.updateMR)
 	case r.Method == http.MethodGet && lMRRoot.MatchString(path):
+		if s.mrListStatus != 0 {
+			w.WriteHeader(s.mrListStatus)
+			return
+		}
 		enc(s.mrList)
 	case r.Method == http.MethodPost && lMRRoot.MatchString(path):
 		if s.createMRTransientFails > 0 {
@@ -424,6 +476,10 @@ func (s *glServer) handler(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = json.Unmarshal(body, &reqBody)
 			w.WriteHeader(http.StatusBadRequest)
+			if s.createMRTransientKeyed {
+				enc(map[string]any{"message": map[string]any{"source_branch": []string{"does not exist"}}})
+				return
+			}
 			enc(map[string]any{"message": []string{
 				fmt.Sprintf("Source branch %q does not exist", reqBody.SourceBranch)}})
 			return
@@ -539,6 +595,22 @@ func (s *glServer) handler(w http.ResponseWriter, r *http.Request) {
 		enc(s.triggerPipeline)
 	case r.Method == http.MethodGet && lPipeline1.MatchString(path):
 		enc(s.pipeline)
+	case r.Method == http.MethodGet && lJobTrace.MatchString(path):
+		tr, ok := s.traces[lJobTrace.FindStringSubmatch(path)[1]]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(tr))
+	case r.Method == http.MethodPost && lJobRetry.MatchString(path):
+		if s.retryForbid[strings.TrimSuffix(path[strings.LastIndex(path, "/jobs/")+len("/jobs/"):], "/retry")] {
+			w.WriteHeader(http.StatusForbidden)
+			enc(map[string]any{"message": "403 Forbidden"})
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		enc(map[string]any{"id": 99, "status": "pending"})
 	case r.Method == http.MethodPost && lJobPlay.MatchString(path):
 		enc(map[string]any{"id": 71, "name": "deploy-production", "status": "pending"})
 	case r.Method == http.MethodGet && lDeployments.MatchString(path):
@@ -764,6 +836,16 @@ type glCase struct {
 
 func glCases() []glCase {
 	return []glCase{
+		{name: "incremental_changes", method: "ChangesUpdatedSince", setup: func(s *glServer) {
+			s.mrList = []map[string]any{glMR(map[string]any{"state": "merged", "merged_at": "2026-10-01T12:00:00Z"})}
+		}, run: func(f *GitLabForge) (any, error) {
+			return f.ChangesUpdatedSince(context.Background(), glRepo, adapters.UpdateQuery{})
+		}},
+		{name: "incremental_issues", method: "IssuesUpdatedSince", setup: func(s *glServer) {
+			s.issueList = []map[string]any{glIssue(map[string]any{"state": "closed", "title": "issue", "description": "body", "updated_at": "2026-10-01T12:00:00Z"})}
+		}, run: func(f *GitLabForge) (any, error) {
+			return f.IssuesUpdatedSince(context.Background(), glRepo, adapters.UpdateQuery{})
+		}},
 		{
 			name: "get_pull_request", method: "GetPullRequest",
 			setup: func(s *glServer) { s.mr = glMR(nil) },
@@ -1074,6 +1156,20 @@ func glCases() []glCase {
 			run: func(f *GitLabForge) (any, error) { return f.ChecksAtHead(glRepo, "abc123") },
 		},
 		{
+			// #6234: GitLab has no check-suite container, so the read answers the EMPTY set and
+			// issues no request — the golden's empty request trace pins that.
+			name: "check_suites_at_head_none", method: "CheckSuitesAtHead",
+			setup: func(s *glServer) {},
+			run:   func(f *GitLabForge) (any, error) { return f.CheckSuitesAtHead(glRepo, "abc123") },
+		},
+		{
+			// #6508: GitLab serves no viewer-relative BLOCKED, so the requirement read is an
+			// Unverifiable error and issues no request — the empty request trace pins that.
+			name: "merge_requirements_unverifiable", method: "MergeRequirements",
+			setup: func(s *glServer) {},
+			run:   func(f *GitLabForge) (any, error) { return f.MergeRequirements(glRepo, 7) },
+		},
+		{
 			// issue #1411 — the merge_request_event shape #1125 / PR #1134 missed: the commit
 			// document carries NO `last_pipeline`, yet a GREEN pipeline exists at the head SHA
 			// and is reachable through the SAME by-SHA read ListOpenChanges already uses
@@ -1359,6 +1455,26 @@ func glCases() []glCase {
 			name: "mark_ready_for_review_foreign_id", method: "MarkReadyForReview",
 			setup: func(s *glServer) {},
 			run:   func(f *GitLabForge) (any, error) { return nil, f.MarkReadyForReview("PR_kwDOabc123") },
+		},
+		{
+			// The post-flip backstop's revert (#6242): the draft marker goes back on the title.
+			name: "convert_to_draft", method: "ConvertToDraft",
+			setup: func(s *glServer) {
+				s.mr = glMR(map[string]any{"draft": false, "title": "add the thing"})
+				s.updateMR = glMR(map[string]any{"draft": true, "title": "Draft: add the thing"})
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return nil, f.ConvertToDraft(gitlabNodeID(glRepo, 7))
+			},
+		},
+		{
+			// Already a draft: no write is emitted. The empty request tail after the read is
+			// the assertion.
+			name: "convert_to_draft_already_draft", method: "ConvertToDraft",
+			setup: func(s *glServer) { s.mr = glMR(nil) },
+			run: func(f *GitLabForge) (any, error) {
+				return nil, f.ConvertToDraft(gitlabNodeID(glRepo, 7))
+			},
 		},
 		{
 			name: "file_issue", method: "FileIssue",
@@ -1693,19 +1809,122 @@ func glCases() []glCase {
 			},
 		},
 		{
+			// #6163: the Files API names no type; a read whose content hashes to blob_id and
+			// whose tree entry is that blob with a regular mode is a plain file.
 			name: "read_file", method: "ReadFile",
 			setup: func(s *glServer) {
-				s.repoFile = map[string]map[string]any{
-					"EVIDENCE.md": {
-						"file_name":      "EVIDENCE.md",
-						"file_path":      "EVIDENCE.md",
-						"content":        glB64("row one\n"),
-						"encoding":       "base64",
-						"ref":            "feat/x",
-						"blob_id":        "blob-1",
-						"last_commit_id": "commit-1",
-					},
-				}
+				s.repoFile = map[string]map[string]any{"EVIDENCE.md": glFile("EVIDENCE.md", "row one\n", glBlobRowOne, false)}
+				s.repoTree = map[string][]map[string]any{"": {
+					glTreeNode("docs", "tree", "040000", "tree-1"),
+					glTreeNode("EVIDENCE.md", "blob", "100644", glBlobRowOne),
+				}}
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return f.ReadFile(glRepo, ReadFileInput{File: "EVIDENCE.md", Ref: "feat/x"})
+			},
+		},
+		{
+			// An executable blob (mode 100755, execute_filemode true) is a plain file: the
+			// neutral type has no separate executable slot.
+			name: "read_file_executable", method: "ReadFile",
+			setup: func(s *glServer) {
+				s.repoFile = map[string]map[string]any{"tools/run.sh": glFile("tools/run.sh", "#!/bin/sh\necho hi\n", glBlobScript, true)}
+				s.repoTree = map[string][]map[string]any{"tools": {glTreeNode("tools/run.sh", "blob", "100755", glBlobScript)}}
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return f.ReadFile(glRepo, ReadFileInput{File: "tools/run.sh", Ref: "feat/x"})
+			},
+		},
+		{
+			// execute_filemode disagrees with the tree mode: the two reads did not see one
+			// entry, so the read is unproven.
+			name: "read_file_exec_mode_mismatch", method: "ReadFile",
+			setup: func(s *glServer) {
+				s.repoFile = map[string]map[string]any{"tools/run.sh": glFile("tools/run.sh", "#!/bin/sh\necho hi\n", glBlobScript, false)}
+				s.repoTree = map[string][]map[string]any{"tools": {glTreeNode("tools/run.sh", "blob", "100755", glBlobScript)}}
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return f.ReadFile(glRepo, ReadFileInput{File: "tools/run.sh", Ref: "feat/x"})
+			},
+		},
+		{
+			// A symbolic link is served as its own blob (the target text), which passes the
+			// blob proof; only the tree mode 120000 tells it apart.
+			name: "read_file_symlink", method: "ReadFile",
+			setup: func(s *glServer) {
+				s.repoFile = map[string]map[string]any{"docs/EVIDENCE.md": glFile("docs/EVIDENCE.md", "../shared/EVIDENCE.md", glBlobLink, false)}
+				s.repoTree = map[string][]map[string]any{"docs": {glTreeNode("docs/EVIDENCE.md", "blob", "120000", glBlobLink)}}
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return f.ReadFile(glRepo, ReadFileInput{File: "docs/EVIDENCE.md", Ref: "feat/x"})
+			},
+		},
+		{
+			// A submodule is served with empty content under its commit id, which the empty
+			// blob does not hash to: unproven, with no tree lookup.
+			name: "read_file_submodule", method: "ReadFile",
+			setup: func(s *glServer) {
+				s.repoFile = map[string]map[string]any{"vendor/lib": glFile("vendor/lib", "", "0123456789abcdef0123456789abcdef01234567", false)}
+				s.repoTree = map[string][]map[string]any{"vendor": {glTreeNode("vendor/lib", "commit", "160000", "0123456789abcdef0123456789abcdef01234567")}}
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return f.ReadFile(glRepo, ReadFileInput{File: "vendor/lib", Ref: "feat/x"})
+			},
+		},
+		{
+			// A blob id the content does not hash to fails the proof: unproven, no tree lookup.
+			name: "read_file_blob_mismatch", method: "ReadFile",
+			setup: func(s *glServer) {
+				s.repoFile = map[string]map[string]any{"EVIDENCE.md": glFile("EVIDENCE.md", "row one\n", glBlobScript, false)}
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return f.ReadFile(glRepo, ReadFileInput{File: "EVIDENCE.md", Ref: "feat/x"})
+			},
+		},
+		{
+			// The tree lookup fails: the read is still served, as unproven.
+			name: "read_file_tree_lookup_fails", method: "ReadFile",
+			setup: func(s *glServer) {
+				s.repoFile = map[string]map[string]any{"EVIDENCE.md": glFile("EVIDENCE.md", "row one\n", glBlobRowOne, false)}
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return f.ReadFile(glRepo, ReadFileInput{File: "EVIDENCE.md", Ref: "feat/x"})
+			},
+		},
+		{
+			// The tree entry names a different blob (the ref moved between reads): unproven.
+			name: "read_file_tree_other_blob", method: "ReadFile",
+			setup: func(s *glServer) {
+				s.repoFile = map[string]map[string]any{"EVIDENCE.md": glFile("EVIDENCE.md", "row one\n", glBlobRowOne, false)}
+				s.repoTree = map[string][]map[string]any{"": {glTreeNode("EVIDENCE.md", "blob", "100644", glBlobScript)}}
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return f.ReadFile(glRepo, ReadFileInput{File: "EVIDENCE.md", Ref: "feat/x"})
+			},
+		},
+		{
+			// The entry sits past the first tree page: the walk follows X-Next-Page.
+			name: "read_file_tree_paged", method: "ReadFile",
+			setup: func(s *glServer) {
+				s.repoFile = map[string]map[string]any{"EVIDENCE.md": glFile("EVIDENCE.md", "row one\n", glBlobRowOne, false)}
+				s.repoTree = map[string][]map[string]any{"": {
+					glTreeNode("AGENTS.md", "blob", "100644", glBlobScript),
+					glTreeNode("EVIDENCE.md", "blob", "100644", glBlobRowOne),
+				}}
+				s.repoTreePerPage = 1
+			},
+			run: func(f *GitLabForge) (any, error) {
+				return f.ReadFile(glRepo, ReadFileInput{File: "EVIDENCE.md", Ref: "feat/x"})
+			},
+		},
+		{
+			// A response that names no blob id does not identify an entry: it stays untyped
+			// (Kind ""), which every caller needing a plain record refuses.
+			name: "read_file_untyped", method: "ReadFile",
+			setup: func(s *glServer) {
+				f := glFile("EVIDENCE.md", "row one\n", "", false)
+				delete(f, "blob_id")
+				s.repoFile = map[string]map[string]any{"EVIDENCE.md": f}
 			},
 			run: func(f *GitLabForge) (any, error) {
 				return f.ReadFile(glRepo, ReadFileInput{File: "EVIDENCE.md", Ref: "feat/x"})
@@ -2653,6 +2872,77 @@ func glCases() []glCase {
 			},
 			run: func(f *GitLabForge) (any, error) { return f.RunStatus(glRepo, RunRef{ID: "9001"}) },
 		},
+		// --- forge-neutral brief 17: RunLog and RetryRun ---
+		{
+			// A MULTI-JOB pipeline: every job's trace is read, one part per job in listing order.
+			// Reading only the first job's trace would pass a single-job fixture and fail this.
+			name: "run_log", method: "RunLog",
+			setup: func(s *glServer) {
+				s.jobs = []map[string]any{
+					{"id": 70, "name": "build", "status": "success"},
+					{"id": 71, "name": "test", "status": "failed"},
+				}
+				s.traces = map[string]string{"70": "compiled\n", "71": "FAIL: TestThing\n"}
+			},
+			run: func(f *GitLabForge) (any, error) { return f.RunLog(glRepo, RunRef{ID: "9001"}) },
+		},
+		{
+			// A pipeline with no jobs has no log: could-not-check, never an empty success.
+			name: "run_log_no_jobs", method: "RunLog",
+			setup: func(s *glServer) { s.jobs = []map[string]any{} },
+			run:   func(f *GitLabForge) (any, error) { return f.RunLog(glRepo, RunRef{ID: "9001"}) },
+		},
+		{
+			name: "run_log_trace_not_found", method: "RunLog",
+			setup: func(s *glServer) {
+				s.jobs = []map[string]any{{"id": 70, "name": "build", "status": "success"}}
+			},
+			run: func(f *GitLabForge) (any, error) { return f.RunLog(glRepo, RunRef{ID: "9001"}) },
+		},
+		{
+			// RetryRun retries ONLY the failed jobs; the passed and manual ones are not touched.
+			name: "retry_run", method: "RetryRun",
+			setup: func(s *glServer) {
+				s.jobs = []map[string]any{
+					{"id": 70, "name": "build", "status": "success"},
+					{"id": 71, "name": "test", "status": "failed"},
+					{"id": 72, "name": "lint", "status": "failed"},
+					{"id": 73, "name": "deploy", "status": "manual"},
+				}
+			},
+			run: func(f *GitLabForge) (any, error) { return nil, f.RetryRun(glRepo, RunRef{ID: "9001"}) },
+		},
+		{
+			// A retry that fails part-way names the job it failed at AND the jobs it had already
+			// retried (live on the forge), and keeps the failure's class; no later job is tried.
+			name: "retry_run_partial", method: "RetryRun",
+			setup: func(s *glServer) {
+				s.jobs = []map[string]any{
+					{"id": 71, "name": "test", "status": "failed"},
+					{"id": 72, "name": "lint", "status": "failed"},
+					{"id": 74, "name": "e2e", "status": "failed"},
+				}
+				s.retryForbid = map[string]bool{"72": true}
+			},
+			run: func(f *GitLabForge) (any, error) { return nil, f.RetryRun(glRepo, RunRef{ID: "9001"}) },
+		},
+		{
+			// No failed job: could-not-check naming it, and NO retry is written.
+			name: "retry_run_no_failed_job", method: "RetryRun",
+			setup: func(s *glServer) {
+				s.jobs = []map[string]any{{"id": 70, "name": "build", "status": "success"}}
+			},
+			run: func(f *GitLabForge) (any, error) { return nil, f.RetryRun(glRepo, RunRef{ID: "9001"}) },
+		},
+		{
+			// The backend layer's own refusal: no minted token, zero requests.
+			name: "retry_run_refuses_unminted_token", method: "RetryRun",
+			setup: func(s *glServer) {},
+			run: func(f *GitLabForge) (any, error) {
+				f.Token = ""
+				return nil, f.RetryRun(glRepo, RunRef{ID: "9001"})
+			},
+		},
 		// --- forge-neutral brief 33: ops 55-58 and the widened fields ---
 		{
 			// Op 55. The issues-only endpoint with state=all and newest-first ordering; GitLab's
@@ -2814,6 +3104,8 @@ func glCases() []glCase {
 	}
 }
 
+// The read_file* cases are the #6163 fail-first cases (GitLab file reads typed by the adapter).
+// regression: #6163
 func TestForgeGitlabGolden(t *testing.T) {
 	for _, tc := range glCases() {
 		tc := tc
@@ -3518,4 +3810,26 @@ func TestAutoLaneSignOffThread_GitLabTypedNotesCapIsCouldNotCheck(t *testing.T) 
 	if err != nil || len(cs) != 3 {
 		t.Fatalf("a 3-page thread read %d notes, err %v — want all 3", len(cs), err)
 	}
+}
+
+// Real git blob ids (git hash-object) of the ReadFile fixtures' contents (#6163).
+const (
+	glBlobRowOne = "04e65df65794ea688c6af5eed3abb4fe7fb72dde" // "row one\n"
+	glBlobScript = "4163036efa65bd4a469e752267498f01ea36a55c" // "#!/bin/sh\necho hi\n"
+	glBlobLink   = "54e64a655ef34865f65a57262c5f20802c8832b8" // "../shared/EVIDENCE.md"
+)
+
+// glFile is a Repository Files API GET payload as GitLab serves it: no type, no mode.
+func glFile(path, content, blobID string, executable bool) map[string]any {
+	return map[string]any{
+		"file_name": path[strings.LastIndex(path, "/")+1:], "file_path": path,
+		"size": len(content), "encoding": "base64", "content": glB64(content),
+		"ref": "feat/x", "blob_id": blobID, "commit_id": "commit-0",
+		"last_commit_id": "commit-1", "execute_filemode": executable,
+	}
+}
+
+// glTreeNode is one Repository Tree API entry.
+func glTreeNode(path, typ, mode, id string) map[string]any {
+	return map[string]any{"id": id, "name": path[strings.LastIndex(path, "/")+1:], "type": typ, "path": path, "mode": mode}
 }

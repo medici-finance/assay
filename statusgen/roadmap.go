@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -595,6 +596,21 @@ func htmlEscape(s string) string {
 	return s
 }
 
+// roadmapSegment formats one filename for a quoted href. PathEscape leaves
+// ampersands for HTML to encode and colons that could change a relative URL
+// into a scheme when the filename is the first segment.
+func roadmapSegment(name string) string {
+	return htmlEscape(strings.ReplaceAll(url.PathEscape(name), ":", "%3A"))
+}
+
+// Cadence decks live one directory deeper than docs/reports/roadmap.
+func roadmapStreamsRoot() string {
+	if activeCadence != nil {
+		return "../../../streams/"
+	}
+	return "../../streams/"
+}
+
 // roadmapTitle is the heading stamped into the rendered roadmap's <title> and
 // <h1>. The owning org/deck label is derived from configured roster state (the
 // HomeRepo owner) rather than a compiled-in company name; unset degrades to a
@@ -608,7 +624,19 @@ func roadmapTitle() string {
 	return base
 }
 
-func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []roadmapException, goals []goalMix, inverted bool, invertMsg string, nu NextUp, ladder LadderReport, findings []Finding, sha string, now time.Time) string {
+// Brief filenames can include a title slug. Index just the streams selected
+// for Next-up so the renderer never needs to read directories.
+func roadmapBriefFiles(picks []Pick) map[string]map[string]string {
+	files := make(map[string]map[string]string)
+	for _, p := range picks {
+		if _, ok := files[p.Stream.Name]; !ok {
+			files[p.Stream.Name] = briefFileByNum(p.Stream.Dir)
+		}
+	}
+	return files
+}
+
+func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []roadmapException, goals []goalMix, inverted bool, invertMsg string, nu NextUp, ladder LadderReport, briefFiles map[string]map[string]string, sha string, now time.Time) string {
 	var b strings.Builder
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
 	title := roadmapTitle()
@@ -625,13 +653,13 @@ func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []road
 	// threads its bg/surface/accent into the three palette variables the deck's
 	// grounds and primary accent draw from; neutralBrand() reproduces these exact
 	// defaults, so an absent or empty brand config renders byte-identically.
-	pbg, psurface, paccent := "#1a1a2e", "#16213e", "#3366FF"
+	palette := neutralBrand()
 	if activeCadence != nil {
-		pbg, psurface, paccent = activeCadence.Brand.Bg, activeCadence.Brand.Surface, activeCadence.Brand.Accent
+		palette = normalizeBrand(activeCadence.Brand)
 	}
 	w("<style>")
 	w("  :root {")
-	w("    --bg: %s; --surface: %s; --blue: %s; --green: #00CC66;", pbg, psurface, paccent)
+	w("    --bg: %s; --surface: %s; --blue: %s; --green: #00CC66;", palette.Bg, palette.Surface, palette.Accent)
 	w("    --amber: #F59E0B; --red: #EF4444; --text: #E2E8F0; --text2: #94A3B8;")
 	w("    --border: #1E293B;")
 	w("  }")
@@ -708,7 +736,7 @@ func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []road
 	if len(shortSHA) > 7 {
 		shortSHA = shortSHA[:7]
 	}
-	w("<div class=\"subtitle\">Generated %s UTC · commit <code>%s</code></div>", now.Format("2006-01-02 15:04"), shortSHA)
+	w("<div class=\"subtitle\">Generated %s UTC · commit <code>%s</code></div>", now.Format("2006-01-02 15:04"), htmlEscape(shortSHA))
 	// Cadence overlay (statusgen/13): brand wordmark + the closed reporting
 	// window this deck is scoped to. Absent when rendering the point-in-time deck.
 	if activeCadence != nil {
@@ -767,7 +795,7 @@ func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []road
 	w("<div class=\"goal-mix\">")
 	for _, g := range goals {
 		w("<div class=\"goal-card\">")
-		w("<div class=\"label\">%s</div>", g.Label)
+		w("<div class=\"label\">%s</div>", htmlEscape(g.Label))
 		w("<div class=\"counts\">%d<span> WIP</span> &middot; %d<span> Next-up</span> &middot; %d<span> merged 24h</span></div>", g.Active, g.NextUp, g.Merged24h)
 		w("</div>")
 	}
@@ -821,16 +849,19 @@ func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []road
 	} else {
 		w("<div class=\"nextup-rows\">")
 		for _, p := range nu.Picks {
-			briefPath := fmt.Sprintf("docs/streams/%s/brief-%s", p.Stream.Name, p.Brief.Num)
+			filename := briefFiles[p.Stream.Name][p.Brief.Num]
+			if filename == "" {
+				filename = "brief-" + p.Brief.Num + ".md"
+			}
+			briefPath := roadmapStreamsRoot() + roadmapSegment(p.Stream.Name) + "/" + roadmapSegment(filename)
 			// Score is decomposed when a drive steer is present — `base + term
 			// (drive:slug)` — never a bare steered number, matching the STATUS board.
 			scoreCell := fmt.Sprintf("score %d", p.Score)
 			if p.DriveTerm > 0 {
 				scoreCell = fmt.Sprintf("score %d + %d (drive:%s)", p.Score, p.DriveTerm, p.DriveSlug)
 			}
-			// Check if the brief file exists; link to the file if so.
 			w("<div class=\"item\"><strong>%s</strong> &mdash; <a href=\"%s\">%s</a> (wave %d, %s)</div>",
-				p.Stream.Name, briefPath+".md", htmlEscape(p.Brief.Title), p.Brief.Wave, scoreCell)
+				htmlEscape(p.Stream.Name), briefPath, htmlEscape(p.Brief.Title), p.Brief.Wave, htmlEscape(scoreCell))
 		}
 		w("</div>")
 	}
@@ -844,7 +875,7 @@ func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []road
 	} else {
 		w("<div class=\"exceptions-strip\">")
 		for _, e := range exceptions {
-			w("<div class=\"exc %s\">%s: %s</div>", e.Color, htmlEscape(e.Stream), htmlEscape(e.Text))
+			w("<div class=\"exc %s\">%s: %s</div>", htmlEscape(e.Color), htmlEscape(e.Stream), htmlEscape(e.Text))
 		}
 		w("</div>")
 	}
@@ -898,7 +929,6 @@ func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []road
 	w("<tbody>")
 	for _, row := range rows {
 		s := row.Stream
-		streamURL := fmt.Sprintf("docs/streams/%s/README.md", s.Name)
 		// Health pill.
 		healthLabel := row.HealthReason
 		if row.HealthColor == "green" {
@@ -941,10 +971,9 @@ func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []road
 		// The stream name links to its per-stream deck page (mm/24), a sibling
 		// HTML file in this same directory; the page header links on to the
 		// README. The stream-page class is the row<->page link marker.
-		_ = streamURL
-		w("<td><a class=\"stream-page\" href=\"%s\">%s</a></td>", htmlEscape(streamPageFilename(s.Name)), s.Name)
-		w("<td><span class=\"serves-tag\" style=\"background:%s20;color:%s;border:1px solid %s40\">%s</span></td>", servesColor(serves), servesColor(serves), servesColor(serves), servesDisplay)
-		w("<td><div class=\"health-pill\"><span class=\"health-dot %s\"></span><span class=\"health-reason\">%s</span></div></td>", row.HealthColor, htmlEscape(healthLabel))
+		w("<td><a class=\"stream-page\" href=\"%s\">%s</a></td>", roadmapSegment(streamPageFilename(s.Name)), htmlEscape(s.Name))
+		w("<td><span class=\"serves-tag\" style=\"background:%s20;color:%s;border:1px solid %s40\">%s</span></td>", servesColor(serves), servesColor(serves), servesColor(serves), htmlEscape(servesDisplay))
+		w("<td><div class=\"health-pill\"><span class=\"health-dot %s\"></span><span class=\"health-reason\">%s</span></div></td>", htmlEscape(row.HealthColor), htmlEscape(healthLabel))
 		w("<td><div class=\"mini-bar\">")
 		for _, mp := range mbParts {
 			w("<div class=\"mini-seg %s\" style=\"flex:%d;\"></div>", mp.stage, mp.count)
@@ -953,7 +982,7 @@ func renderRoadmap(streams []*Stream, rows []roadmapStreamRow, exceptions []road
 		w("<td>%s</td>", deltaHTML)
 		w("<td>%s</td>", waveCell)
 		if row.BlockerFindingLink != "" {
-			w("<td style=\"font-size:12px;\"><a href=\"../../streams/findings/%s\">%s</a></td>", htmlEscape(row.BlockerFindingLink), htmlEscape(row.TopBlocker))
+			w("<td style=\"font-size:12px;\"><a href=\"%sfindings/%s\">%s</a></td>", roadmapStreamsRoot(), roadmapSegment(row.BlockerFindingLink), htmlEscape(row.TopBlocker))
 		} else {
 			w("<td style=\"font-size:12px;\">%s</td>", htmlEscape(row.TopBlocker))
 		}
@@ -1115,6 +1144,7 @@ func runRoadmap(root, cadence string) int {
 	// back as "merged in a sibling" as dispatchable. Notices are discarded — the
 	// deck renders its own health/blocker prose, never board NOTICE text.
 	_, _ = runSiblingMergeIfOptedIn(streams, root) // opt-in only: --sibling-merge or ASSAY_SIBLING_MERGE=1
+	holdPhantomRowsFromGit(streams, root)          // strong board-honesty findings (boardhonesty.go)
 
 	// Compute Next-up (reuse nextUp from nextup.go without claim filtering).
 	// The zero ClaimView says so honestly, which also means a stream that
@@ -1142,7 +1172,7 @@ func runRoadmap(root, cadence string) int {
 	// Render.
 	sha := gitCurrentSHA(root)
 	headerNow := nowFunc().UTC()
-	html := renderRoadmap(streams, rows, exceptions, goals, inverted, invertMsg, nu, ladder, findings, sha, headerNow)
+	html := renderRoadmap(streams, rows, exceptions, goals, inverted, invertMsg, nu, ladder, roadmapBriefFiles(nu.Picks), sha, headerNow)
 
 	// Write output. Cadence runs write their own docs/reports/<cadence>/<window>/
 	// tree; the point-in-time deck keeps docs/reports/roadmap/.

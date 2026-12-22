@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
 )
 
 // checkInsideWorkTree reports whether dir is inside a non-bare git working tree,
@@ -156,7 +156,8 @@ var getwd = os.Getwd
 // role's App installation token for the effective origin slug. Production binds it to
 // deskkit.GitHubRoleTokenForDestinations (per-OWNER installation tokens, read from the 0600 file
 // the role already owns): the credential helper (credentialSupply) answers the GitHub App-token
-// username, so this transport speaks only GitHub, and the resolver REFUSES — before any token is
+// username, so this transport speaks only GitHub (a GitLab-served `fetch --as` never reaches it:
+// it takes checkoutGitRead below, #5028), and the resolver REFUSES — before any token is
 // minted or read — a repo whose roster entry names another forge, rather than minting a GitHub App
 // token and offering it to that forge's host (#1573).
 //
@@ -176,6 +177,37 @@ var getwd = os.Getwd
 // it was read from, and an error — and the token value is never placed in that error, exactly
 // as the real resolver guarantees.
 var roleTokenForRepo = deskkit.GitHubRoleTokenForDestinations
+
+// checkoutGitRead is the seam for `fetch --as` on a GitLab-served repo (#5028). Production binds
+// it to deskkit.CheckoutGitRead: the session-role check, the forge agreement check, the GitLab
+// instance host/port binding, and the credential itself through deskkit.ResolveRoleCredential —
+// the role's provisioned gitlab-<role>.token, never minted, never a GitHub App token.
+var checkoutGitRead = deskkit.CheckoutGitRead
+
+// servedByGitLab reports whether the forge map resolves repo to GitLab: ASSAY_REPO_FORGES first,
+// then the origin host through the unambiguous well-known table (deskkit.ForgeKindForRepoRemote).
+// Only a positive GitLab answer takes fetch's GitLab arm. GitHub, and a forge nothing resolves,
+// keep the GitHub arm, whose host binding still refuses any origin not on github.com — so a forge
+// nobody recognises is refused (exit 5) exactly as before.
+func servedByGitLab(repo, originURL string) bool {
+	owner, name, _ := strings.Cut(repo, "/")
+	res, err := deskkit.ForgeKindForRepoRemote(deskkit.ForgeRepo{Owner: owner, Name: name}, originURL)
+	return err == nil && res.Kind == deskkit.ForgeGitLab
+}
+
+// prRefspec builds the --pr refspec and its audit detail for the forge the origin resolves to
+// (#5448). GitHub serves a pull request's head at refs/pull/<N>/head; GitLab serves a merge
+// request's head at refs/merge-requests/<iid>/head. Either way the local destination is
+// refs/heads/pr<N>. gitlab is servedByGitLab's answer, the same one the --as arm uses, so a
+// fetch never asks one forge for the other's ref. prNum has already matched prNumRe.
+func prRefspec(prNum string, gitlab bool) (refspec, detail string) {
+	if gitlab {
+		return "refs/merge-requests/" + prNum + "/head:refs/heads/pr" + prNum,
+			"fetched merge-requests/" + prNum + "/head -> pr" + prNum
+	}
+	return "refs/pull/" + prNum + "/head:refs/heads/pr" + prNum,
+		"fetched pull/" + prNum + "/head -> pr" + prNum
+}
 
 // transportDestinations returns every URL `git fetch origin` (push=false) or `git push origin`
 // (push=true) uses for origin, AS GIT ITSELF RESOLVES THEM: `git remote get-url [--push] --all
@@ -222,13 +254,13 @@ func gateDestinations(repo string, dests []string, push bool) error {
 		got, err := parseRepo(d)
 		if err != nil {
 			return deskkit.Refused(fmt.Sprintf("refused: cannot parse %s destination %d of %d (%s): %s",
-				kind, i+1, len(dests), redactURL(d), err.Error()))
+				kind, i+1, len(dests), deskkit.RedactRemoteUserinfo(d), err.Error()))
 		}
 		if got != repo {
 			return deskkit.Refused(fmt.Sprintf(
 				"refused: %s destination %d of %d (%s) is %s, not the origin repo %s — no credential is "+
 					"offered to a destination the origin gate did not decide on",
-				kind, i+1, len(dests), redactURL(d), got, repo))
+				kind, i+1, len(dests), deskkit.RedactRemoteUserinfo(d), got, repo))
 		}
 	}
 	return nil
@@ -294,14 +326,21 @@ type auditCtx struct {
 }
 
 func (a *auditCtx) log(result, detail string) {
-	_ = deskkit.Log(deskkit.Entry{
+	e := deskkit.Entry{
 		Tool:       "deskgit",
 		Verb:       a.verb,
 		Result:     result,
 		Detail:     detail,
 		Repo:       a.repo,
 		ArgsDigest: deskkit.ArgsDigest(os.Args[1:]),
-	})
+	}
+	// Only `push` is an outward mutating act; a successful push renews a fresh HEARTBEAT
+	// lease (#6510). fetch and heads are reads and never renew.
+	if a.verb == "push" {
+		_ = deskkit.LogOutwardAct(e)
+		return
+	}
+	_ = deskkit.Log(e)
 }
 
 func (a *auditCtx) finalize(err error) {
@@ -336,7 +375,8 @@ func (a *auditCtx) finalize(err error) {
 // caller flag and no arbitrary refspec can reach the transport:
 //
 //	(bare)        [--prune]  +refs/heads/*:refs/remotes/origin/*
-//	--pr <N>      refs/pull/<N>/head:refs/heads/pr<N>      (N digits-only)
+//	--pr <N>      refs/pull/<N>/head:refs/heads/pr<N>      (N digits-only; GitHub)
+//	              refs/merge-requests/<N>/head:refs/heads/pr<N>  (GitLab; see prRefspec)
 //	--branch <B>  refs/heads/<B>:refs/heads/<B>           (B ref-ish; not main/master in ANY case)
 //
 // BOTH ref-writing modes additionally refuse a destination that differs only by CASE from
@@ -399,8 +439,8 @@ func cmdFetch(args []string) (err error) {
 		if !prNumRe.MatchString(*prNum) {
 			return deskkit.Refused("refused: --pr must be digits only, got " + *prNum)
 		}
-		refSpecs = []string{"refs/pull/" + *prNum + "/head:refs/heads/pr" + *prNum}
-		detail = "fetched pull/" + *prNum + "/head -> pr" + *prNum
+		// The source ref depends on the forge, resolved from the gated origin below, where
+		// prRefspec builds it.
 	}
 	if *branch != "" {
 		modes++
@@ -477,7 +517,7 @@ func cmdFetch(args []string) (err error) {
 		// the same audit bucket as network faults is the very confusion transportexec.go
 		// argues against for the named guard (correctness review).
 		return deskkit.Refused("refused: cannot parse origin repo from " +
-			redactURL(originURL) + ": " + rerr.Error())
+			deskkit.RedactRemoteUserinfo(originURL) + ": " + rerr.Error())
 	}
 	ac.repo = repo
 	if !deskkit.IsAllowedRepo(repo) {
@@ -510,8 +550,33 @@ func cmdFetch(args []string) (err error) {
 	// Go value. The token is never written to a file, an environment variable, a URL, an
 	// argv or the audit line. fetch is not an outward WRITE (it takes no rate limit), so --as
 	// only adds the credential.
+	//
+	// The forge is resolved ONCE, here, from the origin the gate decided on, and that one answer
+	// picks both the --pr source ref and the --as credential arm (#5448).
+	gitlab := servedByGitLab(repo, originURL)
+	if *prNum != "" {
+		spec, d := prRefspec(*prNum, gitlab)
+		refSpecs = []string{spec}
+		detail = d
+	}
 	var auth transport.AuthMethod
-	if *asRole != "" {
+	if *asRole != "" && gitlab {
+		// GitLab arm (#5028): the forge map says GitLab, so the credential is the role's
+		// provisioned GitLab custody token, read through deskkit.ResolveRoleCredential by
+		// CheckoutGitRead. That binding also refuses, before any token is read, an origin that is
+		// not plain https on the configured GitLab instance's host and port (GITLAB_API_BASE),
+		// and could-not-checks an unconfigured instance rather than defaulting to gitlab.com. It
+		// pairs the token with GitLab's git username ("oauth2"). The URL it bound is the same
+		// remote.origin.url the gate above decided on; a disagreement is refused, never fetched.
+		endpoint, gerr := checkoutGitRead(dir, repo, *asRole)
+		if gerr != nil {
+			return gerr
+		}
+		if endpoint.URL != originURL {
+			return deskkit.Refused("refused: the GitLab credential was bound to a different origin URL than the one the repo gate decided on")
+		}
+		auth = endpoint.Auth
+	} else if *asRole != "" {
 		token, _, terr := roleTokenForRepo(*asRole, repo, []string{originURL})
 		if terr != nil {
 			return terr // Unverifiable (exit 6), naming the path searched, never the token
@@ -539,7 +604,7 @@ func cmdFetch(args []string) (err error) {
 	// args, which are the same in all three). While residual 2 is open this is the one
 	// compensating control available: it does not gate anything, but it makes the smuggle
 	// DETECTABLE after the fact instead of invisible.
-	ac.detail = detail + " [origin " + redactURL(originURL) + "]"
+	ac.detail = detail + " [origin " + deskkit.RedactRemoteUserinfo(originURL) + "]"
 	return nil
 }
 
@@ -548,7 +613,7 @@ func cmdFetch(args []string) (err error) {
 // reaches git — exactly as cmdFetch's does. The argv is, invariantly:
 //
 //	git -c credential.helper= -c credential.https://github.com.helper=!'<ephemeral helper>' \
-//	    push --receive-pack=git-receive-pack --no-recurse-submodules origin \
+//	    push --porcelain --receive-pack=git-receive-pack --no-recurse-submodules origin \
 //	    refs/heads/<B>:refs/heads/<B>
 //
 // where <B> is the current branch (`symbolic-ref --short HEAD`), validated by the same rule
@@ -562,7 +627,9 @@ func cmdFetch(args []string) (err error) {
 // `--no-recurse-submodules` pins submodule recursion off:
 // push.recurseSubmodules / submodule.recurse in any config scope would otherwise push each
 // submodule to that submodule's OWN remote — a host no origin destination gate has seen
-// (sec-1587-S1, round 3).
+// (sec-1587-S1, round 3). `--porcelain` makes git report each ref's outcome on stdout, so a
+// push that moved no ref ("=", up to date) is recorded as a noop and renews no HEARTBEAT
+// lease (#6510); it changes no transport behaviour.
 //
 // Unlike fetch, push is an OUTWARD WRITE: it takes the outward-write budget
 // (deskkit.AllowWrite) and its audit line records role/repo/branch — never the token. The
@@ -640,7 +707,7 @@ func cmdPush(args []string) (err error) {
 	repo, rerr := parseRepo(originURL)
 	if rerr != nil {
 		return deskkit.Refused("refused: cannot parse origin repo from " +
-			redactURL(originURL) + ": " + rerr.Error())
+			deskkit.RedactRemoteUserinfo(originURL) + ": " + rerr.Error())
 	}
 	ac.repo = repo
 	if !deskkit.IsAllowedRepo(repo) {
@@ -676,20 +743,44 @@ func cmdPush(args []string) (err error) {
 	defer cleanup()
 
 	pushArgs := append(append([]string{}, argvPrefix...),
-		"push", "--receive-pack=git-receive-pack", "--no-recurse-submodules", "origin",
+		"push", "--porcelain", "--receive-pack=git-receive-pack", "--no-recurse-submodules", "origin",
 		"refs/heads/"+branch+":refs/heads/"+branch)
 	out, perr := runGitWithEnv(dir, env, pushArgs...)
 	if perr != nil {
 		return deskkit.Unverifiable("git push failed", perr)
 	}
 	// Audit records role/repo/branch and the effective origin URL — never the token or its
-	// path's contents. redactURL strips any userinfo from the echoed URL.
+	// path's contents. deskkit.RedactRemoteUserinfo masks any userinfo in the echoed URL.
 	ac.detail = "pushed " + branch + " -> origin/" + branch + " as " + *asRole +
-		" [origin " + redactURL(originURL) + "]"
+		" [origin " + deskkit.RedactRemoteUserinfo(originURL) + "]"
+	if !pushMovedRef(out) {
+		// git exits 0 on "Everything up-to-date": nothing changed on the forge, so the row is
+		// a noop, never progress that renews the HEARTBEAT lease (#6510).
+		ac.successResult = deskkit.ResultNoop
+		ac.detail = "up to date: " + branch + " already at origin/" + branch + " as " + *asRole +
+			" [origin " + deskkit.RedactRemoteUserinfo(originURL) + "]"
+	}
 	if out != "" {
 		fmt.Fprintln(os.Stderr, out)
 	}
 	return nil
+}
+
+// pushMovedRef reports whether `git push --porcelain` output names at least one ref the
+// remote updated: a fast-forward (" "), forced ("+"), new ("*") or deleted ("-") status
+// line. An up-to-date ("=") line, a rejected ("!") one, or output with no status line at
+// all is not a confirmed move, so it fails toward noop and never renews the lease.
+func pushMovedRef(out string) bool {
+	for _, line := range strings.Split(out, "\n") {
+		if len(line) < 2 || line[1] != '\t' {
+			continue
+		}
+		switch line[0] {
+		case ' ', '+', '*', '-':
+			return true
+		}
+	}
+	return false
 }
 
 // bestEffortOriginRepo resolves the effective origin slug for AUDIT LABELLING ONLY
@@ -707,35 +798,6 @@ func bestEffortOriginRepo(dir string) string {
 		return ""
 	}
 	return repo
-}
-
-// redactURL strips any userinfo from a remote URL before it reaches an audit line or a
-// refusal message. An https remote can legitimately carry `user:token@`, and the audit
-// ledger is a durable artifact — recording the effective URL (security review) must not
-// turn the audit ledger into a credential store. Only the userinfo is removed; host and path, the parts
-// that make the line useful for detecting a smuggled destination, are preserved verbatim.
-//
-// Deliberately string-level and total: it must never fail or panic on the hostile URLs it
-// exists to log, so it does not go through net/url (which rejects many shapes git accepts).
-func redactURL(raw string) string {
-	u := strings.TrimSpace(raw)
-	if i := strings.Index(u, "://"); i >= 0 {
-		scheme, rest := u[:i+3], u[i+3:]
-		if at := strings.LastIndexByte(rest[:authorityEnd(rest)], '@'); at >= 0 {
-			return scheme + "<redacted>@" + rest[at+1:]
-		}
-		return u
-	}
-	// scp-like [user@]host:path — a user component here is a username, not a secret, but
-	// redact it for consistency so no shape leaks a token through a different branch.
-	if colon := strings.IndexByte(u, ':'); colon >= 0 {
-		if slash := strings.IndexByte(u, '/'); slash < 0 || colon < slash {
-			if at := strings.LastIndexByte(u[:colon], '@'); at >= 0 {
-				return "<redacted>@" + u[at+1:]
-			}
-		}
-	}
-	return u
 }
 
 // remoteHelperRe matches a git remote-helper transport form `<helper>::<address>`
@@ -781,7 +843,7 @@ var schemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 func parseRepo(raw string) (string, error) {
 	u := strings.TrimSpace(raw)
 	if remoteHelperRe.MatchString(u) {
-		return "", fmt.Errorf("remote-helper transport form is not allowed: %q", raw)
+		return "", fmt.Errorf("remote-helper transport form is not allowed: %q", deskkit.RedactRemoteUserinfo(raw))
 	}
 	// The path AS GIVEN, before `.git` stripping. A bare local remote's identity is its real
 	// filesystem location (matched below), and a bare repo legitimately lives at `<dir>.git`
@@ -811,7 +873,7 @@ func parseRepo(raw string) (string, error) {
 				}
 			}
 			return "", fmt.Errorf("file:// path %q is not a configured desk root "+
-				"(set DESK_ROOTS to your trusted local checkouts)", raw)
+				"(set DESK_ROOTS to your trusted local checkouts)", deskkit.RedactRemoteUserinfo(raw))
 		}
 		rest := u[loc[1]:]
 		// The authority ends at the first '/', '?' or '#', so userinfo can only occur
@@ -832,7 +894,7 @@ func parseRepo(raw string) (string, error) {
 		// was reported as the path and the gate passed it. authorityEnd already knew where
 		// the authority stopped; path extraction now agrees with it (security review).
 		if ae >= len(rest) || rest[ae] != '/' {
-			return "", fmt.Errorf("no path in url %q", raw)
+			return "", fmt.Errorf("no path in url %q", deskkit.RedactRemoteUserinfo(raw))
 		}
 		path := rest[ae+1:]
 		if j := strings.IndexAny(path, "?#"); j >= 0 {
@@ -864,7 +926,7 @@ func parseRepo(raw string) (string, error) {
 		return repo, nil
 	}
 	return "", fmt.Errorf("bare local path %q is not a configured desk root "+
-		"(set DESK_ROOTS to your trusted local checkouts)", raw)
+		"(set DESK_ROOTS to your trusted local checkouts)", deskkit.RedactRemoteUserinfo(raw))
 }
 
 // fileURLPath extracts the filesystem path from a file:// URL, discarding an empty or
@@ -1015,7 +1077,7 @@ func exactRepoPath(p string) (string, error) {
 	p = strings.Trim(p, "/")
 	parts := strings.Split(p, "/")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", fmt.Errorf("expected exactly owner/repo, got %q", p)
+		return "", fmt.Errorf("expected exactly owner/repo, got %q", deskkit.RedactRemoteUserinfo(p))
 	}
 	return parts[0] + "/" + parts[1], nil
 }

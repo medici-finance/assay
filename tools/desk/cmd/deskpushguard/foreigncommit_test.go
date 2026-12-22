@@ -893,6 +893,28 @@ func TestCheckForeignCommits_OwnAlreadyPublishedCommitsNotFlagged(t *testing.T) 
 	}
 }
 
+// regression: #8784
+func TestCheckForeignCommits_BranchEndingInHEAD(t *testing.T) {
+	for _, sibling := range []string{"topic-HEAD", "topic/HEAD"} {
+		t.Run(sibling, func(t *testing.T) {
+			dir, own, tip := newExistingPRBranchFixture(t)
+			// Only the parent is shared with the sibling. The symbolic alias
+			// points at our own tip and must never count as another branch.
+			parent := runGitT(t, dir, "rev-parse", tip+"^")
+			runGitT(t, dir, "update-ref", "refs/remotes/origin/"+sibling, parent)
+			runGitT(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+own)
+
+			got, err := checkForeignCommits(dir, "origin", own, tip)
+			if err != nil || len(got.indeterminate) != 0 {
+				t.Fatalf("check failed: %v, indeterminate: %v", err, got.indeterminate)
+			}
+			if len(got.foreign) != 1 || got.foreign[0].sha != parent || got.foreign[0].sourceBranch != "origin/"+sibling {
+				t.Fatalf("want only %s from origin/%s, got %+v", parent, sibling, got.foreign)
+			}
+		})
+	}
+}
+
 // TestRun_DetachedHeadPushToExistingPRBranchAllowed is the core self-exclusion case at the process
 // boundary: a detached-HEAD update push (`HEAD:refs/heads/<branch>`) of a branch's OWN
 // already-published commits must be ALLOWED. Before the fix, parseRef derived ownBranch="HEAD",

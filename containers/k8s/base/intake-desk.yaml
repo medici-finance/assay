@@ -35,6 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: intake-desk
+          # Recorded by its release build: ../release-images.json (check.sh binds it).
           image: ghcr.io/medici-finance/assay/intake-desk:v1.0.52@sha256:16b5e263591ae279c273128a9c423dea7ed3572b0f501eea9ce80395ee3962fa
           imagePullPolicy: IfNotPresent
           stdin: true
@@ -45,6 +46,9 @@ spec:
               value: intake-desk
             - name: ASSAY_APP_PEM_FILE
               value: /run/secrets/assay/app.pem
+            # CVE-2026-98432 stopgap: no MPTCP listeners; patched node kernels are the fix.
+            - name: GODEBUG
+              value: multipathtcp=0
           envFrom:
             - secretRef:
                 name: intake-desk-model

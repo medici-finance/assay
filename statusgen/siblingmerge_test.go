@@ -1044,7 +1044,7 @@ func TestRoadmapNextUpHonorsSiblingMergeHold(t *testing.T) {
 	}
 	t.Cleanup(func() { autonomyMergedAuthors, autonomyGates = oa, og })
 
-	const pick = `href="docs/streams/example-stream/brief-02.md"`
+	const pick = `href="../../streams/example-stream/brief-02-x.md"`
 	deck := func(t *testing.T, optIn bool) string {
 		t.Helper()
 		root := siblingBriefTree(t, "deliverable_repo: ex\n")
@@ -1091,5 +1091,22 @@ func TestSiblingMergeOffNoticeCountsUnresolvedRows(t *testing.T) {
 	stderr := captureStderr(t, func() { _ = run(root, "lint", nil, nil, "") })
 	if !strings.Contains(stderr, "— 1 todo/in-progress row(s) name a sibling repo") {
 		t.Errorf("the not-checked line must count the unresolvable-alias row; stderr:\n%s", stderr)
+	}
+}
+
+// regression: F-resolving-trailer
+// TestSiblingIssueResolvingForm — key k2 matches deskpr's resolving `Fixes: #N` trailer
+// (a closing keyword with a colon), not only `Issue: #N` and the colon-less `Fixes #N`.
+func TestSiblingIssueResolvingForm(t *testing.T) {
+	p := siblingIssuePattern(12)
+	for _, body := range []string{"Issue: #12", "Fixes #12", "Fixes: #12", "Closes:#12", "resolves: #12"} {
+		if !p.MatchString("x\n\n" + body + "\n") {
+			t.Errorf("%q does not match issue 12", body)
+		}
+	}
+	for _, body := range []string{"Fixes: #123", "Fixes: #1", "Mentions #12"} {
+		if p.MatchString(body) {
+			t.Errorf("%q matched issue 12", body)
+		}
 	}
 }

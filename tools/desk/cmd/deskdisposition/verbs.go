@@ -17,20 +17,6 @@ const toolName = "deskdisposition"
 // nowFunc is the clock seam; tests pin it so the recorded date is deterministic.
 var nowFunc = time.Now
 
-// prView is the shape of `gh pr view --json labels,comments`.
-type prView struct {
-	Labels   []struct{ Name string } `json:"labels"`
-	Comments []struct{ Body string } `json:"comments"`
-}
-
-func labelNames(ls []struct{ Name string }) []string {
-	out := make([]string, 0, len(ls))
-	for _, l := range ls {
-		out = append(out, l.Name)
-	}
-	return out
-}
-
 // requireRepo enforces the allowed-repo set. This tool introduces NO repo list of its
 // own: the roster is the single declared source, and an unconfigured roster refuses.
 func requireRepo(repo string) error {
@@ -84,14 +70,18 @@ func cmdSet(args []string, out io.Writer) error {
 	// Read the current state first. Idempotency is anchored on the REMOTE, not on the
 	// local audit log: this verb is meant to be re-run by every pass over the same PR,
 	// and a fresh session with an empty audit log must still no-op.
-	cur, readErr := viewPR(*repo, *pr)
+	existing, readErr := readDispositionViaForge(*repo, *pr, true)
+	if deskkit.IsRefused(readErr) {
+		return readErr
+	}
 	if readErr != nil {
 		return deskkit.Unverifiable(
 			fmt.Sprintf("could-not-check: cannot read %s#%d before writing — refusing to write a "+
 				"record whose current state is unknown", *repo, *pr), readErr)
 	}
-	existing := deskkit.ReadDisposition(labelNames(cur.Labels), commentBodies(cur), nil)
-	if existing.State == deskkit.DispositionCheckedFailed &&
+	// Only a matching label and marker form a complete record. A bare
+	// NEEDS-REBASE label also has empty evidence and needs repair.
+	if existing.State == deskkit.DispositionCheckedFailed && existing.Reason == "" &&
 		existing.Record.Verdict == rec.Verdict &&
 		existing.Record.Evidence == rec.Evidence {
 		fmt.Fprintf(out, "noop: %s#%d already carries %s (%s)\n", *repo, *pr, rec.Verdict, rec.Evidence)
@@ -141,6 +131,7 @@ func cmdSet(args []string, out io.Writer) error {
 
 	auditLine(*repo, *pr, "set", deskkit.ResultOK, string(rec.Verdict))
 	fmt.Fprintf(out, "recorded: %s on %s#%d (evidence %s)\n", rec.Verdict, *repo, *pr, rec.Evidence)
+	_, _ = fmt.Fprintln(out, "Only visible markers from roster-pinned accounts count. A marker from an unlisted writer is ignored on the next pass.")
 	fmt.Fprintf(out, "queued for deskclose — this tool does not close PRs\n")
 	return nil
 }
@@ -164,27 +155,32 @@ func ensureLabel(repo string, v deskkit.DispositionVerdict) error {
 
 // ---------------------------------------------------------------- read
 
-// readDispositionViaForge is the data source `read` acts on: the session-role App token,
-// via the resolved deskkit.Forge (GetIssue for labels, ListComments for the marker
-// comment), never `gh`. See forge.go's doc comment for why — `read` is the one verb this
-// tool serves to ANOTHER TOOL'S child process (deskclose superseded's confirm path), and
-// that child does not carry a usable ambient `gh` identity (#984).
-func readDispositionViaForge(repo string, pr int) (deskkit.DispositionRead, error) {
-	fg, fr, ferr := forgeForFn(repo)
+// readDispositionViaForge reads the complete PR thread for both read and set.
+// Filter before parsing so the last visible, roster-authored marker wins.
+// The typed thread supplies account IDs, so a missing ID cannot use login-only trust.
+func readDispositionViaForge(repo string, pr int, forSet bool) (deskkit.DispositionRead, error) {
+	fg, resolution, ferr := forgeForFn(repo)
+	if ferr == nil && forSet && resolution.Kind != deskkit.ForgeGitHub {
+		ferr = deskkit.Refused("set: the gh writer requires a GitHub change")
+	}
+	fr := resolution.Repo
 	if ferr != nil {
 		return deskkit.ReadDisposition(nil, nil, ferr), ferr
 	}
-	iss, err := fg.GetIssue(fr, pr)
+	// The disposition record lives on a PR, so the label read names that kind (#6264).
+	iss, err := fg.GetIssueTyped(fr, pr, deskkit.TargetChange)
 	if err != nil {
 		return deskkit.ReadDisposition(nil, nil, err), err
 	}
-	comments, err := fg.ListComments(fr, pr)
+	comments, err := fg.ListCommentsTyped(fr, pr, deskkit.TargetChange)
 	if err != nil {
 		return deskkit.ReadDisposition(nil, nil, err), err
 	}
 	bodies := make([]string, 0, len(comments))
 	for _, c := range comments {
-		bodies = append(bodies, c.Body)
+		if !c.Minimized && c.Author.ID > 0 && deskkit.TrustedAuthorID(c.Author.Login, c.Author.ID) {
+			bodies = append(bodies, c.Body)
+		}
 	}
 	return deskkit.ReadDisposition(iss.Labels, bodies, nil), nil
 }
@@ -205,7 +201,7 @@ func cmdRead(args []string, out io.Writer) error {
 		return deskkit.Refused("read: --pr <N> is required")
 	}
 
-	r, readErr := readDispositionViaForge(*repo, *pr)
+	r, readErr := readDispositionViaForge(*repo, *pr, false)
 
 	if *asJSON {
 		enc := json.NewEncoder(out)
@@ -250,11 +246,11 @@ func cmdRead(args []string, out io.Writer) error {
 // made: a read under the session's OWN minted token, so no token-custody question is moved
 // (`set`'s writes still shell to `gh` under the ambient identity, unchanged).
 func sweepOpenChanges(repo string) (*deskkit.OpenChanges, error) {
-	fg, fr, ferr := forgeForFn(repo)
+	fg, resolution, ferr := forgeForFn(repo)
 	if ferr != nil {
 		return nil, ferr
 	}
-	return fg.ListOpenChanges(fr)
+	return fg.ListOpenChanges(resolution.Repo)
 }
 
 func cmdSweep(args []string, out io.Writer) error {
@@ -307,26 +303,6 @@ func cmdSweep(args []string, out io.Writer) error {
 }
 
 // ---------------------------------------------------------------- helpers
-
-func commentBodies(v *prView) []string {
-	out := make([]string, 0, len(v.Comments))
-	for _, c := range v.Comments {
-		out = append(out, c.Body)
-	}
-	return out
-}
-
-func viewPR(repo string, pr int) (*prView, error) {
-	raw, err := gh("pr", "view", fmt.Sprint(pr), "-R", repo, "--json", "labels,comments")
-	if err != nil {
-		return nil, err
-	}
-	var v prView
-	if err := json.Unmarshal([]byte(raw), &v); err != nil {
-		return nil, err
-	}
-	return &v, nil
-}
 
 func auditLine(repo string, pr int, verb, result, detail string) {
 	sha, built := deskkit.Version()

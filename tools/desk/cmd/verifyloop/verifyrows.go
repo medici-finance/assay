@@ -21,9 +21,14 @@ type verifyRow struct {
 	ID      deskkit.VerifyRowID
 	Class   string // check | check:ci | gate:model | gate:human
 	Command string
-	// CommentLed is verifycmd.CommentLed of the raw cell: why the row's command is
-	// only a shell comment, or "". runBriefRows never executes such a row (#2684).
-	CommentLed string
+	// Cell is the raw trimmed Command cell. Command is only its lift (the marked
+	// command, else the first code span); a reader matching prose in the row, not
+	// the command, reads Cell.
+	Cell string
+	// Refused is verifycmd.Refused of the raw cell: why the row's command must not
+	// run (a shell comment, a no-op, a prose mention, a blank lift), or "".
+	// runBriefRows never executes such a row (#2684, #3147).
+	Refused string
 }
 
 // runnerExecuted reports whether this class is one the deterministic runner executes.
@@ -37,7 +42,8 @@ func (r verifyRow) runnerExecuted() bool {
 // located by header NAME (#, class, command), never position — mirroring row-classes.md and
 // the statusgen parser — so inserting a Class column disturbs nothing. A table with no
 // `Class` column is legacy: every row defaults to `check`. Rows whose `#` cell is not an
-// integer are outside verdict-v1; the scheduling reader retains exact suffixed IDs.
+// integer are outside verdict-v1; the scheduling reader retains exact suffixed
+// IDs and letter-led labels (deskkit.ParseVerifyRowID).
 func parseVerifyRows(briefContent string) []verifyRow {
 	// Preserve the exact historical Atoi execution contract, independently of the
 	// stricter canonical identities required before scheduling can reuse observations.
@@ -48,7 +54,8 @@ func parseVerifyRows(briefContent string) []verifyRow {
 // shared half of parseVerifyRows (exact `## Verify` heading, the runner's contract) and the
 // per-row content derivation in briefscan.go, which reads the qualifier-aware extractVerify
 // section — so both read the Command cell by the same header-named rule.
-// ID retains an exact positive number plus optional ASCII letter suffix; Num is
+// ID retains an exact positive number plus optional ASCII letter suffix, or an
+// exact letter-led label (deskkit.ParseVerifyRowID); Num is
 // populated only for the separate integer-only verdict-v1 execution contract.
 func parseVerifyRowsIn(section string) []verifyRow {
 	return parseVerifyRowsMode(section, true)
@@ -78,7 +85,7 @@ func parseVerifyRowsMode(section string, scheduling bool) []verifyRow {
 			if sepRe.MatchString(row) {
 				continue
 			}
-			cells := splitRow(row)
+			cells := verifycmd.SplitRow(row)
 			cell := func(j int) string {
 				if j >= 0 && j < len(cells) {
 					return strings.TrimSpace(cells[j])
@@ -110,15 +117,18 @@ func parseVerifyRowsMode(section string, scheduling bool) []verifyRow {
 				}
 			}
 			// verifycmd.Lift honours the `cmd:` marker (spec §4.4, #1805) and
-			// otherwise unwraps a fully-backticked cell exactly as before.
-			// verifycmd.CommentLed judges the RAW cell, not the lift: a cell whose
-			// first span is a comment can lift (whole) as a runnable no-op (#2684 S1).
+			// otherwise lifts the first code span, exactly as statusgen does (#3147).
+			// The split kept `\|` in the cell; the runner executes the un-escaped
+			// pipeline (#1953). verifycmd.Refused judges the RAW cell: what statusgen
+			// refuses as a comment, a no-op, a prose mention or a blank lift never
+			// runs here.
 			rows = append(rows, verifyRow{
-				Num:        num,
-				ID:         id,
-				Class:      class,
-				Command:    verifycmd.Lift(cell(cmdCol)),
-				CommentLed: verifycmd.CommentLed(cell(cmdCol)),
+				Num:     num,
+				ID:      id,
+				Class:   class,
+				Command: verifycmd.UnescapePipes(verifycmd.Lift(cell(cmdCol))),
+				Cell:    cell(cmdCol),
+				Refused: verifycmd.Refused(cell(cmdCol)),
 			})
 		}
 		return rows

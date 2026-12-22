@@ -69,8 +69,8 @@ func TestParallelCopyRelativeReplace(t *testing.T) {
 		Jobs: 2,
 		Test: func(root string) bool {
 			cmd := exec.Command("go", "test", "./...", "-count=1")
-			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOPROXY=off", "GOTOOLCHAIN=local")
+			startIn(cmd, root)
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Logf("suite in %s: %s", root, out)

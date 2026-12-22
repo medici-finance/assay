@@ -94,9 +94,10 @@ PROBLEM in the register.
 |---|---|
 | `the-desk` | The coordinator loop. |
 | `worker-desk` | The dispatch loop. |
-| `pr-review-desk` | The pull-request review loop. |
+| `review-desk` | The review loop. |
 | `verify-desk` | The verification loop. |
 | `intake-desk` | The front-door loop; the role every `mechanical` record carries. |
+| `pr-review-desk` | Retired alias of `review-desk`. Accepted forever so records already written with it keep validating; new records carry `review-desk`. |
 | `driver` | A human triaged by hand. Only a register stamp carries it; `scanloop land` takes its role from the running loop. |
 
 ## Typed refs
@@ -144,3 +145,23 @@ Every triaged entry (any disposition other than `new`) lands in exactly one coun
 - `stamped`: it maps and is stamped, so it is exported as one record.
 
 An untriaged entry (`disposition: new`) is in none of the three counts.
+
+## Accountable handoff companion
+
+The five exits and both exact-key writers above are unchanged. A mechanical
+`placeholder` or `bug` exit is evidence of an event route, never assignment or an
+accepted repair disposition. [verification-handoff-v1](verification-handoff-v1.md)
+defines a separately versioned companion observation over existing forge/case
+authority. It adds no required key to either intake-exit-v1 writer.
+
+Readers negotiate the companion's exact schema separately; absence, an older
+record or an unsupported version is unknown. Writers must establish support at
+each consuming operation before emitting required companion fields. Neither
+writer is armed to publish companions by this library extraction. Old records
+remain intact, with no inferred disposition or backfill.
+
+## Accountable disposition companion
+
+[intake-handoff-v1](intake-handoff-v1.md) adds an explicitly negotiated judgment
+record without changing this schema or its five exits. A mechanical exit alone
+does not establish an acknowledged successor or readiness for repair scheduling.

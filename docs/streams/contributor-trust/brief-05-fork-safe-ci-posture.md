@@ -58,21 +58,13 @@ version: 1
 ## Context
 
 files:
-- `tools/workflowaudit/` (new) — a checker over `.github/workflows/`: for each workflow, its
-  triggers, its permissions block, whether it can be triggered by a fork, whether it checks
-  out a pull-request head, and whether it can reach a secret or a self-hosted runner. Emits a
-  classification per workflow and exits non-zero on an unsafe combination.
-- `tools/workflowaudit/testdata/` — fixtures including a deliberately unsafe workflow
-  (`pull_request_target` plus a head checkout plus a secret) that the audit must reject.
+- `tools/workflowaudit/` (new) — a checker over `.github/workflows/`: for each workflow, its triggers, its permissions block, whether it can be triggered by a fork, whether it checks out a pull-request head, and whether it can reach a secret or a self-hosted runner. Emits a classification per workflow and exits non-zero on an unsafe combination.
+- `tools/workflowaudit/testdata/` — fixtures including a deliberately unsafe workflow (`pull_request_target` plus a head checkout plus a secret) that the audit must reject.
 - `.github/workflows/` — any correction the audit forces, in the same change.
-- `.github/workflows/fork-risky-paths.yml` (new) — labels a fork pull request whose diff
-  touches continuous-integration configuration, dependency lockfiles, install scripts or
-  container definitions. Metadata and diff-path reads only; never checks out the head.
-- `tools/desk/internal/deskkit/forkbuildguard.go` (new) — the desk-side refusal: a build or
-  test invoked against a fork head whose item is not blessed refuses, exit 5.
+- `.github/workflows/fork-risky-paths.yml` (new) — labels a fork pull request whose diff touches continuous-integration configuration, dependency lockfiles, install scripts or container definitions. Metadata and diff-path reads only; never checks out the head.
+- `tools/desk/internal/deskkit/forkbuildguard.go` (new) — the desk-side refusal: a build or test invoked against a fork head whose item is not blessed refuses, exit 5.
 - `plugins/assay/resident-rules.md` — one sentence noting the mechanical backstop.
-- `docs/fork-ci-posture.md` (planned) (new), `docs/contributor-trust.md` (planned), and
-  `changelog/contributor-trust-fork-ci.md` (new).
+- `docs/fork-ci-posture.md` (planned) (new), `docs/contributor-trust.md` (planned) and `changelog/contributor-trust-fork-ci.md` (new).
 
 single-point-of-failure: the maintainer's click on approve-and-run is the control that stands
 alone today. This design puts two independent layers behind it, failing for different reasons
@@ -187,7 +179,7 @@ the project's machines without a human present.
 | 8 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ForkPostureSecretReachNeverAuto' -count=1 -v` | exit 0; output contains `PASS` (no tier auto-approves a workflow that can reach a secret) | check +mutation |
 | 9 | `grep -n 'not a sandbox' docs/fork-ci-posture.md` | exit 0; at least one matching line | check +dereference |
 | 10 | `git -C . grep -n 'actions/checkout' -- .github/workflows/inbound-triage.yml` | exit 1; no matching line (the existing metadata-only workflow still checks out nothing) | check +neighbour |
-| 11 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:05` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
+| 11 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:05` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
 Pre-mortem to detection map. "The audit passes because it only looks at triggers and never at
 whether a job checks out the head" is caught by row 3, a fixture combining the event with a

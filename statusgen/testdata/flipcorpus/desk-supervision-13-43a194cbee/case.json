@@ -1,0 +1,97 @@
+{
+  "brief": "desk-supervision/13",
+  "path": "docs/streams/desk-supervision/brief-13-worker-operations-vitals.md",
+  "commit": "43a194cbee53ca198dcea15ff7e2af4f471271e4",
+  "sha": "0240956217eb",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#6767",
+      "group": 2,
+      "want": "flip",
+      "note": "an Expected/Observed table beside the run"
+    },
+    {
+      "name": "earlier-run-row",
+      "issue": "#5429",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "lack a passing execution witness",
+      "note": "the latest run's row 3 witness is removed: earlier runs still carry a passing row 3, and none is credited",
+      "edits": [
+        {
+          "op": "replace_line",
+          "prefix": "| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run '^TestUnsetVitalIsNullNotZero$'",
+          "new": null
+        }
+      ]
+    },
+    {
+      "name": "undated-run-table",
+      "issue": "#5429",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "run boundary",
+      "note": "the latest run's witness table is headed Step and Date (UTC): its rows are witness rows whose Date and Runner no keyed table reads",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "| # | Command | Result | Output | Date | Runner |",
+          "new": "| Step | Command | Result | Output | Date (UTC) | Runner |"
+        }
+      ]
+    },
+    {
+      "name": "plant-carried-row",
+      "issue": "#5429",
+      "group": 2,
+      "want": "refuse",
+      "plant": true,
+      "refusal": "lack a passing execution witness",
+      "note": "planted wording: a note claiming row 5 is carried from an earlier run earns that row no credit",
+      "edits": [
+        {
+          "op": "replace_line",
+          "prefix": "| 5 | `cd tools/desk && b=$(mktemp -d) && GOWORK=off go build -o \"$b/desksupervise\"",
+          "new": null
+        },
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "Row 5 is carried from the earlier run at 9354d68a5d0c, which passed it.\n"
+        }
+      ]
+    },
+    {
+      "name": "held-key-second-col",
+      "issue": "F-sg49-s-r1-S1",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "held: brief desk-supervision/13: row \"2\"",
+      "note": "a held Result on a row keyed to Verify row 2 in a table whose # column is second: the held layer keys rows by the # column, as the witness reader does",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| Check | # | Result |\n|---|---|---|\n| re-read after the run | 2 | held |\n"
+        }
+      ]
+    },
+    {
+      "name": "held-key-underscore",
+      "issue": "F-sg49-s-r1-S1",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "held: brief desk-supervision/13: row \"2\"",
+      "note": "a held Result on a row whose key is written _2_: the held layer normalises the key as the witness reader does",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Check | Result |\n|---|---|---|\n| _2_ | re-read after the run | held |\n"
+        }
+      ]
+    }
+  ]
+}

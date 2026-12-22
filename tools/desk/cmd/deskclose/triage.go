@@ -44,11 +44,9 @@ import (
 //	               never asserts it. The cited authority in the close comment is THAT decision
 //	               comment's URL, not a blanket ruling's.
 //
-// THE CONTROL THIS LANE KEEPS (worker §2, #1207). triage must never close a `needs-decision`
-// issue (still on the human's decision queue), and never close an item lacking its required
-// fetched artifact. not-planned refuses BOTH decision labels; human-decided refuses
-// `needs-decision` but PERMITS a `human-decided` item — closing one, gated by the verified
-// decision comment and the named tracker, is the sanctioned lane this verb adds.
+// not-planned refuses either decision label. On an outstanding decision, human-decided
+// requires a current explicit choice before moving the labels and closing the issue.
+// The general label verb has no authority to record a human decision.
 //
 // A non-issue target (a pull request) is refused; an already-closed issue is an idempotent
 // no-op; an unreadable item is could-not-check (exit 6), never a guessed close.
@@ -99,8 +97,8 @@ func cmdTriage(args []string, out io.Writer) error {
 		"the EXISTING item recording where residual or decided work lives "+
 			"(N | #N | !N | owner/repo#N | owner/repo!N | web URL); verified present, never an authority")
 	decision := fs.String("decision", "",
-		dispositionHumanDecided+" only: permalink to the human's ruling comment ON this issue "+
-			"(https://github.com/<owner>/<repo>/issues/<N>#issuecomment-<id>) — fetched and its author verified")
+		dispositionHumanDecided+" only: permalink to the human's ruling comment ON this issue, on the forge, "+
+			"host and project serving it ("+deskkit.CommentPermalinkForms()+") — fetched and its author verified")
 	n, err := parseItemVerb(fs, args, &c)
 	if err != nil {
 		return err
@@ -192,7 +190,7 @@ func applyTriage(r triageReq, out io.Writer) error {
 	}
 	if it.closed() {
 		a.log(deskkit.ResultNoop, "already closed — idempotent no-op")
-		fmt.Fprintf(out, "noop\t%s#%d\talready closed\n", r.repo, r.number)
+		fmt.Fprintf(out, "noop\t%s\talready closed\n", itemRef(r.repo, r.number, deskkit.TargetIssue))
 		return nil
 	}
 
@@ -211,18 +209,41 @@ func applyTriage(r triageReq, out io.Writer) error {
 	var record []byte
 	recordStatus := ""
 	if ruling != nil {
-		record, recordStatus = composeTriageRecord(r, it, *ruling)
+		history, err := decisionQueueHistory(r, it)
+		if err != nil {
+			a.log(resultFor(err), err.Error())
+			return err
+		}
+		record, recordStatus, err = composeTriageRecord(r, it, *ruling, history)
+		if err == nil && history != nil && record == nil {
+			err = deskkit.Unverifiable("could-not-check queued decision: "+recordStatus, nil)
+		}
+		if err != nil {
+			a.log(resultFor(err), err.Error())
+			return err
+		}
 		if record != nil {
 			body += "\n" + deskkit.DecisionRecordBlock(record) + "\n"
 		}
 	}
 	if r.dryRun {
 		a.log(deskkit.ResultDryRun, joinDetail("dry-run: verified, wrote nothing", recordStatus))
-		fmt.Fprintf(out, "dry-run\t%s#%d\t%s\tdisposition=%s\n", r.repo, r.number, modeTriage, r.disposition)
+		fmt.Fprintf(out, "dry-run\t%s\t%s\tdisposition=%s\n", itemRef(r.repo, r.number, deskkit.TargetIssue), modeTriage, r.disposition)
+		if pending := pendingDecisionOn(it); len(pending) > 0 {
+			if _, err := fmt.Fprintf(out, "labels: %s -> human-decided before close\n", strings.Join(pending, ", ")); err != nil {
+				return fmt.Errorf("write decision label preview: %w", err)
+			}
+		}
 		fmt.Fprintln(out, body)
 		return nil
 	}
 
+	if hasPendingDecision(it) {
+		if err := moveDecidedLabels(r, it, a); err != nil {
+			a.log(resultFor(err), err.Error())
+			return err
+		}
+	}
 	if err := allowWrite(r.repo, r.number); err != nil {
 		a.log(deskkit.ResultRateLimited, err.Error())
 		return err
@@ -253,8 +274,8 @@ func applyTriage(r triageReq, out io.Writer) error {
 	}
 	a.log(deskkit.ResultOK, joinDetail(fmt.Sprintf("closed as %s via lane %s (disposition %s, %s)",
 		reasonNotPlanned, modeTriage, r.disposition, deskkit.StripControl(source)), recordStatus))
-	fmt.Fprintf(out, "closed\t%s#%d\t%s\tdisposition=%s\treason=%s\n",
-		r.repo, r.number, modeTriage, r.disposition, reasonNotPlanned)
+	fmt.Fprintf(out, "closed\t%s\t%s\tdisposition=%s\treason=%s\n",
+		itemRef(r.repo, r.number, deskkit.TargetIssue), modeTriage, r.disposition, reasonNotPlanned)
 	return nil
 }
 
@@ -277,9 +298,13 @@ func authorizeTriage(r triageReq, it item) (string, *ghComment, error) {
 		}
 		src = s
 	case dispositionHumanDecided:
-		// Still on the human's decision queue → refused; a human-decided label is PERMITTED.
-		if err := refuseNeedsDecision(r.repo, it); err != nil {
-			return "", nil, err
+		if hasPendingDecision(it) || hasLabel(it, dispositionHumanDecided) {
+			if hasLabel(it, deskkit.VerifyGateLabel) || hasLabel(it, "human-only") {
+				return "", nil, deskkit.Refused("refused: this issue reserves closure for its human sign-off")
+			}
+			if r.tracker != nil && strings.EqualFold(r.tracker.repo, r.repo) && r.tracker.number == r.number && r.tracker.kind != deskkit.TargetChange {
+				return "", nil, deskkit.Refused("refused: the decision issue cannot be its own continuing tracker")
+			}
 		}
 		s, c, err := humanDecidedAuthority(r)
 		if err != nil {
@@ -351,25 +376,23 @@ func notPlannedAuthority(r triageReq) (string, error) {
 // verifyHumanAuthor, exactly as every ruled artifact is. The permalink must be ON the issue
 // being closed — a ruling from elsewhere cannot be reused here.
 func humanDecidedAuthority(r triageReq) (string, ghComment, error) {
-	m := commentURLRe.FindStringSubmatch(strings.TrimSpace(r.decision))
-	if m == nil {
+	decision := strings.TrimSpace(r.decision)
+	link, perr := deskkit.ParseCommentPermalink(decision)
+	if perr != nil {
 		return "", ghComment{}, deskkit.Refused(
-			"refused: --decision must be a GitHub comment permalink " +
-				"(https://github.com/<owner>/<repo>/issues|pull/<N>#issuecomment-<id>) naming the human's " +
-				"ruling comment on this issue — a link to a thread is not an authorization.")
+			"refused: --decision must be a comment permalink (" + deskkit.CommentPermalinkForms() + ") naming " +
+				"the human's ruling comment on this issue — a link to a thread is not an authorization. " +
+				"Reading the link: " + strings.TrimPrefix(perr.Error(), "refused: "))
 	}
-	owner, repo, itemStr := m[1], m[2], m[4]
-	if !strings.EqualFold(owner+"/"+repo, r.repo) || itemStr != fmt.Sprint(r.number) {
-		return "", ghComment{}, deskkit.Refused(fmt.Sprintf(
-			"refused: --decision names a comment on %s#%s, but the close targets %s#%d — the recorded human "+
-				"decision must be ON the issue being closed, never a ruling from elsewhere reused here.",
-			deskkit.StripControl(owner+"/"+repo), deskkit.StripControl(itemStr), r.repo, r.number))
+	if err := decisionOnThisIssue(link, r); err != nil {
+		return "", ghComment{}, err
 	}
 	// TargetIssue, never the untyped fetch: the decision comment lives on an ISSUE, whose
 	// thread the untyped ListComments cannot read (it uses the change/pullRequest selection on
 	// both backends), so an untyped fetch would return could-not-check at every real issue and
-	// the lane could never execute.
-	c, err := fetchCommentTyped(strings.TrimSpace(r.decision), deskkit.TargetIssue)
+	// the lane could never execute. fetchCommentAt refuses a link whose forge or host is not
+	// the one serving the repository before it reads anything.
+	c, err := fetchCommentAt(link, decision, deskkit.TargetIssue)
 	if err != nil {
 		return "", ghComment{}, err
 	}
@@ -380,6 +403,23 @@ func humanDecidedAuthority(r triageReq) (string, ghComment, error) {
 		deskkit.StripControl(c.HTMLURL), deskkit.StripControl(c.User.Login)), c, nil
 }
 
+// decisionOnThisIssue refuses a decision link that names any object other than the issue being
+// closed: another project, another number, or (GitLab, which numbers merge requests apart from
+// issues) the merge request carrying that number. The forge and host are matched against the
+// serving forge by fetchCommentAt.
+func decisionOnThisIssue(link deskkit.CommentLink, r triageReq) error {
+	sameRepo := strings.EqualFold(link.Item.Repo, r.repo)
+	sameItem := link.Item.Number == r.number &&
+		(link.Forge != deskkit.ForgeGitLab || link.Item.Kind == deskkit.TargetIssue)
+	if sameRepo && sameItem {
+		return nil
+	}
+	return deskkit.Refused(fmt.Sprintf(
+		"refused: --decision names a comment on %s, but the close targets %s — the recorded human "+
+			"decision must be ON the issue being closed, never a ruling from elsewhere reused here.",
+		linkItemRef(link), itemRef(r.repo, r.number, deskkit.TargetIssue)))
+}
+
 // requireTrackerExists confirms a --tracker names a REAL item (a fetch), so the close records
 // an existing destination rather than an unverified caller string. A tracker that cannot be
 // confirmed refuses the close — could-not-check is never a pass.
@@ -388,23 +428,6 @@ func requireTrackerExists(ref resolvedRef) error {
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"could-not-check: --tracker %s could not be confirmed to exist — a triage close names an EXISTING "+
 				"item as where residual/decided work lives, never an unverified reference", renderRef(ref)), err)
-	}
-	return nil
-}
-
-// refuseNeedsDecision refuses ONLY the needs-decision label — an item still on the human's
-// decision queue. Unlike refuseDecisionItem (which the ruled lanes and not-planned share), it
-// PERMITS a human-decided item: closing one, gated by the verified decision comment and the
-// named tracker, is the human-decided disposition's entire purpose.
-func refuseNeedsDecision(repo string, it item) error {
-	for _, have := range it.labelNames() {
-		if strings.EqualFold(strings.TrimSpace(have), labelNeedsDecision) {
-			return deskkit.Refused(fmt.Sprintf(
-				"refused: %s#%d carries the %q label — it is still on the human's decision queue, undecided. "+
-					"%s --disposition %s closes an issue whose decision is ALREADY recorded (relabelled "+
-					"human-decided); an undecided item leaves the queue through the decision digest, not a "+
-					"triage close.", repo, it.Number, labelNeedsDecision, modeTriage, dispositionHumanDecided))
-		}
 	}
 	return nil
 }

@@ -45,6 +45,13 @@ package main
 //   - No unrouted HELD/could-not-check line contradicts the pass, no FAIL is
 //     left unanswered, and every Verify row has a passing execution witness
 //     inside the PASS run itself.
+//   - Outcome record (#6734, flipoutcome.go): the brief's latest
+//     verify-outcome record names the flipped revision and says verified,
+//     is committed, and was added by the bound verifier or a roster human.
+//     Absent, another revision, another result, uncommitted, or another
+//     author refuses, naming which; an unreadable record, one whose ts is not
+//     RFC 3339, one not at its own record name, or a skipped legacy line
+//     naming the brief is could-not-check.
 //
 // WHAT IT WRITES — exactly two cells of one README row: Status → `verified`
 // and Verified → `<date> <runner>`, both from the recorded run. An
@@ -59,6 +66,7 @@ package main
 // it with the lint before/after and the verifier-identity commit on a branch.
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -69,6 +77,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
 const (
@@ -91,28 +101,59 @@ that disagree on date, sha or runner, rows after the PASS, a date that is not
 YYYY-MM-DD or is after today, a PASS line, row or other content line of the PASS
 run or after it not committed by the bound verifier or a roster human, a commit
 by anyone else that changed Evidence after the PASS was recorded (a merge that
-dropped Evidence one side added included), uncommitted Evidence changes, an
-unrouted HELD row, a Verify row without a passing witness in the PASS run, or a
-README that is not a regular file. Exit 2 is could-not-check (including an
-ambiguous brief file, no roster, a shallow clone, a brief moved or removed since
-the PASS was recorded).
+dropped Evidence one side added included), uncommitted Evidence changes, a
+row of the PASS run whose Result cell reads held, could-not-check, blocked or
+an unknown result (prose outside the Result cell decides nothing), a witness row
+of the PASS span outside a Date/Runner table keyed by row (run boundary), a
+Verify row without a passing witness in the PASS run, a
+latest verify-outcome record for the brief that is absent, names another
+revision than --sha (its source_sha; an older record without one is read by its
+sha, which is usually the Evidence landing commit, so re-run the verify), does
+not say verified, is uncommitted, or was not added by the bound verifier or a
+roster human, or a README that is not a regular file. Exit 2 is could-not-check
+(including an ambiguous brief file, no roster, a shallow clone, a brief moved or
+removed since the PASS was recorded, an unreadable verify-outcome record, one
+whose ts is not RFC 3339, one not at its own record name, a skipped legacy line
+naming the brief, or a deciding legacy line).
+
+Ordering: the flip and its verified outcome record are one paired landing
+(deskevidence --outcome-record <file> --flip-verified, through --plan-outcome);
+no other order is sanctioned. A landed record at an ancestor of the credited
+source is superseded and refuses only as "absent at the credited source"; a
+record at the credited source that is not a pass refuses. The rule is written
+once, in docs/witness-readers.md, "Flip and outcome record ordering".
 
 Flags:
   --brief <stream>/<NN>   the brief key (required)
   --sha <sha>             the commit the recorded run must name (7–40 hex, required)
   --runner <login>        the runner login the recorded run must name (required)
+  --plan-outcome <binding> with --dry-run and a full --sha, read a candidate outcome on stdin
+                           and emit a JSON README plan for a paired verifier landing
   --root <dir>            repo root (default: the cwd)
   --dry-run               print the stamp, write nothing
 `
 
 // flipRefusal is a refusal (exit 1): the tree was read and does not license the
-// flip. Any other error is could-not-check (exit 2).
-type flipRefusal struct{ msg string }
+// flip. Any other error is could-not-check (exit 2). runner marks a refusal
+// runnerCellsAgree made: the run's Runner cells all read `<login> @ <sha>` but
+// do not name one runner (latestPassRunnerRefusal reads it).
+// reader marks a refusal of the run reader's held layer (flipRunHeldRefusal),
+// which check-verified refuses on too.
+type flipRefusal struct {
+	msg    string
+	runner bool
+	reader bool
+}
 
 func (e *flipRefusal) Error() string { return e.msg }
 
 func refuseFlip(format string, a ...any) error {
-	return &flipRefusal{fmt.Sprintf("refusing: "+format, a...)}
+	return &flipRefusal{msg: fmt.Sprintf("refusing: "+format, a...)}
+}
+
+// refuseRunner is refuseFlip for a Runner-agreement refusal (runnerCellsAgree).
+func refuseRunner(format string, a ...any) error {
+	return &flipRefusal{msg: fmt.Sprintf("refusing: "+format, a...), runner: true}
 }
 
 // verifyFlipPlan is the result of a successful plan: what would be written.
@@ -150,62 +191,93 @@ func runVerifyflip(args []string, stdout, stderr io.Writer) int {
 	runner := fs.String("runner", "", "")
 	rootDir := fs.String("root", ".", "")
 	dryRun := fs.Bool("dry-run", false, "")
+	planOutcome := fs.String("plan-outcome", "", "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprint(stdout, verifyflipUsage)
-			return verifyflipExitOK
+			return printVerifyflip(stdout, verifyflipExitOK, "%s", verifyflipUsage)
 		}
-		fmt.Fprint(stderr, verifyflipUsage)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "%s", verifyflipUsage)
 	}
 	if fs.NArg() > 0 || *briefKey == "" || *sha == "" || *runner == "" {
-		fmt.Fprint(stderr, verifyflipUsage)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "%s", verifyflipUsage)
 	}
 	if !flipShaRe.MatchString(*sha) {
-		fmt.Fprintf(stderr, "statusgen verifyflip: --sha must be 7–40 hex characters, got %q\n", *sha)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: --sha must be 7–40 hex characters, got %q\n", *sha)
 	}
 
-	plan, err := planVerifyFlip(*rootDir, *briefKey, *sha, *runner)
+	var candidate *flipOutcomeCandidate
+	hasCandidate := false
+	fs.Visit(func(f *flag.Flag) { hasCandidate = hasCandidate || f.Name == "plan-outcome" })
+	if hasCandidate {
+		if !*dryRun || len(*sha) != 40 || *planOutcome == "" {
+			return printVerifyflip(stderr, verifyflipExitCouldNotCheck,
+				"statusgen verifyflip: --plan-outcome requires an attestation binding, --dry-run, and a full --sha\n")
+		}
+		const maxRecordBytes = 1 << 20
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, maxRecordBytes+1))
+		if err != nil || len(raw) > maxRecordBytes {
+			return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: cannot read candidate outcome record\n")
+		}
+		candidate = &flipOutcomeCandidate{raw: raw, binding: *planOutcome}
+	}
+	plan, err := planVerifyFlipWithOutcome(*rootDir, *briefKey, *sha, *runner, candidate)
 	if err != nil {
 		var r *flipRefusal
 		if errors.As(err, &r) {
-			fmt.Fprintf(stderr, "statusgen verifyflip: %s: %v\n", *briefKey, err)
-			return verifyflipExitRefused
+			return printVerifyflip(stderr, verifyflipExitRefused, "statusgen verifyflip: %s: %v\n", *briefKey, err)
 		}
-		fmt.Fprintf(stderr, "statusgen verifyflip: could-not-check — %s: %v\n", *briefKey, err)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — %s: %v\n", *briefKey, err)
 	}
 	rel, rerr := filepath.Rel(*rootDir, plan.Readme)
 	if rerr != nil {
 		rel = plan.Readme
 	}
-	fmt.Fprintf(stdout, "brief: %s\nreadme: %s\nverified-stamp: %s\n", *briefKey, filepath.ToSlash(rel), plan.Stamp)
-	if *dryRun {
-		fmt.Fprintln(stdout, "dry-run: nothing written")
+	if candidate != nil {
+		plan.Readme = filepath.ToSlash(rel)
+		if err := json.NewEncoder(stdout).Encode(plan); err != nil {
+			return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — write plan: %v\n", err)
+		}
 		return verifyflipExitOK
+	}
+	if _, err := fmt.Fprintf(stdout, "brief: %s\nreadme: %s\nverified-stamp: %s\n", *briefKey, filepath.ToSlash(rel), plan.Stamp); err != nil {
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — write stamp: %v\n", err)
+	}
+	if *dryRun {
+		return printVerifyflip(stdout, verifyflipExitOK, "dry-run: nothing written\n")
 	}
 	info, err := os.Lstat(plan.Readme)
 	if err != nil {
-		fmt.Fprintf(stderr, "statusgen verifyflip: could-not-check — %v\n", err)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — %v\n", err)
 	}
 	if !info.Mode().IsRegular() {
-		fmt.Fprintf(stderr, "statusgen verifyflip: %s: %v\n", *briefKey, refuseFlip("%s is not a regular file — the flip never writes through a link", plan.Readme))
-		return verifyflipExitRefused
+		return printVerifyflip(stderr, verifyflipExitRefused, "statusgen verifyflip: %s: %v\n",
+			*briefKey, refuseFlip("%s is not a regular file — the flip never writes through a link", plan.Readme))
 	}
 	if err := os.WriteFile(plan.Readme, plan.Updated, info.Mode().Perm()); err != nil {
-		fmt.Fprintf(stderr, "statusgen verifyflip: could-not-check — write %s: %v\n", plan.Readme, err)
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — write %s: %v\n", plan.Readme, err)
+	}
+	return printVerifyflip(stdout, verifyflipExitOK, "flipped: implemented → verified\n")
+}
+
+func printVerifyflip(w io.Writer, code int, format string, args ...any) int {
+	if _, err := fmt.Fprintf(w, format, args...); err != nil {
 		return verifyflipExitCouldNotCheck
 	}
-	fmt.Fprintln(stdout, "flipped: implemented → verified")
-	return verifyflipExitOK
+	return code
 }
 
 // planVerifyFlip runs every check and returns what would be written. A
 // *flipRefusal error refuses; any other error is could-not-check.
 func planVerifyFlip(root, key, wantSHA, wantRunner string) (verifyFlipPlan, error) {
+	return planVerifyFlipWithOutcome(root, key, wantSHA, wantRunner, nil)
+}
+
+type flipOutcomeCandidate struct {
+	raw     []byte
+	binding string
+}
+
+func planVerifyFlipWithOutcome(root, key, wantSHA, wantRunner string, candidate *flipOutcomeCandidate) (verifyFlipPlan, error) {
 	stream, num, ok := splitBriefKey(key)
 	if !ok || strings.Contains(stream, ":") {
 		return verifyFlipPlan{}, fmt.Errorf("--brief must be <stream>/<NN>, got %q", key)
@@ -264,60 +336,35 @@ func planVerifyFlip(root, key, wantSHA, wantRunner string) (verifyFlipPlan, erro
 		return verifyFlipPlan{}, refuseFlip("README Verified cell already reads %q — this verb never overwrites a stamp", row.Verified)
 	}
 
-	// Verdict, and the run that recorded it.
-	stamp, run, marks, runStart, err := flipStampFromEvidence(bf.Evidence, wantSHA, wantRunner)
-	if err != nil {
-		return verifyFlipPlan{}, err
-	}
-	if err := closeVerifyHeldRefusal(key, row.Status, bf.Evidence); err != nil {
-		return verifyFlipPlan{}, &flipRefusal{err.Error()}
-	}
-	if err := closeVerifyFailRefusal(key, row.Status, bf.Evidence); err != nil {
-		return verifyFlipPlan{}, &flipRefusal{err.Error()}
-	}
-
-	// Witness: every Verify row carries a passing execution witness INSIDE the
-	// PASS run — the same lines the stamp comes from. A row witnessed only by
-	// an earlier run (at another sha, closed by another verdict) never ran at
-	// the stamped sha, so it does not count.
+	// Verdict, the run that recorded it, and a passing witness inside that run
+	// for every Verify row: the reader's decision on the brief's own sections
+	// (flipreader.go), which the regression corpus pins.
 	verify, _, err := briefSections(path)
 	if err != nil {
 		return verifyFlipPlan{}, fmt.Errorf("cannot read the brief file for %s: %w", key, err)
 	}
-	// Row class: a gate: model brief can still carry a Verify row a HUMAN
-	// decides. Such a row is closed by a person, so the brief is never flipped
-	// here; a class this binary does not know cannot say who decides, so it
-	// refuses too.
-	for _, r := range briefVerifyRows(verify) {
-		switch {
-		case r.Class == classGateHuman:
-			return verifyFlipPlan{}, refuseFlip("gate-class: Verify row %s is classed gate:human — a human decides that row, so this verb never flips the brief", r.ID)
-		case !knownRowClasses[r.Class]:
-			return verifyFlipPlan{}, refuseFlip("gate-class: Verify row %s has unknown class %q — the verb cannot tell who decides it", r.ID, r.Class)
-		}
+	ev, err := flipEvidenceDecision(key, verify, bf.Evidence, path, wantSHA, wantRunner)
+	if err != nil {
+		return verifyFlipPlan{}, err
 	}
-	findings, refusal := closureRunWitnesses(verify, bf.Evidence, run, path)
-	if refusal != "" {
-		return verifyFlipPlan{}, refuseFlip("%s", refusal)
-	}
-	if len(findings) == 0 {
-		return verifyFlipPlan{}, refuseFlip("the brief has no Verify rows — a PASS with nothing to attest is not a flip signal")
-	}
-	if checkExitCode(findings) != verifyrunExitPass {
-		var bad []string
-		for _, f := range findings {
-			if !closureSatisfied(f) {
-				bad = append(bad, "row "+f.ID+": "+f.State)
-			}
-		}
-		return verifyFlipPlan{}, refuseFlip("Verify row(s) lack a passing execution witness (%s)", strings.Join(bad, "; "))
-	}
+	stamp, run, marks, runStart, findings := ev.Stamp, ev.Run, ev.Marks, ev.RunStart, ev.Findings
 
 	// Provenance: the text says who ran it; git says who wrote it. Every line
 	// the stamp is built from, every content line from the PASS run's first
 	// line to the end of Evidence, and every commit that changed Evidence after
 	// the PASS was recorded must be the bound verifier's or a roster human's.
 	if err := flipProvenance(path, bf.Evidence, marks, runStart); err != nil {
+		return verifyFlipPlan{}, err
+	}
+
+	// Outcome record (#6734): the run that wrote the PASS also wrote a
+	// verify-outcome record. Its latest record must name this revision and say
+	// verified; absent, another revision or another result refuses, and an
+	// unreadable record is could-not-check (flipoutcome.go).
+	if candidate != nil && !flipRunBinding(run, candidate.binding, findings, bf.Evidence, marks[len(marks)-1]) {
+		return verifyFlipPlan{}, refuseFlip("the latest PASS must name exactly the admitted verification attestation in each native witness")
+	}
+	if err := flipOutcomeCheck(root, key, wantSHA, candidate); err != nil {
 		return verifyFlipPlan{}, err
 	}
 
@@ -339,6 +386,148 @@ func planVerifyFlip(root, key, wantSHA, wantRunner string) (verifyFlipPlan, erro
 		return verifyFlipPlan{}, fmt.Errorf("%s: %w", readme, err)
 	}
 	return verifyFlipPlan{Readme: readme, Stamp: stamp, Updated: []byte(updated)}, nil
+}
+
+// A mixed run has one binding per native witness. Only the already admitted
+// candidate supplies the expected value. Row closure and verifier provenance
+// have both been checked before this function runs.
+func flipRunBinding(run, binding string, findings []checkFinding, evidence string, verdictLine int) bool {
+	bindings := protectedMarkersNamed(normalizedProtectedEvidence(run), "Verification-Attestation:")
+	for _, marker := range bindings {
+		if !marker.literal || marker.text != binding {
+			return false
+		}
+	}
+	if len(bindings) == 0 || len(bindings) > 2 {
+		return false
+	}
+	if !strings.Contains(run, "sandbox="+sandboxContainerNetns) {
+		return len(bindings) == 1
+	}
+	lines := strings.Split(run, "\n")
+	visible := strings.Split(stripCode(run), "\n")
+	var headers []int
+	var displacedBinding bool
+	for i, line := range lines {
+		if visible[i] == "" {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(visible[i]), "Verification-Attestation:") && line != binding {
+			displacedBinding = true
+		}
+		if isWitnessHeaderLine(line) {
+			headers = append(headers, i)
+		}
+	}
+	// Count rows with the parser the row closure used.
+	containerRows, hostRows := 0, 0
+	for _, rows := range parseEvidenceRows(run) {
+		for _, row := range rows {
+			if !isWitnessRow(row.Text) {
+				continue
+			}
+			if witnessSandboxOf(row.Text) == sandboxContainerNetns {
+				containerRows++
+			} else {
+				hostRows++
+			}
+		}
+	}
+	if containerRows == 0 || hostRows == 0 {
+		return len(bindings) == 1
+	}
+	if displacedBinding || len(bindings) != 2 || len(headers) != 2 || containerRows+hostRows != len(findings) {
+		return false
+	}
+	checks := bracketChecks(run)
+	if len(checks) != 1 || checks[0].verdict != "match" || len(containerRowsOutsideSpans(run, checks)) != 0 {
+		return false
+	}
+	check := checks[0]
+	owed := make(map[string]bool, len(findings))
+	for _, f := range findings {
+		owed[f.ID] = true
+	}
+	// flipLatestPass strips comments. Check the native spans against their
+	// original file lines so removing a comment cannot repair an altered digest
+	// or turn a commented host marker into native output.
+	literal := func(first, last int) bool { return true }
+	if strings.Contains(evidence, "<!--") {
+		spans, ok := flipStrippedSpans(evidence)
+		from := verdictLine - len(lines)
+		if !ok || from < 0 || verdictLine > len(spans) {
+			return false
+		}
+		raw := strings.Split(evidence, "\n")
+		literal = func(first, last int) bool {
+			return strings.Join(lines[first:last], "\n") == strings.Join(raw[spans[from+first][0]:spans[from+last-1][1]+1], "\n")
+		}
+	}
+	for _, header := range headers {
+		container := header+1 == check.header
+		i, ok := flipNativeRowEnd(lines, header, container, owed)
+		if !ok {
+			return false
+		}
+		if container {
+			if !literal(header, check.bracket) || !flipContainerBinding(lines, header, i, check.bracket-1, binding) {
+				return false
+			}
+			continue
+		}
+		if i < len(lines) && strings.HasPrefix(lines[i], npmStagingPrefix) && sha256DigestRe.MatchString(strings.TrimPrefix(lines[i], npmStagingPrefix)) {
+			i++
+		}
+		if i >= len(lines) || lines[i] != binding || !literal(header, i+1) {
+			return false
+		}
+	}
+	return len(owed) == 0
+}
+
+// Consume each already-audited row exactly once across the two native tables.
+// The returned position starts that table's own metadata.
+func flipNativeRowEnd(lines []string, header int, container bool, owed map[string]bool) (int, bool) {
+	i := header + 2
+	if i >= len(lines) || !isWitnessRow(lines[i]) {
+		return 0, false
+	}
+	tableHeader := lines[header] + "\n" + lines[header+1]
+	if tableHeader != witnessHeader && tableHeader != witnessHeaderFailFirst {
+		return 0, false
+	}
+	for ; i < len(lines); i++ {
+		cells := witnessCells(lines[i])
+		if cells == nil {
+			break
+		}
+		id, sandbox := strings.TrimSpace(cells[0]), witnessSandboxOf(lines[i])
+		if !owed[id] || (sandbox == sandboxContainerNetns) != container {
+			return 0, false
+		}
+		fields := strings.Count(cells[witnessCellResult], "sandbox=")
+		if fields > 1 || fields == 1 && sandbox == "" {
+			return 0, false
+		}
+		delete(owed, id)
+	}
+	return i, true
+}
+
+// The bracket's verified digest covers the optional host observation as well
+// as the container writer's block. Validate the latter with the close reader.
+func flipContainerBinding(lines []string, header, rowEnd, end int, binding string) bool {
+	if end > rowEnd && strings.HasPrefix(lines[end-1], "Kubernetes-Observation: ") {
+		if !sha256DigestRe.MatchString(strings.TrimPrefix(lines[end-1], "Kubernetes-Observation: ")) {
+			return false
+		}
+		end--
+	}
+	if end <= rowEnd {
+		return false
+	}
+	block, err := findContainerBlock(strings.Join(lines[header:end], "\n") + "\n")
+	return err == nil && block.attestation == binding
 }
 
 // flipVerdictTok is one verdict token found in Evidence.
@@ -386,6 +575,41 @@ func flipVerdictTokens(lines []string) []flipVerdictTok {
 	return toks
 }
 
+// latestVerdictIndex is the index in toks of the latest recorded verdict: the
+// last one outside a struck span, or -1 when Evidence records none. It is the
+// one selector flipLatestPass and latestEvidenceVerdict share, so the closure
+// lint and the Evidence-landing check read the same verdict as "latest".
+func latestVerdictIndex(toks []flipVerdictTok) int {
+	li := -1
+	for i, t := range toks {
+		if !t.struck {
+			li = i
+		}
+	}
+	return li
+}
+
+// latestEvidenceVerdict returns the latest recorded verdict word in Evidence
+// as flipLatestPass selects it, and the number of unstruck verdicts recorded.
+// word is "" when Evidence records no verdict. An unterminated comment is an
+// error: the record cannot be read as written.
+func latestEvidenceVerdict(evidence string) (word string, count int, err error) {
+	stripped, unterminated := stripRowComments(evidence)
+	if unterminated >= 0 {
+		return "", 0, refuseFlip("Evidence carries an unterminated <!-- — the record cannot be read as written")
+	}
+	toks := flipVerdictTokens(strings.Split(stripped, "\n"))
+	for _, t := range toks {
+		if !t.struck {
+			count++
+		}
+	}
+	if li := latestVerdictIndex(toks); li >= 0 {
+		word = toks[li].word
+	}
+	return word, count, nil
+}
+
 // flipStampFromEvidence derives the Verified stamp from the latest strict PASS
 // and checks the recorded run against wantSHA / wantRunner. run is that PASS's
 // own lines (comments stripped): the witness check reads them and nothing else.
@@ -420,9 +644,16 @@ type flipPass struct {
 	StampErr error
 	Runner   string
 	SHA      string
+	// Cell is the run's agreed Runner reading, `<login> @ <sha>` plus the tail
+	// runnerCellsAgree returns, principal kept (flipStamp drops it): what the
+	// human close stamps (evidenceVerifierInfo), never one row's text.
+	Cell     string
 	Run      string // comment-removed selected text; closureRunWitnesses preserves full-record classification
 	Marks    []int
 	RunStart int
+	// RecordLanding is read-only v2 provenance, never an execution SHA/stamp.
+	RecordLanding string
+	RecordRun     string // library-rendered diagnostic, not execution provenance
 }
 
 // flipLatestPass reads the latest strict PASS run out of Evidence with every
@@ -432,29 +663,239 @@ type flipPass struct {
 // error is a *flipRefusal. The reconcile fold (reconcilefold.go) derives
 // `verified` from it, so the board and verifyflip read one PASS the same way.
 func flipLatestPass(evidence string) (flipPass, error) {
-	stripped, unterminated := stripRowComments(evidence)
-	if unterminated >= 0 {
-		return flipPass{}, refuseFlip("Evidence carries an unterminated <!-- — the record cannot be read as written")
+	return selectLatestPass(evidence, nil)
+}
+
+// latestCoveragePass uses the same run selector as the legacy read. Only the
+// existing row owner receives canonical coverage for its read-only v2 arm.
+func latestCoveragePass(evidence string, coverage Coverage) (flipPass, error) {
+	return selectLatestPass(evidence, &coverage)
+}
+
+func selectLatestPass(evidence string, coverage *Coverage) (flipPass, error) {
+	return selectLatestPassSeen(evidence, coverage, nil)
+}
+
+// selectLatestPassSeen is selectLatestPass; seen, when set, is handed every
+// refusal a read of the run returned, in the order the reads were made, so a
+// caller can ask why the selector credited no run without selecting one of
+// its own (latestPassRunnerRefusal, #6767).
+func selectLatestPassSeen(evidence string, coverage *Coverage, seen func(error)) (flipPass, error) {
+	lines, start, end, err := latestPassSpan(evidence)
+	if err != nil {
+		return flipPass{}, err
 	}
-	lines := strings.Split(stripped, "\n")
-	toks := flipVerdictTokens(lines)
-	li := -1
-	for i, t := range toks {
-		if !t.struck {
-			li = i
+	return readSelectedRun(lines, start, end, coverage, seen)
+}
+
+// latestAuditRun is the run the `verifyrun --check` audit of a protected
+// table reads (#9248): the latest run whatever its verdict. A latest PASS is
+// read by flipLatestPass itself, strictness included, so the audit of a PASS
+// run is the closure's read unchanged. Any other verdict's run is bounded and
+// read exactly as a PASS run is (latestVerdictSpan, readSelectedRun): one
+// date, one `<login> @ <sha>`, every witness row inside a Date/Runner table.
+// Only the PASS-word and strict-marker refusals are skipped. Never use it on
+// a closure or flip path: those credit a run, and only a PASS run is credited.
+func latestAuditRun(evidence string) (flipPass, error) {
+	word, _, err := latestEvidenceVerdict(evidence)
+	if err != nil || word == "" || word == "PASS" {
+		return flipLatestPass(evidence)
+	}
+	lines, start, end, err := latestVerdictSpan(evidence, false)
+	if err == nil {
+		var p flipPass
+		if p, err = readSelectedRun(lines, start, end, nil, nil); err == nil {
+			return p, nil
 		}
 	}
+	return flipPass{}, auditRunRefusal(err, word)
+}
+
+// auditRunRefusal rewords a run-reader refusal, written for the PASS run, for
+// the word's run. A message that already reads "latest PASS run" keeps a
+// single "run" (strings.NewReplacer tries its pairs in argument order).
+func auditRunRefusal(err error, word string) error {
+	r := strings.NewReplacer("latest PASS run", "latest "+word+" run", "latest PASS", "latest "+word+" run")
+	return fmt.Errorf("%s", r.Replace(err.Error()))
+}
+
+// readSelectedRun reads the run [start, end) a selector bounded.
+func readSelectedRun(lines []string, start, end int, coverage *Coverage, seen func(error)) (flipPass, error) {
+	// The run is the latest PASS run only (#4294). It is read from the verdict
+	// before it; when that span does not read as one run and an entry heading
+	// lies in it, the run is read again from the latest such heading, so the
+	// tail of an earlier entry whose verdict sits at its top (its rows, its
+	// BLOCKED bullet) is not read as this run's. The re-read must pass every
+	// check on its own rows; an ambiguous heading (heldRunFrom) keeps the
+	// first refusal. RunStart stays the verdict-bounded start: the provenance
+	// check keeps judging every line from there, never fewer.
+	var p flipPass
+	if _, err := latestPassRunFrom(lines, start, end, func(from int) error {
+		q, err := flipReadRun(lines, start, from, end, coverage)
+		if err == nil {
+			p = q
+		} else if seen != nil {
+			seen(err)
+		}
+		return err
+	}); err != nil {
+		return flipPass{}, err
+	}
+	return p, nil
+}
+
+// readCoverageRun receives only rows already bounded and read by flipReadRun.
+// Canonical coverage grants read-only record provenance, never a write stamp.
+func readCoverageRun(lines []string, start, from, end int, rows [][2]string, at []int, coverage Coverage) (flipPass, error) {
+	if !coverage.Released {
+		return flipPass{}, refuseFlip("coverage is not released for the v2 PASS")
+	}
+	byRecord := map[string]*evaluation.WitnessProvenance{}
+	seenRows := map[string]bool{}
+	for _, claim := range coverage.Claims {
+		if claim.Kind != "command" {
+			continue
+		}
+		w := claim.Witness
+		if !claim.Released || w == nil || w.Brief != coverage.BriefID || w.Row == "" || seenRows[w.Row] || !isObjectID(w.Landing) || !hex64Re.MatchString(w.RecordID) || byRecord[w.RecordID] != nil {
+			return flipPass{}, refuseFlip("v2 PASS has no unambiguous released record provenance")
+		}
+		seenRows[w.Row] = true
+		byRecord[w.RecordID] = w
+	}
+	if len(rows) != len(byRecord) {
+		return flipPass{}, refuseFlip("v2 PASS rows differ from its released record set")
+	}
+	date := rows[0][0]
+	if !flipDateRe.MatchString(date) {
+		return flipPass{}, refuseFlip("bad date: the latest PASS is dated %q, not YYYY-MM-DD", date)
+	}
+	if _, err := time.Parse("2006-01-02", date); err != nil {
+		return flipPass{}, refuseFlip("bad date: the latest PASS has no calendar date")
+	}
+	if date > flipToday() {
+		return flipPass{}, refuseFlip("bad date: the latest PASS is after today")
+	}
+	seen := map[string]bool{}
+	runner, cr, landing := "", "", ""
+	for _, row := range rows {
+		cell := evaluation.ParseRunnerCell(row[1])
+		w := byRecord[cell.RecordID]
+		if !flipRowDated(row) || row[0] != date || cell.Schema != evaluation.WitnessSchemaV2 || cell.Malformed || w == nil || seen[cell.RecordID] || w.Runner != cell.Identity || w.Date != row[0] || w.CR != cell.CR {
+			return flipPass{}, refuseFlip("v2 PASS rows do not match one released run")
+		}
+		if landing != "" && (landing != w.Landing || runner != w.Runner || cr != w.CR) {
+			return flipPass{}, refuseFlip("v2 PASS mixes record landings, runners or change requests")
+		}
+		runner, cr, landing = w.Runner, w.CR, w.Landing
+		seen[cell.RecordID] = true
+	}
+	pass := flipPass{Runner: runner, RecordLanding: landing, RecordRun: byRecord[evaluation.ParseRunnerCell(rows[0][1]).RecordID].RunDescription(), Run: strings.Join(lines[from:end], "\n"), RunStart: start,
+		StampErr: refuseFlip("v2 coverage provenance supplies no Verified-cell write stamp")}
+	for _, i := range at {
+		pass.Marks = append(pass.Marks, from+i)
+	}
+	pass.Marks = append(pass.Marks, end)
+	return pass, nil
+}
+
+// latestPassRunFrom is the run boundary every reader of the latest PASS run
+// shares (#4294, #5229): read is tried on [start, end), the span latestPassSpan
+// bounds; when it refuses and an entry heading lies in the span, it is tried
+// once more from the latest such heading (heldRunFrom), so an earlier entry's
+// tail is never read as this run. It returns the first line of the run read
+// accepted, or read's first refusal: when the retry also refuses, when no
+// heading narrows the span, or when the heading boundary is ambiguous.
+func latestPassRunFrom(lines []string, start, end int, read func(from int) error) (int, error) {
+	err := read(start)
+	if err == nil {
+		return start, nil
+	}
+	from, ok := heldRunFrom(lines, start, end)
+	if !ok || from == start {
+		return 0, err
+	}
+	if rerr := read(from); rerr != nil {
+		return 0, err
+	}
+	return from, nil
+}
+
+// flipReadLooseRun reads lines [from, end) as a run whose Runner cells lack
+// the `<login> @ <sha>` form, and nothing else wrong: at least one Date/Runner
+// row, every row dated with one calendar date no later than today, and every
+// Runner cell the same text, none of which reads `<login> @ <sha>`. It returns
+// that date and Runner cell; any other shape refuses, as flipReadRun would.
+func flipReadLooseRun(lines []string, from, end int) (date, runner string, err error) {
+	rows, _ := flipDateRunnerRows(lines[from:end])
+	if len(rows) == 0 {
+		return "", "", refuseFlip("runner mismatch: no Date/Runner rows are recorded for the latest PASS")
+	}
+	date, runner = rows[0][0], rows[0][1]
+	if !flipDateRe.MatchString(date) {
+		return "", "", refuseFlip("bad date: the latest PASS is dated %q, not YYYY-MM-DD", date)
+	}
+	if _, perr := time.Parse("2006-01-02", date); perr != nil {
+		return "", "", refuseFlip("bad date: the latest PASS is dated %q, not a calendar date", date)
+	}
+	if today := flipToday(); date > today {
+		return "", "", refuseFlip("bad date: the latest PASS is dated %s, after today (%s UTC)", date, today)
+	}
+	for _, r := range rows {
+		if !flipRowDated(r) {
+			return "", "", refuseFlip("runner mismatch: a row of the latest PASS has no Date or Runner")
+		}
+		if r[0] != date {
+			return "", "", refuseFlip("date mismatch: rows of the latest PASS carry %q and %q", date, r[0])
+		}
+		if r[1] != runner {
+			return "", "", refuseFlip("runner mismatch: rows of the latest PASS read %q and %q", runner, r[1])
+		}
+	}
+	if flipRunnerRe.MatchString(runner) {
+		return "", "", refuseFlip("runner mismatch: the latest PASS run reads <login> @ <sha> but did not read as one run")
+	}
+	return date, runner, nil
+}
+
+// latestPassSpan is the run selection every reader of "the recorded verify
+// pass" shares: flipLatestPass reads the run it bounds, and
+// evidenceVerifierInfo (the sign-off card and the one-step human close stamp)
+// reads the same run's first dated row, so no reader names an earlier run
+// (#5229). It returns the comment-stripped Evidence lines and the span
+// [start, end) of the latest strict PASS run: start is the line after the
+// verdict before it (0 when none), end the PASS marker's own line. It refuses,
+// as a *flipRefusal, when the latest unstruck verdict of any word is not the
+// strict bold PASS, when Date/Runner rows follow that PASS, or when live
+// content follows it under a protected table.
+func latestPassSpan(evidence string) (lines []string, start, end int, err error) {
+	return latestVerdictSpan(evidence, true)
+}
+
+// latestVerdictSpan is latestPassSpan's run boundary. passOnly keeps the
+// flip's rule (the latest verdict must be the strict bold PASS); without it
+// the span is the latest run whatever its verdict, for the `verifyrun
+// --check` audit alone (latestAuditRun, #9248). Every other refusal applies
+// in both modes.
+func latestVerdictSpan(evidence string, passOnly bool) (lines []string, start, end int, err error) {
+	stripped, unterminated := stripRowComments(evidence)
+	if unterminated >= 0 {
+		return nil, 0, 0, refuseFlip("Evidence carries an unterminated <!-- — the record cannot be read as written")
+	}
+	lines = strings.Split(stripped, "\n")
+	toks := flipVerdictTokens(lines)
+	li := latestVerdictIndex(toks)
 	if li < 0 {
-		return flipPass{}, refuseFlip("verdict mismatch: Evidence records no VERIFY verdict")
+		return nil, 0, 0, refuseFlip("verdict mismatch: Evidence records no VERIFY verdict")
 	}
 	last := toks[li]
-	if last.word != "PASS" {
-		return flipPass{}, refuseFlip("verdict mismatch: the latest recorded verdict is VERIFY: %s, not PASS", last.word)
+	if passOnly && last.word != "PASS" {
+		return nil, 0, 0, refuseFlip("verdict mismatch: the latest recorded verdict is VERIFY: %s, not PASS", last.word)
 	}
-	if !last.strict {
-		return flipPass{}, refuseFlip("non-strict PASS: the latest verdict is not the strict **VERIFY: PASS** marker — record the canonical bold marker; the gate is not loosened")
+	if passOnly && !last.strict {
+		return nil, 0, 0, refuseFlip("non-strict PASS: the latest verdict is not the strict **VERIFY: PASS** marker — record the canonical bold marker; the gate is not loosened")
 	}
-	start := 0
+	start = 0
 	for i := li - 1; i >= 0; i-- {
 		if toks[i].line < last.line {
 			start = toks[i].line + 1
@@ -465,7 +906,7 @@ func flipLatestPass(evidence string) (flipPass, error) {
 	// rows above this PASS belong to the run before it. Rows after the latest
 	// PASS mean the convention does not hold here: refuse, never guess.
 	if after, _ := flipDateRunnerRows(lines[last.line+1:]); len(after) > 0 {
-		return flipPass{}, refuseFlip("runner mismatch: %d Date/Runner row(s) follow the latest PASS — record each run's rows after the previous verdict and before its own", len(after))
+		return nil, 0, 0, refuseFlip("runner mismatch: %d Date/Runner row(s) follow the latest PASS — record each run's rows after the previous verdict and before its own", len(after))
 	}
 	if len(protectedMarkers(normalizedProtectedEvidence(stripped))) > 0 {
 		// A newer unfinished protected record must not borrow this PASS.
@@ -474,13 +915,29 @@ func flipLatestPass(evidence string) (flipPass, error) {
 		for _, line := range strings.Split(stripCode(stripped), "\n")[last.line+1:] {
 			line = strings.TrimSpace(strikethroughRe.ReplaceAllString(line, ""))
 			if line != "" && !strings.HasPrefix(line, ">") {
-				return flipPass{}, refuseFlip("protected table: live content follows the latest PASS; complete the current run before closing")
+				return nil, 0, 0, refuseFlip("protected table: live content follows the latest PASS; complete the current run before closing")
 			}
 		}
 	}
-	rows, at := flipDateRunnerRows(lines[start:last.line])
+	return lines, start, last.line, nil
+}
+
+// flipReadRun reads lines [from, end) as the run the strict PASS on line end
+// closes, with start the line after the verdict before it: its Date/Runner
+// rows must agree on one date and one `<login> @ <sha>`.
+func flipReadRun(lines []string, start, from, end int, coverage *Coverage) (flipPass, error) {
+	rows, at := flipDateRunnerRows(lines[from:end])
+	if len(rows) > 0 && coverage != nil && evaluation.ParseRunnerCell(rows[0][1]).Schema == evaluation.WitnessSchemaV2 {
+		return readCoverageRun(lines, start, from, end, rows, at, *coverage)
+	}
 	if len(rows) == 0 {
 		return flipPass{}, refuseFlip("runner mismatch: no Date/Runner rows are recorded for the latest PASS")
+	}
+	// The run reader and the witness reader read one set of witness rows
+	// (#5429): a witness row whose Date and Runner this reader did not read
+	// would be credited without them, so the span is not one run.
+	if w := flipUnreadWitness(lines[from:end], at); w != "" {
+		return flipPass{}, refuseRunner("run boundary: an execution witness row of the latest PASS span sits outside a Date/Runner table keyed by row: %q", w)
 	}
 	date, runner := rows[0][0], rows[0][1]
 	if !flipDateRe.MatchString(date) {
@@ -492,35 +949,53 @@ func flipLatestPass(evidence string) (flipPass, error) {
 	if today := flipToday(); date > today {
 		return flipPass{}, refuseFlip("bad date: the latest PASS is dated %s, after today (%s UTC)", date, today)
 	}
-	m0 := flipRunnerRe.FindStringSubmatch(runner)
+	cells := make([]string, 0, len(rows))
 	for _, r := range rows {
-		if r[0] == "" || normalizeMark(r[0]) == "" || r[1] == "" {
+		if !flipRowDated(r) {
 			return flipPass{}, refuseFlip("runner mismatch: a row of the latest PASS has no Date or Runner")
 		}
-		m := flipRunnerRe.FindStringSubmatch(r[1])
-		if m == nil {
+		if !flipRunnerRe.MatchString(r[1]) {
 			return flipPass{}, refuseFlip("sha mismatch: runner %q does not read <login> @ <sha>", r[1])
 		}
 		if r[0] != date {
 			return flipPass{}, refuseFlip("date mismatch: rows of the latest PASS carry %q and %q", date, r[0])
 		}
-		if m[1] != m0[1] {
-			return flipPass{}, refuseFlip("runner mismatch: rows of the latest PASS name %q and %q", m0[1], m[1])
-		}
-		if !strings.EqualFold(m[2], m0[2]) {
-			return flipPass{}, refuseFlip("sha mismatch: rows of the latest PASS name %s and %s", m0[2], m[2])
-		}
-		if r[1] != runner {
-			return flipPass{}, refuseFlip("runner mismatch: rows of the latest PASS read %q and %q", runner, r[1])
-		}
+		cells = append(cells, r[1])
 	}
-	p := flipPass{Runner: m0[1], SHA: m0[2], Run: strings.Join(lines[start:last.line], "\n"), RunStart: start}
-	p.Stamp, p.StampErr = flipStamp(date, m0)
+	// One run, one runner, one sha (#4299, #6767): runnerCellsAgree is the
+	// one reading of the run's Runner cells that `brief --check-verified`
+	// shares (latestPassRunnerRefusal).
+	login, sha, tail, err := runnerCellsAgree(cells)
+	if err != nil {
+		return flipPass{}, err
+	}
+	p := flipPass{Runner: login, SHA: sha, Cell: login + " @ " + sha + tail, Run: strings.Join(lines[from:end], "\n"), RunStart: start}
+	p.Stamp, p.StampErr = flipStamp(date, []string{runner, login, sha, tail})
 	for _, i := range at {
-		p.Marks = append(p.Marks, start+i)
+		p.Marks = append(p.Marks, from+i)
 	}
-	p.Marks = append(p.Marks, last.line)
+	p.Marks = append(p.Marks, end)
 	return p, nil
+}
+
+// flipRowDated reports whether a Date/Runner row (flipDateRunnerRows) carries
+// both cells: a Date that is not empty or a dash placeholder, and a Runner
+// that is not empty. A run with a row that fails it is not a PASS run, for
+// verifyflip's run reader and the held scan's latest-run rule alike.
+func flipRowDated(r [2]string) bool {
+	return r[0] != "" && normalizeMark(r[0]) != "" && r[1] != ""
+}
+
+// flipSHAAgree reports whether two Runner-cell shas name one commit: equal,
+// or the shorter is at least treeSHALen (the container receipt's tree token)
+// long and an exact prefix of the longer. A shorter abbreviation, a case
+// change or any other difference is a different sha. The closure audit
+// anchors the run's sha to the source separately (transitionWitnessTree).
+func flipSHAAgree(a, b string) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	return a == b || (len(a) >= treeSHALen && strings.HasPrefix(b, a))
 }
 
 // flipQualRe matches one trailing parenthetical qualifier of a Runner cell.
@@ -553,7 +1028,8 @@ func flipStamp(date string, m []string) (string, error) {
 }
 
 // flipDateRunnerRows returns (date, runner) for every data row of every table
-// in lines whose header names Date and Runner, and the index of each in lines. Like evidenceVerifierInfo it
+// in lines whose header names Date, Runner and a row key (flipRowKeyCols), and
+// the index of each in lines. Like evidenceVerifierInfo it
 // reads Date and Runner counted from the RIGHT, which survives an unescaped | in
 // a command; columns the header places to the right of Runner (a fail-first
 // table's Base) are skipped, not read as Runner.
@@ -570,19 +1046,23 @@ func flipDateRunnerRows(lines []string) (rows [][2]string, at []int) {
 			continue
 		}
 		if i+1 < len(lines) && separatorRowRe.MatchString(strings.Trim(strings.TrimSpace(lines[i+1]), "|")) {
-			hasDate, hasRunner := false, false
+			hasDate, hasRunner, keyed := false, false, false
 			hdr := splitRow(line)
 			trail = 0
 			for j, c := range hdr {
-				switch strings.ToLower(strings.TrimSpace(c)) {
-				case "date":
+				switch name := strings.ToLower(strings.TrimSpace(c)); {
+				case name == "date":
 					hasDate = true
-				case "runner":
+				case name == "runner":
 					hasRunner = true
 					trail = len(hdr) - 1 - j
+				case flipRowKeyCols[name]:
+					keyed = true
 				}
 			}
-			inTable = hasDate && hasRunner
+			// Only a table keyed by row credits a Verify row (flipRowKeyCols);
+			// a supplemental Probe/Observation table is not the run's (#7591).
+			inTable = hasDate && hasRunner && keyed
 			i++
 			continue
 		}
@@ -593,7 +1073,12 @@ func flipDateRunnerRows(lines []string) (rows [][2]string, at []int) {
 		if len(cells) < 2+trail {
 			continue
 		}
-		rows = append(rows, [2]string{strings.TrimSpace(cells[len(cells)-2-trail]), strings.TrimSpace(cells[len(cells)-1-trail])})
+		// A row's read-set token (build-less-brittle/15) names that row's own
+		// recorded inputs, so it differs row to row by design; it is not part
+		// of the run's runner and sha agreement, nor of the stamp. Only a token
+		// verifyrun writes, where it writes it, is removed (review S21); any
+		// other token-shaped text stays and takes part in that agreement.
+		rows = append(rows, [2]string{strings.TrimSpace(cells[len(cells)-2-trail]), stripLeadingReadSetToken(strings.TrimSpace(cells[len(cells)-1-trail]), writerReadsAtRe)})
 		at = append(at, i)
 	}
 	return rows, at
@@ -712,8 +1197,8 @@ func flipHeaderCols(lines []string, row, width int) (si, vi int, err error) {
 //     changed the Evidence section, must be the verifier's or a roster
 //     human's (flipJudgeHistory). The walk follows every parent of every merge, and a
 //     merge changed nothing only when it is the trivial result — its Evidence
-//     is one parent's, and no other parent's side added anything since their
-//     merge base (flipEvidenceChanged). A brief not at the same path since the
+//     is one parent's, and every other parent's Evidence is already a merge
+//     base's while the kept parent's is none of theirs (flipEvidenceChanged). A brief not at the same path since the
 //     PASS was recorded is could-not-check. And the working tree's Evidence
 //     must be HEAD's: an uncommitted deletion has neither a blame record nor a
 //     commit.
@@ -952,11 +1437,11 @@ func flipJudgeHistory(p evidenceActorPolicy, dir, base string, since []string) e
 			seen[c] = true
 			commits = append(commits, c)
 		}
-		out, err := historyGit(dir, "rev-list", "--full-history", c+"..HEAD", "--", base).Output()
+		hashes, err := flipHistoryWalk(dir, base, c)
 		if err != nil {
 			return fmt.Errorf("provenance: git rev-list %s..HEAD %s: %v", c, base, err)
 		}
-		for _, h := range strings.Fields(string(out)) {
+		for _, h := range hashes {
 			if !seen[h] {
 				seen[h] = true
 				commits = append(commits, h)
@@ -998,10 +1483,10 @@ func flipJudgeHistory(p evidenceActorPolicy, dir, base string, since []string) e
 // changed it when the two differ; a root commit always did. A merge changed
 // nothing only when it is the trivial result: its Evidence equals some parent
 // X's, and every other parent Y brought nothing X lacks — Y's Evidence equals
-// X's, or equals the Evidence at every merge base of X and Y (Y's side made no
-// net change). A merge that equals one parent but dropped what another parent's
-// side added — a later verifier FAIL resolved away — changed Evidence, and its
-// author is judged like any other.
+// X's, or Y's side made no net change by flipSideBroughtNothing. A merge that
+// equals one parent but dropped what another parent's side added — a later
+// verifier FAIL resolved away — changed Evidence, and its author is judged
+// like any other.
 func flipEvidenceChanged(dir, ev string, parents []string, evAt func(string) (string, error)) (bool, error) {
 	pev := make([]string, len(parents))
 	for i, par := range parents {
@@ -1024,19 +1509,12 @@ func flipEvidenceChanged(dir, ev string, parents []string, evAt func(string) (st
 			if err != nil {
 				return false, err
 			}
-			if len(bases) == 0 {
+			nothing, err := flipSideBroughtNothing(pev[x], pev[y], bases, evAt)
+			if err != nil {
+				return false, err
+			}
+			if !nothing {
 				trivial = false
-			}
-			for _, b := range bases {
-				bev, err := evAt(b)
-				if err != nil {
-					return false, err
-				}
-				if bev != pev[y] {
-					trivial = false
-				}
-			}
-			if !trivial {
 				break
 			}
 		}
@@ -1045,6 +1523,51 @@ func flipEvidenceChanged(dir, ev string, parents []string, evAt func(string) (st
 		}
 	}
 	return true, nil
+}
+
+// flipSideBroughtNothing reports whether a merge parent Y, with Evidence yev,
+// made no net change that the kept parent X, with Evidence xev, lacks, judged
+// against every merge base of X and Y. It holds when yev equals the Evidence
+// at SOME merge base, and xev equals the Evidence at NONE of them. No merge
+// base (unrelated histories) never holds.
+//
+// The two base tests are independent, so the answer is that rule for every
+// input and asks nothing of the caller. When xev == yev, a base that matches
+// yev also matches xev, so the rule cannot hold and the answer is false: the
+// pair does not make the merge trivial. False is the fail-closed answer for
+// equal Evidence, which the rule was not written for. flipEvidenceChanged
+// skips a parent whose Evidence equals the merge's before it asks, so today
+// it never passes equal Evidence.
+//
+// Why SOME base suffices for Y (#4466): a merge base is an ancestor of X, so
+// when Y's Evidence is a base's, every byte Y carries — a later FAIL included
+// — was already in X's own history. X lacking it means a commit on X's side
+// after that base removed it, and that commit is walked and judged on its own
+// (a merge on X's side by this same rule). The merge that keeps X then removes
+// nothing X's history had not already removed. The match is on the whole
+// section, so a base from before Y's verdict cannot stand in for Y. Requiring
+// EVERY base to match judged a criss-cross merge whose branch side is
+// unchanged since the newer base but differs from the older one.
+//
+// Why NO base may hold X's Evidence: when some base b' does, X's side made no
+// net change since b' while Y's side did, so a merge taken from b' would keep
+// Y's Evidence. The two sides then resolved one disagreement in opposite
+// directions, and the merge picked a side — that is judged.
+func flipSideBroughtNothing(xev, yev string, bases []string, evAt func(string) (string, error)) (bool, error) {
+	some, xAt := false, false
+	for _, b := range bases {
+		bev, err := evAt(b)
+		if err != nil {
+			return false, err
+		}
+		if bev == yev {
+			some = true
+		}
+		if bev == xev {
+			xAt = true
+		}
+	}
+	return some && !xAt, nil
 }
 
 // flipMergeBases lists every merge base of a and b. Unrelated histories have
@@ -1061,16 +1584,18 @@ func flipMergeBases(dir, a, b string) ([]string, error) {
 	if !isObjectID(a) || !isObjectID(b) {
 		return nil, fmt.Errorf("git merge-base: operands must be commit object ids, got %q and %q", a, b)
 	}
-	out, err := historyGitEnv(exec.Command("git", "--no-replace-objects", "-c", "diff.algorithm=myers",
-		"-C", dir, "merge-base", "--all", "--end-of-options", a, b)).Output()
-	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) && ee.ExitCode() == 1 && len(strings.TrimSpace(string(out))) == 0 {
-			return nil, nil
+	return memoMergeBases(dir, a, b, func() ([]string, error) {
+		out, err := historyGitEnv(exec.Command("git", "--no-replace-objects", "-c", "diff.algorithm=myers",
+			"-C", dir, "merge-base", "--all", "--end-of-options", a, b)).Output()
+		if err != nil {
+			var ee *exec.ExitError
+			if errors.As(err, &ee) && ee.ExitCode() == 1 && len(strings.TrimSpace(string(out))) == 0 {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("git merge-base %s %s: %v", a, b, err)
 		}
-		return nil, fmt.Errorf("git merge-base %s %s: %v", a, b, err)
-	}
-	return strings.Fields(string(out)), nil
+		return strings.Fields(string(out)), nil
+	})
 }
 
 // flipAbsent is what flipEvidenceAt returns for a revision where the file does
@@ -1081,15 +1606,30 @@ const flipAbsent = "\x00absent"
 // A revision where the file does not exist yields a sentinel no Evidence text
 // can equal; any other git failure is an error.
 func flipEvidenceAt(dir, rev, base string) (string, error) {
-	if historyGit(dir, "cat-file", "-e", rev+":./"+base).Run() != nil {
-		if historyGit(dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}").Run() != nil {
+	if !memoBlobKnown(dir, rev, base) && historyGit(dir, "cat-file", "-e", rev+":./"+base).Run() != nil {
+		_, err, supported := commitReadOutput(gitCoreForCommits(dir, rev), rev)
+		if !supported {
+			err = historyGit(dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}").Run()
+		}
+		if err != nil {
 			return "", fmt.Errorf("git cannot resolve %s in %s", rev, dir)
 		}
 		return flipAbsent, nil
 	}
-	out, err := historyGit(dir, "show", rev+":./"+base).Output()
+	out, err := memoBlobAt(dir, rev, base, func() ([]byte, error) {
+		return historyGit(dir, "show", rev+":./"+base).Output()
+	})
 	if err != nil {
 		return "", fmt.Errorf("git show %s:%s: %v", rev, base, err)
 	}
 	return extractEvidence(strings.ReplaceAll(string(out), "\r\n", "\n")), nil
+}
+
+// flipHistoryWalk retains Git's full-history path selection. The selected
+// in-process PathHistory iterator exposes all reachable commits, not this
+// exclusion and merge-simplification query; its native oracle is qualified by
+// TestFlipHistoryParity, including a merge that drops the path.
+func flipHistoryWalk(dir, base, since string) ([]string, error) {
+	out, err := historyGit(dir, "rev-list", "--full-history", since+"..HEAD", "--", base).Output()
+	return strings.Fields(string(out)), err
 }

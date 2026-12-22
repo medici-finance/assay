@@ -1,6 +1,7 @@
 package reviewtest_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	rf "github.com/medici-finance/assay/tools/desk/internal/reviewflow"
 )
 
@@ -90,6 +92,22 @@ func TestReviewContractFlow(t *testing.T) {
 				c.Lanes[0].State = "stale"
 			}},
 			{"body-human-gate", "HUMAN-GATE", "SURFACE", func(c *rf.ObservedChange) { approve(c); c.Facts.Change.Body = "Gate: human" }},
+			{"draft-policy-hold", "FLIP", "FLIP-VERB", func(c *rf.ObservedChange) {
+				approve(c)
+				c.Facts.Change.IsDraft = true
+				c.Facts.Change.MergeStateStatus = "BLOCKED"
+				c.Facts.Change.Mergeable = "MERGEABLE"
+			}},
+			{"ready-policy-hold", "CHECK", "SURFACE", func(c *rf.ObservedChange) {
+				approve(c)
+				c.Facts.Change.MergeStateStatus = "BLOCKED"
+				c.Facts.Change.Mergeable = "MERGEABLE"
+			}},
+			{"unread-policy-hold", "MERGE-STATE-UNKNOWN", "SURFACE", func(c *rf.ObservedChange) {
+				approve(c)
+				c.Facts.Change.IsDraft = true
+				c.Facts.Change.MergeStateStatus = "BLOCKED"
+			}},
 			{"body-reverified", "MERGE-NOW", "SURFACE", func(c *rf.ObservedChange) { approve(c); c.Facts.Reviews.BodyEditReverified = true }},
 			{"same-head-block", "SUSPECT-APPROVAL", "SURFACE", func(c *rf.ObservedChange) {
 				c.Facts.Reviews = rf.ReduceReviews([]rf.ReviewFact{{Reviewer: true, State: "CHANGES_REQUESTED", CommitID: c.Identity.Head}, {Reviewer: true, State: "APPROVED", CommitID: c.Identity.Head}}, c.Identity.Head)
@@ -284,7 +302,7 @@ func TestReviewContractFlow(t *testing.T) {
 	t.Run("legacy-command-oracle", func(t *testing.T) {
 		var cases []oracleCase
 		fixture(t, "oracle.json", &cases)
-		bin := build(t)
+		bin := build(t, "deskboard", "reviewloop")
 		for _, c := range cases {
 			if c.Tool != "deskboard" && c.Tool != "reviewloop" {
 				continue
@@ -306,7 +324,7 @@ func TestReviewContractFlow(t *testing.T) {
 
 // Compile a real production-source overlay and require the designated behavioral
 // assertion to fail. Compilation errors and unrelated failures are not kills.
-func contractMutation(t *testing.T, relative, old, replacement, run, diagnostic string) {
+func contractMutation(t *testing.T, relative, old, replacement, run, diagnostic string, packages ...string) {
 	t.Helper()
 	root := moduleRoot(t)
 	source := filepath.Join(root, relative)
@@ -329,11 +347,15 @@ func contractMutation(t *testing.T, relative, old, replacement, run, diagnostic 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "test", "-overlay", path, "-count=1", "-timeout=60s", "-v", "-run", run, "./internal/reviewtest")
+	pkg := "./internal/reviewtest"
+	if len(packages) > 0 {
+		pkg = packages[0]
+	}
+	cmd := exec.CommandContext(ctx, "go", "test", "-overlay", path, "-count=1", "-timeout=60s", "-v", "-run", run, pkg)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off")
-	out, e := cmd.CombinedOutput()
-	if e == nil || !strings.Contains(string(out), diagnostic) || !strings.Contains(string(out), "--- FAIL: TestReview") {
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off", "GOFLAGS=-overlay="+path, "ASSAY_REVIEW_CONTRACT_MUTANT=1")
+	out, e := goquiet.Cmd(cmd).CombinedOutput()
+	if e == nil || !strings.Contains(string(out), diagnostic) || !strings.Contains(string(out), "--- FAIL: "+strings.Split(strings.TrimPrefix(run, "^"), "$")[0]) {
 		t.Fatalf("mutation did not fail designated assertion: %v\n%s", e, out)
 	}
 	t.Logf("killed production mutation: %s (%s)", relative, diagnostic)
@@ -355,4 +377,65 @@ func TestReviewContractRoundTrip(t *testing.T) {
 		t.Fatal("round trip changed result", e)
 	}
 
+}
+
+// Old v1 snapshots did not carry Mergeable. That absence remains readable but
+// cannot make a BLOCKED draft eligible. Explicit null remains a malformed fact.
+func TestReviewMergeableCompatibility(t *testing.T) {
+	var schema map[string]any
+	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "..", "..", "schemas", "review-observation-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, verdict := range []string{"", "MERGEABLE"} {
+		t.Run(verdict, func(t *testing.T) {
+			in, policy := observationFixture()
+			c := &in.Changes[0]
+			approve(c)
+			c.Facts.Change.IsDraft = true
+			c.Facts.Change.MergeStateStatus = "BLOCKED"
+			c.Facts.Change.Mergeable = verdict
+			data, err := json.Marshal(observation(t, in, policy))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc any
+			if err := json.Unmarshal(data, &doc); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkSchema(schema, schema, doc); err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := rf.DecodeObservation(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := rf.PlanObservation(decoded, policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "MERGE-STATE-UNKNOWN"
+			if verdict == "MERGEABLE" {
+				want = "FLIP"
+			}
+			if got := plan.Result.Rows[0].Action; got != want {
+				t.Fatalf("got %s want %s", got, want)
+			}
+			if verdict == "" && len(plan.Verbs) != 0 {
+				t.Fatal("missing conflict verdict acquired an effect")
+			}
+			if verdict == "MERGEABLE" {
+				nullData := bytes.Replace(data, []byte(`"Mergeable":"MERGEABLE"`), []byte(`"Mergeable":null`), 1)
+				if bytes.Equal(nullData, data) {
+					t.Fatal("mergeable fact absent from encoded observation")
+				}
+				if _, err := rf.DecodeObservation(nullData); err == nil {
+					t.Fatal("null Mergeable accepted")
+				}
+			}
+		})
+	}
 }

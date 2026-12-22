@@ -189,9 +189,120 @@ func TestCrossModuleTestsAreTriggeredByWhatTheyRead(t *testing.T) {
 // job and read-coverage parser rather than adding a second workflow checker.
 // regression: desktools-v2/64
 func TestPerfRunnerCI(t *testing.T) {
+	ciAssertPublicLayoutRow(t, "loopadmin/runner/request_test.go")
+}
+
+// TestDeskdImageContractCI holds the same public-layout guarantee for the
+// deskd build contract: its registry row's workflow reaches the
+// tools/desk shard on pull_request and push, and no path filter hides the
+// Makefile or images/deskd/ edits it reads.
+func TestDeskdImageContractCI(t *testing.T) {
+	ciAssertPublicLayoutRow(t, "tools/desk/internal/cellapi/deskdimage_test.go")
+}
+
+// TestWorkflowFoundationCI keeps this contract reader live without tools.yml.
+func TestWorkflowFoundationCI(t *testing.T) {
+	ciAssertPublicLayoutRow(t, "workflow/store/foundation_test.go")
+	ciAssertPublicLayoutRow(t, "workflow/store/mirror_test.go")
+	const name = ".github/workflows/assay-workflow.yml"
+	raw, err := os.ReadFile(filepath.Join("../../../..", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, found := ciWorkflowJobLines(t, string(raw), name, "test")
+	if !found || !regexp.MustCompile(`(?m)^    runs-on: ubuntu-latest[ \t]*$`).MatchString(strings.Join(job, "\n")) {
+		t.Fatal(name + ": PostgreSQL service qualification requires the admitted Ubuntu Docker host; the regular builder has no Docker daemon")
+	}
+}
+
+// TestWorkflowRefreshCI requires the dedicated explicit PostgreSQL environment
+// and a named joined PASS: ordinary no-DSN skips do not qualify this integration.
+func TestWorkflowRefreshCI(t *testing.T) {
+	ciAssertPublicLayoutRow(t, "workflow/store/refresh_schema_test.go")
+	ciAssertPublicLayoutRow(t, "tools/desk/internal/deskkit/mirror_joined_test.go")
+	raw, err := os.ReadFile("../../../../.github/workflows/assay-workflow.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{"ASSAY_TEST_POSTGRES_DSN: postgresql://", `test -n "$ASSAY_TEST_POSTGRES_DSN"`, "go test -count=1 -race -timeout=180s -v -run '^TestMirrorPersistedReadThroughJoin$' ./internal/deskkit", `grep -F -- '--- PASS: TestMirrorPersistedReadThroughJoin ' "$out"`} {
+		if !strings.Contains(string(raw), required) {
+			t.Fatal("dedicated PostgreSQL integration lacks required execution proof", required)
+		}
+	}
+}
+
+// regression: F-provision-ci-execution-proof
+func TestWorkflowRefreshProvisionCI(t *testing.T) {
+	ciAssertPublicLayoutRow(t, "workflow/store/refresh_provision_test.go")
+	ciAssertPublicLayoutRow(t, "tools/desk/internal/deskkit/mirror_joined_test.go")
+	raw, e := os.ReadFile("../../../../.github/workflows/assay-workflow.yml")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, required := range []string{`test -n "$ASSAY_TEST_POSTGRES_DSN"`, "go test -count=1 -race -timeout=180s -v -run '^TestMirrorProvisionedReadThrough$' ./internal/deskkit", `grep -F -- '--- PASS: TestMirrorProvisionedReadThrough ' "$provisioned"`} {
+		if !strings.Contains(string(raw), required) {
+			t.Fatal("dedicated provisioned-role join lacks required execution proof", required)
+		}
+	}
+}
+
+// ciAssertPublicLayoutRow runs one registry row's event reachability and read
+// coverage against the workflow in the public source layout, without the
+// house-only tools.yml fixture the full sweep above skips on.
+func ciAssertPublicLayoutRow(t *testing.T, test string) {
+	t.Helper()
 	const root = "../../../.."
 	for _, e := range ciCrossModuleRegistry() {
-		if e.test != "loopadmin/runner/request_test.go" {
+		if e.test != test {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(root, e.workflow))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range []string{"pull_request", "push"} {
+			job := e.prJob
+			if event == "push" {
+				job = e.pushJob
+			}
+			ciAssertEventReachesJob(t, string(raw), e.workflow, e.module, event, job, e.runInvokes, e.test, e.why)
+			content := string(raw)
+			// The source workflow deliberately has unfiltered event headers.
+			// The legacy path helper refuses that shape; recognize it explicitly
+			// without relaxing its fail-closed behavior for other registry rows.
+			if !regexp.MustCompile(`(?m)^  ` + event + `:[ \t]*$`).MatchString(content) {
+				t.Fatal(test + ": workflow event " + event + " is absent or has an unqualified shape")
+			}
+			if _, filtered := ciOnEventKey(t, content, e.workflow, event, "paths"); filtered {
+				for _, fault := range ciReadCoverage(t, root, workflowEventPaths(t, content, e.workflow, event), e.reads) {
+					t.Error(fault)
+				}
+			}
+			if ignored, ok := ciOnEventKey(t, content, e.workflow, event, "paths-ignore"); ok {
+				for _, fault := range ciReadCoverage(t, root, ciPathsIgnoreGlobs(ignored), e.reads) {
+					t.Error(test + ": dependency read hidden by on." + event + ".paths-ignore: " + fault)
+				}
+			}
+		}
+		return
+	}
+	t.Fatal(test + " is absent from the cross-module registry")
+}
+
+// TestGitcoreConsumerCI enforces /76 source rows when the legacy tools.yml fixture is absent.
+func TestGitcoreConsumerCI(t *testing.T) {
+	const root = "../../../.."
+	want := map[string]bool{
+		"gitcore/ackguard_test.go":                               true,
+		"gitcore/claimref_guard_test.go":                         true,
+		"gitcore/fetchtags_guard_test.go":                        true,
+		"tools/desk/internal/reviewtest/prepare_test.go":         true,
+		"tools/desk/internal/gitquiet/gitquiet_test.go":          true,
+		"tools/desk/internal/deskkit/ambienttoken_guard_test.go": true,
+		"tools/desk/internal/deskkit/forge_surface_test.go":      true,
+	}
+	for _, e := range ciCrossModuleRegistry() {
+		if !want[e.test] {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(root, e.workflow))
@@ -216,20 +327,36 @@ func TestPerfRunnerCI(t *testing.T) {
 					t.Error(fault)
 				}
 			}
-			if _, ignored := ciOnEventKey(t, content, e.workflow, event, "paths-ignore"); ignored {
-				t.Fatal("runner dependency reads must not be hidden by an unqualified paths-ignore filter")
+			if ignored, ok := ciOnEventKey(t, content, e.workflow, event, "paths-ignore"); ok {
+				for _, fault := range ciReadCoverage(t, root, ciPathsIgnoreGlobs(ignored), e.reads) {
+					t.Error(e.test + ": runner dependency read hidden by on." + event + ".paths-ignore: " + fault)
+				}
 			}
 		}
-		return
+		delete(want, e.test)
 	}
-	t.Fatal("runner dependency guard is absent from the cross-module registry")
+	if len(want) != 0 {
+		t.Fatalf("Git owner consumer CI rows missing: %v", want)
+	}
 }
 
 // ciCrossModuleRegistry is the hand-maintained roster of tests that deliberately
 // read outside their own Go module. Both tests in this file consume it: the
 // trigger/reachability guard above, and the staleness scanner below.
 func ciCrossModuleRegistry() []ciEntry {
-	floorJob := ciJobRef{id: "build-test", check: "build-test"}
+	// ci.yml's build-test is sharded: the suite runs in the build-test-shard
+	// matrix and `build-test` is only the aggregator that carries the required
+	// check name. Each row points at the leg that RUNS its command: `rest` for
+	// the module sweep and the role-claims regressions; `statusgen` for
+	// statusgen's own suite (#8639); a desk-K leg for tools/desk's `go test`.
+	// desk-1 stands for every desk leg — they run one shared step, and the
+	// partition script refuses a split that drops or repeats a package
+	// (.github/scripts/go-test-shard.py).
+	floorJob := ciJobRef{id: "build-test-shard", matrixValue: "rest", check: "build-test-shard (rest)"}
+	statusgenJob := ciJobRef{id: "build-test-shard", matrixValue: "statusgen", check: "build-test-shard (statusgen)"}
+	const statusgenInvoke = "cd statusgen && go test -timeout 20m ./..."
+	deskFloorJob := ciJobRef{id: "build-test-shard", matrixValue: "desk-1", check: "build-test-shard (desk-1)"}
+	deskShardInvokes := []string{"go-test-shard.py --shards", `cd tools/desk && go test -timeout 20m "${pkgs[@]}"`}
 
 	toolsDeskJob := ciJobRef{
 		id:          "test",
@@ -262,68 +389,171 @@ func ciCrossModuleRegistry() []ciEntry {
 	}
 
 	registry := []ciEntry{
+		{test: "workflow/store/refresh_provision_test.go", module: "workflow", workflow: ".github/workflows/assay-workflow.yml",
+			prJob: ciJobRef{id: "test", check: "test"}, pushJob: ciJobRef{id: "test", check: "test"},
+			reads:      []string{"spec/coordination-store-v1.md", "forgeread/mirror/", "forgeread/refresh/"},
+			runInvokes: []string{"cd workflow", "go test -count=1 -race -timeout=180s ./..."},
+			why:        "operator initialization catalog/known-state controls read the canonical schema and existing refresh/kernel owners"},
+
+		{test: "workflow/store/refresh_schema_test.go", module: "workflow", workflow: ".github/workflows/assay-workflow.yml",
+			prJob: ciJobRef{id: "test", check: "test"}, pushJob: ciJobRef{id: "test", check: "test"},
+			reads:      []string{"spec/coordination-store-v1.md", "forgeread/mirror/", "forgeread/refresh/", ".github/workflows/assay-workflow.yml"},
+			runInvokes: []string{"cd workflow", "go test -count=1 -race -timeout=180s ./..."},
+			why:        "canonical refresh schema, lower SQL controls and pure coordinator/kernel dependencies run against an explicit disposable database"},
+		{test: "tools/desk/internal/deskkit/mirror_joined_test.go", module: "tools/desk", workflow: ".github/workflows/assay-workflow.yml",
+			prJob: ciJobRef{id: "test", check: "test"}, pushJob: ciJobRef{id: "test", check: "test"},
+			reads:      []string{"workflow/", "forgeread/", "tools/desk/", ".github/workflows/assay-workflow.yml"},
+			runInvokes: []string{"cd tools/desk", "go test -count=1 -race -timeout=180s -v -run '^TestMirrorPersistedReadThroughJoin$' ./internal/deskkit", "grep -F -- '--- PASS: TestMirrorPersistedReadThroughJoin '", "go test -count=1 -race -timeout=180s -v -run '^TestMirrorProvisionedReadThrough$' ./internal/deskkit", "grep -F -- '--- PASS: TestMirrorProvisionedReadThrough '"},
+			why:        "actual native SDK/source/coordinator/SQL Store join requires the selected PostgreSQL service and named PASS; a missing fixture or skipped test is not evidence"},
+		{test: "workflow/store/mirror_test.go", module: "workflow", workflow: ".github/workflows/assay-workflow.yml",
+			prJob: ciJobRef{id: "test", check: "test"}, pushJob: ciJobRef{id: "test", check: "test"},
+			reads:      []string{"spec/coordination-store-v1.md", "forgeread/go.mod", "forgeread/mirror/", ".github/workflows/assay-workflow.yml"},
+			runInvokes: []string{"cd workflow", "go test -count=1 -race -timeout=180s ./..."},
+			why:        "the canonical SQL mirror consumes the kernel, conformance helpers, schema and workflow through executable controls"},
+
+		{test: "workflow/store/foundation_test.go", module: "workflow", workflow: ".github/workflows/assay-workflow.yml",
+			prJob: ciJobRef{id: "test", check: "test"}, pushJob: ciJobRef{id: "test", check: "test"},
+			reads:      []string{"spec/coordination-store-v1.md", ".github/workflows/assay-workflow.yml"},
+			runInvokes: []string{"cd workflow", "go test -count=1 -race -timeout=180s ./..."},
+			why:        "the canonical PostgreSQL foundation contract and workflow are executable inputs, not build-only documentation"},
+
+		{test: "gitcore/ackguard_test.go", module: "gitcore", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			reads: []string{"gitcore/", "tools/desk/"}, runInvokes: []string{`*/gitcore|gitcore) extra="GOWORK=off go test -count=1 -timeout=300s . ./gittest"`},
+			why: "the lifted Git owner retains desk and public-owner source coverage; actual source CI execution is required"},
+		{test: "gitcore/claimref_guard_test.go", module: "gitcore", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			reads: []string{"gitcore/", "tools/desk/"}, runInvokes: []string{`*/gitcore|gitcore) extra="GOWORK=off go test -count=1 -timeout=300s . ./gittest"`},
+			why: "the lifted Git owner retains desk and public-owner source coverage; actual source CI execution is required"},
+		{test: "gitcore/fetchtags_guard_test.go", module: "gitcore", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			reads: []string{"gitcore/", "tools/desk/"}, runInvokes: []string{`*/gitcore|gitcore) extra="GOWORK=off go test -count=1 -timeout=300s . ./gittest"`},
+			why: "the lifted Git owner retains desk and public-owner source coverage; actual source CI execution is required"},
+		{test: "tools/desk/internal/reviewtest/prepare_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads: []string{"gitcore/", "tools/desk/"}, runInvokes: deskShardInvokes,
+			why: "the lifted Git owner retains desk and public-owner source coverage; actual source CI execution is required"},
+		{test: "tools/desk/internal/gitquiet/gitquiet_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads: []string{"gitcore/", "tools/desk/"}, runInvokes: deskShardInvokes,
+			why: "the lifted Git owner retains desk and public-owner source coverage; actual source CI execution is required"},
+		{test: "tools/desk/internal/deskkit/ambienttoken_guard_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads: []string{"gitcore/", "tools/desk/"}, runInvokes: deskShardInvokes,
+			why: "the lifted Git owner retains desk and public-owner source coverage; actual source CI execution is required"},
+		{test: "tools/desk/internal/deskkit/forge_surface_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads: []string{"gitcore/", "tools/desk/"}, runInvokes: deskShardInvokes,
+			why: "the lifted Git owner retains desk and public-owner source coverage; actual source CI execution is required"},
+		{
+			test: "statusgen/cellop_record_test.go", module: "statusgen",
+			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
+			reads:      []string{"docs/streams"},
+			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
+			why:        "the completion regression reads the retained evidence record; unfiltered source CI runs statusgen tests on evidence-only edits",
+		},
+		{test: "tools/desk/internal/deskkit/declaredscope_corpus_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads: []string{"docs/streams"}, runInvokes: deskShardInvokes,
+			why: "the Context files: ratchet (#3697) parses every brief and its list under docs/streams; a docs-only diff is exactly the one that adds a refused declaration, and the unfiltered desk shards run it on every pull request"},
+		{test: "tools/desk/cmd/cellctl/kube_compat_preparation_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"containers/k8s/compatibility/prepare.py", "containers/k8s/compatibility/desk-session.py"}, runInvokes: deskShardInvokes, why: "Compiled preparation CLI checks the exact delegate and image-owned initializer against cold synthetic volumes; workflow has no path filter"},
+		{test: "tools/desk/internal/kubecompat/profile_contract_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"containers/k8s/compatibility/cellctl-config.schema.json", "containers/k8s/compatibility/desk-session.py", "containers/k8s/compatibility/prepare.py", "containers/k8s/compatibility/prepare.test.py", "containers/k8s/check.py", "containers/k8s/testdata/mutations.py"}, runInvokes: deskShardInvokes, why: "Pins compatibility source/schema, hash parity, cold preparation and a checker source-tree snapshot across fixture imports; workflow has no path filter"},
+
+		{test: "qualgen/check_test.go", module: "qualgen", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			reads:      []string{"schemas/qualgen-check-v1.json"},
+			runInvokes: []string{`*/qualgen|qualgen) extra="GOWORK=off go test -count=1 -timeout=60s -run '^(TestM2.*|TestCLILegacyForms)$' ." ;;`},
+			why:        "TestCLILegacyForms compares the real check wire shape with the published schema on pull requests and main."},
+		{test: "perfrec/v4_schema_test.go", module: "perfrec", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			reads:      []string{"schemas/perf-v4.json"},
+			runInvokes: []string{`*/perfrec|perfrec) extra="go test ./..." ;;`},
+			why:        "The exact v4 reference schema derives from canonical recorder types; unfiltered source CI runs the perfrec suite on schema-only edits."},
+		{
+			test: "statusgen/regressionfloor_test.go", module: "statusgen",
+			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
+			reads:      []string{"docs/contracts.md", "loopadmin/runner/conformance/conformance_test.go", "tools/desk/cmd/deskclaim-ref/deskclaimref_test.go"},
+			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
+			why:        "the repository regression floor resolves contract rows and retained sibling-module test bodies; unconditional PR/main statusgen tests cover documentation-only and sibling-only edits",
+		},
+		{
+			test: "statusgen/lifecycleworkflow_test.go", module: "statusgen",
+			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
+			reads:      []string{"ci/staged-workflows/lifecycle-preflight.yml"},
+			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
+			why:        "the unconditional statusgen suite executes the prospective lifecycle job's head binding and refusal propagation when its staged workflow changes",
+		},
 		{
 			test: "statusgen/boardcohort_test.go", module: "statusgen",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
 			reads:      []string{"docs/streams", "statusgen/testdata/witness-admission"},
-			runInvokes: []string{"cd statusgen && go test ./... && go vet ./..."},
+			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
 			why:        "the source-bound board cohort reads current delivery declarations and alias registry; unfiltered push and pull_request run the statusgen suite even on metadata-only changes",
 		},
 
-		{test: "tools/desk/cmd/writeguard/policy_consumers_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+		{test: "tools/desk/cmd/writeguard/policy_consumers_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"deskcore/", "docs/write-policy-consumers.md", "docs/contracts.md", "tools/desk/internal/arch/markers.txt", "Dockerfile", "images/assay-harness/Dockerfile", "**/*.go"},
-			runInvokes: []string{`*/tools/desk|tools/desk) extra="go test ./..."`, `eval "$extra"`},
+			runInvokes: deskShardInvokes,
 			why:        "the write-policy census scans production Go declarations across the source tree and packages deskcore for an offline external consumer; the source workflow is unfiltered"},
-		{test: "tools/desk/cmd/writeguard/policy_parity_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+		{test: "tools/desk/cmd/writeguard/policy_parity_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"deskcore/"},
-			runInvokes: []string{`*/tools/desk|tools/desk) extra="go test ./..."`, `eval "$extra"`},
+			runInvokes: deskShardInvokes,
 			why:        "the actual built writeguard hook is compared with the core, then uses disposable mutated copies of that producer; deskcore-only edits must rerun parity"},
 
-		{test: "tools/desk/internal/reviewtest/observation_boundary_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+		{test: "tools/desk/internal/deskkit/reviewcallers_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"plugins/assay/scripts/pr-monitor.sh", "plugins/assay/scripts/pr-monitor.test.sh"},
+			runInvokes: deskShardInvokes,
+			why:        "caller qualification executes shipped shell monitor and compatibility tests; the source workflow is unfiltered"},
+		{test: "tools/desk/internal/reviewtest/callers_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads: []string{"plugins/assay/scripts/pr-monitor.sh"}, runInvokes: deskShardInvokes,
+			why: "prose/discrete parity executes the actual monitor against a production collector fixture and built planner; unfiltered desk CI runs after shell-only edits"},
+		{test: "tools/desk/internal/reviewtest/observation_boundary_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"schemas/review-observation-v1.json"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the review observation wire schema must qualify against its actual internal Go decoder and planner; the unconditional desk module test job runs on schema-only changes"},
+		{test: "tools/desk/internal/reviewprofile/contract_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"schemas/review-assessment-v1.json", "spec/review-assessment-v1.md"},
+			runInvokes: deskShardInvokes,
+			why:        "the review assessment wire schema must match the reviewprofile reader's closed shape and the spec's manifest digest vector must match its digest; the unconditional desk module test job runs on schema- and spec-only changes"},
 		{
 			test: "loopadmin/runner/request_test.go", module: "loopadmin",
 			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
 			reads:      []string{"perfrec/"},
-			runInvokes: []string{`*/loopadmin|loopadmin) extra="GOWORK=off go test ./..." ;;`},
+			runInvokes: []string{`*/loopadmin|loopadmin) extra="GOWORK=off go test -skip '^Test(Journal(SharedStoreRestart|IncarnationPaused|PassiveRestore|RuntimeGrants)|LoopAdminLaunchBudgetBrake)$' ./..." ;;`},
 			why:        "Runner dependency isolation observes the exact local perfrec module closure through go list; the unfiltered source workflow executes its suite after any producer or dependency edit.",
 		},
 		{
 			test: "tools/desk/cmd/deskboard/flow_45_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
-			reads:      []string{"statusgen/testdata/flowqueue/gate-scores.golden.json"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"statusgen/testdata/flowqueue/gate-scores.golden.json", "statusgen/verifyqueue/"},
+			runInvokes: deskShardInvokes,
 			why:        "deskboard reads the verification-queue rows statusgen printed for the shared fixture, so a statusgen-only change to the queue classification is checked against its consumer on every PR",
 		},
 		{
 			test: "tools/desk/cmd/verifyloop/flow_45_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads: []string{
 				"statusgen/testdata/flowqueue/gate-scores.golden.json",
 				"statusgen/testdata/flowqueue/docs/streams",
+				"statusgen/verifyqueue/",
 			},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "verifyloop plans the shared fixture tree under the canonical queue rows statusgen printed for it, so a statusgen-only change to the classification or the fixture is checked against its consumer on every PR",
 		},
 		{
 			test: "statusgen/acceptanceci_test.go", module: "statusgen",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
 			reads: []string{
 				".github/workflows/assay-statusgen.yml", ".github/workflows/verify-gate-close.yml",
 				"ci/staged-workflows/assay-statusgen.yml", "ci/staged-workflows/verify-gate-close.yml",
 				"tools/ci-load/activation/assay-statusgen.yml",
 			},
-			runInvokes: []string{"cd statusgen && go test ./..."},
+			runInvokes: []string{statusgenInvoke},
 			why:        "the unconditional statusgen suite checks acceptance flags, mapped humans and read credentials across every authoritative workflow source and retry",
 		},
 		{
 			test: "statusgen/verifykitblocked_test.go", module: "statusgen",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
 			reads:      []string{"tools/desk/cmd/deskdispatch/references/verifier-prompt.md"},
-			runInvokes: []string{"cd statusgen && go test ./..."},
+			runInvokes: []string{statusgenInvoke},
 			why:        "the unconditional statusgen suite feeds the actual verifier kit marker into the flip reader to prove blocked runs supersede and bound passing runs",
+		},
+		{
+			test: "statusgen/testsharded_test.go", module: "statusgen",
+			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
+			reads:      []string{".github/scripts/go-test-shard.py"},
+			runInvokes: []string{statusgenInvoke},
+			why:        "the sharded-runner fixture copies the shared test splitter beside the script, so a splitter edit is checked by the unconditional statusgen suite",
 		},
 		{
 			test: "statusgen/claimbridge_test.go", module: "statusgen",
@@ -334,97 +564,162 @@ func ciCrossModuleRegistry() []ciEntry {
 		},
 		{
 			test: "tools/desk/cmd/deskpushguard/hookentrypoints_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"Makefile", "scripts/build-windows.ps1", "tools/desk/hooks/pre-push"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the unconditional build-test floor checks both hook installer entrypoints (the Makefile recipe under /bin/sh, as the runner has no make) and the published anchored hook",
 		},
 		{
+			test: "tools/desk/internal/cellapi/deskdimage_test.go", module: "tools/desk",
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"Makefile", "images/deskd/Dockerfile", "images/deskd/Dockerfile.dockerignore"},
+			runInvokes: deskShardInvokes,
+			why:        "the deskd build contract parses the root Makefile and the deskd Dockerfile and ignore file; the unconditional build-test floor runs it on any edit to them",
+		},
+		{
+			test: "tools/desk/internal/forgeservice/auth/testdata/qualify_fixture.py", module: "tools/desk",
+			workflow: ".github/workflows/ci.yml", prJob: ciJobRef{id: "forge-local-authority", check: "forge-local-authority"}, pushJob: ciJobRef{id: "forge-local-authority", check: "forge-local-authority"},
+			reads:      []string{"tools/desk", "comms", "forgeread", "deskcore", "perfrec", "gitquiet", "gitcore", ".github/workflows/ci.yml", "docs/proposals/non-ci-architecture/21-cell-operator-surface.md", "docs/proposals/non-ci-architecture/22-forge-service-and-source-queries.md", "spec/operator-incarnation-v1.md", "spec/forge-local-authority-v1.md"},
+			runInvokes: []string{"qualify_fixture.py", "--endpoint unix:///var/run/docker.sock", "--platform linux/amd64"},
+			why:        "the actual hosted source-bound Docker entrypoint compiles the authority owner and existing module replacements, requires named custody and compiling fault PASS, and checks exact cleanup; missing profile or ordinary skips do not qualify",
+		},
+		{
+			test: "tools/desk/internal/forgeservice/auth/qualification_test.go", module: "tools/desk",
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"docs/proposals/non-ci-architecture/21-cell-operator-surface.md", "docs/proposals/non-ci-architecture/22-forge-service-and-source-queries.md", "spec/operator-incarnation-v1.md", "spec/forge-local-authority-v1.md", ".github/workflows/ci.yml", ".github/workflows/assay-workflow.yml", "tools/desk/internal/forgeservice/auth/testdata/qualify_fixture.py"},
+			runInvokes: deskShardInvokes,
+			why:        "the unconditional Go floor checks controlling local/external/restore requirements and the actual required source-bound custody workflow; ordinary Dockerless skips remain explicitly unqualified",
+		},
+		{
 			test: "tools/desk/internal/regression/mirrorimports_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads: []string{
 				"tools/forge-import-check/check_env_imports.go",
 				"tools/forge-import-check/check_env_imports_test.go",
-				"docs/streams",
+				"forgeread/refresh", "docs/streams", "forgeread", "schemas",
 			},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the unconditional build-test floor executes both authored import-check commands against compiler-valid syntax fixtures",
 		},
 		{
+			test: "tools/desk/internal/deskkit/mirror_attempts_test.go", module: "tools/desk",
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"forgeread", "forgeread/mirror", "forgeread/refresh", "tools/desk/internal/deskkit/mirrorsource.go", "tools/desk/internal/deskkit/forge_github.go", "tools/desk/internal/deskkit/forge_gitlab.go", "tools/desk/go.mod", ".github/workflows/ci.yml"},
+			runInvokes: deskShardInvokes,
+			why:        "the unconditional desk floor qualifies typed native receipt owners, actual closed operations, pinned SDK configuration and their CI reader coverage",
+		},
+		{
+			test: "forgeread/service/reviewmapping_test.go", module: "forgeread",
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads: []string{"schemas"}, runInvokes: deskShardInvokes,
+			why: "the existing unconditional regression reader invokes the complete review-mapping suite, including canonical schema vocabulary and scalar-bound controls",
+		},
+		{
+			test: "forgeread/service/contract_test.go", module: "forgeread",
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads: []string{"schemas"}, runInvokes: deskShardInvokes,
+			why: "the existing unconditional regression reader invokes the named contract suite, including committed schema field/tag conformance",
+		},
+		{
+			test: "forgeread/service/boundaries_test.go", module: "forgeread",
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"forgeread", "tools/forge-import-check"},
+			runInvokes: deskShardInvokes,
+			why:        "the unconditional desk regression reader executes the actual named service/client suites, including this source-checker and dependency-closure consumer; it asserts every named PASS",
+		},
+		{
 			test: "tools/desk/internal/regression/releasecache_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
-			reads:      []string{"tools/release", ".github/workflows/release.yml", "ci/staged-workflows/release.yml"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"tools/release", ".github/workflows/release.yml", "ci/staged-workflows/release.yml", ".github/workflows/release-object-qualification.yml"},
+			runInvokes: deskShardInvokes,
 			why:        "the unconditional build-test floor executes release cache provenance, image artifact contracts, archive, and workflow fixtures",
 		},
 		{
 			test: "tools/desk/cmd/deskinstall/cursor_sync_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"plugins/assay", ".cursor", "AGENTS.md"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the committed Cursor placement is checked against canonical source on every PR and push",
 		},
 		{
 			test:   "tools/desk/internal/regression/changelog_test.go",
 			module: "tools/desk", workflow: ".github/workflows/ci.yml",
-			prJob: floorJob, pushJob: floorJob,
+			prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"tools/changelog"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the unconditional build-test floor executes the real-Git changelog and board classification suites",
 		},
 		{
 			test:   "tools/desk/internal/regression/evidenceautomerge_test.go",
 			module: "tools/desk", workflow: ".github/workflows/ci.yml",
-			prJob: floorJob, pushJob: floorJob,
+			prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"tools/evidence-automerge", "ci/staged-workflows", "ci/board-writer-migration", "tools/ci-load/activation", ".github/workflows"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the live build-test floor executes all three offline Evidence suites, including every board-writer Environment fence",
 		},
-		{test: "tools/desk/cmd/deskdispatch/verifierattestation_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob, reads: []string{"statusgen/verifyrun.go", "statusgen/verifieradmission.go"}, runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""}, why: "the verifier dispatch fixture builds the actual statusgen executor and proves that two Verify rows require the shared pre-work admission"},
-		{test: "tools/desk/cmd/deskdispatch/verifiercrossrepo_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob, reads: []string{"statusgen/verifyrun.go", "statusgen/verifieradmission.go"}, runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""}, why: "the cross-repository dispatch fixture builds the actual statusgen executor and checks isolated tracking Evidence and deliverable row execution"},
-		{test: "tools/desk/cmd/deskevidence/landed_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob, reads: []string{"statusgen/briefinfo.go", "statusgen/evidenceactor.go", "statusgen/attribution.go", "statusgen/verifyclosure.go"}, runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""}, why: "the landed outcome regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
-		{test: "tools/desk/cmd/deskevidence/outcome_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob, reads: []string{"statusgen/briefinfo.go", "statusgen/evidenceactor.go", "statusgen/attribution.go", "statusgen/verifyclosure.go"}, runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""}, why: "the outcome command regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
+		{test: "tools/desk/cmd/deskdispatch/verifierattestation_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/verifyrun.go", "statusgen/verifieradmission.go"}, runInvokes: deskShardInvokes, why: "the verifier dispatch fixture builds the actual statusgen executor and proves that two Verify rows require the shared pre-work admission"},
+		{test: "tools/desk/cmd/deskdispatch/verifiercrossrepo_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/verifyrun.go", "statusgen/verifieradmission.go"}, runInvokes: deskShardInvokes, why: "the cross-repository dispatch fixture builds the actual statusgen executor and checks isolated tracking Evidence and deliverable row execution"},
+		{test: "tools/desk/cmd/deskdispatch/pickup_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/testdata/contexthandoff/journeys/base", "statusgen/contexthandoff"}, runInvokes: deskShardInvokes, why: "the context pickup admission rechecks statusgen's shipped journey snapshot through the statusgen/contexthandoff resolver before the claim (statusgen/21)"},
+		{test: "statusgen/skillhandoff_test.go", module: "statusgen", workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob, reads: []string{"plugins/assay/skills/author-spec/SKILL.md", "plugins/assay/skills/author-brief/SKILL.md", "plugins/assay/skills/worker-desk/SKILL.md", "plugins/assay/references/implementation-pickup.md", "CHANGELOG.md", "schemas"}, runInvokes: []string{statusgenInvoke}, why: "the skill handoff citations resolve against the shipped context verbs, schemas and releases, so a skill or changelog edit must meet them (statusgen/21)"},
+		{test: "tools/desk/cmd/deskevidence/landed_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/briefinfo.go", "statusgen/evidenceactor.go", "statusgen/attribution.go", "statusgen/verifyclosure.go"}, runInvokes: deskShardInvokes, why: "the landed outcome regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
+		{test: "tools/desk/cmd/deskevidence/outcome_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/briefinfo.go", "statusgen/evidenceactor.go", "statusgen/attribution.go", "statusgen/verifyclosure.go"}, runInvokes: deskShardInvokes, why: "the outcome command regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
 		{
 			test:   "tools/desk/internal/deskkit/release_authorizer_api_test.go",
 			module: "tools/desk", workflow: ".github/workflows/ci.yml",
-			prJob: floorJob, pushJob: floorJob,
+			prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"ci/staged-workflows/release.yml", ".github/workflows/release.yml"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the offline API fixture executes both release resolve shells and must run when either workflow changes",
 		},
 		{
 			test:   "tools/desk/internal/deskkit/stageddrift_test.go",
 			module: "tools/desk", workflow: ".github/workflows/ci.yml",
-			prJob: floorJob, pushJob: floorJob,
+			prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"ci/staged-workflows", ".github/workflows"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "every staged workflow and live base must trigger the undeclared drift guard",
+		},
+		{
+			test:   "tools/desk/internal/deskkit/ciscope_test.go",
+			module: "tools/desk", workflow: ".github/workflows/ci.yml",
+			prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{".github/workflows/ci.yml"},
+			runInvokes: deskShardInvokes,
+			why:        "the scope-skip and matrix-leg guards read ci.yml, so every ci.yml change must run them",
+		},
+		{
+			test:   "tools/desk/internal/deskkit/labelcancel_test.go",
+			module: "tools/desk", workflow: ".github/workflows/ci.yml",
+			prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{".github/workflows"},
+			runInvokes: deskShardInvokes,
+			why:        "the label-cancel guard reads every workflow, so any workflow change must run it (#3939)",
 		},
 		{
 			test:   "tools/desk/internal/regression/manifest_test.go",
 			module: "tools/desk", workflow: ".github/workflows/ci.yml",
-			prJob: floorJob, pushJob: floorJob,
+			prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"tools/desk", "statusgen"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the manifest dereferences test declarations in both modules; edits in either must run the desk manifest guard",
 		},
 		{
 			test:   "tools/desk/internal/regression/shell_test.go",
 			module: "tools/desk", workflow: ".github/workflows/ci.yml",
-			prJob: floorJob, pushJob: floorJob,
+			prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"tools/create-fleet-gitlab.sh", "tools/create-fleet-gitlab_test.sh", "tools/cellctl"},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the floor runs offline shell fixtures outside the desk module; script changes must run the entry points",
 		},
 		{
 			test:   "tools/desk/internal/clicontract/inventory_test.go",
 			module: "tools/desk", workflow: ".github/workflows/ci.yml",
-			prJob: floorJob, pushJob: floorJob,
+			prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads: []string{
 				"docs/streams/desktools-v2/cli-migration.json", "docs/streams", "docs/research",
 				".github/workflows/release.yml", "Makefile", "plugins", "tools", "statusgen",
 			},
-			runInvokes: []string{"*/tools/desk|tools/desk) extra=\"go test ./...\"", "eval \"$extra\""},
+			runInvokes: deskShardInvokes,
 			why:        "the CLI routing inventory discovers every entrypoint in the tree and checks owner briefs; a new command or brief edit anywhere must run it (desktools-v2/15)",
 		},
 
@@ -773,8 +1068,8 @@ func ciCrossModuleRegistry() []ciEntry {
 			test:     "tools/harnessgen/redaction_test.go",
 			module:   "tools/harnessgen",
 			workflow: ".github/workflows/ci.yml",
-			prJob:    ciJobRef{id: "build-test", check: "build-test"},
-			pushJob:  ciJobRef{id: "build-test", check: "build-test"},
+			prJob:    floorJob,
+			pushJob:  floorJob,
 			reads: []string{
 				"plugins/assay/resident-rules.md",
 				"plugins/assay/skills/the-desk/SKILL.md",
@@ -1249,8 +1544,8 @@ func ciCrossModuleRegistry() []ciEntry {
 			test:     "tools/desk/cmd/deskdispatch/triagecontract_test.go",
 			module:   "tools/desk",
 			workflow: ".github/workflows/ci.yml",
-			prJob:    ciJobRef{id: "build-test", check: "build-test"},
-			pushJob:  ciJobRef{id: "build-test", check: "build-test"},
+			prJob:    deskFloorJob,
+			pushJob:  deskFloorJob,
 			reads: []string{
 				"plugins/assay/skills/worker-desk/SKILL.md",
 				"plugins/assay/skills/worker-desk/references/dispatch-runbook.md",
@@ -2264,11 +2559,11 @@ func globToRegexp(g string) (*regexp.Regexp, error) {
 // gone, or that the scanner no longer flags, is a hard failure — so the list
 // cannot rot into a blanket suppression.
 var ciRegistryOptOut = map[string]string{
+	"forgeread/refresh/boundary_test.go":                          "reads only its own module source and dependency graph; command Dir parent is the forgeread module root, not a cross-module source read; shared checker is exercised by the registered mirrorimports regression reader",
 	"tools/desk/internal/reviewtest/perf_test.go":                 `moduleRoot is tools/desk; command probe binaries, own-module legacy perf fixtures, and disposable homes only. No source from another module is read; CI runs the desk module on every PR`,
 	"tools/desk/internal/reviewtest/observation_contract_test.go": `Own-module production source overlays, fixtures and command probes only; all other reads are disposable fixtures. No sibling-module source is read.`,
 	"tools/desk/internal/reviewtest/qualification_test.go":        `filepath.Join("..", "..") from internal/reviewtest resolves to tools/desk, its own module. The test compiles command test binaries and reads its own testdata; all other files are disposable fixtures. It reads Git revision/status metadata but no sibling-module source. ci.yml runs go test ./... for tools/desk on every PR`,
 	"tools/desk/internal/deskkit/appisolation_test.go":            `WalkDir("../..") from internal/deskkit reads only tools/desk test sources, within its own module; tools/** already covers every observed edit`,
-	"tools/desk/internal/gitcore/ackguard_test.go":                `filepath.Join("..", "..") from internal/gitcore resolves to tools/desk. The receive-pack reference inventory reads only non-test Go files in this same module; tools/** already triggers its CI job`,
 	"tools/harnesslint/lint_test.go": `filepath.Join(refs, "..", "skills") joins ".." onto a t.TempDir() ` +
 		`returned by copyRefs, deliberately pointing at a NONEXISTENT sibling of the temp dir to exercise the ` +
 		`absent-roster could-not-check path (TestCheckBindings_ClosureFailsWithoutRoster / ` +
@@ -2635,12 +2930,17 @@ runs:
 // public entries must not inherit that skip.
 // regression: #2686
 func TestRegressionCIEntrypoints(t *testing.T) {
-	count := 0
+	count, serviceCount := 0, 0
 	for _, e := range ciCrossModuleRegistry() {
-		if !strings.HasPrefix(e.test, "tools/desk/internal/regression/") {
+		serviceEntry := e.test == "forgeread/service/boundaries_test.go" || e.test == "forgeread/service/contract_test.go" || e.test == "forgeread/service/reviewmapping_test.go"
+		if !strings.HasPrefix(e.test, "tools/desk/internal/regression/") && !serviceEntry {
 			continue
 		}
-		count++
+		if serviceEntry {
+			serviceCount++
+		} else {
+			count++
+		}
 		raw, err := os.ReadFile(filepath.Join("../../../..", e.workflow))
 		if err != nil {
 			t.Fatal(err)
@@ -2653,11 +2953,13 @@ func TestRegressionCIEntrypoints(t *testing.T) {
 			ciAssertEventReachesJob(t, string(raw), e.workflow, e.module, event, job, e.runInvokes, e.test, e.why)
 			globs, filtered := ciOnEventKey(t, string(raw), e.workflow, event, "paths")
 			if !filtered {
-				if _, ignored := ciOnEventKey(t, string(raw), e.workflow, event, "paths-ignore"); ignored {
-					t.Fatalf("floor workflow %s has paths-ignore; enumerate its coverage before trusting it", e.workflow)
-				}
 				globs = []string{"**"}
-			} // ci.yml deliberately runs on every change; reachability above still checks the event and job
+				// A paths-ignore filter is trusted only through its enumerated
+				// coverage: every read must survive the ignore list.
+				if ignored, ok := ciOnEventKey(t, string(raw), e.workflow, event, "paths-ignore"); ok {
+					globs = ciPathsIgnoreGlobs(ignored)
+				}
+			} // ci.yml runs on every change but its push leg's board-regen-output ignore; reachability above still checks the event and job
 			for _, fault := range ciReadCoverage(t, "../../../..", globs, e.reads) {
 				t.Errorf("%s %s: %s", e.workflow, event, fault)
 			}
@@ -2665,6 +2967,9 @@ func TestRegressionCIEntrypoints(t *testing.T) {
 	}
 	if count != 6 {
 		t.Fatalf("floor has %d CI registry entries, want 6 (manifest, shell, Evidence, changelog, mirror import and release cache suites)", count)
+	}
+	if serviceCount != 3 {
+		t.Fatalf("service schema/boundary CI entry count=%d, want 3", serviceCount)
 	}
 }
 

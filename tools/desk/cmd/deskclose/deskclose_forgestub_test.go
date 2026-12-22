@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +44,9 @@ type stubPullWire struct {
 		Type  string `json:"type"`
 	} `json:"user"`
 	Labels []struct{ Name string } `json:"labels"`
+	Base   struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 }
 
 type stubCommentWire struct {
@@ -197,6 +201,14 @@ func (s *stubRemote) ListCommentsTyped(fr deskkit.ForgeRepo, n int, kind deskkit
 	return s.listCommentsAt(fr, n, key)
 }
 
+func (s *stubRemote) IssueStateEvents(fr deskkit.ForgeRepo, n int) (*deskkit.IssueStateHistory, error) {
+	return &deskkit.IssueStateHistory{Complete: !s.queueStatesIncomplete, Events: s.queueStateEvents}, nil
+}
+
+func (s *stubRemote) IssueLabelHistory(fr deskkit.ForgeRepo, n int) (*deskkit.LabelHistory, error) {
+	return &deskkit.LabelHistory{Complete: !s.queueLabelsIncomplete, Events: s.queueLabelEvents}, nil
+}
+
 // IssueTrustEvents serves the issue body's last-edit time — the only part of the trust payload
 // deskclose reads (the decision record's edit check). Events are not modelled.
 func (s *stubRemote) IssueTrustEvents(fr deskkit.ForgeRepo, n int) (*deskkit.TrustPayload, error) {
@@ -213,6 +225,9 @@ func (s *stubRemote) IssueTrustEvents(fr deskkit.ForgeRepo, n int) (*deskkit.Tru
 	}
 	return tp, nil
 }
+
+// RepoDefaultBranch answers "main" for every stub repository.
+func (s *stubRemote) RepoDefaultBranch(deskkit.ForgeRepo) (string, error) { return "main", nil }
 
 func (s *stubRemote) GetPullRequest(fr deskkit.ForgeRepo, n int) (*deskkit.PullRequest, error) {
 	// A change read is kind-implied: there is no ambiguity to resolve, so the change fixture
@@ -234,8 +249,11 @@ func (s *stubRemote) GetPullRequest(fr deskkit.ForgeRepo, n int) (*deskkit.PullR
 	for _, l := range w.Labels {
 		labels = append(labels, l.Name)
 	}
+	if w.Base.Ref == "" {
+		w.Base.Ref = "main" // a fixture that names no base merged into the default branch (#8886)
+	}
 	return &deskkit.PullRequest{
-		Number: w.Number, Title: w.Title, State: w.State, Merged: w.Merged, Draft: w.Draft,
+		Number: w.Number, Title: w.Title, State: w.State, Merged: w.Merged, Draft: w.Draft, BaseRef: w.Base.Ref,
 		Author: deskkit.Account{Login: stubRenderLogin(w.User.Login, w.User.Type), ID: w.User.ID},
 		Labels: labels,
 	}, nil
@@ -471,7 +489,7 @@ func (s *stubRemote) ApplyLabels(fr deskkit.ForgeRepo, n int, change deskkit.Lab
 	} else if kind != want {
 		return nil, fmt.Errorf("label target %s on %s#%d, which is an %s", kind, fr.Slug(), n, want)
 	}
-	if s.failApply {
+	if s.failApply || (s.failRemove && len(change.Remove) > 0) {
 		for _, l := range change.Add {
 			s.calls = append(s.calls, []string{kind, "edit", strconv.Itoa(n), "-R", fr.Slug(), "--add-label", l.Name})
 		}
@@ -485,7 +503,41 @@ func (s *stubRemote) ApplyLabels(fr deskkit.ForgeRepo, n int, change deskkit.Lab
 		s.calls = append(s.calls, []string{kind, "edit", strconv.Itoa(n), "-R", fr.Slug(), "--add-label", l.Name})
 		added = append(added, l.Name)
 	}
-	return &deskkit.LabelOutcome{Added: added}, nil
+	for _, name := range change.Remove {
+		s.calls = append(s.calls, []string{kind, "edit", strconv.Itoa(n), "-R", fr.Slug(), "--remove-label", name})
+	}
+	if s.unreflectedLabel != "" && (slices.Contains(added, s.unreflectedLabel) || slices.Contains(change.Remove, s.unreflectedLabel)) {
+		return &deskkit.LabelOutcome{Added: added, Removed: change.Remove}, nil
+	}
+	if change.Target == deskkit.TargetIssue {
+		for _, name := range added {
+			s.queueLabelEvents = append(s.queueLabelEvents, deskkit.LabelEvent{Name: name, AppliedBy: "worker[bot]"})
+		}
+		key := s.stubKey(fr.Slug(), n, change.Target)
+		var issue map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(s.items[key]), &issue); err != nil {
+			return nil, err
+		}
+		var labels []map[string]string
+		if raw := issue["labels"]; raw != nil {
+			if err := json.Unmarshal(raw, &labels); err != nil {
+				return nil, err
+			}
+		}
+		for _, name := range added {
+			if !slices.ContainsFunc(labels, func(l map[string]string) bool { return l["name"] == name }) {
+				labels = append(labels, map[string]string{"name": name})
+			}
+		}
+		labels = slices.DeleteFunc(labels, func(l map[string]string) bool { return slices.Contains(change.Remove, l["name"]) })
+		issue["labels"], _ = json.Marshal(labels)
+		data, err := json.Marshal(issue)
+		if err != nil {
+			return nil, err
+		}
+		s.items[key] = string(data)
+	}
+	return &deskkit.LabelOutcome{Added: added, Removed: change.Remove}, nil
 }
 
 // SearchIssues serves the repair-issue dedupe (postcondition.go) from s.openIssues the way a
@@ -519,4 +571,14 @@ func (s *stubRemote) FileIssue(fr deskkit.ForgeRepo, in deskkit.IssueInput) (*de
 	s.calls = append(s.calls, []string{"issue", "create", "-R", fr.Slug(), "--title", in.Title})
 	s.filed = append(s.filed, in.Title)
 	return &deskkit.IssueRef{Number: 900 + len(s.filed)}, nil
+}
+
+// PushTransportHint reports the host the stub's backend serves, the way both real backends
+// do: GitHub's is fixed, GitLab's is the configured instance's.
+func (s *stubRemote) PushTransportHint(deskkit.ForgeRepo) deskkit.PushTransport {
+	h := s.host
+	if h == "" {
+		h = "github.com"
+	}
+	return deskkit.PushTransport{RemoteHost: h}
 }

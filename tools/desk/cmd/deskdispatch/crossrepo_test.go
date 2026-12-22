@@ -55,13 +55,17 @@ func trackingCheckoutBody(t *testing.T, registry, mdBody string, frontmatter ...
 	if err := os.MkdirAll(filepath.Dir(bp), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	id := "brief: example-stream/05\n"
 	gate := "gate: model\n"
 	for _, l := range frontmatter {
+		if strings.HasPrefix(l, "brief:") {
+			id = "" // Keep the supplied v2 identity.
+		}
 		if strings.HasPrefix(l, "gate:") {
 			gate = "" // the caller's own gate line wins
 		}
 	}
-	body := "---\ntitle: example\n" + gate + strings.Join(frontmatter, "\n") + "\n---\n\n" + mdBody
+	body := "---\ntitle: example\n" + id + gate + strings.Join(frontmatter, "\n") + "\n---\n\n" + mdBody
 	if err := os.WriteFile(bp, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -830,7 +834,7 @@ func TestTagNeverWidens(t *testing.T) {
 		{"fence not closed by the other kind", otherKind, "medici-finance/assay", nil},
 		{"fence not closed by a run with an info string", infoString, "medici-finance/assay", nil},
 		{"tag in frontmatter", "# Example brief\n", "medici-finance/assay",
-			[]string{"files:", "- `[example-tool]` `../example-deliverable/x.go`"}},
+			[]string{"files:", "- \"`[example-tool]` `../example-deliverable/x.go`\""}},
 		{"explicit deliverable wins", taggedBody("example-tool"), "medici-finance/assay",
 			[]string{"deliverable_repo: example-con"}},
 		{"explicit homed-in wins", taggedBody("example-tool"), "medici-finance/assay",

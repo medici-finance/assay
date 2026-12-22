@@ -1,0 +1,16 @@
+{
+  "name": "assay",
+  "owner": {
+    "name": "medici-finance"
+  },
+  "plugins": [
+    {
+      "name": "assay",
+      "source": "./plugins/assay"
+    },
+    {
+      "name": "editorial",
+      "source": "./plugins/editorial"
+    }
+  ]
+}

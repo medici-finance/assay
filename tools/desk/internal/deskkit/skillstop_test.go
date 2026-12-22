@@ -10,7 +10,8 @@ import (
 
 // stopSnippetSkills are the desk skills whose loop runs an iteration-boundary stop check of
 // its own (the skill layer). intake-desk and the-desk have none and rely on the Guard alone.
-var stopSnippetSkills = []string{"pr-review-desk", "verify-desk", "worker-desk"}
+// pr-review-desk is the review role's retired-name redirect stub, which carries the same check.
+var stopSnippetSkills = []string{"review-desk", "pr-review-desk", "verify-desk", "worker-desk"}
 
 // extractStopSnippet returns the first ```bash fence under the skill's
 // "### Stop-flag check" heading — the exact text the loop runs at each iteration boundary.

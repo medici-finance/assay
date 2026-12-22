@@ -34,8 +34,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 )
@@ -96,6 +98,17 @@ func installFixtureRoster() (cleanup func(), err error) {
 }
 
 func TestMain(m *testing.M) {
+	resolveAuditTool = exec.LookPath
+	auditChildEnv = func() []string {
+		env := auditEnvironment()
+		for _, k := range []string{"TRANSITION_ARGV_LOG", "APPROVAL_CHILD_LOG", "STORED_LOGIN_LOG"} {
+			if v, ok := os.LookupEnv(k); ok {
+				env = append(env, k+"="+v)
+			}
+		}
+		return env
+	}
+	clearAmbientGitEnv()
 	if err := pinFixtureGoCaches(); err != nil {
 		panic(err)
 	}
@@ -108,11 +121,24 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// clearAmbientGitEnv removes every inherited GIT_* variable, so a caller's
+// GIT_EDITOR or GIT_DIR cannot select a different reader or repository and the
+// suite's result does not depend on who runs it. gitquiet.Run sets its own
+// GIT_TEMPLATE_DIR afterwards; a test that needs a variable sets it with t.Setenv.
+func clearAmbientGitEnv() {
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(strings.ToUpper(key), "GIT_") {
+			_ = os.Unsetenv(key)
+		}
+	}
+}
+
 // Resolve Go's original defaults before the roster fixture replaces HOME.
 // Otherwise the real statusgen child build searches an empty fixture module
 // cache instead of the caller's prepared dependencies (#3327, #3343).
 func pinFixtureGoCaches() error {
-	out, err := exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE", "GOPATH").Output()
+	out, err := goquiet.Cmd(exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE", "GOPATH")).Output()
 	if err != nil {
 		return fmt.Errorf("resolve Go fixture paths: %w", err)
 	}

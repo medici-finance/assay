@@ -182,6 +182,9 @@ func (s *forgeIssueSource) PendingEvidence(root, slug string, it loopengine.Item
 	}
 	if !cache.prepared {
 		cache.prepared = true
+		if batch := deskkit.PendingChangeBatchReader(f); batch != nil {
+			preparePendingChangeReads(cache, repo, verifier, batch)
+		}
 		if batch := deskkit.VerifierAttestationBatchReader(f); batch != nil && len(s.pendingTargets[slug]) > 0 {
 			s.preparePendingRepository(f, repo, verifier, s.pendingTargets[slug], batch)
 		}
@@ -450,6 +453,9 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 		in := deskkit.OutcomeReceiptInput{BriefPath: b.Brief, LandedBrief: content, ToolVersion: rec.ToolVersion, Repo: b.Repo}
 		if b.Version == 2 {
 			in.SourceRepo, in.Source = b.SourceRepo, b.Source
+			if in.SiblingSources, e = deskkit.VerifierSiblingSources(b); e != nil {
+				return false, e
+			}
 		}
 		derived, e := deskkit.BuildOutcomeRecord(raw, in, source)
 		if e != nil {
@@ -482,7 +488,9 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 	// A pending brief necessarily differs in Evidence from main. Both plans were
 	// checked against the attestation above; substitute ONLY that landed brief's
 	// exact writer hash, leaving every other existing wake input untouched.
-	reader := pendingInputs{WakeInputs: inputs, brief: "file:" + b.Brief, digest: deskkit.Sha256Hex(content)}
+	// Its Evidence-free brief: digest (when the receipt carries one) is the writer's too.
+	reader := pendingInputs{WakeInputs: inputs, brief: "file:" + b.Brief, digest: deskkit.Sha256Hex(content),
+		briefKey: deskkit.InputKeyBriefPrefix + b.Brief, briefDigest: deskkit.BriefInputDigest(content)}
 	parsedRows := parseVerifyRowsIn(extractVerify(string(current)))
 	var signals briefFrontmatter
 	deriveContentSignalsRows(&signals, parsedRows)
@@ -503,12 +511,16 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 
 type pendingInputs struct {
 	deskkit.WakeInputs
-	brief, digest string
+	brief, digest         string
+	briefKey, briefDigest string
 }
 
 func (p pendingInputs) Revision(key string) (string, bool) {
 	if key == p.brief {
 		return p.digest, true
+	}
+	if key == p.briefKey {
+		return p.briefDigest, true
 	}
 	return p.WakeInputs.Revision(key)
 }
@@ -593,7 +605,7 @@ func (c *pendingChanges) change(f deskkit.Forge, repo deskkit.ForgeRepo, number 
 	return read
 }
 func pendingChangeProvenance(pr *deskkit.PullRequest, change deskkit.ChangeRef, base, slug, verifier, implementer string) error {
-	if pr == nil || pr.Author.ID == 0 || !deskkit.SameActor(pr.Author.Login, verifier) || !deskkit.TrustedAuthorID(pr.Author.Login, pr.Author.ID) || (implementer != "" && deskkit.SameActor(implementer, pr.Author.Login)) {
+	if pr == nil || pr.Author.ID == 0 || !deskkit.SameActor(pr.Author.Login, verifier) || !deskkit.TrustedAuthorID(pr.Author.Login, pr.Author.ID) || (implementer != "" && loopengine.ImplementerIs(implementer, pr.Author.Login, deskkit.SameActor)) {
 		return fmt.Errorf("has no independent trusted verifier author")
 	}
 	if pr.Number != change.Number || pr.State != "open" || pr.Merged || pr.BaseRef != base || pr.CrossRepo != deskkit.CrossRepoSame || change.CrossRepo != deskkit.CrossRepoSame || change.HeadRepo != slug || change.HeadSHA != pr.HeadSHA || !pendingSHA(pr.HeadSHA) {
@@ -686,5 +698,27 @@ func (s *forgeIssueSource) preparePendingRepository(f deskkit.Forge, repo deskki
 			result.Err = fmt.Errorf("attestation batch returned no observation for target")
 		}
 		cache.receipts[pendingAttestationKey{repo.Slug(), number}] = pendingAttestation{receipt: result.Receipt, err: result.Err}
+	}
+}
+
+// Seed the existing per-pass cache, including failures. Evaluation still proves
+// source/author/brief bindings and freshly reconciles every proposed hold.
+func preparePendingChangeReads(cache *pendingChanges, repo deskkit.ForgeRepo, verifier string, batch func(deskkit.ForgeRepo, []int) map[int]deskkit.PendingChangeObservation) {
+	var numbers []int
+	for _, change := range cache.list.Changes {
+		if deskkit.SameActor(change.Author.Login, verifier) && cache.reads[change.Number] == nil {
+			numbers = append(numbers, change.Number)
+		}
+	}
+	if len(numbers) == 0 {
+		return
+	}
+	results := batch(repo, numbers)
+	for _, number := range numbers {
+		result, ok := results[number]
+		if !ok {
+			result.Err = fmt.Errorf("pending-change batch returned no observation")
+		}
+		cache.reads[number] = &pendingRead{pr: result.PR, files: result.Files, err: result.Err}
 	}
 }

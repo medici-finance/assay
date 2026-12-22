@@ -9,6 +9,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/statusgen/verifyqueue"
 )
 
 // Awaiting-board bucketing: every awaiting (implemented/verified) brief in an
@@ -21,6 +25,9 @@ import (
 //
 //	| Order | Condition                                                  | Bucket              | Owner         | Next act                              |
 //	|-------|------------------------------------------------------------|---------------------|---------------|---------------------------------------|
+//	| 0     | row 1's implemented PASS, but the close gate's witness     | desk-actionable     | verify-desk   | the fail-first verifyrun, naming the  |
+//	|       | predicate (closeWitnessGaps) names rows it would refuse;   |                     |               | rows                                  |
+//	|       | no recorded blocker, or only a human-action hold           |                     |               |                                       |
 //	| 1     | gate human or irreversible yes, live verdict PASS; or a    | human gate          | driver        | close the sign-off card               |
 //	|       | verified gate:human brief with no live FAIL                |                     |               | (a recorded blocker: the blocker)     |
 //	| 2a    | recorded blocker, kind implementation / check-definition,  | implementer rework  | worker        | fix, cite the issue                   |
@@ -69,6 +76,17 @@ import (
 //     PASS run is kept. A blocker whose kind is absent, unknown, or
 //     implementation/check-definition without an issue ref falls through to the
 //     judgement arm (kind absent or unknown) or triage.
+//   - Row 0 (#9453): an implemented gate:human (or irreversible) brief whose
+//     PASS the close gate would refuse for a missing fail-first Base cell or a
+//     missing execution witness is not the driver's yet: signing it off would
+//     be refused. The rows come from closeWitnessGaps, the predicate the close
+//     lint itself calls (witnessgate.go), and the act is the one
+//     `statusgen verifyrun --fail-first` run that settles them. It wins over a
+//     recorded hold of kind human-action (the sign-off wait the close gate
+//     would refuse) and over nothing else: a hold of any other kind
+//     (environment, implementation, check-definition, unnamed) or a recorded
+//     fail keeps row 1's blocker act (witnessRunPrecedes). A verified brief is
+//     not re-asked: its closure is the gate's inherited corpus.
 //   - A gate:human (or irreversible) brief the driver would sign off stays with
 //     the driver when a recorded blocker holds it; the next act names the
 //     blocker instead of the sign-off (heldSignOffAct). Routing it by kind like a
@@ -173,6 +191,9 @@ const (
 	// nextActHeldPrefix leads row 1's act when a recorded blocker holds the
 	// brief: the driver clears the blocker before any sign-off.
 	nextActHeldPrefix = "resolve the recorded blocker before sign-off: "
+	// nextActCloseWitnessPrefix leads row 0's act: the close gate's witnesses
+	// are owed before any sign-off, and a verifier run gathers them.
+	nextActCloseWitnessPrefix = "gather the close-gate witnesses before sign-off: run "
 	// nextActEnvBlocker leads a prose environment act; nextActCell keeps it out
 	// of a code span (a command renders as one).
 	nextActEnvBlocker  = "environment blocker, cite "
@@ -187,6 +208,21 @@ type awaitBrief struct {
 	RiskYes      bool   // any risk axis == yes (queueFor's risk fact)
 	Reviewed     string // the README Reviewed cell; "" or "—" = empty
 	BlockedBy    string // "env" or ""
+	// InRepair and VerifyLane are the brief's `in-repair:` and `verify-lane:`
+	// frontmatter values, read against verifyqueue's shared value sets.
+	InRepair   string
+	VerifyLane string
+	// HoldSettled is the shared human-gate hold decision (humanGateHoldDecision)
+	// for an implemented gate:human brief with a PASS: every held row is
+	// settled by separately admitted witnesses. awaitInputs sets it; the card
+	// issuer reads the same decision.
+	HoldSettled bool
+	// CloseGaps are the Verify row IDs the close gate's witness predicate
+	// (closeWitnessGaps) would refuse a closure for; awaitInputs fills it for
+	// an implemented gate:human or irreversible brief only. BriefPath is the
+	// brief file as row 0's act names it.
+	CloseGaps []string
+	BriefPath string
 }
 
 // awaitRows is the brief's Verify table: its parsed rows plus the raw section
@@ -275,7 +311,7 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 		return bucketCouldNotCheck, ownerVerifyDesk, couldNotCheckLabel +
 			"a verify-outcome record for this brief is dated beyond the clock-skew tolerance — it never wins, so the latest state is unknown"
 	}
-	if oc.Latest != nil && classifyOutcome(oc.Latest.Outcome) == outcomeUnrecognised {
+	if oc.Latest != nil && evaluation.ClassifyOutcome(oc.Latest.Outcome) == evaluation.OutcomeUnrecognised {
 		return bucketCouldNotCheck, ownerVerifyDesk, couldNotCheckLabel +
 			fmt.Sprintf("the latest verify-outcome record has an unrecognised outcome %q", oc.Latest.Outcome)
 	}
@@ -292,6 +328,8 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 		return bucketCouldNotCheck, ownerVerifyDesk, couldNotCheckLabel + unordered
 	}
 
+	unrun := unrunAwaitRows(rows.Rows, ev.Text)
+
 	// 1. Human gate: the gate is human (or the change is irreversible) AND the
 	// Evidence's live verdict is PASS, whatever the emphasis of the line. A
 	// verified gate:human brief always has its sign-off card raised
@@ -301,6 +339,17 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 	// the blocker: signing off over a recorded hold is not the next act.
 	if ((b.Gate == "human" || b.Irreversible) && verdict == verdictPass) ||
 		(b.Gate == "human" && b.Status == "verified" && verdict != verdictFail) {
+		// 0. The close gate would refuse this PASS for missing witnesses
+		// (closeWitnessGaps, the close lint's own predicate): the next act is
+		// the fail-first run, not a sign-off the gate refuses (#9453) — when
+		// nothing is recorded, or the recorded hold is one the witness run
+		// comes before (witnessRunPrecedes), and no dispatch exclusion keeps an
+		// offline run from producing the witnesses (witnessDispatchExcluded),
+		// over every row the act re-runs.
+		if b.Status == "implemented" && verdict == verdictPass && len(b.CloseGaps) > 0 && witnessRunPrecedes(blocker) &&
+			!witnessDispatchExcluded(b, awaitRowStates(rows.Rows, ev.Text, true), blocker) {
+			return bucketDeskActionable, ownerVerifyDesk, closeWitnessAct(b)
+		}
 		if blocker != nil {
 			return bucketHumanGate, ownerDriver, heldSignOffAct(blocker)
 		}
@@ -329,25 +378,10 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 		return bucketRunnerPending, ownerCIAutoFlip, nextActAutoFlip
 	}
 
-	unrun := unrunAwaitRows(rows.Rows, ev.Text)
-
 	// 4. Environment-blocked: a row no offline verifier can run, or a recorded
 	// environment blocker.
-	for _, u := range unrun {
-		switch {
-		case u.cells.class() == classCheckCluster || u.clusterParked:
-			return bucketEnvBlocked, ownerOperator, codeSpanContent(u.cells.Command)
-		case billedProbeRowRe.MatchString(u.cells.Command + " " + u.cells.Expect + " " + u.cells.Class):
-			return bucketEnvBlocked, ownerOperator, codeSpanContent(u.cells.Command)
-		case u.cncExact:
-			return bucketEnvBlocked, ownerOperator, codeSpanContent(u.cells.Command)
-		}
-	}
-	if kind == "environment" {
-		return bucketEnvBlocked, ownerOperator, envBlockerAct(blocker.BlockerRef)
-	}
-	if b.BlockedBy == "env" {
-		return bucketEnvBlocked, ownerOperator, nextActNoEnvCmd
+	if act, blocked := envBlockedAct(b, unrun, blocker); blocked {
+		return bucketEnvBlocked, ownerOperator, act
 	}
 
 	// 5. Runner-pending: a gate:model brief with at least one unrun row, every
@@ -378,14 +412,15 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 
 // signOffAct is row 1's next act. A sign-off card is raised for a gate:human
 // brief that is verified, or implemented with the strict bold PASS marker and
-// no held row (verifyIssues); for any other brief on this row no card exists,
-// and the act says so instead of naming one.
+// no held row, or with every held row settled by the shared human-gate hold
+// decision (verifyIssues, b.HoldSettled); for any other brief on this row no
+// card exists, and the act says so instead of naming one.
 func signOffAct(b awaitBrief, evidence string) string {
 	if b.Gate == "human" {
 		if b.Status == "verified" {
 			return nextActCloseCard
 		}
-		if held, _ := verifyPassHeldContradiction(evidence); !held && hasVerifyPass(evidence) {
+		if held, _ := verifyPassHeldContradiction(evidence); (!held || b.HoldSettled) && hasVerifyPass(evidence) {
 			return nextActCloseCard
 		}
 	}
@@ -412,10 +447,10 @@ func recordedBlocker(latest *awaitOutcome, verdict, evidence string) (blocker *a
 	if latest == nil {
 		return nil, ""
 	}
-	switch classifyOutcome(latest.Outcome) {
-	case outcomeHold:
+	switch evaluation.ClassifyOutcome(latest.Outcome) {
+	case evaluation.OutcomeHold:
 		return latest, ""
-	case outcomeFail:
+	case evaluation.OutcomeFail:
 		if verdict != verdictPass {
 			return latest, ""
 		}
@@ -487,7 +522,7 @@ func heldSignOffAct(blocker *awaitOutcome) string {
 		kind = "no recognised kind"
 	}
 	outcome := "fail"
-	if classifyOutcome(blocker.Outcome) == outcomeHold {
+	if evaluation.ClassifyOutcome(blocker.Outcome) == evaluation.OutcomeHold {
 		outcome = "hold"
 	}
 	ref := blockerRefText(blocker.BlockerRef)
@@ -495,6 +530,77 @@ func heldSignOffAct(blocker *awaitOutcome) string {
 		return fmt.Sprintf("%s%s (%s), %s", nextActHeldPrefix, outcome, kind, ref)
 	}
 	return fmt.Sprintf("%s%s (%s), cite %s", nextActHeldPrefix, outcome, kind, ref)
+}
+
+// envBlockedAct is row 4's test: a brief no offline verifier can move — among
+// the rows given, a check:cluster row or one parked on a cluster marker, a row
+// naming a billed probe, or a row whose Evidence records could-not-check with
+// the exact command; or a recorded environment hold, or frontmatter
+// blocked-by: env. It returns row 4's next act. Row 4 passes the unrun rows;
+// row 0 passes every row its act re-runs (witnessDispatchExcluded). One test,
+// so the two cannot drift.
+func envBlockedAct(b awaitBrief, rows []unrunAwaitRow, blocker *awaitOutcome) (string, bool) {
+	for _, u := range rows {
+		switch {
+		case u.cells.class() == classCheckCluster || u.clusterParked:
+			return codeSpanContent(u.cells.Command), true
+		case billedProbeRowRe.MatchString(u.cells.Command + " " + u.cells.Expect + " " + u.cells.Class):
+			return codeSpanContent(u.cells.Command), true
+		case u.cncExact:
+			return codeSpanContent(u.cells.Command), true
+		}
+	}
+	if blocker != nil && strings.ToLower(strings.TrimSpace(blocker.BlockerKind)) == "environment" {
+		return envBlockerAct(blocker.BlockerRef), true
+	}
+	if b.BlockedBy == "env" {
+		return nextActNoEnvCmd, true
+	}
+	return "", false
+}
+
+// witnessDispatchExcluded reports whether an offline fail-first run cannot
+// produce this brief's witnesses, so row 0 must not route it to the verify
+// desk. Row 0's act re-runs the whole Verify table (every row at head, the
+// risk-bearing rows at the merge-base), so rows is every Verify row, settled
+// or not, never only the unrun ones. The test is row 4's environment test
+// (envBlockedAct) over those rows, or the dispatch exclusions
+// verifyloop applies to evidence-only work — an in-flight table repair
+// (`in-repair:`) or an online verify lane (`verify-lane:`), read against
+// verifyqueue's shared value sets. Such a brief keeps row 1's route.
+func witnessDispatchExcluded(b awaitBrief, unrun []unrunAwaitRow, blocker *awaitOutcome) bool {
+	if _, blocked := envBlockedAct(b, unrun, blocker); blocked {
+		return true
+	}
+	return verifyqueue.InRepair(b.InRepair) || verifyqueue.OnlineLane(b.VerifyLane)
+}
+
+// witnessRunPrecedes reports whether row 0 may route a close-gap brief to the
+// witness run over its recorded blocker. With no blocker it may. Of recorded
+// blockers only a hold (blocked / needs-context) of kind human-action qualifies:
+// on a human-gated PASS that hold is the wait for the person's sign-off, and
+// the close gate refuses that sign-off until the witness lands, so the run is
+// the act before it. A hold of any other kind (environment, implementation,
+// check-definition, or none named) names a blocker a witness run cannot
+// settle, and a fail is never overridden: those keep their held sign-off act.
+func witnessRunPrecedes(blocker *awaitOutcome) bool {
+	if blocker == nil {
+		return true
+	}
+	return evaluation.ClassifyOutcome(blocker.Outcome) == evaluation.OutcomeHold &&
+		strings.ToLower(strings.TrimSpace(blocker.BlockerKind)) == "human-action"
+}
+
+// closeWitnessAct is row 0's act: the one fail-first verifyrun that gives the
+// close gate the witnesses it refuses the closure without, with the rows named.
+// It leads with nextActCloseWitnessPrefix, which queueClassOf keys on.
+func closeWitnessAct(b awaitBrief) string {
+	ids := make([]string, len(b.CloseGaps))
+	for i, id := range b.CloseGaps {
+		ids[i] = "#" + id
+	}
+	return fmt.Sprintf("%s`statusgen verifyrun --fail-first --brief %s` and commit the witness table: the close gate refuses this PASS until Verify row(s) %s carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row)",
+		nextActCloseWitnessPrefix, b.BriefPath, strings.Join(ids, ", "))
 }
 
 // humanActionAct is the next act of a recorded human-action blocker.
@@ -520,33 +626,6 @@ func blockerRefText(ref string) string {
 // noBlockerRef is blockerRefText's text for a record with no blocker ref.
 const noBlockerRef = "no blocker ref recorded"
 
-// outcomeClass is the meaning of a verify-outcome record's `outcome` value.
-type outcomeClass int
-
-const (
-	outcomeUnrecognised outcomeClass = iota
-	outcomePass
-	outcomeFail
-	outcomeHold
-)
-
-// classifyOutcome reads an outcome value. This mirrors the vocabulary of
-// deskkit's WakeReceipt.IsFailedOrBlocked (tools/desk/internal/deskkit/verifywake.go):
-// statusgen is a separate Go module and keeps its own copy of the pure record
-// rules, byte-identical by hand (see verifyoutcomes.go). A value neither list
-// names is unrecognised, which the bucketing treats as could-not-check.
-func classifyOutcome(outcome string) outcomeClass {
-	switch strings.ToLower(strings.TrimSpace(outcome)) {
-	case "verified":
-		return outcomePass
-	case "verify-fail", "fail":
-		return outcomeFail
-	case "blocked", "needs_context", "needs-context":
-		return outcomeHold
-	}
-	return outcomeUnrecognised
-}
-
 // blockerIssueRef returns the blocker_ref verbatim (trimmed) when it names an
 // issue, else "".
 func blockerIssueRef(ref string) string {
@@ -566,19 +645,29 @@ func reviewedEmpty(cell string) bool {
 // unrunAwaitRows returns the Verify rows with no settled run behind them. A row
 // is settled when some Evidence row for it is complete (dated, a runner named,
 // not marked unrun) and is not itself a could-not-check or a cluster-pending
-// park — both of those record that the row did NOT run.
+// park — both of those record that the row did NOT run. A read-set token's
+// `(reads could-not-check: …)` says only that the run's reads were not
+// recorded, never that the row did not run, so it is removed before the
+// could-not-check test.
 func unrunAwaitRows(rows []verifyRowCells, evidence string) []unrunAwaitRow {
+	return awaitRowStates(rows, evidence, false)
+}
+
+// awaitRowStates reads each Verify row's Evidence state. With all false it
+// keeps only the unrun rows (unrunAwaitRows); with all true it keeps every
+// row, settled or not, for an act that re-runs the whole table.
+func awaitRowStates(rows []verifyRowCells, evidence string, all bool) []unrunAwaitRow {
 	evRows := parseEvidenceRows(evidence)
 	var out []unrunAwaitRow
 	for i, r := range rows {
-		id := normalizeRowID(r.Num)
+		id := briefdoc.NormalizeRowID(r.Num)
 		if id == "" {
 			id = strconv.Itoa(i + 1)
 		}
 		u := unrunAwaitRow{cells: r}
 		settled := false
 		for _, er := range evRows[id] {
-			prose := inlineCodeRe.ReplaceAllString(er.Text, "")
+			prose := inlineCodeRe.ReplaceAllString(stripWriterReadSetTokens(er.Text), "")
 			if clusterMarkerRe.MatchString(er.Text) {
 				u.clusterParked = true
 				continue
@@ -593,7 +682,7 @@ func unrunAwaitRows(rows []verifyRowCells, evidence string) []unrunAwaitRow {
 				settled = true
 			}
 		}
-		if !settled {
+		if all || !settled {
 			out = append(out, u)
 		}
 	}
@@ -671,11 +760,13 @@ func awaitInputs(s *Stream, br *Brief) (awaitBrief, awaitRows, awaitEvidence, aw
 		} else {
 			content := strings.ReplaceAll(string(raw), "\r\n", "\n")
 			body := content
+			risk := map[string]string{}
 			if first, _, _ := strings.Cut(content, "\n"); strings.TrimSpace(first) == "---" {
-				if _, bd, ferr := splitFrontmatter(content); ferr == nil {
+				if _, bd, ferr := splitFrontmatter(string(raw)); ferr == nil { // one CRLF rewrite, as parseBriefFileBytes
 					body = bd
 				}
 				if bf, ok, perr := parseBriefFile(path); perr == nil && ok {
+					risk = bf.Risk
 					b.Irreversible = strings.EqualFold(strings.TrimSpace(bf.Risk["irreversible"]), "yes")
 					for _, v := range bf.Risk {
 						if strings.EqualFold(strings.TrimSpace(v), "yes") {
@@ -688,12 +779,32 @@ func awaitInputs(s *Stream, br *Brief) (awaitBrief, awaitRows, awaitEvidence, aw
 					if b.BlockedBy == "" {
 						b.BlockedBy = bf.BlockedBy
 					}
+					// The dispatch exclusions verifyloop reads off the same
+					// frontmatter. A block the shared reader refuses reads as
+					// in repair, so row 0 never routes what it cannot read.
+					if f, ferr := briefdoc.ParseFields(briefdoc.Frontmatter(content)); ferr == nil {
+						b.InRepair = f.Values["in-repair"]
+						b.VerifyLane = f.Values["verify-lane"]
+					} else {
+						b.InRepair = "unreadable frontmatter: " + ferr.Error()
+					}
+					// The sign-off act names the card only where the issuer
+					// raises one: the same hold decision, read once here.
+					if b.Gate == "human" && b.Status == "implemented" && hasVerifyPass(bf.Evidence) {
+						_, b.HoldSettled = humanGateHoldDecision(s.Root, bf)
+					}
 				}
 			}
 			section := extractSectionByPrefix(body, "Verify")
 			verifyRowTable(section, func(r verifyRowCells) { rows.Rows = append(rows.Rows, r) })
 			rows.Section = section
 			ev = awaitEvidence{Text: extractEvidence(body)}
+			// Row 0 asks the close gate's own witness predicate, with the same
+			// (risk, Verify, Evidence) triple loadBriefArtifacts lifts for it.
+			if b.Status == "implemented" && (b.Gate == "human" || b.Irreversible) {
+				b.CloseGaps = closeWitnessGaps(briefArtifacts{Risk: risk, Verify: section, Evidence: ev.Text, Path: path})
+				b.BriefPath = relDisplayPath(s.Root, path)
+			}
 		}
 	}
 	return b, rows, ev, awaitOutcomesFor(s, br.Num)
@@ -789,6 +900,8 @@ func loadAwaitOutcomeIndex(root string) awaitOutcomeIndex {
 //	| runnable-offline   | runner-pending owned by the verify runner       | the offline runner runs it; no judge     |
 //	| continuation       | CI auto-flip runner-pending; implementer rework | another party/automation already owns it |
 //	| human-action       | human gate; environment-blocked (operator)      | a person must act; no model can advance  |
+//	| dispatch-for-evidence | row 0: a human-gated PASS the close gate's   | Evidence-only verifier work (the fail-   |
+//	|                    | witness predicate refuses (#9453)               | first run); never flip authority         |
 //	| unreadable         | could-not-check                                 | UNKNOWN, never zero (queueValid=false)   |
 //	| paused / parked    | stream status                                   | out of the queue, counted only as a total|
 //
@@ -796,15 +909,16 @@ func loadAwaitOutcomeIndex(root string) awaitOutcomeIndex {
 // queueVersion at all (an older statusgen), must treat the row as unclassified —
 // a coverage gap — never as a zero or as work.
 const (
-	queueContractVersion = 1
+	queueContractVersion = verifyqueue.Version
 
-	queueClassJudgment   = "judgment-dispatch"
-	queueClassRunner     = "runnable-offline"
-	queueClassContinue   = "continuation"
-	queueClassHuman      = "human-action"
-	queueClassUnreadable = "unreadable"
-	queueClassPaused     = "paused"
-	queueClassParked     = "parked"
+	queueClassJudgment   = verifyqueue.Judgment
+	queueClassRunner     = verifyqueue.Runner
+	queueClassContinue   = verifyqueue.Continuation
+	queueClassHuman      = verifyqueue.Human
+	queueClassEvidence   = verifyqueue.Evidence
+	queueClassUnreadable = verifyqueue.Unreadable
+	queueClassPaused     = verifyqueue.Paused
+	queueClassParked     = verifyqueue.Parked
 )
 
 // queueFacts is the queue classification one awaiting brief carries on its
@@ -823,10 +937,23 @@ type queueFacts struct {
 	Why          string
 }
 
-// queueClassOf maps one bucketAwaiting answer onto the contract's class.
-func queueClassOf(bucket awaitingBucket, owner string) string {
+// queueClassOf maps one bucketAwaiting answer onto the contract's class. Row 0
+// is desk-actionable work whose act is a witness run, not a judgement: its act
+// prefix marks it dispatch-for-evidence.
+//
+// Limit: the class is read off the act text, not a typed field, because
+// bucketAwaiting answers (bucket, owner, act) to every caller. It holds only
+// while closeWitnessAct is the one producer of an act starting with
+// nextActCloseWitnessPrefix; every other desk-actionable act starts with
+// fixed text of its own, never brief-supplied text. A new act sharing the
+// prefix would be classed dispatch-for-evidence; TestFlowQueue's per-class
+// fixtures are the check that catches it.
+func queueClassOf(bucket awaitingBucket, owner, nextAct string) string {
 	switch bucket {
 	case bucketDeskActionable:
+		if strings.HasPrefix(nextAct, nextActCloseWitnessPrefix) {
+			return queueClassEvidence
+		}
 		return queueClassJudgment
 	case bucketRunnerPending:
 		if owner == ownerVerifyRunner {
@@ -861,7 +988,7 @@ func queueFor(s *Stream, br *Brief) queueFacts {
 		f.Class = queueClassParked
 		return f
 	}
-	f.Class = queueClassOf(p.bucket, p.owner)
+	f.Class = queueClassOf(p.bucket, p.owner, p.nextAct)
 	f.Bucket, f.Owner, f.NextAct = p.bucket.String(), p.owner, p.nextAct
 	if p.bucket == bucketCouldNotCheck {
 		f.Valid = false

@@ -43,7 +43,7 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: "1.27.2"
+  GO_VERSION: "1.27.4"
   GOWORK: "off"
 
 jobs:
@@ -62,7 +62,7 @@ jobs:
           # sha256 of go${GO_VERSION}.linux-amd64.tar.gz from go.dev/dl, the same pin
           # ci.yml and release.yml carry for this GO_VERSION; bump them together. A
           # GO_VERSION change without a matching digest fails this step closed.
-          GO_SHA256: "ecbadb99091a3f46e31f5f934b068b1864eafa7995211b39eaddf76996045fe5"
+          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
@@ -88,3 +88,5 @@ jobs:
           set -euo pipefail
           (cd tools/desk && go build -o "${RUNNER_TEMP}/muhar" ./cmd/muhar)
           cd workspace && "${RUNNER_TEMP}/muhar" -spec mutations.json
+          # The local adapter's store-independence checks (spec section 5.4).
+          "${RUNNER_TEMP}/muhar" -spec local/mutations.json

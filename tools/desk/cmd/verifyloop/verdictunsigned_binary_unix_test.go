@@ -4,11 +4,14 @@ package main
 
 import (
 	"bytes"
+	"github.com/medici-finance/assay/gitcore/gitstub"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // TestUnsignedOutBinaryActivation runs the BUILT verifyloop binary, so the run passes through
@@ -24,7 +27,7 @@ import (
 func TestUnsignedOutBinaryActivation(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "verifyloop")
 	build := exec.Command("go", "build", "-o", bin, ".")
-	if out, err := build.CombinedOutput(); err != nil {
+	if out, err := goquiet.Cmd(build).CombinedOutput(); err != nil {
 		t.Fatalf("building verifyloop: %v\n%s", err, out)
 	}
 
@@ -33,9 +36,7 @@ func TestUnsignedOutBinaryActivation(t *testing.T) {
 	// the tree's tools/desk/component.yaml, kept minimal so an unrelated manifest change
 	// cannot redden this test.
 	root := demoRoot(t)
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	gitstub.Repo(t, root)
 	manifest := "component: assay/desk-tools\nprovides:\n  - assay.desk.verbs\ninject:\n  required:\n    - key: assay.roster.trust\n"
 	if err := os.MkdirAll(filepath.Join(root, "tools", "desk"), 0o755); err != nil {
 		t.Fatal(err)

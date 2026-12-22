@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/perfrec"
 )
 
@@ -19,7 +20,7 @@ func TestPerfV3RealDeskLaunch(t *testing.T) {
 	}
 	child := filepath.Join(t.TempDir(), "deskclaim")
 	build := exec.Command("go", "build", "-o", child, "../deskclaim")
-	if out, err := build.CombinedOutput(); err != nil {
+	if out, err := goquiet.Cmd(build).CombinedOutput(); err != nil {
 		t.Fatalf("child build: %v %s", err, out)
 	}
 	for _, harness := range []string{"claude", "codex"} {
@@ -36,7 +37,7 @@ func TestPerfV3RealDeskLaunch(t *testing.T) {
 			must(t, err)
 			must(t, os.WriteFile(path, append(base, []byte("ASSAY_TELEMETRY=1"+nl)...), 0600))
 			parent := strings.Repeat("a", 32)
-			result := f.run(t, []string{"CELLCTL_DESKWT=0", "PATH=" + f.binDir + ":/usr/bin:/bin", "ASSAY_TELEMETRY=1", "ASSAY_PERF_PROFILE=workflow", "ASSAY_PERF_AGENT_ID=" + parent, "ASSAY_PERF_SESSION_ID=" + strings.Repeat("b", 32), "DESK_LOOP=worker-desk"}, "desk", "example", "pr-review-desk", "--harness", harness, "--cadence", "off")
+			result := f.run(t, []string{"CELLCTL_DESKWT=0", "PATH=" + f.binDir + ":/usr/bin:/bin", "ASSAY_TELEMETRY=1", "ASSAY_PERF_PROFILE=workflow", "ASSAY_PERF_AGENT_ID=" + parent, "ASSAY_PERF_SESSION_ID=" + strings.Repeat("b", 32), "DESK_LOOP=worker-desk"}, "desk", "example", "review-desk", "--harness", harness, "--cadence", "off")
 			// The harness deliberately runs a read-only local tool; its existing
 			// activation refusal, if any, remains observable but cannot drop diagnostics.
 			files, _ := filepath.Glob(filepath.Join(home, ".config", "assay", "perf", "*.jsonl"))
@@ -57,7 +58,7 @@ func TestPerfV3RealDeskLaunch(t *testing.T) {
 			}
 			operational, err := os.ReadFile(authority)
 			must(t, err)
-			if string(operational) != "pr-review-desk" {
+			if string(operational) != "review-desk" {
 				t.Fatal("performance attribution changed operational desk authority")
 			}
 			parentFiles, _ := filepath.Glob(filepath.Join(f.cellDir, ".config", "assay", "perf", "*.jsonl"))

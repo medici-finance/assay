@@ -99,6 +99,8 @@ type selectSpec struct {
 
 // Selection is what the selector decided for one mutation.
 type Selection struct {
+	Description string
+
 	// Skip: no selected test executes the mutated function; the verdict is NOT
 	// CAUGHT without a suite run. Never Caught — skipping cannot produce red.
 	Skip bool
@@ -138,8 +140,9 @@ func (h *Harness) selectNarrows(root string, m Mutation) bool {
 // goTestCmd is a spec `test` command that selection can model: `go test` with
 // a known set of flags and package patterns, nothing else.
 type goTestCmd struct {
-	flags []string // every flag token except -run, verbatim and in order
+	flags []string // every flag token except -run, in order; -skip as -skip=<re>
 	run   string   // the -run filter ("" = every test)
+	skip  string   // the -skip filter ("" = none)
 	pkgs  []string // package patterns
 }
 
@@ -161,7 +164,7 @@ func parseGoTest(cmd string) (goTestCmd, error) {
 	if len(toks) < 3 || toks[0] != "go" || toks[1] != "test" {
 		return g, fmt.Errorf("-select needs a plain `go test [flags] <packages>` command, got %q", cmd)
 	}
-	seenRun := false
+	seen := map[string]bool{}
 	for i := 2; i < len(toks); i++ {
 		t := toks[i]
 		if !strings.HasPrefix(t, "-") {
@@ -170,25 +173,35 @@ func parseGoTest(cmd string) (goTestCmd, error) {
 		}
 		name, val, hasVal := strings.Cut(t, "=")
 		name = "-" + strings.TrimLeft(name, "-")
-		if name == "-run" {
-			if seenRun {
-				return g, fmt.Errorf("-select: test command passes -run twice")
+		if name == "-run" || name == "-skip" {
+			// -run and -skip are modelled alike: once each, a top-level
+			// pattern only. A narrowed command anchors -run to names listed
+			// under the spec's own -run, drops every name the spec's -skip
+			// matches, and carries that -skip unchanged, so it still runs a
+			// subset of what the full command runs.
+			if seen[name] {
+				return g, fmt.Errorf("-select: test command passes %s twice", name)
 			}
-			seenRun = true
+			seen[name] = true
 			if !hasVal {
 				if i+1 >= len(toks) {
-					return g, fmt.Errorf("-select: -run has no value")
+					return g, fmt.Errorf("-select: %s has no value", name)
 				}
 				i++
 				val = toks[i]
 			}
 			if strings.Contains(val, "/") {
-				return g, fmt.Errorf("-select cannot model a -run filter with a subtest part (%q)", val)
+				return g, fmt.Errorf("-select cannot model a %s filter with a subtest part (%q)", name, val)
 			}
 			if _, err := regexp.Compile(val); err != nil {
-				return g, fmt.Errorf("-select: -run %q: %v", val, err)
+				return g, fmt.Errorf("-select: %s %q: %v", name, val, err)
 			}
-			g.run = val
+			if name == "-run" {
+				g.run = val
+				continue
+			}
+			g.skip = val
+			g.flags = append(g.flags, "-skip="+val)
 			continue
 		}
 		if !selectableFlags[name] {
@@ -272,6 +285,7 @@ type cblock struct {
 }
 
 type coverSelector struct {
+	budget *hostBudget
 	cmd    goTestCmd
 	always []string
 	files  []string // every spec-relative file the control and mutations name
@@ -321,13 +335,22 @@ type listedPkg struct {
 	Error        *struct{ Err string }
 }
 
+func (cs *coverSelector) output(cmd *exec.Cmd, combined bool) ([]byte, error) {
+	release, err := cs.budget.acquire()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return trackedOutput(cmd, combined)
+}
+
 func (cs *coverSelector) goList(root string, patterns []string) ([]listedPkg, error) {
 	cmd := exec.Command("go", append([]string{"list", "-e", "-json"}, patterns...)...)
-	cmd.Dir = root
 	cmd.Env = cs.env
+	startIn(cmd, root)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := cs.output(cmd, false)
 	if err != nil {
 		return nil, fmt.Errorf("go list %v: %v: %s", patterns, err, strings.TrimSpace(stderr.String()))
 	}
@@ -357,15 +380,33 @@ func (cs *coverSelector) Prepare(root string) error {
 		}
 		root = wd
 	}
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
 	// The mutated files' packages are what the coverage build instruments.
 	// A file whose directory is not a buildable package is left out, and its
 	// mutations run the full command.
+	//
+	// Every directory is compared in ONE spelling, canonicalDir's: the file's
+	// directory and the package directory `go list` reports are otherwise
+	// spelled independently (a relative root, a root or file reached through
+	// a symlink such as macOS's TMPDIR), and a mismatch instruments nothing.
+	// A directory under the root is handed to `go list` relative to it, so the
+	// go command resolves it against the module it already sees there.
+	canonRoot := canonicalDir(root)
+	fileDir := map[string]string{} // spec-relative file -> canonical dir
 	var dirs []string
 	dirSeen := map[string]bool{}
 	for _, f := range cs.files {
-		d := filepath.Dir(f)
-		if !filepath.IsAbs(d) {
-			d = "./" + filepath.ToSlash(d)
+		abs := f
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(root, f)
+		}
+		cd := canonicalDir(filepath.Dir(abs))
+		fileDir[f] = cd
+		d := cd
+		if rel, err := filepath.Rel(canonRoot, cd); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			d = "./" + filepath.ToSlash(rel)
 		}
 		if !dirSeen[d] {
 			dirSeen[d] = true
@@ -376,22 +417,18 @@ func (cs *coverSelector) Prepare(root string) error {
 	if err != nil {
 		return err
 	}
-	byDir := map[string]string{} // abs dir -> import path
+	byDir := map[string]string{} // canonical dir -> import path
 	var coverpkg []string
 	for _, p := range mpkgs {
 		if p.Error == nil && p.ImportPath != "" {
-			byDir[p.Dir] = p.ImportPath
+			byDir[canonicalDir(p.Dir)] = p.ImportPath
 			coverpkg = append(coverpkg, p.ImportPath)
 		}
 	}
 	// profile key ("importpath/base.go") -> spec-relative file
 	keyToFile := map[string]string{}
 	for _, f := range cs.files {
-		abs := f
-		if !filepath.IsAbs(abs) {
-			abs = filepath.Join(root, f)
-		}
-		if ip, ok := byDir[filepath.Dir(abs)]; ok {
+		if ip, ok := byDir[fileDir[f]]; ok {
 			keyToFile[ip+"/"+filepath.Base(f)] = f
 		}
 	}
@@ -408,13 +445,18 @@ func (cs *coverSelector) Prepare(root string) error {
 	if err != nil {
 		return err
 	}
-	selectTemps.add(tmp)
-	defer func() { selectTemps.remove(tmp) }()
+	defer func() { _ = os.RemoveAll(tmp) }()
 	buildFlags, runFlags := cs.coverFlags()
 
 	listFilter := cs.cmd.run
 	if listFilter == "" {
 		listFilter = "."
+	}
+	var skip *regexp.Regexp
+	if cs.cmd.skip != "" {
+		if skip, err = regexp.Compile(cs.cmd.skip); err != nil {
+			return fmt.Errorf("-select: -skip %q: %v", cs.cmd.skip, err)
+		}
 	}
 	bins := map[int]string{}
 	for _, p := range tpkgs {
@@ -428,21 +470,27 @@ func (cs *coverSelector) Prepare(root string) error {
 		bin := filepath.Join(tmp, strconv.Itoa(pi)+".test")
 		build := exec.Command("go", append(append([]string{"test", "-c"}, buildFlags...), "-cover",
 			"-coverpkg="+strings.Join(coverpkg, ","), "-o", bin, p.ImportPath)...)
-		build.Dir = root
 		build.Env = cs.env
-		if out, err := build.CombinedOutput(); err != nil {
+		startIn(build, root)
+		if out, err := cs.output(build, true); err != nil {
 			return fmt.Errorf("coverage build of %s: %v: %s", p.ImportPath, err, strings.TrimSpace(string(out)))
 		}
 		list := exec.Command(bin, "-test.list", listFilter)
-		list.Dir = p.Dir
 		list.Env = cs.env
-		out, err := list.Output()
+		startIn(list, p.Dir)
+		out, err := cs.output(list, false)
 		if err != nil {
 			return fmt.Errorf("list tests of %s: %v", p.ImportPath, err)
 		}
 		tp := testPkg{importPath: p.ImportPath, dir: p.Dir}
 		for _, line := range strings.Split(string(out), "\n") {
 			line = strings.TrimSpace(line)
+			// -test.list applies -run but not -skip. A name the spec's -skip
+			// matches is a test the full command never runs, so it is never
+			// attributed, selected or run alone here either.
+			if skip != nil && skip.MatchString(line) {
+				continue
+			}
 			if testNameRe.MatchString(line) {
 				tp.tests = append(tp.tests, len(cs.tests))
 				cs.tests = append(cs.tests, testRef{pkg: pi, name: line})
@@ -479,9 +527,9 @@ func (cs *coverSelector) Prepare(root string) error {
 				prof := filepath.Join(tmp, fmt.Sprintf("c%d.out", id))
 				run := exec.Command(bins[t.pkg], append([]string{"-test.run", "^" + regexp.QuoteMeta(t.name) + "$",
 					"-test.count=1", "-test.coverprofile=" + prof}, runFlags...)...)
-				run.Dir = cs.pkgs[t.pkg].dir
 				run.Env = cs.env
-				out, err := run.CombinedOutput()
+				startIn(run, cs.pkgs[t.pkg].dir)
+				out, err := cs.output(run, true)
 				if err != nil {
 					results <- res{id: id, err: fmt.Errorf("%s fails when run alone on pristine source (%v) — a narrowed run could go red for a reason that is not the mutation:\n%s",
 						t.name, err, tail(out, 20))}
@@ -575,6 +623,7 @@ func (cs *coverSelector) proveSets(root string) error {
 	}
 	sort.Strings(keys)
 	red := make([]bool, len(keys))
+	admissionErrors := make([]error, len(keys))
 	ids := make(chan int)
 	var wg sync.WaitGroup
 	jobs := cs.jobs
@@ -586,7 +635,19 @@ func (cs *coverSelector) proveSets(root string) error {
 		go func() {
 			defer wg.Done()
 			for i := range ids {
-				red[i] = cs.goTest(root, sets[keys[i]])
+				release, err := cs.budget.acquire()
+				if err != nil {
+					admissionErrors[i] = err
+					continue
+				}
+				if cs.timedTest != nil {
+					out := cs.timedTest(root, sets[keys[i]], 0)
+					admissionErrors[i] = out.Err
+					red[i] = out.Failed || out.TimedOut
+				} else {
+					red[i] = cs.goTest(root, sets[keys[i]])
+				}
+				release()
 			}
 		}()
 	}
@@ -595,6 +656,11 @@ func (cs *coverSelector) proveSets(root string) error {
 	}
 	close(ids)
 	wg.Wait()
+	for _, err := range admissionErrors {
+		if err != nil {
+			return fmt.Errorf("selection proof admission: %w", err)
+		}
+	}
 	nred := 0
 	for i, k := range keys {
 		if red[i] {
@@ -636,33 +702,6 @@ func (cs *coverSelector) coverFlags() (build, run []string) {
 	return build, append(run, "-test.timeout="+timeout)
 }
 
-// selectTemps tracks the coverage pass's temp dir so an interrupt can remove
-// it: os.Exit in main's signal handler skips Prepare's deferred cleanup.
-var selectTemps = &tempSet{dirs: map[string]bool{}}
-
-type tempSet struct {
-	mu   sync.Mutex
-	dirs map[string]bool
-}
-
-func (t *tempSet) add(d string) { t.mu.Lock(); t.dirs[d] = true; t.mu.Unlock() }
-
-func (t *tempSet) remove(d string) {
-	t.mu.Lock()
-	delete(t.dirs, d)
-	t.mu.Unlock()
-	_ = os.RemoveAll(d)
-}
-
-// removeAll deletes every tracked dir; main's signal handler calls it.
-func (t *tempSet) removeAll() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for d := range t.dirs {
-		_ = os.RemoveAll(d)
-	}
-}
-
 // resolveAlways maps the spec's always-run names to tests. A name the suite
 // does not list is an error: a misspelt always-run entry would otherwise add
 // nothing, silently.
@@ -677,10 +716,29 @@ func (cs *coverSelector) resolveAlways() error {
 			}
 		}
 		if !found && len(cs.tests) > 0 {
-			return fmt.Errorf("select.always names %q, which is not a test of the suite (go test %s -run %q)", a, strings.Join(cs.cmd.pkgs, " "), cs.cmd.run)
+			// The suite is what -run selects less what -skip drops, so a name
+			// the spec's own -skip excludes lands here too; name both filters.
+			filter := fmt.Sprintf("-run %q", cs.cmd.run)
+			if cs.cmd.skip != "" {
+				filter += fmt.Sprintf(" -skip %q", cs.cmd.skip)
+			}
+			return fmt.Errorf("select.always names %q, which is not a test of the suite (go test %s %s)", a, strings.Join(cs.cmd.pkgs, " "), filter)
 		}
 	}
 	return nil
+}
+
+// canonicalDir is dir made absolute with every symlink resolved, or as close
+// to that as the filesystem allows (a directory that cannot be resolved keeps
+// its absolute, cleaned spelling). It is the one spelling Prepare compares.
+func canonicalDir(dir string) string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return filepath.Clean(dir)
 }
 
 func tail(b []byte, n int) string {
@@ -845,11 +903,11 @@ func (cs *coverSelector) For(m Mutation, orig []byte) Selection {
 		m.Name, d.picked, len(cs.tests), d.covering, d.picked-d.covering)
 	args := d.args
 	if cs.timedTest != nil {
-		return Selection{TestWithTimeout: func(root string, timeout time.Duration) CommandResult {
+		return Selection{Description: "go " + strings.Join(args, " "), TestWithTimeout: func(root string, timeout time.Duration) CommandResult {
 			return cs.timedTest(root, withTimeout(args, timeout), timeout)
 		}}
 	}
-	return Selection{Test: func(root string) bool { return cs.goTest(root, args) }}
+	return Selection{Description: "go " + strings.Join(args, " "), Test: func(root string) bool { return cs.goTest(root, args) }}
 }
 
 func withTimeout(args []string, timeout time.Duration) []string {

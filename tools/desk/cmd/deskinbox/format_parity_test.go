@@ -92,15 +92,17 @@ type jqComment struct {
 	Body   string          `json:"body"`
 }
 type jqDetail struct {
-	Body              string      `json:"body,omitempty"`
-	Comments          []jqComment `json:"comments,omitempty"`
-	DetailUnavailable bool        `json:"detailUnavailable,omitempty"`
+	Body              string           `json:"body,omitempty"`
+	Comments          []jqComment      `json:"comments,omitempty"`
+	DetailUnavailable bool             `json:"detailUnavailable,omitempty"`
+	Author            *jqCommentAuthor `json:"author,omitempty"`
 }
 
 // jqRenderedOut is the subset of the oracle's per-item output object this test compares —
 // the five-part fields render_walk actually reads (header/context/options/reply/
 // verification/unread), i.e. everything this brief's rendered struct also carries.
 type jqRenderedOut struct {
+	Class   string   `json:"class"`
 	Header  string   `json:"header"`
 	Context []string `json:"context"`
 	Options []struct {
@@ -388,6 +390,40 @@ func TestParityWalk(t *testing.T) {
 				Labels: []jqLabel{{Name: "needs-decision"}},
 			},
 			body: "## Options\nA. keep <!-- x\ny --> B. still a line\nC. other (recommended)\n",
+			k:    0, n: 1,
+		},
+		{
+			// #8629: numbered options opening with `(a)`/`(b)` labels take the labels as their
+			// ids in Go; the walk renders the text, label kept, byte-identical to the oracle.
+			name: "numbered options with lettered labels",
+			it: jqItem{
+				Repo: "example-org/example-repo", Number: 13, Title: "Labels",
+				URL: "https://example.invalid/issues/13", CreatedAt: createdAt,
+				Labels: []jqLabel{{Name: "needs-decision"}},
+			},
+			body: "## Options\n1. **(a) Approve the entry** (recommended)\n2. **(b) Reject it**\n",
+			k:    0, n: 1,
+		},
+		{
+			// #8633 review F1: a bold `**Options**` paragraph above the real heading never
+			// displaces it; both sides read the heading's options.
+			name: "bold options paragraph above the heading",
+			it: jqItem{
+				Repo: "example-org/example-repo", Number: 14, Title: "Heading wins",
+				URL: "https://example.invalid/issues/14", CreatedAt: createdAt,
+				Labels: []jqLabel{{Name: "needs-decision"}},
+			},
+			body: "Context.\n**Options** we already ruled out:\n1. Foo\n2. Bar\n\n## Options\nA. Real one\nB. Real two\n",
+			k:    0, n: 1,
+		},
+		{
+			name: "bold options prose above the heading",
+			it: jqItem{
+				Repo: "example-org/example-repo", Number: 15, Title: "Heading wins",
+				URL: "https://example.invalid/issues/15", CreatedAt: createdAt,
+				Labels: []jqLabel{{Name: "needs-decision"}},
+			},
+			body: "**Options** were discussed in the thread.\n\n## Options\nA. Real one\nB. Real two\n",
 			k:    0, n: 1,
 		},
 		{

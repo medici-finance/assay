@@ -19,6 +19,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,6 +27,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/gitquiet"
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // fixtureRoster is the config-home file contents. 0600, in a directory this
@@ -52,7 +54,7 @@ ASSAY_SCAN_REPOS=example-org/tracker,example-org/agents,example-org/examples,exa
 // fixture replaces HOME. Every Go child compiler, including the cross-module
 // heads bridge, must use the dependencies prepared by the caller (#3327).
 func pinFixtureGoCaches() error {
-	out, err := exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE", "GOPATH").Output()
+	out, err := goquiet.Cmd(exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE", "GOPATH")).Output()
 	if err != nil {
 		return fmt.Errorf("resolve Go fixture paths: %w", err)
 	}
@@ -113,6 +115,14 @@ func TestMain(m *testing.M) {
 	if err := os.Unsetenv("DESK_LOOP"); err != nil {
 		panic("cannot clear DESK_LOOP for the test binary: " + err.Error())
 	}
+	// No test reaches a real credential minter either. An admitted run mints
+	// the verifier's read-only credential through the desktoken on PATH
+	// (runcredential.go), which on a desk host is the real one. A test that
+	// exercises the exec path restores execRunCredentialMint with a fake
+	// desktoken on PATH; TestRunCredMintStubbed pins this line.
+	runReadCredentialMint = func(string, string) (string, error) {
+		return "", errors.New("no credential minter in the test binary")
+	}
 	// No test inherits the runner's GITHUB_ACTIONS either. reconcile picks its
 	// roster class from it, so on an Actions runner every reconcile test would
 	// read the empty env roster instead of the fixture file below, and the
@@ -121,6 +131,25 @@ func TestMain(m *testing.M) {
 	// TestGitHubActionsCleared pins this line.
 	if err := os.Unsetenv("GITHUB_ACTIONS"); err != nil {
 		panic("cannot clear GITHUB_ACTIONS for the test binary: " + err.Error())
+	}
+	// No test inherits the caller's DESK_ROOTS either. Every board read now
+	// takes cross-root delivery witnesses from the configured roots, so an
+	// operator's map would read real checkouts' merge history into fixture
+	// boards. A test that needs roots sets DESK_ROOTS itself with t.Setenv;
+	// TestDeskRootsCleared pins this line.
+	if err := os.Unsetenv("DESK_ROOTS"); err != nil {
+		panic("cannot clear DESK_ROOTS for the test binary: " + err.Error())
+	}
+	// No test inherits the runner's pull_request event either. --lint reads
+	// the event payload for the pull request's Brief: trailers
+	// (decisiongatedelivery.go), so on a pull_request run every lint fixture
+	// would be judged as delivered by the PR that ran the suite. A test that
+	// needs an event sets it itself with t.Setenv;
+	// TestDecisionGateDeliveryEventCleared pins these lines.
+	for _, k := range []string{"GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH"} {
+		if err := os.Unsetenv(k); err != nil {
+			panic("cannot clear " + k + " for the test binary: " + err.Error())
+		}
 	}
 	if err := pinFixtureGoCaches(); err != nil {
 		panic(err)
@@ -136,5 +165,6 @@ func TestMain(m *testing.M) {
 	closeVerifyDecisionGateFn = func(string, string, []byte) error { return nil }
 	code := gitquiet.Run(m)
 	cleanup()
+	removeSharedStatusgenBinaries()
 	os.Exit(code)
 }

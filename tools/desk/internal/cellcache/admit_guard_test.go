@@ -79,7 +79,22 @@ func TestCacheLaunchPathsUseAdmit(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		found = append(found, checkCallers(t, path, b, allowed)...)
+		allow := allowed
+		if path == filepath.Join(module, "cmd", "cellctl", "cache.go") {
+			// A launch's one clean after a reclaimable (#6117) or stale
+			// (#6593) deferral, in this file only; cellctl's startup guard
+			// pins its callers.
+			allow = map[string]bool{"cmdCache": true, "launchCacheClean": true}
+		}
+		if path == filepath.Join(module, "cmd", "cellctl", "gc.go") {
+			// `cellctl gc --run`'s go-cache action: the same explicit,
+			// terminal-confirmed maintenance as `cellctl cache clean`, never a
+			// launch path. Its one caller is gcVerb.Run, behind cell-op-v1's
+			// terminal and typed-confirm gate; cellctl's startup guard pins it
+			// among the functions allowed to call Check.
+			allow = map[string]bool{"gcApplyAction": true}
+		}
+		found = append(found, checkCallers(t, path, b, allow)...)
 		return nil
 	})
 	if err != nil {

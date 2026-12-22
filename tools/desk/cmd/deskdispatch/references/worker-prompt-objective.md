@@ -84,8 +84,12 @@ silently:
 3. Move to `blocked` and stop that line of work. Do not guess, and do not proceed on an
    assumption you have just written down as an open question.
 
-A guard or hook BLOCK is always this path, never a puzzle to solve differently — the
-common clauses' no-evasion rule (C2) is the same rule stated for that specific case.
+A guard or hook BLOCK takes this path unless it falls under one of the two exits the
+common clauses' no-evasion rule (C2) names: re-issuing the SAME command with absolute
+target paths or a single `cd <abs-dir> && …` chain when the block is a false positive, or,
+when the refusal itself names a data-only remedy, writing the IDENTICAL content to the SAME
+target with a different tool. Outside those two exits a BLOCK is never a puzzle to solve
+differently; C2 is the rule, and this paragraph only applies it to that case.
 
 <!-- kind:shepherding:begin -->
 ## Continuity — read the workpad first
@@ -240,8 +244,7 @@ reliably caught an inverted or false desk claim.
   risk summary: source (publisher, repo, exact version, release date), permissions (network,
   filesystem, credentials or scopes it reads), and persistence (hooks, background processes,
   auto-update, files written outside its own directory). The PR cites that issue; no issue,
-  no install. Minimum release age is 7 days: a younger release needs the risk-summary issue
-  plus a driver `bless` on it before install, never your own judgment.
+  no install.
 - **Strike two — a second fix in one class is a design note, not a fix.** Before coding a defect
   fix, read the item's `error-class` issue (none linked: search for an open one naming the
   mechanism). If it records a merged fix, STOP — the one carve-out from "never re-litigated": post
@@ -255,7 +258,12 @@ reliably caught an inverted or false desk claim.
   `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -rev=<sha>`
   — plus `git diff --shortstat <merge-base>...HEAD` (none: `could-not-check (no weight counter)`).
   A positive ratcheted delta carries `why-add:`. Material claim: a wrong line is a review finding.
-- No attribution or generated-by lines in commits, PR bodies, issues, or comments.
+- No attribution or generated-by lines in commits, PR bodies, issues, or comments. If a push is
+  refused over an attribution trailer your harness added, not you (on Cursor the host setting
+  `attribution.attributeCommitsToAgent`, and `attribution.attributePRsToAgent` for PR footers;
+  both default to true), STOP: never rewrite history or re-commit to strip it, and never push by
+  another route. Report `BLOCKED: harness attribution — <setting> is on on this host; it must be
+  false` with the refusal line, and leave the branch as it is. The host's operator changes it.
 - Push and open the PR through the desk write verbs, not raw `git push`/`gh`:
   `deskpr create` / `deskpr update` for the branch and its draft PR, `deskpr edit
   --body-file F [--title T]` to correct that PR's own body or title (never raw
@@ -363,10 +371,13 @@ is the same code either way, and the round trip is better spent on the wording.
 ### Changelog fragment — part of the deliverable where the repo enforces one
 
 > If the target repo carries `changelog/README.md`, your PR is INCOMPLETE until it adds a
-> `changelog/<slug>.md` fragment — `<slug>` is your branch name — holding at least one
-> `- …` highlight bullet (optionally grouped under an `### Added`, `### Fixed`, or
-> `### Changed` heading). Never edit a top-level `CHANGELOG.md`; the aggregate is assembled
-> from the per-PR fragments at release time.
+> `changelog/<slug>.md` fragment — `<slug>` is your branch name with every `/` replaced by
+> `-` (or the issue or brief slug), so `feat/foo` becomes `changelog/feat-foo.md` — holding
+> at least one `- …` highlight bullet (optionally grouped under an `### Added`, `### Fixed`,
+> or `### Changed` heading). The fragment MUST be a single flat file directly under
+> `changelog/`, never in a subdirectory: a nested path such as `changelog/feat/foo.md` is
+> never aggregated. Never edit a top-level `CHANGELOG.md`; the aggregate is assembled from
+> the per-PR fragments at release time.
 
 Detect it, do not remember it: `test -f changelog/README.md` in the checked-out tree tells
 you whether this repo enforces a fragment. Most repos do not, and there this clause is inert.
@@ -578,8 +589,12 @@ Quote that line verbatim. Then, in the same prompt:
 > verbatim in your PR/issue report, and escalate per the output contract. If you believe
 > the block is a false positive (your target is outside the shared checkout), you may
 > re-issue the SAME command with absolute target paths or a single `cd <abs-dir> && …`
-> chain — the guard resolves those; anything else is escalate-only. A task completed via
-> substitution is a failed task.
+> chain — the guard resolves those. When the refusal itself names a data-only remedy
+> (quoting, a long flag), you may also write the IDENTICAL content to the SAME target with
+> a different tool (the file editor after a refused shell heredoc): only the format
+> changes, and no guarded effect is reached. Anything that changes the content, the target
+> or the effect, and any refusal that names no data-only remedy, is escalate-only. A task
+> completed via substitution is a failed task.
 
 ## C3. Offline envelope — no live infrastructure
 
@@ -636,16 +651,36 @@ scratch automatically. For a bounded standalone command, use `cellctl scratch <c
 with its source revision, snapshot/input budget and command. Never recursively copy a
 working directory containing generated output; use the bounded tracked snapshot and
 explicit required inputs. Git worktree pruning remains with `deskwt`.
+The task's `TMPDIR` is the only scratch location: never a harness session scratchpad or
+another system temp path. Never create a private Go build or module cache; pass the
+inherited `GOCACHE` and `GOMODCACHE` values on every Go command.
 
 Before the final completion message, persist required outcomes/evidence at their canonical
 destination and read them back. If this session owns `ASSAY_SCRATCH_ID`, and every task
 sharing it has finished, call `cellctl scratch <ASSAY_SCRATCH_CELL> ack --id
 <ASSAY_SCRATCH_ID> --receipt <canonical-evidence-reference>`. Do not acknowledge a parent's
-scratch from a delegated worker. Pending evidence and resumable tasks remain protected;
-acknowledgment never overrides live ownership. The runtime alone reclaims disposable data
+scratch from a delegated worker. Resumable tasks remain protected. A finished task with no
+receipt keeps its work dir only through a 24-hour handoff grace; a sweep then reclaims it,
+keeping its record, output tail and Git data. Acknowledgment never overrides live ownership. The runtime alone reclaims disposable data
 and bounds failed-run diagnostics. No role adds a shell deletion hook. Older unmarked or
 harness owned scratch remains inventory-only until its ownership and evidence are proved.
 See `docs/cellctl-scratch.md` and the shipped desk-shell reference, "Managed task scratch".
+
+## C8. Stop a process only by a recorded process id
+
+> Never use `pkill`, `killall`, or a `kill` fed by `pgrep`.
+> Record the process id (`$!`) when you start the process.
+> Before you stop it, confirm it with `ps -p <pid> -o command=`,
+> then run `kill <pid>`.
+> Do not discard the output of the stop command.
+> If you recorded no id, leave the process running and report it; never pick one by
+> matching a name or a command line.
+
+A pattern match selects processes across the whole host: other agent sessions, their tests
+and builds, unrelated applications. It can also select far more than the command appears
+to: BSD `pkill` stops reading options at the first pattern, so every later word, option
+flags included, is one more pattern. A background task started through the runtime's own
+task facility is stopped through that facility, by the task id it returned.
 <!-- common-clauses:end -->
 
 ## Architecture pickup

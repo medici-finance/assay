@@ -1,0 +1,23 @@
+{
+  "test": "go test ./cmd/cellctl/ -count=1 -timeout 600s -run '^(TestHotfixIneligibleSource|TestHotfixEligibleOverCap)$'",
+  "control": {
+    "name": "CONTROL: invert the shared policy (an ineligible source installs)",
+    "file": "cmd/cellctl/hotfix.go",
+    "old": "\tif err := forge.CheckEligible(pin, o.source, changed); err != nil {",
+    "new": "\tif err := forge.CheckEligible(pin, o.source, changed); err == nil {"
+  },
+  "mutations": [
+    {
+      "name": "install never decides eligibility",
+      "file": "cmd/cellctl/hotfix.go",
+      "old": "\tif err := forge.CheckEligible(pin, o.source, changed); err != nil {",
+      "new": "\tif err := forge.CheckEligible(pin, o.source, changed); err != nil && false {"
+    },
+    {
+      "name": "eligibility reads only the first 300 changed files",
+      "file": "cmd/cellctl/hotfix.go",
+      "old": "\treturn files, nil\n}",
+      "new": "\tif len(files) > 300 {\n\t\tfiles = files[:300]\n\t}\n\treturn files, nil\n}"
+    }
+  ]
+}

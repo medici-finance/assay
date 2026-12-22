@@ -234,7 +234,7 @@ func TestPushDestOtherRepoRefuses(t *testing.T) {
 func TestPushDestRefusalRedactsUserinfo(t *testing.T) {
 	hermeticGitConfig(t)
 	work := newBaseFixture(t)
-	mustGit(t, work, "remote", "set-url", "--push", "origin", "https://x-access-token:s3cr3t@github.com/someone-else/tracker.git")
+	mustGit(t, work, "remote", "set-url", "--push", "origin", "https://x-access-token:"+"s3cr3t"+"@github.com/someone-else/tracker.git")
 	msg := wantRefusal(t, pushDestinationGate(work, "create", "example-org/tracker", ghURL), "<redacted>@github.com")
 	if strings.Contains(msg, "s3cr3t") {
 		t.Fatalf("the refusal leaked the URL's credential:\n%s", msg)
@@ -297,5 +297,19 @@ func TestClassifyPushDestSingleLetterHostGOOSGated(t *testing.T) {
 		if got := classifyPushDest(in); got != want {
 			t.Errorf("classifyPushDest(%q) on GOOS=%s = %v, want %v", in, runtime.GOOS, got, want)
 		}
+	}
+}
+
+// regression: #8680
+func TestProductionRequiresHTTPS(t *testing.T) {
+	work := newBaseFixture(t)
+	saved := localPushFixture
+	localPushFixture = nil
+	defer func() { localPushFixture = saved }()
+	if err := pushDestinationGate(work, "create", "example-org/tracker", ghURL); err == nil {
+		t.Fatal("local gate passed")
+	}
+	if _, _, err := pushEndpoint(pushSpec{dir: work, repo: "example-org/tracker"}); err == nil {
+		t.Fatal("local endpoint resolved")
 	}
 }

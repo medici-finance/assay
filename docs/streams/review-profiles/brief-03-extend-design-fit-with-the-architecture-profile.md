@@ -25,12 +25,12 @@ consumers: ["tools/desk/internal/reviewprofile/architecture.go: follow-up review
 
 ## Context
 
-files: `tools/desk/internal/reviewprofile/architecture.go` (planned), `tools/desk/internal/reviewprofile/architecture_test.go` (planned), `tools/desk/cmd/deskdispatch/references/architecture-review.md` (planned), `tools/desk/internal/arch/arch_test.go`, `docs/contracts.md`. New profile, calibration and operations files are planned deliverables; existing desk owners remain controlling.
+files: `tools/desk/internal/reviewprofile/architecture.go` (planned), `tools/desk/internal/reviewprofile/architecture_test.go` (planned), `tools/desk/cmd/deskdispatch/references/architecture-review.md` (planned), `tools/desk/internal/arch/arch_test.go`, `docs/contracts.md` — New profile, calibration and operations files are planned deliverables; existing desk owners remain controlling.
 
 facts:
 - At the pinned main there are four review lanes, existing advisory design-fit and architectural fitness tests; no calibrated performance/architecture routing policy exists.
 - Review finding identity, scope and rounds retain their existing owner; required acceptance evidence and budget accounting do not depend on optional telemetry.
-- This brief implements only its Task; the profile spec remains a draft and actual model/data use requires a permitted scoped budget.
+- This brief implements only its Task; the profile spec is the plan of record, and actual model/data use requires a permitted scoped budget.
 
 layering: pure assessment contracts/evaluation in tools/desk/internal/reviewprofile; deskkit and existing commands adapt inputs/effects. No controller, credential store, general service or parallel finding ledger. Task and Verify exercise that boundary.
 

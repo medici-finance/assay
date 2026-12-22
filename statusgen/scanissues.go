@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/deskcore/issueflow"
 	"gopkg.in/yaml.v3"
 )
 
@@ -36,6 +37,63 @@ func scanHomeRepo() string { return verifyRepoSlug() }
 // scanStreamName is the stream directory placeholders land in
 // ("placeholders land here"). New files are written to docs/streams/<scanStreamName>/.
 const scanStreamName = "issue-loop"
+
+// scanStreamTemplate is the README a scan lane writes when it opens the scan
+// stream directory. --lint requires a README in every stream directory, so a
+// scan that opened the directory with placeholders alone produced a tree that
+// failed lint on the first scan of any repo without the stream (issue #5895).
+// It is built from the same head and brief-table header as `statusgen init`'s
+// starter stream (init.go), so it is the one generated stream format, with an
+// empty brief table: the stream's work items are its placeholder files.
+const scanStreamTemplate = initStreamHead + `Placeholders for open issues, written by the ` + "`statusgen`" + ` issue scan. Each
+placeholder file stands for one issue, and the issue body is the spec. Retired
+placeholders move to ` + "`done/`" + `. The scanner writes this README only when it is absent
+and never rewrites it, so it may be edited freely.
+
+` + initBriefTableHead
+
+// renderScanStreamREADME returns scanStreamTemplate with the stream identity
+// substituted, through the same token `statusgen init` uses.
+func renderScanStreamREADME() string {
+	return strings.ReplaceAll(scanStreamTemplate, initStreamPlaceholder, scanStreamName)
+}
+
+// scanStreamREADMERel is the scan stream README's root-relative path, for
+// display.
+var scanStreamREADMERel = filepath.ToSlash(filepath.Join("docs", "streams", scanStreamName, "README.md"))
+
+// scanStreamREADMEMissing reports whether root has no scan stream README yet,
+// that is, whether a scan that writes placeholders would also write one.
+func scanStreamREADMEMissing(root string) bool {
+	_, err := os.Stat(filepath.Join(root, filepath.FromSlash(scanStreamREADMERel)))
+	return os.IsNotExist(err)
+}
+
+// openScanStream is the ONE way a scan lane opens docs/streams/<scanStreamName>/
+// before writing placeholders into it (issue #5895). It creates the directory
+// and, when the README is absent, writes renderScanStreamREADME; an existing
+// README is never read or rewritten (O_EXCL), so a stream that already exists
+// behaves exactly as before. created reports whether the README was written.
+// TestScanStreamOneOpener fails any other function that names the scan stream
+// and calls os.MkdirAll.
+func openScanStream(root string) (created bool, err error) {
+	dir := filepath.Join(root, "docs", "streams", scanStreamName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "README.md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if os.IsExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := f.WriteString(renderScanStreamREADME()); err != nil {
+		f.Close()
+		return false, err
+	}
+	return true, f.Close()
+}
 
 // scanRepos is the repo set --scan-issues reads OPEN issues from: the FULL
 // owned-repo set the inbound (intake) desk is the front door for, not just the
@@ -113,9 +171,9 @@ type scanRepoSkip struct {
 // failure is returned as an error so planScan can degrade it to a per-repo NOTICE
 // ("gh failure on one repo → skip that repo … don't abort").
 func ghIssueLister(repo string) ([]ghIssue, error) {
-	out, err := exec.Command("gh", "issue", "list",
+	out, err := ghGuard(exec.Command("gh", "issue", "list",
 		"--repo", repo, "--state", "open", "--limit", "1000",
-		"--json", "number,title,author,labels,url").Output()
+		"--json", "number,title,author,labels,url")).Output()
 	if err != nil {
 		detail := ""
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -292,6 +350,7 @@ func renderPlaceholder(repo string, issue int, gate string, labels []string) str
 	}
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "See issue #%d — the issue body is the spec.\n", issue)
+	b.WriteString("\nIntake: classification-needed until an accountable handoff companion is recorded.\n")
 	return b.String()
 }
 
@@ -431,6 +490,13 @@ func planScan(root string, streams []*Stream, list issueLister, bless issueBless
 		return isHeld
 	}
 	existing := existingPlaceholderIssues(streams)
+	rootPlaceholders := map[string][]Placeholder{}
+	for _, s := range streams {
+		for _, ph := range s.Placeholders {
+			key := ph.Repo + "#" + strconv.Itoa(ph.Issue)
+			rootPlaceholders[key] = append(rootPlaceholders[key], ph)
+		}
+	}
 	// (D3): archived placeholders (already moved into
 	// `<stream>/done/`) count as EXISTING — a reopened issue reactivates its
 	// archived placeholder (below), it must never get a second one created at the
@@ -465,6 +531,7 @@ func planScan(root string, streams []*Stream, list issueLister, bless issueBless
 		// reactivate one whose issue lost it while staying open.
 		openSet := map[int]bool{}
 		openExcluded := map[int]bool{}
+		openAddressed := map[int]bool{}
 		// openIssue keeps each open issue itself, so a reactivate re-derives the
 		// placeholder's gate and labels from LIVE state (reactivatePlan).
 		openIssue := map[int]ghIssue{}
@@ -474,10 +541,30 @@ func planScan(root string, streams []*Stream, list issueLister, bless issueBless
 			labels := labelNames(iss.Labels)
 			excluded := hasExcludedLabel(labels)
 			openExcluded[iss.Number] = excluded
-			if excluded {
+			candidate := issueflow.CandidateForLabels(issueflow.Candidate{Excluded: excluded}, labels)
+			openAddressed[iss.Number] = candidate.Addressed || candidate.AddressUnknown
+			if candidate.AddressUnknown {
+				notices = append(notices, fmt.Sprintf("scan-issues: %s#%d held: unknown addressee; no ordinary scan action", repo, iss.Number))
+			} else if candidate.Addressed {
+				notices = append(notices, fmt.Sprintf("scan-issues: %s#%d held in %s inbox; no ordinary scan action", repo, iss.Number, candidate.Role))
+			}
+			if !issueflow.Select(issueflow.Scanner, candidate, "") {
 				continue
 			}
-			if existing[repo+"#"+strconv.Itoa(iss.Number)] {
+			key := repo + "#" + strconv.Itoa(iss.Number)
+			if existing[key] {
+				if derivePlaceholderGate(labels, iss.Title) == "human" {
+					for _, ph := range rootPlaceholders[key] {
+						if ph.Status == "done" || ph.Gate != "model" {
+							continue
+						}
+						rel, err := filepath.Rel(root, ph.Path)
+						if err != nil {
+							rel = ph.Path
+						}
+						notices = append(notices, fmt.Sprintf("scan-issues: %s#%d derives gate: human but placeholder %s reads gate: model — the scan does not change it; set gate: human in the file by hand", repo, iss.Number, filepath.ToSlash(rel)))
+					}
+				}
 				continue
 			}
 			// Trust gate (trustgate.go):
@@ -547,6 +634,10 @@ func planScan(root string, streams []*Stream, list issueLister, bless issueBless
 				}
 				rel = filepath.ToSlash(rel)
 				dest := archivedPath(ph.Path)
+				if ph.Status != "done" && ph.HandoffAssessment.State != "observed" && (!openSet[ph.Issue] || openExcluded[ph.Issue]) {
+					notices = append(notices, fmt.Sprintf("scan-issues: %s#%d retained: classification-needed; closure or labels do not discharge intake", repo, ph.Issue))
+					continue
+				}
 				if !openSet[ph.Issue] {
 					// Issue is NOT open → closed.
 					if ph.Status != "done" {
@@ -565,7 +656,6 @@ func planScan(root string, streams []*Stream, list issueLister, bless issueBless
 					}
 					continue
 				}
-				// Issue is still open.
 				if openExcluded[ph.Issue] {
 					// Open but has GAINED an excluded label — retire it the same
 					// way as a close-out, but with a distinct resolved marker
@@ -579,6 +669,17 @@ func planScan(root string, streams []*Stream, list issueLister, bless issueBless
 					} else {
 						// Already done + still excluded, but sitting at the ROOT
 						// → sweep it into done/ too (frontmatter unchanged).
+						closeOuts = append(closeOuts, closeOutPlan{
+							Repo: repo, Issue: ph.Issue, Path: ph.Path, Rel: rel,
+							Action: "sweep", Dest: dest,
+						})
+					}
+					continue
+				}
+				// Addressing prevents reactivation, but never overrides an excluded
+				// label above or leaves a completed placeholder at the stream root.
+				if openAddressed[ph.Issue] {
+					if ph.Status == "done" {
 						closeOuts = append(closeOuts, closeOutPlan{
 							Repo: repo, Issue: ph.Issue, Path: ph.Path, Rel: rel,
 							Action: "sweep", Dest: dest,
@@ -611,7 +712,7 @@ func planScan(root string, streams []*Stream, list issueLister, bless issueBless
 				if err != nil || !ok || ph.Repo != repo {
 					continue
 				}
-				if !openSet[ph.Issue] || openExcluded[ph.Issue] {
+				if !openSet[ph.Issue] || openExcluded[ph.Issue] || openAddressed[ph.Issue] {
 					continue
 				}
 				if held(repo, ph.Issue, "reactivated") {
@@ -667,6 +768,12 @@ func scanReadSummary(total int, skipped []scanRepoSkip) string {
 // everything (--dry-run) or writes the files. It never pushes, never mutates
 // GitHub, and never touches STATUS.md. Returns a process exit code.
 func runScanIssues(root string, dryRun bool, list issueLister, comments commentLister, bless issueBlessChecker, hold labelHoldChecker) int {
+	return runScanIssuesWith(root, dryRun, scanPublishOpts{}, list, comments, bless, hold)
+}
+
+// runScanIssuesWith is runScanIssues plus the publication of recorded intake judgments
+// (scanpublish.go). With a zero scanPublishOpts it is exactly runScanIssues.
+func runScanIssuesWith(root string, dryRun bool, publish scanPublishOpts, list issueLister, comments commentLister, bless issueBlessChecker, hold labelHoldChecker) int {
 	// P3: the effective-configuration echo now runs ONCE from main, for every mode
 	// (it used to fire only here, so --lint — the mode the consumer's CI runs —
 	// printed nothing about the roster it judged with).
@@ -728,6 +835,9 @@ func runScanIssues(root string, dryRun bool, list issueLister, comments commentL
 				u.Path, u.Repo, u.Issue,
 				u.Newest.Format(time.RFC3339), u.BlockedAt.Format(time.RFC3339))
 		}
+		if len(plans) > 0 && scanStreamREADMEMissing(root) {
+			fmt.Printf("would create %s  (stream README)\n", scanStreamREADMERel)
+		}
 		for _, p := range plans {
 			fmt.Printf("would create %s  (%s#%d, gate:%s)\n", p.Rel, p.Repo, p.Issue, p.Gate)
 		}
@@ -737,10 +847,7 @@ func runScanIssues(root string, dryRun bool, list issueLister, comments commentL
 		if len(unblockPlans) == 0 && len(plans) == 0 && len(closeOuts) == 0 && !partial {
 			fmt.Println("scan-issues: no changes — nothing to create or retire")
 		}
-		if partial {
-			return 2
-		}
-		return 0
+		return finishPublish(root, publish, true, partial)
 	}
 
 	// Write path (non-dry-run): apply the unblocks the dry-run branch only
@@ -769,16 +876,16 @@ func runScanIssues(root string, dryRun bool, list issueLister, comments commentL
 		if len(closeOuts) == 0 && !partial {
 			fmt.Println("scan-issues: no unhandled open issues — nothing to create or retire")
 		}
-		if partial {
-			return 2
-		}
-		return 0
+		return finishPublish(root, publish, false, partial)
 	}
 
-	dir := filepath.Join(root, "docs", "streams", scanStreamName)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	readmeCreated, err := openScanStream(root)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "statusgen:", err)
 		return 1
+	}
+	if readmeCreated {
+		fmt.Printf("created %s\n", scanStreamREADMERel)
 	}
 	for _, p := range plans {
 		if err := os.WriteFile(p.Path, []byte(p.Content), 0o644); err != nil {
@@ -790,6 +897,18 @@ func runScanIssues(root string, dryRun bool, list issueLister, comments commentL
 	// The successfully-read repos' work is applied above; a partial scan still
 	// returns the could-not-check code so the run is never mistaken for a
 	// complete, authoritative sweep (#186).
+	return finishPublish(root, publish, false, partial)
+}
+
+// finishPublish runs the publication pass after the scan's own writes and folds its outcome
+// into the exit code: a judgment log that exists but cannot be read is a could-not-check (2),
+// like an unread repository; judgments the pass declines to publish are named and counted,
+// and never change the code.
+func finishPublish(root string, publish scanPublishOpts, dryRun, partial bool) int {
+	if _, err := publishHandoffs(root, publish, dryRun, os.Stdout); err != nil {
+		emitNotices([]string{"scan-issues: handoffs: " + err.Error()})
+		return 2
+	}
 	if partial {
 		return 2
 	}
@@ -914,6 +1033,11 @@ func applyCloseOut(c closeOutPlan) error {
 				continue
 			}
 			if inFrontmatter {
+				key, _, _ := strings.Cut(trimmed, ":")
+				key = strings.Trim(strings.TrimSpace(key), "\"'")
+				if reactivate && (key == "handoff" || key == "handoff-opened") {
+					continue
+				} // a new source event needs a new judgment
 				if strings.HasPrefix(trimmed, "status:") {
 					hasStatus = true
 					switch c.Action {
@@ -1052,6 +1176,43 @@ func writeCloseOut(c closeOutPlan, body []byte) error {
 			return fmt.Errorf("%s: %w", c.Rel, err)
 		}
 	}
+	if dest != c.Path && strings.Contains(string(body), "\nhandoff:") {
+		ph, ok, err := parsePlaceholderFile(c.Path)
+		if err != nil {
+			return err
+		}
+		if ok && ph.Handoff != "" {
+			if filepath.Base(ph.Handoff) != ph.Handoff || !strings.HasSuffix(ph.Handoff, ".json") {
+				return fmt.Errorf("invalid handoff companion filename")
+			}
+			src, err := os.OpenRoot(filepath.Dir(c.Path))
+			if err != nil {
+				return err
+			}
+			defer src.Close()
+			raw, err := src.ReadFile(ph.Handoff)
+			if err != nil {
+				return err
+			}
+			dst, err := os.OpenRoot(filepath.Dir(dest))
+			if err != nil {
+				return err
+			}
+			defer dst.Close()
+			previous, err := dst.ReadFile(ph.Handoff)
+			if err == nil && string(previous) != string(raw) {
+				return fmt.Errorf("handoff archive collision; preserve both source records")
+			}
+			if err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if os.IsNotExist(err) {
+				if err := dst.WriteFile(ph.Handoff, raw, 0600); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if err := os.WriteFile(dest, body, 0o644); err != nil {
 		return fmt.Errorf("%s: %w", c.Rel, err)
 	}
@@ -1095,8 +1256,8 @@ type commentLister func(repo string, issue int) ([]issueComment, error)
 // existing line-per-object parse loop is unchanged.
 func issueCommentLister(repo string, issue int) ([]issueComment, error) {
 	endpoint := fmt.Sprintf("repos/%s/issues/%d/comments?per_page=100", repo, issue)
-	out, err := exec.Command("gh", "api", "--paginate", endpoint,
-		"--jq", ".[] | {user: {login: .user.login, id: .user.id, type: .user.type}, created_at: .created_at, body: .body}").Output()
+	out, err := ghGuard(exec.Command("gh", "api", "--paginate", endpoint,
+		"--jq", ".[] | {user: {login: .user.login, id: .user.id, type: .user.type}, created_at: .created_at, body: .body}")).Output()
 	if err != nil {
 		detail := ""
 		if ee, ok := err.(*exec.ExitError); ok {

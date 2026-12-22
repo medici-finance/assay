@@ -810,7 +810,7 @@ func TestOutcomeRecord_RunMetadata(t *testing.T) {
 		}
 		g, _ := joinFake(t)
 		rr := []any{map[string]any{"row": 1, "result": "fail"}}
-		code, msg = jland(t, jrec(t, map[string]any{"row_results": rr, "dispatch_ref": jDispatch, "ts": "2026-10-06T14:21:00Z"}))
+		code, msg = jland(t, jrec(t, map[string]any{"rows": []any{1}, "row_results": rr, "dispatch_ref": jDispatch, "ts": "2026-10-06T14:21:00Z"}))
 		if code != deskkit.ExitOK {
 			t.Fatalf("with optionals: exit = %d (stderr %q)", code, msg)
 		}

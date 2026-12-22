@@ -19,7 +19,8 @@ import (
 // The collision has exactly three shapes, and they are NOT one failure:
 //
 //   - the branch is checked out in another registered worktree — that worktree OWNS it,
-//     so this is a refusal (5) that names the path;
+//     so this is a refusal (5) that names the path and reports the holder's safety checks
+//     (holderverdict.go);
 //   - the branch is checked out nowhere but carries commits its comparison ref does not —
 //     unfinished work, so this too is a refusal (5) that names the count;
 //   - the branch is checked out nowhere and is 0 commits ahead of its comparison ref —
@@ -146,7 +147,7 @@ func ownRemoteRef(dir, br string) string {
 // resolve), or the named refusal / unverifiable for the two shapes that are not this
 // tool's to clear. It NEVER creates or moves a branch: the ordinary `worktree add` still
 // does that, on the same argv it always did.
-func reclaimStaleBranch(dir, br, base string) (string, error) {
+func reclaimStaleBranch(guard *pathGuard, dir, br, base string) (string, error) {
 	ref := "refs/heads/" + br
 	sha, err := runGit(dir, "rev-parse", "--verify", "--quiet", ref)
 	if err != nil || sha == "" {
@@ -159,9 +160,7 @@ func reclaimStaleBranch(dir, br, base string) (string, error) {
 		return "", herr
 	}
 	if wt, held := holders[ref]; held {
-		return "", deskkit.Refused("refused: branch " + br + " already exists and is CHECKED OUT in the worktree " +
-			wt + " — that worktree owns it, so it is not a leftover. Finish and remove that worktree " +
-			"(`deskwt remove " + wt + "`), or dispatch this item under a different --branch.")
+		return "", deskkit.Refused(heldBranchRefusal(br, wt) + holderReport(guard, dir, wt, ""))
 	}
 
 	cmp := resolveComparisonRef(dir, ref, base)
@@ -198,6 +197,14 @@ func reclaimStaleBranch(dir, br, base string) (string, error) {
 		note += "; it is recreated at " + base
 	}
 	return note, nil
+}
+
+// heldBranchRefusal is the one wording of "another worktree owns this branch", shared by
+// the collision check and add's --adopt-run arm (which appends why it did not adopt).
+func heldBranchRefusal(br, wt string) string {
+	return "refused: branch " + br + " already exists and is CHECKED OUT in the worktree " +
+		wt + " — that worktree owns it, so it is not a leftover. Finish and remove that worktree " +
+		"(`deskwt remove " + wt + "`), or dispatch this item under a different --branch."
 }
 
 // shortSHA abbreviates a full object id for a human-readable audit line, leaving anything
