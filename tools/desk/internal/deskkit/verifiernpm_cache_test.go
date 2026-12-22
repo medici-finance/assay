@@ -364,7 +364,7 @@ func TestNpmSpecSources(t *testing.T) {
 		"extensions":      {`"packageExtensions":{"dep@1":{"dependencies":{"inner":"1.0.0"}}}`, "packageExtensions"},
 		"extensions case": {`"PackageExtensions":{}`, "not \"packageExtensions\" exactly"},
 		"workspaces":      {`"workspaces":["dep"]`, "workspaces"},
-		"selectors pass":  {`"overrides":{"dep@^1.0.0":"1.2.0","@s/n@1 || 2.x":{".":"2.0.0","dep":"$dep"},"@s/n":{"dep@latest":{}},"a@npm:@s/b@1":"3"}`, ""},
+		"selectors pass":  {`"overrides":{"dep@^1.0.0":"1.2.0","@s/n@1 || 2.x":{".":"2.0.0","dep":"$dep"},"@s/n":{"dep@latest":{}}}`, ""},
 		"absent pass":     {`"workspaces":null,"packageExtensions":null,"overrides":null,"dependencies":null`, ""},
 	}
 	for _, key := range npmSpecMapKeys {
@@ -383,6 +383,9 @@ func TestNpmSpecSources(t *testing.T) {
 			}
 			rows[strings.Join([]string{"sel", sn, name, "nested"}, " ")] = row{`"overrides":{"top":{` + sel + `:{}}}`, npmSpecRefused}
 		}
+	}
+	for sn, spec := range map[string]string{"range": "^1.0.0 || 2.x", "alias": "npm:@s/b@1", "none": ""} {
+		rows["pass "+sn] = row{`"overrides":{` + strconv.Quote("dep@"+spec) + `:{},` + strconv.Quote("@s/dep@"+spec) + `:"3"}`, ""}
 	}
 	for pn, screen := range places {
 		for name, c := range rows {
