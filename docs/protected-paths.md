@@ -405,9 +405,9 @@ byte-exact table and witness descriptor, changes and commands before appending a
 `deskdispatch --check-verifier` runs only on the dispatch host. A different-runtime
 runner still refuses `environment changed since admission: runtime`; the runtime
 recheck is unchanged and the container is never re-admitted. Protected container
-execution requires explicit `--root`. It runs `--fail-first` only for the
-comparison of an approved transition described below, and refuses it for every
-other acceptance record. Credit is unchanged:
+execution requires explicit `--root`. It runs `--fail-first` for the complete
+comparison of an approved transition, described below; cross-repository admission
+refuses it. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
 
 For an approved transition, an independently admitted verifier on the same
@@ -454,10 +454,12 @@ and `--delivering-commit`. It refuses any other base or delivery, a receipt
 without the recorded pair, `--rows`, `--dry-run`, supplemental rows, a
 source-acceptance receipt and a cross-repository receipt.
 The approved table runs at the first parent and then at head. Close the bracket
-with the same record and `--acceptance-forge`: close re-reads the approval and
-refuses, appending nothing, unless every risk-bearing row records the first
-parent, the delivery, a red or green base result and its retained output. The
-pinned container runner must hold this support; a newer host binary alone does
+with the same record and `--acceptance-forge`: close re-reads the approval. When
+the witness carries Base cells, close refuses, appending nothing, unless every
+risk-bearing row records the first parent, the delivery, a red or green base
+result and its retained output. A witness with no Base cell closes as a
+head-only run, and the closure gate still refuses a risk-bearing row that has no
+Base cell. The pinned container runner must hold this support; a newer host binary alone does
 not.
 
 Under cross-repository transition admission (a version-2 binding), cross-repository

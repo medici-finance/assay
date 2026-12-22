@@ -2777,8 +2777,10 @@ Flags:
                     Verify row and no other cell; the byte-prefix check then
                     starts from the Evidence at that commit. Open and
                     close use the same record; the container executes the receipt's
-                    exact planned table, requires --root and refuses --acceptance-forge
-                    and --fail-first (baseline history is outside this plan).
+                    exact planned table, requires --root and refuses
+                    --acceptance-forge. It runs --fail-first for the complete
+                    comparison of an approved transition (see --module-cache and
+                    docs/protected-paths.md); cross-repository admission refuses it.
   --sandbox <mode>  the network-off sandbox (default unshare). unshare wraps each
                     check:ci row in ` + "`unshare --net --map-root-user`" + `.
                     container-netns is an EXPLICIT opt-in for a runner already
@@ -3366,7 +3368,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openBracket && *failFirstMode && *transitionRecord != "" && !adoptionFile(*transitionRecord) &&
 			!contractOpen(*sourceAcceptance, *transitionRecord, openFailFirst{on: true, base: *baseRev, delivering: *deliveringRev}) &&
 			(*sourceAcceptance || *baseRev == "" || *deliveringRev == ""):
-			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected --fail-first at --open-bracket needs --base and --delivering-commit and takes no --source-acceptance")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket takes exactly --root <home>, --brief <brief> and --out <file>")
@@ -3391,7 +3393,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		// retained base output, and the base and delivery named exactly.
 		if *failFirstMode && !adoptionFile(*transitionRecord) &&
 			(*historyPack == "" || *baseLog == "" || *baseRev == "" || *deliveringRev == "") {
-			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container --fail-first needs --history-pack, --base-log, --base and --delivering-commit")
 			return verifyrunExitCouldNot
 		}
 	}
@@ -3570,7 +3572,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// Cross-repository transition admission (DR-crossrepo-transition): a
 	// version-2 run may carry an acceptance record on the host, planned from
 	// the tracking checkout and bound to the binding, but never with
-	// --fail-first, as protected container execution already refuses it.
+	// --fail-first: the protected comparison is same-repository only.
 	if *transitionRecord != "" && admittedHome != "" && *failFirstMode {
 		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --acceptance-record under cross-repository admission cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 		return verifyrunExitCouldNot
@@ -3703,13 +3705,13 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		// The container lane of the same contract (#9487). The receipt's
 		// approval was planned and authenticated on the host; its delivery and
 		// first parent are recorded values, since the container reads no Git
-		// and no forge. A receipt without them predates the binding and keeps
-		// the original refusal. --in-container and a source receipt are
+		// and no forge. A receipt without them predates the binding and is
+		// refused. --in-container and a source receipt are
 		// refused before this point; each term is kept so this gate states the
 		// whole admission scope on its own.
 		a := container.cell.Acceptance
 		if a == nil || a.SourceRecord != "" || a.Delivery == "" || a.DeliveryParent == "" {
-			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container --fail-first needs a receipt that records the delivery and its first parent, without source acceptance; reopen the bracket")
 			return verifyrunExitCouldNot
 		}
 		if !transitionRun || admittedHome != "" || attestation == "" || rowsSet || *dryRun || *ci || *inContainer || *baseLog == "" || *rootDir == "" || *historyPack == "" {

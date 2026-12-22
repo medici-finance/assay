@@ -857,7 +857,7 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	// held to the authenticated plan below, before any download.
 	comparing := ff.on && record != "" && !adopting && !contract
 	if ff.on && (moduleCache == "" || comparing && (sourceAcceptance || ff.base == "" || ff.delivering == "")) {
-		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache, and a protected (--transition-record) run takes no --fail-first")
+		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache; a protected (--transition-record) run also needs --base and --delivering-commit and takes no --source-acceptance")
 	}
 	if rosterCopy != "" {
 		if p := rosterCopyPathProblem(home, rosterCopy); p != "" {

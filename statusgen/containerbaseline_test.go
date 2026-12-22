@@ -149,7 +149,8 @@ func (f containerCmp) refusedRun(t *testing.T, args []string, want string) {
 
 // regression: #9487
 func TestContainerCmpRefusals(t *testing.T) {
-	const bare = "protected container execution cannot run --fail-first"
+	const bare = "needs --history-pack, --base-log, --base and --delivering-commit"
+	const unbound = "needs a receipt that records the delivery and its first parent"
 	for _, c := range []struct {
 		name, want string
 		args       func(*testing.T, containerCmp) []string
@@ -185,7 +186,7 @@ func TestContainerCmpRefusals(t *testing.T) {
 		{"dry run", "complete approved transition", func(_ *testing.T, f containerCmp) []string {
 			return append(f.cmpArgs(), "--dry-run")
 		}},
-		{"unbound receipt", bare, func(t *testing.T, f containerCmp) []string {
+		{"unbound receipt", unbound, func(t *testing.T, f containerCmp) []string {
 			f.editReceipt(t, func(r *bracketReceipt) { r.Acceptance.Delivery, r.Acceptance.DeliveryParent = "", "" })
 			return f.cmpArgs()
 		}},
@@ -218,13 +219,13 @@ func TestContainerCmpOpen(t *testing.T) {
 		name, want string
 		extra      func(containerCmp) []string
 	}{
-		{"no base", "cannot run --fail-first", func(f containerCmp) []string {
+		{"no base", "needs --base and --delivering-commit", func(f containerCmp) []string {
 			return []string{"--delivering-commit", f.delivery}
 		}},
-		{"no delivery", "cannot run --fail-first", func(f containerCmp) []string {
+		{"no delivery", "needs --base and --delivering-commit", func(f containerCmp) []string {
 			return []string{"--base", f.base}
 		}},
-		{"source", "cannot run --fail-first", func(f containerCmp) []string {
+		{"source", "needs --base and --delivering-commit", func(f containerCmp) []string {
 			return []string{"--base", f.base, "--delivering-commit", f.delivery, "--source-acceptance"}
 		}},
 		{"other base", "needs a complete same-repository transition", func(f containerCmp) []string {
