@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -235,12 +236,16 @@ func productionWorktree(root, sha string) (string, func(), error) {
 	}
 	cmd := exec.Command("git", "-C", root, "worktree", "add", "--detach", "--quiet", dir, sha)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		os.RemoveAll(dir)
-		return "", nil, fmt.Errorf("worktree add %s: %v: %s", sha, err, strings.TrimSpace(string(out)))
+		addErr := fmt.Errorf("worktree add %s: %v: %s", sha, err, strings.TrimSpace(string(out)))
+		return "", nil, errors.Join(addErr, os.RemoveAll(dir))
 	}
 	cleanup := func() {
-		exec.Command("git", "-C", root, "worktree", "remove", "--force", dir).Run()
-		os.RemoveAll(dir)
+		if out, err := exec.Command("git", "-C", root, "worktree", "remove", "--force", dir).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "statusgen: temporary worktree %s was not unregistered: %v: %s\n", dir, err, strings.TrimSpace(string(out)))
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "statusgen: temporary worktree %s was not deleted: %v\n", dir, err)
+		}
 	}
 	return dir, cleanup, nil
 }
