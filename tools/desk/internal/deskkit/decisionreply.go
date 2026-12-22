@@ -9,6 +9,7 @@ package deskkit
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/workref"
@@ -69,6 +70,60 @@ func decisionReplyHelp(fm []string, briefID, core string) (help, problem string)
 		"The comment is the decision record, so post a new one instead of editing it. A bare option number\n" +
 		"or a one-word \"approved\" is not accepted as a ruling when the item later moves on the board. The\n" +
 		"desk can close this decision issue with your reply and the continuing tracker.", ""
+}
+
+// DecisionReplyShape is how a person answers a decision-gate issue already on the forge, or ""
+// when the body carries no such marker and a plain reply is enough. A decision record (DR-) is
+// ruled by naming the record, so it is not one. The text points at the issue's own
+// `Ruling-Subject:` line and never repeats or guesses it: an issue filed before the line was
+// printed says where to get it. assay-inbox.sh mirrors the wording.
+func DecisionReplyShape(body string) string {
+	brief := ""
+	for _, m := range rulingGateMarkerRe.FindAllStringSubmatch(body, -1) {
+		if !strings.HasPrefix(m[1], "DR-") {
+			brief = m[1]
+			break
+		}
+	}
+	switch {
+	case brief == "":
+		return ""
+	case decisionPrintsSubject(body):
+		return `a bare letter is not accepted on this issue: comment with both lines of its "How to reply" block, ` +
+			"replacing only <option> with the option as the issue numbers it and keeping the " + workref.RulingSubjectPrefix +
+			" line exactly, on its own line."
+	}
+	return "this issue prints no usable " + workref.RulingSubjectPrefix + " line, and a reply without one is refused. " +
+		"Ask the desk for the two-line reply for brief " + decClean(brief) +
+		"; the desk prints it with: deskdecision ensure <brief-file> --at spec --dry-run"
+}
+
+// decisionCommentRe is one HTML comment, closed or running to the end of the body.
+var decisionCommentRe = regexp.MustCompile(`(?s)<!--.*?(?:-->|\z)`)
+
+// decisionPrintsSubject reports whether the rendered body holds exactly one well-formed line.
+// The issue prints it inside a fenced block, so only HTML comments are cut.
+func decisionPrintsSubject(body string) bool {
+	line, err := workref.ParseRulingSubject(decisionCommentRe.ReplaceAllStringFunc(
+		strings.ReplaceAll(body, "\r", ""), func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) }))
+	return err == nil && line != nil
+}
+
+// decisionOlderIssueReply is the reply for an open decision issue filed before its body
+// printed one, or "" when none is owed. It is derived from the brief as it reads now, by the
+// composer a new filing uses, and says so: it is not text the issue carries.
+func decisionOlderIssueReply(fm []string, briefID string, item *Issue) string {
+	if !strings.EqualFold(item.State, "open") || decisionPrintsSubject(item.Body) {
+		return ""
+	}
+	for _, m := range rulingGateMarkerRe.FindAllStringSubmatch(item.Body, -1) {
+		if normalizeDecisionBriefID(m[1]) == normalizeDecisionBriefID(briefID) {
+			help, _ := decisionReplyHelp(fm, briefID, item.Body)
+			return fmt.Sprintf("NOTICE: issue #%d prints no usable %s line. The reply below is derived from the brief as it reads now, not copied from the issue; give it to the person answering:\n%s",
+				item.Number, workref.RulingSubjectPrefix, help)
+		}
+	}
+	return ""
 }
 
 // decisionRulingVersion is the brief's explicit positive integer version:, else 0. It is

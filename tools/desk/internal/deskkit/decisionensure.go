@@ -143,6 +143,16 @@ func (e *decisionEnsure) unverifiableCause(cause error, format string, a ...any)
 	return r
 }
 
+// olderIssueReply prints, on a dry run only, the reply an open issue filed without one needs.
+func (e *decisionEnsure) olderIssueReply(fm []string, briefID string, item *Issue) {
+	if !e.req.DryRun {
+		return
+	}
+	if reply := decisionOlderIssueReply(fm, briefID, item); reply != "" {
+		e.err("%s", reply)
+	}
+}
+
 func (e *decisionEnsure) run() DecisionEnsureResult {
 	req := e.req
 	at := req.At
@@ -260,6 +270,7 @@ func (e *decisionEnsure) run() DecisionEnsureResult {
 		}
 		r := e.ok("exists", "exists: #%s (%s) — %s — named by the brief's frontmatter decision-issue: %s — a brief that ever had a decision issue never gets a second one", num, decisionStateDisplay(item), decisionIssueURL(item, repo, n), num)
 		r.Number, r.URL = n, decisionIssueURL(item, repo, n)
+		e.olderIssueReply(fm, briefID, item)
 		return r
 	}
 
@@ -315,6 +326,7 @@ func (e *decisionEnsure) run() DecisionEnsureResult {
 		}
 		r := e.ok("exists", "exists: #%d (%s) — %s — matched marker %s: %s — a brief that ever had a decision issue never gets a second one", hit.number, decisionStateDisplay(item), decisionIssueURL(item, repo, hit.number), hit.kind, hit.id)
 		r.Number, r.URL = hit.number, decisionIssueURL(item, repo, hit.number)
+		e.olderIssueReply(fm, briefID, item)
 		return r
 	}
 

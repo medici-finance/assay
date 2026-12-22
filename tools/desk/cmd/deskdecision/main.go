@@ -64,6 +64,11 @@ URLs); then — unless --dry-run — the issue is filed and labelled needs-decis
 when that label exists on the repo (filed unlabelled with a notice when it does
 not).
 
+A brief that already has an issue reports it and files nothing. When that issue
+is open and prints no usable Ruling-Subject line (it was filed before the line
+was printed), --dry-run also prints the two-line reply on stderr, derived from
+the brief as it reads now.
+
 --repo defaults to the working directory's origin remote. --at names the calling
 stage (default start); a brief whose decision-trigger is a later stage is
 deferred. --held files for a brief whose board row already reads done (the

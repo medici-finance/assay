@@ -1781,6 +1781,28 @@ for sh in bash sh; do
     "$sh: a token read for the driver's login posts the ruling under that token" "stub log: $(cat "$PLOG")"
 done
 
+# ---------------------------------------------------------------- CMD10 -----
+# #9628: a decision-gate issue takes a ruling only with its own Ruling-Subject line. The gate
+# itself judges the posted body in tools/desk/cmd/deskinbox (TestGateReplyCommandBinds).
+echo "CMD10 — on a decision-gate issue the reply and the command carry the issue's subject line"
+
+GATE_MARK='<!-- decision-gate: example:ex:sdlc:18 -->
+'
+GATE_PAIR='sdlc/18: <option>
+Ruling-Subject: example:ex:sdlc:b-18@2 card=none
+
+'
+w="$TMPROOT/cmd-gate"
+cmd_walk "$w" "$GATE_MARK$GATE_PAIR$BODY_HOWTO"
+check "$(derived "\"\$(printf '%s\\n' 'sdlc/18: ratify A' 'Ruling-Subject: example:ex:sdlc:b-18@2 card=none')\"" && echo 0 || echo 1)" \
+  "the --body is the board id line and the issue's own subject line" "stdout was: ${OUT:-<empty>}"
+check "$(contains "$OUT" "comment with both lines" && ! contains "$OUT" "nothing else is needed" && echo 0 || echo 1)" \
+  "the walk asks for both lines, never one letter" "stdout was: ${OUT:-<empty>}"
+w="$TMPROOT/cmd-gate-old"
+cmd_walk "$w" "$GATE_MARK$BODY_HOWTO"
+check "$(not_derived && contains "$OUT" "two-line reply for brief example:ex:sdlc:18; the desk prints it with: deskdecision ensure" && echo 0 || echo 1)" \
+  "an issue without the line says so and where the line comes from" "stdout was: ${OUT:-<empty>}"
+
 # ---------------------------------------------------------------- CMD8 ------
 # S2(a): only a trusted author's body is evidence. Anyone can open an issue on a public repo.
 echo "CMD8 — an untrusted author's body never becomes a ruling"

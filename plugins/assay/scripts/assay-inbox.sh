@@ -980,7 +980,19 @@ def loginlist: (try fromjson catch [])
    end) as $options
 | (($opts | length) > 0) as $stated
 
-| (if $stated
+# A decision-gate issue takes a ruling only with its own `Ruling-Subject:` line, so a bare
+# letter is never offered there. A decision record (DR-) is ruled by naming the record.
+# Mirror of deskkit's DecisionReplyShape — one wording.
+| ([(($d.body // "") | scan("<!--\\s*decision-gate:\\s*(\\S+?)\\s*-->") | .[0])
+    | select(startswith("DR-") | not)] | first) as $gateBrief
+| ([$optionLines[] | select(strip | startswith("Ruling-Subject:"))]
+   | if (length == 1) and (.[0] | test("^Ruling-Subject: \\S+ card=(?:none|sha256:[0-9a-f]{64})\\z"))
+     then .[0] else null end) as $subjectLine
+| (if $gateBrief != null and $subjectLine != null
+   then "a bare letter is not accepted on this issue: comment with both lines of its \"How to reply\" block, replacing only <option> with the option as the issue numbers it and keeping the Ruling-Subject: line exactly, on its own line."
+   elif $gateBrief != null
+   then "this issue prints no usable Ruling-Subject: line, and a reply without one is refused. Ask the desk for the two-line reply for brief " + ($gateBrief | clean) + "; the desk prints it with: deskdecision ensure <brief-file> --at spec --dry-run"
+   elif $stated
    then "reply with one letter (" + ($options | map(.letter) | join("/")) + ") — nothing else is needed."
    else "reply with the ruling in one line; the desk restates it as lettered options before acting."
    end) as $reply
@@ -1165,9 +1177,25 @@ def loginlist: (try fromjson catch [])
    | if (. != null) and ((test("\\p{Cf}") or test("<[^>]*>")) | not) then . else null end) as $rulingText
 | (($ENV.DRIVER_LOGIN // "") as $dl
    | if ($dl | test("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\\z")) then $dl else "<driver-login>" end) as $driverLogin
-| (if $rulingText == null then "not derivable — desk to fill"
+# On a decision-gate issue the body is the issue's own two-line reply: its board id line
+# with the ruling in place of `<option>`, then its subject line copied whole. Both come from
+# the one adjacent pair the issue prints for the brief its marker names; without that pair
+# there is no command. The lines are separate printf arguments, so the command stays on one line.
+| (if $gateBrief == null then ($rulingText | if . == null then null else @sh end)
+   elif ($rulingText == null) or ($subjectLine == null) then null
+   else ($optionLines | index($subjectLine)) as $at
+     | (if $at == 0 then "" else $optionLines[$at - 1] end)
+     | (capture("^(?<id>(?<s>[A-Za-z0-9._-]+)/(?<n>[A-Za-z0-9._-]+)): <option>\\z") // null) as $board
+     | if $board == null
+          or (("/" + ($gateBrief | gsub(":"; "/") | sub("/b-(?<n>[^/]+)$"; "/" + .n))) | endswith("/" + $board.id) | not)
+          or ((":" + ($subjectLine | split(" ")[1] | sub("@.*$"; ""))) | endswith(":" + $board.s + ":b-" + $board.n) | not)
+       then null
+       else "\"$(printf '%s\\n' " + (($board.id + ": " + $rulingText) | @sh) + " " + ($subjectLine | @sh) + ")\""
+       end
+   end) as $commandBody
+| (if $commandBody == null then "not derivable — desk to fill"
    else "t=\"$(gh auth token --user " + $driverLogin + ")\" && [ -n \"$t\" ] && GH_TOKEN=\"$t\" gh issue comment "
-        + ($it.number | tostring) + " -R " + $it.repo + " --body " + ($rulingText | @sh)
+        + ($it.number | tostring) + " -R " + $it.repo + " --body " + $commandBody
    end) as $command
 
 | {
