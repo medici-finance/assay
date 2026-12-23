@@ -24,22 +24,27 @@ const (
 	gatePair   = "```text\nsdlc/18: <option>\nRuling-Subject: example:ex:sdlc:b-18@2 card=none\n```\n"
 )
 
+// gateBriefFile is the brief of gateMarker as its repository holds it.
+func gateBriefFile(version string) string {
+	return "---\nbrief: example:ex:sdlc:18\ntitle: T\nversion: " + version + "\ngate: human\n---\n\n# T\n"
+}
+
 func gateItem() jqItem {
 	return jqItem{Repo: "example-org/example-repo", Number: 41, Title: "Decision",
 		URL: "https://example.invalid/issues/41", CreatedAt: "2026-12-02T09:00:00Z", Labels: []jqLabel{{Name: "needs-decision"}}}
 }
 
 // gateOracle renders one body through the script's program and checks that the port prints
-// the same reply text.
-func gateOracle(t *testing.T, body, author string) jqRenderedOut {
+// the same reply text. brief is the brief's file, "" when it could not be read.
+func gateOracle(t *testing.T, body, author, brief string) jqRenderedOut {
 	t.Helper()
 	requireJQ(t)
 	t.Setenv("ASSAY_INBOX_TRUSTED_JSON", `["ada"]`)
 	t.Setenv("ASSAY_INBOX_RATIFIER", "ada")
 	t.Setenv("ASSAY_INBOX_APPS_JSON", `[]`)
 	t.Setenv("DRIVER_LOGIN", "example-human")
-	got := runOracleFormat(t, extractJQFMTProgram(t), gateItem(), jqDetail{Body: body, Author: &jqCommentAuthor{Login: author}}, 0, 1)
-	if port := buildRendered(toGoItem(gateItem()), issueDetail{Body: body}, 0, 1, time.Now()); port.Reply != got.Reply {
+	got := runOracleFormat(t, extractJQFMTProgram(t), gateItem(), jqDetail{Body: body, BriefFile: brief, Author: &jqCommentAuthor{Login: author}}, 0, 1)
+	if port := buildRendered(toGoItem(gateItem()), issueDetail{Body: body, Brief: brief}, 0, 1, time.Now()); port.Reply != got.Reply {
 		t.Errorf("reply differs\n port:   %q\n script: %q", port.Reply, got.Reply)
 	}
 	return got
@@ -89,14 +94,19 @@ func TestGateReplyCommandBinds(t *testing.T) {
 		{"synth", "example:ex:sdlc:18", 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "deskkit", "testdata", "decisionreply", tc.name, "body.golden"))
+			dir := filepath.Join("..", "..", "internal", "deskkit", "testdata", "decisionreply", tc.name)
+			raw, err := os.ReadFile(filepath.Join(dir, "body.golden"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			brief, err := os.ReadFile(filepath.Join(dir, "brief.md"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			// The author's section with a recommended option takes the place of synth's own.
 			filed, _, _ := strings.Cut(string(raw), "\n## Options\n")
 			body := filed + gateAsk
-			got := gateOracle(t, body, "ada")
+			got := gateOracle(t, body, "ada", string(brief))
 			if !strings.Contains(got.Reply, "both lines") || strings.Contains(got.Reply, "nothing else is needed") {
 				t.Errorf("reply shape: %q", got.Reply)
 			}
@@ -157,7 +167,7 @@ func TestGateReplyUnderivable(t *testing.T) {
 		{"untrusted author", gateMarker + gatePair, "stranger", both},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := gateOracle(t, tc.body+gateAsk, tc.author)
+			got := gateOracle(t, tc.body+gateAsk, tc.author, gateBriefFile("2"))
 			if got.Command != commandNotDerivable {
 				t.Errorf("command: %s", got.Command)
 			}
@@ -203,7 +213,7 @@ func TestGateReplyRefused(t *testing.T) {
 		{"refused 33", second("\u24c7uling-Subject")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := gateOracle(t, tc.body+gateAsk, "ada")
+			got := gateOracle(t, tc.body+gateAsk, "ada", gateBriefFile("2"))
 			if got.Command != commandNotDerivable || !strings.Contains(got.Reply, missing) {
 				t.Errorf("reply %q\ncommand %s", got.Reply, got.Command)
 			}
@@ -239,7 +249,7 @@ func TestGateReplyBracketed(t *testing.T) {
 		"See <https://example.invalid/\u00a0>": false,
 		"Use the <repo> root.\n\n<summary>\n":  false,
 	} {
-		got := gateOracle(t, gateMarker+text+"\n\n"+gatePair+gateAsk, "ada")
+		got := gateOracle(t, gateMarker+text+"\n\n"+gatePair+gateAsk, "ada", gateBriefFile("2"))
 		if pair, command := strings.Contains(got.Reply, "both lines"), got.Command != commandNotDerivable; pair != want || command != want {
 			t.Errorf("%q: pair %v, command %v, want %v", text, pair, command, want)
 		}
@@ -266,7 +276,7 @@ func TestGateReplyDefaultLine(t *testing.T) {
 		{"refused 5", fork + line + "\n<details>\n\nMore.\n\n</details>\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := gateOracle(t, tc.body, "ada")
+			got := gateOracle(t, tc.body, "ada", gateBriefFile("2"))
 			if printed := strings.Contains(got.Command, "B — drop"); printed != tc.want || (!tc.want && got.Command != commandNotDerivable) {
 				t.Errorf("printed %v, want %v: %s", printed, tc.want, got.Command)
 			}
@@ -299,7 +309,7 @@ func TestGateReplyPhrase(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			options, _, _ := strings.Cut(gateAsk, "Reply ")
-			got := gateOracle(t, gateMarker+gatePair+options+tc.answer, "ada")
+			got := gateOracle(t, gateMarker+gatePair+options+tc.answer, "ada", gateBriefFile("2"))
 			if !strings.Contains(got.Reply, "both lines") {
 				t.Errorf("reply %q", got.Reply)
 			}
@@ -347,7 +357,7 @@ func TestGateReplyWithdrawn(t *testing.T) {
 		{"refused 20", fork + "\n$$\ndefault: B — drop\n$$\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := gateOracle(t, tc.body, "ada")
+			got := gateOracle(t, tc.body, "ada", gateBriefFile("2"))
 			if tc.want == "" && got.Command != commandNotDerivable || !strings.HasSuffix(got.Command, tc.want+"'") && tc.want != "" {
 				t.Errorf("want %q: %s", tc.want, got.Command)
 			}
@@ -360,7 +370,7 @@ func TestGateReplyWithdrawn(t *testing.T) {
 // regression: #9628
 func TestGateReplyOtherIssues(t *testing.T) {
 	for _, marker := range []string{"", "<!-- decision-gate: DR-example -->\n"} {
-		got := gateOracle(t, marker+gateAsk, "ada")
+		got := gateOracle(t, marker+gateAsk, "ada", "")
 		if got.Reply != "reply with one letter (A/B) — nothing else is needed." || !strings.Contains(got.Command, " --body '1 — ") {
 			t.Errorf("%q: reply %q\ncommand %s", marker, got.Reply, got.Command)
 		}
@@ -377,9 +387,94 @@ func TestShowGateReply(t *testing.T) {
 		options:                         "your chosen option (A/B).",
 	} {
 		f.issue.Body = body
-		act := screenDecision(f.issue, inboxAction{URL: f.issue.URL}, nil).Act
+		act := screenDecision(f.issue, inboxAction{URL: f.issue.URL, brief: gateBriefFile("2")}, nil).Act
 		if !strings.HasPrefix(act, "Reply on "+f.issue.URL) || !strings.Contains(act, want) {
 			t.Errorf("act %q lacks %q", act, want)
 		}
+	}
+}
+
+// The gate judges the brief's current version. When the brief has moved past the version the
+// issue prints, or its version is not known, neither printer offers the reply.
+//
+// regression: #9628
+func TestGateReplyStaleBrief(t *testing.T) {
+	const moved, unknown = "which is now at version 3, so a reply with that line is refused. ", "could not be confirmed. "
+	now := gateBriefFile("2")
+	for _, tc := range []struct{ name, brief, want string }{
+		{"same version", now, ""},
+		{"same version, comment, CRLF", strings.ReplaceAll(gateBriefFile("2 # note"), "\n", "\r\n"), ""},
+		{"same version, board id", strings.Replace(now, "example:ex:sdlc:18", "\"sdlc/18\"", 1), ""},
+		{"newer version", gateBriefFile("3"), moved},
+		{"brief not read", "", unknown},
+		{"no version", strings.Replace(now, "version: 2\n", "", 1), unknown},
+		{"version only in the text", strings.Replace(now, "version: 2\n", "", 1) + "version: 2\n", unknown},
+		{"two versions", strings.Replace(now, "version: 2\n", "version: 2\nversion: 3\n", 1), unknown},
+		{"quoted version", gateBriefFile("\"2\""), unknown},
+		{"zero-led version", gateBriefFile("02"), unknown},
+		{"another brief", strings.Replace(now, ":18", ":19", 1), unknown},
+		{"no brief id", strings.Replace(now, "brief: example:ex:sdlc:18\n", "", 1), unknown},
+		{"open frontmatter", "---\nbrief: example:ex:sdlc:18\nversion: 2\n", unknown},
+		{"no frontmatter", "version: 2\n" + now, unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := gateOracle(t, gateMarker+gatePair+gateAsk, "ada", tc.brief)
+			if tc.want == "" {
+				if got.Command == commandNotDerivable || !strings.Contains(got.Reply, "both lines") {
+					t.Errorf("command %s\nreply %q", got.Command, got.Reply)
+				}
+				return
+			}
+			if got.Command != commandNotDerivable {
+				t.Errorf("command: %s", got.Command)
+			}
+			if !strings.Contains(got.Reply, "do not use the reply this issue prints") ||
+				!strings.Contains(got.Reply, tc.want+"Ask the desk for the two-line reply") || strings.Contains(got.Reply, "both lines") {
+				t.Errorf("reply %q lacks %q", got.Reply, tc.want)
+			}
+		})
+	}
+}
+
+// briefForge serves the files of the tracker repository by path.
+type briefForge struct {
+	*showForge
+	files map[string]string
+}
+
+func (f *briefForge) ReadFile(_ deskkit.ForgeRepo, in deskkit.ReadFileInput) (*deskkit.FileContent, error) {
+	text, ok := f.files[in.File]
+	return &deskkit.FileContent{Content: []byte(text), Exists: ok && in.Ref == "main"}, nil
+}
+
+// --show and the walk read the brief from the tracker's default branch, by its README link.
+//
+// regression: #9628
+func TestGateReplyReadsBrief(t *testing.T) {
+	const dir = "docs/streams/sdlc/"
+	const readme = "| 18 | [T](brief-18-t.md) |\n| 19 | [U](brief-19-u.md) |\n"
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"same version", map[string]string{dir + "README.md": readme, dir + "brief-18-t.md": gateBriefFile("2")}, "both lines"},
+		{"newer version", map[string]string{dir + "README.md": readme, dir + "brief-18-t.md": gateBriefFile("3")}, "now at version 3"},
+		{"no README", map[string]string{dir + "brief-18-t.md": gateBriefFile("2")}, "could not be confirmed"},
+		{"two candidates", map[string]string{dir + "README.md": readme + "[V](brief-18-v.md)", dir + "brief-18-t.md": gateBriefFile("2"), dir + "brief-18-v.md": gateBriefFile("2")}, "could not be confirmed"},
+		{"no file", map[string]string{dir + "README.md": readme}, "could not be confirmed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			show := readyDecisionFixture(t)
+			show.issue.Body = gateMarker + gatePair + "\n## Options\nA. Today\nB. Tomorrow"
+			f := &briefForge{show, tc.files}
+			forgeFor = func(string, ...deskkit.RequestObserver) (deskkit.Forge, deskkit.ForgeRepo, error) {
+				return f, deskkit.ForgeRepo{Owner: "example-org", Name: "tracker"}, nil
+			}
+			a, err := readInboxAction("example-org/tracker", 7)
+			if err != nil || !strings.Contains(a.Act, tc.want) {
+				t.Errorf("act %q lacks %q (%v)", a.Act, tc.want, err)
+			}
+		})
 	}
 }

@@ -1,0 +1,74 @@
+[
+  {
+    "name": "no card",
+    "card": "",
+    "desk": "none",
+    "statusgen": "none"
+  },
+  {
+    "name": "good card",
+    "card": "<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->",
+    "desk": "card",
+    "statusgen": "card"
+  },
+  {
+    "name": "indented card",
+    "card": "  <!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->",
+    "desk": "",
+    "statusgen": "none"
+  },
+  {
+    "name": "unknown field",
+    "card": "<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2,\"note\":\"x\"} -->",
+    "desk": "card",
+    "statusgen": ""
+  },
+  {
+    "name": "no local field",
+    "card": "<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->",
+    "desk": "card",
+    "statusgen": ""
+  },
+  {
+    "name": "local of another brief",
+    "card": "<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/19\",\"repository\":\"example-org/example-repo\",\"version\":2} -->",
+    "desk": "card",
+    "statusgen": ""
+  },
+  {
+    "name": "card in a tilde fence",
+    "card": "~~~\n<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->\n~~~",
+    "desk": "card",
+    "statusgen": "none"
+  },
+  {
+    "name": "card in a backtick fence",
+    "card": "```\n<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->\n```",
+    "desk": "none",
+    "statusgen": "none"
+  },
+  {
+    "name": "card in inline code",
+    "card": "`<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->`",
+    "desk": "",
+    "statusgen": "none"
+  },
+  {
+    "name": "card beside a verify marker",
+    "card": "<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->\n\n<!-- verify-gate: sdlc/18 -->",
+    "desk": "card",
+    "statusgen": ""
+  },
+  {
+    "name": "quoted in inline code too",
+    "card": "<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->\n\nSee `<!-- assay-card: `.",
+    "desk": "",
+    "statusgen": "card"
+  },
+  {
+    "name": "two cards",
+    "card": "<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->\n<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->",
+    "desk": "",
+    "statusgen": ""
+  }
+]
