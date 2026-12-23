@@ -436,6 +436,230 @@
           "text": "| # | Command | Result | Output | Date | Runner | Notes |\n|---|---|---|---|---|---|---|\n| S1 | ~~`cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) | replaced~~ |\n\n"
         }
       ]
+    },
+    {
+      "name": "struck-word-then-fail",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "row 9's Result cell as edited: the witness reader still reads the struck word",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | ~~pass~~ fail exit=1 |"
+        }
+      ]
+    },
+    {
+      "name": "struck-word-then-not-run",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "row 9's Result cell as edited: the witness reader still reads the struck word",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | ~~pass exit=0~~ could-not-run exit=127 |"
+        }
+      ]
+    },
+    {
+      "name": "struck-word-blank-key",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"1\"",
+      "note": "the same in a blank-key row, keyed by position",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n|  | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | ~~pass~~ fail exit=1 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "struck-word-no-result-column",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "the same in a table whose header names no Result column",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Outcome | Output | Date | Runner |\n|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | ~~pass~~ fail exit=1 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "struck-word-then-pass",
+      "issue": "#9653",
+      "group": 2,
+      "want": "flip",
+      "note": "a struck word before the same result reads the same either way",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | ~~held~~ pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "split-comment-line",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: the latest PASS run",
+      "note": "a comment split by another comment before a blank-key row: the two readers would not count the same lines",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|<!-<!-- q -->- a -->\n|  | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | held - pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "split-comment-key",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: the latest PASS run",
+      "note": "a comment split by another comment in a key cell",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| <!-<!-- q -->- a --> | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | held - pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "result-column-inner-fail",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "a Result column that does not pass beside a third cell that does",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Run | Output | Result | Date | Runner |\n|---|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 | sha256:c01df4372c85 | fail | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "result-column-inner-not-run",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "a Result column that does not pass beside a third cell that does",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Run | Output | Result | Date | Runner |\n|---|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 | sha256:c01df4372c85 | could-not-run | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "result-column-inner-deferred",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "a Result column that does not pass beside a third cell that does",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Run | Output | Result | Date | Runner |\n|---|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 | sha256:c01df4372c85 | deferred | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "result-column-inner-skip",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "a Result column that does not pass beside a third cell that does",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Run | Output | Result | Date | Runner |\n|---|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 | sha256:c01df4372c85 | skip | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "result-column-last-fail",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "the same with the Result column last",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Run | Output | Date | Runner | Result |\n|---|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) | fail |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "second-word-fail",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "row 9's Result cell as edited: its leading word is not the result the witness reader takes",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | FAIL exit=1 (was pass) |"
+        }
+      ]
+    },
+    {
+      "name": "second-word-skip",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "row 9's Result cell as edited: its leading word is not the result the witness reader takes",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | skip exit=0 (would pass) |"
+        }
+      ]
+    },
+    {
+      "name": "adjacent-tables-held",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "held: brief statusgen/18: row \"1\"",
+      "note": "a blank-key row in a table that follows another with no line between: its position restarts at 1",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n|  | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | held - pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
     }
   ]
 }

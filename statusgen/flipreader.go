@@ -136,11 +136,23 @@ var flipResultTokens = map[string]bool{
 var flipResultTokenRe = regexp.MustCompile("^[\\s*_`]*([A-Za-z][A-Za-z-]*)")
 
 // flipHeldRow is one row the held layer refuses: its key, its Result cell's
-// token ("" when none reads) and whether the token is unknown.
+// token ("" when none reads) and whether the token is unknown. Cause, when set,
+// says why no token could be credited and how to repair the row; it is set
+// without a Key when the whole run cannot be read.
 type flipHeldRow struct {
-	Key, Token string
-	Unknown    bool
+	Key, Token, Cause string
+	Unknown           bool
 }
+
+// The causes flipRunHeld gives for a row, or a run, it cannot read. Each reads
+// after "the latest PASS run" and names the repair.
+const (
+	flipCauseComment = "has comment markers left after its HTML comments are removed, so its rows cannot be counted — remove the nested or split comment"
+	flipCauseStruck  = "reads differently with its struck text removed — delete the struck text, so that only the current result is left"
+	flipCauseWidth   = "does not have the number of cells its table header has, so its Result cell cannot be placed — escape a literal pipe as \\| and give the row one cell per header column"
+	flipCauseLead    = "leads its Result cell with a word that is not the result the witness check takes from it — begin the cell with the row's one result"
+	flipCauseColumn  = "passes in the third cell, which the witness check credits, but not in its Result column — make the two agree"
+)
 
 // flipRunHeld reads the hold state of the credited run (layer 2): every data
 // row keyed to a Verify row of verify, in every table in run whose header has a
@@ -154,9 +166,14 @@ type flipHeldRow struct {
 // parseEvidenceRows credits it by (evidenceRowKey), and in every table, with or
 // without a Result column. A struck row is void, unless the witness reader,
 // which reads the raw line, still credits it: that row refuses, because the two
-// readings disagree. flipRowTokens names what each row layout gives. It returns
-// the first row that holds or reads no known token.
+// readings disagree. flipRowTokens names what each row layout gives. The witness
+// reader strips comments from the run once more, so a run that a second strip
+// would change refuses: the two readers would not count the same lines. It
+// returns the first row that holds or reads no known token.
 func flipRunHeld(verify, run string) (flipHeldRow, bool) {
+	if again, _ := stripRowComments(run); again != run {
+		return flipHeldRow{Cause: flipCauseComment, Unknown: true}, true
+	}
 	ids := map[string]bool{}
 	for _, r := range briefVerifyRows(verify) {
 		ids[r.ID] = true
@@ -198,9 +215,10 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 		}
 		credit := evidenceRowKey(raw, keyCol, ordinal)
 		credited := witnessed && ids[credit]
+		state := flipWitnessState(line) // of the raw line, as the witness reader takes it
 		line = strings.TrimSpace(strikethroughRe.ReplaceAllString(line, ""))
 		if credited && !isWitnessRow(line) {
-			return flipHeldRow{Key: credit, Unknown: true}, true
+			return flipHeldRow{Key: credit, Cause: flipCauseStruck, Unknown: true}, true
 		}
 		cells := briefdoc.SplitRowEscaped(line)
 		if len(cells) == 0 || strings.Trim(strings.Join(cells, ""), " -") == "" {
@@ -213,63 +231,90 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 		if !ids[key] {
 			continue
 		}
-		for _, token := range flipRowTokens(line, cells, len(raw), width, result) {
+		tokens, cause := flipRowTokens(line, state, cells, len(raw), width, result)
+		for _, token := range tokens {
 			hold, known := flipResultTokens[token]
 			if !known || hold {
-				return flipHeldRow{Key: key, Token: token, Unknown: !known}, true
+				if token != "" {
+					cause = ""
+				}
+				return flipHeldRow{Key: key, Token: token, Cause: cause, Unknown: !known}, true
 			}
 		}
 	}
 	return flipHeldRow{}, false
 }
 
-// flipRowTokens returns the tokens that decide one keyed row. Every one must
-// be a known token that does not hold. cells is line split, its struck text
-// removed; raw is the cell count before that; width and result are the header's
-// cell count and Result column (-1 when it has none).
-//   - A row whose struck text crosses a cell boundary gives "", which is not a
-//     known token: its cells cannot be matched to the header's.
+// flipWitnessState is the state the witness reader takes from a witness row's
+// Result cell (witnessStateOf), or author-added for the protected writer's
+// supplemental row, as the protected closure reads it. It is "" for any other
+// row.
+func flipWitnessState(line string) string {
+	if state := witnessStateOf(line); state != "" {
+		return state
+	}
+	if wc := witnessCells(line); wc != nil && strings.HasPrefix(strings.TrimSpace(wc[witnessCellResult]), stateAuthorAdded) {
+		return stateAuthorAdded
+	}
+	return ""
+}
+
+// flipRowTokens returns the tokens that decide one keyed row, and the cause of
+// a "" among them. Every token must be known and not hold; "" is not known, so
+// it refuses. line is the row with its struck text removed and cells is line
+// split; state is flipWitnessState of the raw row and raw its cell count; width
+// and result are the header's cell count and Result column (-1 when none).
+//   - A row whose struck text crosses a cell boundary gives "": its cells
+//     cannot be matched to the header's.
 //   - A witness row gives the leading token of the Result cell the witness
-//     reader credits; then the state it lifts from that cell (witnessStateOf,
-//     or author-added for the protected writer's supplemental row, as the
-//     protected closure reads it); then, when the header's Result column is
-//     another cell, the leading token of that cell, or "" when the row is not
-//     exactly as wide as its header, because the cell cannot then be placed.
+//     reader credits, then "" when that is not state, because the two readings
+//     disagree. When the header's Result column is another cell, it gives that
+//     cell's leading token too, then "" when the credited cell passes and that
+//     one does not; or "" in its place when the row is not exactly as wide as
+//     its header, because the cell cannot then be placed.
 //   - A row as wide as its header gives its Result cell's leading token.
 //   - A wider row (an unescaped pipe) gives the leading token of its Result
 //     cell counted from the right. The pipe may sit after that cell instead of
 //     before it, so a hold leading any cell between the two counts decides.
 //   - A narrower row gives "".
-func flipRowTokens(line string, cells []string, raw, width, result int) []string {
+func flipRowTokens(line, state string, cells []string, raw, width, result int) ([]string, string) {
 	if len(cells) != raw {
-		return []string{""}
+		return []string{""}, flipCauseStruck
 	}
 	if wc := witnessCells(line); wc != nil {
-		cell := wc[witnessCellResult]
-		state := witnessStateOf(line)
-		if state == "" && strings.HasPrefix(strings.TrimSpace(cell), stateAuthorAdded) {
-			state = stateAuthorAdded
-		}
-		tokens := []string{flipResultToken(cell), state}
-		if result >= 0 && result != witnessCellResult {
-			placed := ""
-			if len(cells) == width {
-				placed = flipResultToken(cells[result])
+		lead := flipResultToken(wc[witnessCellResult])
+		if lead != state {
+			cause := flipCauseLead
+			if state != flipWitnessState(line) {
+				cause = flipCauseStruck
 			}
-			tokens = append(tokens, placed)
+			return []string{lead, ""}, cause
 		}
-		return tokens
+		if result < 0 || result == witnessCellResult {
+			return []string{lead}, ""
+		}
+		if len(cells) != width {
+			return []string{lead, ""}, flipCauseWidth
+		}
+		column := flipResultToken(cells[result])
+		if lead == statePass && column != statePass {
+			return []string{lead, column, ""}, flipCauseColumn
+		}
+		return []string{lead, column}, ""
 	}
-	if result < 0 || len(cells) < width {
-		return []string{""}
+	if result < 0 {
+		return []string{""}, flipCauseStruck // a witness row only before its struck text went
+	}
+	if len(cells) < width {
+		return []string{""}, flipCauseWidth
 	}
 	right := len(cells) - (width - result)
 	for _, c := range cells[result:right] {
 		if t := flipResultToken(c); flipResultTokens[t] {
-			return []string{t}
+			return []string{t}, ""
 		}
 	}
-	return []string{flipResultToken(cells[right])}
+	return []string{flipResultToken(cells[right])}, ""
 }
 
 // flipRowKey is a data row's key for the held layer: the cell under the
@@ -300,7 +345,12 @@ func flipRunHeldRefusal(briefID, verify, run string) error {
 	if !held {
 		return nil
 	}
-	if h.Unknown {
+	switch {
+	case h.Key == "" && h.Cause != "":
+		return refuseHeld("could-not-check: brief %s: the latest PASS run %s", briefID, h.Cause)
+	case h.Cause != "":
+		return refuseHeld("could-not-check: brief %s: row %q of the latest PASS run %s", briefID, h.Key, h.Cause)
+	case h.Unknown:
 		return refuseHeld("could-not-check: brief %s: row %q of the latest PASS run has Result %q, which is not a known result token — an unread result is never a pass", briefID, h.Key, h.Token)
 	}
 	return refuseHeld("held: brief %s: row %q of the latest PASS run reads %q in its Result cell — a PASS marker is not a flip signal while a row of its run is not decided", briefID, h.Key, h.Token)

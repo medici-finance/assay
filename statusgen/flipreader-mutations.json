@@ -22,8 +22,8 @@
     {
       "name": "leading word of a witness Result not read",
       "file": "flipreader.go",
-      "old": "tokens := []string{flipResultToken(cell), state}",
-      "new": "tokens := []string{state}"
+      "old": "lead := flipResultToken(wc[witnessCellResult])",
+      "new": "lead := state"
     },
     {
       "name": "witness row outside a Result column not read",
@@ -52,8 +52,38 @@
     {
       "name": "Result column of a widened witness row read in place",
       "file": "flipreader.go",
-      "old": "if len(cells) == width {",
-      "new": "if result < len(cells) {"
+      "old": "if len(cells) != width {",
+      "new": "if result >= len(cells) {"
+    },
+    {
+      "name": "witness state read with struck text removed",
+      "file": "flipreader.go",
+      "old": "state := flipWitnessState(line)",
+      "new": "state := flipWitnessState(strikethroughRe.ReplaceAllString(line, \"\"))"
+    },
+    {
+      "name": "leading word not matched to the witness state",
+      "file": "flipreader.go",
+      "old": "if lead != state {",
+      "new": "if lead != state && state == \"\" {"
+    },
+    {
+      "name": "Result column that does not pass left to the third cell",
+      "file": "flipreader.go",
+      "old": "if lead == statePass && column != statePass {",
+      "new": "if false && column != statePass {"
+    },
+    {
+      "name": "comment left in the run not refused",
+      "file": "flipreader.go",
+      "old": "again != run {",
+      "new": "false && again != run {"
+    },
+    {
+      "name": "row position not restarted at a table header",
+      "file": "flipreader.go",
+      "old": "width, result, keyCol, ordinal = len(hdr), -1, -1, 0",
+      "new": "width, result, keyCol = len(hdr), -1, -1"
     },
     {
       "name": "hold left of a widened Result not read",
