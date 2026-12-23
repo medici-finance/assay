@@ -32,6 +32,7 @@ import (
 )
 
 const (
+	firstAttested  = "v1.0.62"             // the first release that publishes an attestation
 	recordAsset    = "release-images.json" // the release's version record
 	recordSchema   = "release-images-v1"
 	maxRecordBytes = releaseattest.MaxBundleBytes
@@ -209,7 +210,8 @@ func sha256Hex(b []byte) string {
 // refusedUnattested prints the exit-11 refusal and reports true when err carries an
 // unattestedError. pinned says the release was read as the one pinned now; a target that
 // is also the recorded umbrella counts as pinned. The hand-save remedy is offered only
-// for the pinned release, and only when its evidence could not be fetched.
+// for a pinned release older than the first attested one, and only when its evidence
+// could not be fetched.
 func refusedUnattested(stderr io.Writer, root, relDir string, pinned bool, err error) bool {
 	var u *unattestedError
 	if !errors.As(err, &u) {
@@ -227,9 +229,19 @@ func refusedUnattested(stderr io.Writer, root, relDir string, pinned bool, err e
 	switch {
 	case !u.unfetched:
 		_, _ = fmt.Fprintln(stderr, "Do not save this checksums.txt by hand to go on: what was fetched failed the check, and a hand-saved file is NOT verified.")
+	case pinned && !predatesAttestation(u.tag):
+		_, _ = fmt.Fprintf(stderr, "Do not save this checksums.txt by hand to go on: releases from %s on publish an attestation, and a hand-saved file is NOT verified. Run again later; if it still cannot be fetched, report it to the release home.\n", firstAttested)
 	case pinned:
-		_, _ = fmt.Fprintf(stderr, "Releases before v1.0.62 publish no attestation. To go on from one, save its checksums.txt as %s and run again. A file you place there is NOT verified: upgrade-assay uses it as it is, so take it from a source you trust.\n",
-			filepath.Join(relDir, deskkit.ChecksumsFileName(u.tag)))
+		_, _ = fmt.Fprintf(stderr, "Releases before %s publish no attestation. To go on from one, save its checksums.txt as %s and run again. A file you place there is NOT verified: upgrade-assay uses it as it is, so take it from a source you trust.\n",
+			firstAttested, filepath.Join(relDir, deskkit.ChecksumsFileName(u.tag)))
 	}
 	return true
+}
+
+// predatesAttestation reports whether tag is a release, or a +build of one, older than
+// firstAttested. A tag that is neither is not known to be older.
+func predatesAttestation(tag string) bool {
+	core, _, _ := strings.Cut(tag, "+")
+	v, err := parseSemver(core)
+	return err == nil && cmpSemver(v, mustParse(firstAttested)) < 0
 }
