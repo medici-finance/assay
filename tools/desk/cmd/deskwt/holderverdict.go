@@ -63,7 +63,7 @@ func holderReport(guard *pathGuard, dir, holder, ownClaim string) string {
 	}
 	return out + "\n" + deskkit.HolderRemovableMarker + ". These checks do not show whether a process is still " +
 		"working there; once none is, run this from a checkout of this repository and then re-dispatch:" +
-		"\n  deskwt remove " + rt
+		"\n  deskwt remove " + deskkit.ShellQuote(rt)
 }
 
 func holderClean(rt string) holderCheck {

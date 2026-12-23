@@ -20,7 +20,7 @@ func wantIn(t *testing.T, got string, wants ...string) {
 
 // regression: #9665
 func TestSetPushURLQuoted(t *testing.T) {
-	const target, old = "https://example.com/o/n.git", "git@example.com:o/n.git"
+	const target, old = "https://github.com/o/n.git", "git@github.com:o/n.git"
 	two := map[string][]string{
 		"remote.origin.pushurl":  {old, target},
 		"remote.or;igin.pushurl": {old, target},
@@ -34,7 +34,7 @@ func TestSetPushURLQuoted(t *testing.T) {
 		wantIn(t, setPushURLCommand(two, dir, "or;igin", target, ""),
 			git+"config --unset-all 'remote.or;igin.pushurl' && "+git+"remote set-url --push 'or;igin' "+target)
 		wantIn(t, setPushURLCommand(two, dir, "origin", target, old),
-			git+"remote set-url --push origin "+target+` '^git@example\.com:o/n\.git$'`)
+			git+"remote set-url --push origin "+target+` '^git@github\.com:o/n\.git$'`)
 		// The shaped placeholder is not a value: it stays as written.
 		wantIn(t, setPushURLCommand(nil, dir, "origin", orSuggestHTTPS("", "origin"), ""),
 			git+"remote set-url --push origin https://<host>/<owner>/<name>.git")
@@ -44,7 +44,7 @@ func TestSetPushURLQuoted(t *testing.T) {
 // regression: #9665
 func TestPushRefusalPathQuoted(t *testing.T) {
 	t.Setenv("DESK_LOOP", "worker-desk")
-	const https, ssh = "https://example.com/o/n.git", "git@example.com:o/n.git"
+	const https, ssh = "https://github.com/o/n.git", "git@github.com:o/n.git"
 	for _, dir := range oddDirs {
 		git := "git -C '" + dir + "' "
 
@@ -61,19 +61,19 @@ func TestPushRefusalPathQuoted(t *testing.T) {
 
 		// A rewrite rule the gate attributes.
 		in = gateInput(t, configZ("remote.origin.url", https,
-			"url.git@example.com:.insteadof", "https://example.com/"))
+			"url.git@github.com:.insteadof", "https://github.com/"))
 		in.Dir = dir
 		in.PushURLs = func() (string, error) { return ssh, nil }
 		if err = CheckPushTransport(in); err == nil {
 			t.Fatal("want a refusal")
 		}
-		wantIn(t, err.Error(), git+"config --show-origin --get-all url.git@example.com:.insteadOf)",
-			git+"config --show-origin --get-all url.git@example.com:.insteadOf).")
+		wantIn(t, err.Error(), git+"config --show-origin --get-all url.git@github.com:.insteadOf)",
+			git+"config --show-origin --get-all url.git@github.com:.insteadOf).")
 
 		// A rule whose key itself needs quoting.
-		cfg := map[string][]string{"url.git@ex;ample.com:.insteadof": {"https://example.com/"}}
+		cfg := map[string][]string{"url.git@a;b.example:.insteadof": {"https://github.com/"}}
 		wantIn(t, pushURLRemedy(cfg, dir, "origin", https, "", "worker", "", true),
-			git+"config --show-origin --get-all 'url.git@ex;ample.com:.insteadOf').")
+			git+"config --show-origin --get-all 'url.git@a;b.example:.insteadOf').")
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 func (c *Cell) git(dir string, args ...string) error {
@@ -144,10 +145,10 @@ func (c *Cell) fetchMainUnderLock(role string) string {
 func fetchFailedMsg(repo, cell, role string) string {
 	return fmt.Sprintf("desk: fetch of origin main in %s failed and wrote no FETCH_HEAD — refusing to boot on a stale main. "+
 		"An authentication refusal is the usual cause. See which credential helper answers for origin: "+
-		"git -C '%s' config --show-origin --get-regexp '^credential\\.' "+
+		"git -C %s config --show-origin --get-regexp '^credential\\.' "+
 		"(its output can contain a token — do not paste it into a PR or issue). "+
 		"Re-mint or replace the dead credential, or remove the stale helper entry, then re-run: cellctl desk %s %s",
-		repo, repo, cell, role)
+		repo, deskkit.ShellSingleQuote(repo), cell, role)
 }
 
 // cellctlGeneratedFiles names the single-writer files main's CI regenerates (the board and the
@@ -192,7 +193,7 @@ func (c *Cell) mergeRoleWorktree(wt, sha string) {
 		// — STOP, quoting git, rather than launching a desk on it.
 		_ = exec.Command("git", "-C", wt, "merge", "--abort").Run()
 		die("desk: %s is behind origin/main %s and could not merge it — %s— boot STOPPED (nothing launched). Fix that, then re-run; or by hand: git -C %s merge %s (merge, never rebase)",
-			wt, short8(sha), lastLines(string(mergeOut), 3), wt, sha)
+			wt, short8(sha), lastLines(string(mergeOut), 3), deskkit.ShellQuote(wt), sha)
 	}
 	var remaining []string
 	for _, p := range strings.Split(conflicts, "\n") {
@@ -219,10 +220,10 @@ func (c *Cell) mergeRoleWorktree(wt, sha string) {
 			_ = exec.Command("git", "-C", wt, "reset", "-q", "--hard", before).Run()
 		}
 		die("desk: %s conflicts with origin/main %s on: %s — boot STOPPED (merge aborted, tree left at %s, nothing launched). Resolve by hand: git -C %s merge %s (merge, never rebase; take main's side for generated files), then re-run cellctl desk",
-			wt, short8(sha), strings.Join(remaining, " "), short8(before), wt, sha)
+			wt, short8(sha), strings.Join(remaining, " "), short8(before), deskkit.ShellQuote(wt), sha)
 	}
 	if exec.Command("git", "-C", wt, "commit", "-q", "--no-edit").Run() != nil {
-		die("desk: %s could not commit the boot merge of origin/main %s after taking the generated files from main — boot STOPPED (nothing launched). Inspect: git -C %s status", wt, short8(sha), wt)
+		die("desk: %s could not commit the boot merge of origin/main %s after taking the generated files from main — boot STOPPED (nothing launched). Inspect: git -C %s status", wt, short8(sha), deskkit.ShellQuote(wt))
 	}
 	fmt.Printf("[worktree] merged origin/main %s into %s (two-parent merge; generated files taken from main)\n", short8(sha), wt)
 }

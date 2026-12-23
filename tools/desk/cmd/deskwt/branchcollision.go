@@ -168,12 +168,12 @@ func reclaimStaleBranch(guard *pathGuard, dir, br, base string) (string, error) 
 	if aerr != nil {
 		return "", deskkit.Unverifiable("branch "+br+" already exists and no worktree holds it, but its commits ahead of "+
 			cmp+" could not be counted — refusing to delete a branch whose contents cannot be proven redundant. "+
-			"Inspect it (`git log "+cmp+".."+br+"`) and delete it deliberately, or dispatch under a different --branch", aerr)
+			"Inspect it (`git log "+deskkit.ShellQuote(cmp+".."+br)+"`) and delete it deliberately, or dispatch under a different --branch", aerr)
 	}
 	if ahead != "0" {
 		return "", deskkit.Refused("refused: branch " + br + " already exists, is checked out in NO worktree, and carries " +
 			ahead + " commit(s) not in " + cmp + " — that is unfinished work, not a leftover, so this tool will not " +
-			"delete it. Push it, or delete it deliberately (`git branch -D " + br + "`), or dispatch under a different --branch.")
+			"delete it. Push it, or delete it deliberately (`git branch -D " + deskkit.ShellQuote(br) + "`), or dispatch under a different --branch.")
 	}
 
 	// Proven: no worktree holds it, and it carries nothing cmp does not. Compare-and-delete
@@ -204,7 +204,7 @@ func reclaimStaleBranch(guard *pathGuard, dir, br, base string) (string, error) 
 func heldBranchRefusal(br, wt string) string {
 	return "refused: branch " + br + " already exists and is CHECKED OUT in the worktree " +
 		wt + " — that worktree owns it, so it is not a leftover. Finish and remove that worktree " +
-		"(`deskwt remove " + wt + "`), or dispatch this item under a different --branch."
+		"(`deskwt remove " + deskkit.ShellQuote(wt) + "`), or dispatch this item under a different --branch."
 }
 
 // shortSHA abbreviates a full object id for a human-readable audit line, leaving anything

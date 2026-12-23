@@ -80,7 +80,8 @@ func TestBranchCmdQuoted(t *testing.T) {
 	}
 	wantAll(t, err.Error(), "(`git branch -D '"+br+"'`)")
 
-	// A base that does not resolve leaves the commits uncounted.
+	// With no upstream, a base that does not resolve leaves the commits uncounted.
+	mustGit(t, work, "branch", "--unset-upstream", br)
 	_, err = reclaimStaleBranch(nil, work, br, "refs/heads/no;such")
 	if err == nil {
 		t.Fatal("want could-not-check")

@@ -18,7 +18,7 @@ func PinRemedy(installed, pin, root, reinstall string) string {
 	case order > 0:
 		bare := installed[strings.LastIndex(installed, "/")+1:]
 		if root != "" {
-			root = " --root " + root
+			root = " --root " + ShellQuote(root)
 		}
 		return "the install is ahead of the pin, so the pin is the stale side: re-pin to " + bare +
 			" (upgrade-assay" + root + " --to " + bare + " --fetch), never reinstall the older release"

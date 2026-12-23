@@ -24,6 +24,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // Response is one forge answer: the HTTP status and the (bounded) body.
@@ -301,16 +303,16 @@ const RolesPlaceholder = "<the roster's role= names, comma-separated>"
 func Command(forge, target string, roles []string, apiBase string, check bool) string {
 	var b strings.Builder
 	if forge == "gitlab" {
-		b.WriteString("GITLAB_API_BASE=" + shellWord(apiBase) + " ")
+		b.WriteString("GITLAB_API_BASE=" + deskkit.ShellQuote(apiBase) + " ")
 	}
 	b.WriteString("deskfleet labels --forge " + forge)
 	if forge == "gitlab" {
-		b.WriteString(" --project " + shellWord(target))
+		b.WriteString(" --project " + deskkit.ShellQuote(target))
 	} else {
-		b.WriteString(" --repo " + shellWord(target))
+		b.WriteString(" --repo " + deskkit.ShellQuote(target))
 	}
 	if rs := NormalizeRoles(roles); len(rs) > 0 {
-		b.WriteString(" --roles " + shellWord(strings.Join(rs, ",")))
+		b.WriteString(" --roles " + deskkit.ShellQuote(strings.Join(rs, ",")))
 	} else {
 		b.WriteString(" --roles " + RolesPlaceholder)
 	}
@@ -319,22 +321,4 @@ func Command(forge, target string, roles []string, apiBase string, check bool) s
 	}
 	b.WriteString(" --token-file " + CredentialPlaceholder)
 	return b.String()
-}
-
-// shellWord single-quotes s unless it is made only of characters a POSIX shell reads
-// literally.
-func shellWord(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !shellLiteral(r) }) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// shellLiteral reports whether r is an ASCII letter or digit, or one of - _ . / : @ % + = ,
-func shellLiteral(r rune) bool {
-	switch {
-	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-		return true
-	}
-	return strings.ContainsRune("-_./:@%+=,", r)
 }

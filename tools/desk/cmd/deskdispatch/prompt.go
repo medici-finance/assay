@@ -47,6 +47,15 @@ import (
 const tierClause = "If you are a fast/cheap-tier model, STOP — this item requires a strong " +
 	"implementer. Report which model you are and hand back."
 
+// shellHome renders the agent's home as one word of a printed command. The --dry-run stand-in
+// is not a path, so it stays as written.
+func shellHome(home string) string {
+	if home == homeUnknown {
+		return home
+	}
+	return deskkit.ShellQuote(home)
+}
+
 // homeUnknown is what the prompt shows for the agent's worktree on a --dry-run, where no
 // worktree was created and therefore none can be named.
 //
@@ -177,7 +186,7 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 		writeResumeIsolation(&b, plan, base, home)
 	} else {
 		b.WriteString("Work in an owned worktree OF THAT REPO. It already exists; if you must recreate it:\n\n")
-		fmt.Fprintf(&b, "```\ngit -C %s worktree add %s refs/remotes/origin/main --detach\n```\n\n", base, home)
+		fmt.Fprintf(&b, "```\ngit -C %s worktree add %s refs/remotes/origin/main --detach\n```\n\n", deskkit.ShellQuote(base), shellHome(home))
 	}
 	b.WriteString("Check `git rev-parse --show-toplevel` before your first write and ABORT if it resolves " +
 		"anywhere but your home worktree.\n\n")
@@ -479,7 +488,7 @@ func writeWorkerAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPlan
 			"That checkout is READ-ONLY for you — never write, commit or branch there — and this PR cannot flip the "+
 			"tracking repo's board row: say in the PR body that the home row is handed back separately, and that "+
 			"the brief's status is the minimum over its constituent PRs.\n\n",
-			trackingLabel(plan.dl), repo, plan.dl.trackingRoot)
+			trackingLabel(plan.dl), repo, deskkit.ShellQuote(plan.dl.trackingRoot))
 	}
 
 	// Every desk WRITE verb (`deskpr create`, `deskfile`, `deskreply`) refuses with
@@ -553,10 +562,10 @@ func writeReviewAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPlan
 	head := reviewHeadRefPrefix(plan.forgeKind)
 	if o.pr > 0 {
 		fmt.Fprintf(b, "```\ngit -C %s fetch origin %s/%d/head && git -C %s checkout FETCH_HEAD\n```\n\n",
-			home, head, o.pr, home)
+			shellHome(home), head, o.pr, shellHome(home))
 	} else {
 		fmt.Fprintf(b, "```\ngit -C %s fetch origin %s/<N>/head && git -C %s checkout FETCH_HEAD\n```\n\n",
-			home, head, home)
+			shellHome(home), head, shellHome(home))
 	}
 	writeReviewRound(b, plan.round)
 	if writeReviewFinish(b, o, plan, repo, home) {
@@ -612,7 +621,7 @@ func writeVerifierAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPl
 			brief = rel
 		}
 	}
-	fmt.Fprintf(b, "## Pre-work admission\n\nBefore any Verify row or model-attested result, run `deskdispatch --check-verifier --root %s --brief %s`. Only a successfully verified dispatcher receipt admits this exact run. PENDING, missing, refused or unreadable records admit no work. Do not edit any file in the home before the check; afterwards edit only the brief's Evidence section, never the stream index (after you return, the desk edits this brief's own row for its row-scoped landing; any stream-index change in the home refuses this check). Repeat the check before Evidence landing and carry its Verification-Attestation binding. Never stamp an implementation PR or self-stamp to pass this gate.\n\n", home, brief)
+	fmt.Fprintf(b, "## Pre-work admission\n\nBefore any Verify row or model-attested result, run `deskdispatch --check-verifier --root %s --brief %s`. Only a successfully verified dispatcher receipt admits this exact run. PENDING, missing, refused or unreadable records admit no work. Do not edit any file in the home before the check; afterwards edit only the brief's Evidence section, never the stream index (after you return, the desk edits this brief's own row for its row-scoped landing; any stream-index change in the home refuses this check). Repeat the check before Evidence landing and carry its Verification-Attestation binding. Never stamp an implementation PR or self-stamp to pass this gate.\n\n", shellHome(home), deskkit.ShellQuote(brief))
 	writeVerifierGitEnv(b)
 	b.WriteString("## Run the Verify table against merged main — READ-ONLY, no PR\n\n")
 	fmt.Fprintf(b, "You are VERIFYING `%s` in `%s`. This is a VERIFY pass, not an implementation: you run "+
@@ -662,7 +671,7 @@ func writeReleaseClaim(b *strings.Builder, o dispatchOpts, plan dispatchPlan, re
 	if plan.claimRepo != "" {
 		repo = plan.claimRepo // the claim namespace, not the deliverable (#5999)
 	}
-	fmt.Fprintf(b, "```\n%s release %q --repo %s%s\n```\n", releaseTool, plan.claimKey, repo,
+	fmt.Fprintf(b, "```\n%s release %q --repo %s%s\n```\n", deskkit.ShellQuote(releaseTool), plan.claimKey, repo,
 		claimCredArg(releaseTool, role, repo, agentLoop(role)))
 }
 

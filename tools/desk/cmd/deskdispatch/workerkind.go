@@ -199,7 +199,8 @@ func workerKitText(o dispatchOpts) (string, error) {
 func writeResumeIsolation(b *strings.Builder, plan dispatchPlan, base, home string) {
 	b.WriteString("Work in an owned worktree OF THAT REPO. It already exists, on the open change's source branch; " +
 		"if you must recreate it:\n\n")
-	fmt.Fprintf(b, "```\ngit -C %s fetch origin\ngit -C %s worktree add %s %s\n```\n\n", base, base, home, plan.branch)
+	fmt.Fprintf(b, "```\ngit -C %s fetch origin\ngit -C %s worktree add %s %s\n```\n\n",
+		deskkit.ShellQuote(base), deskkit.ShellQuote(base), shellHome(home), deskkit.ShellQuote(plan.branch))
 	if plan.resume != nil && plan.resume.head != "" {
 		fmt.Fprintf(b, "A recreated worktree must be at, or ahead of, the head recorded at dispatch — "+
 			"`git merge-base --is-ancestor %s HEAD` must succeed inside it; if it does not, stop and report.\n\n",
@@ -244,7 +245,7 @@ func writeShepherdAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPl
 			"That checkout is READ-ONLY for you — never write, commit or branch there — and this PR cannot flip the "+
 			"tracking repo's board row: say in the PR body that the home row is handed back separately, and that "+
 			"the brief's status is the minimum over its constituent PRs.\n\n",
-			trackingLabel(plan.dl), repo, plan.dl.trackingRoot)
+			trackingLabel(plan.dl), repo, deskkit.ShellQuote(plan.dl.trackingRoot))
 	}
 
 	b.WriteString("Before any desk write verb (`deskpr update`, `deskpr edit`, `deskfile`, `deskreply`) — " +

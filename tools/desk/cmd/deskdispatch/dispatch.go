@@ -826,7 +826,8 @@ func (o dispatchOpts) notLaunched(plan dispatchPlan, repo, home string) {
 		"(CLAIMED_TTL_MIN, default %dm). Launch the agent with the emitted prompt, then run `%s progress %q --repo %s "+
 		"--branch %s%s`; or, if it will not be launched, release it with `%s release %q --repo %s%s`.\n",
 		o.item, home, plan.claimKey, int(claimedClaimTTL.Minutes()), int(claimedClaimTTL.Minutes()),
-		tool, plan.claimKey, repo, branch, cred, tool, plan.claimKey, repo, cred)
+		deskkit.ShellQuote(tool), plan.claimKey, repo, deskkit.ShellQuote(branch), cred,
+		deskkit.ShellQuote(tool), plan.claimKey, repo, cred)
 }
 
 // dispatchPlan is what validateCallerPreconditions derives once, so no later step
@@ -1656,7 +1657,7 @@ func releaseClaim(o dispatchOpts, script string, auth claimAuth, claimKey, repo 
 	r := runCmdEnv(o.root, auth.env, script, append([]string{"release", claimKey, "--repo", repo}, auth.args...)...)
 	if r.err != nil {
 		return "NOT released (release failed: " + r.run.Said() + ") — release it by hand: " +
-			script + " release " + claimKey + " --repo " + repo + claimCredArg(script, claimRoleForKit(o.kit), repo, dispatcherLoop())
+			deskkit.ShellQuote(script) + " release " + claimKey + " --repo " + repo + claimCredArg(script, claimRoleForKit(o.kit), repo, dispatcherLoop())
 	}
 	return "released"
 }
