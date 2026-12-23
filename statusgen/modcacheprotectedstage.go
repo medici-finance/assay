@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 const (
@@ -40,9 +42,8 @@ func (r protectedStageRequest) validate(home string) error {
 	if read.err != nil || read.native != "" || read.prefix != "" {
 		return fmt.Errorf("protected stage requires a qualified complete checkout")
 	}
-	urls, err := read.repo.RemoteURLs("origin")
-	if err != nil || !slices.Equal(urls, []string{"https://github.com/" + publicAssayRepo + ".git"}) {
-		return fmt.Errorf("unexpected protected stage origin")
+	if err := checkStageOrigin(read.repo, home); err != nil {
+		return err
 	}
 	for _, ref := range []string{"HEAD", "refs/remotes/origin/main"} {
 		got, err := read.repo.Resolve(ref)
@@ -55,6 +56,21 @@ func (r protectedStageRequest) validate(home string) error {
 	}
 	if digest, err := homeTreeDigest(home); err != nil || digest != r.Tree {
 		return fmt.Errorf("stage source differs from admitted host tree")
+	}
+	return nil
+}
+
+// checkStageOrigin requires the one public repository address twice: exactly as
+// the checkout records it, and as git resolves it once every configuration scope
+// and url rewrite is applied.
+func checkStageOrigin(repo *gitcore.Repo, home string) error {
+	const want = "https://github.com/" + publicAssayRepo + ".git"
+	urls, err := repo.RemoteURLs("origin")
+	if err != nil || !slices.Equal(urls, []string{want}) {
+		return fmt.Errorf("unexpected protected stage origin")
+	}
+	if effective, err := gitcore.OriginAuthority(home); err != nil || effective != want {
+		return fmt.Errorf("unexpected protected stage origin")
 	}
 	return nil
 }

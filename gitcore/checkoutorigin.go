@@ -101,6 +101,12 @@ func sanitizeOrigin(origin string) (string, bool) {
 		}
 		ep.User, ep.Password = "", ""
 		origin = ep.String()
+	} else {
+		scheme, rest, _ := strings.Cut(origin, "://")
+		authority, _, _ := strings.Cut(rest, "/")
+		if !PlainURLAuthority(scheme, authority) {
+			return "", false
+		}
 	}
 	u, err := url.Parse(origin)
 	if err != nil || u.Hostname() == "" {
@@ -114,6 +120,18 @@ func sanitizeOrigin(origin string) (string, bool) {
 	u.User, u.RawQuery, u.Fragment = nil, "", ""
 	u.ForceQuery = false
 	return u.String(), true
+}
+
+// PlainURLAuthority reports whether authority, the part of a `scheme://` address
+// before its path, is a plain user, host and port. It is the one owner of that
+// rule: a caller that compares an address applies it before parsing or removing
+// any part. It says nothing about the scp-style `[user@]host:path` form.
+func PlainURLAuthority(scheme, authority string) bool {
+	if strings.ContainsAny(authority, "?#") {
+		return false
+	}
+	return !strings.EqualFold(scheme, "ssh") ||
+		!strings.Contains(authority, "%") && strings.Count(authority, "@") <= 1
 }
 
 // originRawConfig merges observations with the selected config codec. Include

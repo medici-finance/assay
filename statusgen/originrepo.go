@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // This file is the one reader of an `origin` address for a caller that compares it with a
@@ -32,8 +34,7 @@ func originPathOn(raw, host string) string {
 		port := map[string]string{"https": "443", "ssh": "22"}[scheme]
 		authority, path, _ = strings.Cut(rest, "/")
 		// The part before the path is a plain user, host and port, or the address is not read.
-		if port == "" || strings.ContainsAny(authority, "?#") ||
-			scheme == "ssh" && (strings.Contains(authority, "%") || strings.Count(authority, "@") > 1) {
+		if port == "" || !gitcore.PlainURLAuthority(scheme, authority) {
 			return ""
 		}
 		u, err := url.Parse(raw)
