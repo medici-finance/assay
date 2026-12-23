@@ -209,33 +209,36 @@ func decisionAuthorTextProblem(briefID, title, core string) string {
 	for _, p := range []struct{ name, text, breaks string }{
 		{"`brief:` id", briefID, ""}, {"title", "**" + title + "**", ""}, {"decision text", strings.ReplaceAll(core, "\r\n", "\n"), "\n"},
 	} {
-		if strings.ContainsFunc(p.text, func(r rune) bool {
+		if strings.ContainsFunc(html.UnescapeString(p.text), func(r rune) bool {
 			return !strings.ContainsRune("\t"+p.breaks, r) && unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Bidi_Control)
 		}) {
-			return "the brief's " + p.name + " carries a control character, such as a carriage return inside a line — remove it"
+			return "the brief's " + p.name + " carries a control character, such as a carriage return inside a line, or an entity that stands for one — remove it"
 		}
 		if decisionHasReplyLine(p.text) {
 			return "the brief's " + p.name + " carries a `" + workref.RulingSubjectPrefix + "` line — remove it; the tool prints the reply line itself. " +
-				"A line that starts with the prefix counts as one, formatting, list and quote marks ignored: to mention the prefix, re-wrap the text so that it sits inside a line"
+				"A line that starts with the prefix counts as one, formatting, list and quote marks ignored: to mention the prefix, re-wrap the text so that it sits inside a line, or leave the prefix out"
 		}
 		if decisionHasDrawnBlock(p.text) {
-			return "the brief's " + p.name + " carries a fenced block in a language that is not on the plain-code list, so the forge may draw it — mark the block `text`"
+			return "the brief's " + p.name + " carries a fenced block in a language that is not on the plain-code list, so the forge may draw it — mark the block `text`, and any block shown inside it too"
 		}
 		text := decisionOutsideFences(p.text)
 		if decisionHasRawHTML(text) {
-			return "the brief's " + p.name + " carries raw HTML — remove it, or show a literal `<...>` one of two ways: " +
-				"put a backslash before the `<`, outside a code span, or use a fenced block that starts in the first column (not in a title). " +
-				"A code span works only when it opens and closes on one line and holds no `|`; a comment, only on its own lines, starting in the first column with `<!-- `"
+			return "the brief's " + p.name + " carries raw HTML — remove it, or write it without the angle brackets, which always works. " +
+				"A literal `<...>` can also stay in these forms: a code span that opens and closes on one line, or a backslash before the `<` outside a code span, " +
+				"both only where no code span on the line holds a `|` and none in the paragraph wraps; or a fenced block that starts in the first column (not in a title), " +
+				"with no indented, listed or quoted fenced block anywhere in the text. A comment is allowed only on its own lines, starting in the first column with `<!-- `"
 		}
 		if decisionLinkDefRe.MatchString(text) {
-			return "the brief's " + p.name + " carries a link reference definition (`[name]: ...`) — write the text out instead"
+			return "the brief's " + p.name + " carries a link reference definition (`[name]: ...`) — write the text out instead, without the brackets"
 		}
-		if decisionMathRe.MatchString(text) {
-			return "the brief's " + p.name + " carries a math command (a `$`, then a backslash and a letter) — write it out, or put it in a fenced `text` block; a code span does not exempt it"
+		if decisionHasMath(text) {
+			return "the brief's " + p.name + " carries a math command (a `$` with a backslash and a letter anywhere in the same text, or a `$` around a code span) — describe it in words, without the `$`, which always works. " +
+				"A code span does not exempt it; a fenced `text` block does only when it starts in the first column (not in a title), with no indented, listed or quoted fenced block anywhere in the text"
 		}
 	}
 	if decisionSplitLineRe.MatchString(html.UnescapeString(briefID + "\n" + title + "\n" + core)) {
-		return "the brief's id, title and decision text together carry a `" + workref.RulingSubjectPrefix + "` line split by markup — remove it; the tool prints the reply line itself"
+		return "the brief's id, title and decision text together carry the parts of a reply line: `" + workref.RulingSubjectPrefix + "`, then an `@<number>`, then a `card=` value, in that order, " +
+			"whatever stands between them — leave out the prefix or the `card=` value; the tool prints the reply line itself"
 	}
 	return ""
 }
@@ -252,14 +255,23 @@ var (
 	decisionFenceRe     = regexp.MustCompile("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
 	// decisionPlainFences are the block languages shown as code. Any other is refused: a forge
 	// draws some (mermaid, math, geojson), and which ones is the forge's choice.
-	decisionPlainFences = regexp.MustCompile(`^(?:text|txt|plain|console|sh|bash|shell|zsh|yaml|yml|json|jsonc|jsonl|toml|ini|go|diff|patch|python|py|js|ts|javascript|typescript|sql|make|dockerfile|hcl|rust|java|html|xml|css|md|markdown|csv|regex)?(?:[ \t]|$)`)
-	// decisionMathRe is a TeX command after a dollar sign in one paragraph, or backticked math.
-	decisionMathRe      = regexp.MustCompile("\\$(?:[^\n]|\n[ \t]*[^ \t\n])*?\\\\[A-Za-z]|\\$`[^`\n]+`\\$")
-	decisionSplitLineRe = decisionSplitLine()
+	decisionPlainFences   = regexp.MustCompile(`^(?:text|txt|plain|console|sh|bash|shell|zsh|yaml|yml|json|jsonc|jsonl|toml|ini|go|diff|patch|python|py|js|ts|javascript|typescript|sql|make|dockerfile|hcl|rust|java|html|xml|css|md|markdown|csv|regex)?(?:[ \t]|$)`)
+	decisionMathCommandRe = regexp.MustCompile(`\\[A-Za-z]`)
+	decisionMathSpanRe    = regexp.MustCompile("\\$`+[^`]+`+\\$")
+	decisionSplitLineRe   = decisionSplitLine()
 )
 
-// decisionSplitLine matches a complete reply line with markup between its letters, whether or not
-// the markup is in code.
+// decisionHasMath reports a TeX command in a text that also has a dollar sign, wherever the two
+// stand, or a code span between dollar signs. It reads entities as the characters they stand for.
+// It does not look for the math itself: where that starts and ends is the forge's choice.
+func decisionHasMath(text string) bool {
+	text = html.UnescapeString(text)
+	return strings.Contains(text, "$") && decisionMathCommandRe.MatchString(text) || decisionMathSpanRe.MatchString(text)
+}
+
+// decisionSplitLine matches the parts of a reply line in order: the prefix, a version and a card
+// value. Markup may stand between their letters, in code or not, and any text between the parts,
+// so mentions of all three in this order count too.
 func decisionSplitLine() *regexp.Regexp {
 	const gap = `(?:<.*?>|%[^\n]*\n|\\[A-Za-z]+|[^A-Za-z0-9])*?`
 	spaced := func(s string) string { return strings.Join(strings.Split(s, ""), gap) }

@@ -7505,14 +7505,25 @@ that is not a brief reference) the issue says why, offers no line to paste, and 
 `NOTICE:`. `deskdecision` refuses a reply line in author text (exit 5, nothing filed), in the
 brief's id, title or decision text. A line that starts with `Ruling-Subject:` counts as one,
 formatting, list and quote marks ignored, so a mention of the prefix must sit inside a line:
-re-wrap a sentence that breaks just before it. It also refuses there raw HTML, link reference
-definitions (`[name]: ...`), math commands (a `$`, then a backslash and a letter, in a code span
-too), control characters, a fenced block in a language it does not know as plain code (`mermaid`,
-for one; mark it `text`), and a backtick, `<` or `>` in the id. To show a literal `<...>`, put a
-backslash before the `<` outside a code span, or, in the decision text, use a fenced block that
-starts in the first column. A code span works only when it opens and closes on one line and holds
-no `|`. A comment is allowed only on its own lines, starting in the first column with `<!-- ` (the
-space included), as the typed card does. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
+re-wrap a sentence that breaks just before it. The three are also judged together: the prefix, then
+an `@<number>`, then a `card=` value, in that order anywhere in them, count as a reply line even as
+plain mentions; leave out the prefix or the `card=` value. It also refuses there:
+
+- raw HTML. Writing it without the angle brackets always works. A literal `<...>` can also stay in
+  a code span that opens and closes on one line, or behind a backslash outside a code span, both
+  only where no code span on the line holds a `|` and none in the paragraph wraps; or, in the
+  decision text, in a fenced block that starts in the first column, with no indented, listed or
+  quoted fenced block anywhere in the text. A comment is allowed only on its own lines, starting in
+  the first column with `<!-- ` (the space included), as the typed card does;
+- math commands: a `$` with a backslash and a letter anywhere in the same text, related or not, or a
+  `$` around a code span. Describing it without the `$` always works. A code span does not exempt
+  it; a fenced block does, under the same conditions as for HTML;
+- a fenced block in a language it does not know as plain code (`mermaid`, for one): mark it `text`,
+  and any block shown inside it too;
+- link reference definitions (`[name]: ...`), control characters, also written as entities, and a
+  backtick, `<` or `>` in the id.
+
+On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
 worktree-scoped, through the same shared resolver `role-init` uses, so a verifier dispatched
 from a desk checkout commits — and reports its runner — under the verifier App, never the

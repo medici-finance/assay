@@ -237,7 +237,8 @@ func TestDecisionAuthorReplyLine(t *testing.T) {
 	}
 	const inTitle, inText, html = "title carries a `Ruling-Subject:` line", "decision text carries a `Ruling-Subject:` line", "title carries raw HTML"
 	const textHTML, textDef, idChar = "decision text carries raw HTML", "decision text carries a link reference definition", "id carries a backtick"
-	const titleCtl, textCtl, split = "title carries a control character", "decision text carries a control character", "line split by markup"
+	const titleCtl, textCtl, split = "title carries a control character", "decision text carries a control character", "together carry the parts of a reply line"
+	const mention = "The `Ruling-Subject:` line names the brief at a version, such as `sdlc/18@2`."
 	const drawn, math = "not on the plain-code list", "decision text carries a math command"
 	for _, tc := range []struct{ name, brief, want string }{
 		{"title", brief(line, "", "Pick."), inTitle},
@@ -314,6 +315,24 @@ func TestDecisionAuthorReplyLine(t *testing.T) {
 		{"text math 1", brief("T", "", "Pick $\\text{one}$."), math},
 		{"text math 2", brief("T", "", "$$\nx = \\text{one}\n$$"), math},
 		{"text math 3", brief("T", "", "Pick $`x`$."), math},
+		{"text math 4", brief("T", "", "$$\n\\text{one}\n\\hspace{0pt}\n$$"), math},
+		{"text math 5", brief("T", "", "Pick $x\n\\text{one}$."), math},
+		{"text math 6", brief("T", "", "$$\n  \\text{one}\n$$"), math},
+		{"text math 7", brief("T", "", "Pick &#36;\\text{one}&#36;."), math},
+		{"text math 8", brief("T", "", "Pick $&#92;text{one}$."), math},
+		{"text math 9", brief("T", "", "Pick $\\&#116;ext{one}$."), math},
+		{"text math 10", brief("T", "", "Pick $`x\ny`$."), math},
+		{"text math 11", brief("T", "", "It costs $5.\n\nMatch `\\d+`."), math},
+		{"text math listed block", brief("T", "", "- One:\n\n  ```text\n  $\\text{one}$\n  ```"), math},
+		{"text math beside listed block", brief("T", "", "```text\n$\\text{one}$\n```\n\n- One:\n\n  ```text\n  x\n  ```"), math},
+		{"title math 2", brief("Pick &#36;\\text{one}$", "", "Pick."), "title carries a math command"},
+		{"title math 3", brief("Pick $&#92;text{one}$", "", "Pick."), "title carries a math command"},
+		{"title math 4", brief("Pick $\\&#116;ext{one}$", "", "Pick."), "title carries a math command"},
+		{"text break 3", brief("T", "", "Pick &#x202e;eno&#x202c;."), textCtl},
+		{"text html beside listed block", brief("T", "", "```text\nup <cell>\n```\n\n- One:\n\n  ```text\n  x\n  ```"), textHTML},
+		{"text html escape by piped span", brief("T", "", "Run `a|b` on \\<cell>."), textHTML},
+		{"text html escape by wrapped span", brief("T", "", "Run `up\ncell` on \\<cell>."), textHTML},
+		{"text mention with version and card", brief("T", "", mention+"\n\nThe last part reads `card=none`."), split},
 		{"title math", brief("Pick $\\text{one}$", "", "Pick."), "title carries a math command"},
 		{"synthesized tag", brief("T", "why: Pick <b>one</b>\n", ""), textHTML},
 
@@ -325,6 +344,9 @@ func TestDecisionAuthorReplyLine(t *testing.T) {
 		{"clean html shown", brief(`Pick \<b>`, "", "Run cmd \\<a|b> now.\n\n```text\ncmd <a|b>\n<!--note-->\n```"), ""},
 		{"clean CRLF", brief("T", "", "Pick.\r\n\r\n```text\r\nup <cell>\r\n```\r\n"), ""},
 		{"clean prose", brief("Ruling subject to change", "", "Ruling subject to change. It costs $5 or $10, 20% more.\n\n```yaml\na: $x\\n\n```"), ""},
+		{"clean words", brief("T", "", "Run `a|b` on cell, or `up\ncell`. Set HOME, match `\\d+`.\n\n- One:\n\n  ```text\n  \\text{one}\n  ```"), ""},
+		{"clean dollar block", brief("T", "", "```text\n$\\text{one}$\n```\n\nIt costs $5."), ""},
+		{"clean mention with version", brief("T", "", mention), ""},
 		{"clean mention", brief("The Ruling-Subject: line", "", "Print the `Ruling-Subject:` line in the reply."), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
