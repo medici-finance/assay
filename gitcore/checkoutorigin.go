@@ -95,7 +95,7 @@ func sanitizeOrigin(origin string) (string, bool) {
 		if strings.Count(origin, ":") != 1 || strings.Count(origin, "@") > 1 || colon <= 0 {
 			return "", false
 		}
-		if _, ok := SCPHost(origin[:colon]); !ok {
+		if _, ok := SCPHost(origin[:colon]); !ok || !PlainSSHPath(origin[colon+1:]) {
 			return "", false
 		}
 		ep, err := transport.NewEndpoint(origin)
@@ -110,7 +110,12 @@ func sanitizeOrigin(origin string) (string, bool) {
 		return "", false
 	}
 	switch u.Scheme {
-	case "http", "https", "ssh":
+	case "http", "https":
+	case "ssh":
+		_, rest, _ := strings.Cut(origin, "://")
+		if _, path, _ := strings.Cut(rest, "/"); !PlainSSHPath(path) {
+			return "", false
+		}
 	default:
 		return "", false
 	}
