@@ -233,10 +233,39 @@ func TestCacheMaintenanceRecovery(t *testing.T) {
 	}
 }
 
+// wideFixture is the fixture for a test that writes a very large number of
+// files.
+func wideFixture(t *testing.T) Policy {
+	t.Helper()
+	return fixture(t)
+}
+
+// TestCacheWideOutsideGoTmp: the wide fixture is not under GOTMPDIR. In a
+// desk cell GOTMPDIR is the shared cache's tmp/, where a killed run would
+// leave its files for every later sweep to walk under the cache lock.
+//
+// regression: #9577
+func TestCacheWideOutsideGoTmp(t *testing.T) {
+	shared, err := os.MkdirTemp(os.TempDir(), "gotmp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(shared); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("GOTMPDIR", shared)
+	wideFixture(t)
+	if entries, err := os.ReadDir(shared); err != nil || len(entries) != 0 {
+		t.Fatalf("the wide fixture is under GOTMPDIR: %v %v", entries, err)
+	}
+}
+
 // regression: #3353
 func TestCacheMaintenanceRealWidth(t *testing.T) {
 	t.Setenv("ASSAY_MAINTENANCE_ENTRY_LIMIT", "")
-	p := fixture(t)
+	p := wideFixture(t)
 	if _, err := Prepare(p); err != nil {
 		t.Fatal(err)
 	}
