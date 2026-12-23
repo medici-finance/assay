@@ -73,7 +73,7 @@ func TestDeliveryProofBoundary(t *testing.T) {
 		{"web/untouched.go: fixed-here", evaluation.BaseMismatch},
 	} {
 		root, parent, delivery := deliveryFixture(t, []string{tc.route})
-		observe := func() evaluation.BaseObservation { return deliveryObservation(root, parent, "alpha/01", delivery) }
+		observe := func() evaluation.BaseObservation { return runDeliveryConsumers(root, parent, "alpha/01", delivery) }
 		if got := observe(); got != tc.want {
 			t.Fatalf("delivery %s: %v", tc.route, got)
 		}

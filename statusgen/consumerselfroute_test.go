@@ -18,7 +18,7 @@ func selfRouteRun(t *testing.T, root, base, delivery string) (int, string) {
 	var code int
 	var out string
 	_ = captureStderr(t, func() {
-		out = captureStdout(t, func() { code = runDeliveryConsumers(root, base, "alpha/01", delivery) })
+		out = captureStdout(t, func() { code = deliveryConsumerExit(root, base, "alpha/01", delivery) })
 	})
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "summary: ") {
@@ -188,7 +188,7 @@ func TestSelfRouteRealHistory(t *testing.T) {
 			var code int
 			var out string
 			_ = captureStderr(t, func() {
-				out = captureStdout(t, func() { code = runDeliveryConsumers(root, base, c.brief, delivery) })
+				out = captureStdout(t, func() { code = deliveryConsumerExit(root, base, c.brief, delivery) })
 			})
 			for _, line := range strings.Split(out, "\n") {
 				if strings.HasPrefix(line, "summary: ") {

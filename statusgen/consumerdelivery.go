@@ -20,16 +20,16 @@ var consumerCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // history search; a malformed or unauthenticated marker is still a refusal.
 const noMarkerReason = "the committed Evidence has no Verification-Table marker naming the delivery"
 
-// runDeliveryConsumers evaluates the declared routes at a bounded historical
+// deliveryConsumerExit evaluates the declared routes at a bounded historical
 // delivery, including claims inherited from a separate authoring change. Ordinary
 // branch mode retains its entry-inheritance protection for Evidence-only edits.
-func runDeliveryConsumers(root, base, brief, delivery string) int {
-	return consumerExit(deliveryObservation(root, base, brief, delivery))
+func deliveryConsumerExit(root, base, brief, delivery string) int {
+	return consumerExit(runDeliveryConsumers(root, base, brief, delivery))
 }
 
-// deliveryObservation distinguishes an evaluated discrepancy from a refusal
+// runDeliveryConsumers distinguishes an evaluated discrepancy from a refusal
 // before any shell or CLI rendering. It never infers a result from log text.
-func deliveryObservation(root, base, brief, delivery string) evaluation.BaseObservation {
+func runDeliveryConsumers(root, base, brief, delivery string) evaluation.BaseObservation {
 	fail := func(err any) evaluation.BaseObservation {
 		fmt.Fprintf(os.Stderr, "statusgen: --consumers --delivery: COULD-NOT-CHECK: %v\n", err)
 		return evaluation.BaseUnavailable
@@ -286,7 +286,7 @@ func runDerivedConsumers(root string, streams []*Stream, briefFilter string) (co
 	if why != "" {
 		return 2, why
 	}
-	return runDeliveryConsumers(root, base, briefFilter, delivery), ""
+	return deliveryConsumerExit(root, base, briefFilter, delivery), ""
 }
 
 // deriveHistoryDelivery names a merged brief's delivery from local history when

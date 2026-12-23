@@ -24,13 +24,17 @@ func checkConsumerBinding(t *testing.T, squash bool) {
 	path := filepath.Join(root, derivedBrief)
 	// A red from missing or wrongly expanded coordinates (exit 17) must
 	// not be mistaken for the actual feature failing on the base (exit 1).
-	const check = `if test "$ASSAY_DELIVERY_SHA" != "$(git rev-parse origin/main^1)"; then exit 17; fi; ` +
-		`if test "$ASSAY_DELIVERY_BASE_SHA" != "$(git rev-parse origin/main~2)"; then exit 17; fi; ` +
-		`grep -q delivered web/fixed.go && out=$(statusgen --root . --consumers --brief alpha/01 ` +
+	const pins = `if test "$ASSAY_DELIVERY_SHA" != "$(git rev-parse origin/main^1)"; then exit 17; fi; ` +
+		`if test "$ASSAY_DELIVERY_BASE_SHA" != "$(git rev-parse origin/main~2)"; then exit 17; fi; `
+	// Exercise the pin checks on both trees independently. The compound
+	// consumer command alone cannot tell a short circuit from a refusal.
+	const change = pins + `grep -q delivered web/fixed.go`
+	const check = change + ` && out=$(statusgen --root . --consumers --brief alpha/01 ` +
 		`--delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA") && ` +
 		`case "$out" in *'summary: 1 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac`
 	brief := strings.Replace(readFileT(t, path), "regulatory: no", "regulatory: yes", 1)
-	mustWrite(t, path, strings.Replace(brief, "statusgen --consumers --brief alpha/01", check, 1))
+	brief = strings.Replace(brief, "statusgen --consumers --brief alpha/01", check, 1)
+	mustWrite(t, path, brief+"| 2 | `"+change+"` | 0 |\n")
 	mustGitInit(t, root)
 	base := mustGitOut(t, root, "rev-parse", "HEAD")
 	main := mustGitOut(t, root, "symbolic-ref", "--short", "HEAD")
@@ -52,8 +56,11 @@ func checkConsumerBinding(t *testing.T, squash bool) {
 	assertBinding := func(t *testing.T) {
 		t.Helper()
 		res, out := captureVerifyrunOut(t, args)
-		if res.code != verifyrunExitPass || !strings.Contains(out, "base="+base[:12]+" red rc=1 · head=") || !strings.Contains(out, "· delivering="+delivery[:12]) {
-			t.Fatalf("want pinned consumer pass with a red at its first parent, got %d\n%s", res.code, out)
+		if res.code != verifyrunExitCouldNot || !strings.Contains(out, "row 1: pass (exit=0,") ||
+			!strings.Contains(out, "row 1: unproven at base "+base[:12]) ||
+			!strings.Contains(out, "row 2: fail-first — red at base "+base[:12]+", pass at head") ||
+			!strings.Contains(out, "base="+base[:12]+" red rc=1 · head=") || !strings.Contains(out, "· delivering="+delivery[:12]) {
+			t.Fatalf("want held compound result and independently pinned change, got %d\n%s", res.code, out)
 		}
 	}
 	t.Run("from verified delivery", assertBinding)

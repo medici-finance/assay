@@ -35,11 +35,11 @@ func TestDeliveryUnchangedContainedLinks(t *testing.T) {
 	root, base, delivery := linkedConsumerDelivery(t, map[string]string{
 		"aliases/view": "../web", "aliases/file": "../web/fixed.go", "aliases/chain": "view", "aliases/parent": "view/../web/fixed.go", "aliases/repeated": "view/../aliases/view/fixed.go",
 	})
-	if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 0 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 0 {
 		t.Fatalf("unchanged contained links prevented immutable consumer evaluation: exit %d", got)
 	}
 	mustWrite(t, filepath.Join(root, "web/fixed.go"), "dirty local payload\n")
-	if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 0 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 0 {
 		t.Fatalf("working tree replaced the immutable snapshot: exit %d", got)
 	}
 }
@@ -67,7 +67,7 @@ func TestDeliveryAliasGlob(t *testing.T) {
 			base := mustGitOut(t, root, "rev-parse", "HEAD")
 			mustWrite(t, filepath.Join(root, "web/fixed.go"), "delivery\n")
 			mustGitCommitAll(t, root, "change tracked consumer")
-			if got := runDeliveryConsumers(root, base, "alpha/01", mustGitOut(t, root, "rev-parse", "HEAD")); got != tc.want {
+			if got := deliveryConsumerExit(root, base, "alpha/01", mustGitOut(t, root, "rev-parse", "HEAD")); got != tc.want {
 				t.Fatalf("delivery route got exit %d, want %d", got, tc.want)
 			}
 		})
@@ -341,7 +341,7 @@ func TestDeliveryUnsafeUnchangedLinks(t *testing.T) {
 	for name, links := range cases {
 		t.Run(name, func(t *testing.T) {
 			root, base, delivery := linkedConsumerDelivery(t, links)
-			if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 2 {
+			if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 2 {
 				t.Fatalf("unsafe link must remain could-not-check, got %d", got)
 			}
 		})
@@ -362,7 +362,7 @@ func TestDeliveryEscapeReentersTree(t *testing.T) {
 	for name, links := range cases {
 		t.Run(name, func(t *testing.T) {
 			root, base, delivery := linkedConsumerDelivery(t, links)
-			if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 2 {
+			if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 2 {
 				t.Fatalf("escaping link must remain could-not-check, got %d", got)
 			}
 		})
@@ -381,7 +381,7 @@ func TestDeliveryChangedLinkStillRefuses(t *testing.T) {
 	}
 	mustWrite(t, filepath.Join(root, "web/fixed.go"), "changed together with link\n")
 	mustGitCommitAll(t, root, "change the link and its consumer")
-	if got := runDeliveryConsumers(root, base, "alpha/01", mustGitOut(t, root, "rev-parse", "HEAD")); got != 2 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", mustGitOut(t, root, "rev-parse", "HEAD")); got != 2 {
 		t.Fatalf("changed link was accepted: exit %d", got)
 	}
 }
@@ -400,7 +400,7 @@ func TestDeliveryBoardLinkStillRefuses(t *testing.T) {
 	base := mustGitOut(t, root, "rev-parse", "HEAD")
 	mustWrite(t, filepath.Join(root, "web/fixed.go"), "new delivery\n")
 	mustGitCommitAll(t, root, "regular delivery")
-	if got := runDeliveryConsumers(root, base, "alpha/01", mustGitOut(t, root, "rev-parse", "HEAD")); got != 2 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", mustGitOut(t, root, "rev-parse", "HEAD")); got != 2 {
 		t.Fatalf("linked board input was accepted: exit %d", got)
 	}
 }
@@ -410,7 +410,7 @@ func TestDeliverySubmoduleStillRefuses(t *testing.T) {
 	base := mustGitOut(t, root, "rev-parse", "HEAD")
 	runGit(t, root, "update-index", "--add", "--cacheinfo", "160000,"+base+",module")
 	runGit(t, root, "commit", "-qm", "submodule delivery")
-	if got := runDeliveryConsumers(root, base, "alpha/01", mustGitOut(t, root, "rev-parse", "HEAD")); got != 2 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", mustGitOut(t, root, "rev-parse", "HEAD")); got != 2 {
 		t.Fatalf("submodule was accepted: exit %d", got)
 	}
 }
