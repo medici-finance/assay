@@ -19,6 +19,8 @@ gate-why: >-
   the shared hotfix-reader verdicts do not change.
 issues: [9460]
 decision-issue: 9611
+ruling: "https://github.com/medici-finance/assay/issues/9611#issuecomment-7973159606"
+design: DR-desk-tools-70
 schema: brief-v2
 version: 3
 authored: 2026-12-21 by a scoping session for issue 9460
