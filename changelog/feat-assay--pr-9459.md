@@ -1,2 +1,0 @@
-### Changed
-- go-git moves to v5.19.5 in the gitcore, statusgen, desk-tools and qualgen modules, bringing golang.org/x/crypto v0.60.0 and golang.org/x/net v0.64.0 with it. qualgen had stayed on v5.19.3; it now shares the same version as the others and also picks up sha1cd v0.8.0, golang.org/x/sys v0.50.0 and golang.org/x/text v0.44.0. The go-git release carries two packfile delta-resolution fixes and the golang.org/x/net security update.
