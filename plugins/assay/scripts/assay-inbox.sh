@@ -985,10 +985,25 @@ def loginlist: (try fromjson catch [])
 # Mirror of deskkit's DecisionReplyShape — one wording.
 | ([(($d.body // "") | scan("<!--\\s*decision-gate:\\s*(\\S+?)\\s*-->") | .[0])
     | select(startswith("DR-") | not)] | first) as $gateBrief
-| ([$optionLines[] | select(strip | startswith("Ruling-Subject:"))]
-   | if (length == 1) and (.[0] | test("^Ruling-Subject: \\S+ card=(?:none|sha256:[0-9a-f]{64})\\z"))
-     then .[0] else null end) as $subjectLine
-| (if $gateBrief != null and $subjectLine != null
+# The pair is usable only in the fenced block the composer prints, only for the marker's own
+# brief, and only as the one subject line of the issue; subject lines are counted loosely. The
+# accepted characters are ASCII only: the lines reach a shell command.
+| (def briefpath: gsub(":"; "/") | sub("/b-(?<n>[^/]+)\\z"; "/" + .n);
+   if $gateBrief == null then null
+   else [$optionLines | to_entries[]
+         | select(.value | gsub("[^A-Za-z]+"; "") | ascii_downcase | startswith("rulingsubject")) | .key]
+     | if (length != 1) or (.[0] < 2) then null
+       else .[0] as $at | $optionLines[$at] as $line
+       | ($line | capture("^Ruling-Subject: (?<ref>[A-Za-z0-9._:/-]+)@[0-9]+ card=(?:none|sha256:[0-9a-f]{64})\\z") // null) as $s
+       | ($optionLines[$at - 1] | capture("^(?<id>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+): <option>\\z") // null) as $b
+       | if ($s != null) and ($b != null)
+            and ($optionLines[$at - 2] == "```text") and ($optionLines[$at + 1] == "```")
+            and (($s.ref | briefpath) == ($gateBrief | briefpath))
+            and (("/" + ($gateBrief | briefpath)) | endswith("/" + $b.id))
+         then {board: $b.id, line: $line} else null end
+       end
+   end) as $gatePair
+| (if $gatePair != null
    then "a bare letter is not accepted on this issue: comment with both lines of its \"How to reply\" block, replacing only <option> with the option as the issue numbers it and keeping the Ruling-Subject: line exactly, on its own line."
    elif $gateBrief != null
    then "this issue prints no usable Ruling-Subject: line, and a reply without one is refused. Ask the desk for the two-line reply for brief " + ($gateBrief | clean) + "; the desk prints it with: deskdecision ensure <brief-file> --at spec --dry-run"
@@ -1177,25 +1192,20 @@ def loginlist: (try fromjson catch [])
    | if (. != null) and ((test("\\p{Cf}") or test("<[^>]*>")) | not) then . else null end) as $rulingText
 | (($ENV.DRIVER_LOGIN // "") as $dl
    | if ($dl | test("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\\z")) then $dl else "<driver-login>" end) as $driverLogin
-# On a decision-gate issue the body is the issue's own two-line reply: its board id line
-# with the ruling in place of `<option>`, then its subject line copied whole. Both come from
-# the one adjacent pair the issue prints for the brief its marker names; without that pair
-# there is no command. The lines are separate printf arguments, so the command stays on one line.
-| (if $gateBrief == null then ($rulingText | if . == null then null else @sh end)
-   elif ($rulingText == null) or ($subjectLine == null) then null
-   else ($optionLines | index($subjectLine)) as $at
-     | (if $at == 0 then "" else $optionLines[$at - 1] end)
-     | (capture("^(?<id>(?<s>[A-Za-z0-9._-]+)/(?<n>[A-Za-z0-9._-]+)): <option>\\z") // null) as $board
-     | if $board == null
-          or (("/" + ($gateBrief | gsub(":"; "/") | sub("/b-(?<n>[^/]+)$"; "/" + .n))) | endswith("/" + $board.id) | not)
-          or ((":" + ($subjectLine | split(" ")[1] | sub("@.*$"; ""))) | endswith(":" + $board.s + ":b-" + $board.n) | not)
-       then null
-       else "\"$(printf '%s\\n' " + (($board.id + ": " + $rulingText) | @sh) + " " + ($subjectLine | @sh) + ")\""
-       end
+# On a decision-gate issue the body is the issue's own two-line reply ($gatePair): its board id
+# line with the ruling in place of `<option>`, then its subject line copied whole; without that
+# pair there is no command. The lines are separate printf arguments, so the command stays on one
+# line. They go through a variable because an interactive bash 3.2 (macOS) expands `!` even in
+# single quotes once those sit inside double quotes: ruling text must never be placed there.
+| (if $rulingText == null then null
+   elif $gateBrief == null then {pre: "", arg: ($rulingText | @sh)}
+   elif $gatePair == null then null
+   else {pre: ("b=$(printf '%s\\n' " + (($gatePair.board + ": " + $rulingText) | @sh) + " " + ($gatePair.line | @sh) + ") && "),
+         arg: "\"$b\""}
    end) as $commandBody
 | (if $commandBody == null then "not derivable — desk to fill"
-   else "t=\"$(gh auth token --user " + $driverLogin + ")\" && [ -n \"$t\" ] && GH_TOKEN=\"$t\" gh issue comment "
-        + ($it.number | tostring) + " -R " + $it.repo + " --body " + $commandBody
+   else $commandBody.pre + "t=\"$(gh auth token --user " + $driverLogin + ")\" && [ -n \"$t\" ] && GH_TOKEN=\"$t\" gh issue comment "
+        + ($it.number | tostring) + " -R " + $it.repo + " --body " + $commandBody.arg
    end) as $command
 
 | {

@@ -18,9 +18,10 @@ import (
 
 const (
 	gateAsk = "\n## Options\n\n1. Keep 30 days (recommended)\n2. Keep 90 days\n\n" +
-		"## How to answer\n\nReply \"1 — it's fine, keep $HOME\" to accept.\n"
+		"## How to answer\n\nReply \"" + gatePhrase + "\" to accept.\n"
+	gatePhrase = "1 — it's fine (all of it), keep $HOME!now"
 	gateMarker = "<!-- decision-gate: example:ex:sdlc:18 -->\n"
-	gatePair   = "sdlc/18: <option>\nRuling-Subject: example:ex:sdlc:b-18@2 card=none\n"
+	gatePair   = "```text\nsdlc/18: <option>\nRuling-Subject: example:ex:sdlc:b-18@2 card=none\n```\n"
 )
 
 func gateItem() jqItem {
@@ -44,7 +45,8 @@ func gateOracle(t *testing.T, body, author string) jqRenderedOut {
 	return got
 }
 
-// postedBody pastes the command into a shell with a stub gh and returns the --body it got.
+// postedBody types the command into a shell with a stub gh and returns the --body it got. bash
+// reads it with history expansion on, as an interactive session does.
 func postedBody(t *testing.T, shell, command string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -53,7 +55,11 @@ func postedBody(t *testing.T, shell, command string) string {
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(shell, "-c", command)
+	cmd, script := exec.Command(shell), command+"\n"
+	if shell != "sh" {
+		script = "set -o history\nset -H\n" + script
+	}
+	cmd.Stdin = strings.NewReader(script)
 	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "POSTED="+filepath.Join(dir, "body"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v\n%s", shell, err, out)
@@ -97,10 +103,15 @@ func TestGateReplyCommandBinds(t *testing.T) {
 			if strings.Contains(got.Command, "\n") {
 				t.Errorf("the command spans lines, so the page would join them: %q", got.Command)
 			}
+			// The bash that expands `!` in single quotes inside double quotes is macOS's; this
+			// holds the printed form to it on every host.
+			if head, _, ok := strings.Cut(got.Command, "1 — it"); !ok || strings.Count(head, `"`)%2 != 0 {
+				t.Errorf("the ruling text sits inside double quotes: %s", got.Command)
+			}
 			const at = "2026-12-02T10:00:00Z"
 			for _, shell := range []string{"bash", "sh"} {
 				posted := postedBody(t, shell, got.Command)
-				if !strings.HasPrefix(posted, "sdlc/18: 1 — it's fine, keep $HOME\n") {
+				if !strings.HasPrefix(posted, "sdlc/18: "+gatePhrase+"\n") {
 					t.Errorf("%s: first line of %q", shell, posted)
 				}
 				res := deskkit.RulingSubjectGate(deskkit.RulingSubjectInput{
@@ -132,9 +143,17 @@ func TestGateReplyUnderivable(t *testing.T) {
 		{"indented line", gateMarker + strings.ReplaceAll(gatePair, "Ruling", "  Ruling"), "ada", missing},
 		{"malformed line", gateMarker + strings.ReplaceAll(gatePair, "card=none", "card=maybe"), "ada", missing},
 		{"line in a comment", gateMarker + "<!--\n" + gatePair + "-->\n", "ada", missing},
-		{"no board line", gateMarker + gatePair[strings.Index(gatePair, "Ruling"):], "ada", both},
-		{"pair of another brief", gateMarker + strings.ReplaceAll(gatePair, "18", "19"), "ada", both},
-		{"subject of another brief", gateMarker + strings.ReplaceAll(gatePair, "b-18", "b-19"), "ada", both},
+		{"no board line", gateMarker + strings.Replace(gatePair, "sdlc/18: <option>\n", "", 1), "ada", missing},
+		{"pair of another brief", gateMarker + strings.ReplaceAll(gatePair, "18", "19"), "ada", missing},
+		{"subject of another brief", gateMarker + strings.ReplaceAll(gatePair, "b-18", "b-19"), "ada", missing},
+		{"subject of another repo", gateMarker + strings.ReplaceAll(gatePair, ":ex:", ":other:"), "ada", missing},
+		{"escape in the subject", gateMarker + strings.ReplaceAll(gatePair, "b-18", "b-18\x1b[2K"), "ada", missing},
+		{"direction mark in the subject", gateMarker + strings.ReplaceAll(gatePair, "b-18", "b-18\u202e"), "ada", missing},
+		{"quote in the subject", gateMarker + strings.ReplaceAll(gatePair, "b-18", "b-18'"), "ada", missing},
+		{"read as the ruling text, 1", gateMarker + gatePair + "\nRuling-\u200bSubject: example:ex:sdlc:b-19@2 card=none\n", "ada", missing},
+		{"second line in other case", gateMarker + gatePair + "\n> ruling subject: example:ex:sdlc:b-19@2 card=none\n", "ada", missing},
+		{"read as the ruling text, 2", gateMarker + "[x]: /u \"\n" + strings.ReplaceAll(gatePair, "```text\n", "") + "\"\n", "ada", missing},
+		{"pair outside a fence", gateMarker + strings.NewReplacer("```text\n", "", "```\n", "").Replace(gatePair), "ada", missing},
 		{"untrusted author", gateMarker + gatePair, "stranger", both},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

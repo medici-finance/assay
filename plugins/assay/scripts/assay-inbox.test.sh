@@ -1788,13 +1788,16 @@ echo "CMD15 — on a decision-gate issue the reply and the command carry the iss
 
 GATE_MARK='<!-- decision-gate: example:ex:sdlc:18 -->
 '
-GATE_PAIR='sdlc/18: <option>
+GATE_PAIR='```text
+sdlc/18: <option>
 Ruling-Subject: example:ex:sdlc:b-18@2 card=none
+```
 
 '
 w="$TMPROOT/cmd-gate"
 cmd_walk "$w" "$GATE_MARK$GATE_PAIR$BODY_HOWTO"
-check "$(derived "\"\$(printf '%s\\n' 'sdlc/18: ratify A' 'Ruling-Subject: example:ex:sdlc:b-18@2 card=none')\"" && echo 0 || echo 1)" \
+check "$(contains "$OUT" "  command: b=\$(printf '%s\\n' 'sdlc/18: ratify A' 'Ruling-Subject: example:ex:sdlc:b-18@2 card=none') && " \
+  && contains "$OUT" ' --body "$b"' && echo 0 || echo 1)" \
   "the --body is the board id line and the issue's own subject line" "stdout was: ${OUT:-<empty>}"
 check "$(contains "$OUT" "comment with both lines" && ! contains "$OUT" "nothing else is needed" && echo 0 || echo 1)" \
   "the walk asks for both lines, never one letter" "stdout was: ${OUT:-<empty>}"
@@ -1802,6 +1805,12 @@ w="$TMPROOT/cmd-gate-old"
 cmd_walk "$w" "$GATE_MARK$BODY_HOWTO"
 check "$(not_derived && contains "$OUT" "two-line reply for brief example:ex:sdlc:18; the desk prints it with: deskdecision ensure" && echo 0 || echo 1)" \
   "an issue without the line says so and where the line comes from" "stdout was: ${OUT:-<empty>}"
+w="$TMPROOT/cmd-gate-second"
+cmd_walk "$w" "$GATE_MARK$GATE_PAIR"'ruling-subject: example:ex:sdlc:b-19@2 card=none
+
+'"$BODY_HOWTO"
+check "$(not_derived && contains "$OUT" "prints no usable Ruling-Subject: line" && echo 0 || echo 1)" \
+  "a second subject line leaves none usable" "stdout was: ${OUT:-<empty>}"
 
 # ---------------------------------------------------------------- CMD8 ------
 # S2(a): only a trusted author's body is evidence. Anyone can open an issue on a public repo.

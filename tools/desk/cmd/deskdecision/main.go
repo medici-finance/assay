@@ -67,7 +67,8 @@ not).
 A brief that already has an issue reports it and files nothing. When that issue
 is open and prints no usable Ruling-Subject line (it was filed before the line
 was printed), --dry-run also prints the two-line reply on stderr, derived from
-the brief as it reads now.
+the brief as it reads now. When the decision text on the issue differs from the
+brief, it says so and prints no reply.
 
 --repo defaults to the working directory's origin remote. --at names the calling
 stage (default start); a brief whose decision-trigger is a later stage is

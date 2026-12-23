@@ -205,12 +205,15 @@ visible phrase naming the recommended option, else `not derivable — desk to fi
    **On an issue carrying `<!-- decision-gate: <brief> -->`, one word is not enough:** the ruling
    gate refuses a ruling without the issue's `Ruling-Subject:` line. Give the driver the two
    lines of the issue's own "How to reply" block with `<option>` replaced, the second copied
-   exactly and on its own line; the ruling's `--body` above becomes
-   `--body "$(printf '%s\n' '<stream>/<NN>: <option>' '<Ruling-Subject line of the issue>')"`.
+   exactly and on its own line. Start the ruling's command with
+   `b=$(printf '%s\n' '<stream>/<NN>: <option>' '<Ruling-Subject line of the issue>') && ` and end
+   it with `--body "$b"`. Never put the option's text inside double quotes, even single-quoted
+   within them: an interactive macOS bash still expands a `!` there.
    An issue filed before the line was printed has none. Never write one from memory: run
    `deskdecision ensure <brief-file> --at spec --dry-run`, which prints the reply derived from
    the brief as it reads now, and tell the driver it is derived. If that says the item cannot
-   take a ruling yet, fix what it names before asking.
+   take a ruling yet, or that the issue's decision text differs from the brief, fix what it
+   names before asking.
    The desk's own `gh` calls run as its role App, per
    [desk-shell.md §Forge CLI as the role](../../references/desk-shell.md#forge-cli-as-the-role) —
    never ambient auth, and never the driver's login.

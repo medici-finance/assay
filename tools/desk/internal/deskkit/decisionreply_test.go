@@ -135,15 +135,24 @@ func TestDecisionReplyNoSubject(t *testing.T) {
 //
 // regression: #9628
 func TestDecisionOlderIssueReply(t *testing.T) {
-	const marker = "<!-- decision-gate: example:ex:sdlc:18 -->\n\nOlder filing.\n"
-	const line = "sdlc/18: <option>\nRuling-Subject: example:ex:sdlc:b-18@2 card=none\n"
+	const core = "Context.\n\n1. Keep.\n2. Delete.\n"
+	const marker = "<!-- decision-gate: example:ex:sdlc:18 -->\n\nOlder filing.\n\n" + core
+	const line = "\n```text\nsdlc/18: <option>\nRuling-Subject: example:ex:sdlc:b-18@2 card=none\n```\n"
+	const differs = "decision text on the issue differs from the brief as it reads now"
 	for _, tc := range []struct {
 		name, fm, state, body string
-		live, want            bool
+		live, want, differs   bool
+		synth                 bool
 	}{
 		{name: "marker match", state: "OPEN", body: marker, want: true},
 		{name: "frontmatter", fm: "decision-issue: 41\n", state: "open", body: marker, want: true},
 		{name: "indented line", state: "OPEN", body: marker + strings.ReplaceAll(line, "Ruling", "  Ruling"), want: true},
+		{name: "line of another brief", state: "OPEN", body: marker + strings.ReplaceAll(line, "18", "19"), want: true},
+		{name: "options swapped", state: "OPEN", body: strings.NewReplacer("Keep", "Delete", "Delete", "Keep").Replace(marker), differs: true},
+		{name: "swapped, frontmatter", fm: "decision-issue: 41\n", state: "OPEN", body: strings.NewReplacer("Keep", "Delete", "Delete", "Keep").Replace(marker), differs: true},
+		{name: "option dropped since", state: "OPEN", body: marker + "3. Archive.\n", differs: true},
+		{name: "option added since", state: "OPEN", body: strings.Replace(marker, "2. Delete.\n", "", 1), differs: true},
+		{name: "synthesized text", state: "OPEN", body: strings.Replace(marker, core, decisionSynthesizedCore(nil), 1), synth: true, want: true},
 		{name: "dispatch", state: "OPEN", body: marker, live: true},
 		{name: "closed", state: "CLOSED", body: marker},
 		{name: "own line", state: "OPEN", body: marker + line},
@@ -151,7 +160,10 @@ func TestDecisionOlderIssueReply(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			brief := "---\nbrief: example:ex:sdlc:18\ntitle: T\ngate: human\nversion: 2\n" + tc.fm + "---\n\n## Human decision\n\n1. Yes.\n"
+			brief := "---\nbrief: example:ex:sdlc:18\ntitle: T\ngate: human\nversion: 2\n" + tc.fm + "---\n\n## Human decision\n\n" + core
+			if tc.synth {
+				brief, _, _ = strings.Cut(brief, "\n## Human decision")
+			}
 			if err := os.WriteFile(filepath.Join(dir, "brief.md"), []byte(brief), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -170,6 +182,12 @@ func TestDecisionOlderIssueReply(t *testing.T) {
 			if run.res.State != "exists" {
 				t.Fatalf("%+v\n%s", run.res, run.err)
 			}
+			if tc.differs {
+				if !strings.Contains(run.err, differs) || strings.Contains(run.err, "<option>") {
+					t.Errorf("a changed brief must be named and offer no reply:\n%s", run.err)
+				}
+				return
+			}
 			if !tc.want {
 				if run.err != "" {
 					t.Errorf("unexpected output:\n%s", run.err)
@@ -178,6 +196,9 @@ func TestDecisionOlderIssueReply(t *testing.T) {
 			}
 			if !strings.Contains(run.err, "derived from the brief as it reads now, not copied from the issue") {
 				t.Errorf("the reply is not labelled as derived:\n%s", run.err)
+			}
+			if strings.Contains(run.err, "as filed") {
+				t.Errorf("a derived reply claims to match the issue as filed:\n%s", run.err)
 			}
 			declaring, registry := rsgRegistry(t)
 			got := RulingSubjectGate(RulingSubjectInput{

@@ -116,8 +116,8 @@ before putting the question.
 An issue carrying a brief's `<!-- decision-gate: … -->` marker takes a ruling only with its
 `Ruling-Subject:` line, so there the Reply shape asks for both lines of the issue's "How to
 reply" block instead of a letter, and the oracle's `command:` posts those two lines, copied from
-the issue. An issue that prints no usable line (filed before the line was printed) says so,
-names the brief, and gives the desk command that prints the reply; no line is guessed.
+the issue. An issue that prints no usable pair (filed before the line was printed, a pair for
+another brief or outside its fenced block, or a second subject line) says so, names the brief, and gives the desk command that prints the reply; no line is guessed.
 
 An issue whose body could not be read renders
 `could-not-check: … the item is UNREAD, not empty` and the run exits non-zero (`deskinbox`:
