@@ -39,8 +39,8 @@
     },
     {
       "name": "reuse the same model",
-      "file": "acceptancecontrols.go",
-      "old": "strings.EqualFold(x.model, y.model) || ",
+      "file": "evaluation/comparison.go",
+      "old": "!strings.EqualFold(x.Model, y.Model) && ",
       "new": ""
     },
     {

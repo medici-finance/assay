@@ -12,6 +12,9 @@ const (
 	BaseMismatch
 	BaseRequiredAbsent
 	BaseSkipped
+	// BaseParentRefusal records git's negative ancestry answer on the
+	// exact first parent. It remains unproven, even with a clean delivery.
+	BaseParentRefusal
 )
 
 // BaseProofState preserves what happened on the original tree. It neither

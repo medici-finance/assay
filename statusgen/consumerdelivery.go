@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,12 +26,15 @@ const noMarkerReason = "the committed Evidence has no Verification-Table marker 
 // delivery, including claims inherited from a separate authoring change. Ordinary
 // branch mode retains its entry-inheritance protection for Evidence-only edits.
 func deliveryConsumerExit(root, base, brief, delivery string) int {
-	return consumerExit(runDeliveryConsumers(root, base, brief, delivery))
+	return consumerExit(runDeliveryConsumers(root, base, brief, delivery, nil))
 }
 
 // runDeliveryConsumers distinguishes an evaluated discrepancy from a refusal
 // before any shell or CLI rendering. It never infers a result from log text.
-func runDeliveryConsumers(root, base, brief, delivery string) evaluation.BaseObservation {
+func runDeliveryConsumers(root, base, brief, delivery string, probe *consumerRouteProbe) evaluation.BaseObservation {
+	if probe != nil {
+		probe.detected = false
+	}
 	fail := func(err any) evaluation.BaseObservation {
 		fmt.Fprintf(os.Stderr, "statusgen: --consumers --delivery: COULD-NOT-CHECK: %v\n", err)
 		return evaluation.BaseUnavailable
@@ -75,7 +80,14 @@ func runDeliveryConsumers(root, base, brief, delivery string) evaluation.BaseObs
 		return fail("base must be the delivery's first parent; wider or empty history ranges are refused")
 	}
 	if _, err := git("merge-base", "--is-ancestor", delivery, "HEAD"); err != nil {
-		return fail("delivery must be an ancestor of the checkout's HEAD")
+		refused := fail("delivery must be an ancestor of the checkout's HEAD")
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			if head, resolved := repo.ResolveCommit("HEAD"); resolved && head == base {
+				return evaluation.BaseParentRefusal
+			}
+		}
+		return refused
 	}
 	pathBytes, err := historyGit(root, "diff", "--name-only", "--no-renames", "-z", base, delivery, "--").Output()
 	if err != nil || len(pathBytes) == 0 {
@@ -121,7 +133,58 @@ func runDeliveryConsumers(root, base, brief, delivery string) evaluation.BaseObs
 	// A bounded snapshot authenticates the inputs, not the caller's assertion
 	// that this commit implements the producer. Keep that separate from routing.
 	fmt.Fprintln(os.Stderr, "PRODUCER-DELIVERY: COULD-NOT-CHECK — producer identity and implementation completeness are not evaluated; a follow-up route to another brief proves target existence and reference-back only, and a self-route corroborates only where this delivery's diff touches its site. Independently establish the actual producer delivery. Routing counts on stdout and the exit status concern declared consumer routes only.")
-	return emitConsumers(base+".."+delivery+" (immutable delivered snapshot)", 1, verdicts, nil, true)
+	result := emitConsumers(base+".."+delivery+" (immutable delivered snapshot)", 1, verdicts, nil, true)
+	if result == evaluation.BaseMatch && probe != nil {
+		probe.detected = probe.check(bf, verdicts, func(copy *BriefFile) []consumerVerdict {
+			return corroborateBriefWithSnapshot(snapshot, streams, changed, nil, copy, tree)
+		})
+	}
+	return result
+}
+
+// consumerRouteProbe exercises one exact declaration in an isolated fixture.
+// It cannot override the real result or grant credit. No CLI input selects it.
+type consumerRouteProbe struct {
+	route    string
+	detected bool
+}
+
+func (p consumerRouteProbe) check(bf *BriefFile, original []consumerVerdict, judge func(*BriefFile) []consumerVerdict) bool {
+	i := slices.Index(bf.Consumers, p.route)
+	if i < 0 || p.route == "" {
+		return false
+	}
+	run := func(remove bool) []consumerVerdict {
+		fixture := *bf
+		fixture.Consumers = slices.Clone(bf.Consumers)
+		if remove {
+			fixture.Consumers = slices.Delete(fixture.Consumers, i, i+1)
+		}
+		return judge(&fixture)
+	}
+	clean := run(false)
+	fault := run(true)
+	restored := run(false)
+	return slices.Equal(clean, original) && isolatedRouteLoss(p.route, clean, fault, restored)
+}
+
+// The ordinary checker cannot report an omitted route. Compare its actual
+// verdict inventories, including unchanged entry identities and reasons.
+func isolatedRouteLoss(route string, clean, fault, restored []consumerVerdict) bool {
+	if !slices.Equal(clean, restored) || len(clean) != len(fault)+1 {
+		return false
+	}
+	removed := -1
+	for i, v := range clean {
+		if v.Entry != route {
+			continue
+		}
+		if removed >= 0 || v.State != stateCorroborated {
+			return false
+		}
+		removed = i
+	}
+	return removed >= 0 && slices.Equal(clean[:removed], fault[:removed]) && slices.Equal(clean[removed+1:], fault[removed:])
 }
 
 // consumerRangeWhy uses the shared shell tokenizer and simple-command reader;

@@ -73,17 +73,34 @@ func TestDeliveryProofBoundary(t *testing.T) {
 		{"web/untouched.go: fixed-here", evaluation.BaseMismatch},
 	} {
 		root, parent, delivery := deliveryFixture(t, []string{tc.route})
-		observe := func() evaluation.BaseObservation { return runDeliveryConsumers(root, parent, "alpha/01", delivery) }
+		observe := func() evaluation.BaseObservation {
+			return runDeliveryConsumers(root, parent, "alpha/01", delivery, nil)
+		}
 		if got := observe(); got != tc.want {
 			t.Fatalf("delivery %s: %v", tc.route, got)
 		}
 		runGit(t, root, "checkout", "--detach", "-q", parent)
-		if got := observe(); got != evaluation.BaseUnavailable || consumerExit(got) != 2 || evaluation.BaseProofState(got) != baseUnproven {
+		if got := observe(); got != evaluation.BaseParentRefusal || consumerExit(got) != 2 || evaluation.BaseProofState(got) != baseUnproven {
 			t.Fatalf("parent credited: %v", got)
 		}
 		runGit(t, root, "checkout", "--detach", "-q", delivery)
 		if got := observe(); got != tc.want {
 			t.Fatalf("restored %s: %v", tc.route, got)
+		}
+	}
+}
+
+// regression: #9527. A second outcome cannot hide behind an earlier red.
+func TestFailFirstConflictingCell(t *testing.T) {
+	good := failFirstCell("bbbbbbbbbbbb", baseRed, 1, "aaaaaaaaaaaa")
+	row := witness{ID: "1", Command: "grep -q delivered file", State: statePass, Exit: 0, OutHash: "0123456789ab", Date: "2026-12-22", Runner: "human:fixture", Tree: "aaaaaaaaaaaa", Base: good}
+	if f, ok := failFirstOf(row.row()); !ok || f.State != baseRed {
+		t.Fatal("valid control refused")
+	}
+	for _, cell := range []string{good + " rc=2", good + " · head=cccccccccccc", good + " base=dddddddddddd unproven", "copied " + good, "base=bbbbbbbbbbbb red rc=1x · head=aaaaaaaaaaaa"} {
+		row.Base = cell
+		if f, ok := failFirstOf(row.row()); ok && f.State == baseRed {
+			t.Fatalf("accepted conflicting cell %q", cell)
 		}
 	}
 }

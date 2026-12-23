@@ -146,8 +146,14 @@ func failFirstOf(text string) (failFirst, bool) {
 	if len(cells) <= witnessCellBase {
 		return failFirst{}, false
 	}
-	m := failFirstCellRe.FindStringSubmatch(cells[witnessCellBase])
-	if m == nil {
+	// A second result or exit must not be hidden behind a valid red prefix.
+	// The adoption and retained-output suffixes are checked separately.
+	cell := strings.TrimSpace(cells[witnessCellBase])
+	if !strings.HasPrefix(cell, "base=") || strings.Count(cell, "base=") != 1 || strings.Count(cell, "rc=") > 1 || strings.Count(cell, "head=") > 1 {
+		return failFirst{}, false
+	}
+	m := failFirstCellRe.FindStringSubmatch(cell)
+	if m == nil || (len(m[0]) < len(cell) && !strings.HasPrefix(cell[len(m[0]):], " ")) {
 		return failFirst{}, false
 	}
 	f := failFirst{State: m[2], Head: m[4], Exit: -1}

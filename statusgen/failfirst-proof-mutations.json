@@ -1,0 +1,41 @@
+{
+  "test": "go test . ./evaluation -run '^Test(FailFirstRefusalGuard|FailFirstShellRefusal|FailFirstRangeProbe|FailFirstConflictingCell|ComparisonReader)$' -count=1 -timeout 120s",
+  "control": {
+    "name": "trust a claimed red during import",
+    "file": "failfirst.go",
+    "old": "f.State = legacyFailureState(witnessRowCommand(cells), strings.TrimSpace(cells[0]), f)",
+    "new": "f.State = baseRed"
+  },
+  "mutations": [
+    {
+      "name": "credit an unavailable command during execution",
+      "file": "failfirst.go",
+      "old": "f.State = legacyFailureState(cmdOf[w.ID], w.ID, f)",
+      "new": "f.State = baseRed"
+    },
+    {
+      "name": "ignore other route changes",
+      "file": "consumerdelivery.go",
+      "old": "slices.Equal(clean[removed+1:], fault[removed:])",
+      "new": "true"
+    },
+    {
+      "name": "reuse runs admitted before approval",
+      "file": "evaluation/comparison.go",
+      "old": " || !r.AdmittedAt.After(a.ApprovedAt)",
+      "new": ""
+    },
+    {
+      "name": "accept a different assertion",
+      "file": "evaluation/comparison.go",
+      "old": "step.Reason != reason",
+      "new": "false && step.Reason != reason"
+    },
+    {
+      "name": "accept changed retained output",
+      "file": "evaluation/comparison.go",
+      "old": " || step.OutputDigest != sha256Hex(step.RetainedOutput)",
+      "new": ""
+    }
+  ]
+}
