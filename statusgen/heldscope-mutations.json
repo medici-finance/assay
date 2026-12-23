@@ -814,14 +814,14 @@
     {
       "name": "#4294 witness: a fail-first Base cell is never neutral",
       "file": "heldscope.go",
-      "old": "\treturn heldNorm(header) == \"base\" && heldBaseCellRe",
-      "new": "\treturn false && heldNorm(header) == \"base\" && heldBaseCellRe"
+      "old": "heldNorm(header) != \"base\"",
+      "new": "true"
     },
     {
       "name": "#4294 witness: a Base cell is neutral in any result column, not only Base",
       "file": "heldscope.go",
-      "old": "\treturn heldNorm(header) == \"base\" && heldBaseCellRe",
-      "new": "\treturn heldCoverColumn(header) == heldColOther && heldBaseCellRe"
+      "old": "heldNorm(header) != \"base\"",
+      "new": "heldCoverColumn(header) != heldColOther"
     },
     {
       "name": "#4294 witness: a Base cell may carry text after its head tree",
@@ -850,7 +850,7 @@
     {
       "name": "#4294 witness: a Base cell is matched after heldNorm (emphasis ignored)",
       "file": "heldscope.go",
-      "old": "heldBaseCellRe.MatchString(strings.TrimSpace(cell))",
+      "old": "heldBaseCellRe.MatchString(cell)",
       "new": "heldBaseCellRe.MatchString(heldNorm(cell))"
     },
     {
