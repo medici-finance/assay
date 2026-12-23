@@ -129,6 +129,30 @@ func TestDecisionReplyNoSubject(t *testing.T) {
 	}
 }
 
+// Every listed element name is refused, opening, closing and in capitals, and the script holds
+// the same list.
+//
+// regression: #9628
+func TestDecisionElementNames(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugins", "assay", "scripts", "assay-inbox.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), "\ndef elementnames: \""+decisionElementNames+"\";\n") {
+		t.Error("assay-inbox.sh's elementnames differs from decisionElementNames")
+	}
+	names := strings.Split(decisionElementNames, "|")
+	names = append(names, strings.Fields("script style template title textarea xmp plaintext noscript noembed noframes "+
+		"iframe details summary picture video audio object embed base svg math")...)
+	for _, n := range names {
+		for _, tag := range []string{"<" + n + ">", "</" + n + ">", "<" + strings.ToUpper(n) + " x>"} {
+			if !decisionMayHide([]string{"Use " + tag + " here."}) {
+				t.Errorf("%s is not refused", tag)
+			}
+		}
+	}
+}
+
 // A dry run on an open issue filed before the line was printed gives the reply it lacks, and
 // that reply binds against the issue as it stands. A dispatch, a closed issue and an issue that
 // prints its own line get nothing.
@@ -143,7 +167,12 @@ func TestDecisionOlderIssueReply(t *testing.T) {
 		name, fm, state, body string
 		live, want, differs   bool
 		synth                 bool
+		core                  string
 	}{
+		{name: "one paragraph", state: "OPEN", core: "Keep or delete?\n", body: strings.Replace(marker, core, "Keep or delete?\n", 1), want: true},
+		{name: "not carried, 4", state: "OPEN", core: "Keep or delete?\n", body: strings.Replace(marker, core, "See [x](/u \"\nKeep or delete?\n\").\n", 1), differs: true},
+		{name: "not carried, 5", state: "OPEN", core: "Keep or delete?\n", body: strings.Replace(marker, core, "See ![x](/u '\nKeep or delete?\n').\n", 1), differs: true},
+		{name: "not carried, 6", state: "OPEN", core: "Keep or delete?\n", body: strings.Replace(marker, core, "```mermaid\n\nKeep or delete?\n\n```\n", 1), differs: true},
 		{name: "marker match", state: "OPEN", body: marker, want: true},
 		{name: "frontmatter", fm: "decision-issue: 41\n", state: "open", body: marker, want: true},
 		{name: "indented line", state: "OPEN", body: marker + strings.ReplaceAll(line, "Ruling", "  Ruling"), want: true},
@@ -152,6 +181,10 @@ func TestDecisionOlderIssueReply(t *testing.T) {
 		{name: "swapped, frontmatter", fm: "decision-issue: 41\n", state: "OPEN", body: strings.NewReplacer("Keep", "Delete", "Delete", "Keep").Replace(marker), differs: true},
 		{name: "option dropped since", state: "OPEN", body: marker + "3. Archive.\n", differs: true},
 		{name: "option added since", state: "OPEN", body: strings.Replace(marker, "2. Delete.\n", "", 1), differs: true},
+		{name: "not carried, 1", state: "OPEN", body: strings.Replace(marker, core, "Another question.\n\n<!--\n"+core+"-->\n", 1), differs: true},
+		{name: "not carried, 2", state: "OPEN", body: strings.Replace(marker, core, "<details>\n\n"+core+"\n</details>\n", 1), differs: true},
+		{name: "not carried, 3", state: "OPEN", body: strings.Replace(marker, core, "[x]: /u '\n"+core+"'\n", 1), differs: true},
+		{name: "carried", state: "OPEN", body: marker + "\n<!-- note -->\n", want: true},
 		{name: "synthesized text", state: "OPEN", body: strings.Replace(marker, core, decisionSynthesizedCore(nil), 1), synth: true, want: true},
 		{name: "dispatch", state: "OPEN", body: marker, live: true},
 		{name: "closed", state: "CLOSED", body: marker},
@@ -161,7 +194,11 @@ func TestDecisionOlderIssueReply(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			brief := "---\nbrief: example:ex:sdlc:18\ntitle: T\ngate: human\nversion: 2\n" + tc.fm + "---\n\n## Human decision\n\n" + core
+			text := core
+			if tc.core != "" {
+				text = tc.core
+			}
+			brief := "---\nbrief: example:ex:sdlc:18\ntitle: T\ngate: human\nversion: 2\n" + tc.fm + "---\n\n## Human decision\n\n" + text
 			if tc.synth {
 				brief, _, _ = strings.Cut(brief, "\n## Human decision")
 			}
