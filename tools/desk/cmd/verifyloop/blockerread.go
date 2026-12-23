@@ -68,6 +68,9 @@ type blockerObservationKey struct {
 type blockerObservation struct {
 	state deskkit.BlockerState
 	why   string
+	// resolved is the kind the bare resolver answered for a reference that states none. It is
+	// empty when that read failed or refused, and the thread read then has no kind to route on.
+	resolved deskkit.TargetKind
 }
 
 func (s *forgeIssueSource) IssueState(ref deskkit.BlockerRef) (deskkit.BlockerState, string) {
@@ -111,6 +114,10 @@ func (s *forgeIssueSource) IssueState(ref deskkit.BlockerRef) (deskkit.BlockerSt
 		case iss == nil:
 			observed.why = "empty issue read"
 		default:
+			observed.resolved = deskkit.TargetIssue
+			if iss.IsPullRequest {
+				observed.resolved = deskkit.TargetChange
+			}
 			switch strings.ToLower(strings.TrimSpace(iss.State)) {
 			case "open", "opened":
 				observed.state = deskkit.BlockerOpen
@@ -140,8 +147,8 @@ func (s *forgeIssueSource) IssueState(ref deskkit.BlockerRef) (deskkit.BlockerSt
 // IssueActivitySince reports whether the blocker's thread holds a comment created after since
 // by an account other than the verifier (the receipt's own verifier, and the bound verifier
 // role). The thread is read whole and typed, so an issue's thread is never answered by a change
-// sharing its number. A reference that states no kind takes it from the same issue read the
-// state check made. Nothing here is could-not-check by silence: an unread thread, an unresolved
+// sharing its number. A reference that states no kind takes it from the state read this pass
+// already made of it. Nothing here is could-not-check by silence: an unread thread, an unresolved
 // kind and an undated comment all say so.
 func (s *forgeIssueSource) IssueActivitySince(ref deskkit.BlockerRef, since time.Time, verifier string) (deskkit.BlockerActivity, string) {
 	defer s.performance.phase("blocker")()
@@ -157,13 +164,12 @@ func (s *forgeIssueSource) IssueActivitySince(ref deskkit.BlockerRef, since time
 	case "issue":
 		kind = deskkit.TargetIssue
 	default:
-		iss, err := fg.GetIssue(repo, ref.Number)
-		if err != nil || iss == nil {
-			return deskkit.BlockerActivityCouldNotCheck, "reading " + ref.Raw + ": kind unresolved"
-		}
-		kind = deskkit.TargetIssue
-		if iss.IsPullRequest {
-			kind = deskkit.TargetChange
+		// A bare #N states no kind. The state read of this pass already asked the bare resolver;
+		// its answer is reused, so this read adds no second bare call. With no such answer the
+		// thread has no kind to be read as.
+		kind = s.blockers[blockerObservationKey{repo: repo.Slug(), number: ref.Number}].resolved
+		if kind == "" {
+			return deskkit.BlockerActivityCouldNotCheck, "reading " + ref.Raw + ": kind unresolved by this pass's state read"
 		}
 	}
 	comments, err := fg.ListCommentsTyped(repo, ref.Number, kind)

@@ -115,6 +115,10 @@ func (f threadForge) GetIssue(_ deskkit.ForgeRepo, n int) (*deskkit.Issue, error
 	return &deskkit.Issue{Number: n, State: "open", IsPullRequest: f.change}, nil
 }
 
+func (f threadForge) GetIssueTyped(_ deskkit.ForgeRepo, n int, kind deskkit.TargetKind) (*deskkit.Issue, error) {
+	return &deskkit.Issue{Number: n, State: "open", IsPullRequest: kind == deskkit.TargetChange}, nil
+}
+
 func (f threadForge) ListCommentsTyped(_ deskkit.ForgeRepo, _ int, kind deskkit.TargetKind) ([]deskkit.Comment, error) {
 	if f.kinds != nil {
 		*f.kinds = append(*f.kinds, kind)
@@ -150,6 +154,7 @@ func TestIssueActivitySinceReadsTheWholeTypedThread(t *testing.T) {
 			src := &forgeIssueSource{forgeFor: func(deskkit.ForgeRepo) (deskkit.Forge, error) {
 				return threadForge{comments: tc.comments, err: tc.err}, nil
 			}}
+			src.IssueState(ref)
 			if got, why := src.IssueActivitySince(ref, since, verifier); got != tc.want {
 				t.Fatalf("got %v (%q), want %v", got, why, tc.want)
 			}
@@ -172,10 +177,20 @@ func TestIssueActivitySinceReadsTheWholeTypedThread(t *testing.T) {
 				return threadForge{change: tc.change, kinds: &kinds}, nil
 			}}
 			r, _ := deskkit.ParseBlockerRef(tc.raw, "medici-finance", "assay")
+			src.IssueState(r)
 			src.IssueActivitySince(r, since, verifier)
 			if len(kinds) != 1 || kinds[0] != tc.want {
 				t.Errorf("%s (change=%v): thread read as %v, want %v", tc.raw, tc.change, kinds, tc.want)
 			}
+		}
+	})
+
+	t.Run("bare-reference-without-a-state-read-is-could-not-check", func(t *testing.T) {
+		src := &forgeIssueSource{forgeFor: func(deskkit.ForgeRepo) (deskkit.Forge, error) {
+			return threadForge{comments: []deskkit.Comment{comment("ada", after)}}, nil
+		}}
+		if got, _ := src.IssueActivitySince(ref, since, verifier); got != deskkit.BlockerActivityCouldNotCheck {
+			t.Fatalf("got %v, want could-not-check: no state read resolved the kind", got)
 		}
 	})
 

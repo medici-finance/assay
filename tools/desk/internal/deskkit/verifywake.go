@@ -909,7 +909,7 @@ func BriefInputChanged(r WakeReceipt, tree WakeInputs) bool {
 	}
 	for _, in := range comparedInputKeys(r.Inputs) {
 		p, isFile := strings.CutPrefix(in, inputKeyFilePrefix)
-		if !strings.HasPrefix(in, InputKeyBriefPrefix) && !(isFile && IsBriefInputPath(p)) {
+		if !strings.HasPrefix(in, InputKeyBriefPrefix) && (!isFile || !IsBriefInputPath(p)) {
 			continue
 		}
 		cur, ok := tree.Revision(in)
