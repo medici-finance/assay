@@ -45,6 +45,17 @@ want=$(grep -cE '^[0-9]+\. ' "$PAYLOAD")
 check "rules: notice states the payload's rule count" \
   jq -e --arg n "$want" '.systemMessage | contains(": \($n) operating rules")' "$WORK/rules.json"
 
+# A payload that lost its version tag must still deliver the rules, never exit 0 with no output.
+mkdir "$WORK/untagged"
+cp "$HOOKS/inject-resident-rules.sh" "$WORK/untagged/"
+sed '1s/ (assay plugin v[^)]*)//' "$PAYLOAD" > "$WORK/untagged/resident-rules.payload.txt"
+check "untagged: fixture has no tag" test "$(grep -c 'assay plugin v' "$WORK/untagged/resident-rules.payload.txt")" -eq 0
+bash "$WORK/untagged/inject-resident-rules.sh" > "$WORK/untagged.json"
+jq -j '.hookSpecificOutput.additionalContext' "$WORK/untagged.json" > "$WORK/untagged.txt"
+check "untagged: context is still the whole payload" cmp "$WORK/untagged.txt" "$WORK/untagged/resident-rules.payload.txt"
+check "untagged: notice says the version is unknown" \
+  jq -e --arg n "$want" '.systemMessage == "Assay (version unknown): \($n) operating rules sent to this session."' "$WORK/untagged.json"
+
 # --- board state ------------------------------------------------------------------------------
 board() { # <disposition lines...> — run the board hook in a repo whose intake file holds them
   rm -rf "$WORK/repo"; mkdir -p "$WORK/repo/docs/streams"
