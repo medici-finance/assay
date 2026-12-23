@@ -21,7 +21,7 @@ gate-why: >-
   ordinary tables, which have none today. Keep raw logs private.
 decision-trigger: creation
 decision-issue: 9527
-ruling: "https://github.com/medici-finance/assay/issues/9527#issuecomment-7966305300"
+ruling: "https://github.com/medici-finance/assay/issues/9527#issuecomment-8001121024"
 design: DR-fail-first-proof
 issues: [9527]
 regression-of: "medici-finance/assay#5910"
