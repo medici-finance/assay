@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // forgeKind classifies the hosting forge behind a tracking root's `origin`
@@ -54,30 +57,43 @@ func parseForgeFlag(s string) (forgeKind, error) {
 	}
 }
 
-// remoteHost extracts the lowercased host from a git remote URL, handling both
-// the scp-like SSH form (`git@host:owner/repo.git`) and the URL forms
-// (`https://host/…`, `ssh://git@host/…`). Returns "" when no host is discernible.
-func remoteHost(raw string) string {
+// urlPort is the optional port that ends the authority of a `scheme://` address.
+var urlPort = regexp.MustCompile(`:[0-9]*$`)
+
+// readRemote splits a git remote address, in the scp-like SSH form
+// (`git@host:owner/repo.git`) or a URL form (`https://host/…`, `ssh://git@host/…`), into its
+// lowercased host and its path. ok is false for a local path and for an address whose user,
+// host and path are not plain by gitcore's rules (SCPHost, PlainSSHPath, PlainURLAuthority);
+// the caller must then name neither a host nor a repository.
+func readRemote(raw string) (host, path string, ok bool) {
 	s := strings.TrimSpace(raw)
-	if s == "" {
-		return ""
-	}
-	// scp-like syntax has no scheme and uses `host:path` (a colon before any
-	// slash). Distinguish it from `ssh://…` by the absence of `://`.
-	if !strings.Contains(s, "://") {
-		if at := strings.LastIndex(s, "@"); at >= 0 {
-			s = s[at+1:]
+	scheme, rest, isURL := strings.Cut(s, "://")
+	if !isURL {
+		authority, path, colon := strings.Cut(s, ":")
+		host, ok = gitcore.SCPHost(authority)
+		if !ok || !colon || !gitcore.PlainSSHPath(path) {
+			return "", "", false
 		}
-		if colon := strings.Index(s, ":"); colon >= 0 {
-			return strings.ToLower(s[:colon])
-		}
-		return strings.ToLower(s)
+		return strings.ToLower(host), path, true
 	}
 	u, err := url.Parse(s)
-	if err != nil {
-		return ""
+	authority, tail, _ := strings.Cut(rest, "/")
+	if err != nil || u.Hostname() == "" || !gitcore.PlainURLAuthority(scheme, authority) {
+		return "", "", false
 	}
-	return strings.ToLower(u.Hostname())
+	// An http(s) user part may hold an encoded credential; any other scheme gets the scp rule.
+	if u.Scheme != "https" && u.Scheme != "http" {
+		if _, ok := gitcore.SCPHost(urlPort.ReplaceAllString(authority, "")); !ok || !gitcore.PlainSSHPath(tail) {
+			return "", "", false
+		}
+	}
+	return strings.ToLower(u.Hostname()), u.Path, true
+}
+
+// remoteHost is the host readRemote finds in a git remote address, or "".
+func remoteHost(raw string) string {
+	host, _, _ := readRemote(raw)
+	return host
 }
 
 // classifyForgeHost maps a remote HOST to a forgeKind. It matches on the host's

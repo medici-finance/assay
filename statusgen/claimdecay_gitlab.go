@@ -65,37 +65,11 @@ type gitlabAPI struct {
 	projectID int
 }
 
-// remoteProjectPath extracts the `group/subgroup/project` path from a git remote
-// URL, in both the scp-like SSH form (`git@host:group/proj.git`) and the URL forms
-// (`https://host/group/proj.git`, `ssh://git@host/group/proj.git`). Returns "" when
-// no path is discernible. It is the companion of forge.go's remoteHost, split the
-// same way so both can be tested without a checkout.
+// remoteProjectPath is the `group/subgroup/project` path readRemote finds in a git remote
+// address, without a `.git` suffix. Returns "" when the address is not read.
 func remoteProjectPath(raw string) string {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return ""
-	}
-	var path string
-	if !strings.Contains(s, "://") {
-		// scp-like: [user@]host:path
-		if at := strings.LastIndex(s, "@"); at >= 0 {
-			s = s[at+1:]
-		}
-		colon := strings.Index(s, ":")
-		if colon < 0 {
-			return ""
-		}
-		path = s[colon+1:]
-	} else {
-		u, err := url.Parse(s)
-		if err != nil {
-			return ""
-		}
-		path = u.Path
-	}
-	path = strings.Trim(path, "/")
-	path = strings.TrimSuffix(path, ".git")
-	return path
+	_, path, _ := readRemote(raw)
+	return strings.TrimSuffix(strings.Trim(path, "/"), ".git")
 }
 
 // resolveGitLabAPI builds the API coordinates for the project rooted at root.
