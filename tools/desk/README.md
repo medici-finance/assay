@@ -2326,7 +2326,8 @@ to eliminate. A row with no `repo` field (pre-multi-root statusgen) takes the co
 repo.
 
 Version skew between the running statusgen and the `.assay-versions` pin is **reported,
-not fatal**: `statusgenSkew` in the JSON header and a `WARN` line on `--table`.
+not fatal**: `statusgenSkew` in the JSON header and a `WARN` line on `--table`. The line
+advises a reinstall only when the running statusgen is behind the pin.
 `--gate-scores` is per-root regardless of statusgen version, so refusing would cost
 availability for no correctness gain — but the skew stays visible so it cannot rot.
 
@@ -4168,7 +4169,7 @@ give. The header now carries `staleState` beside it:
 | `staleState` | `stale` | Meaning |
 |---|---|---|
 | `in-sync` | `false` | checked: the installed tree matches `origin/main` |
-| `drift` | `true` | checked: they differ — reinstall (banner `STALE:`) |
+| `drift` | `true` | checked: they differ (banner `STALE:`). `staleDetail` carries the remedy: reinstall only when the install is behind the pin, move the pin when it is ahead, and neither when the two have no release order |
 | `not-applicable` | `false` | unpinned `go run`: there is no installed binary that *could* drift. A statement about the world, not a failed measurement — and it stays quiet, because alarming on every developer run is how a signal gets ignored |
 | `unknown` | **`true`** | **COULD-NOT-CHECK** — git unavailable or refs missing. Reported as stale, with banner `STALE-UNKNOWN:`, because an unverifiable drift check is not evidence of freshness |
 
