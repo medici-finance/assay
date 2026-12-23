@@ -455,8 +455,8 @@ func (s *Server) toRowVM(r index.Row) rowVM {
 		Answered:    r.Answer != nil,
 		RawBody:     r.RawBody,
 	}
-	if r.Updated != nil {
-		vm.Updated = r.Updated.UTC().Format(time.RFC3339Nano)
+	if r.IssueUpdatedAt != nil {
+		vm.Updated = r.IssueUpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
 	if _, name := ownerNameFromURL(vm.PlatformURL); name != "" {
 		_, num, _ := strings.Cut(vm.PlatformURL, "/issues/")
