@@ -101,7 +101,8 @@ func TestBehindRootCmdQuoted(t *testing.T) {
 	if code := inproc("new", "h", "--kind", "house", "--repo", repo, "--roots", "o/r="+root); code != 0 {
 		t.Fatalf("new exited %d", code)
 	}
-	out := captureStdout(t, func() { _ = inproc("check", "h") })
+	cfg := t.TempDir() // without one, check stops early on a host with no Claude config dir
+	out := captureStdout(t, func() { _ = inproc("check", "h", cfg) })
 	if want := "(fix: git -C '" + root + "' merge --ff-only 'up;x', or CELL_FF_ROOTS=1 in cell.env)"; !strings.Contains(out, want) {
 		t.Errorf("drift row lacks %q in:\n%s", want, out)
 	}
