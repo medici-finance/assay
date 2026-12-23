@@ -312,41 +312,46 @@ func TestFetchedChecksumsUnattestedRefuses(t *testing.T) {
 }
 
 // The hand-save remedy skips the check, so it is offered only when the pinned release's
-// evidence could not be fetched, never when what was fetched failed the check.
+// evidence could not be fetched, never when what was fetched failed the check, and never
+// for a release that publishes an attestation (v1.0.62 and later).
 //
-// regression: #9460
+// regression: #9460, #9646
 func TestFetchedChecksumsRemedy(t *testing.T) {
-	const pinned, target = "v0.12.0", "v0.14.0"
+	const target = "v1.1.0"
 	const bundleAsset = deskkit.ChecksumsAsset + releaseattest.BundleAssetExt
+	noBundle := func(h *releaseHome, pinned string) { delete(h.served, h.url(pinned, bundleAsset)) }
 	for _, c := range []struct {
 		name    string
-		setup   func(h *releaseHome)
+		pinned  string
+		setup   func(h *releaseHome, pinned string)
 		offered bool
 	}{
-		{"no bundle", func(h *releaseHome) { delete(h.served, h.url(pinned, bundleAsset)) }, true},
-		{"record missing", func(h *releaseHome) {
+		{"no bundle", "v0.12.0", noBundle, true},
+		{"no bundle, last release without one", "v1.0.61", noBundle, true},
+		{"no bundle, first release with one", "v1.0.62", noBundle, false},
+		{"no bundle, later release", "v1.0.106", noBundle, false},
+		{"no bundle, build of a release with one", "v1.0.62+build.7", noBundle, false},
+		{"record missing", "v0.12.0", func(h *releaseHome, pinned string) {
 			h.publishAtMain(pinned, checksumsFor('1'), record(pinned))
 			delete(h.served, h.url(pinned, recordAsset))
 		}, true},
-		{"wrong bytes", func(h *releaseHome) {
+		{"wrong bytes", "v0.12.0", func(h *releaseHome, pinned string) {
 			h.served[h.url(pinned, deskkit.ChecksumsAsset)] = []byte(checksumsFor('4'))
 		}, false},
-		{"wrong signer", func(h *releaseHome) {
+		{"wrong signer", "v0.12.0", func(h *releaseHome, pinned string) {
 			h.publish(pinned, checksumsFor('1'), attesttest.Options{SAN: attesttest.SAN("refs/tags/v0.13.0")})
 		}, false},
-		{"record names another version", func(h *releaseHome) {
+		{"record names another version", "v0.12.0", func(h *releaseHome, pinned string) {
 			h.publishAtMain(pinned, checksumsFor('1'), record("v0.13.0"))
 		}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			root := writeDerivedFixture(t)
-			if err := os.Remove(filepath.Join(root, "releases", pinned+".checksums.txt")); err != nil {
-				t.Fatal(err)
-			}
+			pinned := c.pinned
+			root := fixtureAt(t, pinned)
 			h := newReleaseHome(t)
 			h.publish(pinned, checksumsFor('1'), attesttest.Options{})
 			h.publish(target, checksumsFor('3'), attesttest.Options{})
-			c.setup(h)
+			c.setup(h, pinned)
 			code, out := h.run("--root", root, "--to", target, "--fetch")
 			if code != exitUnattested || !strings.Contains(out, pinned+" is the release pinned now") {
 				t.Fatalf("exit %d, want %d for the pinned release\n%s", code, exitUnattested, out)
@@ -362,6 +367,20 @@ func TestFetchedChecksumsRemedy(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fixtureAt is the derived fixture pinned at tag, with nothing materialised for it.
+func fixtureAt(t *testing.T, tag string) string {
+	t.Helper()
+	root := writeDerivedFixture(t)
+	if err := os.Remove(filepath.Join(root, "releases", "v0.12.0.checksums.txt")); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.ReplaceAll(pins(t, root), "v0.12.0", tag)
+	if err := os.WriteFile(filepath.Join(root, deskkit.AssayVersionsFile), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
 }
 
 // A materialised checksums.txt is the adopter's own act: it applies with no attestation
