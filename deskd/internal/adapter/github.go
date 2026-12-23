@@ -72,8 +72,22 @@ type Client struct {
 	apiBase string // e.g. https://api.github.com
 	token   string
 
-	mu    sync.Mutex
-	etags map[string]string // url -> last ETag, for conditional requests
+	mu sync.Mutex
+	// lists holds, per repo and keyed by page URL, the pages of the last list
+	// walk whose issues were handed back in full (checked-clean). A walk that
+	// ended any other way is not kept, so its changes are read again.
+	// A stored map is replaced whole, never written to.
+	lists map[Repo]map[string]listPage
+}
+
+// listPage is one list page as GitHub last sent it. A 304 carries no issues, so
+// the page's numbers and next link are kept beside its ETag: without them an
+// unchanged page would drop out of the set.
+type listPage struct {
+	etag    string
+	numbers []int // pull requests already removed
+	next    string
+	full    bool // the page held perPage items, pull requests included
 }
 
 // NewGitHub builds the ONLY client this package offers.
@@ -94,7 +108,7 @@ func NewGitHub(apiBase, token string, base http.RoundTripper) *Client {
 		http:    &http.Client{Transport: NewReadOnlyTransport(base), Timeout: 30 * time.Second},
 		apiBase: strings.TrimSuffix(apiBase, "/"),
 		token:   token,
-		etags:   map[string]string{},
+		lists:   map[Repo]map[string]listPage{},
 	}
 }
 
@@ -192,7 +206,11 @@ func (c *Client) FetchEscalations(ctx context.Context, repo Repo) FetchResult {
 	now := time.Now().UTC()
 	res := FetchResult{Repo: repo}
 
-	numbers, notModified, capped, err := c.listCandidates(ctx, repo)
+	c.mu.Lock()
+	known := c.lists[repo]
+	c.mu.Unlock()
+
+	numbers, notModified, capped, pages, err := c.listCandidates(ctx, repo, known)
 	if err != nil {
 		p := candidateProbe(repo, capped)
 		reason := "list probe did not complete: " + err.Error() +
@@ -248,6 +266,11 @@ func (c *Client) FetchEscalations(ctx context.Context, repo Repo) FetchResult {
 		return res
 	}
 
+	// Only here: every listed issue is in the result.
+	c.mu.Lock()
+	c.lists[repo] = pages
+	c.mu.Unlock()
+
 	res.Health = RepoHealth{Repo: repo.String(), CheckedAt: now, Assessment: domain.Clean(derProbe)}
 	return res
 }
@@ -286,16 +309,20 @@ func (c *Client) FetchOne(ctx context.Context, repo Repo, number int) (RawIssue,
 // transport and wrong about the question, so the fix is in the query, and
 // this comment is the tripwire against re-collapsing the calls.
 //
-// notModified is reported only when EVERY label's first page answered 304 —
-// one changed label means the union changed.
-func (c *Client) listCandidates(ctx context.Context, repo Repo) (numbers []int, notModified bool, capped bool, err error) {
+// known is the pages of the last walk that was handed back in full; pages is
+// what this walk saw, for the caller to keep on the same terms. notModified is
+// reported only when EVERY page of EVERY label answered 304. Otherwise numbers
+// is the WHOLE set, unchanged pages included: the caller replaces what it
+// stored with it.
+func (c *Client) listCandidates(ctx context.Context, repo Repo, known map[string]listPage) (numbers []int, notModified, capped bool, pages map[string]listPage, err error) {
+	pages = map[string]listPage{}
 	seen := map[int]bool{}
 	allNotModified := true
 
 	for _, label := range escalationLabels {
-		nums, nm, cap, err := c.listByLabel(ctx, repo, label)
+		nums, nm, cap, err := c.listByLabel(ctx, repo, label, known, pages)
 		if err != nil {
-			return nil, false, cap, fmt.Errorf("label %q: %w", label, err)
+			return nil, false, cap, nil, fmt.Errorf("label %q: %w", label, err)
 		}
 		if !nm {
 			allNotModified = false
@@ -306,97 +333,102 @@ func (c *Client) listCandidates(ctx context.Context, repo Repo) (numbers []int, 
 		}
 	}
 	if allNotModified {
-		return nil, true, false, nil
+		return nil, true, false, pages, nil
 	}
 	for n := range seen {
 		numbers = append(numbers, n)
 	}
 	sort.Ints(numbers)
-	return numbers, false, capped, nil
+	return numbers, false, capped, pages, nil
 }
 
 // listByLabel walks one label's conditional list, following Link rel="next"
-// to exhaustion or to the page budget.
-func (c *Client) listByLabel(ctx context.Context, repo Repo, label string) (numbers []int, notModified bool, capped bool, err error) {
+// to exhaustion or to the page budget. A page that answers 304 contributes what
+// known holds for it, next link included. Every page walked is added to pages.
+func (c *Client) listByLabel(ctx context.Context, repo Repo, label string, known, pages map[string]listPage) (numbers []int, notModified bool, capped bool, err error) {
 	q := url.Values{}
 	q.Set("state", "open")
 	q.Set("labels", label)
 	q.Set("per_page", fmt.Sprint(perPage))
 	next := fmt.Sprintf("%s/repos/%s/%s/issues?%s", c.apiBase, repo.Owner, repo.Name, q.Encode())
 
+	notModified = true
 	for page := 0; next != ""; page++ {
 		if page >= pageBudget {
 			return numbers, false, true, nil
 		}
-		body, status, link, err := c.conditionalGet(ctx, next)
+		last := known[next]
+		// A full last page can gain a successor while its own body, and so its
+		// ETag, stays the same. It is never asked for conditionally.
+		if last.full && last.next == "" {
+			last = listPage{}
+		}
+		body, status, link, etag, err := c.conditionalGet(ctx, next, last.etag)
 		if err != nil {
 			return nil, false, false, err
 		}
+		got := last
 		if status == http.StatusNotModified {
-			// Only meaningful on the first page: an unchanged first page
-			// means the label-filtered set is unchanged.
-			if page == 0 {
-				return nil, true, false, nil
+			if last.etag == "" {
+				return nil, false, false, fmt.Errorf("list page %d answered HTTP 304 to a request with no If-None-Match", page)
 			}
-			break
-		}
-		var payload []struct {
-			Number int `json:"number"`
-			// A pull request also appears on the issues endpoint; the
-			// presence of this key is how they are told apart.
-			PullRequest *struct{} `json:"pull_request"`
-		}
-		if err := json.Unmarshal(body, &payload); err != nil {
-			return nil, false, false, fmt.Errorf("list page %d is not the expected JSON: %w", page, err)
-		}
-		for _, it := range payload {
-			if it.PullRequest == nil {
-				numbers = append(numbers, it.Number)
+		} else {
+			var payload []struct {
+				Number int `json:"number"`
+				// A pull request also appears on the issues endpoint; the
+				// presence of this key is how they are told apart.
+				PullRequest *struct{} `json:"pull_request"`
 			}
+			if err := json.Unmarshal(body, &payload); err != nil {
+				return nil, false, false, fmt.Errorf("list page %d is not the expected JSON: %w", page, err)
+			}
+			got = listPage{etag: etag, next: nextLink(link), full: len(payload) >= perPage}
+			for _, it := range payload {
+				if it.PullRequest == nil {
+					got.numbers = append(got.numbers, it.Number)
+				}
+			}
+			notModified = false
 		}
-		next = nextLink(link)
+		pages[next] = got
+		numbers = append(numbers, got.numbers...)
+		next = got.next
 	}
-	return numbers, false, false, nil
+	return numbers, notModified, false, nil
 }
 
-// conditionalGet issues a GET with If-None-Match and records the ETag.
-func (c *Client) conditionalGet(ctx context.Context, rawURL string) (body []byte, status int, link string, err error) {
+// conditionalGet issues a GET, with If-None-Match when ifNoneMatch is set, and
+// returns the response's ETag. It remembers nothing: see [Client.lists].
+func (c *Client) conditionalGet(ctx context.Context, rawURL, ifNoneMatch string) (body []byte, status int, link, etag string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, 0, "", err
+		return nil, 0, "", "", err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
-	c.mu.Lock()
-	if tag := c.etags[rawURL]; tag != "" {
-		req.Header.Set("If-None-Match", tag)
+	if ifNoneMatch != "" {
+		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
-	c.mu.Unlock()
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, 0, "", err
+		return nil, 0, "", "", err
 	}
 	defer resp.Body.Close()
 
-	if tag := resp.Header.Get("ETag"); tag != "" {
-		c.mu.Lock()
-		c.etags[rawURL] = tag
-		c.mu.Unlock()
-	}
 	if resp.StatusCode == http.StatusNotModified {
-		return nil, resp.StatusCode, "", nil
+		return nil, resp.StatusCode, "", "", nil
 	}
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, resp.StatusCode, "", err
+		return nil, resp.StatusCode, "", "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, resp.StatusCode, "", classifyHTTPError(resp.StatusCode, resp.Header, raw)
+		return nil, resp.StatusCode, "", "", classifyHTTPError(resp.StatusCode, resp.Header, raw)
 	}
-	return raw, resp.StatusCode, resp.Header.Get("Link"), nil
+	return raw, resp.StatusCode, resp.Header.Get("Link"), resp.Header.Get("ETag"), nil
 }
 
 // classifyHTTPError turns a non-200 into a reason a human can act on. The
