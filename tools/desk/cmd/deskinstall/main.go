@@ -14,7 +14,7 @@
 //	  → download the asset's Sigstore attestation bundle (<asset>.sigstore.json)
 //	    and verify it attests THESE bytes as built by this repo's release
 //	    workflow, run by the push of the pinned tag or by workflow_dispatch
-//	    from main; any failure is a hard REFUSE (attest.go)
+//	    from main; any failure is a hard REFUSE (internal/releaseattest)
 //	  → place the verified binaries on a PATH-resolvable dir.
 //
 // The attestation check is a second control that fails for a different reason
