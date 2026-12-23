@@ -41,20 +41,24 @@ func decisionReplyHelp(fm []string, briefID, core, on string) (help, problem str
 	subject := strings.Join(parts, ":")
 	boardID := ref.Stream + "/" + ref.Number
 	card := readRulingCard(strings.ReplaceAll(core, "\r\n", "\n"))
+	refused := decisionCardRefused(core, card)
 	version := decisionRulingVersion(fm)
 	if version == 0 {
 		then := ""
-		if !card.Present {
+		if !card.Present && !refused {
 			then = " Once the\nbrief declares it, reply from your own account with two lines: `" + boardID + ": <option>`, then\n" +
 				"`" + workref.RulingSubjectPrefix + " " + subject + "@<version> card=none`."
 		}
 		return cannot("the brief declares no `version:`", then)
 	}
 	digest := "none"
+	if card.Err != nil {
+		return cannot("the typed card on this issue cannot be read", "")
+	}
+	if refused {
+		return cannot("the typed card on this issue is not one both ruling gates accept", "")
+	}
 	if card.Present {
-		if card.Err != nil {
-			return cannot("the typed card on this issue cannot be read", "")
-		}
 		named, err := workref.Parse(card.Brief, workref.TypedBrief)
 		if err != nil || card.Version != version || !decisionSameBrief(ref.Identity, named.Identity) {
 			return cannot("the typed card on this issue does not name this brief and version", "")
@@ -79,25 +83,31 @@ func decisionReplyHelp(fm []string, briefID, core, on string) (help, problem str
 // when the body carries no such marker and a plain reply is enough. A decision record (DR-) is
 // ruled by naming the record, so it is not one. The text points at the issue's own
 // `Ruling-Subject:` line and never repeats or guesses it: an issue filed before the line was
-// printed says where to get it. assay-inbox.sh mirrors the wording.
-func DecisionReplyShape(body string) string {
-	brief := ""
-	for _, m := range rulingGateMarkerRe.FindAllStringSubmatch(body, -1) {
-		if !strings.HasPrefix(m[1], "DR-") {
-			brief = m[1]
-			break
-		}
-	}
-	switch {
-	case brief == "":
+// printed says where to get it. briefFile is the brief's file as it reads now
+// (ReadDecisionBrief), "" when it could not be read: the gate judges the brief's current
+// version, so a printed line is offered only when that version is known to be the same.
+// assay-inbox.sh mirrors the rule and the wording.
+func DecisionReplyShape(body, briefFile string) string {
+	brief := decisionGateBrief(body)
+	if brief == "" {
 		return ""
-	case decisionPrintsReply(body, brief):
+	}
+	why := "this issue prints no usable " + workref.RulingSubjectPrefix + " line, and a reply without one is refused. "
+	printed, ok := decisionPrintedVersion(body, brief)
+	now := decisionBriefVersion(briefFile, brief)
+	switch {
+	case ok && now == "":
+		why = "do not use the reply this issue prints yet: its " + workref.RulingSubjectPrefix + " line names version " + printed +
+			" of the brief, and the version the brief has now could not be confirmed. "
+	case ok && now != printed:
+		why = "do not use the reply this issue prints: its " + workref.RulingSubjectPrefix + " line names version " + printed +
+			" of the brief, which is now at version " + now + ", so a reply with that line is refused. "
+	case ok:
 		return `a bare letter is not accepted on this issue: comment with both lines of its "How to reply" block, ` +
 			"replacing only <option> with the option as the issue numbers it and keeping the " + workref.RulingSubjectPrefix +
 			" line exactly, on its own line."
 	}
-	return "this issue prints no usable " + workref.RulingSubjectPrefix + " line, and a reply without one is refused. " +
-		"Ask the desk for the two-line reply for brief " + decClean(brief) +
+	return why + "Ask the desk for the two-line reply for brief " + decClean(brief) +
 		"; the desk prints it with: deskdecision ensure <brief-file> --at spec --dry-run"
 }
 
@@ -105,47 +115,192 @@ func DecisionReplyShape(body string) string {
 var decisionCommentRe = regexp.MustCompile(`(?s)<!--.*?(?:-->|\z)`)
 
 var (
-	decisionSubjectRe   = regexp.MustCompile(`^Ruling-Subject: ([A-Za-z0-9._:/-]+)@[0-9]+ card=(?:none|sha256:[0-9a-f]{64})$`)
+	decisionSubjectRe   = regexp.MustCompile(`^Ruling-Subject: ([A-Za-z0-9._:/-]+)@([0-9]+) card=(?:none|sha256:[0-9a-f]{64})$`)
 	decisionBoardLineRe = regexp.MustCompile(`^([A-Za-z0-9._-]+/[A-Za-z0-9._-]+): <option>$`)
 	decisionNotLetterRe = regexp.MustCompile(`[^A-Za-z]+`)
+	decisionInvisibleRe = regexp.MustCompile(`[\p{Cf}\p{M}]`)
+	decisionEntityRe    = regexp.MustCompile(`&#?[A-Za-z0-9]+;`)
+	decisionLetterRe    = regexp.MustCompile(`[\p{L}\p{Nl}\x{24B6}-\x{24E9}\x{1F110}-\x{1F189}]`)
+	decisionTagRe       = regexp.MustCompile(`<[^<>]*>`)
+	decisionLookalikeRe = regexp.MustCompile(`^[^\p{L}\p{N}]*[Rré][Uué][LlIi1é][LlIi1é][Nné][Ggé][^\p{L}\p{N}]*[Ssé][Uué][Bbé][Jjé][Eeé][Ccé][Tté](?:[^\p{L}]|$)`)
+	decisionLinkThenRe  = regexp.MustCompile(`[\])][^\p{L}\p{N}]*[Ssé][Uué][Bbé][Jjé][Eeé][Ccé][Tté][^\p{L}\p{N}]*:`)
+	decisionEmojiNameRe = regexp.MustCompile(`:[a-z0-9_+-]+:`)
+	decisionInlineRe    = regexp.MustCompile(`\]\((?:[^()"]|"[^"]*"|\([^()]*\))*\)|\]\[[^\[\]]*\]|[\[\]!*_~` + "`" + `\\]`)
+	decisionPlainOpenRe = regexp.MustCompile("^```(?:|text|txt|console|sh|bash|shell|go|json|yaml|yml|diff|markdown|md)$")
+	decisionAnyFenceRe  = regexp.MustCompile("```|~~~")
+	decisionInFenceRe   = regexp.MustCompile("<!--|^ {0,3}```")
+	decisionCommentAtRe = regexp.MustCompile(`^ {0,3}<!--`)
+	decisionCommentNoRe = regexp.MustCompile(`^ {0,3}<!---?>`)
+	decisionCommentToRe = regexp.MustCompile(`-->[ \t]*$`)
+	decisionOneLineRe   = regexp.MustCompile(`^[^>]*-->[ \t]*$`)
+	decisionCodeSpanRe  = regexp.MustCompile("`[^`]*`")
+	decisionCodeDoubtRe = regexp.MustCompile("\\\\`|``")
+	decisionFormulaRe   = regexp.MustCompile("\\$\\$|\\$`|`\\$|\\$.*%|%.*\\$")
+	decisionBackslashRe = regexp.MustCompile(`\\[A-Za-z]`)
+	decisionAutolinkRe  = regexp.MustCompile(`<https?://[!-;=?-_a-~]*>`)
+	decisionDefOpenRe   = regexp.MustCompile(`(?m)^[ \t]*(?:(?:>|[-*+]|[0-9]{1,9}[.)])[ \t]*)*\[`)
+	decisionBlankRe     = regexp.MustCompile(`\n[ \t]*\n`)
+	decisionLoneTagRe   = regexp.MustCompile(`^[ \t>*+.)0-9-]*<[^<>]*>[ \t]*$`)
+	decisionBracketedRe = regexp.MustCompile(`</?([A-Za-z][A-Za-z0-9_]*)[ !#-&(-;@-_a-~]*>`)
+	decisionElementRe   = regexp.MustCompile(`(?i)^(?:` + decisionElementNames + `)$`)
+	decisionMarkupRe    = regexp.MustCompile(`<[A-Za-z/!?]`)
 	decisionBriefNumRe  = regexp.MustCompile(`/b-([^/]+)$`)
 	// A heading, or a lettered or numbered line: what a reader could take for an option.
 	decisionOptionishRe = regexp.MustCompile(`(?m)^[ \t]*(?:#{1,6}[ \t]|(?:[-*][ \t]*)?(?:\*\*)?(?:[A-Za-z]|[0-9]+)[.)][ \t])`)
 )
 
-// decisionPrintsReply reports whether the issue shows one usable reply pair for brief: the
-// board id line and the subject line, in the fenced block decisionReplyHelp prints, and no
-// other subject line; those are counted loosely. It decides only what is offered; the ruling
-// gate judges the comment. assay-inbox.sh's $gatePair is the same rule.
-func decisionPrintsReply(body, brief string) bool {
-	lines := strings.Split(decisionCommentRe.ReplaceAllStringFunc(strings.ReplaceAll(body, "\r", ""),
-		func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) }), "\n")
+// decisionVisible is body without its HTML comments; their line breaks stay, so line numbers do.
+func decisionVisible(body string) string {
+	return decisionCommentRe.ReplaceAllStringFunc(strings.ReplaceAll(body, "\r", ""),
+		func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) })
+}
+
+// decisionSubjectish is a loose match for a subject line, as written and with emoji names,
+// links and emphasis taken out; a link that ends just before "subject" counts too.
+// assay-inbox.sh's subjectish is the same rule.
+func decisionSubjectish(line string) bool {
+	const prefix = "rulingsubject"
+	letters := func(s string) string { return strings.ToLower(decisionNotLetterRe.ReplaceAllString(s, "")) }
+	loose := func(line string) bool {
+		cut := decisionTagRe.ReplaceAllString(line, "")
+		return strings.HasPrefix(letters(cut), prefix) || decisionLookalikeRe.MatchString(cut) ||
+			(strings.Contains(line, "<") && strings.Contains(letters(line), prefix))
+	}
+	line = decisionEntityRe.ReplaceAllString(decisionInvisibleRe.ReplaceAllString(line, ""), "é")
+	line = decisionLetterRe.ReplaceAllStringFunc(line, func(l string) string {
+		if len(l) > 1 {
+			return "é"
+		}
+		return l
+	})
+	return loose(line) || decisionLinkThenRe.MatchString(line) ||
+		loose(decisionInlineRe.ReplaceAllString(decisionEmojiNameRe.ReplaceAllString(line, ""), ""))
+}
+
+// decisionElementNames lists the current and obsolete HTML element names, with svg and math.
+// assay-inbox.sh's elementnames is the same string.
+const decisionElementNames = "a|abbr|acronym|address|annotation|applet|area|article|aside|audio|b|base|basefont|bdi|bdo|bgsound|big|blink|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|command|comment|content|data|datalist|dd|del|details|dfn|dialog|dir|div|dl|dt|element|em|embed|fencedframe|fieldset|figcaption|figure|font|footer|form|frame|frameset|geolocation|h1|h2|h3|h4|h5|h6|head|header|hgroup|hr|html|i|iframe|ilayer|image|img|input|ins|isindex|kbd|keygen|label|layer|legend|li|link|listing|main|map|mark|marquee|math|menu|menuitem|meta|meter|multicol|nav|nextid|nobr|noembed|noframes|nolayer|noscript|object|ol|optgroup|option|output|p|param|permission|picture|plaintext|portal|pre|progress|q|rb|rbc|rp|rt|rtc|ruby|s|samp|script|search|section|select|selectedcontent|server|shadow|slot|small|source|spacer|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|xml|xmp"
+
+// decisionMayHide checks the raw body lines before a reply is offered; in doubt it answers
+// true and no reply is offered. Fences and comments are followed line by line, and only their
+// plain forms pass. Within a line, a bracketed placeholder (`<words>`) that names no markup
+// element is skipped. assay-inbox.sh's mayhide is the same rule.
+func decisionMayHide(raw []string) bool {
+	var lines []string
+	doubt, dollar, backslash, fence, comment := false, false, false, false, false
+	for _, l := range raw {
+		l = strings.TrimSuffix(l, "\r")
+		switch {
+		case strings.Contains(l, "\r"):
+			return true
+		case fence && l == "```":
+			fence = false
+		case fence:
+			if decisionInFenceRe.MatchString(l) {
+				return true
+			}
+		case comment:
+			comment = !strings.Contains(l, "-->")
+			if !comment && !decisionCommentToRe.MatchString(l) {
+				return true
+			}
+		case decisionPlainOpenRe.MatchString(l):
+			fence = true
+		case decisionAnyFenceRe.MatchString(l):
+			return true
+		case decisionCommentAtRe.MatchString(l) && !decisionCommentNoRe.MatchString(l):
+			comment = !strings.Contains(l, "-->")
+			if !comment && !decisionOneLineRe.MatchString(l) {
+				return true
+			}
+		case strings.Contains(l, "<!--"):
+			return true
+		default:
+			doubt = doubt || strings.Count(l, "`")%2 == 1 || decisionCodeDoubtRe.MatchString(l)
+			lines = append(lines, l)
+		}
+	}
+	for _, l := range lines {
+		if !doubt {
+			l = decisionCodeSpanRe.ReplaceAllString(l, "`")
+		}
+		dollar = dollar || strings.Contains(l, "$")
+		backslash = backslash || decisionBackslashRe.MatchString(l)
+		if decisionFormulaRe.MatchString(l) {
+			return true
+		}
+		l = decisionAutolinkRe.ReplaceAllString(l, "")
+		if !decisionLoneTagRe.MatchString(l) {
+			l = decisionBracketedRe.ReplaceAllStringFunc(l, func(t string) string {
+				if decisionElementRe.MatchString(decisionBracketedRe.FindStringSubmatch(t)[1]) {
+					return t
+				}
+				return ""
+			})
+		}
+		if decisionMarkupRe.MatchString(l) {
+			return true
+		}
+	}
+	return comment || (dollar && backslash)
+}
+
+// decisionGateBrief is the brief the issue's decision-gate marker names, or "". A decision
+// record (DR-) is not a brief.
+func decisionGateBrief(body string) string {
+	for _, m := range rulingGateMarkerRe.FindAllStringSubmatch(body, -1) {
+		if !strings.HasPrefix(m[1], "DR-") {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// decisionPrintedVersion reports whether the issue shows one usable reply pair for brief: the
+// board id line and the subject line, in the fenced block decisionReplyHelp prints, in
+// a body decisionMayHide clears, and no other subject line; those are counted loosely. It
+// decides only what is offered; the ruling gate judges the comment. assay-inbox.sh's
+// $gatePair is the same rule.
+func decisionPrintedVersion(body, brief string) (version string, ok bool) {
+	lines := strings.Split(decisionVisible(body), "\n")
 	at := -1
 	for i, l := range lines {
-		if strings.HasPrefix(strings.ToLower(decisionNotLetterRe.ReplaceAllString(l, "")), "rulingsubject") {
+		if decisionSubjectish(l) {
 			if at >= 0 {
-				return false
+				return "", false
 			}
 			at = i
 		}
 	}
 	if at < 2 || at+1 >= len(lines) || lines[at-2] != "```text" || lines[at+1] != "```" {
-		return false
+		return "", false
 	}
 	subject, board := decisionSubjectRe.FindStringSubmatch(lines[at]), decisionBoardLineRe.FindStringSubmatch(lines[at-1])
-	path := func(ref string) string {
-		return decisionBriefNumRe.ReplaceAllString(strings.ReplaceAll(ref, ":", "/"), "/$1")
+	if subject == nil || board == nil || decisionRefPath(subject[1]) != decisionRefPath(brief) ||
+		!strings.HasSuffix("/"+decisionRefPath(brief), "/"+board[1]) || decisionMayHide(strings.Split(body, "\n")) {
+		return "", false
 	}
-	return subject != nil && board != nil && path(subject[1]) == path(brief) &&
-		strings.HasSuffix("/"+path(brief), "/"+board[1])
+	return subject[2], true
 }
 
-// decisionCarriesCore reports whether the issue holds the brief's decision text as it reads
+// decisionRefPath spells a brief reference as slash-separated segments ending in its number.
+func decisionRefPath(ref string) string {
+	return decisionBriefNumRe.ReplaceAllString(strings.ReplaceAll(ref, ":", "/"), "/$1")
+}
+
+// decisionCarriesCore reports whether the issue shows the brief's decision text as it reads
 // now, whole, and nothing around it that could be read as another option.
 func decisionCarriesCore(body, core string) bool {
 	trim := func(s string) string { return "\n" + strings.Trim(strings.ReplaceAll(s, "\r", ""), "\n") + "\n" }
-	before, after, ok := strings.Cut(trim(body), trim(core))
-	return ok && !decisionOptionishRe.MatchString(before) && !decisionOptionishRe.MatchString(after)
+	holds := func(body, core string) bool {
+		before, after, ok := strings.Cut(trim(body), trim(core))
+		blocks := decisionBlankRe.Split(before, -1)
+		return ok && strings.TrimSpace(core) != "" &&
+			!decisionOptionishRe.MatchString(before) && !decisionOptionishRe.MatchString(after) &&
+			!decisionMayHide(strings.Split(before, "\n")) && !decisionDefOpenRe.MatchString(before) &&
+			!strings.Contains(blocks[len(blocks)-1], "[")
+	}
+	return holds(body, core) && holds(decisionVisible(body), decisionVisible(core))
 }
 
 // decisionOlderIssueReply is the reply for an open decision issue whose body prints no usable
@@ -160,15 +315,28 @@ func decisionOlderIssueReply(fm []string, briefID, core string, item *Issue) str
 		if normalizeDecisionBriefID(m[1]) != normalizeDecisionBriefID(briefID) {
 			continue
 		}
-		if decisionPrintsReply(item.Body, m[1]) {
-			return ""
-		}
 		notice := fmt.Sprintf("NOTICE: issue #%d prints no usable %s line. ", item.Number, workref.RulingSubjectPrefix)
+		if printed, ok := decisionPrintedVersion(item.Body, m[1]); ok {
+			now := fmt.Sprint(decisionRulingVersion(fm))
+			if printed == now {
+				return ""
+			}
+			notice = fmt.Sprintf("NOTICE: issue #%d prints a %s line for version %s of the brief, which now declares ",
+				item.Number, workref.RulingSubjectPrefix, printed)
+			if now == "0" {
+				notice += "none. "
+			} else {
+				notice += "version " + now + ". "
+			}
+		}
 		if !decisionCarriesCore(item.Body, core) {
 			return notice + "No reply is offered: the decision text on the issue differs from the brief as it reads now, " +
 				"so an option on the issue may mean something else in the brief. Bring the issue's text up to date with the brief, then run this again."
 		}
-		help, _ := decisionReplyHelp(fm, briefID, item.Body, "the decision text on this issue")
+		help, problem := decisionReplyHelp(fm, briefID, item.Body, "the decision text on this issue")
+		if problem != "" {
+			return notice + "No reply is offered: " + problem + ", so this item cannot take a ruling yet. Fix that, then run this again."
+		}
 		return notice + "The reply below is derived from the brief as it reads now, not copied from the issue; give it to the person answering:\n" + help
 	}
 	return ""
@@ -251,8 +419,8 @@ var (
 	decisionLineStartRe = regexp.MustCompile(`(?im)^[^A-Za-z\n]*ruling[^A-Za-z\n]*subject[ ]*:`)
 	// decisionTagOpenRe is what could open a tag, comment or declaration. A code span or a
 	// backslash does not exempt it: whether either holds is the forge's choice.
-	decisionTagOpenRe = regexp.MustCompile(`<[A-Za-z/!?]`)
-	decisionFenceRe   = regexp.MustCompile("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
+	decisionTagOpenRe   = regexp.MustCompile(`<[A-Za-z/!?]`)
+	decisionFenceLineRe = regexp.MustCompile("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
 	// decisionPlainFences are the block languages shown as code. Any other is refused: a forge
 	// draws some (mermaid, math, geojson), and which ones is the forge's choice.
 	decisionPlainFences   = regexp.MustCompile(`^(?:text|txt|plain|console|sh|bash|shell|zsh|yaml|yml|json|jsonc|jsonl|toml|ini|go|diff|patch|python|py|js|ts|javascript|typescript|sql|make|dockerfile|hcl|rust|java|html|xml|css|md|markdown|csv|regex)?(?:[ \t]|$)`)
@@ -283,7 +451,7 @@ func decisionSplitLine() *regexp.Regexp {
 // shown as code.
 func decisionHasDrawnBlock(text string) bool {
 	for _, l := range strings.Split(text, "\n") {
-		m := decisionFenceRe.FindStringSubmatch(l)
+		m := decisionFenceLineRe.FindStringSubmatch(l)
 		if m != nil && (m[2][0] != '`' || !strings.Contains(m[3], "`")) && !decisionPlainFences.MatchString(strings.ToLower(strings.TrimLeft(m[3], " \t"))) {
 			return true
 		}
@@ -334,7 +502,7 @@ func decisionOutsideFences(text string) string {
 	}
 	fence := ""
 	for i := 0; i < len(lines); i++ {
-		m := decisionFenceRe.FindStringSubmatch(lines[i])
+		m := decisionFenceLineRe.FindStringSubmatch(lines[i])
 		switch {
 		case fence != "":
 			if m != nil && len(m[1]) <= 3 && strings.Trim(m[1], " ") == "" && strings.HasPrefix(m[2], fence) && strings.Trim(m[3], " \t") == "" {

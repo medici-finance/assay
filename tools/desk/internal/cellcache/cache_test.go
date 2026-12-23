@@ -19,7 +19,11 @@ import (
 
 func fixture(t *testing.T) Policy {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	return fixtureAt(t, t.TempDir())
+}
+func fixtureAt(t *testing.T, dir string) Policy {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

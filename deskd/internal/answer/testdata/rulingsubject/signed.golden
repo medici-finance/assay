@@ -1,0 +1,7 @@
+<!-- assay:answer v1 login=operator option=1 options_rev=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa via=intent action= issue= iat=2026-12-02T10:00:00Z exp=2026-12-02T10:01:00Z nonce= key=SHA256:example sig= -->
+Decision: `1` (options-rev aaaaaaaaaaaa)
+
+sdlc/18: 1
+Ruling-Subject: example:ex:sdlc:b-18@2 card=none
+
+— signed by operator (ed25519 key `example-key`, SHA256:example, nonce `example-nonce`); the console gateway relays it — the signature is the human act (gate: human), the gateway only transports it (the service contract)

@@ -220,6 +220,9 @@ func MapEscalation(
 		Repeat: 1,
 		Fields: fields,
 	}
+	if !iss.UpdatedAt.IsZero() {
+		esc.Updated = &iss.UpdatedAt
+	}
 
 	if parsed.Encoding == EncodingTypedV2Malformed {
 		// Design §10: render raw, never drop.

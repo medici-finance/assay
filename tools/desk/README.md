@@ -2326,7 +2326,8 @@ to eliminate. A row with no `repo` field (pre-multi-root statusgen) takes the co
 repo.
 
 Version skew between the running statusgen and the `.assay-versions` pin is **reported,
-not fatal**: `statusgenSkew` in the JSON header and a `WARN` line on `--table`.
+not fatal**: `statusgenSkew` in the JSON header and a `WARN` line on `--table`. The line
+advises a reinstall only when the running statusgen is behind the pin.
 `--gate-scores` is per-root regardless of statusgen version, so refusing would cost
 availability for no correctness gain — but the skew stays visible so it cannot rot.
 
@@ -4168,7 +4169,7 @@ give. The header now carries `staleState` beside it:
 | `staleState` | `stale` | Meaning |
 |---|---|---|
 | `in-sync` | `false` | checked: the installed tree matches `origin/main` |
-| `drift` | `true` | checked: they differ — reinstall (banner `STALE:`) |
+| `drift` | `true` | checked: they differ (banner `STALE:`). `staleDetail` carries the remedy: reinstall only when the install is behind the pin, move the pin when it is ahead, and neither when the two have no release order |
 | `not-applicable` | `false` | unpinned `go run`: there is no installed binary that *could* drift. A statement about the world, not a failed measurement — and it stays quiet, because alarming on every developer run is how a signal gets ignored |
 | `unknown` | **`true`** | **COULD-NOT-CHECK** — git unavailable or refs missing. Reported as stale, with banner `STALE-UNKNOWN:`, because an unverifiable drift check is not evidence of freshness |
 
@@ -5704,6 +5705,13 @@ landing with no pre-commit check that the landed content was clean:
   absolute path or a `../` traversal escape is refused the same as a plain stray root file.
   Catches the "landed outside `docs/streams/`" shape: a stray file committed by
   `deskevidence` outside the tree the tool exists to write to.
+- **Outcome records.** A target under `docs/streams/verify-outcomes/` is refused before mint and
+  before any forge call: `--outcome-record` is the only route that writes a record, because it is
+  the one that checks it (#9565).
+- **Stale brief.** Without `--brief-path` the local file replaces the whole target. When the target
+  is a brief already on the branch, its text outside `## Evidence` must equal the branch's copy, or
+  the landing is refused before the write. A run admitted on an older version of the brief therefore
+  cannot put the old text back; land its rows with `--brief-path` (#9565).
 - **statusgen PROBLEM-diff.** Before the write, `deskevidence` runs the pinned
   `statusgen --root <dir> --lint` against the landing worktree (`--root` when given, the
   process cwd otherwise) as it stands, stages the pending write locally, runs `--lint`
@@ -5779,8 +5787,7 @@ A flag set on the command line that the selected shape does not read (for exampl
 `--append-only`, `--allow-shrink` or `--row` with `--outcome-record`) is refused (exit 5) before
 mint or any forge call. Before #4554 it was accepted and ignored.
 
-**Committed closure history.** A new `verified` outcome (including a direct per-file
-Evidence write) runs full lint, identity attribution, the pending-record lint diff
+**Committed closure history.** A new `verified` outcome runs full lint, identity attribution, the pending-record lint diff
 and closure acceptance in a disposable checkout of the exact target commit.
 The existing `statusgen brief --check-verified` call also requests
 `--check-attribution`, checking this closure through statusgen's canonical actor
@@ -7500,10 +7507,10 @@ read for dedupe. So a repo that switches between the two never gets a second iss
 brief. The bodies differ in the reply instructions: `deskdecision` prints the whole reply a
 driver pastes, the board id with the option and then the `Ruling-Subject:` line, built from the
 brief's identity, its explicit integer `version:` and any typed card the issue carries. Where
-no line would be accepted (no `version:`, an unreadable or mismatched card, a `brief:` value
-that is not a brief reference) the issue says why, offers no line to paste, and stderr carries a
-`NOTICE:`. `deskdecision` refuses a reply line in author text (exit 5, nothing filed), in the
-brief's id, title or decision text. A line that starts with `Ruling-Subject:` counts as one,
+no line would be accepted (no `version:`, a typed card that either ruling gate refuses or that
+the two gates read differently, a `brief:` value that is not a brief reference) the issue says
+why, offers no line to paste, and stderr carries a `NOTICE:`. `deskdecision` refuses a reply
+line in author text (exit 5, nothing filed), in the brief's id, title or decision text. A line that starts with `Ruling-Subject:` counts as one,
 formatting, list and quote marks ignored, so a mention of the prefix must sit inside a line:
 re-wrap a sentence that breaks just before it. The three are also judged together: the prefix, then
 an `@<number>`, then a `card=` value, in that order anywhere in them, count as a reply line even as

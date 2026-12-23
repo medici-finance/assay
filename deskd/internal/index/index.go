@@ -164,6 +164,10 @@ type Row struct {
 	// view, task 6) can tell a served closed row apart from an open one and
 	// decide whether to attach its derived Outcome.
 	Closed bool `json:"closed"`
+	// IssueUpdatedAt is this row's OWN issue's platform updated_at, nil when unknown. An answer
+	// sends it back as last_seen_updated_at. Updated cannot serve for that: on a folded row it is
+	// the latest time in the whole group ([foldCollapse]).
+	IssueUpdatedAt *time.Time `json:"issue_updated_at"`
 }
 
 // MarshalJSON merges the domain escalation's own encoding with the
@@ -201,6 +205,11 @@ func (r Row) MarshalJSON() ([]byte, error) {
 		return nil, err
 	}
 	merged["closed"] = closed
+	issueUpdated, err := json.Marshal(r.IssueUpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	merged["issue_updated_at"] = issueUpdated
 	return json.Marshal(merged)
 }
 
@@ -211,15 +220,17 @@ func (r *Row) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	var edge struct {
-		Links      map[string]string       `json:"links"`
-		AgeSeconds int64                   `json:"age_seconds"`
-		Attention  *domain.AttentionRender `json:"attention"`
-		Closed     bool                    `json:"closed"`
+		Links          map[string]string       `json:"links"`
+		AgeSeconds     int64                   `json:"age_seconds"`
+		Attention      *domain.AttentionRender `json:"attention"`
+		Closed         bool                    `json:"closed"`
+		IssueUpdatedAt *time.Time              `json:"issue_updated_at"`
 	}
 	if err := json.Unmarshal(b, &edge); err != nil {
 		return err
 	}
 	r.Links, r.AgeSeconds, r.Attention, r.Closed = edge.Links, edge.AgeSeconds, edge.Attention, edge.Closed
+	r.IssueUpdatedAt = edge.IssueUpdatedAt
 	return nil
 }
 
@@ -522,6 +533,7 @@ func (d *DB) Inbox(cell string, includeClosed bool) ([]Row, error) {
 		r.Repeat = repeat
 		r.FiledAt, _ = time.Parse(time.RFC3339Nano, filed)
 		r.Updated = parseNullTime(updated)
+		r.IssueUpdatedAt = parseNullTime(updated)
 		r.Read = parseNullTime(readAt)
 		r.Acked = parseNullTime(ackedAt)
 		r.Closed = closedInt != 0
