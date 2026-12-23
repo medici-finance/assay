@@ -145,3 +145,96 @@ func TestStaleDriftNamesAllThreeSides(t *testing.T) {
 		}
 	})
 }
+
+// An install ahead of the pin must never be told to move back to it, and two tags with no
+// release order get no remedy that picks a side.
+// regression: #9622
+func TestDriftNeverSaysDowngrade(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	oldPinned, oldTree, oldTag := isPinned, gitTree, deskkit.ReleaseTag
+	oldSrc := deskToolsSourcePin
+	t.Cleanup(func() {
+		isPinned, gitTree, deskkit.ReleaseTag = oldPinned, oldTree, oldTag
+		deskToolsSourcePin = oldSrc
+	})
+	isPinned = func() bool { return true }
+	gitTree = func(string) (string, error) { return "", os.ErrNotExist }
+	deskToolsSourcePin = func() (string, string, bool) { return "", "", false }
+
+	downgrade := []string{"desk-install", "stale side: reinstall"}
+	const merge = "merge refs/remotes/origin/main"
+	cases := []struct {
+		name, installed, worktree, origin string
+		want, deny                        []string
+	}{
+		{"ahead", "v1.0.43", "v1.0.42", "v1.0.42",
+			[]string{"ahead of the pin", "--to v1.0.43 --fetch"}, append([]string{merge}, downgrade...)},
+		{"ahead by number", "v1.0.100", "v1.0.42", "v1.0.42",
+			[]string{"ahead of the pin", "--to v1.0.100 --fetch"}, downgrade},
+		{"ahead, three differ", "v1.0.43", "v1.0.41", "v1.0.42",
+			[]string{"all three differ", merge, "ahead of the pin", "--to v1.0.43 --fetch"}, downgrade},
+		{"ahead, worktree newer", "v1.0.43", "v1.0.44", "v1.0.42",
+			[]string{"all three differ", "already pins a newer release"}, append([]string{"--to "}, downgrade...)},
+		{"behind, three differ", "v1.0.40", "v1.0.41", "v1.0.42",
+			[]string{merge, "reinstall to main's pin (sudo make desk-install)"}, []string{"ahead of", "--to "}},
+		{"behind", "v1.0.41", "v1.0.42", "v1.0.42",
+			[]string{"reinstall the pinned release (sudo make desk-install)"}, []string{"ahead of", "--to "}},
+		{"unordered", "dev", "v1.0.42", "v1.0.42",
+			[]string{"dev", "v1.0.42", "neither is established as the newer"}, append([]string{"ahead of", "--to "}, downgrade...)},
+		{"unordered, three differ", "v1.0.43+build.7", "v1.0.41", "v1.0.42",
+			[]string{"v1.0.43+build.7", merge, "neither is established as the newer"}, append([]string{"ahead of", "--to "}, downgrade...)},
+		{"worktree newer than main", "v1.0.42", "v1.0.43", "v1.0.42",
+			[]string{"newer release than origin/main", "Do not reinstall"}, []string{"behind origin/main", merge, "desk-install"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			deskkit.ReleaseTag = c.installed
+			driftFixture(t, "desk-tools "+c.worktree+" "+sha, "desk-tools "+c.origin+" "+sha)
+			state, stale, detail := staleState()
+			if state != staleStateDrift || !stale {
+				t.Fatalf("state=%q stale=%v, want drift: %s", state, stale, detail)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(detail, w) {
+					t.Errorf("detail lacks %q: %s", w, detail)
+				}
+			}
+			for _, d := range c.deny {
+				if strings.Contains(detail, d) {
+					t.Errorf("detail must not carry %q: %s", d, detail)
+				}
+			}
+		})
+	}
+}
+
+// Source commits have no release order, so neither drift branch may pick a stale side.
+// regression: #9622
+func TestSourceDriftClaimsNoSide(t *testing.T) {
+	pin, main := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, sides := range [][2]string{{"cccccccccccc", main}, {"cccccccccccc", pin}, {main[:12], pin}} {
+		detail := driftDetail(driftSides{
+			kind: "sourceSHA", artifact: "desk-tools-source", installed: sides[0],
+			worktree: sides[1], origin: main, originFound: true, pinFile: "/r/.assay-versions",
+			same: func(i, p string) bool { return strings.HasPrefix(p, i) },
+		})
+		if strings.Contains(detail, "desk-install") || strings.Contains(detail, "behind origin/main") ||
+			!strings.Contains(detail, "neither is established as the newer") {
+			t.Errorf("two source commits were given a direction: %s", detail)
+		}
+	}
+}
+
+// The statusgen skew line is the same mismatch on a second instrument.
+// regression: #9622
+func TestSkewLineNeverDowngrades(t *testing.T) {
+	const reinstall = "reinstall the pinned binary"
+	for _, running := range []string{"v1.0.43", "statusgen/v1.0.43", "unknown"} {
+		if got := statusgenSkewLine(running, "statusgen/v1.0.42"); strings.Contains(got, reinstall) {
+			t.Errorf("running %s is told to reinstall the pin: %s", running, got)
+		}
+	}
+	if got := statusgenSkewLine("v1.0.41", "v1.0.42"); !strings.Contains(got, reinstall) {
+		t.Errorf("an install behind the pin lost its reinstall advice: %s", got)
+	}
+}

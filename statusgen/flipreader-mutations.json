@@ -20,6 +20,84 @@
       "new": "\treturn heldRefusal(briefID, \"implemented\", run, true)\n}"
     },
     {
+      "name": "leading word of a witness Result not read",
+      "file": "flipreader.go",
+      "old": "lead := flipResultToken(wc[witnessCellResult])",
+      "new": "lead := state"
+    },
+    {
+      "name": "witness row outside a Result column not read",
+      "file": "flipreader.go",
+      "old": "if result < 0 && !witnessed {",
+      "new": "if result < 0 {"
+    },
+    {
+      "name": "witness row with a blank key not read",
+      "file": "flipreader.go",
+      "old": "if !ids[key] && credited {",
+      "new": "if false && credited {"
+    },
+    {
+      "name": "line with no cell counted as a row",
+      "file": "flipreader.go",
+      "old": "\t\tif len(raw) == 0 {\n\t\t\tcontinue",
+      "new": "\t\tif len(raw) == 0 {\n\t\t\tordinal++\n\t\t\tcontinue"
+    },
+    {
+      "name": "struck witness row still credited",
+      "file": "flipreader.go",
+      "old": "if credited && !isWitnessRow(line) {",
+      "new": "if false && !isWitnessRow(line) {"
+    },
+    {
+      "name": "Result column of a widened witness row read in place",
+      "file": "flipreader.go",
+      "old": "if len(cells) != width {",
+      "new": "if result >= len(cells) {"
+    },
+    {
+      "name": "witness state read with struck text removed",
+      "file": "flipreader.go",
+      "old": "state := flipWitnessState(line)",
+      "new": "state := flipWitnessState(strikethroughRe.ReplaceAllString(line, \"\"))"
+    },
+    {
+      "name": "leading word not matched to the witness state",
+      "file": "flipreader.go",
+      "old": "if lead != state || left != state {",
+      "new": "if left != state {"
+    },
+    {
+      "name": "witness state not compared with struck text removed",
+      "file": "flipreader.go",
+      "old": "if lead != state || left != state {",
+      "new": "if lead != state {"
+    },
+    {
+      "name": "Result column that does not pass left to the third cell",
+      "file": "flipreader.go",
+      "old": "if lead == statePass && column != statePass {",
+      "new": "if false && column != statePass {"
+    },
+    {
+      "name": "comment left in the run not refused",
+      "file": "flipreader.go",
+      "old": "again != run {",
+      "new": "false && again != run {"
+    },
+    {
+      "name": "row position not restarted at a table header",
+      "file": "flipreader.go",
+      "old": "width, result, keyCol, ordinal = len(hdr), -1, -1, 0",
+      "new": "width, result, keyCol = len(hdr), -1, -1"
+    },
+    {
+      "name": "hold left of a widened Result not read",
+      "file": "flipreader.go",
+      "old": "for _, c := range cells[result:right] {",
+      "new": "for _, c := range cells[right:right] {"
+    },
+    {
       "name": "descriptive grammar admits any text",
       "file": "flipreader.go",
       "old": "\treturn `^(?:` + strings.Join(parts, \"|\") + `)$`",
