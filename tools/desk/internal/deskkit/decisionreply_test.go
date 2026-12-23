@@ -327,8 +327,6 @@ func TestDecisionCardBothGates(t *testing.T) {
 
 // The console's own decision comments (deskd TestDecisionBodyRulingSubject writes them on the
 // "plain" issue) carry a subject line this gate binds, given an author it accepts.
-//
-// regression: #9628
 func TestConsoleReplyGate(t *testing.T) {
 	issue, err := os.ReadFile(filepath.Join("testdata", "decisionreply", "plain", "body.golden"))
 	if err != nil {

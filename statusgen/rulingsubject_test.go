@@ -140,8 +140,6 @@ func TestDecisionReplyStatusgenGate(t *testing.T) {
 // Which reply this gate binds on each shared card fixture: with card=none, with the card's
 // digest, or neither. The desk composer offers a reply only where its own gate binds the same
 // one (tools/desk TestDecisionCardBothGates).
-//
-// regression: #9628
 func TestDecisionCardStatusgenGate(t *testing.T) {
 	raw, err := os.ReadFile("../tools/desk/internal/deskkit/testdata/decisioncard/cases.json")
 	if err != nil {
@@ -177,8 +175,6 @@ func TestDecisionCardStatusgenGate(t *testing.T) {
 }
 
 // The console's decision comments pass the hold when an accepted author posts them.
-//
-// regression: #9628
 func TestConsoleReplyStatusgenGate(t *testing.T) {
 	issue, err := os.ReadFile("../tools/desk/internal/deskkit/testdata/decisionreply/plain/body.golden")
 	if err != nil {
