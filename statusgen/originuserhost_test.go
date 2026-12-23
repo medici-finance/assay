@@ -33,8 +33,15 @@ func TestOriginUserHostChars(t *testing.T) {
 
 	root, _ := vfFixture(t, vfDefaults())
 	runGit(t, root, "remote", "add", "origin", refused+rlRepo+".git")
-	if repo, _, why := approvalAuthority(vfBrief(root)); repo != "" || !strings.Contains(why, "origin URL form is unsupported") {
-		t.Errorf("approvalAuthority = %q, %q; want no repository and an unsupported form", repo, why)
+	for _, origin := range []string{
+		refused + rlRepo + ".git",
+		"ssh://" + "git" + at + "/" + rlRepo + "?@" + "[other.example]/x",
+		"ssh://" + "git" + at + "/" + rlRepo + "#x",
+	} {
+		runGit(t, root, "remote", "set-url", "origin", origin)
+		if repo, _, why := approvalAuthority(vfBrief(root)); repo != "" || !strings.Contains(why, "origin URL form is unsupported") {
+			t.Errorf("approvalAuthority with origin %q = %q, %q; want no repository and an unsupported form", origin, repo, why)
+		}
 	}
 	runGit(t, root, "remote", "set-url", "origin", refused+adoptRepo+".git")
 	if _, err := coordinatorHistory(root); err == nil || err.Error() != "cannot determine GitHub repository" {
