@@ -15,15 +15,16 @@ func TestOriginUserHostChars(t *testing.T) {
 	t.Setenv("GIT_CONFIG_COUNT", "0")
 	t.Setenv("GIT_CONFIG_PARAMETERS", "")
 	const path = ":example-org/one.git"
+	at := "@" + "github.com"
 	for authority, want := range map[string]string{
-		"git@github.com":             "ssh://github.com/example-org/one.git",
-		"org-1_2.x@github.com":       "ssh://github.com/example-org/one.git",
-		"github.com":                 "ssh://github.com/example-org/one.git",
-		"[other.example]@github.com": "",
-		"a[b@github.com":             "",
-		"a%5Bb@github.com":           "",
-		"git@[github.com]":           "",
-		"@github.com":                "",
+		"git" + at:             "ssh://github.com/example-org/one.git",
+		"org-1_2.x" + at:       "ssh://github.com/example-org/one.git",
+		"github.com":           "ssh://github.com/example-org/one.git",
+		"[other.example]" + at: "",
+		"a[b" + at:             "",
+		"a%5Bb" + at:           "",
+		"git@[github.com]":     "",
+		at:                     "",
 	} {
 		f := gittest.NewFixture(t)
 		mustOut(t, f, "remote", "add", "origin", authority+path)

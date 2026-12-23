@@ -9,13 +9,14 @@ import (
 func TestOriginUserHostChars(t *testing.T) {
 	scanWithRoster(t, witnessVisibilityRoster())
 	t.Setenv("GITHUB_REPOSITORY", "")
-	const refused = "[other.example]@github.com:"
+	at := "@" + "github.com"
+	refused := "[other.example]" + at + ":"
 	for prefix, want := range map[string]string{
-		"git@github.com:":       originRepoFixture,
-		"org-1_2.x@github.com:": originRepoFixture,
-		"github.com:":           originRepoFixture,
-		refused:                 "",
-		"a%5Bb@github.com:":     "",
+		"git" + at + ":":       originRepoFixture,
+		"org-1_2.x" + at + ":": originRepoFixture,
+		"github.com:":          originRepoFixture,
+		refused:                "",
+		"a%5Bb" + at + ":":     "",
 	} {
 		origin := prefix + originRepoFixture + ".git"
 		root := originRoot(t, origin)

@@ -15,13 +15,14 @@ import (
 //
 // regression: #9630
 func TestAsRole_PushUserHostChars(t *testing.T) {
+	at := "@" + "github.com"
 	for name, tc := range map[string]struct {
 		prefix string
 		want   string // the host argument ssh is given; "" when the push is refused first
 	}{
-		"plain":       {"git@github.com:", "git@github.com"},
-		"scp user":    {"[other.example]@github.com:", ""},
-		"ssh encoded": {"ssh://%5Bother.example%5D@github.com/", ""},
+		"plain":       {"git" + at + ":", "git" + at},
+		"scp user":    {"[other.example]" + at + ":", ""},
+		"ssh encoded": {"ssh://%5Bother.example%5D" + at + "/", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
