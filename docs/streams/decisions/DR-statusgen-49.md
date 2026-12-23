@@ -54,4 +54,5 @@ too few holds credited work.
   sign-off on the grammar, the run boundary and the ordering rule against the corpus.
 - It does not cover close-verify or the autoflip contradiction check. The brief's
   `consumers:` puts those out of scope; they keep the whole-entry scan.
-- It does not cover desk-tools/65 (typed row disposition), which has its own open decision.
+- It does not cover desk-tools/65 (typed row disposition). That brief had its own decision, #9609,
+  and was withdrawn on 2026-12-22.
