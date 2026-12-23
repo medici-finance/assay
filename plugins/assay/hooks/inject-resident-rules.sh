@@ -18,6 +18,15 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PAYLOAD="${SCRIPT_DIR}/resident-rules.payload.txt"
 
-# Emit resident rules as a JSON systemMessage.
-# Uses jq -Rs to read the entire file as a single raw string and JSON-encode it.
-jq -Rs '{systemMessage: .}' < "$PAYLOAD"
+# Two channels, two readers (#7976):
+#   - hookSpecificOutput.additionalContext carries the full rules into the model's context;
+#   - systemMessage is shown to the person on every start, clear and compact, so it is ONE line.
+# The version and rule count in that line are read from the payload, never typed here.
+# jq -Rs reads the entire file as a single raw string and JSON-encodes it.
+jq -Rs '
+  (capture("\\(assay plugin (?<v>v[^)]+)\\)").v) as $version
+  | ([scan("(?m)^[0-9]+\\. ")] | length) as $rules
+  | {
+      systemMessage: "Assay \($version): \($rules) operating rules sent to this session.",
+      hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: .}
+    }' < "$PAYLOAD"
