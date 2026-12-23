@@ -25,7 +25,11 @@ func TestCacheReportHeld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Finish(true)
+	t.Cleanup(func() {
+		if err := l.Finish(true); err != nil {
+			t.Error(err)
+		}
+	})
 	now := time.Now()
 	enrolled := now.Add(-3 * p.BuildAge())
 	record := filepath.Join(p.Root, l.record)
@@ -160,10 +164,14 @@ func TestCacheReportBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rec struct {
+		Reason  string         `json:"reason"`
 		Omitted map[string]int `json:"omitted"`
 	}
 	if err := json.Unmarshal(b, &rec); err != nil {
 		t.Fatal(err)
+	}
+	if len(rec.Reason) > 600 || !strings.HasSuffix(rec.Reason, " more bytes not recorded]") {
+		t.Errorf("the recorded reason was not cut: %d bytes", len(rec.Reason))
 	}
 	for _, list := range []string{"skipped_active", "swept_stale", "failures", "tmp_sweep.removed", "tmp_sweep.held"} {
 		if rec.Omitted[list] != 2000-8 {

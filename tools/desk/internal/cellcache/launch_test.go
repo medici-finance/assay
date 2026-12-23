@@ -234,10 +234,19 @@ func TestCacheMaintenanceRecovery(t *testing.T) {
 }
 
 // wideFixture is the fixture for a test that writes a very large number of
-// files.
+// files. It is not under t.TempDir, which go test puts under GOTMPDIR.
 func wideFixture(t *testing.T) Policy {
 	t.Helper()
-	return fixture(t)
+	dir, err := os.MkdirTemp(os.TempDir(), "cellcache-wide-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	return fixtureAt(t, dir)
 }
 
 // TestCacheWideOutsideGoTmp: the wide fixture is not under GOTMPDIR. In a
