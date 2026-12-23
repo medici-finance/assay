@@ -1,5 +1,5 @@
 {
-  "direct_ceiling": 83,
+  "direct_ceiling": 80,
   "dynamic_ceiling": 11,
   "seam_ceiling": 108,
   "reasons": {
@@ -183,11 +183,6 @@
       "why": "Generic native treeish/blob rendering is retained. TestTypedHeaderParity records native blob success where the existing canonical full-commit-decoding accessor rejects malformed unrelated headers; arbitrary selectors, relative/noncanonical paths and tree rendering also exceed the qualified typed contract. No custom raw commit/tree/revision parser or failed-read retry is introduced.",
       "owner": "statusgen/corroborate.go — briefRowsAtRef caller maintainer"
     },
-    "s038": {
-      "operation": "exec.Command(\"git\", args...)",
-      "why": "Native effective origin URL includes native configuration scope/includes, environment and URL rewriting. Canonical local RemoteURL does not establish the same effective query contract; no second configuration resolver is added.",
-      "owner": "statusgen/corroborate.go — repoFromOriginAt caller maintainer"
-    },
     "s039": {
       "operation": "gitCurrentSHA(root)",
       "why": "Qualified typed read uses the canonical gitcore owner on the complete supported profile. Its existing native branch is selected before reading for positively observed repository/configuration, shallow, filesystem or selector limitations. Ordinary and isolated provenance policies remain distinct; actual read errors never retry natively. TestGoGitReadParity exercises cold upper calls with native execution poisoned.",
@@ -342,11 +337,6 @@
       "operation": "gitMergeBaseOut(root, \"HEAD\", baseRef)",
       "why": "Native topology verdict is retained: TestGraphReadGaps records native incomplete-parent failure where selected canonical merge-base returns a base or IsAncestor returns true. --all additionally requires every criss-cross best base rather than the existing single-result owner. No parallel graph preflight or resolver is added.",
       "owner": "statusgen/difflint.go — productionResolveBase caller maintainer"
-    },
-    "s070": {
-      "operation": "exec.Command(\"git\", \"-C\", root, \"remote\", \"get-url\", \"origin\")",
-      "why": "Native configuration query retains include/scope/environment and URL rewrite behavior. The existing canonical parser/local RemoteURL accessor does not by itself establish the effective native query contract; no additional configuration resolver or authority widening is added.",
-      "owner": "statusgen/doratiming.go — doraTargetRepo caller maintainer"
     },
     "s072": {
       "operation": "exec.Command(\"git\", append([]string{\"-C\", root, \"log\", \"-1\", \"--format=%h %cI\"}, selector...)...)",
@@ -973,11 +963,6 @@
       "why": "Qualified typed read uses the canonical gitcore owner on the complete supported profile. Its existing native branch is selected before reading for positively observed repository/configuration, shallow, filesystem or selector limitations. Ordinary and isolated provenance policies remain distinct; actual read errors never retry natively. TestGoGitReadParity exercises cold upper calls with native execution poisoned.",
       "owner": "statusgen/verifyrun.go — verifyrunRootBelowToplevel caller maintainer"
     },
-    "s199": {
-      "operation": "exec.Command(\"git\", \"-C\", root, \"remote\", \"get-url\", \"origin\")",
-      "why": "Native configuration query retains include/scope/environment and URL rewrite behavior. The existing canonical parser/local RemoteURL accessor does not by itself establish the effective native query contract; no additional configuration resolver or authority widening is added.",
-      "owner": "statusgen/verifyrun.go — witnessOriginRepo caller maintainer"
-    },
     "s200": {
       "operation": "historyGit(w.root, \"blame\", \"--line-porcelain\", \"-L\", strconv.Itoa(start)+\",\"+strconv.Itoa(end), \"--\", filepath.ToSlash(rel))",
       "why": "Provenance blame retains native execution. TestBlameNativeBoundary reproduces different introducing-commit assignments for a synthetic repeated-line history with the pinned go-git engine. Working-tree callers also require uncommitted-line attribution absent from the upstream committed-blob API. No decoded library author is substituted for the existing raw-header identity authority.",
@@ -1226,12 +1211,6 @@
       "reason": "s037"
     },
     {
-      "key": "corroborate.go::repoFromOriginAt::direct#1",
-      "expression": "exec.Command(\"git\", args...)",
-      "disposition": "retained",
-      "reason": "s038"
-    },
-    {
       "key": "coverage.go::fullTreeRevision::seam#1",
       "expression": "gitCurrentSHA(root)",
       "disposition": "moved",
@@ -1452,12 +1431,6 @@
       "expression": "gitMergeBaseOut(root, \"HEAD\", baseRef)",
       "disposition": "retained",
       "reason": "s069"
-    },
-    {
-      "key": "doratiming.go::doraTargetRepo::direct#1",
-      "expression": "exec.Command(\"git\", \"-C\", root, \"remote\", \"get-url\", \"origin\")",
-      "disposition": "retained",
-      "reason": "s070"
     },
     {
       "key": "evidenceactor.go::blameEvidenceOutput::seam#1",
@@ -2220,12 +2193,6 @@
       "expression": "gitCurrentSHA(root)",
       "disposition": "moved",
       "reason": "s198"
-    },
-    {
-      "key": "verifyrun.go::witnessOriginRepo::direct#1",
-      "expression": "exec.Command(\"git\", \"-C\", root, \"remote\", \"get-url\", \"origin\")",
-      "disposition": "retained",
-      "reason": "s199"
     }
   ]
 }

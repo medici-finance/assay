@@ -248,11 +248,6 @@ allow:
     sha256:
       - 1f19107742728ff867bbfbb138fdea3b7ab8ef4c487fa519ebc811980ff7b27d
     reason: *fx-home
-  - path: statusgen/verifyrun.go
-    shape: ssh-host-alias
-    sha256:
-      - 5d488afdbb0ec4818ebc69aeedd5abfb3dde7dc322b6a63f6798a45f61808a76
-    reason: *doc-ssh
   - path: statusgen/verifyrun_test.go
     shape: noreply-id-email
     sha256:
