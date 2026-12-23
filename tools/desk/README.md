@@ -7504,11 +7504,15 @@ no line would be accepted (no `version:`, an unreadable or mismatched card, a `b
 that is not a brief reference) the issue says why, offers no line to paste, and stderr carries a
 `NOTICE:`. `deskdecision` refuses a reply line in author text (exit 5, nothing filed), in the
 brief's id, title or decision text. A line that starts with `Ruling-Subject:` counts as one,
-formatting marks ignored, so a mention of the prefix must sit inside a line: re-wrap a sentence
-that breaks just before it. It also refuses raw HTML and link reference definitions
-(`[name]: ...`) there, and a backtick, `<` or `>` in the id. A literal `<...>` belongs in a code
-span that opens and closes on one line, or in a fenced block that starts in the first column; a
-comment on its own lines, the typed card included, is allowed. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
+formatting, list and quote marks ignored, so a mention of the prefix must sit inside a line:
+re-wrap a sentence that breaks just before it. It also refuses there raw HTML, link reference
+definitions (`[name]: ...`), math commands (a `$`, then a backslash and a letter, in a code span
+too), control characters, a fenced block in a language it does not know as plain code (`mermaid`,
+for one; mark it `text`), and a backtick, `<` or `>` in the id. To show a literal `<...>`, put a
+backslash before the `<` outside a code span, or, in the decision text, use a fenced block that
+starts in the first column. A code span works only when it opens and closes on one line and holds
+no `|`. A comment is allowed only on its own lines, starting in the first column with `<!-- ` (the
+space included), as the typed card does. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
 worktree-scoped, through the same shared resolver `role-init` uses, so a verifier dispatched
 from a desk checkout commits — and reports its runner — under the verifier App, never the

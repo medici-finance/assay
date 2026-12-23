@@ -237,6 +237,8 @@ func TestDecisionAuthorReplyLine(t *testing.T) {
 	}
 	const inTitle, inText, html = "title carries a `Ruling-Subject:` line", "decision text carries a `Ruling-Subject:` line", "title carries raw HTML"
 	const textHTML, textDef, idChar = "decision text carries raw HTML", "decision text carries a link reference definition", "id carries a backtick"
+	const titleCtl, textCtl, split = "title carries a control character", "decision text carries a control character", "line split by markup"
+	const drawn, math = "not on the plain-code list", "decision text carries a math command"
 	for _, tc := range []struct{ name, brief, want string }{
 		{"title", brief(line, "", "Pick."), inTitle},
 		{"title mid-line", brief("Pick one "+line, "", "Pick."), inTitle},
@@ -290,6 +292,29 @@ func TestDecisionAuthorReplyLine(t *testing.T) {
 		{"text link 5", brief("T", "", "Pick.\n\n- [x\n  y]: /u"), textDef},
 		{"id chars 1", strings.Replace(brief("T", "", "Pick."), "sdlc:18\n", "sdlc:18` x\n", 1), idChar},
 		{"id chars 2", strings.Replace(brief("T", "", "Pick."), "sdlc:18\n", "sdlc:18 <i>\n", 1), idChar},
+		{"text html 15", brief("T", "", "<!-- a --!>\n<b>x\n-->"), textHTML},
+		{"text html piped span", brief("T", "", "Run `cmd <a|b>` now."), textHTML},
+		{"text html comment no space", brief("T", "", "<!--note-->\nPick."), textHTML},
+		{"text html comment indented", brief("T", "", "- a\n  <!-- note -->"), textHTML},
+		{"text html comment bare opener", brief("T", "", "<!--\nnote\n-->"), textHTML},
+		{"text list mention", brief("T", "", "- `Ruling-Subject:` line is printed"), "sits inside a line"},
+		{"text heading mention", brief("T", "", "### Ruling-Subject: line"), "sits inside a line"},
+		{"title break 1", brief("T\r  ````", "", "````\n<b>x\n````"), titleCtl},
+		{"title break 2", brief("T\r~~~~", "", "~~~~\n<b>x\n~~~~"), titleCtl},
+		{"title break 3", brief("T\u2028x", "", "Pick."), titleCtl},
+		{"id break", strings.Replace(brief("T", "", "~~~~\n<b>x\n~~~~"), "sdlc:18\n", "sdlc:18\r~~~~\n", 1), "id carries a control character"},
+		{"text break 1", brief("T", "", "```\nx\r```\n<b>y\n```"), textCtl},
+		{"text break 2", brief("T", "", "Pick \u202eeno\u202c."), textCtl},
+		{"synthesized break", brief("T", "why: Pick\rone\n", ""), textCtl},
+		{"text split 1", brief("T", "", "```\nRuling<i></i>-Subject: sdlc/18@2 card=none\n```"), split},
+		{"text split 2", brief("T", "", "`Ruling-<i>Subject: sdlc/18@2 card=none`"), split},
+		{"text split 3", brief("T", "", "$$\nRul%x\ning-Subject: sdlc/18@2 card=none\n$$"), split},
+		{"text drawn 1", brief("T", "", "```mermaid\ngraph TD\n```"), drawn},
+		{"text drawn 2", brief("T", "", "- ~~~ m&#97;th\n  x\n  ~~~"), drawn},
+		{"text math 1", brief("T", "", "Pick $\\text{one}$."), math},
+		{"text math 2", brief("T", "", "$$\nx = \\text{one}\n$$"), math},
+		{"text math 3", brief("T", "", "Pick $`x`$."), math},
+		{"title math", brief("Pick $\\text{one}$", "", "Pick."), "title carries a math command"},
 		{"synthesized tag", brief("T", "why: Pick <b>one</b>\n", ""), textHTML},
 
 		{"clean", brief("Pick one", "", "Pick."), ""},
@@ -297,6 +322,9 @@ func TestDecisionAuthorReplyLine(t *testing.T) {
 		{"clean comment", brief("T", "", "<!-- decision-trigger: creation\n\nfiled as it lands -->\nPick."), ""},
 		{"clean card", brief("T", "", rsgCard("2", "")), ""},
 		{"clean code span title", brief("Pick `up <cell>` or ``a`<b>``, 1 < 2", "", "Pick."), ""},
+		{"clean html shown", brief(`Pick \<b>`, "", "Run cmd \\<a|b> now.\n\n```text\ncmd <a|b>\n<!--note-->\n```"), ""},
+		{"clean CRLF", brief("T", "", "Pick.\r\n\r\n```text\r\nup <cell>\r\n```\r\n"), ""},
+		{"clean prose", brief("Ruling subject to change", "", "Ruling subject to change. It costs $5 or $10, 20% more.\n\n```yaml\na: $x\\n\n```"), ""},
 		{"clean mention", brief("The Ruling-Subject: line", "", "Print the `Ruling-Subject:` line in the reply."), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
