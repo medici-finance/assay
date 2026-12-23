@@ -93,8 +93,8 @@ func twoLandings(t *testing.T, rootA, pathA, rootB, pathB string) (overlapped bo
 	oldOut, oldErr := stdout, stderr
 	stdout, stderr = sw, sw
 	t.Cleanup(func() { stdout, stderr = oldOut, oldErr })
-	f.setFile(pathA, "old-a")
-	f.setFile(pathB, "old-b")
+	f.setFile(pathA, "# A\n\n## Evidence\n")
+	f.setFile(pathB, "# B\n\n## Evidence\n")
 
 	var mu sync.Mutex
 	inPrep := 0
