@@ -65,10 +65,10 @@ func coordinatorHistory(root string) (string, error) {
 		return "", fmt.Errorf("injected Git configuration cannot supply repository authority")
 	}
 	origin, err := gitcore.OriginAuthority(root)
-	if err != nil || remoteHost(origin) != "github.com" {
+	repo := originRepoOn(origin, "github.com")
+	if err != nil || repo == "" {
 		return "", fmt.Errorf("cannot determine GitHub repository")
 	}
-	repo := originOwnerRepo(strings.TrimSpace(origin))
 	if repo != adoptRepo {
 		return "", fmt.Errorf("adoption requires the original Assay repository")
 	}

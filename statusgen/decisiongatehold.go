@@ -1752,8 +1752,9 @@ func runDecisionGate(root, prsArg, baseRef string) int {
 			rs = decisionGateAgainst(root, repo, base, false)
 		}
 	} else {
-		if repo == "" {
-			fmt.Fprintln(os.Stderr, "statusgen: --decision-gate --pr: cannot determine the GitHub repository from the origin remote")
+		// The pull request is read on github.com, so a repository on another forge is not one.
+		if repo == "" || rosterForgeHost() != "github.com" {
+			fmt.Fprintln(os.Stderr, "statusgen: --decision-gate --pr: cannot determine the GitHub repository from the origin remote: "+plainOriginHint("github.com"))
 			return 1
 		}
 		for _, prStr := range strings.Split(prsArg, ",") {

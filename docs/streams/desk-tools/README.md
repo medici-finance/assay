@@ -243,11 +243,11 @@ signed verdict issue yet, and the lane's enactment gate cannot arm on this repo 
 | 62 | [Name the file, line and side of a branch-diff secret-scan refusal, not its line in the stripped diff](brief-62-diff-finding-file-line.md) | 1 | M | implemented | — | — |
 | 63 | [Admit the open false-positive shapes as registry entries, each with the refusals that bound it, and cap word-shaped admission](brief-63-registry-acceptance-shapes.md) | 2 | L | todo | — | — |
 | 64 | [Decide which lines of a branch diff the secret scan reads, and pin the answer](brief-64-diff-scan-scope.md) | 2 | M | todo | — | — |
-| 65 | [Read each Verify row's disposition from a field the verifier tooling writes, not from Evidence prose](brief-65-structured-verify-disposition.md) | 1 | L | todo | — | — |
+| 65 | [Read each Verify row's disposition from a field the verifier tooling writes, not from Evidence prose](brief-65-structured-verify-disposition.md) | 1 | L | withdrawn | — | — |
 | 66 | [Let the coordinator desk waive the changelog check on briefs-only PRs, and make the gate read who applied the label](brief-66-changelog-skip-labeler-allow-list.md) | 1 | M | todo | — | — |
 | 67 | [Pin the verdict transcriber's trust anchors in a committed file](brief-67-pin-the-verdict-transcriber-s-trust-anchors-in-a-committed-file.md) | 1 | M | todo | — | — |
 | 68 | [One tracking/deliverable resolver for desk verbs](brief-68-one-tracking-deliverable-resolver-for-desk-verbs.md) | 1 | L | verified | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
-| 69 | [Shared release-attestation verifier for upgrade-assay's fetched checksums](brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md) | 1 | M | todo | — | — |
+| 69 | [Shared release-attestation verifier for upgrade-assay's fetched checksums](brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md) | 1 | M | implemented | — | — |
 | 70 | [deskboot binary-pin warning tells an install ahead of the pin from one behind](brief-70-deskboot-binary-pin-warning-tells-an-install-ahead-of-the-pin-from-one-behind.md) | 1 | S | todo | — | — |
 | 71 | [upgrade-assay --to-installed: catch-up re-pin to the installed release](brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md) | 2 | L | todo | — | — |
 | 72 | [upgrade-assay --check-catchup: mechanical check of a pin-only catch-up PR](brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md) | 3 | M | todo | — | — |
@@ -566,7 +566,7 @@ which asks the gate to read a structured disposition instead of prose.
 
 | Brief | What it does | Gate |
 |---|---|---|
-| [65](brief-65-structured-verify-disposition.md) | `verifyrun` writes a `disp=` field into each witness Result cell (pass, fail, held, could-not-check, or deferred with an issue reference), and the flip reads that field. A missing, unknown or contradictory field refuses as could-not-check. Runs without the field keep the prose rules until 2027-01-31, then refuse. | human, at creation; not yet answered |
+| [65](brief-65-structured-verify-disposition.md) | `verifyrun` writes a `disp=` field into each witness Result cell (pass, fail, held, could-not-check, or deferred with an issue reference), and the flip reads that field. A missing, unknown or contradictory field refuses as could-not-check. Runs without the field keep the prose rules until 2027-01-31, then refuse. | withdrawn 2026-12-22: `statusgen/49` made the flip read the Result cell, and `statusgen/52` moves the other readers |
 
 Close-verify, the card emitter and autoflip keep the prose rules. This brief changes the flip read
 only, the same scope #6638 takes.
@@ -622,9 +622,10 @@ or opens a PR", so the skill step opens it with `deskpr`. Item 4 is reshaped: `c
 already relaunches a role at the pin, and the gap is only the launch-time record and the report.
 
 **Critical path: 69 → 71 → 72.** I verified that desk-tools/69 is the real head by reading
-`tools/desk/cmd/deskinstall/attest.go`. Its first line is `package main`, and its header says
-"There is no flag that skips this check". That showed the one verifier that the catch-up verb
-must call is in a package no other command can import. Brief 71 cannot carry its mandatory
+deskinstall's `attest.go`, before 69 moved it to `tools/desk/internal/releaseattest/attest.go`. Its
+first line was `package main`, and its header said "There is no flag that skips this check". That
+showed the one verifier that the catch-up verb must call was in a package no other command could
+import. Brief 71 cannot carry its mandatory
 attestation check until 69 lands. 70 and 73 are independent; 71 also takes 70's comparator.
 
 - Wave 1: 69, 70, 73.

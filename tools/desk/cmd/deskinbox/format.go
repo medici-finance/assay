@@ -292,7 +292,9 @@ func buildRendered(it item, d issueDetail, k, n int, now time.Time) rendered {
 	}
 
 	var reply string
-	if stated {
+	if shape := deskkit.DecisionReplyShape(d.Body); shape != "" {
+		reply = shape
+	} else if stated {
 		letters := make([]string, 0, len(options))
 		for _, o := range options {
 			letters = append(letters, o.Letter)
