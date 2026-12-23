@@ -246,16 +246,16 @@ func TestAuditChildrenRemint(t *testing.T) {
 			}
 
 			root := rootWithFile(t, board, "# board\n")
-			if _, err := stageBoardEdits(root, []boardEdit{{Path: brief, Content: []byte("# brief\n")}}); err != nil {
+			if _, err := stageBoardEdits(root, []boardEdit{{Path: brief, Content: []byte("# brief\n\n## Evidence\n| 1 | a | a |\n")}}); err != nil {
 				t.Fatal(err)
 			}
 			f.setFile(board, "# board\n")
-			f.setFile(brief, "# brief\n")
+			f.setFile(brief, "# brief\n\n## Evidence\n| 1 | a | a |\n")
 			args := []string{"example-org/tracker", "main", "--acceptance-forge", "--root", root}
 			wantLints := 2
 			if tc.shape == "evidence" {
 				args = append(args, "--evidence-file", brief)
-				f.setFile(brief, "# older brief\n")
+				f.setFile(brief, "# brief\n\n## Evidence\n")
 			} else {
 				line := `{"ts":"2026-09-07T02:00:00Z","brief":"example-stream/14","outcome":"verified","rows_passed":5,"rows_total":5,"sha":"0000002"}`
 				args = append(args, "--outcome-record", writeRepoFile(t, "record.json", line+"\n"))

@@ -904,6 +904,20 @@ type candDoer struct {
 	files   map[int]bool
 	log     []string
 	refused []string
+	pages   []*bytes.Buffer // collection pages as served, since the last reset
+}
+
+// scanned decodes the collection pages one walk read: every pull the forge listed,
+// before admitPulls omits side-branch merges (#8886).
+func (d *candDoer) scanned() (out []ghPull, err error) {
+	for _, b := range d.pages {
+		var batch []ghPull
+		if err := json.Unmarshal(b.Bytes(), &batch); err != nil {
+			return nil, err
+		}
+		out = append(out, batch...)
+	}
+	return out, nil
 }
 
 func (d *candDoer) refuse(f string, a ...any) (*http.Response, error) {
@@ -956,19 +970,28 @@ func (d *candDoer) Do(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp.Body = &candCount{r: resp.Body, d: d}
+	body := &candCount{r: resp.Body, d: d}
+	if p == coll {
+		body.page = &bytes.Buffer{}
+		d.pages = append(d.pages, body.page)
+	}
+	resp.Body = body
 	return resp, nil
 }
 
 // candCount counts decoded response bytes, per response and in aggregate.
 type candCount struct {
-	r io.ReadCloser
-	d *candDoer
-	n int64
+	r    io.ReadCloser
+	d    *candDoer
+	n    int64
+	page *bytes.Buffer // retains a collection page; nil for a file list
 }
 
 func (c *candCount) Read(p []byte) (int, error) {
 	k, err := c.r.Read(p)
+	if c.page != nil {
+		c.page.Write(p[:k])
+	}
 	c.n += int64(k)
 	c.d.total += int64(k)
 	if c.n > c.d.b.PerResp {
@@ -1103,12 +1126,20 @@ func candRecollectRun(o candRecollectOpts) (res candRecollect) {
 	var order []ghPull
 	var terminal [2]int
 	for i := range walks {
-		pulls, ok, why := cl.fetchAllPulls(candRepo)
+		d.pages = nil
+		_, ok, why := cl.fetchAllPulls(candRepo)
 		if len(d.refused) > 0 {
 			return cnc(d.refused...)
 		}
 		if !ok {
 			return cnc(fmt.Sprintf("walk %d: %s", i+1, why))
+		}
+		// The inventory records every pull the forge lists, so the snapshot comparison,
+		// terminal counts and replay positions read the pages the walk above was served,
+		// not its admitted list. candidateMembership applies the default-branch rule.
+		pulls, err := d.scanned()
+		if err != nil {
+			return cnc(fmt.Sprintf("walk %d: %v", i+1, err))
 		}
 		m := map[int]ghPull{}
 		for _, p := range pulls {
@@ -2389,6 +2420,77 @@ func TestRecollectControls(t *testing.T) {
 			if r.FilesSHA != nil && r.Number != 150 && r.Number != 20 {
 				t.Fatalf("record #%d carries files_sha256", r.Number)
 			}
+		}
+	})
+}
+
+// regression: #8973
+func TestRecollectSideBase(t *testing.T) {
+	// The inventory records every pull the forge lists. fetchAllPulls omits a merge into a
+	// side branch (#8886), so the recollect compares the pages its walk read. Candidate
+	// membership still leaves that merge out.
+	side := func(t *testing.T, n int) []ghPull {
+		w := candClone(t, candWorldPulls())
+		w[250-n].Base.Ref, w[250-n].Base.Repo.DefaultBranch = "stack/side", "main"
+		return w
+	}
+	wt := candRepoRoot(t)
+	run := func(t *testing.T, inv, cohort string, served []ghPull, out string) candRecollect {
+		t.Helper()
+		s := &candServe{walk: func(int) []ghPull { return served }, files: candWorldFiles()}
+		srv := s.start(t)
+		e := map[string]string{"ASSAY_COHORT_RECHECK": "1", "GITHUB_TOKEN": "test-token", "ASSAY_COHORT_REPLAY_OUT": out}
+		return candRecollectRun(candRecollectOpts{W: io.Discard, Getenv: candEnv(e, nil), NewDoer: func() httpDoer { return srv.Client() },
+			Base: srv.URL, Inv: inv, Cohort: cohort, Worktree: wt, Bounds: candDefaultBounds})
+	}
+
+	t.Run("positions-and-replay", func(t *testing.T) {
+		world, out := side(t, 149), filepath.Join(t.TempDir(), "rebuilt.json")
+		invPath, cohortPath, inv, _ := candWriteWorld(t, t.TempDir(), world, candWorldFiles())
+		res := run(t, invPath, cohortPath, world, out)
+		if res.Verdict != "checked-clean" {
+			t.Fatalf("%s:\n%s", res.Verdict, candNames(res.Msgs))
+		}
+		if v, msgs := compareReplay(invPath, cohortPath, out, wt, io.Discard, nil); v != "checked-clean" {
+			t.Fatalf("rebuilt replay: %s %v", v, msgs)
+		}
+		rp, err := candLoad[candReplay](out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rp.Records {
+			e, ok := candEntryOf(inv, r.Record.Number)
+			if !ok || r.Page != e.Page || r.Position != e.Position {
+				t.Fatalf("PR #%d: replay page %d position %d, inventory page %d position %d", r.Record.Number, r.Page, r.Position, e.Page, e.Position)
+			}
+		}
+		b, err := os.ReadFile(res.Receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var receipt struct {
+			Terminal []int `json:"terminal_page_counts"`
+		}
+		if err := json.Unmarshal(b, &receipt); err != nil || !reflect.DeepEqual(receipt.Terminal, []int{50, 50}) {
+			t.Fatalf("terminal page counts %v (%v), the forge served 50", receipt.Terminal, err)
+		}
+	})
+	t.Run("not-a-member", func(t *testing.T) {
+		world := side(t, 150) // #150 carries the brief's own trailer
+		invPath, cohortPath, _, c := candWriteWorld(t, t.TempDir(), world, candWorldFiles())
+		if len(c.Members) != 1 || c.Members[0].Number != 20 {
+			t.Fatalf("a side-branch merge entered the cohort: %+v", c.Members)
+		}
+		if res := run(t, invPath, cohortPath, world, ""); res.Verdict != "checked-clean" {
+			t.Fatalf("%s:\n%s", res.Verdict, candNames(res.Msgs))
+		}
+	})
+	t.Run("recorded-member", func(t *testing.T) {
+		// A cohort that lists the side-branch merge as a member is still refused.
+		invPath, cohortPath, _, _ := candWriteWorld(t, t.TempDir(), candWorldPulls(), candWorldFiles())
+		res := run(t, invPath, cohortPath, side(t, 150), "")
+		if res.Verdict != "checked-failed" || !strings.Contains(candNames(res.Msgs), "#150") {
+			t.Fatalf("%s:\n%s", res.Verdict, candNames(res.Msgs))
 		}
 	})
 }
