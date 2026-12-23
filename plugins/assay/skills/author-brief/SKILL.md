@@ -347,7 +347,10 @@ oracle: docs/investigations/<file>  # ONLY on a design brief a brittle `redesign
      no links, no URLs (a conforming filer refuses both), no repo paths, no references to
      other briefs or docs. REQUIRED at authoring time when decision-trigger is creation or
      start; when decision-trigger: spec, the EXECUTOR authors it at pickup from the
-     design/plan step and commits it into this file. -->
+     design/plan step and commits it into this file.
+     Write no reply instructions here: the filer prints the exact reply, its
+     `Ruling-Subject:` line included, from this brief's `brief:` and `version:`. Without an
+     explicit `version:` the filed issue cannot take a ruling. -->
 <3-10 lines: what is being decided and why it needs a human — enough to decide from
 this text alone>
 

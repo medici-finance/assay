@@ -124,14 +124,14 @@ func resolveGitLabAPI(root string) (gitlabAPI, error) {
 		if api.base == "" {
 			host := remoteHost(raw)
 			if host == "" {
-				return api, fmt.Errorf("CI_API_V4_URL is unset and no host could be read from the `origin` remote %q", raw)
+				return api, fmt.Errorf("CI_API_V4_URL is unset and no host could be read from the `origin` remote: %s", shownOrigin(raw))
 			}
 			api.base = "https://" + host + "/api/v4"
 		}
 		if api.project == "" {
 			path := remoteProjectPath(raw)
 			if path == "" {
-				return api, fmt.Errorf("CI_PROJECT_ID is unset and no project path could be read from the `origin` remote %q", raw)
+				return api, fmt.Errorf("CI_PROJECT_ID is unset and no project path could be read from the `origin` remote: %s", shownOrigin(raw))
 			}
 			// GitLab addresses a project by its URL-ENCODED full path, slashes included.
 			api.project = url.PathEscape(path)

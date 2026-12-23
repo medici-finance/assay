@@ -980,7 +980,60 @@ def loginlist: (try fromjson catch [])
    end) as $options
 | (($opts | length) > 0) as $stated
 
-| (if $stated
+# A decision-gate issue takes a ruling only with its own `Ruling-Subject:` line, so a bare
+# letter is never offered there. A decision record (DR-) is ruled by naming the record.
+# Mirror of deskkit's DecisionReplyShape — one wording.
+| ([(($d.body // "") | scan("<!--\\s*decision-gate:\\s*(\\S+?)\\s*-->") | .[0])
+    | select(startswith("DR-") | not)] | first) as $gateBrief
+# The pair is usable only in the fenced block the composer prints, only for the marker's own
+# brief, and only as the one subject line of the issue; subject lines are counted loosely. The
+# accepted characters are ASCII only: the lines reach a shell command.
+| (def briefpath: gsub(":"; "/") | sub("/b-(?<n>[^/]+)\\z"; "/" + .n);
+   if $gateBrief == null then null
+   else [$optionLines | to_entries[]
+         | select(.value | gsub("[^A-Za-z]+"; "") | ascii_downcase | startswith("rulingsubject")) | .key]
+     | if (length != 1) or (.[0] < 2) then null
+       else .[0] as $at | $optionLines[$at] as $line
+       | ($line | capture("^Ruling-Subject: (?<ref>[A-Za-z0-9._:/-]+)@[0-9]+ card=(?:none|sha256:[0-9a-f]{64})\\z") // null) as $s
+       | ($optionLines[$at - 1] | capture("^(?<id>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+): <option>\\z") // null) as $b
+       | if ($s != null) and ($b != null)
+            and ($optionLines[$at - 2] == "```text") and ($optionLines[$at + 1] == "```")
+            and (($s.ref | briefpath) == ($gateBrief | briefpath))
+            and (("/" + ($gateBrief | briefpath)) | endswith("/" + $b.id))
+         then {board: $b.id, line: $line, version: ($line | capture("@(?<v>[0-9]+) card=") | .v)} else null end
+       end
+   end) as $printedPair
+# The gate judges the brief's current version, so the pair is offered only when the brief's own
+# file ($d.briefFile, read by build_item) declares that same version; unread is not the same.
+| (def briefpath: gsub(":"; "/") | sub("/b-(?<n>[^/]+)\\z"; "/" + .n);
+   if $printedPair == null then null
+   else (($d.briefFile // "") | gsub("\r"; "") | split("\n")) as $f
+     | (if $f[0] != "---" then null else ($f[1:] | index("---")) end) as $end
+     | if $end == null then null
+       else $f[1:$end + 1] as $fm
+       | [$fm[] | select(startswith("version:"))] as $vs
+       | [$fm[] | select(startswith("brief:"))] as $bs
+       | if ($vs | length) != 1 or ($bs | length) != 1 then null
+         else ($vs[0] | capture("^version:[ \t]+(?<v>[1-9][0-9]*)(?:[ \t]+#.*)?[ \t]*\\z") // null) as $v
+         | ($bs[0] | capture("^brief:[ \t]+[\"']?(?<b>[A-Za-z0-9._:/-]+)[\"']?(?:[ \t]+#.*)?[ \t]*\\z") // null) as $b
+         | if $v == null or $b == null then null
+           else ("/" + ($b.b | briefpath)) as $x | ("/" + ($gateBrief | briefpath)) as $y
+           | if ($x | endswith($y)) or ($y | endswith($x)) then $v.v else null end
+           end
+         end
+       end
+   end) as $briefVersion
+| (if $printedPair != null and $printedPair.version == $briefVersion then $printedPair else null end) as $gatePair
+| (if $gatePair != null
+   then "a bare letter is not accepted on this issue: comment with both lines of its \"How to reply\" block, replacing only <option> with the option as the issue numbers it and keeping the Ruling-Subject: line exactly, on its own line."
+   elif $gateBrief != null
+   then (if $printedPair == null
+         then "this issue prints no usable Ruling-Subject: line, and a reply without one is refused. "
+         elif $briefVersion == null
+         then "do not use the reply this issue prints yet: its Ruling-Subject: line names version " + $printedPair.version + " of the brief, and the version the brief has now could not be confirmed. "
+         else "do not use the reply this issue prints: its Ruling-Subject: line names version " + $printedPair.version + " of the brief, which is now at version " + $briefVersion + ", so a reply with that line is refused. "
+         end) + "Ask the desk for the two-line reply for brief " + ($gateBrief | clean) + "; the desk prints it with: deskdecision ensure <brief-file> --at spec --dry-run"
+   elif $stated
    then "reply with one letter (" + ($options | map(.letter) | join("/")) + ") — nothing else is needed."
    else "reply with the ruling in one line; the desk restates it as lettered options before acting."
    end) as $reply
@@ -1165,9 +1218,20 @@ def loginlist: (try fromjson catch [])
    | if (. != null) and ((test("\\p{Cf}") or test("<[^>]*>")) | not) then . else null end) as $rulingText
 | (($ENV.DRIVER_LOGIN // "") as $dl
    | if ($dl | test("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\\z")) then $dl else "<driver-login>" end) as $driverLogin
-| (if $rulingText == null then "not derivable — desk to fill"
-   else "t=\"$(gh auth token --user " + $driverLogin + ")\" && [ -n \"$t\" ] && GH_TOKEN=\"$t\" gh issue comment "
-        + ($it.number | tostring) + " -R " + $it.repo + " --body " + ($rulingText | @sh)
+# On a decision-gate issue the body is the issue's own two-line reply ($gatePair): its board id
+# line with the ruling in place of `<option>`, then its subject line copied whole; without that
+# pair there is no command. The lines are separate printf arguments, so the command stays on one
+# line. They go through a variable because an interactive bash 3.2 (macOS) expands `!` even in
+# single quotes once those sit inside double quotes: ruling text must never be placed there.
+| (if $rulingText == null then null
+   elif $gateBrief == null then {pre: "", arg: ($rulingText | @sh)}
+   elif $gatePair == null then null
+   else {pre: ("b=$(printf '%s\\n' " + (($gatePair.board + ": " + $rulingText) | @sh) + " " + ($gatePair.line | @sh) + ") && "),
+         arg: "\"$b\""}
+   end) as $commandBody
+| (if $commandBody == null then "not derivable — desk to fill"
+   else $commandBody.pre + "t=\"$(gh auth token --user " + $driverLogin + ")\" && [ -n \"$t\" ] && GH_TOKEN=\"$t\" gh issue comment "
+        + ($it.number | tostring) + " -R " + $it.repo + " --body " + $commandBody.arg
    end) as $command
 
 | {
@@ -1195,6 +1259,34 @@ def loginlist: (try fromjson catch [])
 JQFMT
 }
 
+# add_brief_file <owner/repo> <number> — add to $TMP_DETAIL, as .briefFile, the file of the brief
+# the issue's decision-gate marker names, read at the default branch of the issue's repository.
+# The stream README's one link names the file. A brief that cannot be read is said so on stderr
+# and left out: the program then offers no reply line for the item, and the item still renders.
+add_brief_file() {
+  local repo="$1" number="$2" id stream num dir readme file text
+  : > "$TMP_ERR"
+  id=$(jq -r '[(.body // "") | scan("<!--\\s*decision-gate:\\s*(\\S+?)\\s*-->") | .[0]
+               | select(startswith("DR-") | not)] | (first // "")
+              | gsub(":"; "/")
+              | (capture("(?:^|/)(?<s>[A-Za-z0-9][A-Za-z0-9._-]*)/(?:b-)?(?<n>[0-9]+[a-z]?)\\z") // null)
+              | if . == null then "" else .s + " " + .n end' "$TMP_DETAIL") || id=""
+  [[ -n "$id" ]] || return 0
+  stream=${id% *} num=${id#* }
+  dir="repos/$repo/contents/docs/streams/$stream"
+  if readme=$(gh api -H 'Accept: application/vnd.github.raw' "$dir/README.md" 2>"$TMP_ERR") \
+     && file=$(printf '%s\n' "$readme" | grep -oE "\]\((\./)?brief-$num-[A-Za-z0-9._-]+\.md" \
+               | sed -e 's/^](//' -e 's|^\./||' | sort -u) \
+     && [[ "$file" != *$'\n'* ]] \
+     && text=$(gh api -H 'Accept: application/vnd.github.raw' "$dir/$file" 2>"$TMP_ERR") \
+     && text=$(printf '%s' "$text" | jq -Rs '{briefFile: .}' | jq -s '.[0] + .[1]' "$TMP_DETAIL" -); then
+    printf '%s' "$text" > "$TMP_DETAIL"
+  else
+    printf 'assay-inbox: could not read brief %s/%s for %s#%s, so its reply line is not confirmed: %s\n' \
+      "$stream" "$num" "$repo" "$number" "$(tr '\n' ' ' <"$TMP_ERR" | grep . || echo 'the stream README links no single file for it')" >&2
+  fi
+}
+
 # build_item <0-based index> — fetch the issue detail (author, body, comments) and append the
 # rendered item to $TMP_ITEMS. A detail fetch is a READ (`gh issue view`), one per item. The
 # screen needs every item READ to classify it, so every mode that classifies — the table,
@@ -1218,6 +1310,7 @@ build_item() {
   fi
   [[ -z "$detail" ]] && detail='{"detailUnavailable":true}'
   printf '%s' "$detail" > "$TMP_DETAIL"
+  case "$detail" in *Ruling-Subject:*) add_brief_file "$repo" "$number" ;; esac
 
   # The screen's inputs ride the ENVIRONMENT ($ASSAY_INBOX_RATIFIER / _TRUSTED_JSON /
   # _APPS_JSON), not a new --argjson: this exact invocation shape (jq -s --argjson k …

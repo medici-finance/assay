@@ -152,7 +152,8 @@ func binaryPinCheck(o bootOpts) (lines []string, hotfix bool, err error) {
 	if len(shimDirs) == 0 {
 		return []string{"all pinned (no cell shim directory: " + deskkit.CellMarkerEnv + " is unset, nothing shims a desk tool)"}, false, nil
 	}
-	pinTag, _, pinFound := deskkit.DeskToolsReleasePin(deskkit.NearestPinRoot(o.root), hostPlatform)
+	pinRoot := deskkit.NearestPinRoot(o.root)
+	pinTag, _, pinFound := deskkit.DeskToolsReleasePin(pinRoot, hostPlatform)
 	pin := pinTag
 	if i := strings.LastIndex(pin, "/"); i >= 0 {
 		pin = pin[i+1:]
@@ -204,7 +205,7 @@ func binaryPinCheck(o bootOpts) (lines []string, hotfix bool, err error) {
 		return nil, false, deskkit.Unverifiable(fmt.Sprintf("step %s: %s: this deskboot is stamped %s, a hotfix tag; deskboot is never a hotfix target (tool deskboot). "+
 			"Install the pinned desk-tools release's deskboot and re-run it.", stepBinaryPin, deskkit.HotfixReasonTampered, own), nil)
 	}
-	binaryPinWarnLag(pin)
+	binaryPinWarnLag(pin, pinRoot)
 	if len(hots) == 0 {
 		if !pinFound {
 			return []string{"all pinned (no desk-tools pin line to compare against; no hotfix in use)"}, false, nil
@@ -214,7 +215,6 @@ func binaryPinCheck(o bootOpts) (lines []string, hotfix bool, err error) {
 	sort.Slice(hots, func(i, j int) bool { return hots[i].tool < hots[j].tool })
 	// Each hotfix is checked against its own tool's pin line: statusgen's own line for
 	// statusgen, the desk-tools line for every desk tool. A missing line refuses that tool.
-	pinRoot := deskkit.NearestPinRoot(o.root)
 	toolPin := func(tool string) (string, bool) {
 		t, ok := deskkit.HotfixToolPin(pinRoot, tool, hostPlatform)
 		if i := strings.LastIndex(t, "/"); i >= 0 {
@@ -303,7 +303,7 @@ func binaryPinShimRefusal(tool, pinDir, format string, a ...any) error {
 // ownTagVerdict classifies this deskboot's own release tag against the worktree's pin:
 // "refuse" for a hotfix-stamped deskboot (deskboot is never a hotfix, so one is a build or
 // install that must not run), "pinned" for the same release, "warn" for anything else (an
-// install lagging a re-pin, or an unstamped build).
+// install behind or ahead of the pin, or a tag that is not a release's).
 func ownTagVerdict(own, pin string) string {
 	switch {
 	case deskkit.IsHotfix(own):
@@ -315,14 +315,30 @@ func ownTagVerdict(own, pin string) string {
 	}
 }
 
-// binaryPinWarnLag is the WARN-only line: this deskboot is the pinned install, and when its
-// own release tag is not the worktree's pin the install lags a re-pin. It never refuses (the
-// hotfix-stamped case is refused by binaryPinCheck before this runs).
-func binaryPinWarnLag(pin string) {
+// binaryPinWarnLag is the WARN-only line for a deskboot whose own release tag is not the
+// worktree's pin. Several repos can share one install, so either side can be the older one, and
+// each direction has its own remedy: an install behind the pin is reinstalled; an install ahead
+// of it means the pin at root is re-pinned, never that the older release is installed. Tags with
+// no release order get a neutral line that names no remedy. It never refuses (the hotfix-stamped
+// case is refused by binaryPinCheck before this runs).
+func binaryPinWarnLag(pin, root string) {
 	own := deskkit.ReleaseTag
 	if pin == "" || own == "" || ownTagVerdict(own, pin) != "warn" {
 		return
 	}
-	fmt.Fprintf(os.Stderr, "deskboot: WARN %s: the installed deskboot is %s but the pin is %s — the installed desk tools lag the pin; install the pinned release\n",
-		stepBinaryPin, own, pin)
+	order, ok := deskkit.CompareReleaseTags(own, pin)
+	switch {
+	case ok && order > 0:
+		// upgrade-assay --to takes only the bare tag, so a `<artifact>/` prefix is dropped.
+		bare := own[strings.LastIndex(own, "/")+1:]
+		fmt.Fprintf(os.Stderr, "deskboot: WARN %s: the installed desk tools are %s, ahead of this repo's pin %s — the pin is behind the install; "+
+			"re-pin this repo to %s (upgrade-assay --root %s --to %s --fetch), never reinstall the older release\n",
+			stepBinaryPin, bare, pin, bare, deskkit.ShellQuote(root), bare)
+	case ok && order < 0:
+		fmt.Fprintf(os.Stderr, "deskboot: WARN %s: the installed deskboot is %s but the pin is %s — the installed desk tools lag the pin; install the pinned release\n",
+			stepBinaryPin, own, pin)
+	default:
+		fmt.Fprintf(os.Stderr, "deskboot: WARN %s: the installed deskboot is %s and the pin is %s — the two tags differ and could not be ordered\n",
+			stepBinaryPin, own, pin)
+	}
 }

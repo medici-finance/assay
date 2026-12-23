@@ -55,7 +55,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -615,7 +614,7 @@ func doraCouldNotCheckWhich(restoreCNC, leadCNC bool) string {
 
 // doraTargetRepo resolves the target repo, repo-agnostically:
 //  1. $GITHUB_REPOSITORY (set in every GitHub Actions job)
-//  2. the checkout's own git remote origin
+//  2. the checkout's own git remote origin, on github.com (the host the reads go to)
 //
 // There is no third, forge-CLI step (forge-neutral/18): an earlier `gh repo view`
 // fallback shelled the forge CLI, and in the process's working directory rather than
@@ -627,31 +626,11 @@ func doraTargetRepo(root string) string {
 	if r := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); r != "" {
 		return r
 	}
-	if out, err := exec.Command("git", "-C", root, "remote", "get-url", "origin").Output(); err == nil {
-		if r := ownerRepoFromURL(strings.TrimSpace(string(out))); r != "" {
-			return r
-		}
-	}
-	return ""
-}
-
-// ownerRepoFromURL extracts "owner/repo" from an origin URL (SSH or HTTPS,
-// tolerating the :443 host form the house uses).
-func ownerRepoFromURL(url string) string {
-	url = strings.TrimSuffix(url, ".git")
-	if strings.HasPrefix(url, "https://") {
-		rest := strings.TrimPrefix(url, "https://")
-		_, after, ok := strings.Cut(rest, "/") // drop host[:port]
-		if ok {
-			return after
-		}
+	raw, err := remoteOriginURL(root)
+	if err != nil {
 		return ""
 	}
-	if strings.Contains(url, "@") && strings.Contains(url, ":") {
-		_, after, _ := strings.Cut(url, ":")
-		return after
-	}
-	return ""
+	return originRepoOn(raw, "github.com")
 }
 
 // --- the production REST source ---------------------------------------------

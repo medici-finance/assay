@@ -49,7 +49,7 @@ consumers:
   - "statusgen/briefinfo.go: follow-up statusgen/49 (this brief; brief --check-verified agrees with verifyflip on every corpus case)"
   - "tools/desk/cmd/deskevidence/outcomeflip.go: follow-up statusgen/49 (this brief; the paired landing is the one sanctioned order for the flip and the verified outcome record)"
   - "close-verify and the autoflip contradiction check (closeVerifyHeldRefusal, verifyPassHeldContradiction): out-of-scope (the ruling scopes this brief to the verified flip; moving them onto the reader is deferred to an unauthored follow-up once this reader merges)"
-  - "desk-tools/65 (typed row disposition written by the verifier tooling): out-of-scope (it changes what the writer records and has its own open decision; this reader takes the Result cell as data, so a typed token added there is read by it unchanged)"
+  - "desk-tools/65 (typed row disposition written by the verifier tooling): out-of-scope (it would have changed what the writer records; it had its own decision, #9609, and was withdrawn on 2026-12-22)"
 id: 4ab809b9-d177-4545-b32c-6a50ff6ef699
 ---
 
