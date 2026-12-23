@@ -331,6 +331,7 @@ async function send(node,isAck=false){
       if(button)button.disabled=true;
     }
     const problem=partial ? "GitHub received the action, but a later step failed. Check the issue before doing anything else." :
+      r.status===422 && detail ? detail :
       r.status===409 ? "This issue changed or closed. Check GitHub and reopen the issue before replying." :
       r.status===403 ? "GitHub access could not be confirmed. Check your account and repository access." :
       (!r.status || r.status>=500) ? "Couldn’t confirm the result. Check the issue on GitHub before retrying." :

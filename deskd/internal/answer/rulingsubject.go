@@ -52,7 +52,9 @@ func rulingReply(issueBody string, req AnswerRequest) (string, error) {
 		return "", noSubject(brief)
 	}
 	if req.Option == "" || strings.ContainsAny(string(req.Option), "\r\n") {
-		return "", fmt.Errorf("%w: this issue is ruled by choosing one of its options", ErrNoRulingSubject)
+		return "", fmt.Errorf("%w: this issue is ruled by choosing one of its options. If this page lists none to choose, "+
+			"comment on the GitHub issue itself, from your own account, with both lines of its \"How to reply\" block, "+
+			"replacing <option> with your choice", ErrNoRulingSubject)
 	}
 	if len(subjectLines(strings.Split(strings.ReplaceAll(req.Text, "\r", "\n"), "\n"))) > 0 {
 		return "", fmt.Errorf("%w: the text carries a Ruling-Subject: line of its own; leave it out, the issue's line is added for you", ErrNoRulingSubject)
@@ -72,5 +74,6 @@ func subjectLines(lines []string) (at []int) {
 
 func noSubject(brief string) error {
 	return fmt.Errorf("%w: this issue prints no usable Ruling-Subject: line. Ask the desk for the two-line reply for brief %q; "+
-		"the desk prints it with: deskdecision ensure <brief-file> --at spec --dry-run", ErrNoRulingSubject, brief)
+		"the desk prints it with: deskdecision ensure <brief-file> --at spec --dry-run. "+
+		"Then comment on the GitHub issue itself with both lines, from your own account", ErrNoRulingSubject, brief)
 }

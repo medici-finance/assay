@@ -81,7 +81,7 @@ func TestDecisionBodyRulingSubject(t *testing.T) {
 func TestDecisionBodyNoSubject(t *testing.T) {
 	const marker = "<!-- decision-gate: example:ex:sdlc:18 -->\n"
 	const pair = "```text\nsdlc/18: <option>\nRuling-Subject: example:ex:sdlc:b-18@2 card=none\n```\n"
-	const ask = "deskdecision ensure"
+	const ask = "deskdecision ensure <brief-file> --at spec --dry-run. Then comment on the GitHub issue itself with both lines"
 	for _, tc := range []struct{ name, body, option, text, want string }{
 		{"older issue", marker, "1", "", ask},
 		{"two lines", marker + pair + "\n> ruling subject: other\n", "1", "", ask},
