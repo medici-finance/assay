@@ -358,8 +358,8 @@ func (c *Client) listByLabel(ctx context.Context, repo Repo, label string, known
 			return numbers, false, true, nil
 		}
 		last := known[next]
-		// A full last page can gain a successor while its own body, and so its
-		// ETag, stays the same. It is never asked for conditionally.
+		// A full last page can gain a successor while its own body stays the
+		// same, and its ETag may not show that. It is never asked conditionally.
 		if last.full && last.next == "" {
 			last = listPage{}
 		}
