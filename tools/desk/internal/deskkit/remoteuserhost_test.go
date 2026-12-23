@@ -37,6 +37,7 @@ func TestRemoteUserHostChars(t *testing.T) {
 		"[other.example]" + at + ":" + path: false,
 		"ssh://" + encoded:                  false,
 		"ssh://github.com/" + path:          true,
+		user + "[alias.example]:" + path:    false,
 	} {
 		if got := samePinLocation(local, pin); got != want {
 			t.Errorf("samePinLocation(%q) = %v, want %v", local, got, want)
