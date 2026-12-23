@@ -86,6 +86,8 @@ func TestDecisionBodyNoSubject(t *testing.T) {
 		{"older issue", marker, "1", "", ask},
 		{"two lines", marker + pair + "\n> ruling subject: other\n", "1", "", ask},
 		{"line of another brief", marker + strings.ReplaceAll(pair, "18", "19"), "1", "", ask},
+		{"subject of another brief", marker + strings.Replace(pair, "b-18", "b-19", 1), "1", "", ask},
+		{"board id of another brief", marker + strings.Replace(pair, "sdlc/18", "sdlc/19", 1), "1", "", ask},
 		{"line in a comment", marker + "<!--\n" + pair + "-->\n", "1", "", ask},
 		{"no option", marker + pair, "", "keep it", "choosing one of its options"},
 		{"option of two lines", marker + pair, "1\nx", "", "choosing one of its options"},

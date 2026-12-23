@@ -274,7 +274,7 @@ func TestGateReplyReadsBrief(t *testing.T) {
 		{"same version", map[string]string{dir + "README.md": readme, dir + "brief-18-t.md": gateBriefFile("2")}, "both lines"},
 		{"newer version", map[string]string{dir + "README.md": readme, dir + "brief-18-t.md": gateBriefFile("3")}, "now at version 3"},
 		{"no README", map[string]string{dir + "brief-18-t.md": gateBriefFile("2")}, "could not be confirmed"},
-		{"two candidates", map[string]string{dir + "README.md": readme + "[V](brief-18-v.md)", dir + "brief-18-t.md": gateBriefFile("2")}, "could not be confirmed"},
+		{"two candidates", map[string]string{dir + "README.md": readme + "[V](brief-18-v.md)", dir + "brief-18-t.md": gateBriefFile("2"), dir + "brief-18-v.md": gateBriefFile("2")}, "could not be confirmed"},
 		{"no file", map[string]string{dir + "README.md": readme}, "could not be confirmed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
