@@ -134,10 +134,8 @@ func (h *hostBaseline) recheck(ff map[string]failFirst, risky map[string]bool) e
 // baselineLogsIntact requires every risk-bearing row to hold a decided base
 // state whose retained private output is still the file and digest recorded.
 func baselineLogsIntact(logs *baseOutputLog, ff map[string]failFirst, risky map[string]bool) error {
-	dir, err := logs.dir.Stat(".")
-	currentDir, pathErr := os.Lstat(logs.dir.Name())
-	if err != nil || pathErr != nil || !os.SameFile(dir, currentDir) || dir.Mode().Perm() != 0700 {
-		return fmt.Errorf("protected baseline log directory changed")
+	if err := baselineDirIntact(logs); err != nil {
+		return err
 	}
 	for id := range risky {
 		f := ff[id]
@@ -145,14 +143,34 @@ func baselineLogsIntact(logs *baseOutputLog, ff map[string]failFirst, risky map[
 		if !ok || (f.State != baseRed && f.State != baseGreen) || entry.digest != f.OutputDigest || entry.name != f.LogName {
 			return fmt.Errorf("row %s lacks a completed comparison with retained output", id)
 		}
-		info, err := logs.dir.Lstat(entry.name)
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
-			return fmt.Errorf("row %s lost its private baseline log", id)
+		if err := baselineLogIntact(logs, entry, f); err != nil {
+			return fmt.Errorf("row %s: %w", id, err)
 		}
-		data, err := logs.dir.ReadFile(entry.name)
-		if err != nil || fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != entry.digest {
-			return fmt.Errorf("row %s baseline output changed", id)
-		}
+	}
+	return nil
+}
+
+// baselineLogIntact checks the private bytes without interpreting a verdict.
+func baselineLogIntact(logs *baseOutputLog, entry baseOutputRecord, f failFirst) error {
+	if entry.name == "" || entry.digest != f.OutputDigest || entry.name != f.LogName {
+		return fmt.Errorf("baseline log binding changed")
+	}
+	info, err := logs.dir.Lstat(entry.name)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		return fmt.Errorf("lost its private baseline log")
+	}
+	data, err := logs.dir.ReadFile(entry.name)
+	if err != nil || fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != entry.digest {
+		return fmt.Errorf("baseline output changed")
+	}
+	return nil
+}
+
+func baselineDirIntact(logs *baseOutputLog) error {
+	dir, err := logs.dir.Stat(".")
+	currentDir, pathErr := os.Lstat(logs.dir.Name())
+	if err != nil || pathErr != nil || !os.SameFile(dir, currentDir) || dir.Mode().Perm() != 0700 {
+		return fmt.Errorf("protected baseline log directory changed")
 	}
 	return nil
 }

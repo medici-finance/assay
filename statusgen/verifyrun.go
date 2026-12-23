@@ -3677,7 +3677,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		var why string
 		protectedExecution, transitionDescriptor, transitionRun, why = containerAcceptance(container.cell, *transitionRecord, verify, root)
 		if why != "" {
-			fmt.Fprintln(stderr, why)
+			_, _ = fmt.Fprintln(stderr, why)
 			return verifyrunExitCouldNot
 		}
 	} else if *transitionRecord != "" && admittedHome != "" {
@@ -3774,6 +3774,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		return verifyrunExitCouldNot
 	}
 	journal := journalTable(verify)
+	var parentRows map[string]failFirst
+	var parentLogs *baseOutputLog
 	var journalCheck []byte
 	if journal {
 		if comparison == nil || !netnsContainer || *serviceLane != serviceLaneWitnessJob {
@@ -4060,6 +4062,26 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if comparison != nil {
 			comparison.retain(retained)
 		}
+		// Enrolled comparisons run the pinned programs in place of shell
+		// probes. D7 additionally requires every original command on the
+		// parent, including separate disposable PostgreSQL instances.
+		if journalRun {
+			if err := journalPrograms(ff); err != nil {
+				_, _ = fmt.Fprintln(stderr, err)
+				return verifyrunExitCouldNot
+			}
+			parentLogs, ferr = newBaseOutputLog(root, filepath.Join(*baseLog, "observed"), baseRoot)
+			if ferr != nil {
+				_, _ = fmt.Fprintln(stderr, ferr)
+				return verifyrunExitCouldNot
+			}
+			defer parentLogs.close()
+			parentRows, ferr = runFailFirstBase(plan, *sandbox, baseRoot, base, rows, journalComparisons(), *timeout, false, parentLogs)
+			if ferr != nil {
+				_, _ = fmt.Fprintln(stderr, ferr)
+				return verifyrunExitCouldNot
+			}
+		}
 		if controlsMode {
 			controls, ferr = executeControls(baseRoot, transitionDescriptor, attestation, container.moduleCache, verify, plan, *timeout, ff, retained)
 			if ferr != nil {
@@ -4123,14 +4145,14 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// The rule-51 lane stamps the head run only, never a fail-first base run.
 	plan.rule51 = *rule51Mode
 	ws := runWitnessesSandboxed(plan, *sandbox, root, rows, runner, runnerSource, executionTree, nowFunc().Format("2006-01-02"), *timeout, *ci)
+	if journal {
+		journalDiagnostics(ff, ws)
+	}
 	if comparison != nil {
 		if err := comparison.recheck(ff, riskyIDs); err != nil {
 			_, _ = fmt.Fprintln(stderr, "protected fail-first:", err)
 			return verifyrunExitCouldNot
 		}
-	}
-	if journal {
-		journalDiagnostics(ff, ws)
 	}
 	if ff != nil {
 		for i := range ws {
@@ -4287,7 +4309,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "statusgen verifyrun: %s; the run stopped and no witness was written\n", why)
 		return verifyrunExitCouldNot
 	}
-	if ff != nil {
+	if journalRun {
+		if err := journalObserved(parentRows, parentLogs, ws); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return verifyrunExitCouldNot
+		}
+		if err := journalRetention(container.cell.RunnerTree, ws, ff); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return verifyrunExitCouldNot
+		}
+		_, _ = fmt.Fprintln(stdout, "Journal comparisons retained for independent closure. No acceptance credit.")
+	} else if ff != nil {
 		worst = foldFailFirst(ws, ff, riskyIDs, worst, ffCrossRepo, stdout)
 	}
 	fmt.Fprintln(stdout)

@@ -24,7 +24,9 @@ func journalTransport(t *testing.T) (bracketReceipt, []witness) {
 		if journalService(w.ID) {
 			w.ServiceLane = serviceLaneWitnessJob
 		}
-		w.Base = failFirstCell(ffShort(journalParent), baseRed, 1, fixtureSource) + " · delivering=" + ffShort(journalDelivery) + fmt.Sprintf(" output=sha256:%s log=row-%06d.log", acceptanceSHA(nil), i+1)
+		digest := acceptanceSHA([]byte("row " + row.ID))
+		history := []string{"green", "green", "green", "red", "red", "unproven", "red", ""}[i]
+		w.Base = fmt.Sprintf("base=%s unproven · head=%s · comparison=%s:%s historical=%s · delivering=%s output=sha256:%s log=row-%06d.log", ffShort(journalParent), fixtureSource, fixtureSource, digest, history, ffShort(journalDelivery), digest, i+1)
 		if w.ID == "8" {
 			w.State = stateAuthorAdded
 			w.Base = failFirstCell("", baseNotSelected, -1, fixtureSource)
@@ -101,7 +103,12 @@ func TestJournalSourceClose(t *testing.T) {
 		i        int
 		from, to string
 	}{
-		{2, "red rc=1", "green rc=0"}, {5, "red rc=1", "red rc=2"}, {5, "red rc=1", "unproven"},
+		{2, "historical=green", "historical=red"}, {5, "historical=unproven", "historical=red"}, {5, "unproven · head", "red rc=2 · head"},
+		{0, "historical=green", "historical=unproven"}, {1, "historical=green", "historical=unproven"},
+		{3, "historical=red", "historical=green"}, {4, "historical=red", "historical=green"}, {6, "historical=red", "historical=unproven"},
+		{5, "comparison=" + fixtureSource, "comparison=" + journalFirst},
+		{2, "output=sha256:" + acceptanceSHA([]byte("row 3")), "output=sha256:" + acceptanceSHA(nil)},
+		{2, " · delivering=" + ffShort(journalDelivery), " · delivering=" + ffShort(journalFirst)},
 		{4, "log=row-000005", "log=row-000007"}, {7, "not-selected", "red rc=1"},
 		{7, "execution exit=0", "execution exit=1"}, {7, "author-added; execution", "pass"},
 		{6, "sandbox=container-netns", "sandbox=container-netns service-lane=witness-job"},
@@ -111,6 +118,24 @@ func TestJournalSourceClose(t *testing.T) {
 		c.rows[bad.i] = strings.Replace(c.rows[bad.i], bad.from, bad.to, 1)
 		if c.rows[bad.i] == block.rows[bad.i] || journalClose(r, c, obs) == nil {
 			t.Fatalf("failed negative control %+v", bad)
+		}
+	}
+	repeated := append([]string(nil), block.rows...)
+	repeated[1] = strings.ReplaceAll(repeated[1], acceptanceSHA([]byte("row 2")), acceptanceSHA([]byte("row 1")))
+	if journalTransportRows(fixtureSource, repeated) == nil || journalRetention(fixtureSource, ws, nil) == nil {
+		t.Fatal("replayed seal or missing retained output")
+	}
+	for i, w := range ws[:7] {
+		old := failFirstCell(ffShort(journalParent), baseRed, 1, fixtureSource) + " · delivering=" + ffShort(journalDelivery) + fmt.Sprintf(" output=sha256:%s log=row-%06d.log", acceptanceSHA(nil), i+1)
+		for _, bad := range []string{old, failFirstCell(ffShort(journalParent), baseUnproven, -1, fixtureSource), w.Base + " extra"} {
+			if journalParentSeal(w.ID, fixtureSource, bad) {
+				t.Fatalf("accepted unsealed or ambiguous row %s", w.ID)
+			}
+		}
+	}
+	for _, w := range ws[:3] {
+		if journalParentSeal(w.ID, fixtureSource, strings.Replace(w.Base, "historical=green", "historical=red", 1)) {
+			t.Fatal("lost preservation check", w.ID)
 		}
 	}
 	ff := map[string]failFirst{"3": {State: baseGreen}, "6": {State: baseRed, Exit: 2}, "7": {State: baseRed, Exit: 1}}
@@ -130,6 +155,14 @@ func TestJournalProjection(t *testing.T) {
 	current := "\n" + table
 	original := getFile(t, "testdata/journal-original-intro.txt") + "\n| # | original"
 	projected, err := journalProjection(original, current)
+	p := protectedPlan{Delivery: journalDelivery, DeliveryParent: journalParent, Verify: projected, Changes: journalChanges}
+	if !journalProofTables(p, current) || journalProofTables(p, projected) || journalProofTables(p, current+" ") {
+		t.Fatal("journal proof source binding")
+	}
+	p.Verify = current
+	if journalProofTables(p, current) {
+		t.Fatal("grants promoted to obligation")
+	}
 	if err != nil || len(briefVerifyRows(projected)) != 7 || strings.Contains(projected, "| 8 |") {
 		t.Fatal("invalid obligation projection", err)
 	}
@@ -138,5 +171,57 @@ func TestJournalProjection(t *testing.T) {
 	}
 	if _, err = journalProjection("extra"+original, current); err == nil {
 		t.Fatal("changed historical context accepted")
+	}
+}
+
+// regression: #9588
+func TestJournalObservedParent(t *testing.T) {
+	_, ws := journalTransport(t)
+	logs, err := newBaseOutputLog(t.TempDir(), filepath.Join(canonicalPath(t.TempDir()), "observed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logs.close()
+	rows := map[string]failFirst{}
+	programs := map[string]failFirst{}
+	for i, w := range ws[:7] {
+		if err := logs.record(w.ID, []byte(w.ID)); err != nil {
+			t.Fatal(err)
+		}
+		entry := logs.rows[w.ID]
+		f := failFirst{State: baseUnproven, Base: ffShort(journalParent), Exit: 1, OutputDigest: entry.digest, LogName: entry.name}
+		if i < 3 {
+			f.State, f.Exit = baseGreen, 0
+		}
+		if w.ID == "6" {
+			f.Exit = 2
+		}
+		rows[w.ID] = f
+		f.State = baseUnproven
+		f.Head = fixtureSource
+		f.Delivering = ffShort(journalDelivery)
+		programs[w.ID] = f
+	}
+	if journalPrograms(rows) == nil || journalPrograms(programs) != nil {
+		t.Fatal("comparison registration")
+	}
+	if err := journalObserved(rows, logs, ws); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range ws[:7] {
+		f := rows[w.ID]
+		bad := f
+		bad.Exit = 127
+		rows[w.ID] = bad
+		if journalObserved(rows, logs, ws) == nil {
+			t.Fatal("missing runner", w.ID)
+		}
+		rows[w.ID] = f
+	}
+	if err := os.WriteFile(filepath.Join(logs.dir.Name(), rows["1"].LogName), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if journalObserved(rows, logs, ws) == nil {
+		t.Fatal("changed original log")
 	}
 }

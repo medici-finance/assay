@@ -93,14 +93,50 @@ func journalExecution(r bracketReceipt, ff openFailFirst, lane, log, pack string
 		lane == serviceLaneWitnessJob && log != "" && pack == "" && !partial
 }
 
+// journalParentSeal checks the wire format only. It cannot grant a row
+// credit. The shared reader must reproduce and authenticate the seal on
+// both runs. Do not turn an unproven parent into a synthetic exit code.
+func journalParentSeal(id, source, cell string) bool {
+	if !hex40Re.MatchString(source) {
+		return false
+	}
+	prefix := failFirstCell(ffShort(journalParent), baseUnproven, -1, source) + " · comparison=" + source + ":"
+	payload, ok := strings.CutPrefix(cell, prefix)
+	digest, rest, found := strings.Cut(payload, " historical=")
+	if !ok || !found || !hex64Re.MatchString(digest) || digest == strings.Repeat("0", 64) {
+		return false
+	}
+	history, tail, found := strings.Cut(rest, " · delivering=")
+	if !found || tail != ffShort(journalDelivery)+" output=sha256:"+digest+" log=row-00000"+id+".log" {
+		return false
+	}
+	switch id {
+	case "1", "2", "3":
+		return history == baseGreen
+	case "4", "5", "7":
+		return history == baseRed
+	case "6":
+		return history == baseUnproven
+	default:
+		return false
+	}
+}
+
 // A comparison may produce useful diagnostics without being a successful
 // Kubernetes run. Never seal an unavailable comparison as a failing assertion.
 func journalClose(r bracketReceipt, block containerBlock, observation string) error {
 	if !journalReceipt(r) || !sha256DigestRe.MatchString(observation) {
 		return fmt.Errorf("journal comparison requires the admitted cache and Kubernetes observation")
 	}
+	return journalTransportRows(r.RunnerTree, block.rows)
+}
+
+// The witness process may retain a complete single run before its peer
+// exists. It may not upgrade any row or omit the supplemental execution.
+func journalTransportRows(source string, lines []string) error {
+	seen := map[string]bool{}
 	n := 0
-	for _, raw := range block.rows {
+	for _, raw := range lines {
 		if witnessSeparatorLine(raw) {
 			continue
 		}
@@ -114,20 +150,97 @@ func journalClose(r bracketReceipt, block containerBlock, observation string) er
 		if !journalWitness(id, result) || (n < 8 && !strings.HasPrefix(result, "pass ")) {
 			return fmt.Errorf("journal comparison row %s lacks its required execution result", id)
 		}
-		want := failFirstCell("", baseNotSelected, -1, r.RunnerTree)
-		if n < 8 {
-			f, ok := failFirstOf(raw)
-			if !ok || f.OutputDigest == "" {
-				return fmt.Errorf("journal comparison row %s lacks retained parent output", id)
+		cell := strings.TrimSpace(cells[witnessCellBase])
+		if n == 8 {
+			if cell != failFirstCell("", baseNotSelected, -1, source) {
+				return fmt.Errorf("runtime grants must be supplemental")
 			}
-			want = failFirstCell(ffShort(journalParent), baseRed, 1, r.RunnerTree) + " · delivering=" + ffShort(journalDelivery) + " output=" + f.OutputDigest + fmt.Sprintf(" log=row-%06d.log", n)
-		}
-		if strings.TrimSpace(cells[witnessCellBase]) != want {
-			return fmt.Errorf("journal comparison row %s has unexpected parent evidence", id)
+		} else {
+			m := baseOutputCellRe.FindStringSubmatch(cell)
+			if !journalParentSeal(id, source, cell) || m == nil || seen[m[1]] {
+				return fmt.Errorf("journal comparison row %s lacks distinct sealed parent evidence", id)
+			}
+			seen[m[1]] = true
 		}
 	}
 	if n != 8 {
 		return fmt.Errorf("incomplete journal comparison")
+	}
+	return nil
+}
+
+// The standard fail-first exit describes credit. For a journal Job the
+// transport exit describes retention only. Require the native reader to
+// recognize each unproven record, with its exact retained output, before
+// handing the Job back to the host. Older readers cannot complete this path.
+func journalRetention(source string, ws []witness, ff map[string]failFirst) error {
+	var lines []string
+	for _, w := range ws {
+		line := w.row()
+		lines = append(lines, line)
+		if w.ID == "8" {
+			continue
+		}
+		parsed, ok := failFirstOf(line)
+		if !ok || parsed.State != baseUnproven || parsed.OutputDigest == "" || parsed != ff[w.ID] {
+			return fmt.Errorf("journal row %s has no matching retained comparison", w.ID)
+		}
+	}
+	return journalTransportRows(source, lines)
+}
+
+func journalProofTables(p protectedPlan, source string) bool {
+	return p.Delivery == journalDelivery && p.DeliveryParent == journalParent &&
+		p.Changes == journalChanges && acceptanceSHA([]byte(source)) == journalSourceSHA &&
+		acceptanceSHA([]byte(p.Verify)) == journalEffectiveSHA
+}
+
+// The original command and the controlled comparison are both mandatory.
+// A plain shell failure, an unselected row or a missing runner is never
+// a replacement comparison. The transport reader checks the full cell.
+func journalPrograms(ff map[string]failFirst) error {
+	for id := range journalComparisons() {
+		f := ff[id]
+		if f.State != baseUnproven || f.Base != ffShort(journalParent) || f.Delivering != ffShort(journalDelivery) || f.OutputDigest == "" || f.LogName == "" || !hex40Re.MatchString(f.Head) {
+			return fmt.Errorf("journal row %s requires an enrolled comparison before dispatch", id)
+		}
+	}
+	return nil
+}
+
+// Actual parent execution is a veto only. Never manufacture historical
+// proof from the status of a shell wrapper. Keep raw bytes separate from
+// the deterministic comparison log which the closure reader reproduces.
+func journalObserved(rows map[string]failFirst, logs *baseOutputLog, ws []witness) error {
+	if logs == nil || len(logs.rows) != 7 || len(ws) != 8 {
+		return fmt.Errorf("incomplete journal parent execution")
+	}
+	if err := baselineDirIntact(logs); err != nil {
+		return err
+	}
+	for i, w := range ws[:7] {
+		id := fmt.Sprint(i + 1)
+		f, ok := rows[id]
+		if w.ID != id || !ok || f.Base != ffShort(journalParent) || f.OutputDigest == "" {
+			return fmt.Errorf("journal parent row %s unavailable", id)
+		}
+		// The pinned consumer check cannot see the later delivery from
+		// its parent. Only the replayed range evaluator identifies why.
+		if id == "6" {
+			if f.State != baseUnproven || f.Exit != 2 {
+				return fmt.Errorf("unexpected journal range observation")
+			}
+		} else if strings.Contains(w.Base, " historical=green ") {
+			if f.State != baseGreen || f.Exit != 0 {
+				return fmt.Errorf("journal preservation row %s did not pass at parent", id)
+			}
+		} else if f.Exit != 1 || f.State == baseGreen || f.State == baseNotSelected {
+			return fmt.Errorf("journal row %s contradicts its change comparison", id)
+		}
+		entry := logs.rows[id]
+		if err := baselineLogIntact(logs, entry, f); err != nil {
+			return fmt.Errorf("journal row %s: %w", id, err)
+		}
 	}
 	return nil
 }

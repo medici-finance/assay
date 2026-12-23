@@ -846,11 +846,19 @@ Each execution of rows 1, 2, 4 and 5 gets a fresh disposable PostgreSQL
 instance. Rows 3, 6 and 7 run without a database. Row 8 must succeed on
 its own instance at head and receives no acceptance credit.
 
-Retain the seven parent logs privately. Close requires the Kubernetes
-observation, ordered results and matching log digests. A parent pass,
-unavailable comparison or missing grants result blocks success. Inspect the
-logs for setup failures before counting any exit 1 as an assertion failure.
-Image qualification and independent verification remain separate gates.
+Retain the seven original parent command logs under `observed/` in the
+private log directory, separate from the reproducible proof records. Closing a bracket records one run.
+It requires the Kubernetes observation, ordered results, matching log
+digests and the separate grants result. For [option 1b](https://github.com/medici-finance/assay/issues/9527#issuecomment-8001121024),
+transport only sealed comparisons. Preserve the historical result. Rows
+1, 2 and 3 require preservation, row 6 the original range refusal, and
+rows 4, 5 and 7 an established mismatch. Never substitute a shell exit or a missing
+test for that mismatch.
+
+A transport check grants no credit. The shared reader must replay the
+approved definitions and authenticate both admissions before closure.
+Until matching readers, actual row programs, independent approvals and
+a qualified image are available, keep the journal profile disabled.
 
 ### Protected first-parent comparison for forge-neutral/39
 
