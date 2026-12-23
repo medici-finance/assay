@@ -114,8 +114,8 @@ is unaffected by any of this.
 
 When --brief-path is given, the evidence content (from --evidence-file) is appended
 to the brief file at --brief-path in the Evidence section, and THAT file is committed.
-Otherwise the file at --evidence-file is committed as-is. Two targets are refused there: a
-path under docs/streams/verify-outcomes/ (use --outcome-record), and a brief whose text
+Otherwise the file at --evidence-file is committed as-is. Two targets are refused there: any
+path in the outcome records directory (use --outcome-record), and a brief whose text
 outside ## Evidence differs from the target branch's copy (use --brief-path).
 
 The target path (--brief-path when set, --evidence-file otherwise) must resolve under
