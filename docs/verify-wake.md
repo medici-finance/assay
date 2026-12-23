@@ -69,11 +69,30 @@ First match wins.
 |---|---|---|---|
 | explicit-recheck receipt newer than the hold | any | any (not read) | dispatchable: "recheck: <reason>" |
 | absent or incomplete | — | — | dispatchable once: "classification pass, writes a receipt", unless the Evidence verdict holds the brief |
+| complete, blocker class `environment`, `check-definition` or `human-action` | only source files changed (no brief input) | open, and its thread has no reply since the hold | **wait** — next actor from the blocker class |
 | complete | changed | any | dispatchable: "inputs changed: <path>" |
 | complete | unchanged | closed | dispatchable: "blocker closed: <ref>" |
 | complete | unchanged | open | **wait** — next actor from the blocker class |
 | complete | could-not-check | any | held, surfaced as could-not-check |
 | complete | unchanged | could-not-check | held, surfaced as could-not-check |
+
+The third row is the hold through a source-only change. A changed source file can repair an
+`implementation` defect, so that class still wakes on any declared input, and an `unknown`
+one keeps its classification pass. It cannot supply a missing environment capability, correct
+a Verify definition or stand in for a human act, so for those three classes it wakes the brief
+only together with one of:
+
+- a changed brief input (`brief:<brief>`, or `file:<brief>` on a receipt with no `brief:`
+  key), which is where a Verify-table repair shows;
+- a closed blocker;
+- a comment on the blocker, created after the receipt's `ts`, from an account other than the
+  receipt's verifier and the bound verifier role.
+
+The row applies only on two positive reads: the blocker is open, and its whole thread was read
+and holds no such comment. A blocker or thread that is could-not-check, a `--no-forge` plan
+and a source with no thread read all fall through to the fourth row, so the brief is
+dispatched as before. A label change or a cross-reference is not a reply. An explicit recheck still
+overrides the hold.
 
 The explicit recheck is the first row so that it overrides every hold below it. A recheck
 receipt older than the hold has been superseded by the hold.

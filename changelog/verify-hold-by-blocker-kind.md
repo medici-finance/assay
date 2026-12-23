@@ -1,0 +1,2 @@
+### Changed
+- `verifyloop plan` no longer re-dispatches a held brief because a declared source file changed when the hold's blocker is `environment`, `check-definition` or `human-action`, the blocker is read open, and nobody but the verifier has replied on it since the hold. A changed brief, a closed blocker, a reply on the blocker and an explicit recheck still wake it, and so does any blocker or thread read that cannot be made. `implementation` blockers wake on any declared input, as before. See `docs/verify-wake.md`.
