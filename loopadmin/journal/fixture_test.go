@@ -149,6 +149,34 @@ func newPG(t testing.TB) *pgFixture {
 	}
 	f := &pgFixture{t: t, admin: admin, base: base, owned: map[string]bool{}, roles: map[string]bool{}}
 	f.marker = markerPrefix + f.suffix()
+	// The witness lane starts a fresh service per test. Give its restricted
+	// creator membership only in a newly created NOLOGIN owner so Migrate
+	// can transfer ownership. Never grant membership in an existing role.
+	// The marker is a constant prefix followed by a fresh hex suffix.
+	if base.User == "fixture_row" {
+		if _, err := admin.ExecContext(ctx, `DO $setup$
+BEGIN
+    IF current_user <> 'fixture_row'
+        OR NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = current_user
+            AND rolcanlogin AND rolcreatedb AND rolcreaterole AND rolinherit
+            AND NOT rolsuper AND NOT rolreplication AND NOT rolbypassrls)
+        OR NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'lane_bootstrap' AND rolsuper)
+        OR EXISTS (SELECT FROM pg_catalog.pg_roles WHERE NOT starts_with(rolname, 'pg_')
+            AND rolname NOT IN ('lane_bootstrap', 'fixture_row'))
+        OR EXISTS (SELECT FROM pg_catalog.pg_database WHERE datname NOT IN ('template0','template1','postgres'))
+        OR EXISTS (SELECT FROM pg_catalog.pg_auth_members WHERE member = 'fixture_row'::regrole OR roleid = 'fixture_row'::regrole) THEN
+        RAISE EXCEPTION 'expected an empty disposable service';
+    END IF;
+    CREATE ROLE loopadmin_owner NOLOGIN ROLE fixture_row;
+    CREATE ROLE loopadmin_runtime NOLOGIN;
+    COMMENT ON ROLE loopadmin_owner IS '`+f.marker+`';
+    COMMENT ON ROLE loopadmin_runtime IS '`+f.marker+`';
+END
+$setup$;`); err != nil {
+			closeTestHandle(t, admin)
+			t.Fatal("cannot prepare disposable journal roles")
+		}
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -167,6 +195,20 @@ func newPG(t testing.TB) *pgFixture {
 		}
 		for _, name := range roles {
 			f.dropRole(ctx, name)
+		}
+		if base.User == "fixture_row" {
+			if _, err := admin.ExecContext(ctx, `DO $cleanup$
+BEGIN
+    IF (SELECT count(*) FROM pg_catalog.pg_roles
+        WHERE rolname IN ('loopadmin_owner','loopadmin_runtime') AND NOT rolcanlogin
+          AND pg_catalog.shobj_description(oid, 'pg_authid') = '`+f.marker+`') <> 2 THEN
+        RAISE EXCEPTION 'retaining journal roles with mismatched markers';
+    END IF;
+    DROP ROLE loopadmin_runtime, loopadmin_owner;
+END
+$cleanup$;`); err != nil {
+				t.Error("cannot remove marked journal roles")
+			}
 		}
 		closeTestHandle(t, admin)
 	})
