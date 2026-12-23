@@ -2952,7 +2952,24 @@ func heldOutputDigest(header, cell string) bool {
 // row clean. Any other text in a Base column, or a Base cell in any other
 // column, is still a note.
 func heldFailFirstBase(header, cell string) bool {
-	return heldNorm(header) == "base" && heldBaseCellRe.MatchString(strings.TrimSpace(cell))
+	if heldNorm(header) != "base" {
+		return false
+	}
+	cell = strings.TrimSpace(cell)
+	if heldBaseCellRe.MatchString(cell) {
+		return true
+	}
+	// Recognize only canonical metadata. This classifier never grants credit.
+	m, log := failFirstCellRe.FindStringSubmatch(cell), baseOutputCellRe.FindStringSubmatch(cell)
+	if m == nil || log == nil || m[1] == "-" || m[2] != baseUnproven || !heldBaseCellRe.MatchString(m[0]) {
+		return false
+	}
+	f := failFirst{Base: m[1], State: m[2], Head: m[4], Exit: -1, OutputDigest: log[1], LogName: log[2]}
+	if strings.Contains(cell, "comparison=") {
+		_, ok := parseProofCell(cell, f)
+		return ok
+	}
+	return cell == failFirstCell(f.Base, f.State, -1, f.Head)+" output="+f.OutputDigest+" log="+f.LogName
 }
 
 // heldDetailsClean reports whether t, the text after a clean outcome, is

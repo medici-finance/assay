@@ -89,7 +89,7 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 53 | [Require independent controls for the read-through coordinator](brief-53-require-independent-controls-for-the-read-through-coordinator.md) | 2 | L | done | 2026-12-19 assay-verifier-app[bot] @ c13fcf2f8172 (on-behalf-of human:ian) (forge-identity) | 2026-12-19 human:reviewer |
 | 54 | [Define check-spec-v1 and the checks lint verb](brief-54-define-check-spec-v1-and-the-checks-lint-verb.md) | 1 | M | todo | — | — |
 | 55 | [Convert legacy Verify rows to check-spec-v1 specs](brief-55-convert-legacy-verify-rows-to-check-spec-v1-specs.md) | 2 | M | todo | — | — |
-| 56 | [Prove what failed at the fail-first base](brief-56-prove-what-failed-at-the-fail-first-base.md) | 1 | M | in-progress | — | — |
+| 56 | [Prove what failed at the fail-first base](brief-56-prove-what-failed-at-the-fail-first-base.md) | 1 | M | implemented | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path

@@ -11,7 +11,7 @@ import (
 // A literal search and a regular-file presence check have a second,
 // shell-independent implementation. No patterns, pipelines, substitutions,
 // command aliases, implicit stdin or fallback to an executable in the subject.
-var literalCheck = regexp.MustCompile("^(?:grep -q (?:'([A-Za-z0-9_ /-]+|\\^[A-Za-z0-9_ /-]+\\$)'|([A-Za-z0-9_]+))|test -f) ([a-zA-Z0-9_][a-zA-Z0-9_./-]*)$")
+var literalCheck = regexp.MustCompile(`^(?:grep -q (?:'([A-Za-z0-9_ /-]+|\^[A-Za-z0-9_ /-]+\$)'|([A-Za-z0-9_]+))|test -f) ([a-zA-Z0-9_][a-zA-Z0-9_./-]*)$`)
 
 func literalSubject(command string) (path, needle string, ok bool) {
 	m := literalCheck.FindStringSubmatch(command)

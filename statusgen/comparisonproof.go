@@ -54,7 +54,7 @@ type proofDefinition struct {
 }
 
 func proofCheck(row verifyRow) string {
-	return proofHash([]string{row.ID, row.CommandCell, row.Command, row.Expect, row.Shell, row.Class})
+	return proofHash([]any{row.ID, row.CommandCell, row.Command, row.Expect, row.Shell, row.Class, row.Classed, row.Obligations})
 }
 
 func proofBlob(r gitCoreRead, rev, path string) (string, error) {
@@ -206,6 +206,25 @@ func (d proofDefinition) cell(t proofTrace, name string) string {
 	return failFirstCell(ffShort(d.Program.Parent), baseUnproven, -1, d.Source) + " · comparison=" + d.Source + ":" + proofHash(t.Seal) + " historical=" + evaluation.BaseProofState(t.Parent) + " · delivering=" + ffShort(d.Program.Delivery) + " output=sha256:" + proofHash(t.Seal) + " log=" + name
 }
 
+// Neither the opener nor the program can nominate the credited role.
+func currentProofWitness(text string, row verifyRow, att containerAttestation, lane, runner string) bool {
+	cells := witnessCells(text)
+	if len(cells) != witnessCellBase+1 || strings.TrimSpace(cells[0]) != row.ID || witnessCommandOf(text) != row.Command || witnessStateOf(text) != statePass {
+		return false
+	}
+	actor := evaluation.ParseRunnerCell(cells[witnessCellRunner])
+	if runner == "" || actor.Identity != strings.TrimSuffix(runner, "[bot]")+"[bot]" || actor.Schema != evaluation.WitnessSchemaV1 || actor.Tree != att.source && actor.Tree != ffShort(att.source) {
+		return false
+	}
+	expected := parseExpect(row.Expect)
+	if expected.invalid || expected.exitUndecided() {
+		return false
+	}
+	result := strings.TrimSpace(cells[witnessCellResult])
+	prefix := fmt.Sprintf("pass exit=%d sandbox=%s", expected.exitCode, lane)
+	return result == prefix || strings.HasPrefix(result, prefix+" service-lane=")
+}
+
 // New cells are always holds for legacy readers. A digest is not authority.
 // Reproduce the outputs from the frozen inputs, then authenticate each span.
 func comparisonCredit(root string, art briefArtifacts, plan protectedPlan, row verifyRow, ff failFirst) bool {
@@ -257,7 +276,7 @@ func comparisonCredit(root string, art briefArtifacts, plan protectedPlan, row v
 	var t proofTrace
 	var current bool
 	spans, eligible := d.admittedSpans(cc, string(raw), tail)
-	if !eligible || len(spans) != 2 {
+	if !eligible || len(spans) < 2 {
 		return false
 	}
 	for _, sealed := range spans {
@@ -275,7 +294,7 @@ func comparisonCredit(root string, art briefArtifacts, plan protectedPlan, row v
 			continue
 		}
 		f, ok := failFirstOf(text)
-		if !ok || f.Comparison == "" || witnessCommandOf(text) != row.Command || witnessStateOf(text) != statePass || strings.Contains(before, att.run) || !sameCommitID(witnessTreeOf(text), att.source) || !strings.Contains(witnessCells(text)[witnessCellResult], "sandbox="+d.Program.Lane) {
+		if !ok || f.Comparison == "" || !currentProofWitness(text, row, att, d.Program.Lane, scanEffectiveConfig().RoleBots["verifier"]) || strings.Contains(before, att.run) {
 			return false
 		}
 		t, err = d.replay(root, "", att, sealed.image, 2*time.Minute)
@@ -331,6 +350,11 @@ func prepareProofs(root, verify, evidence, base, delivery, line, image, scratch 
 		t, err := d.replay(root, scratch, att, image, timeout)
 		if err != nil {
 			return nil, err
+		}
+		if lane == sandboxUnshare {
+			if after, err := hostProofDigest(root); err != nil || after != image {
+				return nil, fmt.Errorf("host comparison runner changed")
+			}
 		}
 		data, err := json.Marshal(t.Seal)
 		if err != nil {

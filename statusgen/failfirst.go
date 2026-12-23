@@ -173,12 +173,7 @@ func failFirstOf(text string) (failFirst, bool) {
 		f.OutputDigest, f.LogName = metadata[1], metadata[2]
 	}
 	if strings.Contains(cell, "comparison=") {
-		match := comparisonCellRe.FindStringSubmatch(cell)
-		if match == nil || match[1] != f.Head || f.State != baseUnproven || f.OutputDigest != "sha256:"+match[2] {
-			return failFirst{}, false
-		}
-		f.Comparison, f.Historical, f.Delivering = match[2], match[3], match[4]
-		return f, cell == f.proofCell()
+		return parseProofCell(cell, f)
 	}
 	if strings.Contains(cells[witnessCellBase], "delivering=") {
 		d := deliveringCellRe.FindStringSubmatch(cells[witnessCellBase])
@@ -191,6 +186,15 @@ func failFirstOf(text string) (failFirst, bool) {
 		f.State = legacyFailureState(witnessRowCommand(cells), strings.TrimSpace(cells[0]), f)
 	}
 	return f, true
+}
+
+func parseProofCell(cell string, f failFirst) (failFirst, bool) {
+	match := comparisonCellRe.FindStringSubmatch(cell)
+	if match == nil || match[1] != f.Head || f.State != baseUnproven || f.OutputDigest != "sha256:"+match[2] {
+		return failFirst{}, false
+	}
+	f.Comparison, f.Historical, f.Delivering = match[2], match[3], match[4]
+	return f, cell == f.proofCell()
 }
 
 // Apply the same veto when producing a Base cell and when importing an

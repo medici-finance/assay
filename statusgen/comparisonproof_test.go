@@ -137,6 +137,10 @@ func exerciseRange(t *testing.T, marked bool) {
 		t.Fatalf("range %v %+v", err, tr)
 	}
 	assertProof(t, p, tr)
+	cmd := "statusgen --root . --consumers --brief alpha/01 --delivery " + delivery + " --base " + parent
+	if !p.exactRange(cmd) || p.exactRange(cmd+" --base "+parent) || p.exactRange(strings.Replace(cmd, parent, delivery, 1)) {
+		t.Fatal("consumer command pin mismatch")
+	}
 	p.Parent = delivery
 	if _, err := p.execute(root, t.TempDir(), "range", time.Now().Add(time.Minute)); err == nil {
 		t.Fatal("empty range")
@@ -247,6 +251,32 @@ func TestFailFirstClosureAgreement(t *testing.T) {
 	name := logs.rows["9"].name
 	for _, sandbox := range []string{sandboxUnshare, sandboxContainerNetns} {
 		w := witness{Sandbox: sandbox, ID: "9", Command: "check", State: statePass, Exit: 0, OutHash: "0123456789ab", Date: "2026-12-23", Runner: "human:fixture", Tree: d.Source, Base: d.cell(tr, name)}
+		att := containerAttestation{source: d.Source}
+		row := verifyRow{ID: w.ID, Command: w.Command, Expect: "exit 0"}
+		admitted := func(w witness) bool { return currentProofWitness(w.row(), row, att, sandbox, vfRunner) }
+		if admitted(w) {
+			t.Fatal("credited an unadmitted witness")
+		}
+		trusted := w
+		trusted.Runner, trusted.HostOnBehalfOf = vfRunner, true
+		if !admitted(trusted) {
+			t.Fatal("rejected a matching verifier record")
+		}
+		for _, change := range []func(*witness){
+			func(v *witness) { v.Tree = "abc123456789" },
+			func(v *witness) { v.Sandbox = "unknown" },
+			func(v *witness) { v.ID = "10" },
+			func(v *witness) { v.Exit = 1 },
+		} {
+			altered := trusted
+			change(&altered)
+			if admitted(altered) {
+				t.Fatal("credited a mismatched witness")
+			}
+		}
+		if !heldFailFirstBase("Base", w.Base) || heldFailFirstBase("Base", w.Base+" see note") {
+			t.Fatal("held reader lost the proof boundary")
+		}
 		f, ok := failFirstOf(w.row())
 		if !ok || f.State != baseUnproven || f.Comparison != proofHash(tr.Seal) {
 			t.Fatalf("%s: %+v", sandbox, f)
