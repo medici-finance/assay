@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
 )
 
 // countingReader serves n bytes and records how many were pulled from it.
@@ -64,11 +66,11 @@ func TestReadBounded(t *testing.T) {
 }
 
 // TestHTTPFetchBundleBounded: the production bundle downloader applies
-// maxBundleBytes to the HTTP response itself.
+// releaseattest.MaxBundleBytes to the HTTP response itself.
 func TestHTTPFetchBundleBounded(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/big" {
-			_, _ = w.Write(bytes.Repeat([]byte("x"), maxBundleBytes+10))
+			_, _ = w.Write(bytes.Repeat([]byte("x"), releaseattest.MaxBundleBytes+10))
 			return
 		}
 		_, _ = w.Write([]byte(`{"ok":true}`))
@@ -80,7 +82,7 @@ func TestHTTPFetchBundleBounded(t *testing.T) {
 	}
 	b, err := httpFetchBundle(srv.URL + "/big")
 	if err == nil {
-		t.Fatalf("SECURITY: a %d-byte bundle response was accepted (bound %d)", len(b), maxBundleBytes)
+		t.Fatalf("SECURITY: a %d-byte bundle response was accepted (bound %d)", len(b), releaseattest.MaxBundleBytes)
 	}
 	if !strings.Contains(err.Error(), "-byte bound") {
 		t.Errorf("refusal %q does not name the bound", err)

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -33,9 +34,9 @@ type Options struct {
 	Platform     string  // "windows-amd64" etc.; empty => detect from this host
 	Fetch        Fetcher // nil => httpFetch
 	Out          io.Writer
-	// TrustedRoot is a Sigstore trusted_root.json the attestation check trusts;
-	// nil => the embedded public-good root. Tests inject a throwaway root.
-	TrustedRoot []byte
+	// TrustedRoot is the Sigstore root the attestation check trusts; zero => the
+	// embedded public-good root. Tests inject a throwaway root.
+	TrustedRoot releaseattest.Root
 }
 
 // componentManifest is one component's (statusgen / desk-tools) pin block in the
@@ -106,9 +107,10 @@ func assetURL(p pin) string {
 
 // verifySHA256 is the first of the two controls every downloaded asset passes:
 // it computes the sha256 of the downloaded bytes and REFUSES on any mismatch
-// with the reviewed pin. The second, the attestation check (attest.go), runs
-// after it and fails for a different reason. It never warns-and-continues: a
-// mismatch is a returned error, and the caller places nothing.
+// with the reviewed pin. The second, the attestation check
+// (internal/releaseattest), runs after it and fails for a different reason. It
+// never warns-and-continues: a mismatch is a returned error, and the caller
+// places nothing.
 func verifySHA256(got []byte, wantHex string) error {
 	sum := sha256.Sum256(got)
 	gotHex := hex.EncodeToString(sum[:])
@@ -122,8 +124,8 @@ func verifySHA256(got []byte, wantHex string) error {
 // EVERY component is fetched, sha256-verified AND attestation-verified FIRST;
 // only if all verify does anything get written to DestDir. A failure of either
 // check on any component therefore leaves nothing installed — the negative-path
-// guarantee the security rows assert. The attestation check (attest.go) is
-// mandatory: no option or flag skips it.
+// guarantee the security rows assert. The attestation check
+// (internal/releaseattest) is mandatory: no option or flag skips it.
 func Install(opts Options) error {
 	out := opts.Out
 	if out == nil {
@@ -136,15 +138,6 @@ func Install(opts Options) error {
 	fetch, fetchBundle := opts.Fetch, opts.Fetch
 	if fetch == nil {
 		fetch, fetchBundle = httpFetch, httpFetchBundle
-	}
-
-	trust := opts.TrustedRoot
-	if trust == nil {
-		trust = embeddedTrustedRoot
-	}
-	tm, err := parseTrustedRoot(trust)
-	if err != nil {
-		return fmt.Errorf("attestation: %w", err)
 	}
 
 	raw, err := os.ReadFile(opts.ManifestPath)
@@ -186,14 +179,14 @@ func Install(opts Options) error {
 		}
 		// Second, independent check: the pinned bytes must be the bytes this
 		// repo's release workflow attested, run either by the push of the pinned
-		// tag or by workflow_dispatch from main (releasePolicy). A re-pin to
+		// tag or by workflow_dispatch from main. A re-pin to
 		// substituted bytes passes the sha256 check and fails here.
-		bundle, err := fetchBundle(assetURL(p) + bundleAssetExt)
+		bundle, err := fetchBundle(assetURL(p) + releaseattest.BundleAssetExt)
 		if err != nil {
 			return fmt.Errorf("%s (%s): attestation: downloading %s%s: %w — refusing to install bytes without a verifiable attestation",
-				p.component, p.asset, p.asset, bundleAssetExt, err)
+				p.component, p.asset, p.asset, releaseattest.BundleAssetExt, err)
 		}
-		if err := verifyAttestation(bundle, p.sha256, releasePolicy(p.tag), tm); err != nil {
+		if _, err := releaseattest.Verify(bundle, p.sha256, p.tag, opts.TrustedRoot); err != nil {
 			return fmt.Errorf("%s (%s): attestation: %w — refusing to install", p.component, p.asset, err)
 		}
 		staged = append(staged, verified{pin: p, bytes: body})
@@ -329,8 +322,8 @@ func extractTarGz(destDir string, body []byte, placed map[string]string) error {
 func httpFetch(url string) ([]byte, error) { return httpGet(url, 0) }
 
 // httpFetchBundle is the production downloader for attestation bundles. It
-// refuses a response over maxBundleBytes without buffering it.
-func httpFetchBundle(url string) ([]byte, error) { return httpGet(url, maxBundleBytes) }
+// refuses a response over releaseattest.MaxBundleBytes without buffering it.
+func httpFetchBundle(url string) ([]byte, error) { return httpGet(url, releaseattest.MaxBundleBytes) }
 
 // httpGet GETs url and returns the body. limit > 0 bounds the body: it is read
 // through readBounded, never io.ReadAll on the raw response.
