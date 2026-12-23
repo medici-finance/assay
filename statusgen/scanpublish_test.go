@@ -399,6 +399,14 @@ func TestScanPublishScrubBoundary(t *testing.T) {
 		{"private target, origin names an unlisted repo", private, url(unlisted), homeRepo, homeRepo, onlyTyped},
 		{"private target, origin cannot be read", private, "", homeRepo, homeRepo, onlyTyped},
 		{"private target, origin is not a repository url", private, "/some/local/path", homeRepo, homeRepo, onlyTyped},
+		{"full push destination, https with port", private, "https://github.com:443/" + private + ".git", homeRepo, homeRepo, all},
+		{"full push destination, ssh url", private, "ssh://" + scpUser + "@" + "github.com/" + private + ".git", homeRepo, homeRepo, all},
+		{"full push destination, ssh url with port", private, "ssh://" + scpUser + "@" + "github.com:22/" + private + ".git", homeRepo, homeRepo, all},
+		{"full push destination, https, other.example", private, "https://other.example/" + private + ".git", homeRepo, homeRepo, onlyTyped},
+		{"full push destination, scp-style, other.example", private, scpUser + "@" + "other.example:" + private + ".git", homeRepo, homeRepo, onlyTyped},
+		{"full push destination, ssh url, other.example", private, "ssh://" + scpUser + "@" + "other.example/" + private + ".git", homeRepo, homeRepo, onlyTyped},
+		{"full push destination, scp-style, work-alias", private, scpUser + "@" + "work-alias:" + private + ".git", homeRepo, homeRepo, onlyTyped},
+		{"full push destination, https, port 8443", private, "https://github.com:8443/" + private + ".git", homeRepo, homeRepo, onlyTyped},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

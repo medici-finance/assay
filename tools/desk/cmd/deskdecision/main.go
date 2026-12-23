@@ -5,8 +5,9 @@
 // shipped with desk-tools so a repo that does not carry that script still has a gate.
 // deskdispatch resolves it the way it resolves the claim tool: this binary on PATH first, then
 // the repo's script, then a refusal naming both. Both speak one protocol — the same argument
-// contract, exit codes, issue title and body, and dedupe markers — so a brief filed by either
-// is found by the other (deskkit/decisionensure.go holds it).
+// contract, exit codes, issue title and dedupe markers — so a brief filed by either is found by
+// the other (deskkit/decisionensure.go holds it). This port's body prints the whole reply a
+// ruling needs, the Ruling-Subject line included.
 //
 // USAGE:
 //
@@ -43,8 +44,9 @@ ensure files ONE self-contained decision issue for a 'gate: human' brief, unless
 the brief already has one: its frontmatter 'decision-issue: <N>' (read, never
 written), or an issue in any state whose body carries the marker
 '<!-- decision-gate: <id> -->' or the legacy '<!-- needs-decision: <id> -->'.
-It is the port of the repo-local helper tools/decision-issue.sh, and both agree
-byte for byte on what they file, so either finds the other's issue.
+It is the port of the repo-local helper tools/decision-issue.sh, and both use
+the same title and markers, so either finds the other's issue. This port's body
+prints the whole reply a ruling needs, the Ruling-Subject line included.
 
 Exit codes:
   0  ok              — not-gated, not-needed, deferred, exists, created or dry-run
@@ -61,6 +63,12 @@ lookup; then the body is composed and checked for self-containment (no links or
 URLs); then — unless --dry-run — the issue is filed and labelled needs-decision
 when that label exists on the repo (filed unlabelled with a notice when it does
 not).
+
+A brief that already has an issue reports it and files nothing. When that issue
+is open and prints no usable Ruling-Subject line (it was filed before the line
+was printed), --dry-run also prints the two-line reply on stderr, derived from
+the brief as it reads now. When the decision text on the issue differs from the
+brief, it says so and prints no reply.
 
 --repo defaults to the working directory's origin remote. --at names the calling
 stage (default start); a brief whose decision-trigger is a later stage is

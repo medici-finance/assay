@@ -111,7 +111,15 @@ item; the `deskinbox` table makes no such call). From what either reads it lifts
 Neither is invented. An issue that states no options renders
 `options not yet stated — desk to fill`, and the Reply shape degrades from "reply with one
 letter" to "reply with the ruling in one line" — the desk is expected to fill the options in
-before putting the question. An issue whose body could not be read renders
+before putting the question.
+
+An issue carrying a brief's `<!-- decision-gate: … -->` marker takes a ruling only with its
+`Ruling-Subject:` line, so there the Reply shape asks for both lines of the issue's "How to
+reply" block instead of a letter, and the oracle's `command:` posts those two lines, copied from
+the issue. An issue that prints no usable pair (filed before the line was printed, a pair for
+another brief or outside its fenced block, or a second subject line) says so, names the brief, and gives the desk command that prints the reply; no line is guessed.
+
+An issue whose body could not be read renders
 `could-not-check: … the item is UNREAD, not empty` and the run exits non-zero (`deskinbox`:
 unverifiable `6`; the oracle: `2`).
 

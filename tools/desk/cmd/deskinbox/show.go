@@ -270,5 +270,8 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 	}
 	a.Evidence = strings.Join(choices, " | ")
 	a.Verify = "The desk reads the authorized person's ruling on this issue, records it, and confirms the escalation label moved."
+	if shape := deskkit.DecisionReplyShape(iss.Body); shape != "" {
+		return a.next("ready", "human", "Reply on "+a.URL+": "+shape)
+	}
 	return a.next("ready", "human", "Reply on "+a.URL+" with your chosen option ("+strings.Join(options.Letters, "/")+").")
 }
