@@ -106,21 +106,85 @@ var (
 	decisionSubjectRe   = regexp.MustCompile(`^Ruling-Subject: ([A-Za-z0-9._:/-]+)@[0-9]+ card=(?:none|sha256:[0-9a-f]{64})$`)
 	decisionBoardLineRe = regexp.MustCompile(`^([A-Za-z0-9._-]+/[A-Za-z0-9._-]+): <option>$`)
 	decisionNotLetterRe = regexp.MustCompile(`[^A-Za-z]+`)
+	decisionInvisibleRe = regexp.MustCompile(`[\p{Cf}\p{M}]`)
+	decisionEntityRe    = regexp.MustCompile(`&#?[A-Za-z0-9]+;`)
+	decisionLetterRe    = regexp.MustCompile(`\p{L}`)
+	decisionTagRe       = regexp.MustCompile(`<[^<>]*>`)
+	decisionLookalikeRe = regexp.MustCompile(`^[^\p{L}\p{N}]*[Rré][Uué][LlIi1é][LlIi1é][Nné][Ggé][^\p{L}\p{N}]*[Ssé][Uué][Bbé][Jjé][Eeé][Ccé][Tté](?:[^\p{L}]|$)`)
+	decisionFenceRe     = regexp.MustCompile("^```[A-Za-z0-9]*$")
+	decisionCodeSpanRe  = regexp.MustCompile("`[^`]*`")
+	decisionCodeDoubtRe = regexp.MustCompile("\\\\`|``")
+	decisionCommentEnds = regexp.MustCompile(`<!--|-->`)
+	decisionNotATagRe   = regexp.MustCompile("<!--|<option>|<https?://[^<>\\s`]*>")
+	decisionDefOpenRe   = regexp.MustCompile(`(?m)^[ \t]*(?:(?:>|[-*+]|[0-9]{1,9}[.)])[ \t]*)*\[`)
+	decisionTagOpenRe   = regexp.MustCompile(`<[A-Za-z/!?]`)
 	decisionBriefNumRe  = regexp.MustCompile(`/b-([^/]+)$`)
 	// A heading, or a lettered or numbered line: what a reader could take for an option.
 	decisionOptionishRe = regexp.MustCompile(`(?m)^[ \t]*(?:#{1,6}[ \t]|(?:[-*][ \t]*)?(?:\*\*)?(?:[A-Za-z]|[0-9]+)[.)][ \t])`)
 )
 
+// decisionVisible is body without its HTML comments; their line breaks stay, so line numbers do.
+func decisionVisible(body string) string {
+	return decisionCommentRe.ReplaceAllStringFunc(strings.ReplaceAll(body, "\r", ""),
+		func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) })
+}
+
+// decisionSubjectish is a loose match for a subject line. assay-inbox.sh's subjectish is the
+// same rule.
+func decisionSubjectish(line string) bool {
+	const prefix = "rulingsubject"
+	letters := func(s string) string { return strings.ToLower(decisionNotLetterRe.ReplaceAllString(s, "")) }
+	line = decisionEntityRe.ReplaceAllString(decisionInvisibleRe.ReplaceAllString(line, ""), "é")
+	line = decisionLetterRe.ReplaceAllStringFunc(line, func(l string) string {
+		if len(l) > 1 {
+			return "é"
+		}
+		return l
+	})
+	cut := decisionTagRe.ReplaceAllString(line, "")
+	return strings.HasPrefix(letters(cut), prefix) || decisionLookalikeRe.MatchString(cut) ||
+		(strings.Contains(line, "<") && strings.Contains(letters(line), prefix))
+}
+
+// decisionMayHide checks the raw body lines before a reply is offered; in doubt it answers
+// true and no reply is offered. assay-inbox.sh's mayhide is the same rule.
+func decisionMayHide(raw []string) bool {
+	var lines []string
+	doubt := false
+	for _, l := range raw {
+		l = strings.TrimSuffix(l, "\r")
+		if strings.Contains(l, "\r") {
+			return true
+		}
+		if decisionFenceRe.MatchString(l) {
+			continue
+		}
+		ticks := strings.Count(l, "`")
+		doubt = doubt || ticks%2 == 1 || decisionCodeDoubtRe.MatchString(l) ||
+			(ticks > 0 && decisionCommentEnds.MatchString(l))
+		lines = append(lines, l)
+	}
+	for _, l := range lines {
+		if !doubt {
+			l = decisionCodeSpanRe.ReplaceAllString(l, "")
+		}
+		if decisionTagOpenRe.MatchString(decisionNotATagRe.ReplaceAllString(l, "")) {
+			return true
+		}
+	}
+	return false
+}
+
 // decisionPrintsReply reports whether the issue shows one usable reply pair for brief: the
-// board id line and the subject line, in the fenced block decisionReplyHelp prints, and no
-// other subject line; those are counted loosely. It decides only what is offered; the ruling
-// gate judges the comment. assay-inbox.sh's $gatePair is the same rule.
+// board id line and the subject line, in the fenced block decisionReplyHelp prints, after
+// lines decisionMayHide clears, and no other subject line; those are counted loosely. It
+// decides only what is offered; the ruling gate judges the comment. assay-inbox.sh's
+// $gatePair is the same rule.
 func decisionPrintsReply(body, brief string) bool {
-	lines := strings.Split(decisionCommentRe.ReplaceAllStringFunc(strings.ReplaceAll(body, "\r", ""),
-		func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) }), "\n")
+	lines := strings.Split(decisionVisible(body), "\n")
 	at := -1
 	for i, l := range lines {
-		if strings.HasPrefix(strings.ToLower(decisionNotLetterRe.ReplaceAllString(l, "")), "rulingsubject") {
+		if decisionSubjectish(l) {
 			if at >= 0 {
 				return false
 			}
@@ -135,15 +199,21 @@ func decisionPrintsReply(body, brief string) bool {
 		return decisionBriefNumRe.ReplaceAllString(strings.ReplaceAll(ref, ":", "/"), "/$1")
 	}
 	return subject != nil && board != nil && path(subject[1]) == path(brief) &&
-		strings.HasSuffix("/"+path(brief), "/"+board[1])
+		strings.HasSuffix("/"+path(brief), "/"+board[1]) &&
+		!decisionMayHide(strings.Split(body, "\n")[:at-2])
 }
 
-// decisionCarriesCore reports whether the issue holds the brief's decision text as it reads
+// decisionCarriesCore reports whether the issue shows the brief's decision text as it reads
 // now, whole, and nothing around it that could be read as another option.
 func decisionCarriesCore(body, core string) bool {
 	trim := func(s string) string { return "\n" + strings.Trim(strings.ReplaceAll(s, "\r", ""), "\n") + "\n" }
-	before, after, ok := strings.Cut(trim(body), trim(core))
-	return ok && !decisionOptionishRe.MatchString(before) && !decisionOptionishRe.MatchString(after)
+	holds := func(body, core string) bool {
+		before, after, ok := strings.Cut(trim(body), trim(core))
+		return ok && strings.TrimSpace(core) != "" &&
+			!decisionOptionishRe.MatchString(before) && !decisionOptionishRe.MatchString(after) &&
+			!decisionMayHide(strings.Split(before, "\n")) && !decisionDefOpenRe.MatchString(before)
+	}
+	return holds(body, core) && holds(decisionVisible(body), decisionVisible(core))
 }
 
 // decisionOlderIssueReply is the reply for an open decision issue whose body prints no usable

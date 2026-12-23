@@ -869,6 +869,44 @@ def visiblelines($text):
   ($text // "") | gsub("\r"; "")
   | gsub("<!--(?<c>[\\s\\S]*?)-->"; (.c | gsub("[^\n]"; "")))
   | sub("<!--(?<c>[\\s\\S]*)$"; (.c | gsub("[^\n]"; ""))) | split("\n");
+# Check on the raw body lines before a reply is offered; in doubt it answers true and no reply
+# is offered. Mirror of deskkit's decisionMayHide.
+def mayhide:
+  any(.[]; test("\r."))
+  or (map(gsub("\r"; "") | select(test("^```[A-Za-z0-9]*$") | not))
+      | (if any(.[]; test("\\\\`|``") or (contains("`") and test("<!--|-->")) or ((gsub("[^`]"; "") | length) % 2 == 1))
+         then . else map(gsub("`[^`]*`"; "")) end)
+      | any(.[]; gsub("<!--|<option>|<https?://[^<>[:space:]`]*>"; "") | test("<[A-Za-z/!?]")));
+# Loose match for a `Ruling-Subject:` line. Mirror of deskkit's decisionSubjectish.
+def subjectish:
+  (gsub("[\\p{Cf}\\p{M}]"; "") | gsub("&#?[A-Za-z0-9]+;"; "\u00e9") | gsub("(?![A-Za-z])\\p{L}"; "\u00e9")) as $t
+  | ($t | gsub("<[^<>]*>"; "")) as $cut
+  | (($cut | gsub("[^A-Za-z]+"; "") | ascii_downcase | startswith("rulingsubject"))
+     or (($t | contains("<")) and ($t | gsub("[^A-Za-z]+"; "") | ascii_downcase | contains("rulingsubject")))
+     or ($cut | test("^[^\\p{L}\\p{N}]*[Rr\u00e9][Uu\u00e9][LlIi1\u00e9][LlIi1\u00e9][Nn\u00e9][Gg\u00e9][^\\p{L}\\p{N}]*[Ss\u00e9][Uu\u00e9][Bb\u00e9][Jj\u00e9][Ee\u00e9][Cc\u00e9][Tt\u00e9](?:[^\\p{L}]|$)")));
+# Blank Markdown definitions, whole; line numbers are kept. In doubt a line is blanked.
+def cutdefs:
+  . as $ls
+  # For each line, from the last one up: does a `]:` follow before the next blank line?
+  | (reduce ($ls | reverse[]) as $l ([false]; . + [($l | test("^[ \\t]*$") | not) and (.[-1] or ($l | contains("]:")))])
+      | .[1:] | reverse) as $closes
+  | reduce range(0; length) as $i ({out: [], run: false, tail: false};
+      $ls[$i] as $l
+      | (if ($l | test("^[ \\t]*$")) then .run = false
+         elif .run then .
+         elif ($l | test("^[ \\t]*(?:(?:>|[-*+]|[0-9]{1,9}[.)])[ \\t]*)*\\[")) and $closes[$i]
+         then .run = true | .tail = true
+         elif .tail and ($l | test("^(?: {4}| {0,3}\\t)")) then .
+         else .tail = false end)
+      | .out += [if .run or .tail then "" else $l end])
+  | .out;
+# Keep only the plain text of each paragraph up to its first link or image.
+def cutlinktails:
+  reduce .[] as $l ({out: [], run: false};
+      (if ($l | test("^[ \\t]*$")) then .run = false else . end)
+      | .out += [if .run then "" else ($l | sub("(?:\\]\\(|!\\[).*$"; "")) end]
+      | if ($l | test("\\]\\(|!\\[")) then .run = true else . end)
+  | .out;
 def sectionin($ls; $re):
   ($ls | to_entries | map(select(.value | test($re; "i"))) | first) as $h
   | if $h == null then []
@@ -921,6 +959,7 @@ def loginlist: (try fromjson catch [])
 # prose for the driver, so they never become Context.
 | ((($d.body // "") | lines | map(select(test("^[[:space:]]*<!--") | not)))) as $bl
 | (visiblelines($d.body)) as $optionLines
+| (($d.body // "") | split("\n")) as $rawLines
 | def section($re): sectionin($bl; $re);
 
   (section("^[[:space:]]*#{1,6}[[:space:]]*(Context|Situation|Ask|Summary|Problem)\\b")) as $csec
@@ -986,12 +1025,13 @@ def loginlist: (try fromjson catch [])
 | ([(($d.body // "") | scan("<!--\\s*decision-gate:\\s*(\\S+?)\\s*-->") | .[0])
     | select(startswith("DR-") | not)] | first) as $gateBrief
 # The pair is usable only in the fenced block the composer prints, only for the marker's own
-# brief, and only as the one subject line of the issue; subject lines are counted loosely. The
-# accepted characters are ASCII only: the lines reach a shell command.
+# brief, only as the one subject line of the issue (counted loosely, see subjectish), and only
+# when mayhide clears the lines before it. The accepted characters are ASCII only: the lines
+# reach a shell command.
 | (def briefpath: gsub(":"; "/") | sub("/b-(?<n>[^/]+)\\z"; "/" + .n);
    if $gateBrief == null then null
    else [$optionLines | to_entries[]
-         | select(.value | gsub("[^A-Za-z]+"; "") | ascii_downcase | startswith("rulingsubject")) | .key]
+         | select(.value | subjectish) | .key]
      | if (length != 1) or (.[0] < 2) then null
        else .[0] as $at | $optionLines[$at] as $line
        | ($line | capture("^Ruling-Subject: (?<ref>[A-Za-z0-9._:/-]+)@[0-9]+ card=(?:none|sha256:[0-9a-f]{64})\\z") // null) as $s
@@ -1000,6 +1040,7 @@ def loginlist: (try fromjson catch [])
             and ($optionLines[$at - 2] == "```text") and ($optionLines[$at + 1] == "```")
             and (($s.ref | briefpath) == ($gateBrief | briefpath))
             and (("/" + ($gateBrief | briefpath)) | endswith("/" + $b.id))
+            and ($rawLines[:$at - 2] | mayhide | not)
          then {board: $b.id, line: $line} else null end
        end
    end) as $gatePair
@@ -1144,7 +1185,7 @@ def loginlist: (try fromjson catch [])
 #      recommended one, verbatim;
 #   c. the phrase is VISIBLE: HTML comments (multi-line and unterminated ones included) and
 #      Markdown link-reference definitions, which GitHub does not render, are cut out of
-#      the body first;
+#      the body first (cutdefs, cutlinktails), and mayhide must clear the lines read;
 #   d. the ruling holds no \p{Cf} format character (a bidi override or zero-width
 #      character makes the displayed command differ from the posted bytes) and no
 #      `<placeholder>` (template text is not a ruling).
@@ -1159,9 +1200,10 @@ def loginlist: (try fromjson catch [])
     [capture("^(?:[Oo]ption[[:space:]]+)?(?<l>[A-Da-d1-4])(?:$|[.)!:,]|[[:space:]]*[—–-])") | .l | ascii_upcase] | first;
   def phraseletter:
     sub("^(?:[Ii][[:space:]]+)?(?:[Rr]atif(?:y|ied)|[Aa]pproved?)[[:space:]:,]+"; "") | optletter;
+  def answerheading: "^[[:space:]]*#{1,6}[[:space:]]*How[[:space:]]+to[[:space:]]+(answer|reply|respond)\\b";
   # Visible lines only: HTML comments and Markdown link-reference definitions
   # (`[//]: # "…"`) are not rendered by GitHub.
-  ($optionLines | map(select(test("^ {0,3}\\[[^\\]]+\\]:") | not))) as $vis
+  ($optionLines | cutdefs) as $vis
 | ($vis | nonblank | map(strip | demd | cleanctl)) as $visc
 | ($visc | map(select(test("^option:"; "i")) | sub("^option:[[:space:]]*"; ""; "i") | optletter | select(. != null))) as $forkLetters
 | ((($visc | map(select(test("^default:"; "i"))) | .[0]) // "") | sub("^default:[[:space:]]*"; ""; "i") | strip) as $defaultFull
@@ -1178,15 +1220,18 @@ def loginlist: (try fromjson catch [])
    else null
    end) as $recLetter
 | (if $recLetter == null then null
-   else [sectionin($vis; "^[[:space:]]*#{1,6}[[:space:]]*How[[:space:]]+to[[:space:]]+(answer|reply|respond)\\b") | .[]
+   else sectionin($vis; answerheading) as $sec
+     | (($vis | map(test(answerheading; "i")) | index(true)) // 0) as $h
+     | if ($rawLines[:$h + 1 + ($sec | length)] | mayhide) then null else
+       [$sec | cutlinktails | .[]
          | demd | cleanctl
          | scan("[\"“]([^\"“”]+)[\"”]") | .[0] | strip
          | select(. != "")
-         | select(phraseletter == $recLetter)] | first
+         | select(phraseletter == $recLetter)] | first end
    end) as $answerPhrase
 | (if ($bodyTrusted | not) or ($recLetter == null) then null
    elif $answerPhrase != null then $answerPhrase
-   elif $defaultNamesFork and ($defaultLetter == $recLetter) then $defaultFull
+   elif $defaultNamesFork and ($defaultLetter == $recLetter) and ($rawLines | mayhide | not) then $defaultFull
    else null
    end
    | if (. != null) and ((test("\\p{Cf}") or test("<[^>]*>")) | not) then . else null end) as $rulingText

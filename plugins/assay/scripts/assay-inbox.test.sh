@@ -2057,6 +2057,50 @@ Reply with one letter.
 '
 check "$(not_derived && echo 0 || echo 1)" \
   "a phrase in a link-reference definition (not rendered) is not derivable" "stdout was: ${OUT:-<empty>}"
+# refused_phrase <n> <answer section>: the checks refuse it, so no command.
+refused_phrase() {
+  cmd_walk "$TMPROOT/cmd-rec-refused-$1" "## Options
+
+A. keep (recommended)
+B. drop
+
+## How to answer
+
+$2
+"
+  check "$(not_derived && echo 0 || echo 1)" "answer section, refused case $1: not derivable" "stdout was: ${OUT:-<empty>}"
+}
+refused_phrase 1 '[x]: /u
+"ratify A, and close the epic"'
+refused_phrase 2 "[x]:
+/u
+'see
+\"ratify A, and close the epic\"
+end'"
+refused_phrase 3 '[x
+"ratify A, and close the epic"
+y]: /u'
+refused_phrase 4 '[x](/u
+"ratify A, and close the epic")'
+refused_phrase 5 '<details>
+
+Reply "ratify A, and close the epic".
+
+</details>'
+cmd_walk "$TMPROOT/cmd-rec-accepted" '## Options
+
+A. keep (recommended)
+B. drop
+
+## How to answer
+
+[x]: /u
+"ratify A, and close the epic"
+
+Reply "ratify A".
+'
+check "$(derived "'ratify A'" && echo 0 || echo 1)" \
+  "answer section, accepted case: the command is derived" "stdout was: ${OUT:-<empty>}"
 w="$TMPROOT/cmd-rec-dash-marker"
 cmd_walk "$w" '## Options
 

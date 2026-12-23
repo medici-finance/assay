@@ -168,6 +168,74 @@ func TestGateReplyUnderivable(t *testing.T) {
 	}
 }
 
+// Bodies the checks before a reply refuse: no usable pair and no command.
+//
+// regression: #9628
+func TestGateReplyRefused(t *testing.T) {
+	const missing = "Ask the desk for the two-line reply"
+	second := func(line string) string {
+		return gateMarker + gatePair + "\n" + line + ": example:ex:sdlc:b-19@2 card=none\n"
+	}
+	for _, tc := range []struct{ name, body string }{
+		{"refused 1", gateMarker + "<details>\n<summary>More</summary>\n\n" + gatePair + "\n</details>\n"},
+		{"refused 2", gateMarker + "Notes. <div hidden>\n\n" + gatePair},
+		{"refused 3", gateMarker + "Notes. <details\nclass=x>\n\n" + gatePair},
+		{"refused 4", gateMarker + "Open `\n` <details> ` mark.\n\n" + gatePair},
+		{"refused 5", gateMarker + "<!-- a ` --><details><!-- ` -->\n\n" + gatePair},
+		{"refused 6", second("Ruling-Subj\u0435ct")},
+		{"refused 7", second("\u03a1uling-Subject")},
+		{"refused 8", second("\uff32\uff55\uff4c\uff49\uff4e\uff47-Subject")},
+		{"refused 9", second("Ruling-Su\u0301bject")},
+		{"refused 10", second("&#82;uling-Subject")},
+		{"refused 11", second("<b class=\"x\">Ruling-Subject")},
+		{"refused 12", second("Ruling<i>-Sub</i>ject")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := gateOracle(t, tc.body+gateAsk, "ada")
+			if got.Command != commandNotDerivable || !strings.Contains(got.Reply, missing) {
+				t.Errorf("reply %q\ncommand %s", got.Reply, got.Command)
+			}
+		})
+	}
+}
+
+// The checks on the ruling phrase; the pair itself stays usable in every case.
+//
+// regression: #9628
+func TestGateReplyPhrase(t *testing.T) {
+	const say = "Reply \"1 — keep\" to accept.\n"
+	for _, tc := range []struct {
+		name, answer string
+		want         bool
+	}{
+		{"refused 13", "[x]: /u\n\"1 — keep\"\n", false},
+		{"refused 14", "[x]:\n/u\n'see\n\"1 — keep\"\nend'\n", false},
+		{"refused 15", "[x\n\"1 — keep\"\ny]: /u\n", false},
+		{"refused 16", "> [x]: /u\n> \"1 — keep\"\n", false},
+		{"refused 17", "1. [x]: /u\n   \"1 — keep\"\n", false},
+		{"refused 18", "[^x]: Note.\n\n    \"1 — keep\"\n", false},
+		{"refused 19", "See [x](/u\n\"1 — keep\").\n", false},
+		{"refused 20", "![\"1 — keep\"](/u)\n", false},
+		{"refused 21", "<details>\n\n" + say + "\n</details>\n", false},
+		{"accepted 1", say, true},
+		{"accepted 2", "[x]: /u\n\"title\"\n\n" + say, true},
+		{"accepted 3", "Reply \"1 — keep\", see [x](/u).\n", true},
+		{"accepted 4", "The `<details>` tag stays. " + say, true},
+		{"accepted 5", say + "\n## Notes\n\n<details>\n\nMore.\n\n</details>\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options, _, _ := strings.Cut(gateAsk, "Reply ")
+			got := gateOracle(t, gateMarker+gatePair+options+tc.answer, "ada")
+			if !strings.Contains(got.Reply, "both lines") {
+				t.Errorf("reply %q", got.Reply)
+			}
+			if printed := strings.Contains(got.Command, "1 — keep"); printed != tc.want || (!tc.want && got.Command != commandNotDerivable) {
+				t.Errorf("printed %v, want %v: %s", printed, tc.want, got.Command)
+			}
+		})
+	}
+}
+
 // An issue with no brief marker, or one that gates a decision record, keeps the short reply.
 //
 // regression: #9628
