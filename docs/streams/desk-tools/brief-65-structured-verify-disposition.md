@@ -32,7 +32,7 @@ schema: brief-v3
 version: 1
 withdrawn-date: "2026-12-22"
 superseded-by: ["statusgen/49", "statusgen/52"]
-withdrawn-reason: "The driver's ruling on statusgen/49 (D2 option A, #8983) moved the verified flip off Evidence prose: it now reads each row's hold from the leading token of the credited run's Result cell, and refuses on held, could-not-check, blocked or an unknown token. statusgen/52 (class ruling on #8244) moves the remaining prose readers onto the same reader. A second typed field would record the same fact twice. Not carried over: the verifyrun hold and defer flags, and a refusal on a VERIFY: HELD line inside a run that also carries a PASS."
+withdrawn-reason: "The driver's ruling on statusgen/49 (D2 option A, #8983) moved the verified flip off Evidence prose: by that design it reads each row's hold from the leading token of the credited run's Result cell, and refuses on held, could-not-check, blocked or an unknown token (#9653 completes that reading). statusgen/52 (class ruling on #8244) moves the remaining prose readers onto the same reader. A second typed field would record the same fact twice. Not carried over: the verifyrun hold and defer flags; the check that a row's recorded outcome agrees with its state, and the binding of that outcome in the [w2] record; a refusal on a VERIFY: HELD line inside a run that also carries a PASS; and a refusal on a RISK-VALUE: line that reads HELD or could-not-check."
 authored: 2026-11-16 by a worker-desk authoring session (design proposal; no ruling recorded yet)
 sources:
   - "medici-finance/assay#6638 (open: adds held-scan rule 7 for quoted output and names the unquoted prose-count residual this brief removes)"
@@ -59,7 +59,7 @@ id: 973762b5-72c4-4430-b5dd-0b84d7564282
 
 # Brief 65 — Read each Verify row's disposition from a field the verifier tooling writes
 
-> **Withdrawn 2026-12-22 — superseded by `statusgen/49` and `statusgen/52`.** The driver's ruling on statusgen/49 (D2 option A, #8983) moved the verified flip off Evidence prose: it now reads each row's hold from the leading token of the credited run's Result cell, and refuses on held, could-not-check, blocked or an unknown token. statusgen/52 (class ruling on #8244) moves the remaining prose readers onto the same reader. A second typed field would record the same fact twice. Not carried over: the verifyrun hold and defer flags, and a refusal on a VERIFY: HELD line inside a run that also carries a PASS. Not executable.
+> **Withdrawn 2026-12-22 — superseded by `statusgen/49` and `statusgen/52`.** The driver's ruling on statusgen/49 (D2 option A, #8983) moved the verified flip off Evidence prose: by that design it reads each row's hold from the leading token of the credited run's Result cell, and refuses on held, could-not-check, blocked or an unknown token (#9653 completes that reading). statusgen/52 (class ruling on #8244) moves the remaining prose readers onto the same reader. A second typed field would record the same fact twice. Not carried over: the verifyrun hold and defer flags; the check that a row's recorded outcome agrees with its state, and the binding of that outcome in the [w2] record; a refusal on a VERIFY: HELD line inside a run that also carries a PASS; and a refusal on a RISK-VALUE: line that reads HELD or could-not-check. Not executable.
 
 ## Dependencies
 - No typed edge. The witness table, `verifyrun` and the flip readers all exist on main.

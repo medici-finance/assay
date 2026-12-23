@@ -36,6 +36,7 @@ type issueDetail struct {
 	Body        string
 	Comments    []comment
 	Unavailable bool
+	Brief       string // the file of the brief whose reply Body prints, "" when unread (deskkit.ReadDecisionBrief)
 }
 
 // option is one rendered choice.
@@ -292,7 +293,7 @@ func buildRendered(it item, d issueDetail, k, n int, now time.Time) rendered {
 	}
 
 	var reply string
-	if shape := deskkit.DecisionReplyShape(d.Body); shape != "" {
+	if shape := deskkit.DecisionReplyShape(d.Body, d.Brief); shape != "" {
 		reply = shape
 	} else if stated {
 		letters := make([]string, 0, len(options))

@@ -2374,7 +2374,7 @@ func admitTool(p PreflightProbes, pinRoot, host string) (string, Check) {
 	}
 	if strings.TrimPrefix(running, DeskToolsArtifact+"/") != strings.TrimPrefix(tag, DeskToolsArtifact+"/") {
 		return "", failed("", "pin drift: desk-tools "+running+" runs but "+artifact+" pins "+tag,
-			"install the pinned desk-tools release ("+tag+")", "")
+			PinRemedy(running, tag, pinRoot, "install the pinned desk-tools release ("+tag+")"), "")
 	}
 	return running, clean("", "desk-tools "+running+" matches "+artifact, "")
 }

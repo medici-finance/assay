@@ -203,6 +203,24 @@ func TestApprovalFullAddress(t *testing.T) {
 }
 
 // regression: #9630
+func TestApprovalPlainAuthority(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	root, _ := vfFixture(t, vfDefaults())
+	runGit(t, root, "remote", "add", "origin", "https://github.com/"+rlRepo+".git")
+	const at = "@"
+	for _, prefix := range []string{"ssh://" + "other.example%2F" + at, "ssh://" + "one" + at + "other.example" + at} {
+		runGit(t, root, "remote", "set-url", "origin", prefix+"github.com/"+rlRepo+".git")
+		if repo, _, why := approvalAuthority(vfBrief(root)); repo != "" || !strings.Contains(why, "origin URL form is unsupported") {
+			t.Errorf("approvalAuthority with origin %s = %q, %q; want no repository", prefix, repo, why)
+		}
+		runGit(t, root, "remote", "set-url", "origin", prefix+"github.com/"+adoptRepo+".git")
+		if _, err := coordinatorHistory(root); err == nil || err.Error() != "cannot determine GitHub repository" {
+			t.Errorf("coordinatorHistory with origin %s: error = %v, want the repository undetermined", prefix, err)
+		}
+	}
+}
+
+// regression: #9630
 func TestDoraTargetFullAddress(t *testing.T) {
 	t.Setenv("GITHUB_REPOSITORY", "")
 	for origin, want := range originForms() {
