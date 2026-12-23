@@ -90,6 +90,10 @@ func ComparisonProblem(s ComparisonSubject, parent, delivery BaseObservation, a 
 		return "definition"
 	}
 	switch s.Kind {
+	case "change":
+		if parent != BaseMismatch {
+			return "parent"
+		}
 	case "preservation":
 		if parent != BaseMatch {
 			return "parent"

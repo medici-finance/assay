@@ -34,6 +34,7 @@ func deliveryConsumerExit(root, base, brief, delivery string) int {
 func runDeliveryConsumers(root, base, brief, delivery string, probe *consumerRouteProbe) evaluation.BaseObservation {
 	if probe != nil {
 		probe.detected = false
+		probe.samples = [3][]consumerVerdict{}
 	}
 	fail := func(err any) evaluation.BaseObservation {
 		fmt.Fprintf(os.Stderr, "statusgen: --consumers --delivery: COULD-NOT-CHECK: %v\n", err)
@@ -132,14 +133,24 @@ func runDeliveryConsumers(root, base, brief, delivery string, probe *consumerRou
 	// Both explicit and Evidence-derived pins reach this one historical path.
 	// A bounded snapshot authenticates the inputs, not the caller's assertion
 	// that this commit implements the producer. Keep that separate from routing.
-	fmt.Fprintln(os.Stderr, "PRODUCER-DELIVERY: COULD-NOT-CHECK — producer identity and implementation completeness are not evaluated; a follow-up route to another brief proves target existence and reference-back only, and a self-route corroborates only where this delivery's diff touches its site. Independently establish the actual producer delivery. Routing counts on stdout and the exit status concern declared consumer routes only.")
-	result := emitConsumers(base+".."+delivery+" (immutable delivered snapshot)", 1, verdicts, nil, true)
-	if result == evaluation.BaseMatch && probe != nil {
+	if probe != nil {
+		confirmed := false
+		for _, v := range verdicts {
+			if v.State == stateDisproved {
+				return evaluation.BaseMismatch
+			}
+			confirmed = confirmed || v.State == stateCorroborated
+		}
+		if !confirmed {
+			return evaluation.BaseUnavailable
+		}
 		probe.detected = probe.check(bf, verdicts, func(copy *BriefFile) []consumerVerdict {
 			return corroborateBriefWithSnapshot(snapshot, streams, changed, nil, copy, tree)
 		})
+		return evaluation.BaseMatch
 	}
-	return result
+	fmt.Fprintln(os.Stderr, "PRODUCER-DELIVERY: COULD-NOT-CHECK — producer identity and implementation completeness are not evaluated; a follow-up route to another brief proves target existence and reference-back only, and a self-route corroborates only where this delivery's diff touches its site. Independently establish the actual producer delivery. Routing counts on stdout and the exit status concern declared consumer routes only.")
+	return emitConsumers(base+".."+delivery+" (immutable delivered snapshot)", 1, verdicts, nil, true)
 }
 
 // consumerRouteProbe exercises one exact declaration in an isolated fixture.
@@ -147,9 +158,10 @@ func runDeliveryConsumers(root, base, brief, delivery string, probe *consumerRou
 type consumerRouteProbe struct {
 	route    string
 	detected bool
+	samples  [3][]consumerVerdict
 }
 
-func (p consumerRouteProbe) check(bf *BriefFile, original []consumerVerdict, judge func(*BriefFile) []consumerVerdict) bool {
+func (p *consumerRouteProbe) check(bf *BriefFile, original []consumerVerdict, judge func(*BriefFile) []consumerVerdict) bool {
 	i := slices.Index(bf.Consumers, p.route)
 	if i < 0 || p.route == "" {
 		return false
@@ -165,7 +177,11 @@ func (p consumerRouteProbe) check(bf *BriefFile, original []consumerVerdict, jud
 	clean := run(false)
 	fault := run(true)
 	restored := run(false)
-	return slices.Equal(clean, original) && isolatedRouteLoss(p.route, clean, fault, restored)
+	if !slices.Equal(clean, original) || !isolatedRouteLoss(p.route, clean, fault, restored) {
+		return false
+	}
+	p.samples = [3][]consumerVerdict{clean, fault, restored}
+	return true
 }
 
 // The ordinary checker cannot report an omitted route. Compare its actual

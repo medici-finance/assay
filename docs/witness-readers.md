@@ -12,6 +12,7 @@ The census pattern (kept in sync with `witnessCensusPattern` in `statusgen/witne
 
 | File | Disposition | Note |
 |---|---|---|
+| `statusgen/comparisonproof.go` | judges through the library | Uses the admitted source and verifier provenance, replays the original and faulted inputs and checks option 1b through evaluation.ComparisonProblem. A comparison digest alone leaves a hold. |
 | `statusgen/containerbaseline.go` | judges through the library | The container lane's form of the protected comparison. Requires the first-parent comparison in each risk-bearing row's Base cell via witnessCells and failFirstOf, against the delivery pair from the host re-plan. The bracket reader binds the Runner and rechecks the source before close. |
 | `statusgen/protectedbaseline.go` | judges through the library | Requires five ordered comparisons via witnessCells and failFirstOf. The bracket reader binds the Runner and rechecks the source before close. |
 | `statusgen/acceptancecontrols.go` | judges through the library | Rechecks both admitted spans with the shared Runner parser and verifier credit reader. Reconstructs the ordered comparison results with `controlpairs.go`. The protected planner supplies the same decision to closure, witness audit, adjudication, flip, reconciliation, lint, coverage and board readers. The coordinator shares the independent admission check with `evaluation/comparison.go`. Its full table, exact row 10 result and four approvals remain mandatory. The option 1b reader is staged. No Base cell or CLI flag supplies its authority. |

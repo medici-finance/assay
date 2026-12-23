@@ -42,7 +42,7 @@ func TestBaseOutputRetainsPrimaryBytes(t *testing.T) {
 		t.Fatalf("raw=%q err=%v", raw, err)
 	}
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256(want))
-	if record.State != baseRed || record.OutputDigest != digest {
+	if record.State != baseUnproven || record.OutputDigest != digest {
 		t.Fatalf("record=%+v", record)
 	}
 	info, _ := os.Stat(filepath.Join(path, record.LogName))
@@ -274,7 +274,7 @@ func TestBaseOutputVerifyrunIntegration(t *testing.T) {
 	t.Cleanup(func() { failFirstMergeBase = saved })
 	logs := filepath.Join(canonicalPath(f.outside), "base-primary")
 	res, out := captureVerifyrunOut(t, f.args("--fail-first", "--base", base, "--base-log", logs))
-	if res.code != verifyrunExitPass {
+	if res.code != verifyrunExitCouldNot {
 		t.Fatalf("code=%d out=%s", res.code, out)
 	}
 	if strings.Contains(out, "private-base-output") || strings.Contains(out, "private-base-error") {

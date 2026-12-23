@@ -47,6 +47,7 @@ package main
 
 import (
 	"github.com/medici-finance/assay/statusgen/evaluation"
+	"path/filepath"
 
 	"fmt"
 	"sort"
@@ -309,7 +310,19 @@ func failFirstClosureChecks(root, id, status string, art briefArtifacts, plan pr
 			continue
 		}
 		fact := evaluation.FailFirst{Required: true, Found: found, Stale: stale, State: ff.State}
-		if found && !stale && ff.State != baseUnproven && (cross != nil || crossWhy != "") {
+		ref, refErr := proofReference(art.Evidence, r.ID)
+		if refErr != nil || ref.Row != "" || ff.Comparison != "" {
+			fact.State = baseUnproven
+			if refErr == nil && ref.Row != "" && found && !stale && ff.Comparison != "" && cross == nil && crossWhy == "" {
+				if !mergeBaseDone {
+					mergeBase, mergeBaseDone = failFirstMergeBase(root), true
+				}
+				fact.AncestryProblem, fact.HeldProblem = failFirstBaseProblem(root, art.Path, ff.Base, ff.Delivering, mergeBase, ff.Head)
+				if fact.AncestryProblem == "" && fact.HeldProblem == "" && comparisonCredit(root, art, plan, r, ff) {
+					fact.ComparisonProven = true
+				}
+			}
+		} else if found && !stale && ff.State != baseUnproven && (cross != nil || crossWhy != "") {
 			fact.AncestryProblem = crossWhy
 			if cross != nil {
 				if why := crossRepoBaseExact(cross, ff.Base); why != "" {
@@ -321,6 +334,12 @@ func failFirstClosureChecks(root, id, status string, art briefArtifacts, plan pr
 				mergeBase, mergeBaseDone = failFirstMergeBase(root), true
 			}
 			fact.AncestryProblem, fact.HeldProblem = failFirstBaseProblem(root, art.Path, ff.Base, ff.Delivering, mergeBase, ff.Head)
+		}
+		if found && !stale && fact.State == baseRed && cross == nil && crossWhy == "" && fact.AncestryProblem == "" && fact.HeldProblem == "" {
+			protected := adoptIsCoordinator(art.Path) && ff.Base == ffShort(adoptParent) || strings.HasSuffix(filepath.ToSlash(art.Path), contractBrief) && ff.Base == ffShort(contractParent)
+			if !protected && !replayLiteral(root, r, ff) {
+				fact.State = baseUnproven
+			}
 		}
 		problem := evaluation.FailFirstProblem(fact)
 		switch {

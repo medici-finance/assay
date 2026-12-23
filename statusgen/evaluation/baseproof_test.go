@@ -35,7 +35,7 @@ func TestFailFirstProofMatrix(t *testing.T) {
 		exit                    int
 		consumer, control, hold bool
 	}{
-		{1, false, false, false}, {1, true, false, true}, {2, true, false, true}, {42, true, true, false}, {1, true, true, true}, {42, true, false, true}, {127, false, false, true}, {-1, false, false, true}, {0, false, false, false}, {0, true, false, true},
+		{1, false, false, false}, {1, true, false, true}, {2, true, false, true}, {42, true, true, false}, {1, true, true, true}, {42, true, false, true}, {127, false, false, true}, {-1, false, false, true}, {0, false, false, true}, {0, true, false, true},
 	} {
 		if got := HoldLegacyFailure(tc.exit, tc.consumer, tc.control); got != tc.hold {
 			t.Errorf("%+v: hold=%v", tc, got)

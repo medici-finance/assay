@@ -105,6 +105,7 @@ func ValidateSelectedClosure(s SelectedClosure) error {
 // FailFirst is a row's already-observed provenance, supplied by the Git adapter.
 type FailFirst struct {
 	Required, Found, Stale              bool
+	ComparisonProven                    bool // freshly corroborated; never decoded from a cell
 	State, AncestryProblem, HeldProblem string
 }
 
@@ -118,6 +119,8 @@ func FailFirstProblem(f FailFirst) string {
 		return "stale"
 	case !f.Found:
 		return "missing"
+	case f.ComparisonProven && f.State == "unproven" && f.AncestryProblem == "" && f.HeldProblem == "":
+		return ""
 	case f.State == "unproven" || (f.State != "red" && f.State != "green" && f.State != "absent"):
 		return "unproven"
 	case f.AncestryProblem != "":

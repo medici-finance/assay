@@ -34,7 +34,7 @@ func checkConsumerBinding(t *testing.T, squash bool) {
 		`case "$out" in *'summary: 1 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac`
 	brief := strings.Replace(readFileT(t, path), "regulatory: no", "regulatory: yes", 1)
 	brief = strings.Replace(brief, "statusgen --consumers --brief alpha/01", check, 1)
-	mustWrite(t, path, brief+"| 2 | `"+change+"` | 0 |\n")
+	mustWrite(t, path, brief+"| 2 | `"+"grep -q delivered web/fixed.go"+"` | 0 |\n")
 	mustGitInit(t, root)
 	base := mustGitOut(t, root, "rev-parse", "HEAD")
 	main := mustGitOut(t, root, "symbolic-ref", "--short", "HEAD")
@@ -108,8 +108,8 @@ func TestVerifyrunConsumerBindingPreMerge(t *testing.T) {
 	mustGitCommitAll(t, root, "pre-merge consumer")
 	args := []string{"--fail-first", "--dry-run", "--root", root, "--brief", path}
 	res, out := captureVerifyrunOut(t, args)
-	if res.code != verifyrunExitPass || !strings.Contains(out, "base="+prep[:12]+" red rc=1") || strings.Contains(out, "· delivering=") {
-		t.Fatalf("want pre-merge pass without delivery coordinates, got %d\n%s", res.code, out)
+	if res.code != verifyrunExitCouldNot || !strings.Contains(out, "base="+prep[:12]+" unproven") || strings.Contains(out, "· delivering=") {
+		t.Fatalf("want a held compound base without delivery coordinates, got %d\n%s", res.code, out)
 	}
 	for _, flag := range []string{"--delivering-commit", "--base"} {
 		res, out := captureVerifyrunOut(t, append(args, flag+"="))

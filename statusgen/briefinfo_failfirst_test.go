@@ -56,6 +56,9 @@ func TestBriefInfoFailFirstMatchesFlipLint(t *testing.T) {
 				evidence += "\n\n" + ffTable("", "")
 			}
 			brief := ffBrief(evidence)
+			if tc.kind == "delivered" {
+				brief = strings.ReplaceAll(brief, "grep -q new flag.txt", "grep -q y other.txt")
+			}
 			if tc.wide || tc.plain {
 				brief = strings.ReplaceAll(brief, "(live check)", "")
 			}

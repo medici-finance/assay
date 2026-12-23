@@ -933,6 +933,45 @@ fixture give the same evaluator the immutable diff and declarations.
 Remove the approved route, require that precise discrepancy, restore the
 route and require success. Keep the fixture separate from Git history.
 
+#### Enrolling one row
+
+Keep the existing Verify table. Where a command needs changing, complete
+its own acceptance transition first. A proof file cannot make that change.
+Use this protocol only when the approved program actually tests the whole
+named property. A static file observation cannot replace a live service
+check, a package build, a transitive dependency check or an isolation drill.
+
+1. Merge the reviewed program at
+   `docs/acceptance/<stream>-<NN>-<row>.proof.json`. This is a regular
+   Git blob, encoded as one canonical JSON line in the field order of
+   `proofProgram`, followed by one newline. Its digest covers the entire
+   program, controls, fault, runner and isolation. The interpreter in the
+   admitted image reads only committed data. It does not load plugins,
+   execute the tested tree's scripts or search the subject for tools.
+2. Bind the exact row (including its command cell, expectation, shell and
+   class), brief version, original delivery pair and table kind. The lane
+   fixes the container image digest or installed host executable digest.
+   Use `contains`, `excludes`, `equals` or `forbid-import` for one regular
+   input, with positive and negative controls and one unambiguous edit.
+   Use `remove-route` with an exact corroborated declaration for a pinned
+   delivery range. Hold unsupported checks. A change claim always needs
+   a mismatch at the actual parent.
+3. Obtain the exact `proofDefinition.payload` approval from a mapped human
+   on the brief's decision issue after independent review and merge. Append
+   this line to Evidence before dispatching either run.
+
+   ```text
+   Comparison-v1: <row> <merge-sha> <pr-number>/<review-id> <approval-url>
+   ```
+
+4. Use the existing admitted fail-first run with the original delivery
+   and a fresh private base-log directory. Keep the per-run files private.
+   Each run records a hold with the historical state and a digest of the
+   sealed observations. A single run cannot close the row. Keep both
+   admissions on the same source. The closure reader checks the current
+   review and comment, authenticates both spans, confirms dispatch timing
+   and reproduces each seal from immutable inputs. Offline readers hold.
+
 ### Independent controls for the read-through coordinator
 
 The [decision for statusgen/53](streams/decisions/DR-fn51-controls.md) adds one successor to the prospective route above. It applies only to the same repository, brief, parent, delivery and brief blob. It never amends v1. The [fault catalogue](proposals/forge-neutral-51-acceptance/independent-controls.md) fixes all seven source inputs and the permitted changes.

@@ -109,13 +109,14 @@ const witnessHeaderFailFirst = "| # | Command | Result | Output | Date | Runner 
 
 // failFirst is one row's base-run record.
 type failFirst struct {
-	Base         string // short base SHA, "" when the row was not run at base
-	State        string // red | green | absent | unproven | not-selected
-	Head         string // the head tree token the same witness row ran on
-	Exit         int    // base exit code, -1 when nothing ran
-	Delivering   string // short delivering commit SHA, "" when none was recorded
-	OutputDigest string // full sha256 of opt-in retained primary output
-	LogName      string // generated filename within the caller's base-log directory
+	Comparison, Historical string
+	Base                   string // short base SHA, "" when the row was not run at base
+	State                  string // red | green | absent | unproven | not-selected
+	Head                   string // the head tree token the same witness row ran on
+	Exit                   int    // base exit code, -1 when nothing ran
+	Delivering             string // short delivering commit SHA, "" when none was recorded
+	OutputDigest           string // full sha256 of opt-in retained primary output
+	LogName                string // generated filename within the caller's base-log directory
 }
 
 // failFirstCellRe reads a Base cell back.
@@ -125,6 +126,7 @@ var failFirstCellRe = regexp.MustCompile(`\bbase=([0-9a-f]{7,40}|-)\s+(red|green
 // head token.
 var deliveringCellRe = regexp.MustCompile(`·\s*delivering=([0-9a-f]{7,40})(?:\s|$)`)
 
+var comparisonCellRe = regexp.MustCompile(` · comparison=([a-f0-9]{40}):([a-f0-9]{64}) historical=(green|unproven|red) · delivering=([a-f0-9]{12}) `)
 var baseOutputCellRe = regexp.MustCompile(`\soutput=(sha256:[0-9a-f]{64}) log=(row-[0-9]{6}\.log)$`)
 
 // failFirstCell renders a Base cell.
@@ -165,10 +167,18 @@ func failFirstOf(text string) (failFirst, bool) {
 	}
 	if strings.Contains(cells[witnessCellBase], "output=") || strings.Contains(cells[witnessCellBase], "log=") {
 		metadata := baseOutputCellRe.FindStringSubmatch(strings.TrimSpace(cells[witnessCellBase]))
-		if metadata == nil || (f.State != baseRed && f.State != baseGreen) || strings.Count(cells[witnessCellBase], "output=") != 1 || strings.Count(cells[witnessCellBase], "log=") != 1 {
+		if metadata == nil || (f.State != baseRed && f.State != baseGreen && f.State != baseUnproven) || strings.Count(cells[witnessCellBase], "output=") != 1 || strings.Count(cells[witnessCellBase], "log=") != 1 {
 			return failFirst{}, false
 		}
 		f.OutputDigest, f.LogName = metadata[1], metadata[2]
+	}
+	if strings.Contains(cell, "comparison=") {
+		match := comparisonCellRe.FindStringSubmatch(cell)
+		if match == nil || match[1] != f.Head || f.State != baseUnproven || f.OutputDigest != "sha256:"+match[2] {
+			return failFirst{}, false
+		}
+		f.Comparison, f.Historical, f.Delivering = match[2], match[3], match[4]
+		return f, cell == f.proofCell()
 	}
 	if strings.Contains(cells[witnessCellBase], "delivering=") {
 		d := deliveringCellRe.FindStringSubmatch(cells[witnessCellBase])
@@ -190,10 +200,25 @@ func legacyFailureState(command, id string, f failFirst) string {
 	// Preserve only the coordinator's existing declaration probe. Its
 	// separate adoption checks still bind the exact source and retained log.
 	control := id == "10" && f.Base == ffShort(adoptParent) && command == adoptControl
-	if evaluation.HoldLegacyFailure(f.Exit, mayRunConsumers(command), control) {
+	_, _, literal := literalSubject(command)
+	// The two original protected inventories have their own exact command,
+	// output and tree checks. Do not generalize their exception to other rows.
+	pinned := f.Base == ffShort(adoptParent) || f.Base == ffShort(contractParent)
+	if evaluation.HoldLegacyFailure(f.Exit, mayRunConsumers(command), control) || (!pinned && (!literal || f.Exit != 1)) {
 		return baseUnproven
 	}
 	return baseRed
+}
+
+func executedFailure(root, base, command, id string, f failFirst) string {
+	state := legacyFailureState(command, id, f)
+	if state != baseRed || base == adoptParent || base == contractParent {
+		return state
+	}
+	if literalObservation(root, base, command) != evaluation.BaseMismatch {
+		return baseUnproven
+	}
+	return evaluation.BaseProofState(evaluation.BaseMismatch)
 }
 
 // This conservative screen includes nested shell scripts and quoted flags.
@@ -694,7 +719,10 @@ func runFailFirstBase(plan shellPlan, sandbox, root, base string, rows []verifyR
 		case statePass:
 			f.State = evaluation.BaseProofState(evaluation.BaseMatch)
 		case stateFail:
-			f.State = legacyFailureState(cmdOf[w.ID], w.ID, f)
+			f.State = executedFailure(root, base, cmdOf[w.ID], w.ID, f)
+			if f.State == baseUnproven && absentAtBase(root, base, shellOf[w.ID], cmdOf[w.ID]) {
+				f.State = evaluation.BaseProofState(evaluation.BaseRequiredAbsent)
+			}
 		default:
 			f.State = baseUnproven
 			// #7516: a row whose pass needs the PASS line of a test the base
@@ -703,7 +731,7 @@ func runFailFirstBase(plan shellPlan, sandbox, root, base string, rows []verifyR
 				f.State = evaluation.BaseProofState(evaluation.BaseRequiredAbsent)
 			}
 		}
-		if retained != nil && (f.State == baseRed || f.State == baseGreen) {
+		if retained != nil && (f.State == baseRed || f.State == baseGreen || (w.State == stateFail && f.State == baseUnproven)) {
 			if record, ok := retained.rows[w.ID]; ok {
 				f.OutputDigest, f.LogName = record.digest, record.name
 			}
@@ -739,6 +767,11 @@ func foldFailFirst(ws []witness, ff map[string]failFirst, risky map[string]bool,
 			fmt.Fprintf(stdout, "row %s: non-discriminating — green at base %s and pass at head; it passes with or without the change (%s)\n", w.ID, f.Base, hint)
 			if risky[w.ID] && worst == verifyrunExitPass {
 				worst = verifyrunExitFail
+			}
+		case f.Comparison != "":
+			_, _ = fmt.Fprintf(stdout, "row %s: original base %s was %s; comparison retained, independent closure required\n", w.ID, f.Base, f.Historical)
+			if risky[w.ID] {
+				worst = verifyrunExitCouldNot
 			}
 		case f.State == baseUnproven:
 			fmt.Fprintf(stdout, "row %s: unproven at base %s — the row could not run there, so it was never shown to fail\n", w.ID, f.Base)

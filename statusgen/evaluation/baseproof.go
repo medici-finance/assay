@@ -37,13 +37,12 @@ func BaseProofState(o BaseObservation) string {
 // HoldLegacyFailure is a veto on an otherwise red legacy shell result.
 // Legacy records lack a trusted assertion result. A wrapper can turn a
 // consumer refusal into exit 1, and a genuine assertion can exit 2. Only
-// a typed checker can distinguish either case. Preserve the old treatment
-// of ordinary exit-1 failures and failed output expectations at exit 0
-// while readers migrate. The coordinator's
-// exact control has independent output and tree checks at adoption.
+// a typed checker can distinguish either case. Passing this screen alone grants no
+// credit. Literal probes need an independent tree evaluation. The coordinator
+// has separate checks of its original commands, output and tree at adoption.
 func HoldLegacyFailure(exit int, consumer, coordinatorControl bool) bool {
 	if coordinatorControl {
 		return exit != 42
 	}
-	return consumer || (exit != 0 && exit != 1)
+	return consumer || exit != 1
 }

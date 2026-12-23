@@ -130,7 +130,7 @@ func baselineLogsIntact(logs *baseOutputLog, ff map[string]failFirst, risky map[
 	for id := range risky {
 		f := ff[id]
 		entry, ok := logs.rows[id]
-		if !ok || (f.State != baseRed && f.State != baseGreen) || entry.digest != f.OutputDigest || entry.name != f.LogName {
+		if !ok || (f.State != baseRed && f.State != baseGreen && f.Comparison == "") || entry.digest != f.OutputDigest || entry.name != f.LogName {
 			return fmt.Errorf("row %s lacks a completed comparison with retained output", id)
 		}
 		info, err := logs.dir.Lstat(entry.name)

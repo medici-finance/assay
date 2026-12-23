@@ -10,12 +10,20 @@ import (
 // regression: #9527. Recreate a previously credited Base cell independently of
 // the writer. A passing head cannot repair a refusal on the parent.
 func TestFailFirstRefusalGuard(t *testing.T) {
+	fixture, parent := ffAbsentRepo(t)
+	if !absentAtBase(fixture, parent, "", absentPassRow("TestNew")) || absentAtBase(fixture, parent, "", "go test -run TestNew") {
+		t.Fatal("named PASS boundary")
+	}
+
 	withBase(t, true)
 	withAncestry(t, func(string, string, string) (bool, string) { return true, "" })
 	for _, tc := range []struct {
 		name, cmd string
 		exit      int
 	}{
+		{"masked missing script", "./missing.sh; exit 1", 1},
+		{"empty selection", "go test -run TestMissing", 0},
+		{"untagged error", "sh check.sh", 1},
 		{"pinned", "statusgen --consumers --delivery abc --base def", 2},
 		{"masked", "(statusgen --root . --consumers --delivery abc --base def; exit 1)", 1},
 		{"unavailable", "./missing.sh", 127},
