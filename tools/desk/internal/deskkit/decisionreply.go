@@ -227,8 +227,9 @@ func decisionAuthorTextProblem(briefID, title, core string) string {
 				"A code span or a backslash does not exempt it. Outside code, `&lt;` shows a literal `<`. A fenced block exempts it only when it starts in the first column (not in a title), " +
 				"with no indented, listed or quoted fenced block anywhere in the text. A comment is allowed only on its own lines, starting in the first column with `<!-- `; beside such a block it must also fit on one line"
 		}
-		if decisionLinkDefRe.MatchString(text) {
-			return "the brief's " + p.name + " carries a link reference definition (`[name]: ...`) — write the text out instead, without the brackets"
+		if strings.Contains(text, "]:") { // every definition has one
+			return "the brief's " + p.name + " carries a link reference definition (`[name]: ...`), or a `]:` that could be part of one — write it without the brackets, which always works. " +
+				"A code span or a backslash does not exempt it; a fenced block does only when it starts in the first column (not in a title), with no indented, listed or quoted fenced block anywhere in the text"
 		}
 		if decisionHasMath(text) {
 			return "the brief's " + p.name + " carries a math command (a `$` with a backslash and a letter anywhere in the same text, or a `$` around a code span) — describe it in words, without the `$`, which always works. " +
@@ -251,7 +252,6 @@ var (
 	// decisionTagOpenRe is what could open a tag, comment or declaration. A code span or a
 	// backslash does not exempt it: whether either holds is the forge's choice.
 	decisionTagOpenRe = regexp.MustCompile(`<[A-Za-z/!?]`)
-	decisionLinkDefRe = regexp.MustCompile(`(?ms)^[ \t>*+\-0-9.)]*\[(?:[^\[\]\\]|\\.)+\]:`)
 	decisionFenceRe   = regexp.MustCompile("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
 	// decisionPlainFences are the block languages shown as code. Any other is refused: a forge
 	// draws some (mermaid, math, geojson), and which ones is the forge's choice.

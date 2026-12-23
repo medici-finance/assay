@@ -7521,8 +7521,10 @@ plain mentions; leave out the prefix or the `card=` value. It also refuses there
   it; a fenced block does, under the same conditions as for HTML;
 - a fenced block in a language it does not know as plain code (`mermaid`, for one): mark it `text`,
   and any block shown inside it too;
-- link reference definitions (`[name]: ...`), control characters, also written as entities, and a
-  backtick, `<` or `>` in the id.
+- link reference definitions (`[name]: ...`), and any other `]:`, such as `a[0]: x`. Writing it
+  without the brackets always works. A code span or a backslash does not exempt it; a fenced block
+  does, under the same conditions as for HTML;
+- control characters, also written as entities, and a backtick, `<` or `>` in the id.
 
 On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
