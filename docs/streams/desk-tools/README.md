@@ -248,7 +248,7 @@ signed verdict issue yet, and the lane's enactment gate cannot arm on this repo 
 | 67 | [Pin the verdict transcriber's trust anchors in a committed file](brief-67-pin-the-verdict-transcriber-s-trust-anchors-in-a-committed-file.md) | 1 | M | todo | — | — |
 | 68 | [One tracking/deliverable resolver for desk verbs](brief-68-one-tracking-deliverable-resolver-for-desk-verbs.md) | 1 | L | verified | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
 | 69 | [Shared release-attestation verifier for upgrade-assay's fetched checksums](brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md) | 1 | M | implemented | — | — |
-| 70 | [deskboot binary-pin warning tells an install ahead of the pin from one behind](brief-70-deskboot-binary-pin-warning-tells-an-install-ahead-of-the-pin-from-one-behind.md) | 1 | S | todo | — | — |
+| 70 | [deskboot binary-pin warning tells an install ahead of the pin from one behind](brief-70-deskboot-binary-pin-warning-tells-an-install-ahead-of-the-pin-from-one-behind.md) | 1 | S | implemented | — | — |
 | 71 | [upgrade-assay --to-installed: catch-up re-pin to the installed release](brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md) | 2 | L | todo | — | — |
 | 72 | [upgrade-assay --check-catchup: mechanical check of a pin-only catch-up PR](brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md) | 3 | M | todo | — | — |
 | 73 | [cellctl status reports desk sessions holding an older plugin bundle](brief-73-cellctl-status-reports-desk-sessions-holding-an-older-plugin-bundle.md) | 1 | M | todo | — | — |
