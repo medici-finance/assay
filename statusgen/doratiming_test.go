@@ -505,8 +505,8 @@ func TestOwnerRepoFromURL(t *testing.T) {
 		"git@github.com:medici-finance/assay.git":         "medici-finance/assay",
 	}
 	for url, want := range cases {
-		if got := ownerRepoFromURL(url); got != want {
-			t.Errorf("ownerRepoFromURL(%q)=%q, want %q", url, got, want)
+		if got := originRepoOn(url, "github.com"); got != want {
+			t.Errorf("originRepoOn(%q)=%q, want %q", url, got, want)
 		}
 	}
 }

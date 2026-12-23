@@ -303,23 +303,31 @@ func publicFormRefusal(h issueflow.IntakeHandoff) string {
 // not trusted: the push destination is read the way deskpr reads it (`git remote get-url --push
 // --all origin`, exactly one value). The visibility itself is not decided here; the target's name is
 // handed, unchanged, to onBehalfOfPublicForm.
-func scanRootPublic(root, target string) bool {
+//
+// fix is non-empty when the roster marks the target private and only the push destination stands
+// in the way: it says what was read, what was expected and the command that corrects the remote.
+func scanRootPublic(root, target string) (public bool, fix string) {
 	target = strings.TrimSpace(target)
-	if target == "" {
-		return onBehalfOfPublicForm("")
+	if onBehalfOfPublicForm(target) {
+		return true, ""
 	}
-	out, err := gitRemoteOriginURLs(root, "--push", "--all")
-	if err != nil {
-		return true
+	dests, err := originPushDests(root)
+	if err == nil && len(dests) == 1 && strings.EqualFold(forgeOriginRepo(dests[0]), target) {
+		return false, ""
 	}
-	dests := strings.Fields(strings.TrimSpace(string(out)))
-	if len(dests) != 1 {
-		return true
+	read, command := fmt.Sprintf("%d addresses", len(dests)), "git config --replace-all remote.origin.pushurl"
+	switch {
+	case err != nil:
+		read, command = "no origin remote", "git remote add origin"
+	case len(dests) == 1:
+		read = shownOrigin(dests[0])
 	}
-	if dest := forgeOriginRepo(dests[0]); dest == "" || !strings.EqualFold(dest, target) {
-		return true
+	host := rosterForgeHost()
+	if host == "" {
+		return true, "; " + plainOriginHint(host)
 	}
-	return onBehalfOfPublicForm(target)
+	return true, fmt.Sprintf("; the origin push address was read as %s, expected %s on %s; to correct it, run in that checkout: %s https://%s/%s.git",
+		read, target, host, command, host, target)
 }
 
 // handoffLog is the decoded judgment log, grouped by item.
@@ -456,7 +464,7 @@ func publishHandoffs(root string, opts scanPublishOpts, dryRun bool, out io.Writ
 		res.Unpublished++
 	}
 
-	public := scanRootPublic(root, opts.Target)
+	public, fix := scanRootPublic(root, opts.Target)
 	dir := filepath.Join(root, "docs", "streams", scanStreamName)
 	paths := placeholderFilePaths(&Stream{Dir: dir})
 	for _, path := range paths {
@@ -469,7 +477,7 @@ func publishHandoffs(root string, opts scanPublishOpts, dryRun bool, out io.Writ
 		if !found {
 			continue
 		}
-		verdict, note := publishOne(dir, path, ph, cand, public, dryRun)
+		verdict, note := publishOne(dir, path, ph, cand, public, fix, dryRun)
 		switch verdict {
 		case "published":
 			res.Published++
@@ -492,13 +500,13 @@ func publishHandoffs(root string, opts scanPublishOpts, dryRun bool, out io.Writ
 
 // publishOne decides and applies one placeholder's publication. It returns "published", "unchanged"
 // or "unpublished" with the reason for the last.
-func publishOne(dir, path string, ph *Placeholder, cand issueflow.IntakeHandoff, public, dryRun bool) (string, string) {
+func publishOne(dir, path string, ph *Placeholder, cand issueflow.IntakeHandoff, public bool, fix string, dryRun bool) (string, string) {
 	name := handoffCompanionName(path)
 	candAt, _ := time.Parse(time.RFC3339, cand.Opened)
 
 	if public {
 		if why := publicFormRefusal(cand); why != "" {
-			return "unpublished", why + "; the text stays local in a public repository"
+			return "unpublished", why + "; the text stays local in a public repository" + fix
 		}
 	}
 

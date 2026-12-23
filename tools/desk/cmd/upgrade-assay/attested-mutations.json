@@ -84,6 +84,18 @@
       "file": "cmd/upgrade-assay/attested.go",
       "old": "\tcase !u.unfetched:",
       "new": "\tcase false && !u.unfetched:"
+    },
+    {
+      "name": "hand-save remedy offered for a release with an attestation",
+      "file": "cmd/upgrade-assay/attested.go",
+      "old": "\tcase pinned && !predatesAttestation(u.tag):",
+      "new": "\tcase false && !predatesAttestation(u.tag):"
+    },
+    {
+      "name": "first attested release counted as older",
+      "file": "cmd/upgrade-assay/attested.go",
+      "old": "cmpSemver(v, mustParse(firstAttested)) < 0",
+      "new": "cmpSemver(v, mustParse(firstAttested)) <= 0"
     }
   ]
 }

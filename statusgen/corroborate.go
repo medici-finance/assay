@@ -1454,7 +1454,7 @@ func runCorroborate(prsArg string) int {
 	// Discover the repo from git remote.
 	repo := corroborateRepoFn()
 	if repo == "" {
-		fmt.Fprintln(os.Stderr, "statusgen: cannot determine GitHub repo from git remote origin")
+		fmt.Fprintln(os.Stderr, "statusgen: cannot determine GitHub repo from git remote origin: "+plainOriginHint("github.com"))
 		return 1
 	}
 
@@ -1734,33 +1734,28 @@ func runCorroborate(prsArg string) int {
 	return 0
 }
 
-// repoFromOrigin returns the "owner/repo" portion of the git remote origin URL.
+// repoFromOrigin returns the owner/name of the current directory's `origin` on github.com, the
+// one host the pull-request reads go to, or "".
 func repoFromOrigin() string {
-	return repoFromOriginAt("")
-}
-
-// repoFromOriginAt is repoFromOrigin for the checkout at root ("" = the current
-// directory).
-func repoFromOriginAt(root string) string {
-	args := []string{"remote", "get-url", "origin"}
-	if root != "" {
-		args = append([]string{"-C", root}, args...)
-	}
-	out, err := exec.Command("git", args...).Output()
+	raw, err := remoteOriginURL(".")
 	if err != nil {
 		return ""
 	}
-	url := strings.TrimSpace(string(out))
-	// SSH: git@<host>:<owner>/<repo>.git
-	if strings.Contains(url, "@") && strings.Contains(url, ":") {
-		_, after, _ := strings.Cut(url, ":")
-		return strings.TrimSuffix(after, ".git")
+	return originRepoOn(raw, "github.com")
+}
+
+// repoFromOriginAt returns the repository path root's `origin` names on the configured forge's
+// own host, or "". On GitLab a project may sit below nested groups; elsewhere it is owner/name.
+func repoFromOriginAt(root string) string {
+	if root == "" {
+		root = "."
 	}
-	// HTTPS: https://<host>/<owner>/<repo>.git
-	if strings.HasPrefix(url, "https://") {
-		rest := strings.TrimPrefix(url, "https://")
-		_, after, _ := strings.Cut(rest, "/")
-		return strings.TrimSuffix(after, ".git")
+	raw, err := remoteOriginURL(root)
+	if err != nil {
+		return ""
 	}
-	return ""
+	if modelReviewer().Forge == forgeGitLab {
+		return originPathOn(raw, rosterForgeHost())
+	}
+	return forgeOriginRepo(raw)
 }
