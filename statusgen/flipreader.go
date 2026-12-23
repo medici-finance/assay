@@ -3,7 +3,6 @@ package main
 import (
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
@@ -151,12 +150,12 @@ type flipHeldRow struct {
 // the witness reader (parseEvidenceRows) reads it: from the header's row-key
 // column (flipRowKeyCols) wherever it sits, normalised by
 // briefdoc.NormalizeRowID; a table with no such column keys on its first
-// cell, normalised the same way. A witness row whose key cell is blank or
-// absent takes its position in the table as its key, as parseEvidenceRows gives
-// it. A struck row is void. A witness row is read in every table, with or
-// without a Result column, because the witness reader credits it by position.
-// flipRowTokens names what each row layout gives. It returns the first row that
-// holds or reads no known token.
+// cell, normalised the same way. A witness row is also read under the key
+// parseEvidenceRows credits it by (evidenceRowKey), and in every table, with or
+// without a Result column. A struck row is void, unless the witness reader,
+// which reads the raw line, still credits it: that row refuses, because the two
+// readings disagree. flipRowTokens names what each row layout gives. It returns
+// the first row that holds or reads no known token.
 func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 	ids := map[string]bool{}
 	for _, r := range briefVerifyRows(verify) {
@@ -188,25 +187,33 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 			i++
 			continue
 		}
-		ordinal++ // every data row counts, a struck one too, as parseEvidenceRows counts
+		raw := briefdoc.SplitRowEscaped(line)
+		if len(raw) == 0 {
+			continue // no cell: parseEvidenceRows does not count this line either
+		}
+		ordinal++ // a struck row counts too
 		witnessed := isWitnessRow(line)
 		if result < 0 && !witnessed {
 			continue
 		}
-		unkeyed := witnessed && flipRowUnkeyed(line, keyCol)
+		credit := evidenceRowKey(raw, keyCol, ordinal)
+		credited := witnessed && ids[credit]
 		line = strings.TrimSpace(strikethroughRe.ReplaceAllString(line, ""))
+		if credited && !isWitnessRow(line) {
+			return flipHeldRow{Key: credit, Unknown: true}, true
+		}
 		cells := briefdoc.SplitRowEscaped(line)
 		if len(cells) == 0 || strings.Trim(strings.Join(cells, ""), " -") == "" {
 			continue // a struck or empty row
 		}
 		key := flipRowKey(cells, keyCol)
-		if !ids[key] && unkeyed {
-			key = strconv.Itoa(ordinal)
+		if !ids[key] && credited {
+			key = credit
 		}
 		if !ids[key] {
 			continue
 		}
-		for _, token := range flipRowTokens(line, cells, width, result) {
+		for _, token := range flipRowTokens(line, cells, len(raw), width, result) {
 			hold, known := flipResultTokens[token]
 			if !known || hold {
 				return flipHeldRow{Key: key, Token: token, Unknown: !known}, true
@@ -217,19 +224,26 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 }
 
 // flipRowTokens returns the tokens that decide one keyed row. Every one must
-// be a known token that does not hold. cells is line split; width and result
-// are the header's cell count and Result column (-1 when it has none).
+// be a known token that does not hold. cells is line split, its struck text
+// removed; raw is the cell count before that; width and result are the header's
+// cell count and Result column (-1 when it has none).
+//   - A row whose struck text crosses a cell boundary gives "", which is not a
+//     known token: its cells cannot be matched to the header's.
 //   - A witness row gives the leading token of the Result cell the witness
 //     reader credits; then the state it lifts from that cell (witnessStateOf,
 //     or author-added for the protected writer's supplemental row, as the
 //     protected closure reads it); then, when the header's Result column is
-//     another cell, the leading token of that cell.
+//     another cell, the leading token of that cell, or "" when the row is not
+//     exactly as wide as its header, because the cell cannot then be placed.
 //   - A row as wide as its header gives its Result cell's leading token.
 //   - A wider row (an unescaped pipe) gives the leading token of its Result
 //     cell counted from the right. The pipe may sit after that cell instead of
 //     before it, so a hold leading any cell between the two counts decides.
-//   - A narrower row gives "", which is not a known token.
-func flipRowTokens(line string, cells []string, width, result int) []string {
+//   - A narrower row gives "".
+func flipRowTokens(line string, cells []string, raw, width, result int) []string {
+	if len(cells) != raw {
+		return []string{""}
+	}
 	if wc := witnessCells(line); wc != nil {
 		cell := wc[witnessCellResult]
 		state := witnessStateOf(line)
@@ -237,8 +251,12 @@ func flipRowTokens(line string, cells []string, width, result int) []string {
 			state = stateAuthorAdded
 		}
 		tokens := []string{flipResultToken(cell), state}
-		if result >= 0 && result != witnessCellResult && result < len(cells) {
-			tokens = append(tokens, flipResultToken(cells[result]))
+		if result >= 0 && result != witnessCellResult {
+			placed := ""
+			if len(cells) == width {
+				placed = flipResultToken(cells[result])
+			}
+			tokens = append(tokens, placed)
 		}
 		return tokens
 	}
@@ -252,13 +270,6 @@ func flipRowTokens(line string, cells []string, width, result int) []string {
 		}
 	}
 	return []string{flipResultToken(cells[right])}
-}
-
-// flipRowUnkeyed is whether parseEvidenceRows keys a data row by its position:
-// the header's row-key column is blank in it, or past its last cell.
-func flipRowUnkeyed(line string, keyCol int) bool {
-	cells := briefdoc.SplitRowEscaped(line)
-	return keyCol < 0 || keyCol >= len(cells) || briefdoc.NormalizeRowID(cells[keyCol]) == ""
 }
 
 // flipRowKey is a data row's key for the held layer: the cell under the

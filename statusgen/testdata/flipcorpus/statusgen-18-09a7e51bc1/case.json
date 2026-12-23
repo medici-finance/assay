@@ -290,6 +290,152 @@
           "text": "| # | Observed | Result | Date | Runner |\n|---|---|---|---|---|\n| 9 | read again | pass exit=0 | pass, later | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
         }
       ]
+    },
+    {
+      "name": "cell-less-line-held",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "held: brief statusgen/18: row \"1\"",
+      "note": "lines that hold no cell before a blank-key row, so the row's position is still 1: the row holds",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|  | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | held - pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "cell-less-line-pass",
+      "issue": "#9653",
+      "group": 2,
+      "want": "flip",
+      "note": "lines that hold no cell before a blank-key row, so the row's position is still 1: the row passes",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|\n|  | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "comment-only-line-held",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "held: brief statusgen/18: row \"1\"",
+      "note": "lines that hold only a comment before a blank-key row, so the row's position is still 1: the row holds",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n|  | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | held - pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "comment-only-line-pass",
+      "issue": "#9653",
+      "group": 2,
+      "want": "flip",
+      "note": "lines that hold only a comment before a blank-key row, so the row's position is still 1: the row passes",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n| <!-- note -->\n|  | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "result-column-inner-pass",
+      "issue": "#9653",
+      "group": 2,
+      "want": "flip",
+      "note": "a Result column between Output and Date, the row as wide as its header",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Run | Output | Result | Date | Runner |\n|---|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 | sha256:c01df4372c85 | pass | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "result-column-inner-held",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "held: brief statusgen/18: row \"9\"",
+      "note": "a Result column between Output and Date, the row as wide as its header: the row holds",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Run | Output | Result | Date | Runner |\n|---|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 | sha256:c01df4372c85 | held | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "result-column-inner-piped",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "the same row widened by a pipe before its hold: its Result cell cannot be placed",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Run | Output | Result | Date | Runner |\n|---|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 | sha256:c01df4372c85 | pass | held | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "result-column-last-piped",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\"",
+      "note": "a last Result column in a row widened by three pipes and ending in a hold: its Result cell cannot be placed",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Run | Output | Date | Runner | Result |\n|---|---|---|---|---|---|---|\n| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 | sha256:c01df4372c85 | read | again | pass | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) | held |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "struck-witness-blank-key",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"1\"",
+      "note": "a struck blank-key witness row: the witness reader still credits it by position",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner | Notes |\n|---|---|---|---|---|---|---|\n|  | ~~`cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) | replaced~~ |\n\n"
+        }
+      ]
+    },
+    {
+      "name": "struck-witness-no-verify-row",
+      "issue": "#9653",
+      "group": 2,
+      "want": "flip",
+      "note": "a struck witness row whose key names no Verify row is void",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Command | Result | Output | Date | Runner | Notes |\n|---|---|---|---|---|---|---|\n| S1 | ~~`cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) | replaced~~ |\n\n"
+        }
+      ]
     }
   ]
 }

@@ -186,7 +186,7 @@ type frLayout struct {
 	witness bool
 }
 
-// frLayouts is every layout flipRowTokens names, by header and row shape.
+// frLayouts is the row layouts the tests cover, by header and row shape.
 func frLayouts() []frLayout {
 	who := frLogin + " @ " + frSHA
 	hash := "sha256:0123456789ab"
@@ -197,14 +197,16 @@ func frLayouts() []frLayout {
 		{"witness, no Result column", "| # | Command | Outcome | Output | Date | Runner |", "| 2 | `true` | %s | " + hash + " | 2026-12-03 | " + who + " |", true},
 		{"witness, key column last", "| Step | Command | Result | Output | Date | Runner | # |", "| a | `true` | %s | " + hash + " | 2026-12-03 | " + who + " | 2 |", true},
 		{"witness, blank key", "| # | Command | Result | Output | Date | Runner |", "| 1 | `true` | pass exit=0 | " + hash + " | 2026-12-03 | " + who + " |\n|  | `true` | %s | " + hash + " | 2026-12-03 | " + who + " |", true},
+		{"witness, blank key after a line with no cell", "| # | Command | Result | Output | Date | Runner |", "| 1 | `true` | pass exit=0 | " + hash + " | 2026-12-03 | " + who + " |\n|\n|  | `true` | %s | " + hash + " | 2026-12-03 | " + who + " |", true},
+		{"witness, Result column between others", "| # | Command | Run | Output | Result | Date | Runner |", "| 2 | `true` | pass exit=0 | " + hash + " | %s | 2026-12-03 | " + who + " |", true},
 		{"witness, Result column elsewhere", "| # | Command | Run | Output | Date | Runner | Result |", "| 2 | `true` | pass exit=0 | " + hash + " | 2026-12-03 | " + who + " | %s |", true},
 		{"plain", "| # | Observed | Result | Date | Runner |", "| 2 | read | %s | 2026-12-03 | " + who + " |", false},
 		{"plain, pipe before Result", "| # | Observed | Result | Date | Runner |", "| 2 | a | b | %s | 2026-12-03 | " + who + " |", false},
 	}
 }
 
-// TestFlipResultLayouts: every row layout gives its Result cell's leading
-// word, in both directions. A word that holds, or that is not known, refuses
+// TestFlipResultLayouts: each layout in frLayouts gives its Result cell's
+// leading word, in both directions. A word that holds, or that is not known, refuses
 // whatever follows it; the words the writers lead with do not.
 // regression: #9653
 func TestFlipResultLayouts(t *testing.T) {
@@ -268,13 +270,28 @@ func TestFlipResultWriters(t *testing.T) {
 
 // TestFlipResultEdges: readings at the edge of a layout. A pipe after the
 // Result cell cannot hide a hold; a struck word is void; a struck row key is
-// not a blank key; a witness row keyed to no Verify row decides nothing; and
-// the rows refused before the leading word was read on every layout still are.
+// not a blank key; a witness row keyed to no Verify row decides nothing; a
+// witness row whose Result column cannot be placed, or whose struck text the
+// witness reader still credits, refuses as could-not-check; and the rows refused before the leading word was read on every layout still are.
 // regression: #9653
 func TestFlipResultEdges(t *testing.T) {
 	verify := "| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check | `true` | exit 0 |\n| 2 | check | `true` | exit 0 |\n"
 	plain := func(row string) string {
 		return "| # | Observed | Result | Date | Runner |\n|---|---|---|---|---|\n" + row + "\n"
+	}
+	ran := " | pass exit=0 | sha256:0123456789ab | "
+	stamp := "2026-12-03 | " + frLogin + " @ " + frSHA + " "
+	table := func(header, row string) string {
+		return header + "\n|" + strings.Repeat("---|", strings.Count(header, "|")-1) + "\n" + row + "\n"
+	}
+	inner := func(result string) string {
+		return table("| # | Command | Run | Output | Result | Date | Runner |", "| 2 | `true`"+ran+result+" "+stamp+"|")
+	}
+	last := func(end string) string {
+		return table("| # | Command | Run | Output | Date | Runner | Result |", "| 2 | `true`"+ran+stamp+end)
+	}
+	noted := func(start, notes string) string {
+		return table("| # | Command | Result | Output | Date | Runner | Notes |", start+ran+stamp+"| "+notes)
 	}
 	unexecuted := witness{ID: "2", Command: "true", State: stateCouldNotRun, Exit: -1, Note: ruleProseLedCommand + ": not executed; a note", Date: "2026-12-03", Runner: frLogin, Tree: frSHA}
 	for _, tc := range []struct{ name, run, want string }{
@@ -286,6 +303,14 @@ func TestFlipResultEdges(t *testing.T) {
 		{"no Verify row", strings.Replace(frRun("pass exit=0", "held - pass exit=0", ""), "| 2 |", "| S2 |", 1), ""},
 		{"no state after a known word", frRun("pass exit=0", "skip exit=0", ""), "could-not-check: brief"},
 		{"upper-case state", frRun("pass exit=0", "PASS exit=0", ""), "could-not-check: brief"},
+		{"witness row wider than its header, Result column inside", inner("pass | held |"), "could-not-check: brief"},
+		{"witness row wider than its header, Result column last", last("| pass | later | held |"), "could-not-check: brief"},
+		{"witness row too narrow for its Result column", last("|"), "could-not-check: brief"},
+		{"struck witness row credited by position", noted("|  | ~~`true`", "replaced~~ |"), "could-not-check: brief"},
+		{"struck witness row keyed to no Verify row", noted("| S1 | ~~`true`", "replaced~~ |"), ""},
+		{"strike across a cell boundary", noted("| 2 | `true`", "~~a | b~~ |"), "could-not-check: brief"},
+		{"strike inside a cell", noted("| 2 | ~~`false`~~ `true`", "~~a~~ b |"), ""},
+		{"struck plain row", plain("| ~~2 | read | held | 2026-12-03 | x~~ |"), ""},
 		{"row never executed", witnessHeader + "\n" + unexecuted.row() + "\n", ""},
 	} {
 		err := flipRunHeldRefusal("t/01", verify, tc.run)
