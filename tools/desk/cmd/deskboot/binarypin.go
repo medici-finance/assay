@@ -333,7 +333,7 @@ func binaryPinWarnLag(pin, root string) {
 		bare := own[strings.LastIndex(own, "/")+1:]
 		fmt.Fprintf(os.Stderr, "deskboot: WARN %s: the installed desk tools are %s, ahead of this repo's pin %s — the pin is behind the install; "+
 			"re-pin this repo to %s (upgrade-assay --root %s --to %s --fetch), never reinstall the older release\n",
-			stepBinaryPin, bare, pin, bare, root, bare)
+			stepBinaryPin, bare, pin, bare, deskkit.ShellQuote(root), bare)
 	case ok && order < 0:
 		fmt.Fprintf(os.Stderr, "deskboot: WARN %s: the installed deskboot is %s but the pin is %s — the installed desk tools lag the pin; install the pinned release\n",
 			stepBinaryPin, own, pin)
