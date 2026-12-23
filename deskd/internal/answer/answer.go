@@ -54,6 +54,9 @@ var (
 	ErrEmptyAnswer = errors.New("an answer must choose an option or carry text")
 	// ErrBadRef — the escalation's platform ref could not be used.
 	ErrBadRef = errors.New("the escalation has no usable platform ref to write against")
+	// ErrNoRulingSubject — the issue gates a brief and the comment could not carry the
+	// issue's own Ruling-Subject line, so it could not be a ruling. Nothing was posted.
+	ErrNoRulingSubject = errors.New("nothing posted (draft kept): this answer could not count as a ruling")
 	// ErrCommittedOpen — the decision comment posted but the close failed. The
 	// decision is recorded on the platform; the escalation is still open.
 	ErrCommittedOpen = errors.New("decision comment posted but the close failed: the escalation is still open — closing again is safe, do not re-submit the comment")
@@ -250,9 +253,13 @@ func (s *Service) commit(ctx context.Context, req AnswerRequest, act *SignedAct)
 	// The decision comment records the chosen option id and the options-rev it
 	// was chosen from (Verify 2), authored as operator — or, on the signed path,
 	// by the gateway carrying the signer's answer record.
-	body := decisionBody(req)
+	ruling, err := rulingReply(cur.Body, req)
+	if err != nil {
+		return AnswerResult{}, err
+	}
+	body := decisionBody(req, ruling)
 	if act != nil {
-		body = signedDecisionBody(req, act)
+		body = signedDecisionBody(req, act, ruling)
 	}
 	if err := s.writer.Comment(ctx, req.Ref, body); err != nil {
 		return AnswerResult{}, fmt.Errorf("posting the decision comment failed (draft kept): %w", err)
@@ -317,9 +324,13 @@ func (s *Service) ack(ctx context.Context, id domain.EscalationID, ref Ref, acke
 // decisionBody formats the operator-authored decision comment. It records the
 // chosen option id with its options-rev (Verify 2) and marks the console as the
 // author path, so a reader on GitHub sees exactly which option, from which
-// option set, the human chose.
-func decisionBody(req AnswerRequest) string {
+// option set, the human chose. ruling is the issue's reply pair ([rulingReply]); it goes first,
+// so nothing in the free text can enclose it.
+func decisionBody(req AnswerRequest, ruling string) string {
 	body := ""
+	if ruling != "" {
+		body = ruling + "\n\n"
+	}
 	if req.Option != "" {
 		rev := req.OptionsRev
 		if rev != "" {

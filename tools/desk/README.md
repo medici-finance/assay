@@ -7500,8 +7500,8 @@ read for dedupe. So a repo that switches between the two never gets a second iss
 brief. The bodies differ in the reply instructions: `deskdecision` prints the whole reply a
 driver pastes, the board id with the option and then the `Ruling-Subject:` line, built from the
 brief's identity, its explicit integer `version:` and any typed card the issue carries. Where
-no line would be accepted (no `version:`, an unreadable or mismatched card, a `brief:` value
-that is not a brief reference) the issue says why, offers no line to paste, and stderr carries a
+no line would be accepted (no `version:`, a typed card that either ruling gate refuses or that
+the two gates read differently, a `brief:` value that is not a brief reference) the issue says why, offers no line to paste, and stderr carries a
 `NOTICE:`. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
 worktree-scoped, through the same shared resolver `role-init` uses, so a verifier dispatched

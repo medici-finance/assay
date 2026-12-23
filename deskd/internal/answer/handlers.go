@@ -289,6 +289,8 @@ func (h *Handlers) handleAnswer(w http.ResponseWriter, r *http.Request, sess *Se
 		switch {
 		case errors.Is(err, ErrRaced):
 			status = http.StatusConflict
+		case errors.Is(err, ErrNoRulingSubject):
+			status = http.StatusUnprocessableEntity
 		case errors.Is(err, ErrEmptyAnswer), errors.Is(err, ErrBadRef):
 			status = http.StatusBadRequest
 		case errors.Is(err, ErrNoCredential):
@@ -383,6 +385,8 @@ func StatusForError(err error) int {
 		return http.StatusOK
 	case errors.Is(err, ErrRaced):
 		return http.StatusConflict
+	case errors.Is(err, ErrNoRulingSubject):
+		return http.StatusUnprocessableEntity
 	case errors.Is(err, ErrEmptyAnswer), errors.Is(err, ErrBadRef):
 		return http.StatusBadRequest
 	case errors.Is(err, ErrNoCredential), errors.Is(err, ErrNotLiveHuman), errors.Is(err, ErrIntentRefused):
