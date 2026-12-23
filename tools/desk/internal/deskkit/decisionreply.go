@@ -12,6 +12,7 @@ import (
 	"html"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/workref"
 	"gopkg.in/yaml.v3"
@@ -195,103 +196,177 @@ func decisionSameBrief(a, b workref.Identity) bool {
 	return a.Stream == b.Stream && a.Number == b.Number && same(a.Cell, b.Cell) && same(a.Repo, b.Repo)
 }
 
-// decisionAuthorTextProblem refuses a reply line in author text: the brief id, the title and
-// the decision text must carry no `Ruling-Subject:` line, and the id and title no raw HTML.
-// It returns the refusal, or "" when the text is fine.
+// decisionAuthorTextProblem refuses author text that carries a reply line, or markup that
+// changes what a reader sees: raw HTML outside code and link reference definitions. A comment
+// that stands on its own lines, as the typed card does, is allowed. It returns the refusal, or
+// "" when the text is fine.
 func decisionAuthorTextProblem(briefID, title, core string) string {
-	for _, p := range []struct{ name, text string }{
-		{"`brief:` id", briefID}, {"title", title}, {"decision text", core},
-	} {
-		if decisionHasReplyLine(p.text) {
-			return "the brief's " + p.name + " carries a `" + workref.RulingSubjectPrefix + "` line — remove it; the tool prints the reply line itself"
-		}
+	if strings.ContainsAny(briefID, "`<>") {
+		return "the brief's `brief:` id carries a backtick, `<` or `>` — remove it"
 	}
-	for _, p := range []struct{ name, text string }{{"`brief:` id", briefID}, {"title", title}} {
-		if decisionHasRawHTML(p.text) {
-			return "the brief's " + p.name + " carries raw HTML — remove it, or put a literal `<...>` in a code span"
+	for _, p := range []struct{ name, text string }{
+		{"`brief:` id", briefID}, {"title", "**" + title + "**"}, {"decision text", core},
+	} {
+		text := decisionNewlines.Replace(p.text)
+		if decisionHasReplyLine(text) {
+			return "the brief's " + p.name + " carries a `" + workref.RulingSubjectPrefix + "` line — remove it; the tool prints the reply line itself. " +
+				"A line that starts with the prefix counts as one, formatting marks ignored: to mention the prefix, re-wrap the text so that it sits inside a line"
+		}
+		text = decisionOutsideFences(text)
+		if decisionHasRawHTML(text) {
+			return "the brief's " + p.name + " carries raw HTML — remove it, or put a literal `<...>` in a code span that opens and closes on one line"
+		}
+		if decisionLinkDefRe.MatchString(text) {
+			return "the brief's " + p.name + " carries a link reference definition (`[name]: ...`) — write the text out instead"
 		}
 	}
 	return ""
 }
 
 var (
-	decisionTagRe = regexp.MustCompile(`(?s)<!--.*?-->|<[A-Za-z/!?][^>]*>`)
+	decisionNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 	// decisionMarkup drops the inline Markdown characters that do not show when rendered.
-	decisionMarkup = strings.NewReplacer("*", "", "_", "", "`", "", "~", "", `\`, "", "[", "", "]", " ")
+	decisionMarkup    = strings.NewReplacer("*", "", "_", "", "`", "", "~", "", `\`, "", "[", "", "]", " ")
+	decisionSubjectAt = regexp.MustCompile(regexp.QuoteMeta(workref.RulingSubjectPrefix) + `\s+(\S+)\s+(card=(?:sha256:[0-9a-f]{64}|none))`)
+	decisionTagOpenRe = regexp.MustCompile(`<[A-Za-z/!?]`)
+	decisionLinkDefRe = regexp.MustCompile(`(?ms)^[ \t>*+\-0-9.)]*\[(?:[^\[\]\\]|\\.)+\]:`)
+	decisionBlankRe   = regexp.MustCompile(`\n[ \t]*\n`)
+	decisionFenceRe   = regexp.MustCompile("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
 )
 
 // decisionHasReplyLine reports whether the ruling reader finds a subject line in text: any
-// line it reads as one, well formed or not, or a complete one anywhere in the text, as
-// written or with its markup removed. A bare mention of the prefix in a sentence is not one.
+// line it reads as one, well formed or not, or a complete one anywhere in the text. The text
+// is read as it shows when rendered. A mention of the prefix inside a line is not one; a
+// line that starts with the prefix is, whatever follows it.
 func decisionHasReplyLine(text string) bool {
-	reads := func(s string) bool {
-		line, err := workref.ParseRulingSubject(s)
-		return line != nil || err != nil
-	}
-	if reads(text) {
+	shown := strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n':
+			return r
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector):
+			return -1
+		case unicode.Is(unicode.Dash, r):
+			return '-'
+		}
+		return r
+	}, decisionMarkup.Replace(html.UnescapeString(text)))
+	if line, err := workref.ParseRulingSubject(shown); line != nil || err != nil {
 		return true
 	}
-	for _, s := range []string{text, decisionTagRe.ReplaceAllString(text, "")} {
-		s = decisionMarkup.Replace(html.UnescapeString(s))
-		if reads(s) {
+	for _, m := range decisionSubjectAt.FindAllStringSubmatch(shown, -1) {
+		if line, _ := workref.ParseRulingSubject(workref.RulingSubjectPrefix + " " + m[1] + " " + m[2]); line != nil {
 			return true
-		}
-		for {
-			i := strings.Index(s, workref.RulingSubjectPrefix)
-			if i < 0 {
-				break
-			}
-			s = s[i:]
-			if f := strings.Fields(s); len(f) >= 3 {
-				card := f[2]
-				if end := strings.IndexFunc(card, func(r rune) bool {
-					return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyz0123456789=:", r)
-				}); end >= 0 {
-					card = card[:end]
-				}
-				if line, _ := workref.ParseRulingSubject(f[0] + " " + f[1] + " " + card); line != nil {
-					return true
-				}
-			}
-			s = s[len(workref.RulingSubjectPrefix):]
 		}
 	}
 	return false
 }
 
-// decisionHasRawHTML reports an HTML tag, comment or declaration opener in one line of
-// Markdown, outside code spans and backslash escapes. A code span closes at the next backtick
-// run of the same length; an unclosed run is literal.
-func decisionHasRawHTML(s string) bool {
-	run := func(i int) int {
-		n := 0
-		for i+n < len(s) && s[i+n] == '`' {
-			n++
+// decisionOutsideFences blanks every comment that stands on its own lines and every fenced code
+// block, where both start in the first column. A fence behind an indent, a quote or a list mark
+// can end where its container does, so where one is present only one-line comments are blanked
+// and the rest is judged as prose.
+func decisionOutsideFences(text string) string {
+	lines := strings.Split(text, "\n")
+	prose := make([]string, len(lines))
+	for i, l := range lines {
+		if decisionCommentLines(lines[i:]) != 1 {
+			prose[i] = l
 		}
-		return n
 	}
-	for i := 0; i < len(s); {
+	fence := ""
+	for i := 0; i < len(lines); i++ {
+		m := decisionFenceRe.FindStringSubmatch(lines[i])
 		switch {
-		case s[i] == '\\':
-			i += 2
-		case s[i] == '`':
-			n := run(i)
-			i += n
-			for j := i; j < len(s); {
-				m := run(j)
-				if m == n {
-					i = j + m
-					break
-				}
-				j += max(m, 1)
+		case fence != "":
+			if m != nil && len(m[1]) <= 3 && strings.Trim(m[1], " ") == "" && strings.HasPrefix(m[2], fence) && strings.Trim(m[3], " \t") == "" {
+				fence = ""
 			}
-		case decisionTagOpenRe.MatchString(s[i:]):
-			return true
+			lines[i] = ""
+		case m == nil || m[2][0] == '`' && strings.Contains(m[3], "`"):
+			if n := decisionCommentLines(lines[i:]); n > 0 {
+				clear(lines[i : i+n])
+				i += n - 1
+			}
+		case m[1] != "":
+			return strings.Join(prose, "\n")
 		default:
+			fence, lines[i] = m[2], ""
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// decisionCommentLines is how many lines the comment opening lines[0] takes, or 0 when there is
+// none, it never closes, or anything follows its close on the line.
+func decisionCommentLines(lines []string) int {
+	if !strings.HasPrefix(lines[0], "<!-- ") {
+		return 0
+	}
+	for i, l := range lines {
+		if strings.Contains(l, "--!>") {
+			return 0
+		}
+		if _, after, ok := strings.Cut(l, "-->"); ok {
+			if strings.Trim(after, " \t") != "" {
+				return 0
+			}
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// decisionHasRawHTML reports an HTML tag, comment or declaration opener outside code spans and
+// backslash escapes. Code spans are read one line at a time, so a paragraph where one is left
+// open at a line end hides nothing: any opener in it counts.
+func decisionHasRawHTML(text string) bool {
+	for _, para := range decisionBlankRe.Split(text, -1) {
+		if !decisionTagOpenRe.MatchString(para) {
+			continue
+		}
+		for _, line := range strings.Split(para, "\n") {
+			prose, closed := decisionDropCode(line)
+			if !closed || decisionTagOpenRe.MatchString(prose) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// decisionDropCode returns line without its code spans and backslash escapes; closed is false
+// when a backtick run has no partner. A span holding a `|` may be cut by a table cell, so a
+// line with one is returned whole.
+func decisionDropCode(line string) (prose string, closed bool) {
+	run := func(i int) int { return len(line[i:]) - len(strings.TrimLeft(line[i:], "`")) }
+	var b strings.Builder
+	piped := false
+	for i := 0; i < len(line); {
+		switch line[i] {
+		case '\\':
+			b.WriteByte(' ')
+			i += 2
+		case '`':
+			n := run(i)
+			end := i + n
+			for end < len(line) && run(end) != n {
+				end += max(run(end), 1)
+			}
+			if end >= len(line) {
+				return line, false
+			}
+			piped = piped || strings.Contains(line[i:end], "|")
+			b.WriteByte(' ')
+			i = end + n
+		default:
+			b.WriteByte(line[i])
 			i++
 		}
 	}
-	return false
+	if piped {
+		return line, true
+	}
+	return b.String(), true
 }
-
-var decisionTagOpenRe = regexp.MustCompile(`^<[A-Za-z/!?]`)

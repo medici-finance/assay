@@ -7502,9 +7502,13 @@ driver pastes, the board id with the option and then the `Ruling-Subject:` line,
 brief's identity, its explicit integer `version:` and any typed card the issue carries. Where
 no line would be accepted (no `version:`, an unreadable or mismatched card, a `brief:` value
 that is not a brief reference) the issue says why, offers no line to paste, and stderr carries a
-`NOTICE:`. `deskdecision` refuses a reply line in author text (exit 5, nothing filed): the
-brief's id, title and decision text may mention `Ruling-Subject:` in a sentence but not carry the
-line, and the id and title take no raw HTML outside a code span. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
+`NOTICE:`. `deskdecision` refuses a reply line in author text (exit 5, nothing filed), in the
+brief's id, title or decision text. A line that starts with `Ruling-Subject:` counts as one,
+formatting marks ignored, so a mention of the prefix must sit inside a line: re-wrap a sentence
+that breaks just before it. It also refuses raw HTML and link reference definitions
+(`[name]: ...`) there, and a backtick, `<` or `>` in the id. A literal `<...>` belongs in a code
+span that opens and closes on one line, or in a fenced block that starts in the first column; a
+comment on its own lines, the typed card included, is allowed. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
 worktree-scoped, through the same shared resolver `role-init` uses, so a verifier dispatched
 from a desk checkout commits — and reports its runner — under the verifier App, never the

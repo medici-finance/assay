@@ -18,8 +18,8 @@ package deskkit
 //     issue state — so a brief that ever had a decision issue never gets a second one;
 //   - the composed issue: the same title and body marker, so either side's filing dedupes
 //     against the other's. The bodies differ in the reply instructions only: this port
-//     prints the whole reply a ruling needs (decisionreply.go). It also refuses a reply line
-//     in author text (decisionAuthorTextProblem).
+//     prints the whole reply a ruling needs (decisionreply.go). It also refuses a reply line,
+//     raw HTML and link definitions in author text (decisionAuthorTextProblem).
 //
 // ORDER IS LOAD-BEARING. Every existing-record lookup runs before the body is composed and
 // gated: a brief that already has an issue reports `exists:` and is never refused over a body
