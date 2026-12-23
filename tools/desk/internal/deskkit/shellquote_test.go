@@ -15,7 +15,7 @@ func TestShellQuote(t *testing.T) {
 			t.Errorf("ShellQuote(%q) = %q, want it unchanged", plain, got)
 		}
 	}
-	for _, s := range []string{"", "a b", "a'b", `a\b`, "a\nb", "a;b|c&d", "$HOME", "$(id)", "`id`", "*?[x]", "~/x", "#x", "a\"b"} {
+	for _, s := range []string{"", "a b", "a'b", `a\b`, "a\nb", "a;b|c&d", "$HOME", "$(id)", "`id`", "*?[x]", "~", "#x", "a\"b"} {
 		out, err := exec.Command("/bin/sh", "-c", "printf '<%s>' "+ShellQuote(s)).Output()
 		if err != nil || string(out) != "<"+s+">" {
 			t.Errorf("ShellQuote(%q) = %q, which the shell read as %q (err %v)", s, ShellQuote(s), out, err)
