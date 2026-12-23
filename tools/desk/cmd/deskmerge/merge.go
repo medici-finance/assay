@@ -357,7 +357,7 @@ func gatePushDestinations(dir, repo string) error {
 	return gatePushHost(dir, repo, dests[0])
 }
 
-// gatePushHost refuses (exit 5) unless dest is a plain address on the host of the repo's own
+// gatePushHost refuses (exit 5) unless dest is a plain https or SSH address on the host of the repo's own
 // fetch endpoint (fetchEndpointFn), so a merge measured against one forge is not pushed to
 // another. A local repository has no host and passes, as it does in fetchFromOrigin. An
 // endpoint that cannot be resolved is returned as its own error, and nothing is pushed.
@@ -374,9 +374,11 @@ func gatePushHost(dir, repo, dest string) error {
 		return err
 	}
 	host, herr := deskkit.HostOfRemote(dest)
-	if herr != nil || strings.ContainsAny(dest, "?#") || !strings.EqualFold(host, ep.Host) {
+	scheme, _, isURL := strings.Cut(strings.ToLower(dest), "://")
+	if herr != nil || (isURL && scheme != "https" && scheme != "ssh") ||
+		strings.ContainsAny(dest, "?#") || !strings.EqualFold(host, ep.Host) {
 		return deskkit.Refused(fmt.Sprintf(
-			"refused: `git push origin` would push to %s, which is not a plain address on %s, the host "+
+			"refused: `git push origin` would push to %s, which is not a plain https or SSH address on %s, the host "+
 				"%s is fetched from. Set the push URL to https://%s/%s.git (an SSH host alias is not "+
 				"resolved). Nothing was committed or pushed",
 			deskkit.RedactRemoteUserinfo(deskkit.StripControl(dest)), ep.Host, deskkit.StripControl(repo),

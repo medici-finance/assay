@@ -28,6 +28,8 @@ func TestPushDestinationHost(t *testing.T) {
 		"https mark":    {"https://forge.example?x/", ".git", ""},
 		"https hash":    {"https://forge.example#x/", ".git", ""},
 		"early mark":    {"ssh://" + "git" + at + "/x?/", ".git", ""},
+		"cleartext":     {"http://forge.example/", ".git", ""},
+		"git scheme":    {"git://forge.example/", ".git", ""},
 		"remote helper": {"other::x/", ".git", ""},
 	} {
 		for _, dry := range []bool{false, true} {
@@ -50,6 +52,8 @@ func TestPushDestinationHost(t *testing.T) {
 					{"core.sshCommand", stub},
 					{"ssh.variant", "ssh"},
 					{"protocol.https.allow", "never"},
+					{"protocol.http.allow", "never"},
+					{"protocol.git.allow", "never"},
 				} {
 					git(t, w.root, "config", kv[0], kv[1])
 				}
@@ -101,5 +105,5 @@ func TestPushHostUnresolved(t *testing.T) {
 	fetchEndpointFn = func(string, string) (deskkit.ForgeGitEndpoint, error) {
 		return deskkit.ForgeGitEndpoint{Host: "forge.example"}, nil
 	}
-	assertRedacted(t, gatePushDestinations(root, "example-org/example-repo"), "is not a plain address on forge.example")
+	assertRedacted(t, gatePushDestinations(root, "example-org/example-repo"), "is not a plain https or SSH address on forge.example")
 }
