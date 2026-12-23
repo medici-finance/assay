@@ -20,6 +20,30 @@
       "new": "\treturn heldRefusal(briefID, \"implemented\", run, true)\n}"
     },
     {
+      "name": "leading word of a witness Result not read",
+      "file": "flipreader.go",
+      "old": "tokens := []string{flipResultToken(cell), state}",
+      "new": "tokens := []string{state}"
+    },
+    {
+      "name": "witness row outside a Result column not read",
+      "file": "flipreader.go",
+      "old": "if result < 0 && !witnessed {",
+      "new": "if result < 0 {"
+    },
+    {
+      "name": "witness row with a blank key not read",
+      "file": "flipreader.go",
+      "old": "if !ids[key] && unkeyed {",
+      "new": "if false && unkeyed {"
+    },
+    {
+      "name": "hold left of a widened Result not read",
+      "file": "flipreader.go",
+      "old": "for _, c := range cells[result:right] {",
+      "new": "for _, c := range cells[right:right] {"
+    },
+    {
       "name": "descriptive grammar admits any text",
       "file": "flipreader.go",
       "old": "\treturn `^(?:` + strings.Join(parts, \"|\") + `)$`",

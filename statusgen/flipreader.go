@@ -3,6 +3,7 @@ package main
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
@@ -144,26 +145,29 @@ type flipHeldRow struct {
 
 // flipRunHeld reads the hold state of the credited run (layer 2): every data
 // row keyed to a Verify row of verify, in every table in run whose header has a
-// Result column. A row keyed to no Verify row (a supplemental reading such as
-// S1) earns no credit, so it decides nothing either. A row's key is read as
+// Result column, and every witness row. A row keyed to no Verify row (a
+// supplemental reading such as S1) earns no credit, so it decides nothing
+// either. A row's key is read as
 // the witness reader (parseEvidenceRows) reads it: from the header's row-key
 // column (flipRowKeyCols) wherever it sits, normalised by
 // briefdoc.NormalizeRowID; a table with no such column keys on its first
-// cell, normalised the same way. A struck row is void. A
-// witness row's state is witnessStateOf; any other row's Result cell is read
-// by header position, counted from the right when an unescaped pipe widened
-// the row. It returns the first row that holds or reads no known token.
+// cell, normalised the same way. A witness row whose key cell is blank or
+// absent takes its position in the table as its key, as parseEvidenceRows gives
+// it. A struck row is void. A witness row is read in every table, with or
+// without a Result column, because the witness reader credits it by position.
+// flipRowTokens names what each row layout gives. It returns the first row that
+// holds or reads no known token.
 func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 	ids := map[string]bool{}
 	for _, r := range briefVerifyRows(verify) {
 		ids[r.ID] = true
 	}
 	lines := strings.Split(run, "\n")
-	width, result, keyCol := 0, -1, -1
+	width, result, keyCol, ordinal := 0, -1, -1, 0
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
 		if !strings.HasPrefix(line, "|") {
-			result = -1
+			result, keyCol, ordinal = -1, -1, 0
 			continue
 		}
 		if separatorRowRe.MatchString(strings.Trim(line, "|")) {
@@ -171,7 +175,7 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 		}
 		if i+1 < len(lines) && separatorRowRe.MatchString(strings.Trim(strings.TrimSpace(lines[i+1]), "|")) {
 			hdr := briefdoc.SplitRowEscaped(line)
-			width, result, keyCol = len(hdr), -1, -1
+			width, result, keyCol, ordinal = len(hdr), -1, -1, 0
 			for j, c := range hdr {
 				name := strings.ToLower(strings.TrimSpace(c))
 				switch {
@@ -184,39 +188,77 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 			i++
 			continue
 		}
-		if result < 0 {
+		ordinal++ // every data row counts, a struck one too, as parseEvidenceRows counts
+		witnessed := isWitnessRow(line)
+		if result < 0 && !witnessed {
 			continue
 		}
+		unkeyed := witnessed && flipRowUnkeyed(line, keyCol)
 		line = strings.TrimSpace(strikethroughRe.ReplaceAllString(line, ""))
 		cells := briefdoc.SplitRowEscaped(line)
 		if len(cells) == 0 || strings.Trim(strings.Join(cells, ""), " -") == "" {
 			continue // a struck or empty row
 		}
 		key := flipRowKey(cells, keyCol)
+		if !ids[key] && unkeyed {
+			key = strconv.Itoa(ordinal)
+		}
 		if !ids[key] {
 			continue
 		}
-		var token string
-		switch {
-		case isWitnessRow(line):
-			token = witnessStateOf(line)
-			// The protected writer's supplemental row (verifyrun's protected
-			// table) leads its Result cell with author-added, read as the
-			// protected closure reads it (protectedclosure.go).
-			if wc := witnessCells(line); token == "" && wc != nil && strings.HasPrefix(strings.TrimSpace(wc[witnessCellResult]), stateAuthorAdded) {
-				token = stateAuthorAdded
+		for _, token := range flipRowTokens(line, cells, width, result) {
+			hold, known := flipResultTokens[token]
+			if !known || hold {
+				return flipHeldRow{Key: key, Token: token, Unknown: !known}, true
 			}
-		case len(cells) == width:
-			token = flipResultToken(cells[result])
-		case len(cells) > width:
-			token = flipResultToken(cells[len(cells)-(width-result)])
-		}
-		hold, known := flipResultTokens[token]
-		if !known || hold {
-			return flipHeldRow{Key: key, Token: token, Unknown: !known}, true
 		}
 	}
 	return flipHeldRow{}, false
+}
+
+// flipRowTokens returns the tokens that decide one keyed row. Every one must
+// be a known token that does not hold. cells is line split; width and result
+// are the header's cell count and Result column (-1 when it has none).
+//   - A witness row gives the leading token of the Result cell the witness
+//     reader credits; then the state it lifts from that cell (witnessStateOf,
+//     or author-added for the protected writer's supplemental row, as the
+//     protected closure reads it); then, when the header's Result column is
+//     another cell, the leading token of that cell.
+//   - A row as wide as its header gives its Result cell's leading token.
+//   - A wider row (an unescaped pipe) gives the leading token of its Result
+//     cell counted from the right. The pipe may sit after that cell instead of
+//     before it, so a hold leading any cell between the two counts decides.
+//   - A narrower row gives "", which is not a known token.
+func flipRowTokens(line string, cells []string, width, result int) []string {
+	if wc := witnessCells(line); wc != nil {
+		cell := wc[witnessCellResult]
+		state := witnessStateOf(line)
+		if state == "" && strings.HasPrefix(strings.TrimSpace(cell), stateAuthorAdded) {
+			state = stateAuthorAdded
+		}
+		tokens := []string{flipResultToken(cell), state}
+		if result >= 0 && result != witnessCellResult && result < len(cells) {
+			tokens = append(tokens, flipResultToken(cells[result]))
+		}
+		return tokens
+	}
+	if result < 0 || len(cells) < width {
+		return []string{""}
+	}
+	right := len(cells) - (width - result)
+	for _, c := range cells[result:right] {
+		if t := flipResultToken(c); flipResultTokens[t] {
+			return []string{t}
+		}
+	}
+	return []string{flipResultToken(cells[right])}
+}
+
+// flipRowUnkeyed is whether parseEvidenceRows keys a data row by its position:
+// the header's row-key column is blank in it, or past its last cell.
+func flipRowUnkeyed(line string, keyCol int) bool {
+	cells := briefdoc.SplitRowEscaped(line)
+	return keyCol < 0 || keyCol >= len(cells) || briefdoc.NormalizeRowID(cells[keyCol]) == ""
 }
 
 // flipRowKey is a data row's key for the held layer: the cell under the

@@ -178,6 +178,126 @@ func TestFlipRunHeldReadsResultCells(t *testing.T) {
 	}
 }
 
+// frLayout is one row layout the held layer reads. row holds %s where the
+// Result word goes; the row is keyed to Verify row 2.
+type frLayout struct {
+	name, header, row string
+	// witness is whether the row, with an `exit=` Result, is a witness row.
+	witness bool
+}
+
+// frLayouts is every layout flipRowTokens names, by header and row shape.
+func frLayouts() []frLayout {
+	who := frLogin + " @ " + frSHA
+	hash := "sha256:0123456789ab"
+	return []frLayout{
+		{"witness", "| # | Command | Result | Output | Date | Runner |", "| 2 | `true` | %s | " + hash + " | 2026-12-03 | " + who + " |", true},
+		{"witness, Base column", "| # | Command | Result | Output | Date | Runner | Base |", "| 2 | `true` | %s | " + hash + " | 2026-12-03 | " + who + " | base=- |", true},
+		{"witness wider than its header", "| # | Command | Result | Output | Date | Runner |", "| 2 | `true` | %s | " + hash + " | 2026-12-03 | pass | " + who + " |", true},
+		{"witness, no Result column", "| # | Command | Outcome | Output | Date | Runner |", "| 2 | `true` | %s | " + hash + " | 2026-12-03 | " + who + " |", true},
+		{"witness, key column last", "| Step | Command | Result | Output | Date | Runner | # |", "| a | `true` | %s | " + hash + " | 2026-12-03 | " + who + " | 2 |", true},
+		{"witness, blank key", "| # | Command | Result | Output | Date | Runner |", "| 1 | `true` | pass exit=0 | " + hash + " | 2026-12-03 | " + who + " |\n|  | `true` | %s | " + hash + " | 2026-12-03 | " + who + " |", true},
+		{"witness, Result column elsewhere", "| # | Command | Run | Output | Date | Runner | Result |", "| 2 | `true` | pass exit=0 | " + hash + " | 2026-12-03 | " + who + " | %s |", true},
+		{"plain", "| # | Observed | Result | Date | Runner |", "| 2 | read | %s | 2026-12-03 | " + who + " |", false},
+		{"plain, pipe before Result", "| # | Observed | Result | Date | Runner |", "| 2 | a | b | %s | 2026-12-03 | " + who + " |", false},
+	}
+}
+
+// TestFlipResultLayouts: every row layout gives its Result cell's leading
+// word, in both directions. A word that holds, or that is not known, refuses
+// whatever follows it; the words the writers lead with do not.
+// regression: #9653
+func TestFlipResultLayouts(t *testing.T) {
+	verify := "| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check | `true` | exit 0 |\n| 2 | check | `true` | exit 0 |\n"
+	words := []struct{ result, want string }{
+		{"held - pass exit=0", "held: brief"},
+		{"could-not-check (would pass) exit=0", "held: brief"},
+		{"blocked: pass exit=0", "held: brief"},
+		{"nonsense pass exit=0", "could-not-check: brief"},
+		{"**held** - pass exit=0", "held: brief"},
+		{"pass exit=0 sandbox=container-netns", ""},
+		{"fail exit=1", ""},
+		{"could-not-run exit=127 — the shell could not execute the command (exit 127)", ""},
+		{"author-added; execution exit=0; no acceptance credit", ""},
+	}
+	for _, l := range frLayouts() {
+		for _, w := range words {
+			row := fmt.Sprintf(l.row, w.result)
+			last := row[strings.LastIndex(row, "\n")+1:]
+			if isWitnessRow(last) != l.witness {
+				t.Fatalf("%s: isWitnessRow(%q) is not %v", l.name, last, l.witness)
+			}
+			run := l.header + "\n|" + strings.Repeat("---|", strings.Count(l.header, "|")-1) + "\n" + row + "\n\n**VERIFY: PASS** — rows pass."
+			err := flipRunHeldRefusal("t/01", verify, run)
+			switch {
+			case w.want == "" && err != nil:
+				t.Errorf("%s: %q refuses: %v", l.name, w.result, err)
+			case w.want != "" && (err == nil || !strings.Contains(err.Error(), w.want) || !strings.Contains(err.Error(), `row "2"`)):
+				t.Errorf("%s: %q: got %v, want %q on row 2", l.name, w.result, err, w.want)
+			}
+		}
+	}
+}
+
+// TestFlipResultWriters: every Result form the witness writer renders is a
+// decided row. The rows come from witness.row() itself, so a new form that the
+// held layer does not know fails here.
+// regression: #9653
+func TestFlipResultWriters(t *testing.T) {
+	verify := "| # | Class | Command | Expect |\n|---|---|---|---|\n| 2 | check | `true` | exit 0 |\n"
+	for _, state := range []string{statePass, stateFail, stateCouldNotRun, stateAuthorAdded} {
+		for _, sandbox := range []string{"", sandboxUnshare, sandboxContainerNetns} {
+			for _, base := range []string{"", "base=- not-selected"} {
+				w := witness{ID: "2", Command: "true", State: state, Exit: 1, OutHash: "0123456789ab", Date: "2026-12-03",
+					Runner: frLogin, Tree: frSHA, Sandbox: sandbox, Note: "held as could-not-check", Base: base}
+				header := witnessHeader
+				if base != "" {
+					header = witnessHeaderFailFirst
+				}
+				row := w.row()
+				if !isWitnessRow(row) {
+					t.Fatalf("writer row %q is not a witness row", row)
+				}
+				if err := flipRunHeldRefusal("t/01", verify, header+"\n"+row+"\n"); err != nil {
+					t.Errorf("writer row %q refuses: %v", row, err)
+				}
+			}
+		}
+	}
+}
+
+// TestFlipResultEdges: readings at the edge of a layout. A pipe after the
+// Result cell cannot hide a hold; a struck word is void; a struck row key is
+// not a blank key; a witness row keyed to no Verify row decides nothing; and
+// the rows refused before the leading word was read on every layout still are.
+// regression: #9653
+func TestFlipResultEdges(t *testing.T) {
+	verify := "| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check | `true` | exit 0 |\n| 2 | check | `true` | exit 0 |\n"
+	plain := func(row string) string {
+		return "| # | Observed | Result | Date | Runner |\n|---|---|---|---|---|\n" + row + "\n"
+	}
+	unexecuted := witness{ID: "2", Command: "true", State: stateCouldNotRun, Exit: -1, Note: ruleProseLedCommand + ": not executed; a note", Date: "2026-12-03", Runner: frLogin, Tree: frSHA}
+	for _, tc := range []struct{ name, run, want string }{
+		{"pipe after a held Result", plain("| 2 | read | held | pass, later | 2026-12-03 | x |"), "held: brief"},
+		{"pipe after a decided Result", plain("| 2 | read | pass | pass, later | 2026-12-03 | x |"), ""},
+		{"narrow row", plain("| 2 | read | pass |"), "could-not-check: brief"},
+		{"struck word", frRun("pass exit=0", "~~held~~ pass exit=0", ""), ""},
+		{"struck key", strings.Replace(frRun("pass exit=0", "held - pass exit=0", ""), "| 2 |", "| ~~2~~ |", 1), ""},
+		{"no Verify row", strings.Replace(frRun("pass exit=0", "held - pass exit=0", ""), "| 2 |", "| S2 |", 1), ""},
+		{"no state after a known word", frRun("pass exit=0", "skip exit=0", ""), "could-not-check: brief"},
+		{"upper-case state", frRun("pass exit=0", "PASS exit=0", ""), "could-not-check: brief"},
+		{"row never executed", witnessHeader + "\n" + unexecuted.row() + "\n", ""},
+	} {
+		err := flipRunHeldRefusal("t/01", verify, tc.run)
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: refuses: %v", tc.name, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
+	}
+}
+
 // TestFlipOutcomeOrder: the one ordering rule for the flip and its record.
 // A brief whose newest landed record is an older run's blocked record and
 // whose credited PASS is at a later source reaches verified in one paired

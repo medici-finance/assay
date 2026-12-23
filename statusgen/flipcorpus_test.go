@@ -263,6 +263,7 @@ func runFlipCorpus(t *testing.T, keep func(flipCorpusCase) bool) {
 // regression: #7591
 // regression: #5530
 // regression: #7994
+// regression: #9653
 func TestFlipCorpusAdmit(t *testing.T) {
 	runFlipCorpus(t, func(c flipCorpusCase) bool { return c.Want == "flip" && !c.Plant })
 }
@@ -273,6 +274,7 @@ func TestFlipCorpusAdmit(t *testing.T) {
 // regression: #5429
 // regression: #5530
 // regression: #4451
+// regression: #9653
 func TestFlipCorpusRefuse(t *testing.T) {
 	runFlipCorpus(t, func(c flipCorpusCase) bool { return c.Want == "refuse" && !c.Plant })
 }
