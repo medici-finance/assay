@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 func stageFixtureModule(t *testing.T, root, name, mod, sum string) {
@@ -131,5 +133,35 @@ func TestProtectedStageDelivery(t *testing.T) {
 	}
 	if err := checkStageDelivery(read.repo, head, delivery, sibling); err == nil {
 		t.Fatal("wrong parent accepted")
+	}
+}
+
+// regression: #9630
+func TestStageOriginEffective(t *testing.T) {
+	const plain = "https://github.com/" + publicAssayRepo + ".git"
+	for _, tc := range []struct {
+		name, origin, global string
+		ok                   bool
+	}{
+		{"plain", plain, "", true},
+		{"other-rule", plain, "[url \"https://other.example/\"]\n\tinsteadOf = https://unrelated.example/\n", true},
+		{"rewritten", plain, "[url \"https://other.example/\"]\n\tinsteadOf = https://github.com/\n", false},
+		{"rewritten-to-plain", "https://other.example/" + publicAssayRepo + ".git", "[url \"https://github.com/\"]\n\tinsteadOf = https://other.example/\n", false},
+		{"user", "https://one:***@github.com/" + publicAssayRepo + ".git", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			global := filepath.Join(t.TempDir(), "global")
+			putFile(t, global, tc.global)
+			t.Setenv("GIT_CONFIG_GLOBAL", global)
+			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+			root := originRoot(t, tc.origin)
+			repo, err := gitcore.Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := checkStageOrigin(repo, root); (err == nil) != tc.ok {
+				t.Errorf("checkStageOrigin = %v, want accepted %v", err, tc.ok)
+			}
+		})
 	}
 }
