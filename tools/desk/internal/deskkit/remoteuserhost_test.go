@@ -10,7 +10,7 @@ func TestRemoteUserHostChars(t *testing.T) {
 	for raw, want := range map[string]string{
 		"git@github.com:" + path:                "github.com",
 		"org-1_2.x@github.com:" + path:          "github.com",
-		user + "work-alias:" + path:             "work-alias",
+		user + "alias.example:" + path:          "alias.example",
 		"ssh://git@github.com/" + path:          "github.com",
 		"ssh://git@github.com:22/" + path:       "github.com",
 		"ssh://github.com/" + path:              "github.com",
@@ -27,7 +27,7 @@ func TestRemoteUserHostChars(t *testing.T) {
 	const pin = "https://github.com/" + path
 	for local, want := range map[string]bool{
 		"git@github.com:" + path:             true,
-		user + "work-alias:" + path:          true,
+		user + "alias.example:" + path:       true,
 		"[other.example]@github.com:" + path: false,
 		"ssh://" + encoded:                   false,
 	} {
