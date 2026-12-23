@@ -31,10 +31,11 @@ func gateIssue(t *testing.T) string {
 //
 // regression: #9628
 func TestDecisionBodyRulingSubject(t *testing.T) {
+	loaded := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
 	compose := map[string]func(*Service) error{
 		"console": func(s *Service) error {
 			req := testReq()
-			req.Option = "1"
+			req.Option, req.LastSeenUpdatedAt = "1", loaded
 			_, err := s.Answer(context.Background(), liveSession(t), req)
 			return err
 		},
@@ -43,14 +44,14 @@ func TestDecisionBodyRulingSubject(t *testing.T) {
 			act := &SignedAct{login: "operator", keyID: "example-key", fingerprint: "SHA256:example", nonce: "example-nonce",
 				signed: contract.SignedIntent{Login: "operator", OptionID: "1", OptionsRev: strings.Repeat("a", 40), IssuedAt: at, ExpiresAt: at.Add(time.Minute)}}
 			req := testReq()
-			req.Option, req.Text = "1", ""
+			req.Option, req.Text, req.LastSeenUpdatedAt = "1", "", loaded
 			_, err := s.commit(context.Background(), req, act)
 			return err
 		},
 	}
 	for name, post := range compose {
 		t.Run(name, func(t *testing.T) {
-			w := &fakeWriter{state: IssueState{Body: gateIssue(t)}}
+			w := &fakeWriter{state: IssueState{Body: gateIssue(t), UpdatedAt: loaded}}
 			if err := post(NewService(w, nil, nil, time.Now)); err != nil {
 				t.Fatal(err)
 			}

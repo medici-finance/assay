@@ -95,6 +95,7 @@ type AnswerRequest struct {
 	Text string
 	// LastSeenUpdatedAt is the issue's updated_at when the human loaded it. A
 	// later platform updated_at means the escalation changed under them — a race.
+	// Zero means the caller did not say; an issue that gates a brief is then refused.
 	LastSeenUpdatedAt time.Time
 }
 
@@ -256,6 +257,9 @@ func (s *Service) commit(ctx context.Context, req AnswerRequest, act *SignedAct)
 	ruling, err := rulingReply(cur.Body, req)
 	if err != nil {
 		return AnswerResult{}, err
+	}
+	if ruling != "" && (req.LastSeenUpdatedAt.IsZero() || cur.UpdatedAt.IsZero()) {
+		return AnswerResult{}, fmt.Errorf("%w: when you loaded it, or when it last changed, is not known", ErrRaced)
 	}
 	body := decisionBody(req, ruling)
 	if act != nil {
