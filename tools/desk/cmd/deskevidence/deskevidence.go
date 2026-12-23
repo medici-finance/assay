@@ -72,6 +72,32 @@ func refuseAppendedOutcomesLog(targetRepoPath string) error {
 	return nil
 }
 
+// refuseRecordByEvidenceFile keeps the verify-outcome records directory for --outcome-record
+// (#9565). That route checks a record's shape, completeness, binding and redaction and derives
+// its name; this one commits bytes as given, so every rule added there was missing here. The
+// whole directory is refused, not only paths shaped like a record.
+func refuseRecordByEvidenceFile(targetRepoPath string) error {
+	if strings.HasPrefix(path.Clean(targetRepoPath), deskkit.OutcomeRecordsDir+"/") {
+		return deskkit.Refused("refused: " + targetRepoPath + " is under " + deskkit.OutcomeRecordsDir +
+			"/, which --evidence-file does not write — land a verify-outcome record with --outcome-record <local-file>, " +
+			"which checks the record and derives its path")
+	}
+	return nil
+}
+
+// refuseStaleBrief refuses a whole-file landing of a brief whose text outside ## Evidence is not
+// the target branch's (#9565). CheckEvidenceContent compares with the brief the run was admitted
+// on, so a run admitted before the brief was edited passes it while putting the old text back.
+func refuseStaleBrief(targetRepoPath string, receipt deskkit.VerifierReceipt, remote, commit []byte) error {
+	isBrief := isBriefFile(targetRepoPath) || path.Clean(targetRepoPath) == receipt.Binding.Brief
+	if !isBrief || deskkit.SameOutsideEvidence(remote, commit) {
+		return nil
+	}
+	return deskkit.Refused("refused: the local copy of " + targetRepoPath + " differs from the target branch's outside ## Evidence, " +
+		"so landing the whole file would overwrite that text — land only the new rows with --brief-path " + targetRepoPath +
+		" --evidence-file <fragment>; if the brief changed after this run was admitted, the run needs a new admission")
+}
+
 // cmdEvidence implements the evidence-commit logic. Flow:
 //  1. Parse args, validate repo + evidence file
 //  2. Read local evidence file
@@ -465,6 +491,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		targetRepoPath = evidenceRepoPath
 	}
 	ac.file = targetRepoPath
+	if rerr := refuseRecordByEvidenceFile(targetRepoPath); rerr != nil {
+		return rerr
+	}
 
 	// Mint, resolve the forge, then pre-work admission through that forge — bound to the
 	// exact target this landing writes (admitLanding). Everything above is a refusal that
@@ -743,6 +772,12 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 			targetRepoPath, branch, shortSHA(remoteSHA))
 		fmt.Fprintln(stdout, ac.detail)
 		return nil
+	}
+
+	if *briefPath == "" && remoteExists {
+		if err := refuseStaleBrief(targetRepoPath, receipt, remoteContent, commitContent); err != nil {
+			return err
+		}
 	}
 
 	// Append-only sidecars (the .jsonl streams under docs/streams/) grow row-by-row and

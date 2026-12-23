@@ -5704,6 +5704,13 @@ landing with no pre-commit check that the landed content was clean:
   absolute path or a `../` traversal escape is refused the same as a plain stray root file.
   Catches the "landed outside `docs/streams/`" shape: a stray file committed by
   `deskevidence` outside the tree the tool exists to write to.
+- **Outcome records.** A target under `docs/streams/verify-outcomes/` is refused before mint and
+  before any forge call: `--outcome-record` is the only route that writes a record, because it is
+  the one that checks it (#9565).
+- **Stale brief.** Without `--brief-path` the local file replaces the whole target. When the target
+  is a brief already on the branch, its text outside `## Evidence` must equal the branch's copy, or
+  the landing is refused before the write. A run admitted on an older version of the brief therefore
+  cannot put the old text back; land its rows with `--brief-path` (#9565).
 - **statusgen PROBLEM-diff.** Before the write, `deskevidence` runs the pinned
   `statusgen --root <dir> --lint` against the landing worktree (`--root` when given, the
   process cwd otherwise) as it stands, stages the pending write locally, runs `--lint`
@@ -5779,8 +5786,7 @@ A flag set on the command line that the selected shape does not read (for exampl
 `--append-only`, `--allow-shrink` or `--row` with `--outcome-record`) is refused (exit 5) before
 mint or any forge call. Before #4554 it was accepted and ignored.
 
-**Committed closure history.** A new `verified` outcome (including a direct per-file
-Evidence write) runs full lint, identity attribution, the pending-record lint diff
+**Committed closure history.** A new `verified` outcome runs full lint, identity attribution, the pending-record lint diff
 and closure acceptance in a disposable checkout of the exact target commit.
 The existing `statusgen brief --check-verified` call also requests
 `--check-attribution`, checking this closure through statusgen's canonical actor
