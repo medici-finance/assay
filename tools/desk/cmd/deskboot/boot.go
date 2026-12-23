@@ -160,7 +160,7 @@ func boot(o bootOpts) error {
 	began = time.Now()
 	if r := runCmd("", "deskwt", "prune", "--repo", o.root); r.err != nil {
 		return stepPerfFailed(stepWorktreePrune, began, r,
-			"re-run `deskwt prune --repo "+o.root+"` by hand and read its refusal; deskwt removes ONLY "+
+			"re-run `deskwt prune --repo "+deskkit.ShellQuote(o.root)+"` by hand and read its refusal; deskwt removes ONLY "+
 				"tracked-clean, fully-merged worktrees, so a refusal here is about the prune itself, "+
 				"never about active work being in the way")
 	}
@@ -322,6 +322,7 @@ func isolateFix(o bootOpts) string {
 	if abs, err := filepath.Abs(root); err == nil {
 		root = abs
 	}
+	root = deskkit.ShellQuote(root)
 	fix := fmt.Sprintf("Run `deskwt role-init %s --repo-root %s` (its last stdout line is the new "+
 		"worktree's absolute path: `cd \"$(deskwt role-init %s --repo-root %s)\"`)",
 		o.role, root, o.role, root)
@@ -504,7 +505,7 @@ func stepCurrent(o bootOpts) (string, error) {
 	if len(short) > 8 {
 		short = short[:8]
 	}
-	heal := "git -C " + root + " merge refs/remotes/origin/main"
+	heal := "git -C " + deskkit.ShellQuote(root) + " merge refs/remotes/origin/main"
 
 	// The pins on both sides, read before the graph check so a behind-main refusal can
 	// ALSO say which desk-tools pin the operator is about to be stuck on.
@@ -536,7 +537,7 @@ func stepCurrent(o bootOpts) (string, error) {
 				"only on main's pin (every drift check keys on it). Restore main's: `git -C %s checkout "+
 				"FETCH_HEAD -- %s` if the edit is uncommitted, else re-cut the role worktree from origin/main "+
 				"(`deskwt role-init %s --repo-root <shared checkout>`), then re-run deskboot.",
-			stepWorktreeCurrent, o.root, deskkit.AssayVersionsFile, short, pinNote, root,
+			stepWorktreeCurrent, o.root, deskkit.AssayVersionsFile, short, pinNote, deskkit.ShellQuote(root),
 			deskkit.AssayVersionsFile, o.role), nil)
 	}
 	if fetchedPin == "" {

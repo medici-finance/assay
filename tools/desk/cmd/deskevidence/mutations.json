@@ -756,6 +756,18 @@
       "file": "cmd/deskevidence/github.go",
       "old": "\tdefer deskkit.RequireRoleTokenLife(verifierCredentialLife)()",
       "new": "\tdefer deskkit.RequireRoleTokenLife(0)()"
+    },
+    {
+      "name": "--evidence-file writes an outcome record its own route would refuse (#9565)",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "\tif rerr := refuseRecordByEvidenceFile(targetRepoPath); rerr != nil {",
+      "new": "\tif rerr := refuseRecordByEvidenceFile(targetRepoPath); false && rerr != nil {"
+    },
+    {
+      "name": "a whole-file landing puts an older brief back over the branch's (#9565)",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "\tif *briefPath == \"\" && remoteExists {\n\t\tif err := refuseStaleBrief(",
+      "new": "\tif false && *briefPath == \"\" && remoteExists {\n\t\tif err := refuseStaleBrief("
     }
   ]
 }

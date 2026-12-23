@@ -165,8 +165,8 @@ func TestLandedHistory(t *testing.T) {
 						}
 					}
 					if filepath.Ext(target) == ".json" {
-						// Exercise both active command routes with the real landed
-						// checkout and strict attribution guard, before any mutation.
+						// Exercise the record route with the real landed checkout and strict
+						// attribution guard; the direct file route writes no record (#9565).
 						landedClosureFn = landedClosureTree
 						outcomeGuardFn = guardVerifiedOutcomes
 						for _, direct := range []bool{false, true} {
@@ -187,8 +187,9 @@ func TestLandedHistory(t *testing.T) {
 							f.writes = nil
 							errbuf.Reset()
 							code := run(args)
-							if wrong {
-								if code != deskkit.ExitRefused || len(f.writes) != 0 {
+							if wrong || direct {
+								if code != deskkit.ExitRefused || len(f.writes) != 0 ||
+									direct && !strings.Contains(errbuf.String(), "--outcome-record") {
 									t.Fatalf("direct=%v exit=%d writes=%d: %s", direct, code, len(f.writes), errbuf.String())
 								}
 							} else if code != 0 || len(f.writes) != 1 || f.writes[0].ExpectedHead != head {
@@ -312,7 +313,14 @@ func TestLandedRouting(t *testing.T) {
 				}
 				return nil, nil
 			}
-			if code := run(args); code != 0 {
+			code := run(args)
+			if legacy { // the direct file route writes no record (#9565)
+				if code != deskkit.ExitRefused || len(f.writes) != 0 || !strings.Contains(errbuf.String(), "--outcome-record") {
+					t.Fatalf("exit %d writes=%+v: %s", code, f.writes, errbuf.String())
+				}
+				return
+			}
+			if code != 0 {
 				t.Fatalf("exit %d: %s", code, errbuf.String())
 			}
 			if !cleaned || len(f.writes) != 1 || f.writes[0].ExpectedHead != head {
@@ -434,7 +442,8 @@ func TestLandedCrossRepo(t *testing.T) {
 	}
 }
 
-// Both command routes reach the fetched closure for a cross-repository receipt.
+// The record route reaches the fetched closure for a cross-repository receipt; the direct file
+// route refuses the record before any fetch (#9565).
 // regression: #5008
 func TestLandedCrossRepoRoutes(t *testing.T) {
 	landedStatusgenOnPath(t)
@@ -476,7 +485,14 @@ func TestLandedCrossRepoRoutes(t *testing.T) {
 				}
 				args = []string{"example-org/tracker", "main", "--root", root, "--evidence-file", rel}
 			}
-			if code := run(args); code != 0 || len(f.writes) != 1 || f.writes[0].ExpectedHead != head {
+			code := run(args)
+			if direct {
+				if code != deskkit.ExitRefused || len(f.writes) != 0 || len(calls) != 0 || !strings.Contains(errbuf.String(), "--outcome-record") {
+					t.Fatalf("exit=%d writes=%+v calls=%v: %s", code, f.writes, calls, errbuf.String())
+				}
+				return
+			}
+			if code != 0 || len(f.writes) != 1 || f.writes[0].ExpectedHead != head {
 				t.Fatalf("exit=%d writes=%+v: %s", code, f.writes, errbuf.String())
 			}
 			if len(calls) == 0 {

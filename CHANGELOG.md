@@ -23,6 +23,58 @@ Pending notable changes are recorded as one-file-per-PR fragments under
 here at release time. This section is written only by the release workflow;
 do not add highlight bullets to it directly.
 
+## v1.0.108 — 2026-12-23
+
+### Fixed
+- An answer from the desk console to a decision-gate issue is tied to that issue's own last-update time. The console posts nothing (409) and keeps the draft when that time is later than the one the page or client sends, or when either is unknown; reopen the issue and answer again. Rows served by the API carry the time as `issue_updated_at`.
+- An option chosen in the desk console on a decision-gate issue is posted with the issue's own `Ruling-Subject:` line, on its own line. The console has options to choose only when the issue carries the `assay:options v2` marker. The issues `deskdecision ensure` files do not carry it, so on those the console posts nothing (422), and the page says to comment on the GitHub issue with both lines of its "How to reply" block. It also posts nothing when the issue prints no single usable line.
+- For an older issue whose brief cannot take a ruling yet, `deskdecision ensure` gives only the reason. It no longer also says to hand a reply to the person answering.
+- The `ask-decision` and `author-brief` skills describe the two-line reply.
+- The candidate-coverage recollect check (`TestCandidateRecollect`) passes again: it compares its frozen inventory with every pull the forge lists, so a merge into a side branch is no longer reported as missing. Such a merge still does not count as a delivery candidate.
+- The commands `deskboot` prints for you to paste now shell-quote the repo path when it holds a
+  space or a shell character: the prune, shared-checkout, behind-main and pin-drift remedies and
+  the `upgrade-assay` re-pin line. The quoting is for a POSIX shell. A path made only of letters,
+  digits and `_ . / @ % + = : , -` prints as before.
+- The console page shows the server's reason when it refuses such an answer. Before, it showed only a general failure message.
+- The consumer-routing Verify row of agent-execution/07 now names the delivery merge and its first parent, requires HEAD to contain that delivery and two delivered files, and asserts the exact summary and every declared site. The old merge-base form found an empty diff on merged main and could not be graded there. The amended row takes effect only after a maintainer approves it as an acceptance transition.
+- The inbox (`assay-inbox.sh`, `deskinbox walk`, `html` and `show`) no longer offers a one-letter reply on a decision-gate issue, where the ruling gate refuses it. It asks for both lines of the issue's "How to reply" block, and the script's `command:` line posts them, `Ruling-Subject:` line included.
+- The inbox (`assay-inbox.sh`, `deskinbox walk`, `html` and `show`) withdraws the two-line reply and its command when the brief has moved to another version than the issue's line names, or when the brief's version could not be read.
+- When the attestation of a pinned release from v1.0.62 on cannot be fetched, `upgrade-assay` no longer suggests saving its `checksums.txt` by hand.
+- `TestCacheMaintenanceRealWidth` writes its 225,000 files outside `GOTMPDIR`, so a killed run leaves nothing in a shared cell cache's `tmp/`. (#9577)
+- `agent-execution/10` Verify row 10 now pins the delivering merge and asserts its routing summary, so it can reach a verdict after the brief has merged (#7553).
+- `cellctl` cache: the recorded report no longer outgrows the 64 KiB its readers accept. Each list in `report.json` keeps its first 8 entries and `omitted` counts the rest; `tmp_sweep` adds `held_count` and `held_bytes`. The output a command prints still lists everything. (#9577)
+- `deskboard` drift and statusgen skew messages, and the preflight pin-drift remedy, no longer tell an install that is ahead of the pin to reinstall the older release. They say to move the pin instead, and two versions with no release order (such as source commits or a hotfix build) are named without picking a side.
+- `deskboot`'s binary-pin warning now says which side is behind. When the installed desk tools are
+  newer than the repo's pin, it says to re-pin the repo and prints the `upgrade-assay` command,
+  where it used to say to install the older pinned release. An install behind the pin keeps the
+  existing line, and two tags that cannot be ordered get a neutral line naming both.
+- `deskd` no longer drops escalations from a repository's stored list when only part of that list changed: an unchanged label or page now keeps its issues. A poll that could not hand back the whole set is read again on the next one instead of being reported clean from "not modified".
+- `deskdecision ensure --dry-run` prints the two-line reply for an open decision issue that was filed before issues printed it, derived from the brief as it reads now. When the decision text on the issue differs from the brief, it says so and prints no reply.
+- `deskdecision ensure` no longer prints the two-line reply when one of the two ruling gates does not accept the form of the issue's typed card. Before, it could offer a reply that one of them refused.
+- `deskevidence --evidence-file` refuses a target under `docs/streams/verify-outcomes/` and names `--outcome-record`. It used to commit a record as given, so an incomplete recheck record the other route refuses could still land.
+- `deskevidence --evidence-file` without `--brief-path` refuses to replace a brief whose text outside `## Evidence` differs from the target branch's copy. A run admitted on an older version of the brief could overwrite a newer one.
+- `statusgen verifyflip` and `brief --check-verified` read a row's hold state from the leading word of its Result cell in more Evidence row layouts, execution witness rows included; `docs/witness-readers.md` states the rule by layout. A row that cannot be read that way refuses as could-not-check. Rows `verifyrun` writes read as before (#9653).
+- desk-containers/17 Verify row 6a now asserts the consumers summary that the current self-route rule produces, and its Expect names the routes left unchecked. The brief's acceptance version rises to 4; the change needs its own acceptance-transition approval after it lands.
+- desk-tools/53 Verify rows 5 and 8 can now fail on the tree before the rename and pass after it merged. Row 5 first checks that the bash oracle folds the retired role name, so the parent reads red rather than could-not-run. Row 8 also requires the retired-name gate's `PASS` line, so a gate that no longer runs fails the row. The brief moves from version 1 to 2, and the amended rows need a human acceptance-transition approval after merge. Row 13 is unchanged: it changed at delivery, and the transition route refuses a command correction to such a row.
+
+### Changed
+- **The record of withdrawn brief desk-tools/65 is complete.** It now lists every check that was given up, and the desk-tools README and the statusgen/49 records no longer describe the brief as open.
+- A test now holds `statusgen --lint` to printing `cmd-marker-ambiguous` for a Verify row whose
+  Command cell has one command and several single-word mentions, which `statusgen verifyrun` does
+  not run without a `cmd:` marker. Lint and runner output are unchanged.
+- Brief desk-tools/65 (a typed disposition field in each witness row) is withdrawn. By the statusgen/49 design the verified flip reads each row's hold from the Result cell (#9653 completes that reading), and statusgen/52 moves the remaining readers onto the same reader.
+- Brief forge-neutral/53 now links the recorded ruling on its decision issue (#5410), so the board can count its merged delivery.
+- Stricter origin address reading: in the `[user@]host:path` form, `statusgen` and the desk tools read a host only when the user and the host hold letters, digits, dots, underscores and hyphens. The desk tools apply the same rule to the user and host of an `ssh://` address. The path of either form must be plain too. `deskgit push --as <role>` and the `statusgen` checks that compare the origin with a repository refuse other addresses, or report the repository as undetermined. An address such as `git@github.com:owner/name.git` reads as before.
+- The Assay installer now pairs statusgen and desk-tools with v1.0.107. The verification image, the base desk image input and all five compatibility desk images use the same published release.
+- The protected stage compares the origin address git resolves, with every configuration scope and url rewrite applied, as well as the recorded one.
+- `gitcore` and `statusgen` share one rule for the part of a `scheme://` origin address before its path, applied before any part is removed.
+- `statusgen --scan-issues` says how to correct an origin push address that is not the scan target's: the address it read, the one it expected and the `git config` command.
+- `statusgen` reads the full origin address wherever it is compared: `--corroborate`, `--decision-gate`, `--ruling-record`, acceptance records, the witness row and the delivery-timing report accept the repository's plain https or ssh address on the forge's own host. An SSH host alias or a non-default port is reported as undetermined. A message shows the address without its user part.
+- cell-api/09 Verify rows 4 and 5 no longer pin the number of release images:
+  they assert that deskd and every pre-deskd image are still carried, so adding
+  an image to the release does not turn them stale. Needs a human
+  acceptance-transition approval after merge.
+
 ## v1.0.107 — 2026-12-23
 
 ### Added
