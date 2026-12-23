@@ -228,7 +228,9 @@ func stripCauseLines(s string) string {
 			keep = append(keep, l)
 		}
 	}
-	return strings.Join(keep, "")
+	// Nor does it print the reply an older issue lacks (#9628), always the port's last output.
+	out, _, _ := strings.Cut(strings.Join(keep, ""), decisionLogPrefix+"NOTICE: issue #")
+	return out
 }
 
 // regression: #6131

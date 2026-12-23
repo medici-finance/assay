@@ -191,8 +191,8 @@ visible phrase naming the recommended option, else `not derivable — desk to fi
    reaches this format; never pad a single real option with a second one just to fill the
    list.
 4. **Reply shape** — exactly what the answer must contain: a letter, a name, "done", "merge
-   it". **The driver should be able to answer in one word.** If your question cannot be
-   answered in one word, it is two questions or an unfinished one. It also carries **the
+   it". **The driver should be able to answer in one word** (a decision-gate issue, below, is
+   the exception). If your question cannot be answered in one word, it is two questions or an unfinished one. It also carries **the
    exact command for the RECOMMENDED option**, on the driver's own human path (the driver runs
    it under their own login; a desk never does): a ruling is
    `t="$(gh auth token --user <driver-login>)" && [ -n "$t" ] && GH_TOKEN="$t" gh issue comment <N> -R <owner>/<repo> --body '<ruling text>'`
@@ -203,6 +203,18 @@ visible phrase naming the recommended option, else `not derivable — desk to fi
    or the active account; an App-posted ruling or act fails a human gate. No single command fits? Say so;
    never invent one. The script's `command:` line derives it only from a trusted author's
    visible phrase naming the recommended option, else prints `not derivable — desk to fill`.
+   **On an issue carrying `<!-- decision-gate: <brief> -->`, one word is not enough:** the ruling
+   gate refuses a ruling without the issue's `Ruling-Subject:` line. Give the driver the two
+   lines of the issue's own "How to reply" block with `<option>` replaced, the second copied
+   exactly and on its own line. Start the ruling's command with
+   `b=$(printf '%s\n' '<stream>/<NN>: <option>' '<Ruling-Subject line of the issue>') && ` and end
+   it with `--body "$b"`. Never put the option's text inside double quotes, even single-quoted
+   within them: an interactive macOS bash still expands a `!` there.
+   An issue filed before the line was printed has none. Never write one from memory: run
+   `deskdecision ensure <brief-file> --at spec --dry-run`, which prints the reply derived from
+   the brief as it reads now, and tell the driver it is derived. If that says the item cannot
+   take a ruling yet, or that the issue's decision text differs from the brief, fix what it
+   names before asking.
    The desk's own `gh` calls run as its role App, per
    [desk-shell.md §Forge CLI as the role](../../references/desk-shell.md#forge-cli-as-the-role) —
    never ambient auth, and never the driver's login.
