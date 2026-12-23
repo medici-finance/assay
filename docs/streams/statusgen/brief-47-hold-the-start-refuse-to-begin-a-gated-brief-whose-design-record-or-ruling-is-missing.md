@@ -16,6 +16,8 @@ gate-why: >-
   cost, is the driver's call. `irreversible: no`: the hold is a reader change a revert removes.
 decision-trigger: creation
 issues: [8008]
+decision-issue: 9613
+ruling: "https://github.com/medici-finance/assay/issues/9613#issuecomment-7978608608"
 schema: brief-v2
 version: 1
 authored: 2026-12-01 by statusgen newbrief
@@ -128,6 +130,13 @@ human rather than a silent backlog.
 
 Default if no answer: none — blocks until answered.
 This tightens a gate for every adopter, so it waits for a ruling.
+
+**Ruled 2026-12-23: option C, check at both hand-out and merge.** The ruling is
+https://github.com/medici-finance/assay/issues/9613#issuecomment-7978608608
+
+The ruling names this brief and not a design record. The proposed record is
+`docs/streams/decisions/DR-statusgen-47.md`; the `design:` key is added once the driver approves
+that record by name.
 
 ## Read first
 
