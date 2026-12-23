@@ -4363,7 +4363,7 @@ func witnessTargetRepo(briefPath string) string {
 
 // witnessAnnotationRepo decides which repo the witness annotation's form is chosen for.
 // declared is the brief's stream `repo:` frontmatter (witnessTargetRepo). origin is the
-// checkout's git remote, or "" when it cannot be read.
+// repository its git remote pushes to (witnessOriginRepo), or "" when there is no remote.
 //
 // The remote can only VETO the login form. It can never select it. When the frontmatter
 // states a `:private` repo and the checkout's origin resolves to a repo the roster does
@@ -4371,8 +4371,8 @@ func witnessTargetRepo(briefPath string) string {
 // That covers a README that says `private` in a checkout of a public repo, for example a
 // stream moved between repos with its frontmatter left behind. rootRepo only catches a
 // conflict between sibling streams, so it misses a whole root that is misdeclared. In
-// every other case the frontmatter decides, unchanged. That includes a remote that
-// cannot be read or parsed. A wrong veto costs audit precision only: the neutral name
+// every other case the frontmatter decides, unchanged. That includes a checkout with no
+// remote git can read. A wrong veto costs audit precision only: the neutral name
 // still maps back to the login through the roster.
 func witnessAnnotationRepo(declared, origin string) string {
 	if declared == "" || onBehalfOfPublicForm(declared) || origin == "" {
@@ -4384,78 +4384,25 @@ func witnessAnnotationRepo(declared, origin string) string {
 	return declared
 }
 
-// witnessOriginRepo reads the owner/name of root's `origin` remote for
-// witnessAnnotationRepo's veto. It returns "" when there is no remote or the URL does
-// not parse to owner/name. A remote that is not on the configured forge's own host is
-// returned host-qualified (`host/owner/name`), which is never the roster's `owner/name`.
+// witnessOriginElsewhere is witnessOriginRepo's answer for a checkout that pushes anywhere but
+// to one repository on the roster's forge. It is no roster entry, so it always vetoes.
+const witnessOriginElsewhere = "(elsewhere)"
+
+// witnessOriginRepo reads the owner/name of the repository root's `origin` pushes to, for
+// witnessAnnotationRepo's veto. It returns "" when git reads no origin remote, and
+// witnessOriginElsewhere when there is more than one push address, or its only one names no
+// repository on the configured forge's own host.
 func witnessOriginRepo(root string) string {
-	out, err := exec.Command("git", "-C", root, "remote", "get-url", "origin").Output()
+	dests, err := originPushDests(root)
 	if err != nil {
 		return ""
 	}
-	raw := strings.TrimSpace(string(out))
-	repo := originOwnerRepo(raw)
-	if repo == "" || forgeOriginRepo(raw) != "" {
-		return repo
-	}
-	return remoteHost(raw) + "/" + repo
-}
-
-// forgeOriginRepo is originOwnerRepo for a caller that matches the remote against a
-// roster entry: it returns the owner/name only when the remote's host is the configured
-// forge's own (rosterForgeHost) on the scheme's default port, written out or not. Any
-// other host, including an SSH host alias, returns "".
-func forgeOriginRepo(raw string) string {
-	host := rosterForgeHost()
-	if host == "" || remoteHost(raw) != host {
-		return ""
-	}
-	if strings.Contains(raw, "://") {
-		u, err := url.Parse(raw)
-		if err != nil {
-			return ""
+	if len(dests) == 1 {
+		if repo := forgeOriginRepo(dests[0]); repo != "" {
+			return repo
 		}
-		if p := u.Port(); p != "" && p != map[string]string{"https": "443", "ssh": "22"}[u.Scheme] {
-			return ""
-		}
-	} else if before, _, _ := strings.Cut(raw, ":"); strings.Contains(before, "/") {
-		return "" // a slash before the first colon is a local path to git
 	}
-	return originOwnerRepo(raw)
-}
-
-// rosterForgeHost is the one host the roster's owner/name entries are read on: the
-// configured GitLab host when the roster binds the review identity to GitLab, else
-// github.com. "" when the roster names a forge this build does not know, or the GitLab
-// host cannot be read.
-func rosterForgeHost() string {
-	id := modelReviewer()
-	switch {
-	case id.Unresolved != "":
-		return ""
-	case id.Forge == forgeGitLab:
-		return gitlabRulingHost()
-	}
-	return "github.com"
-}
-
-// originOwnerRepo extracts owner/name from a remote URL. It accepts the forms
-// ownerRepoFromURL reads (https with an optional port, scp-style `user@host:owner/name`)
-// and also the `ssh://[user@]host[:port]/owner/name` form, which ownerRepoFromURL
-// misreads. Anything that does not come out as a well-formed owner/name returns "".
-func originOwnerRepo(url string) string {
-	if rest, ok := strings.CutPrefix(url, "ssh://"); ok {
-		_, path, found := strings.Cut(rest, "/") // drop [user@]host[:port]
-		if !found {
-			return ""
-		}
-		url = "https://host/" + path
-	}
-	repo := ownerRepoFromURL(url)
-	if !repoFrontmatterRe.MatchString(repo) {
-		return ""
-	}
-	return repo
+	return witnessOriginElsewhere
 }
 
 // verifyrunRootBelowToplevel is non-empty, saying why, when root sits below

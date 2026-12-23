@@ -136,7 +136,7 @@ func runCorroborateRecord(root, rel, briefRel string) int {
 	}
 	repo := repoFromOriginAtFn(root)
 	if repo == "" {
-		fmt.Fprintf(os.Stderr, "statusgen: --ruling-record %s: COULD-NOT-CHECK — cannot determine the GitHub repository from the origin remote of %s\n", rel, root)
+		fmt.Fprintf(os.Stderr, "statusgen: --ruling-record %s: COULD-NOT-CHECK — cannot determine the repository from the origin remote of %s: %s\n", rel, root, plainOriginHint(rosterForgeHost()))
 		return 2
 	}
 	rec := loadDecisionRecordStamp(root, rel)

@@ -154,12 +154,9 @@ func approvalAuthority(path string) (repo, rel, why string) {
 	if err != nil {
 		return "", "", "could-not-check repository authority: " + err.Error()
 	}
-	if remoteHost(origin) != "github.com" {
-		return "", "", "could-not-check repository authority: approval requires a github.com origin"
-	}
-	repo = originOwnerRepo(strings.TrimSpace(origin))
+	repo = originRepoOn(origin, "github.com")
 	if repo == "" {
-		return "", "", "cannot bind approval to the repository origin"
+		return "", "", "could-not-check repository authority: approval requires a github.com origin: " + plainOriginHint("github.com")
 	}
 	return repo, rel, ""
 }
