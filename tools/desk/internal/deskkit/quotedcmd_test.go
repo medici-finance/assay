@@ -22,7 +22,7 @@ func wantIn(t *testing.T, got string, wants ...string) {
 func TestSetPushURLQuoted(t *testing.T) {
 	const target, old = "https://example.com/o/n.git", "git@example.com:o/n.git"
 	two := map[string][]string{
-		"remote.origin.pushurl": {old, target},
+		"remote.origin.pushurl":  {old, target},
 		"remote.or;igin.pushurl": {old, target},
 	}
 	for _, dir := range oddDirs {
@@ -119,4 +119,12 @@ func TestPinRemedyRootQuoted(t *testing.T) {
 		wantIn(t, PinRemedy("v1.0.2", "v1.0.1", dir, "reinstall"),
 			"(upgrade-assay --root '"+dir+"' --to v1.0.2 --fetch)")
 	}
+}
+
+// The lookup path ends in `[bot]`, which zsh reads as a glob.
+//
+// regression: #9665
+func TestBotIdLookupQuoted(t *testing.T) {
+	c := checkGitHubCommitIdentity(okProbes(), BotIdentity{Slug: pfSlug}, pfRole, "", "/w", "")
+	wantIn(t, c.Remediation, "`gh api '/users/"+pfSlug+"[bot]'`")
 }
