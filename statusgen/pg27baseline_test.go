@@ -13,7 +13,7 @@ import (
 const pg27Descriptor = "Verification-Table: delivery=" + pg27Delivery + " base=" + pg27Original + " original=" + pg27Original +
 	"\nAcceptance-Transition: link=1 amendment=" + pg27Link1 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-7875177664" +
 	"\nAcceptance-Transition: link=2 amendment=" + pg27Link2 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-7894856636" +
-	"\nAcceptance-Transition: link=3 amendment=" + pg27Link3 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-7922777931"
+	"\nAcceptance-Transition: link=3 amendment=" + pg27Link3 + " approval=https://github.com/medici-finance/assay/issues/9395#issuecomment-8012554962"
 
 // pg27Fixture is a synthetic pinned comparison after a base run. Row 9 has
 // exit 127 and no log, because the script is absent. Row 10a has exit 2 with
@@ -111,7 +111,7 @@ func TestPG27PinnedExact(t *testing.T) {
 			h.plan.Revisions = map[string]string{"9": pg27Link2, "10a": pg27Link1}
 		},
 		"link3 record": func(h *hostBaseline) {
-			h.descriptor = strings.Replace(h.descriptor, "7922777931", "7922777932", 1)
+			h.descriptor = strings.Replace(h.descriptor, "8012554962", "7922777931", 1)
 		},
 		"link3 dropped": func(h *hostBaseline) {
 			h.descriptor = h.descriptor[:strings.Index(h.descriptor, "\nAcceptance-Transition: link=3")] + "\n"

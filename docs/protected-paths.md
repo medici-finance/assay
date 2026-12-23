@@ -882,7 +882,9 @@ Only rows 9 and 10a are treated differently:
   stops with exit 2. The row counts as red only when all of the following hold:
   - it exited 2;
   - it was run at the pinned first parent;
-  - its retained output is exactly the line
+  - the retained log may begin with the startup configuration echo (consecutive
+    lines prefixed with `assay-config: ` and a nonempty value). The digest binds
+    the full log. After that optional prefix the output must be exactly the line
     `statusgen: --consumers --delivery: COULD-NOT-CHECK: delivery must be an ancestor of the checkout's HEAD`
     followed by one LF;
   - the pinned trees still differ in delivered content: the base tree lacks

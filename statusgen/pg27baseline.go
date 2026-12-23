@@ -22,7 +22,7 @@ const (
 	pg27Link2     = "1871553e2a00466c89dc4c9d4da281d15b11144c" // row 9
 	pg27Link3     = "995f0eeffa9941a4cb8d901959e2171c40674f23" // rows 3 and 6
 	pg27VerifySHA = "66c53bcd32b3f03ec70303f7f530950482495295897c7cb9b73c26f683446e0c"
-	pg27RecordSHA = "6b02714999c645fcd2744ae2079fb9ec42dbcf859f4c5a78afadd2200a587153"
+	pg27RecordSHA = "e390731162c4f292fb6e46e4e83646545b66287a63db5dddac468d3a461a4fbd"
 	pg27Script    = "containers/postgres/kind-drill.sh"
 	pg27Consumers = "statusgen --root . --consumers --brief desk-containers/27 --delivery " + pg27Delivery + " --base " + pg27Parent
 	// The one base output row 10a may retain: the delivery is not in the base.
@@ -101,7 +101,7 @@ func (h hostBaseline) pg27Base(ff map[string]failFirst) {
 
 // pg27Intact replaces baselineLogsIntact for the pinned comparison. Row 9
 // must be absent by the proof above, re-derived here. Row 10a must be red with
-// exit 2 and must have retained exactly the refusal, with the delivered
+// exit 2 and must have retained the exact refusal after any configuration echo, with the delivered
 // content re-read from the pinned trees. Every other risk-bearing row keeps the generic rule.
 func pg27Intact(h hostBaseline, ff map[string]failFirst, risky map[string]bool) error {
 	if !risky["9"] || !risky["10a"] {
@@ -118,8 +118,23 @@ func pg27Intact(h hostBaseline, ff map[string]failFirst, risky map[string]bool) 
 	f := ff["10a"]
 	data, err := h.logs.dir.ReadFile(f.LogName)
 	if err != nil || f.State != baseRed || f.Exit != 2 || f.Base != ffShort(pg27Parent) ||
-		string(data) != pg27Refusal+"\n" || !pg27Delivered(h.root) {
+		!pg27RefusalLog(string(data)) || !pg27Delivered(h.root) {
 		return fmt.Errorf("row 10a base output is not the pinned delivery refusal")
 	}
 	return nil
+}
+
+// statusgen writes its startup configuration to stderr. Accept only a
+// leading block of those lines before the exact terminal refusal. The
+// complete captured bytes remain bound to the retained log digest.
+func pg27RefusalLog(log string) bool {
+	const prefix = "assay-config: "
+	for strings.HasPrefix(log, prefix) {
+		line, rest, ok := strings.Cut(log, "\n")
+		if !ok || len(line) == len(prefix) || strings.ContainsAny(line, "\x00\r") {
+			return false
+		}
+		log = rest
+	}
+	return log == pg27Refusal+"\n"
 }
