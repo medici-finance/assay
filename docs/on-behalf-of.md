@@ -101,7 +101,12 @@ form, because a worktree's origin can name the checkout it was cut from rather t
 the brief lands in. It can only veto the login form. Suppose the README states a `:private`
 repo but the checkout's origin resolves to a repo the roster does not state is `:private`,
 such as a stream moved between repos with its frontmatter left behind. The witness then
-takes the neutral form. An unreadable remote leaves the README's answer as it is. With no
+takes the neutral form. The checkout's push address is the one read, and it counts as that repo
+only when there is exactly one and it is the repo's plain https or ssh address on the forge's
+own host. Any other address (an SSH host alias, another host, a non-default port, a local path)
+takes the neutral form too; `git remote set-url --push origin https://<host>/<owner>/<name>.git`
+corrects a remote with one push address. A checkout with no origin remote leaves the README's
+answer as it is. With no
 neutral name configured the witness writes no annotation rather than the login
 (statusgen never blocks a witness write; the lint then reports the unannotated row).
 

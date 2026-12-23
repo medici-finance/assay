@@ -22,8 +22,8 @@
     {
       "name": "origin host binding removed",
       "file": "rebaseline.go",
-      "old": "if remoteHost(origin) != \"github.com\" {",
-      "new": "if false && remoteHost(origin) != \"github.com\" {"
+      "old": "repo = originRepoOn(origin, \"github.com\")",
+      "new": "repo = originRepoOn(origin, remoteHost(origin))"
     },
     {
       "name": "decision issue marker bypassed",
