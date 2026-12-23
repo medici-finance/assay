@@ -1,9 +1,6 @@
 package evaluation
 
-import (
-	"strings"
-	"time"
-)
+import "strings"
 
 // ComparisonSubject is fixed by the reviewed definition and delivery resolver.
 // It is never derived from a row's output. Digests are full lowercase hex.
@@ -57,11 +54,13 @@ func IndependentAdmissions(x, y ControlAdmission) bool {
 
 // ComparisonAuthority is a fresh reading of the independently reviewed
 // merge and the exact unedited decision comment. Never deserialize these
-// facts from a witness or cache them across reads.
+// facts from a witness or cache them across reads. The adapter supplies
+// positive Unix seconds from the forge and admission records. Missing,
+// unparseable or equal timestamps cannot prove strict ordering.
 type ComparisonAuthority struct {
 	Policy                                 string
 	Reviewed, Approved                     ComparisonSubject
-	MergedAt, ApprovedAt                   time.Time
+	MergedAt, ApprovedAt                   int64
 	IndependentReview, MappedHuman, Edited bool
 	Approval                               string
 }
@@ -79,7 +78,7 @@ type ComparisonRun struct {
 	Subject    ComparisonSubject
 	Approval   string
 	Verifier   ControlAdmission
-	AdmittedAt time.Time
+	AdmittedAt int64
 	Steps      [3]ComparisonStep
 }
 
@@ -102,17 +101,17 @@ func ComparisonProblem(s ComparisonSubject, parent, delivery BaseObservation, a 
 	default:
 		return "kind"
 	}
-	if a.Reviewed != s || !a.IndependentReview || a.MergedAt.IsZero() {
+	if a.Reviewed != s || !a.IndependentReview || a.MergedAt <= 0 {
 		return "review"
 	}
-	if a.Approved != s || !a.MappedHuman || a.Edited || strings.TrimSpace(a.Approval) == "" || !a.ApprovedAt.After(a.MergedAt) {
+	if a.Approved != s || !a.MappedHuman || a.Edited || strings.TrimSpace(a.Approval) == "" || a.ApprovedAt <= a.MergedAt {
 		return "approval"
 	}
 	if len(runs) != 2 || !IndependentAdmissions(runs[0].Verifier, runs[1].Verifier) {
 		return "independence"
 	}
 	for _, r := range runs {
-		if r.Subject != s || r.Approval != a.Approval || r.Verifier.Source != s.Source || !r.AdmittedAt.After(a.ApprovedAt) {
+		if r.Subject != s || r.Approval != a.Approval || r.Verifier.Source != s.Source || r.AdmittedAt <= a.ApprovedAt {
 			return "admission"
 		}
 		for i, step := range r.Steps {

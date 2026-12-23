@@ -22,7 +22,7 @@
     {
       "name": "reuse runs admitted before approval",
       "file": "evaluation/comparison.go",
-      "old": " || !r.AdmittedAt.After(a.ApprovedAt)",
+      "old": " || r.AdmittedAt <= a.ApprovedAt",
       "new": ""
     },
     {

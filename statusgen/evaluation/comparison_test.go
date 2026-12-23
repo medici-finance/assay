@@ -3,7 +3,6 @@ package evaluation
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 // regression: #9527. These are rechecked reader inputs, never row approval.
@@ -24,13 +23,13 @@ func TestComparisonReader(t *testing.T) {
 				CheckDigest: sha256Hex([]byte("check+expect")), RunnerDigest: sha256Hex([]byte("runner")),
 				CleanDigest: sha256Hex([]byte("clean")), FaultDigest: sha256Hex([]byte(fault)),
 			}
-			at := time.Unix(100, 0)
+			at := int64(100)
 			authority := ComparisonAuthority{
-				Policy: "1b", Reviewed: s, Approved: s, MergedAt: at, ApprovedAt: at.Add(time.Second),
+				Policy: "1b", Reviewed: s, Approved: s, MergedAt: at, ApprovedAt: at + 1,
 				IndependentReview: true, MappedHuman: true, Approval: "row approval",
 			}
 			run := func(id, tier string) ComparisonRun {
-				r := ComparisonRun{Subject: s, Approval: authority.Approval, AdmittedAt: at.Add(2 * time.Second),
+				r := ComparisonRun{Subject: s, Approval: authority.Approval, AdmittedAt: at + 2,
 					Verifier: ControlAdmission{Run: id, Issue: "issue-" + id, Source: s.Source, Model: "model-" + id, Tier: tier},
 				}
 				for i := range r.Steps {
@@ -62,7 +61,7 @@ func TestComparisonReader(t *testing.T) {
 				"no ruling":             func(a *ComparisonAuthority) { a.Policy = "" },
 				"option 2":              func(a *ComparisonAuthority) { a.Policy = "2" },
 				"stale review":          func(a *ComparisonAuthority) { a.IndependentReview = false },
-				"missing merge":         func(a *ComparisonAuthority) { a.MergedAt = time.Time{} },
+				"missing merge":         func(a *ComparisonAuthority) { a.MergedAt = 0 },
 				"unmapped":              func(a *ComparisonAuthority) { a.MappedHuman = false },
 				"edited":                func(a *ComparisonAuthority) { a.Edited = true },
 				"wrong row":             func(a *ComparisonAuthority) { a.Approved.Row = "11a" },
