@@ -64,8 +64,14 @@
     {
       "name": "leading word not matched to the witness state",
       "file": "flipreader.go",
-      "old": "if lead != state {",
-      "new": "if lead != state && state == \"\" {"
+      "old": "if lead != state || left != state {",
+      "new": "if left != state {"
+    },
+    {
+      "name": "witness state not compared with struck text removed",
+      "file": "flipreader.go",
+      "old": "if lead != state || left != state {",
+      "new": "if lead != state {"
     },
     {
       "name": "Result column that does not pass left to the third cell",

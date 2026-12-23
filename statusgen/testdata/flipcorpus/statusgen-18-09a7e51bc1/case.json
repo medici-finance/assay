@@ -660,6 +660,111 @@
           "text": "| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| S1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n|  | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | held - pass exit=0 | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (on-behalf-of human:ian) (forge-identity) |\n\n"
         }
       ]
+    },
+    {
+      "name": "restated-word-fail",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\" of the latest PASS run reads differently with its struck text removed",
+      "note": "row 9's Result cell as edited: the witness reader takes a state that is not there once the struck text is removed",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | PASS ~~pass~~ fail exit=1 |"
+        }
+      ]
+    },
+    {
+      "name": "restated-word-not-run",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\" of the latest PASS run reads differently with its struck text removed",
+      "note": "row 9's Result cell as edited: the witness reader takes a state that is not there once the struck text is removed",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | **PASS** ~~pass~~ could-not-run exit=127 |"
+        }
+      ]
+    },
+    {
+      "name": "restated-word-in-brackets",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\" of the latest PASS run reads differently with its struck text removed",
+      "note": "row 9's Result cell as edited: the witness reader takes a state that is not there once the struck text is removed",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | PASS (~~pass~~ now fail) exit=1 |"
+        }
+      ]
+    },
+    {
+      "name": "restated-word-last-fail",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\" of the latest PASS run reads differently with its struck text removed",
+      "note": "row 9's Result cell as edited: the witness reader takes a state that is not there once the struck text is removed",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | ~~pass~~ PASS then fail exit=1 |"
+        }
+      ]
+    },
+    {
+      "name": "restated-word-no-state",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\" of the latest PASS run reads differently with its struck text removed",
+      "note": "row 9's Result cell as edited: the witness reader takes a state that is not there once the struck text is removed",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | PASS ~~pass~~ FAIL exit=1 |"
+        }
+      ]
+    },
+    {
+      "name": "restated-word-held",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\" of the latest PASS run reads differently with its struck text removed",
+      "note": "row 9's Result cell as edited: the witness reader takes a state that is not there once the struck text is removed",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | PASS ~~pass~~ held exit=1 |"
+        }
+      ]
+    },
+    {
+      "name": "restated-word-only",
+      "issue": "#9653",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "could-not-check: brief statusgen/18: row \"9\" of the latest PASS run reads differently with its struck text removed",
+      "note": "row 9's Result cell as edited: the witness reader takes a state that is not there once the struck text is removed",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "--check` | pass exit=0 sandbox=container-netns |",
+          "new": "--check` | ~~pass~~ PASS exit=0 |"
+        }
+      ]
     }
   ]
 }

@@ -267,8 +267,9 @@ func flipWitnessState(line string) string {
 //   - A row whose struck text crosses a cell boundary gives "": its cells
 //     cannot be matched to the header's.
 //   - A witness row gives the leading token of the Result cell the witness
-//     reader credits, then "" when that is not state, because the two readings
-//     disagree. When the header's Result column is another cell, it gives that
+//     reader credits, then "" when that is not state, or when the row gives
+//     another state with its struck text removed: the two readings disagree.
+//     When the header's Result column is another cell, it gives that
 //     cell's leading token too, then "" when the credited cell passes and that
 //     one does not; or "" in its place when the row is not exactly as wide as
 //     its header, because the cell cannot then be placed.
@@ -283,9 +284,10 @@ func flipRowTokens(line, state string, cells []string, raw, width, result int) (
 	}
 	if wc := witnessCells(line); wc != nil {
 		lead := flipResultToken(wc[witnessCellResult])
-		if lead != state {
+		left := flipWitnessState(line)
+		if lead != state || left != state {
 			cause := flipCauseLead
-			if state != flipWitnessState(line) {
+			if left != state {
 				cause = flipCauseStruck
 			}
 			return []string{lead, ""}, cause
