@@ -72,7 +72,9 @@ func TestComposedIssueAnswerPage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			begun.Body.Close()
+			if err := begun.Body.Close(); err != nil {
+				t.Error(err)
+			}
 			if len(begun.Cookies()) != 1 {
 				t.Fatalf("no session: %s", begun.Status)
 			}
@@ -85,7 +87,11 @@ func TestComposedIssueAnswerPage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer res.Body.Close()
+			defer func() {
+				if err := res.Body.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
 			var refused struct{ Error string }
 			_ = json.NewDecoder(res.Body).Decode(&refused)
 			if res.StatusCode != http.StatusUnprocessableEntity {
