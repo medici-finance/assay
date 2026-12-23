@@ -3696,7 +3696,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		var why string
 		protectedExecution, transitionDescriptor, transitionRun, why = planAcceptanceRecord(path, verify, evidence, *transitionRecord)
 		if why != "" {
-			fmt.Fprintln(stderr, why)
+			_, _ = fmt.Fprintln(stderr, why)
 			return verifyrunExitCouldNot
 		}
 	}
