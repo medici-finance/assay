@@ -111,6 +111,10 @@ type Stream struct {
 	// MilestoneReadiness is the canonical post-scan result, including coverage
 	// gaps and required parked work; it grants no dispatch admission.
 	MilestoneReadiness *evaluation.ReadinessResult
+	// MilestoneGraph is the combined graph that result was evaluated over, kept
+	// so a report walks the canonical edges instead of parsing them again. nil
+	// when the scan had no milestone record and no start requirement.
+	MilestoneGraph *retainedMilestoneGraph `json:"-"`
 }
 
 type Brief struct {

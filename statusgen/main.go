@@ -1652,6 +1652,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "human-name" {
 		exitProcess(runHumanName(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "milestone-report" {
+		exitProcess(runMilestoneReport(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	// UNKNOWN POSITIONAL SUBCOMMAND — fail closed (#1075).
 	//
@@ -1673,7 +1676,7 @@ func main() {
 		first := os.Args[1]
 		if first != "" && !strings.HasPrefix(first, "-") {
 			fmt.Fprintf(os.Stderr, "statusgen: unknown subcommand %q\n", first)
-			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, lifecycle-preflight, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, enforcement-status, phantoms, preview-stamps, version")
+			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, lifecycle-preflight, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, milestone-report, enforcement-status, phantoms, preview-stamps, version")
 			fmt.Fprintln(os.Stderr, "(for the default regenerate, pass flags only — e.g. --root DIR, --check, --lint)")
 			exitProcess(2)
 		}
@@ -1760,7 +1763,7 @@ func main() {
 	// gate); never pushes or mutates GitHub issues (read-only there).
 	scanIssuesMode := flag.Bool("scan-issues", false, "emit placeholder briefs for unhandled OPEN issues across the fixed repo set (reads gh; writes files, never STATUS.md)")
 	scanJudgments := flag.String("judgments", "", "with --scan-issues: a file of recorded intake judgments (intake-handoff-v1, JSON lines); the scan publishes each placeholder's latest recorded judgment as <stem>.handoff.json and sets its handoff keys. Absent file: the scan runs as without it")
-	scanTarget := flag.String("scan-target", "", "with --scan-issues --judgments: the owner/repo this scan's delta is committed to. Free text in a judgment is published only when this repo is marked private in the roster AND the root's origin push destination names it; absent, the root counts as public")
+	scanTarget := flag.String("scan-target", "", "with --scan-issues --judgments: the owner/repo this scan's delta is committed to. Free text in a judgment is published only when this repo is marked private in the roster AND the root's one origin push address is that repository's plain https or ssh address on the forge's own host (an SSH host alias, another host or a non-default port counts as public); absent, the root counts as public")
 	scanDryRun := flag.Bool("dry-run", false, "with --scan-issues / --transcribe-scan / --auto-flip-model: list what WOULD happen without writing (the --transcribe-scan `--check` surface)")
 	// --transcribe-scan is the SAME-REPO scan transcriber (scan-lane/01, R-7): it
 	// re-derives the issue-loop placeholder delta for the home repo directly on the

@@ -91,7 +91,7 @@ func boardCode(n int) error {
 }
 
 type boardOptions struct {
-	table, delta, quiet, json                 bool
+	table, delta, quiet, json, html           bool
 	out, tier, reviewObservation, feedbackOut string
 	minAge, floor                             int
 	merge, unreviewed                         time.Duration
@@ -178,6 +178,12 @@ func executeRecorded(args []string, stdout, stderr io.Writer, pre func(io.Writer
 						}
 					}
 				}
+				if sub == "milestones" {
+					o.html, _ = command.Flags().GetBool("html")
+					if o.html && (o.table || o.json) {
+						return deskkit.Refused("deskboard milestones: --html, --table and --json are contradictory; pass one")
+					}
+				}
 				if o.reviewObservation != "" && sub != "throughput" {
 					return deskkit.Refused("deskboard: --review-observation is supported only by throughput")
 				}
@@ -249,7 +255,8 @@ func executeRecorded(args []string, stdout, stderr io.Writer, pre func(io.Writer
 				cmd.Flags().String("feedback-out", "", "write the same collection's advisory monitor fingerprints to a separate private file")
 			}
 			if name == "milestones" {
-				cmd.Use += " <stream-view.json>..."
+				cmd.Use += " <stream-view.json>... | <milestone-report.json>"
+				cmd.Flags().Bool("html", false, "one milestone report as a self-contained page; pair with --out")
 				cmd.Args = cobra.MinimumNArgs(1)
 			}
 			if name == "change" || name == "reviews" || name == "diff" || name == "files" {
@@ -397,6 +404,10 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 	// paths still carry the STALE/audit banners — in-band on JSON, on stderr
 	// for tables — so neither mode can read as a clean board it did not verify.
 	wantTable := table
+	if o.html && rep.html == nil {
+		_, _ = fmt.Fprintln(stderr, "deskboard milestones: --html needs one milestone-report/v1 document, not a stream view")
+		return deskkit.ExitRefused
+	}
 	if sub == "stalled" {
 		if table && jsonOut {
 			// Contradictory output flags. Picking one silently gives the operator a shape
@@ -422,7 +433,14 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 	if outPath != "" {
 		out = &rendered
 	}
-	if wantTable {
+	if o.html {
+		printBanners(stderr, hdr)
+		if err := rep.html(out); err != nil {
+			logRun(sub, deskkit.ResultUnverifiable, "html: "+err.Error())
+			_, _ = fmt.Fprintln(stderr, "deskboard: page write failed:", err)
+			return deskkit.ExitUnverifiable
+		}
+	} else if wantTable {
 		printBanners(stderr, hdr)
 		if err := rep.table(out); err != nil {
 			logRun(sub, deskkit.ResultUnverifiable, "table: "+err.Error())
@@ -783,11 +801,13 @@ type driftSides struct {
 // and the old message answered both with `sudo make desk-install` — which, in the live
 // case, told the operator to reinstall the CURRENT side while the stale side (the
 // worktree) stayed stale and the loop refused every flip for a day. So the message names
-// all three, and the shim reinstall is recommended ONLY when the installed release is the
-// one behind main's pin. A worktree behind main gets the merge line; a three-way
-// disagreement gets the merge FIRST, then the reinstall; an unreadable origin/main is
-// reported as could-not-check with no reinstall recommended, because a recommendation
-// with no evidence for which side it repairs is the message this replaces.
+// all three, and the shim reinstall is recommended ONLY when the installed release is
+// provably behind main's pin (deskkit.PinRemedy): an install ahead of it is told to move
+// the pin, and two values with no release order get no side picked. A worktree behind
+// main gets the merge line; a three-way disagreement gets the merge FIRST, then the
+// remedy; an unreadable origin/main is reported as could-not-check with no reinstall
+// recommended, because a recommendation with no evidence for which side it repairs is
+// the message this replaces.
 func driftDetail(d driftSides) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "installed desk-tools %s %s; this worktree's %s pin %s (%s); origin/main's %s pin ",
@@ -796,21 +816,39 @@ func driftDetail(d driftSides) string {
 	if d.top == "" {
 		merge = "git merge refs/remotes/origin/main"
 	}
+	root := filepath.Dir(d.pinFile)
 	switch {
 	case !d.originFound:
 		fmt.Fprintf(&b, "could-not-check (no readable refs/remotes/origin/main:%s) — which side is stale cannot "+
 			"be established from two sides: `git fetch origin` and re-run; if this worktree is then behind, "+
 			"`%s` (merge, never rebase)", deskkit.AssayVersionsFile, merge)
 	case d.same(d.installed, d.origin):
-		fmt.Fprintf(&b, "%s — the installed release IS main's pin, so this WORKTREE is the stale side (behind "+
-			"origin/main). Bring it current: `%s` (merge, never rebase). Do not reinstall.", d.origin, merge)
+		switch order, ok := deskkit.CompareReleaseTags(d.worktree, d.origin); {
+		case ok && order < 0:
+			fmt.Fprintf(&b, "%s — the installed release IS main's pin, so this WORKTREE is the stale side (behind "+
+				"origin/main). Bring it current: `%s` (merge, never rebase). Do not reinstall.", d.origin, merge)
+		case ok && order > 0:
+			fmt.Fprintf(&b, "%s — the installed release IS main's pin, and this worktree pins a newer release "+
+				"than origin/main (a pin move not yet on main). Do not reinstall.", d.origin)
+		default:
+			fmt.Fprintf(&b, "%s — the installed release IS main's pin; this worktree's pin differs, and neither "+
+				"is established as the newer one. Compare them after `%s` (merge, never rebase). Do not reinstall.",
+				d.origin, merge)
+		}
 	case normalizeTag(d.worktree) == normalizeTag(d.origin):
-		fmt.Fprintf(&b, "%s — this worktree carries main's pin, so the INSTALLED release is the stale side: "+
-			"reinstall the pinned release (sudo make desk-install)", d.origin)
+		fmt.Fprintf(&b, "%s — this worktree carries main's pin; %s", d.origin, deskkit.PinRemedy(d.installed,
+			d.origin, root, "the INSTALLED release is the stale side: reinstall the pinned release (sudo make desk-install)"))
 	default:
-		fmt.Fprintf(&b, "%s — all three differ: the installed release matches neither pin. Bring this worktree "+
-			"current first, `%s` (merge, never rebase), then reinstall to main's pin (sudo make desk-install)",
-			d.origin, merge)
+		fmt.Fprintf(&b, "%s — all three differ: the installed release matches neither pin. ", d.origin)
+		toMain, _ := deskkit.CompareReleaseTags(d.installed, d.origin)
+		if held, ok := deskkit.CompareReleaseTags(d.worktree, d.installed); toMain > 0 && ok && held > 0 {
+			// A pin move in flight here: merging main and installing its pin would downgrade.
+			b.WriteString("This worktree already pins a newer release than the install: " +
+				"do not reinstall main's older pin")
+			break
+		}
+		fmt.Fprintf(&b, "Bring this worktree current first, `%s` (merge, never rebase). Then: %s",
+			merge, deskkit.PinRemedy(d.installed, d.origin, root, "reinstall to main's pin (sudo make desk-install)"))
 	}
 	return b.String()
 }

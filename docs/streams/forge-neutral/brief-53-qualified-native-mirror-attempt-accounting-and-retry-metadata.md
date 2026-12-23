@@ -51,6 +51,7 @@ consumers:
 - "provider quota selection, credential custody, retention and service activation: out-of-scope (existing owners and gates)"
 
 decision-issue: 5410
+ruling: "https://github.com/medici-finance/assay/issues/5410#issuecomment-6641562121"
 ---
 
 # Brief 53 — Qualified native mirror attempt accounting and retry metadata

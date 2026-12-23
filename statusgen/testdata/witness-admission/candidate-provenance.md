@@ -21,6 +21,8 @@ This is the provenance receipt for `candidate-inventory.json` and `candidate-coh
 
 The collection called the forge the same way `ghClient.fetchAllPulls` does (same endpoint, parameters, order and decode into `ghPull`). It kept only the fields amendment A pins. It did not run through `fetchAllPulls` itself because it had to record each page's decoded hash and byte count. Verify row 11 (`TestCandidateRecollect`) rechecks the snapshot through the real `fetchAllPulls` and `httpDoer` seam.
 
+`fetchAllPulls` now omits pulls merged into a branch other than the default branch. Those pulls are still records of this inventory, so row 11 compares the collection pages that its walk was served, not the list `fetchAllPulls` returns. Candidate membership still applies the default-branch rule. The pinned record carries no base branch, so the row 14 replay cannot apply that rule by itself. If a side-branch merge named brief 07, row 14 would report a membership difference and would not pass.
+
 ### Refresh from the 2026-10-21 snapshot
 
 The first snapshot, taken on 2026-10-21, had 21 pages, 2076 records and 13 members. Its exact bytes failed the withheld-content sweep, so they were never committed; amendment A records that hold. This snapshot was taken at implementation pickup, as Task 1 requires when the snapshot has changed. The member set grew by exactly one: #3945 (merged 2026-10-21T21:49:40Z, after the first snapshot was taken) mentions `derived-board/07` in its body and carries its own `Issue: #2703` trailer, so it joins as `mention-only`. The other 13 members and their dispositions are unchanged. The added pages and records are later PRs at the head of the newest-first walk.

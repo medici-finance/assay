@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // cmdLs lists the cells under $CELLS_ROOT. No cells yet is a LEGITIMATE state, not a failure: an
@@ -78,7 +81,10 @@ func readPid(lockdir string) string {
 	return strings.TrimSpace(string(raw))
 }
 
-// pidAlive is the oracle's `kill -0 <pid>`: the process exists and this user may signal it.
+// pidAlive is the oracle's `kill -0 <pid>`, the process exists and this user may signal it,
+// less one case: a zombie answers signal 0 but has exited, and a lock it held is stale. Once
+// signal 0 is answered, a state that cannot be read reads alive; on Linux that covers a process
+// /proc does not show (hidepid, or /proc not mounted) and one whose first thread alone exited.
 //
 // It shells to `kill` rather than sending signal 0 in-process ON PURPOSE. Signal 0 in Go needs
 // the low-level system-call package, and this package uses NONE of it — brief
@@ -91,5 +97,10 @@ func pidAlive(pid string) bool {
 	if err != nil || n <= 0 {
 		return false
 	}
-	return exec.Command("kill", "-0", strconv.Itoa(n)).Run() == nil
+	if exec.Command("kill", "-0", strconv.Itoa(n)).Run() != nil {
+		return false
+	}
+	// The lock records a pid and no start time, so only a proven departure makes it stale.
+	start, gone, err := deskkit.ProcessStart(n)
+	return !cellcadence.JudgeProcess("", cellcadence.ProcessProbe{Start: start, Gone: gone, Err: err}).Departed()
 }

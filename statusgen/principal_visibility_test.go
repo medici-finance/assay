@@ -221,8 +221,8 @@ func TestWitnessOriginRepoParsesRemoteForms(t *testing.T) {
 		"/some/local/path":                           "",
 		"":                                           "",
 	} {
-		if got := originOwnerRepo(in); got != want {
-			t.Errorf("originOwnerRepo(%q) = %q, want %q", in, got, want)
+		if got := originRepoOn(in, "github.com"); got != want {
+			t.Errorf("originRepoOn(%q) = %q, want %q", in, got, want)
 		}
 	}
 
@@ -237,5 +237,92 @@ func TestWitnessOriginRepoParsesRemoteForms(t *testing.T) {
 	}
 	if got := witnessOriginRepo(t.TempDir()); got != "" {
 		t.Fatalf("witnessOriginRepo outside a git checkout = %q, want \"\"", got)
+	}
+}
+
+// TestFullPushDestinationForms compares the full push destination in every URL form a checkout carries.
+//
+// regression: #9630
+func TestFullPushDestinationForms(t *testing.T) {
+	const repo = "example-org/one"
+	user := "git" + "@"
+	userEscaped := "git%40" + user
+	type want map[string]string
+	check := func(t *testing.T, w want) {
+		t.Helper()
+		for in, exp := range w {
+			if got := forgeOriginRepo(in); got != exp {
+				t.Errorf("forgeOriginRepo(%q) = %q, want %q", in, got, exp)
+			}
+		}
+	}
+	t.Run("github", func(t *testing.T) {
+		scanWithRoster(t, witnessVisibilityRoster())
+		check(t, want{
+			"https://github.com/" + repo + ".git":         repo,
+			"https://GitHub.com:443/" + repo + ".git":     repo,
+			user + "github.com:" + repo + ".git":          repo,
+			"ssh://" + user + "github.com:22/" + repo:     repo,
+			"https://gitlab.com/" + repo + ".git":         "",
+			"https://github.com.other.example/" + repo:    "",
+			"https://github.com:22/" + repo:               "",
+			"ssh://" + user + "github.com:443/" + repo:    "",
+			"./dir/" + user + "github.com:" + repo:        "",
+			"ssh://" + userEscaped + "github.com/" + repo: "",
+			"ssh://" + user + user + "github.com/" + repo: "",
+			"ssh://github.com#one/" + repo:                "",
+			"ssh://github.com?one/" + repo:                "",
+			"http://github.com/" + repo:                   "",
+			"https://github.com/group/" + repo:            "",
+			"https://github.com/" + repo + "?one":         "",
+			"/some/local/path":                            "",
+			"":                                            "",
+		})
+	})
+	t.Run("gitlab", func(t *testing.T) {
+		r := witnessVisibilityRoster()
+		r[scanEnvTrustedBotSlugs] = "reviewer=gitlab:assay-reviewer:300000004"
+		scanWithRoster(t, r)
+		t.Setenv("GITLAB_API_BASE", "https://gitlab.example/api/v4")
+		check(t, want{
+			"https://gitlab.example/" + repo + ".git": repo,
+			"https://gitlab.com/" + repo + ".git":     "",
+			"https://github.com/" + repo + ".git":     "",
+		})
+	})
+}
+
+// TestRosterForgeHostUnknown: a roster that names a forge this build does not know has no host,
+// so no address matches it.
+func TestRosterForgeHostUnknown(t *testing.T) {
+	r := witnessVisibilityRoster()
+	r[scanEnvTrustedBotSlugs] = "reviewer=otherforge:assay-reviewer:300000004"
+	scanWithRoster(t, r)
+	if got := rosterForgeHost(); got != "" {
+		t.Fatalf("rosterForgeHost = %q, want none", got)
+	}
+	if got := forgeOriginRepo("https://github.com/example-org/one.git"); got != "" {
+		t.Fatalf("forgeOriginRepo = %q, want none", got)
+	}
+}
+
+// TestFullDestinationWitness compares the full destination for the witness row.
+func TestFullDestinationWitness(t *testing.T) {
+	scanWithRoster(t, witnessVisibilityRoster())
+	const repo = "example-org/one"
+	for origin, want := range map[string]string{
+		"https://github.com:443/" + repo + ".git":   repo,
+		"https://other.example/" + repo + ".git":    "",
+		"git" + "@" + "work-alias:" + repo + ".git": "",
+	} {
+		root := t.TempDir()
+		for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", origin}} {
+			if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		if got := witnessAnnotationRepo(repo, witnessOriginRepo(root)); got != want {
+			t.Errorf("origin %q: annotation repo = %q, want %q", origin, got, want)
+		}
 	}
 }

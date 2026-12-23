@@ -475,14 +475,25 @@ func flipRunBinding(run, binding string, findings []checkFinding, evidence strin
 			}
 			continue
 		}
-		if i < len(lines) && strings.HasPrefix(lines[i], npmStagingPrefix) && sha256DigestRe.MatchString(strings.TrimPrefix(lines[i], npmStagingPrefix)) {
-			i++
+		if flipNpmLines(lines, i) {
+			i += 2
 		}
 		if i >= len(lines) || lines[i] != binding || !literal(header, i+1) {
 			return false
 		}
 	}
 	return len(owed) == 0
+}
+
+// flipNpmLines reports whether lines[i:] opens with a host-lane witness's npm
+// pair (#7572, #9193): an Npm-Cache line, then an Npm-Staging line, each with a
+// well-formed digest. The staging line is never accepted without the cache
+// line above it.
+func flipNpmLines(lines []string, i int) bool {
+	digestLine := func(j int, prefix string) bool {
+		return j < len(lines) && strings.HasPrefix(lines[j], prefix) && sha256DigestRe.MatchString(strings.TrimPrefix(lines[j], prefix))
+	}
+	return digestLine(i, npmCachePrefix) && digestLine(i+1, npmStagingPrefix)
 }
 
 // Consume each already-audited row exactly once across the two native tables.

@@ -111,7 +111,10 @@ proposals; disclose the limitation. Do not rewrite existing identities or Eviden
 owned by the milestone, not a second brief field. Separate actual brief start needs from
 prerequisites for final outcome acceptance. If the source lacks a consequential outcome/scope
 decision, reconcile it with `author-spec` before committing affected work; continue independent
-authoring. Unsupported declarations remain proposals, not live YAML.
+authoring. Unsupported declarations remain proposals, not live YAML. After the support check
+passes, run `statusgen milestone-report --root <dir> --milestone <ref>@<version> --tz <zone>` on the
+result and confirm that the graph shows the start and acceptance needs you intended. Unknown coverage in that
+report means the mapping is unconfirmed.
 
 For a source using simulated dependencies, apply the shared procedure's **Outcomes
 delivered with simulated dependencies** section. Preserve its real/substitute matrix
@@ -344,7 +347,10 @@ oracle: docs/investigations/<file>  # ONLY on a design brief a brittle `redesign
      no links, no URLs (a conforming filer refuses both), no repo paths, no references to
      other briefs or docs. REQUIRED at authoring time when decision-trigger is creation or
      start; when decision-trigger: spec, the EXECUTOR authors it at pickup from the
-     design/plan step and commits it into this file. -->
+     design/plan step and commits it into this file.
+     Write no reply instructions here: the filer prints the exact reply, its
+     `Ruling-Subject:` line included, from this brief's `brief:` and `version:`. Without an
+     explicit `version:` the filed issue cannot take a ruling. -->
 <3-10 lines: what is being decided and why it needs a human — enough to decide from
 this text alone>
 

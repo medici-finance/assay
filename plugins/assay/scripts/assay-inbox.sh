@@ -869,6 +869,58 @@ def visiblelines($text):
   ($text // "") | gsub("\r"; "")
   | gsub("<!--(?<c>[\\s\\S]*?)-->"; (.c | gsub("[^\n]"; "")))
   | sub("<!--(?<c>[\\s\\S]*)$"; (.c | gsub("[^\n]"; ""))) | split("\n");
+# Check on the raw body lines before a reply is offered; in doubt it answers true and no reply is
+# offered. Fences and comments are followed line by line, and only their plain forms pass. Within
+# a line, a bracketed placeholder (`<words>`) that names no markup element is skipped. Mirror of
+# deskkit's decisionMayHide; the name list is the same string there.
+def elementnames: "a|abbr|acronym|address|annotation|applet|area|article|aside|audio|b|base|basefont|bdi|bdo|bgsound|big|blink|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|command|comment|content|data|datalist|dd|del|details|dfn|dialog|dir|div|dl|dt|element|em|embed|fencedframe|fieldset|figcaption|figure|font|footer|form|frame|frameset|geolocation|h1|h2|h3|h4|h5|h6|head|header|hgroup|hr|html|i|iframe|ilayer|image|img|input|ins|isindex|kbd|keygen|label|layer|legend|li|link|listing|main|map|mark|marquee|math|menu|menuitem|meta|meter|multicol|nav|nextid|nobr|noembed|noframes|nolayer|noscript|object|ol|optgroup|option|output|p|param|permission|picture|plaintext|portal|pre|progress|q|rb|rbc|rp|rt|rtc|ruby|s|samp|script|search|section|select|selectedcontent|server|shadow|slot|small|source|spacer|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|xml|xmp";
+def mayhide:
+  any(.[]; test("\r."))
+  or (reduce (.[] | gsub("\r"; "")) as $l ({at: "text", bad: false, text: []};
+        if .at == "fence" then
+          if $l == "```" then .at = "text" else .bad = (.bad or ($l | test("<!--|^ {0,3}```"))) end
+        elif .at == "comment" then
+          if $l | contains("-->") then .at = "text" | .bad = (.bad or ($l | test("-->[ \\t]*$") | not)) else . end
+        elif $l | test("^```(?:|text|txt|console|sh|bash|shell|go|json|yaml|yml|diff|markdown|md)$") then .at = "fence"
+        elif $l | test("```|~~~") then .bad = true
+        elif $l | test("^ {0,3}<!--(?!-?>)") then
+          if $l | contains("-->") then .bad = (.bad or ($l | test("^[^>]*-->[ \\t]*$") | not)) else .at = "comment" end
+        elif $l | contains("<!--") then .bad = true
+        else .text += [$l] end)
+      | .bad or .at == "comment"
+        or (.text
+            | (if any(.[]; test("\\\\`|``") or ((gsub("[^`]"; "") | length) % 2 == 1))
+               then . else map(gsub("`[^`]*`"; "`")) end)
+            | any(.[]; test("\\$\\$|\\$`|`\\$|\\$.*%|%.*\\$"))
+              or (any(.[]; contains("$")) and any(.[]; test("\\\\[A-Za-z]")))
+              or any(.[]; gsub("<https?://[!-;=?-_a-~]*>"; "")
+                  | (if test("^[ \\t>*+.)0-9-]*<[^<>]*>[ \\t]*$") then .
+                     else gsub("<(?!/?(?i:" + elementnames + ")(?![A-Za-z0-9_]))/?[A-Za-z][ !#-&(-;@-_a-~]*>"; "") end)
+                  | test("<[A-Za-z/!?]"))));
+# Loose match for a `Ruling-Subject:` line, as written and with emoji names, links and emphasis
+# taken out; a link that ends just before "subject" counts too. Mirror of deskkit's
+# decisionSubjectish.
+def subjectish:
+  def loose:
+    gsub("<[^<>]*>"; "") as $cut
+    | (($cut | gsub("[^A-Za-z]+"; "") | ascii_downcase | startswith("rulingsubject"))
+       or (contains("<") and (gsub("[^A-Za-z]+"; "") | ascii_downcase | contains("rulingsubject")))
+       or ($cut | test("^[^\\p{L}\\p{N}]*[Rr\u00e9][Uu\u00e9][LlIi1\u00e9][LlIi1\u00e9][Nn\u00e9][Gg\u00e9][^\\p{L}\\p{N}]*[Ss\u00e9][Uu\u00e9][Bb\u00e9][Jj\u00e9][Ee\u00e9][Cc\u00e9][Tt\u00e9](?:[^\\p{L}]|$)")));
+  gsub("[\\p{Cf}\\p{M}]"; "") | gsub("&#?[A-Za-z0-9]+;"; "\u00e9")
+  | gsub("(?![A-Za-z])[\\p{L}\\p{Nl}\\x{24B6}-\\x{24E9}\\x{1F110}-\\x{1F189}]"; "\u00e9")
+  | loose
+    or test("[\\])][^\\p{L}\\p{N}]*[Ss\u00e9][Uu\u00e9][Bb\u00e9][Jj\u00e9][Ee\u00e9][Cc\u00e9][Tt\u00e9][^\\p{L}\\p{N}]*:")
+    or (gsub(":[a-z0-9_+-]+:"; "")
+        | gsub("\\]\\((?:[^()\"]|\"[^\"]*\"|\\([^()]*\\))*\\)|\\]\\[[^\\[\\]]*\\]|[\\[\\]!*_~`\\\\]"; "") | loose);
+# Keep only what a reader of the page surely sees: a paragraph is cut from its first `[` (a link,
+# an image, a definition, a footnote) or table bar on, and an indented line is blanked. Line
+# numbers are kept. A heading or a bullet with text starts a new paragraph.
+def surelines:
+  reduce .[] as $l ({out: [], run: false};
+      (if $l | test("^[ \\t]*$|^ {0,3}(?:#{1,6}[ \\t]|[-*+][ \\t]+[^ \\t])") then .run = false else . end)
+      | .out += [if .run or ($l | test("^(?: {4}| {0,3}\\t)")) then "" else ($l | sub("[\\[|].*$"; "")) end]
+      | .run = (.run or ($l | contains("["))))
+  | .out;
 def sectionin($ls; $re):
   ($ls | to_entries | map(select(.value | test($re; "i"))) | first) as $h
   | if $h == null then []
@@ -921,6 +973,7 @@ def loginlist: (try fromjson catch [])
 # prose for the driver, so they never become Context.
 | ((($d.body // "") | lines | map(select(test("^[[:space:]]*<!--") | not)))) as $bl
 | (visiblelines($d.body)) as $optionLines
+| (($d.body // "") | split("\n") | mayhide) as $mayHide
 | def section($re): sectionin($bl; $re);
 
   (section("^[[:space:]]*#{1,6}[[:space:]]*(Context|Situation|Ask|Summary|Problem)\\b")) as $csec
@@ -980,7 +1033,62 @@ def loginlist: (try fromjson catch [])
    end) as $options
 | (($opts | length) > 0) as $stated
 
-| (if $stated
+# A decision-gate issue takes a ruling only with its own `Ruling-Subject:` line, so a bare
+# letter is never offered there. A decision record (DR-) is ruled by naming the record.
+# Mirror of deskkit's DecisionReplyShape — one wording.
+| ([(($d.body // "") | scan("<!--\\s*decision-gate:\\s*(\\S+?)\\s*-->") | .[0])
+    | select(startswith("DR-") | not)] | first) as $gateBrief
+# The pair is usable only in the fenced block the composer prints, only for the marker's own
+# brief, only as the one subject line of the issue (counted loosely, see subjectish), and only
+# when mayhide clears the issue. The accepted characters are ASCII only: the lines reach a shell
+# command.
+| (def briefpath: gsub(":"; "/") | sub("/b-(?<n>[^/]+)\\z"; "/" + .n);
+   if $gateBrief == null then null
+   else [$optionLines | to_entries[]
+         | select(.value | subjectish) | .key]
+     | if (length != 1) or (.[0] < 2) then null
+       else .[0] as $at | $optionLines[$at] as $line
+       | ($line | capture("^Ruling-Subject: (?<ref>[A-Za-z0-9._:/-]+)@[0-9]+ card=(?:none|sha256:[0-9a-f]{64})\\z") // null) as $s
+       | ($optionLines[$at - 1] | capture("^(?<id>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+): <option>\\z") // null) as $b
+       | if ($s != null) and ($b != null)
+            and ($optionLines[$at - 2] == "```text") and ($optionLines[$at + 1] == "```")
+            and (($s.ref | briefpath) == ($gateBrief | briefpath))
+            and (("/" + ($gateBrief | briefpath)) | endswith("/" + $b.id))
+            and ($mayHide | not)
+         then {board: $b.id, line: $line, version: ($line | capture("@(?<v>[0-9]+) card=") | .v)} else null end
+       end
+   end) as $printedPair
+# The gate judges the brief's current version, so the pair is offered only when the brief's own
+# file ($d.briefFile, read by build_item) declares that same version; unread is not the same.
+| (def briefpath: gsub(":"; "/") | sub("/b-(?<n>[^/]+)\\z"; "/" + .n);
+   if $printedPair == null then null
+   else (($d.briefFile // "") | gsub("\r"; "") | split("\n")) as $f
+     | (if $f[0] != "---" then null else ($f[1:] | index("---")) end) as $end
+     | if $end == null then null
+       else $f[1:$end + 1] as $fm
+       | [$fm[] | select(startswith("version:"))] as $vs
+       | [$fm[] | select(startswith("brief:"))] as $bs
+       | if ($vs | length) != 1 or ($bs | length) != 1 then null
+         else ($vs[0] | capture("^version:[ \t]+(?<v>[1-9][0-9]*)(?:[ \t]+#.*)?[ \t]*\\z") // null) as $v
+         | ($bs[0] | capture("^brief:[ \t]+[\"']?(?<b>[A-Za-z0-9._:/-]+)[\"']?(?:[ \t]+#.*)?[ \t]*\\z") // null) as $b
+         | if $v == null or $b == null then null
+           else ("/" + ($b.b | briefpath)) as $x | ("/" + ($gateBrief | briefpath)) as $y
+           | if ($x | endswith($y)) or ($y | endswith($x)) then $v.v else null end
+           end
+         end
+       end
+   end) as $briefVersion
+| (if $printedPair != null and $printedPair.version == $briefVersion then $printedPair else null end) as $gatePair
+| (if $gatePair != null
+   then "a bare letter is not accepted on this issue: comment with both lines of its \"How to reply\" block, replacing only <option> with the option as the issue numbers it and keeping the Ruling-Subject: line exactly, on its own line."
+   elif $gateBrief != null
+   then (if $printedPair == null
+         then "this issue prints no usable Ruling-Subject: line, and a reply without one is refused. "
+         elif $briefVersion == null
+         then "do not use the reply this issue prints yet: its Ruling-Subject: line names version " + $printedPair.version + " of the brief, and the version the brief has now could not be confirmed. "
+         else "do not use the reply this issue prints: its Ruling-Subject: line names version " + $printedPair.version + " of the brief, which is now at version " + $briefVersion + ", so a reply with that line is refused. "
+         end) + "Ask the desk for the two-line reply for brief " + ($gateBrief | clean) + "; the desk prints it with: deskdecision ensure <brief-file> --at spec --dry-run"
+   elif $stated
    then "reply with one letter (" + ($options | map(.letter) | join("/")) + ") — nothing else is needed."
    else "reply with the ruling in one line; the desk restates it as lettered options before acting."
    end) as $reply
@@ -1117,7 +1225,9 @@ def loginlist: (try fromjson catch [])
 #      recommended one, verbatim;
 #   c. the phrase is VISIBLE: HTML comments (multi-line and unterminated ones included) and
 #      Markdown link-reference definitions, which GitHub does not render, are cut out of
-#      the body first;
+#      the body first; then mayhide must clear the issue, and every line the ruling rests on
+#      must read the same after surelines. These two checks only withdraw a command: they
+#      never choose another phrase, option or default line;
 #   d. the ruling holds no \p{Cf} format character (a bidi override or zero-width
 #      character makes the displayed command differ from the posted bytes) and no
 #      `<placeholder>` (template text is not a ruling).
@@ -1132,13 +1242,30 @@ def loginlist: (try fromjson catch [])
     [capture("^(?:[Oo]ption[[:space:]]+)?(?<l>[A-Da-d1-4])(?:$|[.)!:,]|[[:space:]]*[—–-])") | .l | ascii_upcase] | first;
   def phraseletter:
     sub("^(?:[Ii][[:space:]]+)?(?:[Rr]atif(?:y|ied)|[Aa]pproved?)[[:space:]:,]+"; "") | optletter;
+  # The first phrase naming letter $l in the answer section of $ls, with its line number.
+  def answerin($ls; $l):
+    "^[[:space:]]*#{1,6}[[:space:]]*How[[:space:]]+to[[:space:]]+(answer|reply|respond)\\b" as $re
+    | (($ls | map(test($re; "i")) | index(true)) // 0) as $h
+    | [sectionin($ls; $re) | to_entries[] | .key as $i | .value
+        | demd | cleanctl
+        | scan("[\"“]([^\"“”]+)[\"”]") | .[0] | strip
+        | select(. != "")
+        | select(phraseletter == $l) | {at: ($h + 1 + $i), text: .}] | first;
+  def forkletters: map(strip | demd | cleanctl | select(test("^option:"; "i")) | sub("^option:[[:space:]]*"; ""; "i") | optletter | select(. != null));
+  # Option marks as the page numbers them: A, B, C… or 1, 2, 3…, each once and in order.
+  def inorder($ls):
+    [sectionin($ls; "^[[:space:]]*#{1,6}[[:space:]]*Options?\\b")[]
+      | capture("^[[:space:]]*(?:[-*+][[:space:]]*)?(?:\\*\\*)?(?<m>[A-Za-z]|[0-9]+)[.)][[:space:]]") | .m | ascii_upcase] as $m
+    | ($m == [range(1; ($m | length) + 1) | tostring]) or ($m == [range(65; ($m | length) + 65) | [.] | implode]);
   # Visible lines only: HTML comments and Markdown link-reference definitions
   # (`[//]: # "…"`) are not rendered by GitHub.
-  ($optionLines | map(select(test("^ {0,3}\\[[^\\]]+\\]:") | not))) as $vis
+  ($optionLines | map(if test("^ {0,3}\\[[^\\]]+\\]:") then "" else . end)) as $vis
+| ($optionLines | surelines) as $sure
 | ($vis | nonblank | map(strip | demd | cleanctl)) as $visc
-| ($visc | map(select(test("^option:"; "i")) | sub("^option:[[:space:]]*"; ""; "i") | optletter | select(. != null))) as $forkLetters
+| ($vis | forkletters) as $forkLetters
 | ((($visc | map(select(test("^default:"; "i"))) | .[0]) // "") | sub("^default:[[:space:]]*"; ""; "i") | strip) as $defaultFull
 | ($defaultFull | optletter) as $defaultLetter
+| (($vis | map(strip | demd | cleanctl | test("^default:"; "i")) | index(true)) // -1) as $defaultAt
 | (($defaultLetter != null) and ($forkLetters | any(. == $defaultLetter))) as $defaultNamesFork
 | optionsin($vis) as $voraw
 | (exact_recommendation($voraw)) as $visibleRec
@@ -1150,24 +1277,33 @@ def loginlist: (try fromjson catch [])
    elif (($voraw | length) == 0) and $defaultNamesFork then $defaultLetter
    else null
    end) as $recLetter
-| (if $recLetter == null then null
-   else [sectionin($vis; "^[[:space:]]*#{1,6}[[:space:]]*How[[:space:]]+to[[:space:]]+(answer|reply|respond)\\b") | .[]
-         | demd | cleanctl
-         | scan("[\"“]([^\"“”]+)[\"”]") | .[0] | strip
-         | select(. != "")
-         | select(phraseletter == $recLetter)] | first
-   end) as $answerPhrase
-| (if ($bodyTrusted | not) or ($recLetter == null) then null
-   elif $answerPhrase != null then $answerPhrase
-   elif $defaultNamesFork and ($defaultLetter == $recLetter) then $defaultFull
+| (if $recLetter == null then null else answerin($vis; $recLetter) end) as $answer
+| (optionsin($sure)) as $sraw
+| (if ($voraw | length) == 0 then ($sure | forkletters | any(. == $recLetter)) and ($sure[$defaultAt] == $vis[$defaultAt])
+   else ($sraw | map(.let)) == ($voraw | map(.let)) and (exact_recommendation($sraw) | .key?) == ($visibleRec | .key?) and inorder($vis)
+   end) as $sureRec
+| (if ($bodyTrusted | not) or ($recLetter == null) or $mayHide or ($sureRec | not) then null
+   elif $answer != null then (if answerin($sure; $recLetter) == $answer then $answer.text else null end)
+   elif $defaultNamesFork and ($defaultLetter == $recLetter) and ($sure[$defaultAt] == $vis[$defaultAt]) then $defaultFull
    else null
    end
    | if (. != null) and ((test("\\p{Cf}") or test("<[^>]*>")) | not) then . else null end) as $rulingText
 | (($ENV.DRIVER_LOGIN // "") as $dl
    | if ($dl | test("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\\z")) then $dl else "<driver-login>" end) as $driverLogin
-| (if $rulingText == null then "not derivable — desk to fill"
-   else "t=\"$(gh auth token --user " + $driverLogin + ")\" && [ -n \"$t\" ] && GH_TOKEN=\"$t\" gh issue comment "
-        + ($it.number | tostring) + " -R " + $it.repo + " --body " + ($rulingText | @sh)
+# On a decision-gate issue the body is the issue's own two-line reply ($gatePair): its board id
+# line with the ruling in place of `<option>`, then its subject line copied whole; without that
+# pair there is no command. The lines are separate printf arguments, so the command stays on one
+# line. They go through a variable because an interactive bash 3.2 (macOS) expands `!` even in
+# single quotes once those sit inside double quotes: ruling text must never be placed there.
+| (if $rulingText == null then null
+   elif $gateBrief == null then {pre: "", arg: ($rulingText | @sh)}
+   elif $gatePair == null then null
+   else {pre: ("b=$(printf '%s\\n' " + (($gatePair.board + ": " + $rulingText) | @sh) + " " + ($gatePair.line | @sh) + ") && "),
+         arg: "\"$b\""}
+   end) as $commandBody
+| (if $commandBody == null then "not derivable — desk to fill"
+   else $commandBody.pre + "t=\"$(gh auth token --user " + $driverLogin + ")\" && [ -n \"$t\" ] && GH_TOKEN=\"$t\" gh issue comment "
+        + ($it.number | tostring) + " -R " + $it.repo + " --body " + $commandBody.arg
    end) as $command
 
 | {
@@ -1195,6 +1331,34 @@ def loginlist: (try fromjson catch [])
 JQFMT
 }
 
+# add_brief_file <owner/repo> <number> — add to $TMP_DETAIL, as .briefFile, the file of the brief
+# the issue's decision-gate marker names, read at the default branch of the issue's repository.
+# The stream README's one link names the file. A brief that cannot be read is said so on stderr
+# and left out: the program then offers no reply line for the item, and the item still renders.
+add_brief_file() {
+  local repo="$1" number="$2" id stream num dir readme file text
+  : > "$TMP_ERR"
+  id=$(jq -r '[(.body // "") | scan("<!--\\s*decision-gate:\\s*(\\S+?)\\s*-->") | .[0]
+               | select(startswith("DR-") | not)] | (first // "")
+              | gsub(":"; "/")
+              | (capture("(?:^|/)(?<s>[A-Za-z0-9][A-Za-z0-9._-]*)/(?:b-)?(?<n>[0-9]+[a-z]?)\\z") // null)
+              | if . == null then "" else .s + " " + .n end' "$TMP_DETAIL") || id=""
+  [[ -n "$id" ]] || return 0
+  stream=${id% *} num=${id#* }
+  dir="repos/$repo/contents/docs/streams/$stream"
+  if readme=$(gh api -H 'Accept: application/vnd.github.raw' "$dir/README.md" 2>"$TMP_ERR") \
+     && file=$(printf '%s\n' "$readme" | grep -oE "\]\((\./)?brief-$num-[A-Za-z0-9._-]+\.md" \
+               | sed -e 's/^](//' -e 's|^\./||' | sort -u) \
+     && [[ "$file" != *$'\n'* ]] \
+     && text=$(gh api -H 'Accept: application/vnd.github.raw' "$dir/$file" 2>"$TMP_ERR") \
+     && text=$(printf '%s' "$text" | jq -Rs '{briefFile: .}' | jq -s '.[0] + .[1]' "$TMP_DETAIL" -); then
+    printf '%s' "$text" > "$TMP_DETAIL"
+  else
+    printf 'assay-inbox: could not read brief %s/%s for %s#%s, so its reply line is not confirmed: %s\n' \
+      "$stream" "$num" "$repo" "$number" "$(tr '\n' ' ' <"$TMP_ERR" | grep . || echo 'the stream README links no single file for it')" >&2
+  fi
+}
+
 # build_item <0-based index> — fetch the issue detail (author, body, comments) and append the
 # rendered item to $TMP_ITEMS. A detail fetch is a READ (`gh issue view`), one per item. The
 # screen needs every item READ to classify it, so every mode that classifies — the table,
@@ -1218,6 +1382,7 @@ build_item() {
   fi
   [[ -z "$detail" ]] && detail='{"detailUnavailable":true}'
   printf '%s' "$detail" > "$TMP_DETAIL"
+  case "$detail" in *Ruling-Subject:*) add_brief_file "$repo" "$number" ;; esac
 
   # The screen's inputs ride the ENVIRONMENT ($ASSAY_INBOX_RATIFIER / _TRUSTED_JSON /
   # _APPS_JSON), not a new --argjson: this exact invocation shape (jq -s --argjson k …

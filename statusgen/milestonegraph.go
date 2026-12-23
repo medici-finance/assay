@@ -230,7 +230,29 @@ func applyMilestoneStartGates(add, notice func(string, ...any), streams []*Strea
 		}
 	}
 	applyMilestoneReadiness(notice, streams, pending, keyOf, heldWhy, observations)
+	retained := &retainedMilestoneGraph{Input: in, Rows: map[string]milestoneGraphRow{}}
+	for _, s := range streams {
+		for i := range s.Briefs {
+			if k := keyOf[&s.Briefs[i]]; k != "" {
+				retained.Rows[k] = milestoneGraphRow{Stream: s, Num: s.Briefs[i].Num}
+			}
+		}
+	}
+	for _, s := range streams {
+		s.MilestoneGraph = retained
+	}
+}
 
+// retainedMilestoneGraph is the scan's graph input, plus the scanned
+// row each logical brief key came from. It is read-only after the scan.
+type retainedMilestoneGraph struct {
+	Input evaluation.MilestoneGraphInput
+	Rows  map[string]milestoneGraphRow
+}
+
+type milestoneGraphRow struct {
+	Stream *Stream
+	Num    string
 }
 
 // applyMilestoneReadiness maps explicit graph/receipt observations through the
