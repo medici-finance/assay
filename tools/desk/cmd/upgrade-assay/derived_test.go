@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest/attesttest"
 )
 
 // checksumsFor builds a checksums.txt in the release's published shape for tag,
@@ -157,31 +158,25 @@ func TestDerived_FetchesFromReleaseHome(t *testing.T) {
 	root := writeDerivedFixture(t)
 	url := deskkit.ChecksumsURL(deskkit.DefaultReleaseHome, "v0.14.0")
 	api := "https://api.github.com/repos/" + deskkit.DefaultReleaseHome + "/releases/latest"
-	served := map[string]string{url: checksumsFor('3'), api: `{"tag_name":"v0.14.0"}`}
-	prev := fetchFunc
-	fetchFunc = func(u string) ([]byte, error) {
-		if b, ok := served[u]; ok {
-			return []byte(b), nil
-		}
-		return nil, fmt.Errorf("GET %s: %w", u, deskkit.ErrNotFound)
-	}
-	t.Cleanup(func() { fetchFunc = prev })
+	home := newReleaseHome(t)
+	home.publish("v0.14.0", checksumsFor('3'), attesttest.Options{})
+	home.served[api] = []byte(`{"tag_name":"v0.14.0"}`)
 
-	code, out := run2(t, "--root", root, "--to", "v0.14.0", "--dry-run", "--fetch")
+	code, out := home.run("--root", root, "--to", "v0.14.0", "--dry-run", "--fetch")
 	if code != exitOK || !strings.Contains(out, "derived from "+url) {
 		t.Errorf("named fetched target: exit %d\n%s", code, out)
 	}
 	if !strings.Contains(out, "fetching "+url+"\n") {
 		t.Errorf("the exact URL must be announced before contact:\n%s", out)
 	}
-	code, out = run2(t, "--root", root, "--dry-run", "--fetch")
+	code, out = home.run("--root", root, "--dry-run", "--fetch")
 	if code != exitOK || !strings.Contains(out, "v0.12.0 -> v0.14.0") || !strings.Contains(out, "fetching "+api+"\n") {
 		t.Errorf("latest via the release home, announced: exit %d\n%s", code, out)
 	}
 	// A transport failure is a refusal that says so — never demoted to "not published" —
 	// and the attempted URL was still announced.
-	fetchFunc = func(u string) ([]byte, error) { return nil, errors.New("dial tcp: connection refused") }
-	code, out = run2(t, "--root", root, "--to", "v0.14.0", "--dry-run", "--fetch")
+	home.fail[url] = errors.New("dial tcp: connection refused")
+	code, out = home.run("--root", root, "--to", "v0.14.0", "--dry-run", "--fetch")
 	if code != exitUnknownTarget || !strings.Contains(out, "could not check the release home") || !strings.Contains(out, "fetching "+url) {
 		t.Errorf("transport failure: exit %d\n%s", code, out)
 	}
@@ -208,16 +203,16 @@ func TestHandAuthoredManifestStillWins(t *testing.T) {
 // when the target is unknown locally (no default probe of a remote).
 func TestNoFetchByDefault(t *testing.T) {
 	root := writeDerivedFixture(t)
-	prev := fetchFunc
-	fetchFunc = func(u string) ([]byte, error) {
-		t.Fatalf("fetcher called without --fetch: %s", u)
-		return nil, nil
-	}
-	t.Cleanup(func() { fetchFunc = prev })
-	if code, _ := run2(t, "--root", root, "--to", "v0.14.0", "--dry-run"); code != exitUnknownTarget {
+	home := newReleaseHome(t)
+	defer func() {
+		if len(home.asked) != 0 {
+			t.Errorf("fetcher called without --fetch: %v", home.asked)
+		}
+	}()
+	if code, _ := home.run("--root", root, "--to", "v0.14.0", "--dry-run"); code != exitUnknownTarget {
 		t.Errorf("unknown target without --fetch: exit %d, want %d", code, exitUnknownTarget)
 	}
-	if code, _ := run2(t, "--root", root, "--dry-run"); code != exitOK {
+	if code, _ := home.run("--root", root, "--dry-run"); code != exitOK {
 		t.Errorf("latest from local materialisation without --fetch: exit %d", code)
 	}
 }

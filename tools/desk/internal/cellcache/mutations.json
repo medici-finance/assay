@@ -530,6 +530,30 @@
       "new": "return []string{\"build\", \"mod\", \"gopath\"}"
     },
     {
+      "name": "the recorded report keeps every list entry",
+      "file": "internal/cellcache/report.go",
+      "old": "if n := len(in) - reportExamples; n > 0 {",
+      "new": "if n := len(in) - reportExamples; n > 0 && false {"
+    },
+    {
+      "name": "the recorded report keeps every text whole",
+      "file": "internal/cellcache/report.go",
+      "old": "if len(s) <= reportTextBytes {",
+      "new": "if true {"
+    },
+    {
+      "name": "a report over the readers' limit is written",
+      "file": "internal/cellcache/cache.go",
+      "old": "size > reportLimit {",
+      "new": "size < 0 {"
+    },
+    {
+      "name": "held work directories are not totalled",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "res.HeldCount++",
+      "new": "res.HeldCount += 0"
+    },
+    {
       "name": "a held work directory is reported without its holding record",
       "file": "internal/cellcache/tmpsweep.go",
       "old": "res.Held = append(res.Held, fmt.Sprintf(",

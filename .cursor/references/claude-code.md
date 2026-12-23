@@ -48,6 +48,7 @@ binding ([`cursor.md`](./cursor.md)) that carry the `degrades`/`refuses` cells.
 | Skill | Claude Code |
 |---|---|
 | `adopt` | runs |
+| `adversarial-review` | runs  *(Derived from the skill body and this harness's capability rows; not a live measurement.)* |
 | `ask-decision` | runs |
 | `author-brief` | runs |
 | `author-spec` | runs — specification authoring and review; uses available source-reading and editing tools. |

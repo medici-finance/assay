@@ -173,6 +173,12 @@ func withoutEvidence(b []byte) []byte {
 	}
 	return []byte(strings.TrimSpace(strings.Join(out, "\n")))
 }
+
+// SameOutsideEvidence reports whether two copies of a brief carry the same text outside their
+// Evidence section, by the same reading the plan digest is taken over.
+func SameOutsideEvidence(a, b []byte) bool {
+	return string(withoutEvidence(a)) == string(withoutEvidence(b))
+}
 func verifierLocalCheck(root, brief string, r verifierLocal, phase verifierPhase) error {
 	if r.Binding.Version == 2 {
 		return verifierCrossRepoCheck(root, brief, r, phase)

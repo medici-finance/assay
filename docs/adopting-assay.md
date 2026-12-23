@@ -2544,6 +2544,10 @@ publishes `checksums.txt`, and that is what the tools read. In order:
    message naming `--fetch` (or materialise the file per step 2). Every fetch prints its exact URL
    to stderr immediately before contact, whatever the outcome. `--release-home <owner/repo>`
    re-points it at a mirror. Nothing fetched is cached or written into your repo.
+   `upgrade-assay` also requires the release workflow's attestation on the fetched file, bound to
+   that tag, and refuses with exit 11 otherwise. v1.0.62 is the first release with one, so if you
+   are pinned at an older release, materialise its file (step 2) before you run with `--fetch`. A
+   materialised file is not verified, so never save one by hand that was fetched and failed the check.
 
 A derived composition names every component the release ships at the umbrella tag, with the
 per-asset digests channel E pins — the same values you would copy from `checksums.txt` by hand, so

@@ -238,8 +238,8 @@
     {
       "name": "tracking: the github.com origin host check removed",
       "file": "containercredit.go",
-      "old": "if err != nil || remoteHost(string(origin)) != \"github.com\" {",
-      "new": "if err != nil {"
+      "old": "repo := originRepoOn(string(origin), \"github.com\")",
+      "new": "repo := originRepoOn(string(origin), remoteHost(string(origin)))"
     },
     {
       "name": "tracking: an unbound cross-repository line no longer blocks the source-revision read",

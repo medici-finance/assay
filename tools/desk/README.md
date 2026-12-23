@@ -81,7 +81,7 @@ changed or discarded.
 | `deskfile` | `new`, `attach`, `check` — the issue-filing gate (dedupe first) | outward write | yes |
 | `deskclose` | `duplicate`, `superseded` (two-role: a worker token proposes, a reviewer token confirms or disputes), `review-request`, `manifest` (the documented human-ruled BATCH lane) — the issue-CLOSING gate (a fetched human authorization or nothing); plus two identity+structure lanes that cite no artifact because they close nothing belonging to another party: `self-withdraw` (the authoring App's own draft, pinned by login AND bot id) and `verify-gate-refire` (the verifier session reopens + re-closes a closed `verify-gate` card) | outward write | yes |
 | `desklabel` | `add`, `rm` — set or clear ONE label on an issue or change as the session's own App role, against a closed role-keyed vocabulary (shared escalation set for any role — the topology decision-owed labels read from the topology loader, plus `help wanted`; `superseded?`/`disposition:*` worker-owned; `authorization-needed`/`approval-needed` reviewer-owned; `human-decided` refused for every role; anything else refused, exit 5). The check runs before any forge call; the target kind comes from the seam's own read (`--kind issue|mr` for a GitLab both-resolve); present/absent = no-op; `--dry-run` stops before the write. `vocabulary` prints the table | outward write | yes |
-| `deskdecision` | `ensure <brief-file> [--repo] [--at] [--held] [--dry-run] [--as <role>]` — the decision-issue gate: files ONE decision issue for a `gate: human` brief unless one exists (frontmatter `decision-issue:` or the `decision-gate:` / legacy `needs-decision:` body marker); the pure-Go PATH port of `tools/decision-issue.sh ensure`, which `deskdispatch` runs first | outward write (one issue) | yes |
+| `deskdecision` | `ensure <brief-file> [--repo] [--at] [--held] [--dry-run] [--as <role>]` — the decision-issue gate: files ONE decision issue for a `gate: human` brief unless one exists (frontmatter `decision-issue:` or the `decision-gate:` / legacy `needs-decision:` body marker); the pure-Go PATH port of `tools/decision-issue.sh ensure`, which `deskdispatch` runs first. `--dry-run` on a brief whose open issue prints no usable `Ruling-Subject:` line also prints the reply it lacks, on stderr, or says the issue's decision text differs from the brief and prints none | outward write (one issue) | yes |
 | `deskdigest` | (no verbs) `--dry-run` / `--post` — the weekly batched decision queue; reports only, and writes exactly one issue: its own | outward write | yes |
 | `deskdisposition` | `set`, `read`, `sweep` — machine-readable PR disposition records (#728/#827); records a verdict, never closes | outward write (`set`) / read-only (`read`, `sweep`) | yes |
 | `deskmerge` | `check` — merge-currency in three states, writes nothing; `merge` — merges main INTO a PR branch, gated on a fetched human sign-off of R-5 (unsigned today, so it merges nothing) | read-only (`check`) / outward write (`merge`) | yes (`merge`) |
@@ -2326,7 +2326,8 @@ to eliminate. A row with no `repo` field (pre-multi-root statusgen) takes the co
 repo.
 
 Version skew between the running statusgen and the `.assay-versions` pin is **reported,
-not fatal**: `statusgenSkew` in the JSON header and a `WARN` line on `--table`.
+not fatal**: `statusgenSkew` in the JSON header and a `WARN` line on `--table`. The line
+advises a reinstall only when the running statusgen is behind the pin.
 `--gate-scores` is per-root regardless of statusgen version, so refusing would cost
 availability for no correctness gain — but the skew stays visible so it cannot rot.
 
@@ -4168,7 +4169,7 @@ give. The header now carries `staleState` beside it:
 | `staleState` | `stale` | Meaning |
 |---|---|---|
 | `in-sync` | `false` | checked: the installed tree matches `origin/main` |
-| `drift` | `true` | checked: they differ — reinstall (banner `STALE:`) |
+| `drift` | `true` | checked: they differ (banner `STALE:`). `staleDetail` carries the remedy: reinstall only when the install is behind the pin, move the pin when it is ahead, and neither when the two have no release order |
 | `not-applicable` | `false` | unpinned `go run`: there is no installed binary that *could* drift. A statement about the world, not a failed measurement — and it stays quiet, because alarming on every developer run is how a signal gets ignored |
 | `unknown` | **`true`** | **COULD-NOT-CHECK** — git unavailable or refs missing. Reported as stale, with banner `STALE-UNKNOWN:`, because an unverifiable drift check is not evidence of freshness |
 
@@ -5704,6 +5705,13 @@ landing with no pre-commit check that the landed content was clean:
   absolute path or a `../` traversal escape is refused the same as a plain stray root file.
   Catches the "landed outside `docs/streams/`" shape: a stray file committed by
   `deskevidence` outside the tree the tool exists to write to.
+- **Outcome records.** A target under `docs/streams/verify-outcomes/` is refused before mint and
+  before any forge call: `--outcome-record` is the only route that writes a record, because it is
+  the one that checks it (#9565).
+- **Stale brief.** Without `--brief-path` the local file replaces the whole target. When the target
+  is a brief already on the branch, its text outside `## Evidence` must equal the branch's copy, or
+  the landing is refused before the write. A run admitted on an older version of the brief therefore
+  cannot put the old text back; land its rows with `--brief-path` (#9565).
 - **statusgen PROBLEM-diff.** Before the write, `deskevidence` runs the pinned
   `statusgen --root <dir> --lint` against the landing worktree (`--root` when given, the
   process cwd otherwise) as it stands, stages the pending write locally, runs `--lint`
@@ -5779,8 +5787,7 @@ A flag set on the command line that the selected shape does not read (for exampl
 `--append-only`, `--allow-shrink` or `--row` with `--outcome-record`) is refused (exit 5) before
 mint or any forge call. Before #4554 it was accepted and ignored.
 
-**Committed closure history.** A new `verified` outcome (including a direct per-file
-Evidence write) runs full lint, identity attribution, the pending-record lint diff
+**Committed closure history.** A new `verified` outcome runs full lint, identity attribution, the pending-record lint diff
 and closure acceptance in a disposable checkout of the exact target commit.
 The existing `statusgen brief --check-verified` call also requests
 `--check-attribution`, checking this closure through statusgen's canonical actor
@@ -7494,10 +7501,15 @@ claim protocols, and two claim protocols dispatch the same item twice. The decis
 is `deskdecision ensure` whenever it is on PATH (installed with desk-tools, #6131), else the
 consumer script `tools/decision-issue.sh` when the resolved root carries it, else a refusal
 naming both (exit 6). `deskdecision` is the port of that script. It uses the same argv, exit
-codes and issue body, and the same `<!-- decision-gate: <id> -->` marker, with the legacy
+codes and title, and the same `<!-- decision-gate: <id> -->` marker, with the legacy
 `<!-- needs-decision: <id> -->` marker and the brief's `decision-issue: <N>` frontmatter also
 read for dedupe. So a repo that switches between the two never gets a second issue for one
-brief. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
+brief. The bodies differ in the reply instructions: `deskdecision` prints the whole reply a
+driver pastes, the board id with the option and then the `Ruling-Subject:` line, built from the
+brief's identity, its explicit integer `version:` and any typed card the issue carries. Where
+no line would be accepted (no `version:`, a typed card that either ruling gate refuses or that
+the two gates read differently, a `brief:` value that is not a brief reference) the issue says why, offers no line to paste, and stderr carries a
+`NOTICE:`. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
 worktree-scoped, through the same shared resolver `role-init` uses, so a verifier dispatched
 from a desk checkout commits — and reports its runner — under the verifier App, never the

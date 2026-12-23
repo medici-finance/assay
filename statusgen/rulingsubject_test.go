@@ -1,7 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/workref"
@@ -101,5 +105,88 @@ func TestDecisionGateRulingSubject(t *testing.T) {
 			}
 			wantContains(t, "--decision-gate report", out, dhBoardID+" REFUSED", tc.want)
 		})
+	}
+}
+
+// The reply each composed decision issue prints passes the decision-gate hold, after the
+// cutover, with only the option filled in. The bodies are the desk composer's own output
+// (tools/desk TestDecisionReplyPassesGate holds the composer to them).
+//
+// regression: #7560
+func TestDecisionReplyStatusgenGate(t *testing.T) {
+	const dir = "../tools/desk/internal/deskkit/testdata/decisionreply"
+	for name, version := range map[string]string{"plain": "2", "elided": "3", "carded": "1", "synth": "4"} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join(dir, name, "body.golden"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := strings.TrimSuffix(string(raw), "\n")
+			_, rest, ok := strings.Cut(body, "\n```text\n")
+			reply, _, closed := strings.Cut(rest, "\n```\n")
+			if !ok || !closed {
+				t.Fatalf("no pasteable reply block in:\n%s", body)
+			}
+			reply = strings.Replace(reply, "<option>", "1", 1)
+			code, out := subjRun(t, version, reply, "2026-12-02T10:00:00Z", body)
+			if code != 0 {
+				t.Fatalf("exit %d for the pasted reply:\n%s\n%s", code, reply, out)
+			}
+			wantContains(t, "--decision-gate report", out, dhBoardID+" RULED")
+		})
+	}
+}
+
+// Which reply this gate binds on each shared card fixture: with card=none, with the card's
+// digest, or neither. The desk composer offers a reply only where its own gate binds the same
+// one (tools/desk TestDecisionCardBothGates).
+func TestDecisionCardStatusgenGate(t *testing.T) {
+	raw, err := os.ReadFile("../tools/desk/internal/deskkit/testdata/decisioncard/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Name, Card, Statusgen string }
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
+		t.Fatal(len(cases), err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			binds := func(card string) bool {
+				code, _ := subjRun(t, "2", "sdlc/18: 1\nRuling-Subject: example:ex:sdlc:b-18@2 card="+card,
+					"2026-12-02T10:00:00Z", subjMarker+"\n\n"+tc.Card+"\n")
+				return code == 0
+			}
+			digest := "none"
+			if i := strings.Index(tc.Card, "<!-- assay-card: "); i >= 0 {
+				line, _, _ := strings.Cut(tc.Card[i:], "\n")
+				digest = workref.CardDigest(strings.TrimSuffix(line, "`"))
+			}
+			got := ""
+			if binds("none") {
+				got = "none"
+			} else if binds(digest) {
+				got = "card"
+			}
+			if got != tc.Statusgen {
+				t.Errorf("this gate binds %q, recorded %q", got, tc.Statusgen)
+			}
+		})
+	}
+}
+
+// The console's decision comments pass the hold when an accepted author posts them.
+func TestConsoleReplyStatusgenGate(t *testing.T) {
+	issue, err := os.ReadFile("../tools/desk/internal/deskkit/testdata/decisionreply/plain/body.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"console", "signed"} {
+		comment, err := os.ReadFile("../deskd/internal/answer/testdata/rulingsubject/" + name + ".golden")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, out := subjRun(t, "2", string(comment), "2026-12-02T10:00:00Z", string(issue)); code != 0 {
+			t.Errorf("%s: exit %d:\n%s", name, code, out)
+		}
 	}
 }

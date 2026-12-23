@@ -1781,6 +1781,62 @@ for sh in bash sh; do
     "$sh: a token read for the driver's login posts the ruling under that token" "stub log: $(cat "$PLOG")"
 done
 
+# ---------------------------------------------------------------- CMD15 -----
+# #9628: a decision-gate issue takes a ruling only with its own Ruling-Subject line. The gate
+# itself judges the posted body in tools/desk/cmd/deskinbox (TestGateReplyCommandBinds).
+echo "CMD15 — on a decision-gate issue the reply and the command carry the issue's subject line"
+
+GATE_MARK='<!-- decision-gate: example:ex:sdlc:18 -->
+'
+GATE_PAIR='```text
+sdlc/18: <option>
+Ruling-Subject: example:ex:sdlc:b-18@2 card=none
+```
+
+'
+# gate_walk <dir> <brief version> [readme] — walk the gate issue in a repository whose brief
+# file declares that version; the stub serves the stream README and the brief by path.
+gate_walk() {
+  local readme="${3-| 18 | [T](brief-18-t.md) |}"
+  screen_gh "$1" "[]" "$GATE_MARK$GATE_PAIR$BODY_HOWTO"
+  mv "$1/gh" "$1/gh-issues"
+  {
+    printf '#!/usr/bin/env bash\ncase "$*" in\n'
+    printf '  *"repos/o/r/contents/docs/streams/sdlc/README.md"*) printf "%%s\\n" %q ;;\n' "$readme"
+    printf '  *"repos/o/r/contents/docs/streams/sdlc/brief-18-t.md"*) printf -- "---\\nbrief: example:ex:sdlc:18\\nversion: %s\\n---\\n" ;;\n' "$2"
+    printf '  *contents*) echo "HTTP 404" >&2; exit 1 ;;\n  *) exec "%s/gh-issues" "$@" ;;\nesac\n' "$1"
+  } > "$1/gh"
+  chmod +x "$1/gh"
+  roster_on
+  run_case "$1" --walk o/r
+  roster_off
+}
+w="$TMPROOT/cmd-gate"
+gate_walk "$w" 2
+check "$(contains "$OUT" "  command: b=\$(printf '%s\\n' 'sdlc/18: ratify A' 'Ruling-Subject: example:ex:sdlc:b-18@2 card=none') && " \
+  && contains "$OUT" ' --body "$b"' && echo 0 || echo 1)" \
+  "the --body is the board id line and the issue's own subject line" "stdout was: ${OUT:-<empty>}"
+check "$(contains "$OUT" "comment with both lines" && ! contains "$OUT" "nothing else is needed" && echo 0 || echo 1)" \
+  "the walk asks for both lines, never one letter" "stdout was: ${OUT:-<empty>}"
+w="$TMPROOT/cmd-gate-moved"
+gate_walk "$w" 3
+check "$(not_derived && contains "$OUT" "names version 2 of the brief, which is now at version 3" && ! contains "$OUT" "comment with both lines" && echo 0 || echo 1)" \
+  "a brief at a newer version withdraws the reply and the command" "stdout was: ${OUT:-<empty>}"
+w="$TMPROOT/cmd-gate-unread"
+gate_walk "$w" 2 "no link here"
+check "$(presented && not_derived && contains "$OUT" "could not be confirmed" && contains "$ERR" "could not read brief sdlc/18 for o/r#10" && echo 0 || echo 1)" \
+  "an unread brief withholds the reply, says so, and still renders the item" "stdout was: ${OUT:-<empty>} stderr: ${ERR:-<empty>}"
+w="$TMPROOT/cmd-gate-old"
+cmd_walk "$w" "$GATE_MARK$BODY_HOWTO"
+check "$(not_derived && contains "$OUT" "two-line reply for brief example:ex:sdlc:18; the desk prints it with: deskdecision ensure" && echo 0 || echo 1)" \
+  "an issue without the line says so and where the line comes from" "stdout was: ${OUT:-<empty>}"
+w="$TMPROOT/cmd-gate-second"
+cmd_walk "$w" "$GATE_MARK$GATE_PAIR"'ruling-subject: example:ex:sdlc:b-19@2 card=none
+
+'"$BODY_HOWTO"
+check "$(not_derived && contains "$OUT" "prints no usable Ruling-Subject: line" && echo 0 || echo 1)" \
+  "a second subject line leaves none usable" "stdout was: ${OUT:-<empty>}"
+
 # ---------------------------------------------------------------- CMD8 ------
 # S2(a): only a trusted author's body is evidence. Anyone can open an issue on a public repo.
 echo "CMD8 — an untrusted author's body never becomes a ruling"

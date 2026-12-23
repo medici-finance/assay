@@ -212,6 +212,12 @@ unported:
       Homed in this bundle: it shipped in the public bundle and the in-repo
       shadow copy is retired, so the installed skill is the only one and there
       is no upstream to port from or drift against. Declared here for coverage.
+  - path: skills/adversarial-review/SKILL.md
+    reason: >-
+      Homed in this repo as the corpus-scoped review skill — it challenges a
+      body of work and records findings. It carries no upstream source block,
+      so there is no drift baseline to hold — declared here so coverage
+      accounts for it rather than reporting it unaccounted.
   - path: skills/session-coach/SKILL.md
     reason: >-
       Authored in this repo (desk-skills/07) as the session-review utility

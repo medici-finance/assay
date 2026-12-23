@@ -2710,7 +2710,9 @@ one witness row per Verify row to the brief's ` + "`## Evidence`" + ` section:
   | 1 | ` + "`go test ./...`" + ` | pass exit=0 | sha256:6f1a0b3c9d22 | 2026-08-13 | human:alex @ b988d175ab12 |
 
 Flags:
-  --brief <path>    brief file whose Verify table to run (or pass the path positionally).
+  --brief <path>    brief file whose Verify table to run (or pass the path positionally,
+                    after every flag: anything left after the brief is a usage
+                    error and no row runs).
                     With --root, a relative path resolves against --root, never
                     the working directory; the bracket's steps resolve a
                     cross-repository tracking brief the same way. A
@@ -3154,6 +3156,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return 0
 		}
 		fmt.Fprint(stderr, verifyrunUsage)
+		return verifyrunExitUsageError
+	}
+	// The flag package stops at the first positional argument, so whatever
+	// follows the brief path was never parsed. Running without it would drop a
+	// --dry-run or --rows the caller typed (#9602).
+	leftover := fs.Args()
+	if *briefPath == "" && len(leftover) > 0 {
+		leftover = leftover[1:]
+	}
+	if len(leftover) > 0 {
+		hint := ""
+		if slices.ContainsFunc(leftover, func(a string) bool { return strings.HasPrefix(a, "-") }) {
+			hint = "; flags go before the brief path"
+		}
+		_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: unexpected argument(s) after the brief: %q%s. No row ran\n", leftover, hint)
 		return verifyrunExitUsageError
 	}
 	if *sourceAcceptance && (!*openBracket || *transitionRecord == "") {
@@ -4363,7 +4380,7 @@ func witnessTargetRepo(briefPath string) string {
 
 // witnessAnnotationRepo decides which repo the witness annotation's form is chosen for.
 // declared is the brief's stream `repo:` frontmatter (witnessTargetRepo). origin is the
-// checkout's git remote, or "" when it cannot be read.
+// repository its git remote pushes to (witnessOriginRepo), or "" when there is no remote.
 //
 // The remote can only VETO the login form. It can never select it. When the frontmatter
 // states a `:private` repo and the checkout's origin resolves to a repo the roster does
@@ -4371,8 +4388,8 @@ func witnessTargetRepo(briefPath string) string {
 // That covers a README that says `private` in a checkout of a public repo, for example a
 // stream moved between repos with its frontmatter left behind. rootRepo only catches a
 // conflict between sibling streams, so it misses a whole root that is misdeclared. In
-// every other case the frontmatter decides, unchanged. That includes a remote that
-// cannot be read or parsed. A wrong veto costs audit precision only: the neutral name
+// every other case the frontmatter decides, unchanged. That includes a checkout with no
+// remote git can read. A wrong veto costs audit precision only: the neutral name
 // still maps back to the login through the roster.
 func witnessAnnotationRepo(declared, origin string) string {
 	if declared == "" || onBehalfOfPublicForm(declared) || origin == "" {
@@ -4384,34 +4401,25 @@ func witnessAnnotationRepo(declared, origin string) string {
 	return declared
 }
 
-// witnessOriginRepo reads the owner/name of root's `origin` remote for
-// witnessAnnotationRepo's veto. It returns "" when there is no remote or the URL does
-// not parse to owner/name.
+// witnessOriginElsewhere is witnessOriginRepo's answer for a checkout that pushes anywhere but
+// to one repository on the roster's forge. It is no roster entry, so it always vetoes.
+const witnessOriginElsewhere = "(elsewhere)"
+
+// witnessOriginRepo reads the owner/name of the repository root's `origin` pushes to, for
+// witnessAnnotationRepo's veto. It returns "" when git reads no origin remote, and
+// witnessOriginElsewhere when there is more than one push address, or its only one names no
+// repository on the configured forge's own host.
 func witnessOriginRepo(root string) string {
-	out, err := exec.Command("git", "-C", root, "remote", "get-url", "origin").Output()
+	dests, err := originPushDests(root)
 	if err != nil {
 		return ""
 	}
-	return originOwnerRepo(strings.TrimSpace(string(out)))
-}
-
-// originOwnerRepo extracts owner/name from a remote URL. It accepts the forms
-// ownerRepoFromURL reads (https with an optional port, scp-style `user@host:owner/name`)
-// and also the `ssh://[user@]host[:port]/owner/name` form, which ownerRepoFromURL
-// misreads. Anything that does not come out as a well-formed owner/name returns "".
-func originOwnerRepo(url string) string {
-	if rest, ok := strings.CutPrefix(url, "ssh://"); ok {
-		_, path, found := strings.Cut(rest, "/") // drop [user@]host[:port]
-		if !found {
-			return ""
+	if len(dests) == 1 {
+		if repo := forgeOriginRepo(dests[0]); repo != "" {
+			return repo
 		}
-		url = "https://host/" + path
 	}
-	repo := ownerRepoFromURL(url)
-	if !repoFrontmatterRe.MatchString(repo) {
-		return ""
-	}
-	return repo
+	return witnessOriginElsewhere
 }
 
 // verifyrunRootBelowToplevel is non-empty, saying why, when root sits below
