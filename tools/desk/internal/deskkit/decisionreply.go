@@ -272,7 +272,7 @@ func decisionSplitLine() *regexp.Regexp {
 func decisionHasDrawnBlock(text string) bool {
 	for _, l := range strings.Split(text, "\n") {
 		m := decisionFenceRe.FindStringSubmatch(l)
-		if m != nil && !(m[2][0] == '`' && strings.Contains(m[3], "`")) && !decisionPlainFences.MatchString(strings.ToLower(strings.TrimLeft(m[3], " \t"))) {
+		if m != nil && (m[2][0] != '`' || !strings.Contains(m[3], "`")) && !decisionPlainFences.MatchString(strings.ToLower(strings.TrimLeft(m[3], " \t"))) {
 			return true
 		}
 	}
