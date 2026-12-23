@@ -50,7 +50,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // ForgeKind names one of the two forges this tree knows how to construct a backend for.
@@ -111,14 +114,33 @@ func hostOfRemote(raw string) (string, error) {
 		if err != nil || u.Hostname() == "" {
 			return "", fmt.Errorf("cannot parse remote URL host")
 		}
+		if !plainURLUserHost(raw) {
+			return "", fmt.Errorf("remote URL user or host has an unsupported character")
+		}
 		return NormalizeForgeHost(u.Hostname())
 	}
-	at := strings.Index(raw, "@")
-	colon := strings.Index(raw, ":")
-	if at >= 0 && colon > at && !strings.ContainsAny(raw[:at], "/:") && IsBareGitHost(raw[at+1:colon]) {
-		return NormalizeForgeHost(raw[at+1 : colon])
+	authority, _, _ := strings.Cut(raw, ":")
+	if host, ok := gitcore.SCPHost(authority); ok && len(authority) < len(raw) && strings.Contains(authority, "@") {
+		return NormalizeForgeHost(host)
 	}
 	return "", fmt.Errorf("cannot determine a host from remote URL")
+}
+
+// urlPort is the optional port that ends a URL authority.
+var urlPort = regexp.MustCompile(`:[0-9]*$`)
+
+// plainURLUserHost reports whether the user and host of a scheme:// remote are plain names by
+// gitcore.SCPHost's rule. git decodes percent-escapes in them and reads square brackets as a
+// host, where net/url does neither, so the two can name different hosts. An http(s) remote is
+// not checked: its userinfo can hold an encoded credential. A URL with no authority passes.
+func plainURLUserHost(raw string) bool {
+	scheme, rest, _ := strings.Cut(raw, "://")
+	authority, _, _ := strings.Cut(rest, "/")
+	if s := strings.ToLower(scheme); s == "https" || s == "http" || authority == "" {
+		return true
+	}
+	_, ok := gitcore.SCPHost(urlPort.ReplaceAllString(authority, ""))
+	return ok
 }
 
 // knownForgeHostsList renders wellKnownForgeHosts for a refusal message, sorted so the

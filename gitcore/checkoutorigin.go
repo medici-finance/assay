@@ -92,7 +92,10 @@ func sanitizeOrigin(origin string) (string, bool) {
 		// parser also accepts multi-colon/second-@ spellings that native Git
 		// interprets as a different host; they cannot supply proven authority.
 		colon := strings.IndexByte(origin, ':')
-		if strings.Count(origin, ":") != 1 || strings.Count(origin, "@") > 1 || colon <= 0 || strings.ContainsAny(origin[:colon], "/\\") {
+		if strings.Count(origin, ":") != 1 || strings.Count(origin, "@") > 1 || colon <= 0 {
+			return "", false
+		}
+		if _, ok := SCPHost(origin[:colon]); !ok {
 			return "", false
 		}
 		ep, err := transport.NewEndpoint(origin)

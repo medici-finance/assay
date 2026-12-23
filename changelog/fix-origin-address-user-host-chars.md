@@ -1,0 +1,2 @@
+### Changed
+- Stricter origin address reading: in the `[user@]host:path` form, `statusgen` and the desk tools read a host only when the user and the host hold letters, digits, dots, underscores and hyphens. The desk tools apply the same rule to the user and host of an `ssh://` address. `deskgit push --as <role>` and the `statusgen` checks that compare the origin with a repository refuse other addresses, or report the repository as undetermined. An address such as `git@github.com:owner/name.git` reads as before.
