@@ -197,11 +197,11 @@ func decisionSameBrief(a, b workref.Identity) bool {
 }
 
 // decisionAuthorTextProblem refuses author text that carries a reply line, or anything that
-// changes what a reader sees: raw HTML outside code, link reference definitions, math commands,
-// blocks the forge draws, and control characters. A comment that stands on its own lines, as the
-// typed card does, is allowed. The id and the title must each be one line, and the three parts
-// are also judged together, as they are filed. It returns the refusal, or "" when the text is
-// fine.
+// changes what a reader sees: raw HTML outside fenced code, link reference definitions, math
+// commands, blocks the forge draws, and control characters. A comment that stands on its own
+// lines, as the typed card does, is allowed. The id and the title must each be one line, and the
+// three parts are also judged together, as they are filed. It returns the refusal, or "" when the
+// text is fine.
 func decisionAuthorTextProblem(briefID, title, core string) string {
 	if strings.ContainsAny(briefID, "`<>") {
 		return "the brief's `brief:` id carries a backtick, `<` or `>` — remove it"
@@ -222,11 +222,10 @@ func decisionAuthorTextProblem(briefID, title, core string) string {
 			return "the brief's " + p.name + " carries a fenced block in a language that is not on the plain-code list, so the forge may draw it — mark the block `text`, and any block shown inside it too"
 		}
 		text := decisionOutsideFences(p.text)
-		if decisionHasRawHTML(text) {
-			return "the brief's " + p.name + " carries raw HTML — remove it, or write it without the angle brackets, which always works. " +
-				"A literal `<...>` can also stay in these forms: a code span that opens and closes on one line, or a backslash before the `<` outside a code span, " +
-				"both only where no code span on the line holds a `|` and none in the paragraph wraps; or a fenced block that starts in the first column (not in a title), " +
-				"with no indented, listed or quoted fenced block anywhere in the text. A comment is allowed only on its own lines, starting in the first column with `<!-- `"
+		if decisionTagOpenRe.MatchString(text) {
+			return "the brief's " + p.name + " carries raw HTML, or a `<` that could open it — remove it, or write it without the angle brackets, which always works. " +
+				"A code span or a backslash does not exempt it. Outside code, `&lt;` shows a literal `<`. A fenced block exempts it only when it starts in the first column (not in a title), " +
+				"with no indented, listed or quoted fenced block anywhere in the text. A comment is allowed only on its own lines, starting in the first column with `<!-- `; beside such a block it must also fit on one line"
 		}
 		if decisionLinkDefRe.MatchString(text) {
 			return "the brief's " + p.name + " carries a link reference definition (`[name]: ...`) — write the text out instead, without the brackets"
@@ -249,10 +248,11 @@ var (
 	decisionSubjectAt = regexp.MustCompile(regexp.QuoteMeta(workref.RulingSubjectPrefix) + `\s+(\S+)\s+(card=(?:sha256:[0-9a-f]{64}|none))`)
 	// decisionLineStartRe is the prefix opening a line, behind list, heading or quote marks too.
 	decisionLineStartRe = regexp.MustCompile(`(?im)^[^A-Za-z\n]*ruling[^A-Za-z\n]*subject[ ]*:`)
-	decisionTagOpenRe   = regexp.MustCompile(`<[A-Za-z/!?]`)
-	decisionLinkDefRe   = regexp.MustCompile(`(?ms)^[ \t>*+\-0-9.)]*\[(?:[^\[\]\\]|\\.)+\]:`)
-	decisionBlankRe     = regexp.MustCompile(`\n[ \t]*\n`)
-	decisionFenceRe     = regexp.MustCompile("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
+	// decisionTagOpenRe is what could open a tag, comment or declaration. A code span or a
+	// backslash does not exempt it: whether either holds is the forge's choice.
+	decisionTagOpenRe = regexp.MustCompile(`<[A-Za-z/!?]`)
+	decisionLinkDefRe = regexp.MustCompile(`(?ms)^[ \t>*+\-0-9.)]*\[(?:[^\[\]\\]|\\.)+\]:`)
+	decisionFenceRe   = regexp.MustCompile("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
 	// decisionPlainFences are the block languages shown as code. Any other is refused: a forge
 	// draws some (mermaid, math, geojson), and which ones is the forge's choice.
 	decisionPlainFences   = regexp.MustCompile(`^(?:text|txt|plain|console|sh|bash|shell|zsh|yaml|yml|json|jsonc|jsonl|toml|ini|go|diff|patch|python|py|js|ts|javascript|typescript|sql|make|dockerfile|hcl|rust|java|html|xml|css|md|markdown|csv|regex)?(?:[ \t]|$)`)
@@ -373,57 +373,4 @@ func decisionCommentLines(lines []string) int {
 		}
 	}
 	return 0
-}
-
-// decisionHasRawHTML reports an HTML tag, comment or declaration opener outside code spans and
-// backslash escapes. Code spans are read one line at a time, so a paragraph where one is left
-// open at a line end hides nothing: any opener in it counts.
-func decisionHasRawHTML(text string) bool {
-	for _, para := range decisionBlankRe.Split(text, -1) {
-		if !decisionTagOpenRe.MatchString(para) {
-			continue
-		}
-		for _, line := range strings.Split(para, "\n") {
-			prose, closed := decisionDropCode(line)
-			if !closed || decisionTagOpenRe.MatchString(prose) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// decisionDropCode returns line without its code spans and backslash escapes; closed is false
-// when a backtick run has no partner. A span holding a `|` may be cut by a table cell, so a
-// line with one is returned whole.
-func decisionDropCode(line string) (prose string, closed bool) {
-	run := func(i int) int { return len(line[i:]) - len(strings.TrimLeft(line[i:], "`")) }
-	var b strings.Builder
-	piped := false
-	for i := 0; i < len(line); {
-		switch line[i] {
-		case '\\':
-			b.WriteByte(' ')
-			i += 2
-		case '`':
-			n := run(i)
-			end := i + n
-			for end < len(line) && run(end) != n {
-				end += max(run(end), 1)
-			}
-			if end >= len(line) {
-				return line, false
-			}
-			piped = piped || strings.Contains(line[i:end], "|")
-			b.WriteByte(' ')
-			i = end + n
-		default:
-			b.WriteByte(line[i])
-			i++
-		}
-	}
-	if piped {
-		return line, true
-	}
-	return b.String(), true
 }

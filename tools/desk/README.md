@@ -7509,12 +7509,13 @@ re-wrap a sentence that breaks just before it. The three are also judged togethe
 an `@<number>`, then a `card=` value, in that order anywhere in them, count as a reply line even as
 plain mentions; leave out the prefix or the `card=` value. It also refuses there:
 
-- raw HTML. Writing it without the angle brackets always works. A literal `<...>` can also stay in
-  a code span that opens and closes on one line, or behind a backslash outside a code span, both
-  only where no code span on the line holds a `|` and none in the paragraph wraps; or, in the
-  decision text, in a fenced block that starts in the first column, with no indented, listed or
-  quoted fenced block anywhere in the text. A comment is allowed only on its own lines, starting in
-  the first column with `<!-- ` (the space included), as the typed card does;
+- raw HTML, or a `<` that could open it: one followed by a letter, `/`, `!` or `?`. Writing it
+  without the angle brackets always works. A code span or a backslash does not exempt it. Outside
+  code, `&lt;` shows a literal `<`. In the decision text, a fenced block exempts it when it starts in
+  the first column, with no indented, listed or quoted fenced block anywhere in the text. A comment
+  is allowed only on its own lines, starting in the first column with `<!-- ` (the space included),
+  as the typed card does; beside an indented, listed or quoted fenced block it must also fit on one
+  line;
 - math commands: a `$` with a backslash and a letter anywhere in the same text, related or not, or a
   `$` around a code span. Describing it without the `$` always works. A code span does not exempt
   it; a fenced block does, under the same conditions as for HTML;
