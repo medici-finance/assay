@@ -869,48 +869,57 @@ def visiblelines($text):
   ($text // "") | gsub("\r"; "")
   | gsub("<!--(?<c>[\\s\\S]*?)-->"; (.c | gsub("[^\n]"; "")))
   | sub("<!--(?<c>[\\s\\S]*)$"; (.c | gsub("[^\n]"; ""))) | split("\n");
-# Check on the raw body lines before a reply is offered; in doubt it answers true and no reply
-# is offered. Within a line, a bracketed placeholder (`<words>`) that names no markup element is
-# skipped. Mirror of deskkit's decisionMayHide; the name list is the same string there.
+# Check on the raw body lines before a reply is offered; in doubt it answers true and no reply is
+# offered. Fences and comments are followed line by line, and only their plain forms pass. Within
+# a line, a bracketed placeholder (`<words>`) that names no markup element is skipped. Mirror of
+# deskkit's decisionMayHide; the name list is the same string there.
 def elementnames: "a|abbr|acronym|address|annotation|applet|area|article|aside|audio|b|base|basefont|bdi|bdo|bgsound|big|blink|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|command|comment|content|data|datalist|dd|del|details|dfn|dialog|dir|div|dl|dt|element|em|embed|fencedframe|fieldset|figcaption|figure|font|footer|form|frame|frameset|geolocation|h1|h2|h3|h4|h5|h6|head|header|hgroup|hr|html|i|iframe|ilayer|image|img|input|ins|isindex|kbd|keygen|label|layer|legend|li|link|listing|main|map|mark|marquee|math|menu|menuitem|meta|meter|multicol|nav|nextid|nobr|noembed|noframes|nolayer|noscript|object|ol|optgroup|option|output|p|param|permission|picture|plaintext|portal|pre|progress|q|rb|rbc|rp|rt|rtc|ruby|s|samp|script|search|section|select|selectedcontent|server|shadow|slot|small|source|spacer|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|xml|xmp";
 def mayhide:
   any(.[]; test("\r."))
-  or (map(gsub("\r"; "") | select(test("^```[A-Za-z0-9]*$") | not))
-      | (if any(.[]; test("\\\\`|``") or (contains("`") and test("<!--|-->")) or ((gsub("[^`]"; "") | length) % 2 == 1))
-         then . else map(gsub("`[^`]*`"; "")) end)
-      | any(.[]; gsub("<!--|: <option>$|<https?://[^<>[:space:]`]*>"; "")
-          | (if test("^[ \\t>*+.)0-9-]*<[^<>]*>[ \\t]*$") then .
-             else gsub("<(?!/?(?i:" + elementnames + ")(?![A-Za-z0-9_]))/?[A-Za-z][^<>=\"'`!?]*>"; "") end)
-          | test("<[A-Za-z/!?]")));
-# Loose match for a `Ruling-Subject:` line. Mirror of deskkit's decisionSubjectish.
+  or (reduce (.[] | gsub("\r"; "")) as $l ({at: "text", bad: false, text: []};
+        if .at == "fence" then
+          if $l == "```" then .at = "text" else .bad = (.bad or ($l | test("<!--|^ {0,3}```"))) end
+        elif .at == "comment" then
+          if $l | contains("-->") then .at = "text" | .bad = (.bad or ($l | test("-->[ \\t]*$") | not)) else . end
+        elif $l | test("^```(?:|text|txt|console|sh|bash|shell|go|json|yaml|yml|diff|markdown|md)$") then .at = "fence"
+        elif $l | test("```|~~~") then .bad = true
+        elif $l | test("^ {0,3}<!--(?!-?>)") then
+          if $l | contains("-->") then .bad = (.bad or ($l | test("^[^>]*-->[ \\t]*$") | not)) else .at = "comment" end
+        elif $l | contains("<!--") then .bad = true
+        else .text += [$l] end)
+      | .bad or .at == "comment"
+        or (.text
+            | (if any(.[]; test("\\\\`|``") or ((gsub("[^`]"; "") | length) % 2 == 1))
+               then . else map(gsub("`[^`]*`"; "`")) end)
+            | any(.[]; test("\\$\\$|\\$`|`\\$|\\$.*%|%.*\\$"))
+              or (any(.[]; contains("$")) and any(.[]; test("\\\\[A-Za-z]")))
+              or any(.[]; gsub("<https?://[!-;=?-_a-~]*>"; "")
+                  | (if test("^[ \\t>*+.)0-9-]*<[^<>]*>[ \\t]*$") then .
+                     else gsub("<(?!/?(?i:" + elementnames + ")(?![A-Za-z0-9_]))/?[A-Za-z][ !#-&(-;@-_a-~]*>"; "") end)
+                  | test("<[A-Za-z/!?]"))));
+# Loose match for a `Ruling-Subject:` line, as written and with emoji names, links and emphasis
+# taken out; a link that ends just before "subject" counts too. Mirror of deskkit's
+# decisionSubjectish.
 def subjectish:
-  (gsub("[\\p{Cf}\\p{M}]"; "") | gsub("&#?[A-Za-z0-9]+;"; "\u00e9") | gsub("(?![A-Za-z])\\p{L}"; "\u00e9")) as $t
-  | ($t | gsub("<[^<>]*>"; "")) as $cut
-  | (($cut | gsub("[^A-Za-z]+"; "") | ascii_downcase | startswith("rulingsubject"))
-     or (($t | contains("<")) and ($t | gsub("[^A-Za-z]+"; "") | ascii_downcase | contains("rulingsubject")))
-     or ($cut | test("^[^\\p{L}\\p{N}]*[Rr\u00e9][Uu\u00e9][LlIi1\u00e9][LlIi1\u00e9][Nn\u00e9][Gg\u00e9][^\\p{L}\\p{N}]*[Ss\u00e9][Uu\u00e9][Bb\u00e9][Jj\u00e9][Ee\u00e9][Cc\u00e9][Tt\u00e9](?:[^\\p{L}]|$)")));
-# Blank Markdown definitions, whole; line numbers are kept. In doubt a line is blanked.
-def cutdefs:
-  . as $ls
-  # For each line, from the last one up: does a `]:` follow before the next blank line?
-  | (reduce ($ls | reverse[]) as $l ([false]; . + [($l | test("^[ \\t]*$") | not) and (.[-1] or ($l | contains("]:")))])
-      | .[1:] | reverse) as $closes
-  | reduce range(0; length) as $i ({out: [], run: false, tail: false};
-      $ls[$i] as $l
-      | (if ($l | test("^[ \\t]*$")) then .run = false
-         elif .run then .
-         elif ($l | test("^[ \\t]*(?:(?:>|[-*+]|[0-9]{1,9}[.)])[ \\t]*)*\\[")) and $closes[$i]
-         then .run = true | .tail = true
-         elif .tail and ($l | test("^(?: {4}| {0,3}\\t)")) then .
-         else .tail = false end)
-      | .out += [if .run or .tail then "" else $l end])
-  | .out;
-# Keep only the plain text of each paragraph up to its first link or image.
-def cutlinktails:
+  def loose:
+    gsub("<[^<>]*>"; "") as $cut
+    | (($cut | gsub("[^A-Za-z]+"; "") | ascii_downcase | startswith("rulingsubject"))
+       or (contains("<") and (gsub("[^A-Za-z]+"; "") | ascii_downcase | contains("rulingsubject")))
+       or ($cut | test("^[^\\p{L}\\p{N}]*[Rr\u00e9][Uu\u00e9][LlIi1\u00e9][LlIi1\u00e9][Nn\u00e9][Gg\u00e9][^\\p{L}\\p{N}]*[Ss\u00e9][Uu\u00e9][Bb\u00e9][Jj\u00e9][Ee\u00e9][Cc\u00e9][Tt\u00e9](?:[^\\p{L}]|$)")));
+  gsub("[\\p{Cf}\\p{M}]"; "") | gsub("&#?[A-Za-z0-9]+;"; "\u00e9")
+  | gsub("(?![A-Za-z])[\\p{L}\\p{Nl}\\x{24B6}-\\x{24E9}\\x{1F110}-\\x{1F189}]"; "\u00e9")
+  | loose
+    or test("[\\])][^\\p{L}\\p{N}]*[Ss\u00e9][Uu\u00e9][Bb\u00e9][Jj\u00e9][Ee\u00e9][Cc\u00e9][Tt\u00e9][^\\p{L}\\p{N}]*:")
+    or (gsub(":[a-z0-9_+-]+:"; "")
+        | gsub("\\]\\((?:[^()\"]|\"[^\"]*\"|\\([^()]*\\))*\\)|\\]\\[[^\\[\\]]*\\]|[\\[\\]!*_~`\\\\]"; "") | loose);
+# Keep only what a reader of the page surely sees: a paragraph is cut from its first `[` (a link,
+# an image, a definition, a footnote) or table bar on, and an indented line is blanked. Line
+# numbers are kept. A heading or a bullet with text starts a new paragraph.
+def surelines:
   reduce .[] as $l ({out: [], run: false};
-      (if ($l | test("^[ \\t]*$")) then .run = false else . end)
-      | .out += [if .run then "" else ($l | sub("(?:\\]\\(|!\\[).*$"; "")) end]
-      | if ($l | test("\\]\\(|!\\[")) then .run = true else . end)
+      (if $l | test("^[ \\t]*$|^ {0,3}(?:#{1,6}[ \\t]|[-*+][ \\t]+[^ \\t])") then .run = false else . end)
+      | .out += [if .run or ($l | test("^(?: {4}| {0,3}\\t)")) then "" else ($l | sub("[\\[|].*$"; "")) end]
+      | .run = (.run or ($l | contains("["))))
   | .out;
 def sectionin($ls; $re):
   ($ls | to_entries | map(select(.value | test($re; "i"))) | first) as $h
@@ -964,7 +973,7 @@ def loginlist: (try fromjson catch [])
 # prose for the driver, so they never become Context.
 | ((($d.body // "") | lines | map(select(test("^[[:space:]]*<!--") | not)))) as $bl
 | (visiblelines($d.body)) as $optionLines
-| (($d.body // "") | split("\n")) as $rawLines
+| (($d.body // "") | split("\n") | mayhide) as $mayHide
 | def section($re): sectionin($bl; $re);
 
   (section("^[[:space:]]*#{1,6}[[:space:]]*(Context|Situation|Ask|Summary|Problem)\\b")) as $csec
@@ -1031,8 +1040,8 @@ def loginlist: (try fromjson catch [])
     | select(startswith("DR-") | not)] | first) as $gateBrief
 # The pair is usable only in the fenced block the composer prints, only for the marker's own
 # brief, only as the one subject line of the issue (counted loosely, see subjectish), and only
-# when mayhide clears the lines before it. The accepted characters are ASCII only: the lines
-# reach a shell command.
+# when mayhide clears the issue. The accepted characters are ASCII only: the lines reach a shell
+# command.
 | (def briefpath: gsub(":"; "/") | sub("/b-(?<n>[^/]+)\\z"; "/" + .n);
    if $gateBrief == null then null
    else [$optionLines | to_entries[]
@@ -1045,7 +1054,7 @@ def loginlist: (try fromjson catch [])
             and ($optionLines[$at - 2] == "```text") and ($optionLines[$at + 1] == "```")
             and (($s.ref | briefpath) == ($gateBrief | briefpath))
             and (("/" + ($gateBrief | briefpath)) | endswith("/" + $b.id))
-            and ($rawLines[:$at - 2] | mayhide | not)
+            and ($mayHide | not)
          then {board: $b.id, line: $line} else null end
        end
    end) as $gatePair
@@ -1190,7 +1199,9 @@ def loginlist: (try fromjson catch [])
 #      recommended one, verbatim;
 #   c. the phrase is VISIBLE: HTML comments (multi-line and unterminated ones included) and
 #      Markdown link-reference definitions, which GitHub does not render, are cut out of
-#      the body first (cutdefs, cutlinktails), and mayhide must clear the lines read;
+#      the body first; then mayhide must clear the issue, and every line the ruling rests on
+#      must read the same after surelines. These two checks only withdraw a command: they
+#      never choose another phrase, option or default line;
 #   d. the ruling holds no \p{Cf} format character (a bidi override or zero-width
 #      character makes the displayed command differ from the posted bytes) and no
 #      `<placeholder>` (template text is not a ruling).
@@ -1205,15 +1216,30 @@ def loginlist: (try fromjson catch [])
     [capture("^(?:[Oo]ption[[:space:]]+)?(?<l>[A-Da-d1-4])(?:$|[.)!:,]|[[:space:]]*[—–-])") | .l | ascii_upcase] | first;
   def phraseletter:
     sub("^(?:[Ii][[:space:]]+)?(?:[Rr]atif(?:y|ied)|[Aa]pproved?)[[:space:]:,]+"; "") | optletter;
-  def answerheading: "^[[:space:]]*#{1,6}[[:space:]]*How[[:space:]]+to[[:space:]]+(answer|reply|respond)\\b";
+  # The first phrase naming letter $l in the answer section of $ls, with its line number.
+  def answerin($ls; $l):
+    "^[[:space:]]*#{1,6}[[:space:]]*How[[:space:]]+to[[:space:]]+(answer|reply|respond)\\b" as $re
+    | (($ls | map(test($re; "i")) | index(true)) // 0) as $h
+    | [sectionin($ls; $re) | to_entries[] | .key as $i | .value
+        | demd | cleanctl
+        | scan("[\"“]([^\"“”]+)[\"”]") | .[0] | strip
+        | select(. != "")
+        | select(phraseletter == $l) | {at: ($h + 1 + $i), text: .}] | first;
+  def forkletters: map(strip | demd | cleanctl | select(test("^option:"; "i")) | sub("^option:[[:space:]]*"; ""; "i") | optletter | select(. != null));
+  # Option marks as the page numbers them: A, B, C… or 1, 2, 3…, each once and in order.
+  def inorder($ls):
+    [sectionin($ls; "^[[:space:]]*#{1,6}[[:space:]]*Options?\\b")[]
+      | capture("^[[:space:]]*(?:[-*+][[:space:]]*)?(?:\\*\\*)?(?<m>[A-Za-z]|[0-9]+)[.)][[:space:]]") | .m | ascii_upcase] as $m
+    | ($m == [range(1; ($m | length) + 1) | tostring]) or ($m == [range(65; ($m | length) + 65) | [.] | implode]);
   # Visible lines only: HTML comments and Markdown link-reference definitions
   # (`[//]: # "…"`) are not rendered by GitHub.
-  ($optionLines | cutdefs) as $vis
+  ($optionLines | map(if test("^ {0,3}\\[[^\\]]+\\]:") then "" else . end)) as $vis
+| ($optionLines | surelines) as $sure
 | ($vis | nonblank | map(strip | demd | cleanctl)) as $visc
-| ($visc | map(select(test("^option:"; "i")) | sub("^option:[[:space:]]*"; ""; "i") | optletter | select(. != null))) as $forkLetters
+| ($vis | forkletters) as $forkLetters
 | ((($visc | map(select(test("^default:"; "i"))) | .[0]) // "") | sub("^default:[[:space:]]*"; ""; "i") | strip) as $defaultFull
 | ($defaultFull | optletter) as $defaultLetter
-| (($vis | map(strip | demd | cleanctl | test("^default:"; "i")) | index(true)) // ($vis | length)) as $defaultAt
+| (($vis | map(strip | demd | cleanctl | test("^default:"; "i")) | index(true)) // -1) as $defaultAt
 | (($defaultLetter != null) and ($forkLetters | any(. == $defaultLetter))) as $defaultNamesFork
 | optionsin($vis) as $voraw
 | (exact_recommendation($voraw)) as $visibleRec
@@ -1225,19 +1251,14 @@ def loginlist: (try fromjson catch [])
    elif (($voraw | length) == 0) and $defaultNamesFork then $defaultLetter
    else null
    end) as $recLetter
-| (if $recLetter == null then null
-   else sectionin($vis; answerheading) as $sec
-     | (($vis | map(test(answerheading; "i")) | index(true)) // 0) as $h
-     | if ($rawLines[:$h + 1 + ($sec | length)] | mayhide) then null else
-       [$sec | cutlinktails | .[]
-         | demd | cleanctl
-         | scan("[\"“]([^\"“”]+)[\"”]") | .[0] | strip
-         | select(. != "")
-         | select(phraseletter == $recLetter)] | first end
-   end) as $answerPhrase
-| (if ($bodyTrusted | not) or ($recLetter == null) then null
-   elif $answerPhrase != null then $answerPhrase
-   elif $defaultNamesFork and ($defaultLetter == $recLetter) and ($rawLines[:$defaultAt + 1] | mayhide | not) then $defaultFull
+| (if $recLetter == null then null else answerin($vis; $recLetter) end) as $answer
+| (optionsin($sure)) as $sraw
+| (if ($voraw | length) == 0 then ($sure | forkletters | any(. == $recLetter)) and ($sure[$defaultAt] == $vis[$defaultAt])
+   else ($sraw | map(.let)) == ($voraw | map(.let)) and (exact_recommendation($sraw) | .key?) == ($visibleRec | .key?) and inorder($vis)
+   end) as $sureRec
+| (if ($bodyTrusted | not) or ($recLetter == null) or $mayHide or ($sureRec | not) then null
+   elif $answer != null then (if answerin($sure; $recLetter) == $answer then $answer.text else null end)
+   elif $defaultNamesFork and ($defaultLetter == $recLetter) and ($sure[$defaultAt] == $vis[$defaultAt]) then $defaultFull
    else null
    end
    | if (. != null) and ((test("\\p{Cf}") or test("<[^>]*>")) | not) then . else null end) as $rulingText

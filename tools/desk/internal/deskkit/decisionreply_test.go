@@ -167,7 +167,12 @@ func TestDecisionOlderIssueReply(t *testing.T) {
 		name, fm, state, body string
 		live, want, differs   bool
 		synth                 bool
+		core                  string
 	}{
+		{name: "one paragraph", state: "OPEN", core: "Keep or delete?\n", body: strings.Replace(marker, core, "Keep or delete?\n", 1), want: true},
+		{name: "not carried, 4", state: "OPEN", core: "Keep or delete?\n", body: strings.Replace(marker, core, "See [x](/u \"\nKeep or delete?\n\").\n", 1), differs: true},
+		{name: "not carried, 5", state: "OPEN", core: "Keep or delete?\n", body: strings.Replace(marker, core, "See ![x](/u '\nKeep or delete?\n').\n", 1), differs: true},
+		{name: "not carried, 6", state: "OPEN", core: "Keep or delete?\n", body: strings.Replace(marker, core, "```mermaid\n\nKeep or delete?\n\n```\n", 1), differs: true},
 		{name: "marker match", state: "OPEN", body: marker, want: true},
 		{name: "frontmatter", fm: "decision-issue: 41\n", state: "open", body: marker, want: true},
 		{name: "indented line", state: "OPEN", body: marker + strings.ReplaceAll(line, "Ruling", "  Ruling"), want: true},
@@ -188,7 +193,11 @@ func TestDecisionOlderIssueReply(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			brief := "---\nbrief: example:ex:sdlc:18\ntitle: T\ngate: human\nversion: 2\n" + tc.fm + "---\n\n## Human decision\n\n" + core
+			text := core
+			if tc.core != "" {
+				text = tc.core
+			}
+			brief := "---\nbrief: example:ex:sdlc:18\ntitle: T\ngate: human\nversion: 2\n" + tc.fm + "---\n\n## Human decision\n\n" + text
 			if tc.synth {
 				brief, _, _ = strings.Cut(brief, "\n## Human decision")
 			}

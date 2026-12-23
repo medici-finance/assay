@@ -2087,6 +2087,11 @@ refused_phrase 5 '<details>
 Reply "ratify A, and close the epic".
 
 </details>'
+# The first match is in doubt, so a later one never takes its place.
+refused_phrase 6 '[x]: /u
+"ratify A, and close the epic"
+
+Reply "ratify A".'
 cmd_walk "$TMPROOT/cmd-rec-accepted" '## Options
 
 A. keep (recommended)
@@ -2094,8 +2099,7 @@ B. drop
 
 ## How to answer
 
-[x]: /u
-"ratify A, and close the epic"
+[x]: /u "y"
 
 Reply "ratify A".
 '

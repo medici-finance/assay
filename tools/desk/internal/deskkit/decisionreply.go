@@ -108,19 +108,30 @@ var (
 	decisionNotLetterRe = regexp.MustCompile(`[^A-Za-z]+`)
 	decisionInvisibleRe = regexp.MustCompile(`[\p{Cf}\p{M}]`)
 	decisionEntityRe    = regexp.MustCompile(`&#?[A-Za-z0-9]+;`)
-	decisionLetterRe    = regexp.MustCompile(`\p{L}`)
+	decisionLetterRe    = regexp.MustCompile(`[\p{L}\p{Nl}\x{24B6}-\x{24E9}\x{1F110}-\x{1F189}]`)
 	decisionTagRe       = regexp.MustCompile(`<[^<>]*>`)
 	decisionLookalikeRe = regexp.MustCompile(`^[^\p{L}\p{N}]*[Rré][Uué][LlIi1é][LlIi1é][Nné][Ggé][^\p{L}\p{N}]*[Ssé][Uué][Bbé][Jjé][Eeé][Ccé][Tté](?:[^\p{L}]|$)`)
-	decisionFenceRe     = regexp.MustCompile("^```[A-Za-z0-9]*$")
+	decisionLinkThenRe  = regexp.MustCompile(`[\])][^\p{L}\p{N}]*[Ssé][Uué][Bbé][Jjé][Eeé][Ccé][Tté][^\p{L}\p{N}]*:`)
+	decisionEmojiNameRe = regexp.MustCompile(`:[a-z0-9_+-]+:`)
+	decisionInlineRe    = regexp.MustCompile(`\]\((?:[^()"]|"[^"]*"|\([^()]*\))*\)|\]\[[^\[\]]*\]|[\[\]!*_~` + "`" + `\\]`)
+	decisionPlainOpenRe = regexp.MustCompile("^```(?:|text|txt|console|sh|bash|shell|go|json|yaml|yml|diff|markdown|md)$")
+	decisionAnyFenceRe  = regexp.MustCompile("```|~~~")
+	decisionInFenceRe   = regexp.MustCompile("<!--|^ {0,3}```")
+	decisionCommentAtRe = regexp.MustCompile(`^ {0,3}<!--`)
+	decisionCommentNoRe = regexp.MustCompile(`^ {0,3}<!---?>`)
+	decisionCommentToRe = regexp.MustCompile(`-->[ \t]*$`)
+	decisionOneLineRe   = regexp.MustCompile(`^[^>]*-->[ \t]*$`)
 	decisionCodeSpanRe  = regexp.MustCompile("`[^`]*`")
 	decisionCodeDoubtRe = regexp.MustCompile("\\\\`|``")
-	decisionCommentEnds = regexp.MustCompile(`<!--|-->`)
-	decisionNotATagRe   = regexp.MustCompile("<!--|: <option>$|<https?://[^<>\\s`]*>")
+	decisionFormulaRe   = regexp.MustCompile("\\$\\$|\\$`|`\\$|\\$.*%|%.*\\$")
+	decisionBackslashRe = regexp.MustCompile(`\\[A-Za-z]`)
+	decisionAutolinkRe  = regexp.MustCompile(`<https?://[!-;=?-_a-~]*>`)
 	decisionDefOpenRe   = regexp.MustCompile(`(?m)^[ \t]*(?:(?:>|[-*+]|[0-9]{1,9}[.)])[ \t]*)*\[`)
+	decisionBlankRe     = regexp.MustCompile(`\n[ \t]*\n`)
 	decisionLoneTagRe   = regexp.MustCompile(`^[ \t>*+.)0-9-]*<[^<>]*>[ \t]*$`)
-	decisionBracketedRe = regexp.MustCompile("</?([A-Za-z][A-Za-z0-9_]*)[^<>=\"'`!?]*>")
+	decisionBracketedRe = regexp.MustCompile(`</?([A-Za-z][A-Za-z0-9_]*)[ !#-&(-;@-_a-~]*>`)
 	decisionElementRe   = regexp.MustCompile(`(?i)^(?:` + decisionElementNames + `)$`)
-	decisionTagOpenRe   = regexp.MustCompile(`<[A-Za-z/!?]`)
+	decisionMarkupRe    = regexp.MustCompile(`<[A-Za-z/!?]`)
 	decisionBriefNumRe  = regexp.MustCompile(`/b-([^/]+)$`)
 	// A heading, or a lettered or numbered line: what a reader could take for an option.
 	decisionOptionishRe = regexp.MustCompile(`(?m)^[ \t]*(?:#{1,6}[ \t]|(?:[-*][ \t]*)?(?:\*\*)?(?:[A-Za-z]|[0-9]+)[.)][ \t])`)
@@ -132,11 +143,17 @@ func decisionVisible(body string) string {
 		func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) })
 }
 
-// decisionSubjectish is a loose match for a subject line. assay-inbox.sh's subjectish is the
-// same rule.
+// decisionSubjectish is a loose match for a subject line, as written and with emoji names,
+// links and emphasis taken out; a link that ends just before "subject" counts too.
+// assay-inbox.sh's subjectish is the same rule.
 func decisionSubjectish(line string) bool {
 	const prefix = "rulingsubject"
 	letters := func(s string) string { return strings.ToLower(decisionNotLetterRe.ReplaceAllString(s, "")) }
+	loose := func(line string) bool {
+		cut := decisionTagRe.ReplaceAllString(line, "")
+		return strings.HasPrefix(letters(cut), prefix) || decisionLookalikeRe.MatchString(cut) ||
+			(strings.Contains(line, "<") && strings.Contains(letters(line), prefix))
+	}
 	line = decisionEntityRe.ReplaceAllString(decisionInvisibleRe.ReplaceAllString(line, ""), "é")
 	line = decisionLetterRe.ReplaceAllStringFunc(line, func(l string) string {
 		if len(l) > 1 {
@@ -144,9 +161,8 @@ func decisionSubjectish(line string) bool {
 		}
 		return l
 	})
-	cut := decisionTagRe.ReplaceAllString(line, "")
-	return strings.HasPrefix(letters(cut), prefix) || decisionLookalikeRe.MatchString(cut) ||
-		(strings.Contains(line, "<") && strings.Contains(letters(line), prefix))
+	return loose(line) || decisionLinkThenRe.MatchString(line) ||
+		loose(decisionInlineRe.ReplaceAllString(decisionEmojiNameRe.ReplaceAllString(line, ""), ""))
 }
 
 // decisionElementNames lists the current and obsolete HTML element names, with svg and math.
@@ -154,29 +170,54 @@ func decisionSubjectish(line string) bool {
 const decisionElementNames = "a|abbr|acronym|address|annotation|applet|area|article|aside|audio|b|base|basefont|bdi|bdo|bgsound|big|blink|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|command|comment|content|data|datalist|dd|del|details|dfn|dialog|dir|div|dl|dt|element|em|embed|fencedframe|fieldset|figcaption|figure|font|footer|form|frame|frameset|geolocation|h1|h2|h3|h4|h5|h6|head|header|hgroup|hr|html|i|iframe|ilayer|image|img|input|ins|isindex|kbd|keygen|label|layer|legend|li|link|listing|main|map|mark|marquee|math|menu|menuitem|meta|meter|multicol|nav|nextid|nobr|noembed|noframes|nolayer|noscript|object|ol|optgroup|option|output|p|param|permission|picture|plaintext|portal|pre|progress|q|rb|rbc|rp|rt|rtc|ruby|s|samp|script|search|section|select|selectedcontent|server|shadow|slot|small|source|spacer|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|xml|xmp"
 
 // decisionMayHide checks the raw body lines before a reply is offered; in doubt it answers
-// true and no reply is offered. Within a line, a bracketed placeholder (`<words>`) that names
-// no markup element is skipped. assay-inbox.sh's mayhide is the same rule.
+// true and no reply is offered. Fences and comments are followed line by line, and only their
+// plain forms pass. Within a line, a bracketed placeholder (`<words>`) that names no markup
+// element is skipped. assay-inbox.sh's mayhide is the same rule.
 func decisionMayHide(raw []string) bool {
 	var lines []string
-	doubt := false
+	doubt, dollar, backslash, fence, comment := false, false, false, false, false
 	for _, l := range raw {
 		l = strings.TrimSuffix(l, "\r")
-		if strings.Contains(l, "\r") {
+		switch {
+		case strings.Contains(l, "\r"):
 			return true
+		case fence && l == "```":
+			fence = false
+		case fence:
+			if decisionInFenceRe.MatchString(l) {
+				return true
+			}
+		case comment:
+			comment = !strings.Contains(l, "-->")
+			if !comment && !decisionCommentToRe.MatchString(l) {
+				return true
+			}
+		case decisionPlainOpenRe.MatchString(l):
+			fence = true
+		case decisionAnyFenceRe.MatchString(l):
+			return true
+		case decisionCommentAtRe.MatchString(l) && !decisionCommentNoRe.MatchString(l):
+			comment = !strings.Contains(l, "-->")
+			if !comment && !decisionOneLineRe.MatchString(l) {
+				return true
+			}
+		case strings.Contains(l, "<!--"):
+			return true
+		default:
+			doubt = doubt || strings.Count(l, "`")%2 == 1 || decisionCodeDoubtRe.MatchString(l)
+			lines = append(lines, l)
 		}
-		if decisionFenceRe.MatchString(l) {
-			continue
-		}
-		ticks := strings.Count(l, "`")
-		doubt = doubt || ticks%2 == 1 || decisionCodeDoubtRe.MatchString(l) ||
-			(ticks > 0 && decisionCommentEnds.MatchString(l))
-		lines = append(lines, l)
 	}
 	for _, l := range lines {
 		if !doubt {
-			l = decisionCodeSpanRe.ReplaceAllString(l, "")
+			l = decisionCodeSpanRe.ReplaceAllString(l, "`")
 		}
-		l = decisionNotATagRe.ReplaceAllString(l, "")
+		dollar = dollar || strings.Contains(l, "$")
+		backslash = backslash || decisionBackslashRe.MatchString(l)
+		if decisionFormulaRe.MatchString(l) {
+			return true
+		}
+		l = decisionAutolinkRe.ReplaceAllString(l, "")
 		if !decisionLoneTagRe.MatchString(l) {
 			l = decisionBracketedRe.ReplaceAllStringFunc(l, func(t string) string {
 				if decisionElementRe.MatchString(decisionBracketedRe.FindStringSubmatch(t)[1]) {
@@ -185,16 +226,16 @@ func decisionMayHide(raw []string) bool {
 				return ""
 			})
 		}
-		if decisionTagOpenRe.MatchString(l) {
+		if decisionMarkupRe.MatchString(l) {
 			return true
 		}
 	}
-	return false
+	return comment || (dollar && backslash)
 }
 
 // decisionPrintsReply reports whether the issue shows one usable reply pair for brief: the
-// board id line and the subject line, in the fenced block decisionReplyHelp prints, after
-// lines decisionMayHide clears, and no other subject line; those are counted loosely. It
+// board id line and the subject line, in the fenced block decisionReplyHelp prints, in
+// a body decisionMayHide clears, and no other subject line; those are counted loosely. It
 // decides only what is offered; the ruling gate judges the comment. assay-inbox.sh's
 // $gatePair is the same rule.
 func decisionPrintsReply(body, brief string) bool {
@@ -217,7 +258,7 @@ func decisionPrintsReply(body, brief string) bool {
 	}
 	return subject != nil && board != nil && path(subject[1]) == path(brief) &&
 		strings.HasSuffix("/"+path(brief), "/"+board[1]) &&
-		!decisionMayHide(strings.Split(body, "\n")[:at-2])
+		!decisionMayHide(strings.Split(body, "\n"))
 }
 
 // decisionCarriesCore reports whether the issue shows the brief's decision text as it reads
@@ -226,9 +267,11 @@ func decisionCarriesCore(body, core string) bool {
 	trim := func(s string) string { return "\n" + strings.Trim(strings.ReplaceAll(s, "\r", ""), "\n") + "\n" }
 	holds := func(body, core string) bool {
 		before, after, ok := strings.Cut(trim(body), trim(core))
+		blocks := decisionBlankRe.Split(before, -1)
 		return ok && strings.TrimSpace(core) != "" &&
 			!decisionOptionishRe.MatchString(before) && !decisionOptionishRe.MatchString(after) &&
-			!decisionMayHide(strings.Split(before, "\n")) && !decisionDefOpenRe.MatchString(before)
+			!decisionMayHide(strings.Split(before, "\n")) && !decisionDefOpenRe.MatchString(before) &&
+			!strings.Contains(blocks[len(blocks)-1], "[")
 	}
 	return holds(body, core) && holds(decisionVisible(body), decisionVisible(core))
 }
