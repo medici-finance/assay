@@ -247,12 +247,7 @@ func parseEvidenceRows(section string) map[string][]evidenceRow {
 			continue
 		}
 		ordinal++
-		id := strconv.Itoa(ordinal)
-		if numIdx >= 0 && numIdx < len(cells) {
-			if v := briefdoc.NormalizeRowID(cells[numIdx]); v != "" {
-				id = v
-			}
-		}
+		id := evidenceRowKey(cells, numIdx, ordinal)
 		// Date/Runner fall back to the last two cells — the same tolerance
 		// evidenceVerifierInfo and evidenceHasIndependentRow already apply, so a
 		// table that names no columns still reads.
@@ -278,6 +273,20 @@ func parseEvidenceRows(section string) map[string][]evidenceRow {
 		})
 	}
 	return out
+}
+
+// evidenceRowKey is the Verify row an Evidence data row is keyed to: the cell
+// under the header's row-key column (keyCol, -1 when it has none), or the row's
+// position in its table when that cell is blank or absent. ordinal counts the
+// table's data lines that have at least one cell. parseEvidenceRows credits a
+// row by this key and flipRunHeld reads it by the same one.
+func evidenceRowKey(cells []string, keyCol, ordinal int) string {
+	if keyCol >= 0 && keyCol < len(cells) {
+		if v := briefdoc.NormalizeRowID(cells[keyCol]); v != "" {
+			return v
+		}
+	}
+	return strconv.Itoa(ordinal)
 }
 
 // evidenceRowComplete reports whether an Evidence row PROVES its Verify row was
