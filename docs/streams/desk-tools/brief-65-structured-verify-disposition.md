@@ -25,6 +25,7 @@ gate-why: >-
   rules that bound it, and the dated end of the prose fallback.
 decision-trigger: creation
 decision-issue: 9609
+ruling: "https://github.com/medici-finance/assay/issues/9609#issuecomment-7976077789"
 issues: [4721]
 outcome: none
 schema: brief-v3
