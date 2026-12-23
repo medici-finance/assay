@@ -199,6 +199,66 @@ func TestGateReplyRefused(t *testing.T) {
 	}
 }
 
+// A bracketed placeholder within a line does not block the reply; a markup element does. The
+// script and the port must agree on every item (gateOracle compares them).
+//
+// regression: #9628
+func TestGateReplyBracketed(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Use the <repo> root.":                true,
+		"Use <tracking checkout> and <NN>.":   true,
+		"End of </repo> here.":                true,
+		"Use the <details> root.":             false,
+		"Use the <DeTails> root.":             false,
+		"End of </TITLE> here.":               false,
+		"Use the <Script> root.":              false,
+		"Use the <xmp > root.":                false,
+		"Use the <svg/> root.":                false,
+		"Use the <option> root.":              false,
+		"Use the <repo name=x> root.":         false,
+		"Use the <repo 'x'> root.":            false,
+		"Use the <repo \"x\"> root.":          false,
+		"Use the <!repo> root.":               false,
+		"Use the <?repo?> root.":              false,
+		"Use the <repo\nname> root.":          false,
+		"Use the <<repo>details> root.":       false,
+		"<repo>":                              false,
+		"Use the <repo> root.\n\n<summary>\n": false,
+	} {
+		got := gateOracle(t, gateMarker+text+"\n\n"+gatePair+gateAsk, "ada")
+		if pair, command := strings.Contains(got.Reply, "both lines"), got.Command != commandNotDerivable; pair != want || command != want {
+			t.Errorf("%q: pair %v, command %v, want %v", text, pair, command, want)
+		}
+	}
+}
+
+// For a phrase taken from the `default:` line, the lines after that line are not read.
+//
+// regression: #9628
+func TestGateReplyDefaultLine(t *testing.T) {
+	const fork = "option: A — keep\noption: B — drop\n"
+	const line = "default: B — drop\n"
+	for _, tc := range []struct {
+		name, body string
+		want       bool
+	}{
+		{"accepted 1", fork + line, true},
+		{"accepted 2", fork + line + "\n<details>\n\nMore.\n\n</details>\n", true},
+		{"accepted 3", "The <repo> root.\n\n" + fork + line, true},
+		{"refused 1", "<details>\n\n" + fork + line + "\n</details>\n", false},
+		{"refused 2", "Notes. <Template>\n\n" + fork + line, false},
+		{"refused 3", fork + "<!-- <details> -->\n" + line, false},
+		{"refused 4", fork + "<b hidden>" + line, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := gateOracle(t, tc.body, "ada")
+			if printed := strings.Contains(got.Command, "B — drop"); printed != tc.want || (!tc.want && got.Command != commandNotDerivable) {
+				t.Errorf("printed %v, want %v: %s", printed, tc.want, got.Command)
+			}
+		})
+	}
+}
+
 // The checks on the ruling phrase; the pair itself stays usable in every case.
 //
 // regression: #9628

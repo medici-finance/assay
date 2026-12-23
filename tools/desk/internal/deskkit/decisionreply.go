@@ -115,8 +115,11 @@ var (
 	decisionCodeSpanRe  = regexp.MustCompile("`[^`]*`")
 	decisionCodeDoubtRe = regexp.MustCompile("\\\\`|``")
 	decisionCommentEnds = regexp.MustCompile(`<!--|-->`)
-	decisionNotATagRe   = regexp.MustCompile("<!--|<option>|<https?://[^<>\\s`]*>")
+	decisionNotATagRe   = regexp.MustCompile("<!--|: <option>$|<https?://[^<>\\s`]*>")
 	decisionDefOpenRe   = regexp.MustCompile(`(?m)^[ \t]*(?:(?:>|[-*+]|[0-9]{1,9}[.)])[ \t]*)*\[`)
+	decisionLoneTagRe   = regexp.MustCompile(`^[ \t>*+.)0-9-]*<[^<>]*>[ \t]*$`)
+	decisionBracketedRe = regexp.MustCompile("</?([A-Za-z][A-Za-z0-9_]*)[^<>=\"'`!?]*>")
+	decisionElementRe   = regexp.MustCompile(`(?i)^(?:` + decisionElementNames + `)$`)
 	decisionTagOpenRe   = regexp.MustCompile(`<[A-Za-z/!?]`)
 	decisionBriefNumRe  = regexp.MustCompile(`/b-([^/]+)$`)
 	// A heading, or a lettered or numbered line: what a reader could take for an option.
@@ -146,8 +149,13 @@ func decisionSubjectish(line string) bool {
 		(strings.Contains(line, "<") && strings.Contains(letters(line), prefix))
 }
 
+// decisionElementNames lists the current and obsolete HTML element names, with svg and math.
+// assay-inbox.sh's elementnames is the same string.
+const decisionElementNames = "a|abbr|acronym|address|annotation|applet|area|article|aside|audio|b|base|basefont|bdi|bdo|bgsound|big|blink|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|command|comment|content|data|datalist|dd|del|details|dfn|dialog|dir|div|dl|dt|element|em|embed|fencedframe|fieldset|figcaption|figure|font|footer|form|frame|frameset|geolocation|h1|h2|h3|h4|h5|h6|head|header|hgroup|hr|html|i|iframe|ilayer|image|img|input|ins|isindex|kbd|keygen|label|layer|legend|li|link|listing|main|map|mark|marquee|math|menu|menuitem|meta|meter|multicol|nav|nextid|nobr|noembed|noframes|nolayer|noscript|object|ol|optgroup|option|output|p|param|permission|picture|plaintext|portal|pre|progress|q|rb|rbc|rp|rt|rtc|ruby|s|samp|script|search|section|select|selectedcontent|server|shadow|slot|small|source|spacer|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|xml|xmp"
+
 // decisionMayHide checks the raw body lines before a reply is offered; in doubt it answers
-// true and no reply is offered. assay-inbox.sh's mayhide is the same rule.
+// true and no reply is offered. Within a line, a bracketed placeholder (`<words>`) that names
+// no markup element is skipped. assay-inbox.sh's mayhide is the same rule.
 func decisionMayHide(raw []string) bool {
 	var lines []string
 	doubt := false
@@ -168,7 +176,16 @@ func decisionMayHide(raw []string) bool {
 		if !doubt {
 			l = decisionCodeSpanRe.ReplaceAllString(l, "")
 		}
-		if decisionTagOpenRe.MatchString(decisionNotATagRe.ReplaceAllString(l, "")) {
+		l = decisionNotATagRe.ReplaceAllString(l, "")
+		if !decisionLoneTagRe.MatchString(l) {
+			l = decisionBracketedRe.ReplaceAllStringFunc(l, func(t string) string {
+				if decisionElementRe.MatchString(decisionBracketedRe.FindStringSubmatch(t)[1]) {
+					return t
+				}
+				return ""
+			})
+		}
+		if decisionTagOpenRe.MatchString(l) {
 			return true
 		}
 	}

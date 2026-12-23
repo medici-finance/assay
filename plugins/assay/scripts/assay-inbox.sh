@@ -870,13 +870,18 @@ def visiblelines($text):
   | gsub("<!--(?<c>[\\s\\S]*?)-->"; (.c | gsub("[^\n]"; "")))
   | sub("<!--(?<c>[\\s\\S]*)$"; (.c | gsub("[^\n]"; ""))) | split("\n");
 # Check on the raw body lines before a reply is offered; in doubt it answers true and no reply
-# is offered. Mirror of deskkit's decisionMayHide.
+# is offered. Within a line, a bracketed placeholder (`<words>`) that names no markup element is
+# skipped. Mirror of deskkit's decisionMayHide; the name list is the same string there.
+def elementnames: "a|abbr|acronym|address|annotation|applet|area|article|aside|audio|b|base|basefont|bdi|bdo|bgsound|big|blink|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|command|comment|content|data|datalist|dd|del|details|dfn|dialog|dir|div|dl|dt|element|em|embed|fencedframe|fieldset|figcaption|figure|font|footer|form|frame|frameset|geolocation|h1|h2|h3|h4|h5|h6|head|header|hgroup|hr|html|i|iframe|ilayer|image|img|input|ins|isindex|kbd|keygen|label|layer|legend|li|link|listing|main|map|mark|marquee|math|menu|menuitem|meta|meter|multicol|nav|nextid|nobr|noembed|noframes|nolayer|noscript|object|ol|optgroup|option|output|p|param|permission|picture|plaintext|portal|pre|progress|q|rb|rbc|rp|rt|rtc|ruby|s|samp|script|search|section|select|selectedcontent|server|shadow|slot|small|source|spacer|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|xml|xmp";
 def mayhide:
   any(.[]; test("\r."))
   or (map(gsub("\r"; "") | select(test("^```[A-Za-z0-9]*$") | not))
       | (if any(.[]; test("\\\\`|``") or (contains("`") and test("<!--|-->")) or ((gsub("[^`]"; "") | length) % 2 == 1))
          then . else map(gsub("`[^`]*`"; "")) end)
-      | any(.[]; gsub("<!--|<option>|<https?://[^<>[:space:]`]*>"; "") | test("<[A-Za-z/!?]")));
+      | any(.[]; gsub("<!--|: <option>$|<https?://[^<>[:space:]`]*>"; "")
+          | (if test("^[ \\t>*+.)0-9-]*<[^<>]*>[ \\t]*$") then .
+             else gsub("<(?!/?(?i:" + elementnames + ")(?![A-Za-z0-9_]))/?[A-Za-z][^<>=\"'`!?]*>"; "") end)
+          | test("<[A-Za-z/!?]")));
 # Loose match for a `Ruling-Subject:` line. Mirror of deskkit's decisionSubjectish.
 def subjectish:
   (gsub("[\\p{Cf}\\p{M}]"; "") | gsub("&#?[A-Za-z0-9]+;"; "\u00e9") | gsub("(?![A-Za-z])\\p{L}"; "\u00e9")) as $t
@@ -1208,6 +1213,7 @@ def loginlist: (try fromjson catch [])
 | ($visc | map(select(test("^option:"; "i")) | sub("^option:[[:space:]]*"; ""; "i") | optletter | select(. != null))) as $forkLetters
 | ((($visc | map(select(test("^default:"; "i"))) | .[0]) // "") | sub("^default:[[:space:]]*"; ""; "i") | strip) as $defaultFull
 | ($defaultFull | optletter) as $defaultLetter
+| (($vis | map(strip | demd | cleanctl | test("^default:"; "i")) | index(true)) // ($vis | length)) as $defaultAt
 | (($defaultLetter != null) and ($forkLetters | any(. == $defaultLetter))) as $defaultNamesFork
 | optionsin($vis) as $voraw
 | (exact_recommendation($voraw)) as $visibleRec
@@ -1231,7 +1237,7 @@ def loginlist: (try fromjson catch [])
    end) as $answerPhrase
 | (if ($bodyTrusted | not) or ($recLetter == null) then null
    elif $answerPhrase != null then $answerPhrase
-   elif $defaultNamesFork and ($defaultLetter == $recLetter) and ($rawLines | mayhide | not) then $defaultFull
+   elif $defaultNamesFork and ($defaultLetter == $recLetter) and ($rawLines[:$defaultAt + 1] | mayhide | not) then $defaultFull
    else null
    end
    | if (. != null) and ((test("\\p{Cf}") or test("<[^>]*>")) | not) then . else null end) as $rulingText

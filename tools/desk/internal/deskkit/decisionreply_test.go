@@ -129,6 +129,30 @@ func TestDecisionReplyNoSubject(t *testing.T) {
 	}
 }
 
+// Every listed element name is refused, opening, closing and in capitals, and the script holds
+// the same list.
+//
+// regression: #9628
+func TestDecisionElementNames(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugins", "assay", "scripts", "assay-inbox.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), "\ndef elementnames: \""+decisionElementNames+"\";\n") {
+		t.Error("assay-inbox.sh's elementnames differs from decisionElementNames")
+	}
+	names := strings.Split(decisionElementNames, "|")
+	names = append(names, strings.Fields("script style template title textarea xmp plaintext noscript noembed noframes "+
+		"iframe details summary picture video audio object embed base svg math")...)
+	for _, n := range names {
+		for _, tag := range []string{"<" + n + ">", "</" + n + ">", "<" + strings.ToUpper(n) + " x>"} {
+			if !decisionMayHide([]string{"Use " + tag + " here."}) {
+				t.Errorf("%s is not refused", tag)
+			}
+		}
+	}
+}
+
 // A dry run on an open issue filed before the line was printed gives the reply it lacks, and
 // that reply binds against the issue as it stands. A dispatch, a closed issue and an issue that
 // prints its own line get nothing.
