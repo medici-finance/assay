@@ -166,6 +166,8 @@ func statusOf(err error) int {
 
 func NotFound(err error) bool  { return statusOf(err) == http.StatusNotFound }
 func Forbidden(err error) bool { return statusOf(err) == http.StatusForbidden }
+
+// RateLimited does not count a spent quota, which GitHub answers with a plain 403.
 func RateLimited(err error) bool {
 	var e *APIError
 	return errors.As(err, &e) && (e.Status == http.StatusTooManyRequests || e.limited)

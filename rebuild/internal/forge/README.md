@@ -14,6 +14,21 @@ mints, and an empty token is refused rather than sent.
 | `trust.go`, `marks.go` | who wrote what and when; verdict lines and logins |
 | `rules.go`, `search.go` | what the base branch requires; searches for markers |
 
+| `resolve.go`, `outbound.go` | which forge a repository is on, opened for a role; the check every write passes |
+| `origin.go`, `gitread.go` | the repository a checkout's remotes name; a credential to fetch with |
+| `landing.go`, `cihistory.go` | reads for landing Evidence; what CI said over time |
+| `host.go`, `account.go`, `readonly.go`, `observe.go` | forge hosts, who a token is, a writer's refusal, call timing |
+
+Start from one of these:
+
+- `OpenAs(verb, role, slug)` for a command that acts as a role. `VerbCredential` is its
+  first half, for a command that must refuse between reading the token and using it.
+- `Open(repo, role)` for a plain read. `OriginSlug(dir)` names the repository of a checkout.
+- `CheckoutRemote(dir, want, role)` gives `git.Remote`, which `(*git.Repo).Fetch` takes.
+
+`internal/change` holds what desks write on a change (stamps, dispositions, findings, who
+may), `internal/ruling` what a human decision issue says. Neither talks to a forge itself.
+
 Things to know before a change:
 
 - A list that stops at a page limit says so (`Incomplete`, `Complete`, or an error).
