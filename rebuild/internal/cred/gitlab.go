@@ -75,7 +75,7 @@ func gitlabToken(role, base string, rotate bool, c *http.Client) (none Credentia
 		return unverifiable("gitlab custody at %s is not a regular file (mode %s); token custody requires a 0600 regular "+
 			"file — re-provision the role's PAT there via a group owner", target, fi.Mode())
 	}
-	if err := ownerOnly(target, fi); err != nil {
+	if err := OwnerOnly(target, fi); err != nil {
 		return unverifiable("%s", err)
 	}
 	if !rotate {
