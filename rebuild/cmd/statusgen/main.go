@@ -33,19 +33,22 @@ func fail(code int, format string, a ...any) int {
 }
 
 func main() {
+	startPerf()
 	checkHotfix()
 	board.Version = statusgenVersion
 	code := 0
 	if missing := board.Guard(func() { code = run(os.Args[1:]) }); missing != "" {
 		code = gapExit(missing)
 	}
+	exit(code)
+}
+
+func exit(code int) {
+	recordPerf(code)
 	os.Exit(code)
 }
 
 func run(argv []string) int {
-	if os.Getenv("ASSAY_TELEMETRY") == "1" {
-		return gapExit("performance records and telemetry (ASSAY_TELEMETRY=1)")
-	}
 	if len(argv) > 0 && argv[0] != "" && !strings.HasPrefix(argv[0], "-") || slices.Equal(argv, []string{"--version"}) ||
 		slices.Equal(argv, []string{"--version", "--json"}) {
 		return subcommand(argv[0], argv[1:])
@@ -407,7 +410,11 @@ var modes = []mode{
 	{flag: "coverage", oneRoot: true, run: plain((*board.View).Coverage)},
 	{flag: "cluster-pending-queue", oneRoot: true, run: plain((*board.View).ClusterQueue)},
 	{flag: "gate-telemetry", oneRoot: true, run: plain((*board.View).GateTelemetry)},
-	{flag: "telemetry-dry-run", oneRoot: true, run: func(*line, *board.View) int {
+	{flag: "telemetry-dry-run", oneRoot: true, run: func(a *line, v *board.View) int {
+		if a.armed() {
+			v.Telemetry(true)
+			return 0
+		}
 		fmt.Fprintln(os.Stderr, "telemetry: not armed — pass --telemetry AND set ASSAY_TELEMETRY=1 to preview the payload. Nothing collected.")
 		return 0
 	}},
@@ -494,11 +501,18 @@ func (a *line) board(cfg *board.Config, roots []string, opts board.Options) int 
 	if len(missing) > 0 {
 		return gapExit(missing...)
 	}
-	if a.on("telemetry") {
+	if a.armed() {
+		for _, root := range roots {
+			board.NewView(root, cfg, opts).Telemetry(false)
+		}
+	} else if a.on("telemetry") {
 		fmt.Fprintln(os.Stderr, "telemetry: --telemetry given but ASSAY_TELEMETRY is not \"1\" — telemetry stays OFF (both are required).")
 	}
 	return code
 }
+
+// armed is whether both the flag and the environment ask for telemetry.
+func (l *line) armed() bool { return l.on("telemetry") && os.Getenv("ASSAY_TELEMETRY") == "1" }
 
 func paths(raw, sep string) (out []string) {
 	for p := range strings.SplitSeq(raw, sep) {

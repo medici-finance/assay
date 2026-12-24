@@ -79,7 +79,7 @@ func (a *act) checkTrailer(body string) (issue int, err error) {
 		}
 		return 0, nil
 	}
-	if worksource.Qualified(t.Value) {
+	if worksource.Typed(t.Value) {
 		return 0, worksource.CheckTrailer(t, a.briefRoot())
 	}
 	switch t.Kind {

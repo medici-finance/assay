@@ -727,6 +727,8 @@ func (v *View) originOnGitHub() string {
 
 // Corroborate judges what pull requests, checked out in the working directory, claim of named humans.
 func (v *View) Corroborate(prs string) int {
+	stage("corroborate")
+	defer stage("")
 	v = NewView(".", v.cfg, v.Options)
 	if prs == "" {
 		return failed(2, errors.New("--corroborate requires at least one PR number (comma-separated)"))

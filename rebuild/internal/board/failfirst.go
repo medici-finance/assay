@@ -99,6 +99,8 @@ func (v *View) shownFailing(r *report, w witnessed, id string, plan acceptancePl
 		case missing != "":
 			r.prob("%s: cannot close as %s — risk-bearing Verify row #%s has no fail-first witness: its latest witness carries no Base cell, so nothing shows it reds without the change. Run `statusgen verifyrun --fail-first --brief %s` and commit the witness table (its Base cell) before closing", id, w.status, row.ID, rel)
 			continue
+		case b.state == "unproven" && plan.Controls != "" && slices.Contains(unprovable, row.ID):
+			continue
 		case b.state == "unproven":
 			r.prob("%s: cannot close as %s — risk-bearing Verify row #%s could not run at base %s, so it was never shown to fail. Make the row runnable on the base tree, or re-author it, and re-run `statusgen verifyrun --fail-first`", id, w.status, row.ID, b.base)
 			continue

@@ -39,9 +39,31 @@ type Report struct {
 	TrimmedBuildBytes int64          `json:"trimmed_build_bytes"`
 	Failures          []string       `json:"failures"`
 	LowWater          *lowWaterTrim  `json:"low_water_trim,omitempty"`
-	LaunchShortfall   *shortfall     `json:"launch_shortfall,omitempty"`
+	Admission         string         `json:"admission,omitempty"`
+	LaunchShortfall   *Shortfall     `json:"launch_shortfall,omitempty"`
 	Tmp               *tmpSweep      `json:"tmp_sweep,omitempty"`
+	Wipe              bool           `json:"wipe,omitempty"`
 	Omitted           map[string]int `json:"omitted,omitempty"`
+
+	Reclaimable, Stale bool `json:"-"` // of a refused launch: a check may help; the measurement was too old
+}
+
+// DeferredError is the refusal that comes with a report whose outcome is not Clean.
+type DeferredError struct{ Report Report }
+
+func (d *DeferredError) Error() string {
+	advice := "; free space or wait for consumers"
+	if s := d.Report.LaunchShortfall; s != nil && strings.Contains(d.Report.Reason, s.Remedy) {
+		advice = ""
+	}
+	return fmt.Sprintf("storage-deferred: %s; inspect cellctl cache <cell> status%s, then retry the same item (nothing claimed)", d.Report.Reason, advice)
+}
+
+func (r Report) result() (Report, error) {
+	if r.Outcome != Clean {
+		return r, &DeferredError{r}
+	}
+	return r, nil
 }
 
 func (r *Report) fail(format string, args ...any) {
@@ -117,29 +139,40 @@ func (lw *lowWaterTrim) settle(after Measurement, t trimmed) {
 	lw.ShortfallBytes = *after.LogicalBytes - lw.TargetBytes
 }
 
-// shortfall is why the next launch would be refused although the cache is within its policy, and what would help.
-type shortfall struct {
+// Shortfall is why the next launch would be refused although the cache is within its policy, and what would help.
+type Shortfall struct {
 	SizeOverBytes     int64  `json:"size_over_bytes,omitempty"`
 	FreeShortBytes    uint64 `json:"free_short_bytes,omitempty"`
 	OutsideBuildBytes *int64 `json:"outside_build_bytes,omitempty"`
 	Remedy            string `json:"remedy"`
 }
 
-func (p Policy) shortfall(v Measurement) *shortfall {
-	size, free, outside, high := *v.LogicalBytes, *v.AvailableBytes, *v.LogicalBytes-v.build, p.highWater()
-	need := p.freeNeed()
+const (
+	cleanFirst = "run cellctl cache <cell> clean before retrying launch"
+	wipeOption = ", or with no live consumer run cellctl cache <cell> wipe"
+)
+
+// shortfall takes nil for what is not known: the size of all but the compiler cache, and the free space.
+func (p Policy) shortfall(size int64, outside *int64, freeNow *uint64) *Shortfall {
+	high, need, free := p.highWater(), p.freeNeed(), uint64(math.MaxUint64)
+	if freeNow != nil {
+		free = *freeNow
+	}
 	if need < p.Floor {
 		need = math.MaxUint64
 	}
-	s := &shortfall{SizeOverBytes: max(size-high, 0), OutsideBuildBytes: &outside}
+	s := &Shortfall{SizeOverBytes: max(size-high, 0), OutsideBuildBytes: outside}
 	if free < need {
 		s.FreeShortBytes = need - free
 	}
 	if s.SizeOverBytes == 0 && s.FreeShortBytes == 0 {
 		return nil
 	}
-	const wipe = ", or with no live consumer run cellctl cache <cell> wipe"
-	cannot := s.SizeOverBytes > 0 && outside > high || uint64(max(v.build, 0)) < s.FreeShortBytes
+	pressed, held, removable := size > p.Budget || free < p.Floor, false, size
+	if !pressed && outside != nil {
+		held, removable = *outside > high, size-*outside
+	}
+	cannot := s.SizeOverBytes > 0 && held || uint64(max(removable, 0)) < s.FreeShortBytes
 	var options []string
 	if s.SizeOverBytes > 0 {
 		budget := (size/3 + min(size%3, 1)) * 4
@@ -147,33 +180,38 @@ func (p Policy) shortfall(v Measurement) *shortfall {
 		if more := p.Floor + uint64(budget/4); more >= p.Floor && free < more {
 			raise += fmt.Sprintf(" (that budget also needs %d free bytes; %d are available)", more, free)
 		}
-		age := p.MinAge()
-		if outside > p.lowWater() {
-			age = max(age, p.BuildAge())
+		switch {
+		case pressed:
+		case held:
+			raise = fmt.Sprintf("%d bytes outside the compiler cache are over the %d-byte margin and a clean removes them only under "+
+				"disk or budget pressure: %s%s", *outside, high, raise, wipeOption)
+		case outside == nil:
+			raise += " (a clean keeps module data and young compiler-cache entries)"
+		default:
+			age := p.MinAge()
+			if *outside > p.lowWater() {
+				age = max(age, p.BuildAge())
+			}
+			raise = fmt.Sprintf("wait until enough compiler-cache entries have been unused for %s and clean again (entries in use "+
+				"stay young), or %s", age, raise)
 		}
-		if outside > high {
-			options = append(options, fmt.Sprintf("%d bytes outside the compiler cache are over the %d-byte margin and a clean removes them only under "+
-				"disk or budget pressure: %s%s", outside, high, raise, wipe))
-		} else {
-			options = append(options, fmt.Sprintf("wait until enough compiler-cache entries have been unused for %s and clean again (entries in use "+
-				"stay young), or %s", age, raise))
-		}
+		options = append(options, raise)
 	}
 	if s.FreeShortBytes > 0 {
 		option := fmt.Sprintf("free at least %d bytes on the cache filesystem", s.FreeShortBytes)
 		switch {
-		case s.SizeOverBytes > 0:
+		case s.SizeOverBytes > 0 || pressed:
 		case !cannot:
 			option += fmt.Sprintf(" (a clean takes only compiler-cache entries unused for %s)", p.MinAge())
 		default:
 			option = "a clean trims only compiler-cache entries at this level, so " + option
 			if size > 0 && uint64(size) >= s.FreeShortBytes {
-				option += wipe
+				option += wipeOption
 			}
 		}
 		options = append(options, option)
 	}
-	lead := "run cellctl cache <cell> clean before retrying launch; if it still refuses, "
+	lead := cleanFirst + "; if it still refuses, "
 	if cannot {
 		lead = "a clean alone cannot clear this: "
 	}

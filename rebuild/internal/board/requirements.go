@@ -3,6 +3,7 @@ package board
 import (
 	"bufio"
 	"cmp"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/medici-finance/assay/rebuild/internal/productintent"
 )
 
 // Requirement is one entry of docs/streams/requirements.
@@ -25,6 +28,7 @@ type Requirement struct {
 	Status      string   `yaml:"status"`
 	SatisfiedBy []string `yaml:"satisfied-by,omitempty"`
 	File        string   `yaml:"-"`
+	intent      productintent.Document
 }
 
 const requirementsDir = "docs/streams/requirements"
@@ -65,8 +69,13 @@ func (v *View) requirements() ([]Requirement, error) {
 			if err := yaml.Unmarshal([]byte(front), &fields); err != nil {
 				return e, err
 			}
-			if _, ok := fields["product-intent"]; ok {
-				gap("a requirement with product-intent")
+			if extension, ok := fields["product-intent"]; ok {
+				if e.intent, err = productintent.Read(extension); err != nil {
+					return e, err
+				}
+				if r := e.intent.Record; r != nil && r.Subject.Requirement != e.ID {
+					return e, errors.New("product-intent: subject requirement differs from base id")
+				}
 			}
 			e.File = file
 			return e, nil
@@ -120,6 +129,16 @@ func requirementRegister(v *View) (r report) {
 	owner := map[string]string{}
 	for _, e := range entries {
 		p := requirementsDir + "/" + e.File
+		if version := e.intent.Version; version != "" {
+			state := "supported; approval and observations require explicit evidence snapshots"
+			if version != productintent.Schema {
+				state = "unsupported; payload retained, never evaluated"
+				if e.intent.Mandatory {
+					r.prob("%s: unsupported mandatory product-intent version %q", p, version)
+				}
+			}
+			r.note("%s: product-intent %q: %s", p, version, state)
+		}
 		if e.ID == "" {
 			r.prob("%s: id is required — a requirement with no typed id cannot be cited", p)
 		} else {

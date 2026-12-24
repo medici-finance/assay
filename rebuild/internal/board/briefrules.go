@@ -630,6 +630,7 @@ type Withdrawal struct {
 	keys         []string
 	Date, Reason string
 	SupersededBy []string
+	context      *contextPin
 }
 
 func (r *fieldReader) withdrawal() *Withdrawal {
@@ -663,7 +664,7 @@ func (r *fieldReader) withdrawal() *Withdrawal {
 		w.SupersededBy[i] = strings.TrimSpace(w.SupersededBy[i])
 	}
 	if in("withdrawal-context", w.keys...) {
-		gap("withdrawal-context")
+		w.context = readContextPin(r)
 	}
 	return w
 }
@@ -671,10 +672,11 @@ func (r *fieldReader) withdrawal() *Withdrawal {
 func (c *briefChecker) withdrawal(s *Stream, bf *BriefFile, row *Brief, id string) {
 	path, w := bf.Path, bf.Withdrawal
 	withdrawn := isWithdrawn(row.Status)
+	carries := in(bf.Schema, schemaV3, schemaV4)
 	switch {
-	case bf.Schema != schemaV3 && withdrawn:
+	case !carries && withdrawn:
 		c.prob("%s: brief %s is withdrawn but is schema %s — a withdrawn brief must be schema brief-v3 or brief-v4", path, id, bf.Schema)
-	case bf.Schema != schemaV3:
+	case !carries:
 	case !withdrawn && w != nil:
 		c.prob("%s: brief %s carries %s but its README status is %q — these keys belong only to a `withdrawn` brief; set the Status cell to withdrawn or remove them", path, id, strings.Join(w.keys, ", "), row.Status)
 	case withdrawn:
@@ -694,7 +696,11 @@ func (c *briefChecker) withdrawal(s *Stream, bf *BriefFile, row *Brief, id strin
 		for _, ref := range w.SupersededBy {
 			c.successor(path, id, bf.Brief, ref)
 		}
-		if row.Verified != "" || row.Reviewed != "" || briefdoc.HasContent(bf.Evidence) || bf.Gate == "human" {
+		if w.context != nil {
+			for _, fault := range c.contextFaults(bf) {
+				c.prob("%s: withdrawal-context: %s", path, fault)
+			}
+		} else if row.Verified != "" || row.Reviewed != "" || briefdoc.HasContent(bf.Evidence) || bf.Gate == "human" {
 			c.note("%s: withdrawn brief %s retains execution/review obligations — preserve Evidence and Verified/Reviewed history; record a withdrawal-context for the revision-bound amendment and active-work treatment (offline claim coverage is could-not-check)", path, id)
 		}
 		if c.successorCycle(s.Name+"/"+row.Num, map[string]bool{}, map[string]bool{}) {

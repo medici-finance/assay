@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -356,3 +357,16 @@ var ReservedRegisterNames = map[string]bool{"intake": true, "findings": true, "r
 
 // RegisterDeclaration is how a README under docs/streams says it is a register.
 var RegisterDeclaration = regexp.MustCompile(`(?i)register,\s+not\s+a\s+stream`)
+
+// WithoutSection leaves out every level-2 section with this title.
+func WithoutSection(content, title string) string {
+	body, nl := strings.CutSuffix(content, "\n") // so that a last section does not take the final newline
+	lines := strings.Split(body, "\n")
+	for start, end, ok := SectionBounds(lines, title, false); ok; start, end, ok = SectionBounds(lines, title, false) {
+		lines = slices.Delete(lines, start-1, end)
+	}
+	if body = strings.Join(lines, "\n"); nl {
+		body += "\n"
+	}
+	return body
+}

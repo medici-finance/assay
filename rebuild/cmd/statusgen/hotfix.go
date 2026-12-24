@@ -62,12 +62,12 @@ func checkHotfix() {
 			fmt.Fprintf(os.Stderr, "statusgen NOTICE: hotfix %s refused (%s); running pinned %s\n", orDev(h.tag), reason, pinned)
 			env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, fallbackEnv+"=") })
 			runPinned(pinned, os.Args[1:], env)
-			os.Exit(exitUnverified)
+			exit(exitUnverified)
 		}
 		reason += " (and " + fallbackEnv + " " + pinned + " is not under the pinned dir " + bin + ")"
 	}
 	fmt.Fprintf(os.Stderr, "statusgen: refusing to run: %s\n", reason)
-	os.Exit(exitUnverified)
+	exit(exitUnverified)
 }
 
 func envOr(key, def string) string {

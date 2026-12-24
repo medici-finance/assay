@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -398,7 +397,7 @@ func (gitlabClosing) naming(repo, brief string) (all []int, err error) {
 	bad := func(format string, a ...any) ([]int, error) {
 		return nil, fmt.Errorf(what+": could-not-check: "+format, a...)
 	}
-	out, runErr := exec.Command("deskread", "changes", "--repo", repo, "--state", "merged").Output()
+	out, runErr := runDeskread("changes", "--repo", repo, "--state", "merged")
 	var a deskAnswer[struct {
 		Repo       string         `json:"repo"`
 		Changes    *[]forgeChange `json:"changes"`

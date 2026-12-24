@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -85,6 +86,15 @@ func (h *tableHistory) approve(c *change, at coordinates, repairs []evidenceRepa
 	if err != nil {
 		return a.fault("%v", err)
 	}
+	if on := h.v.Tracking; on.Repo != "" {
+		if !strings.EqualFold(repo, on.Repo) {
+			return a.fault("the tracking checkout's origin names %s, not the bound tracking repository %s; the approval is read only from the bound repository", repo, on.Repo)
+		}
+		if rel != on.Brief {
+			return a.fault("the brief %s is not the bound tracking brief %s", rel, on.Brief)
+		}
+		repo = on.Repo
+	}
 	if c.pinned && !(repo == drillRepo && rel == drillBrief) {
 		return a.fault("the pinned command marker exception is bound to another repository or brief")
 	}
@@ -102,8 +112,7 @@ func (h *tableHistory) approve(c *change, at coordinates, repairs []evidenceRepa
 	}
 	wrong := a.fault("human approval does not name the exact transition payload")
 	body := strings.TrimSpace(unixLines(found.body))
-	first, _, _ := strings.Cut(body, "\n")
-	typed := chained && first != "Approve acceptance-transition v1"
+	typed := chained && !strings.HasPrefix(body, "Approve acceptance-transition v1\n")
 	where := fmt.Sprintf("repo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\n", repo, rel, at.delivery, at.base, at.original)
 	payload := fmt.Sprintf("Approve acceptance-transition v1\n%samendment=%s\nrows=", where, a.commit)
 	if typed {
@@ -199,11 +208,11 @@ func (h *tableHistory) approvedRepairs(repo, rel string, repairs []evidenceRepai
 	if len(repairs) == 0 {
 		return nil
 	}
-	m := repairedBriefRe.FindStringSubmatch(rel)
+	m := repairedBriefRe.FindStringSubmatch(path.Base(rel))
 	if m == nil {
 		return errors.New("evidence repair: cannot derive the brief id an approval must name")
 	}
-	id, cfg := m[1]+"/"+m[2], h.v.cfg
+	id, cfg := path.Base(path.Dir(rel))+"/"+m[1], h.v.cfg
 	driver := ""
 	if cfg.BlessLogin != "" {
 		driver, _ = cfg.ruler(nil, cfg.BlessLogin)
@@ -238,7 +247,7 @@ func (h *tableHistory) approvedRepairs(repo, rel string, repairs []evidenceRepai
 }
 
 var (
-	repairedBriefRe = regexp.MustCompile(`(?:^|/)([^/]+)/brief-([0-9]+[a-z]?)-[^/]*$`)
+	repairedBriefRe = regexp.MustCompile(`^brief-([0-9]+[a-z]?)-`)
 	sentenceEndRe   = regexp.MustCompile(`[.!?]+(\s|$)`)
 	plainTextRe     = regexp.MustCompile("^[A-Za-z0-9 \t\n.,:;'\"()#/!-]*$")
 	hedges          = words("not no never nor cannot dont doesnt wont cant isnt unless if provided providing assuming once until when " +

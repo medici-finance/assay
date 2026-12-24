@@ -289,6 +289,18 @@ func (r *Repo) PinnedRemoteURLs(name string, claim bool) (local []string, pinned
 	return local, remote.URLs[0], nil
 }
 
+// ScopedRemoteURLs refuses wherever PinnedRemoteURLs would have to look at a worktree's own URL.
+func (r *Repo) ScopedRemoteURLs(name string) ([]string, error) {
+	why, _, _, _, _, err := r.scopeReason(name, false)
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: remote-urls %s: config scope unreadable: %w", name, err)
+	}
+	if why != "" {
+		return nil, fmt.Errorf("gitcore: remote-urls %s: %w: %s", name, ErrScopeUnmerged, why)
+	}
+	return r.RemoteURLs(name)
+}
+
 var claimScope = regexp.MustCompile(`^credential\.https://([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)/([a-zA-Z0-9._/-]+)\.helper$`)
 
 // pairedClaimTransport recognises exactly the two groups of five settings that a claim push injects.

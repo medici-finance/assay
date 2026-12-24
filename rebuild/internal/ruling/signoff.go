@@ -113,17 +113,20 @@ func quoteShort(s string) string {
 	return `"` + s + `"`
 }
 
+// ReadSignOffFile is ReadSignOff for the register in a file.
+func ReadSignOffFile(path, id string) SignOff {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return SignOff{Detail: "the rulings register at " + kit.StripControl(path) + " could not be read (" +
+			kit.StripControl(err.Error()) + "). Nothing is established either way: an unreadable " +
+			"register is not an unsigned one"}
+	}
+	return ReadSignOff(string(raw), id)
+}
+
 // SignedOff gives the link that authorizes tool under ruling id, from the register in a file.
 func SignedOff(path, id, tool string) (string, error) {
-	raw, err := os.ReadFile(path)
-	so := SignOff{}
-	if err != nil {
-		so.Detail = "the rulings register at " + kit.StripControl(path) + " could not be read (" +
-			kit.StripControl(err.Error()) + "). Nothing is established either way: an unreadable " +
-			"register is not an unsigned one"
-	} else {
-		so = ReadSignOff(string(raw), id)
-	}
+	so := ReadSignOffFile(path, id)
 	switch so.State {
 	case SignOffGranted:
 		return so.URL, nil
