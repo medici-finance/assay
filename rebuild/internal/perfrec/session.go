@@ -5,7 +5,6 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -19,17 +18,8 @@ type Mark struct {
 
 func (m Mark) At() time.Time { return m.at }
 
-func cpuMillis() (int64, bool) {
-	var ru syscall.Rusage
-	if syscall.Getrusage(syscall.RUSAGE_SELF, &ru) != nil {
-		return 0, false
-	}
-	ms := func(t syscall.Timeval) int64 { return int64(t.Sec)*1000 + int64(t.Usec)/1000 }
-	return ms(ru.Utime) + ms(ru.Stime), true
-}
-
 func mark(boundary string) Mark {
-	m := Mark{boundary: boundary, at: time.Now(), cpu: CPUFailed}
+	m := Mark{boundary: boundary, at: time.Now(), cpu: cpuNone}
 	if ms, ok := cpuMillis(); ok {
 		m.cpuMs, m.cpu = ms, CPUMeasured
 	}
