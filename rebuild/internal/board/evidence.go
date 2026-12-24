@@ -96,7 +96,19 @@ func strictPass(evidence string) bool {
 }
 
 // failAfterPass is whether a FAIL stands that no later bold PASS answers.
-func failAfterPass(evidence string) (open bool) {
+func failAfterPass(evidence string) bool {
+	_, open := liveVerdicts(evidence)
+	return open
+}
+
+// passStanding is whether a live PASS is recorded and no later FAIL reopens it.
+func passStanding(evidence string) bool {
+	passed, open := liveVerdicts(evidence)
+	return passed && !open
+}
+
+// liveVerdicts reads verdicts outside quotes, fences and struck text.
+func liveVerdicts(evidence string) (passed, open bool) {
 	inFence := false
 	for line := range strings.SplitSeq(evidence, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -112,13 +124,14 @@ func failAfterPass(evidence string) (open bool) {
 		for _, re := range []*regexp.Regexp{boldVerdictRe, briefdoc.PassFailVerdictRe} {
 			for _, m := range re.FindAllStringSubmatchIndex(line, -1) {
 				fail := line[m[2]:m[3]] == "FAIL"
+				passed = passed || !fail && re == boldVerdictRe
 				if fail == (re != boldVerdictRe) && m[0] > at {
 					at, open = m[0], fail
 				}
 			}
 		}
 	}
-	return open
+	return passed, open
 }
 
 func hasHumanReviewer(stamp string) bool { return humanReviewerRe.MatchString(stamp) }
