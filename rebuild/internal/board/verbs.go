@@ -38,15 +38,28 @@ func (w *repeated) Set(s string) error {
 	return nil
 }
 
+// rootList is a repeatable --root.
+type rootList []string
+
+func (w *rootList) String() string { return strings.Join(*w, ", ") }
+
+func (w *rootList) Set(s string) error {
+	if s = strings.TrimSpace(s); s == "" {
+		return errors.New("--root: empty value")
+	}
+	*w = append(*w, s)
+	return nil
+}
+
 // distinct refuses a root given twice, and makes none the current directory.
-func (w *repeated) distinct() error {
+func (w *rootList) distinct() error {
 	for i, r := range *w {
 		if in(r, (*w)[:i]...) {
 			return fmt.Errorf("--root %q given twice — each root must be distinct", r)
 		}
 	}
 	if len(*w) == 0 {
-		*w = repeated{"."}
+		*w = rootList{"."}
 	}
 	return nil
 }

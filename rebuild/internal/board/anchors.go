@@ -28,14 +28,18 @@ const (
 
 // anchorText is the block a pipeline file should hold.
 func anchorText(name, script string) string {
-	lines := []string{"." + name + ": &" + name, "  - |"}
-	for line := range strings.SplitSeq(strings.TrimRight(script, "\n"), "\n") {
+	return "." + name + ": &" + name + "\n  - |\n" + strings.TrimSuffix(indented(script, "    "), "\n")
+}
+
+// indented sets a script in a YAML literal block, its blank lines left empty.
+func indented(script, by string) string {
+	lines := strings.Split(strings.TrimRight(script, "\n"), "\n")
+	for i, line := range lines {
 		if strings.TrimSpace(line) != "" {
-			line = "    " + line
+			lines[i] = by + line
 		}
-		lines = append(lines, line)
 	}
-	return blockText(lines)
+	return blockText(lines) + "\n"
 }
 
 // blockText joins lines, taking a line of spaces for an empty one.
@@ -68,18 +72,26 @@ func anchorSpan(lines []string, name string) (start, end int, ok bool) {
 	return start, end, true
 }
 
+// staleAnchors names the copies that differ from this build's; held is whether there is any copy at all.
+func staleAnchors(lines []string) (stale []string, held bool) {
+	for _, a := range anchors {
+		start, end, ok := anchorSpan(lines, a.name)
+		if held = held || ok; ok && blockText(lines[start:end]) != anchorText(a.name, a.script) {
+			stale = append(stale, "."+a.name)
+		}
+	}
+	return stale, held
+}
+
 func gitlabAnchors(v *View) (r report) {
 	raw, err := v.read(v.path(pipelineFile))
 	if err != nil {
 		return r
 	}
 	lines := strings.Split(normalizeLF(raw), "\n")
-	held := false
-	for _, a := range anchors {
-		start, end, ok := anchorSpan(lines, a.name)
-		if held = held || ok; ok && blockText(lines[start:end]) != anchorText(a.name, a.script) {
-			r.note(".gitlab-ci.yml: the embedded %s anchor differs from this statusgen's (%s) copy, so the pipeline runs the board-push script the file holds, not this release's (a pin bump does not refresh it; #5004). Refresh it with `%s` and commit the file.", "."+a.name, Version, refreshAnchor)
-		}
+	stale, held := staleAnchors(lines)
+	for _, name := range stale {
+		r.note(".gitlab-ci.yml: the embedded %s anchor differs from this statusgen's (%s) copy, so the pipeline runs the board-push script the file holds, not this release's (a pin bump does not refresh it; #5004). Refresh it with `%s` and commit the file.", name, Version, refreshAnchor)
 	}
 	if !held && slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, regenJob) }) {
 		r.note(".gitlab-ci.yml: it carries the %s job but neither the .statusgen-pushcred nor the .statusgen-boardadd anchor, so it was scaffolded before the anchors existed and its board push is inline in the job; `%s` has nothing to refresh there and later board-push fixes do not reach it (#5004). Move it aside, run `statusgen init --forge gitlab` to write a current one, re-apply your own edits, and commit the file.", strings.TrimSuffix(regenJob, ":"), refreshAnchor)

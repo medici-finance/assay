@@ -344,34 +344,45 @@ func boardIgnored(v *View) (r report) {
 	if v.hasNoGitDir() {
 		return r
 	}
-	unread := func(err error) report {
-		return report{N: []string{fmt.Sprintf("could-not-check: whether .gitignore stops the regen job staging %s (%v) — not a pass", "STATUS.md and docs/streams", err)}}
+	hits, err := ignoredBoard(v.root)
+	if err != nil {
+		r.note("could-not-check: whether .gitignore stops the regen job staging STATUS.md and docs/streams (%v) — not a pass", err)
 	}
+	for _, h := range hits {
+		r.prob("%s", h+" — the scaffolded regen job stages it on every push to main, and git refuses an ignored path (statusgen never force-adds over your ignore rules)")
+	}
+	return r
+}
+
+var errNoWorkTree = errors.New("not a git work tree")
+
+// ignoredBoard says why git would refuse to stage a board path, for each it would.
+func ignoredBoard(root string) (hits []string, err error) {
 	for _, p := range []string{"STATUS.md", "docs/streams"} {
-		err := exec.Command("git", "-C", v.root, "add", "--dry-run", "--ignore-missing", "--", p).Run()
+		err := exec.Command("git", "-C", root, "add", "--dry-run", "--ignore-missing", "--", p).Run()
 		var exit *exec.ExitError
 		switch {
 		case err == nil:
 			continue
 		case !errors.As(err, &exit):
-			return unread(err)
+			return nil, err
 		case exit.ExitCode() == 128:
-			return unread(errors.New("not a git work tree"))
+			return nil, errNoWorkTree
 		case exit.ExitCode() != 1:
-			return unread(fmt.Errorf("git add --dry-run -- %s exited %d", p, exit.ExitCode()))
+			return nil, fmt.Errorf("git add --dry-run -- %s exited %d", p, exit.ExitCode())
 		}
-		out, _ := exec.Command("git", "-C", v.root, "check-ignore", "-v", "--no-index", "--", p).Output()
+		out, _ := exec.Command("git", "-C", root, "check-ignore", "-v", "--no-index", "--", p).Output()
 		first, _, _ := strings.Cut(string(out), "\n")
 		rule, _, _ := strings.Cut(first, "\t")
 		text := fmt.Sprintf("%s is ignored by %s; add \"!%s\" to .gitignore", p, rule, p)
 		if rule == "" {
 			text = fmt.Sprintf(`%s cannot be staged: git add refuses it, but git check-ignore names no rule; run "git add --dry-run -- %s" to see why`, p, p)
 		} else if strings.Contains(p, "/") {
-			text = fmt.Sprintf(`%s is ignored by %s; add "!%s" to .gitignore, or narrow that rule if it ignores a parent directory (git cannot re-include a path under an ignored directory)`, p, rule, p)
+			text += ", or narrow that rule if it ignores a parent directory (git cannot re-include a path under an ignored directory)"
 		}
-		r.prob("%s", text+" — the scaffolded regen job stages it on every push to main, and git refuses an ignored path (statusgen never force-adds over your ignore rules)")
+		hits = append(hits, text)
 	}
-	return r
+	return hits, nil
 }
 
 func freshness(v *View) (r report) {
