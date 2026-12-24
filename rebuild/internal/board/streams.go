@@ -491,7 +491,7 @@ var (
 	ackRe          = regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \S`)
 )
 
-func in(s string, set ...string) bool { return slices.Contains(set, s) }
+func in[T comparable](s T, set ...T) bool { return slices.Contains(set, s) }
 
 func streamShape(v *View) (r report) {
 	for _, s := range v.checked {

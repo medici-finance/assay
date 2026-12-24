@@ -152,13 +152,15 @@ func (v *View) cover(id string, bf *BriefFile, revision string) briefCoverage {
 		plan.Verify = bf.Verify
 	}
 	evidence := evidenceRows(plan.Evidence)
-	for _, row := range compileRows(plan.Verify) {
+	rows := compileRows(plan.Verify)
+	for _, row := range rows {
 		c := claim{Claim: fmt.Sprintf("Verify row #%s: %s", row.ID, row.Command), Kind: "command", latest: lastWitness(evidence[row.ID])}
-		j := rowJudge{v: v, row: row, bf: bf, rel: v.rel(bf.Path), target: revision, original: plan.Original}
+		j := rowJudge{v: v, row: row, bf: bf, rel: v.rel(bf.Path), target: revision, original: plan.Original, manifest: v.manifests[id]}
 		c.Result, c.Reason, c.Revision = j.judge(c.latest)
 		c.Released = c.Result == resultPass
 		out.Claims = append(out.Claims, c)
 	}
+	out.Claims = append(out.Claims, v.bindings[id].owed(rows, revision)...)
 	if len(out.Claims) == 0 {
 		out.Claims = []claim{{Claim: "mandatory claims", Kind: "command", Result: resultMissing, Reason: "brief declares no Verify rows and binds no pattern node — nothing to release against"}}
 	}
@@ -178,6 +180,8 @@ type rowJudge struct {
 	inputs           []string // the only paths the command can have read, when its text tells
 	why              string   // why that is not known
 	declared         []string
+	manifest         *manifest
+	deps             []dependency // the manifest's for this row
 }
 
 func (j *rowJudge) judge(w *witness) (result, reason, revision string) {
@@ -261,8 +265,16 @@ func (j *rowJudge) passed(w *witness, tree string) (result, reason string) {
 		return resultError, fmt.Sprintf("the selected original Expect differs from the acceptance definition at revision %s", asked)
 	case !same:
 		return resultError, "the row's Expect text changed after the witness ran — its acceptance definition changed, so the recorded result proves nothing about the row as it stands today"
-	case exact:
-		return resultPass, "witness matches the row and passed"
+	}
+	result, reason, seen := j.fingerprints(tree)
+	if result != "" {
+		return result, reason
+	}
+	if seen > 0 {
+		detail += fmt.Sprintf("; %d policy, build or environment fingerprint(s) unchanged", seen)
+	}
+	if exact {
+		return resultPass, "witness matches the row and passed" + detail
 	}
 	return resultPass, fmt.Sprintf("witness ran at %s and is reused at %s: %s; the receipt keeps revision %s", tree, j.target, detail, tree)
 }
@@ -278,15 +290,19 @@ const (
 // fits says whether what ran at one tree speaks for the target, and exactly there or by argument.
 func (j *rowJudge) fits(tree string) (exact bool, f fit, detail string) {
 	w, t := cleanTree(tree), cleanTree(j.target)
+	j.declared = declaredEntries(nil, j.bf.DeclaredRaw)
+	if j.manifest != nil {
+		j.scope()
+	}
 	if !treeTokenRe.MatchString(w) || !treeTokenRe.MatchString(t) {
 		return false, unsettled, ""
 	}
 	if n := min(len(w), len(t)); strings.EqualFold(w[:n], t[:n]) {
 		return true, applies, ""
 	}
-	j.declared = declaredEntries(nil, j.bf.DeclaredRaw)
 	var err error
-	if j.inputs, err = commandInputs(j.row); err != nil {
+	if j.manifest != nil {
+	} else if j.inputs, err = commandInputs(j.row); err != nil {
 		j.why = "no dependency manifest, and the row's inputs cannot be derived from its command (" + err.Error() + ")"
 	}
 	noun := "the witness's tree"
@@ -354,10 +370,13 @@ func (j *rowJudge) compare(witnessed, target, noun string) (fit, string) {
 		}
 	}
 	if j.inputs == nil {
-		if raw, err := v.git.show(w, "./"+j.rel); err == nil {
-			_, then := contextFiles(briefBody(string(raw)))
+		raw, err := v.git.show(w, "./"+j.rel)
+		var then []string
+		if err == nil {
+			_, then = contextFiles(briefBody(string(raw)))
 			j.declared = declaredEntries(j.declared, then)
 		}
+		j.rescope(err == nil, len(then) > 0, w, t)
 	}
 	changed, ok := v.changedBetween(w, t)
 	if !ok {
@@ -367,6 +386,8 @@ func (j *rowJudge) compare(witnessed, target, noun string) (fit, string) {
 		reach := j.why + ", so the witness speaks for every path outside " + boardSurface
 		if j.inputs != nil {
 			reach = "the row's command reads only " + strings.Join(j.inputs, ", ") + " (derived from its text)"
+		} else if j.why == "" {
+			reach = "a complete dependency manifest scopes the witness to " + strings.Join(j.declared, ", ")
 		}
 		return differs, fmt.Sprintf("%s differs between the witness's tree and the item's and the witness speaks for it (%s)", changed[i], reach)
 	}
@@ -380,6 +401,9 @@ func (j *rowJudge) compare(witnessed, target, noun string) (fit, string) {
 	detail := "no path outside " + boardSurface + " differs between the witness's tree and the item's (" + j.why + ", so that whole surface is the input)"
 	if j.inputs != nil {
 		detail = "none of the paths the row's command reads (" + strings.Join(j.inputs, ", ") + "; derived from its text) differs between the witness's tree and the item's"
+	} else if j.why == "" {
+		detail = "applicability derived from a complete dependency manifest: none of " + strings.Join(j.declared, ", ") +
+			" differs between the witness's tree and the item's"
 	}
 	return applies, fmt.Sprintf("%s; %s landed at %s", detail, noun, at[:shortSHALen])
 }
@@ -403,7 +427,7 @@ func (j *rowJudge) speaksFor(p string) bool {
 		return false
 	case j.inputs != nil:
 		return slices.ContainsFunc(j.inputs, func(in string) bool { return covers(in, p) })
-	case !bookkeeping(p):
+	case j.why != "" && !bookkeeping(p):
 		return true
 	case verifyWritten(p):
 		return false

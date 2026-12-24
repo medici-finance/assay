@@ -111,11 +111,15 @@
 <div class="section">
 <h2>Adoption Ladder</h2>
 <div class="ladder-panel">
+{{- if not .Ladder.Generated}}
+<div class="ladder-line">step: unmeasured — no ladder computed this run</div>
+{{- else}}
 <div class="ladder-line">step: {{esc .Ladder.Step}} — {{esc .Ladder.Constraint}}</div>
 {{- if not .Ladder.Exact}}
 <div class="ladder-note">operator axes unmeasured today — position is a range, not a fabricated point value</div>
 {{- end}}
 <div style="font-size:12px;color:var(--text2);margin-top:4px;">{{esc .Ladder.Since}} … {{esc .Ladder.Until}} &middot; {{esc .Ladder.Note}}</div>
+{{- end}}
 </div>
 </div>
 <div class="section">
