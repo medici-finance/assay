@@ -36,8 +36,9 @@ One line each: tool, input, what it does, where in the old source.
 - deskautolane: every label swap on ejection or admission fails with "refusing to apply labels with no target kind", after the ejection comment is already posted (`lane.go`, `LabelChange` without its `Target`).
 - deskwt: where git writes relative worktree pointers (`worktree.useRelativePaths`), lock ages and verifier admissions are not found (`lockreclaim.go`, `lockFileMtimes`).
 - commsloop: with `DESK_LOOP` unset it sets it to `commsloop`, which is no known loop's name, so it always refuses with exit 6 until an operator sets one (`main.go`).
-- deskdispatch context pickup: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
+- deskdispatch context pickup and `statusgen context recheck`: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
 - deskdispatch: a kit whose brief declares no scope that can be derived says nothing about write overlap, while fanoutloop prints `scopes: could-not-derive` for the same brief (`dispatch.go`).
+- `statusgen newbrief`: when two published aliases name the same repository, the message lists them in the order of a map, so it varies between runs; the new one sorts them. A login that two humans of the roster share is answered with either one there, and with the first by name here. `newbrief.go`, `rosterconfig.go`.
 
 # Known differences, to be fixed or agreed
 
@@ -72,6 +73,7 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - `DeliveredLocalBrief`'s comparison of the brief's repository: a trailer never carries one there.
 - `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
 - statusgen `darSyncCheck`: `--lint` does call it, but the function is one line, `return nil, nil` (`openstub.go`), and no other build of it exists in the tree.
+- statusgen instance: `exportInstance`, `importInstance`, `findingsError`, `instantiate`, `findNode`, `projectPacket`, `credentialFree`, `unresolvedInputs`, `staleDependencies`, `sameStrings`, `instanceHolds`, `packetIsCurrent`, `buildHandoff`, `acceptHandoff`; contexthandoff `Manifest.Canonical`, `Manifest.Digest`, `ResolveWorkSubject`: unreachable functions.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
 - deskpushguard: "could not open the repository" once a ref has already resolved in it, and the error returns of `checkRegisterIDCollisions` and `checkForeignCommits`, which are always nil.
 - deskmerge "the report did not marshal": the report holds only text, numbers and lists.

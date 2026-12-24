@@ -33,7 +33,6 @@ product alignment is reported unchecked, never aligned. A snapshot with one
 gives a context-handoff-v3 receipt that assesses each brief's declared
 outcome-revision against the current approved product target; an unbound or
 undiscovered binding is unknown, and a mismatch is a projection, never a veto.
-
 Exit: 0 pass, 1 refuse/reconcile/invalid input, 2 usage, 3 hold (could-not-check).
 See docs/context-handoff.md.`
 	contextCheckLong = `check reads HANDOFF (a context-handoff record) and any further files: one

@@ -35,14 +35,16 @@ type form struct {
 }
 
 var (
-	nameText = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
-	forms    = map[string]form{
+	locatorText = regexp.MustCompile("^[^" + space + "]+$")
+	nameText    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+	forms       = map[string]form{
 		"revision": {regexp.MustCompile(`^[0-9a-f]{7,64}$`), "revision (7-64 lower-case hex)"},
 		"digest":   {regexp.MustCompile(`^sha256:[0-9a-f]{64}$`), "digest (sha256:<64 hex>)"},
 		"name":     {nameText, "name"},
 		"role":     {nameText, "role name"},
 		"version":  {nameText, "outcome revision name"},
-		"locator":  {regexp.MustCompile("^[^" + space + "]+$"), "locator"},
+		"locator":  {locatorText, "locator"},
+		"path":     {locatorText, "repo-relative path"},
 		"text":     {regexp.MustCompile("[^" + space + "]"), "non-blank text"},
 		"time":     {regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`), "UTC timestamp (YYYY-MM-DDTHH:MM:SSZ)"},
 		"outcome": {regexp.MustCompile(`^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*:REQ-[a-z0-9][a-z0-9-]{8,18}[a-z0-9]$`),
@@ -206,7 +208,7 @@ func (r *reader) read(v any, path string, to reflect.Value, tag reflect.StructTa
 
 func (r *reader) text(s, path, kind string) (string, error) {
 	switch kind {
-	case "", "path":
+	case "":
 		return s, nil
 	case "manifest":
 		if s != ManifestSchema {
@@ -269,7 +271,7 @@ func (r *reader) fields(m map[string]any, path string, to reflect.Value) error {
 		return err
 	}
 	for _, k := range keys {
-		if _, ok := m[k]; !ok {
+		if _, ok := m[k]; !ok && k != "binding" { // that one is refused with the name of its obligation
 			return refuse(missing, path+"."+k, "required field is absent")
 		}
 	}

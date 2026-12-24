@@ -19,6 +19,7 @@ type acceptancePlan struct {
 	Verify, Evidence string
 	Original         string            // the commit that fixed the Verify table, if one did
 	Revisions        map[string]string // the later commit that a row stands on instead, by row
+	Prospective      string            // the merge that recorded a table which has no history
 	Controls         string            // the commit whose planted faults a table without a history was proven against
 }
 
@@ -102,7 +103,7 @@ func (v *View) readAcceptance(bf *BriefFile) (none acceptancePlan, refusal strin
 	case !found[0].literal:
 		return none, "protected table: Verification-Table must be literal live text, without code spans"
 	case strings.HasPrefix(found[0].text, adoptionMark) || strings.HasPrefix(found[0].text, controlsMark):
-		if strings.Contains(run, transitionMark) || !selected {
+		if strings.Contains(run, transitionMark) || !selected || bf.Path == "" {
 			return none, "protected table: adoption requires a single applicable run"
 		}
 		return v.adopted(bf, run, found[0].text)
@@ -128,7 +129,7 @@ func (v *View) delivered(bf *BriefFile, run, marker string) (plan acceptancePlan
 		return plan, errors.New("protected table: expected Verification-Table: delivery=<full-sha> base=<full-sha> original=<full-sha>")
 	}
 	at.delivery, at.base, at.original = f[1][len("delivery="):], f[2][len("base="):], f[3][len("original="):]
-	if !objectIDRe.MatchString(at.delivery) || !objectIDRe.MatchString(at.base) || !objectIDRe.MatchString(at.original) {
+	if !objectIDRe.MatchString(at.delivery) || !objectIDRe.MatchString(at.base) || !objectIDRe.MatchString(at.original) || bf.Path == "" {
 		return plan, errors.New("protected table: full object ids and the brief's repository path are required")
 	}
 	live, _ := stripComments(run)

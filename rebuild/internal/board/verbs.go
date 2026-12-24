@@ -363,7 +363,7 @@ func VerifyGateClose(args []string, stdout, stderr io.Writer) int {
 		}
 		return verbRefused
 	}
-	readme, text, err := v.signedOff(id)
+	readme, text, err := v.signedOff(id, v.heldBack)
 	if err == nil {
 		err = v.gateClosing(v.rel(readme), text)
 	}

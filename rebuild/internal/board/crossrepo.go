@@ -46,7 +46,7 @@ func (v *View) recordRepo() (string, error) {
 	if injectedConfig() {
 		return "", errors.New("injected Git configuration cannot supply the repository a record must be in")
 	}
-	repo := repoOn(v.git.line("remote", "get-url", "origin"), "github.com")
+	repo := repoOn(v.strict().line("remote", "get-url", "origin"), "github.com")
 	if repo == "" {
 		return "", errors.New("the brief's repository needs a github.com origin to name the repository its record must be in: origin must be the repository's plain https or ssh address on github.com")
 	}

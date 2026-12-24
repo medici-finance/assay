@@ -142,18 +142,22 @@ func (v *View) cardIdentity(c Card) (full, local string, err error) {
 
 // settledHead is the commit checked out, or "" where replaced objects or the caller's settings could show something else.
 func (v *View) settledHead() string {
+	if !v.settled() {
+		return ""
+	}
+	return v.git.line("rev-parse", "--verify", "HEAD")
+}
+
+func (v *View) settled() bool {
 	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE"} {
 		if _, set := os.LookupEnv(k); set {
-			return ""
+			return false
 		}
 	}
 	common := v.git.line("rev-parse", "--path-format=absolute", "--git-common-dir")
 	grafts, err := os.ReadFile(filepath.Join(common, "info", "grafts"))
-	if err != nil && !os.IsNotExist(err) || strings.TrimSpace(string(grafts)) != "" || v.git.line("for-each-ref", "refs/replace/") != "" {
-		return ""
-	}
-	return v.git.line("rev-parse", "--verify", "HEAD")
+	return (err == nil || os.IsNotExist(err)) && strings.TrimSpace(string(grafts)) == "" && v.git.line("for-each-ref", "refs/replace/") == ""
 }
 
 func (v *View) gateCard(c Card, purpose string) (g gateCard) {
@@ -311,11 +315,11 @@ func (v *View) decisionBody(c Card, card gateCard, marker string) string {
 }
 
 // gateIssues opens the streams, reads what is filed already, and collects one issue per brief that lacks one, in order.
-func (v *View) gateIssues(markers string, re *regexp.Regexp, issue func(c Card, filed map[string]bool) (gateIssue, bool)) int {
+func (v *View) gateIssues(markers string, read func(string) (map[string]bool, error), issue func(c Card, filed map[string]bool) (gateIssue, bool)) int {
 	if err := v.open(false); err != nil {
 		return failed(1, err)
 	}
-	filed, err := marked(markers, "", re)
+	filed, err := read(markers)
 	if err != nil {
 		return failed(1, err)
 	}
@@ -338,7 +342,8 @@ func (v *View) collect(filed map[string]bool, issue func(c Card, filed map[strin
 
 // DecisionIssues prints an issue for each finished human-gated brief whose decision nobody was asked for.
 func (v *View) DecisionIssues(markers string) int {
-	return v.gateIssues(markers, decisionMarkerRe, func(c Card, filed map[string]bool) (it gateIssue, ok bool) {
+	read := func(path string) (map[string]bool, error) { return marked(path, "", decisionMarkerRe) }
+	return v.gateIssues(markers, read, func(c Card, filed map[string]bool) (it gateIssue, ok bool) {
 		marker := "<!-- needs-decision: " + c.File.Brief + " -->"
 		if c.File.DecisionIssue != 0 || !in(c.Row.Status, "implemented", "verified") || filed[marker] {
 			return it, false

@@ -169,7 +169,7 @@ func (d *adoption) byRecord(mark string) (plan acceptancePlan, err error) {
 	if err := d.credited(a, approved); err != nil {
 		return plan, err
 	}
-	plan.Verify, plan.Revisions = d.final, map[string]string{}
+	plan.Verify, plan.Prospective, plan.Revisions = d.final, a.record, map[string]string{}
 	for _, row := range compileRows(d.final) {
 		plan.Revisions[row.ID] = a.record
 	}

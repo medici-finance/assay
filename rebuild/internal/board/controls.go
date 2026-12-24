@@ -103,7 +103,7 @@ func (d *adoption) byControls(mark string) (plan acceptancePlan, err error) {
 			return plan, err
 		}
 	}
-	plan.Verify, plan.Controls, plan.Revisions = d.bf.Verify, c.line.head, map[string]string{}
+	plan.Verify, plan.Prospective, plan.Controls, plan.Revisions = d.bf.Verify, c.line.record, c.line.head, map[string]string{}
 	for _, row := range compileRows(d.bf.Verify) {
 		plan.Revisions[row.ID] = c.line.head
 	}

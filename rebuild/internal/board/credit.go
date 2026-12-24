@@ -241,6 +241,22 @@ func (a attestation) values() []string {
 	return []string{a.repo, a.issue, a.run, a.sourceRepo, a.source, a.tracking, a.brief, a.model, a.tier}
 }
 
+// edited says why the text of an issue may not be the one it was filed with.
+func (c *crediting) edited(target string) (why string, err error) {
+	t, err := askRecord(c, "trust", "trust payload", target, func(i creditItem) *creditTrust { return i.Trust })
+	switch {
+	case err != nil:
+		return "", err
+	case t.BodyHistoryKnown == nil || !*t.BodyHistoryKnown:
+		return "body history was not reported (bodyHistoryKnown is false or absent)", nil
+	case !t.Complete:
+		return "body history is incomplete", nil
+	case t.BodyEditedAt != "":
+		return "body was edited", nil
+	}
+	return "", nil
+}
+
 // read reads the dispatcher's record of a run: an issue it wrote, stamped and closed, and never edited.
 func (c *crediting) read(a attestation, r *runRecord) creditVerdict {
 	n, err := strconv.Atoi(a.issue)
@@ -262,16 +278,11 @@ func (c *crediting) read(a attestation, r *runRecord) creditVerdict {
 	if why := c.notTheRecord(issue, b); why != "" {
 		return creditNo("record: %s %s", r.target, why)
 	}
-	trust, err := askRecord(c, "trust", "trust payload", r.target, func(i creditItem) *creditTrust { return i.Trust })
-	switch {
+	switch why, err := c.edited(r.target); {
 	case err != nil:
 		return creditUnread("record: %v", err)
-	case trust.BodyHistoryKnown == nil || !*trust.BodyHistoryKnown:
-		return creditNo("record: %s's body history was not reported (bodyHistoryKnown is false or absent)", r.target)
-	case !trust.Complete:
-		return creditNo("record: %s's body history is incomplete", r.target)
-	case trust.BodyEditedAt != "":
-		return creditNo("record: %s's body was edited", r.target)
+	case why != "":
+		return creditNo("record: %s's %s", r.target, why)
 	case issue.State != "closed":
 		return creditNo("record: %s is %s, not closed; the pre-work attestation has not completed", r.target, issue.State)
 	}
