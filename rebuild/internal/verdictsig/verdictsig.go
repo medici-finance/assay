@@ -14,11 +14,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/medici-finance/assay/rebuild/internal/kit"
 )
 
 const (
@@ -87,7 +87,7 @@ func writeValue(b *bytes.Buffer, v any) {
 		b.WriteByte(']')
 	case map[string]any:
 		b.WriteByte('{')
-		for i, k := range kit.SortedKeys(v) {
+		for i, k := range slices.Sorted(maps.Keys(v)) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
@@ -165,6 +165,14 @@ const (
 	CouldNotCheck
 )
 
+// Declared is the role a signed body says signed it.
+func Declared(body string) string {
+	if m := roleRE.FindStringSubmatch(body); m != nil {
+		return m[1]
+	}
+	return Roles[0].Name
+}
+
 // Verify checks a signed body. A block that declares another role is refused before its signature is looked at;
 // one that declares none was signed by the verifier.
 func Verify(body string, pub *rsa.PublicKey, want string) (State, string) {
@@ -175,11 +183,7 @@ func Verify(body string, pub *rsa.PublicKey, want string) (State, string) {
 	if err != nil {
 		return CouldNotCheck, "could not check: " + err.Error()
 	}
-	declared := Roles[0].Name
-	if m := roleRE.FindStringSubmatch(body); m != nil {
-		declared = m[1]
-	}
-	if declared != want {
+	if declared := Declared(body); declared != want {
 		return Refused, fmt.Sprintf("refused: signed block declares role %q, but verify was asked to check role %q", declared, want)
 	}
 	canonical, err := Canonical(payload)

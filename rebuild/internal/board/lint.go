@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/medici-finance/assay/rebuild/internal/briefdoc"
+	"github.com/medici-finance/assay/rebuild/internal/readers"
 )
 
 // rule is one lint check. A nil check is one the old program has and this build does not yet.
@@ -51,7 +50,7 @@ var rules = []rule{
 	{"brief-rule-number", ruleNumbers},
 	{"merged-pr-status", landedRows},
 	{"board-honesty", falseTodos},
-	{"sibling-merge", siblingRows},
+	{"sibling-merge", mergedInSiblings},
 	{"evidence-actor", evidenceActors},
 	{"root-repo", func(v *View) report { _, r := v.rootRepo(); return r }},
 	{"mission", missionFaults},
@@ -66,6 +65,7 @@ var rules = []rule{
 	{"channel-conformance", channels},
 	{"human-stamp", gainedStamps},
 	{"decision-gate-hold", decisionHold},
+	{"open-issue-debt", openIssueDebt},
 	{"drive-region", drivePlans},
 	{"register-base-fallback", baseFallback},
 	{"attribution", attribution},
@@ -101,8 +101,6 @@ var rules = []rule{
 	{"verification-debt", verificationDebt},
 	{"intake", intakeQueue},
 }
-
-var placeholderRe = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]*-)?issue-([0-9]+)\.md$`)
 
 const defaultBudget = "CLAUDE.md:2850"
 
@@ -153,6 +151,7 @@ func (v *View) Run() int {
 	if err := v.load(); err != nil {
 		return stopped(over, err)
 	}
+	v.attachPlaceholders()
 	v.standingNow = v.standing()
 	if v.Scope == "" {
 		v.Scope = v.deriveScope()
@@ -306,43 +305,12 @@ func missing(path string) bool {
 	return os.IsNotExist(err)
 }
 
-func placeholders(v *View) (r report) {
-	for _, s := range v.checked {
-		entries, _ := v.readDir(s.Dir)
-		for _, e := range entries {
-			if placeholderRe.MatchString(e.Name()) {
-				gap("placeholder briefs: " + s.Dir + "/" + e.Name())
-			}
-		}
-	}
-	return r
-}
-
-// archivedPlaceholders finds work moved out of sight, under done/, before it was done.
-func archivedPlaceholders(v *View) (r report) {
-	for _, s := range v.checked {
-		dir := filepath.Join(s.Dir, "done")
-		entries, _ := v.readDir(dir)
-		for _, e := range entries {
-			if placeholderRe.MatchString(e.Name()) {
-				gap("archived placeholder briefs: " + s.Dir)
-			}
-			num, ok := briefNum(e.Name())
-			if !ok || !isBriefPath(e.Name()) {
-				continue
-			}
-			if row := s.row(num); row != nil && row.Status != "done" && !isWithdrawn(row.Status) {
-				r.prob("%s: brief under %s/ has README-row status %q — only `status: done` (or `withdrawn`) work may be archived (no parking active work out of sight)", filepath.Join(dir, e.Name()), "done", row.Status)
-			}
-		}
-	}
-	return r.sorted()
-}
+const fixtureSweep = "fixture-corpus marker sweep"
 
 func fixtureCorpora(v *View) (r report) {
 	files, err := v.repoFiles()
 	if err != nil {
-		r.prob("fixture-corpus marker sweep: %v — could-not-check: this run cannot state which subtrees (if any) are exempted from the link and stamp scans", err)
+		r.prob(fixtureSweep+": %v", err)
 		return r
 	}
 	var dirs []string
@@ -368,91 +336,23 @@ func fixtureCorpora(v *View) (r report) {
 	return r
 }
 
-// CheckReadable refuses a tree whose stream records cannot be read, or that asks for a reader capability.
+var releaseTagRe = regexp.MustCompile(`^v0\.[0-9]+\.[0-9]+(\+.+)?$`)
+
+// CheckReadable refuses a tree whose records ask for more than this build can read. A zero exit means none does.
 func CheckReadable(roots []string) (exit int, reason string) {
-	for _, root := range roots {
-		for _, base := range []string{"docs/streams", "docs/archive"} {
-			dir := filepath.Join(root, base)
-			info, err := os.Lstat(dir)
-			if os.IsNotExist(err) {
-				continue
-			}
-			if err == nil && !info.IsDir() {
-				err = fmt.Errorf("requirements directory is not a regular directory: %s", dir)
-			}
-			if err == nil {
-				err = filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error { return readableRecord(dir, path, e, err) })
-			}
-			if err != nil {
-				return 6, asciiLine(err.Error())
-			}
-		}
+	switch r := readers.CheckTree(roots, reads()); r.State {
+	case readers.Supported:
+	case readers.Unsupported:
+		return 5, "reader capabilities: " + r.Reason
+	default:
+		return 6, "reader capabilities: " + r.Reason
+	}
+	if releaseTagRe.MatchString(Version) && slices.ContainsFunc(roots, func(root string) bool {
+		return readers.HoldsSchema(root, schemaV2, schemaV3, schemaV4)
+	}) {
+		return 6, "tree is brief-v2; this statusgen is " + Version + "; run assay:upgrade-assay"
 	}
 	return 0, ""
-}
-
-func readableRecord(dir, path string, e fs.DirEntry, err error) error {
-	if err != nil {
-		return err
-	}
-	rel, err := filepath.Rel(dir, path)
-	if err != nil {
-		return err
-	}
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	done := len(parts) == 2 && parts[1] == "done"
-	brief := strings.HasPrefix(e.Name(), "brief-") && strings.HasSuffix(e.Name(), ".md")
-	record := len(parts) == 2 && (parts[1] == "README.md" || brief) || len(parts) == 3 && parts[1] == "done" && brief
-	switch {
-	case e.Type()&os.ModeSymlink != 0:
-		if done || record {
-			return fmt.Errorf("cannot establish requirements through symlink: %s", path)
-		}
-		return nil
-	case e.IsDir() && (len(parts) == 1 || done):
-		return nil
-	case e.IsDir():
-		return fs.SkipDir
-	case !record || parts[1] == "README.md" && briefdoc.ReservedRegisterNames[parts[0]]:
-		return nil
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if parts[1] == "README.md" && briefdoc.RegisterDeclaration.Match(raw) || !hasFrontmatter(string(raw)) {
-		return nil
-	}
-	block, _, err := briefdoc.Split(string(raw))
-	if err != nil {
-		return fmt.Errorf("%s: unreadable requirements frontmatter: %w", path, err)
-	}
-	fields, err := briefdoc.ParseMapping(block)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	if _, ok := fields["reader-requirements"]; ok {
-		gap("reader-requirements in " + path)
-	}
-	return nil
-}
-
-// asciiLine keeps a message to one bounded line of plain ASCII.
-func asciiLine(raw string) string {
-	const cut, limit = "... [truncated]", 2048
-	var out strings.Builder
-	for _, r := range raw {
-		part := string(r)
-		if r < 0x20 || r > 0x7e {
-			part = strconv.QuoteRuneToASCII(r)
-			part = part[1 : len(part)-1]
-		}
-		if out.Len()+len(part) > limit-len(cut) {
-			return out.String() + cut
-		}
-		out.WriteString(part)
-	}
-	return out.String()
 }
 
 // Unbuilt lists what this run needed that this build does not do; a run with any has no verdict.

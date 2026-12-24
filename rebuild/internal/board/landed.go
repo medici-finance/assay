@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -25,6 +24,7 @@ var (
 // landedPR is a merged pull request that names briefs, and how its trailers say it bears on them.
 type landedPR struct {
 	number             int
+	repo               string // "" for this one
 	sha, subject       string
 	briefs             []string
 	delivers, authored []string
@@ -34,7 +34,7 @@ func (p landedPR) ref() string {
 	if p.number <= 0 {
 		return "PR"
 	}
-	return fmt.Sprintf("PR #%d", p.number)
+	return fmt.Sprintf("PR %s#%d", p.repo, p.number)
 }
 
 type commit struct {
@@ -61,16 +61,18 @@ type landedRead struct {
 }
 
 // merges reads the merged pull requests within the window.
-func (v *View) merges() *landedRead {
-	return once(v, "landed", func() *landedRead {
+func (v *View) merges() *landedRead { return v.mergesAt("HEAD") }
+
+func (v *View) mergesAt(rev string) *landedRead {
+	return once(v, "merges at "+rev, func() *landedRead {
 		r := &landedRead{commits: map[string]*commit{}}
-		window, err := v.git.run("rev-list", "--parents", "--first-parent", "-n", mergeWindow, "--end-of-options", "HEAD")
+		window, err := v.git.run("rev-list", "--parents", "--first-parent", "-n", mergeWindow, "--end-of-options", rev)
 		if err != nil {
 			r.err = err
 			return r
 		}
 		order := strings.Split(strings.TrimSpace(window), "\n")
-		span := []string{"log", "--format=%H%x00%P%x00%B%x1e", "HEAD"}
+		span := []string{"log", "--format=%H%x00%P%x00%B%x1e", rev}
 		if last := strings.Fields(order[len(order)-1]); len(last) > 1 {
 			span = append(span, "^"+last[1])
 		}
@@ -216,20 +218,12 @@ func briefKey(id string) (stream, num string, ok bool) {
 	return stream, num, stream != "" && digitsRe.MatchString(num)
 }
 
-// siblingRoots stops a run told to read the merge history of other checkouts.
-func siblingRoots() {
-	if strings.TrimSpace(os.Getenv("DESK_ROOTS")) != "" {
-		gap("deliveries merged in sibling checkouts (DESK_ROOTS)")
-	}
-}
-
 // landedRows names the open rows that a merged pull request already names.
 func landedRows(v *View) (r report) {
-	siblingRoots()
 	if v.hasNoGitDir() {
 		return r
 	}
-	l := v.merges()
+	l := v.deliveries()
 	if l.err != nil {
 		r.note("could-not-check: merged-PR/status reconciliation (#270) could not read the merge history — %v. No conclusion about status drift is drawn from this run.", l.err)
 		return r
@@ -258,6 +252,7 @@ func landedRows(v *View) (r report) {
 			r.N = append(r.N, seen[id])
 		}
 	}
+	r.N = append(r.N, l.notices...)
 	return r
 }
 
@@ -312,7 +307,7 @@ func (v *View) phantoms(streams []*Stream) (finds []*phantom, r report) {
 	delivered := map[string]*landedPR{}
 	if v.hasNoGitDir() {
 		r.note("could-not-check: board-honesty could not read the merge history (%v), so the already-merged-unflipped class was NOT checked — no conclusion is drawn about it. The other five phantom classes, which need no git, still ran.", "no .git directory — merge history unavailable")
-	} else if l := v.merges(); l.err != nil {
+	} else if l := v.deliveries(); l.err != nil {
 		r.note("could-not-check: board-honesty could not read the merge history (%v), so the already-merged-unflipped class was NOT checked — no conclusion is drawn about it. The other five phantom classes, which need no git, still ran.", l.err)
 	} else {
 		for i, pr := range l.prs {
@@ -415,68 +410,4 @@ func falseTodos(v *View) report {
 		r.note("NON-DISPATCHABLE (%s): %s — %s. This todo row passes the freshness gate but is not dispatchable from here; it inflates the Next-up count. Fix: %s. (board-honesty)", f.class, f.id, reason, fix)
 	}
 	return r
-}
-
-// siblingRows counts the open rows that rest on another repository's history, which is only read on request.
-func siblingRows(v *View) (r report) {
-	if os.Getenv("ASSAY_SIBLING_MERGE") == "1" {
-		gap("the merge history of sibling repositories (ASSAY_SIBLING_MERGE)")
-	}
-	reg, _ := v.aliases()
-	own, _ := v.rootRepo()
-	if reg != nil {
-		if self, ok := reg.Repos[reg.Self]; ok && reg.Self != "" && !self.Unpublished && siblingRepoRe.MatchString(self.Repo) && !dotName(self.Repo) {
-			own = self.Repo
-		}
-	}
-	rows := 0
-	for _, s := range v.streams {
-		counted := map[string]bool{}
-		for _, b := range s.Briefs {
-			if in(b.Status, "todo", "in-progress") && !counted[b.Num] && v.namesSibling(s, &b, reg, own) {
-				counted[b.Num] = true
-				rows++
-			}
-		}
-	}
-	if rows > 0 {
-		r.note("not-checked: sibling-merge-unreconciled is opt-in (--sibling-merge or %s=1) — %d todo/in-progress row(s) name a sibling repo and were not checked against its history; no conclusion is drawn.", "ASSAY_SIBLING_MERGE", rows)
-	}
-	return r
-}
-
-var siblingRepoRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_.-]{1,100}$`)
-
-func dotName(repo string) bool {
-	return in(filepath.Base(repo), ".", "..", "/") || strings.HasSuffix(repo, "/..")
-}
-
-func (v *View) namesSibling(s *Stream, b *Brief, reg *aliasRegistry, own string) bool {
-	if b.DeliverableRepo != "" {
-		if reg == nil {
-			return true
-		}
-		if e, ok := reg.Repos[b.DeliverableRepo]; !ok || own == "" || e.Repo != own {
-			return true
-		}
-	}
-	if reg == nil {
-		return false
-	}
-	body := ""
-	for _, p := range v.briefPaths(s) {
-		if num, ok := briefNum(p); ok && num == b.Num {
-			raw, _ := v.read(p)
-			body = string(raw)
-		}
-	}
-	for _, e := range reg.Repos {
-		if e.Unpublished || !siblingRepoRe.MatchString(e.Repo) || dotName(e.Repo) || own != "" && e.Repo == own {
-			continue
-		}
-		if b.HomedIn == e.Repo || strings.Contains(body, "../"+filepath.Base(e.Repo)+"/") {
-			return true
-		}
-	}
-	return false
 }

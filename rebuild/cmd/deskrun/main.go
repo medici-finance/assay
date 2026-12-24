@@ -101,7 +101,7 @@ func main() {
 		if role != runRole && !readsLogs(role) {
 			return "", fmt.Errorf("deskrun mints only the %s credential (and, for log, the worker or reviewer role's own), never %q", runRole, role)
 		}
-		token, _, err := cred.RoleToken(role, repo.Slug())
+		token, _, err := forge.AppToken(role, repo.Slug())
 		return token, err
 	}
 	kit.Main(kit.Command{Name: tool, Usage: usage, Report: kit.PrintError, Run: kit.Named(tool, run)})

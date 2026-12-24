@@ -198,7 +198,7 @@ func (p *Proxy) answer(w io.Writer, r *http.Request, base string) bool {
 				}
 			}
 			if utf8.Valid(b) {
-				e.Response = scrub(string(b))
+				e.Response = secretWord.ReplaceAllString(string(b), "SCRUBBED")
 			} else {
 				e.Base64, e.Response = true, base64.StdEncoding.EncodeToString(b)
 			}
@@ -265,5 +265,9 @@ func sortedURI(u *url.URL) string {
 
 // Every credential shape the forges issue, plus PEM keys and JWTs.
 var secretRE = regexp.MustCompile(`gh[opsur]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|gl(?:pat|dt|rt|cbt|ptt|ft|soat|agent|oas|imt|ffct)-[A-Za-z0-9_\-.]{15,}|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_\-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[^-]*-----END [A-Z ]*PRIVATE KEY-----`)
+
+// In answers, sk- counts only at the start of a word: cutting it out of a branch name breaks git's length-counted lines. Request bodies keep
+// the older rule, because the recorded ones are looked up by their text.
+var secretWord = regexp.MustCompile(strings.Replace(secretRE.String(), "|sk-", `|\bsk-`, 1))
 
 func scrub(s string) string { return secretRE.ReplaceAllString(s, "SCRUBBED") }

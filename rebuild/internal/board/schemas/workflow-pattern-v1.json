@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://medici-finance.github.io/assay/schemas/workflow-pattern-v1.json",
+  "title": "workflow-pattern-v1",
+  "description": "Machine-readable contract for a workflow-pattern-v1 document (spec/workflow-pattern-v1.md). A pattern is a small directed graph of nodes and edges: each node is a durable-boundary execution contract (kind, role, inputs, outputs, evidence, effects, budget, outcomes); `risk-input` maps a risk-class verdict to the mandatory gate nodes it requires; `join` names the node carrying the integration check. This contract is DESCRIPTIVE of the per-file, frontmatter-shape rules only: required keys, field types, and closed value sets. It deliberately does NOT encode the cross-field rules `statusgen patterns --lint` owns (a node's effect kind must be permitted for its role; a node whose evidence includes `review` must have a role distinct from every node that produced its inputs; `join` must name a `check` node) — those need the pattern's own edges and node graph resolved, which a per-value schema cannot express. Where the two would disagree the schema is the LOOSER of the two on purpose.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "pattern", "version", "risk-input", "nodes", "edges", "join"],
+  "properties": {
+    "schema": {
+      "description": "The opt-in schema marker. Its presence is what selects a file for validation; for this contract it is exactly workflow-pattern-v1.",
+      "const": "workflow-pattern-v1"
+    },
+    "pattern": {
+      "description": "The pattern's own name (e.g. `implementation`, `research`).",
+      "type": "string"
+    },
+    "version": {
+      "description": "Bumped on every node/edge/evidence edit after the pattern's first review.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "risk-input": {
+      "description": "Risk-class verdict to mandatory gate-node-id list. All four verdicts MUST be present — a pattern that does not state what an `elevated` or `human` risk class requires cannot be instantiated against one. Presence of all four keys is a MUST-rule the lint checks against the resolved document (`pattern-risk-input-missing-verdict`), not a schema `required` list here, so a missing verdict is reported as a MUST-rule violation, distinct from a shape violation, per spec/workflow-pattern-v1.md §8.2.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "low": { "type": "array", "items": { "type": "string" } },
+        "standard": { "type": "array", "items": { "type": "string" } },
+        "elevated": { "type": "array", "items": { "type": "string" } },
+        "human": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "nodes": {
+      "description": "The pattern's node set. Every node sits at a durable boundary (an artifact, an independent check, a human decision, an external effect) — a step that produces none of these is not a node.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "role"],
+        "if": {"properties": {"role": {"const": "human"}}, "required": ["role"]},
+        "then": {"properties": {"kind": {"const": "decision"}, "effects": {"maxItems": 0}}},
+        "properties": {
+          "id": {
+            "description": "The node's identity within this pattern. Referenced by edges, `join`, `risk-input` gate lists and other nodes' `effects[].target`.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Exactly one node kind. `artifact` produces a durable output; `check` is an independent verification (review or verify); `decision` is a human or desk disposition; `effect` performs an action with external consequence.",
+            "type": "string",
+            "enum": ["artifact", "check", "decision", "effect"]
+          },
+          "role": {
+            "description": "A topology role, or human for an effect-free decision only. Human binds no actor or capability; its decision is an external authenticated act.",
+            "type": "string",
+            "enum": ["desk", "reviewer", "verifier", "worker", "human"]
+          },
+          "inputs": {
+            "description": "What this node needs before it can run. An item names exactly one of `artifact` (the artifact kind it consumes; `revision` optionally pins which revision, e.g. `brief.version`) or `signal` (an external signal that starts an instance; entry nodes only). Exactly-one-of is the lint's `pattern-signal-input` rule, not a schema rule.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "artifact": { "type": "string" },
+                "revision": { "type": "string" },
+                "signal": {
+                  "description": "A signal input (spec/workflow-pattern-v1.md §4.3). `source` names where the signal comes from; `liveness-check` states, in words a verifier can check, how a dead source is detected; `classes` names the `signal-classes` ids this input admits.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["source", "liveness-check", "classes"],
+                  "properties": {
+                    "source": { "type": "string" },
+                    "liveness-check": { "type": "string" },
+                    "classes": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+                  }
+                }
+              }
+            }
+          },
+          "outputs": {
+            "description": "The durable artifacts this node produces, by name. An `effects[].target` naming one of these is how the node's own effects stay owned by its own output.",
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "evidence": {
+            "description": "The claims this node owes, each in words a verifier can check.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "claim"],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["command", "review", "witness", "observe"]
+                },
+                "claim": { "type": "string" },
+                "mandatory": { "type": "boolean" },
+                "signal": { "type": "string", "description": "kind: observe ONLY — the named signal watched over `window` after a change lands (e.g. an error-rate metric, an alert). Meaningless for any other kind; a conforming implementation declares `observe` only where a deploy exists (spec/workflow-pattern-v1.md §4.1) — where none exists the kind is omitted, never recorded with these fields empty as \"n/a\"." },
+                "band": { "type": "string", "description": "kind: observe ONLY — the acceptable range/threshold the signal must stay within for the claim to resolve `pass` (e.g. \"error rate < 1%\")." },
+                "window": { "type": "string", "description": "kind: observe ONLY — how long after the change lands the signal is watched (e.g. \"PT1H\", \"24h\")." },
+                "source": { "type": "string", "description": "kind: observe ONLY — where the coverage rule reads the signal FROM. An unreadable source resolves the claim to could-not-check, never pass (graph-execution/03)." }
+              }
+            }
+          },
+          "effects": {
+            "description": "External-consequence actions this node performs. The lint's `pattern-effect-exceeds-role` rule refuses a node whose effect kind is not permitted for its role (spec/workflow-pattern-v1.md §4's role-to-effect-kind table).",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "target"],
+              "properties": {
+                "kind": { "type": "string" },
+                "target": { "type": "string" }
+              }
+            }
+          },
+          "budget": {
+            "description": "Attempt/retry budget for this node.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "attempts": { "type": "integer", "minimum": 1 }
+            }
+          },
+          "outcomes": {
+            "description": "Non-success dispositions this node may end in.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "wait": { "type": "array", "items": { "type": "string" } },
+              "fail": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "options": {
+            "description": "Decision nodes only: the choices a person closes the decision with. Not a synonym for `outcomes`, which names non-success dispositions.",
+            "type": "array",
+            "minItems": 2,
+            "items": { "type": "string" }
+          },
+          "default": {
+            "description": "Decision nodes only: the recommended next step, one of `options`. A recommendation shown to the person who closes the decision and nothing more: it never closes a decision on a timeout, when no one answers, or by any act but the person's own.",
+            "type": "string"
+          },
+          "containment": {
+            "description": "The closed containment taxonomy, on the one effect-free human containment decision of a signal pattern (`pattern-containment-set`).",
+            "type": "array",
+            "minItems": 5,
+            "items": { "type": "string", "enum": ["quarantine", "rollback", "secondary-auth", "stop", "none-needed"] }
+          }
+        }
+      }
+    },
+    "signal-classes": {
+      "description": "Signal patterns only (spec/workflow-pattern-v1.md §4.3): the classes of signal the pattern's signal input admits, each with its exit node(s), admission predicate, optional culprit record, remedy set, refused paths and limits. Cross-field rules (exits are nodes, admission and the `.github/` floor fail closed on any effect-bearing node) are lint rules.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "limits"],
+        "properties": {
+          "id": { "type": "string" },
+          "exit": { "type": "string", "description": "The class's single exit node id, for a class with no culprit record." },
+          "admission": {
+            "description": "Which runs may start an instance of this class. A `push-refs` entry is a fully qualified ref (`refs/heads/main`), never a bare branch name.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["triggers"],
+            "properties": {
+              "triggers": { "type": "array", "items": { "type": "string", "enum": ["schedule", "push"] } },
+              "push-refs": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "culprit-record": {
+            "description": "What a culprit record holds for a class with a mechanical exit.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fields", "default-class", "withheld"],
+            "properties": {
+              "fields": { "type": "array", "items": { "type": "string" } },
+              "default-class": { "type": "string", "enum": ["mechanical", "judgement"] },
+              "withheld": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["class", "file"],
+                "properties": {
+                  "class": { "type": "string", "enum": ["mechanical", "judgement"] },
+                  "file": { "type": "null" }
+                }
+              }
+            }
+          },
+          "mechanical-exit": { "type": "string", "description": "The node id a culprit recorded `mechanical` goes to." },
+          "judgement-exit": { "type": "string", "description": "The node id every other culprit class, unresolved included, goes to." },
+          "remedies": { "type": "array", "items": { "type": "string" } },
+          "refused-paths": { "type": "array", "items": { "type": "string" } },
+          "limits": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["dedupe", "open-ceiling", "rate", "on-exceed"],
+            "properties": {
+              "dedupe": { "const": "per-culprit" },
+              "open-ceiling": { "type": "integer", "minimum": 1 },
+              "rate": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["count", "window"],
+                "properties": {
+                  "count": { "type": "integer", "minimum": 1 },
+                  "window": { "type": "string" }
+                }
+              },
+              "on-exceed": { "const": "escalate" }
+            }
+          }
+        }
+      }
+    },
+    "edges": {
+      "description": "Directed edges between node ids.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" }
+        }
+      }
+    },
+    "join": {
+      "description": "The node id carrying the integration check. MUST name a `check`-kind node (`statusgen patterns --lint`'s `pattern-join-not-check` rule).",
+      "type": "string"
+    }
+  }
+}

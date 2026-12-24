@@ -45,6 +45,10 @@ type gateRecord struct {
 	garbled                  bool // frontmatter present but unparseable
 	hasRow, archived, active bool
 	ids                      []string // permanent ids
+	names                    []string // every spelling of its number
+	brief                    string   // the global id it declares
+	version                  uint64
+	links                    []string // the ruling of each of its files
 	prints                   []string // everything read, to tell an unchanged record
 	ambiguous, unreadable    string
 
@@ -183,6 +187,7 @@ func (b gateBoard) addFile(v *View, tree, stream, num, p, readme string, kind en
 		front = v.gateFront(string(raw))
 	}
 	g := b.at(stream+"/"+unpadded(num), tree)
+	addOnce(&g.names, stream+"/"+num)
 	g.files++
 	g.fileNames = append(g.fileNames, p)
 	if unreadable != "" {
@@ -193,10 +198,15 @@ func (b gateBoard) addFile(v *View, tree, stream, num, p, readme string, kind en
 			g.unreadable += "; " + unreadable
 		}
 	} else {
-		g.prints = append(g.prints, fmt.Sprintf("file %s %+v", p, front))
+		printed := front
+		printed.version = 0
+		g.prints = append(g.prints, fmt.Sprintf("file %s %+v", p, printed))
+		if front.ruling != "" {
+			g.links = append(g.links, front.ruling)
+		}
 	}
 	if g.path == "" {
-		g.path, g.gate, g.issue, g.ruling = p, front.gate, front.issue, front.ruling
+		g.path, g.gate, g.issue, g.ruling, g.brief, g.version = p, front.gate, front.issue, front.ruling, front.brief, front.version
 		if g.board == "" {
 			g.board = stream + "/" + num
 		}
@@ -239,6 +249,7 @@ func (b gateBoard) addRows(tree, stream, readme string, kind entryKind, read fun
 	for _, r := range rows {
 		name := stream + "/" + r.Num
 		g := b.at(stream+"/"+unpadded(r.Num), tree)
+		addOnce(&g.names, name)
 		g.rows++
 		g.rowNames = append(g.rowNames, name)
 		if g.readme == "" {
@@ -277,6 +288,7 @@ func (g *gateRecord) settle() {
 type gateFront struct {
 	gate, id, brief, ruling string
 	issue                   int
+	version                 uint64
 	garbled                 bool
 }
 
@@ -295,6 +307,11 @@ func (v *View) gateFront(raw string) gateFront {
 			return strings.TrimSpace(s)
 		}
 		f = gateFront{gate: lower(text("gate")), id: text("id"), brief: text("brief"), ruling: text("ruling")}
+		if n, ok := data["version"].(int); ok && n > 0 {
+			f.version = uint64(n)
+		} else if n, ok := data["version"].(uint64); ok {
+			f.version = n
+		}
 		switch n := data["decision-issue"].(type) {
 		case int:
 			f.issue = n
@@ -306,7 +323,8 @@ func (v *View) gateFront(raw string) gateFront {
 	})
 }
 
-func (v *View) gatesOnDisk() gateBoard {
+// gatesOnDisk reads the board as it stands, or as it would with one file rewritten.
+func (v *View) gatesOnDisk(rewritten string, text []byte) gateBoard {
 	var entries []boardEntry
 	add := func(rel string, mode fs.FileMode) bool {
 		kind := strange
@@ -341,7 +359,12 @@ func (v *View) gatesOnDisk() gateBoard {
 	if fi, err := os.Lstat(v.path("docs")); err == nil && add("docs", fi.Mode()) {
 		walk("docs", 0)
 	}
-	return v.readGates(entries, func(rel string) ([]byte, error) { return v.read(filepath.Join(v.root, filepath.FromSlash(rel))) })
+	return v.readGates(entries, func(rel string) ([]byte, error) {
+		if rel == rewritten {
+			return text, nil
+		}
+		return v.read(filepath.Join(v.root, filepath.FromSlash(rel)))
+	})
 }
 
 func (v *View) gatesAt(rev string) (gateBoard, error) {
@@ -422,8 +445,30 @@ func samePairs(base, head gateBoard, byID map[string][]*gateRecord) map[*gateRec
 	return same
 }
 
-// judgeGates returns one refusal for each brief the change moves, ungates, drops or blurs without a recorded ruling.
-func judgeGates(base, head gateBoard) (refused []string) {
+// gateFault is a brief the change moves, ungates, drops or blurs: the ruling it records for that, or what is missing.
+type gateFault struct {
+	*gateRecord
+	was     []*gateRecord // the same brief at the base
+	where   string
+	what    string
+	ruled   *gateRecord // whose ruling covers it
+	missing string
+}
+
+// refusal is what an offline check can say of it; "" when a ruling is recorded.
+func (f gateFault) refusal() string {
+	if f.missing == "" {
+		return ""
+	}
+	subject := " is gate: human"
+	if f.scope() {
+		subject = " is a board path"
+	}
+	return fmt.Sprintf("%s: decision-gate hold (%s): %s and this change %s, but %s. %s", f.where, gateSpec, f.board+subject, f.what, f.missing,
+		"This offline check looked only for a well-formed ruling link; it cannot tell who wrote the linked comment — the network pass (statusgen --decision-gate, also run by --corroborate) checks that.")
+}
+
+func judgeGates(base, head gateBoard) (faults []gateFault) {
 	byID := map[string][]*gateRecord{}
 	for _, k := range base.keys() {
 		for _, id := range base[k].ids {
@@ -431,18 +476,15 @@ func judgeGates(base, head gateBoard) (refused []string) {
 		}
 	}
 	same, kept := samePairs(base, head, byID), map[*gateRecord]bool{}
-	refuse := func(g *gateRecord, readmeFirst bool, what, missing string) {
+	fault := func(g *gateRecord, was []*gateRecord, readmeFirst bool, what string) *gateFault {
 		where := g.path
 		if readmeFirst && g.readme != "" || where == "" {
 			where = g.readme
 		}
-		subject := " is gate: human"
-		if g.scope() {
-			subject = " is a board path"
-		}
-		refused = append(refused, fmt.Sprintf("%s: decision-gate hold (%s): %s and this change %s, but %s. %s", where, gateSpec, g.board+subject, what, missing,
-			"This offline check looked only for a well-formed ruling link; it cannot tell who wrote the linked comment — the network pass (statusgen --decision-gate, also run by --corroborate) checks that."))
+		faults = append(faults, gateFault{gateRecord: g, was: was, where: where, what: what})
+		return &faults[len(faults)-1]
 	}
+	refuse := func(g *gateRecord, what, missing string) { fault(g, nil, false, what).missing = missing }
 	for _, k := range head.keys() {
 		h, b := head[k], base[k]
 		wasHuman := b != nil && b.gate == "human"
@@ -455,7 +497,7 @@ func judgeGates(base, head gateBoard) (refused []string) {
 		unchanged := b != nil && b.print() == h.print()
 		if h.unreadable != "" {
 			kept[b] = true
-			refuse(h, false, fmt.Sprintf("leaves a board record the hold cannot read the way the board reads it (%s), so its gate, status and ruling cannot be judged — it is refused, never taken as carrying no gate", h.unreadable), noRulingForUnreadable(h))
+			refuse(h, fmt.Sprintf("leaves a board record the hold cannot read the way the board reads it (%s), so its gate, status and ruling cannot be judged — it is refused, never taken as carrying no gate", h.unreadable), noRulingForUnreadable(h))
 			if h.scope() {
 				continue
 			}
@@ -465,12 +507,12 @@ func judgeGates(base, head gateBoard) (refused []string) {
 		}
 		if h.unreadable == "" && h.archived && !h.active && lower(strings.TrimSpace(h.status)) != "done" && !unchanged {
 			kept[b] = true
-			refuse(h, false, fmt.Sprintf("leaves it only as a row in an archived stream index at status %q — archived work is completed work, so a brief whose decision is still owed is off the active board there", h.status), "no recorded ruling can stand for archiving a brief that is not done — keep its stream under docs/streams until the brief is done (a stream directory moves to docs/archive only when every gate: human brief in it is done), then archive it in a change of its own")
+			refuse(h, fmt.Sprintf("leaves it only as a row in an archived stream index at status %q — archived work is completed work, so a brief whose decision is still owed is off the active board there", h.status), "no recorded ruling can stand for archiving a brief that is not done — keep its stream under docs/streams until the brief is done (a stream directory moves to docs/archive only when every gate: human brief in it is done), then archive it in a change of its own")
 			continue
 		}
 		if h.ambiguous != "" && !unchanged {
 			kept[b] = true
-			refuse(h, false, fmt.Sprintf("leaves its board id resolving to more than one record (%s), so no single status move can be judged", h.ambiguous), "no recorded ruling can stand for a board id that resolves to more than one record — give each brief its own board number (and each stream its own name across docs/streams and docs/archive), then make the status move in a change of its own")
+			refuse(h, fmt.Sprintf("leaves its board id resolving to more than one record (%s), so no single status move can be judged", h.ambiguous), "no recorded ruling can stand for a board id that resolves to more than one record — give each brief its own board number (and each stream its own name across docs/streams and docs/archive), then make the status move in a change of its own")
 			continue
 		}
 		moved, from := gateMove(h, same[h])
@@ -490,9 +532,8 @@ func judgeGates(base, head gateBoard) (refused []string) {
 			what = append(what, relabelled(h))
 		}
 		if len(what) > 0 {
-			if missing := missingRuling(h, same[h]); missing != "" {
-				refuse(h, moved && h.pr == 0, strings.Join(what, "; and "), missing)
-			}
+			f := fault(h, same[h], moved && h.pr == 0, strings.Join(what, "; and "))
+			f.ruled, f.missing = recordedRuling(h, same[h])
 		}
 	}
 	for _, k := range base.keys() {
@@ -501,7 +542,7 @@ func judgeGates(base, head gateBoard) (refused []string) {
 			continue
 		}
 		if b.scope() {
-			refuse(b, false, fmt.Sprintf("is judged against a base board record the hold could not read the way the board reads it (%s), and no brief after the change stands for it, so what the change does to it cannot be judged", b.unreadable), noRulingForUnreadable(b))
+			refuse(b, fmt.Sprintf("is judged against a base board record the hold could not read the way the board reads it (%s), and no brief after the change stands for it, so what the change does to it cannot be judged", b.unreadable), noRulingForUnreadable(b))
 			continue
 		}
 		why := "and it has no permanent id:"
@@ -512,11 +553,10 @@ func judgeGates(base, head gateBoard) (refused []string) {
 		if h := head[k]; h != nil && b.hasRow && !h.hasRow {
 			what = fmt.Sprintf("drops it — its README row for board id %s is gone, and a brief file left behind (at the stream root, under done/ or in the archive tree) is not a brief on the board", b.board)
 		}
-		if missing := missingRuling(b, nil); missing != "" {
-			refuse(b, false, what, missing)
-		}
+		f := fault(b, nil, false, what)
+		f.ruled, f.missing = recordedRuling(b, nil)
 	}
-	return refused
+	return faults
 }
 
 // gateMove says whether h stands higher than any base record of the same brief did, and where that one stood.
@@ -554,27 +594,29 @@ func noRulingForUnreadable(g *gateRecord) string {
 	return "no recorded ruling can stand for a brief file the hold cannot read the way the board reads it — replace the link, submodule or unreadable file with a plain file holding the brief (the hold then reads the base's record as gate: human with no ruling), and make any status move in a change of its own"
 }
 
-// missingRuling is why no recorded ruling covers the change; "" when the brief, or its record at the base, links one.
-func missingRuling(g *gateRecord, was []*gateRecord) string {
+// recordedRuling is the record, of the brief or of the same brief at the base, that links a ruling on its decision issue, or why none does.
+func recordedRuling(g *gateRecord, was []*gateRecord) (ruled *gateRecord, missing string) {
 	for _, c := range append([]*gateRecord{g}, was...) {
-		if issue, ok := rulingIssue(c.ruling); c.ambiguous == "" && c.unreadable == "" && c.issue != 0 && ok && issue == c.issue {
-			return ""
+		if link, ok := parseRuling(c.ruling); c.ambiguous == "" && c.unreadable == "" && c.issue != 0 && ok && link.issue == c.issue {
+			return c, ""
 		}
 	}
-	issue, ok := rulingIssue(g.ruling)
+	link, ok := parseRuling(g.ruling)
 	switch {
 	case g.unreadable != "":
-		return fmt.Sprintf("its brief file is a record the hold cannot read the way the board reads it (%s), so no recorded ruling can be read off it — replace it with a plain file first", g.unreadable)
+		missing = fmt.Sprintf("its brief file is a record the hold cannot read the way the board reads it (%s), so no recorded ruling can be read off it — replace it with a plain file first", g.unreadable)
 	case g.ambiguous != "":
-		return fmt.Sprintf("its board id resolves to more than one record (%s), so no single recorded ruling can stand for it — give each brief its own board number first", g.ambiguous)
+		missing = fmt.Sprintf("its board id resolves to more than one record (%s), so no single recorded ruling can stand for it — give each brief its own board number first", g.ambiguous)
 	case g.issue == 0:
-		return "no decision issue is recorded (frontmatter decision-issue: is absent) — no decision issue at all is a refusal, not a pass; file the brief's decision issue, record its number in decision-issue:, and record the ruling once given"
+		missing = "no decision issue is recorded (frontmatter decision-issue: is absent) — no decision issue at all is a refusal, not a pass; file the brief's decision issue, record its number in decision-issue:, and record the ruling once given"
 	case g.ruling == "":
-		return fmt.Sprintf("decision issue #%d has no recorded ruling (frontmatter ruling: is absent) — once a human rules on #%d, link the ruling comment in ruling:", g.issue, g.issue)
+		missing = fmt.Sprintf("decision issue #%d has no recorded ruling (frontmatter ruling: is absent) — once a human rules on #%d, link the ruling comment in ruling:", g.issue, g.issue)
 	case !ok:
-		return fmt.Sprintf("ruling: %q is not an issue-comment URL of the form %s", g.ruling, rulingForms)
+		missing = fmt.Sprintf("ruling: %q is not an issue-comment URL of the form %s", g.ruling, rulingForms)
+	default:
+		missing = fmt.Sprintf("ruling: links a comment on #%d, not on the recorded decision issue #%d", link.issue, g.issue)
 	}
-	return fmt.Sprintf("ruling: links a comment on #%d, not on the recorded decision issue #%d", issue, g.issue)
+	return nil, missing
 }
 
 func decisionHold(v *View) (r report) {
@@ -590,7 +632,7 @@ func decisionHold(v *View) (r report) {
 		r.note("decision-gate hold (%s) did not run: .git is absent, so there is no base to judge a status move against", gateSpec)
 		return r
 	}
-	head, base := merging.moved(v.gatesOnDisk()), v.git.mergeBase(remoteMain)
+	head, base := merging.moved(v.gatesOnDisk("", nil)), v.git.mergeBase(remoteMain)
 	guarded := guardedList(head)
 	if base == "" {
 		if guarded != "" {
@@ -607,7 +649,11 @@ func decisionHold(v *View) (r report) {
 	} else if err != nil {
 		r.note("decision-gate hold (%s) could not check: the board at the base %s could not be read (%v); no gate: human brief is at implemented or later, so there is nothing to refuse", gateSpec, base, err)
 	} else {
-		r.P = judgeGates(was, head)
+		for _, f := range judgeGates(was, head) {
+			if why := f.refusal(); why != "" {
+				r.P = append(r.P, why)
+			}
+		}
 	}
 	return r
 }

@@ -42,16 +42,13 @@ func readDetail(it item) detail {
 	return detail{true, is.Body, cs, ruling.ReadBrief(f, repo, is.Body)}
 }
 
-// listComments reads a thread over GitHub's REST lists, whole or not at all.
+// listComments reads a thread over GitHub's REST lists, whole or not at all. No other forge has a reader yet.
 func listComments(repo forge.Repo, number int) (out []comment, ok bool) {
 	role, _, err := cred.SessionRole("deskinbox")
 	if err != nil {
 		return nil, false
 	}
-	if res, err := forge.KindFor(repo); err == nil && res.Kind != forge.KindGitHub {
-		return nil, false // there is no reader for another forge yet
-	}
-	token, _, err := cred.RoleToken(role, repo.Slug())
+	token, _, err := forge.AppToken(role, repo.Slug())
 	if err != nil {
 		return nil, false
 	}

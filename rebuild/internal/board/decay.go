@@ -3,6 +3,7 @@ package board
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -108,17 +109,25 @@ func (v *View) deadBranches() (map[string]bool, error) {
 	if forgeOf(host) == "gitlab" {
 		gap("dead claims read from GitLab")
 	}
-	if strings.HasPrefix(os.Getenv("GIT_CONFIG_KEY_0"), "grep.") {
-		gap("dead claims inside an admitted Verify row")
-	}
-	endpoint, vars := strings.TrimSpace(os.Getenv("GITHUB_GRAPHQL_URL")), []string{"GH_TOKEN", "GITHUB_TOKEN"}
+	endpoint, vars := strings.TrimSpace(os.Getenv("GITHUB_GRAPHQL_URL")), dotcomTokens
 	enterprise := endpoint == "" && forgeOf(host) == "github" && host != "github.com" && !strings.HasSuffix(host, ".github.com")
 	if enterprise {
-		endpoint, vars = "https://"+host+"/api/graphql", []string{"GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+		endpoint, vars = "https://"+host+"/api/graphql", enterpriseTokens
 	} else if endpoint == "" {
 		endpoint = "https://api.github.com/graphql"
 	}
 	token, source := "", ""
+	if insideRow() {
+		ignored := " (" + strings.Join(vars, " and ") + " are not read there)"
+		secret, err := runToken()
+		if err != nil {
+			return nil, errors.New("could-not-check: " + err.Error() + ignored)
+		}
+		if enterprise {
+			return nil, errors.New("could-not-check: the verifier's run-scoped read-only credential is issued for github.com and is never sent to " + host + ignored)
+		}
+		token, source = secret, "the verifier's run-scoped read-only credential"
+	}
 	for _, k := range vars {
 		if t := strings.TrimSpace(os.Getenv(k)); t != "" && token == "" {
 			token, source = t, k

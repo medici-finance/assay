@@ -109,6 +109,9 @@ func (h *tableHistory) approved(a amendment) error {
 	if !githubOriginRe.MatchString(h.v.git.line("config", "--local", "--get-all", "remote.origin.url")) {
 		gap("the authority of an origin that is not one plain github.com address")
 	}
+	if h.v.Approvals {
+		gap("a human approval read from the forge")
+	}
 	return a.fault("could-not-check human authority: --acceptance-forge is required")
 }
 

@@ -1,4 +1,4 @@
-package readercaps
+package readers
 
 import (
 	"encoding/json"
@@ -14,7 +14,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/medici-finance/assay/rebuild/internal/briefdoc"
-	"github.com/medici-finance/assay/rebuild/internal/kit"
 )
 
 func requirementsOf(raw []byte) (Requirements, error) {
@@ -204,41 +203,19 @@ func ReadRecord(root, name string, reader Advertisement) ([]byte, Result) {
 	return raw, r
 }
 
-// ForTool is what this release of a desk command can read.
-func ForTool(tool string) Advertisement {
-	schemas := briefdoc.SchemaVersions()
-	if kit.BelowV1(kit.ReleaseTagOrDev()) {
-		schemas = []string{"brief-v1"}
-	}
-	return NewAdvertisement(tool, kit.ReleaseTagOrDev(), Operation{"syntax", schemas, []string{}},
-		Operation{"preflight", []string{requirementsSchema}, []string{"required-semantics-v1"}})
-}
-
-// RefuseTree ends a desk command that is too old for a tree it was pointed at with --root, or for this one.
-func RefuseTree(tool string, args []string, w io.Writer) error {
-	roots := kit.RootsFromArgs(args)
-	if r := CheckTree(roots, ForTool(tool)); r.State != Supported {
-		fmt.Fprintf(w, "%s: reader capabilities: %s\n", tool, r.Reason)
-		if r.State == Unsupported {
-			return kit.Exit(kit.ExitRefused)
-		}
-		return kit.Exit(kit.ExitUnverifiable)
-	}
-	if version := kit.ReleaseTagOrDev(); kit.BelowV1(version) && slices.ContainsFunc(roots, hasBriefV2) {
-		fmt.Fprintf(w, "%s: tree is brief-v2; this %s is %s; run assay:upgrade-assay\n", tool, tool, version)
-		return kit.Exit(kit.ExitUnverifiable)
-	}
-	return nil
-}
-
-func hasBriefV2(root string) (found bool) {
+// HoldsSchema is whether any brief below root declares one of the schemas.
+func HoldsSchema(root string, schemas ...string) (found bool) {
 	_ = filepath.WalkDir(filepath.Join(root, "docs", "streams"), func(path string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() || !strings.HasPrefix(e.Name(), "brief-") || !strings.HasSuffix(e.Name(), ".md") {
 			return nil
 		}
 		raw, _ := os.ReadFile(path)
 		for line := range strings.SplitSeq(string(raw), "\n") {
-			if t := strings.TrimSpace(line); t == "schema: brief-v2" || t == `schema: "brief-v2"` {
+			schema, ok := strings.CutPrefix(strings.TrimSpace(line), "schema: ")
+			if bare, quoted := strings.CutPrefix(schema, `"`); quoted && strings.HasSuffix(bare, `"`) {
+				schema = bare[:len(bare)-1]
+			}
+			if ok && slices.Contains(schemas, schema) {
 				found = true
 				return filepath.SkipAll
 			}

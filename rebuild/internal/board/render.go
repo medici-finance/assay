@@ -172,7 +172,7 @@ func (v *View) holdBanners(p *page, n *nextUp) {
 	for _, c := range n.coverage {
 		p.para("> **DRIVE COVERAGE — %s**", c)
 	}
-	if len(v.streams) > 0 && len(ds.active) > 0 {
+	if len(v.streams) > 0 && len(ds.active) > 0 && v.MainHealth.State == "" {
 		p.para("> **COULD NOT CHECK — %s**", mainUnknown)
 	}
 	list := func(format string, ids []string) {
@@ -280,22 +280,15 @@ func (v *View) renderPicks(p *page, n *nextUp) {
 }
 
 func (v *View) deliveryWaits(p *page) {
-	var rows []string
-	for _, s := range v.streams {
-		for _, b := range s.Briefs {
-			if id := s.Name + "/" + b.Num; b.Status == "todo" && v.eligibility()[id] != nil {
-				for _, producer := range v.eligibility()[id].waits {
-					rows = append(rows, fmt.Sprintf("| %s | %s | could-not-check (`receipt-unavailable-offline`) | — | derive receipts with --consumer-receipts --forge |", id, producer))
-				}
-			}
-		}
+	waits := v.awaited()
+	if len(waits) == 0 {
+		return
 	}
-	if len(rows) > 0 {
-		slices.Sort(rows)
-		p.section("## Waiting on a delivery")
-		p.para("%s", "_A consumer whose producer declares a `handoffs:` entry for it starts from a consumer receipt for the producer's landed delivery, before the producer is verified. Each row is one handoff edge: the receipt digest and landing commit, or the one hold code and its owner. Offline the edge is could-not-check and the consumer waits as before._")
-		p.table("Consumer", "Producer", "Receipt or hold", "Owner", "Next act")
-		p.line("%s", strings.Join(rows, "\n"))
+	p.section("## Waiting on a delivery")
+	p.para("%s", "_A consumer whose producer declares a `handoffs:` entry for it starts from a consumer receipt for the producer's landed delivery, before the producer is verified. Each row is one handoff edge: the receipt digest and landing commit, or the one hold code and its owner. Offline the edge is could-not-check and the consumer waits as before._")
+	p.table("Consumer", "Producer", "Receipt or hold", "Owner", "Next act")
+	for _, h := range waits {
+		p.line("| %s | %s | could-not-check (`%s`) | — | %s |", h.Consumer, h.Producer, h.Reason, h.Next)
 	}
 }
 
@@ -369,22 +362,7 @@ func (v *View) queues(p *page, ages map[string]string) {
 		counts[waitDesk], counts[waitHuman], counts[waitRework], counts[waitEnv], counts[waitRunner], total)
 	p.para("%s", "_Gate-queue ordered by score: priorityWeight + staleness×stalenessPerDay + valueWeight + unblocksWeight×blockedCount. The weights are an evolving heuristic (F-09 discipline) — not a claim of truth. Board bucketed by owner (docs/board.md): four owned queues — the driver's human gate, workers' implementer rework, an operator's environment-blocked rows, and runner-pending rows CI or the verify runner moves — then the desk's judgement queue. Each row names its owner and its next act; a row whose inputs cannot be read is could-not-check, never a bucket. Paused and parked streams are not bucketed and count only in the total._")
 	p.para("%s", unrunLegend)
-	var rows []gateRow
-	for _, s := range v.streams {
-		for i := range s.Briefs {
-			if b := &s.Briefs[i]; in(b.Status, "implemented", "verified") {
-				g := gateRow{pick: pick{s: s, b: b}, place: v.placed(s, b)}
-				g.score, g.blocked = v.scorer().score(s, b)
-				rows = append(rows, g)
-			}
-		}
-	}
-	slices.SortFunc(rows, func(a, b gateRow) int {
-		if d := b.score - a.score; d != 0 {
-			return d
-		}
-		return strings.Compare(a.s.Name+"\x00"+a.b.Num, b.s.Name+"\x00"+b.b.Num)
-	})
+	rows := v.gateRows()
 	for i, q := range []int{waitHuman, waitRework, waitEnv, waitRunner, waitDesk, waitUnchecked, waitPaused, waitParked} {
 		here := slices.DeleteFunc(slices.Clone(rows), func(g gateRow) bool { return g.place.queue != q })
 		if len(here) == 0 && i > 4 {
@@ -566,135 +544,4 @@ func (v *View) openWork(p *page) {
 	}
 	p.section("## Totals")
 	p.line("**%d** streams (**%d** active, **%d** paused%s) · **%d/%d** briefs done%s · completed initiatives: see `docs/archive/`", len(v.streams), state["active"], state["paused"], parked, done, live, retired)
-}
-
-const (
-	itemDone     = "done"
-	itemFlying   = "in-flight"
-	itemReady    = "ready"
-	itemBlocked  = "blocked-on(item)"
-	itemReview   = "blocked-on(review)"
-	itemOperator = "blocked-on(operator-act)"
-	itemNoBrief  = "blocked-on(needs-brief)"
-	itemTracked  = "tracked"
-)
-
-func (v *View) driveState(s *Stream, b *Brief, held map[string]bool) string {
-	waits := false
-	switch {
-	case settled(b.Status), isWithdrawn(b.Status):
-		return itemDone
-	case b.Status == "implemented":
-		return itemReview
-	case b.Status == "in-progress", b.Status != "blocked" && held[s.Name+"/"+b.Num]:
-		return itemFlying
-	case b.Status == "blocked":
-		waits = true
-	case b.Schema == placeholderV1:
-		waits = b.Blocked != ""
-	case b.Schema != "":
-		waits = v.eligibility()[s.Name+"/"+b.Num].held()
-	default:
-		waits = slices.ContainsFunc(s.Briefs, func(o Brief) bool { return o.Wave < b.Wave && !settled(o.Status) && !isWithdrawn(o.Status) })
-	}
-	if waits {
-		return itemBlocked
-	}
-	return itemReady
-}
-
-// driveBoards shows each active drive: what state it is in, what waits on the operator, and where its briefs stand.
-func (v *View) driveBoards(p *page, n *nextUp) {
-	active := v.drives().active
-	if len(active) == 0 {
-		return
-	}
-	heartbeat := "unknown"
-	if c := v.git.lastCommit("STATUS.md"); c != nil {
-		heartbeat = v.git.line("log", "-1", "--format=%h %cI", c.id, "--")
-	}
-	today := v.now.UTC().Truncate(24 * time.Hour)
-	for _, d := range active {
-		type act struct {
-			n, days  int
-			unblocks string
-		}
-		var acts []act
-		refs, total := map[string][]string{}, 0
-		for _, it := range d.Items {
-			name, num, _ := strings.Cut(it.Brief, "/")
-			if it.kind == "stream" {
-				name, num = it.Stream, ""
-			}
-			switch it.kind {
-			case "stream", "brief":
-				for _, s := range v.streams {
-					for i := range s.Briefs {
-						if b := &s.Briefs[i]; s.Name == name && (num == "" || b.Num == num) {
-							state := v.driveState(s, b, n.claims.held)
-							refs[state] = append(refs[state], s.Name+"/"+b.Num)
-							total++
-						}
-					}
-				}
-			case "issue":
-				refs[itemTracked] = append(refs[itemTracked], it.Issue)
-			case "operator-act":
-				since := strings.TrimSpace(it.Since)
-				if since == "" {
-					since = d.Starts
-				}
-				days := 0
-				if at, ok := isoDate(since); ok {
-					days = max(int(today.Sub(at).Hours()/24), 0)
-				}
-				refs[itemOperator] = append(refs[itemOperator], "")
-				acts = append(acts, act{len(acts) + 1, days, it.Unblocks})
-			case "plan-gap":
-				refs[itemNoBrief] = append(refs[itemNoBrief], "")
-			}
-		}
-		moving := len(refs[itemReady])+len(refs[itemFlying])+len(refs[itemNoBrief]) > 0
-		state, explain := "ROLLING", "the fleet has dispatchable or in-flight work; no operator action is needed."
-		switch {
-		case moving:
-		case len(refs[itemOperator]) > 0:
-			state, explain = "WAITING-ON-OPERATOR", "nothing is dispatchable until an operator performs the act(s) below — you are the bottleneck."
-		case len(refs[itemReview]) > 0:
-			state, explain = "WAITING-ON-REVIEW", "progress is gated only on review / sign-off; no operator action is needed."
-		case len(refs[itemBlocked]) > 0:
-			state, explain = "STUCK", "the frontier is blocked with nothing dispatchable and no operator/review path — needs attention."
-		}
-		p.section("## Drive: `%s`", d.slug)
-		p.para("**State:** `%s` — %s", state, explain)
-		p.para("_last regen: %s_", heartbeat)
-		if len(acts) > 0 {
-			p.para("**Waiting on you:**")
-			p.table("Act", "Unblocks", "Age", "Issue")
-			slices.SortStableFunc(acts, func(a, b act) int { return b.days - a.days })
-			for _, a := range acts {
-				age, issue := fmt.Sprintf("%d days", a.days), fmt.Sprintf("aging issue (act %d)", a.n)
-				switch a.days {
-				case 0:
-					age, issue = "today", "tracking issue"
-				case 1:
-					age = "1 day"
-				}
-				p.line("| act %d | %s | %s | %s |", a.n, a.unblocks, age, issue)
-			}
-			p.line("")
-		}
-		if total > 0 {
-			p.para("**Progress:** %d/%d brief items done.", len(refs[itemDone]), total)
-		}
-		for _, l := range [][2]string{{"In-flight", itemFlying}, {"Blocked on review", itemReview}, {"Frontier next", itemReady}} {
-			p.para("**%s:**", l[0])
-			if ids := refs[l[1]]; len(ids) > 0 {
-				p.para("- %s", strings.Join(ids, "\n- "))
-			} else {
-				p.para("_none_")
-			}
-		}
-	}
-	p.line("")
 }

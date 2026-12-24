@@ -194,6 +194,9 @@ func (l Lab) run(c Case, bins []string, replay bool, timeout time.Duration) (*Re
 	script := `set -e
 mount -t overlay overlay -o "lowerdir=$D/seed:$LOWER,upperdir=$D/up,workdir=$D/work" /w
 mkdir -p /w/bin /w/tmp; mount --bind "$D/bin" /w/bin; mount --bind "$D/tmp" /w/tmp; mount --bind /w/tmp /tmp
+# Some commands start git without the proxy setting. The forges' own names lead nowhere in here, so such a request cannot leave the lab.
+{ cat /etc/hosts; echo 127.0.0.1 github.com api.github.com ssh.github.com uploads.github.com codeload.github.com raw.githubusercontent.com objects.githubusercontent.com gitlab.com; } > /w/tmp/hosts
+mount --bind /w/tmp/hosts /etc/hosts; rm /w/tmp/hosts
 cd "/w/$DIR"
 if [ -n "$SETUP" ]; then sh -ec "$SETUP" >/w/tmp/setup.log 2>&1; fi
 unset D LOWER DIR SETUP
@@ -294,7 +297,7 @@ exec "$@"`
 
 var (
 	rfcRE  = regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?|\b\d{8}T\d{6}Z`)
-	durRE  = regexp.MustCompile(`("(?:duration|elapsed|wall|cpu)[A-Za-z_]*"\s*:\s*)[0-9.eE+-]+|\b(?:\d+(?:\.\d+)?(?:ns|µs|ms))\b|\b\d+\.\d+s\b`)
+	durRE  = regexp.MustCompile(`("(?:duration|elapsed|wall|cpu)[A-Za-z_]*"\s*:\s*)[0-9.eE+-]+|\b(?:\d+(?:\.\d+)?(?:ns|µs| ?ms))\b|\b\d+\.\d+s\b`)
 	uuidRE = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 	tmpRE  = regexp.MustCompile(`(tmp/[A-Za-z_.\-]*?)\d{6,}`)
 )

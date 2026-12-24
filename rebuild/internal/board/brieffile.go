@@ -1,6 +1,7 @@
 package board
 
 import (
+	"encoding/json"
 	"fmt"
 	"iter"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/medici-finance/assay/rebuild/internal/briefdoc"
+	"github.com/medici-finance/assay/rebuild/internal/readers"
 )
 
 const (
@@ -35,6 +37,33 @@ func HotfixBase(tag string) (base string, ok bool) {
 		return "", false
 	}
 	return m[1], true
+}
+
+// Schemas are the brief schemas this build reads.
+func Schemas() []string {
+	return slices.Sorted(slices.Values(append(briefdoc.SchemaVersions(), schemaV4)))
+}
+
+func reads() readers.Advertisement {
+	return readers.NewAdvertisement("statusgen", Version, readers.Operation{Operation: "syntax", Schemas: Schemas(), Semantics: []string{}},
+		readers.Operation{Operation: "preflight", Schemas: []string{readers.RequirementsSchema}, Semantics: []string{"required-semantics-v1"}})
+}
+
+// VersionJSON is the answer to version --json: what this build is and what it can read.
+func VersionJSON() string {
+	first := map[string]string{schemaV1: "v0.9.0", schemaV2: "v1.0.0", schemaV3: "v1.0.50"}
+	for _, s := range Schemas() {
+		if first[s] == "" {
+			first[s] = Version
+		}
+	}
+	out, _ := json.Marshal(struct {
+		Version      string                `json:"version"`
+		Schemas      []string              `json:"briefSchemas"`
+		FirstRelease map[string]string     `json:"briefSchemaFirstRelease"`
+		Reads        readers.Advertisement `json:"readerCapabilities"`
+	}{Version, Schemas(), first, reads()})
+	return string(out)
 }
 
 // BriefFile is a typed brief: its frontmatter and the sections the rules read.
@@ -373,7 +402,7 @@ func parseBrief(path, raw string, pinned func(string) string) (*BriefFile, error
 		return nil, fmt.Errorf("%s: frontmatter: %w", path, err)
 	}
 	schema, _ := r.data["schema"].(string)
-	known := append(briefdoc.SchemaVersions(), schemaV4)
+	known := Schemas()
 	if !in(schema, known...) {
 		if !strings.HasPrefix(schema, "brief-v") {
 			return nil, nil

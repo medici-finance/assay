@@ -1,4 +1,4 @@
-package readercaps
+package readers
 
 import (
 	"strings"
@@ -27,7 +27,7 @@ func TestDecodeRefuses(t *testing.T) {
 
 func TestOnlyACurrentAdvertisementCounts(t *testing.T) {
 	a, _ := DecodeAdvertisement([]byte(have))
-	need := Requirements{Schema: requirementsSchema, Required: []Operation{{Operation: "read", Schemas: []string{"a"}, Semantics: []string{}}}}
+	need := Requirements{Schema: RequirementsSchema, Required: []Operation{{Operation: "read", Schemas: []string{"a"}, Semantics: []string{}}}}
 	for _, state := range []string{Missing, Unreadable, Malformed, Stale, ""} {
 		if r := AssessObserved(need, Observation{state, a}); r.State != CouldNotCheck || !strings.Contains(string(r.Reason), "peer advertisement is not current: "+state) {
 			t.Errorf("%q: %+v", state, r)

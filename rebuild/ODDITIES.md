@@ -6,6 +6,13 @@ One line each: tool, input, what it does, where in the old source.
 - `statusgen --lint`: a renamed stream README never finds its old stamps, since `git diff -M` is asked about the new path alone; every stamp in it reads as gained. `humanstamp.go` `detectRename`.
 - `statusgen --lint --diff-base`: every notice keeps the `NOTICE:` lead it was read back with, so it prints `NOTICE: NOTICE:`. `difflint.go` `emitDiffLintResult`.
 - `statusgen --lint --json`: a refused configuration prints the plain `LINT: REFUSED` line, not JSON. `main.go`.
+- `statusgen --roadmap`: the page style holds `%!;(MISSING)`, a percent sign read as a format verb. `roadmap.go`.
+- `statusgen --roadmap`: blockers and P0 findings are matched to a stream by name prefix, so `web` also takes those of `web-old`. `roadmap.go`.
+- `statusgen --register-links`: bare ids become links only when the root is `.`. `registerlinks.go`.
+- `statusgen --bottleneck`: the shift check compares a stage's label with a stage's name, which never match for some stages. `bottleneck.go`.
+- `statusgen --export-evidence`: an `authored:` of only blanks ends the program with a Go panic. `evidenceexport.go`.
+- `statusgen`: under a `GIT_CONFIG_COUNT` it does not know, the reads behind an evidence repair refuse. `gitcore_read.go`.
+- `statusgen --lint`: a risk table with two bad values names whichever its map yields first, so the message varies between runs. `brieffile.go`, `parseRisk`; the same for several published aliases in the register migration message.
 - every GitHub call: an error whose message holds the digits 429 anywhere (an issue number, say) counts as rate limited (`forge_github.go`, `GhRateLimitSignature`).
 - deskdecision ensure: `--repo a/b/c` is taken as owner `a` and name `b/c` and asked of the forge (`decisionensure.go`, `run`).
 - deskdecision ensure: a brief that says `decision-issue: 99999999999999999999` is looked up as the largest integer (`decisionensure.go`, `run`).
@@ -22,20 +29,19 @@ One line each: tool, input, what it does, where in the old source.
 - GitHub ListOpenIssues, change-file and comment decoding: an error for a value of the wrong type names a Go type; the names are kept by hand in `internal/forge/wirenames.go`.
 - deskdecision ensure: `Decision-trigger: spec <!<!-- x -->-- y` is a placeholder, although what remains after removing the comment looks like an open one (`decisionensure.go`, `decisionBlockIsPlaceholder`).
 - repohardenguard: a checklist row with several empty cells is refused naming one of them, picked at random (`checklist.go`, `validate`); the new code always names the first.
+- commsloop: with `DESK_LOOP` unset it sets it to `commsloop`, which is no known loop's name, so it always refuses with exit 6 until an operator sets one (`main.go`).
+- deskdispatch context pickup: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
+- deskdispatch: a kit whose brief declares no scope that can be derived says nothing about write overlap, while fanoutloop prints `scopes: could-not-derive` for the same brief (`dispatch.go`).
 - deskrebaseline: a relative `--root` other than `.` is applied twice for git questions, so those facts read as unknown (`count.go`, `gitOutput` with `-C`).
 - deskrebaseline: a row whose brief is risk-bearing is refused, but its command has already been run (`facts.go`, `gatherRowFacts`).
 - deskrebaseline: a brief whose last line is the header of its Verify table crashes the program with a Go panic, exit 2 (`brief.go`, `parseVerifyRows`).
 - deskflip: the program in `ASSAY_RISK_CALLOUT` is run twice for one flip (`flip.go`).
 - deskautolane: every label swap on ejection or admission fails with "refusing to apply labels with no target kind", after the ejection comment is already posted (`lane.go`, `LabelChange` without its `Target`).
 - deskwt: where git writes relative worktree pointers (`worktree.useRelativePaths`), lock ages and verifier admissions are not found (`lockreclaim.go`, `lockFileMtimes`).
-
 - deskevidence: a brief whose last line is `## Evidence`, with no line end, makes the on-behalf-of stamp panic (exit 2); the new code panics at the same place (`principalstamp.go`, `stampEvidencePrincipal`).
 - deskevidence: any math command the reader does not know, in a Runner cell, counts as showing an App's run (`principalstamp.go`).
 - deskpost: a verify-gate change on GitLab is judged without its issues' labels, so the label that would admit it never does (`target.go`, `comment.go`).
 - deskpost: the prerequisite of a change on GitLab is never satisfied, since only the GitHub client fills in the merge (`externalprerequisite.go`, `forgeclient.go`).
-- commsloop: with `DESK_LOOP` unset it sets it to `commsloop`, which is no known loop's name, so it always refuses with exit 6 until an operator sets one (`main.go`).
-- deskdispatch context pickup: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
-- deskdispatch: a kit whose brief declares no scope that can be derived says nothing about write overlap, while fanoutloop prints `scopes: could-not-derive` for the same brief (`dispatch.go`).
 
 # Known differences, to be fixed or agreed
 
@@ -44,7 +50,6 @@ Each of these is reachable only with an answer the forge does not document, or n
 - GitLab answers `null` with a 2xx where an object is due: about 20 calls of the old program died with a Go panic (exit 2); the new one says could-not-check (exit 6), "… answered with no object".
 - A forge value of the wrong JSON type inside a nested, unnamed Go struct: the refusal and exit code are the same, but the text after "of type" spells the struct out and differs (74 of 27,280 answers with one value changed at random).
 - GitHub ListOpenIssues with a `body` that is not text: the old program did not look at the field; the new one refuses the page.
-
 - A hotfix whose source changes a file that must ship as a release is refused by a list of paths. The old list is kept and the same code in this tree is added to it, under `rebuild/`. **When this tree moves to where the old one was, the list has to move with it** (`internal/kit/hotfixoverlay.go`; its test fails when a listed file is gone).
 - deskperf and deskroster built for a system that is neither Linux, macOS nor Windows: the old code said "process start time could not be read" and the like; the new code does not build there. No release is made for one.
 - verifyloop: a brief whose last line is the header of a Verify table made the old planner die with a Go panic (exit 2); the new one finds no rows.
@@ -64,13 +69,16 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - "no git host is known for forge": the custody refusal before it ("no custody path known for forge") answers first for every kind that would reach it, in the old program too.
 - "no origin reader" (deskdecision): replaced inside the old program by "no --repo given and the cwd has no origin remote", which is kept.
 - "every role (shared)" (desklabel): the phrase for a refusal of a shared label, which every role may write.
-
 - writeguard "cannot resolve desk hooks configuration": in the old program the function asked cannot fail (`hooksPath` returns a constant).
 - `writepolicy`'s refusals of a malformed path observation (missing canonical path, component or volume): the caller used to hand observations in; the new package makes them itself, and what it cannot observe is held as unresolved, as before.
 - "unknown usage field" (deskusage): in the old program too, a record with one is refused first for not having exactly its eleven fields.
 - preflight "write transport probe failed" (`checkWriteTransport`): the old probe never returned an error; every failure is an inconclusive or rejected verdict, which are kept.
 - `DeliveredLocalBrief`'s comparison of the brief's repository: a trailer never carries one there.
 - `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
+- statusgen "register integrity: reading findings" and "id format: reading findings": the register is read once before, and a failure there ends the run.
+- statusgen `enforcement-status`: the check that its own table has no empty, repeated or unknown entry; the table is a constant.
+- statusgen `darSyncCheck`; issueflow's full verification-handoff assessment; coverage's pattern bindings and dependency manifests: no caller passes what they need.
+- statusgen `--roadmap` "no ladder computed this run", `--export-audit-pack` "the sdlc/02 rollup itself could not be read", and the scan publisher's check of its own data shape: each needs the program to disagree with itself.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
 - deskpushguard: "could not open the repository" once a ref has already resolved in it, and the error returns of `checkRegisterIDCollisions` and `checkForeignCommits`, which are always nil.
 - deskmerge "the report did not marshal": the report holds only text, numbers and lists.

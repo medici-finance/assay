@@ -133,6 +133,24 @@ func (d DiffLint) mergeBase(v *View) (base, whole string) {
 	return base, ""
 }
 
+// materialise checks a commit out in a worktree of its own; the caller drops it.
+func (v *View) materialise(commit string) (dir string, drop func(), err error) {
+	if dir, err = os.MkdirTemp("", "statusgen-lint-audit-"); err != nil {
+		return "", nil, err
+	}
+	if out, err := exec.Command("git", "-C", v.root, "worktree", "add", "--detach", "--quiet", dir, commit).CombinedOutput(); err != nil {
+		return "", nil, errors.Join(fmt.Errorf("worktree add %s: %v: %s", commit, err, strings.TrimSpace(string(out))), os.RemoveAll(dir))
+	}
+	return dir, func() {
+		if out, err := exec.Command("git", "-C", v.root, "worktree", "remove", "--force", dir).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "statusgen: temporary worktree %s was not unregistered: %v: %s\n", dir, err, strings.TrimSpace(string(out)))
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "statusgen: temporary worktree %s was not deleted: %v\n", dir, err)
+		}
+	}, nil
+}
+
 // lintBase lints the merge base in a worktree of its own, and leaves none behind.
 func (d DiffLint) lintBase(v *View, base string) (baseRoot string, run lintRun, whole string) {
 	top := v.git.line("rev-parse", "--show-toplevel")
@@ -144,24 +162,11 @@ func (d DiffLint) lintBase(v *View, base string) (baseRoot string, run lintRun, 
 	if err = errors.Join(err, relErr); err != nil {
 		return "", run, fmt.Sprintf("could not locate the root inside its worktree (%v) — full-strength lint, none demoted", err)
 	}
-	dir, err := os.MkdirTemp("", "statusgen-lint-audit-")
-	if err == nil {
-		out, addErr := exec.Command("git", "-C", v.root, "worktree", "add", "--detach", "--quiet", dir, base).CombinedOutput()
-		if addErr != nil {
-			err = errors.Join(fmt.Errorf("worktree add %s: %v: %s", base, addErr, strings.TrimSpace(string(out))), os.RemoveAll(dir))
-		}
-	}
+	dir, drop, err := v.materialise(base)
 	if err != nil {
 		return "", run, fmt.Sprintf("base tree %s could not be materialised (%v) — a shallow checkout that lacks the base commit produces this; fetch enough history to reach the merge-base. Full-strength lint, none demoted", short12(base), err)
 	}
-	defer func() {
-		if out, err := exec.Command("git", "-C", v.root, "worktree", "remove", "--force", dir).CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "statusgen: temporary worktree %s was not unregistered: %v: %s\n", dir, err, strings.TrimSpace(string(out)))
-		}
-		if err := os.RemoveAll(dir); err != nil {
-			fmt.Fprintf(os.Stderr, "statusgen: temporary worktree %s was not deleted: %v\n", dir, err)
-		}
-	}()
+	defer drop()
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { // the event describes the change, not its base
 		return strings.HasPrefix(kv, "GITHUB_EVENT_NAME=") || strings.HasPrefix(kv, "GITHUB_EVENT_PATH=")
 	})
@@ -169,16 +174,20 @@ func (d DiffLint) lintBase(v *View, base string) (baseRoot string, run lintRun, 
 	return baseRoot, d.lint(baseRoot, base, env), ""
 }
 
-// lint runs this program's own lint and believes it only when its lines, verdict and exit code agree.
-func (d DiffLint) lint(root, base string, env []string) (r lintRun) {
+func (d DiffLint) lint(root, base string, env []string) lintRun {
+	if base == "" {
+		base = "unresolved"
+	}
+	return ownLint(env, append([]string{"--root", root, "--lint", "--record-base", base}, d.Pass...)...)
+}
+
+// ownLint runs this program's own lint and believes it only when its lines, verdict and exit code agree.
+func ownLint(env []string, args ...string) (r lintRun) {
 	exe, err := os.Executable()
 	if err != nil {
 		exe = "statusgen"
 	}
-	if base == "" {
-		base = "unresolved"
-	}
-	cmd := exec.Command(exe, append([]string{"--root", root, "--lint", "--record-base", base}, d.Pass...)...)
+	cmd := exec.Command(exe, args...)
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if exited := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exited) {

@@ -227,8 +227,8 @@ func untracedBriefs(v *View) (r report) {
 
 // lifecycleHeader is the Status and Routes-to preamble of a spec-like document.
 type lifecycleHeader struct {
-	Rel, State, Raw   string
-	hasStatus, routes bool
+	Rel, State, Raw, RoutesTo string
+	hasStatus                 bool
 }
 
 func (h *lifecycleHeader) approved() bool { return h.State == "approved" || h.State == "routed" }
@@ -255,14 +255,15 @@ func (v *View) lifecycleHeader(path string) (*lifecycleHeader, error) {
 				h.State = h.Raw
 			}
 		}
-		if rest, ok := strings.CutPrefix(line, "**Routes-to:**"); ok && strings.TrimSpace(rest) != "" {
-			h.routes = true
+		if rest, ok := strings.CutPrefix(line, "**Routes-to:**"); ok && h.RoutesTo == "" {
+			h.RoutesTo = strings.TrimSpace(rest)
 		}
 	}
 	return h, sc.Err()
 }
 
-func lifecycle(v *View) (r report) {
+// lifecycleDocs are the documents that state a status, in order.
+func (v *View) lifecycleDocs() (headers []*lifecycleHeader, r report) {
 	var files []string
 	docs, walk := v.docFiles()
 	r.N = append(r.N, walk...)
@@ -283,7 +284,6 @@ func lifecycle(v *View) (r report) {
 		}
 		return nil
 	})
-	var headers []*lifecycleHeader
 	seen := map[string]bool{}
 	for _, f := range files {
 		if seen[f] {
@@ -298,19 +298,33 @@ func lifecycle(v *View) (r report) {
 		}
 	}
 	slices.SortFunc(headers, func(a, b *lifecycleHeader) int { return strings.Compare(a.Rel, b.Rel) })
-	var sources []string
+	return headers, r
+}
+
+// sources is every path the briefs say they work from.
+func (v *View) sources() (out []string) {
 	for c := range v.cards(v.streams) {
-		sources = append(sources, c.File.Sources...)
+		out = append(out, c.File.Sources...)
 	}
+	return out
+}
+
+func cites(sources []string, doc string) bool {
+	return slices.ContainsFunc(sources, func(s string) bool { return namesPath(s, doc) })
+}
+
+func lifecycle(v *View) report {
+	headers, r := v.lifecycleDocs()
+	sources := v.sources()
 	for _, h := range headers {
 		if h.State == "" {
 			r.note("%s: **Status:** first token %q is not one of draft/approved/routed — the document is unclassified (legacy) and is ignored, not defaulted up to a real state (spec/lifecycle-v1.md §8.1) [%s]", h.Rel, h.Raw, "lifecycle-unclassified")
 			continue
 		}
-		if h.approved() && !h.routes {
+		if h.approved() && h.RoutesTo == "" {
 			r.prob("%s: **Status:** %s but no **Routes-to:** destination — an approved/routed document MUST name the stream directory the work routes into (spec/lifecycle-v1.md §8.3) [%s]", h.Rel, h.State, "lifecycle-routes-to")
 		}
-		if h.State == "approved" && !slices.ContainsFunc(sources, func(s string) bool { return namesPath(s, h.Rel) }) {
+		if h.State == "approved" && !cites(sources, h.Rel) {
 			r.note("%s: approved but no brief's sources: dereferences its path — brief-authoring is OWED (spec/lifecycle-v1.md §8.5); file the work-ready issue with `statusgen --owed-issues` [%s]", h.Rel, "lifecycle-owed")
 		}
 	}
