@@ -108,7 +108,9 @@ func readCapped(body io.Reader, what string, limit int64) ([]byte, error) {
 }
 
 // ReadUpTo reads an answer up to limit.
-func ReadUpTo(body io.Reader, what string, limit int64) ([]byte, error) { return readCapped(body, what, limit) }
+func ReadUpTo(body io.Reader, what string, limit int64) ([]byte, error) {
+	return readCapped(body, what, limit)
+}
 
 // ReadBody reads a forge answer up to the cap.
 func ReadBody(body io.Reader, what string) ([]byte, error) { return readCapped(body, what, MaxBody) }

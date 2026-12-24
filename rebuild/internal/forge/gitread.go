@@ -1,6 +1,9 @@
 package forge
 
 import (
+	"cmp"
+	"context"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -74,17 +77,8 @@ func gitLabInstance(slug string) (host, port string, err error) {
 			"role's PAT to a host the repo may not live on (#727). Set GITLAB_API_BASE to the "+
 			"instance root.", slug)
 	}
-	host = base
-	if strings.Contains(base, "://") {
-		if u, e := url.Parse(base); e == nil {
-			host = u.Hostname()
-		}
-		if host == base || host == "" {
-			return "", "", kit.Unverifiable("invalid custody instance host for "+slug, errNoCustodyHost)
-		}
-	}
-	if host, err = NormalizeHost(host); err != nil {
-		return "", "", kit.Unverifiable("invalid custody instance host for "+slug, err)
+	if host, err = custodyHost(slug, base); err != nil {
+		return "", "", err
 	}
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "https" || u.User != nil {
@@ -94,4 +88,48 @@ func gitLabInstance(slug string) (host, port string, err error) {
 		port = "443"
 	}
 	return host, port, nil
+}
+
+func custodyHost(slug, base string) (host string, err error) {
+	host = base
+	if strings.Contains(base, "://") {
+		u, err := url.Parse(base)
+		if err != nil || u.Hostname() == "" {
+			return "", kit.Unverifiable("invalid custody instance host for "+slug, errNoCustodyHost)
+		}
+		host = u.Hostname()
+	}
+	if host, err = NormalizeHost(host); err != nil {
+		return "", kit.Unverifiable("invalid custody instance host for "+slug, err)
+	}
+	return host, nil
+}
+
+// ReadIdentity names the forge and git host a reader's answers come from.
+func ReadIdentity(f Forge, repo Repo) (Kind, string, error) {
+	switch g := backendOf(f).(type) {
+	case *GitHub:
+		host, err := custodyHost(repo.Slug(), g.base())
+		if host = strings.TrimPrefix(host, "api."); err == nil && host == "" {
+			host = "github.com"
+		}
+		return KindGitHub, host, err
+	case *GitLab:
+		host, err := custodyHost(repo.Slug(), cmp.Or(g.Base, GitLabAPI))
+		return KindGitLab, host, err
+	}
+	return "", "", fmt.Errorf("read backend has no qualified identity")
+}
+
+// WithReadContext gives the same forge, whose requests also end when ctx does.
+func WithReadContext(f Forge, ctx context.Context) Forge {
+	switch g := f.(type) {
+	case *checked:
+		return &checked{Forge: WithReadContext(g.Forge, ctx), role: g.role}
+	case *GitHub:
+		return g.withContext(ctx)
+	case *GitLab:
+		return &GitLab{Token: g.Token, Base: g.Base, Only: g.Only, Observer: g.Observer, ctx: ctx, logins: g.logins}
+	}
+	return f
 }
