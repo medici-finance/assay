@@ -27,6 +27,9 @@ for f in $(grep -rl '"golang.org/x/sys/unix"' --include='*.go' . | grep -vE '_te
   grep -q '^//go:build' "$f" && continue
   t=$w/plain$(echo "$f" | tr / _); sed 's/"golang.org\/x\/sys\/unix"/unix "syscall"/' "$f" > "$t"; printf ',"%s":"%s"' "$src/${f#./}" "$t" >> "$w/o.json"
 done
+# The rebuilt kit reads /proc in a Linux-only file; the browser has no processes, so the same code finds none.
+f=internal/kit/proc_linux.go
+[ -f "$f" ] && { t=$w/proc.go; cp "$f" "$t"; printf ',"%s":"%s"' "$src/internal/kit/zz_proc_lab.go" "$t" >> "$w/o.json"; }
 printf '}}' >> "$w/o.json"
 cd "$desk"
 for t in "$@"; do GOOS=js GOARCH=wasm GOFLAGS=-buildvcs=false go build -overlay "$w/o.json" -trimpath -ldflags "-s -w $LAB_LDFLAGS" -o "$out/$t.wasm" "./cmd/$t" 2>&1 | grep -v '^#' | head -20; done
