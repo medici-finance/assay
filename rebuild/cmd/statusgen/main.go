@@ -4,6 +4,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -67,8 +68,9 @@ func subcommand(name string, args []string) int {
 			fmt.Println(board.VersionJSON())
 			return 0
 		}
-	case "migrate":
-		return board.Migrate(args, os.Stdout, os.Stderr)
+	}
+	if verb := verbs[name]; verb != nil {
+		return verb(args, os.Stdout, os.Stderr)
 	}
 	if slices.Contains(unbuiltSubcommands, name) {
 		return gapExit("the subcommand " + name)
@@ -81,10 +83,22 @@ func subcommand(name string, args []string) int {
 	return 2
 }
 
-var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "withdrawal-audit", "witnessdigest", "delivery-bind",
-	"preview-stamps", "receipt", "verifyrun", "rowread", "verifyclosure", "evidenceverdict", "verifyflip", "mergecheck", "shardcheck", "phantoms",
-	"enforcement-status", "backfill", "reconcile", "outcomes", "regen", "conform", "patterns", "instance", "runtime-resource", "brief",
-	"context", "init", "newbrief", "lint", "verify-gate-close", "acceptance-route", "human-name", "milestone-report"}
+// verbs are the subcommands that are built.
+var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
+	"enforcement-status": board.EnforcementStatus,
+	"human-name":         board.HumanName,
+	"lint":               board.NamedLint,
+	"migrate":            board.Migrate,
+	"outcomes":           board.Outcomes,
+	"phantoms":           board.Phantoms,
+	"verify-gate-close":  board.VerifyGateClose,
+	"withdrawal-audit":   board.WithdrawalAudit,
+}
+
+var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "witnessdigest", "delivery-bind",
+	"preview-stamps", "receipt", "verifyrun", "rowread", "verifyclosure", "evidenceverdict", "verifyflip", "mergecheck", "shardcheck",
+	"backfill", "reconcile", "regen", "conform", "patterns", "instance", "runtime-resource", "brief",
+	"context", "init", "newbrief", "acceptance-route", "milestone-report"}
 
 func (a *line) run() int {
 	switch {
