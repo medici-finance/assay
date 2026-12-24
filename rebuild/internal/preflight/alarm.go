@@ -10,6 +10,9 @@ import (
 // AlarmLabel goes on the issue that a red preflight raises.
 const AlarmLabel = "help wanted"
 
+// DedupeRefusalPrefix opens deskfile's refusal of a title that is filed already, the one refusal that means the alarm is up.
+const DedupeRefusalPrefix = "refused: likely duplicate of #"
+
 var (
 	alarmTally   = regexp.MustCompile(`preflight role=([a-z][a-z0-9-]*) (RED|GREEN) ([0-9]+)/([0-9]+) checked-clean`)
 	alarmVerdict = regexp.MustCompile(`· ([a-z][a-z0-9-]*)=([a-z-]+)`)

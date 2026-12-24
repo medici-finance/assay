@@ -26,6 +26,8 @@ type target struct {
 	Number int    `json:"number"`
 }
 
+func (t target) String() string { return fmt.Sprintf("%s#%d", t.Repo, t.Number) }
+
 type options struct {
 	repos           []string
 	issues, changes []target
@@ -398,10 +400,24 @@ type partialItem struct {
 	Reason string `json:"reason"`
 }
 
+// reads refuses a kind that does not read whole repositories, or items, as asked.
+func reads(name string, item bool) error {
+	if item && kinds[name].item == nil {
+		return kit.Refused("unknown per-item kind " + name)
+	}
+	if !item && kinds[name].repo == nil {
+		return kit.Refused("unknown per-repo kind " + name)
+	}
+	return nil
+}
+
 func printRepos(name string, o *options) error {
 	done, failed := readAll(o, o.repos, func(slug string) (*repoResult, error) {
 		f, repo, err := o.open(slug)
 		if err != nil {
+			return nil, err
+		}
+		if err := reads(name, false); err != nil {
 			return nil, err
 		}
 		r := &repoResult{Repo: slug}
@@ -421,6 +437,9 @@ func printItems(name string, items []target, o *options) error {
 	done, failed := readAll(o, items, func(t target) (*itemResult, error) {
 		f, repo, err := o.open(t.Repo)
 		if err != nil {
+			return nil, err
+		}
+		if err := reads(name, true); err != nil {
 			return nil, err
 		}
 		r := &itemResult{target: t}

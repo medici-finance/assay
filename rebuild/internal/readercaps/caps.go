@@ -126,8 +126,8 @@ func checkKeys(d *json.Decoder) error {
 			if err != nil {
 				return err
 			}
-			name := key.(string) // a decoder accepts nothing else here
-			if seen[name] {
+			name, ok := key.(string)
+			if !ok || seen[name] {
 				return fmt.Errorf("duplicate or invalid JSON key %q", key)
 			}
 			if name == "" || strings.Trim(name, "abcdefghijklmnopqrstuvwxyz") != "" {
@@ -143,8 +143,37 @@ func checkKeys(d *json.Decoder) error {
 	return err
 }
 
-func DecodeAdvertisement(raw []byte) (a Advertisement, err error) { return a, decode(raw, &a) }
-func DecodeRequirements(raw []byte) (r Requirements, err error)   { return r, decode(raw, &r) }
+func DecodeAdvertisement(raw []byte) (a Advertisement, err error) {
+	err = decode(raw, &a)
+	return a, err
+}
+
+func DecodeRequirements(raw []byte) (r Requirements, err error) {
+	err = decode(raw, &r)
+	return r, err
+}
+
+// How a peer's advertisement was come by; only a current one counts.
+const (
+	Current    = "current"
+	Missing    = "missing"
+	Unreadable = "unreadable"
+	Malformed  = "malformed"
+	Stale      = "stale"
+)
+
+type Observation struct {
+	State         string
+	Advertisement Advertisement
+}
+
+// AssessObserved is Assess for an advertisement read from somewhere.
+func AssessObserved(need Requirements, peer Observation) Result {
+	if peer.State != Current && need.Validate() == nil && len(need.Required) > 0 {
+		return couldNotCheck(errors.New("peer advertisement is not current: " + peer.State))
+	}
+	return Assess(need, peer.Advertisement)
+}
 
 // Assess says whether a reader that advertises have may read what asks for need.
 func Assess(need Requirements, have Advertisement) Result {

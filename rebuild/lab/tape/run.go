@@ -32,7 +32,7 @@ type Case struct {
 	Setup  string            `json:"setup,omitempty"`  // shell run in the workspace before the command
 	Source string            `json:"source"`           // real | replay-commit | made-up
 	Note   string            `json:"note,omitempty"`
-	Clock  int64             `json:"clock,omitempty"`  // unix time the run happened at; replays start there
+	Clock  int64             `json:"clock,omitempty"` // unix time the run happened at; replays start there
 	Tape   []Exchange        `json:"tape,omitempty"`
 	Expect *Result           `json:"expect,omitempty"` // what the old build did, when replaying it is too dear to repeat
 }
@@ -45,6 +45,7 @@ type Result struct {
 	Misses         []string
 	Wall, CPU      time.Duration
 	Start, End     time.Time
+	Shift          time.Duration // lab clock minus wall clock
 }
 
 type Lab struct{ Mirror, Trees, Scratch string }
@@ -228,7 +229,7 @@ exec "$@"`
 	var so, se bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &so, &se
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	r := &Result{Start: now.Add(shift), Files: map[string]string{}}
+	r := &Result{Start: now.Add(shift), Shift: shift, Files: map[string]string{}}
 	if err := cmd.Start(); err != nil {
 		return nil, nil, err
 	}
@@ -292,7 +293,7 @@ exec "$@"`
 }
 
 var (
-	rfcRE  = regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?`)
+	rfcRE  = regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?|\b\d{8}T\d{6}Z`)
 	durRE  = regexp.MustCompile(`("(?:duration|elapsed|wall|cpu)[A-Za-z_]*"\s*:\s*)[0-9.eE+-]+|\b(?:\d+(?:\.\d+)?(?:ns|µs|ms))\b|\b\d+\.\d+s\b`)
 	uuidRE = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 	tmpRE  = regexp.MustCompile(`(tmp/[A-Za-z_.\-]*?)\d{6,}`)
@@ -302,9 +303,12 @@ var (
 // that falls inside this run's own window, a measured duration, a random identifier.
 func (r *Result) mask(s string) string {
 	s = rfcRE.ReplaceAllStringFunc(s, func(m string) string {
-		for _, f := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+		for _, f := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 15:04:05", "20060102T150405Z"} {
 			if t, err := time.Parse(f, m); err == nil {
-				if t.After(r.Start.Add(-2*time.Second)) && t.Before(r.End.Add(2*time.Second)) {
+				in := func(t time.Time) bool {
+					return t.After(r.Start.Add(-2*time.Second)) && t.Before(r.End.Add(2*time.Second))
+				}
+				if in(t) || in(t.Add(r.Shift)) { // a child started with a cleaned environment has the wall clock
 					return "<now>"
 				}
 				return m

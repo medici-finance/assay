@@ -99,6 +99,9 @@ func countFiles(path string) (n int, err error) {
 var childEnv = strings.Fields("PATH HOME USER LOGNAME SHELL TERM TMPDIR TMP TEMP LANG LANGUAGE TZ SSH_AUTH_SOCK")
 
 func runChecks(checks []checkSpec, dir string) (coverage string, err error) {
+	if len(checks) == 0 {
+		return "", errors.New("check list ran zero checks")
+	}
 	var env, each []string
 	for _, kv := range os.Environ() {
 		if k, _, _ := strings.Cut(kv, "="); slices.Contains(childEnv, k) || strings.HasPrefix(k, "LC_") {

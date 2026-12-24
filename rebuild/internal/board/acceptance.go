@@ -254,7 +254,7 @@ func (h *tableHistory) table(rev string) (string, error) {
 	if why := openComment(section, ""); why != "" {
 		return "", errors.New(why)
 	}
-	if unplacedRows(section) {
+	if len(unplacedRows(section)) > 0 {
 		return "", errors.New("unplaced Verify rows")
 	}
 	seen := map[string]bool{}
@@ -267,21 +267,17 @@ func (h *tableHistory) table(rev string) (string, error) {
 	return section, nil
 }
 
-// unplacedRows is whether a section holds rows no Command column accounts for.
-func unplacedRows(section string) bool {
+// unplacedRows describes what a section holds that no Command column accounts for.
+func unplacedRows(section string) (out []string) {
 	command, first := -1, ""
-	misses := func() bool {
-		if command >= 0 || first == "" {
-			return false
-		}
-		return slices.ContainsFunc(briefdoc.SplitRowEscaped(first), func(c string) bool { return in(lower(c), "expect", "expected") }) ||
-			verifyRowIDRe.MatchString(lower(briefdoc.SplitRowEscaped(first)[0]))
-	}
-	for raw := range strings.SplitSeq(section, "\n") {
+	for raw := range strings.SplitSeq(section+"\n", "\n") {
 		line := strings.TrimSpace(raw)
 		if !strings.HasPrefix(line, "|") {
-			if misses() {
-				return true
+			if command < 0 && first != "" {
+				cells := briefdoc.SplitRowEscaped(first)
+				if slices.ContainsFunc(cells, func(c string) bool { return in(lower(c), "expect", "expected") }) || verifyRowIDRe.MatchString(lower(cells[0])) {
+					out = append(out, "a table that looks like Verify rows but whose header names no `Command` column ("+truncate(first, 60)+")")
+				}
 			}
 			command, first = -1, ""
 			continue
@@ -292,7 +288,7 @@ func unplacedRows(section string) bool {
 		cells := briefdoc.SplitRowEscaped(line)
 		if command >= 0 {
 			if command >= len(cells) {
-				return true
+				out = append(out, "a table row with no `Command` cell ("+truncate(line, 60)+")")
 			}
 			continue
 		}
@@ -305,7 +301,7 @@ func unplacedRows(section string) bool {
 			}
 		}
 	}
-	return misses()
+	return out
 }
 
 // deliveryParents checks that a delivery stands on HEAD's own line and that base and original are where it began.

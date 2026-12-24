@@ -123,7 +123,7 @@ func read(resp *http.Response, what string, out any) (http.Header, error) {
 		return fail(nil, "%s returned HTTP %d with an empty body where a JSON answer was expected — an absent answer is not an empty one",
 			what, resp.StatusCode)
 	default:
-		if err := json.Unmarshal(raw, out); err != nil {
+		if err := typeNamed(json.Unmarshal(raw, out), ""); err != nil {
 			return fail(err, "cannot parse %s response", what)
 		}
 	}
@@ -178,9 +178,9 @@ func (a *actor) account() Account {
 	return acct
 }
 
-type named struct{ Name string }
+type ghLabelWire struct{ Name string }
 
-func names(ls []named) []string {
+func names(ls []ghLabelWire) []string {
 	out := make([]string, 0, len(ls))
 	for _, l := range ls {
 		out = append(out, l.Name)
@@ -239,7 +239,11 @@ func ask[T any](g *GitHub, what, query string, v vars) (T, error) {
 		Data   struct{ Repository T }
 		Errors gqlErrors
 	}
-	err := g.graphql(query, v, &out)
+	resp, err := g.ask(query, v)
+	if err == nil {
+		_, err = read(resp, "POST /graphql", &out)
+		err = typeNamed(err, answers[what])
+	}
 	if err == nil && len(out.Errors) > 0 {
 		err = unknown("%s GraphQL error: %s", what, out.Errors.text())
 	}
@@ -247,7 +251,11 @@ func ask[T any](g *GitHub, what, query string, v vars) (T, error) {
 }
 
 func (g *GitHub) mutate(what, query string, v vars) error {
-	var out struct{ Errors gqlErrors }
+	var out struct {
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
 	if err := g.graphql(query, v, &out); err != nil {
 		return err
 	}
@@ -263,8 +271,9 @@ type restUser struct {
 	Type  string
 }
 
-type restPull struct {
+type ghPullWire struct {
 	PullRequest
+	Author         any    // not read: GitHub names the author in user
 	NodeID         string `json:"node_id"`
 	ChangedFiles   int    `json:"changed_files"`
 	User           restUser
@@ -273,21 +282,21 @@ type restPull struct {
 	UpdatedAt      string `json:"updated_at"`
 	MergedAt       string `json:"merged_at"`
 	MergeCommitSHA string `json:"merge_commit_sha"`
-	Labels         []named
+	Labels         []ghLabelWire
 	Mergeable      *bool
 	MergeableState string `json:"mergeable_state"`
 }
 
-type restRepo struct {
+type ghPullRepoWire struct {
 	FullName string `json:"full_name"`
 }
 
 type restRef struct {
 	SHA, Ref string
-	Repo     *restRepo
+	Repo     *ghPullRepoWire
 }
 
-func (w restPull) change() *PullRequest {
+func (w ghPullWire) change() *PullRequest {
 	p := w.PullRequest
 	p.NodeID, p.ChangedFiles, p.URL, p.UpdatedAt, p.MergedAt = w.NodeID, w.ChangedFiles, w.HTMLURL, w.UpdatedAt, w.MergedAt
 	p.Author = Account{Login: w.User.Login, ID: w.User.ID}
@@ -314,26 +323,27 @@ func (w restPull) change() *PullRequest {
 }
 
 func (g *GitHub) GetPullRequest(repo Repo, number int) (*PullRequest, error) {
-	var w restPull
+	var w ghPullWire
 	if _, err := g.get(repo, &w, "/pulls/%d", number); err != nil {
 		return nil, err
 	}
 	return w.change(), nil
 }
 
-type restIssue struct {
+type ghIssueWire struct {
 	Issue
-	User        restUser
-	ClosedBy    *restUser `json:"closed_by"`
-	PullRequest *struct{} `json:"pull_request"`
-	HTMLURL     string    `json:"html_url"`
-	CreatedAt   string    `json:"created_at"`
-	UpdatedAt   string    `json:"updated_at"`
-	Labels      []named
+	Author, Confidential any
+	User                 restUser
+	ClosedBy             *restUser `json:"closed_by"`
+	PullRequest          *struct{} `json:"pull_request"`
+	HTMLURL              string    `json:"html_url"`
+	CreatedAt            string    `json:"created_at"`
+	UpdatedAt            string    `json:"updated_at"`
+	Labels               []ghLabelWire
 }
 
 func (g *GitHub) GetIssue(repo Repo, number int) (*Issue, error) {
-	var w restIssue
+	var w ghIssueWire
 	if _, err := g.get(repo, &w, "/issues/%d", number); err != nil {
 		return nil, err
 	}
@@ -372,7 +382,7 @@ func (g *GitHub) OpenChangeForBranch(repo Repo, branch string) (*PullRequest, er
 	if branch == "" {
 		return nil, unknown("OpenChangeForBranch needs a non-empty source branch for %s", repo.Slug())
 	}
-	var w []restPull
+	var w []ghPullWire
 	if _, err := g.get(repo, &w, "/pulls?head=%s&state=open&per_page=100", url.QueryEscape(repo.Owner+":"+branch)); err != nil || len(w) == 0 {
 		return nil, err
 	}
@@ -394,15 +404,16 @@ func (g *GitHub) SearchIssues(repo Repo, in SearchIssuesInput) ([]IssueSearchRes
 		scope += " is:open"
 	}
 	q := strings.TrimSpace(fmt.Sprintf("repo:%s %s %s", repo.Slug(), scope, strings.TrimSpace(in.Query)))
-	var w struct {
+	type ghIssueSearchWire struct {
 		Incomplete bool `json:"incomplete_results"`
 		Items      []struct {
 			IssueSearchResult
-			Labels  []named
+			Labels  []ghLabelWire
 			HTMLURL string `json:"html_url"`
 			Body    any
 		}
 	}
+	var w ghIssueSearchWire
 	if _, err := g.send("GET", "/search/issues?q="+url.QueryEscape(q)+"&per_page=200", nil, &w); err != nil {
 		return nil, err
 	}
@@ -418,7 +429,7 @@ func (g *GitHub) SearchIssues(repo Repo, in SearchIssuesInput) ([]IssueSearchRes
 }
 
 func (g *GitHub) ListLabels(repo Repo) ([]string, error) {
-	ls, _, err := ghPages[named](g, repo, 40, "/labels")
+	ls, _, err := ghPages[ghLabelWire](g, repo, 40, "/labels")
 	if len(ls) == 0 {
 		return nil, err
 	}
@@ -453,7 +464,7 @@ type openNode struct {
 	IsDraft                              bool
 	Author                               *actor
 	HeadRefOid, HeadRefName, BaseRefName string
-	Labels                               conn[named]
+	Labels                               conn[ghLabelWire]
 	Reviews                              *conn[struct {
 		Review
 		DatabaseID int64
@@ -662,8 +673,8 @@ func (g *GitHub) ListOpenIssues(repo Repo) ([]IssueSummary, error) {
 		if err != nil {
 			return nil, err
 		}
-		var chunk []restIssue
-		if err := json.Unmarshal(raw, &chunk); err != nil {
+		var chunk []ghIssueWire
+		if err := typeNamed(json.Unmarshal(raw, &chunk), "[]github.wireIssue"); err != nil {
 			return nil, fmt.Errorf("could-not-check: cannot parse the open-issue page %d of %s: %w", page, repo.Slug(), err)
 		}
 		for _, w := range chunk {
@@ -698,7 +709,7 @@ func (g *GitHub) ListIssues(repo Repo, in IssueListQuery) (*IssueList, error) {
 		r, err := ask[*struct {
 			Issues conn[struct {
 				IssueSummary
-				Labels conn[named]
+				Labels conn[ghLabelWire]
 				Author *actor
 			}]
 		}](g, "list-issues", listIssuesQuery, repoVars(repo, "first", perPage, "after", after, "states", states, "labels", labels))
@@ -778,13 +789,17 @@ func (g *GitHub) IssueStateEvents(repo Repo, number int) (*IssueStateHistory, er
 }
 
 func (g *GitHub) ListChangeCommits(repo Repo, number int) (*ChangeCommits, error) {
-	var pr struct{ Commits *int }
+	var pr struct {
+		Commits *int `json:"commits"`
+	}
 	if _, err := g.get(repo, &pr, "/pulls/%d", number); err != nil {
 		return nil, err
 	}
 	out, more := &ChangeCommits{SHAs: []string{}}, true
 	for page := 1; more && page <= 3; page++ {
-		var chunk []struct{ SHA string }
+		var chunk []struct {
+			SHA string `json:"sha"`
+		}
 		h, err := g.get(repo, &chunk, "/pulls/%d/commits?per_page=100&page=%d", number, page)
 		if err != nil {
 			return nil, err
@@ -800,19 +815,21 @@ func (g *GitHub) ListChangeCommits(repo Repo, number int) (*ChangeCommits, error
 
 func (g *GitHub) RepoDefaultBranch(repo Repo) (string, error) {
 	var w struct {
-		Branch string `json:"default_branch"`
+		DefaultBranch string `json:"default_branch"`
 	}
 	if _, err := g.get(repo, &w, ""); err != nil {
 		return "", err
 	}
-	if w.Branch == "" {
+	if w.DefaultBranch == "" {
 		return "", unknown("could-not-check: %s reported no default branch — refusing to assume one", repo.Slug())
 	}
-	return w.Branch, nil
+	return w.DefaultBranch, nil
 }
 
 func (g *GitHub) RepoVisibility(repo Repo) (string, error) {
-	var w struct{ Visibility string }
+	var w struct {
+		Visibility string `json:"visibility"`
+	}
 	if _, err := g.get(repo, &w, ""); err != nil {
 		return "", err
 	}
@@ -822,15 +839,16 @@ func (g *GitHub) RepoVisibility(repo Repo) (string, error) {
 	return w.Visibility, nil
 }
 
-type restReview struct {
+type ghReviewWire struct {
 	Review
+	Author      any
 	HTMLURL     string `json:"html_url"`
 	User        restUser
 	CommitID    string `json:"commit_id"`
 	SubmittedAt string `json:"submitted_at"`
 }
 
-func reviews(ws []restReview) []Review {
+func reviews(ws []ghReviewWire) []Review {
 	out := make([]Review, 0, len(ws))
 	for _, w := range ws {
 		r := w.Review
@@ -841,7 +859,7 @@ func reviews(ws []restReview) []Review {
 }
 
 func (g *GitHub) ReviewsAtHead(repo Repo, number int) ([]Review, error) {
-	ws, _, err := ghPages[restReview](g, repo, 0, "/pulls/%d/reviews", number)
+	ws, _, err := ghPages[ghReviewWire](g, repo, 0, "/pulls/%d/reviews", number)
 	if len(ws) == 0 {
 		return nil, err
 	}
@@ -853,7 +871,7 @@ var lastPage = regexp.MustCompile(`<([^>]*)>;\s*rel="last"\s*$`)
 // recentReviews reads the first and the last page only, and says what it left out.
 func (g *GitHub) recentReviews(repo Repo, number int) ([]Review, string, error) {
 	read := func(page int) ([]Review, http.Header, error) {
-		var ws []restReview
+		var ws []ghReviewWire
 		h, err := g.get(repo, &ws, "/pulls/%d/reviews?per_page=100&page=%d", number, page)
 		return reviews(ws), h, err
 	}
@@ -887,19 +905,19 @@ func (g *GitHub) recentReviews(repo Repo, number int) ([]Review, string, error) 
 	return rows, "newest review page retained; earlier submissions omitted", nil
 }
 
-type restFile struct {
+type ghFileWire struct {
 	Filename string
 	Previous string `json:"previous_filename"`
 	Status   string
 	Patch    *string
 }
 
-func (f restFile) change() ChangedFile {
+func (f ghFileWire) change() ChangedFile {
 	return ChangedFile{Filename: f.Filename, PreviousFilename: f.Previous, Status: f.Status}
 }
 
 func (g *GitHub) ListChangedFiles(repo Repo, number int) ([]ChangedFile, error) {
-	fs, _, err := ghPages[restFile](g, repo, 40, "/pulls/%d/files", number)
+	fs, _, err := ghPages[ghFileWire](g, repo, 40, "/pulls/%d/files", number)
 	var out []ChangedFile
 	for _, f := range fs {
 		c := f.change()
@@ -932,7 +950,7 @@ func ghCIPages[W any](g *GitHub, repo Repo, sha, what string, rows func(W) int, 
 
 func (g *GitHub) ChecksAtHead(repo Repo, sha string) (*ChecksAtHead, error) {
 	out := &ChecksAtHead{}
-	type statuses struct {
+	type ghCombinedStatusWire struct {
 		State    string
 		Total    int `json:"total_count"`
 		Statuses []struct {
@@ -941,9 +959,9 @@ func (g *GitHub) ChecksAtHead(repo Repo, sha string) (*ChecksAtHead, error) {
 			CreatedAt string `json:"created_at"`
 		}
 	}
-	err := ghCIPages(g, repo, sha, "status", func(w statuses) int { return len(w.Statuses) },
-		func(w statuses) { out.CombinedState, out.StatusTotalCount = w.State, w.Total },
-		func(w statuses) {
+	err := ghCIPages(g, repo, sha, "status", func(w ghCombinedStatusWire) int { return len(w.Statuses) },
+		func(w ghCombinedStatusWire) { out.CombinedState, out.StatusTotalCount = w.State, w.Total },
+		func(w ghCombinedStatusWire) {
 			for _, s := range w.Statuses {
 				out.Statuses = append(out.Statuses, StatusContext{State: s.State, Context: s.Context, CreatedAt: s.CreatedAt, URL: s.TargetURL})
 			}
@@ -951,7 +969,7 @@ func (g *GitHub) ChecksAtHead(repo Repo, sha string) (*ChecksAtHead, error) {
 	if err != nil {
 		return nil, err
 	}
-	type runs struct {
+	type ghCheckRunsWire struct {
 		Total int `json:"total_count"`
 		Runs  []struct {
 			ID                       int64
@@ -963,9 +981,9 @@ func (g *GitHub) ChecksAtHead(repo Repo, sha string) (*ChecksAtHead, error) {
 			App                      struct{ Slug string }
 		} `json:"check_runs"`
 	}
-	err = ghCIPages(g, repo, sha, "check-runs", func(w runs) int { return len(w.Runs) },
-		func(w runs) { out.CheckRunsTotalCount = w.Total },
-		func(w runs) {
+	err = ghCIPages(g, repo, sha, "check-runs", func(w ghCheckRunsWire) int { return len(w.Runs) },
+		func(w ghCheckRunsWire) { out.CheckRunsTotalCount = w.Total },
+		func(w ghCheckRunsWire) {
 			for _, c := range w.Runs {
 				r := CheckRun{ID: idText(c.ID), URL: cmp.Or(c.DetailsURL, c.HTMLURL), Name: c.Name, Status: c.Status, Conclusion: c.Conclusion,
 					StartedAt: c.StartedAt, CompletedAt: c.CompletedAt, AppSlug: c.App.Slug}
@@ -1015,7 +1033,7 @@ func (g *GitHub) actionsIDs(repo Repo, raw string) (run, job string) {
 
 func (g *GitHub) CheckSuitesAtHead(repo Repo, sha string) (*CheckSuitesAtHead, error) {
 	out := &CheckSuitesAtHead{}
-	type suites struct {
+	type ghCheckSuitesWire struct {
 		Total  int `json:"total_count"`
 		Suites []struct {
 			ID                 int64
@@ -1025,9 +1043,9 @@ func (g *GitHub) CheckSuitesAtHead(repo Repo, sha string) (*CheckSuitesAtHead, e
 			CreatedAt          string `json:"created_at"`
 		} `json:"check_suites"`
 	}
-	err := ghCIPages(g, repo, sha, "check-suites", func(w suites) int { return len(w.Suites) },
-		func(w suites) { out.TotalCount = w.Total },
-		func(w suites) {
+	err := ghCIPages(g, repo, sha, "check-suites", func(w ghCheckSuitesWire) int { return len(w.Suites) },
+		func(w ghCheckSuitesWire) { out.TotalCount = w.Total },
+		func(w ghCheckSuitesWire) {
 			for _, s := range w.Suites {
 				out.Suites = append(out.Suites, CheckSuite{ID: idText(s.ID), App: s.App.Slug, Status: s.Status, Conclusion: s.Conclusion,
 					RunCount: s.Runs, CreatedAt: s.CreatedAt})
@@ -1041,12 +1059,13 @@ func (g *GitHub) CheckSuitesAtHead(repo Repo, sha string) (*CheckSuitesAtHead, e
 
 // labelEvents reads the label part of an issue's timeline.
 func (g *GitHub) labelEvents(repo Repo, number int) (out []LabelEvent, whole bool, err error) {
-	es, whole, err := ghPages[struct {
+	type ghTimelineWire struct {
 		Event     string
 		CreatedAt string `json:"created_at"`
-		Label     named
+		Label     ghLabelWire
 		Actor     restUser
-	}](g, repo, 40, "/issues/%d/timeline", number)
+	}
+	es, whole, err := ghPages[ghTimelineWire](g, repo, 40, "/issues/%d/timeline", number)
 	for _, e := range es {
 		if e.Event == "labeled" || e.Event == "unlabeled" {
 			out = append(out, LabelEvent{Name: e.Label.Name, AppliedBy: e.Actor.Login, AppliedByID: e.Actor.ID, CreatedAt: e.CreatedAt,
@@ -1076,15 +1095,15 @@ func (g *GitHub) IssueLabelHistory(repo Repo, number int) (*LabelHistory, error)
 	return &LabelHistory{Events: out, Complete: whole}, nil
 }
 
-type restCommit struct {
+type ghCommitWire struct {
 	SHA               string
 	Parents           []struct{ SHA string }
-	Files             []restFile
+	Files             []ghFileWire
 	Author, Committer restUser
 	Commit            struct{ Committer struct{ Date string } }
 }
 
-func (w restCommit) commit() RepoCommit {
+func (w ghCommitWire) commit() RepoCommit {
 	c := RepoCommit{SHA: w.SHA, CommittedDate: w.Commit.Committer.Date, AuthorLogin: w.Author.Login, CommitterLogin: w.Committer.Login,
 		FilesComplete: w.Files != nil && len(w.Files) < 300}
 	if w.Parents != nil {
@@ -1100,7 +1119,7 @@ func (w restCommit) commit() RepoCommit {
 }
 
 func (g *GitHub) commits(repo Repo, path string, args ...any) ([]RepoCommit, error) {
-	var ws []restCommit
+	var ws []ghCommitWire
 	if _, err := g.get(repo, &ws, path, args...); err != nil {
 		return nil, err
 	}
@@ -1143,7 +1162,9 @@ func (g *GitHub) ListCommitChanges(repo Repo, sha string) ([]int, error) {
 	if strings.TrimSpace(sha) == "" {
 		return nil, unknown("ListCommitChanges needs a non-empty sha for %s", repo.Slug())
 	}
-	var ws []struct{ Number int }
+	var ws []struct {
+		Number int `json:"number"`
+	}
 	if _, err := g.get(repo, &ws, "/commits/%s/pulls?per_page=100", url.PathEscape(sha)); err != nil {
 		return nil, err
 	}
@@ -1167,7 +1188,7 @@ func (g *GitHub) GetCommit(repo Repo, sha string) (*RepoCommit, error) {
 	var out *RepoCommit
 	seen, ref := map[string]bool{}, sha
 	for page := 1; page <= 30; page++ {
-		var w restCommit
+		var w ghCommitWire
 		h, err := g.get(repo, &w, "/commits/%s?per_page=100&page=%d", ref, page)
 		if err != nil && page > 1 {
 			return out, nil
@@ -1216,16 +1237,17 @@ func (g *GitHub) CompareRefs(repo Repo, base, head string) (*RefComparison, erro
 		Ahead  int `json:"ahead_by"`
 		Behind int `json:"behind_by"`
 	}
+	type ghCompareWire struct {
+		facts
+		Total   *int `json:"total_commits"`
+		Commits []ghCommitWire
+		Files   []ghFileWire
+	}
 	var out *RefComparison
 	var first facts
 	total, seen := 0, map[string]bool{}
 	for page := 1; page <= 10; page++ {
-		var w struct {
-			facts
-			Total   *int `json:"total_commits"`
-			Commits []restCommit
-			Files   []restFile
-		}
+		var w ghCompareWire
 		h, err := g.get(repo, &w, "/compare/%s...%s?per_page=100&page=%d", base, head, page)
 		if err != nil && page > 1 {
 			return out, nil
@@ -1270,14 +1292,17 @@ func (g *GitHub) SearchOpenChanges(owner string) (*ChangeSearchResults, error) {
 	if owner == "" {
 		return nil, unknown("SearchOpenChanges needs a non-empty owner")
 	}
-	var w struct {
-		Items []struct {
+	type ghSearchWire struct {
+		TotalCount int  `json:"total_count"`
+		Incomplete bool `json:"incomplete_results"`
+		Items      []struct {
 			Number    int
 			Title     string
 			CreatedAt string `json:"created_at"`
 			Repo      string `json:"repository_url"`
 		}
 	}
+	var w ghSearchWire
 	if _, err := g.send("GET", "/search/issues?q="+url.QueryEscape("is:pr is:open user:"+owner)+"&per_page=200", nil, &w); err != nil {
 		return nil, err
 	}
@@ -1293,7 +1318,10 @@ func (g *GitHub) ListWorkflowFiles(repo Repo, ref string) ([]string, error) {
 	if strings.TrimSpace(ref) == "" {
 		return nil, unknown("ListWorkflowFiles needs a ref for %s", repo.Slug())
 	}
-	var ws []struct{ Name, Type string }
+	var ws []struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
 	if _, err := g.get(repo, &ws, "/contents/.github/workflows?ref=%s", url.QueryEscape(ref)); err != nil {
 		return nil, err
 	}
@@ -1352,7 +1380,9 @@ func (g *GitHub) MatchingRefs(repo Repo, prefix string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ws []struct{ Ref string }
+	var ws []struct {
+		Ref string `json:"ref"`
+	}
 	if _, err := g.get(repo, &ws, "/git/matching-refs/%s", clean); NotFound(err) {
 		return nil, nil
 	} else if err != nil {
@@ -1384,8 +1414,15 @@ func pushHint(host, user string) PushTransport {
 // Viewer names the account a token acts as.
 func (g *GitHub) viewer() (Account, error) {
 	var out struct {
-		Data   struct{ Viewer actor }
-		Errors gqlErrors
+		Data struct {
+			Viewer struct {
+				Login      string `json:"login"`
+				DatabaseID int64  `json:"databaseId"`
+			} `json:"viewer"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
 	if _, err := g.send("POST", "/graphql", map[string]any{"query": `query{viewer{login databaseId}}`}, &out); err != nil {
 		return Account{}, err

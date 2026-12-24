@@ -29,6 +29,9 @@ func (g *GitLab) CreateDraftChange(repo Repo, in DraftChangeInput) (*PullRef, er
 	for try := 0; ; try++ {
 		mr, _, err := g.api().MergeRequests.CreateMergeRequest(repo.Slug(), opts)
 		if err == nil {
+			if err := whole(g, "POST", path, mr, nil); err != nil {
+				return nil, err
+			}
 			if !mr.Draft {
 				return nil, unknown("could-not-check: created merge request !%d in %s did not come back marked draft (title %q) — "+
 					"the Draft: prefix is GitLab's only draft mechanism and it did not take", mr.IID, repo.Slug(), kit.StripControl(mr.Title))
@@ -70,24 +73,36 @@ func (g *GitLab) PostComment(repo Repo, number int, body string) (*CommentRef, e
 }
 
 func (g *GitLab) PostCommentTyped(repo Repo, number int, kind Target, body string) (*CommentRef, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
 	if err := checkKind(kind, "PostCommentTyped", repo, number); err != nil {
 		return nil, err
 	}
-	var note *gitlab.Note
-	var err error
-	if kind == TargetIssue {
-		note, _, err = g.api().Notes.CreateIssueNote(repo.Slug(), int64(number), &gitlab.CreateIssueNoteOptions{Body: &body})
-	} else {
-		note, _, err = g.api().Notes.CreateMergeRequestNote(repo.Slug(), int64(number), &gitlab.CreateMergeRequestNoteOptions{Body: &body})
-	}
-	if err != nil {
-		return nil, g.fail("POST", glPath(repo, "/%s/%d/notes", glKind(kind), number), err)
+	path, note, err := g.note(repo, number, kind, body)
+	if err := whole(g, "POST", path, note, err); err != nil {
+		return nil, err
 	}
 	ref := &CommentRef{DatabaseID: note.ID}
 	if kind == TargetChange {
 		ref.ID = glNoteID(repo, number, note.ID)
 	}
 	return ref, nil
+}
+
+func (g *GitLab) note(repo Repo, number int, kind Target, body string) (path string, note *gitlab.Note, err error) {
+	if kind == TargetIssue {
+		note, _, err = g.api().Notes.CreateIssueNote(repo.Slug(), int64(number), &gitlab.CreateIssueNoteOptions{Body: &body})
+	} else {
+		note, _, err = g.api().Notes.CreateMergeRequestNote(repo.Slug(), int64(number), &gitlab.CreateMergeRequestNoteOptions{Body: &body})
+	}
+	return glPath(repo, "/%s/%d/notes", glKind(kind), number), note, err
+}
+
+// say posts a comment nothing will refer to, so the answer needs to name none.
+func (g *GitLab) say(repo Repo, number int, kind Target, body string) error {
+	path, _, err := g.note(repo, number, kind, body)
+	return g.fail("POST", path, err)
 }
 
 func (g *GitLab) EditComment(repo Repo, id, body string) error {
@@ -104,12 +119,15 @@ func (g *GitLab) EditComment(repo Repo, id, body string) error {
 }
 
 func (g *GitLab) PostReview(repo Repo, number int, in ReviewInput) error {
+	if err := g.ready(); err != nil {
+		return err
+	}
 	event := strings.ToUpper(strings.TrimSpace(in.Event))
 	if event != "APPROVE" && event != "REQUEST_CHANGES" && event != "COMMENT" {
 		return refuse("unsupported review event %q — expected APPROVE, REQUEST_CHANGES or COMMENT", kit.StripControl(in.Event))
 	}
 	if in.Body != "" {
-		if _, err := g.PostCommentTyped(repo, number, TargetChange, in.Body); err != nil {
+		if err := g.say(repo, number, TargetChange, in.Body); err != nil {
 			return err
 		}
 	}
@@ -159,10 +177,16 @@ func (g *GitLab) whyApprove401(repo Repo, number int64, path string, err error, 
 	if err != nil {
 		return also(g.fail("GET", user, err), user)
 	}
+	if me == nil {
+		return unclear("GET %s returned no user", user)
+	}
 	list := glPath(repo, "/merge_requests/%d/approvals", number)
 	approvals, _, err := g.api().MergeRequests.GetMergeRequestApprovals(repo.Slug(), number)
 	if err != nil {
 		return also(g.fail("GET", list, err), list)
+	}
+	if approvals == nil {
+		approvals = &gitlab.MergeRequestApprovals{}
 	}
 	who := fmt.Sprintf("%s (id %d)", kit.StripControl(me.Username), me.ID)
 	for _, a := range approvals.ApprovedBy {
@@ -194,7 +218,7 @@ func (g *GitLab) OpenMergeHold(repo Repo, number int) (string, error) {
 	if err != nil {
 		return "", g.fail("POST", glPath(repo, "/merge_requests/%d/discussions", number), err)
 	}
-	if len(d.Notes) == 0 || !d.Notes[0].Resolvable {
+	if d == nil || len(d.Notes) == 0 || d.Notes[0] == nil || !d.Notes[0].Resolvable {
 		return "", unknown("could-not-check: the merge-hold marker thread opened on !%d in %s came back NOT resolvable — "+
 			"the server cannot block the merge on it, so the gate this op exists to provide is not armed", number, repo.Slug())
 	}
@@ -230,7 +254,7 @@ func (g *GitLab) ReadMergeHold(repo Repo, number int) (*MergeHold, error) {
 			}
 			return hold, nil
 		}
-		if resp.NextPage == 0 {
+		if noMore(resp) {
 			break
 		}
 	}
@@ -289,6 +313,14 @@ func (g *GitLab) updateMR(repo Repo, iid int64, opts *gitlab.UpdateMergeRequestO
 	return mr, g.fail("PUT", glPath(repo, "/merge_requests/%d", iid), err)
 }
 
+func (g *GitLab) retitle(repo Repo, iid int64, title string) (*gitlab.MergeRequest, error) {
+	mr, err := g.updateMR(repo, iid, &gitlab.UpdateMergeRequestOptions{Title: &title})
+	if err != nil {
+		return nil, err
+	}
+	return mr, whole(g, "PUT", glPath(repo, "/merge_requests/%d", iid), mr, nil)
+}
+
 func (g *GitLab) updateIssue(repo Repo, number int, opts *gitlab.UpdateIssueOptions) error {
 	_, _, err := g.api().Issues.UpdateIssue(repo.Slug(), int64(number), opts)
 	return g.fail("PUT", glPath(repo, "/issues/%d", number), err)
@@ -311,7 +343,7 @@ func (g *GitLab) MarkReadyForReview(id string) error {
 		return refuse("merge request !%d in %s has no title beyond its draft marker, so clearing the marker would "+
 			"leave it untitled — retitle it before flipping it ready", iid, repo.Slug())
 	}
-	mr, err = g.updateMR(repo, iid, &gitlab.UpdateMergeRequestOptions{Title: &title})
+	mr, err = g.retitle(repo, iid, title)
 	if err == nil && mr.Draft {
 		return unknown("could-not-check: merge request !%d in %s is still marked draft after clearing its title marker", iid, repo.Slug())
 	}
@@ -327,7 +359,7 @@ func (g *GitLab) ConvertToDraft(id string) error {
 	if err != nil || mr.Draft {
 		return err
 	}
-	mr, err = g.updateMR(repo, iid, &gitlab.UpdateMergeRequestOptions{Title: gitlab.Ptr("Draft: " + mr.Title)})
+	mr, err = g.retitle(repo, iid, "Draft: "+mr.Title)
 	if err == nil && !mr.Draft {
 		return unknown("could-not-check: merge request !%d in %s is still not a draft after adding its title marker", iid, repo.Slug())
 	}
@@ -336,8 +368,8 @@ func (g *GitLab) ConvertToDraft(id string) error {
 
 func (g *GitLab) FileIssue(repo Repo, in IssueInput) (*IssueRef, error) {
 	is, _, err := g.api().Issues.CreateIssue(repo.Slug(), &gitlab.CreateIssueOptions{Title: &in.Title, Description: &in.Body})
-	if err != nil {
-		return nil, g.fail("POST", glPath(repo, "/issues"), err)
+	if err := whole(g, "POST", glPath(repo, "/issues"), is, err); err != nil {
+		return nil, err
 	}
 	return &IssueRef{Number: int(is.IID), URL: is.WebURL}, nil
 }
@@ -352,7 +384,7 @@ func (g *GitLab) CloseIssueTyped(repo Repo, number int, kind Target, reason stri
 		return err
 	}
 	if reason != "" {
-		if _, err := g.PostCommentTyped(repo, number, TargetIssue, "closed as: "+reason); err != nil {
+		if err := g.say(repo, number, TargetIssue, "closed as: "+reason); err != nil {
 			return err
 		}
 	}
@@ -395,7 +427,14 @@ func (g *GitLab) DeleteRef(repo Repo, ref string) error {
 }
 
 func (g *GitLab) ApplyLabels(repo Repo, number int, change LabelChange) (*LabelOutcome, error) {
-	if err := change.check(); err != nil {
+	err := change.requireTarget()
+	if err == nil {
+		err = g.ready()
+	}
+	if err == nil {
+		err = change.check()
+	}
+	if err != nil {
 		return nil, err
 	}
 	for _, l := range change.Add {
@@ -521,8 +560,8 @@ func (g *GitLab) writeOver(repo Repo, in WriteFileInput, p *gitlab.Project, prio
 		opt.StartBranch = &in.StartBranch
 	}
 	c, _, err := g.api().Commits.CreateCommit(repo.Slug(), opt)
-	if err != nil {
-		return nil, g.fail("POST", glPath(repo, "/repository/commits"), err)
+	if err := whole(g, "POST", glPath(repo, "/repository/commits"), c, err); err != nil {
+		return nil, err
 	}
 	res.Changed, res.CommitSHA, res.ContentID = true, c.ID, c.ID
 	return res, nil
@@ -541,8 +580,8 @@ func (g *GitLab) RunWorkflow(repo Repo, in RunWorkflowInput) (RunRef, error) {
 	if err := in.checkInputs(); err != nil {
 		return RunRef{}, err
 	}
-	if g.Token == "" {
-		return RunRef{}, &tokenMissing{kit.Unverifiable(noGitLabToken, nil)}
+	if err := g.ready(); err != nil {
+		return RunRef{}, err
 	}
 	// A trigger token goes in the body and must not be sent as a login.
 	cl, err := gitlab.NewAuthSourceClient(gitlab.Unauthenticated{}, g.options(g.transport())...)
@@ -557,7 +596,7 @@ func (g *GitLab) RunWorkflow(repo Repo, in RunWorkflowInput) (RunRef, error) {
 	if err != nil {
 		return RunRef{}, g.fail("POST", glPath(repo, "/trigger/pipeline"), err)
 	}
-	if p.ID <= 0 {
+	if p == nil || p.ID <= 0 {
 		return RunRef{}, unknown("could-not-check: the trigger on %s answered without a pipeline id — the pipeline it started (if any) "+
 			"cannot be named", repo.Slug())
 	}

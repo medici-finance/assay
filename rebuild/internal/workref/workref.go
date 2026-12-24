@@ -145,6 +145,9 @@ func (r Registry) canonical(id Identity) (Identity, error) {
 // want limits it to one kind; "" takes both.
 func Parse(ref string, want Kind) (Reference, error) {
 	fail := func(format string, a ...any) (Reference, error) { return Reference{}, fmt.Errorf(format, a...) }
+	if want != "" && want != Brief && want != Milestone {
+		return fail("unknown work-reference profile")
+	}
 	if ref == "" || strings.ContainsFunc(ref, func(r rune) bool { return unicode.IsSpace(r) || r == '\ufeff' }) {
 		return fail("work reference is empty or carries whitespace")
 	}

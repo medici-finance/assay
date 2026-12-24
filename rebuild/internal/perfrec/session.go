@@ -19,7 +19,7 @@ type Mark struct {
 func (m Mark) At() time.Time { return m.at }
 
 func mark(boundary string) Mark {
-	m := Mark{boundary: boundary, at: time.Now(), cpu: cpuNone}
+	m := Mark{boundary: boundary, at: time.Now(), cpu: noCPU}
 	if ms, ok := cpuMillis(); ok {
 		m.cpuMs, m.cpu = ms, CPUMeasured
 	}

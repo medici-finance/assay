@@ -112,7 +112,7 @@ func (g *GitHub) MergeRequirements(repo Repo, number int) (*MergeRequirements, e
 
 // DecodeMergeRequirements reads the forge's answer to the merge-requirement query.
 func DecodeMergeRequirements(raw []byte) (*MergeRequirements, error) {
-	var w struct {
+	type mergeRequirementsWire struct {
 		Data struct {
 			Repository struct {
 				PullRequest *struct {
@@ -156,7 +156,8 @@ func DecodeMergeRequirements(raw []byte) (*MergeRequirements, error) {
 		}
 		Errors gqlErrors
 	}
-	if err := json.Unmarshal(raw, &w); err != nil {
+	var w mergeRequirementsWire
+	if err := typeNamed(json.Unmarshal(raw, &w), ""); err != nil {
 		return nil, because(err, "cannot decode the merge-requirements read")
 	}
 	if len(w.Errors) > 0 {
@@ -233,7 +234,7 @@ func DecodeMergeRequirements(raw []byte) (*MergeRequirements, error) {
 	return out, nil
 }
 
-type protection struct {
+type ghRequiredStatusChecksWire struct {
 	Contexts []string
 	Checks   []checkName
 }
@@ -244,7 +245,7 @@ func (g *GitHub) RequiredStatusChecks(repo Repo, branch string) ([]string, error
 			"which branch's protection applies is undetermined, and undetermined is could-not-check")
 	}
 	esc := url.PathEscape(branch)
-	var w protection
+	var w ghRequiredStatusChecksWire
 	_, err := g.get(repo, &w, "/branches/%s/protection/required_status_checks", esc)
 	switch {
 	case NotFound(err):
@@ -259,13 +260,14 @@ func (g *GitHub) RequiredStatusChecks(repo Repo, branch string) ([]string, error
 	// Without admin rights the branch and its rules say what they can.
 	const cannot = "cannot read the required status checks for %s@%s: "
 	where := []any{repo.Slug(), branch}
-	var b struct {
+	type ghBranchProtectedWire struct {
 		Protected  bool
 		Protection *struct {
 			Enabled *bool
-			Checks  *protection `json:"required_status_checks"`
+			Checks  *ghRequiredStatusChecksWire `json:"required_status_checks"`
 		}
 	}
+	var b ghBranchProtectedWire
 	_, branchErr := g.get(repo, &b, "/branches/%s", esc)
 	if branchErr == nil && !b.Protected {
 		return g.withRules(repo, branch, nil, "the branch read says the branch is not protected (classic protection requires nothing)")
@@ -328,12 +330,14 @@ func (g *GitHub) withRules(repo Repo, branch string, classic []string, found str
 }
 
 func (g *GitHub) ruleContexts(repo Repo, branch string) (out []string, err error) {
-	for page := 1; page <= 25; page++ {
-		var rules []struct {
-			Parameters struct {
-				Checks []checkName `json:"required_status_checks"`
-			}
+	type ghBranchRuleWire struct {
+		Type       string
+		Parameters struct {
+			Checks []checkName `json:"required_status_checks"`
 		}
+	}
+	for page := 1; page <= 25; page++ {
+		var rules []ghBranchRuleWire
 		h, err := g.get(repo, &rules, "/rules/branches/%s?per_page=100&page=%d", url.PathEscape(branch), page)
 		if err != nil {
 			return nil, err
@@ -388,7 +392,20 @@ func hardeningRead(of Kind, kind string) (path string, list bool, err error) {
 			return r.path, r.list, nil
 		}
 	}
-	return "", false, CheckHardeningKind(kind)
+	if err := CheckHardeningKind(kind); err != nil {
+		return "", false, err
+	}
+	name := map[Kind]string{KindGitHub: "GitHub", KindGitLab: "GitLab"}[of]
+	return "", false, unknown("RepoHardeningRead: kind %q passed validation but has no %s path mapping", kind, name)
+}
+
+// HardeningRepoKind names the document that shows a repository can be read at all.
+func (r Resolution) HardeningRepoKind() (string, error) {
+	kind := map[Kind]string{KindGitHub: "repo", KindGitLab: "project"}[r.Kind]
+	if kind == "" {
+		return "", unknown("could-not-check: no hardening preflight document is defined for forge %q", r.Kind)
+	}
+	return kind, nil
 }
 
 func CheckHardeningKind(kind string) error {
@@ -408,7 +425,9 @@ func (g *GitHub) RepoHardeningRead(repo Repo, kind string) (json.RawMessage, err
 		_, err := g.get(repo, &raw, "%s", path)
 		return raw, err
 	}
-	var sets []struct{ ID int64 }
+	var sets []struct {
+		ID int64 `json:"id"`
+	}
 	if _, err := g.get(repo, &sets, "%s", path); err != nil {
 		return nil, err
 	}

@@ -15,7 +15,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -135,7 +134,7 @@ func WithinDir(path, dir string) bool {
 		return filepath.Clean(p)
 	}
 	rel, err := filepath.Rel(resolve(dir), resolve(path))
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // ChildEnv is the environment for a program that must find only installed tools and load nothing extra.
@@ -204,11 +203,9 @@ func init() {
 			k, _, _ := strings.Cut(kv, "=")
 			return in(k, envHotfixFallback, EnvHotfixOverlay, EnvDeskToolsBin)
 		})
-		err := syscall.Exec(pinned, append([]string{pinned}, os.Args[1:]...), ChildEnv(env))
-		fmt.Fprintf(os.Stderr, "desk-tools: could not exec pinned %s: %v\n", pinned, err)
-	} else {
-		fmt.Fprintf(os.Stderr, "desk-tools: refusing to run: %s%s\n", reason, note)
+		os.Exit(execPinned(pinned, os.Args[1:], ChildEnv(env)))
 	}
+	fmt.Fprintf(os.Stderr, "desk-tools: refusing to run: %s%s\n", reason, note)
 	os.Exit(ExitUnverifiable)
 }
 

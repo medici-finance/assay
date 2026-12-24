@@ -2,7 +2,6 @@ package board
 
 import (
 	"cmp"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -114,12 +113,4 @@ func obligations(v *View) (r report) {
 		}
 	}
 	return r.sorted()
-}
-
-// verifyEdits guards delivered Verify tables against edits, in a pull-request job only.
-func verifyEdits(*View) (r report) {
-	if in(os.Getenv("GITHUB_EVENT_NAME"), "pull_request", "pull_request_target") {
-		gap("the Verify edit guard of a pull-request job")
-	}
-	return r
 }

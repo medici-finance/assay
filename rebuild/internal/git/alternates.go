@@ -29,14 +29,15 @@ func alternatesFS(objectsDir string) billy.Filesystem {
 	if len(stores) == 0 {
 		return nil
 	}
-	above := func(root, p string) bool { return strings.HasPrefix(p, strings.TrimSuffix(root, "/")+"/") }
+	const sep = string(filepath.Separator)
+	top := func(dir string) bool { return filepath.Dir(dir) == dir }
 	root := filepath.Dir(stores[0])
 	for _, p := range stores {
-		for !above(root, p) {
+		for !top(root) && !strings.HasPrefix(p, root+sep) {
 			root = filepath.Dir(root)
 		}
 	}
-	if root == "/" {
+	if top(root) {
 		return nil
 	}
 	return chroot.New(osfs.Default, root)
