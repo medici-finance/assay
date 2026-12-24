@@ -100,7 +100,7 @@ func (g PushGate) refuse(cfg gitConfig, key string, configured []string, explici
 		"only the push transport is gated. Remedy: "
 	rule, from, found := attribute(cfg, configured, explicit, u)
 	if found {
-		shown := redactKey(rule.key())
+		shown := RedactConfigKey(rule.key())
 		return kit.Refused(fmt.Sprintf("refused: %s would push to %q over an SSH transport: %s = %s is rewritten by the rule %s = %s "+
 			"into %s, and git pushes to the REWRITTEN url. This session acts as the %s App (DESK_LOOP=%s); an SSH push %s%s\n"+
 			"  (find where the rule is set: git -C %s config --show-origin --get-all %s)",
@@ -196,7 +196,7 @@ func (g PushGate) remedy(cfg gitConfig, target, replace, role, lead string, rule
 		}
 	}
 	if r, out, ok := longest(cfg, false, target); ok && SSHTransport(out) {
-		key := redactKey(r.key())
+		key := RedactConfigKey(r.key())
 		msg := fmt.Sprintf("remove or narrow the rule %s = %s in the config file that sets it. An explicit https push url does NOT "+
 			"escape it — git applies insteadOf to pushurl values too, and it would rewrite %s into %s — so `remote set-url --push` alone "+
 			"would leave this refusal standing (find it: git -C %s config --show-origin --get-all %s).",
@@ -214,7 +214,8 @@ func (g PushGate) remedy(cfg gitConfig, target, replace, role, lead string, rule
 	return fmt.Sprintf("%s (one line, in this worktree):\n  %s\nthen configure the %s App's credential helper for that URL.", lead, set, role)
 }
 
-func redactKey(key string) string {
+// RedactConfigKey hides the credentials in a git setting's name, which holds a URL for url.<base>.insteadOf.
+func RedactConfigKey(key string) string {
 	if rest, ok := strings.CutPrefix(key, "url."); ok {
 		return "url." + RedactURL(rest)
 	}

@@ -95,7 +95,7 @@ func storer(gitDir string) storage.Storer {
 		fs, common = dotgit.NewRepositoryFilesystem(osfs.New(gitDir), osfs.New(c)), c
 	}
 	objects := cache.NewObjectLRUDefault()
-	alt := alternatesFS(filepath.Join(common, "objects"))
+	alt, _ := alternatesFS(filepath.Join(common, "objects"))
 	st := filesystem.NewStorageWithOptions(fs, objects, filesystem.Options{AlternatesFS: alt})
 	if alt == nil {
 		return tolerantStorer{st}
@@ -180,21 +180,23 @@ func (r *Repo) FileAt(rev, path string) (string, error) {
 	return text, nil
 }
 
+// walk visits every commit reachable from an id, in the order git log would, until fn returns an error.
+func (r *Repo) walk(id string, fn func(c *object.Commit) error) error {
+	commits, err := r.repo.Log(&gogit.LogOptions{From: plumbing.NewHash(id)})
+	if err != nil {
+		return err
+	}
+	defer commits.Close()
+	return commits.ForEach(fn)
+}
+
 // Log is every commit reachable from rev, in the order git log would walk them.
 func (r *Repo) Log(rev string) (ids []string, err error) {
 	id, err := r.Resolve(rev)
 	if err != nil {
 		return nil, err
 	}
-	commits, err := r.repo.Log(&gogit.LogOptions{From: plumbing.NewHash(id)})
-	if err == nil {
-		defer commits.Close()
-		err = commits.ForEach(func(c *object.Commit) error {
-			ids = append(ids, c.Hash.String())
-			return nil
-		})
-	}
-	if err != nil {
+	if err := r.walk(id, func(c *object.Commit) error { ids = append(ids, c.Hash.String()); return nil }); err != nil {
 		return nil, fmt.Errorf("gitcore: log %s: %w", rev, err)
 	}
 	return ids, nil
