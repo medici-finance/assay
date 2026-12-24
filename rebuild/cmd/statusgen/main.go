@@ -89,6 +89,9 @@ func run(argv []string) int {
 		fmt.Println(board.Version)
 		return 0
 	}
+	if len(argv) > 0 && argv[0] == "migrate" {
+		return board.Migrate(argv[1:], os.Stdout, os.Stderr)
+	}
 	if len(argv) > 0 && !strings.HasPrefix(argv[0], "-") {
 		return gapExit("the subcommand " + argv[0])
 	}
