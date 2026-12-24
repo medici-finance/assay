@@ -95,8 +95,8 @@ func PerfRunMeasuredConfig(tool string, verbs, args []string, run MeasuredRun, p
 	return code
 }
 
-// Steps of a desk boot or launch that get a record of their own.
-var perfSteps = strings.Fields(`loop-identity worktree-prune worktree-lock roster-set roster-preflight token-mint
+// PerfSteps are the steps of a desk boot, then of a launch, in the order they run. Each gets a record of its own.
+var PerfSteps = strings.Fields(`loop-identity worktree-prune worktree-lock roster-set roster-preflight token-mint
 	board-fetch worktree-current first-sweep-prereqs binary-pin launch-role-lease launch-storage-admission
 	launch-plugin-enable launch-fetch-main launch-worktree launch-preparation launch-scratch-lock-wait
 	launch-scratch-admission launch-cache-enrollment launch-child-start launch-first-start launch-all-starts`)
@@ -105,7 +105,7 @@ func PerfStep(tool, step string, d time.Duration, exit int) {
 	if !PerfEnabled() {
 		return
 	}
-	if !in(step, perfSteps...) {
+	if !in(step, PerfSteps...) {
 		step = perfrec.Other
 	}
 	sha, _ := Version()
