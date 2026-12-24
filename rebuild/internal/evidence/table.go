@@ -111,7 +111,7 @@ func RebaseRows(remote, local []byte, rows []string) (out []byte, stale, restate
 	}
 	theirs, _, ok := ReadBriefs(remote)
 	if !ok {
-		return refuse("remote content does not carry a complete "+Region+" region — cannot row-scope this landing")
+		return refuse("remote content does not carry a complete " + Region + " region — cannot row-scope this landing")
 	}
 	ours, _, _ := ReadBriefs(local)
 	if len(theirs.dups) > 0 {

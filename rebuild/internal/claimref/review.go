@@ -57,6 +57,7 @@ func IsSecurityKey(key string, number int) bool {
 // ReviewLane is the lane of a review claim that names no other or only that one, "" for any other claim.
 func ReviewLane(key, repo string, pr int) string {
 	for _, id := range ReviewFamilies(repo, pr) {
+		id = strings.TrimPrefix(id, Prefix)
 		switch strings.TrimSpace(key) {
 		case id, id + "--correctness":
 			return "correctness"

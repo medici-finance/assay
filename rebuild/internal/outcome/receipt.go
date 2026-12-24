@@ -227,6 +227,7 @@ type Blocker struct {
 	Raw, Kind string
 	Repo      forge.Repo
 	Number    int
+	ID        string // the number as written, for a run
 }
 
 var (
@@ -251,6 +252,7 @@ func ParseBlocker(raw, owner, name string) (Blocker, error) {
 			" is not a reference — must be #<N>, <owner>/<repo>#<N>, or a forge issue/PR/run URL " +
 			"(free text, a placeholder and an action: … sentence are refused)")
 	}
+	b.ID = number
 	b.Number, _ = strconv.Atoi(number)
 	return b, nil
 }

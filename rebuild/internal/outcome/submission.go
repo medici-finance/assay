@@ -70,6 +70,9 @@ func Submit(raw []byte, flips bool) (s Submission, err error) {
 	if s.Target, err = s.Record.Path(); err != nil {
 		return s, kit.Refused("refused: cannot name --outcome-record: " + err.Error())
 	}
+	if err := CheckPath(s.Target); err != nil {
+		return s, kit.Refused("refused: --outcome-record target failed the path-prefix guard: " + err.Error())
+	}
 	return s, nil
 }
 
