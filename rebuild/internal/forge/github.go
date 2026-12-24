@@ -100,16 +100,15 @@ func (g *GitHub) open(ctx context.Context, method, path string, in any) (*http.R
 
 // send makes one request; out may be nil when the answer does not matter.
 func (g *GitHub) send(method, path string, in, out any) (http.Header, error) {
-	return g.sendWith(context.Background(), method, path, in, out)
-}
-
-func (g *GitHub) sendWith(ctx context.Context, method, path string, in, out any) (http.Header, error) {
-	resp, err := g.open(ctx, method, path, in)
+	resp, err := g.open(context.Background(), method, path, in)
 	if err != nil {
 		return nil, err
 	}
+	return read(resp, method+" "+path, out)
+}
+
+func read(resp *http.Response, what string, out any) (http.Header, error) {
 	defer resp.Body.Close()
-	what := method + " " + path
 	raw, err := ReadBody(resp.Body, what)
 	fail := func(err error, format string, args ...any) (http.Header, error) {
 		return nil, &passing{kit.Unverifiable(fmt.Sprintf(format, args...), err)}
@@ -218,13 +217,20 @@ func repoVars(repo Repo, more ...any) vars {
 }
 
 func (g *GitHub) graphql(query string, v vars, out any) error {
+	resp, err := g.ask(query, v)
+	if err == nil {
+		_, err = read(resp, "POST /graphql", out)
+	}
+	return err
+}
+
+func (g *GitHub) ask(query string, v vars) (*http.Response, error) {
 	ctx := context.Background()
 	query, asked := g.pricedQuery(query)
 	if asked {
 		ctx = context.WithValue(ctx, priced{}, true)
 	}
-	_, err := g.sendWith(ctx, "POST", "/graphql", map[string]any{"query": query, "variables": v}, out)
-	return err
+	return g.open(ctx, "POST", "/graphql", map[string]any{"query": query, "variables": v})
 }
 
 // ask reads one repository's data; an answer with errors is refused.
