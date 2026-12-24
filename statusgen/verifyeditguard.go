@@ -43,10 +43,17 @@ import (
 // approval itself names the amendment commit, so it can only exist after the
 // merge; the post-merge acceptance checks still require it. An unreadable
 // event payload or an unreadable history fails closed.
+//
+// The merge-base is taken against the base branch as it is in the checkout,
+// never against the event's base commit: that commit stays where the branch
+// was when the pull request was opened or last pushed, so a comparison from it
+// charges the pull request with every later edit on the base branch (#9756).
 
 // verifyEditPR is the pull request the guard judges.
 type verifyEditPR struct {
-	BaseSHA string
+	BaseRef string // the event's base branch name
+	BaseSHA string // the event's base commit
+	HeadSHA string // the event's head commit
 	Body    string
 }
 
@@ -73,8 +80,12 @@ func verifyEditPRFromEvent() (pr verifyEditPR, on bool, why string) {
 		PullRequest *struct {
 			Body *string `json:"body"`
 			Base struct {
+				Ref string `json:"ref"`
 				SHA string `json:"sha"`
 			} `json:"base"`
+			Head struct {
+				SHA string `json:"sha"`
+			} `json:"head"`
 		} `json:"pull_request"`
 	}
 	if err := json.Unmarshal(raw, &ev); err != nil {
@@ -83,7 +94,12 @@ func verifyEditPRFromEvent() (pr verifyEditPR, on bool, why string) {
 	if ev.PullRequest == nil || ev.PullRequest.Base.SHA == "" {
 		return pr, true, "the event payload carries no pull request base commit"
 	}
+	if ev.PullRequest.Base.Ref == "" || ev.PullRequest.Head.SHA == "" {
+		return pr, true, "the event payload carries no pull request base branch or head commit"
+	}
+	pr.BaseRef = ev.PullRequest.Base.Ref
 	pr.BaseSHA = ev.PullRequest.Base.SHA
+	pr.HeadSHA = ev.PullRequest.Head.SHA
 	if ev.PullRequest.Body != nil {
 		pr.Body = *ev.PullRequest.Body
 	}
@@ -182,6 +198,68 @@ func (v verifyEditRepo) commit(rev string) (string, error) {
 		return "", fmt.Errorf("revision %s is not readable", rev)
 	}
 	return sha, nil
+}
+
+// contains reports whether commit old is tip or an ancestor of it; ok is false
+// when that could not be read. Both are full commit ids.
+func (v verifyEditRepo) contains(tip, old string) (in, ok bool) {
+	switch v.r.MergeBase(old, tip) {
+	case evaluation.HistoryRelated:
+	case evaluation.HistoryUnrelated:
+		return false, true
+	default:
+		return false, false
+	}
+	bases, ok := v.r.MergeBaseAll(old, tip)
+	return ok && slices.Contains(bases, old), ok
+}
+
+// judgedBase returns the base-branch commit the pull request's own changes are
+// measured from (#9756). When head is the forge's merge of the pull request
+// (two parents, the second the event's head commit), that is its first parent.
+// Otherwise it is the single merge-base of head and the base branch's
+// remote-tracking tip. A pull request that merged the base branch into itself is
+// judged the same way: what it took over unchanged is not in the comparison,
+// what it changed is.
+//
+// The parents are read from the commit under judgement, so they are not
+// trusted alone: the first parent must be on the base branch and must hold the
+// event's base commit. Anything unreadable, and anything that fails either
+// test, is an error: the caller fails closed and nothing falls back to another
+// comparison.
+func (v verifyEditRepo) judgedBase(pr verifyEditPR, head string) (string, error) {
+	ref := "refs/remotes/origin/" + pr.BaseRef
+	tip, err := v.commit(ref)
+	if err != nil {
+		return "", fmt.Errorf("%w; fetch the base branch with full history", err)
+	}
+	parents, err := provenanceParents(v.r.root, head)
+	if err != nil {
+		return "", fmt.Errorf("the parents of HEAD could not be read (%v)", err)
+	}
+	merge := len(parents) == 2 && parents[1] == pr.HeadSHA
+	from := tip
+	if merge {
+		from = parents[0]
+		if in, ok := v.contains(tip, from); !ok || !in {
+			return "", fmt.Errorf("the first parent %s of the merge commit HEAD could not be shown to be on %s", shortSHA(from), ref)
+		}
+	}
+	old, err := v.commit(pr.BaseSHA)
+	if err != nil {
+		return "", err
+	}
+	if in, ok := v.contains(from, old); !ok || !in {
+		return "", fmt.Errorf("the event's base commit %s could not be shown to be in the base branch at %s", shortSHA(old), shortSHA(from))
+	}
+	if merge {
+		return from, nil
+	}
+	bases, ok := v.r.MergeBaseAll(tip, head)
+	if !ok || len(bases) != 1 {
+		return "", fmt.Errorf("no single merge-base of %s and HEAD could be read (%d found); fetch full history", ref, len(bases))
+	}
+	return bases[0], nil
 }
 
 // objects reads rel at each commit in one batch, keyed by commit; a commit
@@ -558,11 +636,10 @@ func verifyEditGuardProblems(root string) []string {
 	if err != nil {
 		return []string{fmt.Sprintf("verify-edit guard (#7870): %v — failing closed", err)}
 	}
-	bases, ok := v.r.MergeBaseAll(pr.BaseSHA, head)
-	if !ok || len(bases) != 1 {
-		return []string{fmt.Sprintf("verify-edit guard (#7870): no single merge-base of %s and HEAD could be read (%d found) — fetch full history; failing closed", pr.BaseSHA, len(bases))}
+	base, err := v.judgedBase(pr, head)
+	if err != nil {
+		return []string{fmt.Sprintf("verify-edit guard (#7870): %v — failing closed", err)}
 	}
-	base := bases[0]
 	names, err := v.changed(base, head)
 	if err != nil {
 		return []string{fmt.Sprintf("verify-edit guard (#7870): the changed files could not be listed (%v) — failing closed", err)}
