@@ -25,10 +25,10 @@ import "strings"
 //
 // UNSET is not an error and not a refusal: the generic default is a complete
 // configuration on its own, exactly as the compiled risk-path base is (riskpath.go).
-// A MALFORMED value, by contrast, refuses the whole roster (parseConfig) — grouping
-// is display-only, but a configured-but-broken value that silently fell back to the
-// generic derivation would be the configured-but-wrong shape the roster design
-// refuses everywhere else.
+// A MALFORMED value does not refuse the roster either: this is an extension key, so
+// parseConfig records it on Config.Ext, leaves the alias map empty (the generic
+// default, never a partial map), and only a component that requires
+// assay.roster.ext.repo-aliases goes INACTIVE.
 //
 // Product grouping is display-only. Short labels also participate in dispatch claim
 // keys, so they affect coordination and review-stamp liveness. ReviewClaimFamilies
