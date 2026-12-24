@@ -599,8 +599,16 @@ func (g *GitHub) ListChanges(repo Repo, states ChangeStates) (*ChangeList, error
 	return out, nil
 }
 
-// SkipIssue says which issues are the desk's own records and no open work.
-var SkipIssue = func(title, author string) bool { return false }
+// attestation reports the desk's own record of a run about to start, which is no open work. Anyone
+// else's issue with such a title is.
+func attestation(title, author string) bool {
+	desk, ok := kit.RoleAppLogin("desk")
+	return ok && SameActor(author, desk) && slices.ContainsFunc([]string{"verifier", "worker"}, func(role string) bool {
+		agent, bound := kit.RoleAppLogin(role)
+		return bound && !SameActor(desk, agent) &&
+			strings.HasPrefix(title, map[string]string{"verifier": "[verification-attestation] ", "worker": "[worker-attestation] "}[role])
+	})
+}
 
 const tooManyIssues = "could-not-check: %s still reports more open issues after %d pages of %d (the open-issue " +
 	"page ceiling) — refusing to hand back a PARTIAL open-issue set, because a consumer reads an issue's " +
@@ -639,7 +647,7 @@ func (g *GitHub) ListOpenIssues(repo Repo) ([]IssueSummary, error) {
 			return nil, fmt.Errorf("could-not-check: cannot parse the open-issue page %d of %s: %w", page, repo.Slug(), err)
 		}
 		for _, w := range chunk {
-			if w.PullRequest == nil && !SkipIssue(w.Title, w.User.Login) {
+			if w.PullRequest == nil && !attestation(w.Title, w.User.Login) {
 				out = append(out, IssueSummary{Number: w.Number, Title: w.Title, Author: Account{Login: w.User.Login, ID: w.User.ID},
 					Labels: names(w.Labels), CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt, URL: w.HTMLURL})
 			}

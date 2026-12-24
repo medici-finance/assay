@@ -509,7 +509,7 @@ func (g *GitLab) ListOpenIssues(repo Repo) ([]IssueSummary, error) {
 			}
 			s := glSummary(is)
 			s.UpdatedAt, s.State, s.ClosedAt = glTime(is.UpdatedAt), "", ""
-			if !SkipIssue(s.Title, s.Author.Login) {
+			if !attestation(s.Title, s.Author.Login) {
 				out = append(out, s)
 			}
 		}
