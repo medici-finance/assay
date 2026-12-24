@@ -265,7 +265,7 @@ type tableHistory struct {
 }
 
 func (h *tableHistory) blob(rev string) ([]byte, error) {
-	raw, err := h.v.git.show(rev, "./"+h.rel)
+	raw, err := h.v.strict().show(rev, "./"+h.rel)
 	if err != nil {
 		return nil, errors.New("exit status 128")
 	}
@@ -333,14 +333,14 @@ func unplacedRows(section string) (out []string) {
 
 // deliveryParents checks that a delivery stands on HEAD's own line and that base and original are where it began.
 func (v *View) deliveryParents(at coordinates) (parents []string, why string) {
-	head := v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	head := v.strict().line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if !objectIDRe.MatchString(head) {
 		return nil, "cannot resolve HEAD as an immutable commit"
 	}
 	if !v.isAncestor(at.delivery, head) {
 		return nil, "delivery is absent or not an ancestor of HEAD"
 	}
-	c := v.git.commit(at.delivery)
+	c := v.strict().commit(at.delivery)
 	if c == nil {
 		return nil, "cannot read delivery parents"
 	}
@@ -366,7 +366,7 @@ func (v *View) deliveryParents(at coordinates) (parents []string, why string) {
 
 // onlyBase is the one merge base of two commits, or "".
 func (v *View) onlyBase(a, b string) string {
-	if bases := strings.Fields(v.git.line("merge-base", "--all", "--end-of-options", a, b)); len(bases) == 1 {
+	if bases := strings.Fields(v.strict().line("merge-base", "--all", "--end-of-options", a, b)); len(bases) == 1 {
 		return bases[0]
 	}
 	return ""
@@ -380,7 +380,7 @@ func (v *View) firstParentOf(tip, id string) bool { return slices.Contains(v.fir
 // firstParents is that line, newest first.
 func (v *View) firstParents(tip string) []string {
 	return once(v, "first parents "+tip, func() (line []string) {
-		for c := v.git.commit(tip); c != nil; c = v.git.commit(c.parents[0]) {
+		for c := v.strict().commit(tip); c != nil; c = v.strict().commit(c.parents[0]) {
 			if line = append(line, c.id); len(c.parents) == 0 {
 				break
 			}

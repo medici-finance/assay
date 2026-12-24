@@ -39,6 +39,9 @@ One line each: tool, input, what it does, where in the old source.
 - deskdispatch context pickup and `statusgen context recheck`: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
 - deskdispatch: a kit whose brief declares no scope that can be derived says nothing about write overlap, while fanoutloop prints `scopes: could-not-derive` for the same brief (`dispatch.go`).
 - `statusgen newbrief`: when two published aliases name the same repository, the message lists them in the order of a map, so it varies between runs; the new one sorts them. A login that two humans of the roster share is answered with either one there, and with the first by name here. `newbrief.go`, `rosterconfig.go`.
+- `statusgen reconcile --apply`, `lifecycle-preflight` and the pull-request flips of `--next-up`: the lint hold asks the decision gate again only for a brief that is `gate: human` now. One just relabelled away from human, or without its `gate:` key, is moved without being held; the refusal then shows at a later brief of the run, which is held for it. Two streams or rows of one name turn this off. `reconcileholdinc.go` `decisionGateIncremental`.
+- `statusgen milestone-report` and every read of a milestone plan: the program does not say of itself that it reads `milestone-v1`, so it never opens a record, and no plan is ever known. `milestones.go` `milestoneReader`.
+- `statusgen delivery-bind`: "complete local Git history is required" is never printed; a shallow clone is refused before as one that cannot be opened. `deliverybind.go`, `consumerdelivery.go`.
 
 # Known differences, to be fixed or agreed
 
@@ -51,6 +54,8 @@ Each of these is reachable only with an answer the forge does not document, or n
 - deskperf and deskroster built for a system that is neither Linux, macOS nor Windows: the old code said "process start time could not be read" and the like; the new code does not build there. No release is made for one.
 - verifyloop: a brief whose last line is the header of a Verify table made the old planner die with a Go panic (exit 2); the new one finds no rows.
 - verifyloop: with several invalid entries in the runner table the old error named one of them at random; the new one always names the first.
+- statusgen: where a first-version approval misses several of its columns, the old refusal named one of them at random; the new one always names the first.
+- statusgen with `ASSAY_TELEMETRY=1`: the times in the performance record, and its counts of git and file reads, are the new program's, which reads each thing once.
 
 # Not carried over
 
@@ -72,6 +77,7 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - preflight "write transport probe failed" (`checkWriteTransport`): the old probe never returned an error; every failure is an inconclusive or rejected verdict, which are kept.
 - `DeliveredLocalBrief`'s comparison of the brief's repository: a trailer never carries one there.
 - `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
+- statusgen `readMilestoneAcceptance`, `milestoneAcceptanceObservation` and what only they use (`milestoneacceptance.go`): named nowhere but in their own tests.
 - statusgen `darSyncCheck`: `--lint` does call it, but the function is one line, `return nil, nil` (`openstub.go`), and no other build of it exists in the tree.
 - statusgen instance: `exportInstance`, `importInstance`, `findingsError`, `instantiate`, `findNode`, `projectPacket`, `credentialFree`, `unresolvedInputs`, `staleDependencies`, `sameStrings`, `instanceHolds`, `packetIsCurrent`, `buildHandoff`, `acceptHandoff`; contexthandoff `Manifest.Canonical`, `Manifest.Digest`, `ResolveWorkSubject`: unreachable functions.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
@@ -96,3 +102,10 @@ The loop and dispatch commands. The first two lines are unreachable by the tool'
 - The usage texts of flags in the loop commands: the old programs answer `--help` with "bad flags: flag: help requested" and never print them.
 
 Refusals that belong to commands not yet ported, for their builders: `ChangesOnBranch` (deskevidence); the claim-release lease, the trust query over its own client and the finding ledger in `reviewfinding.go` (deskpost); `ReadForgeBody` and the repository fetcher in `repovis.go` (deskrelease, deskpost).
+
+The milestone and reconcile code of statusgen. What a command calls but no command can reach:
+
+- `milestoneacceptance.go`, and in `milestonehistory.go` the acceptance records, receipts, `exportRequirements`, `WriteExportV2`, `MembershipStore`, `decodeManifestV2`, `ImportExport`: no caller supplies an acceptance record. For the same reason the states accepted, supported and satisfied, and work counts that need them, are not in `milestone-report`.
+- `streamview`: `bindings.go`, most of `contract.go`; `streamViewVersioned` and what only it calls (`streamViewSeed`): no caller. `DecodeMilestoneReport` is called by deskboard alone. The checks of a report the program has just built itself cannot fail.
+- `applyReconcileWrites`, `writeStatusCell`, `matchBackfillPR`, `handSaidBeforeGeneration`, `applyReconcileBackfill`, `transitionProblems`, the `ReviewsAtHead` of statusgen itself, `backfillRegisterRefs`, `backfillOneFile`, `parsePreservedLifecycle`, `ProjectBriefs`, the stores of `briefevent`, `loadObligations`: no caller, nor has what only they call.
+- The self-check of the lint hold (`holdCrossCheck`, `holdOptions.reference`): only tests turn it on.

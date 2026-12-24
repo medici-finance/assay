@@ -82,8 +82,8 @@ func (v *View) settle(bf *BriefFile, holds []refusal) (_ []attestedRow, ok bool)
 			return nil, false
 		}
 	}
-	head := v.git.line("rev-parse", "HEAD")
-	now, err := v.git.show("HEAD", "./"+rel)
+	head := v.strict().line("rev-parse", "HEAD")
+	now, err := v.strict().show("HEAD", "./"+rel)
 	if err != nil {
 		return nil, false
 	}
@@ -198,7 +198,7 @@ func (v *View) runsInOrder(rows []attestedRow, a actors, bf *BriefFile, rel, hea
 			return false
 		}
 		before = run.source
-		then, err := v.git.show(run.source, "./"+rel)
+		then, err := v.strict().show(run.source, "./"+rel)
 		if err != nil {
 			return false
 		}
@@ -237,7 +237,7 @@ func (v *View) ranBefore(lines []string, at int, source string) bool {
 	if m == nil || readRunnerCell(m).tree != "" || !commitPrefixRe.MatchString(p.sha) && !objectIDRe.MatchString(p.sha) {
 		return false
 	}
-	commit := v.git.line("rev-parse", "--verify", "--quiet", p.sha+"^{commit}")
+	commit := v.strict().line("rev-parse", "--verify", "--quiet", p.sha+"^{commit}")
 	return commit != "" && v.isAncestor(commit, source)
 }
 

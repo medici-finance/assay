@@ -708,9 +708,10 @@ func (v *View) overrideLine(rel string) (value, sha, who, day string) {
 			value = value[1 : n-1]
 		}
 		at := fmt.Sprintf("%d,%d", i+2, i+2)
-		sha, _, _ = strings.Cut(v.git.line("blame", "--porcelain", "-L", at, "HEAD", "--", rel), " ")
-		if sha != "" {
-			mail, date, _ := strings.Cut(v.git.line("log", "-1", "--no-use-mailmap", "--format=%ae%x00%cs", sha, "--"), "\x00")
+		out, err := v.history("blame", "--porcelain", "-L", at, "HEAD", "--", rel)
+		if sha, _, _ = strings.Cut(out, " "); err == nil && sha != "" {
+			out, _ = v.history("log", "-1", "--no-use-mailmap", "--format=%ae%x00%cs", sha, "--")
+			mail, date, _ := strings.Cut(strings.TrimSpace(out), "\x00")
 			who, day = lower(mail), strings.TrimSpace(date)
 		}
 		return

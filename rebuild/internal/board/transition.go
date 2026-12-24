@@ -147,7 +147,7 @@ func (h *tableHistory) acceptedVersion(rev string) (int, error) {
 
 // mainlineAfter are the commits of HEAD's first-parent line after one of them, oldest first.
 func (v *View) mainlineAfter(id string) []string {
-	line := v.firstParents(v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}"))
+	line := v.firstParents(v.strict().line("rev-parse", "--verify", "--quiet", "HEAD^{commit}"))
 	at := slices.Index(line, id)
 	if at < 0 {
 		return nil
@@ -228,7 +228,7 @@ func (h *tableHistory) amend(a amendment, live string, at coordinates, baseline 
 	if !slices.Contains(v.mainlineAfter(a.predecessor), a.commit) {
 		return "", a.fault("amendment is not after delivery on the observed first-parent chain")
 	}
-	parents := v.git.commit(a.commit).parents
+	parents := v.strict().commit(a.commit).parents
 	if len(parents) != 1 && len(parents) != 2 {
 		return "", a.fault("amendment must have one or two parents")
 	}
@@ -360,7 +360,7 @@ func (h *tableHistory) staleRun(commit, live, table string) string {
 			tree = w.tree()
 		}
 		if !objectIDRe.MatchString(tree) && objectIDRe.MatchString(p.sha) && len(tree) >= 12 && strings.HasPrefix(p.sha, tree) &&
-			h.v.git.line("rev-parse", "--verify", "--quiet", tree+"^{commit}") == p.sha {
+			h.v.strict().line("rev-parse", "--verify", "--quiet", tree+"^{commit}") == p.sha {
 			tree = p.sha
 		}
 		if !objectIDRe.MatchString(tree) {

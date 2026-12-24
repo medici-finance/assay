@@ -117,7 +117,7 @@ func (v *View) Coverage() int {
 
 // coverage judges every typed brief at HEAD, sorted by ID, with the file each came from.
 func (v *View) coverage() (all []briefCoverage, paths map[string]string) {
-	head := v.git.line("rev-parse", "HEAD")
+	head := v.strict().line("rev-parse", "HEAD")
 	byID := map[string]briefCoverage{}
 	paths = map[string]string{}
 	for _, s := range v.streams {
@@ -344,14 +344,14 @@ const notInClone = "is not in this clone, or is an ambiguous abbreviation"
 
 // commitNamed resolves a token that must spell an object id, not a ref.
 func (v *View) commitNamed(token string) (full, why string) {
-	id := v.git.line("rev-parse", "--verify", "--quiet", "--end-of-options", token)
+	id := v.strict().line("rev-parse", "--verify", "--quiet", "--end-of-options", token)
 	if id == "" {
 		return "", notInClone
 	}
 	if !strings.HasPrefix(id, strings.ToLower(token)) {
 		return "", fmt.Sprintf("resolves through a ref name to %s rather than as an object id, so it does not name the object it spells", id)
 	}
-	if full = v.git.line("rev-parse", "--verify", "--quiet", "--end-of-options", token+"^{commit}"); full == "" {
+	if full = v.strict().line("rev-parse", "--verify", "--quiet", "--end-of-options", token+"^{commit}"); full == "" {
 		return "", "names a git object that is not a commit"
 	}
 	return full, ""
@@ -360,7 +360,7 @@ func (v *View) commitNamed(token string) (full, why string) {
 // compare asks what changed between the witness's commit and the target, and whether that tree ever landed.
 func (j *rowJudge) compare(witnessed, target, noun string) (fit, string) {
 	v := j.v
-	if v.git.line("rev-parse", "--git-dir") == "" {
+	if v.strict().line("rev-parse", "--git-dir") == "" {
 		return differs, ""
 	}
 	t, why := v.commitNamed(target)
@@ -374,14 +374,14 @@ func (j *rowJudge) compare(witnessed, target, noun string) (fit, string) {
 	if why != "" {
 		return unsettled, fmt.Sprintf("the witness's commit %s %s", witnessed, why)
 	}
-	switch v.git.line("rev-parse", "--is-shallow-repository") {
+	switch v.strict().line("rev-parse", "--is-shallow-repository") {
 	case "false":
 	case "":
 		return unsettled, "whether this clone is shallow could not be read (git rev-parse failed)"
 	default:
 		return unsettled, "this clone is shallow, so the history between the witness and the item's revision cannot all be read; fetch the full history"
 	}
-	bases, err := v.git.run("merge-base", "--all", "--end-of-options", w, t)
+	bases, err := v.strict().run("merge-base", "--all", "--end-of-options", w, t)
 	if none := (*exec.ExitError)(nil); errors.As(err, &none) && none.ExitCode() == 1 {
 		return differs, fmt.Sprintf("the witness's commit %s shares no history with the item's revision %s (no common ancestor), so it is not a witness for this work", witnessed, target)
 	}
@@ -497,7 +497,7 @@ func declaredEntries(have, more []string) []string {
 // expectAt is a Verify row's Expect as a revision's brief had it.
 func (v *View) expectAt(rev, rel, id string) (string, bool) {
 	rows := once(v, "verify rows "+rev+":"+rel, func() []VerifyRow {
-		raw, err := v.git.show(rev, "./"+rel)
+		raw, err := v.strict().show(rev, "./"+rel)
 		if err != nil {
 			return nil
 		}
@@ -517,11 +517,11 @@ func (v *View) changedBetween(a, b string) (changed []string, ok bool) {
 		ok      bool
 	}
 	r := once(v, "diff "+a+" "+b, func() (r result) {
-		x, y := v.git.commit(a), v.git.commit(b)
+		x, y := v.strict().commit(a), v.strict().commit(b)
 		if x == nil || y == nil {
 			return r
 		}
-		r.ok = !v.git.damaged(func() { v.git.differing(x.tree, y.tree, "", func(p string) { r.changed = append(r.changed, p) }) })
+		r.ok = !v.strict().damaged(func() { v.strict().differing(x.tree, y.tree, "", func(p string) { r.changed = append(r.changed, p) }) })
 		slices.Sort(r.changed)
 		return r
 	})
@@ -600,11 +600,11 @@ func (g *gitReader) sameCode(a, b string) bool {
 func (v *View) landedAs(w, t string, bases []string) (at, why string) {
 	type result struct{ at, why string }
 	r := once(v, "landed "+w+" "+t, func() (r result) {
-		tree := v.git.commit(w).tree
+		tree := v.strict().commit(w).tree
 		search := func(ids []string) bool {
 			for _, id := range ids {
-				same, c := false, v.git.commit(id)
-				if c == nil || v.git.damaged(func() { same = v.git.sameCode(tree, c.tree) }) {
+				same, c := false, v.strict().commit(id)
+				if c == nil || v.strict().damaged(func() { same = v.strict().sameCode(tree, c.tree) }) {
 					r.why = "the witness's tree could not be compared with " + id + " (git diff failed)"
 				}
 				if same {
@@ -623,7 +623,7 @@ func (v *View) landedAs(w, t string, bases []string) (at, why string) {
 		for _, b := range bases {
 			args = append(args, "^"+b)
 		}
-		out, err := v.git.run(args...)
+		out, err := v.strict().run(args...)
 		more := strings.Fields(out)
 		switch {
 		case err != nil:
@@ -651,11 +651,11 @@ func (v *View) CoverageReplay(id, revision string) int {
 	if !objectIDRe.MatchString(revision) {
 		return fail("--coverage-replay-at requires a full local commit SHA")
 	}
-	head := v.git.line("rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD^{commit}")
+	head := v.strict().line("rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD^{commit}")
 	if head == "" {
 		return fail("checkout HEAD could not be read")
 	}
-	if v.git.line("rev-parse", "--verify", "--quiet", "--end-of-options", revision+"^{commit}") != revision {
+	if v.strict().line("rev-parse", "--verify", "--quiet", "--end-of-options", revision+"^{commit}") != revision {
 		return fail("replay commit does not resolve to that commit in local history")
 	}
 	if !v.isAncestor(revision, head) {
