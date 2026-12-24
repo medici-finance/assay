@@ -79,6 +79,8 @@ func reviewClauses(t *testing.T, lane string) (clause8, clause9 string) {
 	return clause8, clause9
 }
 
+// TestClaimSweepKitPin holds the claim-gone wording in all three kits to the helper's flags.
+// regression: #4266
 func TestClaimSweepKitPin(t *testing.T) {
 	script, err := os.ReadFile(claimSweepScript)
 	if err != nil {
@@ -265,6 +267,8 @@ func (w sweepWorld) treeListing(t *testing.T) string {
 	return strings.Join(names, "\n")
 }
 
+// TestClaimSweepClause8Block runs clause 8's block as rendered, against hostile inputs.
+// regression: #4266
 func TestClaimSweepClause8Block(t *testing.T) {
 	block := clause8Block(t)
 	shells := map[string]string{}
