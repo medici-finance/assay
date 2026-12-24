@@ -12,7 +12,10 @@ type nodes struct{ ids map[string]bool }
 
 var (
 	idRE     = regexp.MustCompile(`"(?:id|node_id|[A-Za-z]*Id)"\s*:\s*"([^"]+)"`)
-	inlineRE = regexp.MustCompile(`repository\s*\(\s*owner\s*:\s*"([^"]+)"\s*,?\s*name\s*:\s*"([^"]+)"`)
+	repoCall = regexp.MustCompile(`\brepository\s*\(([^)]*)\)`)
+	ownerArg = regexp.MustCompile(`\bowner\s*:\s*(?:"([^"]+)"|(\$owner)\b)`)
+	nameArg  = regexp.MustCompile(`\bname\s*:\s*(?:"([^"]+)"|(\$name)\b)`)
+	wideCall = regexp.MustCompile(`\b(?:organization|user|enterprise|repositories|repositoryOwner)\s*\(`)
 	wordRE   = regexp.MustCompile(`repo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
 	ownRE    = regexp.MustCompile(`^[\s{]*(?:query\b[^{]*\{\s*)?(?:viewer|rateLimit)\b`)
 )
@@ -37,24 +40,28 @@ func (n *nodes) ask(body []byte, repos []string) string {
 	if json.Unmarshal(body, &q) != nil {
 		return "a question that cannot be read"
 	}
-	var names []string
-	for _, m := range inlineRE.FindAllStringSubmatch(q.Query, -1) {
-		names = append(names, m[1]+"/"+m[2])
+	var names, ids, strs []string
+	str := func(k string) string { s, _ := q.Variables[k].(string); return s }
+	pick := func(m []string, k string) string {
+		if m == nil {
+			return "?"
+		}
+		return m[1] + strings.Repeat(str(k), len(m[2])/len(k))
 	}
-	var owner, name string
-	var strs []string
+	for _, m := range repoCall.FindAllStringSubmatch(q.Query, -1) {
+		names = append(names, pick(ownerArg.FindStringSubmatch(m[1]), "owner")+"/"+pick(nameArg.FindStringSubmatch(m[1]), "name"))
+	}
+	if wideCall.MatchString(q.Query) {
+		return none
+	}
 	var walk func(k string, v any)
 	walk = func(k string, v any) {
 		switch v := v.(type) {
 		case string:
-			switch k = strings.ToLower(k); {
-			case k == "owner" || k == "org" || k == "login":
-				owner = v
-			case k == "name" || k == "repo" || k == "repository" || k == "reponame":
-				name = v
-			default:
-				strs = append(strs, v)
+			if l := strings.ToLower(k); strings.HasSuffix(l, "id") || strings.HasSuffix(l, "ids") {
+				ids = append(ids, v)
 			}
+			strs = append(strs, v)
 		case []any:
 			for _, x := range v {
 				walk(k, x)
@@ -66,10 +73,8 @@ func (n *nodes) ask(body []byte, repos []string) string {
 		}
 	}
 	walk("", q.Variables)
-	if owner != "" && name != "" {
-		names = append(names, owner+"/"+name)
-	} else if name != "" && strings.Contains(name, "/") {
-		names = append(names, name)
+	if o, n := str("owner"), str("name"); o != "" && n != "" {
+		names = append(names, o+"/"+n)
 	}
 	for _, s := range append(strs, q.Query) {
 		for _, m := range wordRE.FindAllStringSubmatch(s, -1) {
@@ -84,7 +89,7 @@ func (n *nodes) ask(body []byte, repos []string) string {
 	if len(names) > 0 {
 		return ""
 	}
-	if slices.ContainsFunc(strs, func(s string) bool { return n.ids[s] }) || len(strs) == 0 && ownRE.MatchString(q.Query) {
+	if len(ids) > 0 && !slices.ContainsFunc(ids, func(s string) bool { return !n.ids[s] }) || len(strs) == 0 && ownRE.MatchString(q.Query) {
 		return ""
 	}
 	return none

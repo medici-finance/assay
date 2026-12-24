@@ -1,7 +1,7 @@
 # assay-record: save real runs, with secrets removed
 
 Records what the desk commands really do on a machine that has the Assay app keys, so the rebuilt commands can be compared on it.
-**Linux only.** On macOS and Windows every command runs as usual and nothing is recorded.
+**Linux only.** On macOS and Windows `install` refuses, and nothing is changed.
 
 ## Set it up
 
@@ -30,35 +30,48 @@ To remove it: `assay-record uninstall`, and take the directory off PATH.
 
 ## What it does to a command
 
-It runs the real command with the same arguments, input, output, exit code and signals. The command's forge traffic passes through a local
-proxy that sends every request on unchanged, so **a command that posts or merges really posts or merges, exactly as without the recorder.**
-If the recorder cannot start, the command runs without it.
+The link becomes the real command: same process, arguments, output, signals and exit code. A separate helper passes its forge traffic on
+and never changes a request, so **a command that posts or merges really posts or merges, exactly as without the recorder.** If the helper
+does not start within 3 seconds, or this program's settings cannot be read, the command runs as usual and is not recorded.
 
 Differences to know about:
 
-- A command starts a little later: about a tenth of a second.
-- Output that went to a file now goes through a pipe first. Runs typed by hand in a terminal are not recorded, so nothing changes there.
-- If the connection to the forge breaks, the error text can differ. Such a run is not saved.
-- If the recorder is killed hard, the command is killed too.
+- A command starts later, by the time of about ten small `git` calls. On a very busy machine that was 0.8 seconds.
+- A command that is recorded has `ASSAY_RECORD_INSIDE` and the helper's proxy and certificate file in its environment.
+- Every request uses a new connection to the forge, so a command with many requests takes a little longer.
+- If the helper is killed while a command runs, the rest of that command's forge requests fail.
 - Commands that a hook calls by their full path do not go through the links, so they are not recorded.
+
+These run as usual and are not recorded: commands typed by hand in a terminal, commands started by a recorded command (they belong to its
+record), and commands run where git or the environment has a proxy or certificate setup that the helper could change.
 
 Never recorded: `cellctl`, `deskapps`, `deskboot`, `deskdispatch`, `deskinstall`, `deskkube`, `deskrun`, `desksupervise`, `desktoken`, `muhar`,
 `upgrade-assay` and the cluster command links. They handle keys or clusters, replace programs, or start sessions that outlive them.
 
 ## What is saved
 
-Saved on this machine only, readable by you only, in `~/.local/state/assay-record`: arguments, input, output, exit code, the commit, the desk's
-settings files, and each request to GitHub (or a `--host` you add) with its answer. Nothing is sent anywhere.
+Saved on this machine only, readable by you only, in `~/.local/state/assay-record`: arguments, the commit, each request to GitHub (or a
+`--host` you add) with its answer, and the settings the desk commands are known to read. Input is saved only for the guards and for a `-`
+argument. **Output is never saved.** Nothing is sent anywhere.
+
+Of the settings directory, only these are saved: `roster.env` and similar (known settings only), app and installation numbers, claims, stop
+files, and the lines of `audit.jsonl` about listed repositories. A cached token is replaced by a made-up one. Any other file is only counted.
 
 Removed before anything is written:
 
-- tokens and keys: by value (from the environment, the settings directory, the requests, and tokens handed out during the run) and by shape;
+- tokens and keys: by value (from the environment, secret arguments and the files they name, all settings files, the requests, and tokens
+  handed out during the run), in the usual encodings, and by shape; and signatures in links;
 - email addresses, the home directory, the machine's name, and repositories in the settings that are not on your `--repo` list.
 
-A run is thrown away, not cleaned, when it touches a repository that is not listed, when an answer describes something private, when a question
-names no repository, when it is too large or not text, or when a last check still finds a secret. Traffic to any other host is passed on unread.
+A run is thrown away, not cleaned, when the call, the checkout, a request or an answer names a repository that is not listed, when an answer
+describes something private, when a secret is too short to remove safely or sits in git data, when it is too large, when a connection broke,
+or when a last check still finds a secret. Traffic to any other host is passed on unread, and so is git over ssh.
 
-**It cannot recognise private facts written in plain words**, for example a customer's name in an issue. List only public repositories.
+**What it cannot do:**
+
+- It cannot recognise private facts written in plain words, for example a customer's name in an issue. List only public repositories.
+- It cannot recognise a password that appears nowhere in the settings, the environment or the arguments and looks like ordinary text.
+- Pushed and fetched git data is saved as it is, so names and email addresses of commit authors stay in it.
 
 ## Hand the runs over
 
@@ -70,4 +83,4 @@ Look first: `assay-record list`, `assay-record show ID`, and `assay-record drop 
 
 This writes `builders.tar.gz` and `sealed.tar.gz`, split at random. Send `builders.tar.gz`. Keep `sealed.tar.gz` until the final check.
 
-In the lab, `tape import -out DIR -keys LABHOME.json RUNS` keeps a run only if the old build, given the recording alone, answers as it did live.
+In the lab, `tape import -out DIR -keys LABHOME.json RUNS` keeps a run only if the old build, given the recording alone, makes the same requests as it did live.

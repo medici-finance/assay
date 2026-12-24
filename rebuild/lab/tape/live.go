@@ -5,18 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"regexp"
-	"strings"
 	"time"
 )
 
-var settings = regexp.MustCompile(`(?m)^assay-config: .*\n`)
-
-// Live is what a command answered on the real machine (lab/live/store.go).
+// Live is what else is known of a run on the real machine (lab/live/store.go).
 type Live struct {
-	Stdout, Stderr  string
-	Exit            int
 	Unpushed, Dirty bool
+	Omitted         int
 	Tunnels         []string
 }
 
@@ -37,8 +32,8 @@ func loadLive(p string) (Case, Live, error) {
 	return x.Case, x.Live, err
 }
 
-// replays says why a live run is no valid case. The old build must give, from the recording alone, what it gave on the real machine,
-// apart from the allowed differences; otherwise the recording has missed something the command saw.
+// replays says why a live run is no valid case. From the recording alone, the old build must make exactly the requests it made on the real
+// machine, each as often; otherwise the recording has missed something the command saw. Output is not recorded, so it is not compared here.
 func (l Live) replays(lab Lab, c Case, old string, timeout time.Duration) string {
 	if l.Unpushed {
 		return "ran at a commit that was not on the remote"
@@ -50,9 +45,17 @@ func (l Live) replays(lab Lab, c Case, old string, timeout time.Duration) string
 	if len(r.Misses) > 0 {
 		return fmt.Sprintf("%d requests are not in the recording, first %.200s", len(r.Misses), r.Misses[0])
 	}
-	// The settings line carries a fingerprint of the roster and its path, and both are cleaned. Old against new still compares it.
-	r.Stderr = settings.ReplaceAllString(r.Stderr, "")
-	then := &Result{Stdout: l.Stdout, Stderr: settings.ReplaceAllString(l.Stderr, ""), Exit: l.Exit, Files: r.Files, Reads: r.Reads, Writes: r.Writes, Start: time.Unix(c.Clock, 0)}
-	then.End = then.Start.Add(max(r.Wall, time.Minute))
-	return strings.Join(diff(then, r), "\n")
+	n := map[string]int{}
+	for _, e := range c.Tape {
+		n[e.key()]++
+	}
+	for _, k := range append(r.Reads, r.Writes...) {
+		n[k]--
+	}
+	for k, d := range n {
+		if d != 0 {
+			return fmt.Sprintf("made %+d times as often as live: %.200s", -d, k)
+		}
+	}
+	return ""
 }

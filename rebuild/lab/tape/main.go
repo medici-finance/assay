@@ -128,7 +128,7 @@ func main() {
 				return
 			}
 			check(saveCase(filepath.Join(*out, c.ID+".json.gz"), c))
-			fmt.Printf("ok %s exit=%d requests=%d\n", c.ID, live[c.ID].Exit, len(c.Tape))
+			fmt.Printf("ok %s requests=%d\n", c.ID, len(c.Tape))
 		})
 	case "compare":
 		var cases []Case

@@ -39,11 +39,37 @@ type Exchange struct {
 
 type exchange struct {
 	Exchange
-	req, resp bytes.Buffer
-	enc       string // content encoding of the answer
-	reqEnc    string
-	mu        sync.Mutex
-	over      bool
+	req, resp   limited
+	enc, reqEnc string // content encodings
+}
+
+const (
+	most  = 8 << 20  // the largest single body or input that is saved
+	total = 24 << 20 // the largest run
+)
+
+// limited keeps a copy up to the limit, and nothing at all of what goes past it.
+type limited struct {
+	mu   sync.Mutex
+	b    []byte
+	over bool
+}
+
+func (l *limited) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.over = l.over || len(l.b)+len(p) > most; l.over {
+		l.b = nil
+	} else {
+		l.b = append(l.b, p...)
+	}
+	return len(p), nil
+}
+
+func (l *limited) get() ([]byte, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b, !l.over
 }
 
 // Proxy passes every request on unchanged and streams the answer back unchanged. It reads only the forge hosts; a connection to any
@@ -56,6 +82,7 @@ type Proxy struct {
 	key     *ecdsa.PrivateKey
 	certs   map[string]*tls.Certificate
 	up      *http.Transport
+	size    int
 	clean   *cleaner
 	seen    []*exchange
 	tunnels map[string]bool
@@ -87,6 +114,8 @@ func newProxy(cfg Config, c *cleaner) (*Proxy, error) {
 	}
 	up := http.DefaultTransport.(*http.Transport).Clone() // keeps the caller's own proxy settings
 	up.DisableCompression = true
+	// Every request gets a connection of its own: one left idle may be closed by the forge just as the next write goes out on it.
+	up.DisableKeepAlives, up.ForceAttemptHTTP2, up.TLSNextProto = true, false, map[string]func(string, *tls.Conn) http.RoundTripper{}
 	p := &Proxy{ln: ln, cfg: cfg, ca: ca, key: key, certs: map[string]*tls.Certificate{}, up: up, clean: c, tunnels: map[string]bool{}}
 	go (&http.Server{Handler: http.HandlerFunc(p.front), ErrorLog: log.New(io.Discard, "", 0)}).Serve(ln)
 	return p, nil
@@ -103,6 +132,7 @@ func (p *Proxy) spoil(why string) {
 	if p.bad == "" {
 		p.bad = why
 	}
+	p.seen = nil // nothing of this run will be saved
 	p.mu.Unlock()
 }
 
@@ -270,10 +300,12 @@ func (p *Proxy) forward(base string) http.Handler {
 			p.mu.Unlock()
 		}
 		p.mu.Lock()
-		p.seen = append(p.seen, e)
+		if p.bad == "" {
+			p.seen = append(p.seen, e)
+		}
 		p.mu.Unlock()
 		if r.Body != nil && r.Body != http.NoBody {
-			r.Body = copying{r.Body, e, &e.req}
+			r.Body = &copying{ReadCloser: r.Body, p: p, to: &e.req}
 		}
 		(&httputil.ReverseProxy{Transport: p.up, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 			Rewrite: func(q *httputil.ProxyRequest) {
@@ -288,7 +320,7 @@ func (p *Proxy) forward(base string) http.Handler {
 						e.Headers[h] = v
 					}
 				}
-				a.Body = copying{a.Body, e, &e.resp}
+				a.Body = &copying{ReadCloser: a.Body, p: p, to: &e.resp, answer: true}
 				return nil
 			},
 			// Without the recorder the command would see a broken connection, so it sees one now. Such a run is not saved.
@@ -302,20 +334,38 @@ func (p *Proxy) forward(base string) http.Handler {
 
 type copying struct {
 	io.ReadCloser
-	e *exchange
-	b *bytes.Buffer
+	p           *Proxy
+	to          *limited
+	answer, end bool
 }
 
-func (c copying) Read(p []byte) (int, error) {
-	n, err := c.ReadCloser.Read(p)
-	c.e.mu.Lock()
-	if c.b.Len()+n > most {
-		c.e.over = true
-	} else {
-		c.b.Write(p[:n])
+func (c *copying) Read(b []byte) (int, error) {
+	n, err := c.ReadCloser.Read(b)
+	if n > 0 {
+		c.p.mu.Lock()
+		c.p.size += n
+		full, bad := c.p.size > total, c.p.bad != ""
+		c.p.mu.Unlock()
+		if !bad {
+			c.to.Write(b[:n])
+			if _, ok := c.to.get(); !ok || full {
+				c.p.spoil("too large")
+			}
+		}
 	}
-	c.e.mu.Unlock()
+	if err == io.EOF {
+		c.end = true
+	} else if err != nil {
+		c.p.spoil("a connection failed")
+	}
 	return n, err
+}
+
+func (c *copying) Close() error {
+	if c.answer && !c.end {
+		c.p.spoil("an answer was not read to its end")
+	}
+	return c.ReadCloser.Close()
 }
 
 func plain(b []byte, enc string) ([]byte, bool) {
@@ -335,15 +385,15 @@ func plain(b []byte, enc string) ([]byte, bool) {
 
 var (
 	fullName = regexp.MustCompile(`"(?:full_name|nameWithOwner|path_with_namespace|fullPath)"\s*:\s*"([^"]+)"`)
-	private  = regexp.MustCompile(`"(?:private|isPrivate)"\s*:\s*true|"visibility"\s*:\s*"(?i:private|internal)"`)
+	private  = regexp.MustCompile(`"(?:private|isPrivate)"\s*:\s*true|"public"\s*:\s*false|"visibility"\s*:\s*"(?i:private|internal)"`)
+	linkRE   = regexp.MustCompile(`"(?:[A-Za-z_]*[uU]rl|resourcePath)"\s*:\s*"([^"]+)"`)
 	minted   = regexp.MustCompile(`"token"\s*:\s*"([^"]+)"`)
 )
 
 // learn remembers the tokens an answer handed out.
 func (e *exchange) learn(c *cleaner) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if b, ok := plain(e.resp.Bytes(), e.enc); ok && strings.Contains(e.URL, "/access_tokens") {
+	b, _ := e.resp.get()
+	if b, ok := plain(b, e.enc); ok && strings.Contains(e.URL, "/access_tokens") {
 		for _, m := range minted.FindAllSubmatch(b, -1) {
 			c.learn(string(m[1]))
 		}
@@ -351,20 +401,21 @@ func (e *exchange) learn(c *cleaner) {
 }
 
 // finish cleans one exchange, or gives the reason the whole run may not be saved.
-func (e *exchange) finish(repos []string, c *cleaner, known *nodes) string {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.over {
-		return "too large"
-	}
+func (e *exchange) finish(cfg Config, c *cleaner, known *nodes) string {
 	if e.Status == 0 {
 		return "a request got no answer"
 	}
-	req, ok1 := plain(e.req.Bytes(), e.reqEnc)
-	resp, ok2 := plain(e.resp.Bytes(), e.enc)
+	reqRaw, ok1 := e.req.get()
+	respRaw, ok2 := e.resp.get()
+	if !ok1 || !ok2 {
+		return "too large"
+	}
+	req, ok1 := plain(reqRaw, e.reqEnc)
+	resp, ok2 := plain(respRaw, e.enc)
 	if !ok1 || !ok2 {
 		return "an unreadable encoding"
 	}
+	repos := cfg.Repos
 	u, err := url.Parse(e.URL)
 	if err != nil {
 		return "a request that cannot be read"
@@ -379,6 +430,14 @@ func (e *exchange) finish(repos []string, c *cleaner, known *nodes) string {
 		if !slices.Contains(repos, strings.ToLower(string(m[1]))) {
 			return "an answer named a repository not on the list"
 		}
+	}
+	for _, m := range linkRE.FindAllSubmatch(resp, -1) {
+		if elsewhere(strings.ReplaceAll(string(m[1]), `\/`, "/"), cfg) {
+			return "an answer named a repository not on the list"
+		}
+	}
+	if c.named(string(req)) || c.named(string(resp)) || c.named(e.URL) {
+		return "a request named a repository not on the list"
 	}
 	if strings.HasSuffix(u.Path, "/graphql") {
 		if why := known.ask(req, repos); why != "" {
@@ -395,8 +454,10 @@ func (e *exchange) finish(repos []string, c *cleaner, known *nodes) string {
 		switch {
 		case utf8.Valid(s.b):
 			*s.out = c.text(string(s.b))
-		case slices.ContainsFunc(c.secrets, func(v string) bool { return bytes.Contains(s.b, []byte(v)) }) || tokenRE.Match(s.b) || pemRE.Match(s.b):
-			return "a secret in binary data"
+		case !strings.Contains(u.Path, "/git-") && !strings.HasSuffix(u.Path, "/info/refs"):
+			return "binary data"
+		case c.inside(s.b):
+			return "a secret in git data"
 		case s.req:
 			*s.out = "base64:" + base64.StdEncoding.EncodeToString(s.b)
 		default:
@@ -417,10 +478,13 @@ func allowed(u *url.URL, repos []string) bool {
 			return true
 		}
 	}
-	if strings.HasPrefix(p, "app/installations/") || strings.HasPrefix(p, "users/") {
+	if strings.HasPrefix(p, "app/installations/") || strings.HasPrefix(p, "users/") && strings.Count(p, "/") == 1 {
 		return true
 	}
 	esc := strings.ToLower(strings.Trim(u.EscapedPath(), "/"))
+	if strings.Contains(p, "..") {
+		return false
+	}
 	return slices.ContainsFunc(repos, func(r string) bool {
 		for _, x := range []string{"repos/" + r, r, r + ".git", "api/v4/projects/" + strings.ReplaceAll(r, "/", "%2f")} {
 			if p == x || strings.HasPrefix(p, x+"/") || esc == x || strings.HasPrefix(esc, x+"/") {

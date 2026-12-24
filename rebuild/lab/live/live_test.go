@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"compress/zlib"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -13,23 +14,30 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 )
 
 var (
-	envToken  = "ghp_" + strings.Repeat("Ab3", 12)
-	mintToken = "ghs_" + strings.Repeat("Zy9", 12)
-	opaque    = "correct-horse-battery-staple"
-	fileKey   = "MIIEpAIBAAKCAQEA7v5QqBqYk1xW9rK3cZb8J0pXhT2mNfLdSg4RzUwYeVoIaCsE"
-	pemKey    = "-----BEGIN RSA PRIVATE KEY-----\n" + fileKey + "\n-----END RSA PRIVATE KEY-----\n"
-	odd       = "zq81mmv0-unusual-shape-77"
-	secrets   = []string{"acme/hush-hush", "merger talks", odd, envToken, mintToken, opaque, fileKey, "maria.lopez@corp-mail.org"}
+	envToken   = "ghp_" + strings.Repeat("Ab3", 12)
+	mintToken  = "ghs_" + strings.Repeat("Zy9", 12)
+	opaque     = "correct-horse-battery-staple"
+	fileKey    = "MIIEpAIBAAKCAQEA7v5QqBqYk1xW9rK3cZb8J0pXhT2mNfLdSg4RzUwYeVoIaCsE"
+	pemKey     = "-----BEGIN RSA PRIVATE KEY-----\n" + fileKey + "\n-----END RSA PRIVATE KEY-----\n"
+	hookSecret = strings.Repeat("0123abcd", 5)
+	password   = "Tr0ub4dor&3<x>"
+	slack      = "XXslackhookvalueXX"
+	odd        = "zq81mmv0-unusual-shape-77"
+	secrets    = []string{hookSecret, password, slack, "acme/hush-hush", "merger talks", odd, envToken, mintToken, opaque, fileKey, "maria.lopez@corp-mail.org"}
 )
 
 var built string
@@ -54,6 +62,7 @@ type world struct {
 	t                      *testing.T
 	dir, bin, store, shims string
 	env                    []string
+	from                   sync.Map // the connections that requests came in on
 	hits                   chan string
 }
 
@@ -72,6 +81,7 @@ func newWorld(t *testing.T) *world {
 	t.Parallel()
 	forge := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		w.from.Store(r.RemoteAddr, true)
 		w.hits <- r.Method + " " + r.Host + r.URL.RequestURI() + " " + r.Header.Get("Authorization") + " " + string(b)
 		rw.Header().Set("X-Odd-Header", "kept")
 		switch {
@@ -90,6 +100,18 @@ func newWorld(t *testing.T) *world {
 			z := gzip.NewWriter(rw)
 			io.WriteString(z, `{"title":"zipped","note":"`+opaque+`"}`)
 			z.Close()
+		case strings.HasSuffix(r.URL.Path, "/links"):
+			io.WriteString(rw, `{"html_url":"https://example.com/acme/undisclosed/pull/5","title":"x"}`)
+		case strings.HasSuffix(r.URL.Path, "/bin"):
+			rw.Write([]byte{0xff, 0xfe, 0, 1})
+		case strings.HasSuffix(r.URL.Path, "/half"):
+			rw.Header().Set("Content-Length", "1000")
+			io.WriteString(rw, "{")
+			rw.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		case strings.HasSuffix(r.URL.Path, "/slow"):
+			time.Sleep(3 * time.Second)
+			io.WriteString(rw, "{}")
 		case strings.HasSuffix(r.URL.Path, "/cut"):
 			panic(http.ErrAbortHandler)
 		default:
@@ -118,7 +140,14 @@ func newWorld(t *testing.T) *world {
 	w.put("home/.config/assay/worker-token-1", mintToken+"\n", 0o600)
 	w.put("home/.config/assay/keys/app.pem", pemKey, 0o600)
 	w.put("home/.config/assay/api-token", opaque+"\n", 0o600)
+	w.put("home/.config/assay/apps.env", "WORKER_APP_ID=77\nWORKER_WEBHOOK_SECRET="+hookSecret+"\nSMTP_PASSWORD="+password+"\nHOOK=https://hooks.slack.com/services/T0/B0/"+slack+"\n", 0o600)
 	os.MkdirAll(filepath.Join(w.dir, "home/work"), 0o755)
+	var z bytes.Buffer
+	z.WriteString("PACK\xff\xfe")
+	zw := zlib.NewWriter(&z)
+	zw.Write([]byte(strings.Repeat("tree tree tree tree\n", 40) + "key " + envToken))
+	zw.Close()
+	w.put("home/work/pack", z.String(), 0o644)
 	w.env = []string{"PATH=" + w.shims + ":" + filepath.Join(w.dir, "real") + ":/usr/bin:/bin", "HOME=" + filepath.Join(w.dir, "home"), "ASSAY_RECORD_DIR=" + w.store,
 		"HTTPS_PROXY=http://" + own.Addr().String(), "SSL_CERT_FILE=" + ca, "CURL_CA_BUNDLE=" + ca, "GH_TOKEN=" + envToken, "DESK_LOOP=worker-desk", "USER=maria", "TMPDIR=" + filepath.Join(w.dir, "tmp")}
 	os.MkdirAll(filepath.Join(w.dir, "tmp"), 0o755)
@@ -156,8 +185,25 @@ func (w *world) run(stdin string, name string, args ...string) (string, string, 
 	return o.String(), e.String(), c.ProcessState.ExitCode()
 }
 
+// settle waits until the helpers of earlier runs have finished.
+func (w *world) settle() {
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(30 * time.Millisecond) {
+		busy := false
+		es, _ := os.ReadDir("/proc")
+		for _, e := range es {
+			b, _ := os.ReadFile("/proc/" + e.Name() + "/environ")
+			busy = busy || bytes.Contains(b, []byte(role+"=serve")) && bytes.Contains(b, []byte(w.store))
+		}
+		if !busy {
+			return
+		}
+	}
+	w.t.Error("a helper did not finish")
+}
+
 func (w *world) one() Record {
 	w.t.Helper()
+	w.settle()
 	ids := saved(filepath.Join(w.store, "runs"))
 	if len(ids) != 1 {
 		w.t.Fatalf("saved %d runs, want 1; log: %s", len(ids), w.log())
@@ -173,6 +219,7 @@ func (w *world) log() string { b, _ := os.ReadFile(filepath.Join(w.store, "log")
 
 func (w *world) none(why string) {
 	w.t.Helper()
+	w.settle()
 	if n := len(saved(filepath.Join(w.store, "runs"))); n != 0 || !strings.Contains(w.log(), why) {
 		w.t.Fatalf("saved %d runs, want none because %q; log: %s", n, why, w.log())
 	}
@@ -192,9 +239,14 @@ func (w *world) spotless() {
 		if z, err := gzip.NewReader(bytes.NewReader(b)); err == nil {
 			b, _ = io.ReadAll(z)
 		}
+		texts := []string{string(b)}
+		var all any
+		if json.Unmarshal(b, &all) == nil {
+			texts = append(texts, leaves(all)...)
+		}
 		for _, s := range secrets {
-			for _, e := range encodings(s) {
-				if bytes.Contains(b, []byte(e)) {
+			for _, e := range forms(s) {
+				if slices.ContainsFunc(texts, func(t string) bool { return strings.Contains(t, e) }) {
 					w.t.Errorf("%s holds %q (%q)", p, s, e)
 				}
 			}
@@ -203,7 +255,39 @@ func (w *world) spotless() {
 	})
 }
 
-const talk = `echo "tok $GH_TOKEN in acme/hush-hush"; cat; T=$(curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" ` + host + `/app/installations/1/access_tokens); echo "$T"
+// leaves gives every text in a JSON value, as it reads once the JSON is undone.
+func leaves(v any) (out []string) {
+	switch v := v.(type) {
+	case string:
+		return []string{v}
+	case []any:
+		for _, x := range v {
+			out = append(out, leaves(x)...)
+		}
+	case map[string]any:
+		for k, x := range v {
+			out = append(append(out, k), leaves(x)...)
+		}
+	}
+	return out
+}
+
+// forms gives the ways a secret can be written, made here and not by the code under test.
+func forms(s string) []string {
+	var plain bytes.Buffer
+	e := json.NewEncoder(&plain)
+	e.SetEscapeHTML(false)
+	e.Encode(s)
+	html, _ := json.Marshal(s)
+	out := []string{s, strings.Trim(strings.TrimSpace(plain.String()), `"`), strings.Trim(string(html), `"`), url.QueryEscape(s), url.PathEscape(s), fmt.Sprintf("%x", s)}
+	for i := range 3 { // base64, wherever in a group of three bytes the secret starts
+		b := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", i) + s))
+		out = append(out, b[(i*8+5)/6:(i+len(s))*8/6])
+	}
+	return out
+}
+
+const talk = `echo "tok $GH_TOKEN"; cat; T=$(curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" ` + host + `/app/installations/1/access_tokens); echo "$T"
 S=$(echo "$T" | cut -d'"' -f4); curl -s -H "Authorization: token $S" ` + host + `/repos/acme/tool/pulls/1; curl -s ` + host + `/repos/acme/tool/zip --compressed
 curl -s -u "x-access-token:$S" -d "body for $S" ` + host + `/repos/acme/tool/issues; cat $HOME/.config/assay/keys/app.pem $HOME/.config/assay/api-token
 printf 'x-access-token:%s' "$S" | base64 -w0; echo oops >&2; exit 7`
@@ -238,7 +322,7 @@ func TestSameAnswerAndNoSecrets(t *testing.T) {
 	}
 	r := w.one()
 	w.spotless()
-	if len(r.Tape) != 4 || r.Live.Exit != 7 || r.Tool != "deskpr" || r.Env["GH_TOKEN"] != "$LAB_TOKEN" || r.Env["DESK_LOOP"] != "worker-desk" || r.Home[".config/assay/roster.env"] == "" || len(r.Home) != 3 ||
+	if len(r.Tape) != 4 || r.Tool != "deskpr" || r.Env["GH_TOKEN"] != "$LAB_TOKEN" || r.Env["DESK_LOOP"] != "worker-desk" || r.Home[".config/assay/roster.env"] == "" || len(r.Home) != 4 || r.Home[".config/assay/apps.env"] != "WORKER_APP_ID=77\n" ||
 		r.Home[".config/assay/audit.jsonl"] != `{"repo":"acme/tool","detail":"kept line"}`+"\n" || r.Home[".config/assay/worker-token-1"] != dummy(mintToken)+"\n" {
 		t.Fatalf("%+v", r)
 	}
@@ -263,7 +347,12 @@ func TestNotSaved(t *testing.T) {
 		{"graphql other", gql(`{"query":"query($owner:String!){x}","variables":{"owner":"acme","name":"secret-plans"}}`), "named a repository not on the list"},
 		{"graphql search", gql(`{"query":"query{search(query:\"repo:acme/secret-plans\"){x}}"}`), "named a repository not on the list"},
 		{"graphql unknown id", gql(`{"query":"mutation($id:ID!){x}","variables":{"id":"PRRT_unknown"}}`), "named no repository"},
-		{"binary output", `printf '\377\376'`, "not text"},
+		{"graphql second repository", gql(`{"query":"query{a:repository(owner:$owner,name:$name){x} b:repository(owner:$o2,name:$n2){x}}","variables":{"owner":"acme","name":"tool","o2":"acme","n2":"secret-plans"}}`), "not on the list"},
+		{"graphql turned round", gql(`{"query":"{viewer{login} repository(name:\"secret-plans\",owner:\"acme\"){x}}"}`), "not on the list"},
+		{"answer links elsewhere", "curl -s " + host + "/repos/acme/tool/links", "an answer named a repository"},
+		{"cut in the middle", "curl -s " + host + "/repos/acme/tool/half", "a connection failed"},
+		{"binary answer", "curl -s " + host + "/repos/acme/tool/bin", "binary data"},
+		{"secret in git data", "head -c 0 /dev/null; curl -s --data-binary @pack " + host + "/acme/tool.git/git-receive-pack", "a secret in git data"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -365,11 +454,191 @@ func TestSignals(t *testing.T) {
 	}
 }
 
+// both runs a script directly and through the link, the same way each time, and returns what the caller saw.
+func (w *world) both(script string) (direct, linked string) {
+	w.t.Helper()
+	one := func(bin string) string {
+		c := exec.Command("bash", "-c", script)
+		c.Env, c.Dir = append(w.env, "T="+bin), filepath.Join(w.dir, "home/work")
+		b, err := c.CombinedOutput()
+		w.settle()
+		n := 0
+		for ; len(w.hits) > 0; n++ {
+			<-w.hits
+		}
+		return fmt.Sprintf("%s|%v|%d requests", jobNumber.ReplaceAll(b, []byte("line 1: PID ")), err, n)
+	}
+	return one(filepath.Join(w.dir, "real/deskpr")), one(filepath.Join(w.shims, "deskpr"))
+}
+
+var jobNumber = regexp.MustCompile(`line 1: +[0-9]+ +`)
+
+func TestBehavesTheSame(t *testing.T) {
+	post := "curl -s -d x " + host + "/repos/acme/tool/issues"
+	for _, c := range []struct{ name, tool, script string }{
+		{"order of output", "for i in 1 2 3 4 5 6 7 8 9; do echo o$i; echo e$i >&2; done", "$T > f 2>&1; cat f"},
+		{"child posts after the end", "(sleep 0.6; " + post + ") >/dev/null 2>&1 & echo done", "$T; sleep 2"},
+		{"child holds the output", "(sleep 3; echo late) & echo done", "s=$SECONDS; $T > f 2>&1; echo $((SECONDS-s < 2)); sleep 4; cat f"},
+		{"interrupted, then posts", "trap : INT; touch up; sleep 0.4; sleep 0.1; r=$(" + post + "); echo $r $?", "rm -f up; set -m; $T & while [ ! -e up ]; do sleep 0.02; done; kill -INT -- -$!; wait; wait"},
+		{"nohup", "kill -HUP $$; echo survived", "nohup $T; echo $?"},
+		{"broken pipe", "trap '' PIPE; sleep 0.3; echo b; " + post + " >/dev/null", "$T 2>/dev/null | true; echo ${PIPESTATUS[0]}"},
+		{"full output", "echo x || exit 5", "$T > /dev/full 2>/dev/null; echo $?"},
+		{"quit", "kill -QUIT $$", "ulimit -c 0; $T 2>/dev/null; echo $?"},
+		{"segv", "kill -SEGV $$", "ulimit -c 0; $T 2>/dev/null; echo $?"},
+		{"group interrupt", "trap 'echo int' INT; touch up; sleep 0.5; sleep 0.2; echo end", "rm -f up; set -m; $T & while [ ! -e up ]; do sleep 0.02; done; kill -INT -- -$!; wait; wait"},
+		{"other home", "echo ok", "HOME=/nonexistent $T; env -i $T; echo $?"},
+		{"parent and children", "ps -o ppid= -p $$ | tr -d ' '; echo; ps -o comm= --ppid $$ | sort", `$T | sed "s/^$$\$/me/"`},
+		{"two writes", post + "; " + post + "; echo", "$T"},
+		{"slow answer cancelled", "curl -s -m 1.5 -d x " + host + "/repos/acme/tool/slow; echo $?", "$T; sleep 2"},
+		{"only one certificate setting", post, "unset SSL_CERT_FILE; $T; echo $?"},
+		{"other proxy kind", post + "; echo $?", "HTTPS_PROXY=socks5h://127.0.0.1:1 $T"},
+		{"many at once", "r=$(" + post + "); echo \"$r rc $?\"", "for i in 1 2 3 4 5 6 7 8; do $T & done | sort; wait"},
+		{"exit code", "exit 42", "$T; echo $?"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.tool("deskpr", c.tool)
+			w.start()
+			if a, b := w.both(c.script); a != b {
+				t.Errorf("direct %q\nlinked %q\nlog %s", a, b, w.log())
+			}
+			w.spotless()
+		})
+	}
+}
+
+func TestOwnConnections(t *testing.T) {
+	w := newWorld(t)
+	w.tool("deskpr", fmt.Sprintf("curl -s -d x %[1]s/repos/acme/tool/issues %[1]s/repos/acme/tool/issues %[1]s/repos/acme/tool/issues", host))
+	w.start()
+	w.run("", "deskpr")
+	if n := len(w.one().Tape); n != 3 {
+		t.Errorf("%d requests", n)
+	}
+	n := 0
+	w.from.Range(func(_, _ any) bool { n++; return true })
+	if n != 3 {
+		t.Errorf("three requests used %d connections", n)
+	}
+}
+
+func TestBrokenSettings(t *testing.T) {
+	w := newWorld(t)
+	w.tool("deskpr", "echo ok")
+	w.start()
+	for _, p := range []string{filepath.Join(w.shims, settings), filepath.Join(w.store, "salt")} {
+		b, _ := os.ReadFile(p)
+		os.WriteFile(p, nil, 0o600)
+		if o, _, code := w.run("", "deskpr"); o != "ok\n" || code != 0 {
+			t.Errorf("%s empty: %q %d", p, o, code)
+		}
+		os.WriteFile(p, b, 0o600)
+	}
+	os.Rename(w.store, w.store+"-gone")
+	if o, _, code := w.run("", "deskpr"); o != "ok\n" || code != 0 {
+		t.Errorf("no store: %q %d", o, code)
+	}
+}
+
+func TestCallsThatNameOthers(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		args []string
+		in   string
+	}{
+		{"flag", []string{"--repo", "acme/undisclosed", "--title", "merger with Globex"}, ""},
+		{"flag with equals", []string{"--repo=acme/undisclosed"}, ""},
+		{"position", []string{"check", "acme/undisclosed", "7"}, ""},
+		{"numbered", []string{"-"}, "see acme/undisclosed#7"},
+		{"address", []string{"-"}, "see https://example.com/acme/undisclosed/pull/7"},
+		{"known from settings", []string{"-"}, "about acme/hush-hush"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.tool("deskpr", "cat; echo hi")
+			w.start()
+			w.run(c.in, "deskpr", c.args...)
+			w.none("not on the list")
+		})
+	}
+	w := newWorld(t)
+	w.tool("deskpr", "echo hi")
+	w.start()
+	w.run("", "deskpr", "--branch", "feat/thing", "--repo", "Acme/Tool")
+	w.one()
+}
+
+func TestCheckouts(t *testing.T) {
+	for _, c := range []struct{ name, setup, why string }{
+		{"unlisted", "git init -q . && git remote add origin git@example.com:acme/undisclosed.git", "a checkout of a repository not on the list"},
+		{"bare", "git init -q --bare .", "a checkout that cannot be read"},
+		{"no origin", "git init -q .", "no origin"},
+		{"listed", "git init -q . && git remote add origin https://example.com/Acme/Tool.git && git -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.tool("deskpr", "echo hi")
+			s := exec.Command("sh", "-c", c.setup)
+			s.Env, s.Dir = w.env, filepath.Join(w.dir, "home/work")
+			os.Remove(filepath.Join(s.Dir, "pack"))
+			if b, err := s.CombinedOutput(); err != nil {
+				t.Fatalf("%s", b)
+			}
+			w.start()
+			w.run("", "deskpr")
+			if c.why != "" {
+				w.none(c.why)
+			} else if r := w.one(); r.Commit == "" || r.Dir != "assay" || !r.Live.Unpushed {
+				t.Errorf("%+v", r)
+			}
+		})
+	}
+}
+
+func TestCachedToken(t *testing.T) {
+	w := newWorld(t)
+	at := "home/.config/assay/worker-"
+	w.put(at+"token-77", envToken, 0o600)
+	w.put(at+"token-77.owner", "worker-app acme\n", 0o600)
+	w.put(at+"token-77.expires", "2026-12-24T05:06:36Z", 0o600)
+	w.put(at+"token-88.owner", "worker-app globex\n", 0o600)
+	w.put(at+"app-install-globex", "88", 0o600)
+	w.put(at+"app-install-acme", "77", 0o600)
+	w.tool("deskpr", "echo hi")
+	w.start()
+	w.run("", "deskpr")
+	h := w.one().Home
+	for n, want := range map[string]bool{"token-77": true, "token-77.owner": true, "token-77.expires": true, "app-install-acme": true, "token-88.owner": false, "app-install-globex": false} {
+		if _, ok := h[".config/assay/worker-"+n]; ok != want {
+			t.Errorf("%s saved: %v", n, ok)
+		}
+	}
+	w.spotless()
+}
+
+func TestSecretsFromElsewhere(t *testing.T) {
+	w := newWorld(t)
+	os.Rename(filepath.Join(w.dir, "home/.config/assay/api-token"), filepath.Join(w.dir, "real-secret"))
+	os.Symlink(filepath.Join(w.dir, "real-secret"), filepath.Join(w.dir, "home/.config/assay/api-token"))
+	w.put("other-home/roster.env", "ASSAY_X=1\n", 0o600)
+	named := w.put("elsewhere", odd+"\n", 0o600)
+	w.env = append(w.env, "ASSAY_CONFIG_HOME="+filepath.Join(w.dir, "other-home"), "MYSQL_PWD="+password)
+	w.tool("deskpr", `curl -s -d "$(cat)" `+host+`/repos/acme/tool/issues`)
+	w.start()
+	js, _ := json.Marshal(map[string]string{"a": opaque + " " + password + " " + odd + " " + hookSecret + " " + slack, "b": "https://x.example.com/f?sig=abcdefghijk&se=2"})
+	w.run(string(js), "deskpr", "-", "--token-file", named, "--password", "hunter2hunter2")
+	r := w.one()
+	w.spotless()
+	if b, _ := json.Marshal(r); strings.Contains(string(b), "abcdefghijk") || strings.Contains(string(b), "hunter2") {
+		t.Errorf("%s", b)
+	}
+}
+
 func TestEndsByItself(t *testing.T) {
 	w := newWorld(t)
 	w.tool("deskpr", "echo ok")
 	w.start()
-	p := filepath.Join(w.store, "config.json")
+	p := filepath.Join(w.shims, settings)
 	var c Config
 	b, _ := os.ReadFile(p)
 	json.Unmarshal(b, &c)

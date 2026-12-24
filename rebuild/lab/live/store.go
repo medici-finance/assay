@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,19 +41,20 @@ type Record struct {
 	Live   Live              `json:"live"`
 }
 
-// Live is what the command answered on the real machine. A replay of the old build that does not give the same is not a valid case.
+// Live is what else is known of the real run.
 type Live struct {
-	Stdout   string   `json:"stdout"`
-	Stderr   string   `json:"stderr"`
-	Exit     int      `json:"exit"`
 	Unpushed bool     `json:"unpushed,omitempty"` // the checkout's commit is not on the remote
 	Dirty    bool     `json:"dirty,omitempty"`    // the checkout had local changes, which are not saved
+	Omitted  int      `json:"omitted,omitempty"`  // settings files that were there and are not saved
 	Tunnels  []string `json:"tunnels,omitempty"`  // other hosts the command reached; their traffic was not read
 }
 
 var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$`)
 
 func install(args []string) error {
+	if runtime.GOOS != "linux" {
+		return errors.New("only Linux is supported; nothing was changed")
+	}
 	var real, shims, repos, hosts, days, most list
 	for i := 0; i < len(args); i++ {
 		f, ok := map[string]*list{"--real": &real, "--shim": &shims, "--repo": &repos, "--host": &hosts, "--days": &days, "--max": &most}[args[i]]
@@ -116,13 +118,25 @@ func install(args []string) error {
 	}
 	if old, _ := os.ReadDir(c.Shim); len(old) > 0 {
 		for _, e := range old {
-			if e.Type()&os.ModeSymlink == 0 {
+			if e.Type()&os.ModeSymlink == 0 && e.Name() != settings {
 				return fmt.Errorf("%s holds files that are not links; choose an empty directory", c.Shim)
 			}
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(store(), "runs"), 0o700); err != nil {
+	for _, d := range []string{"runs", "tmp"} {
+		if err := os.MkdirAll(filepath.Join(store(), d), 0o700); err != nil {
+			return err
+		}
+	}
+	if c.Store, err = filepath.Abs(store()); err != nil {
 		return err
+	}
+	if _, err := readSalt(); err != nil {
+		b := make([]byte, 32)
+		rand.Read(b)
+		if err := replace(filepath.Join(store(), "salt"), b); err != nil {
+			return err
+		}
 	}
 	if err := os.Chmod(store(), 0o700); err != nil {
 		return err
@@ -131,8 +145,10 @@ func install(args []string) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
-	if err := os.WriteFile(filepath.Join(store(), "config.json"), b, 0o600); err != nil {
-		return err
+	for _, p := range []string{filepath.Join(store(), "config.json"), filepath.Join(c.Shim, settings)} {
+		if err := replace(p, b); err != nil {
+			return err
+		}
 	}
 	n := 0
 	for _, e := range es {
@@ -177,6 +193,7 @@ func unlink(dir string) error {
 			n++
 		}
 	}
+	os.Remove(filepath.Join(dir, settings))
 	fmt.Printf("%d links removed. Take %s off PATH. Saved runs are still in %s.\n", n, dir, store())
 	return nil
 }
@@ -211,10 +228,17 @@ func save(r Record, plain []byte) error {
 	z.Write(plain)
 	z.Close()
 	p := filepath.Join(store(), "runs", r.ID+".json.gz")
-	if err := os.WriteFile(p+".part", b.Bytes(), 0o600); err != nil {
+	return replace(p, b.Bytes())
+}
+
+// replace writes a file so that nobody ever sees half of it.
+func replace(p string, b []byte) error {
+	t := p + ".part" + strconv.Itoa(os.Getpid())
+	if err := os.WriteFile(t, b, 0o600); err != nil {
+		os.Remove(t)
 		return err
 	}
-	return os.Rename(p+".part", p)
+	return os.Rename(t, p)
 }
 
 // note counts why a run was not saved. It holds a reason and nothing about the run.

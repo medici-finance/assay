@@ -1,0 +1,383 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type recording struct {
+	cfg    Config
+	rec    Record
+	clean  *cleaner
+	proxy  *Proxy
+	bundle string
+	top    string // the checkout
+}
+
+var caFiles = []string{"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/cert.pem"}
+
+// prepare looks at the caller's situation without changing it. An error means that this run goes unrecorded.
+func prepare(cfg Config, name string) (*recording, error) {
+	k, err := readSalt()
+	if err != nil {
+		return nil, errors.New("the store is damaged; install again")
+	}
+	r := &recording{cfg: cfg, clean: &cleaner{salt: k}}
+	r.rec = Record{ID: newID(name), Tool: name, Args: append([]string{}, os.Args[1:]...), Env: map[string]string{}, Home: map[string]string{}, Source: "real", Clock: time.Now().Unix()}
+	for _, kv := range os.Environ() {
+		n, v, _ := strings.Cut(kv, "=")
+		if secretName(n) {
+			r.clean.learnFrom(v)
+			if (n == "GH_TOKEN" || n == "GITHUB_TOKEN") && v != "" {
+				r.rec.Env[n] = "$LAB_TOKEN"
+			}
+			continue
+		}
+		if !strings.HasPrefix(n, "ASSAY_RECORD_") && (strings.HasPrefix(n, "DESK_") || strings.HasPrefix(n, "ASSAY_") || strings.HasPrefix(n, "WRITEGUARD_") || n == "CLAUDE_PROJECT_DIR") {
+			r.rec.Env[n] = v
+			r.clean.others(n+"="+v, cfg.Repos)
+		}
+	}
+	for i, a := range os.Args[1:] {
+		f, v, ok := strings.Cut(a, "=")
+		if !strings.HasPrefix(a, "-") || !secretName(strings.TrimLeft(f, "-")) {
+			continue
+		}
+		if !ok && i+2 < len(os.Args) {
+			v = os.Args[i+2]
+		}
+		r.clean.learnFrom(v)
+	}
+	r.home()
+	where := make(chan error, 1)
+	go func() { where <- r.checkout() }()
+	roots, err := network(cfg)
+	if at := <-where; at != nil {
+		return nil, at
+	}
+	if err != nil {
+		return nil, err
+	}
+	ca, err := os.ReadFile(roots)
+	if err != nil {
+		return nil, errors.New("no certificate file")
+	}
+	if r.proxy, err = newProxy(cfg, r.clean); err != nil {
+		return nil, errors.New("no proxy")
+	}
+	r.bundle = filepath.Join(store(), "tmp", r.rec.ID+".pem") // public certificates only
+	if err := os.WriteFile(r.bundle, append(append(ca, '\n'), r.proxy.pem()...), 0o600); err != nil {
+		return nil, errors.New("no certificate copy")
+	}
+	return r, nil
+}
+
+// network finds the caller's certificate file, and refuses any setup in which the recorder would change how the command connects.
+func network(cfg Config) (string, error) {
+	roots := os.Getenv("SSL_CERT_FILE")
+	for _, n := range []string{"CURL_CA_BUNDLE", "GIT_SSL_CAINFO"} {
+		if v := os.Getenv(n); v != "" && v != roots {
+			return "", errors.New("the certificate settings differ between programs")
+		}
+	}
+	for _, n := range []string{"ALL_PROXY", "all_proxy", "SSL_CERT_DIR", "GIT_SSL_NO_VERIFY", "GIT_SSL_CAPATH", "GIT_SSL_CERT", "GIT_PROXY_SSL_CAINFO"} {
+		if os.Getenv(n) != "" {
+			return "", errors.New("a network setting the recorder does not support")
+		}
+	}
+	for _, n := range []string{"HTTPS_PROXY", "https_proxy"} {
+		if v := os.Getenv(n); v != "" && !strings.HasPrefix(v, "http://") {
+			return "", errors.New("a network setting the recorder does not support")
+		}
+	}
+	if a, b := os.Getenv("HTTPS_PROXY"), os.Getenv("https_proxy"); a != "" && b != "" && a != b {
+		return "", errors.New("two different proxies")
+	}
+	for _, n := range []string{"NO_PROXY", "no_proxy"} {
+		for _, h := range strings.Split(os.Getenv(n), ",") {
+			h = strings.ToLower(strings.TrimSpace(h))
+			all := h == "*"
+			h = strings.TrimPrefix(strings.TrimPrefix(h, "*"), ".")
+			if all || h != "" && slices.ContainsFunc(cfg.Hosts, func(f string) bool { return f == h || strings.HasSuffix(f, "."+h) }) {
+				return "", errors.New("the forge is exempt from the proxy")
+			}
+		}
+	}
+	out, _ := exec.Command("git", "config", "--get-regexp", `^http\..*(proxy|sslca|sslverify|sslcert|extraheader)|^core\.sshcommand$|^url\.`).Output()
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		k, v, _ := strings.Cut(l, " ")
+		same := strings.HasSuffix(k, "sslcainfo") && v == roots || strings.HasSuffix(k, "proxy") && v == os.Getenv("HTTPS_PROXY")
+		web := strings.HasPrefix(k, "url.https://") && !strings.Contains(k, "@") // git over https in place of ssh, and no password in it
+		if k == "" || k == "http.proxyauthmethod" || web || same && v != "" {
+			continue
+		}
+		return "", errors.New("git has network settings of its own")
+	}
+	if roots != "" {
+		return roots, nil
+	}
+	for _, f := range caFiles {
+		if _, err := os.Stat(f); err == nil {
+			return f, nil
+		}
+	}
+	return "", errors.New("no certificate file")
+}
+
+// Only these settings are saved. Everything else in the settings directory is counted, and searched for secrets to remove.
+var (
+	savedFile = regexp.MustCompile(`^(roster\.env|apps\.env|deskkube\.env|audit\.jsonl|config-echo\.state|DISABLED|STOP[A-Za-z0-9._-]*|claims/[^/]+|roster/[^/]+\.json|[a-z0-9-]+-token-[0-9]+(\.(perms|owner|expires|lock))?|[a-z0-9-]+-app-install-[A-Za-z0-9_-]+)$`)
+	sidecar   = regexp.MustCompile(`\.(perms|owner|expires|lock)$|-app-install-`) // what is noted beside a cached token, none of it secret
+	savedKey  = regexp.MustCompile(`^(ASSAY|DESK|WRITEGUARD)_[A-Z0-9_]+$|^[A-Z0-9_]*(APP_ID|INSTALLATION_ID|SLUG)$`)
+	fieldRE   = regexp.MustCompile(`"([^"]+)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
+	repoField = regexp.MustCompile(`"repo[A-Za-z_]*"\s*:\s*"([^"]*/[^"]*)"`)
+)
+
+func (r *recording) home() {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	dirs := []string{filepath.Join(h, ".config/assay")}
+	if d := os.Getenv("ASSAY_CONFIG_HOME"); d != "" {
+		if s, ok := strings.CutPrefix(d, "~/"); ok {
+			d = filepath.Join(h, s)
+		}
+		dirs = append([]string{d}, dirs...)
+	}
+	delete(r.rec.Env, "ASSAY_CONFIG_HOME") // its files are laid down in the default place
+	for _, root := range dirs {
+		if p, err := filepath.EvalSymlinks(root); err == nil {
+			root = p
+		}
+		filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			r.setting(p, filepath.ToSlash(rel))
+			return nil
+		})
+	}
+	r.clean.paths = append(r.clean.paths, h, "/w/home")
+}
+
+func (r *recording) setting(p, rel string) {
+	keep := savedFile.MatchString(rel)
+	if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() || strings.HasPrefix(rel, "perf") {
+		return
+	} else if fi.Size() > 1<<20 {
+		r.rec.Live.Omitted++
+		return
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	s, ext := string(b), strings.ToLower(filepath.Ext(p))
+	token := tokenRE.Match(b) && !pemRE.Match(b)
+	if side := sidecar.MatchString(rel); side {
+		// A cached token's owner, or the owner in the file's name, says which organisation it is for.
+		of := strings.ToLower(s[strings.LastIndexByte(strings.TrimSpace(s), ' ')+1:])
+		of = strings.TrimSpace(of)
+		if _, o, ok := strings.Cut(rel, "-app-install-"); ok {
+			of = strings.ToLower(o)
+		}
+		keep = keep && !token && len(s) < 4096 && (!strings.HasSuffix(rel, ".owner") && !strings.Contains(rel, "-app-install-") ||
+			slices.ContainsFunc(r.cfg.Repos, func(n string) bool { return strings.HasPrefix(n, of+"/") }))
+	} else if secretName(rel) || slices.Contains([]string{".pem", ".key", ".p12", ".jwt", ".age"}, ext) || pemRE.Match(b) || token {
+		r.clean.learnFile(s)
+		keep = keep && token
+	} else {
+		r.clean.learnFields(s)
+	}
+	if ext == ".env" {
+		r.clean.others(s, r.cfg.Repos)
+		s = strings.Join(slices.DeleteFunc(strings.SplitAfter(s, "\n"), func(l string) bool {
+			k, v, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(l), "export "), "=")
+			if !ok || secretName(k) {
+				return true
+			}
+			if savedKey.MatchString(k) {
+				return false
+			}
+			if v = strings.Trim(strings.TrimSpace(v), `"'`); len(v) >= 16 && !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "~") {
+				r.clean.learn(v) // not a setting we know, so it is treated as a secret
+			}
+			return true
+		}), "")
+	}
+	name := ".config/assay/" + rel
+	if s, ok := onlyListed(s, ext, r.cfg.Repos); ok && keep && utf8.ValidString(s) && r.rec.Home[name] == "" {
+		r.rec.Home[name] = s
+		return
+	}
+	r.rec.Live.Omitted++
+}
+
+// onlyListed takes out what a settings file says about repositories not on the list: whole lines of a line-by-line log, and any other
+// file that has such a field altogether.
+func onlyListed(s, ext string, repos []string) (string, bool) {
+	foreign := func(s string) bool {
+		return slices.ContainsFunc(repoField.FindAllStringSubmatch(s, -1), func(m []string) bool { return !slices.Contains(repos, strings.ToLower(m[1])) })
+	}
+	if ext != ".jsonl" {
+		return s, !foreign(s)
+	}
+	return strings.Join(slices.DeleteFunc(strings.SplitAfter(s, "\n"), foreign), ""), true
+}
+
+// checkout notes which commit the command ran at. Local changes are never saved, only the fact that there were some.
+func (r *recording) checkout() error {
+	dir, err := os.Getwd()
+	if err != nil {
+		return errors.New("no working directory")
+	}
+	r.rec.Dir = "home"
+	top, head, err := r.listed(dir)
+	if err != nil {
+		return err
+	}
+	for _, d := range r.places() {
+		if d == dir {
+			continue
+		}
+		if _, _, err := r.listed(d); err != nil {
+			return err
+		}
+	}
+	if top == "" {
+		return nil
+	}
+	if r.rec.Commit = head; head == "" {
+		return errors.New("the checkout has no commit")
+	}
+	r.top = top
+	st, err := git(top, "status", "--porcelain")
+	r.rec.Live.Dirty = err != nil || st != ""
+	rel, err := filepath.Rel(top, dir)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		rel = "."
+	}
+	r.rec.Dir = filepath.ToSlash(filepath.Join("assay", rel))
+	r.clean.paths = append([]string{top, "/w/assay"}, r.clean.paths...)
+	return nil
+}
+
+func git(dir string, args ...string) (string, error) {
+	c := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	c.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	b, err := c.Output()
+	return strings.TrimSpace(string(b)), err
+}
+
+// listed gives the top of the checkout that holds dir and its commit, or nothing when there is no checkout. One that is not of a listed
+// repository, or that cannot be read, stops the recording.
+func (r *recording) listed(dir string) (top, head string, err error) {
+	out, err := git(dir, "rev-parse", "--show-toplevel")
+	if err != nil || out == "" {
+		var x *exec.ExitError
+		if errors.As(err, &x) && strings.Contains(string(x.Stderr), "not a git repository (or any") {
+			return "", "", nil
+		}
+		return "", "", errors.New("a checkout that cannot be read")
+	}
+	top = out
+	head, _ = git(top, "rev-parse", "--verify", "-q", "HEAD")
+	remote, err := git(top, "config", "--get", "remote.origin.url")
+	if err != nil {
+		return "", "", errors.New("the checkout has no origin")
+	}
+	remote = strings.TrimSuffix(strings.ToLower(remote), ".git")
+	if !slices.ContainsFunc(r.cfg.Repos, func(n string) bool { return strings.HasSuffix(remote, "/"+n) || strings.HasSuffix(remote, ":"+n) }) {
+		return "", "", errors.New("a checkout of a repository not on the list")
+	}
+	return top, head, nil
+}
+
+// places are the other directories the command was pointed at.
+func (r *recording) places() (out []string) {
+	add := func(s string) {
+		if fi, err := os.Stat(s); err == nil && fi.IsDir() && s != "" {
+			out = append(out, s)
+		}
+	}
+	add(os.Getenv("CLAUDE_PROJECT_DIR"))
+	for _, a := range os.Args[1:] {
+		if _, v, ok := strings.Cut(a, "="); ok && strings.HasPrefix(a, "-") {
+			a = v
+		}
+		if strings.ContainsAny(a, "/.") {
+			add(a)
+		}
+	}
+	return out
+}
+
+var (
+	numbered = regexp.MustCompile(`(?:^|[\s"'=(,])([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)#\d+`)
+	webRE    = regexp.MustCompile(`https?://([a-z0-9.-]+)/(?:repos/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
+	slashed  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$`)
+	repoFlag = regexp.MustCompile(`(?i)^-+(R$|.*(repo|project|issue|change|pr$|pull))`)
+)
+
+// Pages of a forge that are not repositories.
+var pages = []string{"apps", "users", "orgs", "organizations", "settings", "app", "marketplace", "enterprises", "search", "sponsors", "advisories", "repositories", "user", "api", "licenses", "gists", "teams", "codes_of_conduct", "notifications"}
+
+// elsewhere reports whether a text holds a forge address of a repository not on the list.
+func elsewhere(s string, cfg Config) bool {
+	return slices.ContainsFunc(webRE.FindAllStringSubmatch(s, -1), func(m []string) bool {
+		n := strings.ToLower(strings.TrimSuffix(m[2], ".git"))
+		first, _, _ := strings.Cut(n, "/")
+		return slices.Contains(cfg.Hosts, m[1]) && !slices.Contains(pages, first) && !slices.Contains(cfg.Repos, n)
+	})
+}
+
+// foreign looks for repositories not on the list in the call itself.
+func (r *recording) foreign(stdin string) string {
+	const why = "the call named a repository not on the list"
+	bad := func(n string) bool {
+		return !slices.Contains(r.cfg.Repos, strings.ToLower(strings.TrimSuffix(n, ".git")))
+	}
+	args := os.Args[1:]
+	for i, a := range args {
+		flag, v, eq := strings.Cut(a, "=")
+		if !eq || !strings.HasPrefix(a, "-") {
+			flag, v = "", a
+			if i > 0 && strings.HasPrefix(args[i-1], "-") && !strings.Contains(args[i-1], "=") {
+				flag = args[i-1]
+			}
+		}
+		if slashed.MatchString(v) && bad(v) && (flag == "" || repoFlag.MatchString(flag)) {
+			if _, err := os.Stat(v); err != nil {
+				return why
+			}
+		}
+	}
+	for _, s := range append(slices.Clone(args), stdin) {
+		for _, m := range numbered.FindAllStringSubmatch(s, -1) {
+			if bad(m[1]) {
+				return why
+			}
+		}
+		if elsewhere(s, r.cfg) || r.clean.named(s) {
+			return why
+		}
+	}
+	var hook struct{ Cwd string }
+	if json.Unmarshal([]byte(stdin), &hook) == nil && hook.Cwd != "" {
+		if _, _, err := r.listed(hook.Cwd); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}

@@ -12,12 +12,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // Config is written by install, and read by every shim call.
 type Config struct {
+	Store string    `json:"store"`
 	Real  string    `json:"real"`  // directory of the real commands
 	Shim  string    `json:"shim"`  // directory of links to this program
 	Repos []string  `json:"repos"` // public repositories whose runs may be saved, as owner/name
@@ -43,7 +45,12 @@ const usage = `assay-record: save real runs of the desk commands, with secrets r
 Then put the shim directory first on PATH in the desk's shell. Without "on", every call goes straight to the real command.
 `
 
+var storeDir string // set from the settings beside the links
+
 func store() string {
+	if storeDir != "" {
+		return storeDir
+	}
 	if d := os.Getenv("ASSAY_RECORD_DIR"); d != "" {
 		return d
 	}
@@ -55,6 +62,13 @@ func main() {
 	name := filepath.Base(os.Args[0])
 	if !strings.HasPrefix(name, "assay-record") {
 		shim(name)
+	}
+	if f := strings.Fields(os.Getenv(role)); len(f) == 2 && f[0] == "launch" {
+		relaunch(f[1])
+	} else if len(f) == 3 && f[0] == "serve" {
+		pid, _ := strconv.Atoi(f[1])
+		serve(pid, f[2])
+		return
 	}
 	if err := verb(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "assay-record:", err)
@@ -144,7 +158,7 @@ func verb(args []string) error {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s  exit %d  requests %d  %s %.100q\n", id, c.Live.Exit, len(c.Tape), c.Tool, c.Args)
+			fmt.Printf("%s  requests %d  %s %.100q\n", id, len(c.Tape), c.Tool, c.Args)
 		}
 	case "show":
 		for _, id := range args[1:] {
