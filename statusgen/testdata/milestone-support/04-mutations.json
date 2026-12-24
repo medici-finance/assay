@@ -32,8 +32,8 @@
     {
       "name": "v4-milestone-gate-resolved",
       "target": "statusgen/milestonegraph.go",
-      "old": "gates = append(gates, GraphEdge{Ref: gate.Spelling, Type: \"behavioural-gate\"",
-      "new": "_ = append(gates, GraphEdge{Ref: gate.Spelling, Type: \"behavioural-gate\"",
+      "old": "gates = append(gates, GraphEdge{Ref: gate.Ref, Type: gate.Type,",
+      "new": "_ = append(gates, GraphEdge{Ref: gate.Ref, Type: gate.Type,",
       "module": "statusgen",
       "package": ".",
       "test": "TestPrefixedBriefSchema"
