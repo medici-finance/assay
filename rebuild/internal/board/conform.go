@@ -51,13 +51,8 @@ func Conform(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	for i, r := range roots {
-		if in(r, roots[:i]...) {
-			return bad("--root %q given twice — each root must be distinct", r)
-		}
-	}
-	if len(roots) == 0 {
-		roots = repeated{"."}
+	if err := roots.distinct(); err != nil {
+		return bad("%v", err)
 	}
 	known := map[string]schema{}
 	for _, name := range briefSchemas {

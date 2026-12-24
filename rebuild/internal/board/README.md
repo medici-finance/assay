@@ -1,6 +1,6 @@
 # board
 
-What `statusgen` does with a repository. Every flag mode is here; the subcommands (`verifyrun`, `init`, …) are not.
+What `statusgen` does with a repository. Every flag mode is here, and ten subcommands; `verifyrun`, `init` and the others are not.
 
 ## Layout
 
@@ -25,6 +25,7 @@ them in the order the old program printed their PROBLEM lines. Notices are sorte
 | `corroborate.go` `citations.go` `approval.go` `ruling.go` `gatecheck.go` | `--corroborate`, `--decision-gate`: did the named human act |
 | `closeverify.go` `autoflip.go` `closingforge.go` | `--close-verify`, `--auto-flip-model`: moving a row to done |
 | `ghcli.go` `forgehttp.go` `deskread.go` | the three ways to a forge: `gh`, api.github.com, `deskread` |
+| `verbs.go` `enforcement.go` `conform.go` `patterns.go` `schema.go` | the small subcommands, and the schema check two of them share |
 | `export.go` `record.go` `migrate.go` `drives.go` `driveplan.go` `driveboard.go` | archives, the record file, register links, drives |
 
 ## Adding a mode
@@ -35,7 +36,7 @@ verdict and exits 99, so a hole never looks like a pass. An unknown flag or subc
 
 ## Not rebuilt
 
-All subcommands. Inside the flag modes, `gap("what")` marks what a repository or environment can ask for and this
+The subcommands in `unbuiltSubcommands` of `cmd/statusgen/main.go`. Inside the flag modes, `gap("what")` marks what a repository or environment can ask for and this
 code cannot do; `grep 'gap(' *.go` is the full list:
 
 | what | old source |

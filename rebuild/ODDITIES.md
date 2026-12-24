@@ -57,6 +57,7 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - `DeliveredLocalBrief`'s comparison of the brief's repository: a trailer never carries one there.
 - `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
 - statusgen "register integrity: reading findings" and "id format: reading findings": the register is read once before, and a failure there ends the run.
+- statusgen `enforcement-status`: the check that its own table has no empty, repeated or unknown entry; the table is a constant.
 - statusgen `darSyncCheck`; issueflow's full verification-handoff assessment; coverage's pattern bindings and dependency manifests: no caller passes what they need.
 - statusgen `--roadmap` "no ladder computed this run", `--export-audit-pack` "the sdlc/02 rollup itself could not be read", and the scan publisher's check of its own data shape: each needs the program to disagree with itself.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.

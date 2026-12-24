@@ -38,6 +38,19 @@ func (w *repeated) Set(s string) error {
 	return nil
 }
 
+// distinct refuses a root given twice, and makes none the current directory.
+func (w *repeated) distinct() error {
+	for i, r := range *w {
+		if in(r, (*w)[:i]...) {
+			return fmt.Errorf("--root %q given twice — each root must be distinct", r)
+		}
+	}
+	if len(*w) == 0 {
+		*w = repeated{"."}
+	}
+	return nil
+}
+
 // HumanName prints the neutral name an account's login stands for.
 func HumanName(args []string, stdout, stderr io.Writer) int {
 	fs := verbFlags("human-name", stderr)
