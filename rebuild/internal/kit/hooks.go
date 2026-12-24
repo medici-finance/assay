@@ -55,7 +55,7 @@ func LoadHooks() (h Hooks, err error) {
 	}
 	if err := yaml.Unmarshal(b, &h); err != nil {
 		return h, Unverifiable("cannot parse "+path+" as hooks YAML",
-			errors.New(strings.ReplaceAll(err.Error(), "into kit.", "into deskkit.")))
+			OldNames(err, "into kit.", "into deskkit."))
 	}
 	return h, nil
 }
