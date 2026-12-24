@@ -237,5 +237,78 @@ facts:
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
+### Verification run 2026-12-23 (attestation medici-finance/assay#9639, source 2054e15d43e1)
+
+Container witness (rows 1-5):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./internal/releaseattest/ -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestAttestRefusalCases ' "$L" && grep -F -e '--- PASS: TestRealProvenanceBundle ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:8734db640fd4 | 2026-12-23 | assay-verifier-app[bot] @ 2054e15d43e1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `test ! -e tools/desk/cmd/deskinstall/attest.go && test ! -e tools/desk/cmd/deskinstall/sigstore_trusted_root.json && test -e tools/desk/internal/releaseattest/mutations.json && cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/deskinstall/ -count=1 -v -timeout 600s > "$L" 2>&1; grep -F -e '--- PASS: TestRefusesBadAttestation ' "$L" && grep -F -e '--- PASS: TestNoAttestFlagAbsent ' "$L" && ! grep -E -e '^(--- )?FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:80fd47850b43 | 2026-12-23 | assay-verifier-app[bot] @ 2054e15d43e1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestFetchedChecksumsAttested TestFetchedChecksumsUnattestedRefuses TestMaterialisedChecksumsReadOffline; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestFetchedChecksumsAttested ' "$L" && grep -F -e '--- PASS: TestFetchedChecksumsUnattestedRefuses ' "$L" && grep -F -e '--- PASS: TestMaterialisedChecksumsReadOffline ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:39b5c6913e77 | 2026-12-23 | assay-verifier-app[bot] @ 2054e15d43e1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go vet ./internal/releaseattest/ ./cmd/upgrade-assay/ ./cmd/deskinstall/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskversion/ ./internal/deskkit/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -E -e '^[\|] 11 [\|]' plugins/assay/skills/upgrade-assay/SKILL.md` | pass exit=0 sandbox=container-netns | sha256:eff6bff79669 | 2026-12-23 | assay-verifier-app[bot] @ 2054e15d43e1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && L=$(mktemp) && G=$(mktemp) && R=$(mktemp) && trap 'rm -f "$L" "$G" "$R"' 0 && go list -f '{{.ImportPath}}:{{range .Imports}} {{.}}{{end}} ' ./... > "$L" && go doc -all ./internal/releaseattest > "$G" && go doc -all ./internal/releaseattest/internal/root > "$R" && M=github.com/medici-finance/assay/tools/desk/internal/releaseattest && ! grep -F -e " $M/attesttest " "$L" && test "$(grep -c -F -e " $M/internal/root " "$L")" -eq 2 && grep -q -E -e "^$M:.* $M/internal/root " "$L" && grep -q -E -e "^$M/attesttest:.* $M/internal/root " "$L" && ! grep -e '^var ' "$G" && test "$(grep -c -E -e '^func .*[)] (.*[^A-Za-z])?Root' "$G")" -eq 1 && grep -q -x -e 'func Embedded() Root' "$G" && grep -q -e '^type Root struct' "$R" && ! grep -E -e '^func [(][^)]*Root[)]' "$R" && awk '/^type Root struct [{]$/{f=1; next} /^}/{f=0} f && /^[[:space:]]+[^[:space:]\/]/{bad=1} END{exit bad}' "$R"` | pass exit=0 sandbox=container-netns | sha256:3543fd5154a5 | 2026-12-23 | assay-verifier-app[bot] @ 2054e15d43e1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:3fa159d0fd88a714cc8daf248824c025b7c32911de82d528a1bdf82c22a81ba4
+Container-Image: sha256:2d801f5d075f0ba89ad9170ff48323845cb74c5599e3ef3d552751309404a458
+Module-Cache: sha256:b83184721a50616a069d3e71b5f3abf9205a288293c88b463208035f28686b03
+Verification-Attestation: medici-finance/assay#9639 run=1180981a88ecbbbd33d7eb58362930fea8e67afb383ec497d90286c0986f6251 source=2054e15d43e1108bba3cc618ad807eb44523f18f brief=docs/streams/desk-tools/brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md model=claude-opus-5-6 tier=strong
+Admission-Bracket: run=1180981a88ecbbbd33d7eb58362930fea8e67afb383ec497d90286c0986f6251 source=2054e15d43e1108bba3cc618ad807eb44523f18f tree=sha256:3fa159d0fd88a714cc8daf248824c025b7c32911de82d528a1bdf82c22a81ba4 witness=sha256:6767d25354d00cfe4705e42544a31f45360f027cf8d753de7e52969cf7e16480 opened=2026-12-23T00:13:17Z closed=2026-12-23T00:23:03Z before=receipt after=check-verifier
+
+Host witness (row 6):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 6 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/69 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 1 unchecked' "$o"` | pass exit=0 | sha256:cccad22a1964 | 2026-12-23 | assay-verifier-app[bot] @ 2054e15d43e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#9639 run=1180981a88ecbbbd33d7eb58362930fea8e67afb383ec497d90286c0986f6251 source=2054e15d43e1108bba3cc618ad807eb44523f18f brief=docs/streams/desk-tools/brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md model=claude-opus-5-6 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+Result: 6 of 6 rows pass at merged main 2054e15d43e1. Rows 1 to 5 ran in one closed container bracket with the network off, and `--bracket-digest` reports `verdict=match`. Row 6 ran on the host.
+
+Row 6 inputs: `DELIVERY_HEAD` (79a454f9e7c0e1cb60152257f9fbe0062593c42e, the merge of PR #9616) and `DELIVERY_BASE` (d449e512f35925b1dd134e35e4eee6b1d08a53fd, its first parent) were exported in the shell that started `statusgen verifyrun`. An admitted run passes these two names through while each holds a full 40-hex commit id. The Command was not edited.
+
+Row 6 unchecked entry: the same `statusgen --consumers` command was read separately, outside the credited run. Its summary is `7 corroborated, 0 disproved, 1 unchecked`, and the one unchecked line is the consumer this brief declares out-of-scope:
+
+    UNCHECKED     tools/desk/cmd/deskversion/main.go: out-of-scope (a read-only marker that writes no pin; its --fetch stays as it is, and a later brief may move it onto the same verifier)
+
+Base: `--fail-first` with the delivering commit selected none of these rows, because every risk answer is no and no row carries a risk tag, so the tool records no base grade. As a separate reading, the Commands of rows 1 to 5 were executed by hand in an exported copy of d449e512f359. All five exit non-zero there: rows 1, 3, 4 and 5 because the new package or tests do not exist, row 2 because deskinstall still holds the verifier. The base brief has seven consumer entries still routed elsewhere, which row 6 refuses.
+
+Mutations named in the Expect cells, each applied alone in a throwaway copy that still built and vetted. The unmutated copy passes rows 1, 3 and 5. All nine are caught:
+
+- Row 1, `checkIdentity` call deleted: caught. `TestAttestRefusalCases` fails (subtests wrong_OIDC_issuer, other_repository, two_URI_SANs, other_tag).
+- Row 3, pinned-release refusal falls through to could-not-determine: caught by subtest pinned_release, on the exit code (`exit 6, want 11`).
+- Row 3, a 404 on the bundle accepted: caught by subtest no_bundle, and by latest, pinned_release and inferred_pinned_release.
+- Row 3, a transport error on the bundle accepted: caught by subtest bundle_transport_error.
+- Row 3, the record's version comparison dropped: caught by subtest record_names_another_version.
+- Row 5, a non-test reference to `attesttest` in upgrade-assay; an exported `ParseRoot` returning `(Root, error)`; an exported `ParseRoot` returning `(int, *Root)`; an exported `UnmarshalJSON` on `Root`: the row 5 Command exits 1 for each of the four.
+
+Delivered manifests, run with `muhar` in the same copy: the releaseattest manifest caught 18 of 18 and the upgrade-assay manifest caught 13 of 13, each with a green baseline and its positive control caught.
+
+Mutations of my own, in checks the releaseattest manifest does not name. All four are caught:
+
+- OIDC issuer comparison removed: caught by TestAttestRefusalCases/wrong_OIDC_issuer.
+- Logged time no longer required to fall inside the signing certificate's validity window: caught by TestAttestRefusalCases/logged_after_cert_expiry.
+- predicateType comparison removed: caught by TestAttestRefusalCases/not_SLSA_provenance.
+- Any subject digest accepted: caught by TestRealProvenanceBundle, TestRefusesBadAttestation and the subtests bundle_for_other_bytes and mirror_serves_altered_bytes.
+
+Old verifier against new, read at the first parent and on main: no check was dropped or weakened. The transparency-log entry and its signed timestamp, the certificate chain at the logged time, the signer repository, workflow and ref, the issuer, the subject digest and the 1 MiB size cap are all still there. The embedded trusted root is byte-identical.
+
+By reading:
+
+- No flag or environment variable turns the check off for a fetched file. The packages read no environment variable, and `--release-home` changes only where files come from, never who must have signed them.
+- The exit-11 row in SKILL.md matches the code.
+- The Cursor copy differs from its source only by the generated header, so it is current.
+
+Real releases: a dry run of the tool built from the same copy, against the published v1.0.105 and v1.0.106, fetched, verified and bound both `checksums.txt` files. It then stopped at exit 5 because the scratch fixture pins no artifacts. That is past the attestation check, so real release bundles are accepted.
+
+RISK-VALUE: DERIVED — trusted root = sha256 6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66 @ tools/desk/internal/releaseattest/attest.go:105 — equal to the file at the first parent and to the target served by the public Sigstore TUF repository, fetched during this pass
+RISK-VALUE: DERIVED — accepted refs = refs/tags/TAG and refs/heads/main @ tools/desk/internal/releaseattest/attest.go:161 — the release workflow's triggers are exactly a v* tag push and workflow_dispatch; a main-ref signature is also bound to its tag through the release record
+RISK-VALUE: DERIVED — attestSignerRepo, attestSignerWorkflow, attestIssuer = medici-finance/assay, .github/workflows/release.yml, https://token.actions.githubusercontent.com @ tools/desk/internal/releaseattest/attest.go:76 — unchanged from the first parent, and two real releases verify under them
+RISK-VALUE: DERIVED — MaxBundleBytes = 1048576 @ tools/desk/internal/releaseattest/attest.go:88 — unchanged; the real bundle fixture is 13943 bytes, and the shared fetch stops at the same bound
+RISK-VALUE: DERIVED — recordAsset, recordSchema = release-images.json, release-images-v1 @ tools/desk/cmd/upgrade-assay/attested.go:35 — the release workflow lists that asset in checksums.txt, and its contract check requires that schema and a version equal to the tag
+RISK-VALUE: DERIVED — exitUnattested = 11 @ tools/desk/cmd/upgrade-assay/main.go:148 — the next free code; 5 to 10 were already taken
+
+**VERIFY: PASS** — 6 of 6 rows pass at 2054e15d43e1.
+
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.
