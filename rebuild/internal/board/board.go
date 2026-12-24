@@ -128,7 +128,7 @@ func (v *View) regenerate() string {
 }
 
 func (v *View) writeViews(text string) int {
-	defer span("write")()
+	defer clocked("write")()
 	failed := func(err error) int {
 		fmt.Fprintln(os.Stderr, "statusgen:", err)
 		return 1

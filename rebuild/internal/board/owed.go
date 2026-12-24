@@ -17,17 +17,17 @@ type binding struct {
 
 type manifest struct {
 	complete bool
-	deps     []dependency
+	deps     []claimDep
 }
 
-type dependency struct {
+type claimDep struct {
 	kind              string // source, policy, build or environment
 	path, name        string
 	recorded, current string
 	rows              []string // none for every row
 }
 
-func (d dependency) String() string {
+func (d claimDep) String() string {
 	if d.kind == "environment" {
 		return fmt.Sprintf("%s dependency %q", d.kind, d.name)
 	}
@@ -131,7 +131,7 @@ func (j *rowJudge) fingerprints(tree string) (result, reason string, seen int) {
 	return "", "", seen
 }
 
-func (j *rowJudge) unchanged(d dependency, base, target string) (same bool, unknown string) {
+func (j *rowJudge) unchanged(d claimDep, base, target string) (same bool, unknown string) {
 	switch d.kind {
 	case "environment":
 		if d.name == "" || d.recorded == "" || d.current == "" {

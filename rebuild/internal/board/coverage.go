@@ -201,7 +201,7 @@ type rowJudge struct {
 	why              string   // why that is not known
 	declared         []string
 	manifest         *manifest
-	deps             []dependency // the manifest's for this row
+	deps             []claimDep // the manifest's for this row
 	landing          string
 	set              *tracedSet
 	foreign          bool   // delivered in another repository

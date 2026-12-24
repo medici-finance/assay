@@ -30,7 +30,7 @@ func stage(name string) {
 	}
 }
 
-func span(name string) (stop func()) {
+func clocked(name string) (stop func()) {
 	if Span == nil {
 		return func() {}
 	}
@@ -58,6 +58,6 @@ func runDeskread(verb string, args ...string) ([]byte, error) {
 			args = append(flags, args...)
 		}
 	}
-	defer span("deskread")()
+	defer clocked("deskread")()
 	return exec.Command("deskread", append([]string{verb}, args...)...).Output()
 }
