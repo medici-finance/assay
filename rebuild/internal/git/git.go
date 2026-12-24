@@ -23,7 +23,10 @@ import (
 	"github.com/medici-finance/assay/rebuild/internal/kit"
 )
 
-type Repo struct{ repo *gogit.Repository }
+type Repo struct {
+	repo *gogit.Repository
+	dir  string
+}
 
 // Open opens the checkout whose root is dir. It does not look in parent directories.
 func Open(dir string) (*Repo, error) {
@@ -35,7 +38,7 @@ func Open(dir string) (*Repo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
 	}
-	return &Repo{r}, nil
+	return &Repo{r, dir}, nil
 }
 
 func gitDirOf(root string) (string, error) {
