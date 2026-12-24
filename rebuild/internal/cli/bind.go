@@ -173,7 +173,10 @@ func flagValue(b Binding, fs *pflag.FlagSet) (any, error) {
 		return fs.GetInt(b.Flag)
 	case Duration:
 		return fs.GetDuration(b.Flag)
-	case StringArray:
+	case StringArray: // GetStringArray would drop a lone empty element
+		if sv, ok := fs.Lookup(b.Flag).Value.(pflag.SliceValue); ok {
+			return sv.GetSlice(), nil
+		}
 		return fs.GetStringArray(b.Flag)
 	}
 	return fs.GetString(b.Flag)
