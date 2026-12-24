@@ -103,6 +103,7 @@ var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"lint":                board.NamedLint,
 	"mergecheck":          board.MergeCheck,
 	"migrate":             board.Migrate,
+	"milestone-report":    board.MilestoneReport,
 	"newbrief":            board.NewBrief,
 	"outcomes":            board.Outcomes,
 	"patterns":            board.Patterns,
@@ -117,11 +118,13 @@ var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"verify-gate-close":   board.VerifyGateClose,
 	"verifyclosure":       board.VerifyClosure,
 	"verifyflip":          board.VerifyFlip,
+	"verifyrun":           board.VerifyRun,
+	board.OfflineVerb:     board.EnterOffline,
 	"withdrawal-audit":    board.WithdrawalAudit,
 	"witnessdigest":       board.WitnessDigest,
 }
 
-var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "verifyrun", "milestone-report"}
+var unbuiltSubcommands = []string{"__verifyrun-contract-stage"}
 
 func (a *line) run() int {
 	switch {

@@ -93,13 +93,21 @@ func (g *planGraph) visit(name string) *planNode {
 	return n
 }
 
+// planHold is one reason why a milestone is not available: of kind work, coverage, cycle, prerequisite or acceptance.
+type planHold struct {
+	Ref    string `json:"ref"`
+	Kind   string `json:"kind"`
+	State  string `json:"state"`
+	Reason string `json:"reason"`
+}
+
 // holds are the reasons a milestone is not available, first met first.
-func (g *planGraph) holds(ref string, unknown []string) (why []string, blocked bool) {
-	const unaccepted = "exact current subject acceptance observation unavailable or ambiguous"
+func (g *planGraph) holds(ref string, unknown []string) (all []planHold) {
 	var seen []string
-	hold := func(stops bool, reason string) {
-		blocked = blocked || stops
-		addOnce(&why, reason)
+	hold := func(ref, kind, state, reason string) {
+		if h := (planHold{ref, kind, state, reason}); !slices.Contains(all, h) {
+			all = append(all, h)
+		}
 	}
 	var walk func(string)
 	walk = func(ref string) {
@@ -109,36 +117,69 @@ func (g *planGraph) holds(ref string, unknown []string) (why []string, blocked b
 		seen = append(seen, ref)
 		n := g.nodes["milestone "+ref]
 		if n == nil || !n.loaded {
-			hold(false, "not a loaded record version")
+			hold(ref, "coverage", couldNotCheck, "not a loaded record version")
 			return
 		}
 		if n.onCycle {
-			hold(true, "dependency cycle")
+			hold(ref, "cycle", unsatisfied, "dependency cycle")
 		}
 		for _, doubt := range n.doubts {
-			hold(false, doubt)
+			hold(ref, "coverage", couldNotCheck, doubt)
 		}
 		for _, w := range n.works {
 			switch {
 			case w.unknown != "" || w.status != "withdrawn" && !in(w.status, briefStatuses...):
-				hold(false, "contributor "+w.key+" is unknown: "+w.unknown)
+				hold(w.key, "coverage", couldNotCheck, "contributor "+w.key+" is unknown: "+w.unknown)
 			case w.status != "done":
-				hold(true, "contributor "+w.key+" is "+w.status)
+				hold(w.key, "work", unsatisfied, "contributor "+w.key+" is "+w.status)
 			}
 		}
-		for _, need := range n.needs {
-			if before, ok := strings.CutPrefix(need, "milestone "); ok {
-				walk(before)
-				hold(false, "prerequisite subject/profile does not match consuming milestone")
-			}
+		for _, before := range n.milestones() {
+			walk(before)
+			hold(before, "prerequisite", couldNotCheck, "prerequisite subject/profile does not match consuming milestone")
 		}
 	}
 	walk(ref)
 	for _, doubt := range unknown {
-		hold(false, doubt)
+		hold(ref, "coverage", couldNotCheck, doubt)
 	}
-	hold(false, unaccepted)
-	return why, blocked
+	hold(ref, "acceptance", couldNotCheck, "exact current subject acceptance observation unavailable or ambiguous")
+	return all
+}
+
+// milestones are the ones a node needs.
+func (n *planNode) milestones() (refs []string) {
+	for _, need := range n.needs {
+		if ref, ok := strings.CutPrefix(need, "milestone "); ok {
+			refs = append(refs, ref)
+		}
+	}
+	return refs
+}
+
+func blockedBy(holds []planHold) bool {
+	return slices.ContainsFunc(holds, func(h planHold) bool { return h.State == unsatisfied })
+}
+
+// plannedBoard is the graph as the checks of the briefs built it.
+type plannedBoard struct {
+	*planGraph
+	unknown []string // what could not be read of any plan or wait
+	rows    map[string]plannedRow
+}
+
+// plannedRow is a brief on the graph with the milestones it requires; one that does not resolve has no revision.
+type plannedRow struct {
+	*Brief
+	stream *Stream
+	needs  []workref.Result
+}
+
+func planName(r workref.Result) string {
+	if r.Revision == 0 {
+		return r.Spelling
+	}
+	return milestoneRef(r.Identity.String(), r.Revision)
 }
 
 func fullKey(owner *workref.Context, stream, num string) string {
@@ -185,6 +226,14 @@ func (c *briefChecker) waitForMilestones() {
 			unknown = append(unknown, s.Name+": "+u.why)
 		}
 	}
+	c.planned = &plannedBoard{g, unknown, map[string]plannedRow{}}
+	for _, s := range c.universe {
+		for i := range s.Briefs {
+			if b := &s.Briefs[i]; keyed[b] != "" {
+				c.planned.rows[keyed[b]] = plannedRow{b, s, refs[b]}
+			}
+		}
+	}
 	for _, w := range c.waits {
 		row, gates := w.row, slices.Clone(w.row.Gates)
 		for i, ref := range w.refs {
@@ -194,17 +243,17 @@ func (c *briefChecker) waitForMilestones() {
 				continue
 			}
 			r := refs[row][i]
-			name := ref
-			if r.Revision != 0 {
-				name = milestoneRef(r.Identity.String(), r.Revision)
+			name, holds := planName(r), g.holds(planName(r), unknown)
+			var reasons []string
+			for _, h := range holds {
+				addOnce(&reasons, h.Reason)
 			}
-			reasons, blocked := g.holds(name, unknown)
 			if len(reasons) > 20 {
 				reasons = append(reasons[:20], fmt.Sprintf("… and %d more holds", len(reasons)-20))
 			}
 			e := GraphEdge{Ref: ref, Type: "behavioural-gate", state: couldNotCheck, why: strings.Join(reasons, "; ")}
 			available := "unknown"
-			if blocked {
+			if blockedBy(holds) {
 				e.state, available = unsatisfied, "blocked"
 			}
 			a, b := "brief "+keyed[row], "milestone "+name
@@ -254,7 +303,7 @@ func (c *briefChecker) addBriefs(g *planGraph, owner *workref.Context, unowned s
 		}
 		for _, r := range refs[b] {
 			if r.Revision != 0 {
-				n.needs = append(n.needs, "milestone "+milestoneRef(r.Identity.String(), r.Revision))
+				n.needs = append(n.needs, "milestone "+planName(r))
 			}
 		}
 	})
@@ -262,12 +311,13 @@ func (c *briefChecker) addBriefs(g *planGraph, owner *workref.Context, unowned s
 
 func (c *briefChecker) addMilestones(g *planGraph, plans []*Stream, keyed, stuck map[*Brief]string, owner *workref.Context) {
 	status, why := map[string]string{}, map[string]string{}
-	for b, key := range keyed {
-		status[key] = b.Status
-	}
 	for _, s := range c.universe {
 		for i := range s.Briefs {
-			if b := &s.Briefs[i]; owner != nil && stuck[b] != "" {
+			b := &s.Briefs[i]
+			if key := keyed[b]; key != "" {
+				status[key] = b.Status // of a number used twice, the last
+			}
+			if owner != nil && stuck[b] != "" {
 				why[fullKey(owner, s.Name, b.Num)] = stuck[b]
 			}
 		}

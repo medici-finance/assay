@@ -28,7 +28,7 @@ type restClient struct {
 // newRest uses the token given, except inside a Verify row, which has a credential of its own.
 func newRest(token string) *restClient {
 	c := &restClient{token: token}
-	if insideRow() {
+	if runTokenOnly() {
 		if c.token, c.refused = runToken(); c.refused != nil {
 			c.refused = errors.New("could-not-check: " + c.refused.Error())
 		}

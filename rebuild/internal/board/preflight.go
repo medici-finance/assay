@@ -337,7 +337,7 @@ func (p *preflight) tell(id string, problems ...string) {
 }
 
 func (p *preflight) lintHold() error {
-	r := &reconciler{stderr: p.stderr, v: p.v, onBoard: true, reconcileResult: reconcileResult{Briefs: p.delivered}}
+	r := &reconciler{stderr: io.Discard, v: p.v, onBoard: true, reconcileResult: reconcileResult{Briefs: p.delivered}}
 	if _, err := r.writeRows(); err != nil {
 		return err
 	}

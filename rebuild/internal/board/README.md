@@ -1,6 +1,6 @@
 # board
 
-What `statusgen` does with a repository. Every flag mode is here, and every subcommand but `verifyrun` and `milestone-report`.
+What `statusgen` does with a repository. Every flag mode is here, and every subcommand; parts of `verifyrun` are not.
 
 ## Layout
 
@@ -46,13 +46,5 @@ The subcommands in `unbuiltSubcommands` of `cmd/statusgen/main.go`. Inside the f
 
 | what | old source |
 |---|---|
-| the coordinator adoption brief, adopted and controls tables, `Re-Baseline:` | `protectedclosure.go`, `rebaseline.go` |
-| approval of a changed Verify table, or a consumer receipt, read from the forge (`--acceptance-forge`, `--consumer-receipts --forge`); the former under injected git configuration | `acceptanceroute*.go` |
-| the pinned command-marker exception | `acceptancetransition.go` |
-| fail-first base, and coverage, of a cross-repository run | `witnessgate.go`, `reconciletracking.go`, `coverage_crossrepo.go` |
-| recorded read sets, version 2 witnesses | `readset*.go`, `evaluation/` |
-| brief schema v4, `reader-requirements`, mission success evidence, `product-intent`, `withdrawal-context` | `briefv4.go`, `milestones.go`, `requirements.go`, `withdrawn.go` |
-| `inputs:` of a decision record, YAML aliases there, a fault in its rules | `decisionrules.go`, `designgate.go` |
+| `verifyrun --acceptance-record`, its container verbs, `--bracket-digest --credit` | `verifyrun.go`, `containerbracket.go` |
 | running a `check:ci` row again for a signed verdict | `verdictapply.go` |
-| `--flow` with `--forge`; dead claims read from GitLab | `flow*.go`, `claimdecay_gitlab.go` |
-| a private stream's manifest, a symbolic link in place of a stream, a history git cannot date | `main.go`, `decisiongatehold.go`, `instrumentaudit.go` |

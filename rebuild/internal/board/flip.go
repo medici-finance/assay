@@ -53,9 +53,45 @@ func (f *flipVerdict) remedy() string {
 
 // statusRules are the lint rules whose problems turn on a row's status.
 var statusRules = []func(*View) report{streamShape, briefFiles, placeholders, archivedPlaceholders, designProblemsOf, deployGate,
-	attribution, verifyRowClasses, scopedClosure, danglingSatisfies, decisionHold, drivePlans}
+	attribution, verifyRowClasses, scopedClosure, danglingSatisfies, movedHold, drivePlans}
 
 func designProblemsOf(v *View) report { return designProblems(v) }
+
+const movedHoldKey = "decision hold of the moved board"
+
+// movedHold is the decision-gate hold of a board whose rows are being moved; moved says when it is asked again.
+func movedHold(v *View) report {
+	return once(v, movedHoldKey, func() report { return decisionHold(v) })
+}
+
+// holdWatches is whether the decision-gate hold is asked again after a row moved: only for a brief that is gate: human
+// or unreadable now, so the move of one just relabelled goes unseen, unless two streams or rows share a name.
+func (v *View) holdWatches(s *Stream, num string) bool {
+	return once(v, "rows share a name", v.rowsShareName) || slices.ContainsFunc([]string{filepath.Base(s.Dir), s.Name}, func(stream string) bool {
+		g := once(v, "gates on disk", func() gateBoard { return v.gatesOnDisk("", nil) })[stream+"/"+briefNumKey(num)]
+		return g != nil && (g.gate == "human" || g.unreadable != "" || g.garbled)
+	})
+}
+
+func (v *View) rowsShareName() bool {
+	owner := map[string]*Stream{}
+	for _, s := range v.streams {
+		for _, name := range []string{filepath.Base(s.Dir), s.Name} {
+			if owner[name] != nil && owner[name] != s {
+				return true
+			}
+			owner[name] = s
+		}
+		seen := map[string]bool{}
+		for _, b := range s.Briefs {
+			if seen[b.Num] {
+				return true
+			}
+			seen[b.Num] = true
+		}
+	}
+	return false
+}
 
 func (v *View) flips() map[string]*flipVerdict {
 	return once(v, "flips", func() map[string]*flipVerdict { return map[string]*flipVerdict{} })
@@ -134,6 +170,7 @@ func (v *View) statusProblems(at int) []string {
 
 // moved is the same repository with one row's status rewritten.
 func (v *View) moved(at int, num string, files map[string]string) *View {
+	again := v.holdWatches(v.streams[at], num)
 	next := *v
 	next.files = maps.Clone(v.files)
 	for path, content := range files {
@@ -153,7 +190,7 @@ func (v *View) moved(at int, num string, files map[string]string) *View {
 	next.streams = swap(v.streams)
 	next.memo = maps.Clone(v.memo)
 	for key := range next.memo {
-		if strings.HasPrefix(key, "status problems ") || in(key, "eligibility", "witnessed "+s.Name) {
+		if strings.HasPrefix(key, "status problems ") || in(key, "eligibility", "witnessed "+s.Name) || again && key == movedHoldKey {
 			delete(next.memo, key)
 		}
 	}

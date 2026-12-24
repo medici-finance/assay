@@ -256,7 +256,7 @@ func utcTime(s string) (time.Time, error) {
 }
 
 const (
-	controlsMark     = "Verification-Table: adoption-v2"
+	controlsMark     = verificationTable + " adoption-v2"
 	controlProofLine = "Control-Proof-v2: "
 	observationLine  = "Kubernetes-Observation: "
 	npmCacheLine     = "Npm-Cache: "

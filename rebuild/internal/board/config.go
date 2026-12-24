@@ -140,15 +140,7 @@ func LoadConfig(ciClass bool) *Config {
 		return &Config{Class: "write", Source: "config file " + path + " (unusable)", Problems: []string{fmt.Sprintf(
 			"refusing to load the roster from %s: %v", path, err)}}
 	}
-	vals := map[string]string{}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		key, val, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
-		if val = strings.TrimSpace(strings.Trim(strings.TrimSpace(val), `"'`)); ok && val != "" && !strings.HasPrefix(line, "#") {
-			vals[strings.TrimSpace(key)] = val
-		}
-	}
-	return parseConfig("write", "config file "+path, vals)
+	return parseConfig("write", "config file "+path, rosterValues(data))
 }
 
 func readRosterFile(path string) ([]byte, error) {
@@ -165,6 +157,18 @@ func readRosterFile(path string) ([]byte, error) {
 		}
 	}
 	return os.ReadFile(path)
+}
+
+func rosterValues(data []byte) map[string]string {
+	vals := map[string]string{}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		key, val, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		if val = strings.TrimSpace(strings.Trim(strings.TrimSpace(val), `"'`)); ok && val != "" && !strings.HasPrefix(line, "#") {
+			vals[strings.TrimSpace(key)] = val
+		}
+	}
+	return vals
 }
 
 func splitList(raw string) []string {
