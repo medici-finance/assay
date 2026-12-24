@@ -22,6 +22,11 @@ One line each: tool, input, what it does, where in the old source.
 - deskdecision ensure: `Decision-trigger: spec <!<!-- x -->-- y` is a placeholder, although what remains after removing the comment looks like an open one (`decisionensure.go`, `decisionBlockIsPlaceholder`).
 - repohardenguard: a checklist row with several empty cells is refused naming one of them, picked at random (`checklist.go`, `validate`); the new code always names the first.
 
+- deskevidence: a brief whose last line is `## Evidence`, with no line end, makes the on-behalf-of stamp panic (exit 2); the new code panics at the same place (`principalstamp.go`, `stampEvidencePrincipal`).
+- deskevidence: any math command the reader does not know, in a Runner cell, counts as showing an App's run (`principalstamp.go`).
+- deskpost: a verify-gate change on GitLab is judged without its issues' labels, so the label that would admit it never does (`target.go`, `comment.go`).
+- deskpost: the prerequisite of a change on GitLab is never satisfied, since only the GitHub client fills in the merge (`externalprerequisite.go`, `forgeclient.go`).
+
 # Known differences, to be fixed or agreed
 
 Each of these is reachable only with an answer the forge does not document, or not on Linux.
@@ -56,4 +61,11 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
 
-Refusals that belong to commands not yet ported, for their builders: `ChangesOnBranch` (deskevidence); the claim-release lease, the trust query over its own client and the finding ledger in `reviewfinding.go` (deskpost); `ReadForgeBody` and the repository fetcher in `repovis.go` (deskrelease, deskpost); "invalid tool name" (deskdispatch).
+- deskverdict, deskpost and the other record commands: the hooks their tests replaced (`now`, `newForge`, `runGit` and the like).
+- desk knobs (`knob.go`): the layer of a configuration file and its check for a name set twice: no command passes a file.
+- deskclose `verifyLane`: the last "no resolved target" refusal; each case before it returns.
+- deskinbox: the veto by the base branch alone (a change it stops is one the declared risk stops first), the decision card's Class line (never filled in), the texts of comment-reader errors (never shown), and the flow model as JSON (never printed).
+- deskpost: the reason for a malformed prerequisite citation: one without its three words has no condition to be looked up by, so the answer was always "uncited"; the finding ledger's rounds and arbitration, which nothing read back.
+- deskevidence: the refusals of an audit kind it does not know and of an audit that cannot start, for which every caller names a known kind; the refusal of an admission without a forge.
+
+Refusals that belong to commands not yet ported, for their builders: `ReadForgeBody` and the repository fetcher in `repovis.go` (deskrelease).

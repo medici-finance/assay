@@ -15,6 +15,7 @@ type Prereq struct{ ID, Object string }
 // PrereqState is what the forge says of a Prereq now. Ref and At are empty until it is satisfied.
 type PrereqState struct {
 	Readable bool
+	Revoked  bool // no reader reports this yet: a merged change stays merged
 	Ref      string
 	At       time.Time
 }
@@ -96,6 +97,8 @@ func (c Prereq) stands(cited []string, now PrereqState, rejected time.Time) stri
 	case !strings.EqualFold(c.Object, cited[0]):
 		return "the evidence for " + c.ID + " names object " + c.Object + " / cited " + cited[0] +
 			", not the declared prerequisite " + c.Object + " — an unrelated object cannot clear it"
+	case now.Revoked:
+		return "the prerequisite " + c.ID + " (" + c.Object + ") was later revoked — a revocation re-blocks the rejection"
 	case now.Ref == "" || now.Ref != cited[1]:
 		return "the cited satisfying ref for " + c.ID + " (" + cited[1] + ") does not match the independently observed " + now.Ref + " — wrong revision"
 	case rejected.IsZero() || !now.At.After(rejected):
