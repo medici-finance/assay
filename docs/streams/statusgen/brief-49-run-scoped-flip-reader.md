@@ -264,9 +264,16 @@ RISK-VALUE: DERIVED — runnerDescForms `<model>, <tier> tier` @ statusgen/flipr
 RISK-VALUE: DERIVED — flipRowKeyCols = {"#": true, "item": true, "row": true} @ statusgen/flipreader.go:97 — the row-key columns DR-statusgen-49 D2 A names, and no others.
 Lower-ranked, reversible, not derived further: runnerModelSlug = `[a-z0-9][a-z0-9.-]*` @ statusgen/flipreader.go:49 (a descriptive model name, never an identity) and the mutation suite `-timeout 300s` @ statusgen/flipreader-mutations.json:2 (an operational limit).
 
-This brief is `gate: human`: this PASS is a model stamp only, and sign-off of the grammar, the run boundary and the ordering rule stays with the driver.
+Correction, 2026-12-24, to row 10 of this run. The witness row above is unchanged and records what the runner saw: exit 0. The first text of this entry counted that as a pass without comparing the printed summary with Expect. The same command, run again on 2026-12-24 with the same delivery (0ff7235b71923c06f13ec45ca98eebd14cd7675d) and base (7c931a651060349f33baab342723744c531a4018), printed `summary: 5 corroborated, 0 disproved, 4 unchecked, 0 brief(s) claiming nothing` and exited 0. The checker states that unchecked entries are not passes. Expect allows two of them, the out-of-scope entries. The other two are paths routed to this brief that the delivery diff does not touch, so Expect is not met as written and row 10 is graded fail:
 
-**VERIFY: PASS** — 10/10 rows pass (rows 1-7 container bracket, rows 8-10 host)
+- `statusgen/heldscope.go`: the flip stopped using the whole-entry rules because `flipHeldRefusal` in `statusgen/verifyissues.go` now calls `flipRunHeldRefusal`. The rules stay for close-verify, so this file needed no edit.
+- `statusgen/briefinfo.go`: `brief --check-verified` reaches the reader through `checkSelectedClosure` in `statusgen/selectedclosure.go`, which the delivery changed. Row 4 (`TestCheckVerifiedAgrees`) tests that agreement and passes.
+
+Neither path shows a defect in the delivered code. The cause is the check definition: the row's exit code cannot show this, and its Expect does not name the two untouched paths. The repair and the fresh run it needs are tracked on medici-finance/assay#9745.
+
+This brief is `gate: human`. Sign-off of the grammar, the run boundary and the ordering rule stays with the driver, and it is not ready to be asked for until row 10 is repaired and run again.
+
+**VERIFY: FAIL** — 9/10 rows pass (rows 1-7 container bracket, rows 8-9 host); row 10 fails on its check definition, medici-finance/assay#9745
 
 ## Review
 Gate: human (set by hand; all four risk answers are no, and the gate is raised because this is the anti-self-certification control). The reviewer checks the corpus against the issues in `issues:` and the admitted Runner forms against the writers. The human signs off the grammar, the run boundary and the ordering rule.
