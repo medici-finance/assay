@@ -90,27 +90,6 @@ func (v *View) lastTouched(rel string) time.Time {
 	return time.Time{}
 }
 
-// claims is what is known of the briefs already claimed by a branch on origin.
-type claims struct {
-	known           bool
-	held            map[string]bool
-	reason, decayed string // why nothing is known; why dead claims are still counted
-}
-
-func (v *View) claims() claims {
-	if v.Mode != "lint" {
-		gap("claims read from origin")
-	}
-	return claims{reason: "could-not-check: --lint ran offline (no --forge), so origin's branch heads were not read (`git ls-remote`) and dead claims were not decayed; pass --forge to read them"}
-}
-
-func (c claims) why() string {
-	if r := strings.TrimSpace(c.reason); r != "" {
-		return r
-	}
-	return "the remote branch list was never read"
-}
-
 type pick struct {
 	s            *Stream
 	b            *Brief
