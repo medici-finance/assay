@@ -487,7 +487,7 @@ func TestBehavesTheSame(t *testing.T) {
 		{"segv", "kill -SEGV $$", "ulimit -c 0; $T 2>/dev/null; echo $?"},
 		{"group interrupt", "trap 'echo int' INT; touch up; sleep 0.5; sleep 0.2; echo end", "rm -f up; set -m; $T & while [ ! -e up ]; do sleep 0.02; done; kill -INT -- -$!; wait; wait"},
 		{"other home", "echo ok", "HOME=/nonexistent $T; env -i $T; echo $?"},
-		{"parent and children", "ps -o ppid= -p $$ | tr -d ' '; echo; ps -o comm= --ppid $$ | sort", `$T | sed "s/^$$\$/me/"`},
+		{"parent and children", "ps -o ppid= -p $$ > f; tr -d ' ' < f; ps -o comm= --ppid $$ > f; cat f", `$T | sed "s/^$$\$/me/"`},
 		{"two writes", post + "; " + post + "; echo", "$T"},
 		{"slow answer cancelled", "curl -s -m 1.5 -d x " + host + "/repos/acme/tool/slow; echo $?", "$T; sleep 2"},
 		{"only one certificate setting", post, "unset SSL_CERT_FILE; $T; echo $?"},
