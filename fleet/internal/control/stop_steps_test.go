@@ -1,0 +1,211 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/forge"
+)
+
+// When the stop cannot be read nothing is done, and a halt stays.
+func TestUnreadableStopIsNotGo(t *testing.T) {
+	r := newRig(t)
+	r.idle()
+	c := r.still(t)
+	ctx := context.Background()
+	r.queue(t, c, "s/0")
+	r.sql(t, `INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES (1,'review',1,'h','p')`) // a tick would start its pod
+	r.sql(t, `ALTER TABLE control RENAME COLUMN stopped TO unreadable`)
+	c.Halt(true)
+	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	c.watchStop(short)
+	if !c.halted || c.go_.Err() == nil {
+		t.Error("forge writes were allowed again")
+	}
+	var wg sync.WaitGroup
+	c.Tick(ctx, &wg)
+	wg.Wait()
+	if n := len(r.pods.names()); n != 0 {
+		t.Error("a worker was started")
+	}
+	if err := c.admit(ctx, effect{id: 1}); err == nil {
+		t.Error("a write was allowed")
+	}
+	r.sql(t, `ALTER TABLE control RENAME COLUMN unreadable TO stopped`)
+	c.Tick(ctx, &wg)
+	wg.Wait()
+	if n := len(r.pods.names()); n != 1 {
+		t.Error("nothing was started without a stop: the test proves nothing")
+	}
+}
+
+// Each step asks for the stop itself: it may have come after the tick began.
+func TestStopHoldsInEveryStep(t *testing.T) {
+	r := newRig(t)
+	r.idle()
+	c := r.still(t)
+	ctx := context.Background()
+	set(t, c, "auto", 5, 1000)
+	r.queue(t, c, "s/0", "s/1")
+	r.sql(t, `UPDATE jobs SET state='reviewing', head_sha='h' WHERE key='s/0'`)
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('push:2',2,'push','{"sha":"x"}')`)
+	e := r.wanted(t, 2, "push")
+	ok(t, r.db.Stop(ctx, "test"))
+	ok(t, c.dispatch(ctx))
+	if n := r.count(t, `SELECT count(*) FROM attempts`); n != 0 {
+		t.Errorf("%d attempts were made", n)
+	}
+	if err := c.admit(ctx, e); !errors.Is(err, errHeldBack) {
+		t.Errorf("a write was allowed: %v", err)
+	}
+	if n := r.count(t, `SELECT count(*) FROM writes`); n != 0 {
+		t.Error("a write was counted")
+	}
+	r.sql(t, `INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES (1,'review',1,'h','p')`)
+	var wg sync.WaitGroup
+	c.Tick(ctx, &wg)
+	wg.Wait()
+	if len(r.pods.names()) != 0 {
+		t.Error("a tick started a worker")
+	}
+	r.sql(t, `UPDATE control SET stopped=false`)
+	c.Halt(true) // the stop was seen here first
+	f := &countedForge{localForge: r.forge}
+	c.Forge = f
+	ok(t, c.startEffects(ctx, &wg))
+	wg.Wait()
+	if f.looks != 0 {
+		t.Error("a forge write was begun after the halt")
+	}
+}
+
+// The stop ends every attempt in its own transaction, whatever its kind, and builds go back to the queue.
+func TestStopEndsAttemptsWhereTheyStand(t *testing.T) {
+	r := newRig(t)
+	c := r.still(t)
+	ctx := context.Background()
+	r.queue(t, c, "build", "read", "check")
+	r.sql(t, `UPDATE jobs SET state=CASE key WHEN 'build' THEN 'building' WHEN 'read' THEN 'reviewing' ELSE 'ready' END`)
+	for k, kind := range map[string]string{"build": "build", "read": "review", "check": "check"} {
+		r.attempt(t, k, kind, "h")
+	}
+	ok(t, r.db.Stop(ctx, "test"))
+	ok(t, r.db.Stop(ctx, "test"))
+	r.expect(t, "jobs", "build queued, check ready, read reviewing", `SELECT string_agg(key||' '||state,', ' ORDER BY key) FROM jobs`)
+	r.expect(t, "attempts", "stopped", `SELECT string_agg(DISTINCT outcome,',') FROM attempts`)
+	if n := r.count(t, `SELECT count(*) FROM jobs WHERE tries+losses>0`); n != 0 {
+		t.Error("the stop was counted against a job")
+	}
+	if n := r.count(t, `SELECT stop_seq FROM control`); n != 1 {
+		t.Errorf("one stop was counted %d times", n)
+	}
+}
+
+// The cap is for an hour, not for a shorter time, and one that is reached makes a write wait.
+func TestWriteCapCountsAnHour(t *testing.T) {
+	r := newRig(t)
+	c := r.still(t)
+	ctx := context.Background()
+	set(t, c, "auto", 5, 2)
+	r.queue(t, c, "s/0")
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('push:1',1,'push','{}')`)
+	e := r.wanted(t, 1, "push")
+	r.sql(t, `INSERT INTO writes SELECT now()-interval '59 minutes', 0 FROM generate_series(1,2)`)
+	if err := c.admit(ctx, e); !errors.Is(err, errHeldBack) {
+		t.Errorf("a third write within the hour: %v", err)
+	}
+	if n := r.count(t, `SELECT count(*) FROM effects WHERE state='wanted' AND not_before>now() AND error<>''`); n != 1 {
+		t.Error("the write does not wait, or does not say why")
+	}
+	r.sql(t, `UPDATE writes SET at=now()-interval '61 minutes'`)
+	ok(t, c.admit(ctx, e))
+	ok(t, c.admit(ctx, e))
+	if err := c.admit(ctx, e); !errors.Is(err, errHeldBack) {
+		t.Errorf("the third of this hour: %v", err)
+	}
+	set(t, c, "auto", 5, 100)
+	r.sql(t, `UPDATE effects SET state='done'`)
+	if err := c.admit(ctx, e); !errors.Is(err, errHeldBack) {
+		t.Errorf("a write that is settled was allowed again: %v", err)
+	}
+}
+
+// countedForge counts the looks at branches, and can keep them waiting.
+type countedForge struct {
+	*localForge
+	mu    sync.Mutex
+	looks int
+	wait  chan struct{}
+	err   error
+}
+
+func (f *countedForge) Ref(ctx context.Context, repo, b string) (string, error) {
+	f.mu.Lock()
+	f.looks++
+	f.mu.Unlock()
+	if f.wait != nil {
+		<-f.wait
+	}
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.localForge.Ref(ctx, repo, b)
+}
+
+func (f *countedForge) seen() int { f.mu.Lock(); defer f.mu.Unlock(); return f.looks }
+
+// Only so many forge writes run at once, and those of one job one after another, oldest first.
+func TestForgeWritesSideBySide(t *testing.T) {
+	r := newRig(t)
+	c := r.still(t)
+	ctx := context.Background()
+	set(t, c, "auto", 5, 1000)
+	f := &countedForge{localForge: r.forge, wait: make(chan struct{}), err: errLost}
+	c.Forge = f
+	c.Cfg.ForgeParallel = 3
+	r.queue(t, c, "s/0", "s/1")
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) SELECT 'push:'||j||':'||i, j, 'push', '{"sha":"x"}' FROM generate_series(1,2) j, generate_series(1,3) i`)
+	r.queue(t, c, "s/waits")
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload,not_before) VALUES ('push:3:1',3,'push','{"sha":"x"}',now()+interval '1 hour'), ('push:3:2',3,'push','{"sha":"x"}',now())`) // the first is not due, so the second is not either
+	var wg sync.WaitGroup
+	start := func(what string, want int) {
+		t.Helper()
+		ok(t, c.startEffects(ctx, &wg))
+		eventually(t, what, func() bool { return f.seen() >= want })
+		time.Sleep(50 * time.Millisecond)
+		if n := f.seen(); n != want {
+			t.Errorf("%s: %d writes under way, want %d", what, n, want)
+		}
+	}
+	start("one for each job", 2)
+	r.sql(t, `UPDATE effects SET state='dropped' WHERE id IN (SELECT min(id) FROM effects WHERE job_id<3 GROUP BY job_id)`) // settled by another controller
+	start("the first of each still runs", 2)
+	r.queue(t, c, "s/2", "s/3", "s/4")
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) SELECT 'push:'||id, id, 'push', '{"sha":"x"}' FROM jobs WHERE id>3`)
+	start("no more than three", 3)
+	close(f.wait)
+	wg.Wait()
+	r.expect(t, "asked for", "0", `SELECT count(*)::text FROM writes`) // the look failed: unknown is no leave to write
+}
+
+// The forge asks for a pause: nothing is written until it is over.
+func TestForgePauseIsForAll(t *testing.T) {
+	r := newRig(t)
+	c := r.still(t)
+	set(t, c, "auto", 5, 1000)
+	f := &countedForge{localForge: r.forge, err: fmt.Errorf("push: %w", forge.RateLimited{After: time.Hour})}
+	c.Forge = f
+	r.queue(t, c, "s/0")
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('push:1',1,'push','{"sha":"x"}')`)
+	r.act(t, c)
+	r.act(t, c)
+	if f.looks != 1 {
+		t.Errorf("%d requests, want 1", f.looks)
+	}
+	r.expect(t, "the job", "queued wanted", `SELECT j.state||' '||e.state FROM jobs j JOIN effects e ON e.job_id=j.id`)
+}

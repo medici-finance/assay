@@ -49,7 +49,8 @@ Inside a worker pod, code under test is kept from the token and from later check
 4. A candidate's parent never contains another candidate of the same job. With compare-and-swap on main, a job can therefore land
    at most once, even with two controllers alive.
 5. The checks that gate a merge come from the brief as it was on main when the job was queued, never from the branch. A branch that
-   touches its own brief, the check definitions, or a protected path is held for the owner.
+   touches its own brief, the check definitions, a protected path, or an existing script that one of its own checks runs is held for the
+   owner. A check that ran no test at all is no pass. A check whose Expect only a person can read never lands by itself.
 6. Only the exact candidate commit that passed is landed. If main moved, a new candidate is made and checked.
 7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. A
    worker that cannot reach the controller for `lease_seconds` kills its own process group.

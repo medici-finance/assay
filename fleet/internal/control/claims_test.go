@@ -179,7 +179,9 @@ func TestTwoControllersClaimOnce(t *testing.T) {
 	if got := r.refs(t); got != "" {
 		t.Errorf("left behind: %s", got)
 	}
-	if n := r.count(t, `SELECT count(*) FROM attempts a WHERE kind='build' AND NOT EXISTS (SELECT 1 FROM events e WHERE e.job_id=a.job_id AND e.kind='claimed' AND e.at<=a.started_at)`); n != 0 {
+	// Event numbers, not times: a start waits for the commit that says "claimed", but its transaction may have begun before that one.
+	if n := r.count(t, `SELECT count(*) FROM events s JOIN attempts a ON a.id=s.attempt_id WHERE s.kind='attempt-start' AND a.kind='build' AND 'claimed' IS DISTINCT FROM
+		(SELECT e.kind FROM events e WHERE e.job_id=s.job_id AND e.id<s.id AND e.kind IN ('claimed','claim-released') ORDER BY e.id DESC LIMIT 1)`); n != 0 {
 		t.Errorf("%d builds without a claim", n)
 	}
 }

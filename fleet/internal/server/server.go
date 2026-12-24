@@ -101,11 +101,12 @@ func (s *Server) Handler() http.Handler {
 		return reply(w, map[string]int{"added": n, "already_there": len(jobs) - n})
 	}))
 	mux.HandleFunc("POST /api/stop", op(func(w http.ResponseWriter, r *http.Request) error {
-		if err := s.C.DB.Stop(r.Context(), "owner"); err != nil {
+		ctx := context.WithoutCancel(r.Context()) // a caller that gives up waiting has still asked for a stop
+		if err := s.C.DB.Stop(ctx, "owner"); err != nil {
 			return err
 		}
 		s.C.Halt(true)
-		if err := s.C.Pods.DeleteAll(r.Context()); err != nil {
+		if err := s.C.Pods.DeleteAll(ctx); err != nil {
 			s.Log.Warn("deleting pods on stop; the loop repeats it", "err", err)
 		}
 		return reply(w, map[string]bool{"stopped": true})

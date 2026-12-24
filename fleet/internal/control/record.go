@@ -268,7 +268,7 @@ func (c *Controller) compose(ctx context.Context, main string, runs []run) (reco
 		}
 		status, verified, err := brief.BoardRow(readme, r.num())
 		switch {
-		case err != nil, now.Gate != "model", !last, verified != "", status != "todo" && status != "in-progress" && status != "implemented":
+		case err != nil, now.Gate != "model", brief.Unread(now.Checks) != "", !last, verified != "", status != "todo" && status != "in-progress" && status != "implemented":
 			out.state[r.id] = "settled"
 		case status == "implemented":
 			flipped, err := brief.SetVerified(readme, r.num(), fmt.Sprintf("%s %s @ %.12s", r.ended.UTC().Format(time.DateOnly), c.Verifier.Login, r.sha))

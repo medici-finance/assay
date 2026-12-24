@@ -159,6 +159,7 @@ function liveSource(token) {
     load: id => call('GET', id ? '/api/jobs/' + id : '/api/state', null, 8000),
     act(name, a) {
       if (name === 'stop' || name === 'resume') return call('POST', '/api/' + name, null, 20000);
+      if (name === 'stop-again') return call('POST', '/api/stop', null, 20000);
       if (name === 'settings') return call('POST', '/api/settings', a, 10000);
       return call('POST', '/api/jobs/' + a.id + '/' + name, name === 'approve' ? {head: a.head} : null, 10000);
     },
@@ -276,6 +277,17 @@ function drawTrouble() {
 // ----- stop -----
 
 const stopper = {phase: '', left: 0, timer: 0, armed: 0, note: '', quietUntil: 0};
+// A request to a controller that has just died hangs while the next one carries on, so another goes out every 2 seconds.
+function askStop() {
+  if (!source.live) return source.act('stop');
+  return new Promise((done, fail) => {
+    let open = 0, sent = 0, over = false;
+    const end = (f, x) => { if (!over) { over = true; clearInterval(timer); f(x); } };
+    const ask = () => { open++; sent++; source.act(sent > 1 ? 'stop-again' : 'stop').then(x => end(done, x), e => { if (--open === 0 || e.kind !== 'down') end(fail, e); }); };
+    const timer = setInterval(() => { if (sent < 10) ask(); }, 2000);
+    ask();
+  });
+}
 function stopNote(text) { stopper.note = text; put($('stop-note'), text); }
 function disarm() { clearInterval(stopper.timer); if (stopper.phase === 'ask') stopper.phase = ''; draw(); }
 
@@ -291,10 +303,10 @@ $('stop-btn').addEventListener('click', async () => {
   clearInterval(stopper.timer);
   stopper.phase = 'sending'; stopNote(''); draw();
   for (let n = 1; ; n++) {
-    try { await source.act('stop'); stopNote(''); break; } catch (e) {
+    try { await askStop(); stopNote(''); break; } catch (e) {
       if (state.control.stopped && source.live && !trouble) { stopNote(''); break; }
-      if (e.kind !== 'down' || n >= 60) { stopNote('The stop did not go through. ' + e.message + ' You can also run “fleet stop” on the command line.'); break; }
-      stopNote('The stop has not reached the controller yet. Trying again (' + n + '). “fleet stop” on the command line can also write it straight to the database.');
+      if (e.kind !== 'down' || n >= 60) { stopNote('The stop did not go through. ' + e.message + ' You can also run “fleet stop --db” on the command line.'); break; }
+      stopNote('The stop has not reached the controller yet. Trying again (' + n + '). “fleet stop --db” on the command line can write it straight to the database.');
       await new Promise(r => setTimeout(r, 1000));
     }
   }
@@ -439,7 +451,7 @@ async function act(name, a) {
   if (source.live) await poll(); else draw();
 }
 function whyNeeds(j, stage, st) {
-  if (stage === 'approval') return 'Its review passed.' + (st.control.merge_mode === 'auto' ? ' It is marked as needing a person, so it does not merge by itself.' : '');
+  if (stage === 'approval') return 'Its review passed.' + (j.reason ? ' ' + j.reason : '') + (st.control.merge_mode === 'auto' ? ' It is marked as needing a person, so it does not merge by itself.' : '');
   if (stage === 'failed') return 'Gave up after ' + plural(j.tries, 'try').replace('trys', 'tries') + '. ' + (j.reason || '');
   return j.reason || 'Held, with no reason given.';
 }

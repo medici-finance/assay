@@ -225,3 +225,25 @@ func TestBuiltWorkIsClosedByItsChecks(t *testing.T) {
 		t.Errorf("%d repairs, want 1", n)
 	}
 }
+
+// A change that rewrites the script its own check runs waits for the owner; so does, at the merge, a job with an expectation that no
+// machine can settle.
+func TestChecksThatNeedAPerson(t *testing.T) {
+	r := newRig(t)
+	c, done := r.controller(t)
+	defer done()
+	set(t, c, "auto", 10, 100000)
+	r.push(t, "a script", "", map[string]string{"f/0.txt": "echo old\n"})
+	if _, err := c.Submit(context.Background(), "test", []NewJob{
+		{Key: "s/0", Title: "0", Brief: "x", Gate: "model", Checks: []api.Check{{ID: "1", Command: "sh f/0.txt", Expect: "exit 0"}}},
+		{Key: "s/1", Title: "1", Brief: "x", Gate: "model", Checks: []api.Check{{ID: "1", Command: "look", Expect: "PASS"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "both wait", func() bool {
+		return r.count(t, `SELECT count(*) FROM jobs WHERE id=1 AND state='held' AND reason LIKE '%rewrites f/0.txt%' OR id=2 AND state='ready' AND reason LIKE 'Look at check 1:%'`) == 2
+	})
+	time.Sleep(time.Second)
+	if n := r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`); n != 0 {
+		t.Error("landed without a person")
+	}
+}

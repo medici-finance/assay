@@ -3,7 +3,7 @@ package worker
 // The Expect grammar of a Verify row. Behaviour is copied from statusgen/verifyrun.go and
 // statusgen/expectcontains.go (a separate module), so a row means the same here as it did there:
 //
-//	(nothing)                          exit 0
+//	(nothing)                          exit 0, and not "no tests to run" from go test alone
 //	exit N                             that exit status, read only outside backticks
 //	output is `X`                      some output line, trimmed, equals X
 //	>= N, ≥ N, at least N              the last number on the last non-empty output line is at least N
@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -94,7 +95,18 @@ func (e expectSpec) judge(exit int, output []byte, complete bool) string {
 	if e.unreadable {
 		return unreadable
 	}
+	if e.exitCode == 0 && noTestRan(output) && !slices.ContainsFunc(e.claims, func(c outputClaim) bool { return strings.Contains(c.literal, "no tests to run") }) {
+		return "no test ran: the name in the command matches none"
+	}
 	return ""
+}
+
+var testedRe = regexp.MustCompile(`(?m)^(?:ok\s+\S+\s+(?:\(cached\)|[\d.]+s)(?:\s+coverage:.*)?\s*$|\s*--- PASS: )`)
+
+// noTestRan: go test exits 0 when a -run pattern matches nothing. That measures nothing, unless another package or command in the same
+// row did run a test. This is stricter than the old tool, which only warns about such a row beforehand.
+func noTestRan(output []byte) bool {
+	return bytes.Contains(output, []byte("no tests to run")) && !testedRe.Match(output)
 }
 
 // commandRefused says why a command measures nothing and must not run, or "".

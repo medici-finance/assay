@@ -1,2 +1,4 @@
 /deploy/.bin/
 /deploy/.render.*/
+out/
+shots/

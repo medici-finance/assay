@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/fleet/internal/api"
 	"testing/fstest"
 )
 
@@ -316,4 +318,19 @@ func TestImport(t *testing.T) {
 
 func imported(out, errw *bytes.Buffer, dir string) int {
 	return run([]string{"import", "--dir", dir, "--json"}, out, errw)
+}
+
+func TestOwnCheckAndUnread(t *testing.T) {
+	checks := []api.Check{{ID: "1", Command: "cd tools && bash ./x/run.sh --fast | tail -1", Expect: "exit 0"}, {ID: "2", Command: `python3 "ci/look.py"; make lint`, Expect: "PASS"}, {ID: "3", Command: "go test ./a -run T", Expect: "`2` or more"}, {ID: "4", Command: "true"}, {ID: "5", Class: "gate:human", Command: "read it", Expect: "fine"}}
+	for p, want := range map[string]bool{"tools/x/run.sh": true, "ci/look.py": true, "other/look.py": false, "a/a_test.go": false, "tools/x/run.sh.md": false, "README.md": false} {
+		if got := OwnCheck([]string{p}, checks) != ""; got != want {
+			t.Errorf("%s: %v", p, got)
+		}
+	}
+	if got := Unread(checks); !strings.HasPrefix(got, "Look at check 2, 3:") {
+		t.Error(got)
+	}
+	if got := Unread(checks[:1]); got != "" {
+		t.Error(got)
+	}
 }

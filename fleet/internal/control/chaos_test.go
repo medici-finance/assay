@@ -457,8 +457,9 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
-// controller starts a new controller with an empty mirror, as a restarted pod would.
-func (r *rig) controller(t *testing.T) (*Controller, func()) {
+// still makes a controller whose loop does not run, so that a test can take one step at a time.
+func (r *rig) still(t *testing.T) *Controller {
+	t.Helper()
 	m, err := gitx.Init(context.Background(), filepath.Join(r.dir, fmt.Sprintf("mirror-%d.git", rand.Uint64())))
 	if err != nil {
 		t.Fatal(err)
@@ -466,12 +467,18 @@ func (r *rig) controller(t *testing.T) (*Controller, func()) {
 	c := New(Deps{DB: r.db, Pods: r.pods, Forge: r.forge, Mirror: m, Verifier: r.verifier, Reviewer: r.reviewer, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Cfg: Config{Repo: "o/r", Claim: r.claim, DataClass: "fake", AttemptSecret: []byte("s"), Lease: 3 * time.Second, BuildLimit: time.Hour, CheckLimit: time.Hour, StartLimit: time.Minute,
 			MaxLosses: 1000, TrainDepth: 8, ForgeParallel: 4, Principal: "kim", Protected: func([]string, string) string { return "" }}})
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); _ = c.Run(ctx) }()
 	r.mu.Lock()
 	r.cur = c
 	r.mu.Unlock()
+	return c
+}
+
+// controller starts a new controller with an empty mirror, as a restarted pod would.
+func (r *rig) controller(t *testing.T) (*Controller, func()) {
+	c := r.still(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = c.Run(ctx) }()
 	return c, func() { cancel(); <-done }
 }
 

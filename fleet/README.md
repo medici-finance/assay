@@ -46,7 +46,7 @@ fleet set merge_mode=auto daily_usd_cap=100 && fleet submit /tmp/replay/jobs.jso
 
 ## Stop
 
-The button on the board, `fleet stop`, or, with only the database reachable, `fleet stop --db`. It ends every attempt in one
+The button on the board, `fleet stop`, which asks every second until a controller answers, or, with only the database reachable, `fleet stop --db`. It ends every attempt in one
 transaction: tokens stop working, no pod starts, no forge write or model call begins, and every worker pod is killed. A forge write that
 is already on the wire may still finish. `fleet resume` continues where it was; no job loses a try.
 

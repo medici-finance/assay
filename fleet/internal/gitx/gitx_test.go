@@ -21,3 +21,29 @@ func TestMakeTagMatchesTheOldTool(t *testing.T) {
 		t.Error(got, at, err)
 	}
 }
+
+// A brief or board that is a link, a program or a folder is not read: what it points at was chosen by whoever made the link.
+func TestFileIsNeverReadThroughALink(t *testing.T) {
+	ctx := t.Context()
+	r, err := Init(ctx, filepath.Join(t.TempDir(), "r.git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := r.feed(ctx, nil, "text", "hash-object", "-w", "--stdin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := r.feed(ctx, nil, "100644 blob "+blob+"\tplain\n120000 blob "+blob+"\tlink\n100755 blob "+blob+"\tprogram\n", "mktree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha, err := r.commitTree(ctx, tree, nil, "t", "t@localhost", "m", time.Unix(1700000000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"plain": "text", "link": "", "program": "", "absent": ""} {
+		if got, ok, err := r.File(ctx, sha, path); got != want || ok != (want != "") || err != nil {
+			t.Errorf("%s: %q %v %v", path, got, ok, err)
+		}
+	}
+}

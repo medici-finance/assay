@@ -70,7 +70,7 @@ func main() {
 			}
 			break
 		}
-		err = call(ctx, "POST", "/api/stop", nil)
+		err = stop(ctx)
 	case "resume":
 		err = call(ctx, "POST", "/api/resume", nil)
 	case "status":
@@ -120,26 +120,82 @@ func main() {
 	}
 }
 
+// stop asks again every second, each time on a new connection and without giving up the earlier ones: a request to a controller that
+// has just died hangs, while the next controller would carry on. Stopping twice is harmless.
+func stop(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	type answer struct {
+		body []byte
+		err  error
+	}
+	answers := make(chan answer)
+	ask := func() {
+		a := answer{}
+		a.body, a.err = request(ctx, "POST", "/api/stop", nil)
+		select {
+		case answers <- a:
+		case <-ctx.Done():
+		}
+	}
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	go ask()
+	last := errors.New("no answer")
+	for {
+		select {
+		case a := <-answers:
+			var no *refusal
+			switch {
+			case a.err == nil:
+				_, err := fmt.Println(string(a.body))
+				return err
+			case errors.As(a.err, &no) && no.code < 500:
+				return a.err // a wrong token does not get better
+			}
+			last = a.err
+		case <-tick.C:
+			go ask()
+		case <-ctx.Done():
+			return fmt.Errorf("NOT STOPPED: %w; `fleet stop --db` writes it straight to the database", last)
+		}
+	}
+}
+
+type refusal struct {
+	code int
+	text string
+}
+
+func (r *refusal) Error() string { return r.text }
+
 func call(ctx context.Context, method, path string, body []byte) error {
+	b, err := request(ctx, method, path, body)
+	if err == nil {
+		_, err = fmt.Println(string(b))
+	}
+	return err
+}
+
+func request(ctx context.Context, method, path string, body []byte) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, env("FLEET_URL", "http://127.0.0.1:8080")+path, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+os.Getenv("OPERATOR_TOKEN"))
-	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
+	resp, err := (&http.Client{Timeout: 5 * time.Minute, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true}}).Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, err := bodycap.ReadForgeBodyUpTo(resp.Body, path, 256<<20)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("%s: %s", resp.Status, bytes.TrimSpace(b))
+		return nil, &refusal{resp.StatusCode, fmt.Sprintf("%s: %s", resp.Status, bytes.TrimSpace(b))}
 	}
-	_, err = fmt.Println(string(b))
-	return err
+	return b, nil
 }
 
 func env(k, def string) string {

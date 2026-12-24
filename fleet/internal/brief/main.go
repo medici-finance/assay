@@ -141,6 +141,9 @@ func Jobs(all []Brief, commit string) []Job {
 		if j.Checks == nil {
 			j.Checks = []api.Check{}
 		}
+		if Unread(j.Checks) != "" {
+			j.Gate = "human"
+		}
 		j.Depends = append(j.Depends, b.Depends...)
 		v := Eligible(b, all)
 		switch {

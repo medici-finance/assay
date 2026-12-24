@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/store"
 )
 
@@ -75,7 +76,7 @@ func (c *Controller) submit(ctx context.Context, tx pgx.Tx, by string, jobs []Ne
 		if strings.TrimSpace(j.Key) == "" || j.Brief == "" && j.Done == "" {
 			return 0, fmt.Errorf("%w: a job needs a key and a brief", ErrNo)
 		}
-		if j.Gate == "" {
+		if j.Gate == "" || brief.Unread(j.Checks) != "" {
 			j.Gate = "human" // unknown is not permission
 		}
 		if j.MaxTries == 0 {
@@ -155,7 +156,8 @@ func chains(ctx context.Context, tx pgx.Tx, repo string) error {
 			keys, ns = append(keys, k), append(ns, n)
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE jobs j SET chain=w.n FROM unnest($2::text[],$3::int[]) w(key,n) WHERE j.repo=$1 AND j.key=w.key AND j.chain<>w.n`, repo, keys, ns)
+	_, err = tx.Exec(ctx, `UPDATE jobs j SET chain=w.n FROM (SELECT o.id, coalesce(l.n,0) n FROM jobs o LEFT JOIN unnest($2::text[],$3::int[]) l(key,n) ON l.key=o.key
+		WHERE o.repo=$1 AND o.state NOT IN ('done','cancelled','failed')) w WHERE j.id=w.id AND j.chain<>w.n`, repo, keys, ns)
 	return err
 }
 

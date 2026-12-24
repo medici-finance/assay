@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/store"
 )
 
@@ -23,9 +24,10 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	digest := hex.EncodeToString(sum[:])
 	var job int64
 	var live bool
-	var kind, subject, base, brief, prev string
-	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.live, a.kind, a.subject, a.result_sha, j.base_sha, j.brief_path FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.id=$1`, attempt).
-		Scan(&job, &live, &kind, &subject, &prev, &base, &brief)
+	var kind, subject, base, own, prev string
+	var checks []api.Check
+	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.live, a.kind, a.subject, a.result_sha, j.base_sha, j.brief_path, j.checks FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.id=$1`, attempt).
+		Scan(&job, &live, &kind, &subject, &prev, &base, &own, &checks)
 	if err != nil {
 		return err
 	}
@@ -46,7 +48,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	switch kind {
 	case "build":
 		if r.Outcome == "ok" {
-			if hold, err = c.takeBundle(ctx, job, attempt, base, brief, &r); err != nil {
+			if hold, err = c.takeBundle(ctx, job, attempt, base, own, checks, &r); err != nil {
 				return err
 			}
 		}
@@ -103,7 +105,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if _, err := tx.Exec(ctx, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('approve:'||$1::bigint||':'||$2::text,$1,'approve_pr',jsonb_build_object('sha',$2::text)) `+again, job, subject); err != nil {
 				return err
 			}
-			return store.Move(ctx, tx, job, state, "ready", "reviewer", "")
+			return store.Move(ctx, tx, job, state, "ready", "reviewer", brief.Unread(checks))
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0 WHERE id=$1`, job, r.Head); err != nil {
 			return err
@@ -168,7 +170,7 @@ func (c *Controller) sendBack(ctx context.Context, tx pgx.Tx, job int64, from st
 }
 
 // takeBundle imports a build's commits and checks that they are what the worker says.
-func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, brief string, r *api.Result) (hold string, err error) {
+func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, own string, checks []api.Check, r *api.Result) (hold string, err error) {
 	c.git.Lock()
 	defer c.git.Unlock()
 	head, err := c.Mirror.Unbundle(ctx, r.Bundle, headRef(job)+"-new")
@@ -192,7 +194,11 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, b
 	if err := c.Mirror.SetRef(ctx, headRef(job), head); err != nil {
 		return "", err
 	}
-	return c.Cfg.Protected(changed, brief), nil
+	existing, err := c.Mirror.Existing(ctx, base, changed)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(c.Cfg.Protected(changed, own)+"; "+brief.OwnCheck(existing, checks), "; "), "; "), nil
 }
 
 // judge recomputes the outcome from the rows: every frozen row must be there, once, with its frozen command, and pass.

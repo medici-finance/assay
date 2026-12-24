@@ -56,7 +56,11 @@ const label = "app.kubernetes.io/managed-by=assay-fleet"
 
 // InCluster uses the pod's own service account and manages pods in namespace ns.
 func InCluster(ns string) (*Client, error) {
-	const dir = "/var/run/secrets/kubernetes.io/serviceaccount/"
+	return fromAccount("/var/run/secrets/kubernetes.io/serviceaccount/", ns)
+}
+
+// fromAccount reads the service account's files in dir. It trusts the cluster's own CA and no other.
+func fromAccount(dir, ns string) (*Client, error) {
 	ca, err := os.ReadFile(dir + "ca.crt")
 	if err != nil {
 		return nil, err

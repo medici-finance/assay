@@ -185,6 +185,24 @@ func (r Repo) Merge(ctx context.Context, parent, head, message string, at time.T
 	return r.commitTree(ctx, tree, []string{parent, head}, "Assay fleet", "fleet@localhost", message, at)
 }
 
+// Existing returns those of the paths that are files at a commit.
+func (r Repo) Existing(ctx context.Context, sha string, paths []string) (out []string, err error) {
+	all, err := r.git(ctx, nil, "ls-tree", "-r", "-z", "--name-only", sha)
+	if err != nil {
+		return nil, err
+	}
+	there := map[string]bool{}
+	for _, p := range strings.Split(all, "\x00") {
+		there[p] = true
+	}
+	for _, p := range paths {
+		if there[p] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 // File returns a file's text at a commit; ok is false when there is no such file.
 func (r Repo) File(ctx context.Context, sha, path string) (text string, ok bool, err error) {
 	out, err := r.git(ctx, nil, "ls-tree", "-z", sha, "--", path)
