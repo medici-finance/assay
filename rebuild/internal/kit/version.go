@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,4 +91,51 @@ func CompareReleaseTags(a, b string) (order int, ok bool) {
 		}
 	}
 	return 0, true
+}
+
+// ParseVersion reads vX.Y.Z, with or without a component before a slash.
+func ParseVersion(tag string) (v [3]int, err error) {
+	bare := tag
+	if _, after, ok := strings.Cut(tag, "/"); ok {
+		bare = after
+	}
+	digits, ok := strings.CutPrefix(bare, "v")
+	if !ok {
+		return v, fmt.Errorf("version %q must start with v", tag)
+	}
+	parts := strings.Split(digits, ".")
+	if len(parts) != 3 {
+		return v, fmt.Errorf("version %q is not vX.Y.Z", tag)
+	}
+	for i, p := range parts {
+		if len(p) > 1 && p[0] == '0' {
+			return v, fmt.Errorf("version %q has a leading zero in %q", tag, p)
+		}
+		if v[i], err = strconv.Atoi(p); err != nil || v[i] < 0 {
+			return v, fmt.Errorf("version %q has a non-numeric field %q", tag, p)
+		}
+	}
+	return v, nil
+}
+
+// BelowV1 reports a release before v1. A build without a version is not one.
+func BelowV1(version string) bool {
+	v, err := ParseVersion(version)
+	return err == nil && v[0] < 1
+}
+
+// RootsFromArgs is every --root in args, or the current directory.
+func RootsFromArgs(args []string) (roots []string) {
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--root" && i+1 < len(args) {
+			i++
+			roots = append(roots, args[i])
+		} else if root, ok := strings.CutPrefix(args[i], "--root="); ok {
+			roots = append(roots, root)
+		}
+	}
+	if len(roots) == 0 {
+		return []string{"."}
+	}
+	return roots
 }

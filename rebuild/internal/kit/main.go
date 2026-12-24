@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/medici-finance/assay/rebuild/internal/perfrec"
 )
 
 // Command is one binary. Main does everything around Run in the order README.md gives.
@@ -24,12 +26,29 @@ type Command struct {
 	Trace bool
 	// Report prints a failure; ReportError when nil.
 	Report func(io.Writer, error)
-	Run    func(args []string) error
+	// Admit may still refuse once the stop flags are clear, before the unpinned warning.
+	Admit func(args []string) error
+	Run   func(args []string) error
+	// RunMeasured replaces Run for a command whose flags select the context of its performance record.
+	RunMeasured func(args []string, selected func(perfrec.Context)) error
 }
 
 // Main runs c as this process and never returns.
 func Main(c Command) {
-	os.Exit(PerfRun(c.Name, c.Verbs, os.Args[1:], c.run))
+	if c.RunMeasured == nil {
+		os.Exit(PerfRun(c.Name, c.Verbs, os.Args[1:], c.run))
+	}
+	ctx := perfrec.ResolveContext(perfrec.ContextInput{})
+	os.Exit(PerfRunMeasured(c.Name, c.Verbs, os.Args[1:], func(args []string, s *perfrec.Session) (int, perfrec.Context) {
+		c.Run = func(args []string) error {
+			return c.RunMeasured(args, func(p perfrec.Context) {
+				if ctx = p; s != nil {
+					s.SelectContext(p)
+				}
+			})
+		}
+		return c.run(args), ctx
+	}))
 }
 
 func (c Command) run(args []string) int {
@@ -75,6 +94,11 @@ func (c Command) prologue(args []string) error {
 	}
 	if c.NeedsLoop {
 		if err := RequireLoopIdentity(c.Name); err != nil {
+			return err
+		}
+	}
+	if c.Admit != nil {
+		if err := c.Admit(args); err != nil {
 			return err
 		}
 	}

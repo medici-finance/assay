@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -52,31 +51,6 @@ type StatusgenRegen struct {
 // oldTypes gives YAML errors the package name operators have always seen in them.
 func oldTypes(err error) error {
 	return errors.New(strings.ReplaceAll(err.Error(), "into release.", "into deskkit."))
-}
-
-// parseVersion reads vX.Y.Z, with or without a component before a slash.
-func parseVersion(tag string) (v [3]int, err error) {
-	bare := tag
-	if _, after, ok := strings.Cut(tag, "/"); ok {
-		bare = after
-	}
-	digits, ok := strings.CutPrefix(bare, "v")
-	if !ok {
-		return v, fmt.Errorf("version %q must start with v", tag)
-	}
-	parts := strings.Split(digits, ".")
-	if len(parts) != 3 {
-		return v, fmt.Errorf("version %q is not vX.Y.Z", tag)
-	}
-	for i, p := range parts {
-		if len(p) > 1 && p[0] == '0' {
-			return v, fmt.Errorf("version %q has a leading zero in %q", tag, p)
-		}
-		if v[i], err = strconv.Atoi(p); err != nil || v[i] < 0 {
-			return v, fmt.Errorf("version %q has a non-numeric field %q", tag, p)
-		}
-	}
-	return v, nil
 }
 
 func LoadMigrations(dir string) ([]Migration, error) {
@@ -128,10 +102,10 @@ func parseMigration(path string) (Migration, error) {
 	if m.ID == "" {
 		return fail("migration ", " has no id", nil)
 	}
-	if _, err := parseVersion(m.From); err != nil {
+	if _, err := kit.ParseVersion(m.From); err != nil {
 		return fail("migration ", " bad from-version: "+err.Error(), err)
 	}
-	if _, err := parseVersion(m.To); err != nil {
+	if _, err := kit.ParseVersion(m.To); err != nil {
 		return fail("migration ", " bad to-version: "+err.Error(), err)
 	}
 	if m.Notes == "" {
@@ -153,11 +127,11 @@ func parseMigration(path string) (Migration, error) {
 
 // SelectMigrations keeps the ones that lie whole within [from, to].
 func SelectMigrations(all []Migration, from, to string) ([]Migration, error) {
-	lo, err := parseVersion(from)
+	lo, err := kit.ParseVersion(from)
 	if err != nil {
 		return nil, kit.Unverifiable("bad --from: "+err.Error(), err)
 	}
-	hi, err := parseVersion(to)
+	hi, err := kit.ParseVersion(to)
 	if err != nil {
 		return nil, kit.Unverifiable("bad --to: "+err.Error(), err)
 	}
@@ -166,8 +140,8 @@ func SelectMigrations(all []Migration, from, to string) ([]Migration, error) {
 	}
 	var out []Migration
 	for _, m := range all {
-		mf, _ := parseVersion(m.From)
-		mt, _ := parseVersion(m.To)
+		mf, _ := kit.ParseVersion(m.From)
+		mt, _ := kit.ParseVersion(m.To)
 		if slices.Compare(mf[:], lo[:]) >= 0 && slices.Compare(mt[:], hi[:]) <= 0 {
 			out = append(out, m)
 		}
