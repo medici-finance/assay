@@ -15,7 +15,7 @@ import (
 func (v *View) board(notices []string) int {
 	code, told := 0, false
 	v.try("board-view", func() {
-		v.applyHolds()
+		v.applyHolds(false)
 		v.applyFindings()
 		for _, s := range v.streams {
 			s.LastTouch = v.lastTouched("docs/streams/" + filepath.Base(s.Dir))

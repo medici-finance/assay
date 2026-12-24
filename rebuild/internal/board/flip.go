@@ -268,7 +268,7 @@ type recordOwed struct {
 }
 
 // applyHolds marks the rows Next-up must hold back: phantoms, and delivered rows that owe a record.
-func (v *View) applyHolds() {
+func (v *View) applyHolds(dispatch bool) {
 	finds, _ := v.phantoms(v.streams)
 	owed := map[string]heldRow{}
 	for _, f := range finds {
@@ -281,9 +281,11 @@ func (v *View) applyHolds() {
 			owed[key] = heldRow{key, f.pr.number, f.pr.sha}
 		}
 	}
+	unjudged := map[string]bool{} // a dispatch holds what the reconcile lists without judging it again
 	for _, c := range v.reconcileHeld() {
 		if _, ok := owed[c.key]; !ok {
 			owed[c.key] = c
+			unjudged[c.key] = dispatch
 		}
 	}
 	status, waits := map[string]string{}, map[string][]string{}
@@ -297,6 +299,10 @@ func (v *View) applyHolds() {
 		}
 	}
 	for c := range v.owing(owed) {
+		if unjudged[c.key] {
+			c.row.RecordOwed = &recordOwed{}
+			continue
+		}
 		held, flip := owed[c.key], v.flips()[c.key]
 		if flip.state() != flipHeld {
 			continue

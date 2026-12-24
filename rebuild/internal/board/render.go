@@ -172,7 +172,7 @@ func (v *View) holdBanners(p *page, n *nextUp) {
 	for _, c := range n.coverage {
 		p.para("> **DRIVE COVERAGE — %s**", c)
 	}
-	if len(v.streams) > 0 && len(ds.active) > 0 {
+	if len(v.streams) > 0 && len(ds.active) > 0 && v.MainHealth.State == "" {
 		p.para("> **COULD NOT CHECK — %s**", mainUnknown)
 	}
 	list := func(format string, ids []string) {
@@ -280,22 +280,15 @@ func (v *View) renderPicks(p *page, n *nextUp) {
 }
 
 func (v *View) deliveryWaits(p *page) {
-	var rows []string
-	for _, s := range v.streams {
-		for _, b := range s.Briefs {
-			if id := s.Name + "/" + b.Num; b.Status == "todo" && v.eligibility()[id] != nil {
-				for _, producer := range v.eligibility()[id].waits {
-					rows = append(rows, fmt.Sprintf("| %s | %s | could-not-check (`receipt-unavailable-offline`) | — | derive receipts with --consumer-receipts --forge |", id, producer))
-				}
-			}
-		}
+	waits := v.awaited()
+	if len(waits) == 0 {
+		return
 	}
-	if len(rows) > 0 {
-		slices.Sort(rows)
-		p.section("## Waiting on a delivery")
-		p.para("%s", "_A consumer whose producer declares a `handoffs:` entry for it starts from a consumer receipt for the producer's landed delivery, before the producer is verified. Each row is one handoff edge: the receipt digest and landing commit, or the one hold code and its owner. Offline the edge is could-not-check and the consumer waits as before._")
-		p.table("Consumer", "Producer", "Receipt or hold", "Owner", "Next act")
-		p.line("%s", strings.Join(rows, "\n"))
+	p.section("## Waiting on a delivery")
+	p.para("%s", "_A consumer whose producer declares a `handoffs:` entry for it starts from a consumer receipt for the producer's landed delivery, before the producer is verified. Each row is one handoff edge: the receipt digest and landing commit, or the one hold code and its owner. Offline the edge is could-not-check and the consumer waits as before._")
+	p.table("Consumer", "Producer", "Receipt or hold", "Owner", "Next act")
+	for _, h := range waits {
+		p.line("| %s | %s | could-not-check (`%s`) | — | %s |", h.Consumer, h.Producer, h.Reason, h.Next)
 	}
 }
 
@@ -369,22 +362,7 @@ func (v *View) queues(p *page, ages map[string]string) {
 		counts[waitDesk], counts[waitHuman], counts[waitRework], counts[waitEnv], counts[waitRunner], total)
 	p.para("%s", "_Gate-queue ordered by score: priorityWeight + staleness×stalenessPerDay + valueWeight + unblocksWeight×blockedCount. The weights are an evolving heuristic (F-09 discipline) — not a claim of truth. Board bucketed by owner (docs/board.md): four owned queues — the driver's human gate, workers' implementer rework, an operator's environment-blocked rows, and runner-pending rows CI or the verify runner moves — then the desk's judgement queue. Each row names its owner and its next act; a row whose inputs cannot be read is could-not-check, never a bucket. Paused and parked streams are not bucketed and count only in the total._")
 	p.para("%s", unrunLegend)
-	var rows []gateRow
-	for _, s := range v.streams {
-		for i := range s.Briefs {
-			if b := &s.Briefs[i]; in(b.Status, "implemented", "verified") {
-				g := gateRow{pick: pick{s: s, b: b}, place: v.placed(s, b)}
-				g.score, g.blocked = v.scorer().score(s, b)
-				rows = append(rows, g)
-			}
-		}
-	}
-	slices.SortFunc(rows, func(a, b gateRow) int {
-		if d := b.score - a.score; d != 0 {
-			return d
-		}
-		return strings.Compare(a.s.Name+"\x00"+a.b.Num, b.s.Name+"\x00"+b.b.Num)
-	})
+	rows := v.gateRows()
 	for i, q := range []int{waitHuman, waitRework, waitEnv, waitRunner, waitDesk, waitUnchecked, waitPaused, waitParked} {
 		here := slices.DeleteFunc(slices.Clone(rows), func(g gateRow) bool { return g.place.queue != q })
 		if len(here) == 0 && i > 4 {

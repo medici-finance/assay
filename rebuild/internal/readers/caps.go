@@ -1,5 +1,5 @@
 // Package readercaps lets a record say what its reader must understand, and refuses a reader that does not.
-package readercaps
+package readers
 
 import (
 	"bytes"
@@ -13,7 +13,7 @@ import (
 
 const (
 	advertisementSchema = "reader-capabilities-v1"
-	requirementsSchema  = "reader-requirements-v1"
+	RequirementsSchema  = "reader-requirements-v1"
 )
 
 // Operation is something a reader can do, with the schemas and meanings it knows for it.
@@ -39,7 +39,7 @@ type Requirements struct {
 	Required []Operation `json:"required"`
 }
 
-func Require(ops ...Operation) Requirements { return Requirements{requirementsSchema, ops} }
+func Require(ops ...Operation) Requirements { return Requirements{RequirementsSchema, ops} }
 
 type State string
 
@@ -87,7 +87,7 @@ func (a Advertisement) Validate() error {
 }
 
 func (r Requirements) Validate() error {
-	if r.Schema != requirementsSchema {
+	if r.Schema != RequirementsSchema {
 		return fmt.Errorf("unknown requirements schema %q", r.Schema)
 	}
 	return validate(r.Required)

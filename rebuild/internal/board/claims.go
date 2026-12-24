@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -40,7 +39,9 @@ func (c claims) why() string {
 }
 
 // claims reads origin's branches, which a lint never does.
-func (v *View) claims() claims {
+func (v *View) claims() claims { return once(v, "claims", v.readClaims) }
+
+func (v *View) readClaims() claims {
 	if v.Mode == "lint" {
 		return claims{reason: "could-not-check: --lint ran offline (no --forge), so origin's branch heads were not read (`git ls-remote`) and dead claims were not decayed; pass --forge to read them"}
 	}
@@ -53,9 +54,7 @@ func (v *View) claims() claims {
 		branches, c.decayed = v.live(branches)
 	}
 	for _, b := range branches {
-		if issueBranchRe.MatchString(b) {
-			c.holdIssue(v, b)
-		}
+		v.issueClaims(b, c.held)
 		for _, re := range claimBranchRes {
 			if m := re.FindStringSubmatch(b); m != nil {
 				if s := v.streamNamed(m[1]); s != nil {
@@ -66,15 +65,6 @@ func (v *View) claims() claims {
 		}
 	}
 	return c
-}
-
-// holdIssue claims the placeholder briefs of an issue; placeholders are not rebuilt, so none may be there.
-func (c claims) holdIssue(v *View, _ string) {
-	if slices.ContainsFunc(v.streams, func(s *Stream) bool {
-		return slices.ContainsFunc(s.Briefs, func(b Brief) bool { return b.Schema == placeholderV1 })
-	}) {
-		gap("claims of placeholder briefs")
-	}
 }
 
 // streamNamed finds a stream by name, or by the start of its name when only one has it.

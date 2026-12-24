@@ -26,6 +26,7 @@ type Stream struct {
 	Mission                                                  *Mission
 	missionFaults                                            []string
 	Briefs                                                   []Brief
+	Placeholders                                             []*Placeholder
 	LastTouch                                                time.Time
 }
 

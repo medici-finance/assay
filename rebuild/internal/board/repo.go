@@ -32,6 +32,7 @@ type Options struct {
 	StaleIssueDays     int
 	Span, Overflow     int
 	StandingAge, Flood int
+	MainHealth         MainHealth
 	Tally              *int // with several roots, where each run adds its count in place of a verdict
 }
 
