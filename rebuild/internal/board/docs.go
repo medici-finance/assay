@@ -22,8 +22,14 @@ func fixtureScope(dir string) bool {
 
 // fixturePath is whether a path lies in a directory that declares itself a fixture corpus.
 func (v *View) fixturePath(rel string) bool {
+	return fixtureUnder(rel, func(marker string) bool {
+		return once(v, "fixture "+marker, func() bool { return exists(v.path(marker)) })
+	})
+}
+
+func fixtureUnder(rel string, marked func(marker string) bool) bool {
 	for dir := filepath.ToSlash(filepath.Dir(rel)); fixtureScope(dir); dir = filepath.ToSlash(filepath.Dir(dir)) {
-		if once(v, "fixture "+dir, func() bool { return exists(v.path(dir + "/" + fixtureMarker)) }) {
+		if marked(dir + "/" + fixtureMarker) {
 			return true
 		}
 	}

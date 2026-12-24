@@ -65,7 +65,8 @@ func readColumns(cells []string) (c tableColumns, ok bool) {
 }
 
 // renderTable is a stream's brief table from the briefs' own fields and the hand-kept cells of the current region.
-func (v *View) renderTable(s *Stream, region string) string {
+// extra are briefs not on disk yet.
+func (v *View) renderTable(s *Stream, region string, extra ...Card) string {
 	type kept struct {
 		cells []string
 		tableColumns
@@ -103,6 +104,7 @@ func (v *View) renderTable(s *Stream, region string) string {
 			cards = append(cards, c)
 		}
 	}
+	cards = append(cards, extra...)
 	slices.SortStableFunc(cards, func(a, b Card) int { return strings.Compare(a.Num, b.Num) })
 	for _, c := range cards {
 		k, had := rows[c.Num]
@@ -411,7 +413,18 @@ func ruleNumbers(v *View) (r report) {
 		}
 		return r
 	}
-	content := blankFences(string(raw))
+	for _, clash := range numberClashes(string(raw)) {
+		r.note("%s", clash)
+	}
+	if n := len(r.N); n > 0 {
+		r.note("the %d numbering collision(s) above are read from the WORKING TREE, which on a branch contains only that branch's rules — this reading cannot see a collision with a parallel branch before it merges. `statusgen mergecheck` runs the same detector against the trial-merged tree, which can.", n)
+	}
+	return r
+}
+
+// numberClashes are the rule numbers a copy of the brief rules gives to more than one rule.
+func numberClashes(rules string) (out []string) {
+	content := blankFences(rules)
 	where := map[int][]string{}
 	for _, m := range numberedRuleRe.FindAllStringSubmatchIndex(content, -1) {
 		n, err := strconv.Atoi(content[m[2]:m[3]])
@@ -424,15 +437,12 @@ func ruleNumbers(v *View) (r report) {
 		}
 		where[n] = append(where[n], fmt.Sprintf("L%d %q", 1+strings.Count(content[:m[0]], "\n"), title))
 	}
-	for n, at := range where {
-		if len(at) > 1 {
-			r.note(`rule number %d is allocated %d times in %s — %s. A citation of "brief-rule %d" is ambiguous and cannot be resolved. The numbering is append-only because other files cite by number: give the later allocation the next number above the current maximum and update anything citing it.`, n, len(at), briefRulesDoc, strings.Join(at, " and "), n)
+	for _, n := range slices.Sorted(maps.Keys(where)) {
+		if at := where[n]; len(at) > 1 {
+			out = append(out, fmt.Sprintf(`rule number %d is allocated %d times in %s — %s. A citation of "brief-rule %d" is ambiguous and cannot be resolved. The numbering is append-only because other files cite by number: give the later allocation the next number above the current maximum and update anything citing it.`, n, len(at), briefRulesDoc, strings.Join(at, " and "), n))
 		}
 	}
-	if n := len(r.N); n > 0 {
-		r.note("the %d numbering collision(s) above are read from the WORKING TREE, which on a branch contains only that branch's rules — this reading cannot see a collision with a parallel branch before it merges. `statusgen mergecheck` runs the same detector against the trial-merged tree, which can.", n)
-	}
-	return r
+	return out
 }
 
 // adopterDocs are the pages that tell people how to get the tools.

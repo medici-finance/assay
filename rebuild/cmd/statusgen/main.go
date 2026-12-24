@@ -90,18 +90,23 @@ var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"human-name":         board.HumanName,
 	"init":               board.Init,
 	"lint":               board.NamedLint,
+	"mergecheck":         board.MergeCheck,
 	"migrate":            board.Migrate,
+	"newbrief":           board.NewBrief,
 	"outcomes":           board.Outcomes,
 	"patterns":           board.Patterns,
 	"phantoms":           board.Phantoms,
+	"preview-stamps":     board.PreviewStamps,
+	"runtime-resource":   board.RuntimeResource,
+	"shardcheck":         board.ShardCheck,
 	"verify-gate-close":  board.VerifyGateClose,
 	"withdrawal-audit":   board.WithdrawalAudit,
 }
 
 var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "witnessdigest", "delivery-bind",
-	"preview-stamps", "receipt", "verifyrun", "rowread", "verifyclosure", "evidenceverdict", "verifyflip", "mergecheck", "shardcheck",
-	"backfill", "reconcile", "regen", "instance", "runtime-resource", "brief",
-	"context", "newbrief", "acceptance-route", "milestone-report"}
+	"receipt", "verifyrun", "rowread", "verifyclosure", "evidenceverdict", "verifyflip",
+	"backfill", "reconcile", "regen", "instance", "brief",
+	"context", "acceptance-route", "milestone-report"}
 
 func (a *line) run() int {
 	switch {
