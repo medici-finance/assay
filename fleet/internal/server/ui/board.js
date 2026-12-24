@@ -494,7 +494,7 @@ function drawNeeds(st) {
   put($('needs-count'), total ? plural(total, 'job') : '');
   attr($('needs'), 'data-some', total ? '' : null);
   const link = $('needs-link'); put(link, total + ' waiting for you'); show(link, total > 0);
-  put($('needs-why'), (total ? '' : 'Nothing is waiting for you. ') + (list.some(x => x.stage === 'approval') ? 'Once you approve a job, its checks run, and it merges only if they pass. ' : '') + (total && !source.live ? 'The buttons are off: this is a recording, so there is nothing to act on. ' : '') + (missing ? plural(missing, 'older job') + ' held or given up on ' + (missing === 1 ? 'is' : 'are') + ' not listed here. “fleet status” on the command line shows the counts.' : ''));
+  put($('needs-why'), (total ? '' : 'Nothing is waiting for you. ') + (list.some(x => x.stage === 'approval') ? 'Once you approve a job, its checks run, and it merges only if they pass. If they pass but prove too little, you are asked once more. ' : '') + (total && !source.live ? 'The buttons are off: this is a recording, so there is nothing to act on. ' : '') + (missing ? plural(missing, 'older job') + ' held or given up on ' + (missing === 1 ? 'is' : 'are') + ' not listed here. “fleet status” on the command line shows the counts.' : ''));
   show($('needs-why'), !!$('needs-why').textContent);
   keyed($('needs-list'), list.slice(0, needsShown), x => x.j.id, x => {
     const e = h('li', {}, h('div', {class: 'need-text'},

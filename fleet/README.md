@@ -60,4 +60,7 @@ deploy/test/netpol.sh --context <throwaway cluster>          # workers reach the
 python3 tools/chaos.py --context <throwaway cluster> --out /tmp/run    # kill workers and the controller while it works
 ```
 
+A brief should name every file its job may change in its `files:` list. A change to any other file, except program source and
+documentation, waits for you.
+
 [DESIGN.md](DESIGN.md) has the rules that must always hold and why.

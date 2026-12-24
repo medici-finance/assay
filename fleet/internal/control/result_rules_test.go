@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -62,4 +63,25 @@ func TestTokensOfAnAttempt(t *testing.T) {
 	if id, isModel := c.ModelAttemptOf(model); id != 7 || !isModel {
 		t.Error("the model token does not open the model")
 	}
+}
+
+// Work that a worker saves after it was given up does not replace what its successor has.
+func TestLateCheckpointIsNotKept(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	base := r.head(t)
+	_, err := c.Main(ctx)
+	ok(t, err)
+	r.queue(t, c, "s/0")
+	r.sql(t, `UPDATE jobs SET state='building', base_sha=$1`, base)
+	sha, data := r.saved(t, c, base)
+	id := r.attempt(t, "s/0", "build", base)
+	ok(t, c.SaveCheckpoint(ctx, id, data))
+	r.expect(t, "saved in time", sha, `SELECT sha FROM bundles WHERE kind='checkpoint'`)
+	r.sql(t, `DELETE FROM bundles`)
+	ok(t, c.Lose(ctx, id, "gone"))
+	if err := c.SaveCheckpoint(ctx, id, data); !errors.Is(err, ErrGone) {
+		t.Errorf("saved late: %v", err)
+	}
+	r.expect(t, "saved late", "0", `SELECT count(*)::text FROM bundles`)
 }

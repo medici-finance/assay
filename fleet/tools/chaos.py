@@ -3,8 +3,8 @@
 
   chaos.py --context NAME --out DIR [--minutes 10] [--worker-every 2] [--controller-every 30] [--stop-at 60] [--stop-for 15]
 
-Kills random worker pods (less often when fewer than 10 run) and the controller pod with no grace, presses stop once and times until every worker container is gone,
-releases held replay jobs, and ends when every job is settled. Writes marks.jsonl and chaos.json to DIR.
+Kills random worker pods (less often when fewer than 10 run) and one or all controller pods with no grace, presses stop once and times until every worker container is gone,
+releases and approves replay jobs that wait for a person, and ends when every job is settled. Writes marks.jsonl and chaos.json to DIR.
 Needs FLEET_URL and OPERATOR_TOKEN.
 """
 import argparse, json, os, random, subprocess, sys, threading, time, urllib.request
@@ -74,6 +74,9 @@ while time.time() - t0 < a.minutes * 60:
         if j["state"] == "held" and j["data_class"] == "replay":
             if api("POST", f"/api/jobs/{j['id']}/release"):
                 R["released"] += 1
+        if j["state"] == "ready" and j["data_class"] == "replay" and j["gate"] == "human" and j["approved_sha"] != j["head_sha"]:
+            if api("POST", f"/api/jobs/{j['id']}/approve", {"head": j["head_sha"]}):
+                R["approved"] = R.get("approved", 0) + 1
     now = time.time()
     if now >= next_w:
         pods = running(); R["peak_running_pods"] = max(R["peak_running_pods"], len(pods))
@@ -84,7 +87,8 @@ while time.time() - t0 < a.minutes * 60:
             R["workers_killed"] += 1; mark("kill", "killed worker " + v)
         next_w = now + a.worker_every
     if now >= next_c:
-        k("-n", "fleet", "delete", "pod", "-l", "app.kubernetes.io/name=fleet-controller", "--grace-period=0", "--force", "--wait=false")
+        c = k("-n", "fleet", "get", "pods", "-l", "app.kubernetes.io/name=fleet-controller", "-o", "name").split()
+        k("-n", "fleet", "delete", *(c if rnd.random() < 0.3 else c and [rnd.choice(c)]), "--grace-period=0", "--force", "--wait=false")  # sometimes all of them
         R["controllers_killed"] += 1; mark("kill", "killed the controller"); next_c = now + a.controller_every
     if not stopped and now - t0 >= a.stop_at and len(s["live"]) >= a.stop_workers:
         stopped = True

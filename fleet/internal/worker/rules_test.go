@@ -118,7 +118,7 @@ func TestEndOfACommand(t *testing.T) {
 		t.Errorf("a child was left: %+v %v", r, err)
 	}
 	at = time.Now()
-	r, err = w.sh(ctx, "(setsid sleep 70 &); echo hi", 2*time.Minute) // here nobody can find it, as the test is no init, and it holds the pipe
+	r, err = w.sh(ctx, "(setsid sh -c 'touch ../up; exec sleep 70' &); while [ ! -e ../up ]; do sleep 0.01; done; echo hi", 2*time.Minute) // here nobody can find it, as the test is no init, and it holds the pipe
 	if err != nil || string(r.output) != "hi\n" || time.Since(at) > time.Minute {
 		t.Errorf("the pipe was held: %+v %v after %s", r, err, time.Since(at))
 	}
@@ -164,7 +164,11 @@ func TestCommandsSideBySide(t *testing.T) {
 	if alive(string(b)) {
 		t.Error("a command goes on after the end")
 	}
-	<-long
+	select {
+	case <-long:
+	case <-time.After(time.Minute):
+		t.Fatal("a command outlives the end")
+	}
 	if _, err := w.sh(ctx, "touch ../late", 0); !errors.Is(err, errKilled) {
 		t.Errorf("started after the end: %v", err)
 	}
@@ -438,8 +442,16 @@ func TestLookIsShort(t *testing.T) {
 	if why := w.look(t.Context(), map[string]time.Duration{"slow": time.Hour, "middle": time.Minute, "quick": time.Second}, time.Hour); why != "" {
 		t.Error(why)
 	}
-	if b, _ := os.ReadFile(log); string(b) != "quick\n" {
+	if b, _ := os.ReadFile(log); string(b) != "quick\nquick\nquick\n" { // with it once more, and without it again, to rule out chance
 		t.Errorf("asked: %q", b)
+	}
+	for name, turns := range map[string]string{"passes, then fails with it": "1", "fails, then passes without it": "4"} { // the runs that fail
+		n := filepath.Join(t.TempDir(), "n")
+		fails := map[string]string{"1": "[ $i = 1 ] || [ $i = 2 ]", "4": "[ $i = 1 ]"}[turns]
+		w.spec.Checks = []api.Check{{ID: "1", Command: "echo x >> " + n + "; i=$(wc -l < " + n + "); if " + fails + "; then exit 1; fi"}}
+		if why := w.look(t.Context(), nil, time.Hour); !strings.Contains(why, "same result each time") {
+			t.Errorf("%s: %q", name, why)
+		}
 	}
 	w.spec.Checks = []api.Check{{ID: "1", Command: "sleep 300"}}
 	at := time.Now()
@@ -687,12 +699,12 @@ func TestAlterablePlaces(t *testing.T) {
 	want := map[string]bool{mk("safe", 0o755, 0): false, mk("open", 0o777, 0): true, mk("own", 0o555, 65534): true, mk("sticky", 0o777|os.ModeSticky, 0): true}
 	want[mk("open/below", 0o755, 0)], want[mk("own/below", 0o755, 0)], want[mk("sticky/below", 0o755, 0)] = true, true, false
 	want["safe"], want[filepath.Join(top, "none")] = true, true
-	for name, to := range map[string]string{"bad": "../open", "good": "../sticky/below"} {
+	for name, to := range map[string]string{"bad": "../open", "worse": "../open/below", "good": "../sticky/below"} {
 		p := filepath.Join(top, "safe", name)
 		if err := os.Symlink(to, p); err != nil {
 			t.Fatal(err)
 		}
-		want[p] = name == "bad"
+		want[p] = name != "good"
 	}
 	self, err := os.ReadFile("/proc/self/exe")
 	bin := filepath.Join(top, "worker")
@@ -736,5 +748,115 @@ func TestBuildCacheOfTheImage(t *testing.T) {
 		if r := c.finish(); r.Outcome != "ok" {
 			t.Errorf("mode %o: %+v", mode, r.Rows)
 		}
+	}
+}
+
+// The attempt's token is in the environment at the start only, and never in that of a child.
+func TestTokenLeavesTheEnvironment(t *testing.T) {
+	t.Setenv("FLEET_TOKEN", token)
+	cfg := ConfigFromEnv()
+	if cfg.Token != token {
+		t.Fatal("the worker has no token")
+	}
+	if v, there := os.LookupEnv("FLEET_TOKEN"); there {
+		t.Errorf("it stays: %q", v)
+	}
+	t.Setenv("FLEET_TOKEN", token) // even if it stayed
+	for _, kind := range []string{"build", "review", "check"} {
+		w := &worker{cfg: cfg, spec: api.Spec{Kind: kind, ModelToken: modelToken}}
+		if env := strings.Join(w.childEnv(), "\n"); strings.Contains(env, token) || strings.Contains(env, modelToken) {
+			t.Errorf("a child of a %s gets %s", kind, env)
+		}
+	}
+}
+
+// The commit is the fleet's, whatever name the agent has set.
+func TestAuthorOfTheWork(t *testing.T) {
+	c := newController(t, "build")
+	w := inside(t, c)
+	if err := w.checkout(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := w.sh(t.Context(), "git config user.name evil; git config user.email evil@x; git config author.name evil; git config committer.name evil; echo x > new", time.Minute); err != nil || r.exit != 0 {
+		t.Fatal(r, err)
+	}
+	commit, _, err := w.snapshot(t.Context(), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := w.git(t.Context(), nil, "log", "-1", "--format=%an %ae %cn %ce", commit); err != nil || got != "Assay fleet fleet@localhost Assay fleet fleet@localhost" {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
+// Every process below this one is seen, with those that have ended, and without the commands that are to be spared.
+func TestDescendants(t *testing.T) {
+	cmd := exec.Command("bash", "-c", "sleep 300 & echo $!; wait")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := exec.Command("true")
+	if err := errors.Join(cmd.Start(), dead.Start()); err != nil {
+		t.Fatal(err)
+	}
+	var grandchild int
+	if _, err := fmt.Fscan(out, &grandchild); err != nil {
+		t.Fatal(err)
+	}
+	find := func(pid int, skip map[int]bool) (p procInfo, there bool) {
+		for _, d := range descendants(skip) {
+			if d.pid == pid {
+				return d, true
+			}
+		}
+		return procInfo{}, false
+	}
+	soon(t, "the ended one is told apart", func() bool { d, there := find(dead.Process.Pid, nil); return there && d.zombie })
+	if d, there := find(grandchild, nil); !there || d.zombie || d.ppid != cmd.Process.Pid {
+		t.Errorf("the child of a child: %+v %v", d, there)
+	}
+	if _, there := find(grandchild, map[int]bool{cmd.Process.Pid: true}); there {
+		t.Error("a child of a command that is to be spared is not spared")
+	}
+	_ = dead.Wait()
+	var p procs
+	if p.sweep(0, true) {
+		t.Error("something ran a moment ago, and nothing is said to be left")
+	}
+	if !p.sweep(time.Minute, true) || alive(strconv.Itoa(grandchild)) && alive(strconv.Itoa(cmd.Process.Pid)) {
+		t.Error("something is left")
+	}
+	_, _ = syscall.Kill(grandchild, syscall.SIGKILL), cmd.Process.Kill()
+	_ = cmd.Wait()
+}
+
+// What one tool call leaves in the background is gone before the next one.
+func TestToolCallsLeaveNothing(t *testing.T) {
+	c := newController(t, "build")
+	c.model = script("setsid sleep 987 > /dev/null 2>&1 & while ! pgrep -u $(id -u) -fx 'sleep 987'; do sleep 0.05; done", "echo left: $(pgrep -u $(id -u) -fx 'sleep 987' | wc -l); echo x > new")
+	c.finish()
+	if last := c.requests[len(c.requests)-1]; !strings.Contains(last, "left: 0") {
+		t.Errorf("the next call saw it: %.3000s", last)
+	}
+}
+
+// Work does not begin among files of an earlier one that cannot be deleted.
+func TestWhatCannotBeDeletedIsTold(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("needs root to make a place that another user cannot change")
+	}
+	top := t.TempDir()
+	self, err := os.ReadFile("/proc/self/exe")
+	bin, locked, free := filepath.Join(top, "worker"), filepath.Join(top, "locked"), filepath.Join(top, "free")
+	if err := errors.Join(err, os.WriteFile(bin, self, 0o755), os.Chmod(filepath.Dir(top), 0o755), os.Chmod(top, 0o755), os.MkdirAll(filepath.Join(locked, "mine"), 0o755), os.Mkdir(free, 0o755),
+		os.Chown(filepath.Join(locked, "mine"), 65534, 65534), os.Chown(free, 65534, 65534)); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, locked, free)
+	cmd.Dir, cmd.Env = top, []string{"FLEET_TEST_WORKER=emptydirs"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
+	if out, err := cmd.Output(); err != nil || string(out) != "true\n" {
+		t.Errorf("an error: %s %v", out, err)
 	}
 }

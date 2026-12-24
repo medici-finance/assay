@@ -234,6 +234,10 @@ func TestReservationOutcomes(t *testing.T) {
 			w.(http.Flusher).Flush()
 			panic(http.ErrAbortHandler)
 		}, false, true},
+		{"whole to look at, but cut", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "9999")
+			_, _ = io.WriteString(w, answer)
+		}, false, true},
 		{"no answer", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, false, true},
 		{"overloaded", func(w http.ResponseWriter, r *http.Request) {
 			modelError(w, 529, "overloaded_error", "busy")
@@ -328,6 +332,9 @@ func TestModelRequestRules(t *testing.T) {
 		msg(`{"type":"container_upload","file_id":"f"}`):                                                                                false,
 		msg(`{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"type":"web_fetch_20260318","name":"web_fetch"}}}`): false,
 		msg(`{"type":"text","text":` + strings.Repeat("[", 200) + strings.Repeat("]", 200) + `}`):                                       false,
+		msg(`{"type":"server_tool_use","id":"i","name":"n","input":{}}`):                                                                false, msg(`{"text":"no type"}`): false,
+		`{"messages":[{"role":"user","content":{"type":"text","text":"x"}}]}`: false, `{"system":{"type":"text","text":"x"}}`: false,
+		msg(`{"type":"text","text":"x","cache_control":{"type":"ephemeral","ttl":3600}}`): false, msg(`{"type":"text","text":"x","cache_control":{"type":"ephemeral","ttl":"1h"}}`): true,
 		`{"messages":[]} {}`: false, `[]`: false, `{"messages":`: false, `{"max_tokens":-1}`: false, `{"max_tokens":1e3}`: false,
 	} {
 		if _, err := inspect(strings.NewReader(body), int64(len(body))); (err == nil) != ok {
@@ -337,6 +344,10 @@ func TestModelRequestRules(t *testing.T) {
 	body := msg(`{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"AAAA"}}`)
 	if q, _ := inspect(strings.NewReader(body), int64(len(body))); q.maxInput() != contextTokens {
 		t.Error("a PDF's pages do not show in its size")
+	}
+	body = msg(`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + strings.Repeat("A", 400_000) + `"}}`)
+	if q, err := inspect(strings.NewReader(body), int64(len(body))); err != nil || q.maxInput() < imageTokens || q.maxInput() > 20*imageTokens {
+		t.Errorf("an image costs what an image costs, not what its text would: %d", q.maxInput())
 	}
 }
 
@@ -459,6 +470,15 @@ func TestBodyIsNotReadForTheDead(t *testing.T) {
 			t.Errorf("%s: %q before the body, want %s", tc[0], got, tc[2])
 		}
 	}
+	f.exec(`UPDATE attempts SET kind='build' WHERE id=1`)
+	if got := head("/attempt/checkpoint", f.c.Token(1)); got != "410" {
+		t.Errorf("a late checkpoint: %q before the body", got)
+	}
+	f.exec(`UPDATE attempts SET result_sha='', outcome='lost' WHERE id=1`)
+	if got := head("/attempt/result", f.c.Token(1)); got != "410" {
+		t.Errorf("a result of a worker that was given up: %q before the body", got)
+	}
+	f.exec(`UPDATE attempts SET kind='check', outcome='ok', result_sha=encode(sha256('{"outcome":"ok"}'),'hex') WHERE id=1`)
 	for body, want := range map[string]int{`{"outcome":"ok"}`: 200, `{"outcome":"no"}`: 410} {
 		if code, _ := f.do(context.Background(), "POST", "/attempt/result", f.c.Token(1), strings.NewReader(body)); code != want {
 			t.Errorf("late result %s: %d, want %d", body, code, want)

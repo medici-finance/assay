@@ -42,6 +42,11 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	if os.Getenv("FLEET_TEST_WORKER") == "emptydirs" {
+		w := &worker{cfg: Config{Dir: os.Args[1]}, repo: os.Args[2], home: os.Args[2], tmp: os.Args[2]}
+		fmt.Println(w.emptyDirs() != nil)
+		os.Exit(0)
+	}
 	if os.Getenv("FLEET_TEST_WORKER") != "" {
 		os.Exit(testMain())
 	}
@@ -65,7 +70,15 @@ func testMain() int {
 	return 0
 }
 
+func or(s, other string) string {
+	if s == "" {
+		return other
+	}
+	return s
+}
+
 type controller struct {
+	wrap string // what starts the worker as PID 1, "" for one without any rights
 	t    *testing.T
 	spec api.Spec
 	repo string // bare
@@ -743,7 +756,7 @@ func (c *controller) asPID1() *exec.Cmd {
 		// The host's shared directories are covered, as the worker empties what it finds there.
 		cmd = exec.Command("unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc", "bash", "-ec", `
 mount --bind "$1" /mnt; for d in /tmp /var/tmp /dev/shm; do mount -t tmpfs -o mode=1777 tmpfs $d; done; cd /mnt
-exec setpriv --reuid 65534 --regid 65534 --clear-groups --inh-caps=-all --bounding-set=-all /mnt/worker`, "-", c.dir)
+exec $2 /mnt/worker`, "-", c.dir, or(c.wrap, "setpriv --reuid 65534 --regid 65534 --clear-groups --inh-caps=-all --bounding-set=-all"))
 		cmd.Env = append(append(env, "FLEET_TEST_WORKER=main", "WORKDIR=/mnt/w", "PATH="+os.Getenv("PATH")), c.env...)
 	}
 	log := &bytes.Buffer{}
@@ -808,6 +821,20 @@ func TestPID1(t *testing.T) {
 	}
 	if got, _ := strconv.Atoi(strings.TrimSpace(r.Rows[n-1].Output)); got > 6 {
 		t.Fatalf("%d processes left", got)
+	}
+}
+
+// With rights that its children would share, the worker does nothing.
+func TestRefusesCapabilities(t *testing.T) {
+	if os.Getenv("FLEET_TEST_IMAGE") != "" {
+		t.Skip("the image has no other user")
+	}
+	c := newController(t, "check")
+	c.spec.Checks = []api.Check{{ID: "1", Command: "true"}}
+	c.wrap = "env"
+	c.wait(c.asPID1(), 1)
+	if len(c.results) != 0 {
+		t.Error("ran with capabilities")
 	}
 }
 

@@ -36,7 +36,7 @@ func (r *rig) board(t *testing.T, stream string, briefs map[string]testBrief) {
 		t.Fatal(err)
 	}
 	table := "---\nstream: s\nstatus: " + stream + "\n---\n| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n"
-	for i := range 10 {
+	for i := range 12 {
 		n := fmt.Sprintf("%02d", i)
 		b, ok := briefs[n]
 		if !ok {

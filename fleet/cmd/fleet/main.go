@@ -259,11 +259,11 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 	}
 	cfg = control.Config{Settle: 3 * time.Second, Repo: need["FLEET_REPO"], Origin: strings.TrimRight(env("FORGE_GIT_URL", need["FORGE_URL"]), "/") + "/" + need["FLEET_REPO"] + ".git", URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
 		CPU: env("WORKER_CPU", "500m"), Memory: env("WORKER_MEMORY", "1Gi"), MemoryLimit: env("WORKER_MEMORY_LIMIT", "4Gi"), Disk: env("WORKER_DISK", "10Gi"),
-		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 15), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
+		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 12), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
 		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: count("MAX_LOSSES", "20"), TrainDepth: count("TRAIN_DEPTH", "8"), ForgeParallel: count("FORGE_PARALLEL", "6"),
 		DataClass: env("DATA_CLASS", "real"), IntakeGap: 15 * time.Second,
 		Principal: os.Getenv("FLEET_ON_BEHALF_OF"), EvidenceEvery: secs("EVIDENCE_EVERY_SECONDS", 600),
-		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths}
+		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths, Scope: brief.Undeclared}
 	switch v := env("SHARED_CLAIM", "on"); v {
 	case "on":
 		cfg.Claim = env("CLAIM_NAME", path.Base(cfg.Repo))

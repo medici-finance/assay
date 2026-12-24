@@ -56,6 +56,8 @@ type Config struct {
 	WorkerEnv     map[string]string
 	// Protected returns why a set of changed paths needs the owner, or "".
 	Protected func(changed []string, ownBrief string) string
+	// Scope returns which changed paths the brief does not allow, or "". existing are those that were there before.
+	Scope func(brief string, changed, existing []string) string
 }
 
 // Deps are what a controller works with.
@@ -552,7 +554,7 @@ func attemptRef(id int64) string { return "refs/fleet/attempt/" + strconv.Format
 func headRef(job int64) string   { return "refs/fleet/head/" + strconv.FormatInt(job, 10) }
 
 // old says how to run a candidate's checks without its change. The git lock must be held.
-func (c *Controller) old(ctx context.Context, sha string, checks []api.Check) (*api.Old, error) {
+func (c *Controller) old(ctx context.Context, sha, text string, checks []api.Check) (*api.Old, error) {
 	p, err := c.Mirror.Parents(ctx, sha)
 	if err != nil {
 		return nil, err
@@ -569,7 +571,7 @@ func (c *Controller) old(ctx context.Context, sha string, checks []api.Check) (*
 		return nil, err
 	}
 	o := &api.Old{Parent: p[0]}
-	o.Restore, o.Drop = brief.Judges(changed, existing, checks)
+	o.Restore, o.Drop = brief.Judges(text, changed, existing, checks)
 	return o, nil
 }
 
@@ -606,7 +608,7 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 		err = c.needHead(ctx, s.Job, s.Subject)
 	case "check":
 		if err = c.needCandidate(ctx, s.Subject); err == nil && !built {
-			s.Old, err = c.old(ctx, s.Subject, s.Checks)
+			s.Old, err = c.old(ctx, s.Subject, s.Brief, s.Checks)
 		}
 	case "build":
 		if cpSHA != "" { // resume from saved work when it still fits the base

@@ -73,7 +73,7 @@ func TestLook(t *testing.T) {
 			run(t, dir, "git", "update-ref", ctl.spec.SubjectRef, ctl.spec.Subject)
 			ctl.spec.Checks = []api.Check{{ID: "1", Command: c.command, Expect: "exit 0"}}
 			ctl.spec.Old = &api.Old{Parent: parent}
-			ctl.spec.Old.Restore, ctl.spec.Old.Drop = brief.Judges(changed, existing, ctl.spec.Checks)
+			ctl.spec.Old.Restore, ctl.spec.Old.Drop = brief.Judges("## Context\nfiles:\n- `"+strings.Join(changed, "`, `")+"`\n", changed, existing, ctl.spec.Checks)
 			r := ctl.finish()
 			if r.Outcome != "ok" || (r.Look == "") != (c.want == "") || !strings.Contains(r.Look, c.want) {
 				t.Errorf("%s %s\nlook: %q\nwant: %q", r.Outcome, r.Detail, r.Look, c.want)

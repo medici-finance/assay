@@ -128,6 +128,29 @@ func (r Repo) Trailers(ctx context.Context, from, to, key string) (map[string]st
 	return found, nil
 }
 
+// Both gives the value of one message trailer in the commits on the first-parent line of to that carry another one too, each with the
+// newest such commit. Commits with only one of the two do not count, whether they are older or newer.
+func (r Repo) Both(ctx context.Context, to, key, other string) (map[string]string, error) {
+	of := func(k string) string { return "%(trailers:key=" + k + ",valueonly,unfold,separator=%x20)" }
+	out, err := r.git(ctx, nil, "log", "--first-parent", "--all-match", "--grep=^"+key+": ", "--grep=^"+other+": ", "--format=%H%x09"+of(key)+"%x09"+of(other), to)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Split(l, "\t")
+		if len(f) != 3 || strings.TrimSpace(f[2]) == "" {
+			continue
+		}
+		for _, v := range strings.Fields(f[1]) {
+			if found[v] == "" { // the newest comes first
+				found[v] = f[0]
+			}
+		}
+	}
+	return found, nil
+}
+
 // SetRef points ref at sha so that readers can fetch it.
 func (r Repo) SetRef(ctx context.Context, ref, sha string) error {
 	_, err := r.git(ctx, nil, "update-ref", ref, sha)

@@ -57,7 +57,7 @@ func TestSettingsLeftOut(t *testing.T) {
 	if c.Settle < 2*time.Second || c.Claim != "repo" || c.DataClass != "real" || c.URL != "http://[fd00::1]:8080" || c.Origin != "http://f.invalid/own/repo.git" {
 		t.Errorf("%+v", c)
 	}
-	if c.Lease != 15*time.Second || c.BuildLimit != 2*time.Hour || c.CheckLimit != time.Hour || c.StartLimit != 10*time.Minute || c.EvidenceEvery != 10*time.Minute || c.MaxStarting != 20 || c.MaxLosses != 20 || c.TrainDepth != 8 || c.ForgeParallel != 6 {
+	if c.Lease != 12*time.Second || c.BuildLimit != 2*time.Hour || c.CheckLimit != time.Hour || c.StartLimit != 10*time.Minute || c.EvidenceEvery != 10*time.Minute || c.MaxStarting != 20 || c.MaxLosses != 20 || c.TrainDepth != 8 || c.ForgeParallel != 6 {
 		t.Errorf("limits: %+v", c)
 	}
 	if c.Self != "10.0.0.1:8080" {

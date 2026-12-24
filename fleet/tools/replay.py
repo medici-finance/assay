@@ -112,7 +112,7 @@ def make(a):
             if not live:
                 tries = [["echo x > replay-spoiled.txt"], good]
         json.dump({"build": tries, "review": [{"approve": True, "findings": ""}]}, open(f"{a.out}/scripts/{key.replace('/', '__')}.json", "w"))
-        jobs.append({"key": key, "title": subject[:200], "brief": f"Replay of a real landing on main: {subject}", "gate": "model",
+        jobs.append({"key": key, "title": subject[:200], "brief": f"Replay of a real landing on main: {subject}\n\n## Context\n\nfiles:\n" + "".join(f"- `{p}`\n" for p in paths), "gate": "model",
                      "checks": [{"id": "1", "class": "check", "command": tree_check(paths, sha, a.repo), "expect": "exit 0"}],
                      "depends": sorted(deps), "data_class": "replay", "max_tries": 4,
                      "_spoiled": spoil, "_sha": sha, "_paths": paths})

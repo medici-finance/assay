@@ -346,7 +346,7 @@ func TestJudgesOfAChange(t *testing.T) {
 		if c.old {
 			existing = []string{c.file}
 		}
-		restore, drop := Judges([]string{c.file}, existing, checks)
+		restore, drop := Judges("## Context\nfiles:\n- `"+c.file+"`\n", []string{c.file}, existing, checks)
 		if (len(restore) == 1) != c.restore || (len(drop) == 1) != c.drop {
 			t.Errorf("%s (there before: %v): restore %v drop %v", c.file, c.old, restore, drop)
 		}
@@ -364,12 +364,6 @@ func TestPathsThatNeedTheOwner(t *testing.T) {
 	for _, p := range []string{"a/../b", "../b", ".."} {
 		if Protected(p) == "" {
 			t.Errorf("%q can be read as another path", p)
-		}
-	}
-	checks := []api.Check{{ID: "1", Command: "diff ci/want.txt out"}, {ID: "2", Command: "cd x && ./run"}}
-	for p, want := range map[string]bool{"ci/want.txt": true, "other/ci/want.txt": false, "x/run": true, "x/walk": false} {
-		if got := OwnCheck([]string{p}, checks) != ""; got != want {
-			t.Errorf("%s: %v", p, got)
 		}
 	}
 }
@@ -503,5 +497,64 @@ func TestDeliveriesInTheHistory(t *testing.T) {
 		t.Error(err)
 	} else if all, _ := Parse(os.DirFS(dir)); pick(t, all, "04").Path != "" {
 		t.Error("a link in a checkout was read as a brief")
+	}
+}
+
+// An object is what was asked for, or an error: never the next one in its place.
+func TestObjectsAreTheOnesAskedFor(t *testing.T) {
+	dir := t.TempDir()
+	hash := func(text string) string {
+		b, err := git(dir, []byte(text), "hash-object", "-w", "--stdin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	if _, err := git(dir, nil, "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	a, b := hash("a\n"), hash("b\n\n")
+	if got, err := objects(dir, []string{a, b}); err != nil || got[a] != "a\n" || got[b] != "b\n\n" {
+		t.Errorf("%q %v", got, err)
+	}
+	for _, ids := range [][]string{{a[:12]}, {a, strings.Repeat("0", 40), b}, {a, ""}} { // the short name is answered with the full one
+		if got, err := objects(dir, ids); err == nil {
+			t.Errorf("%q: %q", ids, got)
+		}
+	}
+}
+
+// The brief says what a job may touch. Everything else is for the owner, or, for source, new tests and documents, is undone for one more
+// run of the checks.
+func TestScopeOfAChange(t *testing.T) {
+	text := "# B\n\n## Context\n\nfiles:\n- `a/x.go`, `a/run.sh`\n- `b/**` (planned)\n- `c/*_test.go` — tests\n- `d`\n\n## Verify\n"
+	existing := []string{"a/x.go", "a/run.sh", "c/a_test.go", "lib.go", "want.txt", "c/b.sh", "old_test.go", "changelog/old.md"}
+	checks := []api.Check{{ID: "1", Command: "bash b/new.sh && bash a/run.sh"}}
+	for p, want := range map[string]struct {
+		asks bool
+		run  string
+	}{
+		"a/x.go": {}, "a/run.sh": {run: "restore"}, "b/deep/new.txt": {}, "b/new.sh": {}, "b/lib.sh": {run: "drop"}, "c/a_test.go": {run: "restore"}, "d/e.txt": {}, "a/x_test.go": {},
+		"changelog/new.md": {}, "changelog/old.md": {run: "restore"}, "lib.go": {run: "restore"}, "other/new.go": {run: "drop"}, "other/new_test.go": {run: "drop"},
+		"old_test.go": {true, "restore"}, "want.txt": {true, "restore"}, "c/b.sh": {true, "restore"}, ".gitattributes": {true, "drop"}, "json.py": {true, "drop"}, "GNUmakefile": {true, "drop"}, "dx": {true, "drop"},
+	} {
+		got := Undeclared(text, []string{p}, existing)
+		if (got != "") != want.asks || want.asks && !strings.HasSuffix(got, "does not name: "+p) {
+			t.Errorf("%s: %q", p, got)
+		}
+		restore, drop := Judges(text, []string{p}, existing, checks)
+		run := strings.Repeat("restore", len(restore)) + strings.Repeat("drop", len(drop))
+		if run != want.run {
+			t.Errorf("%s: %q, want %q", p, run, want.run)
+		}
+	}
+	if got := Undeclared("no list", []string{"a.go"}, nil); !strings.Contains(got, "no files list") {
+		t.Error(got)
+	}
+	if got := Undeclared("## Context\nfiles:\n- see the plan for these\n", []string{"a.go"}, nil); !strings.Contains(got, "cannot be read") {
+		t.Error(got)
+	}
+	if got := Undeclared(text, []string{"1.txt", "2.txt", "3.txt", "4.txt", "5.txt", "6.txt", "7.txt"}, nil); !strings.HasSuffix(got, "5.txt, 2 more") {
+		t.Error(got)
 	}
 }

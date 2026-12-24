@@ -64,14 +64,35 @@ func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit 
 	rows := slices.Clone(w.spec.Checks)
 	slices.SortStableFunc(rows, func(a, b api.Check) int { return cmp.Compare(took[a.ID], took[b.ID]) }) // the first failure is enough
 	tells := false
+	without := func() error { return w.gitAll(ctx, []string{"reset", "-q", "--hard", old.Parent}) }
+	fails := func(why string) bool {
+		return why != "" && !strings.HasPrefix(why, "not run") && !strings.HasPrefix(why, "no verdict: timed out")
+	}
+	noTime := func(err error) string {
+		return "The checks pass, but there was no time to run them without the change (" + err.Error() + ")."
+	}
 	for _, c := range rows {
-		_, why, err := w.row(ctx, c, func() error { return w.gitAll(ctx, []string{"reset", "-q", "--hard", old.Parent}) })
+		_, why, err := w.row(ctx, c, without)
 		if err != nil {
-			return "The checks pass, but there was no time to run them without the change (" + err.Error() + ")."
+			return noTime(err)
 		}
-		if tells = why != "" && !strings.HasPrefix(why, "not run") && !strings.HasPrefix(why, "no verdict: timed out"); tells {
-			break
+		if tells = fails(why); !tells {
+			continue
 		}
+		// Once is chance: a check with a random result fails here too, now and then.
+		if _, why, err = w.row(ctx, c, nil); err != nil {
+			return noTime(err)
+		}
+		if why == "" {
+			_, again, err := w.row(ctx, c, without)
+			if err != nil {
+				return noTime(err)
+			}
+			if fails(again) {
+				break
+			}
+		}
+		return "Check " + c.ID + " does not give the same result each time for the same files, so its pass says little."
 	}
 	if !tells {
 		return "Every check passes without this change too, so they do not show that it works."

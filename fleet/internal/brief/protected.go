@@ -1,12 +1,15 @@
 package brief
 
 import (
+	"errors"
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/briefdoc"
 )
 
 // Protected says why a change to this path needs the owner, "" when it does not. The list is the protected set of
@@ -43,50 +46,78 @@ func Protected(p string) string {
 	return ""
 }
 
-// OwnCheck says which changed file the job's own checks run, "" when none. A job that rewrites the script that judges it needs the
-// owner. Files that are new are not meant: a brief often asks for the script that then checks it. Test files that a check only
-// reaches through `go test` are left to the review.
-func OwnCheck(existing []string, checks []api.Check) string {
-	for _, p := range existing {
-		script := false
-		switch path.Ext(p) {
-		case ".sh", ".bash", ".py", ".js", ".mjs", ".pl", ".rb", ".ps1", "":
-			script = true
+// outside lists the changed files that the brief does not name in its files list. Two things are free: a new test beside a declared file,
+// and a new changelog entry.
+func outside(text string, changed, existing []string) (out []string, err error) {
+	declared, err := briefdoc.DeclaredFiles(text)
+	if err != nil {
+		return changed, fmt.Errorf("the brief's files list cannot be read (%w), so nothing says what this job may change", err)
+	}
+	if len(declared) == 0 {
+		return changed, errors.New("the brief has no files list, so nothing says what this job may change")
+	}
+	for _, p := range changed {
+		isNew := !slices.Contains(existing, p)
+		if isNew && strings.HasPrefix(p, "changelog/") && path.Ext(p) == ".md" {
+			continue
 		}
-		for _, c := range checks {
-			for _, w := range strings.FieldsFunc(c.Command, func(r rune) bool { return strings.ContainsRune(" \t\n;|&()<>'\"`=$", r) }) {
-				w = path.Clean(w)
-				if w == p || script && path.Base(w) == path.Base(p) && strings.HasSuffix("/"+p, "/"+strings.TrimLeft(w, "./")) {
-					return "the change rewrites " + p + ", which its own check " + c.ID + " runs or reads"
-				}
-			}
+		if !slices.ContainsFunc(declared, func(d string) bool {
+			ok, _ := path.Match(d, p)
+			return ok || strings.HasPrefix(p, strings.TrimSuffix(d, "/**")+"/") || isNew && aTest.MatchString(p) && path.Dir(p) == path.Dir(d)
+		}) {
+			out = append(out, p)
 		}
 	}
-	return ""
+	return out, nil
+}
+
+// Undeclared says why a change goes further than its brief allows, "" when it does not. What may judge a job, or shadow what judges it,
+// cannot be told from a file's name. So the brief decides what a job may touch, and the owner anything else. Program source,
+// new tests and documentation are let through here: Judges has the checks run without those.
+func Undeclared(text string, changed, existing []string) string {
+	out, err := outside(text, changed, existing)
+	if err != nil {
+		return err.Error()
+	}
+	out = slices.DeleteFunc(out, func(p string) bool {
+		return source.MatchString(p) && (!testName.MatchString(p) || !slices.Contains(existing, p))
+	})
+	if len(out) == 0 {
+		return ""
+	}
+	if n := len(out); n > 5 {
+		out = append(out[:5:5], fmt.Sprintf("%d more", n-5))
+	}
+	return "the change touches files that its brief does not name: " + strings.Join(out, ", ")
 }
 
 var (
 	judgeName = regexp.MustCompile(`(?i)(^|/)(gnu)?makefile(\.[^/]*)?$|(^|/)(justfile|taskfile\.ya?ml|package\.json|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|\.?golangci\.(ya?ml|toml|json))$|` +
 		`\.(sh|bash|zsh|bats|py|js|mjs|cjs|ts|pl|rb|ps1|mk|cmake|awk|sed|jq|lua|php|tcl)$|(^|/)[^./]+$`)
 	testName = regexp.MustCompile(`(?i)(^|/)(tests?|testing|testlib|__tests__|specs?)/|_test\.[^/]+$|\.(test|spec)\.[^/]+$|(^|/)test_[^/]*$`)
+	source   = regexp.MustCompile(`\.(go|rs|c|h|cc|cpp|hpp|java|kt|swift|cs|scala|md)$`)
 	aTest    = regexp.MustCompile(`(?i)_test\.[^/]+$|\.(test|spec)\.[^/]+$|(^|/)test_[^/]*$`)
 )
 
-// Judges sorts out which files of a change may decide what a check says. restore: scripts, tests and build files that were there and are
-// edited or deleted. drop: new ones that an old script could pick up, unless a check names them. The rows are run once more with the old
-// files, and a person looks when that says something else.
-func Judges(changed, existing []string, checks []api.Check) (restore, drop []string) {
+// Judges sorts out which files of a change may decide what a check says. restore: those that were there and are edited or deleted. drop:
+// new ones. Meant are all files that the brief does not name, and of those it names, scripts, tests and build files; a new one of these
+// only if an old script could pick it up and no check names it. The rows are run once more with the old files, and a person looks when
+// that says something else.
+func Judges(text string, changed, existing []string, checks []api.Check) (restore, drop []string) {
 	var commands strings.Builder
 	for _, c := range checks {
 		commands.WriteString(c.Command + "\n")
 	}
+	foreign, _ := outside(text, changed, existing)
 	for _, p := range changed {
-		judge := judgeName.MatchString(p) || testName.MatchString(p)
+		judge, there := judgeName.MatchString(p) || testName.MatchString(p), slices.Contains(existing, p)
 		switch {
-		case !judge:
-		case slices.Contains(existing, p):
+		case there && (judge || slices.Contains(foreign, p)):
 			restore = append(restore, p)
-		case aTest.MatchString(p) || strings.Contains(commands.String(), path.Base(p)):
+		case there:
+		case slices.Contains(foreign, p):
+			drop = append(drop, p)
+		case !judge || aTest.MatchString(p) || strings.Contains(commands.String(), path.Base(p)):
 		case testName.MatchString(p) || path.Base(p) == "conftest.py" || strings.Contains(commands.String(), path.Dir(p)+"/"):
 			drop = append(drop, p)
 		}

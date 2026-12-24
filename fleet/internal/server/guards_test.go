@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A misspelt setting must not look as if it had been set, and one bad value changes nothing.
@@ -108,14 +110,15 @@ func TestModelBudgetIsPerDay(t *testing.T) {
 	f := setup(t, 1, "build", Config{})
 	f.exec(`UPDATE control SET daily_usd_cap=10`)
 	f.exec(`INSERT INTO usage (at,job_id,attempt_id,model,input_tokens,output_tokens,usd) VALUES (now()-interval '25 hours',1,1,'m',0,0,10), (now(),1,1,'m',0,0,8)`)
-	if _, err := f.s.reserve(t.Context(), 1, "m", 2.01); err == nil {
-		t.Error("10.01 of 10 USD were booked")
+	var full *errBudget
+	if _, err := f.s.reserve(t.Context(), 1, "m", 2.01); !errors.As(err, &full) || full.after != "60" { // spent for good: no use to ask again soon
+		t.Errorf("10.01 of 10 USD: %v %+v", err, full)
 	}
 	if _, err := f.s.reserve(t.Context(), 1, "m", 2); err != nil {
 		t.Errorf("the last 2 USD: %v", err)
 	}
-	if _, err := f.s.reserve(t.Context(), 1, "m", 0.01); err == nil {
-		t.Error("money that is held for a running call was given out again")
+	if _, err := f.s.reserve(t.Context(), 1, "m", 0.01); !errors.As(err, &full) || full.after != "10" {
+		t.Errorf("money that is held for a running call: %v %+v", err, full)
 	}
 }
 
@@ -167,5 +170,24 @@ func TestCheckGetsNoModelToken(t *testing.T) {
 	code, b := f.do(context.Background(), "GET", "/attempt", f.c.Token(1), nil)
 	if code != 200 || strings.Contains(b, f.c.ModelToken(1)) {
 		t.Errorf("%d %s", code, b)
+	}
+}
+
+// A client that sends its headers slowly, or without end, does not keep a connection.
+func TestHeadersAreLimited(t *testing.T) {
+	s := NewHTTP(":1", nil)
+	if s.ReadHeaderTimeout <= 0 || s.ReadHeaderTimeout > 30*time.Second || s.IdleTimeout <= 0 {
+		t.Errorf("headers may take %s, a silent connection stays %s", s.ReadHeaderTimeout, s.IdleTimeout)
+	}
+	f := setup(t, 1, "build", Config{})
+	q, _ := http.NewRequest("GET", f.url+"/healthz", nil)
+	q.Header.Set("X-Long", strings.Repeat("x", 64<<10))
+	resp, err := http.DefaultTransport.RoundTrip(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+		t.Errorf("64 KiB of headers: %d", resp.StatusCode)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,16 +34,19 @@ func TestStopDoesNotWaitForADeadController(t *testing.T) {
 }
 
 func TestStopSaysWhenItDidNotWork(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { n.Add(1); w.WriteHeader(http.StatusUnauthorized) }))
 	defer srv.Close()
 	t.Setenv("FLEET_URL", srv.URL)
-	if err := stop(t.Context()); err == nil {
-		t.Error("a refused stop was reported as done")
+	short, end := context.WithTimeout(t.Context(), time.Minute)
+	defer end()
+	if err := stop(short); err == nil || short.Err() != nil || n.Load() > 5 { // asking again would only hide that the token is wrong
+		t.Errorf("a refused stop: %v after %d requests", err, n.Load())
 	}
 	t.Setenv("FLEET_URL", "http://127.0.0.1:1")
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if err := stop(ctx); err == nil {
+	if err := stop(ctx); err == nil || !strings.Contains(err.Error(), "NOT STOPPED") || !strings.Contains(err.Error(), "--db") {
 		t.Error("a stop that reached nobody was reported as done")
 	}
 }

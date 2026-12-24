@@ -24,10 +24,10 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	digest := hex.EncodeToString(sum[:])
 	var job int64
 	var live bool
-	var kind, subject, base, own, prev string
+	var kind, subject, base, own, text, prev string
 	var checks []api.Check
-	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.live, a.kind, a.subject, a.result_sha, j.base_sha, j.brief_path, j.checks FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.id=$1`, attempt).
-		Scan(&job, &live, &kind, &subject, &prev, &base, &own, &checks)
+	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.live, a.kind, a.subject, a.result_sha, j.base_sha, j.brief_path, j.brief, j.checks FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.id=$1`, attempt).
+		Scan(&job, &live, &kind, &subject, &prev, &base, &own, &text, &checks)
 	if err != nil {
 		return err
 	}
@@ -48,7 +48,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	switch kind {
 	case "build":
 		if r.Outcome == "ok" {
-			if hold, err = c.takeBundle(ctx, job, attempt, base, own, checks, &r); err != nil {
+			if hold, err = c.takeBundle(ctx, job, attempt, base, own, text, &r); err != nil {
 				return err
 			}
 		}
@@ -175,7 +175,7 @@ func (c *Controller) sendBack(ctx context.Context, tx pgx.Tx, job int64, from st
 }
 
 // takeBundle imports a build's commits and checks that they are what the worker says.
-func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, own string, checks []api.Check, r *api.Result) (hold string, err error) {
+func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, own, text string, r *api.Result) (hold string, err error) {
 	c.git.Lock()
 	defer c.git.Unlock()
 	head, err := c.Mirror.Unbundle(ctx, r.Bundle, headRef(job)+"-new")
@@ -203,7 +203,7 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSuffix(strings.TrimPrefix(c.Cfg.Protected(changed, own)+"; "+brief.OwnCheck(existing, checks), "; "), "; "), nil
+	return strings.TrimSuffix(strings.TrimPrefix(c.Cfg.Protected(changed, own)+"; "+c.Cfg.Scope(text, changed, existing), "; "), "; "), nil
 }
 
 // judge recomputes the outcome from the rows: every frozen row must be there, once, with its frozen command, and pass.

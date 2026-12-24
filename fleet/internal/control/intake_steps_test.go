@@ -124,7 +124,9 @@ func TestWhatIntakeTakesForDone(t *testing.T) {
 	}
 	b["09"], b["10"], b["11"] = testBrief{status: "withdrawn"}, testBrief{status: "withdrawn"}, testBrief{status: "todo", depends: "s/10"} // 10 landed and was withdrawn after that
 	r.board(t, "active", b)
+	r.push(t, "before the fleet, by hand\n\nBrief: s/03", "", map[string]string{"before": "x"})
 	r.push(t, "three\n\nBrief: s/03\nFleet-Job: "+strings.Repeat("a", 32), "", map[string]string{"three": "x"})
+	r.push(t, "after it, by hand\n\nBrief: s/03", "", map[string]string{"after": "x"})
 	r.push(t, "ten\n\nBrief: s/10\nFleet-Job: "+strings.Repeat("b", 32), "", map[string]string{"ten": "x"})
 	r.push(t, "seven, by hand\n\nBrief: s/07", "", map[string]string{"seven": "x"})
 	r.sql(t, `INSERT INTO jobs (repo,key,title,brief_path,brief,checks,checks_sha,gate,depends,data_class,state,landed_sha,done_at,ready_at) VALUES ('o/r','s/09','9','x','x','[]','x','model','{}','fake','done','x',now(),now())`)

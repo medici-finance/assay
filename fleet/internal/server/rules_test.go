@@ -8,6 +8,8 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -555,5 +557,56 @@ func TestSettingsOfTheModelGoOnToIt(t *testing.T) {
 		if version != want || !strings.Contains(got, `"temperature":0`) || !strings.Contains(got, `"thinking"`) {
 			t.Errorf("version %q went on as %q, with %s", v, version, got)
 		}
+	}
+}
+
+// timed notes the deadlines that are set for reading a request and for writing its answer.
+type timed struct {
+	http.ResponseWriter
+	until, write []time.Time
+}
+
+func (t *timed) SetWriteDeadline(at time.Time) error { t.write = append(t.write, at); return nil }
+func (t *timed) Unwrap() http.ResponseWriter         { return t.ResponseWriter }
+
+func (t *timed) SetReadDeadline(at time.Time) error { t.until = append(t.until, at); return nil }
+
+// A body on disk has no name that would stay after a crash. Its sender has a minute and a second for each MiB, and then the connection is free again.
+func TestBodyOnDisk(t *testing.T) {
+	s := &Server{lim: newLimits()}
+	for size, most := range map[int]time.Duration{10: time.Minute, 5 << 20: 65 * time.Second} {
+		w := &timed{ResponseWriter: httptest.NewRecorder()}
+		at := time.Now()
+		sp, err := s.spool(w, httptest.NewRequest("POST", "/", strings.NewReader(strings.Repeat("x", size))), 9<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(sp.Name()); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the file is still there: %v", err)
+		}
+		if len(w.until) != 2 || w.until[0].Before(at.Add(most)) || w.until[0].After(time.Now().Add(most)) || !w.until[1].IsZero() {
+			t.Errorf("%d bytes: read until %v", size, w.until)
+		}
+		sp.Close()
+	}
+}
+
+// A worker that does not take its reply holds the call for half a minute, not for as long as it likes.
+func TestStalledWorkerIsLeft(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) }))
+	defer up.Close()
+	s := &Server{Cfg: Config{ModelURL: up.URL}}
+	const body = `{"max_tokens":10,"messages":[]}`
+	q, err := inspect(strings.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &timed{ResponseWriter: httptest.NewRecorder()}
+	at := time.Now()
+	if _, known, err := s.send(w, httptest.NewRequest("POST", "/", nil), "/v1/messages", strings.NewReader(body), q, "m"); err != nil || !known {
+		t.Fatal(known, err)
+	}
+	if n := len(w.write); n < 2 || w.write[0].Before(at.Add(workerStall)) || w.write[0].After(time.Now().Add(workerStall)) || !w.write[n-1].IsZero() {
+		t.Errorf("written until %v", w.write)
 	}
 }

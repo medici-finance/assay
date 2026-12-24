@@ -29,7 +29,7 @@ findings: what is wrong, where, and why, for the person who must fix it. Short, 
 End with exactly one JSON object and nothing after it:
 {"approve": true or false, "security": "pass" or "fail", "findings": "..."}`
 	}
-	return p + `Carry out the brief. Read the code you change first and keep to its style. Do what the brief asks and nothing more. Then run the listed checks and fix what fails. Do not weaken, skip or edit a check or the brief to make it pass.
+	return p + `Carry out the brief. Read the code you change first and keep to its style. Do what the brief asks and nothing more. Then run the listed checks and fix what fails. Do not weaken, skip or edit a check or the brief to make it pass. Change only what the brief lists under "files:", and new tests beside those; anything else makes the work wait for a person.
 
 Leave the finished work in the working tree. It is committed for you, including new files that .gitignore does not cover, so delete temporary files. When the work is done, answer with a short summary.`
 }
