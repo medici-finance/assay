@@ -29,7 +29,7 @@ var (
 	resourceVerbs   = []string{"create", "inspect", "snapshot", "restore", "claim", "release", "reconcile"}
 	adapterVerbs    = []string{"create", "inspect", "release", "reconcile"} // what every adapter must do
 	adapterIDRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	spanRe          = regexp.MustCompile(`^([1-9][0-9]{0,4})([smhd])$`)
+	ttlRe           = regexp.MustCompile(`^([1-9][0-9]{0,4})([smhd])$`)
 	spanUnits       = map[string]time.Duration{"s": time.Second, "m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}
 )
 
@@ -311,7 +311,7 @@ func (l loose) instant(key string) (t instant) {
 func (l loose) span(key string) (s span) {
 	if s.set = l.has(key); s.set {
 		s.raw = fmt.Sprint(l[key])
-		if m := spanRe.FindStringSubmatch(l.text(key)); m != nil {
+		if m := ttlRe.FindStringSubmatch(l.text(key)); m != nil {
 			n, _ := strconv.Atoi(m[1])
 			s.d, s.ok = time.Duration(n)*spanUnits[m[2]], true
 		}

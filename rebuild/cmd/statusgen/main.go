@@ -87,6 +87,7 @@ func subcommand(name string, args []string) int {
 var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"conform":            board.Conform,
 	"enforcement-status": board.EnforcementStatus,
+	"evidenceverdict":    board.EvidenceVerdict,
 	"human-name":         board.HumanName,
 	"init":               board.Init,
 	"lint":               board.NamedLint,
@@ -97,16 +98,17 @@ var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"patterns":           board.Patterns,
 	"phantoms":           board.Phantoms,
 	"preview-stamps":     board.PreviewStamps,
+	"rowread":            board.RowRead,
 	"runtime-resource":   board.RuntimeResource,
 	"shardcheck":         board.ShardCheck,
 	"verify-gate-close":  board.VerifyGateClose,
+	"verifyclosure":      board.VerifyClosure,
 	"withdrawal-audit":   board.WithdrawalAudit,
+	"witnessdigest":      board.WitnessDigest,
 }
 
-var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "witnessdigest", "delivery-bind",
-	"receipt", "verifyrun", "rowread", "verifyclosure", "evidenceverdict", "verifyflip",
-	"backfill", "reconcile", "regen", "instance", "brief",
-	"context", "acceptance-route", "milestone-report"}
+var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "delivery-bind", "receipt", "verifyrun", "verifyflip",
+	"backfill", "reconcile", "regen", "instance", "brief", "context", "acceptance-route", "milestone-report"}
 
 func (a *line) run() int {
 	switch {
