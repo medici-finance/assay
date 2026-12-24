@@ -1,13 +1,13 @@
 {
   "schema": "cell-kube-compat-candidate-v1",
   "state": "published",
-  "source_revision": "dd1da7f0af4059496a06a676324723a2485c528c",
-  "record_sha256": "65062add5fd518c5358c19abb4b6bcca1a6aff122a26f439ec8feaa59342b74e",
+  "source_revision": "c3f8cd4786d7979f691fabf70c72cfa617fdaff2",
+  "record_sha256": "10f16bd74ad5801ee1b67737f746e3c17b3c7b444eb73a1a3f89db2509a5f29c",
   "images": {
-    "the-desk": "ghcr.io/medici-finance/assay/the-desk:v1.0.107@sha256:f4bbaf8b22fbc31ee226facddda91af2724cf19cc30589512277f16e2a4d71a5",
-    "intake-desk": "ghcr.io/medici-finance/assay/intake-desk:v1.0.107@sha256:d200bc76e30d0400c6dc26c7307e465289541ff7876750eb98befc7bc9961da1",
-    "worker-desk": "ghcr.io/medici-finance/assay/worker-desk:v1.0.107@sha256:201892cd02c2be25a288458f73291265f505c64258643329b1948c1806ada3ac",
-    "pr-review-desk": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.107@sha256:e36a1e2500b3a4f1ebfe8590f74f12e5cda1ee8a3c421d8a0fbfee3569402467",
-    "verify-desk": "ghcr.io/medici-finance/assay/verify-desk:v1.0.107@sha256:48275d96f5688b93c6f7f10b69225c7ca5166ef2d55809a6fffe6765d30e4de9"
+    "the-desk": "ghcr.io/medici-finance/assay/the-desk:v1.0.108@sha256:33d7571c01af2118ffa6e621b46f80d8e80b99809d4cc96410807ec313a27990",
+    "intake-desk": "ghcr.io/medici-finance/assay/intake-desk:v1.0.108@sha256:551ba2e9b35538f3a8fc6b4dc42b0e5611f8c2f371a5414ca7a5000ba59754b7",
+    "worker-desk": "ghcr.io/medici-finance/assay/worker-desk:v1.0.108@sha256:1de32903bbc606a3ea7d02036471525daaf1975eb1394637b6204f79dc957a58",
+    "pr-review-desk": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.108@sha256:cf986f8d4c957a3764e7a7d86de5b889954791098065d73bf19effccceb9cf8e",
+    "verify-desk": "ghcr.io/medici-finance/assay/verify-desk:v1.0.108@sha256:6f1922e3b15639e4c653eee53313c75b84344c0ed3070e04fddf3a00e6462ed0"
   }
 }
