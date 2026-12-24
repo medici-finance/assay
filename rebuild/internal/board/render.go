@@ -146,6 +146,14 @@ func (v *View) parked(p *page) {
 	}
 }
 
+func (v *View) driveBanner() string {
+	var parts []string
+	for _, d := range v.drives().active {
+		parts = append(parts, fmt.Sprintf("`%s` (%s, +%d, %s→%s)", d.slug, d.Intensity, driveWeights[d.Intensity], d.Starts, d.Expires))
+	}
+	return fmt.Sprintf("> **ACTIVE DRIVE — the Next-up score below carries an operator-declared steer.** %s. Each boosted pick shows its score DECOMPOSED as `base + term (drive:<slug>)` — the term is a temporal, attributed steer, ADDITIVE and walled off from every measured metric, never a value claim.", strings.Join(parts, "; "))
+}
+
 // holdBanners says what the next-up list leaves out, and what could not be told about it.
 func (v *View) holdBanners(p *page, n *nextUp) {
 	ds := v.drives()
@@ -158,12 +166,8 @@ func (v *View) holdBanners(p *page, n *nextUp) {
 	if ds.reason != "" {
 		p.para("> **DRIVE NOT APPLIED.** %s. The board generated normally with **zero** drive boost — a malformed, expired, or over-concurrent drive manifest is fail-neutral by design and can never freeze the board (see `--lint` WARN lines).", ds.reason)
 	}
-	if slices.ContainsFunc(n.picks, func(k pick) bool { return k.boost > 0 }) {
-		var parts []string
-		for _, d := range ds.active {
-			parts = append(parts, fmt.Sprintf("`%s` (%s, +%d, %s→%s)", d.slug, d.Intensity, driveWeights[d.Intensity], d.Starts, d.Expires))
-		}
-		p.para("> **ACTIVE DRIVE — the Next-up score below carries an operator-declared steer.** %s. Each boosted pick shows its score DECOMPOSED as `base + term (drive:<slug>)` — the term is a temporal, attributed steer, ADDITIVE and walled off from every measured metric, never a value claim.", strings.Join(parts, "; "))
+	if n.boosted() {
+		p.para("%s", v.driveBanner())
 	}
 	for _, c := range n.coverage {
 		p.para("> **DRIVE COVERAGE — %s**", c)

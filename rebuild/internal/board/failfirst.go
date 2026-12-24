@@ -134,6 +134,8 @@ func (v *View) baseFault(rel string, b baseRun) (stray, unheld string) {
 			return why, ""
 		case base != fork:
 			return "it is not the merge-base of HEAD and origin/main, and the witness records no delivering commit; an older base is accepted only as the parent of a recorded --delivering-commit", ""
+		case holds(fork) && !holds(base):
+			return "", "the base predates the brief: it does not hold " + rel + ", which the merge-base does, so the Verify rows did not exist on that tree and a red there is not about this change (use the default base, or --delivering-commit <the commit that delivered the change>)"
 		}
 		return "", ""
 	}

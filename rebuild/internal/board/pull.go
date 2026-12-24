@@ -338,6 +338,11 @@ func verifyEdits(v *View) (r report) {
 		r.prob("verify-edit guard (#7870): %s, so the pull request's edits to delivered Verify tables cannot be judged — failing closed", why)
 		return r
 	}
+	prefix, err := v.git.run("rev-parse", "--show-prefix")
+	if err != nil {
+		r.prob("verify-edit guard (#7870): the stream root's place in its repository could not be read — failing closed")
+		return r
+	}
 	head := v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if head == "" {
 		r.prob("verify-edit guard (#7870): revision HEAD is not readable — failing closed")
@@ -349,7 +354,7 @@ func verifyEdits(v *View) (r report) {
 		r.prob("verify-edit guard (#7870): no single merge-base of %s and HEAD could be read (%d found) — fetch full history; failing closed", onBase, len(bases))
 		return r
 	}
-	t := &tableEdits{View: v, base: v.git.commit(bases[0]), head: v.git.commit(head), prefix: v.git.line("rev-parse", "--show-prefix"), body: e.body()}
+	t := &tableEdits{View: v, base: v.git.commit(bases[0]), head: v.git.commit(head), prefix: strings.TrimSpace(prefix), body: e.body()}
 	names, err := v.git.run("diff", "--name-only", "--no-renames", "-z", "--end-of-options", bases[0], head, "--")
 	if err != nil {
 		r.prob("verify-edit guard (#7870): the changed files could not be listed (git diff failed) — failing closed")
@@ -371,6 +376,16 @@ func verifyEdits(v *View) (r report) {
 
 func (p place) boards() []string {
 	return []string{"docs/streams/" + p.stream, "docs/archive/" + p.stream}
+}
+
+// unlisted is the first of the two commits whose whole tree git cannot list.
+func (t *tableEdits) unlisted() string {
+	for _, c := range []*commitNode{t.base, t.head} {
+		if _, err := t.git.run("ls-tree", "-r", "-z", "--name-only", "--full-tree", c.id); err != nil {
+			return c.id
+		}
+	}
+	return ""
 }
 
 // statusAt is the row's status at a commit, a delivered one first when both boards hold the row.
@@ -415,8 +430,23 @@ func (t *tableEdits) filesAt(c *commitNode, p place) (files []string, odd string
 }
 
 func (t *tableEdits) judge(r *report, p place) {
-	id, status := p.stream+"/"+p.num, lower(strings.TrimSpace(t.statusAt(t.base, p)))
+	id := p.stream + "/" + p.num
+	closed := func(format string, a ...any) {
+		r.prob("verify-edit guard (#7870): "+format+" — failing closed", a...)
+	}
+	for _, dir := range p.boards() {
+		readme := dir + "/README.md"
+		if t.git.damaged(func() { t.git.object(t.base.id + ":" + t.prefix + readme) }) {
+			closed("%s: %s could not be read", id, readme)
+			return
+		}
+	}
+	status := lower(strings.TrimSpace(t.statusAt(t.base, p)))
 	if !deliveredStatus(status) {
+		return
+	}
+	if c := t.unlisted(); c != "" {
+		closed("%s: the brief files could not be listed (the tree of %s could not be listed)", id, short7(c))
 		return
 	}
 	was, odd := t.filesAt(t.base, p)
@@ -431,12 +461,21 @@ func (t *tableEdits) judge(r *report, p place) {
 		for _, rel := range was {
 			t.judgeFile(r, p, rel, status)
 		}
+	case len(was) > 0 && len(was) == len(now) && t.git.damaged(func() { t.readAll(was, now) }):
+		closed("%s: the moved brief files could not be read", id)
 	case !t.archivedUnchanged(was, now):
 		dir := "docs/streams"
 		if all := slices.Concat(was, now); len(all) > 0 {
 			dir = path.Dir(all[0])
 		}
 		r.prob("%s: this pull request adds, removes or moves the brief file of row %s, which the board shows %s at the merge-base %s (merge-base %q, head %q). The accepted Verify table and every acceptance transition are bound to the delivered file's path, so the guard cannot judge a moved table; restore the file at its merge-base path, or archive it unchanged (docs/protected-paths.md#explicit-human-approved-acceptance-transitions)", dir, id, status, short7(t.base.id), was, now)
+	}
+}
+
+func (t *tableEdits) readAll(was, now []string) {
+	for i := range was {
+		t.git.object(t.base.id + ":" + t.prefix + was[i])
+		t.git.object(t.head.id + ":" + t.prefix + now[i])
 	}
 }
 
@@ -447,6 +486,9 @@ func (t *tableEdits) archivedUnchanged(was, now []string) bool {
 	for i := range was {
 		a, _ := placeOf(was[i])
 		b, _ := placeOf(now[i])
+		if kind, _, err := t.git.object(t.git.at(t.base, t.prefix+was[i])); err != nil || kind != "blob" {
+			return false
+		}
 		if path.Base(was[i]) != path.Base(now[i]) || b.level <= a.level || a.level == 1 && b.level == 2 ||
 			t.git.at(t.base, t.prefix+was[i]) != t.git.at(t.head, t.prefix+now[i]) {
 			return false
@@ -475,7 +517,11 @@ func (t *tableEdits) stateAt(c *commitNode, rel string) tableState {
 }
 
 func (t *tableEdits) judgeFile(r *report, p place, rel, status string) {
-	was, now := t.stateAt(t.base, rel), t.stateAt(t.head, rel)
+	var was, now tableState
+	if t.git.damaged(func() { was, now = t.stateAt(t.base, rel), t.stateAt(t.head, rel) }) {
+		r.prob("verify-edit guard (#7870): %s: %s could not be read — failing closed", rel, rel)
+		return
+	}
 	if was.section == now.section || slices.Contains(accepted(t.history(p, rel)), now) {
 		return
 	}

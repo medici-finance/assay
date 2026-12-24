@@ -157,6 +157,7 @@ func renderAge(d time.Duration) string {
 type gitReader struct {
 	root    string
 	memo    map[string]gitResult
+	broken  bool // git gave up on an object that is there but damaged
 	batchIn io.WriteCloser
 	batch   *bufio.Reader
 	cmd     *exec.Cmd
@@ -207,11 +208,11 @@ func (g *gitReader) object(name string) (kind string, data []byte, err error) {
 		g.batchIn, g.batch = in, bufio.NewReaderSize(out, 1<<16)
 	}
 	if _, err := io.WriteString(g.batchIn, name+"\n"); err != nil {
-		return "", nil, err
+		return "", nil, g.stopped(err)
 	}
 	head, err := g.batch.ReadString('\n')
 	if err != nil {
-		return "", nil, err
+		return "", nil, g.stopped(err)
 	}
 	f := strings.Fields(strings.TrimPrefix(head, name))
 	if len(f) != 3 && len(f) != 2 || f[len(f)-1] == "missing" || f[len(f)-1] == "ambiguous" {
@@ -223,9 +224,26 @@ func (g *gitReader) object(name string) (kind string, data []byte, err error) {
 	}
 	data = make([]byte, size+1)
 	if _, err := io.ReadFull(g.batch, data); err != nil {
-		return "", nil, err
+		return "", nil, g.stopped(err)
 	}
 	return f[len(f)-2], data[:size], nil
+}
+
+// stopped notes that git ended in the middle of an answer; the next read starts it again.
+func (g *gitReader) stopped(err error) error {
+	g.close()
+	g.cmd, g.broken = nil, true
+	return err
+}
+
+// damaged runs a read and says whether git gave up in it.
+func (g *gitReader) damaged(read func()) bool {
+	before := g.broken
+	g.broken = false
+	read()
+	hit := g.broken
+	g.broken = g.broken || before
+	return hit
 }
 
 // show is `git show rev:path` for a file.

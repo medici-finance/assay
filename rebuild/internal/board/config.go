@@ -9,7 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"github.com/medici-finance/assay/rebuild/internal/ownfile"
 )
 
 // The roster names who is trusted. This is statusgen's reading of it: its key set, refusals and
@@ -152,19 +153,11 @@ func readRosterFile(path string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		kind, fix := "file", "0600"
-		if p != path {
-			if kind, fix = "directory", "0700"; !fi.IsDir() {
-				return nil, fmt.Errorf("%s is not a directory", p)
-			}
-		} else if fi.IsDir() {
-			kind, fix = "directory", "0700"
+		if p != path && !fi.IsDir() {
+			return nil, fmt.Errorf("%s is not a directory", p)
 		}
-		if mode := fi.Mode().Perm(); mode&0o022 != 0 {
-			return nil, fmt.Errorf("roster config %s %s is group- or world-writable (mode %04o): anything that can write it can name the accounts this tool trusts. Fix with `chmod %s %s`", kind, p, mode, fix, p)
-		}
-		if owner, uid := fi.Sys().(*syscall.Stat_t).Uid, os.Getuid(); int(owner) != uid {
-			return nil, fmt.Errorf("roster config %s is owned by uid %d, not by the invoking user (uid %d) — refusing to take the trusted-identity list from a file this user does not own", p, owner, uid)
+		if err := ownfile.CheckRoster(p, fi, "read a roster"); err != nil {
+			return nil, err
 		}
 	}
 	return os.ReadFile(path)

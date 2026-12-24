@@ -12,6 +12,13 @@ import (
 	"github.com/medici-finance/assay/rebuild/internal/board"
 )
 
+// Set at link time.
+var (
+	statusgenVersion       = "dev"
+	statusgenBuiltAt       = ""
+	statusgenHotfixExpires = ""
+)
+
 type list []string
 
 func (l *list) String() string     { return strings.Join(*l, ", ") }
@@ -68,6 +75,8 @@ func fail(code int, format string, a ...any) int {
 }
 
 func main() {
+	checkHotfix()
+	board.Version = statusgenVersion
 	code := 0
 	if missing := board.Guard(func() { code = run(os.Args[1:]) }); missing != "" {
 		code = gapExit(missing)

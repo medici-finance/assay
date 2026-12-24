@@ -217,8 +217,11 @@ func (v *View) verdict(rep *noticeReport, n int) {
 }
 
 func provenance(n int) string {
-	if Version != "dev" {
-		gap("the provenance line of a stamped build")
+	if base, ok := HotfixBase(Version); ok {
+		return fmt.Sprintf("statusgen: the %d PROBLEM(s) above were produced by a local HOTFIX build %s over pin %s. Re-check against the sha256-pinned release named in .assay-versions (see %s) before treating this red as ground truth.", n, Version, base, "docs/distribution.md, section: The .assay-versions pin file")
+	}
+	if Version != devVersion {
+		return fmt.Sprintf("statusgen: the %d PROBLEM(s) above were produced by statusgen %s. Confirm this tag matches the sha256-pinned release named in .assay-versions (see %s) before treating this red as ground truth — a STAMPED binary that is BEHIND the pin is itself a stale oracle (#186).", n, Version, "docs/distribution.md, section: The .assay-versions pin file")
 	}
 	return fmt.Sprintf(`statusgen: the %d PROBLEM(s) above were produced by an UNSTAMPED local build (version "dev") — a stale local statusgen can red a board the pinned binary passes (#186). Re-check against the sha256-pinned release named in .assay-versions (see %s) before treating this red as ground truth.`, n, "docs/distribution.md, section: The .assay-versions pin file")
 }
