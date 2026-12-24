@@ -205,14 +205,14 @@ func (f *Forge) git(repo string, args ...string) (string, error) {
 // sync compares a repository's branches with the last seen ones and records pushes, landings and merged pull requests.
 // The repository is the truth, so a crash between a push and the save loses nothing. A new repository is only noted.
 func (f *Forge) sync(repo string) error {
-	out, err := f.git(repo, "for-each-ref", "--format=%(objectname) %(refname:lstrip=2)", "refs/heads")
+	out, err := f.git(repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/dispatch")
 	if err != nil {
 		return err
 	}
 	now := map[string]string{}
 	for line := range strings.Lines(out) {
 		sha, name, _ := strings.Cut(strings.TrimSpace(line), " ")
-		now[name] = sha
+		now[strings.TrimPrefix(name, "refs/heads/")] = sha // a claim keeps its full name
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

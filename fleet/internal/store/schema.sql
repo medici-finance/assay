@@ -142,6 +142,27 @@ CREATE TABLE IF NOT EXISTS events (                    -- append-only history of
 );
 CREATE INDEX IF NOT EXISTS events_job ON events (job_id, id);
 
+-- Later additions, made once: taking a table lock at every start could get in the way of a stop.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='jobs' AND column_name='brief_seen') THEN
+    ALTER TABLE control
+      ADD COLUMN intake      text NOT NULL DEFAULT 'off' CONSTRAINT control_intake_check CHECK (intake IN ('off','on')),
+      ADD COLUMN intake_sha  text NOT NULL DEFAULT '',     -- main as far as its briefs were taken in
+      ADD COLUMN intake_try  timestamptz,                  -- last start of a pass
+      ADD COLUMN intake_at   timestamptz,                  -- last finished pass
+      ADD COLUMN intake_note text NOT NULL DEFAULT '';     -- what it did, or why it could not
+    ALTER TABLE jobs
+      ADD COLUMN claimed     boolean NOT NULL DEFAULT false, -- the forge may hold this job's shared claim
+      ADD COLUMN claim_at    timestamptz,                  -- date of the claim last seen there; NULL = none
+      ADD COLUMN claim_after timestamptz,                  -- the claim could not be had: look again then
+      ADD COLUMN brief_seen  text NOT NULL DEFAULT '';     -- the later version of the brief that was noted
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='effects'::regclass AND conname='effects_kind_check' AND pg_get_constraintdef(oid) LIKE '%unclaim%') THEN
+    ALTER TABLE effects DROP CONSTRAINT IF EXISTS effects_kind_check;
+    ALTER TABLE effects ADD CONSTRAINT effects_kind_check CHECK (kind IN ('push','open_pr','land','close_pr','claim','unclaim'));
+  END IF;
+END $$;
+
 CREATE OR REPLACE FUNCTION no_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END $$;
 CREATE OR REPLACE TRIGGER events_fixed BEFORE UPDATE OR DELETE ON events FOR EACH ROW EXECUTE FUNCTION no_change();

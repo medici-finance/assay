@@ -18,8 +18,13 @@ merges without your approval, and model calls are refused until you set a daily 
 ```sh
 kubectl --context <cluster> -n fleet port-forward service/fleet-controller 8080:8080    # the board: http://localhost:8080
 fleet set daily_usd_cap=100 max_workers=10
+fleet set intake=on                                                          # take briefs from main by itself, or once by hand:
 fleet briefs import --dir . --json > jobs.json && fleet submit jobs.json
 ```
+
+While the old tools still run beside it, both take the same claim before they build a brief. Set `CLAIM_NAME` if they use a short name
+for this repository (`ASSAY_REPO_ALIASES`), or the two will not see each other's claims. A job waits as long as someone else holds
+its brief, however old that claim is; its reason on the board says who, and how to end it.
 
 ## Try it without a real forge or model
 

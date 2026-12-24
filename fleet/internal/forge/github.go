@@ -187,6 +187,72 @@ func (g *github) Push(ctx context.Context, dir, repo, branch, sha string, old *s
 	return nil
 }
 
+func (g *github) OpenPRs(ctx context.Context, repo string) (all []PR, err error) {
+	if err := checkNames(repo, "main"); err != nil {
+		return nil, err
+	}
+	for page := 1; page <= 50; page++ {
+		var prs []PR
+		if err := g.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls?state=open&per_page=100&page=%d", repo, page), nil, &prs); err != nil {
+			return nil, err
+		}
+		all = append(all, prs...)
+		if len(prs) < 100 {
+			return all, nil
+		}
+	}
+	return nil, errors.New("more than 5000 open pull requests")
+}
+
+func checkRef(repo, ref string) error {
+	name, ok := strings.CutPrefix(ref, "refs/")
+	if err := checkNames(repo, name); err != nil || !ok || strings.HasPrefix(name, "heads/") || strings.HasSuffix(name, ".lock") {
+		return fmt.Errorf("%w: bad ref name %q", ErrRefused, ref)
+	}
+	return nil
+}
+
+func (g *github) FetchRef(ctx context.Context, dir, repo, ref string) (string, error) {
+	if err := checkRef(repo, ref); err != nil {
+		return "", err
+	}
+	tok, err := g.auth(ctx)
+	if err != nil {
+		return "", err
+	}
+	local := "refs/fleet/seen/" + strings.TrimPrefix(ref, "refs/")
+	stdout, stderr, err := g.git(ctx, dir, tok, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", g.gitURL+"/"+repo+".git", "+"+ref+":"+local)
+	if err != nil {
+		if strings.Contains(stderr, "couldn't find remote ref "+ref) { // said only after the forge has listed its refs
+			return "", nil
+		}
+		return "", gitError("fetch "+ref, stdout, stderr, err)
+	}
+	stdout, stderr, err = g.git(ctx, dir, "", "rev-parse", "--verify", local)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w: %s", ref, err, tail(stderr))
+	}
+	return strings.TrimSpace(stdout), nil
+}
+
+func (g *github) SwapRef(ctx context.Context, dir, repo, ref, id, old string) error {
+	if err := checkRef(repo, ref); err != nil {
+		return err
+	}
+	if id != "" && !commitID.MatchString(id) || old != "" && !commitID.MatchString(old) || id == old {
+		return errors.New("swap needs two different full object ids")
+	}
+	tok, err := g.auth(ctx)
+	if err != nil {
+		return err
+	}
+	stdout, stderr, err := g.git(ctx, dir, tok, "push", "--porcelain", "--no-verify", "--force-with-lease="+ref+":"+old, g.gitURL+"/"+repo+".git", id+":"+ref)
+	if err != nil {
+		return gitError("push "+ref, stdout, stderr, err)
+	}
+	return nil
+}
+
 func (g *github) Fetch(ctx context.Context, dir, repo string) (string, error) {
 	if err := checkNames(repo, "main"); err != nil {
 		return "", err

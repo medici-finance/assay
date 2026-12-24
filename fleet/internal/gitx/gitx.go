@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -46,10 +47,15 @@ func Init(ctx context.Context, dir string) (Repo, error) {
 }
 
 func (r Repo) git(ctx context.Context, env []string, args ...string) (string, error) {
+	return r.gitIn(ctx, env, "", args...)
+}
+
+func (r Repo) gitIn(ctx context.Context, env []string, stdin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", string(r)}, args...)...)
 	cmd.Env = append(append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"), env...)
+	cmd.Stdin = strings.NewReader(stdin)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -171,4 +177,28 @@ func (r Repo) Merge(ctx context.Context, parent, head, message string, at time.T
 	env := []string{"GIT_AUTHOR_NAME=Assay fleet", "GIT_AUTHOR_EMAIL=fleet@localhost", "GIT_AUTHOR_DATE=" + date,
 		"GIT_COMMITTER_NAME=Assay fleet", "GIT_COMMITTER_EMAIL=fleet@localhost", "GIT_COMMITTER_DATE=" + date}
 	return r.git(ctx, env, "commit-tree", tree, "-p", parent, "-p", head, "-m", message)
+}
+
+// MakeTag writes an annotated tag object that points at the empty blob, and returns its id. The message is kept byte for byte.
+func (r Repo) MakeTag(ctx context.Context, name, tagger, message string, at time.Time) (string, error) {
+	blob, err := r.gitIn(ctx, nil, "", "hash-object", "-w", "--stdin")
+	if err != nil {
+		return "", err
+	}
+	return r.gitIn(ctx, nil, fmt.Sprintf("object %s\ntype blob\ntag %s\ntagger %s %d +0000\n\n%s", blob, name, tagger, at.Unix(), message), "hash-object", "-w", "-t", "tag", "--stdin")
+}
+
+// Tag reads an annotated tag object: its message, and its date in Unix seconds (0 when it has none).
+func (r Repo) Tag(ctx context.Context, id string) (message string, at int64, err error) {
+	out, err := r.git(ctx, nil, "cat-file", "tag", id)
+	if err != nil {
+		return "", 0, err
+	}
+	head, message, _ := strings.Cut(out, "\n\n")
+	for _, l := range strings.Split(head, "\n") {
+		if f := strings.Fields(l); len(f) > 3 && f[0] == "tagger" {
+			at, _ = strconv.ParseInt(f[len(f)-2], 10, 64)
+		}
+	}
+	return message, at, nil
 }

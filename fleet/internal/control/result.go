@@ -119,6 +119,9 @@ func clean(s string) string { return strings.ReplaceAll(strings.ToValidUTF8(s, "
 
 // publish wants the branch push and the pull request, in the caller's transaction.
 func (c *Controller) publish(ctx context.Context, tx pgx.Tx, job int64, from, head string) error {
+	if err := c.claimToPublish(ctx, tx, job); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO effects (key,job_id,kind,payload) VALUES ($1,$2,'push',jsonb_build_object('sha',$3::text)) `+again,
 		fmt.Sprintf("push:%d:%s", job, head), job, head); err != nil {
 		return err

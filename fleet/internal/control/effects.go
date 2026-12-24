@@ -21,6 +21,7 @@ type effect struct {
 	id, job               int64
 	kind, uid, key, title string
 	runs, pr              int
+	old                   string // what look found in the claim's place
 	want                  struct{ SHA, Parent string }
 }
 
@@ -88,7 +89,7 @@ var errHeldBack = errors.New("not now")
 
 // runEffect looks first, writes at most once per run, and leaves an unknown outcome for the next look.
 func (c *Controller) runEffect(ctx context.Context, e effect) error {
-	done, result, err := c.look(ctx, e)
+	done, result, err := c.look(ctx, &e)
 	if err == nil && !done {
 		if err = c.admit(ctx, e); err == nil {
 			result, err = c.write(ctx, e)
@@ -109,6 +110,8 @@ func (c *Controller) runEffect(ctx context.Context, e effect) error {
 		return c.moved(ctx, e)
 	case errors.Is(err, errRebuild) && e.kind == "push":
 		return c.redo(ctx, e, err)
+	case errors.Is(err, errClaimed), errors.Is(err, forge.ErrRefused) && (e.kind == "claim" || e.kind == "unclaim"):
+		return c.noClaim(ctx, e, err)
 	case errors.Is(err, forge.ErrRefused):
 		return c.refused(ctx, e, err)
 	}
@@ -125,9 +128,11 @@ func (c *Controller) later(ctx context.Context, e effect, wait time.Duration, wh
 }
 
 // look asks the forge whether the write has already happened.
-func (c *Controller) look(ctx context.Context, e effect) (bool, map[string]any, error) {
+func (c *Controller) look(ctx context.Context, e *effect) (bool, map[string]any, error) {
 	b := branchOf(e.uid, e.key)
 	switch e.kind {
+	case "claim", "unclaim":
+		return c.lookClaim(ctx, e)
 	case "push":
 		sha, err := c.Forge.Ref(ctx, c.Cfg.Repo, b)
 		return sha == e.want.SHA, nil, err
@@ -201,6 +206,8 @@ func (c *Controller) admit(ctx context.Context, e effect) error {
 func (c *Controller) write(ctx context.Context, e effect) (map[string]any, error) {
 	b := branchOf(e.uid, e.key)
 	switch e.kind {
+	case "claim", "unclaim":
+		return c.writeClaim(ctx, e)
 	case "push":
 		c.git.Lock()
 		err := c.needHead(ctx, e.job, e.want.SHA)
@@ -227,6 +234,9 @@ func (c *Controller) finish(ctx context.Context, e effect, result map[string]any
 		c.mainAt = time.Time{} // main has moved
 		c.mainMu.Unlock()
 		return c.finishLanding(ctx, e.job, e.want.SHA)
+	}
+	if e.kind == "claim" || e.kind == "unclaim" {
+		return c.finishClaim(ctx, e, result)
 	}
 	if result == nil {
 		result = map[string]any{}

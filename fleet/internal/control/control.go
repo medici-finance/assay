@@ -43,6 +43,9 @@ type Config struct {
 	MaxLosses     int           // then the job is held instead of retried forever
 	TrainDepth    int           // candidates checked ahead of the one that can land
 	ForgeParallel int           // forge writes at the same time; GitHub trips at about 16
+	Claim         string        // this repository's short name in the claims shared with the old tools; "": take none
+	DataClass     string        // class of the jobs that intake makes; "" is real
+	IntakeGap     time.Duration // least time between two intake passes
 	WorkerEnv     map[string]string
 	// Protected returns why a set of changed paths needs the owner, or "".
 	Protected func(changed []string, ownBrief string) string
@@ -223,7 +226,9 @@ func (c *Controller) Tick(ctx context.Context, wg *sync.WaitGroup) {
 	step("pods", c.pods)
 	step("train", c.train)
 	step("built", c.built)
+	step("intake", c.intake)
 	step("explain", c.explain)
+	step("claims", c.claims)
 	step("dispatch", c.dispatch)
 	step("effects", func(context.Context) error { return c.startEffects(ctx, wg) }) // they outlive the step
 }
@@ -340,7 +345,7 @@ func (c *Controller) explain(ctx context.Context) error {
 	_, err := c.DB.Exec(ctx, `UPDATE jobs j SET reason=w.why FROM (
 		SELECT q.id, coalesce('Waits for '||string_agg(d||' ('||coalesce(p.state,'not submitted')||')', ', ' ORDER BY d) FILTER (WHERE p.state IS DISTINCT FROM 'done'),'') why
 		FROM jobs q CROSS JOIN unnest(q.depends) d LEFT JOIN jobs p ON p.repo=q.repo AND p.key=d WHERE q.state='queued' GROUP BY q.id) w
-		WHERE j.id=w.id AND j.state='queued' AND j.reason<>w.why`)
+		WHERE j.id=w.id AND j.state='queued' AND j.reason<>w.why AND (w.why<>'' OR j.claim_after IS NULL)`)
 	return err
 }
 
@@ -370,10 +375,10 @@ func (c *Controller) dispatch(ctx context.Context) error {
 				SELECT j.id, j.state, w.kind, w.subject FROM jobs j CROSS JOIN LATERAL (
 				  SELECT 'check' AS kind, 1 AS o, k.sha AS subject FROM candidates k WHERE j.state='ready' AND k.job_id=j.id AND k.verdict='' AND k.head_sha=j.head_sha
 				  UNION ALL SELECT 'review', 2, j.head_sha WHERE j.state='reviewing'
-				  UNION ALL SELECT 'build', 3, '' WHERE $1 AND j.state='queued' AND NOT EXISTS (
+				  UNION ALL SELECT 'build', 3, '' WHERE $1 AND j.state='queued' AND ($2 OR j.claim_at>now()-$3::float8*interval '1 second') AND NOT EXISTS (
 				    SELECT 1 FROM unnest(j.depends) d WHERE NOT EXISTS (SELECT 1 FROM jobs p WHERE p.repo=j.repo AND p.key=d AND p.state='done'))
 				) w WHERE NOT EXISTS (SELECT 1 FROM attempts a WHERE a.job_id=j.id AND a.live)
-				ORDER BY w.o, j.priority DESC, j.chain DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, mainErr == nil).Scan(&job, &state, &kind, &subject)
+				ORDER BY w.o, j.priority DESC, j.chain DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, mainErr == nil, c.Cfg.Claim == "", claimStart.Seconds()).Scan(&job, &state, &kind, &subject)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}

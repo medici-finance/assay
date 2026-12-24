@@ -116,6 +116,7 @@ type Job struct {
 	Done      string      `json:"done,omitempty"`  // commit that delivered it
 	Built     bool        `json:"built,omitempty"` // landed, not verified: only its checks are owed
 	Hold      string      `json:"hold,omitempty"`  // why it waits for the owner
+	Waits     bool        `json:"-"`               // not startable yet, only because of other briefs
 }
 
 // Jobs turns the briefs at commit into fleet jobs. A withdrawn brief gets none, so nothing that depends on it runs.
@@ -153,6 +154,7 @@ func Jobs(all []Brief, commit string) []Job {
 		case b.Status == "in-progress":
 			j.Hold = "in progress under the old tools"
 		default:
+			j.Waits = v.Waiting
 			if v.State != Startable && !v.Waiting {
 				j.Hold = v.Reason
 			}

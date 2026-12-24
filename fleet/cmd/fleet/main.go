@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
@@ -36,7 +37,7 @@ fleet resume | status            turn the stop off | show the fleet
 fleet submit FILE                queue jobs from a JSON file
 fleet approve JOB HEAD           let this exact commit land
 fleet release JOB | cancel JOB   let a held or failed job go on | end a job
-fleet set NAME=VALUE...          max_workers, writes_per_hour, merge_mode (approve|auto), daily_usd_cap
+fleet set NAME=VALUE...          max_workers, writes_per_hour, merge_mode (approve|auto), daily_usd_cap, intake (off|on)
 fleet briefs ...                 read briefs: "import --dir D --json" makes the file that submit takes
 
 The owner's commands read FLEET_URL (default http://127.0.0.1:8080) and OPERATOR_TOKEN.
@@ -193,7 +194,15 @@ func controller(ctx context.Context) error {
 		CPU: env("WORKER_CPU", "500m"), Memory: env("WORKER_MEMORY", "1Gi"), MemoryLimit: env("WORKER_MEMORY_LIMIT", "4Gi"), Disk: env("WORKER_DISK", "10Gi"),
 		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 15), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
 		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: int(num("MAX_LOSSES", "20")), TrainDepth: int(num("TRAIN_DEPTH", "8")), ForgeParallel: int(num("FORGE_PARALLEL", "6")),
+		DataClass: env("DATA_CLASS", "real"), IntakeGap: 15 * time.Second,
 		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths}
+	switch v := env("SHARED_CLAIM", "on"); v {
+	case "on":
+		cfg.Claim = env("CLAIM_NAME", path.Base(cfg.Repo))
+	case "off":
+	default:
+		return fmt.Errorf("SHARED_CLAIM must be on or off, not %q", v)
+	}
 	for _, k := range []string{"FLEET_AGENT_CMD", "GOPROXY", "GOFLAGS"} {
 		if v := os.Getenv("WORKER_ENV_" + k); v != "" {
 			cfg.WorkerEnv[k] = v

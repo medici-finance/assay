@@ -114,7 +114,7 @@ const STAGE = {queued: 'Waiting to start', building: 'Building', publishing: 'Op
 const LINE = ['queued', 'building', 'publishing', 'reviewing', 'approval', 'ready', 'landing', 'done'];
 const KIND = {build: ['Building', 'B', 'Builder'], review: ['Reviewing', 'R', 'Reviewer'], check: ['Checking', 'C', 'Checker']};
 const OUTCOME = {ok: 'Finished', wrong: 'Sent it back', lost: 'Lost, then replaced', stopped: 'Stopped'};
-const WRITE = {push: 'Push the branch', open_pr: 'Open the pull request', land: 'Merge to main', close_pr: 'Close the pull request'};
+const WRITE = {push: 'Push the branch', open_pr: 'Open the pull request', land: 'Merge to main', close_pr: 'Close the pull request', claim: 'Claim the brief', unclaim: 'Give the claim back'};
 const TARGET = 30;
 
 const stageOf = (j, control) => j.state === 'ready' && j.approved_sha !== j.head_sha && !(control.merge_mode === 'auto' && j.gate === 'model') ? 'approval' : j.state;
@@ -564,6 +564,7 @@ function drawNumbers(st) {
     {k: 'Model spend today', v: money(st.usd_today), n: (cap ? 'Of ' + money(cap) + ' allowed.' + (Number(st.usd_today) >= cap ? ' Used up: workers wait until midnight UTC.' : '') : 'The budget is $0, so the model is switched off. Raise it in Settings.') + fakeMoney, m: cap ? st.usd_today / cap : 1},
     {k: 'Model spend per finished job', v: all ? money(st.usd_total / all) : 'None yet', n: money(st.usd_total) + ' in total, unfinished jobs included.' + fakeMoney},
     {k: 'GitHub writes, last hour', v: st.writes_last_hour + ' of ' + c.writes_per_hour, n: (st.writes_waiting ? st.writes_waiting + ' waiting.' : 'None waiting.') + (st.writes_last_hour >= c.writes_per_hour ? ' The hourly limit is reached, so new ones wait.' : ''), m: c.writes_per_hour ? st.writes_last_hour / c.writes_per_hour : 1},
+    ...(c.intake ? [{k: 'Taking in briefs', v: c.intake === 'on' ? 'On' : 'Off', n: c.intake !== 'on' ? 'Briefs on main become jobs only when someone submits them. To change it: fleet set intake=on' : (c.intake_note || 'Not read yet.') + (c.intake_at ? ' Last read ' + ago(c.intake_at, st.now) + '.' : '')}] : []),
     {k: 'Workers lost', v: String(st.worker_losses), n: 'Crashed or killed, since the start. Each is replaced, and it does not use up a try.'},
   ];
   keyed($('nums'), rows, r => r.k, r => h('div', {}, h('dt', {}, r.k), h('dd', {class: 'v'}), h('dd', {class: 'meter', 'aria-hidden': 'true'}, h('i')), h('dd', {class: 'note'})), (e, r) => {

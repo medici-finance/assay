@@ -17,8 +17,8 @@ Three limits on this list:
 |---|---|---|---|---|
 | `desktick` | Checks the one-line summary of a scheduled desk pass (`K/tick/grammar.go`) | Not needed: fleet has no scheduled passes | None. `cellctl` uses the package, the skills use `tick-summary.sh` | **Ready to delete.** Branch `claude/fleet-retire-desktick` |
 | `deskclaim` | One holder per item on one machine; reclaimed after 120 minutes (`K/deskkit/claim.go:49`, `:247`) | `F/store/schema.sql` `one_live_attempt`; `F/control/control.go` `dispatch` | None. The lock library stays, because `loopengine` uses it | **Ready to delete; owner approval owed.** It changes check 3 of the delivered brief `milestone-support/02`. Branch `claude/fleet-retire-deskclaim` |
-| `deskclaim-ref` | One holder per brief across machines, by compare-and-swap on `refs/dispatch/<id>` (`C/deskclaim-ref/claim.go:226`) | For fleet's own jobs: `jobs UNIQUE (repo, key)` and `one_live_attempt`. **MISSING**: neither side sees the other's claims | Runs it: `C/deskdispatch/dispatch.go:1499`, `C/deskwt/briefhandoff.go:46`. Use the same refs: `deskpost finish`, `desksupervise`. Skills: worker-desk, pr-shepherd, install | Blocked by item 1, then by `deskdispatch` |
-| `deskdispatch` | Admission, claim, worktree, worker instructions and stamp, in that order (`C/deskdispatch/dispatch.go`) | `F/brief/eligible.go` `Eligible`; `F/control/control.go` `dispatch`, `SpecFor`. **MISSING**: picking up new briefs by itself | Runs it: `statusgen/verifieradmission.go:36`, `statusgen/containerbracket.go:1146`. `verifyloop` prints its command. Skills: every desk | Blocked by items 1 and 5, and by `verifyrun` |
+| `deskclaim-ref` | One holder per brief across machines, by compare-and-swap on `refs/dispatch/<id>` (`C/deskclaim-ref/claim.go:226`) | For fleet's own jobs: `jobs UNIQUE (repo, key)` and `one_live_attempt`. Shared with the old path: `F/control/claims.go` takes, renews and releases the same ref | Runs it: `C/deskdispatch/dispatch.go:1499`, `C/deskwt/briefhandoff.go:46`. Use the same refs: `deskpost finish`, `desksupervise`. Skills: worker-desk, pr-shepherd, install | Item 1 is done. Blocked by `deskdispatch` |
+| `deskdispatch` | Admission, claim, worktree, worker instructions and stamp, in that order (`C/deskdispatch/dispatch.go`) | `F/brief/eligible.go` `Eligible`; `F/control/control.go` `dispatch`, `SpecFor`; `F/control/intake.go` | Runs it: `statusgen/verifieradmission.go:36`, `statusgen/containerbracket.go:1146`. `verifyloop` prints its command. Skills: every desk | Items 1 and 5 are done. Blocked by `verifyrun` |
 | `fanoutloop` | Picks the next briefs and skips those that already have a pull request (`C/fanoutloop/represented.go:88`) | `F/control/control.go` `dispatch`; `F/brief/git.go` `Delivered`. **MISSING**: skipping a brief that has an open pull request from the old path | Skill: worker-desk | Blocked by items 1 and 5 |
 | `desksupervise` | Finds dead workers and frees their claims (`C/desksupervise/sweep.go:56`, `actions.go:55`); stops one run (`stop.go:36`) | `F/control/control.go` `pods`, `Lose`; `F/store/store.go` `Stop`; `F/control/owner.go` `Cancel` | Runs it: `C/cellctl/lifecycle.go:813`. Skills: worker-desk, review-desk, verify-desk | Goes with `deskdispatch` |
 | `loopengine` | Claim, run, retry, land and crash recovery for a desk loop (`K/loopengine/engine.go:345`, `claim.go:192`, `recover.go:61`) | `F/control` as a whole | Imported by `commsloop`, `scanloop`, `verifyloop`, `fanoutloop`, `desksupervise`, `deskdispatch` and `K/runnertable` | **Keep** until `commsloop` and `scanloop` have a home; fleet does neither job |
@@ -28,7 +28,7 @@ Three limits on this list:
 | `statusgen` board and `STATUS.md` | The published state of every brief and what is next (`statusgen/nextup.go:878`, `emit.go:245`) | `F/brief/lifecycle.go` `BoardState`, `F/server/board.go`. **MISSING**: writing any state back to git | Workflow `assay-statusgen.yml`; `deskboard`, `deskevidence`, `deskmerge`, `deskpreflight`, `deskreconcile`, `scanloop` and `deskinbox` run `statusgen`; every desk skill | Last. Needs items 2 to 5 first |
 | `deskevidence` | Only the verifier identity writes evidence, and an undecided run cannot displace a pass (`C/deskevidence/deskevidence.go:135`, `verdictgate.go:64`) | `evidence` table (append-only) and `F/control/result.go` `Accept`, `judge`. **MISSING**: the rows in git | Skills: verify-desk, install. Verifier prompt in `deskdispatch` | Blocked by items 2 and 3 |
 | `tools/evidence-automerge` | Merges a ready evidence pull request after two reviews and green checks (`merge_clean.py`) | Not needed once fleet writes evidence itself | Workflow `evidence-automerge.yml`, every 15 minutes | Goes with `deskevidence`. A maintainer must remove the workflow |
-| `verifyloop` | Picks landed briefs that owe a check run (`C/verifyloop/plan.go:301`) | `F/control/train.go` `built`. **MISSING**: finding them, and re-running after a later change | Skill: verify-desk | Blocked by items 5 and 6 |
+| `verifyloop` | Picks landed briefs that owe a check run (`C/verifyloop/plan.go:301`) | `F/control/train.go` `built`; found by `F/control/intake.go`. **MISSING**: re-running after a later change | Skill: verify-desk | Item 5 is done. Blocked by item 6 |
 | `verifyflow` | Orders those candidates (`K/verifyflow/plan.go:168`) | `F/control/control.go` `dispatch` order | Only `verifyloop` | Goes with `verifyloop` |
 | `statusgen verifyrun` | Runs each check row, judges it, and writes a witness row (`statusgen/verifyrun.go:3091`, `:596`, `:246`) | `F/worker/check.go` `check`, `row`; `F/worker/expect.go`. **MISSING**: rows that need a host, a service, a cluster or another shell; the run on the old base | Skills: verify-desk, review-desk, author-brief. Prompts in `deskdispatch` and `verifyloop` | Blocked by items 2, 6, 7 and 8 |
 | `images/verify-runner` | The pinned tool set the rows run in | The worker image. **MISSING**: proof that it holds the same tools | `verifyrun --in-container`, `release.yml` | Goes with `verifyrun`, after item 7 |
@@ -47,8 +47,8 @@ Three limits on this list:
 
 For `deskclaim-ref`, `verifyloop`, `verifyrun` and `deskevidence`, in this order:
 
-1. **Shared claim.** Before a build starts, take `refs/dispatch/<repo>--<stream>--<NN>` in the format `deskclaim-ref` writes. Release it when
-   the job ends. Hold the job if someone else has it. Then the two paths cannot build the same brief.
+1. **Shared claim.** Done (`F/control/claims.go`). It works only if `CLAIM_NAME` is the short name the old tools use and they keep their
+   claims on the forge (`ASSAY_CLAIM_STORE` unset). Fleet never takes over an abandoned claim; the old tool does.
 2. **Evidence in git.** After landing, append one witness row per check in the format of `statusgen/verifyrun.go:246`, and the line
    `**VERIFY: PASS**`. Commit it as the verifier identity, not the one that lands code, because `verifyflip` checks the author. This is
    a new kind of effect; the `effects` table allows four today.
@@ -56,9 +56,10 @@ For `deskclaim-ref`, `verifyloop`, `verifyrun` and `deskevidence`, in this order
    queue offers the brief again.
 4. **Review on the pull request.** Post the review as the reviewer identity, as an approval of the landed head. `statusgen/autoflip.go`
    moves a brief from verified to done only on that.
-5. **Submit by itself.** Watch main and submit briefs that can start, and landed briefs that owe a check run. Today a person runs
-   `fleet briefs import` and `fleet submit`, and a brief edited after that keeps its old text and checks (`owner.go` `Submit`).
-6. **Check again later.** Re-run a brief's rows when a file it declares changes. Fleet checks a job once.
+5. **Submit by itself.** Done (`F/control/intake.go`), off until `fleet set intake=on`. Still open: a job that failed its checks keeps
+   them, even when the brief's checks were the mistake and are corrected on main.
+6. **Check again later.** Re-run a brief's rows when a file it declares changes. Fleet checks a job once. Not small: the
+   declared files are a grammar of their own (`statusgen/briefdoc/declared.go`), and a job that is checked again must not stop what depends on it.
 7. **Same tools for the rows.** Prove the worker image holds what `images/verify-runner` holds. Decide which rows for a host, service,
    cluster or person fleet will run. They hold the job today.
 8. **Agreement test.** Run `verifyrun` and fleet on the same landed commits and compare every row. Any difference needs an

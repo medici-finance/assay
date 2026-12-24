@@ -25,6 +25,7 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/fakes"
 	"github.com/medici-finance/assay/fleet/internal/forge"
+	"github.com/medici-finance/assay/fleet/internal/gitx"
 )
 
 const (
@@ -512,5 +513,75 @@ func TestAppToken(t *testing.T) {
 	src, _ = forge.TokenFromEnv(srv.URL)
 	if get(src) != "t2" || get(src) != "t3" {
 		t.Error("expiring token was reused")
+	}
+}
+
+func TestClaimRefs(t *testing.T) {
+	b, ctx := newBench(t), t.Context()
+	const ref = "refs/dispatch/app--s--01"
+	get := func(want string) {
+		t.Helper()
+		if got, err := b.forge.FetchRef(ctx, b.local, repo, ref); got != want || err != nil {
+			t.Fatalf("%q %v, want %q", got, err, want)
+		}
+	}
+	tag := func(text string) string {
+		id, err := gitx.Repo(b.local).MakeTag(ctx, "dispatch/app--s--01", "assay dispatch-claim <dispatch-claim@assay.invalid>", text, time.Unix(1700000000, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	get("")
+	one, two := tag("one"), tag("two")
+	b.faults(fakes.Faults{AfterCut: 1, Count: 1})
+	want(t, "claim, answer lost", b.forge.SwapRef(ctx, b.local, repo, ref, one, ""), "unknown")
+	get(one)
+	want(t, "claim a held one", b.forge.SwapRef(ctx, b.local, repo, ref, two, ""), "moved")
+	want(t, "renew from the wrong one", b.forge.SwapRef(ctx, b.local, repo, ref, two, b.origin), "moved")
+	want(t, "renew", b.forge.SwapRef(ctx, b.local, repo, ref, two, one), "ok")
+	want(t, "release from the wrong one", b.forge.SwapRef(ctx, b.local, repo, ref, "", one), "moved")
+	// Someone else's claim, whose object this repository has never seen.
+	b.git("update-ref", "-d", "refs/fleet/seen/dispatch/app--s--01")
+	b.git("prune", "--expire=now")
+	get(two)
+	if text, at, err := gitx.Repo(b.local).Tag(ctx, two); text != "two" || at != 1700000000 || err != nil {
+		t.Error(text, at, err)
+	}
+	want(t, "release", b.forge.SwapRef(ctx, b.local, repo, ref, "", two), "ok")
+	get("")
+	for _, bad := range []string{"refs/heads/main", "refs/dispatch/a b", "refs/dispatch/../x", "main", "refs/dispatch/-x"} {
+		want(t, bad, b.forge.SwapRef(ctx, b.local, repo, bad, two, ""), "refused")
+	}
+	var kinds []string
+	for _, w := range b.state().Writes {
+		kinds = append(kinds, w.Kind+" "+w.Target)
+	}
+	if got := strings.Join(kinds, ","); got != "push "+ref+",push "+ref+",delete "+ref {
+		t.Error("the fake recorded:", got)
+	}
+	b.faults(fakes.Faults{Before502: 1, Count: 1})
+	_, err := b.forge.FetchRef(ctx, b.local, repo, ref)
+	want(t, "an absent ref while the forge is down", err, "unknown")
+}
+
+func TestOpenPRs(t *testing.T) {
+	b, ctx, none := newBench(t), t.Context(), ""
+	const n = 101 // more than a page
+	for i := range n {
+		name := fmt.Sprintf("old/%d", i)
+		if err := b.forge.Push(ctx, b.local, repo, name, b.commit(b.origin, name), &none); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.forge.OpenPR(ctx, repo, name, name, fmt.Sprintf("Brief: s/%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.forge.ClosePR(ctx, repo, 1); err != nil {
+		t.Fatal(err)
+	}
+	prs, err := b.forge.OpenPRs(ctx, repo)
+	if len(prs) != n-1 || err != nil || prs[0].Body != "Brief: s/100" {
+		t.Error(len(prs), err)
 	}
 }

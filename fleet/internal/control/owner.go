@@ -36,70 +36,85 @@ type NewJob struct {
 }
 
 // Submit queues jobs. A job that is already there is left as it is, so an import can be repeated. It returns how many were new.
-func (c *Controller) Submit(ctx context.Context, by string, jobs []NewJob) (int, error) {
-	added := 0
-	err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
-		for _, j := range jobs {
-			if strings.TrimSpace(j.Key) == "" || j.Brief == "" && j.Done == "" {
-				return fmt.Errorf("%w: a job needs a key and a brief", ErrNo)
-			}
-			if j.Gate == "" {
-				j.Gate = "human" // unknown is not permission
-			}
-			if j.MaxTries == 0 {
-				j.MaxTries = 3
-			}
-			if j.DataClass == "" {
-				j.DataClass = "real"
-			}
-			if j.Checks == nil {
-				j.Checks = []api.Check{}
-			}
-			if j.Depends == nil {
-				j.Depends = []string{}
-			}
-			seen := map[string]bool{}
-			for _, k := range j.Checks {
-				if k.ID == "" || seen[k.ID] {
-					return fmt.Errorf("%w: %s has a missing or repeated check id %q", ErrNo, j.Key, k.ID)
-				}
-				seen[k.ID] = true
-			}
-			raw, err := json.Marshal(j.Checks)
-			if err != nil {
-				return err
-			}
-			sum := sha256.Sum256(raw)
-			state, reason := "queued", ""
-			switch {
-			case j.Done != "":
-				state = "done"
-			case j.Hold != "":
-				state, reason = "held", j.Hold
-			case len(j.Checks) == 0:
-				state, reason = "held", "the brief has no checks that can run"
-			case j.Built:
-				state = "ready"
-			}
-			var id int64
-			err = tx.QueryRow(ctx, `INSERT INTO jobs (repo,key,title,brief_path,brief,checks,checks_sha,gate,depends,priority,max_tries,data_class,state,reason,landed_sha,built,ready_at)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,now()) ON CONFLICT (repo,key) DO NOTHING RETURNING id`,
-				c.Cfg.Repo, j.Key, oneLine(j.Title), j.BriefPath, clean(j.Brief), raw, hex.EncodeToString(sum[:]), j.Gate, j.Depends, j.Priority, j.MaxTries, j.DataClass, state, reason, j.Done, j.Built).Scan(&id)
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			added++
-			if err := store.Log(ctx, tx, store.Event{Job: id, Kind: "state", To: state, Actor: by, Detail: reason}); err != nil {
-				return err
-			}
-		}
-		return chains(ctx, tx, c.Cfg.Repo)
+func (c *Controller) Submit(ctx context.Context, by string, jobs []NewJob) (added int, err error) {
+	err = c.DB.Tx(ctx, func(tx pgx.Tx) error {
+		added, err = c.submit(ctx, tx, by, jobs)
+		return err
 	})
 	c.Wake()
 	return added, err
+}
+
+// initial is the state a job starts in, and why when it must wait for the owner.
+func (j NewJob) initial() (state, reason string) {
+	switch {
+	case j.Done != "":
+		return "done", ""
+	case j.Hold != "":
+		return "held", j.Hold
+	case len(j.Checks) == 0:
+		return "held", "the brief has no checks that can run"
+	case j.Built:
+		return "ready", ""
+	}
+	return "queued", ""
+}
+
+// frozen is how checks are stored, and the digest that names them.
+func frozen(checks []api.Check) (raw []byte, digest string, err error) {
+	if checks == nil {
+		checks = []api.Check{}
+	}
+	raw, err = json.Marshal(checks)
+	sum := sha256.Sum256(raw)
+	return raw, hex.EncodeToString(sum[:]), err
+}
+
+func (c *Controller) submit(ctx context.Context, tx pgx.Tx, by string, jobs []NewJob) (added int, err error) {
+	for _, j := range jobs {
+		if strings.TrimSpace(j.Key) == "" || j.Brief == "" && j.Done == "" {
+			return 0, fmt.Errorf("%w: a job needs a key and a brief", ErrNo)
+		}
+		if j.Gate == "" {
+			j.Gate = "human" // unknown is not permission
+		}
+		if j.MaxTries == 0 {
+			j.MaxTries = 3
+		}
+		if j.DataClass == "" {
+			j.DataClass = "real"
+		}
+		if j.Depends == nil {
+			j.Depends = []string{}
+		}
+		seen := map[string]bool{}
+		for _, k := range j.Checks {
+			if k.ID == "" || seen[k.ID] {
+				return 0, fmt.Errorf("%w: %s has a missing or repeated check id %q", ErrNo, j.Key, k.ID)
+			}
+			seen[k.ID] = true
+		}
+		raw, digest, err := frozen(j.Checks)
+		if err != nil {
+			return 0, err
+		}
+		state, reason := j.initial()
+		var id int64
+		err = tx.QueryRow(ctx, `INSERT INTO jobs (repo,key,title,brief_path,brief,checks,checks_sha,gate,depends,priority,max_tries,data_class,state,reason,landed_sha,built,ready_at)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,now()) ON CONFLICT (repo,key) DO NOTHING RETURNING id`,
+			c.Cfg.Repo, j.Key, oneLine(j.Title), j.BriefPath, clean(j.Brief), raw, digest, j.Gate, j.Depends, j.Priority, j.MaxTries, j.DataClass, state, reason, j.Done, j.Built).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		added++
+		if err := store.Log(ctx, tx, store.Event{Job: id, Kind: "state", To: state, Actor: by, Detail: reason}); err != nil {
+			return 0, err
+		}
+	}
+	return added, chains(ctx, tx, c.Cfg.Repo)
 }
 
 // chains notes for each open job how long a line of jobs waits for it, so that the start of the longest line goes first.
@@ -232,6 +247,7 @@ type Settings struct {
 	WritesPerHour *int     `json:"writes_per_hour"`
 	MergeMode     *string  `json:"merge_mode"`
 	DailyUSD      *float64 `json:"daily_usd_cap"`
+	Intake        *string  `json:"intake"` // on or off
 }
 
 // Set changes limits and records who did.
@@ -239,7 +255,7 @@ func (c *Controller) Set(ctx context.Context, by string, s Settings) error {
 	defer c.Wake()
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE control SET max_workers=coalesce($1,max_workers), writes_per_hour=coalesce($2,writes_per_hour),
-			merge_mode=coalesce($3,merge_mode), daily_usd_cap=coalesce($4,daily_usd_cap)`, s.MaxWorkers, s.WritesPerHour, s.MergeMode, s.DailyUSD); err != nil {
+			merge_mode=coalesce($3,merge_mode), daily_usd_cap=coalesce($4,daily_usd_cap), intake=coalesce($5,intake)`, s.MaxWorkers, s.WritesPerHour, s.MergeMode, s.DailyUSD, s.Intake); err != nil {
 			return fmt.Errorf("%w: %v", ErrNo, err)
 		}
 		raw, err := json.Marshal(s)

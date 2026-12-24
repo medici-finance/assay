@@ -238,3 +238,13 @@ func briefKey(v string) string {
 	}
 	return v
 }
+
+// Named lists the briefs, as lower-case "<stream>/<NN>", that a pull request's text says it builds.
+func Named(body string) (keys []string) {
+	for _, t := range trailers(body) {
+		if t[0] == "Brief" {
+			keys = append(keys, briefKey(t[1]))
+		}
+	}
+	return keys
+}

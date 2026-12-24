@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -75,6 +76,7 @@ type localForge struct {
 	lossy   float64
 	clash   float64 // another writer on the same branch
 	writes  int
+	open    []forge.PR
 	outside func() // runs before a landing now and then: someone else pushes to main
 }
 
@@ -114,10 +116,9 @@ func (f *localForge) OpenPR(_ context.Context, _, b, _, _ string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.writes++
-	if f.prs[b] != 0 {
-		return 0, fmt.Errorf("%w: exists", forge.ErrRefused)
+	if f.prs[b] == 0 { // the real one also answers with the pull request that is there
+		f.prs[b] = len(f.prs) + 1
 	}
-	f.prs[b] = len(f.prs) + 1
 	return f.prs[b], f.lose()
 }
 func (f *localForge) ClosePR(context.Context, string, int) error { return nil }
@@ -149,6 +150,41 @@ func (f *localForge) Push(_ context.Context, dir, _, b, sha string, old *string)
 	}
 	return f.lose()
 }
+func (f *localForge) OpenPRs(context.Context, string) ([]forge.PR, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.open), f.lose()
+}
+func (f *localForge) FetchRef(_ context.Context, dir, _, ref string) (string, error) {
+	if err := f.lose(); err != nil {
+		return "", err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id, err := f.run("rev-parse", "--quiet", "--verify", ref)
+	if err != nil {
+		return "", nil
+	}
+	if out, err := exec.Command("git", "-C", dir, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", f.dir, ref).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%v: %s", err, out)
+	}
+	return id, nil
+}
+func (f *localForge) SwapRef(_ context.Context, dir, _, ref, id, old string) error {
+	if err := f.lose(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.writes++
+	if out, err := exec.Command("git", "-C", dir, "push", "--quiet", "--force-with-lease="+ref+":"+old, f.dir, id+":"+ref).CombinedOutput(); err != nil {
+		if strings.Contains(string(out), "stale info") {
+			return forge.ErrMoved
+		}
+		return fmt.Errorf("%v: %s", err, out)
+	}
+	return f.lose()
+}
 func (f *localForge) Fetch(_ context.Context, dir, _ string) (string, error) {
 	if err := f.lose(); err != nil {
 		return "", err
@@ -167,6 +203,7 @@ type simPods struct {
 	pods map[string]*simPod
 	c    func() *Controller
 	peak int
+	wg   sync.WaitGroup
 	work func(ctx context.Context, c *Controller, token string) error
 }
 type simPod struct {
@@ -184,7 +221,9 @@ func (s *simPods) Create(_ context.Context, spec kube.PodSpec) error {
 	p := &simPod{Pod: kube.Pod{Name: spec.Name, Phase: "Running", Created: time.Now(), Ready: true}, kill: cancel}
 	s.pods[spec.Name] = p
 	s.peak = max(s.peak, len(s.pods))
+	s.wg.Add(1)
 	go func() {
+		defer s.wg.Done()
 		defer cancel()
 		err := s.work(ctx, s.c(), spec.Env["FLEET_TOKEN"])
 		s.mu.Lock()
@@ -334,6 +373,7 @@ type rig struct {
 	forge *localForge
 	pods  *simPods
 	dir   string
+	claim string // Config.Claim of its controllers
 	mu    sync.Mutex
 	cur   *Controller
 }
@@ -352,6 +392,7 @@ func newRig(t *testing.T) *rig {
 	git(t, seed, "push", "-q", bare, "main")
 	r.forge = &localForge{dir: bare, prs: map[string]int{}}
 	r.pods = &simPods{t: t, pods: map[string]*simPod{}, work: simWorker(t, r.dir)}
+	t.Cleanup(func() { _ = r.pods.DeleteAll(context.Background()); r.pods.wg.Wait() })
 	r.pods.c = func() *Controller { r.mu.Lock(); defer r.mu.Unlock(); return r.cur }
 	return r
 }
@@ -363,7 +404,7 @@ func (r *rig) controller(t *testing.T) (*Controller, func()) {
 		t.Fatal(err)
 	}
 	c := New(Deps{DB: r.db, Pods: r.pods, Forge: r.forge, Mirror: m, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Cfg: Config{Repo: "o/r", AttemptSecret: []byte("s"), Lease: 3 * time.Second, BuildLimit: time.Hour, CheckLimit: time.Hour, StartLimit: time.Minute,
+		Cfg: Config{Repo: "o/r", Claim: r.claim, DataClass: "fake", AttemptSecret: []byte("s"), Lease: 3 * time.Second, BuildLimit: time.Hour, CheckLimit: time.Hour, StartLimit: time.Minute,
 			MaxLosses: 1000, TrainDepth: 8, ForgeParallel: 4, Protected: func([]string, string) string { return "" }}})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -396,10 +437,26 @@ func (r *rig) count(t *testing.T, q string, args ...any) (n int) {
 	return n
 }
 
+// dump logs what is unfinished.
+func (r *rig) dump(t *testing.T) {
+	for _, q := range []string{`SELECT key,state,reason,tries,losses,claimed,claim_at,claim_after FROM jobs WHERE state<>'done' OR claimed`,
+		`SELECT job_id,kind,state,runs,error,extract(epoch from not_before-now())::int FROM effects WHERE state<>'done'`} {
+		rows, err := r.db.Query(context.Background(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			v, _ := rows.Values()
+			t.Log(v...)
+		}
+	}
+}
+
 // Every job lands exactly once while workers and controllers are killed at random, answers from the forge are lost, others push to
 // main, and for part of the time a second controller acts without the lock.
 func TestChaosLandsEveryJobOnce(t *testing.T) {
 	r := newRig(t)
+	r.claim = "r"
 	const jobs = 24
 	r.forge.lossy, r.forge.clash = 0.08, 0.2
 	ctx := context.Background()
@@ -421,16 +478,7 @@ func TestChaosLandsEveryJobOnce(t *testing.T) {
 	last := time.Now()
 	for r.count(t, `SELECT count(*) FROM jobs WHERE state<>'done'`) > 0 {
 		if time.Now().After(deadline) {
-			rows, _ := r.db.Query(ctx, `SELECT key,state,reason,tries,losses FROM jobs WHERE state<>'done'`)
-			for rows.Next() {
-				v, _ := rows.Values()
-				t.Log(v...)
-			}
-			rows, _ = r.db.Query(ctx, `SELECT job_id,kind,state,runs,error,extract(epoch from not_before-now())::int FROM effects WHERE state<>'done'`)
-			for rows.Next() {
-				v, _ := rows.Values()
-				t.Log(v...)
-			}
+			r.dump(t)
 			t.Fatal("not finished")
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -456,6 +504,9 @@ func TestChaosLandsEveryJobOnce(t *testing.T) {
 			old()
 		}
 	}
+	eventually(t, "every claim given back", func() bool {
+		return git(t, r.forge.dir, "for-each-ref", "refs/dispatch") == "" && r.count(t, `SELECT count(*) FROM jobs WHERE claimed`) == 0
+	})
 	stop()
 	lost := r.count(t, `SELECT count(*) FROM attempts WHERE outcome='lost'`)
 	t.Logf("%d controller restarts, %d workers lost, peak %d pods, %d forge writes", restarts, lost, r.pods.peak, r.forge.writes)

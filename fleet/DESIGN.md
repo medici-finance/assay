@@ -54,7 +54,18 @@ Inside a worker pod, code under test is kept from the token and from later check
 7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. A
    worker that cannot reach the controller for `lease_seconds` kills its own process group.
 8. Worker loss (crash, eviction, node restart, stop) never uses up a try. Only a wrong result does.
-9. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
+9. No build starts without the claim that the old tools use too (`refs/dispatch/<repo>--<stream>--<NN>`, `internal/control/claims.go`).
+   Only a claim that names this job is ever changed. It is renewed hourly during a build, because the old tool takes over a claim
+   after two hours; a build whose claim could not be renewed is ended. Claims are effects, so rules 3, 7 and the cap hold for them.
+10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
+
+## Intake
+
+With `intake=on` the controller reads the briefs whenever main moves, and every ten minutes (`internal/control/intake.go`). It submits
+briefs that can start and landed ones whose checks are owed; not one that an open pull request names in a `Brief:` line. A job that
+no worker has had follows its brief: text, checks and gate are replaced, and it is cancelled when the brief is removed or parked, and
+queued again when the brief comes back. After that the brief is frozen and a change is only noted in the job's history. What the
+owner cancelled or released stays so. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
 
 ## Attempt API (worker -> controller), `Authorization: Bearer <attempt token>`
 
