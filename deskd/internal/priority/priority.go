@@ -29,6 +29,9 @@ type Feed struct {
 	CellRoster *Roster
 	mu         sync.RWMutex
 	latest     map[string]adapter.FetchResult
+	// clean holds each repo's decisions from its last checked-clean read. A
+	// "not modified" answer refers to these, even when a read failed in between.
+	clean map[string][]adapter.RawIssue
 }
 
 func (f *Feed) RefreshCycle(ctx context.Context) {
@@ -46,13 +49,14 @@ func (f *Feed) Observe(repo string, res adapter.FetchResult) {
 	defer f.mu.Unlock()
 	if f.latest == nil {
 		f.latest = make(map[string]adapter.FetchResult)
+		f.clean = make(map[string][]adapter.RawIssue)
 	}
 	if res.Health.NotModified {
-		prev, ok := f.latest[repo]
-		if !ok || prev.Health.Assessment.Confidence != domain.CheckedClean {
+		issues, ok := f.clean[repo]
+		if !ok {
 			return
 		}
-		res.Issues = prev.Issues
+		res.Issues = issues
 	} else {
 		var decisions []adapter.RawIssue
 		for _, iss := range res.Issues {
@@ -61,6 +65,9 @@ func (f *Feed) Observe(repo string, res adapter.FetchResult) {
 			}
 		}
 		res.Issues = decisions
+		if res.Health.Assessment.Confidence == domain.CheckedClean {
+			f.clean[repo] = decisions
+		}
 	}
 	f.latest[repo] = res
 }
