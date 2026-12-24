@@ -155,17 +155,18 @@ func TestResultsThatAreRefused(t *testing.T) {
 	set(t, c, "auto", 1, 100000)
 	r.submit(t, c, 1)
 	eventually(t, "attempt", func() bool { return r.count(t, `SELECT count(*) FROM attempts WHERE running_at IS NOT NULL`) == 1 })
+	id := int64(r.count(t, `SELECT max(id) FROM attempts`))
 	send := func(id int64, v api.Result) error { b, _ := json.Marshal(v); return c.Accept(ctx, id, b) }
-	if err := send(1, api.Result{Outcome: "ok", Head: "x", Bundle: []byte("junk")}); !errors.Is(err, ErrBad) {
+	if err := send(id, api.Result{Outcome: "ok", Head: "x", Bundle: []byte("junk")}); !errors.Is(err, ErrBad) {
 		t.Errorf("junk bundle: %v", err)
 	}
-	if err := send(1, api.Result{Outcome: "perfect"}); !errors.Is(err, ErrBad) {
+	if err := send(id, api.Result{Outcome: "perfect"}); !errors.Is(err, ErrBad) {
 		t.Errorf("unknown outcome: %v", err)
 	}
-	if err := c.Lose(ctx, 1, "test"); err != nil {
+	if err := c.Lose(ctx, id, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := send(1, api.Result{Outcome: "wrong"}); !errors.Is(err, ErrGone) {
+	if err := send(id, api.Result{Outcome: "wrong"}); !errors.Is(err, ErrGone) {
 		t.Errorf("late result: %v", err)
 	}
 	if n := r.count(t, `SELECT tries FROM jobs`); n != 0 {

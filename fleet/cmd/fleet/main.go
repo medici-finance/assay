@@ -65,7 +65,7 @@ func main() {
 	case "stop":
 		if len(args) == 1 && args[0] == "--db" {
 			var db *store.DB
-			if db, err = store.Open(ctx, os.Getenv("DATABASE_URL"), 10*time.Second); err == nil {
+			if db, err = store.Connect(ctx, os.Getenv("DATABASE_URL")); err == nil { // no schema work: nothing may stand in the way of a stop
 				err = db.Stop(ctx, "owner")
 			}
 			break

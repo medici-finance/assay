@@ -434,6 +434,9 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	r := &rig{db: testDB(t), dir: t.TempDir()}
+	if _, err := r.db.Exec(context.Background(), `UPDATE control SET daily_usd_cap=1000`); err != nil {
+		t.Fatal(err)
+	}
 	bare := filepath.Join(r.dir, "forge.git")
 	git(t, r.dir, "init", "-q", "--bare", "--initial-branch=main", bare)
 	seed := filepath.Join(r.dir, "seed")

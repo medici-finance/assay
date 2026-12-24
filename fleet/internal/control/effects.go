@@ -28,12 +28,13 @@ type effect struct {
 
 // want is an effect's payload.
 type want struct {
-	SHA     string  `json:"sha,omitempty"`
-	Parent  string  `json:"parent,omitempty"`
-	Branch  string  `json:"branch,omitempty"`  // evidence only, as are the two below
-	Head    string  `json:"head,omitempty"`    // the batch that SHA merges into Parent
-	At      int64   `json:"at,omitempty"`      // commit time
-	Records []int64 `json:"records,omitempty"` // what the batch holds
+	SHA     string   `json:"sha,omitempty"`
+	Parent  string   `json:"parent,omitempty"`
+	Branch  string   `json:"branch,omitempty"`  // evidence only, as are the two below
+	Head    string   `json:"head,omitempty"`    // the batch that SHA merges into Parent
+	At      int64    `json:"at,omitempty"`      // commit time
+	Records []int64  `json:"records,omitempty"` // what the batch holds
+	Moves   []string `json:"moves,omitempty"`   // the briefs whose board row it moves
 }
 
 // startEffects runs due forge writes, oldest first per job, a few at a time.
@@ -107,6 +108,9 @@ func (e effect) branch() string {
 
 var errHeldBack = errors.New("not now")
 
+// errNoLeave: the landing was allowed when it was wanted and is not any more. The job goes back to wait for approval.
+var errNoLeave = fmt.Errorf("%w: the owner's approval is needed now", forge.ErrMoved)
+
 // runEffect looks first, writes at most once per run, and leaves an unknown outcome for the next look.
 func (c *Controller) runEffect(ctx context.Context, e effect) error {
 	done, result, err := c.look(ctx, &e)
@@ -127,7 +131,7 @@ func (c *Controller) runEffect(ctx context.Context, e effect) error {
 		c.effectMu.Unlock()
 		return c.later(ctx, e, rl.After, err)
 	case errors.Is(err, forge.ErrMoved) && (e.kind == "land" || e.kind == "evidence_land"): // for a branch it means a second writer got in the way: look again
-		return c.moved(ctx, e)
+		return c.moved(ctx, e, err)
 	case errors.Is(err, errRebuild) && e.lane == "evidence":
 		return c.refused(ctx, e, err)
 	case errors.Is(err, errRebuild) && e.kind == "push":
@@ -217,6 +221,15 @@ func (c *Controller) admit(ctx context.Context, e effect) error {
 		}
 		if e.kind == "evidence_land" && mode != "auto" {
 			return errRebuild // the owner took back the permission; a person merges it now
+		}
+		if e.kind == "land" { // asked when it was wanted, and again now: it may have waited a long time
+			var may bool
+			if err := tx.QueryRow(ctx, `SELECT approved_sha=head_sha OR ($2='auto' AND gate='model') FROM jobs WHERE id=$1`, e.job, mode).Scan(&may); err != nil {
+				return err
+			}
+			if !may {
+				return errNoLeave
+			}
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM writes WHERE at > now()-interval '1 hour'`).Scan(&used); err != nil {
 			return err
@@ -333,7 +346,11 @@ func (c *Controller) finish(ctx context.Context, e effect, result map[string]any
 }
 
 // moved: main is no longer the candidate's parent and does not contain the candidate, so it can never land. Make a new one.
-func (c *Controller) moved(ctx context.Context, e effect) error {
+func (c *Controller) moved(ctx context.Context, e effect, err error) error {
+	why := "main moved"
+	if errors.Is(err, errNoLeave) {
+		why = "the owner's approval is needed now"
+	}
 	if !e.ofJob() {
 		return c.refused(ctx, e, errors.New("main moved")) // the next look makes a new merge
 	}
@@ -342,7 +359,7 @@ func (c *Controller) moved(ctx context.Context, e effect) error {
 		if err := tx.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1 FOR UPDATE`, e.job).Scan(&state); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error='main moved' WHERE id=$1 AND state='wanted'`, e.id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=$2 WHERE id=$1 AND state='wanted'`, e.id, why); err != nil {
 			return err
 		}
 		if state != "landing" {
@@ -352,7 +369,7 @@ func (c *Controller) moved(ctx context.Context, e effect) error {
 		if _, err := tx.Exec(ctx, `UPDATE candidates SET verdict='stale' WHERE job_id=$1 AND sha=$2`, e.job, e.want.SHA); err != nil {
 			return err
 		}
-		return store.Move(ctx, tx, e.job, "landing", "ready", "controller", "main moved")
+		return store.Move(ctx, tx, e.job, "landing", "ready", "controller", why)
 	})
 }
 

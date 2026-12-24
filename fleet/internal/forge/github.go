@@ -238,11 +238,22 @@ func (g *github) OpenPRs(ctx context.Context, repo string) (all []PR, err error)
 		return nil, err
 	}
 	for page := 1; page <= 50; page++ {
-		var prs []PR
+		var prs []struct {
+			PR
+			Head struct {
+				Repo struct {
+					Name string `json:"full_name"`
+				} `json:"repo"`
+			} `json:"head"`
+		}
 		if err := g.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls?state=open&per_page=100&page=%d", repo, page), nil, &prs); err != nil {
 			return nil, err
 		}
-		all = append(all, prs...)
+		for _, p := range prs {
+			if strings.EqualFold(p.Head.Repo.Name, repo) { // a stranger's fork must not speak for a brief
+				all = append(all, p.PR)
+			}
+		}
 		if len(prs) < 100 {
 			return all, nil
 		}

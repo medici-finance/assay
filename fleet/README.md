@@ -31,6 +31,8 @@ To write evidence into the briefs and approve pull requests, the fleet needs two
 `VERIFIER_FORGE_APP_KEY_FILE` and `REVIEWER_FORGE_APP_KEY_FILE`. Without them the evidence stays in the database, and the board says
 how much is owed.
 
+For the first run on real GitHub, follow [SETUP.md](SETUP.md).
+
 ## Try it without a real forge or model
 
 On a throwaway cluster only:

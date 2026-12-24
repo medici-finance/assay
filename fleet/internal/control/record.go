@@ -187,6 +187,7 @@ type recorded struct {
 	files map[string]string // what is missing, by path
 	at    time.Time         // end of the latest run in needs
 	batch string            // the batch that was tried on this main
+	moves []string          // board rows that go to verified
 	merge want              // the commit that would land it; empty when it does not fit
 }
 
@@ -275,6 +276,7 @@ func (c *Controller) compose(ctx context.Context, main string, runs []run) (reco
 				return out, err
 			}
 			need(board, flipped)
+			out.moves = append(out.moves, r.key)
 		default:
 			out.state[r.id] = "written"
 		}
@@ -396,7 +398,7 @@ func (c *Controller) record(ctx context.Context) error {
 		if err := json.Unmarshal(raw, &batch); err != nil {
 			return err
 		}
-		if state == "done" && slices.Equal(batch.Records, plan.needs) {
+		if state == "done" && slices.Equal(batch.Records, plan.needs) && slices.Equal(batch.Moves, plan.moves) {
 			if c.known.batch != batch.SHA {
 				c.git.Lock()
 				merge, err := c.mergeBatch(ctx, main, batch)
@@ -422,7 +424,7 @@ func (c *Controller) record(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	next := want{SHA: sha, Parent: main, Records: plan.needs, Branch: "fleet/evidence-" + sha[:12]}
+	next := want{SHA: sha, Parent: main, Records: plan.needs, Moves: plan.moves, Branch: "fleet/evidence-" + sha[:12]}
 	if !first { // go on with the same pull request while it is open
 		n, err := c.Verifier.Forge.FindPR(ctx, c.Cfg.Repo, batch.Branch)
 		if err != nil {

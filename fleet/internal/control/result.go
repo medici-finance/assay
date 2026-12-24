@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -120,6 +121,8 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	})
 }
 
+var shaRE = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
+
 // clean makes worker output storable: PostgreSQL text has no NUL.
 func clean(s string) string { return strings.ReplaceAll(strings.ToValidUTF8(s, "?"), "\x00", "") }
 
@@ -146,8 +149,8 @@ func (c *Controller) publish(ctx context.Context, tx pgx.Tx, job int64, from, he
 	return store.Move(ctx, tx, job, "publishing", "reviewing", "controller", "already published") // the same commit as before
 }
 
-// again wants an effect once, and once more if it was dropped.
-const again = `ON CONFLICT (key) DO UPDATE SET state='wanted', not_before=now(), done_at=NULL WHERE effects.state='dropped'`
+// again wants an effect once, and once more if it was dropped; then it goes behind what was wanted before it.
+const again = `ON CONFLICT (key) DO UPDATE SET id=nextval('effects_id_seq'), state='wanted', not_before=now(), done_at=NULL WHERE effects.state='dropped'`
 
 // sendBack returns a wrong result to the queue with the reason, until the tries are used up.
 func (c *Controller) sendBack(ctx context.Context, tx pgx.Tx, job int64, from string, tries, maxTries int, actor, why string) error {
@@ -219,6 +222,9 @@ func (c *Controller) judge(ctx context.Context, job int64, kind string, r *api.R
 		cmd, ok := want[row.ID]
 		if !ok || (kind == "check" && cmd != row.Command) {
 			return fmt.Errorf("%w: row %q was not asked for", ErrBad, row.ID)
+		}
+		if !shaRE.MatchString(row.OutputSHA) { // it goes into the brief
+			return fmt.Errorf("%w: row %q has an output hash that is none", ErrBad, row.ID)
 		}
 		delete(want, row.ID)
 		if !row.Pass {

@@ -19,8 +19,8 @@ var schema string
 // DB is the connection pool plus the few operations every part shares.
 type DB struct{ *pgxpool.Pool }
 
-// Open connects, waiting up to wait for the server, and applies the schema.
-func Open(ctx context.Context, dsn string, wait time.Duration) (*DB, error) {
+// Connect opens the database as it is.
+func Connect(ctx context.Context, dsn string) (*DB, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, errors.New("database address is not valid") // never echo it: it holds a password
@@ -30,6 +30,16 @@ func Open(ctx context.Context, dsn string, wait time.Duration) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	return &DB{pool}, nil
+}
+
+// Open connects, waiting up to wait for the server, and applies the schema.
+func Open(ctx context.Context, dsn string, wait time.Duration) (*DB, error) {
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	pool := db.Pool
 	for deadline := time.Now().Add(wait); ; {
 		// One applier at a time; concurrent CREATE ... IF NOT EXISTS can otherwise collide.
 		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
@@ -41,9 +51,9 @@ func Open(ctx context.Context, dsn string, wait time.Duration) (*DB, error) {
 		})
 		var pg *pgconn.PgError
 		if err == nil {
-			return &DB{pool}, nil
+			return db, nil
 		}
-		starting := errors.As(err, &pg) && pg.Code[:2] == "57"
+		starting := errors.As(err, &pg) && (pg.Code[:2] == "57" || pg.Code == "40P01") // starting up, or a deadlock with a running controller
 		if time.Now().After(deadline) || (pg != nil && !starting) {
 			pool.Close()
 			return nil, fmt.Errorf("database: %w", err)

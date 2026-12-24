@@ -78,7 +78,23 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 	}
 	c.git.Lock()
 	all, err := brief.ParseCommit(string(c.Mirror), main)
+	var briefs, uids map[string]string
+	if err == nil { // main itself knows what the fleet has landed, also when the database was restored and does not
+		briefs, err = c.Mirror.Trailers(ctx, "", main, "Brief")
+	}
+	if err == nil {
+		uids, err = c.Mirror.Trailers(ctx, "", main, "Fleet-Job")
+	}
 	c.git.Unlock()
+	ours := map[string]bool{}
+	for _, sha := range uids {
+		ours[sha] = true
+	}
+	for key, sha := range briefs {
+		if ours[sha] {
+			finished = append(finished, key)
+		}
+	}
 	if err != nil {
 		return err
 	}

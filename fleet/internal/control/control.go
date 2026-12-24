@@ -194,6 +194,11 @@ func (c *Controller) lead(ctx context.Context) error {
 			_ = conn.Conn().Close(u)
 		}
 	}()
+	// Workers of a database that was since restored may still run. Attempt numbers start above the clock's seconds, so that none is
+	// given out twice and no old token opens a new attempt.
+	if _, err := conn.Exec(ctx, `SELECT setval('attempts_id_seq', greatest((SELECT last_value FROM attempts_id_seq), extract(epoch FROM now())::bigint))`); err != nil {
+		return err
+	}
 	c.Log.Info("leading")
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -283,7 +288,11 @@ func (c *Controller) pods(ctx context.Context) error {
 		switch {
 		case !ok && !a.ran:
 			// Chosen but never started: the controller died in between, or the cluster refused. Creating is repeatable.
-			errs = append(errs, c.create(ctx, a.id, a.job, a.kind, a.pod))
+			err := c.create(ctx, a.id, a.job, a.kind, a.pod)
+			if err != nil && a.age > c.Cfg.StartLimit.Seconds() {
+				err = c.Lose(ctx, a.id, "the cluster refused the pod: "+err.Error())
+			}
+			errs = append(errs, err)
 		case !ok:
 			errs = append(errs, c.Lose(ctx, a.id, "pod disappeared"))
 		case p.Phase == "Failed" || p.Phase == "Succeeded":
@@ -354,12 +363,23 @@ func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error 
 	})
 }
 
+// noBudget: a tenth of the day's model budget is kept for workers that are running, so that new ones do not start only to wait.
+const noBudget = `(SELECT coalesce(sum(usd),0) FROM usage WHERE at>=date_trunc('day',now())) >= 0.9*daily_usd_cap`
+
+const budgetReason = "Waits for model budget: today's is used up, or the owner has set none"
+
 // explain says on each waiting job which other jobs it waits for, so that one that can never start is not silent.
 func (c *Controller) explain(ctx context.Context) error {
 	_, err := c.DB.Exec(ctx, `UPDATE jobs j SET reason=w.why FROM (
 		SELECT q.id, coalesce('Waits for '||string_agg(d||' ('||coalesce(p.state,'not submitted')||')', ', ' ORDER BY d) FILTER (WHERE p.state IS DISTINCT FROM 'done'),'') why
 		FROM jobs q CROSS JOIN unnest(q.depends) d LEFT JOIN jobs p ON p.repo=q.repo AND p.key=d WHERE q.state='queued' GROUP BY q.id) w
 		WHERE j.id=w.id AND j.state='queued' AND j.reason<>w.why AND (w.why<>'' OR j.claim_after IS NULL)`)
+	if err != nil {
+		return err
+	}
+	// Said only where no other reason stands, and taken back when there is budget again.
+	_, err = c.DB.Exec(ctx, `UPDATE jobs j SET reason=CASE WHEN b.out THEN $1 ELSE '' END FROM (SELECT `+noBudget+` AS out FROM control) b
+		WHERE j.state IN ('queued','reviewing') AND j.reason=CASE WHEN b.out THEN '' ELSE $1 END`, budgetReason)
 	return err
 }
 
@@ -374,8 +394,9 @@ func (c *Controller) dispatch(ctx context.Context) error {
 			id = 0
 			var stopped bool
 			var limit, live, starting int
+			var broke bool
 			// Shares the row with the stop: either this commits first and the stop ends the attempt, or it sees the stop.
-			if err := tx.QueryRow(ctx, `SELECT stopped, max_workers FROM control FOR SHARE`).Scan(&stopped, &limit); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT stopped, max_workers, `+noBudget+` FROM control FOR SHARE`).Scan(&stopped, &limit, &broke); err != nil {
 				return err
 			}
 			if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE running_at IS NULL) FROM attempts WHERE live`).Scan(&live, &starting); err != nil {
@@ -388,11 +409,11 @@ func (c *Controller) dispatch(ctx context.Context) error {
 			err := tx.QueryRow(ctx, `
 				SELECT j.id, j.state, w.kind, w.subject FROM jobs j CROSS JOIN LATERAL (
 				  SELECT 'check' AS kind, 1 AS o, k.sha AS subject FROM candidates k WHERE j.state='ready' AND k.job_id=j.id AND k.verdict='' AND k.head_sha=j.head_sha
-				  UNION ALL SELECT 'review', 2, j.head_sha WHERE j.state='reviewing'
-				  UNION ALL SELECT 'build', 3, '' WHERE $1 AND j.state='queued' AND ($2 OR j.claim_at>now()-$3::float8*interval '1 second') AND NOT EXISTS (
+				  UNION ALL SELECT 'review', 2, j.head_sha WHERE NOT $4 AND j.state='reviewing'
+				  UNION ALL SELECT 'build', 3, '' WHERE $1 AND NOT $4 AND j.state='queued' AND ($2 OR j.claim_at>now()-$3::float8*interval '1 second') AND NOT EXISTS (
 				    SELECT 1 FROM unnest(j.depends) d WHERE NOT EXISTS (SELECT 1 FROM jobs p WHERE p.repo=j.repo AND p.key=d AND p.state='done'))
 				) w WHERE NOT EXISTS (SELECT 1 FROM attempts a WHERE a.job_id=j.id AND a.live)
-				ORDER BY w.o, j.priority DESC, j.chain DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, mainErr == nil, c.Cfg.Claim == "", claimStart.Seconds()).Scan(&job, &state, &kind, &subject)
+				ORDER BY w.o, j.priority DESC, j.chain DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, mainErr == nil, c.Cfg.Claim == "", claimStart.Seconds(), broke).Scan(&job, &state, &kind, &subject)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}

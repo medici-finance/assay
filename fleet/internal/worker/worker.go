@@ -85,18 +85,19 @@ func Main(ctx context.Context) int {
 }
 
 type worker struct {
-	cfg   Config
-	spec  api.Spec
-	repo  string
-	home  string
-	tmp   string
-	pure  pristine      // check: what every row's checkout is made from
-	ran   bool          // check: a row has run
-	term  chan struct{} // a SIGTERM that may not be believed
-	http  *http.Client
-	procs procs
-	over  context.CancelCauseFunc // ends the attempt
-	ready atomic.Bool             // the checkout is there: from now on time is spent on the job itself
+	cfg     Config
+	spec    api.Spec
+	repo    string
+	home    string
+	tmp     string
+	pure    pristine      // check: what every row's checkout is made from
+	ran     bool          // check: a row has run
+	term    chan struct{} // a SIGTERM that may not be believed
+	http    *http.Client
+	procs   procs
+	over    context.CancelCauseFunc // ends the attempt
+	waiting atomic.Bool             // the last model call was put off (429): time that passes is not the job's fault
+	ready   atomic.Bool             // the checkout is there: from now on time is spent on the job itself
 }
 
 // Run carries out one attempt. Nil means the controller has the result.
@@ -174,7 +175,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if life.Err() != nil {
 		return stopCause(life, a.err)
 	}
-	if errors.Is(a.err, errTimeLimit) && w.ready.Load() {
+	if errors.Is(a.err, errTimeLimit) && w.ready.Load() && !w.waiting.Load() {
 		a = answer{res: wrong("time limit")}
 	}
 	if a.err != nil {
@@ -311,6 +312,7 @@ func (w *worker) retry(ctx context.Context, f func() error) error {
 	for {
 		err := f()
 		if err == nil || errors.Is(err, ErrStopped) {
+			w.waiting.Store(false)
 			return err
 		}
 		pause := wait/2 + rand.N(wait/2+1)
@@ -320,6 +322,7 @@ func (w *worker) retry(ctx context.Context, f func() error) error {
 				return err
 			}
 			pause = max(pause, se.after)
+			w.waiting.Store(se.code == http.StatusTooManyRequests)
 		}
 		select {
 		case <-ctx.Done():

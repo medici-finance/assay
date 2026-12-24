@@ -36,6 +36,9 @@ type gitRef struct {
 	Ref   string `json:"ref"`
 	SHA   string `json:"sha"`
 	Label string `json:"label,omitempty"`
+	Repo  struct {
+		Name string `json:"full_name"`
+	} `json:"repo"`
 }
 
 // PR is a pull request, in GitHub's JSON shape.
@@ -589,7 +592,7 @@ func (f *Forge) listPRs(w http.ResponseWriter, r *http.Request, repo string) {
 	if n, err := strconv.Atoi(q.Get("page")); err == nil && n > 0 {
 		page = n
 	}
-	list := []*PR{}
+	list := []PR{}
 	for _, pr := range slices.Backward(f.st.PRs) { // newest first
 		if pr.Repo != repo || state != "all" && pr.State != state || q.Get("base") != "" && pr.Base.Ref != q.Get("base") {
 			continue
@@ -598,7 +601,11 @@ func (f *Forge) listPRs(w http.ResponseWriter, r *http.Request, repo string) {
 		if head := q.Get("head"); strings.Contains(head, ":") && pr.Head.Label != head {
 			continue
 		}
-		list = append(list, pr)
+		one := *pr
+		if one.Head.Repo.Name == "" { // a test may name a fork
+			one.Head.Repo.Name = repo
+		}
+		list = append(list, one)
 	}
 	from := min((page-1)*size, len(list))
 	reply(w, 200, list[from:min(from+size, len(list))])
