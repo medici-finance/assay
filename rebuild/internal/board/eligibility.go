@@ -40,6 +40,7 @@ func (b *Brief) humanPassed() bool {
 // eligibility evaluates every brief's depends:, gates: and feathers: from the tree alone.
 func (v *View) eligibility() map[string]*Eligibility {
 	return once(v, "eligibility", func() map[string]*Eligibility {
+		v.receipts() // asked for even when no brief waits on one
 		out := map[string]*Eligibility{}
 		for _, s := range v.universe {
 			for i := range s.Briefs {

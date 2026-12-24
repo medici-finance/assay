@@ -53,6 +53,8 @@ Each of these is reachable only with an answer the forge does not document, or n
 - deskperf and deskroster built for a system that is neither Linux, macOS nor Windows: the old code said "process start time could not be read" and the like; the new code does not build there. No release is made for one.
 - verifyloop: a brief whose last line is the header of a Verify table made the old planner die with a Go panic (exit 2); the new one finds no rows.
 - verifyloop: with several invalid entries in the runner table the old error named one of them at random; the new one always names the first.
+- statusgen: where a first-version approval misses several of its columns, the old refusal named one of them at random; the new one always names the first.
+- statusgen with `ASSAY_TELEMETRY=1`: the times in the performance record, and its counts of git and file reads, are the new program's, which reads each thing once.
 
 # Not carried over
 
@@ -74,6 +76,7 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - preflight "write transport probe failed" (`checkWriteTransport`): the old probe never returned an error; every failure is an inconclusive or rejected verdict, which are kept.
 - `DeliveredLocalBrief`'s comparison of the brief's repository: a trailer never carries one there.
 - `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
+- statusgen `readMilestoneAcceptance`, `milestoneAcceptanceObservation` and what only they use (`milestoneacceptance.go`): named nowhere but in their own tests.
 - statusgen `darSyncCheck`: `--lint` does call it, but the function is one line, `return nil, nil` (`openstub.go`), and no other build of it exists in the tree.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
 - deskpushguard: "could not open the repository" once a ref has already resolved in it, and the error returns of `checkRegisterIDCollisions` and `checkForeignCommits`, which are always nil.
