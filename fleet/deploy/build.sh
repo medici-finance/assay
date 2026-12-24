@@ -10,7 +10,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 fleet=$(dirname "$here")
 tag=${TAG:-dev}
-k3s= stub= hub= worker= modules=
+k3s= stub= hub= worker= modules= tagpg=
 while [ $# -gt 0 ]; do
   case $1 in
     --k3s) k3s=1 ;;
@@ -66,9 +66,9 @@ if [ -n "$k3s" ]; then
   if ! k3s ctr images ls -q | grep -qxF "docker.io/library/postgres@${pg#*@}"; then
     docker pull -q "$pg" >/dev/null
     docker tag "$pg" "${pg%@*}"
-    images+=("${pg%@*}")
+    images+=("${pg%@*}"); tagpg=1
   fi
   for i in "${images[@]}"; do docker save --platform "linux/$GOARCH" "$i" | k3s ctr images import --platform "linux/$GOARCH" -; done
-  k3s ctr images tag --force "docker.io/library/${pg%@*}" "docker.io/library/postgres@${pg#*@}" >/dev/null
+  [ -z "$tagpg" ] || k3s ctr images tag --force "docker.io/library/${pg%@*}" "docker.io/library/postgres@${pg#*@}" >/dev/null
 fi
 echo "built: ${images[*]}"
