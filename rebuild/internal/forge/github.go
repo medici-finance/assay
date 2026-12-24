@@ -260,11 +260,13 @@ type restPull struct {
 	MergeableState string `json:"mergeable_state"`
 }
 
+type restRepo struct {
+	FullName string `json:"full_name"`
+}
+
 type restRef struct {
 	SHA, Ref string
-	Repo     *struct {
-		FullName string `json:"full_name"`
-	}
+	Repo     *restRepo
 }
 
 func (w restPull) change() *PullRequest {

@@ -15,7 +15,10 @@ const trustNodes = `(first:100){pageInfo{hasNextPage} nodes{createdAt lastEdited
 
 const itemHead = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){`
 
-const issueTrustQuery = itemHead + `issue(number:$number){lastEditedAt comments` + trustNodes + `}}}`
+const (
+	issueTrustFields = `lastEditedAt comments` + trustNodes
+	issueTrustQuery  = itemHead + `issue(number:$number){` + issueTrustFields + `}}}`
+)
 
 const issueEventsQuery = `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){issue(number:$number)` +
 	`{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{createdAt author{` + actorFields + `}}}}}}`
@@ -31,22 +34,28 @@ type writing struct {
 
 // trustItem is an issue or a change with everything written on it.
 type trustItem struct {
-	LastEditedAt      json.RawMessage
+	LastEditedAt      edit
 	Comments, Reviews conn[writing]
 	ReviewThreads     conn[struct{ Comments conn[writing] }]
 }
 
+// edit is known when the forge says when, or that there was none.
+type edit struct {
+	known bool
+	at    string
+}
+
+func (e *edit) UnmarshalJSON(raw []byte) error {
+	err := json.Unmarshal(raw, &e.at)
+	e.known = string(raw) == "null" || e.at != ""
+	return err
+}
+
 func (it trustItem) payload() (*TrustPayload, error) {
-	edited := ""
-	if len(it.LastEditedAt) > 0 {
-		if err := json.Unmarshal(it.LastEditedAt, &edited); err != nil {
-			return nil, err
-		}
-	}
 	p := &TrustPayload{Complete: !it.Reviews.PageInfo.HasNextPage && !it.ReviewThreads.PageInfo.HasNextPage,
-		BodyHistoryKnown: string(it.LastEditedAt) == "null" || edited != ""}
+		BodyHistoryKnown: it.LastEditedAt.known}
 	var err error
-	if p.BodyEdited, err = parseTime(edited); err != nil {
+	if p.BodyEdited, err = parseTime(it.LastEditedAt.at); err != nil {
 		return nil, fmt.Errorf("bad lastEditedAt: %w", err)
 	}
 	lists := []conn[writing]{it.Comments, it.Reviews}
@@ -123,17 +132,11 @@ func (g *GitHub) IssueContentEvents(repo Repo, number int) (*TrustPayload, error
 		if r.Issue == nil {
 			return nil, unknown("could-not-check: %s carries no issue at number %d, so its comment thread could not be read", repo.Slug(), number)
 		}
-		for _, n := range r.Issue.Comments.Nodes {
-			if n.CreatedAt == "" {
-				continue
-			}
-			at, err := parseTime(n.CreatedAt)
-			if err != nil {
-				return nil, because(err, "cannot read issue-event createdAt for %s#%d", repo.Slug(), number)
-			}
-			who := n.Author.account()
-			out.Events = append(out.Events, ContentEvent{Author: who.Login, AuthorID: who.ID, CreatedAt: at})
+		events, err := contentEvents(r.Issue.Comments.Nodes, repo, number)
+		if err != nil {
+			return nil, err
 		}
+		out.Events = append(out.Events, events...)
 		if out.Complete = !r.Issue.Comments.PageInfo.HasNextPage; out.Complete {
 			break
 		}
@@ -142,4 +145,19 @@ func (g *GitHub) IssueContentEvents(repo Repo, number int) (*TrustPayload, error
 		}
 	}
 	return out, nil
+}
+
+func contentEvents(nodes []writing, repo Repo, number int) (events []ContentEvent, err error) {
+	for _, n := range nodes {
+		if n.CreatedAt == "" {
+			continue
+		}
+		at, err := parseTime(n.CreatedAt)
+		if err != nil {
+			return nil, because(err, "cannot read issue-event createdAt for %s#%d", repo.Slug(), number)
+		}
+		by := n.Author.account()
+		events = append(events, ContentEvent{Author: by.Login, AuthorID: by.ID, CreatedAt: at})
+	}
+	return events, nil
 }
