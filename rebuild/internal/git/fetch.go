@@ -333,7 +333,7 @@ func (localTransport) NewUploadPackSession(ep *transport.Endpoint, auth transpor
 	if err != nil {
 		return nil, err
 	}
-	st := storer(dir)
+	st := storer(dir, NewObjects())
 	s, err := server.NewClient(server.MapLoader{ep.String(): st}).NewUploadPackSession(ep, auth)
 	return knownHaves{s, st}, err
 }

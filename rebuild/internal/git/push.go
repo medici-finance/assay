@@ -3,7 +3,10 @@ package git
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	gogit "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
@@ -107,6 +110,32 @@ func (r *Repo) Staged() (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// Dirty lists what differs from HEAD, as git status --porcelain does. A file git ignores is not listed. HEAD's own objects
+// are not checked first, so a damaged store may make files look new.
+func (r *Repo) Dirty(untracked bool) (string, error) {
+	fail := func(err error) (string, error) { return "", fmt.Errorf("gitcore: status: %w", err) }
+	wt, err := r.repo.Worktree()
+	if err != nil {
+		return fail(err)
+	}
+	status, err := wt.Status()
+	if err != nil {
+		return fail(err)
+	}
+	var rows []string
+	for _, path := range slices.Sorted(maps.Keys(status)) {
+		f := status[path]
+		if !untracked && f.Staging == gogit.Untracked && f.Worktree == gogit.Untracked {
+			continue
+		}
+		if f.Staging == gogit.Renamed && f.Extra != "" {
+			path = f.Extra + " -> " + path
+		}
+		rows = append(rows, fmt.Sprintf("%c%c %s", f.Staging, f.Worktree, path))
+	}
+	return strings.TrimRight(strings.Join(rows, "\n"), "\n"), nil
 }
 
 // status first reads every directory of HEAD, because go-git takes one it cannot read for an empty one.

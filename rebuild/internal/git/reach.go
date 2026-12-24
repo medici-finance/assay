@@ -156,6 +156,33 @@ func (r *Repo) HistoryOf(prefix string) (*History, error) {
 	return h, nil
 }
 
+// RefsContaining lists the refs under prefix from which rev can be reached.
+func (r *Repo) RefsContaining(rev, prefix string) ([]string, error) {
+	id, err := r.Resolve(rev)
+	if err != nil {
+		return nil, err
+	}
+	h, err := r.HistoryOf(prefix)
+	if err != nil {
+		return nil, err
+	}
+	if !r.HasCommit(id) {
+		return nil, fmt.Errorf("gitcore: refs-containing %q: %s is not a commit", rev, id)
+	}
+	return h.Containing(id)
+}
+
+// Reaches is Repo.IsAncestor for commit ids, and reads each commit once however often it is asked.
+func (h *History) Reaches(ancestor, descendant string) (bool, error) {
+	for _, id := range []string{ancestor, descendant} {
+		if _, err := h.repo.commit(id); err != nil {
+			return false, err
+		}
+	}
+	names, err := (&History{h.repo, map[string]plumbing.Hash{"": plumbing.NewHash(descendant)}, h.parents}).Containing(ancestor)
+	return names != nil, err
+}
+
 // Containing lists the refs from which id can be reached, sorted.
 func (h *History) Containing(id string) (names []string, err error) {
 	target := plumbing.NewHash(id)

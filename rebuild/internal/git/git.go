@@ -14,6 +14,7 @@ import (
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/cache"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	fdiff "github.com/go-git/go-git/v5/plumbing/format/diff"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage"
@@ -28,13 +29,21 @@ type Repo struct {
 	dir  string
 }
 
+// Objects keeps what was read, for repositories that share one object store.
+type Objects = cache.Object
+
 // Open opens the checkout whose root is dir. It does not look in parent directories.
-func Open(dir string) (*Repo, error) {
+func Open(dir string) (*Repo, error) { return OpenSharing(dir, NewObjects()) }
+
+func NewObjects() Objects { return cache.NewObjectLRUDefault() }
+
+// OpenSharing is Open for one of many worktrees of a repository.
+func OpenSharing(dir string, objects Objects) (*Repo, error) {
 	gitDir, err := gitDirOf(dir)
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
 	}
-	r, err := gogit.Open(storer(gitDir), osfs.New(dir))
+	r, err := gogit.Open(storer(gitDir, objects), osfs.New(dir))
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
 	}
@@ -66,6 +75,26 @@ func commonDirOf(gitDir string) (string, error) {
 	return filepath.Clean(common), nil
 }
 
+// Dir is the .git directory of dir's checkout: a linked worktree's own, under the shared one.
+func Dir(dir string) (string, error) {
+	top, err := kit.Toplevel(dir)
+	if err != nil {
+		return "", err
+	}
+	gitDir, err := gitDirOf(top)
+	if err != nil {
+		return "", fmt.Errorf("gitcore: git-dir %s: %w", dir, err)
+	}
+	return realPath(gitDir), nil
+}
+
+func realPath(p string) string {
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	return p
+}
+
 // CommonDir is the .git directory that every worktree of dir's repository shares.
 func CommonDir(dir string) (string, error) {
 	top, err := kit.Toplevel(dir)
@@ -83,18 +112,14 @@ func CommonDir(dir string) (string, error) {
 	if common == "" {
 		common = gitDir
 	}
-	if real, err := filepath.EvalSymlinks(common); err == nil {
-		return real, nil
-	}
-	return common, nil
+	return realPath(common), nil
 }
 
-func storer(gitDir string) storage.Storer {
+func storer(gitDir string, objects Objects) storage.Storer {
 	fs, common := osfs.New(gitDir), gitDir
 	if c, err := commonDirOf(gitDir); err == nil && c != "" && c != gitDir {
 		fs, common = dotgit.NewRepositoryFilesystem(osfs.New(gitDir), osfs.New(c)), c
 	}
-	objects := cache.NewObjectLRUDefault()
 	alt, _ := alternatesFS(filepath.Join(common, "objects"))
 	st := filesystem.NewStorageWithOptions(fs, objects, filesystem.Options{AlternatesFS: alt})
 	if alt == nil {
@@ -178,6 +203,22 @@ func (r *Repo) FileAt(rev, path string) (string, error) {
 		return "", fmt.Errorf("gitcore: read %s at %s: %w", path, rev, err)
 	}
 	return text, nil
+}
+
+// RegularFileAt is FileAt for a plain file of at most limit bytes; a link or a larger file is an error.
+func (r *Repo) RegularFileAt(rev, path string, limit int64) (string, error) {
+	t, err := r.tree(rev)
+	if err != nil {
+		return "", err
+	}
+	f, err := t.File(path)
+	if err != nil {
+		return "", err
+	}
+	if f.Mode != filemode.Regular && f.Mode != filemode.Executable || f.Size > limit {
+		return "", fmt.Errorf("gitcore: file %s at %s is not a regular file of at most %d bytes", path, rev, limit)
+	}
+	return f.Contents()
 }
 
 // walk visits every commit reachable from an id, in the order git log would, until fn returns an error.
