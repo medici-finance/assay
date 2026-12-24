@@ -259,23 +259,14 @@ func (r *Repo) MergeBase(a, b string) (string, error) {
 
 // Diff is the unified diff between two revisions, with renames found at half similarity as git does.
 func (r *Repo) Diff(from, to string, contextLines int) (string, error) {
-	a, err := r.tree(from)
-	if err != nil {
-		return "", err
-	}
-	b, err := r.tree(to)
+	changes, err := r.changes(from, to)
 	if err != nil {
 		return "", err
 	}
 	fail := func(what string, err error) (string, error) {
 		return "", fmt.Errorf("gitcore: diff %s..%s: %s%w", from, to, what, err)
 	}
-	ctx := context.Background()
-	changes, err := object.DiffTreeWithOptions(ctx, a, b, &object.DiffTreeOptions{DetectRenames: true, RenameScore: 50})
-	if err != nil {
-		return fail("", err)
-	}
-	patch, err := changes.PatchContext(ctx)
+	patch, err := changes.PatchContext(context.Background())
 	if err != nil {
 		return fail("patch: ", err)
 	}

@@ -81,25 +81,27 @@ func (a actors) strength() string {
 
 type author struct{ name, email string }
 
-func (a actors) human(re *regexp.Regexp, email string) bool {
+// human is the trusted person an address belongs to, if it does.
+func (a actors) human(re *regexp.Regexp, email string) string {
 	m := re.FindStringSubmatch(email)
 	if m == nil {
-		return false
+		return ""
 	}
 	id, err := strconv.ParseInt(m[1], 10, 64)
 	login := m[2]
 	if re == githubNoreplyRe {
 		login = strings.TrimSuffix(login, "[bot]")
 	}
-	return err == nil && id > 0 && slices.ContainsFunc(slices.Collect(maps.Keys(a.humans)), func(h string) bool {
-		if pinned := a.humans[h]; pinned != 0 {
-			return id == pinned
+	for _, h := range slices.Sorted(maps.Keys(a.humans)) {
+		pinned := a.humans[h]
+		if err == nil && id > 0 && (pinned == id || pinned == 0 && strings.EqualFold(h, login)) {
+			return h
 		}
-		return strings.EqualFold(h, login)
-	})
+	}
+	return ""
 }
 
-// judge says what one commit author is to the check, with the reason a refusal prints.
+// judge says what one commit author is to the check, with the reason a refusal prints. Of the accepted only a person has one.
 func (a actors) judge(by author) (actorKind, string) {
 	email, name := strings.TrimSpace(by.email), strings.TrimSpace(by.name)
 	if a.gitlab {
@@ -109,7 +111,7 @@ func (a actors) judge(by author) (actorKind, string) {
 			}
 			return actorRejected, fmt.Sprintf("committed by GitLab service account with author name %q, which matches neither the roster verifier username %q nor a declared display name for it. If this IS the bound verifier account, GitLab is writing its DISPLAY name into the commit while the roster binds its USERNAME — declare the display name in %s (`%s=<display name>`) so the offline gate accepts it, or let the account be resolved online (deskevidence resolves the commit's GitLab account to its username via the typed forge). If it is a DIFFERENT account, the row is genuinely unbacked.", by.name, a.login, envDisplay, a.login)
 		}
-		if a.human(gitlabNoreplyRe, strings.ToLower(email)) || a.human(githubNoreplyRe, email) {
+		if a.human(gitlabNoreplyRe, strings.ToLower(email))+a.human(githubNoreplyRe, email) != "" {
 			return actorAccepted, ""
 		}
 		return actorRejected, fmt.Sprintf("address %q is neither the bound verifier's GitLab service-account form nor a roster-known human's commit address (GitLab private `<id>-<username>@users.noreply.<host>` or GitHub noreply) — it matches no accepted actor", by.email)
@@ -131,8 +133,8 @@ func (a actors) judge(by author) (actorKind, string) {
 		return actorAccepted, ""
 	case a.id != 0 && isLogin:
 		return actorImpostor, fmt.Sprintf("address %q carries the verifier login but GitHub id %d, and the roster pins the verifier role to id %d — a login that does not resolve to the pinned account is not that account", by.email, id, a.id)
-	case a.human(githubNoreplyRe, email):
-		return actorAccepted, ""
+	case a.human(githubNoreplyRe, email) != "":
+		return actorAccepted, "committed by human:" + a.human(githubNoreplyRe, email)
 	}
 	return actorRejected, fmt.Sprintf("committed by %s (id %d), which the roster does not accept as a verifier", login, id)
 }
@@ -209,14 +211,24 @@ func bearing(line string, open bool) (content, stillOpen bool) {
 
 // rawAuthor reads a commit's author from the object itself; one that readers could disagree on is ambiguous.
 func (v *View) rawAuthor(commit string) (author, error) {
+	by, doubt, err := v.authorOf(commit)
+	if doubt != "" {
+		by = ambiguousAuthor
+	}
+	return by, err
+}
+
+// authorOf is a commit's author, with the doubt there is about it.
+func (v *View) authorOf(commit string) (by author, doubt string, err error) {
 	if strings.Trim(commit, "0") == "" {
-		return uncommittedLines, nil
+		return uncommittedLines, "", nil
 	}
 	type result struct {
-		by  author
-		err error
+		by    author
+		doubt string
+		err   error
 	}
-	r := once(v, "author "+commit, func() result {
+	r := once(v, "author "+commit, func() (r result) {
 		_, raw, err := v.git.object(commit)
 		if err != nil {
 			return result{err: fmt.Errorf("git cat-file commit %.12s: %v", commit, err)}
@@ -225,22 +237,24 @@ func (v *View) rawAuthor(commit string) (author, error) {
 		var found []string
 		for line := range strings.SplitSeq(head, "\n") {
 			if enc, ok := strings.CutPrefix(line, "encoding "); ok && !in(lower(enc), "utf-8", "utf8") {
-				return result{by: ambiguousAuthor}
+				return result{doubt: fmt.Sprintf("ambiguous author: the commit declares encoding %q, which other readers re-encode", enc)}
 			}
 			if strings.HasPrefix(line, "author ") {
 				found = append(found, line)
 			}
 		}
-		if len(found) != 1 {
-			return result{by: ambiguousAuthor}
+		if len(found) == 0 {
+			return result{doubt: "no author header"}
+		} else if len(found) > 1 {
+			return result{doubt: fmt.Sprintf("ambiguous author: %d author headers", len(found))}
 		}
 		m := rawAuthorRe.FindStringSubmatch(found[0])
 		if m == nil || !utf8.ValidString(m[1]+m[2]) || strings.ContainsFunc(m[1]+m[2], func(c rune) bool { return c < 0x20 || c == 0x7f }) {
-			return result{by: ambiguousAuthor}
+			return result{doubt: "ambiguous or unreadable author header"}
 		}
 		return result{by: author{m[1], m[2]}}
 	})
-	return r.by, r.err
+	return r.by, r.doubt, r.err
 }
 
 // actorRow is one closed brief whose Evidence is to be traced to its author.
