@@ -20,6 +20,12 @@ PR event watcher (`capability:durable-monitor`) — that is review-desk's.
 desk's deliverable is the witness (the Evidence row, the verifyrun log, the App approval); it never
 hand-edits a board cell, and the board follows the witness.
 
+**Streams that keep records.** Where `docs/streams/<stream>/records/` exists, a run is one record
+file that `statusgen verifyrun` writes and `deskevidence --run-record` lands. There the verifier's
+part of [`../../references/records.md`](../../references/records.md) replaces every step below that
+appends an Evidence row, writes an outcome record, brackets a container run or edits a table row.
+Admission, independence, tiers, sign-off cards and the landing lanes stay as this skill states them.
+
 > Bindings for your harness — which mechanism each `capability:*` names — are in
 > `../../references/<harness>.md`.
 
