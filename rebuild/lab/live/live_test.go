@@ -493,6 +493,10 @@ func TestBehavesTheSame(t *testing.T) {
 		{"only one certificate setting", post, "unset SSL_CERT_FILE; $T; echo $?"},
 		{"other proxy kind", post + "; echo $?", "HTTPS_PROXY=socks5h://127.0.0.1:1 $T"},
 		{"many at once", "r=$(" + post + "); echo \"$r rc $?\"", "for i in 1 2 3 4 5 6 7 8; do $T & done | sort; wait"},
+		{"open files", "for f in /proc/$$/fd/*; do echo ${f##*/}; done; cat", "echo x | $T -"},
+		{"input shared with a loop", "echo one", "seq 3 | while read l; do $T; echo $l; done"},
+		{"input closed early", "head -c 3; exec 0<&-; sleep 0.1; echo end", "head -c 3000000 /dev/zero | tr '\\0' a | $T -; echo ${PIPESTATUS[2]}"},
+		{"large input", "wc -c", "head -c 20000000 /dev/zero | $T -"},
 		{"exit code", "exit 42", "$T; echo $?"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
