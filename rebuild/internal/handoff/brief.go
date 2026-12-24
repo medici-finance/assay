@@ -122,14 +122,13 @@ func evidence(text []string) (from, to int) {
 	return 0, 0
 }
 
-// history digests the regions of a brief that no amendment may rewrite: its evidence and its dated accounts.
-func (b *brief) history() []History {
-	type region struct {
-		kind, anchor string
-		from, to     int
-	}
-	var found []region
-	text := lines(b.raw)
+type region struct {
+	kind, anchor string
+	from, to     int
+}
+
+// regions are the parts of a brief that no amendment may rewrite: its evidence and its dated accounts.
+func (b *brief) regions(text []string) (found []region) {
 	body := bodyOf(text)
 	if b.evidence {
 		from, to := evidence(text)
@@ -148,9 +147,13 @@ func (b *brief) history() []History {
 		}
 	}
 	slices.SortFunc(found, func(a, b region) int { return a.from - b.from })
-	var out []History
+	return found
+}
+
+func (b *brief) history() (out []History) {
+	text := lines(b.raw)
 	times := map[string]int{}
-	for _, r := range found {
+	for _, r := range b.regions(text) {
 		if times[r.anchor]++; times[r.anchor] > 1 {
 			r.anchor = fmt.Sprintf("%s-%d", r.anchor, times[r.anchor])
 		}

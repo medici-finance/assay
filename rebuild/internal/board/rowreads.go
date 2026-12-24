@@ -257,7 +257,7 @@ func (r *readRecorder) trace(ctx context.Context, cmd *exec.Cmd, wrapped bool) (
 		return nil, nil, readsCell(tracerRefused), false
 	}
 	if exit != 0 {
-		err = exitCode(exit)
+		err = tracedExit(exit)
 	}
 	return out, err, r.finish(log), true
 }

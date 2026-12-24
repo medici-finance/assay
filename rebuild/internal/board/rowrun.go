@@ -253,15 +253,15 @@ func (p *rowRunner) finish(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
 	return both.Bytes(), err
 }
 
-// exitCode is the exit of a command the recorder ran.
-type exitCode int
+// tracedExit is the exit of a command the recorder ran.
+type tracedExit int
 
-func (e exitCode) Error() string { return "exit status " + strconv.Itoa(int(e)) }
+func (e tracedExit) Error() string { return "exit status " + strconv.Itoa(int(e)) }
 
 func (p *rowRunner) outcome(ctx context.Context, posix bool, out []byte, err error) rowResult {
 	res := rowResult{exit: -1, output: out, unrun: true}
 	var exited *exec.ExitError
-	var traced exitCode
+	var traced tracedExit
 	switch {
 	case p.interrupted() != "":
 		res.why = p.interrupted() + " — the row was stopped and no verdict was produced"
@@ -422,11 +422,6 @@ func onlyLoopback() string {
 	return "non-loopback interface(s) up: " + strings.Join(up, ", ")
 }
 
-var (
-	lastNumberRe = regexp.MustCompile(`(\d+)\D*$`)
-	testResultRe = regexp.MustCompile(`^--- (?:PASS|FAIL|SKIP): (\S+)$`)
-)
-
 // verdict holds a result to the row's Expect cell.
 func (e expectation) verdict(res rowResult) (state, note string) {
 	owed := e.owed()
@@ -462,7 +457,7 @@ func (e expectation) verdict(res rowResult) (state, note string) {
 		if c.absent && bytes.Contains(res.output, []byte(c.literal)) {
 			return stateFail, fmt.Sprintf("output contains %q, which Expect forbids", c.literal)
 		}
-		if !c.absent && !c.shown(res.output) {
+		if !c.absent && !hasClaim(string(res.output), c.literal) {
 			return stateFail, fmt.Sprintf("output does not contain %q", c.literal)
 		}
 	}
@@ -484,27 +479,9 @@ func hasLine(output []byte, want string) bool {
 	return false
 }
 
-// shown is whether the output holds the literal. A test's result line must be that test's own.
-func (c outputClaim) shown(output []byte) bool {
-	m := testResultRe.FindStringSubmatch(c.literal)
-	if m == nil {
-		return bytes.Contains(output, []byte(c.literal))
-	}
-	for line := range strings.SplitSeq(string(output), "\n") {
-		if strings.Contains(m[1], "/") {
-			line = strings.TrimLeft(line, " \t")
-		}
-		if strings.HasPrefix(line, c.literal+" (") {
-			return true
-		}
-	}
-	return false
-}
-
 // lastNumber is the last number of the last line that is not blank.
 func lastNumber(output []byte) (int, bool) {
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	m := lastNumberRe.FindStringSubmatch(strings.TrimSpace(lines[len(lines)-1]))
+	m := lastNumberRe.FindStringSubmatch(LastLine(string(output)))
 	if m == nil {
 		return 0, false
 	}

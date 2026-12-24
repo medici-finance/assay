@@ -71,7 +71,7 @@ func (r *Repo) IsAncestor(ancestor, descendant string) (bool, error) {
 // Change is one path that differs between two revisions: A, M, D, or R with the new name.
 type Change struct{ Status, Path string }
 
-func (r *Repo) Changes(from, to string) (out []Change, err error) {
+func (r *Repo) changes(from, to string) (object.Changes, error) {
 	a, err := r.tree(from)
 	if err != nil {
 		return nil, err
@@ -83,6 +83,14 @@ func (r *Repo) Changes(from, to string) (out []Change, err error) {
 	changes, err := object.DiffTreeWithOptions(context.Background(), a, b, &object.DiffTreeOptions{DetectRenames: true, RenameScore: 50})
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
+	}
+	return changes, nil
+}
+
+func (r *Repo) Changes(from, to string) (out []Change, err error) {
+	changes, err := r.changes(from, to)
+	if err != nil {
+		return nil, err
 	}
 	for _, c := range changes {
 		switch old, name := c.From.Name, c.To.Name; {

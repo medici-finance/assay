@@ -182,6 +182,15 @@ func (p *Product) scope() []string {
 	return out
 }
 
+// rescope puts the scope and product lines, freshly made, in front of the other prerequisites.
+func (p *Product) rescope(rest []string) []string {
+	return append(p.scope(), slices.DeleteFunc(slices.Clone(rest), isScope)...)
+}
+
+func isScope(line string) bool {
+	return line == ArchitectureOnly || line == ProductAssessed || strings.HasPrefix(line, productLine)
+}
+
 func (c *comparison) compareProduct() {
 	fresh, prior := c.fresh.Product, c.prior.Product
 	if fresh == nil {

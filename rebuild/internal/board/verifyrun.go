@@ -26,9 +26,9 @@ const (
 )
 
 var (
-	namesRunner  = []string{"runner", "run-as", "as", "identity", "attribution", "who"}
-	notInNameRe  = regexp.MustCompile(`[^0-9A-Za-z_]+`)
-	readSetEntry = regexp.MustCompile(`^(?:\?\?|A ) (.+)/` + readSetDir + `/([0-9a-f]{64})$`)
+	namesRunner   = []string{"runner", "run-as", "as", "identity", "attribution", "who"}
+	notInRunnerRe = regexp.MustCompile(`[^0-9A-Za-z_]+`)
+	readSetEntry  = regexp.MustCompile(`^(?:\?\?|A ) (.+)/` + readSetDir + `/([0-9a-f]{64})$`)
 )
 
 // runFlags are the command line as given.
@@ -79,13 +79,13 @@ func (f *runFlags) read(args []string, stderr io.Writer) (*flag.FlagSet, error) 
 	return fs, nil
 }
 
-// fault is the first reason a list of conditions gives, or "".
-type fault struct {
+// clause is the first reason a list of conditions gives, or "".
+type clause struct {
 	is  bool
 	why string
 }
 
-func firstFault(all ...fault) string {
+func firstOf(all ...clause) string {
 	for _, f := range all {
 		if f.is {
 			return f.why
@@ -109,19 +109,19 @@ func (f *runFlags) misused() string {
 		hint = "; flags go before the brief path"
 	}
 	const hostOnly = " runs rows in the host lane only: it does not combine with --check, --in-container, --sandbox " + sandboxNetns + " or the bracket steps; no row ran"
-	return firstFault(
-		fault{len(left) > 0, fmt.Sprintf("unexpected argument(s) after the brief: %q%s. No row ran", left, hint)},
-		fault{f.sourceAcceptance && (!f.open || f.record == ""), "--source-acceptance requires --open-bracket and --acceptance-record"},
-		fault{f.rule51 && (f.notHost() || f.boxed()), "--rule51" + hostOnly},
-		fault{f.register != "" && (f.notHost() || f.boxed()), "--register-commit applies to a host row run only" + hostOnly[strings.Index(hostOnly, ": it"):]},
-		fault{f.register != "" && !fullSHARe.MatchString(f.register), "--register-commit takes a full 40-hex lowercase commit id; no row ran"},
-		fault{f.baseLog != "" && (!f.failFirst || f.notHost()), "--base-log requires --fail-first row execution; no row ran"},
-		fault{f.given["delivering-commit"] && f.delivering == "", "explicit --delivering-commit is empty; no row ran"},
-		fault{f.given["base"] && f.base == "", "explicit --base is empty; no row ran"},
-		fault{f.given["kubernetes-observation"] && (!f.close || f.observed == ""), "--kubernetes-observation requires --close-bracket and a sha256 digest"},
-		fault{f.given["service-lane"] && f.lane != witnessJob, fmt.Sprintf("unknown --service-lane %q: the only lane is %s. No row ran", f.lane, witnessJob)},
-		fault{f.given["service-lane"] && !f.boxed(), "--service-lane " + witnessJob + " requires --sandbox=" + sandboxNetns + ": the lane runs only inside the witness Job's loopback-only namespace. No row ran"},
-		fault{f.given["service-lane"] && strings.TrimSpace(f.receipt) == "", "--service-lane " + witnessJob + " requires --admission-receipt: the lane serves only an admitted run. No row ran"},
+	return firstOf(
+		clause{len(left) > 0, fmt.Sprintf("unexpected argument(s) after the brief: %q%s. No row ran", left, hint)},
+		clause{f.sourceAcceptance && (!f.open || f.record == ""), "--source-acceptance requires --open-bracket and --acceptance-record"},
+		clause{f.rule51 && (f.notHost() || f.boxed()), "--rule51" + hostOnly},
+		clause{f.register != "" && (f.notHost() || f.boxed()), "--register-commit applies to a host row run only" + hostOnly[strings.Index(hostOnly, ": it"):]},
+		clause{f.register != "" && !fullSHARe.MatchString(f.register), "--register-commit takes a full 40-hex lowercase commit id; no row ran"},
+		clause{f.baseLog != "" && (!f.failFirst || f.notHost()), "--base-log requires --fail-first row execution; no row ran"},
+		clause{f.given["delivering-commit"] && f.delivering == "", "explicit --delivering-commit is empty; no row ran"},
+		clause{f.given["base"] && f.base == "", "explicit --base is empty; no row ran"},
+		clause{f.given["kubernetes-observation"] && (!f.close || f.observed == ""), "--kubernetes-observation requires --close-bracket and a sha256 digest"},
+		clause{f.given["service-lane"] && f.lane != witnessJob, fmt.Sprintf("unknown --service-lane %q: the only lane is %s. No row ran", f.lane, witnessJob)},
+		clause{f.given["service-lane"] && !f.boxed(), "--service-lane " + witnessJob + " requires --sandbox=" + sandboxNetns + ": the lane runs only inside the witness Job's loopback-only namespace. No row ran"},
+		clause{f.given["service-lane"] && strings.TrimSpace(f.receipt) == "", "--service-lane " + witnessJob + " requires --admission-receipt: the lane serves only an admitted run. No row ran"},
 	)
 }
 
@@ -130,7 +130,7 @@ func (f *runFlags) chosenRows() (ids []string, why string) {
 	if !f.given["rows"] {
 		return nil, ""
 	}
-	for _, m := range []fault{{f.check, "--check"}, {f.open, "--open-bracket"}, {f.close, "--close-bracket"}, {f.digest, "--bracket-digest"}} {
+	for _, m := range []clause{{f.check, "--check"}, {f.open, "--open-bracket"}, {f.close, "--close-bracket"}, {f.digest, "--bracket-digest"}} {
 		if m.is {
 			return nil, "refusing --rows with " + m.why + ": it runs no rows, and an audit always covers the whole Verify table. No row ran"
 		}
@@ -157,8 +157,8 @@ func (f *runFlags) rowsRefused(why string) string {
 }
 
 func (f *runFlags) misplaced() string {
-	opens := func(name, value string) fault {
-		return fault{value != "" && !f.open, "--" + name + " only applies to --open-bracket"}
+	opens := func(name, value string) clause {
+		return clause{value != "" && !f.open, "--" + name + " only applies to --open-bracket"}
 	}
 	lane := ""
 	switch {
@@ -169,32 +169,32 @@ func (f *runFlags) misplaced() string {
 	case !f.boxed() && f.sandbox != sandboxUnshare:
 		lane = fmt.Sprintf("unknown --sandbox %q — the values are %q (the default) and %q", f.sandbox, sandboxUnshare, sandboxNetns)
 	}
-	return firstFault(
-		fault{f.credit || f.source != "" || f.creditCI, "--credit, --source and --ci-workflow-token are read-only options of --bracket-digest"},
-		fault{lane != "", lane},
+	return firstOf(
+		clause{f.credit || f.source != "" || f.creditCI, "--credit, --source and --ci-workflow-token are read-only options of --bracket-digest"},
+		clause{lane != "", lane},
 		opens("module-cache", f.modules), opens("roster-copy", f.roster), opens("git-history", f.gitDir), opens("history-out", f.historyOut),
-		fault{f.historyPack != "" && (!f.boxed() || !f.failFirst || f.notHost()), "--history-pack applies only to a container-netns --fail-first execution"},
+		clause{f.historyPack != "" && (!f.boxed() || !f.failFirst || f.notHost()), "--history-pack applies only to a container-netns --fail-first execution"},
 	)
 }
 
 // unfit is why the flags of a run of rows do not go together.
 func (f *runFlags) unfit(path string) string {
 	box := f.boxed()
-	return firstFault(
-		fault{box && f.record != "" && f.root == "", "protected container execution needs --root; it never derives a root from Git"},
-		fault{box && f.record != "" && f.failFirst && !adoptionFile(f.record) && in("", f.historyPack, f.baseLog, f.base, f.delivering),
+	return firstOf(
+		clause{box && f.record != "" && f.root == "", "protected container execution needs --root; it never derives a root from Git"},
+		clause{box && f.record != "" && f.failFirst && !adoptionFile(f.record) && in("", f.historyPack, f.baseLog, f.base, f.delivering),
 			"protected container --fail-first needs --history-pack, --base-log, --base and --delivering-commit"},
-		fault{box && f.forge, "--acceptance-forge is refused inside the container; approval is read on the host"},
-		fault{!box && (f.receipt != "" || f.image != ""),
+		clause{box && f.forge, "--acceptance-forge is refused inside the container; approval is read on the host"},
+		clause{!box && (f.receipt != "" || f.image != ""),
 			"--admission-receipt and --container-image-digest apply only with --sandbox=" + sandboxNetns + " (and --admission-receipt with --close-bracket)"},
-		fault{box && f.receipt == "", "refusing --sandbox=" + sandboxNetns + " without --admission-receipt <file>: a container run reads the host open step's receipt, read-only and outside the home, and never runs admission itself. An unattested container run is not a witness; no row ran"},
-		fault{box && f.image == "", "refusing --sandbox=" + sandboxNetns + " without --container-image-digest sha256:<64 hex>: the host names the image the rows ran in, and a run whose image cannot be named is could-not-run. No row ran"},
-		fault{box && !prefixedSumRe.MatchString(f.image), fmt.Sprintf("refusing --container-image-digest %q: want sha256: followed by 64 lowercase hex digits", f.image)},
-		fault{!box && f.witness != "", "--witness applies only with --sandbox=" + sandboxNetns + " and --close-bracket"},
-		fault{box && !f.check && !f.dryRun && f.witness == "", "refusing --sandbox=" + sandboxNetns + " without --witness <file> (or --dry-run): the witness is written to a new file outside the home, since writing it into the brief would change the tree the bracket binds. No row ran"},
-		fault{f.base != "" && !f.failFirst, "--base only applies to --fail-first"},
-		fault{f.delivering != "" && !f.failFirst, "--delivering-commit only applies to --fail-first"},
-		fault{f.failFirst && (f.check || f.inContainer), "--fail-first runs rows on two trees; it is refused with --check (which runs nothing) and with --in-container (which does not mount the base)"},
+		clause{box && f.receipt == "", "refusing --sandbox=" + sandboxNetns + " without --admission-receipt <file>: a container run reads the host open step's receipt, read-only and outside the home, and never runs admission itself. An unattested container run is not a witness; no row ran"},
+		clause{box && f.image == "", "refusing --sandbox=" + sandboxNetns + " without --container-image-digest sha256:<64 hex>: the host names the image the rows ran in, and a run whose image cannot be named is could-not-run. No row ran"},
+		clause{box && !prefixedSumRe.MatchString(f.image), fmt.Sprintf("refusing --container-image-digest %q: want sha256: followed by 64 lowercase hex digits", f.image)},
+		clause{!box && f.witness != "", "--witness applies only with --sandbox=" + sandboxNetns + " and --close-bracket"},
+		clause{box && !f.check && !f.dryRun && f.witness == "", "refusing --sandbox=" + sandboxNetns + " without --witness <file> (or --dry-run): the witness is written to a new file outside the home, since writing it into the brief would change the tree the bracket binds. No row ran"},
+		clause{f.base != "" && !f.failFirst, "--base only applies to --fail-first"},
+		clause{f.delivering != "" && !f.failFirst, "--delivering-commit only applies to --fail-first"},
+		clause{f.failFirst && (f.check || f.inContainer), "--fail-first runs rows on two trees; it is refused with --check (which runs nothing) and with --in-container (which does not mount the base)"},
 	)
 }
 

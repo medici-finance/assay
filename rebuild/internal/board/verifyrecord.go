@@ -61,7 +61,7 @@ func executingRunner(root string) (runner, source string) {
 	if words := strings.Fields(who); len(words) > 0 {
 		who = words[0]
 	}
-	if who = strings.ToLower(notInNameRe.ReplaceAllString(who, "")); who == "" {
+	if who = strings.ToLower(notInRunnerRe.ReplaceAllString(who, "")); who == "" {
 		return "", ""
 	}
 	return "human:" + who, "git-config"

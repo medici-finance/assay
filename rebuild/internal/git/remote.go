@@ -231,9 +231,7 @@ func configPairs(pairs ...string) bool {
 
 // injectedConfig reports settings given by environment, other than the harmless ones the desk itself gives.
 func injectedConfig() bool {
-	harmless := configPairs("") || configPairs("0") || configPairs("1", "core.quotePath", "false") ||
-		configPairs("2", "grep.patternType", "default", "grep.extendedRegexp", "false")
-	return !harmless || os.Getenv("GIT_CONFIG_PARAMETERS") != "" || os.Getenv("GIT_CONFIG") != ""
+	return !configPairs("") && !plainConfigEnv() || os.Getenv("GIT_CONFIG_PARAMETERS") != "" || os.Getenv("GIT_CONFIG") != ""
 }
 
 // PinnedRemoteURLs reads the repository's URLs for a remote and the one URL a worktree may put in their place.
