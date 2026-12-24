@@ -81,7 +81,7 @@ func spanSum(lines []string, pos int) (sum string, head int) {
 	if head < 0 {
 		return "", -1
 	}
-	col := slices.Index(briefdoc.SplitRowEscaped(lines[head]), "Runner")
+	col := slices.IndexFunc(briefdoc.SplitRowEscaped(lines[head]), func(c string) bool { return strings.TrimSpace(c) == "Runner" })
 	var kept []string
 	for i, l := range lines[head:pos] {
 		if l = strings.TrimRight(l, " \t\r\v\f"); l == "" {
@@ -253,4 +253,111 @@ func utcTime(s string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("is not a UTC RFC 3339 time")
 	}
 	return t, nil
+}
+
+const (
+	controlsMark     = "Verification-Table: adoption-v2"
+	controlProofLine = "Control-Proof-v2: "
+	observationLine  = "Kubernetes-Observation: "
+	npmCacheLine     = "Npm-Cache: "
+	npmStagingLine   = "Npm-Staging: "
+)
+
+// containerRun is what a run in a container wrote: its table and the lines after it.
+type containerRun struct {
+	lines                                        []string
+	attested, brief, tree, modules, trackingTree string
+	rows                                         []string // under its own header, the last first
+}
+
+func readContainerRun(text string) (r containerRun, err error) {
+	no := func(format string, a ...any) (containerRun, error) { return containerRun{}, fmt.Errorf(format, a...) }
+	if strings.Contains(text, "\r") {
+		return no("the witness contains carriage returns; a container run writes LF lines")
+	}
+	body, whole := strings.CutSuffix(text, "\n")
+	if !whole {
+		return no("the witness does not end with a newline")
+	}
+	lines := strings.Split(body, "\n")
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, strings.TrimSpace(observationLine)) {
+			return no("the container witness already carries a host Kubernetes observation")
+		}
+		if strings.HasPrefix(l, strings.TrimSpace(bracketLine)) {
+			return no("this witness already carries an %sline", bracketLine)
+		}
+	}
+	n := len(lines)
+	at := n - 2
+	// back takes the line above when it carries the label, whose value must then be a digest.
+	back := func(label string) (sum string, there bool, err error) {
+		if at < 0 || !strings.HasPrefix(lines[at], label) {
+			return "", false, nil
+		}
+		line := lines[at]
+		if sum = strings.TrimPrefix(line, label); !prefixedSumRe.MatchString(sum) {
+			err = fmt.Errorf("malformed %q", line)
+		}
+		at--
+		return sum, true, err
+	}
+	if r.modules, _, err = back(modulesLine); err != nil {
+		return containerRun{}, err
+	}
+	_, hasImage, imageErr := back(imageLine)
+	if !hasImage {
+		at--
+	}
+	if r.trackingTree, _, err = back(trackingLine); err != nil {
+		return containerRun{}, err
+	}
+	last := at
+	tree, hasTree, treeErr := back(treeLine)
+	if last < 1 || !hasTree || !hasImage || !strings.HasPrefix(lines[n-1], attestationLead+" ") {
+		return no("the witness does not end with the %s, %sand attestation lines a container run records", strings.TrimSpace(treeLine), imageLine)
+	}
+	if treeErr != nil {
+		return containerRun{}, treeErr
+	}
+	if imageErr != nil {
+		return containerRun{}, imageErr
+	}
+	a, ok := parseAttestation(lines[n-1])
+	if !ok {
+		return no("the witness's attestation line is not the version-1 or version-2 form a container run records: %q", lines[n-1])
+	}
+	_, head := spanSum(lines, n)
+	if head >= 0 {
+		if _, _, fault := oneRun(lines[head:n]); fault != "" {
+			return no("the span that ends at the append position is not bound to one run: %s", fault)
+		}
+	}
+	if at >= 0 && strings.HasPrefix(lines[at], controlProofLine) {
+		if !strings.HasPrefix(lines[0], controlsMark) {
+			return no("orphan controls proof")
+		}
+		at--
+	}
+	sealed, own := 0, false
+	for ; at >= 0 && strings.HasPrefix(lines[at], "|"); at-- {
+		if own = isWitnessHead(lines[at]); own {
+			break
+		}
+		r.rows = append(r.rows, lines[at])
+		if (EvidenceRow{Text: lines[at]}).witness().sandbox() == sandboxNetns {
+			sealed++
+		}
+	}
+	switch {
+	case sealed == 0:
+		return no("no witness row with sandbox=%s sits directly above the %sline", sandboxNetns, treeLine)
+	case !own && head < 0:
+		return no("no witness table header lies above the append position, so the bracket would have no span")
+	case !own:
+		return no("the container rows above the %sline carry no witness table header of their own, so the bracket's span would start at another table", treeLine)
+	}
+	r.lines, r.attested, r.brief, r.tree = lines, lines[n-1], a.brief, tree
+	return r, nil
 }

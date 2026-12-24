@@ -364,6 +364,11 @@ func quietFlags(name, usage string, stdout, stderr io.Writer) (fs *flag.FlagSet,
 	}
 }
 
+func flagGiven(fs *flag.FlagSet, name string) (given bool) {
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == name })
+	return given
+}
+
 const forgeFlagHelp = "explicitly corroborate acceptance transitions on the forge; otherwise transitions remain held"
 
 func VerifyClosure(args []string, stdout, stderr io.Writer) int {

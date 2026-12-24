@@ -76,8 +76,8 @@ func (v *View) signedOff(ref string) (readme string, text []byte, err error) {
 		if err := v.heldRow(id, row.Status, bf.Evidence); err != nil {
 			return "", nil, err
 		}
-		if briefdoc.LastVerdict(bf.Evidence, false) == briefdoc.VerdictFail || failAfterPass(bf.Evidence) {
-			return bad("refusing: brief %s status is %q but its Evidence records a VERIFY: FAIL that no later strict **VERIFY: PASS** marker answers — a failed run is not a flip signal; re-run the Verify table to a recorded **VERIFY: PASS** before the human sign-off", id, row.Status)
+		if err := failStands(id, row.Status, bf.Evidence); err != nil {
+			return "", nil, err
 		}
 		if err := v.floorRefusal(id, bf, row.Verified); err != nil {
 			return "", nil, err
@@ -126,6 +126,14 @@ func closeRow(raw, num, stamp, verified string) (string, error) {
 			set("reviewed", stamp+"; prior "+was)
 		}
 	})
+}
+
+// failStands refuses evidence whose last word is a failure.
+func failStands(id, status, evidence string) error {
+	if briefdoc.LastVerdict(evidence, false) == briefdoc.VerdictFail || failAfterPass(evidence) {
+		return refusing("brief %s status is %q but its Evidence records a VERIFY: FAIL that no later strict **VERIFY: PASS** marker answers — a failed run is not a flip signal; re-run the Verify table to a recorded **VERIFY: PASS** before the human sign-off", id, status)
+	}
+	return nil
 }
 
 // heldRow refuses evidence in which a row still says it was held.

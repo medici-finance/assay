@@ -100,6 +100,7 @@ var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"rowread":            board.RowRead,
 	"verifyclosure":      board.VerifyClosure,
 	"witnessdigest":      board.WitnessDigest,
+	"verifyflip":         board.VerifyFlip,
 	"verify-gate-close":  board.VerifyGateClose,
 	"withdrawal-audit":   board.WithdrawalAudit,
 }
