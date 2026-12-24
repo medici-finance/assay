@@ -25,7 +25,9 @@ Each of these is reachable only with an answer the forge does not document, or n
 - GitLab answers `null` with a 2xx where an object is due: about 20 calls of the old program died with a Go panic (exit 2); the new one says could-not-check (exit 6), "… answered with no object".
 - A forge value of the wrong JSON type inside a nested, unnamed Go struct: the refusal and exit code are the same, but the text after "of type" spells the struct out and differs (74 of 27,280 answers with one value changed at random).
 - GitHub ListOpenIssues with a `body` that is not text: the old program did not look at the field; the new one refuses the page.
-- Windows: the access-list check on token files (`internal/credential/private_windows.go`) is not ported; the new code runs its owner and mode checks only where the system has them.
+
+- A hotfix whose source changes a file that must ship as a release is refused by a list of paths. The old list is kept and the same code in this tree is added to it, under `rebuild/`. **When this tree moves to where the old one was, the list has to move with it** (`internal/kit/hotfixoverlay.go`; its test fails when a listed file is gone).
+- deskperf and deskroster built for a system that is neither Linux, macOS nor Windows: the old code said "process start time could not be read" and the like; the new code does not build there. No release is made for one.
 
 # Not carried over
 
@@ -41,5 +43,13 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - "no git host is known for forge": the custody refusal before it ("no custody path known for forge") answers first for every kind that would reach it, in the old program too.
 - "no origin reader" (deskdecision): replaced inside the old program by "no --repo given and the cwd has no origin remote", which is kept.
 - "every role (shared)" (desklabel): the phrase for a refusal of a shared label, which every role may write.
+
+- writeguard "cannot resolve desk hooks configuration": in the old program the function asked cannot fail (`hooksPath` returns a constant).
+- `writepolicy`'s refusals of a malformed path observation (missing canonical path, component or volume): the caller used to hand observations in; the new package makes them itself, and what it cannot observe is held as unresolved, as before.
+- "unknown usage field" (deskusage): in the old program too, a record with one is refused first for not having exactly its eleven fields.
+- preflight "write transport probe failed" (`checkWriteTransport`): the old probe never returned an error; every failure is an inconclusive or rejected verdict, which are kept.
+- `DeliveredLocalBrief`'s comparison of the brief's repository: a trailer never carries one there.
+- `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
+- The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
 
 Refusals that belong to commands not yet ported, for their builders: `ChangesOnBranch` (deskevidence); the claim-release lease, the trust query over its own client and the finding ledger in `reviewfinding.go` (deskpost); `ReadForgeBody` and the repository fetcher in `repovis.go` (deskrelease, deskpost); "invalid tool name" (deskdispatch).
