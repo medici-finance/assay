@@ -195,8 +195,7 @@ func (j *rowJudge) judge(w *witness) (result, reason, revision string) {
 	}
 	verdict, credit := w.verdict, ""
 	if verdict == "fail" && w.cleanOnForge(j.row) {
-		pin := forgeStampRe.FindStringSubmatch(w.cells[2])[4]
-		verdict, credit = resultPass, "rule-51 lane: offline lint red; --acceptance-forge clean at "+pin+" @ "+tree+"; "
+		verdict, credit = resultPass, w.cleanLint()+"; "
 	}
 	switch verdict {
 	case "fail":
@@ -225,8 +224,8 @@ func cleanTree(token string) string {
 
 // passed says whether a recorded pass still counts.
 func (j *rowJudge) passed(w *witness, tree string) (result, reason string) {
-	if why := j.row.ProseLed; why != "" {
-		return resultUnknown, "prose-led-command: not executed; the " + why + ", not a command. " + briefdoc.ProseLedRemedy(why)
+	if j.row.ProseLed != "" {
+		return resultUnknown, proseNote(j.row)
 	}
 	if m := readsTokenRe.FindStringSubmatch(w.cells[5]); m != nil && m[2] != "" {
 		gap("a recorded read set")

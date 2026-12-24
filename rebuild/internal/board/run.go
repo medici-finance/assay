@@ -37,6 +37,9 @@ var (
 
 func refusing(format string, a ...any) error { return fmt.Errorf("refusing: "+format, a...) }
 
+// runnerDispute is a refusal because the rows of a run do not name one runner.
+type runnerDispute struct{ error }
+
 // verdictWord is one VERIFY word of the record; struck ones never decide.
 type verdictWord struct {
 	line           int
@@ -165,7 +168,7 @@ func (v *View) readRun(lines []string) (p passRun, err error) {
 	}
 	for i, l := range lines {
 		if !slices.Contains(at, i) && isTableRow(l) && (EvidenceRow{Text: l}).witness() != nil {
-			return p, refusing("run boundary: an execution witness row of the latest PASS span sits outside a Date/Runner table keyed by row: %q", strings.TrimSpace(l))
+			return p, runnerDispute{refusing("run boundary: an execution witness row of the latest PASS span sits outside a Date/Runner table keyed by row: %q", strings.TrimSpace(l))}
 		}
 	}
 	date := rows[0].date
@@ -193,7 +196,7 @@ func (v *View) readRun(lines []string) (p passRun, err error) {
 	}
 	tail := ""
 	if p.sha, tail, err = agreeRunner(cells); err != nil {
-		return p, err
+		return p, runnerDispute{err}
 	}
 	p.cell = cells[0].login + " @ " + p.sha + tail
 	p.runner, p.text, p.rows = cells[0].login, strings.Join(lines, "\n"), at

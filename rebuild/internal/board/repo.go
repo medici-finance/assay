@@ -377,8 +377,8 @@ var objectIDRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 const remoteMain = "refs/remotes/origin/main"
 
-// mergeBase is the one merge base of HEAD and a fully named ref, or "".
-func (g *gitReader) mergeBase(ref string) string {
+// refCommit is the commit a fully named ref holds, or "".
+func (g *gitReader) refCommit(ref string) string {
 	if !strings.HasPrefix(ref, "refs/") {
 		return ""
 	}
@@ -386,8 +386,16 @@ func (g *gitReader) mergeBase(ref string) string {
 	if !objectIDRe.MatchString(oid) {
 		return ""
 	}
-	oid = g.line("rev-parse", "--verify", "--quiet", "--end-of-options", oid+"^{commit}")
-	if !objectIDRe.MatchString(oid) {
+	if oid = g.line("rev-parse", "--verify", "--quiet", "--end-of-options", oid+"^{commit}"); !objectIDRe.MatchString(oid) {
+		return ""
+	}
+	return oid
+}
+
+// mergeBase is the one merge base of HEAD and a fully named ref, or "".
+func (g *gitReader) mergeBase(ref string) string {
+	oid := g.refCommit(ref)
+	if oid == "" {
 		return ""
 	}
 	if mb := g.line("merge-base", "--end-of-options", oid, "HEAD"); objectIDRe.MatchString(mb) {
