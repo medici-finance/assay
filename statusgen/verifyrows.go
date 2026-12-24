@@ -1423,8 +1423,14 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 
 	cmd := briefdoc.VerifyCommand(cmdCell)
 	if cmd == "" {
-		if strings.TrimSpace(cmdCell) != "" && !truncatedCodeSpan(cmdCell) && !briefdoc.RawMarkerPresent(cmdCell) {
+		switch {
+		case truncatedCodeSpan(cmdCell), briefdoc.RawMarkerPresent(cmdCell):
+			// Left to the shredded-cell and `cmd:` marker rules above.
+		case strings.TrimSpace(cmdCell) != "":
 			add(ruleCmdMarkerAmbiguous, "has no unambiguous visible command. The runner will not execute this row. Keep one code span in Command and move explanations to Expect, or mark the intended command with `cmd:` in plain text")
+		case strings.TrimSpace(expect) != "":
+			// Both cells empty is not a row: CompileVerification drops it.
+			add(ruleCmdMarkerAmbiguous, "has an empty Command cell and a non-empty Expect cell. The runner will not execute this row. Write the command as one code span in Command")
 		}
 		// Lint the surviving prefix of a shredded row as well. Only this
 		// diagnostic sees the synthetic closer. The runner refuses the row.
