@@ -632,7 +632,7 @@ func TestOpenPRs(t *testing.T) {
 // Anyone can open a pull request from a fork and name a brief in it. It must not hold that brief back.
 func TestOpenPRsLeavesForksOut(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `[{"number":1,"body":"Brief: s/1","head":{"repo":{"full_name":"stranger/r"}}},
+		_, _ = fmt.Fprintf(w, `[{"number":1,"body":"Brief: s/1","head":{"repo":{"full_name":"stranger/r"}}},
 			{"number":2,"body":"Brief: s/2","head":{"repo":{"full_name":%q}}},{"number":3,"body":"Brief: s/3","head":{"repo":null}}]`, repo)
 	}))
 	defer srv.Close()

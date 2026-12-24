@@ -289,7 +289,7 @@ func fakeGH(file string, args []string) int {
 		_, rest, _ := strings.Cut(all1, "/contents/")
 		path, ref, _ := strings.Cut(rest, "?ref=")
 		out, err := exec.Command("git", "-C", s.Dir, "show", ref+":"+path).Output()
-		os.Stdout.Write(out)
+		_, _ = os.Stdout.Write(out)
 		return map[bool]int{true: 0, false: 1}[err == nil]
 	case strings.HasPrefix(all1, "pr list"):
 		found := []map[string]int{}

@@ -205,7 +205,7 @@ func (r Repo) Commit(ctx context.Context, parent string, files map[string]string
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	index := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
 	if _, err := r.git(ctx, index, "read-tree", parent); err != nil {
 		return "", err
