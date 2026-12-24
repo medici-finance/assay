@@ -31,15 +31,22 @@ var (
 	plainSlug = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 )
 
+type registryEntry struct {
+	Cell        string  `yaml:"cell"`
+	Repo        *string `yaml:"repo"`
+	Unpublished bool    `yaml:"unpublished"`
+}
+
+// registryDoc has no name, so that the decoder's errors spell it out.
+type registryDoc = struct {
+	Schema string                   `yaml:"schema"`
+	Self   string                   `yaml:"self"`
+	Repos  map[string]registryEntry `yaml:"repos"`
+}
+
 type registry struct {
-	path   string
-	Schema string `yaml:"schema"`
-	Self   string `yaml:"self"`
-	Repos  map[string]struct {
-		Cell        string  `yaml:"cell"`
-		Repo        *string `yaml:"repo"`
-		Unpublished bool    `yaml:"unpublished"`
-	} `yaml:"repos"`
+	path string
+	registryDoc
 }
 
 // badRegistry is a registry that says something malformed, rather than one that cannot be read.
@@ -55,7 +62,7 @@ func loadRegistry(root string) (*registry, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := yaml.Unmarshal(raw, r); err != nil {
+	if err := yaml.Unmarshal(raw, &r.registryDoc); err != nil {
 		return nil, fmt.Errorf("%s: %v", r.path, err)
 	}
 	if r.Schema != registrySchema {
