@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode/utf8"
 )
 
@@ -30,8 +29,6 @@ type actors struct {
 	gitlab         bool
 	humans         map[string]int64
 }
-
-const maxBlames = 4
 
 var (
 	githubNoreplyRe  = regexp.MustCompile(`^(\d+)\+([^@]+)@users\.noreply\.github\.com$`)
@@ -245,7 +242,7 @@ type actorRow struct {
 	start, end   int
 	kind         actorKind
 	hidden       bool // the author lies behind a shallow clone's boundary
-	blame        string
+	lines        []blamedLine
 	err          error
 }
 
@@ -255,7 +252,7 @@ func (row *actorRow) settle(v *View, a actors, shallow bool) {
 		return
 	}
 	seen, open, boundary := map[author]bool{}, false, false
-	for _, l := range blamedLines(row.blame) {
+	for _, l := range row.lines {
 		by, err := v.rawAuthor(l.commit)
 		if err != nil {
 			row.err = fmt.Errorf("git blame -L %d,%d %s: %w", row.start, row.end, row.rel, err)
@@ -289,16 +286,9 @@ func (v *View) actorRows(a actors) (rows []*actorRow) {
 			rows = append(rows, &actorRow{Card: c, id: c.id(), rel: v.rel(c.File.Path), start: start, end: end})
 		}
 	}
-	var wait sync.WaitGroup
-	slots := make(chan struct{}, maxBlames)
 	for _, row := range rows {
-		wait.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			row.blame, row.err = v.history("blame", "--no-ignore-revs-file", "--line-porcelain", "-L", fmt.Sprintf("%d,%d", row.start, row.end), "--", row.rel)
-		})
+		row.lines, row.err = v.blame(row.rel, row.start, row.end)
 	}
-	wait.Wait()
 	shallow := v.git.line("rev-parse", "--is-shallow-repository") == "true"
 	for _, row := range rows {
 		row.settle(v, a, shallow)

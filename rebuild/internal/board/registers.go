@@ -254,7 +254,7 @@ func (v *View) registerFaults() (out []ownedFault) {
 		slices.Sort(ids)
 		for i, id := range ids {
 			if i > 0 && ids[i-1] == id && (i == 1 || ids[i-2] != id) {
-				add(paths[id], "intake register: duplicate id %s (two or more per-entry files claim this id)", register, id)
+				add(paths[id], register+" register: duplicate id %s (two or more per-entry files claim this id)", id)
 			}
 		}
 	}
@@ -315,10 +315,10 @@ func (v *View) registerFaults() (out []ownedFault) {
 			return
 		}
 		if !slugIDRe.MatchString(id) && !numericIDRe.MatchString(id) {
-			add(paths[id], "intake register: invalid id %q — must be %s (new slug form: 10-20 chars after prefix, [a-z0-9-], starts/ends alphanumeric) or %s (legacy numeric, grandfathered)", register, id, "[FI]-<slug>", "[FI]-NN(-a)?")
+			add(paths[id], register+" register: invalid id %q — must be %s (new slug form: 10-20 chars after prefix, [a-z0-9-], starts/ends alphanumeric) or %s (legacy numeric, grandfathered)", id, "[FI]-<slug>", "[FI]-NN(-a)?")
 		}
 		if numericIDRe.MatchString(id) && !v.hasNoGitDir() {
-			add(paths[id], "intake register: %s uses numeric id %q — new entries must use slug-form ids (10-20 chars after prefix, [a-z0-9-]); numeric ids are frozen legacy", register, date, id)
+			add(paths[id], register+" register: %s uses numeric id %q — new entries must use slug-form ids (10-20 chars after prefix, [a-z0-9-]); numeric ids are frozen legacy", date, id)
 		}
 	}
 	for _, e := range intake {

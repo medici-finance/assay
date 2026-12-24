@@ -160,7 +160,8 @@ type gitReader struct {
 	batch   *bufio.Reader
 	cmd     *exec.Cmd
 	commits map[string]*commitNode
-	trees   map[string]map[string]string // tree id → name → object id
+	trees   map[string]map[string]treeEntry
+	blamed  map[string][]string // commit:path → the writer of each line
 }
 
 type gitResult struct {
@@ -250,7 +251,7 @@ type commitNode struct {
 
 func (g *gitReader) commit(id string) *commitNode {
 	if g.commits == nil {
-		g.commits, g.trees = map[string]*commitNode{}, map[string]map[string]string{}
+		g.commits, g.trees = map[string]*commitNode{}, map[string]map[string]treeEntry{}
 	}
 	c, ok := g.commits[id]
 	if ok {
@@ -277,25 +278,35 @@ func (g *gitReader) commit(id string) *commitNode {
 	return c
 }
 
+type treeEntry struct {
+	id  string
+	dir bool
+}
+
+// entries are the names in a tree, none when it cannot be read.
+func (g *gitReader) entries(tree string) map[string]treeEntry {
+	entries, ok := g.trees[tree]
+	if ok {
+		return entries
+	}
+	entries = map[string]treeEntry{}
+	if kind, data, err := g.object(tree); err == nil && kind == "tree" {
+		for size := len(tree) / 2; len(data) > 0; {
+			nul := bytes.IndexByte(data, 0)
+			mode, name, _ := strings.Cut(string(data[:nul]), " ")
+			entries[name] = treeEntry{hex.EncodeToString(data[nul+1 : nul+1+size]), mode == "40000"}
+			data = data[nul+1+size:]
+		}
+	}
+	g.trees[tree] = entries
+	return entries
+}
+
 // at is the object id of a slash path in a commit, or "".
 func (g *gitReader) at(c *commitNode, rel string) string {
 	id := c.tree
 	for name := range strings.SplitSeq(rel, "/") {
-		entries, ok := g.trees[id]
-		if !ok {
-			entries = map[string]string{}
-			if kind, data, err := g.object(id); err == nil && kind == "tree" {
-				for len(data) > 0 {
-					nul := bytes.IndexByte(data, 0)
-					_, entry, _ := strings.Cut(string(data[:nul]), " ")
-					size := len(id) / 2
-					entries[entry] = hex.EncodeToString(data[nul+1 : nul+1+size])
-					data = data[nul+1+size:]
-				}
-			}
-			g.trees[id] = entries
-		}
-		if id = entries[name]; id == "" {
+		if id = g.entries(id)[name].id; id == "" {
 			return ""
 		}
 	}
