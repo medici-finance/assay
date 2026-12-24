@@ -187,13 +187,14 @@ func PinRemedy(installed, pin, root, reinstall string) string {
 		" (upgrade-assay" + root + " --to " + bare + " --fetch), never reinstall the older release"
 }
 
+// PinCheckState is also the exit code of deskpins.
 type PinCheckState int
 
 const (
 	PinCheckedClean PinCheckState = iota
 	PinCheckedFailed
-	PinMalformed
 	PinCouldNotCheck
+	PinMalformed
 )
 
 type PinCheckResult struct {

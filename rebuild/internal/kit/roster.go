@@ -260,7 +260,7 @@ func readRoster(class ToolClass) (vals map[string]string, source, problem string
 }
 
 // ConfigHomePath is the roster file. It ignores ASSAY_CONFIG_HOME: a caller's environment never picks who is trusted.
-func ConfigHomePath() string { return expandHome("~/.config/assay/roster.env") }
+func ConfigHomePath() string { return ExpandHome("~/.config/assay/roster.env") }
 
 // ReadRosterFile reads the raw roster values, refusing a file or directory others could write.
 func ReadRosterFile() (map[string]string, error) {
@@ -324,9 +324,9 @@ func droppedKeys(vals map[string]string, problems []string) []string {
 
 // ConfigHomeDirs are the directories searched for the other config files, first match wins.
 func ConfigHomeDirs() []string {
-	def := expandHome("~/.config/assay")
-	if v := strings.TrimSpace(os.Getenv(EnvConfigHome)); v != "" && expandHome(v) != def {
-		return []string{expandHome(v), def}
+	def := ExpandHome("~/.config/assay")
+	if v := strings.TrimSpace(os.Getenv(EnvConfigHome)); v != "" && ExpandHome(v) != def {
+		return []string{ExpandHome(v), def}
 	}
 	return []string{def}
 }
@@ -385,7 +385,7 @@ func CheckCellIdentityHomeAt(configHome string) error {
 	}
 	var real [3]string
 	for i, p := range []struct{ path, name string }{{clean, "the marker"},
-		{filepath.Dir(filepath.Dir(filepath.Dir(clean))), "the cell directory"}, {expandHome(configHome), "the config home"}} {
+		{filepath.Dir(filepath.Dir(filepath.Dir(clean))), "the cell directory"}, {ExpandHome(configHome), "the config home"}} {
 		var err error
 		if real[i], err = filepath.EvalSymlinks(p.path); err != nil {
 			return refuse(p.name + " does not resolve")

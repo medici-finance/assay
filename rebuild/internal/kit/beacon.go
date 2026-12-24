@@ -16,8 +16,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// openRegular opens path without following a link or blocking on a pipe, and refuses anything but a regular file.
-func openRegular(path string, create bool) (*os.File, error) {
+// OpenRegular opens path without following a link or blocking on a pipe, and refuses anything but a regular file.
+func OpenRegular(path string, create bool) (*os.File, error) {
 	flags := unix.O_RDONLY
 	if create {
 		flags = unix.O_RDWR | unix.O_CREAT
@@ -83,7 +83,7 @@ func ReadBeacon(session string) (Beacon, error) {
 }
 
 func readBeacon(path string) (Beacon, error) {
-	f, err := openRegular(path, false)
+	f, err := OpenRegular(path, false)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -155,7 +155,7 @@ func MutateBeacon(session string, fn func(Beacon) (BeaconAction, error)) (path s
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return path, Unverifiable("cannot create the roster directory", err)
 	}
-	lock, err := openRegular(path+".lock", true)
+	lock, err := OpenRegular(path+".lock", true)
 	if err != nil {
 		return path, Unverifiable("cannot open the roster beacon lock", err)
 	}

@@ -239,3 +239,6 @@ func writeTrace(w io.Writer, err error) {
 		}
 	}
 }
+
+// PrintError prints the message alone, for the commands that never honoured DESK_TRACE.
+func PrintError(w io.Writer, err error) { fmt.Fprintln(w, err.Error()) }

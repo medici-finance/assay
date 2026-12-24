@@ -291,7 +291,7 @@ func nullSink(w io.Writer) bool {
 }
 
 func readEchoState(path string) string {
-	f, err := openRegular(path, false)
+	f, err := OpenRegular(path, false)
 	if err != nil {
 		return ""
 	}

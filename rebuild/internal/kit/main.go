@@ -56,7 +56,7 @@ func (c Command) run(args []string) int {
 func (c Command) prologue(args []string) error {
 	if c.Usage != "" {
 		if len(args) == 1 && in(args[0], "--version", "-version") {
-			fmt.Println(c.versionLine())
+			fmt.Println(c.VersionLine())
 			return Exit(ExitOK)
 		}
 		if len(args) == 0 || in(args[0], "-h", "--help", "help") {
@@ -82,7 +82,8 @@ func (c Command) prologue(args []string) error {
 	return nil
 }
 
-func (c Command) versionLine() string {
+// VersionLine is what --version prints.
+func (c Command) VersionLine() string {
 	if c.NoRelease {
 		sha, built := Version()
 		return fmt.Sprintf("%s sourceSHA=%s builtAt=%s", c.Name, sha, built)
@@ -111,4 +112,18 @@ var ErrHelpRequested = &DeskError{Code: ExitOK, Msg: "help requested"}
 
 func IsHelpRequest(err error) bool {
 	return errors.Is(err, flag.ErrHelp) || errors.Is(err, ErrHelpRequested)
+}
+
+// StartupGuarded is Startup, the stop flags and the unpinned warning, for tools that parse their flags first.
+// It prints what it refuses.
+func StartupGuarded() error {
+	if !Startup(os.Stderr) {
+		return Exit(ExitUnverifiable)
+	}
+	if err := Guard(); err != nil {
+		PrintError(os.Stderr, err)
+		return Exit(ExitCodeOf(err))
+	}
+	WarnIfUnpinned(os.Stderr)
+	return nil
 }

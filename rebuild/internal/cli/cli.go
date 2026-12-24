@@ -265,3 +265,12 @@ func normalizeGoFlags(root *cobra.Command, args []string) []string {
 	}
 	return out
 }
+
+// VersionCommand is the hidden "version" verb, for tools whose --version prints the same text.
+func VersionCommand(text string) *cobra.Command {
+	return &cobra.Command{Use: "version", Short: "print the version", Hidden: true, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), text)
+			return err
+		}}
+}

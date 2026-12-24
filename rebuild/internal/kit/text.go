@@ -83,7 +83,7 @@ func ShellQuote(s string) string {
 	return ShellSingleQuote(s)
 }
 
-func expandHome(p string) string {
+func ExpandHome(p string) string {
 	if rest, ok := strings.CutPrefix(p, "~/"); ok {
 		if h, err := os.UserHomeDir(); err == nil {
 			return filepath.Join(h, rest)
