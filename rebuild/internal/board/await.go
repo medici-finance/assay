@@ -479,8 +479,20 @@ func (w *waiting) signOff() string {
 	return "sign off the PASS verdict (no sign-off card is raised for this brief)"
 }
 
+var (
+	heldWordRe    = regexp.MustCompile(`(?i)\b(HELD|could-not-check)\b`)
+	heldCommentRe = regexp.MustCompile(`(?s)<!--(?:>|->|.*?-->)`)
+)
+
 // heldUnanswered is whether a passed brief's Evidence still records a refused row nobody has answered.
 func (v *View) heldUnanswered(bf *BriefFile, evidence string) bool {
+	text := evidence
+	for i := 0; i < 8 && heldCommentRe.MatchString(text); i++ {
+		text = heldCommentRe.ReplaceAllString(text, "")
+	}
+	if !heldCommentRe.MatchString(text) && !heldWordRe.MatchString(evidence) && !heldWordRe.MatchString(text) && !strings.Contains(evidence, "~~") {
+		return false
+	}
 	gap("refused rows of a passed human gate")
 	return false
 }

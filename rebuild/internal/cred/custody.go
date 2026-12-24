@@ -80,7 +80,7 @@ func GitLabColdCustody(role string) (path string, err error) {
 	case !fi.Mode().IsRegular():
 		return "", fmt.Errorf("gitlab custody at %s is not a regular file (mode %s); custody requires a 0600 regular file", target, fi.Mode())
 	}
-	if err := ownerOnly(target, fi); err != nil {
+	if err := OwnerOnly(target, fi); err != nil {
 		return "", err
 	}
 	raw, err := os.ReadFile(target)
