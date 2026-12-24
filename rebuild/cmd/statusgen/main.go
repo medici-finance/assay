@@ -312,7 +312,9 @@ func generated(stamp string) (at time.Time, code int) {
 }
 
 var modes = []mode{
-	{flag: "coverage-replay-at"},
+	{flag: "coverage-replay-at", run: func(a *line, v *board.View) int {
+		return v.CoverageReplay(a.str("brief"), a.str("coverage-replay-at"))
+	}},
 	filing("verify-issues", (*board.View).VerifyIssues, "existing-markers"),
 	filing("decision-issues", (*board.View).DecisionIssues, "decision-markers"),
 	filing("owed-issues", (*board.View).OwedIssues, "owed-markers"),
@@ -328,10 +330,16 @@ var modes = []mode{
 		"--judgments and --scan-target apply to --scan-issues only"),
 	refuseWhen(func(a *line) bool { return a.str("scan-target") != "" && a.str("judgments") == "" },
 		"--scan-target is the commit target for --judgments; pass both or neither"),
-	{flag: "scan-issues", oneRoot: true},
-	{flag: "transcribe-scan", oneRoot: true},
-	{flag: "transcribe-scan-delta", oneRoot: true},
-	{flag: "transcribe-verdict", oneRoot: true},
+	{flag: "scan-issues", oneRoot: true, run: func(a *line, v *board.View) int {
+		return v.ScanIssues(board.ScanOptions{DryRun: a.on("dry-run"), Judgments: a.str("judgments"), Target: a.str("scan-target")})
+	}},
+	{flag: "transcribe-scan", oneRoot: true, run: func(a *line, v *board.View) int { return v.TranscribeScan(a.on("dry-run")) }},
+	{flag: "transcribe-scan-delta", oneRoot: true, run: func(a *line, v *board.View) int {
+		return v.TranscribeScanDelta(a.on("dry-run"), a.str("scan-delta-pubkey"))
+	}},
+	{flag: "transcribe-verdict", oneRoot: true, run: func(a *line, v *board.View) int {
+		return v.TranscribeVerdict(a.on("dry-run"), a.str("pubkey"))
+	}},
 	{flag: "close-verify", oneRoot: true},
 	{flag: "auto-flip-model", oneRoot: true},
 	{flag: "alarms", oneRoot: true, run: plain((*board.View).Alarms)},
@@ -380,7 +388,7 @@ var modes = []mode{
 	{flag: "gate-scores", oneRoot: true, run: plain((*board.View).GateScores)},
 	{flag: "next-up", oneRoot: true, run: plain((*board.View).DispatchList)},
 	{flag: "eligibility", oneRoot: true, run: plain((*board.View).EligibilityReport)},
-	{flag: "coverage", oneRoot: true},
+	{flag: "coverage", oneRoot: true, run: plain((*board.View).Coverage)},
 	{flag: "cluster-pending-queue", oneRoot: true, run: plain((*board.View).ClusterQueue)},
 	{flag: "gate-telemetry", oneRoot: true, run: plain((*board.View).GateTelemetry)},
 	{flag: "telemetry-dry-run", oneRoot: true, run: func(*line, *board.View) int {

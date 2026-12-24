@@ -270,6 +270,9 @@ func (h *tableHistory) repaired(past, live, since string, strict bool) (string, 
 			return fault(why)
 		}
 		_, raw, err := h.v.git.object(id)
+		if why := alteredGit(); why != "" {
+			err = fmt.Errorf("the in-process reader requires native Git here (%s)", why)
+		}
 		if err != nil {
 			return fault("could-not-check the repair commit message: " + err.Error())
 		}

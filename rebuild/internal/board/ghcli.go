@@ -26,12 +26,31 @@ var (
 
 // insideRow is whether this process is a Verify row started by an admitted run, which leaves these settings behind.
 func insideRow() bool {
-	for _, kv := range [][2]string{{"KEY_0", "grep.patternType"}, {"VALUE_0", "default"}, {"KEY_1", "grep.extendedRegexp"}, {"VALUE_1", "false"}} {
-		if got, set := os.LookupEnv("GIT_CONFIG_" + kv[0]); !set || got != kv[1] {
+	return configPairs("grep.patternType", "default", "grep.extendedRegexp", "false")
+}
+
+// configPairs is whether the first settings handed down in GIT_CONFIG_KEY_n and _VALUE_n are these.
+func configPairs(kv ...string) bool {
+	for i, want := range kv {
+		if got, set := os.LookupEnv(fmt.Sprintf("GIT_CONFIG_%s_%d", []string{"KEY", "VALUE"}[i%2], i/2)); !set || got != want {
 			return false
 		}
 	}
 	return true
+}
+
+// alteredGit is why some reads refuse to answer: the environment changes how git finds or reads a repository.
+func alteredGit() string {
+	altered := slices.ContainsFunc([]string{"GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_SHALLOW_FILE"},
+		func(name string) bool { _, set := os.LookupEnv(name); return set })
+	count, set := os.LookupEnv("GIT_CONFIG_COUNT")
+	if set && count != "0" && !(count == "2" && insideRow()) && !(count == "1" && configPairs("core.quotePath", "false")) {
+		altered = true
+	}
+	if altered {
+		return "native discovery/config/shallow environment profile"
+	}
+	return ""
 }
 
 // runToken is the read-only credential of the admitted run this process is a row of.

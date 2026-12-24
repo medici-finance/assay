@@ -17,8 +17,8 @@ var (
 
 // witness is an Evidence row the runner wrote: what it ran and what came of it.
 type witness struct {
-	command, verdict string
-	cells            []string
+	command, verdict, text string
+	cells                  []string
 }
 
 func (r EvidenceRow) witness() *witness {
@@ -26,7 +26,7 @@ func (r EvidenceRow) witness() *witness {
 	if len(cells) < 6 || !exitCellRe.MatchString(cells[2]) || !outputCellRe.MatchString(cells[3]) {
 		return nil
 	}
-	return &witness{oneSpaced(briefdoc.CodeSpan(cells[1])), verdictRe.FindString(cells[2]), cells}
+	return &witness{oneSpaced(briefdoc.CodeSpan(cells[1])), verdictRe.FindString(cells[2]), strings.TrimSpace(r.Text), cells}
 }
 
 // tree is the revision the runner's cell says the row ran on.

@@ -114,6 +114,11 @@ func inCI() bool { return lower(os.Getenv("GITHUB_ACTIONS")) == "true" }
 // echoMasked is broader than inCI: any CI log may be public.
 func echoMasked() bool { return truthy(os.Getenv("CI")) || inCI() }
 
+func rosterPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".config/assay/roster.env")
+}
+
 // LoadConfig reads the roster: from the environment for a CI-class run, otherwise only from the owner's file.
 func LoadConfig(ciClass bool) *Config {
 	if ciClass {
@@ -125,8 +130,7 @@ func LoadConfig(ciClass bool) *Config {
 		}
 		return parseConfig("ci", "environment (repository/organization Actions variables)", vals)
 	}
-	home, _ := os.UserHomeDir()
-	path := filepath.Join(home, ".config/assay/roster.env")
+	path := rosterPath()
 	data, err := readRosterFile(path)
 	if os.IsNotExist(err) {
 		return &Config{Class: "write", Source: "config file " + path + " (absent)", Problems: []string{fmt.Sprintf(

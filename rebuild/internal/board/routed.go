@@ -708,7 +708,7 @@ func (t *landedTree) admit(changed map[string]bool) error {
 	return nil
 }
 
-func sortedPaths(modes map[string]string) []string { return slices.Sorted(maps.Keys(modes)) }
+func sortedPaths[V any](of map[string]V) []string { return slices.Sorted(maps.Keys(of)) }
 
 func (t *landedTree) glob(pattern string) (out []string) {
 	match := func(name string) {

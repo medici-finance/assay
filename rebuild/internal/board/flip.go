@@ -348,6 +348,9 @@ func (v *View) owing(owed map[string]heldRow) func(func(owingRow) bool) {
 
 // deliveryDoubt questions a delivery whose commit touched only documents.
 func (v *View) deliveryDoubt(h heldRow) string {
+	if alteredGit() != "" {
+		return ""
+	}
 	if h.sha == "" || h.repo != "" {
 		return ""
 	}

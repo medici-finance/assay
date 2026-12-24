@@ -156,6 +156,14 @@ func weakModel(token string) bool {
 	}), func(seg string) bool { return in(strings.TrimRight(seg, "0123456789"), belowFloorModels...) })
 }
 
+// clearsFloor is whether a runner may verify risk-flagged work.
+func (v *View) clearsFloor(runner string) bool {
+	if name, human := humanRunner(runner); human {
+		return v.cfg.confirmedHumanEver(name)
+	}
+	return !weakModel(runner)
+}
+
 // belowFloor is why a Verified cell's runner may not verify risk-flagged work.
 func (v *View) belowFloor(verified string) string {
 	m := runnerRe.FindStringSubmatch(verified)
@@ -183,8 +191,7 @@ func (v *View) evidenceBelowFloor(evidence string) string {
 			if !r.complete() || !r.runnerColumn {
 				continue
 			}
-			name, human := humanRunner(r.Runner)
-			if human && v.cfg.confirmedHumanEver(name) || !human && !weakModel(r.Runner) {
+			if v.clearsFloor(r.Runner) {
 				weak = ""
 				break
 			}
