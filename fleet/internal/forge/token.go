@@ -35,13 +35,16 @@ func (t StaticToken) Token(context.Context) (string, error) {
 }
 
 // TokenFromEnv reads FORGE_TOKEN, or FORGE_APP_ID, FORGE_INSTALLATION_ID and FORGE_APP_KEY_FILE. forgeURL is the REST root.
-func TokenFromEnv(forgeURL string) (TokenSource, error) {
-	if tok := strings.TrimSpace(os.Getenv("FORGE_TOKEN")); tok != "" {
+func TokenFromEnv(forgeURL string) (TokenSource, error) { return TokenFor("", forgeURL) }
+
+// TokenFor reads the same names with a prefix, for a second identity.
+func TokenFor(prefix, forgeURL string) (TokenSource, error) {
+	if tok := strings.TrimSpace(os.Getenv(prefix + "FORGE_TOKEN")); tok != "" {
 		return StaticToken(tok), nil
 	}
-	app, installation, file := os.Getenv("FORGE_APP_ID"), os.Getenv("FORGE_INSTALLATION_ID"), os.Getenv("FORGE_APP_KEY_FILE")
+	app, installation, file := os.Getenv(prefix+"FORGE_APP_ID"), os.Getenv(prefix+"FORGE_INSTALLATION_ID"), os.Getenv(prefix+"FORGE_APP_KEY_FILE")
 	if app == "" || installation == "" || file == "" {
-		return nil, errors.New("set FORGE_TOKEN, or FORGE_APP_ID, FORGE_INSTALLATION_ID and FORGE_APP_KEY_FILE")
+		return nil, fmt.Errorf("set %[1]sFORGE_TOKEN, or %[1]sFORGE_APP_ID, %[1]sFORGE_INSTALLATION_ID and %[1]sFORGE_APP_KEY_FILE", prefix)
 	}
 	return NewAppToken(forgeURL, app, installation, file)
 }

@@ -26,6 +26,11 @@ While the old tools still run beside it, both take the same claim before they bu
 for this repository (`ASSAY_REPO_ALIASES`), or the two will not see each other's claims. A job waits as long as someone else holds
 its brief, however old that claim is; its reason on the board says who, and how to end it.
 
+To write evidence into the briefs and approve pull requests, the fleet needs two more GitHub Apps, a verifier and a reviewer. Set
+`VERIFIER`, `REVIEWER`, their App ids and `FLEET_ON_BEHALF_OF` (see `deploy/base/fleet.env`), and pass the keys as
+`VERIFIER_FORGE_APP_KEY_FILE` and `REVIEWER_FORGE_APP_KEY_FILE`. Without them the evidence stays in the database, and the board says
+how much is owed.
+
 ## Try it without a real forge or model
 
 On a throwaway cluster only:

@@ -54,6 +54,12 @@ type PR struct {
 	ClosedAt  *time.Time `json:"closed_at"`
 	MergedAt  *time.Time `json:"merged_at"`
 	Reviews   []Review   `json:"reviews,omitempty"`
+	User      User       `json:"user"`
+}
+
+// User is an account.
+type User struct {
+	Login string `json:"login"`
 }
 
 type Review struct {
@@ -61,6 +67,7 @@ type Review struct {
 	State    string `json:"state"`
 	Body     string `json:"body"`
 	CommitID string `json:"commit_id"`
+	User     User   `json:"user"`
 }
 
 type CheckRun struct {
@@ -398,12 +405,23 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Write(answer.body.Bytes())
 }
 
-func (f *Forge) authorized(r *http.Request) bool {
-	if _, pass, ok := r.BasicAuth(); ok {
-		return pass == f.token
-	}
+func (f *Forge) authorized(r *http.Request) bool { return f.login(r) != "" }
+
+// login says who asks: the token itself is one account, "<token>-<app>" is the App of that name.
+func (f *Forge) login(r *http.Request) string {
 	kind, tok, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-	return (strings.EqualFold(kind, "bearer") || strings.EqualFold(kind, "token")) && tok == f.token
+	if _, pass, ok := r.BasicAuth(); ok {
+		tok = pass
+	} else if !strings.EqualFold(kind, "bearer") && !strings.EqualFold(kind, "token") {
+		return ""
+	}
+	if tok == f.token {
+		return "fleet[bot]"
+	}
+	if app, ok := strings.CutPrefix(tok, f.token+"-"); ok && app != "" {
+		return app + "[bot]"
+	}
+	return ""
 }
 
 // enter counts a request and says whether a rate limit stops it.
@@ -622,7 +640,7 @@ func (f *Forge) openPR(w http.ResponseWriter, r *http.Request, repo string) {
 	}
 	pr := &PR{Repo: repo, Number: last + 1, State: "open", Draft: in.Draft, Title: in.Title, Body: in.Body,
 		Head: gitRef{Ref: head, SHA: headSHA, Label: owner + ":" + head}, Base: gitRef{Ref: in.Base, SHA: baseSHA},
-		URL: fmt.Sprintf("https://fake.invalid/%s/pull/%d", repo, last+1), CreatedAt: time.Now().UTC()}
+		URL: fmt.Sprintf("https://fake.invalid/%s/pull/%d", repo, last+1), CreatedAt: time.Now().UTC(), User: User{f.login(r)}}
 	f.st.PRs = append(f.st.PRs, pr)
 	f.applied(w, 201, pr, "open_pr", repo, head, strconv.Itoa(pr.Number))
 }
@@ -669,8 +687,13 @@ func (f *Forge) review(w http.ResponseWriter, r *http.Request, pr *PR) {
 	if in.CommitID == "" {
 		in.CommitID = pr.Head.SHA
 	}
+	who := User{f.login(r)}
+	if state == "APPROVED" && who == pr.User {
+		fail(w, 422, "Unprocessable Entity", "Can not approve your own pull request")
+		return
+	}
 	f.st.NextID++
-	rev := Review{ID: f.st.NextID, State: state, Body: in.Body, CommitID: in.CommitID}
+	rev := Review{ID: f.st.NextID, State: state, Body: in.Body, CommitID: in.CommitID, User: who}
 	pr.Reviews = append(pr.Reviews, rev)
 	f.applied(w, 200, rev, "review", pr.Repo, strconv.Itoa(pr.Number), state)
 }

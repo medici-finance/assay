@@ -16,3 +16,8 @@ labels:
       app.kubernetes.io/part-of: assay-fleet
 patches:
   - path: small.yaml
+  # The fake forge takes "<token>-<app>" as the credential of that App.
+  - target: {kind: Deployment, name: fleet-controller}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/env/-, value: {name: VERIFIER_FORGE_TOKEN, value: $(FORGE_TOKEN)-verifier-app}}
+      - {op: add, path: /spec/template/spec/containers/0/env/-, value: {name: REVIEWER_FORGE_TOKEN, value: $(FORGE_TOKEN)-reviewer-app}}

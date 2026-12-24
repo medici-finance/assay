@@ -96,6 +96,12 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if _, err := tx.Exec(ctx, `UPDATE jobs SET ready_at=clock_timestamp(), losses=0 WHERE id=$1`, job); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error='a newer commit was reviewed' WHERE lane='approve:'||$1::bigint AND state='wanted'`, job); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('approve:'||$1::bigint||':'||$2::text,$1,'approve_pr',jsonb_build_object('sha',$2::text)) `+again, job, subject); err != nil {
+				return err
+			}
 			return store.Move(ctx, tx, job, state, "ready", "reviewer", "")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0 WHERE id=$1`, job, r.Head); err != nil {
@@ -134,7 +140,7 @@ func (c *Controller) publish(ctx context.Context, tx pgx.Tx, job int64, from, he
 		return err
 	}
 	var open int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM effects WHERE job_id=$1 AND state='wanted'`, job).Scan(&open); err != nil || open > 0 {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM effects WHERE lane='job:'||$1::bigint AND state='wanted'`, job).Scan(&open); err != nil || open > 0 {
 		return err
 	}
 	return store.Move(ctx, tx, job, "publishing", "reviewing", "controller", "already published") // the same commit as before

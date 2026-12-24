@@ -147,6 +147,52 @@ func (g *github) ClosePR(ctx context.Context, repo string, n int) error {
 	return g.call(ctx, http.MethodPatch, "/repos/"+repo+"/pulls/"+strconv.Itoa(n), map[string]string{"state": "closed"}, nil)
 }
 
+func (g *github) IsOpen(ctx context.Context, repo string, n int) (bool, error) {
+	if err := checkNames(repo, "main"); err != nil {
+		return false, err
+	}
+	var got struct {
+		State string `json:"state"`
+	}
+	err := g.call(ctx, http.MethodGet, "/repos/"+repo+"/pulls/"+strconv.Itoa(n), nil, &got)
+	return got.State == "open", err
+}
+
+func (g *github) Approved(ctx context.Context, repo string, n int, sha, login string) (bool, error) {
+	if err := checkNames(repo, "main"); err != nil {
+		return false, err
+	}
+	for page := 1; page <= 50; page++ {
+		var got []struct {
+			State  string `json:"state"`
+			Commit string `json:"commit_id"`
+			User   struct {
+				Login string `json:"login"`
+			} `json:"user"`
+		}
+		if err := g.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d/reviews?per_page=100&page=%d", repo, n, page), nil, &got); err != nil {
+			return false, err
+		}
+		for _, r := range got {
+			if r.State == "APPROVED" && r.Commit == sha && strings.EqualFold(r.User.Login, login) {
+				return true, nil
+			}
+		}
+		if len(got) < 100 {
+			return false, nil
+		}
+	}
+	return false, fmt.Errorf("pull request %d has too many reviews to read", n)
+}
+
+func (g *github) Approve(ctx context.Context, repo string, n int, sha, body string) error {
+	if err := checkNames(repo, "main"); err != nil {
+		return err
+	}
+	in := map[string]string{"event": "APPROVE", "commit_id": sha, "body": body}
+	return g.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/%d/reviews", repo, n), in, nil)
+}
+
 // Push reports success when the branch already is at sha, whatever old says: that is what a repeat after a lost answer sees.
 func (g *github) Push(ctx context.Context, dir, repo, branch, sha string, old *string) error {
 	if err := checkNames(repo, branch); err != nil {

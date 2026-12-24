@@ -77,6 +77,8 @@ type localForge struct {
 	clash   float64 // another writer on the same branch
 	writes  int
 	open    []forge.PR
+	reviews []string
+	bodies  map[int]string
 	outside func() // runs before a landing now and then: someone else pushes to main
 }
 
@@ -109,7 +111,7 @@ func (f *localForge) FindPR(_ context.Context, _, b string) (int, error) {
 	defer f.mu.Unlock()
 	return f.prs[b], f.lose()
 }
-func (f *localForge) OpenPR(_ context.Context, _, b, _, _ string) (int, error) {
+func (f *localForge) OpenPR(_ context.Context, _, b, _, body string) (int, error) {
 	if err := f.lose(); err != nil {
 		return 0, err
 	}
@@ -119,7 +121,50 @@ func (f *localForge) OpenPR(_ context.Context, _, b, _, _ string) (int, error) {
 	if f.prs[b] == 0 { // the real one also answers with the pull request that is there
 		f.prs[b] = len(f.prs) + 1
 	}
+	if f.bodies != nil {
+		f.bodies[f.prs[b]] = body
+	}
 	return f.prs[b], f.lose()
+}
+func (f *localForge) IsOpen(_ context.Context, _ string, n int) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for b, m := range f.prs {
+		if m == n { // merged, as far as this forge knows, once main holds the branch
+			head, _ := f.run("rev-parse", "refs/heads/"+b)
+			_, err := f.run("merge-base", "--is-ancestor", head, "refs/heads/main")
+			return err != nil, f.lose()
+		}
+	}
+	return false, forge.ErrRefused
+}
+
+// identity is the same forge under another account. Approvals remember who gave them.
+type identity struct {
+	*localForge
+	login string
+}
+
+func (f identity) Approved(_ context.Context, _ string, n int, sha, login string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Contains(f.reviews, fmt.Sprint(n, sha, login)), f.lose()
+}
+func (f identity) Approve(_ context.Context, _ string, n int, sha, _ string) error {
+	if err := f.lose(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.writes++
+	f.reviews = append(f.reviews, fmt.Sprint(n, sha, f.login))
+	return f.lose()
+}
+func (f *localForge) Approved(context.Context, string, int, string, string) (bool, error) {
+	panic("the identity that lands code must not look after reviews")
+}
+func (f *localForge) Approve(context.Context, string, int, string, string) error {
+	panic("the identity that lands code must not approve")
 }
 func (f *localForge) ClosePR(context.Context, string, int) error { return nil }
 func (f *localForge) Push(_ context.Context, dir, _, b, sha string, old *string) error {
@@ -274,7 +319,7 @@ func (s *simPods) killOne() {
 }
 
 // job N writes f/N.txt. Its check, run on a real checkout of the subject, wants the file to say "good N".
-func simWorker(t *testing.T, scratch string) func(context.Context, *Controller, string) error {
+func simWorker(t *testing.T, scratch string, noTool bool) func(context.Context, *Controller, string) error {
 	return func(ctx context.Context, c *Controller, token string) error {
 		id, ok := c.AttemptOf(token)
 		if !ok {
@@ -345,7 +390,13 @@ func simWorker(t *testing.T, scratch string) func(context.Context, *Controller, 
 			if !pass {
 				r.Outcome = "wrong"
 			}
-			r.Rows = []api.RowResult{{ID: "1", Command: s.Checks[0].Command, Pass: pass, Output: got}}
+			for i, k := range s.Checks { // the first one decides
+				row := api.RowResult{ID: k.ID, Command: k.Command, Pass: pass || i > 0, Output: got, OutputSHA: strings.Repeat("ab", 32)}
+				if !row.Pass {
+					row.ExitCode = map[bool]int{false: 1, true: 127}[noTool]
+				}
+				r.Rows = append(r.Rows, row)
+			}
 		}
 		if err := pause(); err != nil {
 			return err
@@ -376,6 +427,9 @@ type rig struct {
 	claim string // Config.Claim of its controllers
 	mu    sync.Mutex
 	cur   *Controller
+
+	verifier, reviewer *Identity
+	noTool             bool // checks end with "command not found"
 }
 
 func newRig(t *testing.T) *rig {
@@ -391,7 +445,10 @@ func newRig(t *testing.T) *rig {
 	git(t, seed, "commit", "-qm", "seed")
 	git(t, seed, "push", "-q", bare, "main")
 	r.forge = &localForge{dir: bare, prs: map[string]int{}}
-	r.pods = &simPods{t: t, pods: map[string]*simPod{}, work: simWorker(t, r.dir)}
+	r.pods = &simPods{t: t, pods: map[string]*simPod{}}
+	r.pods.work = func(ctx context.Context, c *Controller, token string) error {
+		return simWorker(t, r.dir, r.noTool)(ctx, c, token)
+	}
 	t.Cleanup(func() { _ = r.pods.DeleteAll(context.Background()); r.pods.wg.Wait() })
 	r.pods.c = func() *Controller { r.mu.Lock(); defer r.mu.Unlock(); return r.cur }
 	return r
@@ -403,9 +460,9 @@ func (r *rig) controller(t *testing.T) (*Controller, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := New(Deps{DB: r.db, Pods: r.pods, Forge: r.forge, Mirror: m, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	c := New(Deps{DB: r.db, Pods: r.pods, Forge: r.forge, Mirror: m, Verifier: r.verifier, Reviewer: r.reviewer, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Cfg: Config{Repo: "o/r", Claim: r.claim, DataClass: "fake", AttemptSecret: []byte("s"), Lease: 3 * time.Second, BuildLimit: time.Hour, CheckLimit: time.Hour, StartLimit: time.Minute,
-			MaxLosses: 1000, TrainDepth: 8, ForgeParallel: 4, Protected: func([]string, string) string { return "" }}})
+			MaxLosses: 1000, TrainDepth: 8, ForgeParallel: 4, Principal: "kim", Protected: func([]string, string) string { return "" }}})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); _ = c.Run(ctx) }()

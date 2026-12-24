@@ -7,7 +7,7 @@ Three limits on this list:
 
 - Repositories that install Assay were not searched, so their use of any tool is unknown.
 - "Callers" are the programs that run the tool and the skills that tell an agent to run it. Files that only mention it are left out.
-- Fleet names no old tool and writes nothing they read, except a pull request and a landing commit with a `Brief:` line.
+- Fleet names no old tool. What it writes for them is evidence, outcome files, board rows, approvals, and a `Brief:` line in landing commits.
 
 `K/` is `tools/desk/internal/`, `C/` is `tools/desk/cmd/`, `F/` is `fleet/internal/`.
 
@@ -25,8 +25,8 @@ Three limits on this list:
 | `drainloop` | A public Go library: one-at-a-time drain with recorded effects (`drainloop/engine.go`, `effect.go`) | `F/control/effects.go` | In this repository only its own demo. Others may import it | **Owner decides.** It is published, and deleting it needs a maintainer to edit `release.yml` and `assay-drainloop.yml` |
 | `deskboard` | Pull request, review and queue views across repositories (`C/deskboard/nextup.go:327`) | `F/server/board.go` for fleet jobs only. **MISSING**: other pull requests, reviews and CI state | Run it: `deskinbox`, `assay-inbox.sh`, `pr-monitor.sh`. Skills: every desk | **Keep** until review work moves too |
 | `issueboard` | Issues that need triage or an answer (`C/issueboard/board.go`) | **MISSING**: fleet reads no issues | Skills: intake-desk, worker-desk | **Keep**: outside what fleet does |
-| `statusgen` board and `STATUS.md` | The published state of every brief and what is next (`statusgen/nextup.go:878`, `emit.go:245`) | `F/brief/lifecycle.go` `BoardState`, `F/server/board.go`. **MISSING**: writing any state back to git | Workflow `assay-statusgen.yml`; `deskboard`, `deskevidence`, `deskmerge`, `deskpreflight`, `deskreconcile`, `scanloop` and `deskinbox` run `statusgen`; every desk skill | Last. Needs items 2 to 5 first |
-| `deskevidence` | Only the verifier identity writes evidence, and an undecided run cannot displace a pass (`C/deskevidence/deskevidence.go:135`, `verdictgate.go:64`) | `evidence` table (append-only) and `F/control/result.go` `Accept`, `judge`. **MISSING**: the rows in git | Skills: verify-desk, install. Verifier prompt in `deskdispatch` | Blocked by items 2 and 3 |
+| `statusgen` board and `STATUS.md` | The published state of every brief and what is next (`statusgen/nextup.go:878`, `emit.go:245`) | `F/brief/lifecycle.go` `BoardState`, `F/server/board.go`. `F/control/record.go` writes `verified` rows. **MISSING**: `STATUS.md` and the other states, which `statusgen` still makes | Workflow `assay-statusgen.yml`; `deskboard`, `deskevidence`, `deskmerge`, `deskpreflight`, `deskreconcile`, `scanloop` and `deskinbox` run `statusgen`; every desk skill | Last. Needs items 2 to 5 first |
+| `deskevidence` | Only the verifier identity writes evidence, and an undecided run cannot displace a pass (`C/deskevidence/deskevidence.go:135`, `verdictgate.go:64`) | `evidence` table (append-only) and `F/control/result.go` `Accept`, `judge`. `F/control/record.go` writes the rows to git | Skills: verify-desk, install. Verifier prompt in `deskdispatch` | Blocked by items 2 and 3 |
 | `tools/evidence-automerge` | Merges a ready evidence pull request after two reviews and green checks (`merge_clean.py`) | Not needed once fleet writes evidence itself | Workflow `evidence-automerge.yml`, every 15 minutes | Goes with `deskevidence`. A maintainer must remove the workflow |
 | `verifyloop` | Picks landed briefs that owe a check run (`C/verifyloop/plan.go:301`) | `F/control/train.go` `built`; found by `F/control/intake.go`. **MISSING**: re-running after a later change | Skill: verify-desk | Item 5 is done. Blocked by item 6 |
 | `verifyflow` | Orders those candidates (`K/verifyflow/plan.go:168`) | `F/control/control.go` `dispatch` order | Only `verifyloop` | Goes with `verifyloop` |
@@ -49,13 +49,12 @@ For `deskclaim-ref`, `verifyloop`, `verifyrun` and `deskevidence`, in this order
 
 1. **Shared claim.** Done (`F/control/claims.go`). It works only if `CLAIM_NAME` is the short name the old tools use and they keep their
    claims on the forge (`ASSAY_CLAIM_STORE` unset). Fleet never takes over an abandoned claim; the old tool does.
-2. **Evidence in git.** After landing, append one witness row per check in the format of `statusgen/verifyrun.go:246`, and the line
-   `**VERIFY: PASS**`. Commit it as the verifier identity, not the one that lands code, because `verifyflip` checks the author. This is
-   a new kind of effect; the `effects` table allows four today.
-3. **Failed and blocked runs in git.** Write `docs/streams/verify-outcomes/<stream>/<NN>-<time>-<id>.json` for these too. Otherwise the old
-   queue offers the brief again.
-4. **Review on the pull request.** Post the review as the reviewer identity, as an approval of the landed head. `statusgen/autoflip.go`
-   moves a brief from verified to done only on that.
+2. **Evidence in git.** Done, tested with the real `statusgen` (`verifyflip`, `--auto-flip-model`, `--lint`). See DESIGN.md. It needs a
+   verifier App of its own.
+3. **Failed and blocked runs in git.** Done. The old queue then holds the brief instead of offering it again.
+4. **Review on the pull request.** Done. It needs a reviewer App of its own. Limit: `--auto-flip-model` refuses `verified` to `done` when
+   other code landed after the checks ran, unless it can tell which files a check reads, and it cannot for `go test`. Such briefs stay
+   `verified` until item 6 is done.
 5. **Submit by itself.** Done (`F/control/intake.go`), off until `fleet set intake=on`. Still open: a job that failed its checks keeps
    them, even when the brief's checks were the mistake and are corrected on main.
 6. **Check again later.** Re-run a brief's rows when a file it declares changes. Fleet checks a job once. Not small: the
@@ -64,6 +63,8 @@ For `deskclaim-ref`, `verifyloop`, `verifyrun` and `deskevidence`, in this order
    cluster or person fleet will run. They hold the job today.
 8. **Agreement test.** Run `verifyrun` and fleet on the same landed commits and compare every row. Any difference needs an
    explanation before `verifyrun` goes.
-9. **Human sign-off.** Record the owner's approval in fleet as the sign-off `statusgen` accepts for `gate: human` briefs.
+9. **Human sign-off.** Half done. Fleet writes the evidence the sign-off needs, and says that its operator approved the change. It does not
+   write the `human:` stamp: an operator token names no person, and only `verify-gate-close.yml` may write that. The person signs off as
+   today. Whether fleet may do it is the owner's decision.
 10. **Move the callers.** Point the worker-desk and verify-desk skills at fleet, and remove the `deskdispatch --check-verifier` call in `statusgen`.
     An adopter without Kubernetes loses the old path here, so the owner decides when.

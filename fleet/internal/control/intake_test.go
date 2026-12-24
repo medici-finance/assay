@@ -114,8 +114,10 @@ func TestIntakeSubmitsWhatCanStart(t *testing.T) {
 	eventually(t, "the next ones done", func() bool {
 		return r.count(t, `SELECT count(*) FROM jobs WHERE key IN ('s/01','s/02','s/07') AND state='done' AND data_class='fake'`) == 3
 	})
-	if n := r.count(t, `SELECT count(*) FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE j.key='s/04' AND a.kind<>'check'`); n != 0 {
-		t.Error("built landed work again")
+	// Landed work is checked first. Only a failed check may start its one repair.
+	if n := r.count(t, `SELECT count(*) FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE j.key='s/04' AND a.kind<>'check'
+		AND NOT EXISTS (SELECT 1 FROM attempts b WHERE b.job_id=a.job_id AND b.kind='check' AND b.outcome='wrong' AND b.id<a.id)`); n != 0 {
+		t.Error("built landed work again without a failed check")
 	}
 }
 

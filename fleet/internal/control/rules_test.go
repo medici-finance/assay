@@ -196,7 +196,7 @@ func TestResultsThatAreRefused(t *testing.T) {
 	}
 }
 
-// Work that is on main already is closed by its checks alone, and never when they fail.
+// Work that is on main already is closed by its checks alone. When they fail, it is repaired once, as any other work is made.
 func TestBuiltWorkIsClosedByItsChecks(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
@@ -210,8 +210,8 @@ func TestBuiltWorkIsClosedByItsChecks(t *testing.T) {
 		{Key: "b/3", Title: "0", Brief: "x", Gate: "human", Checks: k, Built: true}}); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "good one closed, missing one held", func() bool {
-		return r.count(t, `SELECT count(*) FROM jobs WHERE key='b/1' AND state='done' OR key='b/2' AND state='held' AND reason LIKE 'its checks fail on main%'`) == 2
+	eventually(t, "good one closed, missing one repaired", func() bool {
+		return r.count(t, `SELECT count(*) FROM jobs WHERE key='b/1' AND state='done' OR key='b/2' AND state='done' AND pr<>0 AND NOT built`) == 2
 	})
 	time.Sleep(1200 * time.Millisecond)
 	if n := r.count(t, `SELECT count(*) FROM jobs WHERE key='b/3' AND state='ready'`); n != 1 {
@@ -219,5 +219,8 @@ func TestBuiltWorkIsClosedByItsChecks(t *testing.T) {
 	}
 	if n := r.count(t, `SELECT count(*) FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE j.built AND a.kind<>'check'`); n != 0 {
 		t.Error("built work was built or reviewed again")
+	}
+	if n := r.count(t, `SELECT count(*) FROM events WHERE detail LIKE 'its checks fail on main: repairing%'`); n != 1 {
+		t.Errorf("%d repairs, want 1", n)
 	}
 }

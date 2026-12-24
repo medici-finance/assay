@@ -46,6 +46,8 @@ type Config struct {
 	Claim         string        // this repository's short name in the claims shared with the old tools; "": take none
 	DataClass     string        // class of the jobs that intake makes; "" is real
 	IntakeGap     time.Duration // least time between two intake passes
+	Principal     string        // roster name of the person for whom the verifier and the reviewer act
+	EvidenceEvery time.Duration // shortest time between two batches of evidence for the repository
 	WorkerEnv     map[string]string
 	// Protected returns why a set of changed paths needs the owner, or "".
 	Protected func(changed []string, ownBrief string) string
@@ -59,6 +61,16 @@ type Deps struct {
 	Forge  forge.Forge
 	Mirror gitx.Repo
 	Log    *slog.Logger
+	// Who writes evidence and who approves pull requests. Neither may be the identity behind Forge, which lands code.
+	// Nil: nothing is written in that role, and what is owed stays in the database.
+	Verifier, Reviewer *Identity
+}
+
+// Identity is one account on the forge.
+type Identity struct {
+	Login string // as the forge shows it, "<app>[bot]" for an App
+	ID    int64  // account number, part of the commit address
+	Forge forge.Forge
 }
 
 // Controller runs the loop. Several may be alive; only the one holding the database lock acts.
@@ -71,7 +83,7 @@ type Controller struct {
 	main     string
 	mainAt   time.Time
 	effectMu sync.Mutex
-	inflight map[int64]bool // jobs with a forge write running
+	inflight map[string]bool // lanes with a forge write running
 	pauseTo  time.Time
 	halted   bool
 	go_      context.Context // forge writes run under this; a stop cancels it
@@ -79,11 +91,12 @@ type Controller struct {
 
 	landed  map[string]string // job uid -> commit, from main itself
 	scanned string            // main as far as landed was read
+	known   recorded          // what the last look at main said about evidence
 }
 
 // New makes a controller that is not yet running.
 func New(d Deps) *Controller {
-	c := &Controller{Deps: d, wake: make(chan struct{}, 1), inflight: map[int64]bool{}, landed: map[string]string{}}
+	c := &Controller{Deps: d, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
 	c.go_, c.cancelGo = context.WithCancel(context.Background())
 	return c
 }
@@ -229,6 +242,7 @@ func (c *Controller) Tick(ctx context.Context, wg *sync.WaitGroup) {
 	step("intake", c.intake)
 	step("explain", c.explain)
 	step("claims", c.claims)
+	step("record", c.record)
 	step("dispatch", c.dispatch)
 	step("effects", func(context.Context) error { return c.startEffects(ctx, wg) }) // they outlive the step
 }

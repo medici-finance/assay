@@ -438,6 +438,49 @@ func TestLargePush(t *testing.T) { // above http.postBuffer git sends the pack c
 	}
 }
 
+func TestApprovalIsForOneCommitAndOneAccount(t *testing.T) {
+	b := newBench(t)
+	ctx := t.Context()
+	head, next := b.commit(b.origin, "one"), b.commit(b.origin, "two")
+	if err := b.forge.Push(ctx, b.local, repo, "topic", head, nil); err != nil {
+		t.Fatal(err)
+	}
+	n, err := b.forge.OpenPR(ctx, repo, "topic", "t", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewer := forge.NewGitHub(b.url, b.url, forge.StaticToken(secret+"-reviewer"))
+	approved := func(sha, login string) bool {
+		t.Helper()
+		ok, err := reviewer.Approved(ctx, repo, n, sha, login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if approved(head, "reviewer[bot]") {
+		t.Error("approved before anyone did")
+	}
+	if err := b.forge.Approve(ctx, repo, n, head, "b"); kind(err) != "refused" {
+		t.Errorf("the author approved its own pull request: %v", err)
+	}
+	if err := reviewer.Approve(ctx, repo, n, head, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if !approved(head, "reviewer[bot]") || approved(next, "reviewer[bot]") || approved(head, "other[bot]") {
+		t.Error("an approval must count for its commit and account, and for nothing else")
+	}
+	if open, err := b.forge.IsOpen(ctx, repo, n); !open || err != nil {
+		t.Error(open, err)
+	}
+	if err := b.forge.ClosePR(ctx, repo, n); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := b.forge.IsOpen(ctx, repo, n); open || err != nil {
+		t.Error(open, err)
+	}
+}
+
 func TestTokenFromEnv(t *testing.T) {
 	for _, k := range []string{"FORGE_TOKEN", "FORGE_APP_ID", "FORGE_INSTALLATION_ID", "FORGE_APP_KEY_FILE"} {
 		t.Setenv(k, "")

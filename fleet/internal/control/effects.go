@@ -20,9 +20,20 @@ import (
 type effect struct {
 	id, job               int64
 	kind, uid, key, title string
+	lane                  string
 	runs, pr              int
 	old                   string // what look found in the claim's place
-	want                  struct{ SHA, Parent string }
+	want                  want
+}
+
+// want is an effect's payload.
+type want struct {
+	SHA     string  `json:"sha,omitempty"`
+	Parent  string  `json:"parent,omitempty"`
+	Branch  string  `json:"branch,omitempty"`  // evidence only, as are the two below
+	Head    string  `json:"head,omitempty"`    // the batch that SHA merges into Parent
+	At      int64   `json:"at,omitempty"`      // commit time
+	Records []int64 `json:"records,omitempty"` // what the batch holds
 }
 
 // startEffects runs due forge writes, oldest first per job, a few at a time.
@@ -35,15 +46,17 @@ func (c *Controller) startEffects(ctx context.Context, wg *sync.WaitGroup) error
 	if free <= 0 || paused {
 		return nil
 	}
-	rows, err := c.DB.Query(ctx, `SELECT e.id, e.job_id, e.kind, e.runs, e.payload, j.uid, j.key, j.title, j.pr FROM effects e JOIN jobs j ON j.id=e.job_id
-		WHERE e.state='wanted' AND e.not_before<=now() AND NOT EXISTS (SELECT 1 FROM effects o WHERE o.job_id=e.job_id AND o.state='wanted' AND o.id<e.id)
-		ORDER BY (e.kind='land') DESC, e.id LIMIT 64`)
+	rows, err := c.DB.Query(ctx, `SELECT e.id, coalesce(e.job_id,0), e.lane, e.kind, e.runs, e.payload, coalesce(j.uid,''), coalesce(j.key,''), coalesce(j.title,''), coalesce(j.pr,0)
+		FROM effects e LEFT JOIN jobs j ON j.id=e.job_id
+		WHERE e.state='wanted' AND e.not_before<=now() AND NOT EXISTS (SELECT 1 FROM effects o WHERE o.lane=e.lane AND o.state='wanted' AND o.id<e.id)
+		AND ($1 OR e.kind<>'approve_pr') AND ($2 OR e.lane<>'evidence')
+		ORDER BY (e.kind='land') DESC, e.id LIMIT 64`, c.Reviewer != nil, c.Verifier != nil)
 	if err != nil {
 		return err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (e effect, err error) {
 		var raw []byte
-		if err := r.Scan(&e.id, &e.job, &e.kind, &e.runs, &raw, &e.uid, &e.key, &e.title, &e.pr); err != nil {
+		if err := r.Scan(&e.id, &e.job, &e.lane, &e.kind, &e.runs, &raw, &e.uid, &e.key, &e.title, &e.pr); err != nil {
 			return e, err
 		}
 		return e, json.Unmarshal(raw, &e.want)
@@ -53,9 +66,9 @@ func (c *Controller) startEffects(ctx context.Context, wg *sync.WaitGroup) error
 	}
 	for _, e := range list {
 		c.effectMu.Lock()
-		ok := !c.inflight[e.job] && len(c.inflight) < c.Cfg.ForgeParallel
+		ok := !c.inflight[e.lane] && len(c.inflight) < c.Cfg.ForgeParallel
 		if ok {
-			c.inflight[e.job] = true
+			c.inflight[e.lane] = true
 		}
 		c.effectMu.Unlock()
 		if !ok {
@@ -71,7 +84,7 @@ func (c *Controller) startEffects(ctx context.Context, wg *sync.WaitGroup) error
 				c.Log.Warn("forge write", "kind", e.kind, "job", e.job, "err", err)
 			}
 			c.effectMu.Lock()
-			delete(c.inflight, e.job)
+			delete(c.inflight, e.lane)
 			c.effectMu.Unlock()
 			c.Wake()
 		}()
@@ -83,6 +96,13 @@ var slugRE = regexp.MustCompile(`[^a-z0-9]+`)
 
 func branchOf(uid, key string) string {
 	return fmt.Sprintf("fleet/%s-%s", uid[:12], strings.Trim(slugRE.ReplaceAllString(strings.ToLower(key), "-"), "-"))
+}
+
+func (e effect) branch() string {
+	if e.ofJob() {
+		return branchOf(e.uid, e.key)
+	}
+	return e.want.Branch
 }
 
 var errHeldBack = errors.New("not now")
@@ -106,8 +126,10 @@ func (c *Controller) runEffect(ctx context.Context, e effect) error {
 		c.pauseTo = time.Now().Add(rl.After)
 		c.effectMu.Unlock()
 		return c.later(ctx, e, rl.After, err)
-	case errors.Is(err, forge.ErrMoved) && e.kind == "land": // for a branch it means a second writer got in the way: look again
+	case errors.Is(err, forge.ErrMoved) && (e.kind == "land" || e.kind == "evidence_land"): // for a branch it means a second writer got in the way: look again
 		return c.moved(ctx, e)
+	case errors.Is(err, errRebuild) && e.lane == "evidence":
+		return c.refused(ctx, e, err)
 	case errors.Is(err, errRebuild) && e.kind == "push":
 		return c.redo(ctx, e, err)
 	case errors.Is(err, errClaimed), errors.Is(err, forge.ErrRefused) && (e.kind == "claim" || e.kind == "unclaim"):
@@ -129,7 +151,7 @@ func (c *Controller) later(ctx context.Context, e effect, wait time.Duration, wh
 
 // look asks the forge whether the write has already happened.
 func (c *Controller) look(ctx context.Context, e *effect) (bool, map[string]any, error) {
-	b := branchOf(e.uid, e.key)
+	b := e.branch()
 	switch e.kind {
 	case "claim", "unclaim":
 		return c.lookClaim(ctx, e)
@@ -139,7 +161,16 @@ func (c *Controller) look(ctx context.Context, e *effect) (bool, map[string]any,
 	case "open_pr":
 		n, err := c.Forge.FindPR(ctx, c.Cfg.Repo, b)
 		return n != 0, map[string]any{"pr": n}, err
-	case "land":
+	case "approve_pr":
+		ok, err := c.Reviewer.Forge.Approved(ctx, c.Cfg.Repo, e.pr, e.want.SHA, c.Reviewer.Login)
+		return ok, nil, err
+	case "evidence_push":
+		sha, err := c.Verifier.Forge.Ref(ctx, c.Cfg.Repo, b)
+		return sha == e.want.SHA, nil, err
+	case "evidence_pr":
+		n, err := c.Verifier.Forge.FindPR(ctx, c.Cfg.Repo, b)
+		return n != 0, map[string]any{"pr": n}, err
+	case "land", "evidence_land":
 		main, err := c.mainWithin(ctx, 0)
 		if err != nil {
 			return false, nil, err
@@ -151,7 +182,11 @@ func (c *Controller) look(ctx context.Context, e *effect) (bool, map[string]any,
 			if main != e.want.Parent {
 				return false, nil, forge.ErrMoved
 			}
-			if err := c.needCandidate(ctx, e.want.SHA); errors.Is(err, errRebuild) {
+			need := c.needCandidate
+			if e.kind == "evidence_land" {
+				need = func(ctx context.Context, _ string) error { return c.needMerge(ctx, e.want) }
+			}
+			if err := need(ctx, e.want.SHA); errors.Is(err, errRebuild) {
 				return false, nil, forge.ErrMoved
 			} else if err != nil {
 				return false, nil, err
@@ -173,11 +208,15 @@ func (c *Controller) admit(ctx context.Context, e effect) error {
 	err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var stopped bool
 		var limit, used int
-		if err := tx.QueryRow(ctx, `SELECT stopped, writes_per_hour FROM control FOR UPDATE`).Scan(&stopped, &limit); err != nil {
+		var mode string
+		if err := tx.QueryRow(ctx, `SELECT stopped, writes_per_hour, merge_mode FROM control FOR UPDATE`).Scan(&stopped, &limit, &mode); err != nil {
 			return err
 		}
 		if stopped {
 			return errHeldBack
+		}
+		if e.kind == "evidence_land" && mode != "auto" {
+			return errRebuild // the owner took back the permission; a person merges it now
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM writes WHERE at > now()-interval '1 hour'`).Scan(&used); err != nil {
 			return err
@@ -204,7 +243,7 @@ func (c *Controller) admit(ctx context.Context, e effect) error {
 }
 
 func (c *Controller) write(ctx context.Context, e effect) (map[string]any, error) {
-	b := branchOf(e.uid, e.key)
+	b := e.branch()
 	switch e.kind {
 	case "claim", "unclaim":
 		return c.writeClaim(ctx, e)
@@ -222,17 +261,37 @@ func (c *Controller) write(ctx context.Context, e effect) (map[string]any, error
 		return map[string]any{"pr": n}, err
 	case "close_pr":
 		return nil, c.Forge.ClosePR(ctx, c.Cfg.Repo, e.pr)
-	case "land":
+	case "approve_pr":
+		return nil, c.Reviewer.Forge.Approve(ctx, c.Cfg.Repo, e.pr, e.want.SHA,
+			"The Assay fleet reviewed commit "+e.want.SHA+" and found nothing that must change. The reviewing worker was not the one that made the change."+c.onBehalf())
+	case "evidence_push":
+		c.git.Lock()
+		err := c.needBatch(ctx, e.want)
+		c.git.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return nil, c.Verifier.Forge.Push(ctx, string(c.Mirror), c.Cfg.Repo, b, e.want.SHA, nil)
+	case "evidence_pr":
+		n, err := c.Verifier.Forge.OpenPR(ctx, c.Cfg.Repo, b, "Evidence of the fleet's check runs",
+			"What the Assay fleet's checks found on commits of main, for the briefs' Evidence sections and the board. No code is changed."+c.onBehalf())
+		return map[string]any{"pr": n}, err
+	case "land", "evidence_land":
 		return nil, c.Forge.Push(ctx, string(c.Mirror), c.Cfg.Repo, "main", e.want.SHA, &e.want.Parent)
 	}
 	return nil, fmt.Errorf("unknown effect %q", e.kind)
 }
 
+// ofJob: the effect decides how its job goes on. Approvals and evidence do not.
+func (e effect) ofJob() bool { return strings.HasPrefix(e.lane, "job:") }
+
 func (c *Controller) finish(ctx context.Context, e effect, result map[string]any) error {
-	if e.kind == "land" {
+	if e.kind == "land" || e.kind == "evidence_land" {
 		c.mainMu.Lock()
 		c.mainAt = time.Time{} // main has moved
 		c.mainMu.Unlock()
+	}
+	if e.kind == "land" {
 		return c.finishLanding(ctx, e.job, e.want.SHA)
 	}
 	if e.kind == "claim" || e.kind == "unclaim" {
@@ -240,6 +299,10 @@ func (c *Controller) finish(ctx context.Context, e effect, result map[string]any
 	}
 	if result == nil {
 		result = map[string]any{}
+	}
+	if !e.ofJob() {
+		_, err := c.DB.Exec(ctx, `UPDATE effects SET state='done', done_at=now(), result=$2, error='' WHERE id=$1 AND state='wanted'`, e.id, result)
+		return err
 	}
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var state string
@@ -259,7 +322,7 @@ func (c *Controller) finish(ctx context.Context, e effect, result map[string]any
 			return err
 		}
 		var open int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM effects WHERE job_id=$1 AND state='wanted'`, e.job).Scan(&open); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM effects WHERE lane='job:'||$1::bigint AND state='wanted'`, e.job).Scan(&open); err != nil {
 			return err
 		}
 		if state == "publishing" && open == 0 {
@@ -271,6 +334,9 @@ func (c *Controller) finish(ctx context.Context, e effect, result map[string]any
 
 // moved: main is no longer the candidate's parent and does not contain the candidate, so it can never land. Make a new one.
 func (c *Controller) moved(ctx context.Context, e effect) error {
+	if !e.ofJob() {
+		return c.refused(ctx, e, errors.New("main moved")) // the next look makes a new merge
+	}
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var state string
 		if err := tx.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1 FOR UPDATE`, e.job).Scan(&state); err != nil {
@@ -297,7 +363,7 @@ func (c *Controller) redo(ctx context.Context, e effect, why error) error {
 		if err := tx.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1 FOR UPDATE`, e.job).Scan(&state); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE job_id=$1 AND state='wanted'`, e.job, why.Error()); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE lane='job:'||$1::bigint AND state='wanted'`, e.job, why.Error()); err != nil {
 			return err
 		}
 		if state != "publishing" {
@@ -308,6 +374,10 @@ func (c *Controller) redo(ctx context.Context, e effect, why error) error {
 }
 
 func (c *Controller) refused(ctx context.Context, e effect, why error) error {
+	if !e.ofJob() {
+		_, err := c.DB.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE id=$1 AND state='wanted'`, e.id, why.Error())
+		return err
+	}
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var state string
 		if err := tx.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1 FOR UPDATE`, e.job).Scan(&state); err != nil {

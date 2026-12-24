@@ -58,6 +58,8 @@ Inside a worker pod, code under test is kept from the token and from later check
    Only a claim that names this job is ever changed. It is renewed hourly during a build, because the old tool takes over a claim
    after two hours; a build whose claim could not be renewed is ended. Claims are effects, so rules 3, 7 and the cap hold for them.
 10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
+11. Evidence is written only by the verifier account and approvals only by the reviewer account. Neither may be the account that lands
+    code. If one is not set up, nothing is written in its name.
 
 ## Intake
 
@@ -66,6 +68,22 @@ briefs that can start and landed ones whose checks are owed; not one that an ope
 no worker has had follows its brief: text, checks and gate are replaced, and it is cancelled when the brief is removed or parked, and
 queued again when the brief comes back. After that the brief is frozen and a change is only noted in the job's history. What the
 owner cancelled or released stays so. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
+
+## Evidence in the repository
+
+The old board tools read briefs, `STATUS.md` and `docs/streams/verify-outcomes`, so the fleet writes its check runs there too.
+
+* The transaction that closes a check run also adds a row to `records`. Main is read to see what is missing.
+* One commit holds all runs that are owed: witness rows and `**VERIFY: PASS**` in the brief, one outcome file per run (also for failed and
+  blocked runs), and `implemented` to `verified` on the board for `gate: model` briefs without a risk flag. It is made at most once per
+  `EVIDENCE_EVERY_SECONDS`, because each move of main makes the train check its candidate again.
+* It goes to a branch with a draft pull request. With `merge_mode=approve` a person merges it. With `auto` the controller lands it when no
+  job is about to land, or after an hour.
+* The commit can be made again from main and the database, so a restart loses nothing.
+* The review is posted as an approval of the exact reviewed commit. An approval or evidence that must wait does not hold up a job
+  (`effects.lane`).
+* If a check fails on work that was already on main, that job becomes its own repair, once: it is built again with the failure in hand and
+  lands only if its original checks pass. If checks could not run, the job is held for the owner.
 
 ## Attempt API (worker -> controller), `Authorization: Bearer <attempt token>`
 

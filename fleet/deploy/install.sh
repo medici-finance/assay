@@ -9,13 +9,14 @@
 #   FORGE_TOKEN / FORGE_TOKEN_FILE, or for a GitHub App: FORGE_APP_KEY_FILE (PEM), with
 #                                   --set FORGE_APP_ID=... --set FORGE_INSTALLATION_ID=...
 #   MODEL_KEY   / MODEL_KEY_FILE
+#   VERIFIER_FORGE_APP_KEY_FILE and REVIEWER_FORGE_APP_KEY_FILE, only with --set VERIFIER=... and --set REVIEWER=...
 # All other secrets are generated. Existing secret values are never changed or printed.
 # --set keys are listed in base/fleet.env. Settings already in the cluster are kept unless set again
 # (not with --test, which always uses overlays/test/fleet.env).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 2; }
 context= test= image= sets= timeout=300s
 while [ $# -gt 0 ]; do
   case $1 in
@@ -102,6 +103,9 @@ ask() {
 if [ -z "$test" ] && [ -n "${FORGE_APP_KEY_FILE:-}" ]; then ask FORGE_APP_KEY "GitHub App key"
 elif ! has FORGE_APP_KEY; then ask FORGE_TOKEN "Forge token"; fi
 ask MODEL_KEY "Model API key"
+for role in VERIFIER REVIEWER; do
+  [ -n "$test" ] || ! grep -q "^$role=." "$tmp/settings.env" || ask ${role}_FORGE_APP_KEY "GitHub App key of the ${role,,}"
+done
 for key in OPERATOR_TOKEN ATTEMPT_SECRET; do
   has $key || openssl rand -hex 32 | tr -d '\n' >"$tmp/new/$key"
 done

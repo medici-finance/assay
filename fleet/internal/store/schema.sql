@@ -111,8 +111,8 @@ CREATE TABLE IF NOT EXISTS bundles (                   -- git objects a restarte
 CREATE TABLE IF NOT EXISTS effects (                   -- every forge write, wanted in the same transaction as its cause
   id         bigserial PRIMARY KEY,
   key        text NOT NULL UNIQUE,
-  job_id     bigint NOT NULL REFERENCES jobs(id),
-  kind       text NOT NULL CHECK (kind IN ('push','open_pr','land','close_pr')),
+  job_id     bigint REFERENCES jobs(id),               -- NULL: evidence for several jobs at once
+  kind       text NOT NULL CHECK (kind IN ('push','open_pr','land','close_pr','approve_pr','evidence_push','evidence_pr','evidence_land','claim','unclaim')),
   payload    jsonb NOT NULL,
   state      text NOT NULL DEFAULT 'wanted' CHECK (state IN ('wanted','done','dropped')),
   result     jsonb NOT NULL DEFAULT '{}',
@@ -123,6 +123,26 @@ CREATE TABLE IF NOT EXISTS effects (                   -- every forge write, wan
   done_at    timestamptz
 );
 CREATE INDEX IF NOT EXISTS effects_open ON effects (not_before) WHERE state = 'wanted';
+DO $$ BEGIN                                            -- databases made before evidence and claims
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='effects_kind_check' AND pg_get_constraintdef(oid) LIKE '%evidence_land%unclaim%') THEN
+    ALTER TABLE effects ALTER COLUMN job_id DROP NOT NULL, DROP CONSTRAINT IF EXISTS effects_kind_check, ADD CONSTRAINT effects_kind_check
+      CHECK (kind IN ('push','open_pr','land','close_pr','approve_pr','evidence_push','evidence_pr','evidence_land','claim','unclaim'));
+  END IF;
+END $$;
+-- Writes of one lane happen one after another. An approval or evidence that must wait does not hold up its job.
+ALTER TABLE effects ADD COLUMN IF NOT EXISTS lane text GENERATED ALWAYS AS (
+  CASE WHEN job_id IS NULL THEN 'evidence' WHEN kind='approve_pr' THEN 'approve:'||job_id ELSE 'job:'||job_id END) STORED;
+
+CREATE TABLE IF NOT EXISTS records (                   -- check runs of work on main that the repository must be told about
+  id         bigserial PRIMARY KEY,
+  job_id     bigint NOT NULL REFERENCES jobs(id),
+  attempt_id bigint NOT NULL UNIQUE REFERENCES attempts(id),
+  outcome    text NOT NULL CHECK (outcome IN ('verified','verify-fail','blocked')),
+  state      text NOT NULL DEFAULT 'owed' CHECK (state IN ('owed','written','settled')), -- written: on main, but the brief's board row may still move
+  note       text NOT NULL DEFAULT '',                 -- why it was settled without being written
+  at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS records_open ON records (id) WHERE state <> 'settled';
 
 CREATE TABLE IF NOT EXISTS writes (at timestamptz NOT NULL DEFAULT now(), effect_id bigint NOT NULL);  -- hourly cap
 CREATE INDEX IF NOT EXISTS writes_at ON writes (at);
@@ -156,10 +176,6 @@ DO $$ BEGIN
       ADD COLUMN claim_at    timestamptz,                  -- date of the claim last seen there; NULL = none
       ADD COLUMN claim_after timestamptz,                  -- the claim could not be had: look again then
       ADD COLUMN brief_seen  text NOT NULL DEFAULT '';     -- the later version of the brief that was noted
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='effects'::regclass AND conname='effects_kind_check' AND pg_get_constraintdef(oid) LIKE '%unclaim%') THEN
-    ALTER TABLE effects DROP CONSTRAINT IF EXISTS effects_kind_check;
-    ALTER TABLE effects ADD CONSTRAINT effects_kind_check CHECK (kind IN ('push','open_pr','land','close_pr','claim','unclaim'));
   END IF;
 END $$;
 

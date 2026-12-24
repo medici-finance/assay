@@ -92,7 +92,8 @@ func TestReviewsAndCheckRuns(t *testing.T) {
 	}{
 		{"POST", "/pulls", `{"title":"X","head":"acme:x","base":"main"}`, 201},
 		{"POST", "/pulls", `{"title":"X","head":"x","base":"main"}`, 422},
-		{"POST", "/pulls/1/reviews", `{"event":"APPROVE","body":"fine"}`, 200},
+		{"POST", "/pulls/1/reviews", `{"event":"APPROVE","body":"mine"}`, 422}, // nobody may approve their own
+		{"POST", "/pulls/1/reviews", `{"event":"COMMENT","body":"fine"}`, 200},
 		{"POST", "/pulls/1/reviews", `{"event":"NOPE"}`, 422},
 		{"GET", "/pulls/1/reviews", "", 200},
 		{"POST", "/check-runs", `{"name":"verify","head_sha":"abc","status":"completed","conclusion":"success"}`, 201},

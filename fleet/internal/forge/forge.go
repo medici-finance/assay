@@ -35,6 +35,12 @@ type Forge interface {
 	OpenPR(ctx context.Context, repo, branch, title, body string) (int, error)
 	// ClosePR closes without merging; closing a closed one succeeds.
 	ClosePR(ctx context.Context, repo string, n int) error
+	// IsOpen reports whether a pull request is still open.
+	IsOpen(ctx context.Context, repo string, n int) (bool, error)
+	// Approved reports whether login has an approving review of exactly this commit.
+	Approved(ctx context.Context, repo string, n int, sha, login string) (bool, error)
+	// Approve posts an approving review of exactly this commit.
+	Approve(ctx context.Context, repo string, n int, sha, body string) error
 	// Push sets refs/heads/<branch> to sha from the local repository dir. When old is not nil the push is a
 	// compare-and-swap: *old must be the current commit ("" = must not exist), and the update must be a fast-forward.
 	Push(ctx context.Context, dir, repo, branch, sha string, old *string) error

@@ -47,21 +47,30 @@ func Init(ctx context.Context, dir string) (Repo, error) {
 }
 
 func (r Repo) git(ctx context.Context, env []string, args ...string) (string, error) {
-	return r.gitIn(ctx, env, "", args...)
+	out, err := r.raw(ctx, env, nil, args...)
+	if err != nil {
+		return out, err
+	}
+	return strings.TrimSpace(out), nil
 }
 
-func (r Repo) gitIn(ctx context.Context, env []string, stdin string, args ...string) (string, error) {
+// feed is git with something on its standard input.
+func (r Repo) feed(ctx context.Context, env []string, in string, args ...string) (string, error) {
+	out, err := r.raw(ctx, env, []byte(in), args...)
+	return strings.TrimSpace(out), err
+}
+
+func (r Repo) raw(ctx context.Context, env []string, in []byte, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", string(r)}, args...)...)
 	cmd.Env = append(append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"), env...)
-	cmd.Stdin = strings.NewReader(stdin)
 	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(in), &out, &errb
 	if err := cmd.Run(); err != nil {
 		return out.String(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(errb.String()))
 	}
-	return strings.TrimSpace(out.String()), nil
+	return out.String(), nil
 }
 
 func exitCode(err error) int {
@@ -173,19 +182,70 @@ func (r Repo) Merge(ctx context.Context, parent, head, message string, at time.T
 		return "", err
 	}
 	tree, _, _ = strings.Cut(tree, "\n")
+	return r.commitTree(ctx, tree, []string{parent, head}, "Assay fleet", "fleet@localhost", message, at)
+}
+
+// File returns a file's text at a commit; ok is false when there is no such file.
+func (r Repo) File(ctx context.Context, sha, path string) (text string, ok bool, err error) {
+	out, err := r.git(ctx, nil, "ls-tree", "-z", sha, "--", path)
+	if err != nil {
+		return "", false, err
+	}
+	f := strings.Fields(out)
+	if len(f) < 3 || f[0] != "100644" { // never through a link
+		return "", false, nil
+	}
+	text, err = r.raw(ctx, nil, nil, "cat-file", "blob", f[2])
+	return text, err == nil, err
+}
+
+// Commit makes a commit on parent that sets the given files. The same inputs always give the same commit id.
+func (r Repo) Commit(ctx context.Context, parent string, files map[string]string, name, email, message string, at time.Time) (string, error) {
+	dir, err := os.MkdirTemp("", "index-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	index := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
+	if _, err := r.git(ctx, index, "read-tree", parent); err != nil {
+		return "", err
+	}
+	var list strings.Builder
+	for path, text := range files {
+		blob, err := r.raw(ctx, nil, []byte(text), "hash-object", "-w", "--stdin")
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&list, "100644 %s\t%s\x00", strings.TrimSpace(blob), path)
+	}
+	if _, err := r.raw(ctx, index, []byte(list.String()), "update-index", "-z", "--add", "--index-info"); err != nil {
+		return "", err
+	}
+	tree, err := r.git(ctx, index, "write-tree")
+	if err != nil {
+		return "", err
+	}
+	return r.commitTree(ctx, tree, []string{parent}, name, email, message, at)
+}
+
+func (r Repo) commitTree(ctx context.Context, tree string, parents []string, name, email, message string, at time.Time) (string, error) {
 	date := fmt.Sprintf("%d +0000", at.Unix())
-	env := []string{"GIT_AUTHOR_NAME=Assay fleet", "GIT_AUTHOR_EMAIL=fleet@localhost", "GIT_AUTHOR_DATE=" + date,
-		"GIT_COMMITTER_NAME=Assay fleet", "GIT_COMMITTER_EMAIL=fleet@localhost", "GIT_COMMITTER_DATE=" + date}
-	return r.git(ctx, env, "commit-tree", tree, "-p", parent, "-p", head, "-m", message)
+	env := []string{"GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + email, "GIT_AUTHOR_DATE=" + date,
+		"GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + email, "GIT_COMMITTER_DATE=" + date}
+	args := []string{"commit-tree", tree}
+	for _, p := range parents {
+		args = append(args, "-p", p)
+	}
+	return r.git(ctx, env, append(args, "-m", message)...)
 }
 
 // MakeTag writes an annotated tag object that points at the empty blob, and returns its id. The message is kept byte for byte.
 func (r Repo) MakeTag(ctx context.Context, name, tagger, message string, at time.Time) (string, error) {
-	blob, err := r.gitIn(ctx, nil, "", "hash-object", "-w", "--stdin")
+	blob, err := r.feed(ctx, nil, "", "hash-object", "-w", "--stdin")
 	if err != nil {
 		return "", err
 	}
-	return r.gitIn(ctx, nil, fmt.Sprintf("object %s\ntype blob\ntag %s\ntagger %s %d +0000\n\n%s", blob, name, tagger, at.Unix(), message), "hash-object", "-w", "-t", "tag", "--stdin")
+	return r.feed(ctx, nil, fmt.Sprintf("object %s\ntype blob\ntag %s\ntagger %s %d +0000\n\n%s", blob, name, tagger, at.Unix(), message), "hash-object", "-w", "-t", "tag", "--stdin")
 }
 
 // Tag reads an annotated tag object: its message, and its date in Unix seconds (0 when it has none).

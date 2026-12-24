@@ -56,6 +56,8 @@ spec:
             # Absent when a GitHub App key is used (volume forge-app, setting FORGE_APP_KEY_FILE).
             - name: FORGE_TOKEN
               valueFrom: {secretKeyRef: {name: fleet-secrets, key: FORGE_TOKEN, optional: true}}
+            - {name: VERIFIER_FORGE_APP_KEY_FILE, value: /etc/fleet/forge/verifier.pem}
+            - {name: REVIEWER_FORGE_APP_KEY_FILE, value: /etc/fleet/forge/reviewer.pem}
           # First start clones the repository, which can take minutes.
           startupProbe:
             httpGet: {path: /healthz, port: http}
@@ -89,4 +91,7 @@ spec:
           secret:
             secretName: fleet-secrets
             optional: true
-            items: [{key: FORGE_APP_KEY, path: app.pem}]
+            items:
+              - {key: FORGE_APP_KEY, path: app.pem}
+              - {key: VERIFIER_FORGE_APP_KEY, path: verifier.pem}
+              - {key: REVIEWER_FORGE_APP_KEY, path: reviewer.pem}

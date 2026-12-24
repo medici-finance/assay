@@ -18,13 +18,20 @@ const stateSQL = `SELECT json_build_object(
  'jobs', (SELECT coalesce(json_agg(x ORDER BY x.updated_at DESC),'[]') FROM (SELECT id,key,title,state,reason,gate,data_class,tries,max_tries,losses,pr,head_sha,approved_sha,landed_sha,created_at,updated_at,done_at FROM jobs ORDER BY updated_at DESC LIMIT 1000) x),
  'weeks', (SELECT coalesce(json_agg(x ORDER BY x.week),'[]') FROM (SELECT date_trunc('week',done_at)::date AS week, data_class, count(*) AS done, count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM attempts a WHERE a.job_id=jobs.id AND a.outcome='wrong')) AS first_time FROM jobs WHERE state='done' AND done_at>now()-interval '26 weeks' GROUP BY 1,2) x),
  'writes_last_hour', (SELECT count(*) FROM writes WHERE at>now()-interval '1 hour'),
- 'writes_waiting', (SELECT count(*) FROM effects WHERE state='wanted'),
+ 'writes_waiting', (SELECT count(*) FROM effects WHERE state='wanted' AND (kind<>'approve_pr' OR $2)),
+ 'owed', json_build_object('verifier',$1::boolean,'reviewer',$2::boolean,
+   'runs',(SELECT count(*) FROM records WHERE state='owed'),
+   'approvals',(SELECT count(*) FROM effects WHERE kind='approve_pr' AND state='wanted'),
+   'pr',(SELECT (result->>'pr')::int FROM effects WHERE kind='evidence_pr' AND state='done' ORDER BY id DESC LIMIT 1),
+   'error',(SELECT error FROM effects WHERE lane='evidence' ORDER BY id DESC LIMIT 1)),
  'usd_today', (SELECT coalesce(sum(usd),0) FROM usage WHERE at>=date_trunc('day',now())),
  'usd_total', (SELECT coalesce(sum(usd),0) FROM usage),
  'worker_losses', (SELECT count(*) FROM attempts WHERE outcome='lost'),
  'stop', (SELECT json_build_object('at',max(at)) FROM events WHERE kind='stop'))::text`
 
-func (s *Server) state(w http.ResponseWriter, r *http.Request) error { return s.sql(w, r, stateSQL) }
+func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
+	return s.sql(w, r, stateSQL, s.C.Verifier != nil, s.C.Reviewer != nil)
+}
 
 func (s *Server) job(w http.ResponseWriter, r *http.Request) error {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -35,6 +42,7 @@ func (s *Server) job(w http.ResponseWriter, r *http.Request) error {
 	 'attempts',(SELECT coalesce(json_agg(to_jsonb(a)-'result_sha' ORDER BY a.id),'[]') FROM attempts a WHERE a.job_id=j.id),
 	 'events',(SELECT coalesce(json_agg(e ORDER BY e.id),'[]') FROM events e WHERE e.job_id=j.id),
 	 'evidence',(SELECT coalesce(json_agg(e ORDER BY e.id),'[]') FROM evidence e WHERE e.job_id=j.id),
+	 'records',(SELECT coalesce(json_agg(json_build_object('outcome',r.outcome,'state',r.state,'note',r.note,'at',r.at) ORDER BY r.id),'[]') FROM records r WHERE r.job_id=j.id),
 	 'candidates',(SELECT coalesce(json_agg(k ORDER BY k.id),'[]') FROM candidates k WHERE k.job_id=j.id),
 	 'writes',(SELECT coalesce(json_agg(json_build_object('kind',f.kind,'state',f.state,'runs',f.runs,'error',f.error,'done_at',f.done_at) ORDER BY f.id),'[]') FROM effects f WHERE f.job_id=j.id),
 	 'usd',(SELECT coalesce(sum(usd),0) FROM usage u WHERE u.job_id=j.id))::text FROM jobs j WHERE j.id=$1`, id)

@@ -195,6 +195,7 @@ func controller(ctx context.Context) error {
 		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 15), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
 		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: int(num("MAX_LOSSES", "20")), TrainDepth: int(num("TRAIN_DEPTH", "8")), ForgeParallel: int(num("FORGE_PARALLEL", "6")),
 		DataClass: env("DATA_CLASS", "real"), IntakeGap: 15 * time.Second,
+		Principal: os.Getenv("FLEET_ON_BEHALF_OF"), EvidenceEvery: secs("EVIDENCE_EVERY_SECONDS", 600),
 		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths}
 	switch v := env("SHARED_CLAIM", "on"); v {
 	case "on":
@@ -217,6 +218,11 @@ func controller(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	gitURL := env("FORGE_GIT_URL", need["FORGE_URL"])
+	verifier, reviewer, err := identities(need["FORGE_URL"], gitURL, cfg.Principal)
+	if err != nil {
+		return err
+	}
 	db, err := store.Open(ctx, need["DATABASE_URL"], 2*time.Minute)
 	if err != nil {
 		return err
@@ -230,8 +236,8 @@ func controller(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log,
-		Forge: forge.NewGitHub(need["FORGE_URL"], env("FORGE_GIT_URL", need["FORGE_URL"]), tokens)})
+	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Verifier: verifier, Reviewer: reviewer,
+		Forge: forge.NewGitHub(need["FORGE_URL"], gitURL, tokens)})
 	srv := server.NewHTTP(env("LISTEN", ":8080"), (&server.Server{C: c, Cfg: scfg, Log: log}).Handler())
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()

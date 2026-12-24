@@ -3,7 +3,7 @@
 
   chaos.py --context NAME --out DIR [--minutes 10] [--worker-every 2] [--controller-every 30] [--stop-at 60] [--stop-for 15]
 
-Kills random worker pods (more slowly when fewer than 10 run) and the controller pod with no grace, presses stop once and times until every worker container is gone,
+Kills random worker pods (less often when fewer than 10 run) and the controller pod with no grace, presses stop once and times until every worker container is gone,
 releases held replay jobs, and ends when every job is settled. Writes marks.jsonl and chaos.json to DIR.
 Needs FLEET_URL and OPERATOR_TOKEN.
 """
@@ -77,12 +77,12 @@ while time.time() - t0 < a.minutes * 60:
     now = time.time()
     if now >= next_w:
         pods = running(); R["peak_running_pods"] = max(R["peak_running_pods"], len(pods))
-        if pods:
+        # With few workers left, killing on every turn would never let one finish. Then a turn often passes without a kill.
+        if pods and rnd.random() < len(pods) / 10:
             v = rnd.choice(pods)
             k("-n", "fleet-work", "delete", "pod", v, "--grace-period=0", "--force", "--wait=false")
             R["workers_killed"] += 1; mark("kill", "killed worker " + v)
-        # With few workers left, the same rate would kill each one before it can finish. Then kills come more slowly.
-        next_w = now + a.worker_every * max(1, 10 / max(1, len(pods)))
+        next_w = now + a.worker_every
     if now >= next_c:
         k("-n", "fleet", "delete", "pod", "-l", "app.kubernetes.io/name=fleet-controller", "--grace-period=0", "--force", "--wait=false")
         R["controllers_killed"] += 1; mark("kill", "killed the controller"); next_c = now + a.controller_every

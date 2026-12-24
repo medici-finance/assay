@@ -116,7 +116,8 @@ func (c *Controller) landedAs(ctx context.Context, t trainJob, main string) (str
 	if sha := c.landed[t.uid]; sha != "" {
 		return sha, nil
 	}
-	rows, err := c.DB.Query(ctx, `SELECT sha FROM candidates WHERE job_id=$1 ORDER BY id DESC`, t.id)
+	// A row with sha=head_sha is no candidate: it is main itself, on which the checks of work already there ran.
+	rows, err := c.DB.Query(ctx, `SELECT sha FROM candidates WHERE job_id=$1 AND sha<>head_sha ORDER BY id DESC`, t.id)
 	if err != nil {
 		return "", err
 	}
@@ -247,7 +248,7 @@ func (c *Controller) finishLanding(ctx context.Context, job int64, sha string) e
 		if _, err := tx.Exec(ctx, `UPDATE effects SET state='done', done_at=now(), result=jsonb_build_object('seen_on_main',true) WHERE key=$1 AND state='wanted'`, "land:"+sha); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now() WHERE job_id=$1 AND state='wanted'`, job); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now() WHERE lane='job:'||$1::bigint AND state='wanted'`, job); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE attempts SET live=false, outcome='stopped', detail='already landed', ended_at=now() WHERE job_id=$1 AND live`, job); err != nil {
@@ -257,6 +258,9 @@ func (c *Controller) finishLanding(ctx context.Context, job int64, sha string) e
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1`, job); err != nil {
+			return err
+		}
+		if err := owe(ctx, tx, job, sha, "verified"); err != nil {
 			return err
 		}
 		return store.Move(ctx, tx, job, state, "done", "controller", sha)
@@ -313,15 +317,7 @@ func (c *Controller) built(ctx context.Context) error {
 			err = c.finishLanding(ctx, j.id, j.sha)
 		case j.verd == "pass": // waits for the owner
 		case j.verd == "fail":
-			var why string
-			if why, err = c.failedRows(ctx, j.id, j.sha); err == nil {
-				err = c.DB.Tx(ctx, func(tx pgx.Tx) error {
-					if _, err := tx.Exec(ctx, `SELECT 1 FROM jobs WHERE id=$1 FOR UPDATE`, j.id); err != nil {
-						return err
-					}
-					return store.Move(ctx, tx, j.id, "ready", "held", "checks", "its checks fail on main\n"+clean(why))
-				})
-			}
+			err = c.repair(ctx, j.id, j.sha)
 		default:
 			var main string
 			if main, err = c.Main(ctx); err == nil {
@@ -339,6 +335,42 @@ func (c *Controller) built(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// repair handles a failed check of work that is on main already. The job itself becomes the repair: it is built from today's
+// main with the failure in hand, and lands only if all its original checks pass. That happens once, since it is then no longer a
+// job that was built elsewhere. If nothing failed but some checks could not run, there is nothing to repair and the owner is asked.
+func (c *Controller) repair(ctx context.Context, job int64, sha string) error {
+	why, err := c.failedRows(ctx, job, sha)
+	if err != nil {
+		return err
+	}
+	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM jobs WHERE id=$1 FOR UPDATE`, job); err != nil {
+			return err
+		}
+		var failed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM evidence WHERE job_id=$1 AND commit_sha=$2 AND kind='check' AND NOT pass AND exit_code NOT IN (-1,126,127))`, job, sha).Scan(&failed); err != nil {
+			return err
+		}
+		if !failed {
+			if err := owe(ctx, tx, job, sha, "blocked"); err != nil {
+				return err
+			}
+			return store.Move(ctx, tx, job, "ready", "held", "checks", "its checks could not run on main\n"+clean(why))
+		}
+		if err := owe(ctx, tx, job, sha, "verify-fail"); err != nil {
+			return err
+		}
+		if err := dropCandidates(ctx, tx, job); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET built=false, head_sha='', approved_sha='', approved_by='', feedback=left($2,12000) WHERE id=$1`, job,
+			clean("This work is on main already, but these checks fail there. Repair what is wrong; do not do the work again.\n"+why)); err != nil {
+			return err
+		}
+		return store.Move(ctx, tx, job, "ready", "queued", "checks", "its checks fail on main: repairing\n"+clean(why))
+	})
 }
 
 func (c *Controller) conflict(ctx context.Context, t trainJob, main string) error {
