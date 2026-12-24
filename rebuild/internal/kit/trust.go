@@ -437,6 +437,29 @@ func RoleGitLabCommitIdentity(role string) (name, email string, err error) {
 	return b.Slug, only, nil
 }
 
+// RoleCommitIdentity is who commits as a role in its worktree. It never makes a GitLab address up from an account's name.
+func RoleCommitIdentity(role string) (name, email string, err error) {
+	role = lower(role)
+	if b, bound := EffectiveConfig().RoleBotIdentity(role); bound && b.Forge == ForgeGitLab {
+		return RoleGitLabCommitIdentity(role)
+	}
+	name, email, ok := RoleBotCommitIdentity(role)
+	if !ok {
+		return "", "", Refused("refused: role " + role + " has no bot commit identity in the roster — pin it with a " + EnvTrustedBotSlugs +
+			" entry " + role + "=<app-slug>:<bot-user-id> (the bot USER id, from `gh api /users/<app-slug>[bot]`) in " + ConfigHomePath())
+	}
+	return name, email, nil
+}
+
+// RoleAccountLabel names a role's account for people, or is "".
+func RoleAccountLabel(role string) string {
+	b, ok := EffectiveConfig().RoleBotIdentity(role)
+	if !ok || b.ID == 0 {
+		return b.Slug
+	}
+	return fmt.Sprintf("%s %d", b.Slug, b.ID)
+}
+
 func GitLabSessionEmailAllowed(email string) bool {
 	return lower(email) != "" && in(lower(email), EffectiveConfig().GitLabSessionEmails...)
 }

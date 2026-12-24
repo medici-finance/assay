@@ -56,7 +56,9 @@ type Catalog struct {
 
 // Local reads the catalog of the checkout around root. An empty repository stands for the origin's.
 func Local(root, repository string) (c Catalog, err error) {
-	fail := func(what string, err error) (Catalog, error) { return Catalog{}, kit.Unverifiable("work source "+what, err) }
+	fail := func(what string, err error) (Catalog, error) {
+		return Catalog{}, kit.Unverifiable("work source "+what, err)
+	}
 	top, err := kit.Toplevel(root)
 	if err != nil {
 		return fail("repository unreadable", err)
@@ -154,7 +156,9 @@ func isBriefPath(name string) bool {
 
 // readBrief leaves the UUID empty for a brief without a qualified identity.
 func (c *Catalog) readBrief(repo *git.Repo, s Subject) (id workref.Identity, _ Subject, err error) {
-	fail := func(format string, a ...any) (workref.Identity, Subject, error) { return id, s, fmt.Errorf(format, a...) }
+	fail := func(format string, a ...any) (workref.Identity, Subject, error) {
+		return id, s, fmt.Errorf(format, a...)
+	}
 	raw, err := repo.FileAt(s.Commit, s.Path)
 	if err != nil {
 		return id, s, err
