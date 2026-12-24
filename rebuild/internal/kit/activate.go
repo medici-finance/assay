@@ -30,8 +30,8 @@ type Manifest struct {
 	} `yaml:"inject"`
 }
 
-// DiscoverManifests finds every component.yaml below root and says why it skipped any.
-func DiscoverManifests(root string) (found []Manifest, skipped []string, err error) {
+// FindManifests lists every component.yaml below root, and the nested checkouts it did not enter, relative to root.
+func FindManifests(root string) (found, nested []string, err error) {
 	info, err := os.Stat(root)
 	if err != nil {
 		return nil, nil, err
@@ -45,25 +45,40 @@ func DiscoverManifests(root string) (found []Manifest, skipped []string, err err
 		}
 		return path
 	}
-	skip := func(why string) { skipped = append(skipped, why) }
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
+		switch {
+		case err != nil:
 			return err
-		}
-		if d.IsDir() {
-			if d.Name() == ".git" {
+		case d.IsDir() && d.Name() == ".git":
+			return filepath.SkipDir
+		case d.IsDir() && path != root:
+			if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
+				nested = append(nested, relative(path))
 				return filepath.SkipDir
 			}
-			if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil && path != root {
-				skip(relative(path) + ": nested checkout (carries .git), not this tree")
-				return filepath.SkipDir
-			}
-			return nil
+		case !d.IsDir() && d.Name() == "component.yaml":
+			found = append(found, relative(path))
 		}
-		if d.Name() != "component.yaml" {
-			return nil
-		}
-		m := Manifest{Path: relative(path)}
+		return nil
+	})
+	if err != nil {
+		err = fmt.Errorf("could not walk %s: %w", root, err)
+	}
+	return found, nested, err
+}
+
+// DiscoverManifests reads every component.yaml below root and says why it skipped any.
+func DiscoverManifests(root string) (found []Manifest, skipped []string, err error) {
+	skip := func(why string) { skipped = append(skipped, why) }
+	paths, nested, err := FindManifests(root)
+	for _, dir := range nested {
+		skip(dir + ": nested checkout (carries .git), not this tree")
+	}
+	if err != nil {
+		return nil, skipped, err
+	}
+	for _, rel := range paths {
+		m, path := Manifest{Path: rel}, filepath.Join(root, rel)
 		data, err := os.ReadFile(path)
 		if err != nil {
 			skip(path + ": unreadable: " + err.Error())
@@ -74,10 +89,6 @@ func DiscoverManifests(root string) (found []Manifest, skipped []string, err err
 		} else {
 			found = append(found, m)
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, skipped, fmt.Errorf("could not walk %s: %w", root, err)
 	}
 	slices.SortStableFunc(found, func(a, b Manifest) int {
 		return cmp.Or(cmp.Compare(a.Component, b.Component), cmp.Compare(a.Path, b.Path))
