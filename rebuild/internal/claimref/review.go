@@ -53,3 +53,16 @@ func IsSecurityKey(key string, number int) bool {
 	lane := key[i+len(mark):]
 	return strings.HasPrefix(lane, "--") && slices.ContainsFunc(strings.Split(lane, "--"), func(s string) bool { return strings.EqualFold(s, SecuritySegment) })
 }
+
+// ReviewLane is the lane of a review claim that names no other or only that one, "" for any other claim.
+func ReviewLane(key, repo string, pr int) string {
+	for _, id := range ReviewFamilies(repo, pr) {
+		switch strings.TrimSpace(key) {
+		case id, id + "--correctness":
+			return "correctness"
+		case id + "--security":
+			return "security"
+		}
+	}
+	return ""
+}

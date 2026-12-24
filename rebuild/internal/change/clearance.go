@@ -46,8 +46,8 @@ func BodyDigest(body string) string {
 
 func short12(sha string) string { return sha[:min(12, len(sha))] }
 
-// standing reports a finding that blocks at head: one resolved elsewhere still does.
-func (f Finding) standing(head string) bool {
+// Standing reports a finding that blocks at head: one resolved elsewhere still does.
+func (f Finding) Standing(head string) bool {
 	at := strings.TrimSpace(f.EvidenceHead)
 	return f.Severity == "blocking" && (f.State != "resolved" || at != "" && at != strings.TrimSpace(head))
 }
@@ -72,7 +72,7 @@ func readBodyBlock(body, head string) (finding, digest, problem string) {
 			") — an unreadable declaration is could-not-check, never a clearance"
 	}
 	for _, other := range findings {
-		if id := strings.TrimSpace(other.ID); other.standing(head) && (id != f[0] || other.Blocker != "code-content") {
+		if id := strings.TrimSpace(other.ID); other.Standing(head) && (id != f[0] || other.Blocker != "code-content") {
 			return "", "", "the CR's finding block carries blocking finding " + id + " (" + other.Blocker + ") beyond the declared body finding " +
 				f[0] + " — a mixed rejection is never body-edit-only; a code finding needs a code change"
 		}

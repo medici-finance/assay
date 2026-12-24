@@ -34,7 +34,7 @@ func ReadPrereqRejection(r forge.Review, head string) *PrereqRejection {
 	findings, _, p.err = ParseFindings(r.Body)
 	for _, f := range findings {
 		switch {
-		case !f.standing(head):
+		case !f.Standing(head):
 		case f.Blocker == "code-content":
 			p.content = true
 		case f.Blocker == "external-prerequisite":
