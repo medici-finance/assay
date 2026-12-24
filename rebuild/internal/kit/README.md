@@ -13,7 +13,7 @@ func run(args []string) error { ... return kit.Refusedf("refused: ...") }
 
 `Main` does this, in this order, and exits with `ExitCodeOf(err)`:
 
-1. `PerfRun` starts a measurement (recorded only with `ASSAY_PERF=1`; a record never fails the command).
+1. `PerfRun` starts a measurement (recorded only with `ASSAY_TELEMETRY=1`; a record never fails the command).
 2. `Startup`: tool class, roster echo on stderr, activation check. A refusal exits 6. `NoStartup` skips it, for tools
    that parse flags first and call `kit.Startup(os.Stderr)` themselves, or never.
 3. With `Usage` set: `--version` alone on stdout, exit 0; no arguments, usage on stderr, exit 5; `-h`, `--help`,
@@ -23,6 +23,10 @@ func run(args []string) error { ... return kit.Refusedf("refused: ...") }
 6. `WarnIfUnpinned`.
 7. `Trace` takes `--trace` out of the arguments, then `Run`.
 8. The error goes to stderr through `Report`, else `ReportError`. Return `kit.Exit(n)` when all has been said.
+
+`Admit` may still refuse between 5 and 6. `RunMeasured` replaces `Run` when the command's own flags name the context of its
+performance record. A command built on cobra uses `cli.Main(tool, tree)` or `cli.Single` for a tool without verbs, and calls
+`kit.StartupGuarded()` or `kit.Startup` where the old one did.
 
 A tool whose old `main` differs composes the same pieces itself. The old order is what counts, not this one.
 
@@ -46,7 +50,24 @@ A tool whose old `main` differs composes the same pieces itself. The old order i
 | Checkout root, no git run | `Toplevel(dir)`, `WorktreeConfig(dir, field)` | activate.go, guard.go |
 | Pins and versions | `CheckPins`, `ComponentPinTag`, `PinRemedy`, `CompareReleaseTags`, `VersionLine` | pins.go, version.go |
 | Show or hash text | `StripControl`, `Scrub`, `ShellQuote`, `Sha256Hex`, `ArgsDigest` | text.go |
+| Operator hooks | `RunHook(name, HookEnv)`, `HookDryRunLine` | hooks.go |
+| Files a session could write | `RefuseSessionWritable(cell, file, places...)` | walk.go |
+| Large inventories | `ReadDirBounded`, `BoundedWalkDir`, `PagedWalkDir`, `MaintenanceEntryLimit` | walk.go |
+| Read an installed file | `ReadTrusted`, `TrustedExecutable`, `SystemPath`; `OpenRegular` for a state file | hotfix.go, forge_installed.go |
+| Environment for a child | `ChildEnv`, `IsolatedGitEnv` | hotfix.go, run.go |
 | Measure | `PerfRunMeasured`, `PerfStep`, `PerfCommand`, `CountForgeCall` | perf.go |
+
+## Packages beside it
+
+| Package | Holds |
+|---|---|
+| `scan` | every outbound check: `Check(Write)`, `CheckPush(Push)`, the untrusted-text scan |
+| `git` | reads of a repository without running git |
+| `workref` | work references, pull request trailers |
+| `outcome` | verify-outcome records and the attempts they add up to |
+| `dispatch`, `claim`, `width`, `readercaps` | dispatch records, claims, pool widths and reservations, who can read which brief schema |
+| `topology`, `preflight` | the cell map; the checks before a loop may write |
+| `release`, `avatar`, `tick`, `untrustcorpus`, `writepolicy` | release state and migrations, App pictures, the tick line, attack samples, what writeguard allows |
 
 Flags bound to environment variables are in `internal/cli`, the performance record format in `internal/perfrec`.
 Stamps are set with `-ldflags -X github.com/medici-finance/assay/rebuild/internal/kit.SourceSHA=…` (`BuiltAt`,
@@ -54,6 +75,8 @@ Stamps are set with `-ldflags -X github.com/medici-finance/assay/rebuild/interna
 
 ## Things that surprise
 
+- Importing kit runs the hotfix self check before `main`, as every old desk command did. statusgen had none, so it must not
+  import kit.
 - `ASSAY_CONFIG_HOME` moves every config file except the roster, which stays at `~/.config/assay/roster.env`.
 - A write-class tool never reads the roster from the environment.
 - Audit results decide the budget: `refused`, `noop`, `local`, `dryrun` and the like cost nothing; `refused` and
