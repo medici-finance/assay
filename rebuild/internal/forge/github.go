@@ -19,6 +19,7 @@ import (
 	ghapi "github.com/cli/go-gh/v2/pkg/api"
 
 	"github.com/medici-finance/assay/rebuild/internal/kit"
+	"github.com/medici-finance/assay/rebuild/internal/perfrec"
 )
 
 const GitHubAPI = "https://api.github.com"
@@ -30,8 +31,10 @@ type GitHub struct {
 	Base string
 	// Only limits shared and batched reads to one repository.
 	Only string
-	ctx  context.Context
-	rest *ghapi.RESTClient
+	// Observer counts requests in the performance record.
+	Observer Observer
+	ctx      context.Context
+	rest     *ghapi.RESTClient
 }
 
 func (g *GitHub) base() string { return cmp.Or(g.Base, GitHubAPI) }
@@ -59,7 +62,7 @@ func (g *GitHub) client() (*ghapi.RESTClient, error) {
 	if u, err := url.Parse(g.base()); err == nil && u.Hostname() != "" {
 		host = u.Hostname()
 	}
-	rc, err := ghapi.NewRESTClient(ghapi.ClientOptions{Host: host, AuthToken: g.Token, Transport: capBodies{g.transport()}, Timeout: RequestTimeout})
+	rc, err := ghapi.NewRESTClient(ghapi.ClientOptions{Host: host, AuthToken: g.Token, Transport: capBodies{g.Observer.watch(g.transport(), perfrec.RequestProvider, false)}, Timeout: RequestTimeout})
 	if err != nil {
 		return nil, because(err, "cannot build go-gh REST client")
 	}
@@ -97,7 +100,11 @@ func (g *GitHub) open(ctx context.Context, method, path string, in any) (*http.R
 
 // send makes one request; out may be nil when the answer does not matter.
 func (g *GitHub) send(method, path string, in, out any) (http.Header, error) {
-	resp, err := g.open(context.Background(), method, path, in)
+	return g.sendWith(context.Background(), method, path, in, out)
+}
+
+func (g *GitHub) sendWith(ctx context.Context, method, path string, in, out any) (http.Header, error) {
+	resp, err := g.open(ctx, method, path, in)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +218,12 @@ func repoVars(repo Repo, more ...any) vars {
 }
 
 func (g *GitHub) graphql(query string, v vars, out any) error {
-	_, err := g.send("POST", "/graphql", map[string]any{"query": query, "variables": v}, out)
+	ctx := context.Background()
+	query, asked := g.pricedQuery(query)
+	if asked {
+		ctx = context.WithValue(ctx, priced{}, true)
+	}
+	_, err := g.sendWith(ctx, "POST", "/graphql", map[string]any{"query": query, "variables": v}, out)
 	return err
 }
 
@@ -260,11 +272,13 @@ type restPull struct {
 	MergeableState string `json:"mergeable_state"`
 }
 
+type restRepo struct {
+	FullName string `json:"full_name"`
+}
+
 type restRef struct {
 	SHA, Ref string
-	Repo     *struct {
-		FullName string `json:"full_name"`
-	}
+	Repo     *restRepo
 }
 
 func (w restPull) change() *PullRequest {
@@ -1382,7 +1396,7 @@ func (g *GitHub) viewer() (Account, error) {
 
 // WithContext gives a reader whose requests also end when ctx does.
 func (g *GitHub) withContext(ctx context.Context) *GitHub {
-	return &GitHub{Token: g.Token, Base: g.Base, Only: g.Only, ctx: ctx}
+	return &GitHub{Token: g.Token, Base: g.Base, Only: g.Only, Observer: g.Observer, ctx: ctx}
 }
 
 func parseTime(s string) (time.Time, error) {

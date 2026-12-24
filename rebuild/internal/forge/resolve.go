@@ -99,7 +99,11 @@ func ActsAsRole(a Account, role string) (match, bound bool) {
 
 // Open resolves a repository's forge and opens it with a role's own credential.
 // Every write it makes passes the outbound check first.
-func Open(repo Repo, role string) (Forge, Resolution, error) {
+func Open(repo Repo, role string, watch ...Observer) (Forge, Resolution, error) {
+	var o Observer
+	if len(watch) > 0 {
+		o = watch[0]
+	}
 	res, err := KindFor(repo)
 	if err == nil {
 		err = kit.AssertEntryForgeAgrees(role, res.Kind)
@@ -113,13 +117,13 @@ func Open(repo Repo, role string) (Forge, Resolution, error) {
 			return nil, Resolution{}, err
 		}
 		base := strings.Trim(os.Getenv("GITLAB_API_BASE"), " \t\r\n")
-		return Checked(&GitLab{Token: token, Base: base}, role), res, nil
+		return Checked(&GitLab{Token: token, Base: base, Observer: o}, role), res, nil
 	}
 	token, err := appCustody(role, repo)
 	if err != nil {
 		return nil, Resolution{}, err
 	}
-	return Checked(&GitHub{Token: token}, role), res, nil
+	return Checked(&GitHub{Token: token, Observer: o}, role), res, nil
 }
 
 // Minter, when set, obtains the GitHub tokens Open uses in place of the role's own mint.
