@@ -81,10 +81,10 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 
 - deskverdict, deskpost and the other record commands: the hooks their tests replaced (`now`, `newForge`, `runGit` and the like).
 - desk knobs (`knob.go`): the layer of a configuration file and its check for a name set twice: no command passes a file.
-- deskclose `verifyLane`: the last "no resolved target" refusal; each case before it returns.
-- deskinbox: the veto by the base branch alone (a change it stops is one the declared risk stops first), the decision card's Class line (never filled in), the texts of comment-reader errors (never shown), and the flow model as JSON (never printed).
+- deskclose `verifyLane`: its last step, resolving a target that no lane has resolved: every lane has.
+- deskinbox: the veto by the base screen on its own: all it reads and matches is read and matched by the declared-risk veto, and a proposal it stops as edited is stopped earlier. Also the decision card's Class line (never filled in), the texts of comment-reader errors (never shown), and the flow model as JSON (never printed).
 - deskpost: the reason for a malformed prerequisite citation: one without its three words has no condition to be looked up by, so the answer was always "uncited"; the finding ledger's rounds and arbitration, which nothing read back.
-- deskevidence: the refusals of an audit kind it does not know and of an audit that cannot start, for which every caller names a known kind; the refusal of an admission without a forge.
+- deskevidence: the refusal of an audit child begun through `Start`: the new code has one way to run one.
 
 The loop and dispatch commands. The first two lines are unreachable by the tool's list; the rest has a caller by name, but no command ever sets what leads to it:
 

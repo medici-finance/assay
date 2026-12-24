@@ -24,6 +24,10 @@ type Admitted struct {
 // AdmitEvidence checks that the run prepared in root may land target. The run's own Evidence, and the row of its brief in
 // the stream's README, may have changed since.
 func AdmitEvidence(root, repo, target string, f forge.Forge) (a Admitted, err error) {
+	if f == nil {
+		return a, kit.Refused("refused: pre-work admission was reached with no resolved forge — the landing mints the verifier token and " +
+			"resolves its forge before admission, and admission never resolves its own")
+	}
 	if root == "" {
 		root = "."
 	}

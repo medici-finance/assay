@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,9 @@ type audit struct {
 	stdin []byte
 	limit time.Duration // 0 for none
 }
+
+// auditVerbs only read: none of them runs a row's command.
+var auditVerbs = []string{"--lint", "--decision-gate", "brief", "verifyclosure", "verifyflip", "evidenceverdict"}
 
 type answer struct {
 	out, errs string // a verb that is a flag has both in out
@@ -51,6 +55,9 @@ var refusedRead = regexp.MustCompile(`(?:could-not-check human authority: |human
 	`unresolvable-link(?:: | — ))(?:comment [0-9]+ on [^\s:]+|issue [^\s:#]+#[0-9]+): HTTP 401\b`)
 
 func (a *auditor) run(root string, q audit) (r answer) {
+	if !slices.Contains(auditVerbs, q.verb) {
+		return answer{err: kit.Unverifiable("unsupported statusgen closure audit", nil)}
+	}
 	argv, together := []string{q.verb, "--root", root}, strings.HasPrefix(q.verb, "--")
 	if together {
 		argv = []string{"--root", root, q.verb}
