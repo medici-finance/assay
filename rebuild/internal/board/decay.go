@@ -29,7 +29,8 @@ const (
             headRepository{name} headRepositoryOwner{login}}}}}}}`
 )
 
-type branchPage struct {
+// These are named as they have always been, because an answer of another shape is reported by these names.
+type githubBranchPageInfo struct {
 	Data struct {
 		Repository *struct {
 			Refs struct {
@@ -37,24 +38,36 @@ type branchPage struct {
 					HasNextPage bool   `json:"hasNextPage"`
 					EndCursor   string `json:"endCursor"`
 				} `json:"pageInfo"`
-				Nodes []remoteBranch `json:"nodes"`
 			} `json:"refs"`
 		} `json:"repository"`
 	} `json:"data"`
 	Errors []json.RawMessage `json:"errors"`
 }
 
-type remoteBranch struct {
+type ghBranchPage struct {
+	Data struct {
+		Repository *struct {
+			Refs struct {
+				Nodes []ghBranch `json:"nodes"`
+			} `json:"refs"`
+		} `json:"repository"`
+	} `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+type ghBranch struct {
 	Name   string `json:"name"`
 	Target *struct {
 		Oid string `json:"oid"`
 	} `json:"target"`
 	AssociatedPullRequests struct {
-		Nodes []branchPR `json:"nodes"`
+		Nodes []ghPR `json:"nodes"`
 	} `json:"associatedPullRequests"`
 }
 
-type branchPR struct {
+type ghPR struct {
 	Number            int    `json:"number"`
 	State             string `json:"state"`
 	HeadRefName       string `json:"headRefName"`
@@ -95,20 +108,21 @@ func forgeOf(host string) string {
 
 // live drops the branches whose change is over; unread says why the forge could not tell.
 func (v *View) live(branches []string) (live []string, unread string) {
-	dead, err := v.deadBranches()
+	host, project := splitRemote(v.git.line("remote", "get-url", "origin"))
+	read, what := v.deadOnGitLab, "merge-request state over the GitLab REST v4 API"
+	if forgeOf(host) != "gitlab" {
+		read, what = func() (map[string]bool, error) { return deadOnGitHub(host, project) }, "branch pull-request state through the GitHub GraphQL API"
+	}
+	dead, err := read()
 	if err != nil {
-		unread = "branch pull-request state through the GitHub GraphQL API could not be read: " + err.Error()
+		unread = what + " could not be read: " + err.Error()
 		fmt.Fprintf(os.Stderr, "could-not-check: claims not decayed — %s. Open branches of already merged/closed changes are still counted as claims, so they may be consuming their stream's dispatch cap and silently holding its briefs back; regenerate once the forge read is available to release them.\n", unread)
 		return branches, unread
 	}
 	return slices.DeleteFunc(branches, func(b string) bool { return dead[b] }), ""
 }
 
-func (v *View) deadBranches() (map[string]bool, error) {
-	host, project := splitRemote(v.git.line("remote", "get-url", "origin"))
-	if forgeOf(host) == "gitlab" {
-		gap("dead claims read from GitLab")
-	}
+func deadOnGitHub(host, project string) (map[string]bool, error) {
 	endpoint, vars := strings.TrimSpace(os.Getenv("GITHUB_GRAPHQL_URL")), dotcomTokens
 	enterprise := endpoint == "" && forgeOf(host) == "github" && host != "github.com" && !strings.HasSuffix(host, ".github.com")
 	if enterprise {
@@ -148,14 +162,20 @@ func (v *View) deadBranches() (map[string]bool, error) {
 	if owner == "" {
 		return nil, fmt.Errorf("%s", "no owner/name for the repository: the `origin` remote names none and GITHUB_REPOSITORY is unset")
 	}
-	pages, err := readBranches(endpoint, token, source, owner, name)
+	listing, err := readBranches(endpoint, token, source, owner, name)
 	if err != nil {
 		return nil, err
+	}
+	var pages []ghBranchPage
+	if err := json.Unmarshal(listing, &pages); err != nil {
+		return nil, fmt.Errorf("parsing the branch pull-request listing: %w", oldNames(err))
 	}
 	return deadOf(pages, project)
 }
 
-func readBranches(endpoint, token, source, owner, name string) (pages []branchPage, err error) {
+// readBranches gives the pages as one JSON list.
+func readBranches(endpoint, token, source, owner, name string) ([]byte, error) {
+	var pages []json.RawMessage
 	var cursor any
 	for n := 1; n <= branchPages; n++ {
 		ask, err := json.Marshal(map[string]any{"query": branchQuery,
@@ -167,13 +187,13 @@ func readBranches(endpoint, token, source, owner, name string) (pages []branchPa
 		if err != nil {
 			return nil, fmt.Errorf("page %d: %v", n, err)
 		}
-		var page branchPage
+		var page githubBranchPageInfo
 		if err := json.Unmarshal(body, &page); err != nil {
-			return nil, fmt.Errorf("page %d: HTTP 200 but the response did not parse as JSON: %v", n, err)
+			return nil, fmt.Errorf("page %d: HTTP 200 but the response did not parse as JSON: %v", n, oldNames(err))
 		}
-		pages = append(pages, page)
+		pages = append(pages, body)
 		if len(page.Errors) > 0 || page.Data.Repository == nil || !page.Data.Repository.Refs.PageInfo.HasNextPage {
-			return pages, nil
+			return json.Marshal(pages)
 		}
 		next := page.Data.Repository.Refs.PageInfo.EndCursor
 		if next == "" || next == cursor {
@@ -184,42 +204,47 @@ func readBranches(endpoint, token, source, owner, name string) (pages []branchPa
 	return nil, fmt.Errorf("the branch listing was still paging after %d pages (%d branches), so it is not provably complete", branchPages, branchPages*100)
 }
 
-func postQuery(endpoint, token, source string, ask []byte) ([]byte, error) {
-	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(ask))
+func postQuery(endpoint, token, source string, query []byte) ([]byte, error) {
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(query))
 	if err != nil {
 		return nil, fmt.Errorf("HTTP request build failed: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
-	if err != nil {
+	status, body, err := ask(req)
+	switch {
+	case status == 0:
 		return nil, fmt.Errorf("HTTP transport error: %v", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("HTTP %d but body read failed: %v", resp.StatusCode, err)
-	}
-	if resp.StatusCode != http.StatusOK {
+	case err != nil:
+		return nil, fmt.Errorf("HTTP %d but body read failed: %v", status, err)
+	case status != http.StatusOK:
 		var said struct{ Message string }
 		if json.Unmarshal(body, &said) != nil || said.Message == "" {
-			said.Message = http.StatusText(resp.StatusCode)
+			said.Message = http.StatusText(status)
 		}
-		return nil, fmt.Errorf("HTTP %d: %s (credential from %s)", resp.StatusCode, said.Message, source)
+		return nil, fmt.Errorf("HTTP %d: %s (credential from %s)", status, said.Message, source)
 	}
 	return body, nil
 }
 
-func deadOf(pages []branchPage, project string) (map[string]bool, error) {
+// ask sends one request. The status is zero when there was no answer at all.
+func ask(req *http.Request) (status int, body []byte, err error) {
+	countRequest()
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, err = io.ReadAll(resp.Body)
+	return resp.StatusCode, body, err
+}
+
+func deadOf(pages []ghBranchPage, project string) (map[string]bool, error) {
 	dead, unattributed, full := map[string]bool{}, 0, 0
 	for i, page := range pages {
 		if len(page.Errors) > 0 {
-			var first struct{ Message string }
-			if err := json.Unmarshal(page.Errors[0], &first); err != nil {
-				gap("a malformed error in the branch pull-request listing")
-			}
-			return nil, fmt.Errorf("the branch pull-request listing returned an error on page %d: %s", i+1, first.Message)
+			return nil, fmt.Errorf("the branch pull-request listing returned an error on page %d: %s", i+1, page.Errors[0].Message)
 		}
 		if page.Data.Repository == nil {
 			return nil, fmt.Errorf("the branch pull-request listing returned no repository on page %d", i+1)
@@ -245,12 +270,12 @@ func deadOf(pages []branchPage, project string) (map[string]bool, error) {
 }
 
 // over is whether every change from this branch is finished and the branch has not moved since the newest one.
-func (b remoteBranch) over(project string) (over bool, unattributed int, clipped bool) {
+func (b ghBranch) over(project string) (over bool, unattributed int, clipped bool) {
 	name := strings.TrimSpace(b.Name)
 	if name == "" || b.Target == nil || strings.TrimSpace(b.Target.Oid) == "" {
 		return false, 0, false
 	}
-	var newest *branchPR
+	var newest *ghPR
 	for i := range b.AssociatedPullRequests.Nodes {
 		pr := &b.AssociatedPullRequests.Nodes[i]
 		if strings.TrimSpace(pr.HeadRefName) != name {
@@ -275,7 +300,7 @@ func (b remoteBranch) over(project string) (over bool, unattributed int, clipped
 }
 
 // from is whether the pull request's branch is this project's own rather than a fork's.
-func (pr *branchPR) from(project string) (ours, known bool) {
+func (pr *ghPR) from(project string) (ours, known bool) {
 	head := ""
 	if pr.HeadRepository != nil && pr.HeadRepositoryOwner != nil {
 		owner, name := strings.TrimSpace(pr.HeadRepositoryOwner.Login), strings.TrimSpace(pr.HeadRepository.Name)

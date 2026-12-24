@@ -2,10 +2,12 @@ package board
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/rebuild/internal/briefdoc"
+	"gopkg.in/yaml.v3"
 )
 
 var (
@@ -197,17 +199,10 @@ func scopedClosure(v *View) (r report) {
 
 // open are the rows of the plan that no credited passing run stands behind, each with its state.
 func (p acceptancePlan) open() (out []string) {
-	evidence := evidenceRows(p.Evidence)
-	for _, r := range compileRows(p.Verify) {
-		w, state := lastWitness(evidence[r.ID]), "could-not-run"
-		switch {
-		case w == nil || w.command != oneSpaced(r.Command):
-		case w.verdict == "fail" && !w.cleanOnForge(r):
-			state = "fail"
-		case w.verdict == "fail", w.verdict == "pass" && r.ProseLed == "" && w.meetsRule(r.Expect):
-			continue
+	for _, r := range p.states("") {
+		if !r.settled() {
+			out = append(out, r.id+": "+r.state)
 		}
-		out = append(out, r.ID+": "+state)
 	}
 	return out
 }
@@ -234,11 +229,48 @@ func phantomRows(v *View) (r report) {
 	return r.sorted()
 }
 
+const publicationManifest = "docs/publication-manifest.yaml"
+
 func privateStreams(v *View) (r report) {
+	var private []*Stream
 	for _, s := range v.checked {
 		if strings.HasSuffix(s.Dir, "-private") {
-			gap("the publication manifest of a private stream")
+			private = append(private, s)
 		}
 	}
-	return r
+	if len(private) == 0 {
+		return r
+	}
+	var manifest struct {
+		Rows []struct {
+			Path        string `yaml:"path"`
+			Disposition string `yaml:"disposition"`
+		} `yaml:"rows"`
+	}
+	raw, err := v.read(v.path(publicationManifest))
+	missing := os.IsNotExist(err)
+	if err == nil {
+		err = yaml.Unmarshal(raw, &manifest)
+	}
+	for _, s := range private {
+		at := v.rel(s.Dir) + "/"
+		var path, disposition string
+		for _, row := range manifest.Rows {
+			p := strings.TrimSpace(row.Path)
+			if (p == at || strings.HasSuffix(p, "/") && strings.HasPrefix(at, p)) && len(p) > len(strings.TrimSpace(path)) {
+				path, disposition = row.Path, row.Disposition
+			}
+		}
+		switch {
+		case missing:
+			r.note("%s: *-private stream dir exists but there is no %s to assert it is withheld — the do-not-copy publication invariant is could-not-check (defense-in-depth for the split cannot run here)", s.Name, publicationManifest)
+		case err != nil:
+			r.note("%s: *-private stream dir exists but %s could not be parsed (%v) — the do-not-copy publication invariant is could-not-check, not verified", s.Name, publicationManifest, err)
+		case path == "":
+			r.prob("%s: *-private stream dir %q is covered by NO %s disposition — a *-private stream must resolve to a do-not-copy disposition so the naming convention cannot silently ship a private stream to a public tree (distribution/13 E-b). Add a do-not-copy row (or confirm the wholesale docs/streams/ withhold covers it).", s.Name, at, publicationManifest)
+		case disposition != "do-not-copy":
+			r.prob("%s: *-private stream dir %q resolves to disposition %q via manifest row %q, but a *-private stream MUST be do-not-copy — the naming convention is a machine-checked publication invariant and a *-private stream may never be copied or relocated into a public tree (distribution/13 E-b).", s.Name, at, disposition, path)
+		}
+	}
+	return r.sorted()
 }

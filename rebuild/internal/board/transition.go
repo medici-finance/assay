@@ -3,8 +3,6 @@ package board
 import (
 	"errors"
 	"fmt"
-	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -51,11 +49,11 @@ func transitionLinks(live string) (links []amendment, err error) {
 		if !objectIDRe.MatchString(link.commit) {
 			return nil, link.fault("a separate immutable amendment is required")
 		}
-		url := githubRulingRe.FindStringSubmatch(link.approval)
-		if url == nil {
+		url, ok := parseRuling(link.approval)
+		if !ok || url.host != "" {
 			return nil, link.fault("a valid approval URL is required")
 		}
-		key := strings.ToLower(url[1]) + "/" + url[3]
+		key := fmt.Sprintf("%s/%d", strings.ToLower(url.repo), url.comment)
 		if seen[key] {
 			return nil, link.fault("an approval URL cannot serve two links")
 		}
@@ -65,57 +63,42 @@ func transitionLinks(live string) (links []amendment, err error) {
 	return links, nil
 }
 
-// transition returns the original table with the approved amendments made to it.
-func (h *tableHistory) transition(live string, at coordinates, baseline, delivered string, links []amendment) (string, error) {
+// transition returns the original table with the approved amendments made to it, and the commit that changed each row.
+// A chain is replayed twice: first as if all of it were approved, so that nothing is asked of a forge in vain.
+func (h *tableHistory) transition(live string, at coordinates, baseline, delivered string, links []amendment) (string, map[string]string, error) {
 	single := amendment{delivered: delivered, amends: h.bf.Verify}
+	revisions := map[string]string{}
 	if len(links) > 0 {
 		if err := h.follow(links, at, delivered); err != nil {
-			return "", err
+			return "", nil, err
 		}
-		table, err := baseline, error(nil)
-		for i, link := range links {
-			if table, err = h.amend(link, live, at, table, i == len(links)-1); err != nil {
-				return "", err
+		for _, asking := range []bool{false, true} {
+			table, err := baseline, error(nil)
+			for i, link := range links {
+				if table, err = h.amend(link, live, at, table, i == len(links)-1, asking, revisions); err != nil {
+					return "", nil, err
+				}
+			}
+			if asking {
+				return table, revisions, nil
 			}
 		}
-		return "", h.approved(links[0])
 	}
 	marks := markers(live, transitionMark)
 	if len(marks) != 1 || !marks[0].literal {
-		return "", single.fault("one literal live Acceptance-Transition marker is required")
+		return "", nil, single.fault("one literal live Acceptance-Transition marker is required")
 	}
 	f := strings.Fields(marks[0].text)
 	if len(f) != 3 || !strings.HasPrefix(f[1], "amendment=") || !strings.HasPrefix(f[2], "approval=") {
-		return "", single.fault("expected Acceptance-Transition: amendment=<full-sha> approval=<ruling-url>")
+		return "", nil, single.fault("expected Acceptance-Transition: amendment=<full-sha> approval=<ruling-url>")
 	}
 	single.commit, single.approval, single.predecessor = f[1][len("amendment="):], f[2][len("approval="):], at.delivery
 	if !objectIDRe.MatchString(single.commit) || single.commit == at.delivery {
-		return "", single.fault("a separate immutable amendment is required")
+		return "", nil, single.fault("a separate immutable amendment is required")
 	}
-	if _, err := h.amend(single, live, at, baseline, true); err != nil {
-		return "", err
-	}
-	return "", h.approved(single)
+	table, err := h.amend(single, live, at, baseline, true, true, revisions)
+	return table, revisions, err
 }
-
-// approved says why no human approval stands behind an amendment: without --acceptance-forge none can be read.
-func (h *tableHistory) approved(a amendment) error {
-	if os.Getenv("GIT_CONFIG_PARAMETERS") != "" || os.Getenv("GIT_CONFIG") != "" {
-		return a.fault("could-not-check repository authority: injected Git configuration is unsupported")
-	}
-	if !in(os.Getenv("GIT_CONFIG_COUNT"), "", "0") {
-		gap("the authority of a repository under injected Git configuration")
-	}
-	if !githubOriginRe.MatchString(h.v.git.line("config", "--local", "--get-all", "remote.origin.url")) {
-		gap("the authority of an origin that is not one plain github.com address")
-	}
-	if h.v.Approvals {
-		gap("a human approval read from the forge")
-	}
-	return a.fault("could-not-check human authority: --acceptance-forge is required")
-}
-
-var githubOriginRe = regexp.MustCompile(`^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
 
 var errNoVersion = errors.New("transition requires a versioned brief-v2 definition")
 
@@ -134,7 +117,8 @@ func (h *tableHistory) version(rev string) (n int, declared bool, err error) {
 
 // acceptedVersion is the version at a commit, counting an unversioned table as the first when a later commit did no
 // more than say so.
-func (h *tableHistory) acceptedVersion(rev, delivery string) (int, error) {
+func (h *tableHistory) acceptedVersion(rev string) (int, error) {
+	delivery := h.delivery
 	n, declared, err := h.version(rev)
 	if err != nil || declared || n > 0 {
 		return n, err
@@ -176,7 +160,7 @@ func (v *View) mainlineAfter(id string) []string {
 // follow walks the history since delivery and checks that the links account for every change of acceptance in it.
 func (h *tableHistory) follow(links []amendment, at coordinates, delivered string) error {
 	version := func(rev string) (int, error) {
-		n, err := h.acceptedVersion(rev, at.delivery)
+		n, err := h.acceptedVersion(rev)
 		if err == nil && n < 1 {
 			err = errNoVersion
 		}
@@ -237,9 +221,9 @@ func (h *tableHistory) follow(links []amendment, at coordinates, delivered strin
 	return nil
 }
 
-// amend checks one amendment and makes its changes to the table as it stood, supposing them all approved. current is
-// whether the run in hand must have been made on it.
-func (h *tableHistory) amend(a amendment, live string, at coordinates, baseline string, current bool) (string, error) {
+// amend checks one amendment and makes its approved changes to the table as it stood. current is whether the run in hand
+// must have been made on it; unless asking, every change counts as approved.
+func (h *tableHistory) amend(a amendment, live string, at coordinates, baseline string, current, asking bool, revisions map[string]string) (string, error) {
 	v, chained := h.v, a.number > 0
 	if !slices.Contains(v.mainlineAfter(a.predecessor), a.commit) {
 		return "", a.fault("amendment is not after delivery on the observed first-parent chain")
@@ -270,17 +254,17 @@ func (h *tableHistory) amend(a amendment, live string, at coordinates, baseline 
 	if err := c.compare(); err != nil {
 		return "", err
 	}
-	onlyVersion := chained && a.delivered == amended && before == amended && fork == amended
-	if len(c.cells) == 0 && !onlyVersion {
+	c.onlyVersion = chained && a.delivered == amended && before == amended && fork == amended
+	if len(c.cells) == 0 && !c.onlyVersion {
 		return "", a.fault("no changed original command or Expect")
 	}
 	if c.addsEnv && !c.changesEnv() {
 		return "", a.fault("table-layout changes are unsupported")
 	}
-	was, err := h.acceptedVersion(parents[0], at.delivery)
+	was, err := h.acceptedVersion(parents[0])
 	now := 0
 	if err == nil {
-		now, err = h.acceptedVersion(a.commit, at.delivery)
+		now, err = h.acceptedVersion(a.commit)
 	}
 	switch {
 	case err != nil && !errors.Is(err, errNoVersion):
@@ -295,41 +279,52 @@ func (h *tableHistory) amend(a amendment, live string, at coordinates, baseline 
 			return "", a.fault("current acceptance version differs from amendment")
 		}
 	}
-	if err := h.evidenceKept(a, live, at.delivery, parents[0]); err != nil {
+	repairs, err := h.evidenceKept(a, live, at.delivery, parents[0])
+	if err != nil {
 		return "", err
 	}
 	if current {
-		if err := h.freshRun(a, live, baseline); err != nil {
+		if why := h.staleRun(a.commit, live, baseline); why == staleWitness {
+			return "", a.fault("every original row needs a fresh witness at or after amendment")
+		} else if why != "" {
+			return "", a.fault("%s", why)
+		}
+	}
+	if asking {
+		if err := h.approve(&c, at, repairs); err != nil {
 			return "", err
 		}
 	}
-	if onlyVersion {
+	if c.onlyVersion {
 		return baseline, nil
+	}
+	for id := range c.cells {
+		revisions[id] = a.commit
 	}
 	return c.apply()
 }
 
 // evidenceKept checks that the Evidence written before the amendment still opens the section, but for approved repairs.
-func (h *tableHistory) evidenceKept(a amendment, live, delivery, parent string) error {
+func (h *tableHistory) evidenceKept(a amendment, live, delivery, parent string) ([]evidenceRepair, error) {
 	past, err := h.evidence(parent)
 	if err != nil {
-		return a.fault("cannot read historical Evidence")
+		return nil, a.fault("cannot read historical Evidence")
 	}
 	first, err := h.evidence(delivery)
 	if err != nil || !keepsEvidence(past, first) {
-		return a.fault("pre-amendment history lost delivered Evidence")
+		return nil, a.fault("pre-amendment history lost delivered Evidence")
 	}
 	if then, err := h.evidence(a.commit); err != nil || then != past {
-		return a.fault("amendment changed historical Evidence")
+		return nil, a.fault("amendment changed historical Evidence")
 	}
-	kept, err := h.repaired(past, live, parent, a.number <= 1)
+	kept, repairs, err := h.repaired(past, live, parent, a.number <= 1)
 	if err != nil {
-		return a.fault("%v", err)
+		return nil, a.fault("%v", err)
 	}
 	if !strings.HasPrefix(strings.TrimSpace(h.bf.Evidence), strings.TrimSpace(kept)) {
-		return a.fault("historical Evidence was not preserved")
+		return nil, a.fault("historical Evidence was not preserved")
 	}
-	return nil
+	return repairs, nil
 }
 
 func keepsEvidence(past, delivered string) bool {
@@ -347,17 +342,19 @@ func keepsEvidence(past, delivered string) bool {
 	})
 }
 
-// freshRun checks that the latest PASS is the verifier's own and that it ran every original row on the amended tree.
-func (h *tableHistory) freshRun(a amendment, live, baseline string) error {
+const staleWitness = "a witness is older than the commit"
+
+// staleRun is why the latest PASS is not the verifier's own run of every row of a table on a tree that has the commit.
+func (h *tableHistory) staleRun(commit, live, table string) string {
 	p, err := h.v.latestPass(h.bf.Evidence)
 	if err != nil {
-		return a.fault("a fresh completed independent run is required")
+		return "a fresh completed independent run is required"
 	}
 	if err := h.vouched(p); err != nil {
-		return a.fault("%v", err)
+		return err.Error()
 	}
 	evidence := evidenceRows(live)
-	for _, r := range compileRows(baseline) {
+	for _, r := range compileRows(table) {
 		tree := ""
 		if w := lastWitness(evidence[r.ID]); w != nil {
 			tree = w.tree()
@@ -367,13 +364,13 @@ func (h *tableHistory) freshRun(a amendment, live, baseline string) error {
 			tree = p.sha
 		}
 		if !objectIDRe.MatchString(tree) {
-			return a.fault("fresh witnesses must name full immutable execution revisions")
+			return "fresh witnesses must name full immutable execution revisions"
 		}
-		if !h.v.isAncestor(a.commit, tree) {
-			return a.fault("every original row needs a fresh witness at or after amendment")
+		if !h.v.isAncestor(commit, tree) {
+			return staleWitness
 		}
 	}
-	return nil
+	return ""
 }
 
 // rowChange is what an amendment does to one original row.
@@ -389,6 +386,9 @@ type change struct {
 	baseline, amended, delivery string
 	addsEnv                     bool
 	cells                       map[string]rowChange
+	order                       []string // the changed rows as the table has them
+	onlyVersion                 bool     // whether the version alone went up
+	pinned                      bool     // whether it leans on the one pinned exception
 	source                      map[string]VerifyRow
 }
 
@@ -466,6 +466,11 @@ func (c *change) compare() error {
 		}
 		c.cells[old.ID] = rowChange{columns, next, true}
 	}
+	for _, r := range was {
+		if _, ok := c.cells[r.ID]; ok {
+			c.order = append(c.order, r.ID)
+		}
+	}
 	if mixed != "" {
 		return a.fault("an Env change cannot combine with another cell change in one link: row %s", mixed)
 	}
@@ -519,7 +524,13 @@ func (c *change) columns(source, old, next VerifyRow) (columns, why string) {
 			return "", "command marker must retain the prior definition and all other cells"
 		}
 		if !whole {
-			gap("the pinned command-marker exception")
+			if !c.isDrill(source, old, next) {
+				return "", "command marker must retain the prior definition and all other cells"
+			}
+			if c.a.number != 2 {
+				return "", "the pinned command marker exception is bound to another link"
+			}
+			c.pinned = true
 		}
 		return "CommandMarker", ""
 	}

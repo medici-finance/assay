@@ -16,6 +16,7 @@ import (
 func (v *View) board(notices []string) int {
 	code, told := 0, false
 	v.try("board-view", func() {
+		stage("view")
 		v.applyHolds(false)
 		v.applyFindings()
 		for _, s := range v.streams {
@@ -23,7 +24,10 @@ func (v *View) board(notices []string) int {
 		}
 		stamps := v.criticalStamps()
 		stale := v.staleImplemented(v.lastMoves())
-		next := v.nextUp()
+		stage("claims")
+		held := v.claims()
+		stage("view")
+		next := v.nextUpWith(held)
 		more, unclaimed := v.nextUpNotices(next)
 		for _, r := range []report{stamps, stale, {N: v.drives().warnings}, more} {
 			notices = append(notices, r.N...)
@@ -51,7 +55,9 @@ func (v *View) board(notices []string) int {
 			code = v.record()
 			return
 		}
+		stage("render")
 		text := v.render(next)
+		stage("write")
 		if len(v.unbuilt) > 0 {
 			return
 		}
@@ -122,6 +128,7 @@ func (v *View) regenerate() string {
 }
 
 func (v *View) writeViews(text string) int {
+	defer clocked("write")()
 	failed := func(err error) int {
 		fmt.Fprintln(os.Stderr, "statusgen:", err)
 		return 1

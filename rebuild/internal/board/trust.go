@@ -336,25 +336,27 @@ func openIssues(repo string) ([]forgeIssue, error) {
 	unread := func(reason string) error {
 		return fmt.Errorf("deskread issues --repo %s: could-not-check: %s", repo, reason)
 	}
-	out, err := exec.Command("deskread", "issues", "--repo", repo).Output()
+	out, err := runDeskread("issues", "--repo", repo)
 	if err != nil {
 		return nil, unread(strings.TrimSpace(fmt.Sprintf("deskread issues: %v %s", err, firstLine(stderrOf(err)))))
 	}
-	type IssuesEnvelope struct { // the name shows in a decoding error
-		Schema int    `json:"schema"`
-		Kind   string `json:"kind"`
-		Repos  []struct {
-			Repo   string       `json:"repo"`
-			Issues []forgeIssue `json:"issues"`
-		} `json:"repos"`
-		Partial []struct {
-			Repo   string `json:"repo"`
-			Reason string `json:"reason"`
-		} `json:"partial"`
+	type RepoIssues struct {
+		Repo   string       `json:"repo"`
+		Issues []forgeIssue `json:"issues"`
+	}
+	type Unavailable struct {
+		Repo   string `json:"repo"`
+		Reason string `json:"reason"`
+	}
+	type IssuesEnvelope struct {
+		Schema  int           `json:"schema"`
+		Kind    string        `json:"kind"`
+		Repos   []RepoIssues  `json:"repos"`
+		Partial []Unavailable `json:"partial"`
 	}
 	var a IssuesEnvelope
 	if err := json.Unmarshal(out, &a); err != nil {
-		return nil, fmt.Errorf("parsing the deskread envelope: forgeread: parsing the issues envelope: %w", err)
+		return nil, fmt.Errorf("parsing the deskread envelope: forgeread: parsing the issues envelope: %w", oldNames(err))
 	}
 	if a.Schema != 1 {
 		return nil, fmt.Errorf("deskread answered an envelope this build does not understand (forgeread: unsupported envelope schema: "+
@@ -407,10 +409,15 @@ func ghIssueAuthor(repo string, number int) (a account, err error) {
 	if err != nil {
 		return a, err
 	}
-	if err = json.Unmarshal(out, &a); err != nil {
-		return account{}, fmt.Errorf("parsing author for %s#%d: %w", repo, number, err)
+	var flat struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+		Type  string `json:"type"`
 	}
-	return a, nil
+	if err = json.Unmarshal(out, &flat); err != nil {
+		return a, fmt.Errorf("parsing author for %s#%d: %w", repo, number, err)
+	}
+	return account(flat), nil
 }
 
 func ghIssueComments(repo string, number int) (out []issueComment, err error) {
@@ -426,15 +433,15 @@ func ghIssueComments(repo string, number int) (out []issueComment, err error) {
 		}
 		var c issueComment
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
-			return nil, fmt.Errorf("parsing gh comment for %s#%d: %w", repo, number, err)
+			return nil, fmt.Errorf("parsing gh comment for %s#%d: %w", repo, number, oldNames(err))
 		}
 		out = append(out, c)
 	}
 	return out, nil
 }
 
-// ghComment is the comment a https://github.com/…#issuecomment-N address names.
-func ghComment(address string) (c issueComment, err error) {
+// commentAt is the comment a https://github.com/…#issuecomment-N address names.
+func commentAt(address string) (c issueComment, err error) {
 	_, rest, onGitHub := strings.Cut(address, "github.com/")
 	page, id, isComment := strings.Cut(rest, "#issuecomment-")
 	id = id[:len(id)-len(strings.TrimLeft(id, "0123456789"))]
@@ -448,13 +455,15 @@ func ghComment(address string) (c issueComment, err error) {
 		return c, err
 	}
 	var flat struct {
-		account
-		Body string `json:"body"`
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+		Type  string `json:"type"`
+		Body  string `json:"body"`
 	}
 	if err = json.Unmarshal(out, &flat); err != nil {
 		return c, fmt.Errorf("parsing comment %s: %w", address, err)
 	}
-	return issueComment{User: flat.account, Body: flat.Body}, nil
+	return issueComment{User: account{flat.Login, flat.ID, flat.Type}, Body: flat.Body}, nil
 }
 
 const trustQuery = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){lastEditedAt comments(first:100){pageInfo{hasNextPage} nodes{createdAt lastEditedAt author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}}"

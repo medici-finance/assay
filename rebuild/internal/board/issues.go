@@ -122,7 +122,7 @@ func openIssueDebt(v *View) (r report) {
 	for _, repo := range scan {
 		args = append(args, "--repo", repo)
 	}
-	out, err := exec.Command("deskread", args...).Output()
+	out, err := runDeskread(args[0], args[1:]...)
 	var a deskAnswer[struct {
 		Repo   string
 		Issues []forgeIssue
@@ -513,17 +513,17 @@ func readTouches(repo string, number int) (t touches, err error) {
 		}
 		return t, fmt.Errorf("gh api graphql self-improvement detail %s#%d: %v %s", repo, number, err, detail)
 	}
-	type person struct {
+	type actor struct {
 		Login string `json:"login"`
 		Type  string `json:"__typename"`
 	}
-	type node struct {
-		Type   string  `json:"__typename"`
-		Merged bool    `json:"merged"`
-		Author *person `json:"author"`
-		Actor  *person `json:"actor"`
+	type node = struct {
+		Type   string `json:"__typename"`
+		Merged bool   `json:"merged"`
+		Author *actor `json:"author"`
+		Actor  *actor `json:"actor"`
 	}
-	type nodes struct {
+	type nodes = struct {
 		PageInfo struct {
 			More bool `json:"hasNextPage"`
 		} `json:"pageInfo"`
@@ -544,7 +544,7 @@ func readTouches(repo string, number int) (t touches, err error) {
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(out, &answer); err != nil {
-		return t, fmt.Errorf("parsing self-improvement detail response: %w", err)
+		return t, fmt.Errorf("parsing self-improvement detail response: %w", oldNames(err))
 	}
 	if len(answer.Errors) > 0 {
 		return t, fmt.Errorf("self-improvement detail GraphQL error: %s", answer.Errors[0].Message)
@@ -556,7 +556,7 @@ func readTouches(repo string, number int) (t touches, err error) {
 	if is.Comments.PageInfo.More {
 		return t, errors.New("self-improvement detail: >100 comments — could-not-check rather than a truncated read")
 	}
-	add := func(to *[]string, by *person) {
+	add := func(to *[]string, by *actor) {
 		if by != nil && by.Type == "Bot" {
 			*to = append(*to, by.Login+"[bot]")
 		} else if by != nil {

@@ -14,7 +14,7 @@ import (
 
 // CloseVerify records a person's sign-off: the brief's row goes to done, once everything a sign-off rests on is there.
 func (v *View) CloseVerify(id string) int {
-	readme, text, err := v.signedOff(id)
+	readme, text, err := v.signedOff(id, v.heldBack)
 	if err == nil {
 		err = v.gateClosing(v.rel(readme), text)
 	}
@@ -28,8 +28,16 @@ func (v *View) CloseVerify(id string) int {
 	return 0
 }
 
-// signedOff is the stream's table with the brief signed off, or why it may not be.
-func (v *View) signedOff(ref string) (readme string, text []byte, err error) {
+// heldBack refuses a brief whose Evidence shows a hold; at implemented, later attested runs may have answered it.
+func (v *View) heldBack(id, status string, bf *BriefFile) error {
+	if status == "implemented" && !v.heldUnanswered(bf, bf.Evidence) {
+		return nil
+	}
+	return v.heldRow(id, status, bf.Evidence)
+}
+
+// signedOff is the stream's table with the brief signed off, or why it may not be. held judges what its Evidence shows.
+func (v *View) signedOff(ref string, held func(id, status string, bf *BriefFile) error) (readme string, text []byte, err error) {
 	id, err := v.localRef(ref)
 	if err == nil {
 		err = v.open(false)
@@ -73,11 +81,11 @@ func (v *View) signedOff(ref string) (readme string, text []byte, err error) {
 	stamp, verified := v.now.Format(time.DateOnly)+" "+signer, ""
 	switch row.Status {
 	case "verified":
-		if err := v.heldRow(id, row.Status, bf.Evidence); err != nil {
+		if err := held(id, row.Status, bf); err != nil {
 			return "", nil, err
 		}
-		if briefdoc.LastVerdict(bf.Evidence, false) == briefdoc.VerdictFail || failAfterPass(bf.Evidence) {
-			return bad("refusing: brief %s status is %q but its Evidence records a VERIFY: FAIL that no later strict **VERIFY: PASS** marker answers — a failed run is not a flip signal; re-run the Verify table to a recorded **VERIFY: PASS** before the human sign-off", id, row.Status)
+		if err := failStands(id, row.Status, bf.Evidence); err != nil {
+			return "", nil, err
 		}
 		if err := v.floorRefusal(id, bf, row.Verified); err != nil {
 			return "", nil, err
@@ -86,8 +94,8 @@ func (v *View) signedOff(ref string) (readme string, text []byte, err error) {
 		if !strictPass(bf.Evidence) {
 			return bad("refusing: brief %s status is %q (not verified) and Evidence has no **VERIFY: PASS** marker — a human-gated brief needs a recorded model verify pass before the human sign-off can advance it", id, row.Status)
 		}
-		if v.heldUnanswered(bf, bf.Evidence) {
-			return "", nil, v.heldRow(id, row.Status, bf.Evidence)
+		if err := held(id, row.Status, bf); err != nil {
+			return "", nil, err
 		}
 		if _, _, _, err := runSpan(bf.Evidence, true); err != nil {
 			return bad("refusing: brief %s status is %q and its latest recorded verify run cannot stamp the Verified cell: %v — the stamp is taken from the latest strict **VERIFY: PASS** run only; re-run the Verify table to a recorded **VERIFY: PASS** before the human sign-off", id, row.Status, err)
@@ -126,6 +134,14 @@ func closeRow(raw, num, stamp, verified string) (string, error) {
 			set("reviewed", stamp+"; prior "+was)
 		}
 	})
+}
+
+// failStands refuses evidence whose last word is a failure.
+func failStands(id, status, evidence string) error {
+	if briefdoc.LastVerdict(evidence, false) == briefdoc.VerdictFail || failAfterPass(evidence) {
+		return refusing("brief %s status is %q but its Evidence records a VERIFY: FAIL that no later strict **VERIFY: PASS** marker answers — a failed run is not a flip signal; re-run the Verify table to a recorded **VERIFY: PASS** before the human sign-off", id, status)
+	}
+	return nil
 }
 
 // heldRow refuses evidence in which a row still says it was held.

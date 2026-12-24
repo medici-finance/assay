@@ -247,14 +247,22 @@ func (m *migration) brief(path, content string) (string, error) {
 		lines = append(lines, "version: 1")
 	}
 	if !id {
-		var b [16]byte
-		if _, err := rand.Read(b[:]); err != nil {
+		fresh, err := newUUID()
+		if err != nil {
 			return "", fmt.Errorf("cannot mint id for %s: %v", path, err)
 		}
-		b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-		lines = append(lines, fmt.Sprintf("id: %x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]))
+		lines = append(lines, "id: "+fresh)
 	}
 	return "---\n" + strings.Join(lines, "\n") + rest, nil
+}
+
+func newUUID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
 // streamReadmes are the README files of streams; a register has one too, but no table to generate.
@@ -363,10 +371,16 @@ func (v *View) rewriteTable(s *Stream) (changed bool, err error) {
 	if !ok {
 		return false, fmt.Errorf("%s: board: generated but no %s / %s markers around the Briefs table", path, tableBegin, tableEnd)
 	}
-	next := before + "\n" + v.renderTable(s, region) + "\n" + after
-	if next == string(raw) {
+	return v.rewriteRegion(path, string(raw), before, v.renderTable(s, region), after)
+}
+
+// rewriteRegion writes a file with a new region between its markers, unless that is what it has.
+func (v *View) rewriteRegion(path, was, before, region, after string) (changed bool, err error) {
+	next := before + "\n" + region + "\n" + after
+	if next == was {
 		return false, nil
 	}
+	delete(v.files, path)
 	err = os.WriteFile(path, []byte(next), 0o644)
 	return err == nil, err
 }

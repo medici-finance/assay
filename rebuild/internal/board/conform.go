@@ -31,7 +31,7 @@ const (
 // Conform holds every brief that declares a schema to that schema, or prints one of the schemas.
 func Conform(args []string, stdout, stderr io.Writer) int {
 	flags := verbFlags("conform", stderr)
-	var roots repeated
+	var roots rootList
 	flags.Var(&roots, "root", `repository root to scan (repeatable; default ".")`)
 	emit := flags.Bool("emit-schema", false, "print one embedded brief schema to stdout and exit")
 	which := flags.String("schema", schemaV1, "with --emit-schema: which embedded contract to print ("+strings.Join(briefSchemas, ", ")+")")

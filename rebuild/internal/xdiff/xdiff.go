@@ -204,7 +204,7 @@ func (d *differ) split(lo1, hi1, lo2, hi2 int, top bool) (at1, at2 int, ok bool)
 	for cost := 1; ; cost++ {
 		widen(fwd, &fmin, &fmax, -1)
 		for k := fmax; k >= fmin; k -= 2 {
-			i := max(*fwd(k - 1) + 1, *fwd(k + 1))
+			i := max(*fwd(k - 1)+1, *fwd(k + 1))
 			for ; i < hi1 && i-k < hi2 && x[i] == y[i-k]; i++ {
 			}
 			*fwd(k) = i
@@ -214,7 +214,7 @@ func (d *differ) split(lo1, hi1, lo2, hi2 int, top bool) (at1, at2 int, ok bool)
 		}
 		widen(back, &bmin, &bmax, far)
 		for k := bmax; k >= bmin; k -= 2 {
-			i := min(*back(k - 1), *back(k + 1) - 1)
+			i := min(*back(k - 1), *back(k + 1)-1)
 			for ; i > lo1 && i-k > lo2 && x[i-1] == y[i-k-1]; i-- {
 			}
 			*back(k) = i

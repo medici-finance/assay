@@ -7,6 +7,7 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -34,14 +35,16 @@ type form struct {
 }
 
 var (
-	nameText = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
-	forms    = map[string]form{
+	locatorText = regexp.MustCompile("^[^" + space + "]+$")
+	nameText    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+	forms       = map[string]form{
 		"revision": {regexp.MustCompile(`^[0-9a-f]{7,64}$`), "revision (7-64 lower-case hex)"},
 		"digest":   {regexp.MustCompile(`^sha256:[0-9a-f]{64}$`), "digest (sha256:<64 hex>)"},
 		"name":     {nameText, "name"},
 		"role":     {nameText, "role name"},
 		"version":  {nameText, "outcome revision name"},
-		"locator":  {regexp.MustCompile("^[^" + space + "]+$"), "locator"},
+		"locator":  {locatorText, "locator"},
+		"path":     {locatorText, "repo-relative path"},
 		"text":     {regexp.MustCompile("[^" + space + "]"), "non-blank text"},
 		"time":     {regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`), "UTC timestamp (YYYY-MM-DDTHH:MM:SSZ)"},
 		"outcome": {regexp.MustCompile(`^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*:REQ-[a-z0-9][a-z0-9-]{8,18}[a-z0-9]$`),
@@ -134,6 +137,9 @@ type reader struct {
 
 func (r *reader) read(v any, path string, to reflect.Value, tag reflect.StructTag) error {
 	wrong := func(want string) error { return refuse(ruleType, path, "want %s, got %s", want, kindOf(v)) }
+	if b, ok := to.Addr().Interface().(*Binding); ok {
+		return r.binding(v, path, b)
+	}
 	switch to.Kind() {
 	case reflect.Pointer:
 		if v == nil {
@@ -175,6 +181,11 @@ func (r *reader) read(v any, path string, to reflect.Value, tag reflect.StructTa
 				return err
 			}
 		}
+		for i := 0; tag.Get("is") == "path" && i < len(list); i++ {
+			if p := to.Index(i).String(); !isDelivery(p) {
+				return refuse(ruleBadValue, at(path, i), "%q is not a repo-relative path", p)
+			}
+		}
 	case reflect.Bool:
 		b, ok := v.(bool)
 		if !ok {
@@ -198,6 +209,11 @@ func (r *reader) read(v any, path string, to reflect.Value, tag reflect.StructTa
 func (r *reader) text(s, path, kind string) (string, error) {
 	switch kind {
 	case "":
+		return s, nil
+	case "manifest":
+		if s != ManifestSchema {
+			return "", refuse(ruleBadValue, path, "%q is not %q", s, ManifestSchema)
+		}
 		return s, nil
 	case "qid":
 		id, err := qualified(s, r.declaring)
@@ -225,6 +241,15 @@ func (r *reader) text(s, path, kind string) (string, error) {
 	return s, nil
 }
 
+func known(m map[string]any, path string, keys ...string) error {
+	for _, k := range kit.SortedKeys(m) {
+		if !slices.Contains(keys, k) {
+			return refuse("unknown-field", path+"."+k, "field is not defined by this version; a reader never drops a field it does not understand")
+		}
+	}
+	return nil
+}
+
 func (r *reader) fields(m map[string]any, path string, to reflect.Value) error {
 	t := to.Type()
 	if t == reflect.TypeFor[Discovery]() && m["coverage"] == nil {
@@ -234,10 +259,6 @@ func (r *reader) fields(m map[string]any, path string, to reflect.Value) error {
 	if t == reflect.TypeFor[Coverage]() {
 		missing = ruleCoverage
 	}
-	unknown := map[string]bool{}
-	for k := range m {
-		unknown[k] = true
-	}
 	var keys []string
 	for i := range t.NumField() {
 		k, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
@@ -245,14 +266,12 @@ func (r *reader) fields(m map[string]any, path string, to reflect.Value) error {
 			continue
 		}
 		keys = append(keys, k)
-		delete(unknown, k)
 	}
-	if len(unknown) > 0 {
-		return refuse("unknown-field", path+"."+kit.SortedKeys(unknown)[0],
-			"field is not defined by this version; a reader never drops a field it does not understand")
+	if err := known(m, path, keys...); err != nil {
+		return err
 	}
 	for _, k := range keys {
-		if _, ok := m[k]; !ok {
+		if _, ok := m[k]; !ok && k != "binding" { // that one is refused with the name of its obligation
 			return refuse(missing, path+"."+k, "required field is absent")
 		}
 	}

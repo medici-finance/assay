@@ -20,7 +20,11 @@ const (
 
 var classes = []string{Hold, Reconcile, Assess, Preserved, Ignored}
 
-type Finding struct{ Scope, Class, Reason string }
+type Finding struct {
+	Scope  string `json:"scope"`
+	Class  string `json:"class"`
+	Reason string `json:"reason"`
+}
 
 type comparison struct {
 	*index
@@ -34,7 +38,10 @@ type comparison struct {
 // Recheck compares a receipt with one made of the snapshot now. It returns what differs, and the receipt that keeps every
 // conclusion of the prior one that still holds.
 func Recheck(prior *Handoff, s *Snapshot) (*Handoff, []Finding, error) {
-	ix := s.index()
+	return s.index().recheck(prior)
+}
+
+func (ix *index) recheck(prior *Handoff) (*Handoff, []Finding, error) {
 	fresh, err := ix.discover()
 	if err != nil {
 		return nil, nil, err
@@ -337,8 +344,7 @@ func (c *comparison) mergePrerequisites(p *Product) (out []string) {
 	}
 	lines := func(of []string, skip ...string) {
 		for _, line := range of {
-			if line != ArchitectureOnly && line != ProductAssessed &&
-				!slices.ContainsFunc(append(skip, productLine), func(s string) bool { return strings.HasPrefix(line, s) }) {
+			if !isScope(line) && !slices.ContainsFunc(skip, func(s string) bool { return strings.HasPrefix(line, s) }) {
 				push(line)
 			}
 		}

@@ -240,6 +240,9 @@ func name(id workref.Identity) string {
 
 func digest(b []byte) string { return "sha256:" + sha256Hex(b) }
 
+// PatchDigest is the name by which a receipt or a manifest asks for a patch.
+func PatchDigest(patch []byte) string { return digest(patch) }
+
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -247,15 +250,18 @@ func sha256Hex(b []byte) string {
 
 var lineSeparator = regexp.MustCompile(`\\\\|\\u202[89]`)
 
-// Digest identifies the receipt's content, whatever its spelling: keys in order, no spaces, only needed escapes.
-func (h *Handoff) Digest() string {
+// Digest identifies the receipt's content, whatever its spelling.
+func (h *Handoff) Digest() string { return digest(h.Canonical()) }
+
+// Canonical is the receipt as JSON with its keys in order, no spaces and only needed escapes.
+func (h *Handoff) Canonical() []byte {
 	raw, _ := json.Marshal(h)
 	tree, _ := parse(raw)
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(tree)
-	return digest(lineSeparator.ReplaceAllFunc(bytes.TrimSuffix(out.Bytes(), []byte("\n")), func(m []byte) []byte {
+	return lineSeparator.ReplaceAllFunc(bytes.TrimSuffix(out.Bytes(), []byte("\n")), func(m []byte) []byte {
 		switch string(m) {
 		case `\u2028`:
 			return []byte("\u2028")
@@ -263,5 +269,17 @@ func (h *Handoff) Digest() string {
 			return []byte("\u2029")
 		}
 		return m
-	}))
+	})
+}
+
+// Approved is an error unless the target is approved at the very revision it names.
+func (h *Handoff) Approved() error {
+	t := h.Target
+	if t.State != "approved" {
+		return refuse("not-approved", "$.target.state", "target is %s, not approved", t.State)
+	}
+	if t.Approval == nil || t.Approval.Revision == "" || t.Approval.Revision != t.Revision {
+		return refuse("not-approved", "$.target.approval", "target is marked approved but records no approval of revision %s", t.Revision)
+	}
+	return nil
 }

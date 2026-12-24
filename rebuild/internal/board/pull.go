@@ -56,7 +56,7 @@ func readPullEvent() (e pullEvent, why string) {
 		return e, fmt.Sprintf("the event payload could not be read (%v)", err)
 	}
 	if err := json.Unmarshal(raw, &e); err != nil {
-		return e, fmt.Sprintf("the event payload is not JSON (%v)", err)
+		return e, fmt.Sprintf("the event payload is not JSON (%v)", oldNames(err))
 	}
 	return e, ""
 }
@@ -133,7 +133,7 @@ func (v *View) partOf(key string, pr int, repo string) (partial bool, undecided 
 				}
 				n, here, why := claimedPull(c.In, repo, reg, regErr)
 				if why != "" && covers == "partial" && doubts[bf.Brief] == "" {
-					doubts[bf.Brief] = fmt.Sprintf("could-not-check the delivery: claim %q of %s: %s — %s derives unknown, not a witnessed implemented", c.In, bf.Brief, why, bf.Brief)
+					doubts[bf.Brief] = claimDoubt(c.In, bf.Brief, why)
 				}
 				if why == "" && here && n == pr {
 					full, partial = full || covers == "full", partial || covers == "partial"
@@ -568,14 +568,18 @@ func (t *tableEdits) history(p place, rel string) (states []tableState) {
 	if from == len(line) {
 		return nil
 	}
+	delivered := from
 	if at, _ := placeOf(rel); at.level > 0 {
 		for from < len(line)-1 && blob(from) == "" {
 			from++
 		}
 	}
-	if _, raw, _ := t.git.object(t.git.at(t.base, t.prefix+rel)); strings.Contains(string(raw), rebaselineMark) {
-		gap("the table history of a re-baselined brief")
+	_, raw, _ := t.git.object(t.git.at(t.base, t.prefix+rel))
+	start, ok := rebaselinedAt(line, delivered, string(raw))
+	if !ok {
+		return nil
 	}
+	from = max(from, start)
 	if blob(from) == "" {
 		return nil
 	}
@@ -589,6 +593,23 @@ func (t *tableEdits) history(p place, rel string) (states []tableState) {
 		}
 	}
 	return states
+}
+
+// rebaselinedAt is where a brief's Re-Baseline lines put the start of its history, after the delivery; they must agree.
+func rebaselinedAt(line []string, delivered int, brief string) (at int, ok bool) {
+	live, _ := stripComments(evidenceBody(brief))
+	at = delivered
+	for i, m := range markers(live, rebaselineMark) {
+		r, err := readRebaseline(m)
+		if err != nil {
+			return 0, false
+		}
+		was := at
+		if at = slices.Index(line, r.commit); at <= delivered || i > 0 && at != was {
+			return 0, false
+		}
+	}
+	return at, true
 }
 
 func short7(id string) string { return id[:min(7, len(id))] }

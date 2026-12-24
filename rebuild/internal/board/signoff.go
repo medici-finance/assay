@@ -293,7 +293,7 @@ func (v *View) signoff(c Card, filed map[string]bool) (it gateIssue, ok bool) {
 
 // VerifyIssues prints a sign-off card for each brief that waits for one and has none.
 func (v *View) VerifyIssues(markers string) int {
-	return v.gateIssues(markers, gateMarkerRe, func(c Card, filed map[string]bool) (gateIssue, bool) {
+	return v.gateIssues(markers, filedGates, func(c Card, filed map[string]bool) (gateIssue, bool) {
 		return v.signoff(c, filed)
 	})
 }

@@ -53,9 +53,45 @@ func (f *flipVerdict) remedy() string {
 
 // statusRules are the lint rules whose problems turn on a row's status.
 var statusRules = []func(*View) report{streamShape, briefFiles, placeholders, archivedPlaceholders, designProblemsOf, deployGate,
-	attribution, verifyRowClasses, scopedClosure, danglingSatisfies, decisionHold, drivePlans}
+	attribution, verifyRowClasses, scopedClosure, danglingSatisfies, movedHold, drivePlans}
 
 func designProblemsOf(v *View) report { return designProblems(v) }
+
+const movedHoldKey = "decision hold of the moved board"
+
+// movedHold is the decision-gate hold of a board whose rows are being moved; moved says when it is asked again.
+func movedHold(v *View) report {
+	return once(v, movedHoldKey, func() report { return decisionHold(v) })
+}
+
+// holdWatches is whether the decision-gate hold is asked again after a row moved: only for a brief that is gate: human
+// or unreadable now, so the move of one just relabelled goes unseen, unless two streams or rows share a name.
+func (v *View) holdWatches(s *Stream, num string) bool {
+	return once(v, "rows share a name", v.rowsShareName) || slices.ContainsFunc([]string{filepath.Base(s.Dir), s.Name}, func(stream string) bool {
+		g := once(v, "gates on disk", func() gateBoard { return v.gatesOnDisk("", nil) })[stream+"/"+briefNumKey(num)]
+		return g != nil && (g.gate == "human" || g.unreadable != "" || g.garbled)
+	})
+}
+
+func (v *View) rowsShareName() bool {
+	owner := map[string]*Stream{}
+	for _, s := range v.streams {
+		for _, name := range []string{filepath.Base(s.Dir), s.Name} {
+			if owner[name] != nil && owner[name] != s {
+				return true
+			}
+			owner[name] = s
+		}
+		seen := map[string]bool{}
+		for _, b := range s.Briefs {
+			if seen[b.Num] {
+				return true
+			}
+			seen[b.Num] = true
+		}
+	}
+	return false
+}
 
 func (v *View) flips() map[string]*flipVerdict {
 	return once(v, "flips", func() map[string]*flipVerdict { return map[string]*flipVerdict{} })
@@ -82,30 +118,42 @@ func (v *View) tryFlip(key string) (*flipVerdict, *View) {
 	if ok && err != nil && !os.IsNotExist(err) {
 		return &flipVerdict{unchecked: "the reconcile's hold evaluation failed (" + readme + ": " + err.Error() + ")"}, nil
 	}
-	edited, changed := writeStatus(string(raw), num, "implemented")
+	edit, changed := writeStatus(string(raw), num, "implemented")
 	if !ok || err != nil || !changed {
 		stream, _, _ := strings.Cut(key, "/")
 		return &flipVerdict{unchecked: "the reconcile found no todo row for " + key + " under docs/streams/" + stream + "/README.md to write"}, nil
 	}
+	added, next, found := v.tryMove(dir, num, map[string]string{readme: edit.content})
+	switch {
+	case !found:
+		return &flipVerdict{unchecked: noModelRow(key)}, nil
+	case len(added) == 0:
+		return &flipVerdict{}, next
+	}
+	return &flipVerdict{problems: added}, nil
+}
+
+func noModelRow(key string) string {
+	return fmt.Sprintf("could-not-check: %s has a README row but no row in the lint's stream model, so the write cannot be evaluated against the lint", key)
+}
+
+// tryMove is the board with one row implemented and the given files in place, and the problems that adds.
+func (v *View) tryMove(dir, num string, files map[string]string) (added []string, next *View, found bool) {
 	at := slices.IndexFunc(v.streams, func(s *Stream) bool { return (filepath.Base(s.Dir) == dir || s.Name == dir) && s.row(num) != nil })
 	if at < 0 {
-		return &flipVerdict{unchecked: "could-not-check: " + fmt.Sprintf("%s has a README row but no row in the lint's stream model, so the write cannot be evaluated against the lint", key)}, nil
+		return nil, nil, false
 	}
-	next := v.moved(at, num, readme, edited)
 	was := map[string]int{}
 	for _, p := range v.statusProblems(at) {
 		was[p]++
 	}
-	var added []string
+	next = v.moved(at, num, files) // after, to share what the board read
 	for _, p := range next.statusProblems(at) {
 		if was[p]--; was[p] < 0 {
 			added = append(added, p)
 		}
 	}
-	if len(added) == 0 {
-		return &flipVerdict{}, next
-	}
-	return &flipVerdict{problems: added}, nil
+	return added, next, true
 }
 
 // statusProblems runs the status rules with one stream in scope: a move changes no other stream's.
@@ -121,10 +169,13 @@ func (v *View) statusProblems(at int) []string {
 }
 
 // moved is the same repository with one row's status rewritten.
-func (v *View) moved(at int, num, readme, content string) *View {
+func (v *View) moved(at int, num string, files map[string]string) *View {
+	again := v.holdWatches(v.streams[at], num)
 	next := *v
 	next.files = maps.Clone(v.files)
-	next.files[readme] = fileRead{data: []byte(content)}
+	for path, content := range files {
+		next.files[path] = fileRead{data: []byte(content)}
+	}
 	s := *v.streams[at]
 	s.Briefs = slices.Clone(s.Briefs)
 	s.row(num).Status = "implemented"
@@ -139,15 +190,17 @@ func (v *View) moved(at int, num, readme, content string) *View {
 	next.streams = swap(v.streams)
 	next.memo = maps.Clone(v.memo)
 	for key := range next.memo {
-		if strings.HasPrefix(key, "status problems ") || in(key, "eligibility", "witnessed "+s.Name) {
+		if strings.HasPrefix(key, "status problems ") || in(key, "eligibility", "witnessed "+s.Name) || again && key == movedHoldKey {
 			delete(next.memo, key)
 		}
 	}
 	return &next
 }
 
+type statusEdit struct{ content, from, before, after string }
+
 // writeStatus rewrites the Status cell of an open row.
-func writeStatus(content, num, status string) (string, bool) {
+func writeStatus(content, num, status string) (edit statusEdit, changed bool) {
 	lines := strings.Split(content, "\n")
 	column, width := -1, -1
 	for i, line := range lines {
@@ -167,13 +220,13 @@ func writeStatus(content, num, status string) (string, bool) {
 		cell := cells[column]
 		was := strings.TrimSpace(cell)
 		if !in(lower(was), "todo", "in-progress") {
-			return "", false
+			return edit, false
 		}
 		cells[column] = strings.Replace(cell, was, status, 1)
 		lines[i] = "|" + strings.Join(cells, "|") + "|"
-		return strings.Join(lines, "\n"), true
+		return statusEdit{strings.Join(lines, "\n"), lower(was), line, lines[i]}, true
 	}
-	return "", false
+	return edit, false
 }
 
 // statusColumn finds the Status column of a briefs-table header, -1 for any other row.

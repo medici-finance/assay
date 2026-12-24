@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -137,8 +138,9 @@ func splitGlobalID(id string) (cell, alias, stream, num string, ok bool) {
 
 // briefNumKey reads 01 and 1 as the same number.
 func briefNumKey(n string) string {
+	n = strings.TrimSpace(n)
 	digits := strings.TrimRight(n, "abcdefghijklmnopqrstuvwxyz")
-	return strconv.Itoa(atoi(digits)) + n[len(digits):]
+	return cmp.Or(strings.TrimLeft(digits, "0"), "0") + n[len(digits):]
 }
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
@@ -151,11 +153,14 @@ type briefChecker struct {
 	numOwner, uuidOwner map[string]string
 	depends, unblocks   map[string][]string
 	handoffs            []struct{ path, producer, consumer string }
+	versions            map[string]int // the authored revision of every typed brief
+	waits               []plannedWait
+	pinned              []pinnedRow
 }
 
 func briefFiles(v *View) report {
 	c := &briefChecker{View: v, numOwner: map[string]string{}, uuidOwner: map[string]string{},
-		depends: map[string][]string{}, unblocks: map[string][]string{}}
+		depends: map[string][]string{}, unblocks: map[string][]string{}, versions: map[string]int{}}
 	for _, s := range v.checked {
 		for _, path := range v.briefPaths(s) {
 			bf, err := v.brief(path)
@@ -166,6 +171,8 @@ func briefFiles(v *View) report {
 			}
 		}
 	}
+	c.bindPins()
+	c.waitForMilestones()
 	for _, h := range c.handoffs {
 		deps, known := c.depends[h.consumer]
 		if !known {
@@ -218,6 +225,7 @@ func (c *briefChecker) file(s *Stream, bf *BriefFile) {
 	}
 	if v2Family(bf.Schema) {
 		c.v2(s, bf, num)
+		c.v4(bf)
 	} else if bf.Brief != id {
 		c.prob("%s: brief %q does not match filename-derived id %q", path, bf.Brief, id)
 	}
@@ -226,6 +234,14 @@ func (c *briefChecker) file(s *Stream, bf *BriefFile) {
 		c.prob("%s: no row %q in the %s README brief table", path, num, s.Name)
 	} else {
 		join(s, row, bf)
+		if len(bf.Requires) > 0 {
+			c.waits = append(c.waits, plannedWait{path, row, bf.Requires})
+		}
+		for _, p := range bf.pins {
+			if p.ref.Revision != 0 {
+				c.pinned = append(c.pinned, pinnedRow{p, path, row})
+			}
+		}
 		c.row(s, bf, row, id)
 	}
 	c.edges(bf, id)
@@ -389,7 +405,7 @@ func (c *briefChecker) edges(bf *BriefFile, id string) {
 	for _, ref := range bf.Depends {
 		c.ref(path, "depends", ref, id)
 	}
-	c.depends[id], c.unblocks[id] = bf.Depends, bf.Unblocks
+	c.depends[id], c.unblocks[id], c.versions[id] = bf.Depends, bf.Unblocks, bf.Version
 	for _, h := range bf.Handoffs {
 		if !slices.ContainsFunc(verifyRowsOf(bf), func(r VerifyRow) bool { return r.ID == h.Contract }) {
 			c.prob("%s: handoffs: consumer %s names contract row %q, which is not a row of this brief's Verify table", path, h.Consumer, h.Contract)
@@ -616,6 +632,7 @@ type Withdrawal struct {
 	keys         []string
 	Date, Reason string
 	SupersededBy []string
+	context      *contextPin
 }
 
 func (r *fieldReader) withdrawal() *Withdrawal {
@@ -649,7 +666,7 @@ func (r *fieldReader) withdrawal() *Withdrawal {
 		w.SupersededBy[i] = strings.TrimSpace(w.SupersededBy[i])
 	}
 	if in("withdrawal-context", w.keys...) {
-		gap("withdrawal-context")
+		w.context = readContextPin(r)
 	}
 	return w
 }
@@ -657,10 +674,11 @@ func (r *fieldReader) withdrawal() *Withdrawal {
 func (c *briefChecker) withdrawal(s *Stream, bf *BriefFile, row *Brief, id string) {
 	path, w := bf.Path, bf.Withdrawal
 	withdrawn := isWithdrawn(row.Status)
+	carries := in(bf.Schema, schemaV3, schemaV4)
 	switch {
-	case bf.Schema != schemaV3 && withdrawn:
+	case !carries && withdrawn:
 		c.prob("%s: brief %s is withdrawn but is schema %s — a withdrawn brief must be schema brief-v3 or brief-v4", path, id, bf.Schema)
-	case bf.Schema != schemaV3:
+	case !carries:
 	case !withdrawn && w != nil:
 		c.prob("%s: brief %s carries %s but its README status is %q — these keys belong only to a `withdrawn` brief; set the Status cell to withdrawn or remove them", path, id, strings.Join(w.keys, ", "), row.Status)
 	case withdrawn:
@@ -680,7 +698,11 @@ func (c *briefChecker) withdrawal(s *Stream, bf *BriefFile, row *Brief, id strin
 		for _, ref := range w.SupersededBy {
 			c.successor(path, id, bf.Brief, ref)
 		}
-		if row.Verified != "" || row.Reviewed != "" || briefdoc.HasContent(bf.Evidence) || bf.Gate == "human" {
+		if w.context != nil {
+			for _, fault := range c.contextFaults(bf) {
+				c.prob("%s: withdrawal-context: %s", path, fault)
+			}
+		} else if row.Verified != "" || row.Reviewed != "" || briefdoc.HasContent(bf.Evidence) || bf.Gate == "human" {
 			c.note("%s: withdrawn brief %s retains execution/review obligations — preserve Evidence and Verified/Reviewed history; record a withdrawal-context for the revision-bound amendment and active-work treatment (offline claim coverage is could-not-check)", path, id)
 		}
 		if c.successorCycle(s.Name+"/"+row.Num, map[string]bool{}, map[string]bool{}) {

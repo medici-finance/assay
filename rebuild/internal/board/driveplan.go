@@ -50,12 +50,16 @@ func drivePlans(v *View) (r report) {
 		case fresh == "":
 			r.note("drive-region-drift: docs/roadmap/drives/%s has a region but %s renders no active drive (expired/held/unresolvable) — could-not-check", name, slug)
 		case !sameRegion(region, fresh):
-			r.prob("drive-region-drift: docs/roadmap/drives/%s — the drive-snapshot region differs from a fresh `statusgen --drive-snapshot %s` render. Never hand-edit inside the fences; re-splice the region", name, slug)
+			r.prob("%s", regionDrift(slug))
 		case assumed != "":
 			r.note("drive-region-drift: docs/roadmap/drives/%s matches a fresh render only if %s by an open branch; this run did not read the claim set, so that was assumed, not checked — could-not-check (the claim-filtering notice says why; --forge reads it)", name, assumed)
 		}
 	}
 	return r
+}
+
+func regionDrift(slug string) string {
+	return fmt.Sprintf("drive-region-drift: docs/roadmap/drives/%[1]s.md — the drive-snapshot region differs from a fresh `statusgen --drive-snapshot %[1]s` render. Never hand-edit inside the fences; re-splice the region", slug)
 }
 
 // planEscapes says how a plan file is not a plain file inside the repository.
@@ -103,7 +107,7 @@ func (v *View) expectedRegion(slug, region string) (fresh, assumed string) {
 	for id := range c.held {
 		held[id] = true
 	}
-	if c.known {
+	if c.known || v.Mode == modeReconcile {
 		return v.driveSection(slug, held), ""
 	}
 	_, list, _ := strings.Cut(region, "\n**In-flight:**\n")

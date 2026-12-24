@@ -126,7 +126,9 @@ type candidate struct {
 	Relationship
 }
 
-// discover makes the receipt of the snapshot.
+// Discover makes the receipt of a snapshot.
+func Discover(s *Snapshot) (*Handoff, error) { return s.index().discover() }
+
 func (ix *index) discover() (*Handoff, error) {
 	h := &Handoff{Schema: SchemaV1, DeclaredBy: ix.by, Target: ix.target}
 	found := map[string]candidate{}

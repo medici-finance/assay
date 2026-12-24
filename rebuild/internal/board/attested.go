@@ -62,11 +62,9 @@ func (v *View) settledRows(bf *BriefFile) (rows []attestedRow, ok bool) {
 func (v *View) settle(bf *BriefFile, holds []refusal) (_ []attestedRow, ok bool) {
 	stripped, start, end, err := runSpan(bf.Evidence, true)
 	spans, mapped := strippedSpans(bf.Evidence)
-	count, set := os.LookupEnv("GIT_CONFIG_COUNT")
-	injected := set && count != "" && alteredGit() != "" || os.Getenv("GIT_CONFIG_PARAMETERS") != "" || os.Getenv("GIT_CONFIG") != ""
 	repo := repoOn(v.git.line("remote", "get-url", "origin"), "github.com")
 	a, why := v.cfg.actors()
-	if err != nil || !mapped || len(spans) != len(stripped) || injected || alteredGit() != "" || repo == "" || why != "" || a.gitlab || a.id == 0 ||
+	if err != nil || !mapped || len(spans) != len(stripped) || injectedConfig() || alteredGit() != "" || repo == "" || why != "" || a.gitlab || a.id == 0 ||
 		!v.git.complete() {
 		return nil, false
 	}

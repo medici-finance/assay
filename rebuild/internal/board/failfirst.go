@@ -82,10 +82,7 @@ func (v *View) shownFailing(r *report, w witnessed, id string, plan acceptancePl
 	for _, u := range unplacedRows(plan.Verify) {
 		r.prob("%s: cannot close as %s — the Verify section holds %s that `statusgen verifyrun` cannot place, so it is never run, witnessed or held to a fail-first record. Give the table a `Command` column (and a Command cell on every row)", id, w.status, u)
 	}
-	if text := lower(w.evidence); strings.Contains(text, "verification-attestation:") &&
-		(strings.Contains(text, "source-repo=") || strings.Contains(text, "tracking-source=")) {
-		gap("the fail-first base of a cross-repository run")
-	}
+	other, unbound, remedy := v.crossBase(w.path, w.evidence)
 	evidence, rel := evidenceRows(plan.Evidence), v.rel(w.path)
 	for _, row := range rows {
 		b, missing := withoutChange(evidence[row.ID], row.Command)
@@ -102,11 +99,27 @@ func (v *View) shownFailing(r *report, w witnessed, id string, plan acceptancePl
 		case missing != "":
 			r.prob("%s: cannot close as %s — risk-bearing Verify row #%s has no fail-first witness: its latest witness carries no Base cell, so nothing shows it reds without the change. Run `statusgen verifyrun --fail-first --brief %s` and commit the witness table (its Base cell) before closing", id, w.status, row.ID, rel)
 			continue
+		case b.state == "unproven" && plan.Controls != "" && slices.Contains(unprovable, row.ID):
+			continue
 		case b.state == "unproven":
 			r.prob("%s: cannot close as %s — risk-bearing Verify row #%s could not run at base %s, so it was never shown to fail. Make the row runnable on the base tree, or re-author it, and re-run `statusgen verifyrun --fail-first`", id, w.status, row.ID, b.base)
 			continue
 		}
-		switch stray, unheld := v.baseFault(rel, b); {
+		if other != nil || unbound != "" {
+			why := unbound
+			if other != nil {
+				why = other.holds(b.base)
+			}
+			if why != "" {
+				r.prob("%s: cannot close as %s — risk-bearing Verify row #%s: its fail-first base comes from a cross-repository run and is not shown to be the deliverable merge-base exactly (base %s: %s), so its %s is not shown to be about the tree without this change. %s", id, w.status, row.ID, b.base, why, b.state, remedy)
+				continue
+			}
+		}
+		stray, unheld := "", ""
+		if other == nil {
+			stray, unheld = v.baseFault(rel, b)
+		}
+		switch {
 		case stray != "":
 			r.prob("%s: cannot close as %s — risk-bearing Verify row #%s: its fail-first base is neither the merge-base nor the parent of a delivering commit on the default branch's history (base %s: %s), so its %s is not about the tree without this change. Re-run `statusgen verifyrun --fail-first` (default base before merge; after merge, --delivering-commit <the commit that delivered the change>)", id, w.status, row.ID, b.base, stray, b.state)
 		case unheld != "":
@@ -134,7 +147,7 @@ func (v *View) baseFault(rel string, b baseRun) (stray, unheld string) {
 			return why, ""
 		case base != fork:
 			return "it is not the merge-base of HEAD and origin/main, and the witness records no delivering commit; an older base is accepted only as the parent of a recorded --delivering-commit", ""
-		case holds(fork) && !holds(base):
+		case rel != "" && holds(fork) && !holds(base):
 			return "", "the base predates the brief: it does not hold " + rel + ", which the merge-base does, so the Verify rows did not exist on that tree and a red there is not about this change (use the default base, or --delivering-commit <the commit that delivered the change>)"
 		}
 		return "", ""
@@ -142,17 +155,7 @@ func (v *View) baseFault(rel string, b baseRun) (stray, unheld string) {
 	d, why := v.recordedCommit(b.delivering)
 	parent := ""
 	if why == "" {
-		head := v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-		switch c := v.git.commit(d); {
-		case head == "":
-			why = "HEAD could not be resolved"
-		case !v.isAncestor(d, head):
-			why = "it is not HEAD or an ancestor of HEAD (a commit of another branch, or a sibling tree)"
-		case len(c.parents) == 0:
-			why = "it has no parent (the repository's root commit), so no base is the tree without it"
-		default:
-			parent = c.parents[0]
-		}
+		parent, why = v.parentOf(d)
 	}
 	if why != "" {
 		return "the delivering commit " + b.delivering + " is refused: " + why, ""
@@ -172,10 +175,31 @@ func (v *View) baseFault(rel string, b baseRun) (stray, unheld string) {
 	if why != "" {
 		return "the delivering commit " + short12(d) + " is refused: " + why + "; a delivering commit must be on the default branch's history, not only on HEAD's", ""
 	}
+	if rel == "" {
+		return "", "the brief path does not resolve under this clone, so neither the base nor the delivering commit can be shown to hold it"
+	}
 	if !holds(parent) && !holds(d) {
 		return "", "neither the base nor the delivering commit " + short12(d) + " holds " + rel + ", so the Verify rows did not exist on either tree and a red there is not about this change (name the commit that delivered the change, after the brief existed)"
 	}
 	return "", ""
+}
+
+// parentOf is the tree a delivering commit found, or why it is not one.
+func (v *View) parentOf(d string) (parent, why string) {
+	if why := alteredGit(); why != "" {
+		return "", "it cannot be read through the library read path (" + why + ")" + unsetGit()
+	}
+	head := v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	switch c := v.git.commit(d); {
+	case head == "":
+		return "", "HEAD could not be resolved"
+	case !v.isAncestor(d, head):
+		return "", "it is not HEAD or an ancestor of HEAD (a commit of another branch, or a sibling tree)"
+	case len(c.parents) == 0:
+		return "", "it has no parent (the repository's root commit), so no base is the tree without it"
+	default:
+		return c.parents[0], ""
+	}
 }
 
 func (v *View) recordedCommit(id string) (full, why string) {

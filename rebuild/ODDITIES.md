@@ -29,15 +29,16 @@ One line each: tool, input, what it does, where in the old source.
 - GitHub ListOpenIssues, change-file and comment decoding: an error for a value of the wrong type names a Go type; the names are kept by hand in `internal/forge/wirenames.go`.
 - deskdecision ensure: `Decision-trigger: spec <!<!-- x -->-- y` is a placeholder, although what remains after removing the comment looks like an open one (`decisionensure.go`, `decisionBlockIsPlaceholder`).
 - repohardenguard: a checklist row with several empty cells is refused naming one of them, picked at random (`checklist.go`, `validate`); the new code always names the first.
-- commsloop: with `DESK_LOOP` unset it sets it to `commsloop`, which is no known loop's name, so it always refuses with exit 6 until an operator sets one (`main.go`).
-- deskdispatch context pickup: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
-- deskdispatch: a kit whose brief declares no scope that can be derived says nothing about write overlap, while fanoutloop prints `scopes: could-not-derive` for the same brief (`dispatch.go`).
 - deskrebaseline: a relative `--root` other than `.` is applied twice for git questions, so those facts read as unknown (`count.go`, `gitOutput` with `-C`).
 - deskrebaseline: a row whose brief is risk-bearing is refused, but its command has already been run (`facts.go`, `gatherRowFacts`).
 - deskrebaseline: a brief whose last line is the header of its Verify table crashes the program with a Go panic, exit 2 (`brief.go`, `parseVerifyRows`).
 - deskflip: the program in `ASSAY_RISK_CALLOUT` is run twice for one flip (`flip.go`).
 - deskautolane: every label swap on ejection or admission fails with "refusing to apply labels with no target kind", after the ejection comment is already posted (`lane.go`, `LabelChange` without its `Target`).
 - deskwt: where git writes relative worktree pointers (`worktree.useRelativePaths`), lock ages and verifier admissions are not found (`lockreclaim.go`, `lockFileMtimes`).
+- commsloop: with `DESK_LOOP` unset it sets it to `commsloop`, which is no known loop's name, so it always refuses with exit 6 until an operator sets one (`main.go`).
+- deskdispatch context pickup and `statusgen context recheck`: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
+- deskdispatch: a kit whose brief declares no scope that can be derived says nothing about write overlap, while fanoutloop prints `scopes: could-not-derive` for the same brief (`dispatch.go`).
+- `statusgen newbrief`: when two published aliases name the same repository, the message lists them in the order of a map, so it varies between runs; the new one sorts them. A login that two humans of the roster share is answered with either one there, and with the first by name here. `newbrief.go`, `rosterconfig.go`.
 
 # Known differences, to be fixed or agreed
 
@@ -71,10 +72,8 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - preflight "write transport probe failed" (`checkWriteTransport`): the old probe never returned an error; every failure is an inconclusive or rejected verdict, which are kept.
 - `DeliveredLocalBrief`'s comparison of the brief's repository: a trailer never carries one there.
 - `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
-- statusgen "register integrity: reading findings" and "id format: reading findings": the register is read once before, and a failure there ends the run.
-- statusgen `enforcement-status`: the check that its own table has no empty, repeated or unknown entry; the table is a constant.
-- statusgen `darSyncCheck`; issueflow's full verification-handoff assessment; coverage's pattern bindings and dependency manifests: no caller passes what they need.
-- statusgen `--roadmap` "no ladder computed this run", `--export-audit-pack` "the sdlc/02 rollup itself could not be read", and the scan publisher's check of its own data shape: each needs the program to disagree with itself.
+- statusgen `darSyncCheck`: `--lint` does call it, but the function is one line, `return nil, nil` (`openstub.go`), and no other build of it exists in the tree.
+- statusgen instance: `exportInstance`, `importInstance`, `findingsError`, `instantiate`, `findNode`, `projectPacket`, `credentialFree`, `unresolvedInputs`, `staleDependencies`, `sameStrings`, `instanceHolds`, `packetIsCurrent`, `buildHandoff`, `acceptHandoff`; contexthandoff `Manifest.Canonical`, `Manifest.Digest`, `ResolveWorkSubject`: unreachable functions.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
 - deskpushguard: "could not open the repository" once a ref has already resolved in it, and the error returns of `checkRegisterIDCollisions` and `checkForeignCommits`, which are always nil.
 - deskmerge "the report did not marshal": the report holds only text, numbers and lists.

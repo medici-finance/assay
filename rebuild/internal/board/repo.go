@@ -37,6 +37,7 @@ type Options struct {
 	Approvals                bool     // --acceptance-forge: read the approval of a changed table
 	Siblings                 []string // --sibling-root: owner/name=path
 	SiblingMerge, RoleClaims bool
+	Tracking                 struct{ Repo, Brief string } // where a run of another repository must have its brief, if this is one
 	MainHealth               MainHealth
 	Tally                    *int // with several roots, where each run adds its count in place of a verdict
 }
@@ -58,7 +59,10 @@ type View struct {
 	findings    []Finding
 	docs        []string
 	memo        map[string]any
+	planned     *plannedBoard // nil when no brief waits and no milestone was read
 	standingNow *standing
+	bindings    map[string]binding
+	manifests   map[string]*manifest
 	unbuilt     []string // what this run met and this build cannot do
 }
 
@@ -76,6 +80,9 @@ func NewView(root string, cfg *Config, opt Options) *View {
 	return &View{Options: opt, root: root, cfg: cfg, now: time.Now(), files: map[string]fileRead{}, dirs: map[string]dirRead{},
 		parsed: map[string]briefParse{}, memo: map[string]any{}, git: &gitReader{root: root, memo: map[string]gitResult{}}}
 }
+
+// unread is a view of the same tree that has read nothing of it yet.
+func (v *View) unread() *View { return NewView(v.root, v.cfg, v.Options) }
 
 // Gap is raised where the old program would do something this build does not do yet. It ends the run with exit 99.
 type Gap string
@@ -167,6 +174,7 @@ type gitReader struct {
 	batchIn io.WriteCloser
 	batch   *bufio.Reader
 	cmd     *exec.Cmd
+	strict  bool
 	commits map[string]*commitNode
 	trees   map[string]map[string]treeEntry
 	blamed  map[string][]string // commit:path → the writer of each line
@@ -177,11 +185,24 @@ type gitResult struct {
 	err error
 }
 
+// command is a git command on the repository. A strict reader's git heeds no graft, replacement or caller's setting.
+func (g *gitReader) command(args ...string) *exec.Cmd {
+	if g.strict {
+		return historyGit(g.root, args...)
+	}
+	return exec.Command("git", append([]string{"-C", g.root}, args...)...)
+}
+
+// strict is a second reader of the same repository, for answers a record is held to.
+func (v *View) strict() *gitReader {
+	return once(v, "strict git", func() *gitReader { return &gitReader{root: v.root, memo: map[string]gitResult{}, strict: true} })
+}
+
 func (g *gitReader) run(args ...string) (string, error) {
 	key := strings.Join(args, "\x00")
 	hit, ok := g.memo[key]
 	if !ok {
-		out, err := exec.Command("git", append([]string{"-C", g.root}, args...)...).Output()
+		out, err := g.command(args...).Output()
 		hit = gitResult{string(out), err}
 		g.memo[key] = hit
 	}
@@ -204,7 +225,7 @@ func (g *gitReader) object(name string) (kind string, data []byte, err error) {
 		return "", nil, errNoObject
 	}
 	if g.cmd == nil {
-		g.cmd = exec.Command("git", "-C", g.root, "cat-file", "--batch")
+		g.cmd = g.command("cat-file", "--batch")
 		in, err1 := g.cmd.StdinPipe()
 		out, err2 := g.cmd.StdoutPipe()
 		if err := errors.Join(err1, err2, g.cmd.Start()); err != nil {
@@ -292,7 +313,9 @@ func (g *gitReader) commit(id string) *commitNode {
 			case "tree":
 				c.tree = val
 			case "parent":
-				c.parents = append(c.parents, val)
+				if c.email == "" {
+					c.parents = append(c.parents, val)
+				}
 			case "author":
 				_, at, _ := strings.Cut(val, "<")
 				c.email, _, _ = strings.Cut(at, ">")
@@ -377,8 +400,8 @@ var objectIDRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 const remoteMain = "refs/remotes/origin/main"
 
-// mergeBase is the one merge base of HEAD and a fully named ref, or "".
-func (g *gitReader) mergeBase(ref string) string {
+// refCommit is the commit a fully named ref holds, or "".
+func (g *gitReader) refCommit(ref string) string {
 	if !strings.HasPrefix(ref, "refs/") {
 		return ""
 	}
@@ -386,8 +409,16 @@ func (g *gitReader) mergeBase(ref string) string {
 	if !objectIDRe.MatchString(oid) {
 		return ""
 	}
-	oid = g.line("rev-parse", "--verify", "--quiet", "--end-of-options", oid+"^{commit}")
-	if !objectIDRe.MatchString(oid) {
+	if oid = g.line("rev-parse", "--verify", "--quiet", "--end-of-options", oid+"^{commit}"); !objectIDRe.MatchString(oid) {
+		return ""
+	}
+	return oid
+}
+
+// mergeBase is the one merge base of HEAD and a fully named ref, or "".
+func (g *gitReader) mergeBase(ref string) string {
+	oid := g.refCommit(ref)
+	if oid == "" {
 		return ""
 	}
 	if mb := g.line("merge-base", "--end-of-options", oid, "HEAD"); objectIDRe.MatchString(mb) {

@@ -26,10 +26,14 @@ type deskAnswer[E any] struct {
 	} `json:"partial"`
 }
 
+func (a deskAnswer[E]) oldNames(err error, envelope, entry string) error {
+	return oldAnswer[E](err, envelope, entry)
+}
+
 // deskread asks one question of the forge about one repository, or one item of it, and returns the entry that answers it.
 func deskread[E any](repo string, number int, is func(E) bool, kind string, args ...string) (none E, err error) {
 	what := strings.Join(append([]string{"deskread", kind}, args...), " ")
-	out, runErr := exec.Command("deskread", append([]string{kind}, args...)...).Output()
+	out, runErr := runDeskread(kind, args...)
 	var a deskAnswer[E]
 	jsonErr := json.Unmarshal(out, &a)
 	unread := func(format string, x ...any) error { return fmt.Errorf(what+": could-not-check: "+format, x...) }
@@ -60,9 +64,15 @@ func deskread[E any](repo string, number int, is func(E) bool, kind string, args
 		}
 		return none, unread("%v %s", runErr, detail)
 	case jsonErr != nil && number != 0:
-		return none, fmt.Errorf("parsing the deskread %s envelope for %s: %w", kind, args[len(args)-1], jsonErr)
+		return none, fmt.Errorf("parsing the deskread %s envelope for %s: %w", kind, args[len(args)-1], a.oldNames(jsonErr, "deskreadItemEnvelope", ""))
 	case jsonErr != nil:
-		return none, fmt.Errorf("parsing the %s envelope: %w", what, jsonErr)
+		envelope, entry := "deskreadRepoEnvelope", "deskreadRepoEntry"
+		if kind == "changes" {
+			envelope, entry = "deskreadChangesEnvelope", ""
+		} else if kind == "issue-list" {
+			envelope, entry = "deskreadListEnvelope", ""
+		}
+		return none, fmt.Errorf("parsing the %s envelope: %w", what, a.oldNames(jsonErr, envelope, entry))
 	case number != 0:
 		return none, unread("the envelope returned no result and no reason for this item")
 	}

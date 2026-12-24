@@ -2,6 +2,8 @@ package board
 
 import (
 	"bufio"
+	"cmp"
+	"encoding"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -11,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/rebuild/internal/issueflow"
@@ -41,9 +44,81 @@ var (
 	opaqueRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$`)
 	versionRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
 
-	verdicts    = []string{"unresolved", issueflow.NeedsScoping, issueflow.Repair, issueflow.External, issueflow.Duplicate}
+	verdicts    = []issueflow.Disposition{"unresolved", issueflow.NeedsScoping, issueflow.Repair, issueflow.External, issueflow.Duplicate}
 	outsideRole = []string{"", "human", "operator", "brief-author", "verifier"}
 )
+
+// publicFields is every field of a judgment that notPublic looks at, with its shape. A field that is not here, or has
+// another shape, keeps judgments private until somebody adds a rule for it.
+var publicFields = map[string]string{
+	"schema": "string", "item": "string", "opened": "string", "revision": "int", "deciding_role": "string",
+	"disposition": "string", "delivered": "bool", "route": "string", "successor": "string", "author_tier": "string",
+	"external_role": "string", "required_action": "string", "wake_condition": "string", "evidence": "string",
+	"verification.schema": "string", "verification.disposition": "string", "verification.deciding_role": "string",
+	"verification.successor": "string", "verification.external_role": "string", "verification.required_action": "string",
+	"verification.observed_at": "time", "verification.fresh_until": "time",
+	"verification.source.repo": "string", "verification.source.brief": "string", "verification.source.source_version": "string",
+	"verification.source.source_revision": "string", "verification.source.receipt_id": "string",
+	"verification.source.case_id": "string", "verification.source.rows": "[]int", "verification.source.blocker_ref": "string",
+}
+
+var uncovered = sync.OnceValue(func() []string {
+	t := reflect.TypeFor[issueflow.IntakeHandoff]()
+	if shapeOf(t) == "marshaler" {
+		return []string{"the record itself (shape marshaler)"}
+	}
+	return uncoveredIn(t, "", publicFields)
+})
+
+func uncoveredIn(t reflect.Type, prefix string, known map[string]string) (out []string) {
+	for i := range t.NumField() {
+		f := t.Field(i)
+		inner, tag := f.Type, f.Tag.Get("json")
+		if inner.Kind() == reflect.Pointer {
+			inner = inner.Elem()
+		}
+		if tag == "-" || !f.IsExported() && !(f.Anonymous && inner.Kind() == reflect.Struct) {
+			continue
+		}
+		name, _, _ := strings.Cut(tag, ",")
+		shape := shapeOf(inner)
+		under := prefix
+		if !f.Anonymous || name != "" || shape != "struct" {
+			under += cmp.Or(name, f.Name)
+		}
+		if shape == "struct" {
+			if under != prefix {
+				under += "."
+			}
+			out = append(out, uncoveredIn(inner, under, known)...)
+		} else if want, ok := known[under]; !ok {
+			out = append(out, under)
+		} else if shape != want {
+			out = append(out, fmt.Sprintf("%s (shape %s, listed as %s)", under, shape, want))
+		}
+	}
+	return out
+}
+
+func shapeOf(t reflect.Type) string {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	asPointer := reflect.PointerTo(t)
+	switch {
+	case t == reflect.TypeFor[time.Time]():
+		return "time"
+	case asPointer.Implements(reflect.TypeFor[json.Marshaler]()), asPointer.Implements(reflect.TypeFor[encoding.TextMarshaler]()):
+		return "marshaler"
+	}
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array:
+		return "[]" + shapeOf(t.Elem())
+	case reflect.Map:
+		return "map[" + shapeOf(t.Key()) + "]" + shapeOf(t.Elem())
+	}
+	return t.Kind().String()
+}
 
 // notPublic names the first field of a judgment that could carry free text.
 func notPublic(h issueflow.IntakeHandoff) string {
@@ -58,6 +133,9 @@ func notPublic(h issueflow.IntakeHandoff) string {
 		}
 		return ""
 	}
+	if u := uncovered(); len(u) > 0 {
+		return u[0] + " is not covered by the public allowlist"
+	}
 	if _, err := time.Parse(time.RFC3339, h.Opened); err != nil {
 		return "opened is not a closed shape"
 	}
@@ -70,7 +148,7 @@ func notPublic(h issueflow.IntakeHandoff) string {
 		return "wake_condition is free text"
 	}
 	if why := first(check{"schema", h.Schema == issueflow.Schema}, check{"item", itemRefRe.MatchString(h.Item)},
-		check{"deciding_role", roleRefRe.MatchString(h.DecidingRole)}, check{"disposition", in(string(h.Disposition), verdicts...)},
+		check{"deciding_role", roleRefRe.MatchString(h.DecidingRole)}, check{"disposition", in(h.Disposition, verdicts...)},
 		check{"route", in(h.Route, "", "authoring", "repair", "qualification", "duplicate", "external")},
 		check{"successor", heir(h.Successor)}, check{"author_tier", in(h.AuthorTier, "", "any", "strong")},
 		check{"external_role", in(h.ExternalRole, outsideRole...)}); why != "" || h.Verification == nil {
@@ -85,7 +163,7 @@ func notPublic(h issueflow.IntakeHandoff) string {
 		check{"source.brief", heirRefRe.MatchString(from.Brief)}, check{"source.source_version", versionRe.MatchString(from.SourceVersion)},
 		check{"source.source_revision", opaqueRe.MatchString(from.SourceRevision)}, check{"source.receipt_id", opaqueRe.MatchString(from.ReceiptID)},
 		check{"source.case_id", opaqueRe.MatchString(from.CaseID)}, check{"source.blocker_ref", heirRefRe.MatchString(from.BlockerRef)},
-		check{"source.rows", len(from.Rows) <= 64}, check{"disposition", in(string(r.Disposition), verdicts...)},
+		check{"source.rows", len(from.Rows) <= 64}, check{"disposition", in(r.Disposition, verdicts...)},
 		check{"deciding_role", roleRefRe.MatchString(r.DecidingRole)}, check{"successor", heir(r.Successor)},
 		check{"external_role", in(r.ExternalRole, outsideRole...)})
 	if why != "" {
@@ -197,7 +275,10 @@ func readJudgments(path string) (byItem map[string][]issueflow.IntakeHandoff, ba
 	return byItem, bad, false, lines.Err()
 }
 
-func openedAt(h issueflow.IntakeHandoff) time.Time { t, _ := time.Parse(time.RFC3339, h.Opened); return t }
+func openedAt(h issueflow.IntakeHandoff) time.Time {
+	t, _ := time.Parse(time.RFC3339, h.Opened)
+	return t
+}
 
 func (v *View) publishJudgments(o ScanOptions) error {
 	if o.Judgments == "" {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -153,15 +154,26 @@ func blank(s string) bool { return strings.TrimSpace(s) == "" }
 
 // Assess says how far the judgment takes the item. complete is whether the whole record could be read.
 func (h IntakeHandoff) Assess(item, opened string, labels Labels, complete bool) Assessment {
-	return h.assess(item, opened, labels, complete, time.Time{})
+	return h.AssessWith(item, opened, labels, complete, Observed{})
 }
 
 // AssessNew judges a record while it is being made, when the source of its verification is at hand.
 func (h IntakeHandoff) AssessNew(item, opened string, now time.Time) Assessment {
-	return h.assess(item, opened, Labels{}, true, now)
+	var source HandoffSource
+	if h.Verification != nil {
+		source = h.Verification.Source
+	}
+	return h.AssessWith(item, opened, Labels{}, true, Observed{Now: now, Source: source})
 }
 
-func (h IntakeHandoff) assess(item, opened string, labels Labels, complete bool, now time.Time) Assessment {
+// Observed is what a reader saw of a failed verification itself. A zero Now means that its source is not at hand.
+type Observed struct {
+	Now                       time.Time
+	Source                    HandoffSource
+	HumanHold, ActivationHold bool
+}
+
+func (h IntakeHandoff) AssessWith(item, opened string, labels Labels, complete bool, seen Observed) Assessment {
 	_, badTime := time.Parse(time.RFC3339, h.Opened)
 	is := func(state, why string) Assessment { return Assessment{State: state, Reason: why} }
 	switch {
@@ -175,8 +187,8 @@ func (h IntakeHandoff) assess(item, opened string, labels Labels, complete bool,
 		return is(unclassified, "accountable role and evidence required")
 	case !labels.free():
 		return is("held", "independent decision, addressee or exclusion")
-	case h.unverified(now) != "":
-		return is(unclassified, h.unverified(now))
+	case h.unverified(seen) != "":
+		return is(unclassified, h.unverified(seen))
 	case h.Delivered && h.Route != "qualification":
 		return is(owed, "delivered source requires installation or qualification")
 	}
@@ -218,10 +230,9 @@ var (
 	issueRe = regexp.MustCompile(`^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[1-9][0-9]*$`)
 )
 
-// unverified says what is wrong with the record of the failed verification, "" when there is none or it holds. A zero now
-// means that its source is not at hand.
-func (h IntakeHandoff) unverified(now time.Time) string {
-	v := h.Verification
+// unverified says what is wrong with the record of the failed verification, "" when there is none or it holds.
+func (h IntakeHandoff) unverified(seen Observed) string {
+	v, now := h.Verification, seen.Now
 	if v == nil {
 		return ""
 	}
@@ -236,9 +247,15 @@ func (h IntakeHandoff) unverified(now time.Time) string {
 		return "missing or invalid source/case binding"
 	case slices.Min(src.Rows) < 1 || len(slices.Compact(slices.Sorted(slices.Values(src.Rows)))) != len(src.Rows):
 		return "invalid held rows"
+	case !src.same(seen.Source):
+		return "source binding differs"
 	case v.ObservedAt.IsZero() || v.FreshUntil.IsZero() || v.FreshUntil.Before(v.ObservedAt) || now.Before(v.ObservedAt) ||
 		now.After(v.FreshUntil):
 		return "stale or unknown freshness"
+	case seen.HumanHold:
+		return "existing human hold"
+	case seen.ActivationHold:
+		return "existing activation hold"
 	case !slices.Contains(roles, v.DecidingRole):
 		return "missing accountable deciding role"
 	case v.Disposition == "unresolved" || v.Disposition == "":
@@ -260,4 +277,10 @@ func (h IntakeHandoff) unverified(now time.Time) string {
 		return "verification and intake judgments differ"
 	}
 	return ""
+}
+
+func (s HandoffSource) same(o HandoffSource) bool {
+	rows := slices.Equal(slices.Sorted(slices.Values(s.Rows)), slices.Sorted(slices.Values(o.Rows)))
+	s.Rows, o.Rows = nil, nil
+	return rows && reflect.DeepEqual(s, o)
 }

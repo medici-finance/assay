@@ -33,19 +33,22 @@ func fail(code int, format string, a ...any) int {
 }
 
 func main() {
+	startPerf()
 	checkHotfix()
 	board.Version = statusgenVersion
 	code := 0
 	if missing := board.Guard(func() { code = run(os.Args[1:]) }); missing != "" {
 		code = gapExit(missing)
 	}
+	exit(code)
+}
+
+func exit(code int) {
+	recordPerf(code)
 	os.Exit(code)
 }
 
 func run(argv []string) int {
-	if os.Getenv("ASSAY_TELEMETRY") == "1" {
-		return gapExit("performance records and telemetry (ASSAY_TELEMETRY=1)")
-	}
 	if len(argv) > 0 && argv[0] != "" && !strings.HasPrefix(argv[0], "-") || slices.Equal(argv, []string{"--version"}) ||
 		slices.Equal(argv, []string{"--version", "--json"}) {
 		return subcommand(argv[0], argv[1:])
@@ -85,22 +88,43 @@ func subcommand(name string, args []string) int {
 
 // verbs are the subcommands that are built.
 var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
-	"conform":            board.Conform,
-	"enforcement-status": board.EnforcementStatus,
-	"human-name":         board.HumanName,
-	"lint":               board.NamedLint,
-	"migrate":            board.Migrate,
-	"outcomes":           board.Outcomes,
-	"patterns":           board.Patterns,
-	"phantoms":           board.Phantoms,
-	"verify-gate-close":  board.VerifyGateClose,
-	"withdrawal-audit":   board.WithdrawalAudit,
+	"acceptance-route":    board.AcceptanceRoute,
+	"backfill":            board.Backfill,
+	"brief":               board.BriefInfo,
+	"conform":             board.Conform,
+	"context":             board.Context,
+	"delivery-bind":       board.DeliveryBind,
+	"enforcement-status":  board.EnforcementStatus,
+	"evidenceverdict":     board.EvidenceVerdict,
+	"human-name":          board.HumanName,
+	"init":                board.Init,
+	"instance":            board.Instance,
+	"lifecycle-preflight": board.LifecyclePreflight,
+	"lint":                board.NamedLint,
+	"mergecheck":          board.MergeCheck,
+	"migrate":             board.Migrate,
+	"milestone-report":    board.MilestoneReport,
+	"newbrief":            board.NewBrief,
+	"outcomes":            board.Outcomes,
+	"patterns":            board.Patterns,
+	"phantoms":            board.Phantoms,
+	"preview-stamps":      board.PreviewStamps,
+	"receipt":             board.Receipt,
+	"reconcile":           board.Reconcile,
+	"regen":               board.Regen,
+	"rowread":             board.RowRead,
+	"runtime-resource":    board.RuntimeResource,
+	"shardcheck":          board.ShardCheck,
+	"verify-gate-close":   board.VerifyGateClose,
+	"verifyclosure":       board.VerifyClosure,
+	"verifyflip":          board.VerifyFlip,
+	"verifyrun":           board.VerifyRun,
+	board.OfflineVerb:     board.EnterOffline,
+	"withdrawal-audit":    board.WithdrawalAudit,
+	"witnessdigest":       board.WitnessDigest,
 }
 
-var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "witnessdigest", "delivery-bind",
-	"preview-stamps", "receipt", "verifyrun", "rowread", "verifyclosure", "evidenceverdict", "verifyflip", "mergecheck", "shardcheck",
-	"backfill", "reconcile", "regen", "instance", "runtime-resource", "brief",
-	"context", "init", "newbrief", "acceptance-route", "milestone-report"}
+var unbuiltSubcommands = []string{"__verifyrun-contract-stage"}
 
 func (a *line) run() int {
 	switch {
@@ -403,7 +427,11 @@ var modes = []mode{
 	{flag: "coverage", oneRoot: true, run: plain((*board.View).Coverage)},
 	{flag: "cluster-pending-queue", oneRoot: true, run: plain((*board.View).ClusterQueue)},
 	{flag: "gate-telemetry", oneRoot: true, run: plain((*board.View).GateTelemetry)},
-	{flag: "telemetry-dry-run", oneRoot: true, run: func(*line, *board.View) int {
+	{flag: "telemetry-dry-run", oneRoot: true, run: func(a *line, v *board.View) int {
+		if a.armed() {
+			v.Telemetry(true)
+			return 0
+		}
 		fmt.Fprintln(os.Stderr, "telemetry: not armed — pass --telemetry AND set ASSAY_TELEMETRY=1 to preview the payload. Nothing collected.")
 		return 0
 	}},
@@ -490,11 +518,18 @@ func (a *line) board(cfg *board.Config, roots []string, opts board.Options) int 
 	if len(missing) > 0 {
 		return gapExit(missing...)
 	}
-	if a.on("telemetry") {
+	if a.armed() {
+		for _, root := range roots {
+			board.NewView(root, cfg, opts).Telemetry(false)
+		}
+	} else if a.on("telemetry") {
 		fmt.Fprintln(os.Stderr, "telemetry: --telemetry given but ASSAY_TELEMETRY is not \"1\" — telemetry stays OFF (both are required).")
 	}
 	return code
 }
+
+// armed is whether both the flag and the environment ask for telemetry.
+func (l *line) armed() bool { return l.on("telemetry") && os.Getenv("ASSAY_TELEMETRY") == "1" }
 
 func paths(raw, sep string) (out []string) {
 	for p := range strings.SplitSeq(raw, sep) {

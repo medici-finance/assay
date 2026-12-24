@@ -224,9 +224,9 @@ func emitLines(records []any, escape bool) int {
 // IntakeHandoffs prints how far the recorded judgment takes each idea.
 func (v *View) IntakeHandoffs() int {
 	type item struct {
-		Item   string             `json:"item"`
-		State  string             `json:"state"`
-		Reason string             `json:"reason"`
+		Item   string                   `json:"item"`
+		State  string                   `json:"state"`
+		Reason string                   `json:"reason"`
 		Record *issueflow.IntakeHandoff `json:"record"`
 	}
 	entries, err := v.anyIntake()

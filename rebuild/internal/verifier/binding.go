@@ -2,6 +2,7 @@ package verifier
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -97,8 +98,8 @@ func (b Binding) Siblings() (map[string]string, error) {
 	return siblings, nil
 }
 
-// problem says why the binding cannot be credited to a run of repo.
-func (b Binding) problem(repo string) string {
+// Problem says why the binding cannot be credited to a run of repo; allowed is whether its source repository is configured.
+func (b Binding) Problem(repo string, allowed bool) string {
 	switch {
 	case b.targeted():
 		return "a pre-merge (unmerged head) binding is never admitted for crediting, scheduling or Evidence"
@@ -113,7 +114,7 @@ func (b Binding) problem(repo string) string {
 		return "a same-repository binding carries cross-repository fields"
 	}
 	if b.Version == 2 {
-		if why := b.crossRepoProblem(); why != "" {
+		if why := b.crossRepoProblem(allowed); why != "" {
 			return why
 		}
 	}
@@ -132,8 +133,8 @@ func (b Binding) problem(repo string) string {
 	return ""
 }
 
-func (b Binding) crossRepoProblem() string {
-	if !kit.IsAllowedRepo(b.SourceRepo) || strings.EqualFold(b.SourceRepo, b.Repo) || !commit40.MatchString(b.TrackingSource) ||
+func (b Binding) crossRepoProblem(allowed bool) string {
+	if !allowed || strings.EqualFold(b.SourceRepo, b.Repo) || !commit40.MatchString(b.TrackingSource) ||
 		!digest64.MatchString(b.TrackingHomeSHA256) {
 		return "invalid cross-repository verifier binding"
 	}
@@ -166,6 +167,21 @@ func outsideRepo(p string) bool {
 func (b Binding) body() string {
 	data, _ := json.MarshalIndent(b, "", "  ")
 	return recordIntro + string(data) + "\n"
+}
+
+// Record is the title and body of the issue that attests the binding.
+func (b Binding) Record() (title, body string) { return recordTitle + b.Run, b.body() }
+
+// ParseRecord reads the binding out of such a body.
+func ParseRecord(body string) (b Binding, err error) {
+	_, raw, ok := strings.Cut(body, "\n\n")
+	if !ok {
+		return b, errors.New("body is not a binding")
+	}
+	if err = strict.Decode([]byte(raw), &b); err != nil && strings.Contains(err.Error(), "is not a field of this object") {
+		err = fmt.Errorf("unknown field: %w", err)
+	}
+	return b, err
 }
 
 // EvidenceLine is the line by which Evidence names the run that produced it.
@@ -298,7 +314,7 @@ func Read(f forge.RecordReader, repo forge.Repo, n int) (r Receipt, err error) {
 		return r, kit.Refused("verifier attestation body is not a binding")
 	}
 	b := r.Binding
-	if why := b.problem(repo.Slug()); why != "" {
+	if why := b.Problem(repo.Slug(), kit.IsAllowedRepo(b.SourceRepo)); why != "" {
 		return r, kit.Refused("invalid verifier attestation binding: " + why)
 	}
 	if _, err := b.Siblings(); err != nil {

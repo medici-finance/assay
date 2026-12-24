@@ -42,15 +42,16 @@ func gitlabHost() string {
 func ownHuman(cell string) bool { return hasHumanReviewer(relayRe.ReplaceAllString(cell, " ")) }
 
 type Decision struct {
-	ID           string    `yaml:"id"`
-	Date         string    `yaml:"date"`
-	Title        string    `yaml:"title"`
-	Consequence  string    `yaml:"consequence"`
-	DecidedBy    string    `yaml:"decided-by"`
-	Ruling       string    `yaml:"ruling"`
-	Alternatives []string  `yaml:"alternatives"`
-	Accepted     []string  `yaml:"accepted"`
-	Rules        yaml.Node `yaml:"rules"`
+	ID           string   `yaml:"id"`
+	Date         string   `yaml:"date"`
+	Title        string   `yaml:"title"`
+	Consequence  string   `yaml:"consequence"`
+	DecidedBy    string   `yaml:"decided-by"`
+	Ruling       string   `yaml:"ruling"`
+	Alternatives []string `yaml:"alternatives"`
+	Accepted     []string `yaml:"accepted"`
+	Rules        ruleList `yaml:"rules"`
+	indirect     []string
 	file         string
 }
 
@@ -61,34 +62,14 @@ func (v *View) decisions() ([]Decision, error) {
 	}
 	r := once(v, "decisions", func() (r result) {
 		r.all, r.err = readRegister(v, "decisions", func(file, front, _ string) (d Decision, err error) {
-			err = yaml.Unmarshal([]byte(front), &d)
+			d, err = readDecision(front)
 			d.file = "docs/streams/decisions/" + file
-			if top := topKeys(front); slices.Contains(top, "<<") || slices.Contains(top, "*") {
-				gap("a decision record with YAML indirection")
-			}
 			return d, err
 		})
 		slices.SortFunc(r.all, func(a, b Decision) int { return strings.Compare(a.ID, b.ID) })
 		return r
 	})
 	return r.all, r.err
-}
-
-// topKeys are a mapping's own keys, with "*" for one given by alias.
-func topKeys(front string) (keys []string) {
-	var doc yaml.Node
-	if yaml.Unmarshal([]byte(front), &doc) != nil || len(doc.Content) == 0 {
-		return nil
-	}
-	for i, n := range doc.Content[0].Content {
-		if i%2 == 0 {
-			if n.Kind == yaml.AliasNode {
-				keys = append(keys, "*")
-			}
-			keys = append(keys, n.Value)
-		}
-	}
-	return keys
 }
 
 func noneFilled(list []string) bool {
@@ -144,31 +125,7 @@ func decisionFaults(r *report, all []Decision) {
 			r.prob("%s: accepted must state at least one consequence accepted — a decision that accepts nothing hides its cost", p)
 		}
 	}
-	for _, d := range all {
-		if !plainRules(&d.Rules) {
-			gap("a fault in a decision record's rules")
-		}
-	}
-}
-
-// plainRules accepts the rule lists nothing can be said against: whole, unique and superseding nothing.
-func plainRules(n *yaml.Node) bool {
-	if n.Kind == 0 || n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
-		return true
-	}
-	seen := map[string]bool{}
-	for _, item := range n.Content {
-		rule := map[string]string{}
-		if item.Kind != yaml.MappingNode || item.Decode(&rule) != nil || len(rule) != 3 || len(item.Content) != 6 {
-			return false
-		}
-		id, says := rule["id"], strings.TrimSpace(rule["statement"])
-		if !ruleIDRe.MatchString(id) || seen[id] || says == "" || strings.ContainsAny(says, "\r\n") || strings.TrimSpace(rule["judged"]) != "prose" {
-			return false
-		}
-		seen[id] = true
-	}
-	return n.Kind == yaml.SequenceNode
+	ruleFaults(r, all)
 }
 
 var designedStatuses = []string{"in-progress", "implemented", "verified", "done"}
@@ -182,8 +139,7 @@ func designProblems(v *View) (r report) {
 	}
 	decisionFaults(&r, all)
 	for c := range v.cards(v.checked) {
-		day := leadingDayRe.FindStringSubmatch(c.File.Authored)
-		if !c.File.riskGated() || day == nil || day[1] <= designCutover || c.Row == nil {
+		if !c.File.designDue() || c.Row == nil {
 			continue
 		}
 		status := strconv.Quote(c.Row.Status)
@@ -193,17 +149,31 @@ func designProblems(v *View) (r report) {
 			}
 			status = fmt.Sprintf("implemented (PR #%d's Brief: trailer delivers it; reconcile moves the row from %q on merge)", merging.pr, c.Row.Status)
 		}
-		ref := strings.TrimSpace(c.File.Design)
-		switch {
-		case ref == "":
-			r.prob("%s: risk-gated brief at %s has no design: record — a brief authored after %s may not move to in-progress until an approved design-decision record (DR-<slug> under docs/streams/decisions/) is cited (spec/lifecycle-v1.md §4.4)", c.label(), status, designCutover)
-		case !decisionIDRe.MatchString(ref):
-			r.prob("%s: design: %q is not a valid design-decision reference (want DR-<slug>, slug 10-20 chars of [a-z0-9-] starting and ending alphanumeric)", c.label(), ref)
-		case !slices.ContainsFunc(all, func(d Decision) bool { return d.ID == ref }):
-			r.prob("%s: design: %q dereferences to no record under docs/streams/decisions/ — a dangling design reference gates nothing (spec/lifecycle-v1.md §4.4)", c.label(), ref)
+		if fault := c.designFault(status, all); fault != "" {
+			r.prob("%s", fault)
 		}
 	}
 	return r
+}
+
+// designDue is whether a brief must cite an approved design record before it starts.
+func (bf *BriefFile) designDue() bool {
+	day := leadingDayRe.FindStringSubmatch(bf.Authored)
+	return bf.riskGated() && day != nil && day[1] > designCutover
+}
+
+// designFault is what is wrong with the design record a brief at this status cites, or "".
+func (c Card) designFault(status string, all []Decision) string {
+	ref := strings.TrimSpace(c.File.Design)
+	switch {
+	case ref == "":
+		return fmt.Sprintf("%s: risk-gated brief at %s has no design: record — a brief authored after %s may not move to in-progress until an approved design-decision record (DR-<slug> under docs/streams/decisions/) is cited (spec/lifecycle-v1.md §4.4)", c.label(), status, designCutover)
+	case !decisionIDRe.MatchString(ref):
+		return fmt.Sprintf("%s: design: %q is not a valid design-decision reference (want DR-<slug>, slug 10-20 chars of [a-z0-9-] starting and ending alphanumeric)", c.label(), ref)
+	case !slices.ContainsFunc(all, func(d Decision) bool { return d.ID == ref }):
+		return fmt.Sprintf("%s: design: %q dereferences to no record under docs/streams/decisions/ — a dangling design reference gates nothing (spec/lifecycle-v1.md §4.4)", c.label(), ref)
+	}
+	return ""
 }
 
 func designGate(v *View) report {

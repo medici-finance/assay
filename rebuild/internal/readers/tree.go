@@ -16,7 +16,8 @@ import (
 	"github.com/medici-finance/assay/rebuild/internal/briefdoc"
 )
 
-func requirementsOf(raw []byte) (Requirements, error) {
+// RequirementsOf is what a record asks of its reader; one that asks nothing gets an empty list.
+func RequirementsOf(raw []byte) (Requirements, error) {
 	none := Require([]Operation{}...)
 	first, _, _ := strings.Cut(string(raw), "\n")
 	if strings.TrimSpace(first) != "---" {
@@ -46,7 +47,7 @@ func requirementsOf(raw []byte) (Requirements, error) {
 
 // Check says whether reader may read this record.
 func Check(raw []byte, reader Advertisement) Result {
-	need, err := requirementsOf(raw)
+	need, err := RequirementsOf(raw)
 	if err != nil {
 		return couldNotCheck(err)
 	}

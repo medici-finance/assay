@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/medici-finance/assay/rebuild/internal/git"
 )
 
 // --diff-base: lint the working tree and its merge base, and fail only on what the difference introduced.
@@ -34,6 +36,7 @@ type comparison struct {
 	introduced, demoted, notices, promoted []string
 	carried, examined, historical          int
 	incomparable, unratcheted              string // why the trees, or their notices, were not compared
+	uncounted                              string // why the count may hold briefs closed long ago
 }
 
 func (d DiffLint) Run(roots []string) int {
@@ -93,13 +96,15 @@ func (d DiffLint) compare(root string) (*comparison, error) {
 	c.compareProblems(head.problems, was.problems, root, baseRoot)
 	changed, err := v.changedBriefs(base)
 	if err != nil {
-		gap("a diff against the base that git refuses")
+		c.unratcheted = fmt.Sprintf("the briefs this diff changes could not be listed (%v)", err)
+		return c, nil
 	}
 	c.ratchet(head.notices, was.notices, root, baseRoot, changed)
 	if !d.All {
 		v.RecordBase = base
 		if err := v.load(); err != nil {
-			return nil, err
+			c.uncounted = err.Error()
+			return c, nil
 		}
 		old := v.standing().old
 		for p := range changed {
@@ -118,9 +123,9 @@ func (d DiffLint) mergeBase(v *View) (base, whole string) {
 	if strings.TrimSpace(ref) == "" {
 		ref = remoteMain
 	}
-	head := v.git.line("rev-parse", "HEAD")
-	if head == "" {
-		gap("--diff-base in a tree with no commit")
+	head, err := v.git.run("rev-parse", "HEAD")
+	if head = strings.TrimSpace(head); err != nil {
+		return "", fmt.Sprintf("base ref %q could not be resolved to a merge-base with HEAD (%v) — every problem below is reported at full strength, none demoted", d.Base, fmt.Errorf("rev-parse HEAD: %w", v.noHead(err)))
 	}
 	out, err := exec.Command("git", "-C", v.root, "merge-base", "HEAD", ref).Output()
 	base = strings.TrimSpace(string(out))
@@ -295,6 +300,17 @@ func (c *comparison) ratchet(head, was []string, root, baseRoot string, changed 
 	slices.Sort(c.promoted)
 }
 
+// noHead is why there is no HEAD, in the words of the reader that looks for it first.
+func (v *View) noHead(err error) error {
+	switch _, _, odd, failed := git.OpenPlain(v.root); {
+	case failed != nil:
+		return failed
+	case odd == "":
+		return errors.New("reference not found")
+	}
+	return err
+}
+
 func (c *comparison) print() {
 	lead := func(p string) string { return bareLine(p, "", "") }
 	say := func(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
@@ -330,6 +346,9 @@ func (c *comparison) print() {
 	fmt.Fprintf(os.Stderr, "diff-lint: notice-ratchet: %d new actionable notice(s) promoted to PROBLEM across %d compared changed brief(s), %d already at the base stay NOTICE\n", len(c.promoted), c.examined, c.carried)
 	if c.historical > 0 {
 		fmt.Fprintf(os.Stderr, "diff-lint: notice-ratchet: %d changed brief(s) closed at the base not counted as compared — their historical findings are summarised; --all compares them\n", c.historical)
+	}
+	if c.uncounted != "" {
+		say("NOTICE: notice-ratchet could-not-check: which changed briefs are historical could not be read (%s) — the compared count may include them", c.uncounted)
 	}
 }
 

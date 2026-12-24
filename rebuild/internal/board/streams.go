@@ -24,6 +24,7 @@ type Stream struct {
 	Serves, Theme, Owner, Board                              string
 	Traced, Archived                                         bool
 	Mission                                                  *Mission
+	plan                                                     *milestonePlan // nil unless the README asks for one
 	missionFaults                                            []string
 	Briefs                                                   []Brief
 	Placeholders                                             []*Placeholder
@@ -94,6 +95,7 @@ func (s *Stream) row(num string) *Brief {
 func settled(status string) bool { return status == "verified" || status == "done" }
 
 func (v *View) load() error {
+	defer clocked("discover")()
 	dir := v.path("docs/streams")
 	entries, err := v.readDir(dir)
 	if err != nil {
@@ -118,12 +120,14 @@ func (v *View) load() error {
 	}
 	byName := func(a, b *Stream) int { return strings.Compare(a.Name, b.Name) }
 	slices.SortFunc(v.streams, byName)
+	v.attachMilestones()
 	v.findings, err = v.loadFindings()
 	return err
 }
 
 // loadArchive reads docs/archive leniently: it only makes references into finished streams resolvable.
 func (v *View) loadArchive() error {
+	defer clocked("discover")()
 	v.universe = append([]*Stream{}, v.streams...)
 	dir := v.path("docs/archive")
 	entries, err := v.readDir(dir)
@@ -184,6 +188,7 @@ func boardRows(raw string) (stream string, rows []Brief, ok bool) {
 }
 
 func (v *View) parseStream(path string) (*Stream, error) {
+	defer clocked("parse")()
 	raw, err := v.read(path)
 	if err != nil {
 		return nil, err
@@ -195,9 +200,6 @@ func (v *View) parseStream(path string) (*Stream, error) {
 	var fm streamFront
 	if err := yaml.Unmarshal([]byte(front), &fm); err != nil {
 		return nil, fmt.Errorf("%s: frontmatter: %w", path, err)
-	}
-	if strings.Contains(front, "reader-requirements") {
-		gap("a stream with reader-requirements (milestone plans): " + path)
 	}
 	briefs, err := parseBriefTable(body)
 	if err != nil {
@@ -330,7 +332,7 @@ type Mission struct {
 
 type Criterion struct {
 	Text     string
-	Evidence []string
+	Evidence []EvidenceRef
 }
 
 func parseMission(n *yaml.Node) (*Mission, []string) {
@@ -414,8 +416,14 @@ func parseMission(n *yaml.Node) (*Mission, []string) {
 						bad("%s: unknown key %q (want criterion, evidence)", where, key)
 					case val.Kind != yaml.SequenceNode:
 						bad("%s.evidence: must be a list", where)
-					case len(val.Content) > 0:
-						gap("mission success evidence references")
+					default:
+						for i, n := range val.Content {
+							if ref, err := readEvidenceRef(n); err != nil {
+								bad("%s.evidence[%d]%v", where, i, err)
+							} else {
+								item.Evidence = append(item.Evidence, ref)
+							}
+						}
 					}
 				})
 				if !stated {
@@ -491,7 +499,7 @@ var (
 	ackRe          = regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \S`)
 )
 
-func in(s string, set ...string) bool { return slices.Contains(set, s) }
+func in[T comparable](s T, set ...T) bool { return slices.Contains(set, s) }
 
 func streamShape(v *View) (r report) {
 	for _, s := range v.checked {
