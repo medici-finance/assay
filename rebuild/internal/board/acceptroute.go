@@ -744,7 +744,7 @@ func (r *acceptanceRoute) issue(markers string) error {
 	}
 	filed, err := filedGates(markers)
 	if err != nil {
-		return err
+		return errors.Unwrap(err) // without the words "reading markers"
 	}
 	if r.ref == "" {
 		m, err := r.load()
