@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -290,4 +291,9 @@ func (r *Reference) complete(declaring *Context) error {
 		r.Repo = declaring.Repo
 	}
 	return nil
+}
+
+// Negotiated reports whether value is written with a logical key or a revision, which only a chosen subject may claim.
+func Negotiated(value string) bool {
+	return slices.ContainsFunc([]string{"@", ":b-", "/b-", ":m-", "/m-"}, func(s string) bool { return strings.Contains(value, s) })
 }
