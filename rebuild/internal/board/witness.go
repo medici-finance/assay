@@ -197,17 +197,10 @@ func scopedClosure(v *View) (r report) {
 
 // open are the rows of the plan that no credited passing run stands behind, each with its state.
 func (p acceptancePlan) open() (out []string) {
-	evidence := evidenceRows(p.Evidence)
-	for _, r := range compileRows(p.Verify) {
-		w, state := lastWitness(evidence[r.ID]), "could-not-run"
-		switch {
-		case w == nil || w.command != oneSpaced(r.Command):
-		case w.verdict == "fail" && !w.cleanOnForge(r):
-			state = "fail"
-		case w.verdict == "fail", w.verdict == "pass" && r.ProseLed == "" && w.meetsRule(r.Expect):
-			continue
+	for _, r := range p.states("") {
+		if !r.settled() {
+			out = append(out, r.id+": "+r.state)
 		}
-		out = append(out, r.ID+": "+state)
 	}
 	return out
 }
