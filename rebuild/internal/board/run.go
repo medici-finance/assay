@@ -18,12 +18,15 @@ type passRun struct {
 	text        string
 }
 
+const readSet = `\(reads (?:sha256:[0-9a-f]{64}|could-not-check: (?:no read-set recorder in this build|` +
+	`recorder is Linux-only \([a-z0-9]+\)|the brief is outside the checkout being verified))\)`
+
 var (
-	verdictWordRe = regexp.MustCompile(`VERIFY:[ \t]*([A-Z][A-Z-]*)`)
-	runnerCellRe  = regexp.MustCompile(`^(\S+) @ ([0-9a-fA-F]{7,40})\b(.*)$`)
-	qualifierRe   = regexp.MustCompile(`^\s*\(([^()]*)\)`)
-	readSetRe     = regexp.MustCompile(`^\(reads (?:sha256:[0-9a-f]{64}|could-not-check: (?:no read-set recorder in this build|` +
-		`recorder is Linux-only \([a-z0-9]+\)|the brief is outside the checkout being verified))\)`)
+	verdictWordRe     = regexp.MustCompile(`VERIFY:[ \t]*([A-Z][A-Z-]*)`)
+	runnerCellRe      = regexp.MustCompile(`^(\S+) @ ([0-9a-fA-F]{7,40})\b(.*)$`)
+	qualifierRe       = regexp.MustCompile(`^\s*\(([^()]*)\)`)
+	readSetRe         = regexp.MustCompile("^" + readSet)
+	readSetAnyRe      = regexp.MustCompile(" " + readSet)
 	treeRe            = regexp.MustCompile(`^[^()\s]*`)
 	describesRunnerRe = regexp.MustCompile(`^(?:model verifier|model verifier [a-z0-9][a-z0-9.-]*|[a-z0-9][a-z0-9.-]* verifier|[a-z0-9][a-z0-9.-]*, (?:any|strong) tier)$`)
 )

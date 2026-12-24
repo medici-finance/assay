@@ -98,7 +98,7 @@ var rules = []rule{
 	{"finding-control", uncontrolled},
 	{"effectiveness-closure", func(v *View) report { return v.unprovenFixes(false) }},
 	{"finding-control-unfired", func(v *View) report { return v.unprovenFixes(true) }},
-	{"verification-debt", nil},
+	{"verification-debt", verificationDebt},
 	{"intake", intakeQueue},
 }
 

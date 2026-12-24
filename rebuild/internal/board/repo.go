@@ -3,6 +3,7 @@ package board
 import (
 	"bufio"
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -139,6 +140,8 @@ func isoDate(s string) (time.Time, bool) {
 	return t, err == nil
 }
 
+func validDate(s string) bool { _, ok := isoDate(s); return ok }
+
 func renderAge(d time.Duration) string {
 	switch {
 	case d < time.Hour:
@@ -156,7 +159,8 @@ type gitReader struct {
 	batchIn io.WriteCloser
 	batch   *bufio.Reader
 	cmd     *exec.Cmd
-	bases   map[string]string
+	commits map[string]*commitNode
+	trees   map[string]map[string]string // tree id → name → object id
 }
 
 type gitResult struct {
@@ -235,6 +239,91 @@ func (g *gitReader) show(rev, path string) ([]byte, error) {
 		g.memo[key] = hit
 	}
 	return []byte(hit.out), hit.err
+}
+
+// commitNode is one commit as the history walk needs it.
+type commitNode struct {
+	id, tree string
+	parents  []string
+	unix     int64
+}
+
+func (g *gitReader) commit(id string) *commitNode {
+	if g.commits == nil {
+		g.commits, g.trees = map[string]*commitNode{}, map[string]map[string]string{}
+	}
+	c, ok := g.commits[id]
+	if ok {
+		return c
+	}
+	if kind, data, err := g.object(id); err == nil && kind == "commit" {
+		c = &commitNode{id: id}
+		head, _, _ := strings.Cut(string(data), "\n\n")
+		for line := range strings.SplitSeq(head, "\n") {
+			key, val, _ := strings.Cut(line, " ")
+			switch key {
+			case "tree":
+				c.tree = val
+			case "parent":
+				c.parents = append(c.parents, val)
+			case "committer":
+				if f := strings.Fields(val); len(f) > 1 {
+					c.unix, _ = strconv.ParseInt(f[len(f)-2], 10, 64)
+				}
+			}
+		}
+	}
+	g.commits[id] = c
+	return c
+}
+
+// at is the object id of a slash path in a commit, or "".
+func (g *gitReader) at(c *commitNode, rel string) string {
+	id := c.tree
+	for name := range strings.SplitSeq(rel, "/") {
+		entries, ok := g.trees[id]
+		if !ok {
+			entries = map[string]string{}
+			if kind, data, err := g.object(id); err == nil && kind == "tree" {
+				for len(data) > 0 {
+					nul := bytes.IndexByte(data, 0)
+					_, entry, _ := strings.Cut(string(data[:nul]), " ")
+					size := len(id) / 2
+					entries[entry] = hex.EncodeToString(data[nul+1 : nul+1+size])
+					data = data[nul+1+size:]
+				}
+			}
+			g.trees[id] = entries
+		}
+		if id = entries[name]; id == "" {
+			return ""
+		}
+	}
+	return id
+}
+
+// lastCommit is the newest commit that changed a path, as git log -1 finds it: at a merge it follows a parent that has
+// the path unchanged.
+func (g *gitReader) lastCommit(rel string) *commitNode {
+	c := g.commit(g.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}"))
+walk:
+	for c != nil {
+		here := g.at(c, rel)
+		known := false
+		for _, id := range c.parents {
+			if p := g.commit(id); p != nil {
+				if known = true; g.at(p, rel) == here {
+					c = p
+					continue walk
+				}
+			}
+		}
+		if !known && here == "" {
+			return nil
+		}
+		return c
+	}
+	return nil
 }
 
 func (g *gitReader) close() {

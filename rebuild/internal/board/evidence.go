@@ -43,23 +43,29 @@ func stripComments(section string) (stripped string, open int) {
 
 func openComment(verify, evidence string) string {
 	for _, sec := range [][2]string{{"Verify", verify}, {"Evidence", evidence}} {
-		body := sec[1]
-		_, at := stripComments(body)
-		if at < 0 {
-			continue
+		if at := hiddenFrom(sec[1]); at != "" {
+			return fmt.Sprintf("the `## %s` section has an HTML comment opener `<!--` with no closing `-->` (line: %q)", sec[0], at)
 		}
-		before := []rune(body[strings.LastIndex(body[:at], "\n")+1 : at])
-		line, _, _ := strings.Cut(body[at:], "\n")
-		after, pre, post := []rune(line), "", ""
-		if n := len(before); n > 40 {
-			before, pre = before[n-40:], "…"
-		}
-		if len(after) > 60 {
-			after, post = after[:60], "…"
-		}
-		return fmt.Sprintf("the `## %s` section has an HTML comment opener `<!--` with no closing `-->` (line: %q)", sec[0], strings.TrimSpace(pre+string(before)+string(after)+post))
 	}
 	return ""
+}
+
+// hiddenFrom shows the line whose comment opener nothing closes, cut to a readable length.
+func hiddenFrom(section string) string {
+	_, at := stripComments(section)
+	if at < 0 {
+		return ""
+	}
+	before := []rune(section[strings.LastIndex(section[:at], "\n")+1 : at])
+	line, _, _ := strings.Cut(section[at:], "\n")
+	after, pre, post := []rune(line), "", ""
+	if n := len(before); n > 40 {
+		before, pre = before[n-40:], "…"
+	}
+	if len(after) > 60 {
+		after, post = after[:60], "…"
+	}
+	return strings.TrimSpace(pre + string(before) + string(after) + post)
 }
 
 func openComments(v *View) (r report) {

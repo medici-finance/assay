@@ -163,6 +163,17 @@ func (a *args) checkRoots(cfg *board.Config) int {
 	if len(a.roots) > 1 {
 		return gapExit("more than one --root")
 	}
+	for _, n := range []*int{&a.standingAge, &a.flood, &a.staleIssueDays} {
+		if *n < 0 {
+			*n = 7
+		}
+	}
+	if a.span <= 0 {
+		a.span = 20
+	}
+	if a.overflow < 0 {
+		a.overflow = a.span
+	}
 	v := board.NewView(a.roots[0], cfg, board.Options{Mode: mode, Budget: a.budget, Changed: changed, Scope: a.scope,
 		AllowEmptyRoot: a.allowEmpty, RequireClaims: a.requireClaims, RecordBase: a.recordBase, ShowAll: a.all, JSON: a.json,
 		StaleIssueDays: a.staleIssueDays, Span: a.span, Overflow: a.overflow, StandingAge: a.standingAge, Flood: a.flood})
