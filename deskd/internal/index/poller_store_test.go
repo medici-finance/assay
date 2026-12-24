@@ -43,7 +43,11 @@ func shippedPoller(t *testing.T, api *fixtureAPI) (p *index.Poller, feed *priori
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { side.Close() })
+	t.Cleanup(func() {
+		if err := side.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	storeFails = func(on bool) {
 		t.Helper()
 		stmt := `DROP TRIGGER refuse_rows`
