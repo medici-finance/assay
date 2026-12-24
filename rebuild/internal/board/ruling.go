@@ -134,7 +134,7 @@ func (r *rulings) github() *restClient {
 		return r.rest
 	}
 	token, why := tokenIn(dotcomTokens), ""
-	if token == "" && !insideRow() {
+	if token == "" && !runTokenOnly() {
 		if why = loginRefusal(); why == "" {
 			out, _ := gh("auth", "token").Output()
 			token = strings.TrimSpace(string(out))

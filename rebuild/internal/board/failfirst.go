@@ -145,7 +145,7 @@ func (v *View) baseFault(rel string, b baseRun) (stray, unheld string) {
 			return why, ""
 		case base != fork:
 			return "it is not the merge-base of HEAD and origin/main, and the witness records no delivering commit; an older base is accepted only as the parent of a recorded --delivering-commit", ""
-		case holds(fork) && !holds(base):
+		case rel != "" && holds(fork) && !holds(base):
 			return "", "the base predates the brief: it does not hold " + rel + ", which the merge-base does, so the Verify rows did not exist on that tree and a red there is not about this change (use the default base, or --delivering-commit <the commit that delivered the change>)"
 		}
 		return "", ""
@@ -153,17 +153,7 @@ func (v *View) baseFault(rel string, b baseRun) (stray, unheld string) {
 	d, why := v.recordedCommit(b.delivering)
 	parent := ""
 	if why == "" {
-		head := v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-		switch c := v.git.commit(d); {
-		case head == "":
-			why = "HEAD could not be resolved"
-		case !v.isAncestor(d, head):
-			why = "it is not HEAD or an ancestor of HEAD (a commit of another branch, or a sibling tree)"
-		case len(c.parents) == 0:
-			why = "it has no parent (the repository's root commit), so no base is the tree without it"
-		default:
-			parent = c.parents[0]
-		}
+		parent, why = v.parentOf(d)
 	}
 	if why != "" {
 		return "the delivering commit " + b.delivering + " is refused: " + why, ""
@@ -183,10 +173,31 @@ func (v *View) baseFault(rel string, b baseRun) (stray, unheld string) {
 	if why != "" {
 		return "the delivering commit " + short12(d) + " is refused: " + why + "; a delivering commit must be on the default branch's history, not only on HEAD's", ""
 	}
+	if rel == "" {
+		return "", "the brief path does not resolve under this clone, so neither the base nor the delivering commit can be shown to hold it"
+	}
 	if !holds(parent) && !holds(d) {
 		return "", "neither the base nor the delivering commit " + short12(d) + " holds " + rel + ", so the Verify rows did not exist on either tree and a red there is not about this change (name the commit that delivered the change, after the brief existed)"
 	}
 	return "", ""
+}
+
+// parentOf is the tree a delivering commit found, or why it is not one.
+func (v *View) parentOf(d string) (parent, why string) {
+	if why := alteredGit(); why != "" {
+		return "", "it cannot be read through the library read path (" + why + ")" + unsetGit()
+	}
+	head := v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	switch c := v.git.commit(d); {
+	case head == "":
+		return "", "HEAD could not be resolved"
+	case !v.isAncestor(d, head):
+		return "", "it is not HEAD or an ancestor of HEAD (a commit of another branch, or a sibling tree)"
+	case len(c.parents) == 0:
+		return "", "it has no parent (the repository's root commit), so no base is the tree without it"
+	default:
+		return c.parents[0], ""
+	}
 }
 
 func (v *View) recordedCommit(id string) (full, why string) {

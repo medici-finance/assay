@@ -97,13 +97,15 @@ var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"rowread":            board.RowRead,
 	"verifyclosure":      board.VerifyClosure,
 	"witnessdigest":      board.WitnessDigest,
+	"verifyrun":          board.VerifyRun,
+	board.OfflineVerb:    board.EnterOffline,
 	"verifyflip":         board.VerifyFlip,
 	"verify-gate-close":  board.VerifyGateClose,
 	"withdrawal-audit":   board.WithdrawalAudit,
 }
 
 var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "delivery-bind",
-	"preview-stamps", "receipt", "verifyrun", "verifyflip", "mergecheck", "shardcheck",
+	"preview-stamps", "receipt", "mergecheck", "shardcheck",
 	"backfill", "reconcile", "regen", "instance", "runtime-resource", "brief",
 	"context", "init", "newbrief", "acceptance-route", "milestone-report"}
 
