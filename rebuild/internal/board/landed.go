@@ -287,18 +287,19 @@ type phantom struct {
 }
 
 func phantomClass(merged, hasFile bool, body, cell string) (class, reason, fix string) {
+	lowered := strings.ToLower(body)
 	switch {
 	case merged:
 		return alreadyMerged, "a merged PR/commit already names this brief but the row is still todo — Next-up keeps offering work that has already landed", "reconcile the row (verified->done + regen), or say in the PR why the merge did not advance it"
-	case sourceAwayRe.MatchString(body):
+	case mayHold(lowered, "must be made in") && sourceAwayRe.MatchString(body):
 		return "statusgen-source-elsewhere", "the brief's task is a source change whose source now lives in another repo — un-implementable from a dispatch here", "make the change in the repo that now owns the source; here the tool is a pinned binary"
 	case outOfRepoRe.MatchString(body):
 		return "out-of-repo-deliverable", "the brief's deliverable lands in a sibling repo — the artifact is not produced here", "route the work to the owning repo and leave a pointer/archived row here so the board stops reading it as fresh todo"
-	case dehousedRe.MatchString(body) || dehousedRe.MatchString(cell):
+	case mayHold(lowered, "housed") && dehousedRe.MatchString(body) || dehousedRe.MatchString(cell):
 		return "dehoused", "the work was de-housed to another repo by ruling — owned there, not here", "leave a pointer/archived row here; the work is owned by the repo it was de-housed to"
 	case !hasFile && rehomedRe.MatchString(cell):
 		return rehomed, "this row's own board cell carries a re-home marker ([homed→…] / deliverable-repo: / do-not-re-implement) and its brief file is gone — the record merged elsewhere, only the pointer row remains", "the record already merged elsewhere; retire the row (do not re-implement)"
-	case deferredRe.MatchString(body):
+	case mayHold(lowered, "deferred", "do not dispatch") && deferredRe.MatchString(body):
 		return deferred, "the brief declares itself deferred behind an unmet sequencing gate — un-dispatchable until the gate brief lands", "hold until the gating brief lands; the row returns to the board by itself, nothing needs re-authoring"
 	}
 	return "", "", ""

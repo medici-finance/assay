@@ -501,6 +501,9 @@ func (v *View) evidenceTouchedByOther(rel, id string) (touched, known bool) {
 	for end < len(lines) && !strings.HasPrefix(lines[end], "## ") {
 		end++
 	}
+	if touched, ok := v.git.sectionTouched(rel, id, lines[start:end], start); ok {
+		return touched, true
+	}
 	out, err := v.git.run("log", "-L", fmt.Sprintf("%d,%d:%s", start, end, rel), "--format=%x01%ae")
 	if err != nil {
 		return false, false

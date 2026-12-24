@@ -10,9 +10,10 @@ import (
 )
 
 var (
-	exitCellRe   = regexp.MustCompile(`exit=(-|\d+)`)
-	outputCellRe = regexp.MustCompile(`sha256:[0-9a-f]{6,64}`)
-	verdictRe    = regexp.MustCompile(`\b(could-not-run|pass|fail)\b`)
+	exitCellRe    = regexp.MustCompile(`exit=(-|\d+)`)
+	outputCellRe  = regexp.MustCompile(`sha256:[0-9a-f]{6,64}`)
+	witnessTreeRe = regexp.MustCompile(`@\s*([^\s(]+)`)
+	verdictRe     = regexp.MustCompile(`\b(could-not-run|pass|fail)\b`)
 )
 
 // witness is an Evidence row the runner wrote: what it ran and what came of it.
@@ -27,6 +28,14 @@ func (r EvidenceRow) witness() *witness {
 		return nil
 	}
 	return &witness{oneSpaced(briefdoc.CodeSpan(cells[1])), verdictRe.FindString(cells[2]), cells}
+}
+
+// tree is the revision the runner's cell says the row ran on.
+func (w *witness) tree() string {
+	if m := witnessTreeRe.FindStringSubmatch(w.cells[5]); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 func oneSpaced(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -174,14 +183,50 @@ func failFirst(v *View) (r report) {
 func scopedClosure(v *View) (r report) {
 	for _, s := range v.checked {
 		for _, w := range v.witnessed(s) {
-			for _, marker := range []string{verificationTable, "Acceptance-Transition:", "Re-Baseline:"} {
-				if strings.Contains(w.evidence, marker) {
-					gap("closures that cite a delivery")
+			if !strings.Contains(w.evidence, verificationTable) && !strings.Contains(w.evidence, transitionMark) && !strings.Contains(w.evidence, rebaselineMark) {
+				continue
+			}
+			id := s.Name + "/" + w.num
+			refusal, open := openComment(w.verify, w.evidence), []string(nil)
+			if refusal == "" {
+				var plan acceptancePlan
+				if plan, refusal = v.acceptance(&BriefFile{Path: w.path, Verify: w.verify, Evidence: w.evidence}); refusal == "" {
+					open = plan.open()
 				}
+			}
+			if refusal != "" {
+				if _, unbound := v.cfg.actors(); unbound != "" && strings.HasSuffix(refusal, "provenance: "+unbound) {
+					gap("fork scoping of deliveries no verifier can vouch for")
+				}
+				r.prob("%s: %s", id, refusal)
+			}
+			for _, row := range open {
+				r.prob("%s: protected acceptance row %s", id, row)
 			}
 		}
 	}
 	return r
+}
+
+// open are the rows of the plan that no credited passing run stands behind, each with its state.
+func (p acceptancePlan) open() (out []string) {
+	evidence := evidenceRows(p.Evidence)
+	for _, r := range compileRows(p.Verify) {
+		w, state := lastWitness(evidence[r.ID]), "could-not-run"
+		switch {
+		case w == nil || w.command != oneSpaced(r.Command) || !in(w.verdict, "pass", "fail"):
+		case w.verdict == "fail" && strings.Contains(w.cells[2], "rule51="):
+			gap("rule-51 stamps")
+		case strings.Contains(lower(r.Expect), "holds rule"):
+			gap("rows that cite a standing rule")
+		case w.verdict == "fail" || r.ProseLed == "":
+			if state = w.verdict; state == "pass" {
+				continue
+			}
+		}
+		out = append(out, r.ID+": "+state)
+	}
+	return out
 }
 
 func phantomRows(v *View) (r report) {

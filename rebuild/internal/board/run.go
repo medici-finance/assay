@@ -16,6 +16,9 @@ type passRun struct {
 	stamp       string // "" with stampErr when no cell may be derived
 	stampErr    error
 	text        string
+	start       int   // the span's first line in the Evidence without comments
+	rows        []int // the dated rows in text
+	marks       []int // its dated rows and verdict line there
 }
 
 const readSet = `\(reads (?:sha256:[0-9a-f]{64}|could-not-check: (?:no read-set recorder in this build|` +
@@ -191,7 +194,7 @@ func (v *View) readRun(lines []string) (p passRun, err error) {
 	if p.sha, tail, err = agreeRunner(cells); err != nil {
 		return p, err
 	}
-	p.runner, p.text = cells[0].login, strings.Join(lines, "\n")
+	p.runner, p.text, p.rows = cells[0].login, strings.Join(lines, "\n"), at
 	p.stamp, p.stampErr = derivedStamp(date, p.runner, p.sha, tail)
 	return p, nil
 }
@@ -204,6 +207,11 @@ func (v *View) latestPass(evidence string) (passRun, error) {
 	}
 	p, err := v.readRun(lines[start:end])
 	if err == nil {
+		p.start = start
+		for _, at := range p.rows {
+			p.marks = append(p.marks, start+at)
+		}
+		p.marks = append(p.marks, end)
 		return p, nil
 	}
 	for from := start + 1; from < end; from++ { // rows are read from their table's header on, so only a header can start a run

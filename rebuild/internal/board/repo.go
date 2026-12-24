@@ -246,6 +246,7 @@ func (g *gitReader) show(rev, path string) ([]byte, error) {
 type commitNode struct {
 	id, tree string
 	parents  []string
+	email    string // the author's
 	unix     int64
 }
 
@@ -267,6 +268,9 @@ func (g *gitReader) commit(id string) *commitNode {
 				c.tree = val
 			case "parent":
 				c.parents = append(c.parents, val)
+			case "author":
+				_, at, _ := strings.Cut(val, "<")
+				c.email, _, _ = strings.Cut(at, ">")
 			case "committer":
 				if f := strings.Fields(val); len(f) > 1 {
 					c.unix, _ = strconv.ParseInt(f[len(f)-2], 10, 64)
@@ -474,18 +478,38 @@ func (v *View) attachPaths(ref string, line []*mainCommit) {
 	}
 }
 
-// plainPathspec is one git reads as a literal file or directory under the root.
+// plainPathspec is one git reads as a file, a directory or a pattern of * and ? under the root.
 func plainPathspec(p string) bool {
-	return p != "" && p != "." && !strings.ContainsAny(p, `*?[\`) && p[0] != ':' && p[0] != '/' && filepath.IsLocal(p) &&
+	return p != "" && p != "." && !strings.ContainsAny(p, `[\`) && p[0] != ':' && p[0] != '/' && filepath.IsLocal(p) &&
 		filepath.ToSlash(filepath.Clean(p)) == strings.TrimSuffix(p, "/")
+}
+
+// inPathspec is git's reading of such a spec: a wildcard crosses slashes.
+func inPathspec(spec, path string) bool {
+	if dir := strings.TrimSuffix(spec, "/"); path == spec || spec == "." || len(path) > len(dir) && path[len(dir)] == '/' && path[:len(dir)] == dir {
+		return true
+	}
+	star, resume, i, j := -1, 0, 0, 0
+	for j < len(path) {
+		switch {
+		case i < len(spec) && spec[i] == '*':
+			star, resume = i, j
+			i++
+		case i < len(spec) && (spec[i] == '?' || spec[i] == path[j]):
+			i, j = i+1, j+1
+		case star >= 0:
+			resume++
+			i, j = star+1, resume
+		default:
+			return false
+		}
+	}
+	return strings.Trim(spec[i:], "*") == ""
 }
 
 func (c *mainCommit) touches(specs []string) bool {
 	return slices.ContainsFunc(c.paths, func(p string) bool {
-		return slices.ContainsFunc(specs, func(s string) bool {
-			dir := strings.TrimSuffix(s, "/")
-			return p == s || len(p) > len(dir) && p[len(dir)] == '/' && p[:len(dir)] == dir
-		})
+		return slices.ContainsFunc(specs, func(s string) bool { return inPathspec(s, p) })
 	})
 }
 
@@ -495,7 +519,10 @@ func (v *View) mainCommitsTouching(specs []string) (out []*mainCommit, ok bool) 
 	if line == nil {
 		return nil, false
 	}
-	if !slices.ContainsFunc(specs, func(s string) bool { return !plainPathspec(s) }) {
+	if slices.Contains(specs, "/") { // outside any repository, which git refuses
+		return nil, false
+	}
+	if !slices.ContainsFunc(specs, func(s string) bool { return s != "." && !plainPathspec(s) }) {
 		for _, c := range line {
 			if c.touches(specs) {
 				out = append(out, c)
@@ -511,12 +538,22 @@ func (v *View) mainCommitsTouching(specs []string) (out []*mainCommit, ok bool) 
 	if err != nil {
 		return nil, false
 	}
+	hit := map[string]bool{}
+	for h := range strings.FieldsSeq(hashes) {
+		hit[h] = true
+	}
 	for _, c := range line {
-		if strings.Contains(hashes, c.hash) {
+		if hit[c.hash] {
 			out = append(out, c)
 		}
 	}
 	return out, true
+}
+
+// mayHold spares a case-blind search of a text, given in lower case, that holds none of the words the search needs.
+// The long s folds to s only in the search, so a text with one is always searched.
+func mayHold(lowered string, words ...string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(lowered, w) }) || strings.Contains(lowered, "ſ")
 }
 
 func normalizeLF(b []byte) string { return string(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))) }

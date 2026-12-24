@@ -53,6 +53,7 @@ type BriefFile struct {
 	bodyLine                                    int // file line before the body's first
 	DeclaredPaths, DeclaredRaw                  []string
 	Version                                     int
+	versioned                                   bool // it says so itself
 	Gates, Feathers                             []GraphEdge
 	ID                                          string
 	Supersedes                                  []string
@@ -586,6 +587,7 @@ func thinWhy(why, title string) string {
 
 func (r *fieldReader) v2Keys(bf *BriefFile) {
 	bf.Version = 1
+	_, bf.versioned = r.data["version"]
 	r.number("version", &bf.Version)
 	field(r, "gates", &bf.Gates, func(v any) ([]GraphEdge, error) { return edgeList(v, true) })
 	field(r, "feathers", &bf.Feathers, func(v any) ([]GraphEdge, error) { return edgeList(v, false) })
