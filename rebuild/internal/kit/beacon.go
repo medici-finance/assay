@@ -228,7 +228,7 @@ func LastAckWithin(session string, window time.Duration, now time.Time) (*AckRec
 	}
 	var acks []AckRecord
 	if err := json.Unmarshal(b["acks"], &acks); err != nil {
-		return nil, Unverifiable("cannot parse the acks array in the roster beacon at "+path, err)
+		return nil, Unverifiable("cannot parse the acks array in the roster beacon at "+path, OldNames(err, "type kit.", "type deskkit."))
 	}
 	if len(acks) == 0 {
 		return nil, nil
@@ -250,7 +250,7 @@ func AppendAck(session string, rec AckRecord) (path string, err error) {
 		var acks []AckRecord
 		if raw, ok := b["acks"]; ok {
 			if err := json.Unmarshal(raw, &acks); err != nil {
-				return BeaconKeep, Unverifiable("cannot parse the acks array in the roster beacon", err)
+				return BeaconKeep, Unverifiable("cannot parse the acks array in the roster beacon", OldNames(err, "type kit.", "type deskkit."))
 			}
 		}
 		b["acks"], err = json.Marshal(append(acks, rec))

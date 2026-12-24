@@ -204,7 +204,7 @@ func load(state, loop string, now time.Time) (*Entry, error) {
 
 // oldTypes gives JSON errors the type name operators have always seen in them.
 func oldTypes(err error) error {
-	return fmt.Errorf("%s", strings.NewReplacer("Go struct field Entry.", "Go struct field WidthEntry.", "type width.Entry", "type deskkit.WidthEntry").Replace(err.Error()))
+	return kit.OldNames(err, "Go struct field Entry.", "Go struct field WidthEntry.", "type width.Entry", "type deskkit.WidthEntry")
 }
 
 func Save(e Entry) error {

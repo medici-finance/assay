@@ -79,7 +79,7 @@ func ReadHotfixManifest(overlay string) (m HotfixManifest, err error) {
 		return m, err
 	}
 	if err := json.Unmarshal(b, &m); err != nil {
-		return m, fmt.Errorf("manifest unreadable: %w", err)
+		return m, fmt.Errorf("manifest unreadable: %w", OldNames(err, "type kit.", "type deskkit."))
 	}
 	if m.Schema != HotfixManifestSchema {
 		return m, fmt.Errorf("manifest schema %q, want %q", m.Schema, HotfixManifestSchema)
