@@ -584,16 +584,6 @@
       "gap": "Environment-only recorder where present; retain parser/domain ownership until its bounded CLI owner binds the public context."
     },
     {
-      "executable": "desktick",
-      "path": "tools/desk/cmd/desktick",
-      "module": "tools/desk",
-      "parser_owner": "desktools-v2/43",
-      "parser_state": "exempt",
-      "context": "current-parser-gap",
-      "owner": "desktools-v2/43",
-      "gap": "Environment-only recorder where present; retain parser/domain ownership until its bounded CLI owner binds the public context."
-    },
-    {
       "executable": "desktoken",
       "path": "tools/desk/cmd/desktoken",
       "module": "tools/desk",

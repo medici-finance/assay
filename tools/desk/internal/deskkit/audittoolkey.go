@@ -111,7 +111,6 @@ var canonicalToolKeys = map[string]struct{}{
 	"deskscanuntrusted": {},
 	"desksourceguard":   {},
 	"desksupervise":     {},
-	"desktick":          {},
 	"desktoken":         {},
 	"deskverdict":       {},
 	"deskversion":       {},
