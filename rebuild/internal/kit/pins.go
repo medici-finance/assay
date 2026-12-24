@@ -282,3 +282,5 @@ func DeskToolsPlatformArtifacts(platform string) (names []string) {
 	}
 	return names
 }
+
+func IsFullSHA(s string) bool { return commitHex.MatchString(s) }
