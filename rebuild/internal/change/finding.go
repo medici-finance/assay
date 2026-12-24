@@ -39,6 +39,9 @@ var (
 	findingStates = []string{"open", "fixed-awaiting-review", "disputed", "resolved", "awaiting-arbitration"}
 )
 
+// KnownLane says whether lane, in lower case, is one a finding may name.
+func KnownLane(lane string) bool { return slices.Contains(findingLanes, lane) }
+
 // ParseFindings reads the block of a body, if it has one.
 func ParseFindings(body string) (fs []Finding, present bool, err error) {
 	_, rest, ok := strings.Cut(body, findingOpen)
