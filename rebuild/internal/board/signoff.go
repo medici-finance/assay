@@ -206,6 +206,9 @@ func (v *View) signoffBody(c Card, card gateCard, early bool) string {
 	}
 	p.para("%s", v.briefLink(bf))
 	sections := []string{p.String()}
+	if rows, ok := v.settledRows(bf); ok && early {
+		sections = append(sections, settledSummary(rows))
+	}
 	add := func(title, text string) {
 		if text = strings.TrimSpace(text); text != "" {
 			sections = append(sections, "### "+title+"\n\n"+text+"\n\n")
@@ -279,7 +282,7 @@ func (v *View) signoff(c Card, filed map[string]bool) (it gateIssue, ok bool) {
 		return it, false
 	}
 	held := len(v.refusals(c.File.Evidence, false)) > 0
-	if early && held && !v.gateResolved(c.File.Evidence) {
+	if early && v.heldUnanswered(c.File, c.File.Evidence) {
 		return it, false
 	}
 	card := v.gateCard(c, cardAcceptance)

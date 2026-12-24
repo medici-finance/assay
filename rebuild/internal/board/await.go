@@ -469,19 +469,6 @@ func (w *waiting) signOff() string {
 	return "sign off the PASS verdict (no sign-off card is raised for this brief)"
 }
 
-// heldUnanswered is whether a passed brief's Evidence still records a refused row nobody has answered.
-func (v *View) heldUnanswered(bf *BriefFile, evidence string) bool {
-	return len(v.refusals(evidence, false)) > 0 && !v.gateResolved(evidence)
-}
-
-// gateResolved is whether a human gate's refused rows were each run again in attested containers. Without an attestation they were not.
-func (v *View) gateResolved(evidence string) bool {
-	if strings.Contains(evidence, "\nVerification-Attestation:") {
-		gap("refused rows run again in attested containers")
-	}
-	return false
-}
-
 // standingBlocker is the recorded result that still stands in the way. A fail is answered by a pass run on a later day.
 func standingBlocker(last *outcome, verdict briefdoc.Verdict, evidence string) (blocker *outcome, unordered string) {
 	if last == nil || last.result() == "pass" {

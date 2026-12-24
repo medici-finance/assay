@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // The decision-gate hold again, this time reading each recorded ruling on the forge. It serves a mode of its own,
@@ -61,18 +62,15 @@ type gateJudge struct {
 }
 
 func (v *View) gateJudge(repo, rev string) gateJudge {
-	registry := func() (*aliasRegistry, error) { return v.aliasesAt(rev) }
-	return gateJudge{v.rulings(repo), rev, func() []string {
-		return once(v, "gate aliases "+rev+" "+repo, func() []string {
-			reg, err := registry()
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "statusgen: decision-gate: could-not-check: alias registry unreadable, "+
-					"decision-gate markers are matched by repository name only: %v\n", err)
-				return nil
-			}
-			return reg.names(repo)
-		})
-	}}
+	return gateJudge{v.rulings(repo), rev, sync.OnceValue(func() []string {
+		reg, err := v.aliasesAt(rev)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "statusgen: decision-gate: could-not-check: alias registry unreadable, "+
+				"decision-gate markers are matched by repository name only: %v\n", err)
+			return nil
+		}
+		return reg.names(repo)
+	})}
 }
 
 func (j gateJudge) registry() (*aliasRegistry, error) { return j.v.aliasesAt(j.rev) }
