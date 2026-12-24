@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -291,7 +292,13 @@ func alternates(ctx context.Context, objects string) (found []string, err error)
 		if err != nil {
 			return err
 		}
-		f.Close()
+		_, readErr := f.ReadDir(1)
+		if err := f.Close(); err != nil && (readErr == nil || errors.Is(readErr, io.EOF)) {
+			return err
+		}
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return readErr
+		}
 		data, err := readFile(filepath.Join(dir, "info", "alternates"), 1<<20)
 		if os.IsNotExist(err) {
 			return nil

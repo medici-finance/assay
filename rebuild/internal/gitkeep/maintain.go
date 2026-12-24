@@ -16,6 +16,7 @@ import (
 const (
 	DefaultInterval = 24 * time.Hour
 	DefaultTimeout  = 2 * time.Minute
+	maxTimeout      = 15 * time.Minute
 
 	heldCoordinator = "another coordinator is running"
 	heldCleanup     = "another temporary reference cleanup is running"
@@ -50,11 +51,17 @@ func pending(rows []TempRefResult) bool {
 
 // Run plans or does one maintenance pass. Report.Skipped says why nothing was done.
 func Run(ctx context.Context, repo string, o Options) (report Report, err error) {
+	if o.MinInterval < 0 || o.Timeout < 0 {
+		return report, errors.New("maintenance: intervals and timeouts must not be negative")
+	}
 	if o.MinInterval == 0 {
 		o.MinInterval = DefaultInterval
 	}
 	if o.Timeout == 0 {
 		o.Timeout = DefaultTimeout
+	}
+	if o.Timeout > maxTimeout {
+		return report, fmt.Errorf("maintenance: timeout exceeds %s", maxTimeout)
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()

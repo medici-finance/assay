@@ -13,6 +13,7 @@ One line each: tool, input, what it does, where in the old source.
 - deskdecision ensure: labels named for the queue by the forge's list are matched without regard to case, but the label written is always `needs-decision` (`decisionensure.go`, `run`).
 - deskroster preflight: `--branch` is accepted, documented as the landing branch, and used by nothing (`preflight.go`, `Landing.Branch`).
 - deskmigrate, deskroster width, the operator hook file and any traced error chain: decoder errors name old Go types such as `deskkit.WidthEntry`; the new code rewrites its own type names back to them.
+- deskusage record: with two unusable counts the old program names whichever its map yields first, so the message varies between runs; the new one always takes them in alphabetical order (`record.go`, `ptrs`).
 - deskperf --by-day: one record with a negative wall time makes the sum it is added to the largest integer (`perfforge.go`, `satAdd`).
 - deskclaim-ref list: the claims are printed in a random order that changes from run to run (`gogit.go`, `List`, over the git library's map of refs).
 - deskclaim-ref steal: a failure to replace a claim gives no cause, while a failure to create one does (`claim.go`, `cmdSteal`).
@@ -21,6 +22,12 @@ One line each: tool, input, what it does, where in the old source.
 - GitHub ListOpenIssues, change-file and comment decoding: an error for a value of the wrong type names a Go type; the names are kept by hand in `internal/forge/wirenames.go`.
 - deskdecision ensure: `Decision-trigger: spec <!<!-- x -->-- y` is a placeholder, although what remains after removing the comment looks like an open one (`decisionensure.go`, `decisionBlockIsPlaceholder`).
 - repohardenguard: a checklist row with several empty cells is refused naming one of them, picked at random (`checklist.go`, `validate`); the new code always names the first.
+- deskrebaseline: a relative `--root` other than `.` is applied twice for git questions, so those facts read as unknown (`count.go`, `gitOutput` with `-C`).
+- deskrebaseline: a row whose brief is risk-bearing is refused, but its command has already been run (`facts.go`, `gatherRowFacts`).
+- deskrebaseline: a brief whose last line is the header of its Verify table crashes the program with a Go panic, exit 2 (`brief.go`, `parseVerifyRows`).
+- deskflip: the program in `ASSAY_RISK_CALLOUT` is run twice for one flip (`flip.go`).
+- deskautolane: every label swap on ejection or admission fails with "refusing to apply labels with no target kind", after the ejection comment is already posted (`lane.go`, `LabelChange` without its `Target`).
+- deskwt: where git writes relative worktree pointers (`worktree.useRelativePaths`), lock ages and verifier admissions are not found (`lockreclaim.go`, `lockFileMtimes`).
 
 - deskevidence: a brief whose last line is `## Evidence`, with no line end, makes the on-behalf-of stamp panic (exit 2); the new code panics at the same place (`principalstamp.go`, `stampEvidencePrincipal`).
 - deskevidence: any math command the reader does not know, in a Runner cell, counts as showing an App's run (`principalstamp.go`).
@@ -60,6 +67,12 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - `DeliveredLocalBrief`'s comparison of the brief's repository: a trailer never carries one there.
 - `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
+- deskpushguard: "could not open the repository" once a ref has already resolved in it, and the error returns of `checkRegisterIDCollisions` and `checkForeignCommits`, which are always nil.
+- deskmerge "the report did not marshal": the report holds only text, numbers and lists.
+- deskautolane: the named acceptance's creation time is parsed once, not again in `supersededAcceptance`; the refusal is kept.
+- deskrebaseline: `validRename` and the relative-path checks of `briefRel` are made once, not again on the same value.
+- deskwt: "the shared git-common-dir is not resolved", the nil checks of `pathGuard` and "admin registry belongs to a different common Git store": there is one repository value, and it is not made without the directory. "takes at most one positional": the flag parser refuses a second one first, in the old program too. The reasons why a branch was kept, and lines for a cause that is missing, were never printed.
+- `cellcache`'s wiping, creating, launching and leasing: they belong to `cellctl`; only what `deskwt prune` calls is here.
 
 - deskverdict, deskpost and the other record commands: the hooks their tests replaced (`now`, `newForge`, `runGit` and the like).
 - desk knobs (`knob.go`): the layer of a configuration file and its check for a name set twice: no command passes a file.

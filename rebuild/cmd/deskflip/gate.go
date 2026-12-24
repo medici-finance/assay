@@ -108,7 +108,7 @@ func (g *gate) connect() (err error) {
 	}
 	file := ""
 	if k, err := forge.KindFor(g.target); err != nil || k.Kind == forge.KindGitHub {
-		_, path, err := cred.RoleToken(role, g.repo)
+		_, path, err := forge.AppToken(role, g.repo)
 		if err != nil {
 			where := "token path " + path
 			if strings.TrimSpace(path) == "" {

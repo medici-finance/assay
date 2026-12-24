@@ -32,6 +32,8 @@ const (
 	generated = "STATUS.md" // statusgen writes it, so a conflict in it can be settled without a decision
 )
 
+var gitVerbs = []string{"add", "diff", "merge", "push", "remote", "worktree"}
+
 // trial is a merge tried out in a worktree of its own, and the report of it.
 type trial struct {
 	Repo         string   `json:"repo"`
@@ -109,6 +111,9 @@ func short(sha string) string {
 }
 
 func runGit(dir string, args ...string) (string, error) {
+	if !slices.Contains(gitVerbs, args[0]) {
+		return "", fmt.Errorf("gitexec: %s: verb %q is not allowlisted for this tool", tool, args[0])
+	}
 	out, err := git.Tool(tool, dir, args...)
 	if err != nil {
 		err = errors.New(clean(err.Error()))
