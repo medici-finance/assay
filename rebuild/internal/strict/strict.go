@@ -84,10 +84,13 @@ func (w *walker) value(t reflect.Type, at string) error {
 	return err
 }
 
+// field finds the field a key names; one without a name in its tag goes by its Go name.
 func field(t reflect.Type, key string) reflect.Type {
 	for i := range t.NumField() {
-		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name == key {
-			return t.Field(i).Type
+		f := t.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == key || name == "" && f.Name == key {
+			return f.Type
 		}
 	}
 	return nil
