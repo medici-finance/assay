@@ -336,6 +336,12 @@ func (in ObservationInputs) result() (ObservationResult, error) {
 	return ObservationResult{Rows: rows, Depths: depths}, nil
 }
 
+// Check refuses an observation that policy does not allow or whose result its own inputs do not give.
+func (o Observation) Check(policy ObservationPolicy) error {
+	_, err := o.board(policy)
+	return err
+}
+
 // board turns an observation into a board, once its result has been worked out again and found the same.
 func (o Observation) board(policy ObservationPolicy) (*Board, error) {
 	if o.Schema != observationSchema {
