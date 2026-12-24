@@ -39,6 +39,7 @@ type Config struct {
 	BuildLimit    time.Duration
 	CheckLimit    time.Duration
 	StartLimit    time.Duration // longest wait for a pod to start
+	MaxStarting   int           // workers created but not yet heard from; more at once only slow a stop and each other. 0: no limit
 	MaxLosses     int           // then the job is held instead of retried forever
 	TrainDepth    int           // candidates checked ahead of the one that can land
 	ForgeParallel int           // forge writes at the same time; GitHub trips at about 16
@@ -353,15 +354,15 @@ func (c *Controller) dispatch(ctx context.Context) error {
 		err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
 			id = 0
 			var stopped bool
-			var limit, live int
+			var limit, live, starting int
 			// Shares the row with the stop: either this commits first and the stop ends the attempt, or it sees the stop.
 			if err := tx.QueryRow(ctx, `SELECT stopped, max_workers FROM control FOR SHARE`).Scan(&stopped, &limit); err != nil {
 				return err
 			}
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM attempts WHERE live`).Scan(&live); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE running_at IS NULL) FROM attempts WHERE live`).Scan(&live, &starting); err != nil {
 				return err
 			}
-			if stopped || live >= limit {
+			if stopped || live >= limit || c.Cfg.MaxStarting > 0 && starting >= c.Cfg.MaxStarting {
 				return nil
 			}
 			var state, subject string

@@ -236,3 +236,24 @@ func TestLongestChainStartsFirst(t *testing.T) {
 		t.Error("a did not start first")
 	}
 }
+
+func TestOnlySoManyStartAtOnce(t *testing.T) {
+	r := newRig(t)
+	c, done := r.controller(t)
+	done()
+	r.pods.work = func(ctx context.Context, _ *Controller, _ string) error { <-ctx.Done(); return ctx.Err() } // never reports in
+	c.Cfg.MaxStarting = 3
+	set(t, c, "auto", 20, 1000)
+	r.submit(t, c, 12)
+	for _, want := range []int{3, 6} {
+		if err := c.dispatch(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if n := r.count(t, `SELECT count(*) FROM attempts WHERE live`); n != want {
+			t.Errorf("%d live, want %d", n, want)
+		}
+		if _, err := r.db.Exec(context.Background(), `UPDATE attempts SET running_at=now()`); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

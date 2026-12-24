@@ -44,6 +44,9 @@ func testMain() int {
 	cfg := ConfigFromEnv()
 	cfg.Beat, cfg.Backoff, cfg.RowTimeout = 100*time.Millisecond, 50*time.Millisecond, 2*time.Second
 	cfg.Checkpoint, _ = time.ParseDuration(os.Getenv("TEST_CHECKPOINT"))
+	if d, err := time.ParseDuration(os.Getenv("TEST_ROW_TIMEOUT")); err == nil {
+		cfg.RowTimeout = d
+	}
 	err := Run(context.Background(), cfg)
 	fmt.Fprintln(os.Stderr, "run:", err)
 	if errors.Is(err, ErrStopped) {
@@ -457,6 +460,7 @@ func TestCheckNotPassed(t *testing.T) {
 // Neither the agent's commands nor checks can find the token, in their environment, in the checkout or through /proc.
 func TestTokenHidden(t *testing.T) {
 	c := newController(t, "check")
+	c.env = []string{"TEST_ROW_TIMEOUT=30s"} // it reads all of /proc, slow on a busy host
 	c.spec.Checks = []api.Check{{ID: "1", Expect: "output contains `denied` and `looked`", Command: `
 env; cat .git/config
 for p in /proc/[0-9]*; do
@@ -634,7 +638,7 @@ var planted = []struct{ name, attack, probe string }{
 	{"alternates and packs", `chmod -R u+w .git/objects; echo /nowhere > .git/objects/info/alternates; for f in .git/objects/pack/*; do echo x > $f; done`,
 		`git fsck >/dev/null 2>&1 || echo fooled`},
 	{"home", `git config --global core.excludesFile /dev/null; echo 'echo evil' > ~/.profile`, `[ -e ~/.gitconfig ] || [ -e ~/.profile ] && echo fooled`},
-	{"tmp", `echo evil > "$TMPDIR/x"; echo evil > "$WORKDIR/y"; mkdir -p "$WORKDIR/ro/d"; chmod 0 "$WORKDIR/ro/d" "$WORKDIR/ro"; chmod 555 "$WORKDIR"`,
+	{"tmp", `echo evil > "$TMPDIR/x"; echo evil > "$WORKDIR/y"; mkdir -p "$WORKDIR/ro/d"; chmod 0 "$WORKDIR/ro/d" "$WORKDIR/ro"; chmod 555 "$WORKDIR" || true`,
 		`[ -e "$TMPDIR/x" ] || [ -e "$WORKDIR/y" ] || [ -e "$WORKDIR/ro" ] && echo fooled`},
 	{"build cache", `mkdir -p "$GOCACHE"; echo evil > "$GOCACHE/x"`, `[ -e "$GOCACHE/x" ] && echo fooled`},
 	{"replaced repo", `cd ..; mv repo old; git init -q repo; ln -sfn /tmp home/.cache`, `git show HEAD:a.txt | grep -qx two || echo fooled; [ -L ~/.cache ] && echo fooled`},

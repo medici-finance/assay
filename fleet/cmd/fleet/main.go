@@ -192,7 +192,7 @@ func controller(ctx context.Context) error {
 	cfg := control.Config{Repo: need["FLEET_REPO"], URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
 		CPU: env("WORKER_CPU", "500m"), Memory: env("WORKER_MEMORY", "1Gi"), MemoryLimit: env("WORKER_MEMORY_LIMIT", "4Gi"), Disk: env("WORKER_DISK", "10Gi"),
 		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 15), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
-		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxLosses: int(num("MAX_LOSSES", "20")), TrainDepth: int(num("TRAIN_DEPTH", "8")), ForgeParallel: int(num("FORGE_PARALLEL", "6")),
+		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: int(num("MAX_LOSSES", "20")), TrainDepth: int(num("TRAIN_DEPTH", "8")), ForgeParallel: int(num("FORGE_PARALLEL", "6")),
 		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths}
 	for _, k := range []string{"FLEET_AGENT_CMD", "GOPROXY", "GOFLAGS"} {
 		if v := os.Getenv("WORKER_ENV_" + k); v != "" {
