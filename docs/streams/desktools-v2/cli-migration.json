@@ -2566,6 +2566,24 @@
       "state": "pending"
     },
     {
+      "executable": "claim-sweep.sh",
+      "path": "plugins/assay/scripts/claim-sweep.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "plugin bundle (plugins/assay)",
+      "consumers": [
+        "tools/desk/cmd/deskdispatch/references/review-prompt.md",
+        "tools/desk/cmd/deskdispatch/references/worker-prompt.md",
+        "tools/desk/cmd/deskdispatch/references/worker-prompt-objective.md"
+      ],
+      "parser": "bash manual flag loop",
+      "complexity": "simple",
+      "basis": "429 lines, new in desk-tools/54",
+      "owner": "desk-tools/54",
+      "state": "exempt",
+      "reason": "no parser port: review-kit clause 8 hashes this one self-contained file against the default branch's blob and runs that private copy, which a compiled command cannot offer; keeps its bash parser until that clause names another instrument"
+    },
+    {
       "executable": "inbound-monitor.sh",
       "path": "plugins/assay/scripts/inbound-monitor.sh",
       "kind": "script",
