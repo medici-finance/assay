@@ -33,6 +33,9 @@ One line each: tool, input, what it does, where in the old source.
 - deskevidence: any math command the reader does not know, in a Runner cell, counts as showing an App's run (`principalstamp.go`).
 - deskpost: a verify-gate change on GitLab is judged without its issues' labels, so the label that would admit it never does (`target.go`, `comment.go`).
 - deskpost: the prerequisite of a change on GitLab is never satisfied, since only the GitHub client fills in the merge (`externalprerequisite.go`, `forgeclient.go`).
+- commsloop: with `DESK_LOOP` unset it sets it to `commsloop`, which is no known loop's name, so it always refuses with exit 6 until an operator sets one (`main.go`).
+- deskdispatch context pickup: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
+- deskdispatch: a kit whose brief declares no scope that can be derived says nothing about write overlap, while fanoutloop prints `scopes: could-not-derive` for the same brief (`dispatch.go`).
 
 # Known differences, to be fixed or agreed
 
@@ -44,6 +47,8 @@ Each of these is reachable only with an answer the forge does not document, or n
 
 - A hotfix whose source changes a file that must ship as a release is refused by a list of paths. The old list is kept and the same code in this tree is added to it, under `rebuild/`. **When this tree moves to where the old one was, the list has to move with it** (`internal/kit/hotfixoverlay.go`; its test fails when a listed file is gone).
 - deskperf and deskroster built for a system that is neither Linux, macOS nor Windows: the old code said "process start time could not be read" and the like; the new code does not build there. No release is made for one.
+- verifyloop: a brief whose last line is the header of a Verify table made the old planner die with a Go panic (exit 2); the new one finds no rows.
+- verifyloop: with several invalid entries in the runner table the old error named one of them at random; the new one always names the first.
 
 # Not carried over
 
@@ -80,5 +85,18 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - deskinbox: the veto by the base branch alone (a change it stops is one the declared risk stops first), the decision card's Class line (never filled in), the texts of comment-reader errors (never shown), and the flow model as JSON (never printed).
 - deskpost: the reason for a malformed prerequisite citation: one without its three words has no condition to be looked up by, so the answer was always "uncited"; the finding ledger's rounds and arbitration, which nothing read back.
 - deskevidence: the refusals of an audit kind it does not know and of an audit that cannot start, for which every caller names a known kind; the refusal of an admission without a forge.
+
+The loop and dispatch commands. The first two lines are unreachable by the tool's list; the rest has a caller by name, but no command ever sets what leads to it:
+
+- commsgw: the file inbox (`WriteAccepted` … `AckMailbox`), `PreCheck`, `RunOutbound`; comms `LoadACL`, `Admit`; commsloop `LoadAssign`; loopengine's tables of error classes and bounds; verifyflow `PlanCandidates`.
+- fanoutloop `Dispatch`, `Land`, `OnIdle` and both dispatch sinks; scanloop `discoverOpenScanPR`; verifyloop `Dispatch`, `OnIdle`, native dispatch, durable records and prompts of its own; deskdispatch `cmdDispatch`, `cmdStampOnly`, `cmdVerifierAttestation`, `run`, `phantomCheck`.
+- commsloop's native executor (`dispatch_native.go`, `roleprofile.go`'s tool policy): `Native` is set only by tests. The same for verifyloop's.
+- loopengine's crash recovery, its sweep of workers that stopped, and every retry of a dispatch: commsloop gives the engine no lineage and no liveness policy, and the one failure its delivery can give is of the kind that is never retried. The lines the engine prints when it skips them are kept.
+- The refusals of a seam that was never wired ("no inbound surface is wired", "no PR index is wired …", "no per-brief lookup is wired", "the outbound prose gate is required" and the like): the new code calls the function itself.
+- scanloop: filing an issue from a lane, the result feeder, the refusals of a record the program wrote itself a moment before, and "two tracked exits for one item" at landing: no plan produces such an item.
+- fanoutloop: the lane of addressed board rows, and the repair steps after planning (claim, merged, resolved): `RepairObligation`'s methods for them are called by no command.
+- deskdispatch: the check for a merged sibling change (its function is nil outside tests), the messages for a forge without the full review interface, for two packets of one kit and for a helper without a Go version: both helpers have one.
+- deskmonitor "repository missing from qualified feedback": `pr --from-review` takes no repositories, so none can be missing.
+- The usage texts of flags in the loop commands: the old programs answer `--help` with "bad flags: flag: help requested" and never print them.
 
 Refusals that belong to commands not yet ported, for their builders: `ReadForgeBody` and the repository fetcher in `repovis.go` (deskrelease).

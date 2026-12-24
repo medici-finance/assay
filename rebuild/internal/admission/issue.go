@@ -64,7 +64,7 @@ func readPlaceholder(root, id string) (none placeholderMeta, err error) {
 	}
 	var meta placeholderMeta
 	if err := yaml.Unmarshal([]byte(briefdoc.Frontmatter(string(raw))), &meta); err != nil {
-		return none, fmt.Errorf("invalid placeholder %s: %w", id, err)
+		return none, fmt.Errorf("invalid placeholder %s: %w", id, kit.OldNames(err, "admission.", "deskkit."))
 	}
 	if meta.Schema != "placeholder-v1" || meta.Brief != id || meta.Issue != n || !kit.ValidRepoSlug(meta.Repo) {
 		return none, fmt.Errorf("placeholder %s has no matching repository and issue identity", id)

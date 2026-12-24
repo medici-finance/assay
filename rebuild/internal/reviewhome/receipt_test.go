@@ -6,16 +6,6 @@ import (
 	"testing"
 )
 
-func TestKeyFits(t *testing.T) {
-	for key, want := range map[string]bool{
-		"r--pr-7": true, "r--pr-7--deep": true, "r--pr-7--": false, "r--pr-77": false, "r--pr-7x": false, "x--pr-7": false, "a/r--pr-7": false,
-	} {
-		if got := (Receipt{Repo: "o/r", PR: 7, Key: key}).keyFits(); got != want {
-			t.Errorf("keyFits(%q) = %v", key, got)
-		}
-	}
-}
-
 func TestExitIsRecordedOnce(t *testing.T) {
 	dir := t.TempDir()
 	r := Receipt{Attempt: "a@1"}

@@ -82,14 +82,17 @@ func (v *signalVerdict) unreadable(path string, err error) bool {
 	return false
 }
 
-type signalClass struct {
-	ID        string `yaml:"id"`
-	Exit      string `yaml:"exit"`
-	Admission *struct {
-		Triggers []string       `yaml:"triggers"`
-		PushRefs []string       `yaml:"push-refs"`
-		Extra    map[string]any `yaml:",inline"`
-	} `yaml:"admission"`
+// The decoder names these types in its errors.
+type sgAdmission struct {
+	Triggers []string       `yaml:"triggers"`
+	PushRefs []string       `yaml:"push-refs"`
+	Extra    map[string]any `yaml:",inline"`
+}
+
+type sgClass struct {
+	ID             string         `yaml:"id"`
+	Exit           string         `yaml:"exit"`
+	Admission      *sgAdmission   `yaml:"admission"`
 	Culprit        yaml.Node      `yaml:"culprit-record"`
 	MechanicalExit string         `yaml:"mechanical-exit"`
 	JudgementExit  string         `yaml:"judgement-exit"`
@@ -99,30 +102,36 @@ type signalClass struct {
 	Extra          map[string]any `yaml:",inline"`
 }
 
-type signalInput struct {
+type sgSignal struct {
 	Source   string         `yaml:"source"`
 	Liveness string         `yaml:"liveness-check"`
 	Classes  []string       `yaml:"classes"`
 	Extra    map[string]any `yaml:",inline"`
 }
 
-type signalPattern struct {
-	Schema  string        `yaml:"schema"`
-	Pattern string        `yaml:"pattern"`
-	Version int           `yaml:"version"`
-	Classes []signalClass `yaml:"signal-classes"`
-	Nodes   []struct {
-		ID     string `yaml:"id"`
-		Inputs []struct {
-			Signal *signalInput `yaml:"signal"`
-		} `yaml:"inputs"`
-	} `yaml:"nodes"`
-	Edges []struct {
-		From string `yaml:"from"`
-		To   string `yaml:"to"`
-	} `yaml:"edges"`
+type sgInput struct {
+	Signal *sgSignal `yaml:"signal"`
+}
 
-	input     signalInput
+type sgNode struct {
+	ID     string    `yaml:"id"`
+	Inputs []sgInput `yaml:"inputs"`
+}
+
+type sgEdge struct {
+	From string `yaml:"from"`
+	To   string `yaml:"to"`
+}
+
+type sgDoc struct {
+	Schema  string    `yaml:"schema"`
+	Pattern string    `yaml:"pattern"`
+	Version int       `yaml:"version"`
+	Classes []sgClass `yaml:"signal-classes"`
+	Nodes   []sgNode  `yaml:"nodes"`
+	Edges   []sgEdge  `yaml:"edges"`
+
+	input     sgSignal
 	inputNode string
 	nodes     map[string]bool
 }
@@ -141,7 +150,7 @@ func signalGate(root string, r signalRun) signalVerdict {
 	}
 	path := filepath.Join(root, "spec", "workflow-patterns", r.pattern+"-v1.yaml")
 	v.Pattern = ""
-	var p signalPattern
+	var p sgDoc
 	if p.load(path, r.digest, &v) {
 		if p.Pattern != r.pattern {
 			v.Pattern = r.pattern
@@ -154,7 +163,7 @@ func signalGate(root string, r signalRun) signalVerdict {
 }
 
 // load reads the pattern, and reports false with the verdict set when it cannot be used.
-func (p *signalPattern) load(path, digest string, v *signalVerdict) bool {
+func (p *sgDoc) load(path, digest string, v *signalVerdict) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return v.unreadable(path, err)
@@ -182,7 +191,7 @@ func (p *signalPattern) load(path, digest string, v *signalVerdict) bool {
 		return v.invalid("a merge key (<<) at line %d", line)
 	}
 	if err := doc.Decode(p); err != nil {
-		return v.invalid("%v", err)
+		return v.invalid("%v", kit.OldNames(err, "main.sg", "deskkit.sg"))
 	}
 	v.Pattern, v.Version = p.Pattern, p.Version
 	if p.Schema != "workflow-pattern-v1" {
@@ -230,7 +239,7 @@ func mergeKey(n *yaml.Node) int {
 	return 0
 }
 
-func (p *signalPattern) checkClasses(v *signalVerdict) bool {
+func (p *sgDoc) checkClasses(v *signalVerdict) bool {
 	seen := map[string]bool{}
 	for _, c := range p.Classes {
 		bad := func(format string, a ...any) bool {
@@ -273,8 +282,8 @@ func (p *signalPattern) checkClasses(v *signalVerdict) bool {
 	return true
 }
 
-func (p *signalPattern) decide(r signalRun, v *signalVerdict) bool {
-	at := slices.IndexFunc(p.Classes, func(c signalClass) bool { return c.ID == r.class })
+func (p *sgDoc) decide(r signalRun, v *signalVerdict) bool {
+	at := slices.IndexFunc(p.Classes, func(c sgClass) bool { return c.ID == r.class })
 	if at < 0 || !slices.Contains(p.input.Classes, r.class) {
 		return v.refuse("class-unknown", "class %q is not declared and listed by the signal input", r.class)
 	}
@@ -312,7 +321,7 @@ func (p *signalPattern) decide(r signalRun, v *signalVerdict) bool {
 	return false
 }
 
-func (p *signalPattern) reach(start string, forward bool) map[string]bool {
+func (p *sgDoc) reach(start string, forward bool) map[string]bool {
 	seen := map[string]bool{start: true}
 	for grew := true; grew; {
 		grew = false
