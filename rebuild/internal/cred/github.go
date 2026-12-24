@@ -24,13 +24,19 @@ const (
 	githubAPI   = "https://api.github.com"
 	reuseWindow = 50 * time.Minute
 	mintWait    = 60 * time.Second
-	readOnly    = "read-only"
+
+	// GitHubHost is the only host an App token is asked of.
+	GitHubHost = "github.com"
+	// ScopeInstallation is the App installation's own grant.
+	ScopeInstallation = "installation"
+	// ScopeReadOnly narrows the token to read access on one repository; it is written once to TokenPath and never cached.
+	ScopeReadOnly = "read-only"
 )
 
-// Credential is a role's token file; Token is empty when only the path was asked for.
+// Credential says where a role's token is. The token itself is not here, so nothing can print it.
 type Credential struct {
-	Token, Path, InstallID string
-	Reused                 bool
+	Path, InstallID string
+	Reused          bool
 }
 
 // Audit records one credential operation: what it was, how it failed, or what it did.
@@ -38,15 +44,14 @@ type Audit func(verb string, err error, detail string)
 
 // Mint asks for the installation token of a role's App.
 type Mint struct {
+	Host, Scope                                   string
 	Role, App, AppID, Owner, InstallID, TokenPath string
 	PEMPath                                       string
 	PEMErr                                        error
 	Fresh, PathOnly                               bool
 	MinRemaining                                  time.Duration
-	// ReadOnlyRepo narrows the token to read access on one repository; it is
-	// written once to TokenPath and never cached.
-	ReadOnlyRepo string
-	ReadOnly     bool
+	// Repository is the one repository of a read-only token.
+	Repository string
 }
 
 // RoleMint fills in a role's App, key and installation from the environment and config.
@@ -59,7 +64,7 @@ func RoleMint(role string) (Mint, error) {
 	}
 	app := kit.AppBinding(role)
 	prefix := kit.AppEnvPrefix(app)
-	m := Mint{Role: role, App: app, InstallID: strings.TrimSpace(os.Getenv(prefix + "_INSTALL_ID"))}
+	m := Mint{Host: GitHubHost, Scope: ScopeInstallation, Role: role, App: app, InstallID: strings.TrimSpace(os.Getenv(prefix + "_INSTALL_ID"))}
 	m.PEMPath, m.PEMErr = pemPath(app, prefix)
 	var err error
 	if m.AppID, err = kit.AppIDForApp(app); err != nil {
@@ -73,6 +78,9 @@ func RoleMint(role string) (Mint, error) {
 
 // GitHub mints or reuses a token. A path-only success is not audited.
 func GitHub(m Mint, c *http.Client, audit Audit) (Credential, error) {
+	if err := wired("mint", c, audit); err != nil {
+		return Credential{}, err
+	}
 	if err := kit.Guard(); err != nil {
 		return Credential{}, err
 	}
@@ -87,20 +95,57 @@ func GitHub(m Mint, c *http.Client, audit Audit) (Credential, error) {
 	return cred, nil
 }
 
+// wired refuses an operation that would run without its audit record or its client.
+func wired(verb string, c *http.Client, audit Audit) error {
+	missing := "Audit"
+	if audit != nil {
+		if c != nil {
+			return nil
+		}
+		missing = "HTTP"
+	}
+	err := kit.Refused("credential provider: the " + missing + " adapter is not wired — refusing rather than " +
+		"running the operation without that control")
+	if audit != nil {
+		audit(verb, err, err.Error())
+	}
+	return err
+}
+
 func (m Mint) admit() error {
+	refuse := func(format string, args ...any) error {
+		return kit.Refused("credential provider: " + fmt.Sprintf(format, args...))
+	}
+	readOnly := m.Scope == ScopeReadOnly
 	switch {
+	case m.Host != GitHubHost:
+		return refuse("host %q is not %s — the GitHub App arm mints only for "+
+			"%[2]s and never sends an App JWT or installation token to another host", m.Host, GitHubHost)
+	case !KnownRole(m.Role):
+		return unknownRole(m.Role)
 	case !nameOK(m.App):
-		return kit.Refused(fmt.Sprintf("credential provider: App name %q for role %s is not a valid App binding", m.App, m.Role))
-	case m.ReadOnly && !nameOK(m.ReadOnlyRepo):
-		return kit.Refused(fmt.Sprintf("credential provider: repository %q is not a repository name — a %s credential is narrowed to exactly one",
-			m.ReadOnlyRepo, readOnly))
-	case m.ReadOnly && !filepath.IsAbs(m.TokenPath):
-		return kit.Refused("credential provider: a read-only credential is written only to an absolute caller-named path (--read-only-out)")
+		return refuse("App name %q for role %s is not a valid App binding", m.App, m.Role)
+	case strings.TrimSpace(m.AppID) == "":
+		return refuse("no App ID for App %q", m.App)
+	case m.Scope != "" && m.Scope != ScopeInstallation && !readOnly:
+		return refuse("scope %q is not admitted — this arm mints only the App "+
+			"installation's own grant (%q) or the run-scoped read-only grant (%q); any other narrowed or widened "+
+			"token is a different credential", m.Scope, ScopeInstallation, ScopeReadOnly)
+	case readOnly && strings.TrimSpace(m.Owner) == "":
+		return refuse("a read-only credential is narrowed to one repository, so it needs the repository's owner")
+	case readOnly && !nameOK(m.Repository):
+		return refuse("repository %q is not a repository name — a read-only credential is narrowed to exactly one", m.Repository)
+	case readOnly && !filepath.IsAbs(m.TokenPath):
+		return refuse("a read-only credential is written only to an absolute caller-named path (--read-only-out)")
+	case readOnly && (m.Fresh || m.PathOnly):
+		return refuse("a read-only credential is never cached, so --fresh and --ttl do not apply to it")
+	case !readOnly && m.Repository != "":
+		return refuse("a repository narrowing is admitted only with the read-only scope")
 	case m.InstallID != "" && !allDigits(m.InstallID):
-		return kit.Refused(fmt.Sprintf("credential provider: installation id %q is not an installation id (digits only)", m.InstallID))
+		return refuse("installation id %q is not an installation id (digits only)", m.InstallID)
 	case m.InstallID == "" && strings.TrimSpace(m.Owner) == "":
-		return kit.Refused(fmt.Sprintf("credential provider: no account named for the %s App token — an installation "+
-			"token is per account, so there is nothing to mint against", m.Role))
+		return refuse("no account named for the %s App token — an installation "+
+			"token is per account, so there is nothing to mint against", m.Role)
 	}
 	return nil
 }
@@ -125,7 +170,7 @@ func (m Mint) run(c *http.Client, now func() time.Time) (none Credential, detail
 		}
 		writeInstallID(m.App, m.Owner, id)
 	}
-	if m.ReadOnly {
+	if m.Scope == ScopeReadOnly {
 		return m.mintReadOnly(c, now, id, jwt)
 	}
 	path := m.TokenPath
@@ -186,7 +231,7 @@ func (m Mint) run(c *http.Client, now func() time.Time) (none Credential, detail
 	} else {
 		_ = writeCache(path+".expires", t.UTC().Format(time.RFC3339)+"\n")
 	}
-	return Credential{Token: tok.Token, Path: path, InstallID: id},
+	return Credential{Path: path, InstallID: id},
 		fmt.Sprintf("minted new %s token [app=%s install %s] (expires %s)", m.Role, m.App, id, tok.ExpiresAt), nil
 }
 
@@ -221,7 +266,7 @@ func (m Mint) reuse(path, id string, now time.Time) (none Credential, detail str
 	if m.Owner != "" && !ownerMatches(path, m.App, m.Owner) {
 		writeOwner(path, m.App, m.Owner)
 	}
-	return Credential{Token: tok, Path: path, InstallID: id, Reused: true},
+	return Credential{Path: path, InstallID: id, Reused: true},
 		fmt.Sprintf("reused cached %s token [app=%s install %s] (%dm old)", m.Role, m.App, id, int(age.Minutes())), nil
 }
 
@@ -285,7 +330,7 @@ func (m Mint) mintReadOnly(c *http.Client, now func() time.Time, id, jwt string)
 	ask := struct {
 		Repositories []string          `json:"repositories"`
 		Permissions  map[string]string `json:"permissions"`
-	}{[]string{m.ReadOnlyRepo}, map[string]string{"issues": "read", "metadata": "read", "pull_requests": "read"}}
+	}{[]string{m.Repository}, map[string]string{"issues": "read", "metadata": "read", "pull_requests": "read"}}
 	body, _ := json.Marshal(ask)
 	tok, err := Exchange(c, jwt, id, body)
 	if err != nil {
@@ -316,9 +361,9 @@ func (m Mint) mintReadOnly(c *http.Client, now func() time.Time, id, jwt string)
 			return none, "", kit.Unverifiable(f[2]+f[0], err)
 		}
 	}
-	return Credential{Token: tok.Token, Path: out, InstallID: id},
+	return Credential{Path: out, InstallID: id},
 		fmt.Sprintf("minted run-scoped read-only %s credential [app=%s install %s repo %s/%s grant %s] (expires %s)",
-			m.Role, m.App, id, m.Owner, m.ReadOnlyRepo, given, tok.ExpiresAt), nil
+			m.Role, m.App, id, m.Owner, m.Repository, given, tok.ExpiresAt), nil
 }
 
 // grant renders a permission map with sorted keys; json.Marshal sorts them, but
@@ -423,6 +468,8 @@ func Send(c *http.Client, method, url string, header map[string]string, body []b
 	return resp.StatusCode, raw, err
 }
 
+var errNoTransport = errors.New("no HTTP transport wired")
+
 func githubSend(c *http.Client, method, path, auth string, body []byte) (int, []byte, error) {
 	h := map[string]string{"Authorization": auth, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 	if body != nil {
@@ -480,6 +527,9 @@ type Token struct {
 
 // Exchange trades an App JWT for a token on one installation.
 func Exchange(c *http.Client, jwt, installID string, body []byte) (*Token, error) {
+	if c == nil {
+		return nil, errNoTransport
+	}
 	status, raw, err := githubSend(c, "POST", "/app/installations/"+installID+"/access_tokens", "Bearer "+jwt, body)
 	switch {
 	case err != nil && status == 0:
@@ -502,6 +552,12 @@ func Exchange(c *http.Client, jwt, installID string, body []byte) (*Token, error
 }
 
 func revoke(c *http.Client, token string) error {
+	if c == nil {
+		return errNoTransport
+	}
+	if strings.TrimSpace(token) == "" {
+		return errors.New("nothing to revoke")
+	}
 	status, _, err := githubSend(c, "DELETE", "/installation/token", "Bearer "+token, nil)
 	if err == nil && status != http.StatusNoContent {
 		err = fmt.Errorf("revoke HTTP %d", status)

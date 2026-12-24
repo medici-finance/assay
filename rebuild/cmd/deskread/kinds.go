@@ -217,6 +217,14 @@ func each[A, B any](in []A, f func(A) B) []B {
 	return out
 }
 
+// got refuses an answer that is missing altogether, which a forge can give without an error.
+func got[T any](v *T, err error, what, where string) (*T, error) {
+	if err == nil && v == nil {
+		err = kit.Unverifiable("the forge returned no "+what+" for "+where, nil)
+	}
+	return v, err
+}
+
 func stamp(t time.Time) string {
 	if t.IsZero() {
 		return ""
@@ -225,6 +233,7 @@ func stamp(t time.Time) string {
 }
 
 func trustOf(p *forge.TrustPayload, err error, r *itemResult) error {
+	p, err = got(p, err, "trust payload", r.String())
 	if err == nil {
 		r.Trust = &trust{stamp(p.BodyEdited), p.Complete, p.BodyHistoryKnown, each(p.Events, func(e forge.ContentEvent) event {
 			return event{e.Author, e.AuthorID, e.ForgeBot, stamp(e.CreatedAt), stamp(e.EditedAt)}
@@ -255,6 +264,7 @@ func init() {
 					q.Label = *o.label
 				}
 				list, err := f.ListIssues(repo, q)
+				list, err = got(list, err, "issue list", r.Repo)
 				if err != nil {
 					return err
 				}
@@ -269,6 +279,7 @@ func init() {
 			repo: func(f forge.Forge, repo forge.Repo, o *options, r *repoResult) error {
 				all := *o.state == "all"
 				list, err := f.ListChanges(repo, forge.ChangeStates{Open: all, Merged: all || *o.state == "merged", Closed: all || *o.state == "closed"})
+				list, err = got(list, err, "change list", r.Repo)
 				if err != nil {
 					return err
 				}
@@ -322,6 +333,7 @@ func init() {
 		"issue": {short: "one issue: state, body, author with type, closer (deskkit.Forge.GetIssueTyped, issue kind)", issue: true, ci: true,
 			item: func(f forge.Forge, repo forge.Repo, _ *options, r *itemResult) error {
 				i, err := f.GetIssueTyped(repo, r.Number, forge.TargetIssue)
+				i, err = got(i, err, "issue", r.String())
 				if err != nil {
 					return err
 				}
@@ -334,6 +346,7 @@ func init() {
 		"issue-states": {short: "an issue's close/reopen events and closing changes (deskkit.Forge.IssueStateEvents)", issue: true,
 			item: func(f forge.Forge, repo forge.Repo, _ *options, r *itemResult) error {
 				h, err := f.IssueStateEvents(repo, r.Number)
+				h, err = got(h, err, "state history", r.String())
 				if err != nil {
 					return err
 				}
@@ -347,6 +360,7 @@ func init() {
 		"label-events": {short: "an issue's whole label history, unnamed events kept, with Complete (deskkit.Forge.IssueLabelHistory)", issue: true, ci: true,
 			item: func(f forge.Forge, repo forge.Repo, _ *options, r *itemResult) error {
 				h, err := f.IssueLabelHistory(repo, r.Number)
+				h, err = got(h, err, "label history", r.String())
 				if err != nil {
 					return err
 				}
@@ -358,6 +372,7 @@ func init() {
 		"change": {short: "one change, with its merge-commit SHA (deskkit.Forge.GetPullRequest)", change: true,
 			item: func(f forge.Forge, repo forge.Repo, _ *options, r *itemResult) error {
 				p, err := f.GetPullRequest(repo, r.Number)
+				p, err = got(p, err, "change", r.String())
 				if err != nil {
 					return err
 				}
@@ -368,6 +383,7 @@ func init() {
 		"change-commits": {short: "a change's own commit SHAs, with Complete (deskkit.Forge.ListChangeCommits)", change: true,
 			item: func(f forge.Forge, repo forge.Repo, _ *options, r *itemResult) error {
 				c, err := f.ListChangeCommits(repo, r.Number)
+				c, err = got(c, err, "commit list", r.String())
 				if err != nil {
 					return err
 				}
@@ -378,6 +394,7 @@ func init() {
 			change: true,
 			item: func(f forge.Forge, repo forge.Repo, _ *options, r *itemResult) error {
 				p, err := f.GetPullRequest(repo, r.Number)
+				p, err = got(p, err, "change", r.String())
 				if err != nil {
 					return err
 				}

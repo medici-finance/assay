@@ -28,6 +28,9 @@ func GitLab(role, base string, rotate bool, c *http.Client, audit Audit) (Creden
 	if rotate {
 		verb = "rotate"
 	}
+	if err := wired(verb, c, audit); err != nil {
+		return Credential{}, err
+	}
 	if err := kit.Guard(); err != nil {
 		return Credential{}, err
 	}
@@ -79,8 +82,8 @@ func gitlabToken(role, base string, rotate bool, c *http.Client) (none Credentia
 		return unverifiable("%s", err)
 	}
 	if !rotate {
-		cur, err := readCustody(target)
-		return Credential{Token: cur, Path: path}, fmt.Sprintf("read gitlab %s custody path (--no-rotate: no rotation performed)", role), err
+		_, err := readCustody(target)
+		return Credential{Path: path}, fmt.Sprintf("read gitlab %s custody path (--no-rotate: no rotation performed)", role), err
 	}
 	unlock, err := rotateLock(role, path)
 	if err != nil {
@@ -134,7 +137,7 @@ func gitlabToken(role, base string, rotate bool, c *http.Client) (none Credentia
 	if expires == "" {
 		expires = "per group policy"
 	}
-	return Credential{Token: fresh.Token, Path: path},
+	return Credential{Path: path},
 		fmt.Sprintf("rotated gitlab %s token in place (expires %s; self-check GET %s %d)", role, expires, selfCheck, status), nil
 }
 

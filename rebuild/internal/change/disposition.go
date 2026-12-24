@@ -48,6 +48,9 @@ type Disposition struct {
 }
 
 func (d Disposition) Validate() error {
+	if _, err := ParseVerdict(string(d.Verdict)); err != nil {
+		return err
+	}
 	if d.Verdict.Settled() && strings.TrimSpace(d.Evidence) == "" {
 		return kit.Refusedf("a %s disposition requires --evidence: a terminal verdict with no "+
 			"link to what settled it is the unfalsifiable prose comment this record exists to replace", d.Verdict)
@@ -141,7 +144,10 @@ func labelVerdicts(labels []string) (out []Verdict) {
 }
 
 // ReadDispositionLabels reads the labels alone.
-func ReadDispositionLabels(labels []string) DispositionRead {
+func ReadDispositionLabels(labels []string, readErr error) DispositionRead {
+	if readErr != nil {
+		return DispositionRead{State: CouldNotCheck, Reason: "disposition index read failed: " + kit.StripControl(readErr.Error())}
+	}
 	vs := labelVerdicts(labels)
 	if len(vs) == 0 {
 		return DispositionRead{State: Clean}

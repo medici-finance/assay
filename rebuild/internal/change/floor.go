@@ -117,16 +117,31 @@ func floor(tl Timeline, overridden bool, claim ClaimLiveness) FloorDecision {
 		return decide(FloorRefuse, "%sthe dispatch attestation on this PR is present but UNREADABLE, so it "+
 			"cannot PROVE a %s tier and does not clear the floor — a stamp anyone could self-apply is not "+
 			"attestation. %s %s", floorHead, FloorTier, whyUnreadable(tl), floorRecover)
-	case stamp.Tier == FloorTier:
-		return decide(FloorAllow, "%sOK — the dispatch attested for this PR is tier %q (model %q), at or above the %s floor.",
-			floorHead, stamp.Tier, stamp.Model, FloorTier)
 	}
-	return decide(FloorNoticeAllow, "%sNOTICE — this PR carries %s%s (model %q), which records no "+
-		"strength claim: the %[3]s tier value is the brief schema's \"no particular runner "+
-		"demanded\", not an attestation that a below-%[5]s session ran. The floor targets "+
-		"attested below-tier dispatches, so it reads this as UNATTESTED for strength and the "+
-		"write proceeds. Re-dispatch at tier %[5]s if this write should be attested.",
-		floorHead, Dispatched.TierPrefix, noStrengthTier, stamp.Model, FloorTier)
+	return stamp.clears()
+}
+
+// clears judges a tier the dispatcher attested; one that is neither known value is below the floor.
+func (s Stamp) clears() FloorDecision {
+	decide := func(o FloorOutcome, format string, args ...any) FloorDecision {
+		return FloorDecision{o, Stamped, s, fmt.Sprintf(format, args...)}
+	}
+	switch s.Tier {
+	case FloorTier:
+		return decide(FloorAllow, "%sOK — the dispatch attested for this PR is tier %q (model %q), at or above the %s floor.",
+			floorHead, s.Tier, s.Model, FloorTier)
+	case noStrengthTier:
+		return decide(FloorNoticeAllow, "%sNOTICE — this PR carries %s%s (model %q), which records no "+
+			"strength claim: the %[3]s tier value is the brief schema's \"no particular runner "+
+			"demanded\", not an attestation that a below-%[5]s session ran. The floor targets "+
+			"attested below-tier dispatches, so it reads this as UNATTESTED for strength and the "+
+			"write proceeds. Re-dispatch at tier %[5]s if this write should be attested.",
+			floorHead, Dispatched.TierPrefix, noStrengthTier, s.Model, FloorTier)
+	}
+	return decide(FloorRefuse, "%sthis authority-bearing write requires a %s-tier session, but the "+
+		"dispatch attested for this PR is tier %q — BELOW the floor. Escalate to a strong-tier "+
+		"session to perform this write; delegation downward is fine, escalating an "+
+		"authority-bearing write upward is not. %s", floorHead, FloorTier, s.Tier, floorRecover)
 }
 
 func whyUnreadable(tl Timeline) string {

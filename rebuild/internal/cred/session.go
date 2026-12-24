@@ -168,12 +168,8 @@ func RoleToken(role, repo string) (token, path string, err error) {
 	if err != nil {
 		return fail(err, "cannot mint the %s App installation token for %s (%s)", role, owner, err)
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return fail(err, "cannot read the %s App installation token at %s", role, path)
-	}
-	if token = strings.TrimSpace(string(raw)); token == "" {
-		return fail(nil, "the %s App installation token at %s is empty", role, path)
+	if token, err = mintedToken(role, owner, path); err != nil {
+		return "", path, err
 	}
 	e = memoToken{token: token, path: path, at: time.Now()}
 	e.expires, _, _ = CacheExpiry(path)
@@ -181,6 +177,24 @@ func RoleToken(role, repo string) (token, path string, err error) {
 	memo[key] = e
 	memoMu.Unlock()
 	return token, path, nil
+}
+
+// mintedToken reads what a minter left at path.
+func mintedToken(role, owner, path string) (token string, err error) {
+	fail := func(cause error, format string, args ...any) (string, error) {
+		return "", kit.Unverifiable(fmt.Sprintf(format, args...), cause)
+	}
+	if path == "" {
+		return fail(nil, "the token minter returned no path for the %s App installation token on %s", role, owner)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fail(err, "cannot read the %s App installation token at %s", role, path)
+	}
+	if token = strings.TrimSpace(string(raw)); token == "" {
+		return fail(nil, "the %s App installation token at %s is empty", role, path)
+	}
+	return token, nil
 }
 
 // mintForVerb audits as desktoken does, whichever verb asked.

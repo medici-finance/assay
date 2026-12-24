@@ -84,12 +84,13 @@ func (it trustItem) payload() (*TrustPayload, error) {
 }
 
 func (g *GitHub) trust(repo Repo, number int, query string) (*TrustPayload, error) {
-	var out struct {
+	type gqlEnvelope struct {
 		Data struct {
 			Repository struct{ Issue, PullRequest *trustItem }
 		}
 		Errors gqlErrors
 	}
+	var out gqlEnvelope
 	if err := g.graphql(query, repoVars(repo, "number", number), &out); err != nil {
 		return nil, err
 	}
