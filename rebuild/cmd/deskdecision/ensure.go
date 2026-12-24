@@ -139,14 +139,14 @@ func (e *ensure) run() outcome {
 		return refused("%s frontmatter decision-issue: '%s' is not an issue number — set it to the bare number of the decision issue "+
 			"(or remove it) so ensure does not have to guess whether one exists", id, named)
 	}
-	e.forge, _, err = forge.Open(e.on, e.role)
+	err = e.open()
 	if named != "" {
 		n, _ := strconv.Atoi(num)
 		var item *forge.Issue
 		if err == nil {
 			item, err = e.forge.GetIssue(e.on, n)
 		}
-		if err != nil || item.Number != n {
+		if err != nil || item == nil || item.Number != n {
 			return unverifiable(err, "%s frontmatter names decision-issue #%s, which could not be read on %s — refusing to create "+
 				"(a duplicate gate issue is the expensive direction); retry next cycle", id, num, repo)
 		}
@@ -159,7 +159,7 @@ func (e *ensure) run() outcome {
 		}
 		if hit.number > 0 {
 			item, err := e.forge.GetIssue(e.on, hit.number)
-			if err != nil || item.Number != hit.number {
+			if err != nil || item == nil || item.Number != hit.number {
 				return unverifiable(err, "candidate decision issue #%d for %s could not be read on %s — refusing to create; retry next cycle",
 					hit.number, id, repo)
 			}
@@ -168,6 +168,19 @@ func (e *ensure) run() outcome {
 		return e.create(trigger)
 	}
 	return unverifiable(err, sweepFailed, repo)
+}
+
+// resolve is replaced in tests, which run without a forge.
+var resolve = forge.Open
+
+func (e *ensure) open() (err error) {
+	if resolve == nil {
+		return kit.Unverifiable("no forge resolver", nil)
+	}
+	if e.forge, _, err = resolve(e.on, e.role); err == nil && e.forge == nil {
+		err = kit.Unverifiable("the forge resolver returned no forge", nil)
+	}
+	return err
 }
 
 const sweepFailed = "could not sweep %s for existing decision issues — refusing to create (a duplicate gate issue is the expensive " +
@@ -271,7 +284,7 @@ func (e *ensure) find() (*marked, outcome) {
 // What cannot be read here is left to the search.
 func (e *ensure) labelled() (found []forge.IssueSearchResult) {
 	list, err := e.forge.ListIssues(e.on, forge.IssueListQuery{State: "all", Label: queueLabel})
-	if err != nil {
+	if err != nil || list == nil {
 		return nil
 	}
 	for _, s := range list.Issues {
@@ -280,7 +293,7 @@ func (e *ensure) labelled() (found []forge.IssueSearchResult) {
 		if !ok || !titled || ruling.NormalID(strings.TrimSpace(id)) != ruling.NormalID(e.brief.id) {
 			continue
 		}
-		if item, err := e.forge.GetIssue(e.on, s.Number); err == nil {
+		if item, err := e.forge.GetIssue(e.on, s.Number); err == nil && item != nil {
 			found = append(found, forge.IssueSearchResult{Number: s.Number, Body: item.Body})
 		}
 	}
@@ -371,7 +384,7 @@ func (e *ensure) create(trigger string) outcome {
 			"repo to route later filings", queueLabel, repo, queueLabel)
 	}
 	ref, err := e.forge.FileIssue(e.on, forge.IssueInput{Title: title, Body: body + "\n"})
-	if err == nil && ref.Number <= 0 {
+	if err == nil && (ref == nil || ref.Number <= 0) {
 		err = errors.New("the forge returned no issue")
 	}
 	if err != nil {

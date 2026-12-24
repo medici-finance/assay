@@ -87,3 +87,32 @@ func TestChildSecrets(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestTrustedExecutable(t *testing.T) {
+	dir := t.TempDir()
+	own := filepath.Join(dir, "tool")
+	if err := os.WriteFile(own, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		"usr/bin/git": "expected a canonical absolute installation path",
+		"/usr/../usr": "expected a canonical absolute installation path",
+		"/usr/bin":    "invalid installed file /usr/bin",
+		own:           "untrusted installation directory",
+		"/usr/none":   "no such file",
+	} {
+		if err := TrustedExecutable(path); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v; want %q", path, err, want)
+		}
+	}
+	links, _ := filepath.Glob("/usr/bin/*")
+	for _, l := range links {
+		if fi, err := os.Lstat(l); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			if err := TrustedExecutable(l); err == nil || !strings.Contains(err.Error(), "invalid installed file") {
+				t.Errorf("link %s: %v; want it refused", l, err)
+			}
+			return
+		}
+	}
+	t.Skip("no link in /usr/bin to try")
+}

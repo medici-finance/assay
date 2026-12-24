@@ -106,9 +106,8 @@ func TrustedFile(path string) (os.FileInfo, error) {
 
 // TrustedExecutable checks a program that is about to be given a credential.
 func TrustedExecutable(path string) error {
-	fi, err := TrustedFile(path)
-	if err == nil && fi.Mode().Perm()&0o111 == 0 {
-		err = fmt.Errorf("callout %q is not executable (mode %04o)", path, fi.Mode().Perm())
+	if _, err := TrustedFile(path); err != nil {
+		return err
 	}
-	return err
+	return checkCallout(path)
 }
