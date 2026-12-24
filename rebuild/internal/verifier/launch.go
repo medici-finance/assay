@@ -18,3 +18,9 @@ func dropped(kv string) bool {
 
 // LaunchEnv is the environment a Verify command runs in.
 func LaunchEnv() []string { return append(slices.DeleteFunc(os.Environ(), dropped), launchVars...) }
+
+// LaunchShell sets up the same environment in a POSIX shell.
+func LaunchShell() string {
+	return `for v in $(env | sed -n 's/^\([Gg][Ii][Tt]_[A-Za-z0-9_]*\)=.*/\1/p') SSH_ASKPASS; do unset "$v"; done` +
+		"\nexport " + strings.Join(launchVars, " ")
+}

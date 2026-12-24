@@ -35,8 +35,8 @@ func neutralName(login string) (best string) {
 	return best
 }
 
-// OnBehalfOfLine names the human a write is made for: by login on a private repository, by neutral name elsewhere.
-func OnBehalfOfLine(session, repo string) (string, error) {
+// Principal is the human a write is made for: by login on a private repository, by neutral name elsewhere.
+func Principal(repo string) (string, error) {
 	c := kit.EffectiveConfig()
 	login := norm(c.Bless.Login)
 	repo = strings.TrimSpace(repo)
@@ -69,6 +69,14 @@ func OnBehalfOfLine(session, repo string) (string, error) {
 				"world-readable write cannot be undone, and writing with no trailer at all would retire " +
 				"the guarantee every attribution check downstream depends on, so this verb refuses instead")
 		}
+	}
+	return subject, nil
+}
+
+func OnBehalfOfLine(session, repo string) (string, error) {
+	subject, err := Principal(repo)
+	if err != nil {
+		return "", err
 	}
 	line := onBehalfOf + " human:" + subject
 	if !attended(kit.ResolveSessionName(session)) {

@@ -684,7 +684,15 @@ func (g *GitHub) commitPinned(repo Repo, in WriteFileInput, parent string, extra
 // TreeEntry is one file below a listed directory.
 type TreeEntry struct{ Path, Mode, OID string }
 
-// ListTree lists every file below a directory at a commit, with its mode and id.
+// ListTree lists every file below a directory at a commit, with its mode and id. Only GitHub serves it.
+func ListTree(f Forge, repo Repo, commit, dir string) ([]TreeEntry, error) {
+	g, ok := backendOf(f).(*GitHub)
+	if !ok {
+		return nil, unknown("could-not-check: ReadTreeListing is served only by the GitHub backend for %s", repo.Slug())
+	}
+	return g.listTree(repo, commit, dir)
+}
+
 func (g *GitHub) listTree(repo Repo, commit, dir string) ([]TreeEntry, error) {
 	where := fmt.Sprintf("%s at %s on %s", dir, commit, repo.Slug())
 	if !commitID.MatchString(commit) {
