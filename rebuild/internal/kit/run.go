@@ -149,7 +149,7 @@ func (r ToolRun) FailVerbatim(code int, msg string) *DeskError {
 	return &DeskError{Code: code, Msg: Scrub(msg), Err: r.Err, Cmd: r.CommandLine(), Stderr: r.SaidAll(), ExitStatus: r.ExitCode}
 }
 
-const calloutOutputLimit = 64 << 10
+const CalloutOutputLimit = 64 << 10
 
 // Callout is an operator's own policy program. It must be an executable only its owner could have changed.
 type Callout struct {
@@ -202,7 +202,7 @@ type limitedBuffer struct {
 }
 
 func (l *limitedBuffer) Write(p []byte) (int, error) {
-	n := min(len(p), calloutOutputLimit-l.Len())
+	n := min(len(p), CalloutOutputLimit-l.Len())
 	l.over = l.over || n < len(p)
 	l.Buffer.Write(p[:n])
 	return len(p), nil
