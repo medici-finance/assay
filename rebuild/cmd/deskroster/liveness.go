@@ -22,10 +22,6 @@ func openForge(repo string) (forge.Forge, forge.Repo, error) {
 		return nil, on, kit.Unverifiable("cannot resolve the deskroster App role to read "+repo+
 			" — the roster's typed PR reads authenticate as a minted App token, never an ambient gh identity", err)
 	}
-	forge.Minter = func(role string, on forge.Repo) (string, error) {
-		token, _, err := cred.RoleToken(role, on.Slug())
-		return token, err
-	}
 	f, _, err := forge.Open(on, role)
 	return f, on, err
 }

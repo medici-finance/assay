@@ -10,12 +10,18 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/medici-finance/assay/rebuild/internal/cred"
+	"github.com/medici-finance/assay/rebuild/internal/forge"
 	"github.com/medici-finance/assay/rebuild/internal/kit"
 	envelope "github.com/medici-finance/assay/rebuild/internal/preflight"
 	"github.com/medici-finance/assay/rebuild/internal/topology"
 )
 
 func main() {
+	forge.Minter = func(role string, on forge.Repo) (string, error) {
+		token, _, err := cred.RoleToken(role, on.Slug())
+		return token, err
+	}
 	verbs := map[string]func([]string) error{
 		"set": set, "drop": drop, "list": func([]string) error { return list() }, "mine": mine, "repos": repos, "apps": apps,
 		"width": showWidth, "capacity": capacity, "preflight": preflight, "liveness": liveness,
