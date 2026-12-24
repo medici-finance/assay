@@ -46,9 +46,9 @@ type option struct{ letter, text string }
 // ParseOptions reads the options section of a decision text as a reader sees it. keepFormat leaves invisible
 // format characters in the texts.
 func ParseOptions(body string, keepFormat bool) Options {
-	shown := func(s string) string { return trim(printable(plain(s), keepFormat)) }
+	shown := func(s string) string { return trim(printable(Plain(s), keepFormat)) }
 	var all, named []option
-	for _, l := range optionsSection(textLines(VisibleText(body))) {
+	for _, l := range optionsSection(TextLines(VisibleText(body))) {
 		if m := optionLine.FindStringSubmatch(trim(l)); m != nil {
 			all = append(all, option{strings.ToUpper(m[1]), m[2]})
 		}
@@ -112,10 +112,14 @@ func cutRecommended(s string) (string, int) {
 	return b.String() + s[last:], n
 }
 
-func textLines(s string) []string { return strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") }
+// TextLines splits a forge text into lines without carriage returns.
+func TextLines(s string) []string { return strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") }
 
-// plain drops bold and code marks.
-func plain(s string) string { return strings.NewReplacer("**", "", "`", "").Replace(s) }
+// Plain drops bold and code marks.
+func Plain(s string) string { return strings.NewReplacer("**", "", "`", "").Replace(s) }
+
+// Clean drops control and invisible format characters.
+func Clean(s string) string { return printable(s, false) }
 
 func printable(s string, keepFormat bool) string {
 	return strings.Map(func(r rune) rune {
@@ -129,10 +133,10 @@ func printable(s string, keepFormat bool) string {
 // optionsSection is what follows the options heading. After a bold "Options" it ends at the next bold label
 // that is not part of a list item.
 func optionsSection(lines []string) []string {
-	if sec, ok := section(lines, optionsHeading); ok {
+	if sec, ok := Section(lines, optionsHeading); ok {
 		return sec
 	}
-	sec, _ := section(lines, optionsBold)
+	sec, _ := Section(lines, optionsBold)
 	inItem, afterBlank := false, true
 	for i, l := range sec {
 		if blank(l) {
@@ -150,7 +154,8 @@ func optionsSection(lines []string) []string {
 	return sec
 }
 
-func section(lines []string, head *regexp.Regexp) ([]string, bool) {
+// Section is what follows the first line head matches, up to the next heading.
+func Section(lines []string, head *regexp.Regexp) ([]string, bool) {
 	for i, l := range lines {
 		if !head.MatchString(l) {
 			continue
@@ -170,7 +175,7 @@ func section(lines []string, head *regexp.Regexp) ([]string, bool) {
 func VisibleText(body string) string {
 	var lines []string
 	fence, hidden := "", false
-	for _, line := range textLines(body) {
+	for _, line := range TextLines(body) {
 		if hidden {
 			_, after, ok := strings.Cut(line, "-->")
 			if !ok {

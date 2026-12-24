@@ -110,7 +110,7 @@ var (
 // markedBrief is the board id of the one brief an issue is marked with, or "".
 func markedBrief(body string) string {
 	brief := ""
-	for _, l := range textLines(body) {
+	for _, l := range TextLines(body) {
 		m := briefMark.FindStringSubmatch(trim(l))
 		if m == nil {
 			continue
@@ -128,9 +128,9 @@ func markedBrief(body string) string {
 }
 
 func contentLines(body string) (out []string) {
-	for _, l := range textLines(body) {
+	for _, l := range TextLines(body) {
 		if !commentStart.MatchString(l) && !blank(l) {
-			out = append(out, printable(plain(trim(l)), false))
+			out = append(out, Clean(Plain(trim(l))))
 		}
 	}
 	return out
