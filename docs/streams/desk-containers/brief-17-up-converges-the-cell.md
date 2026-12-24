@@ -705,5 +705,91 @@ Uncovered rows:
 
 Fail-first for rows 1 and 2 is owed and was not run in this container pass (see above). Status stays implemented.
 
+Acceptance-Changes: 1=Command,2=Command,3=Command,4=Command,5=Command+Expect,6j=Command,6=Command,6a=Command+Expect,6b=Command,7=Command+Expect
+Verification-Table: delivery=ea4d3339cc4b187bdce86cb7cf73d49e6b94d883 base=40523f81d6a0eed23eede1aa1175064e7fa2459c original=716a74574ffe5d404f727dcac7c98a1e6b1bd5b3
+Acceptance-Transition: link=1 amendment=ba57f6e07329f6c1109d831de46e5b155ababc0a approval=https://github.com/medici-finance/assay/issues/9712#issuecomment-8012556837
+Acceptance-Transition: link=2 amendment=e5b9e7ad95fe69e94b871da0865d350c7265a0a1 approval=https://github.com/medici-finance/assay/issues/9712#issuecomment-8012557881
+Acceptance-Transition: link=3 amendment=9d600508c792ecbefd03b7788a64bab38cda250c approval=https://github.com/medici-finance/assay/issues/9712#issuecomment-8012558961
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `go -C tools/desk test ./cmd/cellctl/ -run '^TestUpConverge$' -count=1 -v -timeout 300s > "${TMPDIR:-/tmp}/b17-r1.out" 2>&1 && grep -F -e '--- PASS: TestUpConverge (' "${TMPDIR:-/tmp}/b17-r1.out" && grep -F -e '--- PASS: TestUpConverge/all_absent' "${TMPDIR:-/tmp}/b17-r1.out" && grep -F -e '--- PASS: TestUpConverge/two_up,_one_stale,_two_absent' "${TMPDIR:-/tmp}/b17-r1.out" && grep -F -e '--- PASS: TestUpConverge/role_subset' "${TMPDIR:-/tmp}/b17-r1.out"` | pass exit=0 | sha256:f228adee9e57 | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `go -C tools/desk test ./cmd/cellctl/ -run '^TestUpConvergeNeverTouchesLiveRole$' -count=1 -v -timeout 300s > "${TMPDIR:-/tmp}/b17-r2.out" 2>&1 && grep -F -e '--- PASS: TestUpConvergeNeverTouchesLiveRole' "${TMPDIR:-/tmp}/b17-r2.out"` | pass exit=0 | sha256:8c2486193701 | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `go -C tools/desk test ./cmd/cellctl/ -run '^TestUpConvergeSerialLaunch$' -count=1 -v -timeout 300s > "${TMPDIR:-/tmp}/b17-r3.out" 2>&1 && grep -F -e '--- PASS: TestUpConvergeSerialLaunch' "${TMPDIR:-/tmp}/b17-r3.out"` | pass exit=0 | sha256:252c6be0bb80 | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `go -C tools/desk test ./cmd/cellctl/ -run '^TestCLINonHelpParity$' -count=1 -v -timeout 300s > "${TMPDIR:-/tmp}/b17-r4a.out" 2>&1 && grep -F -e '--- PASS: TestCLINonHelpParity' "${TMPDIR:-/tmp}/b17-r4a.out" && go -C tools/desk test ./cmd/cellctl/ -run '^TestCLICompatDoc$' -count=1 -v -timeout 300s > "${TMPDIR:-/tmp}/b17-r4b.out" 2>&1 && grep -F -e '--- PASS: TestCLICompatDoc' "${TMPDIR:-/tmp}/b17-r4b.out" && grep -F -e 'now also a disposition line for a role that is already up or stale' docs/cellctl-cli-compat.md` | pass exit=0 | sha256:2c428bd0fc7e | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `n=0; go -C tools/desk build -o "${TMPDIR:-/tmp}/b17-cellctl" ./cmd/cellctl && for c in tmux herdr orca; do o="${TMPDIR:-/tmp}/b17-r5-$c"; PARITY_ONLY="/claude/$c/up" CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B="${TMPDIR:-/tmp}/b17-cellctl" bash tools/cellctl/tests/parity.test.sh > "$o-claude.out" 2>&1 && grep -F -x -e 'parity: 4 cells, 0 divergent' "$o-claude.out" && { PARITY_ONLY="/codex/$c/up" CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B="${TMPDIR:-/tmp}/b17-cellctl" bash tools/cellctl/tests/parity.test.sh > "$o-codex.out" 2>&1; grep -E -x -e 'parity: 4 cells, [0-2] divergent' "$o-codex.out"; } && ! grep -E -e 'DIVERGENT +container/' -e 'DIVERGENT +scrubbed/' "$o-codex.out" && n=$((n+1)); done; test "$n" -eq 3` | pass exit=0 | sha256:fb2564b9addb | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6j | `go -C tools/desk test ./cmd/cellctl/ -run '^TestUpEmitsCellOpV1$' -count=1 -v -timeout 300s > "${TMPDIR:-/tmp}/b17-r6j.out" 2>&1 && grep -F -e '--- PASS: TestUpEmitsCellOpV1' "${TMPDIR:-/tmp}/b17-r6j.out"` | pass exit=0 | sha256:3c6282c227cd | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `statusgen --root . --lint > "${TMPDIR:-/tmp}/b17-r6.out" 2>&1; grep -F -e 'LINT: ' "${TMPDIR:-/tmp}/b17-r6.out" && ! grep -q -E -e '^PROBLEM: .*desk-containers/17' -e '^PROBLEM: .*desk-containers:17' -e '^PROBLEM: .*desk-containers/brief-17-' "${TMPDIR:-/tmp}/b17-r6.out"` | pass exit=0 | sha256:78bc3dbe3d17 | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6a | `statusgen --root . --consumers --brief desk-containers/17 --delivery ea4d3339cc4b187bdce86cb7cf73d49e6b94d883 --base 40523f81d6a0eed23eede1aa1175064e7fa2459c > "${TMPDIR:-/tmp}/b17-r6a.out" 2>&1 && grep -F -x -e 'summary: 2 corroborated, 0 disproved, 4 unchecked, 0 brief(s) claiming nothing' "${TMPDIR:-/tmp}/b17-r6a.out"` | pass exit=0 | sha256:36773567f7d8 | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6b | `go -C tools/desk test ./cmd/cellctl/ -run '^TestUpPlanApply$' -count=1 -v -timeout 300s > "${TMPDIR:-/tmp}/b17-r6b.out" 2>&1 && grep -F -e '--- PASS: TestUpPlanApply' "${TMPDIR:-/tmp}/b17-r6b.out"` | pass exit=0 | sha256:8699275fbf8c | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `` | could-not-run exit=- — the Verify row has no command | sha256:e3b0c44298fc | 2026-12-23 | assay-verifier-app[bot] @ cd861155f48f67ab46dfe50fa49cee064c8dc223 (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#9725 run=ae40e0937de75a34bf6ba4a39d6e67739d6d9767d4c96d28f6f497a63d931f27 source=cd861155f48f67ab46dfe50fa49cee064c8dc223 brief=docs/streams/desk-containers/brief-17-up-converges-the-cell.md model=claude-opus-5-6 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+### Verification, 2026-12-23 (brief version 4)
+
+This entry is on brief version 4 and replaces the 2026-12-19 one (the 8/10 container pass directly above, whose record is dated 2026-12-19). It is a fresh run of the whole table at merged main cd861155f48f (the dispatch source) by a non-implementer verifier (claude-opus-5-6, strong tier), desk tools v1.0.107, darwin arm64 host. Admission: `deskdispatch --check-verifier` exit 0 before any row (run ae40e0937de7, dispatch record medici-finance/assay#9725), and exit 0 again after this Evidence edit. The run used `--acceptance-forge` with the three approvals on medici-finance/assay#9712 (versions 2, 3 and 4). The tool read all three links and refused none.
+
+Attempts, in order:
+
+- Two protected fail-first starts ran zero rows. The first (23:33:54Z to 23:36:19Z) carried a `--dry-run` flag of the verifier's own and was refused with `protected fail-first requires a complete approved transition on the admitted host with --root and --base-log`. The second (23:42:19Z to 23:44:32Z) used the documented command without that flag and was refused with `protected fail-first: row "7" needs a unique number and a runnable host command`. The tool therefore cannot combine the acceptance record with `--fail-first` on this table while row 7 has no command.
+- Substitute base run by hand (23:45:11Z to 23:47:06Z): the nine approved commands, taken from the version 4 table, ran in a scratch clone at the first parent 40523f81d6a0. This is a supplemental observation. It is not a tool-recorded fail-first witness.
+- Head run (23:47:13Z to 00:07:40Z): the full table with the acceptance record and without `--fail-first`. It wrote the witness above.
+
+Rows, graded as the witness grades them, with the hand base result:
+
+- Row 1: pass, exit 0. Base: red, exit 1 (`no tests to run`; the converge test arrives with the delivery).
+- Row 2: pass, exit 0. Base: red, exit 1, for the same reason.
+- Row 3: pass, exit 0. Base: red, exit 1, for the same reason. The mutant the Expect names was shown failing in a throwaway copy outside the home: with every absent role launched before any lease gate, the test fails with `launches overlapped: [worker-desk started before the-desk was ready ...]`.
+- Row 4: pass, exit 0. Base: red, exit 1. Both Go tests pass there and the compat-doc sentence is absent.
+- Row 5: pass, exit 0. Base: green, exit 0. Pass, non-discriminating: it is a parity guard, and every risk answer is no.
+- Row 6j: pass, exit 0. Base: red, exit 1 (`no tests to run`).
+- Row 6: pass, exit 0. Base: green, exit 0. Pass, non-discriminating. The lint line reads `LINT: FAIL 6 problem(s)` and none of the six names this brief. A supplemental lint in a scratch clone of the same source also counts six, on agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16, each a protected table whose approval that offline lint could not check.
+- Row 6a: pass, exit 0. The summary line matches the version 4 Expect (`2 corroborated, 0 disproved, 4 unchecked`), so the stale count of medici-finance/assay#9418 is repaired. Base: no result, exit 2, because the delivery commit is not an ancestor of the base checkout.
+- Row 6b: pass, exit 0. Base: red, exit 1 (`no tests to run`).
+- Row 7: could-not-run on the witness (`the Verify row has no command`). The hand run below met the row's Expect, and it is not credited.
+
+Rows 1 and 2 are the rows the selector treats as risk-bearing, through the word "live" in their Expect cells. Both are red at base and green at head. At base they are red because the tests do not exist there, so this shows that the delivery added them. It does not show how they behave against the old code.
+
+Row 7 hand run (23:40:47Z to 23:41:30Z), by this verifier on an expect pty, in an `env -i` shell with fresh HOME, CELLS_ROOT and TMUX_TMPDIR directories under a short temporary path, a private tmux server, an empty roster, stub harnesses, a cellctl built from this source and a local bare clone as origin.
+
+One setting goes beyond the row's text. The first attempt used default cell settings: its first `up` exited 1 because verify-desk was refused, as the scratch cell has no verifier App identity to wire into a per-session verify root. The other four roles launched. That cell was stopped and deleted. The refusal names the remedy, `CELL_VERIFY_SHARED_ROOTS=1` in cell.env, and the second attempt used it. The results below are from the second attempt.
+
+First run, `cellctl up dc17 --cockpit tmux --no-attach`, exit 0:
+
+```
+[up] ROLE         STATE          DETAIL
+[up] the-desk     up
+[up] review-desk  up
+[up] verify-desk  up
+[up] intake-desk  up
+[up] worker-desk  up
+```
+
+The verify-desk lease holder (pid 73826) and its harness child (pid 74587) were then killed with SIGKILL, after `ps` and `lsof` showed both in the scratch cell. The holder pid was read from owner.lock.holder beside the lock, because owner.lock itself is empty. `cellctl up dc17 --plan` exited 0 and printed plan `bold-magpie` with one action, `reconcile-verify-desk`. `cellctl up dc17 --cockpit tmux --apply bold-magpie`, with the confirm code typed at its prompt, exited 0:
+
+```
+[up] ROLE         STATE          DETAIL
+[up] the-desk     already-up     pid 72171 since 2026-12-23T23:40:48Z
+[up] review-desk  already-up     pid 73030 since 2026-12-23T23:40:50Z
+[up] verify-desk  reconciled+up
+[up] intake-desk  already-up     pid 74668 since 2026-12-23T23:40:54Z
+[up] worker-desk  already-up     pid 75504 since 2026-12-23T23:40:57Z
+```
+
+The four live roles kept their pids and tmux windows, and verify-desk came back in a new window. `cellctl down dc17` exited 0. One process outlived it: the pane shell of the killed verify-desk window (pid 73820), spinning on CPU and ignoring SIGTERM. It was confirmed as the scratch cell's own and stopped by pid with SIGKILL. The scratch directories were deleted.
+
+Why row 7 is not credited: statusgen v1.0.107 credits a row only through a passing execution witness for that row, and it has no exemption for a gate:model row with no command. The hand run is therefore recorded here as prose, with no hand-typed witness row.
+
+Risk-bearing value. Enumerated over the ea4d3339cc4b diff; the up path has no commits since the previous pass at 2842dd8e08c1. `upStagger = 2 * time.Second` @ tools/desk/cmd/cellctl/up.go:692, `upPoll = 100 * time.Millisecond` @ tools/desk/cmd/cellctl/up_converge.go:65, `upDefaultLeaseWait = 2 * time.Minute` @ tools/desk/cmd/cellctl/up_converge.go:68, `launched := time.Now().UTC().Add(-time.Second)` @ tools/desk/cmd/cellctl/up_converge.go:325, `maxDraws = 64` @ tools/desk/internal/cellop/planid.go:90, the confirm-word index `v % n` @ tools/desk/internal/cellop/planid.go:81, and the retired confirm form `^[0-9a-f]{8}$` @ tools/desk/internal/cellop/plan.go:30. Each is a reversible wait, poll, retry or display bound, so they rank last. The risk line is all `no` and the item is not irreversible, so no RISK-VALUE derivation is owed.
+
+Uncovered rows:
+- Row 7, the gate:model hand-run TTY flow (no command). Disposition: could-not-run on the witness; the hand run above met the Expect. Reason: the tools have no way to credit a row without a command. Next actor: the owner of the rows 5 and 7 ruling (medici-finance/assay#5211), to choose a credit path for a hand-run row or a runnable form of row 7.
+
+Status stays implemented.
+
+**VERIFY: BLOCKED** — 9/10 rows pass on the witness (rows 1, 2, 3, 4, 5, 6j, 6, 6a and 6b), and no acceptance obligation was checked and failed. Row 7 is uncovered on the witness.
+
 ## Review
 Gate: model. All four risk answers are no: `up` only adds windows and only clears state through a desk-containers/15 plan applied by interactive confirm. The reviewer checks rows 2, 3 and 7.
