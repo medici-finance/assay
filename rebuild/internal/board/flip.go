@@ -203,7 +203,8 @@ var (
 type heldRow struct {
 	key    string
 	number int
-	sha    string
+	sha    string // "" when unknown
+	repo   string
 }
 
 // reconcileHeld is the held list the last reconcile on this branch recorded in its commit message.
@@ -255,7 +256,7 @@ func (l *landedRead) heldRows(body string) (rows []heldRow) {
 				full = c.sha
 			}
 		}
-		rows = append(rows, heldRow{stream + "/" + num, number, full})
+		rows = append(rows, heldRow{key: stream + "/" + num, number: number, sha: full})
 	}
 	return rows
 }
@@ -268,7 +269,7 @@ type recordOwed struct {
 }
 
 // applyHolds marks the rows Next-up must hold back: phantoms, and delivered rows that owe a record.
-func (v *View) applyHolds() {
+func (v *View) applyHolds(dispatch bool) {
 	finds, _ := v.phantoms(v.streams)
 	owed := map[string]heldRow{}
 	for _, f := range finds {
@@ -278,12 +279,14 @@ func (v *View) applyHolds() {
 		f.row.PhantomHeld, f.row.PhantomFlip = f.hold, f.flip.state()
 		if f.flip.state() == flipHeld {
 			key := filepath.Base(f.stream.Dir) + "/" + f.row.Num
-			owed[key] = heldRow{key, f.pr.number, f.pr.sha}
+			owed[key] = heldRow{key, f.pr.number, f.pr.sha, f.pr.repo}
 		}
 	}
+	unjudged := map[string]bool{} // a dispatch holds what the reconcile lists without judging it again
 	for _, c := range v.reconcileHeld() {
 		if _, ok := owed[c.key]; !ok {
 			owed[c.key] = c
+			unjudged[c.key] = dispatch
 		}
 	}
 	status, waits := map[string]string{}, map[string][]string{}
@@ -297,6 +300,10 @@ func (v *View) applyHolds() {
 		}
 	}
 	for c := range v.owing(owed) {
+		if unjudged[c.key] {
+			c.row.RecordOwed = &recordOwed{}
+			continue
+		}
 		held, flip := owed[c.key], v.flips()[c.key]
 		if flip.state() != flipHeld {
 			continue
@@ -341,7 +348,10 @@ func (v *View) owing(owed map[string]heldRow) func(func(owingRow) bool) {
 
 // deliveryDoubt questions a delivery whose commit touched only documents.
 func (v *View) deliveryDoubt(h heldRow) string {
-	if h.sha == "" {
+	if alteredGit() != "" {
+		return ""
+	}
+	if h.sha == "" || h.repo != "" {
 		return ""
 	}
 	out, err := v.git.run("diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-z", h.sha+"^1", h.sha)
@@ -387,7 +397,7 @@ func owedRecord(id string, h heldRow, problems []string, bf *BriefFile, doubt st
 	} else if dr := "DR-" + strings.ReplaceAll(id, "/", "-"); decisionIDRe.MatchString(dr) {
 		record = dr
 	}
-	ro := &recordOwed{PR: fmt.Sprintf("PR #%d", h.number), Doubt: doubt, Blocking: blocking, Owner: "driver"}
+	ro := &recordOwed{PR: fmt.Sprintf("PR %s#%d", h.repo, h.number), Doubt: doubt, Blocking: blocking, Owner: "driver"}
 	if design {
 		ro.Missing = append(ro.Missing, "design record")
 	}

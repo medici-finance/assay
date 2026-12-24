@@ -43,6 +43,9 @@ type placement struct {
 	queue int
 	owner string
 	act   func() string
+
+	gate                string
+	risky, irreversible bool
 }
 
 const (
@@ -256,19 +259,28 @@ func say(format string, a ...any) func() string {
 	return func() string { return fmt.Sprintf(format, a...) }
 }
 
+func to(queue int, owner string, act func() string) placement {
+	return placement{queue: queue, owner: owner, act: act}
+}
+
 func (v *View) placed(s *Stream, b *Brief) placement {
 	return once(v, "placed "+s.Name+"/"+b.Num, func() placement {
-		switch s.Status {
-		case "paused":
-			return placement{queue: waitPaused}
-		case "parked":
-			return placement{queue: waitParked}
-		}
 		w := waiting{v: v, s: s, b: b, gate: b.Gate, blockedBy: b.BlockedBy, evidence: b.Evidence}
-		if unread := w.load(); unread != "" {
-			return placement{waitUnchecked, verifyDesk, say("could-not-check: %s", unread)}
+		unread := w.load()
+		var p placement
+		switch {
+		case s.Status == "paused":
+			p.queue = waitPaused
+		case s.Status == "parked":
+			p.queue = waitParked
+		case unread != "":
+			p = to(waitUnchecked, verifyDesk, say("could-not-check: %s", unread))
+		default:
+			p = w.place()
 		}
-		return w.place()
+		p.gate, p.irreversible = w.gate, w.irreversible
+		p.risky = w.irreversible || w.file != nil && w.file.anyRisk()
+		return p
 	})
 }
 
@@ -308,7 +320,7 @@ func (w *waiting) load() (unread string) {
 
 func (w *waiting) place() placement {
 	unchecked := func(format string, a ...any) placement {
-		return placement{waitUnchecked, verifyDesk, say("could-not-check: "+format, a...)}
+		return to(waitUnchecked, verifyDesk, say("could-not-check: "+format, a...))
 	}
 	if hidden := hiddenFrom(w.evidence); hidden != "" {
 		return unchecked("Evidence holds an unterminated HTML comment (`%s`) — every row after it is hidden", hidden)
@@ -336,12 +348,12 @@ func (w *waiting) place() placement {
 	if w.verdict == briefdoc.VerdictPass && (w.gate == "human" || w.irreversible) ||
 		w.gate == "human" && w.b.Status == "verified" && w.verdict != briefdoc.VerdictFail {
 		if w.witnessFirst() {
-			return placement{waitDesk, verifyDesk, w.witnessAct}
+			return to(waitDesk, verifyDesk, w.witnessAct)
 		}
 		if blocker != nil {
-			return placement{waitHuman, "driver", w.heldAct}
+			return to(waitHuman, "driver", w.heldAct)
 		}
-		return placement{waitHuman, "driver", w.signOff}
+		return to(waitHuman, "driver", w.signOff)
 	}
 	kind := ""
 	if blocker != nil {
@@ -349,24 +361,24 @@ func (w *waiting) place() placement {
 	}
 	switch {
 	case in(kind, "implementation", "check-definition") && blockerRefRe.MatchString(strings.TrimSpace(blocker.BlockerRef)):
-		return placement{waitRework, "worker", say("fix, cite %s", strings.TrimSpace(blocker.BlockerRef))}
+		return to(waitRework, "worker", say("fix, cite %s", strings.TrimSpace(blocker.BlockerRef)))
 	case kind == "human-action":
-		return placement{waitHuman, "driver", say("human action, cite %s", blocker.ref())}
+		return to(waitHuman, "driver", say("human action, cite %s", blocker.ref()))
 	}
 	if w.b.Status == "verified" && w.gate == "model" && in(strings.TrimSpace(w.b.Reviewed), "", "—", "-") && blocker == nil {
-		return placement{waitRunner, "CI auto-flip", say("none; stuck after one main run → file")}
+		return to(waitRunner, "CI auto-flip", say("none; stuck after one main run → file"))
 	}
 	if act, blocked := w.envAct(unrun); blocked {
-		return placement{waitEnv, "operator", say("%s", act)}
+		return to(waitEnv, "operator", say("%s", act))
 	}
 	if w.gate == "model" && len(unrun) > 0 && w.verdict != briefdoc.VerdictFail && blocker == nil &&
 		!slices.ContainsFunc(unrun, func(r rowRuns) bool { return !r.offline() }) {
-		return placement{waitRunner, "verify runner", say("none")}
+		return to(waitRunner, "verify runner", say("none"))
 	}
 	if w.needsJudge(unrun) {
-		return placement{waitDesk, verifyDesk, say("dispatch one judge")}
+		return to(waitDesk, verifyDesk, say("dispatch one judge"))
 	}
-	return placement{waitDesk, verifyDesk, say("triage, then re-bucket")}
+	return to(waitDesk, verifyDesk, say("triage, then re-bucket"))
 }
 
 // witnessFirst is whether a passed brief still lacks the witnesses its closing gate will ask for, and a run can add them.
@@ -455,24 +467,6 @@ func (w *waiting) signOff() string {
 		return "close the sign-off card"
 	}
 	return "sign off the PASS verdict (no sign-off card is raised for this brief)"
-}
-
-var (
-	heldWordRe    = regexp.MustCompile(`(?i)\b(HELD|could-not-check)\b`)
-	heldCommentRe = regexp.MustCompile(`(?s)<!--(?:>|->|.*?-->)`)
-)
-
-// heldUnanswered is whether a passed brief's Evidence still records a refused row nobody has answered.
-func (v *View) heldUnanswered(bf *BriefFile, evidence string) bool {
-	text := evidence
-	for i := 0; i < 8 && heldCommentRe.MatchString(text); i++ {
-		text = heldCommentRe.ReplaceAllString(text, "")
-	}
-	if !heldCommentRe.MatchString(text) && !heldWordRe.MatchString(evidence) && !heldWordRe.MatchString(text) && !strings.Contains(evidence, "~~") {
-		return false
-	}
-	gap("refused rows of a passed human gate")
-	return false
 }
 
 // standingBlocker is the recorded result that still stands in the way. A fail is answered by a pass run on a later day.

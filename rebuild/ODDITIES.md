@@ -6,6 +6,13 @@ One line each: tool, input, what it does, where in the old source.
 - `statusgen --lint`: a renamed stream README never finds its old stamps, since `git diff -M` is asked about the new path alone; every stamp in it reads as gained. `humanstamp.go` `detectRename`.
 - `statusgen --lint --diff-base`: every notice keeps the `NOTICE:` lead it was read back with, so it prints `NOTICE: NOTICE:`. `difflint.go` `emitDiffLintResult`.
 - `statusgen --lint --json`: a refused configuration prints the plain `LINT: REFUSED` line, not JSON. `main.go`.
+- `statusgen --roadmap`: the page style holds `%!;(MISSING)`, a percent sign read as a format verb. `roadmap.go`.
+- `statusgen --roadmap`: blockers and P0 findings are matched to a stream by name prefix, so `web` also takes those of `web-old`. `roadmap.go`.
+- `statusgen --register-links`: bare ids become links only when the root is `.`. `registerlinks.go`.
+- `statusgen --bottleneck`: the shift check compares a stage's label with a stage's name, which never match for some stages. `bottleneck.go`.
+- `statusgen --export-evidence`: an `authored:` of only blanks ends the program with a Go panic. `evidenceexport.go`.
+- `statusgen`: under a `GIT_CONFIG_COUNT` it does not know, the reads behind an evidence repair refuse. `gitcore_read.go`.
+- `statusgen --lint`: a risk table with two bad values names whichever its map yields first, so the message varies between runs. `brieffile.go`, `parseRisk`; the same for several published aliases in the register migration message.
 - every GitHub call: an error whose message holds the digits 429 anywhere (an issue number, say) counts as rate limited (`forge_github.go`, `GhRateLimitSignature`).
 - deskdecision ensure: `--repo a/b/c` is taken as owner `a` and name `b/c` and asked of the forge (`decisionensure.go`, `run`).
 - deskdecision ensure: a brief that says `decision-issue: 99999999999999999999` is looked up as the largest integer (`decisionensure.go`, `run`).
@@ -49,6 +56,10 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - preflight "write transport probe failed" (`checkWriteTransport`): the old probe never returned an error; every failure is an inconclusive or rejected verdict, which are kept.
 - `DeliveredLocalBrief`'s comparison of the brief's repository: a trailer never carries one there.
 - `deskkit/leakshape.go`: only its own test calls it. "avatar: unknown glyph", "avatar: bad hex colour" and the panics on a command declared wrongly: mistakes in the program's own tables, which the compiler or a test now finds.
+- statusgen "register integrity: reading findings" and "id format: reading findings": the register is read once before, and a failure there ends the run.
+- statusgen `enforcement-status`: the check that its own table has no empty, repeated or unknown entry; the table is a constant.
+- statusgen `darSyncCheck`; issueflow's full verification-handoff assessment; coverage's pattern bindings and dependency manifests: no caller passes what they need.
+- statusgen `--roadmap` "no ladder computed this run", `--export-audit-pack` "the sdlc/02 rollup itself could not be read", and the scan publisher's check of its own data shape: each needs the program to disagree with itself.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
 
 Refusals that belong to commands not yet ported, for their builders: `ChangesOnBranch` (deskevidence); the claim-release lease, the trust query over its own client and the finding ledger in `reviewfinding.go` (deskpost); `ReadForgeBody` and the repository fetcher in `repovis.go` (deskrelease, deskpost); "invalid tool name" (deskdispatch).

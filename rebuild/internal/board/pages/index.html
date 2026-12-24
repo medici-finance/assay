@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{esc .Title}}</title>
+<style>
+  :root {
+    --bg: {{.Bg}}; --surface: {{.Surface}}; --blue: {{.Accent}}; --green: #00CC66;
+    --amber: #F59E0B; --red: #EF4444; --text: #E2E8F0; --text2: #94A3B8;
+    --border: #1E293B;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; padding: 24px; }
+  h1 { font-size: 24px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+  .subtitle { color: var(--text2); font-size: 13px; margin-bottom: 24px; }
+  .subtitle code { background: var(--surface); padding: 1px 6px; border-radius: 4px; }
+  .section { margin-bottom: 24px; }
+  .section h2 { font-size: 16px; font-weight: 600; margin-bottom: 12px; color: var(--text); }
+  .bar-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .bar-seg { height: 24px; border-radius: 4px; min-width: 20px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #fff; }
+  .bar-seg.todo { background: #475569; }
+  .bar-seg.in-progress { background: var(--blue); }
+  .bar-seg.implemented { background: var(--amber); }
+  .bar-seg.verified { background: #06B6D4; }
+  .bar-seg.done { background: var(--green); }
+  .bar-seg.blocked { background: var(--red); }
+  .bar-label { font-size: 12px; color: var(--text2); }
+  .goal-mix { display: flex; gap: 16px; flex-wrap: wrap; }
+  .goal-card { background: var(--surface); border-radius: 8px; padding: 12px 16px; min-width: 140px; }
+  .goal-card .label { font-size: 12px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.5px; }
+  .goal-card .counts { font-size: 18px; font-weight: 700; }
+  .goal-card .counts span { font-size: 12px; font-weight: 400; color: var(--text2); }
+  .ladder-panel { background: var(--surface); border-radius: 8px; padding: 12px 16px; }
+  .ladder-line { font-size: 15px; font-weight: 600; }
+  .ladder-note { font-size: 12px; color: var(--amber); margin-top: 4px; }
+  .inversion { background: var(--surface); border-left: 3px solid var(--amber); border-radius: 0 8px 8px 0; padding: 10px 16px; font-size: 13px; color: var(--amber); margin-bottom: 12px; }
+  .nextup-rows { font-size: 13px; }
+  .nextup-rows .item { padding: 4px 0; }
+  .nextup-rows a { color: var(--blue); text-decoration: none; }
+  .nextup-rows a:hover { text-decoration: underline; }
+  .exceptions-strip { font-size: 13px; }
+  .exceptions-strip .exc { padding: 6px 12px; border-radius: 6px; margin-bottom: 6px; }
+  .exc.red { background: rgba(239,68,68,0.15); border-left: 3px solid var(--red); }
+  .exc.amber { background: rgba(245,158,11,0.15); border-left: 3px solid var(--amber); }
+  .no-exceptions { color: var(--green); font-size: 13px; }
+  table { width: 100%!;(MISSING) border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--text2); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  td a { color: var(--blue); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  .health-pill { display: inline-flex; align-items: center; gap: 6px; }
+  .health-dot { width: 10px; height: 10px; border-radius: 50%!;(MISSING) flex-shrink: 0; }
+  .health-dot.green { background: var(--green); }
+  .health-dot.amber { background: var(--amber); }
+  .health-dot.red { background: var(--red); }
+  .health-reason { font-size: 11px; color: var(--text2); }
+  .mini-bar { display: flex; gap: 2px; height: 14px; min-width: 80px; }
+  .mini-seg { border-radius: 2px; }
+  .mini-seg.todo { background: #475569; }
+  .mini-seg.in-progress { background: var(--blue); }
+  .mini-seg.implemented { background: var(--amber); }
+  .mini-seg.verified { background: #06B6D4; }
+  .mini-seg.done { background: var(--green); }
+  .mini-seg.blocked { background: var(--red); }
+  .delta { display: inline-block; background: var(--surface); border-radius: 4px; padding: 1px 6px; font-size: 11px; margin: 1px 2px; }
+  .serves-tag { display: inline-block; border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 600; }
+  .legend { background: var(--surface); border-radius: 8px; padding: 16px; font-size: 12px; }
+  .legend .row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%!;(MISSING) flex-shrink: 0; }
+  .legend-dot.green { background: var(--green); }
+  .legend-dot.amber { background: var(--amber); }
+  .legend-dot.red { background: var(--red); }
+  footer { color: var(--text2); font-size: 11px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); }
+  @media print { body { background: #fff; color: #000; padding: 0; } }
+</style>
+</head>
+<body>
+<h1>{{esc .Title}}</h1>
+<div class="subtitle">Generated {{.Now}} UTC · commit <code>{{esc .SHA}}</code></div>
+{{- with .Cadence}}
+{{- if .Wordmark}}
+<div class="subtitle"><strong>{{esc .Wordmark}}</strong></div>
+{{- end}}
+<div class="subtitle">{{esc .Cadence}} window <code>{{esc .Label}}</code> · {{.From}} → {{.To}} (closed window)</div>
+{{- end}}
+<div class="section">
+<h2>Portfolio Overview</h2>
+<div class="bar-row">
+{{- range .Stages}}
+<div class="bar-seg {{.Name}}" style="flex: {{.N}};">{{.N}}</div>
+{{- end}}
+</div>
+<div class="bar-label">{{.Total}} total briefs across {{len .Rows}} streams</div>
+</div>
+<div class="section">
+<h2>Goal Mix</h2>
+{{- if .Inverted}}
+<div class="inversion">⚠ {{esc .Inverted}}</div>
+{{- end}}
+<div class="goal-mix">
+{{- range .Goals}}
+<div class="goal-card">
+<div class="label">{{esc .Label}}</div>
+<div class="counts">{{.Active}}<span> WIP</span> &middot; {{.NextUp}}<span> Next-up</span> &middot; {{.Merged}}<span> merged 24h</span></div>
+</div>
+{{- end}}
+</div>
+<div style="font-size:12px;color:var(--text2);margin-top:8px;">DORA rollup: pending</div>
+</div>
+<div class="section">
+<h2>Adoption Ladder</h2>
+<div class="ladder-panel">
+<div class="ladder-line">step: {{esc .Ladder.Step}} — {{esc .Ladder.Constraint}}</div>
+{{- if not .Ladder.Exact}}
+<div class="ladder-note">operator axes unmeasured today — position is a range, not a fabricated point value</div>
+{{- end}}
+<div style="font-size:12px;color:var(--text2);margin-top:4px;">{{esc .Ladder.Since}} … {{esc .Ladder.Until}} &middot; {{esc .Ladder.Note}}</div>
+</div>
+</div>
+<div class="section">
+<h2>Next Up ({{len .Picks}} picks)</h2>
+{{- range .Notes}}
+<div style="font-size:12px;color:var(--{{.Color}});margin-bottom:8px;">{{esc .Text}}</div>
+{{- end}}
+{{- if .Picks}}
+<div class="nextup-rows">
+{{- range .Picks}}
+<div class="item"><strong>{{esc .Stream}}</strong> &mdash; <a href="{{$.Root}}{{seg .Stream}}/{{seg .File}}">{{esc .Title}}</a> (wave {{.Wave}}, {{esc .Score}})</div>
+{{- end}}
+</div>
+{{- else}}
+<div class="no-exceptions">Nothing eligible.</div>
+{{- end}}
+</div>
+<div class="section">
+<h2>Exceptions</h2>
+{{- if .Exceptions}}
+<div class="exceptions-strip">
+{{- range .Exceptions}}
+<div class="exc {{.Color}}">{{esc .Stream.Name}}: {{esc .Reason}}</div>
+{{- end}}
+</div>
+{{- else}}
+<div class="no-exceptions">no exceptions</div>
+{{- end}}
+</div>
+{{- with .Cadence}}
+<div class="section">
+<h2>Reporting Window ({{esc .Cadence}} {{esc .Label}})</h2>
+<div class="bar-label">{{.Churn}} briefs opened and closed within the window</div>
+{{- if .Effort}}
+<h2 style="margin-top:16px;">Effort Mix</h2>
+<div class="goal-mix">
+{{- range .Effort}}
+<div class="goal-card"><div class="label">{{esc .Label}} · {{or .Tier "unranked"}}</div><div class="counts">{{.Active}}<span> in-progress</span></div></div>
+{{- end}}
+</div>
+{{- end}}
+{{- if .Outweighed}}
+<div class="inversion">⚠ {{esc .Outweighed}}</div>
+{{- end}}
+{{- if .Themes}}
+<h2 style="margin-top:16px;">Theme Markers</h2>
+<div class="exceptions-strip">
+{{- range .Themes}}
+<div class="exc amber">{{esc .}}</div>
+{{- end}}
+</div>
+{{- end}}
+</div>
+{{- end}}
+<div class="section">
+<h2>Streams</h2>
+<table>
+<thead><tr>
+<th>Stream</th><th>Serves</th><th>Health</th><th>Stage</th><th>Deltas</th><th>Next Wave</th><th>Top Blocker</th><th>Owner</th>
+</tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr>
+<td><a class="stream-page" href="{{seg .Page}}">{{esc .Stream.Name}}</a></td>
+<td>{{template "serves" .Tag}}</td>
+<td><div class="health-pill"><span class="health-dot {{.Color}}"></span><span class="health-reason">{{esc .Health}}</span></div></td>
+<td><div class="mini-bar">
+{{- range .Stages}}
+<div class="mini-seg {{.Name}}" style="flex:{{.N}};"></div>
+{{- end}}
+</div></td>
+<td>{{range .Deltas}}<span class="delta">{{esc .}}</span> {{end}}</td>
+<td>{{if .NextWave}}Wave {{.NextWave}}{{else}}—{{end}}</td>
+<td style="font-size:12px;">{{if .BlockerFile}}<a href="{{$.Root}}findings/{{seg .BlockerFile}}">{{esc .Blocker}}</a>{{else}}{{esc .Blocker}}{{end}}</td>
+<td>{{esc .Owner}}</td>
+</tr>
+{{- end}}
+</tbody></table>
+</div>
+{{template "legend" .Rules}}
+<footer>Generated daily &mdash; computed, never hand-asserted.</footer>
+</body>
+</html>

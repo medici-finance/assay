@@ -47,8 +47,11 @@ func (v *View) eligibility() map[string]*Eligibility {
 					if t := v.ownBrief(dep); t != nil && (settled(t.Status) || t.humanPassed()) {
 						continue
 					}
-					if t := v.ownBrief(dep); t != nil { // a handoff's receipt is read from the forge, which this build never asks
+					if t := v.ownBrief(dep); t != nil { // a handoff's receipt is read from the forge
 						if i := slices.IndexFunc(t.Handoffs, func(h Handoff) bool { return h.Consumer == s.Name+"/"+b.Num }); i >= 0 {
+							if v.Receipts {
+								gap("a consumer receipt read from the forge")
+							}
 							e.waits = append(e.waits, dep)
 							e.Holds = append(e.Holds, Hold{Ref: dep, Type: "build-dep", State: couldNotCheck, Reason: "receipt-unavailable-offline"})
 							continue

@@ -3,6 +3,7 @@ package board
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -39,9 +40,11 @@ func (c claims) why() string {
 	return "the remote branch list was never read"
 }
 
-// claims reads origin's branches, which a lint never does.
-func (v *View) claims() claims {
-	if v.Mode == "lint" {
+// claims reads origin's branches, which a lint does only when told to.
+func (v *View) claims() claims { return once(v, "claims", v.readClaims) }
+
+func (v *View) readClaims() claims {
+	if v.Mode == "lint" && !v.Forge {
 		return claims{reason: "could-not-check: --lint ran offline (no --forge), so origin's branch heads were not read (`git ls-remote`) and dead claims were not decayed; pass --forge to read them"}
 	}
 	branches, err := v.originBranches()
@@ -53,9 +56,7 @@ func (v *View) claims() claims {
 		branches, c.decayed = v.live(branches)
 	}
 	for _, b := range branches {
-		if issueBranchRe.MatchString(b) {
-			c.holdIssue(v, b)
-		}
+		v.issueClaims(b, c.held)
 		for _, re := range claimBranchRes {
 			if m := re.FindStringSubmatch(b); m != nil {
 				if s := v.streamNamed(m[1]); s != nil {
@@ -66,15 +67,6 @@ func (v *View) claims() claims {
 		}
 	}
 	return c
-}
-
-// holdIssue claims the placeholder briefs of an issue; placeholders are not rebuilt, so none may be there.
-func (c claims) holdIssue(v *View, _ string) {
-	if slices.ContainsFunc(v.streams, func(s *Stream) bool {
-		return slices.ContainsFunc(s.Briefs, func(b Brief) bool { return b.Schema == placeholderV1 })
-	}) {
-		gap("claims of placeholder briefs")
-	}
 }
 
 // streamNamed finds a stream by name, or by the start of its name when only one has it.
@@ -96,9 +88,6 @@ func (v *View) streamNamed(token string) (found *Stream) {
 }
 
 func (v *View) originBranches() (branches []string, err error) {
-	if os.Getenv("DESK_LOOP") != "" {
-		gap("branch claims read through a desk role")
-	}
 	limit := 10 * time.Second
 	if d, err := time.ParseDuration(strings.TrimSpace(os.Getenv(claimTimeoutEnv))); err == nil && d > 0 {
 		limit = d
@@ -106,11 +95,29 @@ func (v *View) originBranches() (branches []string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", v.root, "ls-remote", "--heads", "origin")
+	asRole, repo := v.RoleClaims || os.Getenv("DESK_LOOP") != "", ""
+	if asRole {
+		if _, repo = splitRemote(v.git.line("remote", "get-url", "origin")); repo == "" {
+			return nil, errors.New("cannot identify repository for role claim read")
+		}
+		cmd = exec.CommandContext(ctx, "deskgit", "heads", "--repo", repo)
+		cmd.Dir = v.root
+	}
 	killWithChildren(cmd)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	if asRole {
+		if ctx.Err() != nil && err != nil {
+			return nil, fmt.Errorf("role claim read timed out after %s", limit)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("deskgit heads: %v: %s", err, strings.TrimSpace(stderr.String()))
+		}
+		return advertised(stdout.Bytes(), repo)
+	}
+	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("`git ls-remote --heads origin` timed out after %s (raise with %s)", limit, claimTimeoutEnv)
 		}
@@ -125,6 +132,30 @@ func (v *View) originBranches() (branches []string, err error) {
 		if f := strings.Fields(l); len(f) == 2 {
 			branches = append(branches, strings.TrimPrefix(f[1], "refs/heads/"))
 		}
+	}
+	return branches, nil
+}
+
+// advertised are the branches of a complete answer from deskgit; anything less must not read as no claims.
+func advertised(raw []byte, repo string) (branches []string, err error) {
+	var a struct {
+		Schema   int      `json:"schema"`
+		Repo     string   `json:"repo"`
+		Complete bool     `json:"complete"`
+		Heads    []string `json:"heads"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, fmt.Errorf("cannot parse branch advertisement: %w", err)
+	}
+	if a.Schema != 1 || a.Repo != repo || !a.Complete || a.Heads == nil {
+		return nil, errors.New("branch advertisement is incomplete or does not match the requested repository/schema")
+	}
+	for _, head := range a.Heads {
+		b, ok := strings.CutPrefix(head, "refs/heads/")
+		if !ok || b == "" || slices.Contains(branches, b) {
+			return nil, errors.New("invalid or repeated branch in advertisement")
+		}
+		branches = append(branches, b)
 	}
 	return branches, nil
 }

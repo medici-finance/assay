@@ -42,29 +42,6 @@ func evidenceBody(raw string) string {
 	return strings.Join(lines[start:end], "\n")
 }
 
-// strippedSpans gives, for each line of a section without its comments, the section lines it was made of.
-func strippedSpans(section string) (spans [][2]int, ok bool) {
-	want, open := stripComments(section)
-	if open >= 0 {
-		return nil, false
-	}
-	var got strings.Builder
-	line, first, at := 0, 0, 0
-	for _, m := range append(commentRe.FindAllStringIndex(section, -1), []int{len(section), len(section)}) {
-		for _, c := range []byte(section[at:m[0]]) {
-			got.WriteByte(c)
-			if c == '\n' {
-				spans = append(spans, [2]int{first, line})
-				line++
-				first = line
-			}
-		}
-		line += strings.Count(section[m[0]:m[1]], "\n")
-		at = m[1]
-	}
-	return append(spans, [2]int{first, line}), got.String() == want
-}
-
 // vouched says why the latest PASS cannot be credited to an accepted author.
 func (h *tableHistory) vouched(p passRun) error {
 	v, base := h.v, path.Base(h.rel)
@@ -293,6 +270,9 @@ func (h *tableHistory) repaired(past, live, since string, strict bool) (string, 
 			return fault(why)
 		}
 		_, raw, err := h.v.git.object(id)
+		if why := alteredGit(); why != "" {
+			err = fmt.Errorf("the in-process reader requires native Git here (%s)", why)
+		}
 		if err != nil {
 			return fault("could-not-check the repair commit message: " + err.Error())
 		}

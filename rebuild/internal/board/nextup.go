@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -31,8 +33,13 @@ const historyFile = "docs/streams/.history.jsonl"
 var humanActs = []string{"record", "act_id", "category", "taxonomy", "brief_uuids", "attribution", "effects", "submission",
 	"initiator_role", "executor_role"}
 
-func (v *View) statusMoves() (events []historyEvent, err error) {
-	file := v.path(historyFile)
+func (v *View) statusMoves() ([]historyEvent, error) { return v.historyAt(historyFile) }
+
+func (v *View) historyAt(name string) (events []historyEvent, err error) {
+	file := name
+	if !filepath.IsAbs(name) {
+		file = v.path(name)
+	}
 	raw, err := v.read(file)
 	if missing(file) {
 		return nil, nil
@@ -95,7 +102,7 @@ type pick struct {
 	b            *Brief
 	score, boost int
 	drive        string
-	critical     bool
+	critical     string
 }
 
 func (p pick) id() string { return p.s.Name + "/" + p.b.Num }
@@ -235,20 +242,33 @@ func (v *View) ready(s *Stream, b *Brief, held map[string]bool) bool {
 	case b.Status != "todo":
 		return false
 	case b.Schema == placeholderV1:
-		gap("dispatch of placeholder briefs")
+		return b.Blocked == "" && b.IntakeOpen == ""
 	case b.Schema != "":
 		return !v.eligibility()[s.Name+"/"+b.Num].held()
 	}
 	return !slices.ContainsFunc(s.Briefs, func(o Brief) bool { return o.Wave < b.Wave && !settled(o.Status) && !isWithdrawn(o.Status) })
 }
 
-// critical is whether a brief outranks every steer while a drive is on.
-func (v *View) critical(s *Stream, b *Brief) bool {
+// critical is why a brief outranks every steer while a drive is on, or "".
+func (v *View) critical(s *Stream, b *Brief) string {
 	id := s.Name + "/" + b.Num
 	who, _ := v.stampAuthorities()
-	if by := criticalStamp(b); by != "" && in(by, who...) || v.scorer().waiting(v.scorer().mutual, id) >= 3 {
-		return true
+	switch by := criticalStamp(b); {
+	case slices.ContainsFunc(b.IssueRefs, func(ref string) bool { return v.MainHealth.Fixes[ref] }):
+		return "main-red"
+	case by != "" && in(by, who...):
+		return "security"
+	case v.scorer().waiting(v.scorer().mutual, id) >= 3:
+		return "high-unblocks"
 	}
+	if v.found(id) {
+		return "reviewer-finding"
+	}
+	return ""
+}
+
+// found is whether an open finding names the brief.
+func (v *View) found(id string) bool {
 	names := func(ref string) bool {
 		stream, num, ok := strings.Cut(strings.TrimSpace(ref), "/")
 		return ok && stream+"/"+strings.TrimPrefix(num, "brief-") == id
@@ -258,8 +278,10 @@ func (v *View) critical(s *Stream, b *Brief) bool {
 	})
 }
 
-func (v *View) nextUp() *nextUp {
-	n := &nextUp{claims: v.claims(), capped: map[string]int{}}
+func (v *View) nextUp() *nextUp { return v.nextUpWith(v.claims()) }
+
+func (v *View) nextUpWith(c claims) *nextUp {
+	n := &nextUp{claims: c, capped: map[string]int{}}
 	if len(v.streams) == 0 {
 		return n
 	}
@@ -281,7 +303,10 @@ func (v *View) nextUp() *nextUp {
 					continue
 				}
 			}
-			p := pick{s: s, b: b, critical: len(ds.active) > 0 && v.critical(s, b)}
+			p := pick{s: s, b: b}
+			if len(ds.active) > 0 {
+				p.critical = v.critical(s, b)
+			}
 			p.score, _ = v.scorer().score(s, b)
 			all = append(all, p)
 		}
@@ -295,11 +320,8 @@ func (v *View) nextUp() *nextUp {
 		all[i].boost, all[i].drive = ds.boost(p.s.Name, p.id(), share)
 	}
 	slices.SortFunc(all, func(a, b pick) int {
-		if a.critical != b.critical {
-			if a.critical {
-				return -1
-			}
-			return 1
+		if (a.critical != "") != (b.critical != "") {
+			return strings.Compare(b.critical, a.critical)
 		}
 		if d := b.score + b.boost - a.score - a.boost; d != 0 {
 			return d
@@ -369,7 +391,7 @@ func (v *View) choose(n *nextUp, all []pick, room map[string]int) {
 // nextUpNotices is what the list has to say about itself. claimed is the notice that claims could not be read, if any.
 func (v *View) nextUpNotices(n *nextUp) (r report, claimed string) {
 	r.N = append(r.N, n.coverage...)
-	if len(v.streams) > 0 && len(v.drives().active) > 0 {
+	if len(v.streams) > 0 && len(v.drives().active) > 0 && v.MainHealth.State == "" {
 		r.note("%s", mainUnknown)
 	}
 	if !n.claims.known {
@@ -395,6 +417,44 @@ func (v *View) nextUpNotices(n *nextUp) (r report, claimed string) {
 		}
 	}
 	return r, claimed
+}
+
+// MainHealth is what the caller says of main: green, or red with the issues whose fixes come first. Empty is unknown.
+type MainHealth struct {
+	State string
+	Fixes map[string]bool
+}
+
+func (m MainHealth) String() string {
+	switch m.State {
+	case "":
+		return couldNotCheck
+	case "red":
+		return "red:" + strings.Join(slices.Sorted(maps.Keys(m.Fixes)), ",")
+	}
+	return m.State
+}
+
+func ParseMainHealth(text string) (m MainHealth, err error) {
+	text = strings.TrimSpace(text)
+	if text == "" || text == "green" {
+		return MainHealth{State: text}, nil
+	}
+	refs, red := strings.CutPrefix(text, "red:")
+	if !red {
+		return m, fmt.Errorf("--main-health: %q is not one of green | red:<owner/repo#N>[,...] (omit the flag for could-not-check)", text)
+	}
+	m = MainHealth{"red", map[string]bool{}}
+	for _, r := range strings.FieldsFunc(refs, func(c rune) bool { return c == ',' || c == ' ' }) {
+		if !fullIssueRe.MatchString(r) {
+			return MainHealth{}, fmt.Errorf("--main-health: %q is not a full owner/repo#N issue ref (a bare #N is ambiguous across repos)", r)
+		}
+		m.Fixes[r] = true
+	}
+	if len(m.Fixes) == 0 {
+		return MainHealth{}, errors.New("--main-health: red: needs at least one owner/repo#N tracking issue — a red main with no tracking issue names no fix to rank")
+	}
+	return m, nil
 }
 
 const mainUnknown = "main-red arm could not check — no `--main-health` input was supplied, so whether main is red is unknown here (statusgen does not read live CI). A main-red fix cannot be lifted into the critical tier on this run; this is not a reading that main is green."

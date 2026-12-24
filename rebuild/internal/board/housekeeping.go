@@ -211,6 +211,14 @@ var (
 	flagUserDirs = []string{".github/workflows", "plugins/assay/skills", "plugins/assay/scripts", "Makefile", "tools/desk/cmd"}
 )
 
+func declaredFlags(src []byte) map[string]bool {
+	names := map[string]bool{}
+	for _, m := range flagDeclRe.FindAllSubmatch(src, -1) {
+		names[string(m[1])+string(m[2])] = true
+	}
+	return names
+}
+
 // darkFlags finds flags of the old program that nothing in the repository passes and that are over a month old.
 func darkFlags(v *View) (r report) {
 	if !exists(v.path(flagSource)) {
@@ -221,10 +229,7 @@ func darkFlags(v *View) (r report) {
 		r.note("[dark-instrument] could-not-check the statusgen instrument audit: %v", fmt.Errorf("cannot read the flag source %s: %w", v.path(flagSource), err))
 		return r
 	}
-	names := map[string]bool{}
-	for _, m := range flagDeclRe.FindAllSubmatch(src, -1) {
-		names[string(m[1])+string(m[2])] = true
-	}
+	names := declaredFlags(src)
 	for _, dir := range flagUserDirs {
 		_ = filepath.WalkDir(v.path(dir), func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {

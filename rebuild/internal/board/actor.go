@@ -44,7 +44,11 @@ var (
 // actors resolves the accepted identities from the roster; why is set when it binds no usable verifier.
 func (c *Config) actors() (a actors, why string) {
 	if len(c.Problems) > 0 {
-		gap("the Evidence-actor line of an absent or invalid roster")
+		where, first := rosterPath(), c.Problems[0]
+		if echoMasked() {
+			where, first = "path "+echoMask, maskQuoted(first)
+		}
+		return a, fmt.Sprintf("the trust roster (%s) is absent or invalid, so no accepted verifier identity could be resolved (%d configuration problem(s), first: %s)", where, len(c.Problems), first)
 	}
 	slug := strings.TrimSpace(c.RoleBots["verifier"])
 	if slug == "" {

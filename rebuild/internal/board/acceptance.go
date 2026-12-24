@@ -15,7 +15,10 @@ import (
 // it stood before that delivery, so that nobody can widen the table afterwards.
 
 // acceptancePlan is the Verify and Evidence a closed brief is judged by: its own, or what its delivery fixed.
-type acceptancePlan struct{ Verify, Evidence string }
+type acceptancePlan struct {
+	Verify, Evidence string
+	Original         string // the commit that fixed the Verify table, if one did
+}
 
 const (
 	verificationTable = "Verification-Table:"
@@ -77,7 +80,7 @@ func (v *View) readAcceptance(bf *BriefFile) (none acceptancePlan, refusal strin
 		if len(markers(stripped, rebaselineMark)) > 0 {
 			return none, "protected table: a Re-Baseline line requires immutable delivery provenance"
 		}
-		return acceptancePlan{bf.Verify, bf.Evidence}, ""
+		return acceptancePlan{Verify: bf.Verify, Evidence: bf.Evidence}, ""
 	}
 	run := bf.Evidence
 	if len(verdictWords(strings.Split(stripped, "\n"))) > 0 {
@@ -168,7 +171,7 @@ func (v *View) delivered(bf *BriefFile, run, marker string) (plan acceptancePlan
 	if err := creditedRows(baseline, delivered, run); err != nil {
 		return plan, err
 	}
-	return acceptancePlan{baseline, run}, nil
+	return acceptancePlan{baseline, run, at.original}, nil
 }
 
 // creditedRows holds each original row to its first contract, and each row added since to a witness that claims nothing.
@@ -238,7 +241,7 @@ type tableHistory struct {
 }
 
 func (h *tableHistory) blob(rev string) ([]byte, error) {
-	raw, err := h.v.git.show(rev, h.rel)
+	raw, err := h.v.git.show(rev, "./"+h.rel)
 	if err != nil {
 		return nil, errors.New("exit status 128")
 	}

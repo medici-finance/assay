@@ -114,6 +114,11 @@ func inCI() bool { return lower(os.Getenv("GITHUB_ACTIONS")) == "true" }
 // echoMasked is broader than inCI: any CI log may be public.
 func echoMasked() bool { return truthy(os.Getenv("CI")) || inCI() }
 
+func rosterPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".config/assay/roster.env")
+}
+
 // LoadConfig reads the roster: from the environment for a CI-class run, otherwise only from the owner's file.
 func LoadConfig(ciClass bool) *Config {
 	if ciClass {
@@ -125,8 +130,7 @@ func LoadConfig(ciClass bool) *Config {
 		}
 		return parseConfig("ci", "environment (repository/organization Actions variables)", vals)
 	}
-	home, _ := os.UserHomeDir()
-	path := filepath.Join(home, ".config/assay/roster.env")
+	path := rosterPath()
 	data, err := readRosterFile(path)
 	if os.IsNotExist(err) {
 		return &Config{Class: "write", Source: "config file " + path + " (absent)", Problems: []string{fmt.Sprintf(
@@ -488,7 +492,12 @@ func (c *Config) parseNameMap(key, raw string, into map[string]string, botMsg st
 		case looksLikeBot(login):
 			c.bad(botMsg, key, entry, login)
 		case strings.Join(strings.Fields(rawName), "") != rawName:
-			c.Notices = append(c.Notices, key+": entry "+strconv.Quote(entry)+" is NOT applied — its name half contains a space. ")
+			c.Notices = append(c.Notices, key+": entry "+strconv.Quote(entry)+` is NOT applied — its name half contains a space. `+
+				"The name is the neutral form stamped into an `On-behalf-of: human:<name>` trailer, which "+
+				"cannot carry a space, so this one entry gives that human NO mapping: a write that needs "+
+				"the neutral name refuses, and the ruling-impersonation guard does not recognise that name. "+
+				"It does not refuse the rest of the roster. Write the name without spaces, e.g. "+
+				"`ada-lovelace:<login>`")
 		default:
 			into[name] = login
 		}
@@ -507,7 +516,8 @@ func droppedKeys(vals map[string]string, problems []string) (out []string) {
 		}) {
 			out = append(out, k+" — refused: its own value is named in a REFUSED line")
 		} else {
-			out = append(out, k+" — not applied: discarded with the refused roster (its own value ")
+			out = append(out, k+" — not applied: discarded with the refused roster (its own value was not refused; "+
+				"it loads once every REFUSED line is fixed)")
 		}
 	}
 	return out

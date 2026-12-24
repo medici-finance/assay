@@ -13,6 +13,7 @@ import (
 // passRun is the latest strict PASS of an Evidence section: its rows, and the Verified cell they earn.
 type passRun struct {
 	runner, sha string
+	cell        string // the runner cell its rows agree on
 	stamp       string // "" with stampErr when no cell may be derived
 	stampErr    error
 	text        string
@@ -194,35 +195,66 @@ func (v *View) readRun(lines []string) (p passRun, err error) {
 	if p.sha, tail, err = agreeRunner(cells); err != nil {
 		return p, err
 	}
+	p.cell = cells[0].login + " @ " + p.sha + tail
 	p.runner, p.text, p.rows = cells[0].login, strings.Join(lines, "\n"), at
 	p.stamp, p.stampErr = derivedStamp(date, p.runner, p.sha, tail)
 	return p, nil
 }
 
-// latestPass reads the latest PASS. When the whole span is not one run, a run that starts later in it may still be.
+// latestPass reads the latest PASS. When the whole span is not one run, the last entry in it may still be.
 func (v *View) latestPass(evidence string) (passRun, error) {
+	p, _, err := v.passAs(evidence, v.readRun)
+	return p, err
+}
+
+// passAs reads the latest PASS with read, from the start of its span or from the last entry heading in it.
+func (v *View) passAs(evidence string, read func(lines []string) (passRun, error)) (p passRun, from int, err error) {
 	lines, start, end, err := runSpan(evidence, true)
 	if err != nil {
-		return passRun{}, err
+		return p, 0, err
 	}
-	p, err := v.readRun(lines[start:end])
-	if err == nil {
-		p.start = start
-		for _, at := range p.rows {
-			p.marks = append(p.marks, start+at)
+	from = start
+	if p, err = read(lines[start:end]); err != nil {
+		at, ok := runFrom(lines, start, end)
+		if !ok || at == start {
+			return passRun{}, 0, err
 		}
-		p.marks = append(p.marks, end)
-		return p, nil
+		later, laterErr := read(lines[at:end])
+		if laterErr != nil {
+			return passRun{}, 0, err
+		}
+		p, from, err = later, at, nil
 	}
-	for from := start + 1; from < end; from++ { // rows are read from their table's header on, so only a header can start a run
-		if !isTableRow(lines[from]) || !isRuleLine(lines[from+1]) {
-			continue
-		}
-		if _, later := v.readRun(lines[from:end]); later == nil {
-			gap("the start of a PASS run inside a longer record")
-		}
+	p.start = start
+	for _, at := range p.rows {
+		p.marks = append(p.marks, from+at)
 	}
-	return passRun{}, err
+	p.marks = append(p.marks, end)
+	return p, from, nil
+}
+
+// verifier is who ran the latest PASS and when, even where the runner cells do not name a commit; empty when they disagree.
+func (v *View) verifier(evidence string) (date, runner string) {
+	_, _, err := v.passAs(evidence, func(lines []string) (passRun, error) {
+		rows, _ := datedRows(lines)
+		if p, err := v.readRun(lines); err == nil {
+			date, runner = rows[0].date, p.cell
+			return p, nil
+		}
+		no := refusing("runner mismatch")
+		if len(rows) == 0 || !dayRe.MatchString(rows[0].date) || rows[0].date > v.now.UTC().Format(time.DateOnly) || runnerCellRe.MatchString(rows[0].runner) {
+			return passRun{}, no
+		}
+		if _, ok := isoDate(rows[0].date); !ok || slices.ContainsFunc(rows, func(r datedRow) bool { return !r.dated() || r != rows[0] }) {
+			return passRun{}, no
+		}
+		date, runner = rows[0].date, rows[0].runner
+		return passRun{}, nil
+	})
+	if err != nil {
+		return "", ""
+	}
+	return date, runner
 }
 
 // runnerCell is "login @ sha" and what follows: a tree mark and bracketed qualifiers.

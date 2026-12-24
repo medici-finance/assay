@@ -51,29 +51,56 @@ type registryRead struct {
 
 func (v *View) aliases() (*aliasRegistry, error) {
 	hit := once(v, "aliases", func() registryRead {
-		path := v.path("docs/streams/graph-repos.yaml")
+		path := v.path(registryFile)
 		raw, err := v.read(path)
 		if os.IsNotExist(err) {
 			return registryRead{}
 		}
-		var doc struct {
-			Schema        string `yaml:"schema"`
-			aliasRegistry `yaml:",inline"`
-		}
-		if err == nil {
-			err = yaml.Unmarshal(raw, &doc)
-		}
-		switch {
-		case err != nil:
-			return registryRead{nil, fmt.Errorf("%s: %w", path, err)}
-		case doc.Schema != "graph-repos-v1":
-			return registryRead{nil, fmt.Errorf("%s: schema must be graph-repos-v1, got %q", path, doc.Schema)}
-		case doc.Cell == "":
-			return registryRead{nil, fmt.Errorf("%s: cell must be non-empty", path)}
-		}
-		return registryRead{&doc.aliasRegistry, nil}
+		return parseAliases(raw, path, err)
 	})
 	return hit.reg, hit.err
+}
+
+// aliasesAt is the registry a commit carries, or the one on disk for "".
+func (v *View) aliasesAt(rev string) (*aliasRegistry, error) {
+	if rev == "" {
+		return v.aliases()
+	}
+	out, err := v.git.run("ls-tree", "-z", rev, "--", registryFile)
+	if err != nil {
+		return nil, fmt.Errorf("git ls-tree %s -- %s: %w", rev, registryFile, err)
+	}
+	if out == "" {
+		return nil, nil
+	}
+	if mode, _, _ := strings.Cut(out, " "); !in(mode, "100644", "100755") {
+		return nil, fmt.Errorf("%s at %s is not a plain file (mode %s)", registryFile, rev, mode)
+	}
+	raw, err := v.git.show(rev, registryFile)
+	if err != nil {
+		return nil, fmt.Errorf("git show %s:%s: %w", rev, registryFile, err)
+	}
+	hit := parseAliases(raw, rev+":"+registryFile, nil)
+	return hit.reg, hit.err
+}
+
+func parseAliases(raw []byte, path string, err error) registryRead {
+	var doc struct {
+		Schema        string `yaml:"schema"`
+		aliasRegistry `yaml:",inline"`
+	}
+	if err == nil {
+		err = yaml.Unmarshal(raw, &doc)
+	}
+	switch {
+	case err != nil:
+		return registryRead{nil, fmt.Errorf("%s: %w", path, err)}
+	case doc.Schema != "graph-repos-v1":
+		return registryRead{nil, fmt.Errorf("%s: schema must be graph-repos-v1, got %q", path, doc.Schema)}
+	case doc.Cell == "":
+		return registryRead{nil, fmt.Errorf("%s: cell must be non-empty", path)}
+	}
+	return registryRead{&doc.aliasRegistry, nil}
 }
 
 // unknownAlias is "" when the registry knows the alias.
