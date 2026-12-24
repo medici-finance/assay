@@ -10,12 +10,21 @@ import (
 
 // GitRemote is where and with what a role reaches a repository over git. origin helps to tell the forge.
 func GitRemote(slug, role, origin string) (git.Remote, Kind, error) {
+	return gitRemote(slug, role, func(repo Repo) (Resolution, error) { return KindForRemote(repo, origin) })
+}
+
+// GitRemoteHere is GitRemote with the origin of the current directory.
+func GitRemoteHere(slug, role string) (git.Remote, Kind, error) {
+	return gitRemote(slug, role, KindFor)
+}
+
+func gitRemote(slug, role string, kindFor func(Repo) (Resolution, error)) (git.Remote, Kind, error) {
 	owner, name, ok := strings.Cut(strings.TrimSpace(slug), "/")
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 		return git.Remote{}, "", unknown("repo %q is not an owner/name slug — no git endpoint can be built for it", slug)
 	}
 	repo := Repo{Owner: owner, Name: name}
-	res, err := KindForRemote(repo, origin)
+	res, err := kindFor(repo)
 	if err == nil {
 		err = kit.AssertEntryForgeAgrees(role, res.Kind)
 	}

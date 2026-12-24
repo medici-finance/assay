@@ -10,15 +10,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing/format/config"
 
+	"github.com/medici-finance/assay/rebuild/internal/claimref"
 	"github.com/medici-finance/assay/rebuild/internal/dispatch"
-	"github.com/medici-finance/assay/rebuild/internal/forge"
 	"github.com/medici-finance/assay/rebuild/internal/git"
-	"github.com/medici-finance/assay/rebuild/internal/kit"
 )
 
 const (
@@ -65,7 +63,7 @@ type Receipt struct {
 
 // Identity finds git's directory and the commit of the checkout, if it is still the one of this review.
 func (r Receipt) Identity() (admin, head string, err error) {
-	if !filepath.IsAbs(r.Home) || r.PR <= 0 || !dispatch.ValidRef(r.Key, r.Attempt) || !r.keyFits() {
+	if !filepath.IsAbs(r.Home) || r.PR <= 0 || !dispatch.ValidRef(r.Key, r.Attempt) || claimref.CheckReviewKey(r.Key, r.Repo, r.PR) != nil {
 		return "", "", errors.New("invalid review home, claim or dispatch attempt")
 	}
 	if admin, err = git.Dir(r.Home); err != nil {
@@ -100,19 +98,6 @@ func (r Receipt) Identity() (admin, head string, err error) {
 		return "", "", errors.New("review checkout is not detached")
 	}
 	return admin, head, nil
-}
-
-// keyFits says whether the claim is for a review of this change: <repository>--pr-<number>, with or without a --<lane>.
-func (r Receipt) keyFits() bool {
-	if _, err := forge.RefPath("dispatch/" + r.Key); err != nil || strings.Contains(r.Key, "/") || strings.TrimSpace(r.Repo) == "" {
-		return false
-	}
-	labels := []string{kit.RepoShortLabel(r.Repo), r.Repo[strings.LastIndex(r.Repo, "/")+1:]}
-	return slices.ContainsFunc(labels, func(label string) bool {
-		label = strings.TrimSpace(label)
-		lane, ok := strings.CutPrefix(r.Key, fmt.Sprintf("%s--pr-%d", label, r.PR))
-		return ok && label != "" && (lane == "" || strings.HasPrefix(lane, "--") && lane != "--")
-	})
 }
 
 func commitID(s string) bool {

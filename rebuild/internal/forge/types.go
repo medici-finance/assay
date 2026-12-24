@@ -93,6 +93,7 @@ type ChangedFile struct {
 	Status           string
 	Patch            string `json:",omitempty"`
 	PatchAbsent      bool   `json:",omitempty"`
+	Lines            int    `json:"-"` // added and deleted; GitHub only
 }
 
 type StatusContext struct {
