@@ -4058,6 +4058,11 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		if comparison != nil {
 			comparison.retain(retained)
+			// The desk-containers/27 pin is host-only: the container lane keeps
+			// the generic rule.
+			if h, ok := comparison.(*hostBaseline); ok {
+				h.pg27Base(ff)
+			}
 		}
 		if controlsMode {
 			controls, ferr = executeControls(baseRoot, transitionDescriptor, attestation, container.moduleCache, verify, plan, *timeout, ff, retained)
