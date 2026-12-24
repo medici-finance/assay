@@ -414,3 +414,27 @@ func CellIdentityRefusal() error {
 	}
 	return nil
 }
+
+// LoadCellIdentityConfig reads the roster of the cell that this window belongs to, whatever HOME says, and keeps it
+// for this process. Without a cell it does nothing.
+func LoadCellIdentityConfig() error {
+	marker, ok := os.LookupEnv(EnvCellIdentityHome)
+	if !ok {
+		return nil
+	}
+	home, had := os.LookupEnv("HOME")
+	os.Setenv("HOME", filepath.Dir(filepath.Dir(filepath.Clean(marker))))
+	ReloadConfig()
+	cfg := EffectiveConfig()
+	if had {
+		os.Setenv("HOME", home)
+	} else {
+		os.Unsetenv("HOME")
+	}
+	for _, p := range cfg.Problems {
+		if strings.HasPrefix(p, ErrCellIdentityHome.Error()) {
+			return errors.New(p)
+		}
+	}
+	return nil
+}
