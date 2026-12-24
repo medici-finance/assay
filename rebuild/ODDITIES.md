@@ -12,3 +12,5 @@ One line each: tool, input, what it does, where in the old source.
 - deskperf --by-day: one record with a negative wall time makes the sum it is added to the largest integer (`perfforge.go`, `satAdd`).
 - deskclaim-ref list: the claims are printed in a random order that changes from run to run (`gogit.go`, `List`, over the git library's map of refs).
 - deskclaim-ref steal: a failure to replace a claim gives no cause, while a failure to create one does (`claim.go`, `cmdSteal`).
+- deskfile new --for-pr: on GitHub a brief file that is not there is an unreadable one (exit 6), so the search never goes on to the stream's README; on GitLab it does (`bound.go`, `resolveBriefFile`).
+- deskfile new: for the desk role the hints about a missing label say "the desk desk" (`deskfile.go`, `labelCreateHint`).
