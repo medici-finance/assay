@@ -22,6 +22,11 @@ for f in $(grep -rlE '^//go:build (unix|!windows|linux \|\| darwin|unix && .*|li
   n=$src/$(dirname "${f#./}")/zz_$(basename "$f" .go)_lab.go; t=$w/$(echo "$f" | tr / _)
   sed -e 's/^\/\/go:build .*/\/\/go:build js/' -e 's/"golang.org\/x\/sys\/unix"/unix "syscall"/' "$f" > "$t"; printf ',"%s":"%s"' "$n" "$t" >> "$w/o.json"
 done
+# Untagged files that import x/sys/unix are replaced in place, with the same names from syscall.
+for f in $(grep -rl '"golang.org/x/sys/unix"' --include='*.go' . | grep -vE '_test.go|/testdata/|_linux.go|gitcore'); do
+  grep -q '^//go:build' "$f" && continue
+  t=$w/plain$(echo "$f" | tr / _); sed 's/"golang.org\/x\/sys\/unix"/unix "syscall"/' "$f" > "$t"; printf ',"%s":"%s"' "$src/${f#./}" "$t" >> "$w/o.json"
+done
 printf '}}' >> "$w/o.json"
 cd "$desk"
 for t in "$@"; do GOOS=js GOARCH=wasm GOFLAGS=-buildvcs=false go build -overlay "$w/o.json" -trimpath -ldflags "-s -w $LAB_LDFLAGS" -o "$out/$t.wasm" "./cmd/$t" 2>&1 | grep -v '^#' | head -20; done

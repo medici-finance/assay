@@ -1,13 +1,13 @@
 // A small in-memory file system for Go's js/wasm runtime, so a desk command can run in the page.
 export function memfs(files, stdin, sink) {
-  const enc = new TextEncoder(), nodes = new Map([["/", { dir: true }]]), fds = new Map(); let next = 10;
+  const enc = new TextEncoder(), nodes = new Map([["/", { dir: true }]]), fds = new Map(); let next = 10, inode = 1;
   const err = (code) => Object.assign(new Error(code), { code });
   const norm = (p) => { const o = []; for (const s of (p.startsWith("/") ? p : cwd + "/" + p).split("/")) { if (s === "..") o.pop(); else if (s && s !== ".") o.push(s); } return "/" + o.join("/"); };
   let cwd = "/w";
   const mk = (p) => { let q = ""; for (const s of p.split("/").slice(1)) { q += "/" + s; if (!nodes.has(q)) nodes.set(q, { dir: true, mode: 0o700 }); } };
   mk("/w"); mk("/tmp"); mk("/dev"); nodes.set("/dev/null", { data: new Uint8Array(), mode: 0o666, nul: true });
-  for (const [p, v] of Object.entries(files)) { mk(p.replace(/\/[^/]*$/, "") || "/"); nodes.set(p, { data: typeof v === "string" ? enc.encode(v) : v, mode: 0o600 }); }
-  const st = (n) => ({ dev: 1, ino: 1, mode: (n.dir ? 0o40000 : 0o100000) | (n.mode ?? 0o755), nlink: 1, uid: 0, gid: 0, rdev: 0, size: n.data?.length ?? 0, blksize: 4096, blocks: 1, atimeMs: 0, mtimeMs: n.t ?? 0, ctimeMs: 0, isDirectory: () => !!n.dir });
+  for (const [p, v] of Object.entries(files)) { if (v === null) { mk(p); continue; } mk(p.replace(/\/[^/]*$/, "") || "/"); nodes.set(p, { data: typeof v === "string" ? enc.encode(v) : v, mode: 0o600 }); }
+  const st = (n) => ({ dev: 1, ino: (n.ino ??= ++inode), mode: (n.dir ? 0o40000 : 0o100000) | (n.mode ?? 0o755), nlink: 1, uid: 0, gid: 0, rdev: 0, size: n.data?.length ?? 0, blksize: 4096, blocks: 1, atimeMs: 0, mtimeMs: n.t ?? 0, ctimeMs: 0, isDirectory: () => !!n.dir });
   const get = (p) => { const n = nodes.get(norm(p)); if (!n) throw err("ENOENT"); return n; };
   const wrap = (f) => (...a) => { const cb = a.pop(); try { const r = f(...a); queueMicrotask(() => cb(null, r)); } catch (e) { queueMicrotask(() => cb(e.code ? e : err("EIO"))); } };
   const C = { O_WRONLY: 1, O_RDWR: 2, O_CREAT: 64, O_TRUNC: 512, O_APPEND: 1024, O_EXCL: 128, O_DIRECTORY: 65536 };

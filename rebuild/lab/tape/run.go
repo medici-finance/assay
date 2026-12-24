@@ -292,7 +292,7 @@ exec "$@"`
 }
 
 var (
-	rfcRE  = regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?`)
+	rfcRE  = regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?|\b\d{8}T\d{6}Z`)
 	durRE  = regexp.MustCompile(`("(?:duration|elapsed|wall|cpu)[A-Za-z_]*"\s*:\s*)[0-9.eE+-]+|\b(?:\d+(?:\.\d+)?(?:ns|µs|ms))\b|\b\d+\.\d+s\b`)
 	uuidRE = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 	tmpRE  = regexp.MustCompile(`(tmp/[A-Za-z_.\-]*?)\d{6,}`)
@@ -302,7 +302,7 @@ var (
 // that falls inside this run's own window, a measured duration, a random identifier.
 func (r *Result) mask(s string) string {
 	s = rfcRE.ReplaceAllStringFunc(s, func(m string) string {
-		for _, f := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+		for _, f := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 15:04:05", "20060102T150405Z"} {
 			if t, err := time.Parse(f, m); err == nil {
 				if t.After(r.Start.Add(-2*time.Second)) && t.Before(r.End.Add(2*time.Second)) {
 					return "<now>"
