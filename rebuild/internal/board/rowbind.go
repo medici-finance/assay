@@ -17,14 +17,14 @@ const (
 	bindPrefix                   // seen only by the one command it stands before
 )
 
-type binding struct {
+type setting struct {
 	name     string
 	kind     bindKind
 	from, to int
 	quote    int // the quoted child shell it was made in, or -1
 }
 
-func (b binding) covers(at, quote int) bool {
+func (b setting) covers(at, quote int) bool {
 	switch {
 	case at < b.from:
 		return false
@@ -36,10 +36,10 @@ func (b binding) covers(at, quote int) bool {
 	return quote == b.quote
 }
 
-type span [2]int
+type quoted [2]int
 
-func inSpan(spans []span, at int) int {
-	return slices.IndexFunc(spans, func(s span) bool { return s[0] <= at && at < s[1] })
+func inSpan(spans []quoted, at int) int {
+	return slices.IndexFunc(spans, func(s quoted) bool { return s[0] <= at && at < s[1] })
 }
 
 var (
@@ -51,7 +51,7 @@ var (
 // bindsItself is whether every read of name in a command comes after the command set it, or has a default.
 func bindsItself(command, name string) bool {
 	all, quotes := bindings(command)
-	own := slices.DeleteFunc(all, func(b binding) bool { return b.name != name })
+	own := slices.DeleteFunc(all, func(b setting) bool { return b.name != name })
 	reads := 0
 	for _, m := range varRefRe.FindAllStringSubmatchIndex(command, -1) {
 		start, end := m[0], m[1]
@@ -70,12 +70,12 @@ func bindsItself(command, name string) bool {
 		if strings.HasPrefix(command[start:], "${") && !strings.ContainsRune("#!", rune(command[start+2])) {
 			if assigns, after, ok := defaultValue(command, end); ok {
 				if assigns && !escaped(command, start) && inSpan(passing(command, quotes), start) < 0 {
-					own = append(own, binding{name: name, from: after, quote: quote})
+					own = append(own, setting{name: name, from: after, quote: quote})
 				}
 				continue
 			}
 		}
-		if !slices.ContainsFunc(own, func(b binding) bool { return b.covers(start, quote) }) {
+		if !slices.ContainsFunc(own, func(b setting) bool { return b.covers(start, quote) }) {
 			return false
 		}
 	}
@@ -113,7 +113,7 @@ func escaped(command string, at int) bool {
 }
 
 // passing are the places where an assignment is lost at once: substitutions, subshells, pipelines and background jobs.
-func passing(command string, quotes []span) []span {
+func passing(command string, quotes []quoted) []quoted {
 	spans := passingIn(command, 0, len(command))
 	for _, q := range quotes {
 		spans = append(spans, passingIn(command, q[0]+1, q[1])...)
@@ -121,11 +121,11 @@ func passing(command string, quotes []span) []span {
 	return spans
 }
 
-func passingIn(command string, lo, hi int) (spans []span) {
+func passingIn(command string, lo, hi int) (spans []quoted) {
 	start, piped := lo, false
 	end := func(i int, lost bool) {
 		if piped || lost {
-			spans = append(spans, span{start, i})
+			spans = append(spans, quoted{start, i})
 		}
 	}
 	next := func(i int) byte {
@@ -141,7 +141,7 @@ func passingIn(command string, lo, hi int) (spans []span) {
 		case '\'', '"':
 			e, ok := quoteEnd(command, i)
 			if !ok || e > hi {
-				return append(spans, span{i, hi})
+				return append(spans, quoted{i, hi})
 			}
 			for k := i + 1; c == '"' && k < e-1; k++ {
 				switch {
@@ -149,14 +149,14 @@ func passingIn(command string, lo, hi int) (spans []span) {
 					k++
 				case command[k] == '`' || command[k] == '(' && command[k-1] == '$':
 					m := substitutionEnd(command, k, e-1)
-					spans = append(spans, span{k, m})
+					spans = append(spans, quoted{k, m})
 					k = m - 1
 				}
 			}
 			i = e
 		case '`', '(':
 			m := substitutionEnd(command, i, hi)
-			spans = append(spans, span{i, m})
+			spans = append(spans, quoted{i, m})
 			i = m
 		case '#':
 			if i == lo || startsWord(command, i) {
@@ -253,7 +253,7 @@ func substitutionEnd(command string, at, hi int) int {
 }
 
 // bindings are the assignments at the head of a command's simple commands, and its quoted child shells.
-func bindings(command string) (all []binding, quotes []span) {
+func bindings(command string) (all []setting, quotes []quoted) {
 	depth, start, assigning := 0, true, true
 	for i := 0; i < len(command); {
 		if start {
@@ -276,12 +276,12 @@ func bindings(command string) (all []binding, quotes []span) {
 			e, ok := quoteEnd(command, i)
 			if !ok {
 				if c == '\'' {
-					quotes = append(quotes, span{i, len(command)})
+					quotes = append(quotes, quoted{i, len(command)})
 				}
 				return all, quotes
 			}
 			if c == '\'' {
-				quotes = append(quotes, span{i, e})
+				quotes = append(quotes, quoted{i, e})
 			}
 			i = e - 1
 		case '#':
@@ -308,7 +308,7 @@ func bindings(command string) (all []binding, quotes []span) {
 }
 
 // headBindings reads `A=1 B=2`, `export A=1` or `env A=1` at the head of a command.
-func headBindings(command string, i int) (int, []binding) {
+func headBindings(command string, i int) (int, []setting) {
 	j, export, env := i, false, false
 	for _, word := range []string{"export", "env"} {
 		if rest, ok := strings.CutPrefix(command[i:], word); ok && rest != "" && strings.Contains(shellBlanks, rest[:1]) {
@@ -316,7 +316,7 @@ func headBindings(command string, i int) (int, []binding) {
 			j = skipBlanks(command, i+len(word))
 		}
 	}
-	var found []binding
+	var found []setting
 	for {
 		m := assignRe.FindString(command[j:])
 		if m == "" {
@@ -326,7 +326,7 @@ func headBindings(command string, i int) (int, []binding) {
 		if !ok {
 			return i, nil
 		}
-		found = append(found, binding{name: m[:len(m)-1], from: end, quote: -1})
+		found = append(found, setting{name: m[:len(m)-1], from: end, quote: -1})
 		j = skipBlanks(command, end)
 	}
 	if len(found) == 0 {

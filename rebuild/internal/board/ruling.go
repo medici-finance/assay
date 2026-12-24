@@ -84,6 +84,8 @@ type rulingAsk struct {
 	unread         string   // why the record could not be read
 	what           string
 	asks           func(issue string) bool                                   // whether the issue asks for this decision
+	says           func(comment string) string                               // why the comment does not say what it must
+	onPull         bool                                                      // whether it may stand on a pull request
 	about          func(comment, created, issue string) (reason, why string) // whether the comment rules on this very revision
 }
 
@@ -116,7 +118,7 @@ type rulingForge struct {
 	bodies           string
 	untyped          string
 	comment          func() (rulingComment, error)
-	issue            func() (string, error)
+	issue            func(onPull bool) (string, error)
 }
 
 // rulings reads links with one credential, and says where each brief or record stands.
@@ -210,7 +212,12 @@ func (r *rulings) judge(ask rulingAsk, found *rulingFound) error {
 	if !namesWhole(c.body, ask.id) {
 		return notRuled(rulingUnnamed, "%s does not name the record %s — the ruling %s must name the record it rules on", at, ask.id, from.noun)
 	}
-	issue, err := from.issue()
+	if ask.says != nil {
+		if why := ask.says(c.body); why != "" {
+			return notRuled(rulingUnnamed, "%s %s", at, why)
+		}
+	}
+	issue, err := from.issue(ask.onPull)
 	if err != nil {
 		return err
 	}
@@ -262,6 +269,21 @@ func (c *Config) reviewerForge() string {
 	return "github"
 }
 
+func decodeRulingComment(body []byte) (c rulingComment, issue string, err error) {
+	var got struct {
+		User      struct{ Login, Type string }
+		IssueURL  string `json:"issue_url"`
+		HTMLURL   string `json:"html_url"`
+		Body      string
+		CreatedAt string `json:"created_at"`
+		UpdatedAt string `json:"updated_at"`
+	}
+	if err = json.Unmarshal(body, &got); err != nil || got.User.Login == "" {
+		return rulingComment{}, "", errors.New("no comment with an author")
+	}
+	return rulingComment{got.User.Login, got.User.Type, got.Body, got.CreatedAt, got.UpdatedAt, got.HTMLURL}, got.IssueURL, nil
+}
+
 func (r *rulings) onGitHub(l rulingLink) rulingForge {
 	f := rulingForge{noun: "comment", at: l.repo, on: fmt.Sprintf("%s#%d", l.repo, l.issue), created: "created_at", updated: "updated_at",
 		untyped: "the payload names no account type for %s — whether a personal account wrote it could not be checked"}
@@ -276,28 +298,20 @@ func (r *rulings) onGitHub(l rulingLink) rulingForge {
 		case status != http.StatusOK:
 			return c, notRuled(rulingUnresolvable, "%s: %s", at, httpReason(status, body))
 		}
-		var got struct {
-			User      struct{ Login, Type string }
-			IssueURL  string `json:"issue_url"`
-			HTMLURL   string `json:"html_url"`
-			Body      string
-			CreatedAt string `json:"created_at"`
-			UpdatedAt string `json:"updated_at"`
-		}
-		if json.Unmarshal(body, &got) != nil || got.User.Login == "" {
+		c, issue, err := decodeRulingComment(body)
+		if err != nil {
 			return c, notRuled(rulingUnresolvable, "%s: HTTP 200 but the payload did not parse as an issue comment with an author", at)
 		}
-		c = rulingComment{got.User.Login, got.User.Type, got.Body, got.CreatedAt, got.UpdatedAt, got.HTMLURL}
-		m := issueURLRe.FindStringSubmatch(got.IssueURL)
+		m := issueURLRe.FindStringSubmatch(issue)
 		if m == nil {
-			return c, notRuled(rulingUnresolvable, "%s: the payload names no parent issue (issue_url %q)", at, got.IssueURL)
+			return c, notRuled(rulingUnresolvable, "%s: the payload names no parent issue (issue_url %q)", at, issue)
 		}
 		if !strings.EqualFold(m[1], l.repo) || m[2] != strconv.Itoa(l.issue) {
 			return c, notRuled(rulingElsewhere, "comment %d sits on %s#%s, not on %s#%d as the ruling link claims", l.comment, m[1], m[2], l.repo, l.issue)
 		}
 		return c, nil
 	}
-	f.issue = func() (string, error) {
+	f.issue = func(onPull bool) (string, error) {
 		body, status, err := r.github().get(fmt.Sprintf("/repos/%s/issues/%d", l.repo, l.issue))
 		var got struct {
 			Body        string
@@ -310,7 +324,7 @@ func (r *rulings) onGitHub(l rulingLink) rulingForge {
 			return "", notRuled(rulingUnresolvable, "issue %s: %s", f.on, httpReason(status, body))
 		case json.Unmarshal(body, &got) != nil:
 			return "", notRuled(rulingUnresolvable, "issue %s: HTTP 200 but the payload did not parse", f.on)
-		case len(got.PullRequest) > 0 && string(got.PullRequest) != "null":
+		case !onPull && len(got.PullRequest) > 0 && string(got.PullRequest) != "null":
 			return "", notRuled(rulingElsewhere, "%s is a pull request, not a decision issue", f.on)
 		}
 		return got.Body, nil
@@ -363,7 +377,7 @@ func (r *rulings) onGitLab(l rulingLink) rulingForge {
 		}
 		return c, notRuled(rulingDeleted, "note %d is not on %s — the ruling note is deleted, never existed, or sits on another issue", l.comment, where)
 	}
-	f.issue = func() (string, error) {
+	f.issue = func(bool) (string, error) {
 		item, err := read("issue")
 		if err != nil {
 			return "", notRuled(rulingUnresolvable, "reading issue %s: %v", where, err)

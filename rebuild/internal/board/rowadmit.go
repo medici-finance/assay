@@ -190,7 +190,7 @@ func admittedEnv(environ []string) []string {
 // goDirs keeps Go's caches where they were, though the rows get another home.
 func goDirs(environ []string) (add []string) {
 	set := func(name string, dir func() (string, error), below string) {
-		if at, err := dir(); len(valuesOf(environ, name)) == 0 && err == nil {
+		if at, err := dir(); len(settingsOf(environ, name)) == 0 && err == nil {
 			add = append(add, name+"="+filepath.Join(at, below))
 		}
 	}
@@ -209,7 +209,7 @@ func setVars(env []string, vars ...string) []string {
 
 // replayInput is the recorded cohort the rows may read, or why it is held back.
 func replayInput(environ []string, root string) (kv, why string) {
-	found := valuesOf(environ, replayVar)
+	found := settingsOf(environ, replayVar)
 	if len(found) == 0 {
 		return "", ""
 	}

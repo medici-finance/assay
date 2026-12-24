@@ -28,6 +28,14 @@ func RoleForLoop(loop string) (string, bool) {
 	return "", false
 }
 
+// RoleLoops names every loop that has an App role.
+func RoleLoops() (loops []string) {
+	for _, lr := range loopRoles {
+		loops = append(loops, lr[0])
+	}
+	return loops
+}
+
 // SessionRole names the role and loop this session acts as.
 func SessionRole(verb string) (role, loop string, err error) {
 	if err := kit.RequireLoopIdentity(verb); err != nil {
@@ -37,12 +45,8 @@ func SessionRole(verb string) (role, loop string, err error) {
 	loop = names[0]
 	role, ok := RoleForLoop(loop)
 	if !ok {
-		var loops []string
-		for _, lr := range loopRoles {
-			loops = append(loops, lr[0])
-		}
 		return "", loop, kit.Unverifiable(fmt.Sprintf("%s: loop %q has no App role, so which identity this session should act under cannot be "+
-			"established. Loops that carry an App role: %s.", verb, loop, strings.Join(loops, ", ")), nil)
+			"established. Loops that carry an App role: %s.", verb, loop, strings.Join(RoleLoops(), ", ")), nil)
 	}
 	return role, loop, nil
 }

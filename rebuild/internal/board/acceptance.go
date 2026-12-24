@@ -17,7 +17,9 @@ import (
 // acceptancePlan is the Verify and Evidence a closed brief is judged by: its own, or what its delivery fixed.
 type acceptancePlan struct {
 	Verify, Evidence string
-	Original         string // the commit that fixed the Verify table, if one did
+	Original         string            // the commit that fixed the Verify table, if one did
+	Revisions        map[string]string // the later commit that a row stands on instead, by row
+	Controls         string            // the commit whose planted faults a table without a history was proven against
 }
 
 const (
@@ -69,11 +71,11 @@ func (v *View) acceptance(bf *BriefFile) (acceptancePlan, string) {
 func (v *View) readAcceptance(bf *BriefFile) (none acceptancePlan, refusal string) {
 	stripped, _ := stripComments(bf.Evidence)
 	found := markers(stripped, verificationTable)
-	if strings.HasSuffix(bf.Path, coordinatorBrief) &&
-		(strings.Contains(bf.Evidence, "VERIFY: PASS") || strings.Contains(bf.Verify, "forgeread/refresh/gate.go") || len(found) > 0) {
-		gap("the coordinator adoption brief")
-	}
+	coordinator := isCoordinatorBrief(bf.Path)
 	if len(found) == 0 {
+		if coordinator && (strings.Contains(bf.Verify, declaredCheck) || strings.Contains(bf.Evidence, "VERIFY: PASS")) {
+			return none, "protected table: coordinator requires its reviewed adoption"
+		}
 		if len(markers(stripped, transitionMark)) > 0 {
 			return none, "protected table: acceptance transition requires immutable delivery provenance"
 		}
@@ -83,7 +85,8 @@ func (v *View) readAcceptance(bf *BriefFile) (none acceptancePlan, refusal strin
 		return acceptancePlan{Verify: bf.Verify, Evidence: bf.Evidence}, ""
 	}
 	run := bf.Evidence
-	if len(verdictWords(strings.Split(stripped, "\n"))) > 0 {
+	selected := len(verdictWords(strings.Split(stripped, "\n"))) > 0
+	if selected {
 		p, err := v.latestPass(bf.Evidence)
 		if err != nil {
 			return none, "protected table: " + err.Error()
@@ -98,8 +101,13 @@ func (v *View) readAcceptance(bf *BriefFile) (none acceptancePlan, refusal strin
 		return none, "protected table: multiple Verification-Table markers in the current run"
 	case !found[0].literal:
 		return none, "protected table: Verification-Table must be literal live text, without code spans"
-	case strings.HasPrefix(found[0].text, verificationTable+" adoption-") || strings.HasPrefix(found[0].text, verificationTable+" controls"):
-		gap("adopted verification tables")
+	case strings.HasPrefix(found[0].text, adoptionMark) || strings.HasPrefix(found[0].text, controlsMark):
+		if strings.Contains(run, transitionMark) || !selected {
+			return none, "protected table: adoption requires a single applicable run"
+		}
+		return v.adopted(bf, run, found[0].text)
+	case coordinator && (strings.Contains(bf.Verify, declaredCheck) || strings.Contains(bf.Evidence, adoptionMark) || strings.Contains(bf.Evidence, controlsMark)):
+		return none, "protected table: cannot substitute ordinary provenance for coordinator adoption"
 	}
 	plan, err := v.delivered(bf, run, found[0].text)
 	if err != nil {
@@ -132,7 +140,7 @@ func (v *View) delivered(bf *BriefFile, run, marker string) (plan acceptancePlan
 	if why != "" {
 		return plan, tableFault("%s", why)
 	}
-	h := &tableHistory{v: v, bf: bf, rel: v.rel(bf.Path)}
+	h := &tableHistory{v: v, bf: bf, rel: v.rel(bf.Path), delivery: at.delivery}
 	baseline, err := h.table(at.base)
 	if err != nil {
 		return plan, tableFault("cannot read original baseline: %w", err)
@@ -153,11 +161,22 @@ func (v *View) delivered(bf *BriefFile, run, marker string) (plan acceptancePlan
 	if !sameRows(original, baseline) {
 		return plan, tableFault("%s", "original table differs from pre-delivery baseline; independent re-derivation is required")
 	}
-	if len(markers(live, rebaselineMark)) > 0 {
-		gap("re-baselined verification tables")
+	from, chained := at, strings.Contains(run, transitionMark)
+	if marks := markers(live, rebaselineMark); len(marks) > 0 {
+		if len(marks) > 1 {
+			return plan, rebaselineFault("one literal live Re-Baseline line is required")
+		}
+		r, err := readRebaseline(marks[0])
+		if err == nil {
+			baseline, err = h.rebaselined(r, live, at, chained)
+		}
+		if err != nil {
+			return plan, err
+		}
+		delivered, from.delivery, plan.Original = baseline, r.commit, r.commit
 	}
-	if strings.Contains(run, transitionMark) {
-		if baseline, err = h.transition(live, at, baseline, delivered, links); err != nil {
+	if chained {
+		if baseline, plan.Revisions, err = h.transition(live, from, baseline, delivered, links); err != nil {
 			if len(links) == 0 {
 				err = tableFault("%w", err)
 			}
@@ -171,7 +190,11 @@ func (v *View) delivered(bf *BriefFile, run, marker string) (plan acceptancePlan
 	if err := creditedRows(baseline, delivered, run); err != nil {
 		return plan, err
 	}
-	return acceptancePlan{baseline, run, at.original}, nil
+	plan.Verify, plan.Evidence = baseline, run
+	if plan.Original == "" {
+		plan.Original = at.original
+	}
+	return plan, nil
 }
 
 // creditedRows holds each original row to its first contract, and each row added since to a witness that claims nothing.
@@ -235,9 +258,9 @@ func sameRows(a, b string) bool { return slices.EqualFunc(compileRows(a), compil
 
 // tableHistory reads one brief's Verify table and version at past commits.
 type tableHistory struct {
-	v   *View
-	bf  *BriefFile
-	rel string
+	v             *View
+	bf            *BriefFile
+	rel, delivery string
 }
 
 func (h *tableHistory) blob(rev string) ([]byte, error) {

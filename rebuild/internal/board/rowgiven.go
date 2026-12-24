@@ -68,7 +68,7 @@ func (g *rowGiven) note() string {
 	return "origin: " + strings.Join(g.origins, ", ")
 }
 
-func valuesOf(env []string, name string) (found []string) {
+func settingsOf(env []string, name string) (found []string) {
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, name+"="); ok {
 			found = append(found, v)
@@ -124,9 +124,9 @@ func (g *rowGiven) addServices(names, inherited, server []string) (why string) {
 			return "the row's service tag declares " + name + " twice, so its origin record cannot be built"
 		}
 		seen = append(seen, name)
-		origin, found := "generated", valuesOf(server, name)
+		origin, found := "generated", settingsOf(server, name)
 		if len(found) == 0 {
-			origin, found = "inherited", valuesOf(inherited, name)
+			origin, found = "inherited", settingsOf(inherited, name)
 		}
 		switch {
 		case len(found) > 1:
@@ -165,7 +165,7 @@ func (g *rowGiven) addPaths(entries, inherited []string, root *inputRoot) (unset
 	for _, entry := range entries {
 		name, kind, _ := strings.Cut(entry, "=")
 		name, kind = strings.TrimSpace(name), strings.TrimSpace(kind)
-		found := valuesOf(inherited, name)
+		found := settingsOf(inherited, name)
 		switch bad := badInputName(name); {
 		case bad != "":
 			return refuse(name, bad)

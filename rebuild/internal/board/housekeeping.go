@@ -65,7 +65,8 @@ func readColumns(cells []string) (c tableColumns, ok bool) {
 }
 
 // renderTable is a stream's brief table from the briefs' own fields and the hand-kept cells of the current region.
-func (v *View) renderTable(s *Stream, region string) string {
+// extra are briefs not on disk yet.
+func (v *View) renderTable(s *Stream, region string, extra ...Card) string {
 	type kept struct {
 		cells []string
 		tableColumns
@@ -103,6 +104,7 @@ func (v *View) renderTable(s *Stream, region string) string {
 			cards = append(cards, c)
 		}
 	}
+	cards = append(cards, extra...)
 	slices.SortStableFunc(cards, func(a, b Card) int { return strings.Compare(a.Num, b.Num) })
 	for _, c := range cards {
 		k, had := rows[c.Num]
@@ -114,7 +116,7 @@ func (v *View) renderTable(s *Stream, region string) string {
 			}
 			return otherwise
 		}
-		title := strings.ReplaceAll(strings.ReplaceAll(c.File.Title, `\|`, "|"), "|", `\|`)
+		title := escapePipes(c.File.Title)
 		fmt.Fprintf(&b, "\n| %s | [%s](%s) | %d | %s | %s | %s | %s |", c.Num, title, filepath.Base(c.File.Path), c.File.Wave, c.File.Effort,
 			cell(k.status, "todo"), cell(k.verified, emptyCell), cell(k.reviewed, emptyCell))
 		for i := range cols.names {
@@ -166,22 +168,31 @@ func readmeTables(v *View) (r report) {
 	return r
 }
 
-// milestoneRegions finds milestone tables that no plan stands behind. A stream with a plan ends the run while it is read.
+// milestoneRegion finds a README's milestone table: whether either marker is there, and whether it is well formed.
+func milestoneRegion(text string) (before, region, after string, present, ok bool) {
+	begin, end := strings.Index(text, mileBegin), strings.Index(text, mileEnd)
+	present = begin >= 0 || end >= 0
+	if begin < 0 || strings.Count(text, mileBegin) != 1 || strings.Count(text, mileEnd) != 1 || overlapsTable(text, begin, end+len(mileEnd)) {
+		return "", "", "", present, false
+	}
+	before, region, after, ok = between(text, mileBegin, mileEnd)
+	return before, region, after, present, ok
+}
+
+// milestoneRegions finds milestone tables that are not what the plan says.
 func milestoneRegions(v *View) (r report) {
 	for _, s := range v.checked {
 		raw, err := v.read(s.Dir + "/README.md")
 		if err != nil {
 			continue
 		}
-		text := string(raw)
-		begin, end := strings.Index(text, mileBegin), strings.Index(text, mileEnd)
-		if begin < 0 && end < 0 {
-			continue
-		}
-		if begin < 0 || end < begin || strings.Count(text, mileBegin) != 1 || strings.Count(text, mileEnd) != 1 || overlapsTable(text, begin, end+len(mileEnd)) {
+		_, region, _, present, ok := milestoneRegion(string(raw))
+		if present && !ok {
 			r.prob("%s README: malformed milestone region — need exactly one %s then one %s, outside the Briefs region", s.Name, mileBegin, mileEnd)
-		} else {
+		} else if present && s.plan == nil {
 			r.prob("%s README: milestone region on a stream that has not opted in to milestone-v1 — remove the markers; a legacy or outline stream gets no milestones", s.Name)
+		} else if present && strings.TrimSpace(region) != strings.TrimSpace(s.plan.region()) {
+			r.prob("%s README: hand edit to a generated milestone region — it differs from a fresh render of milestones/; regenerate with `statusgen regen --readmes`", s.Name)
 		}
 	}
 	return r
@@ -344,34 +355,45 @@ func boardIgnored(v *View) (r report) {
 	if v.hasNoGitDir() {
 		return r
 	}
-	unread := func(err error) report {
-		return report{N: []string{fmt.Sprintf("could-not-check: whether .gitignore stops the regen job staging %s (%v) — not a pass", "STATUS.md and docs/streams", err)}}
+	hits, err := ignoredBoard(v.root)
+	if err != nil {
+		r.note("could-not-check: whether .gitignore stops the regen job staging STATUS.md and docs/streams (%v) — not a pass", err)
 	}
+	for _, h := range hits {
+		r.prob("%s", h+" — the scaffolded regen job stages it on every push to main, and git refuses an ignored path (statusgen never force-adds over your ignore rules)")
+	}
+	return r
+}
+
+var errNoWorkTree = errors.New("not a git work tree")
+
+// ignoredBoard says why git would refuse to stage a board path, for each it would.
+func ignoredBoard(root string) (hits []string, err error) {
 	for _, p := range []string{"STATUS.md", "docs/streams"} {
-		err := exec.Command("git", "-C", v.root, "add", "--dry-run", "--ignore-missing", "--", p).Run()
+		err := exec.Command("git", "-C", root, "add", "--dry-run", "--ignore-missing", "--", p).Run()
 		var exit *exec.ExitError
 		switch {
 		case err == nil:
 			continue
 		case !errors.As(err, &exit):
-			return unread(err)
+			return nil, err
 		case exit.ExitCode() == 128:
-			return unread(errors.New("not a git work tree"))
+			return nil, errNoWorkTree
 		case exit.ExitCode() != 1:
-			return unread(fmt.Errorf("git add --dry-run -- %s exited %d", p, exit.ExitCode()))
+			return nil, fmt.Errorf("git add --dry-run -- %s exited %d", p, exit.ExitCode())
 		}
-		out, _ := exec.Command("git", "-C", v.root, "check-ignore", "-v", "--no-index", "--", p).Output()
+		out, _ := exec.Command("git", "-C", root, "check-ignore", "-v", "--no-index", "--", p).Output()
 		first, _, _ := strings.Cut(string(out), "\n")
 		rule, _, _ := strings.Cut(first, "\t")
 		text := fmt.Sprintf("%s is ignored by %s; add \"!%s\" to .gitignore", p, rule, p)
 		if rule == "" {
 			text = fmt.Sprintf(`%s cannot be staged: git add refuses it, but git check-ignore names no rule; run "git add --dry-run -- %s" to see why`, p, p)
 		} else if strings.Contains(p, "/") {
-			text = fmt.Sprintf(`%s is ignored by %s; add "!%s" to .gitignore, or narrow that rule if it ignores a parent directory (git cannot re-include a path under an ignored directory)`, p, rule, p)
+			text += ", or narrow that rule if it ignores a parent directory (git cannot re-include a path under an ignored directory)"
 		}
-		r.prob("%s", text+" — the scaffolded regen job stages it on every push to main, and git refuses an ignored path (statusgen never force-adds over your ignore rules)")
+		hits = append(hits, text)
 	}
-	return r
+	return hits, nil
 }
 
 func freshness(v *View) (r report) {
@@ -400,7 +422,18 @@ func ruleNumbers(v *View) (r report) {
 		}
 		return r
 	}
-	content := blankFences(string(raw))
+	for _, clash := range numberClashes(string(raw)) {
+		r.note("%s", clash)
+	}
+	if n := len(r.N); n > 0 {
+		r.note("the %d numbering collision(s) above are read from the WORKING TREE, which on a branch contains only that branch's rules — this reading cannot see a collision with a parallel branch before it merges. `statusgen mergecheck` runs the same detector against the trial-merged tree, which can.", n)
+	}
+	return r
+}
+
+// numberClashes are the rule numbers a copy of the brief rules gives to more than one rule.
+func numberClashes(rules string) (out []string) {
+	content := blankFences(rules)
 	where := map[int][]string{}
 	for _, m := range numberedRuleRe.FindAllStringSubmatchIndex(content, -1) {
 		n, err := strconv.Atoi(content[m[2]:m[3]])
@@ -413,15 +446,12 @@ func ruleNumbers(v *View) (r report) {
 		}
 		where[n] = append(where[n], fmt.Sprintf("L%d %q", 1+strings.Count(content[:m[0]], "\n"), title))
 	}
-	for n, at := range where {
-		if len(at) > 1 {
-			r.note(`rule number %d is allocated %d times in %s — %s. A citation of "brief-rule %d" is ambiguous and cannot be resolved. The numbering is append-only because other files cite by number: give the later allocation the next number above the current maximum and update anything citing it.`, n, len(at), briefRulesDoc, strings.Join(at, " and "), n)
+	for _, n := range slices.Sorted(maps.Keys(where)) {
+		if at := where[n]; len(at) > 1 {
+			out = append(out, fmt.Sprintf(`rule number %d is allocated %d times in %s — %s. A citation of "brief-rule %d" is ambiguous and cannot be resolved. The numbering is append-only because other files cite by number: give the later allocation the next number above the current maximum and update anything citing it.`, n, len(at), briefRulesDoc, strings.Join(at, " and "), n))
 		}
 	}
-	if n := len(r.N); n > 0 {
-		r.note("the %d numbering collision(s) above are read from the WORKING TREE, which on a branch contains only that branch's rules — this reading cannot see a collision with a parallel branch before it merges. `statusgen mergecheck` runs the same detector against the trial-merged tree, which can.", n)
-	}
-	return r
+	return out
 }
 
 // adopterDocs are the pages that tell people how to get the tools.

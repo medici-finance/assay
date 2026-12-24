@@ -27,6 +27,10 @@ func (p *page) table(columns ...string) {
 // tableCell keeps a text inside one cell.
 func tableCell(s string) string {
 	s = strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
+	return escapePipes(s)
+}
+
+func escapePipes(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, `\|`, "|"), "|", `\|`)
 }
 
@@ -58,6 +62,7 @@ func (s *Stream) progress() (done, live, withdrawn int) {
 }
 
 func (v *View) render(n *nextUp) string {
+	defer span("render")()
 	p := &page{}
 	p.line("<!-- GENERATED FILE — do not edit. Source of truth: docs/streams/*/README.md.")
 	p.para("     Regenerate: %s -->", "run statusgen against this repo root — installed release binary `statusgen --root .`, or `go run . --root ..` from statusgen/ inside the assay repo. Channels + pin spec: docs/distribution.md, section: The .assay-versions pin file")

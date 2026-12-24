@@ -139,8 +139,7 @@ func designProblems(v *View) (r report) {
 	}
 	decisionFaults(&r, all)
 	for c := range v.cards(v.checked) {
-		day := leadingDayRe.FindStringSubmatch(c.File.Authored)
-		if !c.File.riskGated() || day == nil || day[1] <= designCutover || c.Row == nil {
+		if !c.File.designDue() || c.Row == nil {
 			continue
 		}
 		status := strconv.Quote(c.Row.Status)
@@ -150,17 +149,31 @@ func designProblems(v *View) (r report) {
 			}
 			status = fmt.Sprintf("implemented (PR #%d's Brief: trailer delivers it; reconcile moves the row from %q on merge)", merging.pr, c.Row.Status)
 		}
-		ref := strings.TrimSpace(c.File.Design)
-		switch {
-		case ref == "":
-			r.prob("%s: risk-gated brief at %s has no design: record — a brief authored after %s may not move to in-progress until an approved design-decision record (DR-<slug> under docs/streams/decisions/) is cited (spec/lifecycle-v1.md §4.4)", c.label(), status, designCutover)
-		case !decisionIDRe.MatchString(ref):
-			r.prob("%s: design: %q is not a valid design-decision reference (want DR-<slug>, slug 10-20 chars of [a-z0-9-] starting and ending alphanumeric)", c.label(), ref)
-		case !slices.ContainsFunc(all, func(d Decision) bool { return d.ID == ref }):
-			r.prob("%s: design: %q dereferences to no record under docs/streams/decisions/ — a dangling design reference gates nothing (spec/lifecycle-v1.md §4.4)", c.label(), ref)
+		if fault := c.designFault(status, all); fault != "" {
+			r.prob("%s", fault)
 		}
 	}
 	return r
+}
+
+// designDue is whether a brief must cite an approved design record before it starts.
+func (bf *BriefFile) designDue() bool {
+	day := leadingDayRe.FindStringSubmatch(bf.Authored)
+	return bf.riskGated() && day != nil && day[1] > designCutover
+}
+
+// designFault is what is wrong with the design record a brief at this status cites, or "".
+func (c Card) designFault(status string, all []Decision) string {
+	ref := strings.TrimSpace(c.File.Design)
+	switch {
+	case ref == "":
+		return fmt.Sprintf("%s: risk-gated brief at %s has no design: record — a brief authored after %s may not move to in-progress until an approved design-decision record (DR-<slug> under docs/streams/decisions/) is cited (spec/lifecycle-v1.md §4.4)", c.label(), status, designCutover)
+	case !decisionIDRe.MatchString(ref):
+		return fmt.Sprintf("%s: design: %q is not a valid design-decision reference (want DR-<slug>, slug 10-20 chars of [a-z0-9-] starting and ending alphanumeric)", c.label(), ref)
+	case !slices.ContainsFunc(all, func(d Decision) bool { return d.ID == ref }):
+		return fmt.Sprintf("%s: design: %q dereferences to no record under docs/streams/decisions/ — a dangling design reference gates nothing (spec/lifecycle-v1.md §4.4)", c.label(), ref)
+	}
+	return ""
 }
 
 func designGate(v *View) report {

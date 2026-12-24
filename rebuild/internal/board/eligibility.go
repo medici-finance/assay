@@ -62,7 +62,11 @@ func (v *View) eligibility() map[string]*Eligibility {
 				}
 				open := func(edges []GraphEdge) (holds []Hold) {
 					for _, g := range edges {
-						if state, why := v.edgeState(g.Ref); state != satisfied {
+						state, why := g.state, g.why
+						if state == "" {
+							state, why = v.edgeState(g.Ref)
+						}
+						if state != satisfied {
 							holds = append(holds, Hold{g.Ref, g.Type, g.Reason, state, why})
 						}
 					}

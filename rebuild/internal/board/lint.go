@@ -102,6 +102,10 @@ var rules = []rule{
 	{"intake", intakeQueue},
 }
 
+// stages are the measured stages, by the rule that each begins with.
+var stages = map[string]string{"streams": "lint", "brief-files": "briefs", "split-flag": "lint", "ordering-gate": "ordering",
+	"eligibility-could-not-check": "lint", "evidence-actor": "evidence", "root-repo": "lint", "fixture-corpus": "links", "quality": "lint"}
+
 const defaultBudget = "CLAUDE.md:2850"
 
 // tryRule runs one step and records what of it this build cannot do.
@@ -123,6 +127,11 @@ func (v *View) apply(rules []rule) (all report) {
 		if lintOnly[r.name] && v.Mode != "lint" {
 			continue
 		}
+		if name := stages[r.name]; name == "evidence" && v.hasNoGitDir() {
+			stage("lint")
+		} else if name != "" {
+			stage(name)
+		}
 		v.try(r.name, func() {
 			if r.check == nil {
 				gap("rule")
@@ -138,6 +147,8 @@ func (v *View) apply(rules []rule) (all report) {
 // Run checks one repository and, by mode, writes or compares its board. It returns the exit code.
 func (v *View) Run() int {
 	defer v.git.close()
+	defer stage("")
+	stage("parse")
 	stopped := func(before []string, err error) int {
 		printProblems(before)
 		fmt.Fprintf(os.Stderr, "statusgen: %v\nstatusgen: stopped before the checks ran\n", err)
