@@ -304,10 +304,12 @@ func missing(path string) bool {
 	return os.IsNotExist(err)
 }
 
+const fixtureSweep = "fixture-corpus marker sweep"
+
 func fixtureCorpora(v *View) (r report) {
 	files, err := v.repoFiles()
 	if err != nil {
-		r.prob("fixture-corpus marker sweep: %v — could-not-check: this run cannot state which subtrees (if any) are exempted from the link and stamp scans", err)
+		r.prob(fixtureSweep+": %v", err)
 		return r
 	}
 	var dirs []string

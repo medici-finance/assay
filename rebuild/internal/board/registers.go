@@ -411,23 +411,20 @@ func readFinding(raw []byte) (f Finding, err error) {
 
 const parkDays = 90
 
-// guttedFindings are findings that lost a load-bearing field, or gained a park, without a named human behind it.
-func (v *View) guttedFindings() (out []ownedFault) {
+// findingMove is what a change takes from a finding, or the park it puts it in; both need a human behind them.
+type findingMove struct {
+	rel, late  string // late is why the park is too long
+	raw        []byte
+	lost, park []string
+}
+
+func (v *View) findingMoves(base string) (moves []findingMove) {
 	files, _ := v.readDir(v.path("docs/streams/findings"))
-	files = slices.DeleteFunc(slices.Clone(files), func(f fs.DirEntry) bool { return f.IsDir() || !strings.HasSuffix(f.Name(), ".md") })
-	base := v.git.mergeBase(remoteMain)
-	if base == "" {
-		if len(files) == 0 {
-			return nil
-		}
-		noun := "ies"
-		if len(files) == 1 {
-			noun = "y"
-		}
-		return []ownedFault{{text: fmt.Sprintf("register transitions refused (fail-closed): the exact ref %s could not be resolved to a merge-base with HEAD, so the %d findings-register entr%s cannot be compared with the version landed at the merge-base, and a committed resolve/affects/ack/park change would compare with itself and pass. Fetch the base branch into %s (actions/checkout fetch-depth: 0, or `git fetch origin main`) and re-run; a `git archive` export or a clone with no origin remote cannot pass this check.", remoteMain, len(files), noun, remoteMain)}}
-	}
 	for _, file := range files {
 		rel := "docs/streams/findings/" + file.Name()
+		if file.IsDir() || !strings.HasSuffix(rel, ".md") {
+			continue
+		}
 		raw, err := v.read(v.path(rel))
 		if err != nil {
 			continue
@@ -438,38 +435,65 @@ func (v *View) guttedFindings() (out []ownedFault) {
 		}
 		before, err := v.git.show(base, rel)
 		if err != nil {
-			at := slices.IndexFunc(v.landed(base, "findings"), func(f entryFile) bool { return f.id != "" && f.id == now.ID })
-			if at < 0 {
-				continue
+			for _, f := range v.landed(base, "findings") {
+				if f.id != "" && f.id == now.ID {
+					before, err = f.raw, nil
+				}
 			}
-			before = v.landed(base, "findings")[at].raw
+		}
+		if err != nil {
+			continue
 		}
 		was, err := readFinding(before)
 		if err != nil {
 			continue
 		}
-		var unproven []string
-		if guts := lostFields(was, now); len(guts) > 0 && !v.namesHuman(raw, "authorized-by") {
-			unproven = guts
-		}
+		m := findingMove{rel: rel, raw: raw, lost: lostFields(was, now)}
 		from, until := strings.TrimSpace(was.ParkedUntil), strings.TrimSpace(now.ParkedUntil)
-		park := ""
 		switch {
 		case from == "" && until != "":
-			park = fmt.Sprintf("parked-until added [%s] (mutes the standing alarm until then)", until)
+			m.park = []string{fmt.Sprintf("parked-until added [%s] (mutes the standing alarm until then)", until)}
 		case from != "" && until > from:
-			park = fmt.Sprintf("parked-until extended [%s -> %s] (mutes the standing alarm longer)", from, until)
+			m.park = []string{fmt.Sprintf("parked-until extended [%s -> %s] (mutes the standing alarm longer)", from, until)}
 		}
-		if park != "" {
-			if late := v.parkTooLong(base, rel, until); late != "" {
-				out = append(out, ownedFault{fmt.Sprintf("register park beyond the %d-day horizon: %s — %s. A park is a bounded snooze, not a mute: set parked-until no later than %d days after the commit that sets or extends it, and extend it again (a fresh, authorized transition) if it is still needed when it expires.", parkDays, rel, late, parkDays), []string{rel}})
-			}
-			if !v.namesHuman(raw, "parked-by") {
-				unproven = append(unproven, park)
-			}
+		if m.park != nil {
+			m.late = v.parkTooLong(base, rel, until)
+		}
+		if m.lost != nil || m.park != nil {
+			moves = append(moves, m)
+		}
+	}
+	return moves
+}
+
+// guttedFindings are findings that lost a load-bearing field, or gained a park, without a named human behind it.
+func (v *View) guttedFindings() (out []ownedFault) {
+	base := v.git.mergeBase(remoteMain)
+	if base == "" {
+		files, _ := v.readDir(v.path("docs/streams/findings"))
+		files = slices.DeleteFunc(slices.Clone(files), func(f fs.DirEntry) bool { return f.IsDir() || !strings.HasSuffix(f.Name(), ".md") })
+		if len(files) == 0 {
+			return nil
+		}
+		noun := "ies"
+		if len(files) == 1 {
+			noun = "y"
+		}
+		return []ownedFault{{text: fmt.Sprintf("register transitions refused (fail-closed): the exact ref %s could not be resolved to a merge-base with HEAD, so the %d findings-register entr%s cannot be compared with the version landed at the merge-base, and a committed resolve/affects/ack/park change would compare with itself and pass. Fetch the base branch into %s (actions/checkout fetch-depth: 0, or `git fetch origin main`) and re-run; a `git archive` export or a clone with no origin remote cannot pass this check.", remoteMain, len(files), noun, remoteMain)}}
+	}
+	for _, m := range v.findingMoves(base) {
+		if m.late != "" {
+			out = append(out, ownedFault{fmt.Sprintf("register park beyond the %d-day horizon: %s — %s. A park is a bounded snooze, not a mute: set parked-until no later than %d days after the commit that sets or extends it, and extend it again (a fresh, authorized transition) if it is still needed when it expires.", parkDays, m.rel, m.late, parkDays), []string{m.rel}})
+		}
+		var unproven []string
+		if !v.namesHuman(m.raw, "authorized-by") {
+			unproven = m.lost
+		}
+		if !v.namesHuman(m.raw, "parked-by") {
+			unproven = slices.Concat(unproven, m.park)
 		}
 		if len(unproven) > 0 {
-			out = append(out, ownedFault{fmt.Sprintf("register field-gutting (unauthorized): %s — %s vs the version landed at the merge-base with origin/main, with no verified-human authorization. In-place gutting of a finding's load-bearing fields silently unblocks the brief it demoted, and adding/extending a park silently mutes its standing alarm. This is a HUMAN gate: add an `authorized-by: human:<name>` key (for a park, a `parked-by: human:<name>` key; `authorized-by` does not authorize a park) to the entry's YAML frontmatter whose name is mapped in the configured ASSAY_HUMAN_LOGIN_MAP; an agent-written justification is not sufficient. Know what this check does and does not do before you add that key: this offline --lint check does NOT itself read the PR. The authority is corroborated online only where `statusgen --corroborate --pr <pr>` runs in a pull_request job, and this check cannot tell whether yours does. Where it runs, it re-derives this same transition against the PR merge-base and fails the PR unless a human named in the authorizing key ACTED on the PR (an APPROVED review or an approval comment from their own account) — whether the key was written in this PR or was already on the entry. If your own CI runs --corroborate on PRs, writing the key on your own authority will NOT quietly pass; if it does not, this gutting gate is all that stands here — either way, get the named human to authorize the change.", rel, strings.Join(unproven, "; ")), []string{rel}})
+			out = append(out, ownedFault{fmt.Sprintf("register field-gutting (unauthorized): %s — %s vs the version landed at the merge-base with origin/main, with no verified-human authorization. In-place gutting of a finding's load-bearing fields silently unblocks the brief it demoted, and adding/extending a park silently mutes its standing alarm. This is a HUMAN gate: add an `authorized-by: human:<name>` key (for a park, a `parked-by: human:<name>` key; `authorized-by` does not authorize a park) to the entry's YAML frontmatter whose name is mapped in the configured ASSAY_HUMAN_LOGIN_MAP; an agent-written justification is not sufficient. Know what this check does and does not do before you add that key: this offline --lint check does NOT itself read the PR. The authority is corroborated online only where `statusgen --corroborate --pr <pr>` runs in a pull_request job, and this check cannot tell whether yours does. Where it runs, it re-derives this same transition against the PR merge-base and fails the PR unless a human named in the authorizing key ACTED on the PR (an APPROVED review or an approval comment from their own account) — whether the key was written in this PR or was already on the entry. If your own CI runs --corroborate on PRs, writing the key on your own authority will NOT quietly pass; if it does not, this gutting gate is all that stands here — either way, get the named human to authorize the change.", m.rel, strings.Join(unproven, "; ")), []string{m.rel}})
 		}
 	}
 	slices.SortFunc(out, func(a, b ownedFault) int { return strings.Compare(a.text, b.text) })
@@ -506,15 +530,23 @@ func humansIn(stamp string) (names []string) {
 
 var relayRe = regexp.MustCompile(`(?i)\bon-behalf-of:?\s+human:([^\s)|]+)`)
 
-// namesHuman is whether a frontmatter key names a person the roster maps to a login.
-func (v *View) namesHuman(raw []byte, key string) bool {
+// stampedHumans are the people one frontmatter key names, in lower case.
+func stampedHumans(raw []byte, key string) (names []string) {
 	var keys map[string]any
 	front, _, err := briefdoc.Split(string(raw))
 	if err != nil || yaml.Unmarshal([]byte(front), &keys) != nil {
-		return false
+		return nil
 	}
 	stamp, _ := keys[key].(string)
-	return slices.ContainsFunc(humansIn(stamp), func(name string) bool { _, ok := v.cfg.HumanLogins[lower(name)]; return ok })
+	for _, n := range humansIn(stamp) {
+		addOnce(&names, lower(n))
+	}
+	return names
+}
+
+// namesHuman is whether a frontmatter key names a person the roster maps to a login.
+func (v *View) namesHuman(raw []byte, key string) bool {
+	return slices.ContainsFunc(stampedHumans(raw, key), func(name string) bool { _, ok := v.cfg.HumanLogins[name]; return ok })
 }
 
 func (v *View) parkTooLong(base, rel, until string) string {

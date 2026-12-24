@@ -340,7 +340,7 @@ var modes = []mode{
 	{flag: "transcribe-verdict", oneRoot: true, run: func(a *line, v *board.View) int {
 		return v.TranscribeVerdict(a.on("dry-run"), a.str("pubkey"))
 	}},
-	{flag: "close-verify", oneRoot: true},
+	{flag: "close-verify", oneRoot: true, run: func(a *line, v *board.View) int { return v.CloseVerify(a.str("close-verify")) }},
 	{flag: "auto-flip-model", oneRoot: true},
 	{flag: "alarms", oneRoot: true, run: plain((*board.View).Alarms)},
 	{flag: "verif-backlog", oneRoot: true, run: backlog},
@@ -358,12 +358,15 @@ var modes = []mode{
 		return v.Issues(board.IssueQuery{Heal: a.on("self-improvement"), JSON: a.on("json"), Series: a.on("series"), Team: a.str("team-logins")})
 	}},
 	{flag: "cynefin", oneRoot: true, run: func(a *line, v *board.View) int { return v.Cynefin(a.on("daily") && !a.on("weekly")) }},
-	{flag: "decision-gate", oneRoot: true},
+	{flag: "decision-gate", oneRoot: true, run: func(a *line, v *board.View) int { return v.DecisionGate(a.str("pr"), a.str("decision-gate-base")) }},
 	refuseWhen(func(a *line) bool { return a.str("ruling-brief") != "" && a.str("ruling-record") == "" }, "--ruling-brief needs --ruling-record"),
 	refuseWhen(func(a *line) bool {
 		return a.str("ruling-record") != "" && (!a.on("corroborate") || strings.TrimSpace(a.str("pr")) != "")
 	}, "--ruling-record needs --corroborate and no --pr (it corroborates one record outside any PR)"),
-	{flag: "corroborate"},
+	{flag: "ruling-record", oneRoot: true, run: func(a *line, v *board.View) int {
+		return v.CorroborateRecord(a.str("ruling-record"), a.str("ruling-brief"))
+	}},
+	{flag: "corroborate", run: func(a *line, v *board.View) int { return v.Corroborate(a.str("pr")) }},
 	{flag: "consumers", oneRoot: true, run: consumers},
 	{flag: "bottleneck", oneRoot: true, run: func(a *line, v *board.View) int { return v.Bottleneck(a.str("bottleneck-out")) }},
 	{flag: "intake-debt", oneRoot: true, run: plain((*board.View).IntakeDebt)},

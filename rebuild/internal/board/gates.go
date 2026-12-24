@@ -24,34 +24,7 @@ var (
 	deployBriefRe = regexp.MustCompile(`^[a-z][a-z0-9-]*/[0-9]{2}[a-z]?$`)
 	leadingDayRe  = regexp.MustCompile(`^\s*(\d{4}-\d{2}-\d{2})`)
 	ruleIDRe      = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$`)
-
-	githubRulingRe = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/([1-9][0-9]*)#issuecomment-([1-9][0-9]*)$`)
-	gitlabRulingRe = regexp.MustCompile(`^https://([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)/((?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+)` +
-		`/-/issues/([1-9][0-9]*)#note_([1-9][0-9]*)$`)
 )
-
-const rulingForms = "https://github.com/<owner>/<repo>/issues/<N>#issuecomment-<ID> (or, on a GitLab-hosted repository, " +
-	"https://<gitlab-host>/<group>[/<subgroup>...]/<project>/-/issues/<N>#note_<ID>)"
-
-// rulingIssue is the issue a ruling link's comment sits on.
-func rulingIssue(raw string) (issue int, ok bool) {
-	raw = strings.TrimSpace(raw)
-	number, comment := "", ""
-	if m := githubRulingRe.FindStringSubmatch(raw); m != nil {
-		number, comment = m[2], m[3]
-	} else if m := gitlabRulingRe.FindStringSubmatch(raw); m != nil {
-		dots := func(seg string) bool { return in(seg, "-", ".", "..") }
-		if host := gitlabHost(); host == "" || !strings.EqualFold(m[1], host) || slices.ContainsFunc(strings.Split(m[2], "/"), dots) {
-			return 0, false
-		}
-		number, comment = m[3], m[4]
-	} else {
-		return 0, false
-	}
-	issue, err1 := strconv.Atoi(number)
-	_, err2 := strconv.ParseInt(comment, 10, 64)
-	return issue, err1 == nil && err2 == nil
-}
 
 func gitlabHost() string {
 	base := strings.TrimSpace(os.Getenv("GITLAB_API_BASE"))
@@ -160,7 +133,7 @@ func decisionFaults(r *report, all []Decision) {
 			r.prob(`%s: decided-by %q must name a human ("human:<name>") — a design decision on a risk-gated brief is a recorded human act, not a model self-sign-off`, p, d.DecidedBy)
 		}
 		if strings.TrimSpace(d.Ruling) != "" {
-			if _, ok := rulingIssue(d.Ruling); !ok {
+			if _, ok := parseRuling(d.Ruling); !ok {
 				r.prob("%s: ruling %q is not an issue-comment URL of the form %s (registers-v1 §7.5)", p, d.Ruling, rulingForms)
 			}
 		}

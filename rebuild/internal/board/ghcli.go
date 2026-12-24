@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Every call of gh goes through here: where a verifier is at work, only a credential made for that run may be used.
@@ -164,4 +167,71 @@ func gh(args ...string) *exec.Cmd {
 		cmd.Env = append(cmd.Env, "GH_ENTERPRISE_TOKEN="+loginRefused)
 	}
 	return cmd
+}
+
+// ghQuota runs gh, and in CI once more after the wait when the quota it draws on is used up. What failed is told without its secrets.
+func ghQuota(resource string, args ...string) ([]byte, error) {
+	run := func() ([]byte, string, error) {
+		cmd := gh(args...)
+		out, err := cmd.Output()
+		if err == nil {
+			return out, "", nil
+		}
+		return nil, ghDetail(cmd, err), err
+	}
+	out, detail, err := run()
+	if err == nil {
+		return out, nil
+	}
+	bad := func(note string) ([]byte, error) { return nil, fmt.Errorf("%w: %s%s", err, detail, note) }
+	if os.Getenv("GITHUB_ACTIONS") != "true" || !strings.Contains(strings.ToLower(detail), "rate limit") || !in(os.Getenv("GH_HOST"), "", "github.com") {
+		return bad("")
+	}
+	raw, probeErr := gh("api", "rate_limit").Output()
+	var limits struct {
+		Resources map[string]struct {
+			Remaining *int
+			Reset     int64
+		}
+	}
+	if probeErr != nil {
+		return bad(" (quota reset could not be read)")
+	}
+	if json.Unmarshal(raw, &limits) != nil {
+		return bad(" (quota response could not be parsed)")
+	}
+	quota := limits.Resources[resource]
+	if quota.Remaining == nil || *quota.Remaining != 0 || quota.Reset <= 0 {
+		return bad(fmt.Sprintf(" (no exhausted %s quota observed)", resource))
+	}
+	head := http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {strconv.FormatInt(quota.Reset, 10)}}
+	if !waitForQuota(quotaWait(http.StatusForbidden, head, time.Now())) {
+		return bad(" (CI wait budget exhausted)")
+	}
+	if out, detail, err = run(); err != nil {
+		return bad("")
+	}
+	return out, nil
+}
+
+func ghDetail(cmd *exec.Cmd, err error) string {
+	env := cmd.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	said := stderrOf(err)
+	for _, kv := range env {
+		key, value, _ := strings.Cut(kv, "=")
+		secret := strings.Contains(key, "TOKEN") || strings.Contains(key, "SECRET") || strings.Contains(key, "PASSWORD")
+		if value != "" && secret && (cmd.Env != nil || in(key, slices.Concat(dotcomTokens, enterpriseTokens)...)) {
+			said = strings.ReplaceAll(said, value, "[redacted]")
+		}
+	}
+	if said = strings.TrimSpace(said); len(said) > 4096 {
+		said = said[:4096] + " [truncated]"
+	}
+	if said == "" {
+		return "forge read failed without provider diagnostics"
+	}
+	return said
 }

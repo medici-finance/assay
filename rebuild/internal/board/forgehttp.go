@@ -21,7 +21,6 @@ const (
 type restClient struct {
 	token   string
 	refused error
-	left    time.Duration // what a CI run may still spend waiting for its quota
 }
 
 // newRest uses the token given, except inside a Verify row, which has a credential of its own.
@@ -32,10 +31,20 @@ func newRest(token string) *restClient {
 			c.refused = errors.New("could-not-check: " + c.refused.Error())
 		}
 	}
-	if os.Getenv("GITHUB_ACTIONS") == "true" {
-		c.left = longestWait
-	}
 	return c
+}
+
+// quotaLeft is what a CI run may still spend waiting for its quota.
+var quotaLeft = longestWait
+
+func waitForQuota(d time.Duration) bool {
+	if os.Getenv("GITHUB_ACTIONS") != "true" || d <= 0 || d > quotaLeft {
+		return false
+	}
+	quotaLeft -= d
+	fmt.Fprintf(os.Stderr, "GitHub read rate-limited; retrying the same read in %s (CI wait budget applies)\n", d.Round(time.Second))
+	time.Sleep(d)
+	return true
 }
 
 func (c *restClient) send(url string) (*http.Response, error) {
@@ -65,11 +74,8 @@ func (c *restClient) get(path string) (body []byte, status int, err error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if d := quotaWait(resp.StatusCode, resp.Header, time.Now()); d > 0 && d <= c.left {
-		c.left -= d
+	if waitForQuota(quotaWait(resp.StatusCode, resp.Header, time.Now())) {
 		resp.Body.Close()
-		fmt.Fprintf(os.Stderr, "GitHub read rate-limited; retrying the same read in %s (CI wait budget applies)\n", d.Round(time.Second))
-		time.Sleep(d)
 		if resp, err = c.send(restBase + path); err != nil {
 			return nil, 0, err
 		}
