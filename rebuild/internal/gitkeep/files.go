@@ -55,6 +55,9 @@ func tryLock(path string) (release func(), ok bool, err error) {
 		if errors.Is(err, kit.ErrLockBusy) {
 			return nil, false, nil
 		}
+		if filepath.Base(path) == coordinatorLock {
+			err = fmt.Errorf("maintenance: lock could not be acquired: %w", err)
+		}
 		return nil, false, err
 	}
 	return func() { _ = kit.UnlockFile(f); f.Close() }, true, nil
