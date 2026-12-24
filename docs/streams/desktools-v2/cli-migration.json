@@ -545,6 +545,46 @@
       "class": "test",
       "pattern": "tools/release/transport_test.py",
       "reason": "retained offline bundle, credential and extraction controls run by the existing release regression reader; never an operator CLI (#5707)"
+    },
+    {
+      "class": "test",
+      "pattern": "fleet/cmd/fleet-fakes",
+      "reason": "stand-in GitHub and model API for the fleet's test cluster and Go tests; deployed only by deploy/overlays/test and never part of a real install"
+    },
+    {
+      "class": "test",
+      "pattern": "fleet/deploy/test/**",
+      "reason": "test-cluster instruments for the fleet manifests: load a replay into the fakes, time pod starts, probe the network policies, and a stub binary for build.sh --stub; never part of a real install"
+    },
+    {
+      "class": "test",
+      "pattern": "fleet/tools/chaos.py",
+      "reason": "crash-test runner: kills workers and controllers on a throwaway test cluster and reports; never an operator entrypoint"
+    },
+    {
+      "class": "test",
+      "pattern": "fleet/tools/replay.py",
+      "reason": "replay-test fixture maker and checker: turns past landings into jobs for the fake model and checks each landed exactly once; never an operator entrypoint"
+    },
+    {
+      "class": "test",
+      "pattern": "fleet/tools/record.py",
+      "reason": "test-run recorder: polls the board API during a fake or replay run and writes the recording the board plays back; it accepts no real-data class and is never an operator entrypoint"
+    },
+    {
+      "class": "test",
+      "pattern": "fleet/tools/uitest/**",
+      "reason": "browser-board test suite with its made-up fleet, stub server and screenshots; run by node during board work, never an operator entrypoint"
+    },
+    {
+      "class": "library",
+      "pattern": "fleet/internal/server/ui/board.js",
+      "reason": "browser script embedded in the fleet binary and served to the owner's board page; no shebang and no command line"
+    },
+    {
+      "class": "library",
+      "pattern": "fleet/deploy/lib.sh",
+      "reason": "shared helper sourced by the fleet install, uninstall and test-cluster scripts; no shebang, no argument parser and never run on its own"
     }
   ],
   "entrypoints": [
@@ -3196,6 +3236,70 @@
       "complexity": "simple",
       "basis": "retained one required job-local destination; checksum-pinned client bootstrap",
       "owner": "desktools-v2/79",
+      "state": "pending"
+    },
+    {
+      "executable": "fleet",
+      "path": "fleet/cmd/fleet",
+      "kind": "go",
+      "module": "fleet",
+      "release": "built from a source checkout into the fleet and worker container images (fleet/deploy/build.sh); not in the release archives",
+      "consumers": [
+        "fleet/Dockerfile",
+        "fleet/deploy/Dockerfile.worker-go",
+        "fleet/deploy/base/controller.yaml",
+        "fleet/internal/kube/kube.go",
+        "fleet/README.md"
+      ],
+      "parser": "hand-rolled os.Args verb dispatch; `briefs` has its own Go FlagSet; the controller is configured by environment",
+      "complexity": "complex",
+      "basis": "11 verbs (controller, worker, briefs, stop, resume, status, submit, approve, release, cancel, set)",
+      "owner": "desktools-v2/84",
+      "state": "pending"
+    },
+    {
+      "executable": "build.sh",
+      "path": "fleet/deploy/build.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "repo tooling; run by an operator from a checkout to build the fleet images; not released",
+      "consumers": [
+        "fleet/README.md"
+      ],
+      "parser": "bash manual flag loop",
+      "complexity": "simple",
+      "basis": "74 lines, 5 flags",
+      "owner": "desktools-v2/85",
+      "state": "pending"
+    },
+    {
+      "executable": "install.sh",
+      "path": "fleet/deploy/install.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "repo tooling; run by an operator from a checkout to install or update the fleet in a cluster; not released",
+      "consumers": [
+        "fleet/README.md"
+      ],
+      "parser": "bash manual flag loop",
+      "complexity": "simple",
+      "basis": "153 lines, 5 flags",
+      "owner": "desktools-v2/85",
+      "state": "pending"
+    },
+    {
+      "executable": "uninstall.sh",
+      "path": "fleet/deploy/uninstall.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "repo tooling; run by an operator from a checkout to remove the fleet from a cluster; not released",
+      "consumers": [
+        "fleet/README.md"
+      ],
+      "parser": "bash manual flag loop",
+      "complexity": "simple",
+      "basis": "32 lines, 2 flags",
+      "owner": "desktools-v2/85",
       "state": "pending"
     }
   ]
