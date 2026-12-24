@@ -98,11 +98,17 @@ type BriefFile struct {
 	ID                                          string
 	Supersedes                                  []string
 	Handoffs                                    []Handoff
+	Requires                                    []string // milestones
+	pins                                        []pin
+	typed                                       bool // its id was spelled as brief-v4 spells one
 	verifyRows                                  []VerifyRow
 }
 
 // GraphEdge is one gates: or feathers: entry.
-type GraphEdge struct{ Ref, Type, Reason string }
+type GraphEdge struct {
+	Ref, Type, Reason string
+	state, why        string // already judged, for a gate on a milestone
+}
 
 type Shard struct {
 	Name  string
@@ -482,9 +488,8 @@ func parseBrief(path, raw string, pinned func(string) string) (*BriefFile, error
 		r.v2Keys(bf)
 	}
 	if schema == schemaV4 {
-		gap("schema brief-v4: " + path)
-	}
-	if _, ok := r.data["requires-milestones"]; ok {
+		r.v4Keys(bf)
+	} else if _, ok := r.data["requires-milestones"]; ok {
 		r.badf("requires-milestones needs schema brief-v4 — a %s reader tolerates the unknown key and would silently drop the start requirement", schema)
 	}
 	if v2Family(schema) && strings.HasPrefix(bf.Brief[strings.LastIndexByte(bf.Brief, ':')+1:], "b-") {
@@ -757,14 +762,18 @@ func (r *fieldReader) handoffs(bf *BriefFile) {
 		case h.Contract == "":
 			r.badf("handoffs: entry %d needs contract: the id of this brief's Verify row that proves the handoff", i+1)
 		}
+		h.Spelling = h.Consumer
+		var err error
+		if len(r.bad) == before {
+			h.Consumer, err = consumerKey(h.Spelling, bf.Schema)
+		}
 		switch {
 		case len(r.bad) > before:
-		case !refInRepoBrief.MatchString(h.Consumer):
-			r.badf("handoffs: entry %d: consumer %q %v", i+1, h.Consumer, "is not an in-repo brief id (<stream>/<NN>)")
+		case err != nil:
+			r.badf("handoffs: entry %d: consumer %q %v", i+1, h.Spelling, err)
 		case slices.ContainsFunc(bf.Handoffs, func(o Handoff) bool { return o.Consumer == h.Consumer }):
 			r.badf("handoffs: consumer %s is named twice — one handoff per consumer", h.Consumer)
 		default:
-			h.Spelling = h.Consumer
 			bf.Handoffs = append(bf.Handoffs, h)
 		}
 	}

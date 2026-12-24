@@ -1,6 +1,10 @@
 package strict
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestDecode(t *testing.T) {
 	type inner struct {
@@ -27,5 +31,14 @@ func TestDecode(t *testing.T) {
 		if err := Decode([]byte(raw), &d); (err == nil) != good {
 			t.Errorf("Decode(%s) = %v", raw, err)
 		}
+	}
+}
+
+func TestNamed(t *testing.T) {
+	type inner struct{ N int }
+	var to struct{ In []inner }
+	err := Named(json.Unmarshal([]byte(`{"In":{}}`), &to), strings.NewReplacer("strict.inner", "main.oldInner"))
+	if want := "json: cannot unmarshal object into Go struct field .In of type []main.oldInner"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
 	}
 }

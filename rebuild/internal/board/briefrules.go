@@ -151,11 +151,14 @@ type briefChecker struct {
 	numOwner, uuidOwner map[string]string
 	depends, unblocks   map[string][]string
 	handoffs            []struct{ path, producer, consumer string }
+	versions            map[string]int // the authored revision of every typed brief
+	waits               []plannedWait
+	pinned              []pinnedRow
 }
 
 func briefFiles(v *View) report {
 	c := &briefChecker{View: v, numOwner: map[string]string{}, uuidOwner: map[string]string{},
-		depends: map[string][]string{}, unblocks: map[string][]string{}}
+		depends: map[string][]string{}, unblocks: map[string][]string{}, versions: map[string]int{}}
 	for _, s := range v.checked {
 		for _, path := range v.briefPaths(s) {
 			bf, err := v.brief(path)
@@ -166,6 +169,8 @@ func briefFiles(v *View) report {
 			}
 		}
 	}
+	c.bindPins()
+	c.waitForMilestones()
 	for _, h := range c.handoffs {
 		deps, known := c.depends[h.consumer]
 		if !known {
@@ -226,6 +231,14 @@ func (c *briefChecker) file(s *Stream, bf *BriefFile) {
 		c.prob("%s: no row %q in the %s README brief table", path, num, s.Name)
 	} else {
 		join(s, row, bf)
+		if len(bf.Requires) > 0 {
+			c.waits = append(c.waits, plannedWait{path, row, bf.Requires})
+		}
+		for _, p := range bf.pins {
+			if p.ref.Revision != 0 {
+				c.pinned = append(c.pinned, pinnedRow{p, path, row})
+			}
+		}
 		c.row(s, bf, row, id)
 	}
 	c.edges(bf, id)
@@ -389,7 +402,7 @@ func (c *briefChecker) edges(bf *BriefFile, id string) {
 	for _, ref := range bf.Depends {
 		c.ref(path, "depends", ref, id)
 	}
-	c.depends[id], c.unblocks[id] = bf.Depends, bf.Unblocks
+	c.depends[id], c.unblocks[id], c.versions[id] = bf.Depends, bf.Unblocks, bf.Version
 	for _, h := range bf.Handoffs {
 		if !slices.ContainsFunc(verifyRowsOf(bf), func(r VerifyRow) bool { return r.ID == h.Contract }) {
 			c.prob("%s: handoffs: consumer %s names contract row %q, which is not a row of this brief's Verify table", path, h.Consumer, h.Contract)

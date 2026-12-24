@@ -27,6 +27,10 @@ func (p *page) table(columns ...string) {
 // tableCell keeps a text inside one cell.
 func tableCell(s string) string {
 	s = strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
+	return escapePipes(s)
+}
+
+func escapePipes(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, `\|`, "|"), "|", `\|`)
 }
 

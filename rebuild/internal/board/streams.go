@@ -24,6 +24,7 @@ type Stream struct {
 	Serves, Theme, Owner, Board                              string
 	Traced, Archived                                         bool
 	Mission                                                  *Mission
+	plan                                                     *milestonePlan // nil unless the README asks for one
 	missionFaults                                            []string
 	Briefs                                                   []Brief
 	Placeholders                                             []*Placeholder
@@ -118,6 +119,7 @@ func (v *View) load() error {
 	}
 	byName := func(a, b *Stream) int { return strings.Compare(a.Name, b.Name) }
 	slices.SortFunc(v.streams, byName)
+	v.attachMilestones()
 	v.findings, err = v.loadFindings()
 	return err
 }
@@ -195,9 +197,6 @@ func (v *View) parseStream(path string) (*Stream, error) {
 	var fm streamFront
 	if err := yaml.Unmarshal([]byte(front), &fm); err != nil {
 		return nil, fmt.Errorf("%s: frontmatter: %w", path, err)
-	}
-	if strings.Contains(front, "reader-requirements") {
-		gap("a stream with reader-requirements (milestone plans): " + path)
 	}
 	briefs, err := parseBriefTable(body)
 	if err != nil {
