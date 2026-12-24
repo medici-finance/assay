@@ -113,7 +113,8 @@ fi
 if ! has DATABASE_URL; then
   if [ -f "$tmp/new/POSTGRES_PASSWORD" ]; then pw=$(cat "$tmp/new/POSTGRES_PASSWORD")
   else pw=$(k -n fleet get secret fleet-secrets -o go-template='{{.data.POSTGRES_PASSWORD | base64decode}}'); fi
-  printf 'postgres://fleet:%s@postgres.fleet.svc:5432/fleet?sslmode=disable' "$pw" >"$tmp/new/DATABASE_URL"
+  host=postgres.fleet.svc
+  printf 'postgres://fleet:%s@%s:5432/fleet?sslmode=disable' "$pw" "$host" >"$tmp/new/DATABASE_URL"
 fi
 
 # --- apply ---
