@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -220,4 +222,152 @@ func (b *crossBase) holds(base string) string {
 		return "it is not the deliverable merge-base " + b.commit[:12] + " of the attested source and origin/main (an older commit predates the change; a later commit carries part of it)"
 	}
 	return ""
+}
+
+// deliveredElsewhere is where a brief's latest PASS ran, with the commit that repository integrates on. Every row must
+// have its latest witness in that run, taken in a sealed container, or on a host while what this repository says has not
+// changed since.
+func (v *View) deliveredElsewhere(bf *BriefFile, rows []VerifyRow) (at *View, a *attestation, tip string, err error) {
+	no := func(err error) (*View, *attestation, string, error) { return nil, nil, "", err }
+	p, err := v.latestPass(bf.Evidence)
+	if err != nil {
+		return no(err)
+	}
+	dated, _ := datedRows(strings.Split(p.text, "\n"))
+	for _, row := range dated {
+		if m := runnerCellRe.FindStringSubmatch(row.runner); m != nil && strings.HasPrefix(m[3], "+") {
+			return no(errors.New("source witness records uncommitted or unknown source bytes"))
+		}
+	}
+	if a, err = crossRun(bf.Evidence, p); err == nil {
+		err = v.namesBrief(bf.Path, a)
+	}
+	if err == nil {
+		err = v.briefAt(bf.Path, a.tracking)
+	}
+	if err == nil {
+		err = v.sealedSpans(bf.Evidence, p.text, rows, a.tracking)
+	}
+	if err != nil {
+		return no(err)
+	}
+	place := v.siblings()[a.sourceRepo]
+	if place == "" {
+		return no(fmt.Errorf("no configured checkout for source repository %s", a.sourceRepo))
+	}
+	at, why := v.at(place)
+	if why != "" {
+		return no(errors.New(why))
+	}
+	repo, err := at.recordRepo()
+	if err != nil {
+		return no(err)
+	}
+	if !strings.EqualFold(repo, a.sourceRepo) || v.here(place) {
+		return no(errors.New("configured checkout does not identify the attested source repository"))
+	}
+	if tip, err = at.tip(); err != nil {
+		return no(err)
+	}
+	return at, a, tip, nil
+}
+
+func (v *View) briefAt(path, tracking string) error {
+	raw, err := NewView(filepath.Dir(path), v.cfg, Options{}).history("show", "--end-of-options", tracking+":./"+filepath.Base(path))
+	if err != nil {
+		return fmt.Errorf("tracking-source %s: %w", tracking, showError(err))
+	}
+	bf, err := parseBrief(path, raw, v.pinnedVersion)
+	if err == nil && bf == nil {
+		err = errors.New("not a brief file at that sha")
+	}
+	if err != nil {
+		return fmt.Errorf("tracking-source %s: %w", tracking, err)
+	}
+	return nil
+}
+
+func showError(err error) error {
+	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+		if detail, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n"); detail != "" {
+			return fmt.Errorf("git show: %w: %s", err, detail)
+		}
+	}
+	return fmt.Errorf("git show: %w", err)
+}
+
+// sealedSpans refuses a run whose rows are not all bound to what it says it ran on.
+func (v *View) sealedSpans(evidence, run string, rows []VerifyRow, tracking string) error {
+	brackets := readBrackets(run)
+	if len(brackets) == 0 {
+		return errors.New("source-only coverage requires a closed container bracket")
+	}
+	if slices.ContainsFunc(brackets, func(b bracket) bool { return b.verdict != "match" }) {
+		return errors.New("source-only coverage requires matching container brackets")
+	}
+	if len(unbracketed(run, brackets)) > 0 {
+		return errors.New("source witness has rows outside its container brackets")
+	}
+	all, chosen := evidenceRows(evidence), evidenceRows(run)
+	for _, row := range rows {
+		got, last := lastWitness(chosen[row.ID]), lastWitness(all[row.ID])
+		switch {
+		case got == nil || got.text != last.text:
+			return fmt.Errorf("Verify row %s has no latest execution witness in the selected run", row.ID)
+		case got.sandbox() == sandboxNetns:
+			continue
+		case row.Class == classCI:
+			return fmt.Errorf("Verify row %s requires a sealed container witness", row.ID)
+		}
+		if err := once(v, "tracking since "+tracking, func() error { return v.onlyEvidenceSince(tracking) }); err != nil {
+			return fmt.Errorf("Verify row %s needs unchanged tracking inputs for its host witness: %w", row.ID, err)
+		}
+	}
+	return nil
+}
+
+// onlyEvidenceSince refuses when this repository changed more than recorded runs since a commit.
+func (v *View) onlyEvidenceSince(admitted string) error {
+	head := v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if bases, err := v.bases(admitted, head); head == "" || err != nil || len(bases) == 0 {
+		return fmt.Errorf("cannot establish tracking history from %s", admitted)
+	}
+	files, ok := v.changedBetween(admitted, head)
+	if !ok {
+		return errors.New("cannot compare the admitted tracking tree")
+	}
+	for _, f := range files {
+		why := fmt.Sprintf("it changes %s, which is not an Evidence section, a status cell or a verify-outcome record", f)
+		switch brief := isBoardFile(f, "brief-*.md"); {
+		case strings.Contains(f, "\\") || path.Clean(f) != f:
+			why = fmt.Sprintf("it changes %q, which is not a canonical repository path", f)
+		case f == "STATUS.md" || isOutcomeRecord(f):
+			continue
+		case brief || isBoardFile(f, "README.md"):
+			patch, err := v.history("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "-U0", admitted, head, "--", f)
+			if err != nil {
+				return fmt.Errorf("cannot read tracking patch for %s", f)
+			}
+			now, err := v.git.show(head, f)
+			if err != nil {
+				return fmt.Errorf("cannot read current tracking path %s", f)
+			}
+			_, hunks, _ := strings.Cut(patch, "\n@@ ")
+			edits, ok := patchEdits("@@ " + hunks)
+			switch {
+			case hunks == "":
+				why = fmt.Sprintf("the forge reported no patch for %s, so its hunks cannot be shown to be Evidence-only", f)
+			case !ok:
+				why = fmt.Sprintf("its patch for %s could not be read", f)
+			case brief:
+				why = evidenceOnly(f, edits, string(now))
+			default:
+				why = statusCellsOnly(f, edits, string(now))
+			}
+		}
+		if why != "" {
+			return errors.New("tracking inputs changed since admission: " + why)
+		}
+	}
+	return nil
 }

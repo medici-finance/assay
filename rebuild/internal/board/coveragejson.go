@@ -9,13 +9,16 @@ import (
 // The JSON form of coverage adds where each witness came from: who committed it and the change request that landed it.
 
 // landingForms are the merge messages a change request's number is read from, each with the parents its commit must have.
-var landingForms = []struct {
+type landingForm struct {
+	name    string
 	re      *regexp.Regexp
-	parents int
-}{
-	{regexp.MustCompile(`^Merge pull request #([0-9]+) from \S`), 2},
-	{regexp.MustCompile(`^[^\n]*\(#([0-9]+)\)[^\S\n]*(?:\n|$)`), 1},
-	{regexp.MustCompile(`(?m)^See merge request \S*!([0-9]+)\s*$`), 2},
+	parents int // a merge has two, and the second brought the change
+}
+
+var landingForms = []landingForm{
+	{"github-merge", regexp.MustCompile(`^Merge pull request #([0-9]+) from \S`), 2},
+	{"github-squash", regexp.MustCompile(`^[^\n]*\(#([0-9]+)\)[^\S\n]*(?:\n|$)`), 1},
+	{"gitlab-merge", regexp.MustCompile(`(?m)^See merge request \S*!([0-9]+)\s*$`), 2},
 }
 
 func (v *View) witnessFields(c *briefCoverage, file string) {
@@ -34,11 +37,17 @@ func (v *View) witnessFields(c *briefCoverage, file string) {
 		who, _, _ := strings.Cut(cell, "@")
 		who = strings.TrimSpace(who)
 		out := &claimWitness{Schema: 1, Judgment: cl.Result, Runner: who}
+		if tree := w.tree(); strings.HasPrefix(tree, "[") {
+			out.Schema = 0
+			if tree == recordedTree {
+				at := readRecordCell(cell)
+				out.Schema, out.CR, out.Record = 2, at.cr, at.record
+			}
+		}
 		out.Independent = len(w.cells) == 6 && cell != "" && !byImplementer(cell) && v.clearsFloor(who)
 		commit := commits[w.text]
 		out.EvidenceActor = v.committedBy(commit)
-		if strings.HasPrefix(w.tree(), "[") {
-			out.Schema = 0
+		if out.Schema != 1 {
 			if strings.HasPrefix(cl.Reason, "witness-") {
 				out.Gap = cl.Reason[:strings.IndexAny(cl.Reason+" ", ": ")]
 			}
@@ -94,17 +103,21 @@ func (v *View) committedBy(commit string) string {
 	return "other"
 }
 
+func (g *gitReader) mainTip() string {
+	for _, ref := range []string{"refs/remotes/origin/HEAD", remoteMain, "refs/heads/main"} {
+		if tip := g.line("rev-parse", "--verify", "-q", ref+"^{commit}"); tip != "" {
+			return tip
+		}
+	}
+	return ""
+}
+
 // landingRequest is the change request whose merge brought a commit to main, or "".
 func (v *View) landingRequest(commit string) string {
 	if strings.Trim(commit, "0") == "" {
 		return ""
 	}
-	tip := ""
-	for _, ref := range []string{"refs/remotes/origin/HEAD", remoteMain, "refs/heads/main"} {
-		if tip = v.git.line("rev-parse", "--verify", "-q", ref+"^{commit}"); tip != "" {
-			break
-		}
-	}
+	tip := v.git.mainTip()
 	if tip == "" {
 		return ""
 	}
@@ -124,12 +137,7 @@ func (v *View) landingRequest(commit string) string {
 		}
 		_, text, _ := strings.Cut(string(raw), "\n\n")
 		text = strings.ReplaceAll(strings.TrimLeft(text, "\n"), "\r\n", "\n")
-		i := slices.IndexFunc(landingForms, func(f struct {
-			re      *regexp.Regexp
-			parents int
-		}) bool {
-			return f.re.MatchString(text)
-		})
+		i := slices.IndexFunc(landingForms, func(f landingForm) bool { return f.re.MatchString(text) })
 		if i < 0 || len(v.git.commit(landing).parents) != landingForms[i].parents {
 			return ""
 		}

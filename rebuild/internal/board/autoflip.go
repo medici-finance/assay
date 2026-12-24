@@ -229,9 +229,18 @@ func (c *closer) decide(s *Stream, num string, bf *BriefFile, judged string) clo
 	head := c.v.git.line("rev-parse", "HEAD")
 	if cover := c.v.cover(s.Name+"/"+num, speaks, head[:min(len(head), shortSHALen)]); !cover.Released {
 		return res.refused("%s", cover.refusal())
-	}
-	if readSealed(bf.Evidence) {
-		gap("the provenance of a run with a recorded read set")
+	} else if readSealed(bf.Evidence) {
+		p, err := c.v.creditedPass(bf.Evidence, cover)
+		if err == nil {
+			h := &tableHistory{v: c.v, bf: bf, rel: c.v.rel(bf.Path)}
+			err = h.vouched(p)
+		}
+		if isRefusal(err) {
+			return res.refused("the read-set row's landing is not bound: %v", err)
+		}
+		if err != nil {
+			return res.unchecked("could-not-check provenance: %v", err)
+		}
 	}
 	if why := c.v.heldPass(bf); why != "" {
 		return res.refused("Evidence reads %q on a row not marked deferred — a **VERIFY: PASS** marker is not a flip signal while a non-deferred row still says HELD/could-not-check; this brief's `verified` cell needs a re-run or an explicit deferral before the model autoflip will close it", why)
@@ -619,9 +628,9 @@ func (p *deliveredPull) recordsOnly() bool {
 		case !ok || !read:
 			return true
 		case isBoardFile(f, "README.md"):
-			return !statusCellsOnly(edits, head)
+			return statusCellsOnly(f, edits, head) != ""
 		case isBoardFile(f, "brief-*.md"):
-			return !evidenceOnly(edits, head)
+			return evidenceOnly(f, edits, head) != ""
 		}
 		return true
 	})
@@ -689,25 +698,38 @@ func patchEdits(patch string) (edits []patchEdit, ok bool) {
 	return edits, len(edits) > 0
 }
 
-func evidenceOnly(edits []patchEdit, head string) bool {
+// evidenceOnly is how a change of a brief reaches outside its Evidence section, "" when it does not.
+func evidenceOnly(file string, edits []patchEdit, head string) string {
 	content := strings.ReplaceAll(head, "\r\n", "\n")
 	_, body, err := briefdoc.Split(content)
 	if err != nil {
-		return false
+		return fmt.Sprintf("%s has no frontmatter the brief parser can split (%v), so it reads no `## Evidence` section from it at the PR's head", file, err)
 	}
 	start, stop, ok := briefdoc.SectionBounds(strings.Split(body, "\n"), "Evidence", false)
+	if !ok {
+		return fmt.Sprintf("%s has no `## Evidence` section at the PR's head", file)
+	}
 	above := strings.Count(content, "\n") - strings.Count(body, "\n")
 	first, end := above+start+1, above+stop+1
-	outside := func(last int) func(patchLine) bool {
-		return func(l patchLine) bool { return briefdoc.IsSection(l.text) || l.at < first || l.at > last }
+	for _, e := range edits {
+		for i, l := range slices.Concat(e.del, e.add) {
+			last := end
+			if i >= len(e.del) {
+				last--
+			}
+			if briefdoc.IsSection(l.text) {
+				return fmt.Sprintf("it changes the section heading %q in %s", strings.TrimSpace(l.text), file)
+			}
+			if l.at < first || l.at > last {
+				return fmt.Sprintf("it changes line %d of %s, outside the `## Evidence` section", l.at, file)
+			}
+		}
 	}
-	return ok && !slices.ContainsFunc(edits, func(e patchEdit) bool {
-		return slices.ContainsFunc(e.del, outside(end)) || slices.ContainsFunc(e.add, outside(end-1))
-	})
+	return ""
 }
 
-// statusCellsOnly is whether every changed line is a row of the briefs table with nothing but its state rewritten.
-func statusCellsOnly(edits []patchEdit, head string) bool {
+// statusCellsOnly is how a change of a README does more than rewrite states in rows of the briefs table, "" when it does not.
+func statusCellsOnly(file string, edits []patchEdit, head string) string {
 	lines := strings.Split(head, "\n")
 	var at map[string]int
 	from, to := 0, 0
@@ -728,7 +750,7 @@ func statusCellsOnly(edits []patchEdit, head string) bool {
 		at = nil
 	}
 	if at == nil {
-		return false
+		return fmt.Sprintf("%s has no briefs table at the PR's head", file)
 	}
 	free := map[int]bool{}
 	for _, name := range []string{"status", "verified", "reviewed"} {
@@ -738,21 +760,24 @@ func statusCellsOnly(edits []patchEdit, head string) bool {
 	}
 	for _, e := range edits {
 		if len(e.del) != len(e.add) {
-			return false
+			return fmt.Sprintf("it adds or removes lines in %s rather than rewriting status cells in place", file)
 		}
 		for i, now := range e.add {
 			was, is := splitRow(e.del[i].text), splitRow(now.text)
-			if now.at < from || now.at > to || !isTableRow(e.del[i].text) || len(was) != len(is) || len(is) <= at["#"] {
-				return false
+			if now.at < from || now.at > to {
+				return fmt.Sprintf("it changes line %d of %s, outside the briefs table", now.at, file)
+			}
+			if !isTableRow(e.del[i].text) || len(was) != len(is) || len(is) <= at["#"] {
+				return fmt.Sprintf("it changes line %d of %s into a different row shape", now.at, file)
 			}
 			for j := range is {
 				if !free[j] && strings.TrimSpace(was[j]) != strings.TrimSpace(is[j]) {
-					return false
+					return fmt.Sprintf("it changes a cell other than Status, Verified or Reviewed on line %d of %s", now.at, file)
 				}
 			}
 		}
 	}
-	return true
+	return ""
 }
 
 func titled(at map[string]int, names ...string) bool {

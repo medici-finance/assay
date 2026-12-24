@@ -167,6 +167,7 @@ type gitReader struct {
 	batchIn io.WriteCloser
 	batch   *bufio.Reader
 	cmd     *exec.Cmd
+	strict  bool
 	commits map[string]*commitNode
 	trees   map[string]map[string]treeEntry
 	blamed  map[string][]string // commit:path → the writer of each line
@@ -177,11 +178,24 @@ type gitResult struct {
 	err error
 }
 
+// command is a git command on the repository. A strict reader's git heeds no graft, replacement or caller's setting.
+func (g *gitReader) command(args ...string) *exec.Cmd {
+	if g.strict {
+		return historyGit(g.root, args...)
+	}
+	return exec.Command("git", append([]string{"-C", g.root}, args...)...)
+}
+
+// strict is a second reader of the same repository, for answers a record is held to.
+func (v *View) strict() *gitReader {
+	return once(v, "strict git", func() *gitReader { return &gitReader{root: v.root, memo: map[string]gitResult{}, strict: true} })
+}
+
 func (g *gitReader) run(args ...string) (string, error) {
 	key := strings.Join(args, "\x00")
 	hit, ok := g.memo[key]
 	if !ok {
-		out, err := exec.Command("git", append([]string{"-C", g.root}, args...)...).Output()
+		out, err := g.command(args...).Output()
 		hit = gitResult{string(out), err}
 		g.memo[key] = hit
 	}
@@ -204,7 +218,7 @@ func (g *gitReader) object(name string) (kind string, data []byte, err error) {
 		return "", nil, errNoObject
 	}
 	if g.cmd == nil {
-		g.cmd = exec.Command("git", "-C", g.root, "cat-file", "--batch")
+		g.cmd = g.command("cat-file", "--batch")
 		in, err1 := g.cmd.StdinPipe()
 		out, err2 := g.cmd.StdoutPipe()
 		if err := errors.Join(err1, err2, g.cmd.Start()); err != nil {
@@ -292,7 +306,9 @@ func (g *gitReader) commit(id string) *commitNode {
 			case "tree":
 				c.tree = val
 			case "parent":
-				c.parents = append(c.parents, val)
+				if c.email == "" {
+					c.parents = append(c.parents, val)
+				}
 			case "author":
 				_, at, _ := strings.Cut(val, "<")
 				c.email, _, _ = strings.Cut(at, ">")
