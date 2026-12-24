@@ -133,7 +133,7 @@ func (v *View) partOf(key string, pr int, repo string) (partial bool, undecided 
 				}
 				n, here, why := claimedPull(c.In, repo, reg, regErr)
 				if why != "" && covers == "partial" && doubts[bf.Brief] == "" {
-					doubts[bf.Brief] = fmt.Sprintf("could-not-check the delivery: claim %q of %s: %s — %s derives unknown, not a witnessed implemented", c.In, bf.Brief, why, bf.Brief)
+					doubts[bf.Brief] = claimDoubt(c.In, bf.Brief, why)
 				}
 				if why == "" && here && n == pr {
 					full, partial = full || covers == "full", partial || covers == "partial"

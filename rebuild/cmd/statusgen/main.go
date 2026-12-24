@@ -88,31 +88,35 @@ func subcommand(name string, args []string) int {
 
 // verbs are the subcommands that are built.
 var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
-	"conform":            board.Conform,
-	"enforcement-status": board.EnforcementStatus,
-	"evidenceverdict":    board.EvidenceVerdict,
-	"human-name":         board.HumanName,
-	"init":               board.Init,
-	"lint":               board.NamedLint,
-	"mergecheck":         board.MergeCheck,
-	"migrate":            board.Migrate,
-	"newbrief":           board.NewBrief,
-	"outcomes":           board.Outcomes,
-	"patterns":           board.Patterns,
-	"phantoms":           board.Phantoms,
-	"preview-stamps":     board.PreviewStamps,
-	"rowread":            board.RowRead,
-	"verifyflip":         board.VerifyFlip,
-	"runtime-resource":   board.RuntimeResource,
-	"shardcheck":         board.ShardCheck,
-	"verify-gate-close":  board.VerifyGateClose,
-	"verifyclosure":      board.VerifyClosure,
-	"withdrawal-audit":   board.WithdrawalAudit,
-	"witnessdigest":      board.WitnessDigest,
+	"backfill":            board.Backfill,
+	"conform":             board.Conform,
+	"delivery-bind":       board.DeliveryBind,
+	"enforcement-status":  board.EnforcementStatus,
+	"evidenceverdict":     board.EvidenceVerdict,
+	"human-name":          board.HumanName,
+	"init":                board.Init,
+	"lifecycle-preflight": board.LifecyclePreflight,
+	"lint":                board.NamedLint,
+	"mergecheck":          board.MergeCheck,
+	"migrate":             board.Migrate,
+	"newbrief":            board.NewBrief,
+	"outcomes":            board.Outcomes,
+	"patterns":            board.Patterns,
+	"phantoms":            board.Phantoms,
+	"preview-stamps":      board.PreviewStamps,
+	"reconcile":           board.Reconcile,
+	"regen":               board.Regen,
+	"rowread":             board.RowRead,
+	"runtime-resource":    board.RuntimeResource,
+	"shardcheck":          board.ShardCheck,
+	"verify-gate-close":   board.VerifyGateClose,
+	"verifyclosure":       board.VerifyClosure,
+	"verifyflip":          board.VerifyFlip,
+	"withdrawal-audit":    board.WithdrawalAudit,
+	"witnessdigest":       board.WitnessDigest,
 }
 
-var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "delivery-bind", "receipt", "verifyrun",
-	"backfill", "reconcile", "regen", "instance", "brief", "context", "acceptance-route", "milestone-report"}
+var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "receipt", "verifyrun", "instance", "brief", "context", "acceptance-route", "milestone-report"}
 
 func (a *line) run() int {
 	switch {

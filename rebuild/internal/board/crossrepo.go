@@ -353,11 +353,11 @@ func (v *View) onlyEvidenceSince(admitted string) error {
 				return fmt.Errorf("cannot read current tracking path %s", f)
 			}
 			_, hunks, _ := strings.Cut(patch, "\n@@ ")
-			edits, ok := patchEdits("@@ " + hunks)
+			edits, err := patchEdits("@@ " + hunks)
 			switch {
 			case hunks == "":
 				why = fmt.Sprintf("the forge reported no patch for %s, so its hunks cannot be shown to be Evidence-only", f)
-			case !ok:
+			case err != nil:
 				why = fmt.Sprintf("its patch for %s could not be read", f)
 			case brief:
 				why = evidenceOnly(f, edits, string(now))
