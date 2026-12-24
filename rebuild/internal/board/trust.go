@@ -340,7 +340,7 @@ func openIssues(repo string) ([]forgeIssue, error) {
 	if err != nil {
 		return nil, unread(strings.TrimSpace(fmt.Sprintf("deskread issues: %v %s", err, firstLine(stderrOf(err)))))
 	}
-	var a struct {
+	type IssuesEnvelope struct { // the name shows in a decoding error
 		Schema int    `json:"schema"`
 		Kind   string `json:"kind"`
 		Repos  []struct {
@@ -352,6 +352,7 @@ func openIssues(repo string) ([]forgeIssue, error) {
 			Reason string `json:"reason"`
 		} `json:"partial"`
 	}
+	var a IssuesEnvelope
 	if err := json.Unmarshal(out, &a); err != nil {
 		return nil, fmt.Errorf("parsing the deskread envelope: forgeread: parsing the issues envelope: %w", err)
 	}

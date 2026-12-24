@@ -126,7 +126,7 @@ func (v *View) newPlaceholder(repo string, i forgeIssue) newPlaceholder {
 	if len(labels) > 0 {
 		shown = "labels: " + flowList(labels) + "\n"
 	}
-	p.content = fmt.Sprintf("---\nschema: placeholder-v1\nbrief: %s/%s\nissue: %d\nrepo: %s\nwave: 0\nstatus: todo\ngate: %s\n%s---\n\n"+
+	p.content = fmt.Sprintf("---\nschema: placeholder-v1\nbrief: %s/%s\nissue: %d\nrepo: %s\nwave: 0\nstatus: todo\ngate: %s\n%s---\n"+
 		"See issue #%d — the issue body is the spec.\n\nIntake: classification-needed until an accountable handoff companion is recorded.\n",
 		scanStream, name, i.Number, repo, p.gate, shown, i.Number)
 	return p

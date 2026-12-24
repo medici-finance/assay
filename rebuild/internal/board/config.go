@@ -492,7 +492,12 @@ func (c *Config) parseNameMap(key, raw string, into map[string]string, botMsg st
 		case looksLikeBot(login):
 			c.bad(botMsg, key, entry, login)
 		case strings.Join(strings.Fields(rawName), "") != rawName:
-			c.Notices = append(c.Notices, key+": entry "+strconv.Quote(entry)+" is NOT applied — its name half contains a space. ")
+			c.Notices = append(c.Notices, key+": entry "+strconv.Quote(entry)+` is NOT applied — its name half contains a space. `+
+				"The name is the neutral form stamped into an `On-behalf-of: human:<name>` trailer, which "+
+				"cannot carry a space, so this one entry gives that human NO mapping: a write that needs "+
+				"the neutral name refuses, and the ruling-impersonation guard does not recognise that name. "+
+				"It does not refuse the rest of the roster. Write the name without spaces, e.g. "+
+				"`ada-lovelace:<login>`")
 		default:
 			into[name] = login
 		}
@@ -511,7 +516,8 @@ func droppedKeys(vals map[string]string, problems []string) (out []string) {
 		}) {
 			out = append(out, k+" — refused: its own value is named in a REFUSED line")
 		} else {
-			out = append(out, k+" — not applied: discarded with the refused roster (its own value ")
+			out = append(out, k+" — not applied: discarded with the refused roster (its own value was not refused; "+
+				"it loads once every REFUSED line is fixed)")
 		}
 	}
 	return out
