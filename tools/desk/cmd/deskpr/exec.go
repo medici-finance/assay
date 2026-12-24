@@ -67,7 +67,7 @@ func publishIdentityGate(dir, base, remoteTip, tipWhy, source string) error {
 func noteSignedAppCommits(dir, base, remoteTip, source string) {
 	signed, err := deskkit.SignedRoleAppCommits(dir, base, remoteTip, source)
 	if err != nil {
-		fmt.Fprintf(deskprStderr, "signed-commit: could-not-check whether the commits to be pushed carry a signature (%v)\n", err)
+		_, _ = fmt.Fprintf(deskprStderr, "signed-commit: could-not-check whether the commits to be pushed carry a signature (%v)\n", err)
 		return
 	}
 	if len(signed) == 0 {
@@ -77,7 +77,7 @@ func noteSignedAppCommits(dir, base, remoteTip, source string) {
 	for _, c := range signed {
 		shas = append(shas, shortSHA(c.SHA))
 	}
-	fmt.Fprintf(deskprStderr, "signed-commit: NOTICE — %d commit(s) authored by a role App carry a signature: %s. "+
+	_, _ = fmt.Fprintf(deskprStderr, "signed-commit: NOTICE — %d commit(s) authored by a role App carry a signature: %s. "+
 		"A host whose git config sets commit.gpgsign=true signs an App's commit with the key that config names, "+
 		"usually the operator's. Unless the App has its own signing key, pass `-c commit.gpgsign=false` on every "+
 		"commit and merge. This is a notice, not a refusal; a commit already pushed is not rewritten.\n",

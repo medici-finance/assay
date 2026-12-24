@@ -10,7 +10,11 @@ package deskkit
 // This is a read for a NOTICE, never a gate: an adopter may give its Apps their own signing
 // keys, and a signature alone does not say whose key made it.
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
+)
 
 // SignedRoleAppCommits returns the commits of the range a push would publish (the range the
 // publish-identity gate judges: source, minus the base, minus remoteTip when that tip is
@@ -32,16 +36,20 @@ func SignedRoleAppCommits(dir, base, remoteTip, source string) ([]PublishCommit,
 	if err != nil {
 		return nil, err
 	}
+	repo, err := gitcore.Open(orDot(dir))
+	if err != nil {
+		return nil, Unverifiable("signed-commit: cannot open the repository", err)
+	}
 	var signed []PublishCommit
 	for _, c := range commits {
 		if IsForgeMergeIdentity(c.CommitterEmail) || !anySpecAccepts(apps, c.AuthorEmail) {
 			continue
 		}
-		raw, err := gitOut(dir, "cat-file", "commit", c.SHA)
+		raw, err := repo.RawCommit(c.SHA)
 		if err != nil {
-			return nil, err
+			return nil, Unverifiable("signed-commit: cannot read commit "+c.SHA, err)
 		}
-		if carriesSignature(raw) {
+		if carriesSignature(string(raw)) {
 			signed = append(signed, c)
 		}
 	}
