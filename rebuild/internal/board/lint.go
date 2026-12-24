@@ -56,7 +56,7 @@ var rules = []rule{
 	{"evidence-actor", nil},
 	{"root-repo", func(v *View) report { _, r := v.rootRepo(); return r }},
 	{"mission", missionFaults},
-	{"registers", nil},
+	{"registers", registers},
 	{"requirements", requirementRegister},
 	{"dangling-satisfies", danglingSatisfies},
 	{"orphan-requirement", orphanRequirements},
@@ -93,15 +93,15 @@ var rules = []rule{
 	{"id-dereference", deadNames},
 	{"risk-files-crossread", riskCrossRead},
 	{"verify-obligation", nil},
-	{"register-refs", nil},
+	{"register-refs", registerLinks},
 	{"quality", quality},
 	{"unrun-gate", unrunGate},
-	{"standing-alarm", nil},
-	{"finding-control", nil},
-	{"effectiveness-closure", nil},
-	{"finding-control-unfired", nil},
+	{"standing-alarm", standingAlarms},
+	{"finding-control", uncontrolled},
+	{"effectiveness-closure", func(v *View) report { return v.unprovenFixes(false) }},
+	{"finding-control-unfired", func(v *View) report { return v.unprovenFixes(true) }},
 	{"verification-debt", nil},
-	{"intake", nil},
+	{"intake", intakeQueue},
 }
 
 // offBoard problems fail the run without making the board itself wrong.
@@ -297,7 +297,7 @@ func baseFallback(v *View) (r report) {
 	} else if v.git.mergeBase(remoteMain) != "" {
 		return r
 	}
-	n := len(v.intakeFiles()) + findings
+	n := len(v.entryFiles("intake")) + findings
 	if n > 0 {
 		r.note("register ID validation is running degraded: %s (%d register entr%s affected). If this is CI, fetch origin/main before the lint step; if this is a git-archive export, lint a real worktree instead (`git worktree add`) for a result comparable to CI.", why, n, entries(n))
 	}
