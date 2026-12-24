@@ -40,11 +40,11 @@ func (c claims) why() string {
 	return "the remote branch list was never read"
 }
 
-// claims reads origin's branches, which a lint never does.
+// claims reads origin's branches, which a lint does only when told to.
 func (v *View) claims() claims { return once(v, "claims", v.readClaims) }
 
 func (v *View) readClaims() claims {
-	if v.Mode == "lint" {
+	if v.Mode == "lint" && !v.Forge {
 		return claims{reason: "could-not-check: --lint ran offline (no --forge), so origin's branch heads were not read (`git ls-remote`) and dead claims were not decayed; pass --forge to read them"}
 	}
 	branches, err := v.originBranches()

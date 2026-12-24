@@ -65,6 +65,7 @@ var rules = []rule{
 	{"channel-conformance", channels},
 	{"human-stamp", gainedStamps},
 	{"decision-gate-hold", decisionHold},
+	{"open-issue-debt", openIssueDebt},
 	{"drive-region", drivePlans},
 	{"register-base-fallback", baseFallback},
 	{"attribution", attribution},

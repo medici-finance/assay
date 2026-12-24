@@ -159,7 +159,8 @@ func (a *line) options() board.Options {
 	return board.Options{Budget: a.all("budget"), Scope: a.str("scope"), AllowEmptyRoot: a.on("allow-empty-root"), RequireClaims: a.on("require-claims"),
 		RecordBase: a.str("record-base"), ShowAll: a.on("all"), JSON: a.on("json"), StaleIssueDays: or(a.num("stale-issue-days"), 0, 7), Span: span,
 		Overflow: or(a.num("overflow-threshold"), 0, span), StandingAge: or(a.num("standing-age-days"), 0, 7), Flood: or(a.num("flood-threshold"), 0, 7),
-		Siblings: a.all("sibling-root"), SiblingMerge: a.on("sibling-merge"), RoleClaims: a.on("role-claims")}
+		Siblings: a.all("sibling-root"), SiblingMerge: a.on("sibling-merge"), RoleClaims: a.on("role-claims"),
+		Forge: a.on("forge"), Receipts: a.on("consumer-receipts") && a.on("forge"), Approvals: a.on("acceptance-forge")}
 }
 
 func (a *line) dispatch(cfg *board.Config, roots []string) int {
@@ -187,20 +188,12 @@ func (a *line) dispatch(cfg *board.Config, roots []string) int {
 		if m.run == nil {
 			return gapExit("--" + m.flag)
 		}
-		if a.on("consumer-receipts") && a.on("forge") || a.on("acceptance-forge") {
-			return gapExit("--consumer-receipts with --forge, or --acceptance-forge, with --" + m.flag)
-		}
 		v := board.NewView(roots[0], cfg, opts)
 		code := m.run(a, v)
 		if missing := v.Unbuilt(); len(missing) > 0 {
 			return gapExit(missing...)
 		}
 		return code
-	}
-	for _, name := range []string{"forge", "acceptance-forge"} {
-		if a.on(name) {
-			return gapExit("--" + name)
-		}
 	}
 	return a.board(cfg, roots, opts)
 }
@@ -463,6 +456,9 @@ func (a *line) board(cfg *board.Config, roots []string, opts board.Options) int 
 			if value := a.str(name); value != "" {
 				d.Pass = append(d.Pass, "--"+name, value)
 			}
+		}
+		if opts.Approvals {
+			d.Pass = append(d.Pass, "--acceptance-forge")
 		}
 		return d.Run(roots)
 	}

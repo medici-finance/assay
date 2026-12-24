@@ -41,7 +41,7 @@ code cannot do; `grep 'gap(' *.go` is the full list:
 | what | old source |
 |---|---|
 | the coordinator adoption brief, adopted and controls tables, `Re-Baseline:` | `protectedclosure.go`, `rebaseline.go` |
-| approval of a transition read from the forge (`--acceptance-forge`), or under injected git configuration | `acceptanceroute*.go` |
+| approval of a changed Verify table, or a consumer receipt, read from the forge (`--acceptance-forge`, `--consumer-receipts --forge`); the former under injected git configuration | `acceptanceroute*.go` |
 | the pinned command-marker exception | `acceptancetransition.go` |
 | fail-first base, and coverage, of a cross-repository run | `witnessgate.go`, `reconciletracking.go`, `coverage_crossrepo.go` |
 | recorded read sets, version 2 witnesses | `readset*.go`, `evaluation/` |

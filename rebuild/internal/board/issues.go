@@ -110,6 +110,58 @@ func issuesOf(repo, owner string) (out []issueRecord, err error) {
 	return out, nil
 }
 
+// openIssueDebt is lint's one line on stale open issues. An offline run, or one repository unread, says nothing.
+func openIssueDebt(v *View) (r report) {
+	if !v.Forge {
+		return r
+	}
+	scan, args := v.cfg.ScanRepos, []string{"issues"}
+	if len(scan) == 0 {
+		scan = []string{""}
+	}
+	for _, repo := range scan {
+		args = append(args, "--repo", repo)
+	}
+	out, err := exec.Command("deskread", args...).Output()
+	var a deskAnswer[struct {
+		Repo   string
+		Issues []forgeIssue
+	}]
+	if err != nil || json.Unmarshal(out, &a) != nil || a.Schema != 1 || !in(a.Kind, "", "issues") {
+		return r
+	}
+	answers := map[string][]forgeIssue{}
+	for _, e := range a.Repos {
+		if _, twice := answers[e.Repo]; twice && e.Repo != "" && in(e.Repo, scan...) {
+			return r
+		}
+		answers[e.Repo] = e.Issues
+	}
+	for _, p := range a.Partial {
+		if p.Repo != "" && in(p.Repo, scan...) {
+			return r
+		}
+	}
+	var all []issueRecord
+	for _, repo := range scan {
+		issues, answered := answers[repo]
+		if repo == "" {
+			continue
+		}
+		if !answered {
+			return r
+		}
+		for _, is := range issues {
+			opened, _ := time.Parse(time.RFC3339, is.CreatedAt)
+			all = append(all, issueRecord{number: is.Number, repo: repo, title: is.Title, opened: opened, labels: is.Labels})
+		}
+	}
+	if s := v.issueReport(all, issueAuthors{}, v.StaleIssueDays).Stale; s.Over > 0 {
+		r.N = append(r.N, fmt.Sprintf("issue debt: %d open, %d over %dd, oldest #%d at %s", s.Open, s.Over, s.Days, s.OldestNumber, s.OldestAge))
+	}
+	return r
+}
+
 // issueAuthors tells an agent from a person, and the team from everyone else.
 type issueAuthors struct {
 	org  string

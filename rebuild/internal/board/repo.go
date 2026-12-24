@@ -32,6 +32,9 @@ type Options struct {
 	StaleIssueDays           int
 	Span, Overflow           int
 	StandingAge, Flood       int
+	Forge                    bool     // --forge: lint may ask the forge too
+	Receipts                 bool     // --consumer-receipts with it
+	Approvals                bool     // --acceptance-forge: read the approval of a changed table
 	Siblings                 []string // --sibling-root: owner/name=path
 	SiblingMerge, RoleClaims bool
 	MainHealth               MainHealth
