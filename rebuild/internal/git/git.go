@@ -180,6 +180,26 @@ func (r *Repo) FileAt(rev, path string) (string, error) {
 	return text, nil
 }
 
+// Log is every commit reachable from rev, in the order git log would walk them.
+func (r *Repo) Log(rev string) (ids []string, err error) {
+	id, err := r.Resolve(rev)
+	if err != nil {
+		return nil, err
+	}
+	commits, err := r.repo.Log(&gogit.LogOptions{From: plumbing.NewHash(id)})
+	if err == nil {
+		defer commits.Close()
+		err = commits.ForEach(func(c *object.Commit) error {
+			ids = append(ids, c.Hash.String())
+			return nil
+		})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: log %s: %w", rev, err)
+	}
+	return ids, nil
+}
+
 func (r *Repo) MergeBase(a, b string) (string, error) {
 	// Both names are resolved before either commit is read: the first unknown name is the one reported.
 	ids := [2]string{a, b}
