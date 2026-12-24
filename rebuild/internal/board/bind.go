@@ -122,7 +122,7 @@ func (b *deliveryBinding) readCommit() error {
 	if b.Repository, err = v.recordRepo(); err != nil || !siblingRepoRe.MatchString(b.Repository) {
 		return errors.New("cannot identify the checkout's GitHub owner and repository")
 	}
-	parents, err := v.history("rev-parse", "--verify", "--end-of-options", b.Delivery+"^@")
+	parents, err := v.history("rev-parse", b.Delivery+"^@") // a full object id, checked above
 	if b.parents = strings.Fields(parents); err != nil || len(b.parents) < 1 || len(b.parents) > 2 {
 		return errors.New("expected one integration parent or two merge parents")
 	}
