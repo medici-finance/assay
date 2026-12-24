@@ -1,0 +1,171 @@
+package scaffold
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/medici-finance/assay/statusgen/tree"
+	"gopkg.in/yaml.v3"
+)
+
+// repo is a new git repository, with an origin remote unless it is "".
+func repo(t *testing.T, name, origin string) string {
+	dir := filepath.Join(t.TempDir(), name)
+	for _, args := range [][]string{{"init", "-q", dir}, {"-C", dir, "remote", "add", "origin", origin}} {
+		if args[0] == "-C" && origin == "" {
+			continue
+		}
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	return dir
+}
+
+func written(t *testing.T, dir string) map[string]string {
+	out := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		rel, _ := filepath.Rel(dir, p)
+		out[filepath.ToSlash(rel)] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func start(dir, forge string, dry bool) (int, string, string) {
+	var out, errs bytes.Buffer
+	code := Init{Root: dir, Forge: forge, DryRun: dry, Version: "v1", Out: &out, Err: &errs}.Run()
+	return code, out.String(), errs.String()
+}
+
+func TestWhichJobFile(t *testing.T) {
+	const github, gitlab = ".github/workflows/assay-statusgen.yml", ".gitlab-ci.yml"
+	for _, c := range []struct{ origin, forge, want string }{
+		{"", "", github},
+		{"https://github.com/o/n.git", "", github},
+		{"git@gitlab.com:o/n.git", "", gitlab},
+		{"https://git.example.org/o/n", "", ""},
+		{"https://git.example.org/o/n", "gitlab", gitlab},
+		{"/srv/git/n", "", ""},
+	} {
+		dir := repo(t, "My_Repo", c.origin)
+		code, _, _ := start(dir, c.forge, false)
+		got := written(t, dir)
+		for _, f := range []string{github, gitlab} {
+			if _, ok := got[f]; ok != (f == c.want) {
+				t.Errorf("%+v: %s written is %v", c, f, ok)
+			}
+		}
+		if code != 0 || got["docs/streams/my-repo/README.md"] == "" || got[".assay-versions"] == "" {
+			t.Errorf("%+v: exit %d", c, code)
+		}
+		for p, s := range got {
+			if strings.Contains(s, "{{s") || strings.Contains(s, "{{>") {
+				t.Errorf("%s keeps a placeholder", p)
+			}
+			if strings.HasSuffix(p, ".yml") && yaml.Unmarshal([]byte(s), new(map[string]any)) != nil {
+				t.Errorf("%s is not YAML", p)
+			}
+		}
+	}
+}
+
+func TestTheNewBoardLoads(t *testing.T) {
+	dir := repo(t, "findings", "") // a register's name is not free for a stream
+	start(dir, "", false)
+	x, err := tree.Load(context.Background(), tree.Options{Root: dir, Env: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range x.Gaps {
+		if g.Blocks {
+			t.Errorf("%s: %s", g.Path, g.Why)
+		}
+	}
+	if x.ByID["findings-stream/01"] == nil {
+		t.Error("the first brief is not on the board")
+	}
+}
+
+func TestNothingIsOverwritten(t *testing.T) {
+	dir := repo(t, "n", "")
+	if code, _, _ := start(dir, "", true); code != 0 || len(written(t, dir)) != 0 {
+		t.Fatal("a dry run wrote something")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "x")
+	if err := os.Symlink(outside, filepath.Join(dir, "AGENTS.md")); err != nil {
+		t.Skip(err)
+	}
+	start(dir, "", false)
+	if _, err := os.Stat(outside); err == nil {
+		t.Error("a file was written through a link")
+	}
+	if err := os.Remove(filepath.Join(dir, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	start(dir, "", false)
+	before := written(t, dir)
+	code, _, _ := start(dir, "", false)
+	after := written(t, dir)
+	if code != 0 || before["CLAUDE.md"] != "mine" || len(before) != len(after) {
+		t.Error("a second run changed something")
+	}
+}
+
+func TestAnIgnoredBoardIsRefused(t *testing.T) {
+	dir := repo(t, "n", "")
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("STATUS.md\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := start(dir, "", false); code != 1 || len(written(t, dir)) != 1 || !strings.Contains(errs, ".gitignore:1") {
+		t.Errorf("exit %d: %s", code, errs)
+	}
+}
+
+func TestAnchorsAreRefreshed(t *testing.T) {
+	for _, eol := range []string{"\n", "\r\n"} {
+		dir := repo(t, "n", "https://gitlab.com/o/n")
+		start(dir, "", false)
+		p := filepath.Join(dir, ".gitlab-ci.yml")
+		raw, _ := os.ReadFile(p)
+		good := strings.ReplaceAll(string(raw), "\n", eol)
+		if len(Stale(good, "v1")) != 0 {
+			t.Fatal("a fresh file is called stale")
+		}
+		old := strings.Replace(good, "pushcred_push() {", "pushcred_push() { :;", 1)
+		if old == good || len(Stale(old, "v1")) != 1 {
+			t.Fatal("an old script is not noticed")
+		}
+		for _, dry := range []bool{true, false} {
+			if err := os.WriteFile(p, []byte(old), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			code := Refresh(dir, dry, new(bytes.Buffer), new(bytes.Buffer))
+			got, _ := os.ReadFile(p)
+			if want := map[bool]string{true: old, false: good}[dry]; code != 0 || string(got) != want {
+				t.Errorf("dry %v: exit %d, right file %v", dry, code, string(got) == want)
+			}
+		}
+	}
+	if len(Stale("statusgen-regen:\n  script: []\n", "v1")) != 1 {
+		t.Error("a job file from before the anchors is not noticed")
+	}
+}

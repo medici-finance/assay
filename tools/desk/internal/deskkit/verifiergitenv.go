@@ -89,6 +89,18 @@ func VerifierGitEnv(base []string) []string {
 	return append(withoutInheritedGit(base), VerifierGitLaunchEnv()...)
 }
 
+// VerifierRunEnv returns base with the model and tier of a verifier's run as whoever started it
+// states them. Values that were inherited are dropped, so a run never reports its caller's tier.
+func VerifierRunEnv(base []string, model, tier string) []string {
+	out := make([]string, 0, len(base)+2)
+	for _, kv := range base {
+		if k := strings.ToUpper(envKey(kv)); k != "ASSAY_TIER" && k != "ASSAY_MODEL" {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "ASSAY_TIER="+tier, "ASSAY_MODEL="+model)
+}
+
 // verifierGitShellUnset is the POSIX shell form of withoutInheritedGit: it
 // unsets every GIT_* variable the shell exports (case-blind), whatever its
 // name, and SSH_ASKPASS.

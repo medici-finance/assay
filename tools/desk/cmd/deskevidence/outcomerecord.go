@@ -106,8 +106,8 @@ func checkRecordShape(raw []byte, flipVerified bool) (recordShape, error) {
 	}
 	// ParseJoinInput also runs deskkit.CheckAttempts (issue #4163): an `attempts` list
 	// is validated here and then lands byte-for-byte with the rest of the record; a refused one
-	// is exit 5 before anything is written. No redaction applies: an attempt carries no
-	// identifier beyond cause_ref, which takes blocker_ref's grammar.
+	// is exit 5 before anything is written. Its cause_ref is hidden like every other reference,
+	// see deskkit.HideReferences.
 	join, jerr := deskkit.ParseJoinInput(rec.Raw)
 	if jerr != nil {
 		return none, jerr
@@ -286,6 +286,9 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	// bytes, so its name is re-derived — same stream directory, same brief number, which
 	// keeps the admission above bound to this brief.
 	evidenceRoot := receipt.EvidenceRoot(root)
+	if cerr := refuseConverted(evidenceRoot, receipt); cerr != nil {
+		return cerr
+	}
 	// The root the gates below stage into is locked before anything reads it (enterPrep is a
 	// no-op when it is the --root cmdEvidence already locked).
 	if perr := ac.enterPrep(evidenceRoot); perr != nil {
@@ -295,8 +298,12 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if derr != nil {
 		return derr
 	}
-	if !bytes.Equal(derived, rec.Raw) {
-		drec, dperr := deskkit.ParseRecord(derived)
+	// adopt takes a rewritten record on, with the name its new bytes give it.
+	adopt := func(raw []byte) error {
+		if bytes.Equal(raw, rec.Raw) {
+			return nil
+		}
+		drec, dperr := deskkit.ParseRecord(raw)
 		if dperr != nil {
 			return deskkit.Refused("refused: derived outcome record: " + dperr.Error())
 		}
@@ -319,6 +326,10 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 		if len(commitContent) > maxBytes {
 			return deskkit.Refused(fmt.Sprintf("refused: outcome record exceeds %d bytes (%d)", maxBytes, len(commitContent)))
 		}
+		return nil
+	}
+	if err := adopt(derived); err != nil {
+		return err
 	}
 	// The record about to land: a verify-fail / blocked record must by now be a complete
 	// verify-wake-v1 receipt (derived above, or supplied), naming the FIRST failing field
@@ -332,6 +343,22 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 			return cerr
 		}
 	}
+	// Last, because everything above looks the references up. Whatever is judged below about the
+	// run is judged on the clear record; what is staged, scanned and written is the hidden one.
+	clear := rec.Raw
+	hidden, err := deskkit.HideOutcomeReferences(clear, repoSlug, fg.RepoVisibility)
+	if err != nil {
+		return err
+	}
+	if err := adopt(hidden); err != nil {
+		return err
+	}
+	ac.addRecheck(func() error {
+		if again, err := deskkit.HideOutcomeReferences(clear, repoSlug, ac.freshForge.RepoVisibility); err != nil || !bytes.Equal(again, hidden) {
+			return changedSincePrep("the repositories the outcome record may name", err)
+		}
+		return nil
+	})
 
 	remoteExists := false
 	var remoteContent []byte
@@ -372,7 +399,7 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	// the next verifier pass hold unsupported results. Idempotent existing
 	// records returned above; every NEW record needs this run's landed Evidence.
 	var outcome deskkit.WakeReceipt
-	if err := json.Unmarshal(commitContent, &outcome); err != nil {
+	if err := json.Unmarshal(clear, &outcome); err != nil {
 		return deskkit.Refused("refused: invalid outcome record: " + err.Error())
 	}
 	landedRoot, landedHead, cleanup, err := landedClosureFn(evidenceRoot, targetRepoPath, nil, commitContent, false, fg, fr, branch, receipt)

@@ -2475,6 +2475,7 @@ func (g *GitLabForge) GetCommit(repo ForgeRepo, sha string) (*RepoCommit, error)
 	}
 	return &RepoCommit{
 		SHA:            c.ID,
+		Message:        c.Message,
 		CommittedDate:  gitlabTime(c.CommittedDate),
 		AuthorLogin:    g.gitlabLoginForEmail(cl, c.AuthorEmail),
 		CommitterLogin: g.gitlabLoginForEmail(cl, c.CommitterEmail),

@@ -88,8 +88,14 @@ reviewable artifact, not a run.
   the board. The step skips with a notice if the base binary predates the flag.
   To promote the twin, reconcile it with the live workflow and have a maintainer
   commit it. Making the check required is a separate branch-protection change.
+  The staged auto-flip closes nothing until the repository variable
+  `ASSAY_AUTOFLIP_CLOSES` is `true`; until then it lists what would close.
   The hold's offline check runs in `--lint`. `deskevidence` and `--close-verify`
   run the network check themselves.
+- `statusgen-records.patch` — what the live `assay-statusgen.yml`, `verify-gate-open.yml` and
+  `verify-gate-close.yml` need once streams keep records: they commit the records and the tables
+  rendered from them, and a sign-off card has one route. **Pending promotion**, together with the
+  change that makes the new statusgen the one the workflows build. Its header says how to apply it.
 - `verify-gate-open.yml` and `verify-gate-close.yml` — they carry the canonical
   adjudicated acceptance route under #4993. After an independent verifier
   publishes the body rendered by `statusgen acceptance-route prepare`, an exact

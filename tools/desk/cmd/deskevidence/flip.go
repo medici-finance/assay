@@ -14,7 +14,7 @@ package main
 // brief's recorded strict **VERIFY: PASS** and refuses on a verdict, sha or
 // runner mismatch, gate: human, any risk: yes and irreversible. This verb adds
 // the tree-level checks around that write: the verified-closure check, a diff
-// that is exactly the one README line, the identity of the commit it made, the
+// that is exactly the one README line or the one new state record, the identity of the commit it made, the
 // publish-identity gate over the branch, and the statusgen PROBLEM-diff (no
 // PROBLEM introduced) judged on the COMMIT, since some checks read history.
 
@@ -26,9 +26,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -40,9 +43,10 @@ USAGE:
 Runs ` + "`statusgen verifyflip`" + ` (the stamp is derived from the recorded strict
 **VERIFY: PASS**; refused on a verdict/sha/runner mismatch, gate: human, any risk: yes,
 irreversible), refuses if the flip introduces a statusgen PROBLEM or the tree does not
-then present a verified closure, and commits the README alone as the verifier App's bot
+then present a verified closure, and commits the README — or, for a stream that keeps
+records, the one new state record — alone as the verifier App's bot
 identity on the current branch. Refused on main/master, a detached HEAD, staged changes,
-a README that differs from HEAD, or unpublished commits the publish-identity gate
+a README or a record that differs from HEAD, or unpublished commits the publish-identity gate
 would refuse. The offline range uses origin's tracking ref for this branch (never
 its upstream); missing or divergent tips judge the whole branch, and a refusal
 says why the tip was not used. Publication
@@ -98,7 +102,7 @@ func runFlip(args []string, options childOptions) error {
 		return deskkit.Refused("flip: refusing to commit on " + branch + " — the flip lands on a branch and reaches " + *base + " by a reviewed PR")
 	}
 	if _, err := gitOut(abs, "diff", "--cached", "--quiet"); err != nil {
-		return deskkit.Refused("flip: the index has staged changes — the flip commit carries the README alone")
+		return deskkit.Refused("flip: the index has staged changes — the flip commit carries its own change alone")
 	}
 	// Freeze the explicit branch's offline tip across both checks. Already-landed
 	// Evidence is not published again; every new commit must still match. deskpr
@@ -126,15 +130,10 @@ func runFlip(args []string, options childOptions) error {
 	if !strings.HasPrefix(rel, "docs/streams/") || filepath.Base(rel) != "README.md" || filepath.Clean(rel) != filepath.FromSlash(rel) {
 		return deskkit.Unverifiable(fmt.Sprintf("flip: statusgen named an unexpected README path %q", rel), nil)
 	}
-	readme := filepath.Join(abs, filepath.FromSlash(rel))
-	if _, err := gitOut(abs, "diff", "--quiet", "HEAD", "--", rel); err != nil {
-		return deskkit.Refused("flip: " + rel + " differs from HEAD — commit or discard that change before the flip")
-	}
-	orig, err := os.ReadFile(readme)
+	written, restore, err := flipWrite(abs, rel, *brief)
 	if err != nil {
-		return deskkit.Unverifiable("flip: cannot read "+rel, err)
+		return err
 	}
-	restore := func() { _ = os.WriteFile(readme, orig, 0o644) }
 
 	// The PROBLEM baseline, read on the tree as it stands.
 	before, err := statusgenLintFn(abs, options)
@@ -154,10 +153,13 @@ func runFlip(args []string, options childOptions) error {
 		restore()
 		return err
 	}
-	numstat, err := gitOut(abs, "diff", "--numstat")
-	if err != nil || numstat != "1\t1\t"+rel {
+	if rel, err = written(); err != nil {
 		restore()
-		return deskkit.Refused(fmt.Sprintf("flip: the working-tree change is not exactly one line of %s (numstat %q)", rel, numstat))
+		return err
+	}
+	if _, err := gitOut(abs, "add", "--", rel); err != nil {
+		restore()
+		return deskkit.Unverifiable("flip: cannot stage "+rel, err)
 	}
 
 	// The commit. Several lint checks (the human-stamp gain gate among them) judge
@@ -169,6 +171,7 @@ func runFlip(args []string, options childOptions) error {
 		"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email,
 		"GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+email)
 	if out, err := commit.CombinedOutput(); err != nil {
+		_, _ = gitOut(abs, "reset", "-q", "--", rel)
 		restore()
 		return deskkit.Unverifiable("flip: git commit failed: "+strings.TrimSpace(string(out)), err)
 	}
@@ -275,6 +278,65 @@ func flipScope(readme, brief string) landingScope {
 		s.addStream(stream)
 	}
 	return s
+}
+
+// flipWrite returns how the one change a flip makes is read back and taken back. On a stream
+// that keeps records it is one new state record; on any other, one line of its README.
+func flipWrite(root, readme, brief string) (written func() (string, error), restore func(), err error) {
+	stream, num, _ := strings.Cut(strings.TrimSpace(brief), "/")
+	if briefstore.Converted(root, stream) {
+		return recordFlipWrite(root, "docs/streams/"+stream+"/records/"+num)
+	}
+	file := filepath.Join(root, filepath.FromSlash(readme))
+	if _, err := gitOut(root, "diff", "--quiet", "HEAD", "--", readme); err != nil {
+		return nil, nil, deskkit.Refused("flip: " + readme + " differs from HEAD — commit or discard that change before the flip")
+	}
+	orig, err := os.ReadFile(file)
+	if err != nil {
+		return nil, nil, deskkit.Unverifiable("flip: cannot read "+readme, err)
+	}
+	written = func() (string, error) {
+		numstat, err := gitOut(root, "diff", "--numstat")
+		if err != nil || numstat != "1\t1\t"+readme {
+			return "", deskkit.Refused(fmt.Sprintf("flip: the working-tree change is not exactly one line of %s (numstat %q)", readme, numstat))
+		}
+		return readme, nil
+	}
+	return written, func() { _ = os.WriteFile(file, orig, 0o644) }, nil
+}
+
+func recordFlipWrite(root, dir string) (written func() (string, error), restore func(), err error) {
+	changed := func() ([]string, error) {
+		out, err := exec.Command("git", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all", "--", "docs/streams").Output()
+		return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 }), err
+	}
+	if had, err := changed(); err != nil {
+		return nil, nil, deskkit.Unverifiable("flip: cannot read the state of docs/streams", err)
+	} else if len(had) > 0 {
+		return nil, nil, deskkit.Refused(fmt.Sprintf("flip: docs/streams has changes that are not committed (%q) — commit or discard them before the flip", had))
+	}
+	added := func() (string, error) {
+		now, err := changed()
+		if err != nil || len(now) != 1 {
+			return "", deskkit.Refused(fmt.Sprintf("flip: the working-tree change is not exactly one new state record in %s (%q)", dir, now))
+		}
+		file, isNew := strings.CutPrefix(now[0], "?? ")
+		if _, ok := briefstore.RecordOf(file); !isNew || !ok || path.Dir(file) != dir || !strings.Contains(path.Base(file), "-"+string(fact.KState)+"-") {
+			return "", deskkit.Refused(fmt.Sprintf("flip: the working-tree change is not exactly one new state record in %s (%q)", dir, now))
+		}
+		// No forge is asked here, so a repository other than this one is taken for a hidden one.
+		register, _ := deskkit.OriginRepoSlug(root)
+		return briefstore.HideReferencesIn(root, file, register, nil)
+	}
+	return added, func() {
+		// Nothing there differed from HEAD before, so every new record in dir is this flip's.
+		now, _ := changed()
+		for _, f := range now {
+			if file, isNew := strings.CutPrefix(f, "?? "); isNew && path.Dir(file) == dir {
+				_ = os.Remove(filepath.Join(root, filepath.FromSlash(file)))
+			}
+		}
+	}, nil
 }
 
 // gitOut runs git -C dir args and returns trimmed stdout.

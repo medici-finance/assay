@@ -79,7 +79,7 @@ func TestCLIHelpDoesNotDiscoverManifests(t *testing.T) {
 // cliHelpForms is every help, version and kits spelling across the modes.
 func cliHelpForms() [][]string {
 	forms := [][]string{{"-h"}, {"--help"}, {"help"}, {"-help"}, {"--version"}, {"-version"}, {"--kits"}, {"--trace", "--kits"}, {"--kits", "--trace"}}
-	for _, mode := range []string{"--stamp-only", "--check-verifier", "--attest-verifier"} {
+	for _, mode := range []string{"--stamp-only", "--check-verifier", "--attest-verifier", "--run-checks"} {
 		forms = append(forms, clicontract.HelpForms(mode)...)
 		forms = append(forms, clicontract.GoFlagHelpForms(mode)...)
 		forms = append(forms, []string{mode, "--version"}, []string{mode, "-version"})
@@ -243,7 +243,7 @@ func cliManifestTree(t *testing.T) string {
 
 // regression: #2111
 func TestCLIConfigFlow(t *testing.T) {
-	for _, mode := range []string{"", "--stamp-only", "--check-verifier", "--attest-verifier"} {
+	for _, mode := range []string{"", "--stamp-only", "--check-verifier", "--attest-verifier", "--run-checks"} {
 		for _, binding := range dispatchBindings(mode) {
 			if binding.Key == "trace" || binding.Key == "kits" {
 				continue
@@ -325,12 +325,12 @@ func TestCLIConfigFlow(t *testing.T) {
 }
 
 func cliFields(o dispatchOpts, override string) map[string]any {
-	return map[string]any{"observation": o.observation, "tier": o.tier, "kit": o.kit, "repo": o.repo, "root": o.root, "claim-root": o.claimRoot, "model": o.model, "branch": o.branch, "brief": o.brief, "gate-human": o.gateHuman, "pr": o.pr, "prompt-file": o.promptFile, "quiet": o.quiet, "dry-run": o.dryRun, "worktree": o.worktree, "rework": o.rework, "attest-worker": o.attestWorker, "cross-repo": o.crossRepo, "context-snapshot": o.contextSnapshot, "context-receipt": o.contextReceipt, "openshell-proof": o.openShellProof, "openshell-bundle-sha256": o.openShellBundle, "attestation": o.attestation, "target-change": o.targetChange, "target-head": o.targetHead, "force-scan-override": override}
+	return map[string]any{"observation": o.observation, "tier": o.tier, "kit": o.kit, "repo": o.repo, "root": o.root, "claim-root": o.claimRoot, "model": o.model, "branch": o.branch, "brief": o.brief, "gate-human": o.gateHuman, "pr": o.pr, "prompt-file": o.promptFile, "quiet": o.quiet, "dry-run": o.dryRun, "worktree": o.worktree, "rework": o.rework, "attest-worker": o.attestWorker, "cross-repo": o.crossRepo, "context-snapshot": o.contextSnapshot, "context-receipt": o.contextReceipt, "openshell-proof": o.openShellProof, "openshell-bundle-sha256": o.openShellBundle, "attestation": o.attestation, "target-change": o.targetChange, "target-head": o.targetHead, "force-scan-override": override, "rows": o.checks.rows, "sandbox": o.checks.sandbox, "image": o.checks.image}
 }
 
 // regression: #2111
 func TestCLILegacyForms(t *testing.T) {
-	for _, mode := range []string{"", "--stamp-only", "--check-verifier", "--attest-verifier"} {
+	for _, mode := range []string{"", "--stamp-only", "--check-verifier", "--attest-verifier", "--run-checks"} {
 		for _, binding := range dispatchBindings(mode) {
 			if binding.Kind != cli.String {
 				continue
@@ -360,7 +360,7 @@ func TestCLILegacyForms(t *testing.T) {
 			}
 		}
 	}
-	for _, mode := range []string{"", "--stamp-only", "--check-verifier", "--attest-verifier"} {
+	for _, mode := range []string{"", "--stamp-only", "--check-verifier", "--attest-verifier", "--run-checks"} {
 		for _, binding := range dispatchBindings(mode) {
 			if binding.Key == "trace" || binding.Key == "kits" {
 				continue

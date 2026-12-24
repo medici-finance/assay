@@ -227,6 +227,33 @@ func CheckSuppliedReceipt(r WakeReceipt) error {
 	return nil
 }
 
+// receiptID names a derived receipt by what it is about.
+func receiptID(r WakeReceipt) string {
+	id := Sha256Hex([]byte(strings.Join([]string{r.Brief, strings.TrimSpace(r.SHA), r.TS, r.Outcome, r.BlockerKind, r.BlockerRef}, "\x00")))
+	return "vw1-" + id[:16]
+}
+
+// HideOutcomeReferences is HideReferences for a verify-outcome record. A derived receipt id is
+// made of the blocker's reference among other things, so whoever guesses the reference could
+// check it against the id; it is made anew.
+func HideOutcomeReferences(raw []byte, register string, visibility func(ForgeRepo) (string, error)) ([]byte, error) {
+	out, err := HideReferences(raw, register, visibility)
+	if err != nil || bytes.Equal(out, raw) {
+		return out, err
+	}
+	var clear, hidden WakeReceipt
+	if err := json.Unmarshal(raw, &clear); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(out, &hidden); err != nil {
+		return nil, err
+	}
+	if was := receiptID(clear); clear.ID == was {
+		out = bytes.Replace(out, []byte(`"`+was+`"`), []byte(`"`+receiptID(hidden)+`"`), 1)
+	}
+	return out, nil
+}
+
 // BuildOutcomeRecord returns the record bytes to land for raw (one JSON verify-outcome record).
 // A pass record is returned unchanged. A verify-fail or blocked record gets a complete
 // verify-wake-v1 receipt:
@@ -273,6 +300,42 @@ func BuildOutcomeRecord(raw []byte, in OutcomeReceiptInput, tree OutcomeTree) ([
 		return nil, Unverifiable("could-not-check: no reader for the tree at "+sha, nil)
 	}
 
+	inputs, err := OutcomeInputs(sha, in, tree)
+	if err != nil {
+		return nil, err
+	}
+
+	r.Schema, r.ID, r.Inputs, r.ToolVersion, r.WakePredicate = SchemaWakeV1, receiptID(r), inputs, in.ToolVersion, WakeRelevantInputChanged
+	if !r.Complete() {
+		return nil, Refused("refused: the derived receipt for " + r.Brief + " is incomplete")
+	}
+	stamp := map[string]any{
+		"wake_schema": r.Schema, "receipt_id": r.ID, "inputs": r.Inputs,
+		"tool_version": r.ToolVersion, "wake_predicate": r.WakePredicate,
+	}
+	if strings.TrimSpace(r.Repo) == "" && strings.TrimSpace(in.Repo) != "" {
+		stamp["repo"] = strings.TrimSpace(in.Repo)
+	}
+	for k, v := range stamp {
+		b, merr := json.Marshal(v)
+		if merr != nil {
+			return nil, merr
+		}
+		fields[k] = b
+	}
+	return json.Marshal(fields)
+}
+
+// SetBriefInputs takes a brief as it reads now for the brief a run saw. It is for a caller that
+// has compared the two in another way.
+func SetBriefInputs(inputs map[string]string, briefPath string, now []byte) {
+	inputs[inputKeyFilePrefix+briefPath] = Sha256Hex(now)
+	inputs[InputKeyBriefPrefix+briefPath] = BriefInputDigest(now)
+}
+
+// OutcomeInputs is the declared input scope of a run at commit sha: what a later scan compares
+// to tell whether anything the run looked at has changed. Unreadable inputs are an error.
+func OutcomeInputs(sha string, in OutcomeReceiptInput, tree OutcomeTree) (map[string]string, error) {
 	briefAtSHA, err := tree.ReadFile(in.BriefPath)
 	if err != nil {
 		return nil, Unverifiable("could-not-check: inputs — cannot read "+in.BriefPath+" at "+sha, err)
@@ -365,25 +428,5 @@ func BuildOutcomeRecord(raw []byte, in OutcomeReceiptInput, tree OutcomeTree) ([
 	if err := CheckSiblingCoverage(siblings, inputs); err != nil {
 		return nil, err
 	}
-
-	id := Sha256Hex([]byte(strings.Join([]string{r.Brief, sha, r.TS, r.Outcome, r.BlockerKind, r.BlockerRef}, "\x00")))
-	r.Schema, r.ID, r.Inputs, r.ToolVersion, r.WakePredicate = SchemaWakeV1, "vw1-"+id[:16], inputs, in.ToolVersion, WakeRelevantInputChanged
-	if !r.Complete() {
-		return nil, Refused("refused: the derived receipt for " + r.Brief + " is incomplete")
-	}
-	stamp := map[string]any{
-		"wake_schema": r.Schema, "receipt_id": r.ID, "inputs": r.Inputs,
-		"tool_version": r.ToolVersion, "wake_predicate": r.WakePredicate,
-	}
-	if strings.TrimSpace(r.Repo) == "" && strings.TrimSpace(in.Repo) != "" {
-		stamp["repo"] = strings.TrimSpace(in.Repo)
-	}
-	for k, v := range stamp {
-		b, merr := json.Marshal(v)
-		if merr != nil {
-			return nil, merr
-		}
-		fields[k] = b
-	}
-	return json.Marshal(fields)
+	return inputs, nil
 }

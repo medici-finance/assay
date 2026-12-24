@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -221,6 +222,38 @@ func TestModelAutoflipExitPolicyRuns(t *testing.T) {
 				t.Errorf("%s crash rc=2 switch=%q: exit %d (want 1), output must say it is not a stuck candidate:\n%s",
 					path, sw, code, got)
 			}
+		}
+	}
+}
+
+// TestModelAutoflipListsUntilAllowed runs the staged step against a stub: it only lists, and puts
+// the list into the summary, unless the owner's variable says otherwise.
+func TestModelAutoflipListsUntilAllowed(t *testing.T) {
+	raw, err := os.ReadFile(modelAutoflipWorkflows[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := jobBlock(string(raw), "  model-autoflip:")
+	from, to := strings.Index(job, "          mode=("), strings.Index(job, "          git config user.name")
+	if from < 0 || to < from {
+		t.Fatal("the step does not choose its mode before it touches git")
+	}
+	call := regexp.MustCompile(`(?m)^ *"\$\{RUNNER_TEMP\}/statusgen" .*--auto-flip-model.*$`).FindString(job)
+	for value, closes := range map[string]bool{"": false, "false": false, "TRUE": false, "true": true} {
+		tmp := t.TempDir()
+		stub := "#!/bin/sh\necho \"alpha/01 READY verified→done, args $*\"\n"
+		if err := os.WriteFile(filepath.Join(tmp, "statusgen"), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", "-c", "set -uo pipefail\nflip_rc=0\n"+job[from:to]+call+"\n"+modelAutoflipExitPolicy(string(raw)))
+		cmd.Env = append(os.Environ(), "RUNNER_TEMP="+tmp, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "sum"), "ASSAY_AUTOFLIP_STUCK_FAILS=", "ASSAY_AUTOFLIP_CLOSES="+value)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%q: %v\n%s", value, err, out)
+		}
+		out, _ := os.ReadFile(filepath.Join(tmp, "autoflip-out.txt"))
+		sum, _ := os.ReadFile(filepath.Join(tmp, "sum"))
+		if dry := strings.Contains(string(out), "--dry-run"); dry == closes || strings.Contains(string(sum), "alpha/01 READY") == closes {
+			t.Errorf("ASSAY_AUTOFLIP_CLOSES=%q: closes=%v\n%s\n%s", value, !dry, out, sum)
 		}
 	}
 }

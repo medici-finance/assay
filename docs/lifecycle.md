@@ -54,8 +54,8 @@ distinct, owned step, not a side effect of merge.
 - A **workflow instance** (`spec/workflow-instance-v1.md`) binds that pattern to one work
   item in one Cell and pins the acceptance version the gates review against. A brief's
   `version:` bump makes an instance bound to the earlier version stale; it is superseded by a
-  new instance, never rewritten in place. `statusgen instance validate --file PATH --json`
-  checks one. Human decisions at a gate are recorded as references to external
+  new instance, never rewritten in place. `assay-workflow instance validate --file PATH
+  --json` checks one. Human decisions at a gate are recorded as references to external
   authenticated acts — the human acts in their own identity — never as a model role or a
   node with a token of its own.
 

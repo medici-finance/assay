@@ -82,8 +82,11 @@ func DeriveWriteScopes(content string) WriteScopeSet {
 		return set
 	}
 
-	// 2. Derive from the Context `files:` list.
-	raws, found := contextFilesEntries(content)
+	// 2. Derive from the typed `files:` list, or from the one in Context.
+	raws, found := frontmatterList(fm, "files")
+	if !found {
+		raws, found = contextFilesEntries(content)
+	}
 	if !found || len(raws) == 0 {
 		return WriteScopeSet{Derivable: false} // could-not-derive — honest, never "clear"
 	}

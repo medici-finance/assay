@@ -1,0 +1,669 @@
+package rules
+
+import (
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/needs"
+	"github.com/medici-finance/assay/statusgen/tree"
+)
+
+type kind uint8
+
+const (
+	str kind = iota
+	whole
+	flag
+	yesNo
+	strs
+	ints
+	obj
+	objs
+	free
+)
+
+// field is one row of a record schema.
+type field struct {
+	key  string
+	kind kind
+	must bool              // always required
+	when func(m meta) bool // required when this holds
+	fill bool              // a list that may not be empty
+	enum []string
+	is   func(string) bool // shape of the value, or of each item of a list
+	want string            // what a good value looks like
+	sub  []field           // keys of a mapping; any other key is refused
+	from string            // first schema version that gives the key a meaning
+}
+
+// checkFields holds one record against its schema.
+func checkFields(m meta, fields []field, out say) {
+	for _, f := range fields {
+		if f.from > m.str("schema") {
+			continue
+		}
+		v, present := m[f.key]
+		if f.must || f.when != nil && f.when(m) {
+			if s, scalar := text(v); !present || v == nil && f.kind != strs && f.kind != ints || scalar && strings.TrimSpace(s) == "" {
+				out(f.key, "%s is missing: want %s.", f.key, f.wants())
+				continue
+			}
+		}
+		if present && v != nil {
+			f.check(f.key, v, out)
+		} else if f.fill {
+			out(f.key, "%s is empty: want %s.", f.key, f.wants())
+		}
+	}
+}
+
+func (f field) wants() string {
+	switch {
+	case f.want != "":
+		return f.want
+	case f.enum != nil:
+		return "one of " + quoteList(f.enum)
+	}
+	return [...]string{"text", "a whole number", "true or false", "yes or no", "a list of text", "a list of numbers", "a mapping", "a list of mappings", "a value"}[f.kind]
+}
+
+func (f field) check(at string, v any, out say) {
+	bad := func(got any) { out(at, "%s is %v: want %s.", at, got, f.wants()) }
+	item := func(it any) {
+		s, ok := text(it)
+		if !ok || f.enum != nil && !in(s, f.enum) || f.is != nil && !f.is(strings.TrimSpace(s)) {
+			bad(strconv.Quote(s))
+		}
+	}
+	switch f.kind {
+	case str:
+		if s, ok := text(v); ok && strings.TrimSpace(s) == "" && !f.must {
+			return
+		}
+		item(v)
+	case whole:
+		switch v.(type) {
+		case int, int64, uint64:
+			item(v)
+		default:
+			bad(v)
+		}
+	case flag:
+		if _, ok := v.(bool); !ok {
+			bad(v)
+		}
+	case yesNo:
+		if _, ok := v.(bool); !ok && v != "yes" && v != "no" {
+			bad(v)
+		}
+	case strs, ints:
+		l, ok := list(v)
+		if !ok {
+			bad(v)
+			return
+		}
+		if len(l) == 0 && f.fill {
+			out(at, "%s is empty: want %s.", at, f.wants())
+		}
+		for _, it := range l {
+			_, isInt := it.(int)
+			_, isStr := it.(string)
+			if f.kind == ints && !isInt || f.kind == strs && !isStr {
+				bad(it)
+				continue
+			}
+			item(it)
+		}
+	case obj:
+		f.mapping(at, v, out)
+	case objs:
+		l, ok := list(v)
+		if !ok {
+			bad(v)
+		}
+		for i, it := range l {
+			f.mapping(at+"["+strconv.Itoa(i+1)+"]", it, out)
+		}
+	}
+}
+
+func (f field) mapping(at string, v any, out say) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		out(at, "%s is not a mapping: want %s.", at, f.wants())
+		return
+	}
+	within := func(key, format string, a ...any) { out(at+"."+key, at+": "+format, a...) }
+	checkFields(m, f.sub, within)
+	for k := range m {
+		if !slices.ContainsFunc(f.sub, func(s field) bool { return s.key == k }) {
+			within(k, "%s is not a known key here: remove it or correct its spelling.", k)
+		}
+	}
+}
+
+// ---- briefs
+
+var edgeTypes = oneOf("build-dep", "ordering-gate", "behavioural-gate", "human-gate", "external-env", "external-repo")
+
+var riskKeys = oneOf("regulatory", "customer", "irreversible", "sensitive-data")
+
+func riskFields() []field {
+	var out []field
+	for _, k := range riskKeys {
+		out = append(out, field{key: k, kind: yesNo, must: true})
+	}
+	return out
+}
+
+func anyRisk(m meta) bool {
+	r, _ := m["risk"].(map[string]any)
+	return slices.ContainsFunc(riskKeys, meta(r).yes)
+}
+
+func gated(m meta) bool { return m.str("gate") == "human" || anyRisk(m) }
+
+func v4(m meta) bool         { return m.str("schema") == "brief-v4" }
+func later(m meta) bool      { s := m.str("schema"); return s >= "brief-v2" }
+func canEnd(m meta) bool     { s := m.str("schema"); return s >= "brief-v3" }
+func revision(s string) bool { n, err := strconv.Atoi(s); return err == nil && n >= 1 }
+
+func outcomeRef(s string) bool { return s == "none" || requirementRef(s) }
+
+func revisionName(s string) bool { return word(strings.NewReplacer(".", "-", "_", "-").Replace(s)) }
+
+var briefFields = []field{
+	{key: "schema", must: true, enum: oneOf("brief-v1", "brief-v2", "brief-v3", "brief-v4")},
+	{key: "brief", must: true, is: isLine},
+	{key: "title", must: true},
+	{key: "wave", kind: whole, must: true},
+	{key: "depends", kind: strs, must: true},
+	{key: "unblocks", kind: strs, must: true},
+	{key: "effort", must: true, enum: oneOf("S", "M", "L")},
+	{key: "gate", must: true, enum: oneOf("model", "human")},
+	{key: "gate-why", when: gated, want: "one line on what makes this brief risky"},
+	{key: "risk", kind: obj, must: true, sub: riskFields(), want: "yes or no for each of " + quoteList(riskKeys)},
+	{key: "issues", kind: ints, must: true},
+	{key: "authored", must: true, want: "YYYY-MM-DD and who wrote it"},
+	{key: "sources", kind: strs, must: true, fill: true, want: "at least one source"},
+	{key: "id", when: v4, is: uuid4, want: "a version 4 UUID"},
+	{key: "version", kind: whole, when: v4, is: revision, want: "a whole number, 1 or more"},
+	{key: "reader-requirements", kind: free, when: v4},
+	{key: "requires-milestones", kind: strs, is: milestoneRef, want: "[<cell>:<repo>:]<stream>:m-<NN>@<version>"},
+	{key: "value", enum: oneOf("low", "med", "high")},
+	{key: "domain", enum: oneOf("clear", "complicated", "complex", "chaotic")},
+	{key: "exec-tier", enum: oneOf("any", "strong")},
+	{key: "exec-tier-why"},
+	{key: "why"},
+	{key: "blocked-by", enum: oneOf("env")},
+	{key: "measures", enum: oneOf("verification-debt")},
+	{key: "homed-in", is: ownerRepo, want: "<owner>/<repo>"},
+	{key: "deliverable_repo"},
+	{key: "tracked-in", kind: strs},
+	{key: "delivery", kind: objs, sub: []field{{key: "in"}, {key: "covers"}, {key: "note"}}},
+	{key: "split-from", is: localBriefRef, want: "<stream>/<NN>"},
+	{key: "parallel-streams", kind: objs, sub: []field{{key: "name", must: true}, {key: "files", kind: strs, must: true, fill: true}}},
+	{key: "satisfies", kind: strs, is: requirementRef, want: "REQ-<slug>, or <alias>:REQ-<slug> for another repository"},
+	{key: "outcome", is: outcomeRef, want: "REQ-<slug>, <alias>:REQ-<slug> or none"},
+	{key: "outcome-revision", is: revisionName, want: "lower-case letters, digits, '.', '_' and '-'"},
+	{key: "design", is: slug("DR"), want: "DR-<slug>"},
+	{key: "budget", is: amount, want: `an amount with its unit, such as "400k tokens" or "25 USD"`},
+	{key: "decision-issue", kind: whole},
+	{key: "ruling"},
+	{key: "independence-override"},
+	{key: "holds", kind: objs, sub: []field{{key: "id", is: isLine, want: "a short name"}, {key: "state", enum: oneOf(tree.HoldOpen, tree.HoldUnchecked)},
+		{key: "on-card", kind: flag}, {key: "why", must: true, want: "what must be ruled on first"},
+		{key: "ask", is: isLine, want: "one plain question"}, {key: "ruling", is: threadURL, want: "the link to the comment that asked for the hold"}}},
+	{key: "gates", kind: objs, sub: []field{{key: "on", must: true}, {key: "type", must: true, enum: edgeTypes}, {key: "reason", must: true}}},
+	{key: "supersedes", kind: strs},
+	{key: "handoffs", kind: objs, sub: []field{{key: "consumer", must: true}, {key: "needs", must: true, is: isLine, want: "one line"}, {key: "contract", must: true, want: "the id of a check of this brief"}}},
+	{key: "verify", kind: objs, sub: []field{{key: "id"}, {key: "target"}}},
+	{key: "withdrawn-date", from: "brief-v3", is: isDate, want: "YYYY-MM-DD"},
+	{key: "withdrawn-reason", from: "brief-v3"},
+	{key: "superseded-by", from: "brief-v3", kind: strs},
+	{key: "withdrawal-context", from: "brief-v3", kind: obj, sub: []field{{key: "path", must: true, is: cleanPath, want: "a path inside the repository"}, {key: "digest", must: true, is: sha256Hex, want: "sha256:<64 hex digits>"}}},
+}
+
+func cleanPath(s string) bool {
+	return s != "" && s[0] != '/' && path.Clean(s) == s && !strings.HasPrefix(s, "..")
+}
+
+func sha256Hex(s string) bool {
+	h, ok := strings.CutPrefix(s, "sha256:")
+	return ok && len(h) == 64 && strings.Trim(h, "0123456789abcdef") == ""
+}
+
+// pair is a rule between two fields of one brief.
+type pair struct {
+	key string
+	bad func(b *tree.Brief, m meta) bool
+	msg string
+}
+
+var briefPairs = []pair{
+	{"gate", func(_ *tree.Brief, m meta) bool { return anyRisk(m) && m.str("gate") != "human" },
+		"a risk answer is yes, so gate must be human."},
+	{"outcome-revision", func(_ *tree.Brief, m meta) bool {
+		return m.has("outcome-revision") && in(m.str("outcome"), oneOf("", "none"))
+	}, "outcome-revision names no outcome: set outcome, or remove it."},
+	{"requires-milestones", func(_ *tree.Brief, m meta) bool { return m.has("requires-milestones") && !v4(m) },
+		"requires-milestones needs schema brief-v4: an older reader would drop it silently."},
+	{"handoffs", func(_ *tree.Brief, m meta) bool { return m.has("handoffs") && !later(m) },
+		"handoffs needs schema brief-v2 or later."},
+	{"holds", func(b *tree.Brief, _ meta) bool {
+		seen := map[string]bool{"": true}
+		return b.Gate != "human" && len(tree.OnCard(b.Holds)) > 0 || slices.ContainsFunc(b.Holds, func(h tree.Hold) bool {
+			again := h.ID != "" && seen[h.ID]
+			seen[h.ID] = true
+			return again
+		})
+	}, "a hold with on-card needs gate: human, so that there is a card, and no two holds may share an id."},
+	{"holds", func(_ *tree.Brief, m meta) bool {
+		l, _ := m["holds"].([]any)
+		return slices.ContainsFunc(l, func(x any) bool { h, _ := x.(map[string]any); return h["on-card"] == true && h["id"] == nil })
+	}, "a hold with on-card needs an id, or the card cannot list it."},
+	{"withdrawn-date", func(b *tree.Brief, m meta) bool { return withdrawn(b) && !m.has("withdrawn-date") },
+		"a withdrawn brief needs withdrawn-date."},
+	{"withdrawn-reason", func(b *tree.Brief, m meta) bool { return withdrawn(b) && m.str("withdrawn-reason") == "" },
+		"a withdrawn brief needs withdrawn-reason: say why, and where any surviving work went."},
+	{"withdrawn-reason", func(b *tree.Brief, m meta) bool {
+		return b.State.Status != fact.Withdrawn && canEnd(m) &&
+			(m.has("withdrawn-date") || m.has("withdrawn-reason") || m.has("superseded-by") || m.has("withdrawal-context"))
+	}, "it carries withdrawal fields but its state is not withdrawn: record the withdrawal, or remove them."},
+	{"schema", func(b *tree.Brief, m meta) bool { return withdrawn(b) && !canEnd(m) },
+		"a withdrawn brief needs schema brief-v3 or later."},
+}
+
+// withdrawn by the old hand-kept store carried its reason in the brief; a native one has it in the event.
+func withdrawn(b *tree.Brief) bool {
+	return b.State.Status == fact.Withdrawn && (b.Stream == nil || !b.Stream.Native)
+}
+
+// otherSchema is a file that says it is something other than a brief.
+func otherSchema(m meta) bool { return !strings.HasPrefix(m.str("schema"), "brief-v") }
+
+func briefSchema(_ *tree.Tree, b *tree.Brief, out say) {
+	m := meta(b.Meta)
+	if otherSchema(m) {
+		return
+	}
+	checkFields(m, briefFields, out)
+	for _, p := range briefPairs {
+		if p.bad(b, m) {
+			out(p.key, "%s", p.msg)
+		}
+	}
+	for _, k := range oneOf("consumers", "feathers") {
+		if v, ok := m[k]; ok && v != nil {
+			if _, isText := v.(string); isText && k == "consumers" {
+				continue
+			}
+			if _, isList := list(v); !isList {
+				out(k, "%s is not a list.", k)
+			}
+		}
+	}
+	feathers, _ := list(m["feathers"])
+	for _, f := range feathers {
+		switch e := f.(type) {
+		case string:
+		case map[string]any:
+			field{sub: []field{{key: "ref", must: true}, {key: "type", enum: edgeTypes}, {key: "reason"}}}.mapping("feathers", e, out)
+		default:
+			out("feathers", "a feathers entry is a reference or a mapping with ref, type and reason.")
+		}
+	}
+	for _, g := range splitProblems(b) {
+		out("parallel-streams", "%s", g)
+	}
+}
+
+// splitProblems: shards of one brief run at the same time, so they need names and disjoint files.
+func splitProblems(b *tree.Brief) (bad []string) {
+	shards, _ := list(b.Meta["parallel-streams"])
+	names, owner := map[string]bool{}, map[string]string{}
+	for _, s := range shards {
+		m, _ := s.(map[string]any)
+		n := meta(m).str("name")
+		if names[n] {
+			bad = append(bad, "two parallel streams are named "+n+".")
+		}
+		names[n] = true
+		for _, f := range texts(m["files"]) {
+			if o, taken := owner[f]; taken && o != n {
+				bad = append(bad, "parallel streams "+o+" and "+n+" both own "+f+".")
+			}
+			owner[f] = n
+		}
+	}
+	return bad
+}
+
+// ---- briefs as files
+
+func briefIdentity(t *tree.Tree, b *tree.Brief, out say) {
+	m := meta(b.Meta)
+	if otherSchema(m) || b.Path == "" {
+		return
+	}
+	stem, _ := strings.CutSuffix(path.Base(b.Path), ".md")
+	num, _, _ := strings.Cut(strings.TrimPrefix(stem, "brief-"), "-")
+	if !strings.HasPrefix(stem, "brief-") || !briefNum(num) {
+		out("file", "the file name must be brief-<NN>[-slug].md.")
+		return
+	}
+	want := path.Base(path.Dir(b.Path)) + "/" + num
+	name := m.str("brief")
+	if m.str("schema") == "brief-v1" {
+		if name != want {
+			out("brief", "brief is %q but the file name says %q.", name, want)
+		}
+		return
+	}
+	r, ok := tree.ParseRef(name)
+	switch {
+	case !ok || r.Cell == "" || r.ID == "" || strings.Contains(name, "/") || r.Rev != 0:
+		out("brief", "brief is %q: want <cell>:<repo>:<stream>:<NN>.", name)
+	case string(r.ID) != want:
+		out("brief", "brief is %q but the file name says %q.", name, want)
+	case len(t.Reg.Aliases) == 0:
+		out("brief", "docs/streams/graph-repos.yaml is missing: a %s brief needs the list of repositories.", m.str("schema"))
+	case r.Cell != t.Reg.Cell:
+		out("brief", "brief is in cell %q but this repository is in cell %q.", r.Cell, t.Reg.Cell)
+	default:
+		if _, known := t.Reg.Aliases[r.Repo]; !known {
+			out("brief", "repository alias %q is not in docs/streams/graph-repos.yaml.", r.Repo)
+		}
+	}
+}
+
+// ---- issue placeholders
+
+var placeholderFields = []field{
+	{key: "brief", must: true},
+	{key: "issue", kind: whole, must: true},
+	{key: "repo", must: true},
+	{key: "wave", kind: whole},
+	{key: "status", enum: oneOf("todo", "in-progress", "implemented", "verified", "done", "blocked")},
+	{key: "labels", kind: strs},
+	{key: "value", enum: oneOf("low", "med", "high")},
+	{key: "effort", enum: oneOf("S", "M", "L")},
+	{key: "gate", enum: oneOf("model", "human")},
+	{key: "blocked", enum: oneOf("awaiting-issue-response")},
+	{key: "blockedAt", when: func(m meta) bool { return m.str("blocked") != "" }, is: isTime, want: "an RFC 3339 time"},
+	{key: "close-candidate", enum: oneOf("FIXED-NOT-CLOSED", "WONTFIX", "DUPLICATE", "STALE")},
+}
+
+func placeholderSchema(_ *tree.Tree, b *tree.Brief, out say) {
+	m := meta(b.Meta)
+	if m == nil {
+		return
+	}
+	checkFields(m, placeholderFields, out)
+	stem := strings.TrimSuffix(path.Base(b.Path), ".md")
+	if i := strings.LastIndex(stem, "issue-"); i < 0 || m.str("issue") != stem[i+len("issue-"):] {
+		out("issue", "issue is %s but the file is %s.md.", m.str("issue"), stem)
+	}
+	if want := b.ID.Stream() + "/" + stem; m.str("brief") != want {
+		out("brief", "brief is %q but the file name says %q.", m.str("brief"), want)
+	}
+}
+
+// ---- streams
+
+const maxConcurrent = 4
+
+var streamFields = []field{
+	{key: "stream", must: true},
+	{key: "status", must: true, enum: oneOf("active", "paused", "parked"), want: "active, paused or parked; a finished stream moves to docs/archive"},
+	{key: "priority", when: func(m meta) bool { return m.str("status") == "active" }, enum: oneOf("P0", "P1", "P2")},
+	{key: "track", enum: oneOf("product", "platform", "ecosystem")},
+	{key: "repo", is: ownerRepo, want: "<owner>/<name>"},
+	{key: "max-concurrent", kind: whole, is: func(s string) bool { n, _ := strconv.Atoi(s); return n >= 1 && n <= maxConcurrent }, want: "1 to 4"},
+	{key: "mission", kind: obj, sub: []field{{key: "outcome", must: true}, {key: "commitments", kind: strs}, {key: "exclusions", kind: strs}, {key: "success", kind: free}, {key: "contract"}}},
+}
+
+func streamSchema(_ *tree.Tree, s *tree.Stream, out say) {
+	m := meta(s.Meta)
+	if m == nil {
+		return
+	}
+	checkFields(m, streamFields, out)
+	if d := path.Base(strings.TrimSuffix(streamFile(s), "/README.md")); m.str("stream") != d {
+		out("stream", "stream is %q but its directory is %q.", m.str("stream"), d)
+	}
+	if v, ok := m["tiering"]; ok && v != nil && m.str("tiering") == "" {
+		out("tiering", "tiering is empty: give it a value or remove it.")
+	}
+}
+
+// ---- checks
+
+// serviceNeeds is the variable a known service hands its address over in.
+var serviceNeeds = map[string]string{"disposable-postgres": "ASSAY_TEST_POSTGRES_DSN"}
+
+// inputName: only these names reach a check from the runner's machine, so a check cannot
+// ask for a credential or change how its own tools behave.
+func inputName(s string) bool {
+	return (strings.HasPrefix(s, "DEVENV_") || strings.HasPrefix(s, "ASSAY_TEST_")) && !strings.HasPrefix(s, "ASSAY_TEST_DOCKER_") &&
+		strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == ""
+}
+
+// classEnv is where a check of each class may run. "" is a check that names no environment.
+var classEnv = map[string][]string{
+	"ci":      {"", "tree"},
+	"host":    {"", "tree", "host", "service"},
+	"service": {"host", "service"},
+	"cluster": {"", "cluster"},
+	"model":   {"", "tree", "host", "service", "cluster"},
+	"human":   {"", "tree", "host", "service", "cluster"},
+}
+
+var (
+	checkTags = oneOf("mutation", "flow", "dereference", "neighbour", "risk-bearing")
+	shells    = oneOf("shell:cmd", "shell:pwsh")
+)
+
+func checkSchema(_ *tree.Tree, b *tree.Brief, out say) {
+	for _, c := range b.Checks {
+		if places, known := classEnv[c.Class]; !known {
+			out(c.ID, "check %s has class %q: want ci, host, service, cluster, model or human.", c.ID, c.Class)
+		} else if e, ok := fact.ParseEnv(c.Env); !ok {
+			out(c.ID, "check %s has environment %q: want tree, host, host:<name>, service:<name> or cluster:<name>.", c.ID, c.Env)
+		} else if !in(e.Kind, places) {
+			out(c.ID, "check %s is class %s but its environment is %q.", c.ID, c.Class, c.Env)
+		} else {
+			envInputs(c, e, out)
+		}
+		for _, r := range c.Repos {
+			if _, _, ok := fact.ParseRepo(r); !ok {
+				out(c.ID, "check %s reads %q beside this repository: want the name of a repository, or name@<full commit>.", c.ID, r)
+			}
+		}
+		if c.In != "" && !slices.ContainsFunc(c.Repos, func(r string) bool { name, _, _ := fact.ParseRepo(r); return name == c.In }) {
+			out(c.ID, "check %s starts in %q, which is not one of its repos.", c.ID, c.In)
+		}
+		for _, n := range c.Needs {
+			if _, ok := needs.Name(n); !ok && (!needs.Variable(n) || c.Class == "ci") {
+				out(c.ID, "check %s needs %q: want forge, cluster, database, containers or network, or outside class ci a variable that only its command reads.", c.ID, n)
+			}
+		}
+		for _, g := range c.Tags {
+			if !in(g, checkTags) && !in(g, shells) {
+				out(c.ID, "check %s has tag %q: want one of %s.", c.ID, g, quoteList(checkTags))
+			}
+		}
+	}
+	for _, g := range groupBy(b.Checks, func(c fact.Check) string { return c.ID }) {
+		out(g.key, "%d checks have the id %s: a result is filed under the id, so each needs its own.", len(g.items), g.key)
+	}
+}
+
+// serviceAddress: the address of a known service reaches a check only in a variable its environment names.
+func serviceAddress(_ *tree.Tree, b *tree.Brief, out say) {
+	for _, c := range b.Checks {
+		e, _ := fact.ParseEnv(c.Env)
+		if need := serviceNeeds[e.Name]; e.Kind == "service" && need != "" && !in(need, e.Inputs) {
+			out(c.ID, "check %s uses %s without its address: write service:%s:%s.", c.ID, e.Name, e.Name, need)
+		}
+	}
+}
+
+// envInputs: a name of its own namespace needs no more than its place; a directory is a host's;
+// the runner sets the delivery itself; any other variable is asked for in needs as well.
+func envInputs(c fact.Check, e fact.Env, out say) {
+	seen := map[string]bool{}
+	for _, n := range e.Inputs {
+		name, as, typed := strings.Cut(n, "=")
+		ok := inputName(name) && e.Kind == "service"
+		if typed {
+			ok = e.Kind == "host" && (as == "dir" || as == "map") && (inputName(name) || needs.Directory(name))
+		} else {
+			ok = ok || needs.Delivery(name) || in(name, c.Needs) && needs.Variable(name)
+		}
+		if !ok || seen[name] {
+			out(c.ID, "check %s asks for %q: want each name once, DEVENV_* or ASSAY_TEST_* of a service, a directory of a host (NAME=dir or NAME=map), or a variable that is also in its needs.", c.ID, n)
+		}
+		seen[name] = true
+	}
+}
+
+// ---- advice: optional fields somebody will miss later
+
+// outcomeFrom: briefs written before the field existed are not asked for it.
+var outcomeFrom = time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC)
+
+func briefAdvice(_ *tree.Tree, b *tree.Brief, out say) {
+	m := meta(b.Meta)
+	if otherSchema(m) {
+		return
+	}
+	if m.str("why") == "" {
+		out("why", "why is missing: say in one to three lines what makes this worth doing.")
+	}
+	if !m.has("outcome") && !b.Authored.Before(outcomeFrom) {
+		out("outcome", "outcome is missing: name the requirement this should move, or none.")
+	}
+	if b.Effort == "S" && m.has("parallel-streams") {
+		out("parallel-streams", "a brief of effort S is split into parallel streams: the split costs more than it saves.")
+	}
+}
+
+// ---- identity across files
+
+func uniqueIDs(t *tree.Tree, report emit) {
+	var all []*tree.Brief
+	repos := map[string]string{}
+	for _, s := range slices.Concat(t.Streams, t.Archived) {
+		all = append(all, s.Briefs...)
+		if first, seen := repos[""]; s.Repo != "" && !seen {
+			repos[""] = s.Repo
+		} else if s.Repo != "" && s.Repo != first {
+			onPath(streamFile(s), report)("repo", "repo is %s but other streams here say %s.", s.Repo, first)
+		}
+	}
+	for _, g := range groupBy(all, func(b *tree.Brief) string { return numKey(b.ID) }) {
+		for _, b := range g.items[1:] {
+			onBrief(b, report)("number", "%s is also %s: renumber the one that is not on main yet.", g.key, g.items[0].Path)
+		}
+	}
+	for _, g := range groupBy(all, func(b *tree.Brief) string { return b.UUID }) {
+		for _, b := range g.items[1:] {
+			onBrief(b, report)("id", "id %s already belongs to %s: a brief id is minted once.", g.key, g.items[0].Path)
+		}
+	}
+}
+
+// numKey makes 7, 07 and 007 the same number.
+func numKey(id fact.ID) string { return id.Stream() + "/" + strings.TrimLeft(id.Num(), "0") }
+
+// unreadable: without these files the board itself would be wrong.
+func unreadable(t *tree.Tree, report emit) {
+	for _, g := range t.Gaps {
+		if g.Blocks {
+			onPath(g.Path, report)(g.Why, "it could not be read: %s.", g.Why)
+		}
+	}
+}
+
+// notChecked says what this run could not see. What a brief's old records leave unclear is one line
+// per kind for the whole board: package gate asks again when such a brief is to be closed.
+func notChecked(t *tree.Tree, report emit) {
+	briefs := map[string]bool{}
+	for _, b := range t.ByID {
+		briefs[b.Path] = true
+	}
+	n, first := map[string]int{}, map[string]string{}
+	for _, g := range t.Gaps {
+		class, detail, ok := strings.Cut(g.Why, ": ")
+		switch {
+		case g.Blocks:
+		case !ok || !briefs[g.Path]:
+			report(tree.Finding{Path: g.Path, Key: g.Why, Msg: "it was not checked: " + g.Why + ".", Unknown: true})
+		default:
+			if n[class]++; n[class] == 1 {
+				first[class] = g.Path + " (" + detail + ")"
+			}
+		}
+	}
+	for class, count := range n {
+		report(tree.Finding{Path: "docs/streams", Key: class, Unknown: true,
+			Msg: plural(count, "old record") + " could not be read in full (" + class + "), the first in " + first[class] + "."})
+	}
+}
+
+func pins(t *tree.Tree, report emit) {
+	first := ""
+	for _, p := range t.Reg.Pins {
+		switch {
+		case p.Exempt || p.Artifact == "assay": // the umbrella line names a set, not an artifact
+		case first == "":
+			first = p.Tag
+		case p.Tag != first:
+			onPath(".assay-versions", report)(p.Artifact, "%s is pinned at %s but others are at %s: pin one release, or mark the line exempt.", p.Artifact, p.Tag, first)
+		}
+	}
+}
+
+// private: the -private suffix is a promise that the stream is never published.
+func private(t *tree.Tree, s *tree.Stream, out say) {
+	if !strings.HasSuffix(s.Name, "-private") || t.Reg.Publication == nil {
+		return
+	}
+	dir, best := path.Dir(streamFile(s))+"/", tree.Publication{}
+	for _, p := range t.Reg.Publication {
+		if (p.Path == dir || strings.HasSuffix(p.Path, "/") && strings.HasPrefix(dir, p.Path)) && len(p.Path) > len(best.Path) {
+			best = p
+		}
+	}
+	if best.Disposition != "do-not-copy" {
+		out("publication", "the publication manifest says %q for this stream: a -private stream must be do-not-copy.", best.Disposition)
+	}
+}
+
+func notEmpty(t *tree.Tree, report emit) {
+	if len(t.Streams) == 0 && opt(t, optEmpty) == "" {
+		onPath("docs/streams", report)("streams", "no stream was found here: check the root, or pass allow-empty-root.")
+	}
+}
+
+var schemaRules = []tree.Rule{
+	{ID: "unreadable", Sev: tree.Problem, Doc: "The board is not built from files that could not be read.", Check: unreadable},
+	{ID: "not-checked", Sev: tree.Notice, Doc: "Says what this run could not look at.", Check: notChecked},
+	{ID: "empty-root", Sev: tree.Problem, Doc: "A lint of the wrong directory does not pass.", Check: notEmpty},
+	{ID: "brief-schema", Sev: tree.Problem, Doc: "Every field of a brief is present, typed and in range.", Check: eachBrief(typed, briefSchema)},
+	{ID: "brief-identity", Sev: tree.Problem, Doc: "A brief's id, file name and stream agree.", Check: eachBrief(typed, briefIdentity)},
+	{ID: "brief-advice", Sev: tree.Notice, Doc: "Optional fields that are missed later.", Check: eachBrief(open, briefAdvice)},
+	{ID: "placeholder-schema", Sev: tree.Problem, Doc: "An issue placeholder matches its file and issue.", Check: eachBrief(isPlaceholder, placeholderSchema)},
+	{ID: "stream-schema", Sev: tree.Problem, Doc: "Stream frontmatter is complete and in range.", Check: eachStream(streamSchema)},
+	{ID: "check-schema", Sev: tree.Problem, Doc: "The runner can tell where a check runs and what decides it.", Check: eachBrief(typed, checkSchema)},
+	{ID: "check-address", Sev: tree.Notice, Doc: "A check that uses a known service says where it gets its address.", Check: eachBrief(open, serviceAddress)},
+	{ID: "check-address-new", Sev: tree.Problem, Doc: "The same, for every check a change adds.", Check: added(eachBrief(open, serviceAddress))},
+	{ID: "unique-id", Sev: tree.Problem, Doc: "One id names one brief, and one root is one repository.", Check: uniqueIDs},
+	{ID: "pins", Sev: tree.Problem, Doc: "The pinned tools come from one release.", Check: pins},
+	{ID: "private-stream", Sev: tree.Problem, Doc: "A private stream is never published.", Check: eachStream(private)},
+}

@@ -256,6 +256,9 @@ func guardRelay(identity, call string) bool {
 		// #8627 (ruling a): the consumer-receipt pickup recheck is a READ of
 		// statusgen's eligibility verdict under the inherited environment; it writes nothing.
 		"receiptpickup.go::runConsumerReceiptEligibility": {`runCmdEnv(repoRoot, nil, bin, "--root", repoRoot, "--eligibility", "--consumer-receipts", "--forge", "--json")`},
+		// The installed statusgen runs the checks of an admitted home. Subcommand, brief and person
+		// come from the admission; the caller chooses only which checks, and in what sandbox.
+		"runchecks.go::executeRunChecks": {`execCommand(bin, args...)`},
 		// #2079: the recorded-ruling check is a forge READ (statusgen's ruling-link resolver) under
 		// the same handed-over credential the decision script receives; it writes nothing.
 		"recordedruling.go::checkRecordedRuling":                     {`runCmdEnv(r.repoRoot, env, bin, "--root", r.repoRoot, "--corroborate", "--ruling-record", r.record, "--ruling-brief", r.brief)`},

@@ -211,7 +211,7 @@ func (v *VerifyLoop) dispatchInterim(it loopengine.Item, tier loopengine.Tier) (
 			return nil, err
 		}
 	}
-	receipt, err := v.attestRun(it, v.Root, "")
+	receipt, err := v.attestRun(it, v.Root, "", "")
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,42 @@
+---
+brief: {{stream}}/01
+title: Your first brief
+why: A worked example so the board renders and lint passes. Replace it with a real brief
+  whose motivation a non-engineer could justify in one to three lines.
+wave: 0
+depends: []
+unblocks: []
+effort: S
+gate: model
+risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+issues: []
+schema: brief-v1
+authored: 2026-01-01 by statusgen init
+sources: ["{{stream}}"]
+---
+
+# Brief 01 — Your first brief
+
+## Context
+files: (list the files this brief touches)
+facts:
+- Replace this brief with your own. Keep it self-contained: scope, rules, task, Verify.
+
+## Ground rules
+- NEVER git push / trigger workflows. Commit per the task instructions only.
+- Stop at `implemented` — you do not set verified/done.
+- If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
+
+## Task
+1. Replace this with the actual work.
+
+## Verify (executable — no prose-only DoD items)
+| # | Command | Expect |
+|---|---------|--------|
+| 1 | `go test ./...` | exit 0 |
+
+## Evidence
+<!-- appended at implementation time by a NON-implementer. -->
+
+## Review
+Gate: model (from frontmatter).

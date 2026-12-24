@@ -54,6 +54,7 @@ USAGE:
                [--row <NN> [--row <NN> ...]] [--dry-run] [--acceptance-forge]
   deskevidence <owner/repo> <branch> --outcome-record <local-file> [--outcome-only | --flip-verified]
                [--root <dir>] [--dry-run]
+  deskevidence <owner/repo> <branch> --run-record <local-file> [--root <dir>] [--dry-run]
   deskevidence check <record-file>
   deskevidence flip --root <worktree> --brief <stream>/<NN> --sha <sha> [--base main] [--dry-run]
   deskevidence --version
@@ -76,6 +77,10 @@ verifier session and a proven, authorized repository origin; it never changes ro
 flip to verified land together, and a verified record for an implemented brief is accepted
 only there. No other order is sanctioned; the rule is written once, in
 docs/witness-readers.md, "Flip and outcome record ordering".
+
+--run-record lands the record "statusgen verifyrun" wrote for a brief of a converted stream (one
+with a records/ directory). Move the file out of --root first: the verifier home must be as it was
+dispatched. The bytes and the name do not change. The other routes refuse a converted stream.
 
 check runs, offline, the gates --outcome-record applies to the record's own bytes, before any
 landing is attempted (` + "`deskevidence check --help`" + `).

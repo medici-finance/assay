@@ -681,17 +681,15 @@ func TestOutcomeRecord_NonPrivateRedaction(t *testing.T) {
 			t.Fatalf("a record naming a withheld repo must be rewritten, not refused: exit = %d (stderr %q)", code, msg)
 		}
 		landed(t, f)
-		// Control: with the redaction switched off the very same record IS refused by the scan, so
-		// the pass above is the redaction's doing and the token map is live.
-		old := redactOutcomeFn
-		redactOutcomeFn = func(raw []byte, _ deskkit.JoinInput, _ joinFacts) ([]byte, error) { return raw, nil }
-		t.Cleanup(func() { redactOutcomeFn = old })
+		// Control: the same name in words that are no reference IS refused by the scan, so the
+		// pass above is the redaction's doing and the token map is live.
+		line = hiddenRec(t, jHiddenA, map[string]any{"repo": pubRegister, "note": "the hidden-lane is slow"})
 		g, _ := joinFake(t)
 		g.visibility = "public"
 		g.visibilityByRepo = map[string]string{jHiddenA: "private"}
 		hiddenPR(g, jHiddenA, 9)
 		if code, _ := jlandAt(t, pubRegister, line); code == deskkit.ExitOK || len(g.writes) != 0 {
-			t.Errorf("control: the unredacted record landed (exit %d); the token map is not live", code)
+			t.Errorf("control: the record with the name in its words landed (exit %d); the token map is not live", code)
 		}
 	})
 	t.Run("legacy_verified_non_public_pr_withheld", func(t *testing.T) {

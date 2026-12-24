@@ -2651,6 +2651,7 @@ type ghCommitWire struct {
 		Login string `json:"login"`
 	} `json:"committer"`
 	Commit struct {
+		Message   string `json:"message"`
 		Committer struct {
 			Date string `json:"date"`
 		} `json:"committer"`
@@ -2658,7 +2659,7 @@ type ghCommitWire struct {
 }
 
 func (w ghCommitWire) toRepoCommit() RepoCommit {
-	rc := RepoCommit{SHA: w.SHA, CommittedDate: w.Commit.Committer.Date}
+	rc := RepoCommit{SHA: w.SHA, Message: w.Commit.Message, CommittedDate: w.Commit.Committer.Date}
 	if w.Parents != nil {
 		rc.Parents = []string{}
 		for _, p := range w.Parents {
@@ -4258,7 +4259,30 @@ func (g *GitHubForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList,
 // ghIssueStateEventsQuery is op 56's ONE read of an issue: its close/reopen timeline and the
 // changes that close it, each connection sized with pageInfo. The Actor interface carries no
 // databaseId, so the id is read through the concrete-type fragments.
-const ghIssueStateEventsQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){timelineItems(first:100,itemTypes:[CLOSED_EVENT,REOPENED_EVENT]){pageInfo{hasNextPage} nodes{__typename ...on ClosedEvent{createdAt actor{login __typename ...on User{databaseId} ...on Bot{databaseId}}} ...on ReopenedEvent{createdAt actor{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}} closedByPullRequestsReferences(first:100,includeClosedPrs:true){pageInfo{hasNextPage} nodes{number state merged repository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}}`
+const ghIssueStateEventsQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){timelineItems(first:100,itemTypes:[CLOSED_EVENT,REOPENED_EVENT]){pageInfo{hasNextPage} nodes{__typename ...on ClosedEvent{createdAt stateReason closer{__typename} actor{login __typename ...on User{databaseId} ...on Bot{databaseId}}} ...on ReopenedEvent{createdAt actor{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}} closedByPullRequestsReferences(first:100,includeClosedPrs:true){pageInfo{hasNextPage} nodes{number state merged repository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}}`
+
+// ghClosedVia reads a close event's closer: null is a close by hand, and a read without the
+// field says nothing.
+func ghClosedVia(closer json.RawMessage) string {
+	if len(closer) == 0 {
+		return ""
+	}
+	var c *struct {
+		Typename string `json:"__typename"`
+	}
+	if json.Unmarshal(closer, &c) != nil {
+		return ""
+	}
+	switch {
+	case c == nil:
+		return ClosedByHand
+	case c.Typename == "Commit":
+		return ClosedByCommit
+	case c.Typename == "PullRequest":
+		return ClosedByChange
+	}
+	return ClosedByOther
+}
 
 // ghClosingMerged reads a closing change's merged state and FAILS CLOSED: true only for
 // merged==true with state MERGED, false only for merged==false with state OPEN or CLOSED. A
@@ -4286,9 +4310,11 @@ func (g *GitHubForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateH
 					TimelineItems struct {
 						PageInfo gqlPageInfo `json:"pageInfo"`
 						Nodes    []struct {
-							Typename  string    `json:"__typename"`
-							CreatedAt string    `json:"createdAt"`
-							Actor     *gqlActor `json:"actor"`
+							Typename  string          `json:"__typename"`
+							CreatedAt string          `json:"createdAt"`
+							Actor     *gqlActor       `json:"actor"`
+							Reason    string          `json:"stateReason"`
+							Closer    json.RawMessage `json:"closer"`
 						} `json:"nodes"`
 					} `json:"timelineItems"`
 					ClosedBy struct {
@@ -4343,7 +4369,8 @@ func (g *GitHubForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateH
 			out.Complete = false
 			continue
 		}
-		out.Events = append(out.Events, IssueStateEvent{Kind: kind, Actor: gqlActorAccount(n.Actor), CreatedAt: n.CreatedAt})
+		out.Events = append(out.Events, IssueStateEvent{Kind: kind, Actor: gqlActorAccount(n.Actor), CreatedAt: n.CreatedAt,
+			Reason: strings.ToLower(n.Reason), Via: ghClosedVia(n.Closer)})
 	}
 	for _, n := range iss.ClosedBy.Nodes {
 		state := ""

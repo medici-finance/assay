@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
@@ -277,8 +279,15 @@ func liveEligibilitySourceWith(root string, claimRead func(claimRecord) (loopeng
 // liveBoardRowReader reads the item's Status cell on origin/main. It resolves the stream board
 // README under root as docs/streams/<stream>/README.md, where <stream> is the item's path minus
 // its trailing /NN.
+// A repository that keeps records is asked for every status once, through statusgen.
 func liveBoardRowReader(root string) func(rootArg, item string) (loopengine.Status, error) {
+	statuses := sync.OnceValues(func() (map[string]string, error) { return briefstore.Statuses(root, "refs/remotes/origin/main") })
 	return func(rootArg, item string) (loopengine.Status, error) {
+		if known, err := statuses(); err != nil {
+			return "", err
+		} else if st, ok := known[item]; ok {
+			return loopengine.Status(st), nil
+		}
 		stream := item
 		if i := strings.LastIndex(item, "/"); i >= 0 {
 			stream = item[:i]

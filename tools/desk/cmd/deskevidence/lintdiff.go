@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -195,6 +196,10 @@ func landingScopeOf(targetRepoPath string) landingScope {
 	cleaned := path.Clean(targetRepoPath)
 	dir, file := path.Dir(cleaned), path.Base(cleaned)
 	stream := path.Base(dir)
+	if id, ok := briefstore.RecordOf(cleaned); ok {
+		s.addBrief(string(id))
+		return s
+	}
 	switch {
 	case path.Dir(dir) == deskkit.OutcomeRecordsDir:
 		if m := outcomeFileName.FindStringSubmatch(file); m != nil {

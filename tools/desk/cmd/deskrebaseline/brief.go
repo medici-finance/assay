@@ -10,6 +10,7 @@ import (
 
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
@@ -114,6 +115,10 @@ func loadBrief(repo, repoRoot, brief string) (loadedBrief, error) {
 	content, oversized, err := checkout.FileAtBounded(base, filepath.ToSlash(rel), int64(len(raw)))
 	if err != nil || oversized || content != string(raw) {
 		return loadedBrief{}, fmt.Errorf("brief %s must match its tracked contents at %s", rel, baseRef)
+	}
+	if _, native, _ := briefstore.Checks(content); native {
+		return loadedBrief{}, fmt.Errorf("%s keeps typed checks, and this tool edits only a Verify table: "+
+			"change the check in the brief's frontmatter in a reviewed pull request, then run it again", rel)
 	}
 	classed, reason, hasFrontmatter := deskkit.RiskFromBriefContent(content)
 	lb := loadedBrief{Path: path, Content: content, Rows: parseVerifyRows(content)}

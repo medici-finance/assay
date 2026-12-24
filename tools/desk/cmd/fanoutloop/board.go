@@ -207,6 +207,9 @@ var nextUpBriefRe = regexp.MustCompile(`^\s*(\S+)\s*(?:—|-)\s*(.*)$`)
 // tiering, and a working-tree brief that is missing or stale degrades to the economy default rather
 // than dropping the row.
 func readNextUp(root, targetSHA string) ([]BoardRow, error) {
+	if ds, ok, err := decided(root); ok || err != nil {
+		return nextUpOf(root, ds), err
+	}
 	raw, err := statusMDContent(root)
 	if err != nil {
 		return nil, err
@@ -380,6 +383,9 @@ func statusMDContent(root string) (string, error) {
 // Next-up Brief cell (`NUM — Title`), so it takes its own leading-token parse rather than
 // nextUpBriefRe's em-dash split.
 func readAwaitingRework(root string) ([]BoardRow, error) {
+	if ds, ok, err := decided(root); ok || err != nil {
+		return reworkOf(root, ds), err
+	}
 	raw, err := statusMDContent(root)
 	if err != nil {
 		return nil, err

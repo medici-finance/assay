@@ -102,6 +102,13 @@ repository variable `ASSAY_AUTOFLIP_STUCK_FAILS` to `true` to make exit 2 fail
 the job instead. Flips that did happen are committed before the exit is decided.
 The roll-up table still lists every stuck row.
 
+The staged copy of the job closes nothing until the repository variable
+`ASSAY_AUTOFLIP_CLOSES` is `true`. Until then it runs with `--dry-run` and puts
+the list into the job summary: for each brief that would close, its delivery, the
+run that carries its checks, the approvals, later changes that name it only in
+their title ("also changed by"), and the open issues and pull requests that name
+it. Read that list before you set the variable.
+
 ## Cross-repository execution evidence
 
 For a selected PASS run carrying a literal version-2 verification attestation,

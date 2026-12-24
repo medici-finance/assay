@@ -5,6 +5,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
 
@@ -29,6 +30,7 @@ func parseFrontmatter(content string) briefFrontmatter {
 		return fm
 	}
 	// This loop trimmed space from every value its earlier reader returned.
+	fm.Holds = briefstore.Holds(content)
 	fm.Gate = strings.TrimSpace(f.Values["gate"])
 	fm.Effort = strings.TrimSpace(f.Values["effort"])
 	fm.ExecTier = strings.TrimSpace(f.Values["exec-tier"])

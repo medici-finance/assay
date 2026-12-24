@@ -1,0 +1,13 @@
+
+GitLab runner — REQUIRED before CI can be called installed:
+
+  * These jobs are UNTAGGED and Assay registers no runner for you. You need a Linux
+    Docker (or Kubernetes) executor that will pick them up: EITHER a runner with
+    run_untagged = true, OR add your instance's required tag(s) to each job's tags:
+    (see the commented "ADOPTER: runner" placeholder in .gitlab-ci.yml). Do not
+    hardcode a tag from another instance — the required set is instance-local.
+  * Verify by watching the first merge-request (or default-branch) pipeline: a job
+    must reach running or a terminal non-stuck failure (e.g. STATUSGEN_PUSH_TOKEN
+    unset — a LATER red). A job left in pending / stuck_pending_no_matching_runners
+    is could-not-check, NOT "CI installed". See docs/adopting-assay-gitlab.md,
+    section "Runners and job tags".

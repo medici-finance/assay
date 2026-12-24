@@ -51,7 +51,7 @@
 //     (rebase, squash, fast-forward, the #72 single-parent masquerade) is
 //     rolled back and refused. Never rebases.
 //   - zero conflict hunks, OR every conflicted path on the compiled-in regenerable list
-//     (regen.go) and resolved by re-running its generator. A MIXED conflict is refused
+//     (regen.go) and resolved to the base branch's own copy. A MIXED conflict is refused
 //     outright — there is no partial resolution.
 //   - R-5's flip bound: a PR already flipped ready is refused, because a desk merge
 //     would supply the very commit the desk's own at-head approval check is evaluated

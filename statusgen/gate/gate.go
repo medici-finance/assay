@@ -1,0 +1,284 @@
+// Package gate decides whether a brief may be, or validly is, at a state, and whether a
+// change to the repository keeps the promises the board rests on. Every caller asks here.
+//
+// Nothing a record says about itself is believed. Who ran a check is read from the commit
+// that landed the record, what was delivered from history or the forge, and a human's
+// decision from the comment on the forge. Whatever could not be read is Unknown, and
+// Unknown never passes.
+package gate
+
+import (
+	"cmp"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/tree"
+)
+
+// Reason is one thing standing between a brief and a state, and who can remove it.
+type Reason struct {
+	Code   string      `json:"code"`
+	Detail string      `json:"detail"`
+	Owner  string      `json:"owner"` // author, implementer, verifier, reviewer, human, operator
+	Result fact.Result `json:"result"`
+}
+
+// Verdict passes only when it carries no reason.
+type Verdict struct {
+	Result  fact.Result `json:"result"`
+	Reasons []Reason    `json:"reasons,omitempty"`
+}
+
+func verdict(rs []Reason) Verdict {
+	out := fact.Pass
+	for _, r := range rs {
+		if worse(r.Result, out) {
+			out = r.Result
+		}
+	}
+	// What stands in the way comes before what is missing because of it.
+	slices.SortStableFunc(rs, func(a, b Reason) int { return cmp.Compare(btoi(b.Code == "blocked"), btoi(a.Code == "blocked")) })
+	return Verdict{out, rs}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// worse orders Pass < Unknown < Held < Fail.
+func worse(a, b fact.Result) bool {
+	order := []fact.Result{fact.Pass, fact.Unknown, fact.Held, fact.Fail}
+	return slices.Index(order, a) > slices.Index(order, b)
+}
+
+func fail(code, owner, detail string) []Reason {
+	return []Reason{{code, detail, owner, fact.Fail}}
+}
+func held(code, owner, detail string) []Reason {
+	return []Reason{{code, detail, owner, fact.Held}}
+}
+func unknown(code, owner, detail string) []Reason {
+	return []Reason{{code, detail, owner, fact.Unknown}}
+}
+
+// Gate is the decision over one tree. It only caches; asking twice gives the same answer.
+type Gate struct {
+	t      *tree.Tree
+	head   *board
+	base   *board // nil when the tree has no base: then the tree itself is the landed state
+	landed *lane
+	gaps   map[string]tree.Gap
+	people *tree.Config // who is trusted, as of the base: a change cannot appoint its own approver
+
+	signOffs []signOff
+}
+
+func New(t *tree.Tree) *Gate {
+	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge)}
+	if t.Base != nil {
+		g.base, g.people = index(t.Base), t.Base.Config
+	}
+	if g.people == nil {
+		g.people = &tree.Config{}
+	}
+	return g
+}
+
+// Decide says whether the brief may be at the given state now.
+func Decide(t *tree.Tree, id fact.ID, to fact.Status) Verdict { return New(t).Decide(id, to) }
+
+func (g *Gate) Decide(id fact.ID, to fact.Status) Verdict {
+	recs := g.head.byID[normID(id)]
+	switch {
+	case !to.Valid():
+		return verdict(fail("bad-status", "author", "no such state: "+string(to)))
+	case len(recs) == 0:
+		return verdict(fail("no-brief", "author", "no brief has this id"))
+	case len(recs) > 1 || len(g.head.sharing(recs[0])) > 1:
+		return verdict(fail("ambiguous", "author", "more than one brief answers to this identity; give each its own id and uuid"))
+	}
+	return g.judge(recs[0], to)
+}
+
+// subject is one brief under judgement.
+type subject struct {
+	*Gate
+	b     *tree.Brief
+	was   *tree.Brief // the same brief at the base, if it was there
+	state fact.State
+	ids   []fact.ID // every board id the brief had on either side
+	flags flags
+
+	merges     []merge
+	mergeWhy   []Reason
+	mergesRead bool
+}
+
+// requirement is one row of what a state needs. It binds every state from From on.
+type requirement struct {
+	From  fact.Status
+	Doc   string
+	Check func(*subject, fact.Status) []Reason
+}
+
+var requirements = []requirement{
+	{fact.Todo, "the brief's own files could be read", (*subject).readable},
+	{fact.InProgress, "a guarded brief cites an approved design record before work starts", (*subject).designed},
+	{fact.Implemented, "a human ruled on a guarded brief before the act", (*subject).ruled},
+	{fact.Implemented, "the work was delivered", (*subject).delivered},
+	{fact.Verified, "the four risk answers are known", (*subject).riskKnown},
+	{fact.Verified, "nobody changed a check after delivery without a second identity", (*subject).checksHeld},
+	{fact.Verified, "every current check passed for someone else, on landed code", (*subject).covered},
+	{fact.Verified, "a human approved what cannot be undone", (*subject).irreversible},
+	{fact.Done, "the delivery was reviewed", (*subject).reviewed},
+	{fact.Done, "a human approved a guarded brief", (*subject).signedOff},
+}
+
+func (g *Gate) judge(b *tree.Brief, to fact.Status) Verdict {
+	return verdict(g.subject(b).reasons(to))
+}
+
+func (g *Gate) subject(b *tree.Brief) *subject {
+	s := &subject{Gate: g, b: b, was: g.before(b), state: fact.Reduce(b.Checks, b.Events), ids: []fact.ID{b.ID}}
+	s.flags = flagsOf(b)
+	if s.was != nil {
+		if normID(s.was.ID) != normID(b.ID) {
+			s.ids = append(s.ids, s.was.ID)
+		}
+		if old := flagsOf(s.was); old.lost(s.flags) != "" && !s.typedApproval(scopeRelabel) {
+			s.flags = s.flags.or(old)
+		}
+	}
+	return s
+}
+
+func (s *subject) reasons(to fact.Status) []Reason {
+	if out := s.onHold(to); out != nil {
+		return out
+	}
+	if e := s.state.Since; e != nil && e.Basis != fact.Recorded && s.state.Status == to && to.Rank() == 0 && s.landedEvent(e) {
+		return s.readable(to) // blocked and withdrawn were converted as they stood
+	}
+	switch to {
+	case fact.Todo:
+		return s.readable(to)
+	case fact.Blocked:
+		if s.state.Status == fact.Done {
+			return fail("blocked-after-done", "author", "a finished brief cannot become blocked")
+		}
+		return s.readable(to)
+	case fact.Withdrawn:
+		return slices.Concat(s.readable(to), s.withdrawable())
+	}
+	if s.grandfathered(to) {
+		if to.Rank() < fact.Verified.Rank() {
+			return nil
+		}
+		return s.amendments() // the old state rests on approvals the forge can still show
+	}
+	var out []Reason
+	for _, r := range requirements {
+		if to.Rank() >= r.From.Rank() {
+			out = append(out, r.Check(s, to)...)
+		}
+	}
+	return out
+}
+
+// grandfathered accepts a state that was converted from the old store, but only one that
+// was already there: a change cannot bring its own past along.
+func (s *subject) grandfathered(to fact.Status) bool {
+	e := s.state.Since
+	if e == nil || e.Basis == fact.Recorded || !s.landedEvent(e) || s.state.Status.Rank() < max(to.Rank(), 1) {
+		return false
+	}
+	return e.Basis == fact.Imported || (e.Basis == fact.Inferred && !s.flags.guarded())
+}
+
+// graded are the notes a converted brief leaves about something it did read, and already
+// recorded as unknown, as inferred or as the worse of two answers. They hide nothing.
+var graded = []string{"result-exit-only", "result-prose", "result-empty", "result-struck", "evidence-width",
+	"outcome-disagrees", "outcome-reason-differs", "state-unrecorded", "verdict-word", "verdict-over-several-runs",
+	"evidence-unlinked", "answer-kept", "verify-always-passes", "delivery-unfound", "delivery-inferred"}
+
+// harmless: a gap in the list of files a brief declares says nothing about what was proven.
+func harmless(gap tree.Gap) bool {
+	class, _, ok := strings.Cut(gap.Why, ":")
+	return ok && !gap.Blocks && (slices.Contains(graded, class) || strings.HasPrefix(class, "files-"))
+}
+
+// aboutRuns: the gap leaves open which old run is the latest, and nothing else.
+func aboutRuns(gap tree.Gap) bool {
+	class, _, ok := strings.Cut(gap.Why, ":")
+	return ok && !gap.Blocks && (class == "run-undated" || class == "outcome-unplaced")
+}
+
+// gapsByPath files each unread thing under its path, and an unread record under its brief's directory.
+func gapsByPath(t *tree.Tree) map[string]tree.Gap {
+	out := map[string]tree.Gap{}
+	for _, gap := range t.Gaps {
+		if harmless(gap) {
+			continue
+		}
+		at := gap.Path
+		if dir, rest, ok := strings.Cut(at, "/records/"); ok {
+			num, _, _ := strings.Cut(rest, "/")
+			at = dir + "/records/" + num
+		}
+		if _, known := out[at]; !known || !aboutRuns(gap) {
+			out[at] = gap
+		}
+	}
+	return out
+}
+
+func (s *subject) readable(to fact.Status) []Reason {
+	dir := path.Dir(s.b.Path)
+	for _, at := range []string{s.b.Path, dir, dir + "/README.md", dir + "/records", dir + "/records/" + s.b.ID.Num()} {
+		if gap, ok := s.gaps[at]; ok && (!aboutRuns(gap) || to.Rank() >= fact.Verified.Rank() && !s.overtaken(at)) {
+			return unknown("unreadable", "author", gap.Path+" could not be read: "+gap.Why)
+		}
+	}
+	return nil
+}
+
+// overtaken: every old record that may tell of a run the brief already holds is beside the point,
+// as it agrees that all passed, or a later run answered every check again.
+func (s *subject) overtaken(at string) bool {
+	for _, gap := range s.t.Gaps {
+		class, text, _ := strings.Cut(gap.Why, ": ")
+		if gap.Path != at || harmless(gap) {
+			continue
+		}
+		src, _, _ := strings.Cut(text, " ")
+		i := slices.IndexFunc(s.b.Events, func(e fact.Event) bool { return e.Kind == fact.KRun && e.Run != nil && e.Src == src })
+		if class != "outcome-unplaced" || i < 0 {
+			return false
+		}
+		if e := &s.b.Events[i]; !allPassed(e.Run) && !slices.ContainsFunc(s.b.Events, func(r fact.Event) bool {
+			return r.Kind == fact.KRun && r.Run != nil && r.At.Sub(e.At) > 24*time.Hour && !slices.ContainsFunc(s.b.Checks, func(c fact.Check) bool {
+				return !slices.ContainsFunc(r.Run.Checks, func(x fact.CheckResult) bool { return x.ID == c.ID })
+			})
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+func allPassed(r *fact.Run) bool {
+	return r.Verdict == fact.Pass && r.Blocker == nil && !slices.ContainsFunc(r.Checks, func(x fact.CheckResult) bool { return x.Result != fact.Pass })
+}
+
+func (s *subject) riskKnown(fact.Status) []Reason {
+	if s.b.RiskSet || s.flags.guarded() {
+		return nil
+	}
+	return unknown("risk-unanswered", "author", "answer all four risk questions; the gate is derived from them")
+}

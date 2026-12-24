@@ -856,3 +856,34 @@ func TestChangeRefCarriesUpdatedAt(t *testing.T) {
 		}
 	})
 }
+
+// How an issue was closed is reported, and silence is not "by hand".
+func TestIssueStateEventsSayWhatClosedIt(t *testing.T) {
+	who := map[string]any{"login": "someone", "__typename": "User", "databaseId": 5}
+	for name, tc := range map[string]struct {
+		node        map[string]any
+		via, reason string
+	}{
+		"by hand":        {map[string]any{"closer": nil, "stateReason": "COMPLETED"}, ClosedByHand, "completed"},
+		"not planned":    {map[string]any{"closer": nil, "stateReason": "NOT_PLANNED"}, ClosedByHand, "not_planned"},
+		"a commit":       {map[string]any{"closer": map[string]any{"__typename": "Commit"}}, ClosedByCommit, ""},
+		"a pull request": {map[string]any{"closer": map[string]any{"__typename": "PullRequest"}}, ClosedByChange, ""},
+		"a project":      {map[string]any{"closer": map[string]any{"__typename": "ProjectV2"}}, ClosedByOther, ""},
+		"not said":       {map[string]any{}, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.node["__typename"], tc.node["createdAt"], tc.node["actor"] = "ClosedEvent", "2026-09-01T10:00:00Z", who
+			gh := newB33GitHub(t, func(w http.ResponseWriter, r *http.Request, body string) {
+				b33Enc(w, map[string]any{"data": map[string]any{"repository": map[string]any{"issue": map[string]any{
+					"timelineItems": map[string]any{"nodes": []map[string]any{tc.node}}}}}})
+			})
+			got, err := gh.forge().IssueStateEvents(forgeTestRepo, 12)
+			if err != nil || len(got.Events) != 1 {
+				t.Fatalf("IssueStateEvents: %+v, %v", got, err)
+			}
+			if e := got.Events[0]; e.Via != tc.via || e.Reason != tc.reason {
+				t.Errorf("closed via %q for %q, want %q for %q", e.Via, e.Reason, tc.via, tc.reason)
+			}
+		})
+	}
+}

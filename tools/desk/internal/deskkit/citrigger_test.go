@@ -516,24 +516,6 @@ func ciCrossModuleRegistry() []ciEntry {
 			why:        "Runner dependency isolation observes the exact local perfrec module closure through go list; the unfiltered source workflow executes its suite after any producer or dependency edit.",
 		},
 		{
-			test: "tools/desk/cmd/deskboard/flow_45_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
-			reads:      []string{"statusgen/testdata/flowqueue/gate-scores.golden.json", "statusgen/verifyqueue/"},
-			runInvokes: deskShardInvokes,
-			why:        "deskboard reads the verification-queue rows statusgen printed for the shared fixture, so a statusgen-only change to the queue classification is checked against its consumer on every PR",
-		},
-		{
-			test: "tools/desk/cmd/verifyloop/flow_45_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
-			reads: []string{
-				"statusgen/testdata/flowqueue/gate-scores.golden.json",
-				"statusgen/testdata/flowqueue/docs/streams",
-				"statusgen/verifyqueue/",
-			},
-			runInvokes: deskShardInvokes,
-			why:        "verifyloop plans the shared fixture tree under the canonical queue rows statusgen printed for it, so a statusgen-only change to the classification or the fixture is checked against its consumer on every PR",
-		},
-		{
 			test: "statusgen/acceptanceci_test.go", module: "statusgen",
 			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
 			reads: []string{
@@ -662,7 +644,6 @@ func ciCrossModuleRegistry() []ciEntry {
 		},
 		{test: "tools/desk/cmd/deskdispatch/verifierattestation_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/verifyrun.go", "statusgen/verifieradmission.go"}, runInvokes: deskShardInvokes, why: "the verifier dispatch fixture builds the actual statusgen executor and proves that two Verify rows require the shared pre-work admission"},
 		{test: "tools/desk/cmd/deskdispatch/verifiercrossrepo_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/verifyrun.go", "statusgen/verifieradmission.go"}, runInvokes: deskShardInvokes, why: "the cross-repository dispatch fixture builds the actual statusgen executor and checks isolated tracking Evidence and deliverable row execution"},
-		{test: "tools/desk/cmd/deskdispatch/pickup_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/testdata/contexthandoff/journeys/base", "statusgen/contexthandoff"}, runInvokes: deskShardInvokes, why: "the context pickup admission rechecks statusgen's shipped journey snapshot through the statusgen/contexthandoff resolver before the claim (statusgen/21)"},
 		{test: "statusgen/skillhandoff_test.go", module: "statusgen", workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob, reads: []string{"plugins/assay/skills/author-spec/SKILL.md", "plugins/assay/skills/author-brief/SKILL.md", "plugins/assay/skills/worker-desk/SKILL.md", "plugins/assay/references/implementation-pickup.md", "CHANGELOG.md", "schemas"}, runInvokes: []string{statusgenInvoke}, why: "the skill handoff citations resolve against the shipped context verbs, schemas and releases, so a skill or changelog edit must meet them (statusgen/21)"},
 		{test: "tools/desk/cmd/deskevidence/landed_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/briefinfo.go", "statusgen/evidenceactor.go", "statusgen/attribution.go", "statusgen/verifyclosure.go"}, runInvokes: deskShardInvokes, why: "the landed outcome regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
 		{test: "tools/desk/cmd/deskevidence/outcome_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/briefinfo.go", "statusgen/evidenceactor.go", "statusgen/attribution.go", "statusgen/verifyclosure.go"}, runInvokes: deskShardInvokes, why: "the outcome command regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
@@ -1633,25 +1614,6 @@ func ciCrossModuleRegistry() []ciEntry {
 				"dispatch kit's clauses; the two already diverged once (the canonical text gained the " +
 				"name-and-derive step, the Go template did not). An edit to the kit that does not run " +
 				"tools/desk lets that recur silently",
-		},
-		{
-			// The verifier kit asked for an unbolded VERIFY verdict while the statusgen
-			// gate reads only the bold marker. verdictbold_test.go reads that gate's
-			// regex out of statusgen (walking up by filepath.Dir, so the stale-registry
-			// scanner below cannot see it — registered here so the read stays visible)
-			// and requires every verdict the dispatch kits ask for to match it.
-			test:     "tools/desk/cmd/deskdispatch/verdictbold_test.go",
-			module:   "tools/desk",
-			workflow: ".github/workflows/tools.yml",
-			prJob:    toolsDeskJob,
-			pushJob:  toolsDeskJob,
-			reads: []string{
-				"statusgen/verifyissues.go",
-			},
-			why: "the dispatch kits tell a verifier how to write its verdict and statusgen's gate " +
-				"decides whether that verdict advances the item; they disagreed once (plain vs bold) " +
-				"and a real PASS was invisible to the gate. A statusgen-only change to the marker " +
-				"must run the test that holds the kits to it",
 		},
 		{
 			// #2061: the scan-refusal scenario test reads the pr-review-desk

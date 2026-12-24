@@ -1,8 +1,7 @@
 package main
 
 import (
-	"strings"
-
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -21,6 +20,21 @@ func readRevisions(fg deskkit.Forge, repo deskkit.ForgeRepo, number int) changeR
 		return changeRevisions{}
 	}
 	return changeRevisions{pr.BaseSHA, pr.HeadSHA}
+}
+
+// typedChecks reports whether a brief at the head keeps its checks in its frontmatter, where a
+// diff names no section around an edit. A brief that cannot be read counts as one that does.
+// Without a known head the default branch answers: moving the checks shows in the diff itself.
+func typedChecks(fg deskkit.Forge, repo deskkit.ForgeRepo, path, head string) bool {
+	if head == "" {
+		head, _ = fg.RepoDefaultBranch(repo)
+	}
+	f, err := fg.ReadFile(repo, deskkit.ReadFileInput{File: path, Ref: head})
+	if err != nil || f == nil || !f.Exists || f.Kind != deskkit.FileKindRegular {
+		return true
+	}
+	_, native, err := briefstore.Checks(string(f.Content))
+	return native || err != nil
 }
 
 // Only an identical Verify section at both revisions can clear a pending brief.
@@ -52,13 +66,8 @@ func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, before 
 		if err != nil || f == nil || !f.Exists || f.Kind != deskkit.FileKindRegular {
 			return "", false
 		}
-		// Blank lines at the section's edges hold no cell; everything else counts.
-		text := strings.TrimSpace(extractVerifySection(string(f.Content)))
-		rows, err := parseVerifyTable(text)
-		if err != nil || len(rows) == 0 {
-			return "", false
-		}
-		return text, true
+		rows, text, err := readChecks(string(f.Content))
+		return text, err == nil && len(rows) > 0
 	}
 	for _, b := range pending {
 		from := b.path

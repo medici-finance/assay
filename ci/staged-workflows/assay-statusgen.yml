@@ -568,8 +568,15 @@ jobs:
           # The one switch for a stuck candidate (exit 2 under --check): unset or
           # anything but 'true' warns and stays green; 'true' fails the job.
           ASSAY_AUTOFLIP_STUCK_FAILS: ${{ vars.ASSAY_AUTOFLIP_STUCK_FAILS }}
+          # 'true' lets the job close briefs. Until the owner sets it, the job only
+          # lists what would close, in its summary, and changes nothing.
+          ASSAY_AUTOFLIP_CLOSES: ${{ vars.ASSAY_AUTOFLIP_CLOSES }}
         run: |
           set -uo pipefail
+          mode=(--dry-run)
+          if [ "${ASSAY_AUTOFLIP_CLOSES}" = "true" ]; then
+            mode=()
+          fi
           git config user.name  'assay-board-writer[bot]'
           git config user.email '319272446+assay-board-writer[bot]@users.noreply.github.com'
           # CLASSIFIED PUSH (#2910): only a non-fast-forward rejection is a
@@ -585,7 +592,7 @@ jobs:
             git fetch --no-tags origin main
             git reset --hard FETCH_HEAD
             flip_rc=0
-            "${RUNNER_TEMP}/statusgen" --root . --auto-flip-model --check --acceptance-forge > "${RUNNER_TEMP}/autoflip-out.txt" || flip_rc=$?
+            "${RUNNER_TEMP}/statusgen" --root . "${mode[@]}" --auto-flip-model --check --acceptance-forge > "${RUNNER_TEMP}/autoflip-out.txt" || flip_rc=$?
             cat "${RUNNER_TEMP}/autoflip-out.txt"
             if [ -z "$(git status --porcelain -- docs/streams)" ]; then
               echo "no brief flipped — nothing to commit"
@@ -618,6 +625,15 @@ jobs:
           flipped="$(grep -c ' FLIPPED verified→done' "$out" || true)"
           refused="$(grep -c ' REFUSED (stays verified)' "$out" || true)"
           cnc="$(grep -c 'COULD-NOT-CHECK (stays verified)' "$out" || true)"
+          if [ "${#mode[@]}" -gt 0 ]; then
+            {
+              echo "### What the auto-flip would close"
+              echo "Nothing was changed. Set the repository variable ASSAY_AUTOFLIP_CLOSES to 'true' to let it close."
+              echo '```'
+              cat "$out"
+              echo '```'
+            } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          fi
           line="model-path auto-flip: ${flipped} flipped, ${refused} REFUSED, ${cnc} COULD-NOT-CHECK (statusgen --auto-flip-model --check exit ${flip_rc})"
           echo "$line"
           echo "- ${line}" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

@@ -243,7 +243,7 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 	// cell simply never reconciled after the merge, so they read `todo` while the work is done — a
 	// worker dispatched to one returns nothing. They are listed here with the merged PR number, under
 	// their own heading, and are DELIBERATELY absent from the DISPATCH list above. The cell is
-	// reconciled by `statusgen reconcile --backfill --apply` (a separate lane), never by this planner.
+	// reconciled by `statusgen reconcile --apply` (a separate lane), never by this planner.
 	// A row whose reconcile flip statusgen's lint would HOLD names the missing frontmatter key instead
 	// (#5853): suggesting the reconcile there only sends the reader into a red lint.
 	if len(landed) > 0 {

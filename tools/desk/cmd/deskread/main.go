@@ -1046,11 +1046,13 @@ type LabelEventJSON struct {
 	ActorID    int64  `json:"actorId,omitempty"`
 }
 
-// StateEventJSON is one close or reopen.
+// StateEventJSON is one close or reopen. Reason and Via are absent where the forge does not say.
 type StateEventJSON struct {
 	Kind      string       `json:"kind"`
 	Actor     *AccountJSON `json:"actor,omitempty"`
 	CreatedAt string       `json:"createdAt,omitempty"`
+	Reason    string       `json:"reason,omitempty"`
+	Via       string       `json:"via,omitempty"`
 }
 
 // ClosingChangeJSON is one change the forge records as closing the issue. Repo is the change's
@@ -1235,7 +1237,7 @@ func readItem(kind string, target deskkit.TargetKind, tgt issueTarget, o readOpt
 		}
 		sj := &IssueStatesJSON{Complete: h.Complete, Events: []StateEventJSON{}, ClosingChanges: []ClosingChangeJSON{}}
 		for _, e := range h.Events {
-			sj.Events = append(sj.Events, StateEventJSON{Kind: e.Kind, Actor: accountJSON(e.Actor), CreatedAt: e.CreatedAt})
+			sj.Events = append(sj.Events, StateEventJSON{Kind: e.Kind, Actor: accountJSON(e.Actor), CreatedAt: e.CreatedAt, Reason: e.Reason, Via: e.Via})
 		}
 		for _, c := range h.ClosingChanges {
 			sj.ClosingChanges = append(sj.ClosingChanges, ClosingChangeJSON{

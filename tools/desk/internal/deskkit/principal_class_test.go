@@ -56,11 +56,13 @@ var onBehalfOfTrailerLiteralRe = regexp.MustCompile(`(?i)on-behalf-of(:|\s+human
 // line with no matching call site is also a failure, so the list cannot drift into
 // describing code that no longer exists.
 var onBehalfOfCallSites = map[string]int{
+	"cmd/deskdispatch/runchecks.go:executeRunChecks:ResolvePrincipal(b.Repo)":                      1,
 	"cmd/deskevidence/deskevidence.go:cmdEvidence:OnBehalfOfCommitSuffix(repoSlug)":                1,
 	"cmd/deskevidence/deskevidence.go:landEvidenceAsChange:OnBehalfOfCommitSuffix(repoSlug)":       1,
 	"cmd/deskevidence/outcomerecord.go:cmdOutcomeRecordWrite:OnBehalfOfCommitSuffix(repoSlug)":     1,
 	"cmd/deskevidence/outcomerecord.go:landOutcomeRecordAsChange:OnBehalfOfCommitSuffix(repoSlug)": 1,
 	"cmd/deskevidence/removesuperseded.go:cmdOutcomeRecordRemove:OnBehalfOfCommitSuffix(repoSlug)": 1,
+	"cmd/deskevidence/runrecord.go:cmdRunRecord:OnBehalfOfCommitSuffix(repoSlug)":                  1,
 	"cmd/deskevidence/principalstamp.go:resolveStampSubject:ResolvePrincipal(repo)":                1,
 	"cmd/deskfile/deskfile.go:cmdNew:AppendOnBehalfOf(*repo)":                                      1,
 	"cmd/deskfile/deskfile.go:postAttach:AppendOnBehalfOf(repo)":                                   1,

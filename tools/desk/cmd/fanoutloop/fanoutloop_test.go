@@ -1220,13 +1220,10 @@ func TestForeignDispatchTokenDiscriminatesOnLabel(t *testing.T) {
 	}
 }
 
-// TestParserReadsStatusgenEmitterOutput is the emitter-to-parser drift guard.
-// statusgen (a separate module, so no import) pins its rendered Awaiting section
-// in statusgen/testdata/awaiting_board_golden.md; this feeds that exact file to
-// the parser the dispatcher reads. A header or heading change on either side
-// turns one of the two tests red instead of silently emptying the rework lane.
+// TestParserReadsStatusgenEmitterOutput feeds a rendered Awaiting section to the parser the
+// dispatcher reads. TestParserReadsTheBoardStatusgenRenders does it with the live renderer.
 func TestParserReadsStatusgenEmitterOutput(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "statusgen", "testdata", "awaiting_board_golden.md"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "awaiting_board_golden.md"))
 	if err != nil {
 		t.Fatalf("read statusgen golden: %v", err)
 	}

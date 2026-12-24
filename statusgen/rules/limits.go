@@ -1,0 +1,130 @@
+package rules
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/medici-finance/assay/statusgen/tree"
+)
+
+// Options these rules read. All may be left out.
+const (
+	optBudget = "word-budget"      // "<path>:<words>[,...]"
+	optEmpty  = "allow-empty-root" // a root without streams is meant
+)
+
+const defaultBudget = "CLAUDE.md:2850"
+
+func opt(t *tree.Tree, k string) string {
+	if t.Config == nil {
+		return ""
+	}
+	return t.Config.Opts[k]
+}
+
+func active(t *tree.Tree) (out []*tree.Stream) {
+	for _, s := range t.Streams {
+		if s.Status == "active" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// activated are the streams this change made active.
+func activated(t *tree.Tree) (out []*tree.Stream) {
+	if t.Base == nil {
+		return nil
+	}
+	for _, s := range active(t) {
+		if !slices.ContainsFunc(active(t.Base), func(o *tree.Stream) bool { return o.Name == s.Name }) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func overCap(t *tree.Tree) (n, limit int, over bool) {
+	if t.Config != nil {
+		limit = t.Config.StreamCap
+	}
+	n = len(active(t))
+	return n, limit, limit > 0 && n > limit
+}
+
+func capStanding(t *tree.Tree, report emit) {
+	if n, limit, over := overCap(t); over && len(activated(t)) == 0 {
+		onPath("docs/streams", report)("cap", "%d streams are active and the limit is %d: finish or park some.", n, limit)
+	}
+}
+
+func capNew(t *tree.Tree, report emit) {
+	n, limit, over := overCap(t)
+	for _, s := range activated(t) {
+		if over {
+			onPath(streamFile(s), report)("cap", "it would be active stream %d and the limit is %d: start it as parked, or park another.", n, limit)
+		}
+	}
+}
+
+// sourced: a stream starts from something a person agreed to.
+func sourced(t *tree.Tree, report emit) {
+	for _, s := range activated(t) {
+		out := onPath(streamFile(s), report)
+		i := slices.IndexFunc(t.Docs, func(d *tree.Doc) bool { return d.Path == s.Spec })
+		switch {
+		case s.Spec == "":
+			out("spec", "an active stream names the spec it carries out: add spec, or start it as parked.")
+		case i < 0:
+			out("spec", "spec %s was not found under docs.", s.Spec)
+		case t.Docs[i].State != "approved" && t.Docs[i].State != "routed":
+			out("spec", "spec %s is %q: it must be approved before work on it starts.", s.Spec, t.Docs[i].State)
+		}
+	}
+}
+
+// specWaits: an approved spec that no brief cites is agreed work nobody has planned.
+func specWaits(t *tree.Tree, report emit) {
+	cited := func(p string) bool {
+		for _, b := range t.ByID {
+			if slices.ContainsFunc(b.Sources, func(s string) bool { return strings.Contains(s, p) }) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, d := range t.Docs {
+		if d.State == "approved" && !cited(d.Path) {
+			onPath(d.Path, report)("briefs", "it is approved but no brief names it in sources: write the briefs, or mark it routed.")
+		}
+	}
+}
+
+func budgets(t *tree.Tree, report emit) {
+	spec, asked := opt(t, optBudget), true
+	if spec == "" {
+		spec, asked = defaultBudget, false
+	}
+	for _, one := range strings.Split(spec, ",") {
+		file, words, _ := strings.Cut(strings.TrimSpace(one), ":")
+		limit, err := strconv.Atoi(words)
+		i := slices.IndexFunc(t.Docs, func(d *tree.Doc) bool { return d.Path == file })
+		switch out := onPath(file, report); {
+		case err != nil:
+			out("budget", "word budget %q does not read: want <path>:<words>.", one)
+		case i < 0 && asked:
+			out("budget", "it has a word budget but was not found.")
+		case i >= 0 && t.Docs[i].Words > limit:
+			out("budget", "it has %d words and the budget is %d: cut something.", t.Docs[i].Words, limit)
+		}
+	}
+}
+
+var limitRules = []tree.Rule{
+	{ID: "stream-cap", Sev: tree.Notice, Doc: "No more streams run than can be looked after.", Check: capStanding},
+	{ID: "stream-cap-new", Sev: tree.Problem, Doc: "No change starts a stream over the limit.", Check: capNew},
+	{ID: "stream-source", Sev: tree.Problem, Doc: "A new stream carries out an approved spec.", Check: sourced},
+	{ID: "spec-waits", Sev: tree.Notice, Doc: "Approved specs become briefs.", Check: specWaits},
+	{ID: "word-budget", Sev: tree.Problem, Doc: "What every session reads stays short.", Check: budgets},
+}

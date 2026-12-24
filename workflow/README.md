@@ -1,4 +1,4 @@
-# Workflow persistence foundation
+# Workflow
 
 `store` is the canonical PostgreSQL connection/migration substrate. It uses pgx v5.12.0
 and Goose v3.29.0, selected by `docs/go-engineering.md`; version-specific assessment and
@@ -229,3 +229,26 @@ actual database/role markers. Their uniquely created roles receive the exact
 production-declared manifest, and cleanup affects only those owned resources.
 Uncertain ownership is retained and reported. This test support is not an
 operational role installer and does not promote SeedRefresh into runtime startup.
+
+## Patterns, instances and runtime records
+
+`cmd/assay-workflow` validates the three workflow documents. It reads the files it is given,
+writes nothing and contacts nothing. Its rules are in `contract`.
+
+```sh
+# From workflow/.
+go build -o /tmp/assay-workflow ./cmd/assay-workflow
+/tmp/assay-workflow patterns --lint --root ..
+/tmp/assay-workflow instance validate --file instance.yaml --root .. [--prior PATH] [--cell CELL] [--json]
+/tmp/assay-workflow runtime-resource --lint --adapters adapters.yaml [--as-of RFC3339] RECORD_OR_DIR...
+/tmp/assay-workflow rules
+```
+
+Every command exits 0 when it found nothing wrong, 1 when a rule is broken and 2 when it could
+not check. `go run` replaces the exit code of the program with its own, so build it first when
+the code matters.
+
+The contracts are [workflow-pattern-v1](../spec/workflow-pattern-v1.md),
+[workflow-instance-v1](../spec/workflow-instance-v1.md) and
+[runtime adapters](../docs/runtime-adapters.md). `contract/schemas` holds copies of the schemas in
+`../schemas`; a test holds each pair identical.

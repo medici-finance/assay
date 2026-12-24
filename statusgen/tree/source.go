@@ -1,0 +1,298 @@
+package tree
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+// source is where files come from: the working tree, or one commit. Paths are slash-separated
+// and relative to the repository root. A missing file is fs.ErrNotExist, nothing else is.
+type source interface {
+	list(dir string) ([]entry, error) // name order
+	read(p string) ([]byte, error)
+	fetch(paths []string) // hint: these will be read next
+	exists(p string) bool
+	paths() (map[string]PathKind, error)
+	close()
+}
+
+type entry struct {
+	name string
+	dir  bool
+}
+
+// each runs f(0..n-1) on every core and waits.
+func each(n int, f func(int)) {
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), n) {
+		wg.Go(func() {
+			for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
+				f(i)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+type disk struct {
+	root string
+	all  map[string]PathKind
+}
+
+func (d *disk) list(dir string) ([]entry, error) {
+	es, err := os.ReadDir(filepath.Join(d.root, dir))
+	out := make([]entry, 0, len(es))
+	for _, e := range es {
+		out = append(out, entry{e.Name(), e.IsDir()})
+	}
+	return out, err
+}
+
+func (d *disk) read(p string) ([]byte, error) { return os.ReadFile(filepath.Join(d.root, p)) }
+func (d *disk) fetch([]string)                {}
+func (d *disk) close()                        {}
+
+// exists asks the disk only about what the listing does not have: links out of the repository,
+// through a symlink, or into a nested checkout.
+func (d *disk) exists(p string) bool {
+	if d.all[p] != Absent {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(d.root, p))
+	return err == nil
+}
+
+// paths lists the working tree, level by level. Nested checkouts are somebody else's files.
+func (d *disk) paths() (map[string]PathKind, error) {
+	d.all = map[string]PathKind{".": Dir}
+	var first error
+	var mu sync.Mutex
+	for level := []string{"."}; len(level) > 0; {
+		var next []string
+		each(len(level), func(i int) {
+			dir := level[i]
+			es, err := os.ReadDir(filepath.Join(d.root, dir))
+			kinds := make([]PathKind, len(es))
+			for j, e := range es {
+				if kinds[j] = File; e.IsDir() {
+					kinds[j] = Dir
+				} else if fi, ferr := e.Info(); ferr == nil && fi.Mode()&0o111 != 0 && fi.Mode().IsRegular() {
+					kinds[j] = Exec
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil && first == nil {
+				first = err
+			}
+			if dir != "." && slices.ContainsFunc(es, func(e os.DirEntry) bool { return e.Name() == ".git" }) {
+				return
+			}
+			for j, e := range es {
+				if p := path.Join(dir, e.Name()); e.Name() != ".git" {
+					if d.all[p] = kinds[j]; kinds[j] == Dir {
+						next = append(next, p)
+					}
+				}
+			}
+		})
+		level = next
+	}
+	return d.all, first
+}
+
+// commit reads one revision through a single `git cat-file --batch`.
+type commit struct {
+	rev   string
+	blobs map[string]string // path → object
+	kinds map[string]PathKind
+	dirs  map[string][]entry
+	mu    sync.Mutex
+	have  map[string][]byte
+	cat   *catFile
+}
+
+// openCommit lists rev. cat may be shared with another reader; nil starts one.
+func openCommit(ctx context.Context, root, rev string, cat *catFile) (*commit, error) {
+	out, err := git(ctx, root, "ls-tree", "-r", "-z", rev)
+	if err != nil {
+		return nil, err
+	}
+	c := &commit{rev: rev, cat: cat, blobs: map[string]string{}, kinds: map[string]PathKind{".": Dir}, dirs: map[string][]entry{}, have: map[string][]byte{}}
+	for _, l := range bytes.Split(out, []byte{0}) {
+		meta, p, ok := strings.Cut(string(l), "\t")
+		if f := strings.Fields(meta); ok && len(f) == 3 {
+			c.blobs[p] = f[2]
+			if c.kinds[p] = File; f[0] == "100755" {
+				c.kinds[p] = Exec
+			}
+			c.add(p, false)
+		}
+	}
+	for _, es := range c.dirs {
+		slices.SortFunc(es, func(a, b entry) int { return strings.Compare(a.name, b.name) })
+	}
+	if cat == nil {
+		c.cat, err = openCat(ctx, root)
+	}
+	return c, err
+}
+
+func (c *commit) add(p string, dir bool) {
+	d := path.Dir(p)
+	_, seen := c.dirs[d]
+	c.dirs[d] = append(c.dirs[d], entry{path.Base(p), dir})
+	if !seen && d != "." {
+		c.kinds[d] = Dir
+		c.add(d, true)
+	}
+}
+
+func (c *commit) list(dir string) ([]entry, error) {
+	es, ok := c.dirs[path.Clean(dir)]
+	if !ok {
+		return nil, fmt.Errorf("%s at %s: %w", dir, c.rev, fs.ErrNotExist)
+	}
+	return es, nil
+}
+
+func (c *commit) exists(p string) bool                { return c.kinds[path.Clean(p)] != Absent }
+func (c *commit) paths() (map[string]PathKind, error) { return c.kinds, nil }
+
+func (c *commit) read(p string) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if b, ok := c.have[p]; ok {
+		return b, nil
+	}
+	h, ok := c.blobs[p]
+	if !ok {
+		return nil, fmt.Errorf("%s at %s: %w", p, c.rev, fs.ErrNotExist)
+	}
+	b, err := c.cat.get([]string{h})
+	if err != nil {
+		return nil, err
+	}
+	c.have[p] = b[0].data
+	return b[0].data, nil
+}
+
+func (c *commit) fetch(paths []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var want, hash []string
+	for _, p := range paths {
+		if h, ok := c.blobs[p]; ok && c.have[p] == nil {
+			want, hash = append(want, p), append(hash, h)
+		}
+	}
+	if got, err := c.cat.get(hash); err == nil { // on error the read that follows reports it
+		for i, p := range want {
+			c.have[p] = got[i].data
+		}
+	}
+}
+
+func (c *commit) close() { c.cat.close() }
+
+// catFile is one long-lived `git cat-file --batch`.
+type catFile struct {
+	cmd *exec.Cmd
+	in  io.WriteCloser
+	out *bufio.Reader
+	err error
+}
+
+func openCat(ctx context.Context, root string) (*catFile, error) {
+	c := &catFile{cmd: GitCmd(ctx, root, "cat-file", "--batch")}
+	var err error
+	if c.in, err = c.cmd.StdinPipe(); err != nil {
+		return nil, err
+	}
+	p, err := c.cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	c.out = bufio.NewReaderSize(p, 1<<20)
+	return c, c.cmd.Start()
+}
+
+var errNoObject = errors.New("no such object")
+
+type object struct {
+	hash string
+	data []byte
+}
+
+// get returns the objects in order. Anything but a full answer is an error for all of them.
+func (c *catFile) get(names []string) ([]object, error) {
+	if c.err != nil || len(names) == 0 {
+		return nil, c.err
+	}
+	go func() { _, _ = io.WriteString(c.in, strings.Join(names, "\n")+"\n") }()
+	out := make([]object, len(names))
+	for i, n := range names {
+		h, err := c.out.ReadString('\n')
+		if err != nil {
+			c.err = fmt.Errorf("git cat-file: %w", err)
+			return nil, c.err
+		}
+		f := strings.Fields(h)
+		size, err := strconv.Atoi(f[len(f)-1])
+		if err != nil {
+			continue // "<name> missing"
+		}
+		data := make([]byte, size+1)
+		if _, err = io.ReadFull(c.out, data); err != nil {
+			c.err = fmt.Errorf("git cat-file %s: %w", n, err)
+			return nil, c.err
+		}
+		out[i] = object{f[0], data[:size:size]}
+	}
+	for i, o := range out {
+		if o.hash == "" {
+			return out, fmt.Errorf("%s: %w", names[i], errNoObject)
+		}
+	}
+	return out, nil
+}
+
+func (c *catFile) close() {
+	_ = c.in.Close()
+	_ = c.cmd.Wait()
+}
+
+// GitCmd is git at root; starting it here and nowhere else keeps its settings the same for all.
+func GitCmd(ctx context.Context, root string, args ...string) *exec.Cmd {
+	c := exec.CommandContext(ctx, "git", append([]string{"-C", root, "-c", "core.quotePath=false"}, args...)...)
+	c.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	return c
+}
+
+func git(ctx context.Context, root string, args ...string) ([]byte, error) {
+	c := GitCmd(ctx, root, args...)
+	var e bytes.Buffer
+	c.Stderr = &e
+	out, err := c.Output()
+	if err != nil {
+		first, _, _ := strings.Cut(strings.TrimSpace(e.String()), "\n")
+		return out, fmt.Errorf("git %s: %s (%w)", args[0], first, err)
+	}
+	return out, nil
+}

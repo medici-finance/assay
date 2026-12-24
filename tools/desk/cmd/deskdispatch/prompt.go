@@ -37,6 +37,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -198,7 +199,6 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 	}
 	// The read-ahead packet, when one was written for this dispatch: one line, every kit.
 	writePacketLine(&b, plan)
-	writePickupReceipt(&b, o, plan.pickup)
 	writeConsumerReceipts(&b, o, plan.receipts)
 
 	if o.attestWorker && o.pr <= 0 && !review && !verifier {
@@ -614,6 +614,11 @@ func writeVerifierAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPl
 	}
 	fmt.Fprintf(b, "## Pre-work admission\n\nBefore any Verify row or model-attested result, run `deskdispatch --check-verifier --root %s --brief %s`. Only a successfully verified dispatcher receipt admits this exact run. PENDING, missing, refused or unreadable records admit no work. Do not edit any file in the home before the check; afterwards edit only the brief's Evidence section, never the stream index (after you return, the desk edits this brief's own row for its row-scoped landing; any stream-index change in the home refuses this check). Repeat the check before Evidence landing and carry its Verification-Attestation binding. Never stamp an implementation PR or self-stamp to pass this gate.\n\n", home, brief)
 	writeVerifierGitEnv(b)
+	if briefstore.Converted(o.root, briefstore.Stream(brief)) {
+		writeRecordedRun(b, o, repo, home, brief)
+		writeReleaseClaim(b, o, plan, repo)
+		return
+	}
 	b.WriteString("## Run the Verify table against merged main — READ-ONLY, no PR\n\n")
 	fmt.Fprintf(b, "You are VERIFYING `%s` in `%s`. This is a VERIFY pass, not an implementation: you run "+
 		"the item's Verify table against MERGED main and produce a written VERDICT (Evidence rows plus "+
@@ -626,6 +631,20 @@ func writeVerifierAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPl
 	b.WriteString("Release the dispatch claim once your verdict has LANDED — Evidence recorded and the item " +
 		"advanced or routed to the human gate — not on a branch push, which is not this class's output:\n\n")
 	writeReleaseClaim(b, o, plan, repo)
+}
+
+// writeRecordedRun is the assignment for a brief of a stream that keeps records.
+func writeRecordedRun(b *strings.Builder, o dispatchOpts, repo, home, brief string) {
+	fmt.Fprintf(b, "## Run the checks against merged main and land the record — READ-ONLY, no PR\n\n"+
+		"You are VERIFYING `%s` in `%s`. Its stream keeps records: write no Evidence table, no outcome record and no status. "+
+		"With nothing changed in the home, run\n\n```\ndeskdispatch --run-checks --root %s --brief %s\n```\n\n"+
+		"It takes the model, the tier and the person from your admission. Set none of them yourself: a record that names "+
+		"another tier than the admitted one is refused. The token in use must be the verifier role's. It prints `record: <path>` and "+
+		"`VERIFY: PASS|FAIL|UNKNOWN`; UNKNOWN is a blocked run, never a pass. Move the record file out of the home, unchanged, and land it with\n\n"+
+		"```\ndeskevidence %s main --run-record <absolute path> --root %s\n```\n\n"+
+		"A record is never edited: if it is refused, repair the cause and run the checks again. Do not adopt the implementer's "+
+		"identity, and never change the deliverable. Release the dispatch claim once the record has LANDED:\n\n",
+		o.item, repo, deskkit.ShellSingleQuote(home), deskkit.ShellSingleQuote(brief), repo, deskkit.ShellSingleQuote(home))
 }
 
 // writeVerifierGitEnv declares the verifier lane's controlled Git launch environment

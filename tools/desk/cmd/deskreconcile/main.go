@@ -1,14 +1,15 @@
 // Command deskreconcile is the desk-side board-reconcile writer.
 //
-// It runs `statusgen reconcile --backfill --apply` — the command that flips a stream README's
+// It runs `statusgen reconcile --apply` — the command that flips a stream README's
 // Status cell to implemented — from a verb the desk/worker App can run, and carries the
 // result as exactly ONE draft PR on the fixed branch board/reconcile. That removes the workflow dependency
 // the scheduled-reconcile job #1175 is blocked on: no App may push
 // the `.github/workflows/assay-statusgen.yml` change that would schedule the reconcile, so
 // this does the same job outside CI.
 //
-// It writes ONLY stream README Status cells (todo|in-progress -> implemented, real
-// merged-PR witness only — the narrow, safe transition statusgen enforces), always in an
+// It writes ONLY stream README Status cells or, for a stream that keeps records, new delivery
+// and state records (todo|in-progress -> implemented, real merged-PR witness only — the
+// narrow, safe transition statusgen enforces), always in an
 // isolated worktree cut from the fetched remote head, and never opens a second PR. It never
 // passes statusgen's `--regenerate` opt-in (under which `--apply` also re-renders a drive
 // plan page's snapshot region), so a row whose move would re-render one is held, not written.
@@ -41,9 +42,9 @@ USAGE:
   deskreconcile --version
 
 It fetches origin/main of the target checkout into an ISOLATED worktree, runs
-` + "`statusgen reconcile --backfill --apply`" + ` (the command that flips a stream README Status
+` + "`statusgen reconcile --apply`" + ` (the command that flips a stream README Status
 cell todo|in-progress -> implemented, real merged-PR witness only), and — when a stream README
-changed — commits ONLY those README files as ONE commit (chore(board): reconcile <date>)
+changed or a record was added — commits ONLY those files as ONE commit (chore(board): reconcile <date>)
 on the fixed branch board/reconcile, then opens or UPDATES exactly one draft PR titled
 "chore(board): reconcile". It never opens a second PR, and it changes nothing when there is
 nothing to flip.
@@ -219,7 +220,7 @@ func printResult(res Result, stdout io.Writer) {
 		verb = "would flip"
 	}
 	if res.NoOp {
-		fmt.Fprintln(stdout, "nothing to reconcile — no stream README Status cell changed; no commit, no PR")
+		fmt.Fprintln(stdout, "nothing to reconcile — no stream README Status cell or record changed; no commit, no PR")
 		return
 	}
 	fmt.Fprintf(stdout, "%s %d row(s):\n", verb, len(res.Flipped))
@@ -227,8 +228,8 @@ func printResult(res Result, stdout io.Writer) {
 		fmt.Fprintf(stdout, "  %s: %s -> %s (witness %s)\n", f.ID, f.From, f.To, f.Witness)
 	}
 	if res.DryRun {
-		fmt.Fprintf(stdout, "dry-run: %d README file(s) would be committed on %s; nothing was written\n", len(res.Changed), defaultBranch)
+		fmt.Fprintf(stdout, "dry-run: %d board file(s) would be committed on %s; nothing was written\n", len(res.Changed), defaultBranch)
 		return
 	}
-	fmt.Fprintf(stdout, "committed %d README file(s) on %s and opened/updated the draft PR\n", len(res.Changed), defaultBranch)
+	fmt.Fprintf(stdout, "committed %d board file(s) on %s and opened/updated the draft PR\n", len(res.Changed), defaultBranch)
 }

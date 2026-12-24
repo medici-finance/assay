@@ -166,6 +166,8 @@ type dispatchOpts struct {
 	npmPackage string
 	npmCache   string
 	npmBuild   bool
+	// checks is what --run-checks takes besides the admission.
+	checks checkRun
 	// signal is --signal-gate's input (cli.go executeSignalGate).
 	signal signalGateOpts
 	// itemAlias is the `<alias>:` prefix split off the item key (deliverable.go) — the alias the
@@ -185,8 +187,7 @@ type dispatchOpts struct {
 	// verifier kit only; admission rules live in deskkit.AdmitVerifierHead.
 	targetChange int
 	targetHead   string
-	// contextSnapshot and contextReceipt are --context-snapshot / --context-receipt (statusgen/21,
-	// pickup.go): the receipt is rechecked against the snapshot before the claim.
+	// contextSnapshot and contextReceipt are flags of the last release; giving one is refused.
 	contextSnapshot, contextReceipt string
 	openShellProof, openShellBundle string
 	openShellRequested              bool
@@ -269,7 +270,7 @@ func dispatch(o dispatchOpts) error {
 	// cannot be confirmed holds here, before any child process; then every consumer receipt
 	// that admits this brief is derived again against main, and a stale or wrong-consumer
 	// one holds here too, never after a launch.
-	if plan.pickup, plan.receipts, err = pickupAdmit(o, plan.sourceOpts(o)); err != nil {
+	if plan.receipts, err = pickupAdmit(o, plan.sourceOpts(o)); err != nil {
 		return err
 	}
 	for _, r := range plan.receipts {
@@ -914,8 +915,6 @@ type dispatchPlan struct {
 	// through the alias registry, and the tracking checkout the PR's `Brief:` trailer resolves
 	// against. Inactive when the item declared no alias — the legacy path, unchanged.
 	dl deliverable
-	// pickup is the admitted context recheck (pickup.go), or nil when no receipt was given.
-	pickup *pickupResult
 	// receipts are the consumer receipts the pickup derived again and admitted
 	// (receiptpickup.go), or nil when no handoff edge admits this brief.
 	receipts []receiptHandoff

@@ -1,0 +1,176 @@
+package forge
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/medici-finance/assay/forgeread"
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/tree"
+)
+
+// openChanges lists the open pull requests, each with the files it touches.
+func (r *reader) openChanges(ctx context.Context) {
+	r.items(ctx, "change-files", "--change", r.changes(ctx, "open", "open-prs"), func(it item) error {
+		if it.ChangeFiles == nil {
+			return errNoAnswer
+		}
+		pr := r.f.PRs[it.Number]
+		for _, f := range it.ChangeFiles.Files {
+			pr.Files = append(pr.Files, f.Filename)
+			if f.PreviousFilename != "" {
+				pr.Files = append(pr.Files, f.PreviousFilename)
+			}
+		}
+		pr.MoreFiles = max(0, it.ChangeFiles.ChangedFiles-len(it.ChangeFiles.Files))
+		return nil
+	})
+}
+
+// history reads who edited and who labelled each issue. Only an issue whose comments, edits and
+// labels were all read to the end is marked as known.
+func (r *reader) history(ctx context.Context, issues []int) {
+	labels := map[int]bool{}
+	r.items(ctx, "label-events", "--issue", issues, func(it item) error {
+		i := r.f.Issues[it.Number]
+		switch {
+		case i == nil:
+			return errors.New("the issue itself was not read")
+		case it.LabelEvents == nil:
+			return errNoAnswer
+		case !it.LabelEvents.Complete:
+			return errors.New("there are more label events than one read returns")
+		}
+		for _, e := range it.LabelEvents.Events {
+			at, _ := time.Parse(time.RFC3339, e.CreatedAt) // zero says that it did not read
+			i.LabelLog = append(i.LabelLog, tree.LabelEvent{Label: e.Label, By: fact.Actor{Login: e.ActorLogin, UID: e.ActorID}, At: at, Removed: e.Removed})
+		}
+		labels[it.Number] = true
+		return nil
+	})
+	r.items(ctx, "trust", "--issue", issues, func(it item) error {
+		i := r.f.Issues[it.Number]
+		switch {
+		case i == nil:
+			return errors.New("the issue itself was not read")
+		case it.Trust == nil || !it.Trust.BodyHistoryKnown:
+			return errors.New("the edit history of the text is not known")
+		}
+		if at := it.Trust.BodyEditedAt; at != "" {
+			var err error
+			if i.BodyEdited, err = time.Parse(time.RFC3339, at); err != nil {
+				return fmt.Errorf("the time of its last edit does not read: %w", err)
+			}
+		}
+		i.History = labels[it.Number] && i.Comments != nil
+		return nil
+	})
+}
+
+// cardLabel is on every sign-off card.
+const cardLabel = "verify-gate"
+
+// bugLabel is on every issue that reports a fault.
+const bugLabel = "bug"
+
+// labelled lists every issue with a label, open or closed. What is missing is noted under area.
+func (r *reader) labelled(ctx context.Context, label, area, what string) []forgeread.Issue {
+	var env struct {
+		Schema int `json:"schema"`
+		Repos  []struct {
+			Repo       string            `json:"repo"`
+			Issues     []forgeread.Issue `json:"issues"`
+			Incomplete bool              `json:"incomplete"`
+		} `json:"repos"`
+		Partial []forgeread.Unavailable `json:"partial"`
+	}
+	raw, err := r.Run(ctx, "deskread", "issue-list", "--repo", r.Repo, "--state", "all", "--label", label)
+	if err == nil {
+		err = decode(raw, &env, &env.Schema)
+	}
+	if err != nil {
+		r.f.Missing[area] = err.Error()
+		return nil
+	}
+	r.f.Missing[area] = "the read answered nothing for this repository"
+	for _, u := range env.Partial {
+		r.f.Missing[area] = u.Reason
+	}
+	for _, rp := range env.Repos {
+		if !strings.EqualFold(rp.Repo, r.Repo) {
+			continue
+		}
+		delete(r.f.Missing, area)
+		if rp.Incomplete {
+			r.f.Missing[area] = "there are more " + what + " than one read returns"
+		}
+		return rp.Issues
+	}
+	return nil
+}
+
+func (r *reader) dated(i forgeread.Issue) *tree.Issue {
+	at := r.f.Issues[i.Number]
+	if at == nil {
+		at = &tree.Issue{Number: i.Number}
+		r.f.Issues[i.Number] = at
+	}
+	at.Created = i.Created()
+	at.Closed, _ = time.Parse(time.RFC3339, i.ClosedAt)
+	return at
+}
+
+func (r *reader) bugs(ctx context.Context) {
+	r.f.Bugs = []int{}
+	for _, i := range r.labelled(ctx, bugLabel, tree.BugIssues, "bug issues") {
+		at := r.dated(i)
+		at.Title, at.State = i.Title, i.State
+		r.f.Bugs = append(r.f.Bugs, i.Number)
+	}
+}
+
+// signOffs lists the sign-off cards of the briefs asked about. The title only says which to read;
+// what a card is about is in its text.
+func (r *reader) signOffs(ctx context.Context) (nums []int) {
+	if len(r.Cards) == 0 {
+		return nil
+	}
+	for _, i := range r.labelled(ctx, cardLabel, "cards", "sign-off cards") {
+		if slices.ContainsFunc(strings.Fields(i.Title), func(w string) bool { return slices.Contains(r.Cards, w) }) {
+			nums = append(nums, i.Number)
+			r.dated(i)
+		}
+	}
+	return nums
+}
+
+func (r *reader) states(it item) error {
+	i := r.f.Issues[it.Number]
+	switch {
+	case i == nil:
+		return errors.New("the issue itself was not read")
+	case it.IssueStates == nil:
+		return errNoAnswer
+	case !it.IssueStates.Complete:
+		return errors.New("the read did not return every close and reopen")
+	}
+	out := []tree.StateEvent{}
+	for _, e := range it.IssueStates.Events {
+		at, err := time.Parse(time.RFC3339, e.CreatedAt)
+		if err != nil || e.Kind != "closed" && e.Kind != "reopened" {
+			return fmt.Errorf("a close or reopen does not read: %q at %q", e.Kind, e.CreatedAt)
+		}
+		ev := tree.StateEvent{Closed: e.Kind == "closed", At: at, Reason: e.Reason, Via: e.Via}
+		if e.Actor != nil {
+			ev.By = e.Actor.actor()
+		}
+		out = append(out, ev)
+	}
+	slices.SortStableFunc(out, func(a, b tree.StateEvent) int { return a.At.Compare(b.At) })
+	i.States, i.StatesRead = out, true
+	return nil
+}

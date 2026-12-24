@@ -88,7 +88,7 @@ changed or discarded.
 | `deskscanbody` | `emit`, `check` — derives the issue-loop scan PR title/body from the branch diff (#685) | local-only (git read) | no |
 | `deskevidence` | `commit` — conditional Evidence publication, as the verifier App | outward write | yes |
 | `deskrun` | `<owner/repo> <workflow> --ref <r> [-f k=v …]` (dispatch one run, print the run it created), `approve <owner/repo> <run-id> --gate <name>` (clear ONE named deployment gate), `status <owner/repo> <run-id>`, `retry <owner/repo> <run-id>` (re-run only the FAILED jobs of one run), `log <owner/repo> <run-id>` (print the run's per-job log, control sequences stripped, each job's tail capped) — `retry` and the verbs above run under the repo's roster-bound run credential (`ASSAY_RUN_CREDENTIALS`): the dedicated `release-runner` credential proceeds, a `human:<name>` binding is REFUSED (exit 5) before anything is minted, an unbound repo is could-not-check (exit 6); `log` is a read under the calling worker or reviewer role's own token and needs no run credential. On GitHub, `approve` is could-not-check under an App credential (required reviewers are users or teams). Never `repository_dispatch`; GitLab starts pipelines with the trigger token | outward write (`status`, `log`: read) | yes |
-| `deskreconcile` | (no verbs) `--worktree DIR [--issue N] [--dry-run]` — the desk-side board-reconcile writer: fetches origin/main into an isolated worktree, runs `statusgen reconcile --backfill --apply` (the command that flips a stream README Status cell `todo`/`in-progress` → `implemented`, real merged-PR witness only), and — only when a stream README changed — commits ONLY those README files as ONE commit on the fixed branch `board/reconcile` and opens/UPDATES exactly one draft PR titled `chore(board): reconcile`. Removes the scheduled-CI dependency #1175 is blocked on (no App may push the workflow change). `--dry-run` reports the rows it would flip and writes nothing | outward write (the commit + `deskpr` carry) | yes |
+| `deskreconcile` | (no verbs) `--worktree DIR [--issue N] [--dry-run]` — the desk-side board-reconcile writer: fetches origin/main into an isolated worktree, runs `statusgen reconcile --apply` (the command that flips a stream README Status cell `todo`/`in-progress` → `implemented`, real merged-PR witness only), and — only when a stream README changed — commits ONLY those README files as ONE commit on the fixed branch `board/reconcile` and opens/UPDATES exactly one draft PR titled `chore(board): reconcile`. Removes the scheduled-CI dependency #1175 is blocked on (no App may push the workflow change). `--dry-run` reports the rows it would flip and writes nothing | outward write (the commit + `deskpr` carry) | yes |
 | `deskrelease` | `cut <tag>` — create-only tag ref, as the desk App | outward write | yes |
 | `deskclaim` | `acquire`, `release`, `list`, `stale` — the flock-backed claimable-action lock | local-only (claims dir) | no |
 | `desksupervise` | `tick` (one classification sweep of every `state=dispatched` dispatch claim against `internal/loopengine`'s liveness taxonomy; `--claims-fixture`/`--observations-fixture` run it fully offline), `run --interval` (loop `tick` forever) — turns a wedged worker into a logged, minutes-scale reclaim (`RECLAIM-ELIGIBLE` / `BLOCKED-TIMEOUT`) instead of a silent hold on the 120-minute stale-claim backstop; fires the `after_run` [lifecycle hook](../../docs/desk-tools/hooks.md) (logged, non-fatal) when it releases or lands a claim | read-mostly (probes read the audit trail, a branch's SHA, and a PR's `updated_at`) / outward write on a non-dry-run reclaim or blocked-timeout filing | no |
@@ -4641,8 +4641,8 @@ roster so a skill naming an unbound role fails in CI rather than at exit 5 mid-f
 **The stamp never blocks the filing.** `raised-by:` is a metric annotation, not a safety gate,
 and the labels do not exist in any repo yet — 0 of 421 issues on the home repo carried one when
 this shipped. A hard gate against an already-drifted corpus reds everything on day one and
-teaches the fleet to route around the verb; the precedent is `statusgen/mergedstatus.go`,
-which shipped its reconciliation at NOTICE severity for exactly that reason. So there are
+teaches the fleet to route around the verb; the precedent is `statusgen`,
+which shipped its reconciliation of status cells at NOTICE severity for exactly that reason. So there are
 **four outcomes**, three of which file the issue anyway and are distinguished on the audit
 line:
 
@@ -5857,6 +5857,12 @@ claiming `verify-wake-v1` also carries the run's join keys. Details are in the s
   (else `{withheld: sha256("<repo>#<number>@<merge_sha>")}`) and drops `dispatch_ref`. An
   unreadable visibility is exit 6. The register's visibility is read at write time only, so a
   private register made public later still carries its earlier records in git history.
+- **References in any record.** Every other value that refers to a repository (`owner/repo#N`,
+  `owner/repo@commit`, a forge page, or `owner/repo` alone; at any depth, under any key) stays in
+  clear only when that repository is the register or exactly public. Private, internal, unknown
+  and unreadable ones become `withheld`. A private register keeps them all. The same check
+  (`deskkit.HideReferences`) covers run, state and delivery records of converted streams; a
+  rewritten record gets the file name of its new bytes. Keys are not rewritten.
 
 **Class guard.** `deskevidence` refuses (exit 5) ANY write to a file matching
 `docs/streams/*.jsonl` — not just `verify-outcomes.jsonl` — naming #882: a shared appended log is
@@ -6066,7 +6072,7 @@ render as an extra row). The region is located exactly as statusgen locates it �
 occurrence of each marker literal — and each marker must stand alone on its line; a stream
 `README.md` that carries either literal but does not parse that way is **refused**, not
 treated as table-less, so a drifted or mangled marker cannot silently disarm the guard.
-`TestRowScopeMarkersMatchStatusgen` pins the literals to `statusgen/readmetable.go`. A target
+`TestRowScopeMarkersMatchStatusgen` pins the literals to `statusgen/tree/brief.go`. A target
 whose remote content carries no marker at all — or a non-README file that merely quotes them —
 is unaffected by any of this: exactly today's whole-file behaviour, brief-path merges and
 `.jsonl` sidecars included.

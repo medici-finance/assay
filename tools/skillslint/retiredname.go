@@ -154,6 +154,8 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"spec/workflow-patterns/implementation-v1.yaml", "versioned pattern; instances pin its digest, so even a comment edit breaks them"},
 	{"statusgen/testdata/instances/root/spec/workflow-patterns/", "byte copy of the digest-pinned pattern"},
 	{"statusgen/testdata/patterns/", "pattern fixtures kept byte-aligned with the digest-pinned pattern"},
+	{"workflow/contract/testdata/instances/root/spec/workflow-patterns/", "byte copy of the digest-pinned pattern"},
+	{"workflow/contract/testdata/patterns/", "pattern fixtures kept byte-aligned with the digest-pinned pattern"},
 	{"CHANGELOG.md", "release history"},
 	{retiredNameFragmentGlob, "pending changelog fragments describe the rename; may go unused, each release removes them"},
 	{"plugins/assay/PARITY.md", "parity history"},

@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
@@ -47,7 +48,36 @@ func (r verifyRow) runnerExecuted() bool {
 func parseVerifyRows(briefContent string) []verifyRow {
 	// Preserve the exact historical Atoi execution contract, independently of the
 	// stricter canonical identities required before scheduling can reuse observations.
+	if rows, native, err := typedRows(briefContent, false); native {
+		if err != nil {
+			// Refused, not empty: a list that does not read must not look like nothing to run.
+			return []verifyRow{{Class: "check", Refused: "the brief's checks do not read: " + err.Error()}}
+		}
+		return rows
+	}
 	return parseVerifyRowsMode(extractSection(briefContent, "## Verify"), false)
+}
+
+// scheduledRows is the inventory the scheduler plans from: every row, whatever its id.
+func scheduledRows(briefContent string) ([]verifyRow, error) {
+	if rows, native, err := typedRows(briefContent, true); native {
+		return rows, err
+	}
+	return parseVerifyRowsIn(extractVerify(briefContent)), nil
+}
+
+// typedRows reads the checks of a converted brief; native is false for any other.
+func typedRows(briefContent string, scheduling bool) (out []verifyRow, native bool, err error) {
+	rows, native, err := briefstore.Rows(briefContent)
+	for _, r := range rows {
+		num, numErr := strconv.Atoi(r.ID)
+		if numErr != nil && !scheduling {
+			continue
+		}
+		out = append(out, verifyRow{Num: num, ID: deskkit.VerifyRowID(r.ID), Class: r.Class,
+			Command: r.Command, Cell: r.Cell, Refused: r.Refused})
+	}
+	return out, native, err
 }
 
 // parseVerifyRowsIn parses the rows of an already-extracted Verify SECTION body. It is the

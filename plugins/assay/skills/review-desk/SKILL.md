@@ -831,7 +831,8 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
   other could-not-check read this bar already refuses to wave through.
 - **Generated-table bounce — no PR may hand-edit the board, and every PR must carry its trailer.**
   Two mechanical checks, either one a one-line bounce,
-  never a judgment call — no reviewer edits the board itself:
+  never a judgment call — no reviewer edits the board itself. In a stream that keeps records, the
+  reviewer's part of [`../../references/records.md`](../../references/records.md) replaces the carve-outs below:
   1. **The diff touches a generated-table region** — the default for any hunk inside a stream
      README's `<!-- statusgen:briefs:begin -->` / `<!-- statusgen:briefs:end -->` markers is
      `--request-changes`, one line: "hand edit inside the generated table — statusgen derives this
@@ -908,7 +909,7 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
        same-repo relaxes nothing.
      - **Reproduces under reconcile on main.** In a throwaway worktree checked out at the target
        repo's `refs/remotes/origin/main`, fetched this cycle, run the READ-ONLY form by default:
-       `statusgen reconcile --backfill --repo <delivery owner/name> --root <that worktree> --token-file <file> --json`
+       `statusgen reconcile --repo <delivery owner/name> --root <that worktree> --token-file <file> --json`
        with the delivery repo read above, and with neither `--apply` nor `--report`. It writes
        nothing; its `wouldApply` list is the rows `--apply` would write on that tree, computed by
        the same code that writes, each with its `readme`, `from`/`to` and the whole table line
@@ -944,7 +945,7 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
      - **The reviewer checks the code exists, on every row.** For each admitted row, read the same
        run's `--json` entry for that brief. `source: "pr"` means the witness is a merged PR in the
        delivery repo carrying a `Brief: <stream>/<NN>` trailer (a source PR): confirm on the forge
-       that the PR it names is merged and its body carries that trailer. `source: "backfill"` means
+       that the PR it names is merged and its body carries that trailer. `source: "backfill"` (older binaries only) means
        the witness is backfill-only — a branch-name or body match, no `Brief:` trailer. EITHER way,
        the row is admitted only after the reviewer performs a code-existence check in the delivery
        repo: the files and symbols the brief names as its deliverable exist on the delivery repo's
@@ -964,7 +965,7 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
        whole, one line: "hunk touches a row carve-out B does not admit; drop it."
      - **Not a statusgen-source PR.** As in carve-out A.
 
-     The PR body must state that the hunk is `reconcile --backfill --apply` output (the rows the
+     The PR body must state that the hunk is `reconcile --apply` output (the rows the
      read-only form reports as `wouldApply`) and name the witness PR for each row; that statement
      is a CLAIM, and the run above is the only evidence.
      The carve-out exists because `--apply` without `--regenerate` (the reproduce run never passes it) only ever
@@ -974,7 +975,7 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
      branch-name or body match; a trailer whose `<stream>/<NN>` may belong to a different brief
      delivered into the same repo, whichever board tracks it; and a trailer in a body edited after
      the merge. Same-repo rows are inside B because the only other compliant path for them was to
-     carry the whole `reconcile --backfill --apply` output, which also promotes every other row the
+     carry the whole `reconcile --apply` output, which also promotes every other row the
      run can witness — including backfill-only matches whose work has not landed. B lets a PR carry
      just the rows the reviewer has checked. Widening B further — to any other transition, cell or
      row shape — needs a new ruling, never a reviewer's reading.
@@ -1097,9 +1098,7 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
   authoring issue filed in the same motion: a work-ready issue titled `Author briefs for <spec path>
   into <destination stream> (strong tier)`, naming the `assay:author-brief` procedure and the strong
   tier requirement, either already filed or referenced from the PR body before merge; otherwise
-  `--request-changes`. Landing those briefs later flips the spec to `routed` in the citing PR. An
-  automated `authoring-owed` emitter may back this floor as a second layer, but the floor precedes
-  it and never waits on it.
+  `--request-changes`. Landing those briefs later flips the spec to `routed` in the citing PR.
 - **No-default-probe convention on any committed tool or script.** When the
   PR adds or changes a committed tool or script, check it does not default to network probing: flag
   any network-reaching default (a mode contacting a cluster or production endpoint unless told not

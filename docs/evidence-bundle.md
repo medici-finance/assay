@@ -89,7 +89,7 @@ Two rules carry over from the contract into how a reviewer reads one:
 - An effect whose acknowledgment was lost counts only once a later reconcile receipt
   resolves it. Success is never inferred from absence.
 
-`statusgen runtime-resource --lint` checks a set of resource records against these rules
+`assay-workflow runtime-resource --lint` checks a set of resource records against these rules
 offline. The `--export-evidence` exporter does **not** collect runtime-resource records
 today. An adopter who keeps them includes them in a review alongside the bundle, and the
 bundle's manifest says nothing about them either way.

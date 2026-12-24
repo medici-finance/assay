@@ -1255,7 +1255,20 @@ type IssueStateEvent struct {
 	Kind      string // IssueEventClosed | IssueEventReopened
 	Actor     Account
 	CreatedAt string // RFC3339
+	// Reason is the forge's own word for why it was closed ("completed", "not_planned", ...), and
+	// Via what closed it. Both are empty where the forge does not say: could-not-check, never "by hand".
+	Reason string `json:",omitempty"`
+	Via    string `json:",omitempty"` // ClosedByHand | ClosedByCommit | ClosedByChange | ClosedByOther
 }
+
+// What closed an issue. A person who merges a change that names the issue is its closing actor
+// too, without having looked at the issue.
+const (
+	ClosedByHand   = "hand"
+	ClosedByCommit = "commit"
+	ClosedByChange = "change"
+	ClosedByOther  = "other"
+)
 
 // ClosingChange is one change the forge records as closing an issue. Repo is the change's OWN
 // `owner/name` (a change in another repository can close the issue, and a bare number would
@@ -1335,6 +1348,7 @@ type RepoCommit struct {
 	Files          []ChangedFile `json:"-"`
 	FilesComplete  bool          `json:"-"` // a complete per-commit file read, including renames
 	SHA            string
+	Message        string // "" when the read did not carry it
 	CommittedDate  string // RFC3339, "" when the forge reported none
 	AuthorLogin    string // rendered account login, "" when unattributed / not resolved
 	CommitterLogin string // rendered account login, "" when unattributed / not resolved

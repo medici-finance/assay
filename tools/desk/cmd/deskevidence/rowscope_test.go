@@ -1,10 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -279,17 +279,13 @@ func TestRowScopeMarkersMatchStatusgen(t *testing.T) {
 		}
 		dir = parent
 	}
-	src, err := os.ReadFile(filepath.Join(dir, "statusgen", "readmetable.go"))
+	src, err := os.ReadFile(filepath.Join(dir, "statusgen", "tree", "brief.go"))
 	if err != nil {
-		t.Fatalf("cannot read statusgen/readmetable.go under the checkout root %s: %v", dir, err)
+		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"briefsMarkerBegin": tableMarkerBegin, "briefsMarkerEnd": tableMarkerEnd} {
-		m := regexp.MustCompile(`(?m)^\s*` + name + `\s*=\s*"([^"]*)"`).FindSubmatch(src)
-		if m == nil {
-			t.Fatalf("statusgen/readmetable.go no longer declares %s — re-point this pin", name)
-		}
-		if string(m[1]) != want {
-			t.Fatalf("marker drift: statusgen %s = %q, deskevidence has %q", name, m[1], want)
+	for _, marker := range []string{tableMarkerBegin, tableMarkerEnd} {
+		if !bytes.Contains(src, []byte(`"`+marker+`"`)) {
+			t.Errorf("statusgen no longer looks for the marker %q", marker)
 		}
 	}
 }

@@ -22,8 +22,10 @@ contract as an informative example only.
 **Artifacts:**
 
 - The record schema is [`schemas/runtime-resource-v1.json`](../schemas/runtime-resource-v1.json).
-- The reference validator is `statusgen runtime-resource --lint` (`statusgen/runtimeresource.go`).
-- Worked fixtures, including one per failure class, are in `statusgen/testdata/runtime-resource/`.
+- The reference validator is `assay-workflow runtime-resource --lint`
+  (`workflow/contract/runtimeresource.go`). Build it with
+  `cd workflow && go build -o /usr/local/bin/assay-workflow ./cmd/assay-workflow`.
+- Worked fixtures, including one per failure class, are in `workflow/contract/testdata/runtime-resource/`.
 
 **Ground rules this contract runs under, and expects every adapter to run under:**
 
@@ -373,12 +375,12 @@ A registry that cannot be read, or that is itself invalid, makes every record
 ## Validation
 
 ```sh
-KUBECONFIG=/dev/null statusgen runtime-resource --lint \
+KUBECONFIG=/dev/null assay-workflow runtime-resource --lint \
   --adapters path/to/adapters.yaml [--as-of 2026-01-01T02:00:00Z] RECORD_OR_DIR...
 ```
 
 The validator first checks the schema, then the rules below. It reports in three states,
-on the same contract as `statusgen conform` and `statusgen patterns`:
+on the same contract as `statusgen conform` and `assay-workflow patterns`:
 
 - `0`: every record is checked-clean.
 - `1`: at least one record is checked-failed.
@@ -413,7 +415,7 @@ for:
 
 - **A local mock.** An in-process map from resource id to state. This is the adapter the
   reference fixtures are written against (`local-mock` in
-  `statusgen/testdata/runtime-resource/adapters.yaml`). Every rule above can be exercised
+  `workflow/contract/testdata/runtime-resource/adapters.yaml`). Every rule above can be exercised
   against it, including lost acknowledgments, which a mock can simulate by dropping its
   answer after applying the effect.
 - **Plain Postgres.** A `database-branch` is a database created from a template. `release`
@@ -467,5 +469,5 @@ let it expire or have a human claim it. The flow maps onto the contract like thi
 
 A Neon adapter would be registered like any other (`id: neon`, with the classes and verbs it
 implements). It would be held to exactly the rules above. Its records would validate with the
-same `statusgen runtime-resource --lint`, and nothing in the contract would change to admit
+same `assay-workflow runtime-resource --lint`, and nothing in the contract would change to admit
 it.

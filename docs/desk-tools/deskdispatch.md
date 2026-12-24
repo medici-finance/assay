@@ -127,6 +127,7 @@ deskdispatch <item> --kit verifier ... --target-change N --target-head SHA
   is could-not-check (exit 6), never admitted. A pre-merge run never lands Evidence and is
   never credited or scheduled; the merged-main run stays owed. Cross-repository briefs
   and --cross-repo are refused.
+deskdispatch --run-checks --root HOME --brief PATH [--rows IDS] [--sandbox NAME] [--image DIGEST]
 deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--brief PATH]
   The admitted npm staging step (#7572), the npm counterpart of the container bracket's
   Go module cache. The home must first pass local pre-work admission. It then runs

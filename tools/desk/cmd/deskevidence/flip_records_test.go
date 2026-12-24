@@ -1,0 +1,83 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+const (
+	flRecords = "docs/streams/vf/records/01/"
+	flOld     = flRecords + "20260101T000000Z-state-aaaaaaaa.json"
+	flNew     = flRecords + "20260813T000000Z-state-bbbbbbbb.json"
+)
+
+func TestFlipOfRecords(t *testing.T) {
+	write := func(root, rel, text string) {
+		file := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		before string   // a change that is there before the flip
+		writes []string // what statusgen writes
+		lint   []string // the problems after the flip
+		args   []string
+		want   int
+		lands  bool
+	}{
+		{name: "one new state record", writes: []string{flNew}, lands: true},
+		{name: "dry run", writes: []string{flNew}, args: []string{"--dry-run"}},
+		{name: "an edited record", writes: []string{flOld}, want: deskkit.ExitRefused},
+		{name: "a second file", writes: []string{flNew, flReadme}, want: deskkit.ExitRefused},
+		{name: "another kind of record", writes: []string{flRecords + "20260813T000000Z-approval-bbbbbbbb.json"}, want: deskkit.ExitRefused},
+		{name: "another brief", writes: []string{"docs/streams/vf/records/02/20260813T000000Z-state-bbbbbbbb.json"}, want: deskkit.ExitRefused},
+		{name: "a dirty board", before: flRecords + "20260812T000000Z-run-cccccccc.json", writes: []string{flNew}, want: deskkit.ExitRefused},
+		{name: "a new problem", writes: []string{flNew}, lint: []string{"PROBLEM: [vf/01] new"}, want: deskkit.ExitRefused},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			flSetup(t)
+			root := flRoot(t)
+			write(root, flOld, "{}")
+			flGit(t, root, "add", ".")
+			flGit(t, root, "commit", "-q", "-m", "records")
+			flGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+			if c.before != "" {
+				write(root, c.before, "{}")
+			}
+			wrote := false
+			verifyFlipFn = func(_, _, _, _ string, dry bool, _ childOptions) (string, string, error) {
+				if !dry {
+					wrote = true
+					for _, f := range c.writes {
+						write(root, f, "{\"new\":1}")
+					}
+				}
+				return flReadme, flStamp, nil
+			}
+			statusgenLintFn = func(string, childOptions) ([]string, error) {
+				if wrote {
+					return c.lint, nil
+				}
+				return nil, nil
+			}
+			if code := flRun(root, c.args...); code != c.want {
+				t.Fatalf("exit %d, want %d", code, c.want)
+			}
+			files := flGit(t, root, "diff", "--name-only", "refs/remotes/origin/main..HEAD")
+			if want := map[bool]string{true: flNew}[c.lands]; files != want {
+				t.Fatalf("committed %q, want %q", files, want)
+			}
+			if _, err := os.Stat(filepath.Join(root, flNew)); (err == nil) != c.lands {
+				t.Errorf("the new record is there: %v", err == nil)
+			}
+		})
+	}
+}

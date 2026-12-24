@@ -337,6 +337,7 @@ func stepEnv(t *testing.T, st wfStep, outputs map[string]string) []string {
 		// The model-autoflip step's stuck-candidate switch: unset by default,
 		// which is how the rig runs it (exit 2 warns, never fails).
 		"${{ vars.ASSAY_AUTOFLIP_STUCK_FAILS }}": "",
+		"${{ vars.ASSAY_AUTOFLIP_CLOSES }}":      "true",
 	}
 	for _, r := range rosterEnv {
 		known[r.expr] = r.fixture

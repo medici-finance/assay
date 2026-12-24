@@ -353,6 +353,7 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	// It is counted (onceString): the preparation lock is keyed on this parsed value, and a
 	// repeated --root (in any spelling the flag package accepts: --root, -root, --root=…) would
 	// leave the landing on the last one while a reader of the command line saw the first.
+	runRecord := fs.String("run-record", "", "absolute path, outside --root, of the run record statusgen verifyrun wrote for a converted stream; it lands unchanged under its own name")
 	var rootFlag onceString
 	fs.Var(&rootFlag, "root", "the dispatched verifier home: admission is checked here and a repo-relative --evidence-file resolves against it instead of the current working directory (a --brief-path fragment may be an absolute path outside it)")
 	root := &rootFlag.value
@@ -433,6 +434,12 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		}
 		return cmdOutcomeRecordRemove(*removeSuperseded, *supersededBy, repoSlug, owner, name, branch, *root, *dryRun, ac)
 	}
+	if *runRecord != "" {
+		if ferr := refuseUnhonouredFlags(fs, routeRunRecord); ferr != nil {
+			return ferr
+		}
+		return cmdRunRecord(*runRecord, repoSlug, owner, name, branch, *root, *dryRun, ac)
+	}
 	if *outcomeRecord != "" {
 		if *evidenceFile != "" || *briefPath != "" {
 			return deskkit.Refused("refused: --outcome-record is mutually exclusive with --evidence-file/--brief-path")
@@ -508,6 +515,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	evidenceRoot := receipt.EvidenceRoot(*root)
 	if receipt.Binding.Version == 2 && strings.TrimSpace(evidenceRoot) == "" {
 		return deskkit.Unverifiable("admission supplied no Evidence read root", nil)
+	}
+	if cerr := refuseConverted(evidenceRoot, receipt); cerr != nil {
+		return cerr
 	}
 	// The gates below stage into this root (lintRoot); lock it before anything reads it.
 	if perr := ac.enterPrep(evidenceRoot); perr != nil {

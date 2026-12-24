@@ -923,6 +923,11 @@ EOF
 chmod 600 ~/.config/assay/roster.env
 ```
 
+`ASSAY_ALLOWED_REPOS` lists this repo and every neighbour that a check reads beside it, each with its
+visibility: `:public`, `:private` or `:internal`. A neighbour without one counts as private, so the
+records of a public repo do not name it. A repo that does not state its own counts as public.
+`statusgen verifyrun` says which entry is missing.
+
 `ASSAY_REPO_FORGES` names which forge serves each repo a desk boots on or sweeps — `=github` or
 `=gitlab`, one comma-separated `owner/name=<forge>` entry per repo. It is an extension key, so
 leaving it out refuses nothing at write time, which is why it is easy to miss. But desk stop

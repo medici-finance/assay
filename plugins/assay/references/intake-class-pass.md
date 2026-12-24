@@ -39,9 +39,8 @@ For each group, look for work that already owns the mechanism, in this order:
 1. Open `error-class` issues, including a parked one.
 2. Briefs and streams whose title, `why:` or `files:` name the mechanism or the module.
 3. Approved or routed specs that cover it.
-4. Where the installed tools support it, the context discovery that
-   [`implementation-pickup.md`](implementation-pickup.md) describes
-   (`statusgen context`); otherwise its manual bootstrap.
+4. The affected work that the assessment in
+   [`implementation-pickup.md`](implementation-pickup.md) finds.
 
 What the match is decides what happens next:
 
