@@ -23,19 +23,26 @@ import (
 
 // coldMint asks a fresh process with a bare environment for the role's credential.
 func (e *envelope) coldMint() Check {
+	if e.gitlab {
+		return e.minted(cred.GitLabColdCustody(e.role))
+	}
+	return e.minted(e.mintGitHub(e.role))
+}
+
+// minted judges the token file that a mint named.
+func (e *envelope) minted(path string, err error) Check {
 	c := Check{Name: ColdMint, State: Failed, Refs: "#794 #567"}
-	mint, good := e.mintGitHub, "cold mint ok ("
+	good := "cold mint ok ("
 	c.Remediation = "put the desk-tools bin dir on PATH and point " + kit.EnvConfigHome +
 		" at the directory holding <role>-app.pem and apps.env, then re-run preflight"
 	if e.gitlab {
 		c.Refs = "#655 #794"
-		mint, good = cred.GitLabColdCustody, "gitlab cold custody ok, rotate-on-mint ready ("
+		good = "gitlab cold custody ok, rotate-on-mint ready ("
 		c.Remediation = "provision the role's GitLab PAT 0600 as gitlab-" + e.role +
 			".token on the App-credential search path (set " + kit.EnvConfigHome + " to that directory), and " +
 			"set GITLAB_API_BASE to your REST v4 base (self-hosted: https://gitlab.example.com/api/v4; " +
 			"gitlab.com SaaS: https://gitlab.com/api/v4) — the GitLab custody path needs no GitHub App private key"
 	}
-	path, err := mint(e.role)
 	switch {
 	case err != nil:
 		c.Detail = kit.OneLine(err.Error())
@@ -44,6 +51,9 @@ func (e *envelope) coldMint() Check {
 			c.State = Unknown
 		}
 		return c
+	case strings.TrimSpace(path) == "" && e.gitlab:
+		return Check{ColdMint, Unknown, "the GitLab custody check reported success but named no token file",
+			"run `desktoken --forge gitlab " + e.role + "` by hand and read its stdout — it must print the token file PATH", c.Refs, ""}
 	case strings.TrimSpace(path) == "":
 		return Check{ColdMint, Unknown, "the mint reported success but named no token file",
 			"re-run `desktoken " + e.role + "` by hand and read its stdout — it must print the token cache PATH", "#794", ""}

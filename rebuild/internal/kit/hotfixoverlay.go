@@ -262,6 +262,26 @@ var hotfixIneligible = []string{
 	"statusgen/buildstamp.go",
 	"statusgen/netns.go",
 	"statusgen/perfrecord.go",
+
+	// The same code in this tree.
+	"rebuild/cmd/deskmigrate/",
+	"rebuild/internal/release/",
+	"rebuild/internal/ownfile/",
+	"rebuild/internal/cred/",
+	"rebuild/internal/ruling/",
+	"rebuild/internal/dispatch/",
+	"rebuild/internal/kit/roster.go",
+	"rebuild/internal/kit/rosterparse.go",
+	"rebuild/internal/kit/trust.go",
+	"rebuild/internal/kit/pins.go",
+	"rebuild/internal/kit/version.go",
+	"rebuild/internal/kit/hotfix.go",
+	"rebuild/internal/kit/hotfixoverlay.go",
+	"rebuild/internal/kit/os_unix.go",
+	"rebuild/internal/kit/os_windows.go",
+	"rebuild/internal/forge/hotfix.go",
+	"rebuild/internal/board/migrate.go",
+	"rebuild/cmd/statusgen/",
 }
 
 // HotfixIneligibleMatch is the entry that keeps a changed file out of a hotfix, or "".

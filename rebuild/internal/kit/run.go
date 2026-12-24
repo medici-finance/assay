@@ -305,10 +305,15 @@ func resolveLinks(path string) (dest string, linkDirs []string, err error) {
 	}
 }
 
+func isAskpass(kv string) bool {
+	name, _, _ := strings.Cut(kv, "=")
+	return name == "SSH_ASKPASS" || runtime.GOOS == "windows" && strings.EqualFold(name, "SSH_ASKPASS")
+}
+
 // IsolatedGitEnv is the environment for a git that must see the repository alone: no inherited git setting, no system file, no prompt.
 func IsolatedGitEnv() []string {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(strings.ToUpper(kv), "GIT_") || strings.HasPrefix(kv, "SSH_ASKPASS=")
+		return strings.HasPrefix(strings.ToUpper(kv), "GIT_") || isAskpass(kv)
 	})
 	return append(env, "GIT_NO_REPLACE_OBJECTS=1", "GIT_ATTR_NOSYSTEM=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=")
 }

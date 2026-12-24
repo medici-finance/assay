@@ -247,6 +247,14 @@ func Check(w Write) error {
 	return houseCheck(w)
 }
 
+// secretRule names the rule of a secret-scan refusal; one that names none still refuses.
+func secretRule(err error) (rule string, line int, f *kit.ScanFinding) {
+	if errors.As(err, &f) && f != nil {
+		return "secret." + f.Rule, f.Line, f
+	}
+	return "secret.unclassified", 1, nil
+}
+
 func scanField(w Write, fd Field) (found []finding, notices []string) {
 	text := StripWorkpadMarkerLine(fd.Text)
 	surface := strings.TrimSpace(w.Kind + " " + fd.Name)
@@ -261,9 +269,8 @@ func scanField(w Write, fd Field) (found []finding, notices []string) {
 	}
 	bare := func(err error) string { return strings.TrimPrefix(err.Error(), "refused: ") }
 	if err := scanSource(surface, []byte(text), false, prev, nil); err != nil {
-		var f *kit.ScanFinding
-		errors.As(err, &f)
-		add("secret."+f.Rule, f.Line, bare(err), f)
+		rule, line, f := secretRule(err)
+		add(rule, line, bare(err), f)
 	}
 	if err := RulingClaim(surface, []byte(text)); err != nil {
 		line := slices.IndexFunc(strings.Split(text, "\n"), func(l string) bool { return RulingClaim(surface, []byte(l)) != nil })

@@ -34,3 +34,11 @@ func TestCheckAttempts(t *testing.T) {
 		}
 	}
 }
+
+func TestRunsNamesWhatItCannotRead(t *testing.T) {
+	record := func(name, raw string) Record { return Record{Source: name, Name: name, Raw: []byte(raw)} }
+	runs, unreadable := Runs([]Record{record("a", `{`), record("b", `{}`), record("c", `{"attempts":[]}`), record("d", `{"attempts":3}`)})
+	if len(runs) != 1 || runs[0].Source != "b" || runs[0].Disposition != Unrecorded || strings.Join(unreadable, "") != "acd" {
+		t.Errorf("%+v, %v", runs, unreadable)
+	}
+}

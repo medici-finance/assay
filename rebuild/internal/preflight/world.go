@@ -62,6 +62,8 @@ func SpecFromBrief(root, brief string, commands []string) WorldSpec {
 	return WorldSpec{Root: root, Siblings: declaredSiblings(brief), Instruments: instruments(root, commands)}
 }
 
+const noInput = "no prerequisite was read"
+
 type Admission struct {
 	World  World
 	Checks []Check
@@ -71,6 +73,9 @@ func (a Admission) Ready() bool { return a.worst() == Clean }
 
 func (a Admission) worst() State {
 	worst := Clean
+	if len(a.Checks) == 0 {
+		worst = Unknown
+	}
 	for _, c := range a.Checks {
 		if c.State == Failed || c.State == Unknown && worst == Clean {
 			worst = c.State
@@ -89,6 +94,9 @@ func (a Admission) Reason() string {
 		case Unknown:
 			unread = append(unread, c.Name+": "+c.Detail)
 		}
+	}
+	if len(a.Checks) == 0 {
+		unread = []string{noInput}
 	}
 	if len(held) > 0 {
 		return kit.OneLine("environment hold: " + strings.Join(append(held, unread...), "; "))
@@ -110,6 +118,10 @@ func (a Admission) Check() Check {
 	out := Check{Name: RunWorld, State: a.worst(), Refs: "example-stream/50"}
 	if out.State == Clean {
 		out.Detail = fmt.Sprintf("prerequisite record %s admitted (%d declared sibling/instrument input(s))", a.World.Digest()[:12], a.World.Scanned)
+		return out
+	}
+	if len(a.Checks) == 0 {
+		out.Detail, out.Remediation = noInput, "admit the run with a WorldSpec naming its root"
 		return out
 	}
 	var fix []string
@@ -331,7 +343,12 @@ func (w World) Recheck() error {
 }
 
 // RecheckLanding also accepts newer desk-tools when main pins them.
-func (w World) RecheckLanding(main MainPin) (*ToolUpgrade, error) { return w.recheck(main) }
+func (w World) RecheckLanding(main MainPin) (*ToolUpgrade, error) {
+	if main == nil {
+		return nil, kit.Refused("a landing recheck needs a reader for the desk-tools pin on main")
+	}
+	return w.recheck(main)
+}
 
 func (w World) recheck(main MainPin) (*ToolUpgrade, error) {
 	if w.Version != worldVersion || len(w.Inputs) == 0 {

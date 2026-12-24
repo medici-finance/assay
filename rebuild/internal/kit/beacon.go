@@ -95,7 +95,10 @@ func decodeBeacon(data []byte) (Beacon, error) {
 		if err != nil {
 			return nil, err
 		}
-		key := token.(string)
+		key, ok := token.(string)
+		if !ok {
+			return nil, errors.New("beacon object key must be a string")
+		}
 		if _, dup := b[key]; dup {
 			return nil, fmt.Errorf("duplicate beacon field %q", key)
 		}
@@ -127,6 +130,9 @@ func MutateBeacon(session string, fn func(Beacon) (BeaconAction, error)) (path s
 	path, err = BeaconPath(session)
 	if err != nil {
 		return "", err
+	}
+	if fn == nil {
+		return path, Unverifiable("roster beacon mutation requires a callback", nil)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return path, Unverifiable("cannot create the roster directory", err)
@@ -161,6 +167,7 @@ func MutateBeacon(session string, fn func(Beacon) (BeaconAction, error)) (path s
 		return path, err
 	}
 	switch action {
+	case BeaconKeep:
 	case BeaconDelete:
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return path, Unverifiable("cannot remove the roster beacon", err)
@@ -173,6 +180,8 @@ func MutateBeacon(session string, fn func(Beacon) (BeaconAction, error)) (path s
 		if err := replaceFile(path, ".roster-beacon-*", append(out, '\n')); err != nil {
 			return path, Unverifiable("cannot atomically write the roster beacon", err)
 		}
+	default:
+		return path, Unverifiable("invalid roster beacon mutation action", fmt.Errorf("action %d", action))
 	}
 	return path, nil
 }
