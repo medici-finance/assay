@@ -118,3 +118,92 @@ func (v *View) blame(rel string, start, end int) ([]blamedLine, error) {
 	out, err := v.history("blame", "--no-ignore-revs-file", "--line-porcelain", "-L", fmt.Sprintf("%d,%d", start, end), "--", rel)
 	return blamedLines(out), err
 }
+
+// sectionTouched decides from whole files whether anyone but id ever changed a section, as git's line history would
+// tell it: yes when a line of it can only have been written by others, no when nobody else wrote the file. ok is false
+// when neither is certain.
+func (g *gitReader) sectionTouched(rel, id string, section []string, first int) (touched, ok bool) {
+	head := g.commit(g.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}"))
+	if head == nil || !g.complete() {
+		return false, false
+	}
+	if ids, ok := g.writers(head, rel); ok {
+		tries := 8
+		for i, line := range section {
+			if strings.TrimSpace(line) == "" || first+i >= len(ids) || lower(g.commit(ids[first+i]).email) == id {
+				continue
+			}
+			if tries--; tries < 0 {
+				break
+			}
+			if g.onlyOthersWrote(head, rel, line, id) {
+				return true, true
+			}
+		}
+	}
+	return false, g.soleAuthor(head, rel, id)
+}
+
+// ancestry visits commits back from one; visit says which parents to go on to.
+func (g *gitReader) ancestry(from *commitNode, visit func(c *commitNode, parents []*commitNode) []*commitNode) {
+	seen, todo := map[*commitNode]bool{from: true}, []*commitNode{from}
+	for len(todo) > 0 {
+		c := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		var parents []*commitNode
+		for _, id := range c.parents {
+			if p := g.commit(id); p != nil {
+				parents = append(parents, p)
+			}
+		}
+		for _, p := range visit(c, parents) {
+			if !seen[p] {
+				seen[p] = true
+				todo = append(todo, p)
+			}
+		}
+	}
+}
+
+// onlyOthersWrote is whether every commit that brought a line into a file is an ordinary one by someone else.
+func (g *gitReader) onlyOthersWrote(head *commitNode, rel, line, id string) bool {
+	holds := map[string]bool{"": false}
+	has := func(c *commitNode) bool {
+		blob := g.at(c, rel)
+		hit, ok := holds[blob]
+		if !ok {
+			_, text, _ := g.object(blob)
+			hit = strings.Count("\n"+strings.ReplaceAll(string(text), "\n", "\n\n")+"\n", "\n"+line+"\n") == 1
+			holds[blob] = hit
+		}
+		return hit
+	}
+	others := has(head)
+	g.ancestry(head, func(c *commitNode, parents []*commitNode) []*commitNode {
+		if parents = slices.DeleteFunc(parents, func(p *commitNode) bool { return !has(p) }); len(parents) == 0 {
+			others = others && len(c.parents) <= 1 && lower(c.email) != id && lower(c.email) != ""
+		}
+		if !others {
+			return nil
+		}
+		return parents
+	})
+	return others
+}
+
+// soleAuthor is whether id made every commit that changed a file, which was never renamed.
+func (g *gitReader) soleAuthor(head *commitNode, rel, id string) bool {
+	sole := true
+	g.ancestry(head, func(c *commitNode, parents []*commitNode) []*commitNode {
+		blob := g.at(c, rel)
+		if blob != "" && !slices.ContainsFunc(parents, func(p *commitNode) bool { return g.at(p, rel) == blob }) {
+			born := !slices.ContainsFunc(parents, func(p *commitNode) bool { return g.at(p, rel) != "" })
+			sole = sole && lower(c.email) == id && !(born && slices.ContainsFunc(parents, func(p *commitNode) bool { return g.drops(p.tree, c.tree) }))
+		}
+		if !sole {
+			return nil
+		}
+		return parents
+	})
+	return sole
+}

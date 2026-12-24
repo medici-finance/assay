@@ -12,20 +12,23 @@ import (
 
 var (
 	// gateWords are the phrases that state one thing waits for another; the first in this order places the hit.
-	gateWords = compileAll(
-		`(?i)\bstarts?\s+before\b`,
-		`(?i)\b(?:must|should|has to|needs? to)\s+land\s+before\b`,
-		`(?i)\bland(?:s|ed)?\s+before\b`,
-		`(?i)\bbefore\s+(?:this|it|that|which)\s+lands?\b`,
-		`(?i)\bblocked\s+on\b`,
-		`(?i)\bgated\s+on\b`,
-		`(?i)\bwaits?\s+on\b`,
-		`(?i)\bdepends?\s+on\b`,
-		`(?i)\bnever\b[^.]{0,40}\buntil\b`,
-		`(?i)\bgates?\s+[^.\n]{0,30}?(?:[a-z][a-z0-9-]*/\d+[a-z]?|#\d+|brief[-\s]?\d+)`,
-		`(?i)\[BLOCKED[:\s\]]`)
-	// gateStems are in every line gateWords can match; looking for them first spares most lines eleven searches.
-	gateStems   = []string{"start", "land", "block", "gate", "wait", "depend", "never"}
+	// Each comes with a word its hits always hold; looking for that first spares most lines the search.
+	gateWords = []struct {
+		stem string
+		re   *regexp.Regexp
+	}{
+		{"start", regexp.MustCompile(`(?i)\bstarts?\s+before\b`)},
+		{"land", regexp.MustCompile(`(?i)\b(?:must|should|has to|needs? to)\s+land\s+before\b`)},
+		{"land", regexp.MustCompile(`(?i)\bland(?:s|ed)?\s+before\b`)},
+		{"land", regexp.MustCompile(`(?i)\bbefore\s+(?:this|it|that|which)\s+lands?\b`)},
+		{"blocked", regexp.MustCompile(`(?i)\bblocked\s+on\b`)},
+		{"gated", regexp.MustCompile(`(?i)\bgated\s+on\b`)},
+		{"wait", regexp.MustCompile(`(?i)\bwaits?\s+on\b`)},
+		{"depend", regexp.MustCompile(`(?i)\bdepends?\s+on\b`)},
+		{"never", regexp.MustCompile(`(?i)\bnever\b[^.]{0,40}\buntil\b`)},
+		{"gate", regexp.MustCompile(`(?i)\bgates?\s+[^.\n]{0,30}?(?:[a-z][a-z0-9-]*/\d+[a-z]?|#\d+|brief[-\s]?\d+)`)},
+		{"[blocked", regexp.MustCompile(`(?i)\[BLOCKED[:\s\]]`)},
+	}
 	notAGateRe  = regexp.MustCompile(`(?i)\bnever\s+blocks?\b|\b(?:does\s+not|doesn't|do\s+not|don't|won't|will\s+not|no\s+longer|cannot|can't|never)\s+block|\bnot\s+blocked\b`)
 	briefIDRe   = regexp.MustCompile(`\b([a-z][a-z0-9]*(?:-[a-z0-9]+)*)/(\d+[a-z]?)\b`)
 	briefWordRe = regexp.MustCompile(`(?i)\bbrief[-\s]?(\d+[a-z]?)\b`)
@@ -34,23 +37,16 @@ var (
 	graphViewRe = regexp.MustCompile(`<!--\s*graph:.*:(begin|end)`)
 )
 
-func compileAll(exprs ...string) (out []*regexp.Regexp) {
-	for _, e := range exprs {
-		out = append(out, regexp.MustCompile(e))
-	}
-	return out
-}
-
-func isASCII(s string) bool { return strings.IndexFunc(s, func(r rune) bool { return r >= 128 }) < 0 }
-
 func gatePhrase(line string) []int {
 	lowered := strings.ToLower(line)
-	if isASCII(line) && !slices.ContainsFunc(gateStems, func(s string) bool { return strings.Contains(lowered, s) }) || notAGateRe.MatchString(line) {
-		return nil
-	}
-	for _, re := range gateWords {
-		if m := re.FindStringIndex(line); m != nil {
+	for _, w := range gateWords {
+		if !mayHold(lowered, w.stem) {
+			continue
+		}
+		if m := w.re.FindStringIndex(line); m != nil && !notAGateRe.MatchString(line) {
 			return m
+		} else if m != nil {
+			return nil
 		}
 	}
 	return nil
