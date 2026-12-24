@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 const (
@@ -64,6 +65,17 @@ func (w *worker) ownSignals() {
 			}
 		}
 	}()
+}
+
+// deadChild names a child that has ended and leaves it to be waited for; 0 when there is none.
+func deadChild() int {
+	const all, exited, noWait = 0, 4, 0x01000000
+	var info [128]byte // siginfo_t: signo, errno, code, (padding,) pid
+	_, _, e := syscall.RawSyscall6(syscall.SYS_WAITID, all, 0, uintptr(unsafe.Pointer(&info)), exited|noWait|syscall.WNOHANG, 0, 0)
+	if e != 0 {
+		return 0
+	}
+	return int(*(*int32)(unsafe.Pointer(&info[8+unsafe.Sizeof(uintptr(0))])))
 }
 
 func ownedByMe(path string) bool {

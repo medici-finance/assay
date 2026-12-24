@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -246,7 +247,7 @@ func controller(ctx context.Context) error {
 		}
 		return f
 	}
-	cfg := control.Config{Repo: need["FLEET_REPO"], URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
+	cfg := control.Config{Settle: 3 * time.Second, Repo: need["FLEET_REPO"], Origin: strings.TrimRight(env("FORGE_GIT_URL", need["FORGE_URL"]), "/") + "/" + need["FLEET_REPO"] + ".git", URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
 		CPU: env("WORKER_CPU", "500m"), Memory: env("WORKER_MEMORY", "1Gi"), MemoryLimit: env("WORKER_MEMORY_LIMIT", "4Gi"), Disk: env("WORKER_DISK", "10Gi"),
 		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 15), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
 		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: int(num("MAX_LOSSES", "20")), TrainDepth: int(num("TRAIN_DEPTH", "8")), ForgeParallel: int(num("FORGE_PARALLEL", "6")),

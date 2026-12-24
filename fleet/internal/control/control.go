@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/forge"
 	"github.com/medici-finance/assay/fleet/internal/gitx"
 	"github.com/medici-finance/assay/fleet/internal/kube"
@@ -27,8 +28,10 @@ import (
 
 // Config is fixed for the life of the process. Limits that the owner changes live in the control table.
 type Config struct {
-	Repo          string // owner/name
-	URL           string // how workers reach the controller
+	Settle        time.Duration // a new controller waits this long before it starts or writes anything
+	Repo          string        // owner/name
+	Origin        string        // its git URL on the forge
+	URL           string        // how workers reach the controller
 	Image         string
 	CPU, Memory   string
 	MemoryLimit   string
@@ -199,6 +202,8 @@ func (c *Controller) lead(ctx context.Context) error {
 	if _, err := conn.Exec(ctx, `SELECT setval('attempts_id_seq', greatest((SELECT last_value FROM attempts_id_seq), extract(epoch FROM now())::bigint))`); err != nil {
 		return err
 	}
+	// A stop pressed while no controller answered is asked again every second or two. Let it arrive before anything is written.
+	sleep(ctx, c.Cfg.Settle)
 	c.Log.Info("leading")
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -508,18 +513,41 @@ func (c *Controller) Seen(ctx context.Context, attempt int64) error {
 func attemptRef(id int64) string { return "refs/fleet/attempt/" + strconv.FormatInt(id, 10) }
 func headRef(job int64) string   { return "refs/fleet/head/" + strconv.FormatInt(job, 10) }
 
+// old says how to run a candidate's checks without its change. The git lock must be held.
+func (c *Controller) old(ctx context.Context, sha string, checks []api.Check) (*api.Old, error) {
+	p, err := c.Mirror.Parents(ctx, sha)
+	if err != nil {
+		return nil, err
+	}
+	if len(p) == 0 { // the first is what it would land on
+		return nil, fmt.Errorf("candidate %s has no parent", sha)
+	}
+	changed, err := c.Mirror.Changed(ctx, p[0], sha)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := c.Mirror.Existing(ctx, p[0], changed)
+	if err != nil {
+		return nil, err
+	}
+	o := &api.Old{Parent: p[0]}
+	o.Restore, o.Drop = brief.Judges(changed, existing, checks)
+	return o, nil
+}
+
 // SpecFor is what the worker of a live attempt is told, with the commit it needs made fetchable.
 func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, error) {
 	if err := c.Seen(ctx, attempt); err != nil {
 		return api.Spec{}, err
 	}
-	s := api.Spec{Attempt: attempt, RepoPath: "/git/repo", SubjectRef: attemptRef(attempt), Model: c.Cfg.Model, LeaseSecs: int(c.Cfg.Lease.Seconds())}
+	s := api.Spec{Attempt: attempt, RepoPath: "/git/repo", Origin: c.Cfg.Origin, SubjectRef: attemptRef(attempt), Model: c.Cfg.Model, LeaseSecs: int(c.Cfg.Lease.Seconds())}
 	var checks []byte
 	var cpSHA string
 	var cp []byte
-	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.kind, a.subject, j.key, j.title, j.brief, j.feedback, j.base_sha, j.checks, j.tries+1,
+	var built bool
+	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.kind, a.subject, j.key, j.title, j.brief, j.feedback, j.base_sha, j.checks, j.built, j.tries+1,
 		coalesce(b.sha,''), b.data FROM attempts a JOIN jobs j ON j.id=a.job_id LEFT JOIN bundles b ON b.job_id=j.id AND b.kind='checkpoint' AND a.kind='build'
-		WHERE a.id=$1 AND a.live`, attempt).Scan(&s.Job, &s.Kind, &s.Subject, &s.Key, &s.Title, &s.Brief, &s.Feedback, &s.Base, &checks, &s.Try, &cpSHA, &cp)
+		WHERE a.id=$1 AND a.live`, attempt).Scan(&s.Job, &s.Kind, &s.Subject, &s.Key, &s.Title, &s.Brief, &s.Feedback, &s.Base, &checks, &built, &s.Try, &cpSHA, &cp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrGone
 	}
@@ -539,7 +567,9 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 	case "review":
 		err = c.needHead(ctx, s.Job, s.Subject)
 	case "check":
-		err = c.needCandidate(ctx, s.Subject)
+		if err = c.needCandidate(ctx, s.Subject); err == nil && !built {
+			s.Old, err = c.old(ctx, s.Subject, s.Checks)
+		}
 	case "build":
 		if cpSHA != "" { // resume from saved work when it still fits the base
 			if got, uerr := c.Mirror.Unbundle(ctx, cp, attemptRef(attempt)); uerr == nil && got == cpSHA {

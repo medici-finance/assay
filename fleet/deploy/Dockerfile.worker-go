@@ -37,7 +37,7 @@ RUN export GOTOOLCHAIN=local GOCACHE=/go/build-cache; go build std; \
     chmod -R a+rX,go-w /go/build-cache && test -s /go/build-cache/README
 COPY --from=fleet /usr/local/bin/fleet /usr/local/bin/fleet
 ENV GODEBUG=multipathtcp=0
-ENV GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-buildvcs=false GOCACHE=/go/build-cache GOMODCACHE=/go/pkg/mod
+ENV GOTOOLCHAIN=local GOPROXY=off GOCACHE=/go/build-cache GOMODCACHE=/go/pkg/mod
 USER 65532:65532
 WORKDIR /tmp
 ENTRYPOINT ["fleet"]

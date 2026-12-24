@@ -4,6 +4,8 @@ metadata:
   name: fleet-controller
   namespace: fleet
 spec:
+  # There is one controller, so waiting for its probe helps nobody: a stop pressed while it starts must reach it at once.
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: fleet-controller
   ports:
@@ -62,7 +64,7 @@ spec:
           # First start clones the repository, which can take minutes.
           startupProbe:
             httpGet: {path: /healthz, port: http}
-            periodSeconds: 2
+            periodSeconds: 1
             timeoutSeconds: 2
             failureThreshold: 300
           readinessProbe:

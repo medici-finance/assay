@@ -2,6 +2,8 @@ package brief
 
 import (
 	"path"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
@@ -61,6 +63,35 @@ func OwnCheck(existing []string, checks []api.Check) string {
 		}
 	}
 	return ""
+}
+
+var (
+	judgeName = regexp.MustCompile(`(?i)(^|/)(gnu)?makefile(\.[^/]*)?$|(^|/)(justfile|taskfile\.ya?ml|package\.json|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|\.?golangci\.(ya?ml|toml|json))$|` +
+		`\.(sh|bash|zsh|bats|py|js|mjs|cjs|ts|pl|rb|ps1|mk|cmake|awk|sed|jq|lua|php|tcl)$|(^|/)[^./]+$`)
+	testName = regexp.MustCompile(`(?i)(^|/)(tests?|testing|testlib|__tests__|specs?)/|_test\.[^/]+$|\.(test|spec)\.[^/]+$|(^|/)test_[^/]*$`)
+	aTest    = regexp.MustCompile(`(?i)_test\.[^/]+$|\.(test|spec)\.[^/]+$|(^|/)test_[^/]*$`)
+)
+
+// Judges sorts out which files of a change may decide what a check says. restore: scripts, tests and build files that were there and are
+// edited or deleted. drop: new ones that an old script could pick up, unless a check names them. The rows are run once more with the old
+// files, and a person looks when that says something else.
+func Judges(changed, existing []string, checks []api.Check) (restore, drop []string) {
+	var commands strings.Builder
+	for _, c := range checks {
+		commands.WriteString(c.Command + "\n")
+	}
+	for _, p := range changed {
+		judge := judgeName.MatchString(p) || testName.MatchString(p)
+		switch {
+		case !judge:
+		case slices.Contains(existing, p):
+			restore = append(restore, p)
+		case aTest.MatchString(p) || strings.Contains(commands.String(), path.Base(p)):
+		case testName.MatchString(p) || path.Base(p) == "conftest.py" || strings.Contains(commands.String(), path.Dir(p)+"/"):
+			drop = append(drop, p)
+		}
+	}
+	return restore, drop
 }
 
 // Unread names the checks whose Expect says something that no run can settle: neither an exit status nor quoted output. Such a check

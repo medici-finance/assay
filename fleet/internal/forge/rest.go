@@ -79,7 +79,11 @@ func (r rest) do(ctx context.Context, token, method, path string, in, out any) e
 		// A bad key says nothing about this write. Every job waits until the key is mended.
 		return fmt.Errorf("%s %s: the forge key was not accepted (401)", method, path)
 	case code >= 300:
-		return &apiError{status: code, text: tail(string(data))}
+		text := string(data)
+		if token != "" {
+			text = strings.ReplaceAll(text, token, "[redacted]") // before tail, which could cut it in half
+		}
+		return &apiError{status: code, text: tail(text)}
 	case err != nil:
 		return fmt.Errorf("%s %s: read answer: %w", method, path, err)
 	case out != nil:

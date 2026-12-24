@@ -20,6 +20,7 @@ type Spec struct {
 	Feedback   string  `json:"feedback,omitempty"` // why the last try was sent back
 	Try        int     `json:"try"`                // 1 for the first; worker loss does not raise it
 	RepoPath   string  `json:"repo_path"`          // path under the controller URL, e.g. /git/assay
+	Origin     string  `json:"origin,omitempty"`   // the repository on its forge, for the checkout's remote; programs read the forge and name from it
 	Subject    string  `json:"subject"`            // commit to check out
 	SubjectRef string  `json:"subject_ref"`        // ref that serves Subject
 	Base       string  `json:"base,omitempty"`     // review: diff Base..Subject
@@ -29,6 +30,14 @@ type Spec struct {
 	ModelToken string  `json:"model_token,omitempty"` // good for /model/ only: what an outside agent may be given
 	LeaseSecs  int     `json:"lease_seconds"`
 	LimitSecs  int     `json:"limit_seconds"`
+	Old        *Old    `json:"old,omitempty"` // check: how to run the same rows without the change, and with the scripts as they were
+}
+
+// Old says what a change is measured against: the commit it stands on, and which of its files may decide what a check says.
+type Old struct {
+	Parent  string   `json:"parent"`
+	Restore []string `json:"restore,omitempty"` // existing scripts and tests that the change edits or deletes
+	Drop    []string `json:"drop,omitempty"`    // new ones that an existing script could pick up
 }
 
 // RowResult is one executed check row.
@@ -49,6 +58,7 @@ type Result struct {
 	Bundle  []byte      `json:"bundle,omitempty"`  // build: git bundle Base..Head (ref refs/heads/result)
 	Subject string      `json:"subject,omitempty"` // review/check: commit actually examined
 	Rows    []RowResult `json:"rows,omitempty"`
+	Look    string      `json:"look,omitempty"` // check: every row passed, but a person must look first, and why
 }
 
 // Heartbeat is the reply to POST /attempt/heartbeat.

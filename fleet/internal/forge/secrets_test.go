@@ -127,3 +127,20 @@ func TestPushRefusesWhatIsNotALanding(t *testing.T) {
 		t.Errorf("main moved to %s", got)
 	}
 }
+
+// A forge that repeats the credential in its answer does not get it into an error, which is stored and shown.
+func TestCredentialInAnAPIAnswerIsHidden(t *testing.T) {
+	seen := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer "+secret {
+			seen++
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = fmt.Fprintf(w, "refused for %s%s", r.Header.Get("Authorization"), strings.Repeat("x", 990)) // the end alone would cut the key in half
+	}))
+	defer srv.Close()
+	_, err := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret)).OpenPRs(t.Context(), repo)
+	if s := fmt.Sprint(err); seen == 0 || !strings.Contains(s, "answered 403") || strings.Contains(s, secret) || strings.Contains(s, secret[len(secret)-6:]) {
+		t.Errorf("sent %d times: %s", seen, s)
+	}
+}

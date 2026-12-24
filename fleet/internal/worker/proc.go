@@ -167,6 +167,24 @@ func (p *procs) sweep(limit time.Duration, all bool) bool {
 	}
 }
 
+// reap waits for orphans while commands run, as an init does. Otherwise a program that waits for a process it
+// no longer owns to be gone would wait for ever: the dead process keeps its number until this worker takes it.
+func (p *procs) reap(ctx context.Context) {
+	for t := time.NewTicker(20 * time.Millisecond); ; {
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+		p.mu.Lock() // a child that was just started is in live before it can be seen here
+		for pid := deadChild(); pid > 0 && !p.live[pid]; pid = deadChild() {
+			reap(pid)
+		}
+		p.mu.Unlock()
+	}
+}
+
 // killAll ends every descendant and refuses new ones.
 func (p *procs) killAll() {
 	p.mu.Lock()

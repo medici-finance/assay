@@ -2,28 +2,29 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
 
-const resultRef = "refs/heads/result"
+const (
+	resultRef = "refs/heads/result"
+	mainRef   = "refs/remotes/origin/main"
+)
 
 // git runs one git command in the checkout and returns its trimmed output. Hooks and other programs an
 // agent may have put in the repository's configuration are switched off.
 func (w *worker) git(ctx context.Context, env []string, args ...string) (string, error) {
-	return w.gitIn(ctx, nil, env, args...)
-}
-
-func (w *worker) gitIn(ctx context.Context, stdin io.Reader, env []string, args ...string) (string, error) {
 	argv := append([]string{"git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
 		"-c", "commit.gpgsign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
 		"-c", "fetch.unpackLimit=1"}, args...)
-	res, err := w.procs.run(ctx, command{dir: w.repo, env: append(w.childEnv(), env...), argv: argv, stdin: stdin, timeout: 10 * time.Minute})
+	res, err := w.procs.run(ctx, command{dir: w.repo, env: append(w.childEnv(), env...), argv: argv, timeout: 10 * time.Minute})
 	if err != nil {
 		return "", err
 	}
@@ -45,10 +46,15 @@ func (w *worker) checkout(ctx context.Context) error {
 	auth := []string{"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader",
 		"GIT_CONFIG_VALUE_0=Authorization: Bearer " + w.cfg.Token}
 	giveUp := time.Now().Add(w.cfg.StartWait) // git does not say whether trying again can help
+	// Checks compare with main and read old commits, so they get what a clone has: all history, and origin/main.
+	want, depth := []string{s.SubjectRef}, []string{"--depth=50"}
+	if s.Kind == "check" {
+		want, depth = append(want, "+refs/heads/main:"+mainRef), nil
+	}
 	fetch := func(args ...string) error {
 		var last error
 		_ = w.retry(ctx, func() error {
-			_, last = w.git(ctx, auth, append(append([]string{"fetch", "--no-tags"}, args...), url, s.SubjectRef)...)
+			_, last = w.git(ctx, auth, slices.Concat([]string{"fetch", "--no-tags"}, args, []string{url}, want)...)
 			if time.Now().After(giveUp) {
 				return nil
 			}
@@ -59,7 +65,7 @@ func (w *worker) checkout(ctx context.Context) error {
 	if _, err := w.git(ctx, nil, "init", "-q"); err != nil {
 		return err
 	}
-	if err := fetch("--depth=50"); err != nil {
+	if err := fetch(depth...); err != nil {
 		return err
 	}
 	if head, err := w.git(ctx, nil, "rev-parse", "FETCH_HEAD^{commit}"); err != nil || head != s.Subject {
@@ -81,12 +87,17 @@ func (w *worker) checkout(ctx context.Context) error {
 		}
 	}
 	if s.Kind == "check" {
-		return w.keepPristine()
+		return w.keepPristine(ctx)
 	}
 	return w.workTree(ctx)
 }
 
 func (w *worker) workTree(ctx context.Context) error {
+	if o := w.spec.Origin; o != "" {
+		if _, err := w.git(ctx, nil, "remote", "add", "origin", o); err != nil {
+			return err
+		}
+	}
 	for _, args := range [][]string{
 		{"config", "user.name", "Assay fleet"}, {"config", "user.email", "fleet@localhost"},
 		{"checkout", "-q", "-B", "work", w.spec.Subject},
@@ -101,32 +112,72 @@ func (w *worker) workTree(ctx context.Context) error {
 	return w.seedGoCache()
 }
 
-// pristine is the fetched history, held where no child can reach it: the pack file has no name any more
-// once the first row's directories are made, and /proc/1/fd is closed to children.
+// pristine is the fetched history, held where no child can reach it: its files have no names any more once
+// the first row's directories are made, and /proc/1/fd is closed to children.
 type pristine struct {
-	pack    *os.File
-	shallow []byte
+	files []pristineFile
+	main  string // where main was
 }
 
-func (w *worker) keepPristine() error {
-	packs, err := filepath.Glob(filepath.Join(w.repo, ".git", "objects", "pack", "*.pack"))
+type pristineFile struct {
+	name string // below .git
+	file *os.File
+	sum  [sha256.Size]byte
+}
+
+func (w *worker) keepPristine(ctx context.Context) (err error) {
+	if w.pure.main, err = w.git(ctx, nil, "rev-parse", "--verify", mainRef); err != nil {
+		return err
+	}
+	dir := filepath.Join(w.repo, ".git")
+	packs, err := filepath.Glob(filepath.Join(dir, "objects", "pack", "*.pack"))
 	if err != nil || len(packs) != 1 {
 		return fmt.Errorf("fetch left %d packs, want 1 (%v)", len(packs), err)
 	}
-	if w.pure.pack, err = os.Open(packs[0]); err != nil {
-		return err
+	for _, p := range []string{packs[0], strings.TrimSuffix(packs[0], ".pack") + ".idx"} {
+		name, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		f := pristineFile{name: name}
+		if f.file, err = os.Open(p); err != nil {
+			return err
+		}
+		h := sha256.New()
+		if _, err := io.Copy(h, f.file); err != nil {
+			return err
+		}
+		h.Sum(f.sum[:0])
+		w.pure.files = append(w.pure.files, f)
 	}
-	w.pure.shallow, err = os.ReadFile(filepath.Join(w.repo, ".git", "shallow"))
-	if errors.Is(err, os.ErrNotExist) {
-		err = nil
+	return nil
+}
+
+// restore writes the kept files into the new repository, and fails if they are not what was fetched.
+func (p pristine) restore(dir string) error {
+	for _, f := range p.files {
+		if _, err := f.file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		out, err := os.OpenFile(filepath.Join(dir, f.name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o444)
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		_, err = io.Copy(io.MultiWriter(out, h), f.file)
+		if err := errors.Join(err, out.Close()); err != nil {
+			return err
+		}
+		if [sha256.Size]byte(h.Sum(nil)) != f.sum {
+			return errors.New("the fetched history was changed")
+		}
 	}
-	return err
+	return nil
 }
 
 // freshRow ends whatever the last row left, deletes all it could write, and makes a new repository with
-// Subject checked out. index-pack computes the name of every object from its content, so a checkout of
-// Subject is Subject even if the pack had been changed; no index, configuration or hook of an earlier
-// row is there to be read.
+// Subject checked out from the fetched history. No index, configuration or hook of an earlier row is there to
+// be read.
 func (w *worker) freshRow(ctx context.Context) error {
 	if !w.procs.sweep(5*time.Second, false) {
 		return errors.New("processes of an earlier row could not be killed")
@@ -137,15 +188,10 @@ func (w *worker) freshRow(ctx context.Context) error {
 	if _, err := w.git(ctx, nil, "init", "-q"); err != nil {
 		return err
 	}
-	if len(w.pure.shallow) > 0 {
-		if err := os.WriteFile(filepath.Join(w.repo, ".git", "shallow"), w.pure.shallow, 0o644); err != nil {
-			return err
-		}
-	}
-	if _, err := w.pure.pack.Seek(0, io.SeekStart); err != nil {
+	if err := w.pure.restore(filepath.Join(w.repo, ".git")); err != nil {
 		return err
 	}
-	if _, err := w.gitIn(ctx, w.pure.pack, nil, "index-pack", "--stdin"); err != nil {
+	if _, err := w.git(ctx, nil, "update-ref", mainRef, w.pure.main); err != nil {
 		return err
 	}
 	return w.workTree(ctx)

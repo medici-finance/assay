@@ -209,3 +209,24 @@ func TestForgePauseIsForAll(t *testing.T) {
 	}
 	r.expect(t, "the job", "queued wanted", `SELECT j.state||' '||e.state FROM jobs j JOIN effects e ON e.job_id=j.id`)
 }
+
+// A stop that nobody answered is asked again. It must arrive before a new controller writes or starts anything.
+func TestANewControllerWaitsForAStop(t *testing.T) {
+	r := newRig(t)
+	c := r.still(t)
+	c.Cfg.Settle = 700 * time.Millisecond
+	r.queue(t, c, "s/0")
+	set(t, c, "auto", 5, 1000)
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { defer close(ended); _ = c.Run(ctx) }()
+	defer func() { cancel(); <-ended }()
+	time.Sleep(300 * time.Millisecond)
+	if err := r.db.QueryRow(ctx, `UPDATE control SET stopped=true RETURNING stopped`).Scan(new(bool)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if n := r.count(t, `SELECT count(*) FROM attempts`); n != 0 {
+		t.Errorf("%d workers were started before the stop arrived", n)
+	}
+}

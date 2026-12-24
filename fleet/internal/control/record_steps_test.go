@@ -17,7 +17,7 @@ func TestEvidenceAndHistoryAreAppendOnly(t *testing.T) {
 	r.queue(t, c, "s/0")
 	id := r.attempt(t, "s/0", "check", "x")
 	r.sql(t, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass) VALUES (1,$1,'x','check','1',false)`, id)
-	for _, q := range []string{`UPDATE evidence SET pass=true`, `DELETE FROM evidence`, `UPDATE events SET actor='x'`, `DELETE FROM events`} {
+	for _, q := range []string{`UPDATE evidence SET pass=true`, `DELETE FROM evidence`, `UPDATE events SET actor='x'`, `DELETE FROM events`, `TRUNCATE evidence`, `TRUNCATE events`} {
 		if _, err := r.db.Exec(context.Background(), q); err == nil || !strings.Contains(err.Error(), "append-only") {
 			t.Errorf("%s: %v", q, err)
 		}

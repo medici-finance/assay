@@ -163,6 +163,7 @@ func TestModelKeyStaysHere(t *testing.T) {
 func TestCheckGetsNoModelToken(t *testing.T) {
 	f := setup(t, 1, "check", Config{})
 	f.exec(`UPDATE attempts SET subject=$1`, seed(t, f, "refs/heads/main", "main"))
+	f.exec(`UPDATE jobs SET built=true`) // the work is main itself, so there is no change to compare with
 	code, b := f.do(context.Background(), "GET", "/attempt", f.c.Token(1), nil)
 	if code != 200 || strings.Contains(b, f.c.ModelToken(1)) {
 		t.Errorf("%d %s", code, b)

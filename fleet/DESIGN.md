@@ -20,8 +20,8 @@ Inside a worker pod, code under test is kept from the token and from later check
 
 * `fleet worker` is PID 1, without capabilities and closed to ptrace and `/proc` reads; it refuses to start otherwise
   (`FLEET_WORKER_ALLOW_UNSAFE=1` is for tests). No init or shell may be put in front of it. The root file system is read-only.
-* Every check row gets a new checkout made from the fetched pack (held only as an open file of the worker, and hashed again each
-  time), and its own HOME, TMPDIR and GOCACHE. Everything the last row could write is deleted and every process killed first. A
+* Every check row gets a new checkout with all history and `origin/main`, made from the fetched pack (held only as an open file of the
+  worker, and hashed again each time), and its own HOME, TMPDIR and GOCACHE. Everything the last row could write is deleted and every process killed first. A
   row therefore cannot use a file that an earlier row built.
 * An outside agent (`FLEET_AGENT_CMD`) gets `model_token`, which is good for model calls only, never the attempt token.
 
@@ -51,6 +51,10 @@ Inside a worker pod, code under test is kept from the token and from later check
 5. The checks that gate a merge come from the brief as it was on main when the job was queued, never from the branch. A branch that
    touches its own brief, the check definitions, a protected path, or an existing script that one of its own checks runs is held for the
    owner. A check that ran no test at all is no pass. A check whose Expect only a person can read never lands by itself.
+   When all checks pass, the same worker runs them twice more: without the change, where at least one must fail, and with the change but
+   the old scripts, tests and build files, where all must pass. Otherwise the job waits for the owner with the reason, even if this
+   commit was approved before. Not seen by this: a change to the compiled program that a check runs, and a weaker script beside good
+   work when no check names it. Those are left to the review.
 6. Only the exact candidate commit that passed is landed. If main moved, a new candidate is made and checked.
 7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. A
    worker that cannot reach the controller for `lease_seconds` kills its own process group.

@@ -12,6 +12,7 @@ type procInfo struct {
 }
 
 func alterable(string) bool   { return true }
+func deadChild() int          { return 0 }
 func ownedByMe(string) bool   { return true }
 func (w *worker) ownSignals() {}
 

@@ -52,7 +52,9 @@ func TestReview2RestoredDatabaseWithoutTheJob(t *testing.T) {
 	on(t, c, "on")
 	eventually(t, "landed", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`) == 1 })
 	done()
-	if _, err := r.db.Exec(ctx, `TRUNCATE jobs, attempts, candidates, evidence, bundles, effects, records, events, writes, usage; UPDATE control SET intake_sha='', intake_at=NULL, intake_try=NULL`); err != nil {
+	if _, err := r.db.Exec(ctx, `ALTER TABLE evidence DISABLE TRIGGER USER; ALTER TABLE events DISABLE TRIGGER USER;
+		TRUNCATE jobs, attempts, candidates, evidence, bundles, effects, records, events, writes, usage;
+		ALTER TABLE evidence ENABLE TRIGGER USER; ALTER TABLE events ENABLE TRIGGER USER; UPDATE control SET intake_sha='', intake_at=NULL, intake_try=NULL`); err != nil {
 		t.Fatal(err)
 	}
 	// The simulated worker writes the same text every time; a real one does not. Main moves on, so that there is something to write.

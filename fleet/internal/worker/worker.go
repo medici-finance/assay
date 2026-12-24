@@ -146,6 +146,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return errors.New("spec has no lease")
 	}
 	go w.heartbeat(life, asked)
+	go w.procs.reap(life)
 
 	work, cancelWork := context.WithCancelCause(life)
 	defer cancelWork(nil)

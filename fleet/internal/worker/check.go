@@ -1,11 +1,14 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 )
@@ -24,8 +27,12 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 		failed = append(failed, row.ID+": "+why)
 		row.Pass, row.Output = false, row.Output+"\n[fleet: "+why+"]"
 	}
+	began := time.Now()
+	took := map[string]time.Duration{}
 	for _, c := range w.spec.Checks { // every frozen row is reported
-		row, why, err := w.row(ctx, c)
+		start := time.Now()
+		row, why, err := w.row(ctx, c, nil)
+		took[c.ID] = time.Since(start)
 		if err != nil {
 			return nil, err
 		}
@@ -36,13 +43,75 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 	}
 	if len(failed) > 0 {
 		res.Outcome, res.Detail = "wrong", strings.Join(failed, "\n")
+	} else if w.spec.Old != nil {
+		res.Look = w.look(ctx, took, time.Duration(w.spec.LimitSecs)*time.Second*3/4-time.Since(began))
 	}
-	return res, nil
+	return res, ctx.Err()
+}
+
+// look asks what the passes are worth: at least one row must fail without the change, and every row must pass with the scripts and
+// tests as they were before it. It gives the reason why a person must look, "" when none must. It never makes a pass a failure.
+func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit time.Duration) string {
+	old := w.spec.Old
+	if limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limit)
+		defer cancel()
+	}
+	rows := slices.Clone(w.spec.Checks)
+	slices.SortStableFunc(rows, func(a, b api.Check) int { return cmp.Compare(took[a.ID], took[b.ID]) }) // the first failure is enough
+	tells := false
+	for _, c := range rows {
+		_, why, err := w.row(ctx, c, func() error { return w.gitAll(ctx, []string{"reset", "-q", "--hard", old.Parent}) })
+		if err != nil {
+			return "The checks pass, but there was no time to run them without the change (" + err.Error() + ")."
+		}
+		if tells = why != "" && !strings.HasPrefix(why, "not run") && !strings.HasPrefix(why, "no verdict: timed out"); tells {
+			break
+		}
+	}
+	if !tells {
+		return "Every check passes without this change too, so they do not show that it works."
+	}
+	if len(old.Restore)+len(old.Drop) == 0 {
+		return ""
+	}
+	before := func() error {
+		cmds := [][]string{append([]string{"--literal-pathspecs", "rm", "-rfq", "--ignore-unmatch", "--"}, slices.Concat(old.Restore, old.Drop)...)}
+		if len(old.Restore) > 0 {
+			cmds = append(cmds, append([]string{"--literal-pathspecs", "checkout", "-q", old.Parent, "--"}, old.Restore...))
+		}
+		return w.gitAll(ctx, append(cmds, []string{"commit", "-q", "--allow-empty", "--no-verify", "-m", "the change, with the scripts and tests as they were"})...)
+	}
+	names := slices.Concat(old.Restore, old.Drop)
+	if len(names) > 4 {
+		names = append(names[:4:4], fmt.Sprintf("%d more", len(names)-4))
+	}
+	files := strings.Join(names, ", ")
+	for _, c := range w.spec.Checks {
+		_, why, err := w.row(ctx, c, before)
+		if err != nil {
+			return "The change edits or adds " + files + ", and there was no time to run the checks without that (" + err.Error() + ")."
+		}
+		if why != "" {
+			return "Check " + c.ID + " passes only because the change also edits or adds " + files + ". With those as they were before, it fails (" + why + ")."
+		}
+	}
+	return ""
+}
+
+func (w *worker) gitAll(ctx context.Context, cmds ...[]string) error {
+	for _, args := range cmds {
+		if _, err := w.git(ctx, nil, args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // row runs one check in a checkout, HOME, TMPDIR and GOCACHE of its own, so that nothing it does can change
-// what a later row sees. why is empty for a pass.
-func (w *worker) row(ctx context.Context, c api.Check) (row api.RowResult, why string, err error) {
+// what a later row sees. arrange, if any, changes the checkout first. why is empty for a pass.
+func (w *worker) row(ctx context.Context, c api.Check, arrange func() error) (row api.RowResult, why string, err error) {
 	row = api.RowResult{ID: c.ID, Command: c.Command, ExitCode: -1, OutputSHA: sha(nil)}
 	if why := commandRefused(c.Command); why != "" {
 		return row, "not run: " + why, nil
@@ -57,6 +126,11 @@ func (w *worker) row(ctx context.Context, c api.Check) (row api.RowResult, why s
 		return row, "not run: no clean checkout after an earlier row: " + err.Error(), nil
 	}
 	w.ran = true
+	if arrange != nil {
+		if err := arrange(); err != nil {
+			return row, "", err
+		}
+	}
 	// The same shell the rows have been run with so far.
 	res, err := w.procs.run(ctx, command{dir: w.repo, env: w.childEnv(), timeout: w.cfg.RowTimeout,
 		argv: []string{"bash", "-o", "pipefail", "-c", c.Command}})

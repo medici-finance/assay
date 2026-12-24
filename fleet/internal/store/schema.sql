@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE INDEX IF NOT EXISTS jobs_state ON jobs (state, priority DESC, id);
 
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS looked_sha text NOT NULL DEFAULT '';  -- head whose checks proved too little; the owner was asked
+
 CREATE TABLE IF NOT EXISTS attempts (
   id         bigserial PRIMARY KEY,
   job_id     bigint NOT NULL REFERENCES jobs(id),
@@ -183,3 +185,5 @@ CREATE OR REPLACE FUNCTION no_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END $$;
 CREATE OR REPLACE TRIGGER events_fixed BEFORE UPDATE OR DELETE ON events FOR EACH ROW EXECUTE FUNCTION no_change();
 CREATE OR REPLACE TRIGGER evidence_fixed BEFORE UPDATE OR DELETE ON evidence FOR EACH ROW EXECUTE FUNCTION no_change();
+CREATE OR REPLACE TRIGGER events_kept BEFORE TRUNCATE ON events FOR EACH STATEMENT EXECUTE FUNCTION no_change();
+CREATE OR REPLACE TRIGGER evidence_kept BEFORE TRUNCATE ON evidence FOR EACH STATEMENT EXECUTE FUNCTION no_change();

@@ -413,6 +413,39 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// A process that lost its parent and ended is gone at once, not only when the row ends.
+func TestOrphansReaped(t *testing.T) {
+	c := newController(t, "check")
+	c.spec.Checks = []api.Check{{ID: "1", Expect: "output is `gone`",
+		Command: `p=$(sh -c 'sleep 0.2 >/dev/null & echo $!'); kill -0 $p || exit 3; sleep 0.8; kill -0 $p 2>/dev/null || echo gone`}}
+	if r := c.finish(); r.Outcome != "ok" {
+		t.Fatalf("%s\n%+v", r.Detail, r.Rows)
+	}
+}
+
+// Rows read old commits and compare with main, as they can in a clone.
+func TestCheckHasHistory(t *testing.T) {
+	c := newController(t, "check")
+	who := []string{"git", "-c", "user.name=t", "-c", "user.email=t@t"}
+	parent := c.spec.Subject
+	for range 60 { // more than a shallow fetch would bring
+		parent = run(t, c.repo, append(who, "commit-tree", parent+"^{tree}", "-p", parent, "-m", "x")...)
+	}
+	main := run(t, c.repo, append(who, "commit-tree", parent+"^{tree}", "-p", parent, "-m", "landed meanwhile")...)
+	subject := run(t, c.repo, append(who, "commit-tree", parent+"^{tree}", "-p", parent, "-m", "candidate")...)
+	run(t, c.repo, "git", "update-ref", "refs/heads/main", main)
+	run(t, c.repo, "git", "update-ref", c.spec.SubjectRef, subject)
+	old := c.spec.Base
+	c.spec.Subject, c.spec.Origin = subject, "https://forge.invalid/example/repo.git"
+	for _, id := range []string{"1", "2"} { // the second row too, after the first moved main
+		c.spec.Checks = append(c.spec.Checks, api.Check{ID: id, Expect: "output contains `" + parent + "` and `" + main + "` and `" + c.spec.Origin + "`",
+			Command: "git merge-base --is-ancestor " + old + " HEAD && git merge-base origin/main HEAD && git rev-parse origin/main && git remote get-url origin && git update-ref refs/remotes/origin/main " + old})
+	}
+	if r := c.finish(); r.Outcome != "ok" {
+		t.Fatalf("%s\n%+v", r.Detail, r.Rows)
+	}
+}
+
 // Everything that is not a clear pass is a wrong result, and says why.
 func TestCheckNotPassed(t *testing.T) {
 	c := newController(t, "check")
