@@ -573,6 +573,11 @@
     },
     {
       "class": "test",
+      "pattern": "fleet/tools/agree/agree.py",
+      "reason": "comparison harness: runs the check rows of landed briefs with the fleet worker and with statusgen verifyrun in throwaway containers and reports the rows that differ; never an operator entrypoint"
+    },
+    {
+      "class": "test",
       "pattern": "fleet/tools/uitest/**",
       "reason": "browser-board test suite with its made-up fleet, stub server and screenshots; run by node during board work, never an operator entrypoint"
     },
