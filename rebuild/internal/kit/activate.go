@@ -21,13 +21,13 @@ type Manifest struct {
 	Component string   `yaml:"component"`
 	Provides  []string `yaml:"provides"`
 	Inject    struct {
-		Required []struct {
-			Key string `yaml:"key"`
-		} `yaml:"required"`
-		Optional []struct {
-			Key string `yaml:"key"`
-		} `yaml:"optional"`
+		Required []manifestInjectKey `yaml:"required"`
+		Optional []manifestInjectKey `yaml:"optional"`
 	} `yaml:"inject"`
+}
+
+type manifestInjectKey struct { // its name shows in error messages
+	Key string `yaml:"key"`
 }
 
 // FindManifests lists every component.yaml below root, and the nested checkouts it did not enter, relative to root.
@@ -83,7 +83,7 @@ func DiscoverManifests(root string) (found []Manifest, skipped []string, err err
 		if err != nil {
 			skip(path + ": unreadable: " + err.Error())
 		} else if err := yaml.Unmarshal(data, &m); err != nil {
-			skip(path + ": unparseable: " + err.Error())
+			skip(path + ": unparseable: " + OldNames(err, "into kit.Manifest", "into deskkit.componentManifest", "into kit.", "into deskkit.").Error())
 		} else if strings.TrimSpace(m.Component) == "" {
 			skip(path + ": carries no component: name")
 		} else {

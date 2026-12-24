@@ -285,7 +285,8 @@ func appendEntries(all []Entry, path string) ([]Entry, error) {
 			if base := filepath.Base(path); base != auditFile {
 				where = " of " + base
 			}
-			return nil, Unverifiable(fmt.Sprintf("malformed audit line %d%s"+recoverAdvice, n, where, "line"), err)
+			return nil, Unverifiable(fmt.Sprintf("malformed audit line %d%s"+recoverAdvice, n, where, "line"),
+				OldNames(err, "type kit.", "type deskkit."))
 		}
 		all = append(all, e)
 	}
