@@ -103,7 +103,16 @@ func (v *View) signedOff(ref string) (readme string, text []byte, err error) {
 	default:
 		return bad("refusing: brief %s status is %q, not verified (or implemented with a recorded **VERIFY: PASS**) — nothing to sign off", id, row.Status)
 	}
-	out, err := editBoardRow(string(raw), num, func(set func(column, to string), get func(string) string) {
+	out, err := closeRow(string(raw), num, stamp, verified)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: %w", readme, err)
+	}
+	return readme, []byte(out), nil
+}
+
+// closeRow marks a row done under a reviewer's stamp, which joins what the Reviewed cell already says.
+func closeRow(raw, num, stamp, verified string) (string, error) {
+	return editBoardRow(raw, num, func(set func(column, to string), get func(string) string) {
 		set("status", "done")
 		if verified != "" {
 			set("verified", verified)
@@ -117,10 +126,6 @@ func (v *View) signedOff(ref string) (readme string, text []byte, err error) {
 			set("reviewed", stamp+"; prior "+was)
 		}
 	})
-	if err != nil {
-		return "", nil, fmt.Errorf("%s: %w", readme, err)
-	}
-	return readme, []byte(out), nil
 }
 
 // heldRow refuses evidence in which a row still says it was held.

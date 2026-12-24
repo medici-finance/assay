@@ -408,17 +408,20 @@ func (j *rowJudge) speaksFor(p string) bool {
 	case verifyWritten(p):
 		return false
 	}
-	return slices.ContainsFunc(j.declared, func(d string) bool {
-		if dir := strings.TrimSuffix(d, "/"); dir != "" && covers(dir, p) {
+	return slices.ContainsFunc(j.declared, func(d string) bool { return declares(d, p) })
+}
+
+// declares is whether a declared path, directory or pattern takes a path in.
+func declares(d, p string) bool {
+	if dir := strings.TrimSuffix(d, "/"); dir != "" && covers(dir, p) {
+		return true
+	}
+	for q := p; !in(q, "", ".", "/"); q = path.Dir(q) {
+		if ok, _ := path.Match(d, q); ok {
 			return true
 		}
-		for q := p; q != "."; q = path.Dir(q) {
-			if ok, _ := path.Match(d, q); ok {
-				return true
-			}
-		}
-		return false
-	})
+	}
+	return false
 }
 
 func declaredEntries(have, more []string) []string {

@@ -341,7 +341,7 @@ var modes = []mode{
 		return v.TranscribeVerdict(a.on("dry-run"), a.str("pubkey"))
 	}},
 	{flag: "close-verify", oneRoot: true, run: func(a *line, v *board.View) int { return v.CloseVerify(a.str("close-verify")) }},
-	{flag: "auto-flip-model", oneRoot: true},
+	{flag: "auto-flip-model", oneRoot: true, run: func(a *line, v *board.View) int { return v.AutoFlipModel(a.on("dry-run"), a.on("check")) }},
 	{flag: "alarms", oneRoot: true, run: plain((*board.View).Alarms)},
 	{flag: "verif-backlog", oneRoot: true, run: backlog},
 	{flag: "trend", oneRoot: true, run: backlog},
