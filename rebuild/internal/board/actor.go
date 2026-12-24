@@ -146,6 +146,9 @@ func (v *View) history(args ...string) (string, error) {
 }
 
 func historyGit(root string, args ...string) *exec.Cmd {
+	if args[0] == "blame" { // blame.ignoreRevsFile would hand lines to an earlier author
+		args = append([]string{"blame", "--no-ignore-revs-file"}, args[1:]...)
+	}
 	cmd := exec.Command("git", append([]string{"--no-replace-objects", "-c", "diff.algorithm=myers", "-C", root}, args...)...)
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
@@ -229,7 +232,7 @@ func (v *View) authorOf(commit string) (by author, doubt string, err error) {
 		err   error
 	}
 	r := once(v, "author "+commit, func() (r result) {
-		_, raw, err := v.git.object(commit)
+		_, raw, err := v.strict().object(commit)
 		if err != nil {
 			return result{err: fmt.Errorf("git cat-file commit %.12s: %v", commit, err)}
 		}
