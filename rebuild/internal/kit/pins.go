@@ -267,3 +267,18 @@ func CheckPins(root string) PinCheckResult {
 	return PinCheckResult{State: PinCheckedFailed, Reasons: reasons, Summary: fmt.Sprintf(
 		"checked-failed: %d rule violation(s) in %s", len(reasons), path)}
 }
+
+const DeskTools = "desk-tools"
+
+var deskToolsAsset = regexp.MustCompile(`^` + DeskTools + `-` + goosNames + `-[a-z0-9]+(\.exe|\.tar\.gz)?$`)
+
+// DeskToolsPlatformArtifacts are the pin lines of one platform's binaries, or none when platform is no <os>-<arch>.
+func DeskToolsPlatformArtifacts(platform string) (names []string) {
+	base := DeskTools + "-" + platform
+	for _, name := range []string{base, base + ".tar.gz"} {
+		if deskToolsAsset.MatchString(name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
