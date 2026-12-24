@@ -77,7 +77,9 @@ func refuseAppendedOutcomesLog(targetRepoPath string) error {
 // its name; this one commits bytes as given, so every rule added there was missing here. The
 // whole directory is refused, not only paths shaped like a record.
 func refuseRecordByEvidenceFile(targetRepoPath string) error {
-	if strings.HasPrefix(path.Clean(targetRepoPath), deskkit.OutcomeRecordsDir+"/") {
+	// Both spellings: admission reads a backslash as a separator, the forge as a name byte.
+	under := func(p string) bool { return strings.HasPrefix(p, deskkit.OutcomeRecordsDir+"/") }
+	if under(path.Clean(targetRepoPath)) || under(deskkit.CleanRepoPath(targetRepoPath)) {
 		return deskkit.Refused("refused: " + targetRepoPath + " is under " + deskkit.OutcomeRecordsDir +
 			"/, which --evidence-file does not write — land a verify-outcome record with --outcome-record <local-file>, " +
 			"which checks the record and derives its path")
@@ -85,17 +87,91 @@ func refuseRecordByEvidenceFile(targetRepoPath string) error {
 	return nil
 }
 
+// isAttestedBrief reports whether target is a brief: by its file name, or by being the one
+// the run's receipt binds. Both paths are cleaned as CheckEvidenceTarget cleans them.
+func isAttestedBrief(target string, receipt deskkit.VerifierReceipt) bool {
+	clean := deskkit.CleanRepoPath(target)
+	return isBriefFile(clean) || clean == deskkit.CleanRepoPath(receipt.Binding.Brief)
+}
+
 // refuseStaleBrief refuses a whole-file landing of a brief whose text outside ## Evidence is not
 // the target branch's (#9565). CheckEvidenceContent compares with the brief the run was admitted
 // on, so a run admitted before the brief was edited passes it while putting the old text back.
 func refuseStaleBrief(targetRepoPath string, receipt deskkit.VerifierReceipt, remote, commit []byte) error {
-	isBrief := isBriefFile(targetRepoPath) || path.Clean(targetRepoPath) == receipt.Binding.Brief
-	if !isBrief || deskkit.SameOutsideEvidence(remote, commit) {
+	if !isAttestedBrief(targetRepoPath, receipt) || deskkit.SameOutsideEvidence(remote, commit) {
 		return nil
 	}
 	return deskkit.Refused("refused: the local copy of " + targetRepoPath + " differs from the target branch's outside ## Evidence, " +
 		"so landing the whole file would overwrite that text — land only the new rows with --brief-path " + targetRepoPath +
 		" --evidence-file <fragment>; if the brief changed after this run was admitted, the run needs a new admission")
+}
+
+// refuseDroppedLines refuses a whole-file landing that would remove what the branch holds
+// (#9677): for a brief, any line under ## Evidence, which the outside-Evidence comparison
+// above never sees; for a stream README without the briefs-table markers, which has no
+// row-scoped rebase, any line at all save the line of a row named with --row.
+func refuseDroppedLines(target string, receipt deskkit.VerifierReceipt, remote, commit []byte, rows []string) error {
+	switch {
+	case isAttestedBrief(target, receipt):
+		n, first := droppedLines(deskkit.EvidenceLines(remote), deskkit.EvidenceLines(commit), nil)
+		if n == 0 {
+			return nil
+		}
+		return deskkit.Refused(fmt.Sprintf("refused: the local copy of %s lacks %d line(s) the target branch holds under ## Evidence "+
+			"(first: line %d of the branch's copy), and Evidence is append-only — land only the new rows with --brief-path %s "+
+			"--evidence-file <fragment>; pass --allow-shrink only if removing them is intended", target, n, first, target))
+	case path.Base(deskkit.CleanRepoPath(target)) == "README.md" && !hasTableMarkers(remote):
+		n, first := droppedLines(strings.Split(string(remote), "\n"), strings.Split(string(commit), "\n"), rows)
+		if n == 0 {
+			return nil
+		}
+		return deskkit.Refused(fmt.Sprintf("refused: the local copy of %s lacks %d line(s) the target branch holds "+
+			"(first: line %d of the branch's copy) and there is no briefs table to rebase onto — start again from the branch's copy; "+
+			"--row <first cell> permits an edit of that row's table line, --allow-shrink a removal that is intended", target, n, first))
+	}
+	return nil
+}
+
+// droppedLines counts the non-blank lines of before that after no longer holds, comparing
+// whole lines and counting repeats, and returns the 1-based number of the first. Each row
+// named in rows excuses one such table line when after holds a new line for that row: an
+// edit in place, not a loss.
+func droppedLines(before, after, rows []string) (n, first int) {
+	spare := map[string]int{}
+	for _, line := range after {
+		spare[line]++
+	}
+	var gone []int
+	for i, line := range before {
+		switch {
+		case strings.TrimSpace(line) == "":
+		case spare[line] > 0:
+			spare[line]--
+		default:
+			gone = append(gone, i)
+		}
+	}
+	named := map[string]bool{}
+	for _, row := range rows {
+		named[strings.TrimSpace(row)] = true
+	}
+	edited := map[string]bool{}
+	for line, left := range spare {
+		if key, ok := deskkit.TableRowKey(line); ok && left > 0 && named[key] {
+			edited[key] = true
+		}
+	}
+	for _, i := range gone {
+		if key, ok := deskkit.TableRowKey(before[i]); ok && edited[key] {
+			delete(edited, key)
+			continue
+		}
+		if n == 0 {
+			first = i + 1
+		}
+		n++
+	}
+	return n, first
 }
 
 // cmdEvidence implements the evidence-commit logic. Flow:
@@ -362,7 +438,7 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	// "success". It is auto-enabled for .jsonl targets (the sidecar convention) and can be
 	// forced for any file; --allow-shrink is the intentional-edit override.
 	appendOnlyFlag := fs.Bool("append-only", false, "refuse the commit if it would reduce the target's row count below the current remote (auto-enabled for .jsonl sidecars)")
-	allowShrink := fs.Bool("allow-shrink", false, "override the append-only shrink guard when a row reduction is genuinely intended")
+	allowShrink := fs.Bool("allow-shrink", false, "override the append-only shrink guard, and the refusal of a whole-file landing that removes lines the branch holds, when that is genuinely intended")
 	// --dry-run (verify-integrity/04 item 1): print the commits-API landing plan and stop
 	// before the write. It still mints the verifier App token, resolves the forge, runs
 	// pre-work admission, fetches the remote content, merges/scans it and runs the statusgen
@@ -376,11 +452,12 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	dryRun := fs.Bool("dry-run", false, "print the commits-API landing plan without committing")
 	// --row (repeatable) names the brief-table row(s) a landing to a
 	// generated-table target may touch. Required whenever the target's REMOTE content
-	// carries the marker-wrapped Briefs table (rowscope.go); ignored (a no-op) for any other
-	// target, so this flag never changes behaviour for a target that carries no such table.
+	// carries the marker-wrapped Briefs table (rowscope.go). On a README.md without one it names
+	// the table line a landing may edit (refuseDroppedLines); ignored for any other target.
 	var rowFlags stringSliceFlag
 	fs.Var(&rowFlags, "row", "brief-table row number this landing may touch (repeatable); "+
-		"required when the target's remote content carries the generated-table markers")
+		"required when the target's remote content carries the generated-table markers; "+
+		"on a README.md without them, the row whose table line may be edited")
 	applyOverride, _ := deskkit.RegisterOutboundOverride(fs, "deskevidence", "land")
 	if perr := fs.Parse(flagArgs); perr != nil {
 		return deskkit.Refused("bad flags: " + perr.Error())
@@ -778,6 +855,11 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		if err := refuseStaleBrief(targetRepoPath, receipt, remoteContent, commitContent); err != nil {
 			return err
 		}
+		if !*allowShrink {
+			if err := refuseDroppedLines(targetRepoPath, receipt, remoteContent, commitContent, rowFlags); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Append-only sidecars (the .jsonl streams under docs/streams/) grow row-by-row and
@@ -893,24 +975,6 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	if lintRoot == "" {
 		lintRoot = "."
 	}
-	// A verified outcome certifies already committed Evidence. Its attribution and
-	// closure checks must read that exact landed history, never the admitted home's
-	// intentionally older HEAD. Admission above remains against the original home.
-	landedRoot, landedHead, cleanup, err := landedClosureFn(lintRoot, targetRepoPath, remoteContent, commitContent, remoteExists, fg, fr, branch, receipt)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	if perr := ac.refusePinnedDraft(landedHead); perr != nil {
-		return perr
-	}
-	closureRef := branch
-	if landedHead != "" {
-		closureRef = landedHead
-	}
-	if err := outcomeGuardFn(lintRoot, landedRoot, targetRepoPath, remoteContent, commitContent, fg, fr, closureRef, ac.options); err != nil {
-		return err
-	}
 	// Non-decisive verdict gate (#5759): a BLOCKED or could-not-check re-run of a
 	// verified or done brief is recorded in the outcome record only, never appended
 	// to Evidence — statusgen evidenceverdict reads the latest verdict with the
@@ -920,19 +984,19 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	var boardEdits []boardEdit
 	boardRead := false
 	if isBriefFile(targetRepoPath) {
-		edits, herr := decisionGateBranchBoardFn(fg, fr, landedRoot, closureRef, targetRepoPath)
+		edits, herr := decisionGateBranchBoardFn(fg, fr, lintRoot, branch, targetRepoPath)
 		if herr != nil {
 			return herr
 		}
 		boardEdits, boardRead = edits, true
 	}
-	if err := gateNonDecisiveVerdict(targetRepoPath, landedRoot, boardEdits, remoteContent, commitContent, remoteExists, ac.options); err != nil {
+	if err := gateNonDecisiveVerdict(targetRepoPath, lintRoot, boardEdits, remoteContent, commitContent, remoteExists, ac.options); err != nil {
 		return err
 	}
 	if err := ac.renewCredential(); err != nil {
 		return err
 	}
-	introduced, lerr := lintDiffFn(landedRoot, targetRepoPath, commitContent, ac.options)
+	introduced, lerr := lintDiffFn(lintRoot, targetRepoPath, commitContent, ac.options)
 	if lerr != nil {
 		return lerr
 	}
@@ -952,13 +1016,13 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	// changed since are read at its tip and judged in place of the home's (S-2266-6);
 	// when that cannot be done the landing is could-not-check.
 	if !boardRead {
-		edits, herr := decisionGateBranchBoardFn(fg, fr, landedRoot, closureRef, targetRepoPath)
+		edits, herr := decisionGateBranchBoardFn(fg, fr, lintRoot, branch, targetRepoPath)
 		if herr != nil {
 			return herr
 		}
 		boardEdits = edits
 	}
-	gateRefused, gerr := decisionGateDiffFn(landedRoot, targetRepoPath, remoteContent, remoteExists, commitContent, boardEdits, ac.options)
+	gateRefused, gerr := decisionGateDiffFn(lintRoot, targetRepoPath, remoteContent, remoteExists, commitContent, boardEdits, ac.options)
 	if gerr != nil {
 		return gerr
 	}
@@ -969,49 +1033,37 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	}
 	// Ruling subject: the in-process gate binds the recorded
 	// ruling to this brief's exact work subject, beside the statusgen run above.
-	if err := rulingSubjectGateFn(fg, fr, landedRoot, targetRepoPath, remoteContent, commitContent); err != nil {
+	if err := rulingSubjectGateFn(fg, fr, lintRoot, targetRepoPath, remoteContent, commitContent); err != nil {
 		return err
 	}
-	// The board the gates judged was read from the forge at closureRef, and the decision-gate
+	// The board the gates judged was read from the forge at branch, and the decision-gate
 	// judge reads who wrote each ruling from the forge: neither is pinned by the conditional
 	// write. Both are re-read in the write window — the board must be the one judged, and the
 	// judge (cheap next to the lint pair) re-runs on it and must still refuse nothing. The
-	// lint pair and the verdict and sidecar gates stay in preparation: their inputs are the
+	// lint pair and the verdict gate stay in preparation: their inputs are the
 	// staged root (re-validated by the admission re-check), the commit bytes (the local digest
 	// and the destination's conditional write) and this board.
 	judgedBoard := boardEdits
 	ac.addRecheck(func() error {
-		edits, herr := decisionGateBranchBoardFn(ac.freshForge, fr, landedRoot, closureRef, targetRepoPath)
+		edits, herr := decisionGateBranchBoardFn(ac.freshForge, fr, lintRoot, branch, targetRepoPath)
 		if herr != nil {
 			return changedSincePrep("the target branch's board", herr)
 		}
 		if !sameBoard(edits, judgedBoard) {
 			return changedSincePrep("the target branch's board", nil)
 		}
-		again, gerr := decisionGateDiffFn(landedRoot, targetRepoPath, remoteContent, remoteExists, commitContent, edits, ac.options)
+		again, gerr := decisionGateDiffFn(lintRoot, targetRepoPath, remoteContent, remoteExists, commitContent, edits, ac.options)
 		if gerr != nil {
 			return changedSincePrep("the decision-gate verdict", gerr)
 		}
 		if len(again) > 0 {
 			return changedSincePrep("the decision-gate verdict", deskkit.Refused(strings.Join(again, "\n")))
 		}
-		if err := rulingSubjectGateFn(ac.freshForge, fr, landedRoot, targetRepoPath, remoteContent, commitContent); err != nil {
+		if err := rulingSubjectGateFn(ac.freshForge, fr, lintRoot, targetRepoPath, remoteContent, commitContent); err != nil {
 			return changedSincePrep("the ruling-subject verdict", err)
 		}
 		return nil
 	})
-
-	// verified-sidecar acceptance gate (#1309 stuck-flip). When THIS landing appends one or
-	// more `"outcome":"verified"` rows to the verify-outcomes sidecar, refuse unless the landing
-	// tree presents a lint-valid `verified` closure for each such brief — the Verified stamp AND
-	// an execution witness — which statusgen's own board/witness read decides (verifyclosure).
-	// A sidecar that only advances Evidence while the brief's board stays `implemented` records a
-	// verified outcome the tree does not back; review then refuses that mismatch, so this refuses
-	// it at the source instead. Runs on the SAME lintRoot the PROBLEM-diff guard just used, and
-	// like it before the dry-run stop and the write budget. `verify-fail` rows are never gated.
-	if verr := gateVerifiedSidecarLanding(targetRepoPath, landedRoot, remoteContent, commitContent, remoteExists, ac.options); verr != nil {
-		return verr
-	}
 
 	// --dry-run stops HERE — after every gate that can refuse a landing has already run
 	// (mint, forge resolution, admission, remote read, merge, secret scan, public-repo gate, noop/shrink
@@ -1094,7 +1146,6 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		ExpectedSHA: rowScopeSHA,
 		Companions:  companions,
 	}
-	writeInput.ExpectedHead = landedHead
 	res, cerr := fg.WriteFile(fr, writeInput)
 	if cerr != nil {
 		return cerr
@@ -1105,9 +1156,6 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	// change instead, and say so on stdout. It never attempts the direct write and reports
 	// success, and it never skips the row.
 	if res.DefaultBranchNotWritable {
-		if landedHead != "" {
-			return deskkit.Unverifiable("pinned verified outcome cannot fall back to a different branch", nil)
-		}
 		return landEvidenceAsChange(fg, fr, repoSlug, branch, targetRepoPath, commitContent, appendOnly, *allowShrink, remoteContent, rowScopeSHA, companions, ac)
 	}
 

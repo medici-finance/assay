@@ -157,21 +157,43 @@ func verifierLoad(root string) (verifierLocal, error) {
 	return r, nil
 }
 
-// withoutEvidence permits only the Evidence section to change after execution.
-// Status lives in the separate stream index; Verify commands and all brief inputs
-// remain bound to the dispatched source.
-func withoutEvidence(b []byte) []byte {
-	var out []string
+// walkEvidence visits b's lines, saying which sit in a ## Evidence section (its heading
+// included). One walk, so what admission digests and what a landing must not drop are exact
+// complements.
+func walkEvidence(b []byte, visit func(line string, inEvidence bool)) {
 	inEvidence := false
 	for _, line := range strings.Split(string(b), "\n") {
 		if strings.HasPrefix(line, "## ") {
 			inEvidence = strings.TrimSpace(strings.TrimPrefix(line, "## ")) == "Evidence"
 		}
+		visit(line, inEvidence)
+	}
+}
+
+// withoutEvidence permits only the Evidence section to change after execution.
+// Status lives in the separate stream index; Verify commands and all brief inputs
+// remain bound to the dispatched source.
+func withoutEvidence(b []byte) []byte {
+	var out []string
+	walkEvidence(b, func(line string, inEvidence bool) {
 		if !inEvidence {
 			out = append(out, line)
 		}
-	}
+	})
 	return []byte(strings.TrimSpace(strings.Join(out, "\n")))
+}
+
+// EvidenceLines returns b's lines with every line outside a ## Evidence section blanked, so
+// each line keeps its number.
+func EvidenceLines(b []byte) []string {
+	var out []string
+	walkEvidence(b, func(line string, inEvidence bool) {
+		if !inEvidence {
+			line = ""
+		}
+		out = append(out, line)
+	})
+	return out
 }
 
 // SameOutsideEvidence reports whether two copies of a brief carry the same text outside their
@@ -740,7 +762,7 @@ func CheckVerifierEvidenceWithForge(root, repo, target string, f Forge) (Verifie
 // verifierBriefKey returns the attested brief's <stream> and <NN> when it sits
 // at docs/streams/<stream>/brief-<NN>-*.md.
 func (r VerifierReceipt) verifierBriefKey() (stream, nn string, ok bool) {
-	dir, base := path.Split(cleanRepoPath(r.Binding.Brief))
+	dir, base := path.Split(CleanRepoPath(r.Binding.Brief))
 	stream, ok = strings.CutPrefix(strings.TrimSuffix(dir, "/"), "docs/streams/")
 	if !ok || stream == "" || strings.Contains(stream, "/") || !isBriefFileName(base) {
 		return "", "", false
@@ -752,7 +774,7 @@ func (r VerifierReceipt) verifierBriefKey() (stream, nn string, ok bool) {
 // CheckEvidenceTarget admits only the attested brief itself, its stream index,
 // or a verify-outcome record keyed to that brief's <stream>/<NN>.
 func (r VerifierReceipt) CheckEvidenceTarget(target string) error {
-	t, brief := cleanRepoPath(target), cleanRepoPath(r.Binding.Brief)
+	t, brief := CleanRepoPath(target), CleanRepoPath(r.Binding.Brief)
 	if t == "" || brief == "" || strings.HasPrefix(t, "/") || strings.HasPrefix(t, "../") {
 		return Refused("Evidence target " + target + " is not bound to the attested brief")
 	}
@@ -776,7 +798,7 @@ func (r VerifierReceipt) CheckEvidenceContent(target string, content []byte, row
 	if r.Binding.Brief == "" {
 		return nil
 	}
-	t, brief := cleanRepoPath(target), cleanRepoPath(r.Binding.Brief)
+	t, brief := CleanRepoPath(target), CleanRepoPath(r.Binding.Brief)
 	if t == brief && verifierDigest(withoutEvidence(content)) != r.Binding.PlanSHA256 {
 		return Refused("Evidence landing would change attested brief inputs or Verify commands")
 	}

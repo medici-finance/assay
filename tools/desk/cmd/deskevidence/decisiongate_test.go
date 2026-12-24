@@ -405,24 +405,21 @@ func TestDecisionGateDiffWorktreeAlreadyHoldsTheEdit(t *testing.T) {
 
 // TestDecisionGateLandingWholeVerbRefusesInPlaceEdit drives the whole verb in
 // direct-write mode with the real statusgen and the real decisionGateDiffAt: the
-// README row is edited in place in the landing worktree, then landed — with and
-// without the generated-table markers (--row). The landing exits 5 and writes
+// README row is edited in place in the landing worktree, then landed with --row —
+// with and without the generated-table markers. The landing exits 5 and writes
 // nothing; the matched control (the cell untouched) lands.
 func TestDecisionGateLandingWholeVerbRefusesInPlaceEdit(t *testing.T) {
 	for _, marked := range []bool{false, true} {
 		name := "plain table"
 		if marked {
-			name = "marker table with --row"
+			name = "marker table"
 		}
 		t.Run(name, func(t *testing.T) {
 			g := realGateFixture(t, marked)
 			f, _ := setupFake(t)
 			decisionGateDiffFn = decisionGateDiffAt
 			f.setFile(g.readme, g.board("todo"))
-			args := []string{"example-org/tracker", "main", "--evidence-file", g.readme, "--root", g.root}
-			if marked {
-				args = append(args, "--row", "18")
-			}
+			args := []string{"example-org/tracker", "main", "--evidence-file", g.readme, "--root", g.root, "--row", "18"}
 
 			g.writeReadme(t, g.board("implemented"))
 			if code := run(args); code != deskkit.ExitRefused {
@@ -746,7 +743,8 @@ func landingStaleHome(t *testing.T, homeGate, branchBrief string) (g realGate, f
 	decisionGateBranchBoardFn = decisionGateBranchBoard
 	f.setFile(g.readme, g.board("todo"))
 	f.setFile("docs/streams/sdlc/brief-18.md", branchBrief)
-	args = []string{"example-org/tracker", "main", "--evidence-file", g.readme, "--root", g.root}
+	// The board has no generated-table markers: the row whose line moves is named.
+	args = []string{"example-org/tracker", "main", "--evidence-file", g.readme, "--root", g.root, "--row", "18"}
 	g.writeReadme(t, g.board("implemented"))
 	return g, f, args
 }
