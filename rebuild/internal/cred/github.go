@@ -57,12 +57,12 @@ func RoleMint(role string) (Mint, error) {
 	if err := kit.CellIdentityRefusal(); err != nil {
 		return Mint{}, err
 	}
-	app := AppBinding(role)
-	prefix := appEnvPrefix(app)
+	app := kit.AppBinding(role)
+	prefix := kit.AppEnvPrefix(app)
 	m := Mint{Role: role, App: app, InstallID: strings.TrimSpace(os.Getenv(prefix + "_INSTALL_ID"))}
 	m.PEMPath, m.PEMErr = pemPath(app, prefix)
 	var err error
-	if m.AppID, err = appID("App", app, prefix+"_APP_ID"); err != nil {
+	if m.AppID, err = kit.AppIDForApp(app); err != nil {
 		return Mint{}, kit.Unverifiable(err.Error(), nil)
 	}
 	if v := os.Getenv(prefix + "_TOKEN"); v != "" {
@@ -340,12 +340,12 @@ func (m Mint) jwt(now time.Time) (string, error) {
 
 // RoleJWT signs an App JWT for a role without minting a token.
 func RoleJWT(role string) (string, error) {
-	prefix := envName(role)
+	prefix := kit.AppEnvPrefix(role)
 	path, pemErr := pemPath(role+"-app", prefix)
 	if err := kit.CellIdentityRefusal(); err != nil {
 		return "", kit.Unverifiable(err.Error(), nil)
 	}
-	id, err := appID("role", role, prefix+"_APP_ID")
+	id, err := kit.AppID(role)
 	if err != nil {
 		return "", kit.Unverifiable(err.Error(), nil)
 	}

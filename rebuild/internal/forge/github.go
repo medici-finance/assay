@@ -328,7 +328,7 @@ func (g *GitHub) GetIssue(repo Repo, number int) (*Issue, error) {
 }
 
 func (g *GitHub) GetIssueTyped(repo Repo, number int, kind Target) (*Issue, error) {
-	if err := kind.check("GetIssueTyped", repo, number); err != nil {
+	if err := checkKind(kind, "GetIssueTyped", repo, number); err != nil {
 		return nil, err
 	}
 	is, err := g.GetIssue(repo, number)

@@ -28,24 +28,9 @@ func RoleForLoop(loop string) (string, bool) {
 	return "", false
 }
 
-// RequireLoop refuses a session whose loop the kill switch could not match.
-func RequireLoop(verb string) error {
-	raw, known := strings.TrimSpace(os.Getenv(loopEnv)), strings.Join(kit.KnownLoopNames(), ", ")
-	if raw == "" {
-		return kit.Refused(fmt.Sprintf("%s: $%s is unset, so a STOP.<loop> flag a human is holding would never match this session "+
-			"and the stop would silently fail. Run `export %s=<loop>` in THIS shell — one of: %s — "+
-			"then re-run %s. (%s is a child process; it cannot export into your shell.)", verb, loopEnv, loopEnv, known, verb, verb))
-	}
-	if _, ok := kit.LoopFlagNames(raw); !ok {
-		return kit.Unverifiable(fmt.Sprintf("%s: $%s=%q is not a loop name the kill switch recognises, so whether a stop flag is held for "+
-			"this session CANNOT be established — that is could-not-check, never 'no stop held'. Known loop names: %s.", verb, loopEnv, raw, known), nil)
-	}
-	return nil
-}
-
 // SessionRole names the role and loop this session acts as.
 func SessionRole(verb string) (role, loop string, err error) {
-	if err := RequireLoop(verb); err != nil {
+	if err := kit.RequireLoopIdentity(verb); err != nil {
 		return "", "", err
 	}
 	names, _ := kit.LoopFlagNames(strings.TrimSpace(os.Getenv(loopEnv)))
@@ -134,7 +119,7 @@ var (
 	memo    = map[[2]string]memoToken{}
 	minLife time.Duration
 	// Client carries the mint requests a verb makes for itself.
-	Client = &http.Client{Timeout: 30 * time.Second}
+	Client = &http.Client{Transport: counted{}, Timeout: 30 * time.Second}
 )
 
 // RequireTokenLife asks later mints for a token that lasts at least d.
@@ -215,4 +200,11 @@ func mintForVerb(role, owner string, life time.Duration) (string, error) {
 	m.Owner, m.MinRemaining = owner, life
 	c, err := GitHub(m, Client, audit)
 	return c.Path, err
+}
+
+type counted struct{}
+
+func (counted) RoundTrip(r *http.Request) (*http.Response, error) {
+	kit.CountForgeCall()
+	return http.DefaultTransport.RoundTrip(r)
 }

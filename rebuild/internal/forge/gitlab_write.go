@@ -70,7 +70,7 @@ func (g *GitLab) PostComment(repo Repo, number int, body string) (*CommentRef, e
 }
 
 func (g *GitLab) PostCommentTyped(repo Repo, number int, kind Target, body string) (*CommentRef, error) {
-	if err := kind.check("PostCommentTyped", repo, number); err != nil {
+	if err := checkKind(kind, "PostCommentTyped", repo, number); err != nil {
 		return nil, err
 	}
 	var note *gitlab.Note

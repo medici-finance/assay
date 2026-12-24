@@ -348,7 +348,7 @@ func (g *GitLab) GetIssueTyped(repo Repo, number int, kind Target) (*Issue, erro
 	case TargetChange:
 		return g.withTypes(g.change(repo, number))
 	}
-	return nil, kind.check("GetIssueTyped", repo, number)
+	return nil, checkKind(kind, "GetIssueTyped", repo, number)
 }
 
 func (g *GitLab) OpenChangeForBranch(repo Repo, branch string) (*PullRequest, error) {
@@ -1290,7 +1290,7 @@ func (g *GitLab) ListComments(repo Repo, number int) ([]Comment, error) {
 }
 
 func (g *GitLab) ListCommentsTyped(repo Repo, number int, kind Target) ([]Comment, error) {
-	if err := kind.check("ListCommentsTyped", repo, number); err != nil {
+	if err := checkKind(kind, "ListCommentsTyped", repo, number); err != nil {
 		return nil, err
 	}
 	out, whole, err := g.notes(repo, number, kind)

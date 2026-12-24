@@ -66,7 +66,7 @@ const (
 	commitQuery = `mutation PinnedEvidence($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid parents(first:2){nodes{oid}}}}}`
 )
 
-func (t Target) noun() string {
+func noun(t Target) string {
 	switch t {
 	case TargetIssue:
 		return "issue"
@@ -97,7 +97,7 @@ func (g *GitHub) comments(repo Repo, number int, kind Target, query string, afte
 		w = r.Issue
 	}
 	if w == nil {
-		return nil, unknown("could-not-check: %s carries no %s at number %d, so its comment thread could not be read", repo.Slug(), kind.noun(), number)
+		return nil, unknown("could-not-check: %s carries no %s at number %d, so its comment thread could not be read", repo.Slug(), noun(kind), number)
 	}
 	out := &conn[Comment]{PageInfo: w.Comments.PageInfo, Nodes: make([]Comment, 0, len(w.Comments.Nodes))}
 	for _, n := range w.Comments.Nodes {
@@ -122,7 +122,7 @@ func (g *GitHub) ListComments(repo Repo, number int) ([]Comment, error) {
 }
 
 func (g *GitHub) ListCommentsTyped(repo Repo, number int, kind Target) ([]Comment, error) {
-	if err := kind.check("ListCommentsTyped", repo, number); err != nil {
+	if err := checkKind(kind, "ListCommentsTyped", repo, number); err != nil {
 		return nil, err
 	}
 	field := "pullRequest"
@@ -142,11 +142,11 @@ func (g *GitHub) ListCommentsTyped(repo Repo, number int, kind Target) ([]Commen
 		}
 		if after = page.PageInfo.EndCursor; after == "" {
 			return nil, unknown("could-not-check: %s#%d advertises more comments but no cursor to read them with — "+
-				"refusing to report a partial %s thread as the whole thread", repo.Slug(), number, kind.noun())
+				"refusing to report a partial %s thread as the whole thread", repo.Slug(), number, noun(kind))
 		}
 	}
 	return nil, unknown("could-not-check: %s#%d still reports more comments after %d pages of 100 — refusing to report a "+
-		"partial %s thread as the whole thread (its newest comments are the unread ones)", repo.Slug(), number, maxEventPages, kind.noun())
+		"partial %s thread as the whole thread (its newest comments are the unread ones)", repo.Slug(), number, maxEventPages, noun(kind))
 }
 
 const noCommentID = "refusing to edit a comment with no id — the id comes from ListComments, never from a locally composed value"
@@ -264,7 +264,7 @@ func (g *GitHub) PostComment(repo Repo, number int, body string) (*CommentRef, e
 }
 
 func (g *GitHub) PostCommentTyped(repo Repo, number int, kind Target, body string) (*CommentRef, error) {
-	if err := kind.check("PostCommentTyped", repo, number); err != nil {
+	if err := checkKind(kind, "PostCommentTyped", repo, number); err != nil {
 		return nil, err
 	}
 	return g.PostComment(repo, number, body)
@@ -288,7 +288,7 @@ func checkClose(repo Repo, number int, kind Target, reason string) error {
 			"forge records a state reason on a change — close it with an empty reason and let the "+
 			"comment posted before the close carry the lane", repo.Slug(), number, kit.StripControl(reason))
 	}
-	return kind.check("CloseIssueTyped", repo, number)
+	return checkKind(kind, "CloseIssueTyped", repo, number)
 }
 
 func (g *GitHub) CloseIssueTyped(repo Repo, number int, kind Target, reason string) error {

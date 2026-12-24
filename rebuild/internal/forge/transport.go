@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/medici-finance/assay/rebuild/internal/kit"
@@ -22,16 +21,13 @@ const (
 	MaxBody        = 32 << 20
 )
 
-// Calls counts the requests this process sent to a forge.
-var Calls atomic.Int64
-
 // GitHubTransport, when set, wraps every GitHub request.
 var GitHubTransport func(http.RoundTripper) http.RoundTripper
 
 type countRequests struct{}
 
 func (countRequests) RoundTrip(r *http.Request) (*http.Response, error) {
-	Calls.Add(1)
+	kit.CountForgeCall()
 	return http.DefaultTransport.RoundTrip(r)
 }
 
@@ -221,21 +217,7 @@ func because(err error, format string, args ...any) error {
 	return kit.Unverifiable(fmt.Sprintf(format, args...), err)
 }
 
-func (r Repo) valid() bool { return ValidSlug(r.Slug()) }
-
-var slugPart = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-
-// ValidSlug accepts exactly one owner/name pair.
-func ValidSlug(s string) bool {
-	owner, name, ok := strings.Cut(s, "/")
-	for _, p := range []string{owner, name} {
-		ok = ok && p != "." && p != ".." && slugPart.MatchString(p)
-	}
-	return ok
-}
-
-// RepoOf splits a slug at its first slash.
-func RepoOf(slug string) Repo { owner, name, _ := strings.Cut(slug, "/"); return Repo{owner, name} }
+func (r Repo) valid() bool { return kit.ValidRepoSlug(r.Slug()) }
 
 // RefPath checks a ref such as heads/x and drops a leading refs/.
 func RefPath(ref string) (string, error) {
@@ -285,18 +267,7 @@ func checkRefParts(ref, path string) error {
 	return nil
 }
 
-// ParseTarget reads the kind a caller named.
-func ParseTarget(s string) (Target, error) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "issue":
-		return TargetIssue, nil
-	case "change", "pr", "mr":
-		return TargetChange, nil
-	}
-	return "", refuse("refused: unknown target kind %q (want one of: issue, mr; pr is an alias of mr)", s)
-}
-
-func (t Target) check(call string, repo Repo, number int) error {
+func checkKind(t Target, call string, repo Repo, number int) error {
 	if t == TargetIssue || t == TargetChange {
 		return nil
 	}
@@ -373,8 +344,8 @@ func (in ApproveGateInput) name() (string, error) {
 }
 
 // ParseGateShape reads the kind of gate a caller named; empty means the forge's own.
-func ParseGateShape(s string) (string, error) {
-	switch t := strings.TrimSpace(s); t {
+func ParseGateShape(s string) (kit.GateShape, error) {
+	switch t := kit.GateShape(strings.TrimSpace(s)); t {
 	case "", GateEnvironment, GateManualJob:
 		return t, nil
 	}

@@ -1,6 +1,10 @@
 package forge
 
-import "time"
+import (
+	"time"
+
+	"github.com/medici-finance/assay/rebuild/internal/kit"
+)
 
 // The types below are what both forges answer with; some are printed as JSON.
 
@@ -462,7 +466,7 @@ type RunRef struct {
 
 type ApproveGateInput struct {
 	Gate  string
-	Shape string
+	Shape kit.GateShape
 }
 
 type RunState struct {
@@ -495,29 +499,19 @@ type LabelEvent struct {
 	Removed     bool
 }
 
-// ContentEvent is one comment or review, as the trust rules see it.
-type ContentEvent struct {
-	Author    string
-	AuthorID  int64
-	CreatedAt time.Time
-	EditedAt  time.Time
-	ForgeBot  bool `json:",omitempty"`
-}
-
-// Kind names a forge.
-type Kind string
-
-const (
-	KindGitHub Kind = "github"
-	KindGitLab Kind = "gitlab"
+// Types and names the roster and the trust rules share with this package.
+type (
+	ContentEvent = kit.ContentEvent
+	Kind         = kit.ForgeKind
+	Target       = kit.TargetKind
 )
 
-// Target says whether a number is an issue or a change; GitLab counts them apart.
-type Target string
-
 const (
-	TargetIssue  Target = "issue"
-	TargetChange Target = "change"
+	KindGitHub = kit.ForgeGitHub
+	KindGitLab = kit.ForgeGitLab
+
+	TargetIssue  = kit.TargetIssue
+	TargetChange = kit.TargetChange
 )
 
 const (
@@ -543,6 +537,6 @@ const (
 	RunWaiting    = "waiting"
 	RunCompleted  = "completed"
 
-	GateEnvironment = "environment"
-	GateManualJob   = "manual-job"
+	GateEnvironment = kit.GateShapeEnvironment
+	GateManualJob   = kit.GateShapeManualJob
 )
