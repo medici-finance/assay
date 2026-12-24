@@ -1,0 +1,148 @@
+package board
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+// Every call of gh goes through here: where a verifier is at work, only a credential made for that run may be used.
+
+const (
+	loginRefused = "stored-login-refused" // stands where a token would, so gh finds no other
+	runTokenEnv  = "ASSAY_VERIFYRUN_READ_CREDENTIAL"
+)
+
+var (
+	dotcomTokens     = []string{"GH_TOKEN", "GITHUB_TOKEN"}
+	enterpriseTokens = []string{"GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+)
+
+// insideRow is whether this process is a Verify row started by an admitted run, which leaves these settings behind.
+func insideRow() bool {
+	for _, kv := range [][2]string{{"KEY_0", "grep.patternType"}, {"VALUE_0", "default"}, {"KEY_1", "grep.extendedRegexp"}, {"VALUE_1", "false"}} {
+		if got, set := os.LookupEnv("GIT_CONFIG_" + kv[0]); !set || got != kv[1] {
+			return false
+		}
+	}
+	return true
+}
+
+// runToken is the read-only credential of the admitted run this process is a row of.
+func runToken() (secret string, err error) {
+	const only = "inside an admitted Verify row the forge is read only with the verifier's run-scoped read-only credential, and "
+	path := os.Getenv(runTokenEnv)
+	if path == "" {
+		return "", errors.New(only + "the run handed this row none")
+	}
+	if secret, err = readRunToken(path); err != nil {
+		return "", errors.New(only + "it is unavailable: " + err.Error())
+	}
+	return secret, nil
+}
+
+func readRunToken(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", errors.New("the run credential path is not absolute")
+	}
+	info, err := os.Lstat(path)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("the run credential file is unreadable: %v", err)
+	case !info.Mode().IsRegular():
+		return "", errors.New("the run credential file is not a regular file")
+	case runtime.GOOS != "windows" && info.Mode().Perm() != 0o600:
+		return "", fmt.Errorf("the run credential file has mode %04o, not 0600", info.Mode().Perm())
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("the run credential file is unreadable: %v", err)
+	}
+	secret := strings.TrimSpace(string(raw))
+	if secret == "" || strings.ContainsAny(secret, " \t\r\n") {
+		return "", errors.New("the run credential file holds no single credential")
+	}
+	grant, err := os.ReadFile(path + ".perms")
+	if err != nil {
+		return "", errors.New("the run credential has no recorded grant, so its scope is unknown")
+	}
+	var perms map[string]string
+	if err := json.Unmarshal(grant, &perms); err != nil || len(perms) == 0 {
+		return "", errors.New("the run credential's recorded grant is unreadable, so its scope is unknown")
+	}
+	for k, p := range perms {
+		if p != "read" {
+			return "", fmt.Errorf("the run credential's grant is wider than read-only (%s=%s)", k, p)
+		}
+	}
+	return secret, nil
+}
+
+// loginRefusal says where the person's own stored gh login may not be used, or is "".
+func loginRefusal() string {
+	if insideRow() {
+		return "inside an admitted Verify row"
+	}
+	if strings.Contains(strings.ToLower(os.Getenv("DESK_LOOP")), "verify") {
+		return "where verifier admission is required"
+	}
+	at, err := exec.Command("git", "-C", ".", "rev-parse", "--path-format=absolute", "--git-path", "assay-verifier-attestation.json").Output()
+	if err == nil && exists(strings.TrimSpace(string(at))) {
+		return "where verifier admission is required"
+	}
+	return ""
+}
+
+func anySet(names []string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return strings.TrimSpace(os.Getenv(n)) != "" })
+}
+
+func envWithout(env []string, names ...string) []string {
+	return slices.DeleteFunc(env, func(kv string) bool {
+		key, _, _ := strings.Cut(kv, "=")
+		return in(strings.ToUpper(key), names...)
+	})
+}
+
+// ghWith is a gh command that uses exactly this token.
+func ghWith(token string, args ...string) *exec.Cmd {
+	cmd := exec.Command("gh", args...)
+	drop := append(slices.Concat(dotcomTokens, enterpriseTokens), "CELLCTL_GH_AMBIENT", "GH_HOST", "GH_REPO")
+	cmd.Env = append(envWithout(cmd.Environ(), drop...), "GH_TOKEN="+token, "GH_HOST=github.com", "GH_ENTERPRISE_TOKEN="+loginRefused)
+	return cmd
+}
+
+func gh(args ...string) *exec.Cmd {
+	cmd := exec.Command("gh", args...)
+	if insideRow() {
+		token, err := runToken()
+		if err == nil {
+			return ghWith(token, args...)
+		}
+		cmd.Err = fmt.Errorf("could-not-check: %w", err)
+		return cmd
+	}
+	why := loginRefusal()
+	if why == "" {
+		return cmd
+	}
+	dotcom, enterprise := anySet(dotcomTokens), anySet(enterpriseTokens)
+	if !dotcom && !enterprise {
+		cmd.Err = fmt.Errorf("could-not-check: no forge token variable is set and the stored forge login is not used %s", why)
+		return cmd
+	}
+	cmd.Env = envWithout(os.Environ(), "CELLCTL_GH_AMBIENT")
+	if !dotcom {
+		cmd.Env = append(cmd.Env, "GH_TOKEN="+loginRefused)
+	}
+	if !enterprise {
+		cmd.Env = append(cmd.Env, "GH_ENTERPRISE_TOKEN="+loginRefused)
+	}
+	return cmd
+}

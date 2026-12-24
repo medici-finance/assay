@@ -463,17 +463,3 @@ func gainedStamps(v *View) (r report) {
 	}
 	return r.sorted()
 }
-
-// drivePlans checks the generated regions in drive plans.
-func drivePlans(v *View) (r report) {
-	files, err := v.readDir(v.path("docs/roadmap/drives"))
-	if err != nil && !os.IsNotExist(err) {
-		r.note("drive-region-drift: docs/roadmap/drives could not be read (%v) — could-not-check", err)
-	}
-	for _, f := range files {
-		if !f.IsDir() && strings.HasSuffix(f.Name(), ".md") {
-			gap(fmt.Sprintf("the drive plan %s", f.Name()))
-		}
-	}
-	return r
-}

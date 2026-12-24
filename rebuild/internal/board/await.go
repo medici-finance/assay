@@ -469,21 +469,16 @@ func (w *waiting) signOff() string {
 	return "sign off the PASS verdict (no sign-off card is raised for this brief)"
 }
 
-var (
-	heldWordRe    = regexp.MustCompile(`(?i)\b(HELD|could-not-check)\b`)
-	heldCommentRe = regexp.MustCompile(`(?s)<!--(?:>|->|.*?-->)`)
-)
-
 // heldUnanswered is whether a passed brief's Evidence still records a refused row nobody has answered.
 func (v *View) heldUnanswered(bf *BriefFile, evidence string) bool {
-	text := evidence
-	for i := 0; i < 8 && heldCommentRe.MatchString(text); i++ {
-		text = heldCommentRe.ReplaceAllString(text, "")
+	return len(v.refusals(evidence, false)) > 0 && !v.gateResolved(evidence)
+}
+
+// gateResolved is whether a human gate's refused rows were each run again in attested containers. Without an attestation they were not.
+func (v *View) gateResolved(evidence string) bool {
+	if strings.Contains(evidence, "\nVerification-Attestation:") {
+		gap("refused rows run again in attested containers")
 	}
-	if !heldCommentRe.MatchString(text) && !heldWordRe.MatchString(evidence) && !heldWordRe.MatchString(text) && !strings.Contains(evidence, "~~") {
-		return false
-	}
-	gap("refused rows of a passed human gate")
 	return false
 }
 

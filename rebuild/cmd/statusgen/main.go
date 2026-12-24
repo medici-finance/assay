@@ -234,15 +234,22 @@ func metric(name string) mode {
 	return mode{flag: name, oneRoot: true, run: func(a *line, v *board.View) int { return v.Metric(name, a.str("since"), a.str("until")) }}
 }
 
+// filing prints issues to file, leaving out those whose marker is in the file named by another flag.
+func filing(name string, issues func(*board.View, string) int, markers string) mode {
+	return mode{flag: name, oneRoot: true, run: func(a *line, v *board.View) int { return issues(v, a.str(markers)) }}
+}
+
 var modes = []mode{
 	{flag: "coverage-replay-at"},
-	{flag: "verify-issues", oneRoot: true},
-	{flag: "decision-issues", oneRoot: true},
-	{flag: "owed-issues", oneRoot: true},
-	{flag: "drive-issues", oneRoot: true},
-	{flag: "watchdog"},
-	{flag: "drive-snapshot", oneRoot: true},
-	{flag: "signoff-digest", oneRoot: true},
+	filing("verify-issues", (*board.View).VerifyIssues, "existing-markers"),
+	filing("decision-issues", (*board.View).DecisionIssues, "decision-markers"),
+	filing("owed-issues", (*board.View).OwedIssues, "owed-markers"),
+	filing("drive-issues", (*board.View).DriveIssues, "drive-markers"),
+	{flag: "watchdog", run: plain((*board.View).Watchdog)},
+	{flag: "drive-snapshot", oneRoot: true, run: func(a *line, v *board.View) int {
+		return v.DriveSnapshot(a.str("drive-snapshot"), a.on("check"), a.flags.Args())
+	}},
+	{flag: "signoff-digest", oneRoot: true, run: plain((*board.View).SignoffDigest)},
 	refuseWhen(func(a *line) bool {
 		return (a.str("judgments") != "" || a.str("scan-target") != "") && !a.on("scan-issues")
 	},
@@ -258,12 +265,18 @@ var modes = []mode{
 	{flag: "alarms", oneRoot: true, run: plain((*board.View).Alarms)},
 	{flag: "verif-backlog", oneRoot: true, run: backlog},
 	{flag: "trend", oneRoot: true, run: backlog},
-	{flag: "dora", oneRoot: true},
-	{flag: "dora-timing", oneRoot: true},
-	{flag: "dora-json", oneRoot: true},
-	{flag: "autonomy", oneRoot: true},
-	{flag: "ladder", oneRoot: true},
-	{flag: "issues", oneRoot: true},
+	{flag: "dora", oneRoot: true, run: func(a *line, v *board.View) int {
+		return v.Dora(a.str("since"), strings.ToLower(strings.TrimSpace(a.str("by"))))
+	}},
+	{flag: "dora-timing", oneRoot: true, run: func(a *line, v *board.View) int { return v.DoraTiming(a.str("since"), a.str("until")) }},
+	{flag: "dora-json", oneRoot: true, run: func(a *line, v *board.View) int {
+		return v.DoraFeed(a.str("since"), a.str("until"), a.num("dora-limit"))
+	}},
+	{flag: "autonomy", oneRoot: true, run: func(a *line, v *board.View) int { return v.Autonomy(a.str("since")) }},
+	{flag: "ladder", oneRoot: true, run: func(a *line, v *board.View) int { return v.Ladder(a.str("since")) }},
+	{flag: "issues", oneRoot: true, run: func(a *line, v *board.View) int {
+		return v.Issues(board.IssueQuery{Heal: a.on("self-improvement"), JSON: a.on("json"), Series: a.on("series"), Team: a.str("team-logins")})
+	}},
 	{flag: "cynefin", oneRoot: true, run: func(a *line, v *board.View) int { return v.Cynefin(a.on("daily") && !a.on("weekly")) }},
 	{flag: "decision-gate", oneRoot: true},
 	refuseWhen(func(a *line) bool { return a.str("ruling-brief") != "" && a.str("ruling-record") == "" }, "--ruling-brief needs --ruling-record"),
@@ -272,7 +285,7 @@ var modes = []mode{
 	}, "--ruling-record needs --corroborate and no --pr (it corroborates one record outside any PR)"),
 	{flag: "corroborate"},
 	{flag: "consumers", oneRoot: true},
-	{flag: "bottleneck", oneRoot: true},
+	{flag: "bottleneck", oneRoot: true, run: func(a *line, v *board.View) int { return v.Bottleneck(a.str("bottleneck-out")) }},
 	{flag: "intake-debt", oneRoot: true, run: plain((*board.View).IntakeDebt)},
 	{flag: "intake-handoffs", oneRoot: true, run: plain((*board.View).IntakeHandoffs)},
 	{flag: "intake-exits", oneRoot: true, run: plain((*board.View).IntakeExits)},

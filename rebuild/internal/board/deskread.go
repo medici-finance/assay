@@ -83,6 +83,7 @@ type forgeIssue struct {
 	Title       string   `json:"title"`
 	State       string   `json:"state"`
 	AuthorLogin string   `json:"authorLogin"`
+	AuthorType  string   `json:"authorType"`
 	Labels      []string `json:"labels"`
 	CreatedAt   string   `json:"createdAt"`
 	ClosedAt    string   `json:"closedAt"`

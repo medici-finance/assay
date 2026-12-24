@@ -138,14 +138,8 @@ func strayManifests(dir string) (warns []string) {
 
 // readDrive returns the drive when it applies today; why says what is wrong with it. Neither means it is held on purpose.
 func (v *View) readDrive(path string) (d *drive, why string) {
-	if target, err := filepath.EvalSymlinks(path); err == nil {
-		root, err := filepath.EvalSymlinks(v.root)
-		if err != nil {
-			root = v.root
-		}
-		if rel, err := filepath.Rel(root, target); err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
-			return nil, "resolves outside the repository (symlink escape) — a drive manifest must live under the repo root"
-		}
+	if target, err := filepath.EvalSymlinks(path); err == nil && v.outside(target) {
+		return nil, "resolves outside the repository (symlink escape) — a drive manifest must live under the repo root"
 	}
 	raw, err := v.read(path)
 	if err != nil {
