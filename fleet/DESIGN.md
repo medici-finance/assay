@@ -53,9 +53,10 @@ Inside a worker pod, code under test is kept from the token and from later check
    owner. A check that ran no test at all is no pass. A check whose Expect only a person can read never lands by itself.
    When all checks pass, the same worker runs them twice more: without the change, where at least one must fail, and with the change but
    the old scripts, tests and build files, where all must pass. Otherwise the job waits for the owner with the reason, even if this
-   commit was approved before. Program source, new tests and documentation that the brief does not name are not held at first, but are
+   commit was approved before. A new symbolic link is held too. Program source, new tests and documentation that the brief does not name are not held at first, but are
    undone for the second run. Not seen by this: a change to the compiled program that a check runs, a check that bad work satisfies, and
-   a file that the brief names and that is made a weaker judge beside good work. Those are left to the review.
+   a data file that the brief names and that a check reads (a list of cases, a checksum, a stamp). Those are left to the review, which is
+   told to look for them, and to the owner for as long as `merge_mode` is `approve`.
 6. Only the exact candidate commit that passed is landed. If main moved, a new candidate is made and checked.
 7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. A
    worker that cannot reach the controller for `lease_seconds` kills its own process group.

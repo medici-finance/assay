@@ -116,11 +116,7 @@ func Run(ctx context.Context, cfg Config) error {
 	defer over(nil)
 	w := &worker{cfg: cfg, over: over, repo: filepath.Join(cfg.Dir, "repo"), home: filepath.Join(cfg.Dir, "home"),
 		tmp: filepath.Join(cfg.Dir, "tmp"), term: make(chan struct{}, 1), procs: procs{live: map[int]bool{}},
-		http: &http.Client{
-			// Only the controller is ever called: no proxy, and no redirect that could carry the token away.
-			Transport:     &http.Transport{MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second},
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}}
+		http: newClient()}
 	if os.Getpid() == 1 {
 		w.ownSignals()
 	}
@@ -353,4 +349,13 @@ func (w *worker) childEnv() []string {
 		}
 	}
 	return env
+}
+
+// newClient makes the client that carries the token. Only the controller is ever called: no proxy, and no redirect that could carry the
+// token away.
+func newClient() *http.Client {
+	return &http.Client{
+		Transport:     &http.Transport{MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }

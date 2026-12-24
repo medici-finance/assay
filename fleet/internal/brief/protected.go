@@ -46,9 +46,8 @@ func Protected(p string) string {
 	return ""
 }
 
-// outside lists the changed files that the brief does not name in its files list. Two things are free: a new test beside a declared file,
-// and a new changelog entry.
-func outside(text string, changed, existing []string) (out []string, err error) {
+// outside lists the changed files that the brief does not name in its files list.
+func outside(text string, changed []string) (out []string, err error) {
 	declared, err := briefdoc.DeclaredFiles(text)
 	if err != nil {
 		return changed, fmt.Errorf("the brief's files list cannot be read (%w), so nothing says what this job may change", err)
@@ -57,13 +56,9 @@ func outside(text string, changed, existing []string) (out []string, err error) 
 		return changed, errors.New("the brief has no files list, so nothing says what this job may change")
 	}
 	for _, p := range changed {
-		isNew := !slices.Contains(existing, p)
-		if isNew && strings.HasPrefix(p, "changelog/") && path.Ext(p) == ".md" {
-			continue
-		}
 		if !slices.ContainsFunc(declared, func(d string) bool {
 			ok, _ := path.Match(d, p)
-			return ok || strings.HasPrefix(p, strings.TrimSuffix(d, "/**")+"/") || isNew && aTest.MatchString(p) && path.Dir(p) == path.Dir(d)
+			return ok || strings.HasPrefix(p, strings.TrimSuffix(d, "/**")+"/")
 		}) {
 			out = append(out, p)
 		}
@@ -75,12 +70,13 @@ func outside(text string, changed, existing []string) (out []string, err error) 
 // cannot be told from a file's name. So the brief decides what a job may touch, and the owner anything else. Program source,
 // new tests and documentation are let through here: Judges has the checks run without those.
 func Undeclared(text string, changed, existing []string) string {
-	out, err := outside(text, changed, existing)
+	out, err := outside(text, changed)
 	if err != nil {
 		return err.Error()
 	}
 	out = slices.DeleteFunc(out, func(p string) bool {
-		return source.MatchString(p) && (!testName.MatchString(p) || !slices.Contains(existing, p))
+		isNew := !slices.Contains(existing, p)
+		return source.MatchString(p) && (isNew || !testName.MatchString(p)) || isNew && aTest.MatchString(p)
 	})
 	if len(out) == 0 {
 		return ""
@@ -108,7 +104,7 @@ func Judges(text string, changed, existing []string, checks []api.Check) (restor
 	for _, c := range checks {
 		commands.WriteString(c.Command + "\n")
 	}
-	foreign, _ := outside(text, changed, existing)
+	foreign, _ := outside(text, changed)
 	for _, p := range changed {
 		judge, there := judgeName.MatchString(p) || testName.MatchString(p), slices.Contains(existing, p)
 		switch {

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -220,6 +221,20 @@ func (r Repo) Existing(ctx context.Context, sha string, paths []string) (out []s
 	}
 	for _, p := range paths {
 		if there[p] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// Links returns which of the paths are no plain files at a commit: symbolic links and submodules.
+func (r Repo) Links(ctx context.Context, sha string, paths []string) (out []string, err error) {
+	all, err := r.git(ctx, nil, "ls-tree", "-r", "-z", sha)
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(all, "\x00") {
+		if meta, p, _ := strings.Cut(line, "\t"); (strings.HasPrefix(meta, "120000 ") || strings.HasPrefix(meta, "160000 ")) && slices.Contains(paths, p) {
 			out = append(out, p)
 		}
 	}

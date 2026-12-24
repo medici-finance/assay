@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -78,6 +79,7 @@ func TestEvidenceThatMustNotBeWritten(t *testing.T) {
 		r.checked(t, c, n, "verified")
 	}
 	r.push(t, "other checks", "", map[string]string{p("02"): strings.Replace(briefText("02", "model"), "`look`", "`true`", 1), p("04"): ""})
+	r.sql(t, `UPDATE attempts SET ended_at='2026-03-04T23:59:00Z'`)
 	ok(t, c.record(context.Background()))
 	r.expect(t, "records", "alpha/01 owed , alpha/02 settled the brief's checks were changed after they ran, alpha/03 settled a check's command looks like it holds a secret, "+
 		"alpha/04 settled the brief is gone from main or cannot be read, alpha/05 owed ", notes)
@@ -89,6 +91,15 @@ func TestEvidenceThatMustNotBeWritten(t *testing.T) {
 	}
 	if got := strings.Join(changed, " "); got != "README.md brief-01-x.md brief-05-x.md" {
 		t.Errorf("the batch changes %s", got)
+	}
+	if diff := git(t, r.forge.dir, "diff", "main", batch, "--", p("01")); strings.Count(diff, "| 2026-03-04 | verifier-app") != 2 {
+		t.Errorf("the entry does not say when the run ended: %s", diff)
+	}
+	var w want // as after a restart, with a commit that is not the one that was announced
+	ok(t, json.Unmarshal([]byte(r.text(t, `SELECT payload FROM effects WHERE kind='evidence_push'`)), &w))
+	w.SHA = strings.Repeat("a", 40)
+	if err := c.needBatch(context.Background(), w); !errors.Is(err, errRebuild) {
+		t.Errorf("a batch that came out as another commit: %v", err)
 	}
 	if diff := git(t, r.forge.dir, "diff", "main", batch, "--", "docs/streams/alpha/README.md"); strings.Contains(diff, "+| 05 |") || !strings.Contains(diff, "+| 01 |") { // only reconcile moves a row out of todo
 		t.Errorf("the board's rows: %s", diff)

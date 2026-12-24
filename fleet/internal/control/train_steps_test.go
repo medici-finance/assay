@@ -354,3 +354,40 @@ func TestOnlyALandingIsALanding(t *testing.T) {
 		t.Error("a candidate was made for a job that is held")
 	}
 }
+
+// When main was rewritten, what landed on the old one has not landed.
+func TestRewrittenMainForgetsLandings(t *testing.T) {
+	r, c := trainRig(t)
+	main := r.head(t)
+	r.train(t, c)
+	c.scanned, c.landed = r.change(t, c, main, map[string]string{"gone": "x"}), map[string]string{"uid": "x"}
+	ok(t, c.readLanded(context.Background(), main))
+	if len(c.landed) != 0 || c.scanned != main {
+		t.Errorf("still landed: %v, read up to %s", c.landed, c.scanned)
+	}
+}
+
+// A link can point at the answer that a check compares with, so a person looks at it.
+func TestLinksWaitForAPerson(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	main := r.head(t)
+	r.queue(t, c, "a")
+	r.change(t, c, main, map[string]string{"x": "x"}) // brings main into the mirror
+	d := filepath.Join(r.dir, "seed")
+	git(t, d, "checkout", "-q", "--detach", main)
+	ok(t, os.WriteFile(filepath.Join(d, "plain"), []byte("x"), 0o644))
+	ok(t, os.Symlink("plain", filepath.Join(d, "link")))
+	git(t, d, "add", "-A")
+	git(t, d, "commit", "-qm", "work")
+	head := git(t, d, "rev-parse", "HEAD")
+	b := filepath.Join(r.dir, "b")
+	git(t, d, "update-ref", "refs/heads/result", head)
+	git(t, d, "bundle", "create", "-q", b, "refs/heads/result", "^"+main)
+	raw, err := os.ReadFile(b)
+	ok(t, err)
+	hold, err := c.takeBundle(ctx, 1, r.attempt(t, "a", "build", main), main, "", "x", &api.Result{Head: head, Bundle: raw})
+	if err != nil || hold != "the change makes links, not files: link" {
+		t.Errorf("%q %v", hold, err)
+	}
+}

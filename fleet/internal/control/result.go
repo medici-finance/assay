@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -203,7 +204,15 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSuffix(strings.TrimPrefix(c.Cfg.Protected(changed, own)+"; "+c.Cfg.Scope(text, changed, existing), "; "), "; "), nil
+	links, err := c.Mirror.Links(ctx, head, changed)
+	if err != nil {
+		return "", err
+	}
+	why := []string{c.Cfg.Protected(changed, own), c.Cfg.Scope(text, changed, existing)}
+	if len(links) > 0 { // a link can point at the very answer that a check compares with
+		why = append(why, "the change makes links, not files: "+strings.Join(links, ", "))
+	}
+	return strings.Join(slices.DeleteFunc(why, func(s string) bool { return s == "" }), "; "), nil
 }
 
 // judge recomputes the outcome from the rows: every frozen row must be there, once, with its frozen command, and pass.

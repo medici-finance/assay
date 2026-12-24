@@ -719,7 +719,7 @@ func TestAlterablePlaces(t *testing.T) {
 	cmd := exec.Command(bin, places...)
 	cmd.Dir = top
 	cmd.Env = []string{"FLEET_TEST_WORKER=alterable"}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}, Pdeathsig: syscall.SIGKILL}
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)

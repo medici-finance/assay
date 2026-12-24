@@ -36,6 +36,10 @@ func TestMain(m *testing.M) {
 	if os.Getenv("FLEET_TEST_WORKER") == "main" {
 		os.Exit(Main(context.Background()))
 	}
+	if os.Getenv("FLEET_TEST_WORKER") == "harden" {
+		fmt.Println(harden())
+		os.Exit(0)
+	}
 	if os.Getenv("FLEET_TEST_WORKER") == "alterable" {
 		for _, p := range os.Args[1:] {
 			fmt.Println(alterable(p))
@@ -682,6 +686,25 @@ func TestRefusesUnsafe(t *testing.T) {
 	c.wait(c.start(), 1)
 	if len(c.results) != 0 {
 		t.Fatal("ran without being PID 1")
+	}
+}
+
+// A worker with capabilities refuses, because its children would share them. The token goes to nobody but the controller.
+func TestTokenIsKept(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("needs root to have capabilities")
+	}
+	cmd := exec.Command("/proc/self/exe")
+	cmd.Env = []string{"FLEET_TEST_WORKER=harden"}
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "has capabilities") {
+		t.Errorf("with capabilities: %s %v", out, err)
+	}
+	c := newClient()
+	if tr, is := c.Transport.(*http.Transport); !is || tr.Proxy != nil {
+		t.Error("the token can go through a proxy")
+	}
+	if c.CheckRedirect == nil || !errors.Is(c.CheckRedirect(nil, nil), http.ErrUseLastResponse) {
+		t.Error("the token can follow a redirect")
 	}
 }
 

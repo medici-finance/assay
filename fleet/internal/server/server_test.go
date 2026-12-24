@@ -302,6 +302,12 @@ func TestModelRequestIsRewritten(t *testing.T) {
 	if code, b := f.do(context.Background(), "POST", "/model/v1/messages/count_tokens", f.c.Token(1), strings.NewReader(`{"messages":[]}`)); code != 200 || path != "/v1/messages/count_tokens" {
 		t.Errorf("count_tokens: %d %s, sent to %s", code, b, path)
 	}
+	path, f.s.C.Cfg.Model = "", "no-such-model"
+	for _, p := range []string{"/model/v1/messages", "/model/v1/messages/count_tokens"} {
+		if code, _ := f.do(context.Background(), "POST", p, f.c.Token(1), strings.NewReader(`{"max_tokens":1,"messages":[]}`)); code < 500 || path != "" {
+			t.Errorf("a model without a price: %s answers %d, sent to %q", p, code, path)
+		}
+	}
 }
 
 func TestModelRequestRules(t *testing.T) {
