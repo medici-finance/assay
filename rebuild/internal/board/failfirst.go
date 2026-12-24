@@ -82,10 +82,7 @@ func (v *View) shownFailing(r *report, w witnessed, id string, plan acceptancePl
 	for _, u := range unplacedRows(plan.Verify) {
 		r.prob("%s: cannot close as %s — the Verify section holds %s that `statusgen verifyrun` cannot place, so it is never run, witnessed or held to a fail-first record. Give the table a `Command` column (and a Command cell on every row)", id, w.status, u)
 	}
-	if text := lower(w.evidence); strings.Contains(text, "verification-attestation:") &&
-		(strings.Contains(text, "source-repo=") || strings.Contains(text, "tracking-source=")) {
-		gap("the fail-first base of a cross-repository run")
-	}
+	other, unbound, remedy := v.crossBase(w.path, w.evidence)
 	evidence, rel := evidenceRows(plan.Evidence), v.rel(w.path)
 	for _, row := range rows {
 		b, missing := withoutChange(evidence[row.ID], row.Command)
@@ -106,7 +103,21 @@ func (v *View) shownFailing(r *report, w witnessed, id string, plan acceptancePl
 			r.prob("%s: cannot close as %s — risk-bearing Verify row #%s could not run at base %s, so it was never shown to fail. Make the row runnable on the base tree, or re-author it, and re-run `statusgen verifyrun --fail-first`", id, w.status, row.ID, b.base)
 			continue
 		}
-		switch stray, unheld := v.baseFault(rel, b); {
+		if other != nil || unbound != "" {
+			why := unbound
+			if other != nil {
+				why = other.holds(b.base)
+			}
+			if why != "" {
+				r.prob("%s: cannot close as %s — risk-bearing Verify row #%s: its fail-first base comes from a cross-repository run and is not shown to be the deliverable merge-base exactly (base %s: %s), so its %s is not shown to be about the tree without this change. %s", id, w.status, row.ID, b.base, why, b.state, remedy)
+				continue
+			}
+		}
+		stray, unheld := "", ""
+		if other == nil {
+			stray, unheld = v.baseFault(rel, b)
+		}
+		switch {
 		case stray != "":
 			r.prob("%s: cannot close as %s — risk-bearing Verify row #%s: its fail-first base is neither the merge-base nor the parent of a delivering commit on the default branch's history (base %s: %s), so its %s is not about the tree without this change. Re-run `statusgen verifyrun --fail-first` (default base before merge; after merge, --delivering-commit <the commit that delivered the change>)", id, w.status, row.ID, b.base, stray, b.state)
 		case unheld != "":

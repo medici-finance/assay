@@ -3,6 +3,7 @@ package board
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,28 +23,68 @@ var (
 
 // cleanOnForge is whether a failed run carries a sound stamp that the same lint, given the forge, came out clean.
 func (w *witness) cleanOnForge(r VerifyRow) bool {
-	result, _, _ := strings.Cut(strings.TrimSpace(w.cells[2]), " — ")
-	m := forgeStampRe.FindStringSubmatch(result)
-	if m == nil || strings.Count(result, "rule51=") != 1 || !lintsWholeRepo(r.Command) || !strings.HasPrefix(result, "fail exit=") {
-		return false
-	}
+	stamped, why := w.forgeCredit(r)
+	return stamped && why == ""
+}
+
+func (w *witness) cleanLint() string {
+	return "rule-51 lane: offline lint red; --acceptance-forge clean at " + forgeStampRe.FindStringSubmatch(w.cells[2])[4] + " @ " + w.tree()
+}
+
+// inForgeClass is whether a row is the one kind the stamp may speak for.
+func inForgeClass(r VerifyRow) bool {
 	want := readExpect(r.Expect)
-	if want.invalid || want.owed() != 0 || want.undecided() || want.atLeast >= 0 || !in(want.line, "", "LINT: PASS") {
-		return false
+	return lintsWholeRepo(r.Command) && !want.invalid && want.owed() == 0 && !want.undecided() && want.atLeast < 0 && in(want.line, "", "LINT: PASS")
+}
+
+// forgeCredit is whether a run carries such a stamp, and why it does not count.
+func (w *witness) forgeCredit(r VerifyRow) (stamped bool, why string) {
+	result, _, _ := strings.Cut(strings.TrimSpace(w.cells[2]), " — ")
+	switch n := strings.Count(result, "rule51="); {
+	case n == 0:
+		return false, ""
+	case n > 1:
+		return true, "the Result cell carries more than one rule-51 stamp"
 	}
-	state, code, out, pin, cred, sum, digest := m[1], m[2], m[3], m[4], m[5], m[6], m[7]
+	m := forgeStampRe.FindStringSubmatch(result)
+	switch {
+	case m == nil:
+		return true, "the rule-51 stamp is malformed"
+	case !inForgeClass(r):
+		return true, "the row is outside the rule-51 class (a repo-wide `statusgen --lint` with no --diff-base, Expect a clean exit)"
+	case !strings.HasPrefix(result, "fail exit="):
+		return true, "the stamp sits on a witness whose offline result is not a recorded failure"
+	}
+	s := forgeRun{state: m[1], code: m[2], out: m[3], pin: m[4], cred: m[5], sum: m[6]}
+	if n, _ := strconv.Atoi(s.code); s.code != "-" {
+		s.code = strconv.Itoa(n)
+	}
 	exit := exitCellRe.FindStringSubmatch(result)
-	if exit == nil {
-		return false
+	switch output := strings.TrimPrefix(outputCellRe.FindString(w.cells[3]), "sha256:"); {
+	case exit == nil || s.seal(strings.TrimSpace(w.cells[0]), w.command, exit[1], output, w.tree(), strings.TrimSpace(w.cells[4])) != m[7]:
+		return true, "the rule-51 stamp's digest does not bind it to this witness (row, command, offline result, tree and date)"
+	case s.cred != forgeRunCred || s.sum == "-":
+		return true, "the forge run did not read under the verifier's run-scoped read credential"
+	case s.state != statePass || s.code != "0":
+		return true, fmt.Sprintf("the --acceptance-forge run is %s (rc %s), not clean", s.state, m[2])
+	case !releaseRe.MatchString(s.pin):
+		return true, "the forge run's statusgen is " + s.pin + ", not a pinned release"
+	case in(w.tree(), "", "no-git") || strings.Contains(w.tree(), "+"):
+		return true, "the witness tree " + strconv.Quote(w.tree()) + " is not a clean revision"
 	}
-	if n, _ := strconv.Atoi(code); code != "-" {
-		code = strconv.Itoa(n)
-	}
-	seal := sha256.Sum256([]byte(strings.Join([]string{"rule51-v1", strings.TrimSpace(w.cells[0]), w.command, "fail", exit[1],
-		strings.TrimPrefix(outputCellRe.FindString(w.cells[3]), "sha256:"), w.tree(), strings.TrimSpace(w.cells[4]),
-		state, code, out, pin, cred, sum}, "\n")))
-	return hex.EncodeToString(seal[:]) == digest && cred == "verifier-run-read" && sum != "-" && state == "pass" && code == "0" &&
-		releaseRe.MatchString(pin) && !in(w.tree(), "", "no-git") && !strings.Contains(w.tree(), "+")
+	return true, ""
+}
+
+const forgeRunCred = "verifier-run-read"
+
+// forgeRun is what the second run of a lint, with the forge at hand, came to.
+type forgeRun struct{ state, code, out, pin, cred, sum string }
+
+// seal binds the forge run to the witness of the offline one.
+func (f forgeRun) seal(row, command, exit, output, tree, date string) string {
+	seal := sha256.Sum256([]byte(strings.Join([]string{"rule51-v1", row, command, stateFail, exit, output, tree, date,
+		f.state, f.code, f.out, f.pin, f.cred, f.sum}, "\n")))
+	return hex.EncodeToString(seal[:])
 }
 
 // lintsWholeRepo is whether a command is a plain lint of the repository it stands in.

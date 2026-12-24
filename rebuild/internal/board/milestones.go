@@ -43,20 +43,20 @@ type criterion struct {
 	contributors, evidence []string
 }
 
-type placed struct{ path, why string }
+type planNote struct{ path, why string }
 
 // milestonePlan is a stream's milestones. The list is complete only when nothing was refused and nothing is unknown.
 type milestonePlan struct {
 	records          []milestone
-	refused, unknown []placed
+	refused, unknown []planNote
 }
 
 func (p *milestonePlan) refuse(at, format string, a ...any) {
-	p.refused = append(p.refused, placed{at, fmt.Sprintf(format, a...)})
+	p.refused = append(p.refused, planNote{at, fmt.Sprintf(format, a...)})
 }
 
 func (p *milestonePlan) doubt(at, format string, a ...any) {
-	p.unknown = append(p.unknown, placed{at, fmt.Sprintf(format, a...)})
+	p.unknown = append(p.unknown, planNote{at, fmt.Sprintf(format, a...)})
 }
 
 func (p *milestonePlan) known() bool { return len(p.refused)+len(p.unknown) == 0 }

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -17,9 +18,10 @@ type passRun struct {
 	stamp       string // "" with stampErr when no cell may be derived
 	stampErr    error
 	text        string
-	start       int   // the span's first line in the Evidence without comments
-	rows        []int // the dated rows in text
-	marks       []int // its dated rows and verdict line there
+	start       int    // the span's first line in the Evidence without comments
+	rows        []int  // the dated rows in text
+	marks       []int  // its dated rows and verdict line there
+	landing     string // the commit that brought a version 2 run's records to main
 }
 
 const readSet = `\(reads (?:sha256:[0-9a-f]{64}|could-not-check: (?:no read-set recorder in this build|` +
@@ -35,7 +37,21 @@ var (
 	describesRunnerRe = regexp.MustCompile(`^(?:model verifier|model verifier [a-z0-9][a-z0-9.-]*|[a-z0-9][a-z0-9.-]* verifier|[a-z0-9][a-z0-9.-]*, (?:any|strong) tier)$`)
 )
 
-func refusing(format string, a ...any) error { return fmt.Errorf("refusing: "+format, a...) }
+// runRefusal is a verdict on what was read; any other error means that it could not be read.
+type runRefusal struct{ text string }
+
+func (r *runRefusal) Error() string { return r.text }
+
+func refusing(format string, a ...any) error {
+	return &runRefusal{fmt.Sprintf("refusing: "+format, a...)}
+}
+
+func isRefusal(err error) bool { return errors.As(err, new(*runRefusal)) }
+
+// runnerDispute is a refusal because the rows of a run do not name one runner.
+type runnerDispute struct{ error }
+
+func (d runnerDispute) Unwrap() error { return d.error }
 
 // verdictWord is one VERIFY word of the record; struck ones never decide.
 type verdictWord struct {
@@ -165,7 +181,7 @@ func (v *View) readRun(lines []string) (p passRun, err error) {
 	}
 	for i, l := range lines {
 		if !slices.Contains(at, i) && isTableRow(l) && (EvidenceRow{Text: l}).witness() != nil {
-			return p, refusing("run boundary: an execution witness row of the latest PASS span sits outside a Date/Runner table keyed by row: %q", strings.TrimSpace(l))
+			return p, runnerDispute{refusing("run boundary: an execution witness row of the latest PASS span sits outside a Date/Runner table keyed by row: %q", strings.TrimSpace(l))}
 		}
 	}
 	date := rows[0].date
@@ -193,7 +209,7 @@ func (v *View) readRun(lines []string) (p passRun, err error) {
 	}
 	tail := ""
 	if p.sha, tail, err = agreeRunner(cells); err != nil {
-		return p, err
+		return p, runnerDispute{err}
 	}
 	p.cell = cells[0].login + " @ " + p.sha + tail
 	p.runner, p.text, p.rows = cells[0].login, strings.Join(lines, "\n"), at
@@ -205,6 +221,64 @@ func (v *View) readRun(lines []string) (p passRun, err error) {
 func (v *View) latestPass(evidence string) (passRun, error) {
 	p, _, err := v.passAs(evidence, v.readRun)
 	return p, err
+}
+
+// creditedPass is latestPass, also reading a run of version 2 witnesses by the records coverage released.
+func (v *View) creditedPass(evidence string, cover briefCoverage) (passRun, error) {
+	p, _, err := v.passAs(evidence, func(lines []string) (passRun, error) {
+		if rows, at := datedRows(lines); len(rows) > 0 && readRecordCell(rows[0].runner).recorded {
+			return v.recordRun(lines, rows, at, cover)
+		}
+		return v.readRun(lines)
+	})
+	return p, err
+}
+
+func (v *View) recordRun(lines []string, rows []datedRow, at []int, cover briefCoverage) (p passRun, err error) {
+	if !cover.Released {
+		return p, refusing("coverage is not released for the v2 PASS")
+	}
+	byRecord, ids := map[string]claim{}, map[string]bool{}
+	for _, c := range cover.Claims {
+		cell := recordCell{}
+		if c.latest != nil {
+			cell = readRecordCell(c.latest.cells[5])
+		}
+		if _, twice := byRecord[cell.record]; twice || ids[c.row] || !objectIDRe.MatchString(c.landing) || !hexDigestRe.MatchString(cell.record) {
+			return p, refusing("v2 PASS has no unambiguous released record provenance")
+		}
+		ids[c.row], byRecord[cell.record] = true, c
+	}
+	date := rows[0].date
+	switch _, real := isoDate(date); {
+	case len(rows) != len(byRecord):
+		return p, refusing("v2 PASS rows differ from its released record set")
+	case !dayRe.MatchString(date):
+		return p, refusing("bad date: the latest PASS is dated %q, not YYYY-MM-DD", date)
+	case !real:
+		return p, refusing("bad date: the latest PASS has no calendar date")
+	case date > v.now.UTC().Format(time.DateOnly):
+		return p, refusing("bad date: the latest PASS is after today")
+	}
+	first := recordCell{}
+	for i, r := range rows {
+		cell := readRecordCell(r.runner)
+		c, known := byRecord[cell.record]
+		if !known || !r.dated() || r.date != date || !cell.recorded || cell.malformed || strings.TrimSpace(c.latest.cells[4]) != date ||
+			readRecordCell(c.latest.cells[5]) != cell {
+			return p, refusing("v2 PASS rows do not match one released run")
+		}
+		if i == 0 {
+			first, p.landing = cell, c.landing
+		}
+		if c.landing != p.landing || cell.who != first.who || cell.cr != first.cr {
+			return p, refusing("v2 PASS mixes record landings, runners or change requests")
+		}
+		delete(byRecord, cell.record)
+	}
+	p.runner, p.text, p.rows = first.who, strings.Join(lines, "\n"), at
+	p.stampErr = refusing("v2 coverage provenance supplies no Verified-cell write stamp")
+	return p, nil
 }
 
 // passAs reads the latest PASS with read, from the start of its span or from the last entry heading in it.
