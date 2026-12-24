@@ -79,10 +79,15 @@ func (v *View) gauges(since string) (g gauges, err error) {
 	if g.w.since.After(g.w.until) {
 		return g, fmt.Errorf("--since is in the future")
 	}
+	return v.measured(g.w), nil
+}
+
+func (v *View) measured(w window) gauges {
+	g := gauges{w: w}
 	g.authorGauge(v)
 	g.gateGauge(v)
-	g.dayGauges(v.dayFile(g.w.until))
-	return g, nil
+	g.dayGauges(v.dayFile(w.until))
+	return g
 }
 
 type mergedPull struct {
@@ -487,12 +492,15 @@ type ladder struct {
 	Rungs      []rung   `json:"rungs"`
 }
 
-// Ladder prints which step the measures put the project on: a range when one that decides it is unmeasured.
-func (v *View) Ladder(since string) int {
-	g, err := v.gauges(since)
-	if err != nil {
-		return failed(1, err)
+func (rep ladder) Step() string {
+	if rep.Exact {
+		return strconv.Itoa(rep.Low)
 	}
+	return fmt.Sprintf("%d–%d", rep.Low, rep.High)
+}
+
+// climb is the step the measures put the project on: a range when one that decides it is unmeasured.
+func (v *View) climb(g gauges) ladder {
 	step := func(n int, key, name string, x gauge, pass bool, what, bound string, limit float64) rung {
 		if !x.known() {
 			return rung{Step: n, Key: key, Name: name, Reason: x.reason}
@@ -512,14 +520,21 @@ func (v *View) Ladder(since string) int {
 			step(4, "token_efficiency", "token efficiency (mm/40 day-file)", g.tokens, g.tokens.share <= 20, "no-op dispatch rate", "cap", 20),
 		}}
 	rep.settle()
+	return rep
+}
+
+// Ladder prints the step.
+func (v *View) Ladder(since string) int {
+	g, err := v.gauges(since)
+	if err != nil {
+		return failed(1, err)
+	}
+	rep := v.climb(g)
 	if v.JSON {
 		return emitIndented(rep)
 	}
-	p, label := &page{}, strconv.Itoa(rep.Low)
-	if !rep.Exact {
-		label = fmt.Sprintf("%d–%d", rep.Low, rep.High)
-	}
-	p.line("Adoption-ladder step: %s — %s", label, rep.Constraint)
+	p := &page{}
+	p.line("Adoption-ladder step: %s — %s", rep.Step(), rep.Constraint)
 	if !rep.Exact {
 		p.line("  (operator axes unmeasured today — position is a range, not a fabricated point value)")
 	}

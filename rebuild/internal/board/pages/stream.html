@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{esc .Title}}</title>
+<style>
+  :root {
+    --bg: #1a1a2e; --surface: #16213e; --blue: #3366FF; --green: #00CC66;
+    --amber: #F59E0B; --red: #EF4444; --text: #E2E8F0; --text2: #94A3B8;
+    --border: #1E293B;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; padding: 24px; }
+  .backlink { margin-bottom: 12px; font-size: 13px; }
+  .backlink a { color: var(--blue); text-decoration: none; }
+  .backlink a:hover { text-decoration: underline; }
+  .header-band { background: var(--surface); border-radius: 10px; padding: 20px 24px; margin-bottom: 24px; }
+  h1 { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+  h1 a { color: var(--text); text-decoration: none; }
+  h1 a:hover { text-decoration: underline; }
+  .header-meta { font-size: 13px; color: var(--text2); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .meta-sep { color: var(--border); }
+  .outcome { font-size: 14px; color: var(--text); margin-bottom: 12px; font-style: italic; }
+  .progress-line { font-size: 12px; color: var(--text2); margin-bottom: 6px; }
+  .stage-bar, .bar-row { display: flex; gap: 3px; height: 22px; }
+  .bar-seg { height: 22px; border-radius: 4px; min-width: 18px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #fff; }
+  .bar-seg.todo { background: #475569; }
+  .bar-seg.in-progress { background: var(--blue); }
+  .bar-seg.implemented { background: var(--amber); }
+  .bar-seg.verified { background: #06B6D4; }
+  .bar-seg.done { background: var(--green); }
+  .bar-seg.blocked { background: var(--red); }
+  .section { margin-bottom: 24px; }
+  .section h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+  .health-pill { display: inline-flex; align-items: center; gap: 6px; }
+  .health-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .health-dot.green { background: var(--green); }
+  .health-dot.amber { background: var(--amber); }
+  .health-dot.red { background: var(--red); }
+  .serves-tag { display: inline-block; border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 600; }
+  .delta-panel { background: var(--surface); border-radius: 8px; padding: 14px 18px; font-size: 13px; }
+  .delta-caption { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text2); margin-bottom: 10px; }
+  .delta-empty { color: var(--text2); }
+  .delta-group { margin-bottom: 10px; }
+  .delta-group:last-child { margin-bottom: 0; }
+  .delta-kind { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text2); margin-bottom: 4px; }
+  .delta-group ul { list-style: none; }
+  .delta-group li { padding: 2px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--text2); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  td a { color: var(--blue); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  .blocker-table td:first-child { font-weight: 600; }
+  .asserted-asks { margin-top: 12px; background: rgba(245,158,11,0.10); border-left: 3px solid var(--amber); border-radius: 0 8px 8px 0; padding: 10px 16px; }
+  .asserted-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--amber); margin-bottom: 6px; }
+  .asserted-asks ul { list-style: disc; padding-left: 18px; font-size: 13px; }
+  .wave-gate { background: var(--surface); border-radius: 8px; padding: 12px 16px; font-size: 13px; }
+  .wave-tag-heading { font-size: 12px; font-weight: 700; color: var(--text2); text-transform: uppercase; letter-spacing: 0.5px; margin: 14px 0 6px; }
+  .wave-collapsed { background: var(--surface); border-radius: 6px; padding: 8px 14px; font-size: 13px; color: var(--text2); margin-bottom: 6px; }
+  .wave-tag { display: inline-block; font-weight: 700; color: var(--green); margin-right: 8px; }
+  .status-token { display: inline-block; border-radius: 4px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: #fff; }
+  .status-token.todo { background: #475569; }
+  .status-token.in-progress { background: var(--blue); }
+  .status-token.implemented { background: var(--amber); }
+  .status-token.verified { background: #06B6D4; }
+  .status-token.done { background: var(--green); }
+  .status-token.blocked { background: var(--red); }
+  .delta-dot { color: var(--amber); font-weight: 700; }
+  .dora-tile { display: flex; gap: 16px; flex-wrap: wrap; }
+  .dora-cell { background: var(--surface); border-radius: 8px; padding: 12px 16px; min-width: 200px; flex: 1; }
+  .dora-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text2); margin-bottom: 6px; }
+  .dora-value { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+  .dora-n { font-size: 11px; color: var(--text2); }
+  .no-exceptions { color: var(--green); font-size: 13px; }
+  .legend { background: var(--surface); border-radius: 8px; padding: 16px; font-size: 12px; }
+  .legend .row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .legend-dot.green { background: var(--green); }
+  .legend-dot.amber { background: var(--amber); }
+  .legend-dot.red { background: var(--red); }
+  footer { color: var(--text2); font-size: 11px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); }
+  @media print { body { background: #fff; color: #000; padding: 0; } }
+</style>
+</head>
+<body>
+<div class="backlink"><a href="index.html">&larr; Portfolio Overview</a></div>
+<div class="header-band">
+<h1><a href="{{.Root}}{{seg .Stream.Name}}/README.md">{{esc .Stream.Name}}</a></h1>
+<div class="header-meta">
+<span class="health-pill"><span class="health-dot {{.Color}}"></span>{{esc .Health}}</span>
+<span class="meta-sep">·</span> owner {{esc .Owner}}
+<span class="meta-sep">·</span> {{template "serves" .Tag}}
+</div>
+{{- if .Outcome}}
+<div class="outcome">{{esc .Outcome}}</div>
+{{- end}}
+<div class="progress-line">{{.Done}} done / {{.Total}} total briefs</div>
+<div class="stage-bar">
+{{- range .Stages}}
+<div class="bar-seg {{.Name}}" style="flex:{{.N}};" title="{{.Name}}: {{.N}}">{{.N}}</div>
+{{- end}}
+</div>
+</div>
+<div class="section">
+<h2>Since yesterday</h2>
+<div class="delta-panel">
+<div class="delta-caption">changes since yesterday (last 24h)</div>
+{{- range .Changes}}
+<div class="delta-group"><span class="delta-kind">{{.Kind}}</span><ul>
+{{- range .Items}}
+<li>{{esc .}}</li>
+{{- end}}
+</ul></div>
+{{- else}}
+<div class="delta-empty">no changes</div>
+{{- end}}
+</div>
+</div>
+<div class="section">
+<h2>Blockers &amp; asks</h2>
+{{- if .Blockers}}
+<table class="blocker-table">
+<thead><tr><th>Issue</th><th>Effect</th><th>Action</th></tr></thead><tbody>
+{{- range .Blockers}}
+<tr><td>{{if .File}}<a href="{{$.Root}}findings/{{seg .File}}">{{esc .Issue}}</a>{{else}}{{esc .Issue}}{{end}}</td><td>{{esc .Effect}}</td><td>{{esc .Action}}</td></tr>
+{{- end}}
+</tbody></table>
+{{- end}}
+{{- if .Asks}}
+<div class="asserted-asks">
+<div class="asserted-label">Asserted (hand-authored, from the stream README)</div>
+<ul>
+{{- range .Asks}}
+<li>{{esc .}}</li>
+{{- end}}
+</ul>
+</div>
+{{- else if not .Blockers}}
+<div class="no-exceptions">no blockers</div>
+{{- end}}
+</div>
+<div class="section">
+<h2>Next wave gate</h2>
+<div class="wave-gate">{{esc .Gate}}</div>
+</div>
+<div class="section">
+<h2>Briefs by wave</h2>
+{{- range .Waves}}
+{{- if .AllDone}}
+<div class="wave-collapsed"><span class="wave-tag">Wave {{.Wave}}</span> {{len .Briefs}} briefs — all complete</div>
+{{- else}}
+<div class="wave-tag-heading">Wave {{.Wave}}</div>
+<table class="brief-table">
+<thead><tr><th>Brief</th><th>Title</th><th>Effort</th><th>Status</th><th>Days in stage</th><th>Δ</th><th>Blocked by</th></tr></thead><tbody>
+{{- range .Briefs}}
+<tr><td>{{if .File}}<a href="{{$.Root}}{{seg $.Stream.Name}}/{{seg .File}}">{{esc .Num}}</a>{{else}}{{esc .Num}}{{end}}</td><td>{{esc .Title}}</td><td>{{esc .Effort}}</td><td><span class="status-token {{esc .Status}}">{{esc .Status}}</span></td><td>{{.Days}}</td><td>{{if .Touched}}<span class="delta-dot" title="changed in last 24h">Δ</span>{{end}}</td><td>{{esc .Waits}}</td></tr>
+{{- end}}
+</tbody></table>
+{{- end}}
+{{- else}}
+<div class="no-exceptions">no briefs</div>
+{{- end}}
+</div>
+<div class="section">
+<h2>DORA (per stream)</h2>
+{{- if .Dora}}
+<div class="dora-tile">
+{{- range .Dora}}
+<div class="dora-cell"><div class="dora-label">{{.What}}</div><div class="dora-value">{{esc .Value}}</div><div class="dora-n">{{esc $.Counted}}</div></div>
+{{- end}}
+</div>
+{{- else}}
+<div class="no-exceptions">no DORA data</div>
+{{- end}}
+</div>
+{{template "legend" .Rules}}
+<footer>Generated {{.Now}} UTC &middot; commit <code>{{esc .SHA}}</code> &mdash; computed, never hand-asserted.</footer>
+</body>
+</html>

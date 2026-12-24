@@ -417,11 +417,15 @@ func falseTodos(v *View) report {
 	return r
 }
 
-// siblingRows counts the open rows that rest on another repository's history, which is only read on request.
-func siblingRows(v *View) (r report) {
+func readSiblings() {
 	if os.Getenv("ASSAY_SIBLING_MERGE") == "1" {
 		gap("the merge history of sibling repositories (ASSAY_SIBLING_MERGE)")
 	}
+}
+
+// siblingRows counts the open rows that rest on another repository's history, which is only read on request.
+func siblingRows(v *View) (r report) {
+	readSiblings()
 	reg, _ := v.aliases()
 	own, _ := v.rootRepo()
 	if reg != nil {

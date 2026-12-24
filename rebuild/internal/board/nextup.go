@@ -278,8 +278,10 @@ func (v *View) found(id string) bool {
 	})
 }
 
-func (v *View) nextUp() *nextUp {
-	n := &nextUp{claims: v.claims(), capped: map[string]int{}}
+func (v *View) nextUp() *nextUp { return v.nextUpWith(v.claims()) }
+
+func (v *View) nextUpWith(c claims) *nextUp {
+	n := &nextUp{claims: c, capped: map[string]int{}}
 	if len(v.streams) == 0 {
 		return n
 	}

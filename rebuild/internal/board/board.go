@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -46,8 +47,9 @@ func (v *View) board(notices []string) int {
 			v.verdict(rep, 0)
 			return
 		}
-		if v.Mode == "record" || v.Mode == "write-and-record" {
-			gap("recording status changes")
+		if v.Mode == "record" {
+			code = v.record()
+			return
 		}
 		text := v.render(next)
 		if len(v.unbuilt) > 0 {
@@ -57,6 +59,9 @@ func (v *View) board(notices []string) int {
 			code = v.compareViews(text)
 		} else {
 			code = v.writeViews(text)
+		}
+		if v.Mode == "write-and-record" && code == 0 {
+			code = v.record()
 		}
 	})
 	if !told {
@@ -127,7 +132,7 @@ func (v *View) writeViews(text string) int {
 	}
 	fmt.Println("wrote", at)
 	for _, f := range v.views() {
-		if err := v.replaceView(f[0], []byte(f[1])); err != nil {
+		if err := v.replace(viewDir+f[0], []byte(f[1])); err != nil {
 			return failed(fmt.Errorf("writing %s: %w", f[0], err))
 		}
 	}
@@ -135,57 +140,80 @@ func (v *View) writeViews(text string) int {
 	return 0
 }
 
-// replaceView swaps in a register view whole, going through no symbolic link on the way.
-func (v *View) replaceView(name string, body []byte) error {
+// output is an open file's directory, reached through no symbolic link, and what the file was; nil when it is new.
+type output struct {
+	dir  *os.Root
+	name string
+	was  os.FileInfo
+}
+
+func (v *View) output(rel string) (*output, error) {
 	dir, err := os.OpenRoot(v.root)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer func() { dir.Close() }()
-	for part := range strings.SplitSeq(strings.Trim(viewDir, "/"), "/") {
+	closed := func(err error) (*output, error) {
+		dir.Close()
+		return nil, err
+	}
+	for part := range strings.SplitSeq(path.Dir(rel), "/") {
 		was, err := dir.Lstat(part)
 		if err != nil {
-			return err
+			return closed(err)
 		}
 		if !was.IsDir() {
-			return errors.New("output parent must contain only real directories")
+			return closed(errors.New("output parent must contain only real directories"))
 		}
 		next, err := dir.OpenRoot(part)
 		if err != nil {
-			return err
+			return closed(err)
 		}
 		dir.Close()
 		dir = next
 		if now, err := dir.Stat("."); err != nil || !os.SameFile(was, now) {
-			return errors.New("output parent changed while opening")
+			return closed(errors.New("output parent changed while opening"))
 		}
 	}
-	mode := os.FileMode(0o644)
-	was, err := dir.Lstat(name)
-	switch {
-	case err == nil && !was.Mode().IsRegular():
-		return fmt.Errorf("output %q is not a regular file", v.path(viewDir+name))
-	case err == nil:
-		mode = was.Mode().Perm()
-	case !os.IsNotExist(err):
-		return err
+	was, err := dir.Lstat(path.Base(rel))
+	if err != nil && !os.IsNotExist(err) {
+		return closed(err)
 	}
-	fresh := ".statusgen-" + rand.Text()
-	f, err := dir.OpenFile(fresh, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err == nil && !was.Mode().IsRegular() {
+		return closed(fmt.Errorf("output %q is not a regular file", v.path(rel)))
+	}
+	return &output{dir, path.Base(rel), was}, nil
+}
+
+func (v *View) replace(rel string, body []byte) error {
+	o, err := v.output(rel)
 	if err != nil {
 		return err
 	}
-	if was != nil {
+	defer o.dir.Close()
+	return o.replace(body)
+}
+
+// replace swaps the file in whole, with the mode it had.
+func (o *output) replace(body []byte) error {
+	mode, fresh := os.FileMode(0o644), ".statusgen-"+rand.Text()
+	if o.was != nil {
+		mode = o.was.Mode().Perm()
+	}
+	f, err := o.dir.OpenFile(fresh, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	if o.was != nil {
 		err = f.Chmod(mode)
 	}
 	if err == nil {
 		_, err = f.Write(body)
 	}
 	if err = cmp.Or(err, f.Close()); err == nil {
-		err = dir.Rename(fresh, name)
+		err = o.dir.Rename(fresh, o.name)
 	}
 	if err != nil {
-		_ = dir.Remove(fresh)
+		_ = o.dir.Remove(fresh)
 	}
 	return err
 }

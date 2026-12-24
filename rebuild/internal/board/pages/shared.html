@@ -1,0 +1,10 @@
+{{define "legend"}}<div class="section">
+<h2>Legend</h2>
+<div class="legend">
+{{- range .}}
+<div class="row"><span class="legend-dot {{.Color}}"></span> <strong>{{.Name}}</strong> &mdash; {{.Legend}}</div>
+{{- end}}
+<div class="row" style="margin-top:8px;color:var(--text2);">Stage colors: <span style="color:#475569;">todo</span> &middot; <span style="color:var(--blue);">in-progress</span> &middot; <span style="color:var(--amber);">implemented</span> &middot; <span style="color:#06B6D4;">verified</span> &middot; <span style="color:var(--green);">done</span> &middot; <span style="color:var(--red);">blocked</span></div>
+</div>
+</div>{{end}}
+{{define "serves"}}<span class="serves-tag" style="background:{{.Color}}20;color:{{.Color}};border:1px solid {{.Color}}40">{{esc .Serves}}</span>{{end}}

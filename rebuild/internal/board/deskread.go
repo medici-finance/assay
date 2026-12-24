@@ -237,14 +237,20 @@ func repoOn(remote, host string) string {
 	return path
 }
 
+// targetRepo is what CI says the repository is, else what the origin remote names on GitHub.
+func (v *View) targetRepo() string {
+	if repo := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); repo != "" {
+		return repo
+	}
+	if repo := repoOn(v.git.line("remote", "get-url", "origin"), "github.com"); repoSlugRe.MatchString(repo) {
+		return repo
+	}
+	return ""
+}
+
 // forgeRepo is the GitHub repository the numbers are about, announced under the name of the report; "" when unknown.
 func (v *View) forgeRepo(report string) string {
-	repo := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY"))
-	if repo == "" {
-		if repo = repoOn(v.git.line("remote", "get-url", "origin"), "github.com"); !repoSlugRe.MatchString(repo) {
-			repo = ""
-		}
-	}
+	repo := v.targetRepo()
 	if repo == "" {
 		fmt.Fprintf(os.Stderr, "%s: no target repo resolved ($GITHUB_REPOSITORY, git remote origin both unset) — could-not-check\n"+"\n", report)
 	} else {

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"slices"
@@ -239,6 +240,25 @@ func filing(name string, issues func(*board.View, string) int, markers string) m
 	return mode{flag: name, oneRoot: true, run: func(a *line, v *board.View) int { return issues(v, a.str(markers)) }}
 }
 
+func consumers(a *line, v *board.View) int {
+	q := board.ConsumerQuery{Base: a.str("base"), Brief: a.str("brief"), Delivery: a.str("delivery")}
+	q.Derive = q.Brief != ""
+	code := 0
+	a.flags.Visit(func(f *flag.Flag) {
+		if !slices.Contains([]string{"base", "delivery", "brief"}, f.Name) || code != 0 {
+			return
+		}
+		if f.Value.String() == "" {
+			code = fail(2, "--consumers: COULD-NOT-CHECK: explicit --%s is empty", f.Name)
+		}
+		q.Derive = q.Derive && f.Name != "base"
+	})
+	if code != 0 {
+		return code
+	}
+	return v.Consumers(q)
+}
+
 var modes = []mode{
 	{flag: "coverage-replay-at"},
 	filing("verify-issues", (*board.View).VerifyIssues, "existing-markers"),
@@ -284,7 +304,7 @@ var modes = []mode{
 		return a.str("ruling-record") != "" && (!a.on("corroborate") || strings.TrimSpace(a.str("pr")) != "")
 	}, "--ruling-record needs --corroborate and no --pr (it corroborates one record outside any PR)"),
 	{flag: "corroborate"},
-	{flag: "consumers", oneRoot: true},
+	{flag: "consumers", oneRoot: true, run: consumers},
 	{flag: "bottleneck", oneRoot: true, run: func(a *line, v *board.View) int { return v.Bottleneck(a.str("bottleneck-out")) }},
 	{flag: "intake-debt", oneRoot: true, run: plain((*board.View).IntakeDebt)},
 	{flag: "intake-handoffs", oneRoot: true, run: plain((*board.View).IntakeHandoffs)},
@@ -300,7 +320,7 @@ var modes = []mode{
 	metric("decision-latency"),
 	metric("net-flow"),
 	metric("assayscore"),
-	{flag: "roadmap", oneRoot: true},
+	{flag: "roadmap", oneRoot: true, run: func(a *line, v *board.View) int { return v.Roadmap(a.str("cadence")) }},
 	refuseWhen(func(a *line) bool { return a.str("cadence") != "" }, "--cadence requires --roadmap"),
 	{flag: "launch", oneRoot: true, run: func(a *line, v *board.View) int { return v.Launch(a.str("launch-target")) }},
 	{flag: "requirements-rollup", oneRoot: true, run: func(a *line, v *board.View) int { return v.Rollup(a.str("since")) }},
@@ -314,9 +334,9 @@ var modes = []mode{
 	{flag: "telemetry-dry-run", oneRoot: true},
 	{flag: "export-evidence", oneRoot: true},
 	{flag: "export-audit-pack", oneRoot: true},
-	{flag: "register-links", oneRoot: true},
-	{flag: "lint-audit"},
-	{flag: "instrument-audit", oneRoot: true},
+	{flag: "register-links", oneRoot: true, run: plain((*board.View).LinkEntries)},
+	{flag: "lint-audit", run: plain((*board.View).LintAudit)},
+	{flag: "instrument-audit", oneRoot: true, run: func(a *line, v *board.View) int { return v.FlagAudit(paths(a.str("roots"), ",")) }},
 }
 
 // board is what remains when no other mode was asked for: the lint, the views written, or the views checked.
