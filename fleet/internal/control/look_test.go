@@ -23,7 +23,7 @@ func TestChecksThatProveTooLittle(t *testing.T) {
 	id := r.attempt(t, "a", "check", cand)
 	s, err := c.SpecFor(ctx, id)
 	ok(t, err)
-	if s.Old == nil || s.Old.Parent != main || !slices.Equal(s.Old.Restore, []string{"tests/lib.sh"}) || !slices.Equal(s.Old.Drop, []string{"tests/new.sh"}) {
+	if s.Old == nil || s.Old.Parent != main || !slices.Equal(s.Old.Restore, []string{"f.txt", "tests/lib.sh"}) || !slices.Equal(s.Old.Drop, []string{"tests/new.sh"}) {
 		t.Errorf("the worker is told %+v", s.Old)
 	}
 	send := func(id int64) {

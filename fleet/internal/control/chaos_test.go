@@ -477,7 +477,12 @@ func (r *rig) still(t *testing.T) *Controller {
 	c := New(Deps{DB: r.db, Pods: r.pods, Forge: r.forge, Mirror: m, Verifier: r.verifier, Reviewer: r.reviewer, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Cfg: Config{Repo: "o/r", Claim: r.claim, DataClass: "fake", AttemptSecret: []byte("s"), Lease: 3 * time.Second, BuildLimit: time.Hour, CheckLimit: time.Hour, StartLimit: time.Minute,
 			MaxLosses: 1000, TrainDepth: 8, ForgeParallel: 4, Principal: "kim", Protected: func([]string, string) string { return "" },
-			Scope: func(string, []string, []string) string { return "" }}})
+			Scope: func(text string, changed, existing []string) string {
+				if text == "narrow" {
+					return fmt.Sprint("not named: ", changed, existing)
+				}
+				return ""
+			}}})
 	r.mu.Lock()
 	r.cur = c
 	r.mu.Unlock()

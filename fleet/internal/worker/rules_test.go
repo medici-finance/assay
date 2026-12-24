@@ -834,7 +834,8 @@ func TestDescendants(t *testing.T) {
 // What one tool call leaves in the background is gone before the next one.
 func TestToolCallsLeaveNothing(t *testing.T) {
 	c := newController(t, "build")
-	c.model = script("setsid sleep 987 > /dev/null 2>&1 & while ! pgrep -u $(id -u) -fx 'sleep 987'; do sleep 0.05; done", "echo left: $(pgrep -u $(id -u) -fx 'sleep 987' | wc -l); echo x > new")
+	nap := fmt.Sprintf("sleep 987.%d", os.Getpid()) // the same test may run elsewhere on this machine
+	c.model = script("setsid "+nap+" > /dev/null 2>&1 & while ! pgrep -u $(id -u) -fx '"+nap+"'; do sleep 0.05; done", "echo left: $(pgrep -u $(id -u) -fx '"+nap+"' | wc -l); echo x > new")
 	c.finish()
 	if last := c.requests[len(c.requests)-1]; !strings.Contains(last, "left: 0") {
 		t.Errorf("the next call saw it: %.3000s", last)

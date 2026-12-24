@@ -2,3 +2,4 @@
 /deploy/.render.*/
 out/
 shots/
+test-results/
