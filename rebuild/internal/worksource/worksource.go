@@ -278,6 +278,36 @@ func (c Catalog) brief(repo *git.Repo, s Subject) (*record, error) {
 	return &record{id.Identity, s}, s.Validate()
 }
 
+// CheckTrailer resolves the briefs a trailer names. No reader of this release supports such a trailer, so one that
+// resolves is refused all the same.
+func CheckTrailer(t workref.Trailer, root string) error {
+	c, err := Load(root, "")
+	if err != nil {
+		return err
+	}
+	values := []string{t.Value}
+	if t.Kind == workref.TrailerAuthors {
+		values = strings.FieldsFunc(t.Value, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
+	}
+	seen := map[string]bool{}
+	for _, v := range values {
+		sel, err := c.Select(v)
+		if err != nil {
+			return err
+		}
+		r := sel.Reference
+		if local := r.Cell == c.declaring.Cell && r.Repo == c.declaring.Repo; local == (t.Kind == workref.TrailerCrossRepoBrief) {
+			return kit.Refused("brief trailer owning root disagrees with link kind")
+		}
+		if seen[r.LogicalKey] {
+			return kit.Refused("duplicate logical brief trailer")
+		}
+		seen[r.LogicalKey] = true
+	}
+	peers, _ := Peers()
+	return CheckOperation("trailer", peers, true)
+}
+
 const subjectToken = "subject-v1="
 
 // claimPrefix are the five fields every claim message starts with.

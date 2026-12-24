@@ -80,7 +80,7 @@ func parseConfig(class ToolClass, source string, vals map[string]string) Config 
 	p.scanRepos()
 	p.humanLogins()
 	p.osUsers()
-	cfg.RiskExtra = splitList(vals[EnvRiskPathTriggersExtra])
+	cfg.RiskExtra = SplitList(vals[EnvRiskPathTriggersExtra])
 	slices.Sort(cfg.RiskExtra)
 	const refusing = " Refusing, exactly as if it were unset"
 	p.absolutePath(EnvRiskCallout, &cfg.RiskCallout, p.input("risk-callout"), "executable", "callout",
@@ -135,7 +135,7 @@ func (p *parser) absolutePath(env string, dst *string, bad problemFunc, noun, wh
 }
 
 func (p *parser) bots() {
-	for _, entry := range splitList(p.vals[EnvTrustedBotSlugs]) {
+	for _, entry := range SplitList(p.vals[EnvTrustedBotSlugs]) {
 		role := ""
 		if r, rest, found := strings.Cut(entry, "="); found {
 			role, entry = lower(r), rest
@@ -197,7 +197,7 @@ func (p *parser) assertions() {
 	}
 	bad := func(format string, a ...any) { p.bad(EnvAssertedHumans+": "+format, a...) }
 	owner := map[int64]string{}
-	for _, entry := range splitList(p.vals[EnvAssertedHumans]) {
+	for _, entry := range SplitList(p.vals[EnvAssertedHumans]) {
 		login, id, ok := splitIdentity(entry)
 		_, dup := p.cfg.AssertedHumans[login]
 		switch {
@@ -253,7 +253,7 @@ func (p *parser) unusedAssertions() {
 }
 
 func (p *parser) humans() {
-	for _, entry := range splitList(p.vals[EnvTrustedLogins]) {
+	for _, entry := range SplitList(p.vals[EnvTrustedLogins]) {
 		login, id, ok := splitIdentity(entry)
 		switch {
 		case !ok:
@@ -269,7 +269,7 @@ func (p *parser) humans() {
 }
 
 func (p *parser) stampers() {
-	for _, entry := range splitList(p.vals[EnvStampTrustedLogins]) {
+	for _, entry := range SplitList(p.vals[EnvStampTrustedLogins]) {
 		login, id, ok := splitIdentity(entry)
 		_, trusted := p.cfg.Humans[login]
 		switch {
@@ -325,7 +325,7 @@ func (p *parser) bless() {
 
 func (p *parser) repos() {
 	const env = EnvAllowedRepos
-	for _, entry := range splitList(p.vals[env]) {
+	for _, entry := range SplitList(p.vals[env]) {
 		parts := strings.Split(entry, ":")
 		slug := strings.TrimSpace(parts[0])
 		owner, name, _ := strings.Cut(slug, "/")
@@ -371,7 +371,7 @@ func (p *parser) repos() {
 
 func (p *parser) scanRepos() {
 	bad := p.input("scan-repos")
-	repos := splitList(p.vals[EnvScanRepos])
+	repos := SplitList(p.vals[EnvScanRepos])
 	for _, entry := range repos {
 		if !isSlug(entry) {
 			bad("%s: %q is not an owner/name repo slug", EnvScanRepos, entry)
@@ -432,7 +432,7 @@ func (p *parser) osUsers() {
 	const env = EnvOSUserLoginMap
 	bad := p.input("os-user-login-map")
 	users := map[string]string{}
-	for _, entry := range splitList(p.vals[env]) {
+	for _, entry := range SplitList(p.vals[env]) {
 		user, login, _ := strings.Cut(entry, ":")
 		user, login = lower(user), lower(login)
 		_, human := p.cfg.Humans[login]
@@ -466,7 +466,7 @@ func (p *parser) aliases() {
 	const env = EnvRepoAliases
 	bad := p.input("repo-aliases")
 	aliases := map[string]RepoAlias{}
-	for _, entry := range splitList(p.vals[env]) {
+	for _, entry := range SplitList(p.vals[env]) {
 		key, spec, _ := strings.Cut(entry, "=")
 		short, product, hasColon := strings.Cut(spec, ":")
 		_, dup := aliases[key]
@@ -492,7 +492,7 @@ func (p *parser) forges() {
 	const env = EnvRepoForges
 	bad := p.input("repo-forges")
 	forges := map[string]string{}
-	for _, entry := range splitList(p.vals[env]) {
+	for _, entry := range SplitList(p.vals[env]) {
 		key, val, _ := strings.Cut(entry, "=")
 		key, val = lower(key), lower(val)
 		switch {
@@ -536,7 +536,7 @@ func (p *parser) runCredentials() {
 	const env = EnvRunCredentials
 	before := len(p.cfg.Problems)
 	out := map[string]RunCredential{}
-	for _, entry := range splitList(p.vals[env]) {
+	for _, entry := range SplitList(p.vals[env]) {
 		key, val, _ := strings.Cut(entry, "=")
 		key = lower(key)
 		role, shape, hasShape := strings.Cut(val, "+")
@@ -574,7 +574,7 @@ func (p *parser) runCredentials() {
 func (p *parser) premergeRepos() {
 	const env = EnvVerifierPremergeRepos
 	p.cfg.PremergeRepos = map[string]bool{}
-	for _, entry := range splitList(p.vals[env]) {
+	for _, entry := range SplitList(p.vals[env]) {
 		key := lower(entry)
 		switch {
 		case !isSlug(key) || strings.ContainsAny(key, "*?[]"):

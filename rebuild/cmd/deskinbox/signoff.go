@@ -91,13 +91,14 @@ func checkCard(a action, root, slug, head, body string, card signOffCard) action
 	}
 	// The evidence is read from the checkout, so it must be the default branch and nothing else.
 	misplaced := func() string {
+		changes, unread := repo.Dirty(true)
 		at, err := repo.HeadID()
 		switch {
 		case err != nil:
 			return "Could not read HEAD of " + place + "."
 		case at != head:
 			return "Check out " + short(head) + " (default-branch head) in " + place + "; it is at " + short(at) + ". The card records " + short(card.Source) + "."
-		case !repo.Clean():
+		case unread != nil || changes != "":
 			return "Clean " + place + "; it must be an unmodified " + short(head) + "."
 		}
 		return ""

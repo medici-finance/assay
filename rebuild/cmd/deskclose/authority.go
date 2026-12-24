@@ -22,10 +22,10 @@ type grant struct {
 }
 
 func authorize(rulings string) (grant, error) {
-	so := ruling.ReadSignOff(rulings, rulingID)
+	so := ruling.ReadSignOffFile(rulings, rulingID)
 	switch so.State {
 	case ruling.SignOffGranted:
-	case ruling.SignOffUnsigned:
+	case ruling.SignOffMissing:
 		return grant{}, kit.Refused("refused: " + so.Detail + " (" + kit.StripControl(rulings) + ") — the delegated close " +
 			"lanes are UNSIGNED, so the desk holds no authority to close anything. " +
 			"deskclose is inert until a human records an acceptance artifact on that line. " +

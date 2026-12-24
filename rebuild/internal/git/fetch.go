@@ -79,26 +79,34 @@ func (r Remote) fetch(s storage.Storer, specs []config.RefSpec) error {
 
 const stageNamespace = "refs/gitcore-fetch/"
 
-// Fetch updates the refs one refspec names. go-git would overwrite them unasked, so it fetches into a namespace of
-// its own and each ref is then moved here, and only if it may be. prune drops refs the remote no longer has.
-func (r *Repo) Fetch(from Remote, refspec string, prune bool) (err error) {
-	real := config.RefSpec(refspec)
-	if err := real.Validate(); err != nil {
-		return fmt.Errorf("gitcore: invalid refspec %q: %w", refspec, err)
-	}
+// Fetch updates the refs the refspecs name, in one request. go-git would overwrite them unasked, so it fetches into a
+// namespace of its own and each ref is then moved here, and only if it may be. prune drops refs the remote no longer has.
+func (r *Repo) Fetch(from Remote, prune bool, refspecs ...string) (err error) {
 	var nonce [8]byte
 	_, _ = rand.Read(nonce[:])
-	stage := stageNamespace + hex.EncodeToString(nonce[:]) + "/0/"
-	src, dst, _ := strings.Cut(strings.TrimPrefix(refspec, "+"), ":")
+	root := stageNamespace + hex.EncodeToString(nonce[:]) + "/"
+	var staged []config.RefSpec
+	for i, text := range refspecs {
+		if err := config.RefSpec(text).Validate(); err != nil {
+			return fmt.Errorf("gitcore: invalid refspec %q: %w", text, err)
+		}
+		src, dst, _ := strings.Cut(strings.TrimPrefix(text, "+"), ":")
+		staged = append(staged, config.RefSpec(fmt.Sprintf("+%s:%s%d/%s", src, root, i, dst)))
+	}
 	defer func() {
-		if e := r.dropStage(stage); err == nil {
+		if e := r.dropStage(root); err == nil {
 			err = e
 		}
 	}()
-	if err := from.fetch(r.repo.Storer, []config.RefSpec{config.RefSpec("+" + src + ":" + stage + dst)}); err != nil {
+	if err := from.fetch(r.repo.Storer, staged); err != nil {
 		return fmt.Errorf("gitcore: fetch: %w", err)
 	}
-	return r.applyStage(stage, real, prune)
+	for i, text := range refspecs {
+		if err := r.applyStage(fmt.Sprintf("%s%d/", root, i), config.RefSpec(text), prune); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *Repo) refs() (refs []*plumbing.Reference, err error) {
@@ -325,7 +333,7 @@ func (localTransport) NewUploadPackSession(ep *transport.Endpoint, auth transpor
 	if err != nil {
 		return nil, err
 	}
-	st := storer(dir)
+	st := storer(dir, NewObjects())
 	s, err := server.NewClient(server.MapLoader{ep.String(): st}).NewUploadPackSession(ep, auth)
 	return knownHaves{s, st}, err
 }

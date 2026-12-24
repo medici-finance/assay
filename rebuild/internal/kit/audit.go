@@ -252,6 +252,9 @@ func auditScanner(f *os.File) *bufio.Scanner {
 	return sc
 }
 
+// By reports a line that tool wrote, under any spelling of its name.
+func (e Entry) By(tool string) bool { return canonicalToolOr(e.Tool) == tool }
+
 // LoadEntries reads the whole audit log and refuses a malformed line.
 func LoadEntries() ([]Entry, error) {
 	paths, err := auditPaths()

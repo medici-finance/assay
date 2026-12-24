@@ -216,7 +216,7 @@ func fetch(row *kit.Entry, args []string) error {
 			remote.Token = token
 		}
 	}
-	if err := repo.Fetch(remote, spec, *prune); err != nil {
+	if err := repo.Fetch(remote, *prune, spec); err != nil {
 		return kit.Unverifiable("fetch failed", err)
 	}
 	row.Detail = detail + " [origin " + forge.RedactUserinfo(origin) + "]"
