@@ -492,7 +492,7 @@ func parseBrief(path, raw string, pinned func(string) string) (*BriefFile, error
 	} else if _, ok := r.data["requires-milestones"]; ok {
 		r.badf("requires-milestones needs schema brief-v4 — a %s reader tolerates the unknown key and would silently drop the start requirement", schema)
 	}
-	if v2Family(schema) && strings.HasPrefix(bf.Brief[strings.LastIndexByte(bf.Brief, ':')+1:], "b-") {
+	if v2Family(schema) && schema != schemaV4 && strings.HasPrefix(bf.Brief[strings.LastIndexByte(bf.Brief, ':')+1:], "b-") {
 		r.badf("brief %q uses the prefixed b- definition form, which only schema brief-v4 defines", bf.Brief)
 	}
 	r.handoffs(bf)

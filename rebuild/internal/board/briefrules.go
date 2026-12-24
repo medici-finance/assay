@@ -223,6 +223,7 @@ func (c *briefChecker) file(s *Stream, bf *BriefFile) {
 	}
 	if v2Family(bf.Schema) {
 		c.v2(s, bf, num)
+		c.v4(bf)
 	} else if bf.Brief != id {
 		c.prob("%s: brief %q does not match filename-derived id %q", path, bf.Brief, id)
 	}

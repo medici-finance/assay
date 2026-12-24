@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -168,7 +169,7 @@ func (v *View) cover(id string, bf *BriefFile, revision string) briefCoverage {
 	}
 	for _, row := range rows {
 		c := claim{Claim: fmt.Sprintf("Verify row #%s: %s", row.ID, row.Command), Kind: "command", row: row.ID, latest: lastWitness(evidence[row.ID])}
-		j := rowJudge{v: on, asks: v, id: id, row: row, bf: bf, rel: v.rel(bf.Path), target: revision, original: plan.Original, tracking: tracking, foreign: foreign,
+		j := rowJudge{v: on, asks: v, id: id, row: row, bf: bf, rel: v.rel(bf.Path), target: revision, original: cmp.Or(plan.Revisions[row.ID], plan.Original), tracking: tracking, foreign: foreign,
 			manifest: v.manifests[id]}
 		c.Result, c.Reason, c.Revision = j.judge(c.latest)
 		if foreign && c.latest != nil && setDigest(c.latest.cells[5]) != "" {
