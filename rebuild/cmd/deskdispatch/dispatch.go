@@ -151,8 +151,10 @@ func (p *plan) carryOut(o *options) error {
 		return err
 	}
 	if raw, err := os.ReadFile(o.brief); err == nil {
-		for _, line := range loop.OverlapWarnings([]loop.Scoped{loop.ScopesOf(o.item, string(raw))}, loop.InFlight(o.root)) {
-			fmt.Fprintln(os.Stderr, line)
+		if own := loop.ScopesOf(o.item, string(raw)); own.Known {
+			for _, line := range loop.OverlapWarnings([]loop.Scoped{own}, loop.InFlight(o.root)) {
+				fmt.Fprintln(os.Stderr, line)
+			}
 		}
 	}
 	if o.review() && o.pr > 0 {
