@@ -221,6 +221,11 @@ func OpenAs(verb, role, slug string) (Forge, Resolution, error) {
 	if err != nil {
 		return nil, Resolution{}, err
 	}
+	return c.Open(role, slug)
+}
+
+// Open opens a repository's forge with this credential.
+func (c RoleCredential) Open(role, slug string) (Forge, Resolution, error) {
 	Minter = func(string, Repo) (string, error) { return c.Token, nil }
 	return Open(RepoOf(slug), role)
 }

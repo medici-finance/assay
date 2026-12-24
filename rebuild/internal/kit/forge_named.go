@@ -1,5 +1,7 @@
 package kit
 
+import "os"
+
 type namedError struct {
 	name string
 	error
@@ -16,4 +18,14 @@ func Named(name string, run func([]string) error) func([]string) error {
 		}
 		return nil
 	}
+}
+
+// StartupOrHelp is Startup for a command whose help screen shows no roster values.
+func StartupOrHelp(args []string) bool {
+	if !UsageHelp(args) {
+		return Startup(os.Stderr)
+	}
+	SetToolClass(ClassForTool(false))
+	EchoConfigHelpNotice(os.Stderr)
+	return CheckVerbActivation(os.Stderr)
 }
