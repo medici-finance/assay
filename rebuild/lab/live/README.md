@@ -1,6 +1,7 @@
 # assay-record: save real runs, with secrets removed
 
 Records what the desk commands really do on a machine that has the Assay app keys, so the rebuilt commands can be compared on it.
+Tested with Go 1.27.5 on amd64; the build flag below needs a Go version that still has what `os_linux.go` reads.
 **Linux only.** On macOS and Windows `install` refuses, and nothing is changed.
 
 ## Set it up
@@ -41,6 +42,9 @@ Differences to know about:
 - Input through a pipe is read to its end before the command starts, for the guards and for a `-` argument. If such a command fails without
   reading, the rest of that input is gone.
 - A command started with its input closed (`<&-`) finds an empty input instead.
+- A `-` command that would answer before its input ends waits for the end, for ever if the other side keeps the pipe open.
+- If the forge refuses a very large request before reading it all, the command can see a broken connection instead of the refusal.
+- Signals that the caller blocked (not: ignored) can arrive.
 - An unreachable forge shows as a refused proxy connection (`curl` ends with 56, not 7).
 - A child that clears its environment, and was given the proxy some other way, can lose its connection when everything else has ended.
 - Every request uses a new connection to the forge, so a command with many requests takes a little longer.
@@ -53,14 +57,16 @@ record), and commands run where git or the environment has a proxy or certificat
 Never recorded: `cellctl`, `deskapps`, `deskboot`, `deskdispatch`, `deskinstall`, `deskkube`, `deskrun`, `desksupervise`, `desktoken`, `muhar`,
 `upgrade-assay` and the cluster command links. They handle keys or clusters, replace programs, or start sessions that outlive them.
 
+Cleaning runs afterwards, at low priority. It took 4 to 5 seconds for each megabyte of traffic on a busy machine.
+
 ## What is saved
 
 Saved on this machine only, readable by you only, in `~/.local/state/assay-record`: arguments, the commit, each request to GitHub (or a
 `--host` you add) with its answer, and the settings the desk commands are known to read. Input is saved only for the guards and for a `-`
 argument. **Output is never saved.** Nothing is sent anywhere.
 
-Of the settings directory, only these are saved: a fixed list of known settings (`savedKeys` in `prepare.go`; not the withheld names, the lists
-of people, or free text), app and installation numbers, claims and `audit.jsonl` lines about listed repositories, and that a stop file is
+Of the settings directory, only these are saved: a fixed list of known settings (`savedKeys` in `prepare.go`; not the withheld names and streams, the
+maps from accounts to people, or free text), app and installation numbers, claims and `audit.jsonl` lines about listed repositories, and that a stop file is
 there, without its words. A cached token is replaced by a made-up one. Any other file is only counted. So are other hosts that were reached.
 
 Removed before anything is written:
@@ -77,12 +83,16 @@ or when a last check still finds a secret. Traffic to any other host is passed o
 **What it cannot do:**
 
 - It cannot recognise private facts written in plain words, for example a customer's name in an issue. List only public repositories.
+- It cannot recognise the plain name of a repository that is not listed, unless the settings name it, its owner also owns a listed one, or the
+  text gives an address or a number. Account names stay, and so do names inside
+  directory settings such as `ASSAY_CLAIM_DIR`.
 - It cannot recognise a password that appears nowhere in the settings, the environment or the arguments and looks like ordinary text.
 - Pushed and fetched git data is saved as it is, so names and email addresses of commit authors stay in it.
 
 ## Hand the runs over
 
-Look first: `assay-record list`, `assay-record show ID`, and `assay-record drop ID` for anything you do not want to share. Then:
+Start with one session: first a command that only reads, then one harmless write, and compare both with GitHub.
+Look at every run first: `assay-record list`, `assay-record show ID`, and `assay-record drop ID` for anything you do not want to share. Then:
 
 ```bash
 ~/assay-record/assay-record pack ~/assay-record/out

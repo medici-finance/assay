@@ -19,13 +19,14 @@ import (
 
 // Config is written by install, and read by every shim call.
 type Config struct {
-	Store string    `json:"store"`
-	Real  string    `json:"real"`  // directory of the real commands
-	Shim  string    `json:"shim"`  // directory of links to this program
-	Repos []string  `json:"repos"` // public repositories whose runs may be saved, as owner/name
-	Hosts []string  `json:"hosts"` // forge hosts whose traffic may be read
-	Until time.Time `json:"until"` // recording stops by itself
-	Max   int       `json:"max"`   // most saved runs per command
+	owners *[]string // of the listed repositories, and of those the settings name
+	Store  string    `json:"store"`
+	Real   string    `json:"real"`  // directory of the real commands
+	Shim   string    `json:"shim"`  // directory of links to this program
+	Repos  []string  `json:"repos"` // public repositories whose runs may be saved, as owner/name
+	Hosts  []string  `json:"hosts"` // forge hosts whose traffic may be read
+	Until  time.Time `json:"until"` // recording stops by itself
+	Max    int       `json:"max"`   // most saved runs per command
 }
 
 // Commands that are never recorded: they handle keys or clusters, replace the binaries, or start sessions that outlive them.

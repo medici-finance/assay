@@ -146,7 +146,7 @@ func (c *cleaner) learnFields(s string) {
 func (c *cleaner) others(settings string, repos []string) {
 	for _, l := range strings.Split(settings, "\n") {
 		k, v, ok := strings.Cut(l, "=")
-		if ok && strings.Contains(k, "WITHHELD_IDENTIFIERS") {
+		if ok && strings.Contains(k, "WITHHELD") {
 			for _, n := range strings.FieldsFunc(v, func(r rune) bool { return strings.ContainsRune(",; \t\"'", r) }) {
 				if n = strings.ToLower(n); len(n) > 2 && !slices.Contains(c.names, n) {
 					c.names = append(c.names, n)
@@ -160,6 +160,10 @@ func (c *cleaner) others(settings string, repos []string) {
 		for _, n := range strings.FieldsFunc(v, func(r rune) bool { return strings.ContainsRune(",;:=| \t\"'", r) }) {
 			if l := strings.ToLower(n); slashed.MatchString(n) && !slices.Contains(repos, l) && !slices.Contains(c.names, l) {
 				c.names = append(c.names, l)
+				if c.cfg.owners != nil {
+					o, _, _ := strings.Cut(l, "/")
+					*c.cfg.owners = append(*c.cfg.owners, o)
+				}
 				c.paths = append(c.paths, n, "other/repo-"+c.tag(l))
 				if _, last, _ := strings.Cut(n, "/"); len(last) >= 8 {
 					c.paths = append(c.paths, last, "repo-"+c.tag(l))
@@ -181,7 +185,9 @@ func (c *cleaner) rename(s string) string {
 		if !strings.HasPrefix(n, "other/repo-") {
 			to := "other/repo-" + c.tag(strings.ToLower(n))
 			s = strings.ReplaceAll(s, n, to)
-			s = strings.ReplaceAll(s, strings.ReplaceAll(n, "/", `\/`), strings.ReplaceAll(to, "/", `\/`))
+			for _, slash := range []string{`\/`, "%2F", "%2f"} {
+				s = strings.ReplaceAll(s, strings.ReplaceAll(n, "/", slash), strings.ReplaceAll(to, "/", slash))
+			}
 		}
 	}
 	return s

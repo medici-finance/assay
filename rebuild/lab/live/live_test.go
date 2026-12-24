@@ -108,7 +108,7 @@ func newWorld(t *testing.T) *world {
 			rw.Header().Set("Location", "https://example.com/acme/undisclosed/issues/4")
 			rw.WriteHeader(302)
 		case strings.HasSuffix(r.URL.Path, "/talk"):
-			io.WriteString(rw, `{"body":"see acme/undisclosed#12 and https:\/\/example.com\/acme\/undisclosed\/pull\/3","client_secret":"`+strings.Repeat("ab12", 10)+`","f":"https://x.example.net/a?sv=1\u0026sig=Qm9sREALSIGNATUREsend%3D"}`)
+			io.WriteString(rw, `{"repos_url":"https://api.github.com/orgs/acme/repos","documentation_url":"https://docs.github.com/rest/pulls/pulls#get","body":"see acme/undisclosed#12, acme/undisclosed, acme%2Fundisclosed and https:\/\/example.com\/acme\/undisclosed\/pull\/3","client_secret":"`+strings.Repeat("ab12", 10)+`","f":"https://x.example.net/a?sv=1\u0026sig=Qm9sREALSIGNATUREsend%3D"}`)
 		case r.URL.Path == "/app/installations":
 			io.WriteString(rw, `[{"id":1,"account":{"login":"Acme"}},{"id":2,"account":{"login":"globex"}}]`)
 		case strings.HasSuffix(r.URL.Path, "/bin"):
@@ -360,6 +360,8 @@ func TestNotSaved(t *testing.T) {
 		{"graphql turned round", gql(`{"query":"{viewer{login} repository(name:\"secret-plans\",owner:\"acme\"){x}}"}`), "not on the list"},
 		{"graphql unknown id", gql(`{"query":"query{repository(owner:$owner,name:$name){x} node(id:$id){x}}","variables":{"owner":"acme","name":"tool","id":"PR_x"}}`), "from elsewhere"},
 		{"graphql own repositories", gql(`{"query":"{viewer{repositories(first:9){nodes{name}}}}"}`), "no repository"},
+		{"graphql other variable", gql(`{"query":"query{repository(owner:$owner,name:$name){x} node(id:$x){x}}","variables":{"owner":"acme","name":"tool","x":"PR_x"}}`), "from elsewhere"},
+		{"graphql search", gql(`{"query":"query{repository(owner:$owner,name:$name){x} search(query:$q){x}}","variables":{"owner":"acme","name":"tool","q":"org:acme is:pr"}}`), "no repository"},
 		{"graphql by address", gql(`{"query":"{resource(url:\"https://example.com/acme/undisclosed\"){x}}"}`), "no repository"},
 		{"ssh address in an answer", "curl -s " + host + "/repos/acme/tool/ssh", "an answer named a repository"},
 		{"sent elsewhere", "curl -s " + host + "/repos/acme/tool/moved", "an answer pointed to a repository"},
@@ -555,8 +557,8 @@ func TestNamesInAnswersAreReplaced(t *testing.T) {
 func TestOnlyKnownSettings(t *testing.T) {
 	w := newWorld(t)
 	at := "home/.config/assay/"
-	w.put(at+"roster.env", "ASSAY_TRUSTED_LOGINS=kept:1\nASSAY_WITHHELD_IDENTIFIERS=globex-takeover\nASSAY_HUMAN_LOGIN_MAP=ml:Maria Lopez\nASSAY_CELL_NOTE=Tr0ub4dor-3x\n", 0o600)
-	w.put(at+"audit.jsonl", `{"repo":"acme/tool","detail":"kept"}`+"\n"+`{"repo":"","detail":"about acme/undisclosed#12"}`+"\n"+`{"repo":"acme/tool","detail":"also acme/undisclosed#12"}`+"\n", 0o600)
+	w.put(at+"roster.env", "ASSAY_TRUSTED_LOGINS=kept:1\nASSAY_WITHHELD_IDENTIFIERS=globex-takeover\nASSAY_SWEEP_WITHHELD_STREAMS=docs/streams/globex-plan\nASSAY_HUMAN_LOGIN_MAP=ml:Maria Lopez\nASSAY_CELL_NOTE=Tr0ub4dor-3x\n", 0o600)
+	w.put(at+"audit.jsonl", `{"repo":"acme/tool","detail":"kept"}`+"\n"+`{"repo":"","detail":"about acme/undisclosed#12"}`+"\n"+`{"repo":"acme/tool","detail":"from elsewhere/undisclosed"}`+"\n"+`{"repo":"acme/tool","detail":"also acme/undisclosed#12"}`+"\n", 0o600)
 	w.put(at+"claims/acme_undisclosed_12", "x", 0o600)
 	w.put(at+"claims/acme_tool_12", "y", 0o600)
 	w.put(at+"STOP", "because of globex", 0o600)
@@ -632,6 +634,8 @@ func TestCallsThatNameOthers(t *testing.T) {
 		{"position", []string{"check", "acme/undisclosed", "7"}, ""},
 		{"numbered", []string{"-"}, "see acme/undisclosed#7"},
 		{"address", []string{"-"}, "see https://example.com/acme/undisclosed/pull/7"},
+		{"in words", []string{"--comment", "see acme/undisclosed for it"}, ""},
+		{"at a commit", []string{"acme/undisclosed@1a2b3c4d"}, ""},
 		{"any flag", []string{"--json", "acme/undisclosed"}, ""},
 		{"ssh", []string{"push", "git@example.com:acme/undisclosed.git"}, ""},
 		{"with a branch", []string{"acme/undisclosed:main"}, ""},

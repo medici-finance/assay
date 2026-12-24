@@ -73,6 +73,21 @@ func serve(pid int, name string) {
 			r.proxy.spoil("input that cannot be read")
 		}
 	}
+	text, whole := in.get()
+	why := ""
+	if !whole {
+		why = "too large"
+	} else if !utf8.Valid(text) {
+		why = "input that is not text"
+	} else {
+		why = r.foreign(string(text))
+	}
+	if why != "" {
+		note(why)
+		say(ready{Why: why})
+		return
+	}
+	os.Chdir("/") // so that the command's directory is not held
 	say(ready{ID: r.rec.ID, Addr: r.proxy.addr(), Bundle: r.bundle})
 	// One byte, and then the end of the pipe: the command has taken the shim's place, under the same process number.
 	if b, err := io.ReadAll(os.NewFile(4, "begin")); err != nil || len(b) != 1 {
@@ -132,20 +147,12 @@ func (r *recording) finish(in *limited) string {
 	p, c, v := r.proxy, r.clean, &r.rec
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	stdin, whole := in.get()
-	switch {
-	case p.bad != "":
+	stdin, _ := in.get()
+	if p.bad != "" {
 		return p.bad
-	case !whole:
-		return "too large"
-	case !utf8.Valid(stdin):
-		return "input that is not text"
 	}
 	for _, e := range p.seen { // what was minted during the run must be known before anything is cleaned
 		e.learn(c)
-	}
-	if why := r.foreign(string(stdin)); why != "" {
-		return why
 	}
 	if r.top != "" { // asked only now: what the command itself pushed can be fetched
 		on, err := git(r.top, "branch", "-r", "--contains", v.Commit)

@@ -16,6 +16,8 @@ var (
 	ownerArg = regexp.MustCompile(`\bowner\s*:\s*(?:"([^"]+)"|(\$owner)\b)`)
 	nameArg  = regexp.MustCompile(`\bname\s*:\s*(?:"([^"]+)"|(\$name)\b)`)
 	wideCall = regexp.MustCompile(`\b(?:organization|user|enterprise|repositoryOwner|resource|nodes?)\s*\(\s*(?:login|url|slug|ids?\s*:\s*[\["])|\brepositories\b`)
+	byID     = regexp.MustCompile(`\bnodes?\s*\(\s*ids?\s*:\s*\$(\w+)`)
+	broadRE  = regexp.MustCompile(`(?i)\b(?:org|user|owner):`)
 	viewerRE = regexp.MustCompile(`\bviewer\s*\{([^}]*)\}`)
 	wordRE   = regexp.MustCompile(`repo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
 	ownRE    = regexp.MustCompile(`^[\s{]*(?:query\b[^{]*\{\s*)?(?:viewer|rateLimit)\b`)
@@ -79,6 +81,9 @@ func (n *nodes) ask(body []byte, repos []string) string {
 		}
 	}
 	walk("", q.Variables)
+	for _, m := range byID.FindAllStringSubmatch(q.Query, -1) {
+		walk("id", q.Variables[m[1]])
+	}
 	if o, n := str("owner"), str("name"); o != "" && n != "" {
 		names = append(names, o+"/"+n)
 	}
@@ -86,6 +91,9 @@ func (n *nodes) ask(body []byte, repos []string) string {
 		for _, m := range wordRE.FindAllStringSubmatch(s, -1) {
 			names = append(names, m[1])
 		}
+	}
+	if strings.Contains(q.Query, "search") && !slices.ContainsFunc(append(strs, q.Query), wordRE.MatchString) || slices.ContainsFunc(append(strs, q.Query), broadRE.MatchString) && strings.Contains(q.Query, "search") {
+		return none
 	}
 	for _, x := range names {
 		if !slices.Contains(repos, strings.ToLower(x)) {

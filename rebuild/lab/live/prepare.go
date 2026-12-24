@@ -31,6 +31,11 @@ func prepare(cfg Config, name string) (*recording, error) {
 	if err != nil {
 		return nil, errors.New("the store is damaged; install again")
 	}
+	cfg.owners = &[]string{}
+	for _, n := range cfg.Repos {
+		o, _, _ := strings.Cut(n, "/")
+		*cfg.owners = append(*cfg.owners, o)
+	}
 	r := &recording{cfg: cfg, clean: &cleaner{salt: k, cfg: cfg}}
 	r.rec = Record{ID: newID(name), Tool: name, Args: append([]string{}, os.Args[1:]...), Env: map[string]string{}, Home: map[string]string{}, Source: "real", Clock: time.Now().Unix()}
 	for _, kv := range os.Environ() {
@@ -150,9 +155,9 @@ var savedKeys = strings.Fields(`ALLOWED_REPOS ALLOW_CLUSTER AUTHORIZED_AUTHORS A
 	CONFIG_ECHO CONTRIBUTOR_LEDGER CRITICAL_STAMP_AUTHORITIES DELIVERY_BASE_SHA DELIVERY_SHA DESK DESKBOARD DESKFILE_NEW_RATE DESKFILE_NEW_WINDOW
 	DETERMINISTIC_GATE_PATTERNS GO_CACHE_POLICY HARNESS HOME_REPO INVOCATION_CALLER INVOCATION_ID ISSUE_LOOP_PUBKEY MAINTENANCE_ENTRY_LIMIT
 	MONITOR_MAX_REPOS_PER_CYCLE MONITOR_PACE_SECONDS OPERATOR_GENERATION PERF_AGENT_ID PERF_PARENT_AGENT_ID PERF_PARENT_INVOCATION_ID PERF_PROFILE
-	PERF_ROLE PERF_SESSION_ID PERF_WORK PREPARATION PROFILE_DIGEST RECEIPT_DIGEST RELEASE_REPO REPAIR_ADMISSION REPO_ALIASES REPO_FORGES
+	PERF_ROLE PERF_SESSION_ID PERF_WORK PREPARATION PROFILE_DIGEST RECEIPT_DIGEST RELEASE_REPO REPAIR_ADMISSION REPO_FORGES
 	REVIEWER_VENDOR RISK_PATH_TRIGGERS_EXTRA ROSTER_SCHEMA SCAN_REPOS SCRATCH_CELL SCRATCH_ID SCRATCH_ROOT SIBLING_MERGE SOURCE_REVISION SOURCE_ROOT
-	STAMP_TRUSTED_LOGINS STATUSGEN STREAM_CAP SWEEP_WITHHELD_STREAMS TELEMETRY TICK TICK_DEADLINE TRUSTED_BOT_SLUGS TRUSTED_LOGINS USAGE_DIR
+	STAMP_TRUSTED_LOGINS STATUSGEN STREAM_CAP TELEMETRY TICK TICK_DEADLINE TRUSTED_BOT_SLUGS TRUSTED_LOGINS USAGE_DIR
 	VERIFIER_PREMERGE_REPOS VERIFIER_PUBKEY VERIFIER_VENDOR WORKSPACE`)
 
 var deskKeys = strings.Fields(`DESK_CELL DESK_CHECKOUTS DESK_DECIDE_DISABLED DESK_HOTFIX_FALLBACK DESK_LOOP DESK_MIN_FREE_BYTES DESK_MODEL_DEFAULT
@@ -248,7 +253,7 @@ func (r *recording) setting(p, rel string) {
 			return strings.Contains(n.Replace(strings.ToLower(rel)), n.Replace(o))
 		})
 	case ext == ".jsonl":
-		s = strings.Join(slices.DeleteFunc(strings.SplitAfter(s, "\n"), func(l string) bool {
+		s = strings.Join(slices.DeleteFunc(strings.SplitAfter(r.quiet(s), "\n"), func(l string) bool {
 			var e struct{ Repo string }
 			return json.Unmarshal([]byte(l), &e) != nil || !slices.Contains(r.cfg.Repos, strings.ToLower(e.Repo)) || !r.clean.only(l)
 		}), "")
@@ -261,6 +266,26 @@ func (r *recording) setting(p, rel string) {
 		return
 	}
 	r.rec.Live.Omitted++
+}
+
+var detailRE = regexp.MustCompile(`"detail":"((?:[^"\\]|\\.)*)"`)
+
+// quiet empties the remarks of a log that may name something other than a listed repository.
+func (r *recording) quiet(s string) string {
+	return detailRE.ReplaceAllStringFunc(s, func(m string) string {
+		l := strings.ToLower(m)
+		for _, n := range r.cfg.Repos {
+			for _, h := range r.cfg.Hosts {
+				l = strings.ReplaceAll(l, "https://"+h+"/"+n+"/pull/", "")
+				l = strings.ReplaceAll(l, "https://"+h+"/"+n+"/issues/", "")
+			}
+			l = strings.ReplaceAll(l, n, "")
+		}
+		if strings.Contains(l, "/") {
+			return `"detail":""`
+		}
+		return m
+	})
 }
 
 // checkout notes which commit the command ran at. Local changes are never saved, only the fact that there were some.
@@ -351,7 +376,10 @@ func (r *recording) places() (out []string) {
 }
 
 var (
-	numbered = regexp.MustCompile(`(?:^|[^A-Za-z0-9_./-])([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)#\d+`)
+	numbered = regexp.MustCompile(`(?:^|[^A-Za-z0-9_./-])([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)[#!]\d+`)
+	plainRE  = regexp.MustCompile(`(?:^|[^A-Za-z0-9_./-])([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]*[A-Za-z0-9_-])`)
+	forgeRE  = regexp.MustCompile(`^(www|api|raw|codeload|uploads|gist)\.github\.com$|^(raw|gist)\.githubusercontent\.com$`)
+	unescape = strings.NewReplacer(`\/`, "/", "%2F", "/", "%2f", "/", "%3A", ":", "%3a", ":", "%23", "#", "%40", "@")
 	addrRE   = regexp.MustCompile(`([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::\d+/|[:/]+)(?:repos/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
 	slashed  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$`)
 	notRepo  = regexp.MustCompile(`(?i)branch|base|head|ref|path|file|dir|label|prefix|model|title|body|scope|stream|brief|glob|area`)
@@ -364,9 +392,17 @@ func (c Config) other(n string) bool {
 	return !slices.Contains(c.Repos, strings.ToLower(strings.TrimSuffix(n, ".git")))
 }
 
-// refs gives every repository not on the list that a text names by address or by number.
+// refs gives every repository not on the list that a text names: by address, by number, or plainly when its owner is known from the list or
+// the settings.
 func (c Config) refs(s string) (out []string) {
-	s = strings.ReplaceAll(s, `\/`, "/")
+	s = unescape.Replace(s)
+	if c.owners != nil {
+		for _, m := range plainRE.FindAllStringSubmatch(s, -1) {
+			if n := m[1] + "/" + m[2]; slices.Contains(*c.owners, strings.ToLower(m[1])) && c.other(n) {
+				out = append(out, n)
+			}
+		}
+	}
 	for _, m := range numbered.FindAllStringSubmatch(s, -1) {
 		if c.other(m[1]) {
 			out = append(out, m[1])
@@ -375,7 +411,7 @@ func (c Config) refs(s string) (out []string) {
 	for _, m := range addrRE.FindAllStringSubmatch(s, -1) {
 		h, n := strings.ToLower(m[1]), strings.TrimRight(m[2], ".")
 		first, _, _ := strings.Cut(strings.ToLower(n), "/")
-		if (slices.Contains(c.Hosts, h) || strings.HasSuffix(h, ".github.com") || h == "raw.githubusercontent.com") && !slices.Contains(pages, first) && c.other(n) {
+		if (slices.Contains(c.Hosts, h) || forgeRE.MatchString(h)) && !slices.Contains(pages, first) && c.other(n) {
 			out = append(out, n)
 		}
 	}
