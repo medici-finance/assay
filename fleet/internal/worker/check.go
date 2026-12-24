@@ -44,16 +44,19 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 	if len(failed) > 0 {
 		res.Outcome, res.Detail = "wrong", strings.Join(failed, "\n")
 	} else if w.spec.Old != nil {
-		res.Look = w.look(ctx, took, time.Duration(w.spec.LimitSecs)*time.Second*3/4-time.Since(began))
+		res.Look = w.look(ctx, took, lookTime(time.Duration(w.spec.LimitSecs)*time.Second, time.Since(began)))
 	}
 	return res, ctx.Err()
 }
+
+// lookTime is what is left for look. A quarter of the attempt's time is kept for sending the result.
+func lookTime(all, spent time.Duration) time.Duration { return all*3/4 - spent }
 
 // look asks what the passes are worth: at least one row must fail without the change, and every row must pass with the scripts and
 // tests as they were before it. It gives the reason why a person must look, "" when none must. It never makes a pass a failure.
 func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit time.Duration) string {
 	old := w.spec.Old
-	if limit > 0 {
+	if w.spec.LimitSecs > 0 { // with none left there is no look: it must not use up the time of the attempt itself
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()

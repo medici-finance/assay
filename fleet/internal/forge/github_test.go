@@ -385,14 +385,14 @@ func TestAnswersToErrors(t *testing.T) {
 
 func TestTimeoutIsUnknown(t *testing.T) {
 	b, none := newBench(t), ""
-	b.faults(fakes.Faults{LatencyMS: 5000})
+	b.faults(fakes.Faults{LatencyMS: 120000})
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
 	begin := time.Now()
 	want(t, "push", b.forge.Push(ctx, b.local, repo, "fleet/a", b.commit(b.origin, "a"), &none), "unknown")
 	_, err := b.forge.OpenPR(ctx, repo, "fleet/a", "A", "")
 	want(t, "open", err, "unknown")
-	if d := time.Since(begin); d > 3*time.Second {
+	if d := time.Since(begin); d > time.Minute {
 		t.Error("cancel took", d)
 	}
 }

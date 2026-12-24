@@ -42,15 +42,19 @@ func TestReviewStopWhileFetchHangs(t *testing.T) {
 	c.Forge = f
 	set(t, c, "auto", 10, 1000)
 	r.submit(t, c, 1)
-	go func() { _ = c.dispatch(context.Background()) }()
-	<-f.hit
-	time.AfterFunc(6*time.Second, func() { close(f.gate) })
-	at := time.Now()
-	if err := r.db.Stop(context.Background(), "test"); err != nil {
-		t.Fatal(err)
+	ended := make(chan struct{})
+	defer func() { <-ended }()
+	go func() { defer close(ended); _ = c.dispatch(context.Background()) }()
+	defer close(f.gate)
+	select {
+	case <-f.hit:
+	case <-time.After(patience):
+		t.Fatal("main was not fetched")
 	}
-	if d := time.Since(at); d > 2*time.Second {
-		t.Errorf("stop waited %s for the forge", d)
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	if err := r.db.Stop(ctx, "test"); err != nil { // the forge answers only after this
+		t.Fatalf("the stop waited for the forge: %v", err)
 	}
 }
 
@@ -179,8 +183,8 @@ func TestStopCancelsWrites(t *testing.T) {
 	}
 	select {
 	case <-ctx.Done():
-	case <-time.After(3 * time.Second):
-		t.Error("writes still allowed 3 s after the stop")
+	case <-time.After(patience):
+		t.Error("writes still allowed long after the stop")
 	}
 }
 

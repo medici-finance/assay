@@ -166,6 +166,11 @@ func (a *loopAgent) send(ctx context.Context) (r reply, err error) {
 	return r, nil
 }
 
+// toolTime is the time that the model asked for, as far as it gets it.
+func toolTime(secs float64) time.Duration {
+	return min(maxToolTime, time.Duration(min(secs, 1e6)*float64(time.Second)))
+}
+
 // tool runs one bash call. bad marks a call that gave no answer; an error ends the attempt.
 func (w *worker) tool(ctx context.Context, b block) (out string, bad bool, err error) {
 	var in struct {
@@ -180,7 +185,7 @@ func (w *worker) tool(ctx context.Context, b block) (out string, bad bool, err e
 	}
 	timeout := w.cfg.RowTimeout
 	if in.TimeoutSecs > 0 {
-		timeout = min(maxToolTime, time.Duration(min(in.TimeoutSecs, 1e6)*float64(time.Second)))
+		timeout = toolTime(in.TimeoutSecs)
 	}
 	res, err := w.procs.run(ctx, command{dir: w.repo, env: w.childEnv(), argv: []string{"bash", "-c", in.Command}, timeout: timeout})
 	if ctx.Err() != nil {

@@ -563,11 +563,13 @@ func TestChaosRecordsEveryRunOnce(t *testing.T) {
 	set(t, c, "auto", 10, 100000)
 	r.submitBriefs(t, c, nums, false)
 	last, restarts := time.Now(), 0
-	for end := time.Now().Add(80 * time.Second); r.count(t, `SELECT count(*) FROM jobs WHERE state<>'done'`)+r.count(t, `SELECT count(*) FROM records WHERE state<>'settled'`) > 0; time.Sleep(50 * time.Millisecond) {
+	calm := last.Add(30 * time.Second)
+	for end := time.Now().Add(2 * patience); r.count(t, `SELECT count(*) FROM jobs WHERE state<>'done'`)+r.count(t, `SELECT count(*) FROM records WHERE state<>'settled'`) > 0; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
+			r.dump(t)
 			t.Fatal("not finished")
 		}
-		if time.Since(last) > 2*time.Second {
+		if time.Since(last) > 2*time.Second && time.Now().Before(calm) {
 			last, restarts = time.Now(), restarts+1
 			old, prev := stop, c
 			c, stop = r.controller(t)

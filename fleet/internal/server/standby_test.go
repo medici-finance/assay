@@ -71,13 +71,87 @@ func TestStopReachesAWaitingWorker(t *testing.T) {
 	f := setup(t, 1, "build", Config{})
 	go func() { time.Sleep(300 * time.Millisecond); f.c.Halt(true) }()
 	start := time.Now()
-	code, b := f.do(context.Background(), "POST", "/attempt/heartbeat?wait", f.c.Token(1), nil)
-	if took := time.Since(start); code != 200 || !strings.Contains(b, `"stop":true`) || took < 250*time.Millisecond || took > 2*time.Second {
-		t.Errorf("%d %s after %s", code, b, took)
+	for try := 1; ; try++ { // on a busy machine a try can be slow for reasons of its own
+		code, b := f.do(context.Background(), "POST", "/attempt/heartbeat?wait", f.c.Token(1), nil)
+		took := time.Since(start)
+		if code != 200 || !strings.Contains(b, `"stop":true`) || took < 250*time.Millisecond || took > 2*time.Second && try == 5 {
+			t.Fatalf("%d %s after %s", code, b, took)
+		}
+		if took <= 2*time.Second {
+			break
+		}
+		f.c.Halt(false)
+		go func() { time.Sleep(300 * time.Millisecond); f.c.Halt(true) }()
+		start = time.Now()
+	}
+	if code, b := f.do(context.Background(), "POST", "/attempt/heartbeat", f.c.Token(1), nil); code != 200 || !strings.Contains(b, `"stop":true`) {
+		t.Errorf("not asked to wait: %d %s", code, b)
 	}
 	f.c.Halt(false)
+	quick := false
+	for range 5 {
+		start = time.Now()
+		_, _ = f.do(context.Background(), "POST", "/attempt/heartbeat", f.c.Token(1), nil)
+		quick = quick || time.Since(start) < 2*time.Second
+	}
+	if !quick {
+		t.Error("an answer was held back though nobody asked for that")
+	}
 	start = time.Now()
 	if code, b := f.do(context.Background(), "POST", "/attempt/heartbeat?wait", f.c.Token(1), nil); code != 200 || !strings.Contains(b, `"stop":false`) || time.Since(start) < 2*time.Second {
 		t.Errorf("without a stop: %d %s after %s", code, b, time.Since(start))
+	}
+}
+
+// A request goes from one controller to the leader and no further, and never to the one that sends it. A worker's heartbeat needs no leader.
+func TestRequestIsPassedOnOnce(t *testing.T) {
+	f := setup(t, 1, "build", Config{OperatorToken: "op"})
+	f.c.Cfg.Self = "10.0.0.1:8080"
+	passed := make(chan string, 9)
+	leader := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { passed <- r.URL.Path + " " + r.Header.Get(forwarded) }))
+	defer leader.Close()
+	h := httptest.NewServer(f.s.Handler())
+	defer h.Close()
+	f.url = h.URL
+	at := strings.TrimPrefix(leader.URL, "http://")
+	f.exec(`UPDATE control SET leader=$1`, at)
+	if code, _ := f.do(t.Context(), "POST", "/model/v1/messages", f.c.Token(1), nil); code != 200 || len(passed) != 1 || <-passed != "/model/v1/messages 1" {
+		t.Error("a model call was not passed on, or not marked")
+	}
+	if code, b := f.do(t.Context(), "POST", "/attempt/heartbeat", f.c.Token(1), nil); code != 200 || !strings.Contains(b, "stop") {
+		t.Errorf("a heartbeat: %d %s", code, b)
+	}
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", h.URL+"/api/state", nil)
+	req.Header.Set(forwarded, "1")
+	if resp, err := h.Client().Do(req); err != nil || resp.StatusCode != 503 || resp.Header.Get("Retry-After") == "" {
+		t.Errorf("passed on twice: %v %v", resp, err)
+	} else {
+		_ = resp.Body.Close()
+	}
+	f.c.Cfg.Self = at
+	if code, _ := f.do(t.Context(), "GET", "/api/state", "op", nil); code != 503 {
+		t.Errorf("to itself: %d", code)
+	}
+	if len(passed) != 0 {
+		t.Errorf("the leader got %s", <-passed)
+	}
+}
+
+// The controller that leads answers itself.
+func TestLeaderAnswersItself(t *testing.T) {
+	f := setup(t, 1, "build", Config{OperatorToken: "op"})
+	f.exec(`UPDATE control SET stopped=true`) // so that it only leads
+	f.c.Pods, f.c.Cfg.Self, f.c.Cfg.Settle = &noPods{}, "10.0.0.1:8080", time.Minute
+	f.c.Forge = noForge{}
+	h := httptest.NewServer(f.s.Handler())
+	defer h.Close()
+	f.url = h.URL
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { defer close(ended); _ = f.c.Run(ctx) }()
+	defer func() { cancel(); <-ended }()
+	eventually(t, "it leads", f.c.Leads)
+	if code, b := f.do(t.Context(), "GET", "/api/state", "op", nil); code != 200 {
+		t.Errorf("%d %s", code, b)
 	}
 }

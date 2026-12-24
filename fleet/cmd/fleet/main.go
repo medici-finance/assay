@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -214,17 +215,19 @@ func seconds(k string, def int) (time.Duration, error) {
 	return time.Duration(n) * time.Second, nil
 }
 
-func controller(ctx context.Context) error {
-	debug.SetGCPercent(50)
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	need := map[string]string{}
+// settings reads the controller's environment. need holds what must be there.
+func settings() (need map[string]string, cfg control.Config, scfg server.Config, err error) {
+	fail := func(err error) (map[string]string, control.Config, server.Config, error) {
+		return nil, control.Config{}, server.Config{}, err
+	}
+	need = map[string]string{}
 	for _, k := range []string{"DATABASE_URL", "OPERATOR_TOKEN", "ATTEMPT_SECRET", "FLEET_REPO", "WORKER_IMAGE", "FORGE_URL", "MODEL_URL"} {
 		if need[k] = os.Getenv(k); need[k] == "" {
-			return fmt.Errorf("%s is not set", k)
+			return fail(fmt.Errorf("%s is not set", k))
 		}
 	}
 	if len(need["ATTEMPT_SECRET"]) < 32 {
-		return errors.New("ATTEMPT_SECRET must have at least 32 characters")
+		return fail(errors.New("ATTEMPT_SECRET must have at least 32 characters"))
 	}
 	// Workers have no DNS, so they are told the Service's address, which Kubernetes puts in this process's environment.
 	need["FLEET_URL"] = os.Getenv("FLEET_URL")
@@ -232,7 +235,7 @@ func controller(ctx context.Context) error {
 		need["FLEET_URL"] = "http://" + net.JoinHostPort(host, "8080")
 	}
 	if need["FLEET_URL"] == "" {
-		return errors.New("FLEET_URL is not set, and there is no Service fleet-controller to take it from")
+		return fail(errors.New("FLEET_URL is not set, and there is no Service fleet-controller to take it from"))
 	}
 	var errs []error
 	secs := func(k string, def int) time.Duration {
@@ -242,15 +245,22 @@ func controller(ctx context.Context) error {
 	}
 	num := func(k, def string) float64 {
 		f, err := strconv.ParseFloat(env(k, def), 64)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s must be a number", k))
+		if err != nil || !(f >= 0) || math.IsInf(f, 0) { // NaN too: a wrong price must not be passed over
+			errs = append(errs, fmt.Errorf("%s must be a number, 0 or more", k))
 		}
 		return f
 	}
-	cfg := control.Config{Settle: 3 * time.Second, Repo: need["FLEET_REPO"], Origin: strings.TrimRight(env("FORGE_GIT_URL", need["FORGE_URL"]), "/") + "/" + need["FLEET_REPO"] + ".git", URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
+	count := func(k, def string) int {
+		n := num(k, def)
+		if n < 1 || n > 1e6 {
+			errs = append(errs, fmt.Errorf("%s must be 1 or more", k))
+		}
+		return int(n)
+	}
+	cfg = control.Config{Settle: 3 * time.Second, Repo: need["FLEET_REPO"], Origin: strings.TrimRight(env("FORGE_GIT_URL", need["FORGE_URL"]), "/") + "/" + need["FLEET_REPO"] + ".git", URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
 		CPU: env("WORKER_CPU", "500m"), Memory: env("WORKER_MEMORY", "1Gi"), MemoryLimit: env("WORKER_MEMORY_LIMIT", "4Gi"), Disk: env("WORKER_DISK", "10Gi"),
 		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 15), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
-		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: int(num("MAX_LOSSES", "20")), TrainDepth: int(num("TRAIN_DEPTH", "8")), ForgeParallel: int(num("FORGE_PARALLEL", "6")),
+		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: count("MAX_LOSSES", "20"), TrainDepth: count("TRAIN_DEPTH", "8"), ForgeParallel: count("FORGE_PARALLEL", "6"),
 		DataClass: env("DATA_CLASS", "real"), IntakeGap: 15 * time.Second,
 		Principal: os.Getenv("FLEET_ON_BEHALF_OF"), EvidenceEvery: secs("EVIDENCE_EVERY_SECONDS", 600),
 		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths}
@@ -259,16 +269,33 @@ func controller(ctx context.Context) error {
 		cfg.Claim = env("CLAIM_NAME", path.Base(cfg.Repo))
 	case "off":
 	default:
-		return fmt.Errorf("SHARED_CLAIM must be on or off, not %q", v)
+		return fail(fmt.Errorf("SHARED_CLAIM must be on or off, not %q", v))
 	}
 	for _, k := range []string{"FLEET_AGENT_CMD", "GOPROXY", "GOFLAGS"} {
 		if v := os.Getenv("WORKER_ENV_" + k); v != "" {
 			cfg.WorkerEnv[k] = v
 		}
 	}
-	scfg := server.Config{OperatorToken: need["OPERATOR_TOKEN"], ModelURL: need["MODEL_URL"], ModelKey: os.Getenv("MODEL_KEY"), USDIn: num("MODEL_USD_IN", "0"), USDOut: num("MODEL_USD_OUT", "0")}
+	if ip := os.Getenv("POD_IP"); ip != "" {
+		_, port, err := net.SplitHostPort(env("LISTEN", ":8080"))
+		if err != nil {
+			return fail(fmt.Errorf("LISTEN: %w", err))
+		}
+		cfg.Self = net.JoinHostPort(ip, port)
+	}
+	scfg = server.Config{OperatorToken: need["OPERATOR_TOKEN"], ModelURL: need["MODEL_URL"], ModelKey: os.Getenv("MODEL_KEY"), USDIn: num("MODEL_USD_IN", "0"), USDOut: num("MODEL_USD_OUT", "0")}
 	errs = append(errs, scfg.SetModel(cfg.Model, os.Getenv("MODEL_PRICES"), os.Getenv("MODEL_BETAS")))
 	if err := errors.Join(errs...); err != nil {
+		return fail(err)
+	}
+	return need, cfg, scfg, nil
+}
+
+func controller(ctx context.Context) error {
+	debug.SetGCPercent(50)
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	need, cfg, scfg, err := settings()
+	if err != nil {
 		return err
 	}
 	tokens, err := forge.TokenFromEnv(need["FORGE_URL"])
@@ -292,13 +319,6 @@ func controller(ctx context.Context) error {
 	mirror, err := gitx.Init(ctx, filepath.Join(env("MIRROR_DIR", "/var/lib/fleet"), "repo.git"))
 	if err != nil {
 		return err
-	}
-	if ip := os.Getenv("POD_IP"); ip != "" {
-		_, port, err := net.SplitHostPort(env("LISTEN", ":8080"))
-		if err != nil {
-			return fmt.Errorf("LISTEN: %w", err)
-		}
-		cfg.Self = net.JoinHostPort(ip, port)
 	}
 	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Verifier: verifier, Reviewer: reviewer,
 		Forge: forge.NewGitHub(need["FORGE_URL"], gitURL, tokens)})

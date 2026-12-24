@@ -163,7 +163,7 @@ func TestTwoControllersClaimOnce(t *testing.T) {
 	defer done2()
 	set(t, c, "auto", 6, 100000)
 	r.submit(t, c, 8)
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
 	var wg sync.WaitGroup
 	for ctx.Err() == nil && r.count(t, `SELECT count(*) FROM jobs WHERE state<>'done' OR claimed`) > 0 {
@@ -202,7 +202,7 @@ func TestStopAndCapHoldClaims(t *testing.T) {
 	if err := r.db.Stop(ctx, "test"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(700 * time.Millisecond) // a write already on the wire may end
+	eventually(t, "no write on the wire", func() bool { c.effectMu.Lock(); defer c.effectMu.Unlock(); return c.halted && len(c.inflight) == 0 })
 	before := r.refs(t)
 	if err := c.Set(ctx, "test", Settings{WritesPerHour: new(100000)}); err != nil {
 		t.Fatal(err)

@@ -13,7 +13,14 @@ import (
 	"github.com/medici-finance/assay/fleet/internal/forge"
 )
 
-type testBrief struct{ status, depends, command, extra, words string }
+type testBrief struct{ status, depends, command, extra, words, gate, risk, expect string }
+
+func or(s, other string) string {
+	if s == "" {
+		return other
+	}
+	return s
+}
 
 // board writes a stream board and its briefs to main. Brief NN has the title N, so that simWorker writes f/N.txt.
 func (r *rig) board(t *testing.T, stream string, briefs map[string]testBrief) {
@@ -35,13 +42,10 @@ func (r *rig) board(t *testing.T, stream string, briefs map[string]testBrief) {
 		if !ok {
 			continue
 		}
-		if b.command == "" {
-			b.command = "true"
-		}
 		table += "| " + n + " | x | 1 | " + b.status + " | — | — |\n"
-		text := "---\nschema: brief-v2\nbrief: s/" + n + "\ntitle: \"" + fmt.Sprint(i) + "\"\nwave: 1\ndepends: [" + b.depends + "]\nunblocks: []\neffort: S\ngate: model\n" +
-			"risk: {regulatory: \"no\", customer: \"no\", irreversible: \"no\", sensitive-data: \"no\"}\nissues: []\nauthored: 2026-08-01\nsources: []\n" + b.extra +
-			"---\n" + b.words + "\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `" + b.command + "` | exit 0 |\n"
+		text := "---\nschema: brief-v2\nbrief: s/" + n + "\ntitle: \"" + fmt.Sprint(i) + "\"\nwave: 1\ndepends: [" + b.depends + "]\nunblocks: []\neffort: S\ngate: " + or(b.gate, "model") + "\n" +
+			"risk: {regulatory: \"" + or(b.risk, "no") + "\", customer: \"no\", irreversible: \"no\", sensitive-data: \"no\"}\nissues: []\nauthored: 2026-08-01\nsources: []\n" + b.extra +
+			"---\n" + b.words + "\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `" + or(b.command, "true") + "` | " + or(b.expect, "exit 0") + " |\n"
 		if err := os.WriteFile(filepath.Join(at, "brief-"+n+"-x.md"), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +272,7 @@ func TestTwoControllersTakeInOnce(t *testing.T) {
 	set(t, c, "auto", 4, 100000)
 	on(t, c, "on")
 	r.board(t, "active", map[string]testBrief{"01": {status: "todo"}, "02": {status: "todo", depends: "s/01"}, "04": {status: "todo"}})
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
 	var wg sync.WaitGroup
 	for ctx.Err() == nil && r.count(t, `SELECT count(*) FROM jobs WHERE state='done' AND NOT claimed`) < 3 {

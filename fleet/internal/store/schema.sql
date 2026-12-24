@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS control (
   max_workers     int NOT NULL DEFAULT 60 CHECK (max_workers >= 0),
   writes_per_hour int NOT NULL DEFAULT 120 CHECK (writes_per_hour >= 0),
   merge_mode      text NOT NULL DEFAULT 'approve' CHECK (merge_mode IN ('approve','auto')),
-  daily_usd_cap   numeric NOT NULL DEFAULT 0          -- 0 = model calls refused unless a cap is set
+  daily_usd_cap   numeric NOT NULL DEFAULT 0 CONSTRAINT control_usd_check CHECK (daily_usd_cap >= 0 AND daily_usd_cap < 'NaN') -- 0 = model calls refused unless a cap is set
 );
 INSERT INTO control (id) VALUES (1) ON CONFLICT DO NOTHING;
 
@@ -179,6 +179,9 @@ DO $$ BEGIN
       ADD COLUMN claim_at    timestamptz,                  -- date of the claim last seen there; NULL = none
       ADD COLUMN claim_after timestamptz,                  -- the claim could not be had: look again then
       ADD COLUMN brief_seen  text NOT NULL DEFAULT '';     -- the later version of the brief that was noted
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='control_usd_check' AND conrelid='control'::regclass) THEN
+    ALTER TABLE control ADD CONSTRAINT control_usd_check CHECK (daily_usd_cap >= 0 AND daily_usd_cap < 'NaN'); -- NaN is above every sum: no cap at all
   END IF;
 END $$;
 

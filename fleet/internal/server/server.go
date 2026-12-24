@@ -192,7 +192,37 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	if err := d.Decode(v); err != nil {
 		return fmt.Errorf("%w: %v", control.ErrNo, err)
 	}
-	return nil
+	if _, err := d.Token(); err != io.EOF {
+		return fmt.Errorf("%w: one JSON value is expected", control.ErrNo)
+	}
+	return namedOnce(json.NewDecoder(bytes.NewReader(data)))
+}
+
+// namedOnce refuses a value in which a name stands twice: which of the two counts would be anyone's guess. Decode, which has seen
+// the value whole, takes names in any case.
+func namedOnce(d *json.Decoder) error {
+	t, err := d.Token()
+	if err != nil || t != json.Delim('{') && t != json.Delim('[') {
+		return err
+	}
+	for seen := map[string]bool{}; d.More(); {
+		if t == json.Delim('{') {
+			k, err := d.Token()
+			if err != nil {
+				return err
+			}
+			name := strings.ToLower(fmt.Sprint(k))
+			if seen[name] {
+				return fmt.Errorf("%w: %.100q appears twice", control.ErrNo, name)
+			}
+			seen[name] = true
+		}
+		if err := namedOnce(d); err != nil {
+			return err
+		}
+	}
+	_, err = d.Token()
+	return err
 }
 
 func (s *Server) fail(w http.ResponseWriter, err error) {

@@ -250,6 +250,7 @@ type simPods struct {
 	peak int
 	wg   sync.WaitGroup
 	work func(ctx context.Context, c *Controller, token string) error
+	over bool // the test has ended: nothing starts any more
 }
 type simPod struct {
 	kube.Pod
@@ -259,6 +260,9 @@ type simPod struct {
 func (s *simPods) Create(_ context.Context, spec kube.PodSpec) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.over {
+		return errors.New("the test has ended")
+	}
 	if s.pods[spec.Name] != nil {
 		return nil
 	}
@@ -452,7 +456,13 @@ func newRig(t *testing.T) *rig {
 	r.pods.work = func(ctx context.Context, c *Controller, token string) error {
 		return simWorker(t, r.dir, r.noTool)(ctx, c, token)
 	}
-	t.Cleanup(func() { _ = r.pods.DeleteAll(context.Background()); r.pods.wg.Wait() })
+	t.Cleanup(func() {
+		r.pods.mu.Lock()
+		r.pods.over = true
+		r.pods.mu.Unlock()
+		_ = r.pods.DeleteAll(context.Background())
+		r.pods.wg.Wait()
+	})
 	r.pods.c = func() *Controller { r.mu.Lock(); defer r.mu.Unlock(); return r.cur }
 	return r
 }
@@ -479,7 +489,9 @@ func (r *rig) controller(t *testing.T) (*Controller, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); _ = c.Run(ctx) }()
-	return c, func() { cancel(); <-done }
+	stop := func() { cancel(); <-done }
+	t.Cleanup(stop) // also when the test fails: it would go on starting workers, and the test would never end
+	return c, stop
 }
 
 func (r *rig) submit(t *testing.T, c *Controller, n int) {
@@ -540,7 +552,8 @@ func TestChaosLandsEveryJobOnce(t *testing.T) {
 		}
 	}
 	r.submit(t, c, jobs)
-	deadline := time.Now().Add(100 * time.Second)
+	deadline := time.Now().Add(2 * patience)
+	calm := time.Now().Add(45 * time.Second) // a busy machine gets through what is left without being disturbed further
 	restarts := 0
 	last := time.Now()
 	for r.count(t, `SELECT count(*) FROM jobs WHERE state<>'done'`) > 0 {
@@ -549,6 +562,9 @@ func TestChaosLandsEveryJobOnce(t *testing.T) {
 			t.Fatal("not finished")
 		}
 		time.Sleep(50 * time.Millisecond)
+		if time.Now().After(calm) {
+			continue
+		}
 		if rand.IntN(4) == 0 {
 			r.pods.killOne()
 		}

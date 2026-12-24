@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -214,21 +216,45 @@ func TestForgePauseIsForAll(t *testing.T) {
 func TestANewControllerWaitsForAStop(t *testing.T) {
 	r := newRig(t)
 	c := r.still(t)
-	c.Cfg.Settle = 700 * time.Millisecond
+	c.Cfg.Settle = 5 * time.Second
+	leads := make(chan struct{})
+	c.Log = slog.New(slog.NewTextHandler(onText{"leading", sync.OnceFunc(func() { close(leads) })}, nil))
 	r.queue(t, c, "s/0")
 	set(t, c, "auto", 5, 1000)
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
+	began := time.Now()
 	go func() { defer close(ended); _ = c.Run(ctx) }()
 	defer func() { cancel(); <-ended }()
-	time.Sleep(300 * time.Millisecond)
-	if err := r.db.QueryRow(ctx, `UPDATE control SET stopped=true RETURNING stopped`).Scan(new(bool)); err != nil {
-		t.Fatal(err)
+	eventually(t, "the lock is taken", func() bool {
+		return r.count(t, `SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND objid=$1 AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`, lockID) == 1
+	})
+	r.sql(t, `UPDATE control SET stopped=true`)
+	select {
+	case <-leads:
+	case <-time.After(patience):
+		t.Fatal("it never began")
 	}
-	time.Sleep(1500 * time.Millisecond)
+	if d := time.Since(began); d < c.Cfg.Settle {
+		t.Errorf("it began after %s: a stop on its way has no time to arrive", d)
+	}
+	time.Sleep(time.Second)
 	if n := r.count(t, `SELECT count(*) FROM attempts`); n != 0 {
 		t.Errorf("%d workers were started before the stop arrived", n)
 	}
+}
+
+// onText runs f when a log line with the text is written.
+type onText struct {
+	text string
+	f    func()
+}
+
+func (w onText) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), w.text) {
+		w.f()
+	}
+	return len(p), nil
 }
 
 // Two controllers: one leads and is the one the other sends requests to. When it ends, the other takes over within seconds.
@@ -243,6 +269,7 @@ func TestTheOtherControllerTakesOver(t *testing.T) {
 		return c, func() { cancel(); <-ended }
 	}
 	a, endA := run("a:1")
+	defer endA()
 	eventually(t, "a leads", a.Leads)
 	b, endB := run("b:1")
 	defer endB()

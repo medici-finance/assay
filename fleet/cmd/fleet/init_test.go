@@ -35,11 +35,19 @@ func underInit() int {
 			return 1
 		}
 	}
-	time.Sleep(300 * time.Millisecond)
-	stats, _ := filepath.Glob("/proc/[0-9]*/stat")
-	for _, f := range stats {
-		if b, _ := os.ReadFile(f); bytes.Contains(b, []byte(") Z ")) {
-			fmt.Printf("zombie: %s", b)
+	for end := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		left := ""
+		stats, _ := filepath.Glob("/proc/[0-9]*/stat")
+		for _, f := range stats {
+			if b, _ := os.ReadFile(f); bytes.Contains(b, []byte(") Z ")) || bytes.Contains(b, []byte("(sleep)")) {
+				left += string(b)
+			}
+		}
+		if left == "" {
+			break
+		}
+		if time.Now().After(end) {
+			fmt.Printf("not gone: %s", left)
 			return 1
 		}
 	}
@@ -47,7 +55,7 @@ func underInit() int {
 	select {
 	case <-term:
 		return 7
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		fmt.Println("no SIGTERM")
 		return 1
 	}

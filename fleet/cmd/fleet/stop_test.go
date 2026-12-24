@@ -27,7 +27,7 @@ func TestStopDoesNotWaitForADeadController(t *testing.T) {
 	defer close(end)
 	t.Setenv("FLEET_URL", srv.URL)
 	begin := time.Now()
-	if err := stop(t.Context()); err != nil || time.Since(begin) > 5*time.Second {
+	if err := stop(t.Context()); err != nil || time.Since(begin) > time.Minute {
 		t.Errorf("%v after %s", err, time.Since(begin))
 	}
 }

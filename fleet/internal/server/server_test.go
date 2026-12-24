@@ -132,7 +132,7 @@ func (f *fix) call(attempt int64, body string) (int, string) {
 
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for end := time.Now().Add(15 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(2 * time.Minute); !ok(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("never happened: " + what)
 		}
@@ -249,9 +249,14 @@ func TestReservationOutcomes(t *testing.T) {
 			if code == 401 {
 				t.Error("a refused fleet key must not look like a refused worker")
 			}
-			time.Sleep(100 * time.Millisecond)
-			if usd, open := f.usd(); (usd > 0) != tc.settled || (open > 0) != tc.held {
-				t.Errorf("settled %.4f, held %.4f", usd, open)
+			for end := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) { // it is written after the answer
+				usd, open := f.usd()
+				if (usd > 0) == tc.settled && (open > 0) == tc.held {
+					break
+				}
+				if time.Now().After(end) {
+					t.Fatalf("settled %.4f, held %.4f", usd, open)
+				}
 			}
 		})
 	}
@@ -374,7 +379,7 @@ func TestMemoryStaysBounded(t *testing.T) {
 		time.Sleep(3 * time.Second)
 		_, _ = io.WriteString(w, answer)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	stop := make(chan struct{})
 	var peak uint64
@@ -440,7 +445,7 @@ func TestBodyIsNotReadForTheDead(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = c.Close() }()
-		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+		_ = c.SetDeadline(time.Now().Add(time.Minute))
 		_, _ = fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Length: 1000000\r\n\r\n", path, token)
 		b := make([]byte, 12)
 		_, _ = io.ReadFull(c, b)

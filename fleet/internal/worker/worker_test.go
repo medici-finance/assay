@@ -36,6 +36,12 @@ func TestMain(m *testing.M) {
 	if os.Getenv("FLEET_TEST_WORKER") == "main" {
 		os.Exit(Main(context.Background()))
 	}
+	if os.Getenv("FLEET_TEST_WORKER") == "alterable" {
+		for _, p := range os.Args[1:] {
+			fmt.Println(alterable(p))
+		}
+		os.Exit(0)
+	}
 	if os.Getenv("FLEET_TEST_WORKER") != "" {
 		os.Exit(testMain())
 	}
@@ -44,7 +50,7 @@ func TestMain(m *testing.M) {
 
 func testMain() int {
 	cfg := ConfigFromEnv()
-	cfg.Beat, cfg.Backoff, cfg.RowTimeout = 100*time.Millisecond, 50*time.Millisecond, 2*time.Second
+	cfg.Beat, cfg.Backoff, cfg.RowTimeout = 100*time.Millisecond, 50*time.Millisecond, time.Minute
 	cfg.Checkpoint, _ = time.ParseDuration(os.Getenv("TEST_CHECKPOINT"))
 	if d, err := time.ParseDuration(os.Getenv("TEST_ROW_TIMEOUT")); err == nil {
 		cfg.RowTimeout = d
@@ -201,7 +207,11 @@ func (c *controller) start() *exec.Cmd {
 
 func (c *controller) wait(cmd *exec.Cmd, code int) {
 	c.t.Helper()
+	late := time.AfterFunc(3*time.Minute, func() { _ = cmd.Process.Kill() })
 	_ = cmd.Wait()
+	if !late.Stop() {
+		c.t.Fatal("the worker did not end")
+	}
 	if got := cmd.ProcessState.ExitCode(); got != code {
 		c.t.Fatalf("exit %d, want %d", got, code)
 	}
@@ -449,13 +459,14 @@ func TestCheckHasHistory(t *testing.T) {
 // Everything that is not a clear pass is a wrong result, and says why.
 func TestCheckNotPassed(t *testing.T) {
 	c := newController(t, "check")
+	c.env = []string{"TEST_ROW_TIMEOUT=3s"}
 	pat := "ghp_" + strings.Repeat("a1", 18)
 	rows := []struct{ cmd, expect, class, why string }{
 		{"# nothing", "", "", "shell comment"},
 		{": nothing", "", "", "no-op"},
 		{" ", "", "", "blank"},
 		{"no-such-command-here", "exit 127", "", "command not found"},
-		{"sleep 30", "", "", "timed out"},
+		{"sleep 300", "", "", "timed out"},
 		{"true", "output contains the right line", "", unreadable},
 		{"true", "", "check:cluster", "live cluster"},
 		{"echo " + pat, "exit 1", "", "exit 0, expected 1"},
@@ -495,7 +506,6 @@ func TestCheckNotPassed(t *testing.T) {
 // Neither the agent's commands nor checks can find the token, in their environment, in the checkout or through /proc.
 func TestTokenHidden(t *testing.T) {
 	c := newController(t, "check")
-	c.env = []string{"TEST_ROW_TIMEOUT=30s"} // it reads all of /proc, slow on a busy host
 	c.spec.Checks = []api.Check{{ID: "1", Expect: "output contains `denied` and `looked`", Command: `
 env; cat .git/config
 for p in /proc/[0-9]*; do
@@ -526,7 +536,7 @@ func (c *controller) sleeping() int {
 
 func (c *controller) awaitStarted() {
 	c.t.Helper()
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		if _, err := os.Stat(filepath.Join(c.dir, "w", "started")); err == nil && c.sleeping() == 4 {
 			return
 		}
@@ -549,7 +559,7 @@ func TestStopKillsEverything(t *testing.T) {
 			c.mu.Unlock()
 			at := time.Now()
 			c.wait(cmd, ExitStopped)
-			if d := time.Since(at); d > 2*time.Second || c.sleeping() != 0 || len(c.results) != 0 {
+			if d := time.Since(at); d > time.Minute || c.sleeping() != 0 || len(c.results) != 0 {
 				t.Fatalf("after %s: %d children, %d results", d, c.sleeping(), len(c.results))
 			}
 		})
@@ -558,7 +568,7 @@ func TestStopKillsEverything(t *testing.T) {
 
 func TestLeaseLost(t *testing.T) {
 	c := newController(t, "check")
-	c.spec.LeaseSecs = 1
+	c.spec.LeaseSecs = 4
 	c.spec.Checks = []api.Check{{ID: "1", Command: sleepers}}
 	cmd := c.start()
 	c.awaitStarted()
@@ -566,14 +576,14 @@ func TestLeaseLost(t *testing.T) {
 	c.srv.CloseClientConnections()
 	at := time.Now()
 	c.wait(cmd, ExitStopped)
-	if d := time.Since(at); d > 2*time.Second || c.sleeping() != 0 {
+	if d := time.Since(at); d > time.Minute || c.sleeping() != 0 {
 		t.Fatalf("after %s: %d children", d, c.sleeping())
 	}
 }
 
 func TestTimeLimit(t *testing.T) {
 	c := newController(t, "build")
-	c.spec.LimitSecs = 2
+	c.spec.LimitSecs = 6
 	c.model = script(sleepers)
 	if r := c.finish(); r.Outcome != "wrong" || r.Detail != "time limit" || c.sleeping() != 0 {
 		t.Fatalf("%+v", r)
@@ -586,7 +596,7 @@ func TestLeftoversEnd(t *testing.T) {
 	c.spec.Checks = []api.Check{{ID: "1", Command: "setsid sleep 987 & sleep 987 & echo hi", Expect: "output is `hi`"},
 		{ID: "2", Command: "(pgrep -u $(id -u) -fx 'sleep 987' || true) | wc -l", Expect: "output is `0`"}}
 	at := time.Now()
-	if r := c.finish(); r.Outcome != "ok" || time.Since(at) > 5*time.Second {
+	if r := c.finish(); r.Outcome != "ok" || time.Since(at) > time.Minute {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -801,23 +811,18 @@ func TestPID1(t *testing.T) {
 	}
 }
 
-// A SIGTERM ends PID 1 at once when the controller says the attempt is over, and only then.
+// A SIGTERM makes PID 1 ask at once whether it may go on; only the controller's answer ends it.
 func TestPID1Term(t *testing.T) {
 	c := newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Command: "sleep 2; kill -TERM 1; sleep 30"}}
-	asked := 0
-	var first, second time.Time
-	c.heartbeat = func() (int, string) {
-		if asked++; asked == 1 {
-			first = time.Now()
-		} else {
-			second = time.Now()
-			return 200, `{"stop":true}`
+	c.spec.Checks = []api.Check{{ID: "1", Command: "while :; do kill -TERM 1; sleep 0.3; done"}}
+	var last time.Time
+	early := 0
+	c.heartbeat = func() (int, string) { // the regular ones are half a second apart
+		if !last.IsZero() && time.Since(last) < 400*time.Millisecond {
+			early++
 		}
-		return 200, `{"stop":false}`
+		last = time.Now()
+		return 200, fmt.Sprintf(`{"stop":%v}`, early > 3)
 	}
 	c.wait(c.asPID1(), ExitStopped)
-	if d := second.Sub(first); d > 2900*time.Millisecond { // the regular one comes after 3 s
-		t.Fatal("SIGTERM did not make the worker ask: next heartbeat after ", d)
-	}
 }

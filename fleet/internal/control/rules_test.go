@@ -10,9 +10,12 @@ import (
 	"github.com/medici-finance/assay/fleet/internal/api"
 )
 
+// patience is how long a test waits for what must come. It is only used up by a fault, so it is long enough for a busy machine.
+const patience = 2 * time.Minute
+
 func eventually(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	for end := time.Now().Add(25 * time.Second); time.Now().Before(end); time.Sleep(30 * time.Millisecond) {
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(30 * time.Millisecond) {
 		if f() {
 			return
 		}
@@ -46,7 +49,7 @@ func TestStopHaltsEverythingAndLosesNothing(t *testing.T) {
 		t.Errorf("a stopped worker's token still works: %v", err)
 	}
 	eventually(t, "no pods", func() bool { p, _ := r.pods.List(ctx); return len(p) == 0 })
-	time.Sleep(300 * time.Millisecond) // a write already on the wire may end
+	eventually(t, "no write on the wire", func() bool { c.effectMu.Lock(); defer c.effectMu.Unlock(); return c.halted && len(c.inflight) == 0 })
 	r.forge.mu.Lock()
 	writes := r.forge.writes
 	r.forge.mu.Unlock()
