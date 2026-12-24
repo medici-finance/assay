@@ -298,7 +298,7 @@ func (w *prompt) finishReview() bool {
 		return false
 	}
 	verb, verdicts := "review", "approve|request-changes"
-	if claimref.IsSecurity(key, w.pr) {
+	if claimref.IsSecurityKey(key, w.pr) {
 		verb, verdicts = "security-review", "pass|fail"
 	}
 	w.WriteString("Post your verdict, confirm it and release the dispatch claim in ONE step from the assigned review checkout. Supply the verdict body file by absolute path:\n\n")

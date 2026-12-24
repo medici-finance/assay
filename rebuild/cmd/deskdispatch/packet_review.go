@@ -279,7 +279,7 @@ func (r *reviewed) verdicts(key string) (out packet.Content, err error) {
 		return out, errors.New(firstLine(err.Error()))
 	}
 	lane, other := correctness, security
-	if claimref.IsSecurity(key, r.n) {
+	if claimref.IsSecurityKey(key, r.n) {
 		lane, other = other, lane
 	}
 	reviewer := reviewerLogin()

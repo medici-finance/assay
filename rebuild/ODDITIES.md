@@ -42,6 +42,10 @@ One line each: tool, input, what it does, where in the old source.
 - `statusgen reconcile --apply`, `lifecycle-preflight` and the pull-request flips of `--next-up`: the lint hold asks the decision gate again only for a brief that is `gate: human` now. One just relabelled away from human, or without its `gate:` key, is moved without being held; the refusal then shows at a later brief of the run, which is held for it. Two streams or rows of one name turn this off. `reconcileholdinc.go` `decisionGateIncremental`.
 - `statusgen milestone-report` and every read of a milestone plan: the program does not say of itself that it reads `milestone-v1`, so it never opens a record, and no plan is ever known. `milestones.go` `milestoneReader`.
 - `statusgen delivery-bind`: "complete local Git history is required" is never printed; a shallow clone is refused before as one that cannot be opened. `deliverybind.go`, `consumerdelivery.go`.
+- deskevidence: a brief whose last line is `## Evidence`, with no line end, makes the on-behalf-of stamp panic (exit 2); the new code panics at the same place (`principalstamp.go`, `stampEvidencePrincipal`).
+- deskevidence: any math command the reader does not know, in a Runner cell, counts as showing an App's run (`principalstamp.go`).
+- deskpost: a verify-gate change on GitLab is judged without its issues' labels, so the label that would admit it never does (`target.go`, `comment.go`).
+- deskpost: the prerequisite of a change on GitLab is never satisfied, since only the GitHub client fills in the merge (`externalprerequisite.go`, `forgeclient.go`).
 
 # Known differences, to be fixed or agreed
 
@@ -88,6 +92,13 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - deskwt: "the shared git-common-dir is not resolved", the nil checks of `pathGuard` and "admin registry belongs to a different common Git store": there is one repository value, and it is not made without the directory. "takes at most one positional": the flag parser refuses a second one first, in the old program too. The reasons why a branch was kept, and lines for a cause that is missing, were never printed.
 - `cellcache`'s wiping, creating, launching and leasing: they belong to `cellctl`; only what `deskwt prune` calls is here.
 
+- deskverdict, deskpost and the other record commands: the hooks their tests replaced (`now`, `newForge`, `runGit` and the like).
+- desk knobs (`knob.go`): the layer of a configuration file and its check for a name set twice: no command passes a file.
+- deskclose `verifyLane`: its last step, resolving a target that no lane has resolved: every lane has.
+- deskinbox: the veto by the base screen on its own: all it reads and matches is read and matched by the declared-risk veto, and a proposal it stops as edited is stopped earlier. Also the decision card's Class line (never filled in), the texts of comment-reader errors (never shown), and the flow model as JSON (never printed).
+- deskpost: the reason for a malformed prerequisite citation: one without its three words has no condition to be looked up by, so the answer was always "uncited"; the finding ledger's rounds and arbitration, which nothing read back.
+- deskevidence: the refusal of an audit child begun through `Start`: the new code has one way to run one.
+
 The loop and dispatch commands. The first two lines are unreachable by the tool's list; the rest has a caller by name, but no command ever sets what leads to it:
 
 - commsgw: the file inbox (`WriteAccepted` … `AckMailbox`), `PreCheck`, `RunOutbound`; comms `LoadACL`, `Admit`; commsloop `LoadAssign`; loopengine's tables of error classes and bounds; verifyflow `PlanCandidates`.
@@ -101,7 +112,7 @@ The loop and dispatch commands. The first two lines are unreachable by the tool'
 - deskmonitor "repository missing from qualified feedback": `pr --from-review` takes no repositories, so none can be missing.
 - The usage texts of flags in the loop commands: the old programs answer `--help` with "bad flags: flag: help requested" and never print them.
 
-Refusals that belong to commands not yet ported, for their builders: `ChangesOnBranch` (deskevidence); the claim-release lease, the trust query over its own client and the finding ledger in `reviewfinding.go` (deskpost); `ReadForgeBody` and the repository fetcher in `repovis.go` (deskrelease, deskpost).
+Refusals that belong to commands not yet ported, for their builders: `ReadForgeBody` and the repository fetcher in `repovis.go` (deskrelease).
 
 The milestone and reconcile code of statusgen. What a command calls but no command can reach:
 

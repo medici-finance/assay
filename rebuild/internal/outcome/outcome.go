@@ -54,6 +54,27 @@ func (r Record) FileName() string {
 	return r.Brief[strings.IndexByte(r.Brief, '/')+1:] + "-" + at.UTC().Format("20060102T150405Z") + "-" + r.Digest + ".json"
 }
 
+// Canonical is the content of the record's file.
+func (r Record) Canonical() []byte { return append(slices.Clone(r.Raw), '\n') }
+
+// CheckPath refuses a path that is not one of a record: <stream>/<file> below Dir.
+func CheckPath(p string) error {
+	clean := path.Clean(p)
+	rest, below := strings.CutPrefix(clean, Dir+"/")
+	stream, file, _ := strings.Cut(rest, "/")
+	switch {
+	case p == "":
+		return errors.New("empty verify-outcome record target path")
+	case p[0] == '/':
+		return fmt.Errorf("verify-outcome record target %q is an absolute path", p)
+	case !below:
+		return fmt.Errorf("verify-outcome record target %q resolves to %q, outside %s", p, clean, Dir)
+	case stream == "" || file == "" || strings.Contains(file, "/"):
+		return fmt.Errorf("verify-outcome record target %q does not have the expected <stream>/<file> depth under %s", p, Dir)
+	}
+	return nil
+}
+
 // Read gives every record under fsys once: one file each, then the lines of the older logs, where an
 // unusable line is passed over. label is the root as messages show it.
 func Read(fsys fs.FS, label string) (records []Record, err error) {

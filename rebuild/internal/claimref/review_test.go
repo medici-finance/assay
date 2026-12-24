@@ -14,6 +14,7 @@ func TestReviewKeys(t *testing.T) {
 		{"assay--pr-7--security", true, "security", true},
 		{"assay--pr-7--other", true, "", false},
 		{"assay--pr-7--", false, "", false},
+		{"assay--pr-7--SECURITY--b", true, "", true},
 		{"assay--pr-77", false, "", false},
 		{"assay--pr-7-x", false, "", false},
 		{"other--pr-7--security", false, "", true},
@@ -25,8 +26,8 @@ func TestReviewKeys(t *testing.T) {
 		if lane := ReviewLane(c.key, "medici-finance/assay", 7); lane != c.lane {
 			t.Errorf("ReviewLane(%q) = %q", c.key, lane)
 		}
-		if IsSecurity(c.key, 7) != c.security {
-			t.Errorf("IsSecurity(%q) = %v", c.key, !c.security)
+		if IsSecurityKey(c.key, 7) != c.security {
+			t.Errorf("IsSecurityKey(%q) = %v", c.key, !c.security)
 		}
 	}
 }

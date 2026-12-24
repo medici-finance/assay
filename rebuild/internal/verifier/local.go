@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -32,6 +33,9 @@ type record struct {
 	TrackingHome  string `json:",omitempty"`
 	Attempted     bool   // the forge record may exist although its number is not known
 	WorldRequired bool   `json:",omitempty"`
+
+	landing bool   // the run is over and its Evidence is to land
+	upgrade string // the release trailer that the landing then carries
 }
 
 func or(s, other string) string {
@@ -128,15 +132,15 @@ func (r record) check(root, brief string) error {
 	if err != nil {
 		return err
 	}
-	path := brief
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(given, path)
+	file := brief
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(given, file)
 	}
-	if path, err = filepath.EvalSymlinks(path); err != nil {
+	if file, err = filepath.EvalSymlinks(file); err != nil {
 		return err
 	}
-	path = spelling(path)
-	rel, err := filepath.Rel(given, path)
+	file = spelling(file)
+	rel, err := filepath.Rel(given, file)
 	if err != nil {
 		return err
 	}
@@ -150,11 +154,20 @@ func (r record) check(root, brief string) error {
 	if r.NpmStaging != nil {
 		staged = r.NpmStaging.dirs()
 	}
-	if err := closure(home, b.Source, c, []string{b.Brief}, staged); err != nil {
+	index, allowed := path.Join(path.Dir(b.Brief), "README.md"), []string{b.Brief}
+	if r.landing {
+		allowed = append(allowed, index)
+	}
+	if err := closure(home, b.Source, c, allowed, staged); err != nil {
 		return err
 	}
 	if r.NpmStaging != nil {
 		if err := r.NpmStaging.check(home, b.Source); err != nil {
+			return err
+		}
+	}
+	if r.landing {
+		if err := b.ownRowOnly(home, index, c); err != nil {
 			return err
 		}
 	}
@@ -165,7 +178,7 @@ func (r record) check(root, brief string) error {
 	if err := b.SameBrief(source); err != nil {
 		return err
 	}
-	current, err := os.ReadFile(path)
+	current, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
@@ -703,11 +716,18 @@ func checkRun(root, brief string, f forge.Forge, requireWorld bool) (Receipt, er
 	if err != nil {
 		return r.Receipt, err
 	}
+	return r.admit(root, brief, f, requireWorld)
+}
+
+func (r *record) admit(root, brief string, f forge.Forge, requireWorld bool) (Receipt, error) {
 	if err := r.check(root, brief); err != nil {
 		return r.Receipt, err
 	}
 	b := r.Binding
 	if b.targeted() {
+		if r.landing {
+			return r.Receipt, kit.Refused("a pre-merge verifier run never lands Evidence; verify merged main for the Evidence row")
+		}
 		if err := (HeadTarget{b.TargetChange, b.TargetHead}).admit(f, b.Repo); err != nil {
 			return r.Receipt, err
 		}
@@ -716,7 +736,14 @@ func checkRun(root, brief string, f forge.Forge, requireWorld bool) (Receipt, er
 		return r.Receipt, kit.Refused("verifier run has no admitted prerequisite record (its prepare-step admission was held or could not check); " +
 			"no Verify rows or Evidence admitted; recover with deskdispatch --attest-verifier --root <home>, which re-admits it")
 	}
-	if r.World != nil {
+	if r.World != nil && r.landing {
+		main := preflight.ForgeMainPin(f, forge.RepoOf(b.Repo), b.Repo, runtime.GOOS+"-"+runtime.GOARCH)
+		if u, err := r.World.RecheckLanding(main); err != nil {
+			return r.Receipt, err
+		} else if u != nil {
+			r.upgrade = u.Trailer()
+		}
+	} else if r.World != nil {
 		if err := r.World.Recheck(); err != nil {
 			return r.Receipt, err
 		}

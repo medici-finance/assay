@@ -33,6 +33,8 @@ type GitHub struct {
 	Only string
 	// Observer counts requests in the performance record.
 	Observer Observer
+	// Exchange, when set, makes every request instead of this client, and words what went wrong itself.
+	Exchange func(method, path string, body []byte) (*http.Response, error)
 	ctx      context.Context
 	rest     *ghapi.RESTClient
 }
@@ -75,13 +77,16 @@ func (g *GitHub) open(ctx context.Context, method, path string, in any) (*http.R
 	if err != nil {
 		return nil, err
 	}
+	var raw []byte
 	var body io.Reader
 	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
+		if raw, err = json.Marshal(in); err != nil {
 			return nil, because(err, "cannot marshal request body")
 		}
-		body = bytes.NewReader(b)
+		body = bytes.NewReader(raw)
+	}
+	if g.Exchange != nil {
+		return g.Exchange(method, path, raw)
 	}
 	resp, err := rc.RequestWithContext(ctx, method, g.base()+path, body)
 	var he *ghapi.HTTPError
@@ -910,10 +915,12 @@ type ghFileWire struct {
 	Previous string `json:"previous_filename"`
 	Status   string
 	Patch    *string
+
+	Additions, Deletions int
 }
 
 func (f ghFileWire) change() ChangedFile {
-	return ChangedFile{Filename: f.Filename, PreviousFilename: f.Previous, Status: f.Status}
+	return ChangedFile{Filename: f.Filename, PreviousFilename: f.Previous, Status: f.Status, Lines: f.Additions + f.Deletions}
 }
 
 func (g *GitHub) ListChangedFiles(repo Repo, number int) ([]ChangedFile, error) {

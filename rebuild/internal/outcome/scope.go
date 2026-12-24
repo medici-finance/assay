@@ -264,3 +264,19 @@ func CheckSiblings(siblings []string, inputs map[string]string) error {
 	}
 	return nil
 }
+
+// Uncovered lists the files of the scope that inputs has no digest for, not even through a declared directory.
+func (s Scope) Uncovered(inputs map[string]string) []string {
+	covered := map[string]bool{}
+	for dir, files := range s.Dirs {
+		for _, f := range files {
+			covered[f] = covered[f] || has(inputs, KeyFile+dir+"/")
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(s.Files), func(f string) bool { return covered[f] || has(inputs, KeyFile+f) })
+}
+
+func has(m map[string]string, key string) bool {
+	_, ok := m[key]
+	return ok
+}

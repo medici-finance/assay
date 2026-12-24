@@ -32,7 +32,7 @@ func ReplyHelp(fm Front, briefID, core, on string) (help, problem string) {
 		}
 		return cannot("the brief declares no `version:`", then)
 	}
-	if c.present && c.broken {
+	if c.broken != nil {
 		return cannot("the typed card on this issue cannot be read", "")
 	}
 	if refused {
