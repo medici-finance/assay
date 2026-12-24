@@ -1,0 +1,251 @@
+package control
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/store"
+)
+
+// ErrNo: the owner asked for something the job's state does not allow.
+var ErrNo = errors.New("not possible")
+
+// NewJob is a brief as it goes into the queue.
+type NewJob struct {
+	Key       string      `json:"key"`
+	Title     string      `json:"title"`
+	BriefPath string      `json:"brief_path"`
+	Brief     string      `json:"brief"`
+	Checks    []api.Check `json:"checks"`
+	Gate      string      `json:"gate"`
+	Depends   []string    `json:"depends"`
+	Priority  int         `json:"priority"`
+	MaxTries  int         `json:"max_tries"`
+	DataClass string      `json:"data_class"` // real, replay or fake
+	Done      string      `json:"done"`       // commit that already delivered it: recorded so others can depend on it
+	Built     bool        `json:"built"`      // on main already: run its checks, build nothing
+	Hold      string      `json:"hold"`       // why it must wait for the owner
+}
+
+// Submit queues jobs. A job that is already there is left as it is, so an import can be repeated. It returns how many were new.
+func (c *Controller) Submit(ctx context.Context, by string, jobs []NewJob) (int, error) {
+	added := 0
+	err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
+		for _, j := range jobs {
+			if strings.TrimSpace(j.Key) == "" || j.Brief == "" && j.Done == "" {
+				return fmt.Errorf("%w: a job needs a key and a brief", ErrNo)
+			}
+			if j.Gate == "" {
+				j.Gate = "human" // unknown is not permission
+			}
+			if j.MaxTries == 0 {
+				j.MaxTries = 3
+			}
+			if j.DataClass == "" {
+				j.DataClass = "real"
+			}
+			if j.Checks == nil {
+				j.Checks = []api.Check{}
+			}
+			if j.Depends == nil {
+				j.Depends = []string{}
+			}
+			seen := map[string]bool{}
+			for _, k := range j.Checks {
+				if k.ID == "" || seen[k.ID] {
+					return fmt.Errorf("%w: %s has a missing or repeated check id %q", ErrNo, j.Key, k.ID)
+				}
+				seen[k.ID] = true
+			}
+			raw, err := json.Marshal(j.Checks)
+			if err != nil {
+				return err
+			}
+			sum := sha256.Sum256(raw)
+			state, reason := "queued", ""
+			switch {
+			case j.Done != "":
+				state = "done"
+			case j.Hold != "":
+				state, reason = "held", j.Hold
+			case len(j.Checks) == 0:
+				state, reason = "held", "the brief has no checks that can run"
+			case j.Built:
+				state = "ready"
+			}
+			var id int64
+			err = tx.QueryRow(ctx, `INSERT INTO jobs (repo,key,title,brief_path,brief,checks,checks_sha,gate,depends,priority,max_tries,data_class,state,reason,landed_sha,built,ready_at)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,now()) ON CONFLICT (repo,key) DO NOTHING RETURNING id`,
+				c.Cfg.Repo, j.Key, oneLine(j.Title), j.BriefPath, clean(j.Brief), raw, hex.EncodeToString(sum[:]), j.Gate, j.Depends, j.Priority, j.MaxTries, j.DataClass, state, reason, j.Done, j.Built).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			added++
+			if err := store.Log(ctx, tx, store.Event{Job: id, Kind: "state", To: state, Actor: by, Detail: reason}); err != nil {
+				return err
+			}
+		}
+		return chains(ctx, tx, c.Cfg.Repo)
+	})
+	c.Wake()
+	return added, err
+}
+
+// chains notes for each open job how long a line of jobs waits for it, so that the start of the longest line goes first.
+func chains(ctx context.Context, tx pgx.Tx, repo string) error {
+	rows, err := tx.Query(ctx, `SELECT key, depends FROM jobs WHERE repo=$1 AND state NOT IN ('done','cancelled','failed')`, repo)
+	if err != nil {
+		return err
+	}
+	waiting := map[string][]string{} // key -> jobs that wait for it
+	var key string
+	var deps []string
+	if _, err := pgx.ForEachRow(rows, []any{&key, &deps}, func() error {
+		for _, d := range deps {
+			waiting[d] = append(waiting[d], key)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	long := map[string]int{}
+	var walk func(k string) int
+	walk = func(k string) int {
+		if n, ok := long[k]; ok {
+			return n
+		}
+		long[k] = 0 // a circle ends here
+		n := 0
+		for _, w := range waiting[k] {
+			n = max(n, 1+walk(w))
+		}
+		long[k] = n
+		return n
+	}
+	var keys []string
+	var ns []int
+	for k := range waiting {
+		if n := walk(k); n > 0 {
+			keys, ns = append(keys, k), append(ns, n)
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE jobs j SET chain=w.n FROM unnest($2::text[],$3::int[]) w(key,n) WHERE j.repo=$1 AND j.key=w.key AND j.chain<>w.n`, repo, keys, ns)
+	return err
+}
+
+func (c *Controller) withJob(ctx context.Context, job int64, f func(tx pgx.Tx, state, head, approved string) error) error {
+	defer c.Wake()
+	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
+		var state, head, approved string
+		err := tx.QueryRow(ctx, `SELECT state, head_sha, approved_sha FROM jobs WHERE id=$1 FOR UPDATE`, job).Scan(&state, &head, &approved)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: no job %d", ErrNo, job)
+		}
+		if err != nil {
+			return err
+		}
+		return f(tx, state, head, approved)
+	})
+}
+
+// Approve lets one exact head commit land. A rebuilt job needs a new approval.
+func (c *Controller) Approve(ctx context.Context, by string, job int64, head string) error {
+	return c.withJob(ctx, job, func(tx pgx.Tx, state, cur, _ string) error {
+		if state != "ready" || head == "" || head != cur {
+			return fmt.Errorf("%w: job %d is %s at %s", ErrNo, job, state, cur)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET approved_sha=$2, approved_by=$3, updated_at=now() WHERE id=$1`, job, head, by); err != nil {
+			return err
+		}
+		return store.Log(ctx, tx, store.Event{Job: job, Kind: "approved", Actor: by, Detail: head})
+	})
+}
+
+// Release lets a held or failed job go on: work that exists goes to review, anything else is built afresh.
+func (c *Controller) Release(ctx context.Context, by string, job int64) error {
+	return c.withJob(ctx, job, func(tx pgx.Tx, state, head, _ string) error {
+		if state != "held" && state != "failed" {
+			return fmt.Errorf("%w: job %d is %s", ErrNo, job, state)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET tries=0, losses=0, bounces=0 WHERE id=$1`, job); err != nil {
+			return err
+		}
+		if err := store.Log(ctx, tx, store.Event{Job: job, Kind: "released", Actor: by}); err != nil {
+			return err
+		}
+		var built bool
+		if err := tx.QueryRow(ctx, `SELECT built FROM jobs WHERE id=$1`, job).Scan(&built); err != nil {
+			return err
+		}
+		if built {
+			if err := dropCandidates(ctx, tx, job); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha='', approved_sha='' WHERE id=$1`, job); err != nil {
+				return err
+			}
+			return store.Move(ctx, tx, job, state, "ready", by, "checks run again")
+		}
+		if state == "held" && head != "" {
+			return c.publish(ctx, tx, job, state, head)
+		}
+		return store.Move(ctx, tx, job, state, "queued", by, "")
+	})
+}
+
+// Cancel ends a job for good, unless its landing is already on the way.
+func (c *Controller) Cancel(ctx context.Context, by string, job int64) error {
+	return c.withJob(ctx, job, func(tx pgx.Tx, state, _, _ string) error {
+		if state == "done" || state == "landing" || state == "cancelled" {
+			return fmt.Errorf("%w: job %d is %s", ErrNo, job, state)
+		}
+		if err := dropCandidates(ctx, tx, job); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE attempts SET live=false, outcome='stopped', detail='cancelled', ended_at=now() WHERE job_id=$1 AND live`, job); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error='cancelled' WHERE job_id=$1 AND state='wanted'`, job); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO effects (key,job_id,kind,payload) SELECT 'close:'||id, id, 'close_pr', '{}' FROM jobs WHERE id=$1 AND pr<>0 `+again, job); err != nil {
+			return err
+		}
+		return store.Move(ctx, tx, job, state, "cancelled", by, "")
+	})
+}
+
+// Settings are the limits the owner may change while running. Nil leaves one as it is.
+type Settings struct {
+	MaxWorkers    *int     `json:"max_workers"`
+	WritesPerHour *int     `json:"writes_per_hour"`
+	MergeMode     *string  `json:"merge_mode"`
+	DailyUSD      *float64 `json:"daily_usd_cap"`
+}
+
+// Set changes limits and records who did.
+func (c *Controller) Set(ctx context.Context, by string, s Settings) error {
+	defer c.Wake()
+	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE control SET max_workers=coalesce($1,max_workers), writes_per_hour=coalesce($2,writes_per_hour),
+			merge_mode=coalesce($3,merge_mode), daily_usd_cap=coalesce($4,daily_usd_cap)`, s.MaxWorkers, s.WritesPerHour, s.MergeMode, s.DailyUSD); err != nil {
+			return fmt.Errorf("%w: %v", ErrNo, err)
+		}
+		raw, err := json.Marshal(s)
+		if err != nil {
+			return err
+		}
+		return store.Log(ctx, tx, store.Event{Kind: "settings", Actor: by, Detail: string(raw)})
+	})
+}

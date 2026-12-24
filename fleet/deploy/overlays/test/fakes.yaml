@@ -1,0 +1,182 @@
+# Contents are loaded with test/load-replay.sh.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fake-forge
+  namespace: fleet
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-forge
+  namespace: fleet
+spec:
+  selector:
+    app.kubernetes.io/name: fake-forge
+  ports:
+    - port: 8081
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fake-forge
+  namespace: fleet
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: fake-forge
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: fleet-controller
+      ports:
+        - {protocol: TCP, port: 8081}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-forge
+  namespace: fleet
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fake-forge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fake-forge
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: fake
+          image: fleet-fakes:dev
+          args: [forge, --addr, ":8081", --dir, /data]
+          env:
+            - {name: HOME, value: /tmp}
+            - name: FAKE_FORGE_TOKEN
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: FORGE_TOKEN}}
+          ports:
+            - containerPort: 8081
+          readinessProbe:
+            tcpSocket: {port: 8081}
+            periodSeconds: 2
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: fake-forge}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fake-model
+  namespace: fleet
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-model
+  namespace: fleet
+spec:
+  selector:
+    app.kubernetes.io/name: fake-model
+  ports:
+    - port: 8082
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fake-model
+  namespace: fleet
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: fake-model
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: fleet-controller
+      ports:
+        - {protocol: TCP, port: 8082}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-model
+  namespace: fleet
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fake-model
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fake-model
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: fake
+          image: fleet-fakes:dev
+          args: [model, --addr, ":8082", --scripts, /scripts]
+          env:
+            - {name: HOME, value: /tmp}
+            - name: FAKE_MODEL_KEY
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: MODEL_KEY}}
+          ports:
+            - containerPort: 8082
+          readinessProbe:
+            tcpSocket: {port: 8082}
+            periodSeconds: 2
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: scripts, persistentVolumeClaim: {claimName: fake-model}}
+        - {name: tmp, emptyDir: {}}

@@ -122,6 +122,8 @@ reviewable artifact, not a run.
   regenerate the board and record history on the initial checkout and each retry.
   The commit guard includes history-only updates.
 
+- `fleet.yml` — the fleet service's tests (`gofmt`, `go vet`, `go test` with a PostgreSQL service), on path triggers for
+  `fleet/`. **New, not live** — a maintainer promotes it to `.github/workflows/fleet.yml`.
 - `loopadmin.yml` — the loopadmin module's test job (graph-execution/20): `gofmt`, `go vet`,
   `go test` and the mutation gate (`go run ./mutate`) from `loopadmin/`, on path triggers for the
   module, `spec/loop-admin-runner-v1.md` and `schemas/loop-admin-runner-v1.json`. **Staged, not

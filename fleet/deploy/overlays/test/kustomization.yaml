@@ -1,0 +1,18 @@
+# Throwaway cluster only: fake forge, fake model, and workers small enough that 60 fit on one 4-core node.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - fakes.yaml
+configMapGenerator:
+  - name: fleet-config
+    namespace: fleet
+    behavior: merge
+    envs: [fleet.env]
+generatorOptions:
+  disableNameSuffixHash: true
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: assay-fleet
+patches:
+  - path: small.yaml

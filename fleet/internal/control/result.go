@@ -1,0 +1,268 @@
+package control
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/store"
+)
+
+// Accept takes an attempt's result. It ends the attempt and moves the job in one transaction, so a repeat, a late worker and a
+// stopped worker can change nothing. An exact repeat of an accepted result succeeds.
+func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) error {
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	var job int64
+	var live bool
+	var kind, subject, base, brief, prev string
+	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.live, a.kind, a.subject, a.result_sha, j.base_sha, j.brief_path FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.id=$1`, attempt).
+		Scan(&job, &live, &kind, &subject, &prev, &base, &brief)
+	if err != nil {
+		return err
+	}
+	if !live {
+		if prev == digest {
+			return nil
+		}
+		return ErrGone
+	}
+	var r api.Result
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return fmt.Errorf("%w: %v", ErrBad, err)
+	}
+	if r.Outcome != "ok" && r.Outcome != "wrong" {
+		return fmt.Errorf("%w: outcome %q", ErrBad, r.Outcome)
+	}
+	var hold string
+	switch kind {
+	case "build":
+		if r.Outcome == "ok" {
+			if hold, err = c.takeBundle(ctx, job, attempt, base, brief, &r); err != nil {
+				return err
+			}
+		}
+	default:
+		// Evidence counts only for the commit that was handed out.
+		if r.Subject != subject {
+			return fmt.Errorf("%w: examined %s, not %s", ErrBad, r.Subject, subject)
+		}
+		if err := c.judge(ctx, job, kind, &r); err != nil {
+			return err
+		}
+	}
+	defer c.Wake()
+	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
+		var state string
+		var tries, maxTries int
+		if err := tx.QueryRow(ctx, `SELECT state, tries, max_tries FROM jobs WHERE id=$1 FOR UPDATE`, job).Scan(&state, &tries, &maxTries); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE attempts SET live=false, outcome=$2, detail=left($3,4000), result_sha=$4, ended_at=now() WHERE id=$1 AND live`, attempt, r.Outcome, r.Detail, digest)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrGone
+		}
+		if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "attempt-" + r.Outcome, Actor: "worker", Detail: kind + ": " + r.Detail}); err != nil {
+			return err
+		}
+		if kind != "build" {
+			for _, row := range r.Rows {
+				if _, err := tx.Exec(ctx, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,command,exit_code,pass,output,output_sha)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,right($9,16384),$10)`, job, attempt, subject, kind, row.ID, row.Command, row.ExitCode, row.Pass, clean(row.Output), row.OutputSHA); err != nil {
+					return err
+				}
+			}
+		}
+		if kind == "check" {
+			// The merge train decides what a failure means: only one on top of real main counts against the job.
+			verdict := map[string]string{"ok": "pass", "wrong": "fail"}[r.Outcome]
+			_, err := tx.Exec(ctx, `UPDATE candidates SET verdict=$2 WHERE sha=$1 AND job_id=$3 AND verdict=''`, subject, verdict, job)
+			return err
+		}
+		if r.Outcome == "wrong" {
+			return c.sendBack(ctx, tx, job, state, tries, maxTries, "worker", kind+": "+r.Detail)
+		}
+		if kind == "review" {
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET ready_at=clock_timestamp(), losses=0 WHERE id=$1`, job); err != nil {
+				return err
+			}
+			return store.Move(ctx, tx, job, state, "ready", "reviewer", "")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0 WHERE id=$1`, job, r.Head); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO bundles (job_id,kind,sha,data) VALUES ($1,'head',$2,$3) ON CONFLICT (job_id,kind) DO UPDATE SET sha=$2, data=$3, at=now()`, job, r.Head, r.Bundle); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1 AND kind='checkpoint'`, job); err != nil {
+			return err
+		}
+		if hold != "" {
+			return store.Move(ctx, tx, job, state, "held", "controller", hold)
+		}
+		return c.publish(ctx, tx, job, state, r.Head)
+	})
+}
+
+// clean makes worker output storable: PostgreSQL text has no NUL.
+func clean(s string) string { return strings.ReplaceAll(strings.ToValidUTF8(s, "?"), "\x00", "") }
+
+// publish wants the branch push and the pull request, in the caller's transaction.
+func (c *Controller) publish(ctx context.Context, tx pgx.Tx, job int64, from, head string) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO effects (key,job_id,kind,payload) VALUES ($1,$2,'push',jsonb_build_object('sha',$3::text)) `+again,
+		fmt.Sprintf("push:%d:%s", job, head), job, head); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO effects (key,job_id,kind,payload) VALUES ($1,$2,'open_pr','{}') `+again,
+		fmt.Sprintf("pr:%d", job), job); err != nil {
+		return err
+	}
+	if err := store.Move(ctx, tx, job, from, "publishing", "controller", ""); err != nil {
+		return err
+	}
+	var open int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM effects WHERE job_id=$1 AND state='wanted'`, job).Scan(&open); err != nil || open > 0 {
+		return err
+	}
+	return store.Move(ctx, tx, job, "publishing", "reviewing", "controller", "already published") // the same commit as before
+}
+
+// again wants an effect once, and once more if it was dropped.
+const again = `ON CONFLICT (key) DO UPDATE SET state='wanted', not_before=now(), done_at=NULL WHERE effects.state='dropped'`
+
+// sendBack returns a wrong result to the queue with the reason, until the tries are used up.
+func (c *Controller) sendBack(ctx context.Context, tx pgx.Tx, job int64, from string, tries, maxTries int, actor, why string) error {
+	if _, err := tx.Exec(ctx, `UPDATE jobs SET tries=tries+1, feedback=left($2,12000) WHERE id=$1`, job, clean(why)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1 AND kind='checkpoint'`, job); err != nil {
+		return err
+	}
+	to := "queued"
+	if tries+1 >= maxTries {
+		to = "failed"
+	}
+	return store.Move(ctx, tx, job, from, to, actor, clean(why))
+}
+
+// takeBundle imports a build's commits and checks that they are what the worker says.
+func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, brief string, r *api.Result) (hold string, err error) {
+	c.git.Lock()
+	defer c.git.Unlock()
+	head, err := c.Mirror.Unbundle(ctx, r.Bundle, headRef(job)+"-new")
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrBad, err)
+	}
+	if head != r.Head {
+		return "", fmt.Errorf("%w: bundle holds %s, not %s", ErrBad, head, r.Head)
+	}
+	// Exactly one commit on the base. Any other parent could carry changes that a diff against the base does not show.
+	if p, err := c.Mirror.Parents(ctx, head); err != nil || len(p) != 1 || p[0] != base {
+		return "", fmt.Errorf("%w: %s must be one commit on %s, not on %v (%v)", ErrBad, head, base, p, err)
+	}
+	changed, err := c.Mirror.Changed(ctx, base, head)
+	if err != nil {
+		return "", err
+	}
+	if len(changed) == 0 {
+		return "", fmt.Errorf("%w: nothing changed", ErrBad)
+	}
+	if err := c.Mirror.SetRef(ctx, headRef(job), head); err != nil {
+		return "", err
+	}
+	return c.Cfg.Protected(changed, brief), nil
+}
+
+// judge recomputes the outcome from the rows: every frozen row must be there, once, with its frozen command, and pass.
+func (c *Controller) judge(ctx context.Context, job int64, kind string, r *api.Result) error {
+	want := map[string]string{"review": "", "security": ""}
+	if kind == "check" {
+		var raw []byte
+		if err := c.DB.QueryRow(ctx, `SELECT checks FROM jobs WHERE id=$1`, job).Scan(&raw); err != nil {
+			return err
+		}
+		var checks []api.Check
+		if err := json.Unmarshal(raw, &checks); err != nil {
+			return err
+		}
+		want = map[string]string{}
+		for _, k := range checks {
+			want[k.ID] = k.Command
+		}
+		if len(want) == 0 {
+			r.Outcome, r.Detail = "wrong", "the brief has no checks"
+			return nil
+		}
+	}
+	pass := true
+	var failed []string
+	for _, row := range r.Rows {
+		cmd, ok := want[row.ID]
+		if !ok || (kind == "check" && cmd != row.Command) {
+			return fmt.Errorf("%w: row %q was not asked for", ErrBad, row.ID)
+		}
+		delete(want, row.ID)
+		if !row.Pass {
+			pass = false
+			failed = append(failed, row.ID)
+		}
+	}
+	if len(want) > 0 {
+		if r.Outcome == "ok" {
+			return fmt.Errorf("%w: %d rows are missing", ErrBad, len(want))
+		}
+		pass = false
+	}
+	if pass != (r.Outcome == "ok") {
+		if r.Outcome == "ok" {
+			return fmt.Errorf("%w: claims ok with failing rows %v", ErrBad, failed)
+		}
+		return fmt.Errorf("%w: claims wrong with every row passing", ErrBad)
+	}
+	return nil
+}
+
+// SaveCheckpoint keeps a build's work so far, so that its replacement need not start again.
+func (c *Controller) SaveCheckpoint(ctx context.Context, attempt int64, data []byte) error {
+	var job int64
+	var base string
+	err := c.DB.QueryRow(ctx, `SELECT a.job_id, j.base_sha FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.id=$1 AND a.live AND a.kind='build'`, attempt).Scan(&job, &base)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrGone
+	}
+	if err != nil {
+		return err
+	}
+	c.git.Lock()
+	ref := attemptRef(attempt) + "-cp"
+	sha, err := c.Mirror.Unbundle(ctx, data, ref)
+	c.Mirror.DelRef(ctx, ref)
+	c.git.Unlock()
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrBad, err)
+	}
+	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
+		var live bool
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM jobs WHERE id=$1 FOR UPDATE`, job); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT live FROM attempts WHERE id=$1`, attempt).Scan(&live); err != nil {
+			return err
+		}
+		if !live {
+			return ErrGone
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO bundles (job_id,kind,sha,data) VALUES ($1,'checkpoint',$2,$3) ON CONFLICT (job_id,kind) DO UPDATE SET sha=$2, data=$3, at=now()`, job, sha, data)
+		return err
+	})
+}

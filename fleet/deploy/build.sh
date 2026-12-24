@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Build the fleet images: compile on the host, copy into the image.
+#   build.sh [--k3s] [--stub] [--hub-only] [--worker-go [--modules REPO]]
+# --k3s        load the images (and the pinned Postgres) into the local k3s
+# --stub       use deploy/test/stub in place of the real binaries
+# --hub-only   use Docker Hub only: for machines that cannot reach Alpine's package server
+# --worker-go  also build fleet-worker-go:dev; --modules bakes in the Go dependencies of REPO
+# Behind a TLS-inspecting proxy set HTTPS_PROXY and CA_FILE (a PEM bundle).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+fleet=$(dirname "$here")
+tag=${TAG:-dev}
+k3s= stub= hub= worker= modules=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --k3s) k3s=1 ;;
+    --stub) stub=1 ;;
+    --hub-only) hub=1 ;;
+    --worker-go) worker=1 ;;
+    --modules) modules=$(cd "$2" && pwd); shift ;;
+    *) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  esac
+  shift
+done
+
+rm -rf "$here/.bin"; mkdir -p "$here/.bin"
+export CGO_ENABLED=0 GOOS=linux GOARCH=${GOARCH:-amd64}
+build() { (cd "$fleet" && go build -trimpath -ldflags=-s -o "$here/.bin/$1" "$2"); }
+if [ -n "$stub" ]; then
+  build fleet ./deploy/test/stub; build fleet-fakes ./deploy/test/stub
+else
+  build fleet ./cmd/fleet; build fleet-fakes ./cmd/fleet-fakes
+fi
+
+args=(--platform "linux/$GOARCH" --build-arg SRC=prebuilt)
+[ -z "${HTTPS_PROXY:-}" ] || args+=(--network host --build-arg "HTTPS_PROXY=$HTTPS_PROXY")
+[ -z "${CA_FILE:-}" ] || args+=(--secret "id=ca,src=$CA_FILE")
+base=() wbase=()
+if [ -n "$hub" ]; then
+  docker build --target runtime -t fleet-hub-runtime:dev - <"$here/test/Dockerfile.hub-bases"
+  docker build --target worker-go -t fleet-hub-worker-go:dev - <"$here/test/Dockerfile.hub-bases"
+  base=(--build-arg BASE=fleet-hub-runtime:dev) wbase=(--build-arg BASE=fleet-hub-worker-go:dev)
+fi
+docker build "${args[@]}" ${base[@]+"${base[@]}"} --target fleet -t "fleet:$tag" "$fleet"
+docker build "${args[@]}" ${base[@]+"${base[@]}"} --target fleet-fakes -t "fleet-fakes:$tag" "$fleet"
+images=("fleet:$tag" "fleet-fakes:$tag")
+
+if [ -n "$worker" ]; then
+  if [ -n "$modules" ]; then
+    cache=$(mktemp -d); trap 'rm -rf "$cache"' EXIT
+    find "$modules" -name go.mod -not -path '*/testdata/*' -not -path '*/node_modules/*' | while read -r m; do
+      (cd "$(dirname "$m")" && GOWORK=off GOFLAGS=-modcacherw GOMODCACHE="$cache" go mod download) ||
+        echo "warning: dependencies of $m not downloaded" >&2
+    done
+    args+=(--build-context "modcache=$cache")
+  fi
+  docker build "${args[@]}" ${wbase[@]+"${wbase[@]}"} --build-arg "FLEET_IMAGE=fleet:$tag" -f "$here/Dockerfile.worker-go" -t "fleet-worker-go:$tag" "$fleet"
+  images+=("fleet-worker-go:$tag")
+fi
+
+if [ -n "$k3s" ]; then
+  # A digest reference is looked up by name@digest, which an import does not create, so tag it.
+  pg=$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' "$here/base/postgres.yaml")
+  if ! k3s ctr images ls -q | grep -qxF "docker.io/library/postgres@${pg#*@}"; then
+    docker pull -q "$pg" >/dev/null
+    docker tag "$pg" "${pg%@*}"
+    images+=("${pg%@*}")
+  fi
+  for i in "${images[@]}"; do docker save --platform "linux/$GOARCH" "$i" | k3s ctr images import --platform "linux/$GOARCH" -; done
+  k3s ctr images tag --force "docker.io/library/${pg%@*}" "docker.io/library/postgres@${pg#*@}" >/dev/null
+fi
+echo "built: ${images[*]}"

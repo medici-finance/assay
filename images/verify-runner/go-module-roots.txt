@@ -12,6 +12,7 @@ workflow
 gitcore
 loopadmin
 cellconfig
+fleet
 tools/bugs-gc
 tools/freshness
 tools/intake-eval

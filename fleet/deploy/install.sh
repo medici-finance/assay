@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Install or update the fleet.
+#
+#   install.sh --context NAME --set FLEET_REPO=owner/name [--image REGISTRY/fleet:TAG] [--set KEY=VALUE]...
+#   install.sh --context NAME --test        fake forge and fake model, for a throwaway cluster
+#
+# Without --context it shows the current cluster and asks you to type its name.
+# Keys come from the environment or files, else it asks:
+#   FORGE_TOKEN / FORGE_TOKEN_FILE, or for a GitHub App: FORGE_APP_KEY_FILE (PEM), with
+#                                   --set FORGE_APP_ID=... --set FORGE_INSTALLATION_ID=...
+#   MODEL_KEY   / MODEL_KEY_FILE
+# All other secrets are generated. Existing secret values are never changed or printed.
+# --set keys are listed in base/fleet.env. Settings already in the cluster are kept unless set again
+# (not with --test, which always uses overlays/test/fleet.env).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
+usage() { sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 2; }
+context= test= image= sets= timeout=300s
+while [ $# -gt 0 ]; do
+  case $1 in
+    --context|--image|--set|--timeout) [ $# -ge 2 ] || usage ;;
+  esac
+  case $1 in
+    --context) context=$2; shift ;;
+    --image) image=$2; shift ;;
+    --timeout) timeout=$2; shift ;;
+    --set)
+      grep -qE "^${2%%=*}=" "$here/base/fleet.env" || die "unknown setting '${2%%=*}' (see base/fleet.env)"
+      case $2 in *=*) ;; *) usage ;; esac
+      sets+="$2"$'\n'; shift ;;
+    --test) test=1 ;;
+    *) usage ;;
+  esac
+  shift
+done
+case ${image##*/} in ""|*:*) ;; *) die "--image needs a tag or digest" ;; esac
+command -v openssl >/dev/null || die "openssl is needed"
+choose_context "The fleet will be installed there."
+
+umask 077
+tmp=$(mktemp -d "$here/.render.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+fresh=
+ours fleet || fresh=1
+ours fleet-work || true
+
+# --- settings and secrets are worked out first; nothing is applied until all are there ---
+have=
+[ -n "$fresh" ] || have=$(k -n fleet get secret fleet-secrets --ignore-not-found -o go-template='{{range $k,$v := .data}}{{$k}} {{end}}')
+has() { case " $have " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+overlay=../base; [ -z "$test" ] || overlay=../overlays/test
+live=
+if [ -z "$fresh$test" ]; then
+  live=$(k -n fleet get configmap fleet-config --ignore-not-found -o go-template='{{range $k,$v := .data}}{{$k}}={{$v}}{{"\n"}}{{end}}')
+  # The default of earlier versions. Workers cannot look a name up any more.
+  live=$(printf '%s\n' "$live" | grep -vx 'FLEET_URL=http://fleet-controller.fleet.svc:8080' || true)
+fi
+[ -z "$image" ] || live+=$'\n'"WORKER_IMAGE=$image"
+if [ -z "$test" ] && { [ -n "${FORGE_APP_KEY_FILE:-}" ] || has FORGE_APP_KEY; }; then
+  live+=$'\n'"FORGE_APP_KEY_FILE=/etc/fleet/forge/app.pem"
+fi
+# Later lines win.
+printf '%s\n%s' "$live" "$sets" | awk -F= 'NF>1 && $1!="" {v[$1]=$0} END {for (k in v) print v[k]}' >"$tmp/settings.env"
+if [ -z "$test" ] && ! grep -qE '^FLEET_REPO=.+' "$tmp/settings.env"; then
+  die "say which repository to work on: --set FLEET_REPO=owner/name"
+fi
+if grep -q '^FORGE_APP_KEY_FILE=.' "$tmp/settings.env"; then
+  for key in FORGE_APP_ID FORGE_INSTALLATION_ID; do
+    grep -qE "^$key=.+" "$tmp/settings.env" || die "a GitHub App key also needs --set $key=..."
+  done
+  ! has FORGE_TOKEN || echo "note: secret fleet-secrets still has FORGE_TOKEN, which is used before the App key" >&2
+fi
+{
+  echo "resources: [$overlay]"
+  if [ -s "$tmp/settings.env" ]; then
+    echo "generatorOptions: {disableNameSuffixHash: true}"
+    echo "configMapGenerator: [{name: fleet-config, namespace: fleet, behavior: merge, envs: [settings.env]}]"
+  fi
+  if [ -n "$image" ]; then
+    case $image in
+      *@*) echo "images: [{name: fleet, newName: '${image%@*}', digest: '${image#*@}'}]" ;;
+      *) echo "images: [{name: fleet, newName: '${image%:*}', newTag: '${image##*:}'}]" ;;
+    esac
+  fi
+} >"$tmp/kustomization.yaml"
+kubectl kustomize "$tmp" >"$tmp/all.yaml"
+
+# Secrets: collect only what is missing, in files, so no value is ever in an argument list.
+mkdir "$tmp/new"
+# ask KEY PROMPT: from $KEY, else the file $KEY_FILE, else the terminal.
+ask() {
+  has "$1" && return
+  local value=${!1:-} file=$1_FILE
+  [ -n "$value" ] || [ -z "${!file:-}" ] || value=$(cat "${!file}")
+  if [ -z "$value" ] && [ -n "$test" ]; then value=$(openssl rand -hex 24); fi
+  if [ -z "$value" ] && [ -t 0 ]; then read -rs -p "$2 (not shown): " value; echo; fi
+  [ -n "$value" ] || die "$1 is needed: set $1 or $1_FILE"
+  printf %s "$value" >"$tmp/new/$1"
+}
+if [ -z "$test" ] && [ -n "${FORGE_APP_KEY_FILE:-}" ]; then ask FORGE_APP_KEY "GitHub App key"
+elif ! has FORGE_APP_KEY; then ask FORGE_TOKEN "Forge token"; fi
+ask MODEL_KEY "Model API key"
+for key in OPERATOR_TOKEN ATTEMPT_SECRET; do
+  has $key || openssl rand -hex 32 | tr -d '\n' >"$tmp/new/$key"
+done
+if ! has POSTGRES_PASSWORD; then
+  [ -n "$fresh" ] || [ -z "$(k -n fleet get pvc data-postgres-0 --ignore-not-found -o name)" ] ||
+    die "the database exists but its password is gone from secret fleet-secrets; restore POSTGRES_PASSWORD first"
+  openssl rand -hex 24 | tr -d '\n' >"$tmp/new/POSTGRES_PASSWORD"
+fi
+if ! has DATABASE_URL; then
+  if [ -f "$tmp/new/POSTGRES_PASSWORD" ]; then pw=$(cat "$tmp/new/POSTGRES_PASSWORD")
+  else pw=$(k -n fleet get secret fleet-secrets -o go-template='{{.data.POSTGRES_PASSWORD | base64decode}}'); fi
+  printf 'postgres://fleet:%s@postgres.fleet.svc:5432/fleet?sslmode=disable' "$pw" >"$tmp/new/DATABASE_URL"
+fi
+
+# --- apply ---
+k apply -f "$here/base/namespaces.yaml" >/dev/null
+k label --overwrite namespace fleet fleet-work app.kubernetes.io/part-of=assay-fleet >/dev/null
+if [ -n "$(ls "$tmp/new")" ]; then
+  if [ -z "$have" ] && [ -z "$(k -n fleet get secret fleet-secrets --ignore-not-found -o name)" ]; then
+    k -n fleet create secret generic fleet-secrets --from-file="$tmp/new" >/dev/null
+  else
+    { printf '{"data":{'; sep=
+      for f in "$tmp"/new/*; do printf '%s"%s":"%s"' "$sep" "${f##*/}" "$(base64 <"$f" | tr -d '\n')"; sep=,; done
+      printf '}}'; } >"$tmp/patch.json"
+    k -n fleet patch secret fleet-secrets --patch-file "$tmp/patch.json" >/dev/null
+  fi
+  echo "secret fleet-secrets: added $(ls "$tmp/new" | tr '\n' ' ')"
+fi
+existed=$(k -n fleet get deployment -l app.kubernetes.io/part-of=assay-fleet -o name)
+k apply -f "$tmp/all.yaml"
+# Settings, secrets and a re-pushed tag do not restart a running pod by themselves. Restarting is safe.
+[ -z "$existed" ] || k -n fleet rollout restart $existed
+
+for w in statefulset/postgres $(k -n fleet get deployment -l app.kubernetes.io/part-of=assay-fleet -o name); do
+  k -n fleet rollout status "$w" --timeout "$timeout" || {
+    k -n fleet get pods
+    die "$w is not ready; look at: kubectl --context $context -n fleet describe pods"
+  }
+done
+
+cat <<EOF
+
+The fleet is running on $context.
+Open the board:   kubectl --context $context -n fleet port-forward service/fleet-controller 8080:8080
+                  then http://localhost:8080
+Operator token:   kubectl --context $context -n fleet get secret fleet-secrets -o go-template='{{.data.OPERATOR_TOKEN | base64decode}}'
+Check isolation:  $here/test/netpol.sh --context $context
+EOF

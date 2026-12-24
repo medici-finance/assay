@@ -1,0 +1,241 @@
+// Command fleet runs the controller, the workers, and the owner's commands.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime/debug"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/brief"
+	"github.com/medici-finance/assay/fleet/internal/control"
+	"github.com/medici-finance/assay/fleet/internal/forge"
+	"github.com/medici-finance/assay/fleet/internal/gitx"
+	"github.com/medici-finance/assay/fleet/internal/kube"
+	"github.com/medici-finance/assay/fleet/internal/server"
+	"github.com/medici-finance/assay/fleet/internal/store"
+	"github.com/medici-finance/assay/fleet/internal/worker"
+)
+
+const usage = `fleet controller                 run the service (in the cluster)
+fleet worker                     run one attempt (in a worker pod)
+fleet stop [--db]                halt every worker now; --db writes the database directly
+fleet resume | status            turn the stop off | show the fleet
+fleet submit FILE                queue jobs from a JSON file
+fleet approve JOB HEAD           let this exact commit land
+fleet release JOB | cancel JOB   let a held or failed job go on | end a job
+fleet set NAME=VALUE...          max_workers, writes_per_hour, merge_mode (approve|auto), daily_usd_cap
+fleet briefs ...                 read briefs: "import --dir D --json" makes the file that submit takes
+
+The owner's commands read FLEET_URL (default http://127.0.0.1:8080) and OPERATOR_TOKEN.
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if os.Args[1] == "controller" && os.Getpid() == 1 {
+		os.Exit(asInit())
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
+	var err error
+	args := os.Args[2:]
+	switch cmd := os.Args[1]; cmd {
+	case "controller":
+		err = controller(ctx)
+	case "worker":
+		os.Exit(worker.Main(ctx))
+	case "briefs":
+		os.Exit(brief.Main(args))
+	case "stop":
+		if len(args) == 1 && args[0] == "--db" {
+			var db *store.DB
+			if db, err = store.Open(ctx, os.Getenv("DATABASE_URL"), 10*time.Second); err == nil {
+				err = db.Stop(ctx, "owner")
+			}
+			break
+		}
+		err = call(ctx, "POST", "/api/stop", nil)
+	case "resume":
+		err = call(ctx, "POST", "/api/resume", nil)
+	case "status":
+		err = call(ctx, "GET", "/api/state", nil)
+	case "submit":
+		var b []byte
+		if len(args) != 1 {
+			err = errors.New("submit needs a file")
+		} else if b, err = os.ReadFile(args[0]); err == nil {
+			err = call(ctx, "POST", "/api/jobs", b)
+		}
+	case "approve", "release", "cancel":
+		if len(args) == 0 || cmd == "approve" && len(args) != 2 {
+			err = errors.New("which job?")
+			break
+		}
+		var body []byte
+		if cmd == "approve" {
+			body, _ = json.Marshal(map[string]string{"head": args[1]})
+		}
+		err = call(ctx, "POST", "/api/jobs/"+args[0]+"/"+cmd, body)
+	case "set":
+		m := map[string]any{}
+		for _, a := range args {
+			k, v, ok := bytes.Cut([]byte(a), []byte("="))
+			if !ok {
+				err = fmt.Errorf("%q is not NAME=VALUE", a)
+				break
+			}
+			if n, nerr := strconv.ParseFloat(string(v), 64); nerr == nil {
+				m[string(k)] = n
+			} else {
+				m[string(k)] = string(v)
+			}
+		}
+		if err == nil {
+			b, _ := json.Marshal(m)
+			err = call(ctx, "POST", "/api/settings", b)
+		}
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintln(os.Stderr, "fleet:", err)
+		os.Exit(1)
+	}
+}
+
+func call(ctx context.Context, method, path string, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, method, env("FLEET_URL", "http://127.0.0.1:8080")+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("OPERATOR_TOKEN"))
+	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("%s: %s", resp.Status, bytes.TrimSpace(b))
+	}
+	_, err = fmt.Println(string(b))
+	return err
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func seconds(k string, def int) (time.Duration, error) {
+	n, err := strconv.Atoi(env(k, strconv.Itoa(def)))
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s must be a number of seconds", k)
+	}
+	return time.Duration(n) * time.Second, nil
+}
+
+func controller(ctx context.Context) error {
+	debug.SetGCPercent(50)
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	need := map[string]string{}
+	for _, k := range []string{"DATABASE_URL", "OPERATOR_TOKEN", "ATTEMPT_SECRET", "FLEET_REPO", "WORKER_IMAGE", "FORGE_URL", "MODEL_URL"} {
+		if need[k] = os.Getenv(k); need[k] == "" {
+			return fmt.Errorf("%s is not set", k)
+		}
+	}
+	if len(need["ATTEMPT_SECRET"]) < 32 {
+		return errors.New("ATTEMPT_SECRET must have at least 32 characters")
+	}
+	// Workers have no DNS, so they are told the Service's address, which Kubernetes puts in this process's environment.
+	need["FLEET_URL"] = os.Getenv("FLEET_URL")
+	if host := os.Getenv("FLEET_CONTROLLER_SERVICE_HOST"); need["FLEET_URL"] == "" && host != "" {
+		need["FLEET_URL"] = "http://" + net.JoinHostPort(host, "8080")
+	}
+	if need["FLEET_URL"] == "" {
+		return errors.New("FLEET_URL is not set, and there is no Service fleet-controller to take it from")
+	}
+	var errs []error
+	secs := func(k string, def int) time.Duration {
+		d, err := seconds(k, def)
+		errs = append(errs, err)
+		return d
+	}
+	num := func(k, def string) float64 {
+		f, err := strconv.ParseFloat(env(k, def), 64)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s must be a number", k))
+		}
+		return f
+	}
+	cfg := control.Config{Repo: need["FLEET_REPO"], URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
+		CPU: env("WORKER_CPU", "500m"), Memory: env("WORKER_MEMORY", "1Gi"), MemoryLimit: env("WORKER_MEMORY_LIMIT", "4Gi"), Disk: env("WORKER_DISK", "10Gi"),
+		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 15), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
+		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxLosses: int(num("MAX_LOSSES", "20")), TrainDepth: int(num("TRAIN_DEPTH", "8")), ForgeParallel: int(num("FORGE_PARALLEL", "6")),
+		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths}
+	for _, k := range []string{"FLEET_AGENT_CMD", "GOPROXY", "GOFLAGS"} {
+		if v := os.Getenv("WORKER_ENV_" + k); v != "" {
+			cfg.WorkerEnv[k] = v
+		}
+	}
+	scfg := server.Config{OperatorToken: need["OPERATOR_TOKEN"], ModelURL: need["MODEL_URL"], ModelKey: os.Getenv("MODEL_KEY"), USDIn: num("MODEL_USD_IN", "0"), USDOut: num("MODEL_USD_OUT", "0")}
+	errs = append(errs, scfg.SetModel(cfg.Model, os.Getenv("MODEL_PRICES"), os.Getenv("MODEL_BETAS")))
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	tokens, err := forge.TokenFromEnv(need["FORGE_URL"])
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(ctx, need["DATABASE_URL"], 2*time.Minute)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	pods, err := kube.InCluster(env("WORKER_NAMESPACE", "fleet-work"))
+	if err != nil {
+		return err
+	}
+	mirror, err := gitx.Init(ctx, filepath.Join(env("MIRROR_DIR", "/var/lib/fleet"), "repo.git"))
+	if err != nil {
+		return err
+	}
+	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log,
+		Forge: forge.NewGitHub(need["FORGE_URL"], env("FORGE_GIT_URL", need["FORGE_URL"]), tokens)})
+	srv := server.NewHTTP(env("LISTEN", ":8080"), (&server.Server{C: c, Cfg: scfg, Log: log}).Handler())
+	failed := make(chan error, 1)
+	go func() { failed <- srv.ListenAndServe() }()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() { _ = c.Run(runCtx) }()
+	log.Info("fleet controller up", "repo", cfg.Repo)
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+		sc, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		return srv.Shutdown(sc)
+	}
+}
