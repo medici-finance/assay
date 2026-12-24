@@ -69,7 +69,7 @@ First match wins.
 |---|---|---|---|
 | explicit-recheck receipt newer than the hold | any | any (not read) | dispatchable: "recheck: <reason>" |
 | absent or incomplete | — | — | dispatchable once: "classification pass, writes a receipt", unless the Evidence verdict holds the brief |
-| complete, blocker class `environment`, `check-definition` or `human-action` | only source files changed (no brief input) | open, and its thread has no reply since the hold | **wait** — next actor from the blocker class |
+| complete, blocker class `environment`, `check-definition` or `human-action` | every input read, and only source files changed (no brief input) | open, and its thread has no reply since the held run began | **wait** — next actor from the blocker class |
 | complete | changed | any | dispatchable: "inputs changed: <path>" |
 | complete | unchanged | closed | dispatchable: "blocker closed: <ref>" |
 | complete | unchanged | open | **wait** — next actor from the blocker class |
@@ -85,14 +85,33 @@ only together with one of:
 - a changed brief input (`brief:<brief>`, or `file:<brief>` on a receipt with no `brief:`
   key), which is where a Verify-table repair shows;
 - a closed blocker;
-- a comment on the blocker, created after the receipt's `ts`, from an account other than the
-  receipt's verifier and the bound verifier role.
+- a comment on the blocker from an account other than the receipt's verifier and the bound
+  verifier role, created after the held run began. The window opens at the receipt's `started`,
+  else its `finished`, else its `ts`: a receipt can land hours after its run, and a reply made
+  in between must count.
 
-The row applies only on two positive reads: the blocker is open, and its whole thread was read
-and holds no such comment. A blocker or thread that is could-not-check, a `--no-forge` plan
-and a source with no thread read all fall through to the fourth row, so the brief is
-dispatched as before. A label change or a cross-reference is not a reply. An explicit recheck still
+A reply does not wake a brief by itself. It lets the next source change wake it.
+
+The row applies only when every read it rests on was made:
+
+- the receipt's declared scope checks out and every input was read, including at least one
+  brief input, each at its recorded revision;
+- the blocker is open, and its whole thread was read and holds no such comment;
+- the hold covers the whole brief. If any Verify row is runnable, or the held rows do not
+  match the Verify table, the full run is dispatched: rows that passed at the old source are
+  not carried over as rows to skip.
+
+Anything else falls through to the fourth row and is dispatched as before: an unreadable
+input, a blocker or thread that is could-not-check (the plan line names an unread thread), a
+`--no-forge` plan, a source with no thread read. A label change, a cross-reference, an edited
+comment and a review on a pull-request blocker are not replies. An explicit recheck still
 overrides the hold.
+
+Two costs follow. Rows that passed in the held run are not re-run while the brief waits, so a
+regression in them shows only at the next wake. And the scan also covers a brief already
+marked `verified` whose latest record is blocked or failed: a source change no longer re-runs
+it either, and the board keeps showing `verified`. The hold has no age limit; a capability
+that arrives without a close or a reply on the blocker needs an explicit recheck.
 
 The explicit recheck is the first row so that it overrides every hold below it. A recheck
 receipt older than the hold has been superseded by the hold.

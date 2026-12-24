@@ -897,27 +897,37 @@ func HoldsThroughSourceChange(kind string) bool {
 	return kind == BlockerCheckDef || kind == BlockerHumanAction || kind == BlockerEnvironment
 }
 
-// BriefInputChanged reports whether a brief input of r reads at a different revision in tree:
-// a brief:<path> key, or a file:<path> key naming a brief that has no brief: sibling (an older
-// receipt). The Verify table lives in the brief, so this is the change that can move a
-// check-definition blocker. A brief input that cannot be read counts as changed: the caller
-// asks only after Unchanged reported a change, and an unreadable brief must not turn that
-// wake into a hold.
-func BriefInputChanged(r WakeReceipt, tree WakeInputs) bool {
+// SourceOnlyChange reports whether the change Unchanged found in r's inputs is provably a
+// change to source alone: the receipt's declared scope checks out, every compared input was
+// read, the receipt names at least one brief input (a brief:<path> key, or a file:<path> key
+// naming a brief on an older receipt), and every brief input reads at its recorded revision.
+// The Verify table lives in the brief, so a brief change is the one that can move a
+// check-definition blocker. Any shortfall answers false, and the caller wakes the brief as a
+// changed input always has: Unchanged stops listing unreadable inputs once one input differs,
+// so this is where an unread sibling is caught.
+func SourceOnlyChange(r WakeReceipt, tree WakeInputs) bool {
 	if tree == nil {
-		return true
+		return false
 	}
+	if scope, ok := tree.(receiptScopeReader); ok && scope.CheckReceiptScope(r) != nil {
+		return false
+	}
+	briefInputs := 0
 	for _, in := range comparedInputKeys(r.Inputs) {
+		cur, ok := tree.Revision(in)
+		if !ok {
+			return false
+		}
 		p, isFile := strings.CutPrefix(in, inputKeyFilePrefix)
 		if !strings.HasPrefix(in, InputKeyBriefPrefix) && (!isFile || !IsBriefInputPath(p)) {
 			continue
 		}
-		cur, ok := tree.Revision(in)
-		if !ok || !strings.EqualFold(strings.TrimSpace(cur), strings.TrimSpace(r.Inputs[in])) {
-			return true
+		briefInputs++
+		if !strings.EqualFold(strings.TrimSpace(cur), strings.TrimSpace(r.Inputs[in])) {
+			return false
 		}
 	}
-	return false
+	return briefInputs > 0
 }
 
 // BlockerActivity is the three-state answer to "has anyone but the verifier replied on the
@@ -939,18 +949,27 @@ type IssueActivitySource interface {
 }
 
 // ReadBlockerActivity reads, through src, whether the blocker the receipt names has had a reply
-// from anyone but the receipt's verifier since the receipt was written. It answers none only on
-// a whole-thread read that found none. Every other shortfall is could-not-check: a source
-// without the read, an unparseable or repository-less reference, a run, or a receipt whose
-// timestamp does not parse.
+// from anyone but the receipt's verifier since the run the receipt records began. The window
+// opens at the receipt's started time, else its finished time, else its ts: a receipt can land
+// hours after its run, and a reply made in between is in neither the run's result nor a window
+// that opens at ts. It answers none only on a whole-thread read that found none. Every other
+// shortfall is could-not-check: a source without the read, an unparseable or repository-less
+// reference, a run, or a receipt whose observation time does not parse.
 func ReadBlockerActivity(r WakeReceipt, defaultRepo string, src IssueStateSource) (BlockerActivity, string) {
 	act, ok := src.(IssueActivitySource)
 	if !ok || src == nil {
 		return BlockerActivityCouldNotCheck, "no blocker-activity source"
 	}
-	since, err := parseWakeTime(r.TS)
+	observed := r.TS
+	for _, t := range []string{r.Started, r.Finished} {
+		if strings.TrimSpace(t) != "" {
+			observed = t
+			break
+		}
+	}
+	since, err := parseWakeTime(observed)
 	if err != nil {
-		return BlockerActivityCouldNotCheck, "the receipt timestamp does not parse"
+		return BlockerActivityCouldNotCheck, "the receipt's observation time does not parse"
 	}
 	owner, name, _ := strings.Cut(strings.TrimSpace(defaultRepo), "/")
 	ref, err := ParseBlockerRef(r.BlockerRef, owner, name)
