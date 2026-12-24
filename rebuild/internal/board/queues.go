@@ -42,6 +42,7 @@ func emitJSON(value any) int {
 }
 
 type dispatchRow struct {
+	Receipts     string `json:"receiptDigest,omitempty"`
 	Brief        string `json:"brief"`
 	Stream       string `json:"stream"`
 	Status       string `json:"status"`
@@ -122,47 +123,121 @@ func (v *View) DispatchList() int {
 			}
 			free--
 		}
-		out.Rows = append(out.Rows, dispatchRow{p.id(), p.s.Name, p.b.Status, p.score + p.boost, v.scorer().waiting(v.scorer().needs, p.id()),
+		out.Rows = append(out.Rows, dispatchRow{v.receiptsOf(p.id()), p.id(), p.s.Name, p.b.Status, p.score + p.boost, v.scorer().waiting(v.scorer().needs, p.id()),
 			repo, p.critical, p.drive})
 	}
 	out.Shown = len(out.Rows)
 	return emitJSON(out)
 }
 
-// handoffState is an edge that a handoff decides; its receipt is on the forge, which this build never asks.
+// handoffState is an edge that a handoff decides: the receipt of the producer's delivery, or what stands in its way.
 type handoffState struct {
 	Producer string `json:"producer"`
 	Consumer string `json:"consumer"`
 	Needs    string `json:"needs"`
 	Contract string `json:"contract"`
 	State    string `json:"state"`
+	Hold     string `json:"hold,omitempty"`
+	Owner    string `json:"owner,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	Digest   string `json:"digest,omitempty"`
+	Landing  string `json:"landing_commit,omitempty"`
+	Result   string `json:"result,omitempty"`
 	Next     string `json:"next,omitempty"`
+	why      string
 }
 
-const (
-	receiptOffline = "receipt-unavailable-offline"
-	receiptNextAct = "derive receipts with --consumer-receipts --forge"
-)
+func (h handoffState) hold() Hold {
+	reason := h.Reason
+	if h.Hold != "" {
+		reason = "handoff: " + h.Hold
+	}
+	return Hold{Ref: h.Producer, Type: "build-dep", Reason: reason, State: h.State, Hold: h.Hold, Owner: h.Owner, why: h.why}
+}
 
-func (v *View) handoffsTo(id string) (out []handoffState) {
-	for _, producer := range v.eligibility()[id].waits {
-		for _, h := range v.ownBrief(producer).Handoffs {
-			if h.Consumer == id {
-				out = append(out, handoffState{producer, id, h.Needs, h.Contract, couldNotCheck, receiptOffline, receiptNextAct})
-				break
+// cells is how the edge reads in a table: what is known, and who acts next.
+func (h handoffState) cells() (state, owner string) {
+	switch {
+	case h.State == satisfied:
+		return fmt.Sprintf("receipt `%s` @ `%.7s` (row %s %s)", h.Digest, h.Landing, h.Contract, h.Result), "consumer's worker"
+	case h.Hold != "":
+		return "`" + h.Hold + "`", h.Owner
+	}
+	return fmt.Sprintf("could-not-check (`%s`)", h.Reason), "—"
+}
+
+var holdNextActs = map[string]string{
+	awaitingDelivery:    "land the producer's delivery",
+	awaitingContractRun: "record the contract row at the landing commit or a later commit on main's first-parent chain",
+	contractFailed:      "repair the producer through the verifier blocker route",
+	receiptStale:        "re-derive after the version bump, revert or later delivery",
+	wrongConsumer:       "correct the producer's handoffs:",
+}
+
+// receipts derives the receipt of every handoff whose producer is still open; it asks the forge, so only when told to.
+func (v *View) receipts() map[string]*receiptAnswer {
+	return once(v, "receipts", func() map[string]*receiptAnswer {
+		all := map[string]*receiptAnswer{}
+		if !v.Receipts {
+			return all
+		}
+		for _, s := range v.universe {
+			for _, b := range s.Briefs {
+				for _, h := range b.Handoffs {
+					if !settled(b.Status) {
+						all[s.Name+"/"+b.Num+"->"+h.Consumer] = v.receipt(s, b.Num, h.Consumer)
+					}
+				}
+			}
+		}
+		return all
+	})
+}
+
+// handoff is the edge from producer to consumer, if the producer declares one.
+func (v *View) handoff(producer, consumer string) *handoffState {
+	b := v.ownBrief(producer)
+	if b == nil {
+		return nil
+	}
+	i := slices.IndexFunc(b.Handoffs, func(h Handoff) bool { return h.Consumer == consumer })
+	if i < 0 {
+		return nil
+	}
+	h := &handoffState{Producer: producer, Consumer: consumer, Needs: b.Handoffs[i].Needs, Contract: b.Handoffs[i].Contract, State: couldNotCheck}
+	switch a := v.receipts()[producer+"->"+consumer]; {
+	case a == nil:
+		h.Reason, h.Next = "receipt-unavailable-offline", "derive receipts with --consumer-receipts --forge"
+	case a.Receipt != nil:
+		h.State, h.Digest, h.Landing, h.Result = satisfied, a.Receipt.Digest, a.Receipt.Delivery.Landing, a.Receipt.Contract.Result
+		h.Next = "pick up; the first consumer test runs against the landing commit"
+	case a.Hold != "":
+		h.State, h.Hold, h.Owner, h.Next, h.why = unsatisfied, a.Hold, holdOwners[a.Hold], holdNextActs[a.Hold], a.Why
+	default:
+		h.Reason, h.Next, h.why = a.CouldNotCheck, "fix the named reason, then re-derive", a.Why
+	}
+	return h
+}
+
+// receiptsOf names the receipts that let a brief start.
+func (v *View) receiptsOf(id string) string {
+	var digests []string
+	if e := v.eligibility()[id]; e != nil {
+		for _, h := range e.handoffs {
+			if h.Digest != "" {
+				digests = append(digests, h.Digest)
 			}
 		}
 	}
-	return out
+	return strings.Join(digests, ",")
 }
 
 // awaited is every handoff a brief not yet started waits for.
 func (v *View) awaited() (out []handoffState) {
 	for _, s := range v.streams {
 		for _, b := range s.Briefs {
-			if id := s.Name + "/" + b.Num; b.Status == "todo" && v.eligibility()[id] != nil {
-				out = append(out, v.handoffsTo(id)...)
+			if e := v.eligibility()[s.Name+"/"+b.Num]; b.Status == "todo" && e != nil {
+				out = append(out, e.handoffs...)
 			}
 		}
 	}
@@ -190,7 +265,7 @@ func (v *View) mayStart(id string) *startAnswer {
 	if e == nil {
 		return nil
 	}
-	a := &startAnswer{id, "eligible", e.Holds, e.Notices, v.handoffsTo(id)}
+	a := &startAnswer{id, "eligible", e.Holds, e.Notices, e.handoffs}
 	if len(e.Holds) > 0 {
 		a.Verdict = "held"
 	} else if len(e.Notices) > 0 {
@@ -225,7 +300,8 @@ func (v *View) EligibilityReport() int {
 		fmt.Printf("%s  %s%s%s\n", a.ID, a.Verdict, list("  held by ", a.Holds), list("  feather ", a.Notices))
 	}
 	for _, h := range v.awaited() {
-		fmt.Printf("waiting-on-delivery  %s <- %s  could-not-check (`%s`)  owner: —  next: %s\n", h.Consumer, h.Producer, h.Reason, h.Next)
+		state, owner := h.cells()
+		fmt.Printf("waiting-on-delivery  %s <- %s  %s  owner: %s  next: %s\n", h.Consumer, h.Producer, state, owner, h.Next)
 	}
 	return 0
 }

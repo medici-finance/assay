@@ -87,7 +87,7 @@ func (f *flowReader) first(id string, after time.Time, statuses ...string) (time
 }
 
 // queued is the time from the last dependency finishing to the work starting.
-func (f *flowReader) queued(id string, deps []string) stretch {
+func (f *flowReader) queued(id string, deps []string, handedOver map[string]bool) stretch {
 	var free time.Time
 	if own := f.of[id]; len(deps) == 0 {
 		if len(own) == 0 {
@@ -101,6 +101,9 @@ func (f *flowReader) queued(id string, deps []string) stretch {
 	}
 	for _, dep := range deps {
 		at, ok := f.first(dep, time.Time{}, "done", "verified")
+		if handedOver[dep] {
+			at, ok = f.first(dep, time.Time{}, "implemented", "done", "verified")
+		}
 		if !ok {
 			return unmeasured("%s: dependency %s has no recorded done/verified transition in the historian", id, dep)
 		}
@@ -116,6 +119,17 @@ func (f *flowReader) queued(id string, deps []string) stretch {
 		return unmeasured("%s: in-progress instant falls outside the requested [since, until) window", id)
 	}
 	return f.stretch(int64(start.Sub(free).Seconds()), free, start)
+}
+
+// handedOver is the producers whose delivery a receipt already lets the brief build on.
+func (v *View) handedOver(id string) map[string]bool {
+	from := map[string]bool{}
+	if e := v.eligibility()[id]; e != nil {
+		for _, h := range e.handoffs {
+			from[h.Producer] = h.State == satisfied
+		}
+	}
+	return from
 }
 
 // spent adds up the stays that match; none is what to say when there are none.
@@ -176,7 +190,24 @@ func (v *View) runners(forge bool, hours float64) flowValue {
 	case hours <= 0:
 		reason = "--ci-hours-per-day not declared — the divisor is never invented"
 	default:
-		gap("--flow with --forge")
+		repo := v.targetRepo()
+		if repo == "" {
+			reason = "no target repo resolved ($GITHUB_REPOSITORY, git remote origin both unset)"
+			break
+		}
+		fmt.Fprintf(os.Stderr, "flow: querying %s for ci_slot_saturation\n", repo)
+		pulls, err := newRest(tokenIn(dotcomTokens)).pulls(repo)
+		if err != nil {
+			reason = err.Error()
+			break
+		}
+		merged := 0
+		for _, p := range pulls {
+			if p.MergedAt != "" {
+				merged++
+			}
+		}
+		reason = fmt.Sprintf("merged-PR term read (%d merged PR(s) in the fetched set) but the median-CI-wall-clock-per-PR term has no check-run reader in this brief — never reported as a number from one term alone", merged)
 	}
 	return flowValue{Status: couldNotCheck, Reason: reason}
 }
@@ -210,7 +241,7 @@ func (v *View) Flow(since, until string, forge bool, hours float64) int {
 			if own := f.of[id]; len(own) > 0 && own[len(own)-1].To == "in-progress" {
 				idle = "currently in-progress with no later historian record — the interval is OPEN, never fabricated as a duration"
 			}
-			r := row{id, f.queued(id, b.Depends),
+			r := row{id, f.queued(id, b.Depends, v.handedOver(id)),
 				f.spent(id, idle, func(d dwell) bool { return d.status == "in-progress" }),
 				f.spent(id, "no completed blocked / blocked-bound-implemented dwell observed", func(d dwell) bool {
 					return d.status == "blocked" || d.status == "implemented" && d.next == "blocked"

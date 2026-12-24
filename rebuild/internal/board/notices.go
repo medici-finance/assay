@@ -146,7 +146,7 @@ func (v *View) closedAt(commit string) (map[string]bool, bool) {
 func (v *View) changedBriefs(base string) (map[string]string, error) {
 	out, err := v.git.run("diff", "--name-status", "-M", "-z", "--relative", "--no-color", base, "--", ".")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("git diff --name-status %s: %w", short12(base), err)
 	}
 	changed := map[string]string{}
 	add := func(now, was string) {
@@ -176,7 +176,7 @@ func (v *View) changedBriefs(base string) (map[string]string, error) {
 	}
 	out, err = v.git.run("ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("git ls-files --others: %w", err)
 	}
 	for p := range strings.SplitSeq(out, "\x00") {
 		add(p, "")
