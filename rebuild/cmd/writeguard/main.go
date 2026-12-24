@@ -104,7 +104,7 @@ func judge(stdin io.Reader) (refusal string, err error) {
 	if err != nil || filepath.Base(common) != ".git" {
 		return "", errors.Join(err, errors.New("unexpected git common dir layout: "+common))
 	}
-	p := writepolicy.Policy{SharedRoot: filepath.Dir(common), ProjectDir: home, Cwd: in.Cwd, Hooks: hooksFile}
+	p := &writepolicy.Policy{SharedRoot: filepath.Dir(common), ProjectDir: home, Cwd: in.Cwd, Hooks: hooksFile}
 	if in.Cwd != "" {
 		p.CwdTop, _ = kit.Toplevel(in.Cwd)
 	}
@@ -131,27 +131,25 @@ func judge(stdin io.Reader) (refusal string, err error) {
 	return weigh(p, in.ToolName, target), nil
 }
 
-func weigh(p writepolicy.Policy, tool, target string) string {
-	switch d, kind := p.CheckHumanOnly(tool, target); d {
+func weigh(p *writepolicy.Policy, tool, target string) string {
+	out := p.Judge(tool, target, claim(p.Sentinel))
+	switch out.Decision {
 	case writepolicy.ClaimFile:
 		file := claimFileShown()
-		return fmt.Sprintf(claimRefusal, kind, file, target, filepath.Dir(file), file, file, claimLasts())
+		return fmt.Sprintf(claimRefusal, out.Kind, file, target, filepath.Dir(file), file, file, claimLasts())
 	case writepolicy.HooksFile:
 		return "writeguard: BLOCKED — only a human operator may change the desk hooks configuration"
+	case writepolicy.SharedWrite:
+		if out.SharedHomed {
+			file := claimFileShown()
+			return fmt.Sprintf(sharedHomedRefusal, p.SharedRoot, out.Kind, target, filepath.Dir(file), p.SharedRoot, file, claimLasts()) +
+				"\n" + evasionGuidance
+		}
+		return fmt.Sprintf(sharedRefusal, out.Home, out.Kind, p.SharedRoot, target, out.Home) + "\n" + evasionGuidance
+	case writepolicy.Held:
+		return "writeguard: BLOCKED — policy evaluation is unresolved (" + out.Reason + ")"
 	}
-	if claimed(p) && p.SharedHomed() {
-		return ""
-	}
-	d, kind, applies := p.CheckShared(tool, target)
-	switch {
-	case d == writepolicy.SharedWrite && p.SharedHomed():
-		file := claimFileShown()
-		return fmt.Sprintf(sharedHomedRefusal, p.SharedRoot, kind, target, filepath.Dir(file), p.SharedRoot, file, claimLasts()) +
-			"\n" + evasionGuidance
-	case d == writepolicy.SharedWrite:
-		home := p.Home()
-		return fmt.Sprintf(sharedRefusal, home, kind, p.SharedRoot, target, home) + "\n" + evasionGuidance
-	case applies && tool == "Bash":
+	if out.Near {
 		return askCallout(p, target)
 	}
 	return ""
@@ -189,23 +187,24 @@ func claimFileShown() string {
 	return "~/.config/assay/writeguard-shared-ok"
 }
 
-func claimed(p writepolicy.Policy) bool {
-	if os.Getenv("WRITEGUARD_SHARED_OK") != "" {
-		return true
+func claim(file string) writepolicy.Claim {
+	if token := os.Getenv("WRITEGUARD_SHARED_OK"); token != "" {
+		return writepolicy.Claim{Source: writepolicy.EnvClaim, Token: token}
 	}
-	if p.Sentinel == "" {
-		return false
+	info, err := os.Stat(file)
+	if err != nil {
+		return writepolicy.Claim{Source: writepolicy.NoClaim}
 	}
-	info, err := os.Stat(p.Sentinel)
-	if err != nil || info.IsDir() || time.Since(info.ModTime()) > claimLasts() {
-		return false
-	}
-	body, err := os.ReadFile(p.Sentinel)
-	return err == nil && p.ClaimCovers(string(body))
+	return writepolicy.Claim{Source: writepolicy.SentinelClaim, Directory: info.IsDir(), TTL: int64(claimLasts()),
+		ObservedAt: time.Now().UnixNano(), ModifiedAt: info.ModTime().UnixNano(),
+		Body: func() (string, error) {
+			body, err := os.ReadFile(file)
+			return string(body), err
+		}}
 }
 
 // askCallout lets the operator's own program refuse a command near the shared checkout. No answer is a refusal.
-func askCallout(p writepolicy.Policy, command string) string {
+func askCallout(p *writepolicy.Policy, command string) string {
 	path := kit.EffectiveConfig().WriteguardCallout
 	if path == "" {
 		return ""
@@ -213,13 +212,16 @@ func askCallout(p writepolicy.Policy, command string) string {
 	failure := func(detail string) string {
 		return fmt.Sprintf(calloutFailure, path, detail, "allow", "block", kit.EnvWriteguardCallout)
 	}
-	request, _ := json.Marshal(struct {
+	request, err := json.Marshal(struct {
 		Version    int    `json:"version"`
 		Tool       string `json:"tool"`
 		Command    string `json:"command"`
 		Cwd        string `json:"cwd"`
 		SharedRoot string `json:"shared_root"`
 	}{1, "Bash", command, p.Cwd, p.SharedRoot})
+	if err != nil {
+		return failure("the request could not be encoded: " + err.Error())
+	}
 	res, err := kit.Callout{Path: path}.Run(string(request))
 	if err != nil {
 		detail := err.Error()

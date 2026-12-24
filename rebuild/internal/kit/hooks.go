@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -96,14 +95,7 @@ func RunHook(name string, e HookEnv) (ran bool, err error) {
 	cmd.Dir = e.Worktree
 	cmd.Env = ChildEnv(append(withoutSecrets(os.Environ()), "ASSAY_RUN_KEY="+e.RunKey, "ASSAY_WORKTREE="+e.Worktree,
 		"ASSAY_REPO="+e.Repo, "ASSAY_ROLE="+e.Role, "ASSAY_HOOK="+name))
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if err == syscall.ESRCH {
-			return os.ErrProcessDone
-		}
-		return err
-	}
+	killWithChildren(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	var out strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &out

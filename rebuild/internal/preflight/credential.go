@@ -10,6 +10,8 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -277,21 +279,38 @@ func gitSaid(err error) string {
 	return kit.OneLine(err.Error())
 }
 
-// netrcAnswers looks through the netrc files libcurl may read for a word that could make one answer for the host.
-func netrcAnswers(host string) (string, error) {
-	var files []string
+// netrcFiles are the files libcurl may read: $NETRC, and the one in the home directory, which Windows spells in more ways.
+func netrcFiles(goos string) (files []string) {
+	homes, names := []string{os.Getenv("HOME")}, []string{".netrc"}
+	if goos == "windows" {
+		homes, names = append(homes, os.Getenv("USERPROFILE")), append(names, "_netrc")
+	}
+	homes = slices.DeleteFunc(homes, func(h string) bool { return strings.TrimSpace(h) == "" })
+	if len(homes) == 0 {
+		u, err := user.Current()
+		if err != nil || strings.TrimSpace(u.HomeDir) == "" {
+			return nil
+		}
+		homes, names = []string{u.HomeDir}, names[:1]
+	}
 	if v := strings.TrimSpace(os.Getenv("NETRC")); v != "" {
 		files = append(files, v)
 	}
-	home := os.Getenv("HOME")
-	if strings.TrimSpace(home) == "" {
-		u, err := user.Current()
-		if err != nil || strings.TrimSpace(u.HomeDir) == "" {
-			return "", fmt.Errorf("no home directory is known, so whether a netrc file answers for %s cannot be judged", host)
+	for _, home := range homes {
+		for _, name := range names {
+			files = append(files, filepath.Join(home, name))
 		}
-		home = u.HomeDir
 	}
-	for _, f := range append(files, filepath.Join(home, ".netrc")) {
+	return files
+}
+
+// netrcAnswers looks through the netrc files for a word that could make one answer for the host.
+func netrcAnswers(host string) (string, error) {
+	files := netrcFiles(runtime.GOOS)
+	if files == nil {
+		return "", fmt.Errorf("no home directory is known, so whether a netrc file answers for %s cannot be judged", host)
+	}
+	for _, f := range files {
 		body, err := os.ReadFile(f)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue

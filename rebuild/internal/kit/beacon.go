@@ -12,31 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
-
-// OpenRegular opens path without following a link or blocking on a pipe, and refuses anything but a regular file.
-func OpenRegular(path string, create bool) (*os.File, error) {
-	flags := unix.O_RDONLY
-	if create {
-		flags = unix.O_RDWR | unix.O_CREAT
-	}
-	fd, err := unix.Open(path, flags|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0o600)
-	if err != nil {
-		return nil, &os.PathError{Op: "open roster file", Path: path, Err: err}
-	}
-	f := os.NewFile(uintptr(fd), path)
-	info, err := f.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = errors.New("roster file must be regular")
-	}
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	return f, nil
-}
 
 // replaceFile writes data beside path and renames it into place.
 func replaceFile(path, pattern string, data []byte) error {
@@ -52,7 +28,7 @@ func replaceFile(path, pattern string, data []byte) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return replacePath(f.Name(), path)
 }
 
 // Names Windows reserves, so that a session file can be shared with one.

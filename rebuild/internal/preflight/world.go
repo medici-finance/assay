@@ -244,7 +244,18 @@ func judgeInstrument(pins, host, name, path, digest string) (state State, detail
 		return Unknown, "cannot read the " + name + " pin: " + kit.OneLine(err.Error()), "make the pin file readable"
 	}
 	line := name + "-" + host
-	tag, sha, found, err := kit.ArtifactPinFrom(raw, pins, line)
+	lines := []string{line}
+	if strings.HasPrefix(host, "windows-") {
+		lines = []string{line + ".exe", line}
+	}
+	var tag, sha string
+	found := false
+	for _, l := range lines {
+		if tag, sha, found, err = kit.ArtifactPinFrom(raw, pins, l); found || err != nil {
+			line = l
+			break
+		}
+	}
 	switch {
 	case err != nil:
 		return Unknown, kit.OneLine(err.Error()), "repair the " + line + " pin line"

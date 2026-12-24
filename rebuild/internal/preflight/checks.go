@@ -211,9 +211,7 @@ func (e *envelope) writeTransport() Check {
 	}
 	origin := ""
 	if r, err := git.Open(e.dir); err == nil {
-		if urls, err := r.RemoteURLs(e.remote); err == nil {
-			origin = urls[0]
-		}
+		origin, _ = r.AnyRemoteURL(e.remote)
 	}
 	remote, _, err := forge.GitRemote(e.repo, e.role, origin)
 	if err != nil {
