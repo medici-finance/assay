@@ -156,7 +156,7 @@ func (a *act) confirm(target string, targetKind kit.TargetKind, login, rulings s
 	if _, done, err := a.readOpen(alreadyClosed); err != nil || done {
 		return err
 	}
-	p, err := a.standing(target, login, "confirm")
+	p, err := a.Standing(target, login, "confirm")
 	if err != nil {
 		return a.fail(err)
 	}
@@ -196,7 +196,7 @@ func (a *act) dispute(target, login, reason string) error {
 	if err := refuseDecision(a.repo, it); err != nil {
 		return a.fail(err)
 	}
-	p, err := a.standing(target, login, "dispute")
+	p, err := a.Standing(target, login, "dispute")
 	if err != nil {
 		return a.fail(err)
 	}

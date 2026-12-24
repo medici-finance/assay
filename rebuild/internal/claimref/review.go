@@ -40,3 +40,27 @@ func CheckReviewKey(key, repo string, pr int) error {
 		"Unconfigured historical prefixes require an explicit alias mapping; no claim was acquired or renamed",
 		key, repo, pr, strings.Join(families, ", "))
 }
+
+// ReviewLane is the lane of a review claim that names no other or only that one, "" for any other claim.
+func ReviewLane(key, repo string, pr int) string {
+	for _, id := range reviewFamilies(repo, pr) {
+		switch strings.TrimSpace(key) {
+		case id, id + "--correctness":
+			return "correctness"
+		case id + "--security":
+			return "security"
+		}
+	}
+	return ""
+}
+
+// IsSecurity is whether a claim key on a change has the security lane among its suffixes, whatever repository it names.
+func IsSecurity(key string, pr int) bool {
+	marker := fmt.Sprintf("--pr-%d", pr)
+	i := strings.LastIndex(key, marker)
+	if i < 0 {
+		return false
+	}
+	suffix := strings.Split(key[i+len(marker):], "--")
+	return suffix[0] == "" && slices.ContainsFunc(suffix, func(s string) bool { return strings.EqualFold(s, "security") })
+}

@@ -301,12 +301,14 @@ func readTree(home, commit string) (map[string]entry, error) {
 	return tree, err
 }
 
+var hashes = map[string]func() hash.Hash{"sha1": sha1.New, "sha256": sha256.New}
+
 func objectHash(home string) (func() hash.Hash, error) {
 	format, err := git(home, "rev-parse", "--show-object-format")
 	if err != nil {
 		return nil, err
 	}
-	if h := map[string]func() hash.Hash{"sha1": sha1.New, "sha256": sha256.New}[format]; h != nil {
+	if h := hashes[format]; h != nil {
 		return h, nil
 	}
 	return nil, kit.Unverifiable("cannot establish verifier source", fmt.Errorf("unknown object format %q", format))

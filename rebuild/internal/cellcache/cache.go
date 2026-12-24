@@ -25,18 +25,40 @@ type cache struct {
 	p     Policy
 	lock  *kit.HeldLock // nil while an inventory runs, and after one that could not take it back
 	limit int           // most entries that one inventory reads
+	made  bool          // it was not there before
+	// recorded is set once the policy came from the report, which an inventory gives others the chance to change.
+	recorded bool
 }
 
-func open(p Policy) (*cache, error) {
+func open(p Policy) (*cache, error) { return openWait(p, false, lockWait) }
+
+// openWait makes the cache first if create is set and it is not there.
+func openWait(p Policy, create bool, wait time.Duration) (*cache, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
+	}
+	c := &cache{p: p, limit: defaultEntries}
+	if create {
+		err := os.Mkdir(p.Root, 0o700)
+		if c.made = err == nil; err != nil && !os.IsExist(err) {
+			return nil, err
+		}
+		if err := p.Validate(); err != nil {
+			return nil, err
+		}
 	}
 	r, err := openRoot(p.Root)
 	if err != nil {
 		return nil, err
 	}
-	c := &cache{root: r, p: p, limit: defaultEntries}
-	if err := c.prove(); err != nil {
+	c.root = r
+	if c.made {
+		err = c.write("owner", marker(p.Domain))
+	}
+	if err == nil {
+		err = c.prove(create, wait)
+	}
+	if err != nil {
 		r.Close()
 		return nil, err
 	}
@@ -44,7 +66,7 @@ func open(p Policy) (*cache, error) {
 }
 
 // prove takes the lock of a cache that is its policy's own.
-func (c *cache) prove() error {
+func (c *cache) prove(create bool, wait time.Duration) error {
 	info, err := c.Lstat("owner")
 	if err != nil {
 		return fmt.Errorf("cache ownership not proven: %w", err)
@@ -62,11 +84,15 @@ func (c *cache) prove() error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	return c.takeLock()
+	flags := os.O_RDWR | noFollow
+	if create {
+		flags |= os.O_CREATE
+	}
+	return c.takeLock(flags, wait)
 }
 
-func (c *cache) takeLock() error {
-	f, err := c.OpenFile("lock", os.O_RDWR|noFollow, 0o600)
+func (c *cache) takeLock(flags int, wait time.Duration) error {
+	f, err := c.OpenFile("lock", flags, 0o600)
 	if err != nil {
 		return err
 	}
@@ -78,7 +104,7 @@ func (c *cache) takeLock() error {
 		f.Close()
 		return err
 	}
-	c.lock, err = kit.AcquireHeld(c.Root, "lock", f, kit.LockSpec{Name: "cell Go cache", Wait: lockWait, Log: os.Stderr})
+	c.lock, err = kit.AcquireHeld(c.Root, "lock", f, kit.LockSpec{Name: "cell Go cache", Wait: wait, Log: os.Stderr})
 	return err
 }
 
@@ -96,7 +122,7 @@ func (c *cache) close() {
 
 // retakeLock takes the lock after an inventory, if the directory is still the same cache.
 func (c *cache) retakeLock() error {
-	if err := c.takeLock(); err != nil {
+	if err := c.takeLock(os.O_RDWR|noFollow, lockWait); err != nil {
 		return err
 	}
 	now, err := os.Lstat(c.p.Root)
@@ -197,11 +223,10 @@ func pressure(v Measurement, p Policy) bool {
 
 // Admit checks a cache and takes it back under its budget. A cache measured clean a moment ago is not measured again.
 func Admit(p Policy, dry bool) Report {
-	if stillClean(p) {
-		return Report{Outcome: Clean}
+	if r, why := stillClean(p, freshFor); why == "" {
+		return r
 	}
-	now := Measurement{At: time.Now().UTC()}
-	r := Report{Schema: schema, Policy: p, DryRun: dry, Outcome: Unknown, Before: now, After: now}
+	r := unopened(p, dry)
 	c, err := open(p)
 	if err == nil {
 		defer c.close()
@@ -209,11 +234,43 @@ func Admit(p Policy, dry bool) Report {
 		err = c.refresh()
 	}
 	if err != nil {
-		r.Reason, r.Failures = err.Error(), []string{err.Error()}
-		return r
+		return r.refused(err)
 	}
-	r = c.check(dry)
-	if !dry && c.lock != nil {
+	return c.finish(c.check(dry, false))
+}
+
+func unopened(p Policy, dry bool) Report {
+	now := Measurement{At: time.Now().UTC()}
+	return Report{Schema: schema, Policy: p, DryRun: dry, Before: now, After: now}
+}
+
+func (r Report) refused(err error) Report {
+	r.Outcome, r.Reason, r.Failures = Unknown, err.Error(), []string{err.Error()}
+	return r
+}
+
+// Check measures a cache of the caller's own policy, and makes it first unless dry.
+func Check(p Policy, dry bool) (Report, error) {
+	c, err := openWait(p, !dry, lockWait)
+	if err != nil {
+		return unopened(p, dry).refused(err).result()
+	}
+	defer c.close()
+	return c.finish(c.check(dry, false)).result()
+}
+
+// Wipe removes all that no consumer stands in the way of, needed or not.
+func Wipe(p Policy, dry bool) (Report, error) {
+	c, err := open(p)
+	if err != nil {
+		return Report{Schema: schema, Policy: p, Outcome: Unknown, Reason: err.Error(), DryRun: dry}, err
+	}
+	defer c.close()
+	return c.finish(c.check(dry, true)).result()
+}
+
+func (c *cache) finish(r Report) Report {
+	if !r.DryRun && c.lock != nil {
 		if err := c.record(r); err != nil {
 			r.Outcome, r.Reason = Unknown, "could not persist storage measurement"
 			r.fail("%v", err)
@@ -222,45 +279,9 @@ func Admit(p Policy, dry bool) Report {
 	return r
 }
 
-// stillClean says whether the last recorded check still holds without the lock. Any doubt is a no.
-func stillClean(p Policy) bool {
-	const fresh, slack = 5 * time.Minute, 2 * time.Second
-	if p.Validate() != nil {
-		return false
-	}
-	r, err := openRoot(p.Root)
-	if err != nil {
-		return false
-	}
-	defer r.Close()
-	if !r.ownedBy(p.Domain) {
-		return false
-	}
-	rep, unreadable, malformed := r.lastReport()
-	size, at := rep.After.LogicalBytes, rep.After.At
-	if unreadable != nil || malformed != nil || rep.Schema != schema || rep.Policy.Domain != p.Domain || rep.Policy.Root != p.Root ||
-		rep.DryRun || rep.Outcome != Clean || len(rep.Failures) > 0 || size == nil || *size < 0 || *size > p.highWater() || at.IsZero() {
-		return false
-	}
-	if age := time.Since(at); age < 0 || age > fresh {
-		return false
-	}
-	for _, name := range []string{"build", "mod"} {
-		info, err := r.Lstat(name)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil || checkEntry(info, r.dev) != nil || !info.IsDir() || !info.ModTime().Before(at.Add(-slack)) {
-			return false
-		}
-	}
-	free, err := diskFree(p.Root)
-	need := p.freeNeed()
-	return err == nil && need >= p.Floor && free >= need
-}
-
 // refresh takes the policy that is recorded now that the lock is held.
 func (c *cache) refresh() error {
+	c.recorded = true
 	rep, unreadable, malformed := c.lastReport()
 	if unreadable != nil {
 		return fmt.Errorf("no recorded policy readable under the root's lock: %v", unreadable)
@@ -277,12 +298,11 @@ func (c *cache) refresh() error {
 
 // check measures, and removes what the policy says must go: all of both caches under pressure that no consumer stands in the
 // way of, otherwise old compiler-cache entries only.
-func (c *cache) check(dry bool) (r Report) {
-	r = Report{Schema: schema, Policy: c.p, Filesystem: filesystemName(c.dev), DryRun: dry, Outcome: Unknown}
+func (c *cache) check(dry, wipe bool) (r Report) {
+	r = Report{Schema: schema, Policy: c.p, Filesystem: filesystemName(c.dev), DryRun: dry, Outcome: Unknown, Wipe: wipe}
 	limit, err := kit.MaintenanceEntryLimit()
 	if err != nil {
-		r.Reason, r.Failures = err.Error(), []string{err.Error()}
-		return r
+		return r.refused(err)
 	}
 	c.limit = limit
 	r.Before, r.Failures = c.measure()
@@ -290,8 +310,10 @@ func (c *cache) check(dry bool) (r Report) {
 		r.Reason = "cache custody unavailable after inventory"
 		return r
 	}
-	if err := c.refresh(); err != nil {
-		r.fail("current policy: %v", err)
+	if c.recorded {
+		if err := c.refresh(); err != nil {
+			r.fail("current policy: %v", err)
+		}
 	}
 	r.Policy = c.p
 	c.readFree(&r.Before, r.fail)
@@ -303,7 +325,7 @@ func (c *cache) check(dry bool) (r Report) {
 	var t trimmed
 	acted, removed := false, false
 	if len(r.Failures) == 0 && !dry {
-		if pressure(r.Before, c.p) && len(r.SkippedActive) == 0 {
+		if (wipe || pressure(r.Before, c.p)) && len(r.SkippedActive) == 0 {
 			acted = true
 			for _, name := range []string{"build", "mod"} {
 				if err := c.remove(name); err != nil {
@@ -312,7 +334,7 @@ func (c *cache) check(dry bool) (r Report) {
 				}
 				removed = true
 			}
-		} else if r.LowWater = c.trimPlan(r.Before); r.LowWater != nil {
+		} else if r.LowWater = c.trimPlan(r.Before, wipe); r.LowWater != nil {
 			t = c.trim(*r.Before.LogicalBytes, r.Before.build, r.LowWater)
 			r.TrimmedBuild, r.TrimmedBuildBytes = t.n, t.bytes
 			removed, acted = t.n > 0, t.n > 0 || t.err != nil
@@ -341,7 +363,12 @@ func (c *cache) check(dry bool) (r Report) {
 		r.Reason = fmt.Sprintf("cache uses %d logical bytes (budget %d); filesystem has %d available bytes (floor %d); active consumers %d",
 			*is, c.p.Budget, *r.After.AvailableBytes, c.p.Floor, len(r.SkippedActive))
 	default:
-		r.Outcome, r.LaunchShortfall = Clean, c.p.shortfall(r.After)
+		if wipe && len(r.SkippedActive) > 0 {
+			r.Reason = fmt.Sprintf("wipe kept module data and compiler-cache entries younger than the safety floor for %d active consumer record(s); "+
+				"the measurement after it is within policy", len(r.SkippedActive))
+		}
+		outside := *is - r.After.build
+		r.Outcome, r.LaunchShortfall = Clean, c.p.shortfall(*is, &outside, r.After.AvailableBytes)
 	}
 	return r
 }
@@ -357,21 +384,33 @@ func (c *cache) record(r Report) error {
 	if err := c.Rename("report.json", "previous.json"); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	return c.swap("report.json", string(b))
+}
+
+func randomName(before string) string {
 	id := make([]byte, 16)
-	if _, err := rand.Read(id); err != nil {
-		return err
-	}
-	name := "report-" + hex.EncodeToString(id) + ".tmp"
-	f, err := c.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY|noFollow, 0o600)
+	rand.Read(id)
+	return before + hex.EncodeToString(id)
+}
+
+// write makes a file that is not there yet.
+func (r root) write(name, text string) error {
+	f, err := r.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY|noFollow, 0o600)
 	if err != nil {
 		return err
 	}
-	defer c.Remove(name)
-	_, err = f.Write(b)
-	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+	_, err = f.WriteString(text)
+	return errors.Join(err, f.Sync(), f.Close())
+}
+
+// swap puts a new file in the place of an old one.
+func (r root) swap(name, text string) error {
+	tmp := randomName("report-") + ".tmp"
+	defer r.Remove(tmp)
+	if err := r.write(tmp, text); err != nil {
 		return err
 	}
-	return c.Rename(name, "report.json")
+	return r.Rename(tmp, name)
 }
 
 // Reap removes a cache whose cell is gone, unless a consumer still uses it. It returns false when there was nothing to remove.

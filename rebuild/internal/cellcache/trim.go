@@ -13,10 +13,12 @@ import (
 )
 
 // trimPlan says why a cache within its budget is trimmed all the same, and down to what. It is nil if it is not.
-func (c *cache) trimPlan(v Measurement) *lowWaterTrim {
+func (c *cache) trimPlan(v Measurement, wipe bool) *lowWaterTrim {
 	lw := &lowWaterTrim{Trigger: "high-water", TargetBytes: c.p.lowWater(), MinAgeSeconds: int64(c.p.MinAge() / time.Second)}
 	size, need := *v.LogicalBytes, c.p.freeNeed()
 	switch {
+	case wipe:
+		lw.Trigger, lw.TargetBytes = "wipe", 0
 	case pressure(v, c.p):
 		lw.Trigger = "pressure"
 	case size > c.p.highWater():
@@ -39,7 +41,7 @@ type trimmed struct {
 // that are past the age limit go too; if the rest alone is over the target, nothing else does.
 func (c *cache) trim(size, build int64, lw *lowWaterTrim) (t trimmed) {
 	now, target, aged := time.Now(), lw.TargetBytes, lw.Trigger != "margin"
-	if aged && size-build > target {
+	if lw.Trigger != "wipe" && aged && size-build > target {
 		target = size
 	}
 	type entry struct {
