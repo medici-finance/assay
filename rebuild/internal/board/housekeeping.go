@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/medici-finance/assay/rebuild/internal/briefdoc"
 )
 
 const (

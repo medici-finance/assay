@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/medici-finance/assay/rebuild/internal/git"
 )
 
 // --diff-base: lint the working tree and its merge base, and fail only on what the difference introduced.

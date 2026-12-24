@@ -2,10 +2,12 @@ package board
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/rebuild/internal/briefdoc"
+	"gopkg.in/yaml.v3"
 )
 
 var (

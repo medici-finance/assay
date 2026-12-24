@@ -430,7 +430,7 @@ func (v *View) linkIsInert(p string) bool {
 // linkWasInert is the same of a link in a commit.
 func (v *View) linkWasInert(rev, p string) bool {
 	text, err := v.git.show(rev, p)
-	target := linkTarget(p, strings.TrimRight(text, "\n"))
+	target := linkTarget(p, strings.TrimRight(string(text), "\n"))
 	if err != nil || target == "" {
 		return false
 	}
