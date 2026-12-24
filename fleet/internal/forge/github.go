@@ -13,8 +13,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/pgroup"
 )
 
 type github struct {
@@ -400,8 +401,8 @@ func (g *github) git(ctx context.Context, dir, token string, args ...string) (st
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	// git does its network work in child processes, so a cancel must reach the whole group.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.SysProcAttr = pgroup.Own()
+	cmd.Cancel = func() error { return pgroup.Kill(cmd.Process.Pid) }
 	cmd.WaitDelay = 5 * time.Second
 	err = cmd.Run()
 	stdout, stderr = o.String(), e.String()

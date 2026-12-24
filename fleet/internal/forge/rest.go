@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/bodycap"
 )
 
 const defaultPause = time.Minute // what GitHub asks for when it names no time
@@ -64,8 +66,8 @@ func (r rest) do(ctx context.Context, token, method, path string, in, out any) e
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	defer func() { _ = resp.Body.Close() }()
+	data, err := bodycap.ReadForgeBodyUpTo(resp.Body, "answer", 32<<20)
 	switch code := resp.StatusCode; {
 	case code >= 500 || code == http.StatusRequestTimeout:
 		return fmt.Errorf("%s %s: forge answered %d", method, path, code)

@@ -112,7 +112,7 @@ func (c *Controller) Wake() {
 // Token is the attempt's bearer token. It is derived, not stored, so a restarted controller can start the same pod again.
 func (c *Controller) Token(attempt int64) string {
 	mac := hmac.New(sha256.New, c.Cfg.AttemptSecret)
-	fmt.Fprintf(mac, "attempt:%d", attempt)
+	_, _ = fmt.Fprintf(mac, "attempt:%d", attempt)
 	return strconv.FormatInt(attempt, 10) + "." + hex.EncodeToString(mac.Sum(nil))
 }
 

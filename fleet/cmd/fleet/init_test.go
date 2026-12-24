@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -41,7 +43,7 @@ func underInit() int {
 			return 1
 		}
 	}
-	syscall.Kill(1, syscall.SIGTERM)
+	_ = syscall.Kill(1, syscall.SIGTERM)
 	select {
 	case <-term:
 		return 7

@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/bodycap"
 )
 
 // Faults says how often requests go wrong. Probabilities are 0 to 1.
@@ -312,7 +314,12 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer f.mu.Unlock()
 		if r.Method == http.MethodPost || r.Method == http.MethodPut {
 			var next Faults
-			dec := json.NewDecoder(r.Body)
+			data, err := bodycap.ReadForgeBodyUpTo(r.Body, "faults", 1<<20)
+			if err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+			dec := json.NewDecoder(bytes.NewReader(data))
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&next); err != nil {
 				fail(w, 400, err.Error())
@@ -333,7 +340,7 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "Bad credentials")
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<30))
+	body, err := bodycap.ReadForgeBodyUpTo(r.Body, "request", 1<<30)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
@@ -353,7 +360,7 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if limit != "" {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		if isGit { // git shows a plain text answer to the user
-			http.Error(w, limit, 403)
+			http.Error(w, limit, http.StatusForbidden)
 			return
 		}
 		fail(w, 403, limit)
@@ -365,7 +372,7 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f.roll("before_502", faults.Before502) {
-		http.Error(w, "Bad Gateway", 502)
+		http.Error(w, "Bad Gateway", http.StatusBadGateway)
 		return
 	}
 	// From here on a write goes through even when the client hangs up, as on a real server.
@@ -395,7 +402,7 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serve(answer, r)
 	f.apply.Unlock()
 	if f.roll("after_502", faults.After502) {
-		http.Error(w, "Bad Gateway", 502)
+		http.Error(w, "Bad Gateway", http.StatusBadGateway)
 		return
 	}
 	if f.roll("after_cut", faults.AfterCut) {
@@ -405,7 +412,7 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header()[k] = v
 	}
 	w.WriteHeader(answer.code)
-	w.Write(answer.body.Bytes())
+	_, _ = w.Write(answer.body.Bytes())
 }
 
 func (f *Forge) authorized(r *http.Request) bool { return f.login(r) != "" }
@@ -717,7 +724,11 @@ func (b *buffer) WriteHeader(code int)        { b.code = code }
 func (b *buffer) Write(p []byte) (int, error) { return b.body.Write(p) }
 
 func read(w http.ResponseWriter, r *http.Request, into any) bool {
-	if err := json.NewDecoder(r.Body).Decode(into); err != nil {
+	data, err := bodycap.ReadForgeBodyUpTo(r.Body, "request", 32<<20)
+	if err == nil {
+		err = json.Unmarshal(data, into)
+	}
+	if err != nil {
 		fail(w, 400, "Problems parsing JSON")
 		return false
 	}
@@ -727,7 +738,7 @@ func read(w http.ResponseWriter, r *http.Request, into any) bool {
 func reply(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func fail(w http.ResponseWriter, code int, message string, details ...string) {

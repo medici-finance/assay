@@ -12,7 +12,7 @@ import (
 // ModelToken lets its holder make the attempt's model calls and nothing else, so an outside agent can be given it.
 func (c *Controller) ModelToken(attempt int64) string {
 	mac := hmac.New(sha256.New, c.Cfg.AttemptSecret)
-	fmt.Fprintf(mac, "model:%d", attempt)
+	_, _ = fmt.Fprintf(mac, "model:%d", attempt)
 	return "m" + strconv.FormatInt(attempt, 10) + "." + hex.EncodeToString(mac.Sum(nil))
 }
 

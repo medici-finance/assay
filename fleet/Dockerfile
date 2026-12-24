@@ -5,7 +5,7 @@
 ARG SRC=source
 ARG BASE=alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 
-FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS bin-source
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS bin-source
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -13,7 +13,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /out/ ./cmd/fleet ./cmd/fleet-fakes
 
 FROM scratch AS bin-prebuilt
-COPY deploy/.bin/ /out/
+COPY --chmod=0755 deploy/.bin/ /out/
 
 FROM bin-${SRC} AS bin
 
@@ -30,10 +30,12 @@ USER 65532:65532
 WORKDIR /tmp
 
 FROM runtime AS fleet-fakes
+ENV GODEBUG=multipathtcp=0
 COPY --from=bin /out/fleet-fakes /usr/local/bin/fleet-fakes
 ENTRYPOINT ["tini", "--", "fleet-fakes"]
 
 FROM runtime AS fleet
+ENV GODEBUG=multipathtcp=0
 COPY --from=bin /out/fleet /usr/local/bin/fleet
 # No init in front: `fleet worker` refuses to run unless it is PID 1, `fleet controller` reaps for itself.
 ENTRYPOINT ["fleet"]

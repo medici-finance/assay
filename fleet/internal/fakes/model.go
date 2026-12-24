@@ -3,7 +3,6 @@ package fakes
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"math/rand/v2"
 	"net/http"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/bodycap"
 )
 
 // Script says what the fake model does for one job. The last entry of each list repeats.
@@ -76,7 +77,7 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		modelError(w, 400, "invalid_request_error", "anthropic-version: header is required")
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
+	body, err := bodycap.ReadForgeBodyUpTo(r.Body, "request", 32<<20)
 	if err != nil {
 		modelError(w, 413, "request_too_large", err.Error())
 		return
@@ -292,8 +293,8 @@ func stream(w http.ResponseWriter, message map[string]any, b block, stop string,
 	send := func(kind string, v map[string]any) {
 		v["type"] = kind
 		data, _ := json.Marshal(v)
-		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, data)
-		http.NewResponseController(w).Flush()
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, data)
+		_ = http.NewResponseController(w).Flush()
 	}
 	message["content"], message["stop_reason"], message["usage"] = []any{}, nil, usage(in, 1)
 	send("message_start", map[string]any{"message": message})

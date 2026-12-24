@@ -20,14 +20,14 @@ fleet briefs transitions FILE [--dir D] [--commit C] [--json]   check a status l
 func Main(args []string) int { return run(args, os.Stdout, os.Stderr) }
 
 func run(args []string, out, errw io.Writer) int {
-	fail := func(err error) int { fmt.Fprintln(errw, "fleet briefs:", err); return 2 }
+	fail := func(err error) int { _, _ = fmt.Fprintln(errw, "fleet briefs:", err); return 2 }
 	if len(args) == 0 {
-		fmt.Fprint(errw, usage)
+		_, _ = fmt.Fprint(errw, usage)
 		return 2
 	}
 	fl := flag.NewFlagSet("briefs", flag.ContinueOnError)
 	fl.SetOutput(errw)
-	fl.Usage = func() { fmt.Fprint(errw, usage) }
+	fl.Usage = func() { _, _ = fmt.Fprint(errw, usage) }
 	dir := fl.String("dir", "", "")
 	commit := fl.String("commit", "HEAD", "")
 	asJSON := fl.Bool("json", false, "")
@@ -67,7 +67,7 @@ func run(args []string, out, errw io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		var rep Replay
 		if *dir == "" {
 			rep, err = ReplayTransitions(f)
@@ -88,7 +88,7 @@ func run(args []string, out, errw io.Writer) int {
 				if !m.Allowed {
 					verdict = "differs  " + m.Reason
 				}
-				fmt.Fprintf(out, "%d %s %s %s>%s  %s\n", m.Line, m.TS, m.Brief, m.From, m.To, verdict)
+				_, _ = fmt.Fprintf(out, "%d %s %s %s>%s  %s\n", m.Line, m.TS, m.Brief, m.From, m.To, verdict)
 			}
 			_, err = fmt.Fprintf(out, "%d first sightings, %d moves: %d allowed, %d differ\n", rep.Seeds, len(rep.Moves), rep.Allowed, rep.Differs)
 		}
@@ -100,7 +100,7 @@ func run(args []string, out, errw io.Writer) int {
 		}
 		return 0
 	}
-	fmt.Fprint(errw, usage)
+	_, _ = fmt.Fprint(errw, usage)
 	return 2
 }
 
@@ -209,12 +209,12 @@ func summarize(w io.Writer, all []Brief) {
 			}
 		case b.Gate == "model":
 			free++
-			fmt.Fprintln(w, "ready unattended:", b.ID, "tier", b.ExecTier)
+			_, _ = fmt.Fprintln(w, "ready unattended:", b.ID, "tier", b.ExecTier)
 		default:
 			approve++
 		}
 	}
-	fmt.Fprintf(w, "%d briefs: %v\n", len(all), status)
-	fmt.Fprintf(w, "todo and startable now: %d run and land unattended, %d run and then need the owner's approval (gate human), %d need the owner first %v\n", free, approve, held, holds)
-	fmt.Fprintf(w, "todo and not startable: %d wait for other briefs (their states: %v), %d for another reason\n", waiting, waits, other)
+	_, _ = fmt.Fprintf(w, "%d briefs: %v\n", len(all), status)
+	_, _ = fmt.Fprintf(w, "todo and startable now: %d run and land unattended, %d run and then need the owner's approval (gate human), %d need the owner first %v\n", free, approve, held, holds)
+	_, _ = fmt.Fprintf(w, "todo and not startable: %d wait for other briefs (their states: %v), %d for another reason\n", waiting, waits, other)
 }

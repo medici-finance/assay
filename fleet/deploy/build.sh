@@ -4,7 +4,7 @@
 # --k3s        load the images (and the pinned Postgres) into the local k3s
 # --stub       use deploy/test/stub in place of the real binaries
 # --hub-only   use Docker Hub only: for machines that cannot reach Alpine's package server
-# --worker-go  also build fleet-worker-go:dev; --modules bakes in the Go dependencies of REPO
+# --worker-go  also build fleet-worker-go:dev; --modules bakes in the Go dependencies of REPO (see Dockerfile.worker-go)
 # Behind a TLS-inspecting proxy set HTTPS_PROXY and CA_FILE (a PEM bundle).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -37,24 +37,26 @@ args=(--platform "linux/$GOARCH" --build-arg SRC=prebuilt)
 [ -z "${CA_FILE:-}" ] || args+=(--secret "id=ca,src=$CA_FILE")
 base=() wbase=()
 if [ -n "$hub" ]; then
-  docker build --target runtime -t fleet-hub-runtime:dev - <"$here/test/Dockerfile.hub-bases"
-  docker build --target worker-go -t fleet-hub-worker-go:dev - <"$here/test/Dockerfile.hub-bases"
-  base=(--build-arg BASE=fleet-hub-runtime:dev) wbase=(--build-arg BASE=fleet-hub-worker-go:dev)
+  docker build --target runtime -t "fleet-hub-runtime:$tag" - <"$here/test/Dockerfile.hub-bases"
+  docker build --target worker-go -t "fleet-hub-worker-go:$tag" - <"$here/test/Dockerfile.hub-bases"
+  base=(--build-arg "BASE=fleet-hub-runtime:$tag") wbase=(--build-arg "BASE=fleet-hub-worker-go:$tag")
 fi
 docker build "${args[@]}" ${base[@]+"${base[@]}"} --target fleet -t "fleet:$tag" "$fleet"
 docker build "${args[@]}" ${base[@]+"${base[@]}"} --target fleet-fakes -t "fleet-fakes:$tag" "$fleet"
 images=("fleet:$tag" "fleet-fakes:$tag")
 
 if [ -n "$worker" ]; then
+  ctx=$(mktemp -d); trap 'rm -rf "$ctx"' EXIT
+  roots=images/verify-runner/go-module-roots.txt
+  mkdir -p "$ctx/modsrc" "$ctx/${roots%/*}"; : >"$ctx/$roots"
   if [ -n "$modules" ]; then
-    cache=$(mktemp -d); trap 'rm -rf "$cache"' EXIT
-    find "$modules" -name go.mod -not -path '*/testdata/*' -not -path '*/node_modules/*' | while read -r m; do
-      (cd "$(dirname "$m")" && GOWORK=off GOFLAGS=-modcacherw GOMODCACHE="$cache" go mod download) ||
-        echo "warning: dependencies of $m not downloaded" >&2
-    done
-    args+=(--build-context "modcache=$cache")
+    # All of them, because a listed module may replace another with its directory.
+    (cd "$modules" && find . \( -name .git -o -name node_modules \) -prune -o \( -name go.mod -o -name go.sum \) -print0 |
+      tar -c --null -T -) | tar -x -C "$ctx/modsrc"
+    if [ -f "$modules/$roots" ]; then cp "$modules/$roots" "$ctx/$roots"
+    else (cd "$ctx/modsrc" && find . -name go.mod -not -path '*/testdata/*' -printf '%P\n' | sed 's,/*go\.mod$,,; s,^$,.,') >"$ctx/$roots"; fi
   fi
-  docker build "${args[@]}" ${wbase[@]+"${wbase[@]}"} --build-arg "FLEET_IMAGE=fleet:$tag" -f "$here/Dockerfile.worker-go" -t "fleet-worker-go:$tag" "$fleet"
+  docker build "${args[@]}" ${wbase[@]+"${wbase[@]}"} --build-arg "FLEET_IMAGE=fleet:$tag" -f "$here/Dockerfile.worker-go" -t "fleet-worker-go:$tag" "$ctx"
   images+=("fleet-worker-go:$tag")
 fi
 

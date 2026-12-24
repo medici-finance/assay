@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/pgroup"
 )
 
 const captureLimit = 8 << 20
@@ -70,16 +72,16 @@ func (p *procs) run(ctx context.Context, c command) (ran, error) {
 	if err != nil {
 		return ran{}, err
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	cmd := exec.Command(c.argv[0], c.argv[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = c.dir, c.env, c.stdin, w, w
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = pgroup.Own()
 	cmd.WaitDelay = time.Second // the stdin copy must not outlive the child
 
 	p.mu.Lock()
 	if p.closed || ctx.Err() != nil {
 		p.mu.Unlock()
-		w.Close()
+		_ = w.Close()
 		return ran{}, errKilled
 	}
 	err = cmd.Start()
@@ -87,7 +89,7 @@ func (p *procs) run(ctx context.Context, c command) (ran, error) {
 		p.live[cmd.Process.Pid] = true
 	}
 	p.mu.Unlock()
-	w.Close()
+	_ = w.Close()
 	if err != nil {
 		return ran{}, err
 	}
@@ -95,9 +97,9 @@ func (p *procs) run(ctx context.Context, c command) (ran, error) {
 
 	out := &capture{sum: sha256.New()}
 	read := make(chan struct{})
-	go func() { io.Copy(out, r); close(read) }()
+	go func() { _, _ = io.Copy(out, r); close(read) }()
 	exited := make(chan struct{})
-	go func() { cmd.Wait(); close(exited) }()
+	go func() { _ = cmd.Wait(); close(exited) }()
 
 	var timeout <-chan time.Time
 	if c.timeout > 0 {
@@ -112,7 +114,7 @@ func (p *procs) run(ctx context.Context, c command) (ran, error) {
 		res.timedOut = true
 	case <-ctx.Done():
 	}
-	syscall.Kill(-pid, syscall.SIGKILL)
+	_ = pgroup.Kill(pid)
 	<-exited
 	p.mu.Lock()
 	delete(p.live, pid)
@@ -121,7 +123,7 @@ func (p *procs) run(ctx context.Context, c command) (ran, error) {
 	select {
 	case <-read:
 	case <-time.After(2 * time.Second): // something out of reach still holds the pipe
-		r.Close()
+		_ = r.Close()
 		<-read
 	}
 	if ctx.Err() != nil {
@@ -147,15 +149,15 @@ func (p *procs) sweep(limit time.Duration, all bool) bool {
 			skip = nil
 		}
 		if os.Getpid() == 1 && (all || len(p.live) == 0) {
-			syscall.Kill(-1, syscall.SIGKILL) // the whole pod at once: no fork can slip through
+			killPod() // the whole pod at once: no fork can slip through
 		}
 		running := false
 		for _, d := range descendants(skip) {
 			if !d.zombie {
 				running = true
-				syscall.Kill(d.pid, syscall.SIGKILL)
+				kill(d.pid)
 			} else if d.ppid == os.Getpid() && !p.live[d.pid] { // an orphan: nobody else waits for it
-				syscall.Wait4(d.pid, nil, syscall.WNOHANG, nil)
+				reap(d.pid)
 			}
 		}
 		p.mu.Unlock()
@@ -170,7 +172,7 @@ func (p *procs) killAll() {
 	p.mu.Lock()
 	p.closed = true
 	for pid := range p.live {
-		syscall.Kill(-pid, syscall.SIGKILL)
+		_ = pgroup.Kill(pid)
 	}
 	p.mu.Unlock()
 	p.sweep(time.Second, true)

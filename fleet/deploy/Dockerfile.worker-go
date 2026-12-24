@@ -5,27 +5,38 @@
 # shared between Verify rows, so keep modules and tools owned by root.
 #   fleet/deploy/build.sh --worker-go [--modules REPO]   then set WORKER_IMAGE=fleet-worker-go:dev
 #
-# Workers have no internet, so dependencies must be in the image (or vendored). --modules fills the module
-# cache from every go.mod in REPO; without it only the standard library is available.
+# Workers have no internet, so dependencies must be in the image (or vendored). --modules REPO downloads them for
+# the module roots REPO lists in images/verify-runner/go-module-roots.txt, one directory per line, or for every
+# go.mod in REPO when it has no such list. Without --modules only the standard library is available.
+# The build context is the one build.sh prepares: that list, and in modsrc/ the go.mod and go.sum files of REPO.
 ARG FLEET_IMAGE=fleet:dev
-ARG BASE=golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
+ARG BASE=golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
 FROM ${FLEET_IMAGE} AS fleet
-
-# Replaced by --build-context modcache=DIR.
-FROM scratch AS modcache
-COPY deploy/base/kustomization.yaml /.empty
 
 FROM ${BASE}
 RUN --mount=type=secret,id=ca \
     if [ -s /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca SSL_CA_CERT_FILE=/run/secrets/ca; fi; \
     if ! command -v git >/dev/null; then apk add --no-cache bash ca-certificates coreutils git jq make python3 tar xz; fi \
     && echo 'fleet:x:65532:' >>/etc/group \
-    && echo 'fleet:x:65532:65532::/tmp:/bin/bash' >>/etc/passwd
-COPY --from=modcache --chown=0:0 / /go/pkg/mod/
+    && echo 'fleet:x:65532:65532::/tmp:/bin/bash' >>/etc/passwd \
+    && mkdir -p /usr/local/share/verify-runner # COPY would make it 0644, which no user but root can enter
+COPY --chmod=0644 images/verify-runner/go-module-roots.txt /usr/local/share/verify-runner/go-module-roots.txt
+COPY --chmod=0755 modsrc/ /tmp/modsrc/
+RUN --mount=type=secret,id=ca set -eu; \
+    if [ -s /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca; fi; \
+    export GOWORK=off GOFLAGS=-mod=readonly GOTOOLCHAIN=local GOMODCACHE=/go/pkg/mod; \
+    mkdir -p /go/pkg/mod; \
+    while read -r root; do \
+        case "$root" in ''|'#'*) continue ;; esac; \
+        (cd "/tmp/modsrc/$root" && go mod download); \
+    done < /usr/local/share/verify-runner/go-module-roots.txt; \
+    rm -rf /tmp/modsrc /root/.cache; \
+    chmod -R a+rX,go-w /go
 # Each Verify row starts with its own copy of this build cache, so that it need not compile the standard library.
 RUN export GOTOOLCHAIN=local GOCACHE=/go/build-cache; go build std; \
-    chmod -R a+rX,go-w /go && test -s /go/build-cache/README
+    chmod -R a+rX,go-w /go/build-cache && test -s /go/build-cache/README
 COPY --from=fleet /usr/local/bin/fleet /usr/local/bin/fleet
+ENV GODEBUG=multipathtcp=0
 ENV GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-buildvcs=false GOCACHE=/go/build-cache GOMODCACHE=/go/pkg/mod
 USER 65532:65532
 WORKDIR /tmp

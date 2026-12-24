@@ -43,6 +43,7 @@ spec:
             - configMapRef: {name: fleet-config}
           env:
             - {name: HOME, value: /tmp}
+            - {name: GODEBUG, value: multipathtcp=0}
             # Below the limit by what the git processes it starts need.
             - {name: GOMEMLIMIT, value: 1200MiB}
             - name: DATABASE_URL

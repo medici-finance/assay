@@ -17,7 +17,7 @@ func call(t *testing.T, h http.Handler, method, path, body string) (int, map[str
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	var out map[string]any
-	json.Unmarshal(w.Body.Bytes(), &out)
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
 	return w.Code, out
 }
 

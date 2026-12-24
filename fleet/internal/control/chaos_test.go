@@ -349,7 +349,7 @@ func simWorker(t *testing.T, scratch string, noTool bool) func(context.Context, 
 			if err != nil {
 				return err
 			}
-			defer os.RemoveAll(dir)
+			defer func() { _ = os.RemoveAll(dir) }()
 			if _, err := run(dir, "clone", "--quiet", "--shared", m, "."); err != nil {
 				return err
 			}

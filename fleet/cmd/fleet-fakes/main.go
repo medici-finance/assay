@@ -40,7 +40,7 @@ func run(args []string) error {
 		token := fs.String("token", os.Getenv("FAKE_FORGE_TOKEN"), "accepted token (or FAKE_FORGE_TOKEN)")
 		conc := fs.Int("max-concurrent", 16, "requests at once before the secondary rate limit")
 		writes := fs.Int("writes-per-hour", 500, "writes in an hour before the secondary rate limit")
-		fs.Parse(args[1:])
+		_ = fs.Parse(args[1:])
 		if *dir == "" {
 			return errors.New("--dir is required")
 		}
@@ -58,7 +58,7 @@ func run(args []string) error {
 		fs.DurationVar(&m.Latency, "latency", 0, "delay of every call")
 		fs.Float64Var(&m.Overloaded, "overloaded", 0, "probability of 529")
 		fs.Float64Var(&m.Broken, "broken", 0, "probability of 500")
-		fs.Parse(args[1:])
+		_ = fs.Parse(args[1:])
 		if m.Key == "" {
 			return errors.New("--key is required")
 		}
@@ -68,7 +68,7 @@ func run(args []string) error {
 		repo := fs.String("repo", "", "owner/name")
 		from := fs.String("from", "", "local repository or bundle")
 		ref := fs.String("ref", "HEAD", "what becomes main")
-		fs.Parse(args[1:])
+		_ = fs.Parse(args[1:])
 		if *dir == "" || *repo == "" || *from == "" {
 			return errors.New("--dir, --repo and --from are required")
 		}
@@ -89,7 +89,7 @@ func serve(addr string, h http.Handler) error {
 		<-ctx.Done()
 		end, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		srv.Shutdown(end)
+		_ = srv.Shutdown(end)
 	}()
 	log.Printf("listening on %s", addr)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {

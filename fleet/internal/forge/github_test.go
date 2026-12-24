@@ -100,7 +100,7 @@ func (b *bench) faults(f fakes.Faults) {
 	if err != nil || resp.StatusCode != 200 {
 		b.t.Fatal(resp, err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 }
 
 func (b *bench) state() (st fakes.ForgeState) {
@@ -109,7 +109,7 @@ func (b *bench) state() (st fakes.ForgeState) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
 		b.t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestAnswersToErrors(t *testing.T) {
 			w.Header()[k] = v
 		}
 		w.WriteHeader(code)
-		fmt.Fprint(w, body)
+		_, _ = fmt.Fprint(w, body)
 	}))
 	defer srv.Close()
 	f := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret))
@@ -526,12 +526,12 @@ func TestAppToken(t *testing.T) {
 			Iss      string
 		}
 		raw, _ := base64.RawURLEncoding.DecodeString(part[1])
-		json.Unmarshal(raw, &claims)
+		_ = json.Unmarshal(raw, &claims)
 		if now := time.Now().Unix(); claims.Iss != "7" || claims.Iat > now || claims.Exp <= now || claims.Exp-claims.Iat > 600 {
 			t.Errorf("claims %+v", claims)
 		}
 		w.WriteHeader(201)
-		fmt.Fprintf(w, `{"token":"t%d","expires_at":%q}`, calls, time.Now().Add(life).UTC().Format(time.RFC3339))
+		_, _ = fmt.Fprintf(w, `{"token":"t%d","expires_at":%q}`, calls, time.Now().Add(life).UTC().Format(time.RFC3339))
 	}))
 	defer srv.Close()
 	t.Setenv("FORGE_TOKEN", "")
@@ -549,7 +549,7 @@ func TestAppToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if get(src) != "t1" || get(src) != "t1" {
+	if first, again := get(src), get(src); first != "t1" || again != "t1" {
 		t.Error("token was not cached")
 	}
 	life = 4 * time.Minute // inside the five minutes: never good for a second use

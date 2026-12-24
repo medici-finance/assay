@@ -145,7 +145,7 @@ func (r Repo) Unbundle(ctx context.Context, data []byte, keepRef string) (string
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	_, err = f.Write(data)
 	if err2 := f.Close(); err == nil {
 		err = err2

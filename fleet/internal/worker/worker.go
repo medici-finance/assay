@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"math/rand/v2"
 	"net/http"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/bodycap"
 )
 
 // Config is the worker's environment. Zero durations take the defaults of ConfigFromEnv.
@@ -41,7 +41,7 @@ type Config struct {
 func ConfigFromEnv() Config {
 	c := Config{URL: os.Getenv("FLEET_URL"), Token: os.Getenv("FLEET_TOKEN"), Dir: os.Getenv("WORKDIR"),
 		AgentCmd: os.Getenv("FLEET_AGENT_CMD")}
-	os.Unsetenv("FLEET_TOKEN")
+	_ = os.Unsetenv("FLEET_TOKEN")
 	return c
 }
 
@@ -288,8 +288,8 @@ func (w *worker) call(ctx context.Context, method, path, ctype string, body []by
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	defer func() { _ = resp.Body.Close() }()
+	b, err := bodycap.ReadForgeBodyUpTo(resp.Body, path, 64<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +336,7 @@ func (w *worker) retry(ctx context.Context, f func() error) error {
 // childEnv is everything a child process is told: an allowlist, never the token.
 func (w *worker) childEnv() []string {
 	env := []string{"HOME=" + w.home, "WORKDIR=" + w.cfg.Dir, "TMPDIR=" + w.tmp, "GOCACHE=" + w.goCache()}
-	for _, k := range []string{"PATH", "LANG", "GOMODCACHE", "GOPROXY", "GOFLAGS", "GOTOOLCHAIN"} {
+	for _, k := range []string{"PATH", "LANG", "GOMODCACHE", "GOPROXY", "GOFLAGS", "GOTOOLCHAIN", "GODEBUG"} {
 		v, ok := os.LookupEnv(k)
 		if ok && w.spec.Kind == "check" {
 			// One row must not be able to plant a program or a module for the next.

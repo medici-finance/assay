@@ -15,4 +15,8 @@ func alterable(string) bool   { return true }
 func ownedByMe(string) bool   { return true }
 func (w *worker) ownSignals() {}
 
+func killPod() {}
+func kill(int) {}
+func reap(int) {}
+
 func descendants(map[int]bool) []procInfo { return nil }

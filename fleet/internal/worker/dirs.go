@@ -62,11 +62,11 @@ func empty(dir string) error {
 		}
 		// Directories without write permission, such as those of a Go module cache.
 		if ownedByMe(dir) {
-			os.Chmod(dir, 0o755)
+			_ = os.Chmod(dir, 0o755)
 		}
-		filepath.WalkDir(p, func(q string, d fs.DirEntry, _ error) error {
+		_ = filepath.WalkDir(p, func(q string, d fs.DirEntry, _ error) error {
 			if d != nil && d.IsDir() {
-				os.Chmod(q, 0o700)
+				_ = os.Chmod(q, 0o700)
 			}
 			return nil
 		})

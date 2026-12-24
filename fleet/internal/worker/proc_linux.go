@@ -102,13 +102,17 @@ type procInfo struct {
 	zombie    bool
 }
 
+func killPod()     { _ = syscall.Kill(-1, syscall.SIGKILL) } // every process but this one, when it is PID 1
+func kill(pid int) { _ = syscall.Kill(pid, syscall.SIGKILL) }
+func reap(pid int) { _, _ = syscall.Wait4(pid, nil, syscall.WNOHANG, nil) }
+
 // descendants lists every process below this one, leaving out the subtrees rooted at skip.
 func descendants(skip map[int]bool) []procInfo {
 	d, err := os.Open("/proc")
 	if err != nil {
 		return nil
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	names, _ := d.Readdirnames(-1)
 	kids := map[int][]procInfo{}
 	for _, n := range names {

@@ -121,7 +121,7 @@ func (f *fix) do(ctx context.Context, method, path, token string, body io.Reader
 	if err != nil {
 		return 0, err.Error()
 	}
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	b, _ := io.ReadAll(r.Body)
 	return r.StatusCode, string(b)
 }
@@ -216,7 +216,7 @@ func TestReplyIsBilledWhenTheWorkerHasGone(t *testing.T) {
 		t.Error("nothing is held while the call runs")
 	}
 	cancel()
-	r.Body.Close()
+	_ = r.Body.Close()
 	close(gone)
 	// 1M in at 4, 2M written at 5, 1M written for an hour at 8, 10M read at 0.20, 1M out at 20.
 	eventually(t, "44 USD on the bill", func() bool { usd, open := f.usd(); return usd == 44 && open == 0 })
@@ -238,7 +238,7 @@ func TestReservationOutcomes(t *testing.T) {
 		{"overloaded", func(w http.ResponseWriter, r *http.Request) {
 			modelError(w, 529, "overloaded_error", "busy")
 		}, false, false},
-		{"gateway page", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "timeout", 504) }, false, true},
+		{"gateway page", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "timeout", http.StatusGatewayTimeout) }, false, true},
 		{"refused key", func(w http.ResponseWriter, r *http.Request) { modelError(w, 401, "authentication_error", "key") }, false, false},
 		{"fine", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, answer) }, true, false},
 	} {
@@ -283,7 +283,7 @@ func TestModelRequestIsRewritten(t *testing.T) {
 	if err != nil || r.StatusCode != 200 {
 		t.Fatal(r, err)
 	}
-	r.Body.Close()
+	_ = r.Body.Close()
 	if want := `{"model":"claude-opus-5-6","messages" : [ {"role":"user","content":[{"type":"tool_use","input":{"z":1, "a":"<é\u00e9>"}}]} ],"max_tokens": 5}`; got != want {
 		t.Errorf("sent on:\n%s\nwant:\n%s", got, want)
 	}
@@ -439,9 +439,9 @@ func TestBodyIsNotReadForTheDead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer c.Close()
+		defer func() { _ = c.Close() }()
 		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
-		fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Length: 1000000\r\n\r\n", path, token)
+		_, _ = fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Length: 1000000\r\n\r\n", path, token)
 		b := make([]byte, 12)
 		_, _ = io.ReadFull(c, b)
 		return strings.TrimPrefix(string(b), "HTTP/1.1 ")

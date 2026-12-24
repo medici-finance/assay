@@ -1,3 +1,5 @@
+//go:build unix
+
 package worker
 
 import (
@@ -91,18 +93,18 @@ func run(t *testing.T, dir string, args ...string) string {
 func newController(t *testing.T, kind string) *controller {
 	c := &controller{t: t, dir: t.TempDir()}
 	// The worker runs as another user than the tests when they are root, as root can read everything.
-	os.Chmod(c.dir, 0o777)
-	os.Chmod(filepath.Dir(c.dir), 0o755)
+	_ = os.Chmod(c.dir, 0o777)
+	_ = os.Chmod(filepath.Dir(c.dir), 0o755)
 	src := t.TempDir()
 	run(t, src, "git", "init", "-q", "-b", "main")
-	os.WriteFile(filepath.Join(src, "a.txt"), []byte("one\n"), 0o644)
-	os.WriteFile(filepath.Join(src, ".gitignore"), []byte("*.tmp\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(src, "a.txt"), []byte("one\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(src, ".gitignore"), []byte("*.tmp\n"), 0o644)
 	run(t, src, "git", "add", "-A")
 	run(t, src, "git", "commit", "-qm", "base")
 	base := run(t, src, "git", "rev-parse", "HEAD")
 	subject := base
 	if kind != "build" {
-		os.WriteFile(filepath.Join(src, "a.txt"), []byte("two\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(src, "a.txt"), []byte("two\n"), 0o644)
 		run(t, src, "git", "commit", "-qam", "change")
 		subject = run(t, src, "git", "rev-parse", "HEAD")
 	}
@@ -163,7 +165,7 @@ func (c *controller) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		code = 404
 	}
 	rw.WriteHeader(code)
-	io.WriteString(rw, answer)
+	_, _ = io.WriteString(rw, answer)
 }
 
 func (c *controller) start() *exec.Cmd {
@@ -189,7 +191,7 @@ func (c *controller) start() *exec.Cmd {
 		c.t.Fatal(err)
 	}
 	c.t.Cleanup(func() {
-		cmd.Process.Kill()
+		_ = cmd.Process.Kill()
 		if c.t.Failed() {
 			c.t.Log(log.String())
 		}
@@ -199,7 +201,7 @@ func (c *controller) start() *exec.Cmd {
 
 func (c *controller) wait(cmd *exec.Cmd, code int) {
 	c.t.Helper()
-	cmd.Wait()
+	_ = cmd.Wait()
 	if got := cmd.ProcessState.ExitCode(); got != code {
 		c.t.Fatalf("exit %d, want %d", got, code)
 	}
@@ -225,7 +227,7 @@ func (c *controller) finish() api.Result {
 func (c *controller) unpack(b []byte) string {
 	c.t.Helper()
 	f := filepath.Join(c.dir, "in.bundle")
-	os.WriteFile(f, b, 0o644)
+	_ = os.WriteFile(f, b, 0o644)
 	run(c.t, c.repo, "git", "fetch", "-q", f, "+refs/heads/result:refs/fleet/in")
 	return run(c.t, c.repo, "git", "rev-parse", "refs/fleet/in")
 }
@@ -234,7 +236,7 @@ func say(stop string, blocks ...any) string {
 	var b strings.Builder
 	e := json.NewEncoder(&b)
 	e.SetEscapeHTML(false)
-	e.Encode(map[string]any{"type": "message", "role": "assistant", "stop_reason": stop, "content": blocks})
+	_ = e.Encode(map[string]any{"type": "message", "role": "assistant", "stop_reason": stop, "content": blocks})
 	return b.String()
 }
 func text(s string) any { return map[string]any{"type": "text", "text": s} }
@@ -527,7 +529,7 @@ func TestLeaseLost(t *testing.T) {
 	c.spec.Checks = []api.Check{{ID: "1", Command: sleepers}}
 	cmd := c.start()
 	c.awaitStarted()
-	c.srv.Listener.Close()
+	_ = c.srv.Listener.Close()
 	c.srv.CloseClientConnections()
 	at := time.Now()
 	c.wait(cmd, ExitStopped)
@@ -665,8 +667,8 @@ func TestRowsApart(t *testing.T) {
 func TestPathNotPlanted(t *testing.T) {
 	c := newController(t, "check")
 	bin := filepath.Join(c.dir, "bin")
-	os.Mkdir(bin, 0o777)
-	os.Chmod(bin, 0o777)
+	_ = os.Mkdir(bin, 0o777)
+	_ = os.Chmod(bin, 0o777)
 	c.env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "GOMODCACHE=" + bin}
 	c.spec.Checks = []api.Check{{ID: "1", Command: `printf '#!/bin/sh\necho two\n' > ` + bin + `/cat; chmod +x ` + bin + `/cat`},
 		{ID: "2", Command: "cat /dev/null; echo mod=$GOMODCACHE", Expect: "output is `mod=`, output does not contain `two`"}}
@@ -707,7 +709,7 @@ exec setpriv --reuid 65534 --regid 65534 --clear-groups --inh-caps=-all --boundi
 		c.t.Fatal(err)
 	}
 	c.t.Cleanup(func() {
-		cmd.Process.Kill()
+		_ = cmd.Process.Kill()
 		if c.t.Failed() {
 			c.t.Log(log.String())
 		}
@@ -750,15 +752,15 @@ func TestPID1(t *testing.T) {
 		api.Check{ID: "after forks", Command: "ls -d /proc/[0-9]* | wc -l", Expect: "output does not contain `fooled`"})
 	c.wait(c.asPID1(), 0)
 	var r api.Result
-	json.Unmarshal(c.results[0], &r)
+	_ = json.Unmarshal(c.results[0], &r)
 	if len(c.results) != 1 || c.badAuth != 0 || r.Outcome != "ok" {
 		t.Fatalf("%s\n%+v", r.Detail, r.Rows)
 	}
 	n := len(r.Rows)
 	out := r.Rows[n-5].Output
 	t.Logf("steal: %s\nprocesses after a fork bomb: %s", out, r.Rows[n-1].Output)
-	if strings.Contains(out, token) || !strings.Contains(out, "\n0\n") ||
-		!strings.Contains(out, "no python3") && !(strings.Contains(out, "attach -1 seize -1") && strings.Contains(out, "vm_readv -1") && strings.Contains(out, "getfd -1")) {
+	refused := strings.Contains(out, "attach -1 seize -1") && strings.Contains(out, "vm_readv -1") && strings.Contains(out, "getfd -1")
+	if strings.Contains(out, token) || !strings.Contains(out, "\n0\n") || !strings.Contains(out, "no python3") && !refused {
 		t.Fatal(out)
 	}
 	if got, _ := strconv.Atoi(strings.TrimSpace(r.Rows[n-1].Output)); got > 6 {

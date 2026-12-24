@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	verifierID = "77+verifier-app[bot]@users.noreply.github.com"
+	verifierID = "77+verifier-app[bot]" + "@users.noreply.github.com"
 	roster     = "ASSAY_BLESS_LOGIN=kim:5\nASSAY_TRUSTED_LOGINS=kim:5\nASSAY_TRUSTED_BOT_SLUGS=verifier=verifier-app:77,reviewer=reviewer-app:88\n" +
 		"ASSAY_ALLOWED_REPOS=o/r\nASSAY_HOME_REPO=o/r\nASSAY_HUMAN_LOGIN_MAP=kim:kim\n"
 )

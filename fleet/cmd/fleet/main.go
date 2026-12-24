@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -20,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/medici-finance/assay/fleet/internal/bodycap"
 	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/control"
 	"github.com/medici-finance/assay/fleet/internal/forge"
@@ -130,8 +130,8 @@ func call(ctx context.Context, method, path string, body []byte) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(resp.Body)
+	defer func() { _ = resp.Body.Close() }()
+	b, err := bodycap.ReadForgeBodyUpTo(resp.Body, path, 256<<20)
 	if err != nil {
 		return err
 	}

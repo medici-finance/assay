@@ -31,10 +31,10 @@ func ask(t *testing.T, url string, stream bool, messages []any) (int, answer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var a answer
 	if !stream || resp.StatusCode != 200 {
-		json.NewDecoder(resp.Body).Decode(&a)
+		_ = json.NewDecoder(resp.Body).Decode(&a)
 		return resp.StatusCode, a
 	}
 	var b block

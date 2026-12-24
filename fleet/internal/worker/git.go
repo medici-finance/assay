@@ -47,7 +47,7 @@ func (w *worker) checkout(ctx context.Context) error {
 	giveUp := time.Now().Add(w.cfg.StartWait) // git does not say whether trying again can help
 	fetch := func(args ...string) error {
 		var last error
-		w.retry(ctx, func() error {
+		_ = w.retry(ctx, func() error {
 			_, last = w.git(ctx, auth, append(append([]string{"fetch", "--no-tags"}, args...), url, s.SubjectRef)...)
 			if time.Now().After(giveUp) {
 				return nil
@@ -174,8 +174,8 @@ var errNoChange = errors.New("no change")
 // itself are folded in.
 func (w *worker) snapshot(ctx context.Context, message string) (commit, tree string, err error) {
 	index := filepath.Join(w.cfg.Dir, "snapshot-index")
-	os.Remove(index)
-	os.Remove(index + ".lock")
+	_ = os.Remove(index)
+	_ = os.Remove(index + ".lock")
 	env := []string{"GIT_INDEX_FILE=" + index}
 	if b, err := os.ReadFile(filepath.Join(w.repo, ".git", "index")); err == nil {
 		if err := os.WriteFile(index, b, 0o600); err != nil {
@@ -207,7 +207,7 @@ func (w *worker) bundle(ctx context.Context, commit string) ([]byte, error) {
 		return nil, err
 	}
 	file := filepath.Join(w.cfg.Dir, "result.bundle")
-	defer os.Remove(file)
+	defer func() { _ = os.Remove(file) }()
 	if _, err := w.git(ctx, nil, "bundle", "create", "-q", file, resultRef, "^"+w.spec.Base); err != nil {
 		return nil, err
 	}

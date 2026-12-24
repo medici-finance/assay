@@ -15,6 +15,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/bodycap"
 )
 
 // Pod is what the controller needs to know about a worker pod.
@@ -98,23 +100,24 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2000))
-		return resp.StatusCode, fmt.Errorf("kubernetes %s pods%s: %s: %s", method, path, resp.Status, b)
-	}
-	if out == nil {
-		_, _ = io.Copy(io.Discard, resp.Body)
+	defer func() { _ = resp.Body.Close() }()
+	b, err := bodycap.ReadForgeBodyUpTo(resp.Body, "answer", 64<<20)
+	switch {
+	case resp.StatusCode >= 300: // a definite refusal, readable or not
+		return resp.StatusCode, fmt.Errorf("kubernetes %s pods%s: %s: %s", method, path, resp.Status, b[:min(len(b), 2000)])
+	case out == nil: // the status is the answer
 		return resp.StatusCode, nil
+	case err != nil:
+		return resp.StatusCode, fmt.Errorf("kubernetes %s pods%s: %w", method, path, err)
 	}
-	return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)
+	return resp.StatusCode, json.Unmarshal(b, out)
 }
 
 type m = map[string]any
 
 // Create starts one worker pod: no service-account token, no privileges, never restarted in place.
 func (c *Client) Create(ctx context.Context, s PodSpec) error {
-	env := []m{}
+	env := []m{{"name": "GODEBUG", "value": "multipathtcp=0"}} // also when the worker image does not set it
 	for k, v := range s.Env {
 		env = append(env, m{"name": k, "value": v})
 	}

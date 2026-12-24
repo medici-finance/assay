@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/bodycap"
 	"github.com/medici-finance/assay/fleet/internal/control"
 )
 
@@ -175,7 +176,11 @@ func reply(w http.ResponseWriter, v any) error {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	data, err := bodycap.ReadForgeBodyUpTo(http.MaxBytesReader(w, r.Body, maxBody), "request", maxBody)
+	if err != nil {
+		return fmt.Errorf("%w: %v", control.ErrNo, err)
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
 		return fmt.Errorf("%w: %v", control.ErrNo, err)
@@ -277,7 +282,9 @@ func (s *Server) git(w http.ResponseWriter, r *http.Request, id int64) error {
 		return control.ErrGone
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/git/repo")
-	if !(r.Method == "GET" && path == "/info/refs" && r.URL.Query().Get("service") == "git-upload-pack") && !(r.Method == "POST" && path == "/git-upload-pack") {
+	refs := r.Method == "GET" && path == "/info/refs" && r.URL.Query().Get("service") == "git-upload-pack"
+	pack := r.Method == "POST" && path == "/git-upload-pack"
+	if !refs && !pack {
 		http.Error(w, "read only", http.StatusForbidden)
 		return nil
 	}
@@ -297,7 +304,7 @@ func (s *Server) git(w http.ResponseWriter, r *http.Request, id int64) error {
 	defer free()
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(20 * time.Second))
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGitBody))
+	body, err := bodycap.ReadForgeBodyUpTo(http.MaxBytesReader(w, r.Body, maxGitBody), "request", maxGitBody)
 	if err != nil {
 		return fmt.Errorf("reading a fetch request: %w", err)
 	}

@@ -297,7 +297,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, path string, body 
 	if err != nil {
 		return u, !sent.Load(), err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		// About this side's key, not the worker's token.
 		return u, true, fmt.Errorf("the model provider refused the fleet's key: %s", resp.Status)
