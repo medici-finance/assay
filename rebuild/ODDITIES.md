@@ -13,6 +13,7 @@ One line each: tool, input, what it does, where in the old source.
 - deskdecision ensure: labels named for the queue by the forge's list are matched without regard to case, but the label written is always `needs-decision` (`decisionensure.go`, `run`).
 - deskroster preflight: `--branch` is accepted, documented as the landing branch, and used by nothing (`preflight.go`, `Landing.Branch`).
 - deskmigrate, deskroster width, the operator hook file and any traced error chain: decoder errors name old Go types such as `deskkit.WidthEntry`; the new code rewrites its own type names back to them.
+- deskusage record: with two unusable counts the old program names whichever its map yields first, so the message varies between runs; the new one always takes them in alphabetical order (`record.go`, `ptrs`).
 - deskperf --by-day: one record with a negative wall time makes the sum it is added to the largest integer (`perfforge.go`, `satAdd`).
 - GitHub ListOpenIssues, change-file and comment decoding: an error for a value of the wrong type names a Go type; the names are kept by hand in `internal/forge/wirenames.go`.
 - deskdecision ensure: `Decision-trigger: spec <!<!-- x -->-- y` is a placeholder, although what remains after removing the comment looks like an open one (`decisionensure.go`, `decisionBlockIsPlaceholder`).
