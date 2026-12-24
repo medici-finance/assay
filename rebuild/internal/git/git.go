@@ -1,0 +1,306 @@
+// Package git reads repositories without running git.
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/go-git/go-billy/v5/osfs"
+	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/cache"
+	fdiff "github.com/go-git/go-git/v5/plumbing/format/diff"
+	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage"
+	"github.com/go-git/go-git/v5/storage/filesystem"
+	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
+
+	"github.com/medici-finance/assay/rebuild/internal/kit"
+)
+
+type Repo struct {
+	repo *gogit.Repository
+	dir  string
+}
+
+// Open opens the checkout whose root is dir. It does not look in parent directories.
+func Open(dir string) (*Repo, error) {
+	gitDir, err := gitDirOf(dir)
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
+	}
+	r, err := gogit.Open(storer(gitDir), osfs.New(dir))
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
+	}
+	return &Repo{r, dir}, nil
+}
+
+func gitDirOf(root string) (string, error) {
+	path := filepath.Join(root, ".git")
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return path, err
+	}
+	return kit.GitdirPointer(path)
+}
+
+// commonDirOf is the directory a linked worktree shares with its repository, or "" in the repository itself.
+func commonDirOf(gitDir string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	common := strings.TrimSpace(string(raw))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(gitDir, common)
+	}
+	return filepath.Clean(common), nil
+}
+
+// CommonDir is the .git directory that every worktree of dir's repository shares.
+func CommonDir(dir string) (string, error) {
+	top, err := kit.Toplevel(dir)
+	if err != nil {
+		return "", err
+	}
+	gitDir, err := gitDirOf(top)
+	common := ""
+	if err == nil {
+		common, err = commonDirOf(gitDir)
+	}
+	if err != nil {
+		return "", fmt.Errorf("gitcore: common-dir %s: %w", dir, err)
+	}
+	if common == "" {
+		common = gitDir
+	}
+	if real, err := filepath.EvalSymlinks(common); err == nil {
+		return real, nil
+	}
+	return common, nil
+}
+
+func storer(gitDir string) storage.Storer {
+	fs, common := osfs.New(gitDir), gitDir
+	if c, err := commonDirOf(gitDir); err == nil && c != "" && c != gitDir {
+		fs, common = dotgit.NewRepositoryFilesystem(osfs.New(gitDir), osfs.New(c)), c
+	}
+	objects := cache.NewObjectLRUDefault()
+	alt := alternatesFS(filepath.Join(common, "objects"))
+	st := filesystem.NewStorageWithOptions(fs, objects, filesystem.Options{AlternatesFS: alt})
+	if alt == nil {
+		return tolerantStorer{st}
+	}
+	return tolerantStorer{alternateStorer{st, &alternateReader{
+		objects: &st.ObjectStorage, dir: dotgit.NewWithOptions(fs, dotgit.Options{AlternatesFS: alt}), cache: objects}}}
+}
+
+// tolerantStorer hides extensions.worktreeConfig, which go-git refuses to open a repository with.
+type tolerantStorer struct{ storage.Storer }
+
+func (s tolerantStorer) Config() (*config.Config, error) {
+	cfg, err := s.Storer.Config()
+	if err != nil || cfg == nil || cfg.Raw == nil || !cfg.Raw.HasSection("extensions") {
+		return cfg, err
+	}
+	section := cfg.Raw.Section("extensions")
+	kept := section.Options[:0:0]
+	for _, o := range section.Options {
+		if !strings.EqualFold(o.Key, "worktreeConfig") {
+			kept = append(kept, o)
+		}
+	}
+	section.Options = kept
+	return cfg, nil
+}
+
+func (r *Repo) Resolve(rev string) (string, error) {
+	h, err := r.repo.ResolveRevision(plumbing.Revision(rev))
+	if err != nil {
+		return "", fmt.Errorf("gitcore: resolve %q: %w", rev, err)
+	}
+	return h.String(), nil
+}
+
+func (r *Repo) commit(rev string) (*object.Commit, error) {
+	id, err := r.Resolve(rev)
+	if err != nil {
+		return nil, err
+	}
+	c, err := r.repo.CommitObject(plumbing.NewHash(id))
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: commit %s: %w", id, err)
+	}
+	return c, nil
+}
+
+func (r *Repo) tree(rev string) (*object.Tree, error) {
+	c, err := r.commit(rev)
+	if err != nil {
+		return nil, err
+	}
+	t, err := c.Tree()
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: tree at %s: %w", c.Hash, err)
+	}
+	return t, nil
+}
+
+func (r *Repo) CommitMessage(rev string) (string, error) {
+	c, err := r.commit(rev)
+	if err != nil {
+		return "", err
+	}
+	return strings.ReplaceAll(c.Message, "\r\n", "\n"), nil
+}
+
+// FileAt is the content of path in a revision.
+func (r *Repo) FileAt(rev, path string) (string, error) {
+	t, err := r.tree(rev)
+	if err != nil {
+		return "", err
+	}
+	f, err := t.File(path)
+	if err != nil {
+		return "", fmt.Errorf("gitcore: file %s at %s: %w", path, rev, err)
+	}
+	text, err := f.Contents()
+	if err != nil {
+		return "", fmt.Errorf("gitcore: read %s at %s: %w", path, rev, err)
+	}
+	return text, nil
+}
+
+// Log is every commit reachable from rev, in the order git log would walk them.
+func (r *Repo) Log(rev string) (ids []string, err error) {
+	id, err := r.Resolve(rev)
+	if err != nil {
+		return nil, err
+	}
+	commits, err := r.repo.Log(&gogit.LogOptions{From: plumbing.NewHash(id)})
+	if err == nil {
+		defer commits.Close()
+		err = commits.ForEach(func(c *object.Commit) error {
+			ids = append(ids, c.Hash.String())
+			return nil
+		})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: log %s: %w", rev, err)
+	}
+	return ids, nil
+}
+
+func (r *Repo) MergeBase(a, b string) (string, error) {
+	// Both names are resolved before either commit is read: the first unknown name is the one reported.
+	ids := [2]string{a, b}
+	for i, rev := range ids {
+		id, err := r.Resolve(rev)
+		if err != nil {
+			return "", err
+		}
+		ids[i] = id
+	}
+	ca, err := r.commit(ids[0])
+	if err != nil {
+		return "", err
+	}
+	cb, err := r.commit(ids[1])
+	if err != nil {
+		return "", err
+	}
+	bases, err := ca.MergeBase(cb)
+	if err != nil {
+		return "", fmt.Errorf("gitcore: merge-base %s %s: %w", a, b, err)
+	}
+	if len(bases) == 0 {
+		return "", fmt.Errorf("gitcore: merge-base %s %s: no common ancestor", a, b)
+	}
+	return bases[0].Hash.String(), nil
+}
+
+// Diff is the unified diff between two revisions, with renames found at half similarity as git does.
+func (r *Repo) Diff(from, to string, contextLines int) (string, error) {
+	a, err := r.tree(from)
+	if err != nil {
+		return "", err
+	}
+	b, err := r.tree(to)
+	if err != nil {
+		return "", err
+	}
+	fail := func(what string, err error) (string, error) {
+		return "", fmt.Errorf("gitcore: diff %s..%s: %s%w", from, to, what, err)
+	}
+	ctx := context.Background()
+	changes, err := object.DiffTreeWithOptions(ctx, a, b, &object.DiffTreeOptions{DetectRenames: true, RenameScore: 50})
+	if err != nil {
+		return fail("", err)
+	}
+	patch, err := changes.PatchContext(ctx)
+	if err != nil {
+		return fail("patch: ", err)
+	}
+	var out strings.Builder
+	if err := fdiff.NewUnifiedEncoder(&out, contextLines).Encode(patch); err != nil {
+		return fail("encode: ", err)
+	}
+	return out.String(), nil
+}
+
+// alternateStorer also finds objects in the stores that objects/info/alternates names, at any depth.
+type alternateStorer struct {
+	storage.Storer
+	reader *alternateReader
+}
+
+func (s alternateStorer) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
+	obj, err := s.reader.lookup(h, map[string]bool{})
+	if err == nil && t != plumbing.AnyObject && obj.Type() != t {
+		return nil, plumbing.ErrObjectNotFound
+	}
+	return obj, err
+}
+
+type alternateReader struct {
+	objects  *filesystem.ObjectStorage
+	dir      *dotgit.DotGit
+	cache    cache.Object
+	loaded   bool
+	children []*alternateReader
+}
+
+func (r *alternateReader) lookup(h plumbing.Hash, seen map[string]bool) (plumbing.EncodedObject, error) {
+	root := r.dir.Fs().Root()
+	if seen[root] {
+		return nil, plumbing.ErrObjectNotFound
+	}
+	seen[root] = true
+	if err := r.objects.HasEncodedObject(h); err == nil {
+		return r.objects.EncodedObject(plumbing.AnyObject, h)
+	} else if !errors.Is(err, plumbing.ErrObjectNotFound) {
+		return nil, err
+	}
+	if !r.loaded {
+		r.loaded = true
+		dirs, _ := r.dir.Alternates()
+		for _, dir := range dirs {
+			r.children = append(r.children, &alternateReader{objects: filesystem.NewObjectStorage(dir, r.cache), dir: dir, cache: r.cache})
+		}
+	}
+	for _, child := range r.children {
+		if obj, err := child.lookup(h, seen); !errors.Is(err, plumbing.ErrObjectNotFound) {
+			return obj, err
+		}
+	}
+	return nil, plumbing.ErrObjectNotFound
+}
