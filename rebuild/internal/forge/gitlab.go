@@ -841,9 +841,10 @@ func (g *GitLab) ReviewsAtHead(repo Repo, number int) ([]Review, error) {
 		arrived = versions[0].CreatedAt
 	}
 	pinned := false
-	if cfg, _, err := api.Projects.GetApprovalConfiguration(slug); err == nil {
-		pinned = cfg != nil && cfg.ResetApprovalsOnPush
-	} else if err := g.fail("GET", glPath(repo, "/approvals"), err); !NotFound(err) && !Forbidden(err) {
+	cfg, _, err := api.Projects.GetApprovalConfiguration(slug)
+	if err := whole(g, "GET", glPath(repo, "/approvals"), cfg, err); err == nil {
+		pinned = cfg.ResetApprovalsOnPush
+	} else if !NotFound(err) && !Forbidden(err) {
 		return nil, err
 	}
 	approvals, _, err := api.MergeRequests.GetMergeRequestApprovals(slug, n)

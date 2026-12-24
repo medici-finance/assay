@@ -151,7 +151,7 @@ var Minter func(role string, repo Repo) (string, error)
 // MintRoleTokens makes Open take the token that is kept for the role and the repository's owner.
 func MintRoleTokens() {
 	Minter = func(role string, repo Repo) (string, error) {
-		token, _, err := cred.RoleToken(role, repo.Slug())
+		token, _, err := AppToken(role, repo.Slug())
 		return token, err
 	}
 }

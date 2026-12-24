@@ -51,7 +51,7 @@ func listComments(repo forge.Repo, number int) (out []comment, ok bool) {
 	if res, err := forge.KindFor(repo); err == nil && res.Kind != forge.KindGitHub {
 		return nil, false // there is no reader for another forge yet
 	}
-	token, _, err := cred.RoleToken(role, repo.Slug())
+	token, _, err := forge.AppToken(role, repo.Slug())
 	if err != nil {
 		return nil, false
 	}

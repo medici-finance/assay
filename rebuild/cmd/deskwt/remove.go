@@ -67,10 +67,12 @@ func (a *act) remove() error {
 		if a.row.Detail, err = a.removeTree(r, rt, named); err != nil {
 			return err
 		}
-	} else if a.row.Detail, err = r.removeHusk(rt); err != nil {
-		return err
+	} else {
+		if a.row.Detail, err = r.removeHusk(rt); err != nil {
+			return err
+		}
+		a.row.Repo = slugOrEmpty(dir)
 	}
-	a.row.Repo = slugOrEmpty(dir)
 	note, err := r.dropParent(rt)
 	a.row.Detail += note
 	if err != nil {

@@ -120,7 +120,10 @@ func (g *guard) commits(r pushed) {
 			continue
 		}
 		subject, _, _ := strings.Cut(message, "\n")
-		if parents, err := g.repo.Parents(id); err == nil && len(parents) < 2 && mergeWord.MatchString(subject) {
+		if parents, err := g.repo.Parents(id); !mergeWord.MatchString(subject) {
+		} else if err != nil {
+			cannot("could not read the parents of %s (%v) — masquerade check NOT performed for that commit", short(id), err)
+		} else if len(parents) < 2 {
 			g.masquerade.add(fmt.Sprintf("%s: commit %s (%q) claims to be a merge but has fewer than two parents — fake rebase masquerade (#72).",
 				r.branch, short(id), subject), fmt.Sprintf("%s: merge-masquerade %s", r.branch, short(id)))
 		}

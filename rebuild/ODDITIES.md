@@ -32,6 +32,12 @@ One line each: tool, input, what it does, where in the old source.
 - commsloop: with `DESK_LOOP` unset it sets it to `commsloop`, which is no known loop's name, so it always refuses with exit 6 until an operator sets one (`main.go`).
 - deskdispatch context pickup: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
 - deskdispatch: a kit whose brief declares no scope that can be derived says nothing about write overlap, while fanoutloop prints `scopes: could-not-derive` for the same brief (`dispatch.go`).
+- deskrebaseline: a relative `--root` other than `.` is applied twice for git questions, so those facts read as unknown (`count.go`, `gitOutput` with `-C`).
+- deskrebaseline: a row whose brief is risk-bearing is refused, but its command has already been run (`facts.go`, `gatherRowFacts`).
+- deskrebaseline: a brief whose last line is the header of its Verify table crashes the program with a Go panic, exit 2 (`brief.go`, `parseVerifyRows`).
+- deskflip: the program in `ASSAY_RISK_CALLOUT` is run twice for one flip (`flip.go`).
+- deskautolane: every label swap on ejection or admission fails with "refusing to apply labels with no target kind", after the ejection comment is already posted (`lane.go`, `LabelChange` without its `Target`).
+- deskwt: where git writes relative worktree pointers (`worktree.useRelativePaths`), lock ages and verifier admissions are not found (`lockreclaim.go`, `lockFileMtimes`).
 
 # Known differences, to be fixed or agreed
 
@@ -70,6 +76,12 @@ No command reaches any of these: each is unreachable from every `main` in the ol
 - statusgen `darSyncCheck`; issueflow's full verification-handoff assessment; coverage's pattern bindings and dependency manifests: no caller passes what they need.
 - statusgen `--roadmap` "no ladder computed this run", `--export-audit-pack` "the sdlc/02 rollup itself could not be read", and the scan publisher's check of its own data shape: each needs the program to disagree with itself.
 - The hotfix test seam (`hotfixseam*.go`, `-tags` build only): release builds never had it.
+- deskpushguard: "could not open the repository" once a ref has already resolved in it, and the error returns of `checkRegisterIDCollisions` and `checkForeignCommits`, which are always nil.
+- deskmerge "the report did not marshal": the report holds only text, numbers and lists.
+- deskautolane: the named acceptance's creation time is parsed once, not again in `supersededAcceptance`; the refusal is kept.
+- deskrebaseline: `validRename` and the relative-path checks of `briefRel` are made once, not again on the same value.
+- deskwt: "the shared git-common-dir is not resolved", the nil checks of `pathGuard` and "admin registry belongs to a different common Git store": there is one repository value, and it is not made without the directory. "takes at most one positional": the flag parser refuses a second one first, in the old program too. The reasons why a branch was kept, and lines for a cause that is missing, were never printed.
+- `cellcache`'s wiping, creating, launching and leasing: they belong to `cellctl`; only what `deskwt prune` calls is here.
 
 The loop and dispatch commands. The first two lines are unreachable by the tool's list; the rest has a caller by name, but no command ever sets what leads to it:
 

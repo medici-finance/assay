@@ -239,7 +239,7 @@ func reader(slug string, tokens map[string]string) (forge.Forge, error) {
 		if token, given := tokens[strings.ToLower(repo.Owner)]; given {
 			return token, nil
 		}
-		token, _, err := cred.RoleToken(role, repo.Slug())
+		token, _, err := forge.AppToken(role, repo.Slug())
 		return token, err
 	}
 	f, _, err := forge.Open(repo, role)

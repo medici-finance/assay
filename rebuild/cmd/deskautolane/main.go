@@ -186,7 +186,7 @@ func (l *lane) open() error {
 	if !found {
 		return unknown(condition, nil, "loop %s has no App role", laneLoop)
 	}
-	if _, file, err := cred.RoleToken(role, l.slug); err != nil {
+	if _, file, err := forge.AppToken(role, l.slug); err != nil {
 		if strings.TrimSpace(file) == "" {
 			file = "(the minter named no token path)"
 		}
