@@ -214,6 +214,18 @@ func (v verifyEditRepo) contains(tip, old string) (in, ok bool) {
 	return ok && slices.Contains(bases, old), ok
 }
 
+// parents returns the parent ids commit records, in order, from the commit
+// object itself, so a shallow boundary does not hide them; ok is false when the
+// object cannot be read as a commit. A parent need not be in the repository.
+func (v verifyEditRepo) parents(commit string) (parents []string, ok bool) {
+	got, ok := v.r.CatObjects([]string{commit})
+	o, found := got[commit]
+	if !ok || !found || o.Type != "commit" || o.OID != commit {
+		return nil, false
+	}
+	return evaluation.CommitParents(o.Content)
+}
+
 // judgedBase returns the base-branch commit the pull request's own changes are
 // measured from (#9756). When head is the forge's merge of the pull request
 // (two parents, the second the event's head commit), that is its first parent.
@@ -233,9 +245,9 @@ func (v verifyEditRepo) judgedBase(pr verifyEditPR, head string) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("%w; fetch the base branch with full history", err)
 	}
-	parents, err := provenanceParents(v.r.root, head)
-	if err != nil {
-		return "", fmt.Errorf("the parents of HEAD could not be read (%v)", err)
+	parents, ok := v.parents(head)
+	if !ok {
+		return "", errors.New("the parents of HEAD could not be read")
 	}
 	merge := len(parents) == 2 && parents[1] == pr.HeadSHA
 	from := tip

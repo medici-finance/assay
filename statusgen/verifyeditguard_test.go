@@ -739,6 +739,16 @@ func TestVerifyEditMergeRefClosed(t *testing.T) {
 		veEvent(t, base, head, "")
 		closed(t, clone, "is not readable")
 	})
+	t.Run("parents-unreadable", func(t *testing.T) {
+		root, _ := veOldBase(t)
+		v := verifyEditRepo{r: coverageRepo{root: root}}
+		tree := vfRev(t, root, "HEAD^{tree}")
+		for _, id := range []string{tree, "0000000000000000000000000000000000000001"} {
+			if got, ok := v.parents(id); ok {
+				t.Fatalf("%s is not a readable commit, so its parents must not read as known, got %q", id, got)
+			}
+		}
+	})
 	t.Run("no-base-branch", func(t *testing.T) {
 		root, base := veOldBase(t)
 		head := veMergeRef(t, root)

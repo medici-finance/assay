@@ -1356,6 +1356,13 @@ func parseCommitObject(content []byte) (parents []string, message string, ok boo
 	return parents, message, true
 }
 
+// CommitParents returns the parents a raw commit object records, in order, by
+// parseCommitObject's rules.
+func CommitParents(content []byte) (parents []string, ok bool) {
+	parents, _, ok = parseCommitObject(content)
+	return parents, ok
+}
+
 // landingOf reads the adding commit's object and returns it as a
 // landingCommit; gap is "" when it reads.
 func (x *evalCtx) landingOf(add WitnessAddition) (landingCommit, string, string) {
