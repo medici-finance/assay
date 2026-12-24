@@ -46,8 +46,9 @@ func RenderShim(template, cell, home, ghWrap, bin string) string {
 }
 
 type shimForm struct {
-	shape *regexp.Regexp
-	slots []string
+	template string
+	shape    *regexp.Regexp
+	slots    []string
 }
 
 var shimForms = []shimForm{shimFormOf(ShimTemplate), shimFormOf(PeerShimTemplate)}
@@ -57,7 +58,7 @@ func shimFormOf(template string) shimForm {
 	for i, t := range texts {
 		texts[i] = regexp.QuoteMeta(t)
 	}
-	return shimForm{regexp.MustCompile(`\A` + strings.Join(texts, `([^"\n]*)`) + `\z`), shimSlot.FindAllString(template, -1)}
+	return shimForm{template, regexp.MustCompile(`\A` + strings.Join(texts, `([^"\n]*)`) + `\z`), shimSlot.FindAllString(template, -1)}
 }
 
 // ShimTarget names the program a cell shim runs. A shim that differs at all from a generated one is an error.
@@ -85,6 +86,9 @@ func ShimTarget(script string) (target string, isShim bool, err error) {
 		bin := fields["__BIN__"]
 		if !filepath.IsAbs(bin) || strings.Contains(bin, "=") {
 			return "", true, errors.New("cellctl shim binary " + bin + " is not an absolute path env(1) runs as a program")
+		}
+		if RenderShim(form.template, fields["__CELL__"], fields["__CELL_HOME__"], fields["__GH_WRAP__"], bin) != script {
+			return "", true, errors.New(altered)
 		}
 		return bin, true, nil
 	}

@@ -88,6 +88,9 @@ func siblingDir(root, rel string, roots []kit.Root) string {
 			return r.Path
 		}
 	}
+	if filepath.IsAbs(rel) {
+		return rel
+	}
 	return filepath.Join(root, rel)
 }
 

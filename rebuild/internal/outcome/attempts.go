@@ -202,14 +202,21 @@ type Run struct {
 	Started, Finished   time.Time
 }
 
-// Runs lists a brief's runs from records whose attempts were checked, oldest record first.
-func Runs(records []Record) (runs []Run) {
+// Runs lists a brief's runs, oldest record first, and the sources of the records whose attempts do not read.
+func Runs(records []Record) (runs []Run, unreadable []string) {
 	records = slices.Clone(records)
 	slices.SortStableFunc(records, func(a, b Record) int { return cmp.Or(cmp.Compare(a.TS, b.TS), cmp.Compare(a.Name, b.Name)) })
 	for _, r := range records {
 		var f map[string]json.RawMessage
-		_ = json.Unmarshal(r.Raw, &f)
-		attempts, _ := CheckAttempts(f)
+		var attempts []Attempt
+		err := json.Unmarshal(r.Raw, &f)
+		if err == nil {
+			attempts, err = CheckAttempts(f)
+		}
+		if err != nil {
+			unreadable = append(unreadable, r.Source)
+			continue
+		}
 		for _, a := range attempts {
 			runs = append(runs, Run{r.Source, a.Attempt, a.Disposition, a.Reason, true, a.Started, a.Finished})
 		}
@@ -226,5 +233,5 @@ func Runs(records []Record) (runs []Run) {
 		}
 		runs = append(runs, run)
 	}
-	return runs
+	return runs, unreadable
 }

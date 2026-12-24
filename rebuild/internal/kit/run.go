@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -46,7 +47,9 @@ func Run(c ToolCall) ToolRun {
 		env = perfrec.ContextEnv(env, *c.Perf, true)
 	} else {
 		env = slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
-			return strings.HasPrefix(kv, "ASSAY_PERF_PARENT_INVOCATION_ID=")
+			k, _, _ := strings.Cut(kv, "=")
+			const parent = "ASSAY_PERF_PARENT_INVOCATION_ID"
+			return k == parent || runtime.GOOS == "windows" && strings.EqualFold(k, parent)
 		})
 	}
 	cmd.Env = UnsurfacedEchoEnv(env)
@@ -253,15 +256,20 @@ func checkCallout(path string) error {
 // because whoever can write one of those chooses the target.
 func resolveLinks(path string) (dest string, linkDirs []string, err error) {
 	const maxHops = 40
-	dest = "/"
+	separator := func(r rune) bool { return r < 0x80 && os.IsPathSeparator(uint8(r)) }
+	volume, root := filepath.VolumeName(path), string(filepath.Separator)
+	dest = volume + root
 	hops := 0
-	for rest := path; ; {
-		rest = strings.TrimLeft(rest, "/")
+	for rest := path[len(volume):]; ; {
+		rest = strings.TrimLeftFunc(rest, separator)
 		if rest == "" {
 			return dest, linkDirs, nil
 		}
-		comp, more, isDir := strings.Cut(rest, "/")
-		rest = more
+		comp, isDir := rest, false
+		if i := strings.IndexFunc(rest, separator); i >= 0 {
+			comp, isDir = rest[:i], true
+		}
+		rest = rest[len(comp):]
 		if comp == "." {
 			continue
 		}
@@ -289,20 +297,23 @@ func resolveLinks(path string) (dest string, linkDirs []string, err error) {
 		if err != nil {
 			return "", nil, err
 		}
-		if filepath.IsAbs(target) {
-			dest = "/"
-		}
-		if isDir {
-			target += "/"
+		if v := filepath.VolumeName(target); v != "" || target != "" && os.IsPathSeparator(target[0]) {
+			dest = or(v, volume) + root
+			target = target[len(v):]
 		}
 		rest = target + rest
 	}
 }
 
+func isAskpass(kv string) bool {
+	name, _, _ := strings.Cut(kv, "=")
+	return name == "SSH_ASKPASS" || runtime.GOOS == "windows" && strings.EqualFold(name, "SSH_ASKPASS")
+}
+
 // IsolatedGitEnv is the environment for a git that must see the repository alone: no inherited git setting, no system file, no prompt.
 func IsolatedGitEnv() []string {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(strings.ToUpper(kv), "GIT_") || strings.HasPrefix(kv, "SSH_ASKPASS=")
+		return strings.HasPrefix(strings.ToUpper(kv), "GIT_") || isAskpass(kv)
 	})
 	return append(env, "GIT_NO_REPLACE_OBJECTS=1", "GIT_ATTR_NOSYSTEM=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=")
 }

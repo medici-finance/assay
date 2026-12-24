@@ -63,3 +63,18 @@ func TestPlaceholder(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaceholderComments(t *testing.T) {
+	for block, want := range map[string]bool{
+		"## Human decision\n":                     false,
+		"<!-- to write -->\n":                     true,
+		"Decision-trigger: spec":                  true,
+		"Decision-trigger: spec <!<!-- x -->-- y": true, // what is left only looks like a comment
+		"<!-- a --> <!-- never closed":            false,
+		"Decision-trigger: spec\nPick one.":       false,
+	} {
+		if got := ruling.Placeholder(block); got != want {
+			t.Errorf("%q: %v; want %v", block, got, want)
+		}
+	}
+}

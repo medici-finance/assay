@@ -48,6 +48,10 @@ func ownedBy(owner string) string {
 
 // authorize gives the label's own spelling when the role may touch it.
 func authorize(label, role string) (string, error) {
+	if role = strings.TrimSpace(role); role == "" {
+		return "", kit.Refused("refused: no session role resolved — the label vocabulary is keyed on the " +
+			"session's App role and there is no flag that asserts one")
+	}
 	i := slices.IndexFunc(vocabulary, func(w word) bool { return strings.EqualFold(w.label, label) })
 	if i < 0 {
 		return "", kit.Refusedf("refused: label %q has no desklabel vocabulary entry — it belongs to no role this verb serves "+

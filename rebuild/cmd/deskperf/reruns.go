@@ -162,11 +162,13 @@ type briefRuns struct {
 	ByDisposition map[string]int `json:"byDisposition"`
 	ByReason      map[string]int `json:"byReason"`
 
-	runs []outcome.Run
+	runs       []outcome.Run
+	unreadable []string
 }
 
 func countRuns(brief string, records []outcome.Record) briefRuns {
-	b := briefRuns{Brief: brief, ByDisposition: map[string]int{}, ByReason: map[string]int{}, runs: outcome.Runs(records)}
+	b := briefRuns{Brief: brief, ByDisposition: map[string]int{}, ByReason: map[string]int{}}
+	b.runs, b.unreadable = outcome.Runs(records)
 	b.Runs = len(b.runs)
 	for _, r := range b.runs {
 		b.ByDisposition[r.Disposition]++
@@ -229,7 +231,11 @@ func reruns(args []string) error {
 		valid[r.Brief] = append(valid[r.Brief], r)
 	}
 	if *brief != "" {
-		return oneBrief(countRuns(*brief, valid[*brief]), *root, *days, invalid, *asJSON)
+		b := countRuns(*brief, valid[*brief])
+		for _, source := range b.unreadable {
+			invalid = append(invalid, invalidRecord{shownPath(*root, source), "attempts could not be decoded"})
+		}
+		return oneBrief(b, *root, *days, invalid, *asJSON)
 	}
 	all := []briefRuns{}
 	for b, rs := range valid {

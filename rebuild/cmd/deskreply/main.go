@@ -164,12 +164,23 @@ func (a *act) readBody(path string) error {
 		return err
 	}
 	a.row.BodyDigest = kit.Sha256Hex(a.body)
-	if n := change.WorkpadMarkers(string(a.body)); n > 1 {
+	if err := checkBody(a.body); err != nil {
+		return err
+	}
+	return change.CheckFindings(string(a.body), true)
+}
+
+func checkBody(body []byte) error {
+	if len(body) > maxComment {
+		return kit.Refusedf("refused: body is %d characters, over the forge's %d-character comment limit — "+
+			"write the body file fresh each time (`>`), never by appending the previous workpad to it (`>>`)", len(body), maxComment)
+	}
+	if n := change.WorkpadMarkers(string(body)); n > 1 {
 		return kit.Refusedf("refused: body carries the workpad marker line (%s) %d times — one workpad has exactly one; "+
 			"a body that embeds the previous workpad was appended to, not rewritten (write it fresh, never re-read the old workpad into it)",
 			change.WorkpadMarker, n)
 	}
-	return change.CheckFindings(string(a.body), true)
+	return nil
 }
 
 // here reads where this worktree stands and which repository it belongs to.
@@ -208,6 +219,9 @@ func here() (at change.Checkout, repo string, err error) {
 }
 
 func (a *act) open(role string) (err error) {
+	if owner, name, _ := strings.Cut(a.repo, "/"); owner == "" || name == "" {
+		return kit.Unverifiable("cannot parse owner/name from "+a.repo, nil)
+	}
 	c, err := forge.VerbCredential("deskreply", role, a.repo)
 	if err != nil {
 		return kit.Unverifiable("cannot mint "+role+" token for deskreply", err)
@@ -217,6 +231,13 @@ func (a *act) open(role string) (err error) {
 	a.forge, res, err = c.Open(role, a.repo)
 	a.target = res.Repo
 	return err
+}
+
+func viewed(pr *forge.PullRequest, number int) (*forge.PullRequest, error) {
+	if pr == nil || pr.State == "" || pr.HeadRef == "" {
+		return nil, kit.Unverifiable(fmt.Sprintf("the forge reported PR #%d without a state or head branch", number), nil)
+	}
+	return pr, nil
 }
 
 // connect opens the forge as the role to post as, once the change is known to be this worktree's own.
@@ -245,8 +266,8 @@ func (a *act) connect() error {
 	if err != nil {
 		return kit.Unverifiable("cannot read PR state — refuse rather than guess", err)
 	}
-	if pr.State == "" || pr.HeadRef == "" {
-		return kit.Unverifiable(fmt.Sprintf("the forge reported PR #%d without a state or head branch", a.pr), nil)
+	if pr, err = viewed(pr, a.pr); err != nil {
+		return err
 	}
 	a.url, a.row.Detail = pr.URL, pr.URL
 	switch pr.CrossRepo {
@@ -334,6 +355,9 @@ func (a *act) post(body, failed, logged, loggedPR, printedPR string) (*forge.Com
 	if err != nil {
 		return nil, kit.Unverifiable(failed, err)
 	}
+	if ref == nil { // it was posted; only where is not known
+		ref = &forge.CommentRef{}
+	}
 	if ref.URL != "" {
 		a.row.Detail = logged + ref.URL
 		fmt.Println(ref.URL)
@@ -346,6 +370,9 @@ func (a *act) post(body, failed, logged, loggedPR, printedPR string) (*forge.Com
 
 // workpad edits this role's newest visible workpad comment, or posts the first one.
 func (a *act) workpad(dryRun bool) error {
+	if err := checkBody(a.body); err != nil {
+		return err
+	}
 	own, ok := kit.RoleAppLogin(a.role)
 	if !ok {
 		return kit.Unverifiable("cannot resolve the "+a.role+" App identity (role \""+a.role+"\" is unbound in the roster) — "+

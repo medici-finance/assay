@@ -12,10 +12,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/medici-finance/assay/rebuild/internal/kit"
+	"github.com/medici-finance/assay/rebuild/internal/ownfile"
 )
 
 const maxResponse = 32 << 20
@@ -26,35 +26,6 @@ func readCapped(r io.Reader) ([]byte, error) {
 		return nil, fmt.Errorf("response body exceeds the %d-byte cap — refused, never read as a truncated answer", maxResponse)
 	}
 	return raw, err
-}
-
-func ensureCacheDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	if err = f.Chmod(0o700); err == nil {
-		err = checkPrivateHandle(f, true)
-	}
-	return errors.Join(err, f.Close())
-}
-
-func checkPrivateHandle(f *os.File, dir bool) error {
-	st, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if meta, ok := st.Sys().(*syscall.Stat_t); !ok || int(meta.Uid) != os.Geteuid() {
-		return fmt.Errorf("%s is not owned by the current user", f.Name())
-	}
-	perm := st.Mode().Perm()
-	if dir && st.IsDir() && perm == 0o700 || !dir && st.Mode().IsRegular() && perm == 0o600 {
-		return nil
-	}
-	return fmt.Errorf("%s must be a private directory (0700) or regular file (0600)", f.Name())
 }
 
 func checkPrivatePath(path string, dir bool, want os.FileInfo) error {
@@ -78,7 +49,7 @@ func checkPrivatePath(path string, dir bool, want os.FileInfo) error {
 func isPrivateFile(path string, fi os.FileInfo) bool { return checkPrivatePath(path, false, fi) == nil }
 
 func writeNewPrivate(path, content string) (os.FileInfo, error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := createPrivate(path)
 	if err != nil {
 		return nil, err
 	}
@@ -298,12 +269,7 @@ func Lstat(path string, sameDir bool) (target string, fi os.FileInfo, err error)
 }
 
 // OwnerOnly refuses a credential file others can read.
-func OwnerOnly(path string, fi os.FileInfo) error {
-	if perm := fi.Mode().Perm(); perm != 0o600 {
-		return fmt.Errorf("custody token file at %s has permissions %04o; must be 0600 — run: chmod 600 %s", path, perm, path)
-	}
-	return nil
-}
+func OwnerOnly(path string, fi os.FileInfo) error { return ownfile.OwnerOnly(path, fi) }
 
 // lockFile takes an exclusive lock beside a token file. The caller words the
 // three ways it can fail.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -200,6 +201,7 @@ func plainRules(n *yaml.Node) bool {
 var designedStatuses = []string{"in-progress", "implemented", "verified", "done"}
 
 func designProblems(v *View) (r report) {
+	merging, _ := v.delivering()
 	all, err := v.decisions()
 	if err != nil {
 		r.prob("decisions register unreadable: %v", err)
@@ -208,13 +210,20 @@ func designProblems(v *View) (r report) {
 	decisionFaults(&r, all)
 	for c := range v.cards(v.checked) {
 		day := leadingDayRe.FindStringSubmatch(c.File.Authored)
-		if !c.File.riskGated() || day == nil || day[1] <= designCutover || c.Row == nil || !in(c.Row.Status, designedStatuses...) {
+		if !c.File.riskGated() || day == nil || day[1] <= designCutover || c.Row == nil {
 			continue
+		}
+		status := strconv.Quote(c.Row.Status)
+		if !in(c.Row.Status, designedStatuses...) {
+			if !merging.names(path.Base(c.Stream.Dir), c.Row) && !merging.names(c.Stream.Name, c.Row) {
+				continue
+			}
+			status = fmt.Sprintf("implemented (PR #%d's Brief: trailer delivers it; reconcile moves the row from %q on merge)", merging.pr, c.Row.Status)
 		}
 		ref := strings.TrimSpace(c.File.Design)
 		switch {
 		case ref == "":
-			r.prob("%s: risk-gated brief at %s has no design: record — a brief authored after %s may not move to in-progress until an approved design-decision record (DR-<slug> under docs/streams/decisions/) is cited (spec/lifecycle-v1.md §4.4)", c.label(), strconv.Quote(c.Row.Status), designCutover)
+			r.prob("%s: risk-gated brief at %s has no design: record — a brief authored after %s may not move to in-progress until an approved design-decision record (DR-<slug> under docs/streams/decisions/) is cited (spec/lifecycle-v1.md §4.4)", c.label(), status, designCutover)
 		case !decisionIDRe.MatchString(ref):
 			r.prob("%s: design: %q is not a valid design-decision reference (want DR-<slug>, slug 10-20 chars of [a-z0-9-] starting and ending alphanumeric)", c.label(), ref)
 		case !slices.ContainsFunc(all, func(d Decision) bool { return d.ID == ref }):
@@ -225,7 +234,6 @@ func designProblems(v *View) (r report) {
 }
 
 func designGate(v *View) report {
-	notPullRequest()
 	r := designProblems(v)
 	all, err := v.decisions()
 	if err != nil {
@@ -241,13 +249,6 @@ func designGate(v *View) report {
 		}
 	}
 	return r
-}
-
-// notPullRequest stops a run that must judge the deliveries a pull request's body names.
-func notPullRequest() {
-	if in(os.Getenv("GITHUB_EVENT_NAME"), "pull_request", "pull_request_target") {
-		gap("the deliveries of a pull-request job")
-	}
 }
 
 type Deploy struct {
@@ -396,6 +397,23 @@ func drills(body string) (total, undrilled int) {
 	return total, undrilled
 }
 
+var looseHumanRe = regexp.MustCompile(`(?:^|[^0-9A-Za-z_-])human:(?:\s|$)`)
+
+// stampsOf visits the people named in the sign-off cells; a human: with no name visits as "".
+func stampsOf(rows []Brief, visit func(b *Brief, cell, name string)) {
+	for i := range rows {
+		b := &rows[i]
+		for _, cell := range [][2]string{{"Verified", b.Verified}, {"Reviewed", b.Reviewed}} {
+			for _, m := range humanStampRe.FindAllStringSubmatch(cell[1], -1) {
+				visit(b, cell[0], lower(m[1]))
+			}
+			if looseHumanRe.MatchString(cell[1]) {
+				visit(b, cell[0], "")
+			}
+		}
+	}
+}
+
 // operatorLoad says when the newest daily operator-load file has gone stale.
 func operatorLoad(v *View) (r report) {
 	const limit = 3
@@ -426,13 +444,24 @@ func gainedStamps(v *View) (r report) {
 		r.note("%s", "human-stamp guard: cannot resolve HEAD; running degraded (no gain detection on this run)")
 	case head != base:
 		for _, s := range v.streams {
-			old, err := v.git.show(base, s.readmeRel())
-			if now, _ := v.read(s.Dir + "/README.md"); err != nil || string(old) != string(now) {
-				gap("human stamps gained on a branch: " + s.Name)
+			was := map[string]bool{}
+			if raw, err := v.git.show(base, s.readmeRel()); err == nil {
+				if name, rows, ok := boardRows(string(raw)); ok && name == s.Name {
+					stampsOf(rows, func(b *Brief, cell, name string) { was[b.Num+cell+name] = true })
+				}
 			}
+			stampsOf(s.Briefs, func(b *Brief, cell, name string) {
+				switch {
+				case was[b.Num+cell+name]:
+				case name == "":
+					addOnce(&r.P, fmt.Sprintf(`%s/brief-%s: %s cell gained an ambiguous human: token (a bare "human:" with no name character immediately after the colon, e.g. "human: name" with a separating space) — the done-gate does not count it as naming a human, it is not a stamp verify-gate-close.yml writes, and it cannot be parsed to a name. Treated as an unauthorized human-stamp gain: write the canonical form human:<name> with no space.`, s.Name, b.Num, cell))
+				default:
+					addOnce(&r.P, fmt.Sprintf("%s/brief-%s: %s cell gained human:%s — verify-gate-close.yml is the sole permitted writer of human:<name> sign-off stamps in stream-README Verified/Reviewed cells, running only when the allowlisted human reviewer closes a verify-gate issue in the writer workflow's home repo. This stamp was added via a PR branch or other path the --lint gate checks and is rejected. The control is structural (branch-vs-main): the gate constrains WHERE a stamp may be written, not who may write it.", s.Name, b.Num, cell, name))
+				}
+			})
 		}
 	}
-	return r
+	return r.sorted()
 }
 
 // drivePlans checks the generated regions in drive plans.
