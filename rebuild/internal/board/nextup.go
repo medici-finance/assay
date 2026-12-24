@@ -33,6 +33,18 @@ const historyFile = "docs/streams/.history.jsonl"
 var humanActs = []string{"record", "act_id", "category", "taxonomy", "brief_uuids", "attribution", "effects", "submission",
 	"initiator_role", "executor_role"}
 
+func refuseHumanAct(line []byte) error {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(line, &members) == nil {
+		for _, k := range humanActs {
+			if _, ok := members[k]; ok {
+				return errors.New("history line carries a human-act or actor member; the board historian records status transitions only and refuses it (member value not shown)")
+			}
+		}
+	}
+	return nil
+}
+
 func (v *View) statusMoves() ([]historyEvent, error) { return v.historyAt(historyFile) }
 
 func (v *View) historyAt(name string) (events []historyEvent, err error) {
@@ -54,13 +66,8 @@ func (v *View) historyAt(name string) (events []historyEvent, err error) {
 		if len(line) == 0 {
 			continue
 		}
-		var members map[string]json.RawMessage
-		if json.Unmarshal(line, &members) == nil {
-			for _, k := range humanActs {
-				if _, ok := members[k]; ok {
-					return nil, fmt.Errorf("%s: %w", file, errors.New("history line carries a human-act or actor member; the board historian records status transitions only and refuses it (member value not shown)"))
-				}
-			}
+		if err := refuseHumanAct(line); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
 		}
 		var e historyEvent
 		if err := json.Unmarshal(line, &e); err != nil {
