@@ -32,6 +32,7 @@ type Options struct {
 	StaleIssueDays     int
 	Span, Overflow     int
 	StandingAge, Flood int
+	Tally              *int // with several roots, where each run adds its count in place of a verdict
 }
 
 // View is one repository as one run sees it: every file, git object and parse is read once.

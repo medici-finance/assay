@@ -200,6 +200,8 @@ func (v *View) printNotices(notices []string) *noticeReport {
 
 func (v *View) verdict(rep *noticeReport, n int) {
 	switch {
+	case v.Tally != nil:
+		*v.Tally += n
 	case len(v.unbuilt) > 0:
 	case v.Mode == "lint" && v.JSON:
 		rep.verdictJSON(os.Stdout, n)
@@ -313,16 +315,25 @@ func placeholders(v *View) (r report) {
 	return r
 }
 
+// archivedPlaceholders finds work moved out of sight, under done/, before it was done.
 func archivedPlaceholders(v *View) (r report) {
 	for _, s := range v.checked {
-		entries, _ := v.readDir(filepath.Join(s.Dir, "archive"))
+		dir := filepath.Join(s.Dir, "done")
+		entries, _ := v.readDir(dir)
 		for _, e := range entries {
 			if placeholderRe.MatchString(e.Name()) {
 				gap("archived placeholder briefs: " + s.Dir)
 			}
+			num, ok := briefNum(e.Name())
+			if !ok || !isBriefPath(e.Name()) {
+				continue
+			}
+			if row := s.row(num); row != nil && row.Status != "done" && !isWithdrawn(row.Status) {
+				r.prob("%s: brief under %s/ has README-row status %q — only `status: done` (or `withdrawn`) work may be archived (no parking active work out of sight)", filepath.Join(dir, e.Name()), "done", row.Status)
+			}
 		}
 	}
-	return r
+	return r.sorted()
 }
 
 func fixtureCorpora(v *View) (r report) {

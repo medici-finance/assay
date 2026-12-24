@@ -170,9 +170,6 @@ func (a *args) checkRoots(cfg *board.Config) int {
 		}
 		return d.Run(a.roots)
 	}
-	if len(a.roots) > 1 {
-		return gapExit("more than one --root")
-	}
 	for _, n := range []*int{&a.standingAge, &a.flood, &a.staleIssueDays} {
 		if *n < 0 {
 			*n = 7
@@ -184,9 +181,17 @@ func (a *args) checkRoots(cfg *board.Config) int {
 	if a.overflow < 0 {
 		a.overflow = a.span
 	}
-	v := board.NewView(a.roots[0], cfg, board.Options{Mode: mode, Budget: a.budget, Changed: changed, Scope: a.scope,
+	opts := board.Options{Mode: mode, Budget: a.budget, Changed: changed, Scope: a.scope,
 		AllowEmptyRoot: a.allowEmpty, RequireClaims: a.requireClaims, RecordBase: a.recordBase, ShowAll: a.all, JSON: a.json,
-		StaleIssueDays: a.staleIssueDays, Span: a.span, Overflow: a.overflow, StandingAge: a.standingAge, Flood: a.flood})
+		StaleIssueDays: a.staleIssueDays, Span: a.span, Overflow: a.overflow, StandingAge: a.standingAge, Flood: a.flood}
+	if len(a.roots) > 1 {
+		code, missing := board.RunRoots(a.roots, cfg, opts)
+		if len(missing) > 0 {
+			return gapExit(missing...)
+		}
+		return code
+	}
+	v := board.NewView(a.roots[0], cfg, opts)
 	code := v.Run()
 	if missing := v.Unbuilt(); len(missing) > 0 {
 		return gapExit(missing...)
