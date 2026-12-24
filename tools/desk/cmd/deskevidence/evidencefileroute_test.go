@@ -229,6 +229,23 @@ func TestWholeFileEvidenceLands(t *testing.T) {
 	}
 }
 
+// A branch copy the forge did not show whole is nothing to compare against, so a whole-file
+// landing over it writes nothing.
+func TestWholeFileUnreadRefuses(t *testing.T) {
+	for _, target := range []string{staleTarget, "docs/streams/x/README.md"} {
+		f, errBuf := setupFake(t)
+		admitOnPlan(stalePlan)
+		branch := evidenceOf(rowOne, rowTwo)
+		f.setFile(target, branch)
+		f.fileKinds = map[string]string{target: deskkit.FileKindUnproven}
+		code := run([]string{"example-org/tracker", "main", "--evidence-file", target,
+			"--root", rootWithFile(t, target, evidenceOf(rowOne)), "--allow-shrink"})
+		if code != deskkit.ExitUnverifiable || len(f.writes) != 0 || f.files[target] != branch {
+			t.Fatalf("%s: exit=%d writes=%+v: %s", target, code, f.writes, errBuf)
+		}
+	}
+}
+
 // plainIndex is a stream README without the briefs-table markers.
 const (
 	plainIndex = "docs/streams/x/README.md"
