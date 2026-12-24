@@ -293,6 +293,13 @@ func controller(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if ip := os.Getenv("POD_IP"); ip != "" {
+		_, port, err := net.SplitHostPort(env("LISTEN", ":8080"))
+		if err != nil {
+			return fmt.Errorf("LISTEN: %w", err)
+		}
+		cfg.Self = net.JoinHostPort(ip, port)
+	}
 	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Verifier: verifier, Reviewer: reviewer,
 		Forge: forge.NewGitHub(need["FORGE_URL"], gitURL, tokens)})
 	srv := server.NewHTTP(env("LISTEN", ":8080"), (&server.Server{C: c, Cfg: scfg, Log: log}).Handler())

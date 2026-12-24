@@ -69,7 +69,13 @@ func (s *Server) Handler() http.Handler {
 		if err := s.C.Seen(r.Context(), id); err != nil {
 			return err
 		}
-		return reply(w, api.Heartbeat{})
+		// The answer is held back for a while, so that a stop reaches the worker as it happens and not when it asks again.
+		for end := time.Now().Add(2500 * time.Millisecond); r.URL.Query().Has("wait") && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if s.C.Halted() || r.Context().Err() != nil {
+				break
+			}
+		}
+		return reply(w, api.Heartbeat{Stop: s.C.Halted()})
 	}))
 	mux.HandleFunc("POST /attempt/checkpoint", s.attempt(s.upload(true)))
 	mux.HandleFunc("POST /attempt/result", s.attempt(s.upload(false)))
@@ -161,7 +167,7 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
 	})
-	return mux
+	return s.standby(mux)
 }
 
 func bearer(r *http.Request) string {

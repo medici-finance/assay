@@ -61,8 +61,9 @@ For `deskclaim-ref`, `verifyloop`, `verifyrun` and `deskevidence`, in this order
    declared files are a grammar of their own (`statusgen/briefdoc/declared.go`), and a job that is checked again must not stop what depends on it.
 7. **Same tools for the rows.** Prove the worker image holds what `images/verify-runner` holds. Decide which rows for a host, service,
    cluster or person fleet will run. They hold the job today.
-8. **Agreement test.** Run `verifyrun` and fleet on the same landed commits and compare every row. Any difference needs an
-   explanation before `verifyrun` goes.
+8. **Agreement test.** Begun (`docs/agreement.md`): 32 of 146 landed briefs, 245 rows, 241 agree. No row passed on fleet that fails on
+   its own. `verifyrun` stays: 114 briefs are not compared, 33 rows need a tool, a roster or a network that the worker lacks, and the
+   lane that writes evidence today (`--in-container`) was not run.
 9. **Human sign-off.** Half done. Fleet writes the evidence the sign-off needs, and says that its operator approved the change. It does not
    write the `human:` stamp: an operator token names no person, and only `verify-gate-close.yml` may write that. The person signs off as
    today. Whether fleet may do it is the owner's decision.

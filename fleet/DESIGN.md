@@ -7,7 +7,7 @@ the result on the exact commit that will land, lands it once, and records everyt
 
 | Command | Runs as | Holds | Runs untrusted code |
 |---|---|---|---|
-| `fleet controller` | Deployment `fleet-controller`, 1 replica, namespace `fleet` | database DSN, forge key, model key, attempt-token secret | no |
+| `fleet controller` | Deployment `fleet-controller`, 2 replicas (one leads, one stands by), namespace `fleet` | database DSN, forge key, model key, attempt-token secret | no |
 | `fleet worker` | bare Pod per attempt, namespace `fleet-work`, no service-account token | its own attempt token only | yes |
 | `fleet stop / resume / status / submit / approve / import` | operator command line, over the controller's HTTP API (`stop` can also write the database directly) | operator token | no |
 | `fleet-fakes` | test only: fake GitHub and fake model | nothing real | no |
@@ -93,7 +93,7 @@ The old board tools read briefs, `STATUS.md` and `docs/streams/verify-outcomes`,
 ## Attempt API (worker -> controller), `Authorization: Bearer <attempt token>`
 
 * `GET  /attempt` -> `Spec` JSON (see `internal/api/types.go`)
-* `POST /attempt/heartbeat` -> `{"stop":bool}`; every 3 s. 410 = no longer current: kill everything and exit.
+* `POST /attempt/heartbeat` -> `{"stop":bool}`; answered after at most 2.5 s, or at once when a stop comes; any controller answers. 410 = no longer current: kill everything and exit.
 * `POST /attempt/checkpoint` body = git bundle; saved so a replacement attempt resumes from it.
 * `POST /attempt/result` multipart-free JSON `Result`; bundle is base64 (limit 64 MiB). 200 also for an identical repeat.
 * `GET  /git/<repo-id>/...` read-only smart HTTP: `main` and `refs/fleet/attempt-base/<attempt>` (base, or candidate for checks)

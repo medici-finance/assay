@@ -230,3 +230,29 @@ func TestANewControllerWaitsForAStop(t *testing.T) {
 		t.Errorf("%d workers were started before the stop arrived", n)
 	}
 }
+
+// Two controllers: one leads and is the one the other sends requests to. When it ends, the other takes over within seconds.
+func TestTheOtherControllerTakesOver(t *testing.T) {
+	r := newRig(t)
+	run := func(self string) (*Controller, func()) {
+		c := r.still(t)
+		c.Cfg.Self = self
+		ctx, cancel := context.WithCancel(context.Background())
+		ended := make(chan struct{})
+		go func() { defer close(ended); _ = c.Run(ctx) }()
+		return c, func() { cancel(); <-ended }
+	}
+	a, endA := run("a:1")
+	eventually(t, "a leads", a.Leads)
+	b, endB := run("b:1")
+	defer endB()
+	eventually(t, "b has the repository", func() bool { b.mainMu.Lock(); defer b.mainMu.Unlock(); return b.main != "" })
+	if b.Leads() || r.text(t, `SELECT leader FROM control`) != "a:1" {
+		t.Error("two controllers lead, or the wrong one is named")
+	}
+	endA()
+	if a.Leads() {
+		t.Error("a controller that ended still leads")
+	}
+	eventually(t, "b takes over", func() bool { return b.Leads() && r.text(t, `SELECT leader FROM control`) == "b:1" })
+}

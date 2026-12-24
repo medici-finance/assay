@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -28,6 +29,7 @@ import (
 
 // Config is fixed for the life of the process. Limits that the owner changes live in the control table.
 type Config struct {
+	Self          string        // host:port at which the other controllers reach this one; "" when there is no other
 	Settle        time.Duration // a new controller waits this long before it starts or writes anything
 	Repo          string        // owner/name
 	Origin        string        // its git URL on the forge
@@ -89,6 +91,7 @@ type Controller struct {
 	inflight map[string]bool // lanes with a forge write running
 	pauseTo  time.Time
 	halted   bool
+	leads    atomic.Bool
 	go_      context.Context // forge writes run under this; a stop cancels it
 	cancelGo context.CancelFunc
 
@@ -103,6 +106,9 @@ func New(d Deps) *Controller {
 	c.go_, c.cancelGo = context.WithCancel(context.Background())
 	return c
 }
+
+// Leads says whether this controller runs the loop.
+func (c *Controller) Leads() bool { return c.leads.Load() }
 
 // Wake makes the loop run now rather than at its next tick.
 func (c *Controller) Wake() {
@@ -137,6 +143,10 @@ func (c *Controller) Run(ctx context.Context) error {
 	defer wg.Wait()
 	wg.Add(1)
 	go func() { defer wg.Done(); c.watchStop(ctx) }()
+	if c.Cfg.Self != "" {
+		wg.Add(1)
+		go func() { defer wg.Done(); c.warm(ctx) }()
+	}
 	for ctx.Err() == nil {
 		if err := c.lead(ctx); err != nil && ctx.Err() == nil {
 			c.Log.Warn("not leading", "err", err)
@@ -144,6 +154,18 @@ func (c *Controller) Run(ctx context.Context) error {
 		sleep(ctx, time.Second)
 	}
 	return ctx.Err()
+}
+
+// warm keeps the mirror of a controller that stands by near main, so that it can take over at once. A slow forge does not hold up that.
+func (c *Controller) warm(ctx context.Context) {
+	for ; ctx.Err() == nil; sleep(ctx, 30*time.Second) {
+		if c.Leads() {
+			continue
+		}
+		if _, err := c.mainWithin(ctx, 30*time.Second); err != nil && ctx.Err() == nil {
+			c.Log.Warn("standing by without main", "err", err)
+		}
+	}
 }
 
 // watchStop makes a stop take effect at once, whatever the loop is busy with and whichever controller leads.
@@ -180,6 +202,13 @@ func (c *Controller) Halt(stopped bool) {
 	c.halted = stopped
 }
 
+// Halted says whether this controller has seen a stop.
+func (c *Controller) Halted() bool {
+	c.effectMu.Lock()
+	defer c.effectMu.Unlock()
+	return c.halted
+}
+
 func (c *Controller) lead(ctx context.Context) error {
 	conn, err := c.DB.Acquire(ctx)
 	if err != nil {
@@ -197,6 +226,15 @@ func (c *Controller) lead(ctx context.Context) error {
 			_ = conn.Conn().Close(u)
 		}
 	}()
+	// A leader whose node vanished sends no goodbye. Without these its lock would stay for two hours.
+	if _, err := conn.Exec(ctx, `SET tcp_keepalives_idle=5; SET tcp_keepalives_interval=3; SET tcp_keepalives_count=3`); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(ctx, `UPDATE control SET leader=$1`, c.Cfg.Self); err != nil {
+		return err
+	}
+	c.leads.Store(true)
+	defer c.leads.Store(false)
 	// Workers of a database that was since restored may still run. Attempt numbers start above the clock's seconds, so that none is
 	// given out twice and no old token opens a new attempt.
 	if _, err := conn.Exec(ctx, `SELECT setval('attempts_id_seq', greatest((SELECT last_value FROM attempts_id_seq), extract(epoch FROM now())::bigint))`); err != nil {

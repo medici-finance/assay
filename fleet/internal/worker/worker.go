@@ -51,7 +51,7 @@ func (c *Config) defaults() {
 			*d = v
 		}
 	}
-	set(&c.Beat, 3*time.Second)
+	set(&c.Beat, 500*time.Millisecond)
 	set(&c.Checkpoint, 2*time.Minute)
 	set(&c.Backoff, 500*time.Millisecond)
 	set(&c.StartWait, 2*time.Minute)
@@ -243,7 +243,7 @@ func (w *worker) heartbeat(ctx context.Context, last time.Time) {
 			return
 		}
 		sent := time.Now()
-		b, err := w.call(ctx, http.MethodPost, "/attempt/heartbeat", "", nil, min(left, 5*time.Second))
+		b, err := w.call(ctx, http.MethodPost, "/attempt/heartbeat?wait", "", nil, min(left, 5*time.Second))
 		var hb api.Heartbeat
 		if err == nil && json.Unmarshal(b, &hb) == nil {
 			if hb.Stop {

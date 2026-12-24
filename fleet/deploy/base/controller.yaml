@@ -4,8 +4,6 @@ metadata:
   name: fleet-controller
   namespace: fleet
 spec:
-  # There is one controller, so waiting for its probe helps nobody: a stop pressed while it starts must reach it at once.
-  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: fleet-controller
   ports:
@@ -17,7 +15,8 @@ metadata:
   name: fleet-controller
   namespace: fleet
 spec:
-  replicas: 1
+  # One leads; the other stands by, so that a stop is taken at once and work goes on when a controller dies.
+  replicas: 2
   strategy: {type: Recreate}
   selector:
     matchLabels:
@@ -29,6 +28,11 @@ spec:
     spec:
       serviceAccountName: fleet-controller
       terminationGracePeriodSeconds: 15
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app.kubernetes.io/name: fleet-controller}}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -45,6 +49,8 @@ spec:
             - configMapRef: {name: fleet-config}
           env:
             - {name: HOME, value: /tmp}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
             - {name: GODEBUG, value: multipathtcp=0}
             # Below the limit by what the git processes it starts need.
             - {name: GOMEMLIMIT, value: 1200MiB}
@@ -69,7 +75,7 @@ spec:
             failureThreshold: 300
           readinessProbe:
             httpGet: {path: /healthz, port: http}
-            periodSeconds: 3
+            periodSeconds: 1
             timeoutSeconds: 3
           livenessProbe:
             httpGet: {path: /healthz, port: http}

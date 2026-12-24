@@ -39,7 +39,7 @@ if [ -z "$keep" ]; then
 fi
 
 k -n fleet rollout restart deployment/fake-forge deployment/fake-model >/dev/null
-k -n fleet scale deployment/fleet-controller --replicas=1 >/dev/null
+k -n fleet scale deployment/fleet-controller --replicas=2 >/dev/null
 for d in fake-forge fake-model fleet-controller; do k -n fleet rollout status "deployment/$d" --timeout=300s; done
 echo "main of $repo: $(in_forge git -c safe.directory='*' --git-dir "/data/$repo.git" rev-parse main)"
 echo "scripts: $(k -n fleet exec deployment/fake-model -- sh -c 'ls /scripts | wc -l')"
