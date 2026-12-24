@@ -86,11 +86,10 @@ func TestRulesFire(t *testing.T) {
 }
 
 func TestAGapIsNeverAPass(t *testing.T) {
-	root := repo(t, map[string]string{"docs/streams/alpha/README.md": goodStream, "docs/streams/alpha/brief-01-first.md": "---\nbrief: alpha/01\nschema: brief-v4\n---\n"})
-	v := NewView(root, &Config{}, Options{Mode: "lint"})
-	v.Run()
-	if !slices.ContainsFunc(v.Unbuilt(), func(s string) bool { return strings.Contains(s, "brief-v4") }) {
-		t.Errorf("a version 4 brief left no gap: %q", v.Unbuilt())
+	v := NewView(repo(t, map[string]string{"docs/streams/alpha/README.md": goodStream}), &Config{}, Options{Mode: "lint"})
+	v.try("rule", func() { gap("something") })
+	if got := v.Unbuilt(); !slices.Equal(got, []string{"rule: something"}) {
+		t.Errorf("the gap left %q", got)
 	}
 }
 
