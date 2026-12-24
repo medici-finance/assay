@@ -53,7 +53,8 @@ Three earlier patches each closed one path by which a held brief was re-dispatch
    listed in `deferred_rows`, so the verifier records them as unrun and runs the rest.
 2. **#8874**: registry and container-runtime Verify rows are classed as the online lane.
 3. **#2410 / #1396**: wake receipts. A failed or blocked run lands a receipt, and the planner
-   holds the brief until an input changes or its blocker closes.
+   holds the brief until an input changes or its blocker closes (`docs/verify-wake.md` has
+   the full table).
 
 Each patch added a second reading of the same fact, the brief's held state, alongside the
 board's. Any brief shape that one reading saw and the other missed came back as a new
