@@ -67,7 +67,6 @@ var canonicalToolKeys = map[string]struct{}{
 	"deskboard":         {},
 	"deskboot":          {},
 	"deskcalibrate":     {},
-	"deskclaim":         {},
 	"deskclaim-ref":     {},
 	"deskclose":         {},
 	"deskcomms":         {},

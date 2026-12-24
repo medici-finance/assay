@@ -141,8 +141,8 @@ func TestPerfPrivateHandoff(t *testing.T) {
 // Regression: a real instrumented claim child across the untyped runner boundary
 // must not inherit the dispatcher's own stale parent invocation.
 func TestPerfUntypedClaimChildParent(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "deskclaim")
-	build := exec.Command("go", "build", "-o", bin, "../deskclaim")
+	bin := filepath.Join(t.TempDir(), "deskclaim-ref")
+	build := exec.Command("go", "build", "-o", bin, "../deskclaim-ref")
 	if out, err := goquiet.Cmd(build).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)
 	}
@@ -166,7 +166,7 @@ func TestPerfUntypedClaimChildParent(t *testing.T) {
 			if err := json.Unmarshal([]byte(line), &row); err != nil {
 				t.Fatal(err)
 			}
-			if row.Tool != "deskclaim" || row.Schema != perfrec.SchemaV3 {
+			if row.Tool != "deskclaim-ref" || row.Schema != perfrec.SchemaV3 {
 				continue
 			}
 			found = true

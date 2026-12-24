@@ -22,7 +22,7 @@ schema: brief-v2
 authored: 2026-09-02 by a worker-desk authoring session, from a 24-hour transcript sweep across
   fifteen desk-role and worker sessions (tallied per session)
 sources:
-  - "freshness-checked 2026-09-02 @ 547b708 — `tools/desk/cmd/deskclaim/claim.go` § cmdAcquire builds `ClaimConfig{ClaimsDir, StaleClaim}` with NO `BranchActive`; `tools/desk/internal/deskkit/claim.go` § isStale returns not-stale whenever a branch is recorded and `BranchActive == nil` (\"cannot prove inactive => conservative, do not steal\"); verbs are `acquire`, `release`, `list` only — no probe verb; the acquire audit line is identical for a fresh acquire and a reclaim."
+  - "freshness-checked 2026-09-02 @ 547b708 — `547b708:tools/desk/cmd/deskclaim/claim.go` § cmdAcquire builds `ClaimConfig{ClaimsDir, StaleClaim}` with NO `BranchActive`; `tools/desk/internal/deskkit/claim.go` § isStale returns not-stale whenever a branch is recorded and `BranchActive == nil` (\"cannot prove inactive => conservative, do not steal\"); verbs are `acquire`, `release`, `list` only — no probe verb; the acquire audit line is identical for a fresh acquire and a reclaim."
   - "The engine that DOES wire the probe, and the comment warning that Branch alone makes claims un-reclaimable: `tools/desk/internal/loopengine/engine.go` (Config.BranchActive) and `tools/desk/internal/loopengine/claim.go`."
   - "The liveness evidence `deskwt` already reads for the same question: `tools/desk/cmd/deskwt/lockreclaim.go` § readSessionBeacon / judgeLock (a session's roster beacon), and `branchcollision.go` § branchHolders (a branch checked out in a registered worktree)."
   - "The library API this stays on top of: `deskkit.Acquire`, `deskkit.IsStale`, `deskkit.ReleaseMatching` (`claim.go`), which already serialise the whole create-or-reclaim decision under one flock."
@@ -51,11 +51,10 @@ unreadable claim is never stolen). Independence: the probe fails on a wrong live
 the age floor on a wrong clock, the flock on a filesystem without locking — different reasons,
 different components. This brief adds the probe and must not touch the other two.
 
+The brief's other files were the claim, liveness, main and test files of the `deskclaim` command. They were deleted with it
+(changelog entry fleet-retire-deskclaim).
+
 files:
-- `tools/desk/cmd/deskclaim/claim.go` (`cmdAcquire` wires `BranchActive`; new `cmdStale`)
-- `tools/desk/cmd/deskclaim/liveness.go` (planned) — the probe, composed from the two signals
-- `tools/desk/cmd/deskclaim/main.go` (usage, `stale` dispatch)
-- `tools/desk/cmd/deskclaim/*_test.go`
 - `tools/desk/README.md` (contract)
 
 facts:

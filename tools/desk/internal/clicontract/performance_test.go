@@ -112,7 +112,6 @@ var parserArgs = map[string][]string{
 	"cellctl":       {"show", "nosuchcell"},
 	"deskboard":     {"nextup"},
 	"deskboot":      {"worker-desk", "--dry-run"},
-	"deskclaim":     {"list"},
 	"deskclaim-ref": {"list"},
 	"deskdispatch":  nil,
 	"deskfleet":     {"labels", "--forge", "github", "--repo", "example/project", "--dry-run"},
