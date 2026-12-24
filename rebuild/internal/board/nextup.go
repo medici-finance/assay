@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -56,6 +57,9 @@ func (v *View) historyAt(name string) (events []historyEvent, err error) {
 	if missing(file) {
 		return nil, nil
 	}
+	if fault := (*fs.PathError)(nil); errors.As(err, &fault) && fault.Op == "read" {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +75,7 @@ func (v *View) historyAt(name string) (events []historyEvent, err error) {
 		}
 		var e historyEvent
 		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, fmt.Errorf("%s: malformed history line: %w", file, err)
+			return nil, fmt.Errorf("%s: malformed history line: %s", file, strings.Replace(err.Error(), "historyEvent", "HistoryEntry", 1))
 		}
 		events = append(events, e)
 	}

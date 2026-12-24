@@ -363,10 +363,16 @@ func (v *View) rewriteTable(s *Stream) (changed bool, err error) {
 	if !ok {
 		return false, fmt.Errorf("%s: board: generated but no %s / %s markers around the Briefs table", path, tableBegin, tableEnd)
 	}
-	next := before + "\n" + v.renderTable(s, region) + "\n" + after
-	if next == string(raw) {
+	return v.rewriteRegion(path, string(raw), before, v.renderTable(s, region), after)
+}
+
+// rewriteRegion writes a file with a new region between its markers, unless that is what it has.
+func (v *View) rewriteRegion(path, was, before, region, after string) (changed bool, err error) {
+	next := before + "\n" + region + "\n" + after
+	if next == was {
 		return false, nil
 	}
+	delete(v.files, path)
 	err = os.WriteFile(path, []byte(next), 0o644)
 	return err == nil, err
 }

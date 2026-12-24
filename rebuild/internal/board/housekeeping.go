@@ -166,21 +166,28 @@ func readmeTables(v *View) (r report) {
 	return r
 }
 
-// milestoneRegions finds milestone tables that no plan stands behind. A stream with a plan ends the run while it is read.
+// milestoneRegion finds a README's milestone table: whether either marker is there, and whether it is well formed.
+func milestoneRegion(text string) (before, region, after string, present, ok bool) {
+	begin, end := strings.Index(text, mileBegin), strings.Index(text, mileEnd)
+	present = begin >= 0 || end >= 0
+	if begin < 0 || strings.Count(text, mileBegin) != 1 || strings.Count(text, mileEnd) != 1 || overlapsTable(text, begin, end+len(mileEnd)) {
+		return "", "", "", present, false
+	}
+	before, region, after, ok = between(text, mileBegin, mileEnd)
+	return before, region, after, present, ok
+}
+
+// milestoneRegions finds milestone tables that no plan stands behind.
 func milestoneRegions(v *View) (r report) {
 	for _, s := range v.checked {
 		raw, err := v.read(s.Dir + "/README.md")
 		if err != nil {
 			continue
 		}
-		text := string(raw)
-		begin, end := strings.Index(text, mileBegin), strings.Index(text, mileEnd)
-		if begin < 0 && end < 0 {
-			continue
-		}
-		if begin < 0 || end < begin || strings.Count(text, mileBegin) != 1 || strings.Count(text, mileEnd) != 1 || overlapsTable(text, begin, end+len(mileEnd)) {
+		_, _, _, present, ok := milestoneRegion(string(raw))
+		if present && !ok {
 			r.prob("%s README: malformed milestone region — need exactly one %s then one %s, outside the Briefs region", s.Name, mileBegin, mileEnd)
-		} else {
+		} else if present {
 			r.prob("%s README: milestone region on a stream that has not opted in to milestone-v1 — remove the markers; a legacy or outline stream gets no milestones", s.Name)
 		}
 	}

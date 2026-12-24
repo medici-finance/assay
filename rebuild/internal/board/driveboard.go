@@ -197,16 +197,22 @@ var heartbeatRe = regexp.MustCompile(`(?m)^_last regen: .*_[[:space:]]*$`)
 
 // driveRegion is the part of a plan file the tool writes.
 func driveRegion(content, slug string) (string, bool) {
+	start, end := regionBounds(content, slug)
+	return content[max(start, 0):end], start >= 0
+}
+
+// regionBounds is where the section on a drive stands in its plan file, or -1.
+func regionBounds(content, slug string) (start, end int) {
 	at := strings.Index(content, regionBegin+slug+" ")
 	if at < 0 {
-		return "", false
+		return -1, 0
 	}
-	_, after, ok := strings.Cut(content[at:], "\n")
-	if !ok {
-		return "", false
+	_, after, _ := strings.Cut(content[at:], "\n")
+	start = len(content) - len(after)
+	if n := strings.Index(after, regionEnd); n >= 0 {
+		return start, start + n
 	}
-	region, _, ok := strings.Cut(after, regionEnd)
-	return region, ok
+	return -1, 0
 }
 
 // sameRegion compares two renders of a section, whenever each was made.

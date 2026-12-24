@@ -85,25 +85,29 @@ func subcommand(name string, args []string) int {
 
 // verbs are the subcommands that are built.
 var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
-	"backfill":           board.Backfill,
-	"conform":            board.Conform,
-	"enforcement-status": board.EnforcementStatus,
-	"evidenceverdict":    board.EvidenceVerdict,
-	"human-name":         board.HumanName,
-	"lint":               board.NamedLint,
-	"migrate":            board.Migrate,
-	"outcomes":           board.Outcomes,
-	"patterns":           board.Patterns,
-	"phantoms":           board.Phantoms,
-	"rowread":            board.RowRead,
-	"verifyclosure":      board.VerifyClosure,
-	"verify-gate-close":  board.VerifyGateClose,
-	"withdrawal-audit":   board.WithdrawalAudit,
+	"backfill":            board.Backfill,
+	"conform":             board.Conform,
+	"delivery-bind":       board.DeliveryBind,
+	"enforcement-status":  board.EnforcementStatus,
+	"evidenceverdict":     board.EvidenceVerdict,
+	"human-name":          board.HumanName,
+	"lifecycle-preflight": board.LifecyclePreflight,
+	"lint":                board.NamedLint,
+	"migrate":             board.Migrate,
+	"reconcile":           board.Reconcile,
+	"regen":               board.Regen,
+	"outcomes":            board.Outcomes,
+	"patterns":            board.Patterns,
+	"phantoms":            board.Phantoms,
+	"rowread":             board.RowRead,
+	"verifyclosure":       board.VerifyClosure,
+	"verify-gate-close":   board.VerifyGateClose,
+	"withdrawal-audit":    board.WithdrawalAudit,
 }
 
-var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "witnessdigest", "delivery-bind",
+var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "witnessdigest",
 	"preview-stamps", "receipt", "verifyrun", "verifyflip", "mergecheck", "shardcheck",
-	"reconcile", "regen", "instance", "runtime-resource", "brief",
+	"instance", "runtime-resource", "brief",
 	"context", "init", "newbrief", "acceptance-route", "milestone-report"}
 
 func (a *line) run() int {

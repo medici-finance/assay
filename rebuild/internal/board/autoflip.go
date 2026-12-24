@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -49,6 +50,8 @@ type deliveredPull struct {
 	patches       map[string]string
 	heads         map[string]string // files as the pull request left them
 	base, trunk   string
+	merge, tip    string // the merge commit and the last commit of the branch
+	commits       int
 	trailers      int
 	briefs        []string
 	reviews       []pullReview
@@ -93,7 +96,17 @@ func (v *View) AutoFlipModel(dryRun, check bool) int {
 	if err := v.open(false); err != nil {
 		return failed(1, err)
 	}
-	c := &closer{v: v, forge: githubClosing{}}
+	c := v.newCloser("")
+	all, err := c.closeAll(dryRun)
+	if err != nil {
+		return failed(1, err)
+	}
+	return c.report(all, dryRun, check)
+}
+
+// newCloser finds who the reviewer is and where they review.
+func (v *View) newCloser(token string) *closer {
+	c := &closer{v: v, forge: githubClosing{token}}
 	if slug := strings.TrimSpace(v.cfg.RoleBots["reviewer"]); slug != "" {
 		ident, ok := v.cfg.BotIdents[lower(slug)]
 		if !ok {
@@ -108,11 +121,7 @@ func (v *View) AutoFlipModel(dryRun, check bool) int {
 			c.forge = gitlabClosing{}
 		}
 	}
-	all, err := c.closeAll(dryRun)
-	if err != nil {
-		return failed(1, err)
-	}
-	return c.report(all, dryRun, check)
+	return c
 }
 
 func (c *closer) name() string {
@@ -230,6 +239,12 @@ func (c *closer) decide(s *Stream, num string, bf *BriefFile, judged string) clo
 	if cover := c.v.cover(s.Name+"/"+num, speaks, head[:min(len(head), shortSHALen)]); !cover.Released {
 		return res.refused("%s", cover.refusal())
 	}
+	return c.approval(s, bf)
+}
+
+// approval asks of a covered brief whether the reviewer approved the pull request that delivered it.
+func (c *closer) approval(s *Stream, bf *BriefFile) closing {
+	res := closing{brief: bf.Brief}
 	if readSealed(bf.Evidence) {
 		gap("the provenance of a run with a recorded read set")
 	}
@@ -613,10 +628,10 @@ func (p *deliveredPull) recordsOnly() bool {
 		if f == "STATUS.md" || isOutcomeRecord(f) {
 			return false
 		}
-		edits, ok := patchEdits(p.patches[f])
+		edits, err := patchEdits(p.patches[f])
 		head, read := p.heads[f]
 		switch {
-		case !ok || !read:
+		case err != nil || !read:
 			return true
 		case isBoardFile(f, "README.md"):
 			return !statusCellsOnly(edits, head)
@@ -647,8 +662,8 @@ type patchLine struct {
 	at   int
 }
 
-func patchEdits(patch string) (edits []patchEdit, ok bool) {
-	at, open := 0, false
+func patchEdits(patch string) (edits []patchEdit, err error) {
+	at, inHunk, open := 0, false, false
 	current := func() *patchEdit {
 		if !open {
 			edits, open = append(edits, patchEdit{}), true
@@ -659,16 +674,16 @@ func patchEdits(patch string) (edits []patchEdit, ok bool) {
 		if m := hunkRe.FindStringSubmatch(l); m != nil {
 			start, err := strconv.Atoi(m[1])
 			if err != nil {
-				return nil, false
+				return nil, err
 			}
 			if m[2] != "" && strings.Trim(m[2], "0") == "" {
 				start++
 			}
-			at, open = start, false
+			at, inHunk, open = start, true, false
 			continue
 		}
-		if at == 0 {
-			return nil, false
+		if !inHunk {
+			return nil, fmt.Errorf("patch line %q precedes any hunk header", l)
 		}
 		switch {
 		case strings.HasPrefix(l, `\`):
@@ -683,10 +698,13 @@ func patchEdits(patch string) (edits []patchEdit, ok bool) {
 			open = false
 			at++
 		default:
-			return nil, false
+			return nil, fmt.Errorf("patch line %q is not a diff line", l)
 		}
 	}
-	return edits, len(edits) > 0
+	if len(edits) == 0 {
+		return nil, errors.New("the patch changes no line")
+	}
+	return edits, nil
 }
 
 func evidenceOnly(edits []patchEdit, head string) bool {

@@ -119,12 +119,19 @@ func (v *View) deliveries() *deliveries {
 		l := v.merges()
 		d := &deliveries{prs: l.prs, err: l.err}
 		if l.err == nil {
-			x := crossReader{v: v, roots: v.siblings(), published: map[string]bool{}, carried: map[string][]string{}}
-			x.read()
+			own, _ := v.rootRepo()
+			x := v.landedElsewhere(own)
 			d.prs, d.notices = append(slices.Clone(l.prs), x.prs...), x.notices
 		}
 		return d
 	})
+}
+
+// landedElsewhere reads the named checkouts of the repositories other than own.
+func (v *View) landedElsewhere(own string) *crossReader {
+	x := &crossReader{v: v, roots: v.siblings(), published: map[string]bool{}, carried: map[string][]string{}}
+	x.read(own)
+	return x
 }
 
 type crossReader struct {
@@ -141,8 +148,7 @@ func (x *crossReader) say(format string, a ...any) {
 	x.notices = append(x.notices, fmt.Sprintf(format, a...))
 }
 
-func (x *crossReader) read() {
-	own, _ := x.v.rootRepo()
+func (x *crossReader) read(own string) {
 	reg, err := x.v.aliases()
 	unread := ""
 	switch {
