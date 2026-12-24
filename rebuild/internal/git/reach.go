@@ -1,7 +1,6 @@
 package git
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"maps"
@@ -72,17 +71,9 @@ func (r *Repo) IsAncestor(ancestor, descendant string) (bool, error) {
 type Change struct{ Status, Path string }
 
 func (r *Repo) Changes(from, to string) (out []Change, err error) {
-	a, err := r.tree(from)
+	changes, err := r.changes(from, to)
 	if err != nil {
 		return nil, err
-	}
-	b, err := r.tree(to)
-	if err != nil {
-		return nil, err
-	}
-	changes, err := object.DiffTreeWithOptions(context.Background(), a, b, &object.DiffTreeOptions{DetectRenames: true, RenameScore: 50})
-	if err != nil {
-		return nil, fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
 	}
 	for _, c := range changes {
 		switch old, name := c.From.Name, c.To.Name; {

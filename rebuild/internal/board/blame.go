@@ -101,21 +101,22 @@ func (g *gitReader) drops(was, now string) bool {
 
 // blame is git blame's record of a line range of a file on disk, with no text for the caller to look up again.
 func (v *View) blame(rel string, start, end int) ([]blamedLine, error) {
-	head := v.git.commit(v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}"))
+	g := v.strict() // a graft or a replacement must not give a line another author
+	head := g.commit(g.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}"))
 	raw, err := v.read(v.path(rel))
-	if err == nil && head != nil && v.git.complete() && v.git.line("config", "--get-regexp", "^(blame|diff)\\.") == "" && !bytes.ContainsRune(raw, '\r') {
-		if _, committed, err := v.git.object(head.id + ":" + rel); err == nil && bytes.Equal(raw, committed) {
-			if ids, ok := v.git.writers(head, rel); ok && start >= 1 && end <= len(ids) {
+	if err == nil && head != nil && g.complete() && v.git.line("config", "--get-regexp", "^(blame|diff)\\.") == "" && !bytes.ContainsRune(raw, '\r') {
+		if _, committed, err := g.object(head.id + ":" + rel); err == nil && bytes.Equal(raw, committed) {
+			if ids, ok := g.writers(head, rel); ok && start >= 1 && end <= len(ids) {
 				lines := xdiff.Lines(raw)
 				var out []blamedLine
 				for i := start - 1; i < end; i++ {
-					out = append(out, blamedLine{commit: ids[i], text: strings.TrimSpace(string(lines[i])), boundary: len(v.git.commit(ids[i]).parents) == 0})
+					out = append(out, blamedLine{commit: ids[i], text: strings.TrimSpace(string(lines[i])), boundary: len(g.commit(ids[i]).parents) == 0})
 				}
 				return out, nil
 			}
 		}
 	}
-	out, err := v.history("blame", "--no-ignore-revs-file", "--line-porcelain", "-L", fmt.Sprintf("%d,%d", start, end), "--", rel)
+	out, err := v.history("blame", "--line-porcelain", "-L", fmt.Sprintf("%d,%d", start, end), "--", rel)
 	return blamedLines(out), err
 }
 
