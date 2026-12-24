@@ -109,7 +109,7 @@ func (g *GitHub) searchMarkers(repo Repo, m markerSearch) (out []IssueSearchResu
 			Total      *int  `json:"total_count"`
 			Incomplete *bool `json:"incomplete_results"`
 			Items      []struct {
-				restIssue
+				ghIssueWire
 				Body        *string
 				PullRequest *struct {
 					MergedAt string `json:"merged_at"`

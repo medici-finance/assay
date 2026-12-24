@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -279,7 +280,7 @@ func UnsurfacedEchoEnv(env []string) []string {
 
 func nullSink(w io.Writer) bool {
 	f, ok := w.(*os.File)
-	if !ok {
+	if !ok || runtime.GOOS == "windows" { // where every device looks like the null device
 		return false
 	}
 	fi, err := f.Stat()

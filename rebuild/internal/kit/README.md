@@ -50,6 +50,8 @@ A tool whose old `main` differs composes the same pieces itself. The old order i
 | Checkout root, no git run | `Toplevel(dir)`, `WorktreeConfig(dir, field)` | activate.go, guard.go |
 | Pins and versions | `CheckPins`, `ComponentPinTag`, `PinRemedy`, `CompareReleaseTags`, `VersionLine` | pins.go, version.go |
 | Show or hash text | `StripControl`, `Scrub`, `ShellQuote`, `Sha256Hex`, `ArgsDigest` | text.go |
+| Lay a hotfix over a tool | `ValidateHotfix`, `ChooseHotfixShim`, `WriteHotfixManifest`, `HotfixToolPin`; `forge.HotfixForge` asks the forge | hotfixoverlay.go |
+| Decode errors that named an old Go type | `OldNames(err, "type kit.", "type deskkit.")` | errors.go |
 | Operator hooks | `RunHook(name, HookEnv)`, `HookDryRunLine` | hooks.go |
 | Files a session could write | `RefuseSessionWritable(cell, file, places...)` | walk.go |
 | Large inventories | `ReadDirBounded`, `BoundedWalkDir`, `PagedWalkDir`, `MaintenanceEntryLimit` | walk.go |
@@ -62,12 +64,13 @@ A tool whose old `main` differs composes the same pieces itself. The old order i
 | Package | Holds |
 |---|---|
 | `scan` | every outbound check: `Check(Write)`, `CheckPush(Push)`, the untrusted-text scan |
-| `git` | reads of a repository without running git |
-| `workref` | work references, pull request trailers |
+| `git` | reads of a repository without running git; `AnyRemoteURL` also takes a remote that only pushes |
+| `workref` | work references, pull request trailers, `BindRulingSubject` |
+| `ownfile` | who owns a file and who may read or write it: `OwnedBy`, `CheckRoster`, `OwnerOnly`, `Classify` |
 | `outcome` | verify-outcome records and the attempts they add up to |
 | `dispatch`, `claim`, `width`, `readercaps` | dispatch records, claims, pool widths and reservations, who can read which brief schema |
-| `topology`, `preflight` | the cell map; the checks before a loop may write |
-| `release`, `avatar`, `tick`, `untrustcorpus`, `writepolicy` | release state and migrations, App pictures, the tick line, attack samples, what writeguard allows |
+| `topology`, `preflight` | the cell map; the checks before a loop may write, and the issue that a red one raises (`AlarmTitle`, `AlarmBody`) |
+| `release`, `avatar`, `tick`, `untrustcorpus`, `writepolicy` | release state and migrations, App pictures, the tick line, attack samples, what writeguard allows (`Judge`; with an `Admission`, for a managed session) |
 
 Flags bound to environment variables are in `internal/cli`, the performance record format in `internal/perfrec`.
 Stamps are set with `-ldflags -X github.com/medici-finance/assay/rebuild/internal/kit.SourceSHA=…` (`BuiltAt`,
@@ -75,8 +78,10 @@ Stamps are set with `-ldflags -X github.com/medici-finance/assay/rebuild/interna
 
 ## Things that surprise
 
-- Importing kit runs the hotfix self check before `main`, as every old desk command did. statusgen had none, so it must not
-  import kit.
+- Importing kit runs the hotfix self check before `main`, as every old desk command did. statusgen has a check of its own,
+  with other texts, in `cmd/statusgen/hotfix.go`; it must not import kit, or both would run.
+- What differs between Linux, macOS and Windows is in `os_*.go` and `proc_*.go`, in `ownfile` (who owns a file, who can read
+  it) and in `cred/private_*.go`. Judgements are plain functions over what was read, so that they are tested everywhere.
 - `ASSAY_CONFIG_HOME` moves every config file except the roster, which stays at `~/.config/assay/roster.env`.
 - A write-class tool never reads the roster from the environment.
 - Audit results decide the budget: `refused`, `noop`, `local`, `dryrun` and the like cost nothing; `refused` and

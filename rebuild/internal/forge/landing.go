@@ -253,12 +253,12 @@ type snapIssue struct {
 	Title, Body, State, URL string
 	Author                  *actor
 	Comments                *wholeConn[writing]
-	Labels                  *wholeConn[named]
+	Labels                  *wholeConn[ghLabelWire]
 	TimelineItems           *wholeConn[struct {
 		Typename  string `json:"__typename"`
 		CreatedAt string
 		Actor     *actor
-		Label     *named
+		Label     *ghLabelWire
 	}]
 }
 

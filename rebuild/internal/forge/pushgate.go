@@ -49,13 +49,20 @@ func (g PushGate) Check() error {
 	if raw == "" {
 		return nil
 	}
-	who := g.Tool + " " + g.Verb
+	if g.Notices == nil {
+		g.Notices = io.Discard
+	}
+	who := strings.TrimSpace(g.Tool + " " + g.Verb)
 	role, loop, err := cred.SessionRole(g.Tool)
 	if err != nil {
 		fmt.Fprintf(g.Notices, "%s: NOTICE $DESK_LOOP=%q does not resolve to an App role, so whether this session "+
 			"pushes as a bot COULD NOT BE ESTABLISHED and the push-transport gate did NOT run — "+
 			"that is could-not-check, never a pass (%v)\n", who, raw, err)
 		return nil
+	}
+	if g.Config == nil {
+		return unknown("%s: no git-config reader wired for the push-transport gate, so the push transport for %q "+
+			"cannot be established", who, gateRemote)
 	}
 	out, err := g.Config()
 	if err != nil {
@@ -68,6 +75,10 @@ func (g PushGate) Check() error {
 	if !explicit {
 		key = "remote." + gateRemote + ".url"
 		configured = cfg[key]
+	}
+	if g.PushURLs == nil {
+		return unknown("%s: no push-URL reader wired for the push-transport gate, so the URL git would push %q to "+
+			"(after url.<base>.insteadOf / pushInsteadOf rewrites) cannot be established", who, gateRemote)
 	}
 	if out, err = g.PushURLs(); err != nil {
 		return kit.Unverifiable(fmt.Sprintf("%s: cannot resolve the push URL of %q in %s (git remote get-url --push --all), so whether the "+

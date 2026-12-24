@@ -61,9 +61,6 @@ var (
 	codeSpanRe    = regexp.MustCompile("(`+)([^`\n]+?)(`+)")
 	clusterMarkRe = regexp.MustCompile(`cluster-row \(pod-runner-pending, probe=([^)]+)\)`)
 	runDateRe     = regexp.MustCompile(`\b(20[0-9]{2}-[01][0-9]-[0-3][0-9])\b`)
-	baseCellRe    = regexp.MustCompile(`\bbase=([0-9a-f]{7,40}|-)\s+(red|green|absent|unproven|not-selected)\b(?:\s+rc=(-|\d+))?(?:\s*·\s*head=([^\s|]+))?`)
-	deliveringRe  = regexp.MustCompile(`·\s*delivering=([0-9a-f]{7,40})(?:\s|$)`)
-	baseOutputRe  = regexp.MustCompile(`\soutput=(sha256:[0-9a-f]{64}) log=(row-[0-9]{6}\.log)$`)
 
 	outcomeKeyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*/[0-9]+$`)
 
@@ -401,8 +398,8 @@ func (w *waiting) witnessGaps() (ids []string) {
 	if plan, refusal := w.v.acceptance(&BriefFile{Path: w.path, Verify: w.verify, Evidence: w.evidence}); refusal == "" {
 		risky := w.file != nil && w.file.anyRisk()
 		missing(plan.Verify, plan.Evidence, func(r VerifyRow, rows []EvidenceRow) bool {
-			last := lastWitness(rows)
-			return (risky || liveRowRe.MatchString(r.RiskText)) && (last == nil || last.command != oneSpaced(r.Command) || !last.sawBase())
+			_, gap := withoutChange(rows, r.Command)
+			return gap != "" && (risky || liveRowRe.MatchString(r.RiskText))
 		})
 	}
 	var ordered []string
@@ -426,25 +423,6 @@ func lastWitness(rows []EvidenceRow) (last *witness) {
 		}
 	}
 	return last
-}
-
-// sawBase is whether the run also records what the row did without the change.
-func (w *witness) sawBase() bool {
-	if len(w.cells) < 7 {
-		return false
-	}
-	cell := w.cells[6]
-	m := baseCellRe.FindStringSubmatch(cell)
-	if m == nil || m[2] == "not-selected" {
-		return false
-	}
-	ran := in(m[2], "red", "green")
-	if out, log := strings.Count(cell, "output="), strings.Count(cell, "log="); out+log > 0 &&
-		(!ran || out != 1 || log != 1 || !baseOutputRe.MatchString(strings.TrimSpace(cell))) {
-		return false
-	}
-	n := strings.Count(cell, "delivering=")
-	return n == 0 || n == 1 && (ran || m[2] == "absent") && deliveringRe.MatchString(cell)
 }
 
 func (w *waiting) witnessAct() string {

@@ -519,3 +519,15 @@ func BoundRole(role string) (string, error) {
 	}
 	return want, nil
 }
+
+// AuthorIsRoleApp reports whether login is, as the forge renders an App, one of the roster's.
+func AuthorIsRoleApp(login string) bool {
+	login = lower(login)
+	slug, app := strings.CutSuffix(login, "[bot]")
+	if !app {
+		slug, app = strings.CutPrefix(login, "app/")
+	}
+	c := EffectiveConfig()
+	_, known := c.Bots[slug]
+	return app && known && c.Configured()
+}

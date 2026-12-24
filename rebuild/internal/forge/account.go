@@ -72,15 +72,14 @@ func AccountOf(f Forge, login string) (*Account, error) {
 }
 
 func gitLabAccount(body []byte, login string) (*Account, error) {
-	type gitlabUserWire struct { // its name shows in error messages
+	type gitlabUserWire struct {
 		ID       int64  `json:"id"`
 		Username string `json:"username"`
 		State    string `json:"state"`
 	}
 	var users []gitlabUserWire
-	if err := json.Unmarshal(body, &users); err != nil {
-		return nil, fmt.Errorf("cannot parse GitLab users response for %q: %w", login,
-			errors.New(strings.ReplaceAll(err.Error(), "forge.gitlabUserWire", "deskkit.gitlabUserWire")))
+	if err := typeNamed(json.Unmarshal(body, &users), ""); err != nil {
+		return nil, fmt.Errorf("cannot parse GitLab users response for %q: %w", login, err)
 	}
 	if len(users) == 0 {
 		return nil, ErrNoAccount

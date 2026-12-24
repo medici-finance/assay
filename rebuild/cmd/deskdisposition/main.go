@@ -199,12 +199,14 @@ func read(args []string) error {
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(struct {
+		if err := enc.Encode(struct {
 			Repo string `json:"repo"`
 			PR   int    `json:"pr"`
 			change.DispositionRead
 			DispatchEligible bool `json:"dispatchEligible"`
-		}{*repo, *pr, r, r.DispatchEligible()})
+		}{*repo, *pr, r, r.DispatchEligible()}); err != nil {
+			return kit.Unverifiable("read: cannot encode", err)
+		}
 	} else {
 		fmt.Printf("%s#%d\t%s\t%s\tdispatch-eligible=%t\n", *repo, *pr, r.State, r.Record.Verdict, r.DispatchEligible())
 		if r.Record.Evidence != "" {
@@ -233,20 +235,27 @@ func sweep(args []string) error {
 	if err == nil {
 		open, err = f.ListOpenChanges(res.Repo)
 	}
+	return printSweep(*repo, open, err, *limit, *eligibleOnly)
+}
+
+func printSweep(repo string, open *forge.OpenChanges, err error, limit int, eligibleOnly bool) error {
+	if err == nil && open == nil {
+		err = kit.Unverifiable("sweep: the forge returned no open-change result", nil)
+	}
 	if err != nil {
-		fmt.Printf("could-not-check\t%s\topen-change list read failed — this repo's queue is UNKNOWN, not empty\n", *repo)
-		return kit.Unverifiable("sweep: could-not-check for "+*repo, err)
+		fmt.Printf("could-not-check\t%s\topen-change list read failed — this repo's queue is UNKNOWN, not empty\n", repo)
+		return kit.Unverifiable("sweep: could-not-check for "+repo, err)
 	}
 	rows, cut, why := open.Changes, open.TruncatedAtCap, fmt.Sprintf("the forge read's page cap (%d)", open.Cap)
-	if *limit > 0 && len(rows) > *limit {
-		rows, cut, why = rows[:*limit], true, fmt.Sprintf("--limit %d", *limit)
+	if limit > 0 && len(rows) > limit {
+		rows, cut, why = rows[:limit], true, fmt.Sprintf("--limit %d", limit)
 	}
 	if cut {
 		fmt.Fprintf(os.Stderr, "%s: sweep returned %d results at %s — treat as POSSIBLY TRUNCATED "+
-			"and widen the limit rather than claiming this is the whole queue\n", *repo, len(rows), why)
+			"and widen the limit rather than claiming this is the whole queue\n", repo, len(rows), why)
 	}
 	for _, c := range rows {
-		if r := change.ReadDispositionLabels(c.Labels); !*eligibleOnly || r.DispatchEligible() {
+		if r := change.ReadDispositionLabels(c.Labels, nil); !eligibleOnly || r.DispatchEligible() {
 			fmt.Printf("%d\t%s\t%s\t%t\t%s\n", c.Number, r.State, r.Record.Verdict, r.DispatchEligible(), kit.StripControl(c.Title))
 		}
 	}

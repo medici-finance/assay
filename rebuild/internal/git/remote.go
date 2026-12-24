@@ -63,25 +63,44 @@ func effectiveRemotes(raw *format.Config) (*config.Config, error) {
 	return cfg, cfg.Unmarshal(text.Bytes())
 }
 
-// RemoteURLs are the fetch URLs of a remote after url.<base>.insteadOf.
-func (r *Repo) RemoteURLs(name string) ([]string, error) {
-	fail := func(err error) ([]string, error) { return nil, fmt.Errorf("gitcore: remote-urls %s: %w", name, err) }
+// remoteURLs are a remote's URLs after url.<base>.insteadOf: first those to fetch from, n of them, then those to push to.
+func (r *Repo) remoteURLs(name string) (urls []string, n int, err error) {
 	cfg, err := r.repo.Config()
 	if err == nil {
 		cfg, err = effectiveRemotes(cfg.Raw)
 	}
 	if err != nil {
-		return fail(err)
+		return nil, 0, err
 	}
 	remote, ok := cfg.Remotes[name]
 	if !ok {
-		return fail(gogit.ErrRemoteNotFound)
+		return nil, 0, gogit.ErrRemoteNotFound
 	}
-	n := len(cfg.Raw.Section("remote").Subsection(name).OptionAll("url"))
-	if n == 0 {
-		return fail(errors.New("no fetch URL configured"))
+	return remote.URLs, len(cfg.Raw.Section("remote").Subsection(name).OptionAll("url")), nil
+}
+
+// RemoteURLs are the fetch URLs of a remote.
+func (r *Repo) RemoteURLs(name string) ([]string, error) {
+	urls, n, err := r.remoteURLs(name)
+	if err == nil && n == 0 {
+		err = errors.New("no fetch URL configured")
 	}
-	return remote.URLs[:n], nil // go-git puts the push URLs after them
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: remote-urls %s: %w", name, err)
+	}
+	return urls[:n], nil
+}
+
+// AnyRemoteURL is the first URL of a remote, a push URL when it has no other. To gate a fetch use RemoteURLs.
+func (r *Repo) AnyRemoteURL(name string) (string, error) {
+	urls, _, err := r.remoteURLs(name)
+	if err == nil && len(urls) == 0 {
+		err = errors.New("no URL configured")
+	}
+	if err != nil {
+		return "", fmt.Errorf("gitcore: remote-url %s: %w", name, err)
+	}
+	return urls[0], nil
 }
 
 // ErrScopeUnmerged says that git itself could read another URL than this package does.

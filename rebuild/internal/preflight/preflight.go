@@ -54,7 +54,7 @@ func (r Report) Green() bool {
 			return false
 		}
 	}
-	return true
+	return len(r.Checks) > 0
 }
 
 // Summary is the whole report on one line.
@@ -112,6 +112,10 @@ type envelope struct {
 func (req Request) Run() Report {
 	e := envelope{role: strings.ToLower(strings.TrimSpace(req.Role)), root: or(req.Root, "."), remote: or(req.Remote, "origin"),
 		repo: strings.TrimSpace(req.Repo)}
+	if e.role == "" {
+		return Report{Checks: []Check{{Name: ColdMint, State: Unknown, Detail: "no role given",
+			Remediation: "call preflight with the desk role this session acts as (reviewer/verifier/worker/desk/issue-loop/intake-loop)"}}}
+	}
 	e.dir = orDot(or(req.Dir, e.root))
 	if e.repo == "" {
 		e.repo = repoOf(e.dir, e.remote)

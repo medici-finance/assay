@@ -9,8 +9,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/medici-finance/assay/rebuild/internal/ownfile"
 )
 
 // Roster keys that code outside the parser names.
@@ -276,30 +277,12 @@ func ReadRosterFile() (map[string]string, error) {
 		if p != path && !fi.IsDir() {
 			return nil, fmt.Errorf("%s is not a directory", p)
 		}
-		if err := checkFileOwner(p, fi); err != nil {
+		if err := ownfile.CheckRoster(p, fi, "act on a file"); err != nil {
 			return nil, err
 		}
 	}
 	data, err := os.ReadFile(path)
 	return ParseKeyValues(string(data)), err
-}
-
-func checkFileOwner(path string, fi os.FileInfo) error {
-	if mode := fi.Mode().Perm(); mode&0o022 != 0 {
-		kind, fix := "file", "0600"
-		if fi.IsDir() {
-			kind, fix = "directory", "0700"
-		}
-		return fmt.Errorf("roster config %s %s is group- or world-writable (mode %04o): "+
-			"anything that can write it can name the accounts this tool trusts. Fix with `chmod %s %s`",
-			kind, path, mode, fix, path)
-	}
-	owner := fi.Sys().(*syscall.Stat_t).Uid
-	if uid := os.Getuid(); int(owner) != uid {
-		return fmt.Errorf("roster config %s is owned by uid %d, not by the invoking user (uid %d) — "+
-			"refusing to take the trusted-identity list from a file this user does not own", path, owner, uid)
-	}
-	return nil
 }
 
 // droppedKeys says, for each roster key present, whether it was refused itself or only discarded with the rest.

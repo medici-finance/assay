@@ -279,9 +279,13 @@ func (row *actorRow) settle(v *View, a actors, shallow bool) {
 }
 
 // actorRows are the closed briefs with an Evidence section, each blamed.
-func (v *View) actorRows(a actors) (rows []*actorRow) {
+func (v *View) actorRows(a actors) (rows []*actorRow, skipped []string) {
 	for c := range v.settledCards(v.checked) {
-		raw, _ := v.read(c.File.Path)
+		raw, err := v.read(c.File.Path)
+		if err != nil {
+			skipped = append(skipped, fmt.Sprintf("%s (unreadable: %v)", c.id(), err))
+			continue
+		}
 		if start, end, ok := evidenceLines(string(raw)); ok {
 			rows = append(rows, &actorRow{Card: c, id: c.id(), rel: v.rel(c.File.Path), start: start, end: end})
 		}
@@ -293,7 +297,7 @@ func (v *View) actorRows(a actors) (rows []*actorRow) {
 	for _, row := range rows {
 		row.settle(v, a, shallow)
 	}
-	return rows
+	return rows, skipped
 }
 
 func evidenceActors(v *View) (r report) {
@@ -305,9 +309,9 @@ func evidenceActors(v *View) (r report) {
 		r.note("could-not-check: Evidence-actor (desk-apps/07, F-verify-self-attest) did not run — %s. No `verified`/`done` row is reported clean or unbacked by this run.", why)
 		return r
 	}
-	rows := v.actorRows(a)
+	rows, unread := v.actorRows(a)
 	before, known := v.closedAt(v.git.mergeBase(remoteMain))
-	var unbacked, unread, hidden []string
+	var unbacked, hidden []string
 	backed, judged := 0, 0
 	for _, row := range rows {
 		fresh := known && !before[row.id]

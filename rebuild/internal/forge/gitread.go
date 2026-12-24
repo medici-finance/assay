@@ -71,13 +71,7 @@ func CheckoutRemote(dir, want, role string) (none git.Remote, err error) {
 
 func gitLabInstance(slug string) (host, port string, err error) {
 	base := strings.Trim(os.Getenv("GITLAB_API_BASE"), " \t\r\n")
-	if base == "" {
-		return "", "", unknown("cannot list %s: its forge resolves to GitLab but no instance host is configured "+
-			"(GITLAB_API_BASE is unset) — refusing to default to gitlab.com and present the "+
-			"role's PAT to a host the repo may not live on (#727). Set GITLAB_API_BASE to the "+
-			"instance root.", slug)
-	}
-	if host, err = custodyHost(slug, base); err != nil {
+	if host, err = instanceHost(slug, base); err != nil {
 		return "", "", err
 	}
 	u, err := url.Parse(base)
@@ -91,9 +85,9 @@ func gitLabInstance(slug string) (host, port string, err error) {
 }
 
 func custodyHost(slug, base string) (host string, err error) {
-	host = base
-	if strings.Contains(base, "://") {
-		u, err := url.Parse(base)
+	host = strings.Trim(base, " \t\r\n")
+	if strings.Contains(host, "://") {
+		u, err := url.Parse(host)
 		if err != nil || u.Hostname() == "" {
 			return "", kit.Unverifiable("invalid custody instance host for "+slug, errNoCustodyHost)
 		}
