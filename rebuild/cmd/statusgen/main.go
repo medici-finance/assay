@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/rebuild/internal/board"
 )
@@ -157,7 +158,8 @@ func (a *line) options() board.Options {
 	span := or(a.num("span"), 1, 20)
 	return board.Options{Budget: a.all("budget"), Scope: a.str("scope"), AllowEmptyRoot: a.on("allow-empty-root"), RequireClaims: a.on("require-claims"),
 		RecordBase: a.str("record-base"), ShowAll: a.on("all"), JSON: a.on("json"), StaleIssueDays: or(a.num("stale-issue-days"), 0, 7), Span: span,
-		Overflow: or(a.num("overflow-threshold"), 0, span), StandingAge: or(a.num("standing-age-days"), 0, 7), Flood: or(a.num("flood-threshold"), 0, 7)}
+		Overflow: or(a.num("overflow-threshold"), 0, span), StandingAge: or(a.num("standing-age-days"), 0, 7), Flood: or(a.num("flood-threshold"), 0, 7),
+		Siblings: a.all("sibling-root"), SiblingMerge: a.on("sibling-merge"), RoleClaims: a.on("role-claims")}
 }
 
 func (a *line) dispatch(cfg *board.Config, roots []string) int {
@@ -185,8 +187,8 @@ func (a *line) dispatch(cfg *board.Config, roots []string) int {
 		if m.run == nil {
 			return gapExit("--" + m.flag)
 		}
-		if a.on("consumer-receipts") && a.on("forge") || a.on("role-claims") || a.on("sibling-merge") || a.on("acceptance-forge") {
-			return gapExit("--consumer-receipts with --forge, --role-claims, --sibling-merge or --acceptance-forge, with --" + m.flag)
+		if a.on("consumer-receipts") && a.on("forge") || a.on("acceptance-forge") {
+			return gapExit("--consumer-receipts with --forge, or --acceptance-forge, with --" + m.flag)
 		}
 		v := board.NewView(roots[0], cfg, opts)
 		code := m.run(a, v)
@@ -195,13 +197,10 @@ func (a *line) dispatch(cfg *board.Config, roots []string) int {
 		}
 		return code
 	}
-	for _, name := range []string{"forge", "role-claims", "sibling-merge", "acceptance-forge"} {
+	for _, name := range []string{"forge", "acceptance-forge"} {
 		if a.on(name) {
 			return gapExit("--" + name)
 		}
-	}
-	if len(a.all("sibling-root")) > 0 {
-		return gapExit("--sibling-root")
 	}
 	return a.board(cfg, roots, opts)
 }
@@ -257,6 +256,59 @@ func consumers(a *line, v *board.View) int {
 		return code
 	}
 	return v.Consumers(q)
+}
+
+func exportEvidence(a *line, v *board.View) int {
+	args := a.flags.Args()
+	if len(args) < 2 {
+		return fail(2, "--export-evidence requires two positional arguments: <from> <to> (YYYY-MM-DD)")
+	}
+	out, stamp := "", ""
+	for i := 2; i+1 < len(args); i++ {
+		switch args[i] {
+		case "-o":
+			out = args[i+1]
+		case "-generated":
+			stamp = args[i+1]
+		}
+	}
+	if out == "" {
+		return fail(2, "--export-evidence requires -o <output>")
+	}
+	at, code := generated(stamp)
+	if code != 0 {
+		return code
+	}
+	return v.ExportEvidence(args[0], args[1], out, at)
+}
+
+func exportPack(a *line, v *board.View) int {
+	if strings.TrimSpace(a.str("release")) == "" {
+		return fail(2, "--export-audit-pack requires -release <tag>")
+	}
+	if strings.TrimSpace(a.str("o")) == "" {
+		return fail(2, "--export-audit-pack requires -o <output>")
+	}
+	stamp := a.str("generated")
+	if strings.TrimSpace(stamp) == "" {
+		stamp = ""
+	}
+	at, code := generated(stamp)
+	if code != 0 {
+		return code
+	}
+	return v.ExportAuditPack(a.str("release"), a.str("o"), at)
+}
+
+func generated(stamp string) (at time.Time, code int) {
+	if stamp == "" {
+		return at, 0
+	}
+	at, err := time.Parse(time.RFC3339, stamp)
+	if err != nil {
+		return at, fail(2, "-generated must be RFC3339 (e.g. 2026-08-03T00:00:00Z), got %q", stamp)
+	}
+	return at, 0
 }
 
 var modes = []mode{
@@ -331,9 +383,12 @@ var modes = []mode{
 	{flag: "coverage", oneRoot: true},
 	{flag: "cluster-pending-queue", oneRoot: true, run: plain((*board.View).ClusterQueue)},
 	{flag: "gate-telemetry", oneRoot: true, run: plain((*board.View).GateTelemetry)},
-	{flag: "telemetry-dry-run", oneRoot: true},
-	{flag: "export-evidence", oneRoot: true},
-	{flag: "export-audit-pack", oneRoot: true},
+	{flag: "telemetry-dry-run", oneRoot: true, run: func(*line, *board.View) int {
+		fmt.Fprintln(os.Stderr, "telemetry: not armed — pass --telemetry AND set ASSAY_TELEMETRY=1 to preview the payload. Nothing collected.")
+		return 0
+	}},
+	{flag: "export-evidence", oneRoot: true, run: exportEvidence},
+	{flag: "export-audit-pack", oneRoot: true, run: exportPack},
 	{flag: "register-links", oneRoot: true, run: plain((*board.View).LinkEntries)},
 	{flag: "lint-audit", run: plain((*board.View).LintAudit)},
 	{flag: "instrument-audit", oneRoot: true, run: func(a *line, v *board.View) int { return v.FlagAudit(paths(a.str("roots"), ",")) }},

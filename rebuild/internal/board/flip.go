@@ -203,7 +203,8 @@ var (
 type heldRow struct {
 	key    string
 	number int
-	sha    string
+	sha    string // "" when unknown
+	repo   string
 }
 
 // reconcileHeld is the held list the last reconcile on this branch recorded in its commit message.
@@ -255,7 +256,7 @@ func (l *landedRead) heldRows(body string) (rows []heldRow) {
 				full = c.sha
 			}
 		}
-		rows = append(rows, heldRow{stream + "/" + num, number, full})
+		rows = append(rows, heldRow{key: stream + "/" + num, number: number, sha: full})
 	}
 	return rows
 }
@@ -278,7 +279,7 @@ func (v *View) applyHolds(dispatch bool) {
 		f.row.PhantomHeld, f.row.PhantomFlip = f.hold, f.flip.state()
 		if f.flip.state() == flipHeld {
 			key := filepath.Base(f.stream.Dir) + "/" + f.row.Num
-			owed[key] = heldRow{key, f.pr.number, f.pr.sha}
+			owed[key] = heldRow{key, f.pr.number, f.pr.sha, f.pr.repo}
 		}
 	}
 	unjudged := map[string]bool{} // a dispatch holds what the reconcile lists without judging it again
@@ -347,7 +348,7 @@ func (v *View) owing(owed map[string]heldRow) func(func(owingRow) bool) {
 
 // deliveryDoubt questions a delivery whose commit touched only documents.
 func (v *View) deliveryDoubt(h heldRow) string {
-	if h.sha == "" {
+	if h.sha == "" || h.repo != "" {
 		return ""
 	}
 	out, err := v.git.run("diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-z", h.sha+"^1", h.sha)
@@ -393,7 +394,7 @@ func owedRecord(id string, h heldRow, problems []string, bf *BriefFile, doubt st
 	} else if dr := "DR-" + strings.ReplaceAll(id, "/", "-"); decisionIDRe.MatchString(dr) {
 		record = dr
 	}
-	ro := &recordOwed{PR: fmt.Sprintf("PR #%d", h.number), Doubt: doubt, Blocking: blocking, Owner: "driver"}
+	ro := &recordOwed{PR: fmt.Sprintf("PR %s#%d", h.repo, h.number), Doubt: doubt, Blocking: blocking, Owner: "driver"}
 	if design {
 		ro.Missing = append(ro.Missing, "design record")
 	}

@@ -230,7 +230,7 @@ func (r *road) fill(index *roadPage) {
 			index.Exceptions = append(index.Exceptions, row)
 		}
 	}
-	readSiblings()
+	mergedInSiblings(v)
 	v.applyHolds(true)
 	next := v.nextUpWith(claims{})
 	index.Goals, index.Inverted = r.goals(next)

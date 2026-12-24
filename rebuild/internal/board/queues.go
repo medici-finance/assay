@@ -69,7 +69,7 @@ func (v *View) DispatchList() int {
 	if d := strings.TrimSpace(held.decayed); d != "" {
 		fmt.Fprintf(os.Stderr, "statusgen: --next-up: "+"could-not-check: claims not decayed — %s. Branches whose PR/merge request has already merged or closed are still counted as claims, so the briefs they hold may be silently held back (HeldByStreamCap) and the Next-up rows below are a SUBSET, not the full dispatchable set"+"\n", d)
 	}
-	siblingRows(v)
+	mergedInSiblings(v)
 	v.applyHolds(true)
 	n := v.nextUp()
 	repo, _ := v.rootRepo()

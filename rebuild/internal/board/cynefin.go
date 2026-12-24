@@ -259,43 +259,42 @@ func (rep cynefinReport) text() string {
 	return p.String()
 }
 
-// Rollup prints each requirement with the briefs that say they satisfy it, and whether all of them are done.
-func (v *View) Rollup(since string) int {
-	since = strings.TrimSpace(since)
-	from, dated := isoDate(since)
-	if since != "" && !dated {
-		return failed(2, fmt.Errorf("--since %q is not a YYYY-MM-DD date", since))
-	}
-	entries, err := v.requirements()
-	if err != nil {
-		return failed(2, fmt.Errorf("requirements register unreadable: %w", err))
-	}
-	if err := v.open(false); err != nil {
-		return failed(2, fmt.Errorf("could not load streams: %w", err))
-	}
-	type brief struct {
-		Brief    string `json:"brief"`
-		Status   string `json:"status"`
-		Resolved bool   `json:"resolved"`
-		Evidence string `json:"evidence,omitempty"`
-	}
-	type requirement struct {
-		ID         string   `json:"id"`
-		Title      string   `json:"title"`
-		Impact     string   `json:"impact"`
-		Status     string   `json:"status"`
-		Date       string   `json:"date"`
-		Acceptance []string `json:"acceptance"`
-		Briefs     []brief  `json:"briefs"`
-		State      string   `json:"state"`
-	}
-	known, citing := map[string]brief{}, map[string][]brief{}
+type backingBrief struct {
+	Brief    string `json:"brief"`
+	Status   string `json:"status"`
+	Resolved bool   `json:"resolved"`
+	Evidence string `json:"evidence,omitempty"`
+}
+
+type rolledRequirement struct {
+	ID         string         `json:"id"`
+	Title      string         `json:"title"`
+	Impact     string         `json:"impact"`
+	Status     string         `json:"status"`
+	Date       string         `json:"date"`
+	Acceptance []string       `json:"acceptance"`
+	Briefs     []backingBrief `json:"briefs"`
+	State      string         `json:"state"`
+}
+
+type requirementRollup struct {
+	Since        string              `json:"since,omitempty"`
+	Note         string              `json:"note"`
+	Requirements []rolledRequirement `json:"requirements"`
+}
+
+const authoredNote = "reports what was AUTHORED (the register + board rows), not what was MEASURED — a done backing brief means " +
+	"the board says the work landed, not that this tool re-ran the acceptance criteria (registers-v1 §6.4)"
+
+// citations are the briefs by name, and by the requirement they say they satisfy.
+func (v *View) citations() (known map[string]backingBrief, citing map[string][]backingBrief) {
+	known, citing = map[string]backingBrief{}, map[string][]backingBrief{}
 	for c := range v.cards(v.streams) {
 		num, ok := briefNum(c.File.Path)
 		if !ok {
 			continue
 		}
-		b := brief{Brief: c.Stream.Name + "/" + num, Resolved: true, Evidence: strings.TrimSpace(c.File.Evidence)}
+		b := backingBrief{Brief: c.Stream.Name + "/" + num, Resolved: true, Evidence: strings.TrimSpace(c.File.Evidence)}
 		if row := c.Stream.row(num); row != nil {
 			b.Status = row.Status
 		}
@@ -306,40 +305,65 @@ func (v *View) Rollup(since string) int {
 			}
 		}
 	}
-	rep := struct {
-		Since        string        `json:"since,omitempty"`
-		Note         string        `json:"note"`
-		Requirements []requirement `json:"requirements"`
-	}{Since: since, Note: "reports what was AUTHORED (the register + board rows), not what was MEASURED — a done backing brief means " +
-		"the board says the work landed, not that this tool re-ran the acceptance criteria (registers-v1 §6.4)"}
-	for _, e := range entries {
-		if at, ok := isoDate(strings.TrimSpace(e.Date)); ok && dated && at.Before(from) {
-			continue
+	return known, citing
+}
+
+func (e Requirement) rolled(known map[string]backingBrief, citing map[string][]backingBrief) rolledRequirement {
+	q := rolledRequirement{ID: e.ID, Title: e.Title, Impact: strings.TrimSpace(e.Impact), Status: strings.TrimSpace(e.Status),
+		Date: strings.TrimSpace(e.Date), Acceptance: append([]string{}, filled(e.Acceptance)...), Briefs: slices.Clone(citing[e.ID]), State: "satisfied"}
+	for _, ref := range filled(e.SatisfiedBy) {
+		b, ok := known[ref]
+		if !ok {
+			b = backingBrief{Brief: ref}
 		}
-		q := requirement{ID: e.ID, Title: e.Title, Impact: strings.TrimSpace(e.Impact), Status: strings.TrimSpace(e.Status),
-			Date: strings.TrimSpace(e.Date), Acceptance: append([]string{}, filled(e.Acceptance)...), Briefs: citing[e.ID], State: "satisfied"}
-		for _, ref := range filled(e.SatisfiedBy) {
-			b, ok := known[ref]
-			if !ok {
-				b = brief{Brief: ref}
-			}
-			q.Briefs = append(q.Briefs, b)
-		}
-		slices.SortStableFunc(q.Briefs, func(a, b brief) int { return strings.Compare(a.Brief, b.Brief) })
-		q.Briefs = slices.CompactFunc(q.Briefs, func(a, b brief) bool { return a.Brief == b.Brief })
-		if slices.ContainsFunc(q.Briefs, func(b brief) bool { return !b.Resolved }) {
-			q.State = couldNotCheck
-		} else if len(q.Briefs) == 0 || slices.ContainsFunc(q.Briefs, func(b brief) bool { return strings.TrimSpace(b.Status) != "done" }) {
-			q.State = "partial"
-		}
-		rep.Requirements = append(rep.Requirements, q)
+		q.Briefs = append(q.Briefs, b)
 	}
-	slices.SortStableFunc(rep.Requirements, func(a, b requirement) int {
+	slices.SortStableFunc(q.Briefs, func(a, b backingBrief) int { return strings.Compare(a.Brief, b.Brief) })
+	q.Briefs = slices.CompactFunc(q.Briefs, func(a, b backingBrief) bool { return a.Brief == b.Brief })
+	if slices.ContainsFunc(q.Briefs, func(b backingBrief) bool { return !b.Resolved }) {
+		q.State = couldNotCheck
+	} else if len(q.Briefs) == 0 || slices.ContainsFunc(q.Briefs, func(b backingBrief) bool { return strings.TrimSpace(b.Status) != "done" }) {
+		q.State = "partial"
+	}
+	return q
+}
+
+func (v *View) rollup(since string) (*requirementRollup, error) {
+	from, dated := isoDate(since)
+	if since != "" && !dated {
+		return nil, fmt.Errorf("--since %q is not a YYYY-MM-DD date", since)
+	}
+	entries, err := v.requirements()
+	if err != nil {
+		return nil, fmt.Errorf("requirements register unreadable: %w", err)
+	}
+	if err := v.open(false); err != nil {
+		return nil, fmt.Errorf("could not load streams: %w", err)
+	}
+	v.attachPlaceholders()
+	known, citing := v.citations()
+	rep := &requirementRollup{Since: since, Note: authoredNote}
+	for _, e := range entries {
+		if at, ok := isoDate(strings.TrimSpace(e.Date)); !ok || !dated || !at.Before(from) {
+			rep.Requirements = append(rep.Requirements, e.rolled(known, citing))
+		}
+	}
+	slices.SortStableFunc(rep.Requirements, func(a, b rolledRequirement) int {
 		if d := slices.Index(impacts, b.Impact) - slices.Index(impacts, a.Impact); d != 0 {
 			return d
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
+	return rep, nil
+}
+
+// Rollup prints each requirement with the briefs that say they satisfy it, and whether all of them are done.
+func (v *View) Rollup(since string) int {
+	rep, err := v.rollup(strings.TrimSpace(since))
+	if err != nil {
+		return failed(2, err)
+	}
+	since = rep.Since
 	if v.JSON {
 		return emitIndented(rep)
 	}

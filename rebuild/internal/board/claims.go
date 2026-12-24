@@ -3,11 +3,13 @@ package board
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -86,9 +88,6 @@ func (v *View) streamNamed(token string) (found *Stream) {
 }
 
 func (v *View) originBranches() (branches []string, err error) {
-	if os.Getenv("DESK_LOOP") != "" {
-		gap("branch claims read through a desk role")
-	}
 	limit := 10 * time.Second
 	if d, err := time.ParseDuration(strings.TrimSpace(os.Getenv(claimTimeoutEnv))); err == nil && d > 0 {
 		limit = d
@@ -96,11 +95,29 @@ func (v *View) originBranches() (branches []string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", v.root, "ls-remote", "--heads", "origin")
+	asRole, repo := v.RoleClaims || os.Getenv("DESK_LOOP") != "", ""
+	if asRole {
+		if _, repo = splitRemote(v.git.line("remote", "get-url", "origin")); repo == "" {
+			return nil, errors.New("cannot identify repository for role claim read")
+		}
+		cmd = exec.CommandContext(ctx, "deskgit", "heads", "--repo", repo)
+		cmd.Dir = v.root
+	}
 	killWithChildren(cmd)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	if asRole {
+		if ctx.Err() != nil && err != nil {
+			return nil, fmt.Errorf("role claim read timed out after %s", limit)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("deskgit heads: %v: %s", err, strings.TrimSpace(stderr.String()))
+		}
+		return advertised(stdout.Bytes(), repo)
+	}
+	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("`git ls-remote --heads origin` timed out after %s (raise with %s)", limit, claimTimeoutEnv)
 		}
@@ -115,6 +132,30 @@ func (v *View) originBranches() (branches []string, err error) {
 		if f := strings.Fields(l); len(f) == 2 {
 			branches = append(branches, strings.TrimPrefix(f[1], "refs/heads/"))
 		}
+	}
+	return branches, nil
+}
+
+// advertised are the branches of a complete answer from deskgit; anything less must not read as no claims.
+func advertised(raw []byte, repo string) (branches []string, err error) {
+	var a struct {
+		Schema   int      `json:"schema"`
+		Repo     string   `json:"repo"`
+		Complete bool     `json:"complete"`
+		Heads    []string `json:"heads"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, fmt.Errorf("cannot parse branch advertisement: %w", err)
+	}
+	if a.Schema != 1 || a.Repo != repo || !a.Complete || a.Heads == nil {
+		return nil, errors.New("branch advertisement is incomplete or does not match the requested repository/schema")
+	}
+	for _, head := range a.Heads {
+		b, ok := strings.CutPrefix(head, "refs/heads/")
+		if !ok || b == "" || slices.Contains(branches, b) {
+			return nil, errors.New("invalid or repeated branch in advertisement")
+		}
+		branches = append(branches, b)
 	}
 	return branches, nil
 }

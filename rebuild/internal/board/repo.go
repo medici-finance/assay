@@ -20,20 +20,22 @@ import (
 
 // Options are the command-line choices a run depends on.
 type Options struct {
-	Mode               string // lint, check, write, record, write-and-record
-	Budget             []string
-	Changed            []string
-	Scope              string
-	AllowEmptyRoot     bool
-	RequireClaims      bool
-	RecordBase         string
-	ShowAll            bool // --all: historical notices in full
-	JSON               bool
-	StaleIssueDays     int
-	Span, Overflow     int
-	StandingAge, Flood int
-	MainHealth         MainHealth
-	Tally              *int // with several roots, where each run adds its count in place of a verdict
+	Mode                     string // lint, check, write, record, write-and-record
+	Budget                   []string
+	Changed                  []string
+	Scope                    string
+	AllowEmptyRoot           bool
+	RequireClaims            bool
+	RecordBase               string
+	ShowAll                  bool // --all: historical notices in full
+	JSON                     bool
+	StaleIssueDays           int
+	Span, Overflow           int
+	StandingAge, Flood       int
+	Siblings                 []string // --sibling-root: owner/name=path
+	SiblingMerge, RoleClaims bool
+	MainHealth               MainHealth
+	Tally                    *int // with several roots, where each run adds its count in place of a verdict
 }
 
 // View is one repository as one run sees it: every file, git object and parse is read once.

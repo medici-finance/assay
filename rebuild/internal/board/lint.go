@@ -50,7 +50,7 @@ var rules = []rule{
 	{"brief-rule-number", ruleNumbers},
 	{"merged-pr-status", landedRows},
 	{"board-honesty", falseTodos},
-	{"sibling-merge", siblingRows},
+	{"sibling-merge", mergedInSiblings},
 	{"evidence-actor", evidenceActors},
 	{"root-repo", func(v *View) report { _, r := v.rootRepo(); return r }},
 	{"mission", missionFaults},
