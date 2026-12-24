@@ -40,7 +40,7 @@ var (
 // Patterns is `statusgen patterns --lint`.
 func Patterns(args []string, stdout, stderr io.Writer) int {
 	flags := verbFlags("patterns", stderr)
-	var roots repeated
+	var roots rootList
 	flags.Var(&roots, "root", `repository root to scan (repeatable; default ".")`)
 	lint := flags.Bool("lint", false, "validate every spec/workflow-patterns/*.yaml file against the schema and MUST rules")
 	if flags.Parse(args) != nil {

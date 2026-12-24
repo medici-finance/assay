@@ -221,3 +221,18 @@ func Diagnostic(raw string) string {
 	}
 	return out.String()
 }
+
+// DecodeAnyAdvertisement also takes the answer of --version --json, which holds one.
+func DecodeAnyAdvertisement(raw []byte) (Advertisement, error) {
+	a, err := DecodeAdvertisement(raw)
+	if err == nil {
+		return a, nil
+	}
+	var answer struct {
+		Reads json.RawMessage `json:"readerCapabilities"`
+	}
+	if json.Unmarshal(raw, &answer) != nil || len(answer.Reads) == 0 {
+		return Advertisement{}, err
+	}
+	return DecodeAdvertisement(answer.Reads)
+}

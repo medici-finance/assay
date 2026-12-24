@@ -156,6 +156,35 @@ func (r *Repo) Resolve(rev string) (string, error) {
 	return h.String(), nil
 }
 
+// LocalRef is the object a ref names by itself: a symbolic or missing one is an error.
+func (r *Repo) LocalRef(name string) (string, error) {
+	ref, err := r.repo.Reference(plumbing.ReferenceName(name), false)
+	if err != nil {
+		return "", err
+	}
+	if ref.Type() != plumbing.HashReference {
+		return "", fmt.Errorf("local ref %s is symbolic", name)
+	}
+	return ref.Hash().String(), nil
+}
+
+func (r *Repo) Head() (string, error) {
+	ref, err := r.repo.Head()
+	if err != nil {
+		return "", err
+	}
+	return ref.Hash().String(), nil
+}
+
+// Has is whether a revision has a file or directory at path.
+func (r *Repo) Has(rev, path string) bool {
+	t, err := r.tree(rev)
+	if err == nil {
+		_, err = t.FindEntry(path)
+	}
+	return err == nil
+}
+
 func (r *Repo) commit(rev string) (*object.Commit, error) {
 	id, err := r.Resolve(rev)
 	if err != nil {

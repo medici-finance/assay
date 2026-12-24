@@ -92,23 +92,27 @@ var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"enforcement-status": board.EnforcementStatus,
 	"evidenceverdict":    board.EvidenceVerdict,
 	"human-name":         board.HumanName,
+	"init":               board.Init,
 	"lint":               board.NamedLint,
+	"mergecheck":         board.MergeCheck,
 	"migrate":            board.Migrate,
+	"newbrief":           board.NewBrief,
 	"outcomes":           board.Outcomes,
 	"patterns":           board.Patterns,
 	"phantoms":           board.Phantoms,
+	"preview-stamps":     board.PreviewStamps,
 	"rowread":            board.RowRead,
-	"verifyclosure":      board.VerifyClosure,
-	"witnessdigest":      board.WitnessDigest,
 	"verifyflip":         board.VerifyFlip,
+	"runtime-resource":   board.RuntimeResource,
+	"shardcheck":         board.ShardCheck,
 	"verify-gate-close":  board.VerifyGateClose,
+	"verifyclosure":      board.VerifyClosure,
 	"withdrawal-audit":   board.WithdrawalAudit,
+	"witnessdigest":      board.WitnessDigest,
 }
 
-var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "delivery-bind",
-	"preview-stamps", "receipt", "verifyrun", "verifyflip", "mergecheck", "shardcheck",
-	"backfill", "reconcile", "regen", "instance", "runtime-resource", "brief",
-	"context", "init", "newbrief", "acceptance-route", "milestone-report"}
+var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "delivery-bind", "receipt", "verifyrun",
+	"backfill", "reconcile", "regen", "instance", "brief", "context", "acceptance-route", "milestone-report"}
 
 func (a *line) run() int {
 	switch {

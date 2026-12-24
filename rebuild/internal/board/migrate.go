@@ -247,14 +247,22 @@ func (m *migration) brief(path, content string) (string, error) {
 		lines = append(lines, "version: 1")
 	}
 	if !id {
-		var b [16]byte
-		if _, err := rand.Read(b[:]); err != nil {
+		fresh, err := newUUID()
+		if err != nil {
 			return "", fmt.Errorf("cannot mint id for %s: %v", path, err)
 		}
-		b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-		lines = append(lines, fmt.Sprintf("id: %x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]))
+		lines = append(lines, "id: "+fresh)
 	}
 	return "---\n" + strings.Join(lines, "\n") + rest, nil
+}
+
+func newUUID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
 // streamReadmes are the README files of streams; a register has one too, but no table to generate.

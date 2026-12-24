@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -137,8 +138,9 @@ func splitGlobalID(id string) (cell, alias, stream, num string, ok bool) {
 
 // briefNumKey reads 01 and 1 as the same number.
 func briefNumKey(n string) string {
+	n = strings.TrimSpace(n)
 	digits := strings.TrimRight(n, "abcdefghijklmnopqrstuvwxyz")
-	return strconv.Itoa(atoi(digits)) + n[len(digits):]
+	return cmp.Or(strings.TrimLeft(digits, "0"), "0") + n[len(digits):]
 }
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
