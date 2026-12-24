@@ -2,6 +2,7 @@ package cred
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 
@@ -56,4 +57,41 @@ func GitLabRoleToken(role string) (token, path string, err error) {
 		return "", "", kit.Refusedf("the gitlab token file at %s is empty", path)
 	}
 	return token, path, nil
+}
+
+// GitLabColdCustody checks without rotating that a fresh desktoken could use a role's GitLab token.
+func GitLabColdCustody(role string) (path string, err error) {
+	if err := kit.CellIdentityRefusal(); err != nil {
+		return "", err
+	}
+	name := GitLabFile(role)
+	path, searched, found := kit.FindConfigFile(name)
+	if !found {
+		return "", fmt.Errorf("gitlab token file not found: no %s on the App-credential search path (searched: %s)",
+			name, strings.Join(searched, ", "))
+	}
+	target, fi, err := Lstat(path, true)
+	var link *LinkError
+	switch {
+	case errors.As(err, &link):
+		return "", err
+	case err != nil:
+		return "", fmt.Errorf("could not stat gitlab token file at %s: %v", path, err)
+	case !fi.Mode().IsRegular():
+		return "", fmt.Errorf("gitlab custody at %s is not a regular file (mode %s); custody requires a 0600 regular file", target, fi.Mode())
+	}
+	if err := ownerOnly(target, fi); err != nil {
+		return "", err
+	}
+	raw, err := os.ReadFile(target)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("could not read gitlab token file at %s: %v", target, err)
+	case strings.TrimSpace(string(raw)) == "":
+		return "", fmt.Errorf("the gitlab token file at %s is empty", path)
+	case strings.TrimSpace(os.Getenv("GITLAB_API_BASE")) == "":
+		return "", fmt.Errorf("GITLAB_API_BASE is not set — a fresh `desktoken --forge gitlab %s` rotate refuses "+
+			"before contacting any host without it", role)
+	}
+	return path, nil
 }

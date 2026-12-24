@@ -44,11 +44,20 @@ func (r Remote) in(s storage.Storer) *gogit.Remote {
 	return gogit.NewRemote(s, &config.RemoteConfig{Name: "origin", URLs: []string{r.URL}})
 }
 
-// Heads lists a remote's branches.
-func (r Remote) Heads() ([]string, error) {
+// Refs lists what a remote advertises.
+func (r Remote) Refs() ([]*plumbing.Reference, error) {
 	refs, err := r.in(memory.NewStorage()).List(&gogit.ListOptions{Auth: r.auth()})
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: list: %w", err)
+	}
+	return refs, nil
+}
+
+// Heads lists a remote's branches.
+func (r Remote) Heads() ([]string, error) {
+	refs, err := r.Refs()
+	if err != nil {
+		return nil, err
 	}
 	heads := []string{}
 	for _, ref := range refs {

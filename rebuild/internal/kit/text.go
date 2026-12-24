@@ -128,3 +128,9 @@ func splitCommas(raw string) []string {
 	}
 	return out
 }
+
+// OneLine folds blanks into single spaces and spells out the separators some readers break a line at.
+func OneLine(s string) string {
+	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(" \t\n\v\f\r", r) }), " ")
+	return strings.NewReplacer("\u0085", `\u0085`, "\u2028", `\u2028`, "\u2029", `\u2029`).Replace(string([]rune(s)))
+}

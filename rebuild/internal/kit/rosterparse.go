@@ -179,7 +179,7 @@ func splitIdentity(entry string) (login string, id int64, ok bool) {
 	return l, n, true
 }
 
-// isForgeBot is how a forge itself renders an App; looksLikeBot adds the names people give bots.
+// isForgeBot is how a forge itself renders an App; LooksLikeBot adds the names people give bots.
 func isForgeBot(login string) bool {
 	return strings.HasSuffix(login, "[bot]") || strings.HasPrefix(login, "app/")
 }
@@ -188,7 +188,7 @@ func botName(login string) bool {
 	return !isForgeBot(login) && (strings.HasSuffix(login, "-app") || strings.HasSuffix(login, "-bot"))
 }
 
-func looksLikeBot(login string) bool { l := lower(login); return isForgeBot(l) || botName(l) }
+func LooksLikeBot(login string) bool { l := lower(login); return isForgeBot(l) || botName(l) }
 
 func (p *parser) assertions() {
 	bots := map[string]bool{}
@@ -225,7 +225,7 @@ func (p *parser) assertions() {
 
 // admitBotName reports whether a login may stand as human despite its name, and records who relied on that.
 func (p *parser) admitBotName(login string, id int64, env string) bool {
-	if !looksLikeBot(login) {
+	if !LooksLikeBot(login) {
 		return true
 	}
 	if want, ok := p.cfg.AssertedHumans[login]; !ok || id != want {
@@ -276,7 +276,7 @@ func (p *parser) stampers() {
 		case !ok:
 			p.bad("%s: cannot parse entry %q — expected login[:id] with a positive numeric id, "+
 				"the same grammar as %s", EnvStampTrustedLogins, entry, EnvTrustedLogins)
-		case looksLikeBot(login):
+		case LooksLikeBot(login):
 			p.bad("%s lists %q, which renders as a bot/App account. An App identity's stamp "+
 				"authority comes from a dispatcher role= binding in %s, never from this key",
 				EnvStampTrustedLogins, login, EnvTrustedBotSlugs)
@@ -309,7 +309,7 @@ func (p *parser) bless() {
 			"(unlike its siblings): a deleted login can be re-registered by an attacker, and the "+
 			"blessing authority is the highest-value target for that. Refusing, exactly as if it "+
 			"were unset", EnvBlessLogin, raw)
-	case looksLikeBot(login) && p.cfg.AssertedHumans[login] != id:
+	case LooksLikeBot(login) && p.cfg.AssertedHumans[login] != id:
 		p.bad("%s=%q names a bot/App/shared-agent account. The blessing is the authorisation "+
 			"half of the trust gate and has to be a HUMAN act — an App that could bless would "+
 			"admit external text into its own queue. Refusing%s", EnvBlessLogin, raw, assertionHint(login))
@@ -410,7 +410,7 @@ func (p *parser) humanLogins() {
 		switch {
 		case lower(name) == "" || login == "":
 			p.bad("%s: cannot parse entry %q — expected name:login", env, entry)
-		case looksLikeBot(login):
+		case LooksLikeBot(login):
 			p.bad("%s: entry %q maps to a bot/App/shared-agent login %q. The human-login map "+
 				"exists to establish that a HUMAN acted — it clears the verifier floor, the "+
 				"register human-authorisation check and --corroborate — so a bot/App value would "+

@@ -222,7 +222,7 @@ func TrustedPublicAuthor(login string) bool {
 
 func TrustedHumanAuthor(login string) bool {
 	c, l := EffectiveConfig(), lower(login)
-	return c.Configured() && !looksLikeBot(l) && l != "" && (l == c.Bless.Login || c.mappedHuman(l))
+	return c.Configured() && !LooksLikeBot(l) && l != "" && (l == c.Bless.Login || c.mappedHuman(l))
 }
 
 const (

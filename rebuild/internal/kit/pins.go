@@ -284,3 +284,35 @@ func DeskToolsPlatformArtifacts(platform string) (names []string) {
 }
 
 func IsFullSHA(s string) bool { return commitHex.MatchString(s) }
+
+// NearestPinRoot is the first directory from start upwards that has a pin file, or "".
+func NearestPinRoot(start string) string {
+	dir, err := filepath.Abs(start)
+	if err != nil {
+		return ""
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, AssayVersionsFile)); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// DeskToolsReleasePin is the desk-tools release dir pins, by the bare line or by one for platform.
+func DeskToolsReleasePin(dir, platform string) (tag, artifact string, found bool) {
+	raw, path, err := readPins(dir, DeskTools)
+	if dir == "" || err != nil {
+		return "", "", false
+	}
+	for _, name := range append([]string{DeskTools}, DeskToolsPlatformArtifacts(platform)...) {
+		if tag, _, _, err := ArtifactPinFrom(raw, path, name); err == nil && tag != "" {
+			return tag, name, true
+		}
+	}
+	return "", "", false
+}
