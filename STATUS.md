@@ -68,7 +68,7 @@ _gate:model briefs at `verified` that the model auto-flip has not moved to `done
 | [desk-tools/28](docs/streams/desk-tools/README.md) | Role-keyed verdict signing (deskverdict --key) + the R-7 clause-4 cross-repo scan-delta verify path | 5d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desk-tools/37](docs/streams/desk-tools/README.md) | Review workflow semantic oracle and matched cost baseline | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desk-tools/68](docs/streams/desk-tools/README.md) | One tracking/deliverable resolver for desk verbs | 5d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [desk-tools/69](docs/streams/desk-tools/README.md) | Shared release-attestation verifier for upgrade-assay's fetched checksums | — | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [desk-tools/69](docs/streams/desk-tools/README.md) | Shared release-attestation verifier for upgrade-assay's fetched checksums | <1h | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-go-git/06](docs/streams/desktools-go-git/README.md) | migrate push + retire ambient-credential machinery + preflight transport probe | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-go-git/08](docs/streams/desktools-go-git/README.md) | flip the drop-the-binary CI gate to failing + assert CVE floor + file the follow-on | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-v2/05](docs/streams/desktools-v2/README.md) | the push guards judge the remote actually being pushed to — deskpushguard base ref (#1201) and insteadOf in the push-transport gate (#884) | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
@@ -143,7 +143,7 @@ _Held by per-stream caps: 12 brief(s) across 3 stream(s) — top: desktools-v2. 
 | build-less-brittle | 15 — Witness inputs are recorded, not parsed [exec:strong] | 0 | 3300 |
 | build-less-brittle | 13 — Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle [exec:strong] | 6 | 3100 |
 | derived-board | 07 — this repo's rollout — brief-v2 migration, scheduled reconcile, historical backfill as a drift-report PR; --backfill kept for the reconcile verb | 4 | 2300 |
-| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-76d3094f1929b51d169389f5] | 2 | 2300 |
+| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-d2d9394f65fa9ab265e10ef3] | 2 | 2300 |
 | desktools-v2 | 25 — Migrate deskapps to Cobra and Viper [exec:strong] | 3 | 1800 |
 | desktools-v2 | 49 — Migrate the harness and version guard CLIs to Cobra and Viper [exec:strong] | 3 | 1800 |
 | milestone-support | 10 — Enforce milestone capabilities at dispatch and pickup [exec:strong] | 6 | 1800 |
@@ -162,7 +162,7 @@ _A consumer whose producer declares a `handoffs:` entry for it starts from a con
 
 | Consumer | Producer | Receipt or hold | Owner | Next act |
 |---|---|---|---|---|
-| desk-containers/36 | desk-containers/35 | receipt `cr1-76d3094f1929b51d169389f5` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
+| desk-containers/36 | desk-containers/35 | receipt `cr1-d2d9394f65fa9ab265e10ef3` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
 | forge-neutral/44 | forge-neutral/42 | could-not-check (`delivery-unreadable`) | — | fix the named reason, then re-derive |
 
 ## Delivered, record owed (11)
@@ -412,7 +412,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | measured-status | 04 [exec:strong] | verified | 2300 | 0 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-22 assay-verifier-app[bot] @ 05dc9fbc88f2 (claude-opus-5-5) | — |
 | milestone-support | 11 [exec:strong] | verified | 2300 | 2 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-11-21 assay-verifier-app[bot] @ 2aafcfe485c7 (claude-opus-5-5) | — |
 | statusgen | 23 [exec:strong] | verified | 2300 | 2 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
-| desk-tools | 69 [exec:strong] | verified | 2010 | 2 | — | CI auto-flip | none; stuck after one main run → file | 2026-12-23 assay-verifier-app[bot] @ 2054e15d43e1 (forge-identity) | — |
+| desk-tools | 69 [exec:strong] | verified | 2000 | 2 | <1h | CI auto-flip | none; stuck after one main run → file | 2026-12-23 assay-verifier-app[bot] @ 2054e15d43e1 (forge-identity) | — |
 | desk-supervision | 19 [exec:strong] | verified | 1800 | 1 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ 70deba75a577 (claude-opus-5-5) | — |
 | statusgen | 17 | verified | 1800 | 1 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 54c024fca36e (claude-opus-5-5) | — |
 | statusgen | 24 [exec:strong] | verified | 1800 | 1 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-29 assay-verifier-app[bot] @ 4264d1027198 (forge-identity) | — |
