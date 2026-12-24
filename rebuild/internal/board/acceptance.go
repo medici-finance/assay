@@ -120,9 +120,10 @@ func (v *View) delivered(bf *BriefFile, run, marker string) (plan acceptancePlan
 	if !objectIDRe.MatchString(at.delivery) || !objectIDRe.MatchString(at.base) || !objectIDRe.MatchString(at.original) {
 		return plan, errors.New("protected table: full object ids and the brief's repository path are required")
 	}
-	links, err := transitionLinks(run)
+	live, _ := stripComments(run)
+	links, err := transitionLinks(live)
 	if err != nil {
-		return plan, err
+		return plan, tableFault("%w", err)
 	}
 	parents, why := v.deliveryParents(at)
 	if why != "" {
@@ -149,12 +150,12 @@ func (v *View) delivered(bf *BriefFile, run, marker string) (plan acceptancePlan
 	if !sameRows(original, baseline) {
 		return plan, tableFault("%s", "original table differs from pre-delivery baseline; independent re-derivation is required")
 	}
-	if len(markers(run, rebaselineMark)) > 0 {
+	if len(markers(live, rebaselineMark)) > 0 {
 		gap("re-baselined verification tables")
 	}
 	if strings.Contains(run, transitionMark) {
-		if baseline, err = h.transition(run, at, baseline, delivered, links); err != nil {
-			return plan, err
+		if baseline, err = h.transition(live, at, baseline, delivered, links); err != nil {
+			return plan, tableFault("%w", err)
 		}
 		delivered = bf.Verify
 	}
@@ -348,15 +349,16 @@ func (v *View) onlyBase(a, b string) string {
 func (v *View) isAncestor(a, b string) bool { return v.onlyBase(a, b) == a }
 
 // firstParentOf is whether a commit is on the first-parent line that ends at tip.
-func (v *View) firstParentOf(tip, id string) bool {
-	line := once(v, "first parents "+tip, func() map[string]bool {
-		on := map[string]bool{}
+func (v *View) firstParentOf(tip, id string) bool { return slices.Contains(v.firstParents(tip), id) }
+
+// firstParents is that line, newest first.
+func (v *View) firstParents(tip string) []string {
+	return once(v, "first parents "+tip, func() (line []string) {
 		for c := v.git.commit(tip); c != nil; c = v.git.commit(c.parents[0]) {
-			if on[c.id] = true; len(c.parents) == 0 {
+			if line = append(line, c.id); len(c.parents) == 0 {
 				break
 			}
 		}
-		return on
+		return line
 	})
-	return line[id]
 }

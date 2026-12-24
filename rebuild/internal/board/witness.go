@@ -10,9 +10,10 @@ import (
 )
 
 var (
-	exitCellRe   = regexp.MustCompile(`exit=(-|\d+)`)
-	outputCellRe = regexp.MustCompile(`sha256:[0-9a-f]{6,64}`)
-	verdictRe    = regexp.MustCompile(`\b(could-not-run|pass|fail)\b`)
+	exitCellRe    = regexp.MustCompile(`exit=(-|\d+)`)
+	outputCellRe  = regexp.MustCompile(`sha256:[0-9a-f]{6,64}`)
+	witnessTreeRe = regexp.MustCompile(`@\s*([^\s(]+)`)
+	verdictRe     = regexp.MustCompile(`\b(could-not-run|pass|fail)\b`)
 )
 
 // witness is an Evidence row the runner wrote: what it ran and what came of it.
@@ -27,6 +28,14 @@ func (r EvidenceRow) witness() *witness {
 		return nil
 	}
 	return &witness{oneSpaced(briefdoc.CodeSpan(cells[1])), verdictRe.FindString(cells[2]), cells}
+}
+
+// tree is the revision the runner's cell says the row ran on.
+func (w *witness) tree() string {
+	if m := witnessTreeRe.FindStringSubmatch(w.cells[5]); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 func oneSpaced(s string) string { return strings.Join(strings.Fields(s), " ") }
