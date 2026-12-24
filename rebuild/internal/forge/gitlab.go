@@ -19,6 +19,7 @@ import (
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/medici-finance/assay/rebuild/internal/kit"
+	"github.com/medici-finance/assay/rebuild/internal/perfrec"
 )
 
 const GitLabAPI = "https://gitlab.com"
@@ -29,9 +30,11 @@ type GitLab struct {
 	// Base replaces https://gitlab.com.
 	Base string
 	// Only limits shared reads to one project.
-	Only   string
-	cl     *gitlab.Client
-	logins map[string]string
+	Only string
+	// Observer counts requests in the performance record.
+	Observer Observer
+	cl       *gitlab.Client
+	logins   map[string]string
 }
 
 type noLimiter struct{}
@@ -61,7 +64,7 @@ func (g *GitLab) api() *gitlab.Client {
 	var err error
 	if g.Token == "" {
 		err = &tokenMissing{kit.Unverifiable(noGitLabToken, nil)}
-	} else if g.cl, err = gitlab.NewClient(g.Token, g.options(capBodies{countRequests{}})...); err != nil {
+	} else if g.cl, err = gitlab.NewClient(g.Token, g.options(capBodies{g.Observer.watch(countRequests{}, perfrec.RequestProvider, true)})...); err != nil {
 		err = because(err, "cannot build GitLab API client")
 	}
 	if err != nil {
@@ -674,8 +677,14 @@ func (g *GitLab) trust(repo Repo, number int, item, call string) (*TrustPayload,
 		}
 		Errors gqlErrors
 	}
-	_, err := g.api().GraphQL.Do(gitlab.GraphQLQuery{Query: fmt.Sprintf(glTrustQuery, item),
-		Variables: map[string]any{"path": repo.Slug(), "iid": strconv.Itoa(number)}}, &out)
+	query := fmt.Sprintf(glTrustQuery, item)
+	var opts []gitlab.RequestOptionFunc
+	if g.Observer.Sink != nil && cmp.Or(g.Base, GitLabAPI) == GitLabAPI {
+		query = withPrice(query, "queryComplexity{score}")
+		opts = append(opts, gitlab.WithContext(context.WithValue(context.Background(), priced{}, true)))
+	}
+	_, err := g.api().GraphQL.Do(gitlab.GraphQLQuery{Query: query,
+		Variables: map[string]any{"path": repo.Slug(), "iid": strconv.Itoa(number)}}, &out, opts...)
 	if err != nil {
 		var gre *gitlab.GraphQLResponseError
 		if errors.As(err, &gre) && gre.Err != nil {
