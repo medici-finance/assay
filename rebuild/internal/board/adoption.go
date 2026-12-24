@@ -28,7 +28,6 @@ const (
 	adoptedBlob     = "a9fc906c787d12b9f5d8f3c4d0819481a8300702"
 	adoptedPin      = "9799b72920467e655bffa481b4b09cead435e604"
 	adoptionMark    = verificationTable + " adoption-v1"
-	controlsMark    = verificationTable + " adoption-v2"
 	adoptionRecord  = "docs/acceptance/forge-neutral-51-v1.txt"
 	refreshDir      = "forgeread/refresh"
 	pinnedAudit     = "statusgen --root . --consumers --brief forge-neutral/51 --delivery " + adoptedDelivery + " --base " + adoptedParent

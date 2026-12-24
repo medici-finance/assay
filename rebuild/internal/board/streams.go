@@ -95,7 +95,7 @@ func (s *Stream) row(num string) *Brief {
 func settled(status string) bool { return status == "verified" || status == "done" }
 
 func (v *View) load() error {
-	defer span("discover")()
+	defer clocked("discover")()
 	dir := v.path("docs/streams")
 	entries, err := v.readDir(dir)
 	if err != nil {
@@ -127,7 +127,7 @@ func (v *View) load() error {
 
 // loadArchive reads docs/archive leniently: it only makes references into finished streams resolvable.
 func (v *View) loadArchive() error {
-	defer span("discover")()
+	defer clocked("discover")()
 	v.universe = append([]*Stream{}, v.streams...)
 	dir := v.path("docs/archive")
 	entries, err := v.readDir(dir)
@@ -188,7 +188,7 @@ func boardRows(raw string) (stream string, rows []Brief, ok bool) {
 }
 
 func (v *View) parseStream(path string) (*Stream, error) {
-	defer span("parse")()
+	defer clocked("parse")()
 	raw, err := v.read(path)
 	if err != nil {
 		return nil, err
