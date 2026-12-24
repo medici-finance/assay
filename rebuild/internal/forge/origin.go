@@ -10,7 +10,10 @@ import (
 	"github.com/medici-finance/assay/rebuild/internal/git"
 )
 
-var slugSegment = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+var (
+	errNoCustodyHost = errors.New("cannot parse custody instance hostname")
+	slugSegment      = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+)
 
 // RemoteSlug is the owner/name that a remote URL ends in.
 func RemoteSlug(raw string) (string, error) {
