@@ -21,6 +21,8 @@ const (
 type restClient struct {
 	token   string
 	refused error
+	limit   int64             // the most an answer may hold, if set
+	seen    map[string][]byte // what each path answered, if kept
 }
 
 // newRest uses the token given, except inside a Verify row, which has a credential of its own.
@@ -60,6 +62,7 @@ func (c *restClient) send(url string) (*http.Response, error) {
 	err = c.refused
 	var resp *http.Response
 	if err == nil {
+		countRequest()
 		resp, err = (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	}
 	if err != nil {
@@ -81,8 +84,14 @@ func (c *restClient) get(path string) (body []byte, status int, err error) {
 		}
 	}
 	defer resp.Body.Close()
+	if c.limit > 0 {
+		resp.Body = http.MaxBytesReader(nil, resp.Body, c.limit)
+	}
 	if body, err = io.ReadAll(resp.Body); err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("HTTP %d but body read failed: %v", resp.StatusCode, err)
+	}
+	if c.seen != nil && resp.StatusCode == http.StatusOK {
+		c.seen[path] = body
 	}
 	return body, resp.StatusCode, nil
 }

@@ -65,8 +65,6 @@ var (
 	clusterMarkRe = regexp.MustCompile(`cluster-row \(pod-runner-pending, probe=([^)]+)\)`)
 	runDateRe     = regexp.MustCompile(`\b(20[0-9]{2}-[01][0-9]-[0-3][0-9])\b`)
 
-	outcomeKeyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*/[0-9]+$`)
-
 	onlineLanes = []string{"online", "live", "live-session", "cluster", "session"}
 )
 
@@ -78,6 +76,10 @@ type outcome struct {
 	BlockerKind string `json:"blocker_kind"`
 	BlockerRef  string `json:"blocker_ref"`
 	name        string // breaks a tie on time
+	source      string // where it stands, as reports name it
+	path        string // from the root, "" for a line of an older log
+	digest      string
+	raw         []byte
 	fault       string // why the fields beyond brief and ts could not be read
 }
 
@@ -121,7 +123,7 @@ func inTree(err error, rel string) error {
 	return err
 }
 
-func readOutcome(line []byte) (o *outcome, digest string, err error) {
+func readOutcome(line []byte) (o *outcome, err error) {
 	o = &outcome{}
 	var head struct {
 		Brief string `json:"brief"`
@@ -129,18 +131,19 @@ func readOutcome(line []byte) (o *outcome, digest string, err error) {
 	}
 	switch line = bytes.TrimSpace(line); {
 	case len(line) == 0:
-		return nil, "", fmt.Errorf("empty verify-outcome record")
+		return nil, fmt.Errorf("empty verify-outcome record")
 	case json.Unmarshal(line, &head) != nil:
-		return nil, "", fmt.Errorf("invalid verify-outcome record JSON: %w", json.Unmarshal(line, &head))
+		return nil, fmt.Errorf("invalid verify-outcome record JSON: %w", json.Unmarshal(line, &head))
 	case strings.TrimSpace(head.Brief) == "":
-		return nil, "", fmt.Errorf("verify-outcome record has no brief key")
+		return nil, fmt.Errorf("verify-outcome record has no brief key")
 	}
 	if err := json.Unmarshal(line, o); err != nil {
 		o.fault = err.Error()
 	}
 	o.Brief, o.TS = head.Brief, head.TS
 	sum := sha256.Sum256(append(slices.Clone(line), '\n'))
-	return o, hex.EncodeToString(sum[:])[:12], nil
+	o.raw, o.digest = line, hex.EncodeToString(sum[:])[:12]
+	return o, nil
 }
 
 func (v *View) outcomes() (all outcomes) {
@@ -158,31 +161,60 @@ func (v *View) outcomes() (all outcomes) {
 }
 
 func (v *View) readOutcomes(all *outcomes) error {
-	seen := map[string]bool{}
-	add := func(o *outcome, digest, name, source string) {
-		if seen[digest] {
-			return
-		}
-		seen[digest] = true
+	list, _, err := v.outcomeList()
+	all.fold(list, v.now)
+	if err != nil {
+		return err
+	}
+	for _, o := range all.latest {
 		if o.fault != "" {
-			o.fault = fmt.Sprintf("verify-outcome record %s: %s", source, o.fault)
+			all.unread = o.fault
 		}
-		o.name = name
+	}
+	return nil
+}
+
+func (all *outcomes) fold(list []*outcome, now time.Time) {
+	for _, o := range list {
 		at, err := time.Parse(time.RFC3339, o.TS)
-		if err == nil && at.After(v.now.Add(5*time.Minute)) {
+		if err == nil && at.After(now.Add(5*time.Minute)) {
 			all.ahead[o.Brief] = true
-			return
+			continue
 		}
 		if cur := all.latest[o.Brief]; cur != nil {
-			if was, _ := time.Parse(time.RFC3339, cur.TS); at.Before(was) || at.Equal(was) && name <= cur.name {
-				return
+			if was, _ := time.Parse(time.RFC3339, cur.TS); at.Before(was) || at.Equal(was) && o.name <= cur.name {
+				continue
 			}
 		}
 		all.latest[o.Brief] = o
 	}
+}
+
+// skippedOutcome is a line of the older logs that cannot be used.
+type skippedOutcome struct {
+	source string
+	line   []byte
+}
+
+func (v *View) outcomeList() (list []*outcome, skipped []skippedOutcome, err error) {
+	seen := map[string]bool{}
+	add := func(o *outcome, name, source string) {
+		if seen[o.digest] {
+			return
+		}
+		seen[o.digest] = true
+		if o.fault != "" {
+			o.fault = fmt.Sprintf("verify-outcome record %s: %s", source, o.fault)
+		}
+		o.name, o.source = name, source
+		list = append(list, o)
+	}
+	no := func(what, rel string, err error) ([]*outcome, []skippedOutcome, error) {
+		return list, skipped, fmt.Errorf("cannot read %s%s: %w", what, path.Join(v.root, rel), inTree(err, rel))
+	}
 	streams, err := v.readDir(v.path(outcomeDir))
 	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("cannot read %s: %w", path.Join(v.root, outcomeDir), inTree(err, outcomeDir))
+		return no("", outcomeDir, err)
 	}
 	for _, s := range streams {
 		if !s.IsDir() {
@@ -191,7 +223,7 @@ func (v *View) readOutcomes(all *outcomes) error {
 		dir := outcomeDir + "/" + s.Name()
 		files, err := v.readDir(v.path(dir))
 		if err != nil {
-			return fmt.Errorf("cannot read %s: %w", path.Join(v.root, dir), inTree(err, dir))
+			return no("", dir, err)
 		}
 		for _, f := range files {
 			if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
@@ -200,13 +232,14 @@ func (v *View) readOutcomes(all *outcomes) error {
 			rel := dir + "/" + f.Name()
 			raw, err := v.read(v.path(rel))
 			if err != nil {
-				return fmt.Errorf("cannot read record %s: %w", path.Join(v.root, rel), inTree(err, rel))
+				return no("record ", rel, err)
 			}
-			o, digest, err := readOutcome(raw)
+			o, err := readOutcome(raw)
 			if err != nil {
-				return fmt.Errorf("malformed verify-outcome record %s: %w", path.Join(v.root, rel), err)
+				return list, skipped, fmt.Errorf("malformed verify-outcome record %s: %w", path.Join(v.root, rel), err)
 			}
-			add(o, digest, f.Name(), "record:"+path.Join(v.root, rel))
+			o.path = rel
+			add(o, f.Name(), "record:"+path.Join(v.root, rel))
 		}
 	}
 	// The older single-file logs are read leniently: a line that cannot be used is passed over.
@@ -216,29 +249,27 @@ func (v *View) readOutcomes(all *outcomes) error {
 		if os.IsNotExist(err) {
 			continue
 		}
-		shown := path.Join(v.root, v.rel(log))
 		if err != nil {
-			return fmt.Errorf("cannot read %s: %w", shown, inTree(err, v.rel(log)))
+			return no("", v.rel(log), err)
 		}
+		source := "legacy:" + path.Join(v.root, v.rel(log))
 		for line := range bytes.SplitSeq(raw, []byte("\n")) {
-			o, digest, err := readOutcome(line)
+			if line = bytes.TrimSpace(line); len(line) == 0 {
+				continue
+			}
+			o, err := readOutcome(line)
+			name := ""
+			if err == nil {
+				name, err = o.recordName()
+			}
 			if err != nil {
+				skipped = append(skipped, skippedOutcome{source, line})
 				continue
 			}
-			at, err := time.Parse(time.RFC3339, o.TS)
-			if err != nil || !outcomeKeyRe.MatchString(o.Brief) {
-				continue
-			}
-			_, num, _ := strings.Cut(o.Brief, "/")
-			add(o, digest, fmt.Sprintf("%s-%s-%s.json", num, at.UTC().Format("20060102T150405Z"), digest), "legacy:"+shown)
+			add(o, path.Base(name), source)
 		}
 	}
-	for _, o := range all.latest {
-		if o.fault != "" {
-			all.unread = o.fault
-		}
-	}
-	return nil
+	return list, skipped, nil
 }
 
 // waiting is one brief's record as the queues read it.

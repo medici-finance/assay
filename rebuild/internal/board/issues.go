@@ -122,7 +122,7 @@ func openIssueDebt(v *View) (r report) {
 	for _, repo := range scan {
 		args = append(args, "--repo", repo)
 	}
-	out, err := exec.Command("deskread", args...).Output()
+	out, err := runDeskread(args[0], args[1:]...)
 	var a deskAnswer[struct {
 		Repo   string
 		Issues []forgeIssue

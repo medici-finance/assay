@@ -123,7 +123,7 @@ func (p *patch) apply(old []byte) (deleted, inserted []int, err error) {
 	if p.oldPath != p.newPath {
 		return fail("a patch that renames %s to %s is not an amendment", p.oldPath, p.newPath)
 	}
-	lines, ended := splitLines(old), strings.HasSuffix(string(old), "\n")
+	lines, ended := lines(old), strings.HasSuffix(string(old), "\n")
 	at := 0
 	for n, h := range p.hunks {
 		pos := h.oldStart - 1

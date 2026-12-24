@@ -1,7 +1,6 @@
 package git
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -16,8 +15,8 @@ type Commit struct {
 	Parents     []string
 }
 
-// Commit is the full id of the commit a revision names.
-func (r *Repo) Commit(rev string) (string, error) {
+// CommitID is the full id of the commit a revision names.
+func (r *Repo) CommitID(rev string) (string, error) {
 	c, err := r.commit(rev)
 	if err != nil {
 		return "", err
@@ -45,42 +44,6 @@ func (r *Repo) History(tip string) (map[string]Commit, error) {
 		all[id], open = node, append(open, node.Parents...)
 	}
 	return all, nil
-}
-
-// changes finds renames at half similarity, as git does.
-func (r *Repo) changes(from, to string) (object.Changes, error) {
-	a, err := r.tree(from)
-	if err != nil {
-		return nil, err
-	}
-	b, err := r.tree(to)
-	if err != nil {
-		return nil, err
-	}
-	changes, err := object.DiffTreeWithOptions(context.Background(), a, b, &object.DiffTreeOptions{DetectRenames: true, RenameScore: 50})
-	if err != nil {
-		return nil, fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
-	}
-	return changes, nil
-}
-
-// Changes maps each path that differs to git's letter for it. A renamed file stands under its new name.
-func (r *Repo) Changes(from, to string) (map[string]string, error) {
-	changes, err := r.changes(from, to)
-	letters := map[string]string{}
-	for _, c := range changes {
-		switch was, now := c.From.Name, c.To.Name; {
-		case was == "":
-			letters[now] = "A"
-		case now == "":
-			letters[was] = "D"
-		case was != now:
-			letters[now] = "R"
-		default:
-			letters[now] = "M"
-		}
-	}
-	return letters, err
 }
 
 func (r *Repo) entry(rev, path string) (*object.Tree, *object.TreeEntry, error) {

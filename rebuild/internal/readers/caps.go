@@ -9,6 +9,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/medici-finance/assay/rebuild/internal/strict"
 )
 
 const (
@@ -105,7 +107,7 @@ func decode(raw []byte, target interface{ Validate() error }) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(target); err != nil {
-		return errors.New(strings.Replace(err.Error(), " readers.", " readercaps.", 1)) // the package's old name
+		return strict.Named(err, strings.NewReplacer("readers.", "readercaps."))
 	}
 	return target.Validate()
 }

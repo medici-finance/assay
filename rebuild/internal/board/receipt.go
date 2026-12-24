@@ -146,7 +146,7 @@ func (v *View) receipt(s *Stream, num, consumer string) *receiptAnswer {
 		return unreadReceipt(unreadable, "%s", err)
 	}
 	refs := []string{remoteMain, "refs/heads/main"}
-	at := slices.IndexFunc(refs, func(ref string) bool { _, err := repo.Commit(ref); return err == nil })
+	at := slices.IndexFunc(refs, func(ref string) bool { _, err := repo.CommitID(ref); return err == nil })
 	if at < 0 {
 		return unreadReceipt(noMain, "neither %s nor %s resolves", refs[0], refs[1])
 	}
@@ -197,7 +197,7 @@ func (r *receiptReader) delivery(board *View, s *Stream, id string, bf *BriefFil
 
 func (r *receiptReader) derive(ref, commit, id string, h Handoff) *receiptAnswer {
 	const noMain = "main-unreadable"
-	head, err := r.repo.Commit(ref)
+	head, err := r.repo.CommitID(ref)
 	if err != nil {
 		return unreadReceipt(noMain, "%s does not name a commit", ref)
 	}
@@ -263,7 +263,7 @@ func (r *receiptReader) land(head, commit string) error {
 	if commit == "" {
 		return fmt.Errorf("the resolver named no delivery commit")
 	}
-	full, err := r.repo.Commit(commit)
+	full, err := r.repo.CommitID(commit)
 	if err != nil {
 		return fmt.Errorf("delivery commit %s is not in this repository: %s does not name a commit", short12(commit), commit)
 	}
@@ -350,7 +350,7 @@ func (r *receiptReader) undone() (string, error) {
 			return fmt.Sprintf("commit %s on main undoes the delivery's change", short12(c.ID)), nil
 		}
 	}
-	left, err := r.repo.Changes(r.line[0], before)
+	left, err := r.changes(r.line[0], before)
 	for p := range left {
 		if undo[p] != "" {
 			return "", err
@@ -362,9 +362,19 @@ func (r *receiptReader) undone() (string, error) {
 	return fmt.Sprintf("main at %s holds none of the delivery's changes", short12(r.line[0])), nil
 }
 
+// changes maps each path that differs to its letter.
+func (r *receiptReader) changes(from, to string) (map[string]string, error) {
+	list, err := r.repo.Changes(from, to)
+	letters := map[string]string{}
+	for _, c := range list {
+		letters[c.Path] = c.Status
+	}
+	return letters, err
+}
+
 // undo is what would take the delivery back: its work, or when it has none its stream documents, its own brief, its changelog.
 func (r *receiptReader) undo(landing, before string) (map[string]string, error) {
-	changes, err := r.repo.Changes(landing, before)
+	changes, err := r.changes(landing, before)
 	sets := [4]map[string]string{{}, {}, {}, {}}
 	for p, letter := range changes {
 		note, inLog := strings.CutPrefix(p, "changelog/")
@@ -394,7 +404,7 @@ func (r *receiptReader) inverts(c git.Commit, landing, before string, undo map[s
 			return false, nil
 		}
 	}
-	got, err := r.repo.Changes(parent, c.ID)
+	got, err := r.changes(parent, c.ID)
 	if err != nil {
 		return false, err
 	}

@@ -2,6 +2,8 @@ package board
 
 import (
 	"bufio"
+	"cmp"
+	"encoding"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -11,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/rebuild/internal/issueflow"
@@ -41,12 +44,84 @@ var (
 	opaqueRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$`)
 	versionRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
 
-	verdicts    = []string{"unresolved", issueflow.NeedsScoping, issueflow.Repair, issueflow.External, issueflow.Duplicate}
+	verdicts    = []issueflow.Disposition{"unresolved", issueflow.NeedsScoping, issueflow.Repair, issueflow.External, issueflow.Duplicate}
 	outsideRole = []string{"", "human", "operator", "brief-author", "verifier"}
 )
 
+// publicFields is every field of a judgment that notPublic looks at, with its shape. A field that is not here, or has
+// another shape, keeps judgments private until somebody adds a rule for it.
+var publicFields = map[string]string{
+	"schema": "string", "item": "string", "opened": "string", "revision": "int", "deciding_role": "string",
+	"disposition": "string", "delivered": "bool", "route": "string", "successor": "string", "author_tier": "string",
+	"external_role": "string", "required_action": "string", "wake_condition": "string", "evidence": "string",
+	"verification.schema": "string", "verification.disposition": "string", "verification.deciding_role": "string",
+	"verification.successor": "string", "verification.external_role": "string", "verification.required_action": "string",
+	"verification.observed_at": "time", "verification.fresh_until": "time",
+	"verification.source.repo": "string", "verification.source.brief": "string", "verification.source.source_version": "string",
+	"verification.source.source_revision": "string", "verification.source.receipt_id": "string",
+	"verification.source.case_id": "string", "verification.source.rows": "[]int", "verification.source.blocker_ref": "string",
+}
+
+var uncovered = sync.OnceValue(func() []string {
+	t := reflect.TypeFor[issueflow.IntakeHandoff]()
+	if shapeOf(t) == "marshaler" {
+		return []string{"the record itself (shape marshaler)"}
+	}
+	return uncoveredIn(t, "", publicFields)
+})
+
+func uncoveredIn(t reflect.Type, prefix string, known map[string]string) (out []string) {
+	for i := range t.NumField() {
+		f := t.Field(i)
+		inner, tag := f.Type, f.Tag.Get("json")
+		if inner.Kind() == reflect.Pointer {
+			inner = inner.Elem()
+		}
+		if tag == "-" || !f.IsExported() && !(f.Anonymous && inner.Kind() == reflect.Struct) {
+			continue
+		}
+		name, _, _ := strings.Cut(tag, ",")
+		shape := shapeOf(inner)
+		under := prefix
+		if !f.Anonymous || name != "" || shape != "struct" {
+			under += cmp.Or(name, f.Name)
+		}
+		if shape == "struct" {
+			if under != prefix {
+				under += "."
+			}
+			out = append(out, uncoveredIn(inner, under, known)...)
+		} else if want, ok := known[under]; !ok {
+			out = append(out, under)
+		} else if shape != want {
+			out = append(out, fmt.Sprintf("%s (shape %s, listed as %s)", under, shape, want))
+		}
+	}
+	return out
+}
+
+func shapeOf(t reflect.Type) string {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	asPointer := reflect.PointerTo(t)
+	switch {
+	case t == reflect.TypeFor[time.Time]():
+		return "time"
+	case asPointer.Implements(reflect.TypeFor[json.Marshaler]()), asPointer.Implements(reflect.TypeFor[encoding.TextMarshaler]()):
+		return "marshaler"
+	}
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array:
+		return "[]" + shapeOf(t.Elem())
+	case reflect.Map:
+		return "map[" + shapeOf(t.Key()) + "]" + shapeOf(t.Elem())
+	}
+	return t.Kind().String()
+}
+
 // notPublic names the first field of a judgment that could carry free text.
-func notPublic(h issueflow.Handoff) string {
+func notPublic(h issueflow.IntakeHandoff) string {
 	type check struct {
 		field string
 		ok    bool
@@ -57,6 +132,9 @@ func notPublic(h issueflow.Handoff) string {
 			return checks[i].field + " is not a closed shape"
 		}
 		return ""
+	}
+	if u := uncovered(); len(u) > 0 {
+		return u[0] + " is not covered by the public allowlist"
 	}
 	if _, err := time.Parse(time.RFC3339, h.Opened); err != nil {
 		return "opened is not a closed shape"
@@ -166,7 +244,7 @@ func (v *View) targetPublic(target string) (public bool, fix string) {
 }
 
 // readJudgments is the log's lines by item, and what is wrong with the rest; absent when there is no log.
-func readJudgments(path string) (byItem map[string][]issueflow.Handoff, bad []string, absent bool, err error) {
+func readJudgments(path string) (byItem map[string][]issueflow.IntakeHandoff, bad []string, absent bool, err error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
 		return nil, nil, true, nil
@@ -175,7 +253,7 @@ func readJudgments(path string) (byItem map[string][]issueflow.Handoff, bad []st
 		return nil, nil, false, err
 	}
 	defer f.Close()
-	byItem = map[string][]issueflow.Handoff{}
+	byItem = map[string][]issueflow.IntakeHandoff{}
 	lines := bufio.NewScanner(f)
 	lines.Buffer(make([]byte, 1<<16), 1<<20)
 	for n := 1; lines.Scan(); n++ {
@@ -197,7 +275,10 @@ func readJudgments(path string) (byItem map[string][]issueflow.Handoff, bad []st
 	return byItem, bad, false, lines.Err()
 }
 
-func openedAt(h issueflow.Handoff) time.Time { t, _ := time.Parse(time.RFC3339, h.Opened); return t }
+func openedAt(h issueflow.IntakeHandoff) time.Time {
+	t, _ := time.Parse(time.RFC3339, h.Opened)
+	return t
+}
 
 func (v *View) publishJudgments(o ScanOptions) error {
 	if o.Judgments == "" {
@@ -261,12 +342,12 @@ func (v *View) publishJudgments(o ScanOptions) error {
 func (p *Placeholder) companion() string { return p.num() + ".handoff.json" }
 
 // publish writes one judgment beside its placeholder; it does not when the same is there, or a later one.
-func (v *View) publish(p *Placeholder, h issueflow.Handoff, dry bool) (done bool, why string) {
+func (v *View) publish(p *Placeholder, h issueflow.IntakeHandoff, dry bool) (done bool, why string) {
 	dir, name := filepath.Dir(p.Path), p.companion()
-	read := func(in string) (issueflow.Handoff, bool) {
+	read := func(in string) (issueflow.IntakeHandoff, bool) {
 		raw, err := readBeside(in, name)
 		if err != nil {
-			return issueflow.Handoff{}, false
+			return issueflow.IntakeHandoff{}, false
 		}
 		was, err := issueflow.Decode(raw)
 		_, badTime := time.Parse(time.RFC3339, was.Opened)

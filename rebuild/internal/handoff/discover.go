@@ -1,70 +1,76 @@
 package handoff
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/medici-finance/assay/rebuild/internal/kit"
+	"github.com/medici-finance/assay/rebuild/internal/workref"
+)
+
+// The scope of a receipt without and with product bindings.
+const (
+	ArchitectureOnly = "architecture-only coverage: product alignment unchecked (no product binding is unchecked, not aligned)"
+	ProductAssessed  = "architecture and product-binding coverage: product alignment is a projection over each brief's declared outcome-revision; " +
+		"an unbound or undiscovered binding is unknown, never aligned"
 )
 
 const (
-	// ArchitectureOnly is the scope of a receipt over a snapshot with no product section.
-	ArchitectureOnly = "architecture-only coverage: product alignment unchecked (no product binding is unchecked, not aligned)"
-	// ProductAssessed is the scope of a receipt over a snapshot with one.
-	ProductAssessed = "architecture and product-binding coverage: product alignment is a projection over each brief's declared outcome-revision; " +
-		"an unbound or undiscovered binding is unknown, never aligned"
-
-	unavailableReason = "source unavailable to this run: could-not-check, scoped to this source"
+	unread    = "source unavailable to this run: could-not-check, scoped to this source"
+	partial   = "partial"
+	declared  = "declared-edge"
+	guideline = "guideline-enumeration"
+	proposal  = "approved-proposals"
+	prose     = "prose-candidate"
+	readSet   = "read-set"
 )
 
-// An index is a snapshot with its briefs parsed.
+type sourceFile struct {
+	at, path, role string
+	in             workref.Identity
+	raw            []byte
+}
+
 type index struct {
 	*Snapshot
+	by     string
 	briefs map[string]*brief
-	ids    []string // of the briefs, sorted
-	files  []file
+	ids    []string
+	all    []sourceFile
 	terms  []string
-	dups   []string // briefs left out because another file has their number
+	twice  []string // the briefs whose id another one holds
 }
 
-type file struct {
-	src  *source
-	path string
-	raw  []byte
-}
-
-func (f file) locator() string { return f.src.locator(f.path) }
-
-func newIndex(s *Snapshot) *index {
-	ix := &index{Snapshot: s, briefs: map[string]*brief{}, terms: slices.Clone(s.Terms)}
+func (s *Snapshot) index() *index {
+	ix := &index{Snapshot: s, by: name(s.by), briefs: map[string]*brief{}, terms: slices.Clone(s.Terms)}
 	for _, c := range s.target.Contracts {
 		ix.terms = append(ix.terms, c.Name)
 	}
-	ix.terms = sortedSet(ix.terms)
-	for i := range s.sources {
-		src := &s.sources[i]
-		paths := kit.SortedKeys(src.files)
-		lifecycles := map[string]map[string]string{}
+	slices.Sort(ix.terms)
+	ix.terms = slices.Compact(ix.terms)
+	for _, src := range s.Sources {
+		files, states := s.files[src.ID], map[string]map[string]string{}
+		paths := kit.SortedKeys(files)
 		for _, p := range paths {
-			ix.files = append(ix.files, file{src, p, src.files[p]})
-			if m := readmePathRe.FindStringSubmatch(p); m != nil {
-				lifecycles[m[1]] = readmeLifecycles(src.files[p])
+			ix.all = append(ix.all, sourceFile{src.ID + ":" + escape(p), p, src.Role, workref.Identity{Cell: src.Cell, Repo: src.Repo}, files[p]})
+			if m := readmePath.FindStringSubmatch(p); m != nil {
+				states[m[1]] = lifecycles(files[p])
 			}
 		}
-		for _, p := range paths {
-			m := briefPathRe.FindStringSubmatch(p)
-			if m == nil || src.Role != "plan" {
+		for _, f := range ix.all[len(ix.all)-len(paths):] {
+			m := briefPath.FindStringSubmatch(f.path)
+			if m == nil || f.role != "plan" {
 				continue
 			}
-			b := parseBrief(src, p, m)
+			f.in.Stream, f.in.Number = m[1], m[2]
+			b := readBrief(f.in, f.at, f.path, f.raw)
 			if kept := ix.briefs[b.id]; kept != nil {
-				ix.dups = append(ix.dups, "duplicate: brief id "+b.id+" is held by "+kept.locator("")+"; "+b.locator("")+" is ignored")
+				ix.twice = append(ix.twice, "duplicate: brief id "+b.id+" is held by "+kept.file+"; "+b.file+" is ignored")
 				continue
 			}
-			if lc, ok := lifecycles[m[1]][m[2]]; ok {
-				b.lifecycle = lc
+			if state, ok := states[m[1]][m[2]]; ok {
+				b.lifecycle = state
 			}
 			ix.briefs[b.id] = b
 		}
@@ -73,68 +79,74 @@ func newIndex(s *Snapshot) *index {
 	return ix
 }
 
-func sortedSet(list []string) []string {
-	slices.Sort(list)
-	return slices.Compact(list)
-}
-
-// unavailable reports whether the first plan source for a brief's repository could not be read.
+// unavailable says whether the brief is of a plan that could not be read.
 func (ix *index) unavailable(id string) bool {
-	for _, src := range ix.sources {
-		if src.Role == "plan" && strings.HasPrefix(id, src.Cell+":"+src.Repo+":") {
-			return src.unavailable
+	of, _ := qualified(id, nil)
+	for _, src := range ix.Sources {
+		if src.Role == "plan" && src.Cell == of.Cell && src.Repo == of.Repo {
+			return ix.files[src.ID] == nil
 		}
 	}
 	return false
 }
 
-// route finds the unfinished brief that can take a new obligation on delivered work.
-func (ix *index) route(b *brief) (to, how string) {
+func (ix *index) mentions(s string) bool {
+	return slices.ContainsFunc(ix.terms, func(t string) bool { return mentions(s, t) })
+}
+
+// next is the unfinished brief that takes a new obligation of a delivered one, and why.
+func (ix *index) next(b *brief) (id, why string) {
 	var follow, owners []string
-	for _, id := range ix.ids {
-		o := ix.briefs[id]
-		if o != b && o.unfinished() && (slices.Contains(o.depends, b.id) || slices.Contains(b.unblocks, id)) {
-			follow = append(follow, id)
+	for _, o := range ix.ids {
+		if other := ix.briefs[o]; o != b.id && other.unfinished() && slices.Contains(other.depends, b.id) {
+			follow = append(follow, o)
+		}
+	}
+	for _, o := range b.unblocks {
+		if other := ix.briefs[o]; other != nil && other.unfinished() {
+			follow = append(follow, o)
 		}
 	}
 	for _, e := range ix.Edges {
-		if o := ix.briefs[e.Subject]; e.Edge == "owns" && o != nil && o != b && o.unfinished() {
-			owners = append(owners, o.id)
+		if o := ix.briefs[e.Subject]; e.Edge == "owns" && e.Subject != b.id && o != nil && o.unfinished() {
+			owners = append(owners, e.Subject)
 		}
 	}
-	switch {
-	case len(follow) > 0:
-		return follow[0], "linked follow-on"
-	case len(owners) > 0:
+	if len(follow) > 0 {
+		return slices.Min(follow), "linked follow-on"
+	}
+	if len(owners) > 0 {
 		return slices.Min(owners), "unfinished owner"
 	}
 	return "", ""
 }
 
-func (ix *index) mentions(text string) bool {
-	text = strings.ToLower(text)
-	return slices.ContainsFunc(ix.terms, func(t string) bool { return hasTerm(text, strings.ToLower(t)) })
+type candidate struct {
+	rank int
+	Relationship
 }
 
-// discover enumerates the briefs the declaring brief's target may touch, and says of each how it was found.
+// Discover makes the receipt of a snapshot.
+func Discover(s *Snapshot) (*Handoff, error) { return s.index().discover() }
+
 func (ix *index) discover() (*Handoff, error) {
-	declID := ix.DeclaredBy
-	type candidate struct {
-		Relationship
-		rank int // lower wins: declared edge, consumers field, plan edge, prose
-	}
+	h := &Handoff{Schema: SchemaV1, DeclaredBy: ix.by, Target: ix.target}
 	found := map[string]candidate{}
-	offer := func(id string, rank int, basis, edge, locator string) {
-		if old, ok := found[id]; id != declID && (!ok || rank < old.rank) {
-			found[id] = candidate{Relationship{basis, edge, locator}, rank}
+	offer := func(id string, rank int, basis, edge, where string) {
+		if old, ok := found[id]; id != ix.by && (!ok || rank < old.rank) {
+			found[id] = candidate{rank, Relationship{Basis: basis, Edge: edge, Locator: where}}
 		}
 	}
-	var queries []Query
-	query := func(rule string, parameters map[string]string, results []string) []string {
-		results = sortedSet(append([]string{}, results...))
-		q := Query{rule, "v1", parameters, results, len(results) > maxResults}
-		q.Results = results[:min(len(results), maxResults)]
-		queries = append(queries, q)
+	h.Discovery.Coverage.State = "complete"
+	query := func(rule string, with map[string]string, results []string) []string {
+		slices.Sort(results)
+		results = slices.Compact(results)
+		q := Query{Rule: rule, Version: "v1", Parameters: with, Results: results}
+		if len(results) > maxResults {
+			q.Results, q.Truncated = results[:maxResults], true
+			h.Discovery.Coverage.State = partial
+		}
+		h.Discovery.Queries = append(h.Discovery.Queries, q)
 		return q.Results
 	}
 
@@ -147,79 +159,77 @@ func (ix *index) discover() (*Handoff, error) {
 		res = append(res, e.Subject+";"+e.Edge+";"+e.Term+";"+e.Locator+"@"+version)
 		offer(e.Subject, 0, "declared", e.Edge, e.Locator)
 	}
-	query("declared-edge", map[string]string{"source": "snapshot"}, res)
+	query(declared, map[string]string{"source": "snapshot"}, res)
 
 	res = nil
-	link := func(from *brief, field, to, other, edge string) {
-		res = append(res, from.id+";"+field+";"+to)
-		offer(other, 2, "observed", edge, from.locator(field))
+	plan := func(of, edge, to, found, as, where string) {
+		res = append(res, of+";"+edge+";"+to)
+		offer(found, 2, "observed", as, where+"#"+edge)
 	}
 	for _, id := range ix.ids {
 		b := ix.briefs[id]
-		if slices.Contains(b.depends, declID) {
-			link(b, "depends", declID, id, "consumes")
+		if slices.Contains(b.depends, ix.by) {
+			plan(id, "depends", ix.by, id, "consumes", b.file)
 		}
-		if slices.Contains(b.unblocks, declID) {
-			link(b, "unblocks", declID, id, "provides")
+		if slices.Contains(b.unblocks, ix.by) {
+			plan(id, "unblocks", ix.by, id, "provides", b.file)
 		}
 	}
-	if decl := ix.briefs[declID]; decl != nil {
-		for _, d := range decl.depends {
-			link(decl, "depends", d, d, "provides")
+	if own := ix.briefs[ix.by]; own != nil {
+		for _, d := range own.depends {
+			plan(ix.by, "depends", d, d, "provides", own.file)
 		}
-		for _, u := range decl.unblocks {
-			link(decl, "unblocks", u, u, "consumes")
+		for _, u := range own.unblocks {
+			plan(ix.by, "unblocks", u, u, "consumes", own.file)
 		}
 	}
 	query("plan-edge", map[string]string{"edges": "depends,unblocks"}, res)
 
-	terms := map[string]string{"terms": strings.Join(ix.terms, ",")}
 	res = nil
+	terms := map[string]string{"terms": strings.Join(ix.terms, ",")}
 	for _, id := range ix.ids {
 		if b := ix.briefs[id]; slices.ContainsFunc(b.consumers, ix.mentions) {
 			res = append(res, id)
-			offer(id, 1, "declared", "changes", b.locator("consumers"))
+			offer(id, 1, "declared", "changes", b.file+"#consumers")
 		}
 	}
 	query("consumers-field", terms, res)
-	query("directory-enumeration", map[string]string{"pattern": "docs/streams/<stream>/brief-<NN>-*.md"}, ix.ids)
+	query("directory-enumeration", map[string]string{"pattern": "docs/streams/<stream>/brief-<NN>-*.md"}, slices.Clone(ix.ids))
 
-	res = nil
-	prose, readSet, guidelines := map[string]*brief{}, []string{}, []string{}
-	for _, f := range ix.files {
-		entry := f.locator() + "@" + blobID(f.raw)
-		readSet = append(readSet, entry)
-		if f.src.Role == "guideline" {
-			guidelines = append(guidelines, entry)
+	var texts, read, rules []string
+	named := map[string]*brief{}
+	for _, f := range ix.all {
+		read = append(read, f.at+"@"+blob(f.raw))
+		if f.role != "plan" {
+			rules = append(rules, f.at+"@"+blob(f.raw))
 			continue
 		}
-		if readmePathRe.MatchString(f.path) || !ix.mentions(string(f.raw)) {
+		if readmePath.MatchString(f.path) || !ix.mentions(string(f.raw)) {
 			continue
 		}
-		name := f.locator()
-		if m := briefPathRe.FindStringSubmatch(f.path); m != nil {
-			id := f.src.Cell + ":" + f.src.Repo + ":" + m[1] + ":" + m[2]
-			if b := ix.briefs[id]; b.path == f.path {
-				name, prose[id] = id, b
+		entry := f.at
+		if m := briefPath.FindStringSubmatch(f.path); m != nil {
+			f.in.Stream, f.in.Number = m[1], m[2]
+			if b := ix.briefs[name(f.in)]; b != nil && b.path == f.path {
+				entry, named[b.id] = b.id, b
 			}
 		}
-		res = append(res, name)
+		texts = append(texts, entry)
 	}
-	for _, id := range query("prose-candidate", terms, res) {
-		if b := prose[id]; b != nil {
-			offer(id, 3, "inferred", "consumes", b.locator(""))
+	for _, r := range query(prose, terms, texts) {
+		if b := named[r]; b != nil {
+			offer(r, 3, "inferred", "consumes", b.file)
 		}
 	}
-	query("guideline-enumeration", map[string]string{"role": "guideline"}, guidelines)
-
+	query(guideline, map[string]string{"role": "guideline"}, rules)
 	res = nil
-	for _, p := range ix.proposals {
-		if p.Target.State == "approved" {
-			res = append(res, escapePath(p.locator)+"@"+p.Digest())
+	for i, p := range ix.proposals {
+		if p.Target.State == approved {
+			res = append(res, escape(ix.Proposals[i])+"@"+p.Digest())
 		}
 	}
-	query("approved-proposals", map[string]string{"state": "approved"}, res)
-	query("read-set", map[string]string{"files": "regular .md files under each available source"}, readSet)
+	query(proposal, map[string]string{"state": approved}, res)
+	query(readSet, map[string]string{"files": "regular .md files under each available source"}, read)
 	if ix.Product == nil {
 		query("coverage-scope", map[string]string{"scope": "architecture", "product-alignment": "unchecked"}, []string{"architecture"})
 	} else {
@@ -227,137 +237,124 @@ func (ix *index) discover() (*Handoff, error) {
 			[]string{"architecture", "product-binding"})
 	}
 
-	h := &Handoff{Schema: schemaV1, DeclaredBy: declID, Target: ix.target, Discovery: ix.coverage(queries), Impacts: []Impact{},
-		Amendments: []Amendment{}, History: []History{}, ActiveWork: []ActiveWork{}}
-	unresolved := []string{}
+	ix.cover(&h.Discovery)
 	for _, id := range kit.SortedKeys(found) {
 		im := ix.impact(id, found[id].Relationship)
 		if im.Lifecycle == "withdrawn" {
-			h.Schema = schemaV2
-		}
-		if im.Disposition == "unresolved" {
-			unresolved = append(unresolved, id)
+			h.Schema = SchemaV2
 		}
 		h.Impacts = append(h.Impacts, im)
-		h.History = append(h.History, ix.history(id)...)
-	}
-	for _, c := range ix.Claims {
-		if _, ok := found[c.Subject]; ok {
-			h.ActiveWork = append(h.ActiveWork,
-				ActiveWork{c.Subject, c.Claim, c.BriefRevision, c.ObservedAt, c.Owner, c.Checkpoint, "reconcile", false})
+		if b := ix.briefs[id]; b != nil {
+			h.History = append(h.History, b.history()...)
+		}
+		for _, c := range ix.Claims {
+			if c.Subject == id {
+				h.ActiveWork = append(h.ActiveWork, ActiveWork{c.Subject, c.Claim, c.BriefRevision, c.ObservedAt, c.Owner, c.Checkpoint, "reconcile", false})
+			}
 		}
 	}
-	slices.SortStableFunc(h.ActiveWork, func(a, b ActiveWork) int {
-		return strings.Compare(a.Subject+"\x00"+a.Claim, b.Subject+"\x00"+b.Claim)
+	sort.SliceStable(h.ActiveWork, func(i, j int) bool {
+		a, b := h.ActiveWork[i], h.ActiveWork[j]
+		return a.Subject < b.Subject || a.Subject == b.Subject && a.Claim < b.Claim
 	})
-	h.Discovery.DependencySlice = ix.dependencies()
-	if h.Product = ix.product(h.Impacts); h.Product != nil {
-		h.Schema = schemaV3
+	h.Discovery.DependencySlice = ix.needs()
+	if ix.Product != nil {
+		h.Product, h.Schema = ix.product(h.Impacts), SchemaV3
 	}
-	h.Readiness = Readiness{Unresolved: unresolved, DecidingRole: ix.DecidingRole, Prerequisites: ix.prerequisites(h),
-		Facts: Facts{SourceAvailable: len(h.Discovery.Coverage.Unavailable) == 0, ProposalApproved: h.Target.State == "approved"}}
-	h.Readiness.NextAct = nextAct(h)
-	return roundTrip(h)
+	h.Readiness = Readiness{Unresolved: h.unresolved(), DecidingRole: ix.DecidingRole, Prerequisites: ix.prerequisites(h)}
+	h.Readiness.Facts = Facts{SourceAvailable: len(h.Discovery.Coverage.Unavailable) == 0, ProposalApproved: h.Target.State == approved}
+	h.Readiness.NextAct = h.nextAct()
+	return h.settle()
 }
 
-func (ix *index) coverage(queries []Query) Discovery {
-	d := Discovery{Sources: []Source{}, Queries: queries, Coverage: Coverage{"complete", []string{}, []Unavailable{}}}
-	for _, src := range ix.sources {
+func (ix *index) cover(d *Discovery) {
+	for _, src := range ix.Sources {
 		rec := Source{ID: src.ID, Membership: "included", Reason: src.Role + " source in the authorized universe"}
 		if src.Required {
 			rec.Reason = "required " + rec.Reason
 		}
-		if src.unavailable {
-			d.Coverage.Unavailable = append(d.Coverage.Unavailable, Unavailable{src.ID, unavailableReason})
+		if files := ix.files[src.ID]; files == nil {
+			d.Coverage.Unavailable = append(d.Coverage.Unavailable, Unavailable{Source: src.ID, Reason: unread})
+			d.Coverage.State = partial
 		} else {
 			var list strings.Builder
-			for _, p := range kit.SortedKeys(src.files) {
-				list.WriteString(escapePath(p) + "\x00" + blobID(src.files[p]) + "\n")
+			for _, p := range kit.SortedKeys(files) {
+				list.WriteString(escape(p) + "\x00" + blob(files[p]) + "\n")
 			}
-			rev := kit.Sha256Hex([]byte(list.String()))
-			rec.Revision = &rev
+			revision := sha256Hex([]byte(list.String()))
+			rec.Revision = &revision
 			d.Coverage.Enumerated = append(d.Coverage.Enumerated, src.ID)
 		}
 		d.Sources = append(d.Sources, rec)
 	}
-	if len(d.Coverage.Unavailable) > 0 || slices.ContainsFunc(queries, func(q Query) bool { return q.Truncated }) {
-		d.Coverage.State = "partial"
-	}
-	return d
 }
 
 func (ix *index) impact(id string, rel Relationship) Impact {
-	im := Impact{Subject: id, Lifecycle: "unknown", Relationship: rel, Disposition: "unresolved"}
-	edge := "found by " + rel.Basis + " " + rel.Edge + " edge; "
+	im := Impact{Subject: id, Lifecycle: "unknown", Relationship: rel, Disposition: "unresolved",
+		Reason: "found by " + rel.Basis + " " + rel.Edge + " edge; "}
 	b := ix.briefs[id]
-	switch {
-	case b == nil && ix.unavailable(id):
-		im.Reason = edge + "its source is unavailable: could-not-check"
-		return im
-	case b == nil:
-		im.Reason = edge + "no brief with this identity is enumerated in the snapshot"
+	if b == nil {
+		if ix.unavailable(id) {
+			im.Reason += "its source is unavailable: could-not-check"
+		} else {
+			im.Reason += "no brief with this identity is enumerated in the snapshot"
+		}
 		return im
 	}
-	im.Lifecycle, im.Reason = b.lifecycle, edge+"needs an author disposition"
+	im.Lifecycle = b.lifecycle
+	im.Reason += "needs an author disposition"
 	if b.evidence {
-		at := b.locator("evidence")
-		im.Evidence = &at
+		where := b.file + "#evidence"
+		im.Evidence = &where
 	}
 	if b.delivered() {
-		im.Reason = "delivered with populated Evidence and no unfinished owner or linked follow-on: a new follow-on brief is needed"
-		if to, how := ix.route(b); to != "" {
+		if to, why := ix.next(b); to != "" {
 			im.Disposition = "retain"
-			im.Reason = "delivered with populated Evidence: left unchanged; a new obligation routes to " + to + " (" + how + ")"
+			im.Reason = "delivered with populated Evidence: left unchanged; a new obligation routes to " + to + " (" + why + ")"
+		} else {
+			im.Reason = "delivered with populated Evidence and no unfinished owner or linked follow-on: a new follow-on brief is needed"
 		}
 	}
 	return im
 }
 
-func (ix *index) history(id string) (out []History) {
-	b, seen := ix.briefs[id], map[string]int{}
-	if b == nil {
-		return nil
-	}
-	for _, r := range b.protected {
-		anchor := r.anchor
-		if seen[anchor]++; seen[anchor] > 1 {
-			anchor = fmt.Sprintf("%s-%d", anchor, seen[anchor])
-		}
-		out = append(out, History{Kind: r.kind, Subject: id, Locator: b.locator(anchor), Digest: PatchDigest([]byte(r.text))})
-	}
-	return out
-}
-
-// dependencies are what the declaring brief depends on, at any distance.
-func (ix *index) dependencies() []string {
-	seen := map[string]bool{ix.DeclaredBy: true}
-	out, next := []string{}, []string{ix.DeclaredBy}
-	for len(next) > 0 {
-		b := ix.briefs[next[0]]
-		next = next[1:]
-		if b == nil {
-			continue
-		}
-		for _, d := range b.depends {
-			if !seen[d] {
-				seen[d] = true
-				out, next = append(out, d), append(next, d)
+// needs is everything that the declaring brief depends on.
+func (ix *index) needs() []string {
+	seen := map[string]bool{}
+	var walk func(id string)
+	walk = func(id string) {
+		if b := ix.briefs[id]; b != nil {
+			for _, d := range b.depends {
+				if !seen[d] {
+					seen[d] = true
+					walk(d)
+				}
 			}
 		}
 	}
-	slices.Sort(out)
+	walk(ix.by)
+	delete(seen, ix.by)
+	return kit.SortedKeys(seen)
+}
+
+func (h *Handoff) unresolved() (out []string) {
+	for _, im := range h.Impacts {
+		if im.Disposition == "unresolved" {
+			out = append(out, im.Subject)
+		}
+	}
 	return out
 }
 
 func (ix *index) prerequisites(h *Handoff) []string {
-	out := withProductScope(nil, h.Product)
-	for _, src := range ix.sources {
-		if src.unavailable {
-			name := "source " + src.ID
+	out := h.Product.scope()
+	for _, src := range ix.Sources {
+		if ix.files[src.ID] == nil {
+			which := "source "
 			if src.Required {
-				name = "required " + name
+				which = "required source "
 			}
-			out = append(out, "hold: "+name+" unavailable: could-not-check, scoped to this source")
+			out = append(out, "hold: "+which+src.ID+" unavailable: could-not-check, scoped to this source")
 		}
 	}
 	for _, q := range h.Discovery.Queries {
@@ -365,27 +362,15 @@ func (ix *index) prerequisites(h *Handoff) []string {
 			out = append(out, "partial: query "+q.Rule+" truncated at the result limit")
 		}
 	}
-	return append(out, ix.dups...)
+	return append(out, ix.twice...)
 }
 
-func nextAct(h *Handoff) string {
+func (h *Handoff) nextAct() string {
 	switch {
 	case len(h.Readiness.Unresolved) > 0 || h.Discovery.Coverage.State != "complete":
 		return "explore"
-	case h.Target.State != "approved":
+	case h.Target.State != approved:
 		return "approve"
 	}
 	return "publish"
-}
-
-// roundTrip holds a receipt made here to the contract every reader holds it to.
-func roundTrip(h *Handoff) (*Handoff, error) {
-	raw, err := json.Marshal(h)
-	if err != nil {
-		return nil, err
-	}
-	if h, err = DecodeHandoff(raw); err != nil {
-		return nil, fmt.Errorf("resolver produced a receipt the contract refuses: %w", err)
-	}
-	return h, nil
 }

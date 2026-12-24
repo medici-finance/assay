@@ -37,6 +37,7 @@ type Options struct {
 	Approvals                bool     // --acceptance-forge: read the approval of a changed table
 	Siblings                 []string // --sibling-root: owner/name=path
 	SiblingMerge, RoleClaims bool
+	Tracking                 struct{ Repo, Brief string } // where a run of another repository must have its brief, if this is one
 	MainHealth               MainHealth
 	Tally                    *int // with several roots, where each run adds its count in place of a verdict
 }
@@ -59,6 +60,8 @@ type View struct {
 	docs        []string
 	memo        map[string]any
 	standingNow *standing
+	bindings    map[string]binding
+	manifests   map[string]*manifest
 	unbuilt     []string // what this run met and this build cannot do
 }
 
@@ -76,6 +79,9 @@ func NewView(root string, cfg *Config, opt Options) *View {
 	return &View{Options: opt, root: root, cfg: cfg, now: time.Now(), files: map[string]fileRead{}, dirs: map[string]dirRead{},
 		parsed: map[string]briefParse{}, memo: map[string]any{}, git: &gitReader{root: root, memo: map[string]gitResult{}}}
 }
+
+// unread is a view of the same tree that has read nothing of it yet.
+func (v *View) unread() *View { return NewView(v.root, v.cfg, v.Options) }
 
 // Gap is raised where the old program would do something this build does not do yet. It ends the run with exit 99.
 type Gap string

@@ -295,6 +295,10 @@ func (v *View) registerFaults() (out []ownedFault) {
 	for _, f := range v.findings {
 		ids = append(ids, f.ID)
 	}
+	if _, err := v.unread().loadFindings(); err != nil {
+		add(nil, "register integrity: reading findings: %v", err)
+		return out
+	}
 	twice("findings", ids)
 	if !v.hasNoGitDir() {
 		for _, rel := range v.deletedEntries() {
@@ -309,7 +313,7 @@ func (v *View) registerFaults() (out []ownedFault) {
 			}
 		}
 	}
-	known := v.landedIDs()
+	known, again := v.landedIDs(), v.unread()
 	format := func(register, id, date string) {
 		if known[id] {
 			return
@@ -321,8 +325,16 @@ func (v *View) registerFaults() (out []ownedFault) {
 			add(paths[id], register+" register: %s uses numeric id %q — new entries must use slug-form ids (10-20 chars after prefix, [a-z0-9-]); numeric ids are frozen legacy", date, id)
 		}
 	}
+	if _, err := again.intakeEntries(); err != nil {
+		add(nil, "id format: reading intake: %v", err)
+		return out
+	}
 	for _, e := range intake {
 		format("intake", e.ID, e.Date)
+	}
+	if _, err := again.loadFindings(); err != nil {
+		add(nil, "id format: reading findings: %v", err)
+		return out
 	}
 	for _, f := range v.findings {
 		format("findings", f.ID, f.Date)

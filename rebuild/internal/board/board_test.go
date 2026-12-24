@@ -119,7 +119,7 @@ func TestAcceptedTables(t *testing.T) {
 
 func TestOverOnlyForFinishedBranches(t *testing.T) {
 	ours, theirs := false, true
-	branch := func(prs ...branchPR) (b remoteBranch) {
+	branch := func(prs ...ghPR) (b ghBranch) {
 		b.Name = "feat/x"
 		b.Target = &struct {
 			Oid string `json:"oid"`
@@ -127,11 +127,11 @@ func TestOverOnlyForFinishedBranches(t *testing.T) {
 		b.AssociatedPullRequests.Nodes = prs
 		return b
 	}
-	pr := func(state, head string, cross *bool) branchPR {
-		return branchPR{State: state, HeadRefName: "feat/x", HeadRefOid: head, IsCrossRepository: cross}
+	pr := func(state, head string, cross *bool) ghPR {
+		return ghPR{State: state, HeadRefName: "feat/x", HeadRefOid: head, IsCrossRepository: cross}
 	}
 	for name, c := range map[string]struct {
-		b    remoteBranch
+		b    ghBranch
 		want bool
 	}{
 		"merged at its tip":      {branch(pr("MERGED", "abc", &ours)), true},

@@ -428,6 +428,13 @@ func (v *View) markerAliases(repo string) []string {
 	return reg.names(repo)
 }
 
+// askForRecord completes the claim of a decision record with the issues it may be ruled on in.
+func (v *View) askForRecord(ask *rulingAsk, repo string, aliases []string) {
+	id, citing := ask.id, v.citing(ask.id)
+	ask.what = id + " or for a brief whose design: cites it"
+	ask.asks = func(issue string) bool { return asksForRecord(issue, id, repo, aliases, citing) }
+}
+
 func (v *View) recordRulings(repo string, asks []rulingAsk) map[string]rulingFound {
 	r, found := v.rulings(repo), map[string]rulingFound{}
 	r.github()
@@ -436,9 +443,7 @@ func (v *View) recordRulings(repo string, asks []rulingAsk) map[string]rulingFou
 		if ask.unread == "" && strings.TrimSpace(ask.link) != "" {
 			fmt.Fprintf(os.Stderr, "statusgen --corroborate: resolving ruling link %s for %s\n", strings.TrimSpace(ask.link), ask.file)
 		}
-		citing := v.citing(ask.id)
-		ask.what = ask.id + " or for a brief whose design: cites it"
-		ask.asks = func(issue string) bool { return asksForRecord(issue, ask.id, repo, aliases, citing) }
+		v.askForRecord(&ask, repo, aliases)
 		found[ask.file] = r.find(ask)
 	}
 	return found
@@ -766,6 +771,8 @@ func (v *View) originOnGitHub() string {
 
 // Corroborate judges what pull requests, checked out in the working directory, claim of named humans.
 func (v *View) Corroborate(prs string) int {
+	stage("corroborate")
+	defer stage("")
 	v = NewView(".", v.cfg, v.Options)
 	if prs == "" {
 		return failed(2, errors.New("--corroborate requires at least one PR number (comma-separated)"))

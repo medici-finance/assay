@@ -29,7 +29,7 @@ type deskAnswer[E any] struct {
 // deskread asks one question of the forge about one repository, or one item of it, and returns the entry that answers it.
 func deskread[E any](repo string, number int, is func(E) bool, kind string, args ...string) (none E, err error) {
 	what := strings.Join(append([]string{"deskread", kind}, args...), " ")
-	out, runErr := exec.Command("deskread", append([]string{kind}, args...)...).Output()
+	out, runErr := runDeskread(kind, args...)
 	var a deskAnswer[E]
 	jsonErr := json.Unmarshal(out, &a)
 	unread := func(format string, x ...any) error { return fmt.Errorf(what+": could-not-check: "+format, x...) }

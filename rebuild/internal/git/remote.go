@@ -35,6 +35,48 @@ func (r *Repo) Branch() (string, error) {
 	return head.Name().Short(), nil
 }
 
+// HeadID is the commit HEAD names, whether or not the repository holds it.
+func (r *Repo) HeadID() (string, error) {
+	head, err := r.repo.Head()
+	if err != nil {
+		return "", err
+	}
+	return head.Hash().String(), nil
+}
+
+// Upstream is the remote-tracking ref that the checked-out branch follows.
+func (r *Repo) Upstream() (string, error) {
+	fail := func(format string, a ...any) (string, error) {
+		return "", fmt.Errorf("gitcore: upstream: "+format, a...)
+	}
+	head, err := r.repo.Head()
+	if err != nil {
+		return fail("%w", err)
+	}
+	if !head.Name().IsBranch() {
+		return fail("HEAD is detached")
+	}
+	name := head.Name().Short()
+	cfg, err := r.repo.Config()
+	if err != nil {
+		return fail("%w", err)
+	}
+	branch := cfg.Branches[name]
+	if branch == nil || branch.Remote == "" || branch.Merge == "" {
+		return fail("no upstream configured for %s", name)
+	}
+	remote := cfg.Remotes[branch.Remote]
+	if remote == nil {
+		return fail("remote %s not configured", branch.Remote)
+	}
+	for _, spec := range remote.Fetch {
+		if spec.Match(branch.Merge) {
+			return spec.Dst(branch.Merge).String(), nil
+		}
+	}
+	return fail("no fetch refspec of remote %s maps %s", branch.Remote, branch.Merge)
+}
+
 func effectiveRemotes(raw *format.Config) (*config.Config, error) {
 	if raw.HasSection("url") {
 		urls := raw.Section("url")
@@ -243,6 +285,18 @@ func (r *Repo) PinnedRemoteURLs(name string, claim bool) (local []string, pinned
 		return refuse(why + " that does not resolve to one URL")
 	}
 	return local, remote.URLs[0], nil
+}
+
+// ScopedRemoteURLs refuses wherever PinnedRemoteURLs would have to look at a worktree's own URL.
+func (r *Repo) ScopedRemoteURLs(name string) ([]string, error) {
+	why, _, _, _, _, err := r.scopeReason(name, false)
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: remote-urls %s: config scope unreadable: %w", name, err)
+	}
+	if why != "" {
+		return nil, fmt.Errorf("gitcore: remote-urls %s: %w: %s", name, ErrScopeUnmerged, why)
+	}
+	return r.RemoteURLs(name)
 }
 
 var claimScope = regexp.MustCompile(`^credential\.https://([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)/([a-zA-Z0-9._/-]+)\.helper$`)

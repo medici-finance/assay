@@ -16,8 +16,6 @@ import (
 )
 
 const (
-	maxContextInput = 16 << 20
-
 	contextLong = `statusgen context — offline future-state resolver (statusgen/20)
 
 discover  enumerate owners and consumers of the declaring brief's target and
@@ -171,12 +169,12 @@ func (r *contextRun) read(path string) ([]byte, error) {
 		return nil, r.fail("%v", err)
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxContextInput+1))
+	b, err := io.ReadAll(io.LimitReader(f, handoff.MaxInputBytes+1))
 	if err != nil {
 		return nil, r.fail("%s: %v", path, err)
 	}
-	if len(b) > maxContextInput {
-		return nil, r.fail("%s: larger than %d bytes", path, maxContextInput)
+	if len(b) > handoff.MaxInputBytes {
+		return nil, r.fail("%s: larger than %d bytes", path, handoff.MaxInputBytes)
 	}
 	return b, nil
 }
@@ -186,7 +184,7 @@ func (r *contextRun) receipt(path string) (*handoff.Handoff, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, err := handoff.DecodeHandoff(b)
+	h, err := handoff.Decode(b)
 	if err != nil {
 		return nil, r.fail("%s: %v", path, err)
 	}
@@ -286,15 +284,15 @@ func (r *contextRun) recheck(args []string) error {
 	if err != nil {
 		return err
 	}
-	rc, err := handoff.Recheck(prior, s)
+	merged, findings, err := handoff.Recheck(prior, s)
 	if err != nil {
 		return r.fail("%v", err)
 	}
 	outcome, exit := "current", error(nil)
 	switch {
-	case rc.Has("reconcile"):
+	case handoff.Has(findings, handoff.Reconcile):
 		outcome, exit = "reconcile", exitCode(1)
-	case rc.Has("hold"):
+	case handoff.Has(findings, handoff.Hold):
 		outcome, exit = "hold", exitCode(3)
 	}
 	if r.json {
@@ -303,15 +301,15 @@ func (r *contextRun) recheck(args []string) error {
 			Prior    string            `json:"prior"`
 			Receipt  *handoff.Handoff  `json:"receipt"`
 			Findings []handoff.Finding `json:"findings"`
-		}{outcome, prior.Digest(), rc.Receipt, append([]handoff.Finding{}, rc.Findings...)}); err != nil {
+		}{outcome, prior.Digest(), merged, append([]handoff.Finding{}, findings...)}); err != nil {
 			return err
 		}
 		return exit
 	}
 	r.line("recheck %s: %s", prior.Digest(), outcome)
-	r.findings(rc.Findings)
-	r.line("receipt %s", rc.Receipt.Digest())
-	r.coverage(rc.Receipt)
+	r.findings(findings)
+	r.line("receipt %s", merged.Digest())
+	r.coverage(merged)
 	return exit
 }
 
@@ -381,7 +379,7 @@ func contextDispose() *cobra.Command {
 		Short: "record a continue, adapt or stop decision on a product-binding mismatch or an unbound or undiscovered gap",
 		Long:  contextDisposeLong, Args: cobra.ExactArgs(1),
 	}
-	var d handoff.Disposition
+	var d handoff.ProductDisposition
 	required := []struct {
 		name string
 		to   *string

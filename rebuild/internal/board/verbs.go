@@ -189,11 +189,11 @@ func splitOutcomes(root string, check bool) (missing []string, written int, err 
 			if line = bytes.TrimSpace(line); len(line) == 0 {
 				continue
 			}
-			o, digest, err := readOutcome(line)
+			o, err := readOutcome(line)
 			if err != nil {
 				return nil, 0, fmt.Errorf("%s line %d: %v", log, i+1, err)
 			}
-			name, err := o.recordName(digest)
+			name, err := o.recordName()
 			if err != nil {
 				return nil, 0, fmt.Errorf("%s line %d (brief %s): %v", log, i+1, o.Brief, err)
 			}
@@ -225,7 +225,7 @@ var (
 )
 
 // recordName is the path a record lands at, the same for the same bytes.
-func (o *outcome) recordName(digest string) (string, error) {
+func (o *outcome) recordName() (string, error) {
 	stream, num, ok := strings.Cut(o.Brief, "/")
 	switch {
 	case !ok:
@@ -239,7 +239,7 @@ func (o *outcome) recordName(digest string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid verify-outcome record ts %q for brief %s: %w", o.TS, o.Brief, err)
 	}
-	return path.Join(outcomeDir, stream, fmt.Sprintf("%s-%s-%s.json", num, at.UTC().Format("20060102T150405Z"), digest)), nil
+	return path.Join(outcomeDir, stream, fmt.Sprintf("%s-%s-%s.json", num, at.UTC().Format("20060102T150405Z"), o.digest)), nil
 }
 
 const aliasCheck = "citation-alias-resolution"

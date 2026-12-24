@@ -51,29 +51,44 @@ func OpenPlain(dir string) (r *Repo, top, why string, err error) {
 	if why, err = crossesDevice(dir, top); err != nil || why != "" {
 		return nil, "", why, err
 	}
+	r, why, err = openPlain(top)
+	return r, top, why, err
+}
+
+// PlainRepository says whether dir lies in a repository that openPlain finds nothing odd in, and gives its root.
+func PlainRepository(dir string) (top string, ok bool) {
+	top, err := kit.Toplevel(dir)
+	if err != nil {
+		return "", false
+	}
+	_, why, err := openPlain(top)
+	return top, err == nil && why == ""
+}
+
+func openPlain(top string) (r *Repo, why string, err error) {
 	common, err := CommonDir(top)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", err
 	}
 	raw, err := os.ReadFile(filepath.Join(common, "config"))
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", err
 	}
 	cfg, err := config.ReadConfig(bytes.NewReader(raw))
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", err
 	}
 	switch hash := strings.ToLower(strings.TrimSpace(cfg.Raw.Section("extensions").Option("objectformat"))); {
 	case hash != "" && hash != "sha1" && hash != "sha256":
-		return nil, "", "", fmt.Errorf("gitcore: unsupported object format %q", hash)
+		return nil, "", fmt.Errorf("gitcore: unsupported object format %q", hash)
 	case (hash == "sha256") != (len(plumbing.ZeroHash) == 32):
-		return nil, "", "runtime repository hash format differs from go-git's build format", nil
+		return nil, "runtime repository hash format differs from go-git's build format", nil
 	}
 	if why = oddFormat(cfg); why != "" {
-		return nil, "", why, nil
+		return nil, why, nil
 	}
 	if r, err = Open(top); err != nil {
-		return nil, "", "", err
+		return nil, "", err
 	}
 	if why = oddAlternates(filepath.Join(common, "objects", "info", "alternates")); why == "" {
 		why, err = r.oddDiscovery(cfg)
@@ -86,9 +101,9 @@ func OpenPlain(dir string) (r *Repo, top, why string, err error) {
 		}
 	}
 	if err != nil || why != "" {
-		return nil, "", why, err
+		return nil, why, err
 	}
-	return r, top, "", nil
+	return r, "", nil
 }
 
 func plainConfigEnv() bool {
