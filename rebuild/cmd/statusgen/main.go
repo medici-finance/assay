@@ -12,9 +12,6 @@ import (
 	"github.com/medici-finance/assay/rebuild/internal/board"
 )
 
-// notRebuilt is the exit code of a run that needed something this build does not do. It is never a pass.
-const notRebuilt = 99
-
 type list []string
 
 func (l *list) String() string     { return strings.Join(*l, ", ") }
@@ -62,7 +59,7 @@ func gapExit(what ...string) int {
 	for _, w := range what {
 		fmt.Fprintln(os.Stderr, "statusgen: not rebuilt yet:", w)
 	}
-	return notRebuilt
+	return board.NotRebuilt
 }
 
 func fail(code int, format string, a ...any) int {
@@ -158,7 +155,20 @@ func (a *args) checkRoots(cfg *board.Config) int {
 		return fail(code, "reader capabilities: %s", why)
 	}
 	if a.diffBase != "" {
-		return gapExit("--diff-base")
+		d := board.DiffLint{Config: cfg, Base: a.diffBase, All: a.all}
+		if a.all {
+			d.Pass = append(d.Pass, "--all")
+		}
+		for _, b := range a.budget {
+			d.Pass = append(d.Pass, "--budget", b)
+		}
+		if a.changed != "" {
+			d.Pass = append(d.Pass, "--changed", a.changed)
+		}
+		if a.scope != "" {
+			d.Pass = append(d.Pass, "--scope", a.scope)
+		}
+		return d.Run(a.roots)
 	}
 	if len(a.roots) > 1 {
 		return gapExit("more than one --root")

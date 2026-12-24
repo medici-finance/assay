@@ -24,7 +24,6 @@ var (
 		regexp.MustCompile(`^([a-z][a-z0-9]*(?:-[a-z0-9]+)*)/brief-(\d{2}[a-z]?)(?:-.+)?$`),
 	}
 	issueBranchRe = regexp.MustCompile(`^(?:fix|feature|feat|docs|chore)/issue-(\d+)(?:-.+)?$`)
-	githubHostRe  = regexp.MustCompile(`^(?:https://|ssh://git@|git@)github\.com[:/]`)
 )
 
 // claims is what is known of the briefs already claimed by a branch on origin.
@@ -52,8 +51,7 @@ func (v *View) claims() claims {
 	}
 	c := claims{known: true, held: map[string]bool{}}
 	if len(branches) > 0 {
-		c.decayed = v.undecayed()
-		fmt.Fprintf(os.Stderr, "could-not-check: claims not decayed — %s. Open branches of already merged/closed changes are still counted as claims, so they may be consuming their stream's dispatch cap and silently holding its briefs back; regenerate once the forge read is available to release them.\n", c.decayed)
+		branches, c.decayed = v.live(branches)
 	}
 	for _, b := range branches {
 		if issueBranchRe.MatchString(b) {
@@ -131,18 +129,4 @@ func (v *View) originBranches() (branches []string, err error) {
 		}
 	}
 	return branches, nil
-}
-
-// undecayed says why the branches of merged pull requests still count as claims: nobody could ask the forge about them.
-func (v *View) undecayed() string {
-	if !githubHostRe.MatchString(v.git.line("remote", "get-url", "origin")) {
-		gap("dead claims of an origin that is not on github.com")
-	}
-	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GITHUB_GRAPHQL_URL"} {
-		if strings.TrimSpace(os.Getenv(k)) != "" || strings.HasPrefix(os.Getenv("GIT_CONFIG_KEY_0"), "grep.") { // inside an admitted Verify row
-			gap("dead claims read from the forge")
-		}
-	}
-	return "branch pull-request state through the GitHub GraphQL API could not be read: " +
-		fmt.Sprintf("no GitHub API token: set %s (in a workflow, the job's token with pull-requests read); the GitHub GraphQL API does not answer unauthenticated reads", "GH_TOKEN or GITHUB_TOKEN")
 }
