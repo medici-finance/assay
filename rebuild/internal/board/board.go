@@ -27,10 +27,16 @@ func (v *View) board(notices []string) int {
 		for _, r := range []report{stamps, stale, {N: v.drives().warnings}, more} {
 			notices = append(notices, r.N...)
 		}
-		if unclaimed != "" && v.RequireClaims {
+		refusal := ""
+		if next.boosted() && v.driveBanner() == "" {
+			refusal = "a boosted Next-up pick is shown without the active-drive banner — the drive term must always be displayed decomposed and attributed, never as a merged number (methodology-metrics/45)"
+		} else if unclaimed != "" && v.RequireClaims {
+			refusal = "claim filtering could not be established and --require-claims is set: " + next.claims.reason
+		}
+		if refusal != "" {
 			rep := v.printNotices(notices)
 			told = true
-			printProblems([]string{"claim filtering could not be established and --require-claims is set: " + next.claims.reason})
+			printProblems([]string{refusal})
 			code = v.failed(rep, 1)
 			return
 		}

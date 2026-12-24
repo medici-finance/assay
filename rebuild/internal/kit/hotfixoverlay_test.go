@@ -97,7 +97,7 @@ func TestHotfixIneligible(t *testing.T) {
 	// Every entry of this tree must name something, so that moving a file does not take it out of the list.
 	for _, e := range hotfixIneligible {
 		if rest, ok := strings.CutPrefix(e, "rebuild/"); ok {
-			if _, err := os.Stat(filepath.Join("..", "..", rest)); err != nil && !strings.Contains(rest, "board") && !strings.Contains(rest, "statusgen") {
+			if _, err := os.Stat(filepath.Join("..", "..", rest)); err != nil {
 				t.Error(err)
 			}
 		}

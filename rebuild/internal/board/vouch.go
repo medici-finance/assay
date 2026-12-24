@@ -89,6 +89,9 @@ func (h *tableHistory) vouched(p passRun) error {
 	if !ok {
 		return fmt.Errorf("provenance: the comment-stripped Evidence of %s cannot be mapped to file lines", base)
 	}
+	if len(p.marks) == 0 {
+		return fmt.Errorf("provenance: no PASS lines to blame")
+	}
 	first := start + spans[p.start][0]
 	blamed, err := v.blame(h.rel, first, end)
 	if err != nil {
@@ -101,6 +104,9 @@ func (h *tableHistory) vouched(p passRun) error {
 		by, err := v.rawAuthor(l.commit)
 		if err != nil {
 			return "", fmt.Errorf("provenance: %s: %v", base, err)
+		}
+		if by == (author{}) || l.commit == "" {
+			return "", fmt.Errorf("provenance: blame of %s named no author or commit for a line of the PASS run", base)
 		}
 		kind, why := a.judge(by)
 		if kind == actorAccepted {
@@ -141,6 +147,9 @@ func (h *tableHistory) vouched(p passRun) error {
 func (h *tableHistory) vouchedSince(a actors, verdict []blamedLine, base string) error {
 	var commits []string
 	for _, l := range verdict {
+		if strings.Trim(l.commit, "0") == "" {
+			return fmt.Errorf("provenance: the PASS marker of %s has no commit to walk history from", base)
+		}
 		if h.evidenceAt(l.commit) == noSuchFile {
 			return fmt.Errorf("provenance: %s is not at this path in commit %.12s, which wrote the PASS marker — history across a move cannot be judged", base, l.commit)
 		}

@@ -26,6 +26,17 @@ const (
 
 var Version = devVersion
 
+var hotfixTagRe = regexp.MustCompile(`^(v[0-9]+\.[0-9]+\.[0-9]+)\+hotfix-([0-9a-f]{12})$`)
+
+// HotfixBase is the release a hotfix build was made over.
+func HotfixBase(tag string) (base string, ok bool) {
+	m := hotfixTagRe.FindStringSubmatch(tag)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
 // BriefFile is a typed brief: its frontmatter and the sections the rules read.
 type BriefFile struct {
 	Path, Brief, Title                          string

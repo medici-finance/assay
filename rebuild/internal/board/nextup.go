@@ -111,6 +111,10 @@ type nextUp struct {
 	coverage            []string
 }
 
+func (n *nextUp) boosted() bool {
+	return slices.ContainsFunc(n.picks, func(k pick) bool { return k.boost > 0 })
+}
+
 func (n *nextUp) heldBack() int { return n.eligible - len(n.picks) }
 
 func (n *nextUp) cappedTotal() (sum int) {
