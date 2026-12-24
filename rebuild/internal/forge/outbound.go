@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/medici-finance/assay/rebuild/internal/kit"
+	"github.com/medici-finance/assay/rebuild/internal/scan"
 )
 
 // checked runs the outbound check before each write that carries text, and
@@ -32,12 +32,12 @@ func backendOf(f Forge) Forge {
 	return f
 }
 
-type field = kit.OutboundField
+type field = scan.Field
 
 func text(name, s string) field { return field{Name: name, Text: s} }
 
 func (c *checked) check(repo Repo, number int, kind string, fields ...field) error {
-	return kit.OutboundCheck(kit.OutboundWrite{Role: c.role, Repo: repo.Slug(), Kind: kind, Fields: fields, NumberHint: number})
+	return scan.Check(scan.Write{Role: c.role, Repo: repo.Slug(), Kind: kind, Fields: fields, NumberHint: number})
 }
 
 func (c *checked) FileIssue(repo Repo, in IssueInput) (*IssueRef, error) {
@@ -120,7 +120,7 @@ func (c *checked) WriteFile(repo Repo, in WriteFileInput) (*WriteFileResult, err
 		fields = append(fields, text("path", x.File), text(x.File, string(x.Content)))
 		sources[x.File] = string(x.Content)
 	}
-	if err := kit.OutboundCheck(kit.OutboundWrite{Role: c.role, Repo: repo.Slug(), Kind: "file", Fields: fields, FileSources: sources}); err != nil {
+	if err := scan.Check(scan.Write{Role: c.role, Repo: repo.Slug(), Kind: "file", Fields: fields, FileSources: sources}); err != nil {
 		return nil, err
 	}
 	return c.Forge.WriteFile(repo, in)

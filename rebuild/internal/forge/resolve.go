@@ -193,3 +193,34 @@ func ReadyFlip(res Resolution, f Forge, pr *PullRequest) error {
 	}
 	return f.MarkReadyForReview(pr.NodeID)
 }
+
+// VerbCredential reads the credential a command acts with, naming the command in what fails.
+func VerbCredential(verb, role, slug string) (RoleCredential, error) {
+	slug = strings.TrimSpace(slug)
+	override, err := cred.WriteVerbOverride(verb, role)
+	if err != nil {
+		return RoleCredential{}, err
+	}
+	c, err := ResolveRoleCredential(role, RepoOf(slug), "")
+	if override != "" {
+		_ = kit.Log(kit.Entry{Tool: "desktoken", Verb: "mint", ArgsDigest: kit.ArgsDigest([]string{role, "--repo", slug}),
+			Result: kit.ResultForError(err), Detail: override})
+	}
+	if err != nil {
+		return RoleCredential{}, &kit.DeskError{Code: kit.ExitCodeOf(err), Msg: verb + ": read the " + role + " role credential for " + slug, Err: err}
+	}
+	if strings.TrimSpace(c.Token) == "" {
+		return RoleCredential{}, kit.Unverifiable(verb+": the "+role+" role credential for "+slug+" is empty", nil)
+	}
+	return c, nil
+}
+
+// OpenAs opens a repository's forge for a command that acts as role.
+func OpenAs(verb, role, slug string) (Forge, Resolution, error) {
+	c, err := VerbCredential(verb, role, slug)
+	if err != nil {
+		return nil, Resolution{}, err
+	}
+	Minter = func(string, Repo) (string, error) { return c.Token, nil }
+	return Open(RepoOf(slug), role)
+}
