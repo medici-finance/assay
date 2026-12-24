@@ -204,7 +204,7 @@ func set(args []string) error {
 			raw, err := json.Marshal(v)
 			if err != nil {
 				return kit.BeaconKeep, kit.Unverifiable("cannot encode the resource vitals block",
-					errors.New(strings.ReplaceAll(err.Error(), "*main.VitalField", "*deskkit.VitalField")))
+					kit.OldNames(err, "*main.VitalField", "*deskkit.VitalField"))
 			}
 			b["resource"] = raw
 			if b["session"] == nil {

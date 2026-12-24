@@ -268,6 +268,23 @@ type MeterSnapshot struct {
 	Unread     []string // meters that depend on a target the caller did not name
 }
 
+// agrees refuses a reading that differs from what the gate itself decides on the same entries.
+func (m meter) agrees(used int, over bool, refusal error) error {
+	if refusal != nil && !IsRateLimited(refusal) {
+		return refusal
+	}
+	if over == (refusal != nil) && (used >= m.limit || !over) && (over || m.breaker || used < m.limit) {
+		return nil
+	}
+	verdict := "admits"
+	if refusal != nil {
+		verdict = "refuses"
+	}
+	return Unverifiable(fmt.Sprintf(
+		"the %s meter on %s counts %d against limit %d but its gate %s — the reading cannot match the gate, so no capacity is reported",
+		m.tier, m.target, used, m.limit, verdict), nil)
+}
+
 // ReadMeters reports what the next write through gate would meet, without spending anything. sharedOnly leaves the
 // meters of a single PR unread.
 func ReadMeters(gate MeterGate, tool, repo string, pr int, sharedOnly bool, now time.Time) (*MeterSnapshot, error) {
@@ -289,6 +306,9 @@ func ReadMeters(gate MeterGate, tool, repo string, pr int, sharedOnly bool, now 
 			continue
 		}
 		used, over, freeAt, _ := m.read(points, now)
+		if err := m.agrees(used, over, m.check(points, now)); err != nil {
+			return nil, err
+		}
 		r := MeterReading{Tier: m.tier, Target: m.target, Breaker: m.breaker, Used: used, Limit: m.limit, Remaining: -1, State: MeterAvailable}
 		if !m.breaker {
 			r.Remaining = max(m.limit-used, 0)

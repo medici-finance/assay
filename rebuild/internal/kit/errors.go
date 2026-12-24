@@ -174,6 +174,23 @@ func traceRecord(r ToolRun) {
 	}
 }
 
+// renamed is a decoder's error with the names that types had where operators have always seen them.
+type renamed struct {
+	error
+	text string
+}
+
+func (r renamed) Error() string { return r.text }
+func (r renamed) Unwrap() error { return errors.Unwrap(r.error) }
+
+// OldNames replaces type names in a decoder's error; names are pairs of new and old.
+func OldNames(err error, names ...string) error {
+	if err == nil {
+		return nil
+	}
+	return renamed{err, strings.NewReplacer(names...).Replace(err.Error())}
+}
+
 // ReportError prints err and, under DESK_TRACE, its cause chain and every child process.
 func ReportError(w io.Writer, err error) {
 	if err == nil {
@@ -193,8 +210,12 @@ func writeTrace(w io.Writer, err error) {
 	depth := 0
 	for e := err; e != nil && depth <= 32; e = errors.Unwrap(e) {
 		depth++
+		kind := fmt.Sprintf("%T", e)
+		if r, ok := e.(renamed); ok {
+			kind = fmt.Sprintf("%T", r.error)
+		}
 		// The type is printed under the package name operators have always seen.
-		say("  %d. (%s) %s", depth, strings.Replace(fmt.Sprintf("%T", e), "*kit.", "*deskkit.", 1), Scrub(e.Error()))
+		say("  %d. (%s) %s", depth, strings.Replace(kind, "*kit.", "*deskkit.", 1), Scrub(e.Error()))
 		if depth > 32 {
 			say("  … chain truncated at 32")
 		}

@@ -1,6 +1,7 @@
 package forge
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -118,8 +119,10 @@ func (g *GitHub) issueStates(repo Repo, numbers []int) (out []IssueState, err er
 		return nil, err
 	}
 	var env struct {
-		Data   *struct{ Repository map[string]json.RawMessage }
-		Errors []json.RawMessage
+		Data *struct {
+			Repository map[string]json.RawMessage `json:"repository"`
+		} `json:"data"`
+		Errors []json.RawMessage `json:"errors"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return nil, fmt.Errorf("cannot decode positive issue-state observation: %w", err)
@@ -166,6 +169,9 @@ func IssueComments(f Reads, repo Repo, numbers []int) (map[int]*TrustPayload, er
 		var err error
 		if out[n], err = f.IssueContentEvents(repo, n); err != nil {
 			return nil, err
+		}
+		if out[n] == nil {
+			return nil, unknown("missing issue comment history")
 		}
 	}
 	return out, nil
@@ -218,14 +224,31 @@ type commentPage struct {
 	after  string
 }
 
-// inside opens an object of the answer; an absent one is empty.
-func inside(raw json.RawMessage) (fields map[string]json.RawMessage, err error) {
-	if raw != nil && (json.Unmarshal(raw, &fields) != nil || fields == nil) {
-		err = fmt.Errorf("expected comment response object")
-	}
-	return fields, err
+type member struct {
+	name  string
+	value json.RawMessage
 }
 
+// fieldsOf gives an object's fields in the order they came, repeats included.
+func fieldsOf(raw json.RawMessage) (fields []member, err error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return nil, fmt.Errorf("expected comment response object")
+	}
+	for dec.More() {
+		var f member
+		if err = dec.Decode(&f.name); err != nil {
+			return nil, fmt.Errorf("invalid comment response key")
+		}
+		if err = dec.Decode(&f.value); err != nil {
+			return nil, err
+		}
+		fields = append(fields, f)
+	}
+	return fields, nil
+}
+
+// commentPages reads a batch; the first thing wrong with it, in the order it came, is what is reported.
 func commentPages(body io.Reader, alias map[string]int, repo Repo) (map[int]commentPage, error) {
 	var raw json.RawMessage
 	dec := json.NewDecoder(body)
@@ -235,55 +258,87 @@ func commentPages(body io.Reader, alias map[string]int, repo Repo) (map[int]comm
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, fmt.Errorf("comment response did not end cleanly: %v", err)
 	}
-	top, err := inside(raw)
+	top, err := fieldsOf(raw)
 	if err != nil {
 		return nil, err
 	}
-	data, err := inside(top["data"])
-	if err != nil {
-		return nil, err
-	}
-	rows, err := inside(data["repository"])
-	if err != nil {
-		return nil, err
-	}
-	pages := map[int]commentPage{}
-	for _, name := range kit.SortedKeys(rows) {
-		n, asked := alias[name]
-		if !asked {
-			return nil, fmt.Errorf("unexpected or repeated comment alias")
+	pages, seen := map[int]commentPage{}, map[string]bool{}
+	once := func(name string) error {
+		if seen[name] {
+			return fmt.Errorf("repeated comment %s", name)
 		}
-		var row *struct {
-			Number   int
-			Comments *struct {
-				PageInfo *struct {
-					HasNextPage *bool
-					EndCursor   string
-				}
-				Nodes *[]writing
-			}
+		seen[name] = true
+		return nil
+	}
+	failures := false
+	for _, f := range top {
+		if f.name != "data" && f.name != "errors" {
+			continue
 		}
-		if err := json.Unmarshal(rows[name], &row); err != nil {
+		if err := once(f.name); err != nil {
 			return nil, err
 		}
-		if row == nil || row.Number != n || row.Comments == nil || row.Comments.PageInfo == nil ||
-			row.Comments.PageInfo.HasNextPage == nil || row.Comments.Nodes == nil {
-			return nil, fmt.Errorf("missing comment identity or page provenance for issue %d", n)
+		if f.name == "errors" {
+			var list []json.RawMessage
+			if json.Unmarshal(f.value, &list) != nil {
+				return nil, fmt.Errorf("malformed comment errors")
+			}
+			failures = failures || len(list) > 0
+			continue
 		}
-		events, err := contentEvents(*row.Comments.Nodes, repo, n)
+		data, err := fieldsOf(f.value)
 		if err != nil {
 			return nil, err
 		}
-		pages[n] = commentPage{events, *row.Comments.PageInfo.HasNextPage, row.Comments.PageInfo.EndCursor}
+		for _, f := range data {
+			if f.name != "repository" {
+				continue
+			}
+			if err := once(f.name); err != nil {
+				return nil, err
+			}
+			rows, err := fieldsOf(f.value)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				n, asked := alias[row.name]
+				if _, again := pages[n]; !asked || again {
+					return nil, fmt.Errorf("unexpected or repeated comment alias")
+				}
+				if pages[n], err = commentPageOf(row.value, repo, n); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
-	var failures []json.RawMessage
-	if raw := top["errors"]; raw != nil && json.Unmarshal(raw, &failures) != nil {
-		return nil, fmt.Errorf("malformed comment errors")
-	}
-	if len(failures) > 0 || len(pages) != len(alias) {
+	if failures || len(pages) != len(alias) {
 		return nil, fmt.Errorf("comment observation is incomplete or carries GraphQL errors")
 	}
 	return pages, nil
+}
+
+func commentPageOf(raw json.RawMessage, repo Repo, n int) (commentPage, error) {
+	type issueCommentPage struct {
+		Number   int
+		Comments *struct {
+			PageInfo *struct {
+				HasNextPage *bool
+				EndCursor   string
+			}
+			Nodes *[]writing
+		}
+	}
+	var row *issueCommentPage
+	if err := typeNamed(json.Unmarshal(raw, &row), ""); err != nil {
+		return commentPage{}, err
+	}
+	if row == nil || row.Number != n || row.Comments == nil || row.Comments.PageInfo == nil ||
+		row.Comments.PageInfo.HasNextPage == nil || row.Comments.Nodes == nil {
+		return commentPage{}, fmt.Errorf("missing comment identity or page provenance for issue %d", n)
+	}
+	events, err := contentEvents(*row.Comments.Nodes, repo, n)
+	return commentPage{events, *row.Comments.PageInfo.HasNextPage, row.Comments.PageInfo.EndCursor}, err
 }
 
 type CommentTimes struct {
@@ -314,21 +369,26 @@ func ChangeCommentTimes(f Reads, repo Repo, numbers []int) (map[int]CommentTimes
 		return nil, kit.Refused("change comment times are outside the admitted repository")
 	}
 	v, alias := batchVars(repo, CommentBatch, numbers)
+	type changeCommentTimeWire struct {
+		Number   int
+		Comments *struct{ Nodes *[]writing }
+	}
+	type commentTimeError = struct {
+		Message string `json:"message"`
+		Path    []any  `json:"path"`
+	}
 	var wire struct {
 		Data struct {
-			Repository map[string]*struct {
-				Number   int
-				Comments *struct{ Nodes *[]writing }
-			}
-		}
-		Errors []pathError
+			Repository map[string]*changeCommentTimeWire `json:"repository"`
+		} `json:"data"`
+		Errors []commentTimeError
 	}
 	if err := g.graphql(timesQuery, v, &wire); err != nil {
 		return nil, err
 	}
 	for name, n := range alias {
-		bad := slices.ContainsFunc(wire.Errors, func(e pathError) bool {
-			at := e.alias()
+		bad := slices.ContainsFunc(wire.Errors, func(e commentTimeError) bool {
+			at := aliasAt(e.Path)
 			_, asked := alias[at]
 			return !asked || at == name
 		})
@@ -346,14 +406,12 @@ func ChangeCommentTimes(f Reads, repo Repo, numbers []int) (map[int]CommentTimes
 	return out, nil
 }
 
-type pathError struct{ Path []any }
-
-// alias is the slot an error is about, or empty when it is about more.
-func (e pathError) alias() string {
-	if len(e.Path) < 2 || e.Path[0] != "repository" {
+// aliasAt is the slot an error is about, or empty when it is about more.
+func aliasAt(path []any) string {
+	if len(path) < 2 || path[0] != "repository" {
 		return ""
 	}
-	name, _ := e.Path[1].(string)
+	name, _ := path[1].(string)
 	return name
 }
 
@@ -369,7 +427,7 @@ func (g *GitHub) records(repo Repo, numbers []int, query string) (raw map[int]js
 	v, alias := batchVars(repo, recordSlots, numbers)
 	var env struct {
 		Data   struct{ Repository map[string]json.RawMessage }
-		Errors []pathError
+		Errors []struct{ Path []any }
 	}
 	if err := g.graphql(query, v, &env); err != nil {
 		return nil, nil, err
@@ -377,7 +435,7 @@ func (g *GitHub) records(repo Repo, numbers []int, query string) (raw map[int]js
 	bad := unknown("incomplete or errored batched attestation observation")
 	raw, failed = map[int]json.RawMessage{}, map[int]error{}
 	for _, e := range env.Errors {
-		n, asked := alias[e.alias()]
+		n, asked := alias[aliasAt(e.Path)]
 		if !asked {
 			return nil, nil, bad
 		}
@@ -535,15 +593,15 @@ func pendingChange(raw []byte, number int) (*PullRequest, error) {
 	case state == "merged":
 		state = "closed"
 	}
-	pull := restPull{PullRequest: PullRequest{Number: number, State: state, Merged: *w.Merged}, ChangedFiles: *w.ChangedFiles}
+	pull := ghPullWire{PullRequest: PullRequest{Number: number, State: state, Merged: *w.Merged}, ChangedFiles: *w.ChangedFiles}
 	author := w.Author.account()
 	pull.User = restUser{Login: author.Login, ID: author.ID}
 	pull.Head.SHA, pull.Base.Ref = *w.HeadRefOID, *w.BaseRefName
 	if w.HeadRepository != nil {
-		pull.Head.Repo = &restRepo{FullName: w.HeadRepository.NameWithOwner}
+		pull.Head.Repo = &ghPullRepoWire{FullName: w.HeadRepository.NameWithOwner}
 	}
 	if w.BaseRepository != nil {
-		pull.Base.Repo = &restRepo{FullName: w.BaseRepository.NameWithOwner}
+		pull.Base.Repo = &ghPullRepoWire{FullName: w.BaseRepository.NameWithOwner}
 	}
 	return pull.change(), nil
 }
@@ -592,6 +650,8 @@ type RecordReader interface {
 
 // record is one issue seen twice, around its history.
 type record struct {
+	repo   Repo
+	number int
 	issues [2]*Issue
 	trust  *TrustPayload
 	labels []LabelEvent
@@ -599,21 +659,39 @@ type record struct {
 	reads  int
 }
 
-func (r *record) GetIssueTyped(Repo, int, Target) (*Issue, error) {
-	if r.reads >= len(r.issues) {
+func (r *record) is(repo Repo, number int) bool { return repo == r.repo && number == r.number }
+
+func (r *record) GetIssueTyped(repo Repo, number int, kind Target) (*Issue, error) {
+	if !r.is(repo, number) || kind != TargetIssue || r.reads >= len(r.issues) {
 		return nil, unknown("unexpected batched attestation target or read")
 	}
 	r.reads++
 	if err := r.errs[2*(r.reads-1)]; err != nil {
 		return nil, err
 	}
+	if r.issues[r.reads-1] == nil {
+		return nil, unknown("missing batched attestation issue")
+	}
 	issue := *r.issues[r.reads-1]
 	return &issue, nil
 }
 
-func (r *record) IssueTrustEvents(Repo, int) (*TrustPayload, error) { return r.trust, r.errs[1] }
+func (r *record) IssueTrustEvents(repo Repo, number int) (*TrustPayload, error) {
+	switch {
+	case !r.is(repo, number):
+		return nil, unknown("unexpected batched history target")
+	case r.errs[1] == nil && r.trust == nil:
+		return nil, unknown("missing batched body history")
+	}
+	return r.trust, r.errs[1]
+}
 
-func (r *record) ListIssueLabelEvents(Repo, int) ([]LabelEvent, error) { return r.labels, r.errs[3] }
+func (r *record) ListIssueLabelEvents(repo Repo, number int) ([]LabelEvent, error) {
+	if !r.is(repo, number) {
+		return nil, unknown("unexpected batched label target")
+	}
+	return r.labels, r.errs[3]
+}
 
 var (
 	recordQuery  = batchQuery(recordSlots, "", "issue", "number title body state url author"+who+" labels(first:100){pageInfo{hasNextPage} nodes{name}}")
@@ -662,7 +740,7 @@ func Attestations(f Forge) func(repo Repo, numbers []int, judge func(int, Record
 func (g *GitHub) attestations(f Forge, repo Repo, chunk []int) (map[int]*record, error) {
 	out := map[int]*record{}
 	for _, n := range chunk {
-		out[n] = &record{}
+		out[n] = &record{repo: repo, number: n}
 	}
 	for stage, query := range []string{recordQuery, historyQuery, recordQuery, labelsQuery} {
 		raw, failed, err := g.records(repo, chunk, query)

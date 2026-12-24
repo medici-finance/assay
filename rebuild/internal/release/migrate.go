@@ -49,9 +49,7 @@ type StatusgenRegen struct {
 }
 
 // oldTypes gives YAML errors the package name operators have always seen in them.
-func oldTypes(err error) error {
-	return errors.New(strings.ReplaceAll(err.Error(), "into release.", "into deskkit."))
-}
+func oldTypes(err error) error { return kit.OldNames(err, "into release.", "into deskkit.") }
 
 func LoadMigrations(dir string) ([]Migration, error) {
 	entries, err := os.ReadDir(dir)

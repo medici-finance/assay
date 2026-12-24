@@ -8,9 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -20,18 +18,6 @@ var (
 	errProcessGone   = errors.New("process is not running")
 	errCouldNotCheck = errors.New("could not check on this platform")
 )
-
-func tryLock(f *os.File, how int) error {
-	err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return ErrLockBusy
-	}
-	return err
-}
-
-func TryLockExclusive(f *os.File) error { return tryLock(f, syscall.LOCK_EX) }
-func TryLockShared(f *os.File) error    { return tryLock(f, syscall.LOCK_SH) }
-func UnlockFile(f *os.File) error       { return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }
 
 const (
 	lockHolderSchema = "deskkit-lock-holder-v1"
@@ -258,7 +244,7 @@ func endStale(root *os.Root, name string, f *os.File, spec LockSpec, busy *BusyE
 		}
 	}
 	say(" (%s): sending SIGTERM to stale holder pid %d — %s", busy.Path, first.PID, again.Reason)
-	if err := syscall.Kill(first.PID, syscall.SIGTERM); err != nil {
+	if err := procTerminate(first.PID); err != nil {
 		busy.Action = fmt.Sprintf("SIGTERM to stale pid %d failed: %v; nothing else was sent", first.PID, err)
 		return false
 	}
@@ -354,65 +340,6 @@ func readLockHolder(root *os.Root, name string) (*LockHolder, error) {
 		return nil, errors.New("owner record is malformed")
 	}
 	return &rec, nil
-}
-
-func readProc(pid int, name string) (string, error) {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/%s", pid, name))
-	if !errors.Is(err, os.ErrNotExist) {
-		return string(b), err
-	}
-	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-		return "", errProcessGone
-	}
-	return "", fmt.Errorf("%w: pid %d exists but /proc does not show it", errCouldNotCheck, pid)
-}
-
-// procStart is a process's start time in clock ticks; with the pid it identifies the process for good.
-func procStart(pid int) (string, error) {
-	s, err := readProc(pid, "stat")
-	if err != nil {
-		return "", err
-	}
-	// The command, in parentheses, may itself hold spaces and parentheses.
-	i := strings.LastIndexByte(s, ')')
-	if i < 0 {
-		return "", errors.New("unparseable /proc stat")
-	}
-	fields := strings.Fields(s[i+1:])
-	if len(fields) < 20 {
-		return "", errors.New("short /proc stat")
-	}
-	threads, err := strconv.Atoi(fields[17])
-	if err != nil {
-		return "", errors.New("unparseable /proc stat")
-	}
-	if in(fields[0], "Z", "X") && threads <= 1 {
-		return "", errProcessGone
-	}
-	return fields[19], nil
-}
-
-func procCommand(pid int) (string, error) {
-	s, err := readProc(pid, "comm")
-	return strings.TrimSpace(s), err
-}
-
-func procHoldsFile(pid int, f *os.File) (bool, error) {
-	want, err := f.Stat()
-	if err != nil {
-		return false, err
-	}
-	dir := fmt.Sprintf("/proc/%d/fd/", pid)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false, fmt.Errorf("%w: %v", errCouldNotCheck, err)
-	}
-	for _, e := range entries {
-		if st, err := os.Stat(dir + e.Name()); err == nil && os.SameFile(st, want) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 const (

@@ -12,31 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
-
-// OpenRegular opens path without following a link or blocking on a pipe, and refuses anything but a regular file.
-func OpenRegular(path string, create bool) (*os.File, error) {
-	flags := unix.O_RDONLY
-	if create {
-		flags = unix.O_RDWR | unix.O_CREAT
-	}
-	fd, err := unix.Open(path, flags|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0o600)
-	if err != nil {
-		return nil, &os.PathError{Op: "open roster file", Path: path, Err: err}
-	}
-	f := os.NewFile(uintptr(fd), path)
-	info, err := f.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = errors.New("roster file must be regular")
-	}
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	return f, nil
-}
 
 // replaceFile writes data beside path and renames it into place.
 func replaceFile(path, pattern string, data []byte) error {
@@ -52,7 +28,7 @@ func replaceFile(path, pattern string, data []byte) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return replacePath(f.Name(), path)
 }
 
 // Names Windows reserves, so that a session file can be shared with one.
@@ -119,7 +95,10 @@ func decodeBeacon(data []byte) (Beacon, error) {
 		if err != nil {
 			return nil, err
 		}
-		key := token.(string)
+		key, ok := token.(string)
+		if !ok {
+			return nil, errors.New("beacon object key must be a string")
+		}
 		if _, dup := b[key]; dup {
 			return nil, fmt.Errorf("duplicate beacon field %q", key)
 		}
@@ -151,6 +130,9 @@ func MutateBeacon(session string, fn func(Beacon) (BeaconAction, error)) (path s
 	path, err = BeaconPath(session)
 	if err != nil {
 		return "", err
+	}
+	if fn == nil {
+		return path, Unverifiable("roster beacon mutation requires a callback", nil)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return path, Unverifiable("cannot create the roster directory", err)
@@ -185,6 +167,7 @@ func MutateBeacon(session string, fn func(Beacon) (BeaconAction, error)) (path s
 		return path, err
 	}
 	switch action {
+	case BeaconKeep:
 	case BeaconDelete:
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return path, Unverifiable("cannot remove the roster beacon", err)
@@ -197,6 +180,8 @@ func MutateBeacon(session string, fn func(Beacon) (BeaconAction, error)) (path s
 		if err := replaceFile(path, ".roster-beacon-*", append(out, '\n')); err != nil {
 			return path, Unverifiable("cannot atomically write the roster beacon", err)
 		}
+	default:
+		return path, Unverifiable("invalid roster beacon mutation action", fmt.Errorf("action %d", action))
 	}
 	return path, nil
 }
@@ -228,7 +213,7 @@ func LastAckWithin(session string, window time.Duration, now time.Time) (*AckRec
 	}
 	var acks []AckRecord
 	if err := json.Unmarshal(b["acks"], &acks); err != nil {
-		return nil, Unverifiable("cannot parse the acks array in the roster beacon at "+path, err)
+		return nil, Unverifiable("cannot parse the acks array in the roster beacon at "+path, OldNames(err, "type kit.", "type deskkit."))
 	}
 	if len(acks) == 0 {
 		return nil, nil
@@ -250,7 +235,7 @@ func AppendAck(session string, rec AckRecord) (path string, err error) {
 		var acks []AckRecord
 		if raw, ok := b["acks"]; ok {
 			if err := json.Unmarshal(raw, &acks); err != nil {
-				return BeaconKeep, Unverifiable("cannot parse the acks array in the roster beacon", err)
+				return BeaconKeep, Unverifiable("cannot parse the acks array in the roster beacon", OldNames(err, "type kit.", "type deskkit."))
 			}
 		}
 		b["acks"], err = json.Marshal(append(acks, rec))

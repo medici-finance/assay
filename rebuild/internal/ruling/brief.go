@@ -172,10 +172,14 @@ var (
 
 // Placeholder reports a section that holds only comments or the marker line for the spec stage.
 func Placeholder(block string) bool {
-	text := htmlComment.ReplaceAllString(block, "")
-	if strings.Contains(text, "<!--") {
-		return false
+	tail := block
+	if at := htmlComment.FindAllStringIndex(block, -1); at != nil {
+		tail = block[at[len(at)-1][1]:]
 	}
+	if strings.Contains(tail, "<!--") {
+		return false // an unclosed comment is somebody's text
+	}
+	text := htmlComment.ReplaceAllString(block, "")
 	var rest []string
 	for l := range strings.SplitSeq(text, "\n") {
 		if !blank(l) {

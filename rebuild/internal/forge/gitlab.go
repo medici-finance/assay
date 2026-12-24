@@ -65,14 +65,21 @@ func (g *GitLab) transport() http.RoundTripper {
 	return capBodies{g.Observer.watch(rt, perfrec.RequestProvider, true)}
 }
 
+// ready refuses to act without a token, for calls that check something else before their first request.
+func (g *GitLab) ready() error {
+	if g.Token == "" {
+		return &tokenMissing{kit.Unverifiable(noGitLabToken, nil)}
+	}
+	return nil
+}
+
 // api gives the client. When none can be built, every call through it fails with the reason.
 func (g *GitLab) api() *gitlab.Client {
 	if g.cl != nil {
 		return g.cl
 	}
-	var err error
-	if g.Token == "" {
-		err = &tokenMissing{kit.Unverifiable(noGitLabToken, nil)}
+	err := g.ready()
+	if err != nil {
 	} else if g.cl, err = gitlab.NewClient(g.Token, g.options(g.transport())...); err != nil {
 		err = because(err, "cannot build GitLab API client")
 	}
@@ -121,6 +128,16 @@ func (g *GitLab) fail(method, path string, err error) error {
 	return because(api, "could-not-check: %s %s — %s", method, path, glReason(api.Status))
 }
 
+// whole is fail for a call whose object is needed: a success that carried none is refused.
+func whole[T any](g *GitLab, method, path string, v *T, err error) error {
+	if err == nil && v == nil {
+		return unknown("could-not-check: %s %s answered with no object", method, path)
+	}
+	return g.fail(method, path, err)
+}
+
+func noMore(r *gitlab.Response) bool { return r == nil || r.NextPage == 0 }
+
 // glPagesMax is how many pages most lists are read for.
 const glPagesMax = 25
 
@@ -140,7 +157,7 @@ func glPagesAt[T any](g *GitLab, max int, path string, last **gitlab.Response,
 			*last = resp
 		}
 		all = append(all, slices.DeleteFunc(chunk, func(v *T) bool { return v == nil })...)
-		if resp.NextPage == 0 {
+		if noMore(resp) {
 			return all, true, nil
 		}
 	}
@@ -219,12 +236,12 @@ func parseChangeID(id string) (Repo, int64, error) {
 
 func (g *GitLab) mr(repo Repo, number int64) (*gitlab.MergeRequest, error) {
 	mr, _, err := g.api().MergeRequests.GetMergeRequest(repo.Slug(), number, nil)
-	return mr, g.fail("GET", glPath(repo, "/merge_requests/%d", number), err)
+	return mr, whole(g, "GET", glPath(repo, "/merge_requests/%d", number), mr, err)
 }
 
 func (g *GitLab) project(repo Repo) (*gitlab.Project, error) {
 	p, _, err := g.api().Projects.GetProject(repo.Slug(), nil)
-	return p, g.fail("GET", glPath(repo, ""), err)
+	return p, whole(g, "GET", glPath(repo, ""), p, err)
 }
 
 func glChange(repo Repo, mr *gitlab.BasicMergeRequest) *PullRequest {
@@ -315,8 +332,8 @@ func (g *GitLab) withTypes(is *Issue, err error) (*Issue, error) {
 
 func (g *GitLab) issue(repo Repo, number int) (*Issue, error) {
 	is, _, err := g.api().Issues.GetIssue(repo.Slug(), int64(number))
-	if err != nil {
-		return nil, g.fail("GET", glPath(repo, "/issues/%d", number), err)
+	if err := whole(g, "GET", glPath(repo, "/issues/%d", number), is, err); err != nil {
+		return nil, err
 	}
 	return glIssue(is), nil
 }
@@ -331,22 +348,26 @@ func (g *GitLab) change(repo Repo, number int) (*Issue, error) {
 
 // either finds the one item a bare number names.
 func (g *GitLab) either(repo Repo, number int) (*Issue, error) {
-	is, isErr := g.issue(repo, number)
-	if isErr != nil && !NotFound(isErr) {
-		return nil, isErr
+	path := glPath(repo, "/issues/%d", number)
+	is, _, isErr := g.api().Issues.GetIssue(repo.Slug(), int64(number))
+	if err := g.fail("GET", path, isErr); err != nil && !NotFound(err) {
+		return nil, err
 	}
-	mr, mrErr := g.change(repo, number)
+	mr, _, err := g.api().MergeRequests.GetMergeRequest(repo.Slug(), int64(number), nil)
+	if err := g.fail("GET", glPath(repo, "/merge_requests/%d", number), err); err != nil && !NotFound(err) {
+		return nil, err
+	}
 	switch {
-	case mrErr != nil && !NotFound(mrErr):
-		return nil, mrErr
 	case is != nil && mr != nil:
 		return nil, unknown("could-not-check: %s carries BOTH issue #%d and merge request !%d — GitLab numbers issues and "+
 			"merge requests in separate sequences, so a bare number cannot be resolved to one kind; "+
 			"use the typed operation for the kind you mean", repo.Slug(), number, number)
+	case is != nil:
+		return glIssue(is), nil
 	case mr != nil:
-		return mr, nil
+		return glMRIssue(mr), nil
 	}
-	return is, isErr
+	return nil, whole(g, "GET", path, is, isErr)
 }
 
 func (g *GitLab) GetIssue(repo Repo, number int) (*Issue, error) {
@@ -354,6 +375,9 @@ func (g *GitLab) GetIssue(repo Repo, number int) (*Issue, error) {
 }
 
 func (g *GitLab) GetIssueTyped(repo Repo, number int, kind Target) (*Issue, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
 	switch kind {
 	case TargetIssue:
 		return g.withTypes(g.issue(repo, number))
@@ -501,6 +525,19 @@ func (g *GitLab) ListChanges(repo Repo, states ChangeStates) (*ChangeList, error
 	return out, nil
 }
 
+type wireIssue struct {
+	IID       int
+	Title     string
+	Labels    []string
+	CreatedAt *time.Time `json:"created_at"`
+	UpdatedAt *time.Time `json:"updated_at"`
+	WebURL    string     `json:"web_url"`
+	Author    struct {
+		ID       int64
+		Username string
+	}
+}
+
 func (g *GitLab) ListOpenIssues(repo Repo) ([]IssueSummary, error) {
 	if err := checkScope(repo, g.Only); err != nil {
 		return nil, err
@@ -511,21 +548,24 @@ func (g *GitLab) ListOpenIssues(repo Repo) ([]IssueSummary, error) {
 		if err != nil {
 			return nil, err
 		}
-		var chunk []*gitlab.Issue
-		if err := json.Unmarshal(raw, &chunk); err != nil {
+		var chunk []*wireIssue
+		if err := typeNamed(json.Unmarshal(raw, &chunk), "[]*gitlab.wireIssue"); err != nil {
 			return nil, fmt.Errorf("could-not-check: cannot parse the open-issue page %d of %s: %w", page, repo.Slug(), err)
 		}
 		for _, is := range chunk {
 			if is == nil {
 				continue
 			}
-			s := glSummary(is)
-			s.UpdatedAt, s.State, s.ClosedAt = glTime(is.UpdatedAt), "", ""
+			s := IssueSummary{Number: is.IID, Title: is.Title, Labels: is.Labels, CreatedAt: glTime(is.CreatedAt), UpdatedAt: glTime(is.UpdatedAt),
+				URL: is.WebURL, Author: Account{Login: is.Author.Username, ID: is.Author.ID}}
+			if len(s.Labels) == 0 {
+				s.Labels = nil
+			}
 			if !attestation(s.Title, s.Author.Login) {
 				out = append(out, s)
 			}
 		}
-		if resp.NextPage == 0 {
+		if noMore(resp) {
 			return out, nil
 		}
 	}
@@ -680,12 +720,13 @@ func (g *GitLab) trust(repo Repo, number int, item, call string) (*TrustPayload,
 			Nodes    []struct{ Body, CreatedAt string }
 		}
 	}
-	var out struct {
+	type glGQLTrustEnvelope struct {
 		Data struct {
 			Project struct{ MergeRequest, Issue *notes }
 		}
 		Errors gqlErrors
 	}
+	var out glGQLTrustEnvelope
 	query := fmt.Sprintf(glTrustQuery, item)
 	var opts []gitlab.RequestOptionFunc
 	if g.Observer.Sink != nil && cmp.Or(g.Base, GitLabAPI) == GitLabAPI {
@@ -698,6 +739,10 @@ func (g *GitLab) trust(repo Repo, number int, item, call string) (*TrustPayload,
 		var gre *gitlab.GraphQLResponseError
 		if errors.As(err, &gre) && gre.Err != nil {
 			err = gre.Err
+		}
+		var bad *json.UnmarshalTypeError
+		if errors.As(typeNamed(err, ""), &bad) {
+			err = fmt.Errorf("failed to execute GraphQL query: %w", bad)
 		}
 		return nil, g.fail("POST", gitlab.GraphQLAPIEndpoint, err)
 	}
@@ -797,13 +842,13 @@ func (g *GitLab) ReviewsAtHead(repo Repo, number int) ([]Review, error) {
 	}
 	pinned := false
 	if cfg, _, err := api.Projects.GetApprovalConfiguration(slug); err == nil {
-		pinned = cfg.ResetApprovalsOnPush
+		pinned = cfg != nil && cfg.ResetApprovalsOnPush
 	} else if err := g.fail("GET", glPath(repo, "/approvals"), err); !NotFound(err) && !Forbidden(err) {
 		return nil, err
 	}
 	approvals, _, err := api.MergeRequests.GetMergeRequestApprovals(slug, n)
-	if err != nil {
-		return nil, g.fail("GET", glPath(repo, "/merge_requests/%d/approvals", number), err)
+	if err := whole(g, "GET", glPath(repo, "/merge_requests/%d/approvals", number), approvals, err); err != nil {
+		return nil, err
 	}
 	notes, _, err := glPages(g, glPagesMax, glPath(repo, "/merge_requests/%d/notes", number), func(o gitlab.ListOptions) ([]*gitlab.Note, *gitlab.Response, error) {
 		return api.Notes.ListMergeRequestNotes(slug, n, &gitlab.ListMergeRequestNotesOptions{ListOptions: o, OrderBy: gitlab.Ptr("created_at"), Sort: gitlab.Ptr("desc")})
@@ -948,9 +993,12 @@ func glTotal(resp *gitlab.Response, read int) int {
 }
 
 func (g *GitLab) ChecksAtHead(repo Repo, sha string) (*ChecksAtHead, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
 	commit, _, err := g.api().Commits.GetCommit(repo.Slug(), sha, nil)
-	if err != nil {
-		return nil, g.fail("GET", glPath(repo, "/repository/commits/%s", sha), err)
+	if err := whole(g, "GET", glPath(repo, "/repository/commits/%s", sha), commit, err); err != nil {
+		return nil, err
 	}
 	out := &ChecksAtHead{}
 	if commit.Status != nil {
@@ -996,6 +1044,9 @@ func (g *GitLab) ChecksAtHead(repo Repo, sha string) (*ChecksAtHead, error) {
 }
 
 func (g *GitLab) RequiredStatusChecks(repo Repo, branch string) ([]string, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(branch) == "" {
 		return nil, unknown("cannot read the required status checks without a branch name — undetermined is could-not-check")
 	}
@@ -1026,6 +1077,9 @@ func (g *GitLab) commits(repo Repo, limit int, ref, file *string) ([]RepoCommit,
 }
 
 func (g *GitLab) ListRecentCommits(repo Repo, limit int) ([]RepoCommit, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
 	if limit <= 0 {
 		return nil, unknown("ListRecentCommits needs a positive limit")
 	}
@@ -1037,6 +1091,9 @@ func (g *GitLab) ListRecentCommits(repo Repo, limit int) ([]RepoCommit, error) {
 }
 
 func (g *GitLab) ListFileCommits(repo Repo, ref, file string, limit int) ([]RepoCommit, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
 	if err := checkFileCommits(repo, ref, file, limit); err != nil {
 		return nil, err
 	}
@@ -1044,17 +1101,23 @@ func (g *GitLab) ListFileCommits(repo Repo, ref, file string, limit int) ([]Repo
 }
 
 func (g *GitLab) GetCommit(repo Repo, sha string) (*RepoCommit, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(sha) == "" {
 		return nil, unknown("GetCommit needs a non-empty sha for %s", repo.Slug())
 	}
 	c, _, err := g.api().Commits.GetCommit(repo.Slug(), sha, nil)
-	if err != nil {
-		return nil, g.fail("GET", glPath(repo, "/repository/commits/%s", sha), err)
+	if err := whole(g, "GET", glPath(repo, "/repository/commits/%s", sha), c, err); err != nil {
+		return nil, err
 	}
 	return &RepoCommit{SHA: c.ID, CommittedDate: glTime(c.CommittedDate), AuthorLogin: g.loginFor(c.AuthorEmail), CommitterLogin: g.loginFor(c.CommitterEmail)}, nil
 }
 
 func (g *GitLab) ListCommitChanges(repo Repo, sha string) ([]int, error) {
+	if err := g.ready(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(sha) == "" {
 		return nil, unknown("ListCommitChanges needs a non-empty sha for %s", repo.Slug())
 	}
@@ -1122,6 +1185,9 @@ func (g *GitLab) descendantDiff(repo Repo, from, to string) ([]ChangedFile, erro
 	if err != nil {
 		return nil, g.fail("GET", glPath(repo, "/repository/merge_base"), err)
 	}
+	if base == nil {
+		base = &gitlab.Commit{}
+	}
 	if strings.ToLower(strings.TrimSpace(base.ID)) != from {
 		return nil, unknown("could-not-check: %s is not an ancestor of %s on %s (merge base %q)", from, to, repo.Slug(), base.ID)
 	}
@@ -1130,7 +1196,7 @@ func (g *GitLab) descendantDiff(repo Repo, from, to string) ([]ChangedFile, erro
 		return nil, g.fail("GET", glPath(repo, "/repository/compare"), err)
 	}
 	what := fmt.Sprintf("could-not-check: GitLab's compare of %s...%s on %s ", from, to, repo.Slug())
-	if diff.CompareTimeout {
+	if diff == nil || diff.CompareTimeout {
 		return nil, unknown("%sexceeded its limits (compare_timeout), so its file list may be incomplete", what)
 	}
 	out := make([]ChangedFile, 0, len(diff.Diffs))
@@ -1220,7 +1286,7 @@ func (g *GitLab) RepoHardeningRead(repo Repo, kind string) (json.RawMessage, err
 		if err := json.Unmarshal(raw, &chunk); err != nil {
 			return nil, because(err, "could-not-check: GET %s answered with a document that is not a list", glPath(repo, "%s", rest))
 		}
-		if all = append(all, chunk...); resp.NextPage == 0 {
+		if all = append(all, chunk...); noMore(resp) {
 			return json.Marshal(all)
 		}
 	}
@@ -1321,8 +1387,8 @@ func (g *GitLab) ListCommentsTyped(repo Repo, number int, kind Target) ([]Commen
 
 func (g *GitLab) ReadFile(repo Repo, in ReadFileInput) (*FileContent, error) {
 	f, _, err := g.api().RepositoryFiles.GetFile(repo.Slug(), in.File, &gitlab.GetFileOptions{Ref: &in.Ref})
-	if err != nil {
-		return nil, g.fail("GET", glPath(repo, "/repository/files/%s", url.PathEscape(in.File)), err)
+	if err := whole(g, "GET", glPath(repo, "/repository/files/%s", url.PathEscape(in.File)), f, err); err != nil {
+		return nil, err
 	}
 	content, err := base64.StdEncoding.DecodeString(f.Content)
 	if err != nil {
@@ -1365,7 +1431,7 @@ func (g *GitLab) entryKind(repo Repo, in ReadFileInput, f *gitlab.File) string {
 			}
 			return kind
 		}
-		if resp.NextPage == 0 {
+		if noMore(resp) {
 			break
 		}
 	}
@@ -1386,8 +1452,8 @@ func (g *GitLab) RunStatus(repo Repo, run RunRef) (*RunState, error) {
 		return nil, err
 	}
 	p, _, err := g.api().Pipelines.GetPipeline(repo.Slug(), id)
-	if err != nil {
-		return nil, g.fail("GET", glPath(repo, "/pipelines/%d", id), err)
+	if err := whole(g, "GET", glPath(repo, "/pipelines/%d", id), p, err); err != nil {
+		return nil, err
 	}
 	st, ok := map[string]RunState{"created": {Status: RunQueued}, "waiting_for_resource": {Status: RunQueued}, "preparing": {Status: RunQueued},
 		"pending": {Status: RunQueued}, "scheduled": {Status: RunQueued}, "running": {Status: RunInProgress}, "canceling": {Status: RunInProgress},
@@ -1412,7 +1478,7 @@ func (g *GitLab) jobs(repo Repo, id int64) (all []*gitlab.Job, err error) {
 			return nil, unknown("could-not-check: pipeline %d on %s has more than %d jobs — refusing to act on a silently shortened job list",
 				id, repo.Slug(), logMaxParts)
 		}
-		if resp.NextPage == 0 {
+		if noMore(resp) {
 			return all, nil
 		}
 	}

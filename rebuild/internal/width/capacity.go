@@ -28,6 +28,9 @@ func (p Pool) Capacity(repo string, inFlight int, now time.Time) (*Capacity, err
 		return nil, kit.Refusedf("refused: a landing-capacity read for %s needs a repo; "+
 			"the meters are per repo and a repo-less read would describe the tool-wide fallback instead", p.Loop)
 	}
+	if p.perItem < 1 {
+		return nil, kit.Unverifiable(p.Loop+" has no per-item write cost; capacity cannot be derived", nil)
+	}
 	pr := 0
 	if p.perTarget {
 		pr = 1

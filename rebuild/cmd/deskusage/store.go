@@ -90,6 +90,13 @@ func (r *record) validate() error {
 	case !slices.Contains(dispatch.Tiers, r.Tier):
 		return kit.Refused("invalid usage tier")
 	}
+	for _, name := range countNames {
+		if c := *r.count(name); c != nil && c.unchecked && c.n != 0 {
+			return kit.Refused("ambiguous usage count")
+		} else if c != nil && c.n < 0 {
+			return kit.Refused("invalid measured usage count")
+		}
+	}
 	return nil
 }
 
@@ -105,7 +112,11 @@ func (r *record) UnmarshalJSON(b []byte) error {
 		if err != nil {
 			return err
 		}
-		key, raw := tok.(string), json.RawMessage(nil)
+		key, ok := tok.(string)
+		if !ok {
+			return errors.New("invalid usage key")
+		}
+		var raw json.RawMessage
 		if _, twice := fields[key]; twice {
 			return errors.New("duplicate usage field")
 		}
@@ -113,6 +124,12 @@ func (r *record) UnmarshalJSON(b []byte) error {
 			return err
 		}
 		fields[key] = raw
+	}
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("invalid usage record suffix")
 	}
 	if len(fields) != 11 {
 		return errors.New("usage-v1 requires exactly its eleven fields")
@@ -179,6 +196,9 @@ func storeDir() (string, error) {
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
 			return "", kit.Refused("cannot inspect usage directory")
+		}
+		if filepath.Dir(there) == there {
+			return "", kit.Refused("cannot resolve usage directory")
 		}
 		missing, there = filepath.Join(filepath.Base(there), missing), filepath.Dir(there)
 	}

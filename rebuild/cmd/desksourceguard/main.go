@@ -146,6 +146,9 @@ func verify(source, file, platform string) error {
 		return kit.Unverifiable("cannot resolve HEAD of the materialised source at "+source+
 			" — without it the compiled tree cannot be identified", err)
 	}
+	if err := checkCommit(source, head); err != nil {
+		return err
+	}
 	if head != tree.digest {
 		return kit.Refusedf("SOURCE PIN MISMATCH: the tree materialised at %s is commit %s, but %s pins %s (tag %s) in %s.\n"+
 			"A release tag is a mutable ref. Either that tag has been REPOINTED since the pin was reviewed — in which case the tree "+
@@ -158,6 +161,13 @@ func verify(source, file, platform string) error {
 	fmt.Printf("  materialised HEAD    : %s\n", head)
 	fmt.Printf("  binary stamp SourceSHA: %s (from the sha256-verified tarball)\n", stamp)
 	return nil
+}
+
+func checkCommit(dir, head string) error {
+	if reCommit.MatchString(head) {
+		return nil
+	}
+	return kit.Unverifiable(fmt.Sprintf("git reported a HEAD that is not a 40-hex commit for %s: %q", dir, head), nil)
 }
 
 func headOf(dir string) (string, error) {

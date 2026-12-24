@@ -15,7 +15,8 @@ type ace struct {
 	sid         string
 	kind        aceKind
 	inheritOnly bool
-	write       bool
+	inherited   bool
+	write, read bool
 }
 
 type acl struct {
@@ -26,6 +27,9 @@ type acl struct {
 
 // writeMask is every right that changes the data, the attributes, the owner or the list itself, or deletes.
 const writeMask uint32 = 0x2 | 0x4 | 0x10 | 0x40 | 0x100 | 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x40000000
+
+// readMask is every right that lets the data, or the extended attributes that can hold it, out.
+const readMask uint32 = 0x1 | 0x8 | 0x20 | 0x10000000 | 0x20000000 | 0x80000000
 
 func (l acl) check(path string) error {
 	switch {

@@ -103,9 +103,18 @@ func (p Pool) CheckReserve(r Reserve, width int) error {
 
 // Max is the widest this pool may be, and what bounds it.
 func (p Pool) Max() (limit int, why string, err error) {
+	limit, why, err = p.bounds()
+	if err == nil && limit < 1 {
+		return 0, "", kit.Refusedf("refused: the computed maximum width for %s is %d — below one, so this loop could "+
+			"not dispatch anything. That is a budget/ceiling misconfiguration, not a width to set.", p.Loop, limit)
+	}
+	return limit, why, err
+}
+
+func (p Pool) bounds() (limit int, why string, err error) {
 	limit, why = p.declaredMax, p.Loop+"'s declared maximum"
-	if n := p.hourly / p.perItem; n < limit {
-		limit, why = n, fmt.Sprintf("%s's write budget: %d charged writes per rolling hour / %d per item", p.tool, p.hourly, p.perItem)
+	if p.perItem > 0 && p.hourly/p.perItem < limit {
+		limit, why = p.hourly/p.perItem, fmt.Sprintf("%s's write budget: %d charged writes per rolling hour / %d per item", p.tool, p.hourly, p.perItem)
 	}
 	if !p.sharesToken {
 		return limit, why, nil
@@ -172,6 +181,11 @@ func Load(loop string, now time.Time) (*Entry, error) {
 }
 
 func load(state, loop string, now time.Time) (*Entry, error) {
+	known, ok := kit.CanonicalLoopName(loop)
+	if !ok {
+		return nil, kit.Refusedf("refused: %q is not a loop this roster recognises. Known loop names: %v", loop, kit.KnownLoopNames())
+	}
+	loop = known
 	path := fileOf(state, loop)
 	if _, err := os.Stat(path); err != nil {
 		names, _ := kit.LoopFlagNames(loop) // a retired name may still hold the file
@@ -204,10 +218,15 @@ func load(state, loop string, now time.Time) (*Entry, error) {
 
 // oldTypes gives JSON errors the type name operators have always seen in them.
 func oldTypes(err error) error {
-	return fmt.Errorf("%s", strings.NewReplacer("Go struct field Entry.", "Go struct field WidthEntry.", "type width.Entry", "type deskkit.WidthEntry").Replace(err.Error()))
+	return kit.OldNames(err, "Go struct field Entry.", "Go struct field WidthEntry.", "type width.Entry", "type deskkit.WidthEntry")
 }
 
 func Save(e Entry) error {
+	loop, known := kit.CanonicalLoopName(e.Loop)
+	if !known {
+		return kit.Refusedf("refused: %q is not a loop this roster recognises", e.Loop)
+	}
+	e.Loop = loop
 	state, err := stateDir()
 	if err != nil {
 		return err
@@ -216,7 +235,10 @@ func Save(e Entry) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return kit.Unverifiable("cannot create "+filepath.Dir(path), err)
 	}
-	data, _ := json.MarshalIndent(e, "", "  ")
+	data, err := json.MarshalIndent(e, "", "  ")
+	if err != nil {
+		return kit.Unverifiable("cannot encode the width entry", err)
+	}
 	if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
 		return kit.Unverifiable("cannot write "+path, err)
 	}
@@ -244,23 +266,33 @@ func (p Pool) CurrentIn(state string, now time.Time) (int, string, error) {
 	return p.effective(e)
 }
 
-func (p Pool) effective(e *Entry) (int, string, error) {
+// Effective is the width that a request comes to: none asks for the default, and none passes the ceiling. An open
+// circuit breaker, or a ceiling that cannot be read, holds the pool at what is in flight.
+func (p Pool) Effective(requested, inFlight int, breakerOpen bool) (int, error) {
+	if breakerOpen {
+		return inFlight, nil
+	}
 	limit, _, err := p.Max()
 	if err != nil {
-		return 0, "", err
+		return inFlight, err
 	}
+	if requested < 1 {
+		requested = p.width
+	}
+	return min(requested, limit), nil
+}
+
+func (p Pool) effective(e *Entry) (int, string, error) {
 	if e == nil {
-		return min(p.width, limit), "shipped default", nil
+		n, err := p.Effective(0, 0, false)
+		return n, "shipped default", err
 	}
-	want := e.Width
-	if want < 1 {
-		want = p.width
-	}
-	n, source := min(want, limit), e.source()
+	n, err := p.Effective(e.Width, 0, false)
+	source := e.source()
 	if n != e.Width {
 		source += fmt.Sprintf(" (stored %d, clamped to the current ceiling)", e.Width)
 	}
-	return n, source, nil
+	return n, source, err
 }
 
 // CurrentReserve is the reservation in force, and where it came from.

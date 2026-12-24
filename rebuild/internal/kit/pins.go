@@ -70,7 +70,11 @@ func UmbrellaPin(root string) (tag string, present bool, err error) {
 
 // HostPlatformAssets are the names this host's build of an artifact may be pinned under.
 func HostPlatformAssets(artifact string) []string {
-	return []string{artifact + "-" + runtime.GOOS + "-" + runtime.GOARCH}
+	name := artifact + "-" + runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		return []string{name + ".exe", name}
+	}
+	return []string{name}
 }
 
 // PlatformPinLookup finds an artifact's own line, else its line for this platform.

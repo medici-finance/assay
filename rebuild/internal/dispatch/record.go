@@ -94,6 +94,9 @@ func MintRef(claimKey string, t time.Time, random io.Reader) (string, error) {
 	if !reClaimKey.MatchString(claimKey) {
 		return "", fmt.Errorf("claim key %q is outside the dispatch_ref prefix grammar (1-226 printable ASCII bytes, no '@')", claimKey)
 	}
+	if random == nil {
+		return "", errors.New("no entropy source")
+	}
 	var nonce [6]byte
 	if _, err := io.ReadFull(random, nonce[:]); err != nil {
 		return "", fmt.Errorf("reading the dispatch_ref nonce: %w", err)

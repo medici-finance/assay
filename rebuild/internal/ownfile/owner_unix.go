@@ -87,3 +87,17 @@ func CheckRoster(path string, fi os.FileInfo, purpose string) error {
 	}
 	return nil
 }
+
+func ownerOnly(path string, fi os.FileInfo) error {
+	if perm := fi.Mode().Perm(); perm != 0o600 {
+		return fmt.Errorf("custody token file at %s has permissions %04o; must be 0600 — run: chmod 600 %s", path, perm, path)
+	}
+	return nil
+}
+
+func classify(path string, fi os.FileInfo) Verdict {
+	if err := ownerOnly(path, fi); err != nil {
+		return Verdict{Refused, err}
+	}
+	return Verdict{State: Verified}
+}

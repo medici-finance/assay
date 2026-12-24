@@ -1,6 +1,7 @@
 package forge
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
@@ -18,6 +19,7 @@ func RepoOf(slug string) Repo {
 type RoleCredential struct {
 	Resolution  Resolution
 	Token, Path string
+	verb        string
 }
 
 func ResolveRoleCredential(role string, repo Repo, origin string) (RoleCredential, error) {
@@ -27,8 +29,10 @@ func ResolveRoleCredential(role string, repo Repo, origin string) (RoleCredentia
 	case err != nil:
 	case res.Kind == KindGitLab:
 		c.Token, c.Path, err = cred.GitLabRoleToken(role)
-	default:
+	case res.Kind == KindGitHub:
 		c.Token, c.Path, err = cred.RoleToken(role, repo.Slug())
+	default:
+		err = unknown("no role credential custody known for forge %q serving %s (%s)", res.Kind, repo.Slug(), res.Source)
 	}
 	return c, err
 }
@@ -111,19 +115,34 @@ func Open(repo Repo, role string, watch ...Observer) (Forge, Resolution, error) 
 	if err != nil {
 		return nil, Resolution{}, err
 	}
-	if res.Kind == KindGitLab {
-		token, _, err := cred.GitLabRoleToken(role)
-		if err != nil {
-			return nil, Resolution{}, err
-		}
-		base := strings.Trim(os.Getenv("GITLAB_API_BASE"), " \t\r\n")
-		return Checked(&GitLab{Token: token, Base: base, Observer: o}, role), res, nil
+	return res.open(role, o)
+}
+
+func (res Resolution) open(role string, o Observer) (Forge, Resolution, error) {
+	if res.Kind != KindGitHub && res.Kind != KindGitLab {
+		return nil, Resolution{}, unknown("forge resolution for %s returned an unrecognised kind %q", res.Repo.Slug(), res.Kind)
 	}
-	token, err := appCustody(role, repo)
+	token, err := custody(res.Kind, role, res.Repo)
 	if err != nil {
 		return nil, Resolution{}, err
 	}
+	if res.Kind == KindGitLab {
+		base := strings.Trim(os.Getenv("GITLAB_API_BASE"), " \t\r\n")
+		return Checked(&GitLab{Token: token, Base: base, Observer: o}, role), res, nil
+	}
 	return Checked(&GitHub{Token: token, Observer: o}, role), res, nil
+}
+
+// custody reads the credential for a forge of a known kind only.
+func custody(kind Kind, role string, repo Repo) (token string, err error) {
+	switch kind {
+	case KindGitHub:
+		return appCustody(role, repo)
+	case KindGitLab:
+		token, _, err = cred.GitLabRoleToken(role)
+		return token, err
+	}
+	return "", unknown("no custody path known for forge %q", kind)
 }
 
 // Minter, when set, obtains the GitHub tokens Open uses in place of the role's own mint.
@@ -216,6 +235,7 @@ func VerbCredential(verb, role, slug string) (RoleCredential, error) {
 	if strings.TrimSpace(c.Token) == "" {
 		return RoleCredential{}, kit.Unverifiable(verb+": the "+role+" role credential for "+slug+" is empty", nil)
 	}
+	c.verb = verb
 	return c, nil
 }
 
@@ -230,6 +250,23 @@ func OpenAs(verb, role, slug string) (Forge, Resolution, error) {
 
 // Open opens a repository's forge with this credential.
 func (c RoleCredential) Open(role, slug string) (Forge, Resolution, error) {
-	Minter = func(string, Repo) (string, error) { return c.Token, nil }
+	Minter = func(string, Repo) (string, error) { return c.Token, c.refuseEmpty(role) }
 	return Open(RepoOf(slug), role)
+}
+
+// refuseEmpty keeps an absent token from ending up as a request under whatever login the machine has.
+func (c RoleCredential) refuseEmpty(role string) error {
+	if strings.TrimSpace(c.Token) != "" {
+		return nil
+	}
+	whose, login := "App", "gh"
+	switch c.verb {
+	case "deskevidence":
+		whose, login = "verifier", "forge"
+	case "deskreply":
+		whose, login = role, "forge"
+	}
+	more := map[string]string{"deskpr": " (the retired --as-app=false path)", "deskdisposition": " for an authenticated read"}[c.verb]
+	return fmt.Errorf("refusing to reach the forge with no minted %s token — %s never falls back to an ambient %s identity/keyring%s",
+		whose, c.verb, login, more)
 }

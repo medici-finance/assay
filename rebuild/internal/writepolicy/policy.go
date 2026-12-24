@@ -4,52 +4,44 @@ package writepolicy
 
 import (
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 )
 
-type Decision int
-
-const (
-	Allowed Decision = iota
-	ClaimFile
-	HooksFile
-	SharedWrite
-)
-
-// CheckHumanOnly refuses writes to the claim file and the hooks configuration. tool gains the kind of write.
-func (p Policy) CheckHumanOnly(tool, target string) (d Decision, kind string) {
+// checkHumanOnly refuses writes to the claim file and the hooks configuration. tool gains the kind of write.
+func (p *Policy) checkHumanOnly(tool, target string) (d Decision, kind string) {
 	hit := func(path string) bool {
 		switch {
-		case p.Sentinel != "" && path == resolve(p.Sentinel):
+		case p.Sentinel != "" && same(path, p.resolve(p.Sentinel)):
 			d = ClaimFile
-		case path == resolve(p.Hooks):
+		case same(path, p.resolve(p.Hooks)):
 			d = HooksFile
 		}
 		return d != Allowed
 	}
 	if tool != "Bash" {
-		hit(resolveFrom(target, p.Cwd))
+		hit(p.resolveFrom(target, p.Cwd))
 		return d, tool
 	}
-	name := p.findWrite(readShell(target), hit, false)
+	name := p.findWrite(p.readShell(target), hit, false)
 	return d, "Bash (" + name + ")"
 }
 
-// CheckShared refuses writes to the shared checkout. applies is false for a command that has nothing to do with it.
-func (p Policy) CheckShared(tool, target string) (d Decision, kind string, applies bool) {
+// checkShared refuses writes to the shared checkout. applies is false for a command that has nothing to do with it.
+func (p *Policy) checkShared(tool, target string) (d Decision, kind string, applies bool) {
 	if tool != "Bash" {
-		if p.shared(resolveFrom(target, p.Cwd)) {
+		if p.shared(p.resolveFrom(target, p.Cwd)) {
 			return SharedWrite, tool, true
 		}
 		return Allowed, "", false
 	}
-	if !slices.ContainsFunc(pathWords(target), func(w string) bool { return p.shared(resolveFrom(w, p.Cwd)) }) &&
-		(p.Cwd == "" || !p.shared(resolve(p.Cwd))) {
+	if !slices.ContainsFunc(pathWords(target), func(w string) bool { return p.shared(p.resolveFrom(w, p.Cwd)) }) &&
+		(p.Cwd == "" || !p.shared(p.resolve(p.Cwd))) {
 		return Allowed, "", false
 	}
-	s := readShell(target)
+	s := p.readShell(target)
 	if p.entersShared(s) {
 		return SharedWrite, "Bash (cd into the shared checkout)", true
 	}
@@ -130,19 +122,23 @@ var writers = []struct {
 }
 
 // findWrite names the first write whose target hits. With unknown set, a write to somewhere unknown is one too.
-func (p Policy) findWrite(s *shellText, hit func(string) bool, unknown bool) string {
+func (p *Policy) findWrite(s *shellText, hit func(string) bool, unknown bool) string {
 	for _, w := range writers {
 		for _, m := range w.re.FindAllStringIndex(s.executable, -1) {
 			targets := w.targets(call{s, p.Cwd, m[0], m[1]})
-			if targets == nil && unknown {
-				return w.name
+			if targets == nil {
+				if p.guessed(); unknown {
+					return w.name
+				}
 			}
 			cwd := s.cwdAt(m[0], p.Cwd)
 			for _, t := range targets {
 				if known, ok := s.expand(m[0], t, cwd); ok {
 					t = known
+				} else {
+					p.guessed()
 				}
-				if hit(resolveFrom(t, cwd)) {
+				if hit(p.resolveFrom(t, cwd)) {
 					return w.name
 				}
 			}
@@ -313,7 +309,7 @@ func fileTargets(c call) []string {
 	for i := range flags {
 		flags[i] = bare(flags[i])
 	}
-	switch path.Base(bare(c.text[start:c.end])) {
+	switch filepath.Base(bare(c.text[start:c.end])) {
 	case "cp", "rsync", "install", "ln": // these write only their last operand
 	default:
 		return words

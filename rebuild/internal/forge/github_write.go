@@ -217,7 +217,7 @@ func (g *GitHub) ApplyLabels(repo Repo, number int, change LabelChange) (*LabelO
 		}
 	}
 	add, remove, err := change.plan(func() ([]string, error) {
-		ls, _, err := ghPages[named](g, repo, 40, "/issues/%d/labels", number)
+		ls, _, err := ghPages[ghLabelWire](g, repo, 40, "/issues/%d/labels", number)
 		return names(ls), err
 	})
 	if err != nil {
@@ -243,7 +243,7 @@ func (g *GitHub) ApplyLabels(repo Repo, number int, change LabelChange) (*LabelO
 }
 
 func (g *GitHub) CreateDraftChange(repo Repo, in DraftChangeInput) (*PullRef, error) {
-	var w restPull
+	var w ghPullWire
 	err := g.write("POST", repo, vars{"title": in.Title, "body": in.Body, "head": in.Head, "base": in.Base, "draft": true}, &w, "/pulls")
 	if err != nil {
 		return nil, err
@@ -252,11 +252,12 @@ func (g *GitHub) CreateDraftChange(repo Repo, in DraftChangeInput) (*PullRef, er
 }
 
 func (g *GitHub) PostComment(repo Repo, number int, body string) (*CommentRef, error) {
-	var w struct {
+	type ghCommentWire struct {
 		ID     int64
 		NodeID string `json:"node_id"`
 		URL    string `json:"html_url"`
 	}
+	var w ghCommentWire
 	if err := g.write("POST", repo, vars{"body": body}, &w, "/issues/%d/comments", number); err != nil {
 		return nil, err
 	}
@@ -275,7 +276,7 @@ func (g *GitHub) PostReview(repo Repo, number int, in ReviewInput) error {
 }
 
 func (g *GitHub) FileIssue(repo Repo, in IssueInput) (*IssueRef, error) {
-	var w restIssue
+	var w ghIssueWire
 	if err := g.write("POST", repo, vars{"title": in.Title, "body": in.Body}, &w, "/issues"); err != nil {
 		return nil, err
 	}
@@ -351,10 +352,12 @@ func (w restBlob) bytes() ([]byte, error) {
 }
 
 func (g *GitHub) ReadFile(repo Repo, in ReadFileInput) (*FileContent, error) {
-	var w struct {
+	type ghContentsWire struct {
 		restBlob
+		Size       any
 		Type, Path string
 	}
+	var w ghContentsWire
 	if _, err := g.get(repo, &w, "/contents/%s?ref=%s", in.File, url.QueryEscape(in.Ref)); err != nil {
 		return nil, err
 	}
@@ -577,13 +580,14 @@ func (g *GitHub) writeOver(repo Repo, in WriteFileInput, prior *FileContent) (*W
 	if sha != "" {
 		body["sha"] = sha
 	}
-	var w struct {
+	type ghContentsCommitWire struct {
 		Content struct{ SHA string }
 		Commit  struct {
 			SHA    string
-			Author named
+			Author ghLabelWire
 		}
 	}
+	var w ghContentsCommitWire
 	if err := g.write("PUT", repo, body, &w, "/contents/%s", in.File); err != nil {
 		return nil, err
 	}
@@ -713,11 +717,12 @@ func (g *GitHub) listTree(repo Repo, commit, dir string) ([]TreeEntry, error) {
 	if d.Typename != "Tree" || d.OID == "" {
 		return nil, unknown("could-not-check: %s is a %s, not a directory", where, d.Typename)
 	}
-	var w struct {
+	type ghTreeWire struct {
 		SHA       string
 		Truncated *bool
 		Tree      []struct{ Path, Mode, Type, SHA string }
 	}
+	var w ghTreeWire
 	if _, err := g.get(repo, &w, "/git/trees/%s?recursive=1", d.OID); err != nil {
 		return nil, err
 	}
@@ -781,15 +786,8 @@ func (g *GitHub) RunWorkflow(repo Repo, in RunWorkflowInput) (RunRef, error) {
 			time.Sleep(3 * time.Second)
 		}
 		var page struct {
-			Total int `json:"total_count"`
-			Runs  []struct {
-				ID         int64
-				URL        string `json:"html_url"`
-				Event      string
-				HeadBranch string    `json:"head_branch"`
-				CreatedAt  time.Time `json:"created_at"`
-				Actor      restUser
-			} `json:"workflow_runs"`
+			TotalCount   int         `json:"total_count"`
+			WorkflowRuns []ghRunWire `json:"workflow_runs"`
 		}
 		if _, err := g.get(repo, &page, "/actions/workflows/%s/runs?%s", url.PathEscape(wf), q.Encode()); err != nil {
 			return RunRef{}, because(err, "%s WAS accepted, but the follow-up read that resolves "+
@@ -797,19 +795,19 @@ func (g *GitHub) RunWorkflow(repo Repo, in RunWorkflowInput) (RunRef, error) {
 		}
 		var hits []RunRef
 		var ids []string
-		for _, r := range page.Runs {
+		for _, r := range page.WorkflowRuns {
 			if r.Event == "workflow_dispatch" && r.HeadBranch == ref && !r.CreatedAt.Before(since) &&
 				(actor == "" || strings.EqualFold(r.Actor.Login, actor)) {
 				ids = append(ids, strconv.FormatInt(r.ID, 10))
 				hits = append(hits, RunRef{ID: ids[len(ids)-1], URL: r.URL})
 			}
 		}
-		if len(hits) > 1 || page.Total > len(page.Runs) && len(hits) > 0 {
+		if len(hits) > 1 || page.TotalCount > len(page.WorkflowRuns) && len(hits) > 0 {
 			return RunRef{}, unknown("could-not-check: ambiguous run correlation — the dispatch of %s on %s@%s WAS accepted, but %d runs "+
 				"(ids %s; the forge reports %d in the window) match the correlation key (workflow, "+
 				"event=workflow_dispatch, ref, actor %q, created at or after %s). Refusing to guess which one this "+
 				"dispatch created — a newest-first pick could hand back a run another caller started",
-				wf, repo.Slug(), ref, len(hits), strings.Join(ids, ", "), page.Total, actor, stamp)
+				wf, repo.Slug(), ref, len(hits), strings.Join(ids, ", "), page.TotalCount, actor, stamp)
 		}
 		if len(hits) == 1 {
 			return hits[0], nil
@@ -833,13 +831,14 @@ func (g *GitHub) ApproveGate(repo Repo, run RunRef, in ApproveGateInput) error {
 		return unknown("could-not-check: GitHub has no %q gate shape — a GitHub deployment gate is "+
 			"a %q (pending deployment) approval; refusing rather than approving something else", in.Shape, GateEnvironment)
 	}
-	var pending []struct {
+	type ghPendingDeploymentWire struct {
 		Environment struct {
 			ID   int64
 			Name string
 		}
 		CanApprove bool `json:"current_user_can_approve"`
 	}
+	var pending []ghPendingDeploymentWire
 	if _, err := g.get(repo, &pending, "/actions/runs/%d/pending_deployments", id); err != nil {
 		return err
 	}
@@ -863,33 +862,41 @@ func (g *GitHub) ApproveGate(repo Repo, run RunRef, in ApproveGateInput) error {
 		"comment": "Approved by deskrun under the roster-bound run credential."}, nil, "/actions/runs/%d/pending_deployments", id)
 }
 
-type restRun struct {
-	Event, Path, Status, Conclusion string
-	URL                             string `json:"html_url"`
-	Title                           string `json:"display_title"`
-	HeadSHA                         string `json:"head_sha"`
-}
-
-func (g *GitHub) run(repo Repo, run RunRef) (w restRun, id int64, err error) {
-	if id, err = RunID(run); err == nil {
-		_, err = g.get(repo, &w, "/actions/runs/%d", id)
-	}
-	return w, id, err
+type ghRunWire struct {
+	ID                        int64
+	HeadBranch                string    `json:"head_branch"`
+	CreatedAt                 time.Time `json:"created_at"`
+	Actor                     restUser
+	Event, Status, Conclusion string
+	URL                       string `json:"html_url"`
 }
 
 // runSubject says what a run was started for.
 func (g *GitHub) runSubject(repo Repo, run RunRef) (*WorkflowRunSubject, error) {
-	w, _, err := g.run(repo, run)
+	id, err := RunID(run)
 	if err != nil {
 		return nil, err
 	}
+	var w struct {
+		Event        string `json:"event"`
+		Path         string `json:"path"`
+		DisplayTitle string `json:"display_title"`
+		HeadSHA      string `json:"head_sha"`
+	}
+	if _, err := g.get(repo, &w, "/actions/runs/%d", id); err != nil {
+		return nil, err
+	}
 	file, _, _ := strings.Cut(w.Path, "@")
-	return &WorkflowRunSubject{Event: w.Event, Path: file, DisplayTitle: w.Title, HeadSHA: w.HeadSHA}, nil
+	return &WorkflowRunSubject{Event: w.Event, Path: file, DisplayTitle: w.DisplayTitle, HeadSHA: w.HeadSHA}, nil
 }
 
 func (g *GitHub) RunStatus(repo Repo, run RunRef) (*RunState, error) {
-	w, id, err := g.run(repo, run)
+	id, err := RunID(run)
 	if err != nil {
+		return nil, err
+	}
+	var w ghRunWire
+	if _, err := g.get(repo, &w, "/actions/runs/%d", id); err != nil {
 		return nil, err
 	}
 	st := &RunState{URL: w.URL, Status: map[string]string{"queued": RunQueued, "requested": RunQueued, "pending": RunQueued,
