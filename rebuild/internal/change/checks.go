@@ -33,8 +33,13 @@ func LatestChecks(at *forge.ChecksAtHead) (out []Check) {
 	for _, r := range at.CheckRuns {
 		all = append(all, Check{CheckRun: r})
 	}
+	return Latest(all, func(a, b Check) bool { return true })
+}
+
+// Latest keeps the latest of the checks that have the same name and that same also holds to be one.
+func Latest(all []Check, same func(a, b Check) bool) (out []Check) {
 	for _, c := range all {
-		i := slices.IndexFunc(out, func(o Check) bool { return o.Name != "" && o.Name == c.Name })
+		i := slices.IndexFunc(out, func(o Check) bool { return o.Name != "" && o.Name == c.Name && same(o, c) })
 		if i < 0 {
 			out = append(out, c)
 		} else if c.Recency() > out[i].Recency() {
