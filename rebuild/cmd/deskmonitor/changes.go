@@ -159,7 +159,7 @@ func openChanges(repo string) (s snapshot, err error) {
 	if queue.TruncatedAtCap {
 		s.cap = queue.Cap
 	}
-	reviewer := kit.RoleAppLoginOrEmpty("reviewer")
+	reviewer, _ := kit.RoleAppLogin("reviewer")
 	for _, c := range queue.Changes {
 		s.add(c.Number, orNull(c.HeadSHA), c.Draft, orNull(c.State), c.MergeStateStatus, c.Feedback(reviewer))
 	}
