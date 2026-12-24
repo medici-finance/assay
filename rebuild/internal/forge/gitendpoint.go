@@ -1,12 +1,9 @@
 package forge
 
 import (
-	"errors"
-	"net/url"
 	"os"
 	"strings"
 
-	"github.com/medici-finance/assay/rebuild/internal/cred"
 	"github.com/medici-finance/assay/rebuild/internal/git"
 	"github.com/medici-finance/assay/rebuild/internal/kit"
 )
@@ -26,13 +23,9 @@ func GitRemote(slug, role, origin string) (git.Remote, Kind, error) {
 		return git.Remote{}, "", err
 	}
 	r, host := git.Remote{User: "x-access-token"}, "github.com"
-	if res.Kind == KindGitLab {
+	if r.Token, err = custody(res.Kind, role, repo); err == nil && res.Kind == KindGitLab {
 		r.User = "oauth2"
-		if r.Token, _, err = cred.GitLabRoleToken(role); err == nil {
-			host, err = instanceHost(repo.Slug(), os.Getenv("GITLAB_API_BASE"))
-		}
-	} else {
-		r.Token, err = appCustody(role, repo)
+		host, err = instanceHost(repo.Slug(), os.Getenv("GITLAB_API_BASE"))
 	}
 	if err == nil {
 		err = checkGitHost(host, repo.Slug())
@@ -45,23 +38,12 @@ func GitRemote(slug, role, origin string) (git.Remote, Kind, error) {
 }
 
 func instanceHost(slug, base string) (string, error) {
-	host := strings.Trim(base, " \t\r\n")
-	if strings.Contains(host, "://") {
-		u, err := url.Parse(host)
-		if err != nil || u.Hostname() == "" {
-			return "", kit.Unverifiable("invalid custody instance host for "+slug, errors.New("cannot parse custody instance hostname"))
-		}
-		host = u.Hostname()
-	}
-	host, err := NormalizeHost(host)
-	if err != nil {
-		return "", kit.Unverifiable("invalid custody instance host for "+slug, err)
-	}
-	if host == "" {
-		return "", unknown("cannot list %s: its forge resolves to GitLab but no instance host is configured "+
+	host, err := custodyHost(slug, base)
+	if err == nil && host == "" {
+		err = unknown("cannot list %s: its forge resolves to GitLab but no instance host is configured "+
 			"(GITLAB_API_BASE is unset) — refusing to default to gitlab.com and present the "+
 			"role's PAT to a host the repo may not live on (#727). Set GITLAB_API_BASE to the "+
 			"instance root.", slug)
 	}
-	return host, nil
+	return host, err
 }

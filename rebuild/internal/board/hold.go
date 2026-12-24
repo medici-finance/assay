@@ -48,6 +48,9 @@ type gateRecord struct {
 	prints                   []string // everything read, to tell an unchanged record
 	ambiguous, unreadable    string
 
+	pr    int    // the pull request that moves its row on merge
+	stood string // where that row stands until then
+
 	rows, files         int
 	trees               []string
 	rowNames, fileNames []string
@@ -224,13 +227,7 @@ func (b gateBoard) addRows(tree, stream, readme string, kind entryKind, read fun
 	if front, rest, err := briefdoc.Split(body); err == nil {
 		body = rest
 		if rows, err = parseBriefTable(body); err == nil {
-			whole = yaml.Unmarshal([]byte(front), &struct {
-				Stream, Status, Priority, Track, External, Serves, Theme, Owner, Repo, Board, Spec string
-				Issues                                                                             []int
-				Tiering                                                                            *string
-				MaxConcurrent                                                                      *int `yaml:"max-concurrent"`
-				Traced                                                                             *bool
-			}{}) == nil
+			whole = yaml.Unmarshal([]byte(front), new(streamFront)) == nil
 		}
 	}
 	if !whole {
@@ -483,14 +480,18 @@ func judgeGates(base, head gateBoard) (refused []string) {
 			if from != "" {
 				was = fmt.Sprintf("it was %s at the base", from)
 			}
-			what = append(what, fmt.Sprintf("moves it to %s (%s)", h.status, was))
+			if h.pr != 0 {
+				what = append(what, fmt.Sprintf("delivers it — PR #%d's body names it in a Brief: trailer, so reconcile moves its row from %s to %s when the PR merges (%s)", h.pr, h.stood, h.status, was))
+			} else {
+				what = append(what, fmt.Sprintf("moves it to %s (%s)", h.status, was))
+			}
 		}
 		if wasHuman && h.gate != "human" {
 			what = append(what, relabelled(h))
 		}
 		if len(what) > 0 {
 			if missing := missingRuling(h, same[h]); missing != "" {
-				refuse(h, moved, strings.Join(what, "; and "), missing)
+				refuse(h, moved && h.pr == 0, strings.Join(what, "; and "), missing)
 			}
 		}
 	}
@@ -577,12 +578,19 @@ func missingRuling(g *gateRecord, was []*gateRecord) string {
 }
 
 func decisionHold(v *View) (r report) {
-	notPullRequest()
+	merging, why := v.delivering()
+	if why != "" {
+		r.prob("decision-gate hold (%s) refused (fail-closed): this lint runs on a pull_request event, but what the pull request delivers could not be read: %s. A brief its Brief: trailer names would move to implemented on merge unjudged", gateSpec, why)
+		return r
+	}
+	if merging.undecided != "" {
+		r.note("decision-gate hold (%s) and design-approval gate (spec/lifecycle-v1.md §4.4) judge no delivery for PR #%d: %s; reconcile moves no row for it either", gateSpec, merging.pr, merging.undecided)
+	}
 	if v.hasNoGitDir() {
 		r.note("decision-gate hold (%s) did not run: .git is absent, so there is no base to judge a status move against", gateSpec)
 		return r
 	}
-	head, base := v.gatesOnDisk(), v.git.mergeBase(remoteMain)
+	head, base := merging.moved(v.gatesOnDisk()), v.git.mergeBase(remoteMain)
 	guarded := guardedList(head)
 	if base == "" {
 		if guarded != "" {

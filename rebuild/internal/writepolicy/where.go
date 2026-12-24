@@ -4,11 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
 
-// Policy is what a call is judged against.
+// Policy is what a call is judged against. Judge one call with one Policy.
 type Policy struct {
 	SharedRoot string // the main checkout, which nobody but its owner may write
 	ProjectDir string // where the session is homed
@@ -16,56 +17,89 @@ type Policy struct {
 	CwdTop     string // the checkout around Cwd, may be empty
 	Sentinel   string // the file that carries a human's claim to the shared checkout
 	Hooks      string // the desk hooks configuration
+	Managed    *Admission
+
+	unknown bool // something could not be told that a stricter reading does not let pass
 }
 
+const (
+	onWindows = runtime.GOOS == "windows"
+	separator = string(filepath.Separator)
+)
+
 // resolve follows symlinks as far as the path exists.
-func resolve(p string) string {
-	p = filepath.Clean(p)
-	for at, rest := p, ""; ; {
+func (p *Policy) resolve(name string) string {
+	name = filepath.Clean(name)
+	for at, rest := name, ""; ; {
 		if real, err := filepath.EvalSymlinks(at); err == nil {
 			return filepath.Join(real, rest)
 		}
 		parent := filepath.Dir(at)
 		if parent == at {
-			return p
+			p.unknown = p.unknown || onWindows || p.Managed != nil
+			return name
 		}
 		at, rest = parent, filepath.Join(filepath.Base(at), rest)
 	}
 }
 
-func under(p, dir string) bool {
-	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
+// identity is a path in the one spelling that two names of a file share.
+func identity(name string) string {
+	if onWindows {
+		return filepath.Clean(foldWindows(name))
+	}
+	return name
 }
 
-func (p Policy) worktrees() string { return filepath.Join(p.SharedRoot, ".claude", "worktrees") }
+// foldWindows removes what Windows does not tell apart: case, the two slashes and the long-path prefix.
+func foldWindows(name string) string {
+	name = strings.ToUpper(strings.ReplaceAll(name, "/", `\`))
+	if share, ok := strings.CutPrefix(name, `\\?\UNC\`); ok {
+		return `\\` + share
+	}
+	if local, ok := strings.CutPrefix(name, `\\?\`); ok && len(local) >= 3 && local[1:3] == `:\` {
+		return local
+	}
+	return name
+}
+
+func same(a, b string) bool { return identity(a) == identity(b) }
+
+func under(name, dir string) bool {
+	name, dir = identity(name), identity(dir)
+	return name == dir || strings.HasPrefix(name, strings.TrimSuffix(dir, separator)+separator)
+}
+
+func (p *Policy) worktrees() string { return filepath.Join(p.SharedRoot, ".claude", "worktrees") }
 
 // shared reports whether a resolved path lies in the shared checkout and in none of its worktrees.
-func (p Policy) shared(path string) bool {
-	return under(path, resolve(p.SharedRoot)) && !under(path, resolve(p.worktrees()))
+func (p *Policy) shared(path string) bool {
+	return under(path, p.resolve(p.SharedRoot)) && !under(path, p.resolve(p.worktrees()))
 }
 
-// SharedHomed reports whether the session itself is homed in the shared checkout.
-func (p Policy) SharedHomed() bool {
-	root := resolve(p.SharedRoot)
-	return resolve(p.ProjectDir) == root && (p.CwdTop == "" || resolve(p.CwdTop) == root) && (p.Cwd == "" || p.shared(resolve(p.Cwd)))
+// sharedHomed reports whether the session itself is homed in the shared checkout.
+func (p *Policy) sharedHomed() bool {
+	root := p.resolve(p.SharedRoot)
+	return same(p.resolve(p.ProjectDir), root) && (p.CwdTop == "" || same(p.resolve(p.CwdTop), root)) && (p.Cwd == "" || p.shared(p.resolve(p.Cwd)))
 }
 
-// Home is where the session may write.
-func (p Policy) Home() string {
-	root, worktrees := resolve(p.SharedRoot), resolve(p.worktrees())
-	if resolve(p.ProjectDir) != root {
+// home is where the session may write.
+func (p *Policy) home() string {
+	root, worktrees := p.resolve(p.SharedRoot), p.resolve(p.worktrees())
+	if !same(p.resolve(p.ProjectDir), root) {
 		return p.ProjectDir
 	}
-	if p.CwdTop != "" && resolve(p.CwdTop) != root {
+	if p.CwdTop != "" && !same(p.resolve(p.CwdTop), root) {
 		return p.CwdTop
 	}
 	if p.Cwd == "" {
 		return p.ProjectDir
 	}
-	cwd := resolve(p.Cwd)
-	if inside, ok := strings.CutPrefix(cwd, worktrees+"/"); ok {
-		name, _, _ := strings.Cut(inside, "/")
-		return filepath.Join(p.worktrees(), name)
+	cwd := p.resolve(p.Cwd)
+	if under(cwd, worktrees) && !same(cwd, worktrees) {
+		below := strings.TrimPrefix(identity(cwd), identity(worktrees)+separator)
+		names := strings.Split(cwd, separator) // as spelled by the session, which may differ in case
+		return filepath.Join(p.worktrees(), names[len(names)-1-strings.Count(below, separator)])
 	}
 	if !under(cwd, root) {
 		return p.Cwd
@@ -91,12 +125,12 @@ func expandHome(p string) (string, bool) {
 }
 
 // resolveFrom resolves a word of a command that runs in cwd.
-func resolveFrom(word, cwd string) string {
-	p, expanded := expandHome(word)
-	if !expanded && !filepath.IsAbs(p) && cwd != "" {
-		p = filepath.Join(cwd, p)
+func (p *Policy) resolveFrom(word, cwd string) string {
+	name, expanded := expandHome(word)
+	if !expanded && !filepath.IsAbs(name) && cwd != "" {
+		name = filepath.Join(cwd, name)
 	}
-	return resolve(p)
+	return p.resolve(name)
 }
 
 var (
@@ -229,21 +263,25 @@ func (s *shellText) cwdAt(pos int, start string) string {
 		}
 		target, ok := s.expand(cd.at, cd.target, cwd)
 		if !ok {
+			s.policy.guessed()
 			return start
 		}
 		if _, home := expandHome(target); !home && !filepath.IsAbs(target) && cwd == "" {
 			return start
 		}
-		cwd = resolveFrom(target, cwd)
+		cwd = s.policy.resolveFrom(target, cwd)
 	}
 	return cwd
 }
 
 // entersShared reports whether the call changes into the shared checkout, with cd, pushd or env --chdir.
-func (p Policy) entersShared(s *shellText) bool {
+func (p *Policy) entersShared(s *shellText) bool {
 	enters := func(target string, pos int) bool {
 		t, ok := s.expand(pos, target, p.Cwd)
-		return ok && p.shared(resolveFrom(t, p.Cwd))
+		if !ok {
+			p.guessed()
+		}
+		return ok && p.shared(p.resolveFrom(t, p.Cwd))
 	}
 	for _, m := range reCd.FindAllStringSubmatchIndex(s.executable, -1) {
 		if target := s.cdTarget(m); target != "" && enters(target, m[0]) {
@@ -276,14 +314,14 @@ func (p Policy) entersShared(s *shellText) bool {
 	return false
 }
 
-// ClaimCovers reads a claim file: one checkout a line, or any checkout when it names none.
-func (p Policy) ClaimCovers(body string) bool {
+// claimCovers reads a claim file: one checkout a line, or any checkout when it names none.
+func (p *Policy) claimCovers(body string) bool {
 	any := true
 	for line := range strings.SplitSeq(body, "\n") {
 		if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if any = false; resolve(line) == resolve(p.SharedRoot) {
+		if any = false; same(p.resolve(line), p.resolve(p.SharedRoot)) {
 			return true
 		}
 	}

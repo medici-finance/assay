@@ -3,7 +3,6 @@ package board
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/rebuild/internal/briefdoc"
@@ -160,27 +159,9 @@ func closedUnwitnessed(v *View) (r report) {
 	return r.sorted()
 }
 
-// failFirst holds the risk-bearing rows of a brief closed on this branch to a run that failed without the change.
-func failFirst(v *View) (r report) {
-	degraded := false
-	v.closingGate(func(w witnessed, id string, here, known bool) {
-		if here && (len(w.rows) > 0 || strings.Contains(w.verify, "|")) {
-			gap("fail-first records of a brief closed on this branch")
-		}
-		if known || degraded {
-			return
-		}
-		plan, refusal := v.acceptance(&BriefFile{Path: w.path, Verify: w.verify, Evidence: w.evidence})
-		degraded = refusal == "" && slices.ContainsFunc(compileRows(plan.Verify), func(row VerifyRow) bool { return w.risky || liveRowRe.MatchString(row.RiskText) })
-	})
-	if degraded {
-		r.note("%s", "fail-first `done`-gate is running degraded: origin/main could not be resolved, so no brief can be shown to have been closed on THIS branch and no risk-bearing row is held to a fail-first witness. If this is CI, fetch origin/main before the lint step")
-	}
-	return r.sorted()
-}
-
 // scopedClosure holds a closure that cites an immutable delivery to that delivery's own table.
 func scopedClosure(v *View) (r report) {
+	unscoped := ""
 	for _, s := range v.checked {
 		for _, w := range v.witnessed(s) {
 			if !strings.Contains(w.evidence, verificationTable) && !strings.Contains(w.evidence, transitionMark) && !strings.Contains(w.evidence, rebaselineMark) {
@@ -195,8 +176,11 @@ func scopedClosure(v *View) (r report) {
 				}
 			}
 			if refusal != "" {
-				if _, unbound := v.cfg.actors(); unbound != "" && strings.HasSuffix(refusal, "provenance: "+unbound) {
-					gap("fork scoping of deliveries no verifier can vouch for")
+				if untouched, why := v.untouchedOnFork(s, w.num, refusal); untouched {
+					r.note("%s: %s"+" — could-not-check on a fork pull request run, which is not given the repository's verifier binding. This pull request does not touch the brief or its Briefs-table row, so it is a NOTICE here, not a pass; same-repository and main runs still judge it", id, refusal)
+					continue
+				} else if why != "" {
+					unscoped = why
 				}
 				r.prob("%s: %s", id, refusal)
 			}
@@ -204,6 +188,9 @@ func scopedClosure(v *View) (r report) {
 				r.prob("%s: protected acceptance row %s", id, row)
 			}
 		}
+	}
+	if unscoped != "" {
+		r.note("protected table: fork pull request scoping could-not-check (%s) — every unbound-verifier refusal stays a PROBLEM", unscoped)
 	}
 	return r
 }

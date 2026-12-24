@@ -166,13 +166,42 @@ func readmeTables(v *View) (r report) {
 	return r
 }
 
+// milestoneRegions finds milestone tables that no plan stands behind. A stream with a plan ends the run while it is read.
 func milestoneRegions(v *View) (r report) {
 	for _, s := range v.checked {
-		if raw, err := v.read(s.Dir + "/README.md"); err == nil && (bytes.Contains(raw, []byte(mileBegin)) || bytes.Contains(raw, []byte(mileEnd))) {
-			gap("milestone regions")
+		raw, err := v.read(s.Dir + "/README.md")
+		if err != nil {
+			continue
+		}
+		text := string(raw)
+		begin, end := strings.Index(text, mileBegin), strings.Index(text, mileEnd)
+		if begin < 0 && end < 0 {
+			continue
+		}
+		if begin < 0 || end < begin || strings.Count(text, mileBegin) != 1 || strings.Count(text, mileEnd) != 1 || overlapsTable(text, begin, end+len(mileEnd)) {
+			r.prob("%s README: malformed milestone region — need exactly one %s then one %s, outside the Briefs region", s.Name, mileBegin, mileEnd)
+		} else {
+			r.prob("%s README: milestone region on a stream that has not opted in to milestone-v1 — remove the markers; a legacy or outline stream gets no milestones", s.Name)
 		}
 	}
 	return r
+}
+
+// overlapsTable is whether a span touches a marker of the brief table or starts inside that table.
+func overlapsTable(text string, start, end int) bool {
+	for _, mark := range []string{tableBegin, tableEnd} {
+		for at := 0; ; at += len(mark) {
+			i := strings.Index(text[at:], mark)
+			if i < 0 {
+				break
+			}
+			if at += i; at < end && at+len(mark) > start {
+				return true
+			}
+		}
+	}
+	from := strings.Index(text, tableBegin)
+	return from >= 0 && start > from && start < from+strings.Index(text[from:], tableEnd)
 }
 
 var (
@@ -269,13 +298,6 @@ func (v *View) firstDeclared(names []string) map[string]time.Time {
 		}
 	}
 	return out
-}
-
-func gitlabAnchors(v *View) (r report) {
-	if exists(v.path(".gitlab-ci.yml")) {
-		gap("GitLab pipeline anchors")
-	}
-	return r
 }
 
 // witnessInputs holds the rows of a brief that bounds what its witnesses may read.

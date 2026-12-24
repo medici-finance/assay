@@ -50,8 +50,8 @@ func (c *Claim) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Dir is one directory of claims. Active says whether a branch still has live work; without it, a claim that names
-// a branch never goes stale.
+// Dir is one directory of claims. Stale is StaleAfter unless it is set. Active says whether a branch still has live
+// work; without it, a claim that names a branch never goes stale.
 type Dir struct {
 	Path   string
 	Stale  time.Duration
@@ -67,8 +67,16 @@ func Default() (Dir, error) {
 	return Dir{Path: filepath.Join(state, "claims"), Stale: StaleAfter}, nil
 }
 
+// needs refuses an operation on no directory, which would use the current one.
+func (d Dir) needs(operation string) error {
+	if d.Path == "" {
+		return kit.Unverifiable("claim: "+operation+" needs a ClaimsDir", nil)
+	}
+	return nil
+}
+
 func (d Dir) File(item string) string {
-	return filepath.Join(d.Path, strings.NewReplacer("/", "_", "..", "_").Replace(item)+".claim")
+	return filepath.Join(d.Path, strings.NewReplacer("/", "_", string(filepath.Separator), "_", "..", "_").Replace(item)+".claim")
 }
 
 func (d Dir) lock() (*os.File, error) {
@@ -113,6 +121,9 @@ type Grant struct {
 
 // Acquire takes the claim for c.Item, unless a live holder has it.
 func (d Dir) Acquire(c Claim) (Grant, error) {
+	if err := d.needs("Acquire"); err != nil {
+		return Grant{}, err
+	}
 	if c.Item == "" {
 		return Grant{}, kit.Refused("claim: Acquire needs a non-empty Item")
 	}
@@ -122,7 +133,10 @@ func (d Dir) Acquire(c Claim) (Grant, error) {
 		return Grant{}, err
 	}
 	defer lock.Close()
-	payload, _ := json.Marshal(c)
+	payload, err := json.Marshal(c)
+	if err != nil {
+		return Grant{}, kit.Unverifiable("claim: cannot marshal claim", err)
+	}
 	path := d.File(c.Item)
 	write := func(f *os.File, what string) error {
 		_, err := f.Write(payload)
@@ -168,7 +182,11 @@ func (d Dir) isStale(path string) (bool, error) {
 	if err != nil {
 		return false, kit.Unverifiable("claim: cannot stat existing claim", err)
 	}
-	if time.Since(info.ModTime()) <= d.Stale {
+	limit := d.Stale
+	if limit <= 0 {
+		limit = StaleAfter
+	}
+	if time.Since(info.ModTime()) <= limit {
 		return false, nil
 	}
 	if _, err := os.ReadFile(path); err != nil {
@@ -180,6 +198,9 @@ func (d Dir) isStale(path string) (bool, error) {
 
 // IsStale reports whether an existing claim may be taken over. A missing one is not stale.
 func (d Dir) IsStale(item string) (bool, error) {
+	if err := d.needs("IsStale"); err != nil {
+		return false, err
+	}
 	if _, err := os.Stat(d.File(item)); os.IsNotExist(err) {
 		return false, nil
 	} else if err != nil {
@@ -189,6 +210,9 @@ func (d Dir) IsStale(item string) (bool, error) {
 }
 
 func (d Dir) Release(item string) error {
+	if err := d.needs("Release"); err != nil {
+		return err
+	}
 	if err := os.Remove(d.File(item)); err != nil && !os.IsNotExist(err) {
 		return kit.Unverifiable("claim: cannot remove claim", err)
 	}
@@ -197,6 +221,9 @@ func (d Dir) Release(item string) error {
 
 // ReleaseMatching removes a claim only while it is still the one that want describes.
 func (d Dir) ReleaseMatching(want Claim) (bool, error) {
+	if err := d.needs("ReleaseMatching"); err != nil {
+		return false, err
+	}
 	if want.Item == "" {
 		return false, kit.Refused("claim: ReleaseMatching needs a non-empty Item")
 	}
@@ -236,6 +263,9 @@ func (e *ListError) Error() string {
 func (e *ListError) Unwrap() error { return e.Err }
 
 func (d Dir) List() (claims []Claim, err error) {
+	if err := d.needs("List"); err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(d.Path)
 	if os.IsNotExist(err) {
 		return nil, nil

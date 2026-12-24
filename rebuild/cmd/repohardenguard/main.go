@@ -64,20 +64,16 @@ func run(args []string) int {
 		say("the checklist %s declares %q but has no rows for it — a declared repo with nothing to check must not exit 0", *path, *repo)
 		return kit.ExitUnverifiable
 	}
-	forge.Minter = func(role string, r forge.Repo) (string, error) {
-		token, _, err := forge.AppToken(role, r.Slug())
-		return token, err
-	}
-	f, res, err := forge.Open(forge.RepoOf(*repo), "auditor")
+	f, res, err := openForge(*repo)
 	if err != nil {
 		say("cannot resolve a forge for %s: %v", *repo, err)
 		return kit.ExitCodeOf(err)
 	}
-	whole := "repo"
-	if res.Kind == forge.KindGitLab {
-		whole = "project"
+	whole, err := res.HardeningRepoKind()
+	if err == nil {
+		_, err = f.RepoHardeningRead(res.Repo, whole)
 	}
-	if _, err := f.RepoHardeningRead(res.Repo, whole); err != nil {
+	if err != nil {
 		say("cannot read %s (%v) — nothing below could be established, so no row is reported", *repo, err)
 		return kit.ExitUnverifiable
 	}
@@ -118,6 +114,24 @@ func run(args []string) int {
 	return code
 }
 
+func openForge(repo string) (forge.Forge, forge.Resolution, error) {
+	if !strings.Contains(repo, "/") {
+		return nil, forge.Resolution{}, kit.Unverifiable("repohardenguard: bad repo "+repo, nil)
+	}
+	forge.Minter = func(role string, r forge.Repo) (string, error) {
+		token, _, err := forge.AppToken(role, r.Slug())
+		return auditorToken(r.Slug(), token, err)
+	}
+	return forge.Open(forge.RepoOf(repo), "auditor")
+}
+
+func auditorToken(repo, token string, err error) (string, error) {
+	if token = strings.TrimSpace(token); err == nil && token == "" {
+		err = kit.Unverifiable("auditor token minted for "+repo+" is empty", nil)
+	}
+	return token, err
+}
+
 func scopeLine(repo string, total int, count map[string]int) string {
 	var others []string
 	for r, n := range count {
@@ -146,6 +160,9 @@ func printRows(results []result, states map[string]int, code int) {
 		if states[s] > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", states[s], s))
 		}
+	}
+	if parts == nil {
+		parts = []string{"no rows"}
 	}
 	fmt.Printf("\nsummary: %s (%d rows)\n", strings.Join(parts, ", "), len(results))
 	switch code {

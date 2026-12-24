@@ -58,10 +58,11 @@ type shellText struct {
 	// (sh -c '...') and with the substitutions that expand inside quotes and heredocs.
 	executable string
 	cds        []cdCall
+	policy     *Policy // against which directories and variables are read
 }
 
-func readShell(cmd string) *shellText {
-	s := &shellText{quoting: readQuotes(cmd)}
+func (p *Policy) readShell(cmd string) *shellText {
+	s := &shellText{quoting: readQuotes(cmd), policy: p}
 	s.executable = blankQuoted(s.blankHeredocs())
 	s.cds = s.findCds()
 	return s

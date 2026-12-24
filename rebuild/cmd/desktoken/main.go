@@ -174,7 +174,7 @@ func (c *call) token(args []string) error {
 	}
 	m.Fresh, m.PathOnly = *fresh, *ttl
 	if *readOnly != "" {
-		m.ReadOnly, m.ReadOnlyRepo, m.TokenPath = true, name, *readOnly
+		m.Scope, m.Repository, m.TokenPath = cred.ScopeReadOnly, name, *readOnly
 	}
 	got, err := cred.GitHub(m, c.client, c.record)
 	if err != nil {

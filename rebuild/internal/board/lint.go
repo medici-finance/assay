@@ -200,6 +200,8 @@ func (v *View) printNotices(notices []string) *noticeReport {
 
 func (v *View) verdict(rep *noticeReport, n int) {
 	switch {
+	case v.Tally != nil:
+		*v.Tally += n
 	case len(v.unbuilt) > 0:
 	case v.Mode == "lint" && v.JSON:
 		rep.verdictJSON(os.Stdout, n)
@@ -215,8 +217,11 @@ func (v *View) verdict(rep *noticeReport, n int) {
 }
 
 func provenance(n int) string {
-	if Version != "dev" {
-		gap("the provenance line of a stamped build")
+	if base, ok := HotfixBase(Version); ok {
+		return fmt.Sprintf("statusgen: the %d PROBLEM(s) above were produced by a local HOTFIX build %s over pin %s. Re-check against the sha256-pinned release named in .assay-versions (see %s) before treating this red as ground truth.", n, Version, base, "docs/distribution.md, section: The .assay-versions pin file")
+	}
+	if Version != devVersion {
+		return fmt.Sprintf("statusgen: the %d PROBLEM(s) above were produced by statusgen %s. Confirm this tag matches the sha256-pinned release named in .assay-versions (see %s) before treating this red as ground truth — a STAMPED binary that is BEHIND the pin is itself a stale oracle (#186).", n, Version, "docs/distribution.md, section: The .assay-versions pin file")
 	}
 	return fmt.Sprintf(`statusgen: the %d PROBLEM(s) above were produced by an UNSTAMPED local build (version "dev") — a stale local statusgen can red a board the pinned binary passes (#186). Re-check against the sha256-pinned release named in .assay-versions (see %s) before treating this red as ground truth.`, n, "docs/distribution.md, section: The .assay-versions pin file")
 }
@@ -313,16 +318,25 @@ func placeholders(v *View) (r report) {
 	return r
 }
 
+// archivedPlaceholders finds work moved out of sight, under done/, before it was done.
 func archivedPlaceholders(v *View) (r report) {
 	for _, s := range v.checked {
-		entries, _ := v.readDir(filepath.Join(s.Dir, "archive"))
+		dir := filepath.Join(s.Dir, "done")
+		entries, _ := v.readDir(dir)
 		for _, e := range entries {
 			if placeholderRe.MatchString(e.Name()) {
 				gap("archived placeholder briefs: " + s.Dir)
 			}
+			num, ok := briefNum(e.Name())
+			if !ok || !isBriefPath(e.Name()) {
+				continue
+			}
+			if row := s.row(num); row != nil && row.Status != "done" && !isWithdrawn(row.Status) {
+				r.prob("%s: brief under %s/ has README-row status %q — only `status: done` (or `withdrawn`) work may be archived (no parking active work out of sight)", filepath.Join(dir, e.Name()), "done", row.Status)
+			}
 		}
 	}
-	return r
+	return r.sorted()
 }
 
 func fixtureCorpora(v *View) (r report) {
