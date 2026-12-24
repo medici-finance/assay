@@ -27,7 +27,7 @@ func noisyRepoFaults(name string, src []byte) []string {
 	var faults []string
 	open, maint, gc := 0, false, false
 	flush := func() {
-		if open > 0 && !(maint && gc) {
+		if open > 0 && (!maint || !gc) {
 			faults = append(faults, fmt.Sprintf("%s:%d: creates a repository with automatic maintenance on; call quiet_git (tools/cellctl/tests/quiet-git.sh) first", name, open))
 		}
 		open = 0
