@@ -151,6 +151,37 @@ func (v *View) loadArchive() error {
 	return nil
 }
 
+// streamFront is the frontmatter of a stream's README.
+type streamFront struct {
+	Stream        string    `yaml:"stream"`
+	Status        string    `yaml:"status"`
+	Priority      string    `yaml:"priority"`
+	Track         string    `yaml:"track"`
+	Issues        []int     `yaml:"issues"`
+	External      string    `yaml:"external"`
+	Tiering       *string   `yaml:"tiering"`
+	MaxConcurrent *int      `yaml:"max-concurrent"`
+	Serves        string    `yaml:"serves"`
+	Theme         string    `yaml:"theme"`
+	Owner         string    `yaml:"owner"`
+	Repo          string    `yaml:"repo"`
+	Board         string    `yaml:"board"`
+	Traced        *bool     `yaml:"traced"`
+	Spec          string    `yaml:"spec"`
+	Mission       yaml.Node `yaml:"mission"`
+}
+
+// boardRows reads a README as it stood at some commit; not ok when it was no stream then.
+func boardRows(raw string) (stream string, rows []Brief, ok bool) {
+	front, body, err := briefdoc.Split(raw)
+	var fm streamFront
+	if err != nil || yaml.Unmarshal([]byte(front), &fm) != nil {
+		return "", nil, false
+	}
+	rows, err = parseBriefTable(body)
+	return fm.Stream, rows, err == nil
+}
+
 func (v *View) parseStream(path string) (*Stream, error) {
 	raw, err := v.read(path)
 	if err != nil {
@@ -160,24 +191,7 @@ func (v *View) parseStream(path string) (*Stream, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	var fm struct {
-		Stream        string    `yaml:"stream"`
-		Status        string    `yaml:"status"`
-		Priority      string    `yaml:"priority"`
-		Track         string    `yaml:"track"`
-		Issues        []int     `yaml:"issues"`
-		External      string    `yaml:"external"`
-		Tiering       *string   `yaml:"tiering"`
-		MaxConcurrent *int      `yaml:"max-concurrent"`
-		Serves        string    `yaml:"serves"`
-		Theme         string    `yaml:"theme"`
-		Owner         string    `yaml:"owner"`
-		Repo          string    `yaml:"repo"`
-		Board         string    `yaml:"board"`
-		Traced        *bool     `yaml:"traced"`
-		Spec          string    `yaml:"spec"`
-		Mission       yaml.Node `yaml:"mission"`
-	}
+	var fm streamFront
 	if err := yaml.Unmarshal([]byte(front), &fm); err != nil {
 		return nil, fmt.Errorf("%s: frontmatter: %w", path, err)
 	}

@@ -283,8 +283,8 @@ func (g *gitReader) commit(id string) *commitNode {
 }
 
 type treeEntry struct {
-	id  string
-	dir bool
+	id, mode string
+	dir      bool
 }
 
 // entries are the names in a tree, none when it cannot be read.
@@ -298,7 +298,7 @@ func (g *gitReader) entries(tree string) map[string]treeEntry {
 		for size := len(tree) / 2; len(data) > 0; {
 			nul := bytes.IndexByte(data, 0)
 			mode, name, _ := strings.Cut(string(data[:nul]), " ")
-			entries[name] = treeEntry{hex.EncodeToString(data[nul+1 : nul+1+size]), mode == "40000"}
+			entries[name] = treeEntry{hex.EncodeToString(data[nul+1 : nul+1+size]), mode, mode == "40000"}
 			data = data[nul+1+size:]
 		}
 	}
