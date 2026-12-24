@@ -123,7 +123,7 @@ func (v *View) delivered(bf *BriefFile, run, marker string) (plan acceptancePlan
 	live, _ := stripComments(run)
 	links, err := transitionLinks(live)
 	if err != nil {
-		return plan, tableFault("%w", err)
+		return plan, err
 	}
 	parents, why := v.deliveryParents(at)
 	if why != "" {
@@ -155,7 +155,10 @@ func (v *View) delivered(bf *BriefFile, run, marker string) (plan acceptancePlan
 	}
 	if strings.Contains(run, transitionMark) {
 		if baseline, err = h.transition(live, at, baseline, delivered, links); err != nil {
-			return plan, tableFault("%w", err)
+			if len(links) == 0 {
+				err = tableFault("%w", err)
+			}
+			return plan, err
 		}
 		delivered = bf.Verify
 	}

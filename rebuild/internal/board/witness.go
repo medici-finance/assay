@@ -88,8 +88,8 @@ func (w *witnessed) missing() (ids []string) {
 func (w *witnessed) failing() (ids []string) {
 	for i, row := range w.rows {
 		if last := w.last[i]; last != nil && last.command == oneSpaced(row.Command) && last.verdict == "fail" {
-			if strings.Contains(last.cells[2], "rule51=") {
-				gap("rule-51 stamps")
+			if last.cleanOnForge(row) {
+				continue
 			}
 			ids = append(ids, "#"+row.ID)
 		}
@@ -214,15 +214,11 @@ func (p acceptancePlan) open() (out []string) {
 	for _, r := range compileRows(p.Verify) {
 		w, state := lastWitness(evidence[r.ID]), "could-not-run"
 		switch {
-		case w == nil || w.command != oneSpaced(r.Command) || !in(w.verdict, "pass", "fail"):
-		case w.verdict == "fail" && strings.Contains(w.cells[2], "rule51="):
-			gap("rule-51 stamps")
-		case strings.Contains(lower(r.Expect), "holds rule"):
-			gap("rows that cite a standing rule")
-		case w.verdict == "fail" || r.ProseLed == "":
-			if state = w.verdict; state == "pass" {
-				continue
-			}
+		case w == nil || w.command != oneSpaced(r.Command):
+		case w.verdict == "fail" && !w.cleanOnForge(r):
+			state = "fail"
+		case w.verdict == "fail", w.verdict == "pass" && r.ProseLed == "" && w.meetsRule(r.Expect):
+			continue
 		}
 		out = append(out, r.ID+": "+state)
 	}
