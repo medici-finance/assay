@@ -120,10 +120,7 @@ func (g *gate) connect() (err error) {
 				"taken back. Restore the credential and re-run.", role, g.target.Owner, where, err)
 		}
 		file = "; token file " + path
-		forge.Minter = func(role string, repo forge.Repo) (string, error) {
-			token, _, err := cred.RoleToken(role, repo.Slug())
-			return token, err
-		}
+		forge.MintRoleTokens()
 	}
 	if g.forge, g.res, err = forge.Open(g.target, role); err != nil {
 		return err

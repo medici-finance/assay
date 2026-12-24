@@ -306,3 +306,49 @@ func (r *alternateReader) lookup(h plumbing.Hash, seen map[string]bool) (plumbin
 	}
 	return nil, plumbing.ErrObjectNotFound
 }
+
+// DirectRef reads a reference that names an object itself. A symbolic one is an error. A damaged loose file may read as
+// absent or as a zero id, so a caller that deletes on this answer must check for both.
+func (r *Repo) DirectRef(name string) (id string, exists bool, err error) {
+	ref, err := r.repo.Reference(plumbing.ReferenceName(name), false)
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if ref.Type() != plumbing.HashReference {
+		return "", true, fmt.Errorf("local ref %s is symbolic", name)
+	}
+	return ref.Hash().String(), true, nil
+}
+
+func ValidRefName(name string) error { return plumbing.ReferenceName(name).Validate() }
+
+// ValidID reports a full object id that is not all zeros.
+func ValidID(id string) bool {
+	h := plumbing.NewHash(id)
+	return !h.IsZero() && h.String() == id
+}
+
+// Commit writes what is staged as a commit on HEAD with exactly these parents, by the configured author.
+func (r *Repo) Commit(message string, parents ...string) (string, error) {
+	fail := func(err error) (string, error) { return "", fmt.Errorf("gitcore: commit: %w", err) }
+	wt, err := r.repo.Worktree()
+	if err != nil {
+		return fail(err)
+	}
+	var ids []plumbing.Hash
+	for _, p := range parents {
+		id, err := r.Resolve(p)
+		if err != nil {
+			return fail(fmt.Errorf("parent %q: %w", p, err))
+		}
+		ids = append(ids, plumbing.NewHash(id))
+	}
+	id, err := wt.Commit(message, &gogit.CommitOptions{Parents: ids})
+	if err != nil {
+		return fail(err)
+	}
+	return id.String(), nil
+}
