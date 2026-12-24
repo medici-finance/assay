@@ -97,14 +97,16 @@ func (v *View) rewriteMilestones(s *Stream) (changed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	_, _, _, present, ok := milestoneRegion(string(raw))
+	before, _, after, present, ok := milestoneRegion(string(raw))
 	switch {
 	case !present:
 		return false, nil
 	case !ok:
 		return false, fmt.Errorf("%s: malformed milestone region: need exactly one %s then one %s, outside the Briefs region", path, mileBegin, mileEnd)
+	case s.plan == nil:
+		return false, fmt.Errorf("%s: milestone region present but the stream has not opted in to milestone-v1 through reader-requirements; remove the markers rather than generate fake milestones", path)
 	}
-	return false, fmt.Errorf("%s: milestone region present but the stream has not opted in to milestone-v1 through reader-requirements; remove the markers rather than generate fake milestones", path)
+	return v.rewriteRegion(path, string(raw), before, s.plan.region(), after)
 }
 
 // tellDrift compares the generated tables with what the pull requests on GitHub derive.

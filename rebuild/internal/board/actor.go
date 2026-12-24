@@ -139,14 +139,18 @@ func (a actors) judge(by author) (actorKind, string) {
 
 // history runs git with grafts, replacements and the caller's repository variables out of play.
 func (v *View) history(args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"--no-replace-objects", "-c", "diff.algorithm=myers", "-C", v.root}, args...)...)
+	out, err := historyGit(v.root, args...).Output()
+	return string(out), err
+}
+
+func historyGit(root string, args ...string) *exec.Cmd {
+	cmd := exec.Command("git", append([]string{"--no-replace-objects", "-c", "diff.algorithm=myers", "-C", root}, args...)...)
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(repoEnvironment, name)
 	})
 	cmd.Env = append(cmd.Env, "GIT_GRAFT_FILE="+os.DevNull)
-	out, err := cmd.Output()
-	return string(out), err
+	return cmd
 }
 
 // evidenceLines is the 1-based line range of the Evidence section's body.

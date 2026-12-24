@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"io"
 )
@@ -13,7 +14,9 @@ const (
 	convention = "not enforced"
 )
 
-var enforcement = []struct{ tag, status, checks string }{
+type enforced struct{ tag, status, checks string }
+
+var enforcement = []enforced{
 	{"bre-alternation", fatal, "a pipe in a basic-regex grep pattern (no `-E`/`-P`) is an ordinary character, so the pattern matches the Verify row itself — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief"},
 	{"brief-id-duplicate", fatal, "two brief files in the tree carry the same `brief:` ID (one stream directory, one brief number, `07` and `7` alike); a file with no `brief:` frontmatter, such as a sidecar contract, carries no ID. CI lints the pull request merged with main, so a collision with main goes red; a collision between two open pull requests is caught by `statusgen newbrief` when it allots the number"},
 	{"cmd-marker-ambiguous", advisory, "a Command cell with competing `cmd:` markers or no unambiguous visible command"},
@@ -98,9 +101,29 @@ it is an authoring convention only.
 `
 
 // EnforcementStatus is `statusgen enforcement-status`.
+func checkEnforcement(rules []enforced) error {
+	seen := map[string]bool{}
+	for _, r := range rules {
+		switch {
+		case r.tag == "":
+			return errors.New("enforcement-status: a registry rule has an empty tag")
+		case !in(r.status, fatal, advisory, convention):
+			return fmt.Errorf("enforcement-status: rule %q has status %q, which is not one of fatal/advisory/not enforced", r.tag, r.status)
+		case seen[r.tag]:
+			return fmt.Errorf("enforcement-status: rule tag %q is declared twice", r.tag)
+		}
+		seen[r.tag] = true
+	}
+	return nil
+}
+
 func EnforcementStatus(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		fmt.Fprintf(stderr, "statusgen enforcement-status: unexpected argument %q — the emitter takes none (it renders the compiled-in registry)\n", args[0])
+		return 2
+	}
+	if err := checkEnforcement(enforcement); err != nil {
+		fmt.Fprintln(stderr, "statusgen enforcement-status:", err)
 		return 2
 	}
 	fmt.Fprint(stdout, enforcementHead)

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -23,7 +24,10 @@ func (v *View) runOf(b foldedBrief, head string) (run *verifiedRun, why string) 
 		return nil, ""
 	}
 	cover := v.cover(b.key, bf, head)
-	p, err := v.latestPass(bf.Evidence)
+	p, err := v.creditedPass(bf.Evidence, cover)
+	if err != nil && !isRefusal(err) {
+		return nil, "could-not-check the Evidence read: " + err.Error()
+	}
 	if err != nil || undecidedRow(b.id, bf.Verify, p.text) != nil || briefdoc.LastVerdict(bf.Evidence, false) == briefdoc.VerdictFail || failAfterPass(bf.Evidence) {
 		return nil, ""
 	}
@@ -37,11 +41,16 @@ func (v *View) runOf(b foldedBrief, head string) (run *verifiedRun, why string) 
 		}
 		return nil, "could-not-check provenance: " + err.Error()
 	}
+	at, by := p.sha, p.runner+" @ "+p.sha
+	if p.landing != "" {
+		by = p.runner + " @ [w2] landing:" + p.landing
+		at = by
+	}
 	version, err := v.versionRun(bf, p)
 	if err != nil {
-		return nil, fmt.Sprintf("could-not-check the brief version for run source %s: %v", p.sha, err)
+		return nil, fmt.Sprintf("could-not-check the brief version for run source %s: %v", at, err)
 	}
-	return &verifiedRun{version: version, released: cover.Released, by: p.runner + " @ " + p.sha}, ""
+	return &verifiedRun{version: version, released: cover.Released, by: by}, ""
 }
 
 // versionRun is the version the brief had when the run was made.
@@ -51,7 +60,7 @@ func (v *View) versionRun(bf *BriefFile, p passRun) (int, error) {
 		return 0, err
 	}
 	if a == nil {
-		version, err := v.versionAt(bf.Path, p.sha)
+		version, err := v.versionAt(bf.Path, cmp.Or(p.landing, p.sha))
 		if err != nil {
 			return 0, fmt.Errorf("%w; a run made in another repository is read only at the tracking-source= its selected run's literal Verification-Attestation line names, and this run binds none", err)
 		}

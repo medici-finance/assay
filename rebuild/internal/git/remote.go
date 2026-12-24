@@ -35,6 +35,48 @@ func (r *Repo) Branch() (string, error) {
 	return head.Name().Short(), nil
 }
 
+// HeadID is the commit HEAD names, whether or not the repository holds it.
+func (r *Repo) HeadID() (string, error) {
+	head, err := r.repo.Head()
+	if err != nil {
+		return "", err
+	}
+	return head.Hash().String(), nil
+}
+
+// Upstream is the remote-tracking ref that the checked-out branch follows.
+func (r *Repo) Upstream() (string, error) {
+	fail := func(format string, a ...any) (string, error) {
+		return "", fmt.Errorf("gitcore: upstream: "+format, a...)
+	}
+	head, err := r.repo.Head()
+	if err != nil {
+		return fail("%w", err)
+	}
+	if !head.Name().IsBranch() {
+		return fail("HEAD is detached")
+	}
+	name := head.Name().Short()
+	cfg, err := r.repo.Config()
+	if err != nil {
+		return fail("%w", err)
+	}
+	branch := cfg.Branches[name]
+	if branch == nil || branch.Remote == "" || branch.Merge == "" {
+		return fail("no upstream configured for %s", name)
+	}
+	remote := cfg.Remotes[branch.Remote]
+	if remote == nil {
+		return fail("remote %s not configured", branch.Remote)
+	}
+	for _, spec := range remote.Fetch {
+		if spec.Match(branch.Merge) {
+			return spec.Dst(branch.Merge).String(), nil
+		}
+	}
+	return fail("no fetch refspec of remote %s maps %s", branch.Remote, branch.Merge)
+}
+
 func effectiveRemotes(raw *format.Config) (*config.Config, error) {
 	if raw.HasSection("url") {
 		urls := raw.Section("url")

@@ -194,57 +194,65 @@ var (
 	repairKeeps       = []string{verificationTable, transitionMark, repairMark, "Verification-Attestation:"}
 )
 
-// repairs maps each repair commit to the number of the issue or pull request that approved it.
-func repairs(live string) (approved map[string]string, order []string, err error) {
-	approved, seen := map[string]string{}, map[int64]bool{}
+// evidenceRepair is one approved repair; its link may be to an issue or to a pull request.
+type evidenceRepair struct {
+	commit, approval string
+	link             rulingLink
+}
+
+func repairs(live string) (all []evidenceRepair, err error) {
+	seen := map[int64]bool{}
 	for _, m := range markers(live, repairMark) {
 		f := strings.Fields(m.text)
 		if !m.literal || len(f) != 3 || !strings.HasPrefix(f[1], "commit=") || !strings.HasPrefix(f[2], "approval=") {
-			return nil, nil, errors.New("evidence repair: expected Evidence-Repair: commit=<full-sha> approval=<comment-url>")
+			return nil, errors.New("evidence repair: expected Evidence-Repair: commit=<full-sha> approval=<comment-url>")
 		}
-		id := f[1][len("commit="):]
-		if !objectIDRe.MatchString(id) {
-			return nil, nil, errors.New("evidence repair: a full immutable repair commit is required")
+		r := evidenceRepair{commit: f[1][len("commit="):], approval: f[2][len("approval="):]}
+		if !objectIDRe.MatchString(r.commit) {
+			return nil, errors.New("evidence repair: a full immutable repair commit is required")
 		}
-		url := repairURLRe.FindStringSubmatch(f[2][len("approval="):])
-		var comment int64
+		url := repairURLRe.FindStringSubmatch(r.approval)
 		if url != nil {
-			_, err = strconv.Atoi(url[4])
+			r.link.repo = url[1] + "/" + url[2]
+			r.link.issue, err = strconv.Atoi(url[4])
 			if err == nil {
-				comment, err = strconv.ParseInt(url[5], 10, 64)
+				r.link.comment, err = strconv.ParseInt(url[5], 10, 64)
 			}
 		}
 		if url == nil || err != nil {
-			return nil, nil, errors.New("evidence repair: a valid issue or pull-request comment approval URL is required")
+			return nil, errors.New("evidence repair: a valid issue or pull-request comment approval URL is required")
 		}
-		if approved[id] != "" || seen[comment] {
-			return nil, nil, errors.New("evidence repair: a repair commit or approval cannot appear twice")
+		if seen[r.link.comment] || slices.ContainsFunc(all, func(o evidenceRepair) bool { return o.commit == r.commit }) {
+			return nil, errors.New("evidence repair: a repair commit or approval cannot appear twice")
 		}
-		approved[id], seen[comment] = url[4], true
-		order = append(order, id)
+		seen[r.link.comment] = true
+		all = append(all, r)
 	}
-	return approved, order, nil
+	return all, nil
 }
 
 // repaired is the Evidence a later record must still open with, once the approved repairs after a commit are made.
-func (h *tableHistory) repaired(past, live, since string, strict bool) (string, error) {
-	approved, order, err := repairs(live)
-	if err != nil || len(order) == 0 {
-		return past, err
+func (h *tableHistory) repaired(past, live, since string, strict bool) (text string, made []evidenceRepair, err error) {
+	all, err := repairs(live)
+	if err != nil || len(all) == 0 {
+		return past, nil, err
 	}
 	line := h.v.mainlineAfter(since)
 	if strict {
-		for _, id := range order {
-			if !slices.Contains(line, id) {
-				return "", fmt.Errorf("evidence repair: %.12s is not after the amendment's parent on the observed first-parent chain", id)
+		for _, r := range all {
+			if !slices.Contains(line, r.commit) {
+				return "", nil, fmt.Errorf("evidence repair: %.12s is not after the amendment's parent on the observed first-parent chain", r.commit)
 			}
 		}
 	}
 	for i, id := range line {
-		if approved[id] == "" {
+		at := slices.IndexFunc(all, func(r evidenceRepair) bool { return r.commit == id })
+		if at < 0 {
 			continue
 		}
-		fault := func(why string) (string, error) { return "", fmt.Errorf("evidence repair %.12s: %s", id, why) }
+		fault := func(why string) (string, []evidenceRepair, error) {
+			return "", nil, fmt.Errorf("evidence repair %.12s: %s", id, why)
+		}
 		if i == 0 {
 			return fault("a repair cannot be the amendment commit itself")
 		}
@@ -276,30 +284,12 @@ func (h *tableHistory) repaired(past, live, since string, strict bool) (string, 
 		if err != nil {
 			return fault("could-not-check the repair commit message: " + err.Error())
 		}
-		if _, message, _ := strings.Cut(string(raw), "\n\n"); !standsAlone(message, "#"+approved[id]) {
+		if _, message, _ := strings.Cut(string(raw), "\n\n"); !namesWhole(message, fmt.Sprintf("#%d", all[at].link.issue)) {
 			return fault("the repair commit does not name its approval's issue or pull request")
 		}
-		past = after
+		past, made = after, append(made, all[at])
 	}
-	return past, nil
-}
-
-// standsAlone is whether an id appears in a text other than as part of a longer one.
-func standsAlone(text, id string) bool {
-	part := func(b byte) bool {
-		return b == '-' || b == '_' || b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z'
-	}
-	for from := 0; ; {
-		i := strings.Index(text[from:], id)
-		if i < 0 {
-			return false
-		}
-		i += from
-		if end := i + len(id); (i == 0 || !part(text[i-1])) && (end == len(text) || !part(text[end])) {
-			return true
-		}
-		from = i + 1
-	}
+	return past, made, nil
 }
 
 type repairRow struct {

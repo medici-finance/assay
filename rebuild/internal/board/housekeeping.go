@@ -114,7 +114,7 @@ func (v *View) renderTable(s *Stream, region string) string {
 			}
 			return otherwise
 		}
-		title := strings.ReplaceAll(strings.ReplaceAll(c.File.Title, `\|`, "|"), "|", `\|`)
+		title := escapePipes(c.File.Title)
 		fmt.Fprintf(&b, "\n| %s | [%s](%s) | %d | %s | %s | %s | %s |", c.Num, title, filepath.Base(c.File.Path), c.File.Wave, c.File.Effort,
 			cell(k.status, "todo"), cell(k.verified, emptyCell), cell(k.reviewed, emptyCell))
 		for i := range cols.names {
@@ -177,18 +177,20 @@ func milestoneRegion(text string) (before, region, after string, present, ok boo
 	return before, region, after, present, ok
 }
 
-// milestoneRegions finds milestone tables that no plan stands behind.
+// milestoneRegions finds milestone tables that are not what the plan says.
 func milestoneRegions(v *View) (r report) {
 	for _, s := range v.checked {
 		raw, err := v.read(s.Dir + "/README.md")
 		if err != nil {
 			continue
 		}
-		_, _, _, present, ok := milestoneRegion(string(raw))
+		_, region, _, present, ok := milestoneRegion(string(raw))
 		if present && !ok {
 			r.prob("%s README: malformed milestone region — need exactly one %s then one %s, outside the Briefs region", s.Name, mileBegin, mileEnd)
-		} else if present {
+		} else if present && s.plan == nil {
 			r.prob("%s README: milestone region on a stream that has not opted in to milestone-v1 — remove the markers; a legacy or outline stream gets no milestones", s.Name)
+		} else if present && strings.TrimSpace(region) != strings.TrimSpace(s.plan.region()) {
+			r.prob("%s README: hand edit to a generated milestone region — it differs from a fresh render of milestones/; regenerate with `statusgen regen --readmes`", s.Name)
 		}
 	}
 	return r

@@ -334,8 +334,7 @@ func (v *View) ExportAuditPack(tag, out string, generated time.Time) int {
 
 func (v *View) auditPack(rec release) (*bundle, packCoverage, error) {
 	b := &bundle{files: map[string][]byte{}}
-	rolled, err := v.rollup("")
-	if err != nil {
+	if _, err := v.rollup(""); err != nil {
 		return nil, packCoverage{}, err
 	}
 	entries, _ := v.requirements()
@@ -383,7 +382,7 @@ func (v *View) auditPack(rec release) (*bundle, packCoverage, error) {
 			}
 		}
 	}
-	cover := rolled.check(reqs)
+	cover := v.unread().covered(reqs)
 	if cover.disputes != "" {
 		return nil, cover, fmt.Errorf("completeness disagreement: this pack's collector found %d resolved backing link(s) across %d requirement(s) in scope, the sdlc/02 rollup independently found %d — %s", cover.Links, len(reqs), cover.Rollup, cover.disputes)
 	}
@@ -458,9 +457,15 @@ func (v *View) reviewed(brief backingBrief) packedBrief {
 	return p
 }
 
-// check counts the pack's links against the rollup's own reading of the register.
-func (rolled *requirementRollup) check(reqs []packedRequirement) packCoverage {
+// covered counts the pack's links against the rollup's own reading of the register.
+func (v *View) covered(reqs []packedRequirement) packCoverage {
 	c := packCoverage{InScope: len(reqs)}
+	rolled, err := v.rollup("")
+	if err != nil {
+		failed(1, err)
+		c.disputes = "the sdlc/02 rollup itself could not be read — refusing rather than comparing against nothing"
+		return c
+	}
 	var disputes []string
 	for _, q := range reqs {
 		mine := 0
