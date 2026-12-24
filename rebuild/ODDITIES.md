@@ -38,6 +38,9 @@ One line each: tool, input, what it does, where in the old source.
 - commsloop: with `DESK_LOOP` unset it sets it to `commsloop`, which is no known loop's name, so it always refuses with exit 6 until an operator sets one (`main.go`).
 - deskdispatch context pickup: a receipt or a snapshot without impacts is written with `null` for the list, which the check then refuses ("want array, got null"), so it is never admitted (`contexthandoff`, reconcile). Kept in `internal/handoff`.
 - deskdispatch: a kit whose brief declares no scope that can be derived says nothing about write overlap, while fanoutloop prints `scopes: could-not-derive` for the same brief (`dispatch.go`).
+- `statusgen reconcile --apply`, `lifecycle-preflight` and the pull-request flips of `--next-up`: the lint hold asks the decision gate again only for a brief that is `gate: human` now. One just relabelled away from human, or without its `gate:` key, is moved without being held; the refusal then shows at a later brief of the run, which is held for it. Two streams or rows of one name turn this off. `reconcileholdinc.go` `decisionGateIncremental`.
+- `statusgen milestone-report` and every read of a milestone plan: the program does not say of itself that it reads `milestone-v1`, so it never opens a record, and no plan is ever known. `milestones.go` `milestoneReader`.
+- `statusgen delivery-bind`: "complete local Git history is required" is never printed; a shallow clone is refused before as one that cannot be opened. `deliverybind.go`, `consumerdelivery.go`.
 
 # Known differences, to be fixed or agreed
 
@@ -94,3 +97,10 @@ The loop and dispatch commands. The first two lines are unreachable by the tool'
 - The usage texts of flags in the loop commands: the old programs answer `--help` with "bad flags: flag: help requested" and never print them.
 
 Refusals that belong to commands not yet ported, for their builders: `ChangesOnBranch` (deskevidence); the claim-release lease, the trust query over its own client and the finding ledger in `reviewfinding.go` (deskpost); `ReadForgeBody` and the repository fetcher in `repovis.go` (deskrelease, deskpost).
+
+The milestone and reconcile code of statusgen. What a command calls but no command can reach:
+
+- `milestoneacceptance.go`, and in `milestonehistory.go` the acceptance records, receipts, `exportRequirements`, `WriteExportV2`, `MembershipStore`, `decodeManifestV2`, `ImportExport`: no caller supplies an acceptance record. For the same reason the states accepted, supported and satisfied, and work counts that need them, are not in `milestone-report`.
+- `streamview`: `bindings.go`, most of `contract.go`; `streamViewVersioned` and what only it calls (`streamViewSeed`): no caller. `DecodeMilestoneReport` is called by deskboard alone. The checks of a report the program has just built itself cannot fail.
+- `applyReconcileWrites`, `writeStatusCell`, `matchBackfillPR`, `handSaidBeforeGeneration`, `applyReconcileBackfill`, `transitionProblems`, the `ReviewsAtHead` of statusgen itself, `backfillRegisterRefs`, `backfillOneFile`, `parsePreservedLifecycle`, `ProjectBriefs`, the stores of `briefevent`, `loadObligations`: no caller, nor has what only they call.
+- The self-check of the lint hold (`holdCrossCheck`, `holdOptions.reference`): only tests turn it on.

@@ -1,6 +1,7 @@
 # board
 
-What `statusgen` does with a repository. Every flag mode is here, and eleven subcommands; `verifyrun`, `init` and the others are not.
+What `statusgen` does with a repository. Every flag mode is here, and all subcommands but those in `unbuiltSubcommands` of
+`cmd/statusgen/main.go`.
 
 ## Layout
 
@@ -24,6 +25,9 @@ them in the order the old program printed their PROBLEM lines. Notices are sorte
 | `scan.go` `scanpublish.go` `trust.go` `transcribe.go` | issues to placeholder briefs; a scan or verdict signed elsewhere, written down |
 | `corroborate.go` `citations.go` `approval.go` `ruling.go` `gatecheck.go` | `--corroborate`, `--decision-gate`: did the named human act |
 | `closeverify.go` `autoflip.go` `closingforge.go` | `--close-verify`, `--auto-flip-model`: moving a row to done |
+| `pulllist.go` `classify.go` `fold.go` `lifecycle.go` | the pull requests of a repository, which of them delivered a brief, and the state the records give it |
+| `reconcile.go` `reconcilewrite.go` `regen.go` `preflight.go` `bind.go` `backfill.go` | `reconcile`, `regen`, `lifecycle-preflight`, `delivery-bind`, `backfill` |
+| `milestones.go` `planned.go` `milestonehistory.go` `milestonereport.go` | milestone plans, what waits for them, their membership over time, `milestone-report` |
 | `ghcli.go` `forgehttp.go` `deskread.go` | the three ways to a forge: `gh`, api.github.com, `deskread` |
 | `verbs.go` `enforcement.go` `conform.go` `patterns.go` `schema.go` | the small subcommands, and the schema check two of them share |
 | `export.go` `record.go` `migrate.go` `drives.go` `driveplan.go` `driveboard.go` | archives, the record file, register links, drives |
@@ -41,13 +45,6 @@ The subcommands in `unbuiltSubcommands` of `cmd/statusgen/main.go`. Inside the f
 
 | what | old source |
 |---|---|
-| the coordinator adoption brief, adopted and controls tables, `Re-Baseline:` | `protectedclosure.go`, `rebaseline.go` |
-| approval of a changed Verify table, or a consumer receipt, read from the forge (`--acceptance-forge`, `--consumer-receipts --forge`); the former under injected git configuration | `acceptanceroute*.go` |
-| the pinned command-marker exception | `acceptancetransition.go` |
-| fail-first base, and coverage, of a cross-repository run | `witnessgate.go`, `reconciletracking.go`, `coverage_crossrepo.go` |
-| recorded read sets, version 2 witnesses | `readset*.go`, `evaluation/` |
-| brief schema v4, `reader-requirements`, mission success evidence, `product-intent`, `withdrawal-context` | `briefv4.go`, `milestones.go`, `requirements.go`, `withdrawn.go` |
-| `inputs:` of a decision record, YAML aliases there, a fault in its rules | `decisionrules.go`, `designgate.go` |
+| `verifyrun` with adoption records, `--acceptance-record`, `--open-bracket`, `--close-bracket`, `--in-container` | `verifyrun*.go` |
+| `verifyrun --bracket-digest --credit` | `verifyrun*.go` |
 | running a `check:ci` row again for a signed verdict | `verdictapply.go` |
-| `--flow` with `--forge`; dead claims read from GitLab | `flow*.go`, `claimdecay_gitlab.go` |
-| a private stream's manifest, a symbolic link in place of a stream, a history git cannot date | `main.go`, `decisiongatehold.go`, `instrumentaudit.go` |

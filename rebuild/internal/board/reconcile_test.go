@@ -86,7 +86,8 @@ func TestPlanHistory(t *testing.T) {
 }
 
 func TestCriticalPath(t *testing.T) {
-	r := &milestoneReport{Selected: "m", Unfinished: []reportNode{{Ref: "a", Status: "todo", Effort: "S"}, {Ref: "b", Status: "todo", Effort: "L", Gate: "human"}, {Ref: "c", Status: "implemented"}},
+	r := &milestoneReport{Selected: "m", Unfinished: []reportNode{{Ref: "a", Status: "todo", Effort: "S"},
+		{Ref: "b", Status: "todo", Effort: "L", Gate: "human"}, {Ref: "c", Status: "implemented"}},
 		Edges: []reportEdge{{"a", "m", ""}, {"b", "c", ""}, {"c", "m", ""}}}
 	if p := r.criticalPath(); strings.Join(p.Nodes, " ") != "b c m" || p.Weight != 5 {
 		t.Errorf("%+v", p)
