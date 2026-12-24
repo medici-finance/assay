@@ -441,7 +441,7 @@ func (r *planReader) source(what, ref string) {
 		r.doubt(r.at, "%s %q is not a repository path; it cannot be checked offline", what, ref)
 	case strings.HasPrefix(p, "/") || !fs.ValidPath(clean) || clean != strings.TrimSuffix(p, "/"):
 		r.no("%s %q escapes or is not a clean repository-relative path", what, ref)
-	default:
+	case r.tree != nil: // nil for a record of an old commit
 		if _, err := fs.Stat(r.tree, clean); err != nil {
 			r.doubt(r.at, "%s %q could not be read: %v", what, ref, err)
 		}

@@ -58,6 +58,7 @@ type View struct {
 	findings    []Finding
 	docs        []string
 	memo        map[string]any
+	planned     *plannedBoard // nil when no brief waits and no milestone was read
 	standingNow *standing
 	bindings    map[string]binding
 	manifests   map[string]*manifest

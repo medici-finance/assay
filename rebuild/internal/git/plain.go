@@ -18,7 +18,7 @@ import (
 )
 
 // PlainRepository is whether dir lies in a repository that holds nothing a reader could take differently than git does:
-// no unknown format or extension, include, bare or moved worktree, odd alternate or shallow history. top is its root.
+// no unknown extension or empty format number, include, bare or moved worktree, odd alternate or shallow history. top is its root.
 func PlainRepository(dir string) (top string, ok bool) {
 	top, err := kit.Toplevel(dir)
 	if err != nil {
@@ -49,8 +49,8 @@ func PlainRepository(dir string) (top string, ok bool) {
 }
 
 func plainFormat(cfg *config.Config) bool {
-	version := string(cfg.Core.RepositoryFormatVersion)
-	if !slices.Contains([]string{"", "0", "1"}, version) || version == "" && cfg.Raw.Section("core").HasOption("repositoryformatversion") {
+	version := cfg.Raw.Section("core").Option("repositoryformatversion")
+	if version == "" && cfg.Raw.Section("core").HasOption("repositoryformatversion") {
 		return false
 	}
 	return !slices.ContainsFunc(cfg.Raw.Section("extensions").Options, func(o *format.Option) bool {
