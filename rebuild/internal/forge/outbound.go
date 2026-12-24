@@ -34,54 +34,56 @@ func backendOf(f Forge) Forge {
 
 type field = kit.OutboundField
 
+func text(name, s string) field { return field{Name: name, Text: s} }
+
 func (c *checked) check(repo Repo, number int, kind string, fields ...field) error {
 	return kit.OutboundCheck(kit.OutboundWrite{Role: c.role, Repo: repo.Slug(), Kind: kind, Fields: fields, NumberHint: number})
 }
 
 func (c *checked) FileIssue(repo Repo, in IssueInput) (*IssueRef, error) {
-	if err := c.check(repo, 0, "issue", field{"title", in.Title}, field{"body", in.Body}); err != nil {
+	if err := c.check(repo, 0, "issue", text("title", in.Title), text("body", in.Body)); err != nil {
 		return nil, err
 	}
 	return c.Forge.FileIssue(repo, in)
 }
 
 func (c *checked) PostComment(repo Repo, number int, body string) (*CommentRef, error) {
-	if err := c.check(repo, number, "comment", field{"body", body}); err != nil {
+	if err := c.check(repo, number, "comment", text("body", body)); err != nil {
 		return nil, err
 	}
 	return c.Forge.PostComment(repo, number, body)
 }
 
 func (c *checked) PostCommentTyped(repo Repo, number int, kind Target, body string) (*CommentRef, error) {
-	if err := c.check(repo, number, "comment", field{"body", body}); err != nil {
+	if err := c.check(repo, number, "comment", text("body", body)); err != nil {
 		return nil, err
 	}
 	return c.Forge.PostCommentTyped(repo, number, kind, body)
 }
 
 func (c *checked) EditComment(repo Repo, id, body string) error {
-	if err := c.check(repo, 0, "comment", field{"body", body}); err != nil {
+	if err := c.check(repo, 0, "comment", text("body", body)); err != nil {
 		return err
 	}
 	return c.Forge.EditComment(repo, id, body)
 }
 
 func (c *checked) CreateDraftChange(repo Repo, in DraftChangeInput) (*PullRef, error) {
-	if err := c.check(repo, 0, "change", field{"title", in.Title}, field{"body", in.Body}, field{"head", in.Head}); err != nil {
+	if err := c.check(repo, 0, "change", text("title", in.Title), text("body", in.Body), text("head", in.Head)); err != nil {
 		return nil, err
 	}
 	return c.Forge.CreateDraftChange(repo, in)
 }
 
 func (c *checked) EditChange(repo Repo, number int, in EditChangeInput) error {
-	if err := c.check(repo, number, "change", field{"title", in.Title}, field{"body", in.Body}); err != nil {
+	if err := c.check(repo, number, "change", text("title", in.Title), text("body", in.Body)); err != nil {
 		return err
 	}
 	return c.Forge.EditChange(repo, number, in)
 }
 
 func (c *checked) PostReview(repo Repo, number int, in ReviewInput) error {
-	if err := c.check(repo, number, "review", field{"body", in.Body}); err != nil {
+	if err := c.check(repo, number, "review", text("body", in.Body)); err != nil {
 		return err
 	}
 	return c.Forge.PostReview(repo, number, in)
@@ -90,9 +92,9 @@ func (c *checked) PostReview(repo Repo, number int, in ReviewInput) error {
 func (c *checked) ApplyLabels(repo Repo, number int, change LabelChange) (*LabelOutcome, error) {
 	var fields []field
 	for _, l := range change.Add {
-		fields = append(fields, field{"name", l.Name})
+		fields = append(fields, text("name", l.Name))
 		if l.Description != "" {
-			fields = append(fields, field{"description", l.Description})
+			fields = append(fields, text("description", l.Description))
 		}
 	}
 	if err := c.check(repo, number, "label", fields...); err != nil {
@@ -104,7 +106,7 @@ func (c *checked) ApplyLabels(repo Repo, number int, change LabelChange) (*Label
 // WriteFile checks only the lines the write adds, when the old file can be read.
 func (c *checked) WriteFile(repo Repo, in WriteFileInput) (*WriteFileResult, error) {
 	if in.Branch != "" {
-		if err := c.check(repo, 0, "ref", field{"branch", in.Branch}); err != nil {
+		if err := c.check(repo, 0, "ref", text("branch", in.Branch)); err != nil {
 			return nil, err
 		}
 	}
@@ -112,10 +114,10 @@ func (c *checked) WriteFile(repo Repo, in WriteFileInput) (*WriteFileResult, err
 	if prior, ok := c.priorContent(repo, in); ok {
 		added = addedLines(prior, added)
 	}
-	fields := []field{{"path", in.File}, {in.File, added}, {"commit", in.Message}}
+	fields := []field{text("path", in.File), text(in.File, added), text("commit", in.Message)}
 	sources := map[string]string{in.File: string(in.Content)}
 	for _, x := range in.Companions {
-		fields = append(fields, field{"path", x.File}, field{x.File, string(x.Content)})
+		fields = append(fields, text("path", x.File), text(x.File, string(x.Content)))
 		sources[x.File] = string(x.Content)
 	}
 	if err := kit.OutboundCheck(kit.OutboundWrite{Role: c.role, Repo: repo.Slug(), Kind: "file", Fields: fields, FileSources: sources}); err != nil {

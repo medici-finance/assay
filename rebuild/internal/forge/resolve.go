@@ -36,6 +36,9 @@ func ResolveRoleCredential(role string, repo Repo, origin string) (RoleCredentia
 // AppToken gives a role's GitHub token after checking that every remote it is
 // for is one the token authenticates to.
 func AppToken(role, slug string, remotes ...string) (token, path string, err error) {
+	if len(remotes) == 0 {
+		remotes = []string{""}
+	}
 	for _, r := range remotes {
 		if err := requireAppRemote(slug, r); err != nil {
 			return "", "", err
@@ -112,17 +115,31 @@ func Open(repo Repo, role string) (Forge, Resolution, error) {
 		base := strings.Trim(os.Getenv("GITLAB_API_BASE"), " \t\r\n")
 		return Checked(&GitLab{Token: token, Base: base}, role), res, nil
 	}
-	token, err := appCustody(role, repo.Slug())
+	token, err := appCustody(role, repo)
 	if err != nil {
 		return nil, Resolution{}, err
 	}
 	return Checked(&GitHub{Token: token}, role), res, nil
 }
 
-func appCustody(role, slug string) (string, error) {
+// Minter, when set, obtains the GitHub tokens Open uses in place of the role's own mint.
+var Minter func(role string, repo Repo) (string, error)
+
+func appCustody(role string, repo Repo) (string, error) {
+	slug := repo.Slug()
 	if strings.TrimSpace(role) == "" {
 		return "", kit.Refused("no App role named for the GitHub custody lookup — a token cannot be " +
 			"obtained for an identity this process cannot name")
+	}
+	if Minter != nil {
+		token, err := Minter(role, repo)
+		if err != nil {
+			return "", kit.Refusedf("the installed GitHub custody minter refused for role %s on %s: %s", role, slug, err)
+		}
+		if strings.TrimSpace(token) == "" {
+			return "", kit.Refusedf("the installed GitHub custody minter returned an empty token for role %s on %s", role, slug)
+		}
+		return token, nil
 	}
 	token, path, err := cred.RoleToken(role, slug)
 	if err != nil {
