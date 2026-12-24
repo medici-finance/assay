@@ -12,9 +12,9 @@ import (
 
 // Write limits. Local-only, refused and similar outcomes cost nothing; see chargesBudget.
 const (
-	perPRLimit      = 20
-	perRepoLimit    = 100
-	evidenceLimit   = 30 // deskevidence writes that carry no PR number
+	PerPRLimit      = 20
+	PerRepoLimit    = 100
+	EvidenceLimit   = 30 // deskevidence writes that carry no PR number
 	budgetWindow    = time.Hour
 	breakerTrip     = 5
 	backstopTrip    = 4 * breakerTrip
@@ -149,7 +149,7 @@ func meters(gate MeterGate, tool, repo string, pr int) []meter {
 		advice: "This is a fleet-wide refusal storm, not necessarily YOUR loop: the run's members " +
 			"are named above so the stall can be attributed — check the audit detail for " +
 			"those targets before assuming your own input is at fault."}
-	first := meter{tier: "repo-wide", target: repo, limit: perPRLimit, refusalTarget: repo + " (all writes by this tool, numbered or not)",
+	first := meter{tier: "repo-wide", target: repo, limit: PerPRLimit, refusalTarget: repo + " (all writes by this tool, numbered or not)",
 		scope:  func(p point) bool { return scope(p) && !p.prBound(tool) },
 		advice: "This verb creates the target it writes to, so it is held at the per-PR cap across the whole repo."}
 	stuck := meter{tier: "breaker", target: repo, breaker: true, limit: breakerTrip, scope: scope, advice: loopAdvice,
@@ -157,11 +157,11 @@ func meters(gate MeterGate, tool, repo string, pr int) []meter {
 	switch {
 	case repo == "":
 		whole := tool + " (no repo scope)"
-		return owned(tool, meter{tier: "tool-wide", target: whole, limit: perPRLimit, scope: everyPoint,
+		return owned(tool, meter{tier: "tool-wide", target: whole, limit: PerPRLimit, scope: everyPoint,
 			advice: "This call site passes no repo, so it draws on one budget for the whole tool."},
 			meter{tier: "breaker", target: whole, breaker: true, limit: breakerTrip, scope: everyPoint, advice: loopAdvice}, backstop)
 	case gate == GatePRCreate:
-		first = meter{tier: "new-PR", target: repo, limit: perPRLimit,
+		first = meter{tier: "new-PR", target: repo, limit: PerPRLimit,
 			scope:  func(p point) bool { return scope(p) && !in(p.verb, "update", "edit") },
 			advice: "Updates and body edits do not consume this creation budget; the aggregate write limit still applies."}
 	case gate == GateWriteAt:
@@ -172,18 +172,18 @@ func meters(gate MeterGate, tool, repo string, pr int) []meter {
 			}
 			return scope(p) && got == pr
 		}
-		first = meter{tier: "per-PR", target: fmt.Sprintf("%s#%d", repo, pr), perTarget: true, limit: perPRLimit, scope: onPR,
+		first = meter{tier: "per-PR", target: fmt.Sprintf("%s#%d", repo, pr), perTarget: true, limit: PerPRLimit, scope: onPR,
 			advice: "Other writers on this PR may share this budget."}
 		if pr == 0 {
 			first.target, first.refusalTarget = repo+" (no PR number)", repo+" (writes carrying no PR/issue number)"
 			first.perTarget, first.advice = false, "Every write on this repo that carries no PR number shares this one bucket."
 			if tool == "deskevidence" {
-				first.limit = evidenceLimit
+				first.limit = EvidenceLimit
 			}
 		}
 		stuck.target, stuck.refusalTarget, stuck.perTarget, stuck.scope = first.target, first.refusalTarget, first.perTarget, onPR
 	}
-	return owned(tool, first, meter{tier: "per-repo", target: repo, limit: perRepoLimit, scope: scope,
+	return owned(tool, first, meter{tier: "per-repo", target: repo, limit: PerRepoLimit, scope: scope,
 		advice: "Other writers on this repo may share this budget."}, stuck, backstop)
 }
 
