@@ -14,9 +14,6 @@ func TestBeaconHeldByAReader(t *testing.T) {
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	write := func(v string) (string, error) {
 		return MutateBeacon("s", func(b Beacon) (BeaconAction, error) {
-			if b == nil {
-				return BeaconKeep, nil
-			}
 			b["note"] = []byte(`"` + v + `"`)
 			return BeaconWrite, nil
 		})
