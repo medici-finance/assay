@@ -61,6 +61,29 @@ func publishIdentityGate(dir, base, remoteTip, tipWhy, source string) error {
 	return publishIdentityGateFn(deskkit.PublishIdentityInput{Dir: dir, Base: base, RemoteTip: remoteTip, RemoteTipWhy: tipWhy, Source: source, Role: role})
 }
 
+// noteSignedAppCommits prints a notice, and never refuses, when a commit about to be pushed
+// is authored by a role App and carries a signature (#9738). base, remoteTip and source are
+// the values the publish-identity gate was just given, so both read the same commits.
+func noteSignedAppCommits(dir, base, remoteTip, source string) {
+	signed, err := deskkit.SignedRoleAppCommits(dir, base, remoteTip, source)
+	if err != nil {
+		fmt.Fprintf(deskprStderr, "signed-commit: could-not-check whether the commits to be pushed carry a signature (%v)\n", err)
+		return
+	}
+	if len(signed) == 0 {
+		return
+	}
+	shas := make([]string, 0, len(signed))
+	for _, c := range signed {
+		shas = append(shas, shortSHA(c.SHA))
+	}
+	fmt.Fprintf(deskprStderr, "signed-commit: NOTICE — %d commit(s) authored by a role App carry a signature: %s. "+
+		"A host whose git config sets commit.gpgsign=true signs an App's commit with the key that config names, "+
+		"usually the operator's. Unless the App has its own signing key, pass `-c commit.gpgsign=false` on every "+
+		"commit and merge. This is a notice, not a refusal; a commit already pushed is not rewritten.\n",
+		len(signed), strings.Join(shas, ", "))
+}
+
 // ghToken holds the App installation token value set by mintWorkerToken. It is handed to the
 // resolved forge backend by the GitHub custody minter (github.go) and to the public-repo gate's
 // HTTPRepoInfoFetcher. An EMPTY value is a HARD REFUSAL at the custody step — deskpr never falls

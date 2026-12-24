@@ -69,13 +69,26 @@ and building the address from the App id mis-attributes the commit.
 changed after you ran `git config` in yours; a noreply address the forge does not link back to
 the bot account.
 
-**Correct form.** Stamp every commit inline:
+Inline identity changes who the commit says wrote it, not what signs it. On a host whose git
+config sets `commit.gpgsign=true`, a bot-authored commit is signed with whatever key that
+config names, usually the operator's own. Pass `-c commit.gpgsign=false` on every commit,
+merge commits included, unless the role's App has a signing key of its own that this worktree
+is configured to use.
+
+**Correct form.** Stamp every commit, and every merge that can create one, inline:
 
 ```
 git -C /abs/worktree \
   -c user.name='<role-bot-name>' \
   -c user.email='<bot-user-id>+<slug>[bot]@users.noreply.github.com' \
+  -c commit.gpgsign=false \
   commit -m '<message>'
+
+git -C /abs/worktree \
+  -c user.name='<role-bot-name>' \
+  -c user.email='<bot-user-id>+<slug>[bot]@users.noreply.github.com' \
+  -c commit.gpgsign=false \
+  merge origin/main
 ```
 
 Never `git config user.*` in a linked worktree. The concrete bot name and user id are house
