@@ -49,11 +49,10 @@ var rules = []rule{
 	{"stream-archive-ready", archiveReady},
 	{"freshness", freshness},
 	{"brief-rule-number", ruleNumbers},
-	{"merged-pr-status", nil},
-	{"board-honesty", nil},
-	{"phantom-holds", nil},
-	{"sibling-merge", nil},
-	{"evidence-actor", nil},
+	{"merged-pr-status", landedRows},
+	{"board-honesty", falseTodos},
+	{"sibling-merge", siblingRows},
+	{"evidence-actor", evidenceActors},
 	{"root-repo", func(v *View) report { _, r := v.rootRepo(); return r }},
 	{"mission", missionFaults},
 	{"registers", registers},
@@ -61,38 +60,37 @@ var rules = []rule{
 	{"dangling-satisfies", danglingSatisfies},
 	{"orphan-requirement", orphanRequirements},
 	{"untraced-brief", untracedBriefs},
-	{"opmetrics-stale", nil},
-	{"design-gate", nil},
-	{"deploy-transition", nil},
+	{"opmetrics-stale", operatorLoad},
+	{"design-gate", designGate},
+	{"deploy-transition", deployGate},
 	{"channel-conformance", channels},
-	{"human-stamp", nil},
-	{"decision-gate-hold", nil},
-	{"open-issue-debt", nil},
-	{"drive-region", nil},
+	{"human-stamp", gainedStamps},
+	{"decision-gate-hold", decisionHold},
+	{"drive-region", drivePlans},
 	{"register-base-fallback", baseFallback},
 	{"attribution", attribution},
 	{"principal-attribution", principals},
 	{"verified-runner", runnerDisagreement},
 	{"verify-section", verifySection},
-	{"verify-edit-guard", nil},
+	{"verify-edit-guard", verifyEdits},
 	{"unterminated-comment", openComments},
-	{"reverse-orphan", nil},
-	{"private-stream-copy", nil},
+	{"reverse-orphan", phantomRows},
+	{"private-stream-copy", privateStreams},
 	{"verify-row-class", verifyRowClasses},
 	{"cluster-row", clusterRows},
 	{"verify-script-diff", changedScripts},
 	{"unfailable-row", unfailableRows},
-	{"fail-first", nil},
+	{"fail-first", failFirst},
 	{"verify-portability", portability},
-	{"witness", nil},
-	{"scoped-closure", nil},
-	{"witness-gate", nil},
-	{"witness-absence", nil},
+	{"witness", unwitnessed},
+	{"scoped-closure", scopedClosure},
+	{"witness-gate", contradicted},
+	{"witness-absence", closedUnwitnessed},
 	{"fixture-corpus", fixtureCorpora},
 	{"links", links},
 	{"id-dereference", deadNames},
 	{"risk-files-crossread", riskCrossRead},
-	{"verify-obligation", nil},
+	{"verify-obligation", obligations},
 	{"register-refs", registerLinks},
 	{"quality", quality},
 	{"unrun-gate", unrunGate},
@@ -103,9 +101,6 @@ var rules = []rule{
 	{"verification-debt", nil},
 	{"intake", intakeQueue},
 }
-
-// offBoard problems fail the run without making the board itself wrong.
-var offBoard = []rule{{"dar-sync", nil}}
 
 var placeholderRe = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]*-)?issue-([0-9]+)\.md$`)
 
@@ -175,15 +170,12 @@ func (v *View) Run() int {
 	if v.hasNoGitDir() {
 		all.note("%s", "git metadata unavailable: this tree has no .git directory (e.g. a `git archive` export) — checks that depend on git history run degraded or are skipped outright, so PROBLEM/NOTICE counts from this run are NOT comparable to a run against a real worktree. Use `git worktree add` to compare tree states, not `git archive`.")
 	}
-	other := v.apply(offBoard)
-	all.N = append(all.N, other.N...)
 	if len(all.P) > 0 {
 		rep := v.printNotices(all.N)
 		printProblems(all.P)
-		printProblems(other.P)
-		return v.failed(rep, len(all.P)+len(other.P))
+		return v.failed(rep, len(all.P))
 	}
-	return v.board(all.N, other.P)
+	return v.board(all.N)
 }
 
 func (v *View) failed(rep *noticeReport, n int) int {

@@ -740,6 +740,8 @@ func archiveReady(v *View) (r report) {
 	return r.sorted()
 }
 
+func counted(n int, noun string) string { return fmt.Sprintf("%d %s", n, plural(n, noun)) }
+
 func plural(n int, noun string) string {
 	if n == 1 {
 		return noun

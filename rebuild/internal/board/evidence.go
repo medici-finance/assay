@@ -410,7 +410,7 @@ func runnerDisagreement(v *View) (r report) {
 			continue
 		}
 		hint := ""
-		if p, err := latestPass(c.File.Evidence); err == nil && p.stampErr == nil && p.stamp != "" {
+		if p, err := v.latestPass(c.File.Evidence); err == nil && p.stampErr == nil && p.stamp != "" {
 			hint = fmt.Sprintf(" The accepted run record derives the cell as %q.", p.stamp)
 		}
 		r.note("verified-runner-attribution: %s/brief-%s Verified cell credits %q, but its ## Evidence records %q as the runner on %d of %d rows — the register cell and the Evidence table disagree about who (re-)ran the Verify rows, and the disagreement points the unsafe way (the cell names one actor; the rows record another, e.g. after a shepherd re-ran the table to fix review findings). A re-run is legitimate, but its attribution must travel with it: update the Verified cell to name the actor who actually (re-)ran the rows so the cell matches the Evidence (F-verify-self-attest family).%s", c.Name, c.Num, m[1], runner, count, total, hint)
