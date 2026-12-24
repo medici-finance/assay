@@ -317,7 +317,9 @@ func (h *Handoff) settle() (*Handoff, error) {
 	return out, nil
 }
 
-func unfit(err error) error { return fmt.Errorf("resolver produced a receipt the contract refuses: %w", err) }
+func unfit(err error) error {
+	return fmt.Errorf("resolver produced a receipt the contract refuses: %w", err)
+}
 
 // fill makes the empty lists and maps of a record non-nil, which its JSON needs.
 func fill(v reflect.Value) {
