@@ -55,6 +55,9 @@ func merge(args []string) error {
 			o.name(), generated, strings.Join(t.Unlisted, "\n  "), orNone(t.Listed))
 	case regenerable:
 		why, err = "regenerator-failed", t.regenerate()
+	case mergesClean:
+	default:
+		return unknown(nil, "mergeability was never determined")
 	}
 	if err == nil && t.Semantic == checkedFailed {
 		why, err = "probe-failed", refused("%s — %s", o.name(), t.ProbeDetail)
@@ -146,6 +149,14 @@ func checkDestination(dir, repo string) error {
 
 // regenerate settles a conflict in the generated file by running its generator.
 func (t *trial) regenerate() error {
+	if t.Unlisted != nil {
+		return refused("resolveRegenerable called with unlisted conflicts present — refusing rather than resolving half a merge")
+	}
+	for _, path := range t.Listed {
+		if path != generated {
+			return refused("%s is not on the regenerable list", clean(path))
+		}
+	}
 	if _, err := command(t.dir, "statusgen", "--root", "."); err != nil {
 		return refused("the generator for %s (statusgen) failed, so the conflict is UNRESOLVED. deskmerge commits nothing — a partial "+
 			"resolution would be desk-authored content wearing a transport commit's clothes: %s",
