@@ -117,7 +117,7 @@ func (v *View) landingRequest(commit string) string {
 	if strings.Trim(commit, "0") == "" {
 		return ""
 	}
-	tip := v.git.mainTip()
+	tip := v.strict().mainTip()
 	if tip == "" {
 		return ""
 	}
@@ -131,14 +131,14 @@ func (v *View) landingRequest(commit string) string {
 				return ""
 			}
 		}
-		_, raw, err := v.git.object(landing)
+		_, raw, err := v.strict().object(landing)
 		if err != nil {
 			return ""
 		}
 		_, text, _ := strings.Cut(string(raw), "\n\n")
 		text = strings.ReplaceAll(strings.TrimLeft(text, "\n"), "\r\n", "\n")
 		i := slices.IndexFunc(landingForms, func(f landingForm) bool { return f.re.MatchString(text) })
-		if i < 0 || len(v.git.commit(landing).parents) != landingForms[i].parents {
+		if i < 0 || len(v.strict().commit(landing).parents) != landingForms[i].parents {
 			return ""
 		}
 		return landingForms[i].re.FindStringSubmatch(text)[1]

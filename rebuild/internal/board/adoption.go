@@ -49,7 +49,7 @@ type adoption struct {
 	original, pinned, final string // the table as delivered, with the pinned audit in row 10, and with the full check there
 }
 
-func (d *adoption) git() *gitReader { return d.v.git }
+func (d *adoption) git() *gitReader { return d.v.strict() }
 
 // adopted judges a run that carries an adoption mark of either version.
 func (v *View) adopted(bf *BriefFile, run, mark string) (plan acceptancePlan, refusal string) {
@@ -194,7 +194,7 @@ func (c *Config) githubReviewers() []string {
 
 func (d *adoption) open() error {
 	why := alteredGit()
-	d.root = d.v.git.line("rev-parse", "--show-toplevel")
+	d.root = d.v.strict().line("rev-parse", "--show-toplevel")
 	switch {
 	case why != "":
 	case !d.git().complete():

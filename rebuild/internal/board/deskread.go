@@ -262,7 +262,7 @@ func (v *View) targetRepo() string {
 func (v *View) forgeRepo(report string) string {
 	repo := v.targetRepo()
 	if repo == "" {
-		fmt.Fprintf(os.Stderr, "%s: no target repo resolved ($GITHUB_REPOSITORY, git remote origin both unset) — could-not-check\n"+"\n", report)
+		fmt.Fprintf(os.Stderr, "%s: no target repo resolved ($GITHUB_REPOSITORY, git remote origin both unset) — could-not-check\n", report)
 	} else {
 		fmt.Fprintf(os.Stderr, "%s: querying %s\n", report, repo)
 	}
