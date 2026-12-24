@@ -306,7 +306,7 @@ func (v *View) timings() (out []timingRecord, err error) {
 		}
 		var r timingRecord
 		if err = json.Unmarshal([]byte(line), &r); err != nil {
-			return nil, fmt.Errorf("%s: malformed dora-timing line: %w", v.path(timingLog), err)
+			return nil, fmt.Errorf("%s: malformed dora-timing line: %w", v.path(timingLog), oldNames(err))
 		}
 		out = append(out, r)
 	}

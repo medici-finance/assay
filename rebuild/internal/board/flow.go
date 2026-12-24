@@ -323,13 +323,15 @@ type defectFinding struct {
 func (d defectFinding) real() bool { return d.PR != 0 }
 
 type gateClass struct {
-	Class   string `json:"class"`
-	Tested  bool   `json:"mutationTested"`
-	Audited bool   `json:"auditSourced"`
-	Fires   []struct {
-		PR      int   `json:"pr"`
-		Blocked *bool `json:"blockedDefect"`
-	} `json:"fires"`
+	Class   string       `json:"class"`
+	Tested  bool         `json:"mutationTested"`
+	Audited bool         `json:"auditSourced"`
+	Fires   []gtGateFire `json:"fires"`
+}
+
+type gtGateFire struct {
+	PR      int   `json:"pr"`
+	Blocked *bool `json:"blockedDefect"`
 }
 
 func (g gateClass) real() bool { return g.Class != "" }
@@ -355,7 +357,7 @@ func collected[T interface{ real() bool }](v *View, name string) (rows []T, miss
 		return nil, "", err
 	}
 	if err := json.Unmarshal(raw, &rows); err != nil {
-		return nil, "", fmt.Errorf("malformed JSON: %w", err)
+		return nil, "", fmt.Errorf("malformed JSON: %w", oldNames(err))
 	}
 	if len(rows) > 0 && !slices.ContainsFunc(rows, T.real) {
 		return nil, fmt.Sprintf("%s: %d row(s), 0 recognized — schema mismatch, not an absence of records", name, len(rows)), nil
@@ -467,7 +469,7 @@ func (v *View) auditLog() (out []auditLine, missing string, err error) {
 		n++
 		var l auditLine
 		if err := json.Unmarshal(lines.Bytes(), &l); err != nil {
-			return nil, "", fmt.Errorf("malformed line %d: %w", n, err)
+			return nil, "", fmt.Errorf("malformed line %d: %w", n, oldNames(err))
 		}
 		if l.Tool != "" && l.Result != "" {
 			out = append(out, l)
