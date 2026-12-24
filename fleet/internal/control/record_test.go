@@ -222,6 +222,11 @@ func (r *rig) toolIn(t *testing.T, bin, dir string, ok bool, args ...string) str
 		}
 	}
 	cmd.Env = append(cmd.Env, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "PATH="+tools+":"+os.Getenv("PATH"), "GH_TOKEN=x", "GIT_CONFIG_NOSYSTEM=1", "HTTPS_PROXY=http://127.0.0.1:1", "https_proxy=http://127.0.0.1:1")
+	quiet := exec.Command("go", "telemetry", "off") // the tool may run go, whose telemetry child would outlive this home
+	quiet.Env = cmd.Env
+	if out, err := quiet.CombinedOutput(); err != nil {
+		t.Fatalf("go telemetry off: %v\n%s", err, out)
+	}
 	out, err := cmd.CombinedOutput()
 	if (err == nil) != ok {
 		t.Fatalf("statusgen %v: %v\n%s", args, err, out)
