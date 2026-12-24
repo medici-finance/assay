@@ -3,6 +3,7 @@ package forge
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -190,11 +191,12 @@ func (g *GitHub) issueComments(repo Repo, numbers []int, out map[int]*TrustPaylo
 				}
 			}
 		}
-		var raw json.RawMessage
-		if err := g.graphql(commentsQuery, v, &raw); err != nil {
+		resp, err := g.ask(commentsQuery, v)
+		if err != nil {
 			return err
 		}
-		pages, err := commentPages(raw, alias, repo)
+		pages, err := commentPages(resp.Body, alias, repo)
+		_ = resp.Body.Close()
 		if err != nil {
 			return because(err, "cannot read complete issue comment batch")
 		}
@@ -216,16 +218,37 @@ type commentPage struct {
 	after  string
 }
 
-func commentPages(raw []byte, alias map[string]int, repo Repo) (map[int]commentPage, error) {
-	var env struct {
-		Data   struct{ Repository map[string]json.RawMessage }
-		Errors []json.RawMessage
+// inside opens an object of the answer; an absent one is empty.
+func inside(raw json.RawMessage) (fields map[string]json.RawMessage, err error) {
+	if raw != nil && (json.Unmarshal(raw, &fields) != nil || fields == nil) {
+		err = fmt.Errorf("expected comment response object")
 	}
-	if err := json.Unmarshal(raw, &env); err != nil {
+	return fields, err
+}
+
+func commentPages(body io.Reader, alias map[string]int, repo Repo) (map[int]commentPage, error) {
+	var raw json.RawMessage
+	dec := json.NewDecoder(body)
+	if err := dec.Decode(&raw); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("comment response did not end cleanly: %v", err)
+	}
+	top, err := inside(raw)
+	if err != nil {
+		return nil, err
+	}
+	data, err := inside(top["data"])
+	if err != nil {
+		return nil, err
+	}
+	rows, err := inside(data["repository"])
+	if err != nil {
 		return nil, err
 	}
 	pages := map[int]commentPage{}
-	for _, name := range kit.SortedKeys(env.Data.Repository) {
+	for _, name := range kit.SortedKeys(rows) {
 		n, asked := alias[name]
 		if !asked {
 			return nil, fmt.Errorf("unexpected or repeated comment alias")
@@ -240,7 +263,7 @@ func commentPages(raw []byte, alias map[string]int, repo Repo) (map[int]commentP
 				Nodes *[]writing
 			}
 		}
-		if err := json.Unmarshal(env.Data.Repository[name], &row); err != nil {
+		if err := json.Unmarshal(rows[name], &row); err != nil {
 			return nil, err
 		}
 		if row == nil || row.Number != n || row.Comments == nil || row.Comments.PageInfo == nil ||
@@ -253,7 +276,11 @@ func commentPages(raw []byte, alias map[string]int, repo Repo) (map[int]commentP
 		}
 		pages[n] = commentPage{events, *row.Comments.PageInfo.HasNextPage, row.Comments.PageInfo.EndCursor}
 	}
-	if len(env.Errors) > 0 || len(pages) != len(alias) {
+	var failures []json.RawMessage
+	if raw := top["errors"]; raw != nil && json.Unmarshal(raw, &failures) != nil {
+		return nil, fmt.Errorf("malformed comment errors")
+	}
+	if len(failures) > 0 || len(pages) != len(alias) {
 		return nil, fmt.Errorf("comment observation is incomplete or carries GraphQL errors")
 	}
 	return pages, nil

@@ -252,7 +252,7 @@ type snapIssue struct {
 	Number                  int
 	Title, Body, State, URL string
 	Author                  *actor
-	Comments                *wholeConn[struct{}]
+	Comments                *wholeConn[writing]
 	Labels                  *wholeConn[named]
 	TimelineItems           *wholeConn[struct {
 		Typename  string `json:"__typename"`

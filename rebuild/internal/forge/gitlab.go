@@ -33,6 +33,7 @@ type GitLab struct {
 	Only string
 	// Observer counts requests in the performance record.
 	Observer Observer
+	ctx      context.Context
 	cl       *gitlab.Client
 	logins   map[string]string
 }
@@ -56,6 +57,14 @@ func (g *GitLab) options(rt http.RoundTripper) []gitlab.ClientOptionFunc {
 const noGitLabToken = "refusing to reach the GitLab forge without an explicitly minted token — " +
 	"this backend never falls back to an anonymous or ambient identity"
 
+func (g *GitLab) transport() http.RoundTripper {
+	var rt http.RoundTripper = countRequests{}
+	if g.ctx != nil {
+		rt = contextTransport{g.ctx, rt}
+	}
+	return capBodies{g.Observer.watch(rt, perfrec.RequestProvider, true)}
+}
+
 // api gives the client. When none can be built, every call through it fails with the reason.
 func (g *GitLab) api() *gitlab.Client {
 	if g.cl != nil {
@@ -64,7 +73,7 @@ func (g *GitLab) api() *gitlab.Client {
 	var err error
 	if g.Token == "" {
 		err = &tokenMissing{kit.Unverifiable(noGitLabToken, nil)}
-	} else if g.cl, err = gitlab.NewClient(g.Token, g.options(capBodies{g.Observer.watch(countRequests{}, perfrec.RequestProvider, true)})...); err != nil {
+	} else if g.cl, err = gitlab.NewClient(g.Token, g.options(g.transport())...); err != nil {
 		err = because(err, "cannot build GitLab API client")
 	}
 	if err != nil {

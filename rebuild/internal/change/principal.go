@@ -99,3 +99,13 @@ func WithOnBehalfOf(body, session, repo string) (string, error) {
 	}
 	return body + line + "\n", nil
 }
+
+// WithoutOnBehalfOfSuffix drops the line only where it is the last paragraph.
+func WithoutOnBehalfOfSuffix(body string) string {
+	text := strings.TrimRight(body, "\n")
+	i := strings.LastIndex(text, "\n\n"+onBehalfOf+" ")
+	if i < 0 || strings.Contains(text[i+2:], "\n") {
+		return body
+	}
+	return text[:i]
+}

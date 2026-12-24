@@ -79,6 +79,7 @@ func (o observing) RoundTrip(r *http.Request) (*http.Response, error) {
 	b := &observedBody{start: time.Now(), sink: o.to.Sink, seen: seen}
 	resp, err := o.RoundTripper.RoundTrip(r)
 	if err != nil {
+		b.seen.Outcome = outcome(0, err)
 		b.finish(err)
 		return resp, err
 	}

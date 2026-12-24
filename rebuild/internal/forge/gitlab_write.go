@@ -14,7 +14,6 @@ import (
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/medici-finance/assay/rebuild/internal/kit"
-	"github.com/medici-finance/assay/rebuild/internal/perfrec"
 )
 
 var glSourceMissing = regexp.MustCompile(`source branch.*does not exist|does not exist.*source branch|\{source_branch: \[[^\]]*does not exist`)
@@ -546,7 +545,7 @@ func (g *GitLab) RunWorkflow(repo Repo, in RunWorkflowInput) (RunRef, error) {
 		return RunRef{}, &tokenMissing{kit.Unverifiable(noGitLabToken, nil)}
 	}
 	// A trigger token goes in the body and must not be sent as a login.
-	cl, err := gitlab.NewAuthSourceClient(gitlab.Unauthenticated{}, g.options(capBodies{g.Observer.watch(countRequests{}, perfrec.RequestProvider, true)})...)
+	cl, err := gitlab.NewAuthSourceClient(gitlab.Unauthenticated{}, g.options(g.transport())...)
 	if err != nil {
 		return RunRef{}, because(err, "cannot build GitLab trigger client")
 	}

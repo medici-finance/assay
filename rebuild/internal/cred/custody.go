@@ -22,7 +22,7 @@ func CheckCustody(path string, sameDirLink bool) (string, error) {
 		return "", kit.Refusedf("custody token at %s is not a regular file (mode %s); token custody requires a 0600 "+
 			"regular file — re-provision it", target, fi.Mode())
 	}
-	if err := ownerOnly(target, fi); err != nil {
+	if err := OwnerOnly(target, fi); err != nil {
 		return "", kit.Refused(err.Error())
 	}
 	return target, nil

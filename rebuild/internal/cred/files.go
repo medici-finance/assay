@@ -297,7 +297,8 @@ func Lstat(path string, sameDir bool) (target string, fi os.FileInfo, err error)
 	return resolved, fi, err
 }
 
-func ownerOnly(path string, fi os.FileInfo) error {
+// OwnerOnly refuses a credential file others can read.
+func OwnerOnly(path string, fi os.FileInfo) error {
 	if perm := fi.Mode().Perm(); perm != 0o600 {
 		return fmt.Errorf("custody token file at %s has permissions %04o; must be 0600 — run: chmod 600 %s", path, perm, path)
 	}

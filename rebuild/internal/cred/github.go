@@ -202,7 +202,7 @@ func (m Mint) reuse(path, id string, now time.Time) (none Credential, detail str
 	case err != nil:
 		return none, "", kit.Unverifiable("cannot stat token cache: "+path, err)
 	}
-	if err := ownerOnly(path, fi); err != nil {
+	if err := OwnerOnly(path, fi); err != nil {
 		return none, "", kit.Unverifiable("token cache at "+path, err)
 	}
 	age := now.Sub(fi.ModTime())
