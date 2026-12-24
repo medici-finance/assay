@@ -114,7 +114,8 @@ func ParseKeyValues(s string) map[string]string {
 	return m
 }
 
-func splitList(raw string) []string {
+// SplitList splits on commas, semicolons and blanks.
+func SplitList(raw string) []string {
 	return strings.FieldsFunc(raw, func(r rune) bool { return strings.ContainsRune(",; \t\n\r", r) })
 }
 

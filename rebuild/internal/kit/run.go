@@ -24,6 +24,7 @@ type ToolCall struct {
 	Dir  string
 	Env  []string
 	Perf *perfrec.Context // the context to measure the child under
+	Ctx  context.Context  // ends the child, if set
 }
 
 type ToolRun struct {
@@ -38,6 +39,10 @@ type ToolRun struct {
 
 func Run(c ToolCall) ToolRun {
 	cmd := exec.Command(c.Name, c.Args...)
+	if c.Ctx != nil {
+		cmd = exec.CommandContext(c.Ctx, c.Name, c.Args...)
+		cmd.WaitDelay = time.Second
+	}
 	cmd.Dir = c.Dir
 	env := c.Env
 	if env == nil {

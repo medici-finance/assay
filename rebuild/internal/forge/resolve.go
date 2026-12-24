@@ -148,6 +148,14 @@ func custody(kind Kind, role string, repo Repo) (token string, err error) {
 // Minter, when set, obtains the GitHub tokens Open uses in place of the role's own mint.
 var Minter func(role string, repo Repo) (string, error)
 
+// MintRoleTokens makes Open take the token that is kept for the role and the repository's owner.
+func MintRoleTokens() {
+	Minter = func(role string, repo Repo) (string, error) {
+		token, _, err := AppToken(role, repo.Slug())
+		return token, err
+	}
+}
+
 func appCustody(role string, repo Repo) (string, error) {
 	slug := repo.Slug()
 	if strings.TrimSpace(role) == "" {

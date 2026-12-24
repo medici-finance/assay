@@ -2,6 +2,7 @@ package board
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -251,4 +252,93 @@ func claimLiteral(s string) (lit, rest string, ok bool) {
 	_, or := cutWord(next, "or")
 	ends := next == "" || next[0] == '(' || next[0] == ';' || strings.HasPrefix(strings.ToLower(next), "<br")
 	return lit, rest, ends || and || or
+}
+
+// RowExpect is an Expect cell as a tool that reruns one row reads it: a containment clause alone passes nothing.
+type RowExpect struct {
+	expectation
+	nonZero bool // "non-zero" with no number to compare
+}
+
+const (
+	RowPass      = "pass"
+	RowFail      = "fail"
+	RowNotRun    = "could-not-run"
+	RowUndecided = "undecided"
+)
+
+var (
+	nonZeroRe      = regexp.MustCompile(`(?i)\bnon[- ]?zero\b`)
+	lastNumberRe   = regexp.MustCompile(`(\d+)\D*$`)
+	goTestResultRe = regexp.MustCompile(`^--- (?:PASS|FAIL|SKIP): (\S+)$`)
+)
+
+func ReadRowExpect(cell string) RowExpect {
+	e := readExpect(cell)
+	return RowExpect{e, e.exit < 0 && nonZeroRe.MatchString(anyCodeRe.ReplaceAllString(withoutOutput(cell), " "))}
+}
+
+func (e RowExpect) decidable() bool {
+	return !e.invalid && !e.nonZero && (e.exit >= 0 || e.line != "" || e.atLeast >= 0)
+}
+
+// Line is the exact output the cell pins for a run that ended with this exit, or "".
+func (e RowExpect) Line(exit int) string {
+	if !e.decidable() || e.atLeast >= 0 || exit != e.owed() {
+		return ""
+	}
+	return e.line
+}
+
+func (e RowExpect) Judge(ran bool, exit int, output string) string {
+	if !ran || exit != e.owed() && slices.Contains(e.unknowns, exit) {
+		return RowNotRun
+	}
+	for _, c := range e.claims {
+		if c.absent && strings.Contains(output, c.literal) || !c.absent && !hasClaim(output, c.literal) {
+			return RowFail
+		}
+	}
+	if !e.decidable() {
+		return RowUndecided
+	}
+	hasLine := slices.ContainsFunc(strings.Split(output, "\n"), func(l string) bool { return strings.TrimSpace(l) == e.line })
+	if exit != e.owed() || e.line != "" && !hasLine {
+		return RowFail
+	}
+	if e.atLeast >= 0 {
+		m := lastNumberRe.FindStringSubmatch(LastLine(output))
+		if m == nil {
+			return RowNotRun
+		}
+		if n, err := strconv.Atoi(m[1]); err != nil {
+			return RowNotRun
+		} else if n < e.atLeast {
+			return RowFail
+		}
+	}
+	if e.unread {
+		return RowUndecided
+	}
+	return RowPass
+}
+
+// LastLine is the last line that is not blank, trimmed.
+func LastLine(s string) string {
+	s = strings.TrimSpace(s)
+	return strings.TrimSpace(s[strings.LastIndexByte(s, '\n')+1:])
+}
+
+// hasClaim finds a literal. A go test result line counts only as a whole line, and for a top-level test only unindented.
+func hasClaim(output, literal string) bool {
+	m := goTestResultRe.FindStringSubmatch(literal)
+	if m == nil {
+		return strings.Contains(output, literal)
+	}
+	return slices.ContainsFunc(strings.Split(output, "\n"), func(line string) bool {
+		if strings.Contains(m[1], "/") {
+			line = strings.TrimLeft(line, " \t")
+		}
+		return strings.HasPrefix(line, literal+" (")
+	})
 }
