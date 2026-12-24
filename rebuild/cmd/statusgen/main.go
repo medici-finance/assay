@@ -85,10 +85,12 @@ func subcommand(name string, args []string) int {
 
 // verbs are the subcommands that are built.
 var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
+	"brief":              board.BriefInfo,
 	"conform":            board.Conform,
 	"enforcement-status": board.EnforcementStatus,
 	"evidenceverdict":    board.EvidenceVerdict,
 	"human-name":         board.HumanName,
+	"instance":           board.Instance,
 	"init":               board.Init,
 	"lint":               board.NamedLint,
 	"mergecheck":         board.MergeCheck,
@@ -107,8 +109,8 @@ var verbs = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"witnessdigest":      board.WitnessDigest,
 }
 
-var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "delivery-bind", "receipt", "verifyrun", "verifyflip",
-	"backfill", "reconcile", "regen", "instance", "brief", "context", "acceptance-route", "milestone-report"}
+var unbuiltSubcommands = []string{"__verifyrun-contract-stage", "lifecycle-preflight", "delivery-bind", "verifyrun", "verifyflip",
+	"backfill", "reconcile", "regen", "context", "receipt", "acceptance-route", "milestone-report"}
 
 func (a *line) run() int {
 	switch {

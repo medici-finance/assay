@@ -137,6 +137,17 @@ func (v *View) briefPaths(s *Stream) (out []string) {
 	return out
 }
 
+// briefFile is the first file in a stream's directory with that number, "" when there is none.
+func (v *View) briefFile(s *Stream, num string) string {
+	entries, _ := v.readDir(s.Dir)
+	for _, e := range entries {
+		if n, ok := briefNum(e.Name()); ok && n == num {
+			return filepath.Join(s.Dir, e.Name())
+		}
+	}
+	return ""
+}
+
 func (v *View) brief(path string) (*BriefFile, error) {
 	hit, ok := v.parsed[path]
 	if !ok {

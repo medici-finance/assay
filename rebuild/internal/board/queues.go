@@ -175,17 +175,34 @@ func (v *View) awaited() (out []handoffState) {
 	return out
 }
 
+// startAnswer is whether one brief may start, and what holds it.
+type startAnswer struct {
+	ID       string         `json:"id"`
+	Verdict  string         `json:"verdict"`
+	Holds    []Hold         `json:"holds,omitempty"`
+	Notices  []Hold         `json:"notices,omitempty"`
+	Handoffs []handoffState `json:"handoffs,omitempty"`
+}
+
+// mayStart is nil for a brief that is not on the board.
+func (v *View) mayStart(id string) *startAnswer {
+	e := v.eligibility()[id]
+	if e == nil {
+		return nil
+	}
+	a := &startAnswer{id, "eligible", e.Holds, e.Notices, v.handoffsTo(id)}
+	if len(e.Holds) > 0 {
+		a.Verdict = "held"
+	} else if len(e.Notices) > 0 {
+		a.Verdict = "eligible-with-notice"
+	}
+	return a
+}
+
 // EligibilityReport says for every brief what still holds it.
 func (v *View) EligibilityReport() int {
 	if err := v.open(true); err != nil {
 		return failed(2, err)
-	}
-	type answer struct {
-		ID       string         `json:"id"`
-		Verdict  string         `json:"verdict"`
-		Holds    []Hold         `json:"holds,omitempty"`
-		Notices  []Hold         `json:"notices,omitempty"`
-		Handoffs []handoffState `json:"handoffs,omitempty"`
 	}
 	list := func(lead string, holds []Hold) string {
 		if len(holds) == 0 {
@@ -197,17 +214,9 @@ func (v *View) EligibilityReport() int {
 		}
 		return lead + strings.Join(names, ", ")
 	}
-	all := v.eligibility()
-	rows := []answer{}
-	for _, id := range slices.Sorted(maps.Keys(all)) {
-		e := all[id]
-		a := answer{id, "eligible", e.Holds, e.Notices, v.handoffsTo(id)}
-		if len(e.Holds) > 0 {
-			a.Verdict = "held"
-		} else if len(e.Notices) > 0 {
-			a.Verdict = "eligible-with-notice"
-		}
-		rows = append(rows, a)
+	rows := []*startAnswer{}
+	for _, id := range slices.Sorted(maps.Keys(v.eligibility())) {
+		rows = append(rows, v.mayStart(id))
 	}
 	if v.JSON {
 		return emitJSON(rows)
