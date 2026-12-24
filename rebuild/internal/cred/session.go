@@ -198,7 +198,11 @@ func mintForVerb(role, owner string, life time.Duration) (string, error) {
 		return "", err
 	}
 	m.Owner, m.MinRemaining = owner, life
-	c, err := GitHub(m, Client, audit)
+	row := func() {}
+	c, err := GitHub(m, Client, func(verb string, err error, detail string) { row = func() { audit(verb, err, detail) } })
+	if !c.Reused { // a reuse changed nothing
+		row()
+	}
 	return c.Path, err
 }
 
