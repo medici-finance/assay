@@ -22,7 +22,7 @@ const identityIDMap = "0 0 4294967295"
 
 func ownersReadable() error {
 	for _, p := range []string{"/proc/self/uid_map", "/proc/self/gid_map"} {
-		b, err := os.ReadFile(p)
+		b, err := readKernelFile(p)
 		if runtime.GOOS != "linux" && errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
