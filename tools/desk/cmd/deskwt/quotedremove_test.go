@@ -17,7 +17,11 @@ func oddTemp(t *testing.T, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(root) })
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Errorf("remove %s: %v", root, err)
+		}
+	})
 	odd := filepath.Join(root, name)
 	if err := os.Mkdir(odd, 0o755); err != nil {
 		t.Fatal(err)
