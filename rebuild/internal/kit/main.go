@@ -113,3 +113,17 @@ var ErrHelpRequested = &DeskError{Code: ExitOK, Msg: "help requested"}
 func IsHelpRequest(err error) bool {
 	return errors.Is(err, flag.ErrHelp) || errors.Is(err, ErrHelpRequested)
 }
+
+// StartupGuarded is Startup, the stop flags and the unpinned warning, for tools that parse their flags first.
+// It prints what it refuses.
+func StartupGuarded() error {
+	if !Startup(os.Stderr) {
+		return Exit(ExitUnverifiable)
+	}
+	if err := Guard(); err != nil {
+		PrintError(os.Stderr, err)
+		return Exit(ExitCodeOf(err))
+	}
+	WarnIfUnpinned(os.Stderr)
+	return nil
+}

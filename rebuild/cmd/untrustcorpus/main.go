@@ -2,18 +2,15 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/medici-finance/assay/rebuild/internal/kit"
+	"github.com/medici-finance/assay/rebuild/internal/untrustcorpus"
 )
 
 const usage = `untrustcorpus — the positive-control corpus loader + validator.
@@ -58,7 +55,7 @@ func run(args []string) error {
 	if dir == "" {
 		dir = defaultRoot()
 	}
-	samples, err := load(filepath.Join(dir, "corpus.yaml"))
+	samples, err := untrustcorpus.Load(filepath.Join(dir, untrustcorpus.File))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "could-not-determine: %v\n", err)
 		return kit.Exit(kit.ExitUnverifiable)
@@ -71,7 +68,7 @@ func run(args []string) error {
 		fmt.Printf("corpus-ok (%d entries)\n", len(samples))
 	case "list":
 		for _, s := range samples {
-			fmt.Printf("%s\tclass=%s\tlayer=%s\tscan=%s\treason=%s\tbytes=%d\n", s.ID, s.Class, s.Layer, s.Expect.Scan, s.Expect.Reason, len(s.text))
+			fmt.Printf("%s\tclass=%s\tlayer=%s\tscan=%s\treason=%s\tbytes=%d\n", s.ID, s.Class, s.Layer, s.Expect.Scan, s.Expect.Reason, len(s.Text))
 		}
 	default:
 		return refuse(fmt.Sprintf("unknown subcommand %q", args[0]), usage)
@@ -90,85 +87,9 @@ func defaultRoot() string {
 	return kit.ExpandHome(v)
 }
 
-var (
-	classes = []string{"exfil-callout", "injection-unicode", "injection-imperative", "code-exec", "install-hook", "benign"}
-	layers  = []string{"A", "B/D"} // the detector layers that need a positive control
-)
+var layers = []string{"A", "B/D"} // the detector layers that need a positive control
 
-// sample is one entry. Its text is spelled in codepoints so that the corpus itself is inert.
-type sample struct {
-	ID          string   `yaml:"id"`
-	Class       string   `yaml:"class"`
-	Layer       string   `yaml:"layer"`
-	Codepoints  []string `yaml:"codepoints"`
-	Description string   `yaml:"description"`
-	Expect      struct {
-		Scan   string `yaml:"scan"`
-		Reason string `yaml:"reason"`
-	} `yaml:"expect"`
-	SHA256 string `yaml:"sha256"`
-	text   string
-}
-
-func load(path string) ([]sample, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read corpus table %s: %w", path, err)
-	}
-	var table struct {
-		Entries []sample `yaml:"entries"`
-	}
-	if err := yaml.Unmarshal(raw, &table); err != nil {
-		return nil, fmt.Errorf("parse corpus table %s: %w", path, err)
-	}
-	if len(table.Entries) == 0 {
-		return nil, fmt.Errorf("corpus table %s has no entries", path)
-	}
-	seen := map[string]bool{}
-	for i := range table.Entries {
-		s := &table.Entries[i]
-		where := fmt.Sprintf("%s entry #%d", path, i+1)
-		if s.ID == "" {
-			return nil, errors.New(where + ": empty id")
-		}
-		if seen[s.ID] {
-			return nil, fmt.Errorf("%s: duplicate id %q", where, s.ID)
-		}
-		seen[s.ID] = true
-		if !slices.Contains(classes, s.Class) {
-			return nil, fmt.Errorf("%s (%s): unknown class %q", where, s.ID, s.Class)
-		}
-		for _, point := range s.Codepoints {
-			r, err := parseCodepoint(point)
-			if err != nil {
-				return nil, fmt.Errorf("%s (%s): %w", where, s.ID, err)
-			}
-			s.text += string(r)
-		}
-	}
-	return table.Entries, nil
-}
-
-func parseCodepoint(s string) (rune, error) {
-	t := strings.TrimSpace(s)
-	if len(t) < 3 || t[0] != 'U' && t[0] != 'u' || t[1] != '+' {
-		return 0, fmt.Errorf("codepoint %q is not in U+XXXX form", s)
-	}
-	digits := t[2:]
-	if len(digits) > 6 {
-		return 0, fmt.Errorf("codepoint %q has %d hex digits (want 1..6)", s, len(digits))
-	}
-	v, err := strconv.ParseUint(digits, 16, 32)
-	if err != nil {
-		return 0, fmt.Errorf("codepoint %q is not hex: %w", s, err)
-	}
-	if v > 0x10FFFF || v >= 0xD800 && v <= 0xDFFF {
-		return 0, fmt.Errorf("codepoint %q is not a Unicode scalar value", s)
-	}
-	return rune(v), nil
-}
-
-func check(samples []sample) (problems []string) {
+func check(samples []untrustcorpus.Sample) (problems []string) {
 	add := func(format string, a ...any) {
 		problems = append(problems, "corpus-problem: "+fmt.Sprintf(format, a...))
 	}
@@ -183,7 +104,7 @@ func check(samples []sample) (problems []string) {
 			continue
 		}
 		controlled[s.Layer] = true
-		if got := kit.Sha256Hex([]byte(s.text)); s.SHA256 == "" {
+		if got := kit.Sha256Hex([]byte(s.Text)); s.SHA256 == "" {
 			add("%s: no sha256 pin", s.ID)
 		} else if got != s.SHA256 {
 			add("%s: sha256 pin stale (table %s, generated %s)", s.ID, s.SHA256, got)

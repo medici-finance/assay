@@ -197,7 +197,7 @@ func Toplevel(dir string) (string, error) {
 		if err == nil {
 			pointer := !info.IsDir()
 			if pointer {
-				if gitDir, err = gitdirPointer(gitDir); err != nil {
+				if gitDir, err = GitdirPointer(gitDir); err != nil {
 					return fail(err)
 				}
 			}
@@ -222,8 +222,8 @@ func Toplevel(dir string) (string, error) {
 	}
 }
 
-// gitdirPointer reads the .git file of a linked worktree.
-func gitdirPointer(file string) (string, error) {
+// GitdirPointer reads the .git file of a linked worktree.
+func GitdirPointer(file string) (string, error) {
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return "", err

@@ -17,48 +17,54 @@ import (
 	"github.com/medici-finance/assay/rebuild/internal/kit"
 )
 
+// The type names of this file show up in YAML errors.
 type manifest struct {
-	Component string    `yaml:"component"`
-	Version   string    `yaml:"version"`
-	Provides  []provide `yaml:"provides"`
+	Component string         `yaml:"component"`
+	Version   string         `yaml:"version"`
+	Provides  []provideEntry `yaml:"provides"`
 	Inject    struct {
-		Required []need `yaml:"required"`
-		Optional []need `yaml:"optional"`
+		Required []injectKey `yaml:"required"`
+		Optional []injectKey `yaml:"optional"`
 	} `yaml:"inject"`
-	Apply []struct {
-		ID           string `yaml:"id"`
-		Effect       string `yaml:"effect"`
-		Boundary     string `yaml:"boundary"`
-		Inverse      string `yaml:"inverse"`
-		Ledger       string `yaml:"ledger"`
-		Compensation string `yaml:"compensation"`
-	} `yaml:"apply"`
-	Intercept []string `yaml:"intercept"`
+	Apply     []applyStep `yaml:"apply"`
+	Intercept []string    `yaml:"intercept"`
 	path      string
 }
 
 func (m *manifest) String() string { return m.path + " (" + m.Component + ")" }
 
-type need struct {
+type applyStep struct {
+	ID           string `yaml:"id"`
+	Effect       string `yaml:"effect"`
+	Boundary     string `yaml:"boundary"`
+	Inverse      string `yaml:"inverse"`
+	Ledger       string `yaml:"ledger"`
+	Compensation string `yaml:"compensation"`
+}
+
+type injectKey struct {
 	Key     string `yaml:"key"`
 	Range   string `yaml:"range"`
 	Flavour string `yaml:"flavour"`
 }
 
-// provide is a bare key, or a key with a flavour and the file that shows it is installed.
-type provide struct {
+// provideEntry is a bare key, or a key with a flavour and the file that shows it is installed.
+type provideEntry struct {
 	Key      string `yaml:"key"`
 	Flavour  string `yaml:"flavour"`
 	Evidence string `yaml:"evidence"`
 }
 
-func (p *provide) UnmarshalYAML(node *yaml.Node) error {
+func (p *provideEntry) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind == yaml.ScalarNode {
 		p.Key = node.Value
 		return nil
 	}
-	type plain provide
-	return node.Decode((*plain)(p))
+	return node.Decode((*struct {
+		Key      string `yaml:"key"`
+		Flavour  string `yaml:"flavour"`
+		Evidence string `yaml:"evidence"`
+	})(p))
 }
 
 type provider struct{ component, version, flavour string }
