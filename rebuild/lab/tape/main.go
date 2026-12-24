@@ -4,6 +4,7 @@
 //	tape record  -out DIR -bin OLD  SPEC.json...     run for real, keep the tape
 //	tape compare -old OLD -new NEW [-j N] [-v|-secret] CASE...
 //	tape show    CASE
+//	tape import  -out DIR -keys FILE CASE...         take runs saved by assay-record on a live machine
 package main
 
 import (
@@ -20,7 +21,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: tape record|compare|show")
+		fmt.Fprintln(os.Stderr, "usage: tape record|import|compare|show")
 		os.Exit(2)
 	}
 	base := os.Getenv("TAPE_ROOT")
@@ -38,6 +39,7 @@ func main() {
 	timeout := fsx.Duration("timeout", 6*time.Minute, "per run")
 	stable := fsx.Bool("stable", false, "with record: keep a case only if the old build replays it identically twice")
 	expect := fsx.Bool("expect", false, "with record: store the old build's result in the case")
+	keys := fsx.String("keys", "", "with import: JSON of lab home files (throwaway App keys) to stand in for the ones that are never saved")
 	summary := fsx.String("json", "", "write a JSON summary here")
 	fsx.Parse(os.Args[2:])
 	switch os.Args[1] {
@@ -95,6 +97,38 @@ func main() {
 				c.Expect = r
 			}
 			check(saveCase(filepath.Join(*out, c.ID+".json.gz"), c))
+		})
+	case "import":
+		var stand map[string]string
+		if *keys != "" {
+			b, err := os.ReadFile(*keys)
+			check(err)
+			check(json.Unmarshal(b, &stand))
+		}
+		var cases []Case
+		live := map[string]Live{}
+		for _, f := range expand(fsx.Args()) {
+			c, l, err := loadLive(f)
+			check(err)
+			live[c.ID] = l
+			for k, v := range stand {
+				if _, ok := c.Home[k]; !ok && strings.HasSuffix(k, ".pem") {
+					if c.Home == nil {
+						c.Home = map[string]string{}
+					}
+					c.Home[k] = v
+				}
+			}
+			cases = append(cases, c)
+		}
+		each(cases, *jobs, func(c Case) {
+			why := live[c.ID].replays(lab, c, *oldBin, *timeout)
+			if why != "" {
+				fmt.Printf("SKIP %s: %s\n", c.ID, strings.ReplaceAll(why, "\n", "\n   "))
+				return
+			}
+			check(saveCase(filepath.Join(*out, c.ID+".json.gz"), c))
+			fmt.Printf("ok %s exit=%d requests=%d\n", c.ID, live[c.ID].Exit, len(c.Tape))
 		})
 	case "compare":
 		var cases []Case
