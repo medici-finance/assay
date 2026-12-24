@@ -10,3 +10,5 @@ One line each: tool, input, what it does, where in the old source.
 - deskroster preflight: `--branch` is accepted, documented as the landing branch, and used by nothing (`preflight.go`, `Landing.Branch`).
 - deskmigrate, deskroster width, the operator hook file and any traced error chain: decoder errors name old Go types such as `deskkit.WidthEntry`; the new code rewrites its own type names back to them.
 - deskperf --by-day: one record with a negative wall time makes the sum it is added to the largest integer (`perfforge.go`, `satAdd`).
+- deskclaim-ref list: the claims are printed in a random order that changes from run to run (`gogit.go`, `List`, over the git library's map of refs).
+- deskclaim-ref steal: a failure to replace a claim gives no cause, while a failure to create one does (`claim.go`, `cmdSteal`).

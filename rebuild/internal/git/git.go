@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/go-git/go-billy/v5/osfs"
@@ -303,4 +305,27 @@ func (r *alternateReader) lookup(h plumbing.Hash, seen map[string]bool) (plumbin
 		}
 	}
 	return nil, plumbing.ErrObjectNotFound
+}
+
+// Files are the paths of a revision, sorted; submodules are left out.
+func (r *Repo) Files(rev string) (names []string, err error) {
+	t, err := r.tree(rev)
+	if err != nil {
+		return nil, err
+	}
+	walk := object.NewTreeWalker(t, true, nil)
+	defer walk.Close()
+	for {
+		name, entry, err := walk.Next()
+		if err == io.EOF {
+			slices.Sort(names)
+			return names, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("gitcore: walk tree at %s: %w", rev, err)
+		}
+		if entry.Mode.IsFile() {
+			names = append(names, name)
+		}
+	}
 }
