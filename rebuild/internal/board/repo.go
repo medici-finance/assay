@@ -37,6 +37,7 @@ type Options struct {
 	Approvals                bool     // --acceptance-forge: read the approval of a changed table
 	Siblings                 []string // --sibling-root: owner/name=path
 	SiblingMerge, RoleClaims bool
+	Tracking                 struct{ Repo, Brief string } // where a run of another repository must have its brief, if this is one
 	MainHealth               MainHealth
 	Tally                    *int // with several roots, where each run adds its count in place of a verdict
 }

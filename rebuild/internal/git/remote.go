@@ -231,9 +231,7 @@ func configPairs(pairs ...string) bool {
 
 // injectedConfig reports settings given by environment, other than the harmless ones the desk itself gives.
 func injectedConfig() bool {
-	harmless := configPairs("") || configPairs("0") || configPairs("1", "core.quotePath", "false") ||
-		configPairs("2", "grep.patternType", "default", "grep.extendedRegexp", "false")
-	return !harmless || os.Getenv("GIT_CONFIG_PARAMETERS") != "" || os.Getenv("GIT_CONFIG") != ""
+	return !configPairs("") && !plainConfigEnv() || os.Getenv("GIT_CONFIG_PARAMETERS") != "" || os.Getenv("GIT_CONFIG") != ""
 }
 
 // PinnedRemoteURLs reads the repository's URLs for a remote and the one URL a worktree may put in their place.
@@ -287,6 +285,18 @@ func (r *Repo) PinnedRemoteURLs(name string, claim bool) (local []string, pinned
 		return refuse(why + " that does not resolve to one URL")
 	}
 	return local, remote.URLs[0], nil
+}
+
+// ScopedRemoteURLs refuses wherever PinnedRemoteURLs would have to look at a worktree's own URL.
+func (r *Repo) ScopedRemoteURLs(name string) ([]string, error) {
+	why, _, _, _, _, err := r.scopeReason(name, false)
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: remote-urls %s: config scope unreadable: %w", name, err)
+	}
+	if why != "" {
+		return nil, fmt.Errorf("gitcore: remote-urls %s: %w: %s", name, ErrScopeUnmerged, why)
+	}
+	return r.RemoteURLs(name)
 }
 
 var claimScope = regexp.MustCompile(`^credential\.https://([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)/([a-zA-Z0-9._/-]+)\.helper$`)

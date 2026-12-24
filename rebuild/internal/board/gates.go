@@ -42,15 +42,16 @@ func gitlabHost() string {
 func ownHuman(cell string) bool { return hasHumanReviewer(relayRe.ReplaceAllString(cell, " ")) }
 
 type Decision struct {
-	ID           string    `yaml:"id"`
-	Date         string    `yaml:"date"`
-	Title        string    `yaml:"title"`
-	Consequence  string    `yaml:"consequence"`
-	DecidedBy    string    `yaml:"decided-by"`
-	Ruling       string    `yaml:"ruling"`
-	Alternatives []string  `yaml:"alternatives"`
-	Accepted     []string  `yaml:"accepted"`
-	Rules        yaml.Node `yaml:"rules"`
+	ID           string   `yaml:"id"`
+	Date         string   `yaml:"date"`
+	Title        string   `yaml:"title"`
+	Consequence  string   `yaml:"consequence"`
+	DecidedBy    string   `yaml:"decided-by"`
+	Ruling       string   `yaml:"ruling"`
+	Alternatives []string `yaml:"alternatives"`
+	Accepted     []string `yaml:"accepted"`
+	Rules        ruleList `yaml:"rules"`
+	indirect     []string
 	file         string
 }
 
@@ -61,34 +62,14 @@ func (v *View) decisions() ([]Decision, error) {
 	}
 	r := once(v, "decisions", func() (r result) {
 		r.all, r.err = readRegister(v, "decisions", func(file, front, _ string) (d Decision, err error) {
-			err = yaml.Unmarshal([]byte(front), &d)
+			d, err = readDecision(front)
 			d.file = "docs/streams/decisions/" + file
-			if top := topKeys(front); slices.Contains(top, "<<") || slices.Contains(top, "*") {
-				gap("a decision record with YAML indirection")
-			}
 			return d, err
 		})
 		slices.SortFunc(r.all, func(a, b Decision) int { return strings.Compare(a.ID, b.ID) })
 		return r
 	})
 	return r.all, r.err
-}
-
-// topKeys are a mapping's own keys, with "*" for one given by alias.
-func topKeys(front string) (keys []string) {
-	var doc yaml.Node
-	if yaml.Unmarshal([]byte(front), &doc) != nil || len(doc.Content) == 0 {
-		return nil
-	}
-	for i, n := range doc.Content[0].Content {
-		if i%2 == 0 {
-			if n.Kind == yaml.AliasNode {
-				keys = append(keys, "*")
-			}
-			keys = append(keys, n.Value)
-		}
-	}
-	return keys
 }
 
 func noneFilled(list []string) bool {
@@ -144,31 +125,7 @@ func decisionFaults(r *report, all []Decision) {
 			r.prob("%s: accepted must state at least one consequence accepted — a decision that accepts nothing hides its cost", p)
 		}
 	}
-	for _, d := range all {
-		if !plainRules(&d.Rules) {
-			gap("a fault in a decision record's rules")
-		}
-	}
-}
-
-// plainRules accepts the rule lists nothing can be said against: whole, unique and superseding nothing.
-func plainRules(n *yaml.Node) bool {
-	if n.Kind == 0 || n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
-		return true
-	}
-	seen := map[string]bool{}
-	for _, item := range n.Content {
-		rule := map[string]string{}
-		if item.Kind != yaml.MappingNode || item.Decode(&rule) != nil || len(rule) != 3 || len(item.Content) != 6 {
-			return false
-		}
-		id, says := rule["id"], strings.TrimSpace(rule["statement"])
-		if !ruleIDRe.MatchString(id) || seen[id] || says == "" || strings.ContainsAny(says, "\r\n") || strings.TrimSpace(rule["judged"]) != "prose" {
-			return false
-		}
-		seen[id] = true
-	}
-	return n.Kind == yaml.SequenceNode
+	ruleFaults(r, all)
 }
 
 var designedStatuses = []string{"in-progress", "implemented", "verified", "done"}

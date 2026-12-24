@@ -48,13 +48,15 @@ func parse(argv []string) (l *line, code int, done bool) {
 		}
 	}
 	for _, name := range perfFlags {
-		l.flags.Var(&list{}, name, "optional local performance context (never operational authority)")
+		l.lists[name] = &list{}
+		l.flags.Var(l.lists[name], name, "optional local performance context (never operational authority)")
 	}
 	if err := l.flags.Parse(argv); errors.Is(err, flag.ErrHelp) {
 		return nil, 0, true
 	} else if err != nil {
 		return nil, 2, true
 	}
+	choosePerf(l)
 	l.flags.Visit(func(f *flag.Flag) { l.given[f.Name] = true })
 	return l, 0, false
 }

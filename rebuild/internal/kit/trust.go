@@ -277,6 +277,11 @@ func TrustedAuthorID(login string, id int64) bool {
 	return admitID(TrustedAuthor(login), EffectiveConfig().pinnedID(login), id, true)
 }
 
+// TrustedContentAuthor is for text read back from a forge: a person must also come with an id.
+func TrustedContentAuthor(login string, id int64) bool {
+	return admitID(TrustedAuthor(login), EffectiveConfig().pinnedID(login), id, isForgeBot(strings.ToLower(login)))
+}
+
 func IsBlessAuthority(login string) bool {
 	c := EffectiveConfig()
 	return c.Configured() && strings.EqualFold(login, c.Bless.Login)
@@ -323,8 +328,7 @@ func Blessed(bodyEditedAt time.Time, events []ContentEvent) bool {
 		if !overruled && IsBlessAuthorityIDStrict(e.Author, e.AuthorID) && e.CreatedAt.After(at) {
 			at = e.CreatedAt
 		}
-		trusted := admitID(TrustedAuthor(e.Author), c.pinnedID(e.Author), e.AuthorID, isForgeBot(strings.ToLower(e.Author)))
-		if overruled || !trusted {
+		if overruled || !TrustedContentAuthor(e.Author, e.AuthorID) {
 			untrusted = latest(untrusted, e.CreatedAt, e.EditedAt)
 		}
 	}

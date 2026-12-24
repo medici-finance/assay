@@ -156,6 +156,35 @@ func (r *Repo) Resolve(rev string) (string, error) {
 	return h.String(), nil
 }
 
+// LocalRef is the object a ref names by itself: a symbolic or missing one is an error.
+func (r *Repo) LocalRef(name string) (string, error) {
+	ref, err := r.repo.Reference(plumbing.ReferenceName(name), false)
+	if err != nil {
+		return "", err
+	}
+	if ref.Type() != plumbing.HashReference {
+		return "", fmt.Errorf("local ref %s is symbolic", name)
+	}
+	return ref.Hash().String(), nil
+}
+
+func (r *Repo) Head() (string, error) {
+	ref, err := r.repo.Head()
+	if err != nil {
+		return "", err
+	}
+	return ref.Hash().String(), nil
+}
+
+// Has is whether a revision has a file or directory at path.
+func (r *Repo) Has(rev, path string) bool {
+	t, err := r.tree(rev)
+	if err == nil {
+		_, err = t.FindEntry(path)
+	}
+	return err == nil
+}
+
 func (r *Repo) commit(rev string) (*object.Commit, error) {
 	id, err := r.Resolve(rev)
 	if err != nil {
@@ -273,23 +302,14 @@ func (r *Repo) MergeBase(a, b string) (string, error) {
 
 // Diff is the unified diff between two revisions, with renames found at half similarity as git does.
 func (r *Repo) Diff(from, to string, contextLines int) (string, error) {
-	a, err := r.tree(from)
-	if err != nil {
-		return "", err
-	}
-	b, err := r.tree(to)
+	changes, err := r.changes(from, to)
 	if err != nil {
 		return "", err
 	}
 	fail := func(what string, err error) (string, error) {
 		return "", fmt.Errorf("gitcore: diff %s..%s: %s%w", from, to, what, err)
 	}
-	ctx := context.Background()
-	changes, err := object.DiffTreeWithOptions(ctx, a, b, &object.DiffTreeOptions{DetectRenames: true, RenameScore: 50})
-	if err != nil {
-		return fail("", err)
-	}
-	patch, err := changes.PatchContext(ctx)
+	patch, err := changes.PatchContext(context.Background())
 	if err != nil {
 		return fail("patch: ", err)
 	}

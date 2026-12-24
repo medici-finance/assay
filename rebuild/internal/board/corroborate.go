@@ -59,6 +59,7 @@ type pullRequest struct {
 	files []pullFile
 	base  *string
 	said  *pullTalk
+	local *localPull // the change is read from this repository's own objects, not from the forge
 }
 
 func (v *View) pullRequest(repo string, n int) (*pullRequest, error) {
@@ -149,12 +150,13 @@ func unclaimed(file, line string) string {
 }
 
 // added are the lines the file gains, and the ones a committed patch quotes as removed, which claim nothing.
-func (v *View) added(f pullFile) (lines, quoted []string) {
-	if strings.HasPrefix(f.Name, "docs/streams/education/assay-tutorial-skeleton/") || v.fixturePath(f.Name) {
-		return nil, nil
+// at is where in the patch each of the first stands.
+func (p *pullRequest) added(f pullFile) (lines, quoted []string, at []int) {
+	if strings.HasPrefix(f.Name, "docs/streams/education/assay-tutorial-skeleton/") || p.fixture(f.Name) {
+		return nil, nil, nil
 	}
 	isPatch, inHunk := in(strings.ToLower(path.Ext(f.Name)), ".patch", ".diff"), false
-	for line := range strings.SplitSeq(f.Patch, "\n") {
+	for i, line := range strings.Split(f.Patch, "\n") {
 		text, plus := strings.CutPrefix(strings.TrimRight(line, "\r"), "+")
 		if !plus {
 			continue
@@ -169,9 +171,16 @@ func (v *View) added(f pullFile) (lines, quoted []string) {
 			quoted = append(quoted, text)
 			continue
 		}
-		lines = append(lines, text)
+		lines, at = append(lines, text), append(at, i)
 	}
-	return lines, quoted
+	return lines, quoted, at
+}
+
+func (p *pullRequest) fixture(rel string) bool {
+	if p.local != nil {
+		return fixtureUnder(rel, p.local.marked)
+	}
+	return p.v.fixturePath(rel)
 }
 
 // unrelayed drops "on-behalf-of human:" before a principal the roster knows, so that a relay is no stamp of theirs.
@@ -216,6 +225,7 @@ type stamp struct {
 	cells      []stampCell
 	loose      bool // somewhere else than in a brief's row
 	old        bool
+	lines      []int // which of the added lines carry it
 }
 
 func tableCells(line string) []string {
@@ -253,10 +263,13 @@ func boardHead(line string) []string {
 }
 
 func (v *View) stampsIn(file string, lines []string) (stamps []*stamp) {
-	add := func(name string, cell *stampCell) {
+	add := func(name string, line int, cell *stampCell) {
 		at := slices.IndexFunc(stamps, func(s *stamp) bool { return s.name == name })
 		if at < 0 {
 			at, stamps = len(stamps), append(stamps, &stamp{name: name, file: file})
+		}
+		if s := stamps[at]; !slices.Contains(s.lines, line) {
+			s.lines = append(s.lines, line)
 		}
 		if cell == nil {
 			stamps[at].loose = true
@@ -265,7 +278,7 @@ func (v *View) stampsIn(file string, lines []string) (stamps []*stamp) {
 		}
 	}
 	var head []string
-	for _, line := range lines {
+	for i, line := range lines {
 		if unclaimed(file, line) != "" {
 			continue
 		}
@@ -278,7 +291,7 @@ func (v *View) stampsIn(file string, lines []string) (stamps []*stamp) {
 			name := strings.ToLower(m[1])
 			at := slices.IndexFunc(scanned, func(c string) bool { return strings.Contains(strings.ToLower(c), "human:"+name) })
 			if brief == "" || at < 0 {
-				add(name, nil)
+				add(name, i, nil)
 				continue
 			}
 			cell := stampCell{brief: brief, text: scanned[at], column: at}
@@ -288,13 +301,27 @@ func (v *View) stampsIn(file string, lines []string) (stamps []*stamp) {
 			if at < len(head) {
 				cell.header = head[at]
 			}
-			add(name, &cell)
+			add(name, i, &cell)
 		}
 		for _, name := range strangeNames(scan) {
-			add(name, nil)
+			add(name, i, nil)
 		}
 	}
 	return stamps
+}
+
+// atBase is a file as the change's base has it.
+func (p *pullRequest) atBase(file string) (string, bool) {
+	if p.local != nil {
+		text, err := p.local.repo.FileAt(p.local.base, file)
+		return text, err == nil
+	}
+	base := p.mergeBase()
+	if base == "" {
+		return "", false
+	}
+	raw, err := p.v.git.show(base, file)
+	return string(raw), err == nil
 }
 
 // markOld finds the stamps that the same briefs' rows already carried at the base.
@@ -310,17 +337,15 @@ func (p *pullRequest) markOld(stamps []*stamp) {
 		}
 		b, done := read[s.file]
 		if !done {
-			if base := p.mergeBase(); base != "" {
-				if raw, err := p.v.git.show(base, s.file); err == nil {
-					b = board{rows: map[string]string{}}
-					for line := range strings.SplitSeq(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
-						if brief := rowBrief(line); brief != "" {
-							b.rows[brief] = line
-						} else if head := boardHead(line); head != nil && b.head == nil {
-							b.head = map[string]int{}
-							for i, c := range head {
-								b.head[strings.ToLower(c)] = i
-							}
+			if raw, ok := p.atBase(s.file); ok {
+				b = board{rows: map[string]string{}}
+				for line := range strings.SplitSeq(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+					if brief := rowBrief(line); brief != "" {
+						b.rows[brief] = line
+					} else if head := boardHead(line); head != nil && b.head == nil {
+						b.head = map[string]int{}
+						for i, c := range head {
+							b.head[strings.ToLower(c)] = i
 						}
 					}
 				}
@@ -347,11 +372,15 @@ func decisionPath(p string) bool {
 
 // decisionAsk reads who a decision record says decided, and the ruling it links.
 func (v *View) decisionAsk(file string) rulingAsk {
-	ask := rulingAsk{file: file}
 	raw, err := os.ReadFile(filepath.Join(v.root, filepath.FromSlash(file)))
+	return readAsk(file, string(raw), err)
+}
+
+func readAsk(file, text string, err error) rulingAsk {
+	ask := rulingAsk{file: file}
 	var front string
 	if err == nil {
-		front, _, err = briefdoc.Split(string(raw))
+		front, _, err = briefdoc.Split(text)
 	}
 	var d Decision
 	if err == nil {
@@ -423,9 +452,19 @@ func (v *View) recordRulings(repo string, asks []rulingAsk) map[string]rulingFou
 // claims are the stamps the pull request adds, with one for each human a decision record it touches names.
 func (p *pullRequest) claims() (stamps []*stamp, asks []rulingAsk) {
 	for _, f := range p.files {
-		lines, _ := p.v.added(f)
-		stamps = append(stamps, p.v.stampsIn(f.Name, lines)...)
-		if len(lines) > 0 && decisionPath(f.Name) {
+		lines, _, at := p.added(f)
+		for _, s := range p.v.stampsIn(f.Name, lines) {
+			for i, line := range s.lines {
+				s.lines[i] = at[line]
+			}
+			stamps = append(stamps, s)
+		}
+		switch {
+		case len(lines) == 0 || !decisionPath(f.Name):
+		case p.local != nil:
+			text, err := p.local.repo.FileAt(p.local.head, f.Name)
+			asks = append(asks, readAsk(f.Name, text, err))
+		default:
 			asks = append(asks, p.v.decisionAsk(f.Name))
 		}
 	}
@@ -699,7 +738,7 @@ func (p *pullRequest) notClaims() (out []string) {
 	}
 	const removed = "removed (-) side of a diff embedded in a committed patch file"
 	for _, f := range p.files {
-		_, quoted := p.v.added(f)
+		_, quoted, _ := p.added(f)
 		for _, line := range quoted {
 			for _, n := range names(line) {
 				addOnce(&out, fmt.Sprintf("human:%s in %s NOT-A-CLAIM — %s", n, f.Name, removed))
@@ -710,7 +749,7 @@ func (p *pullRequest) notClaims() (out []string) {
 		}
 	}
 	for _, f := range p.files {
-		lines, _ := p.v.added(f)
+		lines, _, _ := p.added(f)
 		for _, line := range lines {
 			if why := unclaimed(f.Name, line); why != "" {
 				for _, n := range names(line) {
@@ -732,6 +771,8 @@ func (v *View) originOnGitHub() string {
 
 // Corroborate judges what pull requests, checked out in the working directory, claim of named humans.
 func (v *View) Corroborate(prs string) int {
+	stage("corroborate")
+	defer stage("")
 	v = NewView(".", v.cfg, v.Options)
 	if prs == "" {
 		return failed(2, errors.New("--corroborate requires at least one PR number (comma-separated)"))

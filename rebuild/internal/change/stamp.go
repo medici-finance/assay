@@ -3,6 +3,7 @@
 package change
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -201,4 +202,68 @@ func RestampVouches(tl Timeline, label string) (ok bool, who string) {
 	at, err := time.Parse(time.RFC3339, e.CreatedAt)
 	cutoff, _ := time.Parse(time.RFC3339, RestampCutoff)
 	return c.Configured() && norm(e.AppliedBy) == c.Bless.Login && err == nil && at.Before(cutoff), e.AppliedBy
+}
+
+// ReadTimeline reads the labels of an issue or a change with their history.
+func ReadTimeline(f forge.Forge, repo forge.Repo, number int, kind forge.Target) (tl Timeline, err error) {
+	switch kind {
+	case kit.TargetIssue:
+		var issue *forge.Issue
+		if issue, err = f.GetIssueTyped(repo, number, kind); err == nil && issue == nil {
+			err = errors.New("missing issue")
+		}
+		if err == nil {
+			tl.Present = issue.Labels
+			tl.Events, err = f.ListIssueLabelEvents(repo, number)
+		}
+	case kit.TargetChange:
+		var pr *forge.PullRequest
+		if pr, err = f.GetPullRequest(repo, number); err == nil && pr == nil {
+			err = errors.New("missing change")
+		}
+		if err == nil {
+			tl.Present = pr.Labels
+			tl.Events, err = f.ListLabelEvents(repo, number)
+		}
+	default:
+		err = errors.New("unknown stamp target kind")
+	}
+	if err != nil {
+		err = kit.Unverifiable("cannot read model stamp provenance", err)
+	}
+	return tl, err
+}
+
+// Apply puts the stamp's labels on under an accepted authority, and reads them back.
+func (k StampKind) Apply(f forge.Forge, repo forge.Repo, number int, kind forge.Target, labels []string, authority func(string) bool) error {
+	want, state := k.Read(labels)
+	if state != Stamped {
+		return kit.Refused("invalid requested model stamp")
+	}
+	tl, err := ReadTimeline(f, repo, number, kind)
+	if err != nil {
+		return err
+	}
+	if got, state := k.Attested(tl, authority); state == Stamped && got == want {
+		return nil
+	}
+	if remove := k.Removals(tl, labels, authority); len(remove) > 0 {
+		if _, err := f.ApplyLabels(repo, number, forge.LabelChange{Target: kind, Remove: remove}); err != nil {
+			return kit.Unverifiable("cannot remove conflicting model stamp", err)
+		}
+	}
+	var add []forge.LabelSpec
+	for _, l := range labels {
+		add = append(add, forge.LabelSpec{Name: l, Color: "ededed", Description: k.Description})
+	}
+	if _, err := f.ApplyLabels(repo, number, forge.LabelChange{Target: kind, Add: add}); err != nil {
+		return kit.Unverifiable("cannot apply model stamp", err)
+	}
+	if tl, err = ReadTimeline(f, repo, number, kind); err != nil {
+		return err
+	}
+	if got, state := k.Attested(tl, authority); state != Stamped || got != want {
+		return kit.Unverifiable("model stamp readback does not prove the requested dispatcher attestation", nil)
+	}
+	return nil
 }

@@ -82,7 +82,7 @@ func (v *View) citationsIn(source string, lines ...string) (out []citation) {
 func (p *pullRequest) citations() (all []citation) {
 	lines := map[string][]string{}
 	for _, f := range p.files {
-		added, _ := p.v.added(f)
+		added, _, _ := p.added(f)
 		lines[f.Name] = append(lines[f.Name], added...)
 	}
 	for _, name := range slices.Sorted(maps.Keys(lines)) {

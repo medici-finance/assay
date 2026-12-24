@@ -336,7 +336,7 @@ func openIssues(repo string) ([]forgeIssue, error) {
 	unread := func(reason string) error {
 		return fmt.Errorf("deskread issues --repo %s: could-not-check: %s", repo, reason)
 	}
-	out, err := exec.Command("deskread", "issues", "--repo", repo).Output()
+	out, err := runDeskread("issues", "--repo", repo)
 	if err != nil {
 		return nil, unread(strings.TrimSpace(fmt.Sprintf("deskread issues: %v %s", err, firstLine(stderrOf(err)))))
 	}

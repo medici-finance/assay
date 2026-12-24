@@ -66,22 +66,88 @@ func isWorkerDispatcher(login string) bool {
 	return ok && bound && !forge.SameActor(desk, worker) && forge.SameActor(login, desk)
 }
 
+// WorkerDispatchReady refuses a roster on which the desk and the worker are not two distinct Apps.
+func WorkerDispatchReady() error {
+	if desk, ok := kit.RoleAppLogin("desk"); !ok || !isWorkerDispatcher(desk) {
+		return kit.Refused("worker pre-work attestation requires distinct configured desk and worker actors")
+	}
+	return nil
+}
+
+const noRecord = "cannot read worker attestation target"
+
+// readRecord reads the record again, and refuses one that was ever edited.
+func readRecord(f forge.Forge, repo forge.Repo, number int, r WorkerRun) (*forge.Issue, error) {
+	issue, err := f.GetIssueTyped(repo, number, kit.TargetIssue)
+	if err != nil {
+		return nil, kit.Unverifiable(noRecord, err)
+	}
+	if err := checkRecord(issue, r); err != nil {
+		return nil, err
+	}
+	trust, err := f.IssueTrustEvents(repo, number)
+	if err != nil {
+		return nil, kit.Unverifiable("cannot establish immutable worker record", err)
+	}
+	if trust == nil || !trust.BodyHistoryKnown || !trust.Complete || !trust.BodyEdited.IsZero() {
+		return nil, kit.Refused("worker record edited or its history is incomplete")
+	}
+	return issue, nil
+}
+
+// File writes the record of a run that is about to start: an issue, stamped with the model and tier, and closed. It
+// gives the issue's number and address.
+func (r WorkerRun) File(f forge.Forge) (issue int, url string, err error) {
+	if err := r.check(); err != nil {
+		return 0, "", err
+	}
+	if err := WorkerDispatchReady(); err != nil {
+		return 0, "", err
+	}
+	repo := forge.RepoOf(r.Repo)
+	ref, err := f.FileIssue(repo, forge.IssueInput{Title: WorkerRecordTitle + r.Run, Body: r.body()})
+	if err != nil {
+		return 0, "", kit.Unverifiable("worker attestation create failed or its outcome is unknown; this run is abandoned, dispatch a new run", err)
+	}
+	if ref == nil || ref.Number <= 0 {
+		return 0, "", kit.Unverifiable("worker attestation create returned no target", nil)
+	}
+	if _, err := readRecord(f, repo, ref.Number, r); err != nil {
+		return 0, "", err
+	}
+	labels, _ := Authored.Labels(r.Model, r.Tier)
+	if err := Authored.Apply(f, repo, ref.Number, kit.TargetIssue, labels, isWorkerDispatcher); err != nil {
+		return 0, "", err
+	}
+	if err := f.CloseIssueTyped(repo, ref.Number, kit.TargetIssue, "completed"); err != nil {
+		return 0, "", kit.Unverifiable("cannot close worker attestation record", err)
+	}
+	got, err := ReadWorkerRun(f, repo, ref.Number)
+	if err != nil {
+		return 0, "", err
+	}
+	if got != r {
+		return 0, "", kit.Refused("worker attestation readback binds a different run")
+	}
+	return ref.Number, ref.URL, nil
+}
+
+// Line is how a change names this record.
+func (r WorkerRun) Line(issue int) string {
+	return fmt.Sprintf("%s %s#%d run=%s", WorkerRecordLine, r.Repo, issue, r.Run)
+}
+
+// Check refuses a finished set of fields that no worker run can have.
+func (r WorkerRun) Check() error { return r.check() }
+
 // ReadWorkerRun reads a record, and refuses one that is not exactly as its dispatcher wrote, stamped and closed it.
 func ReadWorkerRun(f forge.Forge, repo forge.Repo, number int) (r WorkerRun, err error) {
-	const target = "cannot read worker attestation target"
 	if number <= 0 {
 		return r, kit.Refused("worker attestation number must be positive")
 	}
-	read := func() (*forge.Issue, error) {
-		issue, err := f.GetIssueTyped(repo, number, kit.TargetIssue)
-		if err != nil {
-			return nil, kit.Unverifiable(target, err)
-		}
-		return issue, nil
-	}
-	issue, err := read()
+	issue, err := f.GetIssueTyped(repo, number, kit.TargetIssue)
 	if err != nil {
-		return r, err
+		return r, kit.Unverifiable(noRecord, err)
 	}
 	if issue == nil || !strings.HasPrefix(issue.Title, WorkerRecordTitle) {
 		return r, kit.Refused("target is not a worker attestation record")
@@ -98,18 +164,8 @@ func ReadWorkerRun(f forge.Forge, repo forge.Repo, number int) (r WorkerRun, err
 	if r.Repo != repo.Slug() {
 		return r, kit.Refused("worker attestation belongs to a different repository")
 	}
-	if issue, err = read(); err != nil {
+	if issue, err = readRecord(f, repo, number, r); err != nil {
 		return r, err
-	}
-	if err := checkRecord(issue, r); err != nil {
-		return r, err
-	}
-	trust, err := f.IssueTrustEvents(repo, number)
-	if err != nil {
-		return r, kit.Unverifiable("cannot establish immutable worker record", err)
-	}
-	if trust == nil || !trust.BodyHistoryKnown || !trust.Complete || !trust.BodyEdited.IsZero() {
-		return r, kit.Refused("worker record edited or its history is incomplete")
 	}
 	if issue.State != "closed" {
 		return r, kit.Refused("worker pre-work attestation has not completed (record still open)")
@@ -132,9 +188,13 @@ func ReadWorkerRun(f forge.Forge, repo forge.Repo, number int) (r WorkerRun, err
 	return r, nil
 }
 
-func checkRecord(issue *forge.Issue, r WorkerRun) error {
+func (r WorkerRun) body() string {
 	text, _ := json.MarshalIndent(r, "", "  ")
-	title, body, why := WorkerRecordTitle+r.Run, workerRecordIntro+string(text)+"\n", ""
+	return workerRecordIntro + string(text) + "\n"
+}
+
+func checkRecord(issue *forge.Issue, r WorkerRun) error {
+	title, body, why := WorkerRecordTitle+r.Run, r.body(), ""
 	switch {
 	case issue == nil:
 		why = "missing run record"
@@ -152,8 +212,8 @@ func checkRecord(issue *forge.Issue, r WorkerRun) error {
 	return kit.Refused("worker target is not the exact dispatcher-authored run record: " + why)
 }
 
-// findRecordLine reads the line by which a description names its record; without one, issue is 0.
-func findRecordLine(body string) (repo string, issue int, run string, err error) {
+// FindRecordLine reads the line by which a description names its record; without one, issue is 0.
+func FindRecordLine(body string) (repo string, issue int, run string, err error) {
 	for line := range strings.SplitSeq(body, "\n") {
 		if line = strings.TrimSpace(line); !strings.HasPrefix(line, WorkerRecordLine) {
 			continue
@@ -180,7 +240,7 @@ func CheckAuthored(repo forge.Repo, pr *forge.PullRequest, tl Timeline, read fun
 	refuse := func(format string, args ...any) (string, error) {
 		return "", kit.Refused(authoringStamp + fmt.Sprintf("PR #%d", pr.Number) + fmt.Sprintf(format, args...))
 	}
-	at, issue, run, err := findRecordLine(pr.Body)
+	at, issue, run, err := FindRecordLine(pr.Body)
 	if err != nil {
 		return refuse(": %s; the attestation binding cannot be established", err)
 	}

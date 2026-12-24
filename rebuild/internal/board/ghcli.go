@@ -56,9 +56,35 @@ func alteredGit() string {
 	return ""
 }
 
-// runToken is the read-only credential of the admitted run this process is a row of.
+// unsetGit asks for the variables to be unset that make git's answers doubtful.
+func unsetGit() string {
+	var names []string
+	for _, name := range strings.Fields("GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS " +
+		"GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_GRAFT_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES") {
+		if _, set := os.LookupEnv(name); set {
+			names = append(names, name)
+		}
+	}
+	return ": " + strings.Join(names, ", ") + " is set in the environment, which selects a native Git profile the library does not qualify; " +
+		"unset it (with any GIT_CONFIG_KEY_<n>/GIT_CONFIG_VALUE_<n> it carries) and re-run"
+}
+
+// ownRun is the credential of the admitted run this process itself carries out.
+var ownRun *runCredential
+
+// runTokenOnly is whether the forge may be read with nothing but an admitted run's credential.
+func runTokenOnly() bool { return ownRun != nil || insideRow() }
+
+// runToken is the read-only credential of the admitted run this process is, or is a row of.
 func runToken() (secret string, err error) {
-	const only = "inside an admitted Verify row the forge is read only with the verifier's run-scoped read-only credential, and "
+	const reads = " the forge is read only with the verifier's run-scoped read-only credential, and "
+	if ownRun != nil {
+		if _, secret, err = ownRun.get(); err != nil {
+			err = errors.New("inside an admitted verifyrun" + reads + "it is unavailable: " + err.Error())
+		}
+		return secret, err
+	}
+	const only = "inside an admitted Verify row" + reads
 	path := os.Getenv(runTokenEnv)
 	if path == "" {
 		return "", errors.New(only + "the run handed this row none")
@@ -142,7 +168,7 @@ func ghWith(token string, args ...string) *exec.Cmd {
 
 func gh(args ...string) *exec.Cmd {
 	cmd := exec.Command("gh", args...)
-	if insideRow() {
+	if runTokenOnly() {
 		token, err := runToken()
 		if err == nil {
 			return ghWith(token, args...)

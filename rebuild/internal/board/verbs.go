@@ -38,15 +38,28 @@ func (w *repeated) Set(s string) error {
 	return nil
 }
 
+// rootList is a repeatable --root.
+type rootList []string
+
+func (w *rootList) String() string { return strings.Join(*w, ", ") }
+
+func (w *rootList) Set(s string) error {
+	if s = strings.TrimSpace(s); s == "" {
+		return errors.New("--root: empty value")
+	}
+	*w = append(*w, s)
+	return nil
+}
+
 // distinct refuses a root given twice, and makes none the current directory.
-func (w *repeated) distinct() error {
+func (w *rootList) distinct() error {
 	for i, r := range *w {
 		if in(r, (*w)[:i]...) {
 			return fmt.Errorf("--root %q given twice — each root must be distinct", r)
 		}
 	}
 	if len(*w) == 0 {
-		*w = repeated{"."}
+		*w = rootList{"."}
 	}
 	return nil
 }
@@ -176,11 +189,11 @@ func splitOutcomes(root string, check bool) (missing []string, written int, err 
 			if line = bytes.TrimSpace(line); len(line) == 0 {
 				continue
 			}
-			o, digest, err := readOutcome(line)
+			o, err := readOutcome(line)
 			if err != nil {
 				return nil, 0, fmt.Errorf("%s line %d: %v", log, i+1, err)
 			}
-			name, err := o.recordName(digest)
+			name, err := o.recordName()
 			if err != nil {
 				return nil, 0, fmt.Errorf("%s line %d (brief %s): %v", log, i+1, o.Brief, err)
 			}
@@ -212,7 +225,7 @@ var (
 )
 
 // recordName is the path a record lands at, the same for the same bytes.
-func (o *outcome) recordName(digest string) (string, error) {
+func (o *outcome) recordName() (string, error) {
 	stream, num, ok := strings.Cut(o.Brief, "/")
 	switch {
 	case !ok:
@@ -226,7 +239,7 @@ func (o *outcome) recordName(digest string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid verify-outcome record ts %q for brief %s: %w", o.TS, o.Brief, err)
 	}
-	return path.Join(outcomeDir, stream, fmt.Sprintf("%s-%s-%s.json", num, at.UTC().Format("20060102T150405Z"), digest)), nil
+	return path.Join(outcomeDir, stream, fmt.Sprintf("%s-%s-%s.json", num, at.UTC().Format("20060102T150405Z"), o.digest)), nil
 }
 
 const aliasCheck = "citation-alias-resolution"
