@@ -1,6 +1,7 @@
 # board
 
-What `statusgen` does with a repository. Every flag mode is here, and eleven subcommands; `verifyrun`, `init` and the others are not.
+What `statusgen` does with a repository. Every flag mode is here; the subcommands not yet here are in
+`unbuiltSubcommands` of `cmd/statusgen/main.go`.
 
 ## Layout
 
@@ -14,17 +15,22 @@ them in the order the old program printed their PROBLEM lines. Notices are sorte
 | `config.go` | the roster file and environment: values, refusals, the echo on stderr |
 | `streams.go` `brieffile.go` `registers.go` `requirements.go` `evidence.go` `verifyrows.go` | the parsed model |
 | `run.go` `vouch.go` `acceptance.go` `transition.go` `stamp.go` `failfirst.go` | which run of a table counts, and who vouches for it |
+| `adoption.go` `controls.go` `faults.go` `credit.go` | the one brief whose table was adopted after delivery; whose words a sealed span of Evidence is |
+| `crossrepo.go` `witnesscontent.go` `witnessrecorded.go` `readset.go` `gofloor.go` | runs of another repository's brief; the files a run was held to |
 | `await.go` `eligibility.go` `landed.go` `flip.go` `drives.go` `nextup.go` `claims.go` `decay.go` | where a brief stands and what is next |
 | `gates.go` `hold.go` `pull.go` `witness.go` `closure.go` `obligation.go` `actor.go` `attested.go` | rules on what a change may do |
 | `briefrules.go` `rowlint.go` `shell.go` `expect.go` `links.go` `docs.go` `routing.go` `housekeeping.go` | rules on what is written |
 | `lint.go` `notices.go` `board.go` `render.go` `roots.go` `difflint.go` `siblings.go` | lint, the default write, `--check` |
+| `briefv4.go` `milestones.go` `missionevidence.go` `withdrawalcontext.go` | the newest brief schema, requirements and missions, withdrawn briefs |
 | `queues.go` `cards.go` `signoff.go` `audits.go` `issues.go` | what waits for whom: the queue and issue-card modes |
 | `metrics.go` `flow.go` `dora.go` `bottleneck.go` `cynefin.go` `autonomy.go` `intake.go` `roadmap.go` `graph.go` | the measures and reports |
 | `coverage.go` `coveragejson.go` `rowinputs.go` | `--coverage` |
 | `scan.go` `scanpublish.go` `trust.go` `transcribe.go` | issues to placeholder briefs; a scan or verdict signed elsewhere, written down |
 | `corroborate.go` `citations.go` `approval.go` `ruling.go` `gatecheck.go` | `--corroborate`, `--decision-gate`: did the named human act |
 | `closeverify.go` `autoflip.go` `closingforge.go` | `--close-verify`, `--auto-flip-model`: moving a row to done |
-| `ghcli.go` `forgehttp.go` `deskread.go` | the three ways to a forge: `gh`, api.github.com, `deskread` |
+| `ghcli.go` `forgehttp.go` `deskread.go` `oldnames.go` | the three ways to a forge: `gh`, api.github.com, `deskread`; the type names an unreadable answer is reported with |
+| `receipt.go` `bind.go` `routed.go` | a producer's delivery and contract row on main; the changes a brief's consumers point to |
+| `telemetry.go` | `--telemetry`: counts only, sent nowhere unless an endpoint is built in |
 | `verbs.go` `enforcement.go` `conform.go` `patterns.go` `schema.go` | the small subcommands, and the schema check two of them share |
 | `export.go` `record.go` `migrate.go` `drives.go` `driveplan.go` `driveboard.go` | archives, the record file, register links, drives |
 
@@ -36,18 +42,5 @@ verdict and exits 99, so a hole never looks like a pass. A subcommand that is no
 
 ## Not rebuilt
 
-The subcommands in `unbuiltSubcommands` of `cmd/statusgen/main.go`. Inside the flag modes,
-`gap("what")` marks what a repository or environment can ask for and this code cannot do; `grep 'gap(' *.go` is the full list:
-
-| what | old source |
-|---|---|
-| the coordinator adoption brief, adopted and controls tables, `Re-Baseline:` | `protectedclosure.go`, `rebaseline.go` |
-| approval of a changed Verify table, or a consumer receipt, read from the forge (`--acceptance-forge`, `--consumer-receipts --forge`); the former under injected git configuration | `acceptanceroute*.go` |
-| the pinned command-marker exception | `acceptancetransition.go` |
-| fail-first base, and coverage, of a cross-repository run | `witnessgate.go`, `reconciletracking.go`, `coverage_crossrepo.go` |
-| recorded read sets, version 2 witnesses | `readset*.go`, `evaluation/` |
-| brief schema v4, `reader-requirements`, mission success evidence, `product-intent`, `withdrawal-context` | `briefv4.go`, `milestones.go`, `requirements.go`, `withdrawn.go` |
-| `inputs:` of a decision record, YAML aliases there, a fault in its rules | `decisionrules.go`, `designgate.go` |
-| running a `check:ci` row again for a signed verdict | `verdictapply.go` |
-| `--flow` with `--forge`; dead claims read from GitLab | `flow*.go`, `claimdecay_gitlab.go` |
-| a private stream's manifest, a symbolic link in place of a stream, a history git cannot date | `main.go`, `decisiongatehold.go`, `instrumentaudit.go` |
+In the flag modes, running a `check:ci` row again for a signed verdict (`verdictapply.go`). `grep 'gap(' *.go` is the
+full list of what a run may refuse with exit 99; the other hits pass on an inner run's answer.
