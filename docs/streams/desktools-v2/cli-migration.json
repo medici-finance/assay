@@ -462,6 +462,11 @@
       "reason": "private_path helper sourced by the cellctl shell suites to stub tmux and herdr ahead of the inherited PATH (issue #1927); no shebang, never executed"
     },
     {
+      "class": "library",
+      "pattern": "tools/cellctl/tests/quiet-git.sh",
+      "reason": "quiet_git helper sourced by the cellctl scripts to turn git automatic maintenance off in their fixture repositories (issue #9740); no shebang, never executed"
+    },
+    {
       "pattern": "deskd/cmd/deskd/mutate-route-walk.sh",
       "class": "test",
       "reason": "retained offline mutation control for relocated deskd; invoked only to verify negative controls, never installed or released as an operator command"
