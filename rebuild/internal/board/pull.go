@@ -56,7 +56,7 @@ func readPullEvent() (e pullEvent, why string) {
 		return e, fmt.Sprintf("the event payload could not be read (%v)", err)
 	}
 	if err := json.Unmarshal(raw, &e); err != nil {
-		return e, fmt.Sprintf("the event payload is not JSON (%v)", err)
+		return e, fmt.Sprintf("the event payload is not JSON (%v)", oldNames(err))
 	}
 	return e, ""
 }

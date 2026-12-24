@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -109,7 +108,7 @@ func paged[E any](c *restClient, path string, last int, bad func(status, page in
 			err = json.Unmarshal(body, &batch)
 		}
 		if status != http.StatusOK || err != nil {
-			return nil, bad(status, page, body, renamed(err))
+			return nil, bad(status, page, body, oldNames(err))
 		}
 		if all = append(all, batch...); len(batch) < size {
 			return all, nil
@@ -117,17 +116,6 @@ func paged[E any](c *restClient, path string, last int, bad func(status, page in
 	}
 	return nil, ended(all)
 }
-
-// renamed is a decoding error with the type names it always had.
-func renamed(err error) error {
-	if err == nil {
-		return nil
-	}
-	said := answerTypeRe.ReplaceAllString(err.Error(), "deskreadChangesEnvelope")
-	return errors.New(strings.NewReplacer("board.", "main.", "listedPull", "ghPull", "changedFile", "prFile", "openIssue", "ghIssueListEntry").Replace(said))
-}
-
-var answerTypeRe = regexp.MustCompile(`(?:board\.)?deskAnswer\[.*\]`)
 
 func badList(what string) func(status, page int, body []byte, err error) error {
 	return func(status, _ int, body []byte, err error) error {
@@ -260,7 +248,7 @@ func (gitlabPulls) pulls(repo string) ([]listedPull, error) {
 	case runErr != nil:
 		return bad("%v", runErr)
 	case jsonErr != nil:
-		return nil, fmt.Errorf("parsing the %s envelope: %v", what, renamed(jsonErr))
+		return nil, fmt.Errorf("parsing the %s envelope: %v", what, a.oldNames(jsonErr, "deskreadChangesEnvelope", ""))
 	}
 	return bad("the envelope returned no result and no reason for this repo")
 }

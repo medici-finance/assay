@@ -280,7 +280,11 @@ func (v *View) renderPicks(p *page, n *nextUp) {
 		if k.boost > 0 {
 			score = fmt.Sprintf("%d + %d (drive:%s)", k.score, k.boost, k.drive)
 		}
-		p.line("| %s | %s — %s%s | %d | %s |", k.s.Name, k.b.Num, k.b.Title, k.b.markers(), k.b.Wave, score)
+		marks := k.b.markers()
+		if held := v.receiptsOf(k.id()); held != "" {
+			marks += " [receipt " + held + "]"
+		}
+		p.line("| %s | %s — %s%s | %d | %s |", k.s.Name, k.b.Num, k.b.Title, marks, k.b.Wave, score)
 	}
 }
 
@@ -293,7 +297,8 @@ func (v *View) deliveryWaits(p *page) {
 	p.para("%s", "_A consumer whose producer declares a `handoffs:` entry for it starts from a consumer receipt for the producer's landed delivery, before the producer is verified. Each row is one handoff edge: the receipt digest and landing commit, or the one hold code and its owner. Offline the edge is could-not-check and the consumer waits as before._")
 	p.table("Consumer", "Producer", "Receipt or hold", "Owner", "Next act")
 	for _, h := range waits {
-		p.line("| %s | %s | could-not-check (`%s`) | — | %s |", h.Consumer, h.Producer, h.Reason, h.Next)
+		state, owner := h.cells()
+		p.line("| %s | %s | %s | %s | %s |", h.Consumer, h.Producer, state, owner, h.Next)
 	}
 }
 

@@ -138,7 +138,7 @@ func readOutcome(line []byte) (o *outcome, err error) {
 		return nil, fmt.Errorf("verify-outcome record has no brief key")
 	}
 	if err := json.Unmarshal(line, o); err != nil {
-		o.fault = err.Error()
+		o.fault = oldNames(err).Error()
 	}
 	o.Brief, o.TS = head.Brief, head.TS
 	sum := sha256.Sum256(append(slices.Clone(line), '\n'))

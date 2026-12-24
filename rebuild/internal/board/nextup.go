@@ -75,7 +75,7 @@ func (v *View) historyAt(name string) (events []historyEvent, err error) {
 		}
 		var e historyEvent
 		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, fmt.Errorf("%s: malformed history line: %s", file, strings.Replace(err.Error(), "historyEvent", "HistoryEntry", 1))
+			return nil, fmt.Errorf("%s: malformed history line: %w", file, oldNames(err))
 		}
 		events = append(events, e)
 	}

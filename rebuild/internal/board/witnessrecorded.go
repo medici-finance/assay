@@ -391,7 +391,7 @@ func (r *recordJudge) inputsHold(tree fileTree) error {
 	all := maps.Clone(sets["implicit"])
 	maps.Copy(all, sets["inputs"])
 	if found {
-		if stray := tree.undeclared(declared, r.row); len(stray) > 0 {
+		if stray := undeclared(declared, r.row, tree.has); len(stray) > 0 {
 			return short("input-undeclared", "%s — the Command names it, but `inputs:` does not declare it", stray[0])
 		}
 		for _, p := range r.rec.dirty {
@@ -489,8 +489,13 @@ func toolPins(text string) map[string]string {
 	return pins
 }
 
+func (t fileTree) has(p string) (file, dir bool) {
+	_, file = t[p]
+	return file, !file && t.isDir(p)
+}
+
 // undeclared are the files of the tree a command names that the declaration leaves out.
-func (t fileTree) undeclared(declared []string, row VerifyRow) (stray []string) {
+func undeclared(declared []string, row VerifyRow, there func(string) (file, dir bool)) (stray []string) {
 	words, err := inputWords(strings.ReplaceAll(row.Command, `\|`, `|`))
 	if err != nil || !in(row.Shell, "", "sh") {
 		return nil
@@ -524,8 +529,7 @@ func (t fileTree) undeclared(declared []string, row VerifyRow) (stray []string) 
 		}
 	}
 	for _, p := range named {
-		_, file := t[p]
-		isDir := !file && t.isDir(p)
+		file, isDir := there(p)
 		declares := func(d string) bool {
 			return d == p || isDir && strings.HasPrefix(d, p+"/") || strings.HasSuffix(d, "/") && strings.HasPrefix(p+"/", d)
 		}

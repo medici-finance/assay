@@ -514,7 +514,7 @@ func cardIn(issue string) (*gateCard, string, error) {
 	dec := json.NewDecoder(strings.NewReader(strings.TrimSuffix(strings.TrimPrefix(lines[0], cardMark), " -->")))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
-		return nil, "", err
+		return nil, "", oldNames(err)
 	}
 	if c.Purpose == cardDecision && gateMarkerRe.MatchString(issue) ||
 		c.Purpose == cardAcceptance && (decisionGateRe.MatchString(issue) || decisionMarkerRe.MatchString(issue)) {
