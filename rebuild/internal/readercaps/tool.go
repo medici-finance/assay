@@ -43,8 +43,8 @@ func ForTool(tool string) Advertisement {
 	if kit.BelowV1(kit.ReleaseTagOrDev()) {
 		schemas = []string{"brief-v1"}
 	}
-	return NewAdvertisement(tool, kit.ReleaseTagOrDev(), Operation{"syntax", schemas, []string{}},
-		Operation{"preflight", []string{readers.RequirementsSchema}, []string{"required-semantics-v1"}})
+	return NewAdvertisement(tool, kit.ReleaseTagOrDev(), Operation{Operation: "syntax", Schemas: schemas, Semantics: []string{}},
+		Operation{Operation: "preflight", Schemas: []string{readers.RequirementsSchema}, Semantics: []string{"required-semantics-v1"}})
 }
 
 // RefuseTree ends a desk command that is too old for a tree it was pointed at with --root, or for this one.

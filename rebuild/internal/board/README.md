@@ -1,6 +1,6 @@
 # board
 
-What `statusgen` does with a repository. Every flag mode is here, and ten subcommands; `verifyrun`, `init` and the others are not.
+What `statusgen` does with a repository. Every flag mode is here, and eleven subcommands; `verifyrun`, `init` and the others are not.
 
 ## Layout
 
@@ -32,12 +32,12 @@ them in the order the old program printed their PROBLEM lines. Notices are sorte
 
 Put it in its own file as a method on `*View`, add its flag to `cmd/statusgen/main.go`, and call it from `run`. Read
 only through the view. What cannot be done yet calls `gap("what")`: the run then prints `not rebuilt yet`, gives no
-verdict and exits 99, so a hole never looks like a pass. An unknown flag or subcommand does the same.
+verdict and exits 99, so a hole never looks like a pass. A subcommand that is not built does the same.
 
 ## Not rebuilt
 
-The subcommands in `unbuiltSubcommands` of `cmd/statusgen/main.go`. Inside the flag modes, `gap("what")` marks what a repository or environment can ask for and this
-code cannot do; `grep 'gap(' *.go` is the full list:
+The subcommands in `unbuiltSubcommands` of `cmd/statusgen/main.go`. Inside the flag modes,
+`gap("what")` marks what a repository or environment can ask for and this code cannot do; `grep 'gap(' *.go` is the full list:
 
 | what | old source |
 |---|---|
