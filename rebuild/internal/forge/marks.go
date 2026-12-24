@@ -37,7 +37,7 @@ func MarkValues(body string, re *regexp.Regexp, skipFenced bool) (out []string) 
 	for ln := range strings.SplitSeq(body, "\n") {
 		if fence.MatchString(ln) {
 			fenced = !fenced
-		} else if m := re.FindStringSubmatch(plainLine(ln)); m != nil && !(fenced && skipFenced) {
+		} else if m := re.FindStringSubmatch(PlainLine(ln)); m != nil && !(fenced && skipFenced) {
 			out = append(out, strings.TrimSpace(m[len(m)-1]))
 		}
 	}
@@ -76,8 +76,8 @@ func NoteState(body string) string {
 
 var emphasis = regexp.MustCompile("[*_`]+")
 
-// plainLine drops the runs of emphasis marks that open or close a word.
-func plainLine(line string) string {
+// PlainLine drops the runs of emphasis marks that open or close a word.
+func PlainLine(line string) string {
 	s := strings.Trim(line, " \t\r")
 	blank := func(c byte) bool { return c == ' ' || c == '\t' }
 	alnum := func(c byte) bool { return c >= '0' && c <= '9' || c|0x20 >= 'a' && c|0x20 <= 'z' }

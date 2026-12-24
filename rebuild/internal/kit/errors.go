@@ -75,6 +75,10 @@ func Unverifiable(msg string, err error) *DeskError {
 	return &DeskError{Code: ExitUnverifiable, Msg: msg, Err: err}
 }
 
+func Unverifiablef(err error, format string, a ...any) *DeskError {
+	return Unverifiable(fmt.Sprintf(format, a...), err)
+}
+
 func RateLimitedAfter(msg string, retryAfter time.Duration) *DeskError {
 	return &DeskError{Code: ExitRateLimited, Msg: msg, RetryAfter: retryAfter}
 }

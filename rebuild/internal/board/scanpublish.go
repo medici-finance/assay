@@ -46,7 +46,7 @@ var (
 )
 
 // notPublic names the first field of a judgment that could carry free text.
-func notPublic(h issueflow.Handoff) string {
+func notPublic(h issueflow.IntakeHandoff) string {
 	type check struct {
 		field string
 		ok    bool
@@ -70,7 +70,7 @@ func notPublic(h issueflow.Handoff) string {
 		return "wake_condition is free text"
 	}
 	if why := first(check{"schema", h.Schema == issueflow.Schema}, check{"item", itemRefRe.MatchString(h.Item)},
-		check{"deciding_role", roleRefRe.MatchString(h.DecidingRole)}, check{"disposition", in(h.Disposition, verdicts...)},
+		check{"deciding_role", roleRefRe.MatchString(h.DecidingRole)}, check{"disposition", in(string(h.Disposition), verdicts...)},
 		check{"route", in(h.Route, "", "authoring", "repair", "qualification", "duplicate", "external")},
 		check{"successor", heir(h.Successor)}, check{"author_tier", in(h.AuthorTier, "", "any", "strong")},
 		check{"external_role", in(h.ExternalRole, outsideRole...)}); why != "" || h.Verification == nil {
@@ -85,7 +85,7 @@ func notPublic(h issueflow.Handoff) string {
 		check{"source.brief", heirRefRe.MatchString(from.Brief)}, check{"source.source_version", versionRe.MatchString(from.SourceVersion)},
 		check{"source.source_revision", opaqueRe.MatchString(from.SourceRevision)}, check{"source.receipt_id", opaqueRe.MatchString(from.ReceiptID)},
 		check{"source.case_id", opaqueRe.MatchString(from.CaseID)}, check{"source.blocker_ref", heirRefRe.MatchString(from.BlockerRef)},
-		check{"source.rows", len(from.Rows) <= 64}, check{"disposition", in(r.Disposition, verdicts...)},
+		check{"source.rows", len(from.Rows) <= 64}, check{"disposition", in(string(r.Disposition), verdicts...)},
 		check{"deciding_role", roleRefRe.MatchString(r.DecidingRole)}, check{"successor", heir(r.Successor)},
 		check{"external_role", in(r.ExternalRole, outsideRole...)})
 	if why != "" {
@@ -166,7 +166,7 @@ func (v *View) targetPublic(target string) (public bool, fix string) {
 }
 
 // readJudgments is the log's lines by item, and what is wrong with the rest; absent when there is no log.
-func readJudgments(path string) (byItem map[string][]issueflow.Handoff, bad []string, absent bool, err error) {
+func readJudgments(path string) (byItem map[string][]issueflow.IntakeHandoff, bad []string, absent bool, err error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
 		return nil, nil, true, nil
@@ -175,7 +175,7 @@ func readJudgments(path string) (byItem map[string][]issueflow.Handoff, bad []st
 		return nil, nil, false, err
 	}
 	defer f.Close()
-	byItem = map[string][]issueflow.Handoff{}
+	byItem = map[string][]issueflow.IntakeHandoff{}
 	lines := bufio.NewScanner(f)
 	lines.Buffer(make([]byte, 1<<16), 1<<20)
 	for n := 1; lines.Scan(); n++ {
@@ -197,7 +197,7 @@ func readJudgments(path string) (byItem map[string][]issueflow.Handoff, bad []st
 	return byItem, bad, false, lines.Err()
 }
 
-func openedAt(h issueflow.Handoff) time.Time { t, _ := time.Parse(time.RFC3339, h.Opened); return t }
+func openedAt(h issueflow.IntakeHandoff) time.Time { t, _ := time.Parse(time.RFC3339, h.Opened); return t }
 
 func (v *View) publishJudgments(o ScanOptions) error {
 	if o.Judgments == "" {
@@ -261,12 +261,12 @@ func (v *View) publishJudgments(o ScanOptions) error {
 func (p *Placeholder) companion() string { return p.num() + ".handoff.json" }
 
 // publish writes one judgment beside its placeholder; it does not when the same is there, or a later one.
-func (v *View) publish(p *Placeholder, h issueflow.Handoff, dry bool) (done bool, why string) {
+func (v *View) publish(p *Placeholder, h issueflow.IntakeHandoff, dry bool) (done bool, why string) {
 	dir, name := filepath.Dir(p.Path), p.companion()
-	read := func(in string) (issueflow.Handoff, bool) {
+	read := func(in string) (issueflow.IntakeHandoff, bool) {
 		raw, err := readBeside(in, name)
 		if err != nil {
-			return issueflow.Handoff{}, false
+			return issueflow.IntakeHandoff{}, false
 		}
 		was, err := issueflow.Decode(raw)
 		_, badTime := time.Parse(time.RFC3339, was.Opened)

@@ -277,6 +277,11 @@ func TrustedAuthorID(login string, id int64) bool {
 	return admitID(TrustedAuthor(login), EffectiveConfig().pinnedID(login), id, true)
 }
 
+// TrustedContentAuthor is for text read back from a forge: a person must also come with an id.
+func TrustedContentAuthor(login string, id int64) bool {
+	return admitID(TrustedAuthor(login), EffectiveConfig().pinnedID(login), id, isForgeBot(strings.ToLower(login)))
+}
+
 func IsBlessAuthority(login string) bool {
 	c := EffectiveConfig()
 	return c.Configured() && strings.EqualFold(login, c.Bless.Login)
@@ -323,8 +328,7 @@ func Blessed(bodyEditedAt time.Time, events []ContentEvent) bool {
 		if !overruled && IsBlessAuthorityIDStrict(e.Author, e.AuthorID) && e.CreatedAt.After(at) {
 			at = e.CreatedAt
 		}
-		trusted := admitID(TrustedAuthor(e.Author), c.pinnedID(e.Author), e.AuthorID, isForgeBot(strings.ToLower(e.Author)))
-		if overruled || !trusted {
+		if overruled || !TrustedContentAuthor(e.Author, e.AuthorID) {
 			untrusted = latest(untrusted, e.CreatedAt, e.EditedAt)
 		}
 	}
@@ -435,6 +439,29 @@ func RoleGitLabCommitIdentity(role string) (name, email string, err error) {
 			EnvGitLabRoleEmails, EnvGitLabSessionEmails, len(accounts), EnvGitLabRoleEmails, r, path)
 	}
 	return b.Slug, only, nil
+}
+
+// RoleCommitIdentity is who commits as a role in its worktree. It never makes a GitLab address up from an account's name.
+func RoleCommitIdentity(role string) (name, email string, err error) {
+	role = lower(role)
+	if b, bound := EffectiveConfig().RoleBotIdentity(role); bound && b.Forge == ForgeGitLab {
+		return RoleGitLabCommitIdentity(role)
+	}
+	name, email, ok := RoleBotCommitIdentity(role)
+	if !ok {
+		return "", "", Refused("refused: role " + role + " has no bot commit identity in the roster — pin it with a " + EnvTrustedBotSlugs +
+			" entry " + role + "=<app-slug>:<bot-user-id> (the bot USER id, from `gh api /users/<app-slug>[bot]`) in " + ConfigHomePath())
+	}
+	return name, email, nil
+}
+
+// RoleAccountLabel names a role's account for people, or is "".
+func RoleAccountLabel(role string) string {
+	b, ok := EffectiveConfig().RoleBotIdentity(role)
+	if !ok || b.ID == 0 {
+		return b.Slug
+	}
+	return fmt.Sprintf("%s %d", b.Slug, b.ID)
 }
 
 func GitLabSessionEmailAllowed(email string) bool {

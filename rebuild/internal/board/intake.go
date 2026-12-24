@@ -227,7 +227,7 @@ func (v *View) IntakeHandoffs() int {
 		Item   string             `json:"item"`
 		State  string             `json:"state"`
 		Reason string             `json:"reason"`
-		Record *issueflow.Handoff `json:"record"`
+		Record *issueflow.IntakeHandoff `json:"record"`
 	}
 	entries, err := v.anyIntake()
 	if err != nil {

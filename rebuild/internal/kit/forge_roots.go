@@ -87,4 +87,15 @@ func RepoAtPath(path string) (string, bool) {
 	return "", false
 }
 
+// RootFor is the configured checkout of a repository, or "".
+func RootFor(repo string) string {
+	roots, _ := Roots()
+	for _, r := range roots {
+		if r.Repo == repo {
+			return r.Path
+		}
+	}
+	return ""
+}
+
 var defaultRoots = []Root{{"example-org/tracker", "."}, {"medici-finance/assay", "../assay"}}
