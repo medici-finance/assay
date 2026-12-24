@@ -138,14 +138,15 @@ func (v *View) originBranches() (branches []string, err error) {
 
 // advertised are the branches of a complete answer from deskgit; anything less must not read as no claims.
 func advertised(raw []byte, repo string) (branches []string, err error) {
-	var a struct {
+	type HeadsEnvelope struct {
 		Schema   int      `json:"schema"`
 		Repo     string   `json:"repo"`
 		Complete bool     `json:"complete"`
 		Heads    []string `json:"heads"`
 	}
+	var a HeadsEnvelope
 	if err := json.Unmarshal(raw, &a); err != nil {
-		return nil, fmt.Errorf("cannot parse branch advertisement: %w", err)
+		return nil, fmt.Errorf("cannot parse branch advertisement: %w", oldNames(err))
 	}
 	if a.Schema != 1 || a.Repo != repo || !a.Complete || a.Heads == nil {
 		return nil, errors.New("branch advertisement is incomplete or does not match the requested repository/schema")

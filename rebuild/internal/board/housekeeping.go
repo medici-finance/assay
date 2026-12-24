@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/medici-finance/assay/rebuild/internal/briefdoc"
 )
 
 const (
@@ -274,6 +276,18 @@ func darkFlags(v *View) (r report) {
 func (v *View) firstDeclared(names []string) map[string]time.Time {
 	const mark = "\x00commit "
 	out := map[string]time.Time{}
+	oneByOne := func() map[string]time.Time { // slower, but git itself counts through renames, merges and binary patches
+		clear(out)
+		for _, n := range names {
+			log, _ := v.git.run("log", "-S", `"`+n+`"`, "--format=%ct", "--", flagSource)
+			if at := strings.Fields(log); len(at) > 0 {
+				if unix, err := strconv.ParseInt(at[len(at)-1], 10, 64); err == nil {
+					out[n] = time.Unix(unix, 0)
+				}
+			}
+		}
+		return out
+	}
 	log, err := v.git.run("log", "-p", "--no-color", "--no-ext-diff", "--format=%x00commit %ct", "--", flagSource)
 	if err != nil {
 		return out
@@ -282,7 +296,7 @@ func (v *View) firstDeclared(names []string) map[string]time.Time {
 		head, body, _ := strings.Cut(patch, "\n")
 		unix, err := strconv.ParseInt(strings.TrimSpace(head), 10, 64)
 		if err != nil {
-			gap("a flag history git cannot date")
+			return oneByOne()
 		}
 		net := map[string]int{}
 		inHunk := false
@@ -295,7 +309,7 @@ func (v *View) firstDeclared(names []string) map[string]time.Time {
 				inHunk = true
 			case !inHunk && (strings.HasPrefix(line, "rename from ") || strings.HasPrefix(line, "copy from ") || strings.HasPrefix(line, "Binary ")),
 				strings.HasPrefix(line, "diff --c"):
-				gap("a flag history with renames, merges or binary patches")
+				return oneByOne()
 			case inHunk && strings.HasPrefix(line, "+"):
 				sign = 1
 			case inHunk && strings.HasPrefix(line, "-"):
@@ -319,11 +333,26 @@ func (v *View) firstDeclared(names []string) map[string]time.Time {
 // witnessInputs holds the rows of a brief that bounds what its witnesses may read.
 func witnessInputs(v *View) (r report) {
 	for c := range v.cards(v.checked) {
-		if strings.HasPrefix(c.File.Body, "inputs:") || strings.Contains(c.File.Body, "\ninputs:") {
-			gap("inputs: declarations")
+		if c.Num == "" {
+			continue
+		}
+		declared, found, problem := declaredInputs(briefdoc.Section(c.File.Body, "Context", true))
+		if problem != "" {
+			r.prob("%s: %s — inputs-undeclared", c.id(), problem)
+		}
+		if !found {
+			continue
+		}
+		for _, row := range verifyRowsOf(c.File) {
+			for _, p := range undeclared(declared, row, func(p string) (file, dir bool) {
+				fi, err := os.Stat(v.path(p))
+				return err == nil && !fi.IsDir(), err == nil && fi.IsDir()
+			}) {
+				r.prob("%s: Verify row %s names %s, which lies outside the declared `inputs:` — a witness for it would not bind that path (witness-input-undeclared); add it to `inputs:` or drop the field", c.id(), row.ID, p)
+			}
 		}
 	}
-	return r
+	return r.sorted()
 }
 
 func sameTag(v *View) (r report) {

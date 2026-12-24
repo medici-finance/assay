@@ -39,17 +39,25 @@ type pullFile struct {
 	Patch string `json:"patch"`
 }
 
+type ghAuthor struct {
+	Login string `json:"login"`
+}
+
+type ghReview struct {
+	Author ghAuthor `json:"author"`
+	State  string   `json:"state"`
+	ID     string   `json:"id"`
+}
+
+type ghComment struct {
+	Author ghAuthor `json:"author"`
+	Body   string   `json:"body"`
+	URL    string   `json:"url"`
+}
+
 type pullTalk struct {
-	Reviews []struct {
-		Author struct{ Login string }
-		State  string
-		ID     string
-	}
-	Comments []struct {
-		Author struct{ Login string }
-		Body   string
-		URL    string
-	}
+	Reviews  []ghReview  `json:"reviews"`
+	Comments []ghComment `json:"comments"`
 }
 
 type pullRequest struct {
@@ -70,7 +78,7 @@ func (v *View) pullRequest(repo string, n int) (*pullRequest, error) {
 	}
 	var pages [][]pullFile
 	if err := json.Unmarshal(out, &pages); err != nil {
-		return nil, fmt.Errorf("unmarshal PR %d files: %w", n, err)
+		return nil, fmt.Errorf("unmarshal PR %d files: %w", n, oldNames(err))
 	}
 	p.files = slices.Concat(pages...)
 	return p, nil
@@ -110,7 +118,7 @@ func (p *pullRequest) talk() (*pullTalk, error) {
 		}
 		var said pullTalk
 		if err := json.Unmarshal(out, &said); err != nil {
-			return nil, fmt.Errorf("unmarshal PR %d data: %w", p.n, err)
+			return nil, fmt.Errorf("unmarshal PR %d data: %w", p.n, oldNames(err))
 		}
 		p.said = &said
 	}

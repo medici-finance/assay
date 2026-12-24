@@ -26,6 +26,10 @@ type deskAnswer[E any] struct {
 	} `json:"partial"`
 }
 
+func (a deskAnswer[E]) oldNames(err error, envelope, entry string) error {
+	return oldAnswer[E](err, envelope, entry)
+}
+
 // deskread asks one question of the forge about one repository, or one item of it, and returns the entry that answers it.
 func deskread[E any](repo string, number int, is func(E) bool, kind string, args ...string) (none E, err error) {
 	what := strings.Join(append([]string{"deskread", kind}, args...), " ")
@@ -60,9 +64,15 @@ func deskread[E any](repo string, number int, is func(E) bool, kind string, args
 		}
 		return none, unread("%v %s", runErr, detail)
 	case jsonErr != nil && number != 0:
-		return none, fmt.Errorf("parsing the deskread %s envelope for %s: %w", kind, args[len(args)-1], jsonErr)
+		return none, fmt.Errorf("parsing the deskread %s envelope for %s: %w", kind, args[len(args)-1], a.oldNames(jsonErr, "deskreadItemEnvelope", ""))
 	case jsonErr != nil:
-		return none, fmt.Errorf("parsing the %s envelope: %w", what, jsonErr)
+		envelope, entry := "deskreadRepoEnvelope", "deskreadRepoEntry"
+		if kind == "changes" {
+			envelope, entry = "deskreadChangesEnvelope", ""
+		} else if kind == "issue-list" {
+			envelope, entry = "deskreadListEnvelope", ""
+		}
+		return none, fmt.Errorf("parsing the %s envelope: %w", what, a.oldNames(jsonErr, envelope, entry))
 	case number != 0:
 		return none, unread("the envelope returned no result and no reason for this item")
 	}
@@ -252,7 +262,7 @@ func (v *View) targetRepo() string {
 func (v *View) forgeRepo(report string) string {
 	repo := v.targetRepo()
 	if repo == "" {
-		fmt.Fprintf(os.Stderr, "%s: no target repo resolved ($GITHUB_REPOSITORY, git remote origin both unset) — could-not-check\n"+"\n", report)
+		fmt.Fprintf(os.Stderr, "%s: no target repo resolved ($GITHUB_REPOSITORY, git remote origin both unset) — could-not-check\n", report)
 	} else {
 		fmt.Fprintf(os.Stderr, "%s: querying %s\n", report, repo)
 	}

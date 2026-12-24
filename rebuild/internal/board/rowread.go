@@ -240,7 +240,7 @@ func (r *runComments) pages(repo string, number int) (all []issueComment, err er
 		}
 		var some []issueComment
 		if err := json.Unmarshal(body, &some); err != nil {
-			return nil, fmt.Errorf("unreadable comment page: %v", err)
+			return nil, fmt.Errorf("unreadable comment page: %v", oldNames(err))
 		}
 		if all = append(all, some...); len(some) < 100 {
 			return all, nil

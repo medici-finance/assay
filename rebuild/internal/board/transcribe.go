@@ -82,7 +82,7 @@ func (v *View) unsigned(ruling string) string {
 	if end := strings.IndexAny(address, " \t)>]\"'"); end >= 0 {
 		address = address[:end]
 	}
-	c, err := ghComment(address)
+	c, err := commentAt(address)
 	switch {
 	case err != nil:
 		return fmt.Sprintf("%s sign-off URL %s could not be resolved: %v", ruling, address, err)
@@ -103,15 +103,19 @@ func ghIssues(repo string) (issues []forgeIssue, err error) {
 	if err != nil {
 		return nil, err
 	}
-	var rows []struct {
-		Number int
-		Title  string
-		Author struct{ Login string }
-		Labels []struct{ Name string }
-		URL    string
+	type ghLabel struct {
+		Name string `json:"name"`
 	}
+	type ghIssue struct {
+		Number int       `json:"number"`
+		Title  string    `json:"title"`
+		Author ghAuthor  `json:"author"`
+		Labels []ghLabel `json:"labels"`
+		URL    string    `json:"url"`
+	}
+	var rows []ghIssue
 	if err := json.Unmarshal(out, &rows); err != nil {
-		return nil, fmt.Errorf("parsing gh output for %s: %w", repo, err)
+		return nil, fmt.Errorf("parsing gh output for %s: %w", repo, oldNames(err))
 	}
 	for _, r := range rows {
 		i := forgeIssue{Number: r.Number, Title: r.Title, AuthorLogin: r.Author.Login, URL: r.URL}
@@ -247,8 +251,8 @@ func (v *View) vouchedIssues(home string, issues []forgeIssue) (creates []newPla
 // signedIssue is an issue that may carry a signed payload.
 type signedIssue struct {
 	account
-	Body   string `json:"body"`
-	Edited bool   `json:"edited"`
+	Body   string
+	Edited bool
 }
 
 func (s signedIssue) carries() bool {
@@ -262,10 +266,17 @@ func readSignedIssue(repo string, number int) (s signedIssue, err error) {
 	if err != nil {
 		return s, err
 	}
-	if err := json.Unmarshal(out, &s); err != nil {
-		return signedIssue{}, fmt.Errorf("parsing issue %s#%d: %w", repo, number, err)
+	var flat struct {
+		Login  string `json:"login"`
+		ID     int64  `json:"id"`
+		Type   string `json:"type"`
+		Body   string `json:"body"`
+		Edited bool   `json:"edited"`
 	}
-	return s, nil
+	if err := json.Unmarshal(out, &flat); err != nil {
+		return s, fmt.Errorf("parsing issue %s#%d: %w", repo, number, err)
+	}
+	return signedIssue{account{flat.Login, flat.ID, flat.Type}, flat.Body, flat.Edited}, nil
 }
 
 // roleApp is the bot account a role writes as; it is not known without its numeric ID.
@@ -434,13 +445,14 @@ func deltaEntries(s signedIssue, app account, key *rsa.PublicKey) (entries []del
 	if s.Edited {
 		return nil, "clause-4 (body-unedited)", "the scan-delta issue body was edited after creation — refused; the signature is trustworthy only for the ORIGINAL body GitHub's last_edited_at reports as unedited"
 	}
-	var p struct {
+	type scanDeltaPayload struct {
 		Schema  string       `json:"schema"`
 		TS      string       `json:"ts"`
 		Entries []deltaEntry `json:"entries"`
 	}
+	var p scanDeltaPayload
 	if err := json.Unmarshal(raw, &p); err != nil {
-		return nil, "clause-4 (payload)", fmt.Sprintf("scan-delta payload does not parse as JSON: %v", err)
+		return nil, "clause-4 (payload)", fmt.Sprintf("scan-delta payload does not parse as JSON: %v", oldNames(err))
 	}
 	if want := "scan-delta-v1"; p.Schema != want {
 		return nil, "clause-4 (schema)", fmt.Sprintf("unrecognized scan-delta schema %q (want %q) — refused rather than guessed", p.Schema, want)
@@ -486,11 +498,12 @@ func (v *View) failingMain() (held string, err error) {
 		return "", err
 	}
 	var issues []struct {
-		Number           int
-		Title, CreatedAt string
+		Number    int    `json:"number"`
+		Title     string `json:"title"`
+		CreatedAt string `json:"createdAt"`
 	}
 	if err := json.Unmarshal(out, &issues); err != nil {
-		return "", fmt.Errorf("parsing gh output for %s: %w", repo, err)
+		return "", fmt.Errorf("parsing gh output for %s: %w", repo, oldNames(err))
 	}
 	for _, i := range issues {
 		if !strings.HasPrefix(lower(i.Title), "ci-failure:") {
@@ -509,15 +522,18 @@ func (v *View) failingMain() (held string, err error) {
 
 // verdictEntry is one row the verifier passed.
 type verdictEntry struct {
-	Brief    string `json:"brief"`
-	Row      int    `json:"row"`
-	Class    string `json:"class"`
-	Result   string `json:"result"`
-	Evidence string `json:"evidence"`
-	Session  *struct {
-		ID, Runner string
-		SHA        string `json:"transcript_sha256"`
-	} `json:"session,omitempty"`
+	Brief    string          `json:"brief"`
+	Row      int             `json:"row"`
+	Class    string          `json:"class"`
+	Result   string          `json:"result"`
+	Evidence string          `json:"evidence"`
+	Session  *verdictSession `json:"session,omitempty"`
+}
+
+type verdictSession struct {
+	ID     string `json:"id"`
+	SHA    string `json:"transcript_sha256"`
+	Runner string `json:"runner"`
 }
 
 type verdictTarget struct {
@@ -692,15 +708,16 @@ func verdictEntries(s signedIssue, app account, key *rsa.PublicKey, home string)
 	if s.Edited {
 		return nil, "clause-2 (timeline)", "the issue body was edited after creation — an edited body is a refusal, never a skip-and-trust"
 	}
-	var p struct {
+	type verdictPayload struct {
 		Schema  string         `json:"schema"`
 		Repo    string         `json:"repo"`
 		TS      string         `json:"ts"`
 		Head    string         `json:"head"`
 		Entries []verdictEntry `json:"entries"`
 	}
+	var p verdictPayload
 	if err := json.Unmarshal(raw, &p); err != nil {
-		return nil, payload, "could not parse the verdict payload JSON: " + err.Error()
+		return nil, payload, "could not parse the verdict payload JSON: " + oldNames(err).Error()
 	}
 	switch {
 	case p.Schema != "verdict-v1":

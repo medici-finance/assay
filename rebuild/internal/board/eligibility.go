@@ -4,7 +4,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -20,13 +19,15 @@ type Hold struct {
 	Type   string `json:"type"`
 	Reason string `json:"reason,omitempty"`
 	State  string `json:"state"`
+	Hold   string `json:"hold,omitempty"`
+	Owner  string `json:"owner,omitempty"`
 	why    string
 }
 
 // Eligibility is what the graph says about starting one brief.
 type Eligibility struct {
 	Holds, Notices []Hold
-	waits          []string // the producers whose handoff receipt could not be read
+	handoffs       []handoffState
 }
 
 func (e *Eligibility) held() bool { return e != nil && len(e.Holds) > 0 }
@@ -47,15 +48,12 @@ func (v *View) eligibility() map[string]*Eligibility {
 					if t := v.ownBrief(dep); t != nil && (settled(t.Status) || t.humanPassed()) {
 						continue
 					}
-					if t := v.ownBrief(dep); t != nil { // a handoff's receipt is read from the forge
-						if i := slices.IndexFunc(t.Handoffs, func(h Handoff) bool { return h.Consumer == s.Name+"/"+b.Num }); i >= 0 {
-							if v.Receipts {
-								gap("a consumer receipt read from the forge")
-							}
-							e.waits = append(e.waits, dep)
-							e.Holds = append(e.Holds, Hold{Ref: dep, Type: "build-dep", State: couldNotCheck, Reason: "receipt-unavailable-offline"})
-							continue
+					if h := v.handoff(dep, s.Name+"/"+b.Num); h != nil {
+						e.handoffs = append(e.handoffs, *h)
+						if h.State != satisfied {
+							e.Holds = append(e.Holds, h.hold())
 						}
+						continue
 					}
 					e.Holds = append(e.Holds, Hold{Ref: dep, Type: "build-dep", State: unsatisfied,
 						Reason: "depends: target is not done/verified (nor gate:human at implemented with a recorded pass)"})
@@ -67,7 +65,7 @@ func (v *View) eligibility() map[string]*Eligibility {
 							state, why = v.edgeState(g.Ref)
 						}
 						if state != satisfied {
-							holds = append(holds, Hold{g.Ref, g.Type, g.Reason, state, why})
+							holds = append(holds, Hold{Ref: g.Ref, Type: g.Type, Reason: g.Reason, State: state, why: why})
 						}
 					}
 					return holds

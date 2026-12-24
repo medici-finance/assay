@@ -300,7 +300,24 @@ func (r *Repo) MergeBase(a, b string) (string, error) {
 	return bases[0].Hash.String(), nil
 }
 
-// Diff is the unified diff between two revisions, with renames found at half similarity as git does.
+// changes finds renames at half similarity, as git does.
+func (r *Repo) changes(from, to string) (object.Changes, error) {
+	a, err := r.tree(from)
+	if err != nil {
+		return nil, err
+	}
+	b, err := r.tree(to)
+	if err != nil {
+		return nil, err
+	}
+	changes, err := object.DiffTreeWithOptions(context.Background(), a, b, &object.DiffTreeOptions{DetectRenames: true, RenameScore: 50})
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
+	}
+	return changes, nil
+}
+
+// Diff is the unified diff between two revisions.
 func (r *Repo) Diff(from, to string, contextLines int) (string, error) {
 	changes, err := r.changes(from, to)
 	if err != nil {

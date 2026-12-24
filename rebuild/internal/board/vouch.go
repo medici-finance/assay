@@ -49,7 +49,7 @@ func (h *tableHistory) vouched(p passRun) error {
 	if why != "" {
 		return fmt.Errorf("provenance: %s", why)
 	}
-	if !v.git.complete() {
+	if !v.strict().complete() {
 		return fmt.Errorf("provenance: %s is in a shallow clone — blame cannot reach the commits behind the PASS", base)
 	}
 	raw, err := v.read(h.bf.Path)
@@ -159,7 +159,7 @@ func (h *tableHistory) vouchedSince(a actors, verdict []blamedLine, base string)
 
 // changedEvidence is whether a commit did more to the section than take one parent's text over sides that brought none.
 func (h *tableHistory) changedEvidence(id, now string) bool {
-	parents := h.v.git.commit(id).parents
+	parents := h.v.strict().commit(id).parents
 	for _, kept := range parents {
 		if h.evidenceAt(kept) != now {
 			continue
@@ -170,7 +170,7 @@ func (h *tableHistory) changedEvidence(id, now string) bool {
 				return false
 			}
 			unmoved, both := false, false
-			for _, base := range strings.Fields(h.v.git.line("merge-base", "--all", "--end-of-options", kept, other)) {
+			for _, base := range strings.Fields(h.v.strict().line("merge-base", "--all", "--end-of-options", kept, other)) {
 				was := h.evidenceAt(base)
 				unmoved, both = unmoved || was == theirs, both || was == now
 			}
@@ -277,7 +277,7 @@ func (h *tableHistory) repaired(past, live, since string, strict bool) (text str
 		if why != "" {
 			return fault(why)
 		}
-		_, raw, err := h.v.git.object(id)
+		_, raw, err := h.v.strict().object(id)
 		if why := alteredGit(); why != "" {
 			err = fmt.Errorf("the in-process reader requires native Git here (%s)", why)
 		}

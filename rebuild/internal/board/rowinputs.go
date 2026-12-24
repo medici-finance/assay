@@ -356,12 +356,12 @@ func (v *View) filesAt(rev string) (files []treeFile, ok bool) {
 		ok    bool
 	}
 	r := once(v, "files at "+rev, func() (r result) {
-		c := v.git.commit(rev)
+		c := v.strict().commit(rev)
 		if c == nil {
 			return r
 		}
 		modes := map[string]string{}
-		r.ok = !v.git.damaged(func() { v.git.modes(c.tree, "", modes) })
+		r.ok = !v.strict().damaged(func() { v.strict().modes(c.tree, "", modes) })
 		for _, p := range sortedPaths(modes) {
 			r.files = append(r.files, treeFile{p, modes[p]})
 		}

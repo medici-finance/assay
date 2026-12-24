@@ -137,7 +137,7 @@ func (v *View) baseFault(rel string, b baseRun) (stray, unheld string) {
 		return "the base is the head the row ran on (" + short12(b.base) + "), so a red there is not a red without the change; after a merge the merge-base is HEAD itself, so pass --delivering-commit <the commit that delivered the change>", ""
 	}
 	fork := v.onlyBase("HEAD", remoteMain)
-	holds := func(rev string) bool { _, err := v.git.run("cat-file", "-e", rev+":"+rel); return err == nil }
+	holds := func(rev string) bool { _, err := v.strict().run("cat-file", "-e", rev+":"+rel); return err == nil }
 	if b.delivering == "" {
 		base, why := v.recordedCommit(b.base)
 		switch {
@@ -189,8 +189,8 @@ func (v *View) parentOf(d string) (parent, why string) {
 	if why := alteredGit(); why != "" {
 		return "", "it cannot be read through the library read path (" + why + ")" + unsetGit()
 	}
-	head := v.git.line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-	switch c := v.git.commit(d); {
+	head := v.strict().line("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	switch c := v.strict().commit(d); {
 	case head == "":
 		return "", "HEAD could not be resolved"
 	case !v.isAncestor(d, head):
@@ -206,7 +206,7 @@ func (v *View) recordedCommit(id string) (full, why string) {
 	if !commitPrefixRe.MatchString(id) && !objectIDRe.MatchString(id) {
 		return "", "it is not a commit id"
 	}
-	if full = v.git.line("rev-parse", "--verify", "--quiet", id+"^{commit}"); !objectIDRe.MatchString(full) {
+	if full = v.strict().line("rev-parse", "--verify", "--quiet", id+"^{commit}"); !objectIDRe.MatchString(full) {
 		return "", "it names no commit in this clone"
 	}
 	return full, ""

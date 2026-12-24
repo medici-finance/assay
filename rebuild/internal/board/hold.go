@@ -30,6 +30,7 @@ const (
 	symlink   entryKind = "a symbolic link"
 	nested    entryKind = "a submodule or nested repository"
 	strange   entryKind = "not a plain file"
+	inertLink entryKind = "a symbolic link to something that is not a directory"
 )
 
 type boardEntry struct {
@@ -116,7 +117,7 @@ func (v *View) readGates(entries []boardEntry, read func(string) ([]byte, error)
 			}
 			if m[3] == "" && in(string(kind), string(symlink), string(nested)) {
 				board.unreadable(p, string(kind)+" in place of a stream directory")
-			} else if m[3] != "" && kind != directory && kind != plainFile {
+			} else if m[3] != "" && !in(string(kind), string(directory), string(plainFile), string(inertLink)) {
 				board.unreadable(p, string(kind)+" in place of the stream's done/ folder")
 			}
 		} else if m := gateBoardRe.FindStringSubmatch(p); m != nil && !briefdoc.ReservedRegisterNames[m[2]] {
@@ -330,8 +331,8 @@ func (v *View) gatesOnDisk(rewritten string, text []byte) gateBoard {
 		kind := strange
 		switch {
 		case mode&fs.ModeSymlink != 0:
-			if kind = symlink; gateDirRe.MatchString(rel) {
-				gap("a symbolic link in place of a stream directory: " + rel)
+			if kind = symlink; gateDirRe.MatchString(rel) && v.linkIsInert(rel) {
+				kind = inertLink
 			}
 		case mode.IsDir() && exists(v.path(rel+"/.git")):
 			kind = nested
@@ -389,8 +390,8 @@ func (v *View) gatesAt(rev string) (gateBoard, error) {
 				if !known {
 					kind = strange
 				}
-				if kind == symlink && gateDirRe.MatchString(p) {
-					gap("a symbolic link in place of a stream directory: " + p)
+				if kind == symlink && gateDirRe.MatchString(p) && v.linkWasInert(rev, p) {
+					kind = inertLink
 				}
 				entries = append(entries, boardEntry{p, kind})
 			}
@@ -402,6 +403,54 @@ func (v *View) gatesAt(rev string) (gateBoard, error) {
 		return r
 	})
 	return r.board, r.err
+}
+
+// linkTarget is where a link at p leads, "" when that is outside the repository.
+func linkTarget(p, target string) string {
+	t := filepath.ToSlash(target)
+	if t == "" || strings.HasPrefix(t, "/") || filepath.IsAbs(target) {
+		return ""
+	}
+	if t = path.Join(path.Dir(p), t); t == "." || t == ".." || strings.HasPrefix(t, "../") {
+		return ""
+	}
+	return t
+}
+
+// linkIsInert is whether a link surely leads to no directory, so nothing can be read through it.
+func (v *View) linkIsInert(p string) bool {
+	at := v.path(p)
+	if target, err := os.Readlink(at); err != nil || linkTarget(p, target) == "" {
+		return false
+	}
+	fi, err := os.Stat(at)
+	return err != nil || !fi.IsDir()
+}
+
+// linkWasInert is the same of a link in a commit.
+func (v *View) linkWasInert(rev, p string) bool {
+	text, err := v.git.show(rev, p)
+	target := linkTarget(p, strings.TrimRight(string(text), "\n"))
+	if err != nil || target == "" {
+		return false
+	}
+	for i := range len(target) + 1 {
+		if i < len(target) && target[i] != '/' {
+			continue
+		}
+		out, err := v.git.run("ls-tree", "-z", rev, "--", target[:i])
+		if err != nil {
+			return false
+		}
+		meta, name, _ := strings.Cut(strings.TrimRight(out, "\x00"), "\t")
+		mode, _, _ := strings.Cut(meta, " ")
+		if name != target[:i] || in(mode, "100644", "100755") {
+			return true
+		} else if mode != "040000" {
+			return false
+		}
+	}
+	return false
 }
 
 func gateRank(status string) int {

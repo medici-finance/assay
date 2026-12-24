@@ -169,7 +169,7 @@ func (p *preflight) pull() (pull listedPull, err error) {
 		return pull, errors.New(httpReason(status, body))
 	}
 	if err := json.Unmarshal(body, &pull); err != nil {
-		return pull, fmt.Errorf("unreadable pull response: %w", renamed(err))
+		return pull, fmt.Errorf("unreadable pull response: %w", oldNames(err))
 	}
 	if pull.Number != p.pr || !anyCaseSHARe.MatchString(pull.Head.SHA) {
 		return pull, errors.New("pull response lacks matching number or head SHA")

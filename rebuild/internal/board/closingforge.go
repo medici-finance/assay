@@ -74,7 +74,7 @@ func (g githubClosing) ask(run, decode string, into any, args ...string) error {
 		return fmt.Errorf("gh %s: %w", run, err)
 	}
 	if err := json.Unmarshal(out, into); err != nil {
-		return fmt.Errorf("unmarshal %s: %w", decode, err)
+		return fmt.Errorf("unmarshal %s: %w", decode, oldNames(err))
 	}
 	return nil
 }
@@ -112,7 +112,7 @@ func (g githubClosing) naming(repo, brief string) (all []int, err error) {
 
 func (g githubClosing) readShape(repo string, n int, p *deliveredPull) error {
 	at := fmt.Sprintf("pulls/%d", n)
-	var sum struct {
+	type ghPRSummaryJSON struct {
 		Body    string `json:"body"`
 		Changed int    `json:"changed_files"`
 		Merge   string `json:"merge_commit_sha"`
@@ -127,6 +127,7 @@ func (g githubClosing) readShape(repo string, n int, p *deliveredPull) error {
 			} `json:"repo"`
 		} `json:"base"`
 	}
+	var sum ghPRSummaryJSON
 	if err := g.ask("api "+at, fmt.Sprintf("PR %d", n), &sum, "api", "repos/"+repo+"/"+at); err != nil {
 		return err
 	}
@@ -193,22 +194,24 @@ func (g githubClosing) readHeads(repo, sha string, p *deliveredPull) {
 }
 
 func (g githubClosing) readReviews(repo string, n int, p *deliveredPull) error {
-	var head struct {
+	type ghPRHead struct {
 		OID      string `json:"headRefOid"`
 		State    string `json:"state"`
 		MergedAt string `json:"mergedAt"`
 	}
+	var head ghPRHead
 	id := fmt.Sprint(n)
 	if err := g.ask("pr view "+id, "PR "+id+" head", &head, "pr", "view", id, "--repo", g.at(repo), "--json", "headRefOid,state,mergedAt"); err != nil {
 		return err
 	}
-	var reviews []struct {
+	type ghRESTReview struct {
 		User struct {
 			Login string `json:"login"`
 		} `json:"user"`
 		State string `json:"state"`
 		SHA   string `json:"commit_id"`
 	}
+	var reviews []ghRESTReview
 	at := "pulls/" + id + "/reviews"
 	if err := g.ask("api "+at, "PR "+id+" reviews", &reviews, "api", "--paginate", "repos/"+repo+"/"+at); err != nil {
 		return err
@@ -256,33 +259,39 @@ func (g githubClosing) bodyEdited(repo string, n int) (at time.Time, err error) 
 
 type gitlabClosing struct{}
 
+type deskreadChange struct {
+	Merged   bool   `json:"merged"`
+	MergedAt string `json:"mergedAt"`
+	Merge    string `json:"mergeCommitSha"`
+	Head     string `json:"headSha"`
+	Base     string `json:"baseRef"`
+	Body     string `json:"body"`
+	Draft    bool   `json:"draft"`
+}
+
+type deskreadChangeCommits struct {
+	Complete *bool    `json:"complete"`
+	SHAs     []string `json:"shas"`
+}
+
+type deskreadChangeFiles struct {
+	Complete *bool `json:"complete"`
+	Changed  int   `json:"changedFiles"`
+	Files    []struct {
+		Name        string `json:"filename"`
+		Status      string `json:"status"`
+		Was         string `json:"previousFilename"`
+		Patch       string `json:"patch"`
+		PatchAbsent bool   `json:"patchAbsent"`
+	} `json:"files"`
+}
+
 type gitlabItem struct {
-	Repo   string `json:"repo"`
-	Number int    `json:"number"`
-	Change *struct {
-		Merged   bool   `json:"merged"`
-		MergedAt string `json:"mergedAt"`
-		Merge    string `json:"mergeCommitSha"`
-		Head     string `json:"headSha"`
-		Base     string `json:"baseRef"`
-		Body     string `json:"body"`
-		Draft    bool   `json:"draft"`
-	} `json:"change"`
-	Commits *struct {
-		Complete *bool    `json:"complete"`
-		SHAs     []string `json:"shas"`
-	} `json:"changeCommits"`
-	Files *struct {
-		Complete *bool `json:"complete"`
-		Changed  int   `json:"changedFiles"`
-		Files    []struct {
-			Name        string `json:"filename"`
-			Status      string `json:"status"`
-			Was         string `json:"previousFilename"`
-			Patch       string `json:"patch"`
-			PatchAbsent bool   `json:"patchAbsent"`
-		} `json:"files"`
-	} `json:"changeFiles"`
+	Repo    string                 `json:"repo"`
+	Number  int                    `json:"number"`
+	Change  *deskreadChange        `json:"change"`
+	Commits *deskreadChangeCommits `json:"changeCommits"`
+	Files   *deskreadChangeFiles   `json:"changeFiles"`
 	Reviews *[]struct {
 		Login string `json:"authorLogin"`
 		State string `json:"state"`
@@ -430,7 +439,7 @@ func (gitlabClosing) naming(repo, brief string) (all []int, err error) {
 		if runErr != nil {
 			return bad("%v", runErr)
 		}
-		return nil, fmt.Errorf("parsing the %s envelope: %w", what, err)
+		return nil, fmt.Errorf("parsing the %s envelope: %w", what, a.oldNames(err, "deskreadChangesEnvelope", ""))
 	}
 	if a.Schema != 1 || a.Kind != "changes" {
 		return bad("envelope schema %d kind %q, this build understands schema 1 kind \"changes\"", a.Schema, a.Kind)

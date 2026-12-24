@@ -145,7 +145,7 @@ func (c *restClient) into(what, path string, value any) error {
 		return fmt.Errorf("%s: %s", what, httpReason(status, body))
 	}
 	if err := json.Unmarshal(body, value); err != nil {
-		return fmt.Errorf("%s: HTTP 200 but the response did not parse: %v", what, err)
+		return fmt.Errorf("%s: HTTP 200 but the response did not parse: %v", what, oldNames(err))
 	}
 	return nil
 }
