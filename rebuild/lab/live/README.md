@@ -78,7 +78,8 @@ Removed before anything is written:
 
 A run is thrown away, not cleaned, when the call, the checkout, a question or an answer is about a repository that is not listed, when an answer
 describes something private, when a secret is too short to remove safely or sits in git data, when it is too large, when a connection broke,
-or when a last check still finds a secret. Traffic to any other host is passed on unread, and so is git over ssh.
+or when a last check still finds a secret. Traffic to any other host is passed on unread, and so is git over ssh. `deskgit push` and `deskmerge merge`
+start git without the proxy setting, so that part of their work is not in the record, and the import leaves these runs out.
 
 **What it cannot do:**
 

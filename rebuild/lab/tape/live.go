@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -37,6 +38,9 @@ func loadLive(p string) (Case, Live, error) {
 func (l Live) replays(lab Lab, c Case, old string, timeout time.Duration) string {
 	if l.Unpushed {
 		return "ran at a commit that was not on the remote"
+	}
+	if c.Tool == "deskgit" && slices.Contains(c.Args, "push") || c.Tool == "deskmerge" && slices.Contains(c.Args, "merge") {
+		return "its git goes to the forge past the recorder"
 	}
 	r, _, err := lab.run(c, []string{old}, true, timeout)
 	if err != nil {
