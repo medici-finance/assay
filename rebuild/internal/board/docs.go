@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -88,4 +89,26 @@ func (v *View) repoFiles() ([]string, error) {
 		return r
 	})
 	return r.files, r.err
+}
+
+var fenceOpenRe = regexp.MustCompile("^(?:`{3,}|~{3,})")
+
+// withoutCode blanks fenced blocks and inline code, keeping the lines.
+func withoutCode(content string) string {
+	lines := strings.Split(content, "\n")
+	fence := ""
+	for i, l := range lines {
+		trimmed := strings.TrimLeft(l, " \t")
+		if fence != "" {
+			if rest, ok := strings.CutPrefix(trimmed, fence); ok && strings.Trim(rest, fence[:1]+" \t") == "" {
+				fence = ""
+			}
+			lines[i] = ""
+		} else if fence = fenceOpenRe.FindString(trimmed); fence != "" {
+			lines[i] = ""
+		} else {
+			lines[i] = inlineCodeRe.ReplaceAllString(l, "")
+		}
+	}
+	return strings.Join(lines, "\n")
 }
