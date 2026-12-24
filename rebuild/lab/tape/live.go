@@ -12,7 +12,7 @@ import (
 type Live struct {
 	Unpushed, Dirty bool
 	Omitted         int
-	Tunnels         []string
+	Tunnels         int
 }
 
 func loadLive(p string) (Case, Live, error) {

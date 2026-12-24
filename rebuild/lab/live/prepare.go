@@ -31,7 +31,7 @@ func prepare(cfg Config, name string) (*recording, error) {
 	if err != nil {
 		return nil, errors.New("the store is damaged; install again")
 	}
-	r := &recording{cfg: cfg, clean: &cleaner{salt: k}}
+	r := &recording{cfg: cfg, clean: &cleaner{salt: k, cfg: cfg}}
 	r.rec = Record{ID: newID(name), Tool: name, Args: append([]string{}, os.Args[1:]...), Env: map[string]string{}, Home: map[string]string{}, Source: "real", Clock: time.Now().Unix()}
 	for _, kv := range os.Environ() {
 		n, v, _ := strings.Cut(kv, "=")
@@ -42,10 +42,12 @@ func prepare(cfg Config, name string) (*recording, error) {
 			}
 			continue
 		}
-		if !strings.HasPrefix(n, "ASSAY_RECORD_") && (strings.HasPrefix(n, "DESK_") || strings.HasPrefix(n, "ASSAY_") || strings.HasPrefix(n, "WRITEGUARD_") || n == "CLAUDE_PROJECT_DIR") {
+		if savedKey(n) || n == "CLAUDE_PROJECT_DIR" {
 			r.rec.Env[n] = v
-			r.clean.others(n+"="+v, cfg.Repos)
+		} else if ours.MatchString(n) && !strings.HasPrefix(n, "ASSAY_RECORD_") {
+			r.rec.Live.Omitted++
 		}
+		r.clean.others(n+"="+v, cfg.Repos)
 	}
 	for i, a := range os.Args[1:] {
 		f, v, ok := strings.Cut(a, "=")
@@ -137,10 +139,30 @@ func network(cfg Config) (string, error) {
 var (
 	savedFile = regexp.MustCompile(`^(roster\.env|apps\.env|deskkube\.env|audit\.jsonl|config-echo\.state|DISABLED|STOP[A-Za-z0-9._-]*|claims/[^/]+|roster/[^/]+\.json|[a-z0-9-]+-token-[0-9]+(\.(perms|owner|expires|lock))?|[a-z0-9-]+-app-install-[A-Za-z0-9_-]+)$`)
 	sidecar   = regexp.MustCompile(`\.(perms|owner|expires|lock)$|-app-install-`) // what is noted beside a cached token, none of it secret
-	savedKey  = regexp.MustCompile(`^(ASSAY|DESK|WRITEGUARD)_[A-Z0-9_]+$|^[A-Z0-9_]*(APP_ID|INSTALLATION_ID|SLUG)$`)
+	ours      = regexp.MustCompile(`^(ASSAY|DESK|WRITEGUARD)_`)
 	fieldRE   = regexp.MustCompile(`"([^"]+)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
-	repoField = regexp.MustCompile(`"repo[A-Za-z_]*"\s*:\s*"([^"]*/[^"]*)"`)
+	repoField = regexp.MustCompile(`"[A-Za-z_]*[rR]epo[A-Za-z_]*"\s*:\s*"([^"]*/[^"]*)"`)
 )
+
+// savedKeys are the settings that steer a command and hold neither names of people nor withheld ones.
+var savedKeys = strings.Fields(`ALLOWED_REPOS ALLOW_CLUSTER AUTHORIZED_AUTHORS AUTOAPPROVE_AREAS AUTOAPPROVE_DAILY_CAP AUTOAPPROVE_EJECT_LINE
+	AUTOAPPROVE_FPY_FLOOR AUTOAPPROVE_SIGNOFF_THREAD BLESS_LOGIN CELL CELL_ROLE CHANNEL_DRIFT_TARGET CLAIM_DIR CLAIM_SINGLE_HOST CLAIM_STORE COCKPIT
+	CONFIG_ECHO CONTRIBUTOR_LEDGER CRITICAL_STAMP_AUTHORITIES DELIVERY_BASE_SHA DELIVERY_SHA DESK DESKBOARD DESKFILE_NEW_RATE DESKFILE_NEW_WINDOW
+	DETERMINISTIC_GATE_PATTERNS GO_CACHE_POLICY HARNESS HOME_REPO INVOCATION_CALLER INVOCATION_ID ISSUE_LOOP_PUBKEY MAINTENANCE_ENTRY_LIMIT
+	MONITOR_MAX_REPOS_PER_CYCLE MONITOR_PACE_SECONDS OPERATOR_GENERATION PERF_AGENT_ID PERF_PARENT_AGENT_ID PERF_PARENT_INVOCATION_ID PERF_PROFILE
+	PERF_ROLE PERF_SESSION_ID PERF_WORK PREPARATION PROFILE_DIGEST RECEIPT_DIGEST RELEASE_REPO REPAIR_ADMISSION REPO_ALIASES REPO_FORGES
+	REVIEWER_VENDOR RISK_PATH_TRIGGERS_EXTRA ROSTER_SCHEMA SCAN_REPOS SCRATCH_CELL SCRATCH_ID SCRATCH_ROOT SIBLING_MERGE SOURCE_REVISION SOURCE_ROOT
+	STAMP_TRUSTED_LOGINS STATUSGEN STREAM_CAP SWEEP_WITHHELD_STREAMS TELEMETRY TICK TICK_DEADLINE TRUSTED_BOT_SLUGS TRUSTED_LOGINS USAGE_DIR
+	VERIFIER_PREMERGE_REPOS VERIFIER_PUBKEY VERIFIER_VENDOR WORKSPACE`)
+
+var deskKeys = strings.Fields(`DESK_CELL DESK_CHECKOUTS DESK_DECIDE_DISABLED DESK_HOTFIX_FALLBACK DESK_LOOP DESK_MIN_FREE_BYTES DESK_MODEL_DEFAULT
+	DESK_MODEL_FLOOR_OVERRIDE DESK_MODEL_OVERRIDE DESK_ROLE DESK_ROOTS DESK_SESSION DESK_TOOLS_BIN DESK_TOOLS_DISABLED DESK_TOOLS_HOTFIX DESK_TRACE
+	WRITEGUARD_SHARED_OK WRITEGUARD_SHARED_OK_FILE WRITEGUARD_SHARED_OK_TTL`)
+
+func savedKey(k string) bool {
+	a, ok := strings.CutPrefix(k, "ASSAY_")
+	return ok && slices.Contains(savedKeys, a) || slices.Contains(deskKeys, k) || strings.HasSuffix(k, "APP_ID") || strings.HasSuffix(k, "INSTALLATION_ID")
+}
 
 func (r *recording) home() {
 	h, err := os.UserHomeDir()
@@ -207,7 +229,7 @@ func (r *recording) setting(p, rel string) {
 			if !ok || secretName(k) {
 				return true
 			}
-			if savedKey.MatchString(k) {
+			if savedKey(k) {
 				return false
 			}
 			if v = strings.Trim(strings.TrimSpace(v), `"'`); len(v) >= 16 && !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "~") {
@@ -216,24 +238,29 @@ func (r *recording) setting(p, rel string) {
 			return true
 		}), "")
 	}
+	switch {
+	case !keep:
+	case rel == "DISABLED" || strings.HasPrefix(rel, "STOP"):
+		s = "stopped\n" // that it is there counts; the words are somebody's own
+	case strings.HasPrefix(rel, "claims/"):
+		n := strings.NewReplacer("/", "_", "#", "_", "-", "_")
+		keep = r.clean.only(rel+" "+s) && slices.ContainsFunc(r.cfg.Repos, func(o string) bool {
+			return strings.Contains(n.Replace(strings.ToLower(rel)), n.Replace(o))
+		})
+	case ext == ".jsonl":
+		s = strings.Join(slices.DeleteFunc(strings.SplitAfter(s, "\n"), func(l string) bool {
+			var e struct{ Repo string }
+			return json.Unmarshal([]byte(l), &e) != nil || !slices.Contains(r.cfg.Repos, strings.ToLower(e.Repo)) || !r.clean.only(l)
+		}), "")
+	case ext == ".json":
+		keep = r.clean.only(s)
+	}
 	name := ".config/assay/" + rel
-	if s, ok := onlyListed(s, ext, r.cfg.Repos); ok && keep && utf8.ValidString(s) && r.rec.Home[name] == "" {
+	if keep && utf8.ValidString(s) && r.rec.Home[name] == "" {
 		r.rec.Home[name] = s
 		return
 	}
 	r.rec.Live.Omitted++
-}
-
-// onlyListed takes out what a settings file says about repositories not on the list: whole lines of a line-by-line log, and any other
-// file that has such a field altogether.
-func onlyListed(s, ext string, repos []string) (string, bool) {
-	foreign := func(s string) bool {
-		return slices.ContainsFunc(repoField.FindAllStringSubmatch(s, -1), func(m []string) bool { return !slices.Contains(repos, strings.ToLower(m[1])) })
-	}
-	if ext != ".jsonl" {
-		return s, !foreign(s)
-	}
-	return strings.Join(slices.DeleteFunc(strings.SplitAfter(s, "\n"), foreign), ""), true
 }
 
 // checkout notes which commit the command ran at. Local changes are never saved, only the fact that there were some.
@@ -274,7 +301,7 @@ func (r *recording) checkout() error {
 }
 
 func git(dir string, args ...string) (string, error) {
-	c := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	c := exec.Command("git", append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)...)
 	c.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 	b, err := c.Output()
 	return strings.TrimSpace(string(b)), err
@@ -324,29 +351,54 @@ func (r *recording) places() (out []string) {
 }
 
 var (
-	numbered = regexp.MustCompile(`(?:^|[\s"'=(,])([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)#\d+`)
-	webRE    = regexp.MustCompile(`https?://([a-z0-9.-]+)/(?:repos/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
+	numbered = regexp.MustCompile(`(?:^|[^A-Za-z0-9_./-])([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)#\d+`)
+	addrRE   = regexp.MustCompile(`([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::\d+/|[:/]+)(?:repos/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
 	slashed  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$`)
-	repoFlag = regexp.MustCompile(`(?i)^-+(R$|.*(repo|project|issue|change|pr$|pull))`)
+	notRepo  = regexp.MustCompile(`(?i)branch|base|head|ref|path|file|dir|label|prefix|model|title|body|scope|stream|brief|glob|area`)
 )
 
 // Pages of a forge that are not repositories.
-var pages = []string{"apps", "users", "orgs", "organizations", "settings", "app", "marketplace", "enterprises", "search", "sponsors", "advisories", "repositories", "user", "api", "licenses", "gists", "teams", "codes_of_conduct", "notifications"}
+var pages = []string{"apps", "users", "orgs", "organizations", "settings", "app", "marketplace", "enterprises", "search", "sponsors", "advisories", "repositories", "user", "api", "licenses", "gists", "teams", "codes_of_conduct", "notifications", "installation", "in", "u"}
 
-// elsewhere reports whether a text holds a forge address of a repository not on the list.
-func elsewhere(s string, cfg Config) bool {
-	return slices.ContainsFunc(webRE.FindAllStringSubmatch(s, -1), func(m []string) bool {
-		n := strings.ToLower(strings.TrimSuffix(m[2], ".git"))
-		first, _, _ := strings.Cut(n, "/")
-		return slices.Contains(cfg.Hosts, m[1]) && !slices.Contains(pages, first) && !slices.Contains(cfg.Repos, n)
-	})
+func (c Config) other(n string) bool {
+	return !slices.Contains(c.Repos, strings.ToLower(strings.TrimSuffix(n, ".git")))
 }
 
-// foreign looks for repositories not on the list in the call itself.
+// refs gives every repository not on the list that a text names by address or by number.
+func (c Config) refs(s string) (out []string) {
+	s = strings.ReplaceAll(s, `\/`, "/")
+	for _, m := range numbered.FindAllStringSubmatch(s, -1) {
+		if c.other(m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	for _, m := range addrRE.FindAllStringSubmatch(s, -1) {
+		h, n := strings.ToLower(m[1]), strings.TrimRight(m[2], ".")
+		first, _, _ := strings.Cut(strings.ToLower(n), "/")
+		if (slices.Contains(c.Hosts, h) || strings.HasSuffix(h, ".github.com") || h == "raw.githubusercontent.com") && !slices.Contains(pages, first) && c.other(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// only reports whether a text names no repository but the listed ones.
+func (c *cleaner) only(s string) bool {
+	return !c.named(s) && len(c.cfg.refs(s)) == 0 &&
+		!slices.ContainsFunc(repoField.FindAllStringSubmatch(s, -1), func(m []string) bool { return c.cfg.other(m[1]) })
+}
+
+// foreign looks for repositories not on the list in the call itself. A word like a/b counts as one unless it is a file, or belongs to an
+// option that takes something else.
 func (r *recording) foreign(stdin string) string {
 	const why = "the call named a repository not on the list"
-	bad := func(n string) bool {
-		return !slices.Contains(r.cfg.Repos, strings.ToLower(strings.TrimSuffix(n, ".git")))
+	word := func(flag, v string) bool {
+		v, _, _ = strings.Cut(v, ":")
+		if !slashed.MatchString(v) || !r.cfg.other(v) || notRepo.MatchString(flag) {
+			return false
+		}
+		_, err := os.Stat(v)
+		return err != nil
 	}
 	args := os.Args[1:]
 	for i, a := range args {
@@ -357,21 +409,23 @@ func (r *recording) foreign(stdin string) string {
 				flag = args[i-1]
 			}
 		}
-		if slashed.MatchString(v) && bad(v) && (flag == "" || repoFlag.MatchString(flag)) {
-			if _, err := os.Stat(v); err != nil {
-				return why
-			}
-		}
-	}
-	for _, s := range append(slices.Clone(args), stdin) {
-		for _, m := range numbered.FindAllStringSubmatch(s, -1) {
-			if bad(m[1]) {
-				return why
-			}
-		}
-		if elsewhere(s, r.cfg) || r.clean.named(s) {
+		if word(flag, v) {
 			return why
 		}
+	}
+	all := append(slices.Clone(args), stdin)
+	for _, kv := range os.Environ() {
+		n, v, _ := strings.Cut(kv, "=")
+		if !ours.MatchString(n) || strings.Contains(n, "REPO") || strings.Contains(n, "ROOTS") || strings.Contains(n, "CHECKOUTS") {
+			continue // lists of repositories are given made-up names instead
+		}
+		if word(n, v) {
+			return why
+		}
+		all = append(all, v)
+	}
+	if slices.ContainsFunc(all, func(s string) bool { return !r.clean.only(s) }) {
+		return why
 	}
 	var hook struct{ Cwd string }
 	if json.Unmarshal([]byte(stdin), &hook) == nil && hook.Cwd != "" {

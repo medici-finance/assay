@@ -16,6 +16,7 @@ import (
 
 // relaunch starts the lasting helper in a session of its own and leaves, so that it is no child of the command.
 func relaunch(name string) {
+	ownFiles() // the caller's locks and pipes must not live on in the helper
 	self, err := os.Executable()
 	if err != nil {
 		os.Exit(1)
@@ -26,7 +27,7 @@ func relaunch(name string) {
 	c.SysProcAttr = detached
 	c.ExtraFiles = []*os.File{os.NewFile(3, "ready"), os.NewFile(4, "begin")}
 	if readsInput(name, os.Args[1:]) {
-		c.ExtraFiles = append(c.ExtraFiles, os.NewFile(5, "input"), os.NewFile(6, "feed"))
+		c.ExtraFiles = append(c.ExtraFiles, os.NewFile(5, "input"))
 	}
 	if c.Start() != nil {
 		os.Exit(1)
@@ -36,6 +37,7 @@ func relaunch(name string) {
 
 // serve passes on the traffic of one command, for as long as any process of that run exists, and then saves the run.
 func serve(pid int, name string) {
+	ownFiles() // nor in the git commands it runs
 	out := os.NewFile(3, "ready")
 	say := func(r ready) {
 		b, _ := json.Marshal(r)
@@ -59,21 +61,28 @@ func serve(pid int, name string) {
 		return
 	}
 	defer os.Remove(r.bundle)
+	in := &limited{}
+	if readsInput(name, os.Args[1:]) { // read beside the command, without moving its place in the file
+		f := os.NewFile(5, "input")
+		at, err := f.Seek(0, io.SeekCurrent)
+		if err == nil {
+			_, err = io.Copy(in, io.LimitReader(io.NewSectionReader(f, at, 1<<62), most+1))
+		}
+		f.Close()
+		if err != nil {
+			r.proxy.spoil("input that cannot be read")
+		}
+	}
 	say(ready{ID: r.rec.ID, Addr: r.proxy.addr(), Bundle: r.bundle})
 	// One byte, and then the end of the pipe: the command has taken the shim's place, under the same process number.
 	if b, err := io.ReadAll(os.NewFile(4, "begin")); err != nil || len(b) != 1 {
 		note("the command ran without the recorder")
 		return
 	}
-	in := &limited{}
-	if readsInput(name, os.Args[1:]) {
-		from, to := os.NewFile(5, "input"), os.NewFile(6, "feed")
-		go func() { io.Copy(to, io.TeeReader(from, in)); to.Close(); from.Close() }()
-	}
 	for alive(pid) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	for began := time.Now(); lingers(r.rec.ID); time.Sleep(250 * time.Millisecond) {
+	for began := time.Now(); r.proxy.open.Load() > 0 || lingers(r.rec.ID, strings.TrimPrefix(r.proxy.addr(), "http://")); time.Sleep(250 * time.Millisecond) {
 		if time.Since(began) > 10*time.Minute {
 			r.proxy.spoil("a child kept running")
 		}
@@ -104,12 +113,12 @@ func carries(pid int, id string) bool {
 	return bytes.Contains(b, []byte(id))
 }
 
-// lingers reports whether some process still has this run in its environment, through the marker or the certificate file.
-func lingers(id string) bool {
+// lingers reports whether some process still has this run in its environment, through the marker, the certificate file or the proxy's address.
+func lingers(id, addr string) bool {
 	es, _ := os.ReadDir("/proc")
 	return slices.ContainsFunc(es, func(e os.DirEntry) bool {
 		pid, err := strconv.Atoi(e.Name())
-		return err == nil && pid != os.Getpid() && carries(pid, id)
+		return err == nil && pid != os.Getpid() && (carries(pid, id) || carries(pid, addr))
 	})
 }
 
@@ -160,7 +169,7 @@ func (r *recording) finish(in *limited) string {
 		}
 		v.Tape = append(v.Tape, e.Exchange)
 	}
-	v.Live.Tunnels = slices.Sorted(keysOf(p.tunnels))
+	v.Live.Tunnels = len(p.tunnels)
 	if c.short {
 		return "a secret too short to remove safely"
 	}

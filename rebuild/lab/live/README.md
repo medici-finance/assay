@@ -8,7 +8,7 @@ Records what the desk commands really do on a machine that has the Assay app key
 From a checkout of this branch, on the desk's machine. Replace `/path/to/desk/bin` with the directory that holds the real commands now.
 
 ```bash
-cd rebuild/lab && GOWORK=off go build -o ~/assay-record/assay-record ./live
+cd rebuild/lab && GOWORK=off go build -ldflags=-checklinkname=0 -o ~/assay-record/assay-record ./live
 ```
 
 ```bash
@@ -38,6 +38,11 @@ Differences to know about:
 
 - A command starts later, by the time of about ten small `git` calls. On a very busy machine that was 0.8 seconds.
 - A command that is recorded has `ASSAY_RECORD_INSIDE` and the helper's proxy and certificate file in its environment.
+- Input through a pipe is read to its end before the command starts, for the guards and for a `-` argument. If such a command fails without
+  reading, the rest of that input is gone.
+- A command started with its input closed (`<&-`) finds an empty input instead.
+- An unreachable forge shows as a refused proxy connection (`curl` ends with 56, not 7).
+- A child that clears its environment, and was given the proxy some other way, can lose its connection when everything else has ended.
 - Every request uses a new connection to the forge, so a command with many requests takes a little longer.
 - If the helper is killed while a command runs, the rest of that command's forge requests fail.
 - Commands that a hook calls by their full path do not go through the links, so they are not recorded.
@@ -54,16 +59,18 @@ Saved on this machine only, readable by you only, in `~/.local/state/assay-recor
 `--host` you add) with its answer, and the settings the desk commands are known to read. Input is saved only for the guards and for a `-`
 argument. **Output is never saved.** Nothing is sent anywhere.
 
-Of the settings directory, only these are saved: `roster.env` and similar (known settings only), app and installation numbers, claims, stop
-files, and the lines of `audit.jsonl` about listed repositories. A cached token is replaced by a made-up one. Any other file is only counted.
+Of the settings directory, only these are saved: a fixed list of known settings (`savedKeys` in `prepare.go`; not the withheld names, the lists
+of people, or free text), app and installation numbers, claims and `audit.jsonl` lines about listed repositories, and that a stop file is
+there, without its words. A cached token is replaced by a made-up one. Any other file is only counted. So are other hosts that were reached.
 
 Removed before anything is written:
 
 - tokens and keys: by value (from the environment, secret arguments and the files they name, all settings files, the requests, and tokens
   handed out during the run), in the usual encodings, and by shape; and signatures in links;
-- email addresses, the home directory, the machine's name, and repositories in the settings that are not on your `--repo` list.
+- email addresses, the home directory, the machine's name, and repositories that are not on your `--repo` list, where the settings, a comment or another text
+  mentions them.
 
-A run is thrown away, not cleaned, when the call, the checkout, a request or an answer names a repository that is not listed, when an answer
+A run is thrown away, not cleaned, when the call, the checkout, a question or an answer is about a repository that is not listed, when an answer
 describes something private, when a secret is too short to remove safely or sits in git data, when it is too large, when a connection broke,
 or when a last check still finds a secret. Traffic to any other host is passed on unread, and so is git over ssh.
 

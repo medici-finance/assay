@@ -48,7 +48,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	built = filepath.Join(d, "assay-record")
-	b := exec.Command("go", "build", "-o", built, ".")
+	b := exec.Command("go", "build", "-ldflags=-checklinkname=0", "-o", built, ".")
 	b.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-buildvcs=false")
 	if out, err := b.CombinedOutput(); err != nil {
 		panic(string(out))
@@ -102,6 +102,15 @@ func newWorld(t *testing.T) *world {
 			z.Close()
 		case strings.HasSuffix(r.URL.Path, "/links"):
 			io.WriteString(rw, `{"html_url":"https://example.com/acme/undisclosed/pull/5","title":"x"}`)
+		case strings.HasSuffix(r.URL.Path, "/ssh"):
+			io.WriteString(rw, `{"ssh_url":"git@example.com:acme/undisclosed.git"}`)
+		case strings.HasSuffix(r.URL.Path, "/moved"):
+			rw.Header().Set("Location", "https://example.com/acme/undisclosed/issues/4")
+			rw.WriteHeader(302)
+		case strings.HasSuffix(r.URL.Path, "/talk"):
+			io.WriteString(rw, `{"body":"see acme/undisclosed#12 and https:\/\/example.com\/acme\/undisclosed\/pull\/3","client_secret":"`+strings.Repeat("ab12", 10)+`","f":"https://x.example.net/a?sv=1\u0026sig=Qm9sREALSIGNATUREsend%3D"}`)
+		case r.URL.Path == "/app/installations":
+			io.WriteString(rw, `[{"id":1,"account":{"login":"Acme"}},{"id":2,"account":{"login":"globex"}}]`)
 		case strings.HasSuffix(r.URL.Path, "/bin"):
 			rw.Write([]byte{0xff, 0xfe, 0, 1})
 		case strings.HasSuffix(r.URL.Path, "/half"):
@@ -346,9 +355,14 @@ func TestNotSaved(t *testing.T) {
 		{"broken connection", "curl -s " + host + "/repos/acme/tool/cut; echo rc $?", "a connection failed"},
 		{"graphql other", gql(`{"query":"query($owner:String!){x}","variables":{"owner":"acme","name":"secret-plans"}}`), "named a repository not on the list"},
 		{"graphql search", gql(`{"query":"query{search(query:\"repo:acme/secret-plans\"){x}}"}`), "named a repository not on the list"},
-		{"graphql unknown id", gql(`{"query":"mutation($id:ID!){x}","variables":{"id":"PRRT_unknown"}}`), "named no repository"},
+		{"graphql unknown id", gql(`{"query":"mutation($id:ID!){x}","variables":{"id":"PRRT_unknown"}}`), "from elsewhere"},
 		{"graphql second repository", gql(`{"query":"query{a:repository(owner:$owner,name:$name){x} b:repository(owner:$o2,name:$n2){x}}","variables":{"owner":"acme","name":"tool","o2":"acme","n2":"secret-plans"}}`), "not on the list"},
 		{"graphql turned round", gql(`{"query":"{viewer{login} repository(name:\"secret-plans\",owner:\"acme\"){x}}"}`), "not on the list"},
+		{"graphql unknown id", gql(`{"query":"query{repository(owner:$owner,name:$name){x} node(id:$id){x}}","variables":{"owner":"acme","name":"tool","id":"PR_x"}}`), "from elsewhere"},
+		{"graphql own repositories", gql(`{"query":"{viewer{repositories(first:9){nodes{name}}}}"}`), "no repository"},
+		{"graphql by address", gql(`{"query":"{resource(url:\"https://example.com/acme/undisclosed\"){x}}"}`), "no repository"},
+		{"ssh address in an answer", "curl -s " + host + "/repos/acme/tool/ssh", "an answer named a repository"},
+		{"sent elsewhere", "curl -s " + host + "/repos/acme/tool/moved", "an answer pointed to a repository"},
 		{"answer links elsewhere", "curl -s " + host + "/repos/acme/tool/links", "an answer named a repository"},
 		{"cut in the middle", "curl -s " + host + "/repos/acme/tool/half", "a connection failed"},
 		{"binary answer", "curl -s " + host + "/repos/acme/tool/bin", "binary data"},
@@ -497,6 +511,15 @@ func TestBehavesTheSame(t *testing.T) {
 		{"input shared with a loop", "echo one", "seq 3 | while read l; do $T; echo $l; done"},
 		{"input closed early", "head -c 3; exec 0<&-; sleep 0.1; echo end", "head -c 3000000 /dev/zero | tr '\\0' a | $T -; echo ${PIPESTATUS[2]}"},
 		{"large input", "wc -c", "head -c 20000000 /dev/zero | $T -"},
+		{"lock let go", "echo x", "exec 9>lock; flock 9; $T >f; exec 9>&-; flock -n lock echo free || echo held"},
+		{"pipe let go", "(sleep 3) >/dev/null 2>&1 7>&- & echo x", "s=$SECONDS; exec 6>&1; x=$( { $T 7>&1 >&6; } ); echo $((SECONDS-s < 2)); sleep 2"},
+		{"ignored signals", "grep SigIgn /proc/self/status", "trap '' HUP INT QUIT PIPE USR1 TERM; $T"},
+		{"ignored pipe", post + " >/dev/null; echo x; " + post + " >/dev/null", "trap '' PIPE; $T 2>/dev/null | true; sleep 0.5"},
+		{"own numbers", "cat <&200", "echo mine > g; $T - 200<g </dev/null"},
+		{"file as input", "head -c 2; echo", "printf abcdef > g; { $T -; cat; } < g"},
+		{"unreachable", "curl -s https://example.org:1/ ; test $? -ne 0; echo $?", "$T"},
+		{"another name", "echo ok; exit 3", "ln -sf $T pre-push; ./pre-push; echo $?"},
+		{"cleaned environment", "(sleep 0.5; env -i PATH=$PATH HTTPS_PROXY=$HTTPS_PROXY SSL_CERT_FILE=$SSL_CERT_FILE sh -c 'sleep 1; " + post + "') >/dev/null 2>&1 &", "$T; sleep 3"},
 		{"exit code", "exit 42", "$T; echo $?"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -509,6 +532,59 @@ func TestBehavesTheSame(t *testing.T) {
 			w.spotless()
 		})
 	}
+}
+
+func TestNamesInAnswersAreReplaced(t *testing.T) {
+	w := newWorld(t)
+	w.tool("deskpr", "curl -s "+host+"/repos/acme/tool/talk; curl -s "+host+"/app/installations; curl -s https://intranet.globex.example:1/")
+	w.start()
+	if o, _, _ := w.run("", "deskpr"); !strings.Contains(o, "globex") || !strings.Contains(o, "undisclosed") {
+		t.Errorf("the command saw a changed answer: %s", o)
+	}
+	b, _ := json.Marshal(w.one())
+	for _, s := range []string{"globex", "undisclosed", "ab12ab12", "REALSIGNATURE", "SIGNATUREsend", "send%3D"} {
+		if strings.Contains(string(b), s) {
+			t.Errorf("saved %q: %s", s, b)
+		}
+	}
+	if !strings.Contains(string(b), "Acme") || !strings.Contains(string(b), "other/repo-") {
+		t.Errorf("%s", b)
+	}
+}
+
+func TestOnlyKnownSettings(t *testing.T) {
+	w := newWorld(t)
+	at := "home/.config/assay/"
+	w.put(at+"roster.env", "ASSAY_TRUSTED_LOGINS=kept:1\nASSAY_WITHHELD_IDENTIFIERS=globex-takeover\nASSAY_HUMAN_LOGIN_MAP=ml:Maria Lopez\nASSAY_CELL_NOTE=Tr0ub4dor-3x\n", 0o600)
+	w.put(at+"audit.jsonl", `{"repo":"acme/tool","detail":"kept"}`+"\n"+`{"repo":"","detail":"about acme/undisclosed#12"}`+"\n"+`{"repo":"acme/tool","detail":"also acme/undisclosed#12"}`+"\n", 0o600)
+	w.put(at+"claims/acme_undisclosed_12", "x", 0o600)
+	w.put(at+"claims/acme_tool_12", "y", 0o600)
+	w.put(at+"STOP", "because of globex", 0o600)
+	w.tool("deskpr", "echo hi")
+	w.env = append(w.env, "ASSAY_HUMAN_LOGIN_MAP=ml:Maria Lopez", "DESK_LOOP=kept-loop", "DESK_MADE_UP=Tr0ub4dor-3x")
+	w.start()
+	w.run("", "deskpr")
+	b, _ := json.Marshal(w.one())
+	for _, s := range []string{"globex", "undisclosed", "Maria", "Tr0ub4dor"} {
+		if strings.Contains(string(b), s) {
+			t.Errorf("saved %q: %s", s, b)
+		}
+	}
+	for _, s := range []string{"kept:1", `\"detail\":\"kept\"`, "acme_tool_12", "stopped", "kept-loop"} {
+		if !strings.Contains(string(b), s) {
+			t.Errorf("not saved %q: %s", s, b)
+		}
+	}
+}
+
+func TestInputSurvivesTheHelper(t *testing.T) {
+	w := newWorld(t)
+	w.tool("deskpr", `for p in /proc/[0-9]*; do if grep -qa "ASSAY_RECORD_ROLE=serve $$ " $p/environ 2>/dev/null; then kill -9 ${p#/proc/}; fi; done; sleep 0.2; wc -c`)
+	w.start()
+	if o, _, code := w.run(strings.Repeat("a", 3000000), "deskpr", "-"); strings.TrimSpace(o) != "3000000" || code != 0 {
+		t.Errorf("%q %d", o, code)
+	}
+	w.none("") // so the helper was really stopped
 }
 
 func TestOwnConnections(t *testing.T) {
@@ -530,6 +606,7 @@ func TestBrokenSettings(t *testing.T) {
 	w := newWorld(t)
 	w.tool("deskpr", "echo ok")
 	w.start()
+	w.env = append(w.env, "PATH="+w.shims+":/usr/bin:/bin") // the real directory is found without PATH
 	for _, p := range []string{filepath.Join(w.shims, settings), filepath.Join(w.store, "salt")} {
 		b, _ := os.ReadFile(p)
 		os.WriteFile(p, nil, 0o600)
@@ -555,11 +632,16 @@ func TestCallsThatNameOthers(t *testing.T) {
 		{"position", []string{"check", "acme/undisclosed", "7"}, ""},
 		{"numbered", []string{"-"}, "see acme/undisclosed#7"},
 		{"address", []string{"-"}, "see https://example.com/acme/undisclosed/pull/7"},
+		{"any flag", []string{"--json", "acme/undisclosed"}, ""},
+		{"ssh", []string{"push", "git@example.com:acme/undisclosed.git"}, ""},
+		{"with a branch", []string{"acme/undisclosed:main"}, ""},
+		{"withheld name", []string{"-"}, "the Globex-Takeover plan"},
 		{"known from settings", []string{"-"}, "about acme/hush-hush"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.tool("deskpr", "cat; echo hi")
+			w.env = append(w.env, "ASSAY_WITHHELD_IDENTIFIERS=other,globex-takeover")
 			w.start()
 			w.run(c.in, "deskpr", c.args...)
 			w.none("not on the list")

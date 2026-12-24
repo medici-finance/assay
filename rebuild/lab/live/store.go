@@ -43,10 +43,10 @@ type Record struct {
 
 // Live is what else is known of the real run.
 type Live struct {
-	Unpushed bool     `json:"unpushed,omitempty"` // the checkout's commit is not on the remote
-	Dirty    bool     `json:"dirty,omitempty"`    // the checkout had local changes, which are not saved
-	Omitted  int      `json:"omitted,omitempty"`  // settings files that were there and are not saved
-	Tunnels  []string `json:"tunnels,omitempty"`  // other hosts the command reached; their traffic was not read
+	Unpushed bool `json:"unpushed,omitempty"` // the checkout's commit is not on the remote
+	Dirty    bool `json:"dirty,omitempty"`    // the checkout had local changes, which are not saved
+	Omitted  int  `json:"omitted,omitempty"`  // settings files that were there and are not saved
+	Tunnels  int  `json:"tunnels,omitempty"`  // how many other hosts the command reached; their traffic was not read
 }
 
 var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$`)
@@ -118,7 +118,7 @@ func install(args []string) error {
 	}
 	if old, _ := os.ReadDir(c.Shim); len(old) > 0 {
 		for _, e := range old {
-			if e.Type()&os.ModeSymlink == 0 && e.Name() != settings {
+			if e.Type()&os.ModeSymlink == 0 && e.Name() != settings && e.Name() != realDir {
 				return fmt.Errorf("%s holds files that are not links; choose an empty directory", c.Shim)
 			}
 		}
@@ -145,6 +145,9 @@ func install(args []string) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
+	if err := replace(filepath.Join(c.Shim, realDir), []byte(c.Real)); err != nil {
+		return err
+	}
 	for _, p := range []string{filepath.Join(store(), "config.json"), filepath.Join(c.Shim, settings)} {
 		if err := replace(p, b); err != nil {
 			return err
@@ -194,6 +197,7 @@ func unlink(dir string) error {
 		}
 	}
 	os.Remove(filepath.Join(dir, settings))
+	os.Remove(filepath.Join(dir, realDir))
 	fmt.Printf("%d links removed. Take %s off PATH. Saved runs are still in %s.\n", n, dir, store())
 	return nil
 }

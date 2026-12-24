@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -10,7 +11,9 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log"
 	"math/big"
@@ -22,6 +25,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -41,6 +45,7 @@ type exchange struct {
 	Exchange
 	req, resp   limited
 	enc, reqEnc string // content encodings
+	want        int64  // length of the request, when it was given
 }
 
 const (
@@ -83,6 +88,7 @@ type Proxy struct {
 	certs   map[string]*tls.Certificate
 	up      *http.Transport
 	size    int
+	open    atomic.Int64 // connections of the command that are still there
 	clean   *cleaner
 	seen    []*exchange
 	tunnels map[string]bool
@@ -156,6 +162,8 @@ func (p *Proxy) cert(host string) (*tls.Certificate, error) {
 
 // front takes the command's CONNECT requests.
 func (p *Proxy) front(w http.ResponseWriter, r *http.Request) {
+	p.open.Add(1)
+	defer p.open.Add(-1)
 	if r.Method != http.MethodConnect {
 		http.Error(w, "assay-record takes only https", http.StatusBadRequest)
 		p.spoil("used plain http")
@@ -167,18 +175,23 @@ func (p *Proxy) front(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	read := port == "443" && slices.Contains(p.cfg.Hosts, strings.ToLower(host))
-	var far net.Conn
 	if !read {
 		p.mu.Lock()
 		p.tunnels[strings.ToLower(r.Host)] = true
 		p.mu.Unlock()
-		if far, err = p.dial(r.Host); err != nil {
-			http.Error(w, "cannot connect", http.StatusBadGateway)
-			return
+	}
+	// The far side is reached before the command is told that it can go on, so an unreachable forge still shows as a failed connection.
+	far, err := p.dial(r.Host)
+	if err != nil {
+		http.Error(w, "cannot connect", http.StatusBadGateway)
+		if read {
+			p.spoil("the forge could not be reached")
 		}
+		return
 	}
 	c, buf, err := w.(http.Hijacker).Hijack()
 	if err != nil {
+		far.Close()
 		return
 	}
 	io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n")
@@ -193,11 +206,33 @@ func (p *Proxy) front(w http.ResponseWriter, r *http.Request) {
 	tc := tls.Server(near, &tls.Config{NextProtos: []string{"http/1.1"}, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return p.cert(host) }})
 	if err := tc.Handshake(); err != nil {
 		tc.Close()
+		far.Close()
 		p.spoil("the command refused the recorder's certificate")
 		return
 	}
+	up, first, at := p.up.Clone(), make(chan net.Conn, 1), time.Now()
+	first <- far
+	up.Proxy = nil // dial goes through the caller's own proxy
+	up.DialContext = func(_ context.Context, _, addr string) (net.Conn, error) {
+		select {
+		case c := <-first:
+			if time.Since(at) < 5*time.Second {
+				return c, nil
+			}
+			c.Close()
+		default:
+		}
+		return p.dial(addr)
+	}
+	defer func() {
+		select {
+		case c := <-first:
+			c.Close()
+		default:
+		}
+	}()
 	one := &single{c: tc, done: make(chan struct{})}
-	srv := &http.Server{Handler: p.forward("https://" + host), ErrorLog: log.New(io.Discard, "", 0), ConnState: func(_ net.Conn, s http.ConnState) {
+	srv := &http.Server{Handler: p.forward("https://"+host, up), ErrorLog: log.New(io.Discard, "", 0), ConnState: func(_ net.Conn, s http.ConnState) {
 		if s == http.StateClosed || s == http.StateHijacked {
 			one.close()
 		}
@@ -280,10 +315,10 @@ func (p *Proxy) dial(addr string) (net.Conn, error) {
 }
 
 // forward sends a request on as it is and streams the answer back as it comes.
-func (p *Proxy) forward(base string) http.Handler {
+func (p *Proxy) forward(base string, up *http.Transport) http.Handler {
 	target, _ := url.Parse(base)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		e := &exchange{Exchange: Exchange{Method: r.Method, URL: base + r.URL.RequestURI()}, reqEnc: r.Header.Get("Content-Encoding")}
+		e := &exchange{want: r.ContentLength, Exchange: Exchange{Method: r.Method, URL: base + r.URL.RequestURI()}, reqEnc: r.Header.Get("Content-Encoding")}
 		if _, v, ok := strings.Cut(r.Header.Get("Authorization"), " "); ok {
 			p.mu.Lock()
 			p.clean.learn(v)
@@ -307,7 +342,7 @@ func (p *Proxy) forward(base string) http.Handler {
 		if r.Body != nil && r.Body != http.NoBody {
 			r.Body = &copying{ReadCloser: r.Body, p: p, to: &e.req}
 		}
-		(&httputil.ReverseProxy{Transport: p.up, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
+		(&httputil.ReverseProxy{Transport: up, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 			Rewrite: func(q *httputil.ProxyRequest) {
 				q.Out.URL.Scheme, q.Out.URL.Host = target.Scheme, target.Host
 				q.Out.Host = q.In.Host
@@ -355,7 +390,7 @@ func (c *copying) Read(b []byte) (int, error) {
 	}
 	if err == io.EOF {
 		c.end = true
-	} else if err != nil {
+	} else if err != nil && !(errors.Is(err, http.ErrBodyReadAfterClose) && !c.answer) { // the last look at a request that was sent
 		c.p.spoil("a connection failed")
 	}
 	return n, err
@@ -410,6 +445,9 @@ func (e *exchange) finish(cfg Config, c *cleaner, known *nodes) string {
 	if !ok1 || !ok2 {
 		return "too large"
 	}
+	if e.want > 0 && int64(len(reqRaw)) != e.want {
+		return "a request was not sent to its end"
+	}
 	req, ok1 := plain(reqRaw, e.reqEnc)
 	resp, ok2 := plain(respRaw, e.enc)
 	if !ok1 || !ok2 {
@@ -432,8 +470,16 @@ func (e *exchange) finish(cfg Config, c *cleaner, known *nodes) string {
 		}
 	}
 	for _, m := range linkRE.FindAllSubmatch(resp, -1) {
-		if elsewhere(strings.ReplaceAll(string(m[1]), `\/`, "/"), cfg) {
+		if len(cfg.refs(string(m[1]))) > 0 {
 			return "an answer named a repository not on the list"
+		}
+	}
+	if len(cfg.refs(e.URL)) > 0 || slices.ContainsFunc(kept, func(h string) bool { return len(cfg.refs(e.Headers[h])) > 0 }) {
+		return "an answer pointed to a repository not on the list"
+	}
+	if strings.Contains(u.Path, "/app/installations") && !strings.HasSuffix(u.Path, "/access_tokens") && e.Status == 200 {
+		if resp, ok1 = ownInstallations(resp, repos); !ok1 {
+			return "an answer named an installation not on the list"
 		}
 	}
 	if c.named(string(req)) || c.named(string(resp)) || c.named(e.URL) {
@@ -468,6 +514,25 @@ func (e *exchange) finish(cfg Config, c *cleaner, known *nodes) string {
 		e.Headers[k] = c.text(v)
 	}
 	return ""
+}
+
+// ownInstallations takes the installations of other owners out of an answer.
+func ownInstallations(b []byte, repos []string) ([]byte, bool) {
+	own := func(m json.RawMessage) bool {
+		var x struct{ Account struct{ Login string } }
+		return json.Unmarshal(m, &x) == nil && x.Account.Login != "" &&
+			slices.ContainsFunc(repos, func(r string) bool { return strings.HasPrefix(r, strings.ToLower(x.Account.Login)+"/") })
+	}
+	var all []json.RawMessage
+	if json.Unmarshal(b, &all) != nil {
+		return b, own(b)
+	}
+	keep := slices.DeleteFunc(slices.Clone(all), func(m json.RawMessage) bool { return !own(m) })
+	if len(keep) == len(all) {
+		return b, true
+	}
+	out, err := json.Marshal(keep)
+	return out, err == nil
 }
 
 // allowed reports whether a request concerns only listed repositories, or is one of the calls that name none.

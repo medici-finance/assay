@@ -15,7 +15,8 @@ var (
 	repoCall = regexp.MustCompile(`\brepository\s*\(([^)]*)\)`)
 	ownerArg = regexp.MustCompile(`\bowner\s*:\s*(?:"([^"]+)"|(\$owner)\b)`)
 	nameArg  = regexp.MustCompile(`\bname\s*:\s*(?:"([^"]+)"|(\$name)\b)`)
-	wideCall = regexp.MustCompile(`\b(?:organization|user|enterprise|repositories|repositoryOwner)\s*\(`)
+	wideCall = regexp.MustCompile(`\b(?:organization|user|enterprise|repositoryOwner|resource|nodes?)\s*\(\s*(?:login|url|slug|ids?\s*:\s*[\["])|\brepositories\b`)
+	viewerRE = regexp.MustCompile(`\bviewer\s*\{([^}]*)\}`)
 	wordRE   = regexp.MustCompile(`repo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
 	ownRE    = regexp.MustCompile(`^[\s{]*(?:query\b[^{]*\{\s*)?(?:viewer|rateLimit)\b`)
 )
@@ -54,11 +55,16 @@ func (n *nodes) ask(body []byte, repos []string) string {
 	if wideCall.MatchString(q.Query) {
 		return none
 	}
+	for _, m := range viewerRE.FindAllStringSubmatch(q.Query, -1) {
+		if f := strings.Fields(m[1]); slices.ContainsFunc(f, func(x string) bool { return x != "login" && x != "id" && x != "databaseId" }) {
+			return none
+		}
+	}
 	var walk func(k string, v any)
 	walk = func(k string, v any) {
 		switch v := v.(type) {
 		case string:
-			if l := strings.ToLower(k); strings.HasSuffix(l, "id") || strings.HasSuffix(l, "ids") {
+			if l := strings.ToLower(k); !strings.HasSuffix(l, "oid") && l != "clientmutationid" && strings.HasSuffix(strings.TrimSuffix(l, "s"), "id") {
 				ids = append(ids, v)
 			}
 			strs = append(strs, v)
@@ -86,10 +92,10 @@ func (n *nodes) ask(body []byte, repos []string) string {
 			return other
 		}
 	}
-	if len(names) > 0 {
-		return ""
+	if slices.ContainsFunc(ids, func(s string) bool { return !n.ids[s] }) {
+		return "a question used an id from elsewhere"
 	}
-	if len(ids) > 0 && !slices.ContainsFunc(ids, func(s string) bool { return !n.ids[s] }) || len(strs) == 0 && ownRE.MatchString(q.Query) {
+	if len(names) > 0 || len(ids) > 0 || len(strs) == 0 && ownRE.MatchString(q.Query) {
 		return ""
 	}
 	return none

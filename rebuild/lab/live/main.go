@@ -61,7 +61,7 @@ func store() string {
 func main() {
 	name := filepath.Base(os.Args[0])
 	if !strings.HasPrefix(name, "assay-record") {
-		shim(name)
+		shim()
 	}
 	if f := strings.Fields(os.Getenv(role)); len(f) == 2 && f[0] == "launch" {
 		relaunch(f[1])

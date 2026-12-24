@@ -25,13 +25,13 @@ var (
 	userRE  = regexp.MustCompile(`(https?://)[^/\s"'@\\]+@`)
 	pairRE  = regexp.MustCompile(`(?i)(["']?[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|credential|authorization)["']?\s*[:=]\s*["']?(?:bearer |basic |token )?)([A-Za-z0-9+/_=.\-]{16,})`)
 	mailRE  = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
-	signRE  = regexp.MustCompile(`((?:[?&]|\\\\u0026)(?i:sig|signature|token|access_token|jwt|key|x-amz-[a-z-]+|x-goog-[a-z-]+|se|sp|spr|sv|sr|st|skoid|sktid|ske|sks|skt|skv)=)[^&"'\\s\\\\]+`)
+	signRE  = regexp.MustCompile(`((?:[?&;]|\\u0026)(?i:sig|signature|token|access_token|jwt|key|x-amz-[a-z-]+|x-goog-[a-z-]+|se|sp|spr|sv|sr|st|skoid|sktid|ske|sks|skt|skv)=)[^&"'\s\\]+`)
 	nameRE  = regexp.MustCompile(`token|secret|passw|passphrase|(^|[_-])pass$|pwd|private|credential|api_?key|[_-]key$|^key$|_pat$|cookie|session_?id|auth|webhook|dsn|pem$|database_url|connection`)
-	hexRE   = regexp.MustCompile(`^[0-9a-f]{40}$|^[0-9a-f]{64}$`)
 )
 
 // cleaner removes the secrets it knows by value, the ones it knows by shape, and what identifies this person and machine.
 type cleaner struct {
+	cfg     Config
 	secrets []string
 	paths   []string // old, new pairs, longest first
 	names   []string // repositories that must not be named, in lower case
@@ -146,6 +146,14 @@ func (c *cleaner) learnFields(s string) {
 func (c *cleaner) others(settings string, repos []string) {
 	for _, l := range strings.Split(settings, "\n") {
 		k, v, ok := strings.Cut(l, "=")
+		if ok && strings.Contains(k, "WITHHELD_IDENTIFIERS") {
+			for _, n := range strings.FieldsFunc(v, func(r rune) bool { return strings.ContainsRune(",; \t\"'", r) }) {
+				if n = strings.ToLower(n); len(n) > 2 && !slices.Contains(c.names, n) {
+					c.names = append(c.names, n)
+				}
+			}
+			continue
+		}
 		if !ok || !strings.Contains(k, "REPO") && !strings.Contains(k, "PROJECT") && !strings.Contains(k, "ROOTS") && !strings.Contains(k, "CHECKOUTS") {
 			continue
 		}
@@ -165,6 +173,18 @@ func (c *cleaner) others(settings string, repos []string) {
 func (c *cleaner) named(s string) bool {
 	l := strings.ToLower(s)
 	return slices.ContainsFunc(c.names, func(n string) bool { return strings.Contains(l, n) })
+}
+
+// rename gives every repository that is not on the list a made-up name.
+func (c *cleaner) rename(s string) string {
+	for _, n := range c.cfg.refs(s) {
+		if !strings.HasPrefix(n, "other/repo-") {
+			to := "other/repo-" + c.tag(strings.ToLower(n))
+			s = strings.ReplaceAll(s, n, to)
+			s = strings.ReplaceAll(s, strings.ReplaceAll(n, "/", `\/`), strings.ReplaceAll(to, "/", `\/`))
+		}
+	}
+	return s
 }
 
 // tag is a short name that stays the same within one store and cannot be turned back.
@@ -204,6 +224,7 @@ func (c *cleaner) text(s string) string {
 			s = strings.ReplaceAll(s, e, "SCRUBBED")
 		}
 	}
+	s = c.rename(s)
 	s = tokenRE.ReplaceAllStringFunc(s, dummy)
 	s = pemRE.ReplaceAllString(s, "SCRUBBED-KEY")
 	s = otherRE.ReplaceAllString(s, "SCRUBBED")
@@ -211,7 +232,7 @@ func (c *cleaner) text(s string) string {
 	s = userRE.ReplaceAllString(s, "${1}")
 	s = pairRE.ReplaceAllStringFunc(s, func(m string) string {
 		p := pairRE.FindStringSubmatch(m)
-		if hexRE.MatchString(p[2]) || strings.HasSuffix(p[2], strings.Repeat("0", 36)) {
+		if strings.HasSuffix(p[2], strings.Repeat("0", 36)) {
 			return m
 		}
 		return p[1] + "SCRUBBED"
@@ -233,7 +254,7 @@ func (c *cleaner) text(s string) string {
 func (c *cleaner) leaks(b []byte) bool {
 	s := string(b)
 	un := strings.NewReplacer(`\n`, "\n", `\"`, `"`, `\\`, `\`, `\/`, "/").Replace(s)
-	if c.named(un) {
+	if c.named(un) || slices.ContainsFunc(c.cfg.refs(un), func(n string) bool { return !strings.HasPrefix(n, "other/repo-") }) {
 		return true
 	}
 	for _, t := range []string{s, un} {
