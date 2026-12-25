@@ -60,7 +60,11 @@ func runCellctlSuiteFrom(t *testing.T, start suiteStart, suite string, tools []s
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(tmp) })
+	t.Cleanup(func() {
+		if err := os.RemoveAll(tmp); err != nil {
+			t.Errorf("removing the scratch folder: %v", err)
+		}
+	})
 	cmd.Dir = tmp
 	if start.dir != "" {
 		cmd.Dir = start.dir

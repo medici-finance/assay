@@ -77,7 +77,11 @@ func TestTmuxWindowsAnyLocale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("removing the scratch folder: %v", err)
+		}
+	})
 	run := func(locale string) func(string, ...string) ([]byte, error) {
 		return func(_ string, args ...string) ([]byte, error) {
 			cmd := exec.Command(tmux, append([]string{"-S", filepath.Join(dir, "s"), "-f", "/dev/null"}, args...)...)
