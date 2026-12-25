@@ -60,6 +60,7 @@ func noRedirects(hc *http.Client) *http.Client {
 type apiResponse struct {
 	Status int
 	Body   []byte
+	More   bool // the forge names another page of this list
 }
 
 // do sends one request. A transport failure is returned as an error naming method and path
@@ -119,7 +120,7 @@ func (c *apiClient) send(method, path, contentType string, rdr io.Reader) (apiRe
 	if err != nil {
 		return apiResponse{Status: resp.StatusCode}, fmt.Errorf("%s %s: read response: %v", method, path, err)
 	}
-	return apiResponse{Status: resp.StatusCode, Body: b}, nil
+	return apiResponse{Status: resp.StatusCode, Body: b, More: deskkit.HasNextPage(resp.Header)}, nil
 }
 
 // redactURLError strips a *url.Error down to its underlying cause: the URL it carries is the

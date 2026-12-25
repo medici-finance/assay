@@ -34,7 +34,7 @@ var dora = query{
 		}
 		return out
 	},
-	groups: (*Q).activeStreams, shape: listed, in: "streams", name: "stream", needs: partHistory,
+	groups: (*Q).activeStreams, shape: listed, in: "streams", name: "stream", needs: []string{partHistory},
 	cols: []col{
 		{"finished", ofKind("done")},
 		{"per_week", func(x *Q, _ string, s items) any {
@@ -56,6 +56,10 @@ func intervals(x *Q, kind string) (out items) {
 }
 
 func doraTiming(x *Q) Obj {
+	if why := x.unread(partIntervals); why != "" {
+		none := Obj{{"state", stateUnknown}, {"n", nil}}
+		return append(x.head(), Field{"reason", why}, Field{"change_lead_time", none}, Field{"time_to_restore", none})
+	}
 	return append(x.head(), Field{"change_lead_time", hours(intervals(x, "lead"))}, Field{"time_to_restore", hours(intervals(x, "restore"))})
 }
 

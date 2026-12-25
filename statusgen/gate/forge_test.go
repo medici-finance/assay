@@ -16,15 +16,47 @@ import (
 
 // recorded is a forge that answers in the words of the read verb, and only what it is asked.
 type recorded struct {
-	lists map[string]string            // kind → the answer for the repository
-	items map[string]map[string]string // kind and flag → number → the fields of its answer
-	down  string                       // the one kind that fails
+	lists  map[string]string            // kind → the answer for the repository
+	items  map[string]map[string]string // kind and flag → number → the fields of its answer
+	down   string                       // the one kind that fails
+	git    *tree.Git
+	main   *tree.Git         // what of it has landed
+	held   map[string]string // commit → the number of its pull request, which gives no merge
+	mute   bool              // it says nothing of signatures, as the read of GitLab does not
+	opener fact.Actor        // of every pull request that holds a commit; unset: the commit's author
 }
 
 func (r recorded) run(_ context.Context, _ string, args ...string) ([]byte, error) {
 	kind := args[0]
 	if kind == r.down {
 		return nil, fmt.Errorf("refused")
+	}
+	if kind == "commit" {
+		var out []string
+		for i := 3; i+1 < len(args); i += 2 {
+			by, held := builder, ""                     // a commit on main itself is on no pull request
+			if c := r.git.ByHash[args[i+1]]; c == nil { // a part of a squash
+				held = `{"number":901,"mergeCommitSha":"another","author":` + account(by) + `}`
+			} else if by = c.Author; r.main.ByHash[c.Hash] == nil {
+				held = `{"number":900,"mergeCommitSha":"","author":` + account(by) + `}`
+			} else if in := r.main.Landing[c]; in != nil && in != c {
+				held = `{"number":` + strconv.Itoa(in.PR) + `,"mergeCommitSha":"` + in.Hash + `","author":` + account(by) + `}`
+			} else if k := strconv.Itoa(c.PR); r.items["change--change"][k] != "" {
+				held = `{"number":` + k + `,"mergeCommitSha":"` + c.Hash + `","author":` + account(by) + `}`
+			}
+			word := `true,"committer":{"login":"web-flow","id":19864447,"type":"User"}`
+			if r.mute {
+				word = `null,"committer":null`
+			}
+			if n := r.held[args[i+1]]; n != "" {
+				held = `{"number":` + n + `,"author":` + account(by) + `}`
+			}
+			if r.opener.Kind != "" {
+				held = strings.Replace(held, account(by), account(r.opener), 1)
+			}
+			out = append(out, fmt.Sprintf(`{"repo":"acme/app","sha":%q,"verified":%s,"author":%s,"changes":[%s]}`, args[i+1], word, account(by), held))
+		}
+		return []byte(`{"schema":1,"commits":[` + strings.Join(out, ",") + `]}`), nil
 	}
 	if l, ok := r.lists[kind]; ok {
 		return []byte(`{"schema":1,"repos":[{"repo":"acme/app",` + l + `}]}`), nil
@@ -42,7 +74,8 @@ func (r recorded) run(_ context.Context, _ string, args ...string) ([]byte, erro
 }
 
 func (w *world) ask(r recorded) {
-	need := forge.NeedOf(w.Tree)
+	need := forge.NeedOf(w.Tree, New(w.Tree).Hinges)
+	r.git, r.main = w.Git, w.Landed()
 	need.Run = r.run
 	w.Forge = forge.Load(context.Background(), need)
 }
@@ -66,6 +99,15 @@ func (r recorded) issue(n int, body, comments string) {
 	r.items["comments--issue"][k] = `"comments":[` + comments + `]`
 }
 
+// add puts one more comment on a pull request.
+func (r recorded) add(pr string, id int, by fact.Actor, w *world, body string) {
+	said := strings.TrimSuffix(strings.TrimPrefix(r.items["comments--change"][pr], `"comments":[`), "]")
+	if said != "" {
+		said += ","
+	}
+	r.items["comments--change"][pr] = `"comments":[` + said + comment(id, by, w.at(900+id), body) + `]`
+}
+
 // merged adds a pull request that the reviewer approved, and lists it with the merged ones.
 func (r recorded) merged(c *tree.Commit, body string) string {
 	k, head, at := strconv.Itoa(c.PR), "head"+strconv.Itoa(c.PR), c.At.Format(time.RFC3339)
@@ -75,12 +117,13 @@ func (r recorded) merged(c *tree.Commit, body string) string {
 	r.items["change-trust--change"][k] = `"trust":{"bodyHistoryKnown":true}`
 	r.items["reviews--change"][k] = fmt.Sprintf(`"reviews":[{"authorLogin":%q,"authorId":%d,"state":"APPROVED","commitId":%q,"submittedAt":%q}]`,
 		reviewer.Login, reviewer.UID, head, c.At.Add(-time.Minute).Format(time.RFC3339))
+	r.items["change-commits--change"][k] = `"changeCommits":{"complete":true,"commits":[{"sha":"part of ` + k + `","verified":false,"author":` + account(builder) + `}]}`
 	return `{"number":` + k + `,` + change + `}`
 }
 
 func newRecorded() recorded {
 	r := recorded{lists: map[string]string{"changes": `"incomplete":true,"changes":[]`, "issue-list": `"incomplete":false,"issues":[]`}, items: map[string]map[string]string{}}
-	for _, k := range []string{"issue--issue", "comments--issue", "issue-states--issue", "label-events--issue", "trust--issue", "change--change", "comments--change", "reviews--change", "change-trust--change"} {
+	for _, k := range []string{"issue--issue", "comments--issue", "issue-states--issue", "label-events--issue", "trust--issue", "change--change", "comments--change", "reviews--change", "change-trust--change", "change-commits--change"} {
 		r.items[k] = map[string]string{}
 	}
 	return r
@@ -99,7 +142,7 @@ func TestTheNormalReadIsEnough(t *testing.T) {
 		"reconcile: a ruling typed on the decision issue": {fact.Implemented, func(w *world, r recorded) *world {
 			b := w.brief("1", func(b *tree.Brief) { guardedBrief(b); b.DecisionIssue = 7 })
 			r.issue(7, marker, comment(70, ada, w.at(1), "approve x/1 design"))
-			w.deliver(b, builder)
+			r.merged(w.deliver(b, builder), "")
 			return w
 		}, "comments"},
 		"feature merge: the ruling its record links": {fact.Implemented, func(w *world, r recorded) *world {
@@ -129,8 +172,8 @@ func TestTheNormalReadIsEnough(t *testing.T) {
 			w.close(card, ada)
 			r.merged(w.Git.ByHash[w.ByID["x/01"].State.Delivery.Delivery.Merge], "")
 			said := w.Forge.Issues[7]
-			r.issue(7, said.Body, comment(70, ada, said.Comments[0].At, said.Comments[0].Body))
-			open, shut := card.Created.Format(time.RFC3339), card.States[0].At.Format(time.RFC3339)
+			r.issue(7, said.Body, comment(70, ada, first(said.Comments).At, first(said.Comments).Body))
+			open, shut := card.Created.Format(time.RFC3339), first(card.States).At.Format(time.RFC3339)
 			k := strconv.Itoa(card.Number)
 			r.lists["issue-list"] = fmt.Sprintf(`"incomplete":false,"issues":[{"number":%s,"state":"closed","title":"verify-gate: x/01 — Do it","createdAt":%q,"closedAt":%q}]`, k, open, shut)
 			r.items["issue--issue"][k] = `"issue":{"state":"closed","body":` + quote(card.Body) + `,"author":` + account(writer) + `}`
@@ -152,11 +195,11 @@ func TestTheNormalReadIsEnough(t *testing.T) {
 			w.push(builder, "app/main.go")
 			w.add(w.ByID["x/1"], fact.Event{Kind: fact.KDelivery, By: builder, Delivery: &fact.Delivery{}}, builder)
 			w = w.land()
-			r.merged(w.Git.ByHash[w.Git.Head], "")
+			r.merged(w.Git.ByHash[w.Base.Rev], "")
 			b := w.ByID["x/1"]
 			w.add(b, w.result(b, fact.Pass, w.Base.Rev), verifier)
 			return w
-		}, ""},
+		}, "commit"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRecorded()
@@ -179,11 +222,11 @@ func TestTheNormalReadIsEnough(t *testing.T) {
 // pull request that it does have. What it lacks is not known to be missing.
 func TestReconcileReadsAListThatIsCutOff(t *testing.T) {
 	w := newWorld()
-	b := w.brief("1", nil)
+	b := w.brief("01", nil)
 	m := w.push(builder, "app/main.go")
 	m.PR = 30
 	r := newRecorded()
-	r.lists["changes"] = `"incomplete":true,"changes":[` + r.merged(m, "Brief: x/1") + `]`
+	r.lists["changes"] = `"incomplete":true,"changes":[` + r.merged(m, "Brief: x/01") + `]`
 	w.ask(r)
 	events, skips := Reconcile(w.Tree, writer)
 	if len(events) != 2 || events[0].Delivery == nil || events[0].Delivery.Merge != m.Hash || events[1].State.To != fact.Implemented || len(skips) != 0 {

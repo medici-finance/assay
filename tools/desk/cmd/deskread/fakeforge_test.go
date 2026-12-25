@@ -1,0 +1,398 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+type obj = map[string]any
+
+// fakeHub is one set of issues and changes behind both of the forge's interfaces. A GraphQL query
+// is really evaluated, so a field that a query forgets is missing from its answer, and a list
+// ends where the query says.
+type fakeHub struct {
+	*httptest.Server
+	issues, changes map[int]obj // in the words of the GraphQL schema
+	mu              sync.Mutex
+	rest, graph     int
+	before          func(w http.ResponseWriter, query string, vars obj) bool // answers instead
+	after           func(answer obj)                                         // changes the answer
+	header          func(h http.Header, path string)
+}
+
+func newFakeHub(t *testing.T) *fakeHub {
+	h := &fakeHub{issues: map[int]obj{}, changes: map[int]obj{}}
+	h.Server = httptest.NewServer(http.HandlerFunc(h.serve))
+	t.Cleanup(h.Close)
+	return h
+}
+
+func (h *fakeHub) sent() (rest, graph int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.rest, h.graph
+}
+
+func (h *fakeHub) reset() { h.mu.Lock(); defer h.mu.Unlock(); h.rest, h.graph = 0, 0 }
+
+var itemPath = regexp.MustCompile(`^/repos/` + ciRepo + `/(issues|pulls)(?:/(\d+)(?:/(reviews|timeline|comments))?)?$`)
+
+func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if h.header != nil {
+		h.header(w.Header(), r.URL.Path)
+	}
+	if r.URL.Path == "/graphql" {
+		h.mu.Lock()
+		h.graph++
+		h.mu.Unlock()
+		var in struct {
+			Query     string
+			Variables obj
+		}
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &in)
+		if h.before != nil && h.before(w, in.Query, in.Variables) {
+			return
+		}
+		out := h.answer(in.Query, in.Variables)
+		if h.after != nil {
+			h.after(out)
+		}
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
+	h.mu.Lock()
+	h.rest++
+	h.mu.Unlock()
+	m := itemPath.FindStringSubmatch(r.URL.Path)
+	if m == nil || r.Method != http.MethodGet {
+		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+		return
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+	send := func(list []any) {
+		from := min((max(page, 1)-1)*size, len(list))
+		_ = json.NewEncoder(w).Encode(list[from:min(from+size, len(list))])
+	}
+	n, _ := strconv.Atoi(m[2])
+	at := h.changes[n]
+	if m[1] == "issues" && at == nil {
+		at = h.issues[n]
+	}
+	switch {
+	case m[2] == "":
+		list := []any{}
+		for k := 1; k < 10000; k++ {
+			if i := h.issues[k]; i != nil && i["state"] == "OPEN" {
+				list = append(list, restOf(i))
+			}
+		}
+		send(list)
+	case at == nil:
+		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+	case m[3] == "comments":
+		list := []any{}
+		for _, x := range at["comments"].([]any) {
+			x := x.(obj)
+			list = append(list, obj{"id": x["databaseId"], "updated_at": x["updatedAt"], "user": restUser(x["author"])})
+		}
+		send(list)
+	case m[3] == "timeline":
+		send([]any{})
+	case m[3] == "reviews":
+		list := []any{}
+		for _, x := range at["reviews"].([]any) {
+			x := x.(obj)
+			_, id, _ := strings.Cut(x["url"].(string), "#pullrequestreview-")
+			num, _ := strconv.Atoi(id)
+			list = append(list, obj{"id": num, "html_url": x["url"], "state": x["state"], "body": x["body"],
+				"submitted_at": x["submittedAt"], "commit_id": x["commit"].(obj)["oid"], "user": restUser(x["author"])})
+		}
+		send(list)
+	default:
+		_ = json.NewEncoder(w).Encode(restOf(at))
+	}
+}
+
+// restUser is an account as the other interface writes it; a deleted one becomes the forge's ghost.
+func restUser(a any) obj {
+	who, _ := a.(obj)
+	if who == nil {
+		return obj{"login": "ghost", "id": 10137, "type": "User"}
+	}
+	login := who["login"].(string)
+	if who["__typename"] == "Bot" {
+		login += "[bot]"
+	}
+	id := who["databaseId"]
+	if id == nil {
+		id = who["restId"]
+	}
+	return obj{"login": login, "id": id, "type": who["__typename"]}
+}
+
+func restOf(x obj) obj {
+	out := obj{"number": x["number"], "title": x["title"], "body": x["body"], "html_url": x["url"], "user": restUser(x["author"]),
+		"state": strings.ToLower(x["state"].(string)), "created_at": x["createdAt"], "updated_at": x["updatedAt"], "labels": x["labels"]}
+	if x["__typename"] == "Issue" {
+		closes := []any{}
+		for _, e := range x["timelineItems"].([]any) {
+			if e.(obj)["__typename"] == "ClosedEvent" {
+				closes = append(closes, e)
+			}
+		}
+		if len(closes) > 0 {
+			out["closed_by"] = restUser(closes[len(closes)-1].(obj)["actor"])
+		}
+		return out
+	}
+	if x["state"] == "MERGED" {
+		out["state"] = "closed"
+	}
+	repo := func(key string) any {
+		if r, _ := x[key].(obj); r != nil {
+			return obj{"full_name": r["nameWithOwner"]}
+		}
+		return nil
+	}
+	out["draft"], out["merged"], out["merged_at"], out["changed_files"] = x["isDraft"], x["merged"], x["mergedAt"], x["changedFiles"]
+	out["merge_commit_sha"] = "a-test-merge"
+	if c, _ := x["mergeCommit"].(obj); c != nil {
+		out["merge_commit_sha"] = c["oid"]
+	}
+	out["head"] = obj{"sha": x["headRefOid"], "ref": x["headRefName"], "repo": repo("headRepository")}
+	out["base"] = obj{"ref": x["baseRefName"], "repo": repo("baseRepository")}
+	out["pull_request"] = obj{"url": x["url"]}
+	return out
+}
+
+// --- the evaluator ---
+
+type gqlField struct {
+	alias, name, on string // on: an inline fragment's type
+	args            map[string]string
+	when            string // the variable of @include
+	sub             []gqlField
+}
+
+type gqlText struct {
+	words []string
+	frags map[string][]gqlField
+}
+
+var gqlWord = regexp.MustCompile(`\.\.\.|@?\$?\w+|[{}()\[\]:!]`)
+
+func (g *gqlText) next() string {
+	if len(g.words) == 0 {
+		panic("the query ends too early")
+	}
+	w := g.words[0]
+	g.words = g.words[1:]
+	return w
+}
+
+func (g *gqlText) take(w string) {
+	if got := g.next(); got != w {
+		panic(fmt.Sprintf("the query has %q where %q belongs", got, w))
+	}
+}
+
+func (g *gqlText) until(w string) (all []string) {
+	for x := g.next(); x != w; x = g.next() {
+		all = append(all, x)
+	}
+	return all
+}
+
+func (g *gqlText) fields() (out []gqlField) {
+	g.take("{")
+	for g.words[0] != "}" {
+		f := gqlField{args: map[string]string{}}
+		if g.words[0] == "..." {
+			g.next()
+			if w := g.next(); w != "on" {
+				out = append(out, g.frags[w]...)
+				continue
+			}
+			f.on = g.next()
+			f.sub = g.fields()
+			out = append(out, f)
+			continue
+		}
+		f.name = g.next()
+		f.alias = f.name
+		if g.words[0] == ":" {
+			g.next()
+			f.name = g.next()
+		}
+		if g.words[0] == "(" {
+			g.next()
+			all := g.until(")")
+			for i := 0; i < len(all); i++ {
+				if i+1 < len(all) && all[i+1] == ":" {
+					f.args[all[i]] = ""
+					f.args["last word"] = all[i]
+					i++
+					continue
+				}
+				f.args[f.args["last word"]] += all[i] + " "
+			}
+		}
+		if g.words[0] == "@include" {
+			all := g.until(")")
+			f.when = all[len(all)-1][1:]
+		}
+		if g.words[0] == "{" {
+			f.sub = g.fields()
+		}
+		out = append(out, f)
+	}
+	g.next()
+	return out
+}
+
+func (h *fakeHub) answer(query string, vars obj) (out obj) {
+	defer func() {
+		if why := recover(); why != nil {
+			out = obj{"errors": []any{obj{"message": fmt.Sprint(why)}}}
+		}
+	}()
+	g := &gqlText{words: gqlWord.FindAllString(query, -1), frags: map[string][]gqlField{}}
+	for g.words[0] == "fragment" {
+		g.next()
+		name := g.next()
+		g.take("on")
+		g.next()
+		g.frags[name] = g.fields()
+	}
+	g.take("query")
+	for g.words[0] != "{" {
+		g.next()
+	}
+	if vars["owner"].(string)+"/"+vars["name"].(string) != ciRepo {
+		return obj{"data": obj{"repository": nil}, "errors": []any{obj{"type": "NOT_FOUND", "message": "no such repository", "path": []any{"repository"}}}}
+	}
+	data, errs := obj{}, []any{}
+	for _, top := range g.fields() {
+		repo := obj{}
+		for _, f := range top.sub {
+			if f.when != "" && vars[f.when] != true {
+				continue
+			}
+			if f.name == "nameWithOwner" {
+				repo[f.alias] = ciRepo
+				continue
+			}
+			if f.name == "issues" || f.name == "pullRequests" {
+				all := []any{}
+				for n := 1; n < 10000; n++ {
+					if x := map[string]map[int]obj{"issues": h.issues, "pullRequests": h.changes}[f.name][n]; x != nil && wanted(x, f, vars) {
+						all = append(all, x)
+					}
+				}
+				repo[f.alias] = value(all, f, vars)
+				continue
+			}
+			from := map[string]map[int]obj{"issue": h.issues, "pullRequest": h.changes}[f.name]
+			num, _ := vars[strings.TrimPrefix(strings.TrimSpace(f.args["number"]), "$")].(float64)
+			if x := from[int(num)]; x != nil {
+				repo[f.alias] = value(x, f, vars)
+				continue
+			}
+			repo[f.alias] = nil
+			errs = append(errs, obj{"type": "NOT_FOUND", "path": []any{"repository", f.alias}, "message": fmt.Sprintf("Could not resolve to a node with the number of %v.", num)})
+		}
+		data[top.alias] = repo
+	}
+	out = obj{"data": data}
+	if len(errs) > 0 {
+		out["errors"] = errs
+	}
+	return out
+}
+
+func wanted(x obj, f gqlField, vars obj) bool {
+	ask := func(arg string) string {
+		w := strings.TrimSpace(f.args[arg])
+		if v, ok := vars[strings.TrimPrefix(w, "$")]; ok && strings.HasPrefix(w, "$") {
+			return fmt.Sprint(v)
+		}
+		return w
+	}
+	has := ask("labels") == "" || ask("labels") == "<nil>"
+	for _, l := range x["labels"].([]any) {
+		has = has || strings.Contains(ask("labels"), l.(obj)["name"].(string))
+	}
+	return has && (ask("states") == "" || strings.Contains(ask("states"), x["state"].(string)))
+}
+
+func value(v any, f gqlField, vars obj) any {
+	switch v := v.(type) {
+	case obj:
+		if v == nil {
+			return nil
+		}
+		if len(f.sub) == 0 {
+			panic("no fields are asked of " + f.name)
+		}
+		out := obj{}
+		for _, s := range f.sub {
+			if s.on != "" {
+				if s.on == v["__typename"] {
+					for k, x := range value(v, s, vars).(obj) {
+						out[k] = x
+					}
+				}
+				continue
+			}
+			x, known := v[s.name]
+			if !known {
+				panic(fmt.Sprintf("%v has no field %s", v["__typename"], s.name))
+			}
+			out[s.alias] = value(x, s, vars)
+		}
+		return out
+	case []any:
+		var list []any
+		for _, x := range v {
+			kind := regexp.MustCompile(`([a-z])([A-Z])`).ReplaceAllString(fmt.Sprint(x.(obj)["__typename"]), "${1}_$2")
+			if want := f.args["itemTypes"]; want == "" || strings.Contains(want, strings.ToUpper(kind)) {
+				list = append(list, x)
+			}
+		}
+		number := func(arg string) int {
+			w := strings.TrimSpace(f.args[arg])
+			if x, ok := vars[strings.TrimPrefix(w, "$")]; ok && strings.HasPrefix(w, "$") {
+				w = fmt.Sprint(x)
+			}
+			n, _ := strconv.Atoi(w)
+			return n
+		}
+		from, to := number("after"), 0
+		if last := number("last"); last > 0 {
+			from, to = max(0, len(list)-last), len(list)
+		} else if to = min(len(list), from+number("first")); number("first") == 0 {
+			panic("the list " + f.name + " is asked without a length")
+		}
+		nodes := []any{}
+		for _, s := range f.sub {
+			if s.name == "nodes" {
+				for _, x := range list[from:to] {
+					nodes = append(nodes, value(x, s, vars))
+				}
+			}
+		}
+		return obj{"nodes": nodes, "totalCount": len(list), "pageInfo": obj{"hasNextPage": to < len(list), "endCursor": strconv.Itoa(to)}}
+	}
+	return v
+}

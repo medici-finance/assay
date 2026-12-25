@@ -29,7 +29,7 @@ var historyRoots = []string{"docs/", "changelog/"}
 // readHistory is the one pass over the log.
 func readHistory(ctx context.Context, root, rev string) *Git {
 	g := &Git{ByHash: map[string]*Commit{}, Delivered: map[fact.ID][]*Commit{}, Touched: map[string]*Commit{}}
-	cmd := GitCmd(ctx, root, "log", "--no-renames", "--relative", "--name-only", logFormat, rev, "--")
+	cmd := GitCmd(ctx, root, "log", "--no-renames", "--relative", "--raw", "--no-abbrev", logFormat, rev, "--")
 	p, err := cmd.StdoutPipe()
 	if err == nil {
 		err = cmd.Start()
@@ -53,6 +53,9 @@ func readHistory(ctx context.Context, root, rev string) *Git {
 			if body = append(append(body, b...), '\n'); !inBody && named {
 				c.claim(body)
 			}
+			if !inBody {
+				c.titled(body)
+			}
 			if !inBody && legacy.JobSubject(c.Subject) {
 				c.body = string(body)
 			}
@@ -68,12 +71,23 @@ func readHistory(ctx context.Context, root, rev string) *Git {
 		if c == nil || len(b) == 0 {
 			continue
 		}
+		change, b, ok := bytes.Cut(b, []byte{'\t'}) // :<mode> <mode> <blob> <blob> <letter>
+		if !ok {
+			continue
+		}
 		f, ok := names[string(b)]
 		if !ok {
 			f = string(b)
 			names[f], g.Touched[f] = f, c
 		}
 		c.Files = append(c.Files, f)
+		if x := strings.Fields(string(change)); isRecord(f) && len(x) == 5 {
+			if x[4] == "D" {
+				c.Gone = append(c.Gone, Written{f, x[2]})
+			} else {
+				c.Wrote = append(c.Wrote, Written{f, x[3]})
+			}
+		}
 		c.Code = c.Code || !kept(b) && f != "STATUS.md"
 	}
 	g.Err = sc.Err()
@@ -145,6 +159,18 @@ func parseCommit(l string) *Commit {
 	return c
 }
 
+// titled reads the brief off the title, which the merge button writes below its own line.
+func (c *Commit) titled(message []byte) {
+	title := c.Subject
+	if strings.HasPrefix(title, "Merge pull request #") {
+		_, body, _ := strings.Cut(string(message), "\n")
+		title, _, _ = strings.Cut(strings.TrimSpace(body), "\n")
+	}
+	if n := titleRe.FindStringSubmatch(title); n != nil {
+		c.Title = fact.ID(n[1])
+	}
+}
+
 // claim adds the `Brief:` lines git does not call trailers: a squash merge puts the
 // co-authors in a paragraph of their own below them.
 func (c *Commit) claim(message []byte) {
@@ -173,9 +199,6 @@ func actorOf(email, name string) fact.Actor {
 	}
 	return a
 }
-
-// ActorOf is the identity a commit by this author would be credited to.
-func ActorOf(email, name string) fact.Actor { return actorOf(email, name) }
 
 func subjectPR(s string) int {
 	if r, ok := strings.CutPrefix(s, "Merge pull request #"); ok {
@@ -209,6 +232,9 @@ func (g *Git) Chain() []*Commit {
 // name resolves the `Brief:` trailers.
 func (g *Git) name(own func(string) (fact.ID, bool)) {
 	for _, c := range g.Commits {
+		if c.Title != "" {
+			c.Title, _ = own(string(c.Title))
+		}
 		for _, v := range c.Trailers["brief"] {
 			for _, r := range strings.Split(v, ",") {
 				if id, ok := own(strings.TrimSpace(r)); ok && !slices.Contains(c.Briefs, id) {
@@ -219,45 +245,154 @@ func (g *Git) name(own func(string) (fact.ID, bool)) {
 	}
 }
 
-// Carrier is the first-parent commit that brought a record in, or the newest edit of any other
-// path; nil when unknown.
-func (g *Git) Carrier(path string) *Commit { return g.Landing[g.Recorder(path)] }
+// Written is a record file with exactly this content, by git's id of it.
+type Written struct{ Path, Blob string }
 
-// Recorder is the commit a landed record was written in, and for any other path the newest one.
-// The name of a record is bound to its content, so it is the same record wherever a later change
-// moves or restores it. A history that was cut off does not say who came first.
-func (g *Git) Recorder(p string) *Commit {
-	if n := recordName(p); n == "" {
-		return g.Touched[p]
-	} else if !g.Shallow {
-		return g.Records[n]
+// Carrier is the first-parent commit that brought a record in; nil when unknown.
+func (g *Git) Carrier(e *fact.Event) *Commit { return g.Landing[g.Recorder(e)] }
+
+// Recorder is the commit that wrote a landed record: the first to land with exactly this content
+// under exactly this path. One that only moved the file there, unchanged, is passed over for the
+// writer. A history that was cut off does not say who came first.
+func (g *Git) Recorder(e *fact.Event) *Commit {
+	if g.Shallow {
+		return nil
+	}
+	at := Written{e.Src, e.Blob}
+	for range len(g.Records) {
+		c := g.Records[at]
+		if c == nil {
+			return nil
+		}
+		from, moved := c.moved(at)
+		if !moved {
+			return c
+		}
+		at = from
 	}
 	return nil
 }
 
-func recordName(p string) string {
-	if strings.HasPrefix(p, "docs/") && strings.Contains(p, "/records/") && strings.HasSuffix(p, ".json") {
-		return path.Base(p)
+// moved says under which path the commit found the file that it left unchanged under another.
+func (c *Commit) moved(to Written) (Written, bool) {
+	i := slices.IndexFunc(c.Gone, func(g Written) bool { return g.Blob == to.Blob && path.Base(g.Path) == path.Base(to.Path) })
+	if i < 0 {
+		return to, false
 	}
-	return ""
+	return c.Gone[i], true
+}
+
+// Recorder is who wrote a record that was there before the change against Base, which may move it.
+func (t *Tree) Recorder(e *fact.Event) *Commit {
+	if c := t.Landed().Recorder(e); c != nil || t.Git == nil {
+		return c
+	}
+	return t.Git.Recorder(e)
+}
+
+// Adder is the commit of the change against Base that wrote a record; nil when there is none, or
+// when several people did and nobody can tell whose word it is.
+func (t *Tree) Adder(e *fact.Event) *Commit {
+	if t.Git == nil {
+		return nil
+	}
+	landed := t.Landed().ByHash
+	var out *Commit
+	for _, c := range t.Git.Commits {
+		if landed[c.Hash] == nil && slices.Contains(c.Wrote, Written{e.Src, e.Blob}) {
+			if out != nil && out.Email != c.Email {
+				return nil
+			}
+			out = c
+		}
+	}
+	return out
+}
+
+// Writers are the commits that may have written a record: where it landed, and where this change adds it.
+func (t *Tree) Writers(e *fact.Event) (out []*Commit) {
+	if t.Git == nil || e.Src == "" {
+		return nil
+	}
+	for _, c := range []*Commit{t.Recorder(e), t.Adder(e)} {
+		if c != nil && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// importFile holds what the conversion of one brief read from its old tables.
+const importFile = "import.jsonl"
+
+func isRecord(p string) bool {
+	return strings.HasPrefix(p, "docs/") && strings.Contains(p, "/records/") && strings.HasSuffix(p, ".json")
 }
 
 // record finds the first landing of each record. The order is that of the landings, never of the
-// dates, which whoever commits can choose.
+// dates, which whoever commits can choose. Of two people who write the same in one landing neither
+// is the first.
 func (g *Git) record(landed []landing) {
-	at := map[*Commit]int{}
-	for i, l := range landed {
+	g.Records = map[Written]*Commit{}
+	for _, l := range landed {
+		here := map[Written]*Commit{}
 		for _, c := range l.commits {
-			at[c] = i
-		}
-	}
-	g.Records = map[string]*Commit{}
-	for _, c := range g.Commits {
-		for _, f := range c.Files {
-			if n := recordName(f); n != "" && (g.Records[n] == nil || at[c] < at[g.Records[n]]) {
-				g.Records[n] = c
+			for _, w := range c.Wrote {
+				if old, ok := here[w]; ok && (old == nil || old.Email != c.Email) {
+					here[w] = nil
+				} else {
+					here[w] = c
+				}
 			}
 		}
+		for w, c := range here {
+			if _, ok := g.Records[w]; !ok {
+				g.Records[w] = c
+			}
+		}
+	}
+}
+
+// conversion is the first landing that brought in converted records, and the same again as whole if it
+// left no brief of its time to a later one. A history that was cut off does not say what came first.
+func (g *Git) conversion(landed []landing) (first, whole *Commit) {
+	if g.Shallow {
+		return nil, nil
+	}
+	const never = 1 << 30
+	at, imports, born := never, map[string]int{}, map[string]int{}
+	for i, l := range landed {
+		for _, c := range l.commits {
+			for _, f := range c.Files {
+				dir, name := path.Split(f)
+				switch p := strings.Split(strings.TrimSuffix(dir, "/"), "/"); {
+				case p[0] != "docs":
+				case name == importFile && len(p) > 2 && p[len(p)-2] == "records":
+					note(imports, p[len(p)-3]+"/"+strings.TrimLeft(p[len(p)-1], "0"), i)
+					at = min(at, i)
+				default:
+					if n, ok := fileNum(name); ok {
+						note(born, p[len(p)-1]+"/"+strings.TrimLeft(n, "0"), i)
+					}
+				}
+			}
+		}
+	}
+	for b, i := range imports {
+		if then, ok := born[b]; i > at && ok && then < at {
+			return landed[at].Commit, nil
+		}
+	}
+	if at == never {
+		return nil, nil
+	}
+	return landed[at].Commit, landed[at].Commit
+}
+
+// note keeps the earliest.
+func note(m map[string]int, k string, i int) {
+	if old, ok := m[k]; !ok || i < old {
+		m[k] = i
 	}
 }
 
@@ -277,6 +412,7 @@ func (t *Tree) Landed() *Git {
 func (g *Git) deliver() {
 	landed := g.landings()
 	g.record(landed)
+	g.first, g.Converted = g.conversion(landed)
 	g.Landing = map[*Commit]*Commit{}
 	for _, l := range landed {
 		got := map[fact.ID]bool{}

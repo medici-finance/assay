@@ -779,7 +779,7 @@
     {
       "name": "#2022 — drop the FRONTMATTER condition from the brief-id exemption (an id line anywhere in a brief passes)",
       "file": "internal/deskkit/selfcontain.go",
-      "old": "\tif len(src) < 3 || strings.TrimSpace(src[0]) != \"---\" {\n\t\treturn 0\n\t}\n\tcloseAt := -1\n\tfor i := 1; i < len(src); i++ {\n\t\tif strings.TrimSpace(src[i]) == \"---\" {\n\t\t\tcloseAt = i\n\t\t\tbreak\n\t\t}\n\t}\n\tif closeAt < 0 {\n\t\treturn 0 // unterminated: there is no frontmatter to be inside\n\t}",
+      "old": "\tif len(src) < 3 || strings.TrimSpace(src[0]) != \"---\" {\n\t\treturn 0\n\t}\n\tcloseAt := -1\n\tfor i := 1; i < len(src); i++ {\n\t\tif strings.TrimRight(src[i], \" \\t\\r\") == \"---\" {\n\t\t\tcloseAt = i\n\t\t\tbreak\n\t\t}\n\t}\n\tif closeAt < 0 {\n\t\treturn 0 // unterminated: there is no frontmatter to be inside\n\t}",
       "new": "\tcloseAt := len(src)"
     },
     {

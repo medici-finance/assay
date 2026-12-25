@@ -4,8 +4,7 @@ import "testing"
 
 // regression: #1702 (the `output is `N` or more` floor vectors)
 // TestExpectMirrorsStatusgen — the Expect reader is a mirror of statusgen's (a separate
-// module), so it is held to the same vectors as statusgen/verifyrun_test.go
-// TestParseExpectReadsTheCorpusConventions and TestVerdictThreeState. Where statusgen passes
+// module), so it is held to the same vectors as statusgen/runner/expect_test.go. Where statusgen passes
 // on the exit status alone (nothing in the Expect is checkable), the mirror says undecided.
 func TestExpectMirrorsStatusgen(t *testing.T) {
 	for _, tc := range []struct {

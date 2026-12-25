@@ -39,7 +39,7 @@ func resolveVerifierDeliverables(raw string, registry func() (*verifierAssociati
 	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
 		end := 0
 		for i := 1; i < len(lines); i++ {
-			if strings.TrimSpace(lines[i]) == "---" {
+			if strings.TrimRight(lines[i], " \t\r") == "---" {
 				end = i
 				break
 			}

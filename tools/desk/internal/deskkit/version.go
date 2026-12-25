@@ -88,10 +88,10 @@ var hotfixIneligiblePaths = []string{
 	"tools/desk/internal/deskkit/hotfixowner_windows.go",
 	"tools/desk/internal/deskkit/hotfixexec_unix.go",
 	"tools/desk/internal/deskkit/hotfixexec_windows.go",
-	// statusgen's own copy of the hotfix identity (its own module), its version gate and its
-	// schema migrations: a statusgen hotfix can never rewrite the rules it is checked against
-	"statusgen/migrate.go",
-	"statusgen/versiongate.go",
+	// statusgen's conversion of a repository and the format of its records, and its own copy of the
+	// hotfix identity (its own module): a hotfix can never rewrite the rules it is checked against
+	"statusgen/convert/",
+	"statusgen/record/",
 	"statusgen/hotfixself.go",
 	"statusgen/hotfixseam_off.go",
 	"statusgen/hotfixseam_on.go",
@@ -99,12 +99,11 @@ var hotfixIneligiblePaths = []string{
 	"statusgen/hotfixowner_windows.go",
 	"statusgen/hotfixexec_unix.go",
 	"statusgen/hotfixexec_windows.go",
-	// files outside the copy whose symbols the self-check depends on: the identity stamp it
-	// checks (buildstamp.go), the helper argv that picks its owner rule (netns.go) and the exit
-	// its refusal goes through (perfrecord.go's exitProcess)
+	// the identity stamp the self-check reads, and the sandbox helper, which starts before it
 	"statusgen/buildstamp.go",
-	"statusgen/netns.go",
-	"statusgen/perfrecord.go",
+	"statusgen/runner/sandbox_linux.go",
+	// the types that the records are made of
+	"statusgen/fact/",
 }
 
 // HotfixIneligiblePaths returns a copy of the compiled ineligible-path list.

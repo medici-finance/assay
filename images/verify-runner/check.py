@@ -63,9 +63,9 @@ if dst.st_uid != 0 or dst.st_gid != 0:
     raise RuntimeError(f'{ENTRYPOINT_DIR} is not owned by root:root')
 if dst.st_mode & 0o022:
     raise RuntimeError(f'{ENTRYPOINT_DIR} is writable by its group or by others')
-ENTRYPOINTS = ('stage-source.sh', 'stage-cache.sh', 'witness.sh')
-for name in ENTRYPOINTS:
-    path = ENTRYPOINT_DIR + '/' + name
+
+
+def installed(path):
     st = os.lstat(path)
     if not stat.S_ISREG(st.st_mode):
         raise RuntimeError(f'{path} is not a regular file')
@@ -77,11 +77,38 @@ for name in ENTRYPOINTS:
         raise RuntimeError(f'{path} is writable by its group or by others')
     if st.st_mode & (stat.S_ISUID | stat.S_ISGID):
         raise RuntimeError(f'{path} carries a set-user-id or set-group-id bit')
+
+
+ENTRYPOINTS = ('stage-source.sh', 'stage-cache.sh', 'witness.sh')
+for name in ENTRYPOINTS:
+    path = ENTRYPOINT_DIR + '/' + name
+    installed(path)
     run = subprocess.run([path], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     if run.returncode != 2:
         raise RuntimeError(f'{path} with no argument exited {run.returncode}, not 2')
     if run.stdout or not run.stderr.startswith(b'usage: '):
         raise RuntimeError(f'{path} with no argument did not print only its usage on stderr')
+
+# statusgen starts deskread and deskgit from its own folder and nowhere else, so the three
+# lie side by side and are of one release.
+own = os.path.dirname(os.path.realpath(shutil.which('statusgen') or ''))
+if own != ENTRYPOINT_DIR:
+    raise RuntimeError(f'statusgen is not in {ENTRYPOINT_DIR}')
+release = subprocess.check_output([own + '/statusgen', '--version'], stdin=subprocess.DEVNULL,
+                                  text=True, timeout=60).strip()
+installed(own + '/statusgen')
+tools['statusgen'] = release
+# A run here has no roster, and without one deskgit answers nothing, its version neither (exit 6).
+for name, code in (('deskread', 0), ('deskgit', 6)):
+    path = own + '/' + name
+    installed(path)
+    run = subprocess.run([path, '--version'], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    if run.returncode != code:
+        raise RuntimeError(f'{path} --version exited {run.returncode}, not {code}')
+    with open(path, 'rb') as binary:
+        if release.encode() not in binary.read():
+            raise RuntimeError(f'{path} is not of release {release}')
+    tools[name] = release
 
 # Row tools (#4684, #4318): rows run with no network, so a tool they shell out
 # to has to be in the image. Each is resolved on PATH and run, so a missing or

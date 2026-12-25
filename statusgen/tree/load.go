@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -36,6 +37,8 @@ type Options struct {
 const (
 	streamsDir = "docs/streams"
 	archiveDir = "docs/archive"
+	outcomeLog = streamsDir + "/verify-outcomes.jsonl" // one line a run
+	outcomeDir = streamsDir + "/verify-outcomes"       // one file a run
 )
 
 // registerDirs live next to the streams but are not streams.
@@ -54,6 +57,8 @@ type loader struct {
 	outcome map[fact.ID][]legacy.Outcome
 	history map[fact.ID][]legacy.Transition
 	inputs  map[*Brief]legacy.Input
+
+	imported map[string]string // the files of the conversion → git's id of their content
 }
 
 func newTree(root string, now time.Time) *Tree {
@@ -61,7 +66,7 @@ func newTree(root string, now time.Time) *Tree {
 }
 
 func newLoader(src source, t *Tree) *loader {
-	return &loader{src: src, t: t, files: map[string]file{}, bodies: map[*Brief]string{}}
+	return &loader{src: src, t: t, files: map[string]file{}, bodies: map[*Brief]string{}, imported: map[string]string{}}
 }
 
 // parsed returns what an earlier loader made of a file that has not changed since.
@@ -86,6 +91,28 @@ func (l *loader) gap(p string, err error, blocks bool) {
 	l.t.Gaps = append(l.t.Gaps, Gap{Path: p, Why: err.Error(), Blocks: blocks})
 }
 
+// bornNew: every brief of the stream has its checks in the frontmatter and its table says of none that
+// anything was done, so a stream that begins needs no conversion.
+func bornNew(files []file, rows []row) bool {
+	n := 0
+	for _, r := range rows {
+		if r.status != "" && r.status != string(fact.Todo) {
+			return false
+		}
+	}
+	for _, f := range files {
+		switch {
+		case f.Brief == nil:
+			return false
+		case f.Meta["checks"] != nil:
+			n++
+		case !f.Placeholder:
+			return false
+		}
+	}
+	return n > 0
+}
+
 // Load reads the repository. An error means there is no board to speak of; anything smaller that
 // could not be read is in Gaps.
 func Load(ctx context.Context, o Options) (*Tree, error) {
@@ -103,18 +130,19 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	t.Rev, t.Repo, t.Forge = o.Rev, o.Repo, o.Forge
 	if t.Forge == nil && o.Claims != nil {
 		const why = "only branch names were read"
-		t.Forge = &Forge{Branches: o.Claims, At: t.Now, Missing: map[string]string{"prs": why, "issues": why}}
+		t.Forge = &Forge{Branches: Read(o.Claims...), At: t.Now, Missing: map[string]string{"prs": why, "issues": why}}
 	}
 
 	hist, origin := make(chan *Git, 1), make(chan string, 1)
 	go func() { hist <- readHistory(ctx, root, cmp.Or(o.Rev, "HEAD")) }()
 	go func() {
 		if o.Repo == "" {
-			out, _ := git(ctx, root, "config", "--get", "remote.origin.url") // no origin is normal
-			origin <- repoOf(string(out))
+			// Local, or a variable could name another repository, whose comments would then count as approvals.
+			out, _ := git(ctx, root, "config", "--local", "--get", "remote.origin.url") // no origin is normal
+			origin <- string(out)
 			return
 		}
-		origin <- o.Repo
+		origin <- ""
 	}()
 
 	var src source = &disk{root: root}
@@ -129,6 +157,8 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	}
 	defer src.close()
 	t.read = t.reader(ctx, src)
+	var bad []string
+	t.Config, bad = readConfig(o.Env) // before the board: a placeholder without a gate takes it from the risk words
 	l := newLoader(src, t)
 	var side sync.WaitGroup
 	side.Go(func() {
@@ -137,6 +167,7 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 			l.gap("", fmt.Errorf("listing files: %w", err), false)
 		}
 	})
+	l.topology()
 	err = l.board()
 	side.Wait()
 	if t.Git = <-hist; err != nil {
@@ -145,20 +176,26 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	if t.Git.Err != nil {
 		l.gap("", fmt.Errorf("git history: %w", t.Git.Err), false)
 	}
-	var bad []string
-	t.Config, bad = readConfig(o.Env)
-	for _, b := range bad {
+	for _, b := range slices.Concat(bad, t.Config.Notes) {
 		l.gap(rosterFile, errors.New(b), false)
 	}
-	t.Repo = cmp.Or(<-origin, t.ownRepo(), t.Config.HomeRepo)
+	t.Repo = cmp.Or(o.Repo, t.Config.repoOf(<-origin), t.ownRepo())
+	if t.Assumed = t.Repo == ""; t.Assumed {
+		t.Repo = t.Config.HomeRepo
+	}
 
+	t.Config.names(t.Git.Commits)
 	t.Git.name(t.Local)
 	t.Git.deliver()
 	t.touch()
 	l.asAsked(ctx, root)
-	t.owners = sync.OnceValues(func() (map[string]map[string]*Commit, error) {
+	l.fullIDs()
+	l.scripts(ctx, root)
+	t.owners = sync.OnceValues(func() (*lineHistory, error) {
 		return t.Git.lineOwners(context.WithoutCancel(ctx), root, o.Rev)
 	})
+	t.around, t.logged = t.checksAround(ctx), l.outcome
+	t.erased = t.erasedFrom(ctx)
 	side.Go(t.siblings)
 	if o.Docs {
 		l.readDocs()
@@ -169,27 +206,12 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 			l.gap("", fmt.Errorf("merge base with %s: %w", o.Base, err), true)
 		}
 	}
+	l.asConverted(ctx, t.Landed())
 	l.held()
 	l.delivered(ctx)
 	l.landedThere(ctx)
 	slices.SortFunc(t.Gaps, func(a, b Gap) int { return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Why, b.Why)) })
 	return t, nil
-}
-
-// repoOf takes owner/name out of a remote address; "" for a local path.
-func repoOf(url string) string {
-	url = strings.TrimSuffix(strings.TrimSpace(url), ".git")
-	_, rest, ok := strings.Cut(url, "://")
-	if ok {
-		_, rest, ok = strings.Cut(rest, "/")
-		rest = strings.TrimPrefix(rest, "git/") // a git proxy
-	} else if at, p, scp := strings.Cut(url, ":"); scp && strings.Contains(at, "@") {
-		rest, ok = p, true
-	}
-	if !ok || !strings.Contains(rest, "/") {
-		return ""
-	}
-	return rest
 }
 
 func (l *loader) board() error {
@@ -274,7 +296,7 @@ func (l *loader) streams(dir string, archived bool) ([]*Stream, error) {
 	each(len(paths), func(i int) {
 		if num, ok := fileNum(path.Base(paths[i])); ok {
 			if files[i], ok = l.parsed(paths[i]); !ok {
-				files[i] = readBrief(l.src, paths[i], num)
+				files[i] = readBrief(l.src, l.t.Config, paths[i], num)
 			}
 		}
 	})
@@ -288,20 +310,20 @@ func (l *loader) streams(dir string, archived bool) ([]*Stream, error) {
 	var out []*Stream
 	for _, d := range dirs {
 		s, rows, err := readStream(l.src, d)
-		if s != nil && slices.Contains(names[d], entry{"records", true}) {
-			s.Native, rows, err = true, nil, nativeErr(err)
-		}
 		if s == nil {
 			continue
-		}
-		if err != nil {
-			l.gap(path.Join(d, "README.md"), err, !archived)
 		}
 		var own []file
 		for _, f := range names[d] {
 			if i, ok := at[path.Join(d, f.name)]; ok && f.name != "README.md" {
 				own = append(own, files[i])
 			}
+		}
+		if slices.Contains(names[d], entry{"records", true}) || bornNew(own, rows) {
+			s.Native, rows, err = true, nil, nativeErr(err)
+		}
+		if err != nil {
+			l.gap(path.Join(d, "README.md"), err, !archived)
 		}
 		l.join(s, rows, own, archived)
 		out = append(out, s)
@@ -444,23 +466,21 @@ func (l *loader) readLogs() {
 		id := fact.ID(h.Brief)
 		l.history[id] = append(l.history[id], legacy.Transition{At: h.TS, From: h.From, To: h.To, Commit: h.SHA, Source: h.Source})
 	})
-	log := streamsDir + "/verify-outcomes.jsonl"
-	read(log, func(n int, raw []byte) { outcome(fmt.Sprintf("%s:%d", log, n), raw) })
+	read(outcomeLog, func(n int, raw []byte) { outcome(fmt.Sprintf("%s:%d", outcomeLog, n), raw) })
 
-	dir := streamsDir + "/verify-outcomes"
 	var paths []string
-	dirs, _ := l.src.list(dir)
+	dirs, _ := l.src.list(outcomeDir)
 	for _, d := range dirs {
 		if !d.dir {
 			continue
 		}
-		es, err := l.src.list(path.Join(dir, d.name))
+		es, err := l.src.list(path.Join(outcomeDir, d.name))
 		if err != nil {
-			l.gap(path.Join(dir, d.name), err, false)
+			l.gap(path.Join(outcomeDir, d.name), err, false)
 		}
 		for _, e := range es {
 			if strings.HasSuffix(e.name, ".json") {
-				paths = append(paths, path.Join(dir, d.name, e.name))
+				paths = append(paths, path.Join(outcomeDir, d.name, e.name))
 			}
 		}
 	}
@@ -474,6 +494,82 @@ func (l *loader) readLogs() {
 		}
 		outcome(p, bytes.TrimSpace(raws[i]))
 	}
+}
+
+// Unlogged is a record that the old outcome log held once and holds no longer.
+type Unlogged struct {
+	Commit string // that took it away
+	legacy.Outcome
+}
+
+// Unlogged compares the history of the old outcome log on the main line with what was read of it,
+// by brief. A record that only got more fields, or went into a file of its own, is still there.
+func (t *Tree) Unlogged(ctx context.Context) (map[fact.ID][]Unlogged, error) {
+	type key struct{ TS, Outcome, SHA string }
+	out, seen := map[fact.ID][]Unlogged{}, map[fact.ID]map[key]bool{}
+	first := func(id fact.ID, raw []byte) bool {
+		var k key
+		if json.Unmarshal(raw, &k) != nil || seen[id][k] {
+			return false
+		}
+		if seen[id] == nil {
+			seen[id] = map[key]bool{}
+		}
+		seen[id][k] = true
+		return true
+	}
+	for id, rs := range t.logged {
+		for _, r := range rs {
+			first(id, r.Raw)
+		}
+	}
+	gone := func(commit, src string, raw []byte) {
+		var o struct{ Brief string }
+		if json.Unmarshal(raw, &o) != nil {
+			return
+		}
+		if id := fact.ID(plainRef(o.Brief)); first(id, raw) {
+			out[id] = append(out[id], Unlogged{commit, legacy.Outcome{Src: src, Raw: raw}})
+		}
+	}
+	commit := ""
+	log := func(line func(string) error, args ...string) error {
+		args = append([]string{"log", "--first-parent", "--diff-merges=first-parent", "--relative", "--no-renames", "--format=%x01%H"}, args...)
+		raw, err := GitCmd(ctx, t.Root, args...).Output()
+		for l := range strings.Lines(string(raw)) {
+			if h, ok := strings.CutPrefix(strings.TrimSpace(l), "\x01"); ok {
+				commit = h
+			} else if err == nil {
+				err = line(l)
+			}
+		}
+		return err
+	}
+	err := log(func(l string) error {
+		if strings.HasPrefix(l, "-{") {
+			gone(commit, outcomeLog, []byte(strings.TrimSpace(l[1:])))
+		}
+		return nil
+	}, "-p", "-U0", t.Git.Head, "--", outcomeLog)
+	if err != nil {
+		return nil, err
+	}
+	cat, err := openCat(ctx, t.Root)
+	if err != nil {
+		return nil, err
+	}
+	defer cat.close()
+	return out, log(func(l string) error {
+		p := strings.TrimSpace(l)
+		if p == "" {
+			return nil
+		}
+		raw, err := cat.at(commit + "^")([]string{p})
+		if err == nil {
+			gone(commit, p, bytes.TrimSpace(raw[0]))
+		}
+		return err
+	}, "--name-only", "--diff-filter=DM", t.Git.Head, "--", outcomeDir)
 }
 
 // facts turns every brief into checks and events, and those into a state.
@@ -504,7 +600,7 @@ func (l *loader) facts() {
 			b.Legacy = &Legacy{Status: in.Status, Effort: b.Effort, Wave: b.Wave}
 		}
 		if h := l.unchanged(b); h != nil {
-			b.Checks, b.Events, b.State, b.Files = h.Checks, h.Events, h.State, h.Files
+			b.Checks, b.Events, b.State, b.Files, b.Inputs = h.Checks, h.Events, h.State, h.Files, h.Inputs
 			unread[i] = l.prev.unread[h]
 			return
 		}
@@ -524,13 +620,16 @@ func (l *loader) facts() {
 			paths, unread := legacy.Files(l.bodies[b])
 			b.Files, prob = paths, append(prob, unread...)
 		}
+		if b.Meta["inputs"] == nil && !b.Placeholder {
+			b.Inputs = legacy.Inputs(l.bodies[b])
+		}
 		unread[i] = prob
 	})
 	l.unread = map[*Brief][]string{}
 	for i, prob := range unread {
 		l.unread[all[i]] = prob
 		for _, p := range prob {
-			l.gap(all[i].Path, errors.New(p), false)
+			l.gap(all[i].Path, errors.New(p), strings.HasPrefix(p, legacy.Hidden+":"))
 		}
 	}
 }
@@ -611,6 +710,33 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 		}
 		b.State = fact.Reduce(b.Checks, b.Events)
 	})
+}
+
+// fullIDs replaces the short commit ids of the old tables by the whole ones, each where it names one
+// commit. After this nothing is compared by the start of an id, which somebody could match on purpose.
+func (l *loader) fullIDs() {
+	ids := slices.Sorted(maps.Keys(l.t.Git.ByHash))
+	whole := func(id string) string {
+		if len(id) < 7 {
+			return id
+		}
+		i, _ := slices.BinarySearch(ids, id)
+		if i < len(ids) && strings.HasPrefix(ids[i], id) && (i+1 == len(ids) || !strings.HasPrefix(ids[i+1], id)) {
+			return ids[i]
+		}
+		return id
+	}
+	for b := range l.inputs {
+		events := slices.Clone(b.Events)
+		for i := range events {
+			e := &events[i]
+			if e.Commit = whole(e.Commit); e.Delivery != nil {
+				d := *e.Delivery
+				d.Merge, e.Delivery = whole(d.Merge), &d
+			}
+		}
+		b.Events = events
+	}
 }
 
 // unlinked reports a run with a row that no command ties to its check.

@@ -13,7 +13,8 @@ import (
 // drift_test.go — the enforcement half of the topology single-sourcing.
 //
 // topology.yaml is the ONE declared source; compiled.go is this module's
-// derivation; statusgen/topologyvalues.go is statusgen's. Nothing stops a future
+// derivation; statusgen reads the file of the repository at hand and keeps the two label lists,
+// which its TestLabelsAreThoseOfTheTopology compares with it. Nothing stops a future
 // edit from re-introducing a sixth hand table except a check that goes red and
 // NAMES THE SITE. This file is that check, in three parts:
 //
@@ -52,11 +53,6 @@ type retiredSite struct {
 // is a deliberate act a reviewer must weigh, not a cleanup.
 func retiredTableSites() []retiredSite {
 	return []retiredSite{
-		{
-			file:        "statusgen/scanissues.go",
-			literal:     "var scanExcludedLabels = map[string]bool{",
-			replacement: "statusgen/topologyvalues.go's topologySystemStateLabels, derived from topology.yaml labels.system_state",
-		},
 		{
 			file:        "tools/desk/cmd/issueboard/board.go",
 			literal:     "var excludedLabels = map[string]bool{",
@@ -144,7 +140,7 @@ func TestTopologyDriftRegistry(t *testing.T) {
 				t.Errorf("NEW TOPOLOGY HAND TABLE at %s:%d — %s\n"+
 					"  It states topology facts (%s) that already have a declared source: %s.\n"+
 					"  Read the loader (tools/desk/internal/topology for the desk module,\n"+
-					"  statusgen/topologyvalues.go for statusgen) instead of restating them.\n"+
+					"  the tree package for statusgen) instead of restating them.\n"+
 					"  If this literal is legitimately NOT topology, add it to handTableOptOut with a reason.",
 					relTo(f), hit.line, hit.opener, strings.Join(hit.tokens, ", "), SourceFile)
 			}
@@ -388,28 +384,8 @@ type handTableHit struct {
 var handTableOptOut = map[string]string{
 	"compiled": "the desk module's derivation — bound by part 1 of this test " +
 		"(TestTopologyDriftRegistry/derivation matches the declared source)",
-	"topologySystemStateLabels": "statusgen's derivation — bound by " +
-		"statusgen's TestTopologyValuesMatchSource, which parses topology.yaml and fails on drift. " +
-		"statusgen is a separate Go module that ships as a pinned binary running against an arbitrary " +
-		"--root, so it cannot read the source at run time and must carry a derivation",
-	"topologyDecisionOwedLabels": "statusgen's derivation — same binding as " +
-		"topologySystemStateLabels (TestTopologyValuesMatchSource)",
-	"topologyRiskPathTriggersByRepo": "statusgen's derivation of repos[].risk_path_triggers — " +
-		"bound by statusgen's TestTopologyValuesMatchSource (which diffs it field-for-field against " +
-		"topology.yaml) and its TestTopologyRiskTriggerDiffCanFail positive control. statusgen's lint " +
-		"reads it to cross-read a brief's declared paths against the risk classifier; like the label " +
-		"derivations above, statusgen ships as a pinned binary run against an arbitrary --root and " +
-		"cannot read the source at run time",
-	"blockingIssueLabels": "NOT a derivation — a distinct POLICY SET. It is statusgen's " +
-		"escalation vocabulary (question, needs-decision, help wanted): the labels that overlay " +
-		"`blocked` on an in-progress/todo brief per spec/lifecycle-v1.md §2. It is neither " +
-		"labels.system_state nor labels.decision_owed — it carries `help wanted`, which is not a " +
-		"topology label at all, and omits `needs-human`, which decision_owed carries; so it mirrors " +
-		"neither declared set and cannot drift from topology.yaml (a change to either label category " +
-		"leaves this set untouched). It restates `needs-decision`/`question` only because the " +
-		"escalation vocabulary happens to overlap decision_owed, not because it copies it.",
-	"escalationLabels": "NOT a derivation — a distinct POLICY SET, the sibling of " +
-		"blockingIssueLabels. It is deskfile's blocker-evidence gate: the escalation vocabulary " +
+	"escalationLabels": "NOT a derivation — a distinct POLICY SET. " +
+		"It is deskfile's blocker-evidence gate: the escalation vocabulary " +
 		"(needs-decision, help wanted, question) whose `new` filing is a blocker CLAIM and so must " +
 		"carry an `### Evidence` block. It is neither labels.system_state nor labels.decision_owed — " +
 		"it carries `help wanted`, which is not a topology label at all, and omits `needs-human`, " +

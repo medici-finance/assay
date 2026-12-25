@@ -208,6 +208,26 @@ else
   no "A2 acquire never invokes gh or glab even when they are on PATH" "rc=$rc calls=$(cat "$d/cli-called" 2>/dev/null)"
 fi
 
+# A bindir that the script makes is for its owner alone, whatever the umask; one that everybody can
+# write, or that a link leads to, gets nothing.
+d=$(case_dir A3)
+pins "$SG_ASSET $TAG $GOOD" "$d/pins"
+( umask 000; runp "$NOCLI" "$d/r" acquire --pins "$d/pins" --dest "$d/new/bin" --release-home "$HOME_REPO" --base-url "$BASE" ); rc=$?
+if [ "$rc" -eq 0 ] && [ -x "$d/new/bin/statusgen" ] && [ -z "$(find "$d/new" -perm -0002)$(find "$d/new" -perm -0020)" ]; then
+  ok "A3 a bindir the script makes cannot be written by others"
+else
+  no "A3 a bindir the script makes cannot be written by others" "rc=$rc err=$(tr '\n' '|' < "$d/r.err")"
+fi
+mkdir "$d/open"; chmod 0777 "$d/open"; ln -s "$d/open" "$d/link"
+for to in open link; do
+  runp "$NOCLI" "$d/r" acquire --pins "$d/pins" --dest "$d/$to" --release-home "$HOME_REPO" --base-url "$BASE"; rc=$?
+  if [ "$rc" -eq 5 ] && [ -z "$(ls -A "$d/open")" ] && grep -q "chmod go-w" "$d/r.err"; then
+    ok "A4 a bindir everybody can write is refused ($to)"
+  else
+    no "A4 a bindir everybody can write is refused ($to)" "rc=$rc err=$(tr '\n' '|' < "$d/r.err")"
+  fi
+done
+
 # ------------------------------------------------------------------ N negative paths
 # neg <label> <want-rc> <grep-in-stderr> <pins-content|@absent> [extra args...]
 neg() {
@@ -358,13 +378,9 @@ runp "$NOCLI" "$d/r" pin --manifest "$MAN" --pins "$d/pins"; rc=$?
 if [ "$rc" -eq 5 ] && cmp -s "$d/pins" "$d/pins.before"; then ok "P4 a differing real pin line is refused, file untouched"
 else no "P4 a differing real pin line is refused, file untouched" "rc=$rc"; fi
 
-# init_placeholder <file> — the .assay-versions `statusgen init` writes, taken from init's own
-# source (statusgen/init.go, const initAssayVersions) so the fixture cannot drift from it and
-# needs no Go toolchain to produce.
-init_placeholder() {
-  awk '/^const initAssayVersions = `/{on=1; sub(/^const initAssayVersions = `/, ""); print; next}
-       on && /^`$/ {exit} on {print}' "$REPO/statusgen/init.go" > "$1"
-}
+# init_placeholder <file> — the .assay-versions `statusgen init` writes, copied from the template
+# init itself uses, so the fixture cannot drift from it and needs no Go toolchain to produce.
+init_placeholder() { cp "$REPO/statusgen/scaffold/files/versions.tmpl" "$1"; }
 # A manifest carrying every platform init's placeholder names, plus this host's.
 MAN3="$TMP/manifest3.yaml"
 {
@@ -380,7 +396,7 @@ if [ "$plat" = linux-amd64 ]; then LSHA=$GOOD; else LSHA=$(printf '%064d' 3); fi
 d=$(case_dir P5)
 init_placeholder "$d/pins"
 if ! grep -q '^statusgen  *REPLACE_WITH_TAG' "$d/pins"; then
-  no "P5 fixture is init's real placeholder" "could not extract initAssayVersions from statusgen/init.go"
+  no "P5 fixture is init's real placeholder" "statusgen/scaffold/files/versions.tmpl holds no placeholder"
 else
   runp "$NOCLI" "$d/r" pin --manifest "$MAN3" --pins "$d/pins"; rc=$?
   ntags=$(awk '$0 !~ /^[[:space:]]*#/ && NF {print $2}' "$d/pins" | sort -u | wc -l | tr -d ' ')

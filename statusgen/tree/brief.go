@@ -2,8 +2,6 @@ package tree
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -22,13 +20,13 @@ func briefFileNum(name string) (string, bool) {
 	s, ok := strings.CutPrefix(name, "brief-")
 	s, md := strings.CutSuffix(s, ".md")
 	num, _, _ := strings.Cut(s, "-")
-	return num, ok && md && briefNum(num)
+	return num, ok && md && fact.BriefNum(num)
 }
 
 // issueFileNum returns the stem of "[<repo>-]issue-N.md".
 func issueFileNum(name string) (string, bool) {
 	s, ok := strings.CutSuffix(name, ".md")
-	return s, ok && strings.Contains(s, "issue-") && slug(s) && briefNum(s)
+	return s, ok && strings.Contains(s, "issue-") && slug(s) && fact.BriefNum(s)
 }
 
 // file is one brief or placeholder file on its own, before a stream claims it.
@@ -39,7 +37,7 @@ type file struct {
 	plain     bool  // no brief schema: a note that shares the name pattern, or a pre-schema brief
 }
 
-func readBrief(src source, p, num string) file {
+func readBrief(src source, c *Config, p, num string) file {
 	b := &Brief{Path: p}
 	raw, err := src.read(p)
 	if err != nil {
@@ -49,11 +47,10 @@ func readBrief(src source, p, num string) file {
 	if err != nil {
 		return file{Brief: b, num: num, body: body, err: err, plain: err == errNoFront}
 	}
-	sum := sha256.Sum256([]byte(body))
-	b.BodyHash = hex.EncodeToString(sum[:8])
+	b.BodyHash = fact.Sum([]byte(body))
 	b.Meta, b.Schema = f.m, f.str("schema")
 	if b.Schema == "placeholder-v1" {
-		b.placeholder(&f, src)
+		b.placeholder(&f, src, c)
 	} else {
 		b.fields(&f)
 	}
@@ -75,7 +72,7 @@ func (b *Brief) fields(f *front) {
 		b.Handoffs = append(b.Handoffs, fact.Handoff{Consumer: plainRef(m["consumer"]), Needs: m["needs"], Contract: m["contract"]})
 	}
 	b.Milestones, b.Issues = f.list("requires-milestones"), f.list("issues")
-	b.Files, b.Satisfies = f.list("files"), f.list("satisfies")
+	b.Files, b.Inputs, b.Satisfies = f.list("files"), f.list("inputs"), f.list("satisfies")
 	if _, prose := f.m["consumers"].(string); !prose {
 		b.Consumers = f.list("consumers")
 	}
@@ -88,9 +85,10 @@ func (b *Brief) fields(f *front) {
 		b.Delivers = append(b.Delivers, Delivers{m["in"], m["covers"], m["note"]})
 	}
 	b.Parallel = shards(f)
-	for _, m := range f.maps("holds", "why", "ask", "id", "state", "ruling", "on-card") {
+	for _, m := range f.maps("holds", "why", "ask", "id", "state", "ruling", "on-card", "typed") {
 		b.Holds = append(b.Holds, Hold{ID: m["id"], Ask: m["ask"], Why: m["why"], State: cmp.Or(m["state"], HoldOpen), Ruling: m["ruling"],
-			OnCard: m["on-card"] == "true" && m["id"] != ""}) // a card cannot list what has no name
+			OnCard: m["on-card"] == "true" && m["id"] != "", // a card cannot list what has no name
+			Typed:  m["typed"] == "true"})
 	}
 	if l, ok := f.m["holds"].([]any); f.m["holds"] != nil && (!ok || len(b.Holds) < len(l)) {
 		b.Holds = append(b.Holds, Hold{Why: "a hold of this brief does not read", State: HoldOpen}) // which is no way around it
@@ -169,16 +167,17 @@ func shards(f *front) (out []Shard) {
 	return out
 }
 
-// notWork are the labels that say an issue is a state of the machinery, not something to build.
-var notWork = []string{"verify-gate", "live-verify", "needs-decision", "review-request", "needs-human"}
+// notWork are the labels that say an issue is a state of the machinery, not something to build;
+// decisionOwed those that say it waits for somebody's decision. topology.yaml states both.
+var (
+	notWork      = []string{"verify-gate", "live-verify", "needs-decision", "review-request", "needs-human"}
+	decisionOwed = []string{"needs-decision", "question", "needs-human"}
+)
 
 // NotWork lists the labels that keep an issue off the board.
 func NotWork() []string { return slices.Clone(notWork) }
 
-// gateWords in a label mean a person decides.
-var gateWords = []string{"funds", "security", "risk:high"}
-
-func (b *Brief) placeholder(f *front, src source) {
+func (b *Brief) placeholder(f *front, src source, c *Config) {
 	b.Placeholder, b.Name = true, f.str("brief")
 	b.Wave, b.Value, b.Labels = f.num("wave"), f.str("value"), f.list("labels")
 	b.Blocked, b.CloseCandidate = f.str("blocked"), f.str("close-candidate")
@@ -187,7 +186,7 @@ func (b *Brief) placeholder(f *front, src source) {
 		b.Effort = "M"
 	}
 	if b.Gate == "" {
-		b.Gate = PlaceholderGate(b.Labels)
+		b.Gate = c.PlaceholderGate(b.Labels)
 	}
 	item := fmt.Sprintf("%s#%d", f.str("repo"), f.num("issue"))
 	b.Issues = []string{item}
@@ -204,23 +203,6 @@ func (b *Brief) placeholder(f *front, src source) {
 	}
 }
 
-// PlaceholderGate is human as soon as one label names a risk. The caller may add the title as
-// one more label: outside text can then raise the gate, never lower it.
-func PlaceholderGate(labels []string) string {
-	for _, l := range labels {
-		l = strings.ToLower(strings.TrimSpace(l))
-		if slices.Contains(gateWords, l) {
-			return "human"
-		}
-		for _, w := range strings.FieldsFunc(l, func(r rune) bool { return r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9') }) {
-			if w == "auth" || w == "funds" || w == "security" {
-				return "human"
-			}
-		}
-	}
-	return "model"
-}
-
 func (b *Brief) triage(f *front, src source, item string) issueflow.IntakeAssessment {
 	var h issueflow.IntakeHandoff
 	complete := false
@@ -235,14 +217,10 @@ func (b *Brief) triage(f *front, src source, item string) issueflow.IntakeAssess
 	}
 	c := issueflow.CandidateForLabels(issueflow.Candidate{}, b.Labels)
 	for _, l := range b.Labels {
-		switch l = strings.ToLower(strings.TrimSpace(l)); {
-		case slices.Contains(notWork, l):
-			c.Excluded = true
-		case l == "needs-decision" || l == "question":
-			c.DecisionOwed = true
-		case l == "help wanted":
-			c.HelpWanted = true
-		}
+		l = strings.ToLower(strings.TrimSpace(l))
+		c.Excluded = c.Excluded || slices.Contains(notWork, l)
+		c.DecisionOwed = c.DecisionOwed || slices.Contains(decisionOwed, l)
+		c.HelpWanted = c.HelpWanted || l == "help wanted"
 	}
 	in := issueflow.IntakeFacts{Item: item, Opened: f.str("handoff-opened"), Complete: complete, Candidate: c}
 	if h.Verification != nil {

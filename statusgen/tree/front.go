@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
 var errNoFront = errors.New("no frontmatter")
@@ -22,7 +24,7 @@ func split(raw string) (front, body string, err error) {
 	for at := 0; at < len(rest); {
 		l, _, more := strings.Cut(rest[at:], "\n")
 		next := at + len(l) + 1
-		if strings.TrimSpace(l) == "---" {
+		if fact.FrontEnds(l) {
 			if more {
 				body = rest[next:]
 			}

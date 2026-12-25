@@ -1,118 +1,51 @@
 package forge
 
 import (
-	"bytes"
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strings"
-	"time"
 
+	"github.com/medici-finance/assay/forgeread"
 	"github.com/medici-finance/assay/statusgen/fact"
 )
 
-// Self asks the forge which account a token acts as. The token goes to github.com or to the GitLab
-// the caller's environment names, and only if the repository's remote is there. It never comes from
-// a login that a forge tool stored: that login is the operator's, whoever runs this.
-func Self(ctx context.Context, web http.RoundTripper, remote string, env func(string) string) (fact.Actor, error) {
-	var none fact.Actor
-	host := hostOf(remote)
-	if host == "github.com" {
-		token := cmp.Or(env("GH_TOKEN"), env("GITHUB_TOKEN"))
-		var got struct {
-			Data struct {
-				Viewer struct {
-					Login      string
-					DatabaseID int64
-				}
-			}
-			Errors []struct{ Message string }
-		}
-		err := ask(ctx, web, "POST", "https://api.github.com/graphql", `{"query":"query{viewer{login databaseId}}"}`, "Authorization", "Bearer ", token, &got)
-		if err == nil && len(got.Errors) > 0 {
-			err = errors.New(got.Errors[0].Message)
-		}
-		if err != nil {
-			return none, err
-		}
-		return self(got.Data.Viewer.Login, got.Data.Viewer.DatabaseID, false)
+// Self asks deskread whose credential it reads the repository with. No token passes through here,
+// and no flag, variable or git setting can answer in the forge's place. A nil do runs the installed
+// read verb.
+func Self(ctx context.Context, repo string, do func(ctx context.Context, name string, args ...string) ([]byte, error)) (fact.Actor, error) {
+	if do == nil {
+		do = run
 	}
-	base := strings.TrimRight(cmp.Or(env("GITLAB_API_BASE"), "https://gitlab.com/api/v4"), "/")
-	if u, err := url.Parse(base); err != nil || u.Scheme != "https" || host == "" || !strings.EqualFold(u.Hostname(), host) {
-		return none, fmt.Errorf("the origin remote is at %q, which is no forge this can ask", host)
+	var env struct {
+		Schema int `json:"schema"`
+		Repos  []struct {
+			Repo string `json:"repo"`
+			Self struct {
+				Login string `json:"login"`
+				ID    int64  `json:"id"`
+				Type  string `json:"type"`
+			} `json:"self"`
+		} `json:"repos"`
+		Partial []forgeread.Unavailable `json:"partial"`
 	}
-	var got struct {
-		Username string
-		ID       int64
-		Bot      bool
+	raw, err := do(ctx, "deskread", "self", "--repo", repo)
+	if err == nil {
+		err = decode(raw, &env, &env.Schema)
 	}
-	if err := ask(ctx, web, "GET", base+"/user", "", "PRIVATE-TOKEN", "", env("GITLAB_TOKEN"), &got); err != nil {
-		return none, err
-	}
-	return self(got.Username, got.ID, got.Bot)
-}
-
-func self(login string, id int64, bot bool) (fact.Actor, error) {
-	if login == "" || id <= 0 {
-		return fact.Actor{}, errors.New("the forge named no account")
-	}
-	a := fact.Actor{Login: login, UID: id, Kind: "human"}
-	if bot || strings.HasSuffix(login, "[bot]") {
-		a.Kind = "app"
-	}
-	return a, nil
-}
-
-func ask(ctx context.Context, web http.RoundTripper, method, at, body, header, prefix, token string, into any) error {
-	if token == "" {
-		return errors.New("no forge token was given")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, at, bytes.NewBufferString(body))
 	if err != nil {
-		return err
+		return fact.Actor{}, err
 	}
-	req.Header.Set(header, prefix+token)
-	req.Header.Set("Content-Type", "application/json")
-	c := http.Client{Transport: web, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := c.Do(req)
-	if err != nil {
-		return err
+	for _, u := range env.Partial {
+		return fact.Actor{}, errors.New(u.Reason)
 	}
-	raw, err := readCapped(res.Body, 1<<20)
-	if err = errors.Join(err, res.Body.Close()); err != nil {
-		return err
+	if len(env.Repos) != 1 || !strings.EqualFold(env.Repos[0].Repo, repo) {
+		return fact.Actor{}, errors.New("the forge named no account for this repository")
 	}
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("the forge answered %s", res.Status)
+	me := env.Repos[0].Self
+	kind := map[string]string{"User": "human", "Bot": "app"}[me.Type]
+	if me.Login == "" || me.ID <= 0 || kind == "" {
+		return fact.Actor{}, fmt.Errorf("the forge named no whole account: login %q, id %d, type %q", me.Login, me.ID, me.Type)
 	}
-	return json.Unmarshal(raw, into)
-}
-
-// readCapped reads an answer whole or refuses it: one cut off at the limit could still read as a complete one.
-func readCapped(body io.Reader, limit int64) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
-	if int64(len(raw)) > limit {
-		return nil, fmt.Errorf("the forge's answer is larger than %d bytes", limit)
-	}
-	return raw, err
-}
-
-// hostOf reads both forms of a remote, a URL and host:path, either with a login before the host.
-func hostOf(remote string) string {
-	remote = strings.TrimSpace(remote)
-	if u, err := url.Parse(remote); err == nil && u.Scheme != "" && u.Host != "" {
-		return strings.ToLower(u.Hostname())
-	}
-	host, _, ok := strings.Cut(remote, ":")
-	if !ok || strings.Contains(host, "/") {
-		return ""
-	}
-	return strings.ToLower(host[strings.LastIndexByte(host, '@')+1:])
+	return fact.Actor{Login: me.Login, UID: me.ID, Kind: kind}, nil
 }

@@ -1,8 +1,6 @@
 package gate
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,23 +16,6 @@ func (g *Gate) commit(hash string) *tree.Commit {
 		return nil
 	}
 	return g.t.Git.ByHash[hash]
-}
-
-// commitOf also accepts the short hash a converted record carries, when it names one commit.
-func (g *Gate) commitOf(e *fact.Event, hash string) *tree.Commit {
-	if c := g.commit(hash); c != nil || e.Basis == fact.Recorded || len(hash) < 7 || g.t.Git == nil {
-		return c
-	}
-	var found *tree.Commit
-	for h, c := range g.t.Git.ByHash {
-		if strings.HasPrefix(h, hash) {
-			if found != nil {
-				return nil
-			}
-			found = c
-		}
-	}
-	return found
 }
 
 // main is the commit the landed state is read at: the merge base, or the tree itself. A write is
@@ -177,6 +158,7 @@ type merge struct {
 	number  int
 	authors []fact.Actor
 	sure    bool // authors is complete and every one has a forge id
+	unasked bool // it would be sure, had anybody asked the forge who is behind it
 	at      time.Time
 	report  string        // names the converted record, when that is all that tells of the delivery
 	there   *tree.Landing // in another repository; commit is nil then
@@ -193,11 +175,10 @@ func (m merge) doubt(b *tree.Brief) string {
 func (g *Gate) mergeAt(c *tree.Commit) merge {
 	m := merge{commit: c, number: c.PR, at: c.At, sure: true}
 	commits, whole := g.introduced(c)
-	if g.t.Forge != nil {
-		for _, pr := range g.t.Forge.PRs {
-			if pr.Merge == c.Hash {
-				m.pr, m.number = pr, pr.Number
-			}
+	prs, _ := g.t.Forge.ListPRs() // one that is not here is missed below
+	for _, pr := range prs {
+		if pr.Merge == c.Hash {
+			m.pr, m.number = pr, pr.Number
 		}
 	}
 	if m.pr != nil {
@@ -212,15 +193,44 @@ func (g *Gate) mergeAt(c *tree.Commit) merge {
 		}
 		m.authors = append(m.authors, x.Author)
 	}
-	m.sure = whole && !slices.ContainsFunc(m.authors, func(a fact.Actor) bool { return a.UID == 0 })
+	// An address in a commit can be typed, so whoever the forge names behind each one counts as an
+	// author too: also who opened a pull request into the branch that the work came from.
+	named := true
+	for i, x := range commits {
+		if i == 0 && len(commits) > 1 && m.pr != nil {
+			continue
+		}
+		by, ok := g.hands(x.Hash, map[string]bool{})
+		m.authors, named = append(m.authors, by...), named && ok
+		for _, pr := range prs {
+			if pr.Merge == x.Hash {
+				m.authors = append(m.authors, pr.Author)
+			}
+		}
+	}
+	whole = whole && !slices.ContainsFunc(m.authors, func(a fact.Actor) bool { return a.UID == 0 })
+	m.sure, m.unasked = whole && named, whole && !named && g.t.Forge == nil
 	return m
 }
 
 // trailered reports whether the merge itself says it delivers this brief: in a commit it
 // brought in, or in a pull request body that names one brief and was not touched after the merge.
-// The brief on main may say it instead.
+// Nothing on the board can say it instead; a person can.
 func (s *subject) trailered(m merge) fact.Result {
-	if m.number != 0 && s.declared(s.citeOf("", m.number)) {
+	if s.titled(m.commit) {
+		return fact.Pass
+	}
+	return s.says(m)
+}
+
+// onlyTitled: that is enough for somebody who says that the work is done, and not for the board's
+// job, which would take the start of a piece of work for its end.
+func (s *subject) onlyTitled(m merge) bool {
+	return m.commit != nil && s.titled(m.commit) && s.says(m) != fact.Pass
+}
+
+func (s *subject) says(m merge) fact.Result {
+	if s.vouched(m.commit.Hash) {
 		return fact.Pass
 	}
 	commits, whole := s.introduced(m.commit)
@@ -283,8 +293,12 @@ func (s *subject) deliveries() ([]merge, []Reason) {
 			s.merges = append(s.merges, *m)
 		}
 	}
-	if len(s.merges) == 0 && !s.native() {
-		s.merges, s.mergeWhy = s.unrecorded()
+	if !s.native() {
+		if m := s.thisChange(); len(s.merges) == 0 {
+			s.merges, s.mergeWhy = s.unrecorded()
+		} else if m != nil && s.moved() { // the parts that landed before do not hide the last one
+			s.merges = append(s.merges, *m)
+		}
 	}
 	return s.merges, s.mergeWhy
 }
@@ -294,7 +308,8 @@ func (s *subject) native() bool { return s.b.Stream == nil || s.b.Stream.Native 
 // unrecorded is what history says of a brief whose store has no word for a delivery: the merges
 // that name it, and the change that moved it with its work.
 func (s *subject) unrecorded() ([]merge, []Reason) {
-	ms, why := s.tied(func(merge) bool { return false })
+	ms, why, unlisted := s.tied(false, func(merge) bool { return false })
+	s.unlisted = unlisted
 	if m := s.thisChange(); m != nil && s.moved() {
 		m.sure = m.sure && why == nil
 		return append(ms, *m), nil
@@ -306,6 +321,14 @@ func (s *subject) unrecorded() ([]merge, []Reason) {
 func (s *subject) moved() bool {
 	return s.t.Base != nil && s.state.Status.Rank() >= fact.Implemented.Rank() &&
 		(s.was == nil || s.was.State.Status.Rank() < fact.Implemented.Rank())
+}
+
+// adds: the change under judgement has work that names the brief or is on its files, whatever it says
+// about the brief itself. No run on main has seen that work.
+func (s *subject) adds() bool {
+	return slices.ContainsFunc(s.commitsHere(), func(c *tree.Commit) bool {
+		return isWork(c) && (s.named(c.Briefs) || s.planned(c))
+	})
 }
 
 // commitsHere are the commits of the change under judgement, newest first, without merges: the
@@ -339,11 +362,14 @@ func (g *Gate) thisChange() *merge {
 		return nil
 	}
 	head := g.commit(g.t.Git.Head)
-	m := &merge{commit: head, number: head.PR, at: head.At, sure: true}
+	m := &merge{commit: head, number: head.PR, at: head.At}
+	whole, named := true, true
 	for _, c := range cs {
-		m.authors = append(m.authors, c.Author)
-		m.sure = m.sure && c.Author.UID != 0
+		by, ok := g.hands(c.Hash, map[string]bool{})
+		m.authors, named = append(append(m.authors, c.Author), by...), named && ok
+		whole = whole && c.Author.UID != 0
 	}
+	m.sure, m.unasked = whole && named, whole && !named && g.t.Forge == nil
 	return m
 }
 
@@ -351,11 +377,30 @@ func (g *Gate) thisChange() *merge {
 func isWork(c *tree.Commit) bool { return c.Code || slices.ContainsFunc(c.Files, tree.IsWork) }
 
 // work is every delivery an answer or an approval must have covered: the proven ones, and with
-// them those the old job reported and nobody proved or lifted. A report alone is not work.
+// them the parts, what landed and is not on record yet, and what the old job reported and nobody
+// proved or lifted. None of these alone is a delivery.
 func (s *subject) work() []merge {
+	if !s.workRead {
+		s.workRead, s.all = true, s.allWork()
+	}
+	return s.all
+}
+
+func (s *subject) allWork() []merge {
 	ms, _ := s.deliveries()
 	if len(ms) == 0 {
 		return nil
+	}
+	late, _ := s.undelivered(true) // a merge that may name it is reported when its record is written
+	if m := s.thisChange(); m != nil && s.adds() {
+		late = append(late, *m)
+	}
+	for _, m := range late {
+		if !slices.ContainsFunc(ms, func(p merge) bool {
+			return p.commit != nil && p.commit == m.commit || p.there != nil && p.there == m.there
+		}) {
+			ms = append(slices.Clip(ms), m)
+		}
 	}
 	proven := ms
 	for i := range s.b.Events {
@@ -365,16 +410,17 @@ func (s *subject) work() []merge {
 		}
 		d := e.Delivery
 		m := merge{number: d.PR, at: e.At}
-		if c := s.commitOf(e, d.Merge); c != nil && s.isLanded(c.Hash) == fact.Pass {
+		if c := s.commit(d.Merge); c != nil && s.isLanded(c.Hash) == fact.Pass {
 			m = s.mergeAt(c)
 		}
 		if d.Author != (fact.Actor{}) {
 			m.authors = append(slices.Clone(m.authors), d.Author)
 		}
 		if !slices.ContainsFunc(proven, func(p merge) bool {
-			return p.commit != nil && p.commit == m.commit || p.number != 0 && p.number == m.number && s.ownWork(d.Repo)
+			return p.commit != nil && p.commit == m.commit || p.there == nil && p.number != 0 && p.number == m.number && s.ownWork(d.Repo) ||
+				p.there != nil && s.citeOf(p.there.Repo, p.there.PR) == s.citeOf(d.Repo, d.PR) && (d.Merge == "" || d.Merge == p.there.Hash)
 		}) {
-			if m.report = reportDigest(e); s.lift(m.report) != nil {
+			if m.report = recordDigest(e); s.lift(m.report) != nil {
 				ms = append(slices.Clip(ms), m)
 			}
 		}
@@ -382,10 +428,9 @@ func (s *subject) work() []merge {
 	return ms
 }
 
-// reportDigest names one converted delivery record, whatever number its brief has.
-func reportDigest(e *fact.Event) string {
-	sum := sha256.Sum256([]byte(eventKey(e)))
-	return hex.EncodeToString(sum[:16])
+// recordDigest names one record, whatever number its brief has.
+func recordDigest(e *fact.Event) string {
+	return fact.Sum([]byte(eventKey(e)))
 }
 
 func (s *subject) ownWork(repo string) bool { return repo == "" || strings.EqualFold(repo, s.t.Repo) }
@@ -400,10 +445,18 @@ func (s *subject) delivery(e *fact.Event) (*merge, []Reason) {
 			return nil, fail("basis-not-on-base", "implementer", "a converted delivery record cannot be added by a change")
 		}
 		m := merge{number: d.PR, authors: []fact.Actor{d.Author}, sure: d.Author.UID != 0, at: e.At}
-		if c := s.commitOf(e, d.Merge); c != nil && s.isLanded(c.Hash) == fact.Pass {
+		if c := s.commit(d.Merge); c != nil && s.isLanded(c.Hash) == fact.Pass {
 			m = s.mergeAt(c)
 			if d.Author != (fact.Actor{}) {
 				m.authors = append(m.authors, d.Author)
+			}
+		}
+		for i := range s.t.There {
+			if x := &s.t.There[i]; !s.ownWork(d.Repo) && s.citeOf(x.Repo, x.PR) == s.citeOf(d.Repo, d.PR) && (d.Merge == "" || d.Merge == x.Hash) {
+				m = s.mergeThere(x)
+				if d.Author != (fact.Actor{}) {
+					m.authors = append(slices.Clone(m.authors), d.Author)
+				}
 			}
 		}
 		return &m, nil
@@ -413,13 +466,13 @@ func (s *subject) delivery(e *fact.Event) (*merge, []Reason) {
 	}
 	c := s.commit(d.Merge)
 	if c == nil {
-		return nil, unknown("delivery-unproven", "implementer", "the delivery names a commit that is not in the history that was read")
+		return nil, unknown("delivery-unplaced", "implementer", "the delivery names a commit that is not in the history that was read")
 	}
 	switch s.isLanded(c.Hash) {
 	case fact.Fail:
 		return nil, fail("not-landed", "implementer", "the delivery names a commit that has not landed")
 	case fact.Unknown:
-		return nil, unknown("delivery-unproven", "operator", "history is too short to tell whether the delivery landed; fetch all of it")
+		return nil, unknown("delivery-unplaced", "operator", "history is too short to tell whether the delivery landed; fetch all of it")
 	}
 	m := s.mergeAt(c)
 	if d.PR != 0 && m.number != 0 && d.PR != m.number {
@@ -427,7 +480,7 @@ func (s *subject) delivery(e *fact.Event) (*merge, []Reason) {
 	}
 	switch s.trailered(m) {
 	case fact.Fail:
-		return nil, fail("delivery-mismatch", "implementer", "the merge does not name this brief in a Brief: trailer")
+		return nil, fail("delivery-mismatch", "implementer", "the merge does not name this brief; "+s.untied(c.Hash))
 	case fact.Unknown:
 		return nil, unknown("delivery-unproven", "operator", "nothing that was read ties the merge to this brief; read the forge")
 	}
@@ -471,7 +524,7 @@ func (s *subject) mergeThere(x *tree.Landing) merge {
 }
 
 func (s *subject) tiedThere(x *tree.Landing) bool {
-	return x != nil && (s.named(x.Briefs) || s.declared(s.citeOf(x.Repo, x.PR)))
+	return x != nil && (s.named(x.Briefs) || s.vouched(x.Hash))
 }
 
 // deliveryThere judges a recorded delivery from another repository. What main holds was judged when
@@ -484,7 +537,7 @@ func (s *subject) deliveryThere(e *fact.Event) (*merge, []Reason) {
 			continue
 		}
 		if x.Hash != d.Merge || !s.tiedThere(x) && !s.landedEvent(e) {
-			return nil, fail("delivery-mismatch", "implementer", "the merge in "+d.Repo+" is another one, or neither it nor the brief on main names the other")
+			return nil, fail("delivery-mismatch", "implementer", "the merge in "+d.Repo+" is another one, or it does not name this brief; "+s.untied(d.Merge))
 		}
 		m := s.mergeThere(x)
 		return &m, s.byAuthor(m, d)
@@ -493,18 +546,18 @@ func (s *subject) deliveryThere(e *fact.Event) (*merge, []Reason) {
 		return &merge{number: d.PR, authors: []fact.Actor{d.Author}, sure: d.Author.UID != 0, at: e.At,
 			there: &tree.Landing{Cite: tree.Cite{Repo: d.Repo, PR: d.PR}, Hash: d.Merge, At: e.At, Work: true}}, nil
 	}
-	return nil, unknown("delivery-elsewhere", "operator", "the work is said to have landed as "+d.Repo+"#"+strconv.Itoa(d.PR)+", and that repository was not read here; put a clone of it beside this one")
+	return nil, s.notRead(s.citeOf(d.Repo, d.PR))
 }
 
 // elsewhere names the pull requests of other repositories that the brief, its records or the change
 // give for the work and that were not read. They prove nothing: they say what was not looked at.
-func (s *subject) elsewhere() string {
-	var all []string
+func (s *subject) elsewhere() []tree.Cite {
+	var all []tree.Cite
 	part, _ := s.partials(s.b)
 	see := func(c tree.Cite) {
-		if n := c.Repo + "#" + strconv.Itoa(c.PR); !s.ownWork(c.Repo) && !part[c] && !slices.Contains(all, n) &&
+		if !s.ownWork(c.Repo) && !part[c] && !slices.Contains(all, c) &&
 			!slices.ContainsFunc(s.t.There, func(x tree.Landing) bool { return s.citeOf(x.Repo, x.PR) == c }) {
-			all = append(all, n)
+			all = append(all, c)
 		}
 	}
 	for _, d := range s.b.Delivers {
@@ -522,11 +575,66 @@ func (s *subject) elsewhere() string {
 			see(s.citeOf(c.Repo, c.PR))
 		}
 	}
-	return strings.Join(all, " and ")
+	return all
 }
 
-func (s *subject) delivered(fact.Status) []Reason {
+// untied says how a merge that forgot to name the brief can still count.
+func (s *subject) untied(hash string) string {
+	return "what a brief says about a merge does not make it its own. If the work is in it, a mapped human can comment \"approve " + string(s.b.ID) + " " + scopeMerge + " " +
+		hash + "\" on the decision issue; next time, put the line \"Brief: " + string(s.b.ID) + "\" in the pull request before it merges"
+}
+
+// onlyNoted are the merges that the brief points at and that do not name it.
+func (s *subject) onlyNoted() []Reason {
+	var out []Reason
+	for _, d := range s.b.Delivers {
+		at, ok := s.cite(d.In)
+		if !ok || d.Covers != "full" {
+			continue
+		}
+		hash := ""
+		for i := range s.t.There {
+			if x := &s.t.There[i]; s.citeOf(x.Repo, x.PR) == at && !s.tiedThere(x) {
+				hash = x.Hash
+			}
+		}
+		if s.ownWork(at.Repo) && s.t.Git != nil {
+			for _, c := range s.t.Git.Chain() {
+				if c.PR == at.PR && s.isLanded(c.Hash) == fact.Pass && s.trailered(s.mergeAt(c)) == fact.Fail {
+					hash = c.Hash
+				}
+			}
+		}
+		if hash != "" {
+			out = append(out, fail("only-noted", "implementer", "the brief says that "+at.Repo+"#"+strconv.Itoa(at.PR)+" delivered it, and that merge does not name this brief; "+s.untied(hash))...)
+		}
+	}
+	return out
+}
+
+// notRead says what would let somebody look at them. One whose repository the register keeps back
+// can never be looked at from here.
+func (s *subject) notRead(cs ...tree.Cite) []Reason {
+	var names, hidden []string
+	for _, c := range cs {
+		names = append(names, c.Repo+"#"+strconv.Itoa(c.PR))
+		if a, ok := s.registry().Aliases[c.Repo]; ok && a.Repo == "" && !slices.Contains(hidden, c.Repo) {
+			hidden = append(hidden, c.Repo)
+		}
+	}
+	said := "the work is said to have landed as " + strings.Join(names, " and ")
+	if len(hidden) > 0 {
+		return unknown("delivery-elsewhere", "author", said+", and the register here does not publish which repository "+strings.Join(hidden, " or ")+
+			" is, so nobody can check that from here; give the work done there a brief in that repository and leave only the work of this one here, or let a mapped human withdraw this brief")
+	}
+	return unknown("delivery-elsewhere", "operator", said+", and that repository was not read here; put a clone of it beside this one")
+}
+
+func (s *subject) delivered(to fact.Status) []Reason {
 	ms, why := s.deliveries()
+	if len(why) == 0 && to.Rank() >= fact.Verified.Rank() {
+		why = s.unlisted // whoever wrote a delivery nobody listed must not be its verifier
+	}
 	if s.grandfathered(fact.Implemented) || len(why) > 0 {
 		return why
 	}
@@ -542,10 +650,13 @@ func (s *subject) delivered(fact.Status) []Reason {
 	if best == fact.Unknown {
 		return unknown("delivery-unproven", "implementer", "it is on record that the work was delivered, and history does not show with which merge")
 	}
-	if there := s.elsewhere(); there != "" {
-		return unknown("delivery-elsewhere", "operator", "the work is said to have landed as "+there+", and that repository was not read here; put a clone of it beside this one")
+	if why := s.onlyNoted(); why != nil {
+		return why
 	}
-	if f := s.t.Forge; f == nil || f.Missing["prs"]+f.Missing[tree.OlderPRs]+f.Missing["all"] != "" {
+	if there := s.elsewhere(); len(there) > 0 {
+		return s.notRead(there...)
+	}
+	if s.t.Forge.Unread("prs", tree.OlderPRs) != "" {
 		return unknown("delivery-unknown", "implementer", "this change carries no work for the brief, history names no merge that did, and not every merged pull request was read")
 	}
 	switch {
@@ -567,7 +678,33 @@ func (s *subject) branched(m merge) bool {
 		_, branch, _ = strings.Cut(from, "/")
 	}
 	parts := strings.Split(branch, "--")
-	return len(parts) == 3 && strings.HasPrefix(parts[0], "feat/") && s.named([]fact.ID{fact.ID(parts[1] + "/" + parts[2])})
+	repo, ok := strings.CutPrefix(parts[0], "feat/")
+	return ok && len(parts) == 3 && (s.ownRepo(repo) || strings.EqualFold(repo, strings.Replace(s.t.Repo, "/", "-", 1))) && s.named([]fact.ID{fact.ID(parts[1] + "/" + parts[2])})
+}
+
+// titled: before the board was converted, a pull request was often tied to its brief by its title and
+// by the files that both name. A title is easy to type, so for later work it says nothing.
+func (s *subject) titled(c *tree.Commit) bool {
+	if c.Title == "" || !s.named([]fact.ID{c.Title}) {
+		return false
+	}
+	if at := s.t.Landed().Converted; s.native() && (at == nil || s.contains(at.Hash, c.Hash) != fact.Pass) {
+		return false
+	}
+	commits, _ := s.introduced(c)
+	return slices.ContainsFunc(commits, s.planned)
+}
+
+// planned: the commit is on a file that the brief said it would change. What a change under judgement
+// writes there itself is no plan.
+func (s *subject) planned(c *tree.Commit) bool {
+	plan := s.b
+	if s.t.Base != nil {
+		plan = s.was
+	}
+	return plan != nil && slices.ContainsFunc(c.Files, func(f string) bool {
+		return slices.ContainsFunc(plan.Files, func(own string) bool { return f == own || strings.HasSuffix(own, "/") && strings.HasPrefix(f, own) })
+	})
 }
 
 // wrote reports whether the actor is among the people who wrote any delivery. Pass means
@@ -600,10 +737,10 @@ func (s *subject) landedBy(e *fact.Event) *tree.Commit {
 	if s.t.Git == nil || e.Src == "" {
 		return nil
 	}
-	if !s.landedEvent(e) { // a new record cannot borrow the name of an old one
-		return s.t.Git.Touched[e.Src]
+	if !s.landedEvent(e) {
+		return s.t.Adder(e)
 	}
-	return s.t.Landed().Recorder(e.Src)
+	return s.t.Recorder(e)
 }
 
 // attested checks that the identity an event claims is the one that committed it.
@@ -613,7 +750,7 @@ func (s *subject) attested(e *fact.Event) []Reason {
 	case c == nil:
 		return unknown("event-unlanded", "operator", "no commit in the history that was read carries the record "+e.Src+", so who wrote it is not known")
 	case e.By.UID == 0 || c.Author.UID == 0:
-		return unknown("actor-unknown", "operator", "the record or its commit names no forge id; a login proves nothing")
+		return unknown("actor-unnamed", "operator", "the record or its commit names no forge id; a login proves nothing. On GitLab the roster gives it: ASSAY_GITLAB_ROLE_EMAILS=<role>=<the address its account commits with>")
 	case e.By.UID != c.Author.UID:
 		return fail("actor-forged", "verifier", "the record says "+e.By.Login+" but "+c.Author.Login+" committed it")
 	}

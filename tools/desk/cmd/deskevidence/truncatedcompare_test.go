@@ -191,6 +191,7 @@ func TestTruncatedCompareWholeVerb(t *testing.T) {
 	const brief = "docs/streams/sdlc/brief-18.md"
 	t.Run("no board change past the cap lands", func(t *testing.T) {
 		g, f, args := landingStaleHome(t, "model", briefOf("model", ""))
+		g.writeReadme(t, g.board("todo")+"\nA note.\n")
 		f.cmpFiles = capFiles()
 		home := []deskkit.TreeEntry{blob(g.readme, "r1"), blob(brief, "b1")}
 		serveTrees(t, boardTrees{"*": {"docs/streams": home}}, nil)

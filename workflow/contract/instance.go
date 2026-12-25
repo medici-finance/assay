@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/deskcore/secretshape"
 	"github.com/medici-finance/assay/statusgen/board"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
@@ -412,44 +413,17 @@ func decodeInstanceBody(raw []byte, schema *schemaNode) (inst workflowInstance, 
 	return inst, findings, nil, data
 }
 
-// Credential-shaped content. These recognise the SHAPE of well-known token and
-// key formats and of authorization headers; an instance carries references to
-// credentials held elsewhere, never the material. The test suite builds its
-// synthetic secrets at run time so no secret-shaped literal lives in the tree.
-var (
-	instanceCredentialValue = []*regexp.Regexp{
-		regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}`),
-		regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{20,}`),
-		regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{20,}`),
-		regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
-		regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`),
-		regexp.MustCompile(`\bxox[abpr]-[A-Za-z0-9-]{10,}`),
-		regexp.MustCompile(`-{5}BEGIN [A-Z ]*PRIVATE KEY`),
-		regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`),
-		regexp.MustCompile(`(?i)^\s*authorization\s*:`),
-		regexp.MustCompile(`(?i)://[^/\s:@]+:[^/\s@]+@`),
-	}
-	// instanceCredentialInMessage is the value list's authorization-header
-	// pattern without its line anchor: inside a message the header is not at
-	// the start of the string. It is for redacting messages only; the scan
-	// keeps the anchored form so prose that mentions "authorization:" is not
-	// a finding.
-	instanceCredentialInMessage = regexp.MustCompile(`(?i)\bauthorization\s*:\s*[^"'\x60\n]*`)
-	instanceCredentialKey       = regexp.MustCompile(`(?i)(^|[-_])(token|password|passwd|secret|api-?key|private-?key|authorization|credentials?)($|[-_])`)
-)
+// instanceCredentialInMessage finds an authorization header inside a message, where it is not at
+// the start of the string. It is for redacting messages only: prose that mentions
+// "authorization:" is no finding. The forms themselves are the shared list of deskcore; an
+// instance carries references to credentials held elsewhere, never the material.
+var instanceCredentialInMessage = regexp.MustCompile(`(?i)\bauthorization\s*:\s*[^"'\x60\n]*`)
 
 // instanceRedacted stands in for a credential-shaped value or key in any
 // message: findings name where the material is, never what it is.
 const instanceRedacted = "[redacted]"
 
-func credentialShaped(s string) bool {
-	for _, re := range instanceCredentialValue {
-		if re.MatchString(s) {
-			return true
-		}
-	}
-	return false
-}
+func credentialShaped(s string) bool { return secretshape.Of(s) != "" }
 
 // scanCredentialMaterial walks every key and string value of a decoded
 // document. A credential-named key, a credential-shaped key or a
@@ -474,7 +448,7 @@ func scanCredentialMaterial(v any, path string) []instanceFinding {
 			case seg == instanceRedacted:
 				out = append(out, instFinding(ruleInstanceCredential,
 					"%s: a field name has the shape of credential material — replace it with an authorized reference", p))
-			case instanceCredentialKey.MatchString(k):
+			case secretshape.Names(k):
 				out = append(out, instFinding(ruleInstanceCredential,
 					"%s: a field named like credential material — carry an authorized reference to it, never the value", p))
 			}
@@ -544,10 +518,7 @@ func redactText(msg string, literals []string) string {
 		}
 		msg = strings.ReplaceAll(msg, l, instanceRedacted)
 	}
-	for _, pat := range instanceCredentialValue {
-		msg = pat.ReplaceAllString(msg, instanceRedacted)
-	}
-	return instanceCredentialInMessage.ReplaceAllString(msg, instanceRedacted)
+	return secretshape.Cut(instanceCredentialInMessage.ReplaceAllString(msg, instanceRedacted), instanceRedacted)
 }
 
 // ---- digests ----

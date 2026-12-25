@@ -90,15 +90,22 @@ func VerifierGitEnv(base []string) []string {
 }
 
 // VerifierRunEnv returns base with the model and tier of a verifier's run as whoever started it
-// states them. Values that were inherited are dropped, so a run never reports its caller's tier.
+// states them, and who that is. Values that were inherited are dropped, so a run never reports its
+// caller's tier.
 func VerifierRunEnv(base []string, model, tier string) []string {
-	out := make([]string, 0, len(base)+2)
+	out := make([]string, 0, len(base)+3)
 	for _, kv := range base {
-		if k := strings.ToUpper(envKey(kv)); k != "ASSAY_TIER" && k != "ASSAY_MODEL" {
+		switch strings.ToUpper(envKey(kv)) {
+		case "ASSAY_TIER", "ASSAY_MODEL", "ASSAY_DISPATCHER":
+		default:
 			out = append(out, kv)
 		}
 	}
-	return append(out, "ASSAY_TIER="+tier, "ASSAY_MODEL="+model)
+	out = append(out, "ASSAY_TIER="+tier, "ASSAY_MODEL="+model)
+	if desk, ok := RoleAppLogin(DispatcherRole); ok {
+		out = append(out, "ASSAY_DISPATCHER="+desk)
+	}
+	return out
 }
 
 // verifierGitShellUnset is the POSIX shell form of withoutInheritedGit: it

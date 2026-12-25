@@ -538,7 +538,7 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if flipVerified {
 		writeInput.Message = "Evidence: verified transition and outcome for " + wr.Brief + ac.attestationTrailer() + commitSuffix
 	}
-	res, werr := fg.WriteFile(fr, writeInput)
+	res, werr := landWrite(fg, fr, writeInput)
 	if werr != nil {
 		return werr
 	}

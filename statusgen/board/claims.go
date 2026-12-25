@@ -7,6 +7,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
+	"github.com/medici-finance/assay/statusgen/workref"
 )
 
 // Claims are the briefs somebody already has an open branch for.
@@ -31,12 +32,17 @@ func unread(t *tree.Tree, area string) string {
 	if t.Forge == nil {
 		return "the forge was not read"
 	}
-	return cmp.Or(t.Forge.Missing["all"], t.Forge.Missing[area])
+	return t.Forge.Unread(area)
 }
 
 func readClaims(t *tree.Tree) Claims {
 	c := Claims{Branch: map[fact.ID]string{}}
 	if c.Why = unread(t, "branches"); c.Why != "" {
+		return c
+	}
+	heads, read := t.Forge.Branches.All()
+	if !read {
+		c.Why = "the branches were not read"
 		return c
 	}
 	c.Known, c.Stale = true, cmp.Or(unread(t, "prs"), unread(t, tree.OlderPRs))
@@ -47,15 +53,13 @@ func readClaims(t *tree.Tree) Claims {
 			issues[n] = append(issues[n], b.ID)
 		}
 	})
-	for _, name := range t.Forge.Branches {
+	for _, name := range heads {
 		if n := branchIssue(name); n > 0 {
 			for _, id := range issues[n] {
 				c.Branch[id] = name
 			}
-		} else if token, num, ok := branchBrief(name); ok {
-			if s := streamNamed(t, token); s != "" {
-				c.Branch[fact.ID(s+"/"+num)] = name
-			}
+		} else if id := branchBrief(t, name); id != "" {
+			c.Branch[id] = name
 		}
 	}
 	return c
@@ -90,28 +94,28 @@ func branchIssue(name string) int {
 	return n
 }
 
-// branchBrief reads fix/<stream>-<NN>[-slug] and <stream>/brief-<NN>[-slug]. The number is the
-// last two-digit part, because stream names may end in digits themselves.
-func branchBrief(name string) (stream, num string, ok bool) {
+// branchBrief reads fix/<stream>-<NN>[-slug] and <stream>/brief-<NN>[-slug]. Stream names and slugs
+// may hold numbers themselves, so it takes the last one that is a brief.
+func branchBrief(t *tree.Tree, name string) fact.ID {
+	known := func(token, num string) fact.ID {
+		id := fact.ID(streamNamed(t, token) + "/" + num)
+		if !workref.BriefNumber(num) || t.ByID[id] == nil {
+			return ""
+		}
+		return id
+	}
 	if s, rest, found := strings.Cut(name, "/brief-"); found {
 		n, _, _ := strings.Cut(rest, "-")
-		return s, n, s != "" && twoDigit(n)
+		return known(s, n)
 	}
-	rest, found := workBranch(name)
-	if !found {
-		return "", "", false
-	}
+	rest, _ := workBranch(name)
 	parts := strings.Split(rest, "-")
 	for i := len(parts) - 1; i > 0; i-- {
-		if s := strings.Join(parts[:i], "-"); twoDigit(parts[i]) {
-			return s, parts[i], true
+		if id := known(strings.Join(parts[:i], "-"), parts[i]); id != "" {
+			return id
 		}
 	}
-	return "", "", false
-}
-
-func twoDigit(s string) bool {
-	return len(s) >= 2 && len(s) <= 3 && digit(s[0]) && digit(s[1]) && (len(s) == 2 || s[2] >= 'a' && s[2] <= 'z')
+	return ""
 }
 
 // streamNamed resolves a branch's stream part: the exact name, or the only stream it abbreviates.

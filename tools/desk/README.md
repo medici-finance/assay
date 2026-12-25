@@ -3885,16 +3885,22 @@ sudo make desk-install   # HUMAN ONLY
    `BuiltAt` ldflags.
 2. Installs the already-built `dist/` binaries to `/opt/desk-tools/bin/<tool>`,
    root-owned 0755 — agents cannot overwrite them.
-3. Runs `desk-hook-install`: delegates to the built `deskpushguard hook-install`. Where
-   no hook exists it writes the PATH-resolving `.githooks/pre-push` shim (plus
-   `pre-push.cmd` on Windows). An exact copy of the shipped anchored hook
-   (`tools/desk/hooks/pre-push`, which runs `/opt/desk-tools/bin/deskpushguard` by
-   absolute path) is **kept** on Unix, so a routine install never trades that anchor for
-   PATH resolution; `FORCE=1` replaces it with the PATH shim. On Windows, where the
-   `/opt` path cannot exist, it is migrated to the current pair. Exact current hooks are
-   skipped, and foreign hooks are **refused** unless invoked with `FORCE=1` (`-Force` in
-   PowerShell). Standalone hook installation requires `desk-build` first; an absent
-   built guard refuses without changing hooks. No static-copy fallback remains.
+3. Runs `desk-hook-install`: delegates to the built `deskpushguard hook-install`. The hook
+   it writes (`.githooks/pre-push`, plus `pre-push.cmd` on Windows) names the guard by its
+   full path, so no other program called `deskpushguard` can take its place; if that file is
+   gone, the push is refused and the file is named. The path is the folder that this
+   `deskpushguard` is installed in. A build inside the repository itself, such as `dist/`, is
+   never named: then it is `/opt/desk-tools/bin`, or `%LOCALAPPDATA%\Assay\bin` on Windows,
+   and a guard that is missing there is an error. After an install into another folder, run
+   `hook-install` of the `deskpushguard` in that folder.
+   An exact copy of the shipped anchored hook (`tools/desk/hooks/pre-push`) is **kept** on
+   Unix unless `FORCE=1`, and migrated on Windows. A hook that an earlier version wrote,
+   which looked the guard up on `PATH`, is replaced. Any other hook is **refused** unless
+   invoked with `FORCE=1` (`-Force` in PowerShell).
+   The hook has to work from every worktree of the repository. `hook-install` asks git which
+   hook each worktree uses, and writes the shared `hooks` folder where git reads that one. If
+   a worktree would still push without the guard, it says which one and why, and exits 5.
+   Standalone hook installation requires `desk-build` first.
 4. Runs `desk-manifest`: writes `/opt/desk-tools/bin/MANIFEST.sha256` from the installed
    files (every regular file in the dir except the manifest), and deletes the obsolete
    `tools/desk/MANIFEST.sha256`.
@@ -4060,16 +4066,16 @@ agent's own shell, which is the CLI in that shell, not a child of `deskdispatch`
 | `cmd/deskpost/github.go` (`mintInstallationToken`, installed by `init` as the resolver's GitHub custody minter through `deskkit.SetGitHubCustodyMinter`) | separate, not moved onto the provider: `deskpost` reads the reviewer App key, signs its own JWT and exchanges it for an installation token in process, with no `desktoken` child. It mints fresh on every run and writes no token cache. Its tests are in `cmd/deskpost/token_test.go` (`TestMintTokenSuccess` and the refusal cases) |
 | `deskkit`'s own GitLab custody read (`gitlabCustody`) and `desktoken coverage` | separate: unchanged by this change |
 | `cmd/deskboot/boot.go` (`stepMint`), the `desktoken` lookup in `internal/deskkit/preflight.go` (`coldMintProbe`) | out of scope: each proves the installed binary mints from a shell, so the child is the thing under test |
-| `cmd/deskrelease/github.go` (`resolveDeskTokenPath`) | out of scope: pins the `desktoken` installed beside `deskrelease` |
+| `cmd/deskrelease/github.go` (`mintDeskToken`) | out of scope: pins the `desktoken` installed beside `deskrelease` |
 | `cmd/deskdispatch/dispatch.go` (`resolveClaimAuth`, `resolveClaimAuthGitLab`) | forwards; the child mints nothing: the role credential `deskdispatch` already holds goes to the claim tool, as `--token-file` for the Go binary and in the environment for the legacy script (`GH_TOKEN`, plus `GITLAB_TOKEN` on GitLab). The same resolution, in that environment form, also goes to two more children, whichever shape the claim tool takes it in, so that each runs as the dispatching role: the legacy decision-gate script (`ensure`; the Go port of the gate is handed no credential and resolves its own role), and the `statusgen --corroborate` recorded-ruling check (`checkRecordedRuling`, `recordedruling.go`). Where `GH_TOKEN` was exported explicitly, all three inherit it as-is |
-| `cmd/deskevidence/statusgen.go` (`statusgenAudit`) | forwards; the child mints nothing: for a host audit (`--acceptance-forge`) the verifier credential `deskevidence` already holds goes to the `statusgen` child as `GH_TOKEN`. Every other `statusgen` child has the forge credential variables stripped and a non-credential refusal marker in their place. `statusgen` mints nothing and has no credential authority of its own. It runs holding a handed credential here (the verifier's token), for the `deskdispatch` recorded-ruling check (the dispatching role's token) and for `deskreconcile` (an operator-given token file) |
+| `cmd/deskevidence/statusgen.go` (`statusgenAudit`) | forwards; the child mints nothing: for a host audit (`--acceptance-forge`) the verifier credential `deskevidence` already holds goes to the `statusgen` child as `GH_TOKEN`. Every other `statusgen` child has the forge credential variables stripped and a non-credential refusal marker in their place. `statusgen` mints nothing, has no credential authority of its own and does not use what it is handed: it reads the forge through `deskread`. It runs holding a handed credential here (the verifier's token), for the `deskdispatch` recorded-ruling check (the dispatching role's token) and for `deskreconcile` (an operator-given token file) |
 | `cmd/cellctl/deskd.go` (`deskdMintGitHub`) | forwards: on a GitHub cell, `cellctl` reads the `desk` role once per configured org through `RoleTokenForRepo` and passes each token to the `deskd` child in its environment as `DESKD_GITHUB_TOKEN_<ORG>`, for both the `--once` go/no-go run and the standing run. The GitLab arm (`deskdProvisionGitLab`) passes no token, only the API base |
 | `cmd/cellctl/git.go` (`gitlabCredArgs`) | forwards the path of a file: on a GitLab cell, the boot fetch and the check-time `ls-remote` give `git` an inline credential helper that reads the cell's hand-provisioned `deskd` read-token file, named by `DESKD_GITLAB_TOKEN_FILE`; it is never written to git config. Unlike the `deskgit` and `deskwt` helpers, it is set under the plain `credential.helper` key, not a host-scoped one, so it answers whatever host that `git` run asks |
 | `cmd/scanloop/monitor.go` (`monitorArgs`) | forwards the path of a file: the poller child gets one `--token-file OWNER=PATH` per GitHub owner in scope, naming the running role's installation token cache as resolved through `ResolveRoleCredential`. A GitLab owner's custody file is not handed to the poller |
 | `cmd/deskgit/exec.go` (`credentialSupply`) | forwards: on `deskgit push --as <role>` the role's installation token (from `GitHubRoleTokenForDestinations`) goes into the `git` child's environment as `DESKGIT_TOKEN`, answered by an ephemeral credential helper that responds only to an https request for `github.com` and is removed after the call. `deskgit`'s fetch runs in process and starts no `git` child |
 | `cmd/deskwt/roleinit.go`, `cmd/deskwt/rolefetch.go` | forwards the path of a file: each resolves the role credential through `ResolveRoleCredential` and gives `git` a host-scoped credential helper (`deskkit.AppTokenHelper`) that reads that token file. Role init writes the helper into the worktree's own git config, so every later `git` there authenticates with it; role fetch passes it with `-c` for one `git` run |
-| `cmd/deskreconcile/reconcile.go` | forwards the path of a file: an operator-given `--token-file` is passed on to `statusgen reconcile` as `--token-file`. With none, `statusgen` falls back to the `GITHUB_TOKEN` it inherits |
-| `statusgen/forgecredential.go` (`ghGuard`, outside `tools/desk`) | forwards, second hop: a token `statusgen` was handed goes on to the `gh` children it starts. Where `statusgen` resolved one for its GitHub reader, `ghGuard` sets it as `GH_TOKEN` and clears the alternate credential variables for that launch |
+| `cmd/deskreconcile/reconcile.go` | hands `statusgen` no credential it would use: an operator-given `--token-file` is still passed on, and `statusgen reconcile` says that it does not use it |
+| `statusgen/forge/forge.go` (outside `tools/desk`) | `statusgen` holds no token and starts no `gh`: it starts `deskread` and `deskgit` from its own folder, and each of them resolves its role's credential itself. In a CI job `deskread` reads with the job's own token, from the one variable `cmd/deskread/ci.go` names |
 
 `TestCredentialImportConfinement` (internal/credential) holds the boundary: only `deskkit` and
 `cmd/desktoken` may import the provider, only three named functions may run an operation, and
@@ -5871,10 +5877,8 @@ concurrently, and the class must not reopen through a sibling log (the `repair-o
 projection included — its own real sink stays a dry-run, so arming it as a shared appended file
 would fail this guard red, forcing the same per-file layout at that time).
 
-**Migration.** `statusgen outcomes split --root <dir> [--check]` writes one record file per
-legacy log line (verbatim bytes plus a trailing newline), idempotent, leaving the log itself in
-place until every open PR that still touches it has landed (see
-`migrations/0004-*-per-file-verify-outcomes.md`).
+**Migration.** `statusgen migrate records-v1` turns a stream's results, the lines of this log
+included, into its records.
 
 **The `flock`** (the third of #1282's guards, ported in #227).
 `cmd/deskevidence/writeflow.go` now holds a `syscall.Flock(…, LOCK_EX|LOCK_NB)` over the
@@ -6773,7 +6777,7 @@ absolute-sounding claims about matchers are what produced #1538:
   defect described above for `git -C … push` against `^git push origin …`. Putting the bare
   name on `PATH` to make it match is worse: the grant would then authorise whatever
   `deskrelease` resolves to, including a `tools/desk/dist/deskrelease` built from any
-  branch — the same argument `deskTokenPath` already makes one level down.
+  branch — the same argument `deskkit.OwnProgram` makes one level down.
 
 **What it does, and nothing else (C-7):**
 
@@ -7150,9 +7154,8 @@ the clone's HTTPS origin into private `refs/deskevidence-fetch/*` refs under the
 token role, and uses that `main` as the landed baseline. No other ref moves. An origin
 that is not plain HTTPS, or a failed fetch, refuses the verified landing.
 The native/interim adapters carry the same two-repository binding through queue, launch
-and landing; native ACP's filesystem fence remains the deliverable home. Container
-execution retains its existing single-root mount boundary, so `--in-container` refuses
-a cross-repository run outright, with or without `--root`.
+and landing; native ACP's filesystem fence remains the deliverable home. `statusgen verifyrun`
+itself no longer runs a brief of another repository.
 
 A failed/blocked outcome's `sha` names its landed tracking Evidence commit. Its
 `file:` inputs describe tracking files, while `repo-source:<owner/name>` binds the full
@@ -7244,9 +7247,7 @@ binding, at its `--root`, before any outcome or Evidence write, and carries
 after the desk (never the verifier, whose `--check-verifier` refuses any stream-index
 change) edits this brief's own row in the home's tracked index file, and an outcome record
 names an absolute file outside the home. Before an outcome record, refresh only the brief in
-the home from the target branch; moving the home's HEAD refuses admission. With
-`statusgen --in-container`, admission runs on the host before the handoff, so the inner
-witness output carries no binding line. Edits to the brief's Evidence section preserve
+the home from the target branch; moving the home's HEAD refuses admission. Edits to the brief's Evidence section preserve
 admission. The stream index is a source file until Evidence landing, when it may carry only
 this brief's own row's lifecycle cells (Status, Verified, Reviewed); another row, prose or
 this row's authoring cells refuse, and if another row moved on the target branch after

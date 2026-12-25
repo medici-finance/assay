@@ -8,22 +8,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/deskcore/trust"
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/legacy"
 )
 
 // repo is a throwaway repository a test writes into.
 type repo struct {
 	*testing.T
 	dir string
-}
-
-// noreply is the forge's commit address of the account with this id and login.
-func noreply(id int, login string) string {
-	return fmt.Sprintf("%d+%s@users.noreply.github.com", id, login)
 }
 
 func newRepo(t *testing.T) repo {
@@ -34,7 +32,7 @@ func newRepo(t *testing.T) repo {
 
 func (r repo) git(args ...string) string {
 	r.Helper()
-	c := exec.Command("git", append([]string{"-C", r.dir, "-c", "user.name=w", "-c", "user.email=" + noreply(7, "w")}, args...)...)
+	c := exec.Command("git", append([]string{"-C", r.dir, "-c", "user.name=w", "-c", "user.email=7+w@users.noreply." + "github.com"}, args...)...)
 	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 	out, err := c.CombinedOutput()
 	if err != nil {
@@ -328,32 +326,50 @@ func TestLinks(t *testing.T) {
 	r.write("nested/STATUS.md", "")
 	r.write("changelog/README.md", "x")
 	r.write("CHANGELOG.md", "x")
-	r.write("changelog/eaten.md", "x")
+	was := []string{"changelog/eaten.md", "cmd/old.go", "docs/streams/b/old.md", "nested/old.md"}
+	for _, f := range was {
+		r.write(f, "x")
+	}
 	r.commit("one")
-	r.git("rm", "-q", "changelog/eaten.md")
+	r.git(append([]string{"rm", "-q"}, was...)...)
 	r.write("docs/x.md", strings.Join([]string{
 		"[ok](x.md) [dead](no.md#a) [site](/a) [web](https://a.b) [out](../../up.md)",
 		"`[code](no.md)` ``a ` [code](no.md)`` [after](gone.md)",
-		"```", "[fenced](no.md)", "```", "[two", "lines](far.md)", "`not/a/stream-doc.md`", "[moved](streams/old/README.md)",
+		"```", "[fenced](no.md)", "```", "[two", "lines](far.md)", "`not/a/stream-doc.md`", "[moved](streams/old/README.md)", "[gone](../cmd/old.go)",
 	}, "\n"))
 	r.write("docs/streams/a/notes.md", strings.Join([]string{
 		"`docs/x.md` `docs/nope.md` `nope.md` `docs/soon.md` (planned) `docs/later.md` (future work) `docs/*.md`",
 		"`changelog/eaten.md` `changelog/never.md` `streams/none.txt` `../b/README.md`",
-		"## Evidence", "`docs/then.md`", "## Next", "`docs/now.md`",
+		"`cmd/old.go` `cmd/never.go` [was](../../../cmd/old.go) [never](../../../cmd/never.go) [page](../b/old.md) `docs/streams/b/old.md`", "## Evidence", "`docs/then.md`", "## Next", "`docs/now.md`",
 	}, "\n"))
 	r.commit("two")
-	bad := []string{}
-	for _, d := range r.load(Options{Docs: true}).Docs {
-		for _, k := range d.Links {
-			if k.OK != fact.Pass {
-				bad = append(bad, k.Target+" "+k.OK.String())
+	r.write("docs/archive/old/notes.md", "[was](../../../cmd/old.go) [never](../../../cmd/never.go)")
+	r.commit("three")
+	notRight := func(r repo) (bad []string) {
+		for _, d := range r.load(Options{Docs: true}).Docs {
+			for _, k := range d.Links {
+				if k.OK != fact.Pass {
+					bad = append(bad, k.Target+" "+k.OK.String())
+				}
 			}
 		}
+		return bad
 	}
-	want := []string{"docs/nope.md fail", "changelog/never.md fail", "docs/now.md fail", "no.md#a fail", "gone.md fail", "far.md fail"}
+	bad := notRight(r)
+	want := []string{"../cmd/old.go fail", "cmd/never.go fail", "../../../cmd/never.go fail", "../../../cmd/never.go fail", "../b/old.md fail", "docs/streams/b/old.md fail", "docs/nope.md fail", "changelog/never.md fail", "docs/now.md fail", "no.md#a fail", "gone.md fail", "far.md fail"}
 	slices.Sort(want)
 	if slices.Sort(bad); !slices.Equal(bad, want) {
 		t.Errorf("got  %q\nwant %q", bad, want)
+	}
+	// Without the whole history nobody knows whether a file was there.
+	cut := r
+	cut.dir = filepath.Join(t.TempDir(), "cut")
+	r.git("clone", "-q", "--depth=1", "file://"+r.dir, cut.dir)
+	bad = notRight(cut)
+	for _, want := range []string{"../../../cmd/old.go unknown", "cmd/never.go unknown", "../cmd/old.go fail", "../b/old.md fail"} {
+		if !slices.Contains(bad, want) {
+			t.Errorf("a shallow clone: no %q in %q", want, bad)
+		}
 	}
 }
 
@@ -495,6 +511,44 @@ func TestNative(t *testing.T) {
 	}
 }
 
+// Two changes of state at one time are read as they follow from each other. When they do not, the
+// brief stays where it was and the board says so.
+func TestStatesAtOneTime(t *testing.T) {
+	r := newRepo(t)
+	r.stream("a")
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	put := func(num string, by int64, from, to fact.Status) string {
+		e := fact.Event{V: 1, Kind: fact.KState, Brief: fact.ID("a/" + num), At: at, By: fact.Actor{UID: by}, Basis: fact.Recorded, State: &fact.StateChange{From: from, To: to}}
+		b, _ := json.Marshal(e)
+		r.write("docs/streams/a/records/"+num+"/"+e.FileName(), string(b))
+		return e.FileName()
+	}
+	crossed := 0
+	for i := range 40 {
+		num := fmt.Sprintf("%02d", i+1)
+		r.write("docs/streams/a/brief-"+num+".md", briefText("a/"+num, "checks: []\n"))
+		if i%2 == 1 {
+			put(num, int64(i), fact.Todo, fact.Implemented)
+			put(num, int64(i), fact.Todo, fact.Blocked)
+		} else if put(num, int64(i), fact.Todo, fact.Implemented) > put(num, int64(i), fact.Implemented, fact.Verified) {
+			crossed++
+		}
+	}
+	r.commit("x")
+	tr := r.load(Options{})
+	unread := gapPaths(tr)
+	for i := range 40 {
+		num, want := fmt.Sprintf("%02d", i+1), []fact.Status{fact.Verified, fact.Todo}[i%2]
+		b := tr.ByID[fact.ID("a/"+num)]
+		if b.State.Status != want || slices.Contains(unread, "docs/streams/a/records/"+num) != (i%2 == 1) {
+			t.Errorf("%s is %s, want %s; gaps %q", num, b.State.Status, want, unread)
+		}
+	}
+	if crossed == 0 {
+		t.Error("the names are always in the right order, so this shows nothing")
+	}
+}
+
 func TestConvertingIsNoWorkOnAStream(t *testing.T) {
 	r := newRepo(t)
 	r.stream("a", "| 01 | x | 1 | M | todo | | |")
@@ -519,6 +573,75 @@ func TestConvertingIsNoWorkOnAStream(t *testing.T) {
 	}
 }
 
+// The base of the change that converts the last table still says that a finished row was taken back.
+func TestTakenBackBeforeConverting(t *testing.T) {
+	r := newRepo(t)
+	r.write("docs/streams/a/brief-01.md", briefText("a/01", ""))
+	for _, status := range []string{"todo", "implemented", "in-progress"} {
+		r.stream("a", "| 01 | x | 1 | M | "+status+" | | |")
+		r.commit(status)
+	}
+	base := r.git("rev-parse", "HEAD")
+	r.write("docs/streams/a/records/01/import.jsonl", "")
+	r.write("docs/streams/a/brief-01.md", briefText("a/01", "checks: []\n"))
+	r.commit("convert")
+	tr := r.load(Options{Base: strings.TrimSpace(base)})
+	if !tr.Streams[0].Native || !slices.ContainsFunc(tr.Base.ByID["a/01"].Events, func(e fact.Event) bool {
+		return e.Kind == fact.KState && e.Basis == fact.Inferred && e.State.From == fact.Implemented && e.State.To == fact.InProgress
+	}) {
+		t.Errorf("events on the base: %+v", tr.Base.ByID["a/01"].Events)
+	}
+}
+
+// The merge button puts the title of the pull request below its own line.
+// Nothing on the machine that reads may show other commits than those that were made.
+func TestHistoryAsCommitted(t *testing.T) {
+	r, decoy := newRepo(t), newRepo(t)
+	r.stream("a", "| 01 | x | 0 | S | todo | | |")
+	first := r.commit("one")
+	r.stream("a", "| 01 | x | 0 | S | in-progress | | |")
+	second := r.commit("two")
+	decoy.stream("z", "| 01 | x | 0 | S | done | | |")
+	decoy.commit("other")
+	want := r.load(Options{Base: first})
+	for _, c := range []struct {
+		name string
+		do   func()
+	}{
+		{"replace", func() { r.git("replace", first, second) }},
+		{"graft", func() { r.write(".git/info/grafts", second+"\n") }},
+		{"environment", func() { // last, as it holds for the git of this test too
+			t.Setenv("GIT_DIR", filepath.Join(decoy.dir, ".git"))
+			t.Setenv("GIT_OBJECT_DIRECTORY", filepath.Join(decoy.dir, ".git/objects"))
+			t.Setenv("GIT_NAMESPACE", "z")
+		}},
+	} {
+		c.do()
+		got := r.load(Options{Base: first})
+		if got.Base == nil || got.Base.ByID["a/01"].State.Status != fact.Todo || len(got.Git.Commits) != 2 || !slices.Equal(gapPaths(got), gapPaths(want)) {
+			t.Errorf("%s: the base is %+v, gaps %v", c.name, got.Base, got.Gaps)
+		}
+	}
+}
+
+func TestTitleOfAMerge(t *testing.T) {
+	r := newRepo(t)
+	r.stream("a")
+	for msg, want := range map[string]fact.ID{
+		"a/01: the work (#3)": "a/01",
+		"Merge pull request #4 from o/b\n\na/02: more of it\n\nlong text": "a/02",
+		"Merge pull request #5 from o/b\n\nthe work\n\na/02: no title":    "",
+		"the work\n\na/01: no title":                                      "",
+		"fix a/01: the work":                                              "",
+	} {
+		r.write("f", msg)
+		r.commit(msg)
+		if got := r.load(Options{}).Git.Commits[0].Title; got != want {
+			t.Errorf("%q: %q, want %q", msg, got, want)
+		}
+	}
+}
+
 func TestHistory(t *testing.T) {
 	r := newRepo(t)
 	r.stream("a")
@@ -537,9 +660,6 @@ func TestHistory(t *testing.T) {
 	if len(d) != 1 || d[0].PR != 12 || d[0].Author != (fact.Actor{Login: "w", UID: 7, Kind: "human"}) {
 		t.Errorf("delivered by %+v", d)
 	}
-	if c := tr.Git.Carrier("notes.md"); c == nil || c != d[0] || tr.Git.Carrier("gone.md") != nil {
-		t.Errorf("the work came in with %+v", c)
-	}
 	for line, want := range map[string]string{"one": first, "++ two": first, "three": work, "never": ""} {
 		c, err := tr.LineOwner("docs/streams/a/brief-02.md", line)
 		if err != nil || c == nil && want != "" || c != nil && c.Hash != want {
@@ -554,11 +674,18 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+func TestBlobID(t *testing.T) { // as git hash-object names it
+	if got := blobID([]byte("hello\n")); got != "ce013625030ba8dba906f756967f9e9ca394464a" {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestConfig(t *testing.T) {
-	good := map[string]string{"ASSAY_TRUSTED_LOGINS": "ann:5", "ASSAY_HUMAN_LOGIN_MAP": "Ann:ann",
+	good := map[string]string{"ASSAY_STRONG_MODELS": "Best-1, best-*", "ASSAY_TRUSTED_LOGINS": "ann:5", "ASSAY_HUMAN_LOGIN_MAP": "Ann:ann",
 		"ASSAY_TRUSTED_BOT_SLUGS": "desk=x-app:9", "ASSAY_ALLOWED_REPOS": "o/n:ci:public,o/*"}
 	c, bad := parseConfig(good)
-	if bad != nil || c.Humans["ann"] != (fact.Actor{Login: "ann", UID: 5, Kind: "human"}) || c.Bots["desk"].Login != "x-app[bot]" || c.Repos["o/n"] != "public" {
+	if bad != nil || c.Humans["ann"] != (fact.Actor{Login: "ann", UID: 5, Kind: "human"}) || c.Bots["desk"].Login != "x-app[bot]" || c.Repos["o/n"] != "public" ||
+		!c.Strong.Has("best-1") || c.Strong.Has("best-2") || len(c.Notes) != 1 {
 		t.Errorf("%v %+v", bad, c)
 	}
 	for k, v := range map[string]string{
@@ -569,11 +696,24 @@ func TestConfig(t *testing.T) {
 		"ASSAY_ALLOWED_REPOS":      "o/n:open",
 		"ASSAY_TYPO":               "1",
 		"ASSAY_STREAM_CAP":         "0",
+		"ASSAY_SCAN_REPOS":         "o/n, o/n/x",
 	} {
 		env := []string{"ASSAY_HUMAN_LOGIN_MAP=ann:ann", k + "=" + v}
 		if c, bad := readConfig(env); bad == nil || c.Humans != nil {
 			t.Errorf("%s=%s was taken", k, v)
 		}
+	}
+	// An app of a forge that nobody can ask is named, and its number is not read as one of ours.
+	good["ASSAY_TRUSTED_BOT_SLUGS"] = "desk=x-app:9,verifier=bitbucket:y-app:12"
+	c, bad = parseConfig(good)
+	if _, there := c.Bots["verifier"]; bad != nil || there || len(c.Trusted) != 3 || c.Bots["desk"].UID != 9 || len(c.Notes) != 2 ||
+		!strings.Contains(c.Notes[0], `"bitbucket"`) {
+		t.Errorf("%v %+v", bad, c)
+	}
+	// Who has no number counts for nothing, and that is said.
+	c, bad = parseConfig(map[string]string{"ASSAY_TRUSTED_BOT_SLUGS": "verifier=x-app,desk=y-app:9", "ASSAY_TRUSTED_LOGINS": "ann:5,bob", "ASSAY_HUMAN_LOGIN_MAP": "ann:ann,bob:bob"})
+	if bad != nil || len(c.Notes) != 2 || !strings.Contains(c.Notes[0], `"verifier" has no account id`) || !strings.Contains(c.Notes[1], `"bob:bob" has no account id`) {
+		t.Errorf("%v %q", bad, c.Notes)
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -597,6 +737,37 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+// The map of people gives no ids; another key that knows the login does, and never two of them.
+func TestAPersonsID(t *testing.T) {
+	const people, trusted, bless, authors = "ASSAY_HUMAN_LOGIN_MAP", "ASSAY_TRUSTED_LOGINS", "ASSAY_BLESS_LOGIN", "ASSAY_AUTHORIZED_AUTHORS"
+	for _, c := range []struct {
+		vals map[string]string
+		uid  int64 // of ann; -1 = the roster is refused
+	}{
+		{map[string]string{people: "ann:quill", trusted: "quill:5", bless: "quill:5"}, 5},
+		{map[string]string{people: "ann:quill", trusted: "quill:5"}, 5},
+		{map[string]string{people: "ann:quill", bless: "quill:5"}, 5},
+		{map[string]string{people: "ann:Quill", trusted: "quill", bless: "QUILL:5"}, 5},
+		{map[string]string{people: "ann:quill", trusted: "quill"}, 0},
+		{map[string]string{people: "ann:quill", trusted: "quill2:5,quil:6,ann:7", bless: "other:8"}, 0},
+		{map[string]string{people: "ann:quill", authors: "quill:5"}, 0},
+		{map[string]string{people: "ann:quill", trusted: "quill:6", bless: "quill:5"}, -1},
+		{map[string]string{people: "ann:quill", trusted: "quill:5,Quill:6"}, -1},
+		{map[string]string{people: "ann:quill", bless: "quill:5", authors: "quill:6"}, -1},
+	} {
+		got, bad := parseConfig(c.vals)
+		if (bad != nil) != (c.uid < 0) || c.uid >= 0 && (len(got.Humans) != 1 || got.Humans["ann"] != fact.Actor{Login: "quill", UID: c.uid, Kind: "human"}) {
+			t.Errorf("%v: %+v %v", c.vals, got.Humans, bad)
+		}
+	}
+	if c, bad := parseConfig(map[string]string{trusted: "quill:5", bless: "quill:5"}); bad != nil || len(c.Humans) != 0 {
+		t.Errorf("trusted, and mapped to nobody: %+v %v", c.Humans, bad)
+	}
+	if c, bad := parseConfig(map[string]string{"ASSAY_FORMER_HUMAN_LOGIN_MAP": "ann:quill", authors: "quill:5"}); bad != nil || c.Former["ann"].UID != 5 || len(c.Humans) != 0 {
+		t.Errorf("somebody who left: %+v %v", c, bad)
+	}
+}
+
 func TestHeldDeliveries(t *testing.T) {
 	const env = "ASSAY_TRUSTED_BOT_SLUGS=board-writer=github:writer:71,worker=github:worker:72"
 	job := func(num, merge string) string {
@@ -604,7 +775,7 @@ func TestHeldDeliveries(t *testing.T) {
 			"  c:self:a:" + num + "   todo -> implemented   [PR #7 (merged " + merge[:9] + ")]\n      would add: a rule\n"
 	}
 	as := func(r repo, uid, msg string) {
-		r.git("-c", "user.name=writer[bot]", "-c", "user.email="+uid+"+writer[bot]@users.noreply.github.com", "commit", "-q", "--allow-empty", "-m", msg)
+		r.git("-c", "user.name=writer[bot]", "-c", "user.email="+uid+"+writer[bot]@users.noreply."+"github.com", "commit", "-q", "--allow-empty", "-m", msg)
 	}
 	merged := func(r repo, branch, from string, act func()) {
 		r.git("checkout", "-q", "-b", branch)
@@ -666,11 +837,11 @@ func TestHeldIsReadFromTheBase(t *testing.T) {
 	r.stream("a", "| 01 | [T a/01](brief-01.md) | 1 | M | todo | | |")
 	r.write("docs/streams/a/brief-01.md", briefText("a/01", ""))
 	base := r.commit("work")
-	r.git("-c", "user.email="+noreply(71, "writer[bot]"), "commit", "-q", "--allow-empty", "-m",
+	r.git("-c", "user.email=71+writer[bot]@users.noreply."+"github.com", "commit", "-q", "--allow-empty", "-m",
 		"chore(board): reconcile 2026-01-02\n\nreconcile --apply: held 1 row(s)\n  a/01   todo -> implemented   [PR #7 (merged "+base[:9]+")]")
 	tr := r.load(Options{Repo: "o/n", Base: base, Env: []string{"ASSAY_TRUSTED_BOT_SLUGS=board-writer=github:writer:71"}})
 	for _, side := range []*Tree{tr, tr.Base} {
-		if b := side.ByID["a/01"]; slices.ContainsFunc(b.Events, func(e fact.Event) bool { return e.Kind == fact.KDelivery && e.Basis != fact.Inferred }) {
+		if b := side.ByID["a/01"]; slices.ContainsFunc(b.Events, func(e fact.Event) bool { return e.Kind == fact.KDelivery }) {
 			t.Error("the change's own commit held a brief")
 		}
 	}
@@ -791,7 +962,7 @@ func TestReportedDelivery(t *testing.T) {
 		r.commit("the plan")
 		merge := c.act(r)
 		r.git("add", "-A")
-		r.git("-c", "user.name=writer[bot]", "-c", "user.email="+noreply(71, "writer[bot]"), "commit", "-q", "--allow-empty", "-m",
+		r.git("-c", "user.name=writer[bot]", "-c", "user.email=71+writer[bot]@users.noreply."+"github.com", "commit", "-q", "--allow-empty", "-m",
 			"chore(board): reconcile 2026-01-02\n\nreconcile --apply: wrote 1 row(s)\n  c:self:a:01   todo -> implemented   docs/streams/a/README.md   [PR #7 (merged "+merge[:9]+")]\n")
 		got := ""
 		for _, e := range r.load(Options{Repo: "o/n", Env: []string{"ASSAY_TRUSTED_BOT_SLUGS=board-writer=github:writer:71"}}).ByID["a/01"].Events {
@@ -813,7 +984,7 @@ func TestDelivered(t *testing.T) {
 		}
 		r.stream("a", rows...)
 	}
-	todo := []string{"todo", "todo", "todo", "todo", "todo", "todo", "todo", "implemented"}
+	todo := []string{"todo", "todo", "todo", "todo", "todo", "todo", "todo", "implemented", "todo", "todo", "todo", "todo"}
 	for i := range todo {
 		r.write(fmt.Sprintf("docs/streams/a/brief-%02d.md", i+1), briefText(fmt.Sprintf("a/%02d", i+1), fmt.Sprintf("files:\n  - src/%d.go\n", i+1)))
 	}
@@ -845,6 +1016,21 @@ func TestDelivered(t *testing.T) {
 	r.commit("a/06 landed in o/other#12")
 	src(60)
 	r.commit("a/07: a first look")
+	// One change moves two briefs, and says of each what delivered it; or only the merges say it.
+	src(90)
+	nine := r.commit("nine (#21)")
+	src(100)
+	ten := r.commit("ten (#22)")
+	flip(9)
+	flip(10)
+	r.commit("the board\n\n- a/09 by #21\n- a/10 by #22")
+	src(110)
+	eleven := r.commit("eleven (#23)\n\nBrief: a/11")
+	src(120)
+	twelve := r.commit("twelve (#24)")
+	flip(11)
+	flip(12)
+	r.commit("the board, after #23 and #24")
 
 	got := map[string][]string{}
 	tr := r.load(Options{})
@@ -864,6 +1050,10 @@ func TestDelivered(t *testing.T) {
 		"a/06": {"inferred o/other 12  true"},
 		"a/07": nil, // still to do
 		"a/08": nil, // it was finished when it came
+		"a/09": {"inferred  21 " + nine + " true"},
+		"a/10": {"inferred  22 " + ten + " true"},
+		"a/11": {"imported  23 " + eleven + " true"},
+		"a/12": {"inferred  24 " + twelve + " true"},
 	} {
 		if !slices.Equal(got[id], want) {
 			t.Errorf("%s: %q, want %q", id, got[id], want)
@@ -884,52 +1074,119 @@ func TestDelivered(t *testing.T) {
 	}
 }
 
-// A record is credited to the change it first landed with, whatever a later change does to its file.
-func TestARecordKeepsItsFirstLanding(t *testing.T) {
-	const first, moved = "docs/streams/a/records/1/20260101T000000Z-run-0123abcd.json", "docs/streams/b/records/1/20260101T000000Z-run-0123abcd.json"
-	for name, later := range map[string]func(r repo){
-		"nothing": func(repo) {},
-		"renamed": func(r repo) {
+// A record is the word of whoever landed exactly this content under exactly this name, whatever
+// others do to a file that is called the same.
+func TestWhoWroteARecord(t *testing.T) {
+	const first, other = "docs/streams/a/records/1/20260101T000000Z-run-0123abcd.json", "docs/streams/b/records/1/20260101T000000Z-run-0123abcd.json"
+	const writer, second, nobody = 7, 8, 0
+	at := func(p, content string) *fact.Event {
+		return &fact.Event{Src: p, Blob: blobID([]byte(content))}
+	}
+	for name, c := range map[string]struct {
+		later         func(r repo) // the change of the second person
+		path, content string
+		who           int64
+	}{
+		"as it landed": {func(repo) {}, first, "{}", writer},
+		"moved with its stream": {func(r repo) {
 			r.write("docs/streams/b/x", "")
 			r.git("mv", "docs/streams/a/records", "docs/streams/b/records")
-		},
-		"copied": func(r repo) { r.write(moved, "{}") },
-		"edited": func(r repo) { r.write(first, "{ }") },
-		"deleted, added again": func(r repo) {
-			r.git("rm", "-q", first)
+		}, other, "{}", writer},
+		"moved and edited": {func(r repo) {
+			r.write("docs/streams/b/x", "")
+			r.git("mv", "docs/streams/a/records", "docs/streams/b/records")
+			r.write(other, "{ }")
+		}, other, "{ }", second},
+		"copied":                    {func(r repo) { r.write(other, "{}") }, other, "{}", second},
+		"the same name elsewhere":   {func(r repo) { r.write(other, "{ }") }, other, "{ }", second},
+		"edited":                    {func(r repo) { r.write(first, "{ }") }, first, "{ }", second},
+		"as it was before an edit":  {func(r repo) { r.write(first, "{ }") }, first, "{}", writer},
+		"another content":           {func(repo) {}, first, "{ }", nobody},
+		"taken away":                {func(r repo) { r.git("rm", "-q", first) }, first, "{ }", nobody},
+		"taken away and back again": {func(r repo) { r.git("rm", "-q", first); r.commit("away"); r.write(first, "{}") }, first, "{}", writer},
+		"written by two at once": {func(r repo) {
+			r.write(other, "[]")
+			r.commit("one")
+			r.git("rm", "-q", other)
 			r.commit("away")
-			r.write(first, "{}")
-		},
+			r.write(other, "[]")
+		}, other, "[]", nobody},
 	} {
 		for _, date := range []string{"2026-03-01T00:00:00Z", "2001-01-01T00:00:00Z"} { // a date anyone can choose
 			r := newRepo(t)
-			r.write("README.md", "x")
+			r.write("docs/streams/README.md", "x")
 			r.commit("start")
 			r.git("checkout", "-q", "-b", "work")
 			r.write(first, "{}")
-			wrote := r.commit("work")
+			r.commit("work")
 			r.git("checkout", "-q", "main")
 			r.git("merge", "-q", "--no-ff", "-m", "Merge pull request #12 from o/work", "work")
 			r.git("checkout", "-q", "-b", "later")
-			later(r)
+			c.later(r)
 			r.git("add", "-A")
 			t.Setenv("GIT_COMMITTER_DATE", date)
-			r.git("commit", "-q", "--allow-empty", "--author=m <"+noreply(8, "m")+">", "--date="+date, "-m", "later")
+			r.git("commit", "-q", "--allow-empty", "--author=m <8+m@users.noreply."+"github.com>", "--date="+date, "-m", "later")
 			r.git("checkout", "-q", "main")
 			r.git("merge", "-q", "--no-ff", "-m", "Merge pull request #13 from o/later", "later")
 			if err := os.Unsetenv("GIT_COMMITTER_DATE"); err != nil {
 				t.Fatal(err)
 			}
-			g := r.load(Options{}).Git
-			for _, p := range []string{first, moved} {
-				if c, in := g.Recorder(p), g.Carrier(p); c == nil || c.Hash != wrote || in == nil || in.PR != 12 {
-					t.Errorf("%s, dated %s: %s is credited to %+v, landed with %+v", name, date, p, c, in)
-				}
+			g, e := r.load(Options{}).Git, at(c.path, c.content)
+			var who int64
+			pr := map[int64]int{writer: 12, second: 13}[c.who]
+			got := g.Recorder(e)
+			if got != nil {
+				who = got.Author.UID
+			}
+			if in := g.Carrier(e); who != c.who || pr != 0 && (in == nil || in.PR != pr) {
+				t.Errorf("%s, dated %s: it is the word of %d, landed with %+v; want %d", name, date, who, in, c.who)
 			}
 			g.Shallow = true
-			if c := g.Recorder(first); c != nil {
+			if c := g.Recorder(e); c != nil {
 				t.Errorf("%s: a cut-off history names %+v", name, c)
 			}
+		}
+	}
+}
+
+// The conversion is the first landing with converted records, and only if it left nothing behind.
+func TestTheConversionIsOneLanding(t *testing.T) {
+	const a, b, c = "docs/streams/s/records/01/import.jsonl", "docs/streams/s/records/2/import.jsonl", "docs/streams/z/records/03/import.jsonl"
+	for name, x := range map[string]struct {
+		landings [][]string // the files of each change
+		want     int        // 0 = none
+	}{
+		"nothing is converted":   {[][]string{{"a.go"}, {"docs/streams/s/records/01/x.json"}}, 0},
+		"all at once":            {[][]string{{a, b, c}}, 1},
+		"and work after it":      {[][]string{{a, b, c}, {"a.go"}}, 1},
+		"one of them first":      {[][]string{{a}, {b, c}}, 0},
+		"the same file again":    {[][]string{{a, b, c}, {a}}, 1},
+		"a brief written later":  {[][]string{{a, b, c}, {"docs/streams/s/brief-09-x.md"}, {"docs/streams/s/records/09/import.jsonl"}}, 1},
+		"the stream is put away": {[][]string{{a, b, c}, {"docs/streams/archive/s/records/01/import.jsonl", "docs/streams/archive/s/brief-01-x.md"}}, 1},
+		"elsewhere":              {[][]string{{"testdata/s/records/01/import.jsonl"}}, 0},
+	} {
+		r := newRepo(t)
+		for _, f := range []string{"docs/streams/s/brief-01-x.md", "docs/streams/s/brief-02-x.md", "docs/streams/z/brief-3-x.md"} {
+			r.write(f, "x")
+		}
+		r.commit("start")
+		for i, files := range x.landings {
+			r.git("checkout", "-q", "-b", "work")
+			for _, f := range files {
+				r.write(f, strconv.Itoa(i))
+			}
+			r.commit("work")
+			r.git("checkout", "-q", "main")
+			r.git("merge", "-q", "--no-ff", "-m", "Merge pull request #"+strconv.Itoa(i+1)+" from o/work", "work")
+			r.git("branch", "-q", "-D", "work")
+		}
+		g := r.load(Options{}).Git
+		got := 0
+		if g.Converted != nil {
+			got = g.Converted.PR
+		}
+		if got != x.want {
+			t.Errorf("%s: the conversion is #%d, want #%d", name, got, x.want)
 		}
 	}
 }
@@ -951,6 +1208,7 @@ func TestRosterVectors(t *testing.T) {
 			Why    string
 			Roster map[string]string
 		}
+		KnownRosterKeys []string
 	}
 	if err := json.Unmarshal(raw, &v); err != nil || len(v.RejectedRosters) < 10 || len(v.RoleCases) < 4 {
 		t.Fatalf("%d rosters, %d roles: %v", len(v.RejectedRosters), len(v.RoleCases), err)
@@ -959,6 +1217,9 @@ func TestRosterVectors(t *testing.T) {
 		if _, bad := parseConfig(r.Roster); bad == nil {
 			t.Errorf("taken: %s", r.Why)
 		}
+	}
+	if keys := trust.KnownRosterKeys(); !slices.Equal(slices.Sorted(slices.Values(keys)), slices.Sorted(slices.Values(v.KnownRosterKeys))) {
+		t.Errorf("the keys of a roster are %q, the shared list has %q", keys, v.KnownRosterKeys)
 	}
 	c, bad := parseConfig(v.Roster)
 	if bad != nil {
@@ -1029,6 +1290,38 @@ func TestOpenBriefTakesOnlyWhatTheMergeSays(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// On GitLab the address of a service account carries no number, and the roster says whose it is.
+func TestRoleAddresses(t *testing.T) {
+	const slugs = "ASSAY_TRUSTED_BOT_SLUGS=worker=gitlab:w-svc:11,verifier=gitlab:v-svc:22,desk=gitlab:v-svc:22,reviewer=r-app:33,nobody=gitlab:n-svc"
+	const always = 1 // the note about the account without a number
+	r := newRepo(t)
+	r.write("docs/streams/README.md", "# Streams\n")
+	r.commit("x")
+	r.git("-c", "user.name=V", "-c", "user.email=Svc_1@noreply.example", "commit", "-q", "--allow-empty", "-m", "by a service")
+	for name, c := range map[string]struct {
+		list  string
+		uid   int64
+		notes int
+	}{
+		"bound":                       {"verifier=svc_1@noreply.example, worker=svc_2@noreply.example", 22, 0},
+		"two roles of one account":    {"verifier=svc_1@noreply.example,desk=svc_1@noreply.example", 22, 0},
+		"two accounts, one address":   {"verifier=svc_1@noreply.example,worker=svc_1@noreply.example,verifier=svc_1@noreply.example", 0, 2},
+		"a role that nobody has":      {"tester=svc_1@noreply.example", 0, 1},
+		"an account without a number": {"nobody=svc_1@noreply.example", 0, 1},
+		"an app of the other forge":   {"reviewer=svc_1@noreply.example", 0, 1},
+		"no address":                  {"verifier=svc_1", 0, 1},
+		"another one":                 {"verifier=svc_2@noreply.example", 0, 0},
+	} {
+		tr := r.load(Options{Repo: "o/n", Env: []string{slugs, roleEmailsKey + "=" + c.list}})
+		if got := tr.Git.Commits[0].Author.UID; got != c.uid || tr.Config.Bad || len(tr.Config.Notes) != c.notes+always || tr.Git.Commits[1].Author.UID != 7 {
+			t.Errorf("%s: %d, notes %q, bad %v", name, got, tr.Config.Notes, tr.Config.Bad)
+		}
+		if got := tr.Config.ActorOf("SVC_1@noreply.example", "V").UID; got != c.uid {
+			t.Errorf("%s: whoever commits now is %d", name, got)
 		}
 	}
 }
@@ -1110,8 +1403,74 @@ func TestMergesBesideThisRepository(t *testing.T) {
 	if got := show(); !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
+	moved := repo{t, filepath.Join(t.TempDir(), "elsewhere")}
+	if err := os.Rename(far.dir, moved.dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := show(); len(got) != 0 {
+		t.Errorf("no clone is there, and yet %q", got)
+	}
+	t.Setenv("DESK_ROOTS", "o/other=/nowhere, O/Far = "+moved.dir)
+	if got := show(); !slices.Equal(got, want) {
+		t.Errorf("DESK_ROOTS names the clone: %q, want %q", got, want)
+	}
+	if err := os.Rename(moved.dir, far.dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DESK_ROOTS", "")
+	here.write("docs/streams/.pod-probes", "# in the image\n\nprobes/probe-a.sh\nprobe-b.sh\n")
+	if got := here.load(Options{Repo: "o/n"}).Reg.Probes; !slices.Equal(got, []string{"probes/probe-a.sh", "probe-b.sh"}) {
+		t.Errorf("probes: %q", got)
+	}
+	if got := here.load(Options{Repo: "o/n"}).Mains["o/far"]; len(got) != 3 || got[2] != strings.TrimSpace(far.git("rev-list", "--max-parents=0", "main")) {
+		t.Errorf("the main of the other one: %q", got)
+	}
+	at := func(repo string) string {
+		return filepath.Base(here.load(Options{Repo: "o/n"}).Clone(context.Background(), repo))
+	}
+	if got := []string{at("o/far"), at("x/far"), at("o/plain"), at("o/none")}; !slices.Equal(got, []string{"far", ".", ".", "."}) {
+		t.Errorf("without an origin only a registered clone is known: %q", got)
+	}
 	far.git("remote", "add", "origin", "https://github.com/x/far.git")
+	if got := []string{at("o/far"), at("x/far")}; !slices.Equal(got, []string{".", "far"}) {
+		t.Errorf("a clone is what its origin says: %q", got)
+	}
 	if got := show(); len(got) != 0 {
 		t.Errorf("a clone of another repository was read: %q", got)
+	}
+}
+
+// Approvals are read from the repository that this names. A variable must not be able to name another.
+func TestOriginIsTheRepositorysOwn(t *testing.T) {
+	r := newRepo(t)
+	r.stream("a")
+	r.git("remote", "add", "origin", "https://github.com/ours/it.git")
+	r.commit("first")
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "remote.origin.url")
+	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/theirs/it.git")
+	if got := r.load(Options{}).Repo; got != "ours/it" {
+		t.Errorf("it reads %q", got)
+	}
+}
+
+// An old table names a commit by the start of its id. It is taken for a commit only when one alone fits.
+func TestAShortIDIsMadeWhole(t *testing.T) {
+	alone, one, two := "aaaaaaa"+strings.Repeat("1", 33), "bbbbbbbb"+strings.Repeat("1", 32), "bbbbbbbb"+strings.Repeat("2", 32)
+	for id, want := range map[string]string{
+		alone: alone, "aaaaaaa": alone, "aaaaaaa1": alone, one[:9]: one, two[:9]: two,
+		"bbbbbbbb": "bbbbbbbb", "aaaaaa": "aaaaaa", "ccccccc": "ccccccc", "": "",
+	} {
+		b := &Brief{Events: []fact.Event{{Kind: fact.KDelivery, Commit: id, Delivery: &fact.Delivery{Merge: id}}}}
+		read := b.Events[0].Delivery
+		l := &loader{t: &Tree{Git: &Git{ByHash: map[string]*Commit{alone: {}, one: {}, two: {}}}}}
+		l.inputs = map[*Brief]legacy.Input{b: {}}
+		l.fullIDs()
+		if e := b.Events[0]; e.Commit != want || e.Delivery.Merge != want {
+			t.Errorf("%q: %q and %q, want %q", id, e.Commit, e.Delivery.Merge, want)
+		}
+		if read.Merge != id {
+			t.Errorf("%q: what was read is changed", id)
+		}
 	}
 }

@@ -44,6 +44,6 @@ func historyEdited(t *tree.Tree, report emit) {
 }
 
 var freezeRules = []tree.Rule{
-	{ID: "generated-edited", Sev: tree.Problem, Doc: "Only the board job writes generated files.", Check: generatedEdited},
-	{ID: "history-edited", Sev: tree.Problem, Doc: "Recorded events are only ever added to.", Check: historyEdited},
+	{ID: "generated-edited", Sev: tree.Problem, Doc: "Only the board job writes generated files.", Check: generatedEdited, Change: true},
+	{ID: "history-edited", Sev: tree.Problem, Doc: "Recorded events are only ever added to.", Check: historyEdited, Change: true},
 }

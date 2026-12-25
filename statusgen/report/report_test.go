@@ -1,9 +1,11 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +51,7 @@ func sample() *Export {
 		Findings: []Entry{{ID: "F-old", Date: "2026-01-02", Status: "resolved", Affects: []string{"one/01"}},
 			{ID: "F-new", Date: "2026-03-20", Affects: []string{"two/01"}, Title: "leak"},
 			{ID: "F-parked", Date: "2026-03-01", Fields: map[string]any{"parked-until": "2026-03-10"}},
+			{ID: "F-half", Date: "2026-03-02", Fields: map[string]any{"parked-until": "2099-03-10", "parked-by": "the desk", "parked-reason": "later"}},
 			{ID: "F-undated"}},
 		Intake: []Entry{{ID: "I-1", Date: "2026-03-20", Status: "new"}, {ID: "I-2", Date: "2026-03-29", Status: "new — later"},
 			{ID: "I-3", Date: "2026-03-01", Status: "scoped", Fields: map[string]any{"scoped-to": "two", "triaged": "2026-03-02", "triaged-by": "desk", "triager-tier": "any"}},
@@ -151,7 +154,7 @@ func TestFigures(t *testing.T) {
 		{"intake-exits", "unstamped", 1.0},
 		{"intake-exits", "unmapped", 1.0},
 		{"intake-exits", "items.I-4.artifact", "#12"},
-		{"alarms", "active", 2.0},
+		{"alarms", "active", 3.0},
 		{"alarms", "parks_run_out.F-parked.days", 29.0},
 		{"alarms", "standing.F-new.days", 10.0},
 		{"assayscore", "subscores.flow.state", "ok"},
@@ -198,6 +201,51 @@ func TestUnreadIsNotZero(t *testing.T) {
 	}
 }
 
+// A number is what it would be with everything read, or it is not there.
+func TestNoNumberFromAPartThatWasNotRead(t *testing.T) {
+	for part, lose := range map[string]func(*Export){
+		partBriefs: func(x *Export) { x.Briefs = x.Briefs[:1] }, partFindings: func(x *Export) { x.Findings = nil }, partIntake: func(x *Export) { x.Intake = nil },
+		partIntervals: func(x *Export) { x.Intervals = nil }, partChanges: func(x *Export) { x.Changes = nil }, partQuestions: func(x *Export) { x.Questions = nil },
+		partBugs: func(x *Export) { x.Bugs = nil },
+		partHistory: func(x *Export) {
+			for i := range x.Briefs {
+				x.Briefs[i].Moves = nil
+			}
+		},
+	} {
+		x := sample()
+		x.Unread[part] = "the read failed"
+		lose(x)
+		for _, r := range Table {
+			full, got := map[string]float64{}, map[string]float64{}
+			numbers("", ask(t, sample(), r.Name), full)
+			numbers("", ask(t, x, r.Name), got)
+			for at, n := range got {
+				if was, there := full[at]; !there || was != n {
+					t.Errorf("%s without %s: %s = %v, want %v or nothing", r.Name, part, at, n, was)
+				}
+			}
+		}
+	}
+}
+
+func numbers(at string, v any, into map[string]float64) {
+	switch v := v.(type) {
+	case float64:
+		into[at] = v
+	case map[string]any:
+		for k, e := range v {
+			numbers(at+"."+k, e, into)
+		}
+	case []any:
+		for i, e := range v {
+			if m, ok := e.(map[string]any); ok {
+				numbers(at+"."+cmp.Or(fmt.Sprint(cmp.Or(m["stage"], m["stream"], m["id"], m["item"], m["period"])), strconv.Itoa(i)), e, into)
+			}
+		}
+	}
+}
+
 func TestLimitMarksPartial(t *testing.T) {
 	o, _ := Find("dora-json").Ask(Q{Export: sample(), Limit: 2})
 	m := o.Get("metrics").(Obj).Get("change_lead_time").(Obj)
@@ -240,6 +288,34 @@ func TestGateTelemetry(t *testing.T) {
 	if r := o.Get("ready_then_undone").(Obj); r.Get("state") != stateUnknown {
 		t.Errorf("no reversal on record must stay unknown, got %v", r)
 	}
+	three := `[{"class":"deskpost-refusal","auditSourced":true},{"class":"app-review-request-changes","auditSourced":true},{"class":"security-review-request-changes","auditSourced":true},{"class":"silent"}]`
+	files["gates.json"] = []byte(three)
+	for _, c := range []struct {
+		log   string
+		fires any
+	}{
+		{`{"tool":"deskpost","verb":"ready","pr":1,"result":"ok"}`, 0},
+		{`{"tool":"deskpost","verb":"ready","pr":1,"result":"refused"}`, 1},
+		{`{"tool":"deskboard","verb":"stalled","result":"ok"}`, nil}, // another tool's lines only
+	} {
+		files["audit.jsonl"] = []byte(c.log)
+		o, _ := Find("gate-telemetry").Ask(Q{Export: sample(), Files: files})
+		for _, g := range o.Get("gates").([]Obj) {
+			want := c.fires
+			switch g.Get("class") {
+			case "silent":
+				want = nil
+			case "deskpost-refusal":
+			default:
+				if want != nil {
+					want = 0
+				}
+			}
+			if got := g.Get("fires"); got != want || (got == nil) != (g.Get("state") == stateUnknown) {
+				t.Errorf("%s with %s: fires %v, want %v", g.Get("class"), c.log, got, want)
+			}
+		}
+	}
 	files["audit.jsonl"] = nil
 	if _, why := rows(&Q{Files: files}, "audit.jsonl", func(auditLine) bool { return true }); why == "" {
 		t.Error("an empty log must not read as a quiet window")
@@ -280,10 +356,10 @@ func TestExportOf(t *testing.T) {
 	b.State = fact.Reduce(b.Checks, b.Events)
 	s.Briefs = []*tree.Brief{b}
 	forge := &tree.Forge{PRs: map[int]*tree.PR{
-		3: {Number: 3, MergedAt: ago(1), Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Briefs: []fact.ID{"one/01"}, Reviews: []tree.Review{{State: "CHANGES_REQUESTED"}, {State: "APPROVED"}}},
+		3: {Number: 3, MergedAt: ago(1), Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Briefs: []fact.ID{"one/01"}, Reviews: tree.Read(tree.Review{State: "CHANGES_REQUESTED"}, tree.Review{State: "APPROVED"})},
 		4: {Number: 4, MergedAt: ago(1), Briefs: []fact.ID{"one/01"}}, 5: {Number: 5},
-	}, Issues: map[int]*tree.Issue{8: {Number: 8, Labels: []string{decisionLabel}, Created: ago(2)}, 9: {Number: 9}}, Bugs: []int{9}}
-	x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Delivered: map[int][]fact.ID{3: {"one/01"}}})
+	}, Issues: map[int]*tree.Issue{8: {Number: 8, Created: ago(2)}, 9: {Number: 9}}, Bugs: tree.Read(9), Decisions: tree.Read(8)}
+	x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Delivered: map[int][]fact.ID{3: {"one/01"}}, Timing: []byte{}})
 	got := x.Briefs[0]
 	if got.Authored != "2026-02-18" || got.Status != fact.Implemented || len(got.Moves) != 2 || got.Moves[0].Guess || !got.Moves[1].Guess {
 		t.Errorf("brief = %+v", got)

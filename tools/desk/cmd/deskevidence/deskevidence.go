@@ -885,6 +885,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	if perr != nil {
 		return perr
 	}
+	for _, c := range companions {
+		ac.options.with = append(ac.options.with, boardEdit{Path: c.File, Content: c.Content})
+	}
 
 	// statusgen PROBLEM-diff guard (deskevidence: refuse a landing that adds a statusgen
 	// PROBLEM or lands outside docs/streams/). Diffs the PROBLEM set statusgen --lint
@@ -1105,7 +1108,7 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		Companions:  companions,
 	}
 	writeInput.ExpectedHead = landedHead
-	res, cerr := fg.WriteFile(fr, writeInput)
+	res, cerr := landWrite(fg, fr, writeInput)
 	if cerr != nil {
 		return cerr
 	}

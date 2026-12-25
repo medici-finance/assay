@@ -237,6 +237,7 @@ var errNoObject = errors.New("no such object")
 
 type object struct {
 	hash string
+	kind string // blob, tree or commit
 	data []byte
 }
 
@@ -263,7 +264,7 @@ func (c *catFile) get(names []string) ([]object, error) {
 			c.err = fmt.Errorf("git cat-file %s: %w", n, err)
 			return nil, c.err
 		}
-		out[i] = object{f[0], data[:size:size]}
+		out[i] = object{f[0], f[1], data[:size:size]}
 	}
 	for i, o := range out {
 		if o.hash == "" {
@@ -280,9 +281,22 @@ func (c *catFile) close() {
 
 // GitCmd is git at root; starting it here and nowhere else keeps its settings the same for all.
 func GitCmd(ctx context.Context, root string, args ...string) *exec.Cmd {
-	c := exec.CommandContext(ctx, "git", append([]string{"-C", root, "-c", "core.quotePath=false"}, args...)...)
-	c.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	c := exec.CommandContext(ctx, "git", append([]string{"-C", root, "-c", "core.quotePath=false", "-c", "diff.algorithm=myers"}, args...)...)
+	c.Env = GitEnv(os.Environ())
 	return c
+}
+
+// gitKeeps are the settings of git that a caller may bring along: who commits, how to reach the
+// forge, and which configuration files count.
+var gitKeeps = strings.Fields("GIT_AUTHOR_ GIT_COMMITTER_ GIT_SSH GIT_SSL_ GIT_ASKPASS GIT_HTTP_ GIT_PROXY_ GIT_CONFIG_ GIT_EXEC_PATH GIT_TERMINAL_PROMPT GIT_TRACE GIT_CURL_")
+
+// GitEnv is env for a git that reads the repository it is pointed at and history as it was
+// committed. Any other GIT_ variable, a replace ref or a graft could show it something else.
+func GitEnv(env []string) []string {
+	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		return strings.HasPrefix(kv, "GIT_") && !slices.ContainsFunc(gitKeeps, func(p string) bool { return strings.HasPrefix(kv, p) })
+	})
+	return append(out, "GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+filepath.Join(os.DevNull, "none"), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 }
 
 func git(ctx context.Context, root string, args ...string) ([]byte, error) {

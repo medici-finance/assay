@@ -13,17 +13,22 @@ import (
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
-// openChanges lists the open pull requests, each with the files it touches.
+// openChanges lists the open pull requests, and the files that each touches when asked.
 func (r *reader) openChanges(ctx context.Context) {
-	r.items(ctx, "change-files", "--change", r.changes(ctx, "open", "open-prs"), func(it item) error {
+	open := r.changes(ctx, "open", "open-prs")
+	if !r.Files {
+		return
+	}
+	r.items(ctx, "change-files", "--change", open, func(it item) error {
 		if it.ChangeFiles == nil {
 			return errNoAnswer
 		}
 		pr := r.f.PRs[it.Number]
+		pr.Files = tree.Read[string]()
 		for _, f := range it.ChangeFiles.Files {
-			pr.Files = append(pr.Files, f.Filename)
+			pr.Files.Add(f.Filename)
 			if f.PreviousFilename != "" {
-				pr.Files = append(pr.Files, f.PreviousFilename)
+				pr.Files.Add(f.PreviousFilename)
 			}
 		}
 		pr.MoreFiles = max(0, it.ChangeFiles.ChangedFiles-len(it.ChangeFiles.Files))
@@ -31,9 +36,9 @@ func (r *reader) openChanges(ctx context.Context) {
 	})
 }
 
-// history reads who edited and who labelled each issue. Only an issue whose comments, edits and
-// labels were all read to the end is marked as known.
-func (r *reader) history(ctx context.Context, issues []int) {
+// labels reads who put which label on each issue and who took it off, and gives those it read to
+// the end.
+func (r *reader) labels(ctx context.Context, issues []int) map[int]bool {
 	labels := map[int]bool{}
 	r.items(ctx, "label-events", "--issue", issues, func(it item) error {
 		i := r.f.Issues[it.Number]
@@ -45,13 +50,20 @@ func (r *reader) history(ctx context.Context, issues []int) {
 		case !it.LabelEvents.Complete:
 			return errors.New("there are more label events than one read returns")
 		}
+		i.LabelLog = tree.Read[tree.LabelEvent]()
 		for _, e := range it.LabelEvents.Events {
 			at, _ := time.Parse(time.RFC3339, e.CreatedAt) // zero says that it did not read
-			i.LabelLog = append(i.LabelLog, tree.LabelEvent{Label: e.Label, By: fact.Actor{Login: e.ActorLogin, UID: e.ActorID}, At: at, Removed: e.Removed})
+			i.LabelLog.Add(tree.LabelEvent{Label: e.Label, By: fact.Actor{Login: e.ActorLogin, UID: e.ActorID}, At: at, Removed: e.Removed, Via: e.Via})
 		}
 		labels[it.Number] = true
 		return nil
 	})
+	return labels
+}
+
+// history reads the edits of each issue. Only one whose comments, edits and labels were all read to
+// the end is marked as known.
+func (r *reader) history(ctx context.Context, issues []int, labels map[int]bool) {
 	r.items(ctx, "trust", "--issue", issues, func(it item) error {
 		i := r.f.Issues[it.Number]
 		switch {
@@ -66,7 +78,8 @@ func (r *reader) history(ctx context.Context, issues []int) {
 				return fmt.Errorf("the time of its last edit does not read: %w", err)
 			}
 		}
-		i.History = labels[it.Number] && i.Comments != nil
+		_, read := i.Comments.All()
+		i.History = labels[it.Number] && read
 		return nil
 	})
 }
@@ -74,8 +87,10 @@ func (r *reader) history(ctx context.Context, issues []int) {
 // cardLabel is on every sign-off card.
 const cardLabel = "verify-gate"
 
-// bugLabel is on every issue that reports a fault.
-const bugLabel = "bug"
+const (
+	bugLabel      = "bug" // on every issue that reports a fault
+	decisionLabel = tree.AsksAPerson
+)
 
 // labelled lists every issue with a label, open or closed. What is missing is noted under area.
 func (r *reader) labelled(ctx context.Context, label, area, what string) []forgeread.Issue {
@@ -93,23 +108,23 @@ func (r *reader) labelled(ctx context.Context, label, area, what string) []forge
 		err = decode(raw, &env, &env.Schema)
 	}
 	if err != nil {
-		r.f.Missing[area] = err.Error()
+		r.lost("issue-list", area, err.Error())
 		return nil
 	}
-	r.f.Missing[area] = "the read answered nothing for this repository"
+	why := "the read answered nothing for this repository"
 	for _, u := range env.Partial {
-		r.f.Missing[area] = u.Reason
+		why = u.Reason
 	}
 	for _, rp := range env.Repos {
 		if !strings.EqualFold(rp.Repo, r.Repo) {
 			continue
 		}
-		delete(r.f.Missing, area)
 		if rp.Incomplete {
 			r.f.Missing[area] = "there are more " + what + " than one read returns"
 		}
 		return rp.Issues
 	}
+	r.lost("issue-list", area, why)
 	return nil
 }
 
@@ -124,13 +139,18 @@ func (r *reader) dated(i forgeread.Issue) *tree.Issue {
 	return at
 }
 
-func (r *reader) bugs(ctx context.Context) {
-	r.f.Bugs = []int{}
-	for _, i := range r.labelled(ctx, bugLabel, tree.BugIssues, "bug issues") {
+// listed are the issues with a label, by number.
+func (r *reader) listed(ctx context.Context, label, area, what string) (out tree.List[int]) {
+	nums := []int{}
+	for _, i := range r.labelled(ctx, label, area, what) {
 		at := r.dated(i)
 		at.Title, at.State = i.Title, i.State
-		r.f.Bugs = append(r.f.Bugs, i.Number)
+		nums = append(nums, i.Number)
 	}
+	if r.f.Missing[area] == "" {
+		out = tree.Read(nums...)
+	}
+	return out
 }
 
 // signOffs lists the sign-off cards of the briefs asked about. The title only says which to read;
@@ -171,6 +191,6 @@ func (r *reader) states(it item) error {
 		out = append(out, ev)
 	}
 	slices.SortStableFunc(out, func(a, b tree.StateEvent) int { return a.At.Compare(b.At) })
-	i.States, i.StatesRead = out, true
+	i.States = tree.Read(out...)
 	return nil
 }

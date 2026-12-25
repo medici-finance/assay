@@ -58,7 +58,7 @@ type report struct {
 type Netns struct{}
 
 func (Netns) Name() string   { return "netns" }
-func (Netns) Traits() Traits { return Traits{Offline: true, OwnRoot: true} }
+func (Netns) Traits() Traits { return Traits{Offline: true, Layers: true, OwnRoot: true} }
 
 func (n Netns) Ready(ctx context.Context) error {
 	o := n.Exec(ctx, Spec{Argv: []string{shell, "-c", "exit 0"}, Dir: "/"})

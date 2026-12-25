@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
 func Split(content string) (string, string, error) {
@@ -20,7 +22,7 @@ func Split(content string) (string, string, error) {
 		return "", "", fmt.Errorf("no frontmatter: first line must be ---")
 	}
 	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
+		if fact.FrontEnds(lines[i]) {
 			return strings.Join(lines[1:i], "\n"), strings.Join(lines[i+1:], "\n"), nil
 		}
 	}
@@ -554,7 +556,6 @@ func IsVerify(line string) bool {
 	}
 	return strings.HasPrefix(t, "Verify") || strings.EqualFold(t, "Verify")
 }
-func IsEvidence(line string) bool { n, t := Heading(line); return n == 2 && t == "Evidence" }
 
 // SectionBounds returns content offsets and preserves the original lines for writers.
 func SectionBounds(lines []string, title string, prefix bool) (int, int, bool) {

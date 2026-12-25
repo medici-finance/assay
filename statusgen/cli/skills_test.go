@@ -16,7 +16,7 @@ func dropped(text string) (calls []string) {
 	gone := map[string]bool{}
 	for _, x := range replaced {
 		for _, n := range strings.Fields(x.names) {
-			gone[n] = true
+			gone[n] = gone[n] || x.in == ""
 		}
 	}
 	for _, m := range statusgenCall.FindAllStringSubmatch(text, -1) {

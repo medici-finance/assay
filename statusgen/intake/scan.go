@@ -84,9 +84,7 @@ func Scan(t *tree.Tree, a Ask) (tree.Plan, Want) {
 		f := a.Repos[repo]
 		why := "it was not read"
 		if f != nil {
-			if why = f.Missing["issues"]; why == "" {
-				why = f.Missing["all"]
-			}
+			why = f.Unread("issues")
 		}
 		if why != "" {
 			missed = append(missed, repo+" ("+why+")")
@@ -186,8 +184,9 @@ func (s *scan) repo(repo string, f *tree.Forge) {
 		have[h.ref] = append(have[h.ref], h)
 	}
 	open := map[ref]issueflow.Candidate{}
-	for _, n := range slices.Sorted(maps.Keys(f.Issues)) {
-		i, r := f.Issues[n], ref{repo, n}
+	issues, _ := f.ListIssues() // Scan leaves out a repository whose list is not whole
+	for _, i := range issues {
+		r := ref{repo, i.Number}
 		if strings.EqualFold(i.State, "closed") {
 			continue
 		}
@@ -199,12 +198,12 @@ func (s *scan) repo(repo string, f *tree.Forge) {
 		if have[r] == nil && issueflow.Select(issueflow.Scanner, c, "") {
 			s.admit(r, i)
 		}
-		if gate(i) != "human" {
-			continue
-		}
 		for _, h := range have[r] {
-			if !h.done && h.Gate == "model" {
-				s.notice("%s now asks for a person, but %s says gate: model: the scan does not change it, so set gate: human there by hand", r, h.Path)
+			if h.done || h.Gate != "model" {
+				continue
+			}
+			if why, human := s.asksNow(h, i); human {
+				s.notice("%s now asks for a person, but %s says gate: model: the scan does not change it, so set gate: human there by hand%s", r, h.Path, why)
 			}
 		}
 	}
@@ -216,14 +215,48 @@ func (s *scan) repo(repo string, f *tree.Forge) {
 	}
 }
 
+// asksNow: the issue asks for a person since its placeholder was written without one. The board has
+// thousands of these, so the label log is read only for an issue in which something happened lately.
+func (s *scan) asksNow(h held, i *tree.Issue) (why string, human bool) {
+	g, why := s.gate(i)
+	if why == "" {
+		return "", g == "human"
+	}
+	if _, read := i.LabelLog.All(); !read {
+		if !i.Updated.IsZero() && s.t.Now.Sub(i.Updated) > lately {
+			return "", false
+		}
+		_, why = s.history(h.ref)
+	}
+	return ": " + why, true
+}
+
+const lately = 48 * time.Hour
+
 func excluded(labels []string) bool {
 	return slices.ContainsFunc(labels, func(l string) bool {
 		return slices.Contains(tree.NotWork(), strings.ToLower(strings.TrimSpace(l)))
 	})
 }
 
-// gate of an issue's work. Labels decide it; the title may only raise it to human.
-func gate(i *tree.Issue) string { return tree.PlaceholderGate(append(slices.Clone(i.Labels), i.Title)) }
+// gate of an issue's work, and why when the labels it has now do not show it. Labels decide it; the
+// title may only raise it to human.
+func (s *scan) gate(i *tree.Issue) (gate, why string) {
+	if gate = s.c.PlaceholderGate(append(slices.Clone(i.Labels), i.Title)); gate == "human" {
+		return gate, ""
+	}
+	if label, why := i.OwnerLabel(s.c); label != "" {
+		return "human", "it counts as " + label + ": " + why
+	}
+	return gate, ""
+}
+
+// tell says why an issue without the label asks for a person.
+func (s *scan) tell(r ref, why string) {
+	if why != "" {
+		s.notice("%s gets gate: human, since %s", r, why)
+	}
+}
 
 // admit puts an issue on the board if someone who may do that wrote or blessed it.
 func (s *scan) admit(r ref, i *tree.Issue) {
@@ -250,7 +283,8 @@ func (s *scan) admit(r ref, i *tree.Issue) {
 		return
 	}
 	s.new++
-	g := gate(i)
+	g, why := s.gate(full) // kept is false only for an issue that was read in full
+	s.tell(r, why)
 	s.p.Files[file] = []byte(placeholder(s.c.HomeRepo, r, g, names(i.Labels)))
 	s.line("create", file, r, "gate:"+g, "created "+file)
 }
@@ -312,7 +346,10 @@ func (s *scan) file(h held, i *tree.Issue, open bool, c issueflow.Candidate) {
 		}
 		g := "human" // once a person decides, a scan never takes that back
 		if h.text("gate") == "model" {
-			g = gate(i)
+			full, _ := s.history(h.ref)
+			var why string
+			g, why = s.gate(full)
+			s.tell(h.ref, why)
 		}
 		drop := []string{"handoff", "handoff-opened", "resolved"} // the issue is open again: judge it again
 		set := []field{{"status", "todo"}, {"gate", g}}

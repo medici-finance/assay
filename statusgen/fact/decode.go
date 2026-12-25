@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -59,13 +60,20 @@ func (e Event) Validate() error {
 			return badEnum("status", string(e.State.To))
 		}
 	case KRun:
-		own = e.Run != nil
+		if own = e.Run != nil; own && e.Run.Started.After(e.At) {
+			return errors.New("a run cannot start after it ended")
+		}
+		if own && slices.ContainsFunc(e.Run.Checks, CheckResult.mixed) {
+			return errors.New("a check was run or answered in words, never both, and a pass or a fail in words says where to look")
+		}
 	case KDelivery:
 		own = e.Delivery != nil
 	case KApproval:
 		own = e.Approval != nil
 	case KCheckChange:
-		own = e.Change != nil
+		if own = e.Change != nil; own && e.Basis == Recorded && strings.TrimSpace(e.Change.Why) == "" {
+			return errors.New("a recorded check-change needs a reason")
+		}
 	case KReview: // the comment that carries a review is optional
 		own = set == 0 || e.Approval != nil
 		set = max(set, 1)
@@ -81,9 +89,15 @@ func (e Event) Validate() error {
 	return nil
 }
 
-// FileName is where an event is stored. The hash makes an edited record visible.
+func (r CheckResult) mixed() bool {
+	a := r.Answer
+	return a != nil && (r.Base != Unknown || len(r.BaseRepos) > 0 || a.Asked == "" ||
+		(a.Path == "" || a.Lines == "") && (r.Result == Pass || r.Result == Fail && r.Exit == nil))
+}
+
+// FileName is where an event is stored. The digest binds the name to the content.
 func (e Event) FileName() string {
-	return e.At.UTC().Format("20060102T150405Z") + "-" + string(e.Kind) + "-" + Digest(e)[:8] + ".json"
+	return e.At.UTC().Format("20060102T150405Z") + "-" + string(e.Kind) + "-" + Digest(e) + ".json"
 }
 
 // DecodeChecks reads a brief's `checks:` list, already decoded from YAML.

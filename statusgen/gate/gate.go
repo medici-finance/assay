@@ -67,6 +67,15 @@ func unknown(code, owner, detail string) []Reason {
 	return []Reason{{code, detail, owner, fact.Unknown}}
 }
 
+// offline are the reasons that reading the forge may take away: an approval, a review, a merge or an
+// author is there or not. Every other unknown stays one, whoever looks.
+var offline = []string{"forge-unread", "card-unread", "delivery-unknown", "delivery-unproven", "review-unproven", "actor-unknown", "runner-unread"}
+
+// NeedsForge reports whether a finding of this rule may be gone once the forge is read.
+func NeedsForge(rule string) bool {
+	return slices.Contains(offline, strings.TrimPrefix(rule, "gate-"))
+}
+
 // Gate is the decision over one tree. It only caches; asking twice gives the same answer.
 type Gate struct {
 	t      *tree.Tree
@@ -76,11 +85,18 @@ type Gate struct {
 	gaps   map[string]tree.Gap
 	people *tree.Config // who is trusted, as of the base: a change cannot appoint its own approver
 
-	signOffs []signOff
+	takesRuns  bool // personTakesRuns, for the tests of either position
+	agentsMend bool // agentsMayMend, likewise
+	signOffs   []signOff
+	counted    map[*tree.Brief]Counted
 }
 
+// personTakesRuns: may the word of a mapped person stand where a command could not run, or could not
+// be shown to fail without the work? The owner has not ruled on that. Until then such a check stays open.
+const personTakesRuns = false
+
 func New(t *tree.Tree) *Gate {
-	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge)}
+	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), takesRuns: personTakesRuns, agentsMend: agentsMayMend, counted: map[*tree.Brief]Counted{}}
 	if t.Base != nil {
 		g.base, g.people = index(t.Base), t.Base.Config
 	}
@@ -94,16 +110,51 @@ func New(t *tree.Tree) *Gate {
 func Decide(t *tree.Tree, id fact.ID, to fact.Status) Verdict { return New(t).Decide(id, to) }
 
 func (g *Gate) Decide(id fact.ID, to fact.Status) Verdict {
+	if !to.Valid() {
+		return verdict(fail("bad-status", "author", "no such state: "+string(to)))
+	}
+	b, why := g.only(id)
+	if why != nil {
+		return verdict(why)
+	}
+	return g.judge(b, to)
+}
+
+func (g *Gate) only(id fact.ID) (*tree.Brief, []Reason) {
 	recs := g.head.byID[normID(id)]
 	switch {
-	case !to.Valid():
-		return verdict(fail("bad-status", "author", "no such state: "+string(to)))
 	case len(recs) == 0:
-		return verdict(fail("no-brief", "author", "no brief has this id"))
+		return nil, fail("no-brief", "author", "no brief has this id")
 	case len(recs) > 1 || len(g.head.sharing(recs[0])) > 1:
-		return verdict(fail("ambiguous", "author", "more than one brief answers to this identity; give each its own id and uuid"))
+		return nil, fail("ambiguous", "author", "more than one brief answers to this identity; give each its own id and uuid")
 	}
-	return g.judge(recs[0], to)
+	return recs[0], nil
+}
+
+// YesFinishes: the work is delivered, it is a person's to accept, and nothing else keeps the brief
+// from being done. Only then is a person asked, and only then does anything say that it waits for one.
+func (g *Gate) YesFinishes(b *tree.Brief) bool {
+	if at := b.State.Status; at != fact.Implemented && at != fact.Verified || len(g.BeforeYes(b)) > 0 {
+		return false
+	}
+	s := g.subject(b)
+	return len(s.reasons(fact.Done)) > 0 && (s.flags.guarded() || len(tree.OnCard(s.holds())) > 0 || s.personal() != nil)
+}
+
+// BeforeYes is what else keeps the brief from being done: all that a person's yes to the delivery
+// and to every question on the sign-off card would leave open. What only the forge can tell is
+// left out when nobody read it.
+func (g *Gate) BeforeYes(b *tree.Brief) []Reason {
+	if _, why := g.only(b.ID); why != nil {
+		return why
+	}
+	s := g.subject(b)
+	s.yes = true
+	why := verdict(append(s.reasons(fact.Done), s.saidNo()...)).Reasons
+	if g.t.Forge == nil {
+		why = slices.DeleteFunc(why, func(r Reason) bool { return r.Code == "forge-unread" })
+	}
+	return why
 }
 
 // subject is one brief under judgement.
@@ -114,10 +165,21 @@ type subject struct {
 	state fact.State
 	ids   []fact.ID // every board id the brief had on either side
 	flags flags
+	yes   bool // take it that a person said yes to the delivery and all that the card asks
 
 	merges     []merge
 	mergeWhy   []Reason
 	mergesRead bool
+	all        []merge
+	workRead   bool
+	unlisted   []Reason        // why there may be more merges than deliveries gives
+	vouches    map[string]bool // merges that a person named as this brief's; nil = not looked
+	asksDesign *designAsk
+
+	unsettled     []Unsettled
+	unsettledRead bool
+	uncompared    []Reason // why there may be more of them
+	unapproved    []Reason
 }
 
 // requirement is one row of what a state needs. It binds every state from From on.
@@ -130,10 +192,12 @@ type requirement struct {
 var requirements = []requirement{
 	{fact.Todo, "the brief's own files could be read", (*subject).readable},
 	{fact.InProgress, "a guarded brief cites an approved design record before work starts", (*subject).designed},
+	{fact.InProgress, "no issue it comes from has a label that only the owner takes off, or a person decides", (*subject).calm},
 	{fact.Implemented, "a human ruled on a guarded brief before the act", (*subject).ruled},
 	{fact.Implemented, "the work was delivered", (*subject).delivered},
 	{fact.Verified, "the four risk answers are known", (*subject).riskKnown},
 	{fact.Verified, "nobody changed a check after delivery without a second identity", (*subject).checksHeld},
+	{fact.Verified, "nobody took somebody else's bad result off a page without records", (*subject).nothingErased},
 	{fact.Verified, "every current check passed for someone else, on landed code", (*subject).covered},
 	{fact.Verified, "a human approved what cannot be undone", (*subject).irreversible},
 	{fact.Done, "the delivery was reviewed", (*subject).reviewed},
@@ -261,7 +325,7 @@ func (s *subject) overtaken(at string) bool {
 		if class != "outcome-unplaced" || i < 0 {
 			return false
 		}
-		if e := &s.b.Events[i]; !allPassed(e.Run) && !slices.ContainsFunc(s.b.Events, func(r fact.Event) bool {
+		if e := &s.b.Events[i]; !allPassed(e.Run) && !slices.ContainsFunc(s.Counted(s.b).Events, func(r fact.Event) bool {
 			return r.Kind == fact.KRun && r.Run != nil && r.At.Sub(e.At) > 24*time.Hour && !slices.ContainsFunc(s.b.Checks, func(c fact.Check) bool {
 				return !slices.ContainsFunc(r.Run.Checks, func(x fact.CheckResult) bool { return x.ID == c.ID })
 			})

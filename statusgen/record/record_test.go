@@ -2,8 +2,10 @@ package record
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -168,6 +170,47 @@ func TestAppendIsReadBack(t *testing.T) {
 	}
 }
 
+// One run gives a brief two states. Whatever the files are called, they are read back in that order,
+// after what is there, even when the clock of the writer runs behind.
+func TestTwoStatesOfOneRun(t *testing.T) {
+	shown := 0
+	for i := range 24 {
+		r := demo(t, true)
+		r.append(state(one, fact.InProgress, fact.Implemented, noon))
+		run := ranAt(noon, "ver[bot]")
+		at := noon.Add(time.Duration(1-i%2*2) * time.Minute)
+		flip := []fact.Event{run, state(one, fact.Implemented, fact.Verified, at), state(one, fact.Verified, fact.Done, at)}
+		for j := range flip {
+			flip[j].By.UID = int64(100 + i)
+		}
+		if flip[1].FileName() > flip[2].FileName() {
+			shown++
+		}
+		w := r.writer()
+		w.Judge = func(next *tree.Tree, events []fact.Event) error {
+			if next.ByID[one].State.Status != fact.Done || !events[2].At.After(events[1].At) {
+				return fmt.Errorf("judged as %s", next.ByID[one].State.Status)
+			}
+			return nil
+		}
+		if _, err := w.Append(flip); err != nil {
+			t.Fatal(err)
+		}
+		b := load(t, r.dir).ByID[one]
+		if b.State.Status != fact.Done || b.State.LastRun == nil {
+			t.Fatalf("%d: %s", i, b.State.Status)
+		}
+		for j := 1; j < len(b.Events); j++ {
+			if !b.Events[j].At.After(b.Events[j-1].At) {
+				t.Fatalf("%d: %s at %v does not come after %s", i, b.Events[j].Kind, b.Events[j].At, b.Events[j-1].Kind)
+			}
+		}
+	}
+	if shown == 0 {
+		t.Error("the names are always in the right order, so this shows nothing")
+	}
+}
+
 func TestReplayWritesNothing(t *testing.T) {
 	r := demo(t, true)
 	stale := r.writer()
@@ -215,7 +258,8 @@ func TestJudgeSeesTheTreeAsItWouldBe(t *testing.T) {
 	w := r.writer()
 	w.Judge = func(next *tree.Tree, events []fact.Event) error {
 		b, was := next.ByID[one], next.Base.ByID[one]
-		if len(events) != 1 || b.State.Status != fact.Implemented || was.State.Status != fact.InProgress || b.Stream == was.Stream || b.Stream.Briefs[0] != b {
+		if len(events) != 1 || b.State.Status != fact.Implemented || was.State.Status != fact.InProgress || b.Stream == was.Stream || b.Stream.Briefs[0] != b ||
+			next.ByID["demo/02"].State.Status != fact.InProgress || len(next.ByID["demo/02"].Events) != 1 {
 			return fmt.Errorf("next %+v, base %+v", b.State, was.State)
 		}
 		return nil
@@ -263,31 +307,33 @@ func TestALinkIsNotFollowed(t *testing.T) {
 	}
 }
 
-func TestTwoWritersAtOnce(t *testing.T) {
+func TestWritersAtOnce(t *testing.T) {
 	for _, native := range []bool{true, false} {
 		r := demo(t, native)
-		const writers = 8
-		var all [writers]*Writer
-		for i := range all {
-			all[i] = r.writer()
+		var events []fact.Event
+		if native {
+			for i := range 8 {
+				events = append(events, ranAt(noon, fmt.Sprintf("ver%d[bot]", i)))
+			}
+		} else { // one README has the state of both
+			events = []fact.Event{state(one, fact.InProgress, fact.Implemented, noon), state("demo/02", fact.Todo, fact.Implemented, noon)}
 		}
 		var wg sync.WaitGroup
-		errs := make([]error, writers)
-		for i := range writers {
-			wg.Go(func() { _, errs[i] = all[i].Append([]fact.Event{ranAt(noon, fmt.Sprintf("ver%d[bot]", i))}) })
+		errs := make([]error, len(events))
+		for i, e := range events {
+			w := r.writer()
+			wg.Go(func() { _, errs[i] = w.Append([]fact.Event{e}) })
 		}
 		wg.Wait()
 		if err := errors.Join(errs...); err != nil {
 			t.Fatal(err)
 		}
-		runs := 0
-		for _, e := range load(t, r.dir).ByID[one].Events {
-			if e.Kind == fact.KRun {
-				runs++
-			}
+		kept := strings.Count(r.read(board1), "| implemented |")
+		if native {
+			kept = len(load(t, r.dir).ByID[one].Events) - 1 // it was in progress
 		}
-		if runs != writers {
-			t.Errorf("native %v: %d of %d runs survived", native, runs, writers)
+		if kept != len(events) {
+			t.Errorf("native %v: %d of %d events survived", native, kept, len(events))
 		}
 	}
 }
@@ -438,5 +484,70 @@ func TestKilledAtAnyTime(t *testing.T) {
 	}
 	if l := r.leftovers(); len(l) > 0 {
 		t.Fatalf("not cleaned up: %v", l)
+	}
+}
+
+// The cases are the shared ones of deskcore/hiderefs, which the desk tools pass too.
+func TestRecordsNameNoHiddenRepository(t *testing.T) {
+	raw, err := os.ReadFile("../../deskcore/hiderefs/testdata/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var in struct {
+		Register   string
+		Visibility map[string]string
+		Cases      map[string]string
+	}
+	if err := json.Unmarshal(raw, &in); err != nil || len(in.Cases) == 0 {
+		t.Fatal(err)
+	}
+	for _, own := range []string{"public", "private", "unknown", ""} {
+		for why, want := range in.Cases {
+			if own == "private" {
+				want = why
+			}
+			for _, native := range []bool{true, false} {
+				r := demo(t, native)
+				w := r.writer()
+				w.Tree.Repo, w.Tree.Config.Repos = in.Register, maps.Clone(in.Visibility)
+				if own != "" {
+					w.Tree.Config.Repos[in.Register] = own
+				}
+				var judged string
+				w.Judge = func(_ *tree.Tree, es []fact.Event) error { judged = es[0].State.Why; return nil }
+				e := state("demo/01", "in-progress", "blocked", noon)
+				e.State.Why = why
+				if _, err := w.Append([]fact.Event{e}); err != nil {
+					t.Fatal(err)
+				}
+				if !native {
+					want = why
+				}
+				if judged != want {
+					t.Errorf("native %v, register %q: %q was judged as %q, want %q", native, own, why, judged, want)
+				}
+				if native {
+					if got := load(t, r.dir).ByID["demo/01"].Events; got[len(got)-1].State.Why != want {
+						t.Errorf("register %q: %q is stored as %q, want %q", own, why, got[len(got)-1].State.Why, want)
+					}
+					if again, err := w.Append([]fact.Event{e}); err != nil || len(again) != 0 {
+						t.Errorf("%q was recorded twice: %v, %v", why, again, err)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestDispatchedAs(t *testing.T) {
+	for want, e := range map[string]fact.Event{
+		"dispatched as oak-7 by desk-app[bot]": {Basis: fact.Recorded, Run: &fact.Run{Model: "oak-7", Dispatcher: "desk-app[bot]"}},
+		"dispatched as oak-7":                  {Basis: fact.Recorded, Run: &fact.Run{Model: "oak-7"}},
+		"elm-2":                                {Basis: fact.Imported, Run: &fact.Run{Model: "elm-2"}},
+		"":                                     {Basis: fact.Recorded, Run: &fact.Run{Dispatcher: "desk-app[bot]"}},
+	} {
+		if got := dispatchedAs(e); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }

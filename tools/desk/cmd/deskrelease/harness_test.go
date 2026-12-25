@@ -218,6 +218,9 @@ func fakeDesktoken(t *testing.T, fail bool) *tokenRecorder {
 		return exec.Command("/bin/echo", tokenPath)
 	}
 	t.Cleanup(func() { execCommand = old })
+	oldOwn := ownProgram
+	ownProgram = func(name string) (string, error) { return name, nil }
+	t.Cleanup(func() { ownProgram = oldOwn })
 	return tr
 }
 

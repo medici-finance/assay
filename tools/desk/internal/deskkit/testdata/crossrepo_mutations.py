@@ -11,7 +11,6 @@ import subprocess
 import sys
 
 module = Path(__file__).resolve().parents[3]
-source = module.parents[1]
 # name, file, old, new, package, exact test selection, module directory
 entries = [
  ("checkout-filter-before-execution", "internal/deskkit/verifiertrackingcheckout.go", 'return Refused("tracking source requires a Git filter before admission")', "continue", "./internal/deskkit", "^TestCrossRepoCheckoutPrograms$/filter", module),
@@ -35,16 +34,10 @@ entries = [
  ("prompt-history", "cmd/verifyloop/association.go", "return text[:at[0]]", "return text", "./cmd/verifyloop", "^TestCrossRepoPromptCutsEvidence$", module),
  ("prompt-symlink", "cmd/deskdispatch/verifierattestation.go", 'return deskkit.Refused("cross-repository verifier prompt must be a regular local file")', "return nil", "./cmd/deskdispatch", "^TestCrossRepoPromptDestination$", module),
  ("prompt-hardlink", "cmd/deskdispatch/verifierattestation.go", "return os.Rename(name, file)", "return os.WriteFile(file, content, 0600)", "./cmd/deskdispatch", "^TestCrossRepoPromptDestination$", module),
- ("executor-routing", "verifieradmission.go", "filepath.Join(receipt.BriefRoot, b.Brief), receipt.SourceHome, nil", "brief, receipt.SourceHome, nil", ".", "^TestCrossRepoReceiptRouting$", source / "statusgen"),
  ("claim-root-origin", "cmd/deskdispatch/verifierattestation.go", "|| !strings.EqualFold(target.Repo.Slug(), dl.trackingRepo) ||", "|| (false && !strings.EqualFold(target.Repo.Slug(), dl.trackingRepo)) ||", "./cmd/deskdispatch", "^TestCrossRepoClaimRootOrigin$", module),
  ("prepare-distinct", "internal/deskkit/verifiercrossrepo.go", "!IsAllowedRepo(trackingRepo) || strings.EqualFold(repo, trackingRepo)", "!IsAllowedRepo(trackingRepo)", "./internal/deskkit", "^TestCrossRepoSameRepositoryRefusals$/prepare", module),
  ("check-distinct", "internal/deskkit/verifiercrossrepo.go", "if strings.EqualFold(b.Repo, b.SourceRepo) {", "if false && strings.EqualFold(b.Repo, b.SourceRepo) {", "./internal/deskkit", "^TestCrossRepoSameRepositoryRefusals$/check", module),
  ("receipt-home-emitted", "internal/deskkit/verifierattestation.go", "r.BriefRoot, r.SourceHome = r.TrackingHome, r.Home", "r.BriefRoot = r.TrackingHome", "./cmd/deskdispatch", "^TestCrossRepoDispatchExecution$", module),
- ("receipt-home-required", "verifieradmission.go", "|| !filepath.IsAbs(receipt.SourceHome)", "", ".", "^TestCrossRepoReceiptRouting$", source / "statusgen"),
- ("executor-root-default", "../../statusgen/verifyrun.go", 'case admittedHome != "":\n\t\t\treturn admittedHome', 'case false:\n\t\t\treturn admittedHome', "./cmd/deskdispatch", "^TestCrossRepoDispatchExecution$", module),
- ("executor-root-explicit", "../../statusgen/verifyrun.go", 'if why := admittedRowRootRefusal(*rootDir, admissionRoot, admittedHome); why != "" {', 'if why := admittedRowRootRefusal(*rootDir, admissionRoot, admittedHome); false && why != "" {', "./cmd/deskdispatch", "^TestCrossRepoDispatchExecution$", module),
- ("executor-root-container", "../../statusgen/verifyrun.go", "\t\tif admittedHome != \"\" {\n\t\t\tfmt.Fprintf(stderr, \"statusgen verifyrun: refusing --in-container", "\t\tif false {\n\t\t\tfmt.Fprintf(stderr, \"statusgen verifyrun: refusing --in-container", "./cmd/deskdispatch", "^TestCrossRepoDispatchExecution$", module),
- ("executor-root-helper", "verifieradmission.go", 'explicitRoot != "" && !sameDirectory(explicitRoot, home)', "false", ".", "^TestAdmittedRowRootRefusal$", source / "statusgen"),
  ('check-attached-branch', 'internal/deskkit/verifiercrossrepo.go', 'if head != b.Source || branch != "HEAD" {', 'if _ = branch; head != b.Source {', './internal/deskkit', '^TestCrossRepoCheckGuardReasons$/attached_branch', module),
  ('check-containment', 'internal/deskkit/verifiercrossrepo.go', '|| verifierContains(home, tracking) || verifierContains(tracking, home) {', '{', './internal/deskkit', '^TestCrossRepoCheckGuardReasons$/tracking_home_nested', module),
  ('check-tracking-digest', 'internal/deskkit/verifiercrossrepo.go', '|| verifierDigest([]byte(tracking)) != b.TrackingHomeSHA256 ||', '||', './internal/deskkit', '^TestCrossRepoCheckGuardReasons$/tracking_home_digest', module),

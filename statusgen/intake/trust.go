@@ -47,7 +47,11 @@ func people(c *tree.Config) []fact.Actor {
 // blessed: the blessing identity commented after the last thing anyone else wrote or changed.
 func blessed(c *tree.Config, i *tree.Issue, now time.Time) bool {
 	var evs []trust.Event
-	for _, m := range i.Comments {
+	said, read := i.Comments.All()
+	if !read {
+		return false
+	}
+	for _, m := range said {
 		e := trust.Event{Authority: is(c.Bless, m.Author), Trusted: among(authors(c, false), m.Author), Created: m.At}
 		if m.At.IsZero() {
 			e.Authority, e.Created = false, now
@@ -62,7 +66,11 @@ func blessed(c *tree.Config, i *tree.Issue, now time.Time) bool {
 
 // lastWord is the time of the blessing identity's newest comment that a person typed.
 func lastWord(c *tree.Config, i *tree.Issue) (at time.Time) {
-	for _, m := range i.Comments {
+	said, read := i.Comments.All()
+	if !read {
+		return time.Time{}
+	}
+	for _, m := range said {
 		if is(c.Bless, m.Author) && !strings.Contains(m.Body, "<!-- desk-automation -->") && m.At.After(at) {
 			at = m.At
 		}
@@ -75,7 +83,12 @@ func lastWord(c *tree.Config, i *tree.Issue) (at time.Time) {
 // the blessing identity has commented after it.
 func labelHold(c *tree.Config, i *tree.Issue) string {
 	var word time.Time
-	for _, m := range i.Comments {
+	said, heard := i.Comments.All()
+	log, read := i.LabelLog.All()
+	if !heard || !read {
+		return "its comments or the history of its labels were not read; read them and scan again"
+	}
+	for _, m := range said {
 		if is(c.Bless, m.Author) && m.At.After(word) {
 			word = m.At
 		}
@@ -83,7 +96,7 @@ func labelHold(c *tree.Config, i *tree.Issue) string {
 	released := func(at time.Time) bool { return !at.IsZero() && word.After(at) }
 	who := func(a fact.Actor) string { return cmp.Or(a.Login, "an unidentified actor") }
 	const release = "it is released when the blessing identity comments on the issue after that"
-	for _, e := range i.LabelLog {
+	for _, e := range log {
 		if strings.TrimSpace(e.Label) == "" && !released(e.At) {
 			return fmt.Sprintf("%s changed a label the forge no longer names, which may have been an excluded one; %s", who(e.By), release)
 		}
@@ -92,8 +105,8 @@ func labelHold(c *tree.Config, i *tree.Issue) string {
 		var last *tree.LabelEvent
 		var applied time.Time
 		seen := false // an application whose time is known or not
-		for k := range i.LabelLog {
-			e := &i.LabelLog[k]
+		for k := range log {
+			e := &log[k]
 			if !strings.EqualFold(strings.TrimSpace(e.Label), label) {
 				continue
 			}

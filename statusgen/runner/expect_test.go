@@ -138,6 +138,13 @@ func TestValidateRefuses(t *testing.T) {
 	if Validate(c) == nil {
 		t.Error("a need nobody can grant was accepted")
 	}
+	for limit, ok := range map[string]bool{"": true, "5m": true, "45m": true, "46m": false, "0s": false, "-5m": false, "35": false, "soon": false} {
+		c := one("1", "ci", "true")
+		c.Timeout = limit
+		if err := Validate(c); (err == nil) != ok {
+			t.Errorf("timeout %q: %v", limit, err)
+		}
+	}
 	c = one("1", "ci", "dir")
 	c.Tags = []string{"shell:zsh"}
 	if Validate(c) == nil {
@@ -193,10 +200,10 @@ func TestVacuousGoTestBesideARealOne(t *testing.T) {
 func TestModuleGapIsNotAFailure(t *testing.T) {
 	c := one("1", "ci", "go test ./...")
 	e := evidence{Outcome: Outcome{Exit: 1, Stderr: []byte("m.go:3:8: module lookup disabled by GOPROXY=off")}}
-	if got := decide(c, e, true, []string{"tools/x: 403"}); got.result != fact.Unknown {
+	if got := decide(c, e, true, []string{"tools/x: 403"}, false); got.result != fact.Unknown {
 		t.Errorf("with a gap: %v", got.result)
 	}
-	if got := decide(c, e, true, nil); got.result != fact.Fail {
+	if got := decide(c, e, true, nil, false); got.result != fact.Fail {
 		t.Errorf("without a gap the missing requirement is the work's own: %v", got.result)
 	}
 }
@@ -211,10 +218,10 @@ func TestWhatASandboxLacksIsNotAFailure(t *testing.T) {
 		"dial tcp 127.0.0.1:80: connect: connection refused":               fact.Fail,
 	} {
 		e := evidence{Outcome: Outcome{Exit: 6, Stderr: []byte(said)}}
-		if got := decide(c, e, true, nil); got.result != inside {
+		if got := decide(c, e, true, nil, false); got.result != inside {
 			t.Errorf("%s: %v in a sandbox", said, got.result)
 		}
-		if got := decide(c, e, false, nil); got.result != fact.Fail {
+		if got := decide(c, e, false, nil, false); got.result != fact.Fail {
 			t.Errorf("%s: %v on the machine itself", said, got.result)
 		}
 	}

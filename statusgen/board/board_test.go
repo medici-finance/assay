@@ -56,7 +56,7 @@ func ran(days int, r fact.Result, blocker *fact.Blocker) func(*tree.Brief) {
 }
 
 func stream(name, priority string, bs ...*tree.Brief) *tree.Stream {
-	s := &tree.Stream{Name: name, Priority: priority, Status: "active", Path: "docs/streams/" + name, Briefs: bs, LastTouch: now}
+	s := &tree.Stream{Name: name, Native: true, Priority: priority, Status: "active", Path: "docs/streams/" + name, Briefs: bs, LastTouch: now}
 	for _, b := range bs {
 		b.Stream = s
 	}
@@ -64,7 +64,7 @@ func stream(name, priority string, bs ...*tree.Brief) *tree.Stream {
 }
 
 func world(ss ...*tree.Stream) *tree.Tree {
-	t := &tree.Tree{Now: now, Repo: "o/here", Streams: ss, ByID: map[fact.ID]*tree.Brief{}, Forge: &tree.Forge{}}
+	t := &tree.Tree{Now: now, Repo: "o/here", Streams: ss, ByID: map[fact.ID]*tree.Brief{}, Forge: &tree.Forge{}, Git: &tree.Git{}}
 	for _, s := range ss {
 		for _, b := range s.Briefs {
 			b.State = fact.Reduce(b.Checks, b.Events)
@@ -110,6 +110,8 @@ func TestReasons(t *testing.T) {
 		{"human gate passed, unsigned", brief("a/01", fact.Implemented, 1, signed, checks(pass), ran(0, fact.Pass, nil)), depends("a/01"), "", true},
 		{"human gate, checks pass but the run is held", brief("a/01", fact.Implemented, 1, signed, checks(pass), ran(0, fact.Pass, nil),
 			func(b *tree.Brief) { b.Events[1].Run.Verdict = fact.Held }), depends("a/01"), "depends:fail", false},
+		{"human gate passed on edited files", brief("a/01", fact.Implemented, 1, signed, checks(pass), ran(0, fact.Pass, nil),
+			func(b *tree.Brief) { b.Events[1].Run.Tree = "0a1b2c3+dirty" }), depends("a/01"), "depends:fail", false},
 		{"human gate, no run", brief("a/01", fact.Implemented, 1, signed, checks(pass)), depends("a/01"), "depends:fail", false},
 		{"model gate passed, not verified", brief("a/01", fact.Implemented, 1, checks(pass), ran(0, fact.Pass, nil)), depends("a/01"), "depends:fail", false},
 		{"a gate edge waits for the signature", brief("a/01", fact.Implemented, 1, signed, checks(pass), ran(0, fact.Pass, nil)), edge("a/01"), "gate:fail", false},
@@ -134,7 +136,7 @@ func TestReasons(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			b := brief("a/02", fact.Todo, 1, c.edit)
 			w := world(stream("a", "P1", c.need, b))
-			w.Forge = &tree.Forge{Branches: []string{"feat/a-09-thing"}, Issues: map[int]*tree.Issue{7: {State: "open"}, 8: {State: "closed"}}}
+			w.Forge = &tree.Forge{Branches: tree.Read("feat/a-09-thing"), Issues: map[int]*tree.Issue{7: {State: "open"}, 8: {State: "closed"}}}
 			w.Reg.Findings = []tree.Record{{ID: "F1", Affects: []string{"a/08"}}, {ID: "F2", Status: "resolved", Affects: []string{"a/02"}}}
 			w.Reg.Aliases = map[string]tree.Alias{"gone": {Repo: "o/gone"}, "me": {Repo: w.Repo},
 				"sib": {Repo: "o/sib", Streams: world(stream("x", "P1", brief("x/01", fact.Done, 1), brief("x/02", fact.Todo, 1))).Streams}}
@@ -185,9 +187,8 @@ func TestMilestone(t *testing.T) {
 		return map[string]any{"id": id, "version": 1, "accepted": accepted, "contributes": []any{brief}, "requires-milestones": needs}
 	}
 	for want, ms := range map[string][]any{
-		"":                  {m("m-01", true, "a:01@1")},
+		"milestone:unknown": {m("m-01", true, "a:01@1")}, // a typed "accepted" is no proof
 		"milestone:fail":    {m("m-01", true, "a:02@1")},
-		"milestone:unknown": {m("m-01", false, "a:01@1")},
 	} {
 		b3 := brief("a/03", fact.Todo, 1)
 		b3.Milestones = []string{"a:m-01@1"}
@@ -240,7 +241,7 @@ func TestCaps(t *testing.T) {
 	serial := stream("c", "P1", many("c", 3)...)
 	serial.MaxConcurrent = 1
 	w := world(stream("a", "P0", many("a", 6)...), stream("b", "P1", many("b", 6)...), serial)
-	w.Forge.Branches = []string{"feat/a-01-x"}
+	w.Forge.Branches = tree.Read("feat/a-01-x")
 	b := Build(w, Options{Limits: Limits{Span: 6}})
 	if got := queued(b); got != "a/02 a/03 a/04 b/01 b/02 b/03" {
 		t.Errorf("queue: %s", got)
@@ -336,20 +337,19 @@ func TestBuckets(t *testing.T) {
 		{"needs a judge", fact.Implemented, []func(*tree.Brief){checks(judged)}, "desk-actionable|verify-desk|judge"},
 		{"failed with an issue", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("implementation", "o/r#3"))}, "implementer rework|worker|fix"},
 		{"failed, reason unrecorded", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil)}, "could-not-check|verify-desk|record-blocker"},
-		{"waits on a person", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("human-action", "o/r#3"))}, "human gate|driver|human-action"},
+		{"waits on a person", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("human-action", "o/r#3"))}, "environment-blocked|operator|read-human-action"},
 		{"environment", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("environment", "o/r#3"))}, "environment-blocked|operator|environment"},
-		{"passed at a human gate", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil)}, "human gate|driver|close-card"},
-		{"passed, then blocked", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(2, fact.Pass, nil), ran(1, fact.Held, blocked("environment", "x"))}, "human gate|driver|resolve-blocker"},
-		{"verified at a human gate", fact.Verified, []func(*tree.Brief){gate, checks(ci)}, "human gate|driver|close-card"},
+		{"passed at a human gate, not delivered", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil)}, "implementer rework|worker|satisfy-gate"},
+		{"passed, then blocked", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(2, fact.Pass, nil), ran(1, fact.Held, blocked("environment", "x"))}, "environment-blocked|operator|environment"},
+		{"verified at a human gate", fact.Verified, []func(*tree.Brief){gate, checks(ci)}, "desk-actionable|verify-desk|run-unanswered"},
 		{"verified, review pending", fact.Verified, []func(*tree.Brief){checks(ci), ran(1, fact.Pass, nil)}, "runner-pending|CI auto-flip|auto-flip"},
 		{"held, reason unrecorded", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Held, nil)}, "environment-blocked|operator|run-check"},
 		{"edited since it was held", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Held, nil), edited}, "environment-blocked|operator|run-check"},
 		{"stopped before any check", fact.Implemented, []func(*tree.Brief){stopped, checks(ci)}, "desk-actionable|verify-desk|run-unanswered"},
 		{"called a pass over a failed check", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Fail, blocked("check-definition", "o/r#3")), calledPass}, "implementer rework|worker|fix"},
-		{"passed, then a check failed", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(2, fact.Pass, nil), ran(1, fact.Fail, blocked("human-action", "o/r#3"))}, "human gate|driver|human-action"},
+		{"passed, then a check failed", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(2, fact.Pass, nil), ran(1, fact.Fail, blocked("human-action", "o/r#3"))}, "environment-blocked|operator|read-human-action"},
 		{"signed for, but an edited check is owed", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil), edited}, "desk-actionable|verify-desk|gather-witness"},
-		{"passed, but on hold", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil), onHold}, "human gate|driver|lift-hold"},
-		{"passed, with open remarks", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil), remarks}, "human gate|driver|close-card-and-rule"},
+		{"passed, but on hold", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil), onHold}, "only a person|driver|lift-hold"},
 		{"no run yet, with open remarks", fact.Implemented, []func(*tree.Brief){gate, checks(ci), remarks}, "desk-actionable|verify-desk|run-unanswered"},
 		{"parked stream", fact.Implemented, []func(*tree.Brief){parked, checks(ci)}, "shelved||"},
 	} {
@@ -398,7 +398,7 @@ func TestABlockerStands(t *testing.T) {
 		{"the other lane of the same run", "environment|o/r#3|", []func(*tree.Brief){run(1, h, at, tool, p, h), run(1, h, nil, tool, p, p)}},
 		{"it was moved on since", "auto-flip||", []func(*tree.Brief){run(2, p, at, tool, p, p), event(fact.Event{Kind: fact.KState, At: ago(1), State: &fact.StateChange{From: fact.Implemented, To: fact.Verified}})}},
 		{"it still fails", "environment|o/r#3|run checks 2 again", []func(*tree.Brief){run(3, f, at, tool, p, f), run(2, p, nil, table), run(1, f, nil, table, p, f)}},
-		{"at a signature, the witness comes after", "resolve-blocker|o/r#3|run checks 1, 2 again with a witness", []func(*tree.Brief){signed, run(1, p, at, tool, p, p)}},
+		{"at a signature, the witness comes after", "environment|o/r#3|run checks 1, 2 again with a witness", []func(*tree.Brief){signed, run(1, p, at, tool, p, p)}},
 		{"a hold that nobody explained", "explain-hold||", []func(*tree.Brief){run(1, h, nil, tool, p, p)}},
 		{"a failure that nobody explained", "explain-failure|2|", []func(*tree.Brief){run(2, p, nil, tool, p, p), run(1, h, nil, tool, p, f)}},
 	} {
@@ -422,12 +422,13 @@ func TestCleared(t *testing.T) {
 		want string
 	}{
 		{nil, "runner-pending|CI auto-flip|next-flip"},
-		{[]gate.Reason{at("operator", fact.Unknown)}, "runner-pending|CI auto-flip|next-flip"},
-		{[]gate.Reason{at("operator", fact.Unknown), at("human", fact.Held)}, "human gate|driver|satisfy-gate"},
+		{[]gate.Reason{at("human", fact.Held)}, "only a person|driver|satisfy-gate"},
+		{[]gate.Reason{at("human", fact.Held), at("operator", fact.Unknown)}, "environment-blocked|operator|satisfy-gate"},
+		{[]gate.Reason{at("human", fact.Held), at("reviewer", fact.Fail)}, "desk-actionable|verify-desk|satisfy-gate"},
 		{[]gate.Reason{at("author", fact.Fail)}, "implementer rework|worker|satisfy-gate"},
 		{[]gate.Reason{at("verifier", fact.Fail)}, "desk-actionable|verify-desk|satisfy-gate"},
 	} {
-		b, o, a := cleared(gate.Verdict{Reasons: c.why})
+		b, o, a := cleared(c.why)
 		if got := fmt.Sprintf("%s|%s|%s", b, o, a.Kind); got != c.want {
 			t.Errorf("%v: %s, want %s", c.why, got, c.want)
 		}
@@ -439,7 +440,7 @@ func TestDebtHoldsTheWorkThatWouldAddToIt(t *testing.T) {
 	q := "verification-debt"
 	bs[0].Measures = &q
 	for i := range debtLimit + 1 {
-		bs = append(bs, brief(fmt.Sprintf("a/%02d", i+50), fact.Implemented, 1, checks(fact.Check{ID: "1", Class: "human"})))
+		bs = append(bs, brief(fmt.Sprintf("a/%02d", i+50), fact.Implemented, 1, checks(fact.Check{ID: "1", Class: "model"})))
 	}
 	b := Build(world(stream("a", "P1", bs...)), Options{})
 	if got := codes(b.Decision("a/01")); got != "drain-first:fail" || !b.Debt.Breached() {
@@ -457,9 +458,14 @@ func TestOwed(t *testing.T) {
 		mk("a/02", func(b *tree.Brief) { b.DecisionIssue = 9 }),
 		mk("a/03", func(b *tree.Brief) { b.DecisionIssue, b.Ruling, b.Design = 9, "x", "DR-x" }),
 		mk("a/04", func(b *tree.Brief) { b.Authored = time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC) }),
-		brief("a/09", fact.Todo, 1, depends("a/01", "a/02", "a/03")))), Options{})
-	want := []string{"a/01 desk file-decision-issue  [design record decision issue]", "a/02 driver rule #9 [design record ruling]",
-		"a/03 desk record-delivery  []", "a/04  none  [decision issue]"}
+		mk("a/05", func(b *tree.Brief) { b.Authored, b.DecisionIssue = time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), 9 }),
+		mk("a/06", func(b *tree.Brief) {
+			b.Authored, b.DecisionIssue, b.HomedIn = time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), 9, "o/far"
+		}),
+		brief("a/09", fact.Todo, 1, depends("a/01", "a/02", "a/03", "a/05", "a/06")))), Options{})
+	want := []string{"a/01 desk file-decision-issue  [design record decision issue]", "a/02 worker satisfy-gate a guarded brief cites an approved design record before work starts [design record ruling]",
+		"a/03 desk record-delivery  []", "a/04  none  [decision issue]", "a/05 driver rule #9 [ruling]",
+		"a/06 driver rule the decision issue (in another repository, not named) [ruling]"}
 	for i, o := range b.Owed {
 		if got := fmt.Sprintf("%s %s %s %s %v", o.ID, o.Owner, o.Act.Kind, o.Act.Ref, o.Missing); got != want[i] {
 			t.Errorf("got %q, want %q", got, want[i])
@@ -534,7 +540,7 @@ func TestMarks(t *testing.T) {
 		{"risky and never run", brief("a/01", fact.Verified, 1, risky, checks(ci)), "*‡"},
 	} {
 		c.b.State = fact.Reduce(c.b.Checks, c.b.Events)
-		if got := MarksOf(c.b).String(); got != c.want {
+		if got := marksOf(c.b).String(); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -566,7 +572,7 @@ func TestStatusIsStableAndHasItsSections(t *testing.T) {
 func TestRegisterViews(t *testing.T) {
 	w := world()
 	w.Reg.Intake = []tree.Record{
-		{ID: "I2", Title: "Two", Status: "new", Date: ago(1), Path: "docs/streams/intake/2.md", Fields: map[string]any{"body": "see [x](../a/README.md#top) and [y](https://e.org) and [z](#here)"}},
+		{ID: "I2", Title: "Two", Status: "new", Date: ago(1), Path: "docs/streams/intake/2.md", Body: "see [x](../a/README.md#top) and [y](https://e.org) and [z](#here)"},
 		{ID: "I1", Title: "One", Status: "scoped", Date: ago(9), Fields: map[string]any{"scoped-to": "a/01"}},
 		{ID: "I3", Title: "Three", Status: "decision-needed", Date: ago(0), Fields: map[string]any{"decision-issue": 12}},
 	}
@@ -582,6 +588,10 @@ func TestRegisterViews(t *testing.T) {
 	}
 	if Findings(w) != "" {
 		t.Error("an empty register has no view")
+	}
+	w.Reg.Findings = []tree.Record{{ID: "F-01", Title: "Old", Date: ago(3), Path: "docs/streams/FINDINGS.md"}}
+	if Findings(w) != "" {
+		t.Error("a register kept by hand on its page must not be written over")
 	}
 	if in := Build(w, Options{}).Intake; in.Untriaged != 1 || in.Oldest != "I2" || in.OldestAge != 1 {
 		t.Errorf("%+v", in)
@@ -660,8 +670,8 @@ func TestAnUnreadForgeIsSaid(t *testing.T) {
 	}{
 		"not asked":       {nil, false, true},
 		"nothing read":    {&tree.Forge{Missing: map[string]string{"all": "x"}}, false, true},
-		"no pull request": {&tree.Forge{Missing: map[string]string{"prs": "x"}}, true, true},
-		"read":            {&tree.Forge{}, true, false},
+		"no pull request": {&tree.Forge{Branches: tree.Read[string](), Missing: map[string]string{"prs": "x"}}, true, true},
+		"read":            {&tree.Forge{Branches: tree.Read[string]()}, true, false},
 	} {
 		w := world(stream("a", "P1", brief("a/01", fact.Todo, 1)))
 		w.Forge = c.forge
@@ -702,6 +712,131 @@ func remarks(b *tree.Brief) {
 	b.Holds = []tree.Hold{{ID: "A5", Why: "one", State: tree.HoldOpen, OnCard: true}, {ID: "N4", Why: "two", State: tree.HoldUnchecked, OnCard: true}}
 }
 
+// asks makes the second remark a question for a typed answer.
+func asks(b *tree.Brief) { b.Holds[1].Typed = true }
+
+// says is a gate whose answers a test sets.
+type says struct {
+	yes        bool
+	before     []gate.Reason
+	open, back []tree.Hold
+}
+
+func (s says) YesFinishes(*tree.Brief) bool                   { return s.yes }
+func (s says) BeforeYes(*tree.Brief) []gate.Reason            { return s.before }
+func (s says) Questions(*tree.Brief) (open, back []tree.Hold) { return s.open, s.back }
+func (s says) Counted(b *tree.Brief) gate.Counted             { return gate.Counted{Brief: b} }
+func (s says) Decide(fact.ID, fact.Status) gate.Verdict       { return gate.Verdict{Reasons: s.before} }
+
+// TestWaitingForYou: a brief waits for a person only when the gate says that a yes finishes it.
+// Otherwise the board names what is missing.
+func TestWaitingForYou(t *testing.T) {
+	one, two := fact.Check{ID: "1", Class: "ci", Run: "a"}, fact.Check{ID: "2", Class: "ci", Run: "b"}
+	person := fact.Check{ID: "3", Class: "human", Text: "you looked at it"}
+	human := func(b *tree.Brief) { b.Gate = "human" }
+	risky := func(b *tree.Brief) { b.Risk.Irreversible = true }
+	passed := func(ids ...string) func(*tree.Brief) {
+		return func(b *tree.Brief) {
+			ran(1, fact.Pass, nil)(b)
+			run := b.Events[len(b.Events)-1].Run
+			run.Checks = slices.DeleteFunc(run.Checks, func(c fact.CheckResult) bool { return !slices.Contains(ids, c.ID) })
+			if len(run.Checks) < len(b.Checks) {
+				run.Verdict = fact.Held
+			}
+		}
+	}
+	unreviewed := []gate.Reason{{Owner: "human", Detail: "a person", Result: fact.Held}, {Owner: "reviewer", Detail: "a review", Result: fact.Fail}}
+	typed := brief("a/01", fact.Implemented, 1, remarks, asks).Holds
+	for _, c := range []struct {
+		name, want string
+		gate       says
+		with       []func(*tree.Brief)
+	}{
+		{"a yes finishes it", "human gate|close-card|", says{yes: true}, []func(*tree.Brief){human, checks(one), passed("1")}},
+		{"a risk to sign for", "human gate|sign-off|", says{yes: true}, []func(*tree.Brief){risky, checks(one), passed("1")}},
+		{"only a person's check is open", "human gate|close-card|", says{yes: true}, []func(*tree.Brief){checks(one, person), passed("1")}},
+		{"questions on the card", "human gate|answer-card|N4", says{yes: true, open: typed}, []func(*tree.Brief){human, checks(one), passed("1"), remarks, asks}},
+		{"the design is the question", "human gate|answer-card|design", says{yes: true, open: []tree.Hold{{ID: "design", Typed: true}}}, []func(*tree.Brief){human, checks(one), passed("1")}},
+		{"the run names an issue", "human gate|close-card|o/r#3", says{yes: true}, []func(*tree.Brief){human, checks(one), ran(1, fact.Pass, &fact.Blocker{Kind: "human-action", Ref: "o/r#3"})}},
+		{"no delivery on record", "implementer rework|satisfy-gate|no delivery", says{before: []gate.Reason{{Owner: "implementer", Detail: "no delivery", Result: fact.Unknown}}}, []func(*tree.Brief){human, checks(one), passed("1")}},
+		{"nobody but the flip run can read it", "runner-pending|next-flip|", says{before: []gate.Reason{{Code: "forge-unread", Owner: "operator", Detail: "unread", Result: fact.Unknown}}}, []func(*tree.Brief){checks(one), passed("1")}},
+		{"a check never ran", "desk-actionable|run-unanswered|2", says{}, []func(*tree.Brief){human, checks(one, two), passed("1")}},
+		{"verified, a check never ran", "desk-actionable|run-unanswered|2", says{}, []func(*tree.Brief){human, checks(one, two), passed("1"),
+			event(fact.Event{Kind: fact.KState, At: now, State: &fact.StateChange{From: fact.Implemented, To: fact.Verified}})}},
+		{"a check never ran, one is a person's", "desk-actionable|run-unanswered|2", says{}, []func(*tree.Brief){human, checks(one, two, person), passed("1")}},
+		{"on hold, a check never ran", "desk-actionable|run-unanswered|2", says{}, []func(*tree.Brief){human, checks(one, two), passed("1"), onHold}},
+		{"on hold, all passed", "only a person|lift-hold|h1", says{}, []func(*tree.Brief){human, checks(one), passed("1"), onHold}},
+		{"a person's act stops a check", "environment-blocked|read-human-action|o/r#3", says{}, []func(*tree.Brief){human, checks(one), ran(1, fact.Held, &fact.Blocker{Kind: "human-action", Ref: "o/r#3"})}},
+		{"not reviewed", "desk-actionable|satisfy-gate|a review", says{before: unreviewed}, []func(*tree.Brief){human, checks(one), passed("1")}},
+		{"not reviewed, one is a person's", "desk-actionable|satisfy-gate|a review", says{before: unreviewed}, []func(*tree.Brief){checks(one, person), passed("1")}},
+	} {
+		br := brief("a/01", fact.Implemented, 2, c.with...)
+		br.State = fact.Reduce(br.Checks, br.Events)
+		bucket, _, act := bucketOf(c.gate, world(), br, br.Holds)
+		if got := fmt.Sprintf("%s|%s|%s", bucket, act.Kind, act.Ref); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// TestOnlyYou: a person's act is on the list while its issue is open and marked as a person's. Done,
+// or never marked, it is work for an agent.
+func TestOnlyYou(t *testing.T) {
+	one := fact.Check{ID: "1", Class: "ci", Run: "a"}
+	needs := func(ref string) func(*tree.Brief) {
+		return ran(1, fact.Held, &fact.Blocker{Kind: "human-action", Ref: ref})
+	}
+	at := func(id, ref string) *tree.Brief { return brief(id, fact.Implemented, 2, checks(one), needs(ref)) }
+	old := func(b *tree.Brief) { b.Gate, b.Authored = "human", time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC) }
+	x := world(stream("a", "P1", at("a/01", "#1"), at("a/02", "#2"), at("a/03", "#3"), at("a/04", "#4"), at("a/05", "o/here#5"), at("a/06", "ask ann"),
+		brief("a/07", fact.Todo, 1, old, func(b *tree.Brief) { b.DecisionIssue = 7 }), brief("a/08", fact.Todo, 1, old),
+		brief("a/09", fact.Implemented, 1, checks(one), ran(1, fact.Pass, nil), onHold),
+		brief("a/11", fact.Todo, 1, depends("a/05")), brief("a/12", fact.Todo, 1, depends("a/11")), brief("a/13", fact.Done, 1, depends("a/05"))))
+	person := []string{tree.AsksAPerson}
+	x.Forge.Issues = map[int]*tree.Issue{1: {Number: 1, Title: "Order the key", State: "open", Labels: person}, 2: {Number: 2, State: "closed", Labels: person},
+		3: {Number: 3, State: "open"}, 5: {Number: 5, Title: "Turn on the rule", State: "open", Labels: person}, 7: {Number: 7, Title: "Decide a/07", State: "open", Labels: person, History: true, Comments: tree.Read[tree.Comment](), LabelLog: tree.Read[tree.LabelEvent]()}}
+	b := Build(x, Options{})
+	var got []string
+	for _, w := range b.Waiting {
+		got = append(got, fmt.Sprintf("%s %s %s", w.ID, w.Bucket, w.Act.Kind))
+	}
+	slices.Sort(got)
+	want := []string{"a/01 only a person human-action", "a/02 desk-actionable run-after-act", "a/03 desk-actionable do-or-ask", "a/04 environment-blocked read-human-action",
+		"a/05 only a person human-action", "a/06 environment-blocked run-check", "a/09 only a person lift-hold"}
+	for i := range want {
+		if i >= len(got) || got[i] != want[i] {
+			t.Errorf("got %v, want %q at %d", got, want[i], i)
+			break
+		}
+	}
+	got = nil
+	for _, a := range b.OnlyYou {
+		got = append(got, fmt.Sprintf("%s|%s|%s|%s", a.ID, a.Act, a.Ref, a.unblocks()))
+	}
+	want = []string{"a/05|Turn on the rule|o/here#5|run checks 1 again; 2 briefs behind it, first a/11",
+		"a/01|Order the key|#1|run checks 1 again; no other brief waits for it",
+		`a/07|decide on #7: no human ruling is recorded; comment "approve a/07 design" on the decision issue, with "Ruling-Subject: a/07@1 card=none" on the next line and nothing else|#7|no other brief waits for it`,
+		"a/09|rule on h1: remarks are open|https://forge.example/o/r/issues/1#issuecomment-2|no other brief waits for it"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if s := b.Status(); !strings.Contains(s, "## Something only you can do (4)") || !strings.Contains(s, "3 only a person can do") {
+		t.Error("the board does not show the list")
+	}
+	x.Forge.Issues[5].State = "closed"
+	if b = Build(x, Options{}); b.OnlyYou[0].ID == "a/05" {
+		t.Error("an act that was done is still asked for")
+	}
+}
+
+func TestAQuestionSentBackIsWorkForAnAgent(t *testing.T) {
+	br := brief("a/01", fact.Implemented, 1, func(b *tree.Brief) { b.Gate = "human" }, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Pass, nil), remarks, asks)
+	bucket, owner, act := bucketOf(says{yes: true, open: br.Holds[:1], back: br.Holds[1:]}, world(), br, br.Holds)
+	if bucket != Rework || owner != "worker" || act.Ref != "N4" || !strings.Contains(act.String(), "N4") {
+		t.Errorf("%s, %s: %s", bucket, owner, act)
+	}
+}
+
 func TestAHeldBriefIsNotOffered(t *testing.T) {
 	b := Build(world(stream("a", "P1", brief("a/01", fact.Todo, 1, onHold), brief("a/02", fact.Todo, 1), brief("a/03", fact.Todo, 1, remarks))), Options{})
 	for i, want := range []string{"on-hold ", "", "on-hold advisory on-hold advisory "} {
@@ -719,13 +854,10 @@ func TestAHeldBriefIsNotOffered(t *testing.T) {
 }
 
 func TestOpenRemarksAreInTheNextStep(t *testing.T) {
-	gate := func(b *tree.Brief) { b.Gate = "human" }
-	b := Build(world(stream("a", "P1", brief("a/01", fact.Implemented, 1, gate, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Pass, nil), remarks))), Options{})
-	if s := b.Status(); !strings.Contains(s, "A5, N4") {
-		t.Error("the board does not name the remarks")
-	}
-	if len(b.Decisions[0].Holds) != 2 {
-		t.Errorf("holds: %v", b.Decisions[0].Holds)
+	br := brief("a/01", fact.Implemented, 1, func(b *tree.Brief) { b.Gate = "human" }, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Pass, nil), remarks)
+	br.State = fact.Reduce(br.Checks, br.Events)
+	if _, _, act := bucketOf(says{yes: true}, world(), br, br.Holds); act.Kind != actCardRemarks || !strings.Contains(act.String(), "A5, N4") {
+		t.Errorf("the next step does not name the remarks: %s", act)
 	}
 }
 
@@ -747,5 +879,102 @@ func TestASignOffStandsBesideTheRunAgainstIt(t *testing.T) {
 	}
 	if s := b.Status(); !strings.Contains(s, "did not pass (2)") || b.Decisions[0].brief.State.Status != fact.Done {
 		t.Error("the board does not show both")
+	}
+}
+
+// unmoved is a gate that found no check which failed without the work, nor anybody who accepted it.
+type unmoved struct{ says }
+
+func (unmoved) Counted(b *tree.Brief) gate.Counted {
+	return gate.Counted{Brief: b, Unshown: b.State.Status != fact.Done}
+}
+
+// Nothing builds on work that only words speak for, until a person has accepted it.
+func TestNothingBuildsOnWhatNobodyShowed(t *testing.T) {
+	pass := checks(fact.Check{ID: "1", Class: "ci", Run: "true"})
+	signed := func(b *tree.Brief) { b.Gate = "human" }
+	on := func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a/01", Type: "external-artifact"}} }
+	for _, c := range []struct {
+		at   fact.Status
+		edit func(*tree.Brief)
+		want string
+	}{
+		{fact.Implemented, depends("a/01"), "depends:fail"}, {fact.Verified, depends("a/01"), "depends:fail"}, {fact.Done, depends("a/01"), ""},
+		{fact.Implemented, on, "gate:fail"}, {fact.Verified, on, "gate:fail"}, {fact.Done, on, ""},
+	} {
+		b := brief("a/02", fact.Todo, 1, c.edit)
+		w := world(stream("a", "P1", brief("a/01", c.at, 1, signed, pass, ran(0, fact.Pass, nil)), b))
+		got := &Decision{Reasons: edgeReasons(unmoved{}, w, b)}
+		if codes(got) != c.want {
+			t.Errorf("%s: held by %q, want %q", c.at, codes(got), c.want)
+		}
+		if strings.HasPrefix(c.want, "depends") && got.Reasons[0].Detail != unaccepted {
+			t.Errorf("it says %q", got.Reasons[0].Detail)
+		}
+	}
+}
+
+// picky is a gate that refuses the passes of one person, and cannot judge those of another.
+type picky struct{ says }
+
+func (picky) Counted(b *tree.Brief) gate.Counted {
+	seen, doubt := *b, map[string][]gate.Reason{}
+	seen.Events = slices.DeleteFunc(slices.Clone(b.Events), func(e fact.Event) bool { return e.Kind == fact.KRun && e.By.Login == "author" })
+	seen.State = fact.Reduce(seen.Checks, seen.Events)
+	for id, e := range seen.State.ByCheck {
+		if e.By.Login == "somebody" {
+			doubt[id] = []gate.Reason{{Code: "forge-unread", Detail: "who ran it was not read", Owner: "operator"}}
+		}
+	}
+	return gate.Counted{Brief: &seen, Doubt: doubt}
+}
+
+// Nothing is started, put to a person or taken off the list of what to run by a pass that the gate does not count.
+func TestOnlyAPassThatCounts(t *testing.T) {
+	one := fact.Check{ID: "1", Class: "ci", Run: "true"}
+	signed := func(b *tree.Brief) { b.Gate = "human" }
+	handed := func(b *tree.Brief) { b.Handoffs = []fact.Handoff{{Consumer: "a/02", Needs: "landed", Contract: "1"}} }
+	by := func(who string, r fact.Result, days int) func(*tree.Brief) {
+		return func(b *tree.Brief) {
+			ran(days, r, nil)(b)
+			b.Events[len(b.Events)-1].By = human(who)
+		}
+	}
+	landed := event(fact.Event{Kind: fact.KDelivery, At: ago(4), Delivery: &fact.Delivery{PR: 4, Merge: "m"}})
+	for name, c := range map[string]struct {
+		with []func(*tree.Brief)
+		edge string // what holds the brief that depends on it
+		act  string // what is next for the brief itself
+	}{
+		"a pass":                         {[]func(*tree.Brief){signed, by("ann", fact.Pass, 1)}, "", "next-flip"},
+		"its author's pass":              {[]func(*tree.Brief){signed, by("author", fact.Pass, 1)}, "depends:fail", "run-unanswered"},
+		"its author's, after a failure":  {[]func(*tree.Brief){signed, by("ann", fact.Fail, 2), by("author", fact.Pass, 1)}, "depends:fail", "record-blocker"},
+		"a pass by whom is not known":    {[]func(*tree.Brief){signed, by("somebody", fact.Pass, 1)}, "depends:unknown", "next-flip"},
+		"handed over on a pass":          {[]func(*tree.Brief){handed, landed, by("ann", fact.Pass, 1)}, "", "next-flip"},
+		"handed over on its author's":    {[]func(*tree.Brief){handed, landed, by("author", fact.Pass, 1)}, "handoff:fail", "verify-run"},
+		"handed over, by whom not known": {[]func(*tree.Brief){handed, landed, by("somebody", fact.Pass, 1)}, "handoff:unknown", "next-flip"},
+	} {
+		p := brief("a/01", fact.Implemented, 5, append([]func(*tree.Brief){checks(one)}, c.with...)...)
+		b := brief("a/02", fact.Todo, 1, depends("a/01"))
+		w := world(stream("a", "P1", p, b))
+		if got := codes(&Decision{Reasons: edgeReasons(picky{}, w, b)}); got != c.edge {
+			t.Errorf("%s: held by %q, want %q", name, got, c.edge)
+		}
+		if _, _, act := bucketOf(picky{}, w, p, nil); act.Kind != c.act {
+			t.Errorf("%s: next is %s, want %s", name, act.Kind, c.act)
+		}
+	}
+}
+
+func TestTheBoardSaysWhoAcceptedWhatDidNotRun(t *testing.T) {
+	who := func(id string) string { return map[string]string{"db": "ada"}[id] }
+	for want, checks := range map[string][]string{"c1, db (accepted by ada, not run)": {"c1", "db"}, "c1": {"c1"}, "": nil} {
+		a := (&Against{Checks: checks}).taking(who)
+		if a.checks() != want || (len(a.Took) > 0) != strings.Contains(want, "ada") {
+			t.Errorf("%q, want %q: %v", a.checks(), want, a.Took)
+		}
+	}
+	if (*Against)(nil).taking(who) != nil {
+		t.Error("nothing speaks against it")
 	}
 }

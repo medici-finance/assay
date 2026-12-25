@@ -20,6 +20,7 @@ type comparisonForge struct {
 
 func (f *comparisonForge) GetPullRequest(deskkit.ForgeRepo, int) (*deskkit.PullRequest, error) {
 	f.lookups++
+	f.pr.ChangedFiles = len(f.files)
 	return &f.pr, nil
 }
 
@@ -40,7 +41,10 @@ func (f *fakeForge) RepoDefaultBranch(deskkit.ForgeRepo) (string, error) { retur
 
 // Older rename fixtures intentionally provide no revision metadata.
 func (f *fakeForge) GetPullRequest(deskkit.ForgeRepo, int) (*deskkit.PullRequest, error) {
-	return nil, errors.New("revisions unavailable")
+	if f.uncounted {
+		return nil, errors.New("change unavailable")
+	}
+	return &deskkit.PullRequest{ChangedFiles: len(f.files) + f.unlisted}, nil
 }
 
 // regression: #8849

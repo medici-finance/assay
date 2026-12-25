@@ -1,11 +1,15 @@
 # Findings
 
-Append-only log of knowledge that invalidates or updates existing briefs. Sequence
-contiguity is enforced by statusgen; withdrawal is a tombstone entry, never deletion.
+Knowledge that changes existing briefs. A brief named under Affects is held out of Next up until
+the finding says `Resolved: yes`.
 
-## F-01 — 2026-01-01 — Example resolved finding
+Generated on main from the files under `docs/streams/findings/`; edit those, not this. To withdraw an
+entry change its status; never delete the file.
+
+## F-first-example — 2026-01-01 — Example resolved finding
 
 Delete this example. A real finding records what was learned and which briefs it affects.
 
-Affects: {{stream}}/brief-01
+Affects: {{stream}}/01
 Resolved: yes
+

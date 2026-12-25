@@ -37,7 +37,7 @@ func backlog(x *Q) Obj {
 	var times []time.Time
 	x.moved(func(_ *Brief, m Move) { times = append(times, m.At) })
 	points := []Obj{}
-	if len(times) >= 2 {
+	if x.unread(partHistory) == "" && len(times) >= 2 {
 		first, last := slices.MinFunc(times, time.Time.Compare), slices.MaxFunc(times, time.Time.Compare)
 		if x.Since.After(first) {
 			first = x.Since
@@ -58,7 +58,11 @@ func backlog(x *Q) Obj {
 	if len(points) == 0 {
 		state = stateUnknown
 	}
-	return Obj{{"generated", stamp(x.Now)}, {"state", state}, {"period", x.Period}, {"transitions", len(times)}, {"points", points}}
+	var seen any
+	if x.unread(partHistory) == "" {
+		seen = len(times)
+	}
+	return Obj{{"generated", stamp(x.Now)}, {"state", state}, {"period", x.Period}, {"transitions", seen}, {"points", points}}
 }
 
 // backlogText keeps the first line and the two columns its readers look for.

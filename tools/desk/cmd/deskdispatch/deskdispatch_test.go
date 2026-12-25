@@ -48,6 +48,9 @@ func (s *stub) install(t *testing.T) (home, root string) {
 	oldKeyBrief := keyBriefFn
 	keyBriefFn = boardlessKeyBrief
 	t.Cleanup(func() { keyBriefFn = oldKeyBrief })
+	// The same for the harness's `spec.md`, which lies in no stream; verifiermodel_test.go has the refusal.
+	keepsRecordsFn = func(o dispatchOpts) bool { return filepath.Base(o.brief) == "spec.md" || keepsRecords(o) }
+	t.Cleanup(func() { keepsRecordsFn = keepsRecords })
 	t.Setenv("DESK_LOOP", "the-desk")
 	home = t.TempDir()
 	root = t.TempDir()

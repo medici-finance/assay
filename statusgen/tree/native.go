@@ -1,25 +1,38 @@
 package tree
 
 import (
+	"bytes"
+	"cmp"
+	"crypto/sha1"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
-	"slices"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 )
+
+// Keep is the file that lets git hold the records of a stream without a brief.
+const Keep = ".gitkeep"
 
 // native reads every record of a converted stream, by brief.
 func (l *loader) native(s *Stream) map[fact.ID][]fact.Event {
 	dir := path.Join(s.Path, "records")
 	nums, err := l.src.list(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing has happened to its briefs yet; that records went away is seen beside the base
+	}
 	if err != nil {
 		l.gap(dir, err, true)
 		return nil
 	}
 	var paths []string
 	for _, n := range nums {
+		if n.name == Keep && !n.dir {
+			continue
+		}
 		d := path.Join(dir, n.name)
 		es, err := l.src.list(d)
 		if !n.dir {
@@ -42,10 +55,22 @@ func (l *loader) native(s *Stream) map[fact.ID][]fact.Event {
 			out[e.Brief] = append(out[e.Brief], e)
 		}
 	}
-	for _, es := range out { // one order for every reader: time, then file
-		slices.SortStableFunc(es, func(a, b fact.Event) int { return a.At.Compare(b.At) })
+	for id, es := range out { // one order for every reader
+		if bad := fact.Sort(es); len(bad) > 0 {
+			var moves []string
+			for _, e := range bad {
+				moves = append(moves, fmt.Sprintf("%s to %s", cmp.Or(e.State.From, "any state"), e.State.To))
+			}
+			l.gap(path.Join(dir, id.Num()), fmt.Errorf("changes of state have the same time, %s, and do not follow from each other in exactly one order (%s), so where the brief stands is not known: take their files out of this change and record them again, one after the other",
+				bad[0].At.UTC().Format(time.RFC3339Nano), strings.Join(moves, ", ")), true)
+		}
 	}
 	return out
+}
+
+// blobID is the name git gives a file with this content.
+func blobID(raw []byte) string {
+	return fmt.Sprintf("%x", sha1.Sum(append(fmt.Appendf(nil, "blob %d\x00", len(raw)), raw...)))
 }
 
 // records reads one record file. A record that does not decode, sits in another brief's directory
@@ -57,6 +82,7 @@ func (l *loader) records(s *Stream, p string) (out []fact.Event) {
 		return nil
 	}
 	want, name := fact.ID(s.Name+"/"+path.Base(path.Dir(p))), path.Base(p)
+	blob := blobID(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")))
 	take := func(at string, raw []byte, imported bool) {
 		e, err := fact.DecodeEvent(raw)
 		switch {
@@ -72,11 +98,16 @@ func (l *loader) records(s *Stream, p string) (out []fact.Event) {
 			l.gap(at, err, true)
 			return
 		}
-		e.Src = at
+		if e.Src = at; !imported {
+			e.Blob = blob
+		}
 		out = append(out, e)
 	}
 	switch {
-	case name == "import.jsonl":
+	case name == importFile:
+		l.mu.Lock()
+		l.imported[p] = blob
+		l.mu.Unlock()
 		lines(raw, func(n int, b []byte) { take(fmt.Sprintf("%s:%d", p, n), b, true) })
 	case strings.HasSuffix(name, ".json"):
 		take(p, raw, false)

@@ -89,7 +89,7 @@ func edit(text string, drop []string, set ...field) (string, error) {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	end := 0
 	if strings.TrimSpace(lines[0]) == "---" {
-		end = 1 + slices.IndexFunc(lines[1:], func(l string) bool { return strings.TrimSpace(l) == "---" })
+		end = 1 + slices.IndexFunc(lines[1:], fact.FrontEnds)
 	}
 	if end == 0 {
 		return "", fmt.Errorf("it has no frontmatter")

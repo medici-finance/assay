@@ -67,6 +67,26 @@ func (g *GitHubForge) viewerIdentity() (TokenIdentity, error) {
 	return TokenIdentity{Login: login, ID: out.Data.Viewer.DatabaseID}, nil
 }
 
+// SelfAccount is the account that f reads as, in the forge's own words. A backend that only speaks
+// for a job, not for an account of ours, has no answer.
+func SelfAccount(f Forge) (Account, error) {
+	switch g := f.(type) {
+	case *GitHubForge:
+		id, err := g.viewerIdentity()
+		if err != nil {
+			return Account{}, err
+		}
+		a := Account{Login: id.Login, ID: id.ID, Type: "User"}
+		if strings.HasSuffix(id.Login, "[bot]") {
+			a.Type = "Bot"
+		}
+		return a, nil
+	case *GitLabForge:
+		return g.self()
+	}
+	return Account{}, Refused("this read does not run as an account that can be named")
+}
+
 // ActsAsRole reports whether this identity IS role's App as the roster binds it: the login is one
 // of the role's accepted renderings, and — when the roster pins the bot USER id — the ids agree
 // too, so a look-alike account cannot pass on its login alone. bound is false when the roster

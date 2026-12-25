@@ -35,6 +35,7 @@ type Sandbox interface {
 type Traits struct {
 	Offline  bool // nothing off the machine is reachable; required for class ci
 	OwnTools bool // brings its own PATH, so the host's is not passed in
+	Layers   bool // can show Mount.Seed
 	OwnRoot  bool // shows directories where Mount.At says; otherwise At must equal Host
 }
 

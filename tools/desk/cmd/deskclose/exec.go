@@ -43,7 +43,15 @@ func runCmd(name string, args ...string) (string, error) {
 // the marker parser: the record has exactly one declared reader, and a second copy of
 // the parse is a second thing to drift. A missing binary is could-not-check, not
 // "no record" — see readDisposition.
-var runDisposition = func(args ...string) (string, error) { return runCmd(dispositionBin, args...) }
+//
+// The answer decides whether a change may be closed, so the tool comes from this one's own folder.
+var runDisposition = func(args ...string) (string, error) {
+	bin, err := deskkit.OwnProgram(dispositionBin)
+	if err != nil {
+		return "", deskkit.Unverifiable("could-not-check: the disposition of the change", err)
+	}
+	return runCmd(bin, args...)
+}
 
 // dispositionBin is the sibling tool's name as installed alongside deskclose.
 const dispositionBin = "deskdisposition"

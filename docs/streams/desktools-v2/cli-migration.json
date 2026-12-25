@@ -8,11 +8,6 @@
   "exclusion_rules": [
     {
       "class": "test",
-      "pattern": "statusgen/scripts/count-git-launch.sh",
-      "reason": "desktools-v2/76 source-only offline Git-launch ratchet invoked by its original Verify row 4; no arguments, never installed, packaged or released as an operator CLI"
-    },
-    {
-      "class": "test",
       "pattern": "statusgen/internal/gitlaunch",
       "reason": "desktools-v2/76 source-only AST inventory and ratchet implementation invoked by count-git-launch.sh and bounded tests; inspects source only and is never installed or released as an operator CLI"
     },
@@ -105,11 +100,6 @@
       "class": "test",
       "pattern": "docs/research/criterion-evidence-freshness/replay.py",
       "reason": "source-only offline replay and negative controls for graph-execution/32's frozen synthetic evidence study; explicitly invoked by its brief Verify rows and research README, never installed, packaged or released as an operator CLI"
-    },
-    {
-      "class": "test",
-      "pattern": "statusgen/bench/perfworkload.sh",
-      "reason": "statusgen/26 source-only launcher for the opt-in TestPerfWorkloadSamples synthetic offline acceptance and measurement test; never installed, packaged or released as an operator CLI"
     },
     {
       "class": "test",
@@ -308,18 +298,8 @@
     },
     {
       "class": "test",
-      "pattern": "tests/stream-brief/**",
-      "reason": "offline acceptance runners for stream contracts; CI and verifiers run them, never an operator entrypoint"
-    },
-    {
-      "class": "test",
       "pattern": "tests/windows-port",
       "reason": "windows-port/00 source-only syscall and build-constraint checker invoked by Verify row 8; never installed or released as an operator CLI"
-    },
-    {
-      "class": "test",
-      "pattern": "tests/brief-flow/**",
-      "reason": "offline acceptance runner for the brief-flow event contract; CI and verifiers run it, never an operator entrypoint"
     },
     {
       "class": "test",
@@ -330,16 +310,6 @@
       "class": "test",
       "pattern": "forgeread/mirror/mutate.py",
       "reason": "source-only offline mutation runner owned by forge-neutral/46; copies the module into disposable directories and requires bounded named Go tests to fail on planted production-source defects; never installed, packaged or released as an operator CLI"
-    },
-    {
-      "class": "test",
-      "pattern": "statusgen/domain/mutate.py",
-      "reason": "source-only offline mutation runner owned by graph-execution/28; copies declared domain sources and fixtures into disposable directories and requires bounded Go tests to fail on planted defects; never installed, packaged or released as an operator CLI"
-    },
-    {
-      "class": "test",
-      "pattern": "statusgen/domain/mutate_test.py",
-      "reason": "offline regression for issue #4116; tests the domain mutation snapshot dependency closure and rejects setup failures as behavioral kills; invoked by the statusgen test suite, never an operator CLI"
     },
     {
       "class": "test",
@@ -455,11 +425,6 @@
       "class": "library",
       "pattern": "statusgen/scaffold/files/boardadd.sh",
       "reason": "board-staging function (board_add) that the scaffold package embeds and writes into both CI templates; no shebang, never executed as a command"
-    },
-    {
-      "class": "library",
-      "pattern": "statusgen/boardadd.sh",
-      "reason": "board-staging function (board_add) embedded verbatim in both CI templates statusgen init writes (issue #2915); no shebang, never executed"
     },
     {
       "class": "library",
@@ -678,21 +643,6 @@
       "complexity": "complex",
       "basis": "74140 LOC, ~85 verbs, ~171 flags at 3ad1ad83c871",
       "owner": "desktools-v2/18",
-      "state": "pending"
-    },
-    {
-      "executable": "sg",
-      "path": "statusgen/cmd/sg",
-      "kind": "go",
-      "module": "statusgen",
-      "release": "none; built from source",
-      "consumers": [
-        "none in-repo (run by hand)"
-      ],
-      "parser": "Go flag: global FlagSet for its own six measuring verbs and one for convert; every other verb goes to the statusgen command line",
-      "complexity": "simple",
-      "basis": "141 LOC, 7 verbs of its own, 9 flags at c6ce0e345eb3",
-      "owner": "desktools-v2/84",
       "state": "pending"
     },
     {
@@ -1542,8 +1492,7 @@
       "module": "tools/desk",
       "release": "desk-tools release archive (release.yml cmd/* loop) and Makefile DESK_CMDS",
       "consumers": [
-        "docs/statusgen-lint-reach.md",
-        "statusgen/bench/lintbench.sh"
+        "docs/statusgen-lint-reach.md"
       ],
       "parser": "manual os.Args parsing",
       "complexity": "simple",
@@ -2736,21 +2685,6 @@
       "state": "pending"
     },
     {
-      "executable": "lintbench.sh",
-      "path": "statusgen/bench/lintbench.sh",
-      "kind": "script",
-      "module": "bash",
-      "release": "repo tooling; operator-invoked",
-      "consumers": [
-        "none in-repo (operator-invoked)"
-      ],
-      "parser": "bash manual flag loop",
-      "complexity": "simple",
-      "basis": "130 lines at 3ad1ad83c871",
-      "owner": "desktools-v2/53",
-      "state": "pending"
-    },
-    {
       "executable": "fetch-baseline.sh",
       "path": "statusgen/fetch-baseline.sh",
       "kind": "script",
@@ -2759,8 +2693,7 @@
       "consumers": [
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
-        "ci/staged-workflows/release.yml",
-        "statusgen/witnessv2_skew_test.go"
+        "ci/staged-workflows/release.yml"
       ],
       "parser": "bash positional arguments; --from-source mode word",
       "complexity": "simple",

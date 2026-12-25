@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,9 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/legacy"
+	"github.com/medici-finance/assay/statusgen/record"
+	"github.com/medici-finance/assay/statusgen/rules"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -26,14 +30,14 @@ func answer(v gate.Verdict) int {
 func reasons(v gate.Verdict) string {
 	var out []string
 	for _, r := range v.Reasons {
-		out = append(out, r.Detail+" ("+r.Code+", "+r.Owner+")")
+		out = append(out, oneLine(r.Detail+" ("+r.Code+", "+r.Owner+")"))
 	}
 	return strings.Join(out, "; ")
 }
 
 // verifyClosure answers whether a brief is verified and may be.
 func verifyClosure(c *Call) int {
-	t, err := c.one(want{})
+	t, err := c.one(want{briefs: []string{c.Brief}})
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -46,12 +50,21 @@ func verifyClosure(c *Call) int {
 		c.say("%s: NOT accepted — it is %s, not verified", b.ID, st)
 		return No
 	}
-	v := gate.Decide(t, b.ID, fact.Verified)
+	v, despite := gate.New(t).Closure(b)
 	if code := answer(v); code != Yes {
-		c.say("%s: NOT accepted — %s", b.ID, reasons(v))
+		c.say("%s: NOT accepted — it is %s: %s", b.ID, st, reasons(v))
 		return code
 	}
-	c.say("%s: accepted — %s, every requirement holds", b.ID, st)
+	no := c.stops(t, rules.Table, b.ID)
+	switch {
+	case len(no) > 0:
+		c.say("%s: NOT accepted — it stays %s, but lint has a problem with it: %s", b.ID, st, no)
+		return No
+	case despite != nil:
+		c.say("%s: accepted — on a person's word, in spite of: %s", b.ID, reasons(gate.Verdict{Reasons: despite}))
+	default:
+		c.say("%s: accepted — %s, every requirement holds", b.ID, st)
+	}
 	return Yes
 }
 
@@ -76,17 +89,31 @@ func evidenceVerdict(c *Call) int {
 		return c.fail("%s is not a brief of the board", rel)
 	}
 	st, word := b.State.Status, strings.ToUpper(strings.TrimSpace(c.Verdict))
+	if c.After != "" && !b.Stream.Native {
+		var said [2][]string
+		for i, name := range []string{c.Before, c.After} {
+			raw, err := []byte(nil), error(nil)
+			if name != "" {
+				raw, err = os.ReadFile(name)
+			}
+			if err != nil {
+				return c.fail("%v", err)
+			}
+			said[i] = legacy.Verdicts(string(raw))
+		}
+		if after := said[1]; len(after) > 0 && !slices.Equal(said[0], after) {
+			word = after[len(after)-1]
+		}
+	}
 	switch {
 	case st != fact.Verified && st != fact.Done:
-		c.say("%s: landable — it is %s", b.ID, st)
-	case c.After != "" && !b.Stream.Native:
-		return c.fail("%s still keeps its runs in the brief file; pass the run's --verdict", b.ID)
-	case c.After != "":
-		c.say("%s: landable — a brief file carries no verdict; runs are records", b.ID)
+		c.say("%s: landable — it is %q", b.ID, st)
+	case word == "":
+		c.say("%s: landable — it is %q and the file states no new verdict", b.ID, st)
 	case word == "PASS" || word == "FAIL":
-		c.say("%s: landable — it is %s, the run says %s", b.ID, st, word)
+		c.say("%s: landable — it is %q, the run says VERIFY: %s", b.ID, st, word)
 	default:
-		c.say("%s: NOT landable — it is %s and the run says %s, which is neither PASS nor FAIL", b.ID, st, word)
+		c.say("%s: NOT landable — it is %q and the run says VERIFY: %s, which is neither PASS nor FAIL; it belongs in the outcome record only", b.ID, st, word)
 		return No
 	}
 	return Yes
@@ -132,9 +159,21 @@ func corroborate(c *Call) int {
 
 func (c *Call) judge(word string) int {
 	c.Forge = true
-	t, err := c.one(want{base: c.base(c.Roots[0])})
+	if c.Onto != "" {
+		c.Base = c.Onto
+	}
+	t, err := c.one(want{base: c.base(c.Roots[0]), change: true})
 	if err != nil {
 		return c.fail("%v", err)
+	}
+	if c.Onto != "" {
+		at, err := c.git(c.Roots[0], "rev-parse", "--verify", "--end-of-options", c.Onto+"^{commit}")
+		if err != nil {
+			return c.fail("%v", err)
+		}
+		if t.Base == nil || t.Base.Rev != strings.TrimSpace(at) {
+			return c.fail("%s is not in the history of what is judged, so the change to it is not known: commit the write on top of it, as the account that will land it, and name that commit with --rev", c.Onto)
+		}
 	}
 	code, seen := Yes, map[string]bool{}
 	for _, f := range gate.Transitions(t) {
@@ -203,7 +242,7 @@ func infoOf(b *tree.Brief) briefInfo {
 	if b.InTable || b.Stream != nil && b.Stream.Native {
 		r := briefRow{Status: b.State.Status, Wave: b.Wave, Effort: b.Effort}
 		if b.State.Status.Rank() >= fact.Verified.Rank() {
-			r.Verified = by(b.State.LastRun)
+			r.Verified = by(record.Proof(b.Events))
 		}
 		r.Reviewed = by(b.State.Review)
 		i.Row = &r
@@ -226,7 +265,7 @@ func showBrief(c *Call) int {
 	if len(c.Args) == 0 || c.Attribution && !c.Verified {
 		return c.fail("name at least one brief as <stream>/<NN>; --check-attribution goes with --check-verified")
 	}
-	t, err := c.one(want{})
+	t, err := c.one(want{briefs: c.Args})
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -244,7 +283,16 @@ func showBrief(c *Call) int {
 			continue
 		}
 		if c.Verified {
-			v := gate.Decide(t, b.ID, fact.Verified)
+			g := gate.New(t)
+			v, _ := g.Closure(b)
+			if c.Attribution && answer(v) == Yes {
+				page, err := os.ReadFile(filepath.Join(t.Root, filepath.FromSlash(b.Path)))
+				if err != nil {
+					code = c.fail("%v", err)
+					continue
+				}
+				v = g.Attributed(b.ID, legacy.EvidenceLines(string(page)))
+			}
 			if n := answer(v); n != Yes {
 				c.warn("brief: %s: %s\n", ref, reasons(v))
 				code = max(code, n)

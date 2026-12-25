@@ -21,11 +21,11 @@ package main
 // name, nor the authoring cells of a row it did.
 //
 // THE MARKERS. `<!-- statusgen:briefs:begin -->` / `<!-- statusgen:briefs:end -->`
-// are statusgen's own convention (statusgen/readmetable.go, a SEPARATE Go module —
+// are statusgen's own convention (a SEPARATE Go module —
 // deskevidence cannot import it, so the literals are re-declared in deskkit's
 // briefstable.go, which verifier admission shares).
-// TestRowScopeMarkersMatchStatusgen reads statusgen/readmetable.go from the repo tree
-// and fails if either literal drifts from statusgen's own constants. The region is
+// TestRowScopeMarkersMatchStatusgen reads statusgen/tree/brief.go from the repo tree
+// and fails if statusgen looks for another literal. The region is
 // located exactly as statusgen's extractRegion locates it — the FIRST occurrence of
 // each literal anywhere in the content — and must then stand alone on its line. A
 // README carrying either literal whose region does not parse that way is REFUSED,

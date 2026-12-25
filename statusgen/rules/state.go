@@ -19,13 +19,18 @@ func anyBrief(b *tree.Brief) bool { return !b.Placeholder }
 
 // tableAgreement: in a hand-kept stream the board is the README table, so a brief that is only
 // in one of the two is either invisible or imaginary.
-func tableAgreement(t *tree.Tree, s *tree.Stream, out say) {
-	if s.Native {
-		return
+func tableAgreement(t *tree.Tree, report emit) {
+	for _, s := range t.Streams {
+		if !s.Native {
+			rowsAgree(s, report)
+		}
 	}
+}
+
+func rowsAgree(s *tree.Stream, report emit) {
 	files := slices.ContainsFunc(s.Briefs, func(b *tree.Brief) bool { return !b.Placeholder && b.Path != "" })
 	for _, b := range s.Briefs {
-		num := b.ID.Num()
+		num, out := b.ID.Num(), onPath(streamFile(s), about(briefs(b), report))
 		switch {
 		case b.InTable && !b.State.Status.Valid():
 			out(num, "row %s has status %q: want one of todo, in-progress, implemented, verified, done, blocked or withdrawn.", num, b.State.Status)
@@ -260,10 +265,10 @@ func weaker(b, than *tree.Brief) string {
 }
 
 var stateRules = []tree.Rule{
-	{ID: "table-agreement", Sev: tree.Problem, Doc: "A hand-kept table and its brief files list the same work.", Check: eachStream(tableAgreement)},
+	{ID: "table-agreement", Sev: tree.Problem, Doc: "A hand-kept table and its brief files list the same work.", Check: tableAgreement},
 	{ID: "closed-without-record", Sev: tree.Problem, Doc: "Closed work says what closed it.", Check: eachBrief(anyBrief, recorded)},
 	{ID: "archived-open", Sev: tree.Notice, Doc: "Unfinished work is not hidden in the archive.", Check: archivedClosed},
-	{ID: "archived-open-new", Sev: tree.Problem, Doc: "No change hides unfinished work in the archive.", Check: added(archivedClosed)},
+	{ID: "archived-open-new", Sev: tree.Problem, Doc: "No change hides unfinished work in the archive.", Check: added(archivedClosed), Change: true},
 	{ID: "issue-hidden", Sev: tree.Problem, Doc: "No open issue is put away as done.", Check: issueHidden},
 	{ID: "split-flags", Sev: tree.Problem, Doc: "A part of a brief keeps the risk of the whole.", Check: splitFlags},
 	{ID: "archive-ready", Sev: tree.Notice, Doc: "A finished stream leaves the board.", Check: eachStream(archiveReady)},

@@ -50,7 +50,7 @@ func board(t *testing.T, fs files) *tree.Tree {
 }
 
 func issue(n int, by fact.Actor, labels ...string) *tree.Issue {
-	return &tree.Issue{Number: n, Title: "A title", State: "open", Author: by, Labels: labels, Created: ago(100), History: true}
+	return &tree.Issue{Number: n, Title: "A title", State: "open", Author: by, Labels: labels, Created: ago(100), History: true, Comments: tree.Read[tree.Comment](), LabelLog: tree.Read[tree.LabelEvent]()}
 }
 
 func forge(is ...*tree.Issue) *tree.Forge {
@@ -118,14 +118,14 @@ func TestTrust(t *testing.T) {
 		"an app's id under a person":     {issue(7, fact.Actor{Login: "worker[bot]", UID: 4, Kind: "human"}), false, false},
 		"a trusted id, another login":    {issue(7, fact.Actor{Login: "other", UID: 2, Kind: "human"}), false, false},
 		"no author at all":               {issue(7, fact.Actor{}), false, false},
-		"blessed":                        {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = []tree.Comment{say(boss, 1)} }), true, true},
-		"blessed by a copy of boss":      {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = []tree.Comment{say(copycat, 1)} }), false, false},
-		"blessed by an app":              {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = []tree.Comment{say(worker, 1)} }), false, false},
-		"a comment after the blessing":   {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = []tree.Comment{say(boss, 5), say(stranger, 1)} }), false, false},
-		"an edit after the blessing":     {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = []tree.Comment{edited, say(boss, 5)} }), false, false},
-		"a word without a time after it": {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = []tree.Comment{say(boss, 5), {Author: stranger}} }), false, false},
-		"the body changed after it":      {with(issue(7, stranger), func(i *tree.Issue) { i.Comments, i.BodyEdited = []tree.Comment{say(boss, 5)}, ago(1) }), false, false},
-		"a blessing without a time":      {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = []tree.Comment{{Author: boss}} }), false, false},
+		"blessed":                        {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(boss, 1)) }), true, true},
+		"blessed by a copy of boss":      {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(copycat, 1)) }), false, false},
+		"blessed by an app":              {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(worker, 1)) }), false, false},
+		"a comment after the blessing":   {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(boss, 5), say(stranger, 1)) }), false, false},
+		"an edit after the blessing":     {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(edited, say(boss, 5)) }), false, false},
+		"a word without a time after it": {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(boss, 5), tree.Comment{Author: stranger}) }), false, false},
+		"the body changed after it":      {with(issue(7, stranger), func(i *tree.Issue) { i.Comments, i.BodyEdited = tree.Read(say(boss, 5)), ago(1) }), false, false},
+		"a blessing without a time":      {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(tree.Comment{Author: boss}) }), false, false},
 		"history not read":               {with(issue(7, writer), func(i *tree.Issue) { i.History = false }), false, false},
 	} {
 		tr := board(t, files{rulings: "## R-7 — scan\n**Sign-off:** https://github.com/o/n/issues/1#issuecomment-5\n"})
@@ -208,7 +208,7 @@ func TestLabelHold(t *testing.T) {
 		"a person, then an app":              {[]tree.LabelEvent{on(worker, 9), off(writer, 8), on(worker, 6), off(worker, 5)}, []tree.Comment{say(boss, 7)}, true},
 	} {
 		i := issue(7, writer)
-		i.LabelLog, i.Comments = c.log, c.say
+		i.LabelLog, i.Comments = tree.Read(c.log...), tree.Read(c.say...)
 		if p, _ := scanOf(t, files{}, i); (p.Files[file7] == nil) != c.held {
 			t.Errorf("%s: held %v\n%q", name, p.Files[file7] == nil, p.Errs)
 		}
@@ -328,14 +328,14 @@ func TestUnblock(t *testing.T) {
 		"nobody":               {nil, false},
 	} {
 		i := issue(7, writer)
-		i.Comments = c.say
+		i.Comments = tree.Read(c.say...)
 		p, _ := scanOf(t, files{file7: blocked}, i)
 		if got := string(p.Files[file7]); (got != "") != c.free || strings.Contains(got, "blocked") {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
 	i := issue(7, writer)
-	i.Comments = []tree.Comment{say(boss, 1)}
+	i.Comments = tree.Read(say(boss, 1))
 	if p, _ := scanOf(t, files{file7: ph("todo", "model", "blocked: q\nblockedAt: soon\n")}, i); len(p.Files) != 0 {
 		t.Error("without the time of the ask no answer is late enough")
 	}
@@ -402,6 +402,59 @@ func TestLane(t *testing.T) {
 		"https://github.com/o/n/issues/1": false, "https://github.com/o/n/issues/1#issuecomment-5x": false, "https://github.com/o/issues/1#issuecomment-5": false} {
 		if _, _, got := CommentOf(url); got != ok {
 			t.Errorf("%s: %v", url, got)
+		}
+	}
+}
+
+// An owner's label stays on whoever takes it off, except the owner, on every way from an issue to a placeholder.
+func TestOnlyTheOwnerTakesRiskOff(t *testing.T) {
+	of := func(label string, by fact.Actor, removed bool) tree.LabelEvent {
+		return tree.LabelEvent{Label: label, By: by, At: ago(20), Removed: removed, Via: tree.ByHand}
+	}
+	ev := func(by fact.Actor, removed bool) tree.LabelEvent { return of("risk:high", by, removed) }
+	done := "docs/streams/issue-loop/done/issue-7.md"
+	for name, c := range map[string]struct {
+		log  []tree.LabelEvent
+		gate string
+	}{
+		"never there": {nil, "model"},
+		"by boss":     {[]tree.LabelEvent{ev(worker, false), ev(boss, true)}, "model"},
+		"by writer":   {[]tree.LabelEvent{ev(boss, false), ev(writer, true)}, "human"},
+		"by an app":   {[]tree.LabelEvent{ev(boss, false), ev(worker, true)}, "human"},
+		"again":       {[]tree.LabelEvent{ev(worker, false), ev(boss, true), ev(worker, false), ev(worker, true)}, "human"},
+		"security":    {[]tree.LabelEvent{of("security", boss, false), of("security", writer, true)}, "human"},
+		"area/auth":   {[]tree.LabelEvent{of("area/auth", boss, false), of("area/auth", writer, true)}, "human"},
+		"funds":       {[]tree.LabelEvent{of("funds", worker, false), of("funds", boss, true)}, "model"},
+	} {
+		i := issue(7, writer)
+		i.LabelLog = tree.Read(c.log...)
+		for way, fs := range map[string]files{"new": {}, "opened again": {done: ph("done", "model", "")}} {
+			p, _ := scanOf(t, fs, i)
+			if !strings.Contains(string(p.Files[file7]), "\ngate: "+c.gate+"\n") || (len(p.Errs) > 0) != (c.gate == "human") {
+				t.Errorf("%s, %s:\n%s%q", name, way, p.Files[file7], p.Errs)
+			}
+		}
+		p, _ := scanOf(t, files{file7: ph("todo", "model", "")}, i)
+		if len(p.Files) != 0 || (len(p.Errs) > 0) != (c.gate == "human") {
+			t.Errorf("%s, on file: %q", name, p.Errs)
+		}
+	}
+	cut := issue(7, writer)
+	cut.History, cut.LabelLog = false, tree.List[tree.LabelEvent]{}
+	p, want := scanOf(t, files{file7: ph("todo", "model", "")}, cut)
+	if !slices.Equal(want["o/n"], []int{7}) || !strings.Contains(strings.Join(p.Errs, " "), "could-not-check") {
+		t.Errorf("a history that was not read: %v %q", want, p.Errs)
+	}
+}
+
+// The label log of an issue that is on file already is read only if something happened to it lately.
+func TestQuietIssuesAreNotReadAgain(t *testing.T) {
+	for updated, read := range map[time.Time]bool{ago(200): false, ago(5): true, {}: true} {
+		quiet := issue(7, writer)
+		quiet.History, quiet.LabelLog, quiet.Updated = false, tree.List[tree.LabelEvent]{}, updated
+		p, want := scanOf(t, files{file7: ph("todo", "model", "")}, quiet)
+		if (len(want["o/n"]) > 0) != read || (len(p.Errs) > 0) != read {
+			t.Errorf("updated %v: asked for %v, said %q", updated, want, p.Errs)
 		}
 	}
 }

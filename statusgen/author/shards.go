@@ -63,7 +63,7 @@ func ShardCheck(t *tree.Tree, name string, parts []tree.Shard) tree.Plan {
 		for _, g := range s.Files {
 			hit := false
 			for f, kind := range t.Paths {
-				if kind == tree.Dir || vendored(f) || !Match(g, f) {
+				if kind == tree.Dir || vendored(f) || !inGlob(g, f) {
 					continue
 				}
 				hit = true
@@ -82,7 +82,7 @@ func ShardCheck(t *tree.Tree, name string, parts []tree.Shard) tree.Plan {
 	files := slices.Sorted(maps.Keys(owner))
 	for _, f := range files {
 		for _, s := range shared {
-			if Match(s.glob, f) {
+			if inGlob(s.glob, f) {
 				collide("shared-surface", "%s in part %s: %s", f, owner[f], s.why)
 			}
 		}
@@ -109,26 +109,10 @@ func vendored(f string) bool {
 	return slices.ContainsFunc(strings.Split(f, "/"), func(d string) bool { return d == "node_modules" || d == "vendor" })
 }
 
-// Match is path.Match by segment, where ** stands for any number of directories.
-func Match(glob, name string) bool {
-	glob = strings.TrimPrefix(glob, "./")
-	if strings.HasSuffix(glob, "/") {
-		glob += "**"
-	}
-	return match(strings.Split(glob, "/"), strings.Split(name, "/"))
-}
-
-func match(glob, name []string) bool {
-	switch {
-	case len(glob) == 0:
-		return len(name) == 0
-	case glob[0] == "**":
-		return len(glob) == 1 || match(glob[1:], name) || len(name) > 0 && match(glob, name[1:])
-	case len(name) == 0:
-		return false
-	}
-	ok, err := path.Match(glob[0], name[0])
-	return err == nil && ok && match(glob[1:], name[1:])
+// inGlob: a pattern that cannot be read names nothing, and so is reported as a dead one.
+func inGlob(glob, file string) bool {
+	ok, _ := tree.Match(glob, file)
+	return ok
 }
 
 type gap struct {

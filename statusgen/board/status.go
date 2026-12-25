@@ -16,7 +16,7 @@ import (
 // statusSections is STATUS.md, in order. A section that writes nothing is left out.
 var statusSections = []func(*Board, *md){
 	header, rollup, parked, nextUp, deliveryWaits, rerunSection, driveSections, recordOwed,
-	intakeQueue, awaitingQueues, signedOffAnyway, gateAge, findings, totals,
+	intakeQueue, onlyYou, awaitingQueues, signedOffAnyway, gateAge, findings, totals, problems,
 }
 
 // Status renders STATUS.md.
@@ -46,9 +46,9 @@ func link(s *tree.Stream) string {
 
 type tally struct{ done, live, withdrawn, unbacked, unrun int }
 
-func count(s *tree.Stream) (c tally) {
-	for _, b := range s.Briefs {
-		switch b.State.Status {
+func (b *Board) count(s *tree.Stream) (c tally) {
+	for _, br := range s.Briefs {
+		switch br.State.Status {
 		case fact.Withdrawn:
 			c.withdrawn++
 			continue
@@ -56,26 +56,36 @@ func count(s *tree.Stream) (c tally) {
 			c.done++
 		}
 		c.live++
-		m := MarksOf(b)
+		m := b.Marks(br)
 		c.unbacked += min(1, len(m.Unbacked))
 		c.unrun += min(1, len(m.Unrun))
 	}
 	return c
 }
 
-func progress(s *tree.Stream) string {
-	c := count(s)
-	return fmt.Sprintf("%d/%d", c.done, c.live)
+// line is one stream of the roll-up.
+type line struct {
+	*tree.Stream
+	tally
 }
 
-func touched(s *tree.Stream) string {
+func (b *Board) lines(ss []*tree.Stream) (out []line) {
+	for _, s := range ss {
+		out = append(out, line{s, b.count(s)})
+	}
+	return out
+}
+
+func progress(s line) string { return fmt.Sprintf("%d/%d", s.done, s.live) }
+
+func touched(s line) string {
 	if s.LastTouch.IsZero() {
 		return ""
 	}
 	return s.LastTouch.Format(time.DateOnly)
 }
 
-func streamNotes(s *tree.Stream) string {
+func streamNotes(s line) string {
 	var out []string
 	if s.External != "" {
 		out = append(out, "→ "+s.External)
@@ -83,7 +93,7 @@ func streamNotes(s *tree.Stream) string {
 	if s.Tiering != "" {
 		out = append(out, s.Tiering)
 	}
-	c := count(s)
+	c := s.tally
 	for _, n := range []struct {
 		n    int
 		what string
@@ -95,10 +105,10 @@ func streamNotes(s *tree.Stream) string {
 	return strings.Join(out, " · ")
 }
 
-var streamColumns = []column[*tree.Stream]{
-	{"Stream", link},
-	{"Priority", func(s *tree.Stream) string { return s.Priority }},
-	{"Status", func(s *tree.Stream) string { return s.Status }},
+var streamColumns = []column[line]{
+	{"Stream", func(s line) string { return link(s.Stream) }},
+	{"Priority", func(s line) string { return s.Priority }},
+	{"Status", func(s line) string { return s.Status }},
 	{"Briefs done", progress},
 	{"Last touched", touched},
 	{"Notes", streamNotes},
@@ -121,7 +131,7 @@ func rollup(b *Board, w *md) {
 		group := b.streams(func(s *tree.Stream) bool { return s.Track == tr.name && s.Status != "parked" })
 		if len(group) > 0 {
 			w.heading(3, "%s", tr.heading)
-			table(w, streamColumns, group)
+			table(w, streamColumns, b.lines(group))
 		}
 	}
 }
@@ -132,11 +142,11 @@ func parked(b *Board, w *md) {
 		return
 	}
 	w.heading(2, "Parked")
-	table(w, append(slices.Clone(streamColumns[:2]), streamColumns[3:]...), group)
+	table(w, append(slices.Clone(streamColumns[:2]), streamColumns[3:]...), b.lines(group))
 }
 
 // label is how a brief reads in a queue: number, title, and what a picker must know first.
-func label(br *tree.Brief) string {
+func label(br *tree.Brief, problem bool) string {
 	s := ""
 	if br.ExecTier == "strong" {
 		s += " [exec:strong]"
@@ -144,7 +154,14 @@ func label(br *tree.Brief) string {
 	if br.HomedIn != "" {
 		s += " [homed→" + br.HomedIn + "]"
 	}
-	return s
+	return s + mark(problem)
+}
+
+func mark(problem bool) string {
+	if problem {
+		return " [problem]"
+	}
+	return ""
 }
 
 func points(d *Decision) string {
@@ -156,7 +173,7 @@ func points(d *Decision) string {
 
 var queueColumns = []column[*Decision]{
 	{"Stream", func(d *Decision) string { return d.ID.Stream() }},
-	{"Brief", func(d *Decision) string { return d.ID.Num() + " — " + d.brief.Title + label(d.brief) }},
+	{"Brief", func(d *Decision) string { return d.ID.Num() + " — " + d.brief.Title + label(d.brief, d.problem) }},
 	{"Wave", func(d *Decision) string { return strconv.Itoa(d.brief.Wave) }},
 	{"Score", points},
 }
@@ -343,7 +360,7 @@ func recordOwed(b *Board, w *md) {
 		return
 	}
 	table(w, []column[Owed]{
-		{"Brief", func(o Owed) string { return string(o.ID) }},
+		{"Brief", func(o Owed) string { return string(o.ID) + mark(b.byID[o.ID].problem) }},
 		{"Row", func(o Owed) string { return string(o.Status) }},
 		{"Delivery PR", func(o Owed) string { return o.Delivery }},
 		{"Missing", func(o Owed) string { return strings.Join(strs(o.Missing), "; ") }},
@@ -371,13 +388,17 @@ func intakeQueue(b *Board, w *md) {
 var actText = map[string]string{
 	actRecordBlocker: "record what blocks it: the last run failed and nobody said why",
 	actWitness:       "run checks %s again with a witness before sign-off",
-	actResolve:       "resolve before sign-off: %s",
 	actCard:          "close the sign-off card",
 	actCardRemarks:   "close the sign-off card, which also rules on the open remarks %s",
+	actCardAnswer:    "answer %s in a comment on the sign-off card, then close it",
+	actSentBack:      "do what a human asks for on the sign-off card, where %s was sent back",
 	actLift:          "rule on the hold %s, then lift it",
 	actSign:          "sign off the passing run",
 	actFix:           "fix, cite %s",
-	actHuman:         "human action, cite %s",
+	actHuman:         "do what %s asks",
+	actAfter:         "what %s asked of a person is done",
+	actMark:          "do what %s asks; where only a person may, say so there and label it " + tree.AsksAPerson,
+	actReadAct:       "read whether a person did what %s asks; the forge was not asked",
 	actFlip:          "none; stuck after one main run → file",
 	actEnvironment:   "environment blocker, cite %s",
 	actRunCheck:      "run where it can: `%s`",
@@ -401,6 +422,9 @@ func (a Act) String() string {
 		return Act{Kind: a.Kind, Ref: a.Ref}.String() + "; then " + a.Then
 	}
 	s := actText[a.Kind]
+	if a.Kind == actCard && a.Ref != "" {
+		s += "; the run that passed says that a person is needed at %s"
+	}
 	if strings.Contains(s, "%s") {
 		ref := a.Ref
 		if ref == "" {
@@ -417,6 +441,7 @@ var buckets = []struct {
 	always        bool
 }{
 	{HumanGate, "Awaiting human gate", "for the driver", true},
+	{OnlyYou, "", "only a person can do", false},
 	{Rework, "Awaiting implementer rework", "for workers", true},
 	{EnvBlocked, "Environment-blocked", "for an operator", true},
 	{Runner, "Runner-pending", "runner-pending", true},
@@ -441,8 +466,8 @@ func cells(b *tree.Brief) (verified, reviewed string) {
 
 var waitColumns = []column[Wait]{
 	{"Stream", func(x Wait) string { return x.ID.Stream() }},
-	{"Brief", func(x Wait) string { return x.ID.Num() + label(x.brief) }},
-	{"Status", func(x Wait) string { return string(x.Status) + MarksOf(x.brief).String() }},
+	{"Brief", func(x Wait) string { return x.ID.Num() + label(x.brief, x.problem) }},
+	{"Status", func(x Wait) string { return string(x.Status) + x.marks.String() }},
 	{"Score", func(x Wait) string { return strconv.Itoa(x.Score) }},
 	{"_Blocked_", func(x Wait) string { return strconv.Itoa(x.Blocked) }},
 	{"Age", func(x Wait) string { return x.Age }},
@@ -469,7 +494,7 @@ func awaitingQueues(b *Board, w *md) {
 		w.note("**The desk owes %d judgements against %d done.** Drain this queue before starting new work.", b.Debt.Desk, b.Debt.Done)
 	}
 	for _, k := range buckets {
-		if k.always || len(by[k.bucket]) > 0 {
+		if k.heading != "" && (k.always || len(by[k.bucket]) > 0) {
 			w.heading(3, "%s (%d)", k.heading, len(by[k.bucket]))
 			table(w, waitColumns, by[k.bucket])
 		}
@@ -485,10 +510,10 @@ func signedOffAnyway(b *Board, w *md) {
 	}
 	w.heading(2, "Signed off, but the last run did not pass (%d)", len(rows))
 	table(w, []column[*Decision]{
-		{"Brief", func(d *Decision) string { return string(d.ID) }},
+		{"Brief", func(d *Decision) string { return string(d.ID) + mark(d.problem) }},
 		{"Status", func(d *Decision) string { return string(d.brief.State.Status) }},
 		{"Last run", func(d *Decision) string { return d.Against.Verdict.String() + " — " + runCell(d.brief.State.LastRun) }},
-		{"Checks that did not pass", func(d *Decision) string { return strings.Join(d.Against.Checks, ", ") }},
+		{"Checks that did not pass", func(d *Decision) string { return d.Against.checks() }},
 		{"Reviewed", func(d *Decision) string { _, r := cells(d.brief); return r }},
 	}, rows)
 }
@@ -557,10 +582,26 @@ func totals(b *Board, w *md) {
 	var c tally
 	by := map[string]int{}
 	for _, s := range b.t.Streams {
-		n := count(s)
+		n := b.count(s)
 		c.done, c.live, c.withdrawn = c.done+n.done, c.live+n.live, c.withdrawn+n.withdrawn
 		by[s.Status]++
 	}
 	w.heading(2, "Totals")
 	w.line("**%d** streams: %s · **%d/%d** briefs done · **%d** withdrawn", len(b.t.Streams), counts(by), c.done, c.live, c.withdrawn)
+}
+
+// problems is what is wrong with single briefs or files. What may be wrong with any brief, or could
+// not be read, leaves no board to write.
+func problems(b *Board, w *md) {
+	if len(b.problems) == 0 {
+		return
+	}
+	w.heading(2, "Problems (%d)", len(b.problems))
+	w.line("_A brief marked `[problem]` is shown as recorded, and takes no next step until its problem is mended._")
+	table(w, []column[tree.Finding]{
+		{"About", func(f tree.Finding) string { return cmp.Or(string(f.Brief), f.Path) }},
+		{"Part", func(f tree.Finding) string { return f.Key }},
+		{"Problem", func(f tree.Finding) string { return f.Msg }},
+		{"Rule", func(f tree.Finding) string { return f.Rule }},
+	}, b.problems)
 }

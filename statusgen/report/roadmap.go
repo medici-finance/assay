@@ -24,6 +24,7 @@ var health = []struct {
 	{"red", "a P0 stream has an open finding", func(x *Q, s Stream, _ []*Brief) bool {
 		return s.Priority == "P0" && x.openFinding(s.Name) != ""
 	}},
+	{"unknown", "it could not be read in full", func(x *Q, _ Stream, _ []*Brief) bool { return x.unread(partBriefs, partHistory, partFindings) != "" }},
 	{"red", "work in progress has not moved for a week", func(x *Q, _ Stream, briefs []*Brief) bool {
 		return x.stale(briefs, oldAtHand, fact.InProgress) > 0
 	}},
@@ -97,7 +98,11 @@ func roadmap(x *Q) Obj {
 					n++
 				}
 			}
-			stage = append(stage, Field{string(st), n})
+			var seen any = "?"
+			if x.unread(partBriefs) == "" {
+				seen = n
+			}
+			stage = append(stage, Field{string(st), seen})
 		}
 		row := Obj{{"stream", s.Name}, {"title", s.Title}, {"serves", s.Serves}, {"priority", s.Priority}, {"status", s.Status}}
 		for _, h := range health {

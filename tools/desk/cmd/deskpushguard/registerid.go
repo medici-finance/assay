@@ -7,7 +7,7 @@
 // frontmatter happens to match. Neither branch contains the other's commits — there is no
 // foreign commit and no merge masquerade for foreigncommit.go's checks to find — so today the collision is invisible on either branch alone and is only
 // discovered once the second one merges and statusgen's existing duplicate-id lint reds
-// main's CI (statusgen/registers.go: duplicateIDs).
+// main's CI (statusgen's duplicate-id rule).
 //
 // This file closes that gap at push time: for every register entry newly ADDED or MODIFIED on
 // the pushed ref whose id is NEW relative to the pushed remote's main, it checks whether the
@@ -99,9 +99,9 @@ func inRegisterDir(path string) bool {
 }
 
 // splitFrontmatter isolates a register entry file's leading YAML frontmatter block, kept
-// behaviourally identical to statusgen's canonical splitFrontmatter (statusgen/parse.go) so
+// behaviourally identical to statusgen's canonical splitFrontmatter so
 // this advisory layer and the authoritative CI gate agree on WHERE the frontmatter is.
-// Line-based and tolerant: the opening and closing fences only need to trim to "---", and
+// Line-based: an indented "---" is text inside a field, trailing blanks do not matter, and
 // CRLF is normalized to LF up front so a Windows-authored (CRLF) file parses identically to
 // an LF one instead of silently swallowing the whole file as frontmatter. Returns
 // (frontmatter, body, error); an absent first fence or an unterminated block is an error, on
@@ -113,7 +113,7 @@ func splitFrontmatter(content string) (string, string, error) {
 		return "", "", errors.New("no frontmatter: first line must be ---")
 	}
 	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
+		if strings.TrimRight(lines[i], " \t\r") == "---" {
 			return strings.Join(lines[1:i], "\n"), strings.Join(lines[i+1:], "\n"), nil
 		}
 	}
@@ -121,7 +121,7 @@ func splitFrontmatter(content string) (string, string, error) {
 }
 
 // registerIDFrontmatter is the single frontmatter field this guard reads — the same `id` key
-// statusgen's register-entry structs unmarshal (statusgen/registerentries.go).
+// statusgen's register-entry structs unmarshal.
 type registerIDFrontmatter struct {
 	ID string `yaml:"id"`
 }

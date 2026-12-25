@@ -45,6 +45,8 @@
 #   acquire --pins <.assay-versions> --dest <bindir> [--kind statusgen|desk-tools]
 #       [--platform <os-arch>] [--release-home <owner/repo>] [--base-url <url>]
 #       Fetch the pinned asset, verify its sha256 against the pin file, install on match.
+#       A <bindir> that does not exist is made with mode 0755; one that every account can write
+#       is refused, as /usr/local/bin on GitHub's hosted Linux runners is.
 #   rehearse --target <repo> [--manifest <paired-versions.yaml>] [--forge github|gitlab]
 #       [--base-url <url>] [--workdir <dir>]
 #       The autonomous install steps end to end against a SCRATCH COPY of the target (kept
@@ -202,7 +204,12 @@ cmd_acquire() {
   fi
   say "verified: sha256 $got matches the pin — installing"
 
-  mkdir -p "$dest" || unverifiable "cannot create --dest '$dest'"
+  (umask 022 && mkdir -p "$dest") || unverifiable "cannot create --dest '$dest'"
+  local mode
+  mode=$(ls -ldL "$dest") || unverifiable "cannot read who may write $dest — nothing installed"
+  case "$mode" in ????????w*)
+    refuse "every account can write $dest, so the installed tools would not start each other from there — nothing installed. Give --dest a new folder (this script makes it with mode 0755), or run chmod go-w on this one" ;;
+  esac
   case "$kind" in
     statusgen)
       local name=statusgen

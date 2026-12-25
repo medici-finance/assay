@@ -13,7 +13,7 @@ import (
 )
 
 // Table is every rule. The Problem rows stop a merge; the Notice rows are for the next reader.
-var Table = slices.Concat(schemaRules, refRules, stateRules, registerRules, checkRules, freezeRules, limitRules)
+var Table = slices.Concat(schemaRules, refRules, stateRules, registerRules, checkRules, guardRules, freezeRules, limitRules)
 
 // say reports one thing about the current subject; key names the part of it that is wrong.
 type say func(key, format string, a ...any)
@@ -22,13 +22,32 @@ type emit = func(tree.Finding)
 
 func onBrief(b *tree.Brief, report emit) say {
 	return func(key, format string, a ...any) {
-		report(tree.Finding{Brief: b.ID, Path: b.Path, Key: key, Msg: fmt.Sprintf(format, a...)})
+		report(tree.Finding{Brief: b.ID, Path: b.Path, Key: key, Msg: fmt.Sprintf(format, a...), About: briefs(b)})
 	}
 }
 
 func onPath(path string, report emit) say {
 	return func(key, format string, a ...any) {
-		report(tree.Finding{Path: path, Key: key, Msg: fmt.Sprintf(format, a...)})
+		report(tree.Finding{Path: path, Key: key, Msg: fmt.Sprintf(format, a...), About: files(path)})
+	}
+}
+
+func briefs(bs ...*tree.Brief) (s tree.Subject) {
+	for _, b := range bs {
+		s.Briefs = append(s.Briefs, b.ID)
+	}
+	return s
+}
+
+func files(ps ...string) tree.Subject {
+	return tree.Subject{Paths: slices.DeleteFunc(ps, func(p string) bool { return p == "" })}
+}
+
+// about is for a rule whose problem concerns something else than the place it is shown at.
+func about(s tree.Subject, report emit) emit {
+	return func(f tree.Finding) {
+		f.About = s
+		report(f)
 	}
 }
 

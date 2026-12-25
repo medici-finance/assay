@@ -45,19 +45,9 @@
 # --lint half receives it too, and a secret-shaped key makes the job refuse. See
 # docs/adopting-assay-gitlab.md, section "Trust roster for CI".
 #
-# DEAD-CLAIM DECAY — the regen job also decays dead claims: a branch whose merge
-# request has already merged or closed is dropped before it can consume its
-# stream's dispatch cap. That read is the project's merge-request listing over the
-# v4 API, and it uses the predefined CI_API_V4_URL, CI_PROJECT_ID and CI_JOB_TOKEN
-# every job already has — nothing to configure. If your instance does not expose
-# the merge_requests endpoint to the job token, set a project access token with the
-# read_api scope as the CI/CD variable STATUSGEN_GITLAB_TOKEN and it is used
-# instead. When the listing cannot be read, the run prints
-# "could-not-check: claims not decayed" and the generated board carries the same
-# line: the job still succeeds, because an undecayed claim set holds briefs back
-# rather than handing the same brief to two sessions. Read it as work possibly
-# hidden, never as a clean board. See docs/adopting-assay-gitlab.md, section
-# "Dead-claim decay credential".
+# CLAIMS — a branch named after a brief counts as work somebody has started. The regen
+# job reads branch names and no merge requests, so delete a branch once it has merged:
+# its brief is held back from the queue until then.
 #
 # DECISION-GATE HOLD (spec/lifecycle-v1.md section 4.5). The offline layer runs
 # inside --lint below: a gate: human brief moved to implemented, verified or done,
@@ -99,7 +89,10 @@ stages: [statusgen]
     sha="$(printf '%s' "$line" | awk '{print $3}')"
     curl -fsSL "https://github.com/medici-finance/assay/releases/download/$tag/statusgen-$plat" -o /tmp/statusgen
     echo "${sha}  /tmp/statusgen" | sha256sum -c -
-    install -m 0755 /tmp/statusgen /usr/local/bin/statusgen
+    bin="$(mktemp -d)"
+    chmod 0755 "$bin"
+    install -m 0755 /tmp/statusgen "$bin/statusgen"
+    export PATH="$bin:$PATH"
 
 # Materialise the NON-secret trust roster (see TRUST ROSTER above). LOUD when
 # absent: statusgen itself only echoes configured=false / role-bindings=(none
@@ -142,7 +135,7 @@ stages: [statusgen]
     {{>pushcred}}
 
 # Stage the board, or name the .gitignore rule that stops git staging it
-# (statusgen/boardadd.sh, embedded verbatim). Never a force-add.
+# (statusgen/scaffold/files/boardadd.sh, embedded verbatim). Never a force-add.
 .statusgen-boardadd: &statusgen-boardadd
   - |
     {{>boardadd}}
@@ -154,6 +147,9 @@ statusgen-lint:
   # uncomment tags: and list the tag(s) your Linux Docker/Kubernetes executor
   # requires. Do NOT copy a tag from elsewhere — the required set is instance-local.
   # tags: [REPLACE_WITH_YOUR_RUNNER_TAG]
+  # The lint judges the description of the merge request as it stood when the pipeline
+  # was created, for it says what work this change delivers. GitLab starts no pipeline
+  # when somebody edits it: run a new one (Pipelines, Run pipeline) after such an edit.
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   # Full history, not a shallow clone: --lint compares the findings register with

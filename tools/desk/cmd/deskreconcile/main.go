@@ -113,8 +113,7 @@ func versionLine() string {
 }
 
 // bindings are every setting deskreconcile declares: flags and defaults only. The tool reads
-// no configuration file or environment variable for them (statusgen's own GITHUB_TOKEN
-// fallback is statusgen's).
+// no configuration file or environment variable for them.
 func bindings() []cli.Binding {
 	return []cli.Binding{
 		{Key: "root", Kind: cli.String, Flag: "root", Default: ".", Usage: "the target repo checkout to reconcile"},
@@ -122,7 +121,7 @@ func bindings() []cli.Binding {
 		{Key: "branch", Kind: cli.String, Flag: "branch", Default: defaultBranch, Usage: "the fixed carry branch"},
 		{Key: "issue", Kind: cli.Int, Flag: "issue", Default: 0, Usage: "the tracking issue for the fresh-create PR body trailer"},
 		{Key: "repo", Kind: cli.String, Flag: "repo", Usage: "owner/name (on GitLab, group/project) statusgen reads PRs or merge requests from to witness a flip (default: the checkout's origin)"},
-		{Key: "token-file", Kind: cli.String, Flag: "token-file", Usage: "file holding the GitHub API token for the PR read (else GITHUB_TOKEN); unused when the roster binds the repo to GitLab, whose merge requests statusgen reads through deskread"},
+		{Key: "token-file", Kind: cli.String, Flag: "token-file", Usage: "not used: statusgen reads pull and merge requests through deskread, as the bound desk role"},
 		{Key: "dry-run", Kind: cli.Bool, Flag: "dry-run", Default: false, Usage: "reconcile against origin/main and report the rows it would flip; write nothing"},
 	}
 }

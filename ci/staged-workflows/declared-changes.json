@@ -1,8 +1,4 @@
 {
-  "lifecycle-preflight.yml": {
-    "mode": "pending",
-    "reason": "New prospective lifecycle admission check; promote after checker source lands, then require it before deploying the enforcing deskflip (docs/lifecycle-preflight.md)."
-  },
   "evidence-automerge.yml": {
     "mode": "identical"
   },
@@ -29,18 +25,19 @@
     "reason": "Classified board push (#2910): credential preflight and per-class push failures in the QUALITY.md regen; pending maintainer promotion (README Contents)."
   },
   "forge-surface-control.yml": {
-    "mode": "identical"
+    "mode": "pending",
+    "reason": "The switch to the rebuilt statusgen: the tests of the shared reader moved to statusgen/wiring. The live file would run no test and pass. Promoted in the switch."
   },
   "assay-statusgen.yml": {
     "mode": "pending",
-    "reason": "Classified board push (#2910): credential preflight and per-class push failures in regen and model-autoflip, plus the lint job step running their tests; the auto-flip only lists what would close until ASSAY_AUTOFLIP_CLOSES is true; pending maintainer promotion (README Contents). Its full-history regen checkout line (fetch-depth: 0, #3364) is already live (#3385), and the staged line is byte-identical to it."
+    "reason": "The switch to the rebuilt statusgen: its commands, forge reads through deskread with the job's own read-only token, the reconcile that lands on main itself and records what a person signed off, the lint on every pull request, and the classified board push. The auto-flip only lists what would close until ASSAY_AUTOFLIP_CLOSES is true. A maintainer promotes it in the switch (docs/runsheets/reconcile-lane-hunk.md)."
   },
   "verify-gate-open.yml": {
     "mode": "pending",
-    "reason": "Adjudicated acceptance route for any gate: human brief (#4993): issuer derives the brief from the authenticated preparation and the ordinary issuer skips any brief the full hold scan holds; pending maintainer promotion (README Contents)."
+    "reason": "The switch to the rebuilt statusgen: the board-writer App opens the sign-off cards, because the gate counts a close on no other card. Promoted in the switch, together with verify-gate-close.yml."
   },
   "verify-gate-close.yml": {
     "mode": "pending",
-    "reason": "Adjudicated acceptance route for any gate: human brief (#4993): close routes a card carrying an adjudication marker to the adjudicated close for any brief; pending maintainer promotion (README Contents)."
+    "reason": "The switch to the rebuilt statusgen: a person's close is judged and answered on the card, and no job that an issue starts can write main; the reconcile in assay-statusgen.yml records the sign-off. Promoted in the switch, together with verify-gate-open.yml."
   }
 }

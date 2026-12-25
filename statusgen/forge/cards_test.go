@@ -3,6 +3,7 @@ package forge
 import (
 	"context"
 	"maps"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -35,8 +36,8 @@ func TestSignOffCards(t *testing.T) {
 	i := f.Issues[20]
 	at := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	want := tree.StateEvent{Closed: true, By: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, At: at, Reason: "completed", Via: tree.ByHand}
-	if len(f.Missing) > 0 || len(f.Issues) != 1 || !i.StatesRead || !i.History || i.Author.UID != 13 || i.Created.IsZero() || !i.Closed.Equal(at) || len(i.States) != 2 || i.States[1] != want || i.States[0].Closed {
-		t.Errorf("%+v, missing %v", i, f.Missing)
+	if len(lost(f)) > 0 || len(f.Issues) != 1 || !read(i.States) || !i.History || i.Author.UID != 13 || i.Created.IsZero() || !i.Closed.Equal(at) || !reflect.DeepEqual(ids(i.States, func(e tree.StateEvent) tree.StateEvent { return e })[1:], []tree.StateEvent{want}) || ids(i.States, func(e tree.StateEvent) bool { return e.Closed })[0] {
+		t.Errorf("%+v, missing %v", i, lost(f))
 	}
 	if asked[0] != "deskread issue-list --repo acme/app --state all --label verify-gate" {
 		t.Errorf("asked %q", asked[0])
@@ -64,14 +65,14 @@ func TestSignOffCards(t *testing.T) {
 			if f.Missing[c.area] == "" {
 				t.Errorf("%s is not missing: %v", c.area, f.Missing)
 			}
-			if i := f.Issues[20]; c.area != "cards" && i.StatesRead {
+			if i := f.Issues[20]; c.area != "cards" && read(i.States) {
 				t.Error("the closes count as read")
 			}
 		})
 	}
 }
 
-func TestBugs(t *testing.T) {
+func TestLabelledIssues(t *testing.T) {
 	const answer = `{"schema":1,"repos":[{"repo":"acme/app","incomplete":false,"issues":[
 		{"number":7,"state":"closed","title":"It breaks","createdAt":"2026-11-01T00:00:00Z","closedAt":"2026-11-03T00:00:00Z"}]}]}`
 	for name, c := range map[string]struct {
@@ -83,11 +84,14 @@ func TestBugs(t *testing.T) {
 		"refused": {nil, true},
 	} {
 		var asked []string
-		f := Load(context.Background(), Need{Repo: "acme/app", Bugs: true, Run: fake(&asked, c.answers)})
-		if len(asked) != 1 || asked[0] != "deskread issue-list --repo acme/app --state all --label bug" {
+		f := Load(context.Background(), Need{Repo: "acme/app", Labelled: true, Run: fake(&asked, c.answers)})
+		if len(asked) != 2 || asked[0] != "deskread issue-list --repo acme/app --state all --label bug" || !strings.HasSuffix(asked[1], " needs-decision") {
 			t.Errorf("%s: asked %q", name, asked)
 		}
-		if f.Bugs == nil || (f.Missing[tree.BugIssues] != "") != c.missing || c.answers != nil && (len(f.Bugs) != 1 || f.Issues[7].Created.IsZero()) {
+		if !read(f.Decisions) == !c.missing || (f.Missing[tree.DecisionIssues] != "") != c.missing {
+			t.Errorf("%s: questions %v, missing %v", name, f.Decisions, f.Missing)
+		}
+		if read(f.Bugs) == c.missing || (f.Missing[tree.BugIssues] != "") != c.missing || c.answers != nil && (f.Issues[7] == nil || f.Issues[7].Created.IsZero()) {
 			t.Errorf("%s: %v, missing %v", name, f.Bugs, f.Missing)
 		}
 	}

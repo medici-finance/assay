@@ -91,6 +91,7 @@ type ptFake struct {
 	listRawPage   int
 	listFailPage  int    // non-zero: that list page answers listStatus (default 500), earlier pages answer
 	ignorePage    bool   // the list ignores the page parameter (every page is page 1)
+	pageCap       int    // the most entries of one page, however many are asked for
 	endlessPages  bool   // the list answers a full page of fresh unrelated records on every page
 	landThenFail  int    // the next N variable writes are STORED, then answered 500 (a lost response)
 	readBackFault string // after a variable write: a read answers "502", "drop" or "garbage"
@@ -325,6 +326,9 @@ func (f *ptFake) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	if per > 100 {
 		per = 100
+	}
+	if f.pageCap > 0 {
+		per = min(per, f.pageCap)
 	}
 	out := []map[string]any{}
 	if f.endlessPages {

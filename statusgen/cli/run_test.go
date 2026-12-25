@@ -2,16 +2,31 @@ package cli
 
 import (
 	"context"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/internal/sandboxtest"
 	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
 // A record names a neighbour only where it is known that its readers may know of it.
 func TestNeighbours(t *testing.T) {
+	up := t.TempDir()
+	for dir, origin := range map[string]string{"lib": "https://github.com/acme/lib.git", "docs": "", "extra": "git@github.com:Else/extra.git", "wrong": "https://github.com/acme/other.git"} {
+		at := filepath.Join(up, dir)
+		if out, err := exec.Command("git", "init", "-q", at).CombinedOutput(); err != nil {
+			t.Fatal(string(out))
+		}
+		if origin != "" {
+			if out, err := exec.Command("git", "-C", at, "remote", "add", "origin", origin).CombinedOutput(); err != nil {
+				t.Fatal(string(out))
+			}
+		}
+	}
 	for _, c := range []struct {
 		own, other string
 		seal       bool
@@ -20,17 +35,18 @@ func TestNeighbours(t *testing.T) {
 		{"public", "public", false}, {"unknown", "public", false},
 		{"public", "private", true}, {"public", "internal", true}, {"public", "unknown", true}, {"unknown", "unknown", true},
 	} {
-		tr := &tree.Tree{Root: "/w/app", Repo: "Acme/app", Config: &tree.Config{Repos: map[string]string{
+		tr := &tree.Tree{Root: filepath.Join(up, "app"), Repo: "Acme/app", Config: &tree.Config{Repos: map[string]string{
 			"acme/app": c.own, "acme/lib": c.other, "acme/*": "unknown"}}}
 		tr.Reg.Aliases = map[string]tree.Alias{"d": {Repo: "acme/docs"}, "p": {Unpublished: true}}
-		name, near := neighbours(tr)
-		if want := (runner.Neighbour{Dir: "/w/lib", Seal: c.seal}); name != "app" || near["lib"] != want {
+		tr.ByID = map[fact.ID]*tree.Brief{"a/01": {Checks: []fact.Check{{Repos: []string{"else/extra", "acme/wrong", "lib", "nowhere"}}}}}
+		name, near := neighbours(context.Background(), tr)
+		if want := (runner.Neighbour{Repo: "acme/lib", Dir: filepath.Join(up, "lib"), Seal: c.seal}); name != "app" || near["lib"] != want {
 			t.Errorf("%s beside %s: %s, %+v", c.other, c.own, name, near)
 		}
-		if inside := c.own == "private" || c.own == "internal"; near["docs"].Dir != "/w/docs" || near["docs"].Seal == inside {
-			t.Errorf("a repository of the alias list beside a %s one: %+v", c.own, near["docs"])
+		if inside := c.own == "private" || c.own == "internal"; near["docs"].Dir != filepath.Join(up, "docs") || near["docs"].Seal == inside || near["extra"] != (runner.Neighbour{Repo: "else/extra", Dir: filepath.Join(up, "extra"), Seal: !inside}) || near["wrong"].Dir != "" {
+			t.Errorf("on no roster, beside a %s one: %+v", c.own, near)
 		}
-		if len(near) != 3 {
+		if len(near) != 5 {
 			t.Errorf("%d neighbours: %v", len(near), near)
 		}
 	}
@@ -49,6 +65,7 @@ func TestWhatTheRosterLacksIsSaid(t *testing.T) {
 		{"private", []string{"docs"}, []string{"acme/docs: "}},
 		{"private", []string{"tools@v1"}, []string{"acme/tools: "}},
 		{"private", []string{"nowhere"}, []string{"nowhere: "}},
+		{"private", []string{"else/nowhere"}, []string{"else/nowhere: "}},
 		{"unknown", []string{"open"}, nil},
 		{"unknown", []string{"lib"}, []string{"acme/app: "}},
 		{"unknown", []string{"docs"}, []string{"acme/docs: ", "acme/app: "}},
@@ -71,9 +88,7 @@ func TestWhatTheRosterLacksIsSaid(t *testing.T) {
 
 // The build is asked of a real merge: both sides build and the merged tree does not.
 func TestBuildProbe(t *testing.T) {
-	if err := (runner.Netns{}).Ready(context.Background()); err != nil {
-		t.Skip("no sandbox here:", err)
-	}
+	sandboxtest.Need(t, runner.Netns{}.Ready)
 	r := newRepo(t)
 	r.write("go.mod", "module example.com/x\n\ngo 1.21\n")
 	r.write("lib/a.go", "package lib\n\nfunc Old() int { return 1 }\n")
@@ -94,5 +109,29 @@ func TestBuildProbe(t *testing.T) {
 	}
 	if left := r.git("status", "--porcelain"); left != "" {
 		t.Errorf("the probe left %s", left)
+	}
+}
+
+// Of a brief that still has tables, a check that nothing reads must not leave a pass of the others.
+func TestAnUnreadCheckIsNoPass(t *testing.T) {
+	if err := (runner.Netns{}).Ready(context.Background()); err != nil {
+		t.Skip("no sandbox here:", err)
+	}
+	r := newRepo(t)
+	r.git("rm", "-rq", "docs/streams/alpha/records")
+	const one = "---\nschema: brief-v2\nbrief: alpha/01\ngate: model\n---\n# One\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `test -d docs` | exit 0 |\n"
+	for more, want := range map[string]int{
+		"": Yes,
+		"\nA line between.\n\n| 2 | check:ci | `false` | exit 0 |\n":          Unchecked,
+		"\n| # | Check | Expect |\n|---|---|---|\n| 2 | `false` | exit 0 |\n": Unchecked,
+		"\n<!-- open\n": Unchecked,
+	} {
+		r.write("docs/streams/alpha/brief-01-one.md", one+more)
+		r.commit(worker, "the brief")
+		for _, ref := range []string{"alpha/01", "docs/streams/alpha/brief-01-one.md"} {
+			if code, out, errs := r.run("verifyrun", ref, "--dry-run"); code != want {
+				t.Errorf("%q: %d, want %d\n%s%s", more, code, want, out, errs)
+			}
+		}
 	}
 }

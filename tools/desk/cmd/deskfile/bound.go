@@ -499,7 +499,7 @@ func frontmatterBrief(b []byte) string {
 		return ""
 	}
 	for _, ln := range lines[1:] {
-		if strings.TrimSpace(ln) == "---" {
+		if strings.TrimRight(ln, " \t\r") == "---" {
 			break
 		}
 		if v, ok := strings.CutPrefix(ln, "brief:"); ok {

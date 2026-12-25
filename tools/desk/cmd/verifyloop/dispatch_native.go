@@ -71,7 +71,7 @@ func (v *VerifyLoop) dispatchNative(it loopengine.Item, tier loopengine.Tier) (l
 		if e != nil {
 			return nil, e
 		}
-		model, strength = entry.Model, entry.Strength
+		model, strength = entry.Model, deskkit.ModelTier(entry.Model)
 	}
 	if model == "" && v.Attest == nil {
 		return nil, fmt.Errorf("native verifier requires an explicit selected model in its runner table")
@@ -126,8 +126,8 @@ func (v *VerifyLoop) dispatchNative(it loopengine.Item, tier loopengine.Tier) (l
 	return &handle{item: it, done: done}, nil
 }
 
-// nativeEnv is all a spawned verifier gets: nothing is inherited, and its model and tier are those
-// of the runner the operator configured.
+// nativeEnv is all a spawned verifier gets: nothing is inherited, and its model and tier come from
+// the runner the operator configured and the owner's list of strong models.
 func nativeEnv(dir, model, strength string) []string {
 	return deskkit.VerifierRunEnv(deskkit.VerifierGitEnv(confinement.OfflineEnv(dir)), model, cmp.Or(strength, "any"))
 }

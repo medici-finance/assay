@@ -12,14 +12,17 @@ import (
 // tickExts are the file kinds that a backticked path is taken to name.
 var tickExts = []string{".md", ".yaml", ".yml", ".go", ".ts", ".sh"}
 
+// ExamplesFile marks a directory of examples kept word for word.
+const ExamplesFile = ".statusgen-fixtures"
+
 // docPaths lists CLAUDE.md and every markdown file under docs/. A directory under docs/streams/
-// that holds a .statusgen-fixtures file is a corpus of examples and opts out. A register page that
+// that holds an ExamplesFile is a corpus of examples and opts out. A register page that
 // is rendered from entries is output, not something anybody wrote.
 func (l *loader) docPaths() []string {
 	t := l.t
 	opted := func(p string) bool {
 		for d := path.Dir(p); strings.HasPrefix(d, streamsDir+"/"); d = path.Dir(d) {
-			if t.Paths[d+"/.statusgen-fixtures"] != Absent {
+			if t.Paths[d+"/"+ExamplesFile] != Absent {
 				return true
 			}
 		}
@@ -261,41 +264,46 @@ func skipTarget(t string) bool {
 }
 
 // resolve says whether a link's target is there. Outside the repository is not ours to say, and
-// Pass; a changelog fragment that history cannot vouch for is Unknown.
+// Pass. Unknown is a file that may have gone since, where history cannot say so.
 func (l *loader) resolve(doc string, k *Link) fact.Result {
 	target := k.Target
 	if i := strings.IndexByte(target, '#'); i > 0 {
 		target = target[:i]
 	}
-	near := path.Join(path.Dir(doc), target)
-	if !k.Tick {
-		if near == ".." || strings.HasPrefix(near, "../") || l.there(near) {
-			return fact.Pass
-		}
-		return fact.Fail
-	}
-	if l.there(path.Clean(target)) || l.there(near) {
+	at := []string{path.Join(path.Dir(doc), target)}
+	if !k.Tick && (at[0] == ".." || strings.HasPrefix(at[0], "../")) {
 		return fact.Pass
 	}
-	for d := path.Dir(doc); d != "."; d = path.Dir(d) { // a whole example repository inside this one
-		if l.t.Paths[d+"/.assay-versions"] != Absent || l.t.Paths[d+"/STATUS.md"] != Absent {
-			if l.there(path.Join(d, target)) {
-				return fact.Pass
+	if k.Tick {
+		at = append(at, path.Clean(target))
+		for d := path.Dir(doc); d != "."; d = path.Dir(d) { // a whole example repository inside this one
+			if l.t.Paths[d+"/.assay-versions"] != Absent || l.t.Paths[d+"/STATUS.md"] != Absent {
+				at = append(at, path.Join(d, target))
+				break
 			}
-			break
 		}
 	}
-	// A release eats its changelog fragments; the record that names one stays right.
-	if dir, name := path.Split(target); dir == "changelog/" && strings.HasSuffix(name, ".md") && name != "README.md" &&
-		l.t.Paths["changelog/README.md"] != Absent && l.t.Paths["CHANGELOG.md"] != Absent {
-		switch g := l.t.Git; {
-		case g.Err != nil:
-			return fact.Unknown
-		case g.Touched[target] != nil:
-			return fact.Pass
-		case g.Shallow:
-			return fact.Unknown
-		}
+	if slices.ContainsFunc(at, l.there) {
+		return fact.Pass
+	}
+	return l.wasThere(doc, at)
+}
+
+// wasThere: a brief is history, so it may name a file that is gone since. A name that never was a
+// file is still wrong, and so is a link to a page of the board, which must follow that page.
+func (l *loader) wasThere(doc string, at []string) fact.Result {
+	board := func(p string) bool {
+		return strings.HasPrefix(p, streamsDir+"/") || strings.HasPrefix(p, archiveDir+"/")
+	}
+	g := l.t.Git
+	if at = slices.DeleteFunc(at, board); !board(doc) || len(at) == 0 {
+		return fact.Fail
+	}
+	switch {
+	case slices.ContainsFunc(at, func(p string) bool { return g.Touched[p] != nil }):
+		return fact.Pass
+	case g.Err != nil || g.Shallow:
+		return fact.Unknown
 	}
 	return fact.Fail
 }

@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/deskcore/trust"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
@@ -35,11 +37,18 @@ type world struct {
 func newWorld() *world {
 	s := &tree.Stream{Name: "x", Path: "docs/streams/x", Native: true}
 	w := &world{Tree: &tree.Tree{Repo: repo, Now: t0.Add(1000 * time.Hour), Streams: []*tree.Stream{s}, ByID: map[fact.ID]*tree.Brief{},
-		Git:    &tree.Git{ByHash: map[string]*tree.Commit{}, Delivered: map[fact.ID][]*tree.Commit{}, Touched: map[string]*tree.Commit{}, Records: map[string]*tree.Commit{}},
-		Forge:  &tree.Forge{PRs: map[int]*tree.PR{}, Issues: map[int]*tree.Issue{}, Missing: map[string]string{}},
-		Config: &tree.Config{Humans: map[string]fact.Actor{"ada": ada}, Bots: map[string]fact.Actor{"implementer": builder, "verifier": verifier, "reviewer": reviewer}}}}
+		Git:    &tree.Git{ByHash: map[string]*tree.Commit{}, Delivered: map[fact.ID][]*tree.Commit{}, Touched: map[string]*tree.Commit{}, Records: map[tree.Written]*tree.Commit{}},
+		Forge:  &tree.Forge{PRs: map[int]*tree.PR{}, Issues: map[int]*tree.Issue{}, Commits: map[string]*tree.Signed{}, Missing: map[string]string{}},
+		Config: &tree.Config{Strong: trust.Models{"best-1"}, Humans: map[string]fact.Actor{"ada": ada}, Bots: map[string]fact.Actor{"implementer": builder, "verifier": verifier, "reviewer": reviewer}}}}
+	w.AroundBy(asNow)
+	w.ErasedBy(func(*tree.Brief) ([]tree.Erased, error) { return nil, nil })
 	w.push(ada)
 	return w
+}
+
+// asNow: the landing touched no check, and nobody did since.
+func asNow(b *tree.Brief, _ *tree.Commit) (before, after []fact.Check, err error) {
+	return b.Checks, b.Checks, nil
 }
 
 func (w *world) at(n int) time.Time { return t0.Add(time.Duration(n) * time.Hour) }
@@ -56,14 +65,34 @@ func (w *world) push(by fact.Actor, touch ...string) *tree.Commit {
 
 func (w *world) put(c *tree.Commit) *tree.Commit {
 	w.Git.Head, w.Git.ByHash[c.Hash] = c.Hash, c
+	if w.Forge != nil && w.Forge.Commits != nil {
+		w.Forge.Commits[c.Hash] = signedBy(c.Author)
+		w.Forge.Commits[c.Hash].SHA = c.Hash
+		if w.Base != nil {
+			w.Forge.Commits[c.Hash].Changes.Add(tree.Change{Number: 900, Opener: c.Author})
+		}
+	}
 	w.Git.Commits = append([]*tree.Commit{c}, w.Git.Commits...)
 	for _, f := range c.Files {
 		w.Git.Touched[f] = c
-		if n := path.Base(f); strings.Contains(f, "/records/") && w.Git.Records[n] == nil {
-			w.Git.Records[n] = c
+		if r := written(f); strings.Contains(f, "/records/") {
+			c.Wrote = append(c.Wrote, r)
+			if w.Git.Records[r] == nil {
+				w.Git.Records[r] = c
+			}
 		}
 	}
 	return c
+}
+
+// written is the one content that a record of this name has here.
+func written(src string) tree.Written {
+	return tree.Written{Path: src, Blob: "blob of " + path.Base(src)}
+}
+
+// signedBy is a commit that the forge made for an account, on no pull request.
+func signedBy(a fact.Actor) *tree.Signed {
+	return &tree.Signed{Verified: true, Author: a, Committer: fact.Actor{Login: "web-flow", UID: webFlow, Kind: "human"}, Changes: tree.Read[tree.Change]()}
 }
 
 func testCheck(id string) fact.Check {
@@ -93,8 +122,12 @@ func (w *world) fold() {
 func (w *world) add(b *tree.Brief, e fact.Event, committer fact.Actor) *fact.Event {
 	e.V, e.Brief = 1, b.ID
 	e.Src = fmt.Sprintf("docs/streams/x/records/%s/%d-%s.json", b.ID.Num(), w.n+1, e.Kind)
+	e.Blob = written(e.Src).Blob
 	if e.Basis == "" {
 		e.Basis = fact.Recorded
+	}
+	if e.Kind == fact.KRun && e.By.App() && e.By.For == "" {
+		e.By.For = "ada"
 	}
 	if e.At.IsZero() {
 		e.At = w.at(w.n)
@@ -116,22 +149,46 @@ func (w *world) merge(b *tree.Brief, author fact.Actor) *tree.Commit {
 	c := w.push(author)
 	c.PR, c.Code, c.Briefs = 100+w.n, true, []fact.ID{b.ID}
 	w.Git.Delivered[b.ID] = append(w.Git.Delivered[b.ID], c)
-	w.Forge.PRs[c.PR] = &tree.PR{Number: c.PR, State: "closed", Merge: c.Hash, HeadSHA: "head" + c.Hash, Author: author, MergedAt: c.At,
-		Briefs: []fact.ID{b.ID}, BodyRead: true}
+	w.Forge.PRs[c.PR] = &tree.PR{Number: c.PR, Comments: tree.Read[tree.Comment](), State: "closed", Merge: c.Hash, HeadSHA: "head" + c.Hash, Author: author, MergedAt: c.At,
+		Briefs: []fact.ID{b.ID}, BodyRead: true, Reviews: tree.Read[tree.Review]()}
+	w.squashed(c, author)
 	return c
+}
+
+// squashed: the forge knows the commit as the squash of a pull request, and what it was made from.
+func (w *world) squashed(c *tree.Commit, opener fact.Actor, parts ...fact.Actor) {
+	if w.Forge == nil || w.Forge.Commits == nil {
+		return
+	}
+	s := w.Forge.Commits[c.Hash]
+	s.Changes = tree.Read(tree.Change{Number: c.PR, Merge: c.Hash, Opener: opener})
+	s.Parts = tree.Read[tree.Signed]()
+	if len(parts) == 0 {
+		parts = []fact.Actor{opener}
+	}
+	for i, by := range parts {
+		p := *signedBy(by)
+		p.SHA = c.Hash + " part " + strconv.Itoa(i)
+		s.Parts.Add(p)
+		p.Changes = tree.Read(tree.Change{Number: c.PR, Merge: c.Hash, Opener: opener})
+		w.Forge.Commits[p.SHA] = &p
+	}
 }
 
 func (w *world) review(b *tree.Brief, by fact.Actor) {
 	for _, e := range b.Events {
 		if e.Kind == fact.KDelivery {
 			pr := w.Forge.PRs[e.Delivery.PR]
-			pr.Reviews = append(pr.Reviews, tree.Review{Author: by, State: "APPROVED", Commit: pr.HeadSHA, At: pr.MergedAt.Add(-time.Minute)})
+			pr.Reviews.Add(tree.Review{Author: by, State: "APPROVED", Commit: pr.HeadSHA, At: pr.MergedAt.Add(-time.Minute)})
 		}
 	}
 }
 
 func (w *world) result(b *tree.Brief, r fact.Result, commit string) fact.Event {
-	run := &fact.Run{Verdict: r, Tier: "strong"}
+	run := &fact.Run{Verdict: r, Tier: "strong", Model: "Best-1"}
+	if d := DeliveredBy(w.Tree, b.ID); d != nil && len(d.Parents) > 0 {
+		run.BaseCommit = d.Parents[0]
+	}
 	for _, c := range b.Checks {
 		run.Checks = append(run.Checks, fact.CheckResult{ID: c.ID, Hash: c.Hash(), Result: r, Base: fact.Fail, Output: "sha256:0"})
 	}
@@ -151,12 +208,12 @@ func (w *world) say(b *tree.Brief, by fact.Actor, body string) *tree.Comment {
 	}
 	i := w.Forge.Issues[b.DecisionIssue]
 	if i == nil {
-		i = &tree.Issue{Number: b.DecisionIssue, Body: "<!-- decision-gate: " + string(b.ID) + " -->"}
+		i = &tree.Issue{Number: b.DecisionIssue, Body: "<!-- decision-gate: " + string(b.ID) + " -->", Comments: tree.Read[tree.Comment]()}
 		w.Forge.Issues[b.DecisionIssue] = i
 	}
 	w.n++
-	i.Comments = append(i.Comments, tree.Comment{ID: int64(1000 + w.n), Author: by, Body: body, At: w.at(w.n)})
-	return &i.Comments[len(i.Comments)-1]
+	i.Comments.Add(tree.Comment{ID: int64(1000 + w.n), Author: by, Body: body, At: w.at(w.n)})
+	return last(i.Comments)
 }
 
 func (w *world) approval(b *tree.Brief, c *tree.Comment, scope string) {
@@ -251,5 +308,10 @@ func clean(t *testing.T, w *world) {
 		t.Errorf("an honest change was stopped: %v", fs)
 	}
 }
+
+// last is the newest item, to change it where it stands.
+func last[T any](l tree.List[T]) *T { items, _ := l.All(); return &items[len(items)-1] }
+
+func first[T any](l tree.List[T]) *T { items, _ := l.All(); return &items[0] }
 
 func fmtInt(n int64) string { return fmt.Sprint(n) }

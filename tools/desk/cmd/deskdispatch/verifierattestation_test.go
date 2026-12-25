@@ -84,6 +84,7 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			plantScripts(t, root)
 			// Forge selection belongs to the fixture, not the enclosing checkout's origin.
 			pinFixtureForge(t, deskHome, allowedRepo)
+			listStrong(t, deskHome, model)
 			t.Setenv("DESK_LOOP", "verify-desk") // the real standing caller, same verifier App as its worker
 			t.Setenv("DESK_SESSION", "fixture-shared-claim-owner")
 			attestVerifierDispatchFn = attestVerifierDispatch

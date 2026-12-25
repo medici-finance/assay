@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -370,11 +371,15 @@ func scanLiftSites(f *ast.File, name string) []string {
 // second grammar. The key is the repository-relative path (from the statusgen
 // directory) and function.
 var retainedLiftSites = map[string]string{
-	"bottleneck.go:detectShift":                                     "reads a report's prose for the constraint stage, never a Verify cell",
+	"legacy/checks.go:lift":              "takes an unconverted row apart; only command calls it, and command drops whatever VerifyCommand would not run",
+	"legacy/checks.go:mention":           "part of lift: a span that only names something",
+	"legacy/evidence.go:evidenceCommand": "reads what an old evidence row says was run, to tie it to a check; nothing runs it",
+	"legacy/files.go:unit":               "reads the files a brief declares, never a Verify cell",
+	"needs/words.go:substitution":        "finds a shell backquote substitution in a command already taken",
+	"tree/docs.go:scan":                  "looks for paths and links in documents",
+	"tree/docs.go:ticks":                 "looks for paths and links in documents",
+	"tree/docs.go:uncode":                "looks for paths and links in documents",
 	"../tools/desk/cmd/deskevidence/principalstamp.go:codeSpanEnd":  "scans Evidence prose for a stamp span, never a Verify Command cell",
-	"verifyissues.go:fenceLineValid":                                "judges a Markdown code-fence line in an issue body",
-	"admittedrowbind.go:admittedRowBindings":                        "skips a shell backquote substitution in an already-lifted Verify command, never a Markdown code span",
-	"admittedrowbind.go:admittedRowSubstEnd":                        "finds the close of a shell backquote substitution in an already-lifted Verify command, never a Markdown code span",
 	"../tools/desk/internal/deskkit/readybackstop.go:revertedState": "reads a forge comment's merge-state sentence, never a Verify cell",
 }
 
@@ -382,15 +387,17 @@ var retainedLiftSites = map[string]string{
 //
 // The class: "a site reads a Verify Command cell by a rule other than the one
 // compilation" (a second lexical lift accepted a prose code span as a command,
-// or honoured a marker the rendered table does not show). The guard has three
-// halves, each with a positive control so a blind guard cannot report clean:
+// or honoured a marker the rendered table does not show). The guard has four
+// parts, each with a positive control so a blind guard cannot report clean:
 //
 //  1. census: every function in statusgen and tools/desk that scans for code
 //     spans or names the marker is either the owner or a documented retention;
 //  2. behaviour: a planted divergent parser (first span wins, no prose check)
 //     disagrees with the compilation on the prose-led matrix and is caught;
-//  3. callers: the migrated callers (statusgen's verifyRowsOf, the verifycmd
-//     executors' Lift) reach the compilation, and nothing else lifts.
+//  3. callers: the reader of unconverted briefs (legacy.command) and the verifycmd
+//     executors reach the compilation, and nothing else lifts;
+//  4. converted briefs: their commands are fields, so only the loader reads old rows, and
+//     tree's TestAConvertedBriefHasNoOldRows shows that it leaves the others alone.
 //
 // regression: F-tool-refactoring-03
 func TestVerificationDefinitionClassGuard(t *testing.T) {
@@ -476,8 +483,7 @@ func TestVerificationDefinitionClassGuard(t *testing.T) {
 
 	t.Run("migrated callers reach the compilation", func(t *testing.T) {
 		for _, c := range []struct{ file, fn, call string }{
-			{filepath.Join(statusgen, "verifyrun.go"), "verifyRowsOf", "CompileVerification"},
-			{filepath.Join(statusgen, "verifyrows.go"), "verifyRowTable", "VerifyTable"},
+			{filepath.Join(statusgen, "legacy", "checks.go"), "command", "VerifyCommand"},
 			{filepath.Join(desk, "internal", "verifycmd", "verifycmd.go"), "Lift", "VerifyCommand"},
 			{filepath.Join(desk, "internal", "verifycmd", "verifycmd.go"), "Marked", "MarkedCommands"},
 			{filepath.Join(desk, "internal", "verifycmd", "verifycmd.go"), "Refused", "ProseLedMention"},
@@ -491,6 +497,64 @@ func TestVerificationDefinitionClassGuard(t *testing.T) {
 			t.Error("positive control: callsBriefdoc reported a call that is not there")
 		}
 	})
+
+	t.Run("one way into the old rows", func(t *testing.T) {
+		if got := callers(t, filepath.Join(statusgen, "legacy"), "", "lift"); !reflect.DeepEqual(got, []string{"checks.go:command"}) {
+			t.Errorf("legacy.lift is called by %v: only command may, since it asks briefdoc whether the desk tools would run the same", got)
+		}
+		// convert is not among them: it makes records of old rows, and goes when they do.
+		for _, dir := range []string{"author", "board", "cards", "cli", "gate", "intake", "needs", "record", "report", "rules", "runner"} {
+			if got := callers(t, filepath.Join(statusgen, dir), "legacy", "Facts"); len(got) > 0 {
+				t.Errorf("%s: %v reads old rows: take the checks from the tree, which knows whether the brief was converted", dir, got)
+			}
+		}
+		if got := callers(t, filepath.Join(statusgen, "tree"), "legacy", "Facts"); len(got) == 0 {
+			t.Error("positive control: the loader's own call was not found")
+		}
+	})
+}
+
+// callers names the functions of a directory that call fn, or pkg.fn.
+func callers(t *testing.T, dir, pkg, fn string) (out []string) {
+	t.Helper()
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			return err
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				c, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				hit := false
+				switch x := c.Fun.(type) {
+				case *ast.Ident:
+					hit = pkg == "" && x.Name == fn
+				case *ast.SelectorExpr:
+					id, ok := x.X.(*ast.Ident)
+					hit = ok && pkg != "" && id.Name == pkg && x.Sel.Name == fn
+				}
+				if name := filepath.Base(path) + ":" + fd.Name.Name; hit && !slices.Contains(out, name) {
+					out = append(out, name)
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("could-not-check: %s: %v", dir, err)
+	}
+	return out
 }
 
 // callsBriefdoc reports whether function fn in file calls briefdoc.<call>.
@@ -520,27 +584,16 @@ func callsBriefdoc(t *testing.T, file, fn, call string) bool {
 	return found
 }
 
-// regression: #9396
-func TestOnlyCommandMarkerAdded(t *testing.T) {
-	const prior = "`sh check.sh` using `kind`"
-	const amended = "`cmd: sh check.sh` using `kind`"
-	for _, tc := range []struct {
-		name, before, after, command string
-		want                         bool
-	}{
-		{"exact", prior, amended, "sh check.sh", true},
-		{"parser disagrees", prior, amended, "kind", false},
-		{"other prose", prior, amended + ".", "sh check.sh", false},
-		{"other command", prior, "`cmd: sh other.sh` using `kind`", "sh other.sh", false},
-		{"two markers", prior, "`cmd: sh check.sh` using `cmd: kind`", "sh check.sh", false},
-		{"overrides command", prior, "`sh check.sh` using `cmd: kind`", "kind", false},
-		{"single span", "`sh check.sh`", "`cmd: sh check.sh`", "sh check.sh", false},
-		{"hidden", "<!-- " + prior + " -->", "<!-- " + amended + " -->", "sh check.sh", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := OnlyCommandMarkerAdded(tc.before, tc.after, tc.command); got != tc.want {
-				t.Fatalf("OnlyCommandMarkerAdded = %v, want %v", got, tc.want)
-			}
-		})
+// A cell that is one code span names its command, whatever the span looks like; the same span
+// beside prose is a mention. A span ends at a run of as many backticks as it began with.
+func TestLoneSpanAndFenceLength(t *testing.T) {
+	if why := ProseLedMention("`acme/app`"); why != "" {
+		t.Errorf("a lone span: %s", why)
+	}
+	if ProseLedMention("the repository `acme/app` is there") == "" {
+		t.Error("control: a mention in prose was not seen")
+	}
+	if got, ok := RenderedCodeSpans("`echo ``a`` b`"); !ok || len(got) != 1 || got[0].Text != "echo ``a`` b" {
+		t.Errorf("spans %+v %v", got, ok)
 	}
 }

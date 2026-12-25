@@ -3,6 +3,7 @@ package fact
 import (
 	"fmt"
 	"slices"
+	"time"
 )
 
 func badEnum(what, got string) error { return fmt.Errorf("unknown %s %q", what, got) }
@@ -19,23 +20,23 @@ type State struct {
 	Approvals []*Event
 }
 
-// Reduce folds events, oldest first, against the brief's current checks.
-// A run of an older version of a check is not an answer to the current one.
+// Reduce folds events, in the order of Sort, against the brief's current checks.
+// A run of an older version of a check is not an answer to the current one, and
+// changes of state that Sort cannot order change nothing.
 func Reduce(checks []Check, events []Event) State {
 	s := State{Status: Todo, ByCheck: map[string]*Event{}, Result: map[string]CheckResult{}}
 	want := map[string]string{}
 	for _, c := range checks {
 		want[c.ID] = c.Hash()
 	}
-	order := make([]*Event, len(events))
-	for i := range events {
-		order[i] = &events[i]
-	}
-	slices.SortStableFunc(order, func(a, b *Event) int { return a.At.Compare(b.At) })
+	order, unclear := sorted(events)
+	edited := map[string]time.Time{} // an answer to a run that had started by then is to the old text
 	for _, e := range order {
 		switch e.Kind {
 		case KState:
-			s.Status, s.Since = e.State.To, e
+			if !slices.Contains(unclear, e) {
+				s.Status, s.Since = e.State.To, e
+			}
 		case KDelivery:
 			if e.Basis != Inferred { // somebody's list says it landed; nothing may build on that
 				s.Delivery = e
@@ -47,9 +48,18 @@ func Reduce(checks []Check, events []Event) State {
 		case KRun:
 			s.LastRun = e
 			for _, r := range e.Run.Checks {
-				if r.Hash != "" && want[r.ID] == r.Hash {
+				// Started is in whole seconds.
+				before := !e.Run.Started.IsZero() && e.Run.Started.Add(time.Second).Before(edited[r.ID])
+				if r.Hash != "" && want[r.ID] == r.Hash && !before {
 					s.ByCheck[r.ID], s.Result[r.ID] = e, r
 				}
+			}
+		case KCheckChange:
+			// The hash does not see an edit of the text, which is the whole question of some checks.
+			if c := e.Change; c != nil && c.New == want[c.Check] && (c.Old == c.New || e.Basis == Imported) {
+				edited[c.Check] = e.At
+				delete(s.ByCheck, c.Check)
+				delete(s.Result, c.Check)
 			}
 		}
 	}

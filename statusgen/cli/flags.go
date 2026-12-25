@@ -10,29 +10,32 @@ import (
 
 // Options is every flag. One command reads a few of them; its row says which.
 type Options struct {
-	Roots                                               []string
-	Repo, Rev, Base, Snapshot, By                       string
-	JSON, Forge, Claims, DryRun, Check, AllowEmpty      bool
-	Since, Until, Cadence, Slug, Format                 string
-	Weekly, Daily                                       bool
-	Limit, Span, Standing, Flood                        int
-	Budget                                              []string
-	Brief, Delivery, PRs, Record, Ref                   string
-	Sha, Runner, Outcome, Path, After, Before, Verdict  string
-	Login, Target, Only, Lane, Image, Delivered         string
-	Apply, Offline, Readmes, Verified, Attribution, All bool
-	Token                                               string
-	FailFirst, CI, Consume                              bool
-	Grant, Beside                                       []string
-	Timeout                                             time.Duration
-	ModCache                                            string
-	Interactive, Fetch                                  bool
-	Text                                                map[string]string   // flags of one command, by name
-	Many                                                map[string][]string // the repeatable ones
+	Roots                                                              []string
+	Repo, Rev, Base, Onto, Snapshot, By                                string
+	JSON, Forge, Claims, DryRun, Check, AllowEmpty                     bool
+	Workflow                                                           bool
+	Since, Until, Cadence, Slug, Format                                string
+	Weekly, Daily                                                      bool
+	Limit, Span, Standing, Flood                                       int
+	Budget                                                             []string
+	Brief, Delivery, PRs, Record, Ref                                  string
+	Sha, Runner, Outcome, Path, After, Before, Verdict                 string
+	Login, Target, Only, Lane, Image, Delivered                        string
+	Apply, Signed, Offline, Readmes, Verified, Attribution, All        bool
+	Landing                                                            bool
+	Token                                                              string
+	FailFirst, CI, Consume                                             bool
+	Grant, Beside                                                      []string
+	Timeout                                                            time.Duration
+	ModCache, InputRoot, Order, Ordered, PodOut, TakeOver, ServiceHook string
+	Swept                                                              []string
+	Interactive, Fetch                                                 bool
+	Text                                                               map[string]string   // flags of one command, by name
+	Many                                                               map[string][]string // the repeatable ones
 }
 
 // common flags mean the same to every command that reads the repository.
-const common = "root repo rev forge acceptance-forge forge-snapshot forge-file now"
+const common = "root repo rev forge acceptance-forge forge-snapshot forge-file ci-workflow-token now"
 
 type list struct{ to *[]string }
 
@@ -83,12 +86,15 @@ func (c *Call) flags(table []Command) *flag.FlagSet {
 		yes(&o.Forge, "forge", online)
 	}
 	yes(&o.Forge, "acceptance-forge", online)
+	yes(&o.Workflow, "ci-workflow-token", "in a CI job: read the forge with the job's own token, which deskread takes from DESKREAD_CI_WORKFLOW_TOKEN")
 	str(&o.Snapshot, "forge-snapshot forge-file", "use this saved read of the forge")
 
-	str(&o.Base, "base diff-base base-ref decision-gate-base", "compare with the merge base of this ref")
+	str(&o.Base, "base diff-base base-ref", "compare with the merge base of this ref")
+	str(&o.Onto, "decision-gate-base", "judge what --rev, or the branch here, adds to exactly this commit")
 	yes(&o.JSON, "json", "answer in JSON")
 	yes(&o.DryRun, "dry-run", "say what would be written and write nothing")
 	yes(&o.Check, "check", "compare instead of writing; with --auto-flip-model, exit 2 when a brief is held")
+	yes(&o.Landing, "landing", "with --base: judge a commit that may only add records and render their tables; --json names the briefs it may land without, and problems of other briefs stop nothing")
 	yes(&o.All, "all", "list every notice instead of counting them")
 	yes(&o.AllowEmpty, "allow-empty-root", "a root without streams is not an error")
 	fs.Func("now", "decide as of this time, RFC 3339", func(v string) (err error) {
@@ -129,6 +135,7 @@ func (c *Call) flags(table []Command) *flag.FlagSet {
 	str(&o.Login, "login", "the forge account to look up")
 	str(&o.Target, "launch-target", "the brief everything must be ready for")
 	yes(&o.Apply, "apply", "write what was found; without it nothing is written")
+	yes(&o.Signed, "signed", "also finish the briefs whose sign-off card a person closed")
 	yes(&o.Consume, "backfill", "")
 	str(&o.Token, "token-file", "")
 	yes(&o.Offline, "offline", "do not read the forge")
@@ -142,9 +149,16 @@ func (c *Call) flags(table []Command) *flag.FlagSet {
 	yes(&o.FailFirst, "fail-first", "refuse to run unless the checks that must first fail can be run without the delivery too")
 	yes(&o.CI, "ci", "run only the checks that need no special place")
 	fs.Var(list{&o.Grant}, "grant", "what a check may have when it declares it: a variable, or forge, cluster, database, containers or network; repeatable")
+	fs.Var(list{&o.Swept}, "swept", "with --ordered: a folder that whoever runs this can write to; what a check leaves there is removed; repeatable")
 	fs.Var(list{&o.Beside}, "beside", "read a neighbouring repository at this commit and not its default branch: name@<full commit>; repeatable")
-	fs.DurationVar(&o.Timeout, "timeout", 0, "limit for one check")
-	str(&o.ModCache, "module-cache", "Go module cache to use")
+	fs.DurationVar(&o.Timeout, "timeout", 0, "limit for one check, over the check's own; without it, that or 10m")
+	str(&o.Order, "order", "fix a run for a pod without network in this new file; with --take-over, the file the run was ordered with")
+	str(&o.Ordered, "ordered", "in the pod: the order to carry out")
+	str(&o.PodOut, "out", "in the pod: the new file to put the answers in")
+	str(&o.TakeOver, "take-over", "record what the pod wrote to this file, for the order in --order")
+	str(&o.InputRoot, "input-root", "the one folder that ASSAY_INPUT_* of this call may lie in; a check that declares one is only then given it")
+	str(&o.ModCache, "module-cache", "Go module cache to take modules from; each is held against go.sum")
+	str(&o.ServiceHook, "service-hook", "program that starts a service for one check: up prints where it is, down ends it")
 
 	for _, x := range table {
 		if x.Flag != "" && fs.Lookup(x.Flag) == nil {
@@ -152,6 +166,9 @@ func (c *Call) flags(table []Command) *flag.FlagSet {
 		}
 	}
 	for _, r := range replaced {
+		if r.in != "" && (c.Command == nil || r.in != c.Command.Name) {
+			continue
+		}
 		for name := range strings.FieldsSeq(r.names + " " + r.takes) {
 			if fs.Lookup(name) == nil {
 				fs.Var(gone(r.instead), name, "")

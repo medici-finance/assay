@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/workref"
 )
 
 // ID names a brief as "<stream>/<NN>"; issue placeholders are "<stream>/issue-<n>".
@@ -15,6 +17,20 @@ type ID string
 
 func (i ID) Stream() string { s, _, _ := strings.Cut(string(i), "/"); return s }
 func (i ID) Num() string    { _, n, _ := strings.Cut(string(i), "/"); return n }
+
+// FrontEnds: this line closes a page's frontmatter. An indented one is text inside a field, such as
+// a command that writes a page.
+func FrontEnds(l string) bool { return strings.TrimRight(l, " \t\r") == "---" }
+
+// BriefNum is a number, or "[<repo>-]issue-<n>" for an issue that stands in for a brief.
+func BriefNum(s string) bool {
+	i := strings.LastIndex(s, "issue-")
+	if i < 0 || i > 0 && s[i-1] != '-' {
+		return workref.BriefNumber(s)
+	}
+	n := strings.TrimPrefix(s[i:], "issue-")
+	return strings.Trim(n, "0123456789") == "" && strings.Trim(n, "0") != ""
+}
 
 type Status string
 
@@ -127,25 +143,58 @@ type Check struct {
 	Text   string   `json:"text,omitempty"`  // for people; not hashed, never decides a result
 
 	Unmatched []string `json:"unmatched,omitempty"` // what the text asks for and no matcher covers; not hashed either
+	Timeout   string   `json:"timeout,omitempty"`   // like 35m, when a run may need longer than others; a run out of time proves nothing, so not hashed
+
+	// Script is the digest of the script files that Run names and the repository holds. It is read
+	// with the brief and never written in it: without it, a weaker script would keep the old pass.
+	Script string `json:"-"`
 }
 
 // Hash binds a run to exactly what was asked.
 func (c Check) Hash() string {
-	c.Text, c.Unmatched = "", nil
+	c.Text, c.Unmatched, c.Timeout = "", nil, ""
+	if c.Script != "" {
+		return Digest([]any{c, c.Script})
+	}
 	return Digest(c)
+}
+
+// Runs gives what of c a runner carries out, as a check of the class whose rules hold for it, and
+// whether that is anything. Whatever is about commands asks here: the command beside a model's
+// question stands where a check of its place would, and must at least succeed.
+func (c Check) Runs() (Check, bool) {
+	if c.Class == "human" || strings.TrimSpace(c.Run) == "" {
+		return c, false
+	}
+	if c.Class == "model" {
+		c.Class = "host"
+		if place, _ := ParseEnv(c.Env); place.Kind == "service" || place.Kind == "cluster" {
+			c.Class = place.Kind
+		}
+		if len(c.Expect) == 0 {
+			c.Expect = []Expect{{Kind: "exit", Op: "==", Value: "0"}}
+		}
+	}
+	return c, true
 }
 
 // Typed reports whether matchers alone decide the check. Otherwise its text is the question, and
 // changing the text changes the check.
-func (c Check) Typed() bool { return c.Class != "human" && c.Run != "" && len(c.Expect) > 0 }
+func (c Check) Typed() bool {
+	return c.Class != "human" && c.Class != "model" && c.Run != "" && len(c.Expect) > 0
+}
 
 // Question is what the check asks, without words that decide nothing.
 func (c Check) Question() Check {
+	c.Timeout = ""
 	if c.Typed() {
 		c.Text, c.Unmatched = "", nil
 	}
 	return c
 }
+
+// Asked names the question whole. Hash does not where the text is part of it.
+func (c Check) Asked() string { return ChecksDigest([]Check{c}) }
 
 // ChecksDigest names a whole list of checks, so that one approval covers exactly that list.
 func ChecksDigest(cs []Check) string {
@@ -155,19 +204,37 @@ func ChecksDigest(cs []Check) string {
 		if err != nil {
 			panic(err)
 		}
-		h.Write(append(b, '\n'))
+		h.Write(append(append(b, c.Script...), '\n'))
 	}
-	return hex.EncodeToString(h.Sum(nil)[:16])
+	return short(h.Sum(nil))
 }
 
-// Digest is the first 16 hex digits of the sha256 of v's JSON.
+// digestSize is how many bytes of a sha256 every digest keeps that something is decided by. Fewer
+// than 16 are not enough: one person can write two texts with the same digest, have the harmless
+// one approved and exchange it. It is as long as a git object id, so nothing may tell the two apart by
+// their length: each field and each verb says which of them it takes.
+const digestSize = 20
+
+func short(sum []byte) string { return hex.EncodeToString(sum[:digestSize]) }
+
+// Sum is the digest of a text.
+func Sum(b []byte) string {
+	s := sha256.Sum256(b)
+	return short(s[:])
+}
+
+// IsDigest reports whether s could be one, whole. A git object id could be one too.
+func IsDigest(s string) bool {
+	return len(s) == 2*digestSize && strings.Trim(s, "0123456789abcdef") == ""
+}
+
+// Digest is the digest of v's JSON.
 func Digest(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
 		panic(err)
 	}
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:8])
+	return Sum(b)
 }
 
 // Actor is an identity. Login text alone proves nothing; UID is the forge's numeric id.
@@ -177,6 +244,9 @@ type Actor struct {
 	Kind  string `json:"kind,omitempty"` // human, app, model, unknown
 	For   string `json:"for,omitempty"`  // on whose behalf
 }
+
+// App: software acts under this identity.
+func (a Actor) App() bool { return a.Kind == "app" || strings.HasSuffix(a.Login, "[bot]") }
 
 // Same reports whether two identities are provably the same one, provably different, or unknown.
 func (a Actor) Same(b Actor) Result {
@@ -228,12 +298,17 @@ type Event struct {
 	// DateOnly marks an imported event whose source gave a day, not a time.
 	DateOnly bool   `json:"date-only,omitempty"`
 	Src      string `json:"-"` // file it was read from
+	Blob     string `json:"-"` // git's id of that file's content, for a record
+	Mate     string `json:"-"` // file of the outcome record that was read into this run
+
+	Lines []string `json:"-"` // of an old page: those that say it
 }
 
 type StateChange struct {
 	To   Status `json:"to"`
 	From Status `json:"from,omitempty"`
 	Why  string `json:"why,omitempty"`
+	Run  string `json:"run,omitempty"` // to verified: the file name of the newest run it rests on
 	Succ []ID   `json:"superseded-by,omitempty"`
 }
 
@@ -241,12 +316,22 @@ type Run struct {
 	Tree    string        `json:"tree,omitempty"`
 	Main    string        `json:"main,omitempty"` // what origin/main was, when not the commit itself
 	Checks  []CheckResult `json:"checks"`
-	Verdict Result        `json:"verdict"`           // the runner's own overall call
-	Blocker *Blocker      `json:"blocker,omitempty"` // why it could not finish
-	Tool    string        `json:"tool,omitempty"`
-	Model   string        `json:"model,omitempty"`
-	Tier    string        `json:"tier,omitempty"`
+	Started time.Time     `json:"started,omitzero"` // before the first check, in whole seconds; Event.At is the end, or when a pod run was ordered
+	Verdict Result        `json:"verdict"`          // the runner's own overall call
+
+	BaseCommit string `json:"base_commit,omitempty"` // where this repository stood for CheckResult.Base, when it was taken back
+
+	Blocker *Blocker `json:"blocker,omitempty"` // why it could not finish
+	Tool    string   `json:"tool,omitempty"`
+	Model   string   `json:"model,omitempty"`
+	Tier    string   `json:"tier,omitempty"`
+
+	Dispatcher string `json:"dispatcher,omitempty"` // whose word Model and Tier are: the account that started the runner
+	Order      string `json:"order,omitempty"`      // the one-time id of a run in a pod that had no login; Event.By ordered it and took it over
 }
+
+// Edited: the files that ran were not those of a commit.
+func (r *Run) Edited() bool { return strings.Contains(r.Tree, "+") }
 
 type CheckResult struct {
 	ID       string `json:"id"`
@@ -260,6 +345,22 @@ type CheckResult struct {
 
 	Blocker *Blocker `json:"blocker,omitempty"` // why there is no answer
 	Repos   []Beside `json:"repos,omitempty"`   // the neighbouring repositories it read
+	Answer  *Answer  `json:"answer,omitempty"`  // of a check that a model answers
+
+	Inputs []string `json:"inputs,omitempty"` // the folders of the machine it was given, as name=kind and never where they are
+
+	Main string `json:"main,omitempty"` // the commit of the default branch that it ran with instead, as whatever gets the login of the cluster does
+
+	BaseRepos []Beside `json:"base_repos,omitempty"` // and those it read for Base
+}
+
+// Answer is what a model said, and where it looked. A command of the same check ran beside it, and
+// its exit and output are in the result.
+type Answer struct {
+	Asked  string `json:"asked"` // Check.Asked of the question it read
+	Path   string `json:"path,omitempty"`
+	Lines  string `json:"lines,omitempty"`
+	Reason string `json:"reason"` // for people; nothing is decided by it
 }
 
 // Beside is a neighbouring repository as one check read it. When this record may be read by people
@@ -277,7 +378,15 @@ func (b Beside) Sealed() Beside { return Beside{Seal: "sha256:" + Digest(b)} }
 type Blocker struct {
 	Kind string `json:"kind"` // check-definition, environment, human-action, implementation
 	Ref  string `json:"ref,omitempty"`
+	// Lacks is what the runner could not give the check, so that it did not start: login or machine.
+	// It is empty where another run, or a later one, would do.
+	Lacks string `json:"lacks,omitempty"`
 }
+
+const (
+	LacksLogin   = "login"
+	LacksMachine = "machine"
+)
 
 type Delivery struct {
 	Repo   string `json:"repo,omitempty"`
@@ -302,4 +411,7 @@ type CheckChange struct {
 	Old   string `json:"old"`
 	New   string `json:"new"`
 	Why   string `json:"why"`
+	// Who wrote and who read a change that a conversion made: name and digest of each one's file.
+	List   string `json:"list,omitempty"`
+	Review string `json:"review,omitempty"`
 }

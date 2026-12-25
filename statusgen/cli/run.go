@@ -2,8 +2,11 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path"
 	"path/filepath"
@@ -35,11 +38,23 @@ var sandboxes = map[string]func(c *Call) runner.Sandbox{
 
 // run carries out a brief's checks at a commit and records what happened.
 func run(c *Call) int {
+	switch {
+	case c.Ordered != "":
+		return c.inPod()
+	case c.TakeOver != "":
+		return c.takeOver()
+	case c.PodOut != "" || len(c.Swept) > 0:
+		return c.fail("--out and --swept are for a pod, with --ordered; without it one call runs the checks and writes the record")
+	}
 	box, ok := sandboxes[c.Lane]
 	if !ok {
 		return c.fail("there is no sandbox %q; use netns, container, sealed or none", c.Lane)
 	}
-	t, err := c.one(want{})
+	var asked want
+	if c.Check {
+		asked.briefs = append(c.Args, c.Brief)
+	}
+	t, err := c.one(asked)
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -48,7 +63,10 @@ func run(c *Call) int {
 		return c.fail("%v", err)
 	}
 	if c.Check {
-		return c.covered(b)
+		return c.covered(t, b)
+	}
+	if b.Stream != nil && !b.Stream.Native && !c.DryRun { // nobody admitted the verifier, and nothing would say so
+		return c.unconverted(b)
 	}
 	head, err := c.git(t.Root, "rev-parse", cmp.Or(c.Rev, "HEAD")+"^{commit}")
 	if err != nil {
@@ -58,12 +76,21 @@ func run(c *Call) int {
 		return c.fail("who runs the checks is read from the forge token, never from a flag")
 	}
 	by := c.self(t)
-	if c.set["for"] {
-		if by.For, ok = principal(t.Config, c.Text["for"]); !ok {
+	switch {
+	case c.set["for"]:
+		if by.For, ok = t.Config.Person(c.Text["for"]); !ok {
 			return c.fail("--for %q is nobody in the roster", c.Text["for"])
 		}
+	case by.App():
+		if by.For = t.Config.Owner(); by.For == "" {
+			c.note("nobody is named for whom %s runs the checks, so the record would not count: pass --for, or list the bless login under the people of the roster", by.Login)
+		}
 	}
-	req := runner.Request{Brief: b.ID, Checks: b.Checks, Commit: strings.TrimSpace(head), By: by, Model: c.env("ASSAY_MODEL"), Tier: c.env("ASSAY_TIER")}
+	checks, err := t.ScriptedAt(c.Ctx, strings.TrimSpace(head), b.Checks) // what runs is the commit's
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	req := runner.Request{Brief: b.ID, Files: b.Files, Checks: checks, Commit: strings.TrimSpace(head), By: by, Model: c.env("ASSAY_MODEL"), Tier: c.env("ASSAY_TIER"), Dispatcher: c.env("ASSAY_DISPATCHER")}
 	req.Only = strings.FieldsFunc(c.Only, func(r rune) bool { return r == ',' || r == ' ' })
 	if req.Delivery = c.Delivery; req.Delivery == "" {
 		if d := gate.DeliveredBy(t, b.ID); d != nil {
@@ -71,19 +98,40 @@ func run(c *Call) int {
 		}
 	}
 	for _, x := range b.Checks {
-		if gate.FailsFirst(b, x) && x.Class != "human" && (len(req.Only) == 0 || slices.Contains(req.Only, x.ID)) {
+		if gate.FailsFirst(b, x) && (len(req.Only) == 0 || slices.Contains(req.Only, x.ID)) {
 			req.Base = append(req.Base, x.ID)
 		}
 	}
 	if _, err := c.git(t.Root, "merge-base", "--is-ancestor", req.Delivery+"^1", req.Commit); len(req.Base) > 0 && c.Delivery == "" && err != nil {
-		const missing = "no record says which commit delivered %s, so nothing can show that its checks fail without the work; run reconcile --apply first, or pass --delivering-commit"
-		if c.FailFirst {
-			return c.fail(missing, b.ID)
+		req.Delivery = ""
+		if c.Order == "" { // a pod has no neighbours
+			req.There = gate.DeliveredThere(t, b.ID)
 		}
-		c.note(missing, b.ID)
-		req.Base = nil
+		alone := slices.DeleteFunc(slices.Clone(req.Base), func(id string) bool {
+			return slices.ContainsFunc(b.Checks, func(x fact.Check) bool {
+				return x.ID == id && slices.ContainsFunc(slices.Collect(maps.Keys(req.There)), x.Reads)
+			})
+		})
+		missing := fmt.Sprintf("no record says which commit delivered %s, so nothing can show that its checks fail without the work; run reconcile --apply first, or pass --delivering-commit", b.ID)
+		if len(req.There) > 0 {
+			missing = fmt.Sprintf("the work of %s landed only in %s, so nothing can show that checks %s fail without it: they do not read it", b.ID, strings.Join(slices.Sorted(maps.Keys(req.There)), ", "), strings.Join(alone, ", "))
+		}
+		if len(alone) > 0 && c.FailFirst {
+			return c.fail("%s", missing)
+		} else if len(alone) > 0 {
+			c.note("%s", missing)
+		}
+		req.Base = slices.DeleteFunc(req.Base, func(id string) bool { return slices.Contains(alone, id) })
+	} else if c.Order == "" {
+		req.There = gate.DeliveredThere(t, b.ID)
 	}
-	c.forewarn(t, b, by, req.Tier)
+	c.forewarn(t, b, by, req.Tier, req.Model)
+	if at, err := c.git(t.Root, "rev-parse", "--quiet", "--verify", trunk); err == nil {
+		if _, err := c.git(t.Root, "merge-base", "--is-ancestor", req.Commit, strings.TrimSpace(at)); err != nil {
+			c.note("%.9s has not landed, so a pass on it does not count, and a change that brings the record is refused; run the checks again after the merge", req.Commit)
+		}
+	}
+	c.changed(t, b)
 	req.At = map[string]string{}
 	for _, v := range c.Beside {
 		name, commit, ok := fact.ParseRepo(v)
@@ -93,13 +141,23 @@ func run(c *Call) int {
 		req.At[name] = commit
 	}
 	r := c.runner(t.Root, box(c), c.watch)
-	r.Name, r.Beside = neighbours(t)
+	r.Name, r.Beside = neighbours(c.Ctx, t)
+	r.Owners = owners(t)
 	for _, s := range unstated(t, b.Checks) {
 		c.note("%s", s)
+	}
+	if c.Order != "" {
+		return c.order(t, r, req)
+	}
+	if req.Answers, err = c.answers(t, r, req.Commit, checks, req.Only); err != nil {
+		return c.fail("--answers: %v", err)
 	}
 	if !c.CI {
 		for _, class := range []string{"host", "service", "cluster"} {
 			r.Lanes[class] = runner.Lane{Sandbox: runner.None{}, Target: c.env("ASSAY_" + strings.ToUpper(class) + "_TARGET")}
+		}
+		if err := c.hooked(&r, t.Root); err != nil {
+			return c.fail("--service-hook: %v", err)
 		}
 	}
 	e, err := r.Run(c.Ctx, req)
@@ -113,8 +171,34 @@ func run(c *Call) int {
 		}
 		c.say("record: %s", paths(files))
 	}
-	c.say("VERIFY: %s", strings.ToUpper(e.Run.Verdict.String()))
-	switch e.Run.Verdict {
+	return c.verdict(e.Run.Verdict)
+}
+
+// answers reads what a model said to the checks of its class, and shows each question that is still open.
+func (c *Call) answers(t *tree.Tree, r runner.Runner, commit string, checks []fact.Check, only []string) (out map[string]fact.CheckResult, err error) {
+	checks = slices.DeleteFunc(slices.Clone(checks), func(x fact.Check) bool { return len(only) > 0 && !slices.Contains(only, x.ID) })
+	if files := c.Many["answers"]; len(files) > 1 {
+		return nil, errors.New("give one file")
+	} else if len(files) == 1 {
+		if err = outside(t.Root, files[0]); err == nil || errors.Is(err, fs.ErrExist) {
+			var raw []byte
+			if raw, err = read(files[0]); err == nil {
+				out, err = r.Answers(c.Ctx, commit, checks, raw)
+			}
+		}
+	}
+	for _, x := range checks {
+		if _, given := out[x.ID]; x.Class == "model" && !given && err == nil {
+			raw, _ := json.Marshal(x.Question())
+			c.note("check %s is for a model to answer, with --answers; its digest is %s: %s", x.ID, x.Asked(), raw)
+		}
+	}
+	return out, err
+}
+
+func (c *Call) verdict(v fact.Result) int {
+	c.say("VERIFY: %s", strings.ToUpper(v.String()))
+	switch v {
 	case fact.Pass:
 		return Yes
 	case fact.Fail:
@@ -123,11 +207,39 @@ func run(c *Call) int {
 	return Unchecked
 }
 
+// changed shows every landed edit of the checks, old and new, so that whoever runs them can judge
+// whether they still ask what the brief promised.
+func (c *Call) changed(t *tree.Tree, b *tree.Brief) {
+	if b.Stream == nil || !b.Stream.Native {
+		return
+	}
+	edits, err := t.CheckEdits(c.Ctx, b)
+	if err != nil {
+		c.note("whether the checks of %s were edited is not known: %v", b.ID, err)
+	}
+	show := func(x *fact.Check) string {
+		if x == nil {
+			return "(none)"
+		}
+		raw, _ := json.Marshal(x.Question())
+		if x.Script != "" {
+			raw = append(raw, " with script "+x.Script...)
+		}
+		return string(raw)
+	}
+	for _, e := range edits {
+		id := cmp.Or(e.Now, e.Was).ID
+		c.note("check %s of %s was edited in %.9s; does it still ask what the brief promises?\n  old: %s\n  new: %s", id, b.ID, e.Commit, show(e.Was), show(e.Now))
+	}
+}
+
 // forewarn says before the checks run what would keep their record from counting.
-func (c *Call) forewarn(t *tree.Tree, b *tree.Brief, by fact.Actor, tier string) {
+func (c *Call) forewarn(t *tree.Tree, b *tree.Brief, by fact.Actor, tier, model string) {
 	person := by.Kind == "human" && slices.ContainsFunc(slices.Collect(maps.Values(t.Config.Humans)), func(a fact.Actor) bool { return a.UID == by.UID })
 	if gate.NeedsStrong(b) && tier != "strong" && !person {
-		c.note("%s needs a strong runner, and ASSAY_TIER says %q; if this is one, set ASSAY_TIER=strong", b.ID, tier)
+		c.note("%s needs a strong model, and ASSAY_TIER says %q; if this run was dispatched as one, set ASSAY_TIER=strong and ASSAY_MODEL", b.ID, tier)
+	} else if gate.NeedsStrong(b) && !person && !t.Config.Strong.Has(model) {
+		c.note("the record would not count for %s: %s", b.ID, t.Config.Strong.Missing(model))
 	}
 	if by.UID == 0 {
 		return
@@ -141,39 +253,28 @@ func (c *Call) forewarn(t *tree.Tree, b *tree.Brief, by fact.Actor, tier string)
 	}
 }
 
-// self is who runs the checks: the account the forge says the token in use belongs to. The gate asks
+// self is who runs the checks: the account whose credential reads the forge here. The gate asks
 // whether the runner wrote the work, so a name from a flag, a variable or git's settings will not do.
 func (c *Call) self(t *tree.Tree) fact.Actor {
-	remote, err := c.git(t.Root, "config", "--get", "remote.origin.url")
-	if err == nil {
-		var me fact.Actor
-		if me, err = forge.Self(c.Ctx, c.Web, remote, c.env); err == nil {
-			for _, a := range t.Config.Bots {
-				if a.UID == me.UID {
-					return a
-				}
-			}
-			return me
-		}
+	me, err := c.account(t)
+	if err != nil {
+		c.note("who ran this is unknown, so it does not count as an independent verification: %v", err)
 	}
-	c.note("who ran this is unknown, so it does not count as an independent verification: %v", err)
-	return fact.Actor{Kind: "unknown"}
+	return me
 }
 
-// principal finds the person a run was made for, by the name or the login the roster has. It is a
-// note about the run and gives nobody any authority.
-func principal(cfg *tree.Config, name string) (string, bool) {
-	if cfg.Bad {
-		return "", false
+// account asks whose credential reads the forge here.
+func (c *Call) account(t *tree.Tree) (fact.Actor, error) {
+	me, err := forge.Self(c.Ctx, t.Repo, c.Ask)
+	if err != nil {
+		return fact.Actor{Kind: "unknown"}, err
 	}
-	for _, short := range slices.Sorted(maps.Keys(cfg.Humans)) {
-		for _, known := range []string{short, cfg.Humans[short].Login} {
-			if known != "" && strings.EqualFold(known, strings.TrimSpace(name)) {
-				return known, true
-			}
+	for _, a := range t.Config.Bots {
+		if a.UID == me.UID {
+			return a, nil
 		}
 	}
-	return "", false
+	return me, nil
 }
 
 var issueName = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._][A-Za-z0-9._-]*)#([1-9][0-9]{0,8})$`)
@@ -198,11 +299,16 @@ func rowRead(c *Call) int {
 			return c.fail("%q is not owner/name#N", ref)
 		}
 		n, _ := strconv.Atoi(m[2])
-		f := forge.Load(c.Ctx, forge.Need{Repo: m[1], Issues: []int{n}, File: c.Snapshot})
-		if i := f.Issues[n]; i == nil || i.Comments == nil {
-			return c.fail("%s could not be read: %v", ref, slices.Sorted(maps.Values(f.Missing)))
+		f := forge.Load(c.Ctx, forge.Need{Repo: m[1], Issues: []int{n}, File: c.Snapshot, Workflow: c.Workflow})
+		var said []tree.Comment
+		read := false
+		if i := f.Issues[n]; i != nil {
+			said, read = i.Comments.All()
 		}
-		for _, x := range f.Issues[n].Comments {
+		if !read {
+			return c.fail("%s could not be read: %s", ref, cmp.Or(f.Unread("issue issue "+m[2], "comments issue "+m[2]), "no reason was given"))
+		}
+		for _, x := range said {
 			if strings.Contains(x.Body, c.Text["body-contains"]) {
 				found = append(found, match{m[1], n, x.Author.Login, x.At.UTC().Format(time.RFC3339)})
 			}
@@ -220,50 +326,82 @@ func rowRead(c *Call) int {
 // runner runs only ci checks until the caller adds lanes.
 func (c *Call) runner(root string, box runner.Sandbox, watch func(runner.Observation)) runner.Runner {
 	return runner.Runner{Repo: root, Lanes: map[string]runner.Lane{"ci": {Sandbox: box}}, Tool: "statusgen " + c.Version, Host: c.Env, Grant: c.Grant,
-		Timeout: c.Timeout, ModCache: c.ModCache, Now: c.clock, Watch: watch}
+		Timeout: c.Timeout, ModCache: c.ModCache, Inputs: c.InputRoot, Swept: c.Swept, Now: c.clock, Watch: watch}
 }
 
-// neighbours are the repositories this one knows, where they would be checked out next to it, and
-// what they call this one. A record may name one only when its readers may know of it: this
-// repository is not public, or that one is. A visibility nobody stated allows nothing.
-func neighbours(t *tree.Tree) (own string, near map[string]runner.Neighbour) {
-	seen := map[string]string{}
-	for slug, v := range t.Config.Repos {
-		seen[strings.ToLower(slug)] = v
-	}
-	at := seen[strings.ToLower(t.Repo)]
-	inside := at == "private" || at == "internal"
-	near = map[string]runner.Neighbour{}
-	know := func(slug string) {
-		if name := path.Base(slug); slug != "" && name != "*" {
-			seal := !inside && seen[strings.ToLower(slug)] != "public"
-			near[name] = runner.Neighbour{Dir: filepath.Join(filepath.Dir(t.Root), name), Seal: seal || near[name].Seal}
+// named lists the repositories this one knows by the name of their folder: those of the roster,
+// those of the register, and those its checks name in full.
+func named(t *tree.Tree, checks []fact.Check) map[string][]string {
+	out := map[string][]string{}
+	add := func(slug string) {
+		if name := path.Base(slug); slug != "" && name != "*" && !slices.ContainsFunc(out[name], func(s string) bool { return strings.EqualFold(s, slug) }) {
+			out[name] = append(out[name], slug)
 		}
 	}
-	for slug := range t.Config.Repos {
-		know(slug)
+	for _, slug := range slices.Sorted(maps.Keys(t.Config.Repos)) {
+		add(slug)
 	}
-	for _, a := range t.Reg.Aliases {
-		know(a.Repo)
+	for _, a := range slices.Sorted(maps.Keys(t.Reg.Aliases)) {
+		add(t.Reg.Aliases[a].Repo)
+	}
+	for _, c := range checks {
+		for _, entry := range c.Repos {
+			add(fact.RepoSlug(entry))
+		}
+	}
+	return out
+}
+
+// owners are the forge accounts whose modules are nobody else's business.
+func owners(t *tree.Tree) (out []string) {
+	var checks []fact.Check
+	for _, b := range t.ByID {
+		checks = append(checks, b.Checks...)
+	}
+	if t.Repo == "" {
+		return nil
+	}
+	slugs := []string{t.Repo}
+	for _, l := range named(t, checks) {
+		slugs = append(slugs, l...)
+	}
+	for _, s := range slugs {
+		if o, _, ok := strings.Cut(strings.ToLower(s), "/"); ok && o != "" && !slices.Contains(out, o) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// neighbours are the repositories this one knows, where they are checked out next to it, and what
+// they call this one. A record may name one only when its readers may know of it.
+func neighbours(ctx context.Context, t *tree.Tree) (own string, near map[string]runner.Neighbour) {
+	var checks []fact.Check
+	for _, b := range t.ByID {
+		checks = append(checks, b.Checks...)
+	}
+	near = map[string]runner.Neighbour{}
+	for name, slugs := range named(t, checks) {
+		var n runner.Neighbour
+		for _, slug := range slugs {
+			if n.Dir == "" {
+				if n.Dir = t.Clone(ctx, slug); n.Dir != "" {
+					n.Repo = slug
+				}
+			}
+			n.Seal = n.Seal || t.Hides(slug)
+		}
+		near[name] = n
 	}
 	return path.Base(t.Repo), near
 }
 
 // unstated says what the roster lacks about the repositories these checks read beside this one.
 func unstated(t *tree.Tree, checks []fact.Check) (out []string) {
-	own, near := neighbours(t)
+	own, slugs := path.Base(t.Repo), named(t, checks)
 	say := func(slug, then string) {
 		out = append(out, fmt.Sprintf("%s: nothing says whether it is public, so %s; write %s:public, :private or :internal in %s of the roster",
 			slug, then, slug, tree.ReposKey))
-	}
-	slugs := map[string][]string{}
-	for slug := range t.Config.Repos {
-		slugs[path.Base(slug)] = append(slugs[path.Base(slug)], slug)
-	}
-	for _, a := range t.Reg.Aliases {
-		if name := path.Base(a.Repo); a.Repo != "" && len(slugs[name]) == 0 {
-			slugs[name] = []string{a.Repo}
-		}
 	}
 	stated := func(slug string) string { return strings.TrimPrefix(t.Config.Repos[slug], "unknown") }
 	seen, sealed := map[string]bool{own: true}, false
@@ -274,7 +412,7 @@ func unstated(t *tree.Tree, checks []fact.Check) (out []string) {
 				continue
 			}
 			seen[name] = true
-			sealed = sealed || near[name].Seal
+			sealed = sealed || slices.ContainsFunc(slugs[name], t.Hides)
 			if len(slugs[name]) == 0 {
 				out = append(out, fmt.Sprintf("%s: this repository knows no neighbour of that name, so the checks that read it are held; add owner/%s:public, :private or :internal to %s of the roster",
 					name, name, tree.ReposKey))
@@ -299,18 +437,31 @@ func (c *Call) runBrief(t *tree.Tree) (*tree.Brief, error) {
 	if ref == "" && len(c.Args) > 0 {
 		ref = c.Args[0]
 	}
+	var b *tree.Brief
 	if filepath.Ext(ref) != ".md" {
-		return c.brief(t, ref)
-	}
-	if !filepath.IsAbs(ref) {
-		ref = filepath.Join(t.Root, ref)
-	}
-	for _, b := range t.ByID {
-		if filepath.Join(t.Root, b.Path) == ref {
-			return b, nil
+		var err error
+		if b, err = c.brief(t, ref); err != nil {
+			return nil, err
+		}
+	} else {
+		if !filepath.IsAbs(ref) {
+			ref = filepath.Join(t.Root, ref)
+		}
+		for _, x := range t.ByID {
+			if filepath.Join(t.Root, x.Path) == ref {
+				b = x
+			}
+		}
+		if b == nil {
+			return nil, fmt.Errorf("%s is not a brief of the board", ref)
 		}
 	}
-	return nil, fmt.Errorf("%s is not a brief of the board", ref)
+	for _, g := range t.Gaps {
+		if g.Blocks && g.Path == b.Path { // a pass of the checks that were read would look like a pass of all
+			return nil, fmt.Errorf("could not check %s: %s", b.ID, g.Why)
+		}
+	}
+	return b, nil
 }
 
 func (c *Call) watch(o runner.Observation) {
@@ -325,8 +476,8 @@ func (c *Call) watch(o runner.Observation) {
 }
 
 // covered says whether every current check has a passing current answer.
-func (c *Call) covered(b *tree.Brief) int {
-	res, open := b.State.Covered(b.Checks)
+func (c *Call) covered(t *tree.Tree, b *tree.Brief) int {
+	res, open := gate.New(t).Counted(b).Covered()
 	if res == fact.Pass {
 		c.say("%s: every check passed at its current text", b.ID)
 		return Yes

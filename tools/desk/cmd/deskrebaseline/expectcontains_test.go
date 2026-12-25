@@ -4,7 +4,7 @@ import "testing"
 
 // regression: #7389
 // TestContainsMirrorsStatusgen — the mirror judges output-containment clauses
-// with statusgen's vectors (statusgen/expectcontains_test.go). A re-baseline
+// with statusgen's vectors (statusgen/runner/expect_test.go). A re-baseline
 // probe of a row asserting `--- PASS: <name>` is never a pass when the test is
 // missing, renamed, or only a subtest passed; an unreadable clause is
 // undecided, where statusgen says could-not-run. A clause never turns an

@@ -55,7 +55,8 @@ this guidance adds no schema field, lint rule or scheduling behavior.
 A brief-v1 file MUST reside at `docs/streams/<stream>/brief-<NN>-<slug>.md`.
 
 - `<stream>` is the owning stream's directory name.
-- `<NN>` is a zero-padded, two-digit integer that MUST be unique within the stream.
+- `<NN>` is a zero-padded integer of 2 to 4 digits, with one lower-case letter behind it for a part of
+  a split brief (`02a`); it MUST be unique within the stream.
 - `<slug>` is a hyphenated, human-readable identifier.
 
 ## 3. Frontmatter (YAML)
@@ -109,6 +110,9 @@ validated against the value set given.
 | `outcome-revision` | string | OPTIONAL | The approved product target revision of the brief's `outcome` that the brief was selected against (statusgen/23): a revision name matching `^[a-z0-9][a-z0-9._-]*$`, such as `r1`. It qualifies `outcome` and never changes its grammar; there is no `REQ@revision` form. A present value MUST be flagged when the brief carries no `outcome` or `outcome: none` (a revision binds no requirement) or when it does not match the revision grammar. A wrong TYPE is a parse error. Absence is never flagged: a brief without it is **unbound**, which a [context-handoff-v3](./context-handoff-v3.md) receipt reports as an unknown product assessment, never as aligned. |
 | `parallel-streams` | array[mapping] | OPTIONAL | Declared shards of an intra-brief split. Each entry is a mapping with a REQUIRED `name` (string) and an OPTIONAL `files` (array of path globs the shard owns); no other key is permitted in an entry. Absent means one worker per brief. Only the entry SHAPE is validated in frontmatter — whether a declared split may actually be dispatched is decided by `statusgen shardcheck` against the file tree, not by the frontmatter linter. A declaration that parses is a request, not a permission. |
 | `split-from` | string | OPTIONAL | The `<stream>/<NN>` id of the brief this brief was split off from — the explicit parent for the split-flag conservation gate (§3.4), used when the parentage is NOT encoded in the numbering (a split across streams, or a renumbered child). Absent means the brief is not a declared split child. A value that is not a `<stream>/<NN>` in-repo brief reference, or that names the brief itself, MUST be flagged; a wrong TYPE is a parse error. A value that does not resolve to a brief in the tree is a `could-not-check` NOTICE (the parent may have been retired in the same change), never a silent pass. |
+| `checks` | array[mapping] | OPTIONAL | What shows that the work is done, one entry a check: `id`, `class`, `run`, `expect` and the keys that `schemas/brief-v4.json` names. A reader MUST refuse an entry with a key it does not know. A converted repository keeps its checks here; the `## Verify` table is read only while it is not converted. |
+| `files` | array[string] | OPTIONAL | The files, folders or patterns that the work may change. |
+| `holds` | array[mapping] | OPTIONAL | What a person or a fact must settle before the brief can go on; `why` is REQUIRED in each entry. |
 | `handoffs` | array[mapping] | OPTIONAL (`brief-v2` and later) | Producer handoffs: each entry is a closed mapping with `consumer:` (one consumer brief id; `<stream>/<NN>`, or under `brief-v4` any typed brief reference), `needs:` (one line: what the consumer builds on) and `contract:` (the `#` id of THIS brief's Verify row that proves it). The named consumer's `depends:` edge on this brief is then satisfied by a valid `consumer-receipt-v1` receipt for this brief's landed delivery, before this brief is `verified`; no other edge, `gates:` entry, human gate or release gate is ever satisfied by a receipt. A conforming linter MUST flag an entry whose consumer does not list this brief in its own `depends:`, whose `contract:` row is not in this brief's Verify table, or a consumer named twice. Under `brief-v1` the key MUST be refused: a `brief-v1` reader tolerates unknown keys, so the handoff would be in force for no reader. Absent means today's semantics: the consumer waits for `verified`/`done`. |
 
 ### 3.3 Frontmatter linter requirements
@@ -199,7 +203,7 @@ is a strict superset of the one before it; no field is removed or changed in mea
 | `brief-v1` | this document's fields (§3.1, §3.2) | `schemas/brief-v1.json` | v0.9.0 (the earliest published release) |
 | `brief-v2` | the hierarchical `brief:` id `<cell>:<repo>:<stream>:<NN>`, `version:`, and the identity/graph keys `id`, `supersedes`, `gates`, `feathers`, `verify` | `schemas/brief-v2.json` | v1.0.0 |
 | `brief-v3` | the withdrawn-status keys `withdrawn-date`, `withdrawn-reason`, `superseded-by` (§3.6) | `schemas/brief-v3.json` | v1.0.50 |
-| `brief-v4` | the colon-only prefixed definition id `<cell>:<repo>:<stream>:b-<NN>`, required `version` and `id`, `requires-milestones` (§3.7), typed brief references with optional `@<version>` selectors (§3.8), and a REQUIRED top-level `reader-requirements` envelope that requires `syntax` support for `brief-v4` | `schemas/brief-v4.json` | unreleased (negotiated; §3.7–3.8) |
+| `brief-v4` | the colon-only prefixed definition id `<cell>:<repo>:<stream>:b-<NN>`, required `version` and `id`, `requires-milestones` (§3.7), typed brief references with optional `@<version>` selectors (§3.8), and a REQUIRED top-level `reader-requirements` envelope that requires `syntax` support for `brief-v4`; its contract is also the one that describes the optional `checks`, `files` and `holds`, which every version may carry | `schemas/brief-v4.json` | unreleased (negotiated; §3.7–3.8) |
 
 A `statusgen` release declares the versions it reads, and the first release of each, in
 machine-readable form: `statusgen --version --json` prints
@@ -596,9 +600,26 @@ The body MUST contain a `## Ground rules` section. At minimum, it MUST state:
 The body MUST contain a `## Task` section defining what to build or change. It SHOULD
 describe scope and intent rather than a keystroke-by-keystroke script.
 
-### 4.4 Verify section
+### 4.4 Checks
 
-The body MUST contain a `## Verify` section with an executable table:
+A brief MUST state how a non-implementer finds out that the work is done, in exactly one of two
+forms:
+
+- **The `checks:` list in the frontmatter.** New briefs SHOULD use it. Each entry MUST have an `id`
+  that is unique in the brief and a `class` (`ci`, `host`, `service`, `cluster`, `model` or
+  `human`). An entry that a runner answers MUST have a literal command in `run` and at least one
+  entry in `expect` that a machine can compare; all entries of `expect` MUST hold for a pass. An
+  entry of class `model` or `human` MUST have its question in `target`. `text` MUST NOT decide a
+  result. The body then has no `## Verify`, `## Evidence` or `## Review` section, and results,
+  reviews and approvals are record files beside the brief (§4.5). The keys and their closed value
+  sets are published with `schemas/brief-v4.json` and are read under every schema version.
+- **The `## Verify` table in the body**, the older form, described in the rest of this section. In a
+  brief that has both, only the list counts.
+
+What this section and `lifecycle-v1.md` say about a Verify row holds for an entry of `checks:` too:
+its Command is `run`, its Expect is `expect`, its Class, Shell and Env are `class`, `tags` and `env`.
+
+In the table form the body MUST contain a `## Verify` section with an executable table:
 
 | # | Command | Expect |
 |---|---------|--------|
@@ -657,32 +678,12 @@ The body MUST contain a `## Verify` section with an executable table:
   well-formed and MUST NOT repeat; only `DEVENV_` names come from the dev-env
   file, and an `ASSAY_TEST_` name is a test-service name the verifier's own run
   supplies to the declaring row, never read from that file; declared names MUST NOT appear on any
-  kind but `service`, except the path inputs below on `host:<name>`. A row passes a declared value to a tool explicitly in its
+  kind but `service`. A row passes a declared value to a tool explicitly in its
   own command, where review sees it. A conforming linter MUST refuse each
   violation. The file's custody rules are the runtime credential contract's
   (`containers/secrets.md` §4.5 in the reference implementation).
-- A `host:<name>` Env cell MAY declare path inputs, as
-  `host:<name>:<NAME>=<kind>[,<NAME>=<kind>…]`, with `<kind>` either `dir` (one
-  directory) or `map` (a JSON object of at most 8 aliases matching
-  `[a-z][a-z0-9-]{0,15}`, each naming a directory). Each name MUST match
-  `ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}`, a namespace no tool reads; MUST NOT carry a
-  credential-shaped part (`TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `PRIVATE`,
-  a `_KEY` suffix); MUST NOT be a name the executor already passes another way;
-  and MUST NOT repeat. A bare `host` cell carries no names. A conforming linter
-  MUST refuse each violation. An executor passes a declared input only to the
-  declaring row and only under an operator-named input root that is not the
-  filesystem root, neither is nor contains a home directory (by spelling,
-  counting each home's spelling through a firmlinked data volume where the
-  platform has one, and by file identity with each home and its ancestors), and
-  holds no byte its map encoding would rewrite; each value MUST resolve, symbolic
-  links followed, to a directory inside that root that neither is nor has,
-  between it and the root, a directory that is, by file identity, a home or one
-  of its ancestors, and the executor passes the resolved path; a path the check
-  cannot read is refused; the check binds when the row is admitted, not when it
-  reads the path. A home a root or value holds below it only through another
-  mount (a bind mount) is outside the check and the operator's to rule out.
-  Evidence names the root only as `<input-root>`. Every refusal is
-  could-not-run, never pass or fail.
+- An executor computes `ASSAY_DELIVERY_COMMIT` and `ASSAY_DELIVERY_BASE` (also spelled `ASSAY_DELIVERY_SHA` and `ASSAY_DELIVERY_BASE_SHA`)
+  itself and MUST NOT take them from its own environment; a row MAY use them, declared or not.
 - A row MAY hold the brief to a rule of the decisions register (`registers-v1.md` §7.3)
   with the Expect `holds rule <DR-id>/<rule-id>`, the reference optionally in one code
   span and nothing else in the cell. An Expect that names `holds rule` in any other
@@ -757,12 +758,17 @@ The body MUST contain a `## Verify` section with an executable table:
 
 ### 4.5 Evidence section
 
-The body MUST contain a `## Evidence` section, recording actual runs of the Verify
+With `checks:`, every run is a record file under `docs/streams/<stream>/records/<NN>/`. It MUST name
+the commit that was judged, the account that ran it, and for each check a digest of the check as it
+was worded, the exit code and the result. A record MUST NOT be changed or removed after it has
+landed. A result MUST NOT count for a check that has been reworded since.
+
+In the table form the body MUST contain a `## Evidence` section, recording actual runs of the Verify
 table. Each Verify row MUST receive an entry: `(command, exit code, output line(s) or
 hash, date, runner)`.
 
-The section is written twice, by different parties, and `lifecycle-v1.md` §2.3 and §2.4
-own the sequencing: the implementer records its own run on reaching `implemented`, and
+`lifecycle-v1.md` §2.3 and §2.4 own the sequencing. The table is written twice, by different
+parties: the implementer records its own run on reaching `implemented`, and
 an independent runner records a re-run on merged trunk before the brief may be marked
 `verified`. A conforming linter MUST require Evidence content at `verified` and `done`,
 and MUST require at least one entry attributed to a runner who is not the brief's
@@ -770,8 +776,9 @@ author — subject to the attribution-not-identity limit in `lifecycle-v1.md` §
 
 ### 4.6 Review section
 
-The body MUST contain a `## Review` section recording the gate type (from frontmatter)
-and the reviewer's verdict and date.
+In the table form the body MUST contain a `## Review` section recording the gate type (from
+frontmatter) and the reviewer's verdict and date. With `checks:` the verdict is a record that names
+the review or the person's act on the forge.
 
 ### 4.7 Threat model (risk-gated briefs)
 
@@ -892,10 +899,10 @@ A conforming brief-v1 file:
 4. MUST derive `gate` from `risk` answers.
 5. MUST have `wave` consistent with `depends`.
 6. MUST have non-empty `sources`.
-7. MUST contain `Context`, `Ground rules`, `Task`, `Verify`, `Evidence`, and `Review`
-   sections.
+7. MUST contain `Context`, `Ground rules` and `Task` sections, and either `checks:` or the
+   `Verify`, `Evidence` and `Review` sections.
 8. MUST use typed IDs for all references.
-9. MUST have an executable Verify table with literal commands and expected outputs.
+9. MUST have executable checks (section 4.4) with literal commands and expected outputs.
 
 ### 9.2 Linter conformance
 

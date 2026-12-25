@@ -8,18 +8,6 @@ import (
 	"github.com/medici-finance/assay/statusgen/workref"
 )
 
-// An operation subject names the separate repositories one piece of work touches:
-// the declaring brief revision, its tracking source, the delivery candidate, the
-// review target, the decision target and the Evidence destination. In
-// cross-repository work these differ, and an adapter that re-derives one from
-// another sends a read, prompt or write to the wrong home (#5525).
-//
-// Every coordinate is a supplied observation. This package performs no alias,
-// file, forge or credential read, and no projection authorizes an effect: each
-// effect boundary still checks its own permission, custody and current state.
-// A missing coordinate is could-not-check, never a fallback to another one. A
-// path is a locator inside an already-bound repository, never authorization.
-
 // BriefRevision is the declaring executable record at one exact source commit.
 // It mirrors the adapter's observed brief subject; it is not a second identity.
 type BriefRevision struct {
@@ -177,26 +165,6 @@ func (s OperationSubject) Work() workref.Result { return s.work }
 // Brief returns the declaring brief revision.
 func (s OperationSubject) Brief() BriefRevision { return s.brief }
 
-// DispatchProjection is what a worker dispatch reads: where the brief lives,
-// where its decision is asked, and where implementation lands.
-type DispatchProjection struct {
-	Brief              BriefRevision
-	TrackingRepository string
-	DecisionRepository string
-	DeliveryRepository string
-	CrossRepository    bool
-}
-
-func (s OperationSubject) Dispatch() (DispatchProjection, error) {
-	if s.delivery.Repository == "" {
-		return DispatchProjection{}, unknown("delivery-target-unavailable")
-	}
-	if s.decision.Repository == "" {
-		return DispatchProjection{}, unknown("decision-target-unavailable")
-	}
-	return DispatchProjection{s.brief, s.tracking.Repository, s.decision.Repository, s.delivery.Repository, !sameRepo(s.tracking.Repository, s.delivery.Repository)}, nil
-}
-
 // ReviewProjection is what a reviewer reads: one pull request at one head, and
 // the brief it is reviewed against.
 type ReviewProjection struct {
@@ -216,39 +184,4 @@ func (s OperationSubject) Review() (ReviewProjection, error) {
 	}
 	r := s.review
 	return ReviewProjection{s.brief, r.Kind, r.Repository, r.Number, r.Head}, nil
-}
-
-// PRPublication is what opening a delivery pull request reads. CrossRepository
-// says the trailer names a brief tracked in another repository.
-type PRPublication struct {
-	Repository         string
-	Work               string
-	TrackingRepository string
-	CrossRepository    bool
-}
-
-func (s OperationSubject) PRPublication() (PRPublication, error) {
-	if s.delivery.Repository == "" {
-		return PRPublication{}, unknown("delivery-target-unavailable")
-	}
-	return PRPublication{s.delivery.Repository, s.work.Spelling, s.tracking.Repository, !sameRepo(s.tracking.Repository, s.delivery.Repository)}, nil
-}
-
-// EvidencePublication is what landing Evidence rows reads: the brief file in
-// the tracking repository, bound to the delivered candidate it verifies.
-type EvidencePublication struct {
-	Repository string
-	Path       string
-	Brief      BriefRevision
-	Delivery   Candidate
-}
-
-func (s OperationSubject) EvidencePublication() (EvidencePublication, error) {
-	if s.evidence.Repository == "" {
-		return EvidencePublication{}, unknown("evidence-destination-unavailable")
-	}
-	if s.delivery.Candidate == nil {
-		return EvidencePublication{}, unknown("delivery-candidate-unavailable")
-	}
-	return EvidencePublication{s.evidence.Repository, s.evidence.Path, s.brief, *s.delivery.Candidate}, nil
 }

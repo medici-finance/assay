@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -18,7 +19,6 @@ type envRule struct {
 }
 
 func hostTools(t Traits) bool { return !t.OwnTools }
-func offline(t Traits) bool   { return t.Offline }
 func online(t Traits) bool    { return !t.Offline }
 
 var envTable = [...]envRule{
@@ -45,8 +45,8 @@ var envTable = [...]envRule{
 	{name: "GOCACHE", value: "{gocache}"},
 	{name: "GOMODCACHE", value: "{modcache}"},
 	{name: "GOFLAGS", value: "-count=1"}, // a cached pass is not a run
-	{name: "GOPROXY", value: "off", when: offline},
-	{name: "GOSUMDB", value: "off", when: offline}, // go.sum still binds every module
+	{name: "GOPROXY", value: "off"},      // see fetchModules
+	{name: "GOSUMDB", value: "off"},      // go.sum still binds every module
 
 	{name: "HTTP_PROXY", pass: true, when: online},
 	{name: "HTTPS_PROXY", pass: true, when: online},
@@ -58,13 +58,10 @@ var envTable = [...]envRule{
 	{name: "SSL_CERT_DIR", pass: true, when: online},
 }
 
-// placeThing is what a check needs by its class or by where it says it runs.
-var placeThing = map[string]string{"cluster": needs.Cluster, "service": needs.Database}
-
 // logins are the variables that hand a granted thing over; at least one must be set, or the check
 // could only fail. Things without a login are not here.
 var logins = map[string][]string{
-	needs.Forge:   {"GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN"},
+	needs.Forge:   needs.ForgeLogins,
 	needs.Cluster: {"KUBECONFIG"},
 }
 
@@ -85,18 +82,14 @@ func inputs(e fact.Env) (names []string) {
 	return names
 }
 
-func unique(names []string) (out []string) {
-	for _, n := range names {
-		if !slices.Contains(out, n) && !needs.Delivery(n) {
-			out = append(out, n)
-		}
-	}
-	return out
+// taken are the ones that come from this machine as they are; see folders for the others.
+func taken(names []string) []string {
+	return slices.DeleteFunc(names, func(n string) bool { return needs.Delivery(n) || strings.HasPrefix(n, needs.FolderNames) })
 }
 
 // buildEnv returns the check's environment and the values that must never be printed, or
-// what is missing for it.
-func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted, uses []string) (env, secrets []string, why string) {
+// why the check cannot have it.
+func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted, uses []string) (env, secrets []string, no *answer) {
 	lookup := func(name string) (string, bool) {
 		for _, kv := range slices.Backward(host) {
 			if k, v, _ := strings.Cut(kv, "="); k == name {
@@ -130,11 +123,12 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 		return true
 	}
 	for _, name := range declared {
-		if !slices.Contains(granted, name) {
-			return nil, nil, name + ", which this runner does not grant"
-		}
 		if !give(name, true) {
-			return nil, nil, name + ", which is not set here"
+			a := held(BlockEnvironment, "needs "+name+", which is not set: give it in the environment of the call")
+			return nil, nil, &a
+		}
+		if !slices.Contains(granted, name) {
+			return nil, nil, notGranted(name, name)
 		}
 	}
 	for _, thing := range uses {
@@ -142,12 +136,43 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 		for _, name := range logins[thing] {
 			in = give(name, true) || in
 		}
-		if !in {
-			return nil, nil, label(thing) + ", and none is set here"
+		if !in && here(thing, host) {
+			a := held(BlockEnvironment, "needs "+label(thing)+", and here that is only a file of yours, which no check is given: set "+logins[thing][0]+" for the call")
+			return nil, nil, &a
+		} else if !in {
+			return nil, nil, lacking(fact.LacksLogin, "needs "+label(thing)+", which is missing here")
 		}
 		for _, name := range places[thing] {
 			give(name, false)
 		}
 	}
-	return env, secrets, ""
+	return env, secrets, nil
+}
+
+// sockets are where a thing answers that no variable names.
+var sockets = map[string]string{needs.Containers: "/var/run/docker.sock", needs.Database: "/var/run/postgresql"}
+
+// kept is where the programs keep a login of their own: below the folder that a variable names.
+var kept = map[string][][2]string{
+	needs.Forge:   {{"HOME", ".config/gh/hosts.yml"}, {"HOME", ".config/glab-cli/config.yml"}, {"GH_CONFIG_DIR", "hosts.yml"}, {"GLAB_CONFIG_DIR", "config.yml"}},
+	needs.Cluster: {{"HOME", ".kube/config"}},
+}
+
+// here: this machine has the thing, as far as can be told without using it.
+func here(thing string, host []string) bool {
+	names := logins[thing]
+	if len(names) == 0 {
+		names = places[thing]
+	}
+	inFile := func(k [2]string) bool {
+		return slices.ContainsFunc(hostValues(host, k[0]), func(dir string) bool { return dir != "" && exists(filepath.Join(dir, k[1])) })
+	}
+	return thing == needs.Network || slices.ContainsFunc(kept[thing], inFile) || sockets[thing] != "" && exists(sockets[thing]) ||
+		slices.ContainsFunc(names, func(n string) bool { return strings.Join(hostValues(host, n), "") != "" })
+}
+
+// notGranted is for what is here. The next run can have it, so nobody has to do without.
+func notGranted(name, grant string) *answer {
+	a := held(BlockEnvironment, "needs "+name+", which is here and was not granted: add --grant "+grant)
+	return &a
 }

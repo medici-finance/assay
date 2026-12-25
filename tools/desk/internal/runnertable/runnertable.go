@@ -64,9 +64,6 @@ type RunnerEntry struct {
 	Cmd   []string `json:"cmd"`
 	Model string   `json:"model"`
 	Pin   string   `json:"pin"`
-	// Strength is the execution tier this model may claim, "any" when absent. It is the
-	// operator's statement about the runner, never a brief's demand and never a worker's word.
-	Strength string `json:"strength,omitempty"`
 	// Isolate declares whether this runner can run the dispatched verifier in an ISOLATED
 	// worktree. A nil pointer (key absent) defaults to true; an explicit false is the C-floor
 	// config error (LoadRunnerTable refuses it). It is a pointer precisely so "unset" and

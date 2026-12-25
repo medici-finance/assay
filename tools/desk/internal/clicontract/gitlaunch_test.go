@@ -14,7 +14,7 @@ func TestCLIGitLaunchRoutes(t *testing.T) {
 	if err != nil || owner == nil {
 		t.Fatalf("Git ratchet owner unavailable: %v", err)
 	}
-	paths := []string{"statusgen/scripts/count-git-launch.sh", "statusgen/internal/gitlaunch"}
+	paths := []string{"statusgen/internal/gitlaunch"}
 	for _, p := range paths {
 		if !strings.Contains(owner.Text, p) {
 			t.Fatalf("owner does not declare %s", p)
@@ -58,7 +58,7 @@ func TestCLIGitLaunchRoutes(t *testing.T) {
 			}
 		})
 	}
-	for p, source := range map[string]string{"statusgen/scripts/neighbor.sh": "#!/bin/sh\nexit 0\n", "statusgen/internal/gitlaunch-neighbor/main.go": "package main\nfunc main(){}\n"} {
+	for p, source := range map[string]string{"statusgen/internal/gitlaunch-neighbor/main.go": "package main\nfunc main(){}\n"} {
 		tree := newOverlay(base, map[string]string{p: source})
 		want := p
 		if strings.HasSuffix(p, "/main.go") {

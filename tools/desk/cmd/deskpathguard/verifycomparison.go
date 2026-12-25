@@ -14,12 +14,16 @@ type pendingBrief struct {
 // Copy the IDs by value, independent of any later refresh of the forge object.
 type changeRevisions struct{ base, head string }
 
-func readRevisions(fg deskkit.Forge, repo deskkit.ForgeRepo, number int) changeRevisions {
+// readRevisions also returns how many files the forge counts in the change, -1 when that is unread.
+func readRevisions(fg deskkit.Forge, repo deskkit.ForgeRepo, number int) (at changeRevisions, files int) {
 	pr, err := fg.GetPullRequest(repo, number)
-	if err != nil || pr == nil || !deskkit.IsFullSHA(pr.BaseSHA) || !deskkit.IsFullSHA(pr.HeadSHA) {
-		return changeRevisions{}
+	if err != nil || pr == nil {
+		return at, -1
 	}
-	return changeRevisions{pr.BaseSHA, pr.HeadSHA}
+	if deskkit.IsFullSHA(pr.BaseSHA) && deskkit.IsFullSHA(pr.HeadSHA) {
+		at = changeRevisions{pr.BaseSHA, pr.HeadSHA}
+	}
+	return at, pr.ChangedFiles
 }
 
 // typedChecks reports whether a brief at the head keeps its checks in its frontmatter, where a
@@ -50,7 +54,7 @@ func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, before 
 	note := func(b pendingBrief, outcome string) {
 		outcomes = append(outcomes, "verify-comparison: "+b.path+" "+outcome)
 	}
-	after := readRevisions(fg, repo, number)
+	after, _ := readRevisions(fg, repo, number)
 	if before == (changeRevisions{}) || before != after {
 		reason := "could-not-compare (change revisions unavailable)"
 		if before.base != "" && after.base != "" {

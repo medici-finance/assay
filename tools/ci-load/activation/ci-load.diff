@@ -104,36 +104,6 @@
    push:
      branches: [main]
  
---- a/.github/workflows/assay-statusgen.yml
-+++ b/.github/workflows/assay-statusgen.yml
-@@ -41,11 +41,24 @@
- # without this they run concurrently and all but the last lose the `git push`
- # race against a moving main ("! [rejected] main -> main (fetch first)"), so
- # main shows red runs indistinguishable from a real regen failure.
--# cancel-in-progress is deliberately FALSE: queue, never cancel — a cancelled
--# regen throws away that push's board rather than merely delaying it.
-+# cancel-in-progress is deliberately FALSE on `main`: queue, never cancel — a
-+# cancelled regen throws away that push's board rather than merely delaying it.
-+#
-+# It is TRUE on a pull-request ref, and the asymmetry is the whole point. The
-+# two halves of this workflow do different things and want opposite answers:
-+#   - `main` runs the REGEN job, which WRITES STATUS.md. It is a single-writer
-+#     job and its work is not reproducible by a later run of a different push,
-+#     so it must never be cancelled. That is the `false` case, unchanged.
-+#   - a pull-request ref runs the LINT job only, which writes nothing. When a
-+#     worker pushes three times in a minute the first two lint runs are already
-+#     answering a question nobody will read — the verdict that matters is the
-+#     one at the current head — and on a saturated runner pool those superseded
-+#     runs are the ones the head's own run is queued behind.
-+# Conditioning the flag on the event keeps the writer uncancellable and drops
-+# only the runs whose answer is already stale.
- concurrency:
-   group: statusgen-board-${{ github.ref }}
--  cancel-in-progress: false
-+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
- 
- # Least-privilege default: the PR lint job needs only read. The push-to-main
- # regen job is the sole thing that commits, so it alone gets contents: write
 --- a/.github/workflows/assay-qualgen.yml
 +++ b/.github/workflows/assay-qualgen.yml
 @@ -47,12 +47,19 @@

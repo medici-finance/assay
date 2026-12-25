@@ -9,6 +9,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/record"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -21,8 +22,13 @@ func autoFlip(c *Call) int {
 		return c.fail("%v", err)
 	}
 	events, skips := gate.Flip(t, c.actor(t, ""))
-	_, bad := c.record(t, events)
-	switch {
+	_, kept, no, bad := each(events, func(es []fact.Event) ([]record.File, error) { return c.record(t, es) })
+	stuck := 0
+	for _, id := range slices.Sorted(maps.Keys(no)) {
+		stuck++
+		c.say("%s REFUSED (stays %s) — %s (problem, author)", id, t.ByID[id].State.Status, no.why(id))
+	}
+	switch events = kept; {
 	case c.DryRun:
 		c.flips(t, events)
 	default:
@@ -36,7 +42,6 @@ func autoFlip(c *Call) int {
 			}
 		}
 	}
-	stuck := 0
 	for _, s := range skips {
 		if b := t.ByID[s.Brief]; s.To != fact.Done || b.Gate != "model" {
 			continue
@@ -83,6 +88,7 @@ func (c *Call) flips(t *tree.Tree, events []fact.Event) {
 			reviews[e.Brief] = append(reviews[e.Brief], e)
 		}
 	}
+	g := gate.New(t)
 	c.say("%d briefs would move, %d of them to done. Nothing was changed.", len(ids), closing)
 	for _, id := range ids {
 		b := t.ByID[id]
@@ -93,14 +99,15 @@ func (c *Call) flips(t *tree.Tree, events []fact.Event) {
 			c.say("  delivered:       %s", landed(t, d))
 		}
 		var runs []*fact.Event
+		seen := g.Counted(b)
 		for _, ch := range b.Checks {
-			if r := b.State.ByCheck[ch.ID]; r != nil && !slices.Contains(runs, r) {
+			if r := seen.State.ByCheck[ch.ID]; r != nil && !slices.Contains(runs, r) {
 				runs = append(runs, r)
 			}
 		}
 		for _, r := range runs {
 			n := 0
-			for _, x := range b.State.ByCheck {
+			for _, x := range seen.State.ByCheck {
 				if x == r {
 					n++
 				}
@@ -168,17 +175,19 @@ func (c *Call) mentions(t *tree.Tree, id fact.ID) {
 		c.say(label + "not known, the forge was not read")
 		return
 	}
-	for _, n := range slices.Sorted(maps.Keys(t.Forge.Issues)) {
-		if i := t.Forge.Issues[n]; strings.EqualFold(i.State, "open") && namesBrief(i.Title+"\n"+i.Body, id) {
-			c.say(label+"issue #%d, %q", n, i.Title)
+	issues, why := t.Forge.ListIssues("issues")
+	for _, i := range issues {
+		if strings.EqualFold(i.State, "open") && namesBrief(i.Title+"\n"+i.Body, id) {
+			c.say(label+"issue #%d, %q", i.Number, i.Title)
 		}
 	}
-	for _, n := range slices.Sorted(maps.Keys(t.Forge.PRs)) {
-		if p := t.Forge.PRs[n]; strings.EqualFold(p.State, "open") && namesBrief(p.Title+"\n"+p.Body, id) {
-			c.say(label+"pull request #%d, %q", n, p.Title)
+	prs, whyPRs := t.Forge.ListPRs("open-prs")
+	for _, p := range prs {
+		if strings.EqualFold(p.State, "open") && namesBrief(p.Title+"\n"+p.Body, id) {
+			c.say(label+"pull request #%d, %q", p.Number, p.Title)
 		}
 	}
-	if why := cmp.Or(t.Forge.Missing["all"], t.Forge.Missing["issues"], t.Forge.Missing["open-prs"]); why != "" {
+	if why := cmp.Or(why, whyPRs); why != "" {
 		c.say(label+"perhaps more, not all was read: %s", why)
 	}
 }

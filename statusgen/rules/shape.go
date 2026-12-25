@@ -45,15 +45,6 @@ func oldNumeric(s string) bool {
 	return len(p) == 1 && digits(n) && (!more || len(tail) == 1 && alnum(tail[0]))
 }
 
-// briefNum is 07 or 07b, or issue-12 for a brief that stands in for an issue.
-func briefNum(s string) bool {
-	if n := len(s); n > 1 && s[n-1] >= 'a' && s[n-1] <= 'z' && digits(s[:n-1]) {
-		return true
-	}
-	i := strings.LastIndex(s, "issue-")
-	return digits(s) || i >= 0 && digits(s[i+len("issue-"):])
-}
-
 func isDate(s string) bool { _, err := time.Parse(time.DateOnly, s); return err == nil }
 func isTime(s string) bool { _, err := time.Parse(time.RFC3339, s); return err == nil }
 func isLine(s string) bool { return strings.TrimSpace(s) != "" && !strings.ContainsAny(s, "\r\n") }

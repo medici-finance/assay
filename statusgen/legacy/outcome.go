@@ -3,6 +3,7 @@ package legacy
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 type outcome struct {
 	TS          time.Time `json:"ts"`
 	Finished    time.Time `json:"finished"`
+	Started     string    `json:"started"`
 	Outcome     string    `json:"outcome"`
 	SHA         string    `json:"sha"`
 	SourceSHA   string    `json:"source_sha"`
@@ -41,7 +43,11 @@ func readOutcomes(raw []Outcome) (out []outcome, prob []string) {
 	seen := map[string]bool{}
 	for _, r := range raw {
 		o := outcome{src: r.Src}
-		if err := json.Unmarshal(r.Raw, &o); err != nil || o.TS.IsZero() {
+		err := json.Unmarshal(r.Raw, &o)
+		if err == nil && o.TS.IsZero() {
+			err = errors.New("it states no time (ts)")
+		}
+		if err != nil {
 			prob = append(prob, fmt.Sprintf("outcome-unreadable: %s: %v", r.Src, err))
 			continue
 		}
@@ -59,6 +65,15 @@ func (o outcome) at() time.Time {
 		return o.Finished.UTC()
 	}
 	return o.TS.UTC()
+}
+
+// started is when the run began, where the record says so and it can be.
+func (o outcome) started() time.Time {
+	at, err := time.Parse(time.RFC3339, o.Started)
+	if at = at.UTC().Truncate(time.Second); err != nil || at.After(o.at()) {
+		return time.Time{}
+	}
+	return at
 }
 
 // source is the commit the checks ran on; sha alone may be the commit that landed the record.
@@ -118,7 +133,7 @@ func (o outcome) event(id fact.ID) fact.Event {
 	if o.Verifier != "" {
 		e.By = parseStamp(o.Verifier).by
 	}
-	e.Run = &fact.Run{Verdict: outcomeWords[o.Outcome], Tool: o.Tool, Model: o.Model, Tier: o.Tier, Blocker: o.blocker()}
+	e.Run = &fact.Run{Verdict: outcomeWords[o.Outcome], Tool: o.Tool, Model: o.Model, Tier: o.Tier, Blocker: o.blocker(), Started: o.started()}
 	for _, r := range o.Rows {
 		e.Run.Checks = append(e.Run.Checks, fact.CheckResult{ID: fmt.Sprint(r.Row), Result: words[r.Result]})
 	}
@@ -136,12 +151,13 @@ func (o outcome) blocker() *fact.Blocker {
 // merge adds to an Evidence run what only its outcome record knows. Where the two
 // disagree the answer further from a pass stands. The rows in only are the record's word alone.
 func (o outcome) merge(e *fact.Event) (only, prob []string) {
-	e.At, e.DateOnly, e.Basis = o.at(), false, fact.Imported
+	e.At, e.DateOnly, e.Basis, e.Mate = o.at(), false, fact.Imported, o.src
 	if src := o.source(); agree(e.Commit, src) {
 		e.Commit = src
 	}
 	r := e.Run
 	r.Tool, r.Model, r.Tier, r.Blocker = cmp.Or(r.Tool, o.Tool), cmp.Or(o.Model, r.Model), cmp.Or(o.Tier, r.Tier), o.blocker()
+	r.Started = o.started()
 	v := outcomeWords[o.Outcome]
 	if r.Verdict != v && r.Verdict != fact.Unknown && v != fact.Unknown {
 		if r.Verdict == fact.Pass && v == fact.Held {

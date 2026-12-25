@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -15,15 +18,24 @@ import (
 
 // refuseConverted keeps the markdown landing shapes off a stream that keeps records.
 func refuseConverted(evidenceRoot string, receipt deskkit.VerifierReceipt) error {
-	stream := briefstore.Stream(receipt.Binding.Brief)
-	if evidenceRoot == "" {
-		evidenceRoot = "."
-	}
-	if !briefstore.Converted(evidenceRoot, stream) {
+	if !briefstore.Converted(firstOf(evidenceRoot, "."), receipt.Binding.Brief) {
 		return nil
 	}
-	return deskkit.Refused("refused: stream " + stream + " keeps records, not Evidence tables: run `statusgen verifyrun <stream>/<NN>` " +
+	return deskkit.Refused("refused: stream " + briefstore.Stream(receipt.Binding.Brief) + " keeps records, not Evidence tables: run `statusgen verifyrun <stream>/<NN>` " +
 		"and land the file it writes with --run-record")
+}
+
+// runPerson is the roster's short name of the person a run is made for. Statusgen writes that
+// name on every target, also where a trailer names the login.
+func runPerson(repo string) (string, error) {
+	p, err := deskkit.ResolvePrincipal("", repo)
+	if err != nil {
+		return "", err
+	}
+	if p.Name == "" {
+		return "", deskkit.Refused("refused: the roster has no short name for the person this run is made for; add one to " + deskkit.EnvHumanLoginMap)
+	}
+	return p.Name, nil
 }
 
 // checkRunRecord returns the path a run record lands at, once the record is the admitted run:
@@ -45,8 +57,8 @@ func checkRunRecord(raw []byte, evidenceRoot, principal string, receipt deskkit.
 		return refuse("is a %s %s event; only a recorded run lands here", e.Basis, e.Kind)
 	case string(e.Brief) != stream+"/"+num:
 		return refuse("is about %s, not the admitted brief %s/%s", e.Brief, stream, num)
-	case e.Commit == "" || e.Commit != b.Source:
-		return refuse("looked at commit %q, not the admitted source %s; run the checks again in the verifier home", e.Commit, b.Source)
+	case e.Commit == "" || e.Commit != receipt.BriefSource():
+		return refuse("looked at commit %q, not the admitted %s of the brief's repository; run the checks again with deskdispatch --run-checks", e.Commit, receipt.BriefSource())
 	case deskkit.FutureTS(e.At.Format(tsLayout), nowFn()):
 		return refuse("is dated %s, more than %s ahead of now", e.At.Format(tsLayout), deskkit.MaxClockSkew)
 	case verifier == "":
@@ -57,6 +69,8 @@ func checkRunRecord(raw []byte, evidenceRoot, principal string, receipt deskkit.
 		return refuse("names %q as the person it was run for, not %q; make it with deskdispatch --run-checks", e.By.For, principal)
 	case b.Tier != "" && e.Run.Tier != b.Tier:
 		return refuse("names tier %q, and the admitted run has tier %q; make it with deskdispatch --run-checks, which takes the tier from the admission", e.Run.Tier, b.Tier)
+	case e.Run.Dispatcher != "" && !deskkit.SameActor(e.Run.Dispatcher, deskkit.RoleAppLoginOrEmpty(deskkit.DispatcherRole)):
+		return refuse("says that %q started the runner, who is not the dispatching desk; make it with deskdispatch --run-checks", e.Run.Dispatcher)
 	case b.Model != "" && e.Run.Model != "" && e.Run.Model != b.Model:
 		return refuse("names model %q, and the admitted run has %q", e.Run.Model, b.Model)
 	}
@@ -68,16 +82,102 @@ func checkRunRecord(raw []byte, evidenceRoot, principal string, receipt deskkit.
 	if err != nil || !native {
 		return fact.Event{}, "", deskkit.Unverifiable("the admitted brief "+b.Brief+" has no typed checks that can be read", err)
 	}
-	hashes := map[string]string{}
+	byID := map[string]fact.Check{}
 	for _, c := range checks {
-		hashes[c.ID] = c.Hash()
+		byID[c.ID] = c
 	}
 	for _, c := range e.Run.Checks {
-		if c.Hash == "" || hashes[c.ID] != c.Hash {
+		if asked, known := byID[c.ID]; !known || asked.Hash() != c.Hash {
 			return refuse("reports check %s, which is not a check of the admitted brief as it is worded; run the checks again", c.ID)
 		}
 	}
+	if err := checkWorkRead(e.Run.Checks, byID, receipt); err != nil {
+		return fact.Event{}, "", err
+	}
 	return e, path.Join(path.Dir(b.Brief), "records", num, e.FileName()), nil
+}
+
+// checkWorkRead: where the work landed in another repository, the run must have read that one with
+// the admitted work in it. Its checkout, the admitted home, says which commit holds which.
+// A run in which no check passed or failed claims nothing about the work and need not have read it.
+func checkWorkRead(results []fact.CheckResult, checks map[string]fact.Check, receipt deskkit.VerifierReceipt) error {
+	b := receipt.Binding
+	if b.Version != 2 {
+		return nil
+	}
+	read, claims := false, false
+	for _, r := range results {
+		claims = claims || r.Result == fact.Pass || r.Result == fact.Fail
+		c := checks[r.ID]
+		if !c.Reads(b.SourceRepo) || len(r.Repos) == 0 {
+			continue
+		}
+		at, pinned, err := stoodAt(r, c, b.SourceRepo, receipt.SourceHome)
+		if err != nil {
+			return err
+		}
+		holds, err := holdsCommit(receipt.SourceHome, at, b.Source)
+		switch {
+		case err != nil:
+			return err
+		case holds:
+			read = true
+		case !pinned: // a check that names its own commit may ask about an older state
+			return deskkit.Refused(fmt.Sprintf("refused: check %s read %s at %s, which does not hold the admitted work %s; "+
+				"run the checks again with deskdispatch --run-checks", r.ID, b.SourceRepo, at, b.Source))
+		}
+	}
+	if claims && !read {
+		return deskkit.Unverifiable(fmt.Sprintf("no check of this run read %s, where the admitted work landed, so the run says nothing about it; "+
+			"a check that tests that work names %s under `repos`", b.SourceRepo, path.Base(b.SourceRepo)), nil)
+	}
+	return nil
+}
+
+// stoodAt is the commit of repo at which check c was run, and whether the check itself asks for it.
+func stoodAt(r fact.CheckResult, c fact.Check, repo, clone string) (at string, pinned bool, err error) {
+	for _, entry := range c.Repos {
+		name, asked, _ := fact.ParseRepo(entry)
+		if !(fact.Check{Repos: []string{entry}}).Reads(repo) {
+			continue
+		}
+		for _, was := range r.Repos {
+			if was.Seal == "" && strings.EqualFold(was.Repo, name) {
+				return was.Commit, was.Commit == asked, nil
+			}
+		}
+		out, err := outcomeGit(clone, "rev-list", "--all", "HEAD").Output()
+		if err != nil {
+			return "", false, deskkit.Unverifiable("cannot read the commits of "+repo+" in "+clone, err)
+		}
+		for commit := range strings.FieldsSeq(string(out)) {
+			if slices.Contains(r.Repos, fact.Beside{Repo: name, Commit: commit}.Sealed()) {
+				return commit, commit == asked, nil
+			}
+		}
+	}
+	return "", false, deskkit.Unverifiable(fmt.Sprintf("check %s does not say at which commit it read %s, or the checkout %s lacks that commit; "+
+		"fetch there and land the record again", r.ID, repo, clone), nil)
+}
+
+// holdsCommit reports whether work is at or one of its ancestors, as the clone has them.
+func holdsCommit(clone, at, work string) (bool, error) {
+	if !deskkit.IsFullSHA(at) {
+		return false, deskkit.Refused(fmt.Sprintf("refused: the run record names %q where a full commit belongs", at))
+	}
+	for _, commit := range []string{at, work} {
+		if err := outcomeGit(clone, "cat-file", "-e", commit+"^{commit}").Run(); err != nil {
+			return false, deskkit.Unverifiable("the checkout "+clone+" does not hold commit "+commit+"; fetch there and land the record again", err)
+		}
+	}
+	err := outcomeGit(clone, "merge-base", "--is-ancestor", work, at).Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	} else if err != nil {
+		return false, deskkit.Unverifiable("cannot compare "+work+" with "+at+" in "+clone, err)
+	}
+	return true, nil
 }
 
 const tsLayout = "2006-01-02T15:04:05Z07:00"
@@ -127,15 +227,22 @@ func cmdRunRecord(localFile, repoSlug, owner, name, branch, root string, dryRun 
 	if err := ac.enterPrep(evidenceRoot); err != nil {
 		return err
 	}
-	if stream := draft.Brief.Stream(); !briefstore.Converted(evidenceRoot, stream) {
-		return deskkit.Refused("refused: stream " + stream + " does not keep records; land its run with --evidence-file and --outcome-record")
+	if !briefstore.Converted(evidenceRoot, string(draft.Brief)) {
+		return deskkit.Refused("refused: stream " + draft.Brief.Stream() + " does not keep records; land its run with --evidence-file and --outcome-record")
 	}
-	principal, err := principalSubjectFn(repoSlug)
+	neighbour := ""
+	if receipt.Binding.Version == 2 {
+		neighbour = receipt.Binding.SourceRepo
+	}
+	if ac.options.roots, err = deskkit.NeighbourRoots(neighbour, receipt.SourceHome); err != nil {
+		return err
+	}
+	principal, err := runPerson(repoSlug)
 	if err != nil {
 		return err
 	}
 	ac.addRecheck(func() error {
-		if again, err := principalSubjectFn(repoSlug); err != nil || again != principal {
+		if again, err := runPerson(repoSlug); err != nil || again != principal {
 			return changedSincePrep("the on-behalf-of principal", err)
 		}
 		return nil
@@ -219,7 +326,7 @@ func cmdRunRecord(localFile, repoSlug, owner, name, branch, root string, dryRun 
 	if ac.draftRoute {
 		return asChange()
 	}
-	res, err := fg.WriteFile(fr, write)
+	res, err := landWrite(fg, fr, write)
 	if err != nil {
 		return err
 	}

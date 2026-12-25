@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -61,19 +62,24 @@ func lapses(p *tree.Brief) (l lapsed) {
 }
 
 // unready says why work that depends on p cannot start, and which checks to run again.
-func unready(p *tree.Brief) (detail string, again []string) {
+func unready(p gate.Counted) (state fact.Result, detail string, again []string) {
 	if p.Gate != "human" || p.State.Status != fact.Implemented {
-		return "it is " + string(p.State.Status), nil
+		return fact.Fail, "it is " + string(p.State.Status), nil
 	}
-	l := lapses(p)
-	also := alsoOwed(p)
+	l := lapses(p.Brief)
+	also := alsoOwed(p.Brief)
 	switch again = l.again(); {
+	case len(again) == 0 && also == "":
+		if r, open := p.Covered(); r == fact.Unknown {
+			return r, strings.Join(open, "; "), nil
+		}
+		return fact.Fail, "a check passed on files that no commit holds", nil
 	case len(again) == 0:
-		return also, nil
+		return fact.Fail, also, nil
 	case also == "":
-		return l.String(), again
+		return fact.Fail, l.String(), again
 	}
-	return l.String() + "; still in the way: " + also, again
+	return fact.Fail, l.String() + "; still in the way: " + also, again
 }
 
 // alsoOwed is what keeps p from counting as passed besides its lapsed checks.
@@ -125,7 +131,7 @@ func reruns(b *Board) []Rerun {
 			}
 			x := at[r.Ref]
 			if x == nil {
-				x = &Rerun{ID: fact.ID(r.Ref), Checks: r.Rerun, Also: alsoOwed(b.t.ByID[fact.ID(r.Ref)])}
+				x = &Rerun{ID: fact.ID(r.Ref), Checks: r.Rerun, Also: alsoOwed(b.gate.Counted(b.t.ByID[fact.ID(r.Ref)]).Brief)}
 				at[r.Ref] = x
 			}
 			x.Holds = append(x.Holds, d.ID)

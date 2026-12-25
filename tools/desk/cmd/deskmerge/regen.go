@@ -69,7 +69,7 @@ func regenerableList() string {
 //
 // This is the answer — the only one deskmerge has — to the failure class a textual
 // conflict check cannot see: two branches, each green on its own, invalid against each
-// other. #912/#913 is the worked example: `emit()` in statusgen/emit.go grew an 8th
+// other. #912/#913 is the worked example: statusgen's `emit()` grew an 8th
 // parameter on main while another green PR still called it with 7 args. No conflict, two
 // green PRs, red main. `go build` on the MERGED tree catches it; nothing short of
 // building the merged tree does.

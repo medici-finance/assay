@@ -23,3 +23,7 @@ statusgen-linux-amd64   REPLACE_WITH_TAG  REPLACE_WITH_SHA256_FROM_RELEASE_CHECK
 # absent the desk tools fall back to this host's platform line above; keep it so
 # every reader agrees on one tag.
 statusgen               REPLACE_WITH_TAG  REPLACE_WITH_SHA256_FROM_RELEASE_CHECKSUMS
+#
+# The decision gate reads pull requests and comments through deskread, which is in the
+# desk-tools archive of the same release. A CI without that job needs no such line.
+desk-tools-linux-amd64  REPLACE_WITH_TAG  REPLACE_WITH_SHA256_FROM_RELEASE_CHECKSUMS

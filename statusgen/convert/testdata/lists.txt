@@ -1,0 +1,516 @@
+# a command
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# the same command
+1 rewritten, 0 added, 0 stuck, 1 unread
+
+# read, and the reader says ok
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 0 unread
+event 1 old-new 12:00 W.
+
+# read, and the reader says fixed
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 0 unread
+event 1 old-new 12:00 W.
+
+# read, and the reader says hold
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: its reviewer holds it back
+
+# read, and the reader says wrong
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: its reviewer refused it
+
+# read, and the reader says none
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: its reviewer refused it
+
+# waits for its owner
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: its owner has to agree first
+
+# the last that fits counts
+1 ci run=make z
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+left: a/01 check 1: its reviewer holds it back
+
+# nobody could say
+0 rewritten, 0 added, 1 stuck, 0 unread
+
+# nobody could say, then somebody did
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# somebody did, then nobody could say
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# no such brief
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/02 check 1: there is no such brief to convert
+
+# a brief with records
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: there is no such brief to convert
+
+# another row
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# no row
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: the brief no longer has the row it was written from
+
+# no such check
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 9: the brief no longer has the row it was written from
+
+# on a decision, and the old one was wrong
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+decision 4: a/01 check 1: W.
+event 1 old-new 12:00 The old check was wrong: It never ran. W.
+
+# on a decision, twice the same
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+decision 4: a/01 check 1: W.
+event 1 old-new 12:00 W.
+
+# private
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 
+
+# in our place
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: it reads a repository that would stand where this one does
+
+# a part in our place
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: it reads a repository that would stand where this one does
+
+# tags, needs and a place
+1 ci run=make y env=host::ASSAY_TEST_A tags=risk-bearing needs=forge
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# in another place, said before
+1 ci run=make y env=host:box
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# nothing expected
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: no matcher says what a pass is
+
+# no class
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: "check" is not a class
+
+# nothing to do with a check
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: "drop" is not a thing to do with a check
+
+# parts without a split
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: only a split has parts
+
+# for a person
+1 human target=`make x` text=What to look at: the page
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# for a person, with a command and variables
+1 human run=make y target=the laptop
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# for a person, but not
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: it is said to be for a person and has the class ci
+
+# for a person, on one machine without a command
+1 human target=`make x`
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# for a model
+1 model target=Is it good?
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# for a model, without words
+1 model target=`make x`
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# for a model, with a command and nothing expected
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: no matcher says what a pass is
+
+# for a model, with a command
+1 model run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# for a model, without a command and something expected
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: it has no command
+
+# in words only
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: it has no command
+
+# in new words
+1 ci run=make y text=It builds.
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# on one machine
+1 ci run=make y target=the cluster
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+
+# what a person judges stays his
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 2: a person judges it, and that may not change here
+
+# what a person judges, in other words
+1 rewritten, 0 added, 0 stuck, 1 unread
+2 human target=Read it twice.
+event 2 old-new 12:00 W.
+
+# in two
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+1b model target=Is it good?
+event 1 old-new 12:00 W.
+event 1b none-new 12:00 W.
+
+# in one
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: it is split into less than two parts
+
+# in two of one name
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: two parts have the id 1
+
+# in two, one with the name of another check
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: there is a check 2 already
+
+# in two, one for nobody
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: it has no command
+
+# in two, one still without a command
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+1b ci target=Is it good?
+event 1 old-new 12:00 W.
+event 1b none-new 12:00 W.
+
+# in two, one with nothing expected
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: no matcher says what a pass is
+
+# in two, neither with the old name
+1 rewritten, 0 added, 0 stuck, 1 unread
+1a ci run=make y
+1b model target=Is it good?
+event 1 old-none 12:00 W.
+event 1a none-new 12:00 W.
+event 1b none-new 12:00 W.
+gone 1
+
+# in two, and one part again
+1 ci run=make y
+1b ci run=make z text=Is it good?
+2 rewritten, 0 added, 0 stuck, 2 unread
+event 1 old-new 12:00 W.
+event 1b none-new 12:00 V.
+
+# a person's in two, and a part again
+1 rewritten, 0 added, 0 stuck, 1 unread
+2 human target=Read.
+2b human target=Look.
+event 2 old-new 12:00 W.
+event 2b none-new 12:00 W.
+left: a/01 check 2b: a person judges it, and that may not change here
+
+# in two, and one part taken over by the other
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 U.
+left: a/01 check 1b: the brief no longer has the row it was written from
+
+# in three, and one part taken over by another
+1 ci run=make y
+1c ci run=make z
+3 rewritten, 0 added, 0 stuck, 3 unread
+event 1 old-new 12:00 W. Of its part 1b: Check 1c asks its questions now. V.
+event 1c none-new 12:00 U.
+
+# a part again, said before the split
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+1b model target=Is it good?
+event 1 old-new 12:00 W.
+event 1b none-new 12:00 W.
+left: a/01 check 1b: the brief no longer has the row it was written from
+
+# taken over
+1 ci run=make y && make z
+2 rewritten, 0 added, 0 stuck, 2 unread
+event 1 old-new 12:00 W.
+event 2 old-none 12:00 Check 1 asks its questions now. V.
+gone 2
+
+# taken over by a check nobody rewrote
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 2: no rewritten check takes its questions over
+
+# taken over by one that is held
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: its reviewer holds it back
+left: a/01 check 2: no rewritten check takes its questions over
+
+# taken over by itself
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: no rewritten check takes its questions over
+
+# taken over by none
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: no rewritten check takes its questions over
+
+# taken over by one that the brief does not have
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 2: no rewritten check takes its questions over
+left: a/01 check 8: the brief no longer has the row it was written from
+
+# added
+0 rewritten, 1 added, 0 stuck, 1 unread
+3 model target=Two words?
+event 3 none-new 12:00 The brief asks this of its reader, and until now no check did.
+
+# added with a reason
+0 rewritten, 1 added, 0 stuck, 1 unread
+3 model target=Two words?
+decision 4: a/01 check 3: Because.
+event 3 none-new 12:00 Because.
+
+# added to a brief that is done
+0 rewritten, 0 added, 0 stuck, 0 unread
+
+# added to a brief that is withdrawn
+0 rewritten, 0 added, 0 stuck, 0 unread
+
+# added to a brief that is verified
+0 rewritten, 1 added, 0 stuck, 1 unread
+3 model target=Two words?
+event 3 none-new 12:00 The brief asks this of its reader, and until now no check did.
+
+# added without a name
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check  : it needs an id that no other check of the brief has
+
+# added under a name in use
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 2: it needs an id that no other check of the brief has
+
+# added as a command
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 3: only a question in words, of the class model, can be added
+
+# added with an expectation
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 3: only a question in words, of the class model, can be added
+
+# added for a person
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 3: only a question in words, of the class model, can be added
+
+# added without words
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 3: only a question in words, of the class model, can be added
+
+# added from words that are gone
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 3: the brief no longer has the words it was taken from
+
+# words
+0 rewritten, 0 added, 0 stuck, 0 unread
+decision 4: a/01 docs/streams/a/brief-01.md: Said so.
+edited: a/01, for w: "quick" is now "fast"
+wrote docs/streams/a/brief-01.md
+
+# words of a check
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+by hand: a/01, for check 1: say more
+edited: a/01, for 1: "quick" is now "fast"
+event 1 old-new 12:00 W.
+left: a/01 edit for 1: its old words do not stand exactly once in the brief
+wrote docs/streams/a/brief-01.md
+
+# words of a check, and an edit of its own
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+decision 4: a/01 docs/streams/a/brief-01.md: Said so.
+edited: a/01, for 1: "quick" is now "swift"
+event 1 old-new 12:00 W.
+wrote docs/streams/a/brief-01.md
+
+# words of a check, and an edit for another
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+decision 4: a/01 docs/streams/a/brief-01.md: Said so.
+edited: a/01, for 1: "quick" is now "fast"
+edited: a/01, for 2: "more" is now "less"
+event 1 old-new 12:00 W.
+wrote docs/streams/a/brief-01.md
+
+# words that are held
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check w: its reviewer holds it back
+
+# words that are not there
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: its old words do not stand exactly once in the brief
+
+# words that are there twice
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: its old words do not stand exactly once in the brief
+
+# a title
+0 rewritten, 0 added, 0 stuck, 0 unread
+decision 4: a/01 docs/streams/a/brief-01.md: Said so.
+edited: a/01, for w: "title: One" is now "title: Two"
+wrote docs/streams/a/brief-01.md
+
+# no title
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: it adds or takes away title
+
+# a gate
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: it changes a part of the frontmatter that decides something
+
+# a field that cannot be read
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: the frontmatter cannot be read with its new words
+
+# an end of the fields
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: the frontmatter cannot be read with its new words
+
+# a row
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: it changes a table that checks or runs are read from
+
+# a page
+0 rewritten, 0 added, 0 stuck, 0 unread
+decision 4: a/01 docs/page.md: Said so.
+edited: a/01, for w: "Old" is now "New"
+wrote docs/page.md
+
+# a page, twice there
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: its old words do not stand exactly once on the page
+
+# a page's fields
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: it changes the frontmatter, a table, a mark or the state of the page
+
+# a page's table
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: it changes the frontmatter, a table, a mark or the state of the page
+
+# a page's mark
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 edit for w: it changes the frontmatter, a table, a mark or the state of the page
+
+# a page that is gone
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check w: its page cannot be read
+
+# a brief as a page
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check w: it edits the file of a/01 as if that were a page
+
+# code as a page
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check w: only a page in docs can be edited beside the brief
+
+# a page outside
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check w: only a page in docs can be edited beside the brief
+
+# a page beside docs
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check w: only a page in docs can be edited beside the brief
+
+# a page of a check
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 12:00 W.
+left: a/01 check 1: only a page in docs can be edited beside the brief
+
+# a ruling
+0 rewritten, 0 added, 0 stuck, 0 unread
+linked: a/01: https://github.com/o/here/issues/7#issuecomment-12
+wrote docs/streams/a/brief-01.md
+
+# a ruling that is held
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check r: its reviewer holds it back
+
+# a ruling on another issue
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check r: its link is not to a comment on that issue of this repository
+
+# a ruling elsewhere
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check r: its link is not to a comment on that issue of this repository
+
+# a ruling in no comment
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check r: its link is not to a comment on that issue of this repository
+
+# a ruling with more behind it
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check r: its link is not to a comment on that issue of this repository
+
+# a ruling where one is
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check r: it names a decision issue or a ruling already
+
+# a ruling where an issue is
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check r: it names a decision issue or a ruling already
+
+# without a history
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 00:00 W.
+
+# with an empty history
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 00:00 W.
+
+# after the last event
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+event 1 old-new 13:00 W.
+event 2 none-none 11:00 
+event 2 none-none 13:00 
+

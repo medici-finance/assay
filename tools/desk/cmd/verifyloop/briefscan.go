@@ -47,6 +47,7 @@ type briefRow struct {
 	// Set for a brief of a converted stream: its last run stands where the sidecar and the
 	// Evidence section stood, and covered means every current check passed.
 	record, covered bool
+	doubt           string // why a covering pass may still not count, when only the forge can say
 	checks          []fact.Check
 	git             *gitcore.Repo // reads the run's commit in this process; nil starts git instead
 	run             *fact.Event
@@ -186,7 +187,7 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 		if !e.IsDir() {
 			continue
 		}
-		if briefstore.Converted(root, e.Name()) {
+		if briefstore.StreamConverted(root, e.Name()) {
 			native, err := board.rows(e.Name())
 			if err != nil {
 				return nil, fmt.Errorf("records of %s: %w", e.Name(), err)
@@ -394,6 +395,9 @@ func yesNo(b bool) string {
 // recordsKey marks an item whose brief keeps records, so a run lands as a record.
 const recordsKey = "records"
 
+// doubtKey says why a pass that covers every check may still not count.
+const doubtKey = "pass_doubt"
+
 // holdKey says why no run can move the brief: a human has to rule first.
 const holdKey = "hold"
 
@@ -410,7 +414,7 @@ func workClass(r briefRow) int {
 var sepRe = regexp.MustCompile(`^\s*\|?\s*-{2,}`)
 
 // parseStreamTable extracts the stream name (frontmatter `stream:`) and the brief-table rows
-// from a stream README. It mirrors statusgen/parse.go's column-by-header approach: it finds
+// from a stream README. It mirrors statusgen's column-by-header approach: it finds
 // the pipe table whose header carries both "brief" and "status", then reads rows by column
 // name so column order/extra columns do not matter.
 func parseStreamTable(content, dirName string) (string, []briefRow) {

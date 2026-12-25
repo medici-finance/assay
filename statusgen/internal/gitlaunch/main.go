@@ -41,9 +41,10 @@ type inventory struct {
 	Sites   []site            `json:"sites"`
 }
 
-// These are the existing native seams plus typed adapters that retain explicit
-// unsupported-profile branches. Both direct calls and aliases are inspected.
-var nativeSeams = map[string]bool{"historyGit": true, "gitOut": true, "git": true, "coverageGit": true, "gitShowObject": true, "gitMergeBaseOut": true, "provenanceShowObject": true, "repoTopLevel": true, "provenanceRepoTop": true, "provenanceParents": true, "provenanceRootPrefix": true, "gitCurrentSHA": true, "isShallowRepository": true, "gitHeadOutput": true, "gitShallowOutput": true, "gitPrefixOutput": true, "baselineGit": true}
+// nativeSeams are the functions that hand their arguments to git: tree.GitCmd, the one for this
+// repository, and the ones named git around it, in runner and in cli. A call counts under any
+// receiver or package, since these names are used for nothing else.
+var nativeSeams = map[string]bool{"git": true, "gitBytes": true, "GitCmd": true, "baselineGit": true}
 
 type bindings struct {
 	info   *types.Info
@@ -231,8 +232,15 @@ func scanFiles(sources map[string][]byte) ([]site, error) {
 					if fn, ok := obj.(*types.Func); ok && fn.Pkg() != nil && fn.Pkg().Path() == "os/exec" {
 						command = fn.Name()
 					}
-					if id, ok := fun.(*ast.Ident); ok && nativeSeams[id.Name] {
-						kind = "seam"
+					switch fn := fun.(type) {
+					case *ast.Ident:
+						if nativeSeams[fn.Name] {
+							kind = "seam"
+						}
+					case *ast.SelectorExpr:
+						if nativeSeams[fn.Sel.Name] {
+							kind = "seam"
+						}
 					}
 					index := -1
 					if command == "Command" {

@@ -20,7 +20,7 @@ negotiation and consumers in §10 exist. A draft MUST NOT veto approved work.
 
 This revision is based on Assay main `866a169aecab730e1acdaad7cbe57f9c41af8553`:
 `spec/brief-v1.md`, `spec/lifecycle-v1.md`, `spec/registers-v1.md`,
-`spec/context-handoff-v1.md`, `statusgen/parse.go`, `statusgen/model.go`, and the
+`spec/context-handoff-v1.md`, the stream reader of that time, and the
 `author-spec`, `author-brief` and `trace-path-to-live` skills. The current stream parser
 has no milestone declaration; brief dependency grammar names briefs, not milestones.
 The initiating stream review found that waves often group implementation order rather
@@ -103,7 +103,7 @@ typed keys MUST be diagnosed, rather than silently ignored.
 | `schema` | string | Exactly `milestone-v1`. |
 | `milestone` | string | Full colon-only ID `<cell>:<repo>:<stream>:m-<NN>` from §2; owning root must agree. |
 | `contract-version` | integer | Positive promise version. |
-| `title` | string | A plain-language useful outcome, not only “m-03” or a wave label. |
+| `title` | string | A plain-language useful outcome, not only an ID in any form of §2 (`m-03`, `<stream>:m-03`, the full ID) or a wave label (`wave 3`, `w3`, in any case). |
 | `owner` | string | Accountable role or team; confers no approval authority. |
 | `sources` | array[string] | Nonempty canonical spec/decision references; pin material revisions in the body. Reuse existing REQ IDs where applicable. |
 | `contributes` | array[string] | Full colon-only `:b-<NN>[@<version>]` references from §2, unique by logical brief identity within this record; required completion work. Empty is permitted for an existing capability, with justification and evidence. |
@@ -352,7 +352,7 @@ coordinated readers are qualified.
 
 ## Record loader implementation
 
-statusgen milestone discovery (`statusgen/milestones.go`) is the record reader for §2–§3.
+statusgen milestone discovery (`statusgen/tree/list.go`) is the record reader for §2–§3.
 It is not advertised: statusgen's reader-capabilities document still omits
 `milestone-v1`. The loader assesses each opted-in stream's `reader-requirements`
 against that same advertisement before reading anything, so until the capability is
@@ -412,10 +412,6 @@ evidence path that is absolute or escapes the repository refuses the record. Rec
 carry identities, versions, criterion IDs and paths only: no body text, credentials,
 or private repository names behind unpublished aliases enter the plan.
 
-The tests `TestMilestoneRecords` and `TestMilestoneUnknownCoverage` exercise this
-contract; `statusgen/testdata/milestone-support/03-mutations.json` holds their executable
-mutation controls.
-
 ## Combined graph implementation
 
 statusgen builds the §4–§5 combined graph in the pure `statusgen/evaluation` package
@@ -423,7 +419,7 @@ statusgen builds the §4–§5 combined graph in the pure `statusgen/evaluation`
 the scanned briefs with their own `depends` and `requires-milestones`, the loaded
 milestone records, and a read-only source port that observes a contributor at its own
 root's selected source snapshot. It does not fetch, claim, approve or write. The
-statusgen adapter (`statusgen/milestonegraph.go`) maps the scan onto those values after
+statusgen adapter (`statusgen/report/milestone/plan.go`) maps the scan onto those values after
 every root is read, so a cycle that crosses roots is visible.
 
 **Edges.** A brief points to each brief it `depends` on and to each milestone version it
@@ -465,22 +461,21 @@ at the milestone they come from, and deduplicated, so a lattice of shared prereq
 stays linear in the records. A start gate's hold reason lists at most 20 entries and
 counts the rest.
 
-The tests `TestMilestoneMixedGraph`, `TestMilestoneGraphUnknowns` and
-`TestMilestoneLatticeStaysLinear` exercise this
-contract on the §4 example (`statusgen/testdata/milestone-support/05/`);
-`statusgen/testdata/milestone-support/05-mutations.json` holds their executable mutation
-controls. Exporting milestone nodes from `--graph`, stream and deskboard views, dispatch
+`TestPlan` in `statusgen/report/milestone` exercises this contract.
+Exporting milestone nodes from `--graph`, stream and deskboard views, dispatch
 checks and report views remain later work; acceptance/readiness follow below.
 
 ## Receipt adapter implementation — milestone-support/06
 
 The approved [DR-milestone-support-06](../docs/streams/decisions/DR-milestone-support-06.md)
-is implemented by `domain.AssessMilestone` and the statusgen host seam
-`readMilestoneAcceptance` in `milestoneacceptance.go`. The public domain API accepts
+is implemented by `domain.AssessMilestone` (`statusgen/domain/milestone.go`) and its reader
+`ReadReceipt` (`statusgen/report/milestone/receipt.go`). The public domain API accepts
 explicit normalized values and returns immutable historical receipt references plus
 present `supported`, `blocked` or `unknown` applicability, with both blockers and
 unknowns retained. It grants no effect admission. Readiness integration is described below;
-dispatch/pickup remains /10. No acceptance capability is advertised or activated.
+dispatch/pickup remains /10. No acceptance capability is advertised or activated: nothing
+installs the reader's `Sources`, so for every milestone it could not be checked whether it was
+accepted. An `accepted` that somebody typed in a record is no proof.
 
 An explicitly selected repository Evidence file contains `MilestoneManifest` with
 schema `milestone-receipt-v1`. Its bytes are compact JSON with sorted object keys,
@@ -505,7 +500,7 @@ verifier, time and environment. Prerequisites bind exact milestone version, mani
 digest, decision pointer and environment/interface/profile; this bounded adapter
 requires exact profile equality and invents no compatibility conversion.
 
-The host obtains the existing `MilestoneRecord` at the manifest's contract snapshot,
+The reader parses the milestone record at the manifest's contract snapshot with the record loader,
 and the authority policy selected by its Acceptance authority section. The policy
 artifact uses `milestone-authority-v1`: `schema`, exact `milestone`, bound
 `decision-issue`, authorized `humans`, existing
@@ -521,14 +516,15 @@ The entire unedited human comment is a `MilestoneDecisionPayload` JSON object:
 `reject`, `hold`, `revoke` and `supersede`. A successor must name its exact replaced
 repository/issue/comment/content-digest pointer. The same-repository issue explicitly
 carries `<!-- milestone-decision: <canonical milestone@version> -->`; DR/brief markers
-are insufficient. Existing `resolveRulingOn` authentication, author mapping, bot,
-parent-issue, unedited-comment and named-record checks all remain in use, with a
-separate milestone issue-binding predicate. Its legacy consumers are unchanged.
+are insufficient. The comments come from the forge snapshot, and `gate.Rulings` says who wrote
+each: a person of the human map, by forge id. Software, a comment posted by software on a
+person's behalf and an edited comment decide nothing.
 Duplicate/unknown payload fields are refused and unknown versions remain unknown.
 Actor corroboration, discussion prose, issue closure and completed work never accept.
 
 Trusted host composition supplies exact historical verification records and selected
-provenance. Actual brief evidence uses `domain.Assess`, `EvaluateDuty` and `Corroborate`;
+provenance. Whether a brief's checks pass at the exact candidate is the word of the gate that
+judges briefs; `EvaluateDuty` and `Corroborate` then say who made the evidence;
 no milestone is coerced into WorkIdentity or given a fabricated workflow instance.
 The existing identity owner must select the acceptor's accountable lineage; a login,
 key or issuer is insufficient. Missing selectors, lineage or evidence-only criteria
@@ -544,52 +540,43 @@ An exact authorized restricting successor with overlapping contributor lineage a
 holds current applicability, while separation remains mandatory for acceptance. Different-target revocations do not revoke this
 receipt; conflicting authorized successors make present applicability unknown alongside
 known holds. Complete decision-thread coverage is mandatory; missing pages cannot prove
-no revocation. Accepted history remains addressable after revocation, evidence loss,
+no revocation. The host lists the comments that it knows were posted on the issue; one that is gone
+is an unknown hold, because the forge does not say that a comment was deleted. Accepted history remains addressable after revocation, evidence loss,
 expiry or subject change. Current applicability additionally checks every selected
 Evidence pointer, exact source/subject, explicit evaluator and time bounds, prerequisite
 availability and shared `readercaps.Assess`; no freshness duration is defaulted.
 
-`TestMilestoneAcceptSubject` and `TestMilestoneRevocation` exercise the real host,
-loader, ruling and verification seams. `testdata/milestone-support/06-mutations.json`
-records executable compiling faults, including the planted second-contributor evidence
-substitution and protected-source checks below the host seam. Fixture observations
-are not human outcome acceptance or live-state qualification.
+`TestMilestoneAcceptSubject`, `TestMilestoneRevocation` and `TestMilestoneReceiptUnread` in
+`statusgen/report/milestone` exercise the reader, the record loader, the authorship of comments
+and the assessment, including the planted second-contributor evidence substitution and the
+protected-source checks below the reader. Fixture observations are not human outcome acceptance
+or live-state qualification.
 
 
 ## Readiness implementation — milestone-support/07
 
-[DR-milestone-support-07](../docs/streams/decisions/DR-milestone-support-07.md)
-approves `evaluation.EvaluateReadiness`. Its optional `EligibilityInput.Milestones`
-contains the normalized combined graph, explicitly selected subjects, plain present
-acceptance observations and root/plan coverage gaps. `EvaluateEligibility` projects
-the same result; absent milestone input keeps the legacy wire bytes unchanged.
+[DR-milestone-support-07](../docs/streams/decisions/DR-milestone-support-07.md) approves one
+readiness result over the combined graph. `statusgen/report/milestone` (`graph.go`) computes it for
+the milestone report, and `statusgen/board` (`edges.go`) reads the same records for a brief's own
+start gates.
 
-Each outcome reports separate remaining-work count/list, completion requirements
-met, acceptance outstanding, accepted-for-subject, current availability, history
-count, typed holds, nearest blocking heads and incomplete coverage. Remaining work
-traverses contributing and prerequisite milestone records and deduplicates canonical
-brief identities. Implemented and verified work stays unfinished. Withdrawn work
-is a blocker, never progress. Missing pins, records, subjects and observations stay
-unknown; known blockers are retained alongside unknowns. Completion additionally
-requires current acceptance of every prerequisite for the consuming environment,
-interface and workload profile. Accepted history alone never releases a gate.
+Each outcome reports separate remaining-work count and list, completion, acceptance, current
+availability, typed holds and incomplete coverage. Remaining work goes through contributing and
+prerequisite milestones and names each brief once. Implemented and verified work stays unfinished.
+Withdrawn work is a blocker, never progress. Missing pins, records and observations stay unknown;
+known blockers are kept beside unknowns. Completion also requires that every prerequisite is
+accepted.
 
-The host maps `domain.MilestoneAssessment`; it does not derive acceptance again.
-An exact subject token hashes the entire selected domain subject, including artifact
-and configuration identity. `Subjects` selects one exact subject per milestone for
-this evaluation; callers evaluating another subject must supply another explicit
-input. Wrong-version/subject observations cannot satisfy, duplicate matching
-observations are unknown, and revoked/superseded history stays unsatisfied.
+`milestone.Accepted` puts a `domain.MilestoneAssessment` in the words of the report and does not
+derive acceptance again: `accepted` only when the assessment is supported and nothing about it is
+unknown; a revoked or superseded receipt is never `accepted`; where anything could not be checked
+it says nothing, and the report then shows could-not-check. The report takes these answers by
+milestone reference in `Request.Accepted`; no caller fills it yet.
 
-Only the brief's explicit start gates are appended to `Gates`. The gate is satisfied
-only for supported current availability and exact acceptance; it removes no other
-hold. An absent pre-resolved state still fails closed through the existing edge
-resolver. The host retains the canonical result for reporting; parked/paused work
-is visible in required heads and remains excluded by existing Next-up policy.
-No CLI envelope, production selector, reader advertisement or admission authority
-is added. Operational selection/activation remains with /10 and /14.
+Only the brief's explicit start gates hold its start. While no receipt source is installed, such a
+gate is never satisfied: a contributor that is not done fails it, and otherwise it could not be
+checked. It removes no other hold. No CLI envelope, production selector, reader advertisement or
+admission authority is added. Operational selection and activation remain with /10 and /14.
 
-`TestMilestoneEligibility` and `TestNextupMilestoneCoverage` exercise the public
-owner and host/Next-up flow. The declared compiling faults are in
-`statusgen/testdata/milestone-support/07-mutations.json`; the shared bounded runner
-is invoked by `07-mutate.py` after committing the source.
+`TestMilestone` and `TestMilestoneStates` in `statusgen/board`, and `TestReport` and
+`TestMilestoneAccepted` in `statusgen/report/milestone`, exercise this.

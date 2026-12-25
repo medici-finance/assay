@@ -7,8 +7,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/medici-finance/assay/statusgen/internal/testschema"
 )
 
 func provFixture(t *testing.T, name string) Provenance {
@@ -24,16 +22,54 @@ func provFixture(t *testing.T, name string) Provenance {
 	return p
 }
 
-// currentAssessment runs the real /28 flow so every duty check binds to a
-// current assessment of candidate A, never a hand-built one.
+// currentAssessment is a judgement of the candidate that the fixtures are about.
 func currentAssessment(t *testing.T) (Record, Assessment) {
 	t.Helper()
-	r := fixture(t, "valid/candidate-a")
-	a, e := Assess(r, observations(r))
-	if e != nil {
-		t.Fatal(e)
+	p := provFixture(t, "valid/author")
+	r := Record{Work: p.Work, Candidate: p.Candidate, Generation: Generation{1, 1},
+		Acceptance: &AcceptanceBinding{p.Contract.Version, p.Contract.Digest, p.Candidate}}
+	return r, Assessment{r.Work, r.Candidate, p.Contract.Version, p.Contract.Digest, 1}
+}
+
+// An assessment counts for the work, candidate, definition and round it was made of, and for no other.
+func TestAssessmentIsOfThisSubject(t *testing.T) {
+	r, a := currentAssessment(t)
+	if err := a.CheckCurrent(r); err != nil {
+		t.Fatal(err)
 	}
-	return r, a
+	for _, c := range []struct {
+		code string
+		edit func(*Record, *Assessment)
+	}{
+		{"work-identity", func(r *Record, a *Assessment) { r.Work.Brief = "build/07"; a.Work = r.Work }},
+		{"instance-identity", func(r *Record, a *Assessment) { r.Work.Instance = "example-07"; a.Work = r.Work }},
+		{"instance-identity", func(r *Record, a *Assessment) { r.Work.Node = "inst-other-07.verify"; a.Work = r.Work }},
+		{"instance-identity", func(r *Record, a *Assessment) { r.Work.Node += ".x"; a.Work = r.Work }},
+		{"attempt-identity", func(r *Record, a *Assessment) { r.Work.Attempt = r.Work.Node + ".a0"; a.Work = r.Work }},
+		{"attempt-identity", func(r *Record, a *Assessment) { r.Work.Attempt = r.Work.Instance + ".other.a1"; a.Work = r.Work }},
+		{"candidate-object", func(r *Record, a *Assessment) { r.Acceptance = nil; r.Candidate.Commit = "main" }},
+		{"candidate-object", func(r *Record, a *Assessment) { r.Acceptance.Candidate.Commit = "main" }},
+		{"candidate-mismatch", func(r *Record, a *Assessment) {
+			r.Candidate.Commit = strings.Repeat("9", 40)
+			a.Candidate = r.Candidate
+		}},
+		{"acceptance-shape", func(r *Record, a *Assessment) { r.Acceptance.Version = 0; a.AcceptanceVersion = 0 }},
+		{"acceptance-shape", func(r *Record, a *Assessment) { r.Acceptance.Digest = "none"; a.AcceptanceDigest = "none" }},
+		{"generation-shape", func(r *Record, a *Assessment) { r.Generation = Generation{}; a.Generation = 0 }},
+		{"stale-generation", func(r *Record, a *Assessment) { r.Generation.Requested = 2; a.Generation = 2 }},
+		{"stale-generation", func(r *Record, a *Assessment) { r.Generation = Generation{2, 2} }},
+		{"assessment-subject", func(r *Record, a *Assessment) { a.Work.Attempt = a.Work.Node + ".a2" }},
+		{"assessment-subject", func(r *Record, a *Assessment) { a.Candidate.Tree = strings.Repeat("9", 40) }},
+		{"assessment-acceptance", func(r *Record, a *Assessment) { r.Acceptance = nil }},
+		{"assessment-acceptance", func(r *Record, a *Assessment) { a.AcceptanceVersion++ }},
+		{"assessment-acceptance", func(r *Record, a *Assessment) { a.AcceptanceDigest = "sha256:" + strings.Repeat("0", 64) }},
+	} {
+		t.Run(c.code, func(t *testing.T) {
+			r, a := currentAssessment(t)
+			c.edit(&r, &a)
+			requireCode(t, a.CheckCurrent(r), c.code)
+		})
+	}
 }
 
 func review(min string) DutyPolicy {
@@ -71,7 +107,6 @@ func wantDuty(t *testing.T, got DutyResult, state string, reasons ...string) {
 	}
 }
 
-// regression: graph-execution/31
 func TestDutyPrincipals(t *testing.T) {
 	author := provFixture(t, "valid/author")
 	cases := []struct {
@@ -96,7 +131,6 @@ func TestDutyPrincipals(t *testing.T) {
 	}
 }
 
-// regression: graph-execution/31
 func TestDutySponsor(t *testing.T) {
 	author := provFixture(t, "valid/author")
 	sponsor := provFixture(t, "valid/review-sponsor")
@@ -118,7 +152,6 @@ func TestDutySponsor(t *testing.T) {
 	wantDuty(t, evalDuty(t, weak, "valid/author", "valid/review-sole-human"), "unsatisfied", "proof-uncorroborated", "principal-overlap")
 }
 
-// regression: graph-execution/31
 func TestProofClass(t *testing.T) {
 	author := DutyPolicy{Duty: "author", Against: []string{}, MinProof: "attested"}
 	wantDuty(t, evalDuty(t, author, "valid/author"), "satisfied")
@@ -184,7 +217,6 @@ func newSource(items ...Provenance) trustedSource {
 	return s
 }
 
-// regression: graph-execution/31
 func TestDutyEvidenceFlow(t *testing.T) {
 	r, a := currentAssessment(t)
 	author, overlap := provFixture(t, "valid/author"), provFixture(t, "valid/review-overlap")
@@ -285,10 +317,10 @@ func sameSet(a, b []string) bool {
 	return true
 }
 
-// regression: graph-execution/31
 func TestProvenanceSchema(t *testing.T) {
-	s := testschema.Load(t, "../../schemas/evidence-provenance-v1.json")
-	defs := s.Root["$defs"].(map[string]any)
+	s := readSchema(t, "evidence-provenance-v1")
+	onlyKnownKeys(t, s)
+	defs := s["$defs"].(map[string]any)
 	spec, e := os.ReadFile("../../spec/evidence-provenance-v1.md")
 	if e != nil {
 		t.Fatal(e)
@@ -299,7 +331,7 @@ func TestProvenanceSchema(t *testing.T) {
 		}
 	}
 	// Work and candidate are /28's definitions, not a second identity scheme.
-	base := testschema.Load(t, "../../schemas/verification-domain-v1.json").Root["$defs"].(map[string]any)
+	base := readSchema(t, "verification-domain-v1")["$defs"].(map[string]any)
 	for _, name := range []string{"work-identity", "candidate"} {
 		if !reflect.DeepEqual(defs[name], base[name]) {
 			t.Fatalf("%s drifts from verification-domain-v1", name)
@@ -311,7 +343,7 @@ func TestProvenanceSchema(t *testing.T) {
 	// Every Go field is a schema property and every property is mandatory.
 	types := map[string]any{"": Provenance{}, "actor": Actor{}, "contract-binding": ContractBinding{}, "capture": Capture{}, "environment": Environment{}, "corroboration": Corroboration{}}
 	for name, v := range types {
-		node := s.Root
+		node := s
 		if name != "" {
 			node = defs[name].(map[string]any)
 		}
@@ -338,7 +370,7 @@ func TestProvenanceSchema(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if e := s.Accepts(data); (e != nil) != (kind == "invalid") {
+			if e := accepts(s, data); (e != nil) != (kind == "invalid") {
 				t.Fatalf("schema verdict: %v, want invalid %v", e, kind == "invalid")
 			}
 			if kind == "invalid" {

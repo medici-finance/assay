@@ -50,7 +50,7 @@ import (
 
 // dispatchView is the shape `statusgen --next-up` emits per root (mirrors the
 // statusgen-side struct of the same name). The held-back counts travel WITH the
-// rows so an empty `rows` is never bare — see statusgen/dispatchqueue.go.
+// rows so an empty `rows` is never bare in statusgen's own queue.
 type dispatchView struct {
 	Handoffs          []dispatchHandoff  `json:"handoffs,omitempty"`
 	Repo              string             `json:"repo"`

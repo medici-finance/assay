@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -77,7 +78,7 @@ func TestLandingCommitReceipt(t *testing.T) {
 				if !strings.Contains(detail, commit) || strings.Contains(detail, "file-blob") || strings.Contains(detail, "later-commit") {
 					t.Fatalf("wrong commit receipt: %s", detail)
 				}
-				if len(f.getCommitSHAs) != 1 || f.getCommitSHAs[0] != commit {
+				if len(f.getCommitSHAs) == 0 || slices.ContainsFunc(f.getCommitSHAs, func(sha string) bool { return sha != commit }) {
 					t.Fatalf("attributed another object: %v", f.getCommitSHAs)
 				}
 			})
@@ -97,4 +98,49 @@ func TestWriteNoopReceipt(t *testing.T) {
 	if e.Result != deskkit.ResultNoop || strings.Contains(e.Detail, "committed") || f.getCommitCalls != 0 {
 		t.Fatalf("noop became a commit: %+v calls=%d", e, f.getCommitCalls)
 	}
+}
+
+// The commit that landed must hold the judged bytes, each of them, and nothing beside them.
+func TestLandWrite(t *testing.T) {
+	const commit, file, reads = "exact-commit", "docs/streams/x/brief.md", "docs/streams/x/reads/1"
+	in := deskkit.WriteFileInput{File: file, Content: []byte("row\n"), Companions: []deskkit.CompanionFile{{File: reads, Content: []byte("a\n")}}}
+	for _, c := range []struct {
+		name    string
+		ownPath string // a path that the landed commit holds with other bytes
+		also    []deskkit.ChangedFile
+		refused bool
+	}{
+		{name: "as judged", also: []deskkit.ChangedFile{{Filename: file}, {Filename: reads}}},
+		{name: "another row", ownPath: file, refused: true},
+		{name: "another read set", ownPath: reads, refused: true},
+		{name: "one more file", also: []deskkit.ChangedFile{{Filename: file}, {Filename: "ci/run.sh"}}, refused: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, _ := setupFake(t)
+			f.writeReceipt = &deskkit.WriteFileResult{Changed: true, CommitSHA: commit}
+			res, err := landWrite(landedForge{f, c.ownPath, c.also}, deskkit.ForgeRepo{}, in)
+			if refused := err != nil; refused != c.refused || !refused && res == nil {
+				t.Fatalf("res=%v err=%v", res, err)
+			}
+		})
+	}
+}
+
+// landedForge serves a commit that may differ from the write it answers for.
+type landedForge struct {
+	*fakeForge
+	changed string
+	files   []deskkit.ChangedFile
+}
+
+func (f landedForge) ReadFile(repo deskkit.ForgeRepo, in deskkit.ReadFileInput) (*deskkit.FileContent, error) {
+	got, err := f.fakeForge.ReadFile(repo, in)
+	if err == nil && in.File == f.changed {
+		got.Content = append(got.Content, "changed\n"...)
+	}
+	return got, err
+}
+
+func (f landedForge) GetCommit(_ deskkit.ForgeRepo, sha string) (*deskkit.RepoCommit, error) {
+	return &deskkit.RepoCommit{SHA: sha, Files: f.files, FilesComplete: f.files != nil}, nil
 }

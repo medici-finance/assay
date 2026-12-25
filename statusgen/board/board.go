@@ -4,6 +4,8 @@ package board
 
 import (
 	"cmp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -82,6 +84,7 @@ type Decision struct {
 
 	brief    *tree.Brief
 	critical bool
+	problem  bool
 }
 
 // Eligible reports whether the brief could start now; caps may still keep it off the queue.
@@ -120,6 +123,8 @@ type Options struct {
 	// Unproven are the briefs the gate would not move, each with why. One with no proven delivery
 	// at all may still have landed, so it is not handed out again.
 	Unproven []gate.Skip
+	// Problems are what lint has against the board. Each marks the briefs whose next step it stops.
+	Problems []tree.Finding
 }
 
 // Board is everything computed from one tree.
@@ -129,6 +134,7 @@ type Board struct {
 	Decisions []*Decision `json:"decisions"` // stream order, then board order
 	Queue     []*Decision `json:"-"`         // offered, best first
 	Waiting   []Wait      `json:"waiting"`
+	OnlyYou   []Ask       `json:"only_you,omitempty"`
 	Drives    DriveSet    `json:"drives"`
 	Claims    Claims      `json:"claims"`
 	Debt      Debt        `json:"debt"`
@@ -138,10 +144,12 @@ type Board struct {
 	Unlanded  string      `json:"deliveries_unknown,omitempty"` // why landed work may be missing from Owed
 
 	t    *tree.Tree
+	gate judge
 	byID map[fact.ID]*Decision
+
+	problems []tree.Finding
 }
 
-// Build computes the whole board. It reads nothing but its arguments.
 // Against is the run shown beside a sign-off that it does not support.
 type Against struct {
 	Verdict fact.Result `json:"verdict"`
@@ -149,6 +157,31 @@ type Against struct {
 	Commit  string      `json:"commit"`
 	By      string      `json:"by"`
 	Checks  []string    `json:"checks,omitempty"` // that did not pass
+	Took    []string    `json:"took,omitempty"`   // who accepted each of them, "" for nobody; none when nobody took any
+}
+
+// taking adds who accepted a check that did not run.
+func (a *Against) taking(by func(id string) string) *Against {
+	if a == nil {
+		return nil
+	}
+	for _, id := range a.Checks {
+		a.Took = append(a.Took, by(id))
+	}
+	if !slices.ContainsFunc(a.Took, func(s string) bool { return s != "" }) {
+		a.Took = nil
+	}
+	return a
+}
+
+func (a *Against) checks() string {
+	out := slices.Clone(a.Checks)
+	for i, who := range a.Took {
+		if who != "" {
+			out[i] += " (accepted by " + who + ", not run)"
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func against(s fact.State) *Against {
@@ -165,6 +198,21 @@ func against(s fact.State) *Against {
 	return a
 }
 
+// notRun gives the person who accepted a check of the brief that did not run.
+func notRun(g *gate.Gate, b *tree.Brief) func(string) string {
+	return func(id string) string {
+		for _, c := range b.Checks {
+			if c.ID == id {
+				if p := g.Taken(b, c); p != nil && p.NotRun != "" {
+					return p.By
+				}
+			}
+		}
+		return ""
+	}
+}
+
+// Build computes the whole board. It reads nothing but its arguments.
 func Build(t *tree.Tree, o Options) *Board {
 	lim := o.Limits
 	if lim.Span <= 0 {
@@ -173,10 +221,10 @@ func Build(t *tree.Tree, o Options) *Board {
 	if lim.PerStream <= 0 {
 		lim.PerStream = 4
 	}
-	b := &Board{Now: t.Now, Limits: lim, t: t, byID: map[fact.ID]*Decision{}}
 	g := gate.New(t)
+	b := &Board{Now: t.Now, Limits: lim, t: t, gate: g, byID: map[fact.ID]*Decision{}}
 	each(t, func(br *tree.Brief) {
-		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State)}
+		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State).taking(notRun(g, br))}
 		b.Decisions = append(b.Decisions, d)
 		if b.byID[br.ID] == nil {
 			b.byID[br.ID] = d
@@ -190,10 +238,29 @@ func Build(t *tree.Tree, o Options) *Board {
 	b.queue()
 	b.Drives.Status = driveStatus(b)
 	b.Owed = owed(b)
+	b.OnlyYou = asksOf(b, g)
 	b.Reruns = reruns(b)
 	b.Unlanded = cmp.Or(unread(t, "prs"), unread(t, tree.OlderPRs))
 	b.Intake = readIntake(t)
+	b.mark(o.Problems)
 	return b
+}
+
+func (b *Board) mark(problems []tree.Finding) {
+	if b.problems = problems; len(problems) == 0 {
+		return
+	}
+	var ids []fact.ID
+	for _, d := range b.Decisions {
+		ids = append(ids, d.ID)
+	}
+	stops, _ := gate.Stops(b.t, ids, problems)
+	for _, d := range b.Decisions {
+		d.problem = len(stops[d.ID]) > 0
+	}
+	for i := range b.Waiting {
+		b.Waiting[i].problem = len(stops[b.Waiting[i].ID]) > 0
+	}
 }
 
 // Decision returns the decision for one brief, or nil when it is not on the board.

@@ -1,38 +1,30 @@
 name: verify-gate-close
-# When a verify-gate issue is closed, advance its brief verified → done — but
-# ONLY when a HUMAN in the allowlist closes it. This is the enforcement that a
-# bot can never complete the human sign-off gate, and it is the only permitted
-# writer of a human sign-off stamp.
+# When a verify-gate issue is closed, say on it whether that finishes its brief. Only
+# a HUMAN in the allowlist can: a bot never completes the human sign-off gate.
 #
 # Paired with verify-gate-open.yml, which files the issue this one consumes.
 #
-# Two things are adapted from the reference implementation, both mechanical:
-#   - statusgen is BUILT FROM THIS REPO'S OWN SOURCE (statusgen/), exactly as the
-#     board workflow builds it — this is the repo statusgen lives in, and there
-#     is no pinned-tool install action here to consume a release binary with.
-#   - the done-flip PUSH authenticates as the board-writer App, not the default
-#     GITHUB_TOKEN. `main` here requires a pull request plus an approving review
-#     plus the withheld-content status, and the board-writer App is the sole
-#     actor on that ruleset's bypass list; the default token's push is rejected
-#     (GH013). Same mechanism, same App, same secrets as the board workflow.
+# This workflow records nothing and holds no credential of the App. Anybody who may
+# close an issue starts it, so nothing here may reach main. The sign-off already
+# stands on the forge; the board job (assay-statusgen.yml, `reconcile`) finds it there
+# at its next tick and records it.
 #
-# Verifier-floor guard (two-stamp model, #1170; see the "Advance ..." step):
-# the routine verify drain may run at a local model tier and flip a human-gated
-# brief `verified`; the human done close needs ONE floor-tier re-verify stamp
-# in the Verified cell first. `statusgen --close-verify` reads that cell (and
-# the brief file's Evidence) BEFORE it writes and refuses below the
-# methodology/19 floor; this workflow relays the refusal onto the card, names
-# the runner + floor + remedy, and REOPENS the card so the human closes it
-# again once the re-verify stamp has landed. A red `done` never reaches main.
+# Three jobs, one permission each:
+#   - `admitted` decides who closed the card. It may write issues and reads
+#     nothing but the event.
+#   - `judge` asks the gate what the close means. Its token can only read.
+#   - `tell` puts the answer on the card. It may write issues and runs no tool of
+#     this repository. When this workflow itself broke, it files a repair issue too.
 #
-# Decision-gate hold (lifecycle-v1 §4.5; see the "Advance ..." step): the close
-# to done lands on main with no pull request, so `statusgen --close-verify` also
-# runs the network ruling check before it writes — a gate: human brief reaches
-# done only with a recorded `ruling:` link to a mapped human's unedited comment
-# on its decision issue that names the brief. A refusal is relayed, the card is
-# REOPENED, and nothing is committed. It reads the comment with the default
-# token (issues: read is within issues: write) and maps its author through
-# ASSAY_HUMAN_LOGIN_MAP.
+# What the close means is the gate's to say (statusgen --close-verify): it reads
+# the card from the forge again and counts the close only when the board-writer
+# App opened the card, the card still says what is true, a mapped human closed it
+# by hand, and every question on it has its answer. The board job asks the same
+# gate again before it records anything.
+#
+# When the gate does not accept the close, the reason goes on the card and the
+# card is REOPENED: a close that did not count must not look like one that did. It
+# stays closed only when the reason is the person's own no.
 #
 # Human-not-bot guard (see the "Enforce ..." step): GitHub sets
 # `github.event.sender.type` to `User` for a person and `Bot` for a GitHub App /
@@ -41,30 +33,35 @@ name: verify-gate-close
 # the job `if:`, precisely so an invalid close (bot OR non-allowlisted user) is
 # actively REOPENED and commented on, not silently ignored. The job `if:` still
 # keeps this workflow inert on issues without the label.
+#
+# A repair issue says that this workflow needs a look, not that a close was refused.
+# There are two cases: the judge job ended without an answer, and statusgen reported
+# success and changed nothing.
+#
+# statusgen is built from this repo's own source (statusgen/), exactly as the
+# board workflow builds it.
 on:
   issues:
     types: [closed]
 
 # One run per issue. Two closes in quick succession (a close, a reopen by this
-# very workflow, a re-close) would otherwise race each other's push.
+# very workflow, a re-close) would otherwise answer each other's question.
 concurrency:
   group: verify-gate-close-${{ github.event.issue.number }}
   cancel-in-progress: false
 
-# The default token needs issues:write (reopen + comment) and only READ on
-# contents — the done-flip push is made with the App token minted below.
 permissions:
   contents: read
-  issues: write
 
 env:
   GO_VERSION: "1.27.5"
 
 jobs:
-  close:
-    environment: board-writer
+  admitted:
     runs-on: medici-builder-public
     if: contains(github.event.issue.labels.*.name, 'verify-gate')
+    permissions:
+      issues: write
     env:
       # Allowlist of GitHub logins whose close completes the gate. Sourced from
       # the SAME repository Actions variable statusgen treats as the blessing
@@ -79,10 +76,7 @@ jobs:
       # "login:id" and never hit, reintroducing the same lockout.
       ALLOWED_CLOSERS: ${{ vars.ASSAY_BLESS_LOGIN }}
     steps:
-      # gh is needed by the enforce step below, which runs BEFORE any checkout —
-      # nothing from the repo is required to decide whether the closer is
-      # allowed, and refusing before checkout keeps the refusal cheap.
-      - name: Ensure gh CLI is available (pinned, checksum-verified)
+      - name: Install gh CLI if missing (pinned, checksum-verified)
         run: |
           set -euo pipefail
           if command -v gh >/dev/null 2>&1; then
@@ -120,8 +114,8 @@ jobs:
             | tr '\n' ' ')
 
           # An unset/malformed roster variable is a CONFIGURATION fault, not an
-          # illegitimate close. Fail the job (so no later step advances the brief
-          # to done) but do NOT reopen: reopening here would punish a legitimate
+          # illegitimate close. Fail the job (so nothing says that the brief is
+          # done) but do NOT reopen: reopening here would punish a legitimate
           # reviewer for a repo-settings mistake, and would spam the issue on
           # every retry.
           if [ -z "$allowed_logins" ]; then
@@ -143,33 +137,30 @@ jobs:
             gh issue comment "$ISSUE" --repo "$REPO" \
               --body "verify-gate issues must be closed by the human reviewer (allowed: ${allowed_logins}); reopened. Closing them is what marks a brief \`done\`, so only a human sign-off is honored."
             # exit 1, not 0: a refused close IS a failure of the attempted action.
-            # None of the later steps (token mint, checkout, statusgen,
-            # advance-to-done + push) carry an `if:` guard, so this step MUST fail
-            # the job non-zero — exit 0 here would let the run continue past the
-            # refusal and still advance the brief to `done`, silently defeating
-            # the human-only gate this workflow exists to enforce.
+            # The `judge` job needs this one, so it runs only when this step
+            # succeeds — exit 0 here would let the run continue past the refusal.
             exit 1
           fi
           echo "closer '$CLOSER' is an allowlisted human — proceeding"
 
-      # Minted only AFTER the human gate passes, so an illegitimate close never
-      # brings a write-capable token into existence. This App is the sole actor
-      # on the branch ruleset's bypass list, which is why the done-flip push
-      # below succeeds where the default GITHUB_TOKEN's would be rejected.
-      - name: Mint board-writer App token
-        id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.BOARD_APP_ID }}
-          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
-
+  judge:
+    needs: admitted
+    runs-on: medici-builder-public
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      reply: ${{ steps.judge.outputs.reply }}
+      reopen: ${{ steps.judge.outputs.reopen }}
+      brief: ${{ steps.judge.outputs.brief }}
+      broken: ${{ steps.judge.outputs.broken }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: main
-          # Persist the App token as the push credential (checkout default), so
-          # the done-flip `git push` below authenticates as the board-writer App.
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
 
       - name: Install Go
         run: |
@@ -185,273 +176,207 @@ jobs:
         run: |
           set -euo pipefail
           go version
-          ( cd statusgen && go build -o "${RUNNER_TEMP}/statusgen" . )
-          ( cd tools/desk && go build -o "${RUNNER_TEMP}/deskread" ./cmd/deskread )
-          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+          umask 022 # statusgen starts deskread only from a folder that nobody else can write
+          mkdir "${RUNNER_TEMP}/bin"
+          ( cd statusgen && go build -o "${RUNNER_TEMP}/bin/statusgen" . )
+          ( cd tools/desk && go build -o "${RUNNER_TEMP}/bin/deskread" ./cmd/deskread )
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
 
-      - name: Advance the brief to done and push
+      # The state is written into this job's own copy of main, so that the lint can judge
+      # it. The copy ends with the job.
+      - name: Would this close finish the brief
+        id: judge
         env:
-          GH_TOKEN: ${{ github.token }}
           DESKREAD_CI_WORKFLOW_TOKEN: ${{ github.token }}
+          # Untrusted: the text of the issue. It is only ever fed to grep and to a
+          # shell pattern, never evaluated.
           ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE: ${{ github.event.issue.number }}
-          CLOSER: ${{ github.event.sender.login }}
-          REPO: ${{ github.repository }}
           ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
           ASSAY_TRUSTED_LOGINS: ${{ vars.ASSAY_TRUSTED_LOGINS }}
           ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}
           ASSAY_ALLOWED_REPOS: ${{ vars.ASSAY_ALLOWED_REPOS }}
           ASSAY_HUMAN_LOGIN_MAP: ${{ vars.ASSAY_HUMAN_LOGIN_MAP }}
+          ASSAY_STRONG_MODELS: ${{ vars.ASSAY_STRONG_MODELS }}
         run: |
-          # Parse the hidden marker → <stream>/<NN>. ISSUE_BODY is untrusted, so
-          # it is only ever fed to grep via stdin, never eval'd.
-          #
-          # `|| true` is LOAD-BEARING, not defensive noise. On a body with no
-          # marker `grep -o` exits 1. Under the runner's default shell for a bare
-          # `run:` (`bash -e {0}`) the pipeline's status is `tr`'s, so the
-          # assignment succeeds and the empty-marker handler below runs — but the
-          # moment this step gains `shell: bash` or a `set -o pipefail` line, the
-          # pipeline's status becomes grep's, `set -e` aborts the step on the
-          # assignment, and the handler below becomes UNREACHABLE: no explanatory
-          # comment on the issue, no ::error:: annotation, just a step that died.
-          # `|| true` pins the diagnostic path open under either shell. Verified
-          # both ways; the empty result is still caught by the `-z` test.
+          set -euo pipefail
+          # answer REOPEN TEXT [FILE] — hand the text to the `tell` job.
+          # FILE is output of the tool and is treated as untrusted text: escape
+          # sequences and control characters go, every `@` gets a zero-width space
+          # so that nobody is pinged, it is cut to 20 lines and 4000 bytes, and the
+          # fence is longer than any run of backticks inside, so the text cannot
+          # close it. base64 carries it to the other job in one line.
+          answer() {
+            reply="${RUNNER_TEMP}/reply.md"
+            clean="${RUNNER_TEMP}/reply.clean"
+            printf '%s\n' "$2" > "$reply"
+            if [ -n "${3:-}" ]; then
+              esc=$(printf '\033')
+              zwsp=$(printf '\342\200\213')
+              sed "s|${esc}\[[0-9;?]*[ -/]*[@-~]||g" "$3" \
+                | LC_ALL=C tr -d '\000-\010\013-\037\177' \
+                | sed "s|@|@${zwsp}|g" > "$clean"
+              { head -n 20 "$clean" | head -c 4000; } > "${clean}.cut" || true
+              longest=$(LC_ALL=C awk '{ s = $0; while (match(s, /`+/)) { if (RLENGTH > m) m = RLENGTH; s = substr(s, RSTART + RLENGTH) } } END { print m + 0 }' "${clean}.cut")
+              fence=$(printf "%$(( longest >= 3 ? longest + 1 : 3 ))s" '' | tr ' ' '`')
+              printf '\n%s\n%s\n%s\n' "$fence" "$(cat "${clean}.cut")" "$fence" >> "$reply"
+            fi
+            {
+              echo "reopen=$1"
+              echo "reply=$(base64 -w0 "$reply")"
+            } >> "${GITHUB_OUTPUT}"
+          }
+          refuse() {
+            answer "$@"
+            echo "::error::the close of #${ISSUE} finishes nothing; the reason is above and goes on the card"
+            exit 1
+          }
+
+          # The marker names the brief: <stream>/<NN>, or <org>:<alias>:<stream>:<NN>.
+          # `|| true`: without a marker grep exits 1, and the check below says so.
           brief=$(printf '%s' "$ISSUE_BODY" \
             | grep -o '<!-- verify-gate: [^>]* -->' \
             | head -1 \
             | sed -E 's/<!-- verify-gate: (.*) -->/\1/' \
             | tr -d '[:space:]') || true
-          if [ -z "$brief" ]; then
-            gh issue comment "$ISSUE" --repo "$REPO" \
-              --body "Could not find a verify-gate marker in this issue body; no brief advanced."
-            echo "::error::no verify-gate marker found in issue #$ISSUE"
-            exit 1
-          fi
-          # The marker may carry either grammar: the legacy <stream>/<NN>[a]
-          # form (statusgen's brief name regexp), or the brief-v2 key
-          # <org>:<alias>:<stream>:<NN>[a] that statusgen --verify-issues now
-          # emits. Normalise the v2 form to the legacy one BEFORE the grammar
-          # check below, so every use past this point sees exactly one shape
-          # and the existing validation still runs against whatever ends up in
-          # $brief, normalised or not.
           if printf '%s' "$brief" | grep -qE '^[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+:[0-9]+[a-z]?$'; then
             brief=$(printf '%s' "$brief" | awk -F: '{print $3 "/" $4}')
           fi
-          # Defense-in-depth: $brief is derived from the untrusted issue body.
-          # Every current use is double-quoted and shell values are not
-          # re-parsed, so there is no command injection today — but validate it
-          # against the brief-id grammar immediately, before ANY use, so a future
-          # unquoted use / eval can never turn issue-body content into a shell or
-          # path payload, and so the file ops below (stream → readme path) do not
-          # rely on statusgen for path safety. Grammar matches statusgen's brief
-          # name regexp: <stream>/<NN>[a] (numeric + optional a-z).
           if ! printf '%s' "$brief" | grep -qE '^[a-zA-Z0-9_-]+/[0-9]+[a-z]?$'; then
-            gh issue comment "$ISSUE" --repo "$REPO" \
-              --body "Extracted brief id is not a valid \`<stream>/<NN>\` id (nor the \`<org>:<alias>:<stream>:<NN>\` brief-v2 form); no brief advanced."
-            echo "::error::invalid brief id extracted from issue body"
-            exit 1
+            refuse true "Could not find a verify-gate marker in this issue body; no brief advanced. Reopened: this close did not mark a brief \`done\`. Fix the cause above, then close the card again. If this issue is no sign-off card, take the label \`verify-gate\` off before you close it."
           fi
           echo "brief = $brief"
-          stream=${brief%%/*}
-          readme="docs/streams/${stream}/README.md"
-          # A card carrying an adjudication marker, valid or not, is closed only
-          # by the adjudicated route (#4993), which authenticates the card, its
-          # human closer and the exact adjudication for this brief. It never
-          # falls through to the ordinary close. A card without one takes the
-          # ordinary close, whose full hold scan still refuses a held brief.
-          # A shell pattern, not a pipe: a grep -q that exits early cannot turn
-          # a present marker into the ordinary route under pipefail.
-          route=ordinary
-          case "$ISSUE_BODY" in
-            *'<!-- verify-gate-adjudication:'*) route=adjudicated ;;
-          esac
+          echo "brief=$brief" >> "${GITHUB_OUTPUT}"
 
-          git config user.name  'assay-board-writer[bot]'
-          git config user.email '319272446+assay-board-writer[bot]@users.noreply.github.com'
-
-          for attempt in 1 2 3 4 5; do
-            # Always operate on the current main tip so a concurrent push cannot
-            # leave a stale README behind (mirrors the board workflow's regen job).
+          out="${RUNNER_TEMP}/close-out.txt"
+          for attempt in 1 2 3; do
             git fetch --no-tags origin main
-            git reset --hard FETCH_HEAD
-
-            close_status=0
-            if [ "$route" = "adjudicated" ]; then
-              out=$("${RUNNER_TEMP}/statusgen" acceptance-route close --root . --brief "$brief" \
-                --card "$ISSUE" --acceptance-forge 2>&1) || close_status=$?
-              if [ "$close_status" -ne 0 ]; then
-                printf '%s\n' "$out"
-                echo "::error::The adjudicated card did not pass close revalidation; no change was committed."
-                exit "$close_status"
-              fi
-            else
-              out=$("${RUNNER_TEMP}/statusgen" --root . --close-verify "$brief" --acceptance-forge 2>&1) || close_status=$?
-            fi
-            if [ "$close_status" -ne 0 ]; then
-              printf '%s\n' "$out"
-              # Idempotency (already done): the brief is ALREADY `done`, so this
-              # close is a benign replay of an earlier successful sign-off (the
-              # gate issue closed twice, or a prior run of this workflow already
-              # pushed). statusgen refuses with `status is "done"`. Treat as
-              # success on ANY attempt — there is genuinely nothing left to sign
-              # off and no bad state to report.
-              if printf '%s' "$out" | grep -q 'status is "done"'; then
-                echo "brief $brief is already done — close is a no-op, treating as success"
+            base="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
+            git reset -q --hard "$base"
+            rc=0
+            "${RUNNER_TEMP}/bin/statusgen" --root . --close-verify "$brief" --ci-workflow-token > "$out" 2>&1 || rc=$?
+            cat "$out"
+            if [ "$rc" -eq 0 ]; then
+              if [ -z "$(git status --porcelain -- docs/streams)" ]; then
+                # Success without a change is only right for a brief that is done.
+                if ! grep -qxF "${brief} is done already" "$out"; then
+                  echo "broken=statusgen --close-verify exited 0 but nothing under docs/streams changed (no-op close)." >> "${GITHUB_OUTPUT}"
+                  refuse true "statusgen reported success for \`${brief}\` and changed nothing, so nothing shows that this close counts. Reopened; the tool needs a look:" "$out"
+                fi
+                answer false "\`${brief}\` is done already. There is nothing left to do here."
                 exit 0
               fi
-              # Idempotency (race): on a RETRY (attempt > 1), any other refusal
-              # almost always means a prior iteration's push already advanced the
-              # brief (this reset-to-FETCH_HEAD now sees a non-`verified` status).
-              # Treat that as success rather than an error comment.
-              if [ "$attempt" -gt 1 ]; then
-                echo "close-verify refused on retry $attempt — a prior attempt already advanced $brief; treating as success"
-                exit 0
-              fi
-              # Decision-gate hold (lifecycle-v1 §4.5). statusgen judged the
-              # close against the board as it stands and found the brief is
-              # gate: human with no human ruling it could confirm on its
-              # decision issue. The close lands on main with no pull request,
-              # so this is the only network check that sees it. Same shape as
-              # the floor branch that follows: relay the refusal, REOPEN the card so
-              # the human can close it again once the ruling is recorded, and
-              # commit nothing. The keyed phrase is the literal
-              # "decision-gate hold" closeVerifyDecisionGate always emits (a Go
-              # test pins it). $out goes to a body FILE, never a script line.
-              if printf '%s' "$out" | grep -q 'decision-gate hold'; then
-                body_file="${RUNNER_TEMP}/verify-gate-decision-refusal.md"
-                {
-                  printf '%s\n\n' "verify-gate close REFUSED for \`$brief\` — it is \`gate: human\` and no human ruling on its decision issue could be confirmed (decision-gate hold, lifecycle-v1 §4.5). Reopened; no change committed."
-                  printf '%s\n%s\n%s\n\n' '```' "$out" '```'
-                  printf '%s\n' "Remedy: record the brief's decision issue in its frontmatter \`decision-issue:\` and the link to the human's ruling comment in \`ruling:\`. The ruling must be an unedited comment on that issue, by a login mapped to a human (never a bot or app), whose own text names the brief by its board id (\`$brief\`). Land that change, then close this card again."
-                } > "$body_file"
-                gh issue reopen "$ISSUE" --repo "$REPO"
-                gh issue comment "$ISSUE" --repo "$REPO" --body-file "$body_file"
-                echo "::error::close-verify refused for $brief — decision-gate hold; card reopened, nothing committed"
-                exit 1
-              fi
-              # Verifier-floor refusal (two-stamp model, #1170). statusgen read
-              # the Verified cell the done row would carry — the README cell,
-              # or on the implemented→done path the cell it stamps from the
-              # brief file's Evidence — plus the brief's Evidence rows, and
-              # found a runner below the methodology/19 floor. Landing that flip
-              # would put a red `done` on main AFTER the human signed. So:
-              # relay statusgen's own line (it names the runner, the floor and
-              # the remedy) onto the card, REOPEN the card so the same human
-              # can close it again once the floor-tier re-verify stamp has
-              # landed, and commit nothing. The keyed phrase is the literal
-              # "verifier floor" that closeVerifyFloorRefusal always emits (a
-              # Go test pins it). A bot close is still reopened by the enforce
-              # step above; this branch only ever sees an allowlisted human.
-              #
-              # $out is statusgen's stderr over content already on main; it is
-              # written to a body FILE via printf '%s' (never interpolated into
-              # a script line) and posted with --body-file.
-              if printf '%s' "$out" | grep -q 'verifier floor'; then
-                body_file="${RUNNER_TEMP}/verify-gate-floor-refusal.md"
-                {
-                  printf '%s\n\n' "verify-gate close REFUSED for \`$brief\` — its Verified cell is below the verifier floor (methodology/19, two-stamp model). Reopened; no change committed."
-                  printf '%s\n%s\n%s\n\n' '```' "$out" '```'
-                  printf '%s\n' "Remedy: re-verify at a floor-tier runner (a strong-tier model or a confirmed human), append its Evidence rows, re-stamp the Verified cell \`YYYY-MM-DD <runner>\` with that pass leading the cell, then close this card again."
-                } > "$body_file"
-                gh issue reopen "$ISSUE" --repo "$REPO"
-                gh issue comment "$ISSUE" --repo "$REPO" --body-file "$body_file"
-                echo "::error::close-verify refused for $brief — Verified cell below the verifier floor; card reopened, nothing committed"
-                exit 1
-              fi
-              # First attempt refusal, not already-done, not the floor: genuine
-              # bad state. Leave the issue closed, relay statusgen's OWN refusal
-              # text onto the card, commit nothing. (A fixed "not currently
-              # verified / gate: human" line here discarded $out, so a
-              # HELD/could-not-check refusal read as a status problem and
-              # misdirected the diagnosis.)
-              #
-              # $out is treated as untrusted text. It is NEVER interpolated into
-              # a command line or a workflow expression: it is written to a file
-              # with printf '%s', sanitized by filters that read that file, and
-              # posted with --body-file. Sanitizing: ANSI escape sequences and C0
-              # control characters (all but tab/newline) stripped; statusgen's
-              # effective-config echo (`assay-config:` lines, printed on every
-              # mode) dropped, so the roster is never republished on the card
-              # and cannot push the refusal itself past the cap; every `@`
-              # followed by a zero-width space so no login is pinged; capped to
-              # the first 20 lines / 4000 bytes; fenced with a backtick run
-              # LONGER than any run in the text, so the text cannot close the
-              # fence and inject markdown. The full output stays in this run's
-              # log (printed above).
-              raw_file="${RUNNER_TEMP}/verify-gate-refusal.raw"
-              clean_file="${RUNNER_TEMP}/verify-gate-refusal.clean"
-              excerpt_file="${RUNNER_TEMP}/verify-gate-refusal.txt"
-              body_file="${RUNNER_TEMP}/verify-gate-refusal.md"
-              printf '%s\n' "$out" > "$raw_file"
-              esc=$(printf '\033')
-              zwsp=$(printf '\342\200\213')
-              sed "s|${esc}\[[0-9;?]*[ -/]*[@-~]||g" "$raw_file" \
-                | LC_ALL=C tr -d '\000-\010\013-\037\177' \
-                | sed '/^assay-config:/d' \
-                | sed "s|@|@${zwsp}|g" > "$clean_file"
-              { head -n 20 "$clean_file" | head -c 4000; } > "$excerpt_file" || true
-              longest=$(LC_ALL=C awk '{ s = $0; while (match(s, /`+/)) { if (RLENGTH > m) m = RLENGTH; s = substr(s, RSTART + RLENGTH) } } END { print m + 0 }' "$excerpt_file")
-              fence=$(printf "%$(( longest >= 3 ? longest + 1 : 3 ))s" '' | tr ' ' '`')
-              run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-              {
-                printf '%s\n\n' "Could not advance \`$brief\` to done — statusgen refused. Left closed; no change committed. statusgen's own output (sanitized; first 20 lines / 4000 bytes):"
-                if LC_ALL=C grep -q '[^[:space:]]' "$excerpt_file"; then
-                  printf '%s\n' "$fence"
-                  cat "$excerpt_file"
-                  [ -z "$(tail -c 1 "$excerpt_file")" ] || printf '\n'
-                  printf '%s\n' "$fence"
-                else
-                  printf '%s\n' "(statusgen printed no output)"
+              git add -- docs/streams
+              git -c user.name=judge -c user.email=judge@example.invalid commit -q -m "what the board job would record"
+              "${RUNNER_TEMP}/bin/statusgen" --root . --lint --base "$base" --forge --ci-workflow-token > "$out" 2>&1 || rc=$?
+              cat "$out"
+              if [ "$rc" -eq 1 ]; then
+                # A problem that main has without this sign-off is no reason: whether it is
+                # about this brief is what --close-verify asked above. Only what is new counts.
+                before="${RUNNER_TEMP}/lint-before.txt" new="${RUNNER_TEMP}/lint-new.txt"
+                git checkout -q --detach "$base"
+                "${RUNNER_TEMP}/bin/statusgen" --root . --lint --base "$base" --forge --ci-workflow-token > "$before" 2>&1 || true
+                grep '^PROBLEM: ' "$before" > "${before}.lines" || true
+                grep '^PROBLEM: ' "$out" | grep -vxF -f "${before}.lines" > "$new" || true
+                if [ -s "$new" ] || ! grep -q '^PROBLEM: ' "$out"; then
+                  if [ -s "$new" ]; then cp "$new" "$out"; fi
+                  refuse true "The board does not pass its lint with \`${brief}\` marked done, so it cannot be recorded. Close this card again once these are dealt with:" "$out"
                 fi
-                if [ "$(wc -c < "$clean_file")" -gt "$(wc -c < "$excerpt_file")" ]; then
-                  printf '\n%s\n' "(truncated — full output in the run log: ${run_url})"
-                else
-                  printf '\n%s\n' "Run log: ${run_url}"
-                fi
-              } > "$body_file"
-              gh issue comment "$ISSUE" --repo "$REPO" --body-file "$body_file"
-              echo "::error::close-verify refused for $brief"
-              exit 1
-            fi
-
-            # Sources must stay valid before we commit them — but this flip only
-            # stages ONE file ($readme), so gate it ONLY on a lint problem that
-            # THIS flip could have introduced (i.e. one naming $readme). The lint
-            # still RUNS whole-board for observability; a pre-existing, unrelated
-            # problem in some other brief must NOT discard an already-computed,
-            # legitimate human sign-off flip.
-            if ! lint_out=$("${RUNNER_TEMP}/statusgen" --root . --lint --acceptance-forge 2>&1); then
-              printf '%s\n' "$lint_out"
-              if printf '%s' "$lint_out" | grep -qF "$readme"; then
-                echo "::error::this flip's file ($readme) fails lint — refusing to commit"
-                exit 1
+                rc=0
               fi
-              echo "::warning::pre-existing unrelated lint problem(s) present; not blocking this brief's human-gate flip"
             fi
-
-            if [ -z "$(git status --porcelain -- "$readme")" ]; then
-              echo "no README change (already done?) — nothing to commit"
-              exit 0
+            case "$rc" in
+              0)
+                answer false "Your sign-off counts. The board job looks for closed cards every quarter of an hour; it then records \`${brief}\` as done, and the board shows it."
+                exit 0 ;;
+              1)
+                # The gate names each reason as (code, whose turn it is). These two
+                # are the person's own no: the card stays closed.
+                case "$(cat "$out")" in
+                  *"(approval-refused, "*|*"(sent-back, "*)
+                    refuse false "\`${brief}\` is not finished: you did not approve it." "$out" ;;
+                esac
+                refuse true "Closing this card does not finish \`${brief}\`. Reopened; close it again once this is dealt with:" "$out"
+                ;;
+            esac
+            # Not a no: something could not be read. That may pass by itself.
+            if [ "$attempt" -lt 3 ]; then
+              echo "could not check (exit ${rc}) — trying again in a minute"
+              sleep 60
             fi
-            # Path-specific add only.
-            git add -- "$readme"
-            # The sign-off names the closer by the neutral name the roster maps that
-            # login to, never by the login: a login is an account handle, not the
-            # neutral form a human:<name> stamp carries. statusgen resolves it with
-            # the reader every other neutral-name stamp uses, so this step never
-            # parses ASSAY_HUMAN_LOGIN_MAP itself (a second parser stamped names the
-            # canonical one refuses). An unmapped closer, or a roster statusgen
-            # cannot read, gets an unnamed human sign-off.
-            signoff="human sign-off"
-            if closer_name=$("${RUNNER_TEMP}/statusgen" human-name --login "$CLOSER") && [ -n "$closer_name" ]; then
-              signoff="human:${closer_name} sign-off"
-            fi
-            git commit -m "chore(verify): ${brief} done — ${signoff} (closes #${ISSUE})"
-            if git push origin HEAD:main; then
-              echo "pushed brief ${brief} → done (attempt $attempt)"
-              exit 0
-            fi
-            echo "push attempt $attempt lost a race — retrying"
           done
-          echo "::error::could not push after 5 attempts"
-          exit 1
+          refuse true "Whether this close finishes \`${brief}\` could not be checked. This says nothing against your yes. Reopened; please close it again later:" "$out"
+
+  # Every close gets an answer, also when the job above broke before it could give
+  # one. Silence would look like a yes.
+  tell:
+    needs: [admitted, judge]
+    if: always() && needs.admitted.result == 'success'
+    runs-on: medici-builder-public
+    permissions:
+      issues: write
+    steps:
+      - name: Install gh CLI if missing (pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          if command -v gh >/dev/null 2>&1; then
+            echo "gh present: $(gh --version | head -1)"; exit 0
+          fi
+          url="https://github.com/cli/cli/releases/download/v2.63.2/gh_2.63.2_linux_amd64.tar.gz"
+          want="912fdb1ca29cb005fb746fc5d2b787a289078923a29d0f9ec19a0b00272ded00"
+          curl -fsSL "$url" -o "${RUNNER_TEMP}/gh.tar.gz"
+          got="$(sha256sum "${RUNNER_TEMP}/gh.tar.gz" | cut -d' ' -f1)"
+          if [ "$want" != "$got" ]; then
+            echo "::error::gh tarball sha256 mismatch — want ${want}, got ${got}; refusing to extract"
+            exit 1
+          fi
+          tar -C "${RUNNER_TEMP}" -xzf "${RUNNER_TEMP}/gh.tar.gz"
+          echo "${RUNNER_TEMP}/gh_2.63.2_linux_amd64/bin" >> "${GITHUB_PATH}"
+
+      - name: Say on the card what the close means
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLY: ${{ needs.judge.outputs.reply }}
+          REOPEN: ${{ needs.judge.outputs.reopen }}
+          BRIEF: ${{ needs.judge.outputs.brief }}
+          BROKEN: ${{ needs.judge.outputs.broken }}
+          CLOSER: ${{ github.event.sender.login }}
+          ISSUE: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          body="${RUNNER_TEMP}/reply.md"
+          if [ -n "$REPLY" ]; then
+            printf '%s' "$REPLY" | base64 -d > "$body"
+          else
+            echo "The job that judges a close broke before it had an answer. Reopened; please close it again once the job works." > "$body"
+            BROKEN="the job that judges a close ended without an answer."
+          fi
+          printf '\n%s\n' "Run log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >> "$body"
+          if [ "$REOPEN" != "false" ]; then
+            # A failed reopen must not cost the reason: the card then says that it is still closed.
+            gh issue reopen "$ISSUE" --repo "$REPO" || {
+              failed=1 state="could not be reopened"
+              printf '\n%s\n' "**This card could not be reopened. It is still closed, and the close does not count.**" >> "$body"
+            }
+          fi
+          # The workflow itself needs a look. The issue puts that on a queue that a person
+          # reads, also when the card is missed. That it cannot be filed is said, and costs
+          # neither the reason nor the red run.
+          if [ -n "$BROKEN" ]; then
+            what="${BRIEF:-card #${ISSUE}}"
+            title="verify-gate-close: ${what}: the workflow broke"
+            text="Closer ${CLOSER} closed verify-gate issue #${ISSUE} for ${what}, but the workflow broke: ${BROKEN} Expected: statusgen writes the sign-off into the job's own copy of main, or says why the close does not count. The sign-off has NOT been recorded, and the card ${state:-was reopened}. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            if gh issue create --repo "$REPO" --title "$title" --body "$text" --label "help wanted" \
+              || gh issue create --repo "$REPO" --title "$title" --body "$text"; then
+              printf '\n%s\n' "A repair issue has been filed. Nothing reached main." >> "$body"
+            else
+              printf '\n%s\n' "The repair issue could not be filed. Nothing reached main." >> "$body"
+              echo "::error::could not file the repair issue for ${what}"
+            fi
+          fi
+          gh issue comment "$ISSUE" --repo "$REPO" --body-file "$body"
+          if [ "${failed:-0}" -ne 0 ]; then
+            echo "::error::issue #${ISSUE} could not be reopened"
+            exit 1
+          fi

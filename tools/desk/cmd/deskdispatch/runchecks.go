@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
@@ -11,7 +12,7 @@ import (
 )
 
 // checkRun is what a verifier may choose about the run of a brief's checks.
-type checkRun struct{ rows, sandbox, image string }
+type checkRun struct{ rows, sandbox, image, answers string }
 
 var checkVerifierFn = deskkit.CheckVerifierAttestation
 
@@ -22,31 +23,44 @@ func executeRunChecks(o dispatchOpts) error {
 	if o.root == "" || o.brief == "" {
 		return deskkit.Refused("--run-checks requires --root and --brief")
 	}
-	if o.dryRun {
-		fmt.Println("PLAN: check the admission of", o.root, "and run the checks of", o.brief, "through statusgen verifyrun")
-		return nil
-	}
 	receipt, err := checkVerifierFn(o.root, o.brief)
 	if err != nil {
 		return err
 	}
 	b := receipt.Binding
-	if b.Version == 2 {
-		return deskkit.Unverifiable("the checks of a brief whose delivery is in another repository cannot be recorded yet", nil)
-	}
-	if !briefstore.Converted(o.root, briefstore.Stream(b.Brief)) {
-		return deskkit.Refused("stream " + briefstore.Stream(b.Brief) + " keeps no records; run its Verify table as the dispatch prompt says")
+	root := receipt.EvidenceRoot(o.root) // the brief's repository leads, wherever the work landed
+	if !briefstore.Converted(root, b.Brief) {
+		return deskkit.Unverifiable(briefstore.NotConverted(b.Brief), nil)
 	}
 	person, err := deskkit.ResolvePrincipal("", b.Repo)
 	if err != nil {
 		return err
 	}
 	num, _, _ := strings.Cut(strings.TrimPrefix(path.Base(b.Brief), "brief-"), "-")
-	args := []string{"verifyrun", briefstore.Stream(b.Brief) + "/" + num, "--root", o.root, "--for", person.Subject()}
+	args := []string{"verifyrun", briefstore.Stream(b.Brief) + "/" + num, "--root", root, "--for", person.Subject()}
+	neighbour, home := "", ""
+	if b.Version == 2 { // the work is read beside the brief, at the admitted commit
+		neighbour, home = b.SourceRepo, receipt.SourceHome
+		args = append(args, "--beside", path.Base(neighbour)+"@"+b.Source)
+	}
+	roots, err := deskkit.NeighbourRoots(neighbour, home)
+	if err != nil {
+		return err
+	}
+	if o.dryRun {
+		args = append(args, "--dry-run")
+	}
 	for flag, v := range map[string]string{"--rows": o.checks.rows, "--sandbox": o.checks.sandbox, "--image": o.checks.image} {
 		if v != "" {
 			args = append(args, flag, v)
 		}
+	}
+	if o.checks.answers != "" {
+		file, err := filepath.Abs(o.checks.answers) // statusgen starts elsewhere
+		if err != nil {
+			return deskkit.Unverifiable("--answers", err)
+		}
+		args = append(args, "--answers", file)
 	}
 	bin, err := lookPath(statusgenBinary)
 	if err != nil {
@@ -54,8 +68,14 @@ func executeRunChecks(o dispatchOpts) error {
 	}
 	// The checks need the tools of this host, so PATH stays; runCmd would replace it.
 	cmd := execCommand(bin, args...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = o.root, os.Stdout, os.Stderr
+	cmd.Dir, cmd.Stdout, cmd.Stderr = root, os.Stdout, os.Stderr
 	cmd.Env = deskkit.VerifierRunEnv(deskkit.VerifierGitEnv(deskkit.StripRoleSecretEnv(os.Environ())), b.Model, b.Tier)
+	if roots != "" {
+		cmd.Env = append(cmd.Env, deskkit.RootsEnv+"="+roots)
+	}
+	if root != o.root && !o.dryRun {
+		fmt.Println("the record is written in the brief's checkout,", root)
+	}
 	err = cmd.Run()
 	switch {
 	case err == nil:

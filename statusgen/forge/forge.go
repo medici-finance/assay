@@ -12,11 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
+	"github.com/medici-finance/assay/deskcore/ownprogram"
 	"github.com/medici-finance/assay/forgeread"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
@@ -28,19 +31,27 @@ const Schema = 1
 
 // Need says what the caller will ask about.
 type Need struct {
-	Repo     string // owner/name
-	File     string // read this snapshot instead of the forge
-	Issues   []int  // read these with their comments
-	PRs      []int  // read these with their comments, reviews and body history
-	OpenAll  bool   // list every open issue
-	Merged   bool   // list merged pull requests
-	Bugs     bool   // list the issues that report a bug, closed ones too
-	OpenPRs  bool   // list open pull requests with their files
-	History  bool   // read the edits and the label log of Issues too
+	Repo     string   // owner/name
+	File     string   // read this snapshot instead of the forge
+	Issues   []int    // read these with their comments
+	PRs      []int    // read these with their comments, reviews and body history
+	Merges   []int    // the same without the comments: nobody is asked there
+	Told     []int    // read the comments of these pull requests: who ran the checks may say so there
+	ToldBy   []string // the same for those that hold these commits, whose number nothing here gives
+	Commits  []string // read who the forge says made these
+	OpenAll  bool     // list every open issue
+	Merged   bool     // list merged pull requests
+	Labelled bool     // list the issues that report a bug and those that ask a person, closed ones too
+	OpenPRs  bool     // list open pull requests
+	Files    bool     // with OpenPRs, the files of each
+	History  bool     // read the edits and the label log of Issues too
+	Labels   []int    // read these with their label log, and without their comments
 	Branches bool
-	Names    func(ref string) bool // with Merged, read those that name one of these briefs like PRs
+	Names    func(ref string) bool // with Merged, read those that name one of these briefs like Merges
+	Hears    func(ref string) bool // the same, like Told
 	Cards    []string              // read the sign-off cards, open or closed, whose title names one of these
 	Now      time.Time
+	Workflow bool // in a CI job: read with the job's own token, which reaches this repository only
 
 	// Run reads one envelope; nil runs the installed read verb.
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
@@ -68,8 +79,56 @@ func Load(ctx context.Context, n Need) *tree.Forge {
 	if r.Run == nil {
 		r.Run = run
 	}
+	do, used := r.Run, usage{}
+	r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name != "deskread" {
+			return do(ctx, name, args...)
+		}
+		if r.Workflow {
+			args = append(args, "--ci-workflow-token")
+		}
+		raw, err := do(ctx, name, args...)
+		used.add(raw)
+		return raw, err
+	}
 	r.all(ctx)
+	r.f.Used = used.String()
 	return r.f
+}
+
+// usage adds up what the reads cost, so that somebody sees the forge's limit coming.
+type usage struct{ reads, silent, requests, left int }
+
+func (u *usage) add(raw []byte) {
+	var env struct {
+		Usage *struct {
+			Requests  int  `json:"requests"`
+			Remaining *int `json:"remaining"`
+		} `json:"usage"`
+	}
+	u.reads++
+	if json.Unmarshal(raw, &env) != nil || env.Usage == nil {
+		u.silent++
+		return
+	}
+	u.requests += env.Usage.Requests
+	if n := env.Usage.Remaining; n != nil && (u.left == 0 || *n+1 < u.left) {
+		u.left = *n + 1 // one more, so that 0 is "not said"
+	}
+}
+
+func (u usage) String() string {
+	if u.reads == 0 {
+		return "the forge was not asked anything"
+	}
+	s := fmt.Sprintf("the forge was asked with %d request(s) in %d read(s)", u.requests, u.reads)
+	if u.silent > 0 {
+		s = fmt.Sprintf("the forge was asked in %d read(s); %d of them did not say how many requests they took, the others took %d", u.reads, u.silent, u.requests)
+	}
+	if u.left > 0 {
+		s += fmt.Sprintf("; %d are left this hour", u.left-1)
+	}
+	return s
 }
 
 func empty(at time.Time) *tree.Forge {
@@ -135,6 +194,9 @@ func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("%s does not read the forge", name)
 	}
+	if err := Own(cmd); err != nil {
+		return nil, err
+	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()
@@ -142,14 +204,64 @@ func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 		return out.Bytes(), nil // a partial read exits non-zero and still says what it read
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s %s: %w: %s", name, args[0], err, strings.TrimSpace(errb.String()))
+		return nil, fmt.Errorf("%s %s: %w: %s", name, args[0], err, Said(errb.String()))
 	}
 	return nil, fmt.Errorf("%s %s answered nothing", name, args[0])
+}
+
+// Own makes cmd start the program of that name in this one's install folder, or says where it is
+// missing. Every approval is read through these programs, so whatever else has the name on PATH
+// must not answer.
+func Own(cmd *exec.Cmd) error {
+	p, err := ownprogram.Find(cmd.Args[0])
+	if err != nil {
+		return fmt.Errorf("%s is started only from the folder of statusgen itself: %w", cmd.Args[0], err)
+	}
+	cmd.Path, cmd.Err = p, nil
+	return nil
+}
+
+var ownWords = regexp.MustCompile(`^(?:desk[a-z]+: )?((?:refused|could-not-check|unverifiable|disabled)\b.*)`)
+
+// Said is what a desk tool wrote about its own failure. Anything else in its output may be text
+// from the forge, which anybody can write, so it is not passed on.
+func Said(stderr string) string {
+	for line := range strings.Lines(stderr) {
+		if m := ownWords.FindStringSubmatch(line); m != nil {
+			return plain(m[1])
+		}
+	}
+	return "it gave no reason of its own"
+}
+
+// plain keeps a reason on one line and short, and leaves out what would act on a terminal.
+func plain(why string) string {
+	why = strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return ' '
+	}, strings.TrimSpace(why))
+	if r := []rune(why); len(r) > 300 {
+		why = string(r[:300]) + "…"
+	}
+	return why
 }
 
 type reader struct {
 	Need
 	f *tree.Forge
+}
+
+// lost notes that a whole read failed, and not only the answer about one thing.
+func (r *reader) lost(kind, area, why string) {
+	why = plain(why)
+	if area != "" {
+		r.f.Missing[area] = why
+	}
+	if said := kind + ": " + why; !slices.Contains(r.f.Down, said) {
+		r.f.Down = append(r.f.Down, said)
+	}
 }
 
 // all makes one invocation per kind, each for the whole set.
@@ -158,11 +270,18 @@ func (r *reader) all(ctx context.Context) {
 		r.f.Missing["all"] = "the repository is not known, so nothing can be read about it"
 		return
 	}
+	// What nobody asked for is not known either; each read below takes its own word back.
+	for area, asked := range map[string]bool{"issues": r.OpenAll, "prs": r.Merged, "open-prs": r.OpenPRs, "cards": len(r.Cards) > 0, "branches": r.Branches, tree.BugIssues: r.Labelled, tree.DecisionIssues: r.Labelled} {
+		if !asked {
+			r.f.Missing[area] = tree.NotAsked
+		}
+	}
 	if r.OpenAll {
 		r.openIssues(ctx)
 	}
-	if r.Bugs {
-		r.bugs(ctx)
+	if r.Labelled {
+		r.f.Bugs = r.listed(ctx, bugLabel, tree.BugIssues, "bug issues")
+		r.f.Decisions = r.listed(ctx, decisionLabel, tree.DecisionIssues, "questions to a person")
 	}
 	if r.Merged {
 		r.merged(ctx)
@@ -172,17 +291,20 @@ func (r *reader) all(ctx context.Context) {
 	}
 	signOffs := r.signOffs(ctx)
 	r.Issues = append(slices.Clone(r.Issues), signOffs...)
-	r.items(ctx, "issue", "--issue", r.Issues, r.issue)
+	r.items(ctx, "issue", "--issue", slices.Concat(r.Issues, r.Labels), r.issue)
 	r.items(ctx, "comments", "--issue", r.Issues, r.issueComments)
 	r.items(ctx, "issue-states", "--issue", signOffs, r.states)
 	if r.History {
 		signOffs = r.Issues
 	}
-	r.history(ctx, signOffs)
-	r.items(ctx, "change", "--change", r.PRs, r.change)
-	r.items(ctx, "comments", "--change", r.PRs, r.changeComments)
-	r.items(ctx, "reviews", "--change", r.PRs, r.reviews)
-	r.items(ctx, "change-trust", "--change", r.PRs, r.bodyHistory)
+	r.history(ctx, signOffs, r.labels(ctx, slices.Concat(signOffs, r.Labels)))
+	all := slices.Concat(r.PRs, r.Merges)
+	r.items(ctx, "change", "--change", all, r.change)
+	r.items(ctx, "comments", "--change", slices.Concat(r.PRs, r.Told), r.changeComments)
+	r.items(ctx, "reviews", "--change", all, r.reviews)
+	r.items(ctx, "change-trust", "--change", all, r.bodyHistory)
+	r.commits(ctx)
+	r.toldBy(ctx)
 	if r.Branches {
 		raw, err := r.Run(ctx, "deskgit", "heads", "--repo", r.Repo)
 		var heads []string
@@ -190,27 +312,48 @@ func (r *reader) all(ctx context.Context) {
 			heads, err = forgeread.ParseHeadsEnvelope(raw, r.Repo)
 		}
 		if err != nil {
-			r.f.Missing["branches"] = err.Error()
+			r.lost("heads", "branches", err.Error())
+		} else {
+			r.f.Branches = tree.Read[string]()
 		}
 		for _, h := range heads {
-			r.f.Branches = append(r.f.Branches, strings.TrimPrefix(h, "refs/heads/"))
+			r.f.Branches.Add(strings.TrimPrefix(h, "refs/heads/"))
 		}
 	}
+}
+
+// toldBy reads the pull requests that only the read of a commit names, as after a merge that
+// wrote no commit of its own.
+func (r *reader) toldBy(ctx context.Context) {
+	var nums []int
+	for _, h := range r.ToldBy {
+		if c := r.f.Commits[h]; c != nil {
+			changes, read := c.Changes.All()
+			if !read {
+				continue // the gate finds the same and says so
+			}
+			for _, ch := range changes {
+				nums = append(nums, ch.Number)
+			}
+		}
+	}
+	r.items(ctx, "change", "--change", nums, r.change)
+	r.items(ctx, "comments", "--change", nums, r.changeComments)
 }
 
 func (r *reader) openIssues(ctx context.Context) {
 	raw, err := r.Run(ctx, "deskread", "issues", "--repo", r.Repo)
 	if err != nil {
-		r.f.Missing["issues"] = err.Error()
+		r.lost("issues", "issues", err.Error())
 		return
 	}
 	res, err := forgeread.ParseIssuesEnvelope(raw, []string{r.Repo})
 	if err != nil {
-		r.f.Missing["issues"] = err.Error()
+		r.lost("issues", "issues", err.Error())
 		return
 	}
 	for _, u := range res.Unavailable {
-		r.f.Missing["issues"] = u.Reason
+		r.lost("issues", "issues", u.Reason)
 	}
 	for _, i := range res.Issues[r.Repo] {
 		up, _ := time.Parse(time.RFC3339, i.UpdatedAt)
@@ -260,7 +403,7 @@ func (r *reader) put(c change) error {
 		r.f.PRs[c.Number] = pr
 	}
 	pr.Title, pr.Body, pr.State, pr.Head, pr.HeadSHA = c.Title, c.Body, c.State, c.HeadRef, c.HeadSHA
-	pr.Briefs, pr.Fork = briefs(c.Body), pr.Fork || c.CrossRepo == "fork"
+	pr.Briefs, pr.Fork = Briefs(c.Body), pr.Fork || c.CrossRepo == "fork"
 	if c.MergeCommitSHA != "" {
 		pr.Merge = c.MergeCommitSHA
 	}
@@ -278,20 +421,24 @@ func (r *reader) merged(ctx context.Context) {
 	for _, n := range r.changes(ctx, "merged", "prs") {
 		// The list does not say whether a text was edited after the merge, so what names a brief is read whole.
 		if p := r.f.PRs[n]; p != nil && r.Names != nil && slices.ContainsFunc(p.Briefs, func(id fact.ID) bool { return r.Names(string(id)) }) {
-			r.PRs = append(r.PRs, n)
+			r.Merges = append(r.Merges, n)
+			if r.Hears != nil && slices.ContainsFunc(p.Briefs, func(id fact.ID) bool { return r.Hears(string(id)) }) {
+				r.Told = append(r.Told, n)
+			}
 		}
 	}
 }
 
 // changes lists the pull requests in one state and returns their numbers.
 func (r *reader) changes(ctx context.Context, state, area string) (nums []int) {
+	type list struct {
+		Repo       string   `json:"repo"`
+		Changes    []change `json:"changes"`
+		Incomplete bool     `json:"incomplete"`
+	}
 	var env struct {
-		Schema int `json:"schema"`
-		Repos  []struct {
-			Repo       string   `json:"repo"`
-			Changes    []change `json:"changes"`
-			Incomplete bool     `json:"incomplete"`
-		} `json:"repos"`
+		Schema  int                     `json:"schema"`
+		Repos   []list                  `json:"repos"`
 		Partial []forgeread.Unavailable `json:"partial"`
 	}
 	raw, err := r.Run(ctx, "deskread", "changes", "--repo", r.Repo, "--state", state)
@@ -299,18 +446,21 @@ func (r *reader) changes(ctx context.Context, state, area string) (nums []int) {
 		err = decode(raw, &env, &env.Schema)
 	}
 	if err != nil {
-		r.f.Missing[area] = err.Error()
+		r.lost("changes", area, err.Error())
 		return nil
 	}
-	r.f.Missing[area] = "the read answered nothing for this repository"
+	why := "the read answered nothing for this repository"
 	for _, u := range env.Partial {
-		r.f.Missing[area] = u.Reason
+		why = u.Reason
+	}
+	own := func(x list) bool { return strings.EqualFold(x.Repo, r.Repo) }
+	if !slices.ContainsFunc(env.Repos, own) {
+		r.lost("changes", area, why)
 	}
 	for _, rp := range env.Repos {
-		if !strings.EqualFold(rp.Repo, r.Repo) {
+		if !own(rp) {
 			continue
 		}
-		delete(r.f.Missing, area)
 		if rp.Incomplete && state == "merged" {
 			// A long-lived repository always has more. What is here can be used; what is not here is not known.
 			r.f.Missing[tree.OlderPRs] = "only the " + strconv.Itoa(len(rp.Changes)) + " merged pull requests that changed last were read"
@@ -357,7 +507,11 @@ type item struct {
 		Labels []string `json:"labels"`
 		Author *account `json:"author"`
 	} `json:"issue"`
-	Change  *change `json:"change"`
+	Change        *change `json:"change"`
+	ChangeCommits *struct {
+		Complete bool      `json:"complete"`
+		Commits  *[]signed `json:"commits"`
+	} `json:"changeCommits"`
 	Reviews *[]struct {
 		AuthorLogin string `json:"authorLogin"`
 		AuthorID    int64  `json:"authorId"`
@@ -373,6 +527,7 @@ type item struct {
 			CreatedAt  string `json:"createdAt"`
 			ActorLogin string `json:"actorLogin"`
 			ActorID    int64  `json:"actorId"`
+			Via        string `json:"via"`
 		} `json:"events"`
 	} `json:"labelEvents"`
 	ChangeFiles *struct {
@@ -441,6 +596,9 @@ func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take 
 		}
 		delete(left, it.Number)
 	}
+	if len(left) == len(nums) && (err != nil || len(nums) > 1) {
+		r.lost(kind, "", left[nums[0]])
+	}
 	for n, why := range left {
 		r.f.Missing[kind+" "+strings.TrimPrefix(flag, "--")+" "+strconv.Itoa(n)] = why
 	}
@@ -466,16 +624,20 @@ func (r *reader) issue(it item) error {
 
 // comments keeps a comment whose edit time is unreadable as edited: it cannot be shown to be
 // what its author wrote.
-func comments(it item) ([]tree.Comment, error) {
+func comments(it item) (out tree.List[tree.Comment], err error) {
 	if it.Comments == nil {
-		return nil, errNoAnswer
+		return out, errNoAnswer
 	}
-	out := []tree.Comment{}
+	out = tree.Read[tree.Comment]()
 	for _, c := range *it.Comments {
 		at, err1 := time.Parse(time.RFC3339, c.CreatedAt)
 		up, err2 := time.Parse(time.RFC3339, c.UpdatedAt)
-		out = append(out, tree.Comment{ID: c.DatabaseID, Author: account{c.AuthorLogin, c.AuthorID, c.AuthorType}.actor(),
-			Body: c.Body, At: at, Edited: err1 != nil || err2 != nil || !up.Equal(at)})
+		m := tree.Comment{ID: c.DatabaseID, Author: account{c.AuthorLogin, c.AuthorID, c.AuthorType}.actor(),
+			Body: c.Body, At: at, Edited: err1 != nil || err2 != nil || !up.Equal(at)}
+		if m.Edited && err2 == nil {
+			m.EditedAt = up
+		}
+		out.Add(m)
 	}
 	return out, nil
 }
@@ -530,7 +692,7 @@ func (r *reader) reviews(it item) error {
 		out = append(out, tree.Review{Author: fact.Actor{Login: v.AuthorLogin, UID: v.AuthorID}, State: strings.ToUpper(v.State), Commit: v.CommitID, At: at})
 	}
 	slices.SortStableFunc(out, func(a, b tree.Review) int { return a.At.Compare(b.At) })
-	p.Reviews = out
+	p.Reviews = tree.Read(out...)
 	return nil
 }
 
@@ -551,9 +713,9 @@ func (r *reader) bodyHistory(it item) error {
 	return nil
 }
 
-// briefs is what the body says it delivers, as written: which repository a longer name
+// Briefs is what the body says it delivers, as written: which repository a longer name
 // means is for the caller to decide.
-func briefs(body string) []fact.ID {
+func Briefs(body string) []fact.ID {
 	var out []fact.ID
 	for _, t := range trailers.Scan([]byte(body)) {
 		if t.Kind == trailers.TrailerBrief {
@@ -563,16 +725,21 @@ func briefs(body string) []fact.ID {
 	return out
 }
 
-// NeedOf is what the gate will ask about the briefs that can still move.
-func NeedOf(t *tree.Tree) Need {
-	n := Need{Repo: t.Repo, Now: t.Now, Merged: true}
+// NeedOf is what the gate will ask about the briefs that can still move, or about some of them.
+// The issues that hold work back are read for all: they are few, and the board shows them. Finished
+// briefs are asked about only when they are named.
+func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Need {
+	n := Need{Repo: t.Repo, Now: t.Now}
 	// A number may be padded on one side only, and reading one too many does no harm.
 	plain := func(id fact.ID) string { return id.Stream() + "/" + strings.TrimLeft(id.Num(), "0") }
-	open := map[string]bool{}
-	n.Names = func(ref string) bool {
-		id, own := t.Local(ref)
-		return own && open[plain(id)]
+	open, told := map[string]bool{}, map[string]bool{}
+	among := func(m map[string]bool) func(string) bool {
+		return func(ref string) bool {
+			id, own := t.Local(ref)
+			return own && m[plain(id)]
+		}
 	}
+	n.Names, n.Hears = among(open), among(told)
 	ruling := func(link string) {
 		if repo, number, _, ok := tree.CommentRef(link); ok && strings.EqualFold(repo, t.Repo) {
 			n.Issues, n.PRs = append(n.Issues, number), append(n.PRs, number)
@@ -584,23 +751,67 @@ func NeedOf(t *tree.Tree) Need {
 			ruling(link) // judged when it comes in, and taken as it stands from then on
 		}
 	}
+	behind := func(c *tree.Commit, heard bool) { // who delivered it: the opener of its pull request, or whoever made it on main
+		if c != nil && c.PR > 0 {
+			n.Merges = append(n.Merges, c.PR)
+			if heard {
+				n.Told = append(n.Told, c.PR)
+			}
+		} else if c != nil {
+			n.Commits = append(n.Commits, c.Hash)
+			if heard {
+				n.ToldBy = append(n.ToldBy, c.Hash)
+			}
+		}
+	}
+	inside := func(c *tree.Commit) { // whose work it was: others may have added to the branch
+		if c == nil {
+			return
+		}
+		k := len(n.Commits)
+		for _, x := range t.Landed().Commits {
+			if x != c && t.Landed().Landing[x] == c {
+				n.Commits = append(n.Commits, x.Hash)
+			}
+		}
+		if len(n.Commits) == k {
+			n.Commits = append(n.Commits, c.Hash)
+		}
+	}
+	if g := t.Landed(); g != nil && g.Converted != nil && g.Converted.PR > 0 {
+		n.PRs = append(n.PRs, g.Converted.PR)
+	}
 	for _, s := range t.Streams {
 		for _, b := range s.Briefs {
 			st := b.State.Status
-			if (st == fact.Done || st == fact.Withdrawn) && t.Base == nil {
+			if (st == fact.Done || st == fact.Withdrawn) && t.Base == nil && !slices.Contains(named, b) {
 				continue
-			}
-			open[plain(b.ID)] = true
-			if b.DecisionIssue > 0 {
-				n.Issues = append(n.Issues, b.DecisionIssue)
-			}
-			if _, at, _, _ := tree.CommentRef(b.Ruling); at != b.DecisionIssue {
-				ruling(b.Ruling)
 			}
 			for _, e := range slices.Concat(b.Gates, b.Feathers) {
 				if i := t.Issue(e.Ref); i > 0 {
 					n.Issues = append(n.Issues, i)
 				}
+			}
+			if about != nil && !about(b) {
+				continue
+			}
+			open[plain(b.ID)] = true
+			// Who did the work matters once somebody has answered every check, or the one that a consumer
+			// waits for, or judges a change of the brief.
+			covered, _ := b.State.Covered(b.Checks)
+			judged := t.Base != nil || covered == fact.Pass || slices.Contains(named, b) ||
+				slices.ContainsFunc(b.Handoffs, func(h fact.Handoff) bool { return b.State.Result[h.Contract].Result == fact.Pass })
+			// A person may say no where the work came in, so that is read wherever a word of theirs, or a run,
+			// can count.
+			heard := judged || b.Gate == "human" || b.Risk.Any() || slices.ContainsFunc(b.Events, func(e fact.Event) bool {
+				return e.Kind == fact.KCheckChange || e.Kind == fact.KRun && e.Basis == fact.Recorded
+			})
+			told[plain(b.ID)] = heard
+			if b.DecisionIssue > 0 {
+				n.Issues = append(n.Issues, b.DecisionIssue)
+			}
+			if _, at, _, _ := tree.CommentRef(b.Ruling); at != b.DecisionIssue {
+				ruling(b.Ruling)
 			}
 			var was *tree.Brief
 			if t.Base != nil {
@@ -609,29 +820,92 @@ func NeedOf(t *tree.Tree) Need {
 			if was != nil && was.DecisionIssue > 0 {
 				n.Issues = append(n.Issues, was.DecisionIssue) // a change cannot move the question away from its answers
 			}
+			if b.Gate != "human" && !b.Risk.Any() {
+				cited := b.Cited(was)
+				if b.Placeholder { // it takes no steps, so it answers only when it comes in
+					if cited = nil; t.Base != nil {
+						cited = b.Recited(was)
+					}
+				}
+				for _, ref := range cited {
+					if i := t.Issue(ref); i > 0 {
+						n.Labels = append(n.Labels, i)
+					}
+				}
+				if t.Base != nil && !b.Placeholder {
+					n.Labels = append(n.Labels, t.SourceIssues(b, was)...)
+				}
+			}
 			// A card of finished work is asked for only when the change under judgement finishes it.
-			if st == fact.Implemented || st == fact.Verified || st == fact.Done && (was == nil || was.State.Status != fact.Done || len(was.Holds) > 0) {
+			if st != fact.Done && st != fact.Withdrawn || st == fact.Done && (was == nil || was.State.Status != fact.Done || len(was.Holds) > 0) {
 				n.Cards = append(n.Cards, b.Name, string(b.ID))
 			}
 			for _, e := range b.Events {
+				if e.Kind == fact.KCheckChange || e.Kind == fact.KRun && e.Basis == fact.Recorded && e.Run != nil && slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.Result == fact.Pass }) {
+					for _, c := range t.Writers(&e) {
+						n.Commits = append(n.Commits, c.Hash)
+					}
+				}
+				if e.Run != nil && e.Run.Blocker != nil && (st == fact.Implemented || st == fact.Verified) {
+					if i := t.Issue(e.Run.Blocker.Ref); i > 0 {
+						n.Issues = append(n.Issues, i) // whether it was done, and whether it asks a person
+					}
+				}
 				if a := e.Approval; a != nil && strings.EqualFold(a.Repo, t.Repo) && a.Issue > 0 {
 					// The record does not say which kind of thread it names; the wrong one is just missing.
 					n.Issues, n.PRs = append(n.Issues, a.Issue), append(n.PRs, a.Issue)
 				}
+				if e.Delivery != nil && t.Git != nil {
+					behind(t.Landed().ByHash[e.Delivery.Merge], heard)
+					if judged {
+						inside(t.Landed().ByHash[e.Delivery.Merge])
+					}
+				}
 				if e.Delivery != nil && e.Delivery.PR > 0 {
-					n.PRs = append(n.PRs, e.Delivery.PR)
+					n.Merges = append(n.Merges, e.Delivery.PR)
+					if heard {
+						n.Told = append(n.Told, e.Delivery.PR)
+					}
 				} else if e.Delivery != nil && e.Delivery.Merge == "" && t.Git != nil {
-					if c := t.Landed().Carrier(e.Src); c != nil && c.PR > 0 {
-						n.PRs = append(n.PRs, c.PR)
+					behind(t.Landed().Carrier(&e), heard)
+					if judged {
+						inside(t.Landed().Carrier(&e))
+					}
+				}
+			}
+			if was != nil && t.Git != nil { // who changes the page, when it takes somebody else's word
+				if c := t.Git.Touched[b.Path]; c != nil && t.Landed().ByHash[c.Hash] == nil {
+					n.Commits = append(n.Commits, c.Hash)
+				}
+				for _, c := range t.ScriptEdits(b, was) {
+					n.Commits = append(n.Commits, c.Hash)
+				}
+			}
+			if judged && t.Git != nil && (b.Stream == nil || !b.Stream.Native) { // who took an answer off its page
+				gone, _ := t.Erased(b) // the gate finds the same error and says so
+				for _, x := range gone {
+					if x.ID != "" && !slices.ContainsFunc(b.Checks, func(c fact.Check) bool { return c.ID == x.ID && c.Hash() == x.Hash }) {
+						continue // to a question that is no longer asked
+					}
+					for _, c := range x.Gone {
+						n.Commits = append(n.Commits, c.Hash)
 					}
 				}
 			}
 			if t.Git != nil {
 				for _, c := range t.Git.Delivered[b.ID] {
-					if c.PR > 0 {
-						n.PRs = append(n.PRs, c.PR)
+					behind(c, heard)
+					if judged {
+						inside(c)
 					}
 				}
+			}
+		}
+	}
+	if n.Merged = len(open) > 0; n.Merged && t.Base != nil && t.Git != nil { // whose pull request the change is
+		for _, c := range t.Git.Commits {
+			if len(c.Parents) < 2 && t.Landed().ByHash[c.Hash] == nil {
+				n.Commits = append(n.Commits, c.Hash)
 			}
 		}
 	}

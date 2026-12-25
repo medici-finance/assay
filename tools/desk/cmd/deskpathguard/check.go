@@ -137,7 +137,7 @@ func cmdCheck(args []string, out io.Writer) error {
 	// The file list and diff are read by change number. Spend one metadata
 	// read before either call so an ambiguous comparison can check that
 	// both revisions stayed stable. Clear and exempt cases need no recheck.
-	before := readRevisions(fg, fr, req.number)
+	before, count := readRevisions(fg, fr, req.number)
 	changed, cerr := fg.ListChangedFiles(fr, req.number)
 	var diffText string
 	if cerr == nil && slices.ContainsFunc(changed, func(f deskkit.ChangedFile) bool {
@@ -186,6 +186,7 @@ func cmdCheck(args []string, out io.Writer) error {
 		ExistingLabels: iss.Labels,
 		Files:          entries,
 		DiffReadable:   cerr == nil,
+		Partial:        len(changed) != count, // GitHub stops at 3000 files without saying so
 	}
 	// Assume uncertain files require review first. Exempt changes need no table reads.
 	mark := func(b pendingBrief, touched bool) {
@@ -221,7 +222,7 @@ func cmdCheck(args []string, out io.Writer) error {
 
 	if res.State == stateCouldNotCheck {
 		return deskkit.Unverifiable(fmt.Sprintf(
-			"could-not-check: %s#%d's diff could not be read — %s", req.repo, req.number, res.Reason), nil)
+			"could-not-check: %s#%d — %s", req.repo, req.number, res.Reason), nil)
 	}
 
 	if !res.Label {

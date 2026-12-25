@@ -85,7 +85,9 @@ func Findings(t *tree.Tree) string { return findingsView.render(t) }
 func IntakeView(t *tree.Tree) string { return intakeView.render(t) }
 
 func (v register) render(t *tree.Tree) string {
-	entries := slices.Clone(v.entries(t))
+	entries := slices.DeleteFunc(slices.Clone(v.entries(t)), func(r tree.Record) bool {
+		return path.Base(r.Path) == strings.ToUpper(v.title)+".md" // kept by hand on the page itself
+	})
 	if len(entries) == 0 {
 		return ""
 	}
@@ -117,7 +119,7 @@ func (v register) render(t *tree.Tree) string {
 
 func (v register) entry(w *md, level int, r tree.Record) {
 	w.heading(level, "%s — %s — %s", r.ID, dateOf(r), r.Title)
-	if body := strings.TrimSpace(text(r.Fields["body"])); body != "" {
+	if body := strings.TrimSpace(r.Body); body != "" {
 		w.line("%s", rebase(body, path.Dir(strings.TrimPrefix(r.Path, "docs/streams/"))))
 	}
 	for _, f := range v.fields {

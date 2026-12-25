@@ -10,8 +10,8 @@
     {
       "name": "restore native base HEAD process",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "head, err := landingHead(root)\n\tif err != nil || head == \"\" {\n\t\treturn fail(\"HEAD does not resolve\", err)",
-      "new": "head, err := nativeLandingHead(root)\n\tif err != nil || head == \"\" {\n\t\treturn fail(\"HEAD does not resolve\", err)"
+      "old": "parent, err := landingHead(root)",
+      "new": "parent, err := nativeLandingHead(root)"
     },
     {
       "name": "ignore shallow native profile",

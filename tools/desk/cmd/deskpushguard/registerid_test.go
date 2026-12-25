@@ -246,6 +246,11 @@ func TestExtractRegisterID_MatchesStatusgenYAMLSemantics(t *testing.T) {
 		want    string
 	}{
 		{
+			name:    "id below a field that holds an indented line of dashes",
+			content: "---\nnote: |\n  ---\nid: F-1\n---\n\nBody.\n",
+			want:    "F-1",
+		},
+		{
 			name:    "bare id in frontmatter",
 			content: "---\nid: F-1\ndate: \"2026-08-01\"\n---\n\nBody.\n",
 			want:    "F-1",

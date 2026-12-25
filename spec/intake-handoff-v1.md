@@ -165,6 +165,4 @@ event cannot reuse a prior judgment.
 trust, role/event binding, successor existence, partial writes and retries,
 settled discharge, accountable-rejection discharge, the replay bound and terminal retirement.
 `TestScanHandoffAdmission` exercises scanner output, placeholder scheduling and
-both committed-register exports. Executable negative controls live in
-`statusgen/testdata/verification-handoff/03-mutations.json` and use the existing
-bounded offline mutation runner.
+both committed-register exports.

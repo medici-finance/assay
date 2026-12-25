@@ -13,6 +13,9 @@ import (
 	"github.com/medici-finance/assay/statusgen/fact"
 )
 
+// Hidden is the class of problem that may keep checks from being seen at all.
+const Hidden = "verify-hidden"
+
 // Facts reads the checks and events of one brief, oldest event first. prob lists what could
 // not be read, each as "class: detail". Nothing unread is ever a pass.
 func Facts(in Input) (checks []fact.Check, events []fact.Event, prob []string) {
@@ -37,8 +40,14 @@ func read(in Input) (d doc) {
 	var rows []verifyRow
 	if from, to, ok := section(d.lines, isVerify); ok {
 		var p []string
-		rows, d.verify, p = readChecks(mask(d.lines[from:to]))
-		d.verifyAt, d.prob = from, append(d.prob, p...)
+		text, open := masked(d.lines[from:to])
+		rows, d.verify, p = readChecks(text)
+		if d.verifyAt, d.prob = from, append(d.prob, p...); open != "" {
+			d.problem(Hidden, "%s in the Verify section is never closed, so checks below it may be missing; close it", open)
+		}
+		for _, u := range unplaced(text, d.verify) {
+			d.problem(Hidden, "%s in the Verify section is read as no check; put it into a table with the columns Command and Expect", u)
+		}
 	}
 	for _, r := range rows {
 		d.checks = append(d.checks, r.Check)
@@ -113,12 +122,18 @@ func (d *doc) runEvents(in Input, entries []*entry, outcomes []outcome, ask *ask
 		}
 		e.Run = &fact.Run{Tree: cmp.Or(r.who.dirty, r.tree), Checks: r.settle(), Verdict: r.verdict, Model: r.who.model, Tier: r.who.tier}
 		from := said{}
+		says := slices.Clone(r.from)
 		for _, x := range r.rows {
+			says = append(says, x.head, x.line)
 			if x.witness {
 				from.tool = append(from.tool, x.ID)
 			} else if x.unread {
 				from.unread = append(from.unread, x.ID)
 			}
+		}
+		slices.Sort(says)
+		for _, n := range slices.Compact(says) {
+			e.Lines = append(e.Lines, d.lines[d.evAt+n])
 		}
 		if o := mate[i]; o != nil {
 			only, prob := o.merge(&e)

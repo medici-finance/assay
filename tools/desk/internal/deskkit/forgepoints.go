@@ -24,11 +24,20 @@ var ghPointQueries = [...]string{
 func ghPointQuery(query string) string {
 	for _, admitted := range ghPointQueries {
 		if query == admitted {
-			end := strings.LastIndex(query, "}")
-			return query[:end] + ` _assayPerf:rateLimit{cost}` + query[end:]
+			return withPoints(query)
+		}
+	}
+	for kind := range itemBatchKinds {
+		if query == itemBatchQuery(kind) {
+			return withPoints(query)
 		}
 	}
 	return query
+}
+
+func withPoints(query string) string {
+	end := strings.LastIndex(query, "}")
+	return query[:end] + ` _assayPerf:rateLimit{cost}` + query[end:]
 }
 
 func ghPointInput(in any) (any, bool) {

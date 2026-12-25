@@ -7,8 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
@@ -20,19 +20,19 @@ import (
 // docs/streams/). Same-day main-red episodes traced to deskevidence landing an Evidence
 // row that reddened `statusgen --lint` — a bare sibling-path row, missing the `../<repo>/`
 // prefix the lint requires — with no check catching it before the commit landed. The fix
-// asks statusgen itself, twice: once against the landing worktree as it stands, once with
-// the pending write staged, and refuses only what the second run adds.
+// asks statusgen itself, twice: once at the landing worktree's HEAD, once at a commit on top
+// of it that holds the pending write, and refuses only what the second run adds.
 //
 // Two layers, two seams, matching this file's existing style (mintTokenFn, forgeForFn,
 // publicRepoGateFn in deskevidence.go):
 //
-//   - lintDiffFn (production: lintDiffAt) is what cmdEvidence calls. It owns staging the
-//     pending write into the worktree, running the before/after lint, diffing the PROBLEM
-//     sets, and reverting the stage — the whole check as cmdEvidence sees it.
+//   - lintDiffFn (production: lintDiffAt) is what cmdEvidence calls. It owns building that
+//     commit, running the before/after lint and diffing the PROBLEM sets: the whole check
+//     as cmdEvidence sees it.
 //   - statusgenLintFn (production: statusgenLintAt) is the one thing lintDiffAt calls
-//     twice: a single `statusgen --root <dir> --lint` shell, returning the PROBLEM: lines
-//     printed. Exposed as its own seam so lintDiffAt's staging/diff/revert mechanics can be
-//     tested against a real temp directory without needing a real statusgen on PATH.
+//     twice: a single `statusgen --root <dir> --lint --rev <commit>` shell, returning the
+//     PROBLEM: lines printed. Exposed as its own seam so lintDiffAt can be tested against a
+//     real temp repository without needing a real statusgen on PATH.
 //
 // Mirrors deskpreflight's own statusgen --lint shell (cmd/deskpreflight/main.go,
 // runStatusgenLint): same neutral cwd (os.TempDir()), same "not on PATH is
@@ -48,67 +48,52 @@ import (
 var lintDiffFn = lintDiffAt
 
 // statusgenLintFn is the seam for ONE statusgen --lint shell; lintDiffAt calls it twice
-// (before and after staging the pending write). Production: statusgenLintAt.
+// (before and after the pending write). Production: statusgenLintAt.
 var statusgenLintFn = statusgenLintAt
 
-// lintDiffAt runs statusgenLintFn(root) to get the PROBLEM set the landing worktree
-// reports BEFORE this write (the pre-landing base), stages newContent at
-// <root>/<targetRepoPath> (creating parent directories as needed), runs statusgenLintFn(root)
-// again, and returns exactly the PROBLEM lines present after the stage but absent before it
-// — what THIS landing would introduce. A PROBLEM already standing in the tree before the
-// write is real, but it is not this landing's to block: that is the whole point of diffing
-// against the pre-landing base rather than refusing on any red statusgen reports.
+// lintDiffAt lints the landing worktree's HEAD and then a commit on top of it that holds the
+// write (landingCommit), and returns exactly the PROBLEM lines the second run adds. A PROBLEM
+// already there is real, but it is not this landing's to block.
 //
-// Because the underlying statusgen PROBLEM: lines are returned VERBATIM (never
-// re-summarised), a sibling-path PROBLEM introduced by this landing carries statusgen's own
-// "prefix it ../<repo>/%s" hint unchanged — deskevidence does not need to know that hint's
-// wording, only pass the line through.
-//
-// The stage is ALWAYS reverted before return — a deferred restore, on every path (a clean
-// diff, an introduced-PROBLEM refusal, or a could-not-check from the second lint run) —
-// because deskevidence's real write rides the GitHub Contents API, never this local
-// mutation: the landing worktree must come back exactly as this function found it. Same
-// discipline --root's own #1709 fix established for deskevidence: a tool that leaves a
-// worktree silently different from what a human or another session expects has already
-// caused one class of main-red.
+// The lines are returned VERBATIM (never re-summarised), so statusgen's own hints stay in
+// them. The worktree is not touched: the real write rides the forge's API.
 func lintDiffAt(root, targetRepoPath string, newContent []byte, options childOptions) (introduced []string, err error) {
-	before, err := statusgenLintFn(root, options)
+	before, after, err := lintPair(root, []boardEdit{{Path: targetRepoPath, Content: newContent}}, options, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	abs := filepath.Join(root, filepath.FromSlash(targetRepoPath))
-	origContent, rerr := os.ReadFile(abs)
-	origExists := rerr == nil
-	if rerr != nil && !os.IsNotExist(rerr) {
-		return nil, deskkit.Unverifiable("cannot read local "+abs+" to stage the statusgen PROBLEM-diff check", rerr)
-	}
-
-	if merr := os.MkdirAll(filepath.Dir(abs), 0o755); merr != nil {
-		return nil, deskkit.Unverifiable("cannot create local directories under "+root+" to stage the statusgen PROBLEM-diff check", merr)
-	}
-	if werr := os.WriteFile(abs, newContent, 0o644); werr != nil {
-		return nil, deskkit.Unverifiable("cannot stage the statusgen PROBLEM-diff check at "+abs, werr)
-	}
-	defer func() {
-		if origExists {
-			_ = os.WriteFile(abs, origContent, 0o644)
-		} else {
-			_ = os.Remove(abs)
-		}
-	}()
-
-	after, aerr := statusgenLintFn(root, options)
-	if aerr != nil {
-		return nil, aerr
-	}
-
 	introduced, excused := attributeIntroduced(before, after, landingScopeOf(targetRepoPath))
 	printExcused(lintDiffStderr, targetRepoPath, excused)
 	if len(introduced) > 0 {
 		printBeforeSet(targetRepoPath, before, introduced)
 	}
 	return introduced, nil
+}
+
+// lintPair returns the PROBLEM lines at root's HEAD and at a commit on top of it that holds
+// edits. between, when given, is asked about that commit first.
+func lintPair(root string, edits []boardEdit, options childOptions, between func(childOptions) error) (before, after []string, err error) {
+	for _, e := range edits {
+		if err := refuseLinkedHomePath(root, e.Path); err != nil {
+			return nil, nil, err
+		}
+	}
+	if options.rev, err = landingHead(root); err != nil || options.rev == "" {
+		return nil, nil, deskkit.Unverifiable("cannot resolve HEAD in "+root+" for the statusgen PROBLEM-diff check", err)
+	}
+	if before, err = statusgenLintFn(root, options); err != nil {
+		return nil, nil, err
+	}
+	if options.rev, err = landingCommit(root, options.rev, slices.Concat(edits, options.with)); err != nil {
+		return nil, nil, err
+	}
+	if between != nil {
+		if err := between(options); err != nil {
+			return nil, nil, err
+		}
+	}
+	after, err = statusgenLintFn(root, options)
+	return before, after, err
 }
 
 // printBeforeSet writes the before-landing PROBLEM set to lintDiffStderr beside the lines
@@ -218,18 +203,18 @@ func landingScopeOf(targetRepoPath string) landingScope {
 
 // couldNotCheckRe is an allow-list of the KNOWN could-not-check producers, matched from
 // the start of the text after the brief key: statusgen's acceptance-transition authority
-// reads (statusgen/acceptancetransition.go acceptanceStep), in the legacy form the closure
+// reads, in the legacy form the closure
 // lint wraps as "protected table: acceptance transition: " and the chained form it returns
-// unwrapped as "acceptance transition: link <n>: " (statusgen/protectedclosure.go); and,
+// unwrapped as "acceptance transition: link <n>: "; and,
 // inside either form, the Evidence-repair approval read, which names its repair commit as
-// "evidence repair <12 hex>: " (statusgen/evidencerepair.go corroborateEvidenceRepairs).
+// "evidence repair <12 hex>: ".
 // It is not a lexical match on the marker: a line excuses only when it starts with one of
 // these exact producer prefixes. A producer not listed here, including a new one, is
 // refused until it is added to this list.
 var couldNotCheckRe = regexp.MustCompile(`^(?:protected table: acceptance transition|acceptance transition: link [1-9][0-9]*)(?:: evidence repair [0-9a-f]{12})?: could-not-check (?:repository|human) authority: `)
 
 // streamDirMismatch reports whether a lint run names a stream whose frontmatter name
-// differs from its directory (statusgen/checks.go).
+// differs from its directory.
 var streamDirMismatch = regexp.MustCompile(`: frontmatter stream "[^"]*" != directory name "`)
 
 // attributeIntroduced is after minus before, by exact line, except that an after-only
@@ -282,7 +267,7 @@ func printExcused(w io.Writer, target string, excused []string) {
 //   - exit 0                    → the tree linted clean; return no problems.
 //   - exit nonzero, ≥1 PROBLEM: → the normal "problems found" outcome, not a runner
 //     failure; return those PROBLEM lines. statusgen's own inner lint
-//     (statusgen/innerlint.go, collectInnerLint) is stricter: it also refuses a run
+//     is stricter: it also refuses a run
 //     whose verdict disagrees or that says it stopped early. Neither is checked here.
 //   - exit nonzero, 0 PROBLEM:  → statusgen could not EVALUATE this root at all. It printed
 //     a structural diagnostic (`statusgen: reading …/docs/streams: no such file or

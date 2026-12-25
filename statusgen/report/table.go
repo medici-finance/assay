@@ -150,25 +150,48 @@ const bottleneckNote = "A diagnosis for improving the flow, never a target or a 
 
 var bottleneck = query{
 	from:   func(x *Q) items { return standing(x.Export, x.Now) },
-	groups: names(stages), shape: listed, in: "stages", name: "stage",
+	groups: names(stages), shape: listed, in: "stages", name: "stage", needs: []string{partBriefs},
 	cols: []col{
 		{"label", func(_ *Q, g string, _ items) any { return stageTexts[fact.Status(g)].label }},
 		{"wip", count},
-		{"median_dwell", func(_ *Q, _ string, s items) any { return long(seconds(s.median())) }},
-		{"median_dwell_seconds", func(_ *Q, _ string, s items) any { return s.median() }},
-		{"unknown_dwell", countUnknown},
-		{"score", func(_ *Q, _ string, s items) any { return s.weight() }},
+		{"median_dwell", func(x *Q, _ string, s items) any {
+			if x.unread(partHistory) != "" {
+				return nil
+			}
+			return long(seconds(s.median()))
+		}},
+		{"median_dwell_seconds", dwelt(items.median)},
+		{"unknown_dwell", func(x *Q, _ string, s items) any {
+			if x.unread(partHistory) != "" {
+				return nil
+			}
+			return len(s) - len(s.known())
+		}},
+		{"score", dwelt(items.weight)},
 	},
 	ok: func(*Q, items) bool { return true },
 	extra: func(x *Q, _ Obj, all items) Obj {
 		now, before := constraint(all), constraint(standing(x.Export, x.Now.Add(-day)))
-		if before == now {
+		if before == now || x.unread(partHistory) != "" {
 			before = ""
+		}
+		if x.unread(partHistory) != "" {
+			now = ""
 		}
 		t := stageTexts[now]
 		return Obj{{"date", x.Now.Format(time.DateOnly)}, {"note", bottleneckNote}, {"constraint", now}, {"constraint_label", t.label},
 			{"shifted_from", before}, {"action", t.action}, {"total_briefs", len(all)}}
 	},
+}
+
+// dwelt: of briefs whose arrival nobody recorded there is no figure; of an empty stage it is zero.
+func dwelt(f func(items) float64) func(*Q, string, items) any {
+	return func(x *Q, _ string, s items) any {
+		if len(s) > 0 && len(s.known()) == 0 || x.unread(partHistory) != "" {
+			return nil
+		}
+		return f(s)
+	}
 }
 
 // standing is where every brief stood at a moment, with the seconds it had stood there.
@@ -250,7 +273,7 @@ var netFlow = query{
 		}
 		return out
 	},
-	groups: (*Q).activeStreams, shape: listed, in: "streams", name: "stream", needs: partHistory,
+	groups: (*Q).activeStreams, shape: listed, in: "streams", name: "stream", needs: []string{partHistory, partBriefs},
 	cols: []col{
 		{"arrivals", ofKind("arrival")},
 		{"completions", ofKind("completion")},
@@ -323,13 +346,13 @@ var throughput = query{
 		}
 		return out
 	},
-	groups: names([]string{"authored", "issue_loop", "total"}), shape: members, needs: partHistory,
+	groups: names([]string{"authored", "issue_loop", "total"}), shape: members, needs: []string{partHistory},
 	cols: []col{{"points", sum}, {"count", countKnown}, {"unknown_effort", countUnknown}},
 }
 
 var leadTime = query{
 	from:   func(x *Q) items { return finished(x, x.Since, x.Until, leadDays) },
-	groups: names(efforts), shape: mapped, in: "by_size", needs: partHistory,
+	groups: names(efforts), shape: mapped, in: "by_size", needs: []string{partHistory},
 	cols: []col{{"median_days", ifAny(medianOf)}, {"p85_days", ifAny(quantile(0.85))}, {"n", countKnown}, {"state", ifNone(stateUnknown)}},
 }
 
@@ -348,7 +371,7 @@ var flowEfficiency = query{
 		}
 		return out
 	},
-	needs: partHistory,
+	needs: []string{partHistory},
 	ok:    func(_ *Q, s items) bool { return len(s) >= fewest && s.sum() > 0 },
 	cols: []col{
 		{"efficiency", func(_ *Q, _ string, s items) any {
@@ -417,7 +440,7 @@ var firstPass = query{
 			return i
 		}), func(i item) bool { return i.kind == "drop" })
 	},
-	needs: partChanges,
+	needs: []string{partChanges, partHistory, partFindings},
 	cols: []col{
 		{"n", countKnown},
 		{"first_pass", func(_ *Q, _ string, s items) any { return s.passed() }},
@@ -454,7 +477,7 @@ var reviewRework = query{
 		}
 		return out
 	},
-	needs: partChanges,
+	needs: []string{partChanges},
 	cols: []col{
 		{"n", countKnown},
 		{"unlinked_excluded", unlinked},
@@ -488,7 +511,7 @@ var decisionLatency = query{
 		}
 		return out
 	},
-	needs: partQuestions,
+	needs: []string{partQuestions},
 	ok:    func(*Q, items) bool { return true }, // a queue that was read and is empty is a real zero
 	cols: []col{
 		{"latency", func(_ *Q, _ string, s items) any { return hours(s) }},
@@ -545,7 +568,7 @@ var cynefin = query{
 		}
 		return out
 	},
-	groups: names(domains), shape: mapped, in: "domains",
+	groups: names(domains), shape: mapped, in: "domains", needs: []string{partBriefs},
 	cols: []col{{"briefs", count}, {"ids", func(_ *Q, g string, s items) any {
 		if g != untagged {
 			return nil
@@ -571,7 +594,7 @@ var autonomy = query{
 		}
 		return out
 	},
-	groups: names([]string{"app", "human", "unknown"}), shape: mapped, in: "merged_by", needs: partChanges,
+	groups: names([]string{"app", "human", "unknown"}), shape: mapped, in: "merged_by", needs: []string{partChanges},
 	cols:  []col{{"changes", count}},
 	extra: func(_ *Q, _ Obj, all items) Obj { return Obj{{"total", len(all)}} },
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/tree"
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -23,6 +25,7 @@ import (
 type recordBoard struct {
 	root string
 	t    *tree.Tree
+	gate *gate.Gate
 	git  *gitcore.Repo
 	err  error
 }
@@ -31,6 +34,9 @@ func (rb *recordBoard) rows(stream string) ([]briefRow, error) {
 	if rb.t == nil && rb.err == nil {
 		rb.t, rb.err = briefstore.Load(context.Background(), rb.root, "")
 		rb.git, _ = gitcore.Open(rb.root)
+		if rb.err == nil {
+			rb.gate = gate.New(rb.t)
+		}
 	}
 	if rb.err != nil {
 		return nil, rb.err
@@ -83,8 +89,17 @@ func (rb *recordBoard) row(b *tree.Brief) briefRow {
 		row.Verified = eventMark(row.run)
 	}
 	row.fm.EvidenceVerdict = string(briefstore.Verdict(row.run.Run))
-	covered, _ := b.State.Covered(b.Checks)
-	row.covered = covered == fact.Pass
+	// A pass that the gate refuses is none. One it cannot judge without the forge needs no second
+	// run but the move to verified, which asks the forge.
+	counted := rb.gate.Counted(b)
+	if covered, _ := counted.State.Covered(b.Checks); covered == fact.Pass {
+		row.covered = true
+		for _, c := range b.Checks {
+			if why := counted.Doubt[c.ID]; row.doubt == "" && len(why) > 0 {
+				row.doubt = why[0].Detail
+			}
+		}
+	}
 	return row
 }
 
@@ -107,7 +122,7 @@ func deriveRunPayload(payload map[string]string, br briefRow, root, repo string,
 		payload["could_not_check"] = "the last run of " + string(e.Brief) + " is dated in the future"
 		return
 	case br.covered:
-		payload["sidecar_outcome"] = evaluation.OutcomeWordVerified
+		payload["sidecar_outcome"], payload[doubtKey] = evaluation.OutcomeWordVerified, br.doubt
 		return
 	}
 	verdict := briefstore.Verdict(e.Run)
@@ -118,7 +133,10 @@ func deriveRunPayload(payload map[string]string, br briefRow, root, repo string,
 	if b == nil {
 		b = &fact.Blocker{Kind: deskkit.BlockerImplementation}
 	}
-	rec := deskkit.WakeReceipt{Brief: string(e.Brief), BlockerKind: b.Kind}
+	rec := deskkit.WakeReceipt{Brief: string(e.Brief), BlockerKind: b.Kind, Verifier: e.By.Login}
+	if !e.Run.Started.IsZero() {
+		rec.Started = e.Run.Started.UTC().Format(time.RFC3339)
+	}
 	payload["sidecar_outcome"] = map[briefdoc.Verdict]string{
 		briefdoc.VerdictFail: evaluation.OutcomeWordVerifyFail, briefdoc.VerdictBlocked: evaluation.OutcomeWordBlocked}[verdict]
 	if !pendingSHA(e.Commit) {
@@ -155,7 +173,14 @@ func deriveRunPayload(payload map[string]string, br briefRow, root, repo string,
 	state, why := deskkit.Unchanged(rec, reader)
 	switch state {
 	case deskkit.InputsChanged:
-		set("fire", "inputs changed: "+strings.TrimPrefix(why, "changed "))
+		changed := strings.TrimPrefix(why, "changed ")
+		refs, unmet := stillHeld(rec, br, payload["deferred_rows"], repo, reader, issues)
+		if unmet != "" {
+			set("fire", "inputs changed: "+changed+" ("+unmet+")")
+			return
+		}
+		set("hold", fmt.Sprintf("blocker %s open (%s); next: %s; %s changed, which cannot clear it; wakes when it closes, the brief changes, or a source file changes after a reply on it",
+			strings.Join(refs, ", "), b.Kind, rec.NextActor(), changed))
 		return
 	case deskkit.InputsCouldNotCheck:
 		set("could-not-check", "inputs "+why+" — held, never rounded to unchanged")
@@ -174,6 +199,65 @@ func deriveRunPayload(payload map[string]string, br briefRow, root, repo string,
 	default:
 		set("hold", "blocker "+b.Ref+" open ("+b.Kind+")"+next+" or "+b.Ref+" closes")
 	}
+}
+
+// stillHeld gives the blockers that keep the whole brief waiting although a source file changed, or
+// says what makes a new run worth it (docs/verify-wake.md, "The hold rule"). A new run is the answer
+// to every read that fails.
+func stillHeld(rec deskkit.WakeReceipt, br briefRow, deferred, repo string, reader deskkit.WakeInputs, issues deskkit.IssueStateSource) (refs []string, unmet string) {
+	run := br.run.Run
+	saw := map[string]fact.CheckResult{}
+	for _, c := range run.Checks {
+		saw[c.ID] = c
+	}
+	for _, note := range strings.Split(deferred, ";") {
+		if id, _, ok := strings.Cut(strings.TrimSpace(note), ":"); ok {
+			saw[id] = fact.CheckResult{Result: fact.Pass} // it cannot run here, whatever changed
+		}
+	}
+	if len(br.verifyRows) == 0 || !deskkit.SourceOnlyChange(rec, reader) {
+		return nil, "more than a source file changed, or not everything could be read"
+	}
+	var blockers []*fact.Blocker
+	for _, id := range br.verifyRows {
+		c, ran := saw[string(id)]
+		switch {
+		case ran && c.Result == fact.Pass:
+		case !ran || c.Result == fact.Fail:
+			return nil, "check " + string(id) + " can run now"
+		case c.Blocker != nil:
+			blockers = append(blockers, c.Blocker)
+		default:
+			blockers = append(blockers, run.Blocker)
+		}
+	}
+	if len(blockers) == 0 {
+		return nil, "nothing is held"
+	}
+	if rec.Started == "" {
+		return nil, "the last run does not say when it began"
+	}
+	for _, b := range blockers {
+		if b == nil || !deskkit.HoldsThroughSourceChange(b.Kind) {
+			return nil, "a source file can clear the blocker"
+		}
+		if slices.Contains(refs, b.Ref) {
+			continue
+		}
+		rec.BlockerRef = b.Ref
+		if state, _ := deskkit.ReadBlocker(b.Ref, repo, issues); state != deskkit.BlockerOpen {
+			return nil, "no open issue is known as the blocker"
+		}
+		switch act, why := deskkit.ReadBlockerActivity(rec, repo, issues); act {
+		case deskkit.BlockerActivityNone:
+			refs = append(refs, b.Ref)
+		case deskkit.BlockerActivitySeen:
+			return nil, "there is a reply on " + b.Ref
+		default:
+			return nil, "replies on " + b.Ref + " could-not-check: " + why
+		}
+	}
+	return refs, ""
 }
 
 // rewordedCheck names a check that an earlier run saw in other words than now, or "".
@@ -296,8 +380,18 @@ func pendingRecordRun(repo deskkit.ForgeRepo, root string, it loopengine.Item, r
 	if inputs == nil {
 		inputs = deskkit.NewRootRevisionReader(root, deskkit.ReleaseTagOrDev())
 	}
-	p := map[string]string{}
-	deriveRunPayload(p, briefRow{BriefPath: it.BriefPath, run: &e}, root, repo.Slug(), inputs, issues, now)
+	rows, err := scheduledRows(string(raw))
+	if err != nil {
+		return false, err
+	}
+	var signals briefFrontmatter
+	deriveContentSignalsRows(&signals, rows)
+	row := briefRow{BriefPath: it.BriefPath, run: &e}
+	for _, r := range rows {
+		row.verifyRows = append(row.verifyRows, r.ID)
+	}
+	p := map[string]string{"deferred_rows": signals.DeferredRows}
+	deriveRunPayload(p, row, root, repo.Slug(), inputs, issues, now)
 	if why := firstNonEmpty(p["could_not_check"], map[bool]string{true: p["wake_reason"]}[p["wake_state"] == "could-not-check"]); why != "" {
 		return false, fmt.Errorf("%s", why)
 	}
@@ -311,12 +405,14 @@ func recordContract(it loopengine.Item) string {
 		"`. It runs `statusgen verifyrun` with the model, the tier and the person of the admission, so set none of them yourself; the record names the forge account of the token in use, which must be the verifier's. " +
 		"Add `--rows <ids>` to run only some checks. Where the host has no working sandbox, add `--sandbox container --image " +
 		"<repository>@sha256:<digest>`; never `--sandbox none` for a check of class ci.\n" +
-		"2. It prints `record: <path>` and `VERIFY: PASS|FAIL|UNKNOWN`. UNKNOWN is a BLOCKED run: a check that could not run, or that no command answers, is never a pass.\n" +
-		"3. Move the record file out of the home, unchanged, so that the home is as it was dispatched. " +
-		"Land it with `deskevidence <owner/repo> <branch> --run-record <absolute path> --root <home>`. A record is never edited: if it is refused, repair the cause and run the checks again.\n"
+		"   A check of class `model` is yours to answer: read the code, never the implementer's word for it. First add `--rows <its id> --dry-run` to that command: it prints the question with its digest and the output of the command that may come with it, and records nothing. " +
+		"Write the answers to a file outside the home, in the form that the plugin's `references/records.md` gives, and add `--answers <absolute path>` to the run. Say unknown when the code does not show it. A command's check or a person's is never answered so.\n" +
+		"2. It prints `record: <path>` and `VERIFY: PASS|FAIL|UNKNOWN|HELD`. UNKNOWN and HELD are a BLOCKED run: a check that could not run, or that nobody answered, is never a pass.\n" +
+		"3. The path starts in the checkout that holds the brief, which is another one than the home where the work landed in another repository. Move the record file out of it, unchanged, so that it is as it was dispatched. " +
+		"Land it with `deskevidence <owner/repo> <branch> --run-record <absolute path> --root <home>`, for GitHub with `--acceptance-forge`: without it statusgen may not ask the forge, and the answer can be that it could not check. A record is never edited: if it is refused, repair the cause and run the checks again.\n"
 	if payloadValue(it, nonDecisiveKey) == nonDecisiveOutcomeOnly {
 		text += "This brief is already " + firstNonEmpty(payloadValue(it, "status"), "verified") +
-			". Only a PASS or a FAIL is recorded on it; report an UNKNOWN run to the dispatcher and land nothing.\n"
+			". Only a PASS or a FAIL is recorded on it; report an UNKNOWN or HELD run to the dispatcher and land nothing.\n"
 	}
 	return text
 }

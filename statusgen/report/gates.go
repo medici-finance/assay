@@ -24,7 +24,7 @@ type gateClass struct {
 	Class          string `json:"class"`
 	MutationTested bool   `json:"mutationTested"`
 	AuditSourced   bool   `json:"auditSourced"`
-	Fires          []struct {
+	Fires          *[]struct {
 		PR            int   `json:"pr"`
 		BlockedDefect *bool `json:"blockedDefect"`
 	} `json:"fires"`
@@ -107,6 +107,10 @@ func gateTelemetry(x *Q) Obj {
 	defects, noDefects := rows(x, "defect-findings.json", func(d defect) bool { return d.PR != 0 })
 	gates, noGates := rows(x, "gates.json", func(g gateClass) bool { return g.Class != "" })
 	audit, noAudit := rows(x, "audit.jsonl", func(l auditLine) bool { return l.Tool != "" && l.Result != "" })
+	// Every tool writes this log. Without one line of the tool that posts, what it did was not collected.
+	if noAudit == "" && !slices.ContainsFunc(audit, func(l auditLine) bool { return l.Tool == "deskpost" }) {
+		noAudit = "audit.jsonl holds no line of deskpost, so what it did was not collected"
+	}
 
 	approved, overruled := 0, 0
 	merged, named := map[int]bool{}, map[int]bool{}
@@ -147,8 +151,12 @@ func gateTelemetry(x *Q) Obj {
 	for _, g := range gates {
 		row := Obj{{"class", g.Class}, {"tested", g.MutationTested}}
 		if !g.AuditSourced {
+			if g.Fires == nil {
+				classes = append(classes, append(row, Field{"state", stateUnknown}, Field{"reason", "gates.json does not say when it fired"}))
+				continue
+			}
 			caught, open := 0, 0
-			for _, f := range g.Fires {
+			for _, f := range *g.Fires {
 				switch {
 				case f.BlockedDefect == nil:
 					open++
@@ -156,7 +164,7 @@ func gateTelemetry(x *Q) Obj {
 					caught++
 				}
 			}
-			classes = append(classes, append(row, Field{"fires", len(g.Fires)}, Field{"caught", caught}, Field{"undecided", open}))
+			classes = append(classes, append(row, Field{"fires", len(*g.Fires)}, Field{"caught", caught}, Field{"undecided", open}))
 			continue
 		}
 		match, why := auditFires[g.Class], noAudit
@@ -179,7 +187,7 @@ func gateTelemetry(x *Q) Obj {
 		return slices.Compare([]byte(a.Get("class").(string)), []byte(b.Get("class").(string)))
 	})
 	state := stateOK
-	if why := firstWhy(noPRs, noDefects, noGates, noUndo); why != "" {
+	if why := firstWhy(noPRs, noDefects, noGates, noAudit, noUndo); why != "" {
 		state = stateUnknown
 	}
 	return Obj{{"state", state},

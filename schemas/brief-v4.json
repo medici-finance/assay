@@ -148,6 +148,214 @@
         }
       }
     },
+    "checks": {
+      "description": "What shows that the work is done, one entry a check. An entry has an `id`, under which its results are recorded, and a `class` that says who answers it: a runner (ci, host, service, cluster), a model or a person. A check that a runner answers has a command (`run`) and says in `expect` what a pass is; every entry of `expect` must hold. The `## Verify` table of older briefs says the same in Markdown. It is read only while the repository is not converted (`statusgen migrate records-v1`). No other key is allowed: a condition that nobody reads would be a check that passes too easily.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "class"
+        ],
+        "properties": {
+          "id": {
+            "description": "The name of the check, used once in a brief.",
+            "type": "string"
+          },
+          "class": {
+            "description": "Who answers it, or where it must run.",
+            "type": "string",
+            "enum": [
+              "ci",
+              "host",
+              "service",
+              "cluster",
+              "model",
+              "human"
+            ]
+          },
+          "tags": {
+            "description": "What kind of proof it is, or the shell it is written for when that is not bash.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "mutation",
+                "flow",
+                "dereference",
+                "neighbour",
+                "risk-bearing",
+                "shell:cmd",
+                "shell:pwsh"
+              ]
+            }
+          },
+          "env": {
+            "description": "Where it runs: tree, host, host:<name>, service:<name> or cluster:<name>, and after another colon the variables that a service hands over.",
+            "type": "string"
+          },
+          "run": {
+            "description": "The command, for bash, started in the root of the repository.",
+            "type": "string"
+          },
+          "expect": {
+            "description": "What a pass is. Which `op` a `kind` allows is a rule of lint.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "description": "What is looked at.",
+                  "type": "string",
+                  "enum": [
+                    "exit",
+                    "stdout",
+                    "stderr",
+                    "output",
+                    "lines",
+                    "jsonpath",
+                    "digest",
+                    "compare"
+                  ]
+                },
+                "op": {
+                  "description": "How it is compared; == when it is not there. `unknown` names an exit code by which the command says that it could not look.",
+                  "type": "string",
+                  "enum": [
+                    "==",
+                    ">=",
+                    "<=",
+                    "contains",
+                    "excludes",
+                    "regex",
+                    "unknown"
+                  ]
+                },
+                "path": {
+                  "description": "The place in a JSON document, or the file.",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "The value to compare with; always text, so a number stands in quotes.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "target": {
+            "description": "What a model or a person looks at.",
+            "type": "string"
+          },
+          "repos": {
+            "description": "Repositories it reads beside this one: a name, or owner/name, and @<full commit> after it when one state is meant.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "in": {
+            "description": "The one of `repos` it starts in, when that is not this repository.",
+            "type": "string"
+          },
+          "needs": {
+            "description": "What a runner must grant it.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "forge",
+                "cluster",
+                "database",
+                "containers",
+                "network"
+              ]
+            }
+          },
+          "text": {
+            "description": "For people. It never decides a result.",
+            "type": "string"
+          },
+          "unmatched": {
+            "description": "What the text asks for and no entry of `expect` covers.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeout": {
+            "description": "How long a run may take, such as 35m, when that is longer than usual.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "files": {
+      "description": "The files, folders or patterns that the work may change. Whether a brief touches a risk path is read from here.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "holds": {
+      "description": "What must be ruled on before the brief can go on. No other key is allowed.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "why"
+        ],
+        "properties": {
+          "id": {
+            "description": "A short name.",
+            "type": "string"
+          },
+          "state": {
+            "description": "Whether the question still stops the brief, or nobody has looked yet whether it does.",
+            "type": "string",
+            "enum": [
+              "open",
+              "could-not-check"
+            ]
+          },
+          "on-card": {
+            "description": "Whether the question stands on the sign-off card of the brief.",
+            "type": "boolean"
+          },
+          "typed": {
+            "description": "Whether the answer must be typed, not ticked.",
+            "type": "boolean"
+          },
+          "why": {
+            "description": "What must be ruled on first.",
+            "type": "string"
+          },
+          "ask": {
+            "description": "One plain question for the person who rules.",
+            "type": "string"
+          },
+          "ruling": {
+            "description": "The link to the comment that asked for the hold.",
+            "type": "string"
+          }
+        }
+      }
+    },
     "handoffs": {
       "description": "OPTIONAL (brief-v2 and every schema that inherits its rules; graph-execution/45): producer handoffs. Each entry names one `consumer` brief (it must list this brief in its own `depends:`), `needs` (one line: what the consumer builds on) and `contract` (the `#` id of this brief's Verify row that proves it). That consumer's depends: edge on this brief is then satisfied by a valid consumer receipt (consumer-receipt-v1) before this brief is verified; no other edge is. Refused under brief-v1. Each entry is a closed object.",
       "type": [

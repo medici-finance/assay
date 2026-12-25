@@ -1,15 +1,23 @@
 package record
 
 import (
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
 const board1 = "docs/streams/demo/README.md"
+
+// onTable appends events to a table. A run among them was in the brief's Evidence before.
+func onTable(r repo, events []fact.Event) ([]File, error) {
+	w := r.writer()
+	i := slices.IndexFunc(events, func(e fact.Event) bool { return e.Kind != fact.KRun })
+	w.Tree.ByID[one].Events = append(w.Tree.ByID[one].Events, events[:i]...)
+	return w.Append(events[i:])
+}
 
 func TestRowChanges(t *testing.T) {
 	review := fact.Event{V: 1, Kind: fact.KReview, Brief: one, At: noon, By: fact.Actor{Login: "rev[bot]", UID: 5, Kind: "app"}, Commit: "feedfacefeed", Basis: fact.Recorded,
@@ -34,7 +42,7 @@ func TestRowChanges(t *testing.T) {
 	} {
 		r := demo(t, false, c.from, row("02", "todo", "—", "—"))
 		before := r.read(board1)
-		_, err := r.writer().Append(c.events)
+		_, err := onTable(r, c.events)
 		want := before
 		if c.to != "" {
 			want = strings.Replace(before, c.from, c.to, 1)
@@ -53,33 +61,13 @@ func TestOneBatchEditsOneReadme(t *testing.T) {
 	}
 }
 
-func TestRunIsReadBackFromEvidence(t *testing.T) {
+func TestATableTakesNoRun(t *testing.T) {
 	r := demo(t, false)
-	e := ranAt(noon, "ver[bot]")
-	e.Run.Checks[0].Base = fact.Fail
-	merge := fact.Event{V: 1, Kind: fact.KDelivery, Brief: one, At: noon, By: e.By, Commit: strings.Repeat("d", 40), Basis: fact.Recorded, Delivery: &fact.Delivery{PR: 7, Merge: strings.Repeat("d", 40)}}
-	tr := load(t, r.dir)
-	tr.Git = &tree.Git{ByHash: map[string]*tree.Commit{merge.Delivery.Merge: {Parents: []string{strings.Repeat("b", 40)}}}}
-	w := r.writer()
-	w.Tree = tr
-	if _, err := w.Append([]fact.Event{merge, e}); err != nil {
-		t.Fatal(err)
-	}
-	if len(r.append(e)) != 0 {
-		t.Error("the same run was written twice")
-	}
-	b := load(t, r.dir).ByID[one]
-	got := b.State.LastRun
-	if got == nil {
-		t.Fatal(r.read(b.Path))
-	}
-	c := got.Run.Checks[0]
-	if got.By.Login != "ver[bot]" || got.Commit != e.Commit || !got.At.Equal(noon.Truncate(24*time.Hour)) || c.Hash != b.Checks[0].Hash() ||
-		c.Result != fact.Pass || c.Base != fact.Fail || c.Output != "sha256:0123456789ab" || c.Sandbox != "netns" || *c.Exit != 0 {
-		t.Errorf("read back %+v %+v", got, c)
-	}
-	if body := r.read(b.Path); !strings.Contains(body, "Notes.\n\n| # |") || !strings.HasSuffix(body, "|\n\n## After\n") {
-		t.Error(body)
+	const page = "docs/streams/demo/brief-01-a.md"
+	before := r.read(page) + r.read(board1)
+	files, err := r.writer().Append([]fact.Event{delivered(noon), ranAt(noon, "ver[bot]")})
+	if err == nil || !strings.Contains(err.Error(), "docs/streams/demo is a table") || len(files) != 0 || r.read(page)+r.read(board1) != before {
+		t.Errorf("%v, %v\n%s", files, err, r.read(page))
 	}
 }
 
@@ -147,15 +135,5 @@ func TestHistory(t *testing.T) {
 	r = demo(t, true)
 	if n, err := r.writer().History(); err != nil || n != 0 {
 		t.Errorf("a converted stream was logged twice: %d, %v", n, err)
-	}
-}
-
-func TestRunKeepsLineEndings(t *testing.T) {
-	r := demo(t, false)
-	const p = "docs/streams/demo/brief-01-a.md"
-	r.write(p, strings.ReplaceAll(brief("01"), "\n", "\r\n"))
-	r.append(ranAt(noon, "ver[bot]"))
-	if raw := r.read(p); strings.Count(raw, "\r\n") != strings.Count(raw, "\n") || !strings.Contains(raw, "exit=0") {
-		t.Errorf("%q", raw)
 	}
 }

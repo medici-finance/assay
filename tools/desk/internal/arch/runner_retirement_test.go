@@ -41,7 +41,7 @@ func checkRunnerRetirement(root string) error {
 		return err
 	}
 	cmd := exec.Command("git", "-C", root, "grep", "--no-heading", "--no-color", "--no-column", "-anFz", "-e", retiredRunner,
-		"--", ".", ":(exclude)CHANGELOG.md", ":(exclude)changelog/", ":(exclude)docs/streams/", ":(exclude)statusgen/strength_test.go")
+		"--", ".", ":(exclude)CHANGELOG.md", ":(exclude)changelog/", ":(exclude)docs/streams/")
 	cmd.Env = regression.FixtureEnv("GIT_CEILING_DIRECTORIES=" + filepath.Dir(root))
 	var diagnostics strings.Builder
 	cmd.Stderr = &diagnostics

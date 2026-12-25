@@ -1,0 +1,140 @@
+package board
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/tree"
+)
+
+// Ask is one thing that no agent may do and that is no yes on a sign-off card.
+type Ask struct {
+	ID      fact.ID   `json:"id"`
+	Act     string    `json:"act"`
+	Ref     string    `json:"ref,omitempty"`
+	Blocked int       `json:"blocked"`        // unfinished briefs behind it, at any distance
+	Next    []fact.ID `json:"next,omitempty"` // those that wait for this one itself
+	Then    string    `json:"then,omitempty"`
+}
+
+// task is what became of the act that a run asked of a person. The run's own word for it proves
+// little: verifiers wrote it for commands that an agent can run. The issue decides.
+type task int
+
+const (
+	noTask       task = iota
+	taskOpen          // the issue is open and marked as a person's
+	taskUnmarked      // open, but nobody says that it needs a person
+	taskDone          // closed
+	taskUnread
+)
+
+func taskOf(t *tree.Tree, w *waiting) task {
+	if !w.blockedBy("human-action") || !issueRef(w.ref()) {
+		return noTask
+	}
+	if t.Forge == nil {
+		return taskUnread
+	}
+	switch i := t.Forge.Issues[t.Issue(w.ref())]; {
+	case i == nil:
+		return taskUnread
+	case strings.EqualFold(i.State, "closed"):
+		return taskDone
+	case slices.Contains(i.Labels, tree.AsksAPerson):
+		return taskOpen
+	}
+	return taskUnmarked
+}
+
+// asksOf lists them, the one that most briefs wait behind first. A row is there only while the
+// files and the forge say that the act is still to be done.
+func asksOf(b *Board, g *gate.Gate) []Ask {
+	var out []Ask
+	add := func(d *Decision, act, ref, then string) {
+		a := Ask{ID: d.ID, Act: act, Ref: ref, Blocked: d.Blocked, Then: then}
+		for _, x := range b.Decisions {
+			if x.brief.State.Status != fact.Done && x.brief.State.Status != fact.Withdrawn && slices.Contains(x.brief.Depends, string(d.ID)) {
+				a.Next = append(a.Next, x.ID)
+			}
+		}
+		out = append(out, a)
+	}
+	for _, w := range b.Waiting {
+		if w.Bucket != OnlyYou {
+			continue
+		}
+		act := Act{Kind: w.Act.Kind, Ref: w.Act.Ref}.String()
+		if i := b.issue(w.Act.Ref); w.Act.Kind == actHuman && i != nil && i.Title != "" {
+			act = i.Title
+		}
+		ref := w.Act.Ref
+		if w.Act.Kind == actLift {
+			for _, h := range b.byID[w.ID].Holds {
+				if !h.OnCard {
+					act, ref = "rule on "+h.ID+": "+h.Why, h.Ruling
+				}
+			}
+		}
+		add(b.byID[w.ID], act, ref, w.Act.Then)
+	}
+	for _, d := range b.Decisions {
+		if br := d.brief; open(br.State.Status) && br.DecisionIssue > 0 && onlyPerson(g.Ruled(br.ID)) {
+			ref := fmt.Sprintf("#%d", br.DecisionIssue)
+			add(d, fmt.Sprintf("decide on %s: %s", ref, g.Ruled(br.ID).Reasons[0].Detail), ref, "")
+		}
+	}
+	slices.SortStableFunc(out, func(x, y Ask) int { return cmp.Or(y.Blocked-x.Blocked, cmp.Compare(x.ID, y.ID)) })
+	return out
+}
+
+func (b *Board) issue(ref string) *tree.Issue {
+	if b.t.Forge == nil {
+		return nil
+	}
+	return b.t.Forge.Issues[b.t.Issue(ref)]
+}
+
+// onlyPerson: everything that is still missing is a person's to give.
+func onlyPerson(v gate.Verdict) bool {
+	return len(v.Reasons) > 0 && !slices.ContainsFunc(v.Reasons, func(r gate.Reason) bool { return r.Owner != "human" || r.Result == fact.Unknown })
+}
+
+func (a Ask) unblocks() string {
+	var parts []string
+	if a.Then != "" {
+		parts = append(parts, a.Then)
+	}
+	if a.Blocked == 0 {
+		return strings.Join(append(parts, "no other brief waits for it"), "; ")
+	}
+	s := fmt.Sprintf("%d briefs behind it", a.Blocked)
+	if a.Blocked == 1 {
+		s = "1 brief behind it"
+	}
+	if n := len(a.Next); n > 0 {
+		var ids []string
+		for _, id := range a.Next[:min(n, 3)] {
+			ids = append(ids, string(id))
+		}
+		s += ", first " + strings.Join(ids, ", ")
+	}
+	return strings.Join(append(parts, s), "; ")
+}
+
+func onlyYou(b *Board, w *md) {
+	if len(b.OnlyYou) == 0 {
+		return
+	}
+	w.heading(2, "Something only you can do (%d)", len(b.OnlyYou))
+	table(w, []column[Ask]{
+		{"Brief", func(a Ask) string { return string(a.ID) }},
+		{"What to do", func(a Ask) string { return a.Act }},
+		{"Where", func(a Ask) string { return a.Ref }},
+		{"What it unblocks", Ask.unblocks},
+	}, b.OnlyYou)
+}

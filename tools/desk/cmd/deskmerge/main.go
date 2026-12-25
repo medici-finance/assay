@@ -29,7 +29,7 @@
 //	              it with exit 127, a merge-currency failure wearing a defect's clothes.
 //	CANNOT detect on its own — SEMANTIC collisions between two individually-green
 //	              branches that produce NO textual conflict. #912/#913:
-//	              statusgen/emit.go's emit() grew an 8th parameter on main while another
+//	              statusgen's emit() grew an 8th parameter on main while another
 //	              green PR still called it with 7 args; both PRs were green apart, main
 //	              went red on merge. Nothing in a textual-conflict check sees that.
 //	              `--probe` is the only answer offered: it BUILDS the merged tree in the

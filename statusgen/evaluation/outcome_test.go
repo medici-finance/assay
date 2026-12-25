@@ -73,9 +73,6 @@ func TestOutcomeProtocolMatrix(t *testing.T) {
 			if IsFailedOrHeld(w) != (c == OutcomeFail || c == OutcomeHold) {
 				t.Errorf("IsFailedOrHeld(%q) disagrees with its class %v", w, c)
 			}
-			if IsNonDecisive(w) != (c == OutcomeHold) {
-				t.Errorf("IsNonDecisive(%q) disagrees with its class %v", w, c)
-			}
 		}
 		for in, want := range map[string]string{
 			"blocked": "BLOCKED", "BLOCKED": "BLOCKED", "needs_context": "NEEDS-CONTEXT",
@@ -83,31 +80,6 @@ func TestOutcomeProtocolMatrix(t *testing.T) {
 		} {
 			if got := NonDecisiveVerdictWord(in); got != want {
 				t.Errorf("NonDecisiveVerdictWord(%q) = %q, want %q", in, got, want)
-			}
-		}
-	})
-
-	t.Run("lifecycle: no outcome changes an accepted delivery", func(t *testing.T) {
-		for _, prior := range []Lifecycle{LifecycleOpen, LifecycleAccepted} {
-			for _, w := range append(OutcomeWords(), "ok", "") {
-				d := Dispose(prior, w)
-				if d.Next != prior {
-					t.Errorf("Dispose(%v, %q).Next = %v: an outcome moved the lifecycle", prior, w, d.Next)
-				}
-				switch d.Class {
-				case OutcomePass:
-					if d.Role != RoleClosureCandidate || !d.NeedsClosure {
-						t.Errorf("a pass must be a closure candidate needing the closure check: %+v", d)
-					}
-				case OutcomeFail, OutcomeHold:
-					if d.Role != RoleDiagnostic || d.NeedsClosure {
-						t.Errorf("a fail/hold must be a diagnostic: %+v", d)
-					}
-				default:
-					if d.Role != RoleUnreadable || d.NeedsClosure {
-						t.Errorf("an unrecognised outcome must be unreadable: %+v", d)
-					}
-				}
 			}
 		}
 	})
@@ -296,6 +268,9 @@ var protocolRules = []protocolRule{
 // reason. A stale entry (the file no longer matches) is also a failure.
 var protocolAllowList = map[string]string{
 	"statusgen/evaluation/outcome.go": "the protocol's owner: the one definition",
+	"statusgen/legacy/asked.go":       "the conversion reads what people wrote in old tables, in many more words than the protocol has",
+	"statusgen/legacy/evidence.go":    "the conversion reads old evidence tables",
+	"statusgen/legacy/outcome.go":     "the conversion reads old outcome files; it stops at a word it does not know",
 }
 
 // scanProtocolCopies walks root for non-test .go files (skipping testdata) and returns

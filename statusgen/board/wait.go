@@ -22,6 +22,9 @@ const (
 	Desk       Bucket = "desk-actionable"
 	Unchecked  Bucket = "could-not-check"
 	Shelved    Bucket = "shelved" // its stream is paused or parked
+
+	// OnlyYou: a person has to do something that is no yes on a card, and no agent may do it.
+	OnlyYou Bucket = "only a person"
 )
 
 // Act is the next thing to do. Kind is closed; Ref is what to act on.
@@ -42,7 +45,9 @@ type Wait struct {
 	Blocked int         `json:"blocked"`
 	Age     string      `json:"age,omitempty"`
 
-	brief *tree.Brief
+	brief   *tree.Brief
+	marks   Marks
+	problem bool
 }
 
 // Debt compares what the desk owes with what is finished.
@@ -141,11 +146,16 @@ type waiting struct {
 	b       *tree.Brief
 	status  fact.Status
 	human   bool
+	task    task // where the last run named a person's act: what its issue says now
+	yes     bool // a person's yes is all that the gate still needs
 	verdict fact.Result
 	blocker *fact.Blocker
 	runs    []*fact.Event // oldest first
-	unrun   []fact.Check  // current checks with no pass or fail
+	unrun   []fact.Check  // current checks with no pass or fail, but for those only a person answers
+	person  bool          // one of those is there
 	holds   []tree.Hold   // that no human has cleared
+	asks    []tree.Hold   // of those, the questions that still take a typed answer
+	back    []tree.Hold   // and the questions a human sent back
 	failed  []string      // current checks whose last answer is a fail
 	gaps    []string      // checks whose pass lacks what closing needs
 }
@@ -197,10 +207,13 @@ func (w *waiting) unanswered() string {
 
 func (w *waiting) failures() string { return strings.Join(w.failed, ", ") }
 
-func (w *waiting) awaitsSignature() bool {
-	return w.verdict == fact.Pass && (w.human || w.b.Risk.Irreversible) ||
-		w.human && w.status == fact.Verified && w.verdict != fact.Fail
+// signs: a person accepts it, and every check passed once, so what lacks a witness runs again now.
+func (w *waiting) signs() bool {
+	return w.verdict == fact.Pass && (w.human || w.b.Risk.Irreversible)
 }
+
+// card: what is to be signed stands on a sign-off card.
+func (w *waiting) card() bool { return w.human || w.person || len(w.holds) > 0 }
 
 func (w *waiting) ref() string {
 	if w.blocker == nil || strings.EqualFold(w.blocker.Ref, "none") {
@@ -225,12 +238,16 @@ const (
 	actLift          = "lift-hold"
 	actRecordBlocker = "record-blocker"
 	actWitness       = "gather-witness"
-	actResolve       = "resolve-blocker"
 	actCard          = "close-card"
 	actCardRemarks   = "close-card-and-rule"
+	actCardAnswer    = "answer-card"
+	actSentBack      = "answer-sent-back"
 	actSign          = "sign-off"
 	actFix           = "fix"
 	actHuman         = "human-action"
+	actAfter         = "run-after-act"
+	actMark          = "do-or-ask"
+	actReadAct       = "read-human-action"
 	actFlip          = "auto-flip"
 	actEnvironment   = "environment"
 	actRunCheck      = "run-check"
@@ -246,27 +263,34 @@ const (
 )
 
 var bucketRows = []bucketRow{
-	{func(w *waiting) bool { return len(w.holds) > len(tree.OnCard(w.holds)) }, HumanGate, "driver", actLift, func(w *waiting) string {
+	{func(w *waiting) bool { return len(w.back) > 0 }, Rework, "worker", actSentBack, func(w *waiting) string { return names(w.back) }},
+	{func(w *waiting) bool { return w.yes && len(w.asks) > 0 }, HumanGate, "driver", actCardAnswer,
+		func(w *waiting) string { return names(w.asks) }},
+	{func(w *waiting) bool { return w.yes && w.card() && len(w.holds) > 0 }, HumanGate, "driver", actCardRemarks,
+		func(w *waiting) string { return names(w.holds) }},
+	{func(w *waiting) bool { return w.yes && w.card() }, HumanGate, "driver", actCard, (*waiting).ref},
+	{func(w *waiting) bool { return w.yes }, HumanGate, "driver", actSign, nil},
+	{func(w *waiting) bool {
+		return len(w.holds) > len(tree.OnCard(w.holds)) && len(w.unrun)+len(w.failed) == 0 && w.blocker == nil
+	}, OnlyYou, "driver", actLift, func(w *waiting) string {
 		return names(slices.DeleteFunc(slices.Clone(w.holds), func(h tree.Hold) bool { return h.OnCard }))
 	}},
 	{func(w *waiting) bool { return w.verdict == fact.Fail && w.blocker == nil },
 		Unchecked, "verify-desk", actRecordBlocker, nil},
 	{func(w *waiting) bool {
-		return w.awaitsSignature() && w.status == fact.Implemented && w.verdict == fact.Pass && len(w.gaps) > 0 &&
+		return w.signs() && w.status == fact.Implemented && len(w.gaps) > 0 &&
 			w.place() == "" && w.held() == "" && w.b.BlockedBy != "env" && w.blocker == nil
 	}, Desk, "verify-desk", actWitness, func(w *waiting) string { return strings.Join(w.gaps, ", ") }},
-	{func(w *waiting) bool { return w.awaitsSignature() && w.blocker != nil }, HumanGate, "driver", actResolve, (*waiting).ref},
-	{func(w *waiting) bool { return w.awaitsSignature() && w.human && len(w.holds) > 0 }, HumanGate, "driver", actCardRemarks,
-		func(w *waiting) string { return names(w.holds) }},
-	{func(w *waiting) bool { return w.awaitsSignature() && w.human }, HumanGate, "driver", actCard, nil},
-	{(*waiting).awaitsSignature, HumanGate, "driver", actSign, nil},
 	{func(w *waiting) bool {
 		return w.blockedBy("implementation", "check-definition") && issueRef(w.blocker.Ref)
 	},
 		Rework, "worker", actFix, (*waiting).ref},
-	{func(w *waiting) bool { return w.blockedBy("human-action") }, HumanGate, "driver", actHuman, (*waiting).ref},
+	{func(w *waiting) bool { return w.task == taskOpen }, OnlyYou, "driver", actHuman, (*waiting).ref},
+	{func(w *waiting) bool { return w.task == taskDone }, Desk, "verify-desk", actAfter, (*waiting).ref},
+	{func(w *waiting) bool { return w.task == taskUnmarked }, Desk, "verify-desk", actMark, (*waiting).ref},
+	{func(w *waiting) bool { return w.task == taskUnread }, EnvBlocked, "operator", actReadAct, (*waiting).ref},
 	{func(w *waiting) bool {
-		return w.status == fact.Verified && w.b.Gate == "model" && w.blocker == nil && w.b.State.Review == nil
+		return w.status == fact.Verified && w.b.Gate == "model" && !w.person && w.blocker == nil && w.b.State.Review == nil
 	}, Runner, "CI auto-flip", actFlip, nil},
 	{func(w *waiting) bool { return w.place() != "" }, EnvBlocked, "operator", actRunCheck, (*waiting).place},
 	{func(w *waiting) bool { return w.blockedBy("environment") && w.ref() != "" }, EnvBlocked, "operator", actEnvironment, (*waiting).ref},
@@ -280,14 +304,16 @@ var bucketRows = []bucketRow{
 			!w.anyUnrun(func(c fact.Check) bool { return !unattended(c) })
 	}, Runner, "verify runner", actRunner, nil},
 	{func(w *waiting) bool {
-		return w.blockedBy("", "unknown") || w.anyUnrun(func(c fact.Check) bool { return c.Class == "model" || c.Class == "human" })
+		return w.blockedBy("", "unknown") || w.anyUnrun(func(c fact.Check) bool { return c.Class == "model" })
 	}, Desk, "verify-desk", actJudge, nil},
 	{func(w *waiting) bool { return w.blocker == nil && len(w.unrun) > 0 }, Desk, "verify-desk", actAnswer, (*waiting).unanswered},
 	{func(w *waiting) bool {
-		return w.blocker == nil && len(w.runs) > 0 && w.runs[len(w.runs)-1].Run.Verdict == fact.Held
+		return w.blocker == nil && !w.person && len(w.runs) > 0 && w.runs[len(w.runs)-1].Run.Verdict == fact.Held
 	}, Desk, "verify-desk", actExplainHold, nil},
 	{func(w *waiting) bool { return w.blocker != nil && w.ref() != "" }, Desk, "verify-desk", actFile, (*waiting).ref},
-	{func(w *waiting) bool { return w.blocker != nil || w.verdict != fact.Pass || len(w.unrun) > 0 }, Desk, "verify-desk", actTriage, nil},
+	{func(w *waiting) bool {
+		return w.blocker != nil || w.verdict != fact.Pass && !w.person || len(w.unrun) > 0
+	}, Desk, "verify-desk", actTriage, nil},
 }
 
 // turn is whose move it is when the gate still asks something of a brief that passed.
@@ -295,20 +321,27 @@ var turn = map[string]struct {
 	bucket Bucket
 	owner  string
 }{
-	"author": {Rework, "worker"}, "implementer": {Rework, "worker"}, "human": {HumanGate, "driver"}, "operator": {EnvBlocked, "operator"},
+	"author": {Rework, "worker"}, "implementer": {Rework, "worker"}, "human": {OnlyYou, "driver"}, "operator": {EnvBlocked, "operator"},
 	"verifier": {Desk, "verify-desk"}, "reviewer": {Desk, "verify-desk"},
 }
 
 // cleared places a brief that every check passed and nothing blocks: only the gate can still say
-// what is missing. What the gate could not read here, the flip run will read.
-func cleared(v gate.Verdict) (Bucket, string, Act) {
-	for _, r := range v.Reasons {
-		if r.Result != fact.Unknown {
-			t := turn[r.Owner]
-			return t.bucket, t.owner, Act{Kind: actGate, Ref: r.Detail}
-		}
+// what is missing. A person comes last: a yes before the rest is there would finish nothing.
+func cleared(why []gate.Reason) (Bucket, string, Act) {
+	why = slices.Clone(why)
+	slices.SortStableFunc(why, func(x, y gate.Reason) int { return cmp.Compare(rank(x.Owner), rank(y.Owner)) })
+	if len(why) > 0 {
+		t := turn[why[0].Owner]
+		return t.bucket, t.owner, Act{Kind: actGate, Ref: why[0].Detail}
 	}
 	return Runner, "CI auto-flip", Act{Kind: actMove}
+}
+
+func rank(owner string) int {
+	if owner == "human" {
+		return 1
+	}
+	return 0
 }
 
 func names(hs []tree.Hold) string {
@@ -319,14 +352,34 @@ func names(hs []tree.Hold) string {
 	return strings.Join(out, ", ")
 }
 
-func bucketOf(b *tree.Brief, holds []tree.Hold, next func() gate.Verdict) (Bucket, string, Act) {
-	w := &waiting{b: b, holds: holds, status: b.State.Status, human: b.Gate == "human", gaps: closeGaps(b)}
-	w.verdict, w.blocker, w.runs = verdict(b)
+// judge is what the board asks of the gate; it decides none of this itself.
+type judge interface {
+	YesFinishes(*tree.Brief) bool
+	BeforeYes(*tree.Brief) []gate.Reason
+	Questions(*tree.Brief) (open, back []tree.Hold)
+	Decide(fact.ID, fact.Status) gate.Verdict
+	Counted(*tree.Brief) gate.Counted
+}
+
+func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, string, Act) {
+	seen := g.Counted(b).Brief
+	w := &waiting{b: seen, holds: holds, status: b.State.Status, human: b.Gate == "human", yes: g.YesFinishes(b), gaps: closeGaps(seen)}
+	var open []tree.Hold
+	open, w.back = g.Questions(b)
+	for _, h := range open {
+		if h.Typed {
+			w.asks = append(w.asks, h)
+		}
+	}
+	w.verdict, w.blocker, w.runs = verdict(seen)
+	w.task = taskOf(t, w)
 	for _, c := range b.Checks {
-		switch b.State.Result[c.ID].Result {
-		case fact.Pass:
-		case fact.Fail:
+		switch r := seen.State.Result[c.ID].Result; {
+		case r == fact.Pass:
+		case r == fact.Fail:
 			w.failed = append(w.failed, c.ID)
+		case c.Class == "human":
+			w.person = true
 		default:
 			w.unrun = append(w.unrun, c)
 		}
@@ -339,12 +392,22 @@ func bucketOf(b *tree.Brief, holds []tree.Hold, next func() gate.Verdict) (Bucke
 		if r.ref != nil {
 			act.Ref = strings.TrimSpace(r.ref(w))
 		}
-		if w.blocker != nil && slices.Contains([]string{actResolve, actFix, actFile, actHuman, actEnvironment}, r.act) {
+		if w.blocker != nil && slices.Contains([]string{actFix, actFile, actHuman, actAfter, actMark, actReadAct, actEnvironment}, r.act) {
 			act.Then = w.again()
 		}
 		return r.bucket, r.owner, act
 	}
-	return cleared(next())
+	if w.human || w.person || b.Risk.Irreversible {
+		return cleared(g.BeforeYes(b))
+	}
+	next := fact.Verified
+	if w.status == fact.Verified {
+		next = fact.Done
+	}
+	return cleared(slices.DeleteFunc(g.Decide(b.ID, next).Reasons, func(r gate.Reason) bool {
+		// The flip run reads what could not be read here, and a blocker nobody can judge comes with the reason.
+		return r.Result == fact.Unknown && (gate.NeedsForge(r.Code) || r.Code == "blocked")
+	}))
 }
 
 // again names the checks that still have to answer after the blocker is gone.
@@ -358,7 +421,7 @@ func (w *waiting) again() string {
 	switch {
 	case len(ids) > 0:
 		return "run checks " + strings.Join(ids, ", ") + " again"
-	case w.awaitsSignature() && w.status == fact.Implemented && len(w.gaps) > 0:
+	case w.signs() && w.status == fact.Implemented && len(w.gaps) > 0:
 		return "run checks " + strings.Join(w.gaps, ", ") + " again with a witness"
 	}
 	return ""
@@ -377,7 +440,7 @@ func closeGaps(b *tree.Brief) []string {
 	return out
 }
 
-func (b *Board) wait(g *gate.Gate) {
+func (b *Board) wait(g judge) {
 	for _, d := range b.Decisions {
 		br := d.brief
 		switch br.State.Status {
@@ -388,17 +451,12 @@ func (b *Board) wait(g *gate.Gate) {
 		default:
 			continue
 		}
-		w := Wait{ID: d.ID, Status: br.State.Status, Bucket: Shelved, Score: d.Score, Blocked: d.Blocked, brief: br}
+		w := Wait{ID: d.ID, Status: br.State.Status, Bucket: Shelved, Score: d.Score, Blocked: d.Blocked, brief: br, marks: b.Marks(br)}
 		if at := changed(br); !at.IsZero() {
 			w.Age = age(b.Now.Sub(at))
 		}
-		if br.Stream.Status != "paused" && br.Stream.Status != "parked" {
-			w.Bucket, w.Owner, w.Act = bucketOf(br, d.Holds, func() gate.Verdict {
-				if br.State.Status == fact.Verified {
-					return g.Decide(br.ID, fact.Done)
-				}
-				return g.Decide(br.ID, fact.Verified)
-			})
+		if br.Stream.Status != "paused" && br.Stream.Status != "parked" || g.YesFinishes(br) {
+			w.Bucket, w.Owner, w.Act = bucketOf(g, b.t, br, d.Holds)
 		}
 		if w.Bucket == Desk || w.Bucket == Unchecked {
 			b.Debt.Desk++

@@ -69,7 +69,7 @@ MUST be rejected.
 ### 2.1 `todo`
 
 Authored, unclaimed, dependencies known. The brief has been written, its frontmatter
-is complete, and its Verify table is defined.
+is complete, and its checks are defined.
 
 ### 2.2 `in-progress`
 
@@ -83,15 +83,17 @@ ordered state: the five-state sequence is unchanged. See section 4.4.
 
 ### 2.3 `implemented`
 
-The implementer has finished and filled the Evidence section with their own run.
+The implementer has finished, and the work has landed. The delivery is on record: a merged
+change that names the brief, or, in the table form (`brief-v1.md` §4.4), the implementer's own
+run in the Evidence section.
 Implementers MUST stop at this state. An implementer MUST NOT set `verified` or
 `done` — the implementer verifying their own work is the narrator grading their
 own exam.
 
 ### 2.4 `verified`
 
-A NON-implementer has re-run the Verify table on merged main and filled the
-Evidence section (dated, with runner identity). Independent re-execution is the
+A NON-implementer has run the brief's checks on merged main, and the run is on record with
+its date and the runner's identity: a record file, or the Evidence section in the table form. Independent re-execution is the
 check that "works on my machine" and "green in isolation" claims survive contact
 with main. Merging to main does NOT set this state; verified is a distinct, owned
 step.

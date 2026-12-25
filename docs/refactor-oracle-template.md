@@ -21,7 +21,7 @@ intent versus accident), and the invariants. The refactor lands only when all fo
 **When.** Only when a brittle investigation (`docs/brittle-investigation-template.md`)
 recommends `redesign`. The oracle is the act before the design brief; the design brief
 carries `oracle: docs/investigations/<file>` beside its `design-fit:` and copies the five rows
-of `## 5. Acceptance` into its Verify table. `reconcile`, `accept` and `clear` need no oracle,
+of `## 5. Acceptance` into its checks. `reconcile`, `accept` and `clear` need no oracle,
 and no ordinary task does.
 
 **How to use this file.** Copy it to `docs/investigations/<yyyy-mm-dd>-<module-slug>-oracle.md`,
@@ -189,7 +189,7 @@ every added verb, flag or refusal is argued in the design brief's `design-fit:`.
 ## 5. Acceptance
 
 The refactor lands only when all five rows hold at `candidate-source`. The design brief copies
-them into its Verify table with the placeholders filled; `<merge-base>` is the refactor PR's
+them into its `checks:`, one entry a row, with the placeholders filled; `<merge-base>` is the refactor PR's
 merge-base and `<N>` its number. Every row runs from the repository root and none changes the
 shell's directory: Go commands name their directory with `go -C`.
 

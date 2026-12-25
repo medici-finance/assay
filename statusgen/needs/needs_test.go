@@ -2,6 +2,7 @@ package needs
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +25,8 @@ func TestOf(t *testing.T) {
 		{`for i in 1 2; do gh issue view $i; done`, []string{Forge}, nil, false},
 		{`if ! kubectl get pods; then exit 1; fi`, []string{Cluster}, nil, false},
 		{`(cd k8s && kubectl apply -f x)`, []string{Cluster}, nil, false},
+		{`flux build kustomization app --path x`, []string{Cluster}, nil, false},
+		{`flux uninstall --dry-run`, []string{Cluster}, nil, false},
 		{`bash -c 'psql -c "select 1"'`, []string{Database}, nil, false},
 		{`env -u X /usr/bin/docker run x`, []string{Containers}, nil, false},
 		{`cat <(curl https://a.test) 2>&1`, []string{Network}, nil, false},
@@ -48,6 +51,7 @@ func TestOf(t *testing.T) {
 		{script: `case "$x" in gh) echo a;; *) echo b;; esac`},
 		{script: "cat <<'EOF' > f\ngh api user\nEOF\necho ok"},
 		{script: `kubectl kustomize overlays/x | grep -c Job`},
+		{script: `flux build kustomization app --path x --kustomization-file y --dry-run`},
 		{script: `docker compose -f a.yaml config --volumes`},
 		{script: `helm template . && gh --version`},
 		{script: `./serve >log 2>&1 & sleep 1; curl -s http://127.0.0.1:8080/ok && kill %1`},
@@ -72,6 +76,19 @@ func TestOf(t *testing.T) {
 		n := Of(c.script, known)
 		if !slices.Equal(n.Things, c.things) || !slices.Equal(n.Repos, c.repos) || n.Home != c.home {
 			t.Errorf("%s\n got %+v\nwant %v %v %v", c.script, n, c.things, c.repos, c.home)
+		}
+	}
+}
+
+func TestLogins(t *testing.T) {
+	for script, want := range map[string][]string{
+		`test -n "$GITHUB_TOKEN" && ./x`: {Forge},
+		`cat "$KUBECONFIG"`:              {Cluster},
+		`GH_TOKEN=x ./x "$GH_TOKEN"`:     nil,
+		`echo '$GH_TOKEN'`:               nil,
+	} {
+		if n := Of(script, nil); !slices.Equal(n.Things, want) {
+			t.Errorf("%s: %v, want %v", script, n.Things, want)
 		}
 	}
 }
@@ -114,4 +131,53 @@ func TestPaths(t *testing.T) {
 func FuzzOf(f *testing.F) {
 	f.Add("a $(b `c` \"d $(e)\") <<F\nF\n")
 	f.Fuzz(func(t *testing.T, s string) { Of(s, []string{"lib"}) })
+}
+
+func TestNamed(t *testing.T) {
+	for script, want := range map[string]string{
+		"go test ./x/... docs":               "test x docs",
+		"cd x && cat a.go ../y/b; tool/run":  "x x/a.go y/b x/tool/run",
+		"cat ../out .git/HEAD /etc/hosts -f": "",
+		"cd \"$HOME\" && cat a.go":           "",
+		"grep -q 'a.*b' x/c >/dev/null":      "x/c",
+	} {
+		if got := strings.Join(Named(script), " "); got != want {
+			t.Errorf("%q: %q, want %q", script, got, want)
+		}
+	}
+}
+
+// A refused name comes with its class, so that the author learns what the name would have steered.
+func TestRefusedNamesTheClass(t *testing.T) {
+	for class, names := range map[string]string{
+		"path-and-home":       "PATH HOME XDG_CONFIG_HOME",
+		"dynamic-loader":      "LD_PRELOAD LD_LIBRARY_PATH DYLD_INSERT_LIBRARIES",
+		"interpreter-options": "NODE_OPTIONS PYTHONPATH PERL5LIB RUBYOPT",
+		"tool-configuration":  "GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GITLAB_TOKEN GIT_DIR GIT_SSH_COMMAND BASH_ENV",
+		"agent-socket":        "SSH_AUTH_SOCK",
+		"Assay":               "ASSAY_ROLE_SECRET_PG_FILE ASSAY_CELL_DEV_ENV_FILE ASSAY_OTHER",
+		"container-engine":    "ASSAY_TEST_DOCKER_HOST DOCKER_HOST",
+		"proxy":               "HTTPS_PROXY ALL_PROXY NO_PROXY",
+		"toolchain":           "GOFLAGS GOPROXY CGO_ENABLED",
+		"credential":          "NPM_TOKEN AWS_SECRET_ACCESS_KEY PGPASSWORD_SECRET",
+	} {
+		for n := range strings.FieldsSeq(names) {
+			if why := Refused(n); !strings.Contains(why, "the "+class+" class") || !strings.Contains(why, "DEVENV_*") {
+				t.Errorf("%s: %s", n, why)
+			}
+		}
+	}
+	for _, n := range []string{"devenv-port", "", "A B"} {
+		if why := Refused(n); !strings.Contains(why, "not the name of a variable") {
+			t.Errorf("%q: %s", n, why)
+		}
+	}
+	if why := Refused("PGHOST"); why == "" || strings.Contains(why, " class") {
+		t.Errorf("a name of no class: %q", why)
+	}
+	for _, n := range []string{"DEVENV_PGHOST", "ASSAY_TEST_POSTGRES_DSN", "ASSAY_DELIVERY_SHA"} {
+		if why := Refused(n); why != "" {
+			t.Errorf("%s: %s", n, why)
+		}
+	}
 }

@@ -1,18 +1,27 @@
 package convert
 
 import (
+	"bytes"
+	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/legacy"
+	"github.com/medici-finance/assay/statusgen/needs"
 	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/tree"
+	"gopkg.in/yaml.v3"
 )
 
 // Rewrite is what was written, and reviewed, for one old check that no machine could judge. Src is
@@ -21,7 +30,7 @@ type Rewrite struct {
 	Brief     fact.ID       `json:"brief"`
 	ID        string        `json:"id"`
 	Src       string        `json:"src"`
-	Do        string        `json:"do"` // expect, command, person, split, stuck, add
+	Do        string        `json:"do"` // expect, command, person, split, merged, stuck, add, edit, ruling
 	Class     string        `json:"class"`
 	Run       string        `json:"run"`
 	Expect    []fact.Expect `json:"expect"`
@@ -34,11 +43,58 @@ type Rewrite struct {
 	Parts     []Rewrite     `json:"parts"`
 	Note      string        `json:"note"`
 	Tags      []string      `json:"tags"`  // more than the row has; one this format does not know is only counted
-	Needs     []string      `json:"needs"` // for the writer: the conversion reads them out of the command
+	Needs     []string      `json:"needs"` // more than the conversion reads out of the command
+	Repos     []string      `json:"repos"` // the same
+	Timeout   string        `json:"timeout"`
+	Into      string        `json:"merged_into"` // the check of the brief that asks this one's questions now
+	Private   bool          `json:"private"`     // its text is neutral on purpose; the words behind it are told nowhere
 
-	Wrong string `json:"was_wrong"`       // why the old check could not do its work
-	Edit  string `json:"brief_edit"`      // what the brief itself has to say for the check to pass
-	Waits bool   `json:"waits_for_owner"` // it is a proposal, and the old check stands
+	Wrong string          `json:"was_wrong"`       // why the old check could not do its work
+	Edit  Edits           `json:"brief_edit"`      // what the brief itself has to say for the check to pass
+	Issue int             `json:"issue"`           // of a ruling: the decision issue of the brief
+	Link  string          `json:"link"`            // and the person's comment on it
+	File  string          `json:"file"`            // of an edit: the page it is about, when that is not the brief
+	By    int             `json:"decision"`        // the number of the owner's decision that it carries out
+	Next  json.RawMessage `json:"successors"`      // for the reader: where the questions of a rewritten brief went
+	Waits bool            `json:"waits_for_owner"` // it is a proposal, and the old check stands
+
+	list, review string
+	nr           int    // its place in all the lists
+	from         string // the check of the brief that a part comes from
+	verdict      string // of its reader
+}
+
+// stopped: nothing of the entry is applied, neither its check nor its words. A verdict that this
+// program does not know stops it too.
+func (e Rewrite) stopped() (why string) {
+	switch {
+	case e.verdict == "hold":
+		return "its reviewer holds it back"
+	case e.verdict != "" && e.verdict != "ok" && e.verdict != "fixed":
+		return "its reviewer refused it"
+	case e.Waits:
+		return "its owner has to agree first"
+	}
+	return ""
+}
+
+// Edits are changes to the words of a brief. One without old words is an instruction for a person.
+type Edits []Edit
+
+type Edit struct {
+	Old string `json:"old"` // words that stand in the brief once
+	New string `json:"new"` // what takes their place
+}
+
+func (e *Edits) UnmarshalJSON(raw []byte) error {
+	var words string
+	if json.Unmarshal(raw, &words) == nil {
+		if *e = nil; words != "" {
+			*e = Edits{{New: words}}
+		}
+		return nil
+	}
+	return json.Unmarshal(raw, (*[]Edit)(e))
 }
 
 // place is an env as a check has it, or a list of the variables its command needs.
@@ -49,124 +105,514 @@ func (p *place) UnmarshalJSON(raw []byte) error {
 	if json.Unmarshal(raw, &names) != nil {
 		return json.Unmarshal(raw, (*string)(p))
 	}
-	if len(names) == 1 && strings.Contains(names[0], ":") {
+	// a login comes with the need for a forge, which is read out of the command
+	switch names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(needs.ForgeLogins, n) || needs.Delivery(n) }); {
+	case len(names) == 1 && strings.Contains(names[0], ":"):
 		*p = place(names[0])
-		return nil
-	}
-	names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(logins, n) })
-	if slices.Equal(names, []string{"ASSAY_TEST_POSTGRES_DSN"}) {
-		*p = "service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN" // the address of that service
-	} else if *p = ""; len(names) > 0 {
+	case slices.Equal(names, []string{postgres}):
+		*p = "service:disposable-postgres:" + postgres // the address of that service
+	case len(names) > 0:
 		*p = place("host::" + strings.Join(names, ","))
 	}
 	return nil
 }
 
-// logins come with the need for a forge, which is read out of the command.
-var logins = []string{"GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN"}
+// tags are the format's words for two that the lists use. What an env-bound check needs is read
+// out of its command.
+var tags = map[string]string{"fail-first": "risk-bearing", "env-bound": ""}
 
-// ReadChecks reads a JSON list of Rewrite.
-func ReadChecks(file string) (out []Rewrite, err error) {
-	raw, err := os.ReadFile(file)
+// ReadChecks reads a list of Rewrite, and what a second reader said of each entry. arg is
+// LIST or LIST=REVIEW,REVIEW; of two verdicts on one entry the later file's counts.
+func ReadChecks(arg string) (out []Rewrite, err error) {
+	file, reviews, _ := strings.Cut(arg, "=")
+	list, err := readJSON(file, &out, true)
 	if err != nil {
 		return nil, err
 	}
-	d := json.NewDecoder(strings.NewReader(string(raw)))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&out); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+	type key struct {
+		brief fact.ID
+		id    string
+	}
+	type said struct {
+		Brief   fact.ID  `json:"brief"`
+		ID      string   `json:"id"`
+		Verdict string   `json:"verdict"`
+		Entry   *Rewrite `json:"entry"` // how the reader mended it
+		file    string
+	}
+	of := map[key]said{}
+	for _, r := range strings.FieldsFunc(reviews, func(c rune) bool { return c == ',' }) {
+		var all []said
+		name, err := readJSON(r, &all, false)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range all {
+			v.file = name
+			of[key{v.Brief, v.ID}] = v
+		}
+	}
+	for i := range out {
+		v, ok := of[key{out[i].Brief, out[i].ID}]
+		if ok && v.Verdict == "fixed" && v.Entry != nil {
+			if v.Entry.Brief != out[i].Brief || v.Entry.ID != out[i].ID {
+				return nil, fmt.Errorf("%s: the entry for %s check %s is about another check", reviews, out[i].Brief, out[i].ID)
+			}
+			was := out[i]
+			out[i] = *v.Entry
+			out[i].Private, out[i].By = out[i].Private || was.Private, cmp.Or(out[i].By, was.By)
+		}
+		out[i].list, out[i].review = list, v.file
+		if ok {
+			out[i].verdict = cmp.Or(v.Verdict, "none")
+		}
 	}
 	return out, nil
 }
 
-// rewrite puts the list into the checks of the briefs, each change with an event. An entry that
-// does not fit changes nothing and is listed.
-func rewrite(t *tree.Tree, list []Rewrite, rep *Report) error {
-	lines := map[string][]string{}
-	for _, e := range list {
+// readJSON names what it read by the file's name and digest.
+func readJSON(file string, into any, strict bool) (name string, err error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if strict {
+		d.DisallowUnknownFields()
+	}
+	if err := d.Decode(into); err != nil {
+		return "", fmt.Errorf("%s: %w", file, err)
+	}
+	return fmt.Sprintf("%s sha256:%x", filepath.Base(file), sha256.Sum256(raw)), nil
+}
+
+// rewrite puts the list into the checks of the briefs, each change with an event. Of several
+// entries for one check the last that fits counts. What does not fit changes nothing and is listed.
+func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string, err error) {
+	texts = map[string]string{}
+	work := map[*tree.Brief]*draft{}
+	type key struct {
+		b  *tree.Brief
+		id string
+	}
+	var order []key
+	of := map[key][]Rewrite{}
+	var words []Rewrite
+	type result struct {
+		Rewrite
+		fate string
+	}
+	var results []result
+	refuse := func(e Rewrite, why string) {
+		rep.leave(e, why)
+		if kind := map[string]string{"edit": kindEdits, "ruling": kindRulings}[e.Do]; kind != "" {
+			rep.list(kind, string(e.Brief)+" "+e.ID, notApplied, nil)
+		} else if !slices.ContainsFunc(results, func(r result) bool { return r.Brief == e.Brief && r.ID == e.ID }) {
+			results = append(results, result{e, notApplied})
+		}
+	}
+	for i, e := range list {
+		e.nr = i + 1
+		if e.Private {
+			e.Why, e.Wrong, e.Look, e.Note, e.Edit = "", "", "", "", nil
+		}
 		b := t.ByID[e.Brief]
 		if b == nil || b.Path == "" || b.Stream == nil || b.Stream.Native {
-			rep.Left = append(rep.Left, fmt.Sprintf("%s check %s: there is no such brief to convert", e.Brief, e.ID))
+			refuse(e, "there is no such brief to convert")
 			continue
 		}
-		if lines[b.Path] == nil {
+		if work[b] == nil {
 			raw, err := os.ReadFile(filepath.Join(t.Root, b.Path))
 			if err != nil {
-				return err
+				return nil, err
 			}
-			lines[b.Path] = strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
+			texts[b.Path] = string(raw)
+			work[b] = &draft{Brief: b, was: b.Checks, now: slices.Clone(b.Checks), by: map[string]Rewrite{}, gone: map[string]Rewrite{},
+				lines: strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")}
 		}
-		if e.Do == "stuck" {
-			rep.Stuck++
+		if why := e.stopped(); why != "" && (e.Do == "edit" || e.Do == "ruling") {
+			refuse(e, why)
 			continue
 		}
-		if e.Waits {
-			rep.Left = append(rep.Left, fmt.Sprintf("%s check %s: its owner has to agree first", e.Brief, e.ID))
+		if e.Do == "edit" {
+			words = append(words, e)
 			continue
 		}
-		if e.Wrong != "" {
-			e.Why = "The old check was wrong: " + e.Wrong + " " + e.Why
-		}
-		if e.Do == "add" {
-			if c, why := e.added(b, lines[b.Path]); why != "" {
-				rep.Left = append(rep.Left, fmt.Sprintf("%s check %s: %s", e.Brief, e.ID, why))
+		if e.Do == "ruling" {
+			if next, why := e.ruling(t.Repo, b, texts[b.Path]); why != "" {
+				refuse(e, why)
 			} else {
-				rep.Added++
-				at := latest(t, b)
-				b.Checks = append(slices.Clone(b.Checks), c)
-				b.Events = append(b.Events, changed(b, at, fact.CheckChange{Check: c.ID, New: c.Hash(), Why: e.Why}))
-				b.State = fact.Reduce(b.Checks, b.Events)
+				texts[b.Path] = next
+				rep.list(kindRulings, string(e.Brief)+" "+e.ID, "", hasRuling(e))
+				rep.Linked = append(rep.Linked, fmt.Sprintf("%s: %s", e.Brief, e.Link))
 			}
 			continue
 		}
-		i := slices.IndexFunc(b.Checks, func(c fact.Check) bool { return c.ID == e.ID })
-		if i < 0 || e.Src == "" || !slices.Contains(lines[b.Path], e.Src) {
-			rep.Left = append(rep.Left, fmt.Sprintf("%s check %s: the brief no longer has the row it was written from", e.Brief, e.ID))
+		if native(b) {
+			refuse(e, "the brief has its checks in the frontmatter already")
 			continue
 		}
-		next, why := e.apply(b.Checks[i])
-		for _, c := range next {
-			if slices.ContainsFunc(b.Checks, func(o fact.Check) bool { return o.ID == c.ID && o.ID != e.ID }) {
-				why = "there is a check " + c.ID + " already"
+		k := key{b, e.ID}
+		if of[k] == nil {
+			order = append(order, k)
+		}
+		of[k] = append(of[k], e)
+	}
+	for _, k := range order {
+		d, done, stuck, is := work[k.b], false, false, result{of[k][0], notApplied}
+		for _, e := range slices.Backward(of[k]) {
+			why := e.stopped()
+			switch {
+			case e.nr < d.by[e.ID].nr:
+				continue // the check it is about was itself made by a later entry
+			case e.Do == "stuck":
+				stuck = true
+				continue
+			case why != "":
+			case d.settled(e, false):
+				rep.settle(e, d.State.Status)
+				is.fate = settled
+				continue
+			case slices.ContainsFunc(append(slices.Clone(e.Parts), e), func(p Rewrite) bool { return slices.ContainsFunc(p.Repos, t.InPlaceOf) }):
+				why = "it reads a repository that would stand where this one does"
+			case e.Do == "add":
+				why = d.add(e)
+			default:
+				why = d.change(e, of[key{k.b, e.Into}])
+			}
+			if done = why == ""; done {
+				is = result{e, ""}
+				for _, o := range of[k] {
+					if o.nr < e.nr && o.list != e.list {
+						rep.Replaced = append(rep.Replaced, fmt.Sprintf("%s check %s: %s instead of %s", e.Brief, e.ID, e.list, o.list))
+					}
+				}
+				rep.took(e)
+				if e.Do != "add" && !slices.ContainsFunc(words, func(o Rewrite) bool { return o.Brief == e.Brief && o.ID == e.ID }) {
+					words = append(words, e)
+				}
+				break
+			}
+			if d.settled(e, why == noRow) && e.stopped() == "" {
+				rep.settle(e, d.State.Status)
+				is.fate = settled
+				continue
+			}
+			rep.leave(e, why)
+		}
+		if stuck && !done && !d.settled(Rewrite{}, false) {
+			rep.Stuck++
+		}
+		if stuck && !done && is.fate == notApplied {
+			is.fate = nobodyKnows
+		}
+		results = append(results, is)
+	}
+	for _, e := range words {
+		file, apply := t.ByID[e.Brief].Path, Edit.apply
+		if e.File != "" {
+			if why := e.page(t, texts); why != "" {
+				refuse(e, why)
+				continue
+			}
+			file, apply = e.File, Edit.applyPage
+		}
+		fate := ""
+		for _, x := range e.Edit {
+			next, why := apply(x, texts[file])
+			switch {
+			case x.Old == "" && x.New != "":
+				rep.Edits = append(rep.Edits, fmt.Sprintf("%s, for check %s: %s", e.Brief, e.ID, x.New))
+			case e.Do != "edit" && e.Src != "" && x.Old == e.Src:
+				// The row itself: the check it became says it now.
+			case why != "" && work[t.ByID[e.Brief]].settled(e, false):
+				rep.settle(e, t.ByID[e.Brief].State.Status)
+				fate = settled
+			case why != "":
+				rep.Left = append(rep.Left, fmt.Sprintf("%s edit for %s: %s", e.Brief, e.ID, why))
+				fate = notApplied
+			default:
+				if texts[file] = next; e.Do == "edit" {
+					rep.decided(e, file)
+				}
+				rep.Edited = append(rep.Edited, fmt.Sprintf("%s, for %s: %q is now %q", e.Brief, e.ID, x.Old, x.New))
 			}
 		}
-		if why != "" {
-			rep.Left = append(rep.Left, fmt.Sprintf("%s check %s: %s", e.Brief, e.ID, why))
-			continue
+		if e.Do == "edit" {
+			rep.list(kindEdits, string(e.Brief)+" "+e.ID, fate, hasWords(file, e.Edit, texts))
 		}
-		old := b.Checks[i]
-		b.Checks = slices.Replace(slices.Clone(b.Checks), i, i+1, next...)
-		rep.Rewritten++
-		for _, p := range append(e.Parts, e) {
-			for _, t := range p.Tags {
-				if !slices.Contains(legacy.Obligations(), t) {
-					rep.Tags[t]++
+	}
+	for _, d := range work {
+		if d.now, err = t.Scripted(d.now); err != nil {
+			return nil, err
+		}
+		d.finish(latest(t, d.Brief))
+	}
+	for _, r := range results {
+		var ids []string
+		b := t.ByID[r.Brief]
+		if d := work[b]; r.fate == "" {
+			for id, e := range d.by {
+				if (e.ID == r.ID || e.from == r.ID) && d.at(id) >= 0 {
+					ids = append(ids, id)
 				}
 			}
 		}
-		if e.Edit != "" {
-			rep.Edits = append(rep.Edits, fmt.Sprintf("%s, for check %s: %s", e.Brief, e.ID, e.Edit))
-		}
-		at := latest(t, b)
-		for _, c := range next {
-			if c.Hash() != old.Hash() {
-				b.Events = append(b.Events, changed(b, at, fact.CheckChange{Check: c.ID, Old: old.Hash(), New: c.Hash(), Why: e.Why}))
+		rep.list(kindChecks, string(r.Brief)+" "+r.ID, r.fate, hasChecks(b, r.Rewrite, ids))
+	}
+	return texts, nil
+}
+
+func (r *Report) settle(e Rewrite, s fact.Status) {
+	if l := fmt.Sprintf("%s check %s: the brief is %s", e.Brief, e.ID, s); !slices.Contains(r.Settled, l) {
+		r.Settled = append(r.Settled, l)
+	}
+}
+
+func (r *Report) leave(e Rewrite, why string) {
+	r.Left = append(r.Left, fmt.Sprintf("%s check %s: %s", e.Brief, e.ID, why))
+}
+
+// decided lists what was changed on a decision of the owner, once for each check or page.
+func (r *Report) decided(e Rewrite, what string) {
+	l := fmt.Sprintf("%s %s: %s", e.Brief, what, strings.TrimSpace(e.Why))
+	if e.By > 0 && !slices.Contains(r.Decided[e.By], l) {
+		r.Decided[e.By] = append(r.Decided[e.By], l)
+	}
+}
+
+func (r *Report) took(e Rewrite) {
+	r.decided(e, "check "+e.ID)
+	if e.Do == "add" {
+		r.Added++
+	} else {
+		r.Rewritten++
+	}
+	if e.review == "" {
+		r.Unread++
+	}
+	for _, p := range append(slices.Clone(e.Parts), e) {
+		for _, t := range p.Tags {
+			if _, ok := tags[t]; !ok && !slices.Contains(legacy.Obligations(), t) {
+				r.Tags[t]++
 			}
 		}
-		if len(e.Parts) > 0 {
-			b.Events = append(b.Events, changed(b, at, fact.CheckChange{Check: old.ID, Old: old.Hash(), Why: e.Why}))
-		}
-		b.State = fact.Reduce(b.Checks, b.Events)
 	}
-	return nil
+}
+
+// draft is a brief whose checks are being rewritten.
+type draft struct {
+	*tree.Brief
+	was, now []fact.Check
+	by, gone map[string]Rewrite // by check: the entry that made it, or that took it away
+	lines    []string
+}
+
+func (d *draft) at(id string) int {
+	return slices.IndexFunc(d.now, func(c fact.Check) bool { return c.ID == id })
+}
+
+func (d *draft) add(e Rewrite) (why string) {
+	c, why := e.added(d.Brief, d.now, d.lines)
+	if why == "" {
+		e.Why = cmp.Or(strings.TrimSpace(e.Why), "The brief asks this of its reader, and until now no check did.")
+		d.now, d.by[c.ID] = append(d.now, c), e
+	}
+	return why
+}
+
+const noRow = "the brief no longer has the row it was written from"
+
+// settled: the brief needs nothing of an entry any more. A finished brief keeps the answers it was
+// finished on, unless the owner decided the change; a verified one, a row that was changed and passed.
+func (d *draft) settled(e Rewrite, moved bool) bool {
+	switch d.State.Status {
+	case fact.Done, fact.Withdrawn:
+		return e.By == 0
+	case fact.Verified:
+		return moved && d.at(e.ID) >= 0 && d.State.Result[e.ID].Result == fact.Pass
+	}
+	return false
+}
+
+// change puts e's checks in the place of the one it names; into are the entries for the check that
+// takes over the questions of a merged one.
+func (d *draft) change(e Rewrite, into []Rewrite) (why string) {
+	i := d.at(e.ID)
+	if i < 0 || e.Src == "" {
+		return noRow
+	}
+	if !slices.Contains(d.lines, e.Src) {
+		stated := false
+		if !slices.ContainsFunc(d.lines, func(l string) (same bool) { same, stated = legacy.SameRow(e.Src, l); return same }) {
+			return noRow
+		}
+		if stated && slices.ContainsFunc(append(slices.Clone(e.Parts), e), func(p Rewrite) bool { return p.Class != "" && p.Class != d.now[i].Class }) {
+			return "its row states the class " + d.now[i].Class + " by now, and the entry another"
+		}
+	}
+	var next []fact.Check
+	if e.Do == "merged" {
+		if e.Into == e.ID || d.at(e.Into) < 0 || !slices.ContainsFunc(into, func(o Rewrite) bool { return o.Run != "" && o.stopped() == "" }) {
+			return "no rewritten check takes its questions over"
+		}
+		e.Why = "Check " + e.Into + " asks its questions now. " + e.Why
+	} else if next, why = e.apply(d.now[i], d.person(e.ID)); why != "" {
+		return why
+	}
+	for _, c := range next {
+		if c.ID != e.ID && d.at(c.ID) >= 0 {
+			return "there is a check " + c.ID + " already"
+		}
+	}
+	d.now = slices.Replace(d.now, i, i+1, next...)
+	made := d.by[e.ID]
+	delete(d.by, e.ID)
+	for _, c := range next {
+		d.by[c.ID] = e
+		if made.from != "" || c.ID != e.ID {
+			e := e
+			e.from = cmp.Or(made.from, e.ID)
+			d.by[c.ID] = e
+		}
+	}
+	if d.at(e.ID) < 0 {
+		e.from = made.from
+		d.gone[e.ID] = e
+	}
+	return ""
+}
+
+// person: the brief itself gives the check to a person, or the check it was split from.
+func (d *draft) person(id string) bool {
+	id = cmp.Or(d.by[id].from, id)
+	return slices.ContainsFunc(d.was, func(c fact.Check) bool { return c.ID == id && c.Class == "human" })
+}
+
+// finish writes one event for every check that is not what it was.
+func (d *draft) finish(at time.Time) {
+	old, asked := map[string]string{}, map[string]string{}
+	for _, c := range d.was {
+		old[c.ID], asked[c.ID] = c.Hash(), fact.ChecksDigest([]fact.Check{c})
+	}
+	d.Events = slices.Clone(d.Events)
+	say := func(e Rewrite, c fact.CheckChange) {
+		if e.Wrong != "" {
+			e.Why = "The old check was wrong: " + e.Wrong + " " + e.Why
+		}
+		for _, id := range slices.Sorted(maps.Keys(d.gone)) {
+			if part := d.gone[id]; part.from == c.Check {
+				e.Why += " Of its part " + id + ": " + part.Why // no record knows the part itself
+			}
+		}
+		d.Events = append(d.Events, changed(d.Brief, at, e, c))
+	}
+	for _, c := range d.now {
+		if e, ok := d.by[c.ID]; ok && asked[c.ID] != fact.ChecksDigest([]fact.Check{c}) {
+			say(e, fact.CheckChange{Check: c.ID, Old: old[c.ID], New: c.Hash()})
+		}
+	}
+	for _, c := range d.was {
+		if d.at(c.ID) < 0 {
+			say(d.gone[c.ID], fact.CheckChange{Check: c.ID, Old: old[c.ID]})
+		}
+	}
+	d.Checks = d.now
+	d.State = fact.Reduce(d.Checks, d.Events)
+}
+
+// ruling points a brief at a comment in which a person decided it. It proves nothing by itself:
+// the gate reads the comment and who wrote it.
+func (e Rewrite) ruling(repo string, b *tree.Brief, text string) (next, why string) {
+	comment, ok := strings.CutPrefix(e.Link, fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-", repo, e.Issue))
+	switch {
+	case b.Meta["ruling"] != nil || b.Meta["decision-issue"] != nil:
+		return "", "it names a decision issue or a ruling already"
+	case !ok || repo == "" || e.Issue < 1 || comment == "" || strings.Trim(comment, "0123456789") != "":
+		return "", "its link is not to a comment on that issue of this repository"
+	case closing(text) < 0:
+		return "", "the frontmatter is not closed"
+	default:
+		return insert(text, fmt.Sprintf("decision-issue: %d\nruling: %q\n", e.Issue, e.Link)), ""
+	}
+}
+
+// page reads the page that e edits. The files that hold facts of their own are not pages.
+func (e Rewrite) page(t *tree.Tree, texts map[string]string) (why string) {
+	if e.Do != "edit" || !filepath.IsLocal(e.File) || path.Clean(e.File) != e.File || !strings.HasPrefix(e.File, "docs/") || path.Ext(e.File) != ".md" {
+		return "only a page in docs can be edited beside the brief"
+	}
+	for _, b := range t.ByID {
+		if b.Path == e.File {
+			return "it edits the file of " + string(b.ID) + " as if that were a page"
+		}
+	}
+	if _, ok := texts[e.File]; !ok {
+		raw, err := os.ReadFile(filepath.Join(t.Root, e.File))
+		if err != nil {
+			return "its page cannot be read"
+		}
+		texts[e.File] = string(raw)
+	}
+	return ""
+}
+
+// applyPage changes prose only: a page keeps its frontmatter, its tables, its marks and its state.
+func (e Edit) applyPage(text string) (next, why string) {
+	if e.Old == "" || strings.Count(text, e.Old) != 1 {
+		return "", "its old words do not stand exactly once on the page"
+	}
+	next = strings.Replace(text, e.Old, e.New, 1)
+	facts := func(s string) []string {
+		body := strings.ReplaceAll(s, "\r\n", "\n")
+		out := []string{s[:max(0, closing(s))], legacy.DocState(body)}
+		for _, l := range strings.Split(body, "\n") {
+			if l = strings.TrimSpace(l); strings.HasPrefix(l, "|") || strings.Contains(l, "<!--") {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	if !slices.Equal(facts(text), facts(next)) {
+		return "", "it changes the frontmatter, a table, a mark or the state of the page"
+	}
+	return next, ""
+}
+
+// apply changes words only: what the frontmatter decides and the tables the facts come from stay.
+func (e Edit) apply(text string) (next, why string) {
+	if e.Old == "" || strings.Count(text, e.Old) != 1 {
+		return "", "its old words do not stand exactly once in the brief"
+	}
+	next = strings.Replace(text, e.Old, e.New, 1)
+	at, to := closing(text), closing(next)
+	var was, now map[string]any
+	if at < 0 || to < 0 || yaml.Unmarshal([]byte(text[:at]), &was) != nil || yaml.Unmarshal([]byte(next[:to]), &now) != nil {
+		return "", "the frontmatter cannot be read with its new words"
+	}
+	for _, k := range []string{"consumers", "gate-why", "sources", "title", "why"} {
+		if (was[k] == nil) != (now[k] == nil) {
+			return "", "it adds or takes away " + k
+		}
+		delete(was, k)
+		delete(now, k)
+	}
+	if !reflect.DeepEqual(was, now) {
+		return "", "it changes a part of the frontmatter that decides something"
+	}
+	_, before := legacy.Strip(text[at:])
+	if _, after := legacy.Strip(next[to:]); !slices.Equal(before, after) {
+		return "", "it changes a table that checks or runs are read from"
+	}
+	return next, ""
 }
 
 // added is a question to a reviewer that stood only in prose. Nothing asks a finished brief more.
-func (e Rewrite) added(b *tree.Brief, lines []string) (c fact.Check, why string) {
+func (e Rewrite) added(b *tree.Brief, now []fact.Check, lines []string) (c fact.Check, why string) {
 	switch {
 	case b.State.Status == fact.Done || b.State.Status == fact.Withdrawn:
 		return c, "the brief is " + string(b.State.Status) + ", and gets no new check"
-	case strings.TrimSpace(e.ID) == "" || slices.ContainsFunc(b.Checks, func(o fact.Check) bool { return o.ID == e.ID }):
+	case strings.TrimSpace(e.ID) == "" || slices.ContainsFunc(now, func(o fact.Check) bool { return o.ID == e.ID }):
 		return c, "it needs an id that no other check of the brief has"
 	case e.Class != "model" || e.Run != "" || len(e.Expect)+len(e.Parts) > 0 || strings.TrimSpace(e.Text) == "":
 		return c, "only a question in words, of the class model, can be added"
@@ -182,7 +628,8 @@ func plain(s string) string {
 	return strings.Join(strings.Fields(strings.NewReplacer("`", "", "*", "").Replace(s)), " ")
 }
 
-func changed(b *tree.Brief, at time.Time, c fact.CheckChange) fact.Event {
+func changed(b *tree.Brief, at time.Time, e Rewrite, c fact.CheckChange) fact.Event {
+	c.Why, c.List, c.Review = e.Why, e.list, e.review
 	return fact.Event{V: 1, Kind: fact.KCheckChange, Brief: b.ID, At: at, Basis: fact.Imported, Src: b.Path, Change: &c}
 }
 
@@ -199,8 +646,15 @@ func latest(t *tree.Tree, b *tree.Brief) (at time.Time) {
 	return at
 }
 
+// startsRe finds the shell of a tag in a bash command that starts it itself, so that the tag no
+// longer says what the command is written in.
+var startsRe = map[string]*regexp.Regexp{
+	"shell:pwsh": regexp.MustCompile(`(?:^|[\s;&|(])(?:pwsh|powershell)(?:\.exe)?\s`),
+	"shell:cmd":  regexp.MustCompile(`(?:^|[\s;&|(])cmd(?:\.exe)?\s+/`),
+}
+
 // apply gives the checks that take old's place, or why they may not.
-func (e Rewrite) apply(old fact.Check) (out []fact.Check, why string) {
+func (e Rewrite) apply(old fact.Check, person bool) (out []fact.Check, why string) {
 	parts := e.Parts
 	switch e.Do {
 	case "split":
@@ -217,10 +671,13 @@ func (e Rewrite) apply(old fact.Check) (out []fact.Check, why string) {
 	}
 	for _, p := range parts {
 		c := old
-		c.ID, c.Class, c.Run, c.Expect, c.Unmatched, c.Repos, c.In, c.Needs = p.ID, p.Class, p.Run, p.Expect, p.Unmatched, nil, "", nil
-		if p.Env != "" && p.Run != "" {
+		c.ID, c.Class, c.Run, c.Expect, c.Unmatched, c.Repos, c.In, c.Needs, c.Timeout = p.ID, p.Class, p.Run, p.Expect, p.Unmatched, p.Repos, "", p.Needs, p.Timeout
+		if p.Env != "" && p.Run != "" && p.Class != "human" { // a person sets the variables himself
 			c.Env = string(p.Env)
 		}
+		c.Tags = slices.DeleteFunc(slices.Clone(c.Tags), func(t string) bool {
+			return startsRe[t] != nil && (startsRe[t].MatchString(p.Run) || p.Run != "" && p.Run != old.Run && e.review != "") // its reader took it for bash, as every list is written
+		})
 		switch asked := strings.TrimSpace(old.Target + "\n" + old.Text); {
 		case p.Text != "":
 			c.Target, c.Text = "", p.Text
@@ -233,6 +690,9 @@ func (e Rewrite) apply(old fact.Check) (out []fact.Check, why string) {
 			c.Target = "`" + old.Run + "`"
 		}
 		for _, t := range p.Tags {
+			if to, ok := tags[t]; ok {
+				t = to
+			}
 			if slices.Contains(legacy.Obligations(), t) && !slices.Contains(c.Tags, t) {
 				c.Tags = append(slices.Clone(c.Tags), t)
 			}
@@ -249,7 +709,7 @@ func (e Rewrite) apply(old fact.Check) (out []fact.Check, why string) {
 		switch {
 		case !slices.Contains([]string{"ci", "host", "service", "cluster", "model", "human"}, c.Class):
 			return nil, fmt.Sprintf("%q is not a class", c.Class)
-		case old.Class == "human" && c.Class != "human":
+		case person && c.Class != "human":
 			return nil, "a person judges it, and that may not change here"
 		case e.Do == "person" && c.Class != "human" && c.Class != "model":
 			return nil, "it is said to be for a person and has the class " + c.Class

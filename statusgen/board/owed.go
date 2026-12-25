@@ -107,10 +107,25 @@ func owed(b *Board) []Owed {
 			o.Owner, o.Act = "desk", Act{Kind: actRecordOutcome}
 		case br.DecisionIssue == 0:
 			o.Owner, o.Act = "desk", Act{Kind: actFileIssue}
+		case agentFirst(g.Ruled(br.ID)) != "":
+			o.Owner, o.Act = "worker", Act{Kind: actGate, Ref: agentFirst(g.Ruled(br.ID))}
 		default:
 			o.Owner, o.Act = "driver", Act{Kind: actRule, Ref: fmt.Sprintf("#%d", br.DecisionIssue)}
+			if why := g.AskedElsewhere(br); why != "" {
+				o.Act.Ref = "the decision issue (" + why + ")"
+			}
 		}
 		out = append(out, o)
 	}
 	return out
+}
+
+// agentFirst is what an agent has to do before a person can rule; "" when only the person is left.
+func agentFirst(v gate.Verdict) string {
+	for _, r := range v.Reasons {
+		if r.Owner != "human" && r.Result != fact.Unknown {
+			return r.Detail
+		}
+	}
+	return ""
 }

@@ -1298,6 +1298,8 @@ type IssueStateHistory struct {
 type ChangeCommits struct {
 	SHAs     []string
 	Complete bool
+	// Commits says who made each of SHAs, in the same order.
+	Commits []CommitAccounts
 }
 
 // LabelHistory is IssueLabelHistory's (op 64) result: every label add and remove event of one
@@ -1413,7 +1415,7 @@ func ParseTargetKind(s string) (TargetKind, error) {
 }
 
 // ChangeSearchResults is the result of an owner-wide open-change search: the rows plus whether
-// the read came back exactly at the page cap (TruncatedAtCap), so a caller can state a
+// there were more hits than it returned (TruncatedAtCap), so a caller can state a
 // possibly-incomplete reconciliation in-band rather than treating a capped read as complete.
 // Consumer: cmd/deskboard's cmdScope.
 type ChangeSearchResults struct {
@@ -1716,31 +1718,6 @@ type RunState struct {
 	Status     string
 	Conclusion string `json:",omitempty"`
 	URL        string `json:",omitempty"`
-}
-
-// WorkflowRunSubject is what one workflow run records about what it ran FOR: the triggering
-// event, the workflow file it executed, its title and the commit it ran at. A check run's
-// name and producer App say nothing about which change a by-SHA result judged; a consumer
-// that must bind a verdict to one change reads this (#4139 review S6). Every field is
-// forge-origin text; a renderer control-strips it.
-type WorkflowRunSubject struct {
-	Event string
-	// Path is the workflow file, any "@ref" suffix removed (".github/workflows/x.yml").
-	Path string
-	// DisplayTitle is the run's title: the workflow's run-name when it sets one.
-	DisplayTitle string
-	HeadSHA      string
-}
-
-// ReadWorkflowRunSubject reads what workflow run `run` ran for. It is not on Forge: only the
-// GitHub backend serves it, and on any other backend it is could-not-check — a consumer that
-// binds a verdict to its change must then refuse, never read the run as bound.
-func ReadWorkflowRunSubject(f Forge, repo ForgeRepo, run RunRef) (*WorkflowRunSubject, error) {
-	g, ok := backendOf(f).(*GitHubForge)
-	if !ok || g == nil {
-		return nil, Unverifiable("could-not-check: ReadWorkflowRunSubject is served only by the GitHub backend for "+repo.Slug(), nil)
-	}
-	return g.workflowRunSubject(repo, run)
 }
 
 // RunLogPart is one job's log text (RunLog). Name is the job (GitHub: the archive's whole-job

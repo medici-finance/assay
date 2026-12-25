@@ -39,12 +39,15 @@ func ReadHolds(file string) (out []Held, err error) {
 
 // heldBriefs refuses the whole list when one entry does not fit: a hold that is left out would
 // let its brief move.
-func heldBriefs(t *tree.Tree, list []Held) (map[fact.ID][]tree.Hold, error) {
+func heldBriefs(t *tree.Tree, list []Held, rep *Report) (map[fact.ID][]tree.Hold, error) {
 	out := map[fact.ID][]tree.Hold{}
 	for _, e := range list {
 		b := t.ByID[e.Brief]
 		bad := func(format string, a ...any) error {
 			return fmt.Errorf("the holds of %s: "+format, append([]any{e.Brief}, a...)...)
+		}
+		for _, h := range e.Holds {
+			rep.list(kindHolds, string(e.Brief)+" "+h.ID, "", hasHold(e.Brief, h))
 		}
 		if b == nil || b.Path == "" || b.Stream == nil {
 			return nil, bad("there is no such brief")
@@ -69,7 +72,7 @@ func heldBriefs(t *tree.Tree, list []Held) (map[fact.ID][]tree.Hold, error) {
 		seen := map[string]bool{}
 		for _, h := range e.Holds {
 			switch {
-			case h.ID == "" || seen[h.ID]:
+			case h.ID == "" || seen[strings.ToLower(h.ID)]:
 				return nil, bad("%q is not an id of its own", h.ID)
 			case h.State != tree.HoldOpen && h.State != tree.HoldUnchecked:
 				return nil, bad("%s has the state %q; write %s or %s", h.ID, h.State, tree.HoldOpen, tree.HoldUnchecked)
@@ -77,10 +80,12 @@ func heldBriefs(t *tree.Tree, list []Held) (map[fact.ID][]tree.Hold, error) {
 				return nil, bad("%s does not quote the lines it was taken from", h.ID)
 			case h.Ask != "" && (strings.TrimSpace(h.Ask) == "" || strings.ContainsAny(h.Ask, "\r\n")):
 				return nil, bad("the ask of %s is not one line; write one plain question", h.ID)
+			case h.Typed && (!h.OnCard || !h.Answerable()):
+				return nil, bad("%s is to be answered on a card: that needs on_card, and an id of letters, digits and '-'", h.ID)
 			case h.OnCard && b.Gate != "human":
 				return nil, bad("%s is for a sign-off card, and no person signs off this brief", h.ID)
 			}
-			seen[h.ID] = true
+			seen[strings.ToLower(h.ID)] = true
 		}
 		out[e.Brief] = e.Holds
 	}
@@ -95,11 +100,12 @@ func holdList(hs []tree.Hold) (string, error) {
 		Why    string `yaml:"why"`
 		State  string `yaml:"state"`
 		OnCard bool   `yaml:"on-card,omitempty"`
+		Typed  bool   `yaml:"typed,omitempty"`
 		Ruling string `yaml:"ruling,omitempty"`
 	}
 	var list struct{ Holds []entry }
 	for _, h := range hs {
-		list.Holds = append(list.Holds, entry{h.ID, h.Ask, h.Why, h.State, h.OnCard, h.Ruling})
+		list.Holds = append(list.Holds, entry{h.ID, h.Ask, h.Why, h.State, h.OnCard, h.Typed, h.Ruling})
 	}
 	y, err := yaml.Marshal(list)
 	if err != nil {

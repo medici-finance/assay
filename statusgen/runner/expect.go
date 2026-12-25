@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/needs"
@@ -62,18 +63,26 @@ func Validate(c fact.Check) error {
 			return errors.New("it is written for " + sh + ", and only bash is run")
 		}
 	}
+	if c.Timeout != "" {
+		if d, err := time.ParseDuration(c.Timeout); err != nil || d <= 0 || d > maxTimeout {
+			return fmt.Errorf("timeout: %q is not a time above zero and up to %s, like 35m", c.Timeout, maxTimeout)
+		}
+	}
 	place, ok := fact.ParseEnv(c.Env)
 	if !ok {
 		return fmt.Errorf("%q names no environment", c.Env)
 	}
 	for _, t := range c.Needs {
-		if _, ok := needs.Name(t); !ok && !needs.Variable(t) {
+		if _, ok := needs.Name(t); !ok {
 			return fmt.Errorf("needs: %q is not a thing a runner can grant", t)
 		}
 	}
-	for _, n := range inputs(place) {
-		if slices.ContainsFunc(envTable[:], func(r envRule) bool { return r.name == n }) {
-			return errors.New("it declares " + n + ", which the runner sets itself")
+	for i, n := range inputs(place) {
+		_, kind, folder := needs.Folder(place.Inputs[i])
+		if why := needs.Refused(n); why != "" {
+			return errors.New("it asks for the variable " + n + ": " + why)
+		} else if folder && (c.Class != "host" || place.Kind != "host" || kind != "dir" && kind != "map" || slices.Contains(inputs(place)[:i], n)) {
+			return errors.New("it asks for the folder " + n + ": want host:<name>:" + n + "=dir, or =map, once, on a check of class host")
 		}
 	}
 	named := map[string]bool{}
@@ -117,6 +126,16 @@ func opOf(x fact.Expect) string {
 		return "=="
 	}
 	return x.Op
+}
+
+// Judge says whether an outcome is what a check asks for, for a caller that ran it on its own. dir
+// is where it ran. A check that Validate refuses has no answer.
+func Judge(c fact.Check, o Outcome, dir string) fact.Result {
+	if Validate(c) != nil {
+		return fact.Unknown
+	}
+	res, _ := judge(c.Expect, evidence{o, dir})
+	return res
 }
 
 // judge decides a check that ran and validated. Exit 0 is required unless a matcher says
@@ -346,8 +365,30 @@ var (
 	// or a file in a place where only somebody's own machine has files
 	missingRe = regexp.MustCompile(`(?i)could not resolve host|temporary failure in name resolution|network is unreachable|cannot connect to the docker daemon|gh auth login` +
 		`|(?m:^|[\s'"=:(])/(?:opt|home|root|users|mnt|srv)/[^\n]*: no such file or directory|no such file or directory: '/(?:opt|home|root|users|mnt|srv)/[^'\n]*`)
-	goResolveRe = regexp.MustCompile(`module lookup disabled by GOPROXY=off|\(running go [^)]*GOTOOLCHAIN=local\)|missing go\.sum entry`)
+	lookupRe    = regexp.MustCompile(`module lookup disabled by GOPROXY=off`)
+	goResolveRe = regexp.MustCompile(`module lookup disabled by GOPROXY=off|\(running go [^)]*GOTOOLCHAIN=local\)|missing go\.sum entry|modcache/cache(?:/download/\S*)?: read-only file system`)
 )
+
+// probeList names the scripts that may have the login of the cluster.
+const probeList = "docs/streams/.pod-probes"
+
+// Probe says why c may not run, or "": the login of the cluster goes to one call of a script that
+// is in listed, and to nothing beside it.
+func Probe(c fact.Check, listed []string) string {
+	if !slices.Contains(needs.Uses(c), needs.Cluster) {
+		return ""
+	}
+	const then = ": call a script that " + probeList + " lists by its path from the top of the repository, or let the owner add yours there; or make it a check of class human, which a person accepts with the work"
+	switch file, ok := needs.Call(c.Run); {
+	case !ok:
+		return "needs the cluster and is not one plain call of a script with its arguments" + then
+	case c.In != "":
+		return "needs the cluster and starts in " + c.In + ", and only a script of this repository gets there" + then
+	case !slices.Contains(listed, file):
+		return "needs the cluster and calls " + file + ", which is not listed" + then
+	}
+	return ""
+}
 
 // shellMissed names a command the shell could not start, or "". Its exit alone does not
 // show this: a later stage, "||" or "!" can turn it into success.

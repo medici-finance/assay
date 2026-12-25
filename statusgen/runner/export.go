@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -210,61 +209,27 @@ func (s source) firstParent(ctx context.Context, delivery string) (source, error
 	return d, err
 }
 
-// fetchModules downloads what the commit's go.mod and go.sum files name into cache, on the
-// host, before any check runs. Only those files are laid out, so no code of the commit runs.
-// It returns the modules that could not be had: a check that then stops on resolution has
-// not answered.
-func (s source) fetchModules(ctx context.Context, scratch, cache string, host []string, done map[string]string) ([]string, error) {
-	if gap, ok := done[s.commit]; ok {
-		return splitLines(gap), nil
-	}
-	list, err := git(ctx, s.repo, "ls-tree", "-r", "-z", "--name-only", s.commit)
+// received makes dir a repository with the commits and everything they lead to, taken from repo as if
+// it came over a network: every object is named anew by its content, so one that says something
+// else than its name does not arrive, and then the whole does not. Nothing is read from repo after.
+func received(ctx context.Context, repo, dir string, commits ...string) error {
+	repo, err := filepath.Abs(repo)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var mods []string
-	dir := filepath.Join(scratch, "modules-"+s.commit)
-	defer func() { _ = os.RemoveAll(dir) }()
-	for _, name := range strings.Split(list, "\x00") {
-		base := path.Base(name)
-		if base != "go.mod" && base != "go.sum" || strings.Contains("/"+name, "/testdata/") || strings.Contains("/"+name, "/vendor/") {
+	if _, err := git(ctx, dir, "init", "--quiet", "--bare", "--template="); err != nil {
+		return err
+	}
+	args := []string{"-c", "protocol.version=2", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--update-shallow", "--", repo}
+	for i, c := range commits {
+		if c == "" {
 			continue
 		}
-		b, err := gitBytes(ctx, s.repo, "cat-file", "blob", s.commit+":"+name)
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", name, err)
+		if !fullSHARe.MatchString(c) {
+			return fmt.Errorf("%q is not a full commit id", c)
 		}
-		at := filepath.Join(dir, filepath.FromSlash(name))
-		if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, b, 0o644)); err != nil {
-			return nil, err
-		}
-		if base == "go.mod" {
-			mods = append(mods, path.Dir(name))
-		}
+		args = append(args, fmt.Sprintf("%s:refs/ordered/%d", c, i))
 	}
-	env := []string{"GOWORK=off", "GOFLAGS=-mod=readonly", "GOTOOLCHAIN=local", "GOENV=off", "GOTELEMETRY=off",
-		"GOMODCACHE=" + cache, "GOPATH=" + filepath.Join(scratch, "gopath"), "HOME=" + scratch}
-	for _, kv := range host {
-		switch k, _, _ := strings.Cut(kv, "="); k {
-		case "PATH", "GOPROXY", "GOSUMDB", "GONOSUMDB", "GOPRIVATE", "GONOPROXY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR":
-			env = append(env, kv)
-		}
-	}
-	var gaps []string
-	for _, m := range mods {
-		cmd := exec.CommandContext(ctx, "go", "mod", "download")
-		cmd.Dir, cmd.Env = filepath.Join(dir, filepath.FromSlash(m)), env
-		if out, err := cmd.CombinedOutput(); err != nil {
-			gaps = append(gaps, m+": "+lastLine(out))
-		}
-	}
-	done[s.commit] = strings.Join(gaps, "\n")
-	return gaps, ctx.Err()
-}
-
-func splitLines(s string) []string {
-	if s == "" {
-		return nil
-	}
-	return strings.Split(s, "\n")
+	_, err = git(ctx, dir, args...)
+	return err
 }

@@ -2,7 +2,9 @@ package rules
 
 import (
 	"maps"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,7 +25,7 @@ func newBrief(s *tree.Stream, num string, status fact.Status) *tree.Brief {
 	b := &tree.Brief{
 		ID: id, Name: "cell:here:" + s.Name + ":" + num, Schema: "brief-v3", Title: "Brief " + num, Revision: 1,
 		Effort: "M", Gate: "model", RiskSet: true, Authored: ago(20), Path: s.Path + "/brief-" + num + "-x.md",
-		Stream: s, InTable: true, Sources: []string{"docs/spec.md"}, Legacy: &tree.Legacy{},
+		Stream: s, InTable: true, Files: []string{"x.go"}, Sources: []string{"docs/spec.md"}, Legacy: &tree.Legacy{},
 		Meta: m{"schema": "brief-v3", "brief": "cell:here:" + s.Name + ":" + num, "title": "Brief " + num, "wave": 0,
 			"depends": []any{}, "unblocks": []any{}, "effort": "M", "gate": "model", "issues": []any{}, "authored": on(20) + " by a planner",
 			"sources": []any{"docs/spec.md"}, "why": "It keeps the example whole.", "outcome": "REQ-keep-it-whole",
@@ -53,6 +55,17 @@ func entry(dir, id string, days int, f m) tree.Record {
 		Affects: texts(f["affects"]), Status: meta(f).str("status")}
 }
 
+// leftOpen adds a check without a command that a conversion brought in.
+func leftOpen(list, review string) func(*tree.Tree) {
+	return func(t *tree.Tree) {
+		c, b := fact.Check{ID: "c2", Class: "ci", Text: "it works"}, t.ByID["alpha/01"]
+		check(c)(t)
+		b.Events = append(slices.Clone(b.Events), fact.Event{Kind: fact.KCheckChange, Basis: fact.Imported, Change: &fact.CheckChange{Check: "c2", New: c.Hash(), List: list, Review: review}})
+	}
+}
+
+var blindCheck = fact.Check{ID: "c2", Class: "ci", Run: "! grep -q 'x|zzz' src/<name>.txt", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}
+
 // clean is a small repository in which every rule has something to look at and nothing to say.
 func clean() *tree.Tree {
 	s := &tree.Stream{Name: "alpha", Path: "docs/streams/alpha", Status: "active", Priority: "P1", Spec: "docs/spec.md",
@@ -64,7 +77,9 @@ func clean() *tree.Tree {
 	t := &tree.Tree{Now: now, Repo: "org/here", ByID: map[fact.ID]*tree.Brief{}, Git: &tree.Git{Delivered: map[fact.ID][]*tree.Commit{}, Touched: map[string]*tree.Commit{"x/a.go": {Hash: "aaa", At: ago(5)}}},
 		Streams: []*tree.Stream{s, secret}, Archived: []*tree.Stream{old},
 		Config: &tree.Config{Humans: map[string]fact.Actor{"ann": {Login: "ann", UID: 7}}, StreamCap: 1},
-		Paths:  map[string]tree.PathKind{"x/a.go": tree.File, "docs/streams/alpha/verify.d/ok.sh": tree.Exec, "docs/streams/alpha/verify.d/plain.sh": tree.File},
+		Paths: map[string]tree.PathKind{"x/a.go": tree.File, "docs/streams/alpha/verify.d/ok.sh": tree.Exec, "docs/streams/alpha/verify.d/plain.sh": tree.File,
+			"docs/roadmap/drives/push.yaml": tree.File, "docs/roadmap/drives/push.md": tree.File,
+			"docs/reports/daily/" + on(9) + "/opmetrics.json": tree.File, "docs/reports/daily/" + on(1) + "/opmetrics.json": tree.File},
 		Docs: []*tree.Doc{{Path: "docs/spec.md", State: "approved", Links: []tree.Link{{Line: 3, Target: "spec.md", OK: fact.Pass}}},
 			{Path: "docs/notes.md", Links: []tree.Link{{Line: 1, Target: "streams/findings/F-01.md", Text: "F-01", OK: fact.Pass}}},
 			{Path: "CLAUDE.md", Words: 100}},
@@ -181,6 +196,9 @@ var plants = []plant{
 	{name: "old record that does not read", rule: "not-checked", subject: "docs/streams", key: "row-width", unknown: true, do: func(t *tree.Tree) {
 		t.Gaps = []tree.Gap{{Path: t.ByID["alpha/04"].Path, Why: "row-width: row 1"}, {Path: t.ByID["alpha/03"].Path, Why: "row-width: row 2"}}
 	}},
+	{name: "examples left out", rule: "examples-left-out", subject: "docs/streams/alpha/runs", key: tree.ExamplesFile, do: func(t *tree.Tree) {
+		t.Paths["docs/streams/alpha/runs/"+tree.ExamplesFile], t.Paths["docs/streams/alpha/runs/a.md"] = tree.File, tree.File
+	}},
 	{name: "wrong directory", rule: "empty-root", subject: "docs/streams", do: func(t *tree.Tree) { t.Streams = nil }},
 
 	{name: "missing field", rule: "brief-schema", subject: "alpha/01", key: "effort", do: func(t *tree.Tree) { delete(t.ByID["alpha/01"].Meta, "effort") }},
@@ -203,7 +221,18 @@ var plants = []plant{
 	{name: "a card hold where no card is raised", rule: "brief-schema", subject: "alpha/01", key: "holds", do: func(t *tree.Tree) {
 		t.ByID["alpha/01"].Holds = []tree.Hold{{ID: "A5", Why: "ask", OnCard: true}}
 	}},
+	{name: "typed off the card", rule: "brief-schema", subject: "alpha/01", key: "holds", do: func(t *tree.Tree) {
+		t.ByID["alpha/01"].Holds = []tree.Hold{{ID: "A5", Why: "ask", Typed: true}}
+	}},
+	{name: "typed with an id nobody can type", rule: "brief-schema", subject: "alpha/02", key: "holds", do: func(t *tree.Tree) {
+		t.ByID["alpha/02"].Gate = "human"
+		t.ByID["alpha/02"].Holds = []tree.Hold{{ID: "the log", Why: "ask", OnCard: true, Typed: true}}
+	}},
+	{name: "two holds of one id", rule: "brief-schema", subject: "alpha/01", key: "holds", do: func(t *tree.Tree) {
+		t.ByID["alpha/01"].Holds = []tree.Hold{{ID: "Q1", Why: "ask"}, {ID: "q1", Why: "more"}}
+	}},
 	{name: "unreadable budget", rule: "brief-schema", subject: "alpha/01", key: "budget", do: setMeta("alpha/01", "budget", "a lot")},
+	{name: "readers nobody can read", rule: "brief-schema", subject: "alpha/01", key: "reader-requirements", do: setMeta("alpha/01", "schema", "brief-v4", "reader-requirements", "banana")},
 	{name: "v4 without its id", rule: "brief-schema", subject: "alpha/01", key: "id", do: setMeta("alpha/01", "schema", "brief-v4", "version", 1, "reader-requirements", []any{})},
 	{name: "withdrawn without a reason", rule: "brief-schema", subject: "alpha/01", key: "withdrawn-reason", do: func(t *tree.Tree) {
 		setMeta("alpha/01", "withdrawn-date", on(1))(t)
@@ -222,12 +251,24 @@ var plants = []plant{
 	{name: "active stream without a priority", rule: "stream-schema", subject: alpha, key: "priority", do: func(t *tree.Tree) { delete(t.Streams[0].Meta, "priority") }},
 	{name: "stream in another directory", rule: "stream-schema", subject: alpha, key: "stream", do: func(t *tree.Tree) { t.Streams[0].Meta["stream"] = "omega" }},
 	{name: "too many at once", rule: "stream-schema", subject: alpha, key: "max-concurrent", do: func(t *tree.Tree) { t.Streams[0].Meta["max-concurrent"] = 9 }},
+	{name: "mission without its version", rule: "stream-schema", subject: alpha, key: "mission.version", do: func(t *tree.Tree) { t.Streams[0].Meta["mission"] = m{"outcome": "It holds."} }},
+	{name: "mission of another version", rule: "stream-schema", subject: alpha, key: "mission.version", do: func(t *tree.Tree) { t.Streams[0].Meta["mission"] = m{"outcome": "It holds.", "version": 2} }},
+	{name: "check that reads past the inputs", rule: "check-inputs", subject: "alpha/01", key: "c2", do: func(t *tree.Tree) {
+		t.ByID["alpha/01"].Inputs = []string{"x/b/"}
+		check(fact.Check{ID: "c2", Class: "ci", Run: "cat x/a.go"})(t)
+	}},
+	{name: "unknown tag", rule: "check-schema", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "ci", Run: "x", Tags: []string{"mutations"}})},
 	{name: "unknown class", rule: "check-schema", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "vibes"})},
 	{name: "environment of another class", rule: "check-schema", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "ci", Env: "host", Run: "x"})},
 	{name: "service without its address", rule: "check-address", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "service", Env: "service:disposable-postgres", Run: "x"})},
 	{name: "new service without its address", rule: "check-address-new", subject: "alpha/01", key: "c2", base: true, do: check(fact.Check{ID: "c2", Class: "service", Env: "service:disposable-postgres", Run: "x"})},
 	{name: "check that asks for a credential", rule: "check-schema", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "service", Env: "service:db:HOME", Run: "x"})},
 	{name: "pattern that does not compile", rule: "check-decidable", subject: "alpha/01", key: "checks", do: check(fact.Check{ID: "c2", Class: "ci", Run: "x", Expect: []fact.Expect{{Kind: "stdout", Op: "regex", Value: "("}}})},
+	{name: "check that names a repository its readers may not know", rule: "check-schema", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "ci", Run: "x", Repos: []string{"o/secret"}})},
+	{name: "check that would lay another repository over this one", rule: "check-schema", subject: "alpha/01", key: "c2", do: func(t *tree.Tree) {
+		t.Repo = "o/here"
+		check(fact.Check{ID: "c2", Class: "ci", Run: "x", Repos: []string{"o/here"}})(t)
+	}},
 	{name: "two checks with one id", rule: "check-schema", subject: "alpha/01", key: "c1", do: check(fact.Check{ID: "c1", Class: "ci", Run: "x"})},
 	{name: "one number, two files", rule: "unique-id", subject: "alpha/1", key: "number", do: func(t *tree.Tree) {
 		b := *t.ByID["alpha/01"]
@@ -384,19 +425,37 @@ var plants = []plant{
 	{name: "deploy of unverified work", rule: "deploy-ready", subject: dep, key: "brief", do: func(t *tree.Tree) { set(t.Reg.Deploys, 0, "brief", "alpha/02") }},
 	{name: "runbook without a drill", rule: "deploy-ready", subject: back, key: "drills", do: func(t *tree.Tree) { t.Reg.Deploys[1].Drills = 0 }},
 	{name: "drill nobody held", rule: "drill-missing", subject: back, do: func(t *tree.Tree) { t.Reg.Deploys[1].Undrilled = 1 }},
+	{name: "drive plan without its drive", rule: "drive-manifest", subject: "docs/roadmap/drives/other.md", do: func(t *tree.Tree) { t.Paths["docs/roadmap/drives/other.md"] = tree.File }},
 	{name: "drive for nothing", rule: "drive-refs", subject: drive, key: "alpha/66", do: func(t *tree.Tree) { set(t.Reg.Drives, 0, "items", []any{m{"brief": "alpha/66"}}) }},
 
 	{name: "nothing to check", rule: "no-check", subject: "alpha/01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Checks = nil }},
 	{name: "check without a command", rule: "check-decidable", subject: "alpha/01", key: "checks", do: check(fact.Check{ID: "c2", Class: "ci", Text: "it works"})},
 	{name: "new check without a command", rule: "check-decidable-new", subject: "alpha/01", key: "c2", base: true, do: check(fact.Check{ID: "c2", Class: "ci", Text: "it works"})},
+	{name: "part a reviewed list left open", rule: "check-decidable", subject: "alpha/01", key: "checks", base: true, do: leftOpen("list", "review")},
+	{name: "part a list left open unread", rule: "check-decidable-new", subject: "alpha/01", key: "c2", base: true, do: leftOpen("list", "")},
 	{name: "check only a reader can decide", rule: "check-decidable", subject: "alpha/01", key: "checks", do: check(fact.Check{ID: "c2", Class: "ci", Run: "ls", Text: "looks right"})},
 	{name: "new check only a reader can decide", rule: "check-decidable-new", subject: "alpha/01", key: "c2", base: true, do: check(fact.Check{ID: "c2", Class: "ci", Run: "ls", Text: "looks right"})},
 	{name: "script that is not there", rule: "check-script", subject: "alpha/01", key: "c2", do: script("no.sh")},
 	{name: "new check that hides its result", rule: "check-hides-new", subject: "alpha/01", key: "c2", base: true, do: check(fact.Check{ID: "c2", Class: "ci", Run: "make x; echo $?", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}})},
+	{name: "new check whose words prove nothing", rule: "check-blind-new", subject: "alpha/01", key: "c2", base: true, do: check(blindCheck)},
+	{name: "brief closed on a check that proves nothing", rule: "check-blind-new", subject: "alpha/04", key: "c1", base: true, do: func(t *tree.Tree) {
+		t.ByID["alpha/04"].Checks[0].Run = blindCheck.Run
+		if t.Base != nil {
+			t.Base.ByID["alpha/04"].Checks[0].Run = blindCheck.Run
+			t.Base.ByID["alpha/04"].State.Status = fact.Implemented
+		}
+	}},
 	{name: "script that cannot run", rule: "check-script", subject: "alpha/01", key: "c2", do: script("plain.sh")},
+	{name: "cluster check without a script", rule: "cluster-probe", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "cluster", Run: "kubectl get pods", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}})},
+	{name: "cluster check nobody can run", rule: "cluster-probe", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "cluster", Run: "sh probe-other.sh", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}})},
+	{name: "listed script that is not here", rule: "cluster-probe-list", subject: "docs/streams/.pod-probes", key: "probes", do: func(t *tree.Tree) { t.Reg.Probes = []string{"docs/streams/alpha/verify.d/ok.sh", "bare.sh"} }},
 	{name: "file that never came", rule: "files-missing", subject: "alpha/03", key: "files", do: func(t *tree.Tree) { t.ByID["alpha/03"].Files = []string{"x/a.go", "x/b.go"} }},
 
+	{name: "files on a risk path", rule: "risk-files-crossread", subject: "alpha/01", key: "risk", do: func(t *tree.Tree) { t.ByID["alpha/01"].Files = []string{"docs/a.md", "secrets/key"} }},
+	{name: "no files to compare", rule: "risk-files-crossread", subject: "alpha/01", key: "files", unknown: true, do: func(t *tree.Tree) { t.ByID["alpha/01"].Files = nil }},
+
 	{name: "board edited by hand", rule: "generated-edited", subject: "STATUS.md", base: true, do: func(t *tree.Tree) { t.Changed = []string{"STATUS.md"} }},
+	{name: "new guard that nobody saw refuse", rule: "guard-unproven", subject: "alpha/01", key: "mutation", base: true, do: change([]string{"tools/desk/"}, "docs/streams/alpha/brief-01-x.md", "tools/desk/cmd/x/main.go")},
 	{name: "record rewritten", rule: "history-edited", subject: "alpha/04", base: true, do: func(t *tree.Tree) { t.ByID["alpha/04"].Events[1].Run.Verdict = fact.Fail }},
 	{name: "too many streams", rule: "stream-cap", subject: "docs/streams", do: func(t *tree.Tree) { t.Streams[1].Status = "active" }},
 	{name: "one stream too many", rule: "stream-cap-new", subject: beta, base: true, do: func(t *tree.Tree) { t.Streams[1].Status = "active" }},
@@ -408,6 +467,9 @@ var plants = []plant{
 		for _, b := range t.ByID {
 			b.Sources = nil
 		}
+	}},
+	{name: "nobody measured the load", rule: "opmetrics-stale", subject: "docs/reports/daily/" + on(9) + "/opmetrics.json", key: "date", do: func(t *tree.Tree) {
+		delete(t.Paths, "docs/reports/daily/"+on(1)+"/opmetrics.json")
 	}},
 	{name: "too long to read", rule: "word-budget", subject: "CLAUDE.md", do: func(t *tree.Tree) { t.Docs[2].Words = 9000 }},
 }
@@ -442,6 +504,54 @@ func TestAConversionIsNoWork(t *testing.T) {
 	}
 }
 
+func TestInputs(t *testing.T) {
+	for _, c := range []struct {
+		inputs    []string
+		run, want string
+	}{
+		{nil, "cat x/a.go", ""},
+		{[]string{}, "cat x/a.go", "inputs"},
+		{[]string{"x/a.go"}, "cat x/a.go y/new.go", ""},
+		{[]string{"x/"}, "cd x && cat a.go", ""},
+		{[]string{"x/a.go"}, "ls x", ""},
+		{[]string{"y/"}, "cd x && cat a.go", "c2 c2"},
+		{[]string{"x/a.go"}, "go test ./y/...", "c2"},
+		{[]string{"x/a.go"}, "x --lint docs/streams/alpha", ""},
+		{[]string{"x/*.go"}, "cat y/b.go", "inputs"},
+		{[]string{"/x/a.go"}, "true", "inputs"},
+		{[]string{"../x"}, "true", "inputs"},
+		{[]string{"STATUS.md", "y/"}, "cat x/a.go", "inputs c2"},
+	} {
+		tr := clean()
+		tr.Paths["x"], tr.Paths["y"], tr.Paths["y/b.go"] = tree.Dir, tree.Dir, tree.File
+		b := tr.ByID["alpha/01"]
+		b.Inputs = c.inputs
+		check(fact.Check{ID: "c2", Class: "ci", Run: c.run, Expect: []fact.Expect{{Kind: "exit", Value: "0"}}})(tr)
+		var got []string
+		for _, f := range tree.Run(tr, Table) {
+			if f.Rule == "check-inputs" && f.Key != "c1" { // c1 is the check of the clean tree
+				got = append(got, f.Key)
+			}
+		}
+		slices.Sort(got)
+		want := strings.Fields(c.want)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q, %q: %q, want %q", c.inputs, c.run, got, want)
+		}
+	}
+}
+
+func TestMission(t *testing.T) {
+	tr := clean()
+	tr.Streams[0].Meta["mission"] = m{"version": 1, "outcome": "It holds.", "success": []any{m{"criterion": "it does", "evidence": []any{"x/a.go"}}}}
+	for _, f := range tree.Run(tr, Table) {
+		if f.Rule == "stream-schema" {
+			t.Errorf("%v", f)
+		}
+	}
+}
+
 func TestPlantedDefects(t *testing.T) {
 	for _, p := range plants {
 		t.Run(p.rule+"/"+p.name, func(t *testing.T) {
@@ -461,6 +571,76 @@ func TestPlantedDefects(t *testing.T) {
 }
 
 // A check that hides its exit is refused when it is new and expects nothing else.
+// Each part of a park that is missing or cannot be read is a problem, and the finding stays open.
+func TestHalfAParkKeepsNothingQuiet(t *testing.T) {
+	said := func(edit func(*tree.Tree)) (problems []string, open bool) {
+		tr := clean()
+		park(-30)(tr)
+		tr.Reg.Findings[1].Date = ago(9)
+		edit(tr)
+		for _, f := range tree.Run(tr, Table) {
+			switch f.Rule {
+			case "register-schema":
+				problems = append(problems, f.Key)
+			case "finding-standing":
+				open = f.Key == "open"
+			}
+		}
+		return problems, open
+	}
+	if p, open := said(func(*tree.Tree) {}); len(p) > 0 || open {
+		t.Errorf("a whole park: %q, open %v", p, open)
+	}
+	for _, c := range [][2]string{{"parked-until", ""}, {"parked-until", "next week"}, {"parked-by", ""}, {"parked-by", "the desk"},
+		{"parked-by", "human:<name>"}, {"parked-by", "on-behalf-of human:ann"}, {"parked-reason", ""}, {"parked-reason", " "}} {
+		if p, open := said(func(t *tree.Tree) { set(t.Reg.Findings, 1, c[0], c[1]) }); !slices.Equal(p, []string{c[0]}) || !open {
+			t.Errorf("%s %q: problems %q, open %v", c[0], c[1], p, open)
+		}
+	}
+}
+
+func TestClusterProbes(t *testing.T) {
+	b := &tree.Brief{Checks: []fact.Check{{ID: "1", Class: "cluster", Run: "sh k8s/probe-a.sh --all"}, {ID: "2", Class: "ci", Run: "ls"}}}
+	probes(&tree.Tree{Reg: tree.Registers{Probes: []string{"k8s/probe-a.sh"}}}, b, func(key, f string, a ...any) { t.Errorf("%s: "+f, append([]any{key}, a...)...) })
+}
+
+// A rule about commands holds for a command whatever class its check has: one that a class escaped
+// would let the command through as that class.
+func TestNoClassEscapesTheRulesOfCommands(t *testing.T) {
+	zero := []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}
+	places := map[string][]fact.Check{ // where a command runs, and every way to write a check that does
+		"":        {{Class: "ci"}, {Class: "host"}, {Class: "service", Env: "service:db:DEVENV_PGHOST"}, {Class: "model"}, {Class: "model", Env: "host"}, {Class: "model", Env: "service:db:DEVENV_PGHOST"}},
+		"cluster": {{Class: "host", Needs: []string{"cluster"}}, {Class: "service", Env: "service:db:DEVENV_PGHOST", Needs: []string{"cluster"}}, {Class: "model", Needs: []string{"cluster"}}, {Class: "cluster"}, {Class: "host", Env: "cluster:dev"}, {Class: "service", Env: "cluster:dev"}, {Class: "cluster", Env: "cluster:dev"}, {Class: "model", Env: "cluster:dev"}},
+	}
+	for rule, c := range map[string]struct {
+		bad   func(*fact.Check)
+		where []string
+	}{
+		"check-decidable-new": {func(c *fact.Check) { c.Run, c.Timeout = "make x", "soon" }, []string{"", "cluster"}},
+		"check-hides-new":     {func(c *fact.Check) { c.Run = "make x; true" }, []string{"", "cluster"}},
+		"check-blind-new":     {func(c *fact.Check) { c.Run = blindCheck.Run }, []string{"", "cluster"}},
+		"check-script":        {func(c *fact.Check) { c.Run = "docs/streams/alpha/verify.d/none.sh" }, []string{"", "cluster"}},
+		"check-inputs":        {func(c *fact.Check) { c.Run = "cat src/a.go" }, []string{"", "cluster"}},
+		"cluster-probe":       {func(c *fact.Check) { c.Run = "kubectl get pods" }, []string{"cluster"}},
+	} {
+		for _, where := range c.where {
+			for _, k := range places[where] {
+				k.ID, k.Expect, k.Text = "c2", zero, "is it so?"
+				c.bad(&k)
+				tr := clean()
+				tr.Base = clean()
+				if rule == "check-inputs" {
+					tr.Paths["src/a.go"], tr.ByID["alpha/01"].Inputs = tree.File, []string{"docs/spec.md"}
+				}
+				check(k)(tr)
+				if !slices.ContainsFunc(tree.Run(tr, Table), func(f tree.Finding) bool { return f.Rule == rule && f.Key == "c2" }) {
+					t.Errorf("%s lets %q pass as class %s in %q", rule, k.Run, k.Class, k.Env)
+				}
+			}
+		}
+	}
+}
+
 func TestHiddenResults(t *testing.T) {
 	zero, printed := fact.Expect{Kind: "exit", Op: "==", Value: "0"}, fact.Expect{Kind: "stdout", Op: "contains", Value: "ok"}
 	for _, c := range []struct {
@@ -491,6 +671,28 @@ func TestHiddenResults(t *testing.T) {
 	}
 }
 
+// A check that was there stays as it is until the brief closes on it.
+func TestBlindChecksThatWereThere(t *testing.T) {
+	for name, do := range map[string]func(*tree.Tree){
+		"unchanged":   func(t *tree.Tree) { check(blindCheck)(t.Base) },
+		"converted":   func(t *tree.Tree) { leftOpenAs(t, blindCheck) },
+		"read by one": func(t *tree.Tree) { t.ByID["alpha/01"].Checks[1].Class = "human" },
+	} {
+		tr := clean()
+		tr.Base = clean()
+		check(blindCheck)(tr)
+		do(tr)
+		if fs := tree.Run(tr, Table); slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Rule == "check-blind-new" }) {
+			t.Errorf("%s: %v", name, fs)
+		}
+	}
+}
+
+func leftOpenAs(t *tree.Tree, c fact.Check) {
+	b := t.ByID["alpha/01"]
+	b.Events = append(slices.Clone(b.Events), fact.Event{Kind: fact.KCheckChange, Basis: fact.Imported, Change: &fact.CheckChange{Check: c.ID, New: c.Hash()}})
+}
+
 func TestVariablesOfACheck(t *testing.T) {
 	for _, c := range []struct {
 		class, env string
@@ -499,23 +701,27 @@ func TestVariablesOfACheck(t *testing.T) {
 	}{
 		{"host", "host::ASSAY_DELIVERY_COMMIT,ASSAY_DELIVERY_BASE", nil, true},
 		{"ci", "", nil, true},
-		{"host", "host::ENGINE_ENDPOINT", []string{"ENGINE_ENDPOINT"}, true},
-		{"host", "host", []string{"containers", "ENGINE_ENDPOINT"}, true},
-		{"host", "host::ENGINE_ENDPOINT", nil, false},
-		{"host", "host::ENGINE_ENDPOINT", []string{"containers"}, false},
-		{"host", "host::ENGINE_ENDPOINT,ENGINE_ENDPOINT", []string{"ENGINE_ENDPOINT"}, false},
-		{"host", "host::GH_TOKEN", []string{"GH_TOKEN"}, false},
-		{"host", "host::PATH", []string{"PATH"}, false},
-		{"host", "host::LD_PRELOAD", []string{"LD_PRELOAD"}, false},
-		{"host", "host::SIGNING_KEY", []string{"SIGNING_KEY"}, false},
-		{"host", "host::ASSAY_ROLE_SECRET_X", []string{"ASSAY_ROLE_SECRET_X"}, false},
-		{"host", "host::ASSAY_TEST_DOCKER_HOST", []string{"ASSAY_TEST_DOCKER_HOST"}, false},
-		{"ci", "", []string{"ENGINE_ENDPOINT"}, false},
 		{"service", "service:db:DEVENV_PGHOST", nil, true},
+		{"host", "service:db:ASSAY_TEST_ENDPOINT", []string{"containers"}, true},
+		{"service", "service:db:DEVENV_PGHOST,DEVENV_PGHOST", nil, false},
 		{"service", "service:db:PGHOST", nil, false},
+		{"service", "service:db:ASSAY_TEST_DOCKER_HOST", nil, false},
+		{"service", "service:db:ASSAY_ROLE_SECRET_X", nil, false},
+		{"host", "host::ENGINE_ENDPOINT", nil, false},
+		{"host", "host::ENGINE_ENDPOINT", []string{"ENGINE_ENDPOINT"}, false},
+		{"host", "host", []string{"ENGINE_ENDPOINT"}, false},
+		{"host", "host::DEVENV_PGHOST", nil, false},
 		{"host", "host:lab:ASSAY_INPUT_FIXTURE_DIR=dir", nil, true},
-		{"host", "host:lab:ASSAY_INPUT_TOKEN=dir", nil, false},
-		{"host", "host:lab:ASSAY_INPUT_FIXTURE_DIR=file", nil, false},
+		{"host", "host:lab:ASSAY_INPUT_A=dir,ASSAY_INPUT_B=map", nil, true},
+		{"host", "host:lab:ASSAY_INPUT_A=dir,ASSAY_INPUT_A=map", nil, false},
+		{"host", "host:lab:ASSAY_INPUT_A", nil, false},
+		{"host", "host:lab:ASSAY_INPUT_A=file", nil, false},
+		{"host", "host:lab:ASSAY_INPUT_a=dir", nil, false},
+		{"host", "host:lab:ASSAY_INPUT_MY_TOKEN=dir", nil, false},
+		{"host", "host:lab:ASSAY_DELIVERY_SHA=dir", nil, false},
+		{"service", "service:lab:ASSAY_INPUT_A=dir", nil, false},
+		{"host", "host::GH_TOKEN", nil, false},
+		{"host", "host::PATH", nil, false},
 	} {
 		tr := clean()
 		check(fact.Check{ID: "c2", Class: c.class, Env: c.env, Needs: c.needs, Run: "x", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}})(tr)
@@ -531,6 +737,98 @@ func TestVariablesOfACheck(t *testing.T) {
 	}
 }
 
+// A rule that says nothing without a base must be known as one, or a run without it would look clean.
+func TestRulesAboutAChangeAreMarked(t *testing.T) {
+	says := map[string]bool{}
+	for _, p := range plants {
+		tr := clean()
+		p.do(tr)
+		for _, f := range tree.Run(tr, Table) {
+			says[f.Rule] = true
+		}
+	}
+	for _, r := range Table {
+		if says[r.ID] == r.Change {
+			t.Errorf("%s speaks without a base: %v, and its row says that it judges a change: %v", r.ID, says[r.ID], r.Change)
+		}
+	}
+}
+
+// A problem stops the step of the briefs that it is about, so what it is about must not be left out,
+// lost, or put somewhere else than where the problem is.
+func TestWhatAProblemIsAbout(t *testing.T) {
+	everything := map[string]string{
+		"empty-root":        "there is no brief to name",
+		"finding-affects":   "the finding may be against any brief",
+		"register-schema":   "a finding that does not say what it affects",
+		"register-loosened": "the same, when a change edits it",
+		"unreadable":        "a source that all briefs need",
+	}
+	elsewhere := []string{"table-agreement", "register-schema", "finding-affects", "finding-unproven", "register-loosened", "register-deleted"}
+	more := []plant{
+		{do: func(t *tree.Tree) { set(t.Reg.Findings, 1, "affects", []any{"nowhere/01"}) }},
+		{do: func(t *tree.Tree) { set(t.Reg.Findings, 1, "affects", []any{}) }},
+		{base: true, do: func(t *tree.Tree) { set(t.Reg.Findings, 1, "affects", []any{"nowhere/01"}) }},
+	}
+	seen := map[string]bool{}
+	for _, p := range slices.Concat(plants, more) {
+		tr := clean()
+		if p.base {
+			tr.Base = clean()
+		}
+		p.do(tr)
+		for _, f := range tree.Run(tr, Table) {
+			switch about := f.About; {
+			case f.Sev != tree.Problem:
+			case about.Everything():
+				seen[f.Rule] = true
+			case f.Brief != "" && !slices.Contains(about.Briefs, f.Brief), f.Brief == "" && !slices.Contains(about.Paths, f.Path) && !slices.Contains(elsewhere, f.Rule):
+				t.Errorf("%s is shown at %s and about %v", f.Rule, subject(f), about)
+			}
+		}
+	}
+	if got, want := slices.Sorted(maps.Keys(seen)), slices.Sorted(maps.Keys(everything)); !slices.Equal(got, want) {
+		t.Errorf("about everything: %v\nlisted:           %v", got, want)
+	}
+}
+
+func TestProblemsAboutMore(t *testing.T) {
+	both := []fact.ID{"alpha/01", "alpha/02"}
+	for _, c := range []struct {
+		rule string
+		base bool
+		do   func(*tree.Tree)
+		want tree.Subject
+	}{
+		{"unique-id", false, func(t *tree.Tree) { t.ByID["alpha/01"].UUID, t.ByID["alpha/02"].UUID = "u", "u" }, tree.Subject{Briefs: both}},
+		{"handoff", false, func(t *tree.Tree) { t.ByID["alpha/01"].Handoffs = []fact.Handoff{{Consumer: "alpha/02"}} }, tree.Subject{Briefs: both}},
+		{"table-agreement", false, func(t *tree.Tree) { t.ByID["alpha/01"].InTable = false }, tree.Subject{Briefs: both[:1]}},
+		{"finding-unproven", false, func(t *tree.Tree) { set(t.Reg.Findings, 1, "resolved", true) }, tree.Subject{Briefs: both[1:]}},
+		{"register-loosened", true, func(t *tree.Tree) { set(t.Reg.Findings, 1, "affects", []any{"alpha/01"}) }, tree.Subject{Briefs: both}},
+		{"register-deleted", true, func(t *tree.Tree) { t.Reg.Findings = t.Reg.Findings[:1] }, tree.Subject{Briefs: both[1:]}},
+		{"unreadable", false, func(t *tree.Tree) { t.Gaps = []tree.Gap{{Path: "docs/streams/alpha/records/01/x.json", Blocks: true}} }, tree.Subject{Paths: []string{"docs/streams/alpha/records/01/x.json"}}},
+		{"unreadable", false, func(t *tree.Tree) { t.Gaps = []tree.Gap{{Path: "docs/streams/findings/F-x.md", Blocks: true}} }, tree.Subject{}},
+	} {
+		tr := clean()
+		if c.base {
+			tr.Base = clean()
+		}
+		c.do(tr)
+		found := false
+		for _, f := range tree.Run(tr, Table) {
+			if f.Rule == c.rule {
+				found = true
+				if !reflect.DeepEqual(f.About, c.want) {
+					t.Errorf("%s %s: about %v, want %v", f.Rule, f.Key, f.About, c.want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s found nothing", c.rule)
+		}
+	}
+}
+
 func TestEveryRuleHasAPlantedDefect(t *testing.T) {
 	seen := map[string]bool{}
 	for _, r := range Table {
@@ -540,6 +838,47 @@ func TestEveryRuleHasAPlantedDefect(t *testing.T) {
 		seen[r.ID] = true
 		if !slices.ContainsFunc(plants, func(p plant) bool { return p.rule == r.ID }) {
 			t.Errorf("%s has no planted defect", r.ID)
+		}
+	}
+}
+
+func TestAgeOfTheLoad(t *testing.T) {
+	const dir = "docs/reports/daily/"
+	edge := time.Date(2030, 1, 6, 0, 0, 0, 0, time.UTC) // the fourth day after the second
+	day := map[string]tree.PathKind{dir + "2030-01-02/opmetrics.json": tree.File, dir + "2029-12-30/opmetrics.json": tree.File}
+	for _, c := range []struct {
+		what  string
+		now   time.Time
+		paths map[string]tree.PathKind
+		old   bool
+	}{
+		{"the last second of the third day", edge.Add(-time.Second), day, false},
+		{"three days are over", edge, day, true},
+		{"never measured", edge, nil, false},
+		{"another report of an old day", edge, map[string]tree.PathKind{dir + "2029-12-30": tree.Dir, dir + "2029-12-30/notes.md": tree.File}, false},
+		{"a folder that is no day", edge, map[string]tree.PathKind{dir + "latest/opmetrics.json": tree.File}, false},
+	} {
+		var got []string
+		loadIsOld(&tree.Tree{Now: c.now, Paths: c.paths}, func(f tree.Finding) { got = append(got, f.Path) })
+		if want := []string{dir + "2030-01-02/opmetrics.json"}; c.old && !slices.Equal(got, want) || !c.old && got != nil {
+			t.Errorf("%s: %v", c.what, got)
+		}
+	}
+}
+
+func TestDesignRecordIsDueWhenWorkStarts(t *testing.T) {
+	for st, want := range map[fact.Status]bool{
+		fact.Todo: false, fact.Blocked: false, fact.Withdrawn: false,
+		fact.InProgress: true, fact.Implemented: true, fact.Verified: true, fact.Done: true,
+	} {
+		tr := clean()
+		b := tr.ByID["alpha/02"]
+		b.Design, b.State.Status = "DR-not-written-yet", st
+		got := slices.ContainsFunc(tree.Run(tr, Table), func(f tree.Finding) bool {
+			return f.Rule == "ref-resolves" && f.Brief == b.ID && f.Key == "design"
+		})
+		if got != want {
+			t.Errorf("%s: reported %v, want %v", st, got, want)
 		}
 	}
 }
@@ -564,18 +903,22 @@ func TestShapes(t *testing.T) {
 		is       func(string) bool
 		yes, not []string
 	}{
-		{"slug", slug("REQ"), []string{"REQ-keep-it-up", "REQ-0123456789"}, []string{"REQ-short", "REQ-ends-with-dash-", "REQ-Upper-Case-", "F-keep-it-up-", "REQ-this-one-is-far-too-long"}},
-		{"old numeric", oldNumeric, []string{"F-01", "I-12-b"}, []string{"F-", "F-one", "FF-01", "F-01-bc"}},
-		{"brief number", briefNum, []string{"07", "07b", "issue-12", "repo-issue-12"}, []string{"", "b", "7bb", "issue-"}},
+		{"slug", slug("REQ"), []string{"REQ-keep-it-up", "REQ-0123456789"}, []string{"REQ-short", "REQ-ends-with-dash-", "REQ-Upper-Case-", "F-keep-it-up-", "REQ-this-one-is-far-too-long", "REQ--starts-with-it", "REQ-has_other_signs", "keep-it-up-now"}},
+		{"old numeric", oldNumeric, []string{"F-01", "I-12-b"}, []string{"F-", "F-one", "FF-01", "F-01-bc", "F-01-_"}},
+		{"brief number", fact.BriefNum, []string{"07", "07b", "issue-12", "repo-issue-12"}, []string{"", "b", "7bb", "issue-"}},
 		{"uuid", uuid4, []string{"0b7e8c1a-7d0f-4c53-9a4e-2f6d1c3b5a70"}, []string{"", "0b7e8c1a-7d0f-1c53-9a4e-2f6d1c3b5a70", "0B7E8C1A-7D0F-4C53-9A4E-2F6D1C3B5A70"}},
 		{"comment link", commentURL, []string{"https://forge.example/o/r/issues/1#issuecomment-2", "https://lab.example/o/r/-/issues/1#note_2"},
-			[]string{"http://forge.example/o/r/issues/1#issuecomment-2", "https://forge.example/o/r/issues/1", "https://forge.example/o/r/pull/1#issuecomment-2"}},
+			[]string{"http://forge.example/o/r/issues/1#issuecomment-2", "https://forge.example/o/r/issues/1", "https://forge.example/o/r/pull/1#issuecomment-2",
+				"https://forge.example/o/r/issues/1#2", "https://forge.example/o/r/1#issuecomment-2", "https:///o/r/issues/1#issuecomment-2"}},
 		{"link to who asked", threadURL, []string{"https://forge.example/o/r/issues/1#issuecomment-2", "https://forge.example/o/r/pull/1#issuecomment-2", "https://lab.example/o/r/-/merge_requests/1#note_2"},
 			[]string{"http://forge.example/o/r/pull/1#issuecomment-2", "https://forge.example/o/r/pull/1", "https://forge.example/pull/1#issuecomment-2", "https://forge.example/o/r/pull/1/files#issuecomment-2", "https://forge.example/o/r/commit/1#issuecomment-2"}},
-		{"amount", amount, []string{"400k tokens", "1.5M tokens", "25 USD"}, []string{"", "400k", "-3 USD", "0 tokens", "25 dollars"}},
-		{"person", human, []string{"human:ann", "human:Ann (by comment)"}, []string{"ann", "human:", "human: ann", "model:x"}},
-		{"revision", milestoneRef, []string{"alpha:m-01@2", "c:r:alpha:m-01@2"}, []string{"alpha:m-01", "alpha/01"}},
-		{"digest", sha256Hex, []string{"sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}, []string{"sha256:00", "md5:00"}},
+		{"amount", amount, []string{"400k tokens", "1.5M tokens", "25 USD"}, []string{"", "400k", "-3 USD", "0 tokens", "25 dollars", "much USD"}},
+		{"person", human, []string{"human:ann", "human:Ann (by comment)"}, []string{"ann", "human:", "human: ann", "model:x", "human:<who>"}},
+		{"revision", milestoneRef, []string{"alpha:m-01@2", "c:r:alpha:m-01@2"}, []string{"alpha:m-01", "alpha/01", "", "alpha/01@2"}},
+		{"brief of this repository", localBriefRef, []string{"alpha/01"}, []string{"", "c:r:alpha:01", "alpha/01@2", "alpha:m-01", "alpha"}},
+		{"issue", issueRef, []string{"#4", "o/r#4"}, []string{"4", "", "#", "#four"}},
+		{"revision number", revision, []string{"1", "12"}, []string{"0", "-1", "", "x"}},
+		{"digest", sha256Hex, []string{"sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}, []string{"sha256:00", "md5:00", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}},
 	} {
 		for _, s := range c.yes {
 			if !c.is(s) {
@@ -594,5 +937,66 @@ func TestLoops(t *testing.T) {
 	g := map[string][]string{"a": {"b"}, "b": {"c"}, "c": {"b", "d"}, "d": nil, "e": {"e"}}
 	if got := loops(g); !maps.Equal(got, map[string]bool{"b": true, "c": true, "e": true}) {
 		t.Errorf("loops = %v", got)
+	}
+}
+
+func TestNamedNeighbours(t *testing.T) {
+	for name, c := range map[string]struct {
+		repos map[string]string
+		fits  bool
+	}{
+		"both public":             {map[string]string{"o/here": "public", "o/far": "public"}, true},
+		"this one private":        {map[string]string{"o/here": "private"}, true},
+		"this one internal":       {map[string]string{"O/Here": "internal", "o/far": "private"}, true},
+		"that one private":        {map[string]string{"o/here": "public", "o/far": "private"}, false},
+		"that one never stated":   {map[string]string{"o/here": "public", "o/far": "unknown"}, false},
+		"this one never stated":   {map[string]string{"o/far": "private"}, false},
+		"neither one on the list": {nil, false},
+	} {
+		said := 0
+		tr := &tree.Tree{Repo: "o/here", Config: &tree.Config{Repos: c.repos}}
+		b := &tree.Brief{Checks: []fact.Check{{ID: "1", Class: "ci", Run: "x", Repos: []string{"o/far"}}}}
+		checkSchema(tr, b, func(_, format string, a ...any) {
+			if said++; slices.Contains(a, any("o/far")) || strings.Contains(format, "far") {
+				t.Errorf("%s: the message repeats the name", name)
+			}
+		})
+		if said == 0 != c.fits {
+			t.Errorf("%s: %d problems", name, said)
+		}
+	}
+}
+
+func TestRiskyFiles(t *testing.T) {
+	for name, c := range map[string]struct {
+		do   func(*tree.Tree, *tree.Brief)
+		hits int
+	}{
+		"built in":           {func(_ *tree.Tree, b *tree.Brief) { b.Files = []string{"x.go", ".github/workflows/ci.yml", "secrets/a"} }, 1},
+		"a risk is answered": {func(_ *tree.Tree, b *tree.Brief) { b.Files, b.Risk.Customer = []string{"secrets/a"}, true }, 0},
+		"no path of ours":    {func(_ *tree.Tree, b *tree.Brief) { b.Files = []string{"deploy/a", "ledger/a"} }, 0},
+		"in topology.yaml": {func(t *tree.Tree, b *tree.Brief) {
+			b.Files, t.RiskPaths = []string{"deploy/a"}, map[string][]string{"o/n": {"deploy/"}}
+		}, 1},
+		"of another repository": {func(t *tree.Tree, b *tree.Brief) {
+			b.Files, t.RiskPaths = []string{"deploy/a"}, map[string][]string{"o/far": {"deploy/"}}
+		}, 0},
+		"the stream works there": {func(t *tree.Tree, b *tree.Brief) {
+			b.Files, t.RiskPaths, b.Stream.Repo = []string{"deploy/a"}, map[string][]string{"o/far": {"deploy/"}}, "o/far"
+		}, 1},
+		"in the setting": {func(t *tree.Tree, b *tree.Brief) {
+			b.Files, t.Config = []string{"ledger/a"}, &tree.Config{RiskPaths: []string{"ledger/"}}
+		}, 1},
+		"no files": {func(_ *tree.Tree, b *tree.Brief) { b.Files = nil }, 1},
+		"finished": {func(_ *tree.Tree, b *tree.Brief) { b.Files, b.State.Status = []string{"secrets/a"}, fact.Done }, 0},
+	} {
+		tr := clean()
+		tr.Repo = "o/n"
+		c.do(tr, tr.ByID["alpha/01"])
+		n := 0
+		riskyFiles(tr, func(f tree.Finding) { n++ })
+		if n != c.hits {
+			t.Errorf("%s: %d findings, want %d", name, n, c.hits)
+		}
 	}
 }

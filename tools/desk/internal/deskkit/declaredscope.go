@@ -161,8 +161,9 @@ func declaresSibling(siblings []string, repo string) bool {
 // unchanged. A marker beside any repo-source: key, a marker naming no declared
 // sibling, or any other marker value is refused.
 func CheckSiblingCoverage(siblings []string, inputs map[string]string) error {
-	crossRepo := false
+	crossRepo, withheld := false, false
 	for k := range inputs {
+		withheld = withheld || withheldSource(k)
 		crossRepo = crossRepo || strings.HasPrefix(k, InputKeyRepoSourcePrefix)
 	}
 	declared := map[string]bool{}
@@ -186,6 +187,9 @@ func CheckSiblingCoverage(siblings []string, inputs map[string]string) error {
 			}
 		}
 		unbound := name != "" && !crossRepo && inputs[InputKeyDeclaredPrefix+decl] == DeclaredUnbound
+		if bound != 1 && !unbound && withheld {
+			return Unverifiable("could-not-check: "+withheldHelp, nil)
+		}
 		if bound != 1 && !unbound {
 			return Refused("refused: Context files: path " + fmt.Sprintf("%q", decl) + " names a sibling repository this run's cross-repository source does not bind")
 		}

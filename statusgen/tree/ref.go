@@ -51,7 +51,7 @@ func ParseRef(s string) (r Ref, ok bool) {
 		return r, true
 	}
 	r.ID = fact.ID(stream + "/" + num)
-	return r, briefNum(num)
+	return r, fact.BriefNum(num)
 }
 
 func atoi(s string) int {
@@ -74,17 +74,6 @@ func slug(s string) bool {
 	return s != ""
 }
 
-// briefNum accepts "07", "12a", "issue-12" and "<repo>-issue-12".
-func briefNum(s string) bool {
-	if i := strings.LastIndex(s, "issue-"); i == 0 || i > 0 && s[i-1] == '-' {
-		return atoi(s[i+6:]) > 0
-	}
-	if n := len(s); n > 1 && s[n-1] >= 'a' && s[n-1] <= 'z' {
-		s = s[:n-1]
-	}
-	return s != "" && atoi(s) >= 0
-}
-
 // Local reports the brief here that ref names, or false when it names another repository or
 // something that is not a brief.
 func (t *Tree) Local(ref string) (fact.ID, bool) {
@@ -102,6 +91,12 @@ func (t *Tree) Issue(ref string) int {
 		return 0
 	}
 	return r.Issue
+}
+
+// own: a word for a repository means this one, by its name or by an alias.
+func (t *Tree) own(word string) bool {
+	owner, name, _ := strings.Cut(t.Repo, "/")
+	return t.ownAlias(word) || name != "" && (strings.EqualFold(word, name) || strings.EqualFold(word, owner+"-"+name))
 }
 
 func (t *Tree) ownAlias(a string) bool {

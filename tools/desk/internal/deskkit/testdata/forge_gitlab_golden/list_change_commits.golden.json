@@ -8,9 +8,37 @@
   ],
   "result": {
     "SHAs": [
-      "aaa111",
-      "bbb222"
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     ],
-    "Complete": true
+    "Complete": true,
+    "Commits": [
+      {
+        "SHA": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Verified": null,
+        "Reason": "whether it is signed was not read from GitLab",
+        "Author": {
+          "Login": "",
+          "ID": 0
+        },
+        "Committer": {
+          "Login": "",
+          "ID": 0
+        }
+      },
+      {
+        "SHA": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Verified": null,
+        "Reason": "whether it is signed was not read from GitLab",
+        "Author": {
+          "Login": "",
+          "ID": 0
+        },
+        "Committer": {
+          "Login": "",
+          "ID": 0
+        }
+      }
+    ]
   }
 }

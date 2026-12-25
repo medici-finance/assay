@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -30,6 +31,14 @@ func parked(m meta) bool {
 	return m.str("parked-until")+m.str("parked-by")+m.str("parked-reason") != ""
 }
 
+// known: a person by name, and not the placeholder that a ruling still has to fill.
+func known(s string) bool { return human(s) && humanName(s) != "<name>" }
+
+// shelved: parked with an end, by a person and for a reason. With a part missing it keeps nothing quiet.
+func shelved(m meta) bool {
+	return isDate(m.str("parked-until")) && known(m.str("parked-by")) && strings.TrimSpace(m.str("parked-reason")) != ""
+}
+
 func proven(m meta) bool {
 	return m.str("effectiveness")+m.str("effectiveness-date")+m.str("effectiveness-by") != ""
 }
@@ -53,7 +62,7 @@ var registers = []struct {
 		field{key: "ack", is: ackShape, want: "YYYY-MM-DD and who took it on"},
 		field{key: "class", enum: oneOf("recurring", "one-off")},
 		field{key: "parked-until", when: parked, is: isDate, want: "YYYY-MM-DD"},
-		field{key: "parked-by", when: parked, is: human, want: "human:<name>"},
+		field{key: "parked-by", when: parked, is: known, want: "human:<name>"},
 		field{key: "parked-reason", when: parked},
 		field{key: "effectiveness", when: proven, want: "the command that shows the failure is gone"},
 		field{key: "effectiveness-date", when: proven, is: isDate, want: "YYYY-MM-DD"},
@@ -128,13 +137,13 @@ func registerSchema(t *tree.Tree, report emit) {
 	for _, r := range registers {
 		entries := slices.DeleteFunc(slices.Clone(r.entries(&t.Reg)), onPage)
 		for _, e := range entries {
-			out := onPath(e.Path, report)
+			out := onPath(e.Path, about(concerned(t, r.name, e), report))
 			checkFields(e.Fields, withoutOldID(t, r.frozen, e, out, r.fields), out)
 			decisionRules(t, e, out)
 		}
 		for _, g := range groupBy(entries, func(e tree.Record) string { return e.ID }) {
 			for _, e := range g.items[1:] {
-				onPath(e.Path, report)("id", "id %s already belongs to %s: give this entry its own.", g.key, g.items[0].Path)
+				onPath(e.Path, about(concerned(t, r.name, g.items...), report))("id", "id %s already belongs to %s: give this entry its own.", g.key, g.items[0].Path)
 			}
 		}
 	}
@@ -213,6 +222,36 @@ func affected(t *tree.Tree, a string) (stream, brief bool, b *tree.Brief) {
 	return stream, one, t.ByID[fact.ID(name+"/"+strings.TrimPrefix(num, "brief-"))]
 }
 
+// concerned is what a problem of register entries is about. Findings concern the briefs and streams
+// that they name now or named at the base; with no name, or one that does not exist, they may be
+// against any brief.
+func concerned(t *tree.Tree, register string, es ...tree.Record) (s tree.Subject) {
+	for _, e := range es {
+		if register != "findings" {
+			s.Paths = append(s.Paths, e.Path)
+			continue
+		}
+		for _, a := range e.Affects {
+			_, _, b := affected(t, a)
+			if b == nil && t.Base != nil {
+				_, _, b = affected(t.Base, a)
+			}
+			name, _, _ := strings.Cut(a, "/")
+			all := slices.Concat(t.Streams, t.Archived)
+			i := slices.IndexFunc(all, func(s *tree.Stream) bool { return s.Name == name })
+			switch {
+			case b != nil:
+				s.Briefs = append(s.Briefs, b.ID)
+			case i >= 0:
+				s.Paths = append(s.Paths, streamFile(all[i]))
+			default:
+				return tree.Subject{}
+			}
+		}
+	}
+	return s
+}
+
 func findingAffects(t *tree.Tree, report emit) {
 	for _, f := range t.Reg.Findings {
 		if !live(f) {
@@ -220,7 +259,7 @@ func findingAffects(t *tree.Tree, report emit) {
 		}
 		for _, a := range f.Affects {
 			if stream, one, b := affected(t, a); !stream || one && b == nil {
-				onPath(f.Path, report)(a, "affects names %s, which does not exist.", a)
+				onPath(f.Path, about(concerned(t, "findings", f), report))(a, "affects names %s, which does not exist.", a)
 			}
 		}
 	}
@@ -268,12 +307,13 @@ func standing(t *tree.Tree, report emit) {
 			continue
 		}
 		out, until := onPath(f.Path, report), meta(f.Fields).str("parked-until")
-		if isDate(until) && t.Now.Format(time.DateOnly) < until {
+		over := isDate(until) && until <= t.Now.Format(time.DateOnly)
+		if !over && shelved(meta(f.Fields)) {
 			continue
 		}
 		n++
 		switch {
-		case until != "":
+		case over:
 			out("parked", "it was parked until %s: settle it, or have it parked again.", until)
 		case !f.Date.IsZero() && age(t, f) > openFor:
 			out("open", "it has been open for %s: settle it, or have it parked.", plural(age(t, f), "day"))
@@ -284,7 +324,7 @@ func standing(t *tree.Tree, report emit) {
 	}
 }
 
-// controlLanded: a control is a path or tool that exists, or a brief that is done.
+// controlLanded: a check, test or tool is taken at its word; a brief stops nothing before it is done.
 func controlLanded(t *tree.Tree, control string) bool {
 	if id, here := t.Local(strings.Replace(control, "/brief-", "/", 1)); here {
 		b := t.ByID[id]
@@ -306,7 +346,7 @@ func unprovenFix(fresh bool) func(*tree.Tree, emit) {
 	return func(t *tree.Tree, report emit) {
 		for _, f := range t.Reg.Findings {
 			if m := meta(f.Fields); !live(f) && !proven(m) && (m.str("date") >= proofNeeded) == fresh {
-				onPath(f.Path, report)("effectiveness", "it is resolved but nothing shows the fix works: record the command, the date and who ran it.")
+				onPath(f.Path, about(concerned(t, "findings", f), report))("effectiveness", "it is resolved but nothing shows the fix works: record the command, the date and who ran it.")
 			}
 		}
 	}
@@ -325,7 +365,7 @@ func loosened(t *tree.Tree, report emit) {
 		if old == nil {
 			continue
 		}
-		out, now, was := onPath(f.Path, report), meta(f.Fields), meta(old.Fields)
+		out, now, was := onPath(f.Path, about(concerned(t, "findings", f, *old), report)), meta(f.Fields), meta(old.Fields)
 		ask := func(what, key string) {
 			if n := humanName(now.str(key)); !human(now.str(key)) || t.Config != nil && t.Config.Humans[n].UID == 0 {
 				out(what, "this change %s: it needs %s: human:<name> of somebody who may decide it.", what, key)
@@ -361,7 +401,7 @@ func removed(t *tree.Tree, report emit) {
 		now := r.entries(&t.Reg)
 		for _, old := range r.entries(&t.Base.Reg) {
 			if old.ID != "" && record(now, old.ID) == nil {
-				onPath(old.Path, report)("deleted", "%s was deleted: put it back and close it in place.", old.ID)
+				onPath(old.Path, about(concerned(t, r.name, old), report))("deleted", "%s was deleted: put it back and close it in place.", old.ID)
 			}
 		}
 	}
@@ -471,6 +511,16 @@ func driveRefs(t *tree.Tree, report emit) {
 	}
 }
 
+// planAlone: a drive is its manifest. A plan without one reads as if work were being pushed.
+func planAlone(t *tree.Tree, report emit) {
+	for _, p := range slices.Sorted(maps.Keys(t.Paths)) {
+		stem, plan := strings.CutSuffix(p, ".md")
+		if plan && path.Dir(p) == "docs/roadmap/drives" && t.Paths[p] != tree.Dir && t.Paths[stem+".yaml"] == tree.Absent {
+			onPath(p, report)("manifest", "it plans a drive that does not exist: add %s.yaml, or remove the plan.", path.Base(stem))
+		}
+	}
+}
+
 var registerRules = []tree.Rule{
 	{ID: "register-schema", Sev: tree.Problem, Doc: "Every register entry has the fields its register needs.", Check: registerSchema},
 	{ID: "rule-cycle", Sev: tree.Problem, Doc: "Among decision rules there is a latest one.", Check: ruleLoop},
@@ -481,12 +531,13 @@ var registerRules = []tree.Rule{
 	{ID: "finding-recurring", Sev: tree.Notice, Doc: "What keeps happening gets a control.", Check: recurring},
 	{ID: "finding-unproven", Sev: tree.Problem, Doc: "A fix is shown to work.", Check: unprovenFix(true)},
 	{ID: "finding-unproven-old", Sev: tree.Notice, Doc: "The same, for findings from before the record existed.", Check: unprovenFix(false)},
-	{ID: "register-loosened", Sev: tree.Problem, Doc: "A finding is not settled or silenced quietly.", Check: loosened},
-	{ID: "register-deleted", Sev: tree.Problem, Doc: "Register entries are closed, not deleted.", Check: removed},
+	{ID: "register-loosened", Sev: tree.Problem, Doc: "A finding is not settled or silenced quietly.", Check: loosened, Change: true},
+	{ID: "register-deleted", Sev: tree.Problem, Doc: "Register entries are closed, not deleted.", Check: removed, Change: true},
 	{ID: "intake-place", Sev: tree.Problem, Doc: "An intake entry lies where its disposition says.", Check: intakePlace},
 	{ID: "intake-waits", Sev: tree.Notice, Doc: "Intake moves on.", Check: intakeWaits},
 	{ID: "requirement-waits", Sev: tree.Notice, Doc: "An accepted requirement gets a brief.", Check: requirementWaits},
 	{ID: "deploy-ready", Sev: tree.Problem, Doc: "Only verified work is deployed, and a runbook has drills.", Check: deployReady},
 	{ID: "drill-missing", Sev: tree.Notice, Doc: "Recovery is practised.", Check: undrilled},
+	{ID: "drive-manifest", Sev: tree.Problem, Doc: "A drive plan has the manifest that makes it a drive.", Check: planAlone},
 	{ID: "drive-refs", Sev: tree.Notice, Doc: "A drive pushes work that exists.", Check: driveRefs},
 }

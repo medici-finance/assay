@@ -1,7 +1,9 @@
 package convert_test
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,11 +20,6 @@ import (
 	"github.com/medici-finance/assay/statusgen/rules"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
-
-// noreply is the forge's commit address of the account with this id and login.
-func noreply(id int, login string) string {
-	return fmt.Sprintf("%d+%s@users.noreply.github.com", id, login)
-}
 
 func load(t *testing.T, root string) *tree.Tree {
 	t.Helper()
@@ -46,13 +43,29 @@ func run(t *testing.T, dir, name string, args ...string) string {
 	return string(out)
 }
 
-// undeclare takes back what the conversion adds to a check.
-func undeclare(b *tree.Brief) {
+// undo takes back what the conversion adds to the checks of b, which was a. A check that takes the
+// delivery from the runner has one change on record, and that is taken back with it.
+func undo(a, b *tree.Brief) {
 	was := map[string]string{}
+	names := strings.NewReplacer("$DELIVERY_BASE", "$ASSAY_DELIVERY_BASE_SHA", "${DELIVERY_BASE", "${ASSAY_DELIVERY_BASE_SHA",
+		"$DELIVERY_HEAD", "$ASSAY_DELIVERY_SHA", "${DELIVERY_HEAD", "${ASSAY_DELIVERY_SHA", "$DELIVERY_SHA", "$ASSAY_DELIVERY_SHA", "${DELIVERY_SHA", "${ASSAY_DELIVERY_SHA")
 	for i := range b.Checks {
 		c := &b.Checks[i]
 		now := c.Hash()
 		c.Repos, c.In, c.Needs = nil, "", nil
+		if i < len(a.Checks) {
+			old := a.Checks[i]
+			if c.Env == "service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN" && strings.Contains(c.Run, "$ASSAY_TEST_POSTGRES_DSN") {
+				c.Env = old.Env
+			}
+			at := slices.IndexFunc(b.Events, func(e fact.Event) bool {
+				return e.Change != nil && e.Change.Check == c.ID && e.Change.New == now && e.Change.Why != ""
+			})
+			if c.Run != old.Run && c.Run == names.Replace(old.Run) && at >= 0 {
+				c.Run, b.Events = old.Run, slices.Delete(slices.Clone(b.Events), at, at+1)
+				defer func() { b.State = fact.Reduce(b.Checks, b.Events) }()
+			}
+		}
 		was[now] = c.Hash()
 	}
 	for _, e := range b.Events {
@@ -69,8 +82,8 @@ func undeclare(b *tree.Brief) {
 // same compares everything a rule, gate or board may read of a brief before and after.
 func same(t *testing.T, a, b *tree.Brief) {
 	x, xh := a.State.Covered(a.Checks)
+	undo(a, b)
 	y, yh := b.State.Covered(b.Checks)
-	undeclare(b)
 	if !reflect.DeepEqual(a.Checks, b.Checks) && len(a.Checks)+len(b.Checks) > 0 {
 		t.Errorf("%s: checks differ", a.ID)
 	}
@@ -153,6 +166,7 @@ gate: model
 
 ## Context
 files: ` + "`a/b.go`, `a/{c,d}.go` (new)" + `
+inputs: ` + "`a/`, `Makefile`" + `
 
 ## Verify
 
@@ -229,7 +243,7 @@ func demoOf(t *testing.T, eol, command string) string {
 	run(t, root, "git", "init", "-q")
 	run(t, root, "git", "add", "-A")
 	run(t, root, "git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "start")
-	run(t, root, "git", "-c", "user.name=w", "-c", "user.email="+noreply(71, "writer[bot]"), "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty",
+	run(t, root, "git", "-c", "user.name=w", "-c", "user.email=71+writer[bot]@users.noreply."+"github.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty",
 		"-m", "chore(board): reconcile 2030-01-03\n\nreconcile --apply: held 1 row(s)\n  demo/02   todo -> implemented   [PR #7 (merged abcdef0)]")
 	return root
 }
@@ -258,6 +272,9 @@ func TestConvertedFiles(t *testing.T) {
 	b := tr.ByID["demo/01"]
 	if want := []string{"a/b.go", "a/c.go", "a/d.go"}; !slices.Equal(b.Files, want) {
 		t.Errorf("files %v, want %v", b.Files, want)
+	}
+	if want := []string{"a/", "Makefile"}; !slices.Equal(b.Inputs, want) {
+		t.Errorf("inputs %v, want %v", b.Inputs, want)
 	}
 	for _, c := range []struct {
 		file, has string
@@ -348,7 +365,7 @@ func TestHolds(t *testing.T) {
 	const src = "R1: it is slow.\nR2: \"quoted: text\"; nobody could look."
 	give := func(edit func(*convert.Held)) []convert.Held {
 		h := convert.Held{Brief: "demo/01", Src: src, Holds: []tree.Hold{
-			{ID: "R1", Ask: "May it be: \"slow\"?", Why: "it is slow.", State: tree.HoldOpen, OnCard: true, Ruling: "https://example.com/o/n/pull/1#issuecomment-2"},
+			{ID: "R1", Ask: "May it be: \"slow\"?", Why: "it is slow.", State: tree.HoldOpen, OnCard: true, Typed: true, Ruling: "https://example.com/o/n/pull/1#issuecomment-2"},
 			{ID: "R2", Why: "\"quoted: text\"; nobody could look.", State: tree.HoldUnchecked}}}
 		if edit != nil {
 			edit(&h)
@@ -364,6 +381,9 @@ func TestHolds(t *testing.T) {
 		"reworded":            func(h *convert.Held) { h.Holds[0].Why = "it is a bit slow." },
 		"no text":             func(h *convert.Held) { h.Holds[0].Why = "" },
 		"an id twice":         func(h *convert.Held) { h.Holds[1].ID = "R1" },
+		"an id in capitals":   func(h *convert.Held) { h.Holds[1].ID = "r1" },
+		"typed, and no card":  func(h *convert.Held) { h.Holds[1].Typed = true },
+		"typed, by no word":   func(h *convert.Held) { h.Holds[0].ID = "the log" },
 		"a state of its own":  func(h *convert.Held) { h.Holds[0].State = "closed" },
 		"an ask of two lines": func(h *convert.Held) { h.Holds[0].Ask = "May it?\nOr not?" },
 		"a blank ask":         func(h *convert.Held) { h.Holds[0].Ask = " " },
@@ -405,11 +425,12 @@ func TestHolds(t *testing.T) {
 
 func TestDeclarations(t *testing.T) {
 	for command, want := range map[string]fact.Check{
-		"cat ../near/f":            {Repos: []string{"near"}},
-		"grep x only/there.txt":    {Repos: []string{"near"}, In: "near"},
-		"gh pr list; cat ../n/f":   {Needs: []string{"forge"}},
-		"cat ../far/f":             {},
-		"grep x docs only/there.x": {},
+		"cat ../near/f":                  {Repos: []string{"o/near"}},
+		`python3 -c "open('../near/f')"`: {Repos: []string{"o/near"}},
+		"grep x only/there.txt":          {Repos: []string{"o/near"}, In: "near"},
+		"gh pr list; cat ../n/f":         {Needs: []string{"forge"}},
+		"cat ../far/f":                   {},
+		"grep x docs only/there.x":       {},
 	} {
 		root := demoOf(t, "\n", command)
 		near := filepath.Join(filepath.Dir(root), "near")
@@ -420,6 +441,7 @@ func TestDeclarations(t *testing.T) {
 			t.Fatal(err)
 		}
 		run(t, near, "git", "init", "-q")
+		run(t, near, "git", "remote", "add", "origin", "https://github.com/o/near.git")
 		run(t, near, "git", "add", "-A")
 		run(t, near, "git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "start")
 		rep, err := convert.Run(context.Background(), root, convert.Options{})
@@ -450,21 +472,23 @@ func TestRewrites(t *testing.T) {
 		give convert.Rewrite
 		want string // ids and classes afterwards; "" when it does not fit
 	}{
-		"stricter":       {part{ID: "1", Src: machine, Do: "expect", Class: "ci", Run: "make x", Expect: exit, Unmatched: []string{"that it is quick"}}, "1 ci, 2 human"},
-		"for a person":   {part{ID: "1", Src: machine, Do: "person", Class: "human", Look: "the count"}, "1 human, 2 human"},
-		"in two":         {part{ID: "1", Src: machine, Do: "split", Class: "ci", Parts: []part{{ID: "1a", Class: "ci", Run: "make x", Expect: exit, Text: "one"}, {ID: "1b", Class: "host", Run: "make y", Expect: exit, Text: "two"}}}, "1a ci, 1b host, 2 human"},
-		"nobody can say": {part{ID: "1", Src: machine, Do: "stuck", Class: "ci"}, ""},
-		"another row":    {part{ID: "1", Src: machine + " ", Do: "expect", Class: "ci", Run: "make x", Expect: exit}, ""},
-		"no matcher":     {part{ID: "1", Src: machine, Do: "expect", Class: "ci", Run: "make x"}, ""},
-		"from a person":  {part{ID: "2", Src: person, Do: "command", Class: "ci", Run: "make x", Expect: exit}, ""},
-		"a new question": {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?"}, "1 ci, 2 human, Q1 model"},
-		"waits":          {part{ID: "1", Src: machine, Do: "command", Class: "ci", Run: "make x", Expect: exit, Waits: true}, ""},
-		"to read":        {part{ID: "1", Src: machine, Do: "person", Class: "model", Run: "cat x", Look: "is it clear?"}, "1 model, 2 human"},
-		"unjudged":       {part{ID: "1", Src: machine, Do: "command", Class: "model", Run: "cat x"}, ""},
-		"of old words":   {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?", Src: "words that are not there"}, ""},
-		"a new command":  {part{ID: "Q1", Do: "add", Class: "ci", Run: "make x", Expect: exit}, ""},
-		"an old id":      {part{ID: "2", Do: "add", Class: "model", Text: "Is it quick?"}, ""},
-		"an id in use":   {part{ID: "1", Src: machine, Do: "split", Class: "ci", Parts: []part{{ID: "1", Class: "ci", Run: "make x", Expect: exit}, {ID: "2", Class: "ci", Run: "make y", Expect: exit}}}, ""},
+		"stricter":            {part{ID: "1", Src: machine, Do: "expect", Class: "ci", Run: "make x", Expect: exit, Unmatched: []string{"that it is quick"}, Timeout: "35m"}, "1 ci, 2 human"},
+		"for a person":        {part{ID: "1", Src: machine, Do: "person", Class: "human", Look: "the count"}, "1 human, 2 human"},
+		"in two":              {part{ID: "1", Src: machine, Do: "split", Class: "ci", Parts: []part{{ID: "1a", Class: "ci", Run: "make x", Expect: exit, Text: "one"}, {ID: "1b", Class: "host", Run: "make y", Expect: exit, Text: "two"}}}, "1a ci, 1b host, 2 human"},
+		"nobody can say":      {part{ID: "1", Src: machine, Do: "stuck", Class: "ci"}, ""},
+		"another row":         {part{ID: "1", Src: machine + "x |", Do: "expect", Class: "ci", Run: "make x", Expect: exit}, ""},
+		"no matcher":          {part{ID: "1", Src: machine, Do: "expect", Class: "ci", Run: "make x"}, ""},
+		"from a person":       {part{ID: "2", Src: person, Do: "command", Class: "ci", Run: "make x", Expect: exit}, ""},
+		"a new question":      {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?"}, "1 ci, 2 human, Q1 model"},
+		"asks for a login":    {part{ID: "1", Src: machine, Do: "command", Class: "host", Run: "x $A_TOKEN", Env: "host::A_TOKEN", Expect: exit}, ""},
+		"merged into nothing": {part{ID: "1", Src: machine, Do: "merged", Into: "2"}, ""},
+		"waits":               {part{ID: "1", Src: machine, Do: "command", Class: "ci", Run: "make x", Expect: exit, Waits: true}, ""},
+		"to read":             {part{ID: "1", Src: machine, Do: "person", Class: "model", Run: "cat x", Look: "is it clear?"}, "1 model, 2 human"},
+		"unjudged":            {part{ID: "1", Src: machine, Do: "command", Class: "model", Run: "cat x"}, ""},
+		"of old words":        {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?", Src: "words that are not there"}, ""},
+		"a new command":       {part{ID: "Q1", Do: "add", Class: "ci", Run: "make x", Expect: exit}, ""},
+		"an old id":           {part{ID: "2", Do: "add", Class: "model", Text: "Is it quick?"}, ""},
+		"an id in use":        {part{ID: "1", Src: machine, Do: "split", Class: "ci", Parts: []part{{ID: "1", Class: "ci", Run: "make x", Expect: exit}, {ID: "2", Class: "ci", Run: "make y", Expect: exit}}}, ""},
 	} {
 		root := demo(t, "\n")
 		c.give.Brief, c.give.Why = "demo/01", "because"
@@ -475,20 +499,25 @@ func TestRewrites(t *testing.T) {
 		}
 		b := load(t, root).ByID["demo/01"]
 		var got, unmatched []string
+		timeout := ""
 		for _, k := range b.Checks {
 			got = append(got, k.ID+" "+k.Class)
 			unmatched = append(unmatched, k.Unmatched...)
+			timeout += k.Timeout
 		}
 		changed := slices.ContainsFunc(b.Events, func(e fact.Event) bool { return e.Kind == fact.KCheckChange })
 		want, fits := c.want, c.want != ""
 		if !fits {
 			want = "1 ci, 2 human"
 		}
-		if s := strings.Join(got, ", "); s != want || (rep.Rewritten+rep.Added == 1) != fits || changed != fits || len(rep.Left)+rep.Stuck+rep.Rewritten+rep.Added != 1 {
+		if s := strings.Join(got, ", "); s != want || (rep.Rewritten+rep.Added == 1) != fits || changed != fits || len(rep.Left)+len(rep.Settled)+rep.Stuck+rep.Rewritten+rep.Added != 1 {
 			t.Errorf("%s: %s, changed %v, %+v %d %d", name, s, changed, rep.Left, rep.Stuck, rep.Rewritten)
 		}
 		if answered := b.State.Result["1"].Result == fact.Pass; answered == (fits && c.give.Do != "add") {
 			t.Errorf("%s: the old pass counts: %v", name, answered)
+		}
+		if timeout != c.give.Timeout {
+			t.Errorf("%s: timeout %q", name, timeout)
 		}
 		if !slices.Equal(unmatched, c.give.Unmatched) {
 			t.Errorf("%s: unmatched %q", name, unmatched)
@@ -499,9 +528,157 @@ func TestRewrites(t *testing.T) {
 	}
 }
 
+// Better words for a check that matchers decide cost no run.
+func TestRewordedCheckKeepsItsPass(t *testing.T) {
+	root := demo(t, "\n")
+	c := load(t, root).ByID["demo/01"].Checks[0]
+	e := convert.Rewrite{Brief: "demo/01", ID: "1", Do: "expect", Why: "because", Class: c.Class, Run: c.Run, Expect: c.Expect, Text: "at least three lines",
+		Src: "| 1 | `grep -c 'x: \\| y' a/b.go` | exit 0; output is `3` or more | check:ci |"}
+	if _, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{e}}); err != nil {
+		t.Fatal(err)
+	}
+	b := load(t, root).ByID["demo/01"]
+	if b.Checks[0].Text != e.Text || b.State.Result["1"].Result != fact.Pass || slices.ContainsFunc(b.Events, func(e fact.Event) bool { return e.Kind == fact.KCheckChange }) {
+		t.Errorf("%+v is %v, events %+v", b.Checks[0], b.State.Result["1"].Result, b.Events)
+	}
+}
+
+// The runner starts bash, so a check for another shell fits once its command starts that shell.
+func TestAnotherShell(t *testing.T) {
+	const row = "| 1 | `Get-Item x` | exit 0 | check:host | pwsh |"
+	for name, c := range map[string]struct {
+		run, review string
+		want        int
+	}{
+		"it starts it":       {"cd a && pwsh -NoProfile -c 'Get-Item x'", "", 1},
+		"as it was":          {"Get-Item x", "ok", 0},
+		"written for bash":   {"test -e x", "ok", 1},
+		"and nobody read it": {"test -e x", "", 0},
+	} {
+		root := demo(t, "\n")
+		p := filepath.Join(root, "docs/streams/demo/brief-02-b.md")
+		if err := os.WriteFile(p, []byte("---\nschema: brief-v2\nbrief: demo/02\ngate: model\n---\n# B\n\n## Verify\n\n| # | Command | Expect | Class | Shell |\n|---|---|---|---|---|\n"+row+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		file := func(name string, v any) string {
+			at := filepath.Join(t.TempDir(), name)
+			raw, err := json.Marshal([]any{v})
+			if err != nil || os.WriteFile(at, raw, 0o644) != nil {
+				t.Fatal(err)
+			}
+			return at
+		}
+		type m = map[string]any
+		arg := file("list.json", m{"brief": "demo/02", "id": "1", "do": "command", "why": "because", "src": row, "class": "host", "run": c.run, "expect": []m{{"kind": "exit", "op": "==", "value": "0"}}})
+		if c.review != "" {
+			arg += "=" + file("review.json", m{"brief": "demo/02", "id": "1", "verdict": c.review})
+		}
+		list, err := convert.ReadChecks(arg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: list})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tags := load(t, root).ByID["demo/02"].Checks[0].Tags; rep.Rewritten != c.want || slices.Contains(tags, "shell:pwsh") == (c.want == 1) {
+			t.Errorf("%s: %d rewritten, tags %v, %v", name, rep.Rewritten, tags, rep.Left)
+		}
+	}
+}
+
+// An entry fits a row that only looks different, and is no fault where the brief needs it no more.
+func TestRowsThatMoved(t *testing.T) {
+	const src = "| 1 | `make x` | says so |"
+	for name, c := range map[string]struct {
+		class, row, status  string
+		by                  int
+		took, left, settled int
+	}{
+		"as it was":             {"ci", "| 1 | `make x` | says so | |", "todo", 0, 1, 0, 0},
+		"marked":                {"ci", "| 1 | `cmd: make x` | says so | check:ci |", "todo", 0, 1, 0, 0},
+		"another class by now":  {"ci", "| 1 | `make x` | says so | check |", "todo", 0, 0, 1, 0},
+		"a person's by now":     {"ci", "| 1 | `make x` | says so | gate:human |", "todo", 0, 0, 1, 0},
+		"another word":          {"ci", "| 1 | `make x` | said so | check:ci |", "todo", 0, 0, 1, 0},
+		"finished":              {"ci", "| 1 | `make x` | says so | check:ci |", "done", 0, 0, 0, 1},
+		"finished, but decided": {"ci", "| 1 | `make x` | says so | check:ci |", "done", 7, 1, 0, 0},
+		"finished and changed":  {"ci", "| 1 | `make y` | exit 0 | check:ci |", "done", 0, 0, 0, 1},
+		"verified, no pass":     {"ci", "| 1 | `make y` | exit 0 | check:ci |", "verified", 0, 0, 1, 0},
+	} {
+		root := demo(t, "\n")
+		run(t, root, "sed", "-i", "s/| S | todo |/| S | "+c.status+" |/", "docs/streams/demo/README.md")
+		text := "---\nschema: brief-v2\nbrief: demo/02\ngate: model\n---\n# B\n\n## Verify\n\n| # | Command | Expect | Class |\n|---|---|---|---|\n" + c.row + "\n"
+		if err := os.WriteFile(filepath.Join(root, "docs/streams/demo/brief-02-b.md"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e := convert.Rewrite{Brief: "demo/02", ID: "1", Do: "command", Why: "because", Src: src, By: c.by, Class: c.class, Run: "make z", Expect: []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Dry: true, Checks: []convert.Rewrite{e}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep.Rewritten != c.took || len(rep.Left) != c.left || len(rep.Settled) != c.settled {
+			t.Errorf("%s: %d rewritten, left %v, settled %v", name, rep.Rewritten, rep.Left, rep.Settled)
+		}
+	}
+}
+
+// A brief that was written the new way before the conversion keeps its checks as they are.
+func TestChecksInTheFrontmatterAlready(t *testing.T) {
+	const checks = "checks:\n  - id: \"1\"\n    class: ci\n    run: cat ../near/x $DELIVERY_SHA\n    expect:\n      - {kind: exit, op: ==, value: \"0\"}\n"
+	const table = "\n## Verify\n\n| # | Command | Expect | Class |\n|---|---|---|---|\n| 1 | `make x` | exit 0 | check:ci |\n"
+	for body, fails := range map[string]bool{"# B\n": false, "# B\n" + table: true} {
+		root := demo(t, "\n")
+		p := filepath.Join(root, "docs/streams/demo/brief-02-b.md")
+		if err := os.WriteFile(p, []byte("---\nschema: brief-v2\nbrief: demo/02\ngate: model\n"+checks+"---\n"+body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e := convert.Rewrite{Brief: "demo/02", ID: "1", Do: "command", Why: "because", Src: "| 1 | `make x` | exit 0 | check:ci |", Class: "ci", Run: "make z", Expect: []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{e}})
+		if fails != (err != nil) {
+			t.Fatalf("%q: %v", body, err)
+		}
+		if fails {
+			continue
+		}
+		if raw, err := os.ReadFile(p); err != nil || strings.Count(string(raw), "checks:") != 1 || !strings.Contains(string(raw), checks) || len(rep.Left) != 1 {
+			t.Errorf("%v, left %v\n%s", err, rep.Left, raw)
+		}
+	}
+}
+
+func TestACheckThatNothingReads(t *testing.T) {
+	const loose = "| 2 | `make y` | exit 0 | check:ci |"
+	const body = "---\nschema: brief-v2\nbrief: demo/02\ngate: model\n---\n# B\n\n## Verify\n\n| # | Command | Expect | Class |\n|---|---|---|---|\n| 1 | `make x` | exit 0 | check:ci |\n\nThen:\n\n" + loose + "\n"
+	for name, c := range map[string]struct {
+		list  []convert.Rewrite
+		fails bool
+	}{
+		"nobody decides": {nil, true},
+		"another check":  {[]convert.Rewrite{{Brief: "demo/02", ID: "3", Do: "add", Why: "because", Class: "model", Text: "Does make z still work?"}}, true},
+		"a list does": {[]convert.Rewrite{
+			{Brief: "demo/02", ID: "2", Do: "add", Why: "because", Class: "model", Text: "Does make y still work?"},
+			{Brief: "demo/02", ID: "2", Do: "edit", Edit: convert.Edits{{Old: "Then:\n\n" + loose, New: "Then another."}}},
+		}, false},
+	} {
+		root := demo(t, "\n")
+		p := filepath.Join(root, "docs/streams/demo/brief-02-b.md")
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: c.list})
+		if c.fails != (err != nil) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		raw, _ := os.ReadFile(p)
+		if done := strings.Contains(string(raw), "Does make y still work?") && !strings.Contains(string(raw), loose); done == c.fails || c.fails && string(raw) != body {
+			t.Errorf("%s: left %v\n%s", name, rep.Left, raw)
+		}
+	}
+}
+
 func TestReadChecks(t *testing.T) {
 	for in, want := range map[string]string{
-		`"env": "host:lab:A_X"`: "host:lab:A_X", `"env": ["A_X", "A_Y"]`: "host::A_X,A_Y", `"env": ["GH_TOKEN"]`: "", `"env": ["ASSAY_TEST_POSTGRES_DSN"]`: "service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN", `"env": ["host:lab:A_X"]`: "host:lab:A_X", `"env": null`: "", `"look": "x"`: "", `"eyes": "x"`: "refused",
+		`"env": "host:lab:A_X"`: "host:lab:A_X", `"env": ["A_X", "A_Y"]`: "host::A_X,A_Y", `"env": ["GH_TOKEN"]`: "", `"env": ["ASSAY_DELIVERY_BASE"]`: "", `"env": ["ASSAY_TEST_POSTGRES_DSN"]`: "service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN", `"env": ["host:lab:A_X"]`: "host:lab:A_X", `"env": null`: "", `"look": "x"`: "", `"eyes": "x"`: "refused",
 	} {
 		p := filepath.Join(t.TempDir(), "x.json")
 		if err := os.WriteFile(p, []byte(`[{"brief": "demo/01", "id": "1", "run": null, `+in+`}]`), 0o644); err != nil {
@@ -510,6 +687,516 @@ func TestReadChecks(t *testing.T) {
 		got, err := convert.ReadChecks(p)
 		if s := "refused"; err != nil && s != want || err == nil && string(got[0].Env) != want {
 			t.Errorf("%s: %+v, %v", in, got, err)
+		}
+	}
+}
+
+func TestNeighbours(t *testing.T) {
+	const own = "o/n:private"
+	for name, c := range map[string]struct{ roster, list, slug, want string }{
+		"on no list":              {own, "", "o/far", "o/far"},
+		"in the roster":           {own + ",o/far:private", "", "", "o/far"},
+		"registered":              {own, "x: {repo: o/far}", "o/far", "far"},
+		"both may be known":       {"o/n:public,o/far:public", "", "", "o/far"},
+		"may not be named":        {"o/n:public", "", "o/far", ""},
+		"in the roster, hidden":   {"o/n:public,o/far:private", "", "", "far"},
+		"nobody states a thing":   {"o/n", "", "o/far", ""},
+		"one folder, two repos":   {own, "x: {repo: p/far}", "o/far", ""},
+		"two of a name":           {own + ",o/far:private,p/far:private", "", "", "far"},
+		"a name without an owner": {own, "", "far", ""},
+		"a commit":                {own, "", "o/far@" + strings.Repeat("a", 40), ""},
+	} {
+		root := demoOf(t, "\n", "cat ../far/f")
+		run(t, root, "sed", "-i", "s|^ASSAY_ALLOWED_REPOS=.*|ASSAY_ALLOWED_REPOS="+c.roster+"|", filepath.Join(os.Getenv("HOME"), ".config/assay/roster.env"))
+		list := "schema: graph-repos-v1\ncell: c\nself: self\nrepos:\n  self: {repo: o/n}\n"
+		if c.list != "" {
+			list += "  " + c.list + "\n"
+		}
+		file := filepath.Join(root, "docs/streams/graph-repos.yaml")
+		if err := os.WriteFile(file, []byte(list), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		o := convert.Options{}
+		if c.slug != "" {
+			o.Beside = []string{c.slug}
+		}
+		_, err := convert.Run(context.Background(), root, o)
+		if c.want == "" {
+			if err == nil {
+				t.Errorf("%s was taken", name)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, _ := os.ReadFile(file); string(got) != list {
+			t.Errorf("%s: the register was changed: %s", name, got)
+		}
+		if b := load(t, root).ByID["demo/01"]; !slices.Equal(b.Checks[0].Repos, []string{c.want}) || b.State.Result["1"].Result != fact.Pass {
+			t.Errorf("%s: %+v", name, b.Checks[0])
+		}
+	}
+}
+
+func TestAChangeNamesTheCheckAsItIsWritten(t *testing.T) {
+	root := demoOf(t, "\n", "cat ../near/f")
+	src := "| 1 | `cat ../near/f` | exit 0; output is `3` or more | check:ci |"
+	rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{{Brief: "demo/01", ID: "1", Src: src, Do: "command", Class: "ci",
+		Run: "cat ../near/g", Expect: []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}, Repos: []string{"near"}}}})
+	if err != nil || rep.Rewritten != 1 {
+		t.Fatal(rep, err)
+	}
+	b := load(t, root).ByID["demo/01"]
+	if i := slices.IndexFunc(b.Events, func(e fact.Event) bool { return e.Change != nil }); i < 0 || b.Events[i].Change.New != b.Checks[0].Hash() || !slices.Equal(b.Checks[0].Repos, []string{"o/near"}) {
+		t.Errorf("%+v, %+v", b.Checks[0], b.Events)
+	}
+}
+
+func TestReviews(t *testing.T) {
+	dir := t.TempDir()
+	put := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	const src = `| 1 | ` + "`grep -c 'x: \\\\| y' a/b.go`" + ` | exit 0; output is ` + "`3`" + ` or more | check:ci |`
+	list := put("list.json", `[{"brief": "demo/01", "id": "1", "src": "`+src+`", "do": "command", "class": "ci", "run": "make x", "expect": [{"kind": "exit", "op": "==", "value": "0"}], "tags": ["fail-first"], "why": "w"}]`)
+	no, yes := put("a.json", `[{"brief": "demo/01", "id": "1", "verdict": "reject"}]`), put("b.json", `[{"brief": "demo/01", "id": "1", "verdict": "fixed", "why": "x"}]`)
+	for arg, want := range map[string]struct {
+		fits   bool
+		review string
+		unread int
+	}{
+		list:                        {true, "", 1},
+		list + "=" + no:             {},
+		list + "=" + no + "," + yes: {true, "b.json ", 0},
+		list + "=" + yes + "," + no: {},
+	} {
+		checks, err := convert.ReadChecks(arg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := demo(t, "\n")
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: checks})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (rep.Rewritten == 1) != want.fits || rep.Unread != want.unread {
+			t.Errorf("%s: %+v", arg, rep.Left)
+		}
+		b, found := load(t, root).ByID["demo/01"], false
+		for _, e := range b.Events {
+			if c := e.Change; c != nil {
+				found = strings.HasPrefix(c.List, "list.json sha256:") && (c.Review == want.review || want.review != "" && strings.HasPrefix(c.Review, want.review+"sha256:"))
+			}
+		}
+		if found != want.fits || want.fits && !slices.Contains(b.Checks[0].Tags, "risk-bearing") {
+			t.Errorf("%s: %+v", arg, b.Checks[0])
+		}
+	}
+	if _, err := convert.ReadChecks(list + "=" + filepath.Join(dir, "none.json")); err == nil {
+		t.Error("a review that is not there was passed over")
+	}
+}
+
+func TestMerged(t *testing.T) {
+	root := demo(t, "\n")
+	const machine = "| 1 | `grep -c 'x: \\| y' a/b.go` | exit 0; output is `3` or more | check:ci |"
+	split := convert.Rewrite{Brief: "demo/01", ID: "1", Src: machine, Do: "split", Parts: []convert.Rewrite{
+		{ID: "1a", Class: "human", Text: "look"}, {ID: "1b", Class: "ci", Run: "make y", Expect: []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}, Text: "two"}}}
+	both := convert.Rewrite{Brief: "demo/01", ID: "1a", Src: machine, Do: "command", Class: "host", Run: "make z", Needs: []string{"cluster"}, Repos: []string{"far"}, Expect: split.Parts[1].Expect}
+	gone := convert.Rewrite{Brief: "demo/01", ID: "1b", Src: machine, Do: "merged", Into: "1a", Why: "one server"}
+	rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{split, both, gone}})
+	if err != nil || len(rep.Left) > 0 {
+		t.Fatal(err, rep.Left)
+	}
+	b := load(t, root).ByID["demo/01"]
+	if len(b.Checks) != 2 || b.Checks[0].ID != "1a" || !slices.Equal(b.Checks[0].Needs, []string{"cluster"}) || !slices.Equal(b.Checks[0].Repos, []string{"far"}) {
+		t.Errorf("%+v", b.Checks)
+	}
+	// A person's check stays a person's, also when it was split first.
+	const person = "| 2 | Does it read well? | a person says so | gate:human |"
+	split.ID, split.Src, split.Parts = "2", person, []convert.Rewrite{{ID: "2a", Class: "human", Text: "one"}, {ID: "2b", Class: "human", Text: "two"}}
+	both.ID, both.Src = "2a", person
+	if rep, err := convert.Run(context.Background(), demo(t, "\n"), convert.Options{Checks: []convert.Rewrite{split, both}}); err != nil || rep.Rewritten != 1 || len(rep.Left) != 1 {
+		t.Errorf("%v %+v", err, rep)
+	}
+	if !slices.ContainsFunc(b.Events, func(e fact.Event) bool {
+		return e.Change != nil && e.Change.Check == "1" && e.Change.New == "" && strings.Contains(e.Change.Why, "one server")
+	}) {
+		t.Error("nothing says where check 1b went")
+	}
+}
+
+func TestEdits(t *testing.T) {
+	for name, c := range map[string]struct {
+		old, new string
+		fits     bool
+	}{
+		"prose":           {"Prose before.", "Prose before, and `x.sh`.", true},
+		"not there":       {"Prose between.", "x", false},
+		"twice":           {"Prose", "x", false},
+		"nothing":         {"", "", false},
+		"the reason":      {"old words", "new words", true},
+		"a broken header": {"why: old words", "why: old: words", false},
+		"the frontmatter": {"gate: model", "gate: human", false},
+		"a new key":       {"brief: demo/01\n", "brief: demo/01\nconsumers: [\"a/b.go: fixed-here\"]\n", false},
+		"a row":           {"Does it read well? | a person", "x", false},
+		"a new row":       {"\n\nProse after.", "\n| 3 | x | y | check:ci |\n\nProse after.", false},
+		"the title":       {"brief: demo/01\n", "brief: demo/01\ntitle: New\n", false},
+	} {
+		root := demo(t, "\n")
+		run(t, root, "sed", "-i", "s/^gate: model$/&\\nwhy: old words/", "docs/streams/demo/brief-01-a.md")
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{{Brief: "demo/01", ID: "1", Do: "edit", Edit: convert.Edits{{Old: c.old, New: c.new}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := os.ReadFile(filepath.Join(root, "docs/streams/demo/brief-01-a.md"))
+		if len(rep.Edited) == 1 != c.fits || len(rep.Left) == 0 != c.fits || c.fits && !strings.Contains(string(raw), c.new) {
+			t.Errorf("%s: %v %v", name, rep.Edited, rep.Left)
+		}
+	}
+}
+
+// The words a list holds about another repository, and the reasons behind a neutral question, may
+// be private: neither the files nor the printed report may hold them.
+func TestNothingPrivateIsWritten(t *testing.T) {
+	const secret = "SECRETWORD"
+	root := demo(t, "\n")
+	opt := convert.Options{
+		Answers: []convert.Answer{
+			{Repo: "here", Brief: "demo/01", ID: "Q7", Question: "Is it so?", Answer: "It is OPENWORD."},
+			{Repo: "there", Brief: "demo/01", ID: "Q8", Question: secret, Answer: secret},
+			{Repo: "there", Brief: secret, ID: secret, Question: secret, Answer: secret},
+		},
+		Checks: []convert.Rewrite{
+			{Brief: "demo/01", ID: "Q9", Do: "add", Class: "model", Text: "Look again at it.", Src: "Prose after.", Private: true, Why: secret, Note: secret, Look: secret, Wrong: secret, Edit: convert.Edits{{New: secret}}},
+			{Brief: "demo/01", ID: "Q9", Do: "add", Class: "model", Text: "Look again at it.", Src: "no such words", Private: true, Why: secret},
+		},
+	}
+	if _, err := convert.Run(context.Background(), root, opt); err == nil {
+		t.Fatal("answers were taken in a checkout that does not say which repository it is")
+	}
+	run(t, root, "git", "remote", "add", "origin", "https://github.com/someone/here.git")
+	rep, err := convert.Run(context.Background(), root, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Answers != 1 || rep.Elsewhere != 2 || rep.Added != 1 {
+		t.Errorf("answers %d, elsewhere %d, added %d", rep.Answers, rep.Elsewhere, rep.Added)
+	}
+	all := rep.String()
+	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			raw, _ := os.ReadFile(p)
+			all += p + string(raw)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(all, secret) {
+		t.Errorf("private words were written: ...%s...", all[max(0, strings.Index(all, secret)-200):strings.Index(all, secret)])
+	}
+	if strings.Count(all, "OPENWORD") != 1 {
+		t.Error("the answer about this repository is not on its brief once")
+	}
+}
+
+func TestALaterListMendsAnEarlierOne(t *testing.T) {
+	src := "| 2 | Does it read well? | a person says so | gate:human |"
+	bad := convert.Rewrite{Brief: "demo/01", ID: "2", Src: src, Do: "command", Class: "ci", Run: "true"}
+	good := convert.Rewrite{Brief: "demo/01", ID: "2", Src: src, Do: "person", Class: "human", Run: "cat \"$A\"", Env: "host::A", Look: "Read it."}
+	for name, c := range map[string]struct {
+		list []convert.Rewrite
+		left int
+	}{
+		"mended":     {[]convert.Rewrite{bad, good}, 0},
+		"spoiled":    {[]convert.Rewrite{good, bad}, 1},
+		"both wrong": {[]convert.Rewrite{bad, bad}, 2},
+		"both right": {[]convert.Rewrite{good, good}, 0},
+	} {
+		root := demo(t, "\n")
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: c.list})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Left) != c.left {
+			t.Errorf("%s: left %v, want %d", name, rep.Left, c.left)
+		}
+		changes := 0
+		for _, e := range load(t, root).ByID["demo/01"].Events {
+			if e.Change != nil {
+				changes++
+			}
+		}
+		if want := min(1, len(c.list)-c.left); changes != want {
+			t.Errorf("%s: %d changes on record, want %d", name, changes, want)
+		}
+		if got := load(t, root).ByID["demo/01"].Checks[1]; got.Env != "" {
+			t.Errorf("%s: a runner is asked for %s, which a person sets", name, got.Env)
+		}
+	}
+}
+
+// What a reader mended is what is taken, whatever the list still says.
+func TestTheReadersEntryCounts(t *testing.T) {
+	dir := t.TempDir()
+	put := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	list := put("list.json", `[{"brief": "a/01", "id": "1", "do": "add", "text": "first", "private": true}]`)
+	for name, c := range map[string]struct{ said, text string }{
+		"mended":        {`"verdict": "fixed", "entry": {"brief": "a/01", "id": "1", "do": "add", "text": "second"}`, "second"},
+		"right":         {`"verdict": "ok", "entry": {"brief": "a/01", "id": "1", "do": "add", "text": "second"}`, "first"},
+		"mended before": {`"verdict": "fixed"`, "first"},
+		"another check": {`"verdict": "fixed", "entry": {"brief": "a/02", "id": "1", "do": "add", "text": "second"}`, ""},
+	} {
+		got, err := convert.ReadChecks(list + "=" + put("review.json", `[{"brief": "a/01", "id": "1", `+c.said+`}]`))
+		if (err != nil) != (c.text == "") {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c.text != "" && (got[0].Text != c.text || !got[0].Private) {
+			t.Errorf("%s: %+v", name, got[0])
+		}
+	}
+}
+
+// What git keeps of a conversion is still a whole one.
+func TestAConversionSurvivesACommit(t *testing.T) {
+	root := demo(t, "\n")
+	empty := filepath.Join(root, "docs/streams/empty")
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(empty, "README.md"), []byte(strings.Split(readmeText, "| 01 |")[0]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := convert.Run(context.Background(), root, convert.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, "git", "add", "-A")
+	run(t, root, "git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "convert")
+	copied := filepath.Join(t.TempDir(), "copy")
+	run(t, root, "git", "clone", "-q", root, copied)
+	seen := 0
+	for _, s := range load(t, copied).Streams {
+		if seen++; !s.Native {
+			t.Errorf("%s reads as not converted", s.Path)
+		}
+	}
+	for _, g := range load(t, copied).Gaps {
+		if strings.Contains(g.Path, "empty") {
+			t.Errorf("%s: %s", g.Path, g.Why)
+		}
+	}
+	if seen < 2 {
+		t.Errorf("%d streams", seen)
+	}
+}
+
+func TestRulings(t *testing.T) {
+	const link = "https://github.com/someone/here/issues/9#issuecomment-77"
+	for name, c := range map[string]struct {
+		issue     int
+		link, had string
+		fits      bool
+	}{
+		"a comment on the issue": {9, link, "", true},
+		"another issue":          {8, link, "", false},
+		"another repository":     {9, "https://github.com/someone/else/issues/9#issuecomment-77", "", false},
+		"another host":           {9, "https://github.example/someone/here/issues/9#issuecomment-77", "", false},
+		"no comment":             {9, "https://github.com/someone/here/issues/9", "", false},
+		"more than a link":       {9, link + "\ngate: model", "", false},
+		"a decision issue":       {9, link, "decision-issue: 3", false},
+	} {
+		root := demo(t, "\n")
+		run(t, root, "git", "remote", "add", "origin", "https://github.com/someone/here.git")
+		if c.had != "" {
+			run(t, root, "sed", "-i", "s/^gate: model$/&\\n"+c.had+"/", "docs/streams/demo/brief-01-a.md")
+		}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{{Brief: "demo/01", ID: "ruling", Do: "ruling", Issue: c.issue, Link: c.link}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := load(t, root).ByID["demo/01"]
+		if got := b.Ruling == link && b.DecisionIssue == 9; got != c.fits || strings.Contains(rep.String(), link) != c.fits && c.had == "" && c.issue == 9 && c.link == link || (len(rep.Left) == 0) != c.fits {
+			t.Errorf("%s: %q %d %v %v", name, b.Ruling, b.DecisionIssue, rep.Linked, rep.Left)
+		}
+	}
+}
+
+// An entry that its reader does not let through changes nothing at all, and what it would have
+// replaced stands.
+func TestHeldEntries(t *testing.T) {
+	const (
+		row  = "| 1 | `grep -c 'x: \\| y' a/b.go` | exit 0; output is `3` or more | check:ci |"
+		page = "docs/streams/demo/README.md"
+	)
+	write := func(name string, v any) string {
+		raw, err := json.Marshal(v)
+		p := filepath.Join(t.TempDir(), name)
+		if err != nil || os.WriteFile(p, raw, 0o644) != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	type entry = map[string]any
+	pass := []entry{{"kind": "exit", "op": "==", "value": "0"}}
+	words := func(old, new string) []entry { return []entry{{"old": old, "new": new}} }
+	first := write("first.json", []entry{{"brief": "demo/01", "id": "1", "src": row, "do": "command", "class": "ci", "run": "make first", "expect": pass, "why": "w"}})
+	later := write("later.json", []entry{
+		{"brief": "demo/01", "id": "1", "src": row, "do": "command", "class": "ci", "run": "make later", "expect": pass, "why": "the owner said so", "decision": 7, "brief_edit": words("Prose before.", "With the check.")},
+		{"brief": "demo/01", "id": "text", "do": "edit", "why": "the owner said so", "decision": 7, "brief_edit": words("Prose after.", "Alone.")},
+		{"brief": "demo/01", "id": "page", "do": "edit", "why": "the owner said so", "decision": 7, "file": page, "brief_edit": words("Prose.", "Page.")},
+	})
+	for verdict, fits := range map[string]bool{"ok": true, "fixed": true, "hold": false, "reject": false, "": false, "perhaps": false} {
+		review := write("review.json", []entry{{"brief": "demo/01", "id": "1", "verdict": verdict}, {"brief": "demo/01", "id": "text", "verdict": verdict}, {"brief": "demo/01", "id": "page", "verdict": verdict}})
+		var list []convert.Rewrite
+		for _, arg := range []string{first, later + "=" + review} {
+			es, err := convert.ReadChecks(arg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			list = append(list, es...)
+		}
+		root := demo(t, "\n")
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: list})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, all := "make first", ""
+		if fits {
+			run = "make later"
+		}
+		if got := load(t, root).ByID["demo/01"].Checks[0].Run; got != run {
+			t.Errorf("%q: the check is %q, want %q", verdict, got, run)
+		}
+		for _, p := range []string{"docs/streams/demo/brief-01-a.md", page} {
+			raw, err := os.ReadFile(filepath.Join(root, p))
+			if err != nil {
+				t.Fatal(err)
+			}
+			all += string(raw)
+		}
+		for _, w := range []string{"With the check.", "Alone.", "\nPage.\n"} {
+			if strings.Contains(all, w) != fits {
+				t.Errorf("%q: %q written is %v", verdict, w, !fits)
+			}
+		}
+		if want := map[bool]int{true: 3}[fits]; len(rep.Decided[7]) != want || strings.Contains(rep.String(), "decision 7: demo/01") != fits || (len(rep.Left) == 3) == fits {
+			t.Errorf("%q: decided %v, left %v", verdict, rep.Decided, rep.Left)
+		}
+	}
+}
+
+func TestPages(t *testing.T) {
+	const readme = "docs/streams/demo/README.md"
+	for name, c := range map[string]struct {
+		file, old, new string
+		fits           bool
+	}{
+		"a README":         {readme, "Prose.", "Other prose.", true},
+		"a page":           {"docs/a.md", "One line.", "Another line.", true},
+		"a table":          {readme, "[B]", "[C]", false},
+		"a new row":        {readme, "Prose.", "| 03 | x |", false},
+		"the frontmatter":  {readme, "status: active", "status: done", false},
+		"a mark":           {"docs/a.md", "One line.", "<!-- decision-gate: demo/01 -->", false},
+		"the state":        {"docs/a.md", "One line.", "**Status:** approved", false},
+		"words not there":  {"docs/a.md", "No line.", "x", false},
+		"a page not there": {"docs/b.md", "One line.", "x", false},
+		"a brief":          {"docs/streams/demo/brief-02-b.md", "brief: demo/02", "x", false},
+		"outside docs":     {"docs/../a.md", "One line.", "x", false},
+		"not a page":       {"docs/a.yaml", "One line.", "x", false},
+	} {
+		root := demo(t, "\n")
+		for _, p := range []string{"docs/a.md", "a.md", "docs/a.yaml"} {
+			if err := os.WriteFile(filepath.Join(root, p), []byte("# A\n\nOne line.\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{{Brief: "demo/01", ID: "page", Do: "edit", File: c.file, Edit: convert.Edits{{Old: c.old, New: c.new}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := os.ReadFile(filepath.Join(root, c.file))
+		if strings.Contains(string(raw), c.new) != c.fits || (len(rep.Left) == 0) != c.fits {
+			t.Errorf("%s: %v\n%s", name, rep.Left, raw)
+		}
+	}
+}
+
+func TestDeliveryNames(t *testing.T) {
+	for command, want := range map[string]string{
+		"git show $DELIVERY_BASE:f": "git show $ASSAY_DELIVERY_BASE_SHA:f",
+		`x --consumers --delivery "${DELIVERY_SHA:?which}" --base "$DELIVERY_BASE"`:        `x --consumers --delivery "${ASSAY_DELIVERY_SHA:?which}" --base "$ASSAY_DELIVERY_BASE_SHA"`,
+		`git diff "$DELIVERY_BASE" "$DELIVERY_HEAD"; echo "$DELIVERY_BASE_X"`:              `git diff "$ASSAY_DELIVERY_BASE_SHA" "$ASSAY_DELIVERY_SHA"; echo "$DELIVERY_BASE_X"`,
+		`test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && x --delivery "$DELIVERY_HEAD"`: "",
+		`x --consumers --base "$DELIVERY_BASE"`:                                            "",
+		`git -C ../far show "$DELIVERY_BASE:f"`:                                            "",
+		`DELIVERY_BASE=1; echo "$DELIVERY_BASE"`:                                           "",
+		`echo "$MY_DELIVERY_BASE"`:                                                         "",
+	} {
+		for _, state := range []string{"verified", "done"} {
+			root := demoOf(t, "\n", command)
+			run(t, root, "sed", "-i", "s/| verified |/| "+state+" |/", "docs/streams/demo/README.md")
+			rep, err := convert.Run(context.Background(), root, convert.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, changes := load(t, root).ByID["demo/01"], 0
+			for _, e := range b.Events {
+				if c := e.Change; c != nil && c.New == b.Checks[0].Hash() && c.Why != "" {
+					changes++
+				}
+			}
+			expect := cmp.Or(want, command)
+			if state == "done" {
+				expect = command
+			}
+			if moved := expect != command; b.Checks[0].Run != expect || changes != map[bool]int{true: 1}[moved] || (len(rep.Renamed) == 1) != moved || (b.State.Result["1"].Result == fact.Pass) == moved {
+				t.Errorf("%s, %s (%s): %q, %d changes, %v", command, state, b.State.Status, b.Checks[0].Run, changes, b.State.Result["1"])
+			}
+		}
+	}
+}
+
+// What a list and the rules both change is one change, from the brief's own check to the last form.
+func TestRulesAfterLists(t *testing.T) {
+	const row = "| 1 | `grep -c 'x: \\| y' a/b.go` | exit 0; output is `3` or more | check:ci |"
+	entry := convert.Rewrite{Brief: "demo/01", ID: "1", Src: row, Do: "command", Class: "host", Expect: []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}, Why: "w"}
+	for name, c := range map[string]struct {
+		run, want, env string
+		repos          []string
+		left           int
+	}{
+		"delivery":     {run: "x $DELIVERY_BASE", want: "x $ASSAY_DELIVERY_BASE_SHA"},
+		"database":     {run: "x $ASSAY_TEST_POSTGRES_DSN", want: "x $ASSAY_TEST_POSTGRES_DSN", env: "service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN"},
+		"in our place": {run: "x", repos: []string{"someone/here"}, want: `grep -c 'x: | y' a/b.go`, left: 1},
+	} {
+		root := demo(t, "\n")
+		run(t, root, "git", "remote", "add", "origin", "https://github.com/someone/here.git")
+		entry.Run, entry.Repos = c.run, c.repos
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{entry}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, changes := load(t, root).ByID["demo/01"], 0
+		for _, e := range b.Events {
+			if e.Change != nil && e.Change.New == b.Checks[0].Hash() {
+				changes++
+			}
+		}
+		if got := b.Checks[0]; got.Run != c.want || got.Env != c.env || changes != 1-c.left || len(rep.Left) != c.left {
+			t.Errorf("%s: %+v, %d changes, left %v", name, got, changes, rep.Left)
 		}
 	}
 }

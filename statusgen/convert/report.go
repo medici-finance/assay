@@ -36,15 +36,30 @@ type Report struct {
 	Unknown                 map[string]int // what stands after ../ in a command and is no repository known here
 	Beside                  string         // the neighbours that were looked into
 	Rewritten, Added, Stuck int
-	Tags                    map[string]int // on rewritten checks, that this format does not know
-	Edits                   []string       // what a rewritten check needs the text of its brief to say
-	Left                    []string       // rewritten checks that do not fit, each with why
+	Tags                    map[string]int   // on rewritten checks, that this format does not know
+	Unread                  int              // rewritten or added, and no review names them
+	Edits                   []string         // what a rewritten check needs the text of its brief to say
+	Answers, Elsewhere      int              // answers written down, and those about another repository
+	Edited                  []string         // the edits that were made
+	Linked                  []string         // the links to a person's ruling that were added
+	Decided                 map[int][]string // what was changed on a decision of the owner, by its number
+	Renamed                 []string         // checks that take the delivery from the runner now
+	Left                    []string         // rewritten checks that do not fit, each with why
+	Settled                 []string         // entries that the brief no longer needs
+
+	Withdrawn Withdrawn
+	Versioned int             // briefs that said no version and say 1 now
+	Revised   map[fact.ID]int // those that said a later one once, which nobody but a person can settle
+	Altered   []Altered
+	Fates     []Fate   // what became of the entries of the lists
+	Replaced  []string // entries of which a later list has another version
+	entries   []entry
 
 	why map[string][]string // brief path → "class: detail" lines
 }
 
 func newReport(t *tree.Tree) *Report {
-	r := &Report{Tables: map[string]*Tally{}, Problems: map[string]map[fact.ID]int{}, Rulings: map[string][]fact.ID{}, Unknown: map[string]int{}, Tags: map[string]int{}, why: map[string][]string{}}
+	r := &Report{Tables: map[string]*Tally{}, Problems: map[string]map[fact.ID]int{}, Rulings: map[string][]fact.ID{}, Unknown: map[string]int{}, Tags: map[string]int{}, Decided: map[int][]string{}, Revised: map[fact.ID]int{}, why: map[string][]string{}}
 	for _, g := range t.Gaps {
 		r.why[g.Path] = append(r.why[g.Path], g.Why)
 	}
@@ -116,14 +131,8 @@ var questions = []struct {
 	name  string
 	holds func(b *tree.Brief, had map[string]bool) bool
 }{
-	{"Signed off, but its last run says fail or held: does the sign-off stand?", func(b *tree.Brief, _ map[string]bool) bool {
-		return passed(b) && b.State.LastRun != nil && b.State.LastRun.Run.Verdict > fact.Pass
-	}},
 	{"Signed off, but no run on record passed: what was it signed off on?", func(b *tree.Brief, _ map[string]bool) bool {
 		return passed(b) && !slices.ContainsFunc(b.Events, func(e fact.Event) bool { return e.Kind == fact.KRun && e.Run.Verdict == fact.Pass })
-	}},
-	{"The Evidence and the outcome record disagree on whether a check or run passed: which one is right?", func(b *tree.Brief, had map[string]bool) bool {
-		return b.State.Status == fact.Implemented && had["outcome-disagrees"]
 	}},
 	{"One PASS stands over several runs: which run did it judge?", func(b *tree.Brief, had map[string]bool) bool {
 		return b.State.Status.Rank() >= 2 && had["verdict-over-several-runs"]
@@ -163,16 +172,84 @@ func (r *Report) String() string {
 	for _, k := range slices.Sorted(maps.Keys(r.Unknown)) {
 		fmt.Fprintf(&w, "Left alone: ../%s, in %d checks; no repository of that name is known here.\n", k, r.Unknown[k])
 	}
-	if r.Rewritten+r.Added+r.Stuck+len(r.Left) > 0 {
+	if len(r.Decided) > 0 {
+		fmt.Fprint(&w, "\nChanged on a decision of the owner:\n")
+	}
+	for _, n := range slices.Sorted(maps.Keys(r.Decided)) {
+		for _, l := range r.Decided[n] {
+			fmt.Fprintf(&w, "- decision %d: %s\n", n, l)
+		}
+	}
+	if len(r.Renamed) > 0 {
+		fmt.Fprintf(&w, "\n%d open checks take the delivery from the runner now, and have to run again: %s\n", len(r.Renamed), strings.Join(r.Renamed, ", "))
+	}
+	if r.Versioned > 0 {
+		fmt.Fprintf(&w, "\n%d briefs had no version and say version 1 now.\n", r.Versioned)
+	}
+	for _, id := range slices.Sorted(maps.Keys(r.Revised)) {
+		fmt.Fprintf(&w, "\nWrite the version by hand: %s has none, and its history says %d.\n", id, r.Revised[id])
+	}
+	if gone := r.Withdrawn; gone.Rows > 0 {
+		fmt.Fprintf(&w, "\n%d rows of %d briefs that said fail or held were taken out of an evidence table or changed. %d of them were put back, because somebody else did it and an older pass would have counted again; a new run or a person settles each:\n", gone.Rows, gone.Briefs, len(gone.Named))
+		for _, l := range gone.Named {
+			fmt.Fprintf(&w, "- %s\n", l)
+		}
+	}
+	if look := r.Withdrawn.Look; len(look) > 0 {
+		fmt.Fprintf(&w, "\n%d fails or held results were taken away in a way that only a person can follow:\n", len(look))
+		for _, l := range look {
+			fmt.Fprintf(&w, "- %s\n", l)
+		}
+	}
+	if len(r.Altered) > 0 {
+		fmt.Fprintf(&w, "\n%d open briefs have checks that came with the work or changed after it. Merging the conversion approves only those that say so here:\n", len(r.Altered))
+		for _, a := range r.Altered {
+			end := "stays open"
+			if a.Why != "" {
+				end = "could not be compared: " + a.Why
+			} else if a.Approved {
+				end = "approved by the merge"
+			}
+			fmt.Fprintf(&w, "- %s: %d came with the work, %d changed after it; %s\n", a.Brief, a.Brought, a.Since, end)
+		}
+	}
+	if slices.ContainsFunc(r.Fates, func(f Fate) bool { return f.Given > 0 }) {
+		w.WriteString("\n| Entries of the lists | Given | Found in the converted files | No longer needed | Not applied | Nobody could say |\n|---|---|---|---|---|---|\n")
+		for _, f := range r.Fates {
+			fmt.Fprintf(&w, "| %s | %d | %d | %d | %d | %d |\n", f.Kind, f.Given, f.Found, f.Settled, f.NotApplied, f.NobodyKnows)
+		}
+	}
+	if len(r.Replaced) > 0 {
+		fmt.Fprintf(&w, "\n%d entries were replaced by a later list:\n", len(r.Replaced))
+		for _, l := range r.Replaced {
+			fmt.Fprintf(&w, "- %s\n", l)
+		}
+	}
+	for _, l := range r.Linked {
+		fmt.Fprintf(&w, "\nA ruling was linked, which the gate still has to read: %s\n", l)
+	}
+	if r.Answers+r.Elsewhere > 0 {
+		fmt.Fprintf(&w, "\n%d answers to questions written down; %d are about another repository.\n", r.Answers, r.Elsewhere)
+	}
+	if r.Rewritten+r.Added+r.Stuck+len(r.Left)+len(r.Settled) > 0 {
 		fmt.Fprintf(&w, "\n%d checks rewritten, %d added, %d left because nobody could say what a pass is, %d not applied.\n", r.Rewritten, r.Added, r.Stuck, len(r.Left))
+		if r.Unread > 0 {
+			fmt.Fprintf(&w, "- no review names %d of the rewritten and added ones: give it as --checks LIST=REVIEW.\n", r.Unread)
+		}
 		for _, k := range slices.Sorted(maps.Keys(r.Tags)) {
 			fmt.Fprintf(&w, "- left out: the tag %s, on %d checks; the format has no such tag.\n", k, r.Tags[k])
 		}
 		for _, l := range r.Edits {
 			fmt.Fprintf(&w, "- edit by hand: %s\n", l)
 		}
+		for _, l := range r.Edited {
+			fmt.Fprintf(&w, "- edited: %s\n", l)
+		}
 		for _, l := range r.Left {
 			fmt.Fprintf(&w, "- not applied: %s\n", l)
+		}
+		for _, l := range r.Settled {
+			fmt.Fprintf(&w, "- no longer needed: %s\n", l)
 		}
 	}
 	w.WriteString("\n" + r.Questions())

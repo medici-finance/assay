@@ -146,6 +146,7 @@ func splitClosureProblems(problems []string, closed map[string]bool) (own, forei
 func checkVerifiedClosure(root, key string, options childOptions) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	options.asksForge = true // as in verifiedClosureCheckAt
 	cmd := statusgenAudit(ctx, auditBrief, root, options, "--json", "--check-verified", "--check-attribution", key)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -154,7 +155,7 @@ func checkVerifiedClosure(root, key string, options childOptions) (string, error
 		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() == 1 {
 			return "", deskkit.Refused("verified outcome refused: " + strings.TrimSpace(stderr.String()))
 		}
-		return "", deskkit.Unverifiable("cannot validate verified closure for "+key+": "+strings.TrimSpace(stderr.String()), err)
+		return "", deskkit.Unverifiable("cannot validate verified closure for "+key+": "+strings.TrimSpace(stderr.String())+options.unasked(), err)
 	}
 	var info struct {
 		Key  string `json:"key"`

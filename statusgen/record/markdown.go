@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,9 +20,9 @@ import (
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
-// markdown plans the edits that say the same events the old way: a run is a table under
-// Evidence, a state is the cells of a README row, and who approved is part of closing. A
-// delivery has no old form of its own; the state it earned is all the old board kept.
+// markdown plans the edits that say the same events the old way: a state is the cells of a
+// README row, and who approved is part of closing. A delivery has no old form of its own; the
+// state it earned is all the old board kept. A run is refused.
 func (w *Writer) markdown(r *os.Root, b *tree.Brief, events []fact.Event, files []File) ([]File, error) {
 	edit := func(p string, f func(string) (string, error)) error {
 		i := slices.IndexFunc(files, func(f File) bool { return f.Path == p })
@@ -44,15 +43,16 @@ func (w *Writer) markdown(r *os.Root, b *tree.Brief, events []fact.Event, files 
 		history = append(history, e)
 		switch e.Kind {
 		case fact.KRun:
-			if err := edit(b.Path, func(s string) (string, error) { return witness(s, b, e, parent(w.Tree.Git, history)) }); err != nil {
-				return nil, err
-			}
+			return nil, fmt.Errorf("%s is a table, and only a stream that keeps records takes a run", b.Stream.Path)
 		case fact.KApproval, fact.KReview:
 			approved = &events[i]
 		case fact.KState:
 			row := change{num: b.ID.Num(), from: e.State.From, to: e.State.To}
 			if row.to == fact.Verified {
-				if row.verified = lastPass(history); row.verified == "" || strings.Contains(strings.ToLower(row.verified), "human:") {
+				if p := Proof(history); p != nil {
+					row.verified = stamp(*p, p.Run.Model)
+				}
+				if row.verified == "" || strings.Contains(strings.ToLower(row.verified), "human:") {
 					return nil, errors.New("the board keeps who verified it, and no passing run on record names a verifier that is not a human")
 				}
 			}
@@ -75,15 +75,6 @@ func (w *Writer) markdown(r *os.Root, b *tree.Brief, events []fact.Event, files 
 		return nil, errors.New("the markdown store keeps an approval only with the change to done")
 	}
 	return slices.DeleteFunc(files, func(f File) bool { return f.kind == edited && f.Text == f.was }), nil
-}
-
-func lastPass(events []fact.Event) string {
-	for _, e := range slices.Backward(events) {
-		if e.Kind == fact.KRun && e.Run.Verdict == fact.Pass {
-			return stamp(e, e.Run.Model)
-		}
-	}
-	return ""
 }
 
 // reviewer stands in the Reviewed cell for the person who closed the card; the record holds who it was.
@@ -176,102 +167,6 @@ func (c change) apply(raw string) (string, error) {
 }
 
 func isDate(s string) bool { _, err := time.Parse(time.DateOnly, s); return err == nil }
-
-// parent is the commit before the last delivery: where the checks also ran, to see them fail.
-func parent(g *tree.Git, history []fact.Event) string {
-	for _, e := range slices.Backward(history) {
-		if e.Delivery != nil && g != nil {
-			if c := g.ByHash[e.Delivery.Merge]; c != nil && len(c.Parents) > 0 {
-				return short(c.Parents[0])
-			}
-			break
-		}
-	}
-	return "-"
-}
-
-// witness puts a run's table at the end of the Evidence section.
-func witness(raw string, b *tree.Brief, e fact.Event, before string) (string, error) {
-	base := slices.ContainsFunc(e.Run.Checks, func(c fact.CheckResult) bool { return c.Base != fact.Unknown })
-	lines := []string{"| # | Command | Result | Output | Date | Runner |", "|---|---------|--------|--------|------|--------|"}
-	if base {
-		lines[0], lines[1] = lines[0]+" Base |", lines[1]+"------|"
-	}
-	word := map[fact.Result]string{fact.Pass: "pass", fact.Fail: "fail"}
-	text, known := strings.ReplaceAll(raw, "\r\n", "\n"), true
-	color := map[fact.Result]string{fact.Pass: "green", fact.Fail: "red"}
-	at := short(cmp.Or(e.Run.Tree, e.Commit))
-	runner := who(e.By, e.Run.Model) + " @ " + at
-	if e.By.For != "" && e.By.Login != "" {
-		runner += " (on-behalf-of human:" + e.By.For + ")"
-	}
-	if e.Run.Model != "" && e.Run.Tier != "" {
-		runner += " (" + e.Run.Model + ", " + e.Run.Tier + " tier)"
-	}
-	for _, c := range e.Run.Checks {
-		i := slices.IndexFunc(b.Checks, func(x fact.Check) bool { return x.ID == c.ID })
-		if i < 0 {
-			return "", fmt.Errorf("the run answers check %s, which the brief does not have", c.ID)
-		}
-		exit := "-"
-		if c.Exit != nil && *c.Exit >= 0 {
-			exit = strconv.Itoa(*c.Exit)
-		}
-		result := cmp.Or(word[c.Result], "could-not-run") + " exit=" + exit
-		if c.Sandbox != "" {
-			result += " sandbox=" + c.Sandbox
-		}
-		out := strings.TrimPrefix(c.Output, "sha256:")
-		l := fmt.Sprintf("| %s | %s | %s | sha256:%s | %s | %s |", c.ID, span(pipes(cmp.Or(b.Checks[i].Run, b.Checks[i].Text))), result,
-			out[:min(12, len(out))], e.At.UTC().Format(time.DateOnly), runner)
-		known = known && strings.Contains(text, "\n"+l)
-		if base {
-			l += fmt.Sprintf(" base=%s %s · head=%s |", before, cmp.Or(color[c.Base], "unproven"), at)
-		}
-		lines = append(lines, l)
-	}
-	if known {
-		return raw, nil
-	}
-	table := strings.Join(lines, "\n")
-	body := strings.Split(text, "\n")
-	from := slices.IndexFunc(body, func(l string) bool { return strings.TrimSpace(l) == "## Evidence" }) + 1
-	if from == 0 {
-		return "", errors.New("it has no `## Evidence` section to put the run in")
-	}
-	to := len(body)
-	if i := slices.IndexFunc(body[from:], func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "## ") }); i >= 0 {
-		to = from + i
-	}
-	for to > from && strings.TrimSpace(body[to-1]) == "" {
-		to--
-	}
-	block := []string{"", table}
-	if to >= len(body) || strings.TrimSpace(body[to]) != "" {
-		block = append(block, "")
-	}
-	eol := "\n"
-	if strings.Count(raw, "\r\n") == strings.Count(raw, "\n") {
-		eol = "\r\n"
-	}
-	return strings.ReplaceAll(strings.Join(slices.Insert(body, to, block...), "\n"), "\n", eol), nil
-}
-
-func pipes(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "|", `\|`), "\n", " ")
-}
-
-// span quotes s as code, whatever backticks it holds.
-func span(s string) string {
-	fence := "`"
-	for strings.Contains(s, fence) {
-		fence += "`"
-	}
-	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
-		s = " " + s + " "
-	}
-	return fence + s + fence
-}
 
 // keepCells renders the table of an unconverted README from the brief files, whose state
 // lives in the table itself and so is carried over.
@@ -367,4 +262,49 @@ func (w *Writer) History() (int, error) {
 	}
 	f.Text = out.String()
 	return n, w.write([]File{f})
+}
+
+// Moves are the briefs whose state a new README of their stream says in a table kept by hand. It is
+// not ok when the README differs from the old one in anything else than what Readmes renders and the
+// cells of a brief that moves forward.
+func Moves(was, now string, s *tree.Stream) (ids []fact.ID, ok bool) {
+	var err error
+	switch {
+	case s.Native:
+		was, _, err = Readme(was, s)
+	case s.Board == "generated":
+		was, err = keepCells(was, s)
+	}
+	if err != nil || s.Native || was == now {
+		return nil, err == nil && was == now
+	}
+	from, to, _ := board(was)
+	if from < 0 || !strings.HasPrefix(now, was[:from]) || !strings.HasSuffix(now[from:], was[to:]) {
+		return nil, false
+	}
+	old := strings.SplitAfter(was[from:to], "\n")
+	lines := strings.SplitAfter(now[from:len(now)-len(was[to:])], "\n")
+	head, _ := rows(was[from:to])
+	num := slices.Index(head, "#")
+	state := slices.IndexFunc(head, func(h string) bool { return strings.EqualFold(h, "status") })
+	if num < 0 || state < 0 || len(old) != len(lines) {
+		return nil, false
+	}
+	for i, l := range old {
+		if l == lines[i] {
+			continue
+		}
+		a, b := cells(l), cells(lines[i])
+		at := slices.IndexFunc(s.Briefs, func(x *tree.Brief) bool { return len(a) == len(head) && x.ID.Num() == a[num] })
+		if at < 0 || len(b) != len(a) || !isRow(lines[i]) || fact.Status(b[state]).Rank() <= fact.Status(a[state]).Rank() {
+			return nil, false
+		}
+		for j, h := range head {
+			if a[j] != b[j] && !slices.Contains([]string{"status", "verified", "reviewed"}, strings.ToLower(h)) {
+				return nil, false
+			}
+		}
+		ids = append(ids, s.Briefs[at].ID)
+	}
+	return ids, true
 }

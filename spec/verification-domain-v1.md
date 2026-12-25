@@ -60,6 +60,10 @@ provide the observations.
 
 ## Assessment seam
 
+This version of statusgen has no evaluator behind this seam: `statusgen/domain` keeps the records, the
+binding check `Assessment.CheckCurrent` and what builds on it, and the gate judges a brief's checks.
+The steps below are the contract for an adapter that supplies an assessment.
+
 `Assess(record, observations)` first validates the record and requires current
 reevaluation generation. `Observations` binds the existing evaluator input types to
 that exact work, candidate, acceptance version/digest and recorded generation. A
@@ -88,8 +92,8 @@ is a consistency check, not authentication of those facts.
 
 An assessment is evidence support, **not acceptance**. It cannot prove independence,
 record review or human approval, make a decision, publish, or advance any field in
-Progress. `Assessment.CheckCurrent` checks work, candidate, definition, generation
-and evaluator identity against the caller's current record before reuse; it is not a
+Progress. `Assessment.CheckCurrent` checks work, candidate, definition and generation
+against the caller's current record before reuse; it is not a
 signature check. Missing context cannot be reconstructed from file non-overlap or
 content hashes. Complete applicability, time validity and context invalidation use the additive
 [evaluation-context-v1](evaluation-context-v1.md) contract in this same pure package;
@@ -117,14 +121,8 @@ values. Invalid shapes, subject mismatch and stale generations are checked-faile
 unsupported schema/capability/state is could-not-check. A well-formed held assessment
 is a normal result, not a pass or a malformed record.
 
-`TestDomainSchemaSurface` compares Go fields/required fields and production state sets
-to the schema and checks the instance grammar against its existing owner.
-`TestDomainSchemaFixtures` validates every fixture in `statusgen/testdata/domain`:
-valid and historical records pass the schema, invalid shape records fail it, and
-semantic-invalid records pass shape but fail the production cross-field validator.
-Every canonical positive output is also checked against the schema. The named behavior
-checks and `domain/mutate.py` exercise the real evaluator seam and planted failures.
-The schema testing helper is shared with the existing context-handoff tests.
+No Go code in this repository reads a whole record; `statusgen/domain` keeps the shapes that review
+assessments and [evidence provenance](evidence-provenance-v1.md) use.
 
 Consumers are the planned candidate workspace (/23), regression adapters (/29), durable
 store (/19), runtime/controller and projections. They import these types; they must not

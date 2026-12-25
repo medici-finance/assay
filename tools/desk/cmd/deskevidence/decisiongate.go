@@ -26,124 +26,89 @@ import (
 // who wrote the linked comment. An evidence landing rides the Contents API straight
 // to the default branch, with no pull request, so the pull-request check that reads
 // the comment's author never sees it. This file runs that check here instead:
-// `statusgen --decision-gate` before and after staging the write, refusing only the
-// REFUSED lines the write adds.
+// `statusgen --decision-gate` on a commit that holds the write. Any REFUSED line refuses.
 //
-// Same shape and the same rules as lintdiff.go: the stage is always reverted (the
-// real write rides the Contents API); statusgen not on PATH, or one too old to know
-// --decision-gate, is could-not-check, never a silent pass.
+// The write is judged as a commit of its own (landingCommits), because the judge asks who
+// committed a run. No ref, index or working tree changes. statusgen not on PATH, or one
+// too old to know the flags, is could-not-check, never a silent pass.
 
 // decisionGateDiffFn is the seam cmdEvidence calls. setupFake stubs it to
 // "introduces nothing"; decisiongate_test.go drives decisionGateDiffAt directly.
 var decisionGateDiffFn = decisionGateDiffAt
 
-// statusgenDecisionGateFn is ONE `statusgen --decision-gate` shell, judging the
-// working tree at root against the commit base and returning the REFUSED lines it
-// printed. Production: statusgenDecisionGateAt.
+// statusgenDecisionGateFn is ONE `statusgen --decision-gate` shell: it judges the commit
+// options.rev against base and returns the REFUSED lines. Production: statusgenDecisionGateAt.
 var statusgenDecisionGateFn = statusgenDecisionGateAt
 
-// decisionGateReplacedBaseFn builds the commit the landing is judged against: the
-// worktree's HEAD with targetRepoPath holding the content the write REPLACES. A seam
-// so a test can pin what the gate is given; production: replacedBaseCommit.
-var decisionGateReplacedBaseFn = replacedBaseCommit
+// landingCommitsFn builds the two commits a landing is judged by. A seam so a test can pin
+// what the gate is given; production: landingCommits.
+var landingCommitsFn = landingCommits
 
-// decisionGateDiffAt judges one pending write against the content it REPLACES, never
-// against whatever the landing worktree happens to hold.
-//
-// The write replaces the target's content on the remote branch (replaced, present
-// when replacedExists). The landing worktree may already carry the very edit being
-// landed — the documented direct-write flow edits the tracked file in place and then
-// lands it — uncommitted, or even committed locally. Judging "the tree as it stands"
-// against "the tree with the write staged" then compares two copies of the same bytes
-// and introduces nothing, so an unruled gate: human move would land with exit 0.
-//
-// So both runs share one base: the worktree's HEAD with the target replaced by the
-// content the write replaces (a dangling commit; no ref moves). The "before" run
-// stages the replaced content over the target, the "after" run stages newContent, and
-// only the REFUSED lines present after and absent before are this landing's. Lines
-// both runs print come from other, uncommitted edits in the worktree, not from this
-// write. The stage is always reverted.
+// decisionGateDiffAt judges one pending write against the content it REPLACES on the target
+// branch, never against what the landing worktree happens to hold: that worktree may already
+// carry the edit, uncommitted or committed, and would cancel it out.
 //
 // board is the target branch's version of every board file it changed since the home's
-// commit (decisionGateBranchBoard): applied to the base and to the worktree of both
-// runs, so the judge reads the board the write lands on, not the home's older one.
+// commit (decisionGateBranchBoard), so the judge reads the board the write lands on.
 func decisionGateDiffAt(root, targetRepoPath string, replaced []byte, replacedExists bool, newContent []byte, board []boardEdit, options childOptions) (introduced []string, err error) {
-	base, err := decisionGateReplacedBaseFn(root, targetRepoPath, replaced, replacedExists, board)
+	if err := refuseLinkedHomePath(root, targetRepoPath); err != nil {
+		return nil, err
+	}
+	for _, e := range board {
+		if err := refuseLinkedHomePath(root, e.Path); err != nil {
+			return nil, err
+		}
+	}
+	base, head, err := landingCommitsFn(root, targetRepoPath, replaced, replacedExists, newContent, board, options.with)
 	if err != nil {
 		return nil, err
 	}
-	// Every path this stages must be a plain file (or absent) under real directories in
-	// the home: a link there would carry the staged bytes through to whatever it names,
-	// and a non-file entry is not the record the board reads (S-2266-7). stageBoardEdits
-	// holds the board's paths to the same rule before it writes any of them.
-	if lerr := refuseLinkedHomePath(root, targetRepoPath); lerr != nil {
-		return nil, lerr
-	}
-	abs := filepath.Join(root, filepath.FromSlash(targetRepoPath))
-	orig, rerr := os.ReadFile(abs)
-	existed := rerr == nil
-	if rerr != nil && !os.IsNotExist(rerr) {
-		return nil, deskkit.Unverifiable("cannot read local "+abs+" to stage the decision-gate check", rerr)
-	}
-	created, merr := mkdirTracked(root, filepath.Dir(abs))
-	defer removeCreatedDirs(created)
-	if merr != nil {
-		return nil, deskkit.Unverifiable("cannot create local directories under "+root+" to stage the decision-gate check", merr)
-	}
-	defer func() {
-		if existed {
-			_ = os.WriteFile(abs, orig, 0o644)
-		} else {
-			_ = os.Remove(abs)
-		}
-	}()
-	// The branch's board (every changed file but the target) stands in the worktree for
-	// both runs, as it does in the base, so only this write's own difference is judged.
-	restoreBoard, berr := stageBoardEdits(root, board)
-	if berr != nil {
-		return nil, berr
-	}
-	defer restoreBoard()
-	// Before: the replaced content in place, the same base.
-	if replacedExists {
-		if werr := os.WriteFile(abs, replaced, 0o644); werr != nil {
-			return nil, deskkit.Unverifiable("cannot stage the decision-gate check at "+abs, werr)
-		}
-	} else if rmerr := os.Remove(abs); rmerr != nil && !os.IsNotExist(rmerr) {
-		return nil, deskkit.Unverifiable("cannot clear "+abs+" to stage the decision-gate check", rmerr)
-	}
-	before, err := statusgenDecisionGateFn(root, base, options)
+	options.rev = head
+	lines, err := statusgenDecisionGateFn(root, base, options)
 	if err != nil {
 		return nil, err
-	}
-	if werr := os.WriteFile(abs, newContent, 0o644); werr != nil {
-		return nil, deskkit.Unverifiable("cannot stage the decision-gate check at "+abs, werr)
-	}
-	after, aerr := statusgenDecisionGateFn(root, base, options)
-	if aerr != nil {
-		return nil, aerr
-	}
-	had := make(map[string]bool, len(before))
-	for _, l := range before {
-		had[l] = true
 	}
 	seen := map[string]bool{}
-	for _, l := range after {
-		if had[l] || seen[l] {
-			continue
+	for _, l := range lines {
+		if !seen[l] {
+			introduced = append(introduced, l)
 		}
 		seen[l] = true
-		introduced = append(introduced, l)
 	}
 	return introduced, nil
 }
 
-// replacedBaseCommit writes (without touching any ref, the index or the worktree) a
-// commit whose tree is root's HEAD tree with targetRepoPath holding replaced — or
-// absent when !replacedExists — and returns its id. It uses a throwaway index file.
-func replacedBaseCommit(root, targetRepoPath string, replaced []byte, replacedExists bool, board []boardEdit) (string, error) {
+// landingCommits returns base, the home's HEAD with the target and the board as the branch
+// has them, and head, the write on top of it as the account that lands it.
+func landingCommits(root, targetRepoPath string, replaced []byte, replacedExists bool, newContent []byte, board, with []boardEdit) (base, head string, err error) {
+	was := append([]boardEdit{{Path: targetRepoPath, Content: replaced, Delete: !replacedExists}}, board...)
+	parent, err := landingHead(root)
+	if err != nil || parent == "" {
+		return "", "", deskkit.Unverifiable("cannot build the decision-gate base (HEAD does not resolve) in "+root, err)
+	}
+	if base, err = danglingCommit(root, parent, "deskevidence", "deskevidence@invalid", was); err != nil {
+		return "", "", err
+	}
+	head, err = landingCommit(root, base, append([]boardEdit{{Path: targetRepoPath, Content: newContent}}, with...))
+	return base, head, err
+}
+
+// landingCommit commits edits on top of parent as the verifier, the only role that lands
+// evidence. Without a commit identity for it, nobody is named: the address then belongs to
+// no account, and what depends on who committed stays could-not-check.
+func landingCommit(root, parent string, edits []boardEdit) (string, error) {
+	name, email, err := deskkit.RoleWorktreeCommitIdentity("verifier")
+	if err != nil {
+		name, email = "deskevidence", "deskevidence@invalid"
+	}
+	return danglingCommit(root, parent, name, email, edits)
+}
+
+// danglingCommit writes (without touching any ref, the index or the worktree) a commit on
+// top of parent that holds edits, and returns its id. It uses a throwaway index file.
+func danglingCommit(root, parent, name, email string, edits []boardEdit) (string, error) {
 	fail := func(what string, err error) (string, error) {
-		return "", deskkit.Unverifiable("cannot build the decision-gate base ("+what+") in "+root, err)
+		return "", deskkit.Unverifiable("cannot build the commit to judge ("+what+") in "+root, err)
 	}
 	tmp, err := os.MkdirTemp("", "deskevidence-gate-index-")
 	if err != nil {
@@ -152,8 +117,8 @@ func replacedBaseCommit(root, targetRepoPath string, replaced []byte, replacedEx
 	defer os.RemoveAll(tmp)
 	env := append(os.Environ(),
 		"GIT_INDEX_FILE="+filepath.Join(tmp, "index"),
-		"GIT_AUTHOR_NAME=deskevidence", "GIT_AUTHOR_EMAIL=deskevidence@invalid",
-		"GIT_COMMITTER_NAME=deskevidence", "GIT_COMMITTER_EMAIL=deskevidence@invalid",
+		"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email,
+		"GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+email,
 	)
 	git := func(stdin []byte, args ...string) (string, error) {
 		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
@@ -165,44 +130,28 @@ func replacedBaseCommit(root, targetRepoPath string, replaced []byte, replacedEx
 		out, cerr := cmd.Output()
 		return strings.TrimSpace(string(out)), cerr
 	}
-	head, err := landingHead(root)
-	if err != nil || head == "" {
-		return fail("HEAD does not resolve", err)
-	}
-	if _, err := git(nil, "read-tree", head); err != nil {
+	if _, err := git(nil, "read-tree", parent); err != nil {
 		return fail("read-tree", err)
 	}
-	// The base replaces each staged path with a plain blob: refuse when the home's HEAD
-	// holds that path (or a directory above it) as anything else, a link or a submodule
-	// the board would not read as a record (S-2266-7).
-	paths := []string{targetRepoPath}
-	for _, e := range board {
-		paths = append(paths, e.Path)
-	}
-	for _, p := range paths {
-		if err := headEntriesPlain(git, head, p); err != nil {
-			return "", deskkit.Unverifiable("cannot build the decision-gate base in "+root+": "+err.Error()+" (decision-gate hold, lifecycle-v1 §4.5)", nil)
+	for _, e := range edits {
+		// Each path becomes a plain blob: refuse when the parent holds it, or a directory
+		// above it, as anything else, which the board would not read as a record.
+		if err := headEntriesPlain(git, parent, e.Path); err != nil {
+			return fail(err.Error(), nil)
 		}
 	}
-	if replacedExists {
-		blob, err := git(replaced, "hash-object", "-w", "--stdin")
-		if err != nil || blob == "" {
-			return fail("hash-object", err)
-		}
-		if _, err := git(nil, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+targetRepoPath); err != nil {
-			return fail("update-index", err)
-		}
-	} else if _, err := git(nil, "update-index", "--force-remove", "--", targetRepoPath); err != nil {
-		return fail("update-index --force-remove", err)
-	}
-	for _, e := range board {
+	for _, e := range edits {
 		if e.Delete {
 			if _, err := git(nil, "update-index", "--force-remove", "--", e.Path); err != nil {
 				return fail("update-index --force-remove "+e.Path, err)
 			}
 			continue
 		}
-		blob, err := git(e.Content, "hash-object", "-w", "--stdin")
+		content := e.Content
+		if content == nil {
+			content = []byte{} // nil would leave the child without standard input
+		}
+		blob, err := git(content, "hash-object", "-w", "--stdin")
 		if err != nil || blob == "" {
 			return fail("hash-object "+e.Path, err)
 		}
@@ -214,7 +163,7 @@ func replacedBaseCommit(root, targetRepoPath string, replaced []byte, replacedEx
 	if err != nil || tree == "" {
 		return fail("write-tree", err)
 	}
-	commit, err := git([]byte("deskevidence decision-gate base\n"), "commit-tree", tree, "-p", head)
+	commit, err := git([]byte("deskevidence: a write to judge\n"), "commit-tree", tree, "-p", parent)
 	if err != nil || commit == "" {
 		return fail("commit-tree", err)
 	}
@@ -574,7 +523,7 @@ func refuseLinkedHomePath(root, rel string) error {
 
 // headEntriesPlain checks the home HEAD's entries along rel: each directory above it is a
 // tree (040000) and rel itself a plain blob (100644 or 100755), where present. git runs
-// one git command in the home (replacedBaseCommit's runner).
+// one git command in the home (danglingCommit's runner).
 //
 // `ls-tree -r -t` on rel lists the trees on the way down and rel itself, stopping at the
 // first component that is not a tree; that component, when present, is then listed on its
@@ -665,9 +614,7 @@ const decisionGateRefusedMark = " REFUSED — "
 const decisionGateWholeChange = "(board)" + decisionGateRefusedMark
 
 // statusgenDecisionGateAt shells `statusgen --root <root> --decision-gate
-// --decision-gate-base <base>` from a neutral working directory: the working tree
-// judged against base (decisionGateDiffAt passes the commit that holds the content
-// the write replaces).
+// --decision-gate-base <base> --rev <commit>` from a neutral working directory.
 //
 //   - exit 0                     → nothing refused.
 //   - exit 1 with ≥1 REFUSED line → those lines.
@@ -690,7 +637,11 @@ func statusgenDecisionGateAt(root, base string, options childOptions) ([]string,
 		// absence) are not the gate's answer.
 		return nil, deskkit.Unverifiable(fmt.Sprintf("statusgen --decision-gate at %s did not finish within %s and was killed — could-not-check", root, limit), ctx.Err())
 	}
-	return parseDecisionGateRun(root, string(out), cerr)
+	refused, err := parseDecisionGateRun(root, string(out), cerr)
+	if e, ok := cerr.(*exec.ExitError); ok && e.ExitCode() == 2 && err != nil && !options.acceptanceForge {
+		err = deskkit.Unverifiable(err.Error()+options.unasked(), err)
+	}
+	return refused, err
 }
 
 // decisionGateWaitDelay bounds how long a killed decision-gate child's output pipes are
@@ -701,11 +652,8 @@ func decisionGateWaitDelay() time.Duration { return min(2*time.Second, lockWait/
 // decisionGateDeadline is how long ONE `statusgen --decision-gate` child may run before it is
 // killed. The child runs during preparation, while this run holds the per-root preparation
 // lock that other landings wait on for at most lockWait — a check allowed to outlive that
-// bound would turn every waiter's wait into a stale-lock refusal. decisionGateDiffAt runs the
-// child TWICE (before and after), so each child's whole span — its deadline PLUS the
-// post-kill drain (decisionGateWaitDelay) — is at most HALF of lockWait, and the pair together
-// stays inside it. The audit itself is a single diff walk (well under a second on a full
-// checkout), so the bound is still wide.
+// bound would turn every waiter's wait into a stale-lock refusal. The child's whole span, its
+// deadline PLUS the post-kill drain (decisionGateWaitDelay), is at most HALF of lockWait.
 func decisionGateDeadline() time.Duration { return lockWait/2 - decisionGateWaitDelay() }
 
 // parseDecisionGateRun reads one `statusgen --decision-gate` run (split out so the

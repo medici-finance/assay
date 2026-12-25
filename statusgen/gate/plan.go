@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,7 +31,7 @@ func Reconcile(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 		}
 		now := *b
 		now.Events = slices.Clone(b.Events)
-		merges, unsure := s.undelivered()
+		merges, unsure := s.undelivered(false)
 		for _, m := range merges {
 			if m.there != nil {
 				now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by, Basis: fact.Recorded,
@@ -41,7 +42,7 @@ func Reconcile(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 			now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by,
 				Commit: m.commit.Hash, Basis: fact.Recorded, Delivery: &d})
 		}
-		if unsure != nil {
+		if unsure != nil && (unsure[0].Code != "delivery-unknown" || !s.arrived()) { // one is on record already
 			skips = append(skips, Skip{b.ID, fact.Implemented, verdict(unsure)})
 			continue
 		}
@@ -64,7 +65,7 @@ func (s *subject) arrived() bool {
 	ms, _ := s.deliveries()
 	e := s.state.Since
 	return slices.ContainsFunc(ms, func(m merge) bool {
-		return s.finishes(m) == fact.Pass && (e == nil || e.Basis != fact.Recorded || m.at.After(e.At))
+		return s.finishes(m) == fact.Pass && (s.native() || !s.onlyTitled(m)) && (e == nil || e.Basis != fact.Recorded || m.at.After(e.At))
 	})
 }
 
@@ -109,7 +110,7 @@ func (s *subject) finishes(m merge) fact.Result {
 	if e == nil {
 		return fact.Pass
 	}
-	back := s.commitOf(e, e.Commit)
+	back := s.commit(e.Commit)
 	if e.Basis == fact.Recorded {
 		back = s.landedBy(e)
 	}
@@ -156,8 +157,9 @@ func (s *subject) setBack() (back *fact.Event) {
 	return back
 }
 
-// undelivered is the landed merges that name the brief and are not on record yet.
-func (s *subject) undelivered() ([]merge, []Reason) {
+// undelivered is the landed merges that name the brief and are not on record yet, with or without
+// those it calls a part.
+func (s *subject) undelivered(parts bool) ([]merge, []Reason) {
 	known := map[string]bool{}
 	for i := range s.b.Events {
 		if e := &s.b.Events[i]; e.Kind == fact.KDelivery && e.Delivery != nil && e.Basis != fact.Inferred {
@@ -165,7 +167,7 @@ func (s *subject) undelivered() ([]merge, []Reason) {
 				known[e.Delivery.Merge] = true
 				continue
 			}
-			if c := s.commitOf(e, e.Delivery.Merge); c != nil {
+			if c := s.commit(e.Delivery.Merge); c != nil {
 				known[c.Hash] = true
 			} else if e.Delivery.Merge == "" {
 				if m, _ := s.carried(e); m != nil {
@@ -177,20 +179,24 @@ func (s *subject) undelivered() ([]merge, []Reason) {
 			}
 		}
 	}
-	return s.tied(func(m merge) bool {
+	out, unsure, _ := s.tied(parts, func(m merge) bool {
 		if m.there != nil {
 			return known[m.there.Hash] || s.counted(m)
 		}
-		return known[m.commit.Hash] || known["#"+strconv.Itoa(m.number)] || s.counted(m)
+		return !parts && s.onlyTitled(m) || known[m.commit.Hash] || known["#"+strconv.Itoa(m.number)] || s.counted(m)
 	})
+	return out, unsure
 }
 
-// tied is the landed merges with work that name the brief, but for those to be passed over.
-func (s *subject) tied(over func(merge) bool) ([]merge, []Reason) {
+// tied is the landed merges with work that name the brief, but for those to be passed over. unlisted
+// says that the forge may know of more, which matters to who asks for everyone that wrote the work.
+func (s *subject) tied(parts bool, over func(merge) bool) (out []merge, unsure, unlisted []Reason) {
 	known := map[string]bool{}
 	partial, unsure := s.partials(s.b)
 	partialsUnread := unsure != nil
-	var out []merge
+	if parts {
+		partial = nil
+	}
 	try := func(c *tree.Commit) {
 		if c == nil || known[c.Hash] || s.isLanded(c.Hash) != fact.Pass || !s.bringsWork(c) {
 			return
@@ -202,7 +208,7 @@ func (s *subject) tied(over func(merge) bool) ([]merge, []Reason) {
 			return
 		}
 		tied := s.trailered(m)
-		if s.shared(m) && !s.declared(own) {
+		if s.shared(m) && !s.declared(own) && !s.vouched(c.Hash) {
 			tied = fact.Unknown
 		}
 		switch tied {
@@ -216,22 +222,21 @@ func (s *subject) tied(over func(merge) bool) ([]merge, []Reason) {
 		out = append(out, m)
 	}
 	if s.t.Git == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	for _, id := range s.ids {
 		for _, c := range s.t.Git.Delivered[id] {
 			try(c)
 		}
 	}
-	if s.t.Forge != nil {
-		for _, pr := range s.t.Forge.PRs {
-			if pr.Merge != "" && s.named(pr.Briefs) {
-				try(s.commit(pr.Merge))
-			}
+	prs, why := s.t.Forge.ListPRs("prs")
+	for _, pr := range prs {
+		if pr.Merge != "" && s.named(pr.Briefs) {
+			try(s.commit(pr.Merge))
 		}
 	}
 	for _, c := range s.t.Git.Chain() {
-		if c.PR != 0 && s.declared(s.citeOf("", c.PR)) {
+		if s.vouched(c.Hash) || s.titled(c) || c.PR != 0 && s.declared(s.citeOf("", c.PR)) { // a note says where to look, and no more
 			try(c)
 		}
 	}
@@ -241,10 +246,16 @@ func (s *subject) tied(over func(merge) bool) ([]merge, []Reason) {
 		}
 	}
 	slices.SortFunc(out, func(a, b merge) int { return a.at.Compare(b.at) })
+	if why != "" && s.t.Forge.Asked("prs") {
+		unlisted = unknown("delivery-unknown", "operator", "the merged pull requests were not read, and one may name this brief: "+why)
+		if !slices.ContainsFunc(out, func(m merge) bool { return s.finishes(m) == fact.Pass }) { // else the history has answered
+			return out, unlisted, unlisted
+		}
+	}
 	if len(out) == 0 && partialsUnread {
 		unsure = nil // nothing landed, so an unreadable partial claim changes nothing
 	}
-	return out, unsure
+	return out, unsure, unlisted
 }
 
 // bringsWork: a merge that only touches the record is a verifier's, not a delivery.
@@ -304,8 +315,8 @@ func (s *subject) citeOf(repo string, pr int) tree.Cite {
 	return tree.Cite{Repo: strings.ToLower(repo), PR: pr}
 }
 
-// declared: the brief as it stands on main says that this pull request delivered all of it. That is
-// one more way to say which merge to look at; what the change under judgement adds is not.
+// declared: the brief as it stands on main says that this pull request delivered all of it. That
+// tells where to look, and what a merge that names several briefs held of this one; it ties nothing.
 func (s *subject) declared(c tree.Cite) bool {
 	b := s.b
 	if s.t.Base != nil {
@@ -317,11 +328,33 @@ func (s *subject) declared(c tree.Cite) bool {
 	})
 }
 
+var next = map[fact.Status]fact.Status{fact.Implemented: fact.Verified, fact.Verified: fact.Done}
+
+// needsRun are the reasons that only another run of the checks takes away.
+var needsRun = []string{"check-stale", "check-not-run", "run-unplaced"}
+
+// Hinges says whether the forge can still change the answer about a brief. In a change it can when
+// the change touches the brief; otherwise it can until something else stops the brief's next state.
+func (g *Gate) Hinges(b *tree.Brief) bool {
+	if g.base != nil {
+		was := g.before(b)
+		if was == nil || slices.Contains(g.carried(), b) {
+			return true
+		}
+		now, old := *b, *was
+		now.Stream, old.Stream = nil, nil
+		return !reflect.DeepEqual(now, old)
+	}
+	to := next[b.State.Status]
+	return to == "" || !slices.ContainsFunc(g.Decide(b.ID, to).Reasons, func(r Reason) bool {
+		return r.Result == fact.Fail || slices.Contains(needsRun, r.Code)
+	})
+}
+
 // Flip writes the next state of every brief that has earned one, and says what holds the
 // others. A brief that has earned two moves both.
 func Flip(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 	g := New(t)
-	next := map[fact.Status]fact.Status{fact.Implemented: fact.Verified, fact.Verified: fact.Done}
 	var out []fact.Event
 	var skips []Skip
 	for _, b := range g.head.all {
@@ -338,10 +371,31 @@ func Flip(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 			if to == fact.Done {
 				out = append(out, g.evidence(b, by)...)
 			}
-			out = append(out, g.moved(b, at, to, by, "every requirement holds"))
+			e := g.moved(b, at, to, by, "every requirement holds")
+			if runs := g.subject(b).proofs(); to == fact.Verified && len(runs) > 0 {
+				e.State.Run = runs[0].FileName()
+			}
+			out = append(out, e)
 		}
 	}
 	return out, skips
+}
+
+// Signed is the part of Flip that a person's yes on the forge carries, and what is wrong with a
+// closed card that carries nothing. The other moves wait for whoever says that work may close by itself.
+func Signed(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
+	g := New(t)
+	unsigned := func(id fact.ID) bool {
+		s := g.subject(t.ByID[id])
+		yes, _ := s.accepted(s.afterDelivery)
+		return yes == nil
+	}
+	events, skips := Flip(t, by)
+	return slices.DeleteFunc(events, func(e fact.Event) bool { return unsigned(e.Brief) }),
+		slices.DeleteFunc(skips, func(s Skip) bool {
+			_, wrong := g.subject(t.ByID[s.Brief]).closed()
+			return wrong == nil && unsigned(s.Brief)
+		})
 }
 
 func (g *Gate) moved(b *tree.Brief, from, to fact.Status, by fact.Actor, why string) fact.Event {
@@ -389,14 +443,15 @@ func (s *subject) forged(e *fact.Event) []Reason {
 		return unknown("forge-unread", "operator", "the pull request was not read from the forge, so the review cannot be proven")
 	}
 	pr := s.t.Forge.PRs[a.Issue]
+	reviews, read := pr.Reviews.All()
 	if strings.EqualFold(a.Repo, s.t.Repo) && a.Verdict == fact.Pass && s.mayReview(e.By) &&
 		slices.ContainsFunc(s.work(), func(m merge) bool { return m.commit != nil && m.commit.Hash == pr.Merge }) &&
-		slices.ContainsFunc(pr.Reviews, func(r tree.Review) bool {
+		slices.ContainsFunc(reviews, func(r tree.Review) bool {
 			return r.State == "APPROVED" && r.Author.UID == e.By.UID && r.Commit == e.Commit && r.At.Equal(e.At)
 		}) {
 		return s.outside(e.By)
 	}
-	if why, missing := s.t.Forge.Missing["reviews change "+strconv.Itoa(a.Issue)]; missing || !pr.BodyRead {
+	if why, missing := s.t.Forge.Missing["reviews change "+strconv.Itoa(a.Issue)]; missing || !read || !pr.BodyRead {
 		return unknown("review-unproven", "operator", strings.TrimSuffix("the reviews of the pull request were not read: "+why, ": "))
 	}
 	return fail("review-unproven", "reviewer", "the forge has no such review of a delivery of this brief")

@@ -1,8 +1,10 @@
 package tree
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -22,7 +24,7 @@ type Landing struct {
 	Work          bool      // it holds more than board, briefs and records
 }
 
-// landedThere looks up the pull requests of other repositories that open briefs and the change under
+// landedThere looks up the pull requests of other repositories that unfinished briefs and the change under
 // judgement name. One that is not found stays absent, and a rule that needs it cannot check.
 func (l *loader) landedThere(ctx context.Context) {
 	t := l.t
@@ -32,7 +34,7 @@ func (l *loader) landedThere(ctx context.Context) {
 			continue
 		}
 		for _, b := range side.ByID {
-			if b.State.Status.Rank() >= fact.Implemented.Rank() {
+			if b.State.Status.Rank() >= fact.Done.Rank() {
 				continue
 			}
 			for _, d := range b.Delivers {
@@ -52,8 +54,8 @@ func (l *loader) landedThere(ctx context.Context) {
 		}
 	}
 	for repo, prs := range byRepo {
-		dir := filepath.Join(filepath.Dir(t.Root), path.Base(repo))
-		main := t.beside(ctx, dir, repo)
+		dir := t.Clone(ctx, repo)
+		main := mainOf(ctx, dir)
 		if main == "" {
 			continue
 		}
@@ -62,10 +64,16 @@ func (l *loader) landedThere(ctx context.Context) {
 			l.gap("", fmt.Errorf("history of %s: %w", dir, err), false)
 			continue
 		}
-		for line := range strings.SplitSeq(string(out), "\n") {
+		if t.Mains == nil {
+			t.Mains = map[string][]string{}
+		}
+		key := strings.ToLower(repo)
+		for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 			hash, subject, _ := strings.Cut(line, " ")
+			t.Mains[key] = append(t.Mains[key], hash)
 			if n := subjectPR(subject); slices.Contains(prs, n) {
 				g := readHistory(ctx, dir, hash+"^1.."+hash)
+				t.Config.names(g.Commits)
 				if g.Err != nil || len(g.Commits) == 0 {
 					continue
 				}
@@ -75,21 +83,66 @@ func (l *loader) landedThere(ctx context.Context) {
 	}
 	slices.SortFunc(t.There, func(a, b Landing) int { return strings.Compare(a.Hash, b.Hash) })
 	if t.Base != nil {
-		t.Base.There = t.There
+		t.Base.There, t.Base.Mains = t.There, t.Mains
 	}
 }
 
-// beside is the main branch of the clone next to this repository, "" when it is not that one.
-func (t *Tree) beside(ctx context.Context, dir, repo string) string {
+// Clone is the folder with the clone of another repository: where DESK_ROOTS puts it, or next to
+// this one and under its name. It is "" when there is none, or when its origin does not say that it
+// is that repository.
+func (t *Tree) Clone(ctx context.Context, repo string) string {
+	dir := cmp.Or(deskRoot(repo), filepath.Join(filepath.Dir(t.Root), path.Base(repo)))
 	if up, err := git(ctx, dir, "rev-parse", "--show-prefix"); err != nil || strings.TrimSpace(string(up)) != "" {
 		return "" // git would search upwards and answer for a repository around it
 	}
-	origin, _ := git(ctx, dir, "config", "--get", "remote.origin.url")
-	known := false
-	for _, a := range t.Reg.Aliases {
-		known = known || strings.EqualFold(a.Repo, repo)
+	origin, _ := git(ctx, dir, "config", "--local", "--get", "remote.origin.url")
+	if of := t.Config.repoOf(string(origin)); !strings.EqualFold(of, repo) && (of != "" || !t.Registered(repo)) {
+		return ""
 	}
-	if of := repoOf(string(origin)); !strings.EqualFold(of, repo) && (of != "" || !known) {
+	return dir
+}
+
+// deskRoot reads the operator's own map, owner/name=folder,owner/name=folder.
+func deskRoot(repo string) string {
+	for entry := range strings.SplitSeq(os.Getenv("DESK_ROOTS"), ",") {
+		if name, dir, _ := strings.Cut(entry, "="); strings.EqualFold(strings.TrimSpace(name), repo) {
+			return strings.TrimSpace(dir)
+		}
+	}
+	return ""
+}
+
+// Registered reports a repository that the register of this one lists by name.
+func (t *Tree) Registered(repo string) bool {
+	for _, a := range t.Reg.Aliases {
+		if repo != "" && strings.EqualFold(a.Repo, repo) {
+			return true
+		}
+	}
+	return false
+}
+
+// Hides reports whether nothing here may name repo, since a reader of this repository may not know
+// of it. What nobody stated is taken for the worse: this one is public, and that one is not.
+func (t *Tree) Hides(repo string) bool {
+	own := t.visibility(t.Repo)
+	return own != "private" && own != "internal" && t.visibility(repo) != "public"
+}
+
+func (t *Tree) visibility(repo string) string {
+	if t.Config == nil {
+		return ""
+	}
+	for slug, v := range t.Config.Repos {
+		if strings.EqualFold(slug, repo) {
+			return v
+		}
+	}
+	return ""
+}
+
+func mainOf(ctx context.Context, dir string) string {
+	if dir == "" {
 		return ""
 	}
 	for _, ref := range []string{"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
@@ -118,9 +171,16 @@ func (t *Tree) landing(g *Git, c Cite) Landing {
 		}
 	}
 	if _, from, ok := strings.Cut(m.Subject, "/feat/"); ok {
-		if p := strings.Split(from, "--"); len(p) == 3 && t.ownAlias(p[0]) {
+		if p := strings.Split(from, "--"); len(p) == 3 && t.own(p[0]) {
 			x.Briefs = append(x.Briefs, fact.ID(p[1]+"/"+p[2]))
 		}
 	}
 	return x
+}
+
+// InPlaceOf: entry, of a check's repos, names with its owner a repository whose folder is this one's.
+// Laid beside the work under test it would cover it, and the check would judge the wrong files.
+func (t *Tree) InPlaceOf(entry string) bool {
+	name, _, _ := fact.ParseRepo(entry)
+	return fact.RepoSlug(entry) != "" && t.Repo != "" && strings.EqualFold(name, path.Base(t.Repo))
 }

@@ -2,49 +2,52 @@ package main
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
-	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/runner"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// regression: #6274. One dispatch, one admission, one real Verify run. Both
-// publication commands consume that run's evidence against a stateful local forge.
+// regression: #6274. One dispatch, one admission, one run: the command that the dispatcher hands
+// over lands its record where the brief is, against a stateful local forge.
 func TestDispatchPublicationHandoff(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX verifier row and local test process")
 	}
-	statusgen := buildStatusgen(t)
-	bin := filepath.Dir(statusgen)
+	landedStatusgenOnPath(t)
+	bin := t.TempDir()
 	dispatch := filepath.Join(bin, "dispatch.test")
 	build := exec.Command("go", "test", "-c", "-o", dispatch, ".")
 	build.Dir = "../deskdispatch"
 	if out, err := goquiet.Cmd(build).CombinedOutput(); err != nil {
 		t.Fatalf("build dispatcher: %v %s", err, out)
 	}
-	checker := "#!/bin/sh\nexec \"$HANDOFF_DISPATCH_TEST\" -test.run='^TestCrossRepoChecker$'\n"
-	if err := os.WriteFile(filepath.Join(bin, "deskdispatch"), []byte(checker), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("HANDOFF_DISPATCH_TEST", dispatch)
 	for _, layout := range []string{"split", "same"} {
-		t.Run(layout, func(t *testing.T) { qualifyPublication(t, bin, dispatch, layout == "split") })
+		t.Run(layout, func(t *testing.T) { qualifyPublication(t, dispatch, layout == "split") })
 	}
 }
 
-func qualifyPublication(t *testing.T, bin, dispatch string, split bool) {
+func qualifyPublication(t *testing.T, dispatch string, split bool) {
+	if split { // its checks are really run, which needs the sandbox; the variable is statusgen's
+		if err := (runner.Netns{}).Ready(t.Context()); err != nil && os.Getenv("ASSAY_TEST_SANDBOX") == "required" {
+			t.Fatal(err)
+		} else if err != nil {
+			t.Skipf("no sandbox on this machine: %v", err)
+		}
+	}
 	const tracker, brief = "example-org/tracker", vgBrief
 	for _, line := range strings.Split(fixtureRoster, "\n") {
 		if key, val, ok := strings.Cut(line, "="); ok && strings.HasPrefix(key, "ASSAY_") {
@@ -59,46 +62,60 @@ func qualifyPublication(t *testing.T, bin, dispatch string, split bool) {
 	t.Setenv("VERIFIER_MAIN_OK", "1")
 	deskkit.SetToolClass(deskkit.ClassCI)
 	t.Cleanup(func() { deskkit.SetToolClass(deskkit.ClassWrite) })
-	delivery, front := tracker, ""
+	delivery, front, board := tracker, "", "implemented"
 	if split {
-		delivery, front = "example-org/source", "deliverable_repo: source\n"
+		board = "in-progress" // the delivery is recorded after the conversion
+		delivery, front = "example-org/source", "deliverable_repo: source\ndelivery: [{in: \"source#9\", covers: full}]\n"
 	}
 	body := strings.Replace(vgBriefText(""), "---\n", "---\n"+front, 1)
 	body = strings.Replace(body, "| 1 | `true` | exit 0 |", "| 1 | `test -f delivery-marker.txt` | exit 0 |\n| 2 | `test -f required-change.txt` | exit 0 |", 1)
+	if split {
+		body = strings.Replace(body, "`test -f delivery-marker.txt`", "`test -f ../source/delivery-marker.txt`", 1)
+		body = strings.Replace(body, "required-change.txt", "source.txt", 1)
+	}
 	body = strings.Replace(body, "## Verify", "## Context\nfiles:\n- `source.txt`\n\n## Verify", 1)
-	files := map[string]string{brief: body, "docs/streams/vg/README.md": vgReadme("implemented"), "docs/streams/graph-repos.yaml": "schema: graph-repos-v1\nself: track\nrepos:\n  track:\n    repo: " + tracker + "\n  source:\n    repo: example-org/source\n", "source.txt": "tracking fixture\n"}
+	files := map[string]string{brief: body, "docs/streams/vg/README.md": vgReadme(board), "docs/streams/graph-repos.yaml": "schema: graph-repos-v1\ncell: track\nself: track\nrepos:\n  track:\n    repo: " + tracker + "\n  source:\n    repo: example-org/source\n", "source.txt": "tracking fixture\n"}
 	if !split {
 		files["delivery-marker.txt"] = "execution home\n"
 	}
 	tracking := crossLandRepo(t, tracker, files)
-	crossLandGit(t, tracking, "update-ref", "refs/fixture-decisions/4", "HEAD")
-	source := tracking
+	source, before := tracking, ""
 	if split {
-		source = crossLandRepo(t, delivery, map[string]string{brief: "# Different brief, same path\n", "source.txt": "delivery fixture\n", "delivery-marker.txt": "execution home\n"})
+		// What the checks were at the delivery is only known where the history goes back further.
+		crossLandGit(t, tracking, "commit", "--allow-empty", "-m", "go on")
+		crossLandGit(t, tracking, "update-ref", "refs/remotes/origin/main", "HEAD")
+		source, before = workNextDoor(t, delivery)
+		forgeOfCommits(t, tracker)
 	}
+	if out, err := exec.Command("statusgen", "migrate", "records-v1", "--root", tracking).CombinedOutput(); err != nil {
+		t.Fatalf("convert the tracking repository: %v %s", err, out)
+	}
+	if split {
+		record := exec.Command("statusgen", "reconcile", "--apply", "--root", tracking)
+		record.Env = append(os.Environ(), deskkit.RootsEnv+"="+delivery+"="+source)
+		if out, err := record.CombinedOutput(); err != nil {
+			t.Fatalf("record the delivery: %v %s", err, out)
+		}
+		if found, _ := filepath.Glob(filepath.Join(tracking, "docs/streams/vg/records/01/*-delivery-*.json")); len(found) != 1 {
+			t.Fatalf("records of the delivery next door: %v", found)
+		}
+	}
+	crossLandGit(t, tracking, "add", ".")
+	crossLandGit(t, tracking, "commit", "-m", "keep records")
+	crossLandGit(t, tracking, "update-ref", "refs/remotes/origin/main", "HEAD")
+	crossLandGit(t, tracking, "update-ref", "refs/fixture-decisions/4", "HEAD")
+	converted, err := os.ReadFile(filepath.Join(tracking, brief))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = string(converted)
 	sourceHead := crossLandGit(t, source, "rev-parse", "HEAD")
 	trackingHead := crossLandGit(t, tracking, "rev-parse", "HEAD")
 	api := &attestationAPI{files: map[string]string{brief: body}, head: trackingHead}
 	var prReads []string
-	changedFiles := []map[string]string{{"filename": brief, "status": "modified"}}
-	// pairedCommit applies one createCommitOnBranch write to the tracking
-	// history; it is bound once the fixture's remote exists.
-	var pairedCommit func(files map[string]string) string
-	var paired []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		enc := json.NewEncoder(w)
-		if r.Method == http.MethodPost && path == "/graphql" {
-			raw, _ := io.ReadAll(r.Body)
-			if strings.Contains(string(raw), "createCommitOnBranch") {
-				sha, ok := servePairedEvidence(t, api, raw, pairedCommit, enc)
-				if ok {
-					paired = append(paired, sha)
-				}
-				return
-			}
-			r.Body = io.NopCloser(bytes.NewReader(raw))
-		}
 		if r.Method == "GET" {
 			switch {
 			case path == "/repos/"+tracker+"/git/ref/heads/main":
@@ -132,7 +149,7 @@ func qualifyPublication(t *testing.T, bin, dispatch string, split bool) {
 					http.NotFound(w, r)
 					return
 				}
-				_ = enc.Encode(map[string]any{"status": "ahead", "ahead_by": 1, "total_commits": 1, "commits": []any{map[string]any{"sha": api.head}}, "files": changedFiles})
+				_ = enc.Encode(map[string]any{"status": "ahead", "ahead_by": 1, "total_commits": 1, "commits": []any{map[string]any{"sha": api.head}}, "files": []any{}})
 				return
 			}
 		}
@@ -165,15 +182,8 @@ func qualifyPublication(t *testing.T, bin, dispatch string, split bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Capture the literal arguments a verifier's shell would pass to deskevidence.
-	// The function stands in for the writer until the run has produced its rows.
-	capture := exec.Command("sh", "-c", "deskevidence() { printf '%s\\000' deskevidence \"$@\"; }\n"+string(command))
-	fields, err := capture.Output()
-	if err != nil {
-		t.Fatalf("cannot read the emitted outcome arguments: %v", err)
-	}
-	args := strings.Split(strings.TrimSuffix(string(fields), "\x00"), "\x00")
-	if len(args) != 8 || args[0] != "deskevidence" || args[2] != "main" || args[3] != "--outcome-record" || args[5] != "--root" || args[6] != source || args[7] != "--acceptance-forge" {
+	args := capturedArgs(t, string(command))
+	if len(args) != 8 || args[1] != tracker || args[2] != "main" || args[3] != "--run-record" || args[5] != "--root" || args[6] != source || args[7] != "--acceptance-forge" {
 		t.Fatalf("unexpected emitted command: %s", command)
 	}
 	receipt, err := deskkit.RecoverVerifierAttestation(source)
@@ -191,24 +201,15 @@ func qualifyPublication(t *testing.T, bin, dispatch string, split bool) {
 	if receipt.Binding.Source != sourceHead || receipt.Binding.Repo != tracker {
 		t.Fatalf("wrong admission: %+v", receipt.Binding)
 	}
-	t.Setenv("ASSAY_CROSS_CHECKER", "1")
-	t.Setenv("ASSAY_CROSS_API", srv.URL)
-	t.Setenv("ASSAY_CROSS_ROOT", source)
-	t.Setenv("ASSAY_CROSS_BRIEF", brief)
-	verify := exec.Command(filepath.Join(bin, "statusgen"), "verifyrun", "--brief", brief)
-	verify.Dir = source
-	verifyOut, verifyErr := verify.CombinedOutput()
-	observed, err := os.ReadFile(filepath.Join(briefRoot, brief))
-	if err != nil || !strings.Contains(string(observed), receipt.EvidenceBinding()) {
-		t.Fatalf("no bound Verify evidence: %v %s %v\n%s", verifyErr, verifyOut, err, observed)
+	if split {
+		args[4] = runNextDoor(t, dispatch, srv.URL, prompt, briefRoot)
+	} else {
+		args[4] = handoffRecord(t, body, sourceHead)
 	}
-	_, rows, ok := strings.Cut(string(observed), "## Evidence\n")
-	rows, _, _ = strings.Cut(rows, "\n## Review\n")
-	if !ok || !strings.Contains(rows, "pass") || !strings.Contains(rows, "fail") {
-		t.Fatalf("row witness: %s", observed)
+	raw, err := os.ReadFile(args[4])
+	if err != nil {
+		t.Fatal(err)
 	}
-	fragment := filepath.Join(t.TempDir(), "rows.md")
-	writeFixtureFile(t, fragment, rows)
 	remote := filepath.Join(t.TempDir(), "remote")
 	crossLandGit(t, tracking, "clone", "--no-hardlinks", tracking, remote)
 	crossLandGit(t, remote, "config", "user.name", "assay-verifier-app[bot]")
@@ -220,16 +221,6 @@ func qualifyPublication(t *testing.T, bin, dispatch string, split bool) {
 		sha := crossLandGit(t, remote, "rev-parse", "HEAD")
 		crossLandGit(t, briefRoot, "fetch", remote, "HEAD")
 		api.head = sha
-		return sha
-	}
-	pairedCommit = func(files map[string]string) string {
-		for file, content := range files {
-			writeFixtureFile(t, filepath.Join(remote, filepath.FromSlash(file)), content)
-			crossLandGit(t, remote, "add", "--", file)
-		}
-		crossLandGit(t, remote, "commit", "-m", "record verification and its read sets")
-		sha := crossLandGit(t, remote, "rev-parse", "HEAD")
-		crossLandGit(t, briefRoot, "fetch", remote, "HEAD")
 		return sha
 	}
 	oldMint := mintTokenFn
@@ -251,68 +242,55 @@ func qualifyPublication(t *testing.T, bin, dispatch string, split bool) {
 	stderr = &messages
 	t.Cleanup(func() { stderr = oldStderr })
 	land := func(argv ...string) int { messages.Reset(); return run(argv) }
-	landBase := crossLandGit(t, remote, "rev-parse", "HEAD")
-	code := land(tracker, "main", "--root", source, "--brief-path", brief, "--evidence-file", fragment)
-	digests := readSetDigests([]byte(rows))
-	if len(digests) == 0 {
-		if code != 0 || len(api.puts) != 1 || api.puts[0].File != brief || len(paired) != 0 {
-			t.Fatalf("single-file Evidence: exit %d, writes %v, paired %v: %s", code, api.puts, paired, &messages)
-		}
-	} else {
-		// regression: #2026. A row naming read-set files lands with exactly
-		// those files, copied from the run's state directory, in one commit
-		// parented on the inspected head; never through the one-file Contents API.
-		if code != 0 || len(api.puts) != 0 || len(paired) != 1 {
-			t.Fatalf("paired Evidence: exit %d, contents writes %v, paired commits %v: %s\nunexpected=%v", code, api.puts, paired, &messages, api.unexpected)
-		}
-		admitted, err := deskkit.CheckVerifierEvidence(source, tracker, brief)
-		if err != nil || admitted.EvidenceBinding() != receipt.EvidenceBinding() {
-			t.Fatalf("paired Evidence did not retain the admitted run: %v", err)
-		}
-		if err := admitted.CheckEvidenceContent(brief, observed, nil); err != nil {
-			t.Fatal(err)
-		}
-		changedFiles = append(changedFiles, checkPairedEvidenceCommit(t, remote, source, brief, landBase, paired[0], digests)...)
-	}
-	if !strings.Contains(api.files[brief], receipt.EvidenceBinding()) {
-		t.Fatal("tracking history lost the dispatched Evidence binding")
-	}
-	t.Logf("tracking Evidence landed with %d recorder files", len(digests))
-	beforeOutcome := len(api.puts)
-	sha := crossLandGit(t, remote, "rev-parse", "HEAD")
-	writeFixtureFile(t, filepath.Join(briefRoot, brief), api.files[brief])
-	record := map[string]any{
-		"ts": "2000-01-01T00:02:00Z", "started": "2000-01-01T00:00:00Z", "finished": "2000-01-01T00:01:00Z",
-		"brief": "vg/01", "outcome": "verify-fail", "verifier_tier": "strong", "rows_passed": 1, "rows_total": 2,
-		"sha": sha, "blocker_kind": "implementation", "blocker_ref": "#7", "prs": []any{jpr(delivery, 9, sourceHead)},
-	}
-	raw, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	args[4] = strings.Replace(args[4], "<file>", "handoff", 1)
-	writeFixtureFile(t, args[4], string(raw))
-	if n := land(args[1:]...); n != 0 {
-		t.Fatalf("emitted outcome to %s exited %d: %s\nunexpected=%v", args[1], n, &messages, api.unexpected)
-	}
-	if len(api.puts) != beforeOutcome+1 || api.branch != "main" || len(prReads) == 0 {
-		t.Fatalf("missing publication or delivery read: writes=%v branch=%s reads=%v", api.puts, api.branch, prReads)
-	}
-	for _, read := range prReads {
-		if read != "/repos/"+delivery+"/pulls/9" {
-			t.Fatalf("delivery PR read from %s", read)
+	if split {
+		// The attacks land nothing, and the run itself lands after them.
+		for name, c := range map[string]struct {
+			record   string
+			do, undo []string
+			want     int
+		}{
+			"the neighbour before the work": {record: strings.ReplaceAll(string(raw), sourceHead, before), want: deskkit.ExitRefused},
+			"a commit nobody has":           {record: strings.ReplaceAll(string(raw), sourceHead, strings.Repeat("d", 40)), want: deskkit.ExitUnverifiable},
+			"the home left at an old state": {do: []string{"checkout", "-q", "--detach", before}, undo: []string{"checkout", "-q", "--detach", sourceHead}, want: deskkit.ExitRefused},
+			"a home with another origin": {do: []string{"remote", "set-url", "origin", "https://github.com/example-org/agents.git"},
+				undo: []string{"remote", "set-url", "origin", "https://github.com/" + delivery + ".git"}, want: deskkit.ExitRefused},
+		} {
+			attack := append([]string(nil), args[1:]...)
+			if c.record != "" {
+				attack[3] = filepath.Join(t.TempDir(), "run.json")
+				writeFixtureFile(t, attack[3], c.record)
+			}
+			if c.do != nil {
+				crossLandGit(t, source, c.do...)
+			}
+			if n := land(attack...); n != c.want || len(api.puts) != 0 {
+				t.Errorf("%s: exit %d, writes %v: %s", name, n, api.puts, &messages)
+			}
+			if c.undo != nil {
+				crossLandGit(t, source, c.undo...)
+			}
 		}
 	}
-	if args[1] != tracker || !strings.HasPrefix(api.puts[beforeOutcome].File, "docs/streams/verify-outcomes/vg/01-") {
-		t.Fatalf("writes=%+v branch=%s PR reads=%v", api.puts, api.branch, prReads)
+	if n := land(args[1:]...); n != 0 || len(api.puts) != 1 || api.branch != "main" {
+		t.Fatalf("emitted command exited %d, writes %v: %s\nunexpected=%v", n, api.puts, &messages, api.unexpected)
 	}
-	var landed deskkit.WakeReceipt
-	if err := json.Unmarshal([]byte(api.puts[beforeOutcome].Content), &landed); err != nil || landed.SHA != sha {
-		t.Fatalf("outcome lost Evidence SHA: %v %+v", err, landed)
+	if got := api.puts[0]; !strings.HasPrefix(got.File, "docs/streams/vg/records/01/") || got.Content != string(raw) {
+		t.Fatalf("landed %+v", got)
 	}
-	sourceKey := deskkit.InputKeyRepoSourcePrefix + delivery
-	if split && landed.Inputs[sourceKey] != sourceHead {
-		t.Fatalf("outcome lost delivery revision: %+v", landed.Inputs)
+	if split {
+		flip := filepath.Join(t.TempDir(), "flip")
+		crossLandGit(t, tracking, "clone", "-q", "--no-hardlinks", remote, flip)
+		crossLandGit(t, flip, "remote", "set-url", "origin", "https://github.com/"+tracker+".git")
+		crossLandGit(t, flip, "checkout", "-q", "-B", "flip", api.head)
+		crossLandGit(t, flip, "update-ref", "refs/remotes/origin/main", api.head)
+		t.Setenv(deskkit.CheckoutsEnv, delivery+"="+source)
+		if n := land("flip", "--root", flip, "--brief", "vg/01", "--sha", trackingHead); n != 0 {
+			t.Fatalf("flip: exit %d: %s", n, &messages)
+		}
+		if got := crossLandGit(t, flip, "show", "--format=", "--name-only", "HEAD"); !strings.HasPrefix(got, "docs/streams/vg/records/01/") || !strings.Contains(got, "-state-") {
+			t.Fatalf("the flip committed %q", got)
+		}
+		return
 	}
 	missing := append([]string(nil), args[1:]...)
 	missing[5] = filepath.Join(t.TempDir(), "missing")
@@ -323,106 +301,115 @@ func qualifyPublication(t *testing.T, bin, dispatch string, split bool) {
 	if n := land(args[1:]...); n != deskkit.ExitRefused || !strings.Contains(messages.String(), "attested detached source commit") {
 		t.Fatalf("moved revision: got %d %s", n, &messages)
 	}
-	if len(api.puts) != beforeOutcome+1 {
+	if len(api.puts) != 1 {
 		t.Fatalf("refused publication wrote: %+v", api.puts)
 	}
 }
 
-// servePairedEvidence answers the paired write's createCommitOnBranch: it
-// refuses a parent other than the branch head the fixture holds, then applies
-// every addition as one commit through commit and returns its receipt.
-func servePairedEvidence(t *testing.T, api *attestationAPI, raw []byte, commit func(map[string]string) string, enc *json.Encoder) (string, bool) {
+// capturedArgs are the literal arguments that a verifier's shell would pass to deskevidence.
+func capturedArgs(t *testing.T, command string) []string {
 	t.Helper()
-	var in struct {
-		Variables struct {
-			Input struct {
-				Branch          struct{ BranchName string }
-				ExpectedHeadOid string
-				FileChanges     struct {
-					Additions []struct{ Path, Contents string }
-				}
-			}
-		}
+	command = strings.ReplaceAll(command, "<absolute path>", "/record.json") // the one part that the verifier fills in
+	fields, err := exec.Command("sh", "-c", "deskevidence() { printf '%s\\000' deskevidence \"$@\"; }\n"+command).Output()
+	if err != nil {
+		t.Fatalf("cannot read the emitted arguments: %v", err)
 	}
-	if err := json.Unmarshal(raw, &in); err != nil || commit == nil {
-		t.Errorf("paired write before the fixture can take it: %v", err)
-		_ = enc.Encode(map[string]any{"errors": []any{map[string]any{"type": "UNPROCESSABLE"}}})
-		return "", false
-	}
-	input := in.Variables.Input
-	api.mu.Lock()
-	head := api.head
-	api.mu.Unlock()
-	if input.Branch.BranchName != "main" || input.ExpectedHeadOid != head {
-		_ = enc.Encode(map[string]any{"errors": []any{map[string]any{"type": "STALE_DATA"}}})
-		return "", false
-	}
-	files := map[string]string{}
-	for _, a := range input.FileChanges.Additions {
-		data, err := base64.StdEncoding.DecodeString(a.Contents)
-		if err != nil {
-			t.Errorf("paired addition %s: %v", a.Path, err)
-			_ = enc.Encode(map[string]any{"errors": []any{map[string]any{"type": "UNPROCESSABLE"}}})
-			return "", false
-		}
-		files[a.Path] = string(data)
-	}
-	sha := commit(files)
-	api.mu.Lock()
-	for path, data := range files {
-		api.files[path] = data
-	}
-	if api.commits == nil {
-		api.commits = map[string]bool{}
-	}
-	api.commits[sha] = true
-	api.head = sha
-	api.mu.Unlock()
-	_ = enc.Encode(map[string]any{"data": map[string]any{"createCommitOnBranch": map[string]any{
-		"commit": map[string]any{"oid": sha, "parents": map[string]any{"nodes": []any{map[string]any{"oid": head}}}}}}})
-	return sha, true
+	return strings.Split(strings.TrimSuffix(string(fields), "\x00"), "\x00")
 }
 
-// checkPairedEvidenceCommit reads the landed commit back from the tracking
-// history: its parent is the head the landing inspected, it changes the brief,
-// and it introduces exactly the read-set files the witnesses name, each holding
-// the recorder bytes from the execution worktree's Git directory.
-func checkPairedEvidenceCommit(t *testing.T, remote, source, brief, base, sha string, digests []string) []map[string]string {
+// handoffRecord writes the record of a run that passed every check, outside the home.
+func handoffRecord(t *testing.T, brief, commit string) string {
 	t.Helper()
-	if got := crossLandGit(t, remote, "rev-parse", sha+"^"); got != base {
-		t.Fatalf("paired Evidence commit %s is parented on %s; want the inspected head %s", sha, got, base)
+	checks, native, err := briefstore.Checks(brief)
+	if err != nil || !native {
+		t.Fatalf("the converted brief has no checks: %v", err)
 	}
-	prior, err := gitShowAt(remote, base, brief)
-	if err != nil || len(readSetDigests(prior)) != 0 {
-		t.Fatalf("parent of paired Evidence already names a read set or is unreadable: %v", err)
+	who, _ := deskkit.EffectiveConfig().RoleBotIdentity("verifier")
+	principal, err := runPerson("example-org/tracker")
+	if err != nil {
+		t.Fatal(err)
 	}
-	state := crossLandGit(t, source, "rev-parse", "--absolute-git-dir")
-	want := map[string]bool{}
-	var additions []map[string]string
-	for _, d := range digests {
-		data, err := os.ReadFile(filepath.Join(state, evaluation.ReadSetStateDir, d))
-		if err != nil || evaluation.ReadSetDigest(data) != d {
-			t.Fatalf("recorder bytes for %s: %v", d, err)
-		}
-		path := evaluation.ReadSetPath(filepath.ToSlash(filepath.Dir(brief)), d)
-		got, err := gitShowAt(remote, sha, path)
-		if err != nil || string(got) != string(data) {
-			t.Fatalf("paired Evidence blob %s differs from the recorder's: %v", path, err)
-		}
-		want[path] = true
-		additions = append(additions, map[string]string{"filename": path, "status": "added"})
+	e := fact.Event{V: 1, Kind: fact.KRun, Brief: "vg/01", At: time.Date(2026, 9, 7, 2, 0, 0, 0, time.UTC), Commit: commit, Basis: fact.Recorded,
+		By: fact.Actor{UID: who.ID, Login: deskkit.RoleAppLoginOrEmpty("verifier"), For: principal}, Run: &fact.Run{Verdict: fact.Pass, Tier: "strong", Model: "gpt-6-astra"}}
+	for _, c := range checks {
+		e.Run.Checks = append(e.Run.Checks, fact.CheckResult{ID: c.ID, Hash: c.Hash(), Result: fact.Pass})
 	}
-	added := strings.Split(crossLandGit(t, remote, "diff", "--diff-filter=A", "--name-only", base, sha), "\n")
-	if len(added) != len(want) {
-		t.Fatalf("Evidence commit introduced %v for %d read sets", added, len(want))
+	raw, err := json.MarshalIndent(e, "", "  ")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, path := range added {
-		if !want[path] {
-			t.Fatalf("unexpected path in Evidence commit: %q", path)
-		}
+	file := filepath.Join(t.TempDir(), "run.json")
+	writeFixtureFile(t, file, string(raw)+"\n")
+	return file
+}
+
+// workNextDoor is a repository whose second commit is the work, and the commit before it.
+func workNextDoor(t *testing.T, repo string) (root, before string) {
+	t.Helper()
+	root = crossLandRepo(t, repo, map[string]string{vgBrief: "# Different brief, same path\n", "source.txt": "delivery fixture\n"})
+	before = crossLandGit(t, root, "rev-parse", "HEAD")
+	writeFixtureFile(t, filepath.Join(root, "delivery-marker.txt"), "execution home\n")
+	crossLandGit(t, root, "add", ".")
+	who, _ := deskkit.EffectiveConfig().RoleBotIdentity("worker")
+	name := deskkit.RoleAppLoginOrEmpty("worker")
+	crossLandGit(t, root, "-c", "user.name="+name, "-c", "user.email="+strconv.FormatInt(who.ID, 10)+"+"+name+"@users.noreply.github.com", "commit", "-m", "do the work (#9)\n\nBrief: track:vg/01")
+	crossLandGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+	return root, before
+}
+
+// forgeOfCommits puts a deskread beside statusgen that says of the caller, and of each commit it
+// is asked about, that it is the verifier's.
+func forgeOfCommits(t *testing.T, repo string) {
+	t.Helper()
+	who, _ := deskkit.EffectiveConfig().RoleBotIdentity("verifier")
+	bin, err := exec.LookPath("statusgen") // which starts a deskread of its own folder only
+	if err != nil {
+		t.Fatal(err)
 	}
-	if changed := crossLandGit(t, remote, "diff", "--diff-filter=M", "--name-only", base, sha); changed != brief {
-		t.Fatalf("Evidence commit modified %q; want only %s", changed, brief)
+	me := `{"login":"` + deskkit.RoleAppLoginOrEmpty("verifier") + `","id":` + strconv.FormatInt(who.ID, 10) + `,"type":"Bot"}`
+	script := `#!/bin/sh
+case "$1" in
+self) echo '{"schema":1,"repos":[{"repo":"` + repo + `","self":` + me + `}]}' ;;
+commit)
+	found=
+	while [ $# -gt 0 ]; do
+		[ "$1" = --sha ] && found="$found${found:+,}{\"repo\":\"` + repo + `\",\"sha\":\"$2\",\"verified\":true,\"changes\":[],\"author\":` + strings.ReplaceAll(me, `"`, `\"`) + `,\"committer\":` + strings.ReplaceAll(me, `"`, `\"`) + `}"
+		shift
+	done
+	echo "{\"schema\":1,\"commits\":[$found]}" ;;
+changes) echo '{"schema":1,"repos":[{"repo":"` + repo + `","changes":[]}]}' ;;
+*) echo "no such read here: $*" >&2; exit 1 ;;
+esac
+`
+	tool := filepath.Join(filepath.Dir(bin), "deskread")
+	_ = os.Remove(tool) // it may be a link to this very test program
+	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	return additions
+}
+
+// runNextDoor gives the emitted command to deskdispatch and returns the record, moved out of the
+// checkout that it was written in.
+func runNextDoor(t *testing.T, dispatch, api, prompt, briefRoot string) string {
+	t.Helper()
+	call := exec.Command(dispatch, "-test.run=^TestPublicationHandoffRun$", "-test.v", "--", api, prompt)
+	out, err := call.CombinedOutput()
+	t.Logf("%s", out)
+	if err != nil {
+		t.Fatalf("run: %v %s", err, out)
+	}
+	found, _ := filepath.Glob(filepath.Join(briefRoot, "docs/streams/vg/records/01/*-run-*.json"))
+	if len(found) != 1 {
+		t.Fatalf("records of a run: %v\n%s", found, out)
+	}
+	file := filepath.Join(t.TempDir(), "run.json")
+	raw, err := os.ReadFile(found[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFixtureFile(t, file, string(raw))
+	if err := os.Remove(found[0]); err != nil {
+		t.Fatal(err)
+	}
+	return file
 }

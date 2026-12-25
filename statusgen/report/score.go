@@ -26,7 +26,7 @@ func scored(name string, share float64) part {
 // band is where the slow and the fast tenth of the past observations lie.
 type band struct {
 	lo, hi float64
-	n      int
+	n      int // -1 = could not be read
 }
 
 func bandOf(s items, per float64) band {
@@ -36,7 +36,10 @@ func bandOf(s items, per float64) band {
 func (b band) ok() bool { return b.n >= fewest }
 
 func (b band) obj() Obj {
-	if !b.ok() {
+	switch {
+	case b.n < 0:
+		return Obj{{"n", nil}, {"state", stateUnknown}}
+	case !b.ok():
 		return Obj{{"n", b.n}, {"state", stateUnknown}}
 	}
 	return Obj{{"band_lo", b.lo}, {"band_hi", b.hi}, {"n", b.n}, {"state", stateOK}}
@@ -75,7 +78,9 @@ func score(x *Q) Obj {
 		subs = append(subs, Field{p.name, o})
 	}
 	out := x.head()
-	if n == 0 {
+	if why := x.unread(partHistory, partChanges, partQuestions, partFindings); why != "" {
+		out = append(out, Field{"state", stateUnknown}, Field{"reason", why}, Field{"score", nil})
+	} else if n == 0 {
 		out = append(out, Field{"state", stateUnknown}, Field{"score", nil})
 	} else {
 		out = append(out, Field{"state", stateOK}, Field{"score", round(math.Pow(product, 1/float64(n)), 10)})
@@ -90,9 +95,12 @@ func score(x *Q) Obj {
 
 func (x *Q) speed(from time.Time, inputs, bands *Obj) part {
 	now, past := finished(x, x.Since, x.Until, leadDays).known(), bandOf(finished(x, from, x.Until, leadDays), 10)
+	if x.unread(partHistory) != "" {
+		past.n = -1
+	}
 	*bands = append(*bands, Field{"speed", past.obj()})
-	if len(now) == 0 || x.Unread[partHistory] != "" {
-		*inputs = append(*inputs, Field{"speed", Obj{{"n", 0}, {"state", stateUnknown}}})
+	if len(now) == 0 || past.n < 0 {
+		*inputs = append(*inputs, Field{"speed", band{n: min(0, past.n)}.obj()})
 		return part{name: "speed", why: "speed: nothing with a known start was finished in the window"}
 	}
 	mid := round(now.median(), 10)
@@ -116,6 +124,9 @@ func (x *Q) quality(inputs *Obj) part {
 	n, _ := a.Get("n").(int)
 	good, _ := a.Get("first_pass").(int)
 	in := Obj{{"first_pass", good}, {"n", n}}
+	if a.Get("n") == nil {
+		in = Obj{{"first_pass", nil}, {"n", nil}}
+	}
 	if n == 0 {
 		*inputs = append(*inputs, Field{"quality", append(in, Field{"state", stateUnknown})})
 		return part{name: "quality", why: "quality: no finished brief with a readable pull request"}
@@ -129,10 +140,17 @@ func (x *Q) quality(inputs *Obj) part {
 func (x *Q) worth(from time.Time, inputs, bands *Obj) part {
 	done := finished(x, x.Since, x.Until, points).in("authored").sum()
 	in := Obj{{"throughput_points", done}}
+	if x.unread(partHistory) != "" {
+		in = Obj{{"throughput_points", nil}}
+	}
 	waited := x.waited(x.Since, x.Until)
-	if x.Unread[partQuestions] != "" || waited == 0 {
+	if x.unread(partQuestions, partHistory) != "" || waited == 0 {
 		*inputs = append(*inputs, Field{"value", append(in, Field{"state", stateUnknown})})
-		*bands = append(*bands, Field{"value", band{}.obj()})
+		none := band{}
+		if x.unread(partQuestions, partHistory) != "" {
+			none.n = -1
+		}
+		*bands = append(*bands, Field{"value", none.obj()})
 		return part{name: "value", why: "value: no answered question to a person could be read in the window"}
 	}
 	var weeks items

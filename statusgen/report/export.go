@@ -148,6 +148,8 @@ type Bug struct {
 
 // Parts of the export that can be missing.
 const (
+	partBriefs    = "briefs" // some stream or brief on the board
+	partFindings  = "findings"
 	partHistory   = "history"
 	partIntervals = "intervals"
 	partBugs      = "bugs"
@@ -156,8 +158,6 @@ const (
 	partIntake    = "intake"
 	partQueues    = "queues"
 )
-
-const decisionLabel = "needs-decision"
 
 // Sources is what the caller read besides the tree.
 type Sources struct {
@@ -184,14 +184,24 @@ func Of(t *tree.Tree, src Sources) *Export {
 	}
 	x.Findings, x.Intake, x.Decisions = entries(t.Reg.Findings), entries(t.Reg.Intake), entries(t.Reg.Decisions)
 	for _, g := range t.Gaps {
-		for part, name := range map[string]string{partHistory: "docs/streams/.history.jsonl", partIntake: "docs/streams/intake"} {
-			if g.Path == name || strings.HasPrefix(g.Path, name+"/") || strings.EqualFold(g.Path, name+".md") {
-				x.Unread[part] = g.Why
+		part := ""
+		for name, at := range map[string]string{partHistory: "docs/streams/.history.jsonl", partIntake: "docs/streams/intake", partFindings: "docs/streams/findings"} {
+			if g.Path == at || strings.HasPrefix(g.Path, at+"/") || strings.HasPrefix(g.Path, at+":") || strings.EqualFold(g.Path, at+".md") {
+				part = name
 			}
+		}
+		if part == "" && g.Blocks {
+			part = partBriefs
+		}
+		if part != "" {
+			x.Unread[part] = g.Path + ": " + g.Why
 		}
 	}
 	if src.Queues == nil {
 		x.Unread[partQueues] = "the board was not asked"
+	}
+	if src.Timing == nil {
+		x.Unread[partIntervals] = "nothing records them here"
 	}
 	var err error
 	if x.Intervals, err = readIntervals(src.Timing); err != nil {
@@ -295,6 +305,16 @@ func readIntervals(raw []byte) ([]Interval, error) {
 	return out, nil
 }
 
+// labelled are the issues of one list, or why they are not known.
+func labelled(f *tree.Forge, l tree.List[int], area string) ([]int, string) {
+	nums, read := l.All()
+	why := f.Unread(area)
+	if !read && why == "" {
+		why = "the forge was not asked for them"
+	}
+	return nums, why
+}
+
 func (x *Export) forge(f *tree.Forge, delivered map[int][]fact.ID) {
 	if f == nil {
 		for _, part := range []string{partChanges, partQuestions, partBugs} {
@@ -302,22 +322,22 @@ func (x *Export) forge(f *tree.Forge, delivered map[int][]fact.ID) {
 		}
 		return
 	}
-	for _, m := range []struct{ part, area string }{
-		{partChanges, "prs"}, {partChanges, tree.OlderPRs}, {partQuestions, "issues"}, {partQuestions, "closed-issues"}, {partChanges, "all"}, {partQuestions, "all"},
-		{partBugs, tree.BugIssues}, {partBugs, "all"},
-	} {
-		if why := f.Missing[m.area]; why != "" {
-			x.Unread[m.part] = why
+	prs, noChanges := f.ListPRs("prs", tree.OlderPRs)
+	bugs, noBugs := labelled(f, f.Bugs, tree.BugIssues)
+	questions, noQuestions := labelled(f, f.Decisions, tree.DecisionIssues)
+	for part, why := range map[string]string{partChanges: noChanges, partQuestions: noQuestions, partBugs: noBugs} {
+		if why != "" {
+			x.Unread[part] = why
 		}
 	}
-	for _, p := range f.PRs {
+	for _, p := range prs {
 		if p.MergedAt.IsZero() {
 			continue
 		}
 		c := Change{Number: p.Number, Merged: p.MergedAt.UTC(), Author: fact.Actor{Kind: p.Author.Kind}, Briefs: delivered[p.Number]}
-		if p.Reviews != nil {
+		if reviews, read := p.Reviews.All(); read {
 			c.Sent = new(int)
-			for _, r := range p.Reviews {
+			for _, r := range reviews {
 				if r.State == "CHANGES_REQUESTED" {
 					*c.Sent++
 				}
@@ -326,16 +346,15 @@ func (x *Export) forge(f *tree.Forge, delivered map[int][]fact.ID) {
 		x.Changes = append(x.Changes, c)
 	}
 	slices.SortFunc(x.Changes, func(a, b Change) int { return a.Number - b.Number })
-	if f.Bugs == nil && x.Unread[partBugs] == "" {
-		x.Unread[partBugs] = "the forge was not asked for them"
-	}
-	for _, n := range f.Bugs {
+	for _, n := range bugs {
 		x.Bugs = append(x.Bugs, Bug{n, f.Issues[n].Created.UTC()})
 	}
-	for _, i := range f.Issues {
-		if slices.Contains(i.Labels, decisionLabel) {
-			x.Questions = append(x.Questions, Question{i.Number, i.Created.UTC(), i.Closed.UTC()})
+	for _, n := range questions {
+		i := f.Issues[n]
+		if i.State == "closed" && i.Closed.IsZero() {
+			x.Unread[partQuestions] = "the read does not say when a question was closed"
 		}
+		x.Questions = append(x.Questions, Question{n, i.Created.UTC(), i.Closed.UTC()})
 	}
 	slices.SortFunc(x.Questions, func(a, b Question) int { return a.Number - b.Number })
 }

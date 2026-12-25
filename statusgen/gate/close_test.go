@@ -40,34 +40,34 @@ func closable(holds ...tree.Hold) (*world, *tree.Brief, *tree.Issue) {
 
 // card raises the sign-off card that is due.
 func (w *world) card(b *tree.Brief) *tree.Issue {
-	i := slices.IndexFunc(cards.Plan(w.Tree, cards.Acceptance, ""), func(c cards.Card) bool { return c.Brief == b.Name })
+	i := slices.IndexFunc(cards.Plan(w.Tree, cards.Acceptance, "", New(w.Tree)), func(c cards.Card) bool { return c.Brief == b.Name })
 	if i < 0 {
 		panic("no card is due")
 	}
 	w.n++
 	n := 200 + w.n
-	w.Forge.Issues[n] = &tree.Issue{Number: n, Body: cards.Plan(w.Tree, cards.Acceptance, "")[i].Body, State: "open", Author: writer, Created: w.at(w.n),
-		Comments: []tree.Comment{}, History: true, StatesRead: true}
+	w.Forge.Issues[n] = &tree.Issue{Number: n, Body: cards.Plan(w.Tree, cards.Acceptance, "", New(w.Tree))[i].Body, State: "open", Author: writer, Created: w.at(w.n),
+		Comments: tree.Read[tree.Comment](), States: tree.Read[tree.StateEvent](), History: true}
 	return w.Forge.Issues[n]
 }
 
 func (w *world) close(i *tree.Issue, by fact.Actor) *tree.StateEvent {
 	w.n++
 	i.State = "closed"
-	i.States = append(i.States, tree.StateEvent{Closed: true, By: by, At: w.at(w.n), Reason: "completed", Via: tree.ByHand})
-	return &i.States[len(i.States)-1]
+	i.States.Add(tree.StateEvent{Closed: true, By: by, At: w.at(w.n), Reason: "completed", Via: tree.ByHand})
+	return last(i.States)
 }
 
 func (w *world) reopen(i *tree.Issue, by fact.Actor) {
 	w.n++
 	i.State = "open"
-	i.States = append(i.States, tree.StateEvent{By: by, At: w.at(w.n)})
+	i.States.Add(tree.StateEvent{By: by, At: w.at(w.n)})
 }
 
 func (w *world) comment(i *tree.Issue, by fact.Actor, body string) *tree.Comment {
 	w.n++
-	i.Comments = append(i.Comments, tree.Comment{ID: int64(5000 + w.n), Author: by, Body: body, At: w.at(w.n)})
-	return &i.Comments[len(i.Comments)-1]
+	i.Comments.Add(tree.Comment{ID: int64(5000 + w.n), Author: by, Body: body, At: w.at(w.n)})
+	return last(i.Comments)
 }
 
 func remarks() []tree.Hold {
@@ -111,9 +111,50 @@ func TestClosingTheCardApprovesTheDelivery(t *testing.T) {
 	}
 }
 
+// The scheduled job records what a person signed off, and closes nothing by itself.
+func TestSignedLeavesTheRestAlone(t *testing.T) {
+	w, b, card := closable()
+	m := w.brief("02", nil)
+	w.deliver(m, builder)
+	w.review(m, reviewer)
+	w.state(m, fact.Implemented)
+	w.pass(m)
+	allowed(t, w, m.ID, fact.Verified)
+	if evs, skips := Signed(w.Tree, writer); len(evs)+len(skips) != 0 {
+		t.Errorf("nobody signed anything: %v, %v", evs, skips)
+	}
+	w.close(card, ada)
+	evs, skips := Signed(w.Tree, writer)
+	if len(evs) == 0 || evs[len(evs)-1].State == nil || evs[len(evs)-1].State.To != fact.Done || len(skips) != 0 ||
+		slices.ContainsFunc(evs, func(e fact.Event) bool { return e.Brief != b.ID }) {
+		t.Errorf("after the close: %v, %v", evs, skips)
+	}
+	w.comment(card, ada, "Only if A5 is fixed.")
+	evs, skips = Signed(w.Tree, writer)
+	if slices.ContainsFunc(evs, func(e fact.Event) bool { return e.State == nil || e.State.To == fact.Done }) || len(skips) != 1 || skips[0].Brief != b.ID || !has(skips[0].Verdict.Reasons, "card-remarked") {
+		t.Errorf("after a remark: %v, %v", evs, skips)
+	}
+}
+
+// Who closes the card may have talked on it before: the close is the later act.
+func TestTheCloserMayComment(t *testing.T) {
+	w, b, card := closable(remarks()...)
+	w.comment(card, ada, "I read the log. No findings; hold x/02 is another matter.\n\n> Hold this?")
+	early := w.comment(card, ada, "hold x/02 for now")
+	early.Edited, early.EditedAt = true, early.At.Add(time.Second)
+	c := *w.close(card, ada)
+	w.comment(card, ada, "and closed").At = c.At
+	allowed(t, w, b.ID, fact.Done)
+	w.comment(card, ada, "Only if A5 is fixed.")
+	refused(t, w, b.ID, fact.Done, "card-remarked")
+}
+
 func TestATypedLineOnTheCardCounts(t *testing.T) {
 	w, b, card := closable(remarks()...)
-	w.comment(card, ada, "Fine by me.\n\napprove x/01 delivery "+tree.HoldsDigest(b.Holds))
+	line := "approve x/01 delivery " + tree.HoldsDigest(b.Holds)
+	w.comment(card, ada, "Fine by me.\n\n"+line)
+	refused(t, w, b.ID, fact.Done, "comment-unclear")
+	w.comment(card, ada, line)
 	allowed(t, w, b.ID, fact.Done)
 	w.say(b, ada, "hold x/01 delivery")
 	refused(t, w, b.ID, fact.Done, "approval-refused")
@@ -121,7 +162,7 @@ func TestATypedLineOnTheCardCounts(t *testing.T) {
 
 func TestACloseThatDoesNotCount(t *testing.T) {
 	bot := fact.Actor{Login: "helper", UID: 77, Kind: "app"}
-	last := func(i *tree.Issue) *tree.StateEvent { return &i.States[len(i.States)-1] }
+	last := func(i *tree.Issue) *tree.StateEvent { return last(i.States) }
 	for name, c := range map[string]struct {
 		do   func(*world, *tree.Brief, *tree.Issue)
 		code string
@@ -165,7 +206,7 @@ func TestACloseThatDoesNotCount(t *testing.T) {
 		"closed, and reopened by the workflow":   {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada); w.reopen(i, writer) }, "holds-unruled"},
 		"reopened, then closed by a bot":         {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada); w.reopen(i, writer); w.close(i, bot) }, "not-human"},
 		"the forge says closed, the log open":    {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada); w.reopen(i, writer); i.State = "closed" }, "card-unread"},
-		"the log was not read":                   {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada); i.States, i.StatesRead = nil, false }, "card-unread"},
+		"the log was not read":                   {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada); i.States = tree.List[tree.StateEvent]{} }, "card-unread"},
 		"the cards were not listed":              {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada); w.Forge.Missing["cards"] = "refused" }, "card-unread"},
 		"a merge that names the card closed it":  {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada).Via = "change" }, "closed-by-merge"},
 		"a commit that names the card closed it": {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada).Via = "commit" }, "closed-by-merge"},
@@ -176,8 +217,40 @@ func TestACloseThatDoesNotCount(t *testing.T) {
 			w.close(i, ada)
 			w.comment(i, ada, "Only once A5 is fixed.")
 		}, "card-remarked"},
-		"closed with a no": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+		"closed over a no": {func(w *world, _ *tree.Brief, i *tree.Issue) {
 			w.comment(i, ada, "No, this is not good enough.").Edited = true
+			w.close(i, ada)
+		}, "card-remarked"},
+		"a comment edited after the close": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			c := w.comment(i, ada, "Fine, once the docs are in.")
+			c.Edited, c.EditedAt = true, w.close(i, ada).At.Add(time.Minute)
+		}, "card-remarked"},
+		"a comment edited in the second of the close": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			c := w.comment(i, ada, "Fine, once the docs are in.")
+			c.Edited, c.EditedAt = true, w.close(i, ada).At
+		}, "card-remarked"},
+		"a comment edited at an unknown time": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, ada, "Fine, once the docs are in.").Edited = true
+			w.close(i, ada)
+		}, "card-unread"},
+		"closed over a hold": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, ada, "Fine so far.\n\n**Hold** this until Monday.")
+			w.close(i, ada)
+		}, "card-remarked"},
+		"declined, and closed": {func(w *world, _ *tree.Brief, i *tree.Issue) { w.comment(i, ada, "Declined"); w.close(i, ada) }, "card-remarked"},
+		"declined by name, and closed": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, ada, "decline x/01 delivery")
+			w.close(i, ada)
+		}, "approval-refused"},
+		"sent back, and closed": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, ada, "send back, it is slow")
+			w.close(i, ada)
+		}, "card-remarked"},
+		"one that is not there is sent back": {func(w *world, _ *tree.Brief, i *tree.Issue) { w.comment(i, ada, "send back A9"); w.close(i, ada) }, "card-remarked"},
+		"a question sent back, and closed":   {func(w *world, _ *tree.Brief, i *tree.Issue) { w.comment(i, ada, "send back N4"); w.close(i, ada) }, sentBack},
+		"another person has a question": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.Config.Humans["bob"] = fact.Actor{Login: "bob", UID: 2, Kind: "human"}
+			w.comment(i, w.Config.Humans["bob"], "Did anybody measure it?")
 			w.close(i, ada)
 		}, "card-remarked"},
 		"a comment by who knows whom": {func(w *world, _ *tree.Brief, i *tree.Issue) {
@@ -227,8 +300,8 @@ func TestACloseThatDoesNotCount(t *testing.T) {
 			}
 			// Nor by a record that says so.
 			at := t0
-			if n := len(card.States); n > 0 {
-				at = card.States[n-1].At
+			if s, _ := card.States.All(); len(s) > 0 {
+				at = s[len(s)-1].At
 			}
 			x := w.branch()
 			y := x.ByID[b.ID]
@@ -252,7 +325,7 @@ func TestACloseCoversTheDeliveryOnly(t *testing.T) {
 	w.close(card, ada)
 	allowed(t, w, b.ID, fact.Done)
 	s := New(w.Tree).subject(b)
-	for _, scope := range scopes {
+	for scope := range kinds {
 		if s.typedApproval(scope) != (scope == scopeDesign) {
 			t.Errorf("the close speaks for %s", scope)
 		}
@@ -262,11 +335,11 @@ func TestACloseCoversTheDeliveryOnly(t *testing.T) {
 	} {
 		x := w.branch()
 		a.Repo, a.Issue, a.Verdict, a.Closed = repo, card.Number, fact.Pass, true
-		x.add(x.ByID[b.ID], fact.Event{Kind: fact.KApproval, At: card.States[0].At, By: writer, Approval: &a}, writer)
+		x.add(x.ByID[b.ID], fact.Event{Kind: fact.KApproval, At: first(card.States).At, By: writer, Approval: &a}, writer)
 		stopped(t, x, "bad-event")
 	}
 	// The design ruling is still owed.
-	w.Forge.Issues[7].Comments = nil
+	w.Forge.Issues[7].Comments = tree.Read[tree.Comment]()
 	refused(t, w, b.ID, fact.Done, "needs-ruling")
 	// So is a strong verifier.
 	w, b, card = closable()
@@ -279,3 +352,267 @@ func TestACloseCoversTheDeliveryOnly(t *testing.T) {
 	w.close(card, ada)
 	refused(t, w, b.ID, fact.Done, "weak-tier")
 }
+
+// The card says of each check what the gate says, and no more.
+func TestTheCardCountsWithTheGate(t *testing.T) {
+	w, b, card := closable()
+	if !strings.Contains(card.Body, "The one check passed, on ") {
+		t.Errorf("not all passed: %s", card.Body)
+	}
+	b.Checks = append(b.Checks, fact.Check{ID: "2", Class: "human", Text: "does it read well?"})
+	w.pass(b)
+	card = w.card(b)
+	if !strings.Contains(card.Body, "**1 of 2 checks passed.**") || !strings.Contains(card.Body, "| 2 | **YOU SAY IT** | asked above |") || !strings.Contains(card.Body, "marks the work done") {
+		t.Errorf("a run spoke for a person: %s", card.Body)
+	}
+	refused(t, w, b.ID, fact.Done, "needs-human")
+	w.close(card, ada)
+	allowed(t, w, b.ID, fact.Done)
+	if a := New(w.Tree).Answers(b); a[1].Code != cards.Yours {
+		t.Errorf("the close changes what the card said: %+v", a)
+	}
+
+	for i := range b.Events {
+		if r := b.Events[i].Run; r != nil {
+			r.Tier = "weak"
+		}
+	}
+	w.fold()
+	refused(t, w, b.ID, fact.Done, "card-outdated")
+	if got := cards.Plan(w.Tree, cards.Acceptance, "", New(w.Tree)); len(got) != 0 {
+		t.Error("a person is asked, and a yes would not finish the brief")
+	}
+	card.Body = cards.Plan(w.Tree, cards.Acceptance, card.Body, New(w.Tree))[0].Body
+	if !strings.Contains(card.Body, "**None of 2 checks counts as passed.**") || strings.Contains(card.Body, "marks the work done") {
+		t.Errorf("a pass that does not count is counted: %s", card.Body)
+	}
+	b.Checks = append(b.Checks, b.Checks[0])
+	if a := New(w.Tree).Answers(b); a[0].Code != "ambiguous" || a[2].Code != "ambiguous" {
+		t.Errorf("one id, two checks: %+v", a)
+	}
+}
+
+// A check that only a person can answer raises the card, whatever the gate of the brief: the runner
+// leaves it open, and the close or the typed answer ends it.
+func TestAPersonsCheckRaisesTheCard(t *testing.T) {
+	for _, label := range []string{"human", "model"} {
+		for _, typed := range []bool{false, true} {
+			w, b, _ := closable()
+			b.Gate, b.Risk = label, fact.Risk{Customer: label == "human"}
+			b.Checks = append(b.Checks, fact.Check{ID: "2", Class: "human", Text: "does it read well?"})
+			if typed {
+				b.Holds = []tree.Hold{{ID: "Q1", Ask: "Have you read it?", Why: "nobody read it", State: tree.HoldUnchecked, OnCard: true, Typed: true}}
+			}
+			w.fold()
+			if !New(w.Tree).YesFinishes(b) {
+				t.Error("no run speaks of the person's check, and that keeps the card back")
+			}
+			e := w.result(b, fact.Pass, w.Git.Head)
+			e.Run.Verdict, e.Run.Blocker = fact.Held, &fact.Blocker{Kind: "human-action"}
+			e.Run.Checks[len(e.Run.Checks)-1].Result, e.Run.Checks[len(e.Run.Checks)-1].Blocker = fact.Held, e.Run.Blocker
+			w.add(b, e, verifier)
+			for _, forge := range []*tree.Forge{nil, w.Forge} { // the job that lists the cards reads none
+				x := *w.Tree
+				if x.Forge = forge; !New(&x).YesFinishes(b) {
+					t.Fatalf("%s: %v", label, New(&x).BeforeYes(b))
+				}
+			}
+			card := w.card(b)
+			refused(t, w, b.ID, fact.Done, map[bool]string{false: "needs-human", true: "holds-unruled"}[typed])
+			w.close(card, ada)
+			if typed {
+				refused(t, w, b.ID, fact.Done, noAnswer)
+				w.comment(card, ada, "yes Q1")
+			}
+			allowed(t, w, b.ID, fact.Done)
+			if New(w.Tree).YesFinishes(b) {
+				t.Error("the yes was given, and is asked for again")
+			}
+			events, _ := Flip(w.Tree, writer)
+			x := w.branch()
+			for _, e := range events {
+				x.add(x.ByID[b.ID], e, writer)
+			}
+			clean(t, x)
+			if x.ByID[b.ID].State.Status != fact.Done {
+				t.Errorf("%s: the brief did not finish: %v", label, events)
+			}
+		}
+	}
+}
+
+// What a yes cannot mend keeps the question from being asked.
+func TestAYesThatFinishesNothing(t *testing.T) {
+	for name, c := range map[string]struct {
+		do   func(*world, *tree.Brief)
+		code string
+	}{
+		"nothing":          {func(*world, *tree.Brief) {}, ""},
+		"a check failed":   {func(w *world, b *tree.Brief) { w.add(b, w.result(b, fact.Fail, w.Git.Head), verifier) }, "check-fail"},
+		"a check changed":  {func(w *world, b *tree.Brief) { b.Checks[0].Run += " again" }, "check-stale"},
+		"own work":         {func(w *world, b *tree.Brief) { w.add(b, w.result(b, fact.Pass, w.Git.Head), builder) }, ""},
+		"a hold elsewhere": {func(w *world, b *tree.Brief) { b.Holds = []tree.Hold{{Why: "ask first"}} }, "on-hold"},
+		"no ruling":        {func(w *world, b *tree.Brief) { w.Forge.Issues[7].Comments = tree.Read[tree.Comment]() }, ""},
+		"a design refused": {func(w *world, b *tree.Brief) { w.say(b, ada, "hold x/01 design") }, "approval-refused"},
+		"one id twice":     {func(w *world, b *tree.Brief) { y := *b; w.Streams[0].Briefs = append(w.Streams[0].Briefs, &y) }, "ambiguous"},
+	} {
+		w, b, _ := closable()
+		c.do(w, b)
+		w.fold()
+		g := New(w.Tree)
+		if why := g.BeforeYes(b); g.YesFinishes(b) != (c.code == "") || c.code != "" && !has(why, c.code) {
+			t.Errorf("%s: %v", name, why)
+		}
+	}
+}
+
+// Who said no waits for somebody else now, and is not asked again until they say yes or new work lands.
+func TestAfterANoNobodyWaitsForAYes(t *testing.T) {
+	for said, code := range map[string]string{
+		"send back N1: not convinced": sentBack, "send back 2, it reads badly": sentBack, "No.": "approval-refused",
+		"what is this about?": "",
+	} {
+		for _, shut := range []bool{false, true} {
+			w, b, _ := closable()
+			b.Holds = []tree.Hold{{ID: "N1", Ask: "Is it enough?", Why: "nobody measured it", State: tree.HoldUnchecked, OnCard: true}}
+			b.Checks = append(b.Checks, fact.Check{ID: "2", Class: "human", Text: "does it read well?"})
+			w.pass(b)
+			card := w.card(b)
+			w.comment(card, ada, said)
+			if shut {
+				w.close(card, ada)
+			}
+			if code == "" {
+				if !shut && !New(w.Tree).YesFinishes(b) {
+					t.Errorf("%q: %v", said, New(w.Tree).BeforeYes(b))
+				}
+				continue
+			}
+			if g := New(w.Tree); g.YesFinishes(b) || !has(g.BeforeYes(b), code) {
+				t.Errorf("%q, closed %t: a yes is still waited for: %v", said, shut, g.BeforeYes(b))
+			}
+			if Decide(w.Tree, b.ID, fact.Done).Result == fact.Pass {
+				t.Errorf("%q, closed %t: it is done", said, shut)
+			}
+		}
+	}
+}
+
+// A card is signed for what it showed. What the gate finds later, and what it showed wrongly or not
+// at all, is not signed for.
+func TestTheCardMustStillBeTrue(t *testing.T) {
+	for name, after := range map[string]func(*world, *tree.Brief, *tree.Issue){
+		"the verifier left the roster": func(w *world, b *tree.Brief, _ *tree.Issue) { delete(w.Config.Bots, "verifier") },
+		"a later run failed":           func(w *world, b *tree.Brief, _ *tree.Issue) { w.add(b, w.result(b, fact.Fail, w.Git.Head), verifier) },
+		"a check was weakened":         func(w *world, b *tree.Brief, _ *tree.Issue) { b.Checks[0].Run = "true"; w.fold(); w.pass(b) },
+		"a check was added": func(w *world, b *tree.Brief, _ *tree.Issue) {
+			b.Checks = append(b.Checks, testCheck("2"))
+			w.fold()
+			w.pass(b)
+		},
+		"two checks have one id": func(w *world, b *tree.Brief, _ *tree.Issue) { b.Checks = append(b.Checks, testCheck("1")); w.fold() },
+		"it is another brief's card": func(w *world, b *tree.Brief, i *tree.Issue) {
+			i.Body = strings.ReplaceAll(i.Body, "x/01", "x/02")
+		},
+		"a passed check is not on it": func(w *world, b *tree.Brief, i *tree.Issue) {
+			i.Body = strings.Replace(i.Body, `"1"`, `"9"`, 1)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, b, card := closable()
+			body := card.Body
+			w.close(card, ada)
+			allowed(t, w, b.ID, fact.Done)
+			after(w, b, card)
+			if v := Decide(w.Tree, b.ID, fact.Done); v.Result == fact.Pass {
+				t.Errorf("the close still counts (body changed: %v)", body != card.Body)
+			}
+		})
+	}
+}
+
+// Only a card that the card app opened keeps another from being opened.
+func TestRaisedCards(t *testing.T) {
+	w, b, card := closable()
+	again := func() int {
+		open, err := New(w.Tree).Raised()
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, c := range cards.Plan(w.Tree, cards.Acceptance, open, New(w.Tree)) {
+			if c.Brief == b.Name {
+				n++
+			}
+		}
+		return n
+	}
+	if n := again(); n != 0 {
+		t.Errorf("the card is there and %d more are due", n)
+	}
+	card.Author = fact.Actor{Login: "github-actions[bot]", UID: 41898282, Kind: "app"}
+	if n := again(); n != 1 {
+		t.Errorf("%d cards are due beside one that does not count", n)
+	}
+	delete(w.Config.Bots, "board-writer")
+	if _, err := New(w.Tree).Raised(); err == nil {
+		t.Error("a card can be opened although the roster knows no app for it")
+	}
+}
+
+// Without anybody who may review, a missing review says nothing about the work.
+func TestNobodyMayReview(t *testing.T) {
+	w, b, _ := closable()
+	w.Config.Bots, w.Config.Humans = map[string]fact.Actor{}, map[string]fact.Actor{}
+	g := New(w.Tree)
+	s := g.subject(b)
+	if why := s.reviewed(fact.Done); len(why) != 1 || why[0].Result != fact.Unknown {
+		t.Errorf("%v", why)
+	}
+}
+
+// The card links the number of a decision issue only where that issue is this brief's own, and a card
+// stays the same card when more is known about it later.
+func TestTheCardLinksNoForeignDecision(t *testing.T) {
+	const link, away = "acme/app/issues/7", "The decision: " + cards.Elsewhere
+	for name, c := range map[string]struct {
+		homed, body string
+		unread      bool
+		want, not   string
+	}{
+		"its own":                       {"", "<!-- decision-gate: x/01 -->", false, link, "The decision: "},
+		"another matter":                {"", "a leak", false, "The decision: issue 7 here does not name", link},
+		"not read":                      {"", "", true, link, "The decision: "},
+		"at home elsewhere":             {"other/repo", "a leak", false, away, link},
+		"at home elsewhere, not read":   {"other/repo", "", true, away, link},
+		"at home elsewhere, asked here": {"other/repo", "<!-- decision-gate: x/01 -->", false, link, away},
+		"at home here":                  {repo, "", true, link, away},
+	} {
+		w, b, old := closable()
+		b.HomedIn = c.homed
+		if w.Forge.Issues[7].Body = c.body; c.unread {
+			delete(w.Forge.Issues, 7)
+		}
+		p := cards.Plan(w.Tree, cards.Acceptance, "", yes{New(w.Tree)})
+		if len(p) != 1 || !strings.Contains(p[0].Body, c.want) || strings.Contains(p[0].Body, c.not) {
+			t.Errorf("%s: want %q and not %q in\n%v", name, c.want, c.not, p)
+			continue
+		}
+		if (p[0].Gate.DecisionURL != "") != (c.want == link) {
+			t.Errorf("%s: the card data links %q", name, p[0].Gate.DecisionURL)
+		}
+		for _, body := range []string{p[0].Body, old.Body} {
+			want := fact.Pass
+			if c.unread && c.want == link && body == old.Body { // a no may stand there, against what it calls passed
+				want = fact.Unknown
+			}
+			if r, why := cards.Current(w.Tree, b, body, New(w.Tree)); r != want {
+				t.Errorf("%s: the card is %v, want %v: %s", name, r, want, why)
+			}
+		}
+	}
+}
+
+type yes struct{ *Gate }
+
+func (yes) YesFinishes(*tree.Brief) bool { return true }

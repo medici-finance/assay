@@ -7,11 +7,10 @@ package main
 // cell stays `todo` forever unless something flips it, because:
 //
 //   - `statusgen regen --readmes` PRESERVES the lifecycle columns (Status / Verified /
-//     Reviewed) on every render — it never derives them (statusgen/readmetable.go header),
+//     Reviewed) on every render — it never derives them,
 //   - the writer that flips a Status cell to implemented is `statusgen reconcile --apply`, under
 //     the narrow, safe conditions its own header states — only todo|in-progress ->
-//     implemented, only with a real merged-PR witness, Status cell only
-//     (statusgen/reconcileapply.go header), and
+//     implemented, only with a real merged-PR witness, Status cell only, and
 //   - no CI workflow invokes it (there is no `readmes`/`reconcile` hit in
 //     .github/workflows/*.yml), while the workflow change that WOULD (#1175 / PR #428) is
 //     blocked because no App may push workflow files.
@@ -40,7 +39,7 @@ import (
 )
 
 // FlipRow is one Status-cell flip that `statusgen reconcile --apply` reported in its
-// `applied` array — the same shape statusgen/reconcileapply.go's appliedRow emits.
+// `applied` array — the same shape statusgen emits.
 type FlipRow struct {
 	ID      string `json:"id"`
 	From    string `json:"from"`
@@ -90,9 +89,8 @@ type Options struct {
 	// is an online PR read — offline (no --repo) reconcile flips nothing by construction.
 	// Empty means "derive it from the target checkout's origin remote".
 	Repo string
-	// TokenFile, when set, is forwarded to statusgen as --token-file (the API token for the
-	// PR read). Empty defers to statusgen's own GITHUB_TOKEN fallback, which the subprocess
-	// inherits from this process's environment.
+	// TokenFile, when set, is forwarded to statusgen as --token-file. statusgen reads pull
+	// requests through deskread, as the bound desk role, and says that it does not use the file.
 	TokenFile string
 
 	// exec is the process seam; nil means RealExec.

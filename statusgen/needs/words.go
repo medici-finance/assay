@@ -16,6 +16,8 @@ type scanner struct {
 	i   int
 	out [][]word
 	cut []int // where separators stand that no quote, bracket or substitution holds
+
+	holes []string // words like <name>, which a reader should have filled in
 }
 
 func commands(script string) [][]word {
@@ -84,6 +86,9 @@ func (p *scanner) list(stop byte) {
 			for p.i < len(p.s) && p.s[p.i] != '"' {
 				if p.s[p.i] == '\\' && p.i+1 < len(p.s) {
 					p.i++
+					if strings.IndexByte("$`\"\\\n", p.s[p.i]) < 0 {
+						add(`\`, false) // here it quotes only those
+					}
 					add(p.s[p.i:p.i+1], false)
 					p.i++
 				} else if !p.substitution() {
@@ -125,6 +130,9 @@ func (p *scanner) list(stop byte) {
 		case c == '&' && (p.i > 0 && strings.IndexByte("<>", p.s[p.i-1]) >= 0 || p.next("&>")):
 			p.i++ // part of a redirection
 		case c == '<' || c == '>':
+			if h := p.hole(); h != "" {
+				p.holes = append(p.holes, h)
+			}
 			endWord()
 			p.i++
 		case c == '(':
@@ -164,12 +172,30 @@ func (p *scanner) substitution() bool {
 		if n < 0 {
 			n = len(p.s) - p.i - 1
 		}
-		p.out = append(p.out, commands(p.s[p.i+1:p.i+1+n])...)
+		sub := scanner{s: p.s[p.i+1 : p.i+1+n]}
+		for sub.i < len(sub.s) {
+			sub.list(0)
+		}
+		p.out, p.holes = append(p.out, sub.out...), append(p.holes, sub.holes...)
 		p.i = min(p.i+n+2, len(p.s))
 	default:
 		return false
 	}
 	return true
+}
+
+// hole reads <words> here, unless it is two redirections, as in <in >out or <in>out.
+func (p *scanner) hole() string {
+	n := strings.IndexAny(p.s[p.i+1:], "<>()$\n")
+	if n < 1 || n > 60 || p.s[p.i] != '<' || p.s[p.i+1+n] != '>' {
+		return ""
+	}
+	in, after := p.s[p.i+1:p.i+1+n], p.s[p.i+n+2:]
+	apart := p.i == 0 || strings.IndexByte(" \t\n;|&(0", p.s[p.i-1]) >= 0
+	if strings.TrimSpace(in) != in || in[0] == '&' || apart && after != "" && strings.IndexByte(" \t\n;|&)", after[0]) < 0 {
+		return ""
+	}
+	return "<" + in + ">"
 }
 
 func (p *scanner) skipDocument(end string) {

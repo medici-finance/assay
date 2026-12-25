@@ -103,8 +103,10 @@ func board(raw string) (from, to int, marked bool) {
 		if from >= 0 && !isRow(l) {
 			return from, at, false
 		}
-		if c := strings.ToLower(l); from < 0 && isRow(l) && strings.Contains(c, "brief") && strings.Contains(c, "status") {
-			from = at
+		if from < 0 && isRow(l) {
+			if c := cells(strings.ToLower(l)); slices.Contains(c, "brief") && slices.Contains(c, "status") {
+				from = at
+			}
 		}
 		at = next
 	}
@@ -171,7 +173,6 @@ func pipe(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, `\|`, "|"), "|", `\|`), "\n", " ")
 }
 
-// verified shows the last passing run, once the brief has reached that state.
 // Cells are the Verified and Reviewed cells of a brief: as typed, or as its records give them.
 func Cells(b *tree.Brief) (string, string) {
 	if b.Legacy != nil {
@@ -180,16 +181,35 @@ func Cells(b *tree.Brief) (string, string) {
 	return verified(b.State, b.Events), reviewed(b.State)
 }
 
+// verified shows the run it rests on, once the brief has reached that state.
 func verified(s fact.State, events []fact.Event) string {
 	if s.Status.Rank() < fact.Verified.Rank() {
 		return ""
 	}
-	for _, e := range slices.Backward(events) {
-		if e.Kind == fact.KRun && e.Run.Verdict == fact.Pass {
-			return stamp(e, e.Run.Model)
-		}
+	if e := Proof(events); e != nil {
+		return stamp(*e, dispatchedAs(*e))
 	}
 	return ""
+}
+
+// Proof is the run that the last change to verified names. One from before changes named theirs
+// rests on the last pass.
+func Proof(events []fact.Event) *fact.Event {
+	name, last := "", (*fact.Event)(nil)
+	for i := range events {
+		if e := &events[i]; e.State != nil && e.State.To == fact.Verified {
+			name = e.State.Run
+		} else if e.Kind == fact.KRun && e.Run.Verdict == fact.Pass {
+			last = e
+		}
+	}
+	if name == "" {
+		return last
+	}
+	if i := slices.IndexFunc(events, func(e fact.Event) bool { return e.Kind == fact.KRun && e.FileName() == name }); i >= 0 {
+		return &events[i]
+	}
+	return nil
 }
 
 // reviewed shows the last review, or else the comment that approved the delivery.
@@ -205,6 +225,18 @@ func reviewed(s fact.State) string {
 		}
 	}
 	return ""
+}
+
+// dispatchedAs: nobody can show which model ran, only as what the runner was started, and by whom.
+func dispatchedAs(e fact.Event) string {
+	s := e.Run.Model
+	if e.Basis != fact.Recorded || s == "" {
+		return s
+	}
+	if s = "dispatched as " + s; e.Run.Dispatcher != "" {
+		s += " by " + e.Run.Dispatcher
+	}
+	return s
 }
 
 func stamp(e fact.Event, model string) string {

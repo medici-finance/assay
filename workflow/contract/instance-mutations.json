@@ -70,8 +70,8 @@
     {
       "name": "row 4: credential-shaped values pass the scan",
       "file": "contract/instance.go",
-      "old": "for _, re := range instanceCredentialValue {",
-      "new": "for _, re := range instanceCredentialValue[:0] {"
+      "old": "return secretshape.Of(s) != \"\"",
+      "new": "return secretshape.Of(s) == \"none\""
     },
     {
       "name": "row 5: a dependency trimmed from the handoff's list is skipped, not named",
@@ -136,7 +136,7 @@
     {
       "name": "row 4: message redaction drops the unanchored authorization-header pattern",
       "file": "contract/instance.go",
-      "old": "return instanceCredentialInMessage.ReplaceAllString(msg, instanceRedacted)",
+      "old": "return secretshape.Cut(instanceCredentialInMessage.ReplaceAllString(msg, instanceRedacted), instanceRedacted)",
       "new": "return msg"
     },
     {

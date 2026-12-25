@@ -71,6 +71,7 @@ func associationFixture(t *testing.T) (loopengine.Item, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	got.Payload[recordsKey] = "yes"
 	return got, source, tracking
 }
 

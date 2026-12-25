@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/needs"
 )
@@ -117,7 +118,7 @@ func readChecks(lines []string) (out []verifyRow, tables []table, prob []string)
 				id = strconv.Itoa(n + 1)
 			}
 			if seen[id] {
-				prob = append(prob, "verify-duplicate: row "+id+" appears twice")
+				prob = append(prob, Hidden+": row "+id+" appears twice in the Verify section, and only the first is a check; give the second a number of its own")
 				continue
 			}
 			seen[id] = true
@@ -175,6 +176,41 @@ func readChecks(lines []string) (out []verifyRow, tables []table, prob []string)
 	return out, tables, prob
 }
 
+var checkIDRe = regexp.MustCompile(`^(?i)#?r?[0-9]+[a-z]?$`)
+
+// unplaced names what stands in a Verify section like a check and is in none of its check tables.
+// A map beside them, such as failure modes and what catches each, is no check.
+func unplaced(lines []string, tables []table) (out []string) {
+	for i := 0; i < len(lines); i++ {
+		if n := slices.IndexFunc(tables, func(t table) bool { return t.from == i }); n >= 0 {
+			i = tables[n].to - 1
+			continue
+		}
+		if t, ok := readTable(lines, i); ok {
+			if t.col("command", "expect", "expected", "#") >= 0 || len(t.head) > 0 && checkIDRe.MatchString(t.head[0]) {
+				out = append(out, "the table with the header "+strconv.Quote(strings.TrimSpace(lines[i])))
+			}
+			i = t.to - 1
+			continue
+		}
+		first, _, piped := strings.Cut(lines[i], "|")
+		if isTableLine(lines[i]) || piped && checkIDRe.MatchString(strings.Trim(first, "`*_ \t")) {
+			out = append(out, "the row "+strconv.Quote(strings.TrimSpace(lines[i])))
+		}
+	}
+	return out
+}
+
+// Unseen lists what may keep checks of a brief from being seen at all.
+func Unseen(body string) (out []string) {
+	for _, p := range read(Input{Body: strings.ReplaceAll(body, "\r\n", "\n")}).prob {
+		if why, ok := strings.CutPrefix(p, Hidden+": "); ok {
+			out = append(out, why)
+		}
+	}
+	return out
+}
+
 // wording is what a person must still read of an Expect cell: what no matcher covers, and the
 // whole cell when a matcher took words that it does not repeat.
 func wording(cell, left string, expect []fact.Expect) string {
@@ -217,7 +253,8 @@ func join(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "\n")
 }
 
-// setClass reads `<class> +tag +tag`; it returns the first word it does not know.
+// setClass reads `<class> +tag +tag`; it returns a class it does not know. An unknown
+// tag stays among the tags, where a rule finds it.
 func (v *verifyRow) setClass(cell, env string) (bad string) {
 	words := strings.Fields(cell)
 	class := ""
@@ -233,14 +270,7 @@ func (v *verifyRow) setClass(cell, env string) (bad string) {
 	}
 	v.Env = env
 	for _, w := range words {
-		w = strings.TrimPrefix(w, "+")
-		if !slices.Contains(Obligations(), w) {
-			if bad == "" {
-				bad = w
-			}
-			continue
-		}
-		v.Tags = append(v.Tags, w)
+		v.Tags = append(v.Tags, strings.TrimPrefix(w, "+"))
 	}
 	return bad
 }
@@ -298,6 +328,14 @@ func wordByte(c byte) bool {
 // command lifts the one command a cell names, and the words around it. A cell
 // that names several, or only mentions one in prose, has no command.
 func command(cell string, judged bool) (run, rest string) {
+	run, rest = lift(cell, judged)
+	if run != briefdoc.VerifyCommand(cell) { // the desk tools, or a reader of the page, would take another
+		return "", ""
+	}
+	return run, rest
+}
+
+func lift(cell string, judged bool) (run, rest string) {
 	ss := spans(cell)
 	if len(ss) == 0 {
 		if judged || strings.ContainsAny(cell, "`<") || !plainCommand(cell) {

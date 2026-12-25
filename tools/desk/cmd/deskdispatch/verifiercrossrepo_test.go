@@ -23,6 +23,8 @@ func crossDispatchConfig(t *testing.T, visibility string) {
 	}
 	t.Setenv(deskkit.EnvAllowedRepos, "example-org/source:ci:"+visibility+",example-org/tracking:ci:private")
 	t.Setenv(deskkit.EnvRepoForges, "example-org/source=github,example-org/tracking=github")
+	keepsRecordsFn = func(dispatchOpts) bool { return true }
+	t.Cleanup(func() { keepsRecordsFn = keepsRecords })
 	// Existing CI-class transport, only inside this test process. No HOME or
 	// machine trust file is replaced; production main remains ClassWrite.
 	deskkit.SetToolClass(deskkit.ClassCI)
@@ -116,7 +118,7 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 			tracking := crossDispatchRepo(t, "example-org/tracking", map[string]string{brief: body, "docs/streams/graph-repos.yaml": "schema: graph-repos-v1\nself: track\nrepos:\n  track:\n    repo: example-org/tracking\n  source:\n    repo: example-org/source\n"})
 			gh := installGHStamp(t)
 			verifierGHFixture(t, gh)
-			o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "strong", kit: "verifier", item: "sample/01", promptFile: filepath.Join(t.TempDir(), "prompt.md")}
+			o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "any", kit: "verifier", item: "sample/01", promptFile: filepath.Join(t.TempDir(), "prompt.md")}
 			// Exercise the full dispatch pipeline. Only allocation/claim child
 			// commands and the local append sink are fixtures; association,
 			// attestation, stamp readback, prompt and packet building are real.
@@ -339,7 +341,7 @@ func TestCrossRepoClaimRootOrigin(t *testing.T) {
 	body := "---\nbrief: sample/01\ndeliverable_repo: source\n---\n# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `true` | exit 0 |\n"
 	registry := "schema: graph-repos-v1\nself: track\nrepos:\n  track:\n    repo: example-org/tracking\n  source:\n    repo: example-org/source\n"
 	tracking := crossDispatchRepo(t, "example-org/tracking", map[string]string{brief: body, "docs/streams/graph-repos.yaml": registry})
-	o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "strong", kit: "verifier", item: "sample/01"}
+	o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "any", kit: "verifier", item: "sample/01"}
 	// The preview uses the tracking checkout for both the repository and the
 	// forge-specific approval option, even when delivery uses another forge.
 	t.Setenv("DESK_LOOP", "verify-desk")

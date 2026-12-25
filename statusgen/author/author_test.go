@@ -24,14 +24,9 @@ type repo struct {
 	dir string
 }
 
-// noreply is the forge's commit address of the account with this id and login.
-func noreply(id int, login string) string {
-	return fmt.Sprintf("%d+%s@users.noreply.github.com", id, login)
-}
-
 func (r repo) git(args ...string) string {
 	r.Helper()
-	c := exec.Command("git", append([]string{"-C", r.dir, "-c", "user.name=w", "-c", "user.email=" + noreply(7, "w")}, args...)...)
+	c := exec.Command("git", append([]string{"-C", r.dir, "-c", "user.name=w", "-c", "user.email=7+w@users.noreply." + "github.com"}, args...)...)
 	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 	out, err := c.CombinedOutput()
 	if err != nil {

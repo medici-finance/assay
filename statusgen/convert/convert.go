@@ -32,9 +32,12 @@ type change struct {
 
 // Options say what a conversion writes beyond what it reads.
 type Options struct {
-	Dry    bool // only report
-	Holds  []Held
-	Checks []Rewrite
+	Dry     bool // only report
+	Holds   []Held
+	Checks  []Rewrite
+	Answers []Answer
+	Altered string   // one of the Altered words; empty is AlteredOpen
+	Beside  []string // owner/name of neighbours that neither the register nor the roster lists
 }
 
 // Run converts every stream that has no records yet.
@@ -49,14 +52,28 @@ func Run(ctx context.Context, root string, o Options) (*Report, error) {
 		}
 	}
 	rep := newReport(t)
-	holds, err := heldBriefs(t, o.Holds)
+	holds, err := heldBriefs(t, o.Holds, rep)
 	if err != nil {
 		return nil, err
 	}
-	if err := rewrite(t, o.Checks, rep); err != nil {
+	if err := altered(t, o.Altered, rep); err != nil {
 		return nil, err
 	}
-	near := besides(ctx, t)
+	if err := withdrawn(ctx, t, rep); err != nil {
+		return nil, err
+	}
+	texts, err := rewrite(t, o.Checks, rep)
+	if err != nil {
+		return nil, err
+	}
+	renames(t, rep)
+	if err := answers(t, o.Answers, rep); err != nil {
+		return nil, err
+	}
+	near, err := besides(ctx, t, o.Beside)
+	if err != nil {
+		return nil, err
+	}
 	rep.Beside = near.String()
 	var all []change
 	for _, s := range slices.Concat(t.Streams, t.Archived) {
@@ -65,18 +82,23 @@ func Run(ctx context.Context, root string, o Options) (*Report, error) {
 			continue
 		}
 		for _, b := range s.Briefs {
-			near.declare(b, rep)
+			if !native(b) {
+				near.declare(b, rep)
+			}
 		}
-		c, err := stream(t, s, holds)
+		c, err := stream(t, s, holds, texts, rep)
 		if err != nil {
 			return rep, fmt.Errorf("%s: %w", s.Path, err)
 		}
 		all = append(all, c)
 		rep.add(c)
 	}
-	docs, err := documents(t, rep)
-	if err != nil || o.Dry {
+	docs, err := documents(t, rep, texts)
+	if err != nil {
 		return rep, err
+	}
+	if o.Dry {
+		return rep, rep.again(nil)
 	}
 	for p, raw := range docs {
 		if err := os.WriteFile(filepath.Join(t.Root, p), raw, 0o644); err != nil {
@@ -88,17 +110,43 @@ func Run(ctx context.Context, root string, o Options) (*Report, error) {
 			return rep, err
 		}
 	}
-	return rep, nil
+	now, err := whole(ctx, t.Root)
+	if err == nil {
+		err = rep.again(now)
+	}
+	return rep, err
 }
 
-func stream(t *tree.Tree, s *tree.Stream, holds map[fact.ID][]tree.Hold) (change, error) {
+// whole: a board that is only partly converted has no single change that a person can approve.
+func whole(ctx context.Context, root string) (*tree.Tree, error) {
+	t, err := tree.Load(ctx, tree.Options{Root: root})
+	if err != nil {
+		return nil, err
+	}
+	var left []string
+	for _, s := range slices.Concat(t.Streams, t.Archived) {
+		if !s.Native {
+			left = append(left, s.Path)
+		}
+	}
+	if len(left) > 0 {
+		return nil, fmt.Errorf("still not converted: %s; repair them and convert again before anything is merged", strings.Join(left, ", "))
+	}
+	return t, nil
+}
+
+func stream(t *tree.Tree, s *tree.Stream, holds map[fact.ID][]tree.Hold, texts map[string]string, rep *Report) (change, error) {
 	c := change{stream: s, files: map[string][]byte{}, records: map[string][]byte{}, source: map[fact.ID]string{}}
 	readme := path.Join(s.Path, "README.md")
 	raw, err := os.ReadFile(filepath.Join(t.Root, readme))
 	if err != nil {
 		return c, err
 	}
-	next, old, err := record.Readme(string(raw), s)
+	text, edited := texts[readme]
+	if !edited {
+		text = string(raw)
+	}
+	next, old, err := record.Readme(text, s)
 	if err != nil {
 		return c, err
 	}
@@ -110,6 +158,9 @@ func stream(t *tree.Tree, s *tree.Stream, holds map[fact.ID][]tree.Hold) (change
 			return c, fmt.Errorf("%s is on the board and has no readable brief file, so its history would have no home: add the file or drop the row", b.ID)
 		}
 		events := slices.Clone(b.Events)
+		if rep.approves(b) {
+			events = append(events, approval(b))
+		}
 		if row := old[b.ID.Num()]; row != "" {
 			events = append(events, note(b, row))
 		}
@@ -118,9 +169,16 @@ func stream(t *tree.Tree, s *tree.Stream, holds map[fact.ID][]tree.Hold) (change
 			return c, err
 		}
 		c.source[b.ID] = string(raw)
-		next, tables, err := brief(string(raw), b, holds[b.ID])
+		text, edited := texts[b.Path]
+		if !edited {
+			text = string(raw)
+		}
+		next, tables, err := brief(text, b, holds[b.ID], rep.Revised[b.ID] > 0)
 		if err != nil {
 			return c, fmt.Errorf("%s: %w", b.Path, err)
+		}
+		if unversioned(b) && rep.Revised[b.ID] == 0 {
+			rep.Versioned++
 		}
 		for _, x := range tables {
 			events = append(events, note(b, x))
@@ -159,7 +217,7 @@ func encode(events []fact.Event) ([]byte, error) {
 }
 
 // brief moves the checks into the frontmatter and the read tables out of the body.
-func brief(raw string, b *tree.Brief, holds []tree.Hold) (string, []string, error) {
+func brief(raw string, b *tree.Brief, holds []tree.Hold, revised bool) (string, []string, error) {
 	at := closing(raw)
 	if at < 0 {
 		return "", nil, errors.New("the frontmatter is not closed")
@@ -175,6 +233,16 @@ func brief(raw string, b *tree.Brief, holds []tree.Hold) (string, []string, erro
 		}
 		add += string(y)
 	}
+	if in := legacy.Inputs(raw[at:]); in != nil && b.Meta["inputs"] == nil {
+		y, err := yaml.Marshal(map[string]any{"inputs": in})
+		if err != nil {
+			return "", nil, err
+		}
+		add += string(y)
+	}
+	if unversioned(b) && !revised {
+		add += "version: 1\n" // what every reader took it for, and without it no person can rule on it
+	}
 	if len(holds) > 0 {
 		y, err := holdList(holds)
 		if err != nil {
@@ -182,10 +250,11 @@ func brief(raw string, b *tree.Brief, holds []tree.Hold) (string, []string, erro
 		}
 		add += y
 	}
-	if len(b.Checks) > 0 {
-		if b.Meta["checks"] != nil {
+	if native(b) {
+		if table, _, _ := legacy.Facts(legacy.Input{ID: b.ID, Path: b.Path, Meta: b.Meta, Body: raw[at:]}); len(table) > 0 {
 			return "", nil, errors.New("it has checks in its frontmatter and in a Verify table: keep one")
 		}
+	} else if len(b.Checks) > 0 {
 		y, err := checks(b.Checks)
 		if err != nil {
 			return "", nil, err
@@ -194,9 +263,18 @@ func brief(raw string, b *tree.Brief, holds []tree.Hold) (string, []string, erro
 	}
 	end := at + strings.IndexByte(raw[at:]+"\n", '\n') + 1
 	end = min(end, len(raw))
+	if unseen := legacy.Unseen(raw[end:]); len(unseen) > 0 { // nothing reads the Verify section any more afterwards
+		return "", nil, errors.New(strings.Join(unseen, "; ") + "; mend the brief, or decide it with an entry of a list that edits this text")
+	}
 	body, tables := legacy.Strip(raw[end:])
 	return insert(raw[:end], add) + body, tables, nil
 }
+
+// native: the brief was written the new way before its stream was converted. Its checks say
+// themselves what they need and stay as their author wrote them.
+func native(b *tree.Brief) bool { return b.Meta["checks"] != nil }
+
+func unversioned(b *tree.Brief) bool { return b.Meta["version"] == nil && !b.Placeholder }
 
 // closing is the offset of the line that ends the frontmatter, or -1.
 func closing(raw string) int {
@@ -206,7 +284,7 @@ func closing(raw string) int {
 	}
 	for at < len(raw) {
 		l, _, _ := strings.Cut(raw[at:], "\n")
-		if strings.TrimSpace(l) == "---" {
+		if fact.FrontEnds(l) {
 			return at
 		}
 		at += len(l) + 1
@@ -264,6 +342,7 @@ func checks(cs []fact.Check) (string, error) {
 		words("repos", c.Repos, yaml.FlowStyle)
 		put("in", c.In)
 		words("needs", c.Needs, yaml.FlowStyle)
+		put("timeout", c.Timeout)
 		put("text", c.Text)
 		words("unmatched", c.Unmatched, 0)
 		list.Content = append(list.Content, m)
@@ -307,6 +386,9 @@ func (c change) write(root string) error {
 	}
 	if len(c.records) == 0 {
 		if err := os.MkdirAll(tmp, 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(tmp, tree.Keep), nil, 0o644); err != nil {
 			return err
 		}
 	}

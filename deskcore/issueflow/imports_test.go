@@ -80,7 +80,7 @@ func TestHandoffModuleImports(t *testing.T) {
 	root := repoRoot(t)
 	// Check the actual consumer routes, not an import-only demonstration program.
 	for _, c := range []struct{ path, imp, call string }{
-		{"statusgen/scanissues.go", "github.com/medici-finance/assay/deskcore/issueflow", "Select"},
+		{"statusgen/intake/scan.go", "github.com/medici-finance/assay/deskcore/issueflow", "Select"},
 		{"tools/desk/internal/issueflow/selection.go", "github.com/medici-finance/assay/deskcore/issueflow", "Select"},
 		{"tools/desk/cmd/issueboard/board.go", "github.com/medici-finance/assay/tools/desk/internal/issueflow", "Select"},
 		{"tools/desk/cmd/deskinbox/query.go", "github.com/medici-finance/assay/tools/desk/internal/issueflow", "InboxRank"},

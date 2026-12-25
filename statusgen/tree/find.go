@@ -26,7 +26,18 @@ type Finding struct {
 	Key     string  `json:"key,omitempty"` // what in the subject: a check id, a ref, a field
 	Msg     string  `json:"message"`
 	Unknown bool    `json:"unknown,omitempty"`
+	About   Subject `json:"-"` // Brief, Path and Key are for the reader; this decides what a problem stops
 }
+
+// Subject is what a finding is about: briefs, files and directories, taken from where the rule
+// found it and never from its words. The zero value names nothing and counts as everything.
+type Subject struct {
+	Briefs []fact.ID
+	Paths  []string
+}
+
+// Everything reports a subject that names nothing.
+func (s Subject) Everything() bool { return len(s.Briefs)+len(s.Paths) == 0 }
 
 // Rule is one row of a rule table.
 type Rule struct {
@@ -34,6 +45,8 @@ type Rule struct {
 	Doc   string // one sentence: what it protects
 	Sev   Sev
 	Check func(t *Tree, report func(Finding))
+
+	Change bool // it judges what a change does, so without a base it finds nothing
 }
 
 // Run applies rules in order and returns findings in a stable order.

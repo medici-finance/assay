@@ -11,6 +11,7 @@ import (
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
 	"github.com/medici-finance/assay/statusgen/intake"
+	"github.com/medici-finance/assay/statusgen/record"
 	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
@@ -46,16 +47,22 @@ func (c *Call) signOff(t *tree.Tree, rule string) *intake.SignOff {
 		return &intake.SignOff{Missing: "the link names no issue"}
 	}
 	f := forge.Load(c.Ctx, forge.Need{Repo: repo, Issues: []int{n}, File: c.Snapshot})
+	why := "the comment is not there"
 	if i := f.Issues[n]; i != nil {
-		for _, x := range i.Comments {
+		said, read := i.Comments.All()
+		if !read {
+			why = "the comments were not read"
+		}
+		for _, x := range said {
 			if strconv.FormatInt(x.ID, 10) == id {
 				return &intake.SignOff{By: x.Author, Body: x.Body}
 			}
 		}
 	}
-	why := "the comment is not there"
 	for _, w := range f.Missing {
-		why = w
+		if w != tree.NotAsked {
+			why = w
+		}
 	}
 	return &intake.SignOff{Missing: why}
 }
@@ -149,10 +156,10 @@ func (c *Call) publish(t *tree.Tree) *intake.Publish {
 	if !private {
 		return p
 	}
-	const host, login = "github.com", "git@" // elsewhere the text stays local
+	const host, user = "github.com", "git" + "@" // elsewhere the text stays local
 	out, _ := c.git(t.Root, "remote", "get-url", "--push", "--all", "origin")
 	at := strings.TrimSuffix(strings.TrimSpace(out), ".git")
-	for _, form := range []string{"https://" + host + "/", login + host + ":", "ssh://" + login + host + "/"} {
+	for _, form := range []string{"https://" + host + "/", user + host + ":", "ssh://" + user + host + "/"} {
 		if name, ok := strings.CutPrefix(at, form); ok && strings.EqualFold(name, target) {
 			p.Public = false
 			return p
@@ -205,6 +212,9 @@ func transcribe(c *Call) int {
 		if _, err := c.record(t, p.Events); err != nil {
 			return c.fail("%v", err)
 		}
+		if p.Events, err = record.Readable(t, p.Events); err != nil {
+			return c.fail("%v", err)
+		}
 		after, err := c.one(want{})
 		if err == nil {
 			err = intake.Recorded(after, p)
@@ -222,10 +232,14 @@ func (c *Call) again(t *tree.Tree, r intake.Rerun) fact.Event {
 	none := fact.Event{Brief: r.Brief, Commit: r.Commit, Run: &fact.Run{}}
 	b := t.ByID[r.Brief]
 	box := c.runner(t.Root, runner.Netns{}, c.watch)
-	box.Name, box.Beside = neighbours(t)
-	e, err := box.Run(c.Ctx, runner.Request{Brief: r.Brief, Checks: b.Checks, Only: r.Checks, Commit: r.Commit, By: c.self(t)})
+	box.Name, box.Beside = neighbours(c.Ctx, t)
+	box.Owners = owners(t)
+	checks, err := t.ScriptedAt(c.Ctx, r.Commit, b.Checks)
 	if err == nil {
-		return e
+		var e fact.Event
+		if e, err = box.Run(c.Ctx, runner.Request{Brief: r.Brief, Checks: checks, Only: r.Checks, Commit: r.Commit, By: c.self(t)}); err == nil {
+			return e
+		}
 	}
 	c.note("%s could not be run again at %s: %v", r.Brief, r.Commit, err)
 	for _, k := range b.Checks {

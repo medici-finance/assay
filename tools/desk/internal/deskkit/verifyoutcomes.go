@@ -233,17 +233,51 @@ func receiptID(r WakeReceipt) string {
 	return "vw1-" + id[:16]
 }
 
-// HideOutcomeReferences is HideReferences for a verify-outcome record. A derived receipt id is
-// made of the blocker's reference among other things, so whoever guesses the reference could
-// check it against the id; it is made anew.
+// HideOutcomeReferences is HideReferences for a verify-outcome record, which names a repository also
+// in the keys of its inputs. A derived receipt id is made of the blocker's reference among other
+// things, so whoever guesses the reference could check it against the id; it is made anew.
 func HideOutcomeReferences(raw []byte, register string, visibility func(ForgeRepo) (string, error)) ([]byte, error) {
 	out, err := HideReferences(raw, register, visibility)
-	if err != nil || bytes.Equal(out, raw) {
-		return out, err
+	if err != nil {
+		return nil, err
 	}
 	var clear, hidden WakeReceipt
 	if err := json.Unmarshal(raw, &clear); err != nil {
 		return nil, err
+	}
+	withheld := 0
+	for _, key := range wakeSortedKeys(clear.Inputs) {
+		repo, ok := strings.CutPrefix(key, InputKeyRepoSourcePrefix)
+		if !ok {
+			continue
+		}
+		ref, err := json.Marshal(repo + "#1") // read as a reference, however deep the project lies
+		if err != nil {
+			return nil, err
+		}
+		kept, err := HideReferences(ref, register, visibility)
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Equal(kept, ref) {
+			continue
+		}
+		old, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Count(out, old) != 1 {
+			return nil, Refused("refused: the outcome record does not name its input " + strconv.Quote(key) + " exactly once")
+		}
+		withheld++
+		now := InputKeyRepoSourcePrefix + WithheldRef
+		if withheld > 1 {
+			now += "-" + strconv.Itoa(withheld)
+		}
+		out = bytes.Replace(out, old, []byte(strconv.Quote(now)), 1)
+	}
+	if bytes.Equal(out, raw) {
+		return out, nil
 	}
 	if err := json.Unmarshal(out, &hidden); err != nil {
 		return nil, err
@@ -252,6 +286,12 @@ func HideOutcomeReferences(raw []byte, register string, visibility func(ForgeRep
 		out = bytes.Replace(out, []byte(`"`+was+`"`), []byte(`"`+receiptID(hidden)+`"`), 1)
 	}
 	return out, nil
+}
+
+// withheldSource reports whether a key of a stored receipt stands for a repository that the
+// receipt may not name.
+func withheldSource(key string) bool {
+	return strings.HasPrefix(key, InputKeyRepoSourcePrefix+WithheldRef) && !strings.Contains(key, "/")
 }
 
 // BuildOutcomeRecord returns the record bytes to land for raw (one JSON verify-outcome record).

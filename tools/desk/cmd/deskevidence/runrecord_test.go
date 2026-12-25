@@ -49,7 +49,7 @@ func (c runCase) landing(t *testing.T, f *fakeForge) (args []string, target, tex
 	if !c.plain {
 		write(filepath.Join(root, "docs/streams/example-stream/records/14/import.jsonl"), "")
 	}
-	principal, err := principalSubjectFn("example-org/tracker")
+	principal, err := runPerson("example-org/tracker")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,13 +109,17 @@ func TestRunRecord(t *testing.T) {
 		{name: "another commit", change: func(e *fact.Event) { e.Commit = strings.Repeat("b", 40) }, want: deskkit.ExitRefused},
 		{name: "another runner", change: func(e *fact.Event) { e.By.Login = "app-worker[bot]" }, want: deskkit.ExitRefused},
 		{name: "nobody it was run for", change: func(e *fact.Event) { e.By.For = "" }, want: deskkit.ExitRefused},
+		{name: "the person's login", change: func(e *fact.Event) { e.By.For = "ada" }, want: deskkit.ExitRefused},
 		{name: "someone else it was run for", change: func(e *fact.Event) { e.By.For = "somebody" }, want: deskkit.ExitRefused},
 		{name: "from the future", change: func(e *fact.Event) { e.At = time.Now().Add(48 * time.Hour) }, want: deskkit.ExitRefused},
 		{name: "another tier", tier: "any", change: func(e *fact.Event) { e.Run.Tier = "strong" }, want: deskkit.ExitRefused},
 		{name: "no tier", tier: "strong", want: deskkit.ExitRefused},
 		{name: "the admitted tier", tier: "strong", change: func(e *fact.Event) { e.Run.Tier = "strong" }, want: deskkit.ExitOK, writes: 1},
 		{name: "another model", model: "small", change: func(e *fact.Event) { e.Run.Model = "large" }, want: deskkit.ExitRefused},
+		{name: "started by the desk", change: func(e *fact.Event) { e.Run.Dispatcher = deskkit.RoleAppLoginOrEmpty(deskkit.DispatcherRole) }, want: deskkit.ExitOK, writes: 1},
+		{name: "started by the verifier itself", change: func(e *fact.Event) { e.Run.Dispatcher = e.By.Login }, want: deskkit.ExitRefused},
 		{name: "an edited check", change: func(e *fact.Event) { e.Run.Checks[0].Hash = "000000000000" }, want: deskkit.ExitRefused},
+		{name: "an unknown check without words", change: func(e *fact.Event) { e.Run.Checks[0].ID, e.Run.Checks[0].Hash = "9", fact.Check{}.Hash() }, want: deskkit.ExitRefused},
 		{name: "imported", change: func(e *fact.Event) { e.Basis = fact.Imported }, want: deskkit.ExitRefused},
 		{name: "a state change", change: func(e *fact.Event) {
 			e.Kind, e.Run, e.State = fact.KState, nil, &fact.StateChange{To: fact.Verified}
@@ -152,6 +156,77 @@ func TestMarkdownRoutesRefuseAConvertedStream(t *testing.T) {
 		r := deskkit.VerifierReceipt{Binding: deskkit.VerifierBinding{Brief: "docs/streams/" + c.stream + "/brief-01-x.md"}}
 		if err := refuseConverted(root, r); (err != nil) != c.want {
 			t.Errorf("%s: %v", c.stream, err)
+		}
+	}
+}
+
+// Work that landed in another repository: the run must have read that one with the work in it.
+func TestRunReadTheWorkNextDoor(t *testing.T) {
+	clone := crossLandRepo(t, "example-org/work", map[string]string{"a.txt": "a\n"})
+	commit := func(on string) string {
+		crossLandGit(t, clone, "checkout", "-q", "--detach", on)
+		crossLandGit(t, clone, "commit", "-q", "--allow-empty", "-m", "a merge on "+on)
+		return crossLandGit(t, clone, "rev-parse", "HEAD")
+	}
+	before := crossLandGit(t, clone, "rev-parse", "HEAD")
+	work := commit(before)
+	after := commit(work)
+	crossLandGit(t, clone, "branch", "kept", after)
+	other := commit(before + "^{commit}")
+	unknown := strings.Repeat("d", 40)
+	at := func(commit string) []fact.Beside {
+		return []fact.Beside{{Repo: "lib", Commit: unknown}, {Repo: "work", Commit: commit}}
+	}
+	sealed := func(commit string) []fact.Beside {
+		return []fact.Beside{fact.Beside{Repo: "lib", Commit: unknown}.Sealed(), fact.Beside{Repo: "work", Commit: commit}.Sealed()}
+	}
+	reads := func(entry string) fact.Check { return fact.Check{Repos: []string{"lib", entry}} }
+	for name, c := range map[string]struct {
+		checks []fact.Check
+		read   [][]fact.Beside
+		clone  string
+		same   bool          // the work is in the brief's own repository
+		result []fact.Result // of each check; else pass
+		want   int
+	}{
+		"at the work":                  {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{at(work)}},
+		"after the work":               {checks: []fact.Check{reads("example-org/work")}, read: [][]fact.Beside{at(after)}},
+		"before the work":              {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{at(before)}, want: deskkit.ExitRefused},
+		"at another merge":             {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{at(other)}, want: deskkit.ExitRefused},
+		"one check of two is behind":   {checks: []fact.Check{reads("work"), reads("work")}, read: [][]fact.Beside{at(work), at(before)}, want: deskkit.ExitRefused},
+		"at a commit nobody has":       {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{at(unknown)}, want: deskkit.ExitUnverifiable},
+		"at half a commit":             {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{at(work[:12])}, want: deskkit.ExitRefused},
+		"sealed, after the work":       {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{sealed(after)}},
+		"sealed, before the work":      {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{sealed(before)}, want: deskkit.ExitRefused},
+		"sealed, nobody has it":        {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{sealed(unknown)}, want: deskkit.ExitUnverifiable},
+		"no clone":                     {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{at(work)}, clone: t.TempDir(), want: deskkit.ExitUnverifiable},
+		"it read only a third":         {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{{{Repo: "lib", Commit: work}}}, want: deskkit.ExitUnverifiable},
+		"another owner's of that name": {checks: []fact.Check{reads("somebody/work")}, read: [][]fact.Beside{at(work)}, want: deskkit.ExitUnverifiable},
+		"no check read anything":       {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{nil}, want: deskkit.ExitUnverifiable},
+		"a check asks for the old one": {checks: []fact.Check{reads("work"), reads("work@" + before)}, read: [][]fact.Beside{at(work), at(before)}},
+		"only the old one was asked":   {checks: []fact.Check{reads("work@" + before)}, read: [][]fact.Beside{at(before)}, want: deskkit.ExitUnverifiable},
+		"held before it was read":      {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{nil}, result: []fact.Result{fact.Held}},
+		"not known, and not read":      {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{nil}, result: []fact.Result{fact.Unknown}},
+		"a failure that read nothing":  {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{nil}, result: []fact.Result{fact.Fail}, want: deskkit.ExitUnverifiable},
+		"held, and a pass beside it":   {checks: []fact.Check{reads("work"), {}}, read: [][]fact.Beside{nil, nil}, result: []fact.Result{fact.Held, fact.Pass}, want: deskkit.ExitUnverifiable},
+		"held, and it read too old":    {checks: []fact.Check{reads("work")}, read: [][]fact.Beside{at(before)}, result: []fact.Result{fact.Held}, want: deskkit.ExitRefused},
+		"work in this repository":      {checks: []fact.Check{{}}, read: [][]fact.Beside{nil}, same: true},
+	} {
+		byID, results := map[string]fact.Check{}, []fact.CheckResult{}
+		for i, check := range c.checks {
+			id := string(rune('a' + i))
+			r := fact.CheckResult{ID: id, Repos: c.read[i], Result: fact.Pass}
+			if c.result != nil {
+				r.Result = c.result[i]
+			}
+			byID[id], results = check, append(results, r)
+		}
+		receipt := deskkit.VerifierReceipt{SourceHome: firstOf(c.clone, clone), Binding: deskkit.VerifierBinding{Version: 2, SourceRepo: "example-org/work", Source: work}}
+		if c.same {
+			receipt.Binding.Version = 1
+		}
+		if err := checkWorkRead(results, byID, receipt); deskkit.ExitCodeOf(err) != c.want {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

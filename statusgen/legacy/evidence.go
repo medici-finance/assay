@@ -39,11 +39,14 @@ type entry struct {
 	verdict  fact.Result
 	ids      []string // run ids its attestation and bracket lines name
 	tree     string
+	from     []int    // lines beside its rows that say something of it
 	born     *Version // the first one that holds a row of it; nil when nobody looked, or none does
 }
 
 type resultRow struct {
 	fact.CheckResult
+	line    int
+	head    int  // the line that says what its cells mean
 	witness bool // the runner's own shape: exit and digest in their own cells
 	binding bool
 	asked   *fact.Check // what it answered, when that is known
@@ -71,12 +74,15 @@ type evidence struct {
 	open    []*entry // rows no verdict has closed yet
 	closed  []*entry // what the last verdict closed
 
+	line           int // the one being read
 	section, level int // line and level of the heading that starts this entry
 	secDate        time.Time
 	dated          bool
 
 	said    []string     // the section's text so far
+	words   []string     // every verdict as it is written
 	waiting *fact.Result // a verdict read before its rows
+	stood   int          // the line of that verdict
 	below   bool         // rows of its own section have followed it
 	torn    bool         // a row holds a broken comment: the open run cannot be counted
 
@@ -98,6 +104,7 @@ func readEvidence(lines []string, rows []verifyRow) *evidence {
 		if strings.TrimSpace(l) == "" {
 			continue
 		}
+		e.line = i
 		if t, ok := readTable(lines, i); ok {
 			if e.waiting != nil && isRun(t) && e.nextSectionOwns(t, lines[t.to:]) {
 				e.flush()
@@ -199,6 +206,7 @@ func (e *evidence) receipt(l string) {
 	if hit == nil {
 		return // an attestation with no rows of its commit adds nothing a row could use
 	}
+	hit.from = append(hit.from, e.line)
 	hit.who.commit, hit.ids = strings.ToLower(src), append(hit.ids, id)
 	if kind == "Admission-Bracket" {
 		hit.tree = field(rest, "tree")
@@ -222,7 +230,8 @@ func (e *evidence) verdictLine(l string) {
 	var last fact.Result
 	found := false
 	for _, m := range verdictRe.FindAllStringSubmatchIndex(t, -1) {
-		switch word := strings.TrimRight(t[m[2]:m[3]], "-"); {
+		word := strings.TrimRight(t[m[2]:m[3]], "-")
+		switch {
 		case word == "PASS":
 			lead := strings.Trim(t[:m[0]], "#*_- ")
 			if level == 0 && lead != "" && !strings.HasSuffix(t[:m[0]], "**") {
@@ -238,13 +247,14 @@ func (e *evidence) verdictLine(l string) {
 			e.problem("verdict-word", "%s is not a verdict", word)
 		}
 		found = true
+		e.words = append(e.words, word)
 	}
 	if !found {
 		return
 	}
 	switch {
 	case level == 0 && (slices.ContainsFunc(e.open, func(r *entry) bool { return r.section == e.section }) || e.above()):
-		e.close(last)
+		e.close(last, e.line)
 		e.waiting = nil
 	case level == 0 && len(e.open) == 0 && len(e.closed) > 0 && e.waiting == nil:
 		// A second verdict over the same rows: a refusal stands, a pass needs a run of its own.
@@ -252,10 +262,10 @@ func (e *evidence) verdictLine(l string) {
 			if r.verdict != last && last == fact.Pass {
 				last = fact.Unknown
 			}
-			r.verdict = last
+			r.verdict, r.from = last, append(r.from, e.line)
 		}
 	default:
-		e.waiting, e.below = &last, false
+		e.waiting, e.stood, e.below = &last, e.line, false
 	}
 }
 
@@ -306,9 +316,9 @@ func (e *evidence) flush() {
 	}
 	switch {
 	case len(e.open) > 0:
-		e.close(*e.waiting)
+		e.close(*e.waiting, e.stood)
 	case e.dated:
-		e.entries = append(e.entries, &entry{at: e.secDate, dated: true, inferred: true, verdict: *e.waiting})
+		e.entries = append(e.entries, &entry{at: e.secDate, dated: true, inferred: true, verdict: *e.waiting, from: []int{e.stood, e.section}})
 	default:
 		e.problem("verdict-without-rows", "a verdict has no rows and no date")
 	}
@@ -332,7 +342,7 @@ func unstruck(s string) string {
 // close gives a verdict to the open rows of the latest section that has any; rows left
 // open before that never had one. A refusal holds every run it stands over. A pass needs
 // one run to stand over, and passes none of several.
-func (e *evidence) close(v fact.Result) {
+func (e *evidence) close(v fact.Result, line int) {
 	var own []*entry
 	for _, r := range e.open {
 		if r.section == e.open[len(e.open)-1].section {
@@ -350,7 +360,7 @@ func (e *evidence) close(v fact.Result) {
 		return
 	}
 	for _, r := range own {
-		r.verdict = v
+		r.verdict, r.from = v, append(r.from, line)
 	}
 }
 
@@ -374,7 +384,7 @@ func (e *evidence) fold(own []*entry) []*entry {
 		if r == lead || other || r.dated && !near(lead.at, r.at, true) {
 			return false
 		}
-		lead.rows = append(lead.rows, r.rows...)
+		lead.rows, lead.from = append(lead.rows, r.rows...), append(lead.from, r.from...)
 		e.entries = slices.DeleteFunc(e.entries, func(x *entry) bool { return x == r })
 		return true
 	})
@@ -424,11 +434,11 @@ func (e *evidence) table(t table) {
 		return
 	}
 	if e.waiting != nil && !e.below {
-		e.close(fact.Unknown) // rows of an earlier section keep no verdict
+		e.close(fact.Unknown, e.line) // rows of an earlier section keep no verdict
 		e.below = true
 	}
 	c := columns{key: t.col(keyNames...), cmd: t.col("command"), res: resultCol(t), exit: t.col("exit", "rc", "exit code"),
-		out: t.col("output", "key output"), base: t.col("base"), date: t.col("date"), runner: t.col("runner"), width: len(t.head)}
+		out: t.col("output", "key output"), base: t.col("base"), date: t.col("date"), runner: t.col("runner"), width: len(t.head), head: t.from}
 	if i := t.col("date / runner", "date · runner", "date/runner", "date, runner"); i >= 0 {
 		c.runner = i
 	}
@@ -439,7 +449,7 @@ func (e *evidence) table(t table) {
 
 var keyNames = []string{"#", "row", "item", "row#", "id"}
 
-type columns struct{ key, cmd, res, exit, out, base, date, runner, width int }
+type columns struct{ key, cmd, res, exit, out, base, date, runner, width, head int }
 
 // row reads one data row. A row wider than its header has an unescaped pipe somewhere: the
 // cells after it are found from the right, and a result only when every candidate agrees.
@@ -451,7 +461,7 @@ func (e *evidence) row(c columns, r row, n int) {
 	if short, _, ok := strings.Cut(id, " ("); ok && e.checks[short].ID != "" {
 		id = short // "3 (as authored)"
 	}
-	x := resultRow{CheckResult: fact.CheckResult{ID: id}}
+	x := resultRow{CheckResult: fact.CheckResult{ID: id}, line: r.line, head: c.head}
 	line := strings.Join(r.cells, " ")
 	if strings.Contains(line, "~~") {
 		live := 0
@@ -772,6 +782,9 @@ func (e *evidence) add(row resultRow, who stamp, at time.Time, dated, inferred b
 		}
 	}
 	n := &entry{who: who, at: at, dated: dated, inferred: inferred, section: e.section, rows: []resultRow{row}}
+	if inferred && e.section >= 0 {
+		n.from = append(n.from, e.section)
+	}
 	e.open, e.entries = append(e.open, n), append(e.entries, n)
 }
 

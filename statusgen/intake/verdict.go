@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -107,9 +106,9 @@ func Transcribe(t *tree.Tree, v Verdicts) (tree.Plan, Owed) {
 	l := &lane{Verdicts: v, t: t, by: verifier, pub: key, owed: &owed}
 	seen, unread := 0, 0
 	var refused, landed []string
-	for _, n := range slices.Sorted(maps.Keys(v.Home.Issues)) {
-		i := v.Home.Issues[n]
-		at := ref{c.HomeRepo, n}
+	issues, _ := v.Home.ListIssues() // red held the run if the list is not whole
+	for _, i := range issues {
+		n, at := i.Number, ref{c.HomeRepo, i.Number}
 		if strings.EqualFold(i.State, "closed") {
 			continue
 		}
@@ -173,18 +172,13 @@ func recordPath(e fact.Event) string {
 
 // red says why the main branch cannot be trusted now. Not knowing is a reason too.
 func red(f *tree.Forge, now time.Time) string {
-	if f == nil {
-		return "could-not-check: the open issues were not read"
+	issues, why := f.ListIssues("issues")
+	if why != "" {
+		return "could-not-check: the open issues were not read: " + why
 	}
-	for _, k := range []string{"all", "issues"} {
-		if why := f.Missing[k]; why != "" {
-			return "could-not-check: the open issues could not be read: " + why
-		}
-	}
-	for _, n := range slices.Sorted(maps.Keys(f.Issues)) {
-		i := f.Issues[n]
+	for _, i := range issues {
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(i.Title)), "ci-failure:") && !strings.EqualFold(i.State, "closed") && (i.Created.IsZero() || now.Sub(i.Created) < redFor) {
-			return fmt.Sprintf("issue #%d reports a failure of the main branch less than %s ago", n, redFor)
+			return fmt.Sprintf("issue #%d reports a failure of the main branch less than %s ago", i.Number, redFor)
 		}
 	}
 	return ""

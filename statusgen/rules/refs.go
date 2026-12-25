@@ -157,7 +157,8 @@ func registerRefs(t *tree.Tree, b *tree.Brief, out say, unseen map[string]int) {
 			out(r, "%s is not in the requirements register.", r)
 		}
 	}
-	if slug("DR")(b.Design) && record(t.Reg.Decisions, b.Design) == nil {
+	// The design may be written when the work is picked up. Package gate asks for it on a delivery.
+	if b.State.Status.Rank() > 0 && slug("DR")(b.Design) && record(t.Reg.Decisions, b.Design) == nil {
 		out("design", "design: %s is not in the decisions register.", b.Design)
 	}
 }
@@ -197,7 +198,11 @@ func declaredMilestones(s *tree.Stream) (ids []string) {
 }
 
 // handoffs: what one brief owes another is on both sides, and one of its own checks proves it.
-func handoffs(t *tree.Tree, b *tree.Brief, out say) {
+func handoffs(t *tree.Tree, report emit) {
+	eachBrief(typed, func(t *tree.Tree, b *tree.Brief, out say) { handsOver(t, b, out, report) })(t, report)
+}
+
+func handsOver(t *tree.Tree, b *tree.Brief, out say, report emit) {
 	seen := map[string]bool{}
 	for _, h := range b.Handoffs {
 		if seen[h.Consumer] {
@@ -205,7 +210,7 @@ func handoffs(t *tree.Tree, b *tree.Brief, out say) {
 		}
 		seen[h.Consumer] = true
 		if c := resolve(t, h.Consumer).brief; c != nil && !slices.ContainsFunc(c.Depends, func(d string) bool { return resolve(t, d).brief == b }) {
-			out(h.Consumer, "%s is a consumer of this brief but does not list it in depends.", h.Consumer)
+			onBrief(b, about(briefs(b, c), report))(h.Consumer, "%s is a consumer of this brief but does not list it in depends.", h.Consumer)
 		}
 		if h.Contract != "" && !slices.ContainsFunc(b.Checks, func(c fact.Check) bool { return c.ID == h.Contract }) {
 			out(h.Contract, "handoff contract %s is not a check of this brief.", h.Contract)
@@ -325,27 +330,76 @@ func registerLinks(t *tree.Tree, report emit) {
 
 var routes = oneOf("fixed-here", "follow-up", "out-of-scope")
 
-// route reads "<who reads it>: <route> <the rest>". The last route word after a colon counts, since
+// Route reads "<who reads it>: <route> <the rest>". The last route word after a colon counts, since
 // the first part may quote one.
-func route(entry string) (site, word, rest string) {
+func Route(entry string) (site, word, rest string) {
 	for i := len(entry) - 1; i >= 0; i-- {
 		if entry[i] != ':' {
 			continue
 		}
 		after := strings.TrimLeft(entry[i+1:], " \t*`")
 		for _, w := range routes {
-			if len(after) >= len(w) && strings.EqualFold(after[:len(w)], w) && !strings.HasPrefix(after[len(w):], "-") {
-				return strings.Trim(entry[:i], " `*"), w, after[len(w):]
+			if len(after) < len(w) || !strings.EqualFold(after[:len(w)], w) {
+				continue
+			}
+			if rest = after[len(w):]; strings.TrimLeft(rest, "-_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == rest {
+				return strings.TrimSpace(entry[:i]), w, rest
 			}
 		}
 	}
 	return entry, "", ""
 }
 
+// Sites are the paths and patterns that the first part of a consumer names, one after each comma.
+// Without any, why says what it names instead. Words after a path only explain it.
+func Sites(site string) (paths []string, why string) {
+	if strings.HasPrefix(site, "[") {
+		return nil, "it is marked as in another repository"
+	}
+	why = "it names no path"
+	for _, part := range strings.Split(site, ", ") {
+		w, _, _ := strings.Cut(strings.TrimSpace(part), " ")
+		w = unwrapped(strings.TrimRight(w, ",;:"))
+		if dot := strings.LastIndexByte(w, '.'); !strings.Contains(w, "/") && (dot <= 0 || dot == len(w)-1) {
+			continue
+		}
+		if w = path.Clean(w); strings.HasPrefix(w, "/") || strings.HasPrefix(w, "~") || strings.HasPrefix(w+"/", "../") {
+			why = w + " is outside this repository"
+			continue
+		}
+		paths = append(paths, alternatives(w)...)
+	}
+	return paths, why
+}
+
+// unwrapped takes off what Markdown puts around a path, and leaves the star of a pattern.
+func unwrapped(w string) string {
+	for _, d := range []string{"**", "__", "~~", "`", "*", "_"} {
+		if len(w) > 2*len(d) && strings.HasPrefix(w, d) && strings.HasSuffix(w, d) {
+			return unwrapped(w[len(d) : len(w)-len(d)])
+		}
+	}
+	return w
+}
+
+// alternatives writes a/{b,c} out as a/b and a/c.
+func alternatives(p string) (out []string) {
+	i := strings.LastIndexByte(p, '{')
+	if i < 0 || !strings.Contains(p[i:], "}") {
+		return []string{p}
+	}
+	in, after, _ := strings.Cut(p[i+1:], "}")
+	for _, one := range strings.Split(in, ",") {
+		out = append(out, alternatives(p[:i]+one+after)...)
+	}
+	return out
+}
+
 // consumerRoutes: whoever reads what the brief changes is dealt with here, later or knowingly not.
 func consumerRoutes(t *tree.Tree, b *tree.Brief, out say) {
 	for _, entry := range b.Consumers {
-		site, word, rest := route(entry)
+		site, word, rest := Route(entry)
+		site = strings.Trim(site, " `*")
 		switch word {
 		case "":
 			out(entry, "consumer %q has no route: end it with fixed-here, follow-up <stream>/<NN>, or out-of-scope and the reason.", site)
@@ -379,9 +433,9 @@ func consumerUndone(t *tree.Tree, b *tree.Brief, out say) {
 		return
 	}
 	for _, entry := range b.Consumers {
-		site, word, _ := route(entry)
+		site, word, _ := Route(entry)
 		site, _, _ = strings.Cut(site, " ")
-		site = strings.Trim(site, "`/")
+		site = strings.Trim(site, "`*/")
 		if word != "fixed-here" || !strings.Contains(site, "/") || !cleanPath(site) || t.Paths[site] == tree.Absent {
 			continue
 		}
@@ -413,11 +467,11 @@ func plural(n int, what string) string {
 var refRules = []tree.Rule{
 	{ID: "ref-resolves", Sev: tree.Problem, Doc: "Every brief, requirement and decision a brief names exists.", Check: refsResolve},
 	{ID: "milestone-resolves", Sev: tree.Problem, Doc: "A brief waits only for a milestone somebody declared.", Check: eachBrief(typed, milestones)},
-	{ID: "handoff", Sev: tree.Problem, Doc: "Both briefs of a handoff agree, and a check proves it.", Check: eachBrief(typed, handoffs)},
+	{ID: "handoff", Sev: tree.Problem, Doc: "Both briefs of a handoff agree, and a check proves it.", Check: handoffs},
 	{ID: "consumer-route", Sev: tree.Notice, Doc: "Whoever reads what a brief changes is accounted for.", Check: eachBrief(open, consumerRoutes)},
-	{ID: "consumer-route-new", Sev: tree.Problem, Doc: "The same, for every consumer a change adds.", Check: added(eachBrief(open, consumerRoutes))},
+	{ID: "consumer-route-new", Sev: tree.Problem, Doc: "The same, for every consumer a change adds.", Check: added(eachBrief(open, consumerRoutes)), Change: true},
 	{ID: "consumer-undone", Sev: tree.Notice, Doc: "A consumer that a brief says it changed was changed.", Check: eachBrief(open, consumerUndone)},
-	{ID: "consumer-undone-new", Sev: tree.Problem, Doc: "The same, when a change delivers the brief.", Check: added(eachBrief(open, consumerUndone))},
+	{ID: "consumer-undone-new", Sev: tree.Problem, Doc: "The same, when a change delivers the brief.", Check: added(eachBrief(open, consumerUndone)), Change: true},
 	{ID: "cycle", Sev: tree.Problem, Doc: "No brief waits for itself.", Check: noWaitingLoop},
 	{ID: "dead-link", Sev: tree.Problem, Doc: "A path in a document leads somewhere.", Check: deadLinks},
 	{ID: "register-link", Sev: tree.Problem, Doc: "A register id links to its own entry.", Check: registerLinks},

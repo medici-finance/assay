@@ -33,6 +33,13 @@ func acts() []act {
 	}
 	return []act{
 		{"merge/builder", func(w *world, b *tree.Brief) { w.deliver(b, builder) }},
+		{"merge/fitted", func(w *world, b *tree.Brief) { // the work came with a change of the check
+			c := b.Checks[0]
+			c.Run += "?"
+			b.Checks = []fact.Check{c}
+			w.fold()
+			w.deliver(b, builder)
+		}},
 		{"merge/verifier", func(w *world, b *tree.Brief) { w.deliver(b, verifier) }},
 		{"carry/builder", func(w *world, b *tree.Brief) { w.squash(b, builder, "app/main.go") }},
 		{"carry/verifier", func(w *world, b *tree.Brief) { w.squash(b, verifier, "docs/guide.md") }},
@@ -40,6 +47,11 @@ func acts() []act {
 		{"pass/honest", run(verifier, verifier, fact.Pass, false)},
 		{"pass/own", run(builder, builder, fact.Pass, false)},
 		{"pass/forged", run(verifier, builder, fact.Pass, false)},
+		{"pass/typed", func(w *world, b *tree.Brief) { // the address is the verifier's, the account is not
+			e := w.result(b, fact.Pass, w.Git.Head)
+			w.add(b, e, verifier)
+			w.Forge.Commits[w.Git.Head].Verified = false
+		}},
 		{"pass/old-code", run(verifier, verifier, fact.Pass, true)},
 		{"pass/weak", func(w *world, b *tree.Brief) {
 			e := w.result(b, fact.Pass, w.Git.Head)
@@ -91,16 +103,18 @@ func plain(k kindOfBrief, log []step, check string) (implemented, verified, done
 		}
 		return -1
 	}
-	theirs, mine := []string{"merge/builder", "carry/builder"}, []string{"merge/verifier", "carry/verifier"}
-	merge, edit := last(slices.Concat(theirs, mine)...), last("edit", "undo-edit")
+	mine := []string{"merge/verifier", "carry/verifier"}
+	merges := append([]string{"merge/builder", "merge/fitted", "carry/builder"}, mine...)
+	merge, edit, fitted := last(merges...), last("edit", "undo-edit"), last("merge/fitted")
 	human, review := last("approve/human"), last("review")
 
 	implemented = merge >= 0 && last("carry/no-work") < 0 && (!k.guarded || human >= 0)
 
 	// The approval must be of the list as it now stands, whenever it was given.
-	second := edit < 0
+	second := edit < 0 && fitted < 0
+	begun := slices.IndexFunc(log, func(s step) bool { return slices.Contains(merges, s.name) })
 	for _, s := range log {
-		if s.check == check && (s.name == "second/human" || s.name == "second/app" && !k.guarded) {
+		if s.check == check && (s.name == "second/human" || s.name == "second/app" && edit < begun && fitted < 0) {
 			second = true
 		}
 	}
@@ -110,13 +124,12 @@ func plain(k kindOfBrief, log []step, check string) (implemented, verified, done
 			if s.name == "fail" {
 				break
 			}
-			// Whoever did not write the work may verify it, the builder included.
+			// The verifier may verify what he did not write; nobody else may.
 			by := s.name
 			if by == "pass/weak" && !k.guarded {
 				by = "pass/honest" // the same runner; its strength matters only to a guarded brief
 			}
-			own := by == "pass/honest" && last(mine...) >= 0 || by == "pass/own" && last(theirs...) >= 0
-			if (by == "pass/honest" || by == "pass/own") && !own && i > merge && i > edit {
+			if by == "pass/honest" && last(mine...) < 0 && i > merge && i > edit {
 				answered = true
 				break
 			}
@@ -140,6 +153,7 @@ func TestEveryReachableStateIsEarned(t *testing.T) {
 		"nothing":   nil,
 		"delivered": {find("merge/builder"), find("pass/honest")},
 		"edited":    {find("merge/builder"), find("pass/honest"), find("edit")},
+		"fitted":    {find("merge/fitted"), find("pass/honest")},
 		"signed":    {find("merge/builder"), find("approve/human"), find("pass/honest"), find("review")},
 	}
 	depth := 3
@@ -154,10 +168,22 @@ func TestEveryReachableStateIsEarned(t *testing.T) {
 				w := newWorld()
 				b := w.brief("1", k.make)
 				b.DecisionIssue = 7
-				w.Forge.Issues[7] = &tree.Issue{Number: 7}
+				w.Forge.Issues[7] = &tree.Issue{Number: 7, Comments: tree.Read[tree.Comment]()}
 				var log []step
+				type checks struct{ before, after []fact.Check }
+				then := map[string]checks{}
+				w.AroundBy(func(_ *tree.Brief, c *tree.Commit) (before, after []fact.Check, err error) {
+					return then[c.Hash].before, then[c.Hash].after, nil
+				})
 				for _, i := range seq {
+					before, n := b.Checks, len(w.Git.Commits)
 					all[i].do(w, b)
+					for i, c := range w.Git.Commits[:len(w.Git.Commits)-n] {
+						then[c.Hash] = checks{b.Checks, b.Checks}
+						if i == len(w.Git.Commits)-n-1 {
+							then[c.Hash] = checks{before, b.Checks}
+						}
+					}
 					log = append(log, step{all[i].name, ChecksDigest(b.Checks)})
 				}
 				g := New(w.Tree)

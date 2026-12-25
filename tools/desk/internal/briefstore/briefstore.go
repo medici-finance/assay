@@ -27,13 +27,36 @@ const (
 	records = "records"
 )
 
-// Converted reports whether a stream of the checkout at root keeps records.
-func Converted(root, stream string) bool {
+// Converted reports whether the stream of a brief keeps records. The brief is "stream/NN" or a
+// path; an absolute path says itself which checkout it lies in, whatever root is: work can land
+// in another repository than its brief.
+func Converted(root, brief string) bool {
+	p := filepath.ToSlash(brief)
+	if i := strings.LastIndex("/"+p, "/"+streams+"/"); i >= 0 {
+		if at := filepath.FromSlash(p[:i]); filepath.IsAbs(at) {
+			root = at
+		} else {
+			root = filepath.Join(root, at)
+		}
+		return StreamConverted(root, Stream(p[i:]))
+	}
+	stream, num, ok := strings.Cut(p, "/")
+	return ok && num != "" && !strings.Contains(num, "/") && StreamConverted(root, stream)
+}
+
+// StreamConverted is Converted for whoever lists the streams of a checkout.
+func StreamConverted(root, stream string) bool {
 	if stream == "" || stream != path.Base(stream) || stream == ".." {
 		return false
 	}
 	st, err := os.Stat(filepath.Join(root, filepath.FromSlash(streams), stream, records))
 	return err == nil && st.IsDir()
+}
+
+// NotConverted is the answer to a run of a brief, given by its path, that is still a table.
+// statusgen says the same.
+func NotConverted(brief string) string {
+	return "could not check: this repository is not converted yet (" + path.Dir(filepath.ToSlash(brief)) + " is a table), run `statusgen migrate records-v1`"
 }
 
 // AnyConverted reports whether any stream of the checkout keeps records.
@@ -43,7 +66,7 @@ func AnyConverted(root string) bool {
 		return false
 	}
 	for _, d := range dirs {
-		if Converted(root, d.Name()) {
+		if StreamConverted(root, d.Name()) {
 			return true
 		}
 	}

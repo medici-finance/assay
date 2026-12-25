@@ -3,10 +3,12 @@ package legacy
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 var (
+	inputsRe     = regexp.MustCompile(`^inputs:\s*(.*)$`)
 	filesLabelRe = regexp.MustCompile(`^[*_]*files[*_]*:[*_]*\s*(.*)$`)
 	labelRe      = regexp.MustCompile("^[*_]*[A-Za-z][A-Za-z0-9 /'-]*(?:\\([^)]*\\)?[^:`]*)?[*_]*:|^facts\\b")
 	linkRe       = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
@@ -26,7 +28,7 @@ func Files(body string) (paths, prob []string) {
 	if !ok {
 		return nil, nil
 	}
-	units, short := fileUnits(mask(lines[from:to]))
+	units, short := fileUnits(mask(lines[from:to]), filesLabelRe)
 	f := files{seen: map[string]bool{}}
 	for _, u := range units {
 		f.unit(linkRe.ReplaceAllString(u, "$1"))
@@ -37,12 +39,40 @@ func Files(body string) (paths, prob []string) {
 	return f.paths, f.prob
 }
 
+// Inputs reads the `inputs:` label of the same section: every entry as it is written, for a rule to
+// judge. It is nil without the label, and empty when the label has nothing after it.
+func Inputs(body string) []string {
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	from, to, ok := section(lines, func(h string) bool { return len(h) >= 7 && strings.EqualFold(h[:7], "context") })
+	if !ok {
+		return nil
+	}
+	lines = mask(lines[from:to])
+	if !slices.ContainsFunc(lines, inputsRe.MatchString) {
+		return nil
+	}
+	out := []string{}
+	units, _ := fileUnits(lines, inputsRe)
+	for _, u := range units {
+		u, _, _ = strings.Cut(u, "—")
+		for _, p := range strings.FieldsFunc(u, func(r rune) bool { return strings.ContainsRune(",; \t", r) }) {
+			if n := len(p); n > 2 && p[0] == '`' && p[n-1] == '`' {
+				p = p[1 : n-1]
+			}
+			if p = strings.TrimPrefix(p, "./"); !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
 // fileUnits returns the inline value or each bullet, with its indented continuation lines.
 // short is the line that ended the list without being a label or a break.
-func fileUnits(lines []string) (units []string, short string) {
+func fileUnits(lines []string, label *regexp.Regexp) (units []string, short string) {
 	at, open := -1, false // open: the line before ended in a comma, so the list goes on
 	for i, l := range lines {
-		if m := filesLabelRe.FindStringSubmatch(l); m != nil {
+		if m := label.FindStringSubmatch(l); m != nil {
 			if at = i + 1; m[1] != "" {
 				units = append(units, m[1])
 			}

@@ -48,7 +48,11 @@ then present a verified closure, and commits the README — or, for a stream tha
 records, the one new state record — alone as the verifier App's bot
 identity on the current branch. Refused on main/master, a detached HEAD, staged changes,
 a README or a record that differs from HEAD, or unpublished commits the publish-identity gate
-would refuse. The offline range uses origin's tracking ref for this branch (never
+would refuse. For a stream that keeps records flip asks the forge without
+--acceptance-forge too, because only the forge knows who made the commit of the run record;
+the flag stays accepted on GitHub. The worktree must hold that commit: fetch and merge it after
+--run-record has landed it. Work that landed in another repository is read from its checkout,
+which DESK_ROOTS or DESK_CHECKOUTS names or which lies beside the worktree. The offline range uses origin's tracking ref for this branch (never
 its upstream); missing or divergent tips judge the whole branch, and a refusal
 says why the tip was not used. Publication
 rechecks the live destination. Nothing is pushed: open the draft PR from the worktree with deskpr.
@@ -127,6 +131,15 @@ func runFlip(args []string, options childOptions) error {
 	options, err = prepareFlipApproval(abs, options)
 	if err != nil {
 		return err
+	}
+
+	if briefstore.Converted(abs, strings.TrimSpace(*brief)) {
+		// Who made the commit of a run record is known only to the forge, and what landed in
+		// another repository only to its clone.
+		options.asksForge = true
+		if options.roots, err = deskkit.NeighbourRoots("", ""); err != nil {
+			return err
+		}
 	}
 
 	// Plan: every refusal statusgen owns, nothing written.
@@ -290,8 +303,8 @@ func flipScope(readme, brief string) landingScope {
 // flipWrite returns how the one change a flip makes is read back and taken back. On a stream
 // that keeps records it is one new state record; on any other, one line of its README.
 func flipWrite(root, readme, brief string) (written func() (string, error), restore func(), err error) {
-	stream, num, _ := strings.Cut(strings.TrimSpace(brief), "/")
-	if briefstore.Converted(root, stream) {
+	if key := strings.TrimSpace(brief); briefstore.Converted(root, key) {
+		stream, num, _ := strings.Cut(key, "/")
 		return recordFlipWrite(root, "docs/streams/"+stream+"/records/"+num)
 	}
 	file := filepath.Join(root, filepath.FromSlash(readme))
@@ -314,8 +327,8 @@ func flipWrite(root, readme, brief string) (written func() (string, error), rest
 
 func recordFlipWrite(root, dir string) (written func() (string, error), restore func(), err error) {
 	changed := func() ([]string, error) {
-		out, err := exec.Command("git", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all", "--", "docs/streams").Output()
-		return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 }), err
+		out, err := gitOut(root, "status", "--porcelain", "-z", "--untracked-files=all", "--", "docs/streams")
+		return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), err
 	}
 	if had, err := changed(); err != nil {
 		return nil, nil, deskkit.Unverifiable("flip: cannot read the state of docs/streams", err)

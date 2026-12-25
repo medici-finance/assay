@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 	"github.com/medici-finance/assay/tools/desk/internal/runnertable"
@@ -187,6 +188,9 @@ func (v *VerifyLoop) Dispatch(it loopengine.Item, tier loopengine.Tier) (loopeng
 	}
 	if why := payloadValue(it, "could_not_check"); why != "" {
 		return nil, fmt.Errorf("could-not-check: %s", why)
+	}
+	if payloadValue(it, recordsKey) != "yes" {
+		return nil, deskkit.Unverifiable(briefstore.NotConverted(it.BriefPath), nil)
 	}
 	if v.Native {
 		return v.dispatchNative(it, tier)

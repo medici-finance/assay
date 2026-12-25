@@ -325,7 +325,7 @@ func TestCLIConfigFlow(t *testing.T) {
 }
 
 func cliFields(o dispatchOpts, override string) map[string]any {
-	return map[string]any{"observation": o.observation, "tier": o.tier, "kit": o.kit, "repo": o.repo, "root": o.root, "claim-root": o.claimRoot, "model": o.model, "branch": o.branch, "brief": o.brief, "gate-human": o.gateHuman, "pr": o.pr, "prompt-file": o.promptFile, "quiet": o.quiet, "dry-run": o.dryRun, "worktree": o.worktree, "rework": o.rework, "attest-worker": o.attestWorker, "cross-repo": o.crossRepo, "context-snapshot": o.contextSnapshot, "context-receipt": o.contextReceipt, "openshell-proof": o.openShellProof, "openshell-bundle-sha256": o.openShellBundle, "attestation": o.attestation, "target-change": o.targetChange, "target-head": o.targetHead, "force-scan-override": override, "rows": o.checks.rows, "sandbox": o.checks.sandbox, "image": o.checks.image}
+	return map[string]any{"observation": o.observation, "tier": o.tier, "kit": o.kit, "repo": o.repo, "root": o.root, "claim-root": o.claimRoot, "model": o.model, "branch": o.branch, "brief": o.brief, "gate-human": o.gateHuman, "pr": o.pr, "prompt-file": o.promptFile, "quiet": o.quiet, "dry-run": o.dryRun, "worktree": o.worktree, "rework": o.rework, "attest-worker": o.attestWorker, "cross-repo": o.crossRepo, "context-snapshot": o.contextSnapshot, "context-receipt": o.contextReceipt, "openshell-proof": o.openShellProof, "openshell-bundle-sha256": o.openShellBundle, "attestation": o.attestation, "target-change": o.targetChange, "target-head": o.targetHead, "force-scan-override": override, "rows": o.checks.rows, "sandbox": o.checks.sandbox, "image": o.checks.image, "answers": o.checks.answers}
 }
 
 // regression: #2111

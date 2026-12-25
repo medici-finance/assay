@@ -111,7 +111,7 @@ func TestHeadReadProfiles(t *testing.T) {
 func TestBaseHeadWithoutProcess(t *testing.T) {
 	root := gitRoot(t, "", "")
 	headShim(t, "rev-parse")
-	if _, err := replacedBaseCommit(root, evidenceBrief, []byte("replacement\n"), true, nil); err != nil {
+	if _, _, err := landingCommits(root, evidenceBrief, []byte("replacement\n"), true, []byte("new\n"), nil, nil); err != nil {
 		t.Fatalf("base HEAD read spawned git: %v", err)
 	}
 }

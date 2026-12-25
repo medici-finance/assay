@@ -8,6 +8,7 @@ import (
 	rf "github.com/medici-finance/assay/tools/desk/internal/reviewflow"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -101,9 +102,9 @@ ASSAY_REPO_FORGES=example-org/tracker=github
 		}
 		if q.Case != "partial" && r.Method == "GET" && strings.Contains(r.URL.Path, "/pulls/") {
 			if q.Case == "moved-head" {
-				return 200, `{"number":1,"state":"open","changed_files":1,"head":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}`
+				return 200, `{"number":` + path.Base(r.URL.Path) + `,"state":"open","changed_files":1,"head":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}`
 			}
-			return 200, `{"number":1,"state":"open","changed_files":1,"head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`
+			return 200, `{"number":` + path.Base(r.URL.Path) + `,"state":"open","changed_files":1,"head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`
 		}
 		return 500, `{"message":"unexpected or unavailable enrichment"}`
 	}}

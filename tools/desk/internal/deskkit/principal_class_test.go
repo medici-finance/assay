@@ -64,6 +64,7 @@ var onBehalfOfCallSites = map[string]int{
 	"cmd/deskevidence/removesuperseded.go:cmdOutcomeRecordRemove:OnBehalfOfCommitSuffix(repoSlug)": 1,
 	"cmd/deskevidence/runrecord.go:cmdRunRecord:OnBehalfOfCommitSuffix(repoSlug)":                  1,
 	"cmd/deskevidence/principalstamp.go:resolveStampSubject:ResolvePrincipal(repo)":                1,
+	"cmd/deskevidence/runrecord.go:runPerson:ResolvePrincipal(repo)":                               1,
 	"cmd/deskfile/deskfile.go:cmdNew:AppendOnBehalfOf(*repo)":                                      1,
 	"cmd/deskfile/deskfile.go:postAttach:AppendOnBehalfOf(repo)":                                   1,
 	"cmd/deskflip/flip.go:flip:OnBehalfOfLine(repo)":                                               2,

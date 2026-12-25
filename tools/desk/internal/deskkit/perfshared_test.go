@@ -139,7 +139,7 @@ func TestOnePerfWriterInTheRepo(t *testing.T) {
 	}
 }
 
-// TestPerfWriterConsumersWiring: both recording tools resolve perfrec through the same
+// TestPerfWriterConsumersWiring: both recording modules resolve perfrec through the same
 // require + relative replace, and both import it from non-test code.
 //
 // regression: #3101
@@ -148,7 +148,7 @@ func TestPerfWriterConsumersWiring(t *testing.T) {
 	const mod = "github.com/medici-finance/assay/perfrec"
 	for _, c := range []struct{ dir, replace string }{
 		{"tools/desk", "../../perfrec"},
-		{"statusgen", "../perfrec"},
+		{"loopadmin", "../perfrec"},
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, c.dir, "go.mod"))
 		if err != nil {

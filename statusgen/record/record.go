@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/deskcore/hiderefs"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
@@ -53,8 +54,8 @@ const (
 // ErrBranch refuses a rendered file outside the one run that owns them.
 var ErrBranch = errors.New("rendered files are written by the board job on the main branch only; commit the records and let it render them")
 
-// Append records events: all of them are judged before the first is written. It returns the
-// files it wrote, none for a fact that is already on record.
+// Append records events: all of them are judged, as they are stored (see Readable), before the first
+// is written. It returns the files it wrote, none for a fact that is already on record.
 func (w *Writer) Append(events []fact.Event) ([]File, error) {
 	for try := 0; ; try++ {
 		files, err := w.Plan(events)
@@ -80,6 +81,9 @@ func (w *Writer) Plan(events []fact.Event) ([]File, error) {
 		return nil, err
 	}
 	defer func() { _ = r.Close() }()
+	if events, err = Readable(w.Tree, events); err != nil {
+		return nil, err
+	}
 	batch := map[fact.ID][]fact.Event{}
 	var ids []fact.ID
 	for _, e := range events {
@@ -99,13 +103,19 @@ func (w *Writer) Plan(events []fact.Event) ([]File, error) {
 	}
 	var files []File
 	for _, id := range ids {
-		b, plan := w.Tree.ByID[id], w.native
+		b := w.Tree.ByID[id]
 		if !b.Stream.Native {
-			plan = w.markdown
+			files, err = w.markdown(r, b, batch[id], files)
+		} else {
+			files, err = w.native(r, b, batch[id], files)
 		}
-		if files, err = plan(r, b, batch[id], files); err != nil {
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", id, err)
 		}
+	}
+	events = events[:0]
+	for _, id := range ids {
+		events = append(events, batch[id]...)
 	}
 	if len(files) == 0 {
 		return nil, nil
@@ -113,34 +123,62 @@ func (w *Writer) Plan(events []fact.Event) ([]File, error) {
 	return files, w.Judge(after(w.Tree, events), events)
 }
 
-// native plans one file for each event that is not on record yet.
+// Readable is events as they are stored: whoever reads this repository learns from them of no other
+// one that is not public. The visibility of each repository is what the roster states. Markdown
+// tables stay as they are.
+func Readable(t *tree.Tree, events []fact.Event) ([]fact.Event, error) {
+	stated := map[string]string{}
+	for slug, v := range t.Config.Repos {
+		stated[strings.ToLower(slug)] = v
+	}
+	see := func(slug string) (string, error) { return stated[strings.ToLower(slug)], nil }
+	out := slices.Clone(events)
+	for i, e := range out {
+		if b := t.ByID[e.Brief]; b == nil || b.Stream == nil || !b.Stream.Native {
+			continue
+		}
+		raw, err := json.Marshal(e)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Brief, err)
+		}
+		kept, err := hiderefs.Hide(raw, t.Repo, see)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Brief, err)
+		}
+		if !bytes.Equal(kept, raw) {
+			if out[i], err = fact.DecodeEvent(kept); err != nil {
+				return nil, fmt.Errorf("%s: %w", e.Brief, err)
+			}
+		}
+	}
+	return out, nil
+}
+
+// native plans one file for each event that is not on record yet, and dates it after those that are.
 func (w *Writer) native(r *os.Root, b *tree.Brief, events []fact.Event, files []File) ([]File, error) {
 	dir := path.Join(b.Stream.Path, "records", b.ID.Num())
 	have, err := stored(r, dir)
 	if err != nil {
 		return nil, err
 	}
-	var moved fact.Status
-	for _, e := range events {
+	for i, e := range events {
 		now := fact.Reduce(nil, have).Status
 		if slices.ContainsFunc(have, func(h fact.Event) bool { return same(h, e) }) || e.State != nil && e.State.To == now {
 			continue
 		}
-		if s := e.State; s != nil {
-			if s.From != "" && s.From != now {
-				return nil, fmt.Errorf("it is %s by now, not %s; read the records again", now, s.From)
-			}
-			moved = s.To
+		if s := e.State; s != nil && s.From != "" && s.From != now {
+			return nil, fmt.Errorf("it is %s by now, not %s; read the records again", now, s.From)
 		}
+		if e, err = fact.After(have, e); err != nil {
+			return nil, err
+		}
+		events[i] = e
 		raw, err := json.MarshalIndent(e, "", "  ")
 		if err != nil {
 			return nil, err
 		}
 		have = append(have, e)
 		files = append(files, File{Path: path.Join(dir, e.FileName()), Text: string(raw) + "\n"})
-	}
-	if now := fact.Reduce(nil, have).Status; moved != "" && now != moved {
-		return nil, fmt.Errorf("the change to %s is dated before the last one, so it would not count; check the clock", moved)
 	}
 	return files, nil
 }
@@ -184,7 +222,7 @@ func stored(r *os.Root, dir string) ([]fact.Event, error) {
 			out = append(out, e)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b fact.Event) int { return a.At.Compare(b.At) })
+	fact.Sort(out)
 	return out, nil
 }
 

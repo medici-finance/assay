@@ -141,6 +141,11 @@ func unquietHome(root string) (missing []string, examined int, err error) {
 // here is a reading, not a waiver: a new test in the package that does run go under a
 // scratch home belongs on goquiet.Home or goquiet.Off instead.
 var noGoUnderHome = map[string]string{
+	// Its one go command gets the home directory of the account, which nobody removes.
+	"deskcore/ownprogram": "go never runs with a scratch HOME",
+	// A module that cannot import goquiet. The tool itself switches telemetry off in every home
+	// it makes (quiet, in modules.go), and its tests call the same function for theirs.
+	"statusgen/runner": "every scratch HOME is quieted by the package's own quiet",
 	// A leaf module that cannot import goquiet. Its go commands (goCmd, depsOf) inherit
 	// this process's environment from tests that never move HOME; the two tests that
 	// t.Setenv HOME call the recorder directly, and every "HOME=" entry is the

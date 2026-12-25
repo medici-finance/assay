@@ -1,12 +1,10 @@
 # Go module roots whose modules the verify-runner lane provisions (#4683): the
-# image bakes them, and `statusgen verifyrun --open-bracket --module-cache`
-# downloads them for the tree under verification. One home-relative root per
+# image bakes them. One home-relative root per
 # line. Every tracked module whose go.sum names a module is listed here, or
 # named on a "not provisioned:" line with the reason; the statusgen test
 # TestModuleRootsCoverTree holds that.
 tools/desk
 statusgen
-statusgen/testdata/skewbaseline
 qualgen
 workflow
 gitcore

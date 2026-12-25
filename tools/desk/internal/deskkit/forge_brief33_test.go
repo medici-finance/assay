@@ -136,7 +136,7 @@ func TestListChangeCommitsOverCapIsIncomplete(t *testing.T) {
 				n := map[string]int{"1": 100, "2": 100, "3": 50}[r.URL.Query().Get("page")]
 				list := make([]map[string]any, 0, n)
 				for i := 0; i < n; i++ {
-					list = append(list, map[string]any{"sha": fmt.Sprintf("%s-%03d", r.URL.Query().Get("page"), i)})
+					list = append(list, map[string]any{"sha": fmt.Sprintf("%s%039d", r.URL.Query().Get("page"), i)})
 				}
 				b33Enc(w, list)
 				return
@@ -155,7 +155,7 @@ func TestListChangeCommitsOverCapIsIncomplete(t *testing.T) {
 	t.Run("github_count_matches", func(t *testing.T) {
 		gh := newB33GitHub(t, func(w http.ResponseWriter, r *http.Request, body string) {
 			if strings.HasSuffix(r.URL.Path, "/commits") {
-				b33Enc(w, []map[string]any{{"sha": "a"}, {"sha": "b"}})
+				b33Enc(w, []map[string]any{{"sha": strings.Repeat("a", 40)}, {"sha": strings.Repeat("b", 40)}})
 				return
 			}
 			b33Enc(w, map[string]any{"number": 7, "commits": 2})

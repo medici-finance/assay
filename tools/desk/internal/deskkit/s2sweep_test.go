@@ -92,9 +92,7 @@ var s2SweepExclusions = map[string]string{
 	// is EXCLUDED from the scan surface. A separate copy-level scrub rewrites that
 	// commentary to a neutral form; stripping it here would contradict authored
 	// commentary and collide with it.
-	"statusgen/scanissues.go":      "routed to the copy-level scrub",
-	"statusgen/scanissues_test.go": "routed to the copy-level scrub",
-	"tools/desk/cmd/issueboard":    "routed to the copy-level scrub",
+	"tools/desk/cmd/issueboard": "routed to the copy-level scrub",
 
 	// docs/research/ has no publication classification at all — #245 records that gap
 	// itself. The classification step assigns one; do not infer it here.

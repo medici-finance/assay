@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/medici-finance/assay/statusgen/cards"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
+	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/readercaps"
 	"github.com/medici-finance/assay/statusgen/report/milestone"
 	"github.com/medici-finance/assay/statusgen/runner"
@@ -57,10 +59,14 @@ var own = []struct {
 	{"existing-markers", "file with the text of the cards that are open already", false},
 	{"judgments", "file of recorded intake judgments, one JSON object a line", false},
 	{"scan-target", "owner/name of the repository the scan is committed to", false},
-	{"checks", "file with rewritten checks that a second reader approved; repeatable", true},
+	{"checks", "LIST=REVIEW,...: file with rewritten checks, and what a second reader said of them; repeatable", true},
 	{"holds", "file with the open remarks a person decided to hold briefs for; repeatable", true},
+	{"altered-checks", "open, unguarded or approved: which checks that came with the work, or changed after it, the merge of the conversion approves: none, those of briefs that ask for no person, or all", false},
+	{"answers", "verifyrun: file outside the repository in which a model answers the checks of its class; migrate: file with the answers that questions about briefs got before, repeatable", true},
+	{"neighbour", "owner/name of a repository that stands next to this one and that neither docs/streams/graph-repos.yaml nor the roster lists; repeatable", true},
 	{"for", "the person the run is made for, as the roster names them", false},
 	{"why", "why the brief moves, one sentence", false},
+	{"reason", "ID=TEXT: why this check changed; one for each changed check", true},
 	{"superseded-by", "the brief that carries the work on; repeatable", true},
 	{"issue", "owner/name#N; repeatable", true},
 	{"body-contains", "only comments that contain this text", false},
@@ -181,11 +187,18 @@ func (c *Call) openPRs(t *tree.Tree) (out []author.OpenPR, missing string) {
 		return nil, "the origin remote names no repository"
 	}
 	f := forge.Load(c.Ctx, forge.Need{Repo: t.Repo, OpenPRs: true, File: c.Snapshot})
+	prs, missing := f.ListPRs("open-prs")
 	for area, why := range f.Missing {
-		missing = area + ": " + why
+		if strings.HasPrefix(area, "change-files ") {
+			missing = area + ": " + why
+		}
 	}
-	for n, pr := range f.PRs {
-		out = append(out, author.OpenPR{Number: n, Fork: pr.Fork, Files: pr.Files, More: pr.MoreFiles})
+	for _, pr := range prs {
+		files, read := pr.Files.All()
+		if !read && missing == "" {
+			missing = "the files of pull request #" + strconv.Itoa(pr.Number) + " were not read"
+		}
+		out = append(out, author.OpenPR{Number: pr.Number, Fork: pr.Fork, Files: files, More: pr.MoreFiles})
 	}
 	return out, missing
 }
@@ -255,8 +268,11 @@ func mergeCheck(c *Call) int {
 // the runner wants a name for its question, and to hear that nobody vouches for it.
 func (c *Call) builds(root, commit string) (fact.Result, string) {
 	why := ""
-	e, err := c.runner(root, runner.Netns{}, func(o runner.Observation) { why = strings.TrimSpace(o.Why + " " + o.Tail) }).
-		Run(c.Ctx, runner.Request{Brief: "mergecheck/0", Checks: []fact.Check{author.BuildProbe()}, Commit: commit, By: fact.Actor{Kind: "unknown"}})
+	r := c.runner(root, runner.Netns{}, func(o runner.Observation) { why = strings.TrimSpace(o.Why + " " + o.Tail) })
+	if t, err := c.one(want{}); err == nil { // without it no module is downloaded
+		r.Owners = owners(t)
+	}
+	e, err := r.Run(c.Ctx, runner.Request{Brief: "mergecheck/0", Checks: []fact.Check{author.BuildProbe()}, Commit: commit, By: fact.Actor{Kind: "unknown"}})
 	if err != nil {
 		return fact.Unknown, err.Error()
 	}
@@ -360,7 +376,11 @@ func watchdog(c *Call) int {
 
 func signoffDigest(c *Call) int {
 	t, err := c.one(want{})
-	d := cards.Queue(t, c.clock(), err)
+	var judge cards.Judge
+	if err == nil {
+		judge = gate.New(t)
+	}
+	d := cards.Queue(t, judge, c.clock(), err)
 	if !c.JSON {
 		c.say("%s", strings.TrimRight(d.Text(c.clock()), "\n"))
 	} else if code := c.pretty(d); code != Yes {
@@ -382,10 +402,29 @@ func issues(k cards.Kind, markers string) func(*Call) int {
 				return c.fail("--%s: %v", markers, err)
 			}
 		}
-		t, err := c.one(want{})
+		t, err := c.one(want{base: "HEAD", whole: true}) // the card links to the commit it was made from
 		if err != nil {
 			return c.fail("%v", err)
 		}
-		return c.pretty(cards.Plan(t, k, string(open)))
+		// A failed read would drop cards from the list, and a person would never be asked.
+		for _, area := range []string{"all", "cards"} {
+			if t.Forge != nil && t.Forge.Asked(area) && t.Forge.Missing[area] != "" {
+				return c.fail("could-not-check: the forge was not read, so nobody knows which cards are due (%s: %s); run it again", area, t.Forge.Missing[area])
+			}
+		}
+		asked := t.Forge != nil && t.Forge.Asked("cards")
+		if k.SignOff() && !asked && strings.EqualFold(c.env("GITHUB_ACTIONS"), "true") {
+			// The job that still calls it this way opens the cards itself, and a close of those counts for nothing.
+			return c.fail("could-not-check: a job lists sign-off cards only with --forge, and opens them as the App that the roster names")
+		}
+		g := gate.New(t)
+		if k.SignOff() && asked {
+			there, err := g.Raised()
+			if err != nil {
+				return c.fail("could-not-check: %v", err)
+			}
+			open = append(open, there...)
+		}
+		return c.pretty(cards.Plan(t, k, string(open), g))
 	}
 }

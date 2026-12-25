@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,10 +18,10 @@ import (
 )
 
 // board keeps work out of the queue that landed and that no record mentions yet.
-func (c *Call) board(t *tree.Tree) *board.Board {
+func (c *Call) board(t *tree.Tree, problems ...tree.Finding) *board.Board {
 	landed, unproven := gate.Reconcile(t, fact.Actor{})
 	landed = slices.DeleteFunc(landed, func(e fact.Event) bool { return e.Delivery == nil })
-	return board.Build(t, board.Options{Limits: board.Limits{Span: c.Span}, Landed: landed, Unproven: unproven})
+	return board.Build(t, board.Options{Limits: board.Limits{Span: c.Span}, Landed: landed, Unproven: unproven, Problems: problems})
 }
 
 func (c *Call) json(v any) int {
@@ -36,8 +38,9 @@ func pages(t *tree.Tree, b *board.Board) map[string]string {
 	return map[string]string{"STATUS.md": b.Status(), "docs/streams/FINDINGS.md": board.Findings(t), "docs/streams/INTAKE.md": board.IntakeView(t)}
 }
 
-// regenerate writes the board, or with --check says whether it is current. A repository with
-// problems keeps its old board, so a broken source cannot publish a wrong one.
+// regenerate writes the board, or with --check says whether it is current. A problem of known
+// briefs is marked on it. One that may be of any brief, or a source that could not be read, keeps the
+// old board, so that no wrong one is published.
 func regenerate(c *Call) int {
 	worst := Yes
 	for _, root := range c.Roots {
@@ -51,19 +54,24 @@ func (c *Call) regenerate(root string) int {
 	if err != nil {
 		return c.fail("%s: %v", root, err)
 	}
-	if n := c.problems(tree.Run(t, rules.Table)); n > 0 {
+	found := slices.DeleteFunc(tree.Run(t, rules.Table), func(f tree.Finding) bool { return f.Sev != tree.Problem })
+	n := c.problems(found)
+	if slices.ContainsFunc(found, func(f tree.Finding) bool { return f.About.Everything() }) || slices.ContainsFunc(t.Gaps, func(g tree.Gap) bool { return g.Blocks }) {
 		c.say("%s: nothing written, %d problem(s)", root, n)
 		return No
 	}
-	b := c.board(t)
+	b := c.board(t, found...)
 	if !b.Claims.Known {
 		c.note("claims are unknown, so the queue also lists work somebody may have started: %s", b.Claims.Why)
 	}
 	w, out := c.writer(t), pages(t, b)
 	for rel, text := range out {
 		old, err := os.ReadFile(filepath.Join(root, rel))
-		switch generated := strings.Contains(string(old), "GENERATED"); {
-		case text == "" || err == nil && rel != "STATUS.md" && !generated:
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return c.fail("%s: %v", rel, err)
+		}
+		switch {
+		case text == "":
 			delete(out, rel) // nothing to show, or a page somebody keeps by hand
 		case (c.Check || c.DryRun) && string(old) != text:
 			c.warn("PROBLEM: %s is out of date; run statusgen on main\n", rel)
@@ -107,7 +115,7 @@ func queueClass(w board.Wait, s *tree.Stream) string {
 		return verifyqueue.Continuation
 	case board.Rework:
 		return verifyqueue.Continuation
-	case board.HumanGate, board.EnvBlocked:
+	case board.HumanGate, board.OnlyYou, board.EnvBlocked:
 		return verifyqueue.Human
 	case board.Shelved:
 		if s.Status == "parked" {

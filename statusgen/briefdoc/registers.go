@@ -30,10 +30,6 @@ func ReservedRegisterNames() map[string]bool {
 
 var registerDeclarationRe = regexp.MustCompile(`(?i)register,\s+not\s+a\s+stream`)
 
-// RegisterDeclarationPattern is the existing register marker owner. Callers
-// consult it only after stream parsing fails, never to override a stream.
-func RegisterDeclarationPattern() *regexp.Regexp { return registerDeclarationRe }
-
 // IsRegisterIndex recognizes a self-declaring register whose frontmatter cannot
 // be read as the existing stream shape. A valid stream cannot opt out by prose.
 func IsRegisterIndex(raw []byte) bool {

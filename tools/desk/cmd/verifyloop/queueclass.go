@@ -323,8 +323,12 @@ func stuckFlip(it loopengine.Item) (string, bool) {
 	if evaluation.ClassifyOutcome(payloadValue(it, "sidecar_outcome")) != evaluation.OutcomePass || payloadValue(it, "evidence_empty") != "no" {
 		return "", false
 	}
-	return "sidecar outcome verified " + payloadValue(it, "sidecar_ts") + " (sha " + payloadValue(it, "sidecar_sha") +
-		"), Evidence filled, status still " + payloadValue(it, "status"), true
+	why := "sidecar outcome verified " + payloadValue(it, "sidecar_ts") + " (sha " + payloadValue(it, "sidecar_sha") +
+		"), Evidence filled, status still " + payloadValue(it, "status")
+	if doubt := payloadValue(it, doubtKey); doubt != "" {
+		why += "; not known yet whether the pass counts: " + doubt
+	}
+	return why, true
 }
 
 // humanReason is the DISPATCH-FOR-EVIDENCE header reason: the risk answers that are yes, else

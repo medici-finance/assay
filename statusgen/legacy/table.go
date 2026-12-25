@@ -1,6 +1,10 @@
 package legacy
 
-import "strings"
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
 
 // table is one markdown table inside a section. Line numbers index the section.
 type table struct {
@@ -47,6 +51,33 @@ func texts(line string, at [][2]int) []string {
 		out[i] = strings.TrimSpace(line[c[0]:c[1]])
 	}
 	return out
+}
+
+var markRe = regexp.MustCompile("`cmd:[ \t]*")
+
+// SameRow reports that two lines of a Verify table ask the same thing in another layout: a mark
+// for the command, empty cells, and a class that only one of them states or that stands in another
+// column do not count. stated says that only is has a class.
+func SameRow(was, is string) (same, stated bool) {
+	read := func(line string) (cells []string, class string) {
+		for i, c := range Cells(line) {
+			words := strings.Fields(strings.ToLower(strings.Trim(c, "`*_ ")))
+			known := i > 0 && len(words) > 0 && (classes[words[0]] != "" || words[0][0] == '+')
+			for j, w := range words {
+				known = known && (j == 0 && w[0] != '+' || slices.Contains(Obligations(), strings.TrimPrefix(w, "+")))
+			}
+			switch {
+			case known && class == "":
+				class = strings.Join(words, " ")
+			case !blank(c):
+				cells = append(cells, markRe.ReplaceAllString(c, "`"))
+			}
+		}
+		return cells, class
+	}
+	a, from := read(was)
+	b, to := read(is)
+	return len(a) > 1 && slices.Equal(a, b) && (from == to || from == "" || to == ""), from == "" && to != ""
 }
 
 func isTableLine(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "|") }
@@ -173,7 +204,13 @@ func isEvidence(t string) bool { return t == "Evidence" }
 // mask blanks HTML comments and fenced blocks, keeping every line in place, so
 // what a page does not show as text is never read as a fact.
 func mask(lines []string) []string {
-	out := make([]string, len(lines))
+	out, _ := masked(lines)
+	return out
+}
+
+// masked also names a comment or fence that nothing closes: it hides the rest of the section.
+func masked(lines []string) (out []string, open string) {
+	out = make([]string, len(lines))
 	comment, fence := false, ""
 	for i, l := range lines {
 		t := strings.TrimSpace(l)
@@ -218,7 +255,10 @@ func mask(lines []string) []string {
 		}
 		out[i] = b.String()
 	}
-	return out
+	if comment {
+		return out, "<!--"
+	}
+	return out, fence
 }
 
 // span is one inline code span.

@@ -99,6 +99,14 @@ func (l *landing) touches(files []string) bool {
 	})
 }
 
+// about is what a message says of one of the briefs that its change moved: all of it but the lines
+// that name others of them and not this one.
+func about(message string, id fact.ID, moved []fact.ID) string {
+	return strings.Join(slices.DeleteFunc(strings.Split(message, "\n"), func(l string) bool {
+		return !names(l, id) && slices.ContainsFunc(moved, func(o fact.ID) bool { return names(l, o) })
+	}), "\n")
+}
+
 // names reports a subject that holds the brief's id, or a branch called after it.
 func names(subject string, id fact.ID) bool {
 	for _, n := range []string{string(id), strings.Replace(string(id), "/", "-", 1)} {
@@ -158,9 +166,10 @@ func moves(ctx context.Context, root, rev string) (found map[fact.ID][]move, bac
 }
 
 var (
-	branchRe = regexp.MustCompile(` from [^/ ]+/feat/[a-z0-9-]+--([a-z0-9-]+)--(\d+[a-z]?)$`)
-	titleRe  = regexp.MustCompile(`^([a-z0-9-]+/\d+[a-z]?): `)
+	branchRe = regexp.MustCompile(` from [^/ ]+/feat/[a-z0-9-]+--([a-z0-9-]+)--(\d{2,4}[a-z]?)$`)
+	titleRe  = regexp.MustCompile(`^([a-z0-9-]+/\d{2,4}[a-z]?): `)
 	pullRe   = regexp.MustCompile(`(?:([\w.-]+/)?([\w.-]+))?#(\d+)\b`)
+	issueRe  = regexp.MustCompile(`([\w.-]+/[\w.-]+)(?:/-)?/issues/(\d+)\b`)
 )
 
 // cites are the pull requests a text names, with no repository where the register does not know it.
@@ -213,14 +222,18 @@ func (l *loader) delivered(ctx context.Context) {
 			}
 		}
 	}
-	if !tables || g.Head == "" {
+	// A change that converts the last table still has a base of tables to be compared with.
+	before := t.Base != nil && slices.ContainsFunc(t.Base.Streams, func(s *Stream) bool { return !s.Native })
+	if !tables && !before || g.Head == "" {
 		return
 	}
 	moved, back, err := moves(ctx, t.Root, g.Head)
 	if err != nil {
 		l.gap("", fmt.Errorf("what each change did to the board: %w", err), true)
 	}
-	l.setBack(g, back)
+	if l.setBack(g, back); !tables {
+		return
+	}
 	all := g.landings()
 	byHash, byPR := map[string]*landing{}, map[int]*landing{}
 	signs := map[fact.ID][]*sign{}
@@ -258,8 +271,8 @@ func (l *loader) delivered(ctx context.Context) {
 		if n := branchRe.FindStringSubmatch(m.Subject); n != nil {
 			see(fact.ID(n[1]+"/"+n[2]), m, "branch", true)
 		}
-		if n := titleRe.FindStringSubmatch(m.Subject); n != nil {
-			see(fact.ID(n[1]), m, "title", false)
+		if m.Title != "" {
+			see(m.Title, m, "title", false)
 		}
 	}
 	var reports []legacy.Landing
@@ -289,26 +302,33 @@ func (l *loader) delivered(ctx context.Context) {
 			l.deliver(d)
 		}
 	}
+	together := map[string][]fact.ID{} // what each change moved
+	for id, vs := range moved {
+		for _, v := range vs {
+			together[v.hash] = append(together[v.hash], id)
+		}
+	}
 	for id, b := range want {
 		var told []fact.Event // in another repository
-		tell := func(text string, at time.Time) {
+		tell := func(text string, at time.Time, shared bool) {
 			for _, c := range t.cites(text) {
-				switch {
+				switch m := byPR[c.PR]; {
+				case strings.EqualFold(c.Repo, t.Repo) && shared && m != nil && m.others(id):
 				case strings.EqualFold(c.Repo, t.Repo):
-					see(id, byPR[c.PR], "named", false)
+					see(id, m, "named", false)
 				case c.Repo != "":
 					told = append(told, fact.Event{V: 1, Kind: fact.KDelivery, Brief: id, At: at, Basis: fact.Inferred, Delivery: &fact.Delivery{Repo: c.Repo, PR: c.PR}, Note: "named"})
 				}
 			}
 		}
 		for _, d := range b.Delivers {
-			tell(d.In, b.State.Since.At)
+			tell(d.In, b.State.Since.At, false)
 		}
 		for _, v := range moved[id] {
 			m := byHash[v.hash]
 			see(id, m, "move", true)
 			if m != nil && len(m.work) == 0 {
-				tell(v.message, m.At)
+				tell(about(v.message, id, together[v.hash]), m.At, len(together[v.hash]) > 1)
 			}
 		}
 		// While the brief is open on the base, only what the merge says of itself ties it: a report or

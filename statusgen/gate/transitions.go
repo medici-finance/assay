@@ -4,10 +4,10 @@ import (
 	"cmp"
 	"maps"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/legacy"
@@ -15,8 +15,7 @@ import (
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
-// skew is how far apart two honest clocks may be.
-const skew = 10 * time.Minute
+const skew = fact.Skew
 
 // Transitions judges the change from t.Base to t. Every finding refuses the change, the
 // Unknown ones too: they say what could not be decided, and that is never a pass.
@@ -49,26 +48,38 @@ func (g *Gate) Transitions() []tree.Finding {
 	slices.SortStableFunc(c.out, func(a, b tree.Finding) int {
 		return cmp.Or(cmp.Compare(a.Brief, b.Brief), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.Key, b.Key))
 	})
-	return slices.CompactFunc(c.out, func(a, b tree.Finding) bool { return a == b })
+	return slices.CompactFunc(c.out, func(a, b tree.Finding) bool { return reflect.DeepEqual(a, b) })
 }
 
 type change struct {
 	*Gate
-	kept map[*tree.Brief]bool // base records that still stand after the change
-	out  []tree.Finding
-	read int // deliveries that converting reads out of history, which no old table shows
+	kept    map[*tree.Brief]bool // base records that still stand after the change
+	out     []tree.Finding
+	read    int // deliveries that converting reads out of history, which no old table shows
+	rewrote int // checks that converting puts in the place of others
+	placed  int // checks of which converting only wrote down what they need
+	answers int // questions of the old pages that converting answers
 }
 
 func (c *change) add(b *tree.Brief, key string, rs []Reason) {
 	for _, r := range rs {
 		c.out = append(c.out, tree.Finding{Rule: "gate-" + r.Code, Sev: tree.Problem, Brief: b.ID, Path: b.Path, Key: key,
-			Msg: r.Detail, Unknown: r.Result == fact.Unknown})
+			Msg: r.Detail, Unknown: r.Result == fact.Unknown, About: tree.Subject{Briefs: []fact.ID{b.ID}}})
 	}
 }
 
+// whole is about a file, or without one about the whole change.
 func (c *change) whole(p string, rs []Reason) {
+	var about tree.Subject
+	if p != "" {
+		about.Paths = []string{p}
+	}
+	c.on(about, p, rs)
+}
+
+func (c *change) on(about tree.Subject, p string, rs []Reason) {
 	for _, r := range rs {
-		c.out = append(c.out, tree.Finding{Rule: "gate-" + r.Code, Sev: tree.Problem, Path: p, Msg: r.Detail, Unknown: r.Result == fact.Unknown})
+		c.out = append(c.out, tree.Finding{Rule: "gate-" + r.Code, Sev: tree.Problem, Path: p, Msg: r.Detail, Unknown: r.Result == fact.Unknown, About: about})
 	}
 }
 
@@ -79,8 +90,14 @@ func (c *change) unreadable() {
 		name string
 	}{{c.t, "after the change"}, {c.t.Base, "at the base"}} {
 		for _, gap := range side.t.Gaps {
+			if side.t == c.t.Base && aboutChecks(gap) && slices.ContainsFunc(c.head.all, func(b *tree.Brief) bool {
+				s := c.subject(b)
+				return s.was != nil && s.was.Path == gap.Path && s.mended() != ""
+			}) {
+				continue // brief says what becomes of it
+			}
 			if gap.Blocks || strings.Contains(gap.Path, "/records/") {
-				c.whole(gap.Path, unknown("unreadable", "author", "could not be read "+side.name+": "+gap.Why))
+				c.on(gap.About(), gap.Path, unknown("unreadable", "author", "could not be read "+side.name+": "+gap.Why))
 			}
 		}
 	}
@@ -102,7 +119,7 @@ func (g *Gate) converted() []string {
 // repository keeps records, no stream of tables may come in.
 func (c *change) stores() {
 	if n := len(c.converted()); n > 0 {
-		c.whole("", fail("conversion", "owner", "this change converts "+strconv.Itoa(n)+" streams to records and adds "+strconv.Itoa(c.read)+" deliveries read from history; run `statusgen migrate records-v1` on its base and compare: every file must come out the same; then the owner of the repository merges it past this finding"))
+		c.whole("", fail("conversion", "owner", "this change converts "+strconv.Itoa(n)+" streams to records and adds "+strconv.Itoa(c.read)+" deliveries read from history, "+strconv.Itoa(c.rewrote)+" rewritten checks, "+strconv.Itoa(c.placed)+" checks that now say what they need and "+strconv.Itoa(c.answers)+" answers to open questions; run `statusgen migrate records-v1` on its base and compare: every file must come out the same; then the owner of the repository merges it past this finding, as a merge commit and not squashed, and that merge approves the rewritten checks"))
 	}
 	native := func(t *tree.Tree, name string) (is, any bool) {
 		for _, s := range slices.Concat(t.Streams, t.Archived) {
@@ -152,6 +169,10 @@ func (c *change) ambiguous() {
 	for _, u := range slices.Sorted(maps.Keys(c.head.byUUID)) {
 		if bs := c.head.byUUID[u]; len(bs) > 1 && shape(bs) != shape(c.base.byUUID[u]) {
 			c.add(bs[1], "uuid", fail("ambiguous", "author", "shares its uuid with "+string(bs[0].ID)))
+			about := &c.out[len(c.out)-1].About
+			for _, b := range bs {
+				about.Briefs = append(about.Briefs, b.ID)
+			}
 		}
 	}
 }
@@ -166,26 +187,112 @@ func (c *change) brief(b *tree.Brief) {
 		c.identity(s)
 	}
 	c.parentage(s)
+	c.risky(s)
 	fresh := s.fresh()
+	if s.converting() {
+		for _, k := range b.Checks {
+			if old := s.given(k.Hash()); old != "" && old != k.Hash() {
+				c.placed++
+			}
+		}
+	}
 	for _, e := range fresh {
 		c.event(s, e)
 	}
 	// Edits that landed before are not this change's doing.
-	if s.was != nil && len(edits(s.was.Checks, b.Checks)) > 0 || slices.ContainsFunc(fresh, func(e *fact.Event) bool { return e.Kind == fact.KCheckChange }) {
+	mended := s.mended()
+	if mended != "" {
+		c.out = append(c.out, tree.Finding{Rule: "gate-checks-mended", Sev: tree.Notice, Brief: b.ID, Path: b.Path,
+			Msg: "the checks of this brief could not be read on main, so see for yourself that none of them is lost: " + mended})
+	}
+	if mended != "" || s.was != nil && len(edits(s.was.Checks, b.Checks)) > 0 || slices.ContainsFunc(fresh, func(e *fact.Event) bool { return e.Kind == fact.KCheckChange }) {
 		c.add(b, "checks", s.editsHeld())
 	}
 	c.status(s, fresh)
 	c.link(s)
 }
 
+// risky: a change that brings in a brief, or changes which issues one names, answers for those issues
+// at once and not only when the work starts.
+func (c *change) risky(s *subject) {
+	if s.flags.guarded() {
+		return
+	}
+	for _, ref := range s.b.Recited(s.was) {
+		if s.b.Placeholder && c.t.Issue(ref) == 0 { // the scan read the labels there
+			c.out = append(c.out, tree.Finding{Rule: "gate-risk-label", Sev: tree.Notice, Brief: s.b.ID, Path: s.b.Path, Key: ref, Unknown: true,
+				Msg: "the issue is in another repository, so nothing here says whether a label there asks for a person"})
+			continue
+		}
+		c.add(s.b, ref, s.riskOf(ref))
+	}
+	if !s.b.Placeholder && c.t.Forge != nil {
+		c.linked(s)
+	}
+}
+
+// linked: a source may be only quoted, so an issue that asks for a person is pointed out there and
+// refuses nothing.
+func (c *change) linked(s *subject) {
+	for _, n := range c.t.SourceIssues(s.b, s.was) {
+		num := strconv.Itoa(n)
+		note := tree.Finding{Rule: "gate-risk-source", Sev: tree.Notice, Brief: s.b.ID, Path: s.b.Path, Key: "#" + num}
+		if i := c.t.Forge.Issues[n]; i == nil {
+			why := c.t.Forge.Missing["issue issue "+num]
+			if strings.Contains(why, "is a change, not an issue") {
+				continue
+			}
+			note.Unknown, note.Msg = true, strings.TrimSuffix("sources: links an issue whose labels were not read: "+why, ": ")
+		} else if label, why := i.OwnerLabel(c.people); label != "" {
+			note.Msg = "sources: links an issue that counts as " + label + strings.TrimSuffix(": "+why, ": ") + "; if the work comes out of it, name it in issues: and set gate: human"
+		} else {
+			continue
+		}
+		c.out = append(c.out, note)
+	}
+}
+
+// calm: no issue that the brief comes from has a label only the owner may take off, or a person decides.
+func (s *subject) calm(fact.Status) (out []Reason) {
+	if s.flags.guarded() {
+		return nil
+	}
+	for _, ref := range s.b.Cited(s.was) {
+		out = append(out, s.riskOf(ref)...)
+	}
+	return out
+}
+
+func (s *subject) riskOf(ref string) []Reason {
+	const fix = "; set gate: human, or let the owner decide"
+	n := s.t.Issue(ref)
+	switch {
+	case n == 0:
+		return unknown("risk-label", "author", ref+" is in another repository, so nothing here says whether a label there asks for a person"+fix)
+	case s.t.Forge == nil || s.t.Forge.Issues[n] == nil:
+		return unknown("forge-unread", "operator", "the labels of "+ref+" were not read from the forge, so a person may have to decide")
+	}
+	label, why := s.t.Forge.Issues[n].OwnerLabel(s.people)
+	if label == "" {
+		return nil
+	}
+	return fail("risk-label", "author", ref+" counts as "+label+", so a person decides"+strings.TrimSuffix(": "+why, ": ")+fix)
+}
+
 // history: what was recorded stays recorded, word for word.
 func (c *change) history(s *subject) {
 	if s.was.Stream != nil && !s.was.Stream.Native && (s.b.Stream == nil || !s.b.Stream.Native) {
-		return // events of an unconverted stream are read off its tables, and move with them
+		told := func(x tree.Erased) bool { return x.In(s.was) } // earlier changes were judged when they came
+		if slices.ContainsFunc(s.was.Events, func(e fact.Event) bool {
+			return e.Kind == fact.KRun && e.Run != nil && !(tree.Erased{Run: &e}).In(s.b)
+		}) {
+			c.add(s.b, "evidence", s.erased(told))
+		}
+		return // all else on such a page is read off its tables, and moves with them
 	}
 	now := map[string]int{}
 	for i := range s.b.Events {
-		now[eventKey(&s.b.Events[i])]++
+		now[s.keyOnBase(&s.b.Events[i])]++
 	}
 	for i := range s.was.Events {
 		k := eventKey(&s.was.Events[i])
@@ -206,6 +313,7 @@ func (c *change) identity(s *subject) {
 	if f := old.lost(flagsOf(b)); f != "" {
 		c.add(b, f, s.needHuman(scopeRelabel, "relabel", nil))
 	}
+	c.add(b, "links", s.linksHeld())
 	if was.RiskSet && !b.RiskSet {
 		c.add(b, "risk", fail("relabel", "author", "the risk answers were removed; restore them"))
 	}
@@ -263,7 +371,7 @@ func (s *subject) fresh() []*fact.Event {
 	}
 	var out []*fact.Event
 	for i := range s.b.Events {
-		k := eventKey(&s.b.Events[i])
+		k := s.keyOnBase(&s.b.Events[i])
 		if left[k]--; left[k] < 0 {
 			out = append(out, &s.b.Events[i])
 		}
@@ -282,6 +390,12 @@ func (c *change) event(s *subject, e *fact.Event) {
 		return
 	case s.newlyNative() && e.Kind == fact.KDelivery && e.Basis != fact.Recorded && payload(e) && normID(e.Brief) == normID(s.b.ID):
 		c.read++ // only the comparison that stores asks for can tell whether it is a true one
+		return
+	case s.converting() && isAnswer(e) && payload(e) && normID(e.Brief) == normID(s.b.ID):
+		c.answers++
+		return
+	case s.converting() && s.isRewrite(e) && payload(e) && normID(e.Brief) == normID(s.b.ID):
+		c.rewrote++
 		return
 	case e.Basis != fact.Recorded:
 		bad(fail("basis-not-on-base", "author", "a change can only add events the tool recorded; converted ones must already be on the base"))
@@ -321,6 +435,10 @@ func (c *change) event(s *subject, e *fact.Event) {
 		}
 	case fact.KCheckChange:
 		bad(s.attested(e))
+	case fact.KState:
+		if run := e.State.Run; run != "" && !slices.ContainsFunc(s.proofs(), func(r *fact.Event) bool { return r.FileName() == run }) {
+			bad(fail("bad-event", "author", "it says that the brief is verified by "+run+", which is no run that answers a check"))
+		}
 	}
 }
 
@@ -415,36 +533,64 @@ func (c *change) dropped() {
 			c.add(b, "", gone.needHuman(scopeDrop, "drop", nil))
 		case len(b.Events) > 0:
 			c.add(b, "", fail("history-rewritten", "author", "the brief was removed with its records; withdraw it instead"))
+		case b.Design != "" || b.Ruling != "" || b.DecisionIssue != 0:
+			c.add(b, "", fail("history-rewritten", "author", "the brief was removed with the links to what a person said about it; withdraw it instead"))
 		}
 	}
 }
 
-// delivering: the merge of this change will deliver the briefs its commits name, so the
+// delivering: the merge of this change will deliver the briefs its commits or its text name, so the
 // ruling a guarded one needs is asked for now, while it can still stop the act.
 func (c *change) delivering() {
+	for _, p := range c.t.Proposals {
+		if p.Unread != "" {
+			c.whole("", unknown("change-unread", "operator", "the text of the pull request was not read, so nobody can tell which briefs it delivers: "+p.Unread))
+		}
+	}
 	if c.t.Git == nil {
 		c.whole("", unknown("history-unread", "operator", "git history was not read, so nothing recorded can be checked"))
 		return
 	}
-	seen, stack := map[string]bool{}, []string{c.t.Git.Head}
+	for _, b := range c.carried() {
+		s := c.subject(b)
+		if s.state.Status.Rank() < fact.Implemented.Rank() {
+			c.add(b, "delivery", slices.Concat(s.designed(fact.Implemented), s.ruled(fact.Implemented)))
+		}
+	}
+}
+
+// carried is the briefs that the commits which have not landed name, and those the text of the pull
+// request does: the board's job takes such a brief from todo or in-progress, unless this is a part of it.
+func (g *Gate) carried() (out []*tree.Brief) {
+	for _, p := range g.t.Proposals {
+		for _, id := range p.Briefs {
+			for _, b := range g.head.byID[normID(id)] {
+				s := g.subject(b)
+				part, _ := s.partials(b)
+				if st := b.State.Status; (st == fact.Todo || st == fact.InProgress) && !part[s.citeOf("", p.PR)] {
+					out = append(out, b)
+				}
+			}
+		}
+	}
+	if g.t.Git == nil {
+		return nil
+	}
+	seen, stack := map[string]bool{}, []string{g.t.Git.Head}
 	for len(stack) > 0 {
 		h := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		x := c.commit(h)
-		if x == nil || seen[h] || c.isLanded(h) == fact.Pass {
+		x := g.commit(h)
+		if x == nil || seen[h] || g.isLanded(h) == fact.Pass {
 			continue
 		}
 		seen[h] = true
 		stack = append(stack, x.Parents...)
 		for _, id := range x.Briefs {
-			for _, b := range c.head.byID[normID(id)] {
-				s := c.subject(b)
-				if s.state.Status.Rank() < fact.Implemented.Rank() {
-					c.add(b, "delivery", slices.Concat(s.designed(fact.Implemented), s.ruled(fact.Implemented)))
-				}
-			}
+			out = append(out, g.head.byID[normID(id)]...)
 		}
 	}
+	return out
 }
 
 // refsIn reads brief ids out of a frontmatter value: a word or a list of them, each

@@ -3,6 +3,7 @@ package report
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -41,11 +42,10 @@ func intakeDebt(x *Q) Obj {
 			}
 		}
 	}
-	state := stateMeasured
-	if x.Unread[partIntake] != "" {
-		state, waiting, over, oldest = stateUnknown, 0, 0, 0
+	if why := x.unread(partIntake); why != "" {
+		return Obj{{"state", stateUnknown}, {"reason", why}, {"untriaged", nil}, {"over_threshold", nil}, {"threshold_days", triageDays}, {"oldest_days", nil}}
 	}
-	return Obj{{"state", state}, {"untriaged", waiting}, {"over_threshold", over}, {"threshold_days", triageDays}, {"oldest_days", oldest}}
+	return Obj{{"state", stateMeasured}, {"untriaged", waiting}, {"over_threshold", over}, {"threshold_days", triageDays}, {"oldest_days", oldest}}
 }
 
 func (e Entry) field(key string) string {
@@ -107,6 +107,9 @@ func slug(s string) bool {
 }
 
 func intakeExits(x *Q) Obj {
+	if why := x.unread(partIntake); why != "" {
+		return Obj{{"state", stateUnknown}, {"reason", why}, {"stamped", nil}, {"unstamped", nil}, {"unmapped", nil}, {"items", []Obj{}}}
+	}
 	rows, n := []Obj{}, map[string]int{}
 	for _, e := range x.Intake {
 		if e.untriaged() {
@@ -128,7 +131,14 @@ func intakeExits(x *Q) Obj {
 	return Obj{{"stamped", n["stamped"]}, {"unstamped", n["unstamped"]}, {"unmapped", n["unmapped"]}, {"items", rows}}
 }
 
+// A park counts only with a person's name on it, as lint has it.
+var person = regexp.MustCompile(`^human:[A-Za-z0-9]`)
+
 func alarms(x *Q) Obj {
+	if why := x.unread(partFindings); why != "" {
+		return Obj{{"date", x.Now.Format(time.DateOnly)}, {"state", stateUnknown}, {"reason", why}, {"opened", nil}, {"opened_last_week", nil},
+			{"per_week", nil}, {"active", nil}, {"flood", nil}, {"past_standing", nil}}
+	}
 	opened, recent, over := 0, 0, 0
 	first := ""
 	groups := map[string][]Obj{}
@@ -154,7 +164,7 @@ func alarms(x *Q) Obj {
 		switch end, err := time.Parse(time.DateOnly, until); {
 		case err == nil && !x.Now.Before(end):
 			groups["expired"] = append(groups["expired"], append(row, Field{"parked_until", until}))
-		case err == nil && f.field("parked-by") != "" && f.field("parked-reason") != "":
+		case err == nil && person.MatchString(f.field("parked-by")) && f.field("parked-reason") != "":
 			groups["parked"] = append(groups["parked"], append(row, Field{"parked_until", until}))
 		default:
 			if days > x.Standing {

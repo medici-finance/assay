@@ -1,5 +1,5 @@
 {
-  "test": "go test . -count=1 -timeout 300s -run '^(TestStatusgenHotfixSelf|TestStatusgenHotfixParity|TestStatusgenHotfixReaders|TestStatusgenHotfixNetnsRoot|TestStatusgenHotfixPinReader|TestStatusgenOwnerUserNS|TestStatusgenOwnerGateFirst|TestStatusgenUserNSIdentity|TestStatusgenOwnerInGated|TestStatusgenOwnerReasonDistinct|TestStatusgenOwnerReadersKnown|TestStatusgenOwnerScanStatx|TestStatusgenReadProcIsProcfs|TestStatusgenProcRootChecked)$'",
+  "test": "go test . -count=1 -timeout 300s -run '^(TestStatusgenHotfixSelf|TestStatusgenHotfixParity|TestStatusgenHotfixNetnsRoot|TestStatusgenHotfixPinReader|TestStatusgenOwnerUserNS|TestStatusgenOwnerGateFirst|TestStatusgenUserNSIdentity|TestStatusgenOwnerInGated|TestStatusgenOwnerReasonDistinct|TestStatusgenOwnerReadersKnown|TestStatusgenOwnerScanStatx|TestStatusgenReadProcIsProcfs|TestStatusgenProcRootChecked)$'",
   "control": {
     "name": "CONTROL: invert the valid-proceeds assertion in TestStatusgenHotfixSelf",
     "file": "hotfixself_test.go",
@@ -96,12 +96,6 @@
       "file": "hotfixself.go",
       "old": "\tsgReasonNoPin           = \"hotfix could-not-check: no pin resolves\"",
       "new": "\tsgReasonNoPin           = \"hotfix could-not-check: no pin resolved\""
-    },
-    {
-      "name": "TestStatusgenHotfixReaders: the version gate no longer strips a +hotfix suffix",
-      "file": "versiongate.go",
-      "old": "\tif i := strings.IndexByte(tag, '+'); i >= 0 {",
-      "new": "\tif i := strings.IndexByte(tag, '+'); i >= 0 && false {"
     },
     {
       "name": "user namespace gate: the gate is skipped before the uid-0 owner check (TestStatusgenOwnerUserNS)",

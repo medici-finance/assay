@@ -14,7 +14,7 @@
 # to match, or a path a later `!` rule re-includes). It writes nothing. `git
 # check-ignore -v --no-index` only NAMES the rule: its exit status alone is wrong
 # for this, because with -v a matching `!` rule also exits 0. `statusgen --lint`
-# and `statusgen init` run the same two commands (statusgen/boardignore.go).
+# asks git the same.
 #
 # POSIX sh. Embedded verbatim in both CI templates `statusgen init` scaffolds.
 # Defines functions only.

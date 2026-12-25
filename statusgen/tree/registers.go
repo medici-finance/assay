@@ -14,6 +14,12 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/medici-finance/assay/statusgen/legacy"
+	"github.com/medici-finance/assay/statusgen/needs"
+)
+
+const (
+	pinFile         = ".assay-versions"
+	publicationFile = "docs/publication-manifest.yaml"
 )
 
 // registerSpec is one register: where its entries are and which field says where an entry stands.
@@ -59,6 +65,7 @@ func (l *loader) registers() {
 		}
 	}
 	l.aliases()
+	l.t.Reg.Probes = needs.Listed(string(l.optional(streamsDir + "/.pod-probes")))
 	l.pins()
 	l.publication()
 }
@@ -109,7 +116,7 @@ func (l *loader) register(s registerSpec) []Record {
 			l.gap(p, err, true)
 			continue
 		}
-		rec := Record{Path: p, ID: f.str("id"), Title: f.str("title"), Date: f.date("date"), Affects: f.list("affects"), Fields: f.m}
+		rec := Record{Path: p, ID: f.str("id"), Title: f.str("title"), Date: f.date("date"), Affects: f.list("affects"), Fields: f.m, Body: body}
 		if s.ext == ".yaml" {
 			rec.ID = strings.TrimSuffix(path.Base(p), s.ext)
 		}
@@ -226,7 +233,7 @@ func (l *loader) aliases() {
 }
 
 func (l *loader) pins() {
-	lines(l.optional(".assay-versions"), func(_ int, b []byte) {
+	lines(l.optional(pinFile), func(_ int, b []byte) {
 		text, note, _ := strings.Cut(string(b), "#")
 		if f := strings.Fields(text); len(f) >= 2 {
 			l.t.Reg.Pins = append(l.t.Reg.Pins, Pin{Artifact: f[0], Tag: f[1], Exempt: strings.Contains(note, "same-tag: exempt")})
@@ -235,14 +242,13 @@ func (l *loader) pins() {
 }
 
 func (l *loader) publication() {
-	const p = "docs/publication-manifest.yaml"
-	raw := l.optional(p)
+	raw := l.optional(publicationFile)
 	if raw == nil {
 		return
 	}
 	var d struct{ Rows []Publication }
 	if err := yaml.Unmarshal(raw, &d); err != nil {
-		l.gap(p, err, true)
+		l.gap(publicationFile, err, true)
 		return
 	}
 	l.t.Reg.Publication = append([]Publication{}, d.Rows...)

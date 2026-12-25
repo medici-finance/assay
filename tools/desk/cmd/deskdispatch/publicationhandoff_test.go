@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,9 +35,10 @@ func TestPublicationHandoffDispatcher(t *testing.T) {
 		t.Fatal("handoff fixture requires a loopback forge")
 	}
 	const tracker = "example-org/tracker"
-	isolateClaimTool(t, t.TempDir())
+	home := t.TempDir()
+	isolateClaimTool(t, home)
 	withPortsOnPath(t, goDecisionBinary, goClaimBinary)
-	deskkit.SetToolClass(deskkit.ClassCI)
+	handoffRoster(t, home)
 	deskkit.SetGitHubCustodyMinter(func(string, deskkit.ForgeRepo) (string, string, error) { return ghStampToken, api, nil })
 	oldExec := execCommand
 	defer func() { execCommand = oldExec }()
@@ -90,6 +92,11 @@ func TestPublicationHandoffDispatcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "deskdispatch --run-checks ") {
+			if err := os.WriteFile(prompt+".run", []byte(line), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if strings.HasPrefix(line, "deskevidence ") {
 			if err := os.WriteFile(prompt+".command", []byte(line), 0600); err != nil {
 				t.Fatal(err)
@@ -98,4 +105,48 @@ func TestPublicationHandoffDispatcher(t *testing.T) {
 		}
 	}
 	t.Fatal("no publication command in dispatch assignment")
+}
+
+func handoffRoster(t *testing.T, home string) {
+	t.Helper()
+	// Which models are strong is read from the roster file only.
+	var roster strings.Builder
+	for _, line := range os.Environ() {
+		if strings.HasPrefix(line, "ASSAY_") {
+			roster.WriteString(line + "\n")
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".config", "assay"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".config", "assay", "roster.env"), []byte(roster.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	listStrong(t, home, "gpt-6-astra")
+}
+
+// TestPublicationHandoffRun carries the emitted command for the checks out, with the real statusgen.
+func TestPublicationHandoffRun(t *testing.T) {
+	at := slices.Index(os.Args, "--")
+	if at < 0 || len(os.Args) != at+3 {
+		t.Skip("companion to TestDispatchPublicationHandoff")
+	}
+	api, prompt := os.Args[at+1], os.Args[at+2]
+	handoffRoster(t, t.TempDir())
+	deskkit.SetGitHubCustodyMinter(func(string, deskkit.ForgeRepo) (string, string, error) { return ghStampToken, api, nil })
+	oldPath := lookPath
+	defer func() { lookPath = oldPath }()
+	lookPath = exec.LookPath
+	line, err := os.ReadFile(prompt + ".run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, err := exec.Command("sh", "-c", "deskdispatch() { printf '%s\\000' \"$@\"; }\n"+string(line)).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := run(strings.Split(strings.TrimSuffix(string(args), "\x00"), "\x00")); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 }

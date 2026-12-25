@@ -137,25 +137,25 @@ type query struct {
 	in     string // the member of a map or list
 	name   string // what a listed group calls itself
 	cols   []col
-	needs  string                   // part of the export it cannot do without
+	needs  []string                 // parts of the export it cannot do without
 	ok     func(*Q, items) bool     // nil = some item is known
 	extra  func(*Q, Obj, items) Obj // more members, from the figures
 }
 
 func (q query) answer(x *Q) Obj {
 	var all items
-	unread := q.needs != "" && x.Unread[q.needs] != ""
-	if !unread {
+	why := x.unread(q.needs...)
+	if why == "" {
 		all = q.from(x)
 	}
-	good := !unread && (q.ok == nil && len(all.known()) > 0 || q.ok != nil && q.ok(x, all))
+	good := why == "" && (q.ok == nil && len(all.known()) > 0 || q.ok != nil && q.ok(x, all))
 	state := stateOK
 	if !good {
 		state = stateUnknown
 	}
 	out := append(x.head(), Field{"state", state})
-	if unread {
-		out = append(out, Field{"reason", x.Unread[q.needs]})
+	if why != "" {
+		out = append(out, Field{"reason", why})
 	}
 	names := []string{""}
 	if q.groups != nil {
@@ -172,7 +172,9 @@ func (q query) answer(x *Q) Obj {
 			row = append(row, Field{q.name, n})
 		}
 		for _, c := range q.cols {
-			if v := c.of(x, n, by[n]); v != nil {
+			if why != "" {
+				row = append(row, Field{c.key, nil}) // a zero would read as counted
+			} else if v := c.of(x, n, by[n]); v != nil {
 				row = append(row, Field{c.key, v})
 			}
 		}
@@ -193,9 +195,28 @@ func (q query) answer(x *Q) Obj {
 		out = append(out, Field{q.in, list})
 	}
 	if q.extra != nil {
-		out = append(out, q.extra(x, rows, all)...)
+		more := q.extra(x, rows, all)
+		for i := range more {
+			if _, count := more[i].Val.(int); count && why != "" {
+				more[i].Val = nil
+			}
+		}
+		out = append(out, more...)
 	}
 	return out
+}
+
+// unread says why one of the parts could not be read in full; "" when all were.
+func (x *Export) unread(parts ...string) string {
+	if slices.Contains(parts, partHistory) {
+		parts = append(parts, partBriefs) // the history is that of the briefs that were read
+	}
+	for _, p := range parts {
+		if x.Unread[p] != "" {
+			return x.Unread[p]
+		}
+	}
+	return ""
 }
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }

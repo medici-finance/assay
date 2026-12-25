@@ -238,7 +238,7 @@ func briefIDExemptLine(filePath, source, scanned string) int {
 	}
 	closeAt := -1
 	for i := 1; i < len(src); i++ {
-		if strings.TrimSpace(src[i]) == "---" {
+		if strings.TrimRight(src[i], " \t\r") == "---" {
 			closeAt = i
 			break
 		}

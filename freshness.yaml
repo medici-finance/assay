@@ -13,11 +13,11 @@ artifacts:
     upstreams:
       - repo: .
         globs:
-          - "statusgen/registers.go"
-          - "statusgen/verifyrun.go"
-          - "statusgen/witnessgate.go"
-          - "statusgen/registerrefs.go"
-          - "statusgen/viewlinks.go"
+          - "statusgen/rules/registers.go"
+          - "statusgen/rules/schema.go"
+          - "statusgen/rules/state.go"
+          - "statusgen/record/*.go"
+          - "statusgen/gate/transitions.go"
           - ".github/workflows/assay-statusgen.yml"
           - ".github/workflows/release.yml"
           - "docs/registers.md"

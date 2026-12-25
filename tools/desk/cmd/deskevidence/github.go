@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strings"
@@ -259,6 +260,51 @@ func checkWriteAttribution(fg deskkit.Forge, fr deskkit.ForgeRepo, res *deskkit.
 		return detail, err
 	}
 	return checkAttribution(nil, fr, "", res.Author)
+}
+
+// landWrite writes in and then reads the landed commit back: it must hold exactly the bytes that
+// were judged and written, and change nothing else.
+func landWrite(fg deskkit.Forge, fr deskkit.ForgeRepo, in deskkit.WriteFileInput) (*deskkit.WriteFileResult, error) {
+	res, err := fg.WriteFile(fr, in)
+	if err != nil || res == nil || !res.Changed || res.CommitSHA == "" {
+		return res, err // without a commit there is nothing to read; checkWriteAttribution says so
+	}
+	sha := string(res.CommitSHA)
+	written := map[string]bool{in.File: true}
+	if err := landedAs(fg, fr, sha, in.File, in.Content, in.Delete); err != nil {
+		return nil, err
+	}
+	for _, c := range in.Companions {
+		written[c.File] = true
+		if err := landedAs(fg, fr, sha, c.File, c.Content, false); err != nil {
+			return nil, err
+		}
+	}
+	commit, err := fg.GetCommit(fr, sha)
+	if err != nil || commit == nil || !commit.FilesComplete {
+		return res, nil // the list of files is a second look; checkWriteAttribution judges the read
+	}
+	for _, f := range commit.Files {
+		if !written[f.Filename] {
+			return nil, deskkit.Unverifiable("commit "+sha+" also changes "+f.Filename+", which was not checked; revert it", nil)
+		}
+	}
+	return res, nil
+}
+
+func landedAs(fg deskkit.Forge, fr deskkit.ForgeRepo, sha, file string, want []byte, gone bool) error {
+	got, err := fg.ReadFile(fr, deskkit.ReadFileInput{File: file, Ref: sha})
+	if gone && (deskkit.IsForgeNotFound(err) || err == nil && got != nil && !got.Exists) {
+		return nil
+	}
+	if err != nil || got == nil {
+		return deskkit.Unverifiable("commit "+sha+" landed, but "+file+" could not be read back from it; compare it with what was checked", err)
+	}
+	plain := got.Kind == deskkit.FileKindRegular || got.Kind == ""
+	if gone || !got.Exists || !plain || !bytes.Equal(got.Content, want) {
+		return deskkit.Unverifiable("commit "+sha+" landed, but its "+file+" is not the one that was checked; revert it", nil)
+	}
+	return nil
 }
 
 func reportWriteNoop(res *deskkit.WriteFileResult, target string, ac *auditCtx) bool {

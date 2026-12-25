@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"fmt"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/rules"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -61,20 +63,23 @@ func consumers(c *Call) int {
 		return c.fail("there is no base to compare with; pass --base")
 	}
 	var out []claim
-	count := map[string]int{}
 	for _, b := range picked {
 		if len(b.Consumers) == 0 {
 			c.note("%s names no consumers, so there was nothing to compare", b.ID)
 		}
 		was := t.Base.ByID[b.ID]
 		for _, text := range b.Consumers {
-			x := c.compare(t, b, text)
-			if x.Result == disproved && was != nil && slices.Contains(was.Consumers, text) {
-				x.Result, x.Why = unchecked, "an earlier change wrote this line"
+			// A delivery is asked about every line; a change under way only about the lines it wrote.
+			if c.Delivery == "" && was != nil && slices.Contains(was.Consumers, text) {
+				out = append(out, claim{b.ID, text, unchecked, "an earlier change wrote this line"})
+				continue
 			}
-			count[x.Result]++
-			out = append(out, x)
+			out = append(out, compare(t, b, text)...)
 		}
+	}
+	count := map[string]int{}
+	for _, x := range out {
+		count[x.Result]++
 	}
 	code := Yes
 	switch {
@@ -94,68 +99,118 @@ func consumers(c *Call) int {
 	return code
 }
 
-func (c *Call) compare(t *tree.Tree, b *tree.Brief, text string) claim {
-	x := claim{Brief: b.ID, Text: text, Result: unchecked, Why: "it names no disposition: fixed-here, follow-up <stream>/<NN> or out-of-scope"}
-	lower, at, how := strings.ToLower(text), -1, ""
-	for _, word := range []string{"fixed-here", "follow-up", "out-of-scope"} {
-		if i := strings.LastIndex(lower, word); i > at && strings.HasSuffix(strings.TrimRight(text[:i], " \t"), ":") {
-			at, how = i, word
-		}
-	}
-	switch how {
+func compare(t *tree.Tree, b *tree.Brief, text string) (out []claim) {
+	say := func(result, why string) { out = append(out, claim{b.ID, text, result, why}) }
+	site, word, rest := rules.Route(text)
+	paths, none := rules.Sites(site)
+	switch word {
+	case "":
+		say(disproved, "it does not say what happens to it: end it with fixed-here, follow-up <stream>/<NN> or out-of-scope and the reason")
 	case "fixed-here":
-		x.Result, x.Why = fixedHere(t, strings.TrimSuffix(strings.TrimRight(text[:at], " \t"), ":"))
+		say(fixedHere(t, paths, none))
 	case "follow-up":
-		x.Result, x.Why = followUp(t, b.ID, text[at+len(how):])
-	case "out-of-scope":
-		x.Why = "whether it is out of scope is for a reviewer to say"
-	}
-	return x
-}
-
-// fixedHere: every path the line names is in the change.
-func fixedHere(t *tree.Tree, site string) (result, why string) {
-	result, why = unchecked, "it names no path"
-	for _, p := range strings.Split(site, ", ") {
-		p, _, _ = strings.Cut(strings.Trim(strings.TrimSpace(p), "`*_"), " ")
-		p = path.Clean(p)
-		if !strings.ContainsAny(p, "/.") || p == "." {
-			continue
-		}
-		hit := slices.ContainsFunc(t.Changed, func(f string) bool {
-			ok, _ := path.Match(p, f)
-			return ok || f == p || strings.HasPrefix(f, p+"/")
-		})
-		switch {
-		case hit && result != disproved:
-			result, why = corroborated, "the change touches "+p
-		case !hit && t.Paths[p] == tree.Absent && !strings.ContainsAny(p, "*?["):
-			if result != disproved {
-				result, why = unchecked, p+" is not in this repository"
+		for _, one := range strings.Split(strings.ToLower(rest), word) {
+			id, ok := firstBrief(t, one)
+			switch to := t.ByID[id]; {
+			case !ok:
+			case to == nil:
+				say(disproved, "there is no brief "+string(id))
+			case to == b: // that it exists and names itself proves nothing
+				result, why := fixedHere(t, paths, none)
+				if result == disproved {
+					result, why = unchecked, "it is still to do: "+why
+				}
+				say(result, why)
+			case knows(t, to, b):
+				say(corroborated, string(id)+" names this brief")
+			default:
+				say(unchecked, string(id)+" exists and does not name this brief")
 			}
-		case !hit:
-			result, why = disproved, "the change does not touch "+p
 		}
+		if len(out) == 0 {
+			say(unchecked, "it names no brief of this repository")
+		}
+	case "out-of-scope":
+		for _, p := range paths {
+			if slices.Contains(t.Changed, p) || slices.ContainsFunc(here(t, p), func(f string) bool { return slices.Contains(t.Changed, f) }) {
+				say(disproved, "it is out of scope, but the change touches "+p)
+				return out
+			}
+		}
+		say(unchecked, "whether it is out of scope is for a reviewer to say")
 	}
-	return result, why
+	return out
 }
 
-// followUp: the brief it names exists and knows about this one.
-func followUp(t *tree.Tree, from fact.ID, rest string) (result, why string) {
-	for _, w := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune(" \t,;()`", r) }) {
-		id, ok := t.Local(strings.Trim(w, "."))
-		if !ok || !strings.Contains(w, "/") {
+// here is what a path or a pattern names in the tree.
+func here(t *tree.Tree, p string) (out []string) {
+	if t.Paths[p] != tree.Absent {
+		return []string{p}
+	}
+	if strings.ContainsAny(p, "*?[") {
+		for f, kind := range t.Paths {
+			if ok, _ := path.Match(p, f); ok && kind != tree.Absent {
+				out = append(out, f)
+			}
+		}
+		slices.Sort(out)
+	}
+	return out
+}
+
+// touching is what the change touches of p: the file, or files under the directory.
+func touching(t *tree.Tree, p string) (out []string) {
+	for _, f := range t.Changed {
+		if f == p || strings.HasPrefix(f, p+"/") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// fixedHere: every path that the line names is there and in the change, or the change took it away. A
+// pattern stands for all that it matches.
+func fixedHere(t *tree.Tree, paths []string, none string) (result, why string) {
+	if len(paths) == 0 {
+		return unchecked, none
+	}
+	var seen []string
+	for _, p := range paths {
+		found := here(t, p)
+		if len(found) == 0 {
+			if len(touching(t, p)) == 0 {
+				return disproved, "there is no " + p + ", and the change did not remove it"
+			}
+			seen = append(seen, p+", which it removes")
 			continue
 		}
-		to := t.ByID[id]
-		if to == nil {
-			return disproved, "there is no brief " + w
+		for _, f := range found {
+			hits := touching(t, f)
+			switch {
+			case len(hits) == 0:
+				return disproved, "the change does not touch " + f
+			case hits[0] == f:
+				seen = append(seen, f)
+			default:
+				seen = append(seen, fmt.Sprintf("%s in %d places, such as %s", f, len(hits), hits[0]))
+			}
 		}
-		back := slices.Concat(to.Depends, to.Unblocks, to.Sources, to.Consumers)
-		if slices.ContainsFunc(back, func(s string) bool { return strings.Contains(s, string(from)) }) {
-			return corroborated, w + " names this brief"
-		}
-		return unchecked, w + " exists and does not name this brief"
 	}
-	return unchecked, "it names no brief of this repository"
+	return corroborated, "the change touches " + strings.Join(seen, ", ")
+}
+
+// firstBrief is the first brief of this repository that the words name.
+func firstBrief(t *tree.Tree, words string) (fact.ID, bool) {
+	for _, w := range strings.FieldsFunc(words, func(r rune) bool { return strings.ContainsRune(" \t,;()`*", r) }) {
+		if id, ok := t.Local(strings.Trim(w, ".:")); ok && strings.Contains(w, "/") {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+// knows: the text of the later brief names the brief that leaves the work to it.
+func knows(t *tree.Tree, to, from *tree.Brief) bool {
+	raw, err := t.Read(to.Path)
+	return err == nil && (strings.Contains(string(raw), string(from.ID)) || from.Name != "" && strings.Contains(string(raw), from.Name))
 }

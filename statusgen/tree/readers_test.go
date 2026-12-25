@@ -41,7 +41,6 @@ var soleReaders = []struct {
 		map[string]string{
 			"tree/load.go":                              "finds them and hands their bytes to legacy",
 			"briefdoc/registers.go":                     "a name that no stream may have",
-			"evaluation/coverage_api.go":                "a pattern of bookkeeping paths; it opens nothing",
 			"evaluation/outcomerecord/outcomerecord.go": "the codec of the desk tools that still write them",
 		},
 	},

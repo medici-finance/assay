@@ -1,5 +1,8 @@
 # Portfolio-measurement v1.0-draft — Specification
 
+**Retired.** No tool in this repository reads or writes this format any more. The text stays so that a
+record somebody kept can still be read; the code and fixtures it names are gone.
+
 **Version:** v1.0-draft
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be
 made without a major-version bump; no stability commitment.

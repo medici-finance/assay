@@ -29,6 +29,7 @@ package main
 // the agent cannot follow.
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,7 +38,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -614,8 +614,8 @@ func writeVerifierAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPl
 	}
 	fmt.Fprintf(b, "## Pre-work admission\n\nBefore any Verify row or model-attested result, run `deskdispatch --check-verifier --root %s --brief %s`. Only a successfully verified dispatcher receipt admits this exact run. PENDING, missing, refused or unreadable records admit no work. Do not edit any file in the home before the check; afterwards edit only the brief's Evidence section, never the stream index (after you return, the desk edits this brief's own row for its row-scoped landing; any stream-index change in the home refuses this check). Repeat the check before Evidence landing and carry its Verification-Attestation binding. Never stamp an implementation PR or self-stamp to pass this gate.\n\n", home, brief)
 	writeVerifierGitEnv(b)
-	if briefstore.Converted(o.root, briefstore.Stream(brief)) {
-		writeRecordedRun(b, o, repo, home, brief)
+	if keepsRecords(o) {
+		writeRecordedRun(b, o, plan, repo, home, brief)
 		writeReleaseClaim(b, o, plan, repo)
 		return
 	}
@@ -634,17 +634,23 @@ func writeVerifierAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPl
 }
 
 // writeRecordedRun is the assignment for a brief of a stream that keeps records.
-func writeRecordedRun(b *strings.Builder, o dispatchOpts, repo, home, brief string) {
+func writeRecordedRun(b *strings.Builder, o dispatchOpts, plan dispatchPlan, repo, home, brief string) {
+	// The record lands where the brief is, and that need not be where the work landed.
+	land, flag := cmp.Or(strings.Trim(plan.outcomeTarget.Repo.Slug(), "/"), repo), approvalFlag(plan)
 	fmt.Fprintf(b, "## Run the checks against merged main and land the record — READ-ONLY, no PR\n\n"+
 		"You are VERIFYING `%s` in `%s`. Its stream keeps records: write no Evidence table, no outcome record and no status. "+
 		"With nothing changed in the home, run\n\n```\ndeskdispatch --run-checks --root %s --brief %s\n```\n\n"+
 		"It takes the model, the tier and the person from your admission. Set none of them yourself: a record that names "+
 		"another tier than the admitted one is refused. The token in use must be the verifier role's. It prints `record: <path>` and "+
-		"`VERIFY: PASS|FAIL|UNKNOWN`; UNKNOWN is a blocked run, never a pass. Move the record file out of the home, unchanged, and land it with\n\n"+
-		"```\ndeskevidence %s main --run-record <absolute path> --root %s\n```\n\n"+
+		"`VERIFY: PASS|FAIL|UNKNOWN|HELD`; UNKNOWN and HELD are a blocked run, never a pass. The path starts in the checkout that holds the brief. Move the record file out of it, unchanged, and land it with\n\n"+
+		"```\ndeskevidence %s main --run-record <absolute path> --root %s%s\n```\n\n"+
+		"A check of class `model` is yours to answer: read the code, never the implementer's word for it. First "+
+		"add `--rows <its id> --dry-run` to the `deskdispatch --run-checks` command: it prints the question with its digest and the output of the command that may come with it, and records nothing. Then write, outside the home,\n\n"+
+		"```\n{\"v\": 1, \"answers\": [{\"id\": \"<id>\", \"digest\": \"<digest>\", \"result\": \"pass|fail|unknown\", \"at\": {\"path\": \"<file>\", \"lines\": \"12-20\"}, \"reason\": \"<one line>\"}]}\n```\n\n"+
+		"and add `--answers <absolute path>` to the run. Say unknown when the code does not show it. A command's check or a person's is never answered so.\n\n"+
 		"A record is never edited: if it is refused, repair the cause and run the checks again. Do not adopt the implementer's "+
 		"identity, and never change the deliverable. Release the dispatch claim once the record has LANDED:\n\n",
-		o.item, repo, deskkit.ShellSingleQuote(home), deskkit.ShellSingleQuote(brief), repo, deskkit.ShellSingleQuote(home))
+		o.item, repo, deskkit.ShellSingleQuote(home), deskkit.ShellSingleQuote(brief), land, deskkit.ShellSingleQuote(home), flag)
 }
 
 // writeVerifierGitEnv declares the verifier lane's controlled Git launch environment

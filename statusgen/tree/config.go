@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/deskcore/trust"
@@ -39,19 +41,19 @@ func readConfig(env []string) (*Config, []string) {
 	default:
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return &Config{}, []string{err.Error()}
+			return &Config{Unread: true}, []string{err.Error()}
 		}
 		p := filepath.Join(home, rosterFile)
 		err = errors.Join(ownFile(filepath.Dir(p)), ownFile(p))
 		if errors.Is(err, fs.ErrNotExist) {
-			return &Config{}, []string{"there is no roster at ~/" + rosterFile}
+			return &Config{Unread: true}, []string{"there is no roster at ~/" + rosterFile}
 		}
 		var raw []byte
 		if err == nil {
 			raw, err = os.ReadFile(p)
 		}
 		if err != nil { // the log of a runner need not say where its home is
-			return &Config{}, []string{strings.ReplaceAll(err.Error(), home+string(filepath.Separator), "~/")}
+			return &Config{Unread: true}, []string{strings.ReplaceAll(err.Error(), home+string(filepath.Separator), "~/")}
 		}
 		vals = trust.ParseDotenv(string(raw))
 	}
@@ -61,9 +63,19 @@ func readConfig(env []string) (*Config, []string) {
 		mask(c.Notes)
 	}
 	if bad != nil {
-		return &Config{Bad: true}, bad
+		return &Config{Bad: true, RiskPaths: c.RiskPaths, RiskWords: c.RiskWords}, bad // they can only add risk
 	}
 	return c, nil
+}
+
+// RosterProblems is what is wrong with the roster, when it is Bad.
+func (t *Tree) RosterProblems() (out []string) {
+	for _, g := range t.Gaps {
+		if g.Path == rosterFile {
+			out = append(out, g.Why)
+		}
+	}
+	return out
 }
 
 func mask(l []string) {
@@ -81,6 +93,7 @@ const ReposKey = "ASSAY_ALLOWED_REPOS"
 func parseConfig(vals map[string]string) (*Config, []string) {
 	c := &Config{Humans: map[string]fact.Actor{}, Former: map[string]fact.Actor{}, Authors: map[string]fact.Actor{},
 		Bots: map[string]fact.Actor{}, Repos: map[string]string{}, Opts: map[string]string{}}
+	c.RiskPaths, c.RiskWords = riskPathsOf(vals)
 	var bad []string
 	no := func(key, entry, why string) { bad = append(bad, fmt.Sprintf("%s: %q %s", key, entry, why)) }
 	known := map[string]bool{}
@@ -107,6 +120,10 @@ func parseConfig(vals map[string]string) (*Config, []string) {
 			no("ASSAY_TRUSTED_BOT_SLUGS", e, "is not [role=][forge:]slug[:id]")
 			continue
 		}
+		if b.Forge != "github" && b.Forge != "gitlab" { // its number would be somebody else's here
+			c.Notes = append(c.Notes, fmt.Sprintf("ASSAY_TRUSTED_BOT_SLUGS: %q is on the forge %q, which this version does not read, so no account counts as it", e, b.Forge))
+			continue
+		}
 		slugs[b.Slug] = true
 		for _, l := range trust.AcceptedLogins(b.Forge, b.Slug) {
 			apps[l] = true
@@ -119,13 +136,17 @@ func parseConfig(vals map[string]string) (*Config, []string) {
 		if b.Forge == "github" {
 			login += "[bot]"
 		}
+		c.forges = append(c.forges, b.Forge)
 		c.Bots[role] = fact.Actor{Login: login, UID: b.ID, Kind: "app"}
 	}
+
+	c.roleEmails(vals[roleEmailsKey])
 
 	assert, abad := trust.ParseHumanAssertions(vals[trust.HumanAssertionsKey], apps)
 	bad = append(bad, abad...)
 	uses := map[string][]string{}
-	uid := map[string]int64{}
+	uid := map[string]int64{} // of every login that some key gives one
+	pin := map[string]int64{} // by the keys that say who is trusted, which is what a person who decides needs
 	// person admits one human login; a name that looks like a bot needs an explicit assertion.
 	person := func(key, entry string, needID bool) (fact.Actor, bool) {
 		login, id, ok := trust.SplitIdentity(entry)
@@ -138,12 +159,17 @@ func parseConfig(vals map[string]string) (*Config, []string) {
 			no(key, entry, "is also a trusted app")
 		case trust.LooksLikeBot(login) && !assert.Waives(login, id):
 			no(key, entry, "looks like an app or a shared agent account")
+		case id != 0 && uid[login] != 0 && uid[login] != id:
+			no(key, entry, "has another id than the same login elsewhere in the roster: only one of them is that account")
 		default:
 			if trust.LooksLikeBot(login) {
 				uses[login] = append(uses[login], key)
 			}
 			if id != 0 {
-				uid[strings.ToLower(login)] = id
+				uid[login] = id
+				if key != "ASSAY_AUTHORIZED_AUTHORS" {
+					pin[login] = id
+				}
 			}
 			return fact.Actor{Login: login, UID: id, Kind: "human"}, true
 		}
@@ -168,7 +194,12 @@ func parseConfig(vals map[string]string) (*Config, []string) {
 			c.Authors[a.Login] = a
 		}
 	}
-	for key, to := range map[string]map[string]fact.Actor{"ASSAY_HUMAN_LOGIN_MAP": c.Humans, "ASSAY_FORMER_HUMAN_LOGIN_MAP": c.Former} {
+	for _, m := range []struct {
+		key string
+		to  map[string]fact.Actor
+		ids map[string]int64
+	}{{"ASSAY_HUMAN_LOGIN_MAP", c.Humans, pin}, {"ASSAY_FORMER_HUMAN_LOGIN_MAP", c.Former, uid}} {
+		key := m.key
 		for _, e := range trust.SplitNameLoginList(vals[key]) {
 			name, login, ok := strings.Cut(e, ":")
 			name, login = strings.ToLower(strings.TrimSpace(name)), strings.ToLower(strings.TrimSpace(login))
@@ -180,8 +211,20 @@ func parseConfig(vals map[string]string) (*Config, []string) {
 			case trust.NameHasWhitespace(name): // can never match a name in a record
 				c.Notes = append(c.Notes, trust.SpacedNameNotice(key, e))
 			default:
-				to[name] = fact.Actor{Login: login, UID: uid[login], Kind: "human"}
+				m.to[name] = fact.Actor{Login: login, UID: m.ids[login], Kind: "human"}
 			}
+		}
+	}
+
+	const nobody = "%s: %q has no account id, so nothing that this account does counts; state it as %s"
+	for _, role := range slices.Sorted(maps.Keys(c.Bots)) {
+		if b := c.Bots[role]; b.UID == 0 {
+			c.Notes = append(c.Notes, fmt.Sprintf(nobody, "ASSAY_TRUSTED_BOT_SLUGS", role, "role=slug:id"))
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Humans)) {
+		if h := c.Humans[name]; h.UID == 0 {
+			c.Notes = append(c.Notes, fmt.Sprintf(nobody, "ASSAY_HUMAN_LOGIN_MAP", name+":"+h.Login, "login:id in ASSAY_TRUSTED_LOGINS or ASSAY_BLESS_LOGIN"))
 		}
 	}
 
@@ -203,6 +246,13 @@ func parseConfig(vals map[string]string) (*Config, []string) {
 			}
 		}
 	}
+	for _, e := range trust.SplitList(vals["ASSAY_SCAN_REPOS"]) {
+		if !repoSlug(e) || strings.Contains(e, "*") {
+			no("ASSAY_SCAN_REPOS", e, "is not owner/name")
+		}
+	}
+	strong, void := trust.StrongModels(vals[trust.StrongModelsKey])
+	c.Strong, c.Notes = strong, append(c.Notes, void...) // a name that does not read takes nobody's trust away
 	if c.HomeRepo = vals["ASSAY_HOME_REPO"]; c.HomeRepo != "" && !repoSlug(c.HomeRepo) {
 		no("ASSAY_HOME_REPO", c.HomeRepo, "is not owner/name")
 	}
@@ -214,6 +264,57 @@ func parseConfig(vals map[string]string) (*Config, []string) {
 	return c, bad
 }
 
+// roleEmailsKey binds a role of the roster to the address that its account commits with, role=address:
+// on GitLab the address of a service account does not carry the account's number.
+const roleEmailsKey = "ASSAY_GITLAB_ROLE_EMAILS"
+
+// roleEmails reads them. Such an address says who is meant, as every address does; anybody can type
+// it. One that is bound to two accounts says nothing.
+func (c *Config) roleEmails(list string) {
+	twice := map[string]bool{}
+	for _, e := range trust.SplitList(list) {
+		role, email, _ := strings.Cut(strings.ToLower(e), "=")
+		role, email = strings.TrimSpace(role), strings.TrimSpace(email)
+		a := c.Bots[role]
+		had, there := c.emails[email]
+		switch {
+		case a.UID == 0 || strings.HasSuffix(a.Login, "[bot]") || strings.Count(email, "@") != 1:
+			c.Notes = append(c.Notes, fmt.Sprintf("%s: %q is not role=address of a GitLab account that the roster gives a number", roleEmailsKey, e))
+		case twice[email] || there && had != a:
+			twice[email] = true
+			delete(c.emails, email)
+			c.Notes = append(c.Notes, fmt.Sprintf("%s: %q is an address of two accounts, so it names neither", roleEmailsKey, e))
+		default:
+			if c.emails == nil {
+				c.emails = map[string]fact.Actor{}
+			}
+			c.emails[email] = a
+		}
+	}
+}
+
+// ActorOf is the account that a commit by this author names.
+func (c *Config) ActorOf(email, name string) fact.Actor {
+	a := actorOf(email, name)
+	if c != nil && a.UID == 0 {
+		if known, ok := c.emails[strings.ToLower(strings.TrimSpace(email))]; ok {
+			return known
+		}
+	}
+	return a
+}
+
+// names gives the commits the accounts that the roster knows by their address.
+func (c *Config) names(cs []*Commit) {
+	for _, k := range cs {
+		if k.Author.UID == 0 {
+			if a, ok := c.emails[k.Email]; ok {
+				k.Author = a
+			}
+		}
+	}
+}
+
 func repoSlug(s string) bool {
 	owner, name, _ := strings.Cut(s, "/")
 	return owner != "" && name != "" && !strings.Contains(name, "/") && !strings.Contains(owner, "*")
@@ -221,3 +322,32 @@ func repoSlug(s string) bool {
 
 // ReadConfig reads who is trusted without reading a repository, with the entries that do not read.
 func ReadConfig(env []string) (*Config, []string) { return readConfig(env) }
+
+// Person is the short name of somebody of the roster, found by it or by the login. As the person a run was
+// made for, the name is a note and gives nobody any authority.
+func (c *Config) Person(name string) (string, bool) {
+	if c == nil || c.Bad {
+		return "", false
+	}
+	for _, short := range slices.Sorted(maps.Keys(c.Humans)) {
+		for _, known := range []string{short, c.Humans[short].Login} {
+			if known != "" && strings.EqualFold(known, strings.TrimSpace(name)) {
+				return short, true
+			}
+		}
+	}
+	return "", false
+}
+
+// Owner is the short name of the bless login, for whom an app works when it is told nothing else.
+func (c *Config) Owner() string {
+	if c == nil || c.Bad || c.Bless.UID == 0 {
+		return ""
+	}
+	for _, short := range slices.Sorted(maps.Keys(c.Humans)) {
+		if c.Humans[short].UID == c.Bless.UID {
+			return short
+		}
+	}
+	return ""
+}

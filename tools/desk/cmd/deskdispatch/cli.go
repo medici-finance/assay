@@ -71,7 +71,7 @@ func dispatchBindings(mode string) []cli.Binding {
 	case "--run-checks":
 		return append(common, str("root", "", "existing detached verifier worktree (required)"), str("brief", "", "source brief (required)"),
 			str("rows", "", "comma-separated ids of the checks to run (default: all)"), str("sandbox", "", "sandbox statusgen runs them in (default: statusgen's own)"),
-			str("image", "", "container image by digest, for a sandbox that uses one"), boolean("dry-run", "validate arguments without mutation"))
+			str("image", "", "container image by digest, for a sandbox that uses one"), str("answers", "", "file outside the worktree with your answers to the checks of class model"), boolean("dry-run", "run the checks and print the questions of class model; record nothing"))
 	case "--stage-npm":
 		return append(common, str("root", "", "existing detached verifier worktree (required)"), str("brief", "", "source brief (default: the run's attested brief)"),
 			str("package", "", "home-relative directory holding package.json and package-lock.json (required)"),
@@ -205,7 +205,7 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 		switch mode {
 		case "--check-verifier", "--attest-verifier":
 		case "--run-checks":
-			o.checks = checkRun{rows: v.String("rows"), sandbox: v.String("sandbox"), image: v.String("image")}
+			o.checks = checkRun{rows: v.String("rows"), sandbox: v.String("sandbox"), image: v.String("image"), answers: v.String("answers")}
 		case "--stage-npm":
 			o.npmPackage = v.String("package")
 			o.npmCache = v.String("cache")

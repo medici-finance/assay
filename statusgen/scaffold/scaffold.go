@@ -35,6 +35,8 @@ func text(name string) string {
 // paths are the files of a new board, in the order they are reported. CI stands before CLAUDE.md.
 var paths = [][2]string{
 	{"docs/streams/README.md", "streams.tmpl"},
+	{"docs/streams/findings/F-first-example.md", "finding.tmpl"},
+	{"docs/streams/intake/I-first-example.md", "idea.tmpl"},
 	{"docs/streams/FINDINGS.md", "findings.tmpl"},
 	{"docs/streams/INTAKE.md", "intake.tmpl"},
 	{"docs/streams/RETRO.md", "retro.tmpl"},
@@ -184,7 +186,7 @@ func streamName(root string) string {
 	return name
 }
 
-// hostOf reads the host of a remote in either form, a URL or host:path, with or without a login before the host.
+// hostOf reads the host of a remote, a web address or the short ssh form with a colon.
 func hostOf(remote string) string {
 	remote = strings.TrimSpace(remote)
 	if strings.Contains(remote, "://") {
@@ -211,7 +213,8 @@ func forgeOf(host string) string {
 // staged are the paths the board job adds on every push to main.
 var staged = []string{"STATUS.md", "docs/streams"}
 
-var errNoRepo = errors.New("it is not a git work tree")
+// ErrNoRepo: nothing ignores a file where git does not work.
+var ErrNoRepo = errors.New("it is not a git work tree")
 
 // Ignored says which of the paths the board job stages git would refuse, and the rule that is
 // in the way.
@@ -225,7 +228,7 @@ func Ignored(root string) (out []string, err error) {
 		case !errors.As(err, &exit):
 			return nil, err
 		case exit.ExitCode() == 128:
-			return nil, errNoRepo
+			return nil, ErrNoRepo
 		case exit.ExitCode() != 1:
 			return nil, fmt.Errorf("git add --dry-run -- %s exited %d", p, exit.ExitCode())
 		}
@@ -247,7 +250,7 @@ func (n Init) boardCanBeStaged() bool {
 	names := strings.Join(staged, " and ")
 	hits, err := Ignored(n.Root)
 	switch {
-	case errors.Is(err, errNoRepo):
+	case errors.Is(err, ErrNoRepo):
 		say(n.Err, "statusgen init: note — %s is not a git work tree, so the .gitignore check on %s did not run; statusgen --lint runs it once the tree is a repository.\n", n.Root, names)
 	case err != nil:
 		say(n.Err, "statusgen init: could-not-check whether .gitignore stops the regen job staging %s (%v) — not a pass; statusgen --lint runs the same check.\n", names, err)

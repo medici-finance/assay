@@ -102,10 +102,12 @@ var readKinds = map[string]string{
 	"label-events":   "an issue's whole label history, unnamed events kept, with Complete (deskkit.Forge.IssueLabelHistory)",
 	"changes":        "changes of a stated state with author, base, fork facts (deskkit.Forge.ListChanges)",
 	"change":         "one change, with its merge-commit SHA (deskkit.Forge.GetPullRequest)",
-	"change-commits": "a change's own commit SHAs, with Complete (deskkit.Forge.ListChangeCommits)",
+	"change-commits": "a change's own commits and who the forge says made each, with Complete (deskkit.Forge.ListChangeCommits)",
 	"change-files":   "a change's file list with patches, reconciled against its file count (deskkit.Forge.ListChangedFiles + GetPullRequest)",
 	"reviews":        "a change's whole review array, oldest first, one row per submission (deskkit.Forge.ReviewsAtHead)",
 	"default-branch": "a repository's default branch (deskkit.Forge.RepoDefaultBranch)",
+	"self":           "the account that deskread reads as, as the forge names it (deskkit.SelfAccount)",
+	"commit":         "who the forge says made a commit, whether it verified the signature, and the changes that carry it (deskkit.ReadCommits)",
 	"commit-changes": "the numbers of the changes the forge associates with one commit, any state (deskkit.Forge.ListCommitChanges)",
 	"change-trust":   "a change's trust-gate content events, its body-edit time included (deskkit.Forge.PRTrustEvents)",
 }
@@ -113,7 +115,7 @@ var readKinds = map[string]string{
 // repoKinds are addressed by --repo; issueKinds by --issue; changeKinds by --change. `comments`
 // is in BOTH issueKinds and changeKinds and must be given exactly one of the two.
 var (
-	repoKinds   = map[string]bool{"issues": true, "issue-list": true, "changes": true, "default-branch": true, "commit-changes": true}
+	repoKinds   = map[string]bool{"issues": true, "issue-list": true, "changes": true, "default-branch": true, "commit": true, "commit-changes": true, "self": true}
 	issueKinds  = map[string]bool{"trust": true, "comments": true, "issue": true, "issue-states": true, "label-events": true}
 	changeKinds = map[string]bool{"comments": true, "change": true, "change-commits": true, "change-files": true, "reviews": true, "change-trust": true}
 )
@@ -122,20 +124,20 @@ var (
 // map refuses --state; a word absent from its kind's set is refused (exit 5), never defaulted.
 var stateWords = map[string][]string{
 	"issue-list": {deskkit.IssueStateOpen, deskkit.IssueStateClosed, deskkit.IssueStateAll},
-	"changes":    {"merged", "closed", "all"},
+	"changes":    {"open", "merged", "closed", "all"},
 }
 
 // helpLong is the root help's prose. The kinds and flags are generated from the command tree
 // (desktools-v2/45); this is what the tree cannot say on its own.
 var helpLong = `deskread — read-only forge reads on the seam, as JSON
 
-addressing: per-repo kinds (issues, issue-list, changes, default-branch, commit-changes) take --repo
+addressing: per-repo kinds (issues, issue-list, changes, default-branch, commit, commit-changes, self) take --repo
 <owner/repo>; per-issue kinds (trust, issue, issue-states, label-events) take --issue <owner/repo#N>;
 per-change kinds (change, change-commits, change-files, reviews, change-trust) take --change
 <owner/repo#N>; comments takes exactly one of --issue and --change. commit-changes also takes
-exactly one --sha <40-hex commit SHA>, and no other kind takes --sha. Each address flag repeats, and ONE
+exactly one --sha <40-hex commit SHA>; commit takes one --repo and any number of --sha. Each address flag repeats, and ONE
 invocation serves the whole set, read concurrently (--max-parallel, default 6).
---state: issue-list (open|closed|all, default open) and changes (merged|closed|all,
+--state: issue-list (open|closed|all, default open) and changes (open|merged|closed|all,
 required); any other word, or --state on another kind, is refused. --label: issue-list
 only; ONE label (a comma is refused — the forge reads it as a list).
 
@@ -151,7 +153,27 @@ output: a versioned JSON envelope on stdout
   time, and the walk is most-recently-updated first, so a window older than every listed
   "updatedAt" is fully covered even when "incomplete" is true); default-branch answers
   "defaultBranch"; commit-changes answers "commitChanges", the change numbers in any state (an
-  empty list is the answer "no change is behind this commit").
+  empty list is the answer "no change is behind this commit"); self answers "self", the account
+  {"login": …, "id": …, "type": "User|Bot"} whose credential this run reads the repository with.
+  No flag or variable supplies it, and a job's workflow token has no such answer.
+
+  {"schema": 1, "kind": "commit",
+   "commits": [{"repo": "o/n", "sha": "…", "verified": true, "author": {"login": …, "id": …, "type": …},
+                "committer": {…}, "changes": [{"number": 7, "mergeCommitSha": "…", "author": {…}}]}],
+   "partial": [{"repo": "o/n", "sha": "…", "reason": "…"}]}
+
+  author and committer are the accounts the forge links to the addresses typed in the commit, null
+  where it links none. Anybody can type an address: only "verified" says that the forge checked the
+  signature, and then the committer is the account that signed (the forge signs its own commits as
+  committer web-flow, id 19864447 on github.com). "reason" is the forge's word when it did not verify.
+  On GitLab "verified" is null and "reason" says why; the changes and who opened them are its word.
+  "mergeCommitSha" stands only on a merged change, and [] says that no change carries the commit.
+  The forge also answers for a commit that only a fork of the repository has: an answer does not say
+  that the commit is on any branch here. Take the SHA from the repository's own history.
+  change-commits gives the first fields per commit under "commits", beside "shas" and "complete".
+
+  every envelope carries "usage": {"requests": …, "remaining": …}, the requests this run sent and
+  how many the forge says are left this hour; "remaining" is absent when it did not say.
 
   {"schema": 1, "kind": "trust",
    "items":   [{"repo": "o/n", "number": 7, "trust": {"bodyEditedAt": "…", "complete": true,
@@ -174,9 +196,10 @@ output: a versioned JSON envelope on stdout
   (an empty list is a real answer: nobody has reviewed). It is transport: it carries no verdict.
 
   label-events answers {"complete": …, "events": [{"label": …, "removed": …, "createdAt": …,
-  "actorLogin": …, "actorId": …}]}: the whole history oldest first, an event whose label the
+  "actorLogin": …, "actorId": …, "via": …}]}: the whole history oldest first, an event whose label the
   forge no longer names kept with an empty "label", an absent actor kept as an empty login and
-  id 0. "complete": false means a page bound was hit and the history is partial. The kind is
+  id 0. "via" is "hand", or "app" when an App acted under the actor's account; absent = the forge did
+  not say. "complete": false means a page bound was hit and the history is partial. The kind is
   transport: it carries no verdict about the events.
 
 A repo (or issue, or change) that could not be read lands in "partial" with its reason and is
@@ -242,11 +265,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 // ciTransportKinds is the CLOSED set of read kinds the CI workflow-token transport serves. It is
 // separate from readKinds on purpose: a kind added to readKinds is NOT served under the CI
-// transport until a reviewed diff adds it here (forge-neutral brief 18 owns each addition its
-// CI-lane sites need). TestCITransportKindsAreReads pins that every entry is also a readKinds kind.
+// transport until a reviewed diff adds it here, with the job that needs it and what it returns.
+// "board jobs" are lint, regen, model-autoflip and reconcile in the statusgen workflow;
+// "card jobs" are verify-gate-open and verify-gate-close. change-files is left out: the one job
+// that would ask for it, the auto-flip's preview, prints no file of an open change.
+// TestCITransportKindsAreReads pins the whole list.
 var ciTransportKinds = map[string]bool{
-	"issues": true, "trust": true, "comments": true,
-	"issue": true, "label-events": true, // statusgen verifier attestation credit
+	"issues":         true, // board jobs: the open issues, with labels and author
+	"trust":          true, // board and card jobs: when an issue's text and comments were written and edited
+	"comments":       true, // board and card jobs: a thread, where approvals and rulings are given
+	"issue":          true, // board and card jobs: one issue's state, text and author
+	"label-events":   true, // board jobs: who put which label on an issue, and who took it off
+	"issue-list":     true, // board and card jobs: the sign-off cards, closed ones too, by label
+	"issue-states":   true, // board and card jobs: who closed or reopened a sign-off card, and when
+	"changes":        true, // board and card jobs: the merged changes, which say what was delivered
+	"change":         true, // board and card jobs: one delivering change's text, author and merge commit
+	"reviews":        true, // board and card jobs: who approved a delivering change, at which commit
+	"change-trust":   true, // board and card jobs: whether a delivering change's text was edited later
+	"change-commits": true, // the lint of a change: which accounts made the commits behind a squash that brought a run
+	"commit":         true, // board and card jobs: which account made the commit that recorded a check's run
 }
 
 // toolClassFor is the one place deskread picks its roster class. The CI class (ClassForTool(true),
@@ -299,7 +336,7 @@ func bindings() []cli.Binding {
 		{Key: "change", Kind: cli.StringArray, Flag: "change", Usage: "`owner/repo#N` change to read (repeatable; change, change-commits, change-files, comments)"},
 		{Key: "state", Kind: cli.StringArray, Flag: "state", Usage: "the state `word` (issue-list, changes; exactly one)"},
 		{Key: "label", Kind: cli.StringArray, Flag: "label", Usage: "ONE label `name` (issue-list only; exactly one)"},
-		{Key: "sha", Kind: cli.StringArray, Flag: "sha", Usage: "ONE full commit `sha` (commit-changes only; exactly one)"},
+		{Key: "sha", Kind: cli.StringArray, Flag: "sha", Usage: "a full commit `sha` (commit: repeatable; commit-changes: exactly one)"},
 		{Key: "ci-workflow-token", Kind: cli.Bool, Flag: strings.TrimPrefix(ciWorkflowTokenFlag, "--"),
 			Usage: "read as the CI job's own workflow token instead of an App role (CI only)"},
 		{Key: "max-parallel", Kind: cli.String, Flag: "max-parallel", Default: "6", Usage: "read at most `N` of the set concurrently"},
@@ -406,12 +443,16 @@ func readKind(kind string, o readOpts, stdout, stderr io.Writer) int {
 		}
 	}
 	resetCustodyRole()
+	deskkit.ResetForgeUse()
+	if kind == "commit" {
+		return runCommits(o, stdout, stderr)
+	}
 	if !repoKinds[kind] {
 		return runPerItem(kind, o, stdout, stderr)
 	}
 
 	env := readSet(kind, o)
-	env.Identity = identityFor(o)
+	env.Identity, env.Usage = identityFor(o), usage()
 	writeIdentityLine(stderr, env.Identity)
 	enc, err := json.MarshalIndent(env, "", "  ")
 	if err != nil {
@@ -459,17 +500,29 @@ func checkAddressing(kind string, o *readOpts) error {
 		}
 	}
 
-	if o.shaSet && kind != "commit-changes" {
+	byCommit := kind == "commit" || kind == "commit-changes"
+	switch {
+	case !byCommit && len(o.shas) > 0:
 		return fmt.Errorf("--sha does not apply to the %q kind", kind)
+	case byCommit && len(o.shas) == 0:
+		return fmt.Errorf("the %q kind needs --sha <commit SHA> — the commit is stated, never defaulted", kind)
+	case kind == "commit-changes" && len(o.shas) > 1:
+		return fmt.Errorf("--sha needs exactly one value for the %q kind", kind)
+	case kind == "commit" && len(o.repos) > 1:
+		return fmt.Errorf("the %q kind reads one repository at a time (--repo)", kind)
 	}
-	if kind == "commit-changes" {
-		if !o.shaSet {
-			return fmt.Errorf("the %q kind needs --sha <commit SHA> — the commit is stated, never defaulted", kind)
-		}
-		if !fullCommitSHA(o.sha) {
-			return fmt.Errorf("bad --sha %q — expected a full 40-character hex commit SHA", o.sha)
+	for _, sha := range o.shas {
+		if !fullCommitSHA(sha) {
+			return fmt.Errorf("bad --sha %q — expected a full 40-character hex commit SHA", sha)
 		}
 	}
+	var shas []string
+	for _, sha := range o.shas {
+		if !contains(shas, sha) {
+			shas = append(shas, sha)
+		}
+	}
+	o.shas = shas
 
 	if repoKinds[kind] {
 		if len(o.issues) > 0 || len(o.changes) > 0 {
@@ -559,8 +612,7 @@ type readOpts struct {
 	stateSet    bool
 	label       string
 	labelSet    bool
-	sha         string
-	shaSet      bool
+	shas        []string
 	maxParallel int
 
 	target deskkit.TargetKind
@@ -618,10 +670,8 @@ func optsFrom(v *cli.Values) (readOpts, error) {
 	} else if len(lb) == 1 {
 		o.label, o.labelSet = lb[0], true
 	}
-	if sh := v.Strings("sha"); len(sh) > 1 {
-		return o, fmt.Errorf("--sha needs exactly one value")
-	} else if len(sh) == 1 {
-		o.sha, o.shaSet = strings.TrimSpace(sh[0]), true
+	for _, raw := range v.Strings("sha") {
+		o.shas = append(o.shas, strings.ToLower(strings.TrimSpace(raw)))
 	}
 	o.ci = v.Bool("ci-workflow-token")
 	raw := v.String("max-parallel")
@@ -666,6 +716,22 @@ type Envelope struct {
 	// stays 1, and a consumer that declares only the fields it reads never sees it). It never
 	// carries a credential.
 	Identity *IdentityJSON `json:"identity,omitempty"`
+	Usage    UsageJSON     `json:"usage"`
+}
+
+// UsageJSON is what the run cost, also when it could read only a part. Remaining is absent when the
+// forge did not say what is left.
+type UsageJSON struct {
+	Requests  int64  `json:"requests"`
+	Remaining *int64 `json:"remaining,omitempty"`
+}
+
+func usage() UsageJSON {
+	n, left, said := deskkit.ForgeUse()
+	if !said {
+		return UsageJSON{Requests: n}
+	}
+	return UsageJSON{n, &left}
 }
 
 // RepoResult is one repo that WAS read. An empty Issues slice is a real answer — "this repo has
@@ -682,7 +748,8 @@ type RepoResult struct {
 	DefaultBranch string       `json:"defaultBranch,omitempty"`
 	// CommitChanges is set by commit-changes only: non-nil there (an empty list is an answer),
 	// nil — and absent on the wire — on every other kind.
-	CommitChanges []int `json:"commitChanges,omitempty"`
+	CommitChanges []int        `json:"commitChanges,omitempty"`
+	Self          *AccountJSON `json:"self,omitempty"`
 }
 
 // MarshalJSON keeps the `issues` kind's pinned output byte-identical — "issues" is ALWAYS present
@@ -698,8 +765,9 @@ func (r RepoResult) MarshalJSON() ([]byte, error) {
 		Changes       *[]ChangeJSON `json:"changes,omitempty"`
 		DefaultBranch string        `json:"defaultBranch,omitempty"`
 		CommitChanges *[]int        `json:"commitChanges,omitempty"`
+		Self          *AccountJSON  `json:"self,omitempty"`
 	}
-	w := wire{Repo: r.Repo, Incomplete: r.Incomplete, PageCap: r.PageCap, DefaultBranch: r.DefaultBranch}
+	w := wire{Repo: r.Repo, Incomplete: r.Incomplete, PageCap: r.PageCap, DefaultBranch: r.DefaultBranch, Self: r.Self}
 	if r.Issues != nil {
 		w.Issues = &r.Issues
 	}
@@ -723,16 +791,16 @@ type PartialRepo = forgeread.Unavailable
 // `issue-list` only (op 55), and only where the forge reported them.
 type IssueJSON = forgeread.Issue
 
-// AccountJSON is one deskkit.Account. An empty Type is could-not-check, never "User"; a zero ID
-// is an account the forge did not report.
+// AccountJSON is one deskkit.Account. An empty Type is could-not-check, never "User". An account
+// that came without its ID is null: a name alone may belong to somebody else tomorrow.
 type AccountJSON struct {
 	Login string `json:"login,omitempty"`
-	ID    int64  `json:"id,omitempty"`
+	ID    int64  `json:"id"`
 	Type  string `json:"type,omitempty"`
 }
 
 func accountJSON(a deskkit.Account) *AccountJSON {
-	if a.Login == "" && a.ID == 0 && a.Type == "" {
+	if a.ID <= 0 {
 		return nil
 	}
 	return &AccountJSON{Login: a.Login, ID: a.ID, Type: a.Type}
@@ -879,8 +947,14 @@ func readRepo(kind, repo string, o readOpts) (*RepoResult, error) {
 			return nil, deskkit.Unverifiable("the forge reported no default branch for "+repo, nil)
 		}
 		res.DefaultBranch = b
+	case "self":
+		a, serr := deskkit.SelfAccount(f)
+		if serr != nil {
+			return nil, serr
+		}
+		res.Self = accountJSON(a)
 	case "commit-changes":
-		ns, nerr := f.ListCommitChanges(fr, o.sha)
+		ns, nerr := f.ListCommitChanges(fr, o.shas[0])
 		if nerr != nil {
 			return nil, nerr
 		}
@@ -895,6 +969,8 @@ func readRepo(kind, repo string, o readOpts) (*RepoResult, error) {
 // `closed` is closed-UNMERGED (the seam keeps MERGED distinct from CLOSED); `all` is all three.
 func changeStates(word string) deskkit.ChangeStates {
 	switch word {
+	case "open":
+		return deskkit.ChangeStates{Open: true}
 	case "merged":
 		return deskkit.ChangeStates{Merged: true}
 	case "closed":
@@ -918,6 +994,7 @@ type ItemEnvelope struct {
 	Partial []PartialItem `json:"partial"`
 	// Identity is the same additive record Envelope carries.
 	Identity *IdentityJSON `json:"identity,omitempty"`
+	Usage    UsageJSON     `json:"usage"`
 }
 
 // ItemResult is one issue or change that WAS read. Exactly one payload is set, by kind. An
@@ -1044,6 +1121,7 @@ type LabelEventJSON struct {
 	CreatedAt  string `json:"createdAt,omitempty"`
 	ActorLogin string `json:"actorLogin,omitempty"`
 	ActorID    int64  `json:"actorId,omitempty"`
+	Via        string `json:"via,omitempty"` // "hand", or "app" when an App acted under the account; absent = not said
 }
 
 // StateEventJSON is one close or reopen. Reason and Via are absent where the forge does not say.
@@ -1083,10 +1161,11 @@ type ChangeDetailJSON struct {
 }
 
 // ChangeCommitsJSON is deskkit.ChangeCommits. Complete=false: a SHA missing from the list is
-// could-not-check.
+// could-not-check. Commits names the accounts of the same commits.
 type ChangeCommitsJSON struct {
-	Complete bool     `json:"complete"`
-	SHAs     []string `json:"shas"`
+	Complete bool         `json:"complete"`
+	SHAs     []string     `json:"shas"`
+	Commits  []CommitJSON `json:"commits,omitempty"`
 }
 
 // ChangeFilesJSON is ListChangedFiles reconciled against the change's OWN file count, as the
@@ -1110,7 +1189,7 @@ type FileJSON struct {
 
 func runPerItem(kind string, o readOpts, stdout, stderr io.Writer) int {
 	env := readItems(kind, o)
-	env.Identity = identityFor(o)
+	env.Identity, env.Usage = identityFor(o), usage()
 	writeIdentityLine(stderr, env.Identity)
 	enc, err := json.MarshalIndent(env, "", "  ")
 	if err != nil {
@@ -1133,21 +1212,48 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 		part *PartialItem
 	}
 	slots := make([]slot, len(o.items))
+	put := func(i int, res *ItemResult, err error) {
+		if err != nil {
+			why := err.Error()
+			if deskkit.ForgeLimitSpent(err) && !strings.Contains(why, deskkit.ForgeLimitSpentText) {
+				why = deskkit.ForgeLimitSpentText + ": " + why
+			}
+			slots[i].part = &PartialItem{Repo: o.items[i].Repo, Number: o.items[i].Number, Reason: why}
+			return
+		}
+		slots[i].res = res
+	}
 	sem := make(chan struct{}, o.maxParallel)
 	var wg sync.WaitGroup
-	for i, tgt := range o.items {
+	for _, batch := range itemBatches(kind, o) {
 		wg.Add(1)
-		go func(i int, tgt issueTarget) {
+		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			res, err := readItem(kind, o.target, tgt, o)
-			if err != nil {
-				slots[i].part = &PartialItem{Repo: tgt.Repo, Number: tgt.Number, Reason: err.Error()}
+			if len(batch) == 1 {
+				i := batch[0]
+				res, err := readItem(kind, o.target, o.items[i], o)
+				put(i, res, err)
 				return
 			}
-			slots[i].res = res
-		}(i, tgt)
+			nums := make([]int, len(batch))
+			for k, i := range batch {
+				nums[k] = o.items[i].Number
+			}
+			f, fr, err := forgeForRun(o.items[batch[0]].Repo, o)
+			if err != nil {
+				for _, i := range batch {
+					put(i, nil, err)
+				}
+				return
+			}
+			read := deskkit.ReadItems(f, fr, sharedKinds[itemRoute{kind, o.target}], nums)
+			for _, i := range batch {
+				res, err := renderItem(kind, o.items[i], read[o.items[i].Number])
+				put(i, res, err)
+			}
+		}()
 	}
 	wg.Wait()
 
@@ -1163,6 +1269,44 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 	return env
 }
 
+type itemRoute struct {
+	kind   string
+	target deskkit.TargetKind
+}
+
+// sharedKinds are the per-item kinds that many items can share one request for. label-events is
+// left out: the shared query names a label as it is called today, and the rule on removed labels
+// needs the name it had when it was taken off.
+var sharedKinds = map[itemRoute]deskkit.ItemKind{
+	{"issue", deskkit.TargetIssue}:         deskkit.ItemIssue,
+	{"comments", deskkit.TargetIssue}:      deskkit.ItemIssueComments,
+	{"comments", deskkit.TargetChange}:     deskkit.ItemChangeComments,
+	{"trust", deskkit.TargetIssue}:         deskkit.ItemIssueTrust,
+	{"change-trust", deskkit.TargetChange}: deskkit.ItemChangeTrust,
+	{"issue-states", deskkit.TargetIssue}:  deskkit.ItemIssueStates,
+	{"change", deskkit.TargetChange}:       deskkit.ItemChange,
+	{"reviews", deskkit.TargetChange}:      deskkit.ItemReviews,
+}
+
+// itemBatches groups the items, by their place in the list, into the reads to make. A group names
+// one repository, spelled in one way.
+func itemBatches(kind string, o readOpts) (out [][]int) {
+	size := 1
+	if _, ok := sharedKinds[itemRoute{kind, o.target}]; ok {
+		size = deskkit.ItemBatchSize
+	}
+	open := map[string]int{}
+	for i, it := range o.items {
+		at, ok := open[it.Repo]
+		if !ok || len(out[at]) == size {
+			at = len(out)
+			open[it.Repo], out = at, append(out, nil)
+		}
+		out[at] = append(out[at], i)
+	}
+	return out
+}
+
 // readItem is ONE enumerated operation per kind (change-files: the file list plus the change's
 // own count it is reconciled against). No client-side filtering: a read failure is an error (→
 // partial), never an empty answer — and never a retry under another target.
@@ -1171,80 +1315,11 @@ func readItem(kind string, target deskkit.TargetKind, tgt issueTarget, o readOpt
 	if err != nil {
 		return nil, err
 	}
+	if shared, ok := sharedKinds[itemRoute{kind, target}]; ok {
+		return renderItem(kind, tgt, deskkit.ReadItem(f, fr, shared, tgt.Number))
+	}
 	res := &ItemResult{Repo: tgt.Repo, Number: tgt.Number}
 	switch kind {
-	case "trust", "change-trust":
-		// trust reads the issue's events, change-trust the change's (PRTrustEvents): two kinds,
-		// so the CI transport's closed kind set (which serves trust) never widens to a change.
-		read := f.IssueTrustEvents
-		if kind == "change-trust" {
-			read = f.PRTrustEvents
-		}
-		tp, terr := read(fr, tgt.Number)
-		if terr != nil {
-			return nil, terr
-		}
-		if tp == nil {
-			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no trust payload for %s#%d", tgt.Repo, tgt.Number), nil)
-		}
-		tj := &TrustJSON{BodyEditedAt: wireTime(tp.BodyEdited), Complete: tp.Complete, BodyHistoryKnown: tp.BodyHistoryKnown, Events: []EventJSON{}}
-		for _, e := range tp.Events {
-			tj.Events = append(tj.Events, EventJSON{
-				AuthorLogin: e.Author, AuthorID: e.AuthorID, AuthorBot: e.ForgeBot,
-				CreatedAt: wireTime(e.CreatedAt), EditedAt: wireTime(e.EditedAt),
-			})
-		}
-		res.Trust = tj
-	case "comments":
-		// The target is the one the caller's address flag named (checkAddressing). It is passed
-		// through as given: no inference from the number, no second read under the other target.
-		cs, cerr := f.ListCommentsTyped(fr, tgt.Number, target)
-		if cerr != nil {
-			return nil, cerr
-		}
-		out := make([]CommentJSON, 0, len(cs))
-		for _, c := range cs {
-			out = append(out, CommentJSON{
-				AuthorLogin: c.Author.Login, AuthorID: c.Author.ID,
-				CreatedAt: c.CreatedAt, Body: c.Body,
-				DatabaseID: c.DatabaseID, AuthorType: c.Author.Type, URL: c.URL, UpdatedAt: c.UpdatedAt,
-			})
-		}
-		res.Comments = &out
-	case "issue":
-		iss, ierr := f.GetIssueTyped(fr, tgt.Number, deskkit.TargetIssue)
-		if ierr != nil {
-			return nil, ierr
-		}
-		if iss == nil {
-			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no issue for %s#%d", tgt.Repo, tgt.Number), nil)
-		}
-		if iss.IsPullRequest {
-			// A change answered under the issue kind is a kind mismatch, never an item.
-			return nil, deskkit.Unverifiable(fmt.Sprintf("could-not-check: %s#%d is a change, not an issue", tgt.Repo, tgt.Number), nil)
-		}
-		res.Issue = &IssueDetailJSON{
-			State: iss.State, Title: iss.Title, Body: iss.Body, URL: iss.URL, Labels: iss.Labels,
-			Author: accountJSON(iss.Author), ClosedBy: accountJSON(iss.ClosedBy),
-		}
-	case "issue-states":
-		h, herr := f.IssueStateEvents(fr, tgt.Number)
-		if herr != nil {
-			return nil, herr
-		}
-		if h == nil {
-			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no state history for %s#%d", tgt.Repo, tgt.Number), nil)
-		}
-		sj := &IssueStatesJSON{Complete: h.Complete, Events: []StateEventJSON{}, ClosingChanges: []ClosingChangeJSON{}}
-		for _, e := range h.Events {
-			sj.Events = append(sj.Events, StateEventJSON{Kind: e.Kind, Actor: accountJSON(e.Actor), CreatedAt: e.CreatedAt, Reason: e.Reason, Via: e.Via})
-		}
-		for _, c := range h.ClosingChanges {
-			sj.ClosingChanges = append(sj.ClosingChanges, ClosingChangeJSON{
-				Repo: c.Repo, Number: c.Number, Merged: c.Merged, Author: accountJSON(c.Author),
-			})
-		}
-		res.IssueStates = sj
 	case "label-events":
 		lh, lerr := f.IssueLabelHistory(fr, tgt.Number)
 		if lerr != nil {
@@ -1257,24 +1332,10 @@ func readItem(kind string, target deskkit.TargetKind, tgt issueTarget, o readOpt
 		for _, e := range lh.Events {
 			lj.Events = append(lj.Events, LabelEventJSON{
 				Label: e.Name, Removed: e.Removed, CreatedAt: e.CreatedAt,
-				ActorLogin: e.AppliedBy, ActorID: e.AppliedByID,
+				ActorLogin: e.AppliedBy, ActorID: e.AppliedByID, Via: e.Via,
 			})
 		}
 		res.LabelEvents = lj
-	case "change":
-		pr, perr := f.GetPullRequest(fr, tgt.Number)
-		if perr != nil {
-			return nil, perr
-		}
-		if pr == nil {
-			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no change for %s#%d", tgt.Repo, tgt.Number), nil)
-		}
-		res.Change = &ChangeDetailJSON{
-			State: pr.State, Draft: pr.Draft, Merged: pr.Merged, MergedAt: pr.MergedAt,
-			MergeCommitSHA: pr.MergeCommitSHA, HeadSHA: pr.HeadSHA, HeadRef: pr.HeadRef,
-			BaseRef: pr.BaseRef, CrossRepo: pr.CrossRepo, ChangedFiles: pr.ChangedFiles,
-			Title: pr.Title, Body: pr.Body, URL: pr.URL, Author: accountJSON(pr.Author),
-		}
 	case "change-commits":
 		cc, cerr := f.ListChangeCommits(fr, tgt.Number)
 		if cerr != nil {
@@ -1288,6 +1349,9 @@ func readItem(kind string, target deskkit.TargetKind, tgt issueTarget, o readOpt
 			shas = []string{}
 		}
 		res.ChangeCommits = &ChangeCommitsJSON{Complete: cc.Complete, SHAs: shas}
+		for _, c := range cc.Commits {
+			res.ChangeCommits.Commits = append(res.ChangeCommits.Commits, commitJSON(c))
+		}
 	case "change-files":
 		pr, perr := f.GetPullRequest(fr, tgt.Number)
 		if perr != nil {
@@ -1312,15 +1376,86 @@ func readItem(kind string, target deskkit.TargetKind, tgt issueTarget, o readOpt
 			})
 		}
 		res.ChangeFiles = fj
-	case "reviews":
-		rs, rerr := f.ReviewsAtHead(fr, tgt.Number)
-		if rerr != nil {
-			return nil, rerr
+	default:
+		return nil, deskkit.Refused("unknown per-item kind " + kind)
+	}
+	return res, nil
+}
+
+// renderItem writes one answer of a shared kind.
+func renderItem(kind string, tgt issueTarget, read deskkit.ItemRead) (*ItemResult, error) {
+	if read.Err != nil {
+		return nil, read.Err
+	}
+	res := &ItemResult{Repo: tgt.Repo, Number: tgt.Number}
+	switch kind {
+	case "trust", "change-trust":
+		tp := read.Trust
+		if tp == nil {
+			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no trust payload for %s#%d", tgt.Repo, tgt.Number), nil)
 		}
-		// ReviewsAtHead pages to exhaustion or errors, so a nil slice is "no reviews", a real
+		tj := &TrustJSON{BodyEditedAt: wireTime(tp.BodyEdited), Complete: tp.Complete, BodyHistoryKnown: tp.BodyHistoryKnown, Events: []EventJSON{}}
+		for _, e := range tp.Events {
+			tj.Events = append(tj.Events, EventJSON{
+				AuthorLogin: e.Author, AuthorID: e.AuthorID, AuthorBot: e.ForgeBot,
+				CreatedAt: wireTime(e.CreatedAt), EditedAt: wireTime(e.EditedAt),
+			})
+		}
+		res.Trust = tj
+	case "comments":
+		out := make([]CommentJSON, 0, len(read.Comments))
+		for _, c := range read.Comments {
+			out = append(out, CommentJSON{
+				AuthorLogin: c.Author.Login, AuthorID: c.Author.ID,
+				CreatedAt: c.CreatedAt, Body: c.Body,
+				DatabaseID: c.DatabaseID, AuthorType: c.Author.Type, URL: c.URL, UpdatedAt: c.UpdatedAt,
+			})
+		}
+		res.Comments = &out
+	case "issue":
+		iss := read.Issue
+		if iss == nil {
+			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no issue for %s#%d", tgt.Repo, tgt.Number), nil)
+		}
+		if iss.IsPullRequest {
+			// A change answered under the issue kind is a kind mismatch, never an item.
+			return nil, deskkit.Unverifiable(fmt.Sprintf("could-not-check: %s#%d is a change, not an issue", tgt.Repo, tgt.Number), nil)
+		}
+		res.Issue = &IssueDetailJSON{
+			State: iss.State, Title: iss.Title, Body: iss.Body, URL: iss.URL, Labels: iss.Labels,
+			Author: accountJSON(iss.Author), ClosedBy: accountJSON(iss.ClosedBy),
+		}
+	case "issue-states":
+		h := read.States
+		if h == nil {
+			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no state history for %s#%d", tgt.Repo, tgt.Number), nil)
+		}
+		sj := &IssueStatesJSON{Complete: h.Complete, Events: []StateEventJSON{}, ClosingChanges: []ClosingChangeJSON{}}
+		for _, e := range h.Events {
+			sj.Events = append(sj.Events, StateEventJSON{Kind: e.Kind, Actor: accountJSON(e.Actor), CreatedAt: e.CreatedAt, Reason: e.Reason, Via: e.Via})
+		}
+		for _, c := range h.ClosingChanges {
+			sj.ClosingChanges = append(sj.ClosingChanges, ClosingChangeJSON{
+				Repo: c.Repo, Number: c.Number, Merged: c.Merged, Author: accountJSON(c.Author),
+			})
+		}
+		res.IssueStates = sj
+	case "change":
+		pr := read.Change
+		if pr == nil {
+			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no change for %s#%d", tgt.Repo, tgt.Number), nil)
+		}
+		res.Change = &ChangeDetailJSON{
+			State: pr.State, Draft: pr.Draft, Merged: pr.Merged, MergedAt: pr.MergedAt,
+			MergeCommitSHA: pr.MergeCommitSHA, HeadSHA: pr.HeadSHA, HeadRef: pr.HeadRef,
+			BaseRef: pr.BaseRef, CrossRepo: pr.CrossRepo, ChangedFiles: pr.ChangedFiles,
+			Title: pr.Title, Body: pr.Body, URL: pr.URL, Author: accountJSON(pr.Author),
+		}
+	case "reviews":
+		// The read pages to exhaustion or errors, so a nil slice is "no reviews", a real
 		// answer, and renders as [] below.
-		out := make([]ReviewJSON, 0, len(rs))
-		for _, r := range rs {
+		out := make([]ReviewJSON, 0, len(read.Reviews))
+		for _, r := range read.Reviews {
 			out = append(out, ReviewJSON{
 				AuthorLogin: r.Author.Login, AuthorID: r.Author.ID, State: r.State,
 				CommitID: r.CommitID, SubmittedAt: r.SubmittedAt, Body: r.Body, SubmissionID: r.SubmissionID(), URL: r.URL,

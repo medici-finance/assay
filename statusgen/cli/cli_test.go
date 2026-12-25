@@ -4,30 +4,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
+	"github.com/medici-finance/assay/statusgen/internal/sandboxtest"
 	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
-// noreply is the forge's commit address of the account with this id and login.
-func noreply(id int, login string) string {
-	return fmt.Sprintf("%d+%s@users.noreply.github.com", id, login)
-}
-
-var worker, checker = noreply(11, "worker[bot]"), noreply(22, "checker[bot]")
+const worker, checker = "11+worker[bot]@users.noreply." + "github.com", "22+checker[bot]@users.noreply." + "github.com"
 
 // repo is a small converted repository with a history.
 type repo struct {
@@ -90,21 +86,23 @@ func (r repo) run(args ...string) (code int, out, errs string) {
 	r.Helper()
 	*r.now = r.now.Add(time.Second)
 	var o, e bytes.Buffer
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_CONFIG_NOSYSTEM=1"}
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_CONFIG_NOSYSTEM=1", "ASSAY_SERVICE_TARGET=" + os.Getenv("ASSAY_SERVICE_TARGET")}
 	if *r.me != "" {
-		env = append(env, "GH_TOKEN=x", "GITHUB_ACTOR=eve")
+		env = append(env, "GITHUB_ACTOR=eve")
 	}
-	c := &Call{Web: r, Version: "v9", Ctx: context.Background(), In: strings.NewReader(""), Out: &o, Err: &e, Env: env, Now: *r.now}
+	c := &Call{Ask: r.ask, Version: "v9", Ctx: context.Background(), In: strings.NewReader(""), Out: &o, Err: &e, Env: env, Now: *r.now}
 	code = c.Do(append(args, "--root", r.dir))
 	return code, o.String(), e.String()
 }
 
-// RoundTrip is the forge, asked who we are.
-func (r repo) RoundTrip(req *http.Request) (*http.Response, error) {
-	id, rest, _ := strings.Cut(*r.me, "+")
+// ask is the read verb, asked whose credential it has.
+func (r repo) ask(_ context.Context, name string, args ...string) ([]byte, error) {
+	id, rest, ok := strings.Cut(*r.me, "+")
+	if !ok || name != "deskread" || args[0] != "self" {
+		return nil, errors.New("no credential")
+	}
 	login, _, _ := strings.Cut(rest, "@")
-	body := fmt.Sprintf(`{"data":{"viewer":{"login":%q,"databaseId":%s}}}`, login, id)
-	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	return fmt.Appendf(nil, `{"schema":1,"repos":[{"repo":%q,"self":{"login":%q,"id":%s,"type":"Bot"}}]}`, args[2], login, id), nil
 }
 
 func brief(num, extra string) string {
@@ -136,6 +134,7 @@ func newRepo(t *testing.T) repo {
 	t.Setenv("GITHUB_ACTIONS", "")
 	now := clock
 	r := repo{t, t.TempDir(), &now, new(string)}
+	repo{T: t, dir: os.Getenv("HOME")}.write(".config/assay/roster.env", "# nobody is trusted\n")
 	r.git("init", "-q", "-b", "main")
 	r.git("config", "remote.origin.url", "https://github.com/acme/app.git")
 	r.git("config", "url."+r.dir+".insteadOf", "https://github.com/acme/app.git")
@@ -203,7 +202,7 @@ func TestAnswers(t *testing.T) {
 		{"--signoff-digest --json", Yes, `"awaiting_count": 0`},
 		{"--graph jsonl", Yes, `"alpha/02"`},
 		{"export", Yes, `"v":1`},
-		{"human-name --login somebody", Unchecked, ""}, // no roster
+		{"human-name --login somebody", No, ""},
 		{"--consumers --base HEAD", Yes, "summary: 0 corroborated"},
 		{"--decision-gate --decision-gate-base HEAD --offline", Yes, "clean"},
 		{"rules", Yes, "ref-resolves"},
@@ -250,6 +249,88 @@ func TestAnswers(t *testing.T) {
 }
 
 // TestNothingIsWritten: a command that cannot run leaves the board alone.
+// A stream that is not converted keeps its runs in the brief file.
+func TestEvidenceVerdict(t *testing.T) {
+	r := newRepo(t)
+	text := func(status, said string) string {
+		return strings.Replace(brief("01", "status: "+status+"\n"), "brief: alpha/01", "brief: old/01", 1) + "\n## Evidence\nA run.\n\nVERIFY: PASS\n" + said
+	}
+	for _, c := range []struct {
+		status, before, after string
+		code                  int
+		out                   string
+	}{
+		{"verified", "", "\nVERIFY: BLOCKED\n", No, `"verified" and the run says VERIFY: BLOCKED`},
+		{"done", "", "\nVERIFY: NEEDS-CONTEXT\n", No, "outcome record only"},
+		{"verified", "", "\nVERIFY: FAIL\n", Yes, "landable"},
+		{"verified", "", "\nVERIFY: PASS\n", Yes, "landable"},
+		{"verified", "\nVERIFY: BLOCKED\n", "\nVERIFY: BLOCKED\n\nA note.\n", Yes, "no new verdict"},
+		{"verified", "", "\nVERIFY: PASS\n\n~~VERIFY: BLOCKED~~\n", Yes, "landable"},
+		{"implemented", "", "\nVERIFY: BLOCKED\n", Yes, "landable"},
+	} {
+		r.write("docs/streams/old/README.md", "---\nstream: old\ntitle: Old\nserves: app\nstatus: active\npriority: P1\nrepo: acme/app\n---\n# Old\n\n## Briefs\n\n| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n| 01 | [One](brief-01-one.md) | 1 | "+c.status+" | - | - |\n")
+		r.write("docs/streams/old/brief-01-one.md", text(c.status, c.before))
+		r.write("before", text(c.status, c.before))
+		r.write("after", text(c.status, c.after))
+		code, out, errs := r.run("evidenceverdict", "--brief-path", "docs/streams/old/brief-01-one.md", "--before", r.dir+"/before", "--after", r.dir+"/after")
+		if code != c.code || !strings.Contains(out, c.out) {
+			t.Errorf("%s, then %q: exit %d\n%s%s", c.status, c.after, code, out, errs)
+		}
+	}
+	if code, _, _ := r.run("evidenceverdict", "--brief-path", "docs/streams/old/brief-01-one.md", "--after", r.dir+"/gone"); code != Unchecked {
+		t.Errorf("a file that is not there: exit %d", code)
+	}
+
+	// The table says verified; a failed row, or a held one, still means no.
+	// Who wrote the row down is known only from the forge, as is whether a person signed it off all the same.
+	r.write("src/old.txt", "done")
+	work := r.commit(worker, "old/01: the work (#7)\n\nBrief: old/01")
+	for result, want := range map[string]int{"pass": Yes, "fail exit=1": No, "held": No, "": No} {
+		for _, status := range []string{"verified", "done"} {
+			table := "\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `true` | exit 0 |\n" +
+				"\n## Evidence\n\n| # | Command | Result | Date | By |\n|---|---|---|---|---|\n| 1 | `true` | " + result + " | 2030-01-01 | checker[bot] |\n\n**VERIFY: PASS**\n"
+			r.write("docs/streams/old/README.md", regexp.MustCompile(`\| 1 \| \w+ \|`).ReplaceAllString(r.read("docs/streams/old/README.md"), "| 1 | "+status+" |"))
+			r.write("docs/streams/old/brief-01-one.md", regexp.MustCompile(`(?m)^checks:\n.*\n`).ReplaceAllString(strings.Replace(brief("01", "depends: []\n"), "acme:app:alpha:01", "acme:app:old:01", 1), "")+table)
+			r.commit(checker, status+" with "+result)
+			r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+			f := r.merged(work)
+			f.PRs[7].Briefs = []fact.ID{"old/01"}
+			code, out, errs := r.run("verifyclosure", "--brief", "old/01", "--forge-snapshot", r.snapshot(f))
+			if code != want {
+				t.Errorf("%s with %s: exit %d, want %d\n%s%s", status, result, code, want, out, errs)
+			}
+			if code, _, _ := r.run("verifyclosure", "--brief", "old/01"); (status == "done" || result == "pass") && code != Unchecked {
+				t.Errorf("%s with %s, without the forge: exit %d", status, result, code)
+			}
+		}
+	}
+
+	// Nobody admits a verifier here, so nothing is run for a record.
+	r.git("add", "-A")
+	at := r.git("status", "--porcelain")
+	code, out, errs := r.run("verifyrun", "old/01", "--sandbox", "none")
+	if code != Unchecked || !strings.Contains(errs, "could not check: this repository is not converted yet") || !strings.Contains(errs, "`statusgen migrate records-v1`") || out != "" {
+		t.Errorf("verifyrun: exit %d\n%s%s", code, out, errs)
+	}
+	if now := r.git("status", "--porcelain"); now != at {
+		t.Errorf("it left something behind:\n%s", now)
+	}
+	if code, out, errs := r.run("verifyrun", "old/01", "--sandbox", "none", "--dry-run"); !strings.Contains(out, "VERIFY: ") || strings.Contains(out, "record: ") {
+		t.Errorf("a run without a record: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// The window of a gate report is a folder of its own, outside any stream.
+func TestGateWindow(t *testing.T) {
+	at := clock
+	r := repo{T: t, dir: t.TempDir(), now: &at, me: new(string)}
+	r.write("audit.jsonl", `{"tool":"deskboard","verb":"stalled","result":"ok"}`)
+	r.write("gates.json", `[{"class":"deskpost-refusal","auditSourced":true}]`)
+	if code, out, errs := r.run("--gate-telemetry"); code != Unchecked || !strings.Contains(out, "holds no line of deskpost") || strings.Contains(out, "fires=") {
+		t.Errorf("exit %d\n%s%s", code, out, errs)
+	}
+}
+
 func TestDecisions(t *testing.T) {
 	r := newRepo(t)
 	code, out, errs := r.run("--forge=false", "decisions", "--now", "2030-02-01T00:00:00Z")
@@ -299,6 +380,12 @@ func TestBoard(t *testing.T) {
 	}
 	if code, _, _ := r.run("--check"); code != Yes {
 		t.Error("the board just written is out of date")
+	}
+	for _, text := range []string{"It leaks.", "It leaks twice."} { // the page follows its entries, every time
+		r.write("docs/streams/findings/F-a-leaky-pipe.md", "---\nid: F-a-leaky-pipe\ndate: \"2030-01-01\"\ntitle: Leak\naffects: [alpha/01]\nresolved: false\n---\n\n"+text+"\n")
+		if code, _, errs := r.run(); code != Yes || !strings.Contains(r.read("docs/streams/FINDINGS.md"), "\n"+text+"\n") {
+			t.Errorf("exit %d, the register's page lacks %q: %s", code, text, errs)
+		}
 	}
 	r.write("docs/streams/alpha/brief-03-three.md", "no frontmatter\n")
 	r.write("STATUS.md", "old\n")
@@ -379,15 +466,14 @@ func TestLife(t *testing.T) {
 
 // TestVerified: a run by somebody else moves the brief, a run by its author does not.
 func TestVerified(t *testing.T) {
-	if err := (runner.Netns{}).Ready(context.Background()); err != nil {
-		t.Skip("no sandbox here:", err)
-	}
+	sandboxtest.Need(t, runner.Netns{}.Ready)
 	for _, c := range []struct {
-		who   string
-		token bool
-		flip  int
-	}{{worker, true, No}, {checker, true, Yes}, {checker, false, Unchecked}} {
+		who           string
+		token         bool
+		flip, offline int
+	}{{worker, true, No, No}, {checker, true, Yes, Unchecked}, {checker, false, Unchecked, Unchecked}} {
 		r := newRepo(t)
+		jobRoster(t)
 		r.write("src/01.txt", "done\n")
 		r.commit(worker, "add it (#7)\n\nBrief: alpha/01")
 		r.run("reconcile", "--apply")
@@ -400,15 +486,29 @@ func TestVerified(t *testing.T) {
 		if code, out, errs := r.run("verifyrun", "alpha/01"); code != Yes {
 			t.Fatalf("the run: %d %s%s", code, out, errs)
 		}
-		if code, _, _ := r.run("verifyrun", "alpha/01", "--check"); code != Yes {
-			t.Error("the run is not on record")
+		if code, out, _ := r.run("verifyrun", "alpha/01", "--check"); code != Unchecked || strings.Contains(out, "c1,") {
+			t.Errorf("a run that nobody committed is no pass yet: %d %s", code, out)
 		}
 		r.commit(c.who, "record the run")
+		file := r.snapshot(r.merged(sha + "^"))
+		if code, out, _ := r.run("verifyrun", "alpha/01", "--check", "--forge-snapshot", file); (code == Yes) != (c.flip == Yes) {
+			t.Errorf("does the run count: %d, and the flip %d: %s", code, c.flip, out)
+		}
 		login := strings.TrimPrefix(c.who[:strings.Index(c.who, "@")], c.who[:3])
-		args := []string{"verifyflip", "--brief", "alpha/01", "--sha", sha, "--runner", login}
+		args := []string{"verifyflip", "--brief", "alpha/01", "--sha", sha, "--runner", login, "--forge-snapshot", file}
+		if code, _, _ := r.run(append(args[:len(args)-2:len(args)-2], "--offline")...); code != c.offline {
+			t.Errorf("%s: without the forge: %d", login, code)
+		}
 		code, out, errs := r.run(append(args, "--dry-run")...)
 		if code != c.flip || r.git("status", "--porcelain") != "" {
 			t.Fatalf("%s: the plan: %d, want %d, and nothing written\n%s%s", login, code, c.flip, out, errs)
+		}
+		for given, want := range map[string]int{sha[:7]: c.flip, sha[:6]: Unchecked, "HEAD": Unchecked, sha + "0": Unchecked} {
+			short := slices.Clone(args)
+			short[4] = given
+			if code, _, _ := r.run(append(short, "--dry-run")...); code != want {
+				t.Errorf("--sha %s: %d, want %d", given, code, want)
+			}
 		}
 		if code, out, errs = r.run(args...); code != c.flip {
 			t.Fatalf("%s: the flip: %d, want %d\n%s%s", login, code, c.flip, out, errs)
@@ -423,21 +523,61 @@ func TestVerified(t *testing.T) {
 	}
 }
 
-// listsBeforeItCloses: --dry-run names what a person needs to judge each close, and moves nothing.
-func (r repo) listsBeforeItCloses(delivery string) {
-	r.Setenv("GITHUB_ACTIONS", "true")
-	r.Setenv("ASSAY_TRUSTED_BOT_SLUGS", "reviewer=judge:13,verifier=checker:22,worker=worker:11")
-	r.write("src/02.txt", "more\n")
-	r.commit(worker, "polish (alpha/01) (#9)")
-	at := r.git("rev-parse", delivery)
-	pr := func(n int, state, title string) *tree.PR {
-		return &tree.PR{Number: n, Title: title, State: state, Merge: at, HeadSHA: at, MergedAt: clock, BodyRead: true,
-			Author: fact.Actor{Login: "worker[bot]", UID: 11, Kind: "bot"}, Briefs: []fact.ID{"alpha/01"},
-			Reviews: []tree.Review{{Author: fact.Actor{Login: "judge[bot]", UID: 13, Kind: "bot"}, State: "APPROVED", Commit: at, At: clock}}}
+// jobRoster is the roster of a job on the forge: who has which role, and whom the apps work for.
+func jobRoster(t *testing.T) {
+	for k, v := range map[string]string{
+		"GITHUB_ACTIONS":          "true",
+		"ASSAY_TRUSTED_BOT_SLUGS": "reviewer=judge:13,verifier=checker:22,worker=worker:11",
+		"ASSAY_BLESS_LOGIN":       "ada:20",
+		"ASSAY_TRUSTED_LOGINS":    "ada:20",
+		"ASSAY_HUMAN_LOGIN_MAP":   "ada:ada",
+	} {
+		t.Setenv(k, v)
 	}
-	raw, err := forge.Encode("acme/app", &tree.Forge{At: clock,
-		PRs:    map[int]*tree.PR{7: pr(7, "merged", "add it"), 12: {Number: 12, Title: "rework alpha/01", State: "open"}},
-		Issues: map[int]*tree.Issue{5: {Number: 5, State: "open", Title: "is alpha/01 right?"}, 6: {Number: 6, State: "open", Title: "alpha/011"}}})
+}
+
+// merged is a forge that knows of one pull request, by which the worker brought alpha/01 in as at.
+func (r repo) merged(at string) *tree.Forge {
+	return &tree.Forge{At: clock, PRs: map[int]*tree.PR{7: {Number: 7, State: "merged", Merge: r.git("rev-parse", at), MergedAt: clock,
+		Author: fact.Actor{Login: "worker[bot]", UID: 11, Kind: "bot"}, Briefs: []fact.ID{"alpha/01"}, BodyRead: true}}}
+}
+
+// snapshot writes what the forge says to a file, every commit so far made by it for its author.
+func (r repo) snapshot(f *tree.Forge) string {
+	r.Helper()
+	f.Commits = map[string]*tree.Signed{}
+	main := "\n"
+	if _, err := exec.Command("git", "-C", r.dir, "rev-parse", "-q", "--verify", "origin/main").Output(); err == nil {
+		main += r.git("log", "--format=%H", "origin/main") + "\n"
+	}
+	for _, l := range strings.Split(r.git("log", "--format=%H %ae"), "\n") {
+		sha, mail, _ := strings.Cut(l, " ")
+		id, login, _ := strings.Cut(strings.Split(mail, "@")[0], "+")
+		uid, _ := strconv.ParseInt(id, 10, 64)
+		f.Commits[sha] = &tree.Signed{SHA: sha, Verified: true, Author: fact.Actor{Login: login, UID: uid}, Committer: fact.Actor{UID: 19864447}, Changes: tree.Read[tree.Change]()}
+		if !strings.Contains(main, "\n"+sha+"\n") { // on a branch, so on somebody's pull request
+			f.Commits[sha].Changes.Add(tree.Change{Number: 900, Opener: f.Commits[sha].Author})
+		}
+		for _, pr := range f.PRs {
+			if _, read := pr.Comments.All(); !read {
+				pr.Comments = tree.Read[tree.Comment]()
+			}
+			if pr.Merge == sha { // the squash of a branch with one commit
+				s, part := f.Commits[sha], *f.Commits[sha]
+				part.SHA = "part of " + sha
+				s.Parts = tree.Read(part)
+				s.Changes = tree.Read(tree.Change{Number: pr.Number, Merge: sha, Opener: pr.Author})
+				part.Changes = s.Changes
+				f.Commits[part.SHA] = &part
+			}
+		}
+	}
+	return r.said(f)
+}
+
+func (r repo) said(f *tree.Forge) string {
+	r.Helper()
+	raw, err := forge.Encode("acme/app", f)
 	if err != nil {
 		r.Fatal(err)
 	}
@@ -445,6 +585,22 @@ func (r repo) listsBeforeItCloses(delivery string) {
 	if err := os.WriteFile(file, raw, 0o644); err != nil {
 		r.Fatal(err)
 	}
+	return file
+}
+
+// listsBeforeItCloses: --dry-run names what a person needs to judge each close, and moves nothing.
+func (r repo) listsBeforeItCloses(delivery string) {
+	r.write("src/02.txt", "more\n")
+	r.commit(worker, "polish (alpha/01) (#9)")
+	at := r.git("rev-parse", delivery)
+	pr := func(n int, state, title string) *tree.PR {
+		return &tree.PR{Number: n, Title: title, State: state, Merge: at, HeadSHA: at, MergedAt: clock, BodyRead: true,
+			Author: fact.Actor{Login: "worker[bot]", UID: 11, Kind: "bot"}, Briefs: []fact.ID{"alpha/01"},
+			Reviews: tree.Read(tree.Review{Author: fact.Actor{Login: "judge[bot]", UID: 13, Kind: "bot"}, State: "APPROVED", Commit: at, At: clock})}
+	}
+	file := r.snapshot(&tree.Forge{At: clock,
+		PRs:    map[int]*tree.PR{7: pr(7, "merged", "add it"), 12: {Number: 12, Title: "rework alpha/01", State: "open"}},
+		Issues: map[int]*tree.Issue{5: {Number: 5, State: "open", Title: "is alpha/01 right?"}, 6: {Number: 6, State: "open", Title: "alpha/011"}}})
 	code, out, errs := r.run("--auto-flip-model", "--dry-run", "--forge-snapshot", file)
 	if code != Yes || r.git("status", "--porcelain") != "" || strings.Contains(out, "FLIPPED") {
 		r.Errorf("the list: %d, it must change nothing\n%s%s", code, out, errs)
@@ -457,40 +613,107 @@ func (r repo) listsBeforeItCloses(delivery string) {
 	if strings.Contains(out, "#6") {
 		r.Errorf("another brief's issue is listed:\n%s", out)
 	}
+	r.closesOverOthers(file)
 	if code, out, errs := r.run("--auto-flip-model", "--forge-snapshot", file); code != Yes || !strings.Contains(out, "alpha/01 FLIPPED verified→done") {
 		r.Errorf("the close: %d\n%s%s", code, out, errs)
 	}
 }
 
+// closesOverOthers: whoever closes a brief or accepts it stops at a problem of that brief, and only there.
+func (r repo) closesOverOthers(file string) {
+	const one, two = "docs/streams/alpha/brief-01-one.md", "docs/streams/alpha/brief-02-two.md"
+	for _, c := range []struct {
+		path string
+		code int
+	}{{two, Yes}, {one, No}} {
+		was := r.read(c.path)
+		r.write(c.path, strings.Replace(was, "effort: S", "effort: huge", 1))
+		for _, args := range [][]string{{"verifyclosure", "--brief", "alpha/01", "--forge-snapshot", file}, {"close-verify", "--brief", "alpha/01", "--dry-run", "--forge-snapshot", file}} {
+			if code, out, errs := r.run(args...); (code == Yes) != (c.code == Yes) {
+				r.Errorf("a problem in %s, %v: %d\n%s%s", c.path, args, code, out, errs)
+			}
+		}
+		code, out, errs := r.run("--auto-flip-model", "--check", "--dry-run", "--forge-snapshot", file)
+		if ready := strings.Contains(out, "alpha/01 READY"); ready != (c.code == Yes) || ready == strings.Contains(out, "alpha/01 REFUSED (stays verified)") || (code == Yes) != ready {
+			r.Errorf("a problem in %s, the flip: %d\n%s%s", c.path, code, out, errs)
+		}
+		r.write(c.path, was)
+	}
+	const key = "ASSAY_TRUSTED_BOT_SLUGS"
+	was := os.Getenv(key)
+	r.Setenv(key, "nobody can read this")
+	if code, out, _ := r.run("--auto-flip-model", "--check", "--dry-run", "--forge-snapshot", file); code == Yes || strings.Contains(out, "alpha/01 READY") {
+		r.Errorf("without a roster that reads: %d\n%s", code, out)
+	}
+	r.Setenv(key, was)
+}
+
 func TestConsumers(t *testing.T) {
 	r := newRepo(t)
+	r.write("web/a.go", "1")
+	r.write("web/b.go", "1")
+	r.write("web/old.go", "1")
+	r.write("docs/streams/alpha/brief-02-two.md", brief("02", "depends: [alpha/01]\n"))
+	r.commit(worker, "before")
 	base := r.git("rev-parse", "HEAD")
-	add := func(lines ...string) int {
-		text := "consumers:\n"
-		for _, l := range lines {
-			text += "  - \"" + l + "\"\n"
-		}
-		r.write("docs/streams/alpha/brief-01-one.md", brief("01", "depends: []\n"+text))
-		r.write("src/new.txt", strings.Join(lines, ""))
-		r.commit(worker, "change")
-		code, out, errs := r.run("--consumers", "--base", base)
-		t.Logf("%s%s", out, errs)
-		return code
-	}
-	for _, c := range []struct {
-		line string
-		code int
-	}{
-		{"src/new.txt: fixed-here", Yes},
-		{"src: Fixed-here (all of it)", Yes},
-		{"docs/spec.md: fixed-here", No},
-		{"elsewhere/x.go: fixed-here", Yes}, // another repository; a reviewer looks
-		{"docs/spec.md: follow-up alpha/02", Yes},
-		{"docs/spec.md: follow-up alpha/77", No},
-		{"docs/spec.md: out-of-scope", Yes},
+	const yes, no, open = "1 corroborated, 0 disproved, 0 unchecked", "0 corroborated, 1 disproved, 0 unchecked", "0 corroborated, 0 disproved, 1 unchecked"
+	for line, want := range map[string]string{
+		"src/new.txt: fixed-here":                          yes,
+		"src: Fixed-here (all of it)":                      open,
+		"src/:Fixed-here (all of it)":                      yes,
+		"**src/new.txt** (the reader): fixed-here":         yes,
+		"web/a.go, src/new.txt: fixed-here":                yes,
+		"web/{a.go,old.go}: fixed-here":                    yes,
+		"web/old.go: fixed-here":                           yes, // taken away
+		"web/b.go: fixed-here":                             no,
+		"web/gone.go: fixed-here":                          no,
+		"src/ghost/: fixed-here":                           no,
+		"src/new.txt, src/ghost.txt: fixed-here":           no,
+		"web/{a,ghost}.go: fixed-here":                     no,
+		"web/ghost*.go: fixed-here":                        no,
+		"web/*.go: fixed-here":                             no, // one of two
+		"src/*: fixed-here":                                yes,
+		"[other] web/gone.go: fixed-here":                  open,
+		"~" + "/web/gone.go: fixed-here":                   open,
+		"../other/web/gone.go: fixed-here":                 open,
+		"the board: fixed-here":                            open,
+		"web/a.go: fixed-hereabouts":                       no,
+		"web/a.go":                                         no,
+		"web/b.go: follow-up alpha/02":                     yes,
+		"web/b.go: follow-up alpha/77":                     no,
+		"web/b.go: follow-up later":                        open,
+		"web/b.go: follow-up alpha/02, follow-up alpha/77": "1 corroborated, 1 disproved, 0 unchecked",
+		"web/a.go: follow-up alpha/01":                     yes, // its own work, and here it is
+		"web/b.go: follow-up alpha/01":                     open,
+		"web/gone.go: follow-up alpha/01":                  open,
+		"web/b.go: out-of-scope (it reads the old value)":  open,
+		"web/gone.go: out-of-scope (it reads nothing)":     open,
+		"web/a.go: out-of-scope (it reads the old value)":  no,
+		"web: out-of-scope (it reads the old value)":       open,
 	} {
-		if code := add(c.line); code != c.code {
-			t.Errorf("%s: exit %d, want %d", c.line, code, c.code)
+		r.git("reset", "-q", "--hard", base)
+		text := brief("01", "depends: []\nconsumers:\n  - \""+line+"\"\n")
+		r.write("docs/streams/alpha/brief-01-one.md", text)
+		written := r.commit(worker, "write it down")
+		r.write("web/a.go", "2")
+		r.write("src/new.txt", "x")
+		r.git("rm", "-q", "web/old.go")
+		landed := r.commit(worker, "change")
+		code := Yes
+		if !strings.Contains(want, "0 disproved") {
+			code = No
+		}
+		if got, out, errs := r.run("--consumers", "--base", base); got != code || !strings.Contains(out, "summary: "+want) {
+			t.Errorf("%s: exit %d, want %q\n%s%s", line, got, want, out, errs)
+		}
+		if want == open {
+			code = Unchecked
+		}
+		if got, out, errs := r.run("--consumers", "--brief", "alpha/01", "--base", written, "--delivery", landed); got != code || !strings.Contains(out, "summary: "+want) {
+			t.Errorf("%s, as a delivery: exit %d, want %q\n%s%s", line, got, want, out, errs)
+		}
+		if got, out, _ := r.run("--consumers", "--base", landed); got == No {
+			t.Errorf("%s: a change that did not write it is blamed: %s", line, out)
 		}
 	}
 }
@@ -560,6 +783,29 @@ func TestCallersFlags(t *testing.T) {
 		milestone-report receipt rowread lint context acceptance-route lifecycle-preflight version`) {
 		if !slices.Contains(names, name) {
 			t.Errorf("there is no command %s", name)
+		}
+	}
+}
+
+// A person is never asked when the list is short because the forge could not be read.
+func TestTheCardListNeedsTheReadItAskedFor(t *testing.T) {
+	r := newRepo(t)
+	for want, missing := range map[int]map[string]string{Yes: {"issues": tree.NotAsked, "cards": tree.NotAsked}, Unchecked: {"cards": "HTTP 502"}} {
+		raw, err := forge.Encode("acme/app", &tree.Forge{At: clock, Missing: missing})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "forge.json")
+		if err := os.WriteFile(file, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errs := r.run("--verify-issues", "--forge-snapshot", file); code != want || (out == "") != (want == Unchecked) {
+			t.Errorf("%v: exit %d, %q %q", missing, code, out, errs)
+		}
+	}
+	for ci, want := range map[string]int{"": Yes, "true": Unchecked} { // the job of the last release never asked, and opened the cards as itself
+		if code, out := r.under([]string{"GITHUB_ACTIONS=" + ci}, "--verify-issues"); code != want || strings.HasPrefix(out, "[]") != (want == Yes) {
+			t.Errorf("GITHUB_ACTIONS=%q: exit %d, %q", ci, code, out)
 		}
 	}
 }

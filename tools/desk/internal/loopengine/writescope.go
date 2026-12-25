@@ -278,7 +278,7 @@ func frontmatterOf(content string) string {
 		return ""
 	}
 	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
+		if strings.TrimRight(lines[i], " \t\r") == "---" {
 			return strings.Join(lines[1:i], "\n")
 		}
 	}
@@ -358,7 +358,7 @@ func contextFilesEntries(content string) (entries []string, found bool) {
 	start := 0
 	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
 		for i := 1; i < len(lines); i++ {
-			if strings.TrimSpace(lines[i]) == "---" {
+			if strings.TrimRight(lines[i], " \t\r") == "---" {
 				start = i + 1
 				break
 			}

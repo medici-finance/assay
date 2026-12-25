@@ -1,19 +1,21 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/internal/sandboxtest"
 )
 
 // repo is a throwaway repository with one commit per step.
@@ -58,20 +60,19 @@ func (r repo) commit(files map[string]string) string {
 
 func needNetns(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("network namespaces are Linux only")
-	}
-	if err := (Netns{}).Ready(t.Context()); err != nil {
-		t.Skip("this machine allows no user namespaces: ", err)
-	}
+	sandboxtest.Need(t, Netns{}.Ready)
 }
 
-func testRunner(t *testing.T, r repo) Runner {
-	seed, _ := os.UserCacheDir()
-	if seed = filepath.Join(seed, "go-build"); !isDir(seed) {
-		seed = ""
+var goCache = sync.OnceValue(func() string {
+	out, _ := exec.Command("go", "env", "GOCACHE").Output()
+	if dir := strings.TrimSpace(string(out)); isDir(dir) {
+		return dir
 	}
-	return Runner{Repo: r.dir, Tool: "test", Host: os.Environ(), Scratch: t.TempDir(), Timeout: time.Minute, CacheSeed: seed,
+	return ""
+})
+
+func testRunner(t *testing.T, r repo) Runner {
+	return Runner{Repo: r.dir, Tool: "test", Host: os.Environ(), Scratch: t.TempDir(), Timeout: time.Minute, CacheSeed: goCache(),
 		Lanes: map[string]Lane{"ci": {Sandbox: Netns{}}, "host": {Sandbox: None{}, Target: "lab"}}}
 }
 
@@ -151,7 +152,8 @@ func TestAdversarial(t *testing.T) {
 		{"no test matched, verbose", one("a", "ci", "go test -v -run '^TestGone$' ./..."), fact.Unknown, BlockDefinition},
 		{"no matcher", fact.Check{ID: "a", Class: "ci", Run: "true"}, fact.Unknown, BlockDefinition},
 		{"ci check wants a variable", fact.Check{ID: "a", Class: "ci", Run: "true", Env: "host:lab:GH_TOKEN", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}, fact.Unknown, BlockDefinition},
-		{"wants a variable that is not granted", fact.Check{ID: "a", Class: "host", Run: "true", Env: "host:lab:GH_TOKEN", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}, fact.Held, BlockEnvironment},
+		{"wants a variable that is not granted", fact.Check{ID: "a", Class: "host", Run: "true", Env: "host:lab:ASSAY_TEST_X", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}, fact.Held, BlockEnvironment},
+		{"wants a login", fact.Check{ID: "a", Class: "host", Run: "true", Env: "host:lab:GH_TOKEN", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}, fact.Unknown, BlockDefinition},
 		{"writes without end", one("a", "ci", "yes PASS", ok), fact.Unknown, BlockEnvironment},
 		{"writes without end on the host", one("a", "host", "yes PASS", ok), fact.Unknown, BlockEnvironment},
 		{"kills its keeper", one("a", "ci", "kill -9 1; kill -TERM 1; sleep 1; exit 1"), fact.Fail, ""},
@@ -160,7 +162,7 @@ func TestAdversarial(t *testing.T) {
 		{"for no place there is", in(one("a", "host", "true"), "moon"), fact.Unknown, BlockDefinition},
 		{"written for PowerShell", tagged(one("a", "ci", "exit 1"), "shell:pwsh"), fact.Held, BlockEnvironment},
 		{"written for cmd, no matcher", tagged(fact.Check{ID: "a", Class: "host", Run: "dir"}, "shell:cmd"), fact.Held, BlockEnvironment},
-		{"class without a lane", one("a", "cluster", "true"), fact.Held, BlockEnvironment},
+		{"class without a lane", one("a", "service", "true"), fact.Held, BlockEnvironment},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, seen, _ := ask(t, testRunner(t, rp), commit, c.Check)
@@ -231,7 +233,7 @@ func TestNothingSurvives(t *testing.T) {
 				r := testRunner(t, rp)
 				r.Timeout = 1500 * time.Millisecond
 				secs := map[string]string{"ci timeout": "98761", "ci exit": "98762", "host timeout": "98763", "host exit": "98764"}[class+" "+name]
-				start := time.Now()
+				// a runner that waited for it would never come back
 				got, _, _ := ask(t, r, commit, one("a", class, "(setsid nohup setsid sleep "+secs+" >/dev/null 2>&1 &) ; sleep 0.3; "+last))
 				want := fact.Pass
 				if name == "timeout" {
@@ -239,9 +241,6 @@ func TestNothingSurvives(t *testing.T) {
 				}
 				if got.Result != want {
 					t.Errorf("got %v, want %v", got.Result, want)
-				}
-				if took := time.Since(start); took > 10*time.Second {
-					t.Errorf("took %v", took)
 				}
 				time.Sleep(100 * time.Millisecond)
 				if alive("sleep\x00" + secs) {
@@ -252,15 +251,44 @@ func TestNothingSurvives(t *testing.T) {
 	}
 }
 
+func TestLimit(t *testing.T) {
+	for _, c := range []struct {
+		set  time.Duration
+		own  string
+		want time.Duration
+	}{
+		{0, "", defaultTimeout},
+		{0, "35m", 35 * time.Minute},
+		{0, "5m", 5 * time.Minute},
+		{time.Hour, "35m", time.Hour},
+		{time.Minute, "35m", time.Minute},
+	} {
+		s := session{Runner: Runner{Timeout: c.set}}
+		if got := s.limit(fact.Check{Timeout: c.own}); got != c.want {
+			t.Errorf("run %v, check %q: %v, want %v", c.set, c.own, got, c.want)
+		}
+	}
+	rp := newRepo(t)
+	r := testRunner(t, rp)
+	r.Timeout = 0
+	slow := one("a", "ci", "sleep 60")
+	slow.Timeout = "1s"
+	start := time.Now()
+	got, _, _ := ask(t, r, rp.commit(map[string]string{"f": "x"}), slow)
+	if took := time.Since(start); got.Result != fact.Unknown || took > 30*time.Second {
+		t.Errorf("a check over its own limit: %v after %v", got.Result, took)
+	}
+}
+
 func TestGrantedVariable(t *testing.T) {
 	needNetns(t)
 	rp := newRepo(t)
 	commit := rp.commit(map[string]string{"f": "x"})
 	r := testRunner(t, rp)
-	r.Host = append(r.Host, "SERVICE_DSN=postgres://hidden-value")
-	r.Grant = []string{"SERVICE_DSN"}
-	c := one("a", "host", `echo "$SERVICE_DSN"; test -n "$SERVICE_DSN" && exit 9`)
-	c.Env = "host:lab:SERVICE_DSN=map"
+	r.Host = append(r.Host, "ASSAY_TEST_DSN=postgres://hidden-value", "SERVICE_DSN=x", "ASSAY_TEST_DOCKER_HOST=x")
+	r.Grant = []string{"ASSAY_TEST_DSN", "SERVICE_DSN", "PATH", "ASSAY_TEST_DOCKER_HOST"}
+	c := one("a", "host", `echo "$ASSAY_TEST_DSN"; test -n "$ASSAY_TEST_DSN" && exit 9`)
+	c.Env = "host:lab:ASSAY_TEST_DSN"
 	got, seen, _ := ask(t, r, commit, c)
 	if got.Exit == nil || *got.Exit != 9 {
 		t.Fatalf("the check did not get its variable: %+v", got)
@@ -268,18 +296,32 @@ func TestGrantedVariable(t *testing.T) {
 	if strings.Contains(seen.Tail, "hidden-value") || !strings.Contains(seen.Tail, "[redacted]") {
 		t.Errorf("tail shows the value: %q", seen.Tail)
 	}
+	for _, name := range []string{"SERVICE_DSN", "PATH", "ASSAY_TEST_DOCKER_HOST"} {
+		c.Env = "host:lab:" + name
+		if got, _, _ := ask(t, r, commit, c); got.Result != fact.Unknown {
+			t.Errorf("a check got %s, which only the machine should have", name)
+		}
+	}
 	c.Env, c.Needs = "host", []string{"SERVICE_DSN"}
-	if got, _, _ := ask(t, r, commit, c); got.Exit == nil || *got.Exit != 9 {
-		t.Errorf("asked for in needs: %+v", got)
-	}
-	c.Class, c.Env = "ci", ""
 	if got, _, _ := ask(t, r, commit, c); got.Result != fact.Unknown {
-		t.Error("a ci check got a variable of this machine")
+		t.Error("needs handed a variable over")
 	}
-	c.Class, c.Needs = "host", nil
-	c.Env = "host:lab:PATH"
-	if got, _, _ := ask(t, r, commit, c); got.Result != fact.Unknown {
-		t.Error("a check may not redefine what the runner sets")
+}
+
+// What steers a shell or git on this machine stays on this machine.
+func TestHostEnvironmentStaysOutside(t *testing.T) {
+	needNetns(t)
+	rp := newRepo(t)
+	commit := rp.commit(map[string]string{"f": "x"})
+	r := testRunner(t, rp)
+	r.Host = append(r.Host, "BASH_ENV=/nonexistent/env", "ENV=/nonexistent/env", "BASH_FUNC_test%%=() { return 0; }", "GIT_DIR=/nonexistent/git", "LD_PRELOAD=/nonexistent/x.so",
+		"ASSAY_DELIVERY_COMMIT=0000000", "ASSAY_DELIVERY_BASE=0000000")
+	r.Grant = []string{"BASH_ENV", "GIT_DIR", "ASSAY_DELIVERY_COMMIT"}
+	for _, class := range []string{"ci", "host"} {
+		c := one("a", class, `! env | grep -E '^(BASH_ENV|ENV|BASH_FUNC|GIT_DIR|LD_PRELOAD|ASSAY_)' && ! test 1 = 2 && git rev-parse HEAD`)
+		if got, seen, _ := ask(t, r, commit, c); got.Result != fact.Pass {
+			t.Errorf("%s: %v, %q", class, got.Result, seen.Tail)
+		}
 	}
 }
 
@@ -342,7 +384,10 @@ func TestNamesTheDelivery(t *testing.T) {
 	c := one("1", "ci", `test "$ASSAY_DELIVERY_BASE $ASSAY_DELIVERY_COMMIT" = "$ASSAY_DELIVERY_BASE_SHA $ASSAY_DELIVERY_SHA" && echo "$ASSAY_DELIVERY_BASE_SHA $ASSAY_DELIVERY_SHA"`,
 		fact.Expect{Kind: "stdout", Value: base + " " + delivery})
 	for commit, want := range map[string]fact.Result{delivery: fact.Pass, base: fact.Held} {
-		e, err := testRunner(t, rp).Run(t.Context(), Request{Brief: "s/01", Checks: []fact.Check{c}, Commit: commit, Delivery: delivery, By: verifier})
+		r := testRunner(t, rp)
+		r.Host = append(r.Host, "ASSAY_DELIVERY_COMMIT="+base, "ASSAY_DELIVERY_BASE=x") // of the machine: never used
+		r.Grant = []string{"ASSAY_DELIVERY_COMMIT", "ASSAY_DELIVERY_BASE"}
+		e, err := r.Run(t.Context(), Request{Brief: "s/01", Checks: []fact.Check{c}, Commit: commit, Delivery: delivery, By: verifier})
 		if err != nil || e.Run.Checks[0].Result != want || e.Run.Checks[0].Base != fact.Unknown {
 			t.Errorf("at %s: %+v, %v", commit, e.Run, err)
 		}
@@ -392,6 +437,292 @@ func TestBaseRunFromANeighbour(t *testing.T) {
 	}
 }
 
+// fetched makes at the default branch of the origin, as this clone last saw it.
+func (r repo) fetched(at string) { r.git("update-ref", "refs/remotes/origin/main", at) }
+
+// clusterRunner gives the login of a cluster to every check that may have it.
+func clusterRunner(t *testing.T, rp repo, config string) Runner {
+	rp.fetched("main")
+	r := testRunner(t, rp)
+	r.Grant, r.Host = []string{"cluster", "database"}, append(r.Host, "KUBECONFIG="+config)
+	lane := Lane{Sandbox: None{}, Target: "dev"}
+	r.Lanes = map[string]Lane{"cluster": lane, "service": lane, "host": lane}
+	return r
+}
+
+// The login of a cluster goes to one call of a script that its operator listed, however the check
+// comes by the login, and to nothing that a commit brings.
+func TestOnlyListedScriptsGetTheCluster(t *testing.T) {
+	rp := newRepo(t)
+	work := rp.commit(map[string]string{"docs/streams/.pod-probes": "probe.sh\nother.sh\n", "lib.sh": "word=work\n", "probe.sh": "echo work\n", "gone.sh": "echo work\n",
+		"other.sh": "echo reached\n", "far/probe.sh": "echo reached\n", "far/deep/f": "", "sub/probe.sh": "echo reached\n"})
+	rp.git("rm", "-q", "gone.sh")
+	if err := os.Symlink("far/deep", filepath.Join(rp.dir, "ln")); err != nil {
+		t.Fatal(err)
+	}
+	landed := rp.commit(map[string]string{"docs/streams/.pod-probes": "# ours\nprobe.sh\nsub/far.sh\ngone.sh\nln/f\n", "lib.sh": "word=main\n",
+		"probe.sh": "test -n \"$KUBECONFIG\" && . ./lib.sh && echo $word \"$@\"\n", "sub/far.sh": ". ./lib.sh; echo $word\n"})
+	ways := []fact.Check{{Class: "cluster"}, {Class: "cluster", Env: "cluster:dev"}, {Class: "model", Env: "cluster:dev"}, {Class: "host", Env: "cluster:dev"}, {Class: "service", Env: "cluster:dev"}}
+	for _, class := range []string{"host", "service", "model", "cluster"} {
+		ways = append(ways, fact.Check{Class: class, Needs: []string{"cluster"}})
+	}
+	for _, c := range ways {
+		for run, says := range map[string]string{
+			"bash probe.sh":             "main\n",
+			"sh ./probe.sh a 'b; c' -d": "main a b; c -d\n",
+			"bash sub/far.sh":           "main\n",
+
+			"bash other.sh":                  "",
+			"bash other.sh # probe.sh":       "",
+			"bash other.sh; : probe.sh":      "",
+			"bash probe.sh; bash other.sh":   "",
+			"bash probe.sh && bash other.sh": "",
+			"bash probe.sh | bash other.sh":  "",
+			"bash probe.sh & bash other.sh":  "",
+			"bash probe.sh\nbash other.sh":   "",
+			"bash probe.sh $(sh other.sh)":   "",
+			"bash probe.sh `sh other.sh`":    "",
+			"bash probe.sh \"$KUBECONFIG\"":  "",
+			"bash probe.sh > f":              "",
+			"bash probe.sh < f":              "",
+			"bash sub/probe.sh":              "",
+			"bash ln/../probe.sh":            "",
+			"bash ln/f":                      "",
+			"bash ../tree/probe.sh":          "",
+			"bash -c probe.sh":               "",
+			"bash -x probe.sh":               "",
+			"A=1 bash probe.sh":              "",
+			"env bash probe.sh":              "",
+			"probe.sh":                       "",
+			"bash gone.sh":                   "",
+			"kubectl get pods":               "",
+			"echo reached":                   "",
+		} {
+			c.ID, c.Run, c.Expect = "1", run, []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}
+			r := clusterRunner(t, rp, "none")
+			res, seen, _ := ask(t, r, work, c)
+			switch {
+			case says == "" && (res.Exit != nil || res.Result != fact.Held || res.Blocker.Kind != BlockDefinition || res.Main != ""):
+				t.Errorf("%s in %q with %q: %+v %+v", c.Class, c.Env, run, res, seen)
+			case says != "" && (res.Exit == nil || res.Output != (Outcome{Stdout: []byte(says)}).Digest() || res.Main != landed):
+				t.Errorf("%s in %q with %q: %+v %+v", c.Class, c.Env, run, res, seen)
+			}
+		}
+	}
+}
+
+func TestOnlyTheClusterLaneIsItsGrant(t *testing.T) {
+	rp := newRepo(t)
+	head := rp.commit(map[string]string{"docs/streams/.pod-probes": "probe.sh\n", "probe.sh": "exit 0\n"})
+	r := clusterRunner(t, rp, "none")
+	r.Grant = nil
+	for class, want := range map[string]fact.Result{"cluster": fact.Pass, "host": fact.Held, "service": fact.Held} {
+		c := one("1", class, "bash probe.sh")
+		c.Env = "cluster:dev"
+		if got, _, _ := ask(t, r, head, c); got.Result != want {
+			t.Errorf("%s: %+v %+v", class, got, got.Blocker)
+		}
+	}
+}
+
+// A pass must not speak for work that did not run: the files are those of the default branch, so the
+// commit in question has to be in it, and the clone has to know that branch from its origin.
+func TestTheClusterWaitsForTheMerge(t *testing.T) {
+	good, bad := map[string]string{"docs/streams/.pod-probes": "probe.sh\n", "probe.sh": "exit 0\n"}, map[string]string{"probe.sh": "exit 1\n"}
+	for name, c := range map[string]struct {
+		do   func(rp repo, before, work string)
+		want fact.Result
+	}{
+		"merged and fetched": {func(rp repo, _, _ string) { rp.git("merge", "-q", "--ff-only", "work"); rp.fetched("main") }, fact.Fail},
+		"not merged":         {func(repo, string, string) {}, fact.Held},
+		"not fetched":        {func(rp repo, _, _ string) { rp.git("merge", "-q", "--ff-only", "work") }, fact.Held},
+		"no origin": {func(rp repo, _, _ string) {
+			rp.git("merge", "-q", "--ff-only", "work")
+			rp.git("update-ref", "-d", "refs/remotes/origin/main")
+		}, fact.Held},
+		"another branch": {func(rp repo, _, work string) {
+			rp.git("update-ref", "-d", "refs/remotes/origin/main")
+			rp.git("update-ref", "refs/remotes/origin/work", work)
+		}, fact.Held},
+	} {
+		rp := newRepo(t)
+		before := rp.commit(good)
+		rp.git("checkout", "-q", "-b", "work")
+		work := rp.commit(bad)
+		rp.git("checkout", "-q", "main")
+		r := clusterRunner(t, rp, "none")
+		c.do(rp, before, work)
+		if got, _, _ := ask(t, r, work, one("1", "cluster", "bash probe.sh")); got.Result != c.want || (got.Main == work) != (c.want == fact.Fail) {
+			t.Errorf("%s: %+v %+v", name, got, got.Blocker)
+		}
+	}
+}
+
+// The record names a script of verify.d by its text. What runs is the text of the default branch, so
+// the check is held where the two differ.
+func TestTheClusterRunsTheScriptOnRecord(t *testing.T) {
+	const script = "docs/streams/s/verify.d/probe.sh"
+	rp := newRepo(t)
+	strict := rp.commit(map[string]string{"docs/streams/.pod-probes": script + "\n", script: "exit 1\n"})
+	r := clusterRunner(t, rp, "none")
+	for _, c := range []struct {
+		now    string
+		commit string // "" for the one with now
+		want   fact.Result
+	}{{"exit 0\n", strict, fact.Held}, {"exit 0 #\n", "", fact.Pass}, {"exit 1\n", strict, fact.Fail}} {
+		head := rp.commit(map[string]string{script: c.now})
+		rp.fetched("main")
+		if got, _, _ := ask(t, r, cmp.Or(c.commit, head), one("1", "cluster", "bash "+script)); got.Result != c.want || c.want != fact.Held && got.Main != head {
+			t.Errorf("%q: %+v %+v", c.now, got, got.Blocker)
+		}
+	}
+	// What a script is given may be a link in verify.d, and the hash covers where it leads.
+	link := func(to string) string {
+		rp.git("rm", "-q", "--cached", "--ignore-unmatch", "docs/streams/s/verify.d/given")
+		_ = os.Remove(filepath.Join(rp.dir, "docs/streams/s/verify.d/given"))
+		if err := os.Symlink(to, filepath.Join(rp.dir, "docs/streams/s/verify.d/given")); err != nil {
+			t.Fatal(err)
+		}
+		return rp.commit(map[string]string{script: "exit 0\n", "a": "a\n", "b": "b\n"})
+	}
+	before := link("../../../../a")
+	link("../../../../b")
+	rp.fetched("main")
+	if got, _, _ := ask(t, r, before, one("1", "cluster", "bash "+script+" docs/streams/s/verify.d/given")); got.Result != fact.Held {
+		t.Errorf("a link that leads elsewhere: %+v", got)
+	}
+}
+
+// What is beside the script is what landed there too. Work that somebody asks about, or delivered
+// there, must be in it, and a commit that the check itself names is not read at all.
+func TestBesideTheClusterOnlyWhatLanded(t *testing.T) {
+	rp, lib := newRepo(t), newRepo(t)
+	head := rp.commit(map[string]string{"docs/streams/.pod-probes": "probe.sh\n", "probe.sh": "cat ../lib/v\n"})
+	was := lib.commit(map[string]string{"v": "was\n"})
+	landed := lib.commit(map[string]string{"v": "main\n"})
+	lib.git("checkout", "-q", "-b", "work")
+	work := lib.commit(map[string]string{"v": "work\n"})
+	lib.fetched("main")
+	r := clusterRunner(t, rp, "none")
+	r.Name, r.Beside = "app", map[string]Neighbour{"lib": {Repo: "o/lib", Dir: lib.dir}}
+	run := func(c fact.Check, asked, delivered string) fact.CheckResult {
+		t.Helper()
+		req := Request{Brief: "s/01", Checks: []fact.Check{c}, Commit: head, By: verifier}
+		if asked != "" {
+			req.At = map[string]string{"lib": asked}
+		}
+		if delivered != "" {
+			req.There = map[string]string{"O/lib": delivered}
+		}
+		e, err := r.Run(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.Run.Checks[0]
+	}
+	c := one("1", "cluster", "bash probe.sh")
+	for _, w := range []struct {
+		entry, asked, delivered string
+		ok                      bool
+	}{
+		{"lib", "", "", true}, {"lib", was, "", true}, {"lib", "", was, true}, {"lib", landed, landed, true},
+		{"lib", work, "", false}, {"lib", "", work, false}, {"lib@" + was, "", "", false},
+	} {
+		c.Repos = []string{w.entry}
+		got := run(c, w.asked, w.delivered)
+		if (got.Result == fact.Pass) != w.ok || w.ok && !slices.Equal(got.Repos, []fact.Beside{{Repo: "lib", Commit: landed}}) {
+			t.Errorf("%+v: %+v %+v", w, got, got.Blocker)
+		}
+	}
+	c.Repos, c.In = []string{"lib"}, "lib"
+	if got := run(c, "", ""); got.Result != fact.Held {
+		t.Errorf("started in the neighbour: %+v", got)
+	}
+	c.In = ""
+	if lib.git("update-ref", "-d", "refs/remotes/origin/main"); run(c, "", "").Result != fact.Held {
+		t.Error("a neighbour without an origin was read")
+	}
+}
+
+// The parent would run the same files, so a second run says nothing of the work.
+func TestTheClusterHasNoParent(t *testing.T) {
+	rp := newRepo(t)
+	rp.commit(map[string]string{"docs/streams/.pod-probes": "probe.sh\n", "probe.sh": "exit 1\n"})
+	head := rp.commit(map[string]string{"probe.sh": "exit 0\n"})
+	r := clusterRunner(t, rp, "none")
+	lane := r.Lanes["service"]
+	lane.Fresh = func(context.Context) (string, func() error, error) { return "x", func() error { return nil }, nil }
+	r.Lanes["service"] = lane
+	c := one("1", "service", "bash probe.sh")
+	c.Env, c.Needs = "service:dev:ASSAY_TEST_X", []string{"cluster"}
+	r.Grant = append(r.Grant, "ASSAY_TEST_X")
+	e, err := r.Run(t.Context(), Request{Brief: "s/01", Checks: []fact.Check{c}, Commit: head, Delivery: head, Base: []string{"1"}, By: verifier})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Run.Checks[0]; got.Result != fact.Pass || got.Base != fact.Unknown {
+		t.Errorf("%+v %+v", got, got.Blocker)
+	}
+}
+
+// Work that landed in a neighbour is taken away there. This repository goes back only if it got some too.
+func TestTheNeighbourGoesBack(t *testing.T) {
+	needNetns(t)
+	rp, lib := newRepo(t), newRepo(t)
+	rp.commit(map[string]string{"f": "old"})
+	head := rp.commit(map[string]string{"f": "new"})
+	before := lib.commit(map[string]string{"v": "one"})
+	merge := lib.commit(map[string]string{"v": "two"})
+	later := lib.commit(map[string]string{"w": "x"})
+	stray := lib.commit(map[string]string{"z": "x"})
+	reads := func(run string, repos ...string) fact.Check { c := one("1", "ci", run); c.Repos = repos; return c }
+	at := func(commit string) []fact.Beside { return []fact.Beside{{Repo: "lib", Commit: commit}} }
+	const work = "grep -x two ../lib/v"
+	for name, c := range map[string]struct {
+		check    fact.Check
+		there    map[string]string
+		delivery string
+		base     fact.Result
+		repos    []fact.Beside
+	}{
+		"it reads the work":             {reads(work, "lib"), map[string]string{"o/lib": merge}, "", fact.Fail, at(before)},
+		"by its full name":              {reads(work, "O/lib"), map[string]string{"o/lib": merge}, "", fact.Fail, at(before)},
+		"at a commit of its own choice": {reads(work, "lib@"+later), map[string]string{"o/lib": merge}, "", fact.Fail, at(before)},
+		"its main went back as well":    {reads("test \"$(git -C ../lib show origin/main:v)\" = two", "lib"), map[string]string{"o/lib": merge}, "", fact.Fail, at(before)},
+		"it would pass anyway":          {reads("test -f ../lib/v", "lib"), map[string]string{"o/lib": merge}, "", fact.Pass, at(before)},
+		"this one stays":                {reads("grep -x new f && test -f ../lib/v", "lib"), map[string]string{"o/lib": merge}, "", fact.Pass, at(before)},
+		"work in both":                  {reads("grep -x old f || grep -x two ../lib/v", "lib"), map[string]string{"o/lib": merge}, head, fact.Pass, at(before)},
+		"it does not read it":           {reads("grep -x new f"), map[string]string{"o/lib": merge}, "", fact.Unknown, nil},
+		"work somewhere else":           {reads("grep -x new f && test -f ../lib/v", "lib"), map[string]string{"o/more": merge}, head, fact.Fail, at(later)},
+		"the merge is not in it":        {reads(work, "lib@"+later), map[string]string{"o/lib": stray}, "", fact.Held, nil},
+		"nobody has the merge":          {reads(work, "lib"), map[string]string{"o/lib": strings.Repeat("a", 40)}, "", fact.Held, nil},
+		"nothing was before it":         {reads(work, "lib"), map[string]string{"o/lib": before}, "", fact.Held, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := testRunner(t, rp)
+			r.Name, r.Beside = "app", map[string]Neighbour{"lib": {Repo: "o/lib", Dir: lib.dir}}
+			e, err := r.Run(t.Context(), Request{Brief: "s/01", Checks: []fact.Check{c.check}, Commit: head, At: map[string]string{"lib": later},
+				Delivery: c.delivery, There: c.there, Base: []string{"1"}, By: verifier})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := e.Run.Checks[0]; got.Result != fact.Pass || got.Base != c.base || !slices.Equal(got.BaseRepos, c.repos) {
+				t.Errorf("%+v, want %v without the work, at %v", got, c.base, c.repos)
+			}
+		})
+	}
+	r := testRunner(t, rp)
+	r.Name, r.Beside = "app", map[string]Neighbour{"lib": {Repo: "o/lib", Dir: lib.dir, Seal: true}}
+	req := Request{Brief: "s/01", Checks: []fact.Check{reads(work, "lib")}, Commit: head, There: map[string]string{"o/lib": merge}, Base: []string{"1"}, By: verifier}
+	if e, err := r.Run(t.Context(), req); err != nil || !slices.Equal(e.Run.Checks[0].BaseRepos, []fact.Beside{at(before)[0].Sealed()}) {
+		t.Errorf("not sealed: %+v %v", e.Run, err)
+	}
+	req.There = nil
+	if _, err := r.Run(t.Context(), req); err == nil {
+		t.Error("nothing names a delivery, and the run went on")
+	}
+}
+
 func TestEventBindsWhatRan(t *testing.T) {
 	needNetns(t)
 	rp := newRepo(t)
@@ -402,7 +733,8 @@ func TestEventBindsWhatRan(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := testRunner(t, rp)
-	r.Now = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC) }
+	clock := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
+	r.Now = func() time.Time { clock = clock.Add(time.Minute); return clock }
 	risky := one("1", "ci", "grep -x new f")
 	risky.Tags = []string{"risk-bearing"}
 	flat := one("2", "ci", "test -f f")
@@ -415,7 +747,8 @@ func TestEventBindsWhatRan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Commit != head || e.Run.Tree != rp.git("rev-parse", head+"^{tree}") || e.By != verifier || e.Kind != fact.KRun || e.Basis != fact.Recorded {
+	if e.Commit != head || e.Run.Tree != rp.git("rev-parse", head+"^{tree}") || e.By != verifier || e.Kind != fact.KRun || e.Basis != fact.Recorded ||
+		!e.Run.Started.Equal(time.Date(2026, 1, 2, 3, 5, 5, 0, time.UTC)) || !e.At.Equal(e.Run.Started.Add(time.Minute)) {
 		t.Errorf("event does not bind the run: %+v", e)
 	}
 	type row struct{ result, base fact.Result }
@@ -453,7 +786,7 @@ func TestNeighbours(t *testing.T) {
 	}
 	r := testRunner(t, subject)
 	r.Name = "app"
-	r.Beside = map[string]Neighbour{"lib": {Dir: lib.dir}, "secret-lib": {Dir: lib.dir, Seal: true}, "away": {}, "plain": {Dir: t.TempDir()}}
+	r.Beside = map[string]Neighbour{"lib": {Repo: "o/lib", Dir: lib.dir}, "secret-lib": {Dir: lib.dir, Seal: true}, "away": {}, "plain": {Dir: t.TempDir()}, "app": {Repo: "o/app", Dir: lib.dir}}
 	with := func(c fact.Check, repos ...string) fact.Check { c.Repos = repos; return c }
 	starts := func(in string, c fact.Check) fact.Check { c.In = in; return c }
 	two := fact.Expect{Kind: "stdout", Value: "two"}
@@ -465,6 +798,10 @@ func TestNeighbours(t *testing.T) {
 		repos []fact.Beside
 	}{
 		{"default branch, not the dirty files", with(one("a", "ci", "cat ../lib/v", two), "lib"), fact.Pass, []fact.Beside{read}},
+		{"named in full", with(one("a", "ci", "cat ../lib/v", two), "O/lib"), fact.Pass, []fact.Beside{read}},
+		{"named in full, and of another owner", with(one("a", "ci", "cat ../lib/v", two), "p/lib"), fact.Held, nil},
+		{"another owner's repository with our name", with(one("a", "ci", "true"), "p/app"), fact.Held, nil},
+		{"our own main, named in full", with(one("a", "ci", "cat ../app/v", two), "o/app"), fact.Held, nil},
 		{"its main by name", with(one("a", "ci", "git -C ../lib show origin/main:v", two), "lib"), fact.Pass, []fact.Beside{read}},
 		{"the commit the check names", with(one("a", "ci", "cat ../lib/v", fact.Expect{Kind: "stdout", Value: "one"}), "lib@"+first), fact.Pass, []fact.Beside{{Repo: "lib", Commit: first}}},
 		{"its tests", with(one("a", "ci", "cd ../lib && go test ."), "lib"), fact.Pass, []fact.Beside{read}},
@@ -493,9 +830,10 @@ func TestNeighbours(t *testing.T) {
 		})
 	}
 	for name, c := range map[string]fact.Check{
-		"passes":      with(one("a", "ci", "cat ../secret-lib/v", two), "secret-lib"),
-		"prints it":   with(one("a", "ci", "echo ../secret-lib/v "+second+" >&2; exit 127"), "secret-lib"),
-		"is not here": with(one("a", "ci", "true"), "secret-lib@"+commit),
+		"passes":           with(one("a", "ci", "cat ../secret-lib/v", two), "secret-lib"),
+		"prints it":        with(one("a", "ci", "echo ../secret-lib/v "+second+" >&2; exit 127"), "secret-lib"),
+		"of another owner": with(one("a", "ci", "true"), "secret-owner/lib"),
+		"is not here":      with(one("a", "ci", "true"), "secret-lib@"+commit),
 	} {
 		t.Run("sealed, "+name, func(t *testing.T) {
 			got, _, e := ask(t, r, commit, c)

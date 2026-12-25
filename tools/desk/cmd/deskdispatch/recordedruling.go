@@ -119,7 +119,7 @@ func readRecordedRuling(root, brief, shown string) (*recordedRuling, error) {
 	start := 0
 	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
 		for i := 1; i < len(lines); i++ {
-			if strings.TrimSpace(lines[i]) == "---" {
+			if strings.TrimRight(lines[i], " \t\r") == "---" {
 				start = i + 1
 				break
 			}

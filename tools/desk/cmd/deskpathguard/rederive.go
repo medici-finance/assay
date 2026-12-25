@@ -8,7 +8,7 @@ package main
 // author also wrote the assertion for — the self-report this stream exists to stop trusting.
 //
 // The two versions are read the way statusgen's own merge-base grandfathering
-// (closedAtBase, statusgen/unrun.go) already reads a brief at the base: `git merge-base HEAD
+// (statusgen) already reads a brief at the base: `git merge-base HEAD
 // origin/main` then `git show <base>:<path>`. This file deliberately does NOT import
 // statusgen (a separate `package main`; cross-command duplication of a small parse is this
 // tree's own documented pattern — see cmd/desklabel/rosterfixture_test.go's header) — it
@@ -54,7 +54,7 @@ type rederivedRow struct {
 
 // extractVerifySection returns the text of md's `## Verify` section (from just below the
 // heading through the next level-2 heading or EOF), "" if the heading is absent.
-// Prefix grammar mirrors statusgen/verifyissues.go extractSectionByPrefix.
+// Prefix grammar mirrors statusgen's.
 // Keep the historical case-insensitive exact spelling supported as well.
 func extractVerifySection(md string) string { return briefdoc.Section(md, "Verify", true) }
 

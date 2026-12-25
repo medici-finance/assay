@@ -20,6 +20,11 @@ func TestParseRef(t *testing.T) {
 		"":                    {},
 		"a":                   {},
 		"a/x":                 {},
+		"a/7":                 {},
+		"a/12345":             {},
+		"a/12ab":              {},
+		"a/issue-0":           {},
+		"a/1234b":             {ID: "a/1234b"},
 		"A/07":                {},
 		"a/07@":               {},
 		"a/07@x":              {},
@@ -56,16 +61,17 @@ func TestCells(t *testing.T) {
 
 func TestSplit(t *testing.T) {
 	for in, want := range map[string][2]string{
-		"---\na: 1\n---\nbody\n":      {"a: 1", "body\n"},
-		"---\r\na: 1\r\n---\r\nb":     {"a: 1", "b"},
-		"---\n---\n":                  {"", ""},
-		"--- \na: 1\n --- \nx\n---\n": {"a: 1", "x\n---\n"},
+		"---\na: 1\n---\nbody\n":     {"a: 1", "body\n"},
+		"---\r\na: 1\r\n---\r\nb":    {"a: 1", "b"},
+		"---\n---\n":                 {"", ""},
+		"--- \na: 1\n--- \nx\n---\n": {"a: 1", "x\n---\n"},
+		"---\na: |\n  ---\n---\nx":   {"a: |\n  ---", "x"}, // a command that writes a page
 	} {
 		if f, b, err := split(in); err != nil || f != want[0] || b != want[1] {
 			t.Errorf("%q: %q %q %v", in, f, b, err)
 		}
 	}
-	for _, in := range []string{"", "text", "---\na: 1\n"} {
+	for _, in := range []string{"", "text", "---\na: 1\n", "---\na: 1\n ---\n"} {
 		if _, _, err := split(in); err == nil {
 			t.Errorf("%q has no frontmatter", in)
 		}

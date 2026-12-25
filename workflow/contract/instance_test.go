@@ -674,6 +674,8 @@ func TestInstanceCredentialRejected(t *testing.T) {
 	for _, mutate := range []func(map[string]any){
 		func(m map[string]any) { m["work"].(map[string]any)["intent"] = "use " + secret },
 		func(m map[string]any) { m["extensions"] = map[string]any{"api-key": "ref-only"} },
+		func(m map[string]any) { m["extensions"] = map[string]any{"clientSecret": "ref-only"} },
+		func(m map[string]any) { m["work"].(map[string]any)["intent"] = "password" + "=hunter22" },
 		func(m map[string]any) {
 			m["budget"].(map[string]any)["ref"] = "https://user:" + secret + "@example.invalid/b"
 		},

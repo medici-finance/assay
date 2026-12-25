@@ -112,7 +112,11 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 	b.Git = t.Git.at(mb.Hash)
 	b.touch()
 	bl.asAsked(ctx, t.Root)
-	b.owners = sync.OnceValues(func() (map[string]map[string]*Commit, error) {
+	bl.fullIDs()
+	bl.asConverted(ctx, b.Git)
+	bl.scripts(ctx, t.Root)
+	b.around = t.around
+	b.owners = sync.OnceValues(func() (*lineHistory, error) {
 		return b.Git.lineOwners(context.WithoutCancel(ctx), b.Root, b.Rev)
 	})
 	if t.Docs != nil {

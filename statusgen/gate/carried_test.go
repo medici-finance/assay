@@ -3,7 +3,10 @@ package gate
 import (
 	"path"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
@@ -33,7 +36,8 @@ func (w *world) squash(b *tree.Brief, by fact.Actor, file string) {
 	w.add(b, fact.Event{Kind: fact.KDelivery, By: by, Delivery: &fact.Delivery{Repo: repo, PR: n}}, by)
 	c := w.Git.ByHash[w.Git.Head]
 	c.PR, c.Files = n, append(c.Files, file)
-	w.Forge.PRs[n] = &tree.PR{Number: n, State: "closed", Merge: c.Hash, HeadSHA: "head" + c.Hash, Author: by, MergedAt: c.At, BodyRead: true}
+	w.Forge.PRs[n] = &tree.PR{Number: n, Comments: tree.Read[tree.Comment](), State: "closed", Merge: c.Hash, HeadSHA: "head" + c.Hash, Author: by, MergedAt: c.At, BodyRead: true}
+	w.squashed(c, by)
 }
 
 // land merges the branch by somebody else's button, and starts the next change from there.
@@ -41,14 +45,18 @@ func (w *world) land() *world {
 	first, tip := w.Base.Rev, w.Git.Head
 	c := w.push(ada)
 	c.Parents, c.PR = []string{first, tip}, 40
-	w.Forge.PRs[40] = &tree.PR{Number: 40, State: "closed", Merge: c.Hash, Author: builder, MergedAt: c.At, BodyRead: true, HeadSHA: tip}
+	w.Git.Landing = map[*tree.Commit]*tree.Commit{}
+	for x := w.Git.ByHash[tip]; x != nil && x.Hash != first && len(x.Parents) > 0; x = w.Git.ByHash[x.Parents[0]] {
+		w.Git.Landing[x] = c
+	}
+	w.Forge.PRs[40] = &tree.PR{Number: 40, Comments: tree.Read[tree.Comment](), State: "closed", Merge: c.Hash, Author: builder, MergedAt: c.At, BodyRead: true, HeadSHA: tip}
 	w.Base = nil
 	return w.branch()
 }
 
 func (w *world) approved(by fact.Actor) {
 	pr := w.Forge.PRs[40]
-	pr.Reviews = append(pr.Reviews, tree.Review{Author: by, State: "APPROVED", Commit: pr.HeadSHA})
+	pr.Reviews.Add(tree.Review{Author: by, State: "APPROVED", Commit: pr.HeadSHA})
 }
 
 func TestChangeIsItsOwnDelivery(t *testing.T) {
@@ -87,7 +95,7 @@ func TestDeliveryInAChangeIsBoundToIt(t *testing.T) {
 		f    func(w *world, b *tree.Brief)
 	}{
 		"another author": {"delivery-mismatch", func(w *world, b *tree.Brief) { b.Events[1].Delivery.Author = verifier }},
-		"no commit":      {"event-unlanded", func(w *world, b *tree.Brief) { delete(w.Git.Touched, b.Events[1].Src) }},
+		"no commit":      {"event-unlanded", func(w *world, b *tree.Brief) { w.Git.ByHash[w.Git.Head].Wrote = nil }},
 		"named itself":   {"not-landed", func(w *world, b *tree.Brief) { b.Events[1].Delivery.Merge = w.Git.Head }},
 		"only the row":   {"no-delivery", func(w *world, b *tree.Brief) { b.Events = b.Events[:1] }},
 		"converted":      {"basis-not-on-base", func(w *world, b *tree.Brief) { b.Events[1].Basis = fact.Imported }},
@@ -216,6 +224,51 @@ func TestUnconvertedRowMovesWithItsWork(t *testing.T) {
 	stopped(t, w, "own-work")
 }
 
+// The evidence of a table lands first and its outcome record in a later change, which rewrites the run.
+func TestOutcomeRecordAfterItsEvidence(t *testing.T) {
+	const record, log = "docs/streams/verify-outcomes/x/1.json", "docs/streams/verify-outcomes.jsonl"
+	for name, c := range map[string]struct {
+		mate string
+		by   []fact.Actor // who commits which file
+		file []string
+		code string
+	}{
+		"by the verifier":              {record, []fact.Actor{verifier}, []string{record}, ""},
+		"in the shared log":            {log + ":7", []fact.Actor{verifier}, []string{log}, ""},
+		"by the author":                {record, []fact.Actor{builder}, []string{record}, "own-work"},
+		"in the shared log, by them":   {log + ":7", []fact.Actor{builder}, []string{log}, "own-work"},
+		"after the author's own rows":  {record, []fact.Actor{builder, verifier}, []string{"page", record}, "own-work"},
+		"before the author's own rows": {record, []fact.Actor{verifier, builder}, []string{record, "page"}, "own-work"},
+		"by nobody":                    {record, []fact.Actor{verifier}, []string{"docs/streams/verify-outcomes/x/2.json"}, "event-unlanded"},
+		"by an unknown account":        {record, []fact.Actor{{}}, []string{record}, "actor-unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			b := w.brief("1", nil)
+			b.Stream.Native = false
+			w.merge(b, builder)
+			w.pass(b)
+			run := len(b.Events) - 1
+			b.Events[run].Basis, b.Events[run].Src = fact.Imported, b.Path
+			w.fold()
+			w = w.branch()
+			b = w.ByID["x/1"]
+			b.Events[run].Mate, b.Events[run].At = c.mate, b.Events[run].At.Add(time.Minute)
+			for i, f := range c.file {
+				if f == "page" {
+					f = b.Path
+				}
+				w.push(c.by[i], f)
+			}
+			if w.fold(); c.code == "" {
+				allowed(t, w, b.ID, fact.Verified)
+			} else {
+				refused(t, w, b.ID, fact.Verified, c.code)
+			}
+		})
+	}
+}
+
 // The board's own jobs take a carried delivery for what it is: nothing to add, and enough to finish on.
 func TestJobsReadACarriedDelivery(t *testing.T) {
 	w, b := inChange("app/main.go")
@@ -284,7 +337,7 @@ func TestBranchNamesTheBrief(t *testing.T) {
 		m := w.push(builder, "app/main.go")
 		m.Subject, m.PR = c.subject, 7
 		if c.pr {
-			w.Forge.PRs[7] = &tree.PR{Number: 7, Merge: m.Hash, Author: builder, MergedAt: m.At, Head: c.head, BodyRead: c.read, Briefs: c.briefs}
+			w.Forge.PRs[7] = &tree.PR{Number: 7, Comments: tree.Read[tree.Comment](), Merge: m.Hash, Author: builder, MergedAt: m.At, Head: c.head, BodyRead: c.read, Briefs: c.briefs}
 		}
 		w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Delivery: &fact.Delivery{Repo: repo, PR: 7, Merge: m.Hash}}, writer)
 		if got := Decide(w.Tree, b.ID, fact.Implemented); got.Result != c.want {
@@ -299,8 +352,9 @@ func TestMovedRecordStaysWhereItLanded(t *testing.T) {
 	w = w.land()
 	b = w.ByID[b.ID]
 	for i := range b.Events {
-		b.Events[i].Src = "docs/streams/renamed/records/1/" + path.Base(b.Events[i].Src)
-		w.push(mallory, b.Events[i].Src, "app/other.go")
+		old := written(b.Events[i].Src)
+		b.Events[i].Src = "docs/streams/renamed/records/1/" + path.Base(old.Path)
+		w.push(mallory, b.Events[i].Src, "app/other.go").Gone = []tree.Written{old}
 	}
 	allowed(t, w, b.ID, fact.Implemented)
 	w.add(b, w.result(b, fact.Pass, w.Base.Rev), builder).By = builder
@@ -330,6 +384,7 @@ func TestMovedRecordStaysWhereItLanded(t *testing.T) {
 	b = w.ByID[b.ID]
 	e := w.add(b, w.result(b, fact.Pass, w.Base.Rev), builder)
 	e.By, e.Src = verifier, "docs/streams/x/records/1/late.json"
+	e.Blob = written(e.Src).Blob
 	w.push(builder, e.Src)
 	refused(t, w, b.ID, fact.Verified, "actor-forged")
 	stopped(t, w, "actor-forged")
@@ -369,31 +424,35 @@ func TestCopiedDeliveryIsAnotherClaim(t *testing.T) {
 	}
 }
 
-// Two accounts can be one person. The roster says whose they are; an account it does not know proves nothing.
-func TestUnknownAccountCannotVerify(t *testing.T) {
+// Two accounts can be one person. Only the verifier of the roster and a mapped person may run the checks.
+func TestOnlyAVerifierOrAPersonMayRun(t *testing.T) {
 	second := fact.Actor{Login: "builder-2", UID: 77, Kind: "human"}
 	for name, c := range map[string]struct {
 		by     fact.Actor
 		roster func(*tree.Config)
 		code   string
 	}{
-		"a second account":           {second, func(*tree.Config) {}, "actor-unknown"},
-		"with the verifier's name":   {fact.Actor{Login: verifier.Login, UID: 77, Kind: "app"}, func(*tree.Config) {}, "actor-unknown"},
-		"named as trusted":           {second, func(p *tree.Config) { p.Trusted = []fact.Actor{second} }, ""},
-		"someone who has left":       {second, func(p *tree.Config) { p.Former = map[string]fact.Actor{"old": second} }, ""},
-		"trusted by login only":      {second, func(p *tree.Config) { p.Trusted = []fact.Actor{{Login: "Builder-2"}} }, ""},
-		"no roster to be missing on": {second, func(p *tree.Config) { *p = tree.Config{} }, ""},
+		"a second account":         {second, func(*tree.Config) {}, "actor-unlisted"},
+		"with the verifier's name": {fact.Actor{Login: verifier.Login, UID: 77, Kind: "app"}, func(*tree.Config) {}, "actor-unlisted"},
+		"named as trusted":         {second, func(p *tree.Config) { p.Trusted = []fact.Actor{second} }, "actor-unlisted"},
+		"someone who has left":     {second, func(p *tree.Config) { p.Former = map[string]fact.Actor{"old": second} }, "actor-unlisted"},
+		"another role":             {reviewer, func(*tree.Config) {}, "actor-unlisted"},
+		"no roster":                {second, func(p *tree.Config) { *p = tree.Config{} }, "actor-unlisted"},
+		"mapped by login only":     {second, func(p *tree.Config) { p.Humans = map[string]fact.Actor{"two": {Login: "builder-2"}} }, "actor-unlisted"},
+		"a mapped person":          {ada, func(*tree.Config) {}, ""},
 	} {
-		w := newWorld()
-		b := w.brief("1", nil)
-		w.deliver(b, builder)
-		w.add(b, w.result(b, fact.Pass, w.Git.Head), c.by).By = c.by
-		c.roster(w.Config)
-		if c.code == "" {
-			allowed(t, w, b.ID, fact.Verified)
-		} else {
-			t.Run(name, func(t *testing.T) { refused(t, w, b.ID, fact.Verified, c.code) })
-		}
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			b := w.brief("1", nil)
+			w.deliver(b, builder)
+			w.add(b, w.result(b, fact.Pass, w.Git.Head), c.by).By = c.by
+			c.roster(w.Config)
+			if c.code == "" {
+				allowed(t, w, b.ID, fact.Verified)
+			} else {
+				refused(t, w, b.ID, fact.Verified, c.code)
+			}
+		})
 	}
 
 	// A change cannot put its own second account on the roster.
@@ -403,10 +462,10 @@ func TestUnknownAccountCannotVerify(t *testing.T) {
 	w = w.branch()
 	b = w.ByID[b.ID]
 	p := *w.Config
-	p.Trusted = []fact.Actor{second}
+	p.Humans = map[string]fact.Actor{"ada": ada, "two": second}
 	w.Config = &p
 	w.add(b, w.result(b, fact.Pass, w.Base.Rev), second).By = second
-	refused(t, w, b.ID, fact.Verified, "actor-unknown")
+	refused(t, w, b.ID, fact.Verified, "actor-unlisted")
 }
 
 // A landed design record passes as it stands. The ruling was on what it said, so an edit needs a new one.
@@ -486,5 +545,160 @@ func TestDeliveredBy(t *testing.T) {
 	}
 	if c := DeliveredBy(w.Tree, "x/none"); c != nil {
 		t.Errorf("no brief is delivered by %+v", c)
+	}
+}
+
+// Work may land in parts. The last one finishes the brief, and nobody's word on the earlier ones
+// covers it.
+func TestWorkInParts(t *testing.T) {
+	for _, native := range []bool{true, false} {
+		basis := map[bool]fact.Basis{true: fact.Recorded, false: fact.Imported}[native]
+		// start has the given parts on main, each noted as one, and nothing on the branch.
+		start := func(parts int, more func(w *world, b *tree.Brief)) (*world, *tree.Brief) {
+			w := newWorld()
+			b := w.brief("1", func(b *tree.Brief) { b.Files = []string{"app/main.go"} })
+			b.Stream.Native = native
+			var notes []any
+			for range parts {
+				c := w.merge(b, ada)
+				w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Basis: basis, Delivery: &fact.Delivery{Repo: repo, PR: c.PR, Merge: c.Hash, Author: ada}}, writer)
+				notes = append(notes, map[string]any{"in": repo + "#" + strconv.Itoa(c.PR), "covers": "partial"})
+			}
+			b.Meta = map[string]any{"delivery": notes}
+			if more != nil {
+				more(w, b)
+			}
+			w = w.branch()
+			return w, w.ByID["x/1"]
+		}
+		move := func(w *world, b *tree.Brief, to fact.Status) {
+			w.add(b, fact.Event{Kind: fact.KState, By: builder, Basis: basis, State: &fact.StateChange{To: to}}, builder)
+			if native && to == fact.Implemented {
+				w.add(b, fact.Event{Kind: fact.KDelivery, By: builder, Delivery: &fact.Delivery{}}, builder)
+			}
+		}
+		state := func(w *world, b *tree.Brief, to fact.Status) {
+			w.add(b, fact.Event{Kind: fact.KState, By: writer, Basis: basis, State: &fact.StateChange{To: to}}, writer)
+		}
+		for parts := range 3 {
+			w, b := start(parts, nil)
+			w.push(builder, "app/main.go")
+			move(w, b, fact.Implemented)
+			allowed(t, w, b.ID, fact.Implemented)
+			clean(t, w)
+			w, b = start(parts, nil)
+			move(w, b, fact.Implemented)
+			if v := Decide(w.Tree, b.ID, fact.Implemented); v.Result == fact.Pass {
+				t.Errorf("%d parts and no rest: %+v", parts, v)
+			}
+		}
+		// It was finished and taken back between the parts.
+		again := func(w *world, b *tree.Brief) { state(w, b, fact.Implemented); state(w, b, fact.Todo) }
+		w, b := start(2, again)
+		w.push(builder, "app/main.go")
+		move(w, b, fact.Implemented)
+		allowed(t, w, b.ID, fact.Implemented)
+		// This one is called a part too.
+		w, b = start(1, nil)
+		w.push(builder, "app/main.go")
+		b.Meta = map[string]any{"delivery": append(slices.Clone(b.Meta["delivery"].([]any)), map[string]any{"in": repo + "#999", "covers": "partial"})}
+		move(w, b, fact.Implemented)
+		refused(t, w, b.ID, fact.Implemented, "no-delivery")
+
+		// A run from before the last part, and one by who wrote that part.
+		old := func(w *world, b *tree.Brief) {
+			e := w.result(b, fact.Pass, w.Git.Head)
+			e.Basis = basis
+			w.add(b, e, verifier)
+		}
+		w, b = start(1, old)
+		w.push(builder, "app/main.go")
+		move(w, b, fact.Implemented)
+		refused(t, w, b.ID, fact.Verified, "wrong-code")
+		if native {
+			w = w.land()
+			b = w.ByID[b.ID]
+			refused(t, w, b.ID, fact.Verified, "wrong-code")
+		}
+		e := w.result(b, fact.Pass, w.Base.Rev)
+		e.Basis, e.By = basis, builder
+		w.add(b, e, builder)
+		refused(t, w, b.ID, fact.Verified, "own-work")
+		// The brief was delivered and passed; the change that calls it verified brings more.
+		passed := func(w *world, b *tree.Brief) {
+			w.deliver(b, ada)
+			state(w, b, fact.Implemented)
+			w.review(b, reviewer)
+			e := w.result(b, fact.Pass, w.Git.Head)
+			e.Basis = basis
+			w.add(b, e, verifier)
+		}
+		for name, c := range map[string]struct {
+			work func(w *world)
+			want string
+		}{
+			"nothing":              {func(w *world) {}, ""},
+			"another brief's work": {func(w *world) { w.push(builder, "lib/b.go") }, ""},
+			"work on its files":    {func(w *world) { w.push(builder, "app/main.go") }, "wrong-code"},
+			"work that names it":   {func(w *world) { w.push(builder, "lib/b.go").Briefs = []fact.ID{"x/1"} }, "wrong-code"},
+		} {
+			w, b := start(0, passed)
+			c.work(w)
+			move(w, b, fact.Verified)
+			v := Decide(w.Tree, b.ID, fact.Verified)
+			if got := codes(v.Reasons); !strings.Contains(got, c.want) || c.want == "" && got != "" {
+				t.Errorf("native %v, %s: %q, want %q", native, name, got, c.want)
+			}
+		}
+	}
+}
+
+// TestARowIsJudgedByWhoWroteIt: in a stream that is not converted the name in a row proves nothing,
+// whether the row comes with the change that uses it or landed before that.
+func TestARowIsJudgedByWhoWroteIt(t *testing.T) {
+	plain := fact.Actor{Login: "verifier@example.org", Kind: "unknown"}
+	for name, c := range map[string]struct {
+		by   fact.Actor
+		code string
+	}{
+		"the verifier": {verifier, ""},
+		"the builder":  {builder, "own-work"},
+		"an address":   {plain, "actor-unknown"},
+	} {
+		for _, guard := range []func(*tree.Brief){nil, guardedBrief} {
+			for _, landed := range []bool{true, false} {
+				w := newWorld()
+				b := w.brief("1", guard)
+				b.Stream.Native = false
+				m := w.merge(b, builder)
+				w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Basis: fact.Imported, Delivery: &fact.Delivery{Repo: repo, PR: m.PR, Merge: m.Hash, Author: builder}}, writer)
+				w.add(b, fact.Event{Kind: fact.KState, By: writer, Basis: fact.Imported, State: &fact.StateChange{To: fact.Implemented}}, writer)
+				if !landed {
+					w = w.branch()
+					b = w.ByID[b.ID]
+				}
+				e := w.result(b, fact.Pass, m.Hash)
+				e.Basis = fact.Imported
+				w.add(b, e, c.by)
+				if landed {
+					seen := New(w.Tree).Counted(b)
+					if r, _ := seen.Covered(); (r == fact.Pass) != (c.code == "") {
+						t.Errorf("%s: on main it counts as %v", name, r)
+					}
+					if guard != nil && seen.Unshown != (c.code != "") {
+						t.Errorf("%s: unshown is %v", name, seen.Unshown)
+					}
+					w = w.branch()
+					b = w.ByID[b.ID]
+				}
+				w.add(b, fact.Event{Kind: fact.KState, By: writer, Basis: fact.Imported, State: &fact.StateChange{To: fact.Verified}}, writer)
+				if c.code != "" {
+					refused(t, w, b.ID, fact.Verified, c.code)
+					stopped(t, w, c.code)
+				} else if guard == nil {
+					allowed(t, w, b.ID, fact.Verified)
+				}
+			}
+		}
 	}
 }

@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/rules"
+	"github.com/medici-finance/assay/statusgen/scaffold"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -20,12 +24,18 @@ type verdict struct {
 	Rules    map[string]int `json:"rules"`
 	Unread   []tree.Gap     `json:"unread,omitempty"`
 	Findings []tree.Finding `json:"findings"`
+	Landing  *landing       `json:"landing,omitempty"`
 }
 
 // lint applies every rule. With a base it also judges the change itself.
 func lint(c *Call) int {
 	table := rules.Table
 	if len(c.Args) > 0 {
+		for _, name := range c.Args {
+			if why := swapped(onRule, name); why != "" {
+				return c.fail("%s %s", name, why)
+			}
+		}
 		table = slices.DeleteFunc(slices.Clone(table), func(r tree.Rule) bool { return !slices.Contains(c.Args, r.ID) })
 		if len(table) == 0 {
 			return c.fail("there is no rule %s; `statusgen rules` lists them", strings.Join(c.Args, " or "))
@@ -35,7 +45,7 @@ func lint(c *Call) int {
 	var out []verdict
 	owner := map[string]string{}
 	for _, root := range c.Roots {
-		t, err := c.tree(root, want{docs: true, base: c.base(root)})
+		t, err := c.tree(root, want{docs: true, base: c.base(root), change: true})
 		if err != nil {
 			code = max(code, c.fail("%s: %v", root, err))
 			out = append(out, verdict{Root: root, Result: "could-not-check", Findings: []tree.Finding{}})
@@ -44,14 +54,25 @@ func lint(c *Call) int {
 		v := verdict{Root: root, Result: "pass", Rules: map[string]int{}, Unread: t.Gaps}
 		v.Findings = append(tree.Run(t, table), c.change(t)...)
 		v.Findings = append(v.Findings, shared(t, root, owner)...)
+		if len(c.Args) == 0 && c.Rev == "" {
+			v.Findings = append(v.Findings, ignored(root)...)
+		}
+		if c.Landing {
+			v.Landing, v.Findings = c.landing(t, v.Findings)
+		}
 		for _, f := range v.Findings {
 			v.Rules[f.Rule]++
 		}
-		if v.Problems = c.show(v.Findings); v.Problems > 0 {
+		v.Problems = c.show(v.Findings)
+		if v.Landing != nil && v.Landing.Refused != "" {
+			c.warn("PROBLEM: this commit may not land: %s\n", v.Landing.Refused)
+			v.Problems++
+		}
+		if v.Problems > 0 {
 			v.Result, code = "fail", max(code, No)
 		}
-		v.Notices = len(v.Findings) - v.Problems
-		if refused(t) {
+		v.Notices = len(slices.DeleteFunc(slices.Clone(v.Findings), func(f tree.Finding) bool { return f.Sev == tree.Problem }))
+		if refused(t) || t.Config.Unread && len(c.Args) == 0 {
 			v.Result, code = "refused", Refused
 		}
 		total += v.Problems
@@ -65,6 +86,7 @@ func lint(c *Call) int {
 	case code == Unchecked && total == 0:
 		c.say("LINT: COULD NOT CHECK")
 	case total > 0:
+		c.note("these are the rules of statusgen %s; where another version disagrees, compare the versions first", cmp.Or(c.Version, "(no version)"))
 		c.say("LINT: FAIL %d problem(s)", total)
 	default:
 		c.say("LINT: PASS")
@@ -72,13 +94,14 @@ func lint(c *Call) int {
 	return code
 }
 
-// change judges what differs from the base, and what only the forge can prove. Without the forge an approval cannot be read; that
-// is said, and the run that can read it decides.
+// change judges what differs from the base, and what only the forge can prove. Without the forge an
+// approval cannot be read; that is said, and the run that can read it decides. Nothing else that
+// could not be judged passes.
 func (c *Call) change(t *tree.Tree) []tree.Finding {
+	fs := c.unbased(t)
 	if len(c.Args) > 0 {
-		return nil
+		return fs
 	}
-	var fs []tree.Finding
 	if t.Base != nil {
 		fs = gate.Transitions(t)
 	}
@@ -86,7 +109,7 @@ func (c *Call) change(t *tree.Tree) []tree.Finding {
 		fs = append(fs, gate.SecurityReviews(t)...)
 	}
 	for i := range fs {
-		if fs[i].Unknown && t.Forge == nil {
+		if fs[i].Unknown && t.Forge == nil && gate.NeedsForge(fs[i].Rule) {
 			fs[i].Sev = tree.Notice
 		}
 	}
@@ -113,6 +136,18 @@ func shared(t *tree.Tree, root string, owner map[string]string) (out []tree.Find
 	return out
 }
 
+// ignored: the board job would fail after the merge, and not the change that broke it.
+func ignored(root string) (out []tree.Finding) {
+	paths, err := scaffold.Ignored(root)
+	for _, why := range paths {
+		out = append(out, tree.Finding{Rule: "board-ignored", Sev: tree.Problem, Msg: "the board job could not commit: " + why})
+	}
+	if err != nil && !errors.Is(err, scaffold.ErrNoRepo) {
+		out = append(out, tree.Finding{Rule: "board-ignored", Sev: tree.Notice, Unknown: true, Msg: "whether git ignores what the board job commits: " + err.Error()})
+	}
+	return out
+}
+
 func subject(f tree.Finding) string {
 	s := string(f.Brief)
 	if s == "" {
@@ -134,7 +169,18 @@ func text(f tree.Finding) string {
 	if f.Unknown {
 		unknown = "could-not-check: "
 	}
-	return subject(f) + unknown + f.Msg + " [" + f.Rule + "]"
+	return oneLine(subject(f) + unknown + f.Msg + " [" + f.Rule + "]")
+}
+
+// oneLine keeps what somebody wrote into a brief from starting a line of its own, which a job or a
+// person would take for a line of this program.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 // problems prints the findings that stop the caller and counts them.
@@ -191,6 +237,12 @@ var conventions = [][2]string{
 	{"consumers-flow-verify-row", "a brief that changes a shared value has a check that runs the whole flow across components: a judgement no rule makes"},
 }
 
+// lintOnly are the rules that lint itself applies, about more than one loaded tree.
+var lintOnly = [][2]string{
+	{"root-overlap", "Two repositories read together do not claim the same name or stream."},
+	{"board-ignored", "Git lets the board job commit what it writes."},
+}
+
 // enforcementStatus is the block another tool compares byte for byte with the authoring guide.
 func enforcementStatus(c *Call) int {
 	rows := []string{}
@@ -200,6 +252,16 @@ func enforcementStatus(c *Call) int {
 			word = "fatal"
 		}
 		rows = append(rows, fmt.Sprintf("| `%s` | %s | %s |", r.ID, strings.ReplaceAll(r.Doc, "|", "\\|"), word))
+	}
+	for _, r := range gate.Codes {
+		word := "fatal"
+		if r.Advisory {
+			word = "advisory"
+		}
+		rows = append(rows, fmt.Sprintf("| `gate-%s` | %s | %s |", strings.Join(strings.Fields(r.Names), "`, `gate-"), r.Doc, word))
+	}
+	for _, r := range lintOnly {
+		rows = append(rows, fmt.Sprintf("| `%s` | %s | fatal |", r[0], r[1]))
 	}
 	for _, r := range conventions {
 		rows = append(rows, fmt.Sprintf("| `%s` | %s | not enforced |", r[0], r[1]))
@@ -211,7 +273,8 @@ Regenerate with `+"`statusgen enforcement-status`"+` piped through the skillslin
 (`+"`cd tools/skillslint && go run . --sync --root ../..`"+`); a check in CI fails when this block and the rules differ.
 
 It says what `+"`statusgen lint`"+` enforces, not what the method asks for. **fatal** is a PROBLEM and fails the run;
-**advisory** is a NOTICE; **not enforced** means that no rule checks it. The rules of workflow patterns, instances and
+**advisory** is a NOTICE; **not enforced** means that no rule
+checks it. The `+"`gate-`"+` rows judge a change against its base. The rules of workflow patterns, instances and
 runtime records are the ones that `+"`assay-workflow rules`"+` lists.
 
 | rule | what it checks | status |

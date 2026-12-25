@@ -25,9 +25,9 @@ step, and do not treat the section order in this document as a sequence you must
 top to bottom. The non-negotiable clauses further down bind regardless of the order you
 reach them in.
 
-"Mergeable draft PR" means: the item's Verify table run and its evidence recorded, a
+"Mergeable draft PR" means: the item's checks run and passing, a
 fail-first run captured for every new or changed behaviour-asserting test, the item's own
-board row flipped to `implemented`, the branch current with `origin/main`, and the PR body
+board row flipped to `implemented` where the row is yours to flip, the branch current with `origin/main`, and the PR body
 self-contained and carrying its required trailer. Falling short of any one of those is not
 a different objective reached partway — it is the same objective, not yet met.
 
@@ -164,6 +164,9 @@ no expansion boundary to get wrong.
   cascade of problems that aborts the whole board regeneration. PR refs, dates and
   sign-offs belong in the Verified/Reviewed columns. A PR whose diff contains no board-row
   change is INCOMPLETE.
+  Where the brief's stream has a `records/` folder, or the brief has `checks:` in its frontmatter,
+  the row is not yours: change none and add no record. The `Brief:` trailer is enough, and
+  statusgen records the delivery after the merge.
 
 ### Lineage self-check before the PR
 

@@ -99,14 +99,18 @@ func TestCorpusKeepsWords(t *testing.T) {
 				continue
 			}
 			checks, ts, _ := readChecks(mask(lines[from:to]))
-			at := map[int]fact.Check{}
+			at := map[int]verifyRow{}
 			for _, c := range checks {
-				at[c.line] = c.Check
+				at[c.line] = c
 			}
 			for _, x := range ts {
 				for _, r := range x.rows {
-					if c, ok := at[r.line]; ok {
+					if v, ok := at[r.line]; ok {
 						n++
+						c := v.Check
+						if v.echo != nil {
+							c.Text += " echo rc exit " + v.echo.label // dropped with the exit code it only shows
+						}
 						if w := lost(x, r, c); len(w) > 0 {
 							t.Errorf("%s: row %s lost %q", f[len(root):], c.ID, w)
 						}
@@ -116,4 +120,28 @@ func TestCorpusKeepsWords(t *testing.T) {
 		}
 	}
 	t.Logf("%d rows", n)
+}
+
+func TestSameRow(t *testing.T) {
+	const was = "| 1 | `go test ./a \\| wc -l` | exit 0 | check:ci +flow |"
+	for is, want := range map[string][2]bool{
+		"| 1 | `cmd: go test ./a \\| wc -l` | exit 0 | check:ci +flow |": {true, false},
+		"| 1 | `check:ci +flow` | `go test ./a \\| wc -l` | exit 0 |":    {true, false},
+		"| 1 |  `go test ./a \\| wc -l`|exit 0 | |":                      {true, false},
+		"| 1 | `go test ./a \\| wc -l` | exit 0 | check:ci |":            {false, false},
+		"| 1 | `go test ./a \\| wc -l` | exit 0 | gate:human |":          {false, false},
+		"| 1 | `go test ./a \\| wc -l` | exit 1 | check:ci +flow |":      {false, false},
+		"| 1 | exit 0 | `go test ./a \\| wc -l` | check:ci +flow |":      {false, false},
+		"| 1 | `go test ./a \\| wc -l` | | check:ci +flow |":             {false, false},
+		"| 1 | `go test ./a \\| wc -l` | exit 0 | check the log |":       {false, false},
+		"| 2 | `go test ./a \\| wc -l` | exit 0 | check:ci +flow |":      {false, false},
+		"": {false, false},
+	} {
+		if same, stated := SameRow(was, is); same != want[0] || same && stated != want[1] {
+			t.Errorf("%s: %v %v", is, same, stated)
+		}
+	}
+	if same, stated := SameRow("| 1 | `x` | exit 0 |", "| 1 | `x` | exit 0 | gate:human |"); !same || !stated {
+		t.Errorf("a class that is new: %v %v", same, stated)
+	}
 }

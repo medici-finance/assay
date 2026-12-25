@@ -60,8 +60,25 @@ func TestConverted(t *testing.T) {
 		}
 	}
 	for stream, want := range map[string]bool{"new": true, "old": false, "gone": false, "": false, "..": false, "../streams/new": false} {
-		if Converted(root, stream) != want {
-			t.Errorf("Converted(%q) = %v", stream, !want)
+		if StreamConverted(root, stream) != want {
+			t.Errorf("StreamConverted(%q) = %v", stream, !want)
+		}
+	}
+	other := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(other, "docs/streams/old/records"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for brief, want := range map[string]bool{
+		"new/01": true, "old/01": false, "new": false, "/01": false, "new/": false, "new/01/x": false, "spec.md": false, "": false,
+		"docs/streams/new/brief-01-x.md": true, "./docs/streams/new/brief-01-x.md": true, "docs/streams/old/brief-01-x.md": false,
+		"mydocs/streams/new/brief-01-x.md": false, "docs/streams/README.md": false,
+		filepath.Join(root, "docs/streams/new/brief-01-x.md"):  true,
+		filepath.Join(root, "docs/streams/old/brief-01-x.md"):  false,
+		filepath.Join(other, "docs/streams/old/brief-01-x.md"): true, // the root given is not where it lies
+		filepath.Join(other, "docs/streams/new/brief-01-x.md"): false,
+	} {
+		if Converted(root, brief) != want {
+			t.Errorf("Converted(%q) = %v", brief, !want)
 		}
 	}
 	if !AnyConverted(root) || AnyConverted(t.TempDir()) {

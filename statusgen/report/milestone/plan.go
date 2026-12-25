@@ -26,6 +26,12 @@ type record struct {
 	title, owner          string
 	contributes, requires []workref.Result
 	evidence              []string // of every criterion, each once
+	criteria              []criterion
+}
+
+type criterion struct {
+	id                     string
+	contributors, evidence []string
 }
 
 func (r record) ref() string { return refOf(r.key, r.version) }
@@ -154,9 +160,10 @@ func readPlan(t *tree.Tree, s *tree.Stream, sc scope, caps readercaps.Advertisem
 var (
 	fileRe      = regexp.MustCompile(`^m-[0-9]{2,}-[a-z0-9][a-z0-9-]*\.md$`)
 	criterionRe = regexp.MustCompile(`^C[0-9]{2,}$`)
-	labelRe     = regexp.MustCompile(`(?i)^(m-?[0-9]+|wave[ -]?[0-9]+|w[0-9]+)$`)
-	fields      = []string{"schema", "milestone", "contract-version", "title", "owner", "sources", "contributes", "requires-milestones"}
-	sections    = []string{"Outcome", "Supported scope", "Acceptance", "Coverage", "Prerequisites", "Acceptance authority", "Change and open decisions"}
+	// a title that is only a wave, or only an id in any of its forms
+	labelRe  = regexp.MustCompile(`(?i)^(([a-z0-9-]+[:/]){0,3}[mb]-?[0-9]+(@[0-9]+)?|wave[ -]?[0-9]+|w[0-9]+)$`)
+	fields   = []string{"schema", "milestone", "contract-version", "title", "owner", "sources", "contributes", "requires-milestones"}
+	sections = []string{"Outcome", "Supported scope", "Acceptance", "Coverage", "Prerequisites", "Acceptance authority", "Change and open decisions"}
 )
 
 // parse reads one record. paths says what the repository holds; nil leaves provenance unchecked.
@@ -277,7 +284,7 @@ func parse(p *plan, sc scope, stream, at, raw string, paths map[string]tree.Path
 		}
 	}
 	mapped := map[string][]string{}
-	from := map[string]bool{}
+	from := map[string][]string{}
 	rows = table(briefdoc.Section(body, "Coverage", false), "Criterion", "Contributors", "Evidence")
 	if rows == nil {
 		bad("Coverage must hold a Criterion | Contributors | Evidence table")
@@ -301,7 +308,8 @@ func parse(p *plan, sc scope, stream, at, raw string, paths map[string]tree.Path
 			if _, listed := covered[x.LogicalKey]; good && !listed {
 				bad("criterion %s names contributor %s, which is not in contributes", c[0], x.LogicalKey)
 			} else if good {
-				covered[x.LogicalKey], from[c[0]] = true, true
+				covered[x.LogicalKey] = true
+				from[c[0]] = append(from[c[0]], x.LogicalKey)
 			}
 		}
 	}
@@ -324,9 +332,10 @@ func parse(p *plan, sc scope, stream, at, raw string, paths map[string]tree.Path
 	}
 	for _, c := range criteria {
 		evidence, has := mapped[c]
+		r.criteria = append(r.criteria, criterion{c, from[c], evidence})
 		if !has {
 			p.doubt(at, "criterion %s has no coverage row; it is uncovered, not satisfied", c)
-		} else if !from[c] && len(evidence) == 0 {
+		} else if len(from[c])+len(evidence) == 0 {
 			p.doubt(at, "criterion %s has neither a contributing brief nor existing evidence (unmapped work)", c)
 		}
 		for _, e := range evidence {

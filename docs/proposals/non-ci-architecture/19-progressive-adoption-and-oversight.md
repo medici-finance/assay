@@ -97,7 +97,7 @@ Changing oversight on active work is a revisioned plan/authority change. Use the
 
 ## AssayScore evaluates tuning; it does not enact it
 
-The current [score implementation](../../../statusgen/assayscore.go) combines Speed, Flow, Quality and Value with published component inputs, a self-relative baseline window and incomplete-data reporting. It is an outcome instrument, not an enacted HITL policy or per-change probability of safety. Keep its formula/normalization owner; adding oversight does not invent another score.
+The current [score implementation](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/assayscore.go) combines Speed, Flow, Quality and Value with published component inputs, a self-relative baseline window and incomplete-data reporting. It is an outcome instrument, not an enacted HITL policy or per-change probability of safety. Keep its formula/normalization owner; adding oversight does not invent another score.
 
 The useful control is an organization-approved target or component floor that triggers investigation/recommendation. Measure human minutes including review, repair and support, plus independently sampled escaped defects, rework, required-check coverage, exceptions and unavailable data. Reduced review can reduce detection and inflate first-pass yield; a higher aggregate score alone does not establish improved delivery. Low-volume/incomplete data cannot bootstrap greater authority.
 
@@ -161,7 +161,7 @@ Architecture approval names the reviewed target and contract scope; implementati
 
 ## Source baseline and quality disposition
 
-The current architecture is on main after [PR #2501](https://github.com/medici-finance/assay/pull/2501); its draft status remains explicit. This amendment inspects public source at [`7908965abe8d43ff9c21d1fbf099f42f33aba102`](https://github.com/medici-finance/assay/tree/7908965abe8d43ff9c21d1fbf099f42f33aba102): [initializer](../../../statusgen/init.go), [approved policy data](../../../deskcore/policy/policy.go), [configuration resolver](../../../deskcore/config/resolve.go), [score](../../../statusgen/assayscore.go), existing installation and proposal contracts.
+The current architecture is on main after [PR #2501](https://github.com/medici-finance/assay/pull/2501); its draft status remains explicit. This amendment inspects public source at [`7908965abe8d43ff9c21d1fbf099f42f33aba102`](https://github.com/medici-finance/assay/tree/7908965abe8d43ff9c21d1fbf099f42f33aba102): [initializer](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/init.go), [approved policy data](../../../deskcore/policy/policy.go), [configuration resolver](../../../deskcore/config/resolve.go), [score](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/assayscore.go), existing installation and proposal contracts.
 
 The initializer currently scaffolds the full stream/register/rules/CI shape. Policy data/structural validation explicitly precedes runtime predicates; statusgen remains a main package. These facts nominate bounded extraction, package selection and contract extensions, not proof of a delivered small-use SDK or a mandate for a full rewrite. Preserve no-clobber, evidence uncertainty, policy-digest and configuration-boundary regression cases.
 

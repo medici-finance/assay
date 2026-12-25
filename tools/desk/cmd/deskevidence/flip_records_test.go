@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -53,7 +54,10 @@ func TestFlipOfRecords(t *testing.T) {
 				write(root, c.before, "{}")
 			}
 			wrote := false
-			verifyFlipFn = func(_, _, _, _ string, dry bool, _ childOptions) (string, string, error) {
+			verifyFlipFn = func(_, _, _, _ string, dry bool, options childOptions) (string, string, error) {
+				if !slices.Contains(options.args(), "--forge") {
+					t.Error("statusgen is not told to ask the forge")
+				}
 				if !dry {
 					wrote = true
 					for _, f := range c.writes {

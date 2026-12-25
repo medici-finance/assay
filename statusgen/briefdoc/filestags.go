@@ -3,6 +3,8 @@ package briefdoc
 import (
 	"regexp"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
 // BriefFilesTags reads the actual files list, excluding frontmatter and fenced examples.
@@ -14,7 +16,7 @@ func BriefFilesTags(text string) []string {
 	start := 0
 	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
 		for i := 1; i < len(lines); i++ {
-			if strings.TrimSpace(lines[i]) == "---" {
+			if fact.FrontEnds(lines[i]) {
 				start = i + 1
 				break
 			}

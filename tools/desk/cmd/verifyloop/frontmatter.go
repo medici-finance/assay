@@ -59,7 +59,7 @@ func parseRisk(body string) loopengine.RiskFlags {
 }
 
 // extractEvidence returns the body of the `## Evidence` section (between that exact heading
-// and the next `## `). Mirrors statusgen/brieffile.go extractEvidence: the heading must match
+// and the next `## `). Mirrors statusgen's own reading: the heading must match
 // `## Evidence` exactly.
 func extractEvidence(content string) string { return briefdoc.Section(content, "Evidence", false) }
 

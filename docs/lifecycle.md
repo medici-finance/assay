@@ -11,37 +11,35 @@ todo → in-progress → implemented → verified → done
 
 - **todo** — authored, unclaimed, dependencies known.
 - **in-progress** — a session owns it and is implementing.
-- **implemented** — the implementer finished and filled the Evidence section with its own
-  run. Implementers STOP here. Reason: an implementer verifying their own work is the
+- **implemented** — the implementer finished, and a merged pull request that names the brief delivers
+  it. statusgen records that. Implementers STOP here. Reason: an implementer verifying their own work is the
   narrator grading their own exam.
-- **verified** — a **non-implementer** re-ran the Verify table on merged main and filled
-  the Evidence section (dated, with runner). Reason: independent re-execution is the check
+- **verified** — a **non-implementer** ran the brief's checks on merged main, and the record of that
+  run (`statusgen verifyrun`) has landed. Reason: independent re-execution is the check
   that "works on my machine / green in isolation" claims survive contact with main.
-  Since graph-execution/03, `verified` additionally requires the brief's evidence
-  **coverage** to be `released` (`statusgen --coverage`): every mandatory claim — its own
-  Verify rows, plus a bound workflow-pattern-v1 node's own mandatory evidence when one
-  applies — resolves `pass` at the item's revision. A claim that is missing, errored,
-  could-not-check, at the wrong revision, or an outright fail HOLDS coverage and demotes
-  `verified` the same way a stale witness version already does. The model-lane
-  `verified → done` auto-flip (`--auto-flip-model`) refuses on unreleased coverage before
-  it ever fetches a live review — the one place that flip re-checks the stamp it promotes.
+  Every check of the brief must have **passed with its present text**, in a run by an account
+  that did not write the delivery. A check that failed, was not run, could not be run, or was
+  edited since holds the brief. `statusgen verifyclosure --brief <stream>/<NN>` says whether a
+  brief is verified and may be, and what is missing (it replaces `--coverage`); a `done` brief that a
+  person signed off is accepted, and the checks that did not pass are named. The job that moves
+  briefs on (`--auto-flip-model`) asks the same question again before it moves one to `done`.
 - **done** — additionally carries the recorded review verdict. A `gate: human` brief needs
-  a review entry naming a human (`human:<name>`); a model sign-off does not close a
-  risk-flagged brief.
+  a person's own act on the forge, such as closing its sign-off card; a model sign-off does not
+  close a risk-flagged brief.
 
-Verified/Reviewed cells take dated entries (`2026-07-08 <tool>-verifier`, `human:<name>`),
-never a bare checkmark. Reason: an undated tick is unattributable and unauditable.
+The Verified and Reviewed cells name a date and an account, never a bare checkmark. statusgen writes
+them from the records; nobody types them. Reason: an undated tick is unattributable and unauditable.
 
 **Merging does not verify.** After a brief-PR merges it sits in the board's "awaiting
-verification" queue until someone dispatches a non-implementer to run the Verify table.
+verification" queue until someone dispatches a non-implementer to run its checks.
 Reason: an unwatched awaiting-queue is how briefs rot at `implemented` — verified is a
 distinct, owned step, not a side effect of merge.
 
 ## Review gates
 
-- Working diff (pre-PR) and open PRs get a review pass; the verdict is recorded in the
-  stream README table.
-- The **Verify table proves function** ("works?"); the **review proves quality**
+- Working diff (pre-PR) and open PRs get a review pass; the verdict is the review on
+  the forge, which statusgen reads.
+- The **checks prove function** ("works?"); the **review proves quality**
   ("well-built?"). Neither substitutes for the other. Reason: a change can pass every check
   and still be badly built, and vice versa.
 - In the `implementation-v1` workflow pattern (`spec/workflow-patterns/implementation-v1.yaml`,
@@ -123,7 +121,8 @@ prevent). It weighs:
   consumer that can start from the producer's landed delivery before the producer is
   `verified`. This is an extra satisfaction path for that ONE `depends:` edge, not a new
   lifecycle state: the producer still moves `implemented` → `verified` → `done` as above. The
-  edge is satisfied by a `consumer-receipt-v1` record (`statusgen receipt`), derived from the
+  edge is satisfied by a consumer receipt, which `statusgen --eligibility --json` works out
+  each time (it replaces the `receipt` command), derived from the
   mainline landing commit of the delivering PR and the producer's contract Verify row,
   recorded by the id-pinned verifier at that commit, or at a later commit on main's
   first-parent chain up to the main head. Without a valid receipt the edge holds

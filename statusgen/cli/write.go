@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/deskcore/hiderefs"
 	"github.com/medici-finance/assay/statusgen/convert"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
@@ -24,29 +26,93 @@ import (
 // writer is the one way to change the repository. The gate has already passed each move; here it
 // sees all of them together. What it cannot know yet, because nothing of this is committed, does
 // not stop the write: lint asks again about the change that carries it. No state changes while lint
-// has a problem.
+// has a problem with the brief; problems of others hold up nobody.
 func (c *Call) writer(t *tree.Tree) *record.Writer {
 	return &record.Writer{Tree: t, Main: record.OnMain(c.Ctx, t.Root, c.env), Judge: func(next *tree.Tree, events []fact.Event) error {
-		var bad []error
-		// A run is kept whatever else is wrong. A state is not given on a board with problems.
+		var ids []fact.ID
+		for _, e := range events {
+			if !slices.Contains(ids, e.Brief) {
+				ids = append(ids, e.Brief)
+			}
+		}
+		// A run is kept whatever else is wrong. A state is not given to a brief with a problem.
+		var table []tree.Rule
 		if slices.ContainsFunc(events, func(e fact.Event) bool { return e.State != nil }) {
-			for _, f := range tree.Run(next, rules.Table) {
-				if f.Sev == tree.Problem {
-					bad = append(bad, errors.New(text(f)))
-				}
-			}
+			table = rules.Table
 		}
-		for _, f := range gate.Transitions(next) {
-			if f.Sev == tree.Problem && !f.Unknown {
-				bad = append(bad, fmt.Errorf("%s: %s [%s]", f.Brief, f.Msg, f.Rule))
-			}
+		if no := c.stops(next, table, ids...); len(no) > 0 {
+			return no
 		}
-		return errors.Join(bad...)
+		return nil
 	}}
+}
+
+// stopped says which briefs may not take their step, and why.
+type stopped map[fact.ID][]tree.Finding
+
+func (s stopped) why(id fact.ID) string {
+	var out []string
+	for _, f := range s[id] {
+		out = append(out, text(f))
+	}
+	return strings.Join(out, "; ")
+}
+
+func (s stopped) Error() string {
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(s)) {
+		out = append(out, s.why(id))
+	}
+	return strings.Join(out, "\n")
+}
+
+// stops is the one place where a problem stops a brief: whoever wants to give or accept a state asks
+// here. What stops none of these briefs is shown, once.
+func (c *Call) stops(t *tree.Tree, table []tree.Rule, ids ...fact.ID) stopped {
+	fs := tree.Run(t, table)
+	if t.Base != nil {
+		fs = append(fs, gate.Transitions(t)...)
+	}
+	no, rest := gate.Stops(t, ids, slices.DeleteFunc(fs, func(f tree.Finding) bool { return f.Sev != tree.Problem || f.Unknown }))
+	if c.told == nil {
+		c.told = map[string]bool{}
+	}
+	for _, f := range rest {
+		if s := text(f); !c.told[s] {
+			c.told[s] = true
+			c.note("a problem elsewhere, which stops nothing here: %s", s)
+		}
+	}
+	return no
+}
+
+// each gives do all events, and again without the briefs that a problem stops until the rest goes
+// through. An error is about them all.
+func each(events []fact.Event, do func([]fact.Event) ([]record.File, error)) (files []record.File, kept []fact.Event, out stopped, err error) {
+	out = stopped{}
+	for {
+		files, err = do(events)
+		var no stopped
+		if !errors.As(err, &no) {
+			return files, events, out, err
+		}
+		maps.Copy(out, no)
+		events = slices.DeleteFunc(slices.Clone(events), func(e fact.Event) bool { return no[e.Brief] != nil })
+	}
 }
 
 // record writes events, all or none, and returns the files; a dry run only plans them.
 func (c *Call) record(t *tree.Tree, events []fact.Event) ([]record.File, error) {
+	if !c.Command.Write { // the table must say so, or the command would take a flag it does not know
+		return nil, fmt.Errorf("%s may not write", c.Command.Name)
+	}
+	kept, err := record.Readable(t, events)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.EqualFunc(events, kept, func(a, b fact.Event) bool { return a.FileName() == b.FileName() }) {
+		c.note("the record says %q for each repository that is not known to be public; write owner/name:public in %s of the roster if it is", hiderefs.Withheld, tree.ReposKey)
+	}
 	if w := c.writer(t); c.DryRun {
 		return w.Plan(events)
 	} else {
@@ -135,6 +201,10 @@ func verifyFlip(c *Call) int {
 	if c.Brief == "" || c.Sha == "" || c.Runner == "" {
 		return c.fail("verifyflip needs --brief, --sha and --runner")
 	}
+	if n := len(c.Sha); n < 7 || n > 40 || strings.Trim(c.Sha, "0123456789abcdef") != "" {
+		return c.fail("--sha takes 7 to 40 hex digits of the commit that the run names, not %q", c.Sha)
+	}
+	c.Forge = !c.Offline // only the forge knows whose account ran the checks
 	t, err := c.one(want{})
 	if err != nil {
 		return c.fail("%v", err)
@@ -203,6 +273,10 @@ func closeVerify(c *Call) int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
+	if b.State.Status == fact.Done {
+		c.say("%s is done already", b.ID)
+		return Yes
+	}
 	if s := b.State.Status; s != fact.Implemented && s != fact.Verified {
 		c.warn("statusgen: %s is %s, not verified\n", b.ID, s)
 		return No
@@ -260,6 +334,13 @@ func reconcile(c *Call) int {
 		return c.fail("%v", err)
 	}
 	events, skips := gate.Reconcile(t, c.actor(t, ""))
+	if c.Signed {
+		// What was only now found to have landed is judged at the next run, as it is on record.
+		found := slices.Clone(events)
+		signed, open := gate.Signed(t, c.actor(t, ""))
+		events = append(events, slices.DeleteFunc(signed, func(e fact.Event) bool { return len(of(found, e.Brief)) > 0 })...)
+		skips = append(skips, open...)
+	}
 	type moved struct {
 		ID      fact.ID     `json:"id"`
 		From    fact.Status `json:"from"`
@@ -280,11 +361,11 @@ func reconcile(c *Call) int {
 		Applied []moved `json:"applied,omitempty"`
 		Would   []moved `json:"wouldApply,omitempty"`
 		Held    []waits `json:"held,omitempty"`
-	}{Repo: t.Repo, Looked: t.Forge != nil && t.Forge.Missing["prs"] == "" && t.Forge.Missing["all"] == ""}
+	}{Repo: t.Repo, Looked: t.Forge.Unread("prs") == ""}
 	if t.Forge == nil {
 		out.Reason = "the forge was not read; only the local history was"
 	} else {
-		out.Reason = cmp.Or(t.Forge.Missing["all"], t.Forge.Missing["prs"], t.Forge.Missing[tree.OlderPRs])
+		out.Reason = t.Forge.Unread("prs", tree.OlderPRs)
 	}
 	if c.Token != "" {
 		c.note("--token-file is not used: the forge is read as the bound desk role")
@@ -292,14 +373,19 @@ func reconcile(c *Call) int {
 	if c.Apply && c.Forge && !out.Looked {
 		return c.fail("the merged pull requests were not read, so nothing was written: %s", out.Reason)
 	}
-	files, err := c.writer(t).Plan(events)
+	files, events, no, err := each(events, c.writer(t).Plan)
 	if err != nil {
 		return c.fail("%v", err)
+	}
+	for _, id := range slices.Sorted(maps.Keys(no)) {
+		skips = append(skips, gate.Skip{Brief: id, Verdict: gate.Verdict{Result: fact.Fail, Reasons: []gate.Reason{{Code: "problem", Detail: no.why(id), Owner: "author", Result: fact.Fail}}}})
 	}
 	witness := map[fact.ID]string{}
 	for _, e := range events {
 		if d := e.Delivery; d != nil {
 			witness[e.Brief] = cmp.Or(fmt.Sprintf("#%d", d.PR), d.Merge) + " @ " + d.Merge
+		} else if a := e.Approval; a != nil {
+			witness[e.Brief] = fmt.Sprintf("signed off on #%d", a.Issue)
 		} else if s := e.State; s != nil {
 			m := moved{ID: e.Brief, From: s.From, To: s.To, Readme: t.ByID[e.Brief].Stream.Path + "/README.md", Witness: witness[e.Brief]}
 			m.Before, m.After = rows(t, e, files)
@@ -328,7 +414,6 @@ func reconcile(c *Call) int {
 		c.say("%s", b)
 		return Yes
 	}
-	// The scheduled job quotes everything from the first line that starts "reconcile --apply:".
 	for _, part := range []struct {
 		title string
 		moved []moved
@@ -441,6 +526,14 @@ func migrate(c *Call) int {
 		}
 		checks = append(checks, list...)
 	}
+	var answers []convert.Answer
+	for _, at := range c.Many["answers"] {
+		list, err := convert.ReadAnswers(at)
+		if err != nil {
+			return c.fail("--answers: %v", err)
+		}
+		answers = append(answers, list...)
+	}
 	for _, root := range c.Roots {
 		if target == "gitlab-anchors" {
 			if code := scaffold.Refresh(root, c.DryRun, c.Out, c.Err); code != Yes {
@@ -448,7 +541,7 @@ func migrate(c *Call) int {
 			}
 			continue
 		}
-		r, err := convert.Run(c.Ctx, root, convert.Options{Dry: c.DryRun, Holds: holds, Checks: checks})
+		r, err := convert.Run(c.Ctx, root, convert.Options{Dry: c.DryRun, Holds: holds, Checks: checks, Answers: answers, Altered: c.Text["altered-checks"], Beside: c.Many["neighbour"]})
 		if r != nil {
 			c.say("%s", r)
 		}

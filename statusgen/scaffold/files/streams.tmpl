@@ -1,9 +1,14 @@
 # streams/
 
 Each initiative is a **stream** — a directory under `docs/streams/<stream>/` with a
-README (frontmatter + a brief table) and self-contained `brief-NN-*.md` files.
-Append-only registers live alongside: `FINDINGS.md` (knowledge that invalidates a
-brief) and `INTAKE.md` (raw ideas).
+README and self-contained `brief-NN-*.md` files. A brief says in its frontmatter which files it
+may change (`files:`) and what shows that it is done (`checks:`). What happens to it, from the first
+run of its checks to the sign-off, is recorded in files under `records/`; `statusgen` writes those,
+and the table of briefs in the stream's README. Edit neither by hand.
+
+Two registers live alongside, one file an entry, and no entry is ever deleted: `findings/`
+(knowledge that invalidates a brief) and `intake/` (raw ideas). `FINDINGS.md` and `INTAKE.md` are
+written from them.
 
 `statusgen` reads these to generate the `STATUS.md` board and to lint the set in CI.
 See the `{{stream}}/` stream for the shape; delete it once you have your own.

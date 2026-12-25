@@ -260,7 +260,7 @@ func landRow(t *testing.T, f *fakeForge, remote, local string, rows ...string) i
 // what makes that drift loud instead of silent.
 //
 // The source is found by walking up from the package directory to the checkout root (the first
-// ancestor holding .git). A checkout root without statusgen/readmetable.go FAILS — a moved file
+// ancestor holding .git). A checkout root without statusgen/tree/brief.go FAILS — a moved file
 // must re-point this pin, never silently skip it. Only a tree with no checkout root at all — an
 // isolated copy of tools/desk, such as a `muhar -j >1` workspace — skips, since the statusgen
 // module is simply not in it; the full checkout and CI always run the pin.

@@ -20,9 +20,10 @@ desk's deliverable is the witness (the Evidence row, the verifyrun log, the App 
 hand-edits a board cell, and the board follows the witness.
 
 **Streams that keep records.** Where `docs/streams/<stream>/records/` exists, a run is one record
-file that `statusgen verifyrun` writes and `deskevidence --run-record` lands. There the verifier's
-part of [`../../references/records.md`](../../references/records.md) replaces every step below that
-appends an Evidence row, writes an outcome record, brackets a container run or edits a table row.
+file that `statusgen verifyrun` writes and `deskevidence --run-record` lands, on GitHub with
+`--acceptance-forge`. There the verifier's part of
+[`../../references/records.md`](../../references/records.md) replaces every step below that
+appends an Evidence row, writes an outcome record or edits a table row.
 Admission, independence, tiers, sign-off cards and the landing lanes stay as this skill states them.
 
 > Bindings for your harness — which mechanism each `capability:*` names — are in
@@ -163,13 +164,9 @@ also carry this one line, verbatim and on its own line:
 for it, and neither does a paraphrase ("a verifier who did not implement the brief"): the
 fixed phrase is how a reader sees that verifier ≠ author without decoding the receipt.
 Place it after one blank line that follows the last trailer line of the witness (the
-attestation line, or on a container witness the `Admission-Bracket:` line): a line
-directly under the trailer run reads as one more table row, which stops a later clean
-re-run from clearing an earlier held entry. On a container witness the closed file's
-bracket digest covers the witness header down to the `Admission-Bracket:` line, so the
-line goes after that bracket line, never inside the bracketed span, and the closed
-file's bytes still land unchanged up to it. The line is a statement, not evidence: no
-tool reads it and anyone can write it, so credit rests only on `credit=credited`. Write
+attestation line): a line directly under the trailer run reads as one more table row, which stops
+a later clean re-run from clearing an earlier held entry. The line is a statement, not evidence: no
+tool reads it and anyone can write it, so it earns no credit. Write
 it only when it is true; a run by the implementer, or not on merged main, is void as
 verification and carries no such line. An edited record, changed source or
 changed Verify commands stops the run. The verifier edits only the brief's Evidence
@@ -195,184 +192,55 @@ and stamp but no Evidence already landed. The record admits
 Evidence only for its own brief: that brief, its stream-index row, or an outcome record
 keyed to it. Landing Evidence for any other brief refuses, even with a valid record.
 
-A runner inside a `--network none` container cannot reach the forge, so it never runs
-the check itself. The host brackets the container run instead, within one dispatch and
-with no edit to the home between the steps:
+**A stream that still keeps its briefs in tables gets no new run.** `statusgen verifyrun` answers
+"could not check: this repository is not converted yet" with exit 2 and names the command,
+`statusgen migrate records-v1`; `deskdispatch` passes that on, for `--kit verifier` before anything
+is claimed and for `--run-checks`. Report that the stream has to be converted first. The verifier does not convert it, and rows run by hand are no witness.
+`statusgen verifyrun --brief <path> --check` still reads the runs a table already holds.
 
-1. Host open: `statusgen verifyrun --open-bracket --root <home> --brief <path> --out
-   <receipt>`, with `<receipt>` outside the home. It runs the check, digests the home's
-   tree and writes the receipt. A refused check writes nothing. When the home lists Go
-   module roots in `images/verify-runner/go-module-roots.txt`, add `--module-cache
-   <dir>`, a new empty directory outside the home (never the host's own module cache):
-   the step downloads those modules there against the home's `go.sum` and prints the
-   container flags that mount the cache read-only. A failed download is could-not-check;
-   never fall back to the image's baked cache.
-2. Container run, in a container started with `--init`: `statusgen verifyrun
-   --sandbox=container-netns --brief <path> --admission-receipt <receipt>
-   --container-image-digest sha256:<64 hex> --witness <file>`, with the receipt mounted
-   read-only, the flags the open step printed, and `<file>` a new file outside the home.
-   It refuses before any row unless the mounted root digests to the receipt's tree, and
-   refuses after the rows if they changed it, writing no attestation or `Tree-Digest`.
-   Without a receipt it refuses outright.
-3. Host close: `statusgen verifyrun --close-bracket --root <home> --brief <path>
-   --admission-receipt <receipt> --witness <file>`. It re-runs the check and appends one
-   `Admission-Bracket:` line only when the check re-admits the run the witness names and
-   the home still digests to both the receipt's tree and the witness's `Tree-Digest`, read
-   only from the span ending where the line goes (a span with a second `Tree-Digest`,
-   `Container-Image` or attestation line is refused). Its
-   `witness=` value is the digest `statusgen verifyrun --bracket-digest --witness <file>`
-   prints for that bracket (`verdict=match` once closed), which the landing's on-behalf-of
-   stamp does not change.
+**A check of class `model` is the verifier's to answer.** The verifier reads the code, writes each answer
+with its place in the code to a file outside the home, and gives it with `deskdispatch --run-checks
+--answers <file>`; `references/records.md` has the format and the command that prints the questions.
+Without an answer the check stays held. The builder of the work never answers, and a person's check never goes this way.
 
-Land the closed witness file's bytes, bracket line included, as the Evidence block. A
-container row without its `Admission-Bracket` line is unattested and is not a Linux
-witness. On the landed file, `statusgen verifyrun --bracket-digest --witness <brief>` must
-report `verdict=match` and `span-lines=tree-digest:1,container-image:1,attestation:1` on that
-bracket's own `bracket=` line, and the bracket's `opened` must precede `closed`.
+**Where the checks run.** By default `statusgen verifyrun` runs them on the host, each in a
+sandbox without network. On a host that cannot make that sandbox there are two ways, and both use
+the pinned verify-runner image (`docs/release-images.md`), named `<repository>@sha256:<64 hex>` with
+its published digest, never any other well-formed value:
 
-`verdict=match` shows only that the bracket is consistent with its span, not who wrote it:
-the digest is keyless and computed from the file's own bytes. A row is credited only when
-all of these conditions hold:
+1. *A container on the host.* `statusgen verifyrun --root <home> --brief <path> --sandbox container
+   --image <repository>@sha256:<64 hex>`. statusgen starts one container for each check, with no
+   network, a read-only root and the host user's id. It fetches the Go modules itself before the
+   first check. Set `ASSAY_CONTAINER_TOOL=podman` where there is no docker.
+2. *A pod that hands its run over*, for a stream that keeps records. The host orders the run
+   (`--order`), the pod carries it out without network, token or roster (`--ordered`, `--out`), and
+   the host takes it over under the account that ordered it (`--take-over`). The steps are in
+   [`../../references/records.md`](../../references/records.md), section "A run in a pod".
 
-1. The bracket line and every span line were landed by the verifier's landing step
-   (`deskevidence`). Per line, `git blame --line-porcelain` gives an `author-mail` that is the
-   roster verifier's noreply address with its pinned numeric id, never judged by the display
-   name. A roster human does not qualify.
-2. The span's attestation matches the verifier's attestation record for that run. The whole
-   `Verification-Attestation:` line (run, source, brief, model and tier) equals the line
-   rendered from the record its `<repo>#<issue>` names. That record passes every rule
-   `ReadVerifierAttestation` applies: titled exactly `[verification-attestation] <run>`,
-   authored by the roster's dispatcher identity (distinct from the verifier), closed, never
-   edited, and carrying the dispatcher's model stamp for that model and tier. A record by any
-   other author, the verifier included, is not credit.
-3. That attestation names the brief that contains it and the source under verification.
+Start no container of your own around `verifyrun` in any other way, and mount nothing into one that
+it starts. Never use another image, a locally built binary or an unsandboxed run in place of a
+missing engine or image: record the check as could-not-run, with the reason.
 
-A bracket and span written outside the landing step, a bracketed block copied from another
-brief or an earlier source, or an attestation that does not match its record is not credit,
-even when the digest matches. Check all three with `statusgen verifyrun --bracket-digest
---witness <brief> --credit --source <40 hex>` on the landed brief: each bracket's line ends
-`credit=credited`, `credit=not-credited` or `credit=could-not-check`, with the reason on
-standard error. Credit a row only on `credit=credited`, never on `verdict=match` alone. The
-record must be in the brief's own repository and authored by the dispatcher; a login-only
-verifier match, a shallow clone, a missing roster or an unreadable record is
-`credit=could-not-check`, which is not credit. Condition 1 reads
-the commit author git records, which is author-asserted attribution, not authorization: whoever can commit
-to the brief can write the verifier's author address. The forge-attributed record in
-condition 2 is the anchor. Only server-side rules on who may push to the brief's branch
-prevent the forgery, and a verifier roster entry with no numeric id leaves condition 1
-could-not-check. A version 2 (cross-repository) receipt runs the same bracket with `--root`
-naming the deliverable home and `--brief` naming the tracking repository's brief outside it;
-every step refuses unless both repositories are named and differ and the brief holds the
-bytes the receipt admits. Open binds both trees on the host (home clean at the source,
-tracking checkout clean at the tracking source) and prints a read-only mount for each, plus
-an empty mount masking the tracking checkout's `.git`; the container refuses unless both are
-mounted read-only, that `.git` is masked, and the tracking tree digests to the receipt's
-`tracking_tree`. The witness carries one `Tracking-Tree-Digest:` line, which close checks
-and `--bracket-digest` counts (`tracking-tree-digest:1`), and close binds both trees again. `--credit` credits such a span only when both repositories pass the
-repository checks: the tracking repository, where the record lives, is the brief's own, and the
-source repository (`source-repo=`) is in the configured repository set; otherwise it answers
-`credit=not-credited`. A linked
-worktree's git directory is not mounted in the container unless the open step took
-`--git-history <dir>` and the container mounts that directory read-only as printed; without
-it, rows that need git history run on the host. Pass the `--user` flag the open step prints.
-
-When a Verify table mixes container-witnessable rows with host-only rows, assemble its
-Evidence with `statusgen verifyrun --rows <id>[,<id>...]`, which runs and records only the
-named rows under the standard witness header and prints every other row as `row <id>: not
-selected`. Run the container bracket above with `--rows` naming the container-witnessable
-rows, then a host `statusgen verifyrun --rows` naming the host-only rows. The two selections
-are **disjoint** and together cover the whole table. Either landing order works; land both
-tables in the same run before its verdict line. Before that verdict, `statusgen verifyrun
---check <brief>` must accept the whole table: every owed row is satisfied and supplemental
-rows remain explicitly uncredited. `--bracket-digest` must report `verdict=match` for the
-container bracket. Keep each emitted attestation attached to its own table. The host and
-container attestations must both name the same admission. After landing both witnesses,
-the admitted verifier submits the verified outcome and board row together with
-`deskevidence --outcome-record <record.json> --flip-verified`. Never hand-paste or fence a witness table. `--rows`
-narrows a run, never an audit: `--check` covers the whole table, the last witness for a row
-wins, and the credit rule above is unchanged. A bad selector (an unknown, empty, repeated or
-shared ID, a table with no `#` column, or `--rows` with an audit or bracket step) is refused
-before any row runs.
-
-A row in the rule-51 class (`docs/brief-rules.md` rule 51: its command is exactly a repo-wide
-`statusgen [--root .] --lint`, or `cd statusgen && go run . --root .. --lint`, with no
-`--diff-base` and no other text, and its Expect is a clean exit) is red offline wherever a
-closed brief carries an `Acceptance-Transition:` record. Run the admitted host run with
-`statusgen verifyrun --rule51`. For each such row the offline run records red, it also runs
-`--root . --lint --acceptance-forge` under the run's verifier read credential and stamps the
-row's own witness (`rule51=… forge-rc=… pin=… cred=verifier-run-read cred-digest=… stamp=…`).
-The authored command and its offline result are unchanged. `verifyrun --check` and the
-closure gate credit that row only when the stamp binds to the witness, the forge run exited 0
-with `LINT: PASS`, the pin is a release tag and the tree is clean. A prose or hand-table
-citation of a forge run is never credited.
-
-For cross-repository coverage, host witnesses bind the whole tracking tree at the
-admitted tracking-source. Any non-bookkeeping change there holds them at closure
-and every later board read, requiring a fresh admitted run. Keep summaries in prose
-or tables without Date/Runner headers, which the closure reader reserves for run
-records. Repair a malformed summary through a fresh admitted run and append its
+For a table whose run has landed, the last run of a row wins, and the admitted verifier submits the
+verified outcome and board row together with `deskevidence --outcome-record <record.json>
+--flip-verified`. Never hand-paste or fence a witness
+table. Keep summaries in prose or tables without Date/Runner headers, which the closure reader
+reserves for run records. Repair a malformed summary through a fresh admitted run and append its
 native evidence and verdict through `deskevidence`; retain the earlier record.
 
-With `--acceptance-record`, execute the protected host rows in **one** host invocation on a
-clean committed source, before inserting uncommitted Evidence. Include every supplemental
-row so the producer records `author-added; no acceptance credit`. Select these host rows
-with `--rows`; use `--acceptance-forge` when the descriptor names an approved transition.
-An admitted run reads that approval only with a read-only verifier credential it mints for
-itself through `desktoken` on `PATH`, and revokes when the run ends. It ignores `GH_TOKEN` and
-the stored login, and with no such credential the read is could-not-check.
-A chain descriptor carries `Acceptance-Transition: link=<k> amendment=<sha> approval=<url>`
-for each contiguous link after the one `Verification-Table:` line. Draft each link's
-exact v2 payload for the driver; never post an approval. Link 1 alone may retain a v1
-approval under its existing rules. The shared plan derives `Command`, `Expect` or
-`Command+Expect` changes, and every original witness must follow the final amendment.
-For a whole plain-shell replacement in an automated `sh` check, inspect both
-raw Git cells and draft the explicit v2 `ID:PlainCommand` token. Every other
-cell must match. Legacy approvals and `ID:Command` keep their existing scope.
-For a previously ambiguous multi-span command, draft v2 `ID:CommandMarker`
-only if adding the visible `cmd:` prefix and one space is the entire change.
-Check the exact prior and amended rows under docs/protected-paths.md.
-Preserve the original expectations, obligations and independent execution.
-For a row whose Env cell alone changes, draft the v2 `ID:Env` token for every
-changed row. Its other cells stay byte-identical, so Env never shares a link with
-another column. A v1 or legacy approval cannot carry it. An `Env` link may add the
-`Env` column to a table without one; unnamed rows then take an empty cell,
-which `--lint` refuses on a `check` or `check:cluster` row, so name every such
-row in that link.
-For a row whose execution class changes (for example `check` to `gate:model`),
-draft the v2 `ID:Class` token, or `ID:Class+Expect` when its Expect changes in the
-same link. Command, shell, Env and obligation words stay fixed, a `gate:human` row
-keeps its class, and a v1 or legacy approval cannot carry either token.
-Then bracket the disjoint container-witnessable rows on that same source and land the
-closed witness through the sanctioned Evidence path. The selections together cover the
-whole protected table, and the assembled run carries exactly one `Verification-Table:`
-descriptor. A second protected host invocation duplicates that descriptor or moves its
-source and cannot close. Container execution may precede the host invocation if its
-witness remains outside the home and the home stays clean; inserting it first makes the
-protected host execution refuse. Never rewrite witness cells or receipt fields to make
-sources agree. Outside a transition bracket, container rows execute the current table, so a row whose current definition
-differs from its owed original definition still needs the existing protected acceptance
-route; mixed assembly does not exempt that obligation. The whole-table audit and bracket
-credit checks above remain mandatory.
+**What a table can no longer show.** Four kinds of run were possible only for Verify tables and are
+gone from statusgen: a run inside an admission bracket, a run under an acceptance record, a run for
+a brief in another repository, and a lint row stamped with a read of the forge. Where a brief needs
+one, record the row as could-not-run and report that its stream has to be converted first, with
+`statusgen migrate records-v1`. The verifier does not convert it. A container row that an earlier
+bracket covered stays in the brief as history; where its credit matters, run the check again.
 
-A protected or transition record may instead run inside a closed **container-netns transition bracket** opened and closed with the same `--acceptance-record` descriptor.
-The host steps plan through the canonical protected-acceptance evaluator and re-read
-transition approval with `--acceptance-forge`; the container refuses that forge flag.
-Inside the bracket the container executes the receipt's planned table, not the current
-table, preserving every unamended Command and Expect and marking supplemental rows
-`author-added; no acceptance credit`. Close re-plans and compares the descriptor,
-source, exact table, changes and witness commands before appending the bracket.
-`deskdispatch --check-verifier` runs only on the dispatch host; checking on another
-runtime still refuses `environment changed since admission: runtime`. Never re-admit
-inside the runner. Under cross-repository transition admission (a version-2 binding),
-cross-repository admission may carry the record on the host and in the bracket: the plan comes from the tracking
-checkout, clean at the bound tracking commit and holding the bound brief bytes before and
-after planning; the approval is read from the binding's tracking repository (an `origin`
-naming another repository refuses before any forge read); the rows run in the deliverable
-home. `--in-container` and `--check` with the record still refuse, as does `--fail-first`
-under cross-repository admission. Protected container execution requires explicit `--root` and
-runs `--fail-first` for the complete comparison of an approved transition; flags and limits
-are in `docs/protected-paths.md`. Credit is unchanged: `credit=credited` only, never digest match
-alone. Independent whole-table verification and human closure gates remain required.
+- *Lint of the whole repository.* A check has no login. Where such a row stops on an approval it
+  could not read, quote the line that says so and record could-not-run. Never add a remote, a
+  credential or network access to the sandbox, and never replace the result by a lint run of your own.
+- *A changed check.* In a converted stream a changed check of a delivered brief needs a second
+  person's approval (`statusgen check-change`), and the check runs again. Never draft the approving
+  comment as given, and never edit a run.
 
 On failed pre-work stamping, no verifier prompt is emitted and the claim is released.
 Keep the retained worktree for recovery; return its real dispatch receipt to the coordinator
@@ -597,57 +465,29 @@ hold. The SHA recorded in Evidence is the one the cross-check confirmed, not the
 - **The emitted verifier kit owns command preflight, row coverage and verdict spelling.**
   Its sections 2 and 5 carry the execution procedure; dispatch it verbatim. This desk checks
   the returned accounting and routes the outcome as described below.
-- **Run `statusgen verifyrun --brief <path>` — it IS the execution witness, not an optional extra.**
+- **Run the checks through `statusgen verifyrun`: it IS the execution witness, not an optional extra.**
   verifyrun re-executes each Verify row in a fresh subshell at the repo root and writes back the
   command, exit code, an output hash, the date and the runner identity; that witness table is what
   turns an Evidence row from prose into something a reviewer can re-run and compare.
-  In a `--network none` container, run it only inside the admission bracket (§Pre-work
-  admission); the closed witness file, `Admission-Bracket` line included, is what lands.
+  Where the host has no working sandbox, §Pre-work admission names the two other ways.
   A `verified`/`done` closure this branch makes with no witness for a Verify row is a hard lint
   PROBLEM, not the softer per-stream NOTICE the inherited backlog still gets.
-- **Fail-first: a risk-bearing row must red on the base.** When the table has a risk-bearing row
-  (any `risk:` answer `yes`, or a row tagged risk-bearing, live, mutating or end-to-end), run
-  `statusgen verifyrun --brief <path> --fail-first` before landing the Evidence, not the plain
-  run. It checks a base out into a temporary worktree, runs each risk-bearing row there with the
-  same sandbox and `--ci` mode as the head run, then runs the table at head, and the witness
-  gains a `Base` column (`base=<sha> red|green|absent|unproven · head=<sha>`) as its LAST column. A row
-  green at base and at head is **non-discriminating**: it passes with or without the change, so
-  it proves nothing about it. `absent` is a row that could not run at base but needs the PASS
-  line of a Go test the base does not name; the gate reads it as red (docs/verify-row-strength.md).
-  **Name the delivering commit.** The default base is the merge-base of HEAD and `origin/main`.
-  In this desk's flow the change is already merged, so the default base already CONTAINS the
-  change and every row would be green. Pass `--delivering-commit <oid>`, where `<oid>` is the
-  commit that delivered the change on main. Resolve it from the forge, not from memory:
-  `gh pr view <N> --json mergeCommit --jq .mergeCommit.oid` names it, for a merge commit or a squash
-  merge. The runner checks that it is HEAD or an ancestor of HEAD, is on main's history (the
-  merge-base or an ancestor of it), and has a parent, runs the base
-  at its first parent, and records `· delivering=<sha>` in the Base cell. A `--base` passed beside
-  it must name that same parent.
-  **What the check does not prove.** With no delivering commit, the runner and the lint accept only
-  the merge-base itself; an older ancestor, a base on the branch, HEAD and an object this clone does
-  not hold are refused (after a merge the merge-base is HEAD, so the default base is refused too).
-  An Evidence branch cut after the merge has a merge-base that holds the change but is not HEAD:
-  the code accepts that base, so naming the delivering commit after a merge is YOUR step, not
-  the lint's. With one, the base must be exactly the delivering commit's first parent, and
-  the base or the delivering commit must hold the brief file at its current path, so a brief the
-  delivering change added stays closable while a commit from before the brief is refused. When only
-  the delivering commit holds the brief, the base is the pre-brief tree; that is accepted, so a
-  wrong `delivering=` there is caught only by a reviewer reading it against the PR. The lint
-  does NOT check that the delivering commit you named is the one that delivered THIS change: that
-  is your attestation, and the Base cell is self-attested Evidence text like every witness cell.
-  So take the pull request's own merge or squash commit, never a convenient one, and if you cannot
-  resolve the delivering change, record the row `unproven` rather than guess. Only the LATEST
-  witness for a row counts, and it must be for the row's current command: a later plain run, or an
-  edited command, drops the fail-first record.
-  Exit 1 means at least one risk-bearing row is non-discriminating. That is a VERIFY: FAIL on the
-  row, not on the code: route it back to the implementer to strengthen the row
-  (`docs/verify-row-strength.md`). Never land a closure on it. Exit 2 means a row could not run at
-  base, which is could-not-check, not a pass. The lint refuses a new closure whose risk-bearing row
-  has no current fail-first witness, is non-discriminating, or names a base that is neither the
-  merge-base nor the parent of a recorded delivering commit on the default branch's history.
-  **Side effects run twice.** A live, mutating or end-to-end row is executed once more at base,
-  so read each such row for side effects before running fail-first; a row that cannot safely run
-  twice is recorded `unproven` with its reason, never skipped silently.
+- **Fail-first: a risk-bearing check must fail without the work.** Such a check (any `risk:` answer
+  `yes`, or a tag risk-bearing, live, mutating or end-to-end) is run a second time by
+  `statusgen verifyrun`, at the first parent of the commit that delivered the change.
+  **Name the delivering commit** with `--delivering-commit <oid>` where no record does, and add
+  `--fail-first`, so that the run stops when nothing names it. Take the pull request's own merge or
+  squash commit and resolve it from the forge, not from memory:
+  `gh pr view <N> --json mergeCommit --jq .mergeCommit.oid` names it. The lint does not check that
+  the commit you name delivered THIS change; that is your statement, and a reviewer compares it
+  with the pull request. If you cannot resolve it, the brief stays short of `verified`; never guess.
+  A check that passes at the parent too is **non-discriminating**: it proves nothing about the
+  change. That is a VERIFY: FAIL of the check, not of the code: route it back to the implementer to
+  strengthen it (`docs/verify-row-strength.md`). Never land a closure on it. A check that cannot run
+  at the parent is could-not-check, not a pass.
+  **Side effects run twice.** Read each live, mutating or end-to-end check for side effects before
+  the run. One that cannot safely run twice is recorded `unproven` with its reason, never skipped
+  silently.
 - **Tier — the two-stamp model.** The routine drain runs at the **LOCAL SESSION MODEL, never a
   stronger external/paid tier** (human:<name>, 2026-07-15). A risk-clear brief (gate `model`, all
   risk answers `no`) is the normal path and most of the queue, and the local tier is its only
@@ -882,10 +722,7 @@ The verb derives the dated stamp from the admitted PASS and commits the record a
 together on a pinned GitHub branch head. For other briefs, including human-gated and irreversible
 work, wait until the authorized transition has landed. The ordinary `--outcome-record` form
 checks that the target branch already holds the verified or done closure. Both forms run
-the landed-tree closure check described under **Landing** below. If the Verify table itself
-requires clean repo-wide lint, credit that row only under brief rule 51, with a clean
-host run at the witnessed revision using the pinned statusgen and `--acceptance-forge`.
-Before writing,
+the landed-tree closure check described under **Landing** below. Before writing,
 refresh only the brief in the verifier home from the target branch
 (`git -C <home> fetch origin <branch>`, then `git -C <home> show FETCH_HEAD:<path> > <home>/<path>`).
 Use the full `git -C <home> rev-parse FETCH_HEAD` as the record's Evidence commit SHA.
@@ -1024,7 +861,7 @@ where admission is checked. The admitted forms are:
 - Verified flip and outcome record: `--outcome-record <absolute file outside the home> --flip-verified`
   after the strict PASS Evidence lands on the same branch.
 For GitHub, pass `--acceptance-forge` explicitly on every form and on `deskevidence flip`
-on the host. The full landed closure lint may need fresh corroboration of an approved
+on the host. On a stream that keeps records, flip asks the forge without the flag too. The full landed closure lint may need fresh corroboration of an approved
 transition; the emitted outcome command carries that permission too. An outcome record
 refuses on a lint PROBLEM naming the brief it closes or naming no brief; a PROBLEM naming
 another brief prints as a notice and is that brief's to fix, never this record's to block.

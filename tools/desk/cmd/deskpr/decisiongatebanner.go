@@ -74,7 +74,7 @@ func readBannerBrief(root, stream, nn string) (info bannerBriefInfo, ok bool) {
 	}
 	end := -1
 	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
+		if strings.TrimRight(lines[i], " \t\r") == "---" {
 			end = i
 			break
 		}

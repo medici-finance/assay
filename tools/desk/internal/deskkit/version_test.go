@@ -204,7 +204,7 @@ func ldflagsAssignment(code []string) (string, int) {
 }
 
 // TestVersionStampedFromReleaseWorkflow is the workflow assertion for the
-// desk-tools release stamp (mirrors statusgen/version_test.go's "release
+// desk-tools release stamp (mirrors statusgen/wiring/releasestamp_test.go's "release
 // workflow stamps the tag" subtest). The `-X …deskkit.ReleaseTag=$RELEASE_TAG`
 // stamp is the whole mechanism that maps a running desk-tools binary back to
 // its release; a release built without it ships binaries that answer "dev" and

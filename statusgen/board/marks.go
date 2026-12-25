@@ -5,14 +5,21 @@ import (
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
 // passed: every check has a passing current answer, and the runs that gave them were called a pass.
-// A run can pass each check and still be held, by whoever ran it, for a reason no check covers.
-func passed(b *tree.Brief) bool {
-	r, _ := b.State.Covered(b.Checks)
-	last, _, _ := verdict(b)
+// A run can pass each check and still be held, by whoever ran it, for a reason no check covers. A
+// pass on code that no commit holds is no pass of the work.
+func passed(b gate.Counted) bool {
+	for _, e := range b.State.ByCheck {
+		if e.Run.Edited() {
+			return false
+		}
+	}
+	r, _ := b.Covered()
+	last, _, _ := verdict(b.Brief)
 	return r == fact.Pass && last == fact.Pass
 }
 
@@ -33,8 +40,11 @@ func (m Marks) String() string {
 	return s
 }
 
-// MarksOf reads the record behind a verified or done brief.
-func MarksOf(b *tree.Brief) (m Marks) {
+// Marks says it of one brief of the board.
+func (b *Board) Marks(br *tree.Brief) Marks { return marksOf(b.gate.Counted(br).Brief) }
+
+// marksOf reads the record behind a verified or done brief. It is given the brief as the gate counts it.
+func marksOf(b *tree.Brief) (m Marks) {
 	if !closed(b.State.Status) {
 		return m
 	}

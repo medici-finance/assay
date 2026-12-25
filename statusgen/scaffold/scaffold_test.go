@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,7 +59,7 @@ func TestWhichJobFile(t *testing.T) {
 	for _, c := range []struct{ origin, forge, want string }{
 		{"", "", github},
 		{"https://github.com/o/n.git", "", github},
-		{"git@gitlab.com:o/n.git", "", gitlab},
+		{"git" + "@gitlab.example.com:o/n.git", "", gitlab},
 		{"https://git.example.org/o/n", "", ""},
 		{"https://git.example.org/o/n", "gitlab", gitlab},
 		{"/srv/git/n", "", ""},
@@ -167,5 +168,82 @@ func TestAnchorsAreRefreshed(t *testing.T) {
 	}
 	if len(Stale("statusgen-regen:\n  script: []\n", "v1")) != 1 {
 		t.Error("a job file from before the anchors is not noticed")
+	}
+}
+
+// TestTheGateReadsTheForge runs the step that installs deskread: only the pinned bytes get in, and
+// they land beside statusgen, for it starts no other one.
+func TestTheGateReadsTheForge(t *testing.T) {
+	raw, err := files.ReadFile("files/github.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		On struct {
+			Change struct{ Types []string } `yaml:"pull_request"`
+		}
+		Jobs map[string]struct {
+			Steps []struct {
+				Name, Run string
+				Env       map[string]string
+			}
+		}
+	}
+	if err := yaml.Unmarshal(bytes.ReplaceAll(raw, []byte("{{>boardadd}}"), nil), &wf); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"opened", "synchronize", "reopened", "ready_for_review", "edited"} {
+		if !slices.Contains(wf.On.Change.Types, kind) {
+			t.Errorf("no run on %s, so a check stays green from an earlier text", kind)
+		}
+	}
+	step, last := "", wf.Jobs["decision-gate"].Steps
+	for _, s := range last {
+		if strings.HasPrefix(s.Name, "Install pinned deskread") {
+			step = s.Run
+		}
+	}
+	if s := last[len(last)-1]; s.Env["DESKREAD_CI_WORKFLOW_TOKEN"] == "" || !strings.Contains(s.Run, "--ci-workflow-token") {
+		t.Errorf("the gate reads the forge with no token: %+v", s)
+	}
+	dir := t.TempDir()
+	sh := func(script string) (string, error) {
+		cmd := exec.Command("bash", "-c", script)
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "RUNNER_TEMP="+dir)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := sh(`set -e; mkdir bin assay-bin in; echo reads > in/deskread; tar -C in -czf a.tar.gz .
+printf '#!/bin/sh\nfor o; do :; done; cp a.tar.gz "$o"\n' > bin/gh; chmod +x bin/*`); err != nil {
+		t.Fatal(out)
+	}
+	step = strings.ReplaceAll(step, "/tmp/", dir+"/")
+	const pin = `echo "desk-tools-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/^x86_64$/amd64/; s/^aarch64$/arm64/').tar.gz v1 `
+	for _, c := range []struct {
+		pin string
+		ok  bool
+	}{{":", false}, {pin + `$(printf x | shasum -a 256 | cut -c1-64)" > .assay-versions`, false}, {pin + `$(shasum -a 256 a.tar.gz | cut -c1-64)" > .assay-versions`, true}} {
+		out, err := sh("set -e; touch .assay-versions; " + c.pin + "\n" + step)
+		if _, no := os.Stat(filepath.Join(dir, "assay-bin", "deskread")); (err == nil) != c.ok || (no == nil) != c.ok {
+			t.Errorf("%s: %v\n%s", c.pin, err, out)
+		}
+	}
+}
+
+// A tool that starts another one takes it only from a folder nobody else can write, and on a hosted
+// runner /usr/local/bin is not one.
+func TestToolsLieInAFolderOfTheJob(t *testing.T) {
+	for name, want := range map[string]int{"github.tmpl": 4, "gitlab.tmpl": 1} {
+		body, n := text(name), 0
+		for _, l := range strings.Split(body, "\n") {
+			if l = strings.TrimSpace(l); strings.Contains(l, "install -m 0755 ") {
+				if n++; strings.Contains(l, "sudo") || !strings.Contains(l, ` "$bin/`) && !strings.Contains(l, ` "${RUNNER_TEMP}/assay-bin/`) {
+					t.Errorf("%s: %s", name, l)
+				}
+			}
+		}
+		if n != want || strings.Contains(strings.ReplaceAll(body, "can write /usr/local/bin.", ""), "/usr/local/bin") {
+			t.Errorf("%s: %d installs", name, n)
+		}
 	}
 }

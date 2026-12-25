@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -24,11 +24,6 @@ const evidence = "\n## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `t
 type fixture struct {
 	*testing.T
 	dir string
-}
-
-// noreply is the forge's commit address of the account with this id and login.
-func noreply(id int, login string) string {
-	return fmt.Sprintf("%d+%s@users.noreply.github.com", id, login)
 }
 
 func (f fixture) write(p, text string) {
@@ -63,7 +58,7 @@ func board(t *testing.T, briefs ...[3]string) fixture {
 
 func (f fixture) git(args ...string) {
 	f.Helper()
-	c := exec.Command("git", append([]string{"-C", f.dir, "-c", "user.name=w", "-c", "user.email=" + noreply(7, "w")}, args...)...)
+	c := exec.Command("git", append([]string{"-C", f.dir, "-c", "user.name=w", "-c", "user.email=7+w@users.noreply." + "github.com"}, args...)...)
 	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 	if out, err := c.CombinedOutput(); err != nil {
 		f.Fatalf("git %v: %s", args, out)
@@ -98,42 +93,39 @@ func TestWhoIsDue(t *testing.T) {
 		[3]string{"implemented", "", run("PASS", "PASS") + strings.ReplaceAll(run("FAIL", "FAIL"), "2026-11-02", "2026-11-03")},
 	)
 	tr := f.load()
-	got := Plan(tr, Acceptance, "")
-	if want := []string{"<!-- verify-gate: a/01 -->", "<!-- verify-gate: a/02 -->", "<!-- verify-gate: a/07 -->"}; !slices.Equal(markers(got), want) {
+	got := Plan(tr, Acceptance, "", trust)
+	if want := []string{"<!-- verify-gate: a/01 -->", "<!-- verify-gate: a/02 -->"}; !slices.Equal(markers(got), want) {
 		t.Fatalf("got %q", markers(got))
 	}
-	if got[0].Adjudicate || got[1].Adjudicate || !got[2].Adjudicate {
-		t.Error("only a verified brief with a held check needs a ruling first")
-	}
-	if n := len(Plan(tr, Decision, "")); n != 6 {
+	if n := len(Plan(tr, Decision, "", trust)); n != 6 {
 		t.Errorf("%d decisions: a brief with its own decision issue, or not built yet, needs none", n)
 	}
 	b := tr.ByID["a/02"]
-	if b.Gate = "model"; slices.Contains(markers(Plan(tr, Acceptance, "")), "<!-- verify-gate: a/02 -->") {
+	if b.Gate = "model"; slices.Contains(markers(Plan(tr, Acceptance, "", trust)), "<!-- verify-gate: a/02 -->") {
 		t.Error("a model gate asks nobody")
 	}
 }
 
 func TestCard(t *testing.T) {
 	f := board(t, [3]string{"implemented", "", run("PASS", "PASS") + "\nBuilt in [#9](https://github.com/o/n/pull/9).\n"})
-	c := Plan(f.load(), Acceptance, "")[0]
+	c := Plan(f.load(), Acceptance, "", trust)[0]
 	if c.Brief != "c:self:a:01" || c.Title != "verify-gate: c:self:a:01 — T 01" || !slices.Equal(c.Labels, []string{"verify-gate"}) || !strings.HasPrefix(c.Body, c.Marker+"\n\n<!-- assay-card: {") {
 		t.Errorf("%+v", c)
 	}
 	_, line, _ := strings.Cut(c.Body, "<!-- assay-card: ")
 	line, _, _ = strings.Cut(line, " -->\n")
 	var g Gate
-	if err := json.Unmarshal([]byte(line), &g); err != nil || g != *c.Gate || g.Brief != "c:self:a:01" || g.Local != "a/01" || g.Repository != "o/n" ||
+	if err := json.Unmarshal([]byte(line), &g); err != nil || !reflect.DeepEqual(g, *c.Gate) || g.Brief != "c:self:a:01" || g.Local != "a/01" || g.Repository != "o/n" ||
 		len(g.SourceRevision) != 40 || g.VerifyRevision != "0123456789ab" || g.Unavailable != "" {
 		t.Errorf("%v %+v", err, g)
 	}
-	for _, want := range []string{"[#9](https://github.com/o/n/pull/9)", "> **Why this work exists:** because", "customer.", "| 1 | `true` | exit 0 |", "Only a human closer is honored."} {
+	for _, want := range []string{"[o/n#9](https://github.com/o/n/pull/9)", "## T 01\n\n**Closing this card marks the work done.**", "**Risks: customer.**\n\n> money\n", "**The one check passed, on 2 Nov 2026.**\n\n<details>", "| 1 | pass | true: exit 0 |", "> | 1 | \\`true\\` | exit 0 |", "> **Why this work exists:** because", "`approve a/01 delivery`"} {
 		if !strings.Contains(c.Body, want) {
-			t.Errorf("the body lacks %q", want)
+			t.Errorf("the body lacks %q: %s", want, c.Body)
 		}
 	}
-	raw, err := json.Marshal(Plan(f.load(), Acceptance, ""))
-	again, err2 := json.Marshal(Plan(f.load(), Acceptance, ""))
+	raw, err := json.Marshal(Plan(f.load(), Acceptance, "", trust))
+	again, err2 := json.Marshal(Plan(f.load(), Acceptance, "", trust))
 	if errors.Join(err, err2) != nil || string(raw) != string(again) {
 		t.Error("two runs differ")
 	}
@@ -143,7 +135,7 @@ func TestCard(t *testing.T) {
 	}
 
 	f.write("docs/streams/a/brief-01-x.md", strings.Replace(read(t, f, "docs/streams/a/brief-01-x.md"), "because", "changed", 1))
-	if g := Plan(f.load(), Acceptance, "")[0].Gate; g.SourceRevision != "" || g.SourceURL != "" || g.Unavailable == "" {
+	if g := Plan(f.load(), Acceptance, "", trust)[0].Gate; g.SourceRevision != "" || g.SourceURL != "" || g.Unavailable == "" {
 		t.Errorf("an edit that is not committed has no source revision: %+v", g)
 	}
 }
@@ -167,11 +159,11 @@ func TestOpenCardsAreRecognised(t *testing.T) {
 		"<!-- verify-gate: a/01":                1,
 		"<!-- verify-gate: > a/01 --> a/01 -->": 1,
 	} {
-		if got := Plan(tr, Acceptance, open); len(got) != n || got == nil {
+		if got := Plan(tr, Acceptance, open, trust); len(got) != n || got == nil {
 			t.Errorf("%q: %d cards, want %d", open, len(got), n)
 		}
 	}
-	if Plan(tr, Decision, "<!-- needs-decision: c:self:a:01 -->")[:0] == nil || len(Plan(tr, Decision, "<!-- needs-decision: c:self:a:01 -->")) != 0 {
+	if Plan(tr, Decision, "<!-- needs-decision: c:self:a:01 -->", trust)[:0] == nil || len(Plan(tr, Decision, "<!-- needs-decision: c:self:a:01 -->", trust)) != 0 {
 		t.Error("an open decision is asked again")
 	}
 }
@@ -195,20 +187,27 @@ func TestNativeCard(t *testing.T) {
 	by := fact.Actor{Login: "checker", UID: 7, Kind: "app"}
 	record(fact.Event{Kind: fact.KDelivery, At: now.Add(-3 * time.Hour), By: by, Commit: commit, Delivery: &fact.Delivery{Repo: "o/n", PR: 9, Merge: commit, Author: by}})
 	record(fact.Event{Kind: fact.KState, At: now.Add(-3 * time.Hour), By: by, State: &fact.StateChange{To: fact.Implemented, From: fact.Todo}})
-	if got := Plan(f.load(), Acceptance, ""); len(got) != 0 {
+	if got := Plan(f.load(), Acceptance, "", trust); len(got) != 0 {
 		t.Errorf("nothing was run, so there is nothing to accept: %q", markers(got))
 	}
 	pass := func(hash string, at time.Time) fact.Event {
 		return fact.Event{Kind: fact.KRun, At: at, By: by, Commit: commit, Run: &fact.Run{Verdict: fact.Pass, Checks: []fact.CheckResult{{ID: "1", Hash: hash, Result: fact.Pass}}}}
 	}
 	record(pass(fact.Digest("another check"), now.Add(-2*time.Hour)))
-	if got := Plan(f.load(), Acceptance, ""); len(got) != 0 {
+	if got := Plan(f.load(), Acceptance, "", trust); len(got) != 0 {
 		t.Error("a pass of another check text is no pass of this one")
 	}
 	record(pass(check.Hash(), now.Add(-time.Hour)))
-	got := Plan(f.load(), Acceptance, "")
+	got := Plan(f.load(), Acceptance, "", trust)
 	if len(got) != 1 || !strings.Contains(got[0].Body, `true \| cat`) || !strings.Contains(got[0].Body, "| 1 | pass |") || got[0].Gate.VerifyRevision != commit {
 		t.Errorf("%+v", got)
+	}
+	// Of two runs the card names the one that the gate counts, and none where it counts none.
+	for _, c := range []Answer{{ID: "1", Code: Passed, At: now.Add(-2 * time.Hour), Commit: "older"}, {ID: "1", Code: "own-work", At: now, Commit: "newer"}} {
+		want := map[bool]string{true: c.Commit}[c.Code == Passed]
+		if got := Plan(f.load(), Acceptance, "", signs{trusting{func([]Answer) []Answer { return []Answer{c} }}}); len(got) != 1 || got[0].Gate.VerifyRevision != want {
+			t.Errorf("%s: %+v, want %q", c.Code, got, want)
+		}
 	}
 }
 
@@ -219,14 +218,14 @@ func TestLongCardsKeepWhatMatters(t *testing.T) {
 			fill = "\U0001F600"
 		}
 		long := open + strings.Repeat(strings.Repeat(fill, 99)+"\n", 900)
-		body := fit("HEAD\n", []string{long, "short\n", long}, "TAIL: only a human closes this.\n", "LINK")
+		body := fit("HEAD\n", []string{fold("A", words(long)), "short\n", fold("B", words(long))}, "TAIL: only a human closes this.\n", "LINK")
 		if n := size(body); n > bodyLimit || n < bodyLimit*9/10 {
 			t.Errorf("%s: %d characters", name, n)
 		}
 		if !strings.HasPrefix(body, "HEAD\n") || !strings.HasSuffix(body, "TAIL: only a human closes this.\n") || !strings.Contains(body, "short\n") || strings.Count(body, "LINK") != 2 {
 			t.Errorf("%s: a part that must stay is gone", name)
 		}
-		if strings.Count(body, "```")%2 != 0 || strings.Count(body, "<!--") != strings.Count(body, "-->") || strings.Count(body, "<pre>") != strings.Count(body, "</pre>") {
+		if strings.Contains(body, "```") || strings.Contains(body, "<!--") || strings.Contains(body, "<pre>") || strings.Count(body, "<details>") != 2 || strings.Count(body, "</details>") != 2 {
 			t.Errorf("%s: the cut leaves it open and hides the text below", name)
 		}
 	}
@@ -253,11 +252,11 @@ func TestWatchdog(t *testing.T) {
 
 func TestQueue(t *testing.T) {
 	f := board(t, [3]string{"verified", "", run("PASS", "PASS")}, [3]string{"implemented", "", run("PASS", "PASS")}, [3]string{"todo", "", ""})
-	if d := Queue(f.load(), now, nil); d.State != "awaiting" || d.Awaiting != 2 || d.Verified != 1 || d.Implemented != 1 || d.AgesKnown || d.Oldest != "" {
+	if d := Queue(f.load(), trust, now, nil); d.State != "awaiting" || d.Awaiting != 2 || d.Verified != 1 || d.Implemented != 1 || d.AgesKnown || d.Oldest != "" {
 		t.Errorf("without a log no age is known: %+v", d)
 	}
 	f.write("docs/streams/.history.jsonl", `{"ts":"2026-10-30T09:00:00Z","brief":"a/02","from":"todo","to":"implemented"}`+"\n"+`{"ts":"2026-11-02T10:00:00Z","brief":"a/01","from":"implemented","to":"verified"}`+"\n")
-	d := Queue(f.load(), now, nil)
+	d := Queue(f.load(), trust, now, nil)
 	if !d.AgesKnown || d.Oldest != "4d" || d.rows[0].ID != "a/02" {
 		t.Errorf("%+v", d)
 	}
@@ -268,10 +267,10 @@ func TestQueue(t *testing.T) {
 	if want := `{"date":"2026-11-03","state":"awaiting","awaiting_count":2,"wip_implemented":1,"wip_verified":1,"oldest_age":"4d","ages_known":true}`; err != nil || string(raw) != want {
 		t.Errorf("%s", raw)
 	}
-	if d := Queue(nil, now, errors.New("no")); d.State != "could-not-check" || !strings.Contains(d.Text(now), "UNKNOWN") {
+	if d := Queue(nil, nil, now, errors.New("no")); d.State != "could-not-check" || !strings.Contains(d.Text(now), "UNKNOWN") {
 		t.Errorf("a board that was not read is not a clear queue: %+v", d)
 	}
-	if d := Queue(board(t, [3]string{"todo", "", ""}).load(), now, nil); d.State != "clear" {
+	if d := Queue(board(t, [3]string{"todo", "", ""}).load(), trust, now, nil); d.State != "clear" {
 		t.Errorf("%+v", d)
 	}
 }
@@ -284,7 +283,7 @@ func TestAHoldLetsNoCardCloseTheBrief(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := Plan(tr, Acceptance, ""); len(got) != want {
+			if got := Plan(tr, Acceptance, "", trust); len(got) != want {
 				t.Errorf("%s with %q: %d cards, want %d", status, hold, len(got), want)
 			}
 		}

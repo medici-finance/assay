@@ -50,7 +50,7 @@ func TestFiles(t *testing.T) {
 		{"files: `a/b.go`\nmore words", "a/b.go", "files-cut-short"},
 		{"files: `README.md`", "README.md", ""},
 		{"files: `a/b.go`, `b_test.go`", "a/b.go", "files-no-directory"},
-		{"files: `a/*.go`, `~/.x.go`, `demo/02`, the usual ones", "", "files-pattern files-outside files-two-words files-word"},
+		{"files: `a/*.go`, `~" + "/x.go`, `demo/02`, the usual ones", "", "files-pattern files-outside files-two-words files-word"},
 		{"files: `a/b.go", "", "files-unclosed"},
 		{"files: none (a decision)", "", ""},
 		{"nothing: here", "", ""},
@@ -64,6 +64,36 @@ func TestFiles(t *testing.T) {
 		}
 		if got := strings.Join(prob, " "); got != c.prob {
 			t.Errorf("%q: prob %q, want %q", c.in, got, c.prob)
+		}
+	}
+}
+
+func TestInputs(t *testing.T) {
+	for in, want := range map[string][]string{
+		"files: `a/b.go`": nil,
+		"inputs:":         {},
+		"inputs: `a/b.go`, ./c/ — and `d/e.go`": {"a/b.go", "c/"},
+		"inputs:\n- a/b.go\n- `a/*.go`\nfacts:": {"a/b.go", "a/*.go"},
+		"inputs: `a/b.go":                       {"`a/b.go"},
+	} {
+		got := Inputs("## Context\n" + in + "\n\n## Task\ninputs: t/t.go\n")
+		if (got == nil) != (want == nil) || !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTags(t *testing.T) {
+	for cell, want := range map[string]string{
+		"check:ci +mutation": "ci mutation ",
+		"check +banana flow": "host banana flow ",
+		"+banana":            "host banana ",
+		"vibes +banana":      "vibes banana vibes",
+	} {
+		var v verifyRow
+		bad := v.setClass(cell, "")
+		if got := v.Class + " " + strings.Join(v.Tags, " ") + " " + bad; got != want {
+			t.Errorf("%q: %q, want %q", cell, got, want)
 		}
 	}
 }
@@ -546,6 +576,64 @@ func TestUnreadAfterRecorded(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}
+
+// A check that is not read must not look like fewer checks.
+func TestHiddenChecks(t *testing.T) {
+	const head, one, two = "## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n", "| 1 | check:ci | `true x` | exit 0 |\n", "| 2 | check:ci | `make` | exit 0 |\n"
+	for body, want := range map[string]bool{
+		head + one + "\n<!-- never closed\n\n" + two + "\n## Evidence\n":            true,
+		head + one + "\n```\n" + two + "\n## Evidence\n":                            true,
+		head + one + "\n<!-- closed -->\n\n```\nx <!--\n```\n\n## Evidence\n\n<!--": false,
+		head + one + "\nWrite `<!--` for a comment.\n":                              false,
+
+		head + one + "\nA line between.\n\n" + two + "\n## Evidence\n":                              true,
+		head + one + "\n2 | check:ci | `make` | exit 0\n":                                           true,
+		head + one + "\n| # | Check | Expect |\n|---|---|---|\n| 2 | `make` | exit 0 |\n":           true,
+		head + one + "\n| # | Command |\n|---|---|\n| 2 | `make` |\n":                               true,
+		head + one + "| 1 | check:ci | `make` | exit 0 |\n":                                         true,
+		head + one + "\n| 2 | check:ci | `make` | exit 0 |\n|---|---|---|---|\n":                    true,
+		head + one + "\n| Failure mode of the work | Caught by |\n|---|---|\n| it is empty | 1 |\n": false,
+		head + one + "\n| Row | The mutation that must redden it |\n|---|---|\n| 1 | drop x |\n":    false,
+		head + one + "\n## Evidence\n\n| 2 | loose |\n":                                             false,
+		head + one + two + "\nIt reads `a | b` and 2 of 3 | 4.\n":                                   false,
+	} {
+		_, _, prob := Facts(Input{ID: "a/01", Body: body})
+		if got := slices.ContainsFunc(prob, func(p string) bool { return strings.HasPrefix(p, Hidden+":") }); got != want {
+			t.Errorf("%q: %v", body, prob)
+		}
+	}
+}
+
+func TestStartOfAnOutcome(t *testing.T) {
+	for said, want := range map[string]string{"": "", "soon": "", "2030-01-02T03:04:05.6+01:00": "2030-01-02T02:04:05Z", "2030-01-02T04:00:01Z": ""} {
+		o := outcome{TS: time.Date(2030, 1, 2, 4, 0, 0, 0, time.UTC), Outcome: "verified", Started: said}
+		got := ""
+		if at := o.event("x/01").Run.Started; !at.IsZero() {
+			got = at.Format(time.RFC3339Nano)
+		}
+		if got != want {
+			t.Errorf("%q: %q, want %q", said, got, want)
+		}
+	}
+}
+
+// Every line that made a run what it is stands beside it: who wrote one of them had a hand in it.
+func TestLinesOfARun(t *testing.T) {
+	const head, sep = "| # | Command | Result | Output | Date | Runner |", "|---|---|---|---|---|---|"
+	const row, two = "| 1 | `make one` | pass exit=0 | sha256:0123456789ab | 2030-01-02 | v[bot] @ 0123456 |", "| 2 | `make two` | pass exit=0 | sha256:0123456789ab | 2030-01-02 | v[bot] @ 0123456 |"
+	const bare, day, pass = "| 1 | PASS |", "### Run 2030-01-03", "**VERIFY: PASS**"
+	for name, c := range map[string][2][]string{
+		"rows and verdict":   {{"words", head, sep, row, two, "", pass}, {head, row, two, pass}},
+		"a day in a heading": {{day, "| Row | Result |", "|---|---|", bare}, {day, "| Row | Result |", bare}},
+		"a verdict first":    {{day, pass, "", head, sep, row}, {pass, head, row}},
+		"only a verdict":     {{day, pass}, {day, pass}},
+	} {
+		_, events, _ := Facts(Input{ID: "demo/01", Body: verify + strings.Join(c[0], "\n") + "\n"})
+		if len(events) != 1 || !slices.Equal(events[0].Lines, c[1]) {
+			t.Errorf("%s: %+v, want the lines %q", name, events, c[1])
 		}
 	}
 }

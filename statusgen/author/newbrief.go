@@ -454,7 +454,7 @@ func lowerCells(line string) []string {
 // addUnblocks adds one edge to the frontmatter list and leaves every other byte alone.
 func addUnblocks(text, ref string) (string, error) {
 	lines := strings.Split(text, "\n")
-	for i := 1; i < len(lines) && strings.TrimSpace(lines[i]) != "---"; i++ {
+	for i := 1; i < len(lines) && !fact.FrontEnds(lines[i]); i++ {
 		body, eol := strings.CutSuffix(lines[i], "\r")
 		key, val, _ := strings.Cut(body, ":")
 		if key != "unblocks" {

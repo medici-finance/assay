@@ -138,7 +138,7 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 		if br.Intake != "" {
 			hold(Untriaged, fact.Fail, br.Intake, br.IntakeWhy)
 		}
-		edges := edgeReasons(b.t, br)
+		edges := edgeReasons(b.gate, b.t, br)
 		for i := range edges {
 			// Work under way is not taken back because something it waits for slipped.
 			edges[i].Advisory = edges[i].Advisory || status == fact.InProgress
@@ -181,9 +181,6 @@ func (b *Board) queue() {
 			if c > 0 && c < n {
 				n = c
 			}
-		}
-		if s.MaxConcurrent > 0 && !b.Claims.Known {
-			n = 0
 		}
 		room[s.Name] = n - b.Claims.inStream(s.Name)
 	}

@@ -10,13 +10,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/forgeread"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
+	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -25,10 +25,12 @@ type want struct {
 	docs, claims bool
 	merged, open bool // of the forge
 	pulls        bool // open pull requests
-	questions    bool // every decision issue, answered ones too
-	bugs         bool // issues that report a bug
+	labelled     bool // issues that report a bug or ask a person, answered ones too
 	base         string
+	whole        bool       // the base is only there to be linked to: every brief is asked about, not what changed
+	change       bool       // judge the pull request too, which its text ties to briefs
 	files        tree.Files // read them as if they were written
+	briefs       []string   // the forge is asked about these only, finished or not
 }
 
 // trunk is what a change is compared with when nobody says otherwise.
@@ -41,7 +43,7 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files}
 	branches := make(chan *tree.Forge, 1)
 	online := (c.Forge || c.Snapshot != "") && !c.Offline
-	if w.claims && !online {
+	if w.claims && (!online || c.Workflow) {
 		go func() { branches <- c.heads(root) }()
 	} else {
 		branches <- nil
@@ -52,38 +54,60 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 		return nil, err
 	}
 	c.options(t.Config)
+	if c.Workflow && t.Config.Bad {
+		return nil, fmt.Errorf("the roster cannot be used, so nobody counts as anybody: %s", strings.Join(t.RosterProblems(), "; "))
+	}
+	named, err := c.numbers()
+	if err != nil {
+		return nil, err
+	}
+	if w.change {
+		t.Proposals = c.proposals(t, named, online)
+	}
 	if t.Forge = claims; !online {
 		return t, nil
 	}
-	need := forge.NeedOf(t)
-	need.File, need.Merged, need.OpenAll, need.Branches = c.Snapshot, need.Merged || w.merged, w.open, w.claims
-	need.OpenPRs, need.Bugs = w.pulls, w.bugs
-	for _, x := range strings.FieldsFunc(c.PRs, func(r rune) bool { return r == ',' || r == ' ' }) {
-		n, err := strconv.Atoi(strings.TrimPrefix(x, "#"))
-		if err != nil {
-			return nil, fmt.Errorf("%q is not a pull request number", x)
+	var about func(*tree.Brief) bool
+	if t.Base != nil || c.Workflow { // the token of a job reads a thousand times an hour, for all jobs together
+		on := *t
+		if w.whole {
+			on.Base = nil
 		}
-		need.PRs = append(need.PRs, n)
+		about = gate.New(&on).Hinges
 	}
-	if w.questions {
-		for _, b := range t.ByID {
-			if b.DecisionIssue > 0 {
-				need.Issues = append(need.Issues, b.DecisionIssue)
-			}
+	var only []*tree.Brief
+	for _, ref := range w.briefs {
+		if b, err := c.brief(t, ref); err == nil { // the command says what is wrong with it
+			only = append(only, b)
 		}
 	}
+	if len(only) > 0 {
+		about = func(b *tree.Brief) bool { return slices.Contains(only, b) }
+	}
+	need := forge.NeedOf(t, about, only...)
+	need.File, need.Merged, need.OpenAll, need.Branches = c.Snapshot, need.Merged || w.merged, w.open, w.claims && !c.Workflow
+	need.OpenPRs, need.Labelled, need.Workflow = w.pulls, w.labelled, c.Workflow
+	need.PRs = append(need.PRs, named...)
 	slices.Sort(need.Issues)
 	slices.Sort(need.PRs)
 	need.Issues, need.PRs = slices.Compact(need.Issues), slices.Compact(need.PRs)
 	t.Forge = forge.Load(c.Ctx, need)
+	if c.Workflow {
+		c.note("%s", t.Forge.Used)
+	}
+	if (c.Workflow || strings.EqualFold(c.env("GITHUB_ACTIONS"), "true")) && len(t.Forge.Down) > 0 {
+		// Nobody reads the answers of a job one by one: a job that could not read must not end like one that found nothing.
+		return nil, fmt.Errorf("the forge could not be read, so nothing was decided: %s", strings.Join(t.Forge.Down, "; "))
+	}
+	if claims != nil {
+		t.Forge.Branches = claims.Branches
+		delete(t.Forge.Missing, "branches") // the read above was not asked for them; this one was
+		if why := claims.Missing["branches"]; why != "" {
+			t.Forge.Missing["branches"] = why
+		}
+	}
 	if t.Base != nil {
 		t.Base.Forge = t.Forge
-	}
-	for _, i := range t.Forge.Issues {
-		if i.State == "closed" && i.Closed.IsZero() {
-			t.Forge.Missing["closed-issues"] = "the read does not say when an issue was closed"
-			break
-		}
 	}
 	return t, nil
 }
@@ -112,21 +136,24 @@ func (c *Call) one(w want) (*tree.Tree, error) {
 // heads reads the open branches, which are the claims. A failed read says why; it is never an
 // empty list.
 func (c *Call) heads(root string) *tree.Forge {
-	const only = "only branch names were read"
-	f := &tree.Forge{At: time.Now().UTC(), Missing: map[string]string{"prs": only, "issues": only}}
+	f := &tree.Forge{At: time.Now().UTC(), Missing: map[string]string{"prs": tree.NotAsked, "issues": tree.NotAsked, "cards": tree.NotAsked}}
 	var err error
 	if c.Claims || c.env("DESK_LOOP") != "" {
-		f.Branches, err = c.roleHeads(root)
+		var heads []string
+		heads, err = c.roleHeads(root)
+		f.Branches = tree.Read(heads...)
 	} else {
 		var out string
 		out, err = c.git(root, "ls-remote", "--heads", "origin")
+		f.Branches = tree.Read[string]()
 		for l := range strings.Lines(out) {
 			if _, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
-				f.Branches = append(f.Branches, name)
+				f.Branches.Add(name)
 			}
 		}
 	}
 	if err != nil {
+		f.Branches = tree.List[string]{}
 		f.Missing["branches"] = err.Error()
 	}
 	return f
@@ -136,15 +163,10 @@ func (c *Call) heads(root string) *tree.Forge {
 func (c *Call) roleHeads(root string) ([]string, error) {
 	repo := c.Repo
 	if repo == "" {
-		url, err := c.git(root, "config", "--get", "remote.origin.url")
-		if err != nil {
+		var err error
+		if repo, err = tree.Origin(c.Ctx, root); err != nil {
 			return nil, err
 		}
-		parts := strings.FieldsFunc(strings.TrimSuffix(strings.TrimSpace(url), ".git"), func(r rune) bool { return r == '/' || r == ':' })
-		if len(parts) < 2 {
-			return nil, errors.New("the origin remote names no repository")
-		}
-		repo = strings.Join(parts[len(parts)-2:], "/")
 	}
 	out, err := c.deskgit(root, "heads", "--repo", repo)
 	if err != nil {
@@ -171,8 +193,13 @@ func (c *Call) output(dir, name, verb string, program func(context.Context) *exe
 	ctx, cancel := context.WithTimeout(c.Ctx, readTimeout)
 	defer cancel()
 	cmd := program(ctx)
+	if name != "git" {
+		if err := forge.Own(cmd); err != nil {
+			return "", err
+		}
+	}
 	cmd.Dir = dir
-	cmd.Env = append(slices.Clone(c.Env), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(tree.GitEnv(c.Env), "GIT_TERMINAL_PROMPT=0")
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	var exit *exec.ExitError
@@ -181,6 +208,9 @@ func (c *Call) output(dir, name, verb string, program func(context.Context) *exe
 		err = fmt.Errorf("%s %s: no answer in %s", name, verb, readTimeout)
 	case errors.As(err, &exit):
 		msg, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n")
+		if name != "git" {
+			msg = forge.Said(string(exit.Stderr))
+		}
 		err = fmt.Errorf("%s %s: %s", name, verb, cmp.Or(msg, err.Error()))
 	}
 	return string(out), err
@@ -210,6 +240,11 @@ func (c *Call) brief(t *tree.Tree, ref string) (*tree.Brief, error) {
 	if b := t.ByID[id]; b != nil {
 		return b, nil
 	}
+	for _, g := range t.Gaps {
+		if stem, ok := strings.CutPrefix(g.Path, "docs/streams/"+id.Stream()+"/brief-"+id.Num()); ok && strings.HasSuffix(stem, ".md") && strings.IndexAny(stem, "-.") == 0 {
+			return nil, fmt.Errorf("%s could not be read: %s", g.Path, g.Why)
+		}
+	}
 	return nil, fmt.Errorf("there is no brief %s in %s", ref, t.Root)
 }
 
@@ -219,7 +254,7 @@ func (c *Call) actor(t *tree.Tree, name string) fact.Actor {
 	out, _ := c.git(t.Root, "var", "GIT_AUTHOR_IDENT")
 	who, rest, _ := strings.Cut(out, " <")
 	email, _, _ := strings.Cut(rest, ">")
-	me := tree.ActorOf(email, who)
+	me := t.Config.ActorOf(email, who)
 	name = cmp.Or(name, c.By)
 	if name == "" || strings.EqualFold(name, me.Login) {
 		return me

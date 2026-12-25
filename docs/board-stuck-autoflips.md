@@ -102,6 +102,10 @@ repository variable `ASSAY_AUTOFLIP_STUCK_FAILS` to `true` to make exit 2 fail
 the job instead. Flips that did happen are committed before the exit is decided.
 The roll-up table still lists every stuck row.
 
+In the staged copy a lint problem stops only the brief it is about: the job summary names that brief
+and its reason, and the others close. A problem that may be of any brief, or a source that could not
+be read, closes nothing and fails the job.
+
 The staged copy of the job closes nothing until the repository variable
 `ASSAY_AUTOFLIP_CLOSES` is `true`. Until then it runs with `--dry-run` and puts
 the list into the job summary: for each brief that would close, its delivery, the
@@ -109,21 +113,12 @@ run that carries its checks, the approvals, later changes that name it only in
 their title ("also changed by"), and the open issues and pull requests that name
 it. Read that list before you set the variable.
 
-## Cross-repository execution evidence
+## Checks that read another repository
 
-For a selected PASS run carrying a literal version-2 verification attestation,
-coverage requires every latest Verify row to be in a matching closed source-only
-container bracket. Mixed host rows, rows carried from earlier runs, and rows
-outside that bracket remain held. Eligible coverage uses the configured checkout
-for its `source-repo` and that checkout's
-remote-tracking integration tip. The accepted Verify definition stays at the
-attested `tracking-source` in the tracking repository. Configure the source via
-`DESK_ROOTS` or `--sibling-root` and refresh its integration ref before evaluation.
-Missing checkout, wrong repository identity, incomplete or conflicting metadata,
-and dirty source evidence keep the brief held. Existing provenance and admission
-checks still decide whether evidence can be credited.
+A check that needs a neighbouring repository names it, and `statusgen verifyrun` reads it from the
+clone beside this one, at its default branch. `--beside <name>@<full commit>` picks another commit.
+The run record says which commit was read. When the neighbour is not public, it holds a seal that only
+somebody who knows the commit can check. Without the clone the check is could-not-check, and the brief
+stays held.
 
-This path supports the existing execution-witness table form. A legacy run with
-no cross-repository binding cannot borrow a repository from its command text.
-Cross-repository witness-v2 artifact records need a separate storage binding and
-remain could-not-check on this path.
+`--sibling-root` is gone: to check several repositories together, repeat `--root`.

@@ -3,58 +3,42 @@ package forge
 import (
 	"context"
 	"errors"
-	"io"
-	"net/http"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 )
 
-type web func(*http.Request) (int, string)
-
-func (w web) RoundTrip(r *http.Request) (*http.Response, error) {
-	code, body := w(r)
-	if code == 0 {
-		return nil, errors.New("no network")
-	}
-	return &http.Response{StatusCode: code, Status: http.StatusText(code), Header: http.Header{"Location": {"https://elsewhere.example/"}},
-		Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-}
-
 func TestSelf(t *testing.T) {
-	const gh, lab = "https://github.com/o/r.git", "git@gitlab.com:o/r.git"
-	bot := `{"data":{"viewer":{"login":"verify-app[bot]","databaseId":7}}}`
-	for _, c := range []struct {
-		name, remote string
-		env          map[string]string
-		code         int
-		body         string
-		want         fact.Actor
-		asked        string // host, and the header that carries the token
+	answer := func(self string) string {
+		return `{"schema":1,"kind":"self","repos":[{"repo":"O/r","self":` + self + `}],"partial":[]}`
+	}
+	bot := `{"login":"verify-app[bot]","id":7,"type":"Bot"}`
+	for name, c := range map[string]struct {
+		body string
+		err  error
+		want fact.Actor
 	}{
-		{"an app", gh, map[string]string{"GH_TOKEN": "a", "GITHUB_ACTOR": "eve"}, 200, bot, fact.Actor{Login: "verify-app[bot]", UID: 7, Kind: "app"}, "api.github.com Bearer a"},
-		{"a person over ssh", "ssh://git@github.com/o/r", map[string]string{"GITHUB_TOKEN": "b"}, 200, `{"data":{"viewer":{"login":"ann","databaseId":5}}}`, fact.Actor{Login: "ann", UID: 5, Kind: "human"}, "api.github.com Bearer b"},
-		{"a service account", "https://gitlab.example/o/r.git", map[string]string{"GITLAB_TOKEN": "c", "GITLAB_API_BASE": "https://gitlab.example/api/v4/"}, 200, `{"username":"sa","id":9,"bot":true}`, fact.Actor{Login: "sa", UID: 9, Kind: "app"}, "gitlab.example c"},
-		{"a remote in the form host:path", lab, map[string]string{"GITLAB_TOKEN": "c"}, 200, `{"username":"ann","id":5}`, fact.Actor{Login: "ann", UID: 5, Kind: "human"}, "gitlab.com c"},
-		{"a name in the environment is no identity", gh, map[string]string{"GITHUB_ACTOR": "eve"}, 200, bot, fact.Actor{}, ""},
-		{"a remote on another host gets no token", "https://gitlab.example/o/r.git", map[string]string{"GITLAB_TOKEN": "c", "GH_TOKEN": "a"}, 200, `{"username":"sa","id":9}`, fact.Actor{}, ""},
-		{"no plain http", lab, map[string]string{"GITLAB_TOKEN": "c", "GITLAB_API_BASE": "http://gitlab.com/api/v4"}, 200, `{"username":"sa","id":9}`, fact.Actor{}, ""},
-		{"a local remote", "/srv/r.git", map[string]string{"GH_TOKEN": "a"}, 200, bot, fact.Actor{}, ""},
-		{"an answer too long to read whole", gh, map[string]string{"GH_TOKEN": "a"}, 200, bot + strings.Repeat(" ", 1<<20), fact.Actor{}, "api.github.com Bearer a"},
-		{"refused", gh, map[string]string{"GH_TOKEN": "a"}, 401, bot, fact.Actor{}, "api.github.com Bearer a"},
-		{"redirected", gh, map[string]string{"GH_TOKEN": "a"}, 302, bot, fact.Actor{}, "api.github.com Bearer a"},
-		{"offline", gh, map[string]string{"GH_TOKEN": "a"}, 0, "", fact.Actor{}, "api.github.com Bearer a"},
-		{"an error beside an answer", gh, map[string]string{"GH_TOKEN": "a"}, 200, `{"data":{"viewer":{"login":"x","databaseId":1}},"errors":[{"message":"no"}]}`, fact.Actor{}, "api.github.com Bearer a"},
-		{"no id", gh, map[string]string{"GH_TOKEN": "a"}, 200, `{"data":{"viewer":{"login":"x"}}}`, fact.Actor{}, "api.github.com Bearer a"},
+		"an app":             {answer(bot), nil, fact.Actor{Login: "verify-app[bot]", UID: 7, Kind: "app"}},
+		"a person":           {answer(`{"login":"ann","id":5,"type":"User"}`), nil, fact.Actor{Login: "ann", UID: 5, Kind: "human"}},
+		"no read verb":       {"", errors.New("not installed"), fact.Actor{}},
+		"no id":              {answer(`{"login":"ann","type":"User"}`), nil, fact.Actor{}},
+		"no login":           {answer(`{"id":5,"type":"User"}`), nil, fact.Actor{}},
+		"neither kind":       {answer(`{"login":"ann","id":5,"type":"Organization"}`), nil, fact.Actor{}},
+		"no answer":          {answer("null"), nil, fact.Actor{}},
+		"another repository": {`{"schema":1,"repos":[{"repo":"o/x","self":` + bot + `}]}`, nil, fact.Actor{}},
+		"two answers":        {`{"schema":1,"repos":[{"repo":"o/r","self":` + bot + `},{"repo":"o/r","self":` + bot + `}]}`, nil, fact.Actor{}},
+		"unreadable":         {`{"schema":1,"repos":[{"repo":"o/r","self":` + bot + `}],"partial":[{"repo":"o/r","reason":"HTTP 401"}]}`, nil, fact.Actor{}},
+		"another schema":     {`{"schema":2,"repos":[{"repo":"o/r","self":` + bot + `}]}`, nil, fact.Actor{}},
+		"no json":            {"ann", nil, fact.Actor{}},
 	} {
-		asked := ""
-		got, err := Self(context.Background(), web(func(r *http.Request) (int, string) {
-			asked += r.URL.Host + " " + r.Header.Get("Authorization") + r.Header.Get("PRIVATE-TOKEN")
-			return c.code, c.body
-		}), c.remote, func(k string) string { return c.env[k] })
-		if got != c.want || (err == nil) != (c.want != fact.Actor{}) || asked != c.asked {
-			t.Errorf("%s: %+v %v, asked %q", c.name, got, err, asked)
+		var asked []string
+		got, err := Self(context.Background(), "o/r", func(_ context.Context, name string, args ...string) ([]byte, error) {
+			asked = append([]string{name}, args...)
+			return []byte(c.body), c.err
+		})
+		if got != c.want || (err == nil) != (c.want != fact.Actor{}) || !slices.Equal(asked, []string{"deskread", "self", "--repo", "o/r"}) {
+			t.Errorf("%s: %+v %v, asked %q", name, got, err, asked)
 		}
 	}
 }

@@ -78,7 +78,7 @@ func TestAddedEventsMustMatchWhatHappened(t *testing.T) {
 			w.Git.ByHash["loose"] = &tree.Commit{Hash: "loose", Briefs: []fact.ID{b.ID}}
 			w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Delivery: &fact.Delivery{Merge: "loose"}}, writer)
 		}},
-		"a delivery nobody can find": {"delivery-unproven", func(w *world, b *tree.Brief) {
+		"a delivery nobody can find": {"delivery-unplaced", func(w *world, b *tree.Brief) {
 			w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Delivery: &fact.Delivery{Merge: "gone"}}, writer)
 		}},
 		"a pull request body edited after its merge": {"delivery-unproven", func(w *world, b *tree.Brief) {
@@ -232,7 +232,7 @@ func TestImportedStates(t *testing.T) {
 		refused(t, w, b.ID, fact.Verified, "unreadable")
 	}
 
-	// A converted run may name its commit by a short hash.
+	// Only a whole commit id names a commit: whoever wants can make another one that starts the same.
 	w = newWorld()
 	b = w.brief("1", nil)
 	c := w.deliver(b, builder)
@@ -243,7 +243,7 @@ func TestImportedStates(t *testing.T) {
 	e := w.result(b, fact.Pass, "feedbee1")
 	e.Basis = fact.Imported
 	w.add(b, e, verifier)
-	allowed(t, w, b.ID, fact.Verified)
+	refused(t, w, b.ID, fact.Verified, "run-unplaced")
 
 	// Reopening ends the old state; it cannot be returned to for free.
 	w, b = imported(fact.Done, fact.Imported)
@@ -513,7 +513,7 @@ func TestConvertedCheckChange(t *testing.T) {
 		w.say(b, by, form(b, amend.Hash, rows))
 		b.DecisionIssue = 0
 		w.Forge.Issues[7].Body = "<!-- acceptance-transition: " + b.Path + " -->"
-		c := &w.Forge.Issues[7].Comments[0]
+		c := first(w.Forge.Issues[7].Comments)
 		w.add(b, fact.Event{Kind: fact.KCheckChange, Basis: fact.Imported, Commit: amend.Hash, Change: &fact.CheckChange{Check: "1"}}, writer)
 		w.add(b, fact.Event{Kind: fact.KApproval, Basis: fact.Imported, Commit: amend.Hash,
 			Approval: &fact.Approval{Repo: repo, Issue: 7, Comment: c.ID, Scope: scopeCheckChange}}, writer)
@@ -548,7 +548,7 @@ func TestConvertedCheckChange(t *testing.T) {
 		"of another row":    {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) { c.Body = form(b, b.Events[1].Commit, "2,11") }},
 		"of another commit": {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) { c.Body = form(b, hash(1), "1") }},
 		"with a line twice": {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) { c.Body += "\nrows=1" }},
-		"of no commit": {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) {
+		"of no commit": {"change-unproven", func(w *world, b *tree.Brief, c *tree.Comment) {
 			b.Events[1].Commit, b.Events[2].Commit = "", ""
 			c.Body = form(b, "", "1")
 		}},
@@ -653,5 +653,388 @@ func TestConvertedDeliveriesAreCountedOnce(t *testing.T) {
 		} else {
 			t.Run(name, func(t *testing.T) { stopped(t, w, c.code) })
 		}
+	}
+}
+
+// rewritten is a delivered brief whose check the conversion of the board replaced, as it stands
+// after a person merged that.
+func rewritten() (*world, *tree.Brief, *tree.Commit) {
+	w := newWorld()
+	b := w.brief("1", nil)
+	w.deliver(b, builder)
+	old := b.Checks[0].Hash()
+	b.Checks[0].Run = "go test ./app/..."
+	wrote := w.push(writer, "docs/streams/x/records/1/import.jsonl")
+	merge := w.push(ada)
+	merge.Parents, merge.PR = append(merge.Parents, wrote.Hash), 60
+	w.Git.Converted, w.Git.Landing = merge, map[*tree.Commit]*tree.Commit{wrote: merge}
+	w.Forge.PRs[60] = &tree.PR{Number: 60, Comments: tree.Read[tree.Comment](), State: "closed", Merge: merge.Hash, Author: writer}
+	b.Events = append(b.Events, fact.Event{V: 1, Brief: b.ID, Kind: fact.KCheckChange, Basis: fact.Imported, At: w.at(w.n), Src: "docs/streams/x/records/1/import.jsonl:2",
+		Change: &fact.CheckChange{Check: "1", Old: old, New: b.Checks[0].Hash(), Why: "it proved nothing"}})
+	w.fold()
+	w.pass(b)
+	return w, b, merge
+}
+
+func TestTheConversionApprovesWhatItRewrote(t *testing.T) {
+	for name, c := range map[string]struct {
+		do   func(w *world, b *tree.Brief, merge *tree.Commit)
+		code string
+	}{
+		"nothing else":             {func(*world, *tree.Brief, *tree.Commit) {}, ""},
+		"software merged it":       {func(_ *world, _ *tree.Brief, m *tree.Commit) { m.Author = writer }, "change-unproven"},
+		"a stranger merged it":     {func(_ *world, _ *tree.Brief, m *tree.Commit) { m.Author = mallory }, "change-unproven"},
+		"it was squashed":          {func(_ *world, _ *tree.Brief, m *tree.Commit) { m.Parents = m.Parents[:1] }, "change-unproven"},
+		"pushed without a request": {func(_ *world, _ *tree.Brief, m *tree.Commit) { m.PR = 0 }, "change-unproven"},
+		"the forge merged another": {func(w *world, _ *tree.Brief, _ *tree.Commit) { w.Forge.PRs[60].Merge = hash(1) }, "change-unproven"},
+		"the request was not read": {func(w *world, _ *tree.Brief, _ *tree.Commit) { delete(w.Forge.PRs, 60) }, "change-unproven"},
+		"no forge":                 {func(w *world, _ *tree.Brief, _ *tree.Commit) { w.Forge = nil }, "forge-unread"},
+		"the history was cut off":  {func(w *world, _ *tree.Brief, _ *tree.Commit) { w.Git.Shallow = true }, "change-unproven"},
+		"it was done in parts":     {func(w *world, _ *tree.Brief, _ *tree.Commit) { w.Git.Converted = nil }, "change-unproven"},
+		"a stream of tables is left": {func(w *world, _ *tree.Brief, _ *tree.Commit) {
+			w.Streams = append(w.Streams, &tree.Stream{Name: "y", Path: "docs/streams/y", Briefs: []*tree.Brief{{ID: "y/1"}}})
+		}, "change-unproven"},
+		"a later conversion": {func(w *world, _ *tree.Brief, m *tree.Commit) {
+			first := w.push(ada)
+			first.Parents, first.PR = m.Parents, 61
+			w.Git.Converted = first
+		}, "change-unproven"},
+		"a later change touched the file": {func(w *world, b *tree.Brief, _ *tree.Commit) {
+			c := w.push(builder, "docs/streams/x/records/1/import.jsonl")
+			w.Git.Landing[c] = c
+			w.pass(b)
+		}, "change-unproven"},
+		"the check was weakened since": {func(w *world, b *tree.Brief, _ *tree.Commit) {
+			b.Checks[0].Run = "true"
+			w.fold()
+			w.pass(b)
+		}, "change-unproven"},
+		"no reason is given":  {func(_ *world, b *tree.Brief, _ *tree.Commit) { rewriting(b).Change.Why = "" }, "change-unproven"},
+		"an old change of it": {func(w *world, b *tree.Brief, _ *tree.Commit) { rewriting(b).Commit = w.Git.Head }, "change-unproven"},
+		"a run from before it": {func(w *world, b *tree.Brief, m *tree.Commit) {
+			b.Events = b.Events[:len(b.Events)-1]
+			w.add(b, w.result(b, fact.Pass, w.Git.ByHash[m.Parents[0]].Parents[0]), verifier)
+		}, "check-stale"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, b, merge := rewritten()
+			c.do(w, b, merge)
+			if c.code == "" {
+				allowed(t, w, b.ID, fact.Verified)
+			} else {
+				refused(t, w, b.ID, fact.Verified, c.code)
+			}
+		})
+	}
+
+	// What it does not approve, a person still can.
+	for by, ok := range map[fact.Actor]bool{ada: true, reviewer: false, writer: false} {
+		w, b, _ := rewritten()
+		w.Git.Converted = nil
+		b.DecisionIssue = 7
+		w.say(b, by, "approve x/1 check-change "+ChecksDigest(b.Checks))
+		if v := Decide(w.Tree, b.ID, fact.Verified); (v.Result == fact.Pass) != ok {
+			t.Errorf("approved by %s: %s %s", by.Login, v.Result, codes(v.Reasons))
+		}
+	}
+}
+
+func rewriting(b *tree.Brief) *fact.Event {
+	return &b.Events[slices.IndexFunc(b.Events, func(e fact.Event) bool { return e.Kind == fact.KCheckChange })]
+}
+
+// The converting change has one finding, however many checks it rewrites. No other change may
+// bring such an event, not even one that converts a stream left behind.
+func TestRewrittenChecksInAChange(t *testing.T) {
+	for name, c := range map[string]struct {
+		native, other bool // the stream, or another one, keeps records on the base
+		do            func(b *tree.Brief)
+		code          string
+	}{
+		"the conversion":                {false, false, nil, ""},
+		"a normal change":               {true, true, nil, "basis-not-on-base"},
+		"a stream converted later":      {false, true, nil, "basis-not-on-base"},
+		"and an edit it does not name":  {false, false, func(b *tree.Brief) { b.Checks[0].Run = "true" }, "check-edited"},
+		"and a check it does not name":  {false, false, func(b *tree.Brief) { b.Checks = b.Checks[:0] }, "check-edited"},
+		"an event that gives no reason": {false, false, func(b *tree.Brief) { rewriting(b).Change.Why = "" }, "basis-not-on-base"},
+		"an event with a commit in it":  {false, false, func(b *tree.Brief) { rewriting(b).Commit = hash(1) }, "basis-not-on-base"},
+		"an event of another brief":     {false, false, func(b *tree.Brief) { rewriting(b).Brief = "x/2" }, "basis-not-on-base"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			b := w.brief("1", nil)
+			w.deliver(b, builder)
+			w.Streams[0].Native = c.native
+			w = w.branch()
+			w.Base.Streams = append(w.Base.Streams, &tree.Stream{Name: "y", Path: "docs/streams/y", Native: c.other})
+			w.Streams = append(w.Streams, &tree.Stream{Name: "y", Path: "docs/streams/y", Native: true})
+			w.Streams[0].Native = true
+			b = w.ByID["x/1"]
+			b.Checks[0].Run = "go test ./app/..."
+			b.Events = append(b.Events, fact.Event{V: 1, Brief: b.ID, Kind: fact.KCheckChange, Basis: fact.Imported, At: w.at(1), Src: "docs/streams/x/records/1/import.jsonl:2",
+				Change: &fact.CheckChange{Check: "1", Old: w.Base.ByID["x/1"].Checks[0].Hash(), New: b.Checks[0].Hash(), Why: "it proved nothing"}})
+			if c.do != nil {
+				c.do(b)
+			}
+			w.fold()
+			if c.code == "" {
+				onlyConversion(t, w)
+			} else {
+				stopped(t, w, c.code)
+			}
+		})
+	}
+}
+
+// Converting writes down what a check needs around it. That is no other check, and its runs stay;
+// nothing else about either may change on the way.
+func TestConvertingOnlyAddsNeeds(t *testing.T) {
+	note := func(text string) fact.Event {
+		return fact.Event{V: 1, Brief: "x/1", Kind: fact.KNote, Basis: fact.Imported, At: t0, Src: "docs/streams/x/records/1/import.jsonl:9", Note: text}
+	}
+	const answer = "Question Q1: does it hold?\nAnswer: it does."
+	for name, c := range map[string]struct {
+		later bool // the board keeps records already
+		db    bool // the check reads the test database
+		do    func(b *tree.Brief, run *fact.CheckResult)
+		code  string
+	}{
+		"a need":       {do: func(b *tree.Brief, _ *fact.CheckResult) { b.Checks[0].Needs = append(b.Checks[0].Needs, "cluster") }},
+		"a repository": {do: func(b *tree.Brief, _ *fact.CheckResult) { b.Checks[0].Repos = []string{"o/other"} }},
+		"where it runs": {do: func(b *tree.Brief, _ *fact.CheckResult) {
+			b.Checks[0].Repos, b.Checks[0].In = []string{"other"}, "other"
+		}},
+		"a need, and its script": {do: func(b *tree.Brief, _ *fact.CheckResult) {
+			b.Checks[0].Needs, b.Checks[0].Script = []string{"forge", "cluster"}, "other"
+		}, code: "check-edited"},
+		"where it runs, unsaid":       {do: func(b *tree.Brief, _ *fact.CheckResult) { b.Checks[0].In = "other" }, code: "check-edited"},
+		"the test database":           {db: true, do: func(b *tree.Brief, _ *fact.CheckResult) { b.Checks[0].Env = testDatabase }},
+		"a database it does not read": {do: func(b *tree.Brief, _ *fact.CheckResult) { b.Checks[0].Env = testDatabase }, code: "check-edited"},
+		"another environment":         {db: true, do: func(b *tree.Brief, _ *fact.CheckResult) { b.Checks[0].Env = "host" }, code: "check-edited"},
+		"an answer":                   {do: func(b *tree.Brief, _ *fact.CheckResult) { b.Events = append(b.Events, note(answer)) }},
+		"a need is gone":              {do: func(b *tree.Brief, _ *fact.CheckResult) { b.Checks[0].Needs = nil }, code: "check-edited"},
+		"a need and the command": {do: func(b *tree.Brief, _ *fact.CheckResult) {
+			b.Checks[0].Needs, b.Checks[0].Run = []string{"forge", "cluster"}, "true"
+		}, code: "check-edited"},
+		"a need and the result": {do: func(b *tree.Brief, r *fact.CheckResult) {
+			b.Checks[0].Needs, r.Result = []string{"forge", "cluster"}, fact.Pass
+		}, code: "history-rewritten"},
+		"another text":              {do: func(b *tree.Brief, _ *fact.CheckResult) { b.Events = append(b.Events, note("it is fine")) }, code: "basis-not-on-base"},
+		"a need, later":             {later: true, do: func(b *tree.Brief, _ *fact.CheckResult) { b.Checks[0].Needs = []string{"forge", "cluster"} }, code: "check-edited"},
+		"an answer, later":          {later: true, do: func(b *tree.Brief, _ *fact.CheckResult) { b.Events = append(b.Events, note(answer)) }, code: "basis-not-on-base"},
+		"another stream was before": {do: func(b *tree.Brief, _ *fact.CheckResult) { b.Checks[0].Needs = []string{"forge", "cluster"} }, code: "check-edited"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			b := w.brief("1", func(b *tree.Brief) {
+				if b.Checks[0].Needs = []string{"forge"}; c.db {
+					b.Checks[0].Run = "psql $ASSAY_TEST_POSTGRES_DSN"
+				}
+			})
+			w.deliver(b, builder)
+			w.add(b, w.result(b, fact.Fail, w.Git.Head), verifier)
+			for i := range b.Events {
+				b.Events[i].Basis = fact.Imported
+			}
+			w.Streams[0].Native = c.later
+			w = w.branch()
+			w.Streams[0].Native = true
+			w.Base.Archived = []*tree.Stream{{Name: "y", Path: "docs/streams/archive/y", Native: c.later || name == "another stream was before"}}
+			b = w.ByID["x/1"]
+			last := &b.Events[len(b.Events)-1]
+			run := *last.Run
+			run.Checks = slices.Clone(run.Checks)
+			last.Run = &run
+			c.do(b, &run.Checks[0])
+			if len(b.Checks[0].Needs) > 0 { // converting names the check by its new hash
+				b.Events[slices.IndexFunc(b.Events, func(e fact.Event) bool { return e.Kind == fact.KRun })].Run.Checks[0].Hash = b.Checks[0].Hash()
+			}
+			w.fold()
+			if c.code == "" {
+				onlyConversion(t, w)
+			} else {
+				stopped(t, w, c.code)
+			}
+		})
+	}
+}
+
+// The text of a pull request ties its merge to a brief as a commit does, so the ruling is due before it.
+func TestAPullRequestNamesWhatItDelivers(t *testing.T) {
+	part := []any{map[string]any{"in": repo + "#7", "covers": "partial"}}
+	for name, c := range map[string]struct {
+		do   func(*tree.Brief)
+		is   tree.Proposal
+		code string
+	}{
+		"nobody decided":           {guardedBrief, tree.Proposal{PR: 7, Briefs: []fact.ID{"x/1"}}, "needs-ruling"},
+		"as a padded number":       {guardedBrief, tree.Proposal{PR: 7, Briefs: []fact.ID{"x/01"}}, "needs-ruling"},
+		"beside another":           {guardedBrief, tree.Proposal{PR: 7, Briefs: []fact.ID{"x/2", "x/1"}}, "needs-ruling"},
+		"its text was not read":    {nil, tree.Proposal{PR: 7, Unread: "no answer"}, "change-unread"},
+		"nobody has to decide":     {nil, tree.Proposal{PR: 7, Briefs: []fact.ID{"x/1"}}, ""},
+		"it names nothing":         {guardedBrief, tree.Proposal{PR: 7}, ""},
+		"it is a part of the work": {func(b *tree.Brief) { guardedBrief(b); b.Meta = map[string]any{"delivery": part} }, tree.Proposal{PR: 7, Briefs: []fact.ID{"x/1"}}, ""},
+		"another one is a part":    {func(b *tree.Brief) { guardedBrief(b); b.Meta = map[string]any{"delivery": part} }, tree.Proposal{PR: 8, Briefs: []fact.ID{"x/1"}}, "needs-ruling"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			b := w.brief("1", c.do)
+			w.brief("2", nil)
+			w = w.branch()
+			clean(t, w)
+			w.Proposals = []tree.Proposal{c.is}
+			if c.code == "" {
+				clean(t, w)
+				return
+			}
+			stopped(t, w, c.code)
+			if len(c.is.Briefs) > 0 && !New(w.Tree).Hinges(w.ByID[b.ID]) {
+				t.Error("the forge is not asked about it")
+			}
+		})
+	}
+}
+
+// Without the forge a closure still needs whatever the forge would not have told.
+func TestWhatTheForgeCannotTellIsNoMatterOfTheForge(t *testing.T) {
+	bare := func(e fact.Event) fact.Event { e.Run.Checks[0].Output = ""; return e }
+	for code, do := range map[string]func(*world, *tree.Brief){
+		"check-not-run": func(*world, *tree.Brief) {},
+		"no-checks":     func(_ *world, b *tree.Brief) { b.Checks = nil },
+		"no-witness":    func(w *world, b *tree.Brief) { w.add(b, bare(w.result(b, fact.Pass, w.Git.Head)), verifier) },
+		"check-stale":   func(w *world, b *tree.Brief) { w.pass(b); b.Checks[0].Run = "test other" },
+		"run-contradicts": func(w *world, b *tree.Brief) {
+			e := w.result(b, fact.Pass, w.Git.Head)
+			e.Run.Blocker = &fact.Blocker{Kind: "environment"}
+			w.add(b, e, verifier)
+		},
+		"not-fail-first": func(w *world, b *tree.Brief) {
+			b.Risk.Irreversible = true
+			e := w.result(b, fact.Pass, w.Git.Head)
+			e.Run.Checks[0].Base = fact.Unknown
+			w.add(b, e, verifier)
+		},
+		"tier-unknown": func(w *world, b *tree.Brief) {
+			b.Gate = "human"
+			e := w.result(b, fact.Pass, w.Git.Head)
+			e.Run.Tier = ""
+			w.add(b, e, verifier)
+		},
+		"actor-unnamed": func(w *world, b *tree.Brief) {
+			w.add(b, w.result(b, fact.Pass, w.Git.Head), fact.Actor{Login: "verifier[bot]"})
+		},
+		"actor-unlisted": func(w *world, b *tree.Brief) {
+			who := fact.Actor{Login: "stranger", UID: 77, Kind: "app"}
+			e := w.result(b, fact.Pass, w.Git.Head)
+			e.By = who
+			w.add(b, e, who)
+		},
+		"delivery-unplaced": func(w *world, b *tree.Brief) { b.Events[0].Delivery.Merge = "gone" },
+	} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		w.deliver(b, builder)
+		do(w, b)
+		w.Forge = nil
+		refused(t, w, b.ID, fact.Verified, code)
+		if NeedsForge("gate-" + code) {
+			t.Errorf("%s: the forge would not have told", code)
+		}
+	}
+	if !NeedsForge("gate-forge-unread") {
+		t.Error("an approval is read from the forge")
+	}
+}
+
+// What a person signed stays signed when a check fails afterwards, and the answer names the check.
+func TestASignOffOutlastsALaterFailure(t *testing.T) {
+	for name, c := range map[string]struct {
+		do      func(w *world, b *tree.Brief, card *tree.Issue)
+		want    fact.Result
+		despite bool
+	}{
+		"closed by a person": {func(w *world, _ *tree.Brief, card *tree.Issue) { w.close(card, ada) }, fact.Pass, true},
+		"closed by software": {func(w *world, _ *tree.Brief, card *tree.Issue) { w.close(card, writer) }, fact.Fail, false},
+		"called done only":   {func(*world, *tree.Brief, *tree.Issue) {}, fact.Fail, false},
+		"no forge": {func(w *world, _ *tree.Brief, card *tree.Issue) {
+			w.close(card, ada)
+			w.Forge = nil
+		}, fact.Unknown, false},
+	} {
+		w, b, card := closable()
+		w.state(b, fact.Verified)
+		c.do(w, b, card)
+		w.state(b, fact.Done)
+		w.add(b, w.result(b, fact.Fail, w.Git.Head), verifier)
+		v, despite := New(w.Tree).Closure(b)
+		if v.Result != c.want || (len(despite) > 0) != c.despite || c.despite && !has(despite, "check-fail") {
+			t.Errorf("%s: %s (%s), in spite of %s; want %s", name, v.Result, codes(v.Reasons), codes(despite), c.want)
+		}
+	}
+}
+
+// A state from before the conversion stands. Whoever asks for its proof gets the answer of its runs
+// that count, and for a brief that a person signed off, that they did.
+func TestAnOldStateIsNoProof(t *testing.T) {
+	type step func(w *world, b *tree.Brief)
+	pass := func(by fact.Actor) step {
+		return func(w *world, b *tree.Brief) { e := w.result(b, fact.Pass, w.Git.Head); e.By = by; w.add(b, e, by) }
+	}
+	says := func(by fact.Actor, line string) step { return func(w *world, b *tree.Brief) { w.say(b, by, line) } }
+	offline := func(w *world, _ *tree.Brief) { w.Forge = nil }
+	const yes = "approve x/1 delivery"
+	for name, c := range map[string]struct {
+		at      fact.Status
+		result  fact.Result // of the last run before the conversion
+		then    []step
+		want    fact.Result
+		despite bool
+	}{
+		"passed":                      {fact.Verified, fact.Pass, nil, fact.Pass, false},
+		"passed and done":             {fact.Done, fact.Pass, nil, fact.Pass, false},
+		"failed":                      {fact.Verified, fact.Fail, nil, fact.Fail, false},
+		"held":                        {fact.Verified, fact.Held, nil, fact.Held, false},
+		"without checks":              {fact.Verified, fact.Pass, []step{func(_ *world, b *tree.Brief) { b.Checks = nil }}, fact.Unknown, false},
+		"passed before an edit":       {fact.Verified, fact.Pass, []step{func(_ *world, b *tree.Brief) { b.Checks[0].Run += " again" }}, fact.Held, false},
+		"failed, the verifier passes": {fact.Verified, fact.Fail, []step{pass(verifier)}, fact.Pass, false},
+		"failed, its author passes":   {fact.Verified, fact.Fail, []step{pass(builder)}, fact.Fail, false},
+		"failed, and who did the work is not known": {fact.Verified, fact.Fail, []step{func(_ *world, b *tree.Brief) { b.Events = b.Events[1:] }, pass(verifier)}, fact.Unknown, false},
+		"held, its author passes":                   {fact.Verified, fact.Held, []step{pass(builder)}, fact.Held, false},
+		"failed, nobody can tell whose pass it is":  {fact.Verified, fact.Fail, []step{pass(verifier), offline}, fact.Unknown, false},
+		"failed, and a person approves":             {fact.Verified, fact.Fail, []step{says(ada, yes)}, fact.Fail, false},
+
+		"done":                             {fact.Done, fact.Fail, nil, fact.Fail, false},
+		"done, its author passes":          {fact.Done, fact.Fail, []step{pass(builder)}, fact.Fail, false},
+		"done, a person signed":            {fact.Done, fact.Fail, []step{says(ada, yes)}, fact.Pass, true},
+		"done, software signed":            {fact.Done, fact.Fail, []step{says(writer, yes)}, fact.Fail, false},
+		"done, a stranger signed":          {fact.Done, fact.Fail, []step{says(mallory, yes)}, fact.Fail, false},
+		"done, a person refused":           {fact.Done, fact.Fail, []step{says(ada, "reject x/1 delivery")}, fact.Fail, false},
+		"done, signed for another brief":   {fact.Done, fact.Fail, []step{says(ada, "approve x/2 delivery")}, fact.Fail, false},
+		"done, signed, and more work came": {fact.Done, fact.Fail, []step{says(ada, yes), func(w *world, b *tree.Brief) { w.merge(b, builder) }}, fact.Fail, false},
+		"done, and no forge":               {fact.Done, fact.Fail, []step{says(ada, yes), offline}, fact.Unknown, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			b := w.brief("1", nil)
+			w.deliver(b, builder)
+			run := w.result(b, c.result, w.Git.Head)
+			run.Basis = fact.Imported
+			w.add(b, run, verifier)
+			w.add(b, fact.Event{Kind: fact.KState, Basis: fact.Imported, State: &fact.StateChange{To: c.at}}, writer)
+			w.fold()
+			for _, do := range c.then {
+				do(w, b)
+			}
+			w.fold()
+			if seen := New(w.Tree).Counted(b); strings.Contains(name, "its author passes") {
+				if got, _ := seen.Covered(); got != c.result || len(seen.Doubt) > 0 || seen.State.LastRun.Basis == fact.Recorded {
+					t.Errorf("the author's pass is still there: %s %v", got, seen.Doubt)
+				}
+			}
+			v, despite := New(w.Tree).Closure(b)
+			if v.Result != c.want || (len(despite) > 0) != c.despite {
+				t.Errorf("%s (%s), in spite of %s; want %s", v.Result, codes(v.Reasons), codes(despite), c.want)
+			}
+		})
 	}
 }

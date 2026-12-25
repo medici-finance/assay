@@ -90,6 +90,9 @@ func statusgenAudit(ctx context.Context, kind closureAudit, root string, options
 	cmd := exec.CommandContext(ctx, bin, argv...)
 	cmd.Dir = os.TempDir()
 	env := auditChildEnv()
+	if options.roots != "" {
+		env = append(env, deskkit.RootsEnv+"="+options.roots)
+	}
 	cmd.Env = env
 	if permitted {
 		if options.renew != nil {

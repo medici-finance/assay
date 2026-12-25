@@ -2,7 +2,7 @@
 Scaffolded the streams structure. Next:
 
   1. Fill .assay-versions: replace the REPLACE_WITH_TAG / REPLACE_WITH_SHA256 tokens
-     with a real statusgen release tag + per-platform sha256 (from that release's
+     with a real release tag + per-platform sha256 (from that release's
      checksums.txt on medici-finance/assay). CI installs the pinned binary and
      refuses on a placeholder line, so this is the one required bootstrap step.
   2. Lint the set:         statusgen --root . --lint

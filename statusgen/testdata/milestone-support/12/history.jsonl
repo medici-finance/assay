@@ -1,7 +1,0 @@
-{"ts":"2026-06-30T00:00:00Z","brief":"delivery/11","from":"","to":"todo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
-{"ts":"2026-06-30T00:00:00Z","brief":"delivery/12","from":"","to":"implemented","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
-{"ts":"2026-07-01T00:00:00Z","brief":"old/05","from":"","to":"todo","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
-{"ts":"2026-07-03T00:00:00Z","brief":"delivery/11","from":"todo","to":"in-progress","sha":"cccccccccccccccccccccccccccccccccccccccc"}
-{"ts":"2026-07-04T00:00:00Z","brief":"delivery/13","from":"todo","to":"implemented","sha":"dddddddddddddddddddddddddddddddddddddddd"}
-{"ts":"2026-07-06T00:00:00Z","brief":"delivery/12","from":"implemented","to":"blocked","sha":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
-{"ts":"2026-07-07T00:00:00Z","brief":"delivery/11","from":"in-progress","to":"done","sha":"ffffffffffffffffffffffffffffffffffffffff"}

@@ -279,9 +279,8 @@ observed. A receipt has three fields:
 The effect id ties the receipt to one effect, and `owner.run` ties the effect to one run.
 Together they make every receipt addressable as run, effect, receipt.
 
-A runtime receipt is an evidence kind in its own right. An evidence bundle carries runtime
-receipts beside command, review and witness evidence (see
-[`evidence-bundle.md`](evidence-bundle.md)).
+A runtime receipt is an evidence kind in its own right, beside a command run, a review and an
+approval (see [`evidence-bundle.md`](evidence-bundle.md)).
 
 The rules for receipts:
 

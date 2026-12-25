@@ -4,7 +4,7 @@
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be
 made without a major-version bump; no stability commitment.
 **Describes reference implementation:** `tools/desk/cmd/scanloop/exitrecord.go` (issue lane) and
-`statusgen/intakeexits.go` (intake register export).
+`statusgen/report/registers.go` (intake register export).
 
 Every inbound item the intake desk triages leaves by exactly one of five tracked exits. This
 record writes down that one decision as a small, text-free line: what came in, which exit it
@@ -14,7 +14,7 @@ modules, and both follow this one schema:
 - **Issue lane — `scanloop`** (`tools/desk/cmd/scanloop/exitrecord.go`). `Land` writes one
   `mechanical` record per inbound item a pass carries out. The `scanloop land` verb writes the
   `judgment` record after a session routes a parked item by hand.
-- **Intake register — `statusgen --intake-exits --json`** (`statusgen/intakeexits.go`). It exports
+- **Intake register — `statusgen --intake-exits --json`** (`statusgen/report/registers.go`). It exports
   one record per triaged, stamped intake entry, mapped from the entry's `disposition` (see
   `spec/registers-v1.md` §5.4), and ends with a summary line.
 

@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"encoding/json"
 	"path"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/needs"
+	"github.com/medici-finance/assay/statusgen/readercaps"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -207,6 +209,8 @@ var briefFields = []field{
 	{key: "delivery", kind: objs, sub: []field{{key: "in"}, {key: "covers"}, {key: "note"}}},
 	{key: "split-from", is: localBriefRef, want: "<stream>/<NN>"},
 	{key: "parallel-streams", kind: objs, sub: []field{{key: "name", must: true}, {key: "files", kind: strs, must: true, fill: true}}},
+	{key: "inputs", kind: strs},
+	{key: "files", kind: strs},
 	{key: "satisfies", kind: strs, is: requirementRef, want: "REQ-<slug>, or <alias>:REQ-<slug> for another repository"},
 	{key: "outcome", is: outcomeRef, want: "REQ-<slug>, <alias>:REQ-<slug> or none"},
 	{key: "outcome-revision", is: revisionName, want: "lower-case letters, digits, '.', '_' and '-'"},
@@ -216,7 +220,7 @@ var briefFields = []field{
 	{key: "ruling"},
 	{key: "independence-override"},
 	{key: "holds", kind: objs, sub: []field{{key: "id", is: isLine, want: "a short name"}, {key: "state", enum: oneOf(tree.HoldOpen, tree.HoldUnchecked)},
-		{key: "on-card", kind: flag}, {key: "why", must: true, want: "what must be ruled on first"},
+		{key: "on-card", kind: flag}, {key: "typed", kind: flag}, {key: "why", must: true, want: "what must be ruled on first"},
 		{key: "ask", is: isLine, want: "one plain question"}, {key: "ruling", is: threadURL, want: "the link to the comment that asked for the hold"}}},
 	{key: "gates", kind: objs, sub: []field{{key: "on", must: true}, {key: "type", must: true, enum: edgeTypes}, {key: "reason", must: true}}},
 	{key: "supersedes", kind: strs},
@@ -252,16 +256,30 @@ var briefPairs = []pair{
 	}, "outcome-revision names no outcome: set outcome, or remove it."},
 	{"requires-milestones", func(_ *tree.Brief, m meta) bool { return m.has("requires-milestones") && !v4(m) },
 		"requires-milestones needs schema brief-v4: an older reader would drop it silently."},
+	{"reader-requirements", func(_ *tree.Brief, m meta) bool {
+		if !m.has("reader-requirements") {
+			return false
+		}
+		b, err := json.Marshal(m["reader-requirements"])
+		if err == nil {
+			_, err = readercaps.DecodeRequirements(b)
+		}
+		return err != nil
+	}, "reader-requirements does not read, so a reader cannot tell whether it understands this brief: give schema " + readercaps.RequirementsSchema + " and the operations it needs."},
 	{"handoffs", func(_ *tree.Brief, m meta) bool { return m.has("handoffs") && !later(m) },
 		"handoffs needs schema brief-v2 or later."},
 	{"holds", func(b *tree.Brief, _ meta) bool {
 		seen := map[string]bool{"": true}
 		return b.Gate != "human" && len(tree.OnCard(b.Holds)) > 0 || slices.ContainsFunc(b.Holds, func(h tree.Hold) bool {
-			again := h.ID != "" && seen[h.ID]
-			seen[h.ID] = true
+			id := strings.ToLower(h.ID)
+			again := id != "" && seen[id]
+			seen[id] = true
 			return again
 		})
-	}, "a hold with on-card needs gate: human, so that there is a card, and no two holds may share an id."},
+	}, "a hold with on-card needs gate: human, so that there is a card, and no two holds may share an id, in capitals or not."},
+	{"holds", func(b *tree.Brief, _ meta) bool {
+		return slices.ContainsFunc(b.Holds, func(h tree.Hold) bool { return h.Typed && (!h.OnCard || !h.Answerable()) })
+	}, "a hold with typed is answered on the card by its id: it needs on-card, and an id of letters, digits and '-'."},
 	{"holds", func(_ *tree.Brief, m meta) bool {
 		l, _ := m["holds"].([]any)
 		return slices.ContainsFunc(l, func(x any) bool { h, _ := x.(map[string]any); return h["on-card"] == true && h["id"] == nil })
@@ -352,7 +370,7 @@ func briefIdentity(t *tree.Tree, b *tree.Brief, out say) {
 	}
 	stem, _ := strings.CutSuffix(path.Base(b.Path), ".md")
 	num, _, _ := strings.Cut(strings.TrimPrefix(stem, "brief-"), "-")
-	if !strings.HasPrefix(stem, "brief-") || !briefNum(num) {
+	if !strings.HasPrefix(stem, "brief-") || !fact.BriefNum(num) {
 		out("file", "the file name must be brief-<NN>[-slug].md.")
 		return
 	}
@@ -424,7 +442,8 @@ var streamFields = []field{
 	{key: "track", enum: oneOf("product", "platform", "ecosystem")},
 	{key: "repo", is: ownerRepo, want: "<owner>/<name>"},
 	{key: "max-concurrent", kind: whole, is: func(s string) bool { n, _ := strconv.Atoi(s); return n >= 1 && n <= maxConcurrent }, want: "1 to 4"},
-	{key: "mission", kind: obj, sub: []field{{key: "outcome", must: true}, {key: "commitments", kind: strs}, {key: "exclusions", kind: strs}, {key: "success", kind: free}, {key: "contract"}}},
+	{key: "mission", kind: obj, sub: []field{{key: "version", kind: whole, must: true, enum: oneOf("1"), want: "the number 1, without quotes"}, {key: "outcome", must: true}, {key: "commitments", kind: strs}, {key: "exclusions", kind: strs},
+		{key: "success", kind: objs, sub: []field{{key: "criterion", must: true}, {key: "evidence", kind: free}}}}},
 }
 
 func streamSchema(_ *tree.Tree, s *tree.Stream, out say) {
@@ -446,13 +465,6 @@ func streamSchema(_ *tree.Tree, s *tree.Stream, out say) {
 // serviceNeeds is the variable a known service hands its address over in.
 var serviceNeeds = map[string]string{"disposable-postgres": "ASSAY_TEST_POSTGRES_DSN"}
 
-// inputName: only these names reach a check from the runner's machine, so a check cannot
-// ask for a credential or change how its own tools behave.
-func inputName(s string) bool {
-	return (strings.HasPrefix(s, "DEVENV_") || strings.HasPrefix(s, "ASSAY_TEST_")) && !strings.HasPrefix(s, "ASSAY_TEST_DOCKER_") &&
-		strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == ""
-}
-
 // classEnv is where a check of each class may run. "" is a check that names no environment.
 var classEnv = map[string][]string{
 	"ci":      {"", "tree"},
@@ -468,7 +480,7 @@ var (
 	shells    = oneOf("shell:cmd", "shell:pwsh")
 )
 
-func checkSchema(_ *tree.Tree, b *tree.Brief, out say) {
+func checkSchema(t *tree.Tree, b *tree.Brief, out say) {
 	for _, c := range b.Checks {
 		if places, known := classEnv[c.Class]; !known {
 			out(c.ID, "check %s has class %q: want ci, host, service, cluster, model or human.", c.ID, c.Class)
@@ -481,15 +493,19 @@ func checkSchema(_ *tree.Tree, b *tree.Brief, out say) {
 		}
 		for _, r := range c.Repos {
 			if _, _, ok := fact.ParseRepo(r); !ok {
-				out(c.ID, "check %s reads %q beside this repository: want the name of a repository, or name@<full commit>.", c.ID, r)
+				out(c.ID, "check %s reads %q beside this repository: want the name of a repository or owner/name, and @<full commit> after it if need be.", c.ID, r)
+			} else if t.InPlaceOf(r) {
+				out(c.ID, "check %s names with its owner a repository that would stand where this one does: leave the entry out, a check sees its own repository anyway.", c.ID)
+			} else if slug := fact.RepoSlug(r); slug != "" && t.Hides(slug) { // the message does not repeat what may be private
+				out(c.ID, "check %s names the owner of a repository that is not known to be public, and this one may be public: leave it out, or state who may see both in %s of the roster.", c.ID, tree.ReposKey)
 			}
 		}
 		if c.In != "" && !slices.ContainsFunc(c.Repos, func(r string) bool { name, _, _ := fact.ParseRepo(r); return name == c.In }) {
 			out(c.ID, "check %s starts in %q, which is not one of its repos.", c.ID, c.In)
 		}
 		for _, n := range c.Needs {
-			if _, ok := needs.Name(n); !ok && (!needs.Variable(n) || c.Class == "ci") {
-				out(c.ID, "check %s needs %q: want forge, cluster, database, containers or network, or outside class ci a variable that only its command reads.", c.ID, n)
+			if _, ok := needs.Name(n); !ok {
+				out(c.ID, "check %s needs %q: want one of %s.", c.ID, n, quoteList(needs.Things()))
 			}
 		}
 		for _, g := range c.Tags {
@@ -513,20 +529,26 @@ func serviceAddress(_ *tree.Tree, b *tree.Brief, out say) {
 	}
 }
 
-// envInputs: a name of its own namespace needs no more than its place; a directory is a host's;
-// the runner sets the delivery itself; any other variable is asked for in needs as well.
+// envInputs: a service hands over its own variables; the runner sets the delivery itself; and a host
+// may open a folder, which only the operator's call says where to find.
 func envInputs(c fact.Check, e fact.Env, out say) {
 	seen := map[string]bool{}
-	for _, n := range e.Inputs {
-		name, as, typed := strings.Cut(n, "=")
-		ok := inputName(name) && e.Kind == "service"
-		if typed {
-			ok = e.Kind == "host" && (as == "dir" || as == "map") && (inputName(name) || needs.Directory(name))
-		} else {
-			ok = ok || needs.Delivery(name) || in(name, c.Needs) && needs.Variable(name)
+	for _, entry := range e.Inputs {
+		name, _, typed := strings.Cut(entry, "=")
+		why := needs.Refused(name)
+		_, kind, folder := needs.Folder(entry)
+		switch {
+		case why != "":
+		case folder && (c.Class != "host" || e.Kind != "host" || kind != "dir" && kind != "map"):
+			why = "want host:<name>:" + name + "=dir, or =map, on a check of class host"
+		case seen[name]:
+			why = "it is there twice"
+		case folder:
+		case typed || e.Kind != "service" && !needs.Delivery(name):
+			why = "want service:<name>:<NAME>"
 		}
-		if !ok || seen[name] {
-			out(c.ID, "check %s asks for %q: want each name once, DEVENV_* or ASSAY_TEST_* of a service, a directory of a host (NAME=dir or NAME=map), or a variable that is also in its needs.", c.ID, n)
+		if why != "" {
+			out(c.ID, "check %s asks for %q: %s.", c.ID, entry, why)
 		}
 		seen[name] = true
 	}
@@ -548,7 +570,7 @@ func briefAdvice(_ *tree.Tree, b *tree.Brief, out say) {
 	if !m.has("outcome") && !b.Authored.Before(outcomeFrom) {
 		out("outcome", "outcome is missing: name the requirement this should move, or none.")
 	}
-	if b.Effort == "S" && m.has("parallel-streams") {
+	if parts, _ := list(m["parallel-streams"]); b.Effort == "S" && len(parts) > 0 {
 		out("parallel-streams", "a brief of effort S is split into parallel streams: the split costs more than it saves.")
 	}
 }
@@ -557,23 +579,25 @@ func briefAdvice(_ *tree.Tree, b *tree.Brief, out say) {
 
 func uniqueIDs(t *tree.Tree, report emit) {
 	var all []*tree.Brief
-	repos := map[string]string{}
+	var first *tree.Stream
 	for _, s := range slices.Concat(t.Streams, t.Archived) {
 		all = append(all, s.Briefs...)
-		if first, seen := repos[""]; s.Repo != "" && !seen {
-			repos[""] = s.Repo
-		} else if s.Repo != "" && s.Repo != first {
-			onPath(streamFile(s), report)("repo", "repo is %s but other streams here say %s.", s.Repo, first)
+		switch {
+		case s.Repo == "":
+		case first == nil:
+			first = s
+		case s.Repo != first.Repo:
+			onPath(streamFile(s), about(files(streamFile(s), streamFile(first)), report))("repo", "repo is %s but other streams here say %s.", s.Repo, first.Repo)
 		}
 	}
 	for _, g := range groupBy(all, func(b *tree.Brief) string { return numKey(b.ID) }) {
 		for _, b := range g.items[1:] {
-			onBrief(b, report)("number", "%s is also %s: renumber the one that is not on main yet.", g.key, g.items[0].Path)
+			onBrief(b, about(briefs(g.items...), report))("number", "%s is also %s: renumber the one that is not on main yet.", g.key, g.items[0].Path)
 		}
 	}
 	for _, g := range groupBy(all, func(b *tree.Brief) string { return b.UUID }) {
 		for _, b := range g.items[1:] {
-			onBrief(b, report)("id", "id %s already belongs to %s: a brief id is minted once.", g.key, g.items[0].Path)
+			onBrief(b, about(briefs(g.items...), report))("id", "id %s already belongs to %s: a brief id is minted once.", g.key, g.items[0].Path)
 		}
 	}
 }
@@ -585,7 +609,7 @@ func numKey(id fact.ID) string { return id.Stream() + "/" + strings.TrimLeft(id.
 func unreadable(t *tree.Tree, report emit) {
 	for _, g := range t.Gaps {
 		if g.Blocks {
-			onPath(g.Path, report)(g.Why, "it could not be read: %s.", g.Why)
+			onPath(g.Path, about(g.About(), report))(g.Why, "it could not be read: %s.", g.Why)
 		}
 	}
 }
@@ -647,7 +671,24 @@ func private(t *tree.Tree, s *tree.Stream, out say) {
 
 func notEmpty(t *tree.Tree, report emit) {
 	if len(t.Streams) == 0 && opt(t, optEmpty) == "" {
-		onPath("docs/streams", report)("streams", "no stream was found here: check the root, or pass allow-empty-root.")
+		onPath("docs/streams", about(tree.Subject{}, report))("streams", "no stream was found here: check the root, or pass allow-empty-root.")
+	}
+}
+
+// optedOut names the directories of examples kept word for word: what is left out has to be seen.
+func optedOut(t *tree.Tree, report emit) {
+	for p := range t.Paths {
+		dir, name := path.Split(p)
+		if name != tree.ExamplesFile || strings.Count(dir, "/") < 3 || !strings.HasPrefix(dir, "docs/streams/") {
+			continue
+		}
+		n := 0
+		for f, kind := range t.Paths {
+			if kind != tree.Dir && strings.HasSuffix(f, ".md") && strings.HasPrefix(f, dir) {
+				n++
+			}
+		}
+		onPath(strings.TrimSuffix(dir, "/"), report)(name, "%s are left out of the checks of documents, because this directory has a %s.", plural(n, "document"), name)
 	}
 }
 
@@ -655,6 +696,7 @@ var schemaRules = []tree.Rule{
 	{ID: "unreadable", Sev: tree.Problem, Doc: "The board is not built from files that could not be read.", Check: unreadable},
 	{ID: "not-checked", Sev: tree.Notice, Doc: "Says what this run could not look at.", Check: notChecked},
 	{ID: "empty-root", Sev: tree.Problem, Doc: "A lint of the wrong directory does not pass.", Check: notEmpty},
+	{ID: "examples-left-out", Sev: tree.Notice, Doc: "Directories of examples that opted out of the checks of documents are named.", Check: optedOut},
 	{ID: "brief-schema", Sev: tree.Problem, Doc: "Every field of a brief is present, typed and in range.", Check: eachBrief(typed, briefSchema)},
 	{ID: "brief-identity", Sev: tree.Problem, Doc: "A brief's id, file name and stream agree.", Check: eachBrief(typed, briefIdentity)},
 	{ID: "brief-advice", Sev: tree.Notice, Doc: "Optional fields that are missed later.", Check: eachBrief(open, briefAdvice)},
@@ -662,7 +704,7 @@ var schemaRules = []tree.Rule{
 	{ID: "stream-schema", Sev: tree.Problem, Doc: "Stream frontmatter is complete and in range.", Check: eachStream(streamSchema)},
 	{ID: "check-schema", Sev: tree.Problem, Doc: "The runner can tell where a check runs and what decides it.", Check: eachBrief(typed, checkSchema)},
 	{ID: "check-address", Sev: tree.Notice, Doc: "A check that uses a known service says where it gets its address.", Check: eachBrief(open, serviceAddress)},
-	{ID: "check-address-new", Sev: tree.Problem, Doc: "The same, for every check a change adds.", Check: added(eachBrief(open, serviceAddress))},
+	{ID: "check-address-new", Sev: tree.Problem, Doc: "The same, for every check a change adds.", Check: added(eachBrief(open, serviceAddress)), Change: true},
 	{ID: "unique-id", Sev: tree.Problem, Doc: "One id names one brief, and one root is one repository.", Check: uniqueIDs},
 	{ID: "pins", Sev: tree.Problem, Doc: "The pinned tools come from one release.", Check: pins},
 	{ID: "private-stream", Sev: tree.Problem, Doc: "A private stream is never published.", Check: eachStream(private)},

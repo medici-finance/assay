@@ -10,8 +10,8 @@
     {
       "name": "leaf observation removed",
       "file": "internal/deskkit/forgetransport.go",
-      "old": "return observeRoundTrip(c.next, req)",
-      "new": "return c.next.RoundTrip(req)",
+      "old": "resp, err := observeRoundTrip(c.next, req)",
+      "new": "resp, err := c.next.RoundTrip(req)",
       "test": "TestPerfV3ForgeAttemptTimingFlow"
     },
     {

@@ -53,9 +53,9 @@ func TestTheLinkOfAHoldLiftsNothing(t *testing.T) {
 			hs := b.Holds
 			said := []tree.Comment{{ID: 51, Author: ada, At: w.Now, Body: hs[0].Line() + "\n\napprove x/01 lift-hold " + hs[0].Digest() + "\napprove x/01 delivery " + tree.HoldsDigest(hs)}}
 			if on == "pull" {
-				w.Forge.PRs[50] = &tree.PR{Number: 50, State: "open", Author: ada, Comments: said, BodyRead: true}
+				w.Forge.PRs[50] = &tree.PR{Number: 50, State: "open", Author: ada, Comments: tree.Read(said...), BodyRead: true}
 			} else {
-				w.Forge.Issues[50] = &tree.Issue{Number: 50, State: "open", Author: ada, Comments: said, History: true}
+				w.Forge.Issues[50] = &tree.Issue{Number: 50, State: "open", Author: ada, Comments: tree.Read(said...), History: true}
 			}
 			stays := "on-hold"
 			if card {
@@ -147,6 +147,11 @@ func carded() (*world, *tree.Brief, func(*world, fact.Actor, string, ...tree.Hol
 		for _, h := range shown {
 			body += h.Line() + "\n"
 		}
+		body += "\n<details>\n\n"
+		for _, h := range shown {
+			body += h.Quote() + "\n"
+		}
+		body += "\n</details>\n"
 		w.Forge.Issues[7].Body, w.Forge.Issues[7].History = strings.ReplaceAll(body, "\n", "\r\n"), true
 		w.say(b, by, text)
 	}
@@ -212,13 +217,11 @@ func TestNoWayRoundTheHoldsOnACard(t *testing.T) {
 		}, nil, "card-incomplete"},
 		"the card has the question and no quote": {func(w *world, say cardSay) {
 			say(w, ada, line, hs...)
-			ask, _, _ := strings.Cut(hs[0].Line(), "\n")
-			w.Forge.Issues[7].Body = ask + "\n" + hs[1].Line() + "\n"
+			w.Forge.Issues[7].Body = hs[0].Line() + "\n" + hs[1].Line() + "\n"
 		}, nil, "card-incomplete"},
-		"the card has the quote under another question": {func(w *world, say cardSay) {
+		"the card has the quote for another question": {func(w *world, say cardSay) {
 			say(w, ada, line, hs...)
-			ask, quote, _ := strings.Cut(hs[0].Line(), "\n")
-			w.Forge.Issues[7].Body = ask + "\n" + hs[1].Line() + "\n" + quote + "\n"
+			w.Forge.Issues[7].Body = hs[0].Line() + "\n" + hs[1].Line() + "\n" + strings.Replace(hs[0].Quote(), "A5", "N4", 1) + "\n"
 		}, nil, "card-incomplete"},
 		"the question is reworded": {plain, func(_ *world, b *tree.Brief) {
 			b.Holds = []tree.Hold{{ID: "A5", Ask: "All good?", Why: hs[0].Why, State: hs[0].State, OnCard: true}, hs[1]}
@@ -241,6 +244,10 @@ func TestNoWayRoundTheHoldsOnACard(t *testing.T) {
 			say(w, ada, line, hs...)
 			w.Forge.Issues[7].BodyEdited = w.Now
 		}, nil, "card-edited"},
+		"the card folds the question away": {func(w *world, say cardSay) {
+			say(w, ada, line, hs...)
+			w.Forge.Issues[7].Body = "<details>\n" + w.Forge.Issues[7].Body
+		}, nil, "card-incomplete"},
 		"nobody knows if the card was edited": {func(w *world, say cardSay) {
 			say(w, ada, line, hs...)
 			w.Forge.Issues[7].History = false
@@ -296,6 +303,75 @@ func TestNoWayRoundTheHoldsOnACard(t *testing.T) {
 			}
 			x.state(y, fact.Done)
 			stopped(t, x, c.code)
+		})
+	}
+}
+
+// The question must stand open on the card, and its full text where one click shows it.
+func TestTheTextOfAHoldCanBeSeen(t *testing.T) {
+	_, held, _ := carded()
+	hs := held.Holds
+	line, quote := hs[0].Line(), hs[0].Quote()
+	top := line + "\n" + hs[1].Line() + "\n\n"
+	fold := func(s string) string { return "<details>\n<summary>More</summary>\n\n" + s + "\n\n</details>\n" }
+	for name, c := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"open":                             {top + quote + "\n", true},
+		"in a fold":                        {top + fold(quote), true},
+		"in the second fold":               {top + fold("Links") + fold(quote), true},
+		"quote in a comment":               {top + fold("<!--\n"+quote+"\n-->"), false},
+		"quote in a second comment":        {top + "<!-- a --> <!--\n" + quote + "\n-->\n", false},
+		"quote in a comment after another": {top + "<!--\na --> <!--\n" + quote + "\n-->\n", false},
+		"quote in an attribute":            {top + fold("<p title=\"\n"+quote+"\n\">"), false},
+		"quote in one of an end tag":       {top + fold("</p title=\"\n"+quote+"\n\">"), false},
+		"quote in one of the fold":         {top + "<details title=\"\n" + quote + "\n\">\n</details>\n", false},
+		"quote in one of the summary":      {top + "<details>\n<summary title=\"\n" + quote + "\n\">More</summary>\n</details>\n", false},
+		"quote in a tag that is not shown": {top + fold("<template>\n\n"+quote+"\n\n</template>"), false},
+		"quote in a link target":           {top + fold("[log](https://example.com \""+quote+"\")"), false},
+		"quote in a link definition":       {top + fold("[log]: https://example.com \""+quote+"\""), false},
+		"quote in the text of an image":    {top + fold("!["+quote+"](https://example.com/a.png)"), false},
+		"line in a fold":                   {hs[1].Line() + "\n\n" + fold(line+"\n"+quote), false},
+		"line in a comment":                {hs[1].Line() + "\n<!-- a --> <!--\n" + line + "\n-->\n" + quote + "\n", false},
+		"line in an attribute":             {"<p title=\"\n" + line + "\n\">\n\n" + hs[1].Line() + "\n" + quote + "\n", false},
+		"line in one of an end tag":        {"</p title=\"\n" + line + "\n\">\n\n" + hs[1].Line() + "\n" + quote + "\n", false},
+		"line in a link target":            {hs[1].Line() + "\n\n[log](https://example.com \"" + line + "\")\n\n" + quote + "\n", false},
+		"line in the text of an image":     {hs[1].Line() + "\n\n![" + line + "](https://example.com/a.png)\n\n" + quote + "\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, b, say := carded()
+			say(w, ada, "approve x/01 delivery "+tree.HoldsDigest(hs), hs...)
+			w.Forge.Issues[7].Body = c.body
+			if c.ok {
+				allowed(t, w, b.ID, fact.Done)
+			} else {
+				refused(t, w, b.ID, fact.Done, "card-incomplete")
+			}
+		})
+	}
+}
+
+// A dollar sign in a question brings a tag along that hides nothing; no other tag passes with it.
+func TestAQuestionMayNameAPrice(t *testing.T) {
+	for name, c := range map[string]struct {
+		spoil func(string) string
+		ok    bool
+	}{
+		"as the card writes it": {func(s string) string { return s }, true},
+		"a tag of another kind": {func(s string) string { return strings.Replace(s, "<span>", "<span hidden>", 1) + "\n" + s }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, b, say := carded()
+			hs := w.ByID[b.ID].Holds
+			hs[0].Ask, hs[0].Why = "Is $5 or $6 fine?", "it costs $5"
+			say(w, ada, "approve x/01 delivery "+tree.HoldsDigest(hs), hs...)
+			w.Forge.Issues[7].Body = c.spoil(hs[0].Line() + "\n" + hs[1].Line() + "\n\n" + hs[0].Quote() + "\n" + hs[1].Quote() + "\n")
+			if c.ok {
+				allowed(t, w, b.ID, fact.Done)
+			} else {
+				refused(t, w, b.ID, fact.Done, "card-incomplete")
+			}
 		})
 	}
 }
@@ -379,8 +455,11 @@ func TestOnlyAHumanClearsAReportedDelivery(t *testing.T) {
 		w.pass(b)
 		w.say(b, ada, "approve x/01 delivery")
 		e := w.add(b, fact.Event{Kind: fact.KDelivery, Basis: fact.Inferred, At: w.at(500), Delivery: &fact.Delivery{Repo: repo, PR: 900}}, writer)
+		for _, n := range []int{900, 901} {
+			w.Forge.PRs[n] = &tree.PR{Number: n, Comments: tree.Read[tree.Comment]()}
+		}
 		if f != nil {
-			f(w, b, "approve x/01 lift-hold "+reportDigest(e))
+			f(w, b, "approve x/01 lift-hold "+recordDigest(e))
 		}
 		w.fold()
 		return w, b
@@ -426,7 +505,7 @@ func TestOnlyAHumanClearsAReportedDelivery(t *testing.T) {
 		w, b := build(func(w *world, b *tree.Brief, _ string) {
 			for i := range b.Events {
 				if e := &b.Events[i]; e.Kind == fact.KDelivery && e.Basis == fact.Recorded {
-					w.say(b, ada, "approve x/01 lift-hold "+reportDigest(e))
+					w.say(b, ada, "approve x/01 lift-hold "+recordDigest(e))
 				}
 			}
 			b.Events = b.Events[:len(b.Events)-1]

@@ -1529,6 +1529,9 @@ if args[:2] == ['image', 'inspect']:
             # `docker manifest create` refuses after the tags are spent.
             self.assertIn('--provenance=false', build)
             self.assertIn('--sbom=false', build)
+            # deskread and deskgit are built in the image and must name the release.
+            self.assertIn('VERSION=' + VERSION, build)
+            self.assertIn('SOURCE_SHA=' + SOURCE, build)
 
     # regression: #4323
     def test_runner_platforms_match_the_contract(self):

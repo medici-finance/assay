@@ -10,7 +10,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/signal"
 	"slices"
@@ -33,6 +32,7 @@ type Command struct {
 	Takes string // the flags it reads, beyond the common ones
 	Doc   string
 	Run   func(*Call) int
+	Write bool   // it changes the repository, so a flag it does not know stops it
 	Args  int    // how many positional arguments it takes; -1 = any
 	Gone  string // why it cannot run: what replaced it
 }
@@ -47,9 +47,12 @@ type Call struct {
 	In       io.Reader
 	Out, Err io.Writer
 	Env      []string
-	Web      http.RoundTripper // nil = the network
-	Now      time.Time         // zero = the time of each read
-	set      map[string]bool
+	// Ask runs a read of the forge; nil = the installed read verb.
+	Ask func(ctx context.Context, name string, args ...string) ([]byte, error)
+	Now time.Time // zero = the time of each read
+	set map[string]bool
+
+	told map[string]bool // problems of other briefs that were shown
 }
 
 // Main runs the process's own command line.
@@ -81,7 +84,16 @@ func (c *Call) do(args []string) int {
 		if i < 0 {
 			return c.fail("there is no command %q; run `statusgen help`", name)
 		}
-		c.Command = &table[i]
+		if c.Command = &table[i]; c.Command.Gone != "" { // its flags are gone with it
+			return c.fail("%s %s", name, c.Command.Gone)
+		}
+	}
+	for _, r := range replaced {
+		for name := range strings.FieldsSeq(r.names) {
+			if r.in == onEnv && c.env(name) != "" {
+				c.note("%s is set and nothing reads it: %s", name, r.instead)
+			}
+		}
 	}
 	fs := c.flags(table)
 	for { // flags and positional arguments may come in any order
@@ -146,11 +158,15 @@ func (c *Call) pick(table []Command) (name string) {
 }
 
 // misused finds flags the command does not read. In the older spelling callers pass flags along
-// that never mattered, so there it is only said.
+// that never mattered, so there it is only said. A command that writes stops: its caller may have
+// meant one that only reads.
 func (c *Call) misused(strict bool) int {
 	known := strings.Fields(c.Command.Takes + " " + common + " " + c.Command.Flag)
 	var extra []string
 	for name := range c.set {
+		if why := swapped(c.Command.Name, name); why != "" {
+			return c.fail("--%s %s", name, why)
+		}
 		if !slices.Contains(known, name) {
 			extra = append(extra, "--"+name)
 		}
@@ -159,6 +175,13 @@ func (c *Call) misused(strict bool) int {
 		return Yes
 	}
 	slices.Sort(extra)
+	if !strict && c.Command.Write {
+		spelled := "without a command statusgen writes STATUS.md; it"
+		if c.Command.Flag != "" {
+			spelled = "--" + c.Command.Flag
+		}
+		return c.fail("%s does not take %s, so nothing was written", spelled, strings.Join(extra, ", "))
+	}
 	if !strict {
 		c.note("%s has no effect here", strings.Join(extra, ", "))
 		return Yes

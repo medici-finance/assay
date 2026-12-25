@@ -42,7 +42,7 @@ func Watchdog(root string, written, now time.Time) tree.Plan {
 		Marker: marker,
 		Body: marker + "\n\n## BOARD FROZEN — the streams board is stale\n\n**" + file + "** has not been successfully regenerated for **" + long + "** — beyond the 2× regen-cadence threshold (" + days(boardLife) + ").\n\n" +
 			"A frozen board keeps *looking* healthy while every stall / WAITING-ON-OPERATOR / STUCK signal it should surface is stale and invisible. The verdict above is a pure function of WHEN the board was last written, never WHAT it says — so \"the content reads fine\" is not evidence against this alarm.\n\n" +
-			"### What to check\n\n1. The regen job (STATUS.md's single writer) — a single statusgen PROBLEM aborts the whole write and freezes the board silently.\n" +
+			"### What to check\n\n1. The regen job (STATUS.md's single writer) — a source that cannot be read, or a PROBLEM that may be about any brief, aborts the whole write.\n" +
 			"2. The board sources (`docs/streams/**`) — fix the PROBLEM the regen reports, and the next successful regen clears this alarm.\n\n" +
 			"Close this issue only after a successful regen has rewritten the board; this marker is the idempotency key — a persistent freeze updates THIS issue rather than filing another.\n",
 	}}, "", "  ")
@@ -85,7 +85,7 @@ type waiting struct {
 const history = "docs/streams/.history.jsonl"
 
 // Queue reads the digest from the tree, or says why it cannot.
-func Queue(t *tree.Tree, now time.Time, err error) Digest {
+func Queue(t *tree.Tree, judge Judge, now time.Time, err error) Digest {
 	d := Digest{Date: now.Format(time.DateOnly), State: "could-not-check"}
 	if err == nil && t == nil {
 		err = errors.New("the board was not read")
@@ -96,7 +96,10 @@ func Queue(t *tree.Tree, now time.Time, err error) Digest {
 	}
 	logged := t.Paths[history] != tree.Absent
 	d.State, d.AgesKnown = "clear", true
-	for b := range due(t, Acceptance) {
+	for b := range briefs(t) {
+		if !Acceptance.due(b, judge) {
+			continue
+		}
 		w := waiting{Brief: b, link: b.Path + "#evidence"}
 		if t.Config.HomeRepo != "" {
 			w.link = gitHub + t.Config.HomeRepo + "/blob/main/" + w.link
@@ -151,7 +154,7 @@ func (d Digest) Text(now time.Time) string {
 	head := "<!-- signoff-digest -->\n\n## Human sign-off queue — " + d.Date + "\n\n"
 	switch d.State {
 	case "could-not-check":
-		return head + "**could-not-check.** This digest could not read its inputs, so it is reporting **nothing** about the queue.\n\n> " + d.why +
+		return head + "**could-not-check.** This digest could not read its inputs, so it is reporting **nothing** about the queue.\n\n" + words(d.why) +
 			"\n\nAn unreadable input and an empty queue are different facts. Treat this as UNKNOWN — briefs may well be waiting. Fix the read and re-run before drawing any conclusion from it.\n"
 	case "clear":
 		return head + "**Nothing is awaiting a human sign-off.** The brief set was read successfully and no brief is at the gate.\n\n" +

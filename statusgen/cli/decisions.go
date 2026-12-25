@@ -69,7 +69,7 @@ func decisions(c *Call) int {
 		r := decision{ID: d.ID, Title: br.Title, Status: br.State.Status, Wave: br.Wave, Effort: br.Effort, Gate: br.Gate,
 			Depends: append([]string{}, br.Depends...), Schema: br.Schema,
 			Value: br.Value, ExecTier: br.ExecTier, HomedIn: br.HomedIn, StreamStatus: br.Stream.Status, Eligibility: b.Eligibility(d),
-			RecordOwed: owed[d.ID], Unbacked: board.MarksOf(br).Unbacked, NextUp: d.Rank, NextUpScore: d.Score + d.Boost,
+			RecordOwed: owed[d.ID], Unbacked: b.Marks(br).Unbacked, NextUp: d.Rank, NextUpScore: d.Score + d.Boost,
 			Offered: d.Offered, CanStart: d.Eligible(), Drive: d.Drive, Boost: d.Boost, Reasons: d.Reasons, OpenHolds: d.Holds, LastRun: d.Against}
 		r.Verified, r.Reviewed = record.Cells(br)
 		for _, x := range d.Reasons {

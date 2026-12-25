@@ -28,7 +28,7 @@ func (c *Call) export() (*report.Export, error) {
 	if len(c.Roots) > 1 {
 		return nil, errors.New("a report covers one --root at a time")
 	}
-	t, err := c.tree(c.Roots[0], want{merged: true, open: true, questions: true, bugs: true})
+	t, err := c.tree(c.Roots[0], want{merged: true, open: true, labelled: true})
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,9 @@ func answers(name string) func(*Call) int {
 		if q.Files, err = c.gateFiles(name); err != nil {
 			return c.fail("%v", err)
 		}
-		if q.Export, err = c.export(); err != nil {
+		if q.Files != nil { // its root is the folder of one window, not a repository
+			q.Export = &report.Export{Now: c.clock()}
+		} else if q.Export, err = c.export(); err != nil {
 			return c.fail("%v", err)
 		}
 		period := ""

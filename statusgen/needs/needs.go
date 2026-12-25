@@ -4,6 +4,7 @@
 package needs
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -24,13 +25,21 @@ var things = map[string]string{
 	Forge: "a forge login", Cluster: "cluster access", Database: "a database", Containers: "a container engine", Network: "the network",
 }
 
+// ForgeLogins are the variables that carry a login at the forge. This tool reads none of them; it
+// only knows their names, to hand one to a check that declares the need.
+var ForgeLogins = []string{"GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN"}
+
+// Things are what a check may need, by name.
+func Things() []string { return slices.Sorted(maps.Keys(things)) }
+
 // Name says what a thing is; ok is false for one that is not known.
 func Name(thing string) (name string, ok bool) {
 	name, ok = things[thing]
 	return name, ok
 }
 
-// delivery are the variables a runner sets when it knows the delivery: the commit, and its first parent.
+// delivery are the variables a runner sets itself when it knows the delivery: the commit, and its
+// first parent. It never takes them from the machine.
 var delivery = []string{"ASSAY_DELIVERY_SHA", "ASSAY_DELIVERY_BASE_SHA", "ASSAY_DELIVERY_COMMIT", "ASSAY_DELIVERY_BASE"}
 
 // Delivery reports one of the variables that name the delivery.
@@ -44,35 +53,82 @@ func DeliveryEnv(commit, base string) (env []string) {
 	return env
 }
 
+var inputRe = regexp.MustCompile(`^(DEVENV|ASSAY_TEST)_[A-Z0-9_]+$`)
+
+// Input reports a variable a check may take from the machine it runs on. Every other name is
+// refused: no tool reads these by itself, so a check cannot ask for a login or steer a program.
+// A name that points at a container engine would do both.
+func Input(name string) bool {
+	return inputRe.MatchString(name) && !strings.HasPrefix(name, "ASSAY_TEST_DOCKER_")
+}
+
+// FolderNames is how the names of folders start that the operator may open to a check.
+const FolderNames = "ASSAY_INPUT_"
+
 var (
-	variableRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
-	// Names a tool or the shell reads by itself, and names of a credential.
-	steersRe = regexp.MustCompile(`^(PATH|HOME|SHELL|USER|LOGNAME|IFS|ENV|TMPDIR|TERM|.*_PROXY|(LD|DYLD|GIT|GO|XDG|PYTHON|NODE|PERL|RUBY|BASH|SSH|GH|GITHUB|GITLAB|DOCKER|KUBE|PG|AWS|ASSAY)[A-Z0-9]*(_.*)?)$`)
-	secretRe = regexp.MustCompile(`TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|_KEY$`)
+	folderRe = regexp.MustCompile(`^ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}$`)
+	loginRe  = regexp.MustCompile(`TOKEN|SECRET|PASSW|CREDENTIAL|PRIVATE|_KEY$`)
 )
 
-// Variable reports a name of its own, which a check may ask for in its needs: nothing but the
-// command reads it, so it changes no tool and holds no login.
-func Variable(name string) bool {
-	return variableRe.MatchString(name) && !steersRe.MatchString(name) && !secretRe.MatchString(name)
+// Folder reads NAME=dir or NAME=map; ok is false for any entry that asks for no folder.
+func Folder(entry string) (name, kind string, ok bool) {
+	name, kind, _ = strings.Cut(entry, "=")
+	return name, kind, strings.HasPrefix(name, FolderNames)
 }
 
-var directoryRe = regexp.MustCompile(`^ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}$`)
-
-// Directory reports a name in which an operator hands a directory to a check.
-func Directory(name string) bool { return directoryRe.MatchString(name) && !secretRe.MatchString(name) }
-
-// Split parts what a check needs into things and variables.
-func Split(entries []string) (things, vars []string) {
-	for _, e := range entries {
-		if Variable(e) {
-			vars = append(vars, e)
-		} else {
-			things = append(things, e)
+// Refused says why a check may not have a variable, or "" when it may.
+func Refused(name string) string {
+	switch {
+	case Input(name) || Delivery(name):
+		return ""
+	case strings.HasPrefix(name, FolderNames):
+		if !folderRe.MatchString(name) || loginRe.MatchString(name) {
+			return "a folder is asked for as ASSAY_INPUT_ and up to 32 capitals, digits and _, and never by the name of a login"
 		}
+		return ""
+	case !nameRe.MatchString(name):
+		return "it is not the name of a variable: capitals, digits and _"
 	}
-	return things, vars
+	const allowed = "no check is given any but DEVENV_* and ASSAY_TEST_* of a service, and the ASSAY_DELIVERY_* names the runner sets"
+	if c := class(name); c != "" {
+		return "it is " + c + ", which programs read by themselves; " + allowed
+	}
+	return allowed
 }
+
+var nameRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
+// class says what a name steers that no check may steer, or "" for one that belongs to nothing known.
+func class(name string) string {
+	starts := func(prefixes ...string) bool {
+		return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(name, p) })
+	}
+	switch {
+	case starts("ASSAY_TEST_DOCKER_", "DOCKER_", "CONTAINER_HOST"):
+		return "of the container-engine class"
+	case name == "PATH" || name == "HOME" || starts("XDG_"):
+		return "of the path-and-home class"
+	case starts("LD_", "DYLD_"):
+		return "of the dynamic-loader class"
+	case starts("NODE_", "PYTHON", "PERL", "RUBY"):
+		return "of the interpreter-options class"
+	case name == "SSH_AUTH_SOCK" || name == "GPG_AGENT_INFO":
+		return "of the agent-socket class"
+	case name == "BASH_ENV" || name == "ENV" || name == "SHELLOPTS" || name == "BASHOPTS" || starts("GIT_", "GH_", "GITHUB_", "GITLAB_", "GLAB_"):
+		return "of the tool-configuration class"
+	case starts("ASSAY_"):
+		return "of the Assay class"
+	case strings.HasSuffix(name, "_PROXY"):
+		return "of the proxy class"
+	case starts("GO", "CGO_") || name == "CC" || name == "CXX":
+		return "of the toolchain class"
+	case secretRe.MatchString(name):
+		return "of the credential class"
+	}
+	return ""
+}
+
+var secretRe = regexp.MustCompile(`(^|_)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|API_?KEY|(ACCESS|PRIVATE)_KEY)(_|$)`)
 
 // Needs is what a command uses.
 type Needs struct {
@@ -140,6 +196,9 @@ func Of(script string, known []string) Needs {
 			ownHome = ownHome || strings.HasPrefix(w.text, "HOME=") && !strings.HasPrefix(w.live, "HOME=$HOME")
 			n.Home = n.Home || w.tilde && strings.HasPrefix(w.text, "~/") || strings.Contains(w.live, "$HOME/") || strings.Contains(w.live, "${HOME}/")
 			for _, v := range variables(w.live) {
+				if t := logins[v]; t != "" && !set[v] && !slices.Contains(n.Things, t) {
+					n.Things = append(n.Things, t)
+				}
 				if !set[v] && !slices.Contains(given, v) && !strings.HasPrefix(v, "BASH") && !slices.Contains(n.Vars, v) {
 					n.Vars = append(n.Vars, v)
 				}
@@ -179,6 +238,39 @@ func paths(cmds [][]word) (out []string) {
 	}
 	return out
 }
+
+// Named lists what a script may name of the repository it starts in: every word that could be a
+// path, followed through cd. Only the reader can tell which of them exist. A program called by a
+// bare name is none.
+func Named(script string) (out []string) {
+	at := ""
+	for _, cmd := range commands(script) {
+		name, args := called(cmd)
+		for i, w := range cmd {
+			if w.text == "" || strings.ContainsAny(w.text[:1], "-/") || strings.ContainsAny(w.text, "\\:*?[]=$") || name != "" && i == len(cmd)-len(args)-1 && !strings.Contains(name, "/") {
+				continue
+			}
+			p := path.Join(at, strings.TrimSuffix(w.text, "..."))
+			if p == "." || p == ".." || strings.HasPrefix(p, "../") || p == ".git" || strings.HasPrefix(p, ".git/") {
+				continue
+			}
+			if !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+		if name == "cd" && len(args) > 0 {
+			to := args[0].text
+			if strings.ContainsAny(to, "$~") || strings.HasPrefix(to, "/") || to == "-" || to == "" {
+				return out // it leaves for a place of its own
+			}
+			at = path.Join(at, to)
+		}
+	}
+	return out
+}
+
+// logins are the variables that hand a thing over: a command that reads one uses the thing.
+var logins = map[string]string{"GH_TOKEN": Forge, "GITHUB_TOKEN": Forge, "GITLAB_TOKEN": Forge, "KUBECONFIG": Cluster}
 
 // given are the variables every check has, from the runner or from bash itself.
 var given = strings.Fields("HOME TMPDIR PATH PWD OLDPWD USER LOGNAME SHELL LANG TZ TERM IFS UID EUID PPID RANDOM SECONDS LINENO PIPESTATUS REPLY HOSTNAME OSTYPE HOSTTYPE MACHTYPE OPTARG OPTIND FUNCNAME SRANDOM EPOCHSECONDS EPOCHREALTIME GOPATH GOCACHE GOMODCACHE GOFLAGS")
@@ -223,15 +315,8 @@ func beside(s, name string) bool {
 func (n *Needs) calls(cmds, all [][]word, serves bool) {
 	for _, cmd := range cmds {
 		name, args := called(cmd)
-		switch name {
-		case "sh", "bash", "dash", "zsh", "eval":
-			for i, a := range args {
-				if name == "eval" || i > 0 && strings.HasPrefix(args[i-1].text, "-") && strings.HasSuffix(args[i-1].text, "c") {
-					more := commands(a.text)
-					n.calls(more, all, serves)
-				}
-			}
-			continue
+		for _, more := range inner(name, args) {
+			n.calls(commands(more), all, serves)
 		}
 		t, ok := tools[path.Base(name)]
 		system := !strings.Contains(name, "/") || strings.HasPrefix(name, "/usr/") || strings.HasPrefix(name, "/bin/")
@@ -271,6 +356,8 @@ func (t tool) needed(name string, args []word, serves bool) bool {
 		return strings.Contains(s, "://localhost") || strings.Contains(s, "://127.0.0.1") || strings.HasPrefix(s, "localhost:") || strings.HasPrefix(s, "127.0.0.1:")
 	}
 	switch name {
+	case "flux": // its other commands reach the cluster in a dry run too
+		return len(plain) == 0 || plain[0] != "build" || !slices.ContainsFunc(args, func(a word) bool { return a.text == "--dry-run" })
 	case "curl", "wget":
 		return !serves || !slices.ContainsFunc(plain, here)
 	case "git":

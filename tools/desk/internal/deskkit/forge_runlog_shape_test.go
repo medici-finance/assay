@@ -67,6 +67,7 @@ func (s *glRunLogStub) forge(t *testing.T) *GitLabForge {
 			}
 			if hi >= len(s.jobs) {
 				hi = len(s.jobs)
+				w.Header().Set("X-Next-Page", "")
 			} else {
 				w.Header().Set("X-Next-Page", strconv.Itoa(page+1))
 			}

@@ -174,19 +174,41 @@ func main() {
 // It is a value, never package state shared by concurrent calls.
 type childOptions struct {
 	acceptanceForge bool
-	credential      deskkit.RoleCredential
+	// asksForge lets statusgen read the forge through deskread, which uses the session's own
+	// read credential. No credential is handed to the child for it.
+	asksForge  bool
+	credential deskkit.RoleCredential
 	// renew returns the landing's credential, minted again if its life has run down
 	// (admitLanding). Every copy carries it, so a child started late in a check that was
 	// handed one copy up front still starts on a live credential (#9484).
 	renew func() (deskkit.RoleCredential, error)
+	// rev is the commit statusgen reads in place of the working tree.
+	rev string
+	// roots tells statusgen where the repositories beside this one are checked out.
+	roots string
+	// with is what lands in the same commit as the file under judgement: its read sets.
+	with []boardEdit
 }
 
 func (o childOptions) args(args ...string) []string {
 	result := append([]string(nil), args...)
 	if o.acceptanceForge {
 		result = append(result, "--acceptance-forge")
+	} else if o.asksForge {
+		result = append(result, "--forge")
+	}
+	if o.rev != "" {
+		result = append(result, "--rev", o.rev)
 	}
 	return result
+}
+
+// unasked ends a refusal for want of an answer that nobody was allowed to fetch.
+func (o childOptions) unasked() string {
+	if o.acceptanceForge {
+		return ""
+	}
+	return "; statusgen was not permitted to ask the forge: on GitHub, add --acceptance-forge and land it again"
 }
 
 func run(args []string) int {

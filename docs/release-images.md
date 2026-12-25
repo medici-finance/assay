@@ -29,7 +29,9 @@ roll remains a separate downstream job under its own existing identity.
    base. The codex-runtime build context is `containers/codex-runtime/`.
    Build deskd from `images/deskd/Dockerfile` with `deskd/` as its only build context
    and the source revision as its `REVISION` build argument, and
-   verify-runner from the release statusgen plus its digest-pinned Go base and
+   verify-runner from the release statusgen, `deskread` and `deskgit` built beside it
+   from the same checkout (statusgen starts both only from its own folder), its
+   digest-pinned Go base and
    the Debian packages (Python libraries and row tools) pinned in
    `images/verify-runner/Dockerfile`.
    Before every image build, on the publisher and on the native ARM64 runner,
@@ -418,149 +420,33 @@ and the pre-row gap check, which reads only the listed roots, could not name the
 cause. `TestRunnerCopiesReplaceTargets` holds the image's Dockerfile to copy the
 `go.mod` of every directory a listed root replaces a module with.
 
-**Admitted runs: a fresh cache per bracket.** When the verified home lists module
-roots, `statusgen verifyrun --open-bracket` requires `--module-cache <dir>`, a new
-empty directory outside the home that is not the host's own module cache. On the
-host, before the container starts, it runs `go mod download` for each listed root
-against that root's committed `go.mod` and `go.sum`, with checksum verification
-on (`GOSUMDB=sum.golang.org`, `GOFLAGS=-mod=readonly`, `GOENV=off`). The download
-environment is built from nothing: a scratch `HOME` and build cache, `PATH`, and
-the pins above; no host Go, git, proxy or credential setting reaches it.
+**A container on the host.** `statusgen verifyrun --sandbox container` downloads the modules itself,
+on the host, before the first check: `go mod download` for each `go.mod` of the commit under test,
+and of the base commit where the run compares with it. Only the `go.mod` and `go.sum` files are laid
+out for it, so no code of the commit runs, and `go.sum` binds every module. The environment is built
+from nothing but the host's `GOPROXY`, `GOSUMDB`, `GONOSUMDB`, `GOPRIVATE` and `GONOPROXY` and its
+proxy and certificate settings: set `GOPRIVATE` for module paths that must not reach a public proxy.
+Every check then runs without network, with `GOPROXY=off` and `GOTOOLCHAIN=local`. A module that
+could not be downloaded makes a check that needs it unknown, never a failure.
 
-Before the first request it screens every module path a root could send to the
-public proxy (each require not replaced by a directory, each replacement that
-names a version, and each path its `go.sum` lists) with the same approved public
-set as `images/verify-runner/stage-cache.sh` (`APPROVED` and `GHPUB`, held equal
-by a parity test). A path under the verified repository's owner, in any case, a
-path matching the operator's `GOPRIVATE`, `GONOPROXY` or `GONOSUMDB`, or one off
-the approved set is could-not-check, with nothing sent to the proxy, no cache
-directory and no receipt.
+**A run in a pod.** The pod has no network, so the modules are staged before it
+(`images/verify-runner/stage-cache.sh`), and `witness.sh` passes the cache to
+`statusgen verifyrun --ordered … --module-cache <dir>`. The cache must hold `cache/download` as
+`go mod download` leaves it: statusgen takes the archives from there, holds each one against the
+`go.sum` of the ordered commit and unpacks them into a folder of its own. When one does not match,
+every check is unknown. The run also copies the ordered commits out of the clone, so `TMPDIR` needs
+room for a second copy of both.
 
-The host `--module-cache` lane has one bounded exception for module paths rooted
-at `github.com/medici-finance/assay` (the exact repository, including its nested
-modules). Before any module download it announces and performs an unauthenticated
-GET of `https://api.github.com/repos/medici-finance/assay`. It requires the fixed
-repository and owner IDs, canonical name and URL, `private=false` and
-`visibility=public`; redirects, unavailable or ambiguous metadata refuse. Each
-exception version must have both its module and go.mod checksums committed in the
-source's `go.sum`. The receipt records repository identity, metadata digest and
-the root/module/version/checksums; container admission and close recheck that
-source binding without network. Operator private patterns always win; other owner
-paths retain denial. This exception is not added to the cluster stager, which
-continues to refuse owner paths. It does not add VCS fallback or network to rows.
+**Roster, history and user.** A check gets a home of its own that holds the roster cut down to the
+keys statusgen reads, a clone of the ordered commit with the default branch's commit under
+`origin/`, and the caller's user id. None of them needs a flag or a mount.
 
-The proof applies to every `github.com/medici-finance/assay` path whatever the
-verified owner is, so it is also a new requirement for adopters outside that
-owner. Before this exception, such an adopter's Assay requirements passed the
-screen as ordinary `github.com` paths with no extra request. Now its open step
-also makes the unauthenticated GET above, which counts against GitHub's shared
-anonymous rate limit. It refuses with nothing downloaded when that GET returns
-403 (the rate limit included), any other non-200 status or a network failure,
-and when the root's `go.sum` carries only the `/go.mod` checksum for an Assay
-version it requests. A require that a versioned `replace` points at another
-module still binds the Assay version it names, so such a root refuses until
-`go.sum` also carries that version's checksums.
-
-The screen reads a copy of each root's `go.mod` and `go.sum` taken once before
-it starts, and the download is bound to those bytes: a root whose files differ
-from the screened copy just before or just after its download refuses.
-
-**Fail-first base modules.** A container `--fail-first` run executes its
-risk-bearing rows at a base commit too, and that commit's module requirements can
-differ from the head's. With `--fail-first` (and `--base` or
-`--delivering-commit`, resolved exactly as the container run resolves them), the
-open step also downloads the base commit's requirements into the same cache. It
-reads every `go.mod` and `go.sum` of the base commit from git into a scratch tree
-outside the home, screens each listed root present at the base the same way, and
-downloads it under the same environment after the head roots. A base that needs
-a public Assay module version the head's proof does not bind refuses, so no
-second proof is requested. The receipt's `module_cache` records `base` and
-`base_roots`. A container `--fail-first` run whose resolved base is not that
-base refuses before any row runs. In a shallow clone, `--fail-first` at the open
-step refuses with could-not-check and sends nothing: the canonical Git reader does
-not read a repository with a shallow boundary, and there is no native Git
-fallback. Without `--fail-first` at the open step, the
-cache holds only the head's requirements, so a base row that needs other modules
-records unproven.
-
-It then prints one line naming the proxy, the checksum
-database, the roots and the cache before it downloads anything. The cache path may
-hold no comma, quote, whitespace or control character, since it is written into
-the container's `--mount` option list. It refuses if the download changes either file, records
-the cache's digest and roots in the receipt as `module_cache`, and prints the
-container flags the run needs: `--init` (printed on every open), `--network none --read-only`, the cache mounted
-read-only at `/go/pkg/mod`, and `GOMODCACHE=/go/pkg/mod`, `GOPROXY=off`,
-`GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly`. A failed download is could-not-check
-with no receipt. The image's baked cache is never a fall-back.
-
-The container run refuses before any row unless GOMODCACHE is set and outside the
-verified root, `GOPROXY=off` and `GOTOOLCHAIN=local` hold, no checksum-loosening
-setting is present (`GONOSUMDB`, `GOINSECURE`, `GOPRIVATE`, `GONOPROXY`,
-`GOSUMDB=off`; `GONOSUMCHECK` and `GOFLAGS` with `-insecure` are refused too, as
-legacy settings the current Go toolchain does not read), the root and the cache
-are both mounted read-only, and the cache digests to the receipt's. It writes the
-digest as a `Module-Cache: sha256:<64 hex>` line between `Container-Image:` and the
-attestation, inside the bracket's digested span, and the close step refuses a
-witness whose `Module-Cache` is missing or is not the receipt's. On a home that
-lists module roots, both the container run and the close step also refuse a
-receipt that carries no `module_cache`, or one recorded for other roots, so a
-receipt edited after the open step cannot drop the requirement.
-
-**The roster in the container.** A row that runs `statusgen --lint` reads the
-trust roster from `~/.config/assay/roster.env`, and the container has none, so
-without one the row refuses its configuration (exit 5). `--open-bracket
---roster-copy <file>` reads the host roster through the same owner-checked loader
-and refuses one that does not load. It writes only the keys statusgen reads
-(trusted identities, the repository set and product keys; no credential and no
-other key) to that new 0600 file outside the home. It records the copy's digest
-in the receipt as `roster` and prints the flag that mounts it:
-`--mount type=bind,source=<file>,target=/run/assay-roster/roster.env,readonly`.
-The path may hold no comma, quote, whitespace or control character. Before any
-row, the container run refuses unless the copy is at that target on a read-only
-mount, digests to the receipt's and loads cleanly. Each admitted row already runs
-under a fresh HOME; under a roster receipt that HOME also holds the copy as
-`.config/assay/roster.env` (directory 0700, file 0600, owned by the row's user),
-so the row's statusgen reads it through the unchanged loader. A receipt with no
-`roster` leaves rows as they were.
-
-**Git history for head rows.** A linked worktree's `.git` file names a git
-directory outside the home, so a container that mounts only the home has no
-history, and a head row that reads it (a `--consumers` base...HEAD diff, a
-merge-base) exits could-not-check. `--open-bracket --git-history <dir>` builds a
-new git directory at that path, outside the home, from the admitted source and
-the flip-corpus tags only: the objects reachable from the source and from each
-tag under `refs/tags/corpus/flipcorpus/`, `HEAD` and `refs/remotes/origin/main`
-at the source, those tags and no other ref, and an index listing the source's
-tree. If any ref under that namespace is symbolic, malformed or does not peel
-to a commit, the open refuses. No host config, hook, remote, alternate or
-credential travels. It records the directory's digest, the source and the
-gitdir the home's `.git` file names in the receipt as `git_history`, and prints
-the flag that mounts it: `--mount
-type=bind,source=<dir>,target=<gitdir>,readonly`. The gitdir must be a clean
-absolute path, and neither path may hold a comma, quote, whitespace or control
-character. Before any row, the container run refuses unless the home's `.git`
-file names the receipt's gitdir, that path is a read-only mount and it digests
-to the receipt's. Rows then read history through their unchanged `git -C
-<root>`; no git pointer is added to a row's environment. A receipt with no
-`git_history` leaves rows as they were. Fail-first baselines still use
-`--history-out` and `--history-pack` (docs/container-baseline-history.md).
-
-**Rows as the host user.** On a non-root POSIX host the open step also prints
-`--user <uid>:<gid>`, so the container's rows run as the host user and not as
-root: a test that makes a directory unreadable sees it unreadable, and git sees
-the mounted home and history owned by the user who runs it.
-
-**The baked cache.** The image still bakes a cache for unbracketed runs: its
+**The baked cache.** The image also bakes a cache: its
 Dockerfile copies the release's `go-module-roots.txt` to
 `/usr/local/share/verify-runner/go-module-roots.txt` and runs `go mod download` for
 each root it lists, from the release's own `go.mod` and `go.sum`. That cache
-matches the source the release was built from, not a tree verified later. A
-container-netns run also reads the roots file in the image, compares
-each root's `go.mod` in the verified tree with the cache before any row, and
-prints the gap once. A row that exits non-zero naming a missing module is recorded
-could-not-run with `image module cache predates go.sum (<module> <want> vs <have>)`
-rather than as a failure; rows that do not touch a missing module keep their own
-verdict.
+matches the source the release was built from, not a tree verified later, so it is no replacement for
+a staged one.
 
 ## Cluster entrypoint inputs
 
@@ -577,18 +463,15 @@ themselves, and what stays with the Job:
   repository.
 - Bash still passes `BASH_ENV`, `ENV` and exported functions on to the
   processes it starts, so `witness.sh` hands its children an allow-list.
-  Children get only the names statusgen already passes to an admitted run's
-  rows, plus `HOME`, `TMPDIR`, the two delivery coordinates it sets from its
-  own arguments and `ASSAY_COHORT_REPLAY`. Each name is passed only when the
+  Children get only a short list of names (the locale, the time zone, the terminal and the Go
+  settings), plus `HOME` and `TMPDIR`. Each name is passed only when the
   caller set it, and a proxy or module-proxy URL carrying `@` is dropped.
   Every other variable is unexported when the script starts. Every child that
-  runs a shell or a row (the probe's network checks, the namespace wrapper,
-  statusgen and the rows it runs) starts under `env -i` with only those names.
+  runs a shell or a check (the probe's network checks, the namespace wrapper,
+  statusgen and the checks it runs) starts under `env -i` with only those names.
   An exported function's variable (`BASH_FUNC_<name>%%`) cannot be unexported
   from inside bash, so only `env -i` leaves it behind. Other children, such as
   `readlink` and `cp`, run no shell and can still receive it.
-  `TestWitnessEnvAllowList` fails when the list names a variable statusgen does
-  not pass to a row.
 - `stage-cache.sh` refuses a `.` or `..` segment in `--repo`, and a clone whose
   recorded origin is not `https://github.com/<--repo>.git`.
 - It is could-not-check, before any download, when a directory replacement leads
@@ -604,10 +487,21 @@ themselves, and what stays with the Job:
   in the cache. `deskd` in this repository is such a module: it requires
   `tools/desk` by version. When every module is skipped, the stage is
   could-not-check.
-- `witness.sh` exits 2 before any row when the witness path already exists. It
-  prints the `vr-witness` line only when statusgen's last line of output reports
-  writing that file. It keeps that output in memory, not in a file a row could
-  write. This is not proof of who wrote the file: rows run as the same user, so
-  a process a row leaves running can still write to the witness path or to
-  statusgen's output after the report. The host's `--close-bracket` check is
-  what binds the witness.
+- `witness.sh` reads the host's order from `/run/verify-admission/order.json` and exits 2 before any
+  check when it is missing or names another brief or commit. It opens an empty network namespace in
+  which only loopback is up, runs `statusgen verifyrun --ordered <order> --out <file>` there, and
+  prints the answer as its last log line, `vr-answer <base64>`, only when statusgen's last line
+  reports writing that file. This is no proof of who wrote the file. The host's
+  `statusgen verifyrun --take-over <file> --order <its own order>` compares commit, checks and image
+  with what it ordered, and only then writes a record, under its own account.
+- When the order grants `ASSAY_TEST_POSTGRES_DSN`, `witness.sh` hands statusgen a script that starts
+  a disposable PostgreSQL server inside that namespace for each check that needs one, once at each
+  commit, and removes it afterwards. Each server has a new data folder and new random passwords,
+  listens on loopback only, asks for `scram-sha-256` on every connection, and gives the check a role
+  that may create databases and roles and is no superuser. A check whose server does not start is
+  unknown.
+- `witness.sh` names every place that a check can write to (`--swept`): `/tmp`, `/work`, the user's
+  home, `/var/tmp`, `/dev/shm`, `/dev/mqueue` and `/dev/termination-log`, as far as this user can
+  write there. statusgen removes what a check left there before the next one
+  starts, and stops trusting the run when a file that was there before has changed. So the Job may
+  mount nothing else that the container can write to.

@@ -33,7 +33,9 @@ func (s *subject) holds() []tree.Hold {
 func (s *subject) taken() (out []tree.Hold) {
 	if s.was != nil {
 		for _, h := range s.was.Holds {
-			if !slices.Contains(s.b.Holds, h) {
+			asks := h
+			asks.Typed = true // to ask for more is free
+			if !slices.Contains(s.b.Holds, h) && !slices.Contains(s.b.Holds, asks) {
 				out = append(out, h)
 			}
 		}
@@ -72,14 +74,31 @@ func (s *subject) cardRuling() []Reason {
 	if len(tree.OnCard(s.holds())) == 0 {
 		return nil
 	}
-	return s.needHuman(scopeDelivery, "holds-unruled", s.afterDelivery)
+	return s.signOff("holds-unruled")
+}
+
+// signOff asks for a person's yes to the delivery and to all that the card asks.
+func (s *subject) signOff(code string) []Reason {
+	why, hs := s.needHuman(scopeDelivery, code, s.afterDelivery), slices.Concat(s.asks(tree.OnCard(s.holds())), s.personal())
+	if card, _, _ := s.asked(hs); card != nil && len(why) > 0 {
+		// What a human wrote on an open card counts already: a question sent back is the next thing to do.
+		said := slices.DeleteFunc(s.answered(proven{ref: ref{issue: card.Number}}, hs), func(r Reason) bool { return slices.Contains(why, r) })
+		why = append(said, why...)
+	}
+	return why
 }
 
 // rulesOnHolds: a sign-off covers the holds on its card only if it names this very list, and
 // the card showed every one of them in full when the human answered.
 func (s *subject) rulesOnHolds(p proven, hs []tree.Hold) []Reason {
-	if len(hs) == 0 {
-		return nil // holds that the approval names and the brief lost were settled when they went
+	if why := s.answered(p, slices.Concat(hs, s.personal())); why != nil {
+		return why
+	}
+	if len(hs) == 0 { // holds that the approval names and the brief lost were settled when they went
+		if s.commit(p.bound) != nil || slices.ContainsFunc(s.b.Events, func(e fact.Event) bool { return p.bound != "" && recordDigest(&e) == p.bound }) {
+			return held("holds-unruled", "human", "behind \"delivery\" the approval names a commit or a record, and only a list of holds belongs there; the line is \"approve "+string(s.b.ID)+" "+scopeDelivery+"\"")
+		}
+		return nil
 	}
 	if want := tree.HoldsDigest(hs); p.bound != want {
 		return held("holds-unruled", "human", "the approval does not name the holds that are open now; the line for them is \"approve "+string(s.b.ID)+" "+scopeDelivery+" "+want+"\"")
@@ -91,13 +110,12 @@ func (s *subject) rulesOnHolds(p proven, hs []tree.Hold) []Reason {
 	case !edited.Before(p.at):
 		return unknown("card-edited", "human", "the card was edited after the approval, so what it showed is not known; approve it again")
 	}
-	shown := spoken(body)
-	if i := slices.IndexFunc(shown, opensTag); i >= 0 {
-		shown = shown[:i] // what follows a tag may be folded away from the reader
-	}
+	// Any other tag may hide what follows it, and a fold shows it only to who opens it.
+	text := before(spoken(body), func(l string) bool { return !folds(l) && opensTag(l) })
+	shown := before(text, folds)
 	for _, h := range hs {
-		if !shows(shown, h.Line()) {
-			return fail("card-incomplete", "human", "the card does not show the hold "+h.ID+"; post a card that lists it, and approve that")
+		if !shows(shown, h.Line()) || h.Quote() != "" && !shows(text, h.Quote()) {
+			return fail("card-incomplete", "human", "the card does not show the hold "+h.ID+" and its full text; post a card that does, and approve that")
 		}
 	}
 	return nil
@@ -117,9 +135,23 @@ func shows(shown []string, text string) bool {
 	return strings.Contains(flat(shown), flat(strings.Split(text, "\n")))
 }
 
+func before(lines []string, stop func(string) bool) []string {
+	if i := slices.IndexFunc(lines, stop); i >= 0 {
+		return lines[:i]
+	}
+	return lines
+}
+
+// folds: the line opens or ends a part that a click shows, and does nothing else.
+func folds(line string) bool {
+	name, open := strings.CutPrefix(line, "<summary>")
+	name, ended := strings.CutSuffix(name, "</summary>")
+	return line == "<details>" || line == "</details>" || open && ended && !strings.Contains(name, "<")
+}
+
 func opensTag(line string) bool {
-	for _, after := range strings.Split(line, "<")[1:] {
-		if after != "" && (after[0]|0x20 >= 'a' && after[0]|0x20 <= 'z' || after[0] == '!' || after[0] == '?') {
+	for _, after := range strings.Split(strings.ReplaceAll(line, tree.Dollar, ""), "<")[1:] {
+		if after != "" && (after[0]|0x20 >= 'a' && after[0]|0x20 <= 'z' || strings.ContainsRune("!?/", rune(after[0]))) {
 			return true
 		}
 	}

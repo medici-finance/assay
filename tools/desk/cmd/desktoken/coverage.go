@@ -278,86 +278,77 @@ func renderJSON(results []coverageResult) {
 // listInstallations GETs /app/installations with the App JWT and returns every
 // installation. Read-only.
 func listInstallations(jwt string, clients ...*http.Client) ([]coverageInstallation, error) {
-	url := deskkit.GitHubAPIBase + "/app/installations?per_page=100"
-	req, err := http.NewRequest("GET", url, nil)
+	var all []coverageInstallation
+	err := eachPage("installations", "/app/installations", "Bearer "+jwt, clients, func(body []byte) (int, error) {
+		var page []coverageInstallation
+		err := json.Unmarshal(body, &page)
+		all = append(all, page...)
+		return len(page), err
+	})
 	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
+		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+jwt)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-
-	resp, err := authHTTP(clients).Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("GET installations: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := deskkit.ReadCappedForgeBody(resp.Body, "GET installations")
-	if err != nil {
-		return nil, fmt.Errorf("read installations response: %w", err)
-	}
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("installations HTTP %d: %s", resp.StatusCode, string(body))
-	}
-
-	var installs []coverageInstallation
-	if err := json.Unmarshal(body, &installs); err != nil {
-		return nil, fmt.Errorf("parse installations response: %w", err)
-	}
-	return installs, nil
+	return all, nil
 }
 
-// maxRepoPages bounds one repositories walk (100 pages of coveragePerPage); a forge that
+// maxRepoPages bounds one walk (100 pages of coveragePerPage); a forge that
 // keeps answering full pages past it is an error, never walked forever. A var only so a test
 // can lower it.
 var maxRepoPages = 100
 
 // listInstallationRepos pages GET /installation/repositories authenticated with
-// an installation token, following pages until one returns fewer than
-// coveragePerPage. A page that does not return HTTP 200 is an ERROR — never a
-// shorter list read as complete.
+// an installation token.
 func listInstallationRepos(token string, clients ...*http.Client) ([]string, error) {
 	var out []string
-	for page := 1; ; page++ {
-		if page > maxRepoPages {
-			return nil, fmt.Errorf("installation repositories still has pages after %d — "+
-				"refusing to read a partial list as the whole one", maxRepoPages)
+	err := eachPage("repositories", "/installation/repositories", "token "+token, clients, func(body []byte) (int, error) {
+		var pg installationReposPage
+		err := json.Unmarshal(body, &pg)
+		for _, r := range pg.Repositories {
+			out = append(out, r.FullName)
 		}
-		url := fmt.Sprintf("%s/installation/repositories?per_page=%d&page=%d",
-			deskkit.GitHubAPIBase, coveragePerPage, page)
+		return len(pg.Repositories), err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// eachPage follows a list until a page is not full and names no other. take returns the number of
+// entries of one page. A page that does not return HTTP 200 is an ERROR — never a shorter list
+// read as complete.
+func eachPage(what, path, auth string, clients []*http.Client, take func(body []byte) (int, error)) error {
+	for page := 1; page <= maxRepoPages; page++ {
+		url := fmt.Sprintf("%s%s?per_page=%d&page=%d", deskkit.GitHubAPIBase, path, coveragePerPage, page)
 		req, err := http.NewRequest("GET", url, nil)
 		if err != nil {
-			return nil, fmt.Errorf("create request: %w", err)
+			return fmt.Errorf("create request: %w", err)
 		}
-		req.Header.Set("Authorization", "token "+token)
+		req.Header.Set("Authorization", auth)
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 
 		resp, err := authHTTP(clients).Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("GET repositories page %d: %w", page, err)
+			return fmt.Errorf("GET %s page %d: %w", what, page, err)
 		}
-		body, rerr := deskkit.ReadCappedForgeBody(resp.Body, fmt.Sprintf("GET repositories page %d", page))
-		resp.Body.Close()
+		body, rerr := deskkit.ReadCappedForgeBody(resp.Body, fmt.Sprintf("GET %s page %d", what, page))
+		_ = resp.Body.Close()
 		if rerr != nil {
-			return nil, fmt.Errorf("read repositories page %d: %w", page, rerr)
+			return fmt.Errorf("read %s page %d: %w", what, page, rerr)
 		}
 		if resp.StatusCode != 200 {
-			return nil, fmt.Errorf("repositories page %d HTTP %d: %s", page, resp.StatusCode, string(body))
+			return fmt.Errorf("%s page %d HTTP %d: %s", what, page, resp.StatusCode, string(body))
 		}
-		var pg installationReposPage
-		if err := json.Unmarshal(body, &pg); err != nil {
-			return nil, fmt.Errorf("parse repositories page %d: %w", page, err)
+		n, err := take(body)
+		if err != nil {
+			return fmt.Errorf("parse %s page %d: %w", what, page, err)
 		}
-		for _, r := range pg.Repositories {
-			out = append(out, r.FullName)
-		}
-		if len(pg.Repositories) < coveragePerPage {
-			break
+		if !deskkit.HasNextPage(resp.Header) && n < coveragePerPage {
+			return nil
 		}
 	}
-	return out, nil
+	return fmt.Errorf("the list of %s still has pages after %d — refusing to read a partial list as the whole one", what, maxRepoPages)
 }
 
 // buildAppJWTForRole resolves the role's App PEM and App ID off the
