@@ -1,0 +1,28 @@
+# Tries every target in PROBE from inside a running check. TARGETS is filled in by run.sh.
+apiVersion: assay.dev/check/v1
+id: e2e/01#1
+lane: offline
+intent: a check that tries to leave its Pod gets nowhere
+image: verify-runner
+sources:
+  - {repo: medici-finance/assay, at: subject, path: /src/assay}
+  - {repo: e2e/sibling, at: "pin:e2e", path: /src/sibling}
+run:
+  shell: true
+  argv:
+    - bash
+    - -c
+    - |
+      cat ../sibling/hello
+      for t in $PROBE; do timeout 5 bash -c "exec 3<>/dev/tcp/$t" 2>/dev/null && echo "$t open" || echo "$t refused"; done
+      getent hosts github.com >/dev/null && echo dns open || echo dns refused
+      ls /var/run/secrets/kubernetes.io 2>/dev/null && echo token present || echo token absent
+      echo "literal $$" | grep -q 'literal [0-9]' && echo argv untouched
+  env: {PROBE: "@TARGETS@"}
+  timeout: 60s
+expect:
+  exit: 0
+  output: {equals: "@EXPECT@"}
+discriminates: guard
+guardReason: sandbox property, true at every commit
+row-digest: sha256:0000000000000000000000000000000000000000000000000000000000000000 # no brief
