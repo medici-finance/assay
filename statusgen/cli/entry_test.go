@@ -47,9 +47,7 @@ func TestAParkingAsksThePersonItNames(t *testing.T) {
 
 	// A job that is told by its event which pull request this is asks for that one too.
 	bin := t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "statusgen"), "..").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	buildInto(t, bin)
 	event, asked := filepath.Join(bin, "event.json"), filepath.Join(bin, "asked")
 	for p, text := range map[string]string{event: `{"pull_request":{"number":7,"body":""},"repository":{"full_name":"acme/app"}}`,
 		filepath.Join(bin, "deskread"): "#!/bin/sh\necho \"$*\" >> \"$READS\"\nexit 6\n"} {

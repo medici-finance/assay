@@ -160,7 +160,7 @@ func (c *Call) oneDelivery(t *tree.Tree) error {
 	switch {
 	case parent == "":
 		return fmt.Errorf("the commit before the delivery %s cannot be read", c.Delivery)
-	case !(short == c.Delivery && (up == "" || up == "1") && short != c.Base) && (len(c.Base) < 7 || !strings.HasPrefix(parent, c.Base)):
+	case (short != c.Delivery || (up != "" && up != "1") || short == c.Base) && (len(c.Base) < 7 || !strings.HasPrefix(parent, c.Base)):
 		return fmt.Errorf("--base %s is not the first parent of the delivery, %s, so other changes would count as part of it", c.Base, parent)
 	case len(t.Changed) == 0:
 		return fmt.Errorf("the delivery %s changes no file", c.Delivery)

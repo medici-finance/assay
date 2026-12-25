@@ -19,7 +19,7 @@ func opened(t *testing.T, dir string, do func()) map[string]int {
 	if err != nil {
 		t.Skipf("nobody counts here: %v", err)
 	}
-	defer unix.Close(fd)
+	defer func() { _ = unix.Close(fd) }()
 	dirs, err := filepath.Glob(filepath.Join(dir, "docs/streams/*"))
 	if err != nil {
 		t.Fatal(err)

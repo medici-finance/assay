@@ -475,7 +475,7 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 		}
 		// Claim degradation is the loudest line: nothing of such a root is shown.
 		for _, d := range rep.ClaimsDegraded {
-			fmt.Fprintf(w, "DEGRADED %s (%s): the claims could not be read (%s), so its rows are not shown; "+
+			_, _ = fmt.Fprintf(w, "DEGRADED %s (%s): the claims could not be read (%s), so its rows are not shown; "+
 				"dispatch nothing from this root until a run that reads them\n",
 				shortRepo(d.Repo), d.Root, d.Reason)
 		}

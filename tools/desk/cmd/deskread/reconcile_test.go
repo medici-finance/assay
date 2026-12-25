@@ -26,7 +26,7 @@ func TestAsDeskread(t *testing.T) {
 
 // TestReconcileOnARefusedLogin: the forge answers every read with 401. `statusgen reconcile --apply`
 // has that from this tool, says so, ends with could-not-check and writes nothing, though the local
-// history has a delivery that it would write.
+// history has a delivery that it would write. A job ends as soon as a read has failed.
 func TestReconcileOnARefusedLogin(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in for the installed tool is a shell script")
@@ -45,7 +45,6 @@ func TestReconcileOnARefusedLogin(t *testing.T) {
 		refuse(w, http.StatusUnauthorized, "Bad credentials")
 	}))
 	defer srv.Close()
-	t.Setenv("DESKREAD_TEST_FORGE", srv.URL)
 	t.Setenv("HOME", t.TempDir())
 
 	git := func(args ...string) string {
@@ -96,20 +95,25 @@ checks:
 `})
 	commit("add it (#7)\n\nBrief: a/01", map[string]string{"one.txt": "done\n"})
 	git("update-ref", "refs/remotes/origin/main", "HEAD")
-	reconcile := func(more ...string) (int, string) {
+	reconcile := func(job string, more ...string) (int, string) {
 		cmd := exec.Command(filepath.Join(bin, "statusgen"), append([]string{"reconcile", "--apply", "--root", dir}, more...)...)
 		cmd.Dir = dir // whose origin says which forge it is
+		// Nothing else: the job that runs this test has a roster and an event of its own.
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "DESKREAD_TEST_FORGE=" + srv.URL, "GITHUB_ACTIONS=" + job}
 		out, _ := cmd.CombinedOutput()
 		return cmd.ProcessState.ExitCode(), string(out)
 	}
-	code, out := reconcile("--repo", "example-org/alpha")
-	if code != 2 || !strings.Contains(out, "HTTP 401") || !strings.Contains(out, "nothing was written") || asked.Load() == 0 {
-		t.Errorf("exit %d, asked %d times\n%s", code, asked.Load(), out)
+	for job, says := range map[string]string{"": "nothing was written", "true": "nothing was decided"} {
+		asked.Store(0)
+		code, out := reconcile(job, "--repo", "example-org/alpha")
+		if code != 2 || !strings.Contains(out, "HTTP 401") || !strings.Contains(out, says) || asked.Load() == 0 {
+			t.Errorf("GITHUB_ACTIONS=%q: exit %d, asked %d times\n%s", job, code, asked.Load(), out)
+		}
+		if left := git("status", "--porcelain"); left != "" {
+			t.Errorf("GITHUB_ACTIONS=%q: it wrote\n%s", job, left)
+		}
 	}
-	if left := git("status", "--porcelain"); left != "" {
-		t.Errorf("it wrote\n%s", left)
-	}
-	if code, out = reconcile("--offline"); code != 0 || git("status", "--porcelain") == "" {
+	if code, out := reconcile("", "--offline"); code != 0 || git("status", "--porcelain") == "" {
 		t.Errorf("there was nothing to write anyway: exit %d\n%s", code, out)
 	}
 }

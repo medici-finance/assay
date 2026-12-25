@@ -174,3 +174,14 @@ func TestClaimBridge(t *testing.T) {
 }
 
 var homeAtStart = os.Getenv("HOME")
+
+// buildInto builds statusgen into bin. Go gets the home that this process started with: in one of a
+// test it would load every module again, into files that the end of the test cannot remove.
+func buildInto(t *testing.T, bin string) {
+	t.Helper()
+	cmd := exec.Command("go", "build", "-o", filepath.Join(bin, "statusgen"), "..")
+	cmd.Env = append(os.Environ(), "HOME="+homeAtStart)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

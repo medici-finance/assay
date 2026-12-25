@@ -117,10 +117,12 @@ func TestNothingReplacesAReview(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() {
+				err := os.Unsetenv(name)
 				if had {
-					os.Setenv(name, old)
-				} else {
-					os.Unsetenv(name)
+					err = os.Setenv(name, old)
+				}
+				if err != nil {
+					t.Error(err)
 				}
 			}()
 		}

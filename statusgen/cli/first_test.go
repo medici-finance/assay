@@ -19,9 +19,7 @@ import (
 // lint, the work, a run by somebody else, and what the gate makes of it. Nothing is converted.
 func TestANewRepository(t *testing.T) {
 	bin := t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "statusgen"), "..").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	buildInto(t, bin)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GITHUB_ACTIONS", "")
 	now := time.Now()

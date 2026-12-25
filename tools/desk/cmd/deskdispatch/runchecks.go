@@ -40,22 +40,22 @@ func executeRunChecks(o dispatchOpts) error {
 		return deskkit.Unverifiable("--root", err)
 	}
 	// statusgen asks for the admission itself too, in the home, and finds the brief's checkout by it.
-	args := []string{"verifyrun", "--root", home, "--brief", b.Brief, "--for", person.Subject()}
+	var more []string
 	neighbour, work := "", ""
 	if b.Version == 2 { // the work is read beside the brief, at the admitted commit
 		neighbour, work = b.SourceRepo, receipt.SourceHome
-		args = append(args, "--beside", path.Base(neighbour)+"@"+b.Source)
+		more = append(more, "--beside", path.Base(neighbour)+"@"+b.Source)
 	}
 	roots, err := deskkit.NeighbourRoots(neighbour, work)
 	if err != nil {
 		return err
 	}
 	if o.dryRun {
-		args = append(args, "--dry-run")
+		more = append(more, "--dry-run")
 	}
 	for flag, v := range map[string]string{"--rows": o.checks.rows, "--sandbox": o.checks.sandbox, "--image": o.checks.image} {
 		if v != "" {
-			args = append(args, flag, v)
+			more = append(more, flag, v)
 		}
 	}
 	if o.checks.answers != "" {
@@ -63,14 +63,14 @@ func executeRunChecks(o dispatchOpts) error {
 		if err != nil {
 			return deskkit.Unverifiable("--answers", err)
 		}
-		args = append(args, "--answers", file)
+		more = append(more, "--answers", file)
 	}
 	bin, err := lookPath(statusgenBinary)
 	if err != nil {
 		return deskkit.Unverifiable("statusgen is not installed here", err)
 	}
 	// The checks need the tools of this host, so PATH stays; runCmd would replace it.
-	cmd := execCommand(bin, args...)
+	cmd := execCommand(bin, append([]string{"verifyrun", "--root", home, "--brief", b.Brief, "--for", person.Subject()}, more...)...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = root, os.Stdout, os.Stderr
 	cmd.Env = deskkit.VerifierRunEnv(deskkit.VerifierGitEnv(deskkit.StripRoleSecretEnv(os.Environ())), b.Model, b.Tier)
 	if roots != "" {

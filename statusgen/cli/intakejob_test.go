@@ -13,9 +13,7 @@ import (
 // without it fails, and the lane then says that nobody signed for it.
 func TestTheLanesReadWithTheTokenOfTheirJob(t *testing.T) {
 	bin := t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "statusgen"), "..").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	buildInto(t, bin)
 	stub := `#!/bin/sh
 echo "$*" >> "$READS"
 case "$*" in *--ci-workflow-token*) ;; *) echo "deskread: refused: no token of an app" >&2; exit 5 ;; esac
@@ -99,9 +97,7 @@ esac
 // close of a card asks about its own brief.
 func TestTheSignOffJobsAskOnlyWhatTheyNeed(t *testing.T) {
 	bin := t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "statusgen"), "..").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	buildInto(t, bin)
 	if err := os.WriteFile(filepath.Join(bin, "deskread"), []byte("#!/bin/sh\necho \"$*\" >> \"$READS\"\nexit 6\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

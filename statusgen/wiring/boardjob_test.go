@@ -1146,7 +1146,7 @@ func TestOnlyMainAndTheClockReachMain(t *testing.T) {
 	}
 	byHand := map[string]string{
 		"evidence-automerge.yml enable": "takes no input and acts on what is on main",
-		"release.yml release":           "publishes the version that main holds",
+		"release.yml release":           "runs in the environment release, whose settings say who may let it run and from where",
 		"release.yml changelog-roll":    "runs on main alone and only moves the notes of the release",
 	}
 	got := map[string]bool{}
