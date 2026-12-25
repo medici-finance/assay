@@ -1,0 +1,6 @@
+### Fixed
+- `cellctl` finds its tmux windows without a UTF-8 locale (#5472). With `LC_ALL=C` or no locale set, tmux prints a tab as `_`, so the per-role `down`, `drain` and `cycle` refused with "no tmux window is live" while the window was open, and the comms teardown took its window for closed and left it. There is now one reader with a printable separator, and an answer it cannot split is an error that says so.
+- `cellctl drain --timeout` bounds the whole wait, work in flight and handoff records together (#5472), and so does `cycle --drain-timeout`. All desks are waited for at once. Before, each desk that wrote no record added up to `--handoff-wait` on top: five silent desks held a `--timeout 2m` drain for five minutes. A desk that writes no record in time still gets a fallback record, and the result and the confirm plan now name it. A role with work in flight still stays up.
+
+### Added
+- A scripted check of `cellctl drain` on a really running cell, `tools/cellctl/tests/drain-live.test.sh` (#5472). It brings up a throwaway house cell with stand-in desks and one fixture claim in a tmux server of its own, drains it with silent desks and with a held claim, checks that every desk hands over and stops, and brings it up again. `go test` runs it where tmux is installed.

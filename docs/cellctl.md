@@ -1163,9 +1163,13 @@ transitions, not the files behind them.
   else set, such as `DISABLED`, `STOP`, `STOP.<role>` or a cell stop that existed before the pause,
   stays where it is, and the result names it. `--foreign <stop>` lifts one of those by name, and only
   on the operator's terminal confirm.
-- **`drain`** pauses, then waits for each targeted role to be idle. It polls at most every 10s and
-  stops waiting at `--timeout`. It then collects each role's handoff record and stops the roles
-  through the per-role `down` above. A drain never cancels an external effect already in flight. If
+- **`drain`** pauses, then waits for every targeted role at once: to be idle, and for its desk to
+  write its handoff record. It polls at most every 10s. `--timeout` bounds the whole wait, work in
+  flight and handoff records together. Inside it, each desk has `--handoff-wait` from the moment its
+  role is idle, so silent desks cost that wait once, not once each. A desk that writes no record in
+  time gets the fallback record below, and the result names it. The roles are then stopped through
+  the per-role `down` above. The time the operator takes to type the confirm code for an interactive
+  role does not count against `--timeout`. A drain never cancels an external effect already in flight. If
   work is still running at the timeout, the drain exits 1 (`partial`, `role-busy`), leaves those
   roles up and paused, and names `drain <cell> --now` and `resume <cell>` in `next[]`. If the idle
   signal cannot be read, the drain ends `could-not-check` and stops nothing.
@@ -1230,7 +1234,8 @@ code ends it `plan-stale`. This holds on every path, `--all-at-once` and `--forc
 included, and when every targeted role is down. The confirms named in the steps below, for an
 interactive role's stop and a stop forced after a timeout, come on top of this one.
 
-1. **Stop new work and drain.** This is `drain` itself, bounded by `--drain-timeout` (default 30m).
+1. **Stop new work and drain.** This is `drain` itself, bounded by `--drain-timeout` (default 30m),
+   handoff records included.
    An interactive role's stop needs the operator's confirm, as it does under `drain`; a declined
    confirm stops nothing, and the cycle lifts its own stop so the role keeps running. On timeout the
    role is not restarted. The cycle lifts its own stops so the role keeps running, names each claim

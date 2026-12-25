@@ -100,6 +100,7 @@ func TestReg6185RootDriftSuite(t *testing.T) {
 var cellctlSuiteRunners = map[string][]string{
 	"cell-set.test.sh":           {"tools/desk/internal/regression:TestReg6185CellSetSuite", "tools/desk/cmd/cellctl:TestCellSetShellSuite"},
 	"down.test.sh":               {"tools/desk/cmd/cellctl:TestDownShellSuite"},
+	"drain-live.test.sh":         {"tools/desk/cmd/cellctl:TestDrainLiveShellSuite"},
 	"gen-shims-gh-token.test.sh": {"tools/desk/internal/regression:TestReg1145ShimCredential"},
 	"harness.test.sh":            {"tools/desk/internal/regression:TestReg6175HarnessSuite", "tools/desk/cmd/cellctl:TestHarnessShellSuite"},
 	"herdr-orca-launch.test.sh":  {"tools/desk/internal/regression:TestReg6185HerdrOrcaLaunchSuite", "tools/desk/cmd/cellctl:TestHerdrOrcaLaunchShellSuite"},
