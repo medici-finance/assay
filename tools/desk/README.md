@@ -7514,8 +7514,32 @@ brief. The bodies differ in the reply instructions: `deskdecision` prints the wh
 driver pastes, the board id with the option and then the `Ruling-Subject:` line, built from the
 brief's identity, its explicit integer `version:` and any typed card the issue carries. Where
 no line would be accepted (no `version:`, a typed card that either ruling gate refuses or that
-the two gates read differently, a `brief:` value that is not a brief reference) the issue says why, offers no line to paste, and stderr carries a
-`NOTICE:`. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
+the two gates read differently, a `brief:` value that is not a brief reference) the issue says
+why, offers no line to paste, and stderr carries a `NOTICE:`. `deskdecision` refuses a reply
+line in author text (exit 5, nothing filed), in the brief's id, title or decision text. A line that starts with `Ruling-Subject:` counts as one,
+formatting, list and quote marks ignored, so a mention of the prefix must sit inside a line:
+re-wrap a sentence that breaks just before it. The three are also judged together: the prefix, then
+an `@<number>`, then a `card=` value, in that order anywhere in them, count as a reply line even as
+plain mentions; leave out the prefix or the `card=` value. It also refuses there:
+
+- raw HTML, or a `<` that could open it: one followed by a letter, `/`, `!` or `?`. Writing it
+  without the angle brackets always works. A code span or a backslash does not exempt it. Outside
+  code, `&lt;` shows a literal `<`. In the decision text, a fenced block exempts it when it starts in
+  the first column, with no indented, listed or quoted fenced block anywhere in the text. A comment
+  is allowed only on its own lines, starting in the first column with `<!-- ` (the space included),
+  as the typed card does; beside an indented, listed or quoted fenced block it must also fit on one
+  line;
+- math commands: a `$` with a backslash and a letter anywhere in the same text, related or not, or a
+  `$` around a code span. Describing it without the `$` always works. A code span does not exempt
+  it; a fenced block does, under the same conditions as for HTML;
+- a fenced block in a language it does not know as plain code (`mermaid`, for one): mark it `text`,
+  and any block shown inside it too;
+- link reference definitions (`[name]: ...`), and any other `]:`, such as `a[0]: x`. Writing it
+  without the brackets always works. A code span or a backslash does not exempt it; a fenced block
+  does, under the same conditions as for HTML;
+- control characters, also written as entities, and a backtick, `<` or `>` in the id.
+
+On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
 worktree-scoped, through the same shared resolver `role-init` uses, so a verifier dispatched
 from a desk checkout commits — and reports its runner — under the verifier App, never the
@@ -8313,7 +8337,9 @@ class, and the checkable condition that must change before re-running is worth a
 scan time in `briefscan.go` against an already-authorized, offline, probe-free reader): a complete
 unchanged receipt is a visible **`wait`** bucket (naming its blocker + next actor), excluded from
 dispatch; a changed relevant input / Verify definition / completed action wakes it (a tool-version
-change on its own holds, #2310 — the tool alone does not move a blocker); an
+change on its own holds, #2310 — the tool alone does not move a blocker; so does a source-only
+change behind an open, unanswered environment, check-definition or human-action blocker,
+`docs/verify-wake.md`); an
 unreadable declared input is **could-not-check**, never rounded up to unchanged; a legacy or
 incomplete receipt stays dispatchable for one classification pass. A partial hold dispatches the
 newly-runnable rows while recording the held rows as explicitly unrun, and no partial result flips

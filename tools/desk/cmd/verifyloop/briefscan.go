@@ -581,7 +581,11 @@ const wakeClassificationPass = "classification pass, writes a receipt"
 //   - a receipt that is absent from the table's shape — legacy, incomplete, or a
 //     relevant-input-changed receipt without a blocker_ref → no wake_state, wake_reason
 //     "classification pass, writes a receipt": one ordinary pass, never a fabricated hold.
-//   - complete, inputs changed → fire, "inputs changed: <path>".
+//   - complete, inputs changed → fire, "inputs changed: <path>" — except a source-only change
+//     behind an environment, check-definition or human-action blocker that is read open with no
+//     reply since the held run began, when the hold covers the whole brief: that one holds. A
+//     brief change, a closed blocker, a reply, a runnable row, or an input, blocker, thread or
+//     row set that cannot be read all still fire.
 //   - complete, inputs could-not-check → wake_state=could-not-check (held, surfaced).
 //   - complete, inputs unchanged, blocker closed → fire, "blocker closed: <ref>".
 //   - complete, inputs unchanged, blocker open → hold (a WAIT row naming the ref and the next
@@ -614,15 +618,56 @@ func deriveWakePayload(payload map[string]string, rec deskkit.WakeReceipt, verif
 	}
 	ref := strings.TrimSpace(rec.BlockerRef)
 	inState, inWhy := deskkit.Unchanged(rec, reader)
+	// sourceOnly is the changed source path(s) when the change cannot move this blocker by
+	// itself: the blocker kind waits for its issue, every input was read, and no brief input
+	// changed. Such a change wakes only together with a closed blocker or a reply on it.
+	sourceOnly := ""
 	switch inState {
 	case deskkit.InputsChanged:
-		fire("inputs changed: " + strings.TrimPrefix(inWhy, "changed "))
-		return
+		if !deskkit.HoldsThroughSourceChange(rec.BlockerKind) || !deskkit.SourceOnlyChange(rec, reader) {
+			fire("inputs changed: " + strings.TrimPrefix(inWhy, "changed "))
+			return
+		}
+		sourceOnly = strings.TrimPrefix(inWhy, "changed ")
 	case deskkit.InputsCouldNotCheck:
 		cnc("inputs " + inWhy + " — held, never rounded to unchanged; next: " + rec.NextActor())
 		return
 	}
 	blState, blWhy := deskkit.ReadBlocker(ref, defaultRepo, issues)
+	if sourceOnly != "" {
+		// The narrowed hold needs two positive reads: the blocker is open, and its thread holds
+		// no reply since the hold. Any other answer wakes the brief as a changed input always has.
+		if blState != deskkit.BlockerOpen {
+			fire("inputs changed: " + sourceOnly)
+			return
+		}
+		switch act, actWhy := deskkit.ReadBlockerActivity(rec, defaultRepo, issues); act {
+		case deskkit.BlockerActivityNone:
+		case deskkit.BlockerActivitySeen:
+			fire("inputs changed: " + sourceOnly)
+			return
+		default:
+			fire("inputs changed: " + sourceOnly + " (replies on " + ref + " could-not-check: " + actWhy + ")")
+			return
+		}
+		// Earlier PASS rows were seen at the old source, so a partial run must not reuse them.
+		// The hold is taken only when it holds the whole brief; a runnable row, or row coverage
+		// that does not reconcile, is the full run a changed input has always dispatched.
+		held := map[string]string{"deferred_rows": payload["deferred_rows"]}
+		holdOrPartial(held, rec, verifyRows, "blocker "+ref+" open ("+rec.BlockerKind+"); next: "+rec.NextActor()+
+			"; "+sourceOnly+" changed, which cannot clear this blocker; wakes when "+ref+
+			" closes, the brief changes, or a source input changes after a reply on "+ref)
+		if held["wake_state"] != "hold" {
+			fire("inputs changed: " + sourceOnly)
+			return
+		}
+		for _, k := range []string{"wake_state", "wake_reason", "wake_held_rows"} {
+			if v, ok := held[k]; ok {
+				payload[k] = v
+			}
+		}
+		return
+	}
 	switch blState {
 	case deskkit.BlockerClosed:
 		fire("blocker closed: " + ref)
@@ -631,8 +676,11 @@ func deriveWakePayload(payload map[string]string, rec deskkit.WakeReceipt, verif
 		cnc("blocker " + ref + " could-not-check: " + blWhy + " — held, never read as closed; next: " + rec.NextActor())
 		return
 	}
-	reason := "blocker " + ref + " open (" + rec.BlockerKind + "); next: " + rec.NextActor() +
-		"; wakes when " + ref + " closes or a declared input changes"
+	wakes := "; wakes when " + ref + " closes or a declared input changes"
+	if deskkit.HoldsThroughSourceChange(rec.BlockerKind) {
+		wakes = "; wakes when " + ref + " closes, the brief changes, or a source input changes after a reply on " + ref
+	}
+	reason := "blocker " + ref + " open (" + rec.BlockerKind + "); next: " + rec.NextActor() + wakes
 	holdOrPartial(payload, rec, verifyRows, reason)
 }
 

@@ -1872,22 +1872,23 @@ both before you tell anyone the adoption is finished.
 
 `install-desk-plugin` also installs `plugins/assay/hooks/`, which registers a `SessionStart` hook
 injecting the method's portable resident rules — isolation, evidence-not-claims, neutral-dispatch
-wording, push policy, attribution, and the rest — as a `systemMessage`. **Do not copy those rules
+wording, push policy, attribution, and the rest — into the model's context, and shows you one line
+saying so. **Do not copy those rules
 into your own instruction file.** The hook is their single home; a duplicated copy is the overlap
 the precedence rule below calls a bug.
 
 **Scope — this fires in EVERY session, in EVERY project.** `hooks/hooks.json` registers with
 `"matcher": "*"`. There is no per-project or per-skill narrowing: once the plugin is installed,
 every session you start receives the payload, not only sessions that invoke an `assay:*` skill.
-Measured on `main` as this is written: **10 numbered rules, 2432 characters (2444 bytes UTF-8)**
-of `systemMessage` added to each of those sessions' context. `jq` must be on `PATH` — the script
+Measured on `main` as this is written: **10 numbered rules, 2795 characters (2807 bytes UTF-8)**
+of `additionalContext` added to each of those sessions' context. `jq` must be on `PATH` — the script
 fails closed (session starts with no rules) if it is missing. The opt-outs are recorded once, in
 [`plugins/assay/hooks/README.md`](../plugins/assay/hooks/README.md): install per-project rather
 than globally, or drop `hooks/` from your copy and rely on the `assay:*` skill bodies alone.
 Adopt that trade deliberately; do not discover it.
 
-**Verify:** `bash plugins/assay/hooks/inject-resident-rules.sh | jq -r '.systemMessage | length'`
-prints the character count above (`| jq -j .systemMessage | wc -c` gives the byte count), and the
+**Verify:** `bash plugins/assay/hooks/inject-resident-rules.sh | jq -r '.hookSpecificOutput.additionalContext | length'`
+prints the character count above (`| jq -j .hookSpecificOutput.additionalContext | wc -c` gives the byte count), and the
 numbered rules in that output are the complete set your sessions receive.
 
 ### Your own instruction file — the LOCAL BINDINGS, which nothing can deliver for you

@@ -13,7 +13,7 @@ Do not hand-edit the generated artifacts. Regenerate them with:
 Generated artifacts:
 
 - `plugins/assay/hooks/resident-rules.payload.txt` — the Claude Code SessionStart
-  payload text (`inject-resident-rules.sh` wraps it as the `systemMessage` JSON).
+  payload text (`inject-resident-rules.sh` wraps it as the hook's JSON output).
 - `plugins/assay/codex/AGENTS-assay.md` — the Codex `AGENTS.md` fragment, framed as
   one section so it composes into an adopter's existing `AGENTS.md` (HP/01 §3.1,
   HP/03 ruling A1: Codex CLI for v1).

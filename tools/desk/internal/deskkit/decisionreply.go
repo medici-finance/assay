@@ -9,8 +9,10 @@ package deskkit
 
 import (
 	"fmt"
+	"html"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/workref"
 	"gopkg.in/yaml.v3"
@@ -360,4 +362,183 @@ func decisionRulingVersion(fm []string) uint64 {
 func decisionSameBrief(a, b workref.Identity) bool {
 	same := func(x, y string) bool { return x == "" || y == "" || x == y }
 	return a.Stream == b.Stream && a.Number == b.Number && same(a.Cell, b.Cell) && same(a.Repo, b.Repo)
+}
+
+// decisionAuthorTextProblem refuses author text that carries a reply line, or anything that
+// changes what a reader sees: raw HTML outside fenced code, link reference definitions, math
+// commands, blocks the forge draws, and control characters. A comment that stands on its own
+// lines, as the typed card does, is allowed. The id and the title must each be one line, and the
+// three parts are also judged together, as they are filed. It returns the refusal, or "" when the
+// text is fine.
+func decisionAuthorTextProblem(briefID, title, core string) string {
+	if strings.ContainsAny(briefID, "`<>") {
+		return "the brief's `brief:` id carries a backtick, `<` or `>` — remove it"
+	}
+	for _, p := range []struct{ name, text, breaks string }{
+		{"`brief:` id", briefID, ""}, {"title", "**" + title + "**", ""}, {"decision text", strings.ReplaceAll(core, "\r\n", "\n"), "\n"},
+	} {
+		if strings.ContainsFunc(html.UnescapeString(p.text), func(r rune) bool {
+			return !strings.ContainsRune("\t"+p.breaks, r) && unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Bidi_Control)
+		}) {
+			return "the brief's " + p.name + " carries a control character, such as a carriage return inside a line, or an entity that stands for one — remove it"
+		}
+		if decisionHasReplyLine(p.text) {
+			return "the brief's " + p.name + " carries a `" + workref.RulingSubjectPrefix + "` line — remove it; the tool prints the reply line itself. " +
+				"A line that starts with the prefix counts as one, formatting, list and quote marks ignored: to mention the prefix, re-wrap the text so that it sits inside a line, or leave the prefix out"
+		}
+		if decisionHasDrawnBlock(p.text) {
+			return "the brief's " + p.name + " carries a fenced block in a language that is not on the plain-code list, so the forge may draw it — mark the block `text`, and any block shown inside it too"
+		}
+		text := decisionOutsideFences(p.text)
+		if decisionTagOpenRe.MatchString(text) {
+			return "the brief's " + p.name + " carries raw HTML, or a `<` that could open it — remove it, or write it without the angle brackets, which always works. " +
+				"A code span or a backslash does not exempt it. Outside code, `&lt;` shows a literal `<`. A fenced block exempts it only when it starts in the first column (not in a title), " +
+				"with no indented, listed or quoted fenced block anywhere in the text. A comment is allowed only on its own lines, starting in the first column with `<!-- `; beside such a block it must also fit on one line"
+		}
+		if strings.Contains(text, "]:") { // every definition has one
+			return "the brief's " + p.name + " carries a link reference definition (`[name]: ...`), or a `]:` that could be part of one — write it without the brackets, which always works. " +
+				"A code span or a backslash does not exempt it; a fenced block does only when it starts in the first column (not in a title), with no indented, listed or quoted fenced block anywhere in the text"
+		}
+		if decisionHasMath(text) {
+			return "the brief's " + p.name + " carries a math command (a `$` with a backslash and a letter anywhere in the same text, or a `$` around a code span) — describe it in words, without the `$`, which always works. " +
+				"A code span does not exempt it; a fenced `text` block does only when it starts in the first column (not in a title), with no indented, listed or quoted fenced block anywhere in the text"
+		}
+	}
+	if decisionSplitLineRe.MatchString(html.UnescapeString(briefID + "\n" + title + "\n" + core)) {
+		return "the brief's id, title and decision text together carry the parts of a reply line: `" + workref.RulingSubjectPrefix + "`, then an `@<number>`, then a `card=` value, in that order, " +
+			"whatever stands between them — leave out the prefix or the `card=` value; the tool prints the reply line itself"
+	}
+	return ""
+}
+
+var (
+	// decisionMarkup drops the inline Markdown characters that do not show when rendered.
+	decisionMarkup    = strings.NewReplacer("*", "", "_", "", "`", "", "~", "", `\`, "", "[", "", "]", " ")
+	decisionSubjectAt = regexp.MustCompile(regexp.QuoteMeta(workref.RulingSubjectPrefix) + `\s+(\S+)\s+(card=(?:sha256:[0-9a-f]{64}|none))`)
+	// decisionLineStartRe is the prefix opening a line, behind list, heading or quote marks too.
+	decisionLineStartRe = regexp.MustCompile(`(?im)^[^A-Za-z\n]*ruling[^A-Za-z\n]*subject[ ]*:`)
+	// decisionTagOpenRe is what could open a tag, comment or declaration. A code span or a
+	// backslash does not exempt it: whether either holds is the forge's choice.
+	decisionTagOpenRe   = regexp.MustCompile(`<[A-Za-z/!?]`)
+	decisionFenceLineRe = regexp.MustCompile("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
+	// decisionPlainFences are the block languages shown as code. Any other is refused: a forge
+	// draws some (mermaid, math, geojson), and which ones is the forge's choice.
+	decisionPlainFences   = regexp.MustCompile(`^(?:text|txt|plain|console|sh|bash|shell|zsh|yaml|yml|json|jsonc|jsonl|toml|ini|go|diff|patch|python|py|js|ts|javascript|typescript|sql|make|dockerfile|hcl|rust|java|html|xml|css|md|markdown|csv|regex)?(?:[ \t]|$)`)
+	decisionMathCommandRe = regexp.MustCompile(`\\[A-Za-z]`)
+	decisionMathSpanRe    = regexp.MustCompile("\\$`+[^`]+`+\\$")
+	decisionSplitLineRe   = decisionSplitLine()
+)
+
+// decisionHasMath reports a TeX command in a text that also has a dollar sign, wherever the two
+// stand, or a code span between dollar signs. It reads entities as the characters they stand for.
+// It does not look for the math itself: where that starts and ends is the forge's choice.
+func decisionHasMath(text string) bool {
+	text = html.UnescapeString(text)
+	return strings.Contains(text, "$") && decisionMathCommandRe.MatchString(text) || decisionMathSpanRe.MatchString(text)
+}
+
+// decisionSplitLine matches the parts of a reply line in order: the prefix, a version and a card
+// value. Markup may stand between their letters, in code or not, and any text between the parts,
+// so mentions of all three in this order count too.
+func decisionSplitLine() *regexp.Regexp {
+	const gap = `(?:<.*?>|%[^\n]*\n|\\[A-Za-z]+|[^A-Za-z0-9])*?`
+	spaced := func(s string) string { return strings.Join(strings.Split(s, ""), gap) }
+	return regexp.MustCompile(`(?is)` + spaced("rulingsubject") + `[^A-Za-z0-9].*?@` + gap + `[0-9].*?` +
+		spaced("card=") + gap + `(?:` + spaced("none") + `|` + spaced("sha256") + `)`)
+}
+
+// decisionHasDrawnBlock reports a fenced block, at any depth, in a language not known to be
+// shown as code.
+func decisionHasDrawnBlock(text string) bool {
+	for _, l := range strings.Split(text, "\n") {
+		m := decisionFenceLineRe.FindStringSubmatch(l)
+		if m != nil && (m[2][0] != '`' || !strings.Contains(m[3], "`")) && !decisionPlainFences.MatchString(strings.ToLower(strings.TrimLeft(m[3], " \t"))) {
+			return true
+		}
+	}
+	return false
+}
+
+// decisionHasReplyLine reports whether the ruling reader finds a subject line in text: any
+// line it reads as one, well formed or not, or a complete one anywhere in the text. The text
+// is read as it shows when rendered. A mention of the prefix inside a line is not one; a
+// line that starts with the prefix is, whatever follows it.
+func decisionHasReplyLine(text string) bool {
+	shown := strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n':
+			return r
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector):
+			return -1
+		case unicode.Is(unicode.Dash, r):
+			return '-'
+		}
+		return r
+	}, decisionMarkup.Replace(html.UnescapeString(text)))
+	if line, err := workref.ParseRulingSubject(shown); line != nil || err != nil || decisionLineStartRe.MatchString(shown) {
+		return true
+	}
+	for _, m := range decisionSubjectAt.FindAllStringSubmatch(shown, -1) {
+		if line, _ := workref.ParseRulingSubject(workref.RulingSubjectPrefix + " " + m[1] + " " + m[2]); line != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// decisionOutsideFences blanks every comment that stands on its own lines and every fenced code
+// block, where both start in the first column. A fence behind an indent, a quote or a list mark
+// can end where its container does, so where one is present only one-line comments are blanked
+// and the rest is judged as prose.
+func decisionOutsideFences(text string) string {
+	lines := strings.Split(text, "\n")
+	prose := make([]string, len(lines))
+	for i, l := range lines {
+		if decisionCommentLines(lines[i:]) != 1 {
+			prose[i] = l
+		}
+	}
+	fence := ""
+	for i := 0; i < len(lines); i++ {
+		m := decisionFenceLineRe.FindStringSubmatch(lines[i])
+		switch {
+		case fence != "":
+			if m != nil && len(m[1]) <= 3 && strings.Trim(m[1], " ") == "" && strings.HasPrefix(m[2], fence) && strings.Trim(m[3], " \t") == "" {
+				fence = ""
+			}
+			lines[i] = ""
+		case m == nil || m[2][0] == '`' && strings.Contains(m[3], "`"):
+			if n := decisionCommentLines(lines[i:]); n > 0 {
+				clear(lines[i : i+n])
+				i += n - 1
+			}
+		case m[1] != "":
+			return strings.Join(prose, "\n")
+		default:
+			fence, lines[i] = m[2], ""
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// decisionCommentLines is how many lines the comment opening lines[0] takes, or 0 when there is
+// none, it never closes, or anything follows its close on the line.
+func decisionCommentLines(lines []string) int {
+	if !strings.HasPrefix(lines[0], "<!-- ") {
+		return 0
+	}
+	for i, l := range lines {
+		if strings.Contains(l, "--!>") {
+			return 0
+		}
+		if _, after, ok := strings.Cut(l, "-->"); ok {
+			if strings.Trim(after, " \t") != "" {
+				return 0
+			}
+			return i + 1
+		}
+	}
+	return 0
 }
