@@ -430,7 +430,9 @@ func IsForgeMergeIdentity(email string) bool {
 func defaultPublishCommits(dir string, rng PublishRange) ([]PublishCommit, error) {
 	const fieldSep = "\x1f"
 	format := strings.Join([]string{"%H", "%P", "%an", "%ae", "%cn", "%ce", "%s"}, fieldSep)
-	args := append([]string{"log", "--no-color", "-z", "--format=" + format}, rng.revArgs()...)
+	// --no-show-signature: a host's log.showSignature=true writes verifier output into stdout
+	// ahead of %H, so the commit name read here would not be one (#9738).
+	args := append([]string{"log", "--no-color", "--no-show-signature", "-z", "--format=" + format}, rng.revArgs()...)
 	// `--` ends the revision list, so no revision can ever be read as a path.
 	args = append(args, "--")
 	out, err := gitOut(dir, args...)

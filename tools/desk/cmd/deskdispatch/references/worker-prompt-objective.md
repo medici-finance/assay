@@ -206,11 +206,15 @@ raw refusal.
 
 ### Keep the branch current — merge, never rebase
 
-`git fetch origin && git merge origin/main` periodically while the PR is open, and always
+`git fetch origin && git -c commit.gpgsign=false merge origin/main` periodically while the PR is open, and always
 immediately before signalling the work is ready for review, so the eventual merge is
 conflict-free. Never rebase: force-push is denied, and a rebase invalidates the reviewed
 lineage. A squash-merged sibling makes same-content conflicts likely — take main's side,
 then re-apply your own edits.
+
+Give every other commit the same flag (`git -c commit.gpgsign=false commit …`). The identity on
+your commit is the App's; without the flag a host that turns signing on signs it with the
+operator's key. Leave the flag off only where the role's App has its own signing key configured.
 
 ### Verify before you apply a correction
 

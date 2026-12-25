@@ -78,7 +78,7 @@ Read the numeric PR number into `pr` from structured output. Use the
 desk_ref_argument pr "$pr" &&
 deskgit fetch --as worker &&
 git worktree add -b "resume-$pr" "../pr-$pr" "refs/heads/pr$pr" &&
-git -C "../pr-$pr" merge refs/remotes/origin/main
+git -C "../pr-$pr" -c commit.gpgsign=false merge refs/remotes/origin/main
 ```
 
 - **The generated board is single-writer (main's CI)** — never hand-merge `STATUS.md`; discard

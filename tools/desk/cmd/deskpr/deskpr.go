@@ -276,6 +276,7 @@ func cmdCreate(args []string) (err error) {
 		if ierr := publishIdentityGate(facts.dir, *base, "", "", facts.head); ierr != nil {
 			return ierr
 		}
+		noteSignedAppCommits(facts.dir, *base, "", facts.head)
 	}
 
 	// seatbelt: scan title, branch, and the diff-vs-default before any push.
@@ -634,6 +635,10 @@ func cmdUpdate(args []string) (err error) {
 			}
 			return ierr
 		}
+		// A real run notes this once, at the live stage below.
+		if *check {
+			noteSignedAppCommits(facts.dir, facts.defaultBranch, offlineTip, facts.head)
+		}
 	}
 
 	if scanErr := scanWrite(facts, "", "update", *scanOverride); scanErr != nil {
@@ -762,6 +767,7 @@ func cmdUpdate(args []string) (err error) {
 	if ierr := publishIdentityGate(facts.dir, facts.defaultBranch, full.HeadSHA, "", facts.head); ierr != nil {
 		return ierr
 	}
+	noteSignedAppCommits(facts.dir, facts.defaultBranch, full.HeadSHA, facts.head)
 
 	// idempotency: this exact head already pushed to this PR → noop.
 	if deskkit.AlreadyDone(facts.repo, pr.Number, facts.head, "update") {
