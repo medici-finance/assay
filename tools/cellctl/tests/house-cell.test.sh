@@ -11,7 +11,7 @@
 #          `claude` with cwd = that worktree and DESK_ROOTS / DESK_LOOP / DESK_SESSION / ASSAY_COCKPIT exported,
 #          and leaves the fixture checkout's .git/config byte-identical; a second boot fast-forwards
 #          the same tree; a `deskwt role-init` that supports the role is preferred when present, and
-#          one that refuses the probe is not
+#          one that refuses the probe is not used (the Go binary stops the boot, the oracle falls back)
 #   legacy a cell.env with no CELL_KIND still loads as a k8s cell
 #
 # No network, no tmux, no real desk-tools: `claude`, `deskwt` and the desk verbs are stubs on a
@@ -28,7 +28,7 @@ CELLCTL="${CELLCTL:-$HERE/../testdata/cellctl-shell-oracle.sh}"; [[ "$CELLCTL" =
 # is_shell_impl: is the implementation under test the shell oracle? A case that observes a
 # SHELL-OUT's side effect, or reads the implementation's own source, can only apply to that one;
 # it states itself n/a against the Go binary rather than failing (desk-containers/10).
-is_shell_impl(){ head -c2 "$CELLCTL" 2>/dev/null | grep -q '#!'; }
+is_shell_impl(){ [[ "$(head -c2 "$CELLCTL" 2>/dev/null)" == '#!' ]]; }
 # Resolved with pwd -P: a TMPDIR with a trailing slash or a symlinked temp root would otherwise
 # make the paths cellctl prints (it normalises) differ from the ones the test compares against.
 # Fail closed before the EXIT trap: on bash 3.2 `cd ""` succeeds, so a failed mktemp
@@ -200,11 +200,18 @@ CELLCTL_DESKWT=1 "$CELLCTL" desk example-cell verify-desk >/dev/null 2>&1
 assert "deskwt role-init preferred when it supports the role (cell path links to its tree)" '[[ -L "$CELL/worktrees/verify-desk" && "$(readlink "$CELL/worktrees/verify-desk")" == "$T/dwt-verify-desk" ]]'
 assert "session cwd = the deskwt-created tree" 'grep -qxF "PWD=$(real "$T/dwt-verify-desk")" "$CELLCTL_TEST_OUT"'
 assert "deskwt-created tree is locked too" 'git -C "$REPO" worktree list --porcelain | grep -A3 -F "worktree $(real "$T/dwt-verify-desk")" | grep -q "^locked"'
-# ... and one that REFUSES the probe (exit 5, today's installed behaviour) is not used.
+# ... and one that REFUSES the probe (exit 5) is never used.
 printf '#!/usr/bin/env bash\nexit 5\n' > "$T/bin/deskwt"
 export CELLCTL_TEST_OUT="$T/launch-intake.env"
-CELLCTL_DESKWT=1 "$CELLCTL" desk example-cell intake-desk >/dev/null 2>&1
-assert "deskwt that refuses the probe → cellctl's own worktree path" '[[ ! -L "$CELL/worktrees/intake-desk" && -e "$CELL/worktrees/intake-desk/.git" ]]'
+out="$(CELLCTL_DESKWT=1 "$CELLCTL" desk example-cell intake-desk 2>&1)" && rc=0 || rc=$?
+if is_shell_impl; then
+  assert "deskwt that refuses the probe → cellctl's own worktree path" '[[ $rc -eq 0 && ! -L "$CELL/worktrees/intake-desk" && -e "$CELL/worktrees/intake-desk/.git" ]]'
+else
+  # The Go binary stops instead (29488116b, #2057): an installed deskwt's refusal must never turn
+  # into an unwired worktree. Its own path is only for an absent deskwt or CELLCTL_DESKWT=0.
+  assert "deskwt that refuses the probe STOPS the boot, naming deskwt" '[[ $rc -ne 0 ]] && grep -q "installed deskwt cannot initialize the role: exit status 5 .*boot STOPPED" <<<"$out"'
+  assert "the stopped boot made no worktree and launched nothing" '[[ ! -e "$CELL/worktrees/intake-desk" && ! -L "$CELL/worktrees/intake-desk" && ! -e "$CELLCTL_TEST_OUT" ]]'
+fi
 # ... and CELLCTL_DESKWT=0 forces the own path even when deskwt would support the role.
 cat > "$T/bin/deskwt" <<EOF
 #!/usr/bin/env bash

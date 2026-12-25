@@ -3,7 +3,7 @@ brief: assay:assay:statusgen:31
 title: "Backfill derivable active brief metadata without fabricating evidence"
 why: "Missing file declarations and one-way routing claims produce persistent debt. Historical provenance can supply some answers; uncertain answers must remain owned work rather than plausible invented metadata."
 wave: 3
-depends: ["statusgen/28", "statusgen/37"]
+depends: ["statusgen/28"]
 unblocks: ["statusgen/35"]
 effort: M
 gate: human
@@ -34,6 +34,11 @@ consumers:
 ---
 
 # Brief 31 — Backfill derivable active brief metadata without fabricating evidence
+
+> **Link cut 2026-12-25.** This brief no longer waits for statusgen/37, which is withdrawn. In the
+> rebuilt statusgen (medici-finance/assay#9769) a pass stays valid until its check or the delivery
+> of its brief changes; read the text below with that rule in place of content-bound passes, and
+> correct it before work starts.
 
 ## Context
 

@@ -9,6 +9,8 @@ unblocks:
 - iso-9001/11
 effort: M
 gate: human
+decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068480944"
 risk:
   regulatory: 'yes'
   customer: 'no'
@@ -17,7 +19,10 @@ risk:
 gate-why: The accountable owner reviews applicability, evidence boundaries and permitted source use; an automated preparation result must not become a conformity or authorization claim.
 decision-trigger: spec
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It re-assesses the reviews that iso-9001/09 would have prepared, and that brief is withdrawn with this one."
 authored: 2026-10-03 by Codex (author-brief)
 sources:
 - docs/streams/iso-9001/project-assurance-spec.md
@@ -34,6 +39,13 @@ id: bb775839-aa6d-4957-a872-3ae70dfef0ff
 ---
 
 # Brief 10 — Reassess affected project reviews after source changes
+
+> **Withdrawn 2026-12-25.** It re-assesses the reviews that iso-9001/09 would have prepared, and
+> that brief is withdrawn with this one. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 

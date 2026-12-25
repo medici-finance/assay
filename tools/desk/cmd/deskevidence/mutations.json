@@ -299,7 +299,7 @@
       "name": "decision-gate stage never reverted (the check leaves the landing's bytes in the local worktree)",
       "file": "cmd/deskevidence/decisiongate.go",
       "old": "\t\tif existed {\n\t\t\t_ = os.WriteFile(abs, orig, 0o644)",
-      "new": "\t\tif false {\n\t\t\t_ = os.WriteFile(abs, orig, 0o644)"
+      "new": "\t\tif false && existed {\n\t\t\t_ = os.WriteFile(abs, orig, 0o644)"
     },
     {
       "name": "an old statusgen without --decision-gate read as clean (the flag error is not recognised as could-not-check)",
@@ -557,7 +557,7 @@
       "name": "the blob read accepts bytes that are not UTF-8 text (a converted or binary body becomes the destination) \u2014 #5543",
       "file": "internal/deskkit/evidencelanding_github.go",
       "old": "|| !utf8.Valid(content) {",
-      "new": "{"
+      "new": "|| false && !utf8.Valid(content) {"
     },
     {
       "name": "the blob read puts an oid of the wrong length into the request path \u2014 #5543",

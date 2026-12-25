@@ -3,7 +3,7 @@ brief: assay:assay:statusgen:33
 title: "Drive active notice severity from the existing registry after cleanup"
 why: "A registry that only describes severity can disagree with actual lint behavior. One runtime owner should make the approved promotion real while preserving legacy and closure boundaries."
 wave: 9
-depends: ["statusgen/35"]
+depends: []
 unblocks: []
 effort: M
 gate: human
@@ -33,6 +33,10 @@ consumers:
 ---
 
 # Brief 33 — Drive active notice severity from the existing registry after cleanup
+
+> **Link cut 2026-12-25.** This brief no longer waits for statusgen/35, which is withdrawn. The
+> backlog it cleared does not exist in the rebuilt statusgen (medici-finance/assay#9769); read the
+> task below against the notices of that tool before work starts.
 
 ## Context
 

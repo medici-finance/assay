@@ -22,7 +22,10 @@ decision-issue: 9050
 ruling: "https://github.com/medici-finance/assay/issues/9050#issuecomment-7742447448"
 design: DR-fn51-adoption
 issues: [8340, 8333, 9050]
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "The special route that gave forge-neutral/51 credit for later evidence does not exist in the rebuilt statusgen (medici-finance/assay#9769); the conditions of DR-fn51-adoption and DR-fn51-controls stand and are carried as an open question on forge-neutral/51 itself."
 version: 1
 authored: 2026-12-15 by worker-desk
 sources:
@@ -47,6 +50,15 @@ consumers:
 ---
 
 # Brief 51 — Qualify future evidence for the delivered read-through coordinator
+
+> **Withdrawn 2026-12-25.** The special route that gave forge-neutral/51 credit for later evidence
+> does not exist in the rebuilt statusgen (medici-finance/assay#9769); the conditions of
+> DR-fn51-adoption and DR-fn51-controls stand and are carried as an open question on
+> forge-neutral/51 itself. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 

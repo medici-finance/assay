@@ -3,7 +3,7 @@ brief: assay:assay:verification-handoff:06
 title: "Qualify the handoff rollout and update desk guidance"
 why: "A set of individually passing adapters can still strand work at their boundaries. A source-to-repair-to-independent-recheck replay must prove the new path before any live adoption."
 wave: 8
-depends: ["verification-handoff/05", "desk-tools/51", "statusgen/38", "desktools-v2/73"]
+depends: ["verification-handoff/05", "desk-tools/51", "desktools-v2/73"]
 unblocks: []
 effort: M
 gate: human
@@ -37,6 +37,10 @@ consumers:
 ---
 
 # Brief 06 — Qualify the handoff rollout and update desk guidance
+
+> **Link cut 2026-12-25.** This brief no longer waits for statusgen/38, which is withdrawn. There
+> are no old passes to convert; read the text below without that step, and correct it before work
+> starts.
 
 ## Context
 

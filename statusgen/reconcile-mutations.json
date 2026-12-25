@@ -65,7 +65,7 @@
       "name": "the verb drops held rows from its result",
       "file": "reconcile.go",
       "old": "\t\tHeld:        held,",
-      "new": "\t\tHeld:        nil,"
+      "new": "\t\tHeld:        held[:0:0],"
     },
     {
       "name": "wouldApply is emitted by a run that could not look (offline, a failed fetch, no board)",

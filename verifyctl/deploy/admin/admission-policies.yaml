@@ -1,0 +1,372 @@
+# Every policy fails closed. The verify-control-* policies apply to the controller's
+# namespace, verify-namespaces to both, and the rest to the checks namespace. A namespace is
+# matched by the name label the API server sets, which nobody can edit.
+#
+# The policies name no namespace, so `verifyctl preflight` can compare the live ones with
+# these. A site that renames a namespace changes the bindings and the parameters only.
+---
+# Only the controller creates Jobs, and nobody edits one afterwards.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-jobs}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: ["batch"], apiVersions: ["v1"], operations: ["CREATE", "UPDATE"], resources: ["jobs"]}
+  validations:
+    - message: "only the verify controller may create Jobs here"
+      expression: >-
+        request.operation != 'CREATE' || request.userInfo.username == params.data.controller
+    - message: "a verify Job's spec and labels are fixed at creation"
+      expression: >-
+        request.operation == 'CREATE' ||
+        (object.spec == oldObject.spec && object.metadata.labels == oldObject.metadata.labels)
+    - message: "a verify Job is named after the run it is labelled with"
+      expression: >-
+        has(object.metadata.labels) && 'verify.assay.dev/run' in object.metadata.labels &&
+        object.metadata.labels['verify.assay.dev/run'].startsWith('vr-') &&
+        object.metadata.name.startsWith(object.metadata.labels['verify.assay.dev/run'] + '-')
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-jobs}
+spec:
+  policyName: verify-jobs
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-checks}
+---
+# Pods exist only as children of those Jobs. The requester check is what stops a forged ownerReference.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-pods}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CREATE", "UPDATE"], resources: ["pods"]}
+  validations:
+    - message: "only the cluster's Job controller may create Pods here"
+      expression: >-
+        request.operation != 'CREATE' || request.userInfo.username == params.data.jobController
+    - message: "a Pod must be owned by one verify Job"
+      expression: >-
+        has(object.metadata.ownerReferences) && object.metadata.ownerReferences.size() == 1 &&
+        object.metadata.ownerReferences.all(o, o.apiVersion == 'batch/v1' && o.kind == 'Job' && has(o.controller) && o.controller &&
+        o.name.startsWith('vr-'))
+    - message: "a Pod carries its run's labels"
+      expression: >-
+        has(object.metadata.labels) && 'verify.assay.dev/run' in object.metadata.labels &&
+        'app.kubernetes.io/component' in object.metadata.labels &&
+        object.metadata.labels['app.kubernetes.io/component'] in ['verify-stage', 'verify-witness'] &&
+        object.metadata.ownerReferences.all(o, o.name.startsWith(object.metadata.labels['verify.assay.dev/run'] + '-'))
+    - message: "a Pod's labels and images are fixed at creation"
+      expression: >-
+        request.operation == 'CREATE' ||
+        (object.metadata.labels == oldObject.metadata.labels &&
+        object.spec.containers.map(c, c.image) == oldObject.spec.containers.map(c, c.image) &&
+        object.spec.initContainers.map(c, c.image) == oldObject.spec.initContainers.map(c, c.image))
+    - message: "images must come from the allowed registry and be pinned by digest"
+      expression: >-
+        object.spec.containers.all(c, c.image.startsWith(params.data.imagePrefix) && c.image.matches('^[^@]+@sha256:[0-9a-f]{64}$')) &&
+        has(object.spec.initContainers) &&
+        object.spec.initContainers.all(c, c.image.startsWith(params.data.imagePrefix) && c.image.matches('^[^@]+@sha256:[0-9a-f]{64}$'))
+    - message: "no verify Pod gets a service-account token"
+      expression: >-
+        has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
+        (!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.projected)))
+    - message: "a Pod has the containers and the identity of its component"
+      expression: >-
+        object.metadata.labels['app.kubernetes.io/component'] == 'verify-stage' ?
+        (object.spec.initContainers.map(c, c.name) == ['source'] && object.spec.containers.map(c, c.name) == ['cache'] &&
+        object.spec.serviceAccountName == 'verify-stage') :
+        (object.spec.initContainers.map(c, c.name) == ['seed'] && object.spec.containers.map(c, c.name) == ['witness'] &&
+        object.spec.serviceAccountName == 'verify-witness')
+    - message: "every container but the witness runs the helper in the mode it is named after"
+      expression: >-
+        object.spec.initContainers.all(c, c.name == 'witness' ||
+        (has(c.command) && c.command.size() >= 2 && c.command[0] == '/usr/local/bin/verifypod' && c.command[1] == c.name)) &&
+        object.spec.containers.all(c, c.name == 'witness' ||
+        (has(c.command) && c.command.size() >= 2 && c.command[0] == '/usr/local/bin/verifypod' && c.command[1] == c.name))
+    - message: "a staging Pod mounts only its volume, scratch space and the source credential"
+      expression: >-
+        object.metadata.labels['app.kubernetes.io/component'] != 'verify-stage' || !has(object.spec.volumes) ||
+        object.spec.volumes.all(v, has(v.emptyDir) || has(v.persistentVolumeClaim) || (has(v.secret) && v.name == 'source-credential'))
+    - message: "a Pod mounts only the claim made for its own try"
+      expression: >-
+        !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.persistentVolumeClaim) ||
+        object.metadata.ownerReferences.all(o, o.name.startsWith(v.persistentVolumeClaim.claimName + '-')))
+    - message: "a witness Pod mounts its staging volume read-only"
+      expression: >-
+        object.metadata.labels['app.kubernetes.io/component'] != 'verify-witness' || !has(object.spec.volumes) ||
+        object.spec.volumes.all(v, !has(v.persistentVolumeClaim) || (has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly))
+    - message: "a witness Pod mounts only its staging volume and scratch space"
+      expression: >-
+        object.metadata.labels['app.kubernetes.io/component'] != 'verify-witness' ||
+        !has(object.spec.volumes) || object.spec.volumes.all(v, has(v.emptyDir) || has(v.persistentVolumeClaim))
+    - message: "no verify Pod reads a Secret or ConfigMap into its environment"
+      expression: >-
+        object.spec.initContainers.all(c, !has(c.envFrom) && (!has(c.env) || c.env.all(e, !has(e.valueFrom)))) &&
+        object.spec.containers.all(c, !has(c.envFrom) && (!has(c.env) || c.env.all(e, !has(e.valueFrom))))
+    - message: "a witness Pod has no DNS"
+      expression: >-
+        object.metadata.labels['app.kubernetes.io/component'] != 'verify-witness' || object.spec.dnsPolicy == 'None'
+    - message: "only the source container may mount the source credential"
+      expression: >-
+        object.spec.containers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m, m.name != 'source-credential'))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-pods}
+spec:
+  policyName: verify-pods
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-checks}
+---
+# Nobody reaches into a running check.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-pod-access}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CONNECT"], resources: ["pods/exec", "pods/attach", "pods/portforward", "pods/proxy"]}
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["UPDATE"], resources: ["pods/ephemeralcontainers", "pods/resize"]}
+  validations:
+    - message: "verify Pods cannot be entered or changed"
+      expression: >-
+        false
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-pod-access}
+spec:
+  policyName: verify-pod-access
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-checks}
+---
+# A run is created by the controller and its spec never changes.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-runs}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: ["verify.assay.dev"], apiVersions: ["v1alpha1"], operations: ["CREATE", "UPDATE"], resources: ["verifyruns", "verifyruns/status"]}
+  validations:
+    - message: "only the verify controller may create runs or write their status"
+      expression: >-
+        (request.operation == 'UPDATE' && !(has(request.subResource) && request.subResource == 'status')) || request.userInfo.username == params.data.controller
+    - message: "a run's spec is immutable"
+      expression: >-
+        request.operation == 'CREATE' || object.spec == oldObject.spec
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-runs}
+spec:
+  policyName: verify-runs
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-checks}
+---
+# A result is what the kubelet says a container did, so only a kubelet may say it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-pod-status}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["UPDATE"], resources: ["pods/status"]}
+  validations:
+    - message: "only a kubelet may report what a container did"
+      expression: >-
+        (has(request.userInfo.groups) && 'system:nodes' in request.userInfo.groups) ||
+        ((has(object.status.containerStatuses) ? object.status.containerStatuses : []) ==
+        (has(oldObject.status.containerStatuses) ? oldObject.status.containerStatuses : []) &&
+        (has(object.status.initContainerStatuses) ? object.status.initContainerStatuses : []) ==
+        (has(oldObject.status.initContainerStatuses) ? oldObject.status.initContainerStatuses : []))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-pod-status}
+spec:
+  policyName: verify-pod-status
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-checks}
+---
+# A claim's name can be worked out before the run exists. One made early, with content in
+# it, would be staged into and then trusted.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-volumes}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CREATE"], resources: ["persistentvolumeclaims"]}
+  validations:
+    - message: "only the verify controller may create volume claims here"
+      expression: >-
+        request.userInfo.username == params.data.controller
+    - message: "a volume claim starts empty"
+      expression: >-
+        !has(object.spec.dataSource) && !has(object.spec.dataSourceRef) && !has(object.spec.volumeName)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-volumes}
+spec:
+  policyName: verify-volumes
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-checks}
+---
+# The signing key, the controller's token and the records volume live in the controller's
+# namespace. Whoever may create a Pod there could otherwise use all three.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-control-pods}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CREATE", "UPDATE"], resources: ["pods"]}
+  variables:
+    - name: all
+      expression: >-
+        object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])
+    - name: volumes
+      expression: "has(object.spec.volumes) ? object.spec.volumes : []"
+    # A Deployment's Pod with only the controller's own image and program. The image also
+    # holds git, which could read a mounted key as well as any shell.
+    - name: isController
+      expression: >-
+        (request.operation == 'UPDATE' || request.userInfo.username == params.data.replicaSetController) &&
+        variables.all.all(c, c.image.startsWith(params.data.controllerImagePrefix) && c.image.matches('^[^@]+@sha256:[0-9a-f]{64}$') &&
+        (!has(c.command) || c.command[0] == '/usr/local/bin/verifyctl') && !has(c.lifecycle))
+    # Whoever may edit the Deployment could otherwise point the keys at a host of their own.
+    - name: arguments
+      expression: >-
+        variables.all.map(c, (has(c.command) ? c.command : []) + (has(c.args) ? c.args : []))
+    - name: holdsSecret
+      expression: "variables.volumes.exists(v, has(v.secret))"
+  validations:
+    - message: "only the controller's Deployment may run as the controller"
+      expression: >-
+        variables.isController ||
+        'system:serviceaccount:' + request.namespace + ':' + object.spec.serviceAccountName != params.data.controller
+    - message: "only the controller's Deployment may mount a Secret or write to a volume here"
+      expression: >-
+        variables.isController || variables.volumes.all(v, has(v.emptyDir) || has(v.configMap) || has(v.downwardAPI) ||
+        (has(v.projected) && v.projected.sources.all(p, !has(p.secret))) ||
+        (has(v.persistentVolumeClaim) && has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly))
+    - message: "a Pod with a key talks to this site's forge only"
+      expression: >-
+        !variables.holdsSecret || variables.arguments.all(l, l.all(a, !a.contains('$(') &&
+        (!a.matches('^--?(github-api|records-base-url|source-base-url)(=|$)') ||
+        a in ['-github-api=' + params.data.forgeAPI, '-records-base-url=' + params.data.forge, '-source-base-url=' + params.data.forge])))
+    # A proxy or another list of trusted certificates would do the same.
+    - message: "a Pod with a key takes no environment but GODEBUG"
+      expression: >-
+        !variables.holdsSecret || variables.all.all(c, !has(c.envFrom) &&
+        (!has(c.env) || c.env.all(e, e.name == 'GODEBUG' && has(e.value))))
+    - message: "a Pod with a key hides none of its image's files"
+      expression: >-
+        !variables.holdsSecret || variables.all.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m, !m.mountPath.contains('..') &&
+        (m.mountPath.matches('^/(records|mirror|run|tmp)(/|$)') || m.mountPath == '/var/run/secrets/kubernetes.io/serviceaccount')))
+    - message: "no Pod here reads a Secret into its environment"
+      expression: >-
+        variables.all.all(c, (!has(c.envFrom) || c.envFrom.all(e, !has(e.secretRef))) &&
+        (!has(c.env) || c.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef))))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-control-pods}
+spec:
+  policyName: verify-control-pods
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-control}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-control-access}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CONNECT"], resources: ["pods/exec", "pods/attach", "pods/portforward", "pods/proxy"]}
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["UPDATE"], resources: ["pods/ephemeralcontainers"]}
+  validations:
+    - message: "the controller's Pod cannot be entered or changed"
+      expression: >-
+        !request.name.startsWith('verifyctl')
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-control-access}
+spec:
+  policyName: verify-control-access
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-control}
+---
+# The restricted Pod setting is half of the sandbox, and it is only a label.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-namespaces}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CREATE", "UPDATE"], resources: ["namespaces"]}
+  validations:
+    - message: "this namespace must enforce the restricted Pod setting"
+      expression: >-
+        has(object.metadata.labels) && 'pod-security.kubernetes.io/enforce' in object.metadata.labels &&
+        object.metadata.labels['pod-security.kubernetes.io/enforce'] == 'restricted'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-namespaces}
+spec:
+  policyName: verify-namespaces
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - {key: kubernetes.io/metadata.name, operator: In, values: [verify-checks, verify-control]}

@@ -13,7 +13,7 @@ _Repo: `medici-finance/assay` — this board covers the streams in this repo onl
 |---|---|---|---|---|---|
 | [agent-execution](docs/streams/agent-execution/README.md) | P2 | active | 0/12 | 2026-12-23 |  |
 | [apps-installer](docs/streams/apps-installer/README.md) | P1 | active | 2/10 | 2026-12-18 |  |
-| [build-less-brittle](docs/streams/build-less-brittle/README.md) | P0 | active | 8/15 | 2026-12-22 |  |
+| [build-less-brittle](docs/streams/build-less-brittle/README.md) | P0 | active | 8/14 | 2026-12-25 | 1 withdrawn |
 | [cell-api](docs/streams/cell-api/README.md) | P2 | active | 0/11 | 2026-12-23 |  |
 | [cellctl-windows](docs/streams/cellctl-windows/README.md) | P1 | active | 0/8 | 2026-11-06 |  |
 | [comms-core](docs/streams/comms-core/README.md) | P1 | active | 1/4 | 2026-12-16 |  |
@@ -22,26 +22,26 @@ _Repo: `medici-finance/assay` — this board covers the streams in this repo onl
 | [derived-board](docs/streams/derived-board/README.md) | P1 | active | 4/12 | 2026-12-22 |  |
 | [desk-containers](docs/streams/desk-containers/README.md) | P2 | active | 3/46 | 2026-12-23 |  |
 | [desk-supervision](docs/streams/desk-supervision/README.md) | P2 | active | 10/37 | 2026-12-24 |  |
-| [desk-tools](docs/streams/desk-tools/README.md) | P2 | active | 16/71 | 2026-12-23 | 1 withdrawn |
+| [desk-tools](docs/streams/desk-tools/README.md) | P2 | active | 16/71 | 2026-12-25 | 1 withdrawn |
 | [desktools-go-git](docs/streams/desktools-go-git/README.md) | P2 | active | 5/8 | 2026-12-23 |  |
-| [desktools-v2](docs/streams/desktools-v2/README.md) | P2 | active | 5/67 | 2026-12-23 | 15 withdrawn |
+| [desktools-v2](docs/streams/desktools-v2/README.md) | P2 | active | 5/65 | 2026-12-25 | 18 withdrawn |
 | [forge-gitlab](docs/streams/forge-gitlab/README.md) | P2 | active | 12/18 | 2026-12-19 |  |
 | [forge-neutral](docs/streams/forge-neutral/README.md) | P1 | active | 6/56 | 2026-12-23 |  |
-| [graph-execution](docs/streams/graph-execution/README.md) | P1 | active | 4/41 | 2026-12-22 |  |
-| [harness-portability](docs/streams/harness-portability/README.md) | P2 | active | 5/17 | 2026-12-22 |  |
+| [graph-execution](docs/streams/graph-execution/README.md) | P1 | active | 4/40 | 2026-12-25 | 1 withdrawn |
+| [harness-portability](docs/streams/harness-portability/README.md) | P2 | active | 5/16 | 2026-12-25 | 1 withdrawn |
 | [intake-class-routing](docs/streams/intake-class-routing/README.md) | P1 | active | 0/5 | 2026-12-22 |  |
-| [iso-9001](docs/streams/iso-9001/README.md) | P2 | active | 4/11 | 2026-12-05 |  |
+| [iso-9001](docs/streams/iso-9001/README.md) | P2 | active | 4/8 | 2026-12-25 | 3 withdrawn |
 | [measured-status](docs/streams/measured-status/README.md) | P1 | active | 0/6 | 2026-12-05 |  |
 | [milestone-support](docs/streams/milestone-support/README.md) | P2 | active | 1/14 | 2026-12-22 |  |
 | [performance-collection](docs/streams/performance-collection/README.md) | P2 | active | 0/9 | 2026-12-03 |  |
 | [quality](docs/streams/quality/README.md) | P2 | active | 16/19 | 2026-11-02 |  |
 | [review-profiles](docs/streams/review-profiles/README.md) | P2 | active | 0/6 | 2026-12-16 |  |
-| [statusgen](docs/streams/statusgen/README.md) | P2 | active | 12/56 | 2026-12-23 |  |
+| [statusgen](docs/streams/statusgen/README.md) | P2 | active | 12/49 | 2026-12-25 | 7 withdrawn |
 | [test-fixture-isolation](docs/streams/test-fixture-isolation/README.md) | P1 | active | 0/11 | 2026-12-13 |  |
-| [tool-refactoring](docs/streams/tool-refactoring/README.md) | P1 | active | 0/11 | 2026-11-25 |  |
-| [verification-handoff](docs/streams/verification-handoff/README.md) | P2 | active | 0/6 | 2026-12-03 |  |
-| [verifyrun-services](docs/streams/verifyrun-services/README.md) | P2 | active | 0/5 | 2026-12-22 |  |
-| [windows-port](docs/streams/windows-port/README.md) | P2 | active | 9/18 | 2026-12-21 |  |
+| [tool-refactoring](docs/streams/tool-refactoring/README.md) | P1 | active | 0/11 | 2026-12-25 |  |
+| [verification-handoff](docs/streams/verification-handoff/README.md) | P2 | active | 0/6 | 2026-12-25 |  |
+| [verifyrun-services](docs/streams/verifyrun-services/README.md) | P2 | active | 0/4 | 2026-12-25 | 1 withdrawn |
+| [windows-port](docs/streams/windows-port/README.md) | P2 | active | 9/17 | 2026-12-25 | 1 withdrawn |
 
 ### Stuck auto-flips (60)
 
@@ -49,8 +49,8 @@ _gate:model briefs at `verified` that the model auto-flip has not moved to `done
 
 | Brief | Title | Waiting | Flip result |
 |---|---|---|---|
-| [agent-execution/01](docs/streams/agent-execution/README.md) | Qualified harness, model and backend capability contract | 26d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [agent-execution/02](docs/streams/agent-execution/README.md) | Prepared-environment receipts and reusable workspace port | 5d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [agent-execution/01](docs/streams/agent-execution/README.md) | Qualified harness, model and backend capability contract | 27d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [agent-execution/02](docs/streams/agent-execution/README.md) | Prepared-environment receipts and reusable workspace port | 6d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [build-less-brittle/05](docs/streams/build-less-brittle/README.md) | Worker two-strikes: the second fix in a class becomes a design note; PR bodies report measured weight | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [build-less-brittle/06](docs/streams/build-less-brittle/README.md) | Design-fit review stage: right layer, should it exist, what does it replace — before correctness; advisory at landing, blocking by a later recorded decision | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [build-less-brittle/09](docs/streams/build-less-brittle/README.md) | Brittle investigation: a strong-tier task template that reads the original intent and the issues found, and recommends reconcile, redesign or accept | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
@@ -65,10 +65,10 @@ _gate:model briefs at `verified` that the model auto-flip has not moved to `done
 | [desk-supervision/27](docs/streams/desk-supervision/README.md) | Verify-outcome records carry join keys — delivering PRs, verifier tier and timing, per-row results — and every failure a blocker kind | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desk-tools/15](docs/streams/desk-tools/README.md) | `deskdispatch --dry-run --worktree <path>` — render the prompt against an operator-supplied home | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desk-tools/23](docs/streams/desk-tools/README.md) | Opt-in local usage + timing telemetry — a per-invocation perf record with a 7-day history, and `deskperf` to read it | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [desk-tools/28](docs/streams/desk-tools/README.md) | Role-keyed verdict signing (deskverdict --key) + the R-7 clause-4 cross-repo scan-delta verify path | 5d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [desk-tools/28](docs/streams/desk-tools/README.md) | Role-keyed verdict signing (deskverdict --key) + the R-7 clause-4 cross-repo scan-delta verify path | 6d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desk-tools/37](docs/streams/desk-tools/README.md) | Review workflow semantic oracle and matched cost baseline | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [desk-tools/68](docs/streams/desk-tools/README.md) | One tracking/deliverable resolver for desk verbs | 5d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [desk-tools/69](docs/streams/desk-tools/README.md) | Shared release-attestation verifier for upgrade-assay's fetched checksums | <1h | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [desk-tools/68](docs/streams/desk-tools/README.md) | One tracking/deliverable resolver for desk verbs | 6d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [desk-tools/69](docs/streams/desk-tools/README.md) | Shared release-attestation verifier for upgrade-assay's fetched checksums | 18h | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-go-git/06](docs/streams/desktools-go-git/README.md) | migrate push + retire ambient-credential machinery + preflight transport probe | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-go-git/08](docs/streams/desktools-go-git/README.md) | flip the drop-the-binary CI gate to failing + assert CVE floor + file the follow-on | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-v2/05](docs/streams/desktools-v2/README.md) | the push guards judge the remote actually being pushed to — deskpushguard base ref (#1201) and insteadOf in the push-transport gate (#884) | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
@@ -76,9 +76,9 @@ _gate:model briefs at `verified` that the model auto-flip has not moved to `done
 | [desktools-v2/12](docs/streams/desktools-v2/README.md) | platform compatibility suite — Windows and GitLab semantics as pure-logic tests runnable on Linux/macOS | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-v2/14](docs/streams/desktools-v2/README.md) | regression floor — the behavior the desk tools pass today, pinned as tests seeded from resolved issues, which desktools-v2 must keep green | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-v2/15](docs/streams/desktools-v2/README.md) | Cobra and Viper foundation and complete CLI migration routing | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [desktools-v2/46](docs/streams/desktools-v2/README.md) | Migrate the release and provenance verbs to Cobra and Viper | 35d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [desktools-v2/46](docs/streams/desktools-v2/README.md) | Migrate the release and provenance verbs to Cobra and Viper | 36d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [desktools-v2/61](docs/streams/desktools-v2/README.md) | Version shared performance boundaries and keep legacy reports comparable | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [forge-gitlab/13](docs/streams/forge-gitlab/README.md) | Board reads degrade per row, never per sweep — the GitLab empty-field class | 2d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [forge-gitlab/13](docs/streams/forge-gitlab/README.md) | Board reads degrade per row, never per sweep — the GitLab empty-field class | 3d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [graph-execution/02](docs/streams/graph-execution/README.md) | Workflow-pattern schema, node contract, and the implementation and research patterns | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [graph-execution/04](docs/streams/graph-execution/README.md) | Recovery contract for effect-bearing nodes in drainloop | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [graph-execution/09](docs/streams/graph-execution/README.md) | Versioned workflow instances and shared identity | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
@@ -87,7 +87,7 @@ _gate:model briefs at `verified` that the model auto-flip has not moved to `done
 | [graph-execution/29](docs/streams/graph-execution/README.md) | Old and new regression floor for the verifier domain contracts | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [graph-execution/30](docs/streams/graph-execution/README.md) | Derived evaluation context and bounded validity | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [graph-execution/32](docs/streams/graph-execution/README.md) | Investigate criterion-level evidence freshness | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [graph-execution/34](docs/streams/graph-execution/README.md) | Signal input, signal classes and decision options in the workflow-pattern schema | 9d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [graph-execution/34](docs/streams/graph-execution/README.md) | Signal input, signal classes and decision options in the workflow-pattern schema | 10d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [graph-execution/45](docs/streams/graph-execution/README.md) | A named consumer starts from a receipt for the producer's landed delivery | 9d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [harness-portability/06](docs/streams/harness-portability/README.md) | Codex packaging — generated manifest, coverage rule, install path | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [iso-9001/03](docs/streams/iso-9001/README.md) | A finding closes on a fired control — the corrective-action effectiveness record | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
@@ -100,14 +100,14 @@ _gate:model briefs at `verified` that the model auto-flip has not moved to `done
 | [quality/19](docs/streams/quality/README.md) | qualgen re-fix metric — SZZ-traced fixes that repeat a defect an earlier fix already addressed | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/15](docs/streams/statusgen/README.md) | Extract canonical eligibility and coverage evaluation API | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/17](docs/streams/statusgen/README.md) | `--scan-issues`: a `risk:high` label derives `gate: human` on the issue's placeholder (`risk:med` does not) | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [statusgen/18](docs/streams/statusgen/README.md) | `--scan-issues`: print a notice when an open issue derives `gate: human` and its placeholder reads `gate: model` (detect only, no write) | 46h | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [statusgen/18](docs/streams/statusgen/README.md) | `--scan-issues`: print a notice when an open issue derives `gate: human` and its placeholder reads `gate: model` (detect only, no write) | 2d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/19](docs/streams/statusgen/README.md) | Context handoff contracts and synthetic fixtures | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/20](docs/streams/statusgen/README.md) | Offline future-state resolver with receipt and amendment validation | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/21](docs/streams/statusgen/README.md) | Author skills consume the shared context handoff | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/22](docs/streams/statusgen/README.md) | Product target records and compatible requirement parsing | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/23](docs/streams/statusgen/README.md) | Product target binding and context drift assessment | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [statusgen/24](docs/streams/statusgen/README.md) | Portfolio allocation and capacity accounting | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
-| [statusgen/26](docs/streams/statusgen/README.md) | Extend statusgen phase measurements through the shared performance recorder | 2d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
+| [statusgen/26](docs/streams/statusgen/README.md) | Extend statusgen phase measurements through the shared performance recorder | 3d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 | [windows-port/00](docs/streams/windows-port/README.md) | Build-tag split for the unix-only syscall sites in statusgen and desk-tools | 39d | not yet `done`: REFUSED, COULD-NOT-CHECK, or not yet judged — `statusgen --auto-flip-model --dry-run` names which and why |
 
 ## Parked
@@ -132,29 +132,28 @@ _Shelved streams: excluded from Next-up and every dispatch view, briefs kept. Re
 
 > **Delivered, record owed — held out of dispatch (11 in active streams):** desk-tools/43, desk-tools/49, desk-tools/52, desktools-v2/30, desktools-v2/35, desktools-v2/70, desktools-v2/76, forge-neutral/52, statusgen/27, statusgen/28, statusgen/32. A merged PR delivered each one; the reconcile holds the row on a missing design record, decision issue or ruling. The missing item, the next act and its owner are in `## Delivered, record owed` below, which also lists rows in streams that are not active.
 
-_Next-up: 17 of 29 eligible — 12 held back (per-stream caps; span-of-control cap 20 not reached). Overflow is itself an alarm (EEMUA-191): clear WIP before pulling more._
+_Next-up: 16 of 30 eligible — 14 held back (per-stream caps; span-of-control cap 20 not reached). Overflow is itself an alarm (EEMUA-191): clear WIP before pulling more._
 
-_Held by per-stream caps: 12 brief(s) across 3 stream(s) — top: desktools-v2. By stream: desktools-v2 (8), statusgen (3), desk-tools (1). A stream at its dispatch cap (perStreamCap 4, a declared max-concurrent, or in-flight claims) offers nothing more until a claiming branch or PR clears — this backlog is capped here, not drained._
+_Held by per-stream caps: 14 brief(s) across 3 stream(s) — top: desktools-v2. By stream: desktools-v2 (9), statusgen (3), desk-tools (2). A stream at its dispatch cap (perStreamCap 4, a declared max-concurrent, or in-flight claims) offers nothing more until a claiming branch or PR clears — this backlog is capped here, not drained._
 
 | Stream | Brief | Wave | Score |
 |---|---|---|---|
-| test-fixture-isolation | 01 — Shared explicit fixture environment [exec:strong] | 0 | 7100 |
+| test-fixture-isolation | 01 — Shared explicit fixture environment [exec:strong] | 0 | 7110 |
+| desk-tools | 46 — Reuse accepted verification inputs to stop repeated PASS dispatch [exec:strong] | 3 | 4800 |
 | forge-neutral | 18 — statusgen off gh — one desk-tools read verb on the seam, offline lint by default, one git walk [exec:strong] | 5 | 3800 |
-| build-less-brittle | 15 — Witness inputs are recorded, not parsed [exec:strong] | 0 | 3300 |
-| build-less-brittle | 13 — Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle [exec:strong] | 6 | 3100 |
+| build-less-brittle | 13 — Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle [exec:strong] | 6 | 3110 |
 | derived-board | 07 — this repo's rollout — brief-v2 migration, scheduled reconcile, historical backfill as a drift-report PR; --backfill kept for the reconcile verb | 4 | 2300 |
-| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-d2d9394f65fa9ab265e10ef3] | 2 | 2300 |
+| desk-containers | 36 — Verifier admits only declared dev-env names, attests names and digest, redacts values [exec:strong] [receipt cr1-ef4764b7a438181cd9647c7c] | 2 | 2300 |
 | desktools-v2 | 25 — Migrate deskapps to Cobra and Viper [exec:strong] | 3 | 1800 |
 | desktools-v2 | 49 — Migrate the harness and version guard CLIs to Cobra and Viper [exec:strong] | 3 | 1800 |
 | milestone-support | 10 — Enforce milestone capabilities at dispatch and pickup [exec:strong] | 6 | 1800 |
-| desk-containers | 45 — An unattended maintenance class in the cell-operation contract, with cellctl gc as its only member [exec:strong] | 8 | 1520 |
+| desk-containers | 45 — An unattended maintenance class in the cell-operation contract, with cellctl gc as its only member [exec:strong] | 8 | 1530 |
 | desk-tools | 60 — Operate is human, and the gate ladder — what an agent fleet owns, what a human owns, and the written condition under which a human gate may ever widen (every threshold recorded as not set) | 1 | 1300 |
 | desk-tools | 67 — Pin the verdict transcriber's trust anchors in a committed file [exec:strong] | 1 | 1300 |
 | forge-gitlab | 16 — The review-tick conformance walk — one live GitLab review tick, every verb, zero hand-built calls [exec:strong] | 5 | 1300 |
+| statusgen | 33 — Drive active notice severity from the existing registry after cleanup [exec:strong] | 9 | 1300 |
 | statusgen | 34 — One owned scratch path for Verify rows [exec:strong] | 1 | 1300 |
-| statusgen | 45 — Prepare an offline fail-first cache for the selected delivery [exec:strong] | 1 | 1300 |
 | desk-containers | 40 — Host-surface role secrets — per-role OS identity launch and its verified checks [exec:strong] | 10 | 1280 |
-| desk-tools | 66 — Let the coordinator desk waive the changelog check on briefs-only PRs, and make the gate read who applied the label [exec:strong] | 1 | 1260 |
 
 ## Waiting on a delivery
 
@@ -162,7 +161,7 @@ _A consumer whose producer declares a `handoffs:` entry for it starts from a con
 
 | Consumer | Producer | Receipt or hold | Owner | Next act |
 |---|---|---|---|---|
-| desk-containers/36 | desk-containers/35 | receipt `cr1-d2d9394f65fa9ab265e10ef3` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
+| desk-containers/36 | desk-containers/35 | receipt `cr1-ef4764b7a438181cd9647c7c` @ `36e5ce9` (row 1 pass exit=0) | consumer's worker | pick up; the first consumer test runs against the landing commit |
 | forge-neutral/44 | forge-neutral/42 | could-not-check (`delivery-unreadable`) | — | fix the named reason, then re-derive |
 
 ## Delivered, record owed (11)
@@ -181,19 +180,19 @@ _A merged PR delivered each row, but the reconcile holds it: writing it to `impl
 | forge-neutral/52 | todo | PR #5423 | design record | held: not blocking (per #5145) | — |
 | statusgen/27 | todo | PR #4134 | design record; ruling on decision issue #5854 | rule on #5854 in one comment naming statusgen/27 and DR-statusgen-27; the desk then lands the record, design: and ruling: in one push | driver |
 | statusgen/28 | todo | PR #4140 | design record; ruling on decision issue #5855 | rule on #5855 in one comment naming statusgen/28 and DR-statusgen-28; the desk then lands the record, design: and ruling: in one push | driver |
-| statusgen/32 | todo | PR #4137 | design record; ruling on decision issue #5836 | rule on #5836 in one comment naming statusgen/32 and DR-statusgen-32; the desk then lands the record, design: and ruling: in one push | driver |
+| statusgen/32 | todo | PR #4137 | design record; ruling on decision issue #5836 | held: not blocking (per #5145) | — |
 
 ## Intake queue
 
 _0 untriaged entries — the front door is clear._
 
-## Awaiting verification / review (31 for the desk · 57 for the driver · 65 for workers · 43 for an operator · 57 runner-pending — of 256 total; 3 could-not-check)
+## Awaiting verification / review (28 for the desk · 55 for the driver · 63 for workers · 40 for an operator · 57 runner-pending — of 246 total; 3 could-not-check)
 
 _Gate-queue ordered by score: priorityWeight + staleness×stalenessPerDay + valueWeight + unblocksWeight×blockedCount. The weights are an evolving heuristic (F-09 discipline) — not a claim of truth. Board bucketed by owner (docs/board.md): four owned queues — the driver's human gate, workers' implementer rework, an operator's environment-blocked rows, and runner-pending rows CI or the verify runner moves — then the desk's judgement queue. Each row names its owner and its next act; a row whose inputs cannot be read is could-not-check, never a bucket. Paused and parked streams are not bucketed and count only in the total._
 
 _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a live/mutating check with no completed Evidence row behind it. UNRUN is DERIVED from Verify-vs-Evidence coverage — a row counts as run only when an Evidence row names it with a date and a runner, so silence reads as unrun. `--lint` names each one and whether it was routed to a follow-up._
 
-### Awaiting human gate (57)
+### Awaiting human gate (55)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
@@ -201,7 +200,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 36 [exec:strong] | implemented | 18800 | 33 | 39d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#7036 | — | — |
 | desk-containers | 02 | implemented | 15800 | 29 | 39d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#900 | — | — |
 | desk-containers | 15 [exec:strong] | implemented | 15800 | 29 | 39d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#7429 | — | — |
-| desk-tools | 45 [exec:strong] | implemented | 14800 | 27 | 39d | driver | resolve the recorded blocker before sign-off: hold (environment), cite #4905 | — | — |
+| desk-tools | 45 [exec:strong] | implemented | 14300 | 26 | 39d | driver | resolve the recorded blocker before sign-off: hold (environment), cite #4905 | — | — |
 | forge-neutral | 01 [exec:strong] | implemented | 9800 | 15 | 39d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#1800 | — | — |
 | desk-containers | 18 [exec:strong] | implemented | 7800 | 13 | 39d | driver | human action, cite medici-finance/assay#5472 | — | — |
 | desktools-v2 | 63 [exec:strong] | implemented | 7800 | 13 | 39d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
@@ -213,16 +212,16 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | windows-port | 00 | verified | 5300 | 8 | 39d | driver | human action, cite medici-finance/assay#9040 | 2026-10-19 assay-verifier-app[bot] @ 8bc28e8edf84 (claude-opus-5-5) | — |
 | apps-installer | 02 [exec:strong] | implemented | 4800 | 5 | 39d | driver | human action, cite medici-finance/assay#2811 | — | — |
 | desk-containers | 26 | implemented | 4800 | 7 | 39d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#2940 | — | — |
-| verification-handoff | 01 [exec:strong] | implemented | 4800 | 7 | 39d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#8272 | — | — |
 | forge-neutral | 34 [exec:strong] | implemented | 4300 | 4 | 39d | driver | resolve the recorded blocker before sign-off: hold (check-definition), cite medici-finance/assay#2475 | — | — |
 | milestone-support | 06 [exec:strong] | implemented | 4300 | 6 | 39d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#6656 | — | — |
-| milestone-support | 08 [exec:strong] | implemented | 4300 | 6 | 37d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
-| verification-handoff | 03 [exec:strong] | implemented | 3800 | 5 | 39d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
+| milestone-support | 08 [exec:strong] | implemented | 4300 | 6 | 38d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
+| verification-handoff | 01 [exec:strong] | implemented | 4300 | 6 | 39d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#8272 | — | — |
 | apps-installer | 10 | implemented | 3300 | 2 | 39d | driver | human action, cite medici-finance/assay#8086 | — | — |
 | derived-board | 04 | implemented | 3300 | 2 | 39d | driver | human action, cite #1175 | — | — |
 | milestone-support | 09 [exec:strong] | implemented | 3300 | 4 | 30d | driver | close the sign-off card | — | — |
+| verification-handoff | 03 [exec:strong] | implemented | 3300 | 4 | 39d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | windows-port | 03 [exec:strong] | implemented | 3300 | 4 | 39d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
-| desk-containers | 35 [exec:strong] | implemented | 3130 | 4 | 13d | driver | human action, cite medici-finance/assay#6615 | — | — |
+| desk-containers | 35 [exec:strong] | implemented | 3140 | 4 | 14d | driver | human action, cite medici-finance/assay#6615 | — | — |
 | desktools-v2 | 60 [exec:strong] | implemented | 2800 | 3 | 39d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | forge-neutral | 09 [exec:strong] | implemented | 2800 | 1 | 39d | driver | resolve the recorded blocker before sign-off: hold (check-definition), cite medici-finance/assay#1281 | — | — |
 | forge-neutral | 13 [exec:strong] | implemented | 2800 | 1 | 39d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#1800 | — | — |
@@ -232,7 +231,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 19 [exec:strong] | implemented | 2300 | 0 | 39d | driver | human action, cite medici-finance/assay#997 | — | — |
 | measured-status | 01 | implemented | 2300 | 0 | 39d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | measured-status | 02 [exec:strong] | implemented | 2300 | 0 | 39d | driver | human action, cite #4730 | — | — |
-| milestone-support | 12 [exec:strong] | implemented | 2080 | 2 | 8d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#9173 | — | — |
+| milestone-support | 12 [exec:strong] | implemented | 2090 | 2 | 9d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#9173 | — | — |
 | desktools-v2 | 19 [exec:strong] | implemented | 1800 | 1 | 39d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | desktools-v2 | 44 [exec:strong] | implemented | 1800 | 1 | 39d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | desktools-v2 | 47 [exec:strong] | implemented | 1800 | 1 | 39d | driver | human action, cite medici-finance/assay#7869 | — | — |
@@ -247,65 +246,62 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desktools-v2 | 72 | implemented | 1300 | 0 | 39d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | forge-gitlab | 05 [exec:strong] | implemented | 1300 | 0 | 39d | driver | human action, cite medici-finance/assay#1794 | — | — |
 | forge-gitlab | 12 [exec:strong] | implemented | 1300 | 0 | 39d | driver | human action, cite medici-finance/assay#1794 | — | — |
-| harness-portability | 09 [exec:strong] | implemented | 1300 | 0 | 39d | driver | human action, cite medici-finance/assay#1834 | — | — |
 | harness-portability | 10 [exec:strong] | implemented | 1300 | 0 | 39d | driver | human action, cite medici-finance/assay#1834 | — | — |
 | iso-9001 | 06 [exec:strong] | implemented | 1300 | 0 | 39d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | statusgen | 05 [exec:strong] | implemented | 1300 | 0 | 39d | driver | human action, cite medici-finance/assay#1785 | — | — |
 | statusgen | 09 | implemented | 1300 | 0 | 39d | driver | resolve the recorded blocker before sign-off: hold (no recognised kind), no blocker ref recorded | — | — |
 | statusgen | 16 [exec:strong] | implemented | 1300 | 0 | 39d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#3398 | — | — |
-| statusgen | 51 [exec:strong] | implemented | 1070 | 0 | 7d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#9050 | — | — |
 
-### Awaiting implementer rework (65)
+### Awaiting implementer rework (63)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| graph-execution | 40 [exec:strong] | implemented | 24300 | 44 | 37d | worker | fix, cite medici-finance/assay#6583 | — | — |
-| graph-execution | 36 [exec:strong] | implemented | 22300 | 40 | 35d | worker | fix, cite medici-finance/assay#7602 | — | — |
-| forge-neutral | 47 [exec:strong] | implemented | 14800 | 25 | 37d | worker | fix, cite medici-finance/assay#5377 | — | — |
-| forge-neutral | 48 [exec:strong] | implemented | 14220 | 24 | 22d | worker | fix, cite medici-finance/assay#8409 | — | — |
-| desk-tools | 40 [exec:strong] | implemented | 11300 | 20 | 37d | worker | fix, cite medici-finance/assay#4560 | — | — |
-| desk-tools | 41 [exec:strong] | implemented | 11300 | 20 | 37d | worker | fix, cite medici-finance/assay#4560 | — | — |
-| desktools-v2 | 58 [exec:strong] | implemented | 11300 | 20 | 36d | worker | fix, cite medici-finance/assay#6099 | — | — |
+| graph-execution | 40 [exec:strong] | implemented | 24300 | 44 | 38d | worker | fix, cite medici-finance/assay#6583 | — | — |
+| graph-execution | 36 [exec:strong] | implemented | 22300 | 40 | 36d | worker | fix, cite medici-finance/assay#7602 | — | — |
+| forge-neutral | 47 [exec:strong] | implemented | 14800 | 25 | 38d | worker | fix, cite medici-finance/assay#5377 | — | — |
+| forge-neutral | 48 [exec:strong] | implemented | 14230 | 24 | 23d | worker | fix, cite medici-finance/assay#8409 | — | — |
+| desk-tools | 40 [exec:strong] | implemented | 11300 | 20 | 38d | worker | fix, cite medici-finance/assay#4560 | — | — |
+| desk-tools | 41 [exec:strong] | implemented | 11300 | 20 | 38d | worker | fix, cite medici-finance/assay#4560 | — | — |
+| desktools-v2 | 58 [exec:strong] | implemented | 11300 | 20 | 37d | worker | fix, cite medici-finance/assay#6099 | — | — |
 | forge-neutral | 55 [exec:strong] | implemented | 10800 | 17 | 39d | worker | fix, cite medici-finance/assay#5752 | — | — |
 | forge-neutral | 57 [exec:strong] | implemented | 10800 | 17 | 39d | worker | fix, cite medici-finance/assay#5817 | — | — |
 | desk-containers | 08 [exec:strong] | implemented | 10300 | 18 | 39d | worker | fix, cite medici-finance/assay#1920 | — | — |
 | desk-containers | 16 [exec:strong] | implemented | 8300 | 14 | 39d | worker | fix, cite medici-finance/assay#8137 | — | — |
 | desk-containers | 17 [exec:strong] | implemented | 8300 | 14 | 39d | worker | fix, cite medici-finance/assay#9418 | — | — |
-| statusgen | 36 [exec:strong] | implemented | 8300 | 14 | 39d | worker | fix, cite medici-finance/assay#5684 | — | — |
 | desktools-v2 | 64 [exec:strong] | implemented | 6800 | 11 | 39d | worker | fix, cite medici-finance/assay#3778 | — | — |
 | contributor-trust | 02 [exec:strong] | implemented | 4800 | 5 | 39d | worker | fix, cite medici-finance/assay#5210 | — | — |
 | derived-board | 03 [exec:strong] | implemented | 4800 | 5 | 39d | worker | fix, cite medici-finance/assay#4173 | — | — |
 | tool-refactoring | 01 [exec:strong] | implemented | 4800 | 5 | 33d | worker | fix, cite medici-finance/assay#1702 | — | — |
 | forge-neutral | 49 [exec:strong] | implemented | 4300 | 4 | 39d | worker | fix, cite medici-finance/assay#5564 | — | — |
 | harness-portability | 04 [exec:strong] | implemented | 4300 | 6 | 39d | worker | fix, cite medici-finance/assay#1834 | — | — |
-| comms-core | 02 [exec:strong] | implemented | 4080 | 4 | 8d | worker | fix, cite medici-finance/assay#9109 | — | — |
+| comms-core | 02 [exec:strong] | implemented | 4080 | 4 | 9d | worker | fix, cite medici-finance/assay#9109 | — | — |
 | forge-neutral | 04 [exec:strong] | implemented | 3800 | 3 | 39d | worker | fix, cite medici-finance/assay#1281 | — | — |
-| statusgen | 44 [exec:strong] | implemented | 3800 | 5 | 37d | worker | fix, cite medici-finance/assay#7498 | — | — |
+| statusgen | 44 [exec:strong] | implemented | 3800 | 5 | 38d | worker | fix, cite medici-finance/assay#7498 | — | — |
 | tool-refactoring | 03 [exec:strong] | implemented | 3800 | 3 | 33d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | tool-refactoring | 05 [exec:strong] | implemented | 3300 | 2 | 33d | worker | fix, cite medici-finance/assay#7389 | — | — |
-| tool-refactoring | 06 [exec:strong] | implemented | 3300 | 2 | 33d | worker | fix, cite medici-finance/assay#7389 | — | — |
+| tool-refactoring | 06 [exec:strong] | implemented | 3300 | 2 | 34d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | cell-api | 09 [exec:strong] | implemented | 2800 | 3 | 39d | worker | fix, cite medici-finance/assay#9246 | — | — |
 | desk-containers | 09 [exec:strong] | implemented | 2800 | 3 | 39d | worker | fix, cite medici-finance/assay#7516 | — | — |
-| desk-containers | 41 [exec:strong] | implemented | 2700 | 3 | 20d | worker | fix, cite medici-finance/assay#8389 | — | — |
+| desk-containers | 41 [exec:strong] | implemented | 2710 | 3 | 21d | worker | fix, cite medici-finance/assay#8389 | — | — |
 | measured-status | 05 [exec:strong] | implemented | 2500 | 0 | 39d | worker | fix, cite #3038 | — | — |
-| measured-status | 06 [exec:strong] | implemented | 2500 | 0 | 37d | worker | fix, cite medici-finance/assay#4170 | — | — |
+| measured-status | 06 [exec:strong] | implemented | 2500 | 0 | 38d | worker | fix, cite medici-finance/assay#4170 | — | — |
 | contributor-trust | 09 [exec:strong] | implemented | 2300 | 0 | 39d | worker | fix, cite medici-finance/assay#8832 | — | — |
 | derived-board | 10 [exec:strong] | implemented | 2300 | 0 | 39d | worker | fix, cite medici-finance/assay#8973 | — | — |
 | desk-containers | 10 [exec:strong] | implemented | 2300 | 2 | 39d | worker | fix, cite medici-finance/assay#2142 | — | — |
 | desk-supervision | 13 [exec:strong] | implemented | 2300 | 2 | 39d | worker | fix, cite medici-finance/assay#9256 | — | — |
-| desk-tools | 48 [exec:strong] | implemented | 2300 | 2 | 37d | worker | fix, cite medici-finance/assay#6977 | — | — |
-| intake-class-routing | 04 [exec:strong] | implemented | 2300 | 0 | 37d | worker | fix, cite medici-finance/assay#6099 | — | — |
-| intake-class-routing | 05 | implemented | 2300 | 0 | 37d | worker | fix, cite medici-finance/assay#7068 | — | — |
-| verifyrun-services | 01 [exec:strong] | implemented | 2100 | 2 | 10d | worker | fix, cite medici-finance/assay#6099 | — | — |
+| desk-tools | 48 [exec:strong] | implemented | 2300 | 2 | 38d | worker | fix, cite medici-finance/assay#6977 | — | — |
+| intake-class-routing | 04 [exec:strong] | implemented | 2300 | 0 | 38d | worker | fix, cite medici-finance/assay#6099 | — | — |
+| intake-class-routing | 05 | implemented | 2300 | 0 | 38d | worker | fix, cite medici-finance/assay#7068 | — | — |
+| verifyrun-services | 01 [exec:strong] | implemented | 2110 | 2 | 11d | worker | fix, cite medici-finance/assay#6099 | — | — |
 | graph-execution | 08 [exec:strong] | implemented | 2090 | 0 | 9d | worker | fix, cite medici-finance/assay#9094 | — | — |
-| agent-execution | 10 [exec:strong] | implemented | 1800 | 1 | 36d | worker | fix, cite medici-finance/assay#7553 | — | — |
+| agent-execution | 10 [exec:strong] | implemented | 1800 | 1 | 37d | worker | fix, cite medici-finance/assay#7553 | — | — |
 | desk-tools | 34 [exec:strong] | implemented | 1800 | 1 | 33d | worker | fix, cite medici-finance/assay#7658 | — | — |
 | desktools-go-git | 05 | implemented | 1800 | 1 | 39d | worker | fix, cite medici-finance/assay#8272 | — | — |
 | desktools-go-git | 06 | verified | 1800 | 1 | 39d | worker | fix, cite medici-finance/assay#2337 | 2026-10-30 assay-verifier-app[bot] @ 40925e8233c8 (forge-identity) | — |
 | harness-portability | 17 [exec:strong] | implemented | 1800 | 1 | 39d | worker | fix, cite medici-finance/assay#9420 | — | — |
 | windows-port | 12 | implemented | 1800 | 1 | 39d | worker | fix, cite medici-finance/assay#8580 | — | — |
-| desk-tools | 61 [exec:strong] | implemented | 1770 | 1 | 27d | worker | fix, cite medici-finance/assay#6978 | — | — |
-| desktools-v2 | 48 [exec:strong] | implemented | 1600 | 1 | 10d | worker | fix, cite medici-finance/assay#6811 | — | — |
+| desk-tools | 61 [exec:strong] | implemented | 1770 | 1 | 28d | worker | fix, cite medici-finance/assay#6978 | — | — |
+| desktools-v2 | 48 [exec:strong] | implemented | 1610 | 1 | 11d | worker | fix, cite medici-finance/assay#6811 | — | — |
 | desk-supervision | 08 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#9419 | — | — |
 | desk-supervision | 36 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#4823 | — | — |
 | desk-tools | 01 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#1546 | — | — |
@@ -313,46 +309,44 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 03 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#1784 | — | — |
 | desk-tools | 26 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#1446 | — | — |
 | desk-tools | 31 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#1927 | — | — |
+| desk-tools | 33 [exec:strong] | implemented | 1300 | 0 | 30d | worker | fix, cite medici-finance/assay#8580 | — | — |
 | desk-tools | 36 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#2688 | — | — |
 | desk-tools | 56 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#6659 | — | — |
 | desk-tools | 59 | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#8974 | — | — |
 | desktools-v2 | 13 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#4700 | — | — |
 | forge-gitlab | 18 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#5782 | — | — |
-| statusgen | 40 [exec:strong] | implemented | 1300 | 0 | 39d | worker | fix, cite medici-finance/assay#2715 | — | — |
-| desk-tools | 33 [exec:strong] | implemented | 1290 | 0 | 29d | worker | fix, cite medici-finance/assay#8580 | — | — |
-| desk-tools | 55 [exec:strong] | implemented | 1230 | 0 | 23d | worker | fix, cite medici-finance/assay#9232 | — | — |
+| desk-tools | 55 [exec:strong] | implemented | 1240 | 0 | 24d | worker | fix, cite medici-finance/assay#9232 | — | — |
 | desk-tools | 53 [exec:strong] | implemented | 1140 | 0 | 14d | worker | fix, cite medici-finance/assay#9202 | — | — |
 | agent-execution | 07 [exec:strong] | implemented | 1050 | 0 | 5d | worker | fix, cite medici-finance/assay#9414 | — | — |
-| statusgen | 50 [exec:strong] | implemented | 1040 | 0 | 4d | worker | fix, cite medici-finance/assay#9063 | — | — |
+| statusgen | 50 [exec:strong] | implemented | 1050 | 0 | 5d | worker | fix, cite medici-finance/assay#9063 | — | — |
 
-### Environment-blocked (43)
+### Environment-blocked (40)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| desktools-v2 | 15 [exec:strong] | verified | 30300 | 58 | 39d | operator | environment blocker, cite medici-finance/assay#4823 | 2026-10-04 assay-verifier-app[bot] @ 5f5072d89b11 (claude-opus-5-5) | — |
+| desktools-v2 | 15 [exec:strong] | verified | 30800 | 59 | 39d | operator | environment blocker, cite medici-finance/assay#4823 | 2026-10-04 assay-verifier-app[bot] @ 5f5072d89b11 (claude-opus-5-5) | — |
 | graph-execution | 41 [exec:strong] | implemented | 23800 | 43 | 30d | operator | environment blocker, cite medici-finance/assay#8271 | — | — |
 | graph-execution | 13 [exec:strong] | implemented | 16300 | 28 | 39d | operator | environment blocker, cite medici-finance/assay#5048 | — | — |
-| forge-neutral | 51 [exec:strong] | implemented | 15800 | 27 | 37d | operator | environment blocker, cite medici-finance/assay#6998 | — | — |
-| forge-neutral | 50 [exec:strong] | implemented | 13800 | 23 | 37d | operator | environment blocker, cite medici-finance/assay#6851 | — | — |
+| forge-neutral | 51 [exec:strong] | implemented | 15800 | 27 | 38d | operator | environment blocker, cite medici-finance/assay#6998 | — | — |
+| forge-neutral | 50 [exec:strong] | implemented | 13800 | 23 | 38d | operator | environment blocker, cite medici-finance/assay#6851 | — | — |
 | forge-neutral | 39 [exec:strong] | implemented | 13300 | 22 | 39d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
 | desk-tools | 38 [exec:strong] | implemented | 12800 | 23 | 39d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
 | forge-neutral | 33 [exec:strong] | implemented | 12800 | 21 | 39d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
 | desktools-v2 | 66 [exec:strong] | implemented | 11800 | 21 | 39d | operator | environment blocker, cite medici-finance/assay#5112 | — | — |
 | desk-supervision | 28 [exec:strong] | implemented | 11300 | 20 | 39d | operator | environment blocker, cite medici-finance/assay#4322 | — | — |
 | desk-tools | 42 [exec:strong] | implemented | 10800 | 19 | 39d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
-| graph-execution | 07 [exec:strong] | implemented | 7300 | 10 | 39d | operator | environment blocker, cite medici-finance/assay#9335 | — | — |
 | cellctl-windows | 00 [exec:strong] | implemented | 5800 | 7 | 39d | operator | `$log = New-TemporaryFile; go test ./internal/celllaunch -run '^TestLaunchSpecRoundTrip$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestLaunchSpecRoundTrip ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | — | — |
 | graph-execution | 35 [exec:strong] | implemented | 3590 | 3 | 9d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
 | review-profiles | 01 [exec:strong] | implemented | 3590 | 5 | 9d | operator | environment blocker, cite medici-finance/assay#4322 | — | — |
 | build-less-brittle | 14 [exec:strong] | verified | 3300 | 0 | 39d | operator | environment blocker, cite medici-finance/assay#7292 | 2026-10-26 assay-verifier-app[bot] @ e07782de22a5 (forge-identity) | — |
 | iso-9001 | 03 [exec:strong] | verified | 3300 | 4 | 39d | operator | environment blocker, cite medici-finance/assay#7662 | 2026-10-19 assay-verifier-app[bot] @ 810a5edf064b (claude-opus-5-5) | — |
 | desk-supervision | 24 [exec:strong] | implemented | 2300 | 2 | 39d | operator | environment blocker, cite medici-finance/assay#7582 | — | — |
-| desk-tools | 50 [exec:strong] | implemented | 2300 | 2 | 37d | operator | environment blocker, cite medici-finance/assay#7036 | — | — |
-| desk-tools | 62 [exec:strong] | implemented | 2300 | 2 | 37d | operator | environment blocker, cite medici-finance/assay#6444 | — | — |
+| desk-tools | 50 [exec:strong] | implemented | 2300 | 2 | 38d | operator | environment blocker, cite medici-finance/assay#7036 | — | — |
+| desk-tools | 62 [exec:strong] | implemented | 2300 | 2 | 38d | operator | environment blocker, cite medici-finance/assay#6444 | — | — |
 | forge-neutral | 14 [exec:strong] | implemented | 2300 | 0 | 39d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
 | forge-neutral | 16 [exec:strong] | implemented | 2300 | 0 | 39d | operator | environment blocker, cite medici-finance/assay#8186 | — | — |
-| intake-class-routing | 01 [exec:strong] | implemented | 2300 | 0 | 37d | operator | environment blocker, cite medici-finance/assay#6898 | — | — |
-| intake-class-routing | 03 | implemented | 2300 | 0 | 37d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
+| intake-class-routing | 01 [exec:strong] | implemented | 2300 | 0 | 38d | operator | environment blocker, cite medici-finance/assay#6898 | — | — |
+| intake-class-routing | 03 | implemented | 2300 | 0 | 38d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
 | desk-supervision | 31 [exec:strong] | implemented | 1800 | 1 | 39d | operator | environment blocker, cite medici-finance/assay#6547 | — | — |
 | desk-supervision | 32 [exec:strong] | implemented | 1800 | 1 | 39d | operator | environment blocker, cite medici-finance/assay#6547 | — | — |
 | desk-supervision | 33 [exec:strong] | implemented | 1800 | 1 | 39d | operator | environment blocker, cite medici-finance/assay#7662 | — | — |
@@ -361,7 +355,6 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desktools-v2 | 21 [exec:strong] | implemented | 1800 | 1 | 39d | operator | environment blocker, cite medici-finance/assay#6444 | — | — |
 | desktools-v2 | 22 [exec:strong] | implemented | 1800 | 1 | 39d | operator | environment blocker, cite medici-finance/assay#9215 | — | — |
 | desktools-v2 | 23 [exec:strong] | implemented | 1800 | 1 | 39d | operator | environment blocker, cite medici-finance/assay#9274 | — | — |
-| desktools-v2 | 81 [exec:strong] | implemented | 1800 | 1 | 39d | operator | environment blocker, cite medici-finance/assay#2715 | — | — |
 | windows-port | 15 [exec:strong] | implemented | 1800 | 1 | 39d | operator | environment blocker, cite medici-finance/assay#6547 | — | — |
 | desk-supervision | 37 [exec:strong] | implemented | 1300 | 0 | 39d | operator | environment blocker, cite medici-finance/assay#6547 | — | — |
 | desk-tools | 07 [exec:strong] | implemented | 1300 | 0 | 39d | operator | environment blocker, cite medici-finance/assay#7192 | — | — |
@@ -369,9 +362,8 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 27 [exec:strong] | implemented | 1300 | 0 | 39d | operator | `for v in prs stalled actions throughput; do /usr/bin/time -p deskboard $v > /dev/null 2> /tmp/dt27-$v.time; grep '^real' /tmp/dt27-$v.time; done` | — | — |
 | desktools-v2 | 74 [exec:strong] | implemented | 1300 | 0 | 39d | operator | environment blocker, cite medici-finance/assay#5014 | — | — |
 | harness-portability | 15 [exec:strong] | implemented | 1300 | 0 | 39d | operator | environment blocker, cite medici-finance/assay#9383 | — | — |
-| statusgen | 46 [exec:strong] | implemented | 1110 | 0 | 11d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
-| desktools-v2 | 83 [exec:strong] | implemented | 1090 | 0 | 9d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
-| agent-execution | 12 [exec:strong] | implemented | 1040 | 0 | 4d | operator | environment blocker, cite medici-finance/assay#4683 | — | — |
+| statusgen | 46 [exec:strong] | implemented | 1120 | 0 | 12d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
+| agent-execution | 12 [exec:strong] | implemented | 1050 | 0 | 5d | operator | environment blocker, cite medici-finance/assay#4683 | — | — |
 
 ### Runner-pending (57)
 
@@ -389,12 +381,12 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-containers | 06 [exec:strong] | verified | 14300 | 26 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
 | desktools-v2 | 09 [exec:strong] | verified | 9800 | 17 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-09-30 assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5) | — |
 | desktools-v2 | 61 [exec:strong] | verified | 8300 | 14 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 0e661b6e15de (claude-opus-5-5) | — |
-| agent-execution | 01 [exec:strong] | verified | 8260 | 14 | 26d | CI auto-flip | none; stuck after one main run → file | 2026-11-28 assay-verifier-app[bot] @ 7c898ad4973ffff3afc873a76c07bb0a0e2db54a (forge-identity) | — |
-| agent-execution | 02 [exec:strong] | verified | 7550 | 13 | 5d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 6c9b2bdfe7d7 (forge-identity) | — |
+| agent-execution | 01 [exec:strong] | verified | 8270 | 14 | 27d | CI auto-flip | none; stuck after one main run → file | 2026-11-28 assay-verifier-app[bot] @ 7c898ad4973ffff3afc873a76c07bb0a0e2db54a (forge-identity) | — |
+| agent-execution | 02 [exec:strong] | verified | 7560 | 13 | 6d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 6c9b2bdfe7d7 (forge-identity) | — |
 | milestone-support | 04 [exec:strong] | verified | 6300 | 10 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ cd08e97833cb (forge-identity) | — |
 | milestone-support | 03 [exec:strong] | verified | 5800 | 9 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ fede422ee8a5 (forge-identity) | — |
 | milestone-support | 05 [exec:strong] | verified | 5300 | 8 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-11-04 assay-verifier-app[bot] @ 7f61cff94b18 (forge-identity) | — |
-| graph-execution | 34 [exec:strong] | verified | 4590 | 5 | 9d | CI auto-flip | none; stuck after one main run → file | 2026-12-15 assay-verifier-app[bot] @ 4272e5091d00 (forge-identity) | — |
+| graph-execution | 34 [exec:strong] | verified | 4600 | 5 | 10d | CI auto-flip | none; stuck after one main run → file | 2026-12-15 assay-verifier-app[bot] @ 4272e5091d00 (forge-identity) | — |
 | build-less-brittle | 05 [exec:strong] | verified | 4300 | 2 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ fe2217521989 (claude-opus-5-5) | — |
 | build-less-brittle | 06 [exec:strong] | verified | 4300 | 2 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ d6662bbc6b4f (claude-opus-5-5) | — |
 | statusgen | 22 [exec:strong] | verified | 4300 | 6 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 4b15482af5c6 (claude-opus-5-5) | — |
@@ -403,7 +395,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | build-less-brittle | 11 [exec:strong] | verified | 3800 | 1 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ ecb8c74a4ae8 (claude-opus-5-5) | — |
 | harness-portability | 06 [exec:strong] | verified | 3800 | 5 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ bed1a31ba875 (claude-opus-5-5) | — |
 | cell-api | 08 [exec:strong] | verified | 3300 | 4 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-11-06 assay-verifier-app[bot] @ 7ded00183785 (forge-identity) | — |
-| desktools-v2 | 46 [exec:strong] | verified | 3300 | 4 | 35d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 44a02f3dc7ab (claude-opus-5-5) | — |
+| desktools-v2 | 46 [exec:strong] | verified | 3300 | 4 | 36d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 44a02f3dc7ab (claude-opus-5-5) | — |
 | statusgen | 19 [exec:strong] | verified | 3300 | 4 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 4b15482af5c6 (claude-opus-5-5) | — |
 | statusgen | 20 [exec:strong] | verified | 2800 | 3 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-25 assay-verifier-app[bot] @ 0c3b558efec3 (forge-identity) | — |
 | measured-status | 03 [exec:strong] | verified | 2500 | 0 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-22 assay-verifier-app[bot] @ 05dc9fbc88f2 (claude-opus-5-5) | — |
@@ -412,11 +404,11 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | measured-status | 04 [exec:strong] | verified | 2300 | 0 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-22 assay-verifier-app[bot] @ 05dc9fbc88f2 (claude-opus-5-5) | — |
 | milestone-support | 11 [exec:strong] | verified | 2300 | 2 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-11-21 assay-verifier-app[bot] @ 2aafcfe485c7 (claude-opus-5-5) | — |
 | statusgen | 23 [exec:strong] | verified | 2300 | 2 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
-| desk-tools | 69 [exec:strong] | verified | 2000 | 2 | <1h | CI auto-flip | none; stuck after one main run → file | 2026-12-23 assay-verifier-app[bot] @ 2054e15d43e1 (forge-identity) | — |
+| desk-tools | 69 [exec:strong] | verified | 2000 | 2 | 18h | CI auto-flip | none; stuck after one main run → file | 2026-12-23 assay-verifier-app[bot] @ 2054e15d43e1 (forge-identity) | — |
 | desk-supervision | 19 [exec:strong] | verified | 1800 | 1 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ 70deba75a577 (claude-opus-5-5) | — |
 | statusgen | 17 | verified | 1800 | 1 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 54c024fca36e (claude-opus-5-5) | — |
 | statusgen | 24 [exec:strong] | verified | 1800 | 1 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-29 assay-verifier-app[bot] @ 4264d1027198 (forge-identity) | — |
-| forge-gitlab | 13 [exec:strong] | verified | 1520 | 1 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-19 assay-verifier-app[bot] @ 17891d2825b4 (forge-identity) | — |
+| forge-gitlab | 13 [exec:strong] | verified | 1530 | 1 | 3d | CI auto-flip | none; stuck after one main run → file | 2026-12-19 assay-verifier-app[bot] @ 17891d2825b4 (forge-identity) | — |
 | milestone-support | 13 [exec:strong] | implemented | 1520 | 1 | 2d | verify runner | none | — | — |
 | desk-containers | 05 | verified | 1300 | 0 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ dbfa166d5d96 (forge-identity) | — |
 | desk-supervision | 18 [exec:strong] | verified | 1300 | 0 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-20 assay-verifier-app[bot] @ b73d90d774fc (claude-opus-5-5) | — |
@@ -429,22 +421,22 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desktools-v2 | 14 [exec:strong] | verified | 1300 | 0 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ 91f04b81ba06 (claude-opus-5-5) | — |
 | quality | 19 [exec:strong] | verified | 1300 | 0 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 3add8a9ae315 (claude-opus-5-5) | — |
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f758 (claude-opus-5-5) | — |
+| desk-tools | 28 [exec:strong] | verified | 1060 | 0 | 6d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
+| desk-tools | 68 [exec:strong] | verified | 1060 | 0 | 6d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
 | agent-execution | 06 [exec:strong] | implemented | 1050 | 0 | 5d | verify runner | none | — | — |
-| desk-tools | 28 [exec:strong] | verified | 1050 | 0 | 5d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
-| desk-tools | 68 [exec:strong] | verified | 1050 | 0 | 5d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c452 (forge-identity) | — |
-| statusgen | 26 [exec:strong] | verified | 1020 | 0 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-19 assay-verifier-app[bot] @ 1fa6514602d1 (forge-identity) | — |
-| statusgen | 18 | verified | 1010 | 0 | 46h | CI auto-flip | none; stuck after one main run → file | 2026-12-21 assay-verifier-app[bot] @ 80269c92d8ab (forge-identity) | — |
+| statusgen | 26 [exec:strong] | verified | 1030 | 0 | 3d | CI auto-flip | none; stuck after one main run → file | 2026-12-19 assay-verifier-app[bot] @ 1fa6514602d1 (forge-identity) | — |
+| statusgen | 18 | verified | 1020 | 0 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-21 assay-verifier-app[bot] @ 80269c92d8ab (forge-identity) | — |
 
-### Desk-actionable (31)
+### Desk-actionable (28)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| desktools-v2 | 16 [exec:strong] | implemented | 29800 | 57 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/desktools-v2/brief-16-migrate-cellctl-to-cobra-commands-and-viper-configuration.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
-| forge-neutral | 46 [exec:strong] | implemented | 17300 | 30 | 37d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/forge-neutral/brief-46-pure-read-only-mirror-kernel-and-conformance.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
+| desktools-v2 | 16 [exec:strong] | implemented | 30300 | 58 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/desktools-v2/brief-16-migrate-cellctl-to-cobra-commands-and-viper-configuration.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
+| forge-neutral | 46 [exec:strong] | implemented | 17300 | 30 | 38d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/forge-neutral/brief-46-pure-read-only-mirror-kernel-and-conformance.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | graph-execution | 31 [exec:strong] | implemented | 16300 | 28 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/graph-execution/brief-31-accountable-principal-and-assurance-provenance.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | harness-portability | 03 | implemented | 4800 | 7 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/harness-portability/brief-03-target-channel-ruling.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #2a, #3, #4, #5 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | desk-containers | 27 | implemented | 4080 | 6 | 8d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/desk-containers/brief-27-cnpg-kubernetes-postgres.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #10a carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
-| milestone-support | 07 [exec:strong] | implemented | 3800 | 5 | 37d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/milestone-support/brief-07-evaluate-milestone-readiness-through-the-canonical-eligibility-api.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
+| milestone-support | 07 [exec:strong] | implemented | 3800 | 5 | 38d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/milestone-support/brief-07-evaluate-milestone-readiness-through-the-canonical-eligibility-api.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | composability | 02 | implemented | 2800 | 3 | 39d | verify-desk | triage, then re-bucket | — | — |
 | contributor-trust | 01 [exec:strong] | implemented | 2800 | 1 | 39d | verify-desk | triage, then re-bucket | — | — |
 | contributor-trust | 06 | implemented | 2800 | 1 | 39d | verify-desk | dispatch one judge | — | — |
@@ -454,22 +446,19 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 11 [exec:strong] | implemented | 2300 | 0 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/forge-neutral/brief-11-install-without-gh.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11, #12, #13 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | forge-neutral | 17 [exec:strong] | implemented | 2300 | 0 | 39d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 14 [exec:strong] | implemented | 2300 | 2 | 39d | verify-desk | triage, then re-bucket | — | — |
+| intake-class-routing | 02 [exec:strong] | implemented | 2300 | 0 | 30d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/intake-class-routing/brief-02-the-scan-publishes-recorded-handoffs-and-land-stops-a-judged-exit-without-one.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | windows-port | 08 [exec:strong] | implemented | 2300 | 2 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/windows-port/brief-08-go-native-gitlab-fleet-provisioning.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
-| intake-class-routing | 02 [exec:strong] | implemented | 2290 | 0 | 29d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/intake-class-routing/brief-02-the-scan-publishes-recorded-handoffs-and-land-stops-a-judged-exit-without-one.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | verifyrun-services | 02 [exec:strong] | implemented | 2180 | 2 | 18d | verify-desk | triage, then re-bucket | — | — |
-| desk-tools | 70 | implemented | 2010 | 2 | 28h | verify-desk | triage, then re-bucket | — | — |
+| desk-tools | 70 | implemented | 2010 | 2 | 46h | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 03 [exec:strong] | implemented | 1800 | 1 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/desktools-v2/brief-03-native-read-client.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | desktools-v2 | 10 [exec:strong] | implemented | 1800 | 1 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/desktools-v2/brief-10-one-outbound-write-check.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11, #12, #13 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
-| desktools-v2 | 73 [exec:strong] | implemented | 1720 | 1 | 22d | verify-desk | triage, then re-bucket | — | — |
-| verifyrun-services | 03 [exec:strong] | implemented | 1590 | 1 | 9d | verify-desk | triage, then re-bucket | — | — |
-| verifyrun-services | 04 [exec:strong] | implemented | 1590 | 1 | 9d | verify-desk | triage, then re-bucket | — | — |
+| desktools-v2 | 73 [exec:strong] | implemented | 1730 | 1 | 23d | verify-desk | triage, then re-bucket | — | — |
+| verifyrun-services | 03 [exec:strong] | implemented | 1600 | 1 | 10d | verify-desk | triage, then re-bucket | — | — |
 | desk-containers | 30 [exec:strong] | implemented | 1300 | 0 | 39d | verify-desk | dispatch one judge | — | — |
 | desk-tools | 18 [exec:strong] | implemented | 1300 | 0 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/desk-tools/brief-18-allowed-public-repos-write-gate.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #5, #8, #11 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 | desk-tools | 30 [exec:strong] | implemented | 1300 | 0 | 30d | verify-desk | dispatch one judge | — | — |
 | desktools-v2 | 11 [exec:strong] | implemented | 1300 | 0 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/desktools-v2/brief-11-outbound-house-callout.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
-| desktools-v2 | 71 [exec:strong] | implemented | 1300 | 0 | 39d | verify-desk | dispatch one judge | — | — |
 | harness-portability | 13 [exec:strong] | implemented | 1300 | 0 | 39d | verify-desk | triage, then re-bucket | — | — |
-| windows-port | 10 [exec:strong] | implemented | 1300 | 0 | 39d | verify-desk | gather the close-gate witnesses before sign-off: run `statusgen verifyrun --fail-first --brief docs/streams/windows-port/brief-10-verify-in-container.md` and commit the witness table: the close gate refuses this PASS until Verify row(s) #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11 carry their witnesses (an execution witness on every row, a fail-first Base cell on each risk-bearing row) | — | — |
 
 ### Could-not-check (3)
 
@@ -506,10 +495,10 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 | statusgen | 39d | 05 |
 | verification-handoff | 39d | 01 |
 | windows-port | 39d | 03 |
-| tool-refactoring | 33d | 06 |
-| intake-class-routing | 29d | 02 |
+| tool-refactoring | 34d | 06 |
+| intake-class-routing | 30d | 02 |
 | verifyrun-services | 18d | 02 |
-| comms-core | 8d | 02 |
+| comms-core | 9d | 02 |
 
 ## Unresolved findings
 
@@ -567,7 +556,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 08 Report brief-authoring quality and cost with coverage — todo (wave 5)
 - 09 Evaluate authoring quality and decide whether to expand — todo (wave 6)
 
-### build-less-brittle (7 open)
+### build-less-brittle (6 open)
 
 - 05 Worker two-strikes: the second fix in a class becomes a design note; PR bodies report measured weight — verified (wave 3)
 - 06 Design-fit review stage: right layer, should it exist, what does it replace — before correctness; advisory at landing, blocking by a later recorded decision — verified (wave 2)
@@ -575,7 +564,6 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 11 Regression tests are a ratchet: every fix ships a tagged bug-reproducing test, a tagged test leaves only with a Retires-test: trailer, and a report lists what left untagged for review to judge — verified (wave 4)
 - 13 Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle — in-progress (wave 6)
 - 14 Bind consumer acceptance obligations to immutable delivery provenance before post-merge dispatch — verified (wave 0)
-- 15 Witness inputs are recorded, not parsed — todo (wave 0)
 
 ### cell-api (11 open)
 
@@ -814,7 +802,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 06 migrate push + retire ambient-credential machinery + preflight transport probe — verified (wave 4)
 - 08 flip the drop-the-binary CI gate to failing + assert CVE floor + file the follow-on — verified (wave 5)
 
-### desktools-v2 (62 open)
+### desktools-v2 (60 open)
 
 - 03 native read-path installation-token client — retire gh shell-out in the read path (#1223 pilot) — implemented (wave 3)
 - 05 the push guards judge the remote actually being pushed to — deskpushguard base ref (#1201) and insteadOf in the push-transport gate (#884) — verified (wave 2)
@@ -865,7 +853,6 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 67 Define an extensible perf-v4 envelope and compatible readers — todo (wave 3)
 - 68 Select perf-v4 in shared producers and qualify the direct migration — todo (wave 4)
 - 70 Exempt workflow-bound issue filings from the filing budget — delivered, record owed (row: todo) (wave 1)
-- 71 Credit container witness rows bracketed by host verifier admission — implemented (wave 1)
 - 72 Land verifier outcome records from a dispatcher-named path outside the home — implemented (wave 1)
 - 73 Make deskevidence own the on-behalf-of principal on Runner cells — implemented (wave 1)
 - 74 Add a verifyrun row selector that records only the named Verify rows — implemented (wave 1)
@@ -875,9 +862,8 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 78 Migrate the release object transport adapter to the shared CLI contract — blocked (wave 4)
 - 79 Migrate the release object client bootstrap to the shared CLI contract — blocked (wave 4)
 - 80 Port the release spec-header stamp script — todo (wave 4)
-- 81 Run acceptance-transition rows inside a closed container-netns bracket — implemented (wave 1)
 - 82 Port the desk-tools tarball manifest script — todo (wave 4)
-- 83 Admit acceptance transitions for cross-repository briefs — implemented (wave 2)
+- 84 Migrate verifyctl to Cobra and Viper — todo (wave 3)
 
 ### forge-gitlab (6 open)
 
@@ -950,14 +936,13 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 05 mirror-freshness gate: fail the release/CI when a mirrored stamped value drifts from its source — todo (wave 0)
 - 06 reconcile ref-resolution across the brief-v2 id flag-day — todo (wave 0)
 
-### graph-execution (37 open)
+### graph-execution (36 open)
 
 - 02 Workflow-pattern schema, node contract, and the implementation and research patterns — verified (wave 0)
 - 03 Evidence coverage rule and the observe evidence kind — implemented (wave 1)
 - 04 Recovery contract for effect-bearing nodes in drainloop — verified (wave 4)
 - 05 Offline two-pattern experiment on frozen fixtures — todo (wave 10)
 - 06 Run records and the replay/learning loop — todo (wave 11)
-- 07 Flow instruments — service/wait split, CI-slot saturation, gate catch/override — implemented (wave 1)
 - 08 Signal-triggered pattern — incident and regression — implemented (wave 2)
 - 09 Versioned workflow instances and shared identity — verified (wave 1)
 - 11 Optional pinned Laya provider with explicit CPU and GPU profiles — blocked (wave 1)
@@ -990,13 +975,12 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 43 Expose caller-scoped launch control and qualify the shared journey — todo (wave 7)
 - 45 A named consumer starts from a receipt for the producer's landed delivery — verified (wave 1)
 
-### harness-portability (12 open)
+### harness-portability (11 open)
 
 - 03 Ruling: target harnesses, delivery channel, degradation matrix — implemented (wave 1)
 - 04 Neutral-core skill bodies + per-harness binding files + neutrality lint — implemented (wave 2)
 - 06 Codex packaging — generated manifest, coverage rule, install path — verified (wave 3)
 - 07 Adoption docs, freshness registration, live Codex smoke protocol + first run — implemented (wave 4)
-- 09 jcode desk-harness spike — measured parity + fleet-density for driving desks — implemented (wave 0)
 - 10 SpecMem portable-memory spike — one stream's registers across Claude Code and a second harness — implemented (wave 0)
 - 13 Cursor live-desk-smoke protocol + first run — implemented (wave 6)
 - 14 Code de-house — land the stream's tool and packaging deliverables in the public tree — implemented (wave 6)
@@ -1013,15 +997,12 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 04 Work the owed batch by class — implemented (wave 0)
 - 05 New cells pin the intake role to a strong tier — implemented (wave 0)
 
-### iso-9001 (7 open)
+### iso-9001 (4 open)
 
 - 03 A finding closes on a fired control — the corrective-action effectiveness record — verified (wave 1)
 - 06 The auditor one-pager — what Assay is and is not — implemented (wave 2)
 - 07 Release by merge — the human merge is the cut and the authorizer — blocked (wave 2)
 - 08 Versioned source obligations and project applicability — implemented (wave 0)
-- 09 Prepare project assurance reviews from canonical evidence — todo (wave 13)
-- 10 Reassess affected project reviews after source changes — todo (wave 14)
-- 11 Qualify project assurance preparation on an offline corpus — todo (wave 15)
 
 ### measured-status (6 open)
 
@@ -1083,7 +1064,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 04 Decision-dependency note — the credential/identity rulings that gate the credential-contract work — todo (wave 0)
 - 05 Reference cross-operator / independent-approver check — the residual after require_last_push_approval, as a required status check — todo (wave 2)
 
-### statusgen (44 open)
+### statusgen (37 open)
 
 - 05 Drives phase 3 — anti-starvation floors + the hard critical tier (≤15/20 slots via a 2-pass fill, ≤6/8 workers, effectiveCap; a lexicographic never-buried tier fed by a stamped security label + a dependency-edge reciprocity lint so blockedCount is not gameable) — implemented (wave 1)
 - 06 Findings register becomes a corroborated state machine — bounded shelving (parked) + transition guard on resolved/affects/parked — implemented (wave 1)
@@ -1108,12 +1089,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 32 Connect board drift notices to the existing reconciliation owners — delivered, record owed (row: todo) (wave 1)
 - 33 Drive active notice severity from the existing registry after cleanup — todo (wave 9)
 - 34 One owned scratch path for Verify rows — todo (wave 1)
-- 35 Drain actionable notice debt in this repository without rewriting closed records — todo (wave 8)
-- 36 Content-bound witness schema v2: the reader and the one digest owner — implemented (wave 1)
-- 37 Content-bound witness schema v2: the writers and the desk readers — todo (wave 2)
-- 38 One-time v1-to-v2 witness backfill where the witnessed content is still fetchable — todo (wave 3)
 - 39 Board reader library: importable multi-root loader and the whole-board view — todo (wave 2)
-- 40 Chain approved acceptance transitions, and let one approval correct a row's Command and Expect — implemented (wave 1)
 - 41 Objective projection over the board view: critical path and ranked moves — todo (wave 3)
 - 42 Queue projections from one board load: next-up, awaiting and brief info — todo (wave 3)
 - 43 Desk read-side consumers call the board library in-process — todo (wave 4)
@@ -1124,8 +1100,6 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 48 Enforce the incident object and its postmortem gate in the register lint — todo (wave 1)
 - 49 Read the latest Verify run as data at the verified flip, with a two-direction regression corpus — implemented (wave 1)
 - 50 Declared, path-checked row inputs for admitted verify rows — implemented (wave 1)
-- 51 Qualify future evidence for the delivered read-through coordinator — implemented (wave 1)
-- 52 Read every Evidence hold through the run-scoped Result-cell reader: close-verify, autoflip, verify-gate card, human-gate witness and acceptance route — todo (wave 2)
 - 54 Define check-spec-v1 and the checks lint verb — todo (wave 1)
 - 55 Convert legacy Verify rows to check-spec-v1 specs — todo (wave 2)
 - 56 Prove what failed at the fail-first base — todo (wave 1)
@@ -1167,20 +1141,18 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 05 Return repaired blockers to independent verification — todo (wave 7)
 - 06 Qualify the handoff rollout and update desk guidance — todo (wave 8)
 
-### verifyrun-services (5 open)
+### verifyrun-services (4 open)
 
 - 01 PostgreSQL server binaries in the verify-runner image — implemented (wave 1)
 - 02 Per-row redaction, origin record and declared-name add-back for admitted rows — implemented (wave 1)
 - 03 Disposable PostgreSQL lane for tagged rows in the witness Job — implemented (wave 2)
-- 04 Admit an Env-only acceptance transition for delivered briefs — implemented (wave 1)
 - 05 Move the held PostgreSQL rows onto the disposable lane (D7) — todo (wave 3)
 
-### windows-port (9 open)
+### windows-port (8 open)
 
 - 00 Build-tag split for the unix-only syscall sites in statusgen and desk-tools — verified (wave 0)
 - 03 Windows install path — PowerShell-vs-Go-installer fork, then build — implemented (wave 2)
 - 08 Go-native GitLab fleet provisioning — retire the bash+curl+jq script's Windows dependency — implemented (wave 1)
-- 10 Verify in the harness container: the supported execution-witness runner on Windows — implemented (wave 3)
 - 12 De-POSIX the desk-role skill prose, and close the two needs-port constants the install brief left behind — implemented (wave 4)
 - 14 The Windows CI leg proves the desk-role runtime paths — pollers, tick, inbox, hooks — and retires the bash oracles it can — todo (wave 6)
 - 15 deskinbox html + flow — the self-contained page renderer and the pipeline-flow model (split from windows-port/13) — implemented (wave 5)
@@ -1388,11 +1360,15 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 
 _Terminal: retired by a later decision or merged into a successor. Not counted in any done ratio, never dispatched._
 
+### build-less-brittle (1 withdrawn)
+
+- 15 Witness inputs are recorded, not parsed — withdrawn 2026-12-25 — no successor
+
 ### desk-tools (1 withdrawn)
 
 - 65 Read each Verify row's disposition from a field the verifier tooling writes, not from Evidence prose — withdrawn 2026-12-22 — superseded by statusgen/49, statusgen/52
 
-### desktools-v2 (15 withdrawn)
+### desktools-v2 (18 withdrawn)
 
 - 24 Migrate desksupervise to Cobra and Viper — withdrawn 2026-10-18 — superseded by graph-execution/26
 - 26 Migrate deskclose to Cobra and Viper — withdrawn 2026-10-18 — superseded by forge-neutral/39, forge-neutral/40, forge-neutral/41
@@ -1409,7 +1385,42 @@ _Terminal: retired by a later decision or merged into a successor. Not counted i
 - 40 Migrate verifyloop and reviewloop to Cobra and Viper — withdrawn 2026-10-18 — superseded by graph-execution/21
 - 41 Migrate the scan and monitor loops to Cobra and Viper — withdrawn 2026-10-18 — superseded by graph-execution/26, forge-neutral/37
 - 43 Migrate fanoutloop, desktick and deskdigest to Cobra and Viper — withdrawn 2026-10-18 — superseded by graph-execution/26
+- 71 Credit container witness rows bracketed by host verifier admission — withdrawn 2026-12-25 — no successor
+- 81 Run acceptance-transition rows inside a closed container-netns bracket — withdrawn 2026-12-25 — no successor
+- 83 Admit acceptance transitions for cross-repository briefs — withdrawn 2026-12-25 — no successor
+
+### graph-execution (1 withdrawn)
+
+- 07 Flow instruments — service/wait split, CI-slot saturation, gate catch/override — withdrawn 2026-12-25 — no successor
+
+### harness-portability (1 withdrawn)
+
+- 09 jcode desk-harness spike — measured parity + fleet-density for driving desks — withdrawn 2026-12-25 — no successor
+
+### iso-9001 (3 withdrawn)
+
+- 09 Prepare project assurance reviews from canonical evidence — withdrawn 2026-12-25 — no successor
+- 10 Reassess affected project reviews after source changes — withdrawn 2026-12-25 — no successor
+- 11 Qualify project assurance preparation on an offline corpus — withdrawn 2026-12-25 — no successor
+
+### statusgen (7 withdrawn)
+
+- 35 Drain actionable notice debt in this repository without rewriting closed records — withdrawn 2026-12-25 — no successor
+- 36 Content-bound witness schema v2: the reader and the one digest owner — withdrawn 2026-12-25 — no successor
+- 37 Content-bound witness schema v2: the writers and the desk readers — withdrawn 2026-12-25 — no successor
+- 38 One-time v1-to-v2 witness backfill where the witnessed content is still fetchable — withdrawn 2026-12-25 — no successor
+- 40 Chain approved acceptance transitions, and let one approval correct a row's Command and Expect — withdrawn 2026-12-25 — no successor
+- 51 Qualify future evidence for the delivered read-through coordinator — withdrawn 2026-12-25 — no successor
+- 52 Read every Evidence hold through the run-scoped Result-cell reader: close-verify, autoflip, verify-gate card, human-gate witness and acceptance route — withdrawn 2026-12-25 — no successor
+
+### verifyrun-services (1 withdrawn)
+
+- 04 Admit an Env-only acceptance transition for delivered briefs — withdrawn 2026-12-25 — no successor
+
+### windows-port (1 withdrawn)
+
+- 10 Verify in the harness container: the supported execution-witness runner on Windows — withdrawn 2026-12-25 — no successor
 
 ## Totals
 
-**40** streams (**31** active, **0** paused, **9** parked) · **128/676** briefs done · **16** withdrawn · completed initiatives: see `docs/archive/`
+**40** streams (**31** active, **0** paused, **9** parked) · **128/659** briefs done · **34** withdrawn · completed initiatives: see `docs/archive/`

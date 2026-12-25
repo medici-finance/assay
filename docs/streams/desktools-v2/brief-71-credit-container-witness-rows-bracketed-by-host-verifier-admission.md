@@ -13,7 +13,10 @@ decision-issue: 4071
 ruling: "https://github.com/medici-finance/assay/issues/4071#issuecomment-6349598734"
 design: DR-container-witness
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "In the rebuilt statusgen (medici-finance/assay#9769) the host orders a container run by brief, commit and image digest and takes its result over once, so the admission bracket that this brief built no longer exists; the ruling behind DR-container-witness stands and is met that way."
 version: 2
 authored: 2026-10-22 by statusgen newbrief
 sources:
@@ -37,6 +40,15 @@ consumers:
 ---
 
 # Brief 71 — Credit container witness rows bracketed by host verifier admission
+
+> **Withdrawn 2026-12-25.** In the rebuilt statusgen (medici-finance/assay#9769) the host orders a
+> container run by brief, commit and image digest and takes its result over once, so the admission
+> bracket that this brief built no longer exists; the ruling behind DR-container-witness stands
+> and is met that way. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 

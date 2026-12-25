@@ -55,9 +55,17 @@ func kubeTTY(t *testing.T, w *cliWorld, limit time.Duration, args ...string) (in
 		}
 	}()
 	e = cmd.Wait()
+	// With the last slave closed, the reader drains what the terminal still holds and then stops.
+	// Closing the master first would drop output it has not read yet. The limit covers a
+	// descendant that keeps the slave open.
 	_ = slave.Close()
-	_ = master.Close()
-	out := <-collected
+	var out string
+	select {
+	case out = <-collected:
+	case <-time.After(10 * time.Second):
+		_ = master.Close()
+		out = <-collected
+	}
 	if e == nil {
 		return 0, out
 	}

@@ -1,5 +1,5 @@
 {
- "test": "go test . ./evaluation -run 'Witness|GitV2|Coverage|TreeDiff|IntroIgnoresCommitDate' -skip 'WitnessSkewOldReader|WitnessV1Unchanged|WitnessKeyRefusals|WitnessDigestOneOwner|WitnessReaderCensus|FixtureBriefMissingWitness|CandidateCoverage' -count=1 -timeout 280s",
+ "test": "go test . ./evaluation -run 'Witness|GitV2|Coverage|TreeDiff|IntroIgnoresCommitDate' -skip 'WitnessSkewOldReader|WitnessV1Unchanged|WitnessKeyRefusals|WitnessKeyAdmittedRun|WitnessLeftoverFile|WitnessHandOff|WitnessReportParity|WitnessChildEnv|WitnessEnvAllowList|WitnessForgedReport|WitnessDigestOneOwner|WitnessReaderCensus|FixtureBriefMissingWitness|CandidateCoverage' -count=1 -timeout 280s",
  "control": {
   "name": "CONTROL \u2014 the v2 judge never compares a recorded blob digest (a changed input still releases)",
   "file": "evaluation/witness.go",
@@ -65,13 +65,13 @@
    "name": "recorded failure releases",
    "file": "evaluation/witness.go",
    "old": "\tcase StateFail:\n\t\treturn fail(rev, GapOutcomeFail,",
-   "new": "\tcase StateFail:\n\t\treturn ResultPass, \"\", rev\n\t\treturn fail(rev, GapOutcomeFail,"
+   "new": "\tcase StateFail:\n\t\treturn ResultPass, \"\", rev, nil\n\t\treturn fail(rev, GapOutcomeFail,"
   },
   {
    "name": "recorded could-not-run releases",
    "file": "evaluation/witness.go",
    "old": "\tcase StateCouldNotRun:\n\t\treturn fail(rev, GapOutcomeCouldNotRun,",
-   "new": "\tcase StateCouldNotRun:\n\t\treturn ResultPass, \"\", rev\n\t\treturn fail(rev, GapOutcomeCouldNotRun,"
+   "new": "\tcase StateCouldNotRun:\n\t\treturn ResultPass, \"\", rev, nil\n\t\treturn fail(rev, GapOutcomeCouldNotRun,"
   },
   {
    "name": "prose-led row releases",
@@ -329,7 +329,7 @@
    "name": "v2 dispatch placed after the v1 Command check",
    "file": "evaluation/coverage.go",
    "old": "\tswitch cell := witnessSchemaOf(latest); cell.Schema {\n\tcase WitnessSchemaV2:\n\t\treturn x.judgeWitnessV2(scope, r, latest, cell, targetRevision, acceptanceRevision)",
-   "new": "\tswitch cell := witnessSchemaOf(latest); cell.Schema {\n\tcase WitnessSchemaV2:\n\t\tif NormalizeCommandText(latest.Command) != NormalizeCommandText(r.Command) {\n\t\t\treturn ResultError, \"v1 check reached a v2 cell\", \"\"\n\t\t}\n\t\treturn x.judgeWitnessV2(scope, r, latest, cell, targetRevision, acceptanceRevision)"
+   "new": "\tswitch cell := witnessSchemaOf(latest); cell.Schema {\n\tcase WitnessSchemaV2:\n\t\tif NormalizeCommandText(latest.Command) != NormalizeCommandText(r.Command) {\n\t\t\treturn ResultError, \"v1 check reached a v2 cell\", \"\", nil\n\t\t}\n\t\treturn x.judgeWitnessV2(scope, r, latest, cell, targetRevision, acceptanceRevision)"
   },
   {
    "name": "unknown witness schema treated as v1",

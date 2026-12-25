@@ -17,7 +17,7 @@
       "name": "exemption scoping disabled (a file with any record section is exempt WHOLE — Verify cells, Deliverables and prose go unchecked)",
       "file": "recordsection.go",
       "old": "if line >= r.start && line <= r.end {",
-      "new": "if true {"
+      "new": "if line >= r.start || true {"
     },
     {
       "name": "record section never closes (runs to EOF, swallowing every section after it)",

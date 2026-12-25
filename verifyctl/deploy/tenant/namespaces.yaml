@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: verify-control
+  labels: {pod-security.kubernetes.io/enforce: restricted}
+---
+# Checks run here. The restricted setting and the network policies are the sandbox.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: verify-checks
+  labels: {pod-security.kubernetes.io/enforce: restricted}

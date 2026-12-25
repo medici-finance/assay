@@ -20,8 +20,8 @@ gate-why: >-
   under-recorded read set lets a stale witness pass, which is the failure the coverage gate exists
   to prevent. The driver confirms the narrowing, the floor behind it, and the one-time re-witness.
 decision-trigger: creation
-decision-issue: 4512
-ruling: "https://github.com/medici-finance/assay/issues/4512#issuecomment-6420851894"
+decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8069905632"
 design: DR-witness-read-sets
 issues: [2026]
 delivery:
@@ -31,7 +31,10 @@ delivery:
   - {in: "assay#7234", covers: partial, note: "the row-26 landing: deskevidence commits a row and its read-set file, taken from the run's state directory, in one commit; the switch flip remains owed, held for the landing-identity, go-compile-step and listed-child-kind prerequisites the readSetRecorderShipped comment names"}
   - {in: "assay#8011", covers: partial, note: "the three judge prerequisites (landing-identity binding on autoflip, a declared compile step for every go row with the floor also at the item's revision, child kinds on listings) and the switch flip; completes the switch flip; the batch re-witness in Task step 9 remains owed"}
 regression-of: medici-finance/assay#2304
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "In the rebuilt statusgen (medici-finance/assay#9769) a pass stays valid until its check or the delivery of its brief changes, and a nightly job is to repeat the checks, so nothing needs to record what a check read; DR-witness-read-sets ends with this."
 version: 1
 authored: 2026-10-26 by a worker-desk authoring session (design proposal; the driver ruled option 1 on 2026-10-26, and review round 1 amended it)
 sources:
@@ -60,6 +63,15 @@ consumers:
 ---
 
 # Brief 15 — Witness inputs are recorded, not parsed
+
+> **Withdrawn 2026-12-25.** In the rebuilt statusgen (medici-finance/assay#9769) a pass stays
+> valid until its check or the delivery of its brief changes, and a nightly job is to repeat the
+> checks, so nothing needs to record what a check read; DR-witness-read-sets ends with this. Not
+> executable.
+>
+> The question to the driver was: may a pass stay valid when a file it names changes later, with a
+> nightly job that repeats the checks instead? The driver's merge of the change that adds this
+> note is the decision. Evidence and stamps below stay as they are.
 
 Related: medici-finance/assay#2026 (this brief's issue), medici-finance/assay#4512 (its decision
 issue), medici-finance/assay#3105, medici-finance/assay#2018.
