@@ -254,11 +254,11 @@ func (c Config) commandJob(run *v1alpha1.VerifyRun, suffix string, argv []string
 	witness.WorkingDir = spec.Check.Sources[0].Path
 	witness.VolumeMounts = []corev1.VolumeMount{work,
 		{Name: "stage", MountPath: "/cache/mod", SubPath: staged.Mod, ReadOnly: true},
-		{Name: "home", MountPath: "/home/verify"}, {Name: "tmp", MountPath: "/tmp"}}
+		{Name: "home", MountPath: "/verify-home"}, {Name: "tmp", MountPath: "/tmp"}}
 	if len(spec.Check.Fixtures) > 0 {
 		witness.VolumeMounts = append(witness.VolumeMounts, corev1.VolumeMount{Name: "stage", MountPath: "/fixtures", SubPath: staged.Fixtures, ReadOnly: true})
 	}
-	witness.Env = env("HOME", "/home/verify", "GOPROXY", "off", "GOTOOLCHAIN", "local", "GOMODCACHE", "/cache/mod", "GOFLAGS", "-mod=readonly")
+	witness.Env = env("HOME", "/verify-home", "GOPROXY", "off", "GOTOOLCHAIN", "local", "GOMODCACHE", "/cache/mod", "GOFLAGS", "-mod=readonly")
 	if spec.Check.Discriminates == "guard" {
 		// Any other check is proven by failing at the base. Given these it could compare
 		// them with its own HEAD, which does just that and proves nothing.

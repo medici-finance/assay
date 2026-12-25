@@ -63,11 +63,11 @@ COPY --from=bin /out/ /usr/local/bin/
 # This image's own libraries win; only the missing ones are added.
 RUN set -eu; cp -n /tmp/lib/* /usr/lib/x86_64-linux-gnu/; rm -rf /tmp/lib; ldconfig; \
     find / -xdev -type f -perm /6000 -exec chmod a-s {} +; \
-    groupadd -g 1000 verify; useradd -u 1000 -g 1000 -d /home/verify -m -s /bin/bash verify
+    groupadd -g 1000 verify; useradd -u 1000 -g 1000 -d /verify-home -m -s /bin/bash verify
 ENV PATH=/usr/lib/postgresql/18/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    NODE_PATH=/usr/local/lib/node_modules GOTOOLCHAIN=local GOPATH=/home/verify/go LC_ALL=C.UTF-8
+    NODE_PATH=/usr/local/lib/node_modules GOTOOLCHAIN=local GOPATH=/verify-home/go LC_ALL=C.UTF-8
 COPY verifyctl/deploy/runner-selftest.sh verifyctl/importer/tools.txt /usr/local/share/verify/
 USER 1000:1000
-WORKDIR /home/verify
+WORKDIR /verify-home
 # The image is not built when a tool is missing or does not start.
 RUN ["bash", "/usr/local/share/verify/runner-selftest.sh"]

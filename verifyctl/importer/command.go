@@ -439,7 +439,7 @@ func (a *analysis) param(p *syntax.ParamExp, dir string) ([]string, bool) {
 	case name == "PWD":
 		return []string{dir}, simple && dir != ""
 	case name == "HOME":
-		return []string{"/home/verify"}, simple
+		return []string{"/verify-home"}, simple
 	case provided[name] || !syntax.ValidName(name):
 		return nil, false
 	case hasDefault:

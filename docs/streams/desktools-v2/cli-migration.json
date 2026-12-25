@@ -545,6 +545,26 @@
       "class": "test",
       "pattern": "tools/release/transport_test.py",
       "reason": "retained offline bundle, credential and extraction controls run by the existing release regression reader; never an operator CLI (#5707)"
+    },
+    {
+      "class": "library",
+      "pattern": "verifyctl/cmd/verifypod",
+      "reason": "Pod-internal helper baked into the controller image. The Jobs that verifyctl generates run it with fixed arguments; it is not an operator command and is never installed on a host."
+    },
+    {
+      "class": "test",
+      "pattern": "verifyctl/deploy/runner-selftest.sh",
+      "reason": "Build-time self-test of the runner image definition; takes no arguments, never installed or released."
+    },
+    {
+      "class": "test",
+      "pattern": "verifyctl/e2e/forge",
+      "reason": "Stand-in forge that serves throwaway repositories to the end-to-end test; never released."
+    },
+    {
+      "class": "test",
+      "pattern": "verifyctl/e2e/run.sh",
+      "reason": "End-to-end test on a throwaway cluster, run from a source checkout with environment variables only; never installed or released."
     }
   ],
   "entrypoints": [

@@ -14,7 +14,7 @@ has() { # has <what> <expected regex> <command...>
 t=$(mktemp -d) && cd "$t" || exit 1
 trap 'rm -rf "$t"' EXIT
 
-has user '^verify:.*:1000:1000:.*:/home/verify:' getent passwd "$(id -u)"
+has user '^verify:.*:1000:1000:.*:/verify-home:' getent passwd "$(id -u)"
 has go 'go1\.27\.5 ' env GOTOOLCHAIN=local go version
 has gofmt '^x.go$' bash -c 'echo "package  x" > x.go; gofmt -l x.go'
 printf 'package main\nimport "C"\nfunc main() { println("cgo works") }\n' > cgo.go
