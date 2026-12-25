@@ -66,7 +66,7 @@ type lcWorld struct {
 }
 
 const (
-	tmuxList   = "@7\tsample-cell\tsample-worker-desk\t90\n@8\tother-cell\tother-worker-desk\t91\n@9\tsample-cell\tsample-review-desk\t92\n"
+	tmuxList   = "@7:90:sample-cell:sample-worker-desk\n@8:91:other-cell:other-worker-desk\n@9:92:sample-cell:sample-review-desk\n"
 	herdrTabs  = `{"result":{"tabs":[{"tab_id":"tab7","label":"sample-worker-desk"},{"tab_id":"tab9","label":"sample-review-desk"}]}}`
 	herdrPane  = `{"result":{"shell_pid":90,"foreground_processes":[{"pid":100}]}}`
 	orcaShow   = `{"ok":true,"result":{"terminal":{"handle":"term7","title":"sample-worker-desk","pid":90}},"_meta":{"runtimeId":"rt1"}}`
@@ -786,7 +786,7 @@ func TestInterimMappingPinned(t *testing.T) {
 	if err := w.c.cadenceGuard("worker-desk"); !errors.Is(err, errStoppedByFlag) {
 		t.Fatalf("the cadence guard does not read pause's flag: %v", err)
 	}
-	if _, err := w.lc.Handoff("worker-desk", w.clock, 0, nil, false); err != nil {
+	if _, _, err := w.lc.Handoff("worker-desk", w.clock, 0, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(w.lc.handoffPath("worker-desk")); err != nil || !strings.Contains(string(b), "## Claims") {

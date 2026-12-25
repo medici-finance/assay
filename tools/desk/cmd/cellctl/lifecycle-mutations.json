@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel|TestDrainWaitsForEveryDeskAtOnce|TestDrainTimeoutCoversHandoffWait|TestDrainTimeoutKeepsBusyNamesSilent|TestDrainDeskBusyAgainStaysUp|TestDrainKeepsDesksOwnRecord|TestTmuxWindowsFields|TestTmuxUnreadableIsNotAbsent|TestTmuxFieldsReadInOnePlace|TestTmuxWindowsAnyLocale)$'",
   "control": {
     "name": "invert the one-close assertion",
     "file": "cmd/cellctl/lifecycle_test.go",
@@ -162,6 +162,54 @@
       "file": "cmd/cellctl/drain.go",
       "old": "\tcase \"stop\", \"stop-now\":\n\t\tif valueIn(arg, knownRoles) {",
       "new": "\tcase \"stop\", \"stop-now\":\n\t\tif true {"
+    },
+    {
+      "name": "10a drain-timeout-whole-wait: a desk's handoff wait runs past the timeout",
+      "file": "cmd/cellctl/drain.go",
+      "old": "\t\t\tif !waiting && !final && rd.Mode",
+      "new": "\t\t\tif !waiting && rd.Mode"
+    },
+    {
+      "name": "10b drain-silent-desks-together: the handoff is awaited inside the pass",
+      "file": "cmd/cellctl/drain.go",
+      "old": "l.Handoff(role, since, 0, rd.Claims, false)",
+      "new": "l.Handoff(role, since, o.HandoffWait, rd.Claims, false)"
+    },
+    {
+      "name": "10c drain-remeasure-after-handoff-wait: a desk busy again keeps its old wait",
+      "file": "cmd/cellctl/drain.go",
+      "old": "\t\t\trd := l.Idle(role)\n\t\t\tlast[role] = rd",
+      "new": "\t\t\trd := l.Idle(role)\n\t\t\tif waiting {\n\t\t\t\trd = last[role]\n\t\t\t}\n\t\t\tlast[role] = rd"
+    },
+    {
+      "name": "10d drain-own-record: a written record does not end the wait",
+      "file": "cmd/cellctl/drain.go",
+      "old": " && l.now().Before(until) && !l.HandoffWritten(role, since) {",
+      "new": " && l.now().Before(until) {"
+    },
+    {
+      "name": "10e drain-silent-desks-together: the silent desks are not named",
+      "file": "cmd/cellctl/drain.go",
+      "old": "\tif len(silent) == 0 {",
+      "new": "\tif true {"
+    },
+    {
+      "name": "11a tmux-unreadable-not-absent: a line that does not split is skipped",
+      "file": "cmd/cellctl/tmux_list.go",
+      "old": "\t\tif !ok {\n\t\t\treturn nil, ",
+      "new": "\t\tif !ok {\n\t\t\tcontinue\n\t\t\treturn nil, "
+    },
+    {
+      "name": "11b tmux-window-fields: the name comes before the session",
+      "file": "cmd/cellctl/tmux_list.go",
+      "old": "#{session_name}:#{window_name}\"",
+      "new": "#{window_name}:#{session_name}\""
+    },
+    {
+      "name": "11c tmux-locale: the fields are split by tabs",
+      "file": "cmd/cellctl/tmux_list.go",
+      "old": "\tf := strings.SplitN(line, \":\", 4)",
+      "new": "\tf := strings.SplitN(line, \"\\t\", 4)"
     }
   ]
 }

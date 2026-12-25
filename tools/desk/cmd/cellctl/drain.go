@@ -106,8 +106,10 @@ func ranAny(r *cellop.Result) bool {
 // --- the drain, independent of the terminal ------------------------------------------------
 
 type drainOpts struct {
-	Roles       []string
-	Timeout     time.Duration
+	Roles []string
+	// Timeout bounds the whole wait: work in flight and handoff records together.
+	Timeout time.Duration
+	// HandoffWait is how long an idle desk has to write its own handoff record, inside Timeout.
 	HandoffWait time.Duration
 	// Owner, when set, stamps the drain's own pause flags with that invocation id and leaves
 	// lifting them to the caller, which lifts only its own (a cycle). Empty: drain lifts the stops
@@ -122,11 +124,24 @@ type drainReport struct {
 	Result  cellop.Result
 	Confirm []cellop.Action
 	Since   time.Time
+	// Silent is the drained roles whose desk wrote no handoff record in time.
+	Silent []string
 }
 
-// drain is pause → wait (polling at most every 10s, bounded by the timeout) for each targeted
-// role to measure idle → collect its handoff → stop it. A cadence role is stopped here; an
-// interactive role is returned for the operator's confirm. Work still in flight at the timeout
+// silentNote names the desks a fallback record stands in for, "" for none.
+func silentNote(silent []string) string {
+	if len(silent) == 0 {
+		return ""
+	}
+	return "no handoff record from " + strings.Join(silent, ", ") + ": cellctl wrote a fallback naming what it measured"
+}
+
+// drain is pause → wait (polling at most every 10s) for each targeted role to measure idle and
+// for its desk to write its handoff record → stop it. One timeout bounds the whole wait, and
+// every role is waited for at once: a desk that stays silent uses up its own HandoffWait and
+// nobody else's time. A desk without a record when its wait or the timeout ends is given a
+// fallback record and named. A cadence role is stopped here; an interactive role is returned for
+// the operator's confirm, whose typing no bound here covers. Work still in flight at the timeout
 // is listed and its role stays up and paused: nothing in flight is cancelled.
 func (l *interimLifecycle) drain(o drainOpts) drainReport {
 	since := l.now()
@@ -147,9 +162,19 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 	pending := append([]string(nil), targets...)
 	last := map[string]idleReading{}
 	deadline := since.Add(o.Timeout)
+	// asked is, per role that measured idle and has no record yet, when its desk's wait ends.
+	asked := map[string]time.Time{}
 	for {
+		// A pass begun at the deadline is the last one, and settles every role: nobody is left
+		// waiting for a record after it.
+		final := !l.now().Before(deadline)
 		var still []string
 		for _, role := range pending {
+			until, waiting := asked[role]
+			if waiting && !final && l.now().Before(until) && !l.HandoffWritten(role, since) {
+				still = append(still, role)
+				continue
+			}
 			rd := l.Idle(role)
 			last[role] = rd
 			if rd.Err != nil {
@@ -164,19 +189,34 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 			}
 			if !rd.measuredIdle() {
 				still = append(still, role)
+				delete(asked, role) // busy again: its wait starts over once it is idle
 				continue
 			}
+			if !waiting && !final && rd.Mode != "down" && o.HandoffWait > 0 && !l.HandoffWritten(role, since) {
+				asked[role] = l.now().Add(o.HandoffWait)
+				still = append(still, role)
+				continue
+			}
+			delete(asked, role)
 			state[role], _ = lifecycleStep(state[role], evIdle)
+			silent := false
 			if rd.Mode != "down" {
-				where, err := l.Handoff(role, since, o.HandoffWait, rd.Claims, false)
+				where, own, err := l.Handoff(role, since, 0, rd.Claims, false)
 				if err != nil {
 					r.Actions = append(r.Actions, actionResult(cell, "handoff:"+role, cellop.ActionFailed, err.Error()))
 				} else {
 					r.Actions = append(r.Actions, actionResult(cell, "handoff:"+role, cellop.ActionOK, where))
+					if silent = !own; silent {
+						rep.Silent = append(rep.Silent, role)
+					}
 				}
 			}
 			if rd.HarnessUnmeasured {
-				rep.Confirm = append(rep.Confirm, stopAction(cell, role, rd))
+				a := stopAction(cell, role, rd)
+				if silent {
+					a.Summary += "; its desk wrote no handoff record"
+				}
+				rep.Confirm = append(rep.Confirm, a)
 				continue
 			}
 			detail, err := l.Stop(role, false, false)
@@ -191,14 +231,12 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 			r.Actions = append(r.Actions, actionResult(cell, "stop:"+role, cellop.ActionOK, detail))
 		}
 		pending = still
-		if len(pending) == 0 || !l.now().Before(deadline) {
+		if len(pending) == 0 || final {
 			break
 		}
-		wait := drainPollCap(o.Timeout)
-		if left := deadline.Sub(l.now()); left < wait {
-			wait = left
+		if wait := l.drainPollWait(o, deadline, asked); wait > 0 {
+			l.probes.sleep(wait)
 		}
-		l.probes.sleep(wait)
 	}
 	r.Roles = drainRoles(targets, state, last)
 	if len(pending) > 0 {
@@ -209,7 +247,11 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 			r.Actions = append(r.Actions, actionResult(cell, a.ID, cellop.ActionNotRun, "drained; its stop needs the operator's confirm"))
 		}
 		rep.Confirm = nil
-		r.Finish(cellop.Partial, cellop.ReasonRoleBusy, fmt.Sprintf("the drain timed out after %s with %s in flight; nothing was cancelled and those roles stay up, paused", o.Timeout, strings.Join(pending, ", ")), l.now())
+		detail := fmt.Sprintf("the drain timed out after %s with %s in flight; nothing was cancelled and those roles stay up, paused", o.Timeout, strings.Join(pending, ", "))
+		if n := silentNote(rep.Silent); n != "" {
+			detail += "; " + n
+		}
+		r.Finish(cellop.Partial, cellop.ReasonRoleBusy, detail, l.now())
 		r.Next = []string{"cellctl drain " + cell + " --now", "cellctl resume " + cell}
 		rep.Result = r
 		return rep
@@ -217,9 +259,25 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 	if len(rep.Confirm) == 0 && o.Owner == "" {
 		l.liftAfterStop(stoppedRoles(&r))
 	}
-	r.Finish(cellop.OK, "", "", l.now())
+	r.Finish(cellop.OK, "", silentNote(rep.Silent), l.now())
 	rep.Result = r
 	return rep
+}
+
+// drainPollWait is the sleep before the drain's next pass: the timeout's poll interval, the
+// handoff wait's shorter one while a desk's record is awaited, and never past the moment a
+// desk's wait or the timeout ends.
+func (l *interimLifecycle) drainPollWait(o drainOpts, deadline time.Time, asked map[string]time.Time) time.Duration {
+	wait := drainPollCap(o.Timeout)
+	if len(asked) > 0 {
+		wait = min(wait, drainPollCap(o.HandoffWait))
+	}
+	now := l.now()
+	wait = min(wait, deadline.Sub(now))
+	for _, until := range asked {
+		wait = min(wait, until.Sub(now))
+	}
+	return wait
 }
 
 func drainRoles(targets []string, state map[string]lifeState, last map[string]idleReading) []cellop.Role {
@@ -274,7 +332,7 @@ func (l *interimLifecycle) drainNowPlan(roles []string, since time.Time, handoff
 			if wait < 0 {
 				wait = 0
 			}
-			if _, err := l.Handoff(role, since, wait, held, true); err != nil {
+			if _, _, err := l.Handoff(role, since, wait, held, true); err != nil {
 				return nil, err
 			}
 		}
@@ -643,9 +701,11 @@ func drainCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "drain <cell> [role...]",
 		Short: "pause, wait for in-flight work to finish, hand off, then stop each targeted role",
-		Long: "Pause the targeted roles, then wait (polling at most every 10s, bounded by --timeout) for each to be idle per\n" +
-			"its mode, collect its handoff record, and stop it with the per-role `down <cell> <role>`. A cadence role is\n" +
-			"idle between passes. An interactive role is idle when it holds no claim and its harness has no extra child;\n" +
+		Long: "Pause the targeted roles, then wait for all of them at once (polling at most every 10s) to be idle per their\n" +
+			"mode and to write their handoff record, and stop each with the per-role `down <cell> <role>`. --timeout bounds\n" +
+			"the whole wait; inside it, a desk has --handoff-wait from the moment it is idle to write its record. A desk\n" +
+			"that writes none in time gets a fallback record and is named in the result. The time the operator takes to\n" +
+			"type the confirm code is not counted. A cadence role is idle between passes. An interactive role is idle when it holds no claim and its harness has no extra child;\n" +
 			"whether the harness itself is mid tool call cannot be measured (could-not-check), so it is stopped only on the\n" +
 			"operator's confirm of a plan saying so. Draining never cancels work in flight: on timeout the roles stay up,\n" +
 			"the outcome is partial and next names `drain --now` and `resume`.\n\n" +
@@ -656,8 +716,8 @@ func drainCmd() *cobra.Command {
 		Args:        cobra.MinimumNArgs(1),
 	}
 	set := declare(cmd, lifecycleBindings(
-		cli.Binding{Key: "timeout", Kind: cli.Duration, Flag: "timeout", Default: drainDefaultTimeout, Usage: "how long to wait for in-flight work before giving up (the roles stay up)"},
-		cli.Binding{Key: "handoff-wait", Kind: cli.Duration, Flag: "handoff-wait", Default: drainDefaultHandoffWait, Usage: "how long to wait for each desk's own handoff record"},
+		cli.Binding{Key: "timeout", Kind: cli.Duration, Flag: "timeout", Default: drainDefaultTimeout, Usage: "how long the whole wait may take, handoff records included (a role still busy then stays up)"},
+		cli.Binding{Key: "handoff-wait", Kind: cli.Duration, Flag: "handoff-wait", Default: drainDefaultHandoffWait, Usage: "how long an idle desk has to write its own handoff record, inside --timeout"},
 		bBool("now", "do not wait for idle: plan the stop, listing every abandoned claim (interactive confirm only)"),
 	)...)
 	markStateChanging(cmd)
@@ -728,6 +788,9 @@ func drainCmd() *cobra.Command {
 		planAndApply(cmd, c, "drain", rep.Confirm, earlier, func(c *Cell, r *cellop.Result) {
 			r.Roles = drained
 			if r.Outcome == cellop.OK {
+				if r.Detail == nil {
+					r.Detail = rep.Result.Detail
+				}
 				lc.liftAfterStop(stoppedRoles(r))
 			}
 		})

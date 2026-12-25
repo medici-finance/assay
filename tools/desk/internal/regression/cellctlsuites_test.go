@@ -58,6 +58,7 @@ func TestReg6175ProviderSuite(t *testing.T) {
 // the suite in a string literal inside its own body.
 var cellctlSuiteRunners = map[string][]string{
 	"down.test.sh":               {"tools/desk/cmd/cellctl:TestDownShellSuite"},
+	"drain-live.test.sh":         {"tools/desk/cmd/cellctl:TestDrainLiveShellSuite"},
 	"gen-shims-gh-token.test.sh": {"tools/desk/internal/regression:TestReg1145ShimCredential"},
 	"harness.test.sh":            {"tools/desk/internal/regression:TestReg6175HarnessSuite", "tools/desk/cmd/cellctl:TestHarnessShellSuite"},
 	"parity.test.sh":             {"tools/desk/cmd/cellctl:TestShellOracleParity", "tools/desk/cmd/cellctl:TestParityRunsUnderSh"},

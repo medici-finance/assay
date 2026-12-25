@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
 
@@ -21,6 +22,20 @@ import (
 // returns its output once the suite printed its own OK line. tools names the executables the
 // suite takes from the system PATH; a missing one skips the test.
 func runCellctlSuite(t *testing.T, suite string, tools []string, args ...string) string {
+	t.Helper()
+	return runCellctlSuiteFrom(t, suiteStart{}, suite, tools, args...)
+}
+
+// suiteStart is what a suite run changes about how the suite is started: the folder it is started
+// in ("" for the throwaway one), variables added to its environment, and the time it may take (0
+// for 4 minutes).
+type suiteStart struct {
+	dir   string
+	env   []string
+	limit time.Duration
+}
+
+func runCellctlSuiteFrom(t *testing.T, start suiteStart, suite string, tools []string, args ...string) string {
 	t.Helper()
 	path := []string{}
 	for _, tool := range tools {
@@ -35,7 +50,10 @@ func runCellctlSuite(t *testing.T, suite string, tools []string, args ...string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	if start.limit == 0 {
+		start.limit = 4 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), start.limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", append([]string{script}, args...)...)
 	tmp, err := os.MkdirTemp("", "cellctl-suite-")
@@ -44,6 +62,9 @@ func runCellctlSuite(t *testing.T, suite string, tools []string, args ...string)
 	}
 	t.Cleanup(func() { os.RemoveAll(tmp) })
 	cmd.Dir = tmp
+	if start.dir != "" {
+		cmd.Dir = start.dir
+	}
 	cmd.Env = []string{
 		"PATH=" + strings.Join(path, string(os.PathListSeparator)),
 		"CELLCTL=" + cellctlBinary(t), "TMPDIR=" + tmp, "HOME=" + tmp, "LC_ALL=C",
@@ -51,6 +72,7 @@ func runCellctlSuite(t *testing.T, suite string, tools []string, args ...string)
 	if suite == "scrubbed-cell.test.sh" && testfixture.MissingBubblewrap(t) {
 		cmd.Env = append(cmd.Env, "CELLCTL_EXPECT_MISSING_BWRAP=1")
 	}
+	cmd.Env = append(cmd.Env, start.env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "\n"+suite+": OK\n") {
 		t.Fatalf("%s %s: %v\n%s", suite, strings.Join(args, " "), err, out)
@@ -153,6 +175,42 @@ func TestScrubbedCellShellSuite(t *testing.T) {
 				tools = append(tools, "tmux")
 			}
 			runCellctlSuite(t, "scrubbed-cell.test.sh", tools, "--case", name)
+		})
+	}
+}
+
+// desksuperviseBinary builds desksupervise from this tree: the drain reads its claims through it.
+func desksuperviseBinary(t *testing.T) string {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "desksupervise")
+	cmd := exec.Command("go", "build", "-o", out, "./cmd/desksupervise")
+	cmd.Dir = filepath.Join("..", "..")
+	if b, err := goquiet.Cmd(cmd).CombinedOutput(); err != nil {
+		t.Fatalf("building desksupervise: %v\n%s", err, b)
+	}
+	return out
+}
+
+// TestDrainLiveShellSuite runs tools/cellctl/tests/drain-live.test.sh against the Go binary: a
+// drain of a really running house cell in a tmux server of the suite's own, with stand-in desks
+// and one fixture claim, then `up` again (desk-containers/18). It runs twice: started from a
+// throwaway folder without a UTF-8 locale, and from inside this checkout with one. This checkout
+// turns the desk tools on, so a desksupervise started in it wants the checkout's own roster.
+//
+// regression: #5472
+func TestDrainLiveShellSuite(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, dir, locale string }{
+		{"throwaway folder, C locale", "", "C"},
+		{"inside the checkout, UTF-8 locale", ".", "C.UTF-8"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			start := suiteStart{dir: c.dir, limit: 8 * time.Minute, env: []string{
+				"DESKSUPERVISE=" + desksuperviseBinary(t), "DRAIN_LIVE_HOLD=5", "DRAIN_LIVE_LOCALE=" + c.locale}}
+			out := runCellctlSuiteFrom(t, start, "drain-live.test.sh", []string{"bash", "git", "tmux", "ps"})
+			if n := strings.Count(out, "\n  ok    "); n < 44 {
+				t.Fatalf("drain-live.test.sh ran only %d assertions:\n%s", n, out)
+			}
 		})
 	}
 }

@@ -161,8 +161,11 @@ type lifecycle interface {
 	// listed what is abandoned.
 	Stop(role string, confirmed, force bool) (string, error)
 	// Handoff collects role's handoff record: the desk's own when it writes one by the deadline,
-	// else a fallback naming what cellctl measured.
-	Handoff(role string, since time.Time, wait time.Duration, claims []roleClaim, abandoned bool) (string, error)
+	// else a fallback naming what cellctl measured. own is false when the desk wrote none.
+	Handoff(role string, since time.Time, wait time.Duration, claims []roleClaim, abandoned bool) (where string, own bool, err error)
+	// HandoffWritten reports whether role's desk has written its own record since then. It never
+	// waits, so one drain can watch every desk at once.
+	HandoffWritten(role string, since time.Time) bool
 }
 
 // lifecycleProbes are the interim mechanism's outside readings and effects, injectable so tests
@@ -627,17 +630,22 @@ func (l *interimLifecycle) Stop(role string, confirmed, force bool) (string, err
 
 // --- the handoff record --------------------------------------------------------------------
 
+func (l *interimLifecycle) HandoffWritten(role string, since time.Time) bool {
+	st, err := os.Stat(l.handoffPath(role))
+	return err == nil && !st.ModTime().Before(since.Truncate(time.Second))
+}
+
 // Handoff waits (bounded) for the desk's own record, written after since, then falls back to
 // one naming what cellctl measured. Abandoned claims are named either way.
-func (l *interimLifecycle) Handoff(role string, since time.Time, wait time.Duration, claims []roleClaim, abandoned bool) (string, error) {
+func (l *interimLifecycle) Handoff(role string, since time.Time, wait time.Duration, claims []roleClaim, abandoned bool) (string, bool, error) {
 	p := l.handoffPath(role)
 	deadline := l.now().Add(wait)
 	for {
-		if st, err := os.Stat(p); err == nil && !st.ModTime().Before(since.Truncate(time.Second)) {
+		if l.HandoffWritten(role, since) {
 			if !abandoned || len(claims) == 0 {
-				return p + " (written by the desk)", nil
+				return p + " (written by the desk)", true, nil
 			}
-			return p + " (written by the desk)", appendAbandoned(p, claims)
+			return p + " (written by the desk)", true, appendAbandoned(p, claims)
 		}
 		if !l.now().Before(deadline) {
 			break
@@ -645,7 +653,7 @@ func (l *interimLifecycle) Handoff(role string, since time.Time, wait time.Durat
 		l.probes.sleep(drainPollCap(wait))
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return "", err
+		return "", false, err
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Handoff: %s in cell %s\n\n", role, l.c.Name)
@@ -655,9 +663,9 @@ func (l *interimLifecycle) Handoff(role string, since time.Time, wait time.Durat
 	b.WriteString("## Pending decision\n\nnot recorded (the desk wrote no record)\n\n")
 	b.WriteString("## Activity\n\nnot recorded: the desk did not write its handoff before it was stopped. Reconcile the claims above before new work.\n")
 	if err := writePrivateFile(p, []byte(b.String())); err != nil {
-		return "", err
+		return "", false, err
 	}
-	return p + " (fallback)", nil
+	return p + " (fallback: the desk wrote no record in time)", false, nil
 }
 
 func handoffClaims(claims []roleClaim, abandoned bool) string {
