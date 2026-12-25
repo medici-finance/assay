@@ -1652,6 +1652,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "human-name" {
 		exitProcess(runHumanName(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `statusgen checks lint [--root DIR] [FILE...]` — the check-spec-v1 linter
+	// (statusgen/54, checkspec.go). Read-only; intercepted before flag parsing.
+	if len(os.Args) > 1 && os.Args[1] == "checks" {
+		exitProcess(runChecks(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "milestone-report" {
 		exitProcess(runMilestoneReport(os.Args[2:], os.Stdout, os.Stderr))
 	}
@@ -1676,7 +1681,7 @@ func main() {
 		first := os.Args[1]
 		if first != "" && !strings.HasPrefix(first, "-") {
 			fmt.Fprintf(os.Stderr, "statusgen: unknown subcommand %q\n", first)
-			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, lifecycle-preflight, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, milestone-report, enforcement-status, phantoms, preview-stamps, version")
+			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, checks, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, lifecycle-preflight, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, milestone-report, enforcement-status, phantoms, preview-stamps, version")
 			fmt.Fprintln(os.Stderr, "(for the default regenerate, pass flags only — e.g. --root DIR, --check, --lint)")
 			exitProcess(2)
 		}

@@ -14,6 +14,9 @@ depends: []
 unblocks: ["statusgen/55"]
 effort: M
 gate: human
+decision-issue: 9430
+ruling: "https://github.com/medici-finance/assay/issues/9430#issuecomment-7876728372"
+design: DR-statusgen-54
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: >-
   A check spec is a committed, public file whose run environment is passed whole, with no

@@ -1,0 +1,4 @@
+apiVersion: assay.dev/check-images/v1
+images:
+  go-builder: registry.example.invalid/check/go-builder@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  shell-tools: registry.example.invalid/check/shell-tools@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
