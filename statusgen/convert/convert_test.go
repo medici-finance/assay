@@ -218,6 +218,7 @@ func demoOf(t *testing.T, eol, command string) string {
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("GITHUB_ACTIONS", "") // there the roster comes from the environment
 	if err := os.MkdirAll(filepath.Join(home, ".config/assay"), 0o700); err != nil {
 		t.Fatal(err)
 	}
