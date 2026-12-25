@@ -131,7 +131,7 @@ func TestReadOrMintNoRenew(t *testing.T) {
 	for _, e := range []Entry{
 		{Tool: "deskboard", Verb: "board", Result: ResultOK},
 		{Tool: "desktoken", Verb: "mint", Result: ResultOK},
-		{Tool: "deskclaim", Verb: "progress", Result: ResultOK},
+		{Tool: "deskclaim-ref", Verb: "progress", Result: ResultOK},
 	} {
 		if err := Log(e); err != nil {
 			t.Fatalf("Log: %v", err)

@@ -90,7 +90,6 @@ changed or discarded.
 | `deskrun` | `<owner/repo> <workflow> --ref <r> [-f k=v …]` (dispatch one run, print the run it created), `approve <owner/repo> <run-id> --gate <name>` (clear ONE named deployment gate), `status <owner/repo> <run-id>`, `retry <owner/repo> <run-id>` (re-run only the FAILED jobs of one run), `log <owner/repo> <run-id>` (print the run's per-job log, control sequences stripped, each job's tail capped) — `retry` and the verbs above run under the repo's roster-bound run credential (`ASSAY_RUN_CREDENTIALS`): the dedicated `release-runner` credential proceeds, a `human:<name>` binding is REFUSED (exit 5) before anything is minted, an unbound repo is could-not-check (exit 6); `log` is a read under the calling worker or reviewer role's own token and needs no run credential. On GitHub, `approve` is could-not-check under an App credential (required reviewers are users or teams). Never `repository_dispatch`; GitLab starts pipelines with the trigger token | outward write (`status`, `log`: read) | yes |
 | `deskreconcile` | (no verbs) `--worktree DIR [--issue N] [--dry-run]` — the desk-side board-reconcile writer: fetches origin/main into an isolated worktree, runs `statusgen reconcile --backfill --apply` (the command that flips a stream README Status cell `todo`/`in-progress` → `implemented`, real merged-PR witness only), and — only when a stream README changed — commits ONLY those README files as ONE commit on the fixed branch `board/reconcile` and opens/UPDATES exactly one draft PR titled `chore(board): reconcile`. Removes the scheduled-CI dependency #1175 is blocked on (no App may push the workflow change). `--dry-run` reports the rows it would flip and writes nothing | outward write (the commit + `deskpr` carry) | yes |
 | `deskrelease` | `cut <tag>` — create-only tag ref, as the desk App | outward write | yes |
-| `deskclaim` | `acquire`, `release`, `list`, `stale` — the flock-backed claimable-action lock | local-only (claims dir) | no |
 | `desksupervise` | `tick` (one classification sweep of every `state=dispatched` dispatch claim against `internal/loopengine`'s liveness taxonomy; `--claims-fixture`/`--observations-fixture` run it fully offline), `run --interval` (loop `tick` forever) — turns a wedged worker into a logged, minutes-scale reclaim (`RECLAIM-ELIGIBLE` / `BLOCKED-TIMEOUT`) instead of a silent hold on the 120-minute stale-claim backstop; fires the `after_run` [lifecycle hook](../../docs/desk-tools/hooks.md) (logged, non-fatal) when it releases or lands a claim | read-mostly (probes read the audit trail, a branch's SHA, and a PR's `updated_at`) / outward write on a non-dry-run reclaim or blocked-timeout filing | no |
 | `opmetrics` | (no verbs) — operator-layer collector: reads transcripts/beacons/claims, writes one **aggregates-only** day-file | local-only (strictly read-only against every input) | no |
 | `deskusage` | `record` reported counts at worker completion; `summary --by item\|tier [--json]` aggregates only; never reads transcripts, prompts, stdin or tool output | local-only counts write, outside Git worktrees; no network | no |
@@ -236,7 +235,7 @@ deskboard prs --table      # every open PR across the configured repo set
 deskboard queue            # what is waiting on whom
 deskboard health           # default-branch health, per repo
 issueboard board           # the issue side of the same view
-deskclaim list             # which claimable actions are held right now
+deskroster list            # who is on what, with the local claims held right now
 ```
 
 Each run echoes the effective configuration (`assay-config:` lines) before its output —
@@ -6885,100 +6884,20 @@ would be inert, because that is not how the tool is invoked.
 nothing. The suite is mutation-checked with `muhar` — 19 mutations plus a positive
 control, all CAUGHT, 0 NOT-CAUGHT, 0 could-not-mutate.
 
-## deskclaim — the flock-backed claimable-action lock (#287)
+## The local claim lock (`internal/deskkit/claim.go`)
 
-`cmd/deskclaim` is the CLI over the canonical claim primitive (`deskkit/claim.go`). It is a
-mutual-exclusion **LOCK**: it decides who owns a handoff so two racers cannot both dispatch,
-route, file, close, or verify the same item.
+`deskkit.Acquire`, `Release`, `ReleaseMatching` and `List` are a flock-backed lock over the claim files in
+the config home's `claims/` directory. `loopengine` takes it with kind `dispatch` for `scanloop`
+and `commsloop`; `deskroster list` shows what is held. It works on one machine only: a worker dispatch is
+claimed on the forge through `deskclaim-ref`. The `deskclaim` command that exposed the lock was deleted;
+nothing called it.
 
-```bash
-deskclaim acquire --kind dispatch --item stream-a/01 [--branch B] [--owner O] [--repo R]
-deskclaim release --item stream-a/01
-deskclaim list
-deskclaim stale   --item stream-a/01 [--repo R]
-```
+**No path may degrade to "assume free".** A lock that cannot be held, or a claim that cannot be read, is
+`Unverifiable` (exit 6). A claim older than 120 minutes is reclaimed in place, under the lock, unless it names a branch
+the caller cannot prove inactive. Do not delete a claim file by hand: that bypasses the lock.
 
-`acquire` exits **0** when the claim is acquired (a fresh create, or a stale reclaim), **5**
-when a live holder already owns the item (do NOT proceed), and **6** when the lock could not
-be held or the claim could not be read/written. That exit-6 is the load-bearing contract:
-**no path may degrade to "proceed unclaimed / assume free."** A lock this process cannot hold
-is `Unverifiable`, never a silent success. When it takes over a stale claim its stdout says
-`reclaimed` (not `acquired`) and its audit line carries `reclaimed age=<m>m ttl=<m>m
-prior-owner=<o> because=old-no-live-signal`, so a later sweep can see the reclaim happened
-through the tool — under the flock — rather than by hand.
-
-`list` preserves readable claim rows, but exits **6** if any claim file could not be
-read or parsed. Its diagnostic names each skipped file and says the listing is incomplete;
-a partial listing never means an item is free. The library returns those readable claims
-alongside a typed `ClaimListError` carrying skipped basenames and the underlying causes.
-`deskroster list` retains valid rows and marks ownership unverified; `scanloop plan` shows
-unknown claim states and exits 6. Recovery and liveness may still compare-and-delete an
-individually readable claim under the existing lock; unreadable claims remain untouched.
-
-### Branch liveness — reclaiming a `--branch` claim through the tool (`stale` + the probe)
-
-A claim recorded with `--branch` is protected from age-only reclaim: `deskkit.isStale` will not
-steal it unless a probe can PROVE the branch is no longer doing live work. Before the probe was
-wired into the CLI, no such proof was ever supplied, so **every `--branch` claim was
-un-reclaimable through the tool at any age**, and the only exit left was a hand-delete of the
-claim file — which bypasses the directory-wide `flock` that closes double-dispatch. **A
-hand-delete of a claim file is never the remedy; run `deskclaim stale` then `deskclaim acquire`
-instead** — both take the lock, both leave an audit line.
-
-`deskclaim stale` is the **read-only** verdict — it computes exactly what an `acquire` would
-decide but never acquires, releases, or rewrites (the claim file's bytes and mtime are
-untouched). It prints one line:
-
-```
-item=<I> age=<m>m ttl=<m>m branch=<B|-> holder=<owner> verdict=<stale|live|unreadable> because=<…>
-```
-
-| `verdict` | exit | meaning |
-|-----------|------|---------|
-| `stale`      | **0** | reclaimable — old, and every readable liveness signal says the branch is inactive |
-| `live`       | **5** | do NOT reclaim — inside the TTL, or a signal proves the branch/session is alive, or a required signal could not be read |
-| `unreadable` | **6** | the claim is missing (nothing to reclaim) or could not be read — never reported as stale |
-
-The `because` vocabulary (the reason for the verdict):
-
-| `because` | verdict | why |
-|-----------|---------|-----|
-| `age-under-ttl`             | live  | the claim is younger than its TTL (`deskkit.DefaultStaleClaim` = 120m); the age floor decides before the probe runs |
-| `branch-checked-out:<path>` | live  | the branch is checked out in a registered worktree of `--repo` at `<path>` |
-| `beacon-live`               | live  | the owner session re-stamped its roster beacon within the 60-minute freshness window |
-| `no-repo-cannot-prove`      | live  | a required liveness signal could not be read — `--repo` is absent or not a git repo, or the roster beacon dir is unreadable — so inactivity cannot be proven (fail-closed) |
-| `old-no-live-signal`        | stale | old, and every readable signal says the branch is not doing live work — reclaimable |
-
-**Fail-closed composition (the load-bearing rule).** A branch is judged INACTIVE only when
-EVERY signal the probe can actually read says so; a signal it could not look at counts as
-ACTIVE. The probe reads two signals and never contacts the forge: (1) is the branch checked
-out in a registered worktree of `--repo` (`git worktree list --porcelain`)? (2) does the
-claim's owner session have a fresh roster beacon? The only path to `stale` is: `--repo` is a
-readable git repo **and** the branch is checked out in none of its worktrees **and** the
-beacon dir is readable **and** the owner's beacon is gone. A branch that exists only on a
-remote — a worktree on another machine — is invisible to the local `git worktree list`; that
-is why the beacon is a second, independent signal, and why an unreadable beacon dir keeps the
-claim `live` rather than stealing it.
-
-**Scope boundary.** This probe governs only the machine-local claim files under the config
-home's `claims/` dir. The `dispatch` kind's cross-machine form — the forge ref
-`refs/heads/dispatch/*` written by `tools/dispatch-claim.sh` — is OUT OF SCOPE: its reclaim is a
-forge-side decision with no TTL in this library, and `deskclaim stale`/`acquire` never touch it.
-
-**Why a binary and not a shell line (the #146 close).** The atomic-claim idiom used to live
-in a shell `(set -C; … > "$f")`. The `writeguard` hook blocks the `>` redirect, so an agent
-falls back to the Write tool — a blind overwrite with **no `O_EXCL`** — and every racer
-"succeeds": double-dispatch. `deskclaim`/`deskkit.Acquire` do the create-or-reclaim under a
-directory-wide `flock`, so atomicity lives where the hook cannot force it away.
-
-**Schema unification (#278 item 2).** Three disjoint on-disk claim shapes used
-to coexist — loopengine's `{itemID,runner,branch,claimed}`, deskroster's `{brief,session,ts}`,
-and the bash idiom's `{brief,repo,session,ts}`. The canonical WRITE shape is now
-`{kind,item,owner,branch,ts}`, and the READ is tolerant: `deskkit.List` maps every legacy
-field name onto the canonical fields, so `deskclaim list` and `deskroster list` surface every
-claim regardless of which writer wrote it. `loopengine.Claim/ReleaseClaim` are thin delegates
-over `deskkit.Acquire/Release` (Kind=`dispatch`), so the verifyloop/worker-desk dispatch
-paths keep their exact behaviour on the shared primitive.
+`List` accepts every older on-disk claim shape. If a claim file cannot be read or parsed it still returns the
+readable ones, with a typed `ClaimListError` naming the skipped files: a partial listing never means an item is free.
 
 ## The adapter layer — `deskboot`, `deskdispatch`, `deskflip`
 
@@ -8782,9 +8701,9 @@ the record.
 
 | # | Handoff (from→to) | Lock | Owner |
 |---|---|---|---|
-| 1 | Board Next-up → worker (brief dispatch) | CLAIMED (deskclaim/loopengine) | the-desk, worker-desk |
+| 1 | Board Next-up → worker (brief dispatch) | CLAIMED (`deskclaim-ref`) | the-desk, worker-desk |
 | 2 | Issue → worker (issue-lane dispatch) | CLAIMED (same primitive) | intake-desk |
-| 3 | Worker → PR (branch-as-claim) | CLAIMED (#146 closed: skill docs call `deskclaim`) | intake/fanout |
+| 3 | Worker → PR (branch-as-claim) | CLAIMED (#146 closed: skill docs call `deskclaim-ref`) | intake/fanout |
 | 4 | Inbound event → routing action | UNCLAIMED (#129) | intake-desk vs the-desk |
 | 5 | Review pass → new issue (filing) | PARTIAL — review-desk's own dual-track race closed (#157: hold-until-both-tracks + union-dedup + `deskfile` compose); #156's fan-out-to-two-workers mechanism (intake-desk claims lock) tracked separately, still OPEN | review-desk |
 | 6 | PR → reviewer lanes (review dispatch) | PARTIAL (resume-worker only) | review-desk |
@@ -8792,13 +8711,8 @@ the record.
 | 8 | Merged/Awaiting brief → verify dispatch | CLAIMED (loopengine/verifyloop) | verify-desk |
 | 9 | Merged PR → issue closure | UNCLAIMED (#158) — BLOCKED on deskclose #282 | intake-desk |
 
-#696 delivered the primitive + CLI covering **dispatch / issue / branch**
-(rows 1-3) and kept **verify dispatch** (row 8) on the same lock. The immediate follow-up —
-swapping the desk skills' bash `(set -C; … > "$f")` idiom for `deskclaim acquire` in
-`worker-desk` and `intake-desk` (`.claude/skills/` and `plugins/assay/skills/`) — is what
-closes #146 end to end: the primitive alone did not help until the skill docs actually called
-it instead of the shell idiom the writeguard hook blocks. **Routing, filing, and closing**
-(rows 4, 5, 9) remain the next adopters: closing waits on `deskclose` (#282), and filing
+Rows 1-3 are claimed on the forge through `deskclaim-ref`.
+**Routing, filing, and closing** (rows 4, 5, 9) remain the next adopters: closing waits on `deskclose` (#282), and filing
 composes with `deskfile` (#283).
 
 ### Local audit receipts and write accounting

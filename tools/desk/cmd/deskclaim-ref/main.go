@@ -46,7 +46,7 @@
 //	deskclaim-ref list          [--repo O/R]
 //	deskclaim-ref --version
 //
-// <id> is the claim key, identical to the deskclaim key convention:
+// <id> is the claim key:
 //
 //	<repo>--<stream>--<NN>   briefs        e.g. at--methodology--42
 //	<repo>--issue-<NN>       issue-shaped  e.g. at--issue-575

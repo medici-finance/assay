@@ -191,7 +191,7 @@ names do not match.
 directory store, `grep -rn -E 'ClaimConfig\{|ClaimsDir' --include='*.go' tools/desk/cmd tools/desk/internal`
 (test files excluded), at the same head also finds `tools/desk/cmd/scanloop/plan.go:382`,
 `tools/desk/cmd/scanloop/run.go:193`, `tools/desk/cmd/commsloop/main.go:136`,
-`tools/desk/cmd/commsgw/deps.go:74-75` and `tools/desk/cmd/deskclaim/claim.go`. Only `commsgw`
+`tools/desk/cmd/commsgw/deps.go:74-75` and `c67cc371:tools/desk/cmd/deskclaim/claim.go`. Only `commsgw`
 uses a directory of its own (`<queue dir>/claims`). `scanloop` (`run.go:185-193` configures its
 loop engine on it, `plan.go:376-382` lists it), `commsloop` (`main.go:103`, `:136`) and the local
 claim verb `deskclaim` (`claimsDir`, `claim.go:30-36`) all use the same `<state dir>/claims`

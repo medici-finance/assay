@@ -17,8 +17,8 @@ import (
 
 // regression: desktools-v2/64
 func TestPerfV3LauncherChildFlow(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "deskclaim")
-	build := exec.Command("go", "build", "-o", bin, "./cmd/deskclaim")
+	bin := filepath.Join(t.TempDir(), "deskclaim-ref")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/deskclaim-ref")
 	build.Dir = filepath.Join("..", "..")
 	if out, err := offlineFixtureGo(t, build).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)

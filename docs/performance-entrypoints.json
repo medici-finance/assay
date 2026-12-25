@@ -181,15 +181,6 @@
       "gap": "Environment-only recorder where present; retain parser/domain ownership until its bounded CLI owner binds the public context."
     },
     {
-      "executable": "deskclaim",
-      "path": "tools/desk/cmd/deskclaim",
-      "module": "tools/desk",
-      "parser_owner": "desktools-v2/33",
-      "parser_state": "exempt",
-      "context": "parsed-to-recorder",
-      "owner": "desktools-v2/64"
-    },
-    {
       "executable": "deskclaim-ref",
       "path": "tools/desk/cmd/deskclaim-ref",
       "module": "tools/desk",
@@ -581,16 +572,6 @@
       "parser_state": "exempt",
       "context": "current-parser-gap",
       "owner": "desktools-v2/24",
-      "gap": "Environment-only recorder where present; retain parser/domain ownership until its bounded CLI owner binds the public context."
-    },
-    {
-      "executable": "desktick",
-      "path": "tools/desk/cmd/desktick",
-      "module": "tools/desk",
-      "parser_owner": "desktools-v2/43",
-      "parser_state": "exempt",
-      "context": "current-parser-gap",
-      "owner": "desktools-v2/43",
       "gap": "Environment-only recorder where present; retain parser/domain ownership until its bounded CLI owner binds the public context."
     },
     {

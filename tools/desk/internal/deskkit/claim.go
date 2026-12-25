@@ -137,8 +137,8 @@ func claimPath(cfg ClaimConfig, item string) string {
 }
 
 // ClaimPath exposes the on-disk path of an item's claim — the SAME sanitized path Acquire
-// writes and IsStale reads — so a read-only consumer (deskclaim stale) can stat and read one
-// claim directly without re-deriving the sanitizer. It is a pure path computation: it
+// writes and IsStale reads — so a read-only consumer can stat and read one claim directly
+// without re-deriving the sanitizer. It is a pure path computation: it
 // touches no file and takes no lock.
 func ClaimPath(cfg ClaimConfig, item string) string {
 	return claimPath(cfg, item)

@@ -131,7 +131,7 @@ Canonical archived indices and done/archive briefs deliberately retain structura
 admission even where the legacy board loader would skip malformed frozen content.
 Unterminated fences, invalid YAML, multiple documents and invisible keys hold the
 whole tree until repaired; the /14 rollout must measure adopter archives before re-pinning.
-The existing deskboard, deskpr, deskclaim and deskevidence calls retain their own
+The existing deskboard, deskpr and deskevidence calls retain their own
 execution/identity/subject checks. The deskboard consuming-boundary test bypasses the
 outer startup/guard and still observes zero dispatch/output effects on incompatibility.
 The actual configured-root consumer also checks every resolved root before reader
@@ -148,7 +148,7 @@ newbrief authoring (/04), milestone acceptance, or release/adoption (/14).
 
 `readercaps/testdata/conformance.json` is shared positive/negative wire data. The named
 production tests are TestReaderCapsCompat, TestStatusgenCapsTruth and
-TestDeskCapsPreflight (deskkit, deskboard, deskevidence, deskclaim and deskpr). TestReaderCapsSchema checks the shape
+TestDeskCapsPreflight (deskkit, deskboard, deskevidence and deskpr). TestReaderCapsSchema checks the shape
 artifact with the existing validator; decoder tests cover stricter duplicate rules.
 TestReaderCapsBoundary checks direct production imports and the compiled dependency closure.
 The single-reader guard uses module-relative paths and has an explicit basename-collision
