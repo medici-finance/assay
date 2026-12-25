@@ -125,7 +125,7 @@ implemented.
 | 4 | check:ci | `cd tools/desk && go test ./cmd/deskevidence/ ./internal/deskkit/ -count=1` | exit 0; every package reports `ok` |
 | 5 | check:ci | `grep -n 'on-behalf-of' plugins/assay/skills/verify-desk/SKILL.md` | at least one match, in the Evidence-landing passage, naming `--dry-run` |
 | 6 | check:ci | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | exit 0; no Cursor-mirror drift reported |
-| 7 | check | `statusgen --root . --consumers --brief desktools-v2/73 --base $(git merge-base origin/main HEAD)` | pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 7 | check | `o=$(mktemp) && git merge-base --is-ancestor d8b64df87c1d94a61ca398fb5371acfe81569f78 HEAD && statusgen --root . --consumers --brief desktools-v2/73 --delivery d8b64df87c1d94a61ca398fb5371acfe81569f78 --base 19ec1644d5d8a1098756ae1d7605dd0d2abfb1b9 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved. Claim, as first written: pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
 | 8 | check | `statusgen --root . --lint` | exit 0; no PROBLEM line names this brief |
 
 Pre-mortem: a parser that differs from the lint's (first rather than last occurrence, or

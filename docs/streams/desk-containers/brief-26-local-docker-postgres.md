@@ -137,7 +137,7 @@ facts:
 | 9 | check +neighbour | `bash tools/cellctl/tests/postgres-verify.sh 9` | exit 0 — the shell-oracle parity holds; no fixture sets the new keys, so no plan line changes |
 | 10 | check | `bash tools/cellctl/tests/postgres-verify.sh 10` | exit 0 — the whole package, including the env-key registry, `set` lever and docs-parity tests |
 | 11 | check | `statusgen --root . --lint` | exit 0 |
-| 11a | check | `statusgen --root . --consumers --brief desk-containers/26` | exit 0 — the `consumers:` routing holds against the branch diff |
+| 11a | check | `o=$(mktemp) && statusgen --root . --consumers --brief desk-containers/26 --delivery bfcfe9a6f0f56673b7590ee2577775a480be0b2d --base 045546c4d0cf02f67e0bb63ea88c2b4f47ea12e8 > "$o" 2>&1; s=$?; grep -e '^summary: ' -e DISPROVED -e COULD-NOT "$o"; test $s -eq 0 && grep -q -E -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reads at least one corroborated and 0 disproved |
 | 12 | gate:model +flow | `bash tools/cellctl/tests/postgres-verify.sh 12` — run on a scratch cell named example-cell, after provisioning it on a throwaway compose project named assay-postgres-scratch (never the operator's) and setting both keys with cellctl set; then, from a shell carrying the composed variables, run psql against the DSN with `select current_user` | the dry-run prints `[dry-run] env` lines for `ASSAY_CELL_DB_DSN` and `PGPASSFILE`, neither containing a password. psql prints `cell_example_cell` without prompting for a password. Record the transcript. No docker or no scratch cell → could-not-check. |
 
 ## Evidence

@@ -151,7 +151,7 @@ facts:
 | 9 | `grep -c 'leak' docs/adopting-assay-gitlab.md` | ≥ 1 — the CI leak-sweep half the pilot found missing is in the runbook |
 | 10 | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskflip/... -run TestMissingLeakGateIsCouldNotCheck -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestMissingLeakGateIsCouldNotCheck[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: a change whose leak-gate verdict is ABSENT is treated as could-not-check by the ready-flip decision, not as a pass; the row fails if absence is silently tolerated |
 | 11 | `grep -c 'leaksweep' docs/streams/forge-neutral/gitlab-ci-half.md` | ≥ 1 — the pipeline-side sweep job is part of the GitLab CI half `forge-neutral/08` templates, not a separate thing an adopter must remember |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/09` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
+| 12 | `o=$(mktemp) && git merge-base --is-ancestor 39ec71f0c7aded876ee4914f384170f976e3f14f HEAD && statusgen --root . --consumers --brief forge-neutral/09 --delivery 39ec71f0c7aded876ee4914f384170f976e3f14f --base 199bd5dd7bc8fbe5ef0c64abbde067dba3bbebb2 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
 
 ## Pre-mortem → detection map
 

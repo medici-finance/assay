@@ -131,7 +131,7 @@ facts:
 | 8 | `cd tools/desk && go test ./cmd/deskwt/... ./cmd/deskflip/... ./cmd/deskboard/... ./cmd/deskclose/... -count=1` | exit 0 — every suite carrying a roster fixture stays green with the legacy unqualified fixtures unmodified |
 | 9 | `grep -c '^[\|] ' docs/streams/forge-neutral/identity.md` | ≥ 2 — the per-forge rendering table and the corroboration table are present as tables, not prose |
 | 10 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestRosterKnownKeySet)$' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestRosterKnownKeySet (" "$o"` | exit 0; the named test reports PASS. Claim, as first written: no new unregistered `ASSAY_*` key; the grammar change rides the existing key so no deployment fails closed on an unknown name |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/02` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
+| 11 | `o=$(mktemp) && git merge-base --is-ancestor b8fd1893e756e7d456f7fa4b33fd226a0a9df7ff HEAD && statusgen --root . --consumers --brief forge-neutral/02 --delivery b8fd1893e756e7d456f7fa4b33fd226a0a9df7ff --base 1f52f6a63a4ccc060ee4d2f60f86d2079e016212 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
 
 ## Pre-mortem → detection map
 

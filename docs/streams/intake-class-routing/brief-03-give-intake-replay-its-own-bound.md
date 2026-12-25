@@ -72,7 +72,7 @@ design-fit:
 | 1 | check:ci +dereference | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReplayCapOwnKnob$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestReplayCapOwnKnob ' "$o")` | exit 0 and the named PASS; the new knob sets the replay bound and its absence keeps today's fallback |
 | 2 | check:ci +neighbour +flow | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReplayCapLeavesBurst$' ./cmd/deskmonitor > "$o" && grep -q -- '--- PASS: TestReplayCapLeavesBurst ' "$o")` | exit 0 and the named PASS; run in the poller's own package, a fresh delta still collapses at the burst bound when the replay knob is set lower |
 | 3 | check:ci | tree | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/scanloop ./cmd/deskmonitor)` | exit 0; output contains "ok" |
-| 4 | check:ci | tree | `statusgen --consumers --brief assay:assay:intake-class-routing:03` | exit 0; output contains "0 disproved" |
+| 4 | check:ci | tree | `statusgen --consumers --delivery 7b24cdc21dc5d6b6fa99ac8c1ad559d7d8225d7f --base ebad098255fdd9bb443f3c2fe2d5df7503ed1740 --brief assay:assay:intake-class-routing:03` | exit 0; output contains "0 disproved" |
 
 Failure modes mapped: the new knob ignored → row 1; the fallback changed for installations that set nothing → row 1's second case; the poller starting to read the replay knob, which would loosen or tighten its burst bound → row 2; a regression in the existing replay or poller tests → row 3. Whether 25 remains the right default is not decided here.
 
