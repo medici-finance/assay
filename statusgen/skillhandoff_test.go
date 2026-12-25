@@ -23,7 +23,7 @@ const (
 	shRepo     = "../"
 )
 
-// shSkills are the files that state the shared context procedure.
+// shSkills are the files that tell a role what to read before it starts.
 var shSkills = []string{
 	"plugins/assay/skills/author-spec/SKILL.md",
 	"plugins/assay/skills/author-brief/SKILL.md",
@@ -209,30 +209,17 @@ func shUnshipped(t *testing.T, text string) []string {
 
 // regression: statusgen/21 Verify row 2 — a skill that names a verb, schema or
 // release statusgen does not ship sends authors to an operation that is not
-// there; each must also keep the manual bootstrap for an unsupported install.
+// there. Context receipts are dropped, so these files need not name the verb any
+// more; TestTheSkillsNameNoDroppedCommand in statusgen/cli keeps them from
+// sending anybody to it.
 func TestSkillsCiteShippedContextVerbs(t *testing.T) {
 	for _, f := range shSkills {
 		b, err := os.ReadFile(filepath.Join(shRepo, f))
 		if err != nil {
 			t.Fatal(err)
 		}
-		text := string(b)
-		if !shVerbRE.MatchString(text) {
-			t.Errorf("%s names no `statusgen context` verb", f)
-		}
-		if bad := shUnshipped(t, text); len(bad) != 0 {
+		if bad := shUnshipped(t, string(b)); len(bad) != 0 {
 			t.Errorf("%s cites what does not ship: %v", f, bad)
-		}
-		if !strings.Contains(strings.ToLower(text), "manual bootstrap") {
-			t.Errorf("%s drops the manual bootstrap for an install without the verb", f)
-		}
-	}
-	for _, f := range shSkills[:2] {
-		b, _ := os.ReadFile(filepath.Join(shRepo, f))
-		for _, w := range []string{"v1.0.55", "v1.0.63", contexthandoff.HandoffSchema, contexthandoff.HandoffSchemaV3} {
-			if !strings.Contains(string(b), w) {
-				t.Errorf("%s does not state the supported version %q", f, w)
-			}
 		}
 	}
 	// The check itself must see a citation that does not ship.

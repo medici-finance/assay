@@ -40,6 +40,8 @@ var scanProblemOther = map[string]string{
 	"eligibilitycli.go|e":        "eligibility notices name graph edges",
 	"notice_report.go|Totals":    "a notice report's counts",
 	"streamview/bindings.go|rep": "binding findings name tracked files and revisions",
+	"cli/lint.go|v":              "a verdict counts the findings of one root: both are numbers",
+	"convert/report.go|r":        "counts, by class and brief, of text the conversion did not read as a fact",
 	"lifecyclepreflight.go|b":    "a preflight brief's problems name board rows and briefs",
 }
 

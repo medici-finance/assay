@@ -31,22 +31,27 @@ func readConfig(env []string) (*Config, []string) {
 	case env != nil:
 		take(env)
 	case strings.EqualFold(os.Getenv("GITHUB_ACTIONS"), "true"):
-		take(os.Environ())
+		for _, k := range trust.KnownRosterKeys() { // a job has variables of its own that also start with ASSAY_
+			if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+				vals[k] = v
+			}
+		}
 	default:
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return &Config{}, []string{err.Error()}
 		}
 		p := filepath.Join(home, rosterFile)
-		if err := errors.Join(ownFile(filepath.Dir(p)), ownFile(p)); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return &Config{}, []string{"there is no roster at ~/" + rosterFile}
-			}
-			return &Config{}, []string{err.Error()}
+		err = errors.Join(ownFile(filepath.Dir(p)), ownFile(p))
+		if errors.Is(err, fs.ErrNotExist) {
+			return &Config{}, []string{"there is no roster at ~/" + rosterFile}
 		}
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			return &Config{}, []string{err.Error()}
+		var raw []byte
+		if err == nil {
+			raw, err = os.ReadFile(p)
+		}
+		if err != nil { // the log of a runner need not say where its home is
+			return &Config{}, []string{strings.ReplaceAll(err.Error(), home+string(filepath.Separator), "~/")}
 		}
 		vals = trust.ParseDotenv(string(raw))
 	}

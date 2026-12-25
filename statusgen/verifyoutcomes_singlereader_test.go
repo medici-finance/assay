@@ -29,6 +29,7 @@ var verifyOutcomesChokePointAllowList = map[string]string{
 	"briefdoc/registers.go":                     "the shared reserved-register name declaration in briefdoc (a string key), moved from load.go — no file I/O",
 	"evaluation/outcomerecord/outcomerecord.go": "statusgen/evaluation/outcomerecord: the shared verification-outcome record codec — the ONE codec and reader for the records, over an io/fs port (it opens no file by path itself; the root adapter in verifyoutcomes.go supplies the fs.FS); moved here from evaluation/outcome.go, which keeps only the pure vocabulary and reductions",
 	"evaluation/coverage_api.go":                "statusgen/evaluation: the bookkeeping-path pattern the pure coverage evaluator exempts from stamping — a string constant, no file I/O (the evaluator opens nothing)",
+	"tree/load.go":                              "the reader of the new packages: it hands the bytes of the old outcome files to statusgen/legacy, the only place that makes sense of them, and writes none; the root package's reader goes with the root package",
 	"main.go":                                   "prose describing the `outcomes` subcommand dispatch and the verifyclosure gate — no file I/O",
 }
 

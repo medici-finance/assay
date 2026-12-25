@@ -68,6 +68,14 @@ The census pattern (kept in sync with `witnessCensusPattern` in `statusgen/witne
 | `statusgen/verifyoutcomes.go` | reads informational fields only | classifies a path as a verify-outcome record or board bookkeeping; reads no field of a record |
 | `statusgen/verifyrun.go` | migrates in statusgen/37 | writes the v1 Runner cell and Evidence row; the v2 writer is statusgen/37 (reader side only here: witnessCells and witnessTreeOf hand the cell to the library) |
 | `statusgen/verifysandbox.go` | reads informational fields only | reads the Result, Command or state cells of a witness row through witnessCells, never the revision or marker |
+| `statusgen/cli/board.go` | reads informational fields only | `board.Runner` is the queue of briefs that wait for a run; not a witness Runner cell |
+| `statusgen/cli/flags.go` | reads informational fields only | declares the `--runner` flag; not a witness Runner cell |
+| `statusgen/cli/run.go` | reads informational fields only | `runner.Runner` is the package that runs checks; writes typed run records, never a Runner cell |
+| `statusgen/cli/write.go` | reads informational fields only | resolves the `--runner` flag to an actor and hands it to the gate; reads no Runner cell |
+| `statusgen/legacy/actor.go` | migrates in statusgen/37 | reads the identity and the commit of a v1 Runner cell for the conversion of old tables; a v2 cell has no commit it can read, and it does not read the reference; goes with the last board that keeps tables |
+| `statusgen/legacy/input.go` | reads informational fields only | names the verify-outcome record in a comment on the bytes it is handed; reads no field itself |
+| `statusgen/legacy/outcome.go` | migrates in statusgen/37 | reads the outcome, the row results, the runner and the revision (`source_sha`, else `sha`) of an old verify-outcome record and pairs it with the Evidence run on the same commit; reads no v2 witness reference; goes with the last board that keeps tables |
+| `statusgen/tree/load.go` | reads informational fields only | finds the old outcome files and hands their bytes to `statusgen/legacy`; reads no field of a record |
 | `tools/desk/cmd/deskdispatch/dispatch.go` | migrates in statusgen/37 | dispatch packet and outcome-record path guidance for the verifier; migrates with the record in statusgen/37 |
 | `tools/desk/cmd/deskdispatch/outcomepath.go` | migrates in statusgen/37 | dispatch packet and outcome-record path guidance for the verifier; migrates with the record in statusgen/37 |
 | `tools/desk/cmd/deskdispatch/prompt.go` | migrates in statusgen/37 | dispatch packet and outcome-record path guidance for the verifier; migrates with the record in statusgen/37 |
@@ -91,6 +99,7 @@ The census pattern (kept in sync with `witnessCensusPattern` in `statusgen/witne
 | `tools/desk/cmd/deskevidence/removesuperseded.go` | migrates in statusgen/37 | verify-outcome record remover (#4823): reads two records' path, brief slot and ts to prove supersession through deskkit's latest-per-brief reading and removes the older by a pinned forge deletion; reads no revision, Runner cell or witness; adopts the witness reference with the record writer in statusgen/37 |
 | `tools/desk/cmd/deskevidence/routeflags.go` | reads informational fields only | names `--outcome-record` as a landing route and lists the command-line flags each route honours; reads no Runner cell, witness record or revision |
 | `tools/desk/cmd/deskevidence/rowattribution.go` | migrates in statusgen/37 | verify-outcome record writer and landing gate; adopts the witness reference in statusgen/37 |
+| `tools/desk/cmd/deskevidence/runrecord.go` | reads informational fields only | names `--outcome-record` in a refusal that points a stream with tables to the older landing; lands typed run records and reads no verify-outcome record |
 | `tools/desk/cmd/deskevidence/verdictgate.go` | reads informational fields only | names `--outcome-record` in its refusal text; reads a brief's board status and the latest VERIFY verdict word of its Evidence through `statusgen evidenceverdict`; never reads a Runner cell, witness record or revision |
 | `tools/desk/cmd/deskevidence/verifiedgate.go` | migrates in statusgen/37 | verify-outcome record writer and landing gate; adopts the witness reference in statusgen/37 |
 | `tools/desk/cmd/deskperf/main.go` | reads informational fields only | usage text naming the verify-outcome register that `deskperf reruns` reads; reads no cell, record or revision itself |

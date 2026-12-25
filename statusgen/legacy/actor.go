@@ -8,7 +8,8 @@ import (
 	"github.com/medici-finance/assay/statusgen/fact"
 )
 
-// stamp is an identity cell: `<who> @ <commit>[+dirty] (qualifier) (qualifier)`.
+// stamp is a cell that says who did something, such as a Runner cell:
+// `<who> @ <commit>[+dirty] (qualifier) (qualifier)`.
 type stamp struct {
 	by          fact.Actor
 	name        string // the identity as written

@@ -29,7 +29,7 @@ type ownerPattern struct {
 }
 
 var witnessOwnerPatterns = []ownerPattern{
-	{id: "runner-at-split", re: regexp.MustCompile(`(Cut|CutPrefix|Index|IndexByte|LastIndex|LastIndexByte|Split|SplitN)\(.*("@"|'@')`), needs: regexp.MustCompile(`Runner|(?i:witness)`)},
+	{id: "runner-at-split", re: regexp.MustCompile(`(Cut|CutPrefix|Index|IndexByte|LastIndex|LastIndexByte|Split|SplitN)\(.*(" ?@ ?"|'@')`), needs: regexp.MustCompile(`Runner|(?i:witness)`)},
 	{id: "schema-marker", re: regexp.MustCompile(`\[w[0-9]+\]|\\\[w`)},
 	{id: "git-tree-read", re: regexp.MustCompile(`ls-tree|hash-object|check-attr`)},
 	{id: "record-field-key", re: regexp.MustCompile(`"(tree_digest|dirty_paths|command_sha256|expect_sha256|class_sha256|output_sha256)"|json:"(tree_digest|dirty_paths|command_sha256|expect_sha256|class_sha256|output_sha256)`)},
@@ -180,6 +180,7 @@ import ("os/exec"; "strings")
 // a second Runner-cell parser, a second tree read, a second record key
 func parse(cell string) string {
 	id, _, _ := strings.Cut(cell, "@")
+	id, _, _ = strings.Cut(id, " @ ")
 	_ = exec.Command("git", "ls-tree", "-r", "HEAD")
 	_ = "tree_digest"
 	return strings.TrimSpace(id) + "[w2]"

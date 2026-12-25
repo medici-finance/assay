@@ -92,6 +92,7 @@ func TestStatusgenOwnerInGated(t *testing.T) {
 var sgOwnerReaders = map[string]string{
 	"hotfixowner_unix.go": "the root-owner check, behind sgUserNSIdentity (TestStatusgenOwnerInGated)",
 	"rosterowner_unix.go": "compares the owner with the caller's own uid, which no namespace remaps apart",
+	"tree/config_unix.go": "the same comparison for the roster the new packages read; it never trusts an owner as root",
 }
 
 // regression: #6768

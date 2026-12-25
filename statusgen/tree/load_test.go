@@ -1044,6 +1044,32 @@ func TestALogNamesNobody(t *testing.T) {
 			t.Errorf("CI=%q: %s", ci, said)
 		}
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GITHUB_ACTIONS", "")
+	p := filepath.Join(home, rosterFile)
+	if err := os.MkdirAll(p, 0o700); err != nil { // a directory where the file belongs
+		t.Fatal(err)
+	}
+	if _, bad := readConfig(nil); len(bad) != 1 || strings.Contains(bad[0], home) || !strings.Contains(bad[0], "~/") {
+		t.Errorf("a roster that does not read: %q", bad)
+	}
+}
+
+// TestAJobHasVariablesOfItsOwn: only roster keys are taken from a runner's environment. A key in
+// the roster itself that nobody knows still refuses all of it.
+func TestAJobHasVariablesOfItsOwn(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("ASSAY_TRUSTED_LOGINS", "ann:5")
+	t.Setenv("ASSAY_DELIVERY_SHA", "0123")
+	t.Setenv("ASSAY_INPUT_DIR", "/x")
+	if c, bad := readConfig(nil); bad != nil || len(c.Trusted) != 1 || c.Opts["ASSAY_INPUT_DIR"] != "" {
+		t.Errorf("%+v %q", c.Trusted, bad)
+	}
+	if c, bad := readConfig([]string{"ASSAY_TRUSTED_LOGINS=ann:5", "ASSAY_INPUT_DIR=/x"}); bad == nil || !c.Bad {
+		t.Error("an unknown key in the roster was taken")
+	}
 }
 
 func TestMergesBesideThisRepository(t *testing.T) {
