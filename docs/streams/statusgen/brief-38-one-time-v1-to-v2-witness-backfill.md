@@ -8,6 +8,7 @@ unblocks: ["statusgen/35"]
 effort: M
 gate: human
 decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068489122"
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 issues: [2026, 3105, 3658]
 schema: brief-v3

@@ -19,6 +19,7 @@ unblocks: []
 effort: M
 gate: human
 decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068494278"
 gate-why: >-
   Adds a CI job under a security-classified workflow path: the leg is staged at
   ci/staged-workflows/windows-ci-leg.yml and a maintainer promotes it into .github/workflows/,

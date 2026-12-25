@@ -15,6 +15,7 @@ unblocks:
 effort: M
 gate: human
 decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068478579"
 risk:
   regulatory: 'yes'
   customer: 'no'

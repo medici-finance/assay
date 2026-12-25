@@ -4,7 +4,7 @@ date: "2026-10-26"
 title: "Judge a verification witness against the read set its run recorded, behind a go compile-input floor"
 consequence: major
 decided-by: "human:<name>"
-ruling: "https://github.com/medici-finance/assay/issues/4512#issuecomment-6420851894"
+ruling: "https://github.com/medici-finance/assay/issues/4512#issuecomment-8067618890"
 alternatives:
   - "Derive an input set for existing go rows from their commands, with no re-run. Ruled out: it releases none of the 36 items held at authoring time, because each has other row shapes or edited or dirty witnesses, and it misses files that tests open at run time, so a stale result can pass."
   - "Add no new mechanism, and have the verify desk re-run the rows at the head of main before each flip. Ruled out: the check is not narrowed, so every unrelated merge still costs a re-run and gate:model briefs stay held at verified."

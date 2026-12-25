@@ -12,6 +12,7 @@ unblocks: ["statusgen/38"]
 effort: L
 gate: human
 decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068486045"
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 issues: [2026, 3105, 3658]
 regression-of: "medici-finance/assay#2304"
