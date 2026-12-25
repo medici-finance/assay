@@ -104,7 +104,7 @@ Default if no answer: none — blocks until answered.
 ## Verify (executable — no prose-only DoD items)
 | # | Command | Expect |
 |---|---------|--------|
-| 1 | `grep -c '^[\|]' docs/streams/forge-gitlab/pilot-report.md` | ≥ 12 — one walked table row per spec §3 control, plus header |
+| 1 | `test "$(grep -c '^[\|]' docs/streams/forge-gitlab/pilot-report.md)" -ge 12` | exit 0 — claim, as first written: 12 or more — one walked table row per spec §3 control, plus header |
 | 2 | `glab api "projects/:id/merge_requests/:iid/approvals"` (ids from the report) | approval by the reviewer service account, author ≠ approver (dereference: live system confirms the report's claim) |
 | 3 | mint token twice via `desktoken --forge gitlab worker`; `curl -s -o /dev/null -w '%{http_code}' -H "PRIVATE-TOKEN: <first>" <api>/user` | `401` — rotated-out token rejected live |
 | 4 | `git log --format='%an' -1 -- STATUS.md` in the pilot tracking repo | the board-writer service account, no other identity |

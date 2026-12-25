@@ -86,11 +86,11 @@ the ruling exists — it is the brief's actual completion condition.
 
 | # | Command | Expect |
 |---|---------|--------|
-| 1 | `test -f docs/harness-portability-ruling.md; echo $?` | `0` |
-| 2 | `grep -c '^RULED:' docs/harness-portability-ruling.md` | exactly `3` — one per decision, none dodged |
-| 2a | **Positive control for row 2** — `grep -c '^RULED-NEVER-WRITTEN:' docs/harness-portability-ruling.md \|\| true` | output `0` — proves the anchored-count probe distinguishes present from absent (same shape row 2 counts; `\|\| true` neutralises grep's exit-1 on the zero-match success path) |
+| 1 | `test -f docs/harness-portability-ruling.md` | exit 0 |
+| 2 | `test "$(grep -c '^RULED:' docs/harness-portability-ruling.md)" -eq 3` | exit 0; exactly three rulings. Claim, as first written: exactly `3` — one per decision, none dodged |
+| 2a | `test -f docs/harness-portability-ruling.md && ! grep -n '^RULED-NEVER-WRITTEN:' docs/harness-portability-ruling.md` | exit 0; no such line. Claim, as first written: output `0` — proves the anchored-count probe distinguishes present from absent (same shape row 2 counts; `\|\| true` neutralises grep's exit-1 on the zero-match success path) |
 | 3 | **BLOCKED (needs Ian)** — each `RULED:` line cites a github.com comment permalink; `gh api` the permalink's comment and check `.user.login` | the maintainer's account for all three. A `RULED:` line whose permalink resolves to any other account (an agent identity is spoofable) is RED, not a formality |
-| 4 | `grep -cE -e '[\|] *runs' -e '[\|] *degrades' -e '[\|] *refuses' docs/harness-portability-ruling.md` | `>= 7` — every bundled skill has a degradation cell for the ruled target set (separate `-e` patterns; `\|` "alternation" inside `-E` is a literal pipe — a grep gotcha logged upstream) |
+| 4 | `test "$(grep -cE -e '[\|] *runs' -e '[\|] *degrades' -e '[\|] *refuses' docs/harness-portability-ruling.md)" -ge 7` | exit 0; at least seven skill rows. Claim, as first written: `7` or more — every bundled skill has a degradation cell for the ruled target set (separate `-e` patterns; `\|` "alternation" inside `-E` is a literal pipe — a grep gotcha logged upstream) |
 | 5 | Decision issue exists: `gh issue list --repo medici-finance/assay --state all --search "harness portability ruling" --json number \| jq length` | `>= 1` |
 
 ## Evidence
