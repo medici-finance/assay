@@ -15,7 +15,10 @@ effort: M
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "The --flow report on service and waiting time is dropped from the rebuilt statusgen (medici-finance/assay#9769), so nothing is left for its checks to test."
 authored: 2026-09-16 by graph-execution authoring session (fable-5.1, author-brief)
 sources:
   - "docs/streams/graph-execution/spec.md §2.6 (the seven durations, CI-slot saturation, gate catch/override, environment identity on every comparison) and §3 (stage-age heuristic row)"
@@ -34,6 +37,14 @@ id: 76e53f95-97ce-4244-9a45-e88cb56244ec
 ---
 
 # Brief 07 — Flow instruments
+
+> **Withdrawn 2026-12-25.** The --flow report on service and waiting time is dropped from the
+> rebuilt statusgen (medici-finance/assay#9769), so nothing is left for its checks to test. Not
+> executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 files: `statusgen/flow.go` (planned), `statusgen/flow_test.go` (planned), `statusgen/testdata/flow/` (planned) — fixture historian + timing + checks JSON, `example-org/*` names only), `statusgen/main.go` (the `--flow` flag and its `--json` / `--since` / `--until` reuse), `statusgen/gatetelemetry.go` (read-only; its report is CONSUMED for the catch/override families), `statusgen/briefefficiency.go` (read-only; its completed-dwell walker is REUSED), `docs/iso9001-mapping.md` (the monitoring-instrument row gains `--flow`), `docs/dependency-graph-design.md` (one paragraph: which instants the lifecycle graph now records), `changelog/graph-execution-07-flow-instruments.md` (planned)

@@ -3,7 +3,7 @@ brief: assay:assay:desk-tools:46
 title: "Reuse accepted verification inputs to stop repeated PASS dispatch"
 why: "Failed and blocked receipts already avoid needless reruns. Successful work still needs a trustworthy input identity so an unchanged PASS can be continued instead of re-verified, while a changed deliverable is checked again."
 wave: 3
-depends: ["desk-tools/45", "statusgen/37"]
+depends: ["desk-tools/45"]
 unblocks: ["desk-tools/47", "desk-tools/51", "verification-handoff/05"]
 effort: M
 gate: human
@@ -37,6 +37,11 @@ consumers:
 ---
 
 # Brief 46 — Reuse accepted verification inputs to stop repeated PASS dispatch
+
+> **Link cut 2026-12-25.** This brief no longer waits for statusgen/37, which is withdrawn. In the
+> rebuilt statusgen (medici-finance/assay#9769) a pass stays valid until its check or the delivery
+> of its brief changes; read the text below with that rule in place of content-bound passes, and
+> correct it before work starts.
 
 ## Context
 

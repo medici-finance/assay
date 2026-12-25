@@ -8,13 +8,18 @@ feathers:
   - ref: "statusgen/40"
     type: ordering-gate
     reason: "The I-2 slice re-routes the protected transition audit, whose chain and combined-correction limits statusgen/40 defines. Landing statusgen/40 first avoids building I-2 on the one-link, one-column limits it replaces. This is a feather (a notice), not a hold: the rest of this brief does not need it."
-unblocks: ["statusgen/38", "desk-tools/46", "statusgen/29", "statusgen/31", "tool-refactoring/11"]
+unblocks: ["statusgen/38"]
 effort: L
 gate: human
+decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068486045"
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 issues: [2026, 3105, 3658]
 regression-of: "medici-finance/assay#2304"
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It writes the content-bound passes that statusgen/36 reads, and that brief is withdrawn with this one."
 outcome: none
 version: 5
 authored: "2026-10-20 by the-desk (design brief for the witness-staleness class)"
@@ -76,6 +81,13 @@ consumers:
 ---
 
 # Brief 37 — Content-bound witness schema v2: the writers and the desk readers
+
+> **Withdrawn 2026-12-25.** It writes the content-bound passes that statusgen/36 reads, and that
+> brief is withdrawn with this one. Not executable.
+>
+> The question to the driver was: may a pass stay valid when a file it names changes later, with a
+> nightly job that repeats the checks instead? The driver's merge of the change that adds this
+> note is the decision. Evidence and stamps below stay as they are.
 
 ## Context
 

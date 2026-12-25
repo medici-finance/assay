@@ -68,12 +68,12 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 32 | [Connect board drift notices to the existing reconciliation owners](brief-32-connect-board-drift-notices-to-the-existing-reconciliation-owners.md) | 1 | M | todo | — | — |
 | 33 | [Drive active notice severity from the existing registry after cleanup](brief-33-drive-active-notice-severity-from-the-existing-registry-after-cleanup.md) | 9 | M | todo | — | — |
 | 34 | [One owned scratch path for Verify rows](brief-34-one-owned-scratch-path-for-verify-rows.md) | 1 | L | todo | — | — |
-| 35 | [Drain actionable notice debt in this repository without rewriting closed records](brief-35-drain-actionable-notice-debt-in-this-repository-without-rewriting-closed-records.md) | 8 | M | todo | — | — |
-| 36 | [Content-bound witness schema v2: the reader and the one digest owner](brief-36-content-bound-witness-schema-v2-reader.md) | 1 | L | implemented | — | — |
-| 37 | [Content-bound witness schema v2: the writers and the desk readers](brief-37-content-bound-witness-schema-v2-writers.md) | 2 | L | todo | — | — |
-| 38 | [One-time v1-to-v2 witness backfill where the witnessed content is still fetchable](brief-38-one-time-v1-to-v2-witness-backfill.md) | 3 | M | todo | — | — |
+| 35 | [Drain actionable notice debt in this repository without rewriting closed records](brief-35-drain-actionable-notice-debt-in-this-repository-without-rewriting-closed-records.md) | 8 | M | withdrawn | — | — |
+| 36 | [Content-bound witness schema v2: the reader and the one digest owner](brief-36-content-bound-witness-schema-v2-reader.md) | 1 | L | withdrawn | — | — |
+| 37 | [Content-bound witness schema v2: the writers and the desk readers](brief-37-content-bound-witness-schema-v2-writers.md) | 2 | L | withdrawn | — | — |
+| 38 | [One-time v1-to-v2 witness backfill where the witnessed content is still fetchable](brief-38-one-time-v1-to-v2-witness-backfill.md) | 3 | M | withdrawn | — | — |
 | 39 | [Board reader library: importable multi-root loader and the whole-board view](brief-39-multi-root-objective-reader.md) | 2 | L | todo | — | — |
-| 40 | [Chain approved acceptance transitions, and let one approval correct a row's Command and Expect](brief-40-chain-approved-acceptance-transitions.md) | 1 | M | implemented | — | — |
+| 40 | [Chain approved acceptance transitions, and let one approval correct a row's Command and Expect](brief-40-chain-approved-acceptance-transitions.md) | 1 | M | withdrawn | — | — |
 | 41 | [Objective projection over the board view: critical path and ranked moves](brief-41-objective-projection-over-the-board-view-critical-path-and-ranked-moves.md) | 3 | M | todo | — | — |
 | 42 | [Queue projections from one board load: next-up, awaiting and brief info](brief-42-queue-projections-from-one-board-load-next-up-awaiting-and-brief-info.md) | 3 | L | todo | — | — |
 | 43 | [Desk read-side consumers call the board library in-process](brief-43-desk-read-side-consumers-call-the-board-library-in-process.md) | 4 | M | todo | — | — |
@@ -84,8 +84,8 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 48 | [Enforce the incident object and its postmortem gate in the register lint](brief-48-enforce-the-incident-object-and-its-postmortem-gate-in-the-register-lint.md) | 1 | M | todo | — | — |
 | 49 | [Read the latest Verify run as data at the verified flip, with a two-direction regression corpus](brief-49-run-scoped-flip-reader.md) | 1 | L | implemented | — | — |
 | 50 | [Declared, path-checked row inputs for admitted verify rows](brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md) | 1 | L | implemented | — | — |
-| 51 | [Qualify future evidence for the delivered read-through coordinator](brief-51-prospective-acceptance-for-the-read-through-coordinator.md) | 1 | L | implemented | — | — |
-| 52 | [Read every Evidence hold through the run-scoped Result-cell reader: close-verify, autoflip, verify-gate card, human-gate witness and acceptance route](brief-52-run-scoped-hold-reader.md) | 2 | L | todo | — | — |
+| 51 | [Qualify future evidence for the delivered read-through coordinator](brief-51-prospective-acceptance-for-the-read-through-coordinator.md) | 1 | L | withdrawn | — | — |
+| 52 | [Read every Evidence hold through the run-scoped Result-cell reader: close-verify, autoflip, verify-gate card, human-gate witness and acceptance route](brief-52-run-scoped-hold-reader.md) | 2 | L | withdrawn | — | — |
 | 53 | [Require independent controls for the read-through coordinator](brief-53-require-independent-controls-for-the-read-through-coordinator.md) | 2 | L | done | 2026-12-19 assay-verifier-app[bot] @ c13fcf2f8172 (on-behalf-of human:ian) (forge-identity) | 2026-12-19 human:reviewer |
 | 54 | [Define check-spec-v1 and the checks lint verb](brief-54-define-check-spec-v1-and-the-checks-lint-verb.md) | 1 | M | todo | — | — |
 | 55 | [Convert legacy Verify rows to check-spec-v1 specs](brief-55-convert-legacy-verify-rows-to-check-spec-v1-specs.md) | 2 | M | todo | — | — |

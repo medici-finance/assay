@@ -5,7 +5,6 @@ why: Independent component tests cannot show that a confident model, a restarted
 wave: 14
 depends:
 - graph-execution/05
-- graph-execution/07
 - graph-execution/14
 - graph-execution/15
 - graph-execution/17
@@ -39,6 +38,10 @@ id: 677d16bd-8d1f-4c11-a92d-4815b1f11991
 ---
 
 # Brief 18 — Offline graph, advice and assurance integration proof
+
+> **Link cut 2026-12-25.** This brief no longer waits for graph-execution/07, which is withdrawn.
+> The --flow report is dropped with it; where the text below names flow figures from that brief,
+> take them out or name another source before work starts.
 
 ## Context
 

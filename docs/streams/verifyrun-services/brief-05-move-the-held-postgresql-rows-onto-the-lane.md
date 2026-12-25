@@ -3,7 +3,7 @@ brief: assay:assay:verifyrun-services:05
 title: Move the held PostgreSQL rows onto the disposable lane (D7)
 why: "Four briefs have Verify rows that read ASSAY_TEST_POSTGRES_DSN and can never be credited by an admitted run. graph-execution/42 waits on graph-execution/41, so until 41's rows run, that chain stays stuck. Each brief gains the service tag through its own human-approved change and then re-runs in the witness Job."
 wave: 3
-depends: ["verifyrun-services/03", "verifyrun-services/04"]
+depends: ["verifyrun-services/03"]
 unblocks: []
 effort: M
 gate: human
@@ -36,6 +36,10 @@ consumers:
 ---
 
 # Brief 05 — Move the held PostgreSQL rows onto the disposable lane (D7)
+
+> **Link cut 2026-12-25.** This brief no longer waits for verifyrun-services/04, which is
+> withdrawn. A change of only the declared settings now needs the ordinary approval of a changed
+> check.
 
 ## Context
 

@@ -50,6 +50,11 @@ id: 3e27b6ba-5b63-4e96-9bd8-7b12836d6b78
 
 # Brief 05 — Drives phase 3: anti-starvation floors + the hard critical tier
 
+> **Ends with the rebuilt statusgen.** The driver was asked on 25 December 2026 whether the
+> critical-security mark may go, and answered yes: the rebuilt statusgen
+> (medici-finance/assay#9769) no longer reads it, so the stamped-security arm below has no effect
+> there. The rest of the critical tier stays.
+
 An **implementation brief**. It builds Phase 3 of the drives feature that the ratified drives design
 specified and a human ratified, stacking on the landed Phase 1 (the additive scoring term + the
 manifest) and Phase 2 (the lifecycle frontier). The ratified design is the settled model; this brief
