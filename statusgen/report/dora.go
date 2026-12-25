@@ -46,11 +46,6 @@ var dora = query{
 	},
 }
 
-// reverted is a step back from delivered to not delivered.
-func (m Move) reverted() bool {
-	return m.From.Rank() >= fact.Implemented.Rank() && (m.To.Rank() < fact.Implemented.Rank() && m.To != fact.Withdrawn)
-}
-
 func intervals(x *Q, kind string) (out items) {
 	for _, i := range x.Intervals {
 		if i.Kind == kind && x.in(i.End) {

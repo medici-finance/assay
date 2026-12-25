@@ -180,7 +180,7 @@ func cmdRunRecord(localFile, repoSlug, owner, name, branch, root string, dryRun 
 		if cur.Exists {
 			ac.successResult = deskkit.ResultNoop
 			ac.detail = fmt.Sprintf("noop: %s is already on %s (sha %s)", target, branch, shortSHA(cur.SHA))
-			fmt.Fprintln(stdout, ac.detail)
+			_, _ = fmt.Fprintln(stdout, ac.detail)
 			return nil
 		}
 	}
@@ -234,7 +234,7 @@ func cmdRunRecord(localFile, repoSlug, owner, name, branch, root string, dryRun 
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, ac.detail)
+	_, _ = fmt.Fprintln(stdout, ac.detail)
 	return nil
 }
 

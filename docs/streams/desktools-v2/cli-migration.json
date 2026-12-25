@@ -693,8 +693,7 @@
       "complexity": "simple",
       "basis": "141 LOC, 7 verbs of its own, 9 flags at c6ce0e345eb3",
       "owner": "desktools-v2/18",
-      "state": "exempt",
-      "reason": "Temporary binary that runs the new statusgen packages beside the released statusgen, for comparing the two; removed when statusgen's own main package calls those packages"
+      "state": "pending"
     },
     {
       "executable": "assay-workflow",

@@ -11,6 +11,7 @@ import (
 
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
@@ -106,7 +107,7 @@ func deriveRunPayload(payload map[string]string, br briefRow, root, repo string,
 		payload["could_not_check"] = "the last run of " + string(e.Brief) + " is dated in the future"
 		return
 	case br.covered:
-		payload["sidecar_outcome"] = "verified"
+		payload["sidecar_outcome"] = evaluation.OutcomeWordVerified
 		return
 	}
 	verdict := briefstore.Verdict(e.Run)
@@ -118,7 +119,8 @@ func deriveRunPayload(payload map[string]string, br briefRow, root, repo string,
 		b = &fact.Blocker{Kind: deskkit.BlockerImplementation}
 	}
 	rec := deskkit.WakeReceipt{Brief: string(e.Brief), BlockerKind: b.Kind}
-	payload["sidecar_outcome"] = map[briefdoc.Verdict]string{briefdoc.VerdictFail: "verify-fail", briefdoc.VerdictBlocked: "blocked"}[verdict]
+	payload["sidecar_outcome"] = map[briefdoc.Verdict]string{
+		briefdoc.VerdictFail: evaluation.OutcomeWordVerifyFail, briefdoc.VerdictBlocked: evaluation.OutcomeWordBlocked}[verdict]
 	if !pendingSHA(e.Commit) {
 		if e.Basis != fact.Recorded {
 			set("fire", "the last run is older than the records and names no commit")

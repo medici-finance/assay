@@ -220,7 +220,7 @@ func printResult(res Result, stdout io.Writer) {
 		verb = "would flip"
 	}
 	if res.NoOp {
-		fmt.Fprintln(stdout, "nothing to reconcile — no stream README Status cell or record changed; no commit, no PR")
+		_, _ = fmt.Fprintln(stdout, "nothing to reconcile — no stream README Status cell or record changed; no commit, no PR")
 		return
 	}
 	fmt.Fprintf(stdout, "%s %d row(s):\n", verb, len(res.Flipped))
@@ -228,8 +228,8 @@ func printResult(res Result, stdout io.Writer) {
 		fmt.Fprintf(stdout, "  %s: %s -> %s (witness %s)\n", f.ID, f.From, f.To, f.Witness)
 	}
 	if res.DryRun {
-		fmt.Fprintf(stdout, "dry-run: %d board file(s) would be committed on %s; nothing was written\n", len(res.Changed), defaultBranch)
+		_, _ = fmt.Fprintf(stdout, "dry-run: %d board file(s) would be committed on %s; nothing was written\n", len(res.Changed), defaultBranch)
 		return
 	}
-	fmt.Fprintf(stdout, "committed %d board file(s) on %s and opened/updated the draft PR\n", len(res.Changed), defaultBranch)
+	_, _ = fmt.Fprintf(stdout, "committed %d board file(s) on %s and opened/updated the draft PR\n", len(res.Changed), defaultBranch)
 }

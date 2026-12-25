@@ -917,7 +917,9 @@ func TestARecordKeepsItsFirstLanding(t *testing.T) {
 			r.git("commit", "-q", "--allow-empty", "--author=m <"+noreply(8, "m")+">", "--date="+date, "-m", "later")
 			r.git("checkout", "-q", "main")
 			r.git("merge", "-q", "--no-ff", "-m", "Merge pull request #13 from o/later", "later")
-			os.Unsetenv("GIT_COMMITTER_DATE")
+			if err := os.Unsetenv("GIT_COMMITTER_DATE"); err != nil {
+				t.Fatal(err)
+			}
 			g := r.load(Options{}).Git
 			for _, p := range []string{first, moved} {
 				if c, in := g.Recorder(p), g.Carrier(p); c == nil || c.Hash != wrote || in == nil || in.PR != 12 {

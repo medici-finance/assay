@@ -38,7 +38,11 @@ func (r repo) asRole(deskgit string, env ...string) (out string, raw bool) {
 	if err := os.Setenv("PATH", path); err != nil {
 		r.Fatal(err)
 	}
-	defer os.Setenv("PATH", old)
+	defer func() {
+		if err := os.Setenv("PATH", old); err != nil {
+			r.Fatal(err)
+		}
+	}()
 	var o, e bytes.Buffer
 	c := &Call{Version: "v9", Ctx: context.Background(), In: strings.NewReader(""), Out: &o, Err: &e, Now: *r.now,
 		Env: append([]string{"PATH=" + path, "HOME=" + os.Getenv("HOME")}, env...)}
