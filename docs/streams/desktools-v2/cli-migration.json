@@ -448,6 +448,16 @@
     },
     {
       "class": "library",
+      "pattern": "statusgen/scaffold/files/pushcred.sh",
+      "reason": "board-push credential functions that the scaffold package embeds and writes into the GitLab CI template; no shebang, never executed as a command"
+    },
+    {
+      "class": "library",
+      "pattern": "statusgen/scaffold/files/boardadd.sh",
+      "reason": "board-staging function (board_add) that the scaffold package embeds and writes into both CI templates; no shebang, never executed as a command"
+    },
+    {
+      "class": "library",
       "pattern": "statusgen/boardadd.sh",
       "reason": "board-staging function (board_add) embedded verbatim in both CI templates statusgen init writes (issue #2915); no shebang, never executed"
     },
@@ -668,6 +678,42 @@
       "complexity": "complex",
       "basis": "74140 LOC, ~85 verbs, ~171 flags at 3ad1ad83c871",
       "owner": "desktools-v2/18",
+      "state": "pending"
+    },
+    {
+      "executable": "sg",
+      "path": "statusgen/cmd/sg",
+      "kind": "go",
+      "module": "statusgen",
+      "release": "none; built from source",
+      "consumers": [
+        "none in-repo (run by hand)"
+      ],
+      "parser": "Go flag: global FlagSet for its own six measuring verbs and one for convert; every other verb goes to the statusgen command line",
+      "complexity": "simple",
+      "basis": "141 LOC, 7 verbs of its own, 9 flags at c6ce0e345eb3",
+      "owner": "desktools-v2/18",
+      "state": "exempt",
+      "reason": "Temporary binary that runs the new statusgen packages beside the released statusgen, for comparing the two; removed when statusgen's own main package calls those packages"
+    },
+    {
+      "executable": "assay-workflow",
+      "path": "workflow/cmd/assay-workflow",
+      "kind": "go",
+      "module": "workflow",
+      "release": "none; built from source",
+      "consumers": [
+        "workflow/README.md",
+        "docs/runtime-adapters.md",
+        "docs/lifecycle.md",
+        "docs/evidence-bundle.md",
+        "spec/workflow-pattern-v1.md",
+        "spec/workflow-instance-v1.md"
+      ],
+      "parser": "map from verb to function, one Go FlagSet per verb in workflow/contract",
+      "complexity": "simple",
+      "basis": "44 LOC, 4 verbs, 10 flags at c6ce0e345eb3",
+      "owner": "desktools-v2/84",
       "state": "pending"
     },
     {
