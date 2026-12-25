@@ -16,7 +16,6 @@ import (
 	"github.com/medici-finance/assay/statusgen/convert"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
-	"github.com/medici-finance/assay/statusgen/legacy"
 	"github.com/medici-finance/assay/statusgen/record"
 	"github.com/medici-finance/assay/statusgen/rules"
 	"github.com/medici-finance/assay/statusgen/scaffold"
@@ -76,6 +75,17 @@ func (c *Call) stops(t *tree.Tree, table []tree.Rule, ids ...fact.ID) stopped {
 	no, rest := gate.Stops(t, ids, slices.DeleteFunc(fs, func(f tree.Finding) bool { return f.Sev != tree.Problem || f.Unknown }))
 	if c.told == nil {
 		c.told = map[string]bool{}
+	}
+	g := gate.New(t)
+	for _, id := range ids {
+		if b := t.ByID[id]; b != nil && table != nil {
+			for _, l := range g.Later(b) {
+				if !c.told[l] {
+					c.told[l] = true
+					c.note("%s: %s", id, l)
+				}
+			}
+		}
 	}
 	for _, f := range rest {
 		if s := text(f); !c.told[s] {
@@ -149,11 +159,7 @@ func move(c *Call) int {
 	case by != "":
 		return c.fail("nobody can say that a brief is %s; use %s", to, by)
 	}
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
-	b, err := c.brief(t, c.Args[0])
+	t, b, err := c.about(want{}, c.Args[0])
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -205,11 +211,7 @@ func verifyFlip(c *Call) int {
 		return c.fail("--sha takes 7 to 40 hex digits of the commit that the run names, not %q", c.Sha)
 	}
 	c.Forge = !c.Offline // only the forge knows whose account ran the checks
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
-	b, err := c.brief(t, c.Brief)
+	t, b, err := c.about(want{}, c.Brief)
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -265,11 +267,7 @@ func (c *Call) held(skips []gate.Skip, id fact.ID) int {
 // closeVerify finishes one brief a human has approved.
 func closeVerify(c *Call) int {
 	c.Forge = !c.Offline
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
-	b, err := c.brief(t, cmp.Or(c.Ref, c.Brief))
+	t, b, err := c.about(want{}, cmp.Or(c.Ref, c.Brief))
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -307,7 +305,7 @@ func rows(t *tree.Tree, e fact.Event, files []record.File) (before, after string
 	raw := string(file)
 	line := func(text string) string {
 		for l := range strings.Lines(text) {
-			if c := legacy.Cells(l); len(c) > 1 && c[0] == b.ID.Num() {
+			if c := fact.Cells(l); len(c) > 1 && c[0] == b.ID.Num() {
 				return strings.TrimRight(l, "\r\n")
 			}
 		}

@@ -78,7 +78,7 @@ func sourced(t *tree.Tree, report emit) {
 		case s.Spec == "":
 			out("spec", "an active stream names the spec it carries out: add spec, or start it as parked.")
 		case i < 0:
-			out("spec", "spec %s was not found under docs.", s.Spec)
+			out("spec", "spec %s was not found under docs or spec.", s.Spec)
 		case t.Docs[i].State != "approved" && t.Docs[i].State != "routed":
 			out("spec", "spec %s is %q: it must be approved before work on it starts.", s.Spec, t.Docs[i].State)
 		}
@@ -98,6 +98,15 @@ func specWaits(t *tree.Tree, report emit) {
 	for _, d := range t.Docs {
 		if d.State == "approved" && !cited(d.Path) {
 			onPath(d.Path, report)("briefs", "it is approved but no brief names it in sources: write the briefs, or mark it routed.")
+		}
+	}
+}
+
+// specLost: an approved document says where its work goes.
+func specLost(t *tree.Tree, report emit) {
+	for _, d := range t.Docs {
+		if d.Lost {
+			onPath(d.Path, report)("routes-to", "it is approved but its header does not say to which stream the work goes: add **Routes-to:** docs/streams/<stream>/.")
 		}
 	}
 }
@@ -151,6 +160,7 @@ var limitRules = []tree.Rule{
 	{ID: "stream-cap", Sev: tree.Notice, Doc: "No more streams run than can be looked after.", Check: capStanding},
 	{ID: "stream-cap-new", Sev: tree.Problem, Doc: "No change starts a stream over the limit.", Check: capNew, Change: true},
 	{ID: "stream-source", Sev: tree.Problem, Doc: "A new stream carries out an approved spec.", Check: sourced, Change: true},
+	{ID: "spec-route", Sev: tree.Problem, Doc: "An approved spec says which stream carries it out.", Check: specLost},
 	{ID: "spec-waits", Sev: tree.Notice, Doc: "Approved specs become briefs.", Check: specWaits},
 	{ID: "word-budget", Sev: tree.Problem, Doc: "What every session reads stays short.", Check: budgets},
 	{ID: "opmetrics-stale", Sev: tree.Notice, Doc: "The load of the operator is measured every day.", Check: loadIsOld},

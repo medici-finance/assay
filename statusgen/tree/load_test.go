@@ -225,6 +225,72 @@ func TestDeclaredFiles(t *testing.T) {
 	}
 }
 
+func TestWhereAnApprovedDocumentGoes(t *testing.T) {
+	r := newRepo(t)
+	r.stream("a")
+	want := map[string]bool{}
+	for p, c := range map[string]struct {
+		text string
+		lost bool
+	}{
+		"docs/none.md":        {"# T\n\n**Status:** approved — go\n\n## More\n\n**Routes-to:** docs/streams/a/\n", true},
+		"docs/empty.md":       {"**Status:** routed\n**Routes-to:**  \n", true},
+		"docs/there.md":       {"**Status:** routed\n**Routes-to:** docs/streams/a/\n", false},
+		"docs/draft.md":       {"**Status:** draft\n", false},
+		"docs/field.md":       {"---\nstatus: approved\n---\n# T\n", false}, // it never opted in
+		"docs/both.md":        {"---\nstatus: approved\n---\n**Status:** draft\n", true},
+		"docs/archive/old.md": {"**Status:** approved\n", false},
+		"spec/a/one.md":       {"**Status:** approved\n\n[gone](nowhere.md)\n", true},
+	} {
+		r.write(p, c.text)
+		want[p] = c.lost
+	}
+	r.commit("x")
+	for _, d := range r.load(Options{Docs: true}).Docs {
+		if lost, ok := want[d.Path]; ok && d.Lost != lost || strings.HasPrefix(d.Path, "spec/") && len(d.Links) > 0 {
+			t.Errorf("%+v", d)
+		}
+		delete(want, d.Path)
+	}
+	if len(want) > 0 {
+		t.Errorf("not read: %v", want)
+	}
+}
+
+// TestADecisionIsWrittenOut: spec/registers-v1.md, 7.3, on aliases and merge keys.
+func TestADecisionIsWrittenOut(t *testing.T) {
+	r := newRepo(t)
+	r.stream("a")
+	bad := map[string]bool{}
+	for id, c := range map[string]struct {
+		text string
+		bad  bool
+	}{
+		"DR-plain":    {"rules:\n- {id: one, statement: \"a * b << c\"}\n", false},
+		"DR-list":     {"alternatives: &x [none]\naccepted: *x\n", false}, // the rules say nothing of these
+		"DR-entry":    {"rules:\n- &r {id: one, statement: s}\n- *r\n", true},
+		"DR-value":    {"title: &t s\nrules:\n- {id: one, statement: *t}\n", true},
+		"DR-whole":    {"other: &x [{id: one}]\nrules: *x\n", true},
+		"DR-supers":   {"other: &x DR-a/b\nrules:\n- {id: one, supersedes: [*x]}\n", true},
+		"DR-merge":    {"rules:\n- &r {id: one}\n- {<<: *r, id: two}\n", true},
+		"DR-top":      {"other: &x {rules: []}\n<<: *x\n", true},
+		"DR-topalias": {"other: &x rules\n*x : []\n", true},
+	} {
+		r.write("docs/streams/decisions/"+id+".md", "---\nid: "+id+"\n"+c.text+"---\n")
+		bad[id] = c.bad
+	}
+	r.commit("x")
+	tr := r.load(Options{})
+	if len(tr.Reg.Decisions) != len(bad) {
+		t.Errorf("%d of %d records were read: %v", len(tr.Reg.Decisions), len(bad), tr.Gaps)
+	}
+	for id, want := range bad {
+		if got := slices.Contains(gapPaths(tr), "docs/streams/decisions/"+id+".md"); got != want {
+			t.Errorf("%s: flagged %v, want %v", id, got, want)
+		}
+	}
+}
+
 func TestRunbooksAndDocState(t *testing.T) {
 	r := newRepo(t)
 	r.stream("a")

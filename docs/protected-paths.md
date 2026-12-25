@@ -100,7 +100,7 @@ catches an edit the check missed, because it reads git history rather than a lab
 ### Recording closure after re-derivation
 
 A delivered brief is closed on checks that somebody other than their author has read. A check that
-changed after the delivery counts only after a person approved the change and the check ran again.
+changed after the delivery counts only after somebody else approved the change and the check ran again.
 
 **In a stream that keeps records** (`docs/streams/<stream>/records/` exists) statusgen holds both
 facts itself. Every run names the hash of each check it ran, so a pass counts only for the check as
@@ -111,12 +111,15 @@ request, with
 statusgen check-change example-stream/01 --reason 3="the flag was renamed"
 ```
 
-It prints the comment with which a person approves the change. The lint and the gate refuse such a
-brief until that comment is there and the check has passed again. No agent can give this approval,
-whatever the brief's risk answers say.
+It prints the comment that approves the change. The lint and the gate refuse such a brief until that
+comment is there and the check has passed again. In a brief with a risk or with `gate: human` a person
+writes it. In any other brief a second agent may, if it neither made the change nor delivered the work. Whoever
+opened the pull request, wrote a commit in it, or is named there as co-author with a GitHub noreply
+address made the change.
+A change that brings work beside the edit of the check always needs a person.
 
-A check that the delivery itself added or changed is **`author-added`**: its pass does not count,
-because whoever did the work may have fitted the check to it. The work can still be merged and the
+A check that the delivery itself added, changed or dropped is **`author-added`**: its pass does not count,
+because whoever did the work may have fitted the check to it. A dropped check holds the whole brief. The work can still be merged and the
 brief be `implemented`. It becomes `verified` when somebody else has read the checks and says so on
 the decision issue or on the pull request that delivered the work:
 
@@ -125,13 +128,16 @@ approve example-stream/01 check-change <digest>
 ```
 
 `statusgen verifyclosure --brief example-stream/01` prints the line with the digest. It covers all
-checks of the brief as they stand, so one line is enough, and a later change of any of them needs a new one. For a
-brief without a risk and without `gate: human` another agent may write it, but only where the label
-rule above does not ask for a person: when the desk or a verifier made the change. statusgen takes
-that from who made the change and not from the label.
+checks of the brief as they stand, so one line is enough, and a later change of any of them needs a new one.
+A person writes it. Only in a brief without a risk and without `gate: human`, whose work the desk or a
+verifier delivered, may another agent do so. statusgen takes that from who delivered it and not from the
+label, which anybody with write access can remove. A check stays `author-added` when somebody changes it
+later, or gives it another number.
 
-A check that changed after a delivery without such an approval on record is **`changed-since`** and
-waits for a person in the same way. In a brief that was delivered in several steps, statusgen looks
+A check that changed or went away after a delivery without such an approval on record is **`changed-since`** and
+waits for the same line. In a brief without a risk and without `gate: human` a second agent may write
+it, as above; when the forge and the history do not show who made each change, or the brief had another stream or
+number at the delivery, a person does. A new title in the file name changes nothing. In a brief that was delivered in several steps, statusgen looks
 at every step and at what happened between them.
 
 **In a stream that still has Verify tables** a brief whose checks never changed closes as before.
@@ -141,8 +147,8 @@ those lines any more: no current statusgen reads them as an authority. Convert t
 with `statusgen migrate records-v1`. The conversion reads the recorded approvals as history. Neither
 the line nor a comment it links to is taken as proof; the gate looks the comment up again.
 
-Whoever drafts an approval drafts it for the person. No tool, agent or label gives one, and merging
-the edit does not either.
+Where a person has to approve, whoever drafts the approval drafts it for them. No tool, agent or label
+gives one, and merging the edit does not either.
 
 ### A rule that came later
 

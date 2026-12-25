@@ -85,18 +85,12 @@ type Gate struct {
 	gaps   map[string]tree.Gap
 	people *tree.Config // who is trusted, as of the base: a change cannot appoint its own approver
 
-	takesRuns  bool // personTakesRuns, for the tests of either position
-	agentsMend bool // agentsMayMend, likewise
-	signOffs   []signOff
-	counted    map[*tree.Brief]Counted
+	signOffs []signOff
+	counted  map[*tree.Brief]Counted
 }
 
-// personTakesRuns: may the word of a mapped person stand where a command could not run, or could not
-// be shown to fail without the work? The owner has not ruled on that. Until then such a check stays open.
-const personTakesRuns = false
-
 func New(t *tree.Tree) *Gate {
-	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), takesRuns: personTakesRuns, agentsMend: agentsMayMend, counted: map[*tree.Brief]Counted{}}
+	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), counted: map[*tree.Brief]Counted{}}
 	if t.Base != nil {
 		g.base, g.people = index(t.Base), t.Base.Config
 	}
@@ -180,6 +174,7 @@ type subject struct {
 	unsettledRead bool
 	uncompared    []Reason // why there may be more of them
 	unapproved    []Reason
+	agentsRead    bool // another agent's word on its checks is enough
 }
 
 // requirement is one row of what a state needs. It binds every state from From on.

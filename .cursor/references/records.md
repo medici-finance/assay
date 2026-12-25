@@ -24,7 +24,8 @@ A stream without that directory works as the role skills describe.
   `expect`, or `target` with the question when a person or a model answers. Write no Verify or Evidence table.
 - `files:` in the frontmatter lists what the brief may change.
 - A pass counts only for a check as it is worded now. Changing a check of a delivered brief needs
-  a person's approval, never an agent's, and the check runs again. Record it in the same pull request with
+  an approval, and the check runs again. A person gives it when the brief has a risk or `gate: human`, or
+  when the change brings work too; else a second agent may, who made neither the change nor the work. Record it in the same pull request with
   `statusgen check-change <stream>/<NN> --reason <id>="<why>"`, which prints the comment that
   approves it. Never write that comment yourself.
 - Run `statusgen --root . --lint` before the pull request.
@@ -34,7 +35,7 @@ A stream without that directory works as the role skills describe.
 - The pull request carries `Brief: <stream>/<NN>`, as before. statusgen records the delivery and
   the move to `implemented` after the merge. Add no record and no status to the branch.
 - A check that you add or change together with the work is `author-added`: its pass does not count
-  until somebody else has read and approved the checks.
+  until a person who did not do the work has read and approved the checks.
 
 ## Reviewer
 
@@ -70,8 +71,9 @@ A stream without that directory works as the role skills describe.
    refuses a record whose run did not have the admitted work, and answers "could not check" when the
    home lacks a commit that the record names or when no check read the work.
    `statusgen verifyrun` asks for the admission itself, also when it is started without deskdispatch, with
-   `--order` or with `--take-over`: nothing runs without one, or with `--root` anywhere but the admitted
-   home. The brief's checkout is never the root, not in a container either.
+   `--order` or with `--take-over`, and refuses a `--root` that is not the admitted home, in a container
+   too. Only the pod's own side, `--ordered`, does not ask: its answer counts only through `--take-over`.
+   For work in another repository no pod can be ordered.
    When a brief has two recorded deliveries here, name the latest with `--delivering-commit`,
    unless the check is about the earlier.
    A check of class `host` may ask for folders of the machine: `host:<name>:ASSAY_INPUT_<NAME>=dir`, or
@@ -90,10 +92,16 @@ A stream without that directory works as the role skills describe.
    commit under test, and the same goes for work delivered in a repository beside it. So run it after
    the merge and after a fetch. Name a listed script, or let the owner add
    the new one to the list; never add it yourself. Or make it a check of class human, which a person
-   accepts with the work. A check of the cluster never runs without the work, so it
-   cannot be the one that must first fail: put that proof into a check that needs no cluster.
-   Give `--grant cluster` only for checks that you have read, and
-   use a login that may do no more than they need.
+   accepts with the work. A check of the cluster never runs without the work, so when it must first
+   fail, only the person in `ASSAY_BLESS_LOGIN` can accept the run as it is, and nobody else the roster
+   maps: the gate prints the line to comment. Where the roster names no such person, nobody can. That line is
+   about this one run, so a newer run needs a new one. A command that did not start because this
+   machine has no login or no service for it can be accepted in the same way, by the digest of the run
+   that says so. The board and the card then say who accepted it and that it did not run, and never
+   call it a pass. After a failure that no counted pass has followed, nobody can accept it: the check
+   has to run again. Never write that line for the person. The list does not stop a check that finds a login
+   on the disk of the machine, because a check of a host or service runs as you. The real limits are
+   who gives `--grant cluster` and how little that login may do.
 2. It prints `record: <path>` and `VERIFY: PASS`, `FAIL`, `UNKNOWN` or `HELD`. The last two are a
    blocked run, never a pass; HELD waits for somebody, such as a person or a missing answer.
 3. The path starts in the checkout that holds the brief. Move the record file out of it, unchanged, and land it with

@@ -22,6 +22,7 @@ import (
 	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/readercaps"
 	"github.com/medici-finance/assay/statusgen/report/milestone"
+	"github.com/medici-finance/assay/statusgen/rules"
 	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/scaffold"
 	"github.com/medici-finance/assay/statusgen/streamview"
@@ -325,15 +326,11 @@ func milestoneReport(c *Call) int {
 	return Yes
 }
 
-// schemas are the brief schemas this build reads, and the first release that read each. An
-// empty one has not been released yet.
-var schemas = []struct{ name, since string }{{"brief-v1", "v0.9.0"}, {"brief-v2", "v1.0.0"}, {"brief-v3", "v1.0.50"}, {"brief-v4", ""}}
-
 // reads is what this build says of itself to other tools.
 func (c *Call) reads() readercaps.Advertisement {
 	var names []string
-	for _, s := range schemas {
-		names = append(names, s.name)
+	for _, s := range rules.Schemas {
+		names = append(names, s.Name)
 	}
 	return readercaps.Advertisement{Schema: readercaps.AdvertisementSchema, Provider: "statusgen", Version: c.Version,
 		Operations: []readercaps.Operation{

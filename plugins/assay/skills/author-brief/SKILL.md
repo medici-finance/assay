@@ -521,7 +521,7 @@ questions is `yes`, `gate` must be `human`; only when all four are `no` may `gat
    (c) Is it code where a subtle implementation error survives the brief's own tests (auth,
        funds, concurrency, safety plumbing)?
    (d) Is this a design brief raised by an error-class trigger? (A recurring defect class, not one symptom, has accrued enough counted instances or merged fixes to be owed a design.)
-   `strong` SHOULD carry a one-line `exec-tier-why` naming the question(s) (lint: PROBLEM if unknown, NOTICE if missing).
+   `strong` SHOULD carry a one-line `exec-tier-why` naming the question(s) (lint refuses an unknown tier and does not ask for the reason).
    **Honest limitation:** statusgen never verifies which model actually ran — pickup-side
    compliance is honor-system self-report; the enforced surface is desk dispatch + the review gate.
 10. **Defense in depth is the DEFAULT design posture.** When a brief's Task has design
@@ -725,7 +725,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-bad-ruling`, `gate-ruling-elsewhere`, `gate-wrong-issue`, `gate-wrong-repo`, `gate-no-decision`, `gate-no-such-comment`, `gate-comment-edited`, `gate-comment-unclear`, `gate-ruling-unbound` | A decision is a person's own unedited words about this revision of this brief, in this repository. | fatal |
 | `gate-bad-status`, `gate-blocked-after-done`, `gate-open-archive`, `gate-not-records`, `gate-generated` | A state is one that the brief may move to, and a file of the board job is written by nobody else. | fatal |
 | `gate-card-edited`, `gate-card-incomplete`, `gate-card-outdated`, `gate-card-remarked`, `gate-card-unread`, `gate-card-app-unknown` | Closing a sign-off card counts only for what the card showed. | fatal |
-| `gate-check-edited`, `gate-change-unproven`, `gate-author-added`, `gate-changed-since` | A check of delivered work changes only with its reason on record and a person's approval, and one that came with the work counts once somebody else has read it. | fatal |
+| `gate-check-edited`, `gate-change-unproven`, `gate-author-added`, `gate-changed-since` | A check of delivered work changes only with its reason on record and the approval of somebody else, and one that the work added, changed or dropped counts once somebody else has read that. | fatal |
 | `gate-checks-mended` | Checks that nobody could read before a change are shown, so that none of them gets lost. | advisory |
 | `gate-conversion` | The change that converts the board is the owner's alone to merge. | fatal |
 | `gate-delivery-mismatch`, `gate-not-landed`, `gate-delivery-unproven`, `gate-delivery-unknown`, `gate-delivery-unread`, `gate-delivery-undecided`, `gate-delivery-elsewhere`, `gate-delivery-unplaced` | A delivery on record is the merge it names, by the author it names, and that merge names the brief. | fatal |
@@ -736,7 +736,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-no-base`, `gate-no-history`, `gate-base-unread`, `gate-change-unread`, `gate-history-unread`, `gate-forge-unread`, `gate-no-repository` | What was not read never counts as a pass. | fatal |
 | `gate-no-delivery`, `gate-no-work`, `gate-only-noted` | A brief counts as delivered only when merged work delivered it. | fatal |
 | `gate-no-witness`, `gate-check-not-run`, `gate-check-stale`, `gate-run-contradicts`, `gate-run-unplaced`, `gate-no-checks` | A verified brief has a run on record that passed every check as it reads now. | fatal |
-| `gate-not-human`, `gate-not-mapped`, `gate-human-unpinned`, `gate-author-unknown` | Whoever approves is a person whom the roster names with their forge id. | fatal |
+| `gate-not-human`, `gate-not-mapped`, `gate-human-unpinned`, `gate-author-unknown`, `gate-not-owner`, `gate-owner-unknown` | Whoever approves is a person whom the roster names with their forge id; a run that lacks its proof only the owner accepts. | fatal |
 | `gate-on-hold`, `gate-hold-dropped`, `gate-holds-unruled`, `gate-sent-back`, `gate-answer-missing`, `gate-answer-edited`, `gate-answer-conditional`, `gate-answer-too-early`, `gate-answer-elsewhere`, `gate-answer-ambiguous` | A hold ends when a person rules on it by name, in an answer that says yes without conditions. | fatal |
 | `gate-own-work`, `gate-actor-forged`, `gate-actor-unknown`, `gate-actor-unlisted`, `gate-actor-unnamed`, `gate-runner-unconfirmed`, `gate-runner-unread`, `gate-no-principal`, `gate-principal-unlisted` | Whoever did the work does not verify it, for themselves or through an app; the forge says who ran the checks. | fatal |
 | `gate-relabel`, `gate-drop`, `gate-flag-lost`, `gate-risk-unanswered`, `gate-risk-label` | The risk of a brief, and with it the need for a person, cannot be edited away. | fatal |
@@ -765,10 +765,12 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `register-link` | A register id links to its own entry. | fatal |
 | `register-loosened` | A finding is not settled or silenced quietly. | fatal |
 | `register-schema` | Every register entry has the fields its register needs. | fatal |
+| `requirement-traced` | Which briefs were traced to a requirement. | advisory |
 | `requirement-waits` | An accepted requirement gets a brief. | advisory |
 | `risk-files-crossread` | Work on a risk path has its risk answers looked at. | advisory |
 | `root-overlap` | Two repositories read together do not claim the same name or stream. | fatal |
 | `rule-cycle` | Among decision rules there is a latest one. | fatal |
+| `spec-route` | An approved spec says which stream carries it out. | fatal |
 | `spec-waits` | Approved specs become briefs. | advisory |
 | `split-flags` | A part of a brief keeps the risk of the whole. | fatal |
 | `stream-cap-new` | No change starts a stream over the limit. | fatal |
@@ -779,6 +781,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `unique-id` | One id names one brief, and one root is one repository. | fatal |
 | `unproven` | Delivered work gets its checks run. | advisory |
 | `unreadable` | The board is not built from files that could not be read. | fatal |
+| `untraced-brief` | In a traced stream, work names the requirement it serves. | advisory |
 | `wave-order` | A brief starts after what it needs. | advisory |
 | `word-budget` | What every session reads stays short. | fatal |
 

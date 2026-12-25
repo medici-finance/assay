@@ -498,7 +498,7 @@ func TestOnlyAHumanClearsAReportedDelivery(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, b := build(f)
-			refused(t, w, b.ID, fact.Done, "approval-too-early")
+			refused(t, w, b.ID, fact.Done, map[bool]string{true: "approval-refused", false: "approval-too-early"}[name == "taken back"])
 		})
 	}
 	t.Run("a proven delivery is no report", func(t *testing.T) {

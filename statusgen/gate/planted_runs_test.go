@@ -35,13 +35,9 @@ func TestWhichRunsAPersonTakes(t *testing.T) {
 	} {
 		w := newWorld()
 		b := w.brief("1", nil)
-		s := taking(w, true).subject(b)
+		s := New(w.Tree).subject(b)
 		if got := s.byPerson(&fact.Event{Basis: c.basis}, c.c, c.r); got != c.want {
 			t.Errorf("%s: %v", name, got)
-		}
-		s = taking(w, false).subject(b)
-		if s.byPerson(&fact.Event{Basis: c.basis}, c.c, c.r) {
-			t.Errorf("%s: and nobody has ruled that a person may", name)
 		}
 	}
 }
@@ -139,24 +135,30 @@ func TestWhoMayReview(t *testing.T) {
 	allowed(t, w, b.ID, fact.Implemented)
 }
 
-// The ruling that agents may approve a changed check is for briefs without a risk alone.
-func TestAgentsMendOnlyPlainBriefs(t *testing.T) {
-	for _, guarded := range []bool{false, true} {
+// Another agent may approve a changed check where no person decides, and where it comes without work.
+func TestWhoseChecksAnAgentMayApprove(t *testing.T) {
+	for name, c := range map[string]struct {
+		guarded bool
+		files   []string
+		want    bool
+	}{
+		"the page alone":     {false, nil, true},
+		"and its script":     {false, []string{"docs/streams/x/verify.d/a.sh"}, true},
+		"and some work":      {false, []string{"app/main.go"}, false},
+		"and a study":        {false, []string{"docs/streams/x/study.md"}, false},
+		"of a guarded brief": {true, nil, false},
+	} {
 		w := newWorld()
-		b := w.brief("1", nil)
-		if guarded {
-			b = w.brief("2", guardedBrief)
-		}
+		b := w.brief("1", func(b *tree.Brief) {
+			if c.guarded {
+				guardedBrief(b)
+			}
+		})
 		w.deliver(b, builder)
 		w = w.branch()
-		g := New(w.Tree)
-		diff := []fact.CheckChange{{Check: "1"}}
-		if s := g.subject(w.ByID[b.ID]); s.agentsMay(diff) {
-			t.Error("nobody has ruled it, and an agent may")
-		}
-		g.agentsMend = true
-		if s := g.subject(w.ByID[b.ID]); s.agentsMay(diff) == guarded {
-			t.Errorf("guarded %v: an agent may: %v", guarded, !guarded)
+		w.push(builder, append(c.files, b.Path)...)
+		if got := New(w.Tree).subject(w.ByID[b.ID]).agentsMay([]fact.CheckChange{{Check: "1"}}); got != c.want {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }

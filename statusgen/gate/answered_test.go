@@ -95,31 +95,79 @@ func TestWhatRanInTheCluster(t *testing.T) {
 	}
 }
 
-// taking is the gate with the owner's ruling, that a person may take a run, given or not.
-func taking(w *world, yes bool) *Gate {
-	g := New(w.Tree)
-	g.takesRuns = yes
-	return g
-}
-
-func judged(t *testing.T, w *world, b *tree.Brief, yes bool, code string) {
-	t.Helper()
-	if v := taking(w, yes).Decide(b.ID, fact.Verified); (v.Result == fact.Pass) != (code == "") || code != "" && !has(v.Reasons, code) {
-		t.Errorf("a person may take it: %v: got %s (%s), want %q", yes, v.Result, codes(v.Reasons), code)
+// Only one person may accept a run that lacks its proof, whoever else the roster maps. A no is
+// everybody's.
+func TestOnlyTheOwnerAcceptsARun(t *testing.T) {
+	for name, c := range map[string]struct {
+		do   func(s accepting, line string)
+		code string
+	}{
+		"the owner":                {do: func(s accepting, line string) { s.say(s.b, ada, line) }},
+		"another mapped person":    {do: func(s accepting, line string) { s.say(s.b, bob, line) }, code: "not-owner"},
+		"both":                     {do: func(s accepting, line string) { s.say(s.b, ada, line); s.say(s.b, bob, line) }},
+		"another says no after it": {do: func(s accepting, line string) { s.say(s.b, ada, line); s.say(s.b, bob, "reject x/01 unshown") }, code: "approval-refused"},
+		"the login of the owner on another account": {do: func(s accepting, line string) {
+			s.Config.Bless.UID = bob.UID
+			s.say(s.b, ada, line)
+		}, code: "not-owner"},
+		"the account of the owner under another login": {do: func(s accepting, line string) {
+			s.Config.Bless.Login = "eve"
+			s.say(s.b, ada, line)
+		}, code: "not-owner"},
+		"the roster names no owner": {do: func(s accepting, line string) {
+			s.Config.Bless = fact.Actor{}
+			s.say(s.b, ada, line)
+		}, code: "owner-unknown"},
+		"the owner has no account id": {do: func(s accepting, line string) {
+			s.Config.Bless.UID = 0
+			s.say(s.b, ada, line)
+		}, code: "owner-unknown"},
+		"an app for the owner": {do: func(s accepting, line string) {
+			by := ada
+			by.For = "ada"
+			s.say(s.b, by, line)
+		}, code: "not-fail-first"},
+		"an app": {do: func(s accepting, line string) { s.say(s.b, verifier, line) }, code: "not-fail-first"},
+		"the owner is not mapped": {do: func(s accepting, line string) {
+			s.Config.Bless = fact.Actor{Login: "cyd", UID: 3, Kind: "human"}
+			s.say(s.b, ada, line)
+		}, code: "owner-unknown"},
+	} {
+		for kind, is := range map[string]fact.CheckResult{"never ran": noLogin, "lacks its proof": {Result: fact.Pass}} {
+			t.Run(name+", "+kind, func(t *testing.T) {
+				s := newAccepting()
+				if is.Result == fact.Pass {
+					s.b.Checks[0].Class, is.Main = "cluster", s.Git.Head
+				}
+				s.run(verifier, is)
+				c.do(s, s.line())
+				g := New(s.Tree)
+				why, _ := g.subject(s.b).found(s.b.Checks[0])
+				if (len(why) == 0) != (c.code == "") || (g.Taken(s.b, s.b.Checks[0]) != nil) != (c.code == "") {
+					t.Fatalf("got %q, want %q", codes(why), c.code)
+				}
+				// A check that never ran says the reason in the words of its own refusal.
+				if c.code != "" && is.Result == fact.Pass && !has(why, c.code) || c.code == "owner-unknown" && !has(why, c.code) {
+					t.Errorf("got %q, want %q", codes(why), c.code)
+				}
+			})
+		}
 	}
 }
 
-// The owner has to rule on it first, and what he then switches on has to keep three conditions:
+func judged(t *testing.T, w *world, b *tree.Brief, code string) {
+	t.Helper()
+	if v := New(w.Tree).Decide(b.ID, fact.Verified); (v.Result == fact.Pass) != (code == "") || code != "" && !has(v.Reasons, code) {
+		t.Errorf("got %s (%s), want %q", v.Result, codes(v.Reasons), code)
+	}
+}
+
+// What a person accepts keeps three conditions, each with a test of its own:
 //   - the card says of such a check that it never ran and who accepted it, and no reader of the
 //     answers can take it for a pass (TestTheCardSaysWhatAPersonTook, and TestAccepted in cards)
 //   - a later real run always takes the place of the acceptance (TestARealRunEndsWhatAPersonTook)
 //   - what does not count lifts nothing: only a run that counts ends a failure
 //     (TestOnlyWhatCountsEndsAFailure)
-func TestNobodyTakesARunYet(t *testing.T) {
-	if New(newWorld().Tree).takesRuns {
-		t.Error("the owner has to rule on this first")
-	}
-}
 
 // accepting is a brief with one risk-bearing check of a host, signed off by a person. run records what
 // the check did, by whom, and line is how a person takes the newest record.
@@ -130,8 +178,17 @@ type accepting struct {
 
 var noLogin = fact.CheckResult{Result: fact.Held, Blocker: &fact.Blocker{Kind: "environment", Ref: "needs a cluster", Lacks: fact.LacksLogin}}
 
-func newAccepting() accepting {
+// owned is a world whose roster names ada as the one whose word authorises. bob is mapped as well.
+func owned() *world {
 	w := newWorld()
+	w.Config.Bless, w.Config.Humans["bob"] = ada, bob
+	return w
+}
+
+var bob = fact.Actor{Login: "bob", UID: 2, Kind: "human"}
+
+func newAccepting() accepting {
+	w := owned()
 	b := w.brief("01", func(b *tree.Brief) {
 		b.Gate, b.Checks[0].Class, b.Checks[0].Tags = "human", "host", []string{"risk-bearing"}
 	})
@@ -180,21 +237,15 @@ func TestTheCardSaysWhatAPersonTook(t *testing.T) {
 			if c.take {
 				s.say(s.b, ada, s.line())
 			}
-			got := taking(s.world, true).Answers(s.b)[0]
+			got := New(s.Tree).Answers(s.b)[0]
 			if got.Code != c.code || (got.By == "ada") != c.take || c.take && (got.Why == "" || got.Fell) {
 				t.Errorf("%+v, want %s", got, c.code)
 			}
-			if off := taking(s.world, false).Answers(s.b)[0]; off.By != "" {
-				t.Errorf("without the ruling: %+v", off)
-			}
 			s.state(s.b, fact.Verified)
 			want := map[bool][]string{true: {c.code}}[c.take]
-			v, despite := taking(s.world, true).Closure(s.b)
+			v, despite := New(s.Tree).Closure(s.b)
 			if (v.Result == fact.Pass) != (c.take || c.code == cards.Passed) || codes(despite) != strings.Join(want, " ") {
 				t.Errorf("the proof: %s (%s) in spite of %v", v.Result, codes(v.Reasons), despite)
-			}
-			if v, _ := taking(s.world, false).Closure(s.b); (v.Result == fact.Pass) != (c.code == cards.Passed) {
-				t.Errorf("the proof, without the ruling: %s (%s)", v.Result, codes(v.Reasons))
 			}
 		})
 	}
@@ -218,9 +269,9 @@ func TestARealRunEndsWhatAPersonTook(t *testing.T) {
 			s := newAccepting()
 			s.run(verifier, noLogin)
 			s.say(s.b, ada, s.line())
-			judged(t, s.world, s.b, true, "")
+			judged(t, s.world, s.b, "")
 			s.run(c.by, c.is)
-			judged(t, s.world, s.b, true, c.code)
+			judged(t, s.world, s.b, c.code)
 		})
 	}
 	// Nor does a second run that did not start bring an older word back.
@@ -229,7 +280,7 @@ func TestARealRunEndsWhatAPersonTook(t *testing.T) {
 	s.run(verifier, fact.CheckResult{Result: fact.Pass, Base: fact.Pass})
 	s.run(verifier, noLogin)
 	s.say(s.b, ada, s.line())
-	judged(t, s.world, s.b, true, "")
+	judged(t, s.world, s.b, "")
 }
 
 func TestOnlyWhatCountsEndsAFailure(t *testing.T) {
@@ -255,14 +306,14 @@ func TestOnlyWhatCountsEndsAFailure(t *testing.T) {
 			c.do(s)
 			s.run(verifier, noLogin)
 			s.say(s.b, ada, s.line())
-			judged(t, s.world, s.b, true, c.code)
+			judged(t, s.world, s.b, c.code)
 		})
 	}
 }
 
 // One line accepts a whole run, so whoever is asked for it hears which checks that is.
 func TestAPersonHearsWhatOneLineAccepts(t *testing.T) {
-	w := newWorld()
+	w := owned()
 	b := w.brief("01", func(b *tree.Brief) {
 		b.Checks[0].Class = "host"
 		for _, id := range []string{"b", "c"} {
@@ -281,7 +332,7 @@ func TestAPersonHearsWhatOneLineAccepts(t *testing.T) {
 	}
 	e.Run.Checks[2].Blocker = &fact.Blocker{Kind: "environment", Ref: "wait for it"}
 	w.add(b, e, e.By)
-	why := taking(w, true).Decide(b.ID, fact.Verified).Reasons
+	why := New(w.Tree).Decide(b.ID, fact.Verified).Reasons
 	i := slices.IndexFunc(why, func(r Reason) bool { return strings.Contains(r.Detail, "unshown") })
 	if i < 0 || !strings.Contains(why[i].Detail, b.Checks[0].ID+", b of") || strings.Contains(why[i].Detail, "b, c") {
 		t.Errorf("%+v", why)
@@ -312,6 +363,7 @@ func TestAPersonTakesWhatTheClusterCannotShow(t *testing.T) {
 		}},
 		"beside a no to another run": {do: func(w *world, b *tree.Brief, line string, _ func()) {
 			w.say(b, ada, "reject x/01 unshown "+another)
+			w.say(b, ada, "approve x/01 delivery") // which the no took back
 			w.say(b, ada, line)
 		}},
 		"no sign-off": {do: func(w *world, b *tree.Brief, line string, _ func()) {
@@ -354,7 +406,7 @@ func TestAPersonTakesWhatTheClusterCannotShow(t *testing.T) {
 		"held without the work":   {base: fact.Held, do: func(w *world, b *tree.Brief, line string, _ func()) { w.say(b, ada, line) }, code: "not-fail-first"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld()
+			w := owned()
 			b := w.brief("01", func(b *tree.Brief) {
 				b.Checks[0].Class, b.Checks[0].Tags, b.Gate = cmp.Or(c.class, "cluster"), []string{"risk-bearing"}, "human"
 			})
@@ -371,16 +423,11 @@ func TestAPersonTakesWhatTheClusterCannotShow(t *testing.T) {
 			}
 			run()
 			line := "approve x/01 unshown " + recordDigest(&b.Events[len(b.Events)-1])
-			if v := taking(w, true).Decide(b.ID, fact.Verified); c.class == "" && c.base == fact.Unknown && !slices.ContainsFunc(v.Reasons, func(r Reason) bool { return r.Owner == "human" && strings.Contains(r.Detail, `"`+line+`"`) }) {
+			if v := New(w.Tree).Decide(b.ID, fact.Verified); c.class == "" && c.base == fact.Unknown && !slices.ContainsFunc(v.Reasons, func(r Reason) bool { return r.Owner == "human" && strings.Contains(r.Detail, `"`+line+`"`) }) {
 				t.Fatalf("it does not print the line: %+v", v)
 			}
 			c.do(w, b, line, run)
-			judged(t, w, b, true, c.code)
-			// Without the ruling nobody's word helps.
-			judged(t, w, b, false, map[bool]string{true: "proves-nothing", false: "not-fail-first"}[c.base == fact.Pass])
-			if taking(w, false).Taken(b, b.Checks[0]) != nil {
-				t.Error("it counts by the word of a person")
-			}
+			judged(t, w, b, c.code)
 		})
 	}
 }
@@ -391,7 +438,7 @@ func TestAPersonHearsWhatWasKnown(t *testing.T) {
 	says := map[string]string{}
 	for _, id := range []string{"1", "1b"} {
 		for _, before := range []fact.Result{fact.Unknown, fact.Fail, fact.Pass} {
-			w := newWorld()
+			w := owned()
 			b := w.brief("01", func(b *tree.Brief) { b.Checks[0].Tags = []string{"risk-bearing"} })
 			w.push(builder)
 			w.deliver(b, builder)
@@ -403,8 +450,8 @@ func TestAPersonHearsWhatWasKnown(t *testing.T) {
 			e = w.result(b, fact.Pass, w.Git.Head)
 			e.Run.Checks[0].Main, e.Run.Checks[0].Base = w.Git.Head, fact.Unknown
 			w.add(b, e, e.By)
-			judged(t, w, b, true, "not-fail-first")
-			why, _, _ := strings.Cut(taking(w, true).Decide(b.ID, fact.Verified).Reasons[0].Detail, "Command")
+			judged(t, w, b, "not-fail-first")
+			why, _, _ := strings.Cut(New(w.Tree).Decide(b.ID, fact.Verified).Reasons[0].Detail, "Command")
 			if says[id+why] != "" {
 				t.Errorf("%s says the same as %s: %q", id+before.String(), says[id+why], why)
 			}
@@ -443,7 +490,7 @@ func TestAPersonTakesWhatDidNotRun(t *testing.T) {
 		"a risk, signed off":   {is: stopped("environment", fact.LacksLogin), by: ada, risk: true, signed: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld()
+			w := owned()
 			b := w.brief("01", func(b *tree.Brief) {
 				if b.Checks[0].Class = cmp.Or(c.class, "host"); c.risk {
 					b.Gate, b.Checks[0].Tags = "human", []string{"risk-bearing"}
@@ -468,39 +515,33 @@ func TestAPersonTakesWhatDidNotRun(t *testing.T) {
 			if c.signed {
 				w.say(b, ada, "approve x/01 delivery")
 			}
-			judged(t, w, b, true, "check-"+c.is.Result.String())
+			judged(t, w, b, "check-"+c.is.Result.String())
 			line := "approve x/01 unshown " + recordDigest(&b.Events[len(b.Events)-1])
-			if says := strings.Contains(taking(w, true).Decide(b.ID, fact.Verified).Reasons[len(taking(w, true).Decide(b.ID, fact.Verified).Reasons)-1].Detail, line); c.code == "" && !c.signed && !says {
+			if says := strings.Contains(New(w.Tree).Decide(b.ID, fact.Verified).Reasons[len(New(w.Tree).Decide(b.ID, fact.Verified).Reasons)-1].Detail, line); c.code == "" && !c.signed && !says {
 				t.Error("it does not print the line")
 			}
 			w.say(b, c.by, line)
-			judged(t, w, b, false, "check-"+c.is.Result.String())
-			if taking(w, false).Taken(b, b.Checks[0]) != nil {
-				t.Error("it counts by the word of a person")
-			}
-			taken := taking(w, true).Taken(b, b.Checks[0])
+			taken := New(w.Tree).Taken(b, b.Checks[0])
 			if (taken != nil) != (c.code == "" || c.code == "no-difference") || taken != nil && (taken.By != "ada" || taken.NotRun == "") {
 				t.Errorf("taken: %+v", taken)
 			}
 			if c.code != "" {
-				judged(t, w, b, true, c.code)
+				judged(t, w, b, c.code)
 				return
 			}
-			judged(t, w, b, true, "")
-			if r, _ := taking(w, true).Counted(b).Covered(); r == fact.Pass {
+			judged(t, w, b, "")
+			if r, _ := New(w.Tree).Counted(b).Covered(); r == fact.Pass {
 				t.Error("it reads as a pass")
 			}
 		})
 	}
 }
 
-// Nobody may take a run, so the word for it means nothing: a no with it is a no to the brief.
-func TestANoToWhatNobodyMayTake(t *testing.T) {
-	for _, no := range []string{"reject x/01 unshown", "hold x/01 unshown", "reject x/01 unshown " + fact.Sum(nil), "reject x/01 unproven"} {
-		w, b := ready()
-		w.say(b, ada, "approve x/1 delivery")
-		allowed(t, w, b.ID, fact.Done)
-		w.say(b, ada, no)
-		refused(t, w, b.ID, fact.Done, "approval-refused")
-	}
+// A word that is no kind of approval narrows nothing: a no with it is a no to the brief.
+func TestANoWithAnyOtherWord(t *testing.T) {
+	w, b := ready()
+	w.say(b, ada, "approve x/1 delivery")
+	allowed(t, w, b.ID, fact.Done)
+	w.say(b, ada, "reject x/01 unproven")
+	refused(t, w, b.ID, fact.Done, "approval-refused")
 }

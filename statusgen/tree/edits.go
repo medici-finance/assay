@@ -87,24 +87,18 @@ func (t *Tree) CheckEdits(ctx context.Context, b *Brief) ([]CheckEdit, error) {
 }
 
 func between(commit string, was, now []fact.Check) (out []CheckEdit) {
-	find := func(l []fact.Check, id string) *fact.Check {
-		if i := slices.IndexFunc(l, func(c fact.Check) bool { return c.ID == id }); i >= 0 {
-			return &l[i]
-		}
-		return nil
-	}
 	same := func(a, b *fact.Check) bool {
 		x, _ := json.Marshal(a.Question())
 		y, _ := json.Marshal(b.Question())
 		return string(x) == string(y) && a.Script == b.Script
 	}
 	for i := range now {
-		if o := find(was, now[i].ID); o == nil || !same(o, &now[i]) {
+		if o := fact.CheckOf(was, now[i].ID); o == nil || !same(o, &now[i]) {
 			out = append(out, CheckEdit{commit, o, &now[i]})
 		}
 	}
 	for i := range was {
-		if find(now, was[i].ID) == nil {
+		if fact.CheckOf(now, was[i].ID) == nil {
 			out = append(out, CheckEdit{commit, &was[i], nil})
 		}
 	}

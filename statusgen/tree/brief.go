@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,6 +103,13 @@ func (b *Brief) fields(f *front) {
 		}
 		b.Withdrawal = w
 	}
+}
+
+// Plans: the brief says that it changes this file.
+func (b *Brief) Plans(file string) bool {
+	return slices.ContainsFunc(b.Files, func(own string) bool {
+		return file == own || strings.HasSuffix(own, "/") && strings.HasPrefix(file, own)
+	})
 }
 
 func (b *Brief) risk(f *front) {
@@ -204,25 +213,57 @@ func (b *Brief) placeholder(f *front, src source, c *Config) {
 }
 
 func (b *Brief) triage(f *front, src source, item string) issueflow.IntakeAssessment {
-	var h issueflow.IntakeHandoff
-	complete := false
-	if name := f.str("handoff"); name != "" && path.Base(name) == name && strings.HasSuffix(name, ".json") {
-		raw, err := src.read(path.Join(path.Dir(b.Path), name))
-		if err == nil {
-			h, err = issueflow.DecodeIntakeHandoff(raw)
-		}
-		if complete = err == nil; !complete {
-			f.bad = append(f.bad, fmt.Sprintf("handoff %s: %v", name, err))
+	h, err := companion(src, b.Path, f.str("handoff"))
+	if err != nil {
+		f.bad = append(f.bad, err.Error())
+	}
+	if h == nil {
+		h = &issueflow.IntakeHandoff{}
+	}
+	return Assess(*h, item, f.str("handoff-opened"), b.Labels, h.Schema != "")
+}
+
+// companion reads the judgment that lies beside a record: nil when the record names none. Only a
+// file of the same folder is read, and no link that leads out of it is followed.
+func companion(src source, owner, name string) (*issueflow.IntakeHandoff, error) {
+	if name == "" {
+		return nil, nil
+	}
+	if path.Base(name) != name || path.Ext(name) != ".json" {
+		return nil, fmt.Errorf("handoff %q must be the name of a .json file beside it", name)
+	}
+	read := func() ([]byte, error) { return src.read(path.Join(path.Dir(owner), name)) }
+	if d, ok := src.(*disk); ok {
+		read = func() ([]byte, error) {
+			dir, err := os.OpenRoot(filepath.Join(d.root, path.Dir(owner)))
+			if err != nil {
+				return nil, err
+			}
+			defer func() { _ = dir.Close() }()
+			return dir.ReadFile(name)
 		}
 	}
-	c := issueflow.CandidateForLabels(issueflow.Candidate{}, b.Labels)
-	for _, l := range b.Labels {
+	raw, err := read()
+	if err != nil {
+		return nil, fmt.Errorf("handoff %s: %w", name, err)
+	}
+	h, err := issueflow.DecodeIntakeHandoff(raw)
+	if err != nil {
+		return nil, fmt.Errorf("handoff %s: %w", name, err)
+	}
+	return &h, nil
+}
+
+// Assess is what a judgment comes to on one source event. complete says that all of it was read.
+func Assess(h issueflow.IntakeHandoff, item, opened string, labels []string, complete bool) issueflow.IntakeAssessment {
+	c := issueflow.CandidateForLabels(issueflow.Candidate{}, labels)
+	for _, l := range labels {
 		l = strings.ToLower(strings.TrimSpace(l))
 		c.Excluded = c.Excluded || slices.Contains(notWork, l)
 		c.DecisionOwed = c.DecisionOwed || slices.Contains(decisionOwed, l)
 		c.HelpWanted = c.HelpWanted || l == "help wanted"
 	}
-	in := issueflow.IntakeFacts{Item: item, Opened: f.str("handoff-opened"), Complete: complete, Candidate: c}
+	in := issueflow.IntakeFacts{Item: item, Opened: opened, Complete: complete, Candidate: c}
 	if h.Verification != nil {
 		in.Verification = issueflow.HandoffFacts{Source: h.Verification.Source}
 	}

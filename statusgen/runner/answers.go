@@ -41,7 +41,7 @@ func (r Runner) Answers(ctx context.Context, commit string, checks []fact.Check,
 		V       int    `json:"v"`
 		Answers []said `json:"answers"`
 	}
-	if err := decode(file, &in); err != nil {
+	if err := fact.Strict(file, &in); err != nil {
 		return nil, err
 	}
 	if in.V != 1 || len(in.Answers) == 0 {

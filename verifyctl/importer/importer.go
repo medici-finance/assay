@@ -1,9 +1,11 @@
-// Package importer converts the rows of a brief's Verify table into check files. It
-// converts only what it understands in full; every other row is listed with a reason.
+// Package importer converts what a brief asks into check files: the checks in its front
+// matter or, where it has none there, the rows of its Verify table. It converts only what it
+// understands in full; every other row is listed with a reason. Below, a row is either.
 package importer
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -15,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,6 +27,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/fact"
 
 	"github.com/medici-finance/assay/verifyctl/api/v1alpha1"
 	"github.com/medici-finance/assay/verifyctl/check"
@@ -115,21 +119,32 @@ type tableRow struct {
 	id     string // "" if the line has none
 	digest string
 	parsed *briefdoc.VerificationRow // nil if that reader leaves the line out
+	typed  *fact.Check               // set instead when the row is a check in the front matter
 }
 
-// verifyRows reads the Verify section with statusgen's own reader, one line at a time,
+// verifyRows reads the checks of the front matter. A brief without any there has its Verify
+// section read, with statusgen's own reader, one line at a time,
 // so that a line the reader leaves out is still seen: one with no command and no
 // expectation, or one in a numbered table whose columns have other names.
 func verifyRows(text string) ([]tableRow, error) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	if strings.HasPrefix(text, "---\n") {
-		_, body, err := briefdoc.Split(text)
+	var rows []tableRow
+	if first, _, _ := strings.Cut(text, "\n"); strings.TrimSpace(first) == "---" {
+		checks, typed, err := briefdoc.Checks(text)
 		if err != nil {
 			return nil, fmt.Errorf("the front matter cannot be read: %w", err)
 		}
-		text = body
+		for _, c := range checks {
+			rows = append(rows, tableRow{id: c.ID, digest: digest("check", c.Hash()), typed: &c})
+		}
+		if typed && len(rows) == 0 {
+			return nil, errors.New("the brief states an empty list of checks")
+		}
+		if typed {
+			return rows, nil
+		}
+		_, text, _ = briefdoc.Split(text)
 	}
-	var rows []tableRow
 	header, num := "", -1
 	for _, line := range strings.Split(briefdoc.Section(text, "Verify", true), "\n") {
 		line = strings.TrimSpace(line)
@@ -325,24 +340,25 @@ func Differs(c v1alpha1.Check, brief string) (string, error) {
 
 // convert applies the row's amendment, if there is one, and reads the result.
 func (im *Importer) convert(t tableRow) (v1alpha1.Check, []Reason) {
-	if t.parsed == nil {
+	if t.parsed == nil && t.typed == nil {
 		return v1alpha1.Check{}, []Reason{{"command", "the row is empty, or its table has no Command column"}}
 	}
-	r := *t.parsed
-	intent := r.Expect
-	r.Command, r.Expect = strings.ReplaceAll(r.Command, `\|`, "|"), strings.ReplaceAll(r.Expect, `\|`, "|")
 	var amended []string
 	a := im.Amend[t.id]
 	if a.Command != "" {
-		r.Command, r.ProseLed = a.Command, ""
 		amended = append(amended, "command")
 	}
 	if a.Expect != "" {
-		r.Expect = a.Expect
 		amended = append(amended, "expect")
 	}
-	c, why := im.row(r)
-	c.Intent = strings.TrimSpace(strings.ReplaceAll(intent, `\|`, "|"))
+	var q question
+	if t.typed != nil {
+		q = im.typed(*t.typed, a)
+	} else {
+		q = cells(*t.parsed, a)
+	}
+	c, why := im.build(t.id, q)
+	c.Intent = strings.TrimSpace(q.intent)
 	if len(amended) > 0 {
 		c.Amended = strings.Join(amended, " and ") + ": " + strings.TrimSpace(a.Reason)
 	}
@@ -368,38 +384,65 @@ func lint(c v1alpha1.Check) error {
 	return check.Validate(name, s)
 }
 
-func (im *Importer) row(r briefdoc.VerificationRow) (v1alpha1.Check, []Reason) {
-	var why []Reason
-	add := func(kind, format string, a ...any) { why = append(why, Reason{kind, fmt.Sprintf(format, a...)}) }
+// question is a row in the terms of a check. command is empty when the row has none to run.
+type question struct {
+	command, intent string
+	want            expectation
+	repos           []string // directories under /src that it says it reads
+	timeout         time.Duration
+	why             []Reason // why it cannot be converted
+}
+
+func (q *question) no(kind, format string, a ...any) {
+	q.why = append(q.why, Reason{kind, fmt.Sprintf(format, a...)})
+}
+
+func (q *question) expect(cell string) {
+	var err error
+	if q.want, err = readExpect(cell); err != nil {
+		q.no("expect", "%v", err)
+	}
+}
+
+// cells reads a row of a table.
+func cells(r briefdoc.VerificationRow, a Amendment) question {
+	q := question{command: strings.ReplaceAll(r.Command, `\|`, "|"), intent: strings.ReplaceAll(r.Expect, `\|`, "|")}
+	expect := cmp.Or(a.Expect, q.intent)
+	if a.Command != "" {
+		q.command, r.ProseLed = a.Command, ""
+	}
 	switch r.ExecClass {
 	case "", "check", "check:ci":
 	case "gate:human":
-		add("person", "class %s: a person decides", r.ExecClass)
+		q.no("person", "class %s: a person decides", r.ExecClass)
 	case "gate:model":
-		add("model", "class %s: a model decides", r.ExecClass)
+		q.no("model", "class %s: a model decides", r.ExecClass)
 	case "check:cluster":
-		add("live", "class %s: needs a live cluster", r.ExecClass)
+		q.no("live", "class %s: needs a live cluster", r.ExecClass)
 	default:
-		add("command", "unknown class %q", r.ExecClass)
+		q.no("command", "unknown class %q", r.ExecClass)
 	}
 	if env := briefdoc.NormalizeRowID(r.EnvCell); env != "" && env != "tree" {
-		add("live", "the Env cell asks for %s", env)
+		q.no("live", "the Env cell asks for %s", env)
 	}
 	if sh := briefdoc.NormalizeRowID(r.ShellCell); sh != "" && sh != "sh" {
-		add("tool", "needs the shell %s", sh)
+		q.no("tool", "needs the shell %s", sh)
 	}
-	command := r.Command
 	switch {
-	case strings.TrimSpace(command) == "":
-		add("command", "the Command cell has no single command")
+	case strings.TrimSpace(q.command) == "":
+		q.no("command", "the Command cell has no single command")
 	case r.ProseLed != "":
-		add("command", "%s", r.ProseLed)
+		q.no("command", "%s", r.ProseLed)
+		q.command = ""
 	}
-	want, err := readExpect(r.Expect)
-	if err != nil {
-		add("expect", "%v", err)
-	}
-	if strings.TrimSpace(command) == "" || r.ProseLed != "" {
+	q.expect(expect)
+	return q
+}
+
+func (im *Importer) build(id string, q question) (v1alpha1.Check, []Reason) {
+	command, want, why := q.command, q.want, q.why
+	add := func(kind, format string, a ...any) { why = append(why, Reason{kind, fmt.Sprintf(format, a...)}) }
+	if strings.TrimSpace(command) == "" {
 		return v1alpha1.Check{}, why
 	}
 
@@ -410,13 +453,16 @@ func (im *Importer) row(r briefdoc.VerificationRow) (v1alpha1.Check, []Reason) {
 
 	c := v1alpha1.Check{APIVersion: v1alpha1.CheckAPIVersion, Lane: "offline", Image: im.Image,
 		Sources: []v1alpha1.CheckSource{{Repo: im.Repo, At: "subject", Path: home}}, Discriminates: "base"}
-	c.Run.Timeout = metav1.Duration{Duration: im.Timeout}
+	c.Run.Timeout = metav1.Duration{Duration: cmp.Or(q.timeout, im.Timeout)}
 	if argv, env, ok := literal(command); ok {
 		c.Run.Argv, c.Run.Env, c.Run.Shell = argv, env, check.Inline(argv)
 	} else {
 		c.Run.Argv, c.Run.Shell = []string{"bash", "-o", "pipefail", "-c", command}, true
 	}
 
+	for _, repo := range q.repos {
+		a.repos[repo] = true
+	}
 	delete(a.repos, name)
 	for _, repo := range slices.Sorted(maps.Keys(a.repos)) {
 		s, ok := im.Siblings[repo]
@@ -468,13 +514,13 @@ func (im *Importer) row(r briefdoc.VerificationRow) (v1alpha1.Check, []Reason) {
 	}
 	c.Expect.Exit = want.exit
 	out := want.out
-	if out.Equals != nil || out.Regex != "" || out.Lines != "" || out.Number != "" || len(out.Contains)+len(out.Absent) > 0 {
+	if !reflect.ValueOf(out).IsZero() {
 		c.Expect.Output = &out
 	} else if a.echoes && want.exit == 0 {
 		add("command", "the command ends in an echo, so it exits 0 whatever happened, and the Expect cell names no output")
 	}
 
-	if g := strings.TrimSpace(im.Guards[r.ID]); g != "" {
+	if g := strings.TrimSpace(im.Guards[id]); g != "" {
 		c.Discriminates, c.GuardReason = "guard", g
 	} else if a.pinned {
 		add("guard", "is about fixed commits: at the base it fails only because they are not there yet, which proves nothing. Give it a -guard reason")

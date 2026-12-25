@@ -56,7 +56,7 @@ func (p *page) briefLink() string {
 // acceptance is what a person needs to decide, and folded below it what the decision rests on.
 func acceptance(p *page) string {
 	typed, others := tree.SplitTyped(asked(p.Brief, p.design))
-	head := p.head() + "## " + tree.Plain(p.Title) + "\n\n**" + what(typed, p.design, counted(p.gate.Answers)) + "**\n\n" + questions(typed, others, p.asks(), p.designLink) + p.reason() + part("Results", strings.TrimSpace(p.unshown()+results(p.Checks, p.gate.Answers)))
+	head := p.head() + "## " + tree.Plain(p.Title) + "\n\n**" + what(typed, p.design, counted(p.gate.Answers)) + "**\n\n" + questions(typed, others, p.asks(), p.designLink) + p.reason() + p.rulingLines() + part("Results", strings.TrimSpace(p.unshown()+results(p.Checks, p.gate.Answers)))
 	why := ""
 	if full := flat(p.GateWhy); full != lead(full) {
 		why = words(full) + "\n\n"
@@ -75,7 +75,7 @@ func acceptance(p *page) string {
 		links += "- [The code the checks ran on](" + p.gate.VerifyURL + ")\n"
 	}
 	return fit(head, []string{
-		fold("Approve by comment instead", p.line(len(typed) > 0)), fold("Links", links), fold("All the reasons", why), fold("Trade-offs", words(p.trades)), fold("Commands and outputs", strings.TrimSpace(p.verify+"\n\n"+p.evidence)),
+		p.rulingTexts(), fold("Approve by comment instead", p.line(len(typed) > 0)), fold("Links", links), fold("All the reasons", why), fold("Trade-offs", words(p.trades)), fold("Commands and outputs", strings.TrimSpace(p.verify+"\n\n"+p.evidence)),
 	}, "", p.link)
 }
 
@@ -448,7 +448,7 @@ func cut(s string, limit int, link string) string {
 		end += len(l)
 	}
 	kept := s[:end]
-	return kept + closers(kept) + fmt.Sprintf("\n\n> **Cut here:** this section was cut to %d of its %d characters to keep this issue under the forge's %d-character body limit. The full text is in the brief at this commit: %s\n\n",
+	return kept + closers(kept) + fmt.Sprintf("\n\n> **Cut here:** this section was cut to %d of its %d characters to keep this issue under the forge's %d-character body limit. The full text is behind the links above, or in the brief at this commit: %s\n\n",
 		size(kept), total, forgeLimit, link)
 }
 

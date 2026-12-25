@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://medici-finance.github.io/assay/schemas/workflow-pattern-v1.json",
   "title": "workflow-pattern-v1",
-  "description": "Machine-readable contract for a workflow-pattern-v1 document (spec/workflow-pattern-v1.md). A pattern is a small directed graph of nodes and edges: each node is a durable-boundary execution contract (kind, role, inputs, outputs, evidence, effects, budget, outcomes); `risk-input` maps a risk-class verdict to the mandatory gate nodes it requires; `join` names the node carrying the integration check. This contract is DESCRIPTIVE of the per-file, frontmatter-shape rules only: required keys, field types, and closed value sets. It deliberately does NOT encode the cross-field rules `statusgen patterns --lint` owns (a node's effect kind must be permitted for its role; a node whose evidence includes `review` must have a role distinct from every node that produced its inputs; `join` must name a `check` node) — those need the pattern's own edges and node graph resolved, which a per-value schema cannot express. Where the two would disagree the schema is the LOOSER of the two on purpose.",
+  "description": "Machine-readable contract for a workflow-pattern-v1 document (spec/workflow-pattern-v1.md). A pattern is a small directed graph of nodes and edges: each node is a durable-boundary execution contract (kind, role, inputs, outputs, evidence, effects, budget, outcomes); `risk-input` maps a risk-class verdict to the mandatory gate nodes it requires; `join` names the node carrying the integration check. This contract is DESCRIPTIVE of the per-file, frontmatter-shape rules only: required keys, field types, and closed value sets. It deliberately does NOT encode the cross-field rules `assay-workflow patterns --lint` owns (a node's effect kind must be permitted for its role; a node whose evidence includes `review` must have a role distinct from every node that produced its inputs; `join` must name a `check` node) — those need the pattern's own edges and node graph resolved, which a per-value schema cannot express. Where the two would disagree the schema is the LOOSER of the two on purpose.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "pattern", "version", "risk-input", "nodes", "edges", "join"],
@@ -233,7 +233,7 @@
       }
     },
     "join": {
-      "description": "The node id carrying the integration check. MUST name a `check`-kind node (`statusgen patterns --lint`'s `pattern-join-not-check` rule).",
+      "description": "The node id carrying the integration check. MUST name a `check`-kind node (`assay-workflow patterns --lint`'s `pattern-join-not-check` rule).",
       "type": "string"
     }
   }

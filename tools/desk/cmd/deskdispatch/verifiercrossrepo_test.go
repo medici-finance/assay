@@ -240,6 +240,7 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", helperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("GITHUB_ACTIONS", "true") // statusgen takes the roster of this test from the environment only there
 			t.Setenv("ASSAY_CROSS_CHECKER", "1")
 			t.Setenv("ASSAY_CROSS_API", gh.srv.URL)
 			t.Setenv("ASSAY_CROSS_ROOT", source)
@@ -309,6 +310,14 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 				}
 			}
 			t.Setenv(deskkit.RootsEnv, "example-org/source="+source)
+			// A pod reads no other repository, so its answer could never be taken over.
+			order := filepath.Join(t.TempDir(), "order.json")
+			if out, err := execute("--root", source, "--brief", brief, "--image", container[3], "--order", order); err == nil || !strings.Contains(string(out), "example-org/source") {
+				t.Fatalf("a pod was ordered for work in another repository: %v %s", err, out)
+			}
+			if _, err := os.Stat(order); !os.IsNotExist(err) {
+				t.Fatal("a refused order was written")
+			}
 			// An explicit --root naming the home is the same run as the default.
 			if out, err := execute("--root", source, "--brief", brief, "--dry-run"); err != nil {
 				t.Fatalf("admitted Verify with --root at the home: %v %s", err, out)
@@ -325,7 +334,7 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 			}
 			deliverableHead := crossDispatchGit(t, source, "rev-parse", "HEAD")
 			ran, record := takeRunRecord(t, br, brief)
-			work := fact.Beside{Repo: "source", Commit: deliverableHead}.Sealed() // no roster file says that the reader may know it
+			work := fact.Beside{Repo: "source", Commit: deliverableHead} // the tracking repository is private, so it may name it
 			if ran.Commit != rev || ran.Run.Verdict != fact.Pass || !slices.Equal(ran.Run.Checks[0].Repos, []fact.Beside{work}) {
 				t.Fatalf("the record does not bind %s and %s: %+v", rev, deliverableHead, ran.Run)
 			}

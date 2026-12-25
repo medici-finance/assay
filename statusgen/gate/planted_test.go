@@ -207,7 +207,9 @@ func TestEveryEditorOfTheChecks(t *testing.T) {
 	}{
 		"an earlier commit touched the brief":        {true, ada, "docs/streams/x/brief-1.md", "own-approval"},
 		"an earlier commit touched something else":   {true, ada, "docs/other.md", ""},
-		"nothing is delivered, and it is their work": {false, reviewer, "app/main.go", "own-approval"},
+		"nothing is delivered, and it is their work": {false, reviewer, "docs/streams/x/brief-2.md", "own-approval"},
+		"the same change brings the work":            {false, ada, "app/main.go", "own-approval"},
+		"and another agent approves it":              {false, reviewer, "app/main.go", "needs-second"},
 	} {
 		w := newWorld()
 		b := w.brief("1", func(b *tree.Brief) { b.Design = "DR-a" })

@@ -169,7 +169,12 @@ func (s *subject) latest(c fact.Check, runs []*fact.Event) ([]Reason, *fact.Even
 					} else if bad := s.credit(e, c, r); len(bad) == 0 {
 						return nil, e
 					} else {
-						res[0].Detail += "; " + bad[0].Detail
+						for _, b := range bad {
+							res[0].Detail += "; " + b.Detail
+						}
+						if bad[0].Code == "owner-unknown" {
+							res = append(res, bad[0])
+						}
 					}
 				}
 				return res, by
@@ -772,7 +777,7 @@ func Deliveries(t *tree.Tree) map[int][]fact.ID {
 
 // byPerson: only a person can take this run for what it is.
 func (s *subject) byPerson(e *fact.Event, c fact.Check, r fact.CheckResult) bool {
-	return s.takesRuns && e.Basis == fact.Recorded && (idle(c, r) || s.flags.failsFirst(c) && r.Result == fact.Pass && r.Base == fact.Unknown && inCluster(c))
+	return e.Basis == fact.Recorded && (idle(c, r) || s.flags.failsFirst(c) && r.Result == fact.Pass && r.Base == fact.Unknown && inCluster(c))
 }
 
 // idle: the command did not start, because the runner had no login for it or not the machine.
@@ -808,9 +813,15 @@ func inCluster(c fact.Check) bool {
 // takes is a person's yes to a run as it is, by the digest of its record. That names the commit of all
 // that ran, so whatever changes needs another yes. It is no proof, and fell does not count it.
 func (s *subject) takes(e *fact.Event) (*proven, []Reason) {
+	owner := s.people.Bless
+	if s.people.Owner() == "" {
+		return nil, unknown("owner-unknown", "operator", "only the person in ASSAY_BLESS_LOGIN may accept such a run, and the roster read here sets none, or does not name them in ASSAY_HUMAN_LOGIN_MAP")
+	}
 	return s.approve(scopeUnshown, false, func(p proven) []Reason {
 		if p.bound != recordDigest(e) {
 			return fail("approval-elsewhere", "human", "the comment is about another run")
+		} else if p.by.UID != owner.UID || !strings.EqualFold(p.by.Login, owner.Login) {
+			return held("not-owner", "human", p.by.Login+" may not accept such a run: only "+owner.Login+" may, the person in ASSAY_BLESS_LOGIN")
 		}
 		return nil
 	})
@@ -852,6 +863,9 @@ func (s *subject) takenUnshown(e *fact.Event, c fact.Check, r fact.CheckResult, 
 	p, why := s.takes(e)
 	if p != nil {
 		return nil
+	} else if s.people.Owner() == "" {
+		why[0].Detail = about + why[0].Detail
+		return why
 	}
 	why = slices.DeleteFunc(why, func(r Reason) bool { return r.Code == "approval-elsewhere" }) // of the run before, most likely
 	says := ""
@@ -895,7 +909,7 @@ func (s *subject) takenUnshown(e *fact.Event, c fact.Check, r fact.CheckResult, 
 		also = ". That one line accepts the checks " + strings.Join(with, ", ") + " of the run"
 	}
 	return append(held("not-fail-first", "human", about+says+what+"Command: "+c.Run+". Expected: "+strings.Join(expected, "; ")+". Result: "+got+
-		". To accept this run as it is, a mapped person comments \"approve "+string(s.b.ID)+" "+scopeUnshown+" "+recordDigest(e)+"\" on the decision issue or the pull request that delivered the work"+also), why...)
+		". To accept this run as it is, "+s.people.Bless.Login+", and nobody else, comments \"approve "+string(s.b.ID)+" "+scopeUnshown+" "+recordDigest(e)+"\" on the decision issue or the pull request that delivered the work"+also), why...)
 }
 
 // failsFirst: the check must be shown to fail without the work. Nobody answers a question to a
@@ -964,21 +978,15 @@ func (g *Gate) isDelivered(b *tree.Brief) bool {
 // edits lists how the checks differ from what they were.
 func edits(was, now []fact.Check) []fact.CheckChange {
 	var out []fact.CheckChange
-	find := func(cs []fact.Check, id string) *fact.Check {
-		if i := slices.IndexFunc(cs, func(c fact.Check) bool { return c.ID == id }); i >= 0 {
-			return &cs[i]
-		}
-		return nil
-	}
 	for _, c := range now {
-		if o := find(was, c.ID); o == nil {
+		if o := fact.CheckOf(was, c.ID); o == nil {
 			out = append(out, fact.CheckChange{Check: c.ID, New: c.Hash()})
 		} else if canon(question(*o)) != canon(question(c)) || o.Script != c.Script {
 			out = append(out, fact.CheckChange{Check: c.ID, Old: o.Hash(), New: c.Hash()})
 		}
 	}
 	for _, o := range was {
-		if find(now, o.ID) == nil {
+		if fact.CheckOf(now, o.ID) == nil {
 			out = append(out, fact.CheckChange{Check: o.ID, Old: o.Hash()})
 		}
 	}
@@ -1157,11 +1165,13 @@ func (s *subject) fixed() bool {
 		s.was.Ruling != "" || s.b.Ruling != "" || s.was.Design != "" || s.b.Design != ""
 }
 
-// agentsMay: another agent may approve the edits of a brief without a risk, and those that landed
-// before any of the work did.
+// agentsMay: another agent may approve the edits of a brief that asks for no person, unless they come
+// with work, and in any brief those that landed before any of the work did.
 func (s *subject) agentsMay(diff []fact.CheckChange) bool {
-	if !s.flags.guarded() && s.agentsMend {
-		return true
+	if !s.flags.guarded() {
+		return len(diff) == 0 || !slices.ContainsFunc(s.commitsHere(), func(c *tree.Commit) bool {
+			return c.Code || slices.ContainsFunc(c.Files, func(f string) bool { return tree.IsWork(f) && !needs.RunsScript(f) })
+		})
 	}
 	if len(diff) > 0 && s.isDelivered(s.was) {
 		return false

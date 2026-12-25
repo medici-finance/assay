@@ -191,7 +191,7 @@ func TestANoIsHeardInAnyWords(t *testing.T) {
 		"### Reject x/1": true, "```\nreject x/1\n```": true, "~~reject x/1~~": true, "Fine so far.\nhold x/1": true, "reject x:1": true,
 		"reject " + digest: true, "reject x/1 delivery because": true, "reject x/2, and x/1 too": true,
 		"reject x/2": false, "reject x/2 run " + digest: false, "reject x/10": false, "hold": false, "note x/1": false, "I reject x/1": false,
-		"> reject x/1": false, "- > reject x/1": false, "nobody rejects x/1": false, "send x/1 back": true, "reject x/1 design": false,
+		"> reject x/1": false, "- > reject x/1": false, "nobody rejects x/1": false, "send x/1 back": true, "reject x/1 design": true,
 	} {
 		w, b := ready()
 		w.say(b, ada, yes)

@@ -5,6 +5,7 @@ package forge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,9 +48,10 @@ type Need struct {
 	History  bool     // read the edits and the label log of Issues too
 	Labels   []int    // read these with their label log, and without their comments
 	Branches bool
-	Names    func(ref string) bool // with Merged, read those that name one of these briefs like Merges
-	Hears    func(ref string) bool // the same, like Told
-	Cards    []string              // read the sign-off cards, open or closed, whose title names one of these
+	Names    func(ref string) bool       // with Merged, read those that name one of these briefs like Merges
+	Hears    func(ref string) bool       // the same, like Told
+	Inside   func(merge string) []string // what a merge brought in, to ask who wrote it when a pull request names one that Hears
+	Cards    []string                    // read the sign-off cards, open or closed, whose title names one of these
 	Now      time.Time
 	Workflow bool // in a CI job: read with the job's own token, which reaches this repository only
 
@@ -424,6 +426,9 @@ func (r *reader) merged(ctx context.Context) {
 			r.Merges = append(r.Merges, n)
 			if r.Hears != nil && slices.ContainsFunc(p.Briefs, func(id fact.ID) bool { return r.Hears(string(id)) }) {
 				r.Told = append(r.Told, n)
+				if r.Inside != nil && p.Merge != "" {
+					r.Commits = append(r.Commits, r.Inside(p.Merge)...)
+				}
 			}
 		}
 	}
@@ -764,19 +769,38 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 			}
 		}
 	}
-	inside := func(c *tree.Commit) { // whose work it was: others may have added to the branch
-		if c == nil {
-			return
-		}
-		k := len(n.Commits)
-		for _, x := range t.Landed().Commits {
-			if x != c && t.Landed().Landing[x] == c {
-				n.Commits = append(n.Commits, x.Hash)
+	titled, brought := map[string][]*tree.Commit{}, map[*tree.Commit][]*tree.Commit{}
+	var chain []*tree.Commit
+	if g := t.Landed(); g != nil {
+		for _, c := range g.Commits {
+			if in := g.Landing[c]; in != nil {
+				brought[in] = append(brought[in], c)
 			}
 		}
-		if len(n.Commits) == k {
-			n.Commits = append(n.Commits, c.Hash)
+		chain = g.Chain()
+		for _, c := range chain {
+			if c.Title != "" {
+				titled[plain(c.Title)] = append(titled[plain(c.Title)], c)
+			}
 		}
+	}
+	within := func(c *tree.Commit) (out []string) { // whose work it was: others may have added to the branch
+		for _, x := range brought[c] {
+			if x != c {
+				out = append(out, x.Hash)
+			}
+		}
+		if out == nil && c != nil {
+			out = []string{c.Hash}
+		}
+		return out
+	}
+	inside := func(c *tree.Commit) { n.Commits = append(n.Commits, within(c)...) }
+	n.Inside = func(merge string) []string {
+		if g := t.Landed(); g != nil {
+			return within(g.ByHash[merge])
+		}
+		return nil
 	}
 	if g := t.Landed(); g != nil && g.Converted != nil && g.Converted.PR > 0 {
 		n.PRs = append(n.PRs, g.Converted.PR)
@@ -796,6 +820,13 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 				continue
 			}
 			open[plain(b.ID)] = true
+			if t.Base != nil || b.Gate == "human" || b.Risk.Any() {
+				for _, r := range t.Reg.Decisions {
+					if link, _ := r.Fields["ruling"].(string); b.Design != "" && r.ID == b.Design {
+						ruling(link) // a person may have taken it back there, and who signs or reviews is shown its text
+					}
+				}
+			}
 			// Who did the work matters once somebody has answered every check, or the one that a consumer
 			// waits for, or judges a change of the brief.
 			covered, _ := b.State.Covered(b.Checks)
@@ -893,10 +924,32 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 				}
 			}
 			if t.Git != nil {
-				for _, c := range t.Git.Delivered[b.ID] {
+				// A merge that only its title ties to the brief counts when it changed the brief's files.
+				other := slices.DeleteFunc(slices.Clone(titled[plain(b.ID)]), func(c *tree.Commit) bool {
+					return !slices.ContainsFunc(append(brought[c], c), func(x *tree.Commit) bool { return slices.ContainsFunc(x.Files, b.Plans) })
+				})
+				landed := slices.Concat(t.Git.Delivered[b.ID], other)
+				for _, c := range landed {
 					behind(c, heard)
 					if judged {
 						inside(c)
+					}
+				}
+				for i := range b.Events {
+					if e := &b.Events[i]; e.Delivery != nil {
+						landed = append(landed, cmp.Or(t.Landed().ByHash[e.Delivery.Merge], t.Landed().Carrier(e)))
+					}
+				}
+				if judged && b.Gate != "human" && !b.Risk.Any() { // another agent may approve what they made of its checks
+					first := -1
+					for _, c := range landed {
+						first = max(first, slices.Index(chain, c))
+					}
+					if first >= 0 {
+						by, _, _ := t.CheckEditors(b, chain[first]) // the gate finds the same error and says so
+						for _, c := range by {
+							n.Commits = append(n.Commits, c.Hash)
+						}
 					}
 				}
 			}

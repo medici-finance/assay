@@ -85,7 +85,7 @@ func TestQuietPage(t *testing.T) {
 	w.Repo, w.Reg.Intake, w.Gaps = "", []tree.Record{{ID: "I-1"}}, nil
 	b := Build(w, Options{Limits: Limits{Span: 1}})
 	if got = b.Status(); strings.Contains(got, "_Repo:") || !strings.Contains(got, "_1 untriaged, none with a readable date._") ||
-		!strings.Contains(got, "_Next-up: 1 of 2 that could start; held back: span-cap (1)._") || strings.Contains(got, "stream's limit") {
+		!strings.Contains(got, "_Next-up: 1 of 2 that could start; held back: span-cap (1). At most 1 at a time, and 4 of a stream unless it sets less._") || strings.Contains(got, "stream's limit") {
 		t.Error(got)
 	}
 	if b.Drive("go") == "" || b.Drive("no") != "" {
@@ -395,7 +395,7 @@ func TestIntakeAge(t *testing.T) {
 
 func TestAges(t *testing.T) {
 	for d, want := range map[time.Duration]string{-time.Hour: "<1h", 59 * time.Minute: "<1h", time.Hour: "1h", 47 * time.Hour: "47h", 48 * time.Hour: "2d", 71 * time.Hour: "2d"} {
-		if got := age(d); got != want {
+		if got := fact.Age(d); got != want {
 			t.Errorf("%v: %s, want %s", d, got, want)
 		}
 	}

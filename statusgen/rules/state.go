@@ -32,8 +32,8 @@ func rowsAgree(s *tree.Stream, report emit) {
 	for _, b := range s.Briefs {
 		num, out := b.ID.Num(), onPath(streamFile(s), about(briefs(b), report))
 		switch {
-		case b.InTable && !b.State.Status.Valid():
-			out(num, "row %s has status %q: want one of todo, in-progress, implemented, verified, done, blocked or withdrawn.", num, b.State.Status)
+		case b.InTable && b.Legacy != nil && b.Legacy.Status != "" && !fact.Status(b.Legacy.Status).Valid():
+			out(num, "row %s has status %q: want one of todo, in-progress, implemented, verified, done, blocked or withdrawn.", num, b.Legacy.Status)
 		case b.Placeholder:
 		case b.InTable && b.Path == "" && files:
 			out(num, "row %s has no brief-%s file: add the file or remove the row.", num, num)

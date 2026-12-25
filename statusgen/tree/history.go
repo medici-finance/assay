@@ -200,6 +200,18 @@ func actorOf(email, name string) fact.Actor {
 	return a
 }
 
+// CoAuthors are the accounts that the message gives as such, where their address names one.
+func (c *Commit) CoAuthors() (out []fact.Actor) {
+	for _, v := range c.Trailers["co-authored-by"] {
+		name, rest, _ := strings.Cut(v, "<")
+		mail, _, _ := strings.Cut(rest, ">")
+		if a := actorOf(strings.ToLower(mail), strings.TrimSpace(name)); a.UID != 0 {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 func subjectPR(s string) int {
 	if r, ok := strings.CutPrefix(s, "Merge pull request #"); ok {
 		num, _, _ := strings.Cut(r, " ")

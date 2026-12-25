@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"encoding/json"
 	"path"
 	"slices"
@@ -34,7 +35,7 @@ type field struct {
 	kind kind
 	must bool              // always required
 	when func(m meta) bool // required when this holds
-	fill bool              // a list that may not be empty
+	fill bool              // may not be empty when it is there
 	enum []string
 	is   func(string) bool // shape of the value, or of each item of a list
 	want string            // what a good value looks like
@@ -57,7 +58,7 @@ func checkFields(m meta, fields []field, out say) {
 		}
 		if present && v != nil {
 			f.check(f.key, v, out)
-		} else if f.fill {
+		} else if present && f.fill {
 			out(f.key, "%s is empty: want %s.", f.key, f.wants())
 		}
 	}
@@ -83,7 +84,7 @@ func (f field) check(at string, v any, out say) {
 	}
 	switch f.kind {
 	case str:
-		if s, ok := text(v); ok && strings.TrimSpace(s) == "" && !f.must {
+		if s, ok := text(v); ok && strings.TrimSpace(s) == "" && !f.must && !f.fill {
 			return
 		}
 		item(v)
@@ -179,7 +180,7 @@ func outcomeRef(s string) bool { return s == "none" || requirementRef(s) }
 func revisionName(s string) bool { return word(strings.NewReplacer(".", "-", "_", "-").Replace(s)) }
 
 var briefFields = []field{
-	{key: "schema", must: true, enum: oneOf("brief-v1", "brief-v2", "brief-v3", "brief-v4")},
+	{key: "schema", must: true},
 	{key: "brief", must: true, is: isLine},
 	{key: "title", must: true},
 	{key: "wave", kind: whole, must: true},
@@ -202,7 +203,7 @@ var briefFields = []field{
 	{key: "exec-tier-why"},
 	{key: "why"},
 	{key: "blocked-by", enum: oneOf("env")},
-	{key: "measures", enum: oneOf("verification-debt")},
+	{key: "measures", fill: true, enum: oneOf("verification-debt")},
 	{key: "homed-in", is: ownerRepo, want: "<owner>/<repo>"},
 	{key: "deliverable_repo"},
 	{key: "tracked-in", kind: strs},
@@ -257,15 +258,18 @@ var briefPairs = []pair{
 	{"requires-milestones", func(_ *tree.Brief, m meta) bool { return m.has("requires-milestones") && !v4(m) },
 		"requires-milestones needs schema brief-v4: an older reader would drop it silently."},
 	{"reader-requirements", func(_ *tree.Brief, m meta) bool {
-		if !m.has("reader-requirements") {
+		if !v4(m) || !m.has("reader-requirements") {
 			return false
 		}
 		b, err := json.Marshal(m["reader-requirements"])
-		if err == nil {
-			_, err = readercaps.DecodeRequirements(b)
+		if err != nil {
+			return true
 		}
-		return err != nil
-	}, "reader-requirements does not read, so a reader cannot tell whether it understands this brief: give schema " + readercaps.RequirementsSchema + " and the operations it needs."},
+		need, err := readercaps.DecodeRequirements(b)
+		return err != nil || !slices.ContainsFunc(need.Required, func(o readercaps.Operation) bool {
+			return o.Operation == "syntax" && slices.Contains(o.Schemas, "brief-v4")
+		})
+	}, "reader-requirements must ask for the syntax of brief-v4 under schema " + readercaps.RequirementsSchema + ", or an older reader takes this brief for one that it knows."},
 	{"handoffs", func(_ *tree.Brief, m meta) bool { return m.has("handoffs") && !later(m) },
 		"handoffs needs schema brief-v2 or later."},
 	{"holds", func(b *tree.Brief, _ meta) bool {
@@ -304,11 +308,34 @@ func withdrawn(b *tree.Brief) bool {
 // otherSchema is a file that says it is something other than a brief.
 func otherSchema(m meta) bool { return !strings.HasPrefix(m.str("schema"), "brief-v") }
 
-func briefSchema(_ *tree.Tree, b *tree.Brief, out say) {
+// Schemas are the brief schemas this build reads, and the first release that read each. An empty
+// one has not been released yet.
+var Schemas = []struct{ Name, Since string }{{"brief-v1", "v0.9.0"}, {"brief-v2", "v1.0.0"}, {"brief-v3", "v1.0.50"}, {"brief-v4", ""}}
+
+// newer refuses a schema that this build does not know, and says which build may.
+func newer(t *tree.Tree, schema string, out say) {
+	var reads []string
+	for _, s := range Schemas {
+		if s.Name == schema {
+			return
+		}
+		reads = append(reads, s.Name+" (since "+cmp.Or(s.Since, "no release yet")+")")
+	}
+	pin := "pins no statusgen"
+	for _, p := range t.Reg.Pins {
+		if p.Artifact == "statusgen" {
+			pin = "pins statusgen " + p.Tag
+		}
+	}
+	out("schema", "schema is %q, and this statusgen reads %s. Section 3.5 of spec/brief-v1.md lists the first release for each schema; .assay-versions %s.", schema, strings.Join(reads, ", "), pin)
+}
+
+func briefSchema(t *tree.Tree, b *tree.Brief, out say) {
 	m := meta(b.Meta)
 	if otherSchema(m) {
 		return
 	}
+	newer(t, m.str("schema"), out)
 	checkFields(m, briefFields, out)
 	for _, p := range briefPairs {
 		if p.bad(b, m) {
@@ -384,6 +411,8 @@ func briefIdentity(t *tree.Tree, b *tree.Brief, out say) {
 	}
 	r, ok := tree.ParseRef(name)
 	switch {
+	case ok && v4(m) != strings.Contains(name, ":b-"):
+		out("brief", "brief is %q: schema brief-v4 writes the number as b-<NN>, and no other schema does.", name)
 	case !ok || r.Cell == "" || r.ID == "" || strings.Contains(name, "/") || r.Rev != 0:
 		out("brief", "brief is %q: want <cell>:<repo>:<stream>:<NN>.", name)
 	case string(r.ID) != want:

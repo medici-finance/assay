@@ -15,7 +15,7 @@ var tickExts = []string{".md", ".yaml", ".yml", ".go", ".ts", ".sh"}
 // ExamplesFile marks a directory of examples kept word for word.
 const ExamplesFile = ".statusgen-fixtures"
 
-// docPaths lists CLAUDE.md and every markdown file under docs/. A directory under docs/streams/
+// docPaths lists CLAUDE.md and every markdown file under docs/ and spec/. A directory under docs/streams/
 // that holds an ExamplesFile is a corpus of examples and opts out. A register page that
 // is rendered from entries is output, not something anybody wrote.
 func (l *loader) docPaths() []string {
@@ -32,7 +32,7 @@ func (l *loader) docPaths() []string {
 	for p, k := range t.Paths {
 		rendered := p == streamsDir+"/FINDINGS.md" && t.Paths[streamsDir+"/findings"] == Dir && len(t.Reg.Findings) > 0 ||
 			p == streamsDir+"/INTAKE.md" && t.Paths[streamsDir+"/intake"] == Dir && len(t.Reg.Intake) > 0
-		if (k == File || k == Exec) && !rendered && (p == "CLAUDE.md" || strings.HasPrefix(p, "docs/") && strings.HasSuffix(p, ".md") && !opted(p)) {
+		if (k == File || k == Exec) && !rendered && (p == "CLAUDE.md" || (strings.HasPrefix(p, "docs/") || strings.HasPrefix(p, "spec/")) && strings.HasSuffix(p, ".md") && !opted(p)) {
 			out = append(out, p)
 		}
 	}
@@ -53,10 +53,16 @@ func (l *loader) readDocs() {
 			l.gap(d.Path, err, false)
 			return
 		}
-		d.scan(string(raw))
+		if !strings.HasPrefix(d.Path, "spec/") { // of a specification only the header counts
+			d.scan(string(raw))
+		}
 		if d.State, err = l.docState(d.Path, raw); err != nil && !l.gapped(d.Path) {
 			l.gap(d.Path, err, false)
 		}
+		head := func(label string) string {
+			return legacy.DocHeader(strings.ReplaceAll(string(raw), "\r\n", "\n"), label)
+		}
+		d.Lost = (d.State == "approved" || d.State == "routed") && !strings.HasPrefix(d.Path, archiveDir+"/") && head("**Status:**") != "" && head("**Routes-to:**") == ""
 		for j := range d.Links {
 			d.Links[j].OK = l.resolve(d.Path, &d.Links[j])
 		}

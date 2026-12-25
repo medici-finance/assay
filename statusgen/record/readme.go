@@ -100,11 +100,11 @@ func board(raw string) (from, to int, marked bool) {
 	for at := 0; at < len(raw); {
 		l, _, _ := strings.Cut(raw[at:], "\n")
 		next := min(at+len(l)+1, len(raw))
-		if from >= 0 && !isRow(l) {
+		if from >= 0 && !fact.IsRow(l) {
 			return from, at, false
 		}
-		if from < 0 && isRow(l) {
-			if c := cells(strings.ToLower(l)); slices.Contains(c, "brief") && slices.Contains(c, "status") {
+		if from < 0 && fact.IsRow(l) {
+			if c := fact.Cells(strings.ToLower(l)); slices.Contains(c, "brief") && slices.Contains(c, "status") {
 				from = at
 			}
 		}
@@ -129,10 +129,10 @@ func rows(table string) (head []string, byNum map[string][]string) {
 	byNum = map[string][]string{}
 	key := -1
 	for l := range strings.Lines(table) {
-		if !isRow(l) {
+		if !fact.IsRow(l) {
 			continue
 		}
-		c := cells(l)
+		c := fact.Cells(l)
 		if head == nil {
 			head, key = c, slices.Index(c, "#")
 		} else if key >= 0 && len(c) == len(head) && strings.Trim(c[key], "-: ") != "" {
@@ -140,33 +140,6 @@ func rows(table string) (head []string, byNum map[string][]string) {
 		}
 	}
 	return head, byNum
-}
-
-func isRow(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "|") }
-
-func cells(l string) []string {
-	var out []string
-	for _, c := range bounds(l) {
-		out = append(out, strings.TrimSpace(l[c[0]:c[1]]))
-	}
-	return out
-}
-
-// bounds is where each cell of a table line stands, spaces and all. `\|` is content.
-func bounds(l string) (out [][2]int) {
-	from := strings.IndexByte(l, '|') + 1
-	for i := from; i < len(l); i++ {
-		if l[i] == '\\' && i+1 < len(l) && l[i+1] == '|' {
-			i++
-		} else if l[i] == '|' {
-			out = append(out, [2]int{from, i})
-			from = i + 1
-		}
-	}
-	if strings.TrimSpace(l[from:]) != "" {
-		out = append(out, [2]int{from, len(l)})
-	}
-	return out
 }
 
 func pipe(s string) string {

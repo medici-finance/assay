@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/deskcore/issueflow"
 	"github.com/medici-finance/assay/deskcore/trust"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/legacy"
@@ -41,6 +42,7 @@ type Tree struct {
 	owners func() (*lineHistory, error)
 	around Around
 	erased func(*Brief) ([]Erased, error)
+	names  func(*Brief) []string // where its page has been
 	logged map[fact.ID][]legacy.Outcome
 	read   func(p string) ([]byte, error)
 }
@@ -195,6 +197,8 @@ type Record struct {
 	Fields                  map[string]any
 	Body                    string `json:"-"` // the text below the frontmatter
 	Drills, Undrilled       int    // a runbook's drill rows, and those without evidence
+	Handoff                 *issueflow.IntakeHandoff
+	NoHandoff               string // why the judgment the entry names was not read
 }
 
 // Pin is one released artifact this repository runs.
@@ -220,6 +224,7 @@ type Doc struct {
 	State string // first word after "**Status:**" in its header, or frontmatter status; "" = neither
 	Words int
 	Links []Link
+	Lost  bool // its header says approved or routed, and not which stream the work goes to
 }
 
 type Link struct {

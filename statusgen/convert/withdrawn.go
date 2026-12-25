@@ -340,9 +340,7 @@ func putBack(b *tree.Brief, l loss, gone *tree.Commit, run fact.Run, after time.
 	}
 	e.Run = &run
 	e.Note = strings.TrimSpace(fmt.Sprintf("%s This answer stood in %s until commit %s took it away.", e.Note, l.run.Src, gone.Hash))
-	b.Events = append(slices.Clone(b.Events), e)
-	slices.SortStableFunc(b.Events, func(a, b fact.Event) int { return a.At.Compare(b.At) })
-	b.State = fact.Reduce(b.Checks, b.Events)
+	b.Tell(e)
 }
 
 // authors are the commits that did it: those that a merge brought to the main line, or else c.

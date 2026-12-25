@@ -22,7 +22,7 @@ const (
 	Yes       = 0
 	No        = 1
 	Unchecked = 2
-	Refused   = 5 // the trust configuration, or a migration, was refused
+	Refused   = 5 // the trust configuration, a migration, or this build for the repository, was refused
 )
 
 // Command is one row of the table. It is reached by its name, or by its flag spelling.
@@ -223,6 +223,11 @@ func (c *Call) help(table []Command) {
 // fail says why nothing was checked.
 func (c *Call) fail(format string, a ...any) int {
 	c.warn("statusgen: "+format+"\n", a...)
+	for _, x := range a {
+		if err, ok := x.(error); ok && errors.As(err, new(refusal)) {
+			return Refused
+		}
+	}
 	return Unchecked
 }
 

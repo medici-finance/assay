@@ -825,7 +825,17 @@ func TestCheckCannotBeWeakened(t *testing.T) {
 			weaken(w, b, verifier)
 			w.say(b, ada, line(b))
 		}},
-		"approved by another agent": {"needs-second", func(w *world, b *tree.Brief) { weaken(w, b, builder); w.say(b, reviewer, line(b)) }},
+		"approved by another agent, which a person decides on": {"needs-second", func(w *world, b *tree.Brief) {
+			b.Gate = "human"
+			weaken(w, b, builder)
+			w.say(b, reviewer, line(b))
+		}},
+		"approved by another agent, with work beside it": {"needs-second", func(w *world, b *tree.Brief) {
+			w.push(builder, "app/main.go")
+			weaken(w, b, builder)
+			w.say(b, reviewer, line(b))
+		}},
+		"approved by the agent that did it": {"own-approval", func(w *world, b *tree.Brief) { weaken(w, b, reviewer); w.say(b, reviewer, line(b)) }},
 		"under another name": {"actor-forged", func(w *world, b *tree.Brief) {
 			weaken(w, b, builder)
 			b.Events[len(b.Events)-1].By = verifier
@@ -958,7 +968,7 @@ func TestRework(t *testing.T) {
 	b.Checks = []fact.Check{testCheck("2")} // a renumbering
 	w.push(builder, b.Path)
 	r, _ := New(w.Tree).Rework(b)
-	if len(r.Edits) != 2 || len(r.Missing) != 2 || !r.Human {
+	if len(r.Edits) != 2 || len(r.Missing) != 2 || r.Human {
 		t.Fatalf("%+v", r)
 	}
 	for i := range r.Missing {
@@ -1174,10 +1184,15 @@ func TestDesignRecord(t *testing.T) {
 	refused(t, w, b.ID, fact.InProgress, "needs-design")
 	for _, c := range [][2]string{{"human:ada 2026-11-01", ""}, {"human:<name>", "https://github.com/acme/app/issues/7#issuecomment-1"}} {
 		w.Reg.Decisions = rec(c[0], c[1])
+		if c[1] != "" { // a person may have said something there since
+			refused(t, w, b.ID, fact.InProgress, "forge-unread")
+			w.Forge.Issues[7] = &tree.Issue{Number: 7, Comments: tree.Read[tree.Comment]()}
+		}
 		allowed(t, w, b.ID, fact.InProgress) // already landed
 	}
 
 	w.Reg.Decisions = nil
+	delete(w.Forge.Issues, 7)
 	w.say(b, ada, "approve DR-a")
 	id := first(w.Forge.Issues[7].Comments).ID
 	w = w.branch()
@@ -1497,7 +1512,7 @@ func TestDesignRecordIsOneRecordByItsHuman(t *testing.T) {
 	w = w.branch()
 	for _, c := range []struct{ name, link, code string }{
 		{"ada", yes, ""}, {"<name>", yes, ""}, {"<name>", app, "not-human"}, {"<name>", vague, "needs-design"}, {"ada", names, ""}, {"ada", brief, ""},
-		{"ada", no, "approval-refused"}, {"ada", both, "approval-refused"}, {"ada", early, "approval-refused"}, {"bob", yes, "needs-design"}, {"ada", vague, "needs-design"}, {"ada", app, "not-human"}, {"carol", yes, "needs-design"},
+		{"ada", no, "approval-refused"}, {"ada", both, ""}, {"ada", early, "approval-refused"}, {"bob", yes, "needs-design"}, {"ada", vague, "needs-design"}, {"ada", app, "not-human"}, {"carol", yes, "needs-design"},
 	} {
 		w.Reg.Decisions = []tree.Record{by(c.name, c.link)}
 		if c.code == "" {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/deskcore/issueflow"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -89,4 +90,35 @@ func (e Entry) stamp() (time.Time, bool) {
 		at, err = time.Parse(time.DateOnly, raw)
 	}
 	return at, err == nil && slices.Contains(tree.Triagers(), e.field("triaged-by")) && slices.Contains(tree.Tiers(), e.field("triager-tier"))
+}
+
+// IntakeHandoff is what the accountable judgment about one idea comes to, by
+// spec/intake-handoff-v1.md. Record is null when there is none, or it was not read.
+type IntakeHandoff struct {
+	Item   string                   `json:"item"`
+	State  string                   `json:"state"`
+	Reason string                   `json:"reason"`
+	Record *issueflow.IntakeHandoff `json:"record"`
+}
+
+// IntakeHandoffs has a line for every idea: one without a judgment still needs one. The second
+// list says which judgments were named but not read, and why the register was not.
+func (x *Export) IntakeHandoffs() (out []IntakeHandoff, unread []string) {
+	if why := x.unread(partIntake); why != "" {
+		return nil, []string{why}
+	}
+	for _, e := range x.Intake {
+		h := issueflow.IntakeHandoff{}
+		if e.unjudged != "" {
+			unread = append(unread, e.Path+": "+e.unjudged)
+		}
+		if e.judged != nil {
+			h = *e.judged
+		}
+		_, stamped := e.stamp()
+		complete := stamped && e.judged != nil && e.field("triaged-by") == h.DecidingRole && (h.Disposition != issueflow.NeedsScoping || e.field("triager-tier") == "strong")
+		a := tree.Assess(h, e.ID, e.field("handoff-opened"), nil, complete)
+		out = append(out, IntakeHandoff{e.ID, a.State, a.Reason, e.judged})
+	}
+	return out, unread
 }

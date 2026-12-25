@@ -28,13 +28,13 @@ type registerSpec struct {
 	status   string
 	intake   bool // sorted into subdirectories, keys matched without case
 	to       func(*Registers) *[]Record
-	more     func(r *Record, body string) error // what else an entry says; nil = nothing
+	more     func(r *Record, front, body string) error // what else an entry says; nil = nothing
 }
 
 var registerSpecs = []registerSpec{
 	{streamsDir + "/findings", ".md", "resolved", false, func(r *Registers) *[]Record { return &r.Findings }, nil},
 	{streamsDir + "/intake", ".md", "disposition", true, func(r *Registers) *[]Record { return &r.Intake }, nil},
-	{streamsDir + "/decisions", ".md", "status", false, func(r *Registers) *[]Record { return &r.Decisions }, nil},
+	{streamsDir + "/decisions", ".md", "status", false, func(r *Registers) *[]Record { return &r.Decisions }, writtenOut},
 	{streamsDir + "/requirements", ".md", "status", false, func(r *Registers) *[]Record { return &r.Requirements }, nil},
 	{streamsDir + "/deploys", ".md", "kind", false, func(r *Registers) *[]Record { return &r.Deploys }, drills},
 	{"docs/roadmap/drives", ".yaml", "state", false, func(r *Registers) *[]Record { return &r.Drives }, nil},
@@ -96,6 +96,7 @@ func (l *loader) register(s registerSpec) []Record {
 			case e.name[0] == '.' || e.name == "README.md":
 			case e.dir && s.intake:
 				walk(p)
+			case s.intake && ext == ".json": // the judgment that an entry names
 			case e.dir || ext != s.ext && ext != ".md":
 				l.gap(p, fmt.Errorf("only %s files directly in %s are read", s.ext, s.dir), false)
 			case ext == s.ext:
@@ -130,8 +131,14 @@ func (l *loader) register(s registerSpec) []Record {
 			rec.ID = strings.TrimSuffix(path.Base(p), s.ext)
 		}
 		rec.Status = registerStatus(s.status, f.m[s.status])
+		if s.intake {
+			if rec.Handoff, err = companion(l.src, p, f.str("handoff")); err != nil {
+				rec.NoHandoff = err.Error()
+			}
+		}
 		if s.more != nil {
-			if err := s.more(&rec, body); err != nil {
+			fm, _, _ := split(string(raw))
+			if err := s.more(&rec, fm, body); err != nil {
 				l.gap(p, err, true)
 			}
 		}
@@ -142,7 +149,7 @@ func (l *loader) register(s registerSpec) []Record {
 }
 
 // drills counts a runbook's drills: the drills field, or the table that came before it.
-func drills(r *Record, body string) (err error) {
+func drills(r *Record, _, body string) (err error) {
 	v, native := r.Fields["drills"]
 	if !native {
 		r.Drills, r.Undrilled, err = legacy.Drills(body)
@@ -165,6 +172,25 @@ func drills(r *Record, body string) (err error) {
 	}
 	r.Drills = len(rows)
 	return err
+}
+
+// writtenOut: what a decision rules has to stand where a reader sees it. A YAML alias or merge key
+// takes it from somewhere else, and one anchor used many times multiplies the work of reading.
+func writtenOut(_ *Record, front, _ string) error {
+	var doc yaml.Node
+	if !strings.ContainsAny(front, "*<") || yaml.Unmarshal([]byte(front), &doc) != nil || len(doc.Content) == 0 {
+		return nil
+	}
+	var borrowed func(n *yaml.Node) bool
+	borrowed = func(n *yaml.Node) bool {
+		return n.Kind == yaml.AliasNode || n.Tag == "!!merge" || slices.ContainsFunc(n.Content, borrowed)
+	}
+	for kv := range slices.Chunk(doc.Content[0].Content, 2) {
+		if borrowed(kv[0]) || kv[0].Value == "rules" && borrowed(kv[len(kv)-1]) {
+			return errors.New("a YAML alias or merge key stands for a key of the record or for a part of its rules: write it out")
+		}
+	}
+	return nil
 }
 
 func registerStatus(key string, v any) string {

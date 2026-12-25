@@ -848,6 +848,125 @@ func TestAFailStaysOnThePage(t *testing.T) {
 }
 
 // The export of spec/intake-exit-v1.md is a record per line and then the count.
+func TestIntakeHandoffsPrintsLines(t *testing.T) {
+	r := newRepo(t)
+	if code, out, errs := r.run("--intake-handoffs"); code != Unchecked || out != "" || !strings.Contains(errs, "could-not-check") {
+		t.Errorf("no register: %d %q %q", code, out, errs)
+	}
+	raw, err := os.ReadFile("../../spec/intake-handoff-v1.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(raw), "## Record")
+	table, _, _ = strings.Cut(table, "\n## ")
+	var want []string
+	for _, m := range regexp.MustCompile(`(?m)^\| ([a-z_]+) \|`).FindAllStringSubmatch(table, -1) {
+		if m[1] != "verification" { // optional
+			want = append(want, m[1])
+		}
+	}
+	judged := `{"schema":"intake-handoff-v1","item":"I-a","opened":"2029-11-01T00:00:00Z","revision":1,"deciding_role":"driver","disposition":"external-prerequisite","route":"external",` +
+		`"external_role":"human","required_action":"sign the form","wake_condition":"the form is signed","evidence":"#7"}`
+	entry := func(id, by, more string) {
+		r.write("docs/streams/intake/completed/"+id+".md", "---\nid: "+id+"\ndate: 2029-11-01\ntitle: T\ndisposition: watching\n"+
+			"triaged: 2029-11-02T10:00:00Z\ntriaged-by: "+by+"\ntriager-tier: any\n"+more+"---\n")
+	}
+	named := "handoff: I-a.json\nhandoff-opened: \"2029-11-01T00:00:00Z\"\n"
+	r.write("docs/streams/intake/completed/I-a.json", judged)
+	entry("I-a", "driver", named)
+	entry("I-b", "driver", "")
+	type line struct {
+		Item, State, Reason string
+		Record              map[string]any
+	}
+	read := func(out string) (ls []line) {
+		for l := range strings.Lines(out) {
+			var x line
+			d := json.NewDecoder(strings.NewReader(l))
+			if d.DisallowUnknownFields(); d.Decode(&x) != nil {
+				t.Fatalf("not a line of JSON: %q", l)
+			}
+			ls = append(ls, x)
+		}
+		return ls
+	}
+	code, out, errs := r.run("--intake-handoffs")
+	got := read(out)
+	if code != Yes || len(got) != 2 || got[0].Item != "I-a" || got[0].State != "external-wait" || got[0].Reason == "" ||
+		got[1].Item != "I-b" || got[1].State != "classification-needed" || got[1].Record != nil || !strings.Contains(out, `"record":null`) {
+		t.Fatalf("%d %q %s", code, errs, out)
+	}
+	for _, k := range want {
+		if _, there := got[0].Record[k]; !there && k != "successor" && k != "author_tier" && k != "delivered" { // left out when empty
+			t.Errorf("the record has no %s: %v", k, got[0].Record)
+		}
+	}
+	if len(want) != 14 {
+		t.Errorf("the document names %q", want)
+	}
+
+	entry("I-a", "intake-desk", named)
+	if code, out, _ := r.run("--intake-handoffs"); code != Yes || read(out)[0].State != "classification-needed" {
+		t.Errorf("triaged by another than it says: %d %s", code, out)
+	}
+	secret := filepath.Join(t.TempDir(), "x.json")
+	if err := os.WriteFile(secret, []byte(judged), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(r.dir, "docs/streams/intake/completed/out.json")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"../I-a.json", "none.json", "out.json", "I-a.txt"} {
+		entry("I-a", "driver", strings.Replace(named, "I-a.json", name, 1))
+		if code, out, errs := r.run("--intake-handoffs"); code != Unchecked || !strings.Contains(errs, "could-not-check") || read(out)[0].Record != nil {
+			t.Errorf("%s: %d %q %s", name, code, errs, out)
+		}
+	}
+}
+
+// TestAReaderThatKnowsTooLittle: spec/reader-capabilities-v1.md, observation and integration.
+func TestAReaderThatKnowsTooLittle(t *testing.T) {
+	r := newRepo(t)
+	need := func(what string) string {
+		return "reader-requirements: {schema: reader-requirements-v1, required: " + what + "}\n"
+	}
+	readme := r.read("docs/streams/alpha/README.md")
+	for name, c := range map[string]struct {
+		text string
+		code int
+	}{
+		"nothing":        {need("[]"), Yes},
+		"what it can":    {need("[{operation: syntax, schemas: [brief-v2], semantics: []}]"), Yes},
+		"another schema": {need("[{operation: syntax, schemas: [milestone-v1], semantics: []}]"), Refused},
+		"another act":    {need("[{operation: dispatch, schemas: [brief-v2], semantics: []}]"), Refused},
+		"garbage":        {"reader-requirements: 7\n", Unchecked},
+		"nothing at all": {"reader-requirements:\n", Unchecked},
+	} {
+		for file, text := range map[string]string{
+			"docs/streams/alpha/README.md":   strings.Replace(readme, "---\n", "---\n"+c.text, 1),
+			"docs/streams/alpha/brief-07.md": brief("07", c.text),
+		} {
+			t.Run(name+" "+filepath.Base(file), func(t *testing.T) {
+				r.write(file, text)
+				for _, call := range [][]string{{"--lint"}, {"regen", "--readmes"}, {"--dry-run"}} {
+					code, out, errs := r.run(call...)
+					if c.code == Yes && (code == Refused || strings.Contains(errs, "reader capabilities")) ||
+						c.code != Yes && (code != c.code || out != "" && call[0] != "--lint" || !strings.Contains(errs, "reader capabilities: "+file)) {
+						t.Errorf("%q: %d %q %q", call, code, out, errs)
+					}
+				}
+				if code, out, errs := r.run("export"); code != Yes { // it changes and judges nothing
+					t.Errorf("export: %d %q %q", code, out, errs)
+				}
+			})
+			r.write("docs/streams/alpha/README.md", readme)
+			if err := os.Remove(filepath.Join(r.dir, "docs/streams/alpha/brief-07.md")); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestIntakeExitsPrintsLines(t *testing.T) {
 	r := newRepo(t)
 	if code, out, errs := r.run("--intake-exits", "--json"); code != 6 || out != "" || !strings.Contains(errs, "could-not-check") {
@@ -867,5 +986,41 @@ func TestIntakeExitsPrintsLines(t *testing.T) {
 	}
 	if code, out, _ := r.run("intake-exits"); code != Yes || !strings.Contains(out, "stamped") {
 		t.Errorf("as text: %d %q", code, out)
+	}
+}
+
+// TestMoveLeavesFaultsElsewhereAlone: a step waits for the brief and what it names, and for nothing else.
+func TestMoveLeavesFaultsElsewhereAlone(t *testing.T) {
+	record := func(id, by string) string {
+		return "---\nid: " + id + "\ndate: \"2029-01-02\"\ntitle: One\nconsequence: minor\ndecided-by: \"" + by + "\"\nalternatives: [\"none\"]\naccepted: [\"it stays\"]\n---\n\nText.\n"
+	}
+	for name, c := range map[string]struct {
+		mine, other string // the design of the brief and of another
+		by          string // who decided DR-old
+		code        int
+	}{
+		"an old record that nobody here names":           {"", "", "human:ada (ratified later)", Yes},
+		"another brief names a record that is not there": {"", "design: DR-gone\n", "human:ada", Yes},
+		"both":                            {"", "design: DR-gone\n", "nobody", Yes},
+		"the record that the brief names": {"design: DR-old\n", "", "nobody", No},
+		"its own design is not there":     {"design: DR-gone\n", "", "human:ada", No},
+	} {
+		for _, base := range []bool{false, true} {
+			r := newRepo(t)
+			r.write("docs/streams/decisions/DR-old.md", record("DR-old", c.by))
+			r.write("docs/streams/alpha/brief-01-one.md", brief("01", "depends: []\n"+c.mine))
+			r.write("docs/streams/alpha/brief-02-two.md", brief("02", "depends: [alpha/01]\n"+c.other))
+			r.commit(worker, "more")
+			if base {
+				r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+			}
+			code, out, errs := r.run("move", "alpha/01", "in-progress")
+			if code != c.code {
+				t.Errorf("%s, base %t: %d, want %d: %s%s", name, base, code, c.code, out, errs)
+			}
+			if lint, _, _ := r.run("lint"); c.by+c.other+c.mine != "human:ada" && lint == Yes {
+				t.Errorf("%s: the lint sees no fault, so this tests nothing", name)
+			}
+		}
 	}
 }

@@ -39,6 +39,7 @@ package deskkit
 
 import (
 	"fmt"
+	"github.com/medici-finance/assay/statusgen/fact"
 	"io"
 	"os"
 	"path"
@@ -233,17 +234,8 @@ func briefIDExemptLine(filePath, source, scanned string) int {
 		return 0
 	}
 	src := strings.Split(source, "\n")
-	if len(src) < 3 || strings.TrimSpace(src[0]) != "---" {
-		return 0
-	}
-	closeAt := -1
-	for i := 1; i < len(src); i++ {
-		if strings.TrimRight(src[i], " \t\r") == "---" {
-			closeAt = i
-			break
-		}
-	}
-	if closeAt < 0 {
+	closeAt := fact.FrontEnd(src)
+	if len(src) < 3 || closeAt == 0 {
 		return 0 // unterminated: there is no frontmatter to be inside
 	}
 	idx, keys := -1, 0

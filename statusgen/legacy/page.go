@@ -3,12 +3,20 @@ package legacy
 import (
 	"errors"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
-// DocState is the first word after "**Status:**" in a document's header, the part above its
-// first section, in lower case. Closing punctuation goes; a doubt such as "approved?" stays.
+// DocState is the first word after "**Status:**" in a document's header, in lower case. Closing
+// punctuation goes; a doubt such as "approved?" stays.
 func DocState(body string) string {
-	if !strings.Contains(body, "**Status:**") {
+	word, _, _ := strings.Cut(DocHeader(body, "**Status:**"), " ")
+	return strings.ToLower(strings.TrimRight(word, ".,;:"))
+}
+
+// DocHeader is what follows a label in a document's header, the part above its first section.
+func DocHeader(body, label string) string {
+	if !strings.Contains(body, label) {
 		return ""
 	}
 	lines := strings.Split(body, "\n")
@@ -19,9 +27,8 @@ func DocState(body string) string {
 		}
 	}
 	for _, l := range mask(lines) {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(l), "**Status:**"); ok {
-			word, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
-			return strings.ToLower(strings.TrimRight(word, ".,;:"))
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(l), label); ok {
+			return strings.TrimSpace(rest)
 		}
 	}
 	return ""
@@ -37,7 +44,7 @@ func Drills(body string) (total, undrilled int, err error) {
 	}
 	lines = mask(lines[from:to])
 	for i := 0; i < len(lines); {
-		if !isTableLine(lines[i]) {
+		if !fact.IsRow(lines[i]) {
 			i++
 			continue
 		}
@@ -45,7 +52,7 @@ func Drills(body string) (total, undrilled int, err error) {
 		if !ok {
 			total, undrilled = total+1, undrilled+1
 			err = errors.Join(err, errors.New("a drill table has no header"))
-			for i < len(lines) && isTableLine(lines[i]) {
+			for i < len(lines) && fact.IsRow(lines[i]) {
 				i++
 			}
 			continue

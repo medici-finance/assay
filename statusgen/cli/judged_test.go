@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
@@ -180,6 +181,38 @@ func TestThePullRequestIsJudgedToo(t *testing.T) {
 	} {
 		if code, out := r.under(c.env, strings.Fields(c.args)...); code != c.code || !strings.Contains(out, c.out) {
 			t.Errorf("%s: %d, want %d with %s\n%s", name, code, c.code, c.out, out)
+		}
+	}
+}
+
+// Whoever reviews a change reads what a person ruled, in full, and is told to weigh it.
+func TestTheReviewerReadsTheRuling(t *testing.T) {
+	const at = "https://github.com/acme/app/issues/5#issuecomment-77"
+	r := newRepo(t)
+	r.trunk()
+	r.write(one, brief("01", "depends: []\ndecision-issue: 5\nruling: "+at+"\n"))
+	r.commit(worker, "link the ruling")
+	jobRoster(t)
+	for name, c := range map[string]struct {
+		comments tree.List[tree.Comment]
+		want     string
+	}{
+		"read": {tree.Read(tree.Comment{ID: 77, Author: fact.Actor{Login: "ada", UID: 20, Kind: "human"}, At: r.now.Add(-2 * time.Hour), Body: "alpha/01: A.\r\nThe key stays\u200b."},
+			tree.Comment{ID: 78, Author: fact.Actor{Login: "ada", UID: 20, Kind: "human"}, At: r.now.Add(-time.Hour), Body: "alpha/01: sorry, no"}), "ada wrote this; read whether this carries a condition:\n  | alpha/01: A.\n  | The key stays(U+200B).\n"},
+		"unread": {tree.List[tree.Comment]{}, "its text was not read here; read whether this carries a condition\n"},
+	} {
+		raw, err := forge.Encode("acme/app", &tree.Forge{At: *r.now, Issues: map[int]*tree.Issue{5: {Number: 5, Comments: c.comments}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(t.TempDir(), "forge.json")
+		if err := os.WriteFile(p, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, out := r.under(nil, "--decision-gate", "--forge-snapshot", p); !strings.Contains(out, "alpha/01 RULING "+at+" — "+c.want) {
+			t.Errorf("%s:\n%s", name, out)
+		} else if later := "alpha/01 NOTICE — ada wrote on this brief after the ruling: " + strings.Replace(at, "77", "78", 1); strings.Contains(out, later) != (name == "read") {
+			t.Errorf("%s, what came later:\n%s", name, out)
 		}
 	}
 }

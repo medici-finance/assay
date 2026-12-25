@@ -113,7 +113,7 @@ func readEvidence(lines []string, rows []verifyRow) *evidence {
 			i = t.to - 1
 			continue
 		}
-		if isTableLine(l) {
+		if fact.IsRow(l) {
 			t, ok := headless(lines, i)
 			if ok {
 				e.table(t)
@@ -148,7 +148,7 @@ var witnessHead = []string{"#", "command", "result", "output", "date", "runner",
 // a runner at a commit, each in its own cell.
 func headless(lines []string, from int) (t table, ok bool) {
 	t.from, t.to = from, from
-	for ; t.to < len(lines) && isTableLine(lines[t.to]); t.to++ {
+	for ; t.to < len(lines) && fact.IsRow(lines[t.to]); t.to++ {
 		if isSeparator(lines[t.to]) {
 			continue
 		}
@@ -156,11 +156,11 @@ func headless(lines []string, from int) (t table, ok bool) {
 			break
 		}
 		line := lines[t.to]
-		at := bounds(line)
+		at := fact.CellsAt(line)
 		if len(at) > 6 {
 			at = rejoin(line, at, 6+strings.Count(line, "| base="))
 		}
-		t.rows = append(t.rows, row{t.to, texts(line, at)})
+		t.rows = append(t.rows, row{t.to, fact.CellTexts(line, at)})
 	}
 	if n := len(t.rows); n > 0 && slices.EqualFunc(t.rows[0].cells, witnessHead[:min(len(t.rows[0].cells), 7)], strings.EqualFold) {
 		t.rows = t.rows[1:]

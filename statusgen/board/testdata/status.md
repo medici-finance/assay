@@ -45,9 +45,9 @@ _Repo: `o/here`. Other repositories have their own board._
 
 > **Held by an open finding (1):** a/08 → F-1.
 
-_Next-up: 0 of 3 that could start; held back: in-flight-unknown (3)._
+_Next-up: 0 of 3 that could start; held back: in-flight-unknown (3). At most 2 at a time, and 2 of a stream unless it sets less._
 
-_At their stream's limit (2 unless the stream sets less): a (3)._
+_At their stream's limit: a (3)._
 
 _Nothing can start: every open brief is held._
 

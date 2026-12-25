@@ -65,12 +65,14 @@ func acts() []act {
 			c.Run += "!"
 			b.Checks = []fact.Check{c}
 			w.add(b, fact.Event{Kind: fact.KCheckChange, By: builder, Change: &fact.CheckChange{Check: c.ID, Old: old, New: c.Hash()}}, builder)
+			w.Git.Commits[0].Files = append(w.Git.Commits[0].Files, b.Path)
 		}},
 		{"undo-edit", func(w *world, b *tree.Brief) { // back to the first version, on the record
 			c := testCheck("1")
 			old := b.Checks[0].Hash()
 			b.Checks = []fact.Check{c}
 			w.add(b, fact.Event{Kind: fact.KCheckChange, By: builder, Change: &fact.CheckChange{Check: c.ID, Old: old, New: c.Hash()}}, builder)
+			w.Git.Commits[0].Files = append(w.Git.Commits[0].Files, b.Path)
 		}},
 		{"second/app", func(w *world, b *tree.Brief) { w.say(b, reviewer, "approve x/1 check-change "+ChecksDigest(b.Checks)) }},
 		{"second/human", func(w *world, b *tree.Brief) { w.say(b, ada, "approve x/1 check-change "+ChecksDigest(b.Checks)) }},
@@ -110,11 +112,12 @@ func plain(k kindOfBrief, log []step, check string) (implemented, verified, done
 
 	implemented = merge >= 0 && last("carry/no-work") < 0 && (!k.guarded || human >= 0)
 
-	// The approval must be of the list as it now stands, whenever it was given.
+	// The approval must be of the list as it now stands, whenever it was given. Another agent may give it,
+	// but not for a check that came with the work, nor on a guarded brief once the work is there.
 	second := edit < 0 && fitted < 0
 	begun := slices.IndexFunc(log, func(s step) bool { return slices.Contains(merges, s.name) })
 	for _, s := range log {
-		if s.check == check && (s.name == "second/human" || s.name == "second/app" && edit < begun && fitted < 0) {
+		if s.check == check && (s.name == "second/human" || s.name == "second/app" && fitted < 0 && (!k.guarded || edit < begun)) {
 			second = true
 		}
 	}

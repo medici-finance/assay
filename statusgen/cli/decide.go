@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/medici-finance/assay/statusgen/cards"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/legacy"
@@ -37,11 +38,7 @@ func reasons(v gate.Verdict) string {
 
 // verifyClosure answers whether a brief is verified and may be.
 func verifyClosure(c *Call) int {
-	t, err := c.one(want{briefs: []string{c.Brief}})
-	if err != nil {
-		return c.fail("%v", err)
-	}
-	b, err := c.brief(t, c.Brief)
+	t, b, err := c.about(want{briefs: []string{c.Brief}}, c.Brief)
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -130,11 +127,7 @@ func corroborate(c *Call) int {
 		return c.judge("MISSING-CORROBORATION")
 	}
 	c.Forge = true
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
-	b, err := c.brief(t, c.Brief)
+	t, b, err := c.about(want{}, c.Brief)
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -154,6 +147,7 @@ func corroborate(c *Call) int {
 		return code
 	}
 	c.say("%s: CORROBORATED for %s", rel, b.ID)
+	c.rulings(t, b)
 	return Yes
 }
 
@@ -201,7 +195,31 @@ func (c *Call) judge(word string) int {
 	if code == Yes {
 		c.say("clean: nothing in this change needs a decision it does not have")
 	}
+	g := gate.New(t)
+	for b := range t.Rows() {
+		if g.Hinges(b) {
+			c.rulings(t, b)
+		}
+	}
 	return code
+}
+
+// rulings shows a reviewer the text of what a person decided: the gate judges who wrote it and what
+// it is about, and not what its words say.
+func (c *Call) rulings(t *tree.Tree, b *tree.Brief) {
+	for _, l := range gate.New(t).Later(b) {
+		c.say("%s NOTICE — %s", b.ID, l)
+	}
+	for _, r := range cards.Rulings(t, b) {
+		if !r.Read {
+			c.say("%s RULING %s — its text was not read here; %s", r.Of, r.Link, cards.Weigh)
+			continue
+		}
+		c.say("%s RULING %s — %s wrote this; %s:", r.Of, r.Link, r.By, cards.Weigh)
+		for l := range strings.Lines(r.Text) {
+			c.say("  | %s", tree.Visible(strings.TrimRight(l, "\r\n")))
+		}
+	}
 }
 
 // briefInfo is a brief as other tools read it.

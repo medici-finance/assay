@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
 // table is one markdown table inside a section. Line numbers index the section.
@@ -18,41 +20,6 @@ type row struct {
 	cells []string
 }
 
-// Cells cuts a table line into trimmed cells. `\|` is content, never a delimiter.
-func Cells(line string) []string { return texts(line, bounds(line)) }
-
-// bounds is where each cell stands in the line, before trimming.
-func bounds(line string) (out [][2]int) {
-	out = make([][2]int, 0, 8)
-	from := len(line) - len(strings.TrimLeft(line, " \t"))
-	if from < len(line) && line[from] == '|' {
-		from++
-	}
-	for i := from; i < len(line); i++ {
-		switch line[i] {
-		case '\\':
-			if i+1 < len(line) && line[i+1] == '|' {
-				i++
-			}
-		case '|':
-			out = append(out, [2]int{from, i})
-			from = i + 1
-		}
-	}
-	if strings.TrimSpace(line[from:]) != "" {
-		out = append(out, [2]int{from, len(line)})
-	}
-	return out
-}
-
-func texts(line string, at [][2]int) []string {
-	out := make([]string, len(at))
-	for i, c := range at {
-		out[i] = strings.TrimSpace(line[c[0]:c[1]])
-	}
-	return out
-}
-
 var markRe = regexp.MustCompile("`cmd:[ \t]*")
 
 // SameRow reports that two lines of a Verify table ask the same thing in another layout: a mark
@@ -60,7 +27,7 @@ var markRe = regexp.MustCompile("`cmd:[ \t]*")
 // column do not count. stated says that only is has a class.
 func SameRow(was, is string) (same, stated bool) {
 	read := func(line string) (cells []string, class string) {
-		for i, c := range Cells(line) {
+		for i, c := range fact.Cells(line) {
 			words := strings.Fields(strings.ToLower(strings.Trim(c, "`*_ ")))
 			known := i > 0 && len(words) > 0 && (classes[words[0]] != "" || words[0][0] == '+')
 			for j, w := range words {
@@ -89,25 +56,25 @@ func isSeparator(l string) bool {
 
 // readTable reads the table whose header is lines[at]; ok is false when no separator follows.
 func readTable(lines []string, at int) (t table, ok bool) {
-	if at+1 >= len(lines) || !isTableLine(lines[at]) || !isSeparator(lines[at+1]) {
+	if at+1 >= len(lines) || !fact.IsRow(lines[at]) || !isSeparator(lines[at+1]) {
 		return t, false
 	}
-	for _, c := range Cells(lines[at]) {
+	for _, c := range fact.Cells(lines[at]) {
 		t.head = append(t.head, headName(c))
 	}
 	t.from, t.to = at, at+2
-	for ; t.to < len(lines) && isTableLine(lines[t.to]); t.to++ {
+	for ; t.to < len(lines) && fact.IsRow(lines[t.to]); t.to++ {
 		if isSeparator(lines[t.to]) {
 			continue
 		}
 		if t.to+1 < len(lines) && isSeparator(lines[t.to+1]) {
 			break // the header of the next table, with no line between
 		}
-		at := bounds(lines[t.to])
+		at := fact.CellsAt(lines[t.to])
 		if len(at) > len(t.head) {
 			at = rejoin(lines[t.to], at, len(t.head))
 		}
-		cells := texts(lines[t.to], at)
+		cells := fact.CellTexts(lines[t.to], at)
 		if strings.Join(cells, "") != "" {
 			t.rows = append(t.rows, row{t.to, cells})
 		}

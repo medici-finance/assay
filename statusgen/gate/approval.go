@@ -107,14 +107,6 @@ func leavesHidden(line string) bool {
 	return strings.LastIndex(line, "<!--") > strings.LastIndex(line, "-->")
 }
 
-// kind: a word for something that nobody may approve is a word like any other, and a no with it is
-// a no to the whole brief.
-func (g *Gate) kind(word string) (k kind, ok bool) {
-	word = strings.ToLower(word)
-	k, ok = kinds[word]
-	return k, ok && (word != scopeUnshown || g.takesRuns)
-}
-
 // decisions are what the lines of a comment say to whatever has one of the names. A yes in a comment
 // that holds anything else is unknown: it is neither. So is a chosen option, as no program knows
 // what it means.
@@ -165,22 +157,6 @@ func picked(line string) (name, option string, ok bool) {
 	return strings.Trim(name, "*_` "), option, len(parts) > 0
 }
 
-// picks: the comment is the two lines that a decision issue prints, with an option filled in. It
-// counts only where something links to it.
-func picks(c *tree.Comment, named func(string) bool) bool {
-	n := 0
-	for _, l := range typedLines(c.Body) {
-		if strings.TrimSpace(l) == "" || strings.HasPrefix(l, workref.RulingSubjectPrefix) {
-			continue
-		}
-		name, _, ok := picked(l)
-		if n++; !ok || !named(name) {
-			return false
-		}
-	}
-	return n == 1 && plainly(c.Body)
-}
-
 // approval reads one line as a yes, once for each digest in it. One with more words is held: they
 // may be a condition.
 func (g *Gate) approval(line string) (out []decision) {
@@ -193,7 +169,7 @@ func (g *Gate) approval(line string) (out []decision) {
 	}
 	d, rest := decision{verdict: fact.Pass, subject: w[1]}, w[2:]
 	if len(rest) > 0 {
-		if _, ok := g.kind(rest[0]); ok {
+		if _, ok := kinds[strings.ToLower(rest[0])]; ok {
 			d.scope, rest = strings.ToLower(rest[0]), rest[1:]
 		}
 	}
@@ -226,7 +202,7 @@ func (g *Gate) noTo(words []string, named func(string) bool) (out []decision) {
 	}
 	d := decision{verdict: fact.Fail, subject: words[i]}
 	if i+1 < len(words) {
-		if k, ok := g.kind(words[i+1]); ok {
+		if k, ok := kinds[strings.ToLower(words[i+1])]; ok {
 			if d.scope = strings.ToLower(words[i+1]); k.bound != nil {
 				for _, x := range digests {
 					d.bound = strings.ToLower(x)
@@ -710,55 +686,6 @@ func (s *subject) ruled(fact.Status) []Reason {
 	return s.orOnCard(append(why, said...)) // a person who has answered is told why it does not count
 }
 
-func (s *subject) ruling(anyAnswer bool) []Reason {
-	if s.b.Ruling == "" || s.b.DecisionIssue == 0 {
-		if why := s.unheard(); why != nil {
-			return why
-		}
-		if why := s.refused(time.Time{}, 0, scopeDesign, ""); s.t.Forge != nil && why != nil && !anyAnswer {
-			return why
-		}
-		return held("needs-ruling", "human", "no human ruling is recorded; "+s.askRuling())
-	}
-	r, ok := parseRef(s.b.Ruling)
-	if !ok || r.issue != s.b.DecisionIssue {
-		return fail("bad-ruling", "author", "the ruling is not a link to a comment on the decision issue")
-	}
-	c, body, why := s.find(r)
-	if why != nil {
-		return why
-	}
-	if _, why = s.author(c, false); why != nil {
-		return why
-	}
-	if !s.marked(body) {
-		return fail("wrong-issue", "author", "the issue is not marked as the decision issue of this brief")
-	}
-	if !s.namedIn(c.Body) {
-		return fail("ruling-elsewhere", "human", "the ruling comment does not name this brief")
-	}
-	for _, d := range s.decides(c) {
-		if d.verdict != fact.Pass && d.verdict != fact.Unknown {
-			if !anyAnswer {
-				return []Reason{{"approval-refused", "the ruling declines or holds this brief", "human", d.verdict}}
-			}
-			return nil
-		}
-	}
-	if before, _ := workref.BeforeCutover(c.At.Format(time.RFC3339)); before && !plainly(c.Body) {
-		return unclear()
-	} else if !before && !picks(c, s.answersTo) {
-		_, why := s.reads(c, r, scopeDesign, false, nil)
-		return why
-	} else if why := s.sameRevision(c, r, scopeDesign); why != nil {
-		return why
-	}
-	if why := s.refused(c.At, r.issue, scopeDesign, ""); why != nil && !anyAnswer {
-		return why
-	}
-	return nil
-}
-
 // askRuling is what a person has to write, complete.
 func (s *subject) askRuling() string {
 	body, _, _ := s.thread(s.issue())
@@ -786,13 +713,8 @@ func (s *subject) namedIn(body string) bool { return slices.ContainsFunc(words(b
 
 // words are the words of what the author wrote, ids whole.
 func words(body string) (out []string) {
-	inWord := func(r rune) bool {
-		return r == '/' || r == '-' || r == '_' || r == ':' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
-	}
 	for _, line := range spoken(body) {
-		for _, w := range strings.FieldsFunc(line, func(r rune) bool { return !inWord(r) }) {
-			out = append(out, strings.Trim(w, ":/-_"))
-		}
+		out = append(out, namesIn(line)...)
 	}
 	return out
 }
@@ -859,10 +781,13 @@ func (s *subject) recorded() []Reason {
 	}
 	link, _ := rec.Fields["ruling"].(string)
 	_, linked := parseRef(link)
-	if name := decidedBy(rec); s.recordLanded(rec) && (s.people.Humans[name] != fact.Actor{} || unnamed(name) && linked) {
-		return nil
+	name := decidedBy(rec)
+	known := s.people.Humans[name] != fact.Actor{} || unnamed(name) && linked
+	if !s.recordLanded(rec) || !known {
+		return s.edited(rec)
 	}
-	return s.edited(rec)
+	// It was judged when it landed. What a person has said since is read at every move.
+	return s.takenBack()
 }
 
 // decidedBy is the human a design record says decided it, by whatever name; "" when it says none.
@@ -918,83 +843,6 @@ func (g *Gate) decided(rec *tree.Record) []Reason {
 		}
 	}
 	return why
-}
-
-func (g *Gate) ruledBy(rec *tree.Record, name string, r ref) []Reason {
-	c, _, why := g.find(r)
-	if why != nil {
-		return why
-	}
-	who, why := g.author(c, false)
-	if why != nil {
-		return why
-	}
-	if !unnamed(name) && who != name {
-		return fail("needs-design", "author", "the design record "+rec.ID+" says that "+name+" decided it, and "+who+" wrote the ruling")
-	}
-	before, _ := workref.BeforeCutover(c.At.Format(time.RFC3339))
-	if !plainly(c.Body) {
-		return unclear()
-	}
-	answer := fact.Unknown
-	is := func(name string) bool { return strings.EqualFold(name, rec.ID) }
-	for _, d := range g.decisions(c, is, nil) {
-		answer = d.verdict
-	}
-	if why := g.declined(rec, r.issue, c.At); why != nil {
-		return why
-	}
-	switch {
-	case answer == fact.Pass:
-		return nil
-	case answer != fact.Unknown:
-		return []Reason{{"approval-refused", "the ruling declines the design record " + rec.ID + ", or sets a condition", "human", answer}}
-	case before && slices.Contains(words(c.Body), rec.ID), !before && picks(c, is): // a record has no revision to name
-		return nil
-	}
-	for _, b := range g.head.all {
-		if b.Design != rec.ID {
-			continue
-		}
-		s := g.subject(b)
-		if before && s.namedIn(c.Body) {
-			return nil
-		} else if p, _ := s.reads(c, r, scopeDesign, false, nil); p != nil || picks(c, s.answersTo) && s.sameRevision(c, r, scopeDesign) == nil {
-			return nil
-		}
-	}
-	return held("needs-design", "human", "the ruling names neither the design record nor a brief that cites it; comment \"approve "+rec.ID+"\" and link that")
-}
-
-// declined: on the issue where the design record was ruled on, the last word of a person about it
-// since then is a no.
-func (g *Gate) declined(rec *tree.Record, on int, since time.Time) (why []Reason) {
-	_, cs, unheard := g.thread(on)
-	cs = slices.Clone(cs)
-	slices.SortStableFunc(cs, func(a, b tree.Comment) int { return g.spokeAt(&a).Compare(g.spokeAt(&b)) })
-	for _, c := range cs {
-		at, late, edited := g.spokeAt(&c), g.sinceCutover(&c), c.Edited
-		said := g.decisions(&c, func(name string) bool { return strings.EqualFold(name, rec.ID) }, nil)
-		if late && refuses(c.Body, nil) { // here a no needs no name
-			said = append(said, decision{verdict: fact.Fail})
-		}
-		c.Edited = false
-		if _, no := g.author(&c, false); no != nil || at.Before(since) {
-			continue
-		}
-		for _, d := range said {
-			switch {
-			case d.option && late && at.After(since):
-				why = unclear()
-			case d.verdict == fact.Unknown:
-			case d.verdict != fact.Pass:
-				why = fail("approval-refused", "human", "a later comment by "+c.Author.Login+" declines the design record "+rec.ID+", or sets a condition")
-			case !edited:
-				why = nil
-			}
-		}
-	}
-	return append(why, unheard...)
 }
 
 // recordLanded: a record that was already there, saying the same, was judged when it landed.

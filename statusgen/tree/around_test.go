@@ -23,7 +23,7 @@ func TestChecksAround(t *testing.T) {
 	born := say("born", "docs/streams/a/brief-01.md", table("make a"))
 	table2 := say("the table changes", "docs/streams/a/brief-01.md", table("sh docs/streams/a/verify.d/1.sh"), "docs/streams/a/verify.d/1.sh", "exit 1\n")
 	script := say("only the script changes", "docs/streams/a/verify.d/1.sh", "exit 0\n")
-	r.git("rm", "-rq", "--cached", "docs/streams/a")
+	r.git("rm", "-q", "docs/streams/a/brief-01.md")
 	r.git("mv", "x", "y")
 	moved := say("the brief is archived, with checks for a table", "docs/archive/streams/a/brief-01.md", briefText("a/01", "checks:\n- {id: \"1\", class: ci, run: \"make b\"}\n"))
 

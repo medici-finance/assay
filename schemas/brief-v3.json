@@ -25,7 +25,7 @@
       "const": "brief-v3"
     },
     "brief": {
-      "description": "The hierarchical typed brief id, `<cell>:<repo>:<stream>:<NN>` \u2014 four non-empty colon-separated segments, the form `statusgen migrate brief-v1-to-v2` mints. The cell and repo segments are aliases from docs/streams/graph-repos.yaml; RESOLVING them, and matching stream/NN against the file path, needs the tree and is the reference validator's job, so only the four-segment shape is checked here. The brief-v1 `<stream>/<NN>` form is not a brief-v2 id and fails this pattern.",
+      "description": "The hierarchical typed brief id, `<cell>:<repo>:<stream>:<NN>` \u2014 four non-empty colon-separated segments, as `statusgen newbrief` writes it. The cell and repo segments are aliases from docs/streams/graph-repos.yaml; RESOLVING them, and matching stream/NN against the file path, needs the tree and is the reference validator's job, so only the four-segment shape is checked here. The brief-v1 `<stream>/<NN>` form is not a brief-v2 id and fails this pattern.",
       "type": "string",
       "pattern": "^[^:]+:[^:]+:[^:]+:[^:]+$"
     },

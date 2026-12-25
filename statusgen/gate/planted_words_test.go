@@ -315,14 +315,20 @@ func TestTheLastWordOnARecord(t *testing.T) {
 	} {
 		w := newWorld()
 		b := w.brief("1", nil)
+		is := func(n string) bool { return strings.EqualFold(n, "DR-a") }
 		for _, x := range c.said {
 			k := w.say(b, x.by, x.body)
 			if k.At = w.at(x.at); x.edited > 0 {
 				k.Edited, k.EditedAt = true, w.at(x.edited)
 			}
 		}
-		if why := New(w.Tree).declined(&tree.Record{ID: "DR-a"}, 7, w.at(2)); (why != nil) != c.no {
+		if why := New(w.Tree).declined(&tree.Record{ID: "DR-a"}, is, &tree.Comment{At: w.at(2), Body: "approve DR-a"}, 7); (why != nil) != c.no {
 			t.Errorf("%s: %+v", name, why)
+		}
+		if c.said[0].at == 1 {
+			if why := New(w.Tree).declined(&tree.Record{ID: "DR-a"}, is, &tree.Comment{At: w.at(2), Body: "What does DR-a cost?"}, 7); why == nil {
+				t.Errorf("%s, and a question is no yes", name)
+			}
 		}
 	}
 }

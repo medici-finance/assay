@@ -53,22 +53,30 @@ func Held(landings []Landing, writers []fact.Actor, own func(string) (fact.ID, b
 				prob = append(prob, "held-unreadable: a line of the job's held list has another shape: "+strconv.Quote(line[:min(len(line), 80)]))
 				continue
 			}
-			id, ok := own(m[1])
-			pr, err := strconv.Atoi(m[4])
-			if !ok || err != nil || slices.ContainsFunc(out, func(e fact.Event) bool { return e.Brief == id }) {
+			e, ok := l.delivery(m, writers[by], own, merge)
+			if e.Basis = fact.Inferred; !ok || slices.ContainsFunc(out, func(o fact.Event) bool { return o.Brief == e.Brief }) {
 				prob = append(prob, "held-unreadable: "+m[1]+" is not one brief of this repository")
 				continue
 			}
-			hash, at := merge(m[5])
-			if at.IsZero() {
-				at = l.At
-			}
-			out = append(out, fact.Event{V: 1, Kind: fact.KDelivery, Brief: id, At: at.UTC(), By: writers[by], Commit: hash, Basis: fact.Inferred,
-				Delivery: &fact.Delivery{Repo: m[3], PR: pr, Merge: hash}})
+			out = append(out, e)
 		}
 		return out, prob
 	}
 	return nil, nil
+}
+
+// delivery is what one line of the job's report says.
+func (l Landing) delivery(m []string, by fact.Actor, own func(string) (fact.ID, bool), merge func(string) (string, time.Time)) (fact.Event, bool) {
+	id, ok := own(m[1])
+	pr, err := strconv.Atoi(m[4])
+	if !ok || err != nil {
+		return fact.Event{}, false
+	}
+	hash, at := merge(m[5])
+	if at.IsZero() {
+		at = l.At
+	}
+	return fact.Event{V: 1, Kind: fact.KDelivery, Brief: id, At: at.UTC(), By: by, Commit: hash, Delivery: &fact.Delivery{Repo: m[3], PR: pr, Merge: hash}}, true
 }
 
 // Wrote reads the briefs the job did move to implemented, from every report one of its writers
@@ -86,17 +94,10 @@ func Wrote(landings []Landing, writers []fact.Actor, own func(string) (fact.ID, 
 			if m == nil || m[2] == "" {
 				break
 			}
-			id, ok := own(m[1])
-			pr, err := strconv.Atoi(m[4])
-			if !ok || err != nil {
-				continue
+			if e, ok := l.delivery(m, writers[by], own, merge); ok {
+				e.Basis, e.Note = fact.Imported, "job"
+				out = append(out, e)
 			}
-			hash, at := merge(m[5])
-			if at.IsZero() {
-				at = l.At
-			}
-			out = append(out, fact.Event{V: 1, Kind: fact.KDelivery, Brief: id, At: at.UTC(), By: writers[by], Commit: hash, Basis: fact.Imported, Note: "job",
-				Delivery: &fact.Delivery{Repo: m[3], PR: pr, Merge: hash}})
 		}
 	}
 	return out
@@ -107,7 +108,7 @@ var rowNumberRe = regexp.MustCompile(`^\d+[a-z]?$`)
 // BoardRow reads the number and the status out of one row of a stream's table, whatever its
 // columns: "" when the row has no number or no status word.
 func BoardRow(line string) (number string, s fact.Status) {
-	cells := texts(line, bounds(line))
+	cells := fact.Cells(line)
 	if len(cells) == 0 || !rowNumberRe.MatchString(strings.Trim(cells[0], "`*_ ")) {
 		return "", ""
 	}

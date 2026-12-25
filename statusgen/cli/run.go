@@ -59,6 +59,9 @@ func run(c *Call) int {
 		if in, err = c.admitted(c.Roots[0], c.ref()); err != nil {
 			return c.fail("%v", err)
 		}
+		if c.Order != "" && in.repo != "" {
+			return c.fail("the work was admitted in %s, which a pod cannot read, so nothing was ordered; run the checks here with `deskdispatch --run-checks`", in.repo)
+		}
 		if in.root != "" { // its brief may lie in another checkout than the work
 			c.Roots, c.Brief = []string{in.root}, in.brief
 		}

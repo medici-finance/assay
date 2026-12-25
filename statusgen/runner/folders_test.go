@@ -20,6 +20,7 @@ func folderWorld(t *testing.T) (top, commit string, r Runner) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	top = filepath.Join(top, "own-folder") // a name that no digest in a record can hold
 	for _, d := range []string{"root/data", "root/more", "root/data2", "private/root", "homes/me/inputs", "root/home", "root/links", "root/leaky", "root/lost"} {
 		if err := os.MkdirAll(filepath.Join(top, d), 0o755); err != nil {
 			t.Fatal(err)

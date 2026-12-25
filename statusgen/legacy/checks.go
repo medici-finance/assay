@@ -304,25 +304,7 @@ func forHuman(cell string) bool {
 
 // risky reports one of the words that say a check acts on something real.
 func risky(s string) bool {
-	s = strings.ToLower(s)
-	for _, w := range []string{"risk-bearing", "live", "mutating", "end-to-end"} {
-		for from := 0; ; {
-			i := strings.Index(s[from:], w)
-			if i < 0 {
-				break
-			}
-			i += from
-			from = i + len(w)
-			if (i == 0 || !wordByte(s[i-1])) && (from == len(s) || !wordByte(s[from])) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func wordByte(c byte) bool {
-	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+	return slices.ContainsFunc([]string{"risk-bearing", "live", "mutating", "end-to-end"}, func(w string) bool { return fact.HasWord(strings.ToLower(s), w) })
 }
 
 // command lifts the one command a cell names, and the words around it. A cell

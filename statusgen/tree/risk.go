@@ -88,32 +88,14 @@ func riskPathsOf(vals map[string]string) (paths, words []string) {
 	return paths, words
 }
 
-func wordByte(c byte) bool {
-	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-}
-
 // asksPerson: the text, a label or a title, is the label risk:high, or has one of the risk words as a whole word.
 func (c *Config) asksPerson(text string) bool {
 	text = labelName(text)
-	has := func(w string) bool { return hasWord(text, w) }
+	has := func(w string) bool { return fact.HasWord(text, w) }
 	return text == riskHigh || slices.ContainsFunc(riskWords, has) || slices.ContainsFunc(c.RiskWords, has)
 }
 
 func labelName(l string) string { return strings.ToLower(strings.TrimSpace(l)) }
-
-func hasWord(text, w string) bool {
-	for at := 0; ; at++ {
-		i := strings.Index(text[at:], w)
-		if i < 0 {
-			return false
-		}
-		at += i
-		end := at + len(w)
-		if (at == 0 || !wordByte(text[at-1])) && (end == len(text) || !wordByte(text[end])) {
-			return true
-		}
-	}
-}
 
 // PlaceholderGate is human as soon as one label names a risk. The caller may add the title as
 // one more label: outside text can then raise the gate, never lower it.

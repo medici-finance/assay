@@ -1,15 +1,12 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"regexp"
 	"slices"
@@ -99,7 +96,7 @@ func (r Runner) Order(ctx context.Context, req Request, image string) (Order, er
 // Fill carries an order out inside the pod. r.Repo is the pod's checkout.
 func (r Runner) Fill(ctx context.Context, order []byte) (Answer, fact.Result, error) {
 	var o Order
-	if err := decode(order, &o); err != nil {
+	if err := fact.Strict(order, &o); err != nil {
 		return Answer{}, 0, fmt.Errorf("the order: %w", err)
 	}
 	kept, err := os.MkdirTemp(r.Scratch, "sg-objects-")
@@ -163,10 +160,10 @@ func Accept(order, answer []byte, said map[string]fact.CheckResult) (Order, fact
 	no := func(format string, x ...any) (Order, fact.Event, error) {
 		return o, fact.Event{}, fmt.Errorf(format, x...)
 	}
-	if err := decode(order, &o); err != nil {
+	if err := fact.Strict(order, &o); err != nil {
 		return no("the order: %w", err)
 	}
-	if err := decode(answer, &a); err != nil {
+	if err := fact.Strict(answer, &a); err != nil {
 		return no("the pod's file: %w", err)
 	}
 	for _, x := range [][3]string{{"order", a.Order, fingerprint(order)}, {"commit", a.Commit, o.Commit}, {"tree", a.Tree, o.Tree}, {"image", a.Image, o.Image}} {
@@ -242,16 +239,4 @@ func (o Order) beside(entry string) bool {
 func fingerprint(b []byte) string {
 	h := sha256.Sum256(b)
 	return "sha256:" + hex.EncodeToString(h[:])
-}
-
-func decode(b []byte, into any) error {
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if err := d.Decode(into); err != nil {
-		return err
-	}
-	if _, err := d.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("something follows it")
-	}
-	return nil
 }

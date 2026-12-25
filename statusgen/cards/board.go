@@ -126,7 +126,7 @@ func Queue(t *tree.Tree, judge Judge, now time.Time, err error) Digest {
 		return cmp.Compare(a.Name, b.Name)
 	})
 	if d.Awaiting > 0 && d.AgesKnown && !d.rows[0].since.IsZero() {
-		d.Oldest = Age(now.Sub(d.rows[0].since))
+		d.Oldest = fact.Age(now.Sub(d.rows[0].since))
 	}
 	return d
 }
@@ -136,17 +136,6 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
-}
-
-// Age is a waiting time as the board and the digest show it.
-func Age(d time.Duration) string {
-	switch {
-	case d < time.Hour:
-		return "<1h"
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	}
-	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
 // Text is the digest as the body of its issue.
@@ -174,7 +163,7 @@ func (d Digest) Text(now time.Time) string {
 	for i, w := range d.rows {
 		age := "—"
 		if d.AgesKnown && !w.since.IsZero() {
-			age = Age(now.Sub(w.since))
+			age = fact.Age(now.Sub(w.since))
 		}
 		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s | [Evidence](%s) |\n", i+1, w.Name, age, w.State.Status, cmp.Or(cell(w.Title), "—"), w.link)
 	}

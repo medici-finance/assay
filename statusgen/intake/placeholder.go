@@ -87,10 +87,7 @@ type field struct{ key, val string }
 // back: if any other field changed, the file is written in a way this does not understand.
 func edit(text string, drop []string, set ...field) (string, error) {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	end := 0
-	if strings.TrimSpace(lines[0]) == "---" {
-		end = 1 + slices.IndexFunc(lines[1:], fact.FrontEnds)
-	}
+	end := fact.FrontEnd(lines)
 	if end == 0 {
 		return "", fmt.Errorf("it has no frontmatter")
 	}

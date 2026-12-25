@@ -66,7 +66,7 @@ func (g *Gate) alone(body string, hs []tree.Hold) bool {
 // and names do not count as its start. all: take the words that refuse since the cutover too. words
 // are those of the line that may be names.
 func refusal(line string, all, anywhere bool, named func(string) bool) (words []string, ok bool) {
-	words = namesIn(strings.NewReplacer("n't", "nt", "n’t", "nt", "N'T", "nt").Replace(line))
+	words = namesIn(apostrophes.Replace(line))
 	back := slices.ContainsFunc(words, func(w string) bool { return strings.EqualFold(w, "back") })
 	first := true
 	for i, name := range words {
@@ -86,6 +86,8 @@ func refusal(line string, all, anywhere bool, named func(string) bool) (words []
 	return nil, false
 }
 
+var apostrophes = strings.NewReplacer("n't", "nt", "n’t", "nt", "N'T", "nt")
+
 var (
 	noes     = []string{"reject", "rejected", "decline", "declined", "hold"}
 	alsoNoes = []string{"not", "never", "cannot", "stop", "wait", "revoke", "revoked", "withdraw", "withdrawn",
@@ -103,12 +105,14 @@ func (g *Gate) sinceCutover(c *tree.Comment) bool {
 
 // namesIn are the words of a line that may be a name, ids whole.
 func namesIn(line string) (out []string) {
-	for _, w := range strings.FieldsFunc(line, func(r rune) bool {
-		return r != '/' && r != '-' && r != '_' && r != ':' && (r < '0' || r > '9') && (r|0x20 < 'a' || r|0x20 > 'z')
-	}) {
+	for _, w := range strings.FieldsFunc(line, func(r rune) bool { return !inName(r) }) {
 		out = append(out, strings.Trim(w, ":/-_"))
 	}
 	return out
+}
+
+func inName(r rune) bool {
+	return r == '/' || r == '-' || r == '_' || r == ':' || r >= '0' && r <= '9' || r|0x20 >= 'a' && r|0x20 <= 'z'
 }
 
 // spokeAt is when a comment said what it says now. An edited one said it with the edit; when that was
@@ -218,9 +222,14 @@ func (s *subject) deliveredIn() (out []int, why []Reason) {
 type voice struct {
 	at    time.Time
 	login string
+	link  string
 	no    bool
+	whole bool // it does not name one of several things, or the one it names is what the brief says now
 	all   bool // a no that names no scope, or a yes that takes such a no back and says no more here
 	other bool // a yes with something else beside it: it takes an earlier yes back, and is none itself
+	on    bool // it speaks of the scope that was asked about
+	first bool // a no that is the decision itself, and not only a word further on
+	scope string
 	bound string
 }
 
@@ -238,36 +247,36 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 	unheard = append(unheard, why...)
 	for _, p := range where {
 		cs, why := s.comments(p)
-		own := false
-		if !p.change && p.number == s.issue() {
-			body, _, _ := s.thread(p.number)
-			own = s.marked(body)
-		}
+		own := !p.change && p.number == s.issue() && s.ownIssue()
 		if p.number != s.issue() || p.change || s.b.HomedIn == "" || strings.EqualFold(s.b.HomedIn, s.t.Repo) || s.unheard() == nil {
 			unheard = append(unheard, why...)
 		}
 		for _, c := range cs {
 			var said []voice
+			// A linked ruling answers the design question, and cannot speak of work that came after it.
+			ruling, first := s.linked(&c) && (scope == scopeDesign || s.beforeWork(s.spokeAt(&c))), turnedDown(c.Body, s.ours, own)
 			for _, d := range s.decides(&c) {
-				if d.option && !s.sinceCutover(&c) {
-					continue
-				}
-				v := voice{at: s.spokeAt(&c), login: c.Author.Login, other: d.verdict == fact.Unknown, bound: d.bound}
-				v.no = !v.other && d.verdict != fact.Pass
-				v.all = v.no && d.scope == "" || !d.covers(scope)
+				v := voice{at: s.spokeAt(&c), login: c.Author.Login, link: s.link(p, &c), other: d.verdict == fact.Unknown || d.verdict == fact.Held, first: first, scope: d.scope, bound: d.bound}
+				v.on, v.no = d.covers(scope), d.verdict == fact.Fail
+				v.whole = d.bound == "" || !kinds[d.scope].several || d.bound == ChecksDigest(s.b.Checks)
+				v.all = v.no && d.scope == "" || !v.no && !v.on && (d.covers(scopeDesign) || d.covers(scopeDelivery))
 				switch {
-				case v.other && (!plainly(c.Body) || !d.covers(scope)), d.verdict == fact.Pass && c.Edited:
+				case d.option && !s.sinceCutover(&c), v.other && (!plainly(c.Body) || !v.on), d.verdict == fact.Pass && c.Edited:
 					continue
-				case !d.covers(scope) && (v.no || v.other || !d.covers(scopeDesign) && !d.covers(scopeDelivery)):
+				case ruling && (v.other || v.no && !first): // its words are for the reader
 					continue
 				}
 				said = append(said, v)
 			}
+			no := voice{at: s.spokeAt(&c), login: c.Author.Login, link: s.link(p, &c), on: true, no: true, first: first, whole: true, scope: scope}
 			if scope == scopeDelivery && !p.change && ours[p.number] && refuses(c.Body, hs) { // on its card a no need not name the brief
-				said = append(said, voice{at: s.spokeAt(&c), login: c.Author.Login, no: true})
+				said = append(said, no)
 			}
-			if own && s.sinceCutover(&c) && refuses(c.Body, hs) { // nor on its own issue
-				said = append(said, voice{at: s.spokeAt(&c), login: c.Author.Login, no: true, all: true})
+			late := s.sinceCutover(&c)
+			if own && late && !ruling && refuses(c.Body, hs) || // nor on its own issue
+				first && (late || ruling) && !slices.ContainsFunc(said, func(v voice) bool { return v.no }) {
+				no.all = true
+				said = append(said, no)
 			}
 			if len(said) == 0 {
 				continue
@@ -288,8 +297,17 @@ func about(scope, one, other string) bool {
 	return !kinds[scope].several || one == "" || other == "" || one == other
 }
 
+// refuses: every no holds the brief, whatever it says that it is about. Only before the sign-off, which
+// speaks for all of it, is one that names a record or a list of checks about that alone.
 func (v voice) refuses(scope, bound string) bool {
-	return v.no && (v.all || about(scope, v.bound, bound))
+	return v.no && (v.all || v.whole || v.bound == bound || scope == scopeDelivery || v.scope == scope && bound == "")
+}
+
+// lifted: a person said yes since to what the no was about, in its own words.
+func lifted(said []voice, no voice) bool {
+	return slices.ContainsFunc(said, func(y voice) bool {
+		return !y.no && !y.other && y.at.After(no.at) && y.scope == no.scope && about(no.scope, y.bound, no.bound)
+	})
 }
 
 // refusal says who refused, and what takes it back.
@@ -301,7 +319,7 @@ func (s *subject) refusal(v voice, scope, bound string) []Reason {
 	if scope == scopeDelivery && bound == "" {
 		bound = tree.HoldsDigest(s.asks(tree.OnCard(s.b.Holds)))
 	}
-	return fail("approval-refused", "human", "a later comment by "+v.login+" "+what+"; to take it back, a person writes \""+
+	return fail("approval-refused", "human", "the comment "+v.link+" by "+v.login+" "+what+"; to take it back, a person writes \""+
 		strings.TrimSpace("approve "+string(s.b.ID)+" "+scope+" "+bound)+"\" in a new comment, with nothing beside it")
 }
 
@@ -311,7 +329,7 @@ func (s *subject) refused(after time.Time, on int, scope, bound string) []Reason
 	for _, v := range said {
 		if v.at.Before(after) {
 			continue
-		} else if v.refuses(scope, bound) {
+		} else if v.refuses(scope, bound) && (v.scope == scope || v.all || !lifted(said, v)) {
 			return s.refusal(v, scope, bound)
 		} else if v.other && v.at.After(after) && about(scope, v.bound, bound) {
 			return unclear()
@@ -324,13 +342,31 @@ func (s *subject) refused(after time.Time, on int, scope, bound string) []Reason
 // What an account says or signs in between changes nothing. A no to the whole brief also ends with a
 // later yes to the design or the delivery.
 func (s *subject) overruled(on int, scope, bound string) []Reason {
-	said, unheard := s.voices(on, scope)
-	for _, v := range said {
-		if v.refuses(scope, bound) && !slices.ContainsFunc(said, func(y voice) bool {
-			return !y.no && !y.other && y.at.After(v.at) && (v.all && y.all || !y.all && about(scope, y.bound, bound))
-		}) {
-			return s.refusal(v, scope, bound)
-		}
+	return s.denied(on, scope, bound, func(voice) bool { return true })
+}
+
+func (s *subject) denied(on int, scope, bound string, counts func(voice) bool) []Reason {
+	v, ok, unheard := s.standing(on, scope, bound, counts)
+	if ok {
+		return s.refusal(v, scope, bound)
 	}
 	return unheard
+}
+
+// standing is the first no that counts and that no yes has ended.
+func (s *subject) standing(on int, scope, bound string, counts func(voice) bool) (v voice, ok bool, unheard []Reason) {
+	said, unheard := s.voices(on, scope)
+	for _, v := range said {
+		if counts(v) && v.refuses(scope, bound) && !lifted(said, v) && !slices.ContainsFunc(said, func(y voice) bool {
+			return !y.no && !y.other && y.at.After(v.at) && ((v.all || v.scope != scope) && y.all || y.on && about(scope, y.bound, bound))
+		}) {
+			return v, true, unheard
+		}
+	}
+	return voice{}, false, unheard
+}
+
+// beforeWork: nothing of the brief had been delivered at this time.
+func (s *subject) beforeWork(at time.Time) bool {
+	return !slices.ContainsFunc(s.work(), func(m merge) bool { return !m.at.After(at) })
 }

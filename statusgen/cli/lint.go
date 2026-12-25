@@ -41,14 +41,19 @@ func lint(c *Call) int {
 			return c.fail("there is no rule %s; `statusgen rules` lists them", strings.Join(c.Args, " or "))
 		}
 	}
-	code, total := Yes, 0
+	code, total, barred := Yes, 0, false
 	var out []verdict
 	owner := map[string]string{}
 	for _, root := range c.Roots {
 		t, err := c.tree(root, want{docs: true, base: c.base(root), change: true})
 		if err != nil {
-			code = max(code, c.fail("%s: %v", root, err))
-			out = append(out, verdict{Root: root, Result: "could-not-check", Findings: []tree.Finding{}})
+			result := "could-not-check"
+			if got := c.fail("%s: %v", root, err); got == Refused {
+				code, result, barred = got, "refused", true
+			} else {
+				code = max(code, got)
+			}
+			out = append(out, verdict{Root: root, Result: result, Findings: []tree.Finding{}})
 			continue
 		}
 		v := verdict{Root: root, Result: "pass", Rules: map[string]int{}, Unread: t.Gaps}
@@ -81,6 +86,8 @@ func lint(c *Call) int {
 	switch {
 	case c.JSON:
 		c.json(out)
+	case barred:
+		c.say("LINT: REFUSED this statusgen, which knows less than the repository asks of a reader")
 	case code == Refused:
 		c.say("LINT: REFUSED configuration; trust-dependent checks could-not-check")
 	case code == Unchecked && total == 0:

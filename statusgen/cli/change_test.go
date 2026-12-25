@@ -31,6 +31,22 @@ func edited(t *testing.T, delivered bool) repo {
 	return r
 }
 
+// Whose word a change of a check waits for: a person's on a brief with a risk, else that of anybody else.
+func TestWhoseWordAChangeWaitsFor(t *testing.T) {
+	for risk, human := range map[string]bool{"no": false, "yes": true} {
+		r := edited(t, true)
+		if human {
+			r.edit("customer: no", "customer: "+risk)
+			r.commit(worker, "the risk")
+			r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+		}
+		r.edit("test -f src/01.txt", "test -s src/01.txt")
+		if code, got, errs := r.checkChange("--reason", "c1=x", "--dry-run"); code != Yes || got.Human != human {
+			t.Errorf("customer %s: %d %+v %s", risk, code, got, errs)
+		}
+	}
+}
+
 func (r repo) edit(old, new string) {
 	r.Helper()
 	was := r.read(one)
@@ -92,7 +108,7 @@ func TestCheckChange(t *testing.T) {
 	}
 
 	code, got, errs := r.checkChange(all...)
-	if code != Yes || len(got.Files) != 3 || len(got.Changes) != 3 || !got.Delivered || !got.Human || got.Issue != 4 {
+	if code != Yes || len(got.Files) != 3 || len(got.Changes) != 3 || !got.Delivered || got.Human || got.Issue != 4 {
 		t.Fatalf("%d %+v %s", code, got, errs)
 	}
 	why := map[string]string{}
@@ -133,8 +149,8 @@ func TestCheckChange(t *testing.T) {
 	if code, errs := lint(11, "worker[bot]", got.Approve); code != No {
 		t.Errorf("its author approved: %d %s", code, errs)
 	}
-	if code, _ := lint(13, "judge[bot]", got.Approve); code != No {
-		t.Errorf("another agent approved: %d", code)
+	if code, errs := lint(13, "judge[bot]", got.Approve); code != Yes {
+		t.Errorf("another agent approved: %d %s", code, errs)
 	}
 	if code, errs := lint(20, "ada", got.Approve); code != Yes {
 		t.Errorf("a person approved: %d %s", code, errs)

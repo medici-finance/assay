@@ -7,6 +7,7 @@ import (
 	"github.com/medici-finance/assay/statusgen/cards"
 	"github.com/medici-finance/assay/statusgen/readercaps"
 	"github.com/medici-finance/assay/statusgen/report"
+	"github.com/medici-finance/assay/statusgen/rules"
 )
 
 const window = "since until json"
@@ -73,6 +74,7 @@ func commands() []Command {
 		{Name: "transcribe-verdict", Write: true, Flag: "transcribe-verdict", Doc: "record what the verifier signed", Run: transcribe, Takes: "pubkey dry-run"},
 
 		{Name: "milestone-report", Doc: "one milestone: what it needs and how its work moved, as JSON", Run: milestoneReport, Takes: "milestone tz as-of"},
+		{Name: "intake-handoffs", Flag: "intake-handoffs", Doc: "what the judgment about each idea comes to, as JSON lines", Run: intakeHandoffs, Takes: window},
 		{Name: "export", Doc: "the whole repository as one JSON document", Run: export},
 		{Name: "version", Flag: "version", Doc: "the version; --json adds the schemas it reads", Run: version, Takes: "json"},
 		{Name: "help", Doc: "this text", Run: func(c *Call) int { c.Command = nil; c.help(commands()); return Yes }},
@@ -84,9 +86,7 @@ func commands() []Command {
 		}
 		table = append(table, Command{Name: r.Name, Flag: r.Name, Doc: r.Doc, Write: r.Name == "roadmap", Run: run, Takes: window + " " + reportFlags[r.Name]})
 	}
-	for name, to := range map[string]string{"trend": "verif-backlog", "intake-handoffs": "intake-exits"} {
-		table = append(table, Command{Name: name, Flag: name, Run: answers(to), Takes: window + " " + reportFlags[to]})
-	}
+	table = append(table, Command{Name: "trend", Flag: "trend", Run: answers("verif-backlog"), Takes: window + " " + reportFlags["verif-backlog"]})
 	for _, r := range replaced {
 		if r.in != "" {
 			continue
@@ -110,8 +110,8 @@ func version(c *Call) int {
 		return Yes
 	}
 	since := map[string]string{}
-	for _, s := range schemas {
-		since[s.name] = cmp.Or(s.since, c.Version)
+	for _, s := range rules.Schemas {
+		since[s.Name] = cmp.Or(s.Since, c.Version)
 	}
 	reads := c.reads()
 	return c.json(struct {

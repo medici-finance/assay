@@ -453,7 +453,7 @@ func (b *Board) wait(g judge) {
 		}
 		w := Wait{ID: d.ID, Status: br.State.Status, Bucket: Shelved, Score: d.Score, Blocked: d.Blocked, brief: br, marks: b.Marks(br)}
 		if at := changed(br); !at.IsZero() {
-			w.Age = age(b.Now.Sub(at))
+			w.Age = fact.Age(b.Now.Sub(at))
 		}
 		if br.Stream.Status != "paused" && br.Stream.Status != "parked" || g.YesFinishes(br) {
 			w.Bucket, w.Owner, w.Act = bucketOf(g, b.t, br, d.Holds)

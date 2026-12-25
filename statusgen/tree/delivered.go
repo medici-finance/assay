@@ -387,10 +387,8 @@ func (l *loader) setBack(g *Git, back map[fact.ID]string) {
 			if e := b.State.Since; e != nil && e.At.After(at) {
 				at = e.At
 			}
-			b.Events = append(slices.Clip(b.Events), fact.Event{V: 1, Kind: fact.KState, Brief: id, At: at, Commit: hash, Basis: fact.Inferred,
+			b.Tell(fact.Event{V: 1, Kind: fact.KState, Brief: id, At: at, Commit: hash, Basis: fact.Inferred,
 				State: &fact.StateChange{From: fact.Implemented, To: b.State.Status}})
-			slices.SortStableFunc(b.Events, func(x, y fact.Event) int { return x.At.Compare(y.At) })
-			b.State = fact.Reduce(b.Checks, b.Events)
 		}
 	}
 }
@@ -402,11 +400,16 @@ func (l *loader) deliver(e fact.Event) {
 			continue
 		}
 		if b := side.ByID[e.Brief]; b != nil && b.Stream != nil && !b.Stream.Native {
-			b.Events = append(slices.Clip(b.Events), e)
-			slices.SortStableFunc(b.Events, func(x, y fact.Event) int { return x.At.Compare(y.At) })
-			b.State = fact.Reduce(b.Checks, b.Events)
+			b.Tell(e)
 		}
 	}
+}
+
+// Tell adds an event where it belongs in time. A copy of the brief keeps its own list.
+func (b *Brief) Tell(e fact.Event) {
+	b.Events = append(slices.Clip(b.Events), e)
+	slices.SortStableFunc(b.Events, func(x, y fact.Event) int { return x.At.Compare(y.At) })
+	b.State = fact.Reduce(b.Checks, b.Events)
 }
 
 // landed completes a shortened commit of the first-parent line and dates it.

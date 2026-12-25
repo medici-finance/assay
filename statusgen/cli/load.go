@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -17,6 +18,7 @@ import (
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/readercaps"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -39,6 +41,43 @@ const trunk = "refs/remotes/origin/main"
 // readTimeout bounds one read over the network.
 const readTimeout = 60 * time.Second
 
+// refusal is an answer of its own: the repository was read, and this build may not go on with it.
+type refusal struct{ error }
+
+// understood asks whether this build is one that every stream and brief lets read it. A record that
+// needs more would be judged, or written over, as if the part it needs were not there.
+func (c *Call) understood(t *tree.Tree) error {
+	ask := func(p string, m map[string]any) error {
+		v, there := m["reader-requirements"]
+		if !there {
+			return nil
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return fmt.Errorf("reader capabilities: %s: %w", p, err)
+		}
+		need, err := readercaps.DecodeRequirements(raw)
+		if err != nil {
+			return fmt.Errorf("reader capabilities: %s: %s", p, readercaps.Diagnostic(err.Error()))
+		}
+		if got := readercaps.Assess(need, readercaps.Observation{State: readercaps.Current, Advertisement: c.reads()}); got.State != readercaps.Supported {
+			return refusal{fmt.Errorf("reader capabilities: %s: %s", p, readercaps.Diagnostic(got.Reason))}
+		}
+		return nil
+	}
+	for _, s := range slices.Concat(t.Streams, t.Archived) {
+		if err := ask(s.Path+"/README.md", s.Meta); err != nil {
+			return err
+		}
+		for _, b := range s.Briefs {
+			if err := ask(b.Path, b.Meta); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files}
 	branches := make(chan *tree.Forge, 1)
@@ -52,6 +91,11 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	claims := <-branches
 	if err != nil {
 		return nil, err
+	}
+	if c.Command.Write || w.change { // a report on its own says what it did not read
+		if err := c.understood(t); err != nil {
+			return nil, err
+		}
 	}
 	c.options(t.Config)
 	if c.Workflow && t.Config.Bad {
@@ -246,6 +290,16 @@ func (c *Call) brief(t *tree.Tree, ref string) (*tree.Brief, error) {
 		}
 	}
 	return nil, fmt.Errorf("there is no brief %s in %s", ref, t.Root)
+}
+
+// about is one tree and the brief of it that a command is about.
+func (c *Call) about(w want, ref string) (*tree.Tree, *tree.Brief, error) {
+	t, err := c.one(w)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := c.brief(t, ref)
+	return t, b, err
 }
 
 // actor is who acts. Unless the caller names somebody it is the identity that will commit the

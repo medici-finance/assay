@@ -68,33 +68,27 @@ func TestARulingIsAboutOneRevision(t *testing.T) {
 	}
 }
 
-func TestALinkedRulingInProseEndsWithTheCutover(t *testing.T) {
+// Since the cutover a linked ruling says which revision it is about. Its words are read the same way
+// before and after: only a no is heard.
+func TestWhatALinkedRulingHasToSay(t *testing.T) {
+	const line = "\nRuling-Subject: x/1@1 card=none"
 	for body, c := range map[string]struct{ early, late string }{
-		"Option A for x/1, go ahead.":                                      {"", "no-decision"},
-		"approve x/1 design":                                               {"", "ruling-unbound"},
-		"approve x/1 design\nRuling-Subject: x/1@1 card=none":              {"", ""},
-		"approve x/1 design\nRuling-Subject: x/1@1 card=none\nFine by me.": {"", "comment-unclear"},
-		"reject x/1, start again":                                          {"approval-refused", "approval-refused"},
-		"x/1: 1a\nRuling-Subject: x/1@1 card=none":                         {"", ""},
-		"x/1: **Option B**\n\nRuling-Subject: x/1@1 card=none\n":           {"", ""},
-		"x/1: 1a": {"", "ruling-unbound"},
-		"x/1: 1a\nRuling-Subject: x/1@2 card=none":                           {"ruling-elsewhere", "ruling-elsewhere"},
-		"x/1: 1a\nif the log stays\nRuling-Subject: x/1@1 card=none":         {"", "comment-unclear"},
-		"x/1: 1a\nx/1: 1b\nRuling-Subject: x/1@1 card=none":                  {"", "comment-unclear"},
-		"x/1: <option>\nRuling-Subject: x/1@1 card=none":                     {"comment-unclear", "no-decision"},
-		"x/2: 1a, unlike x/1\nRuling-Subject: x/1@1 card=none":               {"", "no-decision"},
-		"x/1: 1a, 2b, 3a\nRuling-Subject: x/1@1 card=none":                   {"", ""},
-		"x/1: not yet\nRuling-Subject: x/1@1 card=none":                      {"", "approval-refused"},
-		"x/1: wait\nRuling-Subject: x/1@1 card=none":                         {"", "approval-refused"},
-		"x/1: I reject this\nRuling-Subject: x/1@1 card=none":                {"", "approval-refused"},
-		"x/1: n\nRuling-Subject: x/1@1 card=none":                            {"", "no-decision"},
-		"x/1: neither\nRuling-Subject: x/1@1 card=none":                      {"", "no-decision"},
-		"x/1: which one is cheaper?\nRuling-Subject: x/1@1 card=none":        {"", "no-decision"},
-		"x/1: B, but only if the log stays\nRuling-Subject: x/1@1 card=none": {"", "no-decision"},
-		"x/1: Option\nRuling-Subject: x/1@1 card=none":                       {"", "no-decision"},
-		"x/1: B?\nRuling-Subject: x/1@1 card=none":                           {"", "no-decision"},
-		"x/1: no, start again\nRuling-Subject: x/1@1 card=none":              {"approval-refused", "approval-refused"},
-		"**x/1**: hold\nRuling-Subject: x/1@1 card=none":                     {"approval-refused", "approval-refused"},
+		"Option A for x/1, go ahead.":              {"", "ruling-unbound"},
+		"approve x/1 design":                       {"", "ruling-unbound"},
+		"x/1: 1a":                                  {"", "ruling-unbound"},
+		"Go ahead.":                                {"ruling-elsewhere", "ruling-elsewhere"},
+		"Go ahead." + line:                         {"", ""},
+		"approve x/1 design" + line + "\nFine.":    {"", ""},
+		"x/1: **Option B**\n" + line + "\n":        {"", ""},
+		"x/1: B, but only if the log stays" + line: {"", ""}, // the reader's to weigh
+		"x/1: 1a\nRuling-Subject: x/1@2 card=none": {"ruling-elsewhere", "ruling-elsewhere"},
+		"x/1: 1a\nRuling-Subject: x/1@2":           {"ruling-unbound", "ruling-unbound"},
+		"reject x/1, start again":                  {"approval-refused", "approval-refused"},
+		"x/1: not yet" + line:                      {"approval-refused", "approval-refused"},
+		"x/1: wait" + line:                         {"approval-refused", "approval-refused"},
+		"x/1: I reject this" + line:                {"approval-refused", "approval-refused"},
+		"x/1: n" + line:                            {"approval-refused", "approval-refused"},
+		"**x/1**: hold" + line:                     {"approval-refused", "approval-refused"},
 	} {
 		for late, code := range map[bool]string{false: c.early, true: c.late} {
 			w, b, say := ruling(late, true, 1)
@@ -112,8 +106,8 @@ func TestARulingOnARecord(t *testing.T) {
 	const subject = "\nRuling-Subject: x/1@1 card=none"
 	for body, ok := range map[string]bool{
 		"approve DR-a": true, "DR-a: no (old)": false, "DR-a: hold (old)": false, "DR-a: rejected (old)": false, "Going with DR-a. (old)": true, "DR-a: no": false, "DR-a: n": false, "DR-a: 1a (old)": true,
-		"Going with DR-a.": false, "approved dr-a": true, "DR-a: 1a": true, "DR-a is wrong, redo it": false, "I do not approve DR-a": false,
-		"What does DR-a cost?": false, "approve DR-a\nbut only if the log stays": false, "reject dr-a": false, "x/1: 1a" + subject: true, "approve x/1 design" + subject: true,
+		"Going with DR-a.": true, "approved dr-a": true, "DR-a: 1a": true, "DR-a is wrong, redo it": true, "I do not approve DR-a": false,
+		"What does DR-a cost?": true, "approve DR-a\nbut only if the log stays": true, "reject dr-a": false, "x/1: 1a" + subject: true, "approve x/1 design" + subject: true,
 		"x/1: 1a": false, "approve x/1 design": false, "x/1: no" + subject: false, "x/1: 1a\nRuling-Subject: x/1@2 card=none": false, "Going with x/1.": false, "reject DR-a": false,
 	} {
 		old := strings.HasSuffix(body, " (old)")
@@ -130,10 +124,10 @@ func TestARulingOnARecord(t *testing.T) {
 	}
 }
 
-// A later choice ends an earlier one, and counts only once the brief links to it.
-func TestALaterOptionEndsAnEarlierOne(t *testing.T) {
+// A later choice ends a line that approves. Which of two rulings a brief links to is the reader's to ask.
+func TestALaterOption(t *testing.T) {
 	const subject = "\nRuling-Subject: x/1@1 card=none"
-	for later, want := range map[string]string{"DR-a: 2b": "comment-unclear", "No.": "approval-refused", "DR-a: no": "approval-refused", "DR-a - no": "approval-refused", "Fine.": "", "reject x/9": ""} {
+	for later, want := range map[string]string{"DR-a: 2b": "", "No.": "approval-refused", "DR-a: no": "approval-refused", "DR-a - no": "approval-refused", "Fine.": "", "reject x/9": ""} {
 		w, b, say := ruling(true, false, 1)
 		b.Design, b.Authored = "DR-a", t0
 		say("approve DR-a")
@@ -146,20 +140,20 @@ func TestALaterOptionEndsAnEarlierOne(t *testing.T) {
 		}
 	}
 	for late, want := range map[bool]string{true: "comment-unclear", false: ""} {
-		w, b, say := ruling(late, true, 1)
-		say("x/1: 1a" + subject)
-		allowed(t, w, b.ID, fact.Implemented)
-		c := w.say(b, ada, "x/1: 2b"+subject)
-		if c.At = t0.AddDate(0, 0, 11); late {
-			c.At = t0.AddDate(0, 0, 41)
-		}
-		if want == "" {
+		for _, linked := range []bool{true, false} {
+			w, b, say := ruling(late, linked, 1)
+			say("approve x/1 design" + subject)
 			allowed(t, w, b.ID, fact.Implemented)
-			continue
+			c := w.say(b, ada, "x/1: 2b"+subject)
+			if c.At = t0.AddDate(0, 0, 11); late {
+				c.At = t0.AddDate(0, 0, 41)
+			}
+			if want == "" || linked {
+				allowed(t, w, b.ID, fact.Implemented)
+			} else {
+				refused(t, w, b.ID, fact.Implemented, want)
+			}
 		}
-		refused(t, w, b.ID, fact.Implemented, want)
-		b.Ruling = "https://github.com/" + repo + "/issues/7#issuecomment-" + strconv.FormatInt(c.ID, 10)
-		allowed(t, w, b.ID, fact.Implemented)
 	}
 }
 

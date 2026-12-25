@@ -45,6 +45,7 @@ import (
 	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/statusgen/fact"
 	"gopkg.in/yaml.v3"
 )
 
@@ -109,15 +110,14 @@ func inRegisterDir(path string) bool {
 func splitFrontmatter(content string) (string, string, error) {
 	content = strings.ReplaceAll(content, "\r\n", "\n")
 	lines := strings.Split(content, "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+	if strings.TrimSpace(lines[0]) != "---" {
 		return "", "", errors.New("no frontmatter: first line must be ---")
 	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimRight(lines[i], " \t\r") == "---" {
-			return strings.Join(lines[1:i], "\n"), strings.Join(lines[i+1:], "\n"), nil
-		}
+	i := fact.FrontEnd(lines)
+	if i == 0 {
+		return "", "", errors.New("unterminated frontmatter")
 	}
-	return "", "", errors.New("unterminated frontmatter")
+	return strings.Join(lines[1:i], "\n"), strings.Join(lines[i+1:], "\n"), nil
 }
 
 // registerIDFrontmatter is the single frontmatter field this guard reads — the same `id` key

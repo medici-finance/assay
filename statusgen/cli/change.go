@@ -25,11 +25,7 @@ func checkChange(c *Call) int {
 	if base == "" {
 		return c.fail("there is no %s to compare with; fetch it, or pass --base", trunk)
 	}
-	t, err := c.one(want{base: base})
-	if err != nil {
-		return c.fail("%v", err)
-	}
-	b, err := c.brief(t, c.Args[0])
+	t, b, err := c.about(want{base: base}, c.Args[0])
 	if err != nil {
 		return c.fail("%v", err)
 	}

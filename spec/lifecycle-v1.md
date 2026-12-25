@@ -430,7 +430,8 @@ decided, never what they decided.
 
 - **Layer one (offline).** Part of the board lint (section 7.3). An in-scope move, relabel
   or drop is a PROBLEM unless the brief records a `decision-issue:` and a well-formed
-  `ruling:` issue-comment URL pointing at that issue; an ambiguity or an unreadable record is always a PROBLEM. This layer cannot tell who wrote the
+  `ruling:` issue-comment URL pointing at that issue, or its records hold an approval that
+  names the comment; an ambiguity or an unreadable record is always a PROBLEM. This layer cannot tell who wrote the
   linked comment, and its refusal MUST say that it checked only for a well-formed link.
   Where the base revision cannot be resolved or its board cannot be read, this layer
   MUST fail closed (a PROBLEM) while any `gate: human` brief after the change sits at

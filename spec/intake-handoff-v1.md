@@ -164,5 +164,5 @@ event cannot reuse a prior judgment.
 `TestIntakeHandoffDisposition` exercises production composition, restart, current
 trust, role/event binding, successor existence, partial writes and retries,
 settled discharge, accountable-rejection discharge, the replay bound and terminal retirement.
-`TestScanHandoffAdmission` exercises scanner output, placeholder scheduling and
-both committed-register exports.
+`TestHandoffScanner` exercises scanner output, and `TestIntakeHandoffsPrintsLines` the
+export of the committed register against the table of this document.

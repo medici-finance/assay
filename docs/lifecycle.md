@@ -102,7 +102,7 @@ default to "the next brief in my stream" (the rabbit-hole reflex the system exis
 prevent). It weighs:
 
 - **Priority + staleness** — higher-priority streams and streams that have aged rise.
-- **A 2-per-stream cap** — no single stream floods the batch, so parallel work spreads.
+- **A cap of 4 per stream**, which a stream may set lower for itself — no single stream floods the batch, so parallel work spreads.
 - **Findings exclusion** — a brief with an unresolved finding against it is held out until
   the finding resolves (see `registers.md`).
 - **Claim exclusion** — a brief with an open branch against it on `origin` is already in
@@ -139,15 +139,13 @@ another session already holds. The run then prints a `claim filtering UNAVAILABL
 stamps a **DEGRADED** banner into STATUS.md's Next-up section naming the cause. It still
 writes the board, because STATUS.md has a single writer and refusing to write leaves the
 previous board on main — equally a superset, but unlabelled. A caller that dispatches work
-from the board can demand the stronger guarantee with `--require-claims`, which exits 1 and
-writes nothing instead of degrading. The read's deadline defaults to 10s and is overridable
-with `STATUSGEN_REMOTE_TIMEOUT` (a Go duration) — but the timeout only sets how *often* the
-degraded path is taken, never whether it is announced.
+reads `claimsKnown` in the answer of `statusgen --next-up`: false means that claims were not
+read.
 
 Known limitation, stated honestly: `score = priority + staleness` rewards neglect regardless
-of *why* a stream aged, and any git touch resets a rival stream's staleness. A value/effort
-term is a candidate knob for a retro to add — the board is a heuristic scheduler, not an
-oracle.
+of *why* a stream aged, and any git touch resets a rival stream's staleness. The value of a
+brief and the number of briefs that wait on it count too. All weights are tunable heuristics,
+not measurements: the board is a heuristic scheduler, not an oracle.
 
 ## The honest claim about the board
 

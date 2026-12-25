@@ -170,9 +170,7 @@ func (s *subject) saidNo() []Reason {
 // heard: the last line about a question decides, whatever it says.
 func (s *subject) heard(card *tree.Issue, cs []tree.Comment, hs []tree.Hold) []reply {
 	says, all := make([]reply, len(hs)), slices.Concat(hs, s.answerable()) // one line may answer others too
-	cs = slices.Clone(cs)
-	slices.SortStableFunc(cs, func(a, b tree.Comment) int { return s.spokeAt(&a).Compare(s.spokeAt(&b)) })
-	for _, c := range cs {
+	for _, c := range s.inOrder(cs) {
 		edited, plain, at := c.Edited, s.alone(c.Body, all), s.spokeAt(&c)
 		c.Edited = false // an edited no is still a no
 		if _, no := s.author(&c, false); no != nil {

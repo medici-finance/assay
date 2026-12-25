@@ -333,8 +333,16 @@ func (s *subject) adds() bool {
 
 // commitsHere are the commits of the change under judgement, newest first, without merges: the
 // merge button's own commit, or main merged into a branch, wrote nothing.
-func (g *Gate) commitsHere() (out []*tree.Commit) {
-	if g.t.Base == nil || g.t.Git == nil {
+func (g *Gate) commitsHere() []*tree.Commit {
+	if g.t.Base == nil {
+		return nil
+	}
+	return slices.DeleteFunc(g.unlanded(), func(c *tree.Commit) bool { return len(c.Parents) > 1 })
+}
+
+// unlanded are the commits from here back to what has landed.
+func (g *Gate) unlanded() (out []*tree.Commit) {
+	if g.t.Git == nil {
 		return nil
 	}
 	seen, stack := map[string]bool{}, []string{g.t.Git.Head}
@@ -347,9 +355,7 @@ func (g *Gate) commitsHere() (out []*tree.Commit) {
 		}
 		seen[h] = true
 		stack = append(stack, c.Parents...)
-		if len(c.Parents) < 2 {
-			out = append(out, c)
-		}
+		out = append(out, c)
 	}
 	return out
 }
@@ -702,9 +708,7 @@ func (s *subject) planned(c *tree.Commit) bool {
 	if s.t.Base != nil {
 		plan = s.was
 	}
-	return plan != nil && slices.ContainsFunc(c.Files, func(f string) bool {
-		return slices.ContainsFunc(plan.Files, func(own string) bool { return f == own || strings.HasSuffix(own, "/") && strings.HasPrefix(f, own) })
-	})
+	return plan != nil && slices.ContainsFunc(c.Files, plan.Plans)
 }
 
 // wrote reports whether the actor is among the people who wrote any delivery. Pass means

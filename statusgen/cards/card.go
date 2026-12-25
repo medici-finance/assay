@@ -52,6 +52,7 @@ type Gate struct {
 	AsOf         string `json:"as_of,omitempty"`      // the newest event the card shows
 
 	Answers []Answer `json:"answers,omitempty"`
+	Later   []string `json:"later,omitempty"` // see Judge
 }
 
 // Answer is what the gate says of one check. A card shows it and never judges by itself.
@@ -86,6 +87,8 @@ type Judge interface {
 	// AskedElsewhere is Elsewhere or NotAbout when the number of the decision issue may not be read
 	// as one of this repository, and "" when it may.
 	AskedElsewhere(*tree.Brief) string
+	// Later is what people wrote about the brief after its ruling and no program understands.
+	Later(*tree.Brief) []string
 }
 
 // Elsewhere stands on a card in place of the link to a decision that was asked in another repository.
@@ -154,6 +157,7 @@ func Plan(t *tree.Tree, k Kind, bodies string, judge Judge) []Card {
 			}
 		}
 		p := newPage(t, b, k, ask, judge.AskedElsewhere(b), revision(t, b.Path))
+		p.gate.Later = judge.Later(b)
 		if k.SignOff() {
 			p.gate.answered(judge.Answers(b))
 		}
@@ -265,7 +269,7 @@ func rendered(t *tree.Tree, b *tree.Brief, text string, judge Judge, same func(t
 		if !ok || keyOf(part) != string(b.ID) || g.ChecksDigest == "" || g.SourceRevision != "" && (t.Git == nil || t.Git.ByHash[g.SourceRevision] == nil) {
 			continue
 		}
-		key, then := g.SourceRevision+fmt.Sprint(g.Answers), b
+		key, then := g.SourceRevision+fmt.Sprint(g.Answers, g.Later), b
 		if end, err := time.Parse(time.RFC3339Nano, g.AsOf); err == nil {
 			key, then = key+g.AsOf, at(b, end)
 		}
@@ -277,12 +281,25 @@ func rendered(t *tree.Tree, b *tree.Brief, text string, judge Judge, same func(t
 		if !fits {
 			continue
 		}
-		// Where the decision was asked may have been unknown then, and what it says decides nothing.
+		// Where the decision was asked may have been unknown then, and what it says decides nothing. The
+		// card says so itself when a ruling was not read.
+		unread := false
 		if !slices.ContainsFunc([]string{"", Elsewhere, NotAbout(b.DecisionIssue)}, func(where string) bool {
 			p := newPage(t, then, Acceptance, ask, where, g.SourceRevision)
 			p.gate.answered(g.Answers)
-			return same(text, plain(acceptance(p)))
+			p.gate.Later = g.Later
+			if same(text, plain(acceptance(p))) {
+				return true
+			}
+			for i := range p.rulings {
+				unread = unread || !p.rulings[i].Read
+				p.rulings[i].Read = false
+			}
+			return p.rulings != nil && same(text, plain(acceptance(p)))
 		}) {
+			if unread {
+				found, holds = true, fact.Unknown
+			}
 			continue
 		}
 		found = true
@@ -410,6 +427,7 @@ type page struct {
 	design                   *Design
 	ruling                   string // see Subject
 	elsewhere                string // see Judge.AskedElsewhere
+	rulings                  []Ruling
 	link, designLink         string // the brief and its design at the commit they were read from
 	pulls, risks             []string
 	verify, evidence, trades string
@@ -419,7 +437,7 @@ const gitHub = "https://github.com/"
 
 // newPage gathers a card for the brief as it was at the commit rev; "" when that is not known.
 func newPage(t *tree.Tree, b *tree.Brief, k Kind, ask *Design, elsewhere, rev string) *page {
-	p := &page{Brief: b, kind: k, design: ask, elsewhere: elsewhere, gate: Gate{Schema: "gate-card/v1", Purpose: k.purpose, Brief: string(b.ID), Local: string(b.ID), ID: b.UUID, Version: max(b.Revision, 1)}}
+	p := &page{Brief: b, kind: k, rulings: Rulings(t, b), design: ask, elsewhere: elsewhere, gate: Gate{Schema: "gate-card/v1", Purpose: k.purpose, Brief: string(b.ID), Local: string(b.ID), ID: b.UUID, Version: max(b.Revision, 1)}}
 	if k.SignOff() {
 		w := binding(b, ask)
 		p.gate.ChecksDigest, p.gate.HoldsDigest, p.gate.Deliveries, p.gate.AsOf = w.ChecksDigest, w.HoldsDigest, w.Deliveries, w.AsOf
@@ -429,14 +447,7 @@ func newPage(t *tree.Tree, b *tree.Brief, k Kind, ask *Design, elsewhere, rev st
 	if _, rest, ok := strings.Cut(body, "\n---\n"); ok && strings.HasPrefix(body, "---\n") {
 		body = rest
 	}
-	for _, r := range []struct {
-		yes  bool
-		name string
-	}{{b.Risk.Regulatory, "regulatory"}, {b.Risk.Customer, "customer"}, {b.Risk.Irreversible, "irreversible"}, {b.Risk.SensitiveData, "sensitive-data"}} {
-		if r.yes {
-			p.risks = append(p.risks, r.name)
-		}
-	}
+	p.risks = b.Risk.Names()
 	text := func(name string) string { return strings.TrimSpace(legacy.Section(body, name)) }
 	p.pulls, p.trades = legacy.PullLinks(body), text("Trade-offs")
 	if p.verify, p.evidence = words(text("Verify")), words(text("Evidence")); b.Legacy == nil {

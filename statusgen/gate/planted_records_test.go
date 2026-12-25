@@ -129,27 +129,25 @@ func TestWhichBriefsOweADesign(t *testing.T) {
 	}
 }
 
-func TestACommentThatPicksAnOption(t *testing.T) {
-	is := func(name string) bool { return name == "DR-a" }
-	for body, want := range map[string]bool{
-		"DR-a: 1a": true, "DR-a: b\nRuling-Subject: x/1@1 card=none\n": true, "\nDR-a: option 2\n\n": true,
-		"DR-b: 1a": false, "DR-a: 1a\nDR-a: 1b": false, "DR-a: 1a\nand soon": false, "DR-a: maybe": false, "": false,
-		"Ruling-Subject: x/1@1 card=none": false, "`DR-a: 1": false, "> DR-a: 1": false,
+func TestALineThatPicksAnOption(t *testing.T) {
+	for line, want := range map[string]string{
+		"DR-a: 1a": "DR-a", "DR-a: option 2": "DR-a", "**x/1**: B, 2a": "x/1", "c:self:x:1: 1": "c:self:x:1",
+		"DR-a: maybe": "", "DR-a: n": "", "DR-a: Option": "", "DR-a": "", "": "",
 	} {
-		if got := picks(&tree.Comment{Body: body}, is); got != want {
-			t.Errorf("%q: %v", body, got)
+		if name, _, ok := picked(line); ok != (want != "") || ok && name != want {
+			t.Errorf("%q: %q %v", line, name, ok)
 		}
 	}
 }
 
-// Before the cutover a comment that named the record was its ruling; since then it has to answer.
+// Whoever links a comment that names the record answers for what it means.
 func TestARecordThatACommentOnlyNames(t *testing.T) {
 	for _, c := range []struct {
 		body string
 		late bool
 		code string
 	}{
-		{"DR-a it is", false, ""}, {"DR-a it is", true, "needs-design"},
+		{"DR-a it is", false, ""}, {"DR-a it is", true, ""},
 		{"DR-a: 1", true, ""}, {"DR-a: 1", false, ""}, {"we do it", false, "needs-design"},
 	} {
 		w := newWorld()

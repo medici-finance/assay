@@ -297,7 +297,7 @@ func TestANoWithAReasonIsAboutAll(t *testing.T) {
 		{"hold x/1 run until monday", false},
 		{"reject x/1 run OTHER", true},
 		{"reject x/1 run OTHER because it is fake", true},
-		{"reject x/1 check-change it hides the failure", true},
+		{"reject x/1 check-change it hides the failure", false},
 	} {
 		w := newWorld()
 		b := w.brief("1", nil)
@@ -318,7 +318,7 @@ func TestANoWithAReasonIsAboutAll(t *testing.T) {
 		"reject x/1 unshown because the script is weak":                                    "",
 		"reject x/1 unshown " + strings.Repeat(other, 4)[:len(fact.Sum(nil))] + " because": strings.Repeat(other, 4)[:len(fact.Sum(nil))],
 	} {
-		if ds := taking(newWorld(), true).decisions(&tree.Comment{Body: no}, func(w string) bool { return w == "x/1" }, nil); len(ds) != 1 || ds[0].bound != want || ds[0].verdict != fact.Fail {
+		if ds := New(newWorld().Tree).decisions(&tree.Comment{Body: no}, func(w string) bool { return w == "x/1" }, nil); len(ds) != 1 || ds[0].bound != want || ds[0].verdict != fact.Fail {
 			t.Errorf("%q reads as %+v", no, ds)
 		}
 	}

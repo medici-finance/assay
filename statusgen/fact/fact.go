@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,14 @@ func (i ID) Num() string    { _, n, _ := strings.Cut(string(i), "/"); return n }
 // FrontEnds: this line closes a page's frontmatter. An indented one is text inside a field, such as
 // a command that writes a page.
 func FrontEnds(l string) bool { return strings.TrimRight(l, " \t\r") == "---" }
+
+// FrontEnd is the line that closes the frontmatter of a page, or 0: it has none, or an open one.
+func FrontEnd(lines []string) int {
+	if strings.TrimSpace(lines[0]) != "---" {
+		return 0
+	}
+	return 1 + slices.IndexFunc(lines[1:], FrontEnds)
+}
 
 // BriefNum is a number, or "[<repo>-]issue-<n>" for an issue that stands in for a brief.
 func BriefNum(s string) bool {
@@ -105,6 +114,19 @@ type Risk struct {
 }
 
 func (r Risk) Any() bool { return r.Regulatory || r.Customer || r.Irreversible || r.SensitiveData }
+
+// Names are the risk questions answered yes.
+func (r Risk) Names() (out []string) {
+	for _, q := range []struct {
+		yes  bool
+		name string
+	}{{r.Regulatory, "regulatory"}, {r.Customer, "customer"}, {r.Irreversible, "irreversible"}, {r.SensitiveData, "sensitive-data"}} {
+		if q.yes {
+			out = append(out, q.name)
+		}
+	}
+	return out
+}
 
 // Edge is a dependency on another brief, milestone or issue.
 type Edge struct {

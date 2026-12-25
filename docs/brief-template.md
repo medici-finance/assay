@@ -179,7 +179,7 @@ must grant (`forge`, `cluster`, `database`, `containers`, `network`). `timeout` 
 - A brief that touches a shared lister, flag or query needs one that uses its neighbour (`neighbour`,
   rule 17).
 
-After the delivery a changed check needs a second person's approval, and it runs again:
+After the delivery a changed check needs the approval of somebody else (`docs/protected-paths.md`), and it runs again:
 `statusgen check-change <stream>/<NN> --reason <id>="<why>"`.
 
 ## Notes on filling it in

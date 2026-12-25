@@ -644,10 +644,9 @@ defined — is a hard PROBLEM.
   or a deleted entry. A cross-repo `<alias>:REQ-<slug>` names a register in another repo the
   offline linter cannot read — could-not-check, never dangling.
 
-**What the rollup establishes.** `statusgen --requirements-rollup` walks, per requirement, the
-briefs that cite it, each brief's board status, and each brief's Evidence, and reports a
-three-state verdict (`satisfied` only when at least one backing brief exists and every one is
-`done`; `partial`; `could-not-check`). Like the register itself (§6.4), it reports what was
+**What a summary per requirement establishes.** statusgen no longer prints one. A tool that
+does MUST call a requirement satisfied only when at least one brief cites it and every one
+that does is `done`. Like the register itself (§6.4), such a summary reports what was
 **authored** — the register and the board rows — not what was **measured**: a `done` backing
 brief means the board says the work landed, not that the tool re-ran the acceptance criteria.
 

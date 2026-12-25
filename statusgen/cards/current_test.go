@@ -423,6 +423,8 @@ func (g trusting) Answers(b *tree.Brief) (out []Answer) {
 	return g.change(out)
 }
 
+func (trusting) Later(*tree.Brief) []string { return nil }
+
 func (trusting) AskedElsewhere(*tree.Brief) string { return "" }
 
 func (trusting) Design(*tree.Brief) (*Design, bool) { return nil, false }

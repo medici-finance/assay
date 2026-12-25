@@ -253,12 +253,16 @@ func (b *Board) heldBack(w *md) {
 			}
 		}
 	}
-	if len(byCap) == 0 {
+	if eligible == 0 {
 		return
 	}
-	w.line("_Next-up: %d of %d that could start; held back: %s._", len(b.Queue), eligible, counts(byCap))
+	held := ""
+	if len(byCap) > 0 {
+		held = "; held back: " + counts(byCap)
+	}
+	w.line("_Next-up: %d of %d that could start%s. At most %d at a time, and %d of a stream unless it sets less._", len(b.Queue), eligible, held, b.Limits.Span, b.Limits.PerStream)
 	if len(byStream) > 0 {
-		w.line("_At their stream's limit (%d unless the stream sets less): %s._", b.Limits.PerStream, counts(byStream))
+		w.line("_At their stream's limit: %s._", counts(byStream))
 	}
 }
 

@@ -1,0 +1,154 @@
+package tree
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/medici-finance/assay/statusgen/fact"
+)
+
+// A file that somebody laid beside the page, with the checks that the work brings, is not taken for
+// what the page was before. Another title in the name changes nothing; under another number the page is
+// not found.
+func TestAnotherFileIsNotTheOldPage(t *testing.T) {
+	const was, title, number = "docs/streams/a/brief-01.md", "docs/streams/a/brief-01-new.md", "docs/streams/a/brief-02.md"
+	const own, other = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	row := func(n string) string { return "| " + n + " | `true` | exit 0 |\n" }
+	page := func(brief, id, rows string) string {
+		return briefText(brief, "id: "+id+"\n") + "\n## Verify\n| # | Command | Expect |\n|---|---|---|\n" + rows + strings.Repeat("Some more words, so that git sees a rename.\n", 20)
+	}
+	note := strings.Replace(page("a/01", own, row("1")+row("2")), "schema: brief-v2\n", "", 1)
+	both := row("1") + row("2")
+	for name, c := range map[string]struct {
+		file, text    string
+		to            string
+		moves         bool // the page gets its new name by a rename of its own; else the other file does
+		before, after int
+	}{
+		"a note is renamed":                 {"docs/notes/draft.md", page("a/01", own, both), title, false, 1, 2},
+		"a note in a directory of the name": {"docs/notes/a/brief-01-new.md", page("a/01", own, both), title, true, 1, 2},
+		"a draft of the stream":             {"docs/streams/a/draft.md", page("a/01", own, both), title, false, 1, 2},
+		"a page in the archive":             {"docs/archive/a/brief-01-new.md", page("a/01", own, both), title, true, 1, 2},
+		"a note with the number":            {"docs/streams/a/brief-01-a.md", note, title, true, 1, 2},
+		"a second page with the number":     {"docs/streams/a/brief-01-a.md", page("a/01", own, both), title, true, 0, 0},
+		"a draft, and another number":       {"docs/streams/a/draft.md", page("a/02", own, both), number, false, 0, 2},
+		"archived, and another number":      {"docs/archive/a/brief-09.md", page("a/02", own, both), number, false, 0, 2},
+		"archived with that number":         {"docs/archive/a/brief-02.md", page("a/02", own, both), number, false, 0, 2},
+		"another brief had that number":     {"docs/streams/a/brief-02-b.md", page("a/02", other, both), number, false, 0, 2},
+		"only another number":               {"x", "x", number, true, 0, 2},
+	} {
+		r := newRepo(t)
+		r.write("y", "y")
+		r.commit("start")
+		r.stream("a", "| 01 | [T a/01](brief-01.md) | 1 | M | todo | | |")
+		r.write(was, page("a/01", own, row("1")))
+		r.write(c.file, c.text)
+		r.commit("laid beside")
+		if c.moves {
+			r.git("mv", was, c.to)
+		} else {
+			r.git("rm", "-q", was)
+			r.git("mv", c.file, c.to)
+		}
+		id := "a/01"
+		if c.to == number {
+			id = "a/02"
+		}
+		r.write(c.to, page(id, own, both))
+		work := r.commit("the work")
+		tr := r.load(Options{})
+		before, after, err := tr.ChecksAround(&Brief{ID: fact.ID(id), UUID: own, Path: c.to}, tr.Git.ByHash[work])
+		if err != nil || len(before) != c.before || len(after) != c.after {
+			t.Errorf("%s: %d checks, then %d (%v)", name, len(before), len(after), err)
+		}
+	}
+}
+
+// Everybody who had a hand in the checks since a landing is found: whoever touched the page or a
+// script, and whoever merged it and wrote something else.
+func TestCheckEditors(t *testing.T) {
+	const dir = "docs/streams/a/verify.d/"
+	page := func(run string) string {
+		return briefText("a/01", "") + "\n## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `" + run + "` | exit 0 |\n"
+	}
+	r := newRepo(t)
+	r.write("x", "x")
+	r.commit("start")
+	r.stream("a", "| 01 | [T a/01](brief-01.md) | 1 | M | implemented | | |")
+	r.write(dir+"01.sh", "check it\n")
+	r.write("docs/streams/a/brief-01.md", page("bash "+dir+"01.sh"))
+	first := r.commit("born")
+	r.write("docs/streams/a/brief-01.md", page("bash "+dir+"01.sh")+"\nA remark.\n")
+	r.commit("a remark")
+	r.write(dir+"01.sh", "true\n")
+	script := r.commit("a weaker script")
+	r.write("app.go", "package app\n")
+	r.commit("work")
+
+	r.git("checkout", "-q", "-b", "side")
+	r.write("docs/streams/a/brief-01.md", page("make a"))
+	side := r.commit("another command")
+	r.git("checkout", "-q", "-")
+	r.git("merge", "-q", "--no-ff", "-m", "merge", "side")
+	clean := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+	editors := func() ([]string, string) {
+		tr := r.load(Options{})
+		cs, _, err := tr.CheckEditors(tr.ByID["a/01"], tr.Git.ByHash[first])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, c := range cs {
+			out = append(out, c.Hash)
+		}
+		slices.Sort(out)
+		return out, tr.Git.Head
+	}
+	want := []string{script, side}
+	slices.Sort(want)
+	if got, head := editors(); !slices.Equal(got, want) || head != clean {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	r.write("docs/streams/a/brief-01.md", page("true"))
+	r.git("add", "-A")
+	r.git("commit", "-q", "--amend", "--no-edit") // the merge says something that neither side said
+	want = append(want, strings.TrimSpace(r.git("rev-parse", "HEAD")))
+	slices.Sort(want)
+	if got, _ := editors(); !slices.Equal(got, want) {
+		t.Errorf("a merge with words of its own: got %v, want %v", got, want)
+	}
+
+	// Another title in the name keeps who wrote before; a page that was gone in between does not.
+	old := r.load(Options{}).Git.Head
+	r.git("mv", "docs/streams/a/brief-01.md", "docs/streams/a/brief-01-new.md")
+	r.commit("another name")
+	r.write("docs/streams/a/brief-01-new.md", page("make b"))
+	edit := r.commit("an edit")
+	r.git("mv", "docs/streams/a/brief-01-new.md", "docs/streams/a/brief-01.md")
+	r.commit("the old name")
+	want = append(want, edit)
+	slices.Sort(want)
+	if got, _ := editors(); !slices.Equal(got, want) {
+		t.Errorf("renamed there and back: got %v, want %v", got, want)
+	}
+	r.git("reset", "-q", "--hard", old)
+	r.git("rm", "-q", "docs/streams/a/brief-01.md")
+	r.commit("it is gone")
+	r.write("docs/streams/a/brief-01-new.md", page("make b"))
+	r.commit("and back under another name")
+	tr := r.load(Options{})
+	if cs, _, err := tr.CheckEditors(&Brief{ID: "a/01", Path: "docs/streams/a/brief-01-new.md"}, tr.Git.ByHash[first]); err == nil {
+		t.Errorf("no rename: %d editors", len(cs))
+	}
+	r.git("reset", "-q", "--hard", old)
+
+	tr = r.load(Options{})
+	if _, _, err := tr.CheckEditors(tr.ByID["a/01"], &Commit{}); err == nil {
+		t.Error("a landing that is not there")
+	}
+	if _, _, err := (&Tree{}).CheckEditors(tr.ByID["a/01"], tr.Git.ByHash[first]); err == nil {
+		t.Error("no history")
+	}
+}

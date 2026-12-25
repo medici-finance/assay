@@ -73,6 +73,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -2787,10 +2788,8 @@ func briefBodyStart(lines []string) (from int, closed bool) {
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return 0, true
 	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimRight(lines[i], " \t\r") == "---" {
-			return i + 1, true
-		}
+	if end := fact.FrontEnd(lines); end > 0 {
+		return end + 1, true
 	}
 	return 0, false
 }

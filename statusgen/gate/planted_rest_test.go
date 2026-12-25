@@ -548,14 +548,19 @@ func TestWhenAnAgentMayReadTheChecks(t *testing.T) {
 		do    func(w *world, m *tree.Commit, s *subject)
 		agent bool
 	}{
-		"the desk's":              {by: desk, agent: true},
-		"the implementer's":       {by: builder},
-		"a person decides":        {by: desk, f: guardedBrief},
-		"it cannot be compared":   {by: desk, do: func(_ *world, _ *tree.Commit, s *subject) { s.uncompared = unknown("history-unread", "operator", "x") }},
-		"changed since":           {by: desk, do: func(_ *world, _ *tree.Commit, s *subject) { s.unsettled = []Unsettled{{Check: "1", Since: true}} }},
+		"the desk's":            {by: desk, agent: true},
+		"the implementer's":     {by: builder, do: func(_ *world, _ *tree.Commit, s *subject) { s.unsettled = []Unsettled{{Check: "1", Brought: true}} }},
+		"a person decides":      {by: desk, f: guardedBrief},
+		"it cannot be compared": {by: desk, do: func(_ *world, _ *tree.Commit, s *subject) { s.uncompared = unknown("history-unread", "operator", "x") }},
+		"changed since":         {by: builder, do: func(_ *world, _ *tree.Commit, s *subject) { s.unsettled = []Unsettled{{Check: "1", Since: true}} }, agent: true},
+		"nobody knows by whom": {by: builder, do: func(w *world, _ *tree.Commit, s *subject) {
+			s.unsettled = []Unsettled{{Check: "1", Since: true}}
+			s.b.Checks[0].Run = "true"
+			w.say(s.b, reviewer, checksRead(s.b))
+		}},
 		"nobody knows whose work": {by: desk, do: func(w *world, m *tree.Commit, _ *subject) { delete(w.Forge.Commits, m.Hash) }},
 	} {
-		w, b, m := told(c.by, nil, nil, []fact.Check{testCheck("1")}, c.f)
+		w, b, m := told(c.by, nil, []fact.Check{testCheck("1")}, []fact.Check{testCheck("1")}, c.f)
 		w.say(b, reviewer, checksRead(b))
 		s := New(w.Tree).subject(b)
 		if c.do != nil {

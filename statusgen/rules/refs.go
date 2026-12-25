@@ -34,7 +34,7 @@ func requirementRef(s string) bool {
 type target struct {
 	ok    fact.Result // Unknown = it lives where this checkout cannot see
 	brief *tree.Brief
-	alias string // the other repository, when ok is Unknown
+	alias string // the other repository, when the brief lies in one that cannot be read
 	why   string
 }
 
@@ -47,11 +47,11 @@ func resolve(t *tree.Tree, ref string) target {
 	}
 	if r.Repo != "" && !strings.Contains(r.Repo, "/") {
 		if _, known := t.Reg.Aliases[r.Repo]; !known && r.Repo != t.Reg.Self {
-			return target{ok: fact.Fail, why: "names repository " + r.Repo + ", which is not in docs/streams/graph-repos.yaml"}
+			return target{ok: fact.Fail, alias: r.Repo, why: "names repository " + r.Repo + ", which is not in docs/streams/graph-repos.yaml"}
 		}
 	}
 	if r.Cell != "" && r.Cell != t.Reg.Cell {
-		return target{ok: fact.Fail, why: "names cell " + r.Cell + ", but this repository is in cell " + t.Reg.Cell}
+		return target{ok: fact.Fail, alias: r.Cell + ":" + r.Repo, why: "names cell " + r.Cell + ", but this repository is in cell " + t.Reg.Cell}
 	}
 	if r.Issue != 0 {
 		return target{ok: fact.Pass}
@@ -71,6 +71,13 @@ func resolve(t *tree.Tree, ref string) target {
 		return target{ok: fact.Fail, why: "asks for a later version than the brief has"}
 	}
 	return target{ok: fact.Pass, brief: b}
+}
+
+func unlisted(t *tree.Tree, alias string) string {
+	if _, listed := t.Reg.Aliases[alias]; listed || alias == t.Reg.Self {
+		return ""
+	}
+	return "it is not listed there"
 }
 
 func edgeRefs(es []fact.Edge) (out []string) {
@@ -118,7 +125,7 @@ func refsResolve(t *tree.Tree, report emit) {
 				for _, ref := range f.refs(b) {
 					got := resolve(t, ref)
 					switch {
-					case got.ok == fact.Unknown:
+					case got.ok == fact.Unknown || got.alias != "" && f.key == "superseded-by": // the work may have gone anywhere
 						unseen[got.alias]++
 					case got.ok == fact.Fail:
 						out(f.key+" "+ref, "%s: %s %s.", f.key, ref, got.why)
@@ -134,7 +141,7 @@ func refsResolve(t *tree.Tree, report emit) {
 	}
 	for alias, n := range unseen {
 		report(tree.Finding{Path: "docs/streams/graph-repos.yaml", Key: alias, Unknown: true,
-			Msg: plural(n, "reference") + " into " + alias + " could not be followed: " + cmp.Or(t.Reg.Aliases[alias].Why, "only its briefs are read") + "."})
+			Msg: plural(n, "reference") + " into " + alias + " could not be followed: " + cmp.Or(t.Reg.Aliases[alias].Why, unlisted(t, alias), "only its briefs are read") + "."})
 	}
 }
 
@@ -156,6 +163,9 @@ func registerRefs(t *tree.Tree, b *tree.Brief, out say, unseen map[string]int) {
 		case record(t.Reg.Requirements, strings.TrimPrefix(r, alias+":")) == nil:
 			out(r, "%s is not in the requirements register.", r)
 		}
+	}
+	if w, _ := b.Meta["withdrawal-context"].(map[string]any); b.State.Status == fact.Withdrawn && meta(w).str("path") != "" && t.Paths[path.Clean(meta(w).str("path"))] == tree.Absent {
+		out("withdrawal-context", "withdrawal-context: there is no file %s.", meta(w).str("path"))
 	}
 	// The design may be written when the work is picked up. Package gate asks for it on a delivery.
 	if b.State.Status.Rank() > 0 && slug("DR")(b.Design) && record(t.Reg.Decisions, b.Design) == nil {

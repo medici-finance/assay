@@ -222,7 +222,7 @@ func TestCheckChangeInWords(t *testing.T) {
 		want, none string
 	}{{append(all, "--dry-run"), "dry-run: nothing written", "\nrecord: "}, {all, "\nrecord: ", "would record"}, {nil, "on record already", "record: "}} {
 		s := say(Yes, c.args...)
-		for _, want := range []string{c.want, "check c2: ", " → dropped\n", "check c3: new → ", "held until a person who neither made this change nor wrote the delivery comments on #4, the sign-off card or the pull request that delivered it:\n"} {
+		for _, want := range []string{c.want, "check c2: ", " → dropped\n", "check c3: new → ", "held until an account of the roster that neither made this change nor wrote the delivery comments on #4, the sign-off card or the pull request that delivered it:\n"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("%v lacks %q: %s", c.args, want, s)
 			}

@@ -2,6 +2,8 @@ package tree
 
 import (
 	"testing"
+
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
 func TestParseRef(t *testing.T) {
@@ -54,7 +56,7 @@ func TestCells(t *testing.T) {
 			t.Errorf("unlink(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if c := cells(`| a \| b || c |`); len(c) != 3 || c[0] != `a \| b` || c[1] != "" {
+	if c := fact.Cells(`| a \| b || c |`); len(c) != 3 || c[0] != `a \| b` || c[1] != "" {
 		t.Errorf("%q", c)
 	}
 }

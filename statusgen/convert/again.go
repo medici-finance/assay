@@ -80,24 +80,18 @@ func hasChecks(b *tree.Brief, e Rewrite, ids []string) func(*tree.Tree) bool {
 		if now == nil {
 			return false
 		}
-		find := func(list []fact.Check, id string) *fact.Check {
-			if i := slices.IndexFunc(list, func(c fact.Check) bool { return c.ID == id }); i >= 0 {
-				return &list[i]
-			}
-			return nil
-		}
 		for _, id := range ids {
-			made, written := find(b.Checks, id), find(now.Checks, id)
+			made, written := fact.CheckOf(b.Checks, id), fact.CheckOf(now.Checks, id)
 			if made == nil || written == nil || fact.Digest(made) != fact.Digest(written) {
 				return false
 			}
 		}
 		if e.Do == "withdraw" {
-			return find(now.Checks, e.ID) == nil && slices.ContainsFunc(now.Events, func(x fact.Event) bool {
+			return fact.CheckOf(now.Checks, e.ID) == nil && slices.ContainsFunc(now.Events, func(x fact.Event) bool {
 				return x.Kind == fact.KCheckChange && x.Change != nil && x.Change.Check == e.ID && x.Change.New == ""
 			})
 		}
-		return len(ids) > 0 || e.Do == "merged" && find(now.Checks, e.ID) == nil && find(now.Checks, e.Into) != nil
+		return len(ids) > 0 || e.Do == "merged" && fact.CheckOf(now.Checks, e.ID) == nil && fact.CheckOf(now.Checks, e.Into) != nil
 	}
 }
 

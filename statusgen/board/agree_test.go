@@ -20,7 +20,9 @@ type some struct {
 	ids []fact.ID
 }
 
-func (s some) YesFinishes(b *tree.Brief) bool                  { return slices.Contains(s.ids, b.ID) }
+func (s some) YesFinishes(b *tree.Brief) bool { return slices.Contains(s.ids, b.ID) }
+func (some) Later(*tree.Brief) []string       { return nil }
+
 func (s some) AskedElsewhere(*tree.Brief) string               { return "" }
 func (s some) Answers(*tree.Brief) []cards.Answer              { return nil }
 func (s some) Design(*tree.Brief) (d *cards.Design, open bool) { return nil, false }

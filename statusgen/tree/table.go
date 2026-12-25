@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
 // row is one line of a stream README's brief table.
@@ -12,44 +14,16 @@ type row struct {
 	wave                                                 int
 }
 
-// cells splits a table line. An escaped pipe is content and stays escaped.
-func cells(l string) []string {
-	l = strings.TrimSpace(l)
-	var out []string
-	from := 0
-	for i := 0; i < len(l); i++ {
-		if l[i] == '\\' && i+1 < len(l) && l[i+1] == '|' {
-			i++
-		} else if l[i] == '|' {
-			out = append(out, l[from:i])
-			from = i + 1
-		}
-	}
-	out = append(out, l[from:])
-	for len(out) > 0 && out[0] == "" {
-		out = out[1:]
-	}
-	for len(out) > 0 && out[len(out)-1] == "" {
-		out = out[:len(out)-1]
-	}
-	for i := range out {
-		out[i] = strings.TrimSpace(out[i])
-	}
-	return out
-}
-
-func isRow(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "|") }
-
 // briefTable reads the first table with a Brief and a Status column. One unreadable row does not
 // hide the rest: it is reported and skipped.
 func briefTable(body string) (rows []row, bad []string) {
 	lines := strings.Split(body, "\n")
 	for i, l := range lines {
-		if !isRow(l) {
+		if !fact.IsRow(l) {
 			continue
 		}
 		col := map[string]int{}
-		head := cells(l)
+		head := fact.Cells(l)
 		for j, c := range head {
 			col[strings.ToLower(c)] = j
 		}
@@ -68,10 +42,10 @@ func briefTable(body string) (rows []row, bad []string) {
 			return nil, bad
 		}
 		for _, l := range lines[min(i+2, len(lines)):] {
-			if !isRow(l) {
+			if !fact.IsRow(l) {
 				break
 			}
-			c := cells(l)
+			c := fact.Cells(l)
 			if len(c) != len(head) {
 				bad = append(bad, fmt.Sprintf("a table row has %d cells, the header has %d: %.80q", len(c), len(head), l))
 				continue

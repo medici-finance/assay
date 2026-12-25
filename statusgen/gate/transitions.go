@@ -315,6 +315,9 @@ func (c *change) identity(s *subject) {
 	if f := old.lost(flagsOf(b)); f != "" {
 		c.add(b, f, s.needHuman(scopeRelabel, "relabel", nil))
 	}
+	if old.human && !flagsOf(b).human {
+		c.unlinked(s, "gate")
+	}
 	c.add(b, "links", s.linksHeld())
 	if was.RiskSet && !b.RiskSet {
 		c.add(b, "risk", fail("relabel", "author", "the risk answers were removed; restore them"))
@@ -322,6 +325,7 @@ func (c *change) identity(s *subject) {
 	native := b.Stream != nil && b.Stream.Native
 	if old.guarded() && was.InTable && !b.InTable && !native {
 		c.add(b, "table", s.needHuman(scopeDrop, "drop", nil))
+		c.unlinked(s, "table")
 	}
 	for _, h := range s.taken() {
 		if !s.ruledOn(h) {
@@ -524,7 +528,26 @@ func (c *change) status(s *subject, fresh []*fact.Event) {
 			continue
 		}
 		c.add(s.b, string(to), s.reasons(to))
+		if to.Rank() >= fact.Implemented.Rank() || to == fact.Withdrawn {
+			c.unlinked(s, string(to))
+		}
 	}
+}
+
+// unlinked: without the forge nobody can read what a person said, but a brief that links no ruling
+// and has no approval on record shows by itself that it still waits for one.
+func (c *change) unlinked(s *subject, key string) {
+	links := func(b *tree.Brief) bool {
+		r, ok := parseRef(b.Ruling)
+		return ok && r.issue == b.DecisionIssue
+	}
+	if c.t.Forge != nil || !s.flags.human && (s.was == nil || !flagsOf(s.was).human) || links(s.b) || s.was != nil && links(s.was) ||
+		slices.ContainsFunc(s.b.Events, func(e fact.Event) bool {
+			return e.Kind == fact.KApproval && e.Approval != nil && e.Approval.Verdict == fact.Pass && e.Approval.Issue != 0
+		}) {
+		return
+	}
+	c.add(s.b, key, held("needs-ruling", "human", "a person decides on this brief first, and it links no ruling on its decision issue (only the files were read): put the link of the comment in ruling:, or lint where the forge can be read"))
 }
 
 // link: a ruling link is judged when it is added or changed, whatever the brief's gate.
@@ -545,6 +568,7 @@ func (c *change) dropped() {
 		switch {
 		case gone.flags.guarded(), len(b.Holds) > 0:
 			c.add(b, "", gone.needHuman(scopeDrop, "drop", nil))
+			c.unlinked(gone, "")
 		case len(b.Events) > 0:
 			c.add(b, "", fail("history-rewritten", "author", "the brief was removed with its records; withdraw it instead"))
 		case b.Design != "" || b.Ruling != "" || b.DecisionIssue != 0:
@@ -569,6 +593,7 @@ func (c *change) delivering() {
 		s := c.subject(b)
 		if s.state.Status.Rank() < fact.Implemented.Rank() {
 			c.add(b, "delivery", slices.Concat(s.designed(fact.Implemented), s.ruled(fact.Implemented)))
+			c.unlinked(s, "delivery")
 		}
 	}
 }
@@ -587,19 +612,7 @@ func (g *Gate) carried() (out []*tree.Brief) {
 			}
 		}
 	}
-	if g.t.Git == nil {
-		return nil
-	}
-	seen, stack := map[string]bool{}, []string{g.t.Git.Head}
-	for len(stack) > 0 {
-		h := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		x := g.commit(h)
-		if x == nil || seen[h] || g.isLanded(h) == fact.Pass {
-			continue
-		}
-		seen[h] = true
-		stack = append(stack, x.Parents...)
+	for _, x := range g.unlanded() {
 		for _, id := range x.Briefs {
 			out = append(out, g.head.byID[normID(id)]...)
 		}

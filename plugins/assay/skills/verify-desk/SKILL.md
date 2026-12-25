@@ -238,9 +238,10 @@ bracket covered stays in the brief as history; where its credit matters, run the
 - *Lint of the whole repository.* A check has no login. Where such a row stops on an approval it
   could not read, quote the line that says so and record could-not-run. Never add a remote, a
   credential or network access to the sandbox, and never replace the result by a lint run of your own.
-- *A changed check.* In a converted stream a changed check of a delivered brief needs a second
-  person's approval (`statusgen check-change`), and the check runs again. Never draft the approving
-  comment as given, and never edit a run.
+- *A changed check.* In a converted stream a changed check of a delivered brief needs an
+  approval (`statusgen check-change`), and the check runs again. A person gives it when the brief has a risk
+  or `gate: human`, or when the delivery itself changed the check; else a second agent may, who made neither
+  the change nor the work. Never draft the approving comment as given, and never edit a run.
 
 On failed pre-work stamping, no verifier prompt is emitted and the claim is released.
 Keep the retained worktree for recovery; return its real dispatch receipt to the coordinator

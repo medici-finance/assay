@@ -7,6 +7,7 @@ import (
 
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/perfrec"
+	"github.com/medici-finance/assay/statusgen/fact"
 	"gopkg.in/yaml.v3"
 )
 
@@ -36,14 +37,8 @@ func resolveVerifierDeliverables(raw string, registry func() (*verifierAssociati
 		Homed       string `yaml:"homed-in"`
 	}
 	lines := strings.Split(raw, "\n")
-	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
-		end := 0
-		for i := 1; i < len(lines); i++ {
-			if strings.TrimRight(lines[i], " \t\r") == "---" {
-				end = i
-				break
-			}
-		}
+	if strings.TrimSpace(lines[0]) == "---" {
+		end := fact.FrontEnd(lines)
 		if end == 0 {
 			return nil, Refused("unclosed verifier brief frontmatter")
 		}

@@ -67,6 +67,27 @@ func intakeExits(c *Call) int {
 	return c.json(n)
 }
 
+// intakeHandoffs prints a line for every idea, as spec/intake-handoff-v1.md has it.
+func intakeHandoffs(c *Call) int {
+	x, err := c.export()
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	lines, unread := x.IntakeHandoffs()
+	for _, l := range lines {
+		if code := c.json(l); code != Yes {
+			return code
+		}
+	}
+	for _, why := range unread {
+		c.warn("statusgen --intake-handoffs: could-not-check: %s\n", why)
+	}
+	if len(unread) > 0 {
+		return Unchecked
+	}
+	return Yes
+}
+
 // answers runs one report of the table.
 func answers(name string) func(*Call) int {
 	return func(c *Call) int {

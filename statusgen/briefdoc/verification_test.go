@@ -2,11 +2,13 @@ package briefdoc
 
 import (
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -511,11 +513,31 @@ func TestVerificationDefinitionClassGuard(t *testing.T) {
 		if got := callers(t, filepath.Join(statusgen, "legacy"), "", "lift"); !reflect.DeepEqual(got, []string{"checks.go:command"}) {
 			t.Errorf("legacy.lift is called by %v: only command may, since it asks briefdoc whether the desk tools would run the same", got)
 		}
-		// convert is not among them: it makes records of old rows, and goes when they do.
-		for _, dir := range []string{"author", "board", "cards", "cli", "gate", "intake", "needs", "record", "report", "rules", "runner"} {
-			if got := callers(t, filepath.Join(statusgen, dir), "legacy", "Facts"); len(got) > 0 {
-				t.Errorf("%s: %v reads old rows: take the checks from the tree, which knows whether the brief was converted", dir, got)
+		// The loader is the way in; convert makes records of old rows, and goes when they do.
+		inside := func(at string) bool {
+			top, _, _ := strings.Cut(at, "/")
+			return slices.Contains([]string{"legacy", "tree", "convert"}, top)
+		}
+		if got := slices.DeleteFunc(callers(t, statusgen, "legacy", "Facts"), inside); len(got) > 0 {
+			t.Errorf("%v reads old rows: take the checks from the tree, which knows whether the brief was converted", got)
+		}
+		plant := t.TempDir()
+		for name, text := range map[string]string{
+			"x/plain.go":           "import \"m/legacy\"\n\nfunc f() { legacy.Facts() }",
+			"x/alias.go":           "import old \"m/legacy\"\n\nfunc f() { old.Facts() }",
+			"x/dot.go":             "import . \"m/legacy\"\n\nfunc f() { Facts() }",
+			"x/value.go":           "import \"m/legacy\"\n\nvar read = legacy.Facts",
+			"readercaps/tree/y.go": "import \"m/legacy\"\n\nfunc f() { legacy.Facts() }",
+			"tree/load.go":         "import \"m/legacy\"\n\nfunc f() { legacy.Facts() }",
+			"x/other.go":           "import \"m/other\"\n\nfunc f() { other.Facts() }",
+		} {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(plant, name)), 0o755), os.WriteFile(filepath.Join(plant, name), []byte("package x\n\n"+text+"\n"), 0o600)); err != nil {
+				t.Fatal(err)
 			}
+		}
+		want := []string{"readercaps/tree/y.go:f", "x/alias.go:f", "x/dot.go:f", "x/plain.go:f", "x/value.go:"}
+		if got := slices.DeleteFunc(callers(t, plant, "legacy", "Facts"), inside); !slices.Equal(got, want) {
+			t.Errorf("planted readers: found %v, want %v", got, want)
 		}
 		if got := callers(t, filepath.Join(statusgen, "tree"), "legacy", "Facts"); len(got) == 0 {
 			t.Error("positive control: the loader's own call was not found")
@@ -523,36 +545,54 @@ func TestVerificationDefinitionClassGuard(t *testing.T) {
 	})
 }
 
-// callers names the functions of a directory that call fn, or pkg.fn.
+// callers names the functions below a directory that call fn, or that use pkg.fn under whatever
+// name the file imports pkg.
 func callers(t *testing.T, dir, pkg, fn string) (out []string) {
 	t.Helper()
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == "testdata" {
+			return fs.SkipDir
+		}
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
 			return err
 		}
-		f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		f, err := parser.ParseFile(token.NewFileSet(), p, nil, 0)
+		if err != nil {
+			return err
+		}
+		names := map[string]bool{} // of pkg in this file; "." when its names need none
+		for _, im := range f.Imports {
+			if at := strings.Trim(im.Path.Value, `"`); pkg == "" || path.Base(at) != pkg {
+				continue
+			}
+			if im.Name != nil {
+				names[im.Name.Name] = true
+			} else {
+				names[pkg] = true
+			}
+		}
+		rel, err := filepath.Rel(dir, p)
 		if err != nil {
 			return err
 		}
 		for _, d := range f.Decls {
-			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Body == nil {
-				continue
+			in := ""
+			if fd, ok := d.(*ast.FuncDecl); ok {
+				in = fd.Name.Name
 			}
-			ast.Inspect(fd.Body, func(n ast.Node) bool {
-				c, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
+			ast.Inspect(d, func(n ast.Node) bool {
 				hit := false
-				switch x := c.Fun.(type) {
+				switch x := n.(type) {
+				case *ast.CallExpr:
+					id, ok := x.Fun.(*ast.Ident)
+					hit = ok && id.Name == fn && pkg == ""
 				case *ast.Ident:
-					hit = pkg == "" && x.Name == fn
+					hit = names["."] && x.Name == fn
 				case *ast.SelectorExpr:
 					id, ok := x.X.(*ast.Ident)
-					hit = ok && pkg != "" && id.Name == pkg && x.Sel.Name == fn
+					hit = ok && names[id.Name] && x.Sel.Name == fn
 				}
-				if name := filepath.Base(path) + ":" + fd.Name.Name; hit && !slices.Contains(out, name) {
+				if name := filepath.ToSlash(rel) + ":" + in; hit && !slices.Contains(out, name) {
 					out = append(out, name)
 				}
 				return true

@@ -731,7 +731,7 @@ func TestTheConversionApprovesWhatItRewrote(t *testing.T) {
 	}
 
 	// What it does not approve, a person still can.
-	for by, ok := range map[fact.Actor]bool{ada: true, reviewer: false, writer: false} {
+	for by, ok := range map[fact.Actor]bool{ada: true, reviewer: true, writer: false} {
 		w, b, _ := rewritten()
 		w.Git.Converted = nil
 		b.DecisionIssue = 7
@@ -1039,5 +1039,60 @@ func TestAnOldStateIsNoProof(t *testing.T) {
 				t.Errorf("%s (%s), in spite of %s; want %s", v.Result, codes(v.Reasons), codes(despite), c.want)
 			}
 		})
+	}
+}
+
+// TestWithoutTheForgeAMoveNeedsALink: spec/lifecycle-v1.md §4.5, layer one. The files alone say that
+// a brief waits for a person and links none.
+func TestWithoutTheForgeAMoveNeedsALink(t *testing.T) {
+	move := func(to fact.Status) func(*world, *tree.Brief) {
+		return func(w *world, b *tree.Brief) { w.state(b, to) }
+	}
+	drop := func(w *world, b *tree.Brief) {
+		w.Streams[0].Briefs = nil
+		delete(w.ByID, b.ID)
+	}
+	link := func(b *tree.Brief) {
+		b.DecisionIssue, b.Ruling = 7, "https://github.com/"+repo+"/issues/7#issuecomment-1"
+	}
+	for name, c := range map[string]struct {
+		brief  func(*tree.Brief)
+		change func(*world, *tree.Brief)
+		waits  bool
+	}{
+		"implemented":              {guardedBrief, move(fact.Implemented), true},
+		"verified":                 {guardedBrief, move(fact.Verified), true},
+		"done":                     {guardedBrief, move(fact.Done), true},
+		"withdrawn":                {guardedBrief, move(fact.Withdrawn), true},
+		"relabelled":               {guardedBrief, func(_ *world, b *tree.Brief) { b.Gate = "model" }, true},
+		"dropped":                  {guardedBrief, drop, true},
+		"only started":             {guardedBrief, move(fact.InProgress), false},
+		"another edit":             {guardedBrief, func(_ *world, b *tree.Brief) { b.Title = "other" }, false},
+		"nobody has to decide":     {nil, move(fact.Implemented), false},
+		"it links a ruling":        {func(b *tree.Brief) { guardedBrief(b); link(b) }, move(fact.Implemented), false},
+		"it links another issue":   {func(b *tree.Brief) { guardedBrief(b); link(b); b.DecisionIssue = 8 }, drop, true},
+		"the change links one":     {guardedBrief, func(w *world, b *tree.Brief) { link(b); w.state(b, fact.Implemented) }, false},
+		"dropped, though it links": {func(b *tree.Brief) { guardedBrief(b); link(b) }, drop, false},
+		"an approval on record": {guardedBrief, func(w *world, b *tree.Brief) {
+			w.add(b, fact.Event{Kind: fact.KApproval, By: writer, Approval: &fact.Approval{Repo: repo, Issue: 7, Comment: 1, Scope: scopeDelivery, Verdict: fact.Pass}}, writer)
+			w.state(b, fact.Done)
+		}, false},
+		"a no on record": {guardedBrief, func(w *world, b *tree.Brief) {
+			w.add(b, fact.Event{Kind: fact.KApproval, By: writer, Approval: &fact.Approval{Repo: repo, Issue: 7, Comment: 1, Scope: scopeDelivery, Verdict: fact.Fail}}, writer)
+			w.state(b, fact.Done)
+		}, true},
+	} {
+		w := newWorld()
+		w.brief("1", c.brief)
+		w = w.branch()
+		w.Forge = nil
+		c.change(w, w.ByID["x/1"])
+		w.fold()
+		found := slices.ContainsFunc(Transitions(w.Tree), func(f tree.Finding) bool {
+			return f.Rule == "gate-needs-ruling" && f.Sev == tree.Problem && !f.Unknown && strings.Contains(f.Msg, "links no ruling")
+		})
+		if found != c.waits {
+			t.Errorf("%s: refused %t, want %t", name, found, c.waits)
+		}
 	}
 }

@@ -414,13 +414,10 @@ or private repository names behind unpublished aliases enter the plan.
 
 ## Combined graph implementation
 
-statusgen builds the §4–§5 combined graph in the pure `statusgen/evaluation` package
-(`BuildMilestoneGraph`). The function takes explicit values and returns a typed result:
-the scanned briefs with their own `depends` and `requires-milestones`, the loaded
-milestone records, and a read-only source port that observes a contributor at its own
-root's selected source snapshot. It does not fetch, claim, approve or write. The
-statusgen adapter (`statusgen/report/milestone/plan.go`) maps the scan onto those values after
-every root is read, so a cycle that crosses roots is visible.
+statusgen builds the §4–§5 combined graph in `statusgen/report/milestone/plan.go`, from the
+scanned briefs with their own `depends` and `requires-milestones`, the loaded milestone
+records, and a contributor's state at its own root's selected source snapshot. It does not
+fetch, claim, approve or write. It runs after every root is read, so a cycle that crosses roots is visible.
 
 **Edges.** A brief points to each brief it `depends` on and to each milestone version it
 lists in `requires-milestones`. A milestone points to each contributor and to each

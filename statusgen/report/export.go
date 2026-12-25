@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/deskcore/issueflow"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
@@ -116,6 +117,9 @@ type Entry struct {
 	Date    string         `json:"date,omitempty"`
 	Affects []string       `json:"affects,omitempty"`
 	Fields  map[string]any `json:"fields,omitempty"`
+
+	judged   *issueflow.IntakeHandoff
+	unjudged string // why the judgment it names was not read
 }
 
 // Interval is one recorded stretch of time: from a change's first commit to its merge, or from
@@ -224,14 +228,7 @@ func briefOf(b *tree.Brief, queues map[fact.ID]Queue) Brief {
 			out.Authored = at.Format(time.DateOnly)
 		}
 	}
-	for _, r := range []struct {
-		on   bool
-		name string
-	}{{b.Risk.Regulatory, "regulatory"}, {b.Risk.Customer, "customer"}, {b.Risk.Irreversible, "irreversible"}, {b.Risk.SensitiveData, "sensitive-data"}} {
-		if r.on {
-			out.Risk = append(out.Risk, r.name)
-		}
-	}
+	out.Risk = b.Risk.Names()
 	for _, c := range b.Checks {
 		out.Checks = append(out.Checks, Check{c.ID, c.Class, c.Hash(), b.State.Result[c.ID].Result})
 	}
@@ -258,7 +255,7 @@ func briefOf(b *tree.Brief, queues map[fact.ID]Queue) Brief {
 func entries(rs []tree.Record) []Entry {
 	out := make([]Entry, 0, len(rs))
 	for _, r := range rs {
-		e := Entry{ID: r.ID, Path: r.Path, Title: r.Title, Status: r.Status, Affects: r.Affects, Fields: map[string]any{}}
+		e := Entry{ID: r.ID, Path: r.Path, Title: r.Title, Status: r.Status, Affects: r.Affects, Fields: map[string]any{}, judged: r.Handoff, unjudged: r.NoHandoff}
 		if !r.Date.IsZero() {
 			e.Date = r.Date.Format(time.DateOnly)
 		}

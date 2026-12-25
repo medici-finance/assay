@@ -728,7 +728,9 @@ are called out with each surface as it appears below; this primitive is only wha
 
 **ESCALATE the values, not the file.** Writing the file is autonomous. *Choosing* the blessing
 authority is not — `ASSAY_BLESS_LOGIN` is the authorisation half of the trust gate and takes a
-single **human** identity with a mandatory numeric id. Hand the operator the list of surfaces and
+single **human** identity with a mandatory numeric id. Only that person may also accept a check that
+could not run, or one in a cluster that nothing can show to fail without the work; list them in
+`ASSAY_HUMAN_LOGIN_MAP` too, or nobody can. Hand the operator the list of surfaces and
 ask for the logins and ids — on GitHub the REST read `GET /users/<login>` returns the `id` (an
 App's is its **bot user**, `GET /users/<slug>%5Bbot%5D`; `gh api users/<login> --jq .id` is the
 optional-CLI convenience form), on GitLab `GET /api/v4/users?username=<login>`. Never invent one, and never point it at a shared agent

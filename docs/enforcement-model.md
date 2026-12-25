@@ -173,14 +173,30 @@ generously:
   delivers the brief, except a no to `lift-hold`, `delivered-by` or `relabel`: which pull requests
   deliver the brief can depend on those, so say such a no on the issue. A no stands until a person says
   yes later, and the refusal prints the line that does it.
-- **A ruling on a design** names the brief and its revision since December 2026:
-  `Ruling-Subject: <brief>@<revision> card=<digest or none>`. Whoever asks for the ruling prints this line,
-  so nobody has to type it. The reply that a decision issue asks for, `<brief>: <option>` with this line
-  below it, counts too when the brief links to it in `ruling:`. An option is what the issue numbers, such as
-  `1a` or `Option B`, with nothing behind it; what it means no program knows, so whoever links it answers
-  for that. A later option ends an earlier one. A decision record has no revision: `approve <record>` or
-  `<record>: <option>` rules on it, and only naming it does not. A brief without `version:` has revision 1. A yes to revision 1 is none to
-  revision 2.
+- **A later no stops the next move**, whatever it says that it is about: the start of the work, the
+  delivery, `verified`, and `done` after a sign-off. That holds for a no to a run, to changed checks or to
+  a security review too. Before the sign-off, one that names a run or a list of checks by its digest is
+  about that alone.
+- **A linked ruling is read by people.** The `ruling:` of a brief or of a design record links to a comment.
+  statusgen checks the facts: a person who may rule wrote it, from their own account; nobody edited it; it
+  names the brief or the record; and since December 2026 it has the line
+  `Ruling-Subject: <brief>@<revision> card=<digest or none>` with the present revision. Whoever asks for the
+  ruling prints this line, so nobody has to type it. A decision record has no revision, and a brief without
+  `version:` has revision 1. Any words may stand around the decision. The ruling is refused only when the
+  decision itself is a no: the first word that decides, at the start of the comment or behind the name.
+- **Conditions are a reader's job.** The full text of a linked ruling stands on the sign-off card and in
+  the output of `--decision-gate`, beside the words "read whether this carries a condition". Whoever reviews
+  the change that links it, or signs the work, answers for having read it. A linked question or a "yes, but
+  only if" passes the program.
+- **A link silences no no.** It makes the yes of a comment count for the design, and nothing else. What a
+  linked comment says beside its decision is not taken for a no to work that came after it.
+- **A no stands until a yes** that the program understands: an approval line, or a linked ruling whose
+  decision is a yes or an option. A linked question or any other comment does not end it. The refusal links
+  to the comment with the no. Where only the linked ruling ended it, it is shown beside that ruling.
+- **After a ruling** a no stops the work when its first word that decides refuses, or when it says "changed
+  my mind" or "on second thought". Other words of a person about the brief stop nothing before `verified`,
+  because no program knows what they mean. The move, `--decision-gate` and the card show them:
+  "<person> wrote on this brief after the ruling: <link>".
 
 While one of these places cannot be read, the answer is "could not check".
 

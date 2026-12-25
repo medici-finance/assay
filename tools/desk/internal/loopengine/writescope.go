@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -274,13 +275,8 @@ func dedupeScopes(in []WriteScope) []WriteScope {
 // readers agree on what "the frontmatter" is.
 func frontmatterOf(content string) string {
 	lines := strings.Split(content, "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return ""
-	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimRight(lines[i], " \t\r") == "---" {
-			return strings.Join(lines[1:i], "\n")
-		}
+	if end := fact.FrontEnd(lines); end > 0 {
+		return strings.Join(lines[1:end], "\n")
 	}
 	return ""
 }
@@ -356,13 +352,8 @@ func contextFilesEntries(content string) (entries []string, found bool) {
 	// Skip the frontmatter block so a `files:` inside it (there is none in brief-v1, but be
 	// robust) is not mistaken for the Context list.
 	start := 0
-	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
-		for i := 1; i < len(lines); i++ {
-			if strings.TrimRight(lines[i], " \t\r") == "---" {
-				start = i + 1
-				break
-			}
-		}
+	if end := fact.FrontEnd(lines); end > 0 {
+		start = end + 1
 	}
 	for i := start; i < len(lines); i++ {
 		t := strings.TrimSpace(lines[i])

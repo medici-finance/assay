@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
-	"github.com/medici-finance/assay/statusgen/legacy"
 	"github.com/medici-finance/assay/statusgen/readercaps"
 	"github.com/medici-finance/assay/statusgen/rules"
 	"github.com/medici-finance/assay/statusgen/tree"
@@ -433,7 +432,7 @@ func addRow(readme string, d *draft) (string, error) {
 	ordered := d.s.Native || d.s.Marked || d.s.Board == "generated"
 	me, _, _ = numKey(d.num)
 	for ; at < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[at]), "|"); at++ {
-		if n, _, ok := numKey(legacy.Cells(lines[at])[0]); ordered && ok && n > me {
+		if n, _, ok := numKey(fact.Cells(lines[at])[0]); ordered && ok && n > me {
 			break
 		}
 	}
@@ -444,7 +443,7 @@ func lowerCells(line string) []string {
 	if !strings.HasPrefix(strings.TrimSpace(line), "|") {
 		return nil
 	}
-	c := slices.Clone(legacy.Cells(line))
+	c := slices.Clone(fact.Cells(line))
 	for i := range c {
 		c[i] = strings.ToLower(strings.TrimSpace(c[i]))
 	}

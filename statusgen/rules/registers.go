@@ -136,7 +136,11 @@ func registerSchema(t *tree.Tree, report emit) {
 		entries := slices.DeleteFunc(slices.Clone(r.entries(&t.Reg)), onPage)
 		for _, e := range entries {
 			out := onPath(e.Path, about(concerned(t, r.name, e), report))
-			checkFields(e.Fields, withoutOldID(t, r.frozen, e, out, r.fields), out)
+			fields := withoutOldID(t, r.frozen, e, out, r.fields)
+			if r.name == "findings" && !live(e) { // who took it on no longer matters
+				fields = slices.DeleteFunc(slices.Clone(fields), func(f field) bool { return f.key == "ack" })
+			}
+			checkFields(e.Fields, fields, out)
 			decisionRules(t, e, out)
 		}
 		for _, g := range groupBy(entries, func(e tree.Record) string { return e.ID }) {
@@ -461,6 +465,32 @@ func requirementWaits(t *tree.Tree, report emit) {
 	}
 }
 
+// traced lists the briefs that name a requirement, so that a reader knows the names were followed.
+func traced(t *tree.Tree, report emit) {
+	var who []string
+	for _, s := range t.Streams {
+		for _, b := range s.Briefs {
+			if len(b.Satisfies) > 0 {
+				who = append(who, string(b.ID))
+			}
+		}
+	}
+	if len(who) > 0 {
+		onPath("docs/streams/requirements", report)("satisfies", "%s with satisfies, traced to the requirements they name: %s.", plural(len(who), "brief"), strings.Join(who, ", "))
+	}
+}
+
+// untraced: a stream with traced: true says that its work serves requirements.
+func untraced(t *tree.Tree, report emit) {
+	for _, s := range t.Streams {
+		for _, b := range s.Briefs {
+			if s.Traced && typed(b) && b.State.Status.Rank() > 0 && len(b.Satisfies) == 0 {
+				onBrief(b, report)("satisfies", "its stream is traced and it names no requirement: add satisfies.")
+			}
+		}
+	}
+}
+
 func deployReady(t *tree.Tree, report emit) {
 	for _, r := range t.Reg.Deploys {
 		m, out := meta(r.Fields), onPath(r.Path, report)
@@ -534,6 +564,8 @@ var registerRules = []tree.Rule{
 	{ID: "intake-place", Sev: tree.Problem, Doc: "An intake entry lies where its disposition says.", Check: intakePlace},
 	{ID: "intake-waits", Sev: tree.Notice, Doc: "Intake moves on.", Check: intakeWaits},
 	{ID: "requirement-waits", Sev: tree.Notice, Doc: "An accepted requirement gets a brief.", Check: requirementWaits},
+	{ID: "requirement-traced", Sev: tree.Notice, Doc: "Which briefs were traced to a requirement.", Check: traced},
+	{ID: "untraced-brief", Sev: tree.Notice, Doc: "In a traced stream, work names the requirement it serves.", Check: untraced},
 	{ID: "deploy-ready", Sev: tree.Problem, Doc: "Only verified work is deployed, and a runbook has drills.", Check: deployReady},
 	{ID: "drill-missing", Sev: tree.Notice, Doc: "Recovery is practised.", Check: undrilled},
 	{ID: "drive-manifest", Sev: tree.Problem, Doc: "A drive plan has the manifest that makes it a drive.", Check: planAlone},

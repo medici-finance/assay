@@ -1,7 +1,9 @@
 package rules
 
 import (
+	"cmp"
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -211,6 +213,8 @@ var plants = []plant{
 	{name: "risk without a person", rule: "brief-schema", subject: "alpha/01", key: "gate", do: func(t *tree.Tree) { t.ByID["alpha/01"].Meta["risk"].(m)["customer"] = "yes" }},
 	{name: "person without a reason", rule: "brief-schema", subject: "alpha/01", key: "gate-why", do: setMeta("alpha/01", "gate", "human")},
 	{name: "unknown schema", rule: "brief-schema", subject: "alpha/01", key: "schema", do: setMeta("alpha/01", "schema", "brief-v9")},
+	{name: "measures nothing", rule: "brief-schema", subject: "alpha/01", key: "measures", do: setMeta("alpha/01", "measures", "")},
+	{name: "v4 that an old reader takes for its own", rule: "brief-schema", subject: "alpha/01", key: "reader-requirements", do: setMeta("alpha/01", "schema", "brief-v4", "reader-requirements", m{"schema": "reader-requirements-v1", "required": []any{}})},
 	{name: "revision of no outcome", rule: "brief-schema", subject: "alpha/01", key: "outcome-revision", do: setMeta("alpha/01", "outcome", "none", "outcome-revision", "r1")},
 	{name: "edge without a reason", rule: "brief-schema", subject: "alpha/01", key: "gates[1].reason", do: setMeta("alpha/01", "gates", []any{m{"on": "alpha/02", "type": "build-dep"}})},
 	{name: "a hold in no known state", rule: "brief-schema", subject: "alpha/01", key: "holds[1].state", do: setMeta("alpha/01", "holds", []any{m{"why": "ask", "state": "closed"}})},
@@ -280,6 +284,16 @@ var plants = []plant{
 	{name: "mixed release", rule: "pins", subject: ".assay-versions", key: "tool-b", do: func(t *tree.Tree) { t.Reg.Pins[2].Tag = "v3" }},
 	{name: "private stream published", rule: "private-stream", subject: beta, do: func(t *tree.Tree) { t.Reg.Publication = t.Reg.Publication[:1] }},
 
+	{name: "number of v4 in an older brief", rule: "brief-identity", subject: "alpha/01", key: "brief", do: setMeta("alpha/01", "schema", "brief-v2", "brief", "cell:here:alpha:b-01")},
+	{name: "number of old in a v4 brief", rule: "brief-identity", subject: "alpha/01", key: "brief", do: setMeta("alpha/01", "schema", "brief-v4", "brief", "cell:here:alpha:01")},
+	{name: "work gone to a repository nobody lists", rule: "ref-resolves", subject: "docs/streams/graph-repos.yaml", key: "lost", unknown: true, do: func(t *tree.Tree) {
+		state("alpha/01", fact.Withdrawn)(t)
+		t.ByID["alpha/01"].Withdrawal = &tree.Withdrawal{SupersededBy: []string{"cell:lost:x:01"}}
+	}},
+	{name: "context of a withdrawal that is not there", rule: "ref-resolves", subject: "alpha/01", key: "withdrawal-context", do: func(t *tree.Tree) {
+		state("alpha/01", fact.Withdrawn)(t)
+		setMeta("alpha/01", "schema", "brief-v3", "withdrawal-context", m{"path": "docs/none.json", "digest": "sha256:0"})(t)
+	}},
 	{name: "dependency on nothing", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha/77", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha/77"} }},
 	{name: "unknown alias", rule: "ref-resolves", subject: "alpha/01", key: "gates lost:x/01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Gates = []fact.Edge{{Ref: "lost:x/01"}} }},
 	{name: "dependency on itself", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha/01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha/01"} }},
@@ -302,7 +316,7 @@ var plants = []plant{
 	}},
 	{name: "id linked to another entry", rule: "register-link", subject: "docs/notes.md", key: "F-01", do: func(t *tree.Tree) { t.Docs[1].Links[0].Target = "streams/findings/F-slow-to-start.md" }},
 
-	{name: "status nobody defined", rule: "table-agreement", subject: alpha, key: "01", do: state("alpha/01", "nearly")},
+	{name: "status nobody defined", rule: "table-agreement", subject: alpha, key: "01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Legacy.Status = "nearly" }},
 	{name: "row without a file", rule: "table-agreement", subject: alpha, key: "01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Path = "" }},
 	{name: "file without a row", rule: "table-agreement", subject: alpha, key: "01", do: func(t *tree.Tree) { t.ByID["alpha/01"].InTable = false }},
 	{name: "table says another wave", rule: "table-agreement", subject: alpha, key: "01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Legacy.Wave = 3 }},
@@ -417,6 +431,10 @@ var plants = []plant{
 	{name: "entry deleted", rule: "register-deleted", subject: fOld, base: true, do: func(t *tree.Tree) { t.Reg.Findings = t.Reg.Findings[1:] }},
 	{name: "intake in the wrong place", rule: "intake-place", subject: inNew, key: "directory", do: func(t *tree.Tree) { set(t.Reg.Intake, 0, "disposition", "rejected") }},
 	{name: "intake nobody read", rule: "intake-waits", subject: inNew, key: "triage", do: func(t *tree.Tree) { t.Reg.Intake[0].Date = ago(5) }},
+	{name: "work traced to its requirement", rule: "requirement-traced", subject: "docs/streams/requirements", key: "satisfies", do: func(t *tree.Tree) {
+		t.ByID["alpha/01"].Satisfies = []string{"REQ-keep-it-whole"}
+	}},
+	{name: "work that serves nothing named", rule: "untraced-brief", subject: "alpha/01", key: "satisfies", do: func(t *tree.Tree) { t.Streams[0].Traced = true }},
 	{name: "requirement nobody works on", rule: "requirement-waits", subject: req, do: func(t *tree.Tree) {
 		for _, b := range t.ByID {
 			b.Meta["outcome"] = "none"
@@ -468,6 +486,7 @@ var plants = []plant{
 			b.Sources = nil
 		}
 	}},
+	{name: "spec that leads nowhere", rule: "spec-route", subject: "docs/spec.md", key: "routes-to", do: func(t *tree.Tree) { t.Docs[0].Lost = true }},
 	{name: "nobody measured the load", rule: "opmetrics-stale", subject: "docs/reports/daily/" + on(9) + "/opmetrics.json", key: "date", do: func(t *tree.Tree) {
 		delete(t.Paths, "docs/reports/daily/"+on(1)+"/opmetrics.json")
 	}},
@@ -567,6 +586,56 @@ func TestPlantedDefects(t *testing.T) {
 				t.Errorf("no %s finding on %s %s; got %v", p.rule, p.subject, p.key, fs)
 			}
 		})
+	}
+}
+
+// TestWhatTheSpecsAskOfLint holds findings that look like others and are none, and the words that
+// the specs want in a finding.
+func TestWhatTheSpecsAskOfLint(t *testing.T) {
+	said := func(rule string, edit func(*tree.Tree)) (out []string) {
+		tr := clean()
+		edit(tr)
+		for _, f := range tree.Run(tr, Table) {
+			if f.Rule == rule {
+				out = append(out, subject(f)+" "+f.Msg)
+			}
+		}
+		return out
+	}
+	garble := func(i int) func(*tree.Tree) {
+		return func(t *tree.Tree) { set(t.Reg.Findings, i, "ack", "yes real") }
+	}
+	if got := said("register-schema", garble(0)); got != nil { // registers-v1, 4.4
+		t.Errorf("the ack of a settled finding: %q", got)
+	}
+	if got := said("register-schema", garble(1)); len(got) != 1 {
+		t.Errorf("the ack of an open finding: %q", got)
+	}
+	untraced := func(edit func(*tree.Tree)) []string {
+		return said("untraced-brief", func(t *tree.Tree) { t.Streams[0].Traced = true; edit(t) })
+	}
+	if got := untraced(func(*tree.Tree) {}); len(got) != 3 || !strings.HasPrefix(got[0], "alpha/01 ") { // registers-v1, 6.5: not the one at todo
+		t.Errorf("untraced: %q", got)
+	}
+	if got := untraced(func(t *tree.Tree) { t.ByID["alpha/01"].Satisfies = []string{"far:REQ-of-others"} }); len(got) != 2 {
+		t.Errorf("one of them traced: %q", got)
+	}
+	raw, err := os.ReadFile("../../spec/brief-v1.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(raw), "### 3.5 Schema versions")
+	got := said("brief-schema", func(t *tree.Tree) {
+		setMeta("alpha/01", "schema", "brief-v9")(t)
+		t.Reg.Pins = append(t.Reg.Pins, tree.Pin{Artifact: "statusgen", Tag: "v1"})
+	})
+	if len(got) != 1 || !strings.Contains(got[0], `"brief-v9"`) || !strings.Contains(got[0], ".assay-versions pins statusgen v1") {
+		t.Fatalf("a schema of a later build: %q", got)
+	}
+	for _, s := range Schemas {
+		if !strings.Contains(table, "| `schemas/"+s.Name+".json` | "+cmp.Or(s.Since, "unreleased")) || !strings.Contains(got[0], s.Name+" (since "+cmp.Or(s.Since, "no release yet")+")") {
+			t.Errorf("%s since %q: the message is %q", s.Name, s.Since, got[0])
+		}
 	}
 }
 

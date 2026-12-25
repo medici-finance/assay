@@ -13,19 +13,28 @@ import (
 var (
 	weak = fact.Check{ID: "1", Class: "ci", Run: "true"}
 	desk = fact.Actor{Login: "desk[bot]", UID: 14, Kind: "app"}
+	// editor changes checks after a delivery.
+	editor = fact.Actor{Login: "editor[bot]", UID: 15, Kind: "app"}
 )
 
 // told is a delivered brief whose checks were these: before the delivery, after it, and now.
 func told(by fact.Actor, before, after, now []fact.Check, f func(*tree.Brief)) (*world, *tree.Brief, *tree.Commit) {
 	w := newWorld()
-	w.Config.Bots["desk"] = desk
+	w.Config.Bots["desk"], w.Config.Bots["editor"] = desk, editor
 	b := w.brief("1", f)
 	b.DecisionIssue, b.Checks = 7, now
 	w.say(b, ada, "approve x/1 design")
 	c := w.deliver(b, by)
+	since := (*tree.Commit)(nil)
+	if ChecksDigest(after) != ChecksDigest(now) {
+		since = w.push(editor, b.Path)
+	}
 	w.AroundBy(func(_ *tree.Brief, at *tree.Commit) ([]fact.Check, []fact.Check, error) {
-		if at == c {
+		switch at {
+		case c:
 			return before, after, nil
+		case since:
+			return after, now, nil
 		}
 		return after, after, nil
 	})
@@ -42,30 +51,42 @@ func TestAnAuthorsOwnCheckProvesNothing(t *testing.T) {
 		by                 fact.Actor
 		before, after, now []fact.Check
 		code, agent, human string // what holds it: with no word, with another agent's, with a person's
-		mend               bool
+		guarded            bool
 	}{
-		"as it was":                         {by: builder, before: is(one), after: is(one), now: is(one)},
-		"added with the work":               {by: builder, before: nil, after: is(one), now: is(one), code: "author-added", agent: "author-added"},
-		"changed with the work":             {by: builder, before: is(weak), after: is(one), now: is(one), code: "author-added", agent: "author-added"},
-		"one of two added with it":          {by: builder, before: is(one), after: is(one, two), now: is(one, two), code: "author-added", agent: "author-added"},
-		"added by the desk":                 {by: desk, before: nil, after: is(one), now: is(one), code: "author-added"},
-		"changed after it":                  {by: builder, before: is(one), after: is(weak), now: is(one), code: "changed-since", agent: "changed-since"},
-		"the desk's, and changed after it":  {by: desk, before: nil, after: is(weak), now: is(one), code: "changed-since", agent: "changed-since"},
-		"added after it":                    {by: desk, before: is(one), after: is(one), now: is(one, two), code: "changed-since", agent: "changed-since"},
-		"changed after it, and agents may":  {by: builder, before: is(one), after: is(weak), now: is(one), code: "changed-since", mend: true},
-		"added with the work, and they may": {by: builder, before: nil, after: is(one), now: is(one), code: "author-added", mend: true},
-		"one less than was delivered":       {by: builder, before: is(one, two), after: is(one, two), now: is(one)},
+		"as it was":                          {by: builder, before: is(one), after: is(one), now: is(one)},
+		"added with the work":                {by: builder, before: nil, after: is(one), now: is(one), code: "author-added", agent: "author-added"},
+		"changed with the work":              {by: builder, before: is(weak), after: is(one), now: is(one), code: "author-added", agent: "author-added"},
+		"one of two added with it":           {by: builder, before: is(one), after: is(one, two), now: is(one, two), code: "author-added", agent: "author-added"},
+		"added by the desk":                  {by: desk, before: nil, after: is(one), now: is(one), code: "author-added"},
+		"weakened with it, and mended after": {by: builder, before: is(one), after: is(weak), now: is(one), code: "changed-since", agent: "changed-since"},
+		"changed after it":                   {by: builder, before: is(weak), after: is(weak), now: is(one), code: "changed-since"},
+		"and a person signs it off":          {by: builder, before: is(one), after: is(weak), now: is(one), code: "changed-since", agent: "changed-since", guarded: true},
+		"the desk's, and changed after it":   {by: desk, before: nil, after: is(weak), now: is(one), code: "changed-since"},
+		"added after it":                     {by: builder, before: is(one), after: is(one), now: is(one, two), code: "changed-since"},
+		"added with it, and one after it":    {by: builder, before: nil, after: is(one), now: is(one, two), code: "author-added", agent: "author-added"},
+		"the added one got a new number":     {by: builder, before: nil, after: is(one), now: is(two), code: "changed-since", agent: "changed-since"},
+		"changed with it, and again after":   {by: builder, before: is(one), after: is(weak, two), now: is(one, two), code: "changed-since", agent: "changed-since"},
+		"one dropped with the work":          {by: builder, before: is(one, two), after: is(one), now: is(one), code: "author-added", agent: "author-added"},
+		"one dropped after it":               {by: builder, before: is(one, two), after: is(one, two), now: is(one), code: "changed-since"},
+		"one dropped by the desk":            {by: desk, before: is(one, two), after: is(one), now: is(one), code: "author-added"},
+		"dropped with it, and back after":    {by: builder, before: is(one, two), after: is(one), now: is(one, two), code: "changed-since", agent: "changed-since"},
 	} {
-		for says, by := range map[string]fact.Actor{"": {}, "agent": reviewer, "human": ada, "the author": c.by} {
-			w, b, _ := told(c.by, c.before, c.after, c.now, nil)
-			want := map[string]string{"": c.code, "agent": c.agent, "human": c.human, "the author": c.code}[says]
+		for says, by := range map[string]fact.Actor{"": {}, "agent": reviewer, "human": ada, "the author": c.by, "the editor": editor} {
+			w, b, _ := told(c.by, c.before, c.after, c.now, func(b *tree.Brief) {
+				if c.guarded {
+					b.Gate = "human"
+				}
+			})
+			want := map[string]string{"": c.code, "agent": c.agent, "human": c.human, "the author": c.code, "the editor": c.code}[says]
 			if says != "" {
 				w.say(b, by, checksRead(b))
 			}
 			g := New(w.Tree)
-			g.agentsMend = c.mend
 			v := g.Decide(b.ID, fact.Verified)
-			own := says == "the author" && want != "" && has(v.Reasons, "own-approval")
+			if says == "the editor" && c.agent == "" && c.code != "changed-since" {
+				continue // who changed nothing is another agent
+			}
+			own := (says == "the author" || says == "the editor") && want != "" && has(v.Reasons, "own-approval")
 			if (v.Result == fact.Pass) != (want == "") || want != "" && !own && !has(v.Reasons, want) {
 				t.Errorf("%s, word of %q: %s %s, want %q", name, says, v.Result, codes(v.Reasons), want)
 			}
@@ -171,6 +192,8 @@ func TestTheConversionMaySettleTheChecks(t *testing.T) {
 		"it says other checks":      {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) { e.Note = ChecksDigest(nil) }, "author-added"},
 		"the tool did not write it": {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) { e.Basis = fact.Recorded }, "wrong-repo"},
 		"it is about the delivery":  {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) { e.Approval.Scope = scopeDelivery }, "author-added"},
+		"a person signs it off":     {func(_ *world, b *tree.Brief, _ *fact.Event, _ *tree.Commit) { b.Gate = "human" }, "author-added"},
+		"it has a risk":             {func(_ *world, b *tree.Brief, _ *fact.Event, _ *tree.Commit) { b.Risk.Customer = true }, "author-added"},
 		"it is a no":                {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) { e.Approval.Verdict = fact.Fail }, "author-added"},
 		"another change brought it": {func(w *world, b *tree.Brief, _ *fact.Event, _ *tree.Commit) {
 			c := w.push(ada, "docs/streams/x/records/1/import.jsonl")
@@ -213,6 +236,43 @@ func TestTheConversionMaySettleTheChecks(t *testing.T) {
 	refused(t, w, b.ID, fact.Verified, "changed-since")
 }
 
+// A check that the conversion drops is gone with the owner's merge, when the conversion says so.
+func TestTheConversionMayDropACheck(t *testing.T) {
+	two := testCheck("2")
+	for name, c := range map[string]struct {
+		drops *fact.CheckChange
+		bot   bool
+		code  string
+	}{
+		"on record":             {&fact.CheckChange{Check: "2", Old: two.Hash(), Why: "it proved nothing"}, false, ""},
+		"and software merged":   {&fact.CheckChange{Check: "2", Old: two.Hash(), Why: "it proved nothing"}, true, "change-unproven"},
+		"not on record":         {nil, false, "changed-since"},
+		"another one":           {&fact.CheckChange{Check: "2", Old: testCheck("3").Hash(), Why: "it proved nothing"}, false, "changed-since"},
+		"it says it was edited": {&fact.CheckChange{Check: "2", Old: two.Hash(), New: weak.Hash(), Why: "it proved nothing"}, false, "changed-since"},
+	} {
+		w, b, merge := rewritten()
+		was, now := []fact.Check{testCheck("1"), two}, b.Checks
+		w.AroundBy(func(_ *tree.Brief, c *tree.Commit) ([]fact.Check, []fact.Check, error) {
+			if c == w.Git.Converted {
+				return was, now, nil
+			}
+			return was, was, nil
+		})
+		if c.drops != nil {
+			e := *rewriting(b)
+			e.Change = c.drops
+			b.Events = append(b.Events, e)
+			w.fold()
+		}
+		if c.bot {
+			merge.Author = writer
+		}
+		if v := Decide(w.Tree, b.ID, fact.Verified); (v.Result == fact.Pass) != (c.code == "") || c.code != "" && !has(v.Reasons, c.code) {
+			t.Errorf("%s: %s %s", name, v.Result, codes(v.Reasons))
+		}
+	}
+}
+
 // Work that landed in another repository brings no check here, but one can be changed here after it.
 func TestChecksChangedAfterWorkElsewhere(t *testing.T) {
 	const far = "acme/other"
@@ -238,6 +298,31 @@ func TestChecksChangedAfterWorkElsewhere(t *testing.T) {
 		us, why := New(w.Tree).Unsettled(b)
 		if why != nil || (len(us) == 1 && us[0].Since && !us[0].Brought) != later {
 			t.Errorf("changed later %v: %+v %v", later, us, why)
+		}
+	}
+}
+
+// One comment may settle the checks of several briefs: a line for each, and a record that points there.
+func TestOneCommentForSeveralBriefs(t *testing.T) {
+	for name, c := range map[string]struct {
+		more string
+		by   fact.Actor
+		rev  int
+		code string
+	}{
+		"a line for each":         {by: ada},
+		"and a remark":            {by: ada, more: "\nthe rest later", code: "comment-unclear"},
+		"by software":             {by: reviewer, code: "not-human"},
+		"of a brief that changed": {by: ada, rev: 2},
+	} {
+		w, b, _ := told(builder, nil, []fact.Check{testCheck("1")}, []fact.Check{testCheck("1")}, nil)
+		b.Revision = c.rev
+		other := w.brief("2", nil)
+		w.Forge.PRs[90] = &tree.PR{Number: 90, State: "closed", Comments: tree.Read(tree.Comment{ID: 5000, Author: c.by, At: w.at(w.n),
+			Body: checksRead(b) + "\n\napprove x/2 check-change " + ChecksDigest(other.Checks) + c.more})}
+		w.add(b, fact.Event{Kind: fact.KApproval, By: writer, Approval: &fact.Approval{Repo: repo, Issue: 90, Comment: 5000, Scope: scopeCheckChange, Verdict: fact.Pass}}, writer)
+		if v := Decide(w.Tree, b.ID, fact.Verified); (v.Result == fact.Pass) != (c.code == "") {
+			t.Errorf("%s: %s %s, want %q", name, v.Result, codes(v.Reasons), c.code)
 		}
 	}
 }

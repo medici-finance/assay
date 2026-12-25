@@ -107,15 +107,15 @@ func (c change) apply(raw string) (string, error) {
 	for l := range strings.Lines(raw) {
 		from := pos
 		pos += len(l)
-		if !isRow(l) {
+		if !fact.IsRow(l) {
 			if head >= 0 {
 				break
 			}
 			continue
 		}
-		b := bounds(l)
+		b := fact.CellsAt(l)
 		if head < 0 {
-			for i, x := range cells(l) {
+			for i, x := range fact.Cells(l) {
 				at[strings.ToLower(x)] = i + 1
 			}
 			if head = len(b); at["#"] == 0 || at["brief"] == 0 || at["status"] == 0 {
@@ -178,9 +178,9 @@ func keepCells(raw string, s *tree.Stream) (string, error) {
 	}
 	width := 0
 	for l := range strings.Lines(raw[from:to]) {
-		if n := len(bounds(l)); isRow(l) && width == 0 {
+		if n := len(fact.CellsAt(l)); fact.IsRow(l) && width == 0 {
 			width = n
-		} else if isRow(l) && n != width {
+		} else if fact.IsRow(l) && n != width {
 			return "", fmt.Errorf("a row has %d cells and the header has %d, so its state cannot be carried over; escape the pipes inside its cells: %.60s", n, width, l)
 		}
 	}
@@ -294,9 +294,9 @@ func Moves(was, now string, s *tree.Stream) (ids []fact.ID, ok bool) {
 		if l == lines[i] {
 			continue
 		}
-		a, b := cells(l), cells(lines[i])
+		a, b := fact.Cells(l), fact.Cells(lines[i])
 		at := slices.IndexFunc(s.Briefs, func(x *tree.Brief) bool { return len(a) == len(head) && x.ID.Num() == a[num] })
-		if at < 0 || len(b) != len(a) || !isRow(lines[i]) || fact.Status(b[state]).Rank() <= fact.Status(a[state]).Rank() {
+		if at < 0 || len(b) != len(a) || !fact.IsRow(lines[i]) || fact.Status(b[state]).Rank() <= fact.Status(a[state]).Rank() {
 			return nil, false
 		}
 		for j, h := range head {

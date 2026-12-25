@@ -34,12 +34,8 @@ func (s *subject) given(hash string) string {
 		return ""
 	}
 	now := s.b.Checks[i]
-	j := slices.IndexFunc(s.was.Checks, func(c fact.Check) bool { return c.ID == now.ID })
-	if j < 0 {
-		return ""
-	}
-	was := s.was.Checks[j]
-	if !asks(was, now) {
+	was := fact.CheckOf(s.was.Checks, now.ID)
+	if was == nil || !asks(*was, now) {
 		return ""
 	}
 	return was.Hash()
@@ -100,7 +96,7 @@ func (s *subject) rewritten(ch *fact.Event) []Reason {
 	if c := s.brought(ch); c != nil {
 		changers, by = append(changers, c.Author), append(by, c)
 	}
-	if more := s.checksApproved(changers, by, s.agentsMend && !s.flags.guarded()); more != nil {
+	if more := s.checksApproved(changers, by, !s.flags.guarded()); more != nil {
 		return append(why, more...)
 	}
 	return nil
@@ -151,8 +147,8 @@ func (s *subject) ownersMerge(c *tree.Commit, about string) []Reason {
 // stands: the check is what the event made of it, or a later change on record starts from there.
 func (s *subject) stands(ch *fact.CheckChange) bool {
 	now := ""
-	if i := slices.IndexFunc(s.b.Checks, func(c fact.Check) bool { return c.ID == ch.Check }); i >= 0 {
-		now = s.b.Checks[i].Hash()
+	if c := fact.CheckOf(s.b.Checks, ch.Check); c != nil {
+		now = c.Hash()
 	}
 	return now == ch.New || slices.ContainsFunc(s.b.Events, func(e fact.Event) bool {
 		return e.Kind == fact.KCheckChange && e.Basis == fact.Recorded && e.Change != nil && e.Change.Check == ch.Check && e.Change.Old == ch.New
