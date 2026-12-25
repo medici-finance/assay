@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fleet-controller
+  namespace: fleet
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: worker
+  namespace: fleet-work
+automountServiceAccountToken: false
+---
+# Everything the controller may do in Kubernetes. No secrets, logs, exec or watch.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: fleet-controller
+  namespace: fleet-work
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, create, delete, deletecollection]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: fleet-controller
+  namespace: fleet-work
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: fleet-controller
+subjects:
+  - kind: ServiceAccount
+    name: fleet-controller
+    namespace: fleet

@@ -1,0 +1,53 @@
+name: fleet
+# The fleet service's tests: formatting, vet, unit tests, and the crash tests that kill workers and controllers at random
+# against a real PostgreSQL. Without a database those tests would skip, so FLEET_TEST_DSN is set here and a skip is an error in CI.
+#
+# STAGED, pending a maintainer's promotion to .github/workflows/fleet.yml. Until then it runs nowhere (see README.md here).
+
+on:
+  push:
+    branches: [main]
+    paths: ["fleet/**", ".github/workflows/fleet.yml"]
+  pull_request:
+    paths: ["fleet/**", ".github/workflows/fleet.yml"]
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27.5"
+  GOWORK: "off"
+
+jobs:
+  fleet:
+    # Service containers need Docker; the regular builder has no daemon.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.6-bookworm@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8
+        env:
+          POSTGRES_PASSWORD: fleet-test
+        ports: ["5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Go
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o "${RUNNER_TEMP}/go.tar.gz"
+          mkdir -p "${HOME}/go-toolchain"
+          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
+          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
+
+      - name: Format, vet, test
+        working-directory: fleet
+        env:
+          FLEET_TEST_DSN: postgres://postgres:fleet-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -count=1 -timeout 10m ./...

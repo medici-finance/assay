@@ -1,0 +1,106 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: fleet-controller
+  namespace: fleet
+spec:
+  selector:
+    app.kubernetes.io/name: fleet-controller
+  ports:
+    - {name: http, port: 8080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fleet-controller
+  namespace: fleet
+spec:
+  # One leads; the other stands by, so that a stop is taken at once and work goes on when a controller dies.
+  replicas: 2
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fleet-controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fleet-controller
+    spec:
+      serviceAccountName: fleet-controller
+      terminationGracePeriodSeconds: 15
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app.kubernetes.io/name: fleet-controller}}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: controller
+          image: fleet:dev
+          args: [controller]
+          ports:
+            - {name: http, containerPort: 8080}
+          envFrom:
+            - configMapRef: {name: fleet-config}
+          env:
+            - {name: HOME, value: /tmp}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - {name: GODEBUG, value: multipathtcp=0}
+            # Below the limit by what the git processes it starts need.
+            - {name: GOMEMLIMIT, value: 1200MiB}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: DATABASE_URL}}
+            - name: OPERATOR_TOKEN
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: OPERATOR_TOKEN}}
+            - name: ATTEMPT_SECRET
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: ATTEMPT_SECRET}}
+            - name: MODEL_KEY
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: MODEL_KEY}}
+            # Absent when a GitHub App key is used (volume forge-app, setting FORGE_APP_KEY_FILE).
+            - name: FORGE_TOKEN
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: FORGE_TOKEN, optional: true}}
+            - {name: VERIFIER_FORGE_APP_KEY_FILE, value: /etc/fleet/forge/verifier.pem}
+            - {name: REVIEWER_FORGE_APP_KEY_FILE, value: /etc/fleet/forge/reviewer.pem}
+          # First start clones the repository, which can take minutes.
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 1
+            timeoutSeconds: 2
+            failureThreshold: 300
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 1
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {memory: 2Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: mirror, mountPath: /var/lib/fleet}
+            - {name: tmp, mountPath: /tmp}
+            - {name: forge-app, mountPath: /etc/fleet/forge, readOnly: true}
+      volumes:
+        - {name: mirror, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        - name: forge-app
+          secret:
+            secretName: fleet-secrets
+            optional: true
+            items:
+              - {key: FORGE_APP_KEY, path: app.pem}
+              - {key: VERIFIER_FORGE_APP_KEY, path: verifier.pem}
+              - {key: REVIEWER_FORGE_APP_KEY, path: reviewer.pem}

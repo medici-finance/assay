@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+# Test only: bases from official Docker Hub images, for machines that cannot reach Alpine's package server
+# (deploy/build.sh --hub-only). Large, and without jq. Real installs use the pinned Alpine base and apk.
+FROM docker:dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c AS tini
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS go
+
+# Has git with http-backend, bash, coreutils, tar, xz, make and python3.
+FROM buildpack-deps:trixie@sha256:9ee2912b56201d736f585ef31f2ded84cd003b072c500d771d754d02c7f66dcc AS runtime
+ENV GODEBUG=multipathtcp=0
+COPY --from=tini /usr/local/bin/docker-init /usr/sbin/tini
+
+FROM runtime AS worker-go
+ENV GODEBUG=multipathtcp=0
+COPY --from=go /usr/local/go /usr/local/go
+ENV PATH=/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin GOPATH=/go

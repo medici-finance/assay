@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fleet
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+# Worker pods only. They run untrusted code, so nothing else (no Secrets, no Services) belongs here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fleet-work
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted

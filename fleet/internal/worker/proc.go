@@ -1,0 +1,197 @@
+package worker
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"hash"
+	"io"
+	"os"
+	"os/exec"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/pgroup"
+)
+
+const captureLimit = 8 << 20
+
+// capture hashes everything written to it and keeps the last captureLimit bytes.
+type capture struct {
+	sum  hash.Hash
+	buf  []byte
+	lost bool
+}
+
+func (c *capture) Write(p []byte) (int, error) {
+	c.sum.Write(p)
+	c.buf = append(c.buf, p...)
+	if len(c.buf) > 2*captureLimit {
+		c.trim()
+	}
+	return len(p), nil
+}
+
+func (c *capture) trim() {
+	if n := len(c.buf) - captureLimit; n > 0 {
+		c.buf, c.lost = append([]byte(nil), c.buf[n:]...), true
+	}
+}
+
+type command struct {
+	dir     string
+	env     []string
+	stdin   io.Reader
+	timeout time.Duration
+	argv    []string
+}
+
+type ran struct {
+	exit     int
+	timedOut bool
+	output   []byte // stdout and stderr, interleaved
+	complete bool   // output is everything, not just the tail
+	sha      string // of everything
+}
+
+// procs starts every child of the worker and can kill all of them at once.
+type procs struct {
+	mu     sync.Mutex
+	live   map[int]bool // process-group leaders started here and not yet waited for
+	closed bool
+}
+
+var errKilled = errors.New("worker is shutting down")
+
+// run starts one command in its own process group and waits for it. When it ends, whatever it left
+// running is killed too. The error is non-nil only when no answer about the command itself exists.
+func (p *procs) run(ctx context.Context, c command) (ran, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return ran{}, err
+	}
+	defer func() { _ = r.Close() }()
+	cmd := exec.Command(c.argv[0], c.argv[1:]...)
+	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = c.dir, c.env, c.stdin, w, w
+	cmd.SysProcAttr = pgroup.Own()
+	cmd.WaitDelay = time.Second // the stdin copy must not outlive the child
+
+	p.mu.Lock()
+	if p.closed || ctx.Err() != nil {
+		p.mu.Unlock()
+		_ = w.Close()
+		return ran{}, errKilled
+	}
+	err = cmd.Start()
+	if err == nil {
+		p.live[cmd.Process.Pid] = true
+	}
+	p.mu.Unlock()
+	_ = w.Close()
+	if err != nil {
+		return ran{}, err
+	}
+	pid := cmd.Process.Pid
+
+	out := &capture{sum: sha256.New()}
+	read := make(chan struct{})
+	go func() { _, _ = io.Copy(out, r); close(read) }()
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+
+	var timeout <-chan time.Time
+	if c.timeout > 0 {
+		t := time.NewTimer(c.timeout)
+		defer t.Stop()
+		timeout = t.C
+	}
+	res := ran{}
+	select {
+	case <-exited:
+	case <-timeout:
+		res.timedOut = true
+	case <-ctx.Done():
+	}
+	_ = pgroup.Kill(pid)
+	<-exited
+	p.mu.Lock()
+	delete(p.live, pid)
+	p.mu.Unlock()
+	p.sweep(5*time.Second, false)
+	select {
+	case <-read:
+	case <-time.After(2 * time.Second): // something out of reach still holds the pipe
+		_ = r.Close()
+		<-read
+	}
+	if ctx.Err() != nil {
+		return ran{}, errKilled
+	}
+	out.trim()
+	res.exit, res.output, res.complete = cmd.ProcessState.ExitCode(), out.buf, !out.lost
+	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		res.exit = 128 + int(ws.Signal())
+	}
+	res.sha = hex.EncodeToString(out.sum.Sum(nil))
+	return res, nil
+}
+
+// sweep kills descendants, wherever they moved themselves, until none is left or the time is up.
+// Unless all is set, those that belong to a command still running are left alone. It reports whether none is left.
+func (p *procs) sweep(limit time.Duration, all bool) bool {
+	for end := time.Now().Add(limit); ; time.Sleep(5 * time.Millisecond) {
+		// The lock is held so that no new command can start between the listing and the kill.
+		p.mu.Lock()
+		skip := p.live
+		if all {
+			skip = nil
+		}
+		if os.Getpid() == 1 && (all || len(p.live) == 0) {
+			killPod() // the whole pod at once: no fork can slip through
+		}
+		running := false
+		for _, d := range descendants(skip) {
+			if !d.zombie {
+				running = true
+				kill(d.pid)
+			} else if d.ppid == os.Getpid() && !p.live[d.pid] { // an orphan: nobody else waits for it
+				reap(d.pid)
+			}
+		}
+		p.mu.Unlock()
+		if !running || time.Now().After(end) {
+			return !running
+		}
+	}
+}
+
+// reap waits for orphans while commands run, as an init does. Otherwise a program that waits for a process it
+// no longer owns to be gone would wait for ever: the dead process keeps its number until this worker takes it.
+func (p *procs) reap(ctx context.Context) {
+	for t := time.NewTicker(20 * time.Millisecond); ; {
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+		p.mu.Lock() // a child that was just started is in live before it can be seen here
+		for pid := deadChild(); pid > 0 && !p.live[pid]; pid = deadChild() {
+			reap(pid)
+		}
+		p.mu.Unlock()
+	}
+}
+
+// killAll ends every descendant and refuses new ones.
+func (p *procs) killAll() {
+	p.mu.Lock()
+	p.closed = true
+	for pid := range p.live {
+		_ = pgroup.Kill(pid)
+	}
+	p.mu.Unlock()
+	p.sweep(time.Second, true)
+}

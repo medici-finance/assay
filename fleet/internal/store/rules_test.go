@@ -1,0 +1,223 @@
+package store
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// address makes an empty database and returns where it is; at replaces the server's address in it.
+func address(t *testing.T) (dsn func(at string) string, server string) {
+	t.Helper()
+	admin := os.Getenv("FLEET_TEST_DSN")
+	if admin == "" {
+		t.Skip("FLEET_TEST_DSN is not set: these tests need a disposable PostgreSQL")
+	}
+	conn, err := pgx.Connect(t.Context(), admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("fleet_store_%d_%d", os.Getpid(), rand.Uint32())
+	if _, err := conn.Exec(t.Context(), "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = conn.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
+		_ = conn.Close(context.Background())
+	})
+	a := conn.Config()
+	return func(at string) string {
+		return fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable", a.User, a.Password, at, name)
+	}, fmt.Sprintf("%s:%d", a.Host, a.Port)
+}
+
+func open(t *testing.T) *DB {
+	t.Helper()
+	dsn, at := address(t)
+	db, err := Open(t.Context(), dsn(at), 20*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	return db
+}
+
+func (d *DB) must(t *testing.T, q string, args ...any) {
+	t.Helper()
+	if _, err := d.Exec(t.Context(), q, args...); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+}
+
+func (d *DB) text(t *testing.T, q string) (s string) {
+	t.Helper()
+	if err := d.QueryRow(t.Context(), q).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A new database starts nothing, spends nothing and lands nothing by itself, and is not stopped.
+func TestNewDatabaseIsCautious(t *testing.T) {
+	db := open(t)
+	if got := db.text(t, `SELECT concat_ws(' ',merge_mode,intake,daily_usd_cap,stopped,writes_per_hour,max_workers) FROM control`); got != "approve off 0 f 120 60" {
+		t.Error(got)
+	}
+}
+
+// The database itself refuses what no code should ever write.
+func TestDatabaseRefusesNonsense(t *testing.T) {
+	db := open(t)
+	db.must(t, `INSERT INTO jobs (id,repo,key,title,brief,checks,checks_sha) VALUES (1,'r','a','','','[]',''), (2,'r','b','','','[]','')`)
+	db.must(t, `INSERT INTO attempts (id,job_id,kind,n,subject,pod) VALUES (1,1,'check',1,'s','p')`)
+	db.must(t, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass) VALUES (1,1,'s','check','1',false)`)
+	db.must(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha) VALUES (1,'c','p','h')`)
+	db.must(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('k',1,'push','{}')`)
+	db.must(t, `INSERT INTO records (job_id,attempt_id,outcome) VALUES (1,1,'verified')`)
+	db.must(t, `INSERT INTO bundles (job_id,kind,sha,data) VALUES (1,'head','s','')`)
+	db.must(t, `INSERT INTO events (kind,actor) VALUES ('x','y')`)
+	for _, q := range []string{
+		`UPDATE control SET writes_per_hour=-1`, `UPDATE control SET max_workers=-1`, `UPDATE control SET merge_mode='yes'`, `UPDATE control SET intake='maybe'`,
+		`UPDATE control SET daily_usd_cap=-1`, `UPDATE control SET daily_usd_cap='NaN'`, `INSERT INTO control (id) VALUES (2)`, `UPDATE control SET stopped=NULL`,
+		`UPDATE jobs SET gate='none'`, `UPDATE jobs SET data_class='x'`, `UPDATE jobs SET state='x'`, `UPDATE jobs SET state='done'`, `UPDATE jobs SET key='a' WHERE id=2`,
+		`INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES (1,'check',2,'s','p')`, `INSERT INTO attempts (job_id,kind,n,subject,pod,live,outcome) VALUES (1,'check',1,'s','p',false,'lost')`,
+		`INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES (2,'x',1,'s','p')`, `INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES (99,'check',1,'s','p')`,
+		`UPDATE attempts SET live=false`, `UPDATE attempts SET outcome='ok'`, `UPDATE attempts SET live=false, outcome='maybe'`,
+		`INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass) VALUES (1,1,'s','check','1',true)`, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass) VALUES (1,99,'s','check','1',true)`,
+		`INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass) VALUES (1,1,'s','x','2',true)`,
+		`INSERT INTO candidates (job_id,sha,parent_sha,head_sha) VALUES (1,'c','p','h')`, `UPDATE candidates SET verdict='maybe'`,
+		`INSERT INTO effects (key,job_id,kind,payload) VALUES ('k',2,'push','{}')`, `UPDATE effects SET state='x'`, `UPDATE effects SET kind='x'`,
+		`INSERT INTO records (job_id,attempt_id,outcome) VALUES (1,1,'verified')`, `UPDATE records SET outcome='x'`, `UPDATE records SET state='x'`, `UPDATE bundles SET kind='x'`,
+		`DELETE FROM events`, `TRUNCATE events`, `TRUNCATE evidence CASCADE`,
+	} {
+		if _, err := db.Exec(t.Context(), q); err == nil {
+			t.Error("took:", q)
+		}
+	}
+	db.must(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('a',1,'approve_pr','{}'), ('e',NULL,'evidence_push','{}')`)
+	if got := db.text(t, `SELECT string_agg(lane,' ' ORDER BY id) FROM effects`); got != "job:1 approve:1 evidence" {
+		t.Error("lanes:", got)
+	}
+}
+
+// Many controllers may start on one new database, and again on one that is in use.
+func TestSchemaIsAppliedSideBySide(t *testing.T) {
+	dsn, at := address(t)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			db, err := Open(t.Context(), dsn(at), 0) // no second try
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			db.Close()
+		})
+	}
+	wg.Wait()
+}
+
+// A database that is starting up is waited for. One that does not exist is reported at once.
+func TestOpenWaitsOnlyForAStart(t *testing.T) {
+	dsn, at := address(t)
+	begin := time.Now()
+	if _, err := Open(t.Context(), dsn(at)+"&dbname=not_there", time.Minute); err == nil || time.Since(begin) > 30*time.Second {
+		t.Errorf("after %s: %v", time.Since(begin), err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	go func() {
+		for n := 0; ; n++ {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			if n == 0 { // "the database system is starting up"
+				_, _ = c.Read(make([]byte, 1000))
+				text := "SFATAL\x00VFATAL\x00C57P03\x00Mstarting up\x00\x00"
+				_, _ = c.Write(append(binary.BigEndian.AppendUint32([]byte{'E'}, uint32(len(text)+4)), text...))
+				_ = c.Close()
+				continue
+			}
+			real, err := net.Dial("tcp", at)
+			if err != nil {
+				return
+			}
+			go func() { _, _ = io.Copy(real, c); _ = real.Close() }()
+			go func() { _, _ = io.Copy(c, real); _ = c.Close() }()
+		}
+	}()
+	db, err := Open(t.Context(), dsn(l.Addr().String()), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+}
+
+// The stop is tried again when something gets in its way, counts once however often it is pressed, and is in the history. So is the end of it.
+func TestStopIsWrittenOnceAndForSure(t *testing.T) {
+	db := open(t)
+	db.must(t, `CREATE SEQUENCE s; CREATE FUNCTION trouble() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('s')<4 THEN RAISE EXCEPTION 'in the way' USING ERRCODE='40P01'; END IF; RETURN NEW; END $$;
+		CREATE TRIGGER trouble BEFORE UPDATE ON control FOR EACH ROW EXECUTE FUNCTION trouble()`)
+	db.must(t, `INSERT INTO jobs (id,repo,key,title,brief,checks,checks_sha,state) VALUES (1,'r','a','','','[]','','building'), (2,'r','b','','','[]','','reviewing')`)
+	db.must(t, `INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES (1,'build',1,'s','p'), (2,'review',1,'s','q')`)
+	for range 2 {
+		if err := db.Stop(t.Context(), "kim"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := db.Resume(t.Context(), "kim"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := db.text(t, `SELECT stop_seq||' '||stopped||' '||(SELECT string_agg(state,' ' ORDER BY id) FROM jobs)||' '||(SELECT count(*) FROM attempts WHERE outcome='stopped' AND ended_at IS NOT NULL) FROM control`); got != "1 false queued reviewing 2" {
+		t.Error(got)
+	}
+	if got := db.text(t, `SELECT string_agg(kind||rtrim(' '||to_state)||' '||actor,', ' ORDER BY id) FROM events`); got != "stop kim, attempt-stopped kim, attempt-stopped kim, state queued kim, resume kim" {
+		t.Error(got)
+	}
+}
+
+// A job moves only from the state it was thought to be in, and each move is in the history.
+func TestMoveOnlyFromTheStateItIsIn(t *testing.T) {
+	db := open(t)
+	db.must(t, `INSERT INTO jobs (id,repo,key,title,brief,checks,checks_sha,state) VALUES (1,'r','a','','','[]','','ready')`)
+	move := func(from, to string) error {
+		return db.Tx(t.Context(), func(tx pgx.Tx) error { return Move(t.Context(), tx, 1, from, to, "me", strings.Repeat("x", 3000)) })
+	}
+	if err := move("queued", "building"); err == nil {
+		t.Error("moved out of a state it was not in")
+	}
+	if err := move("ready", "held"); err != nil {
+		t.Fatal(err)
+	}
+	if got := db.text(t, `SELECT state||' '||length(reason)||' '||(SELECT string_agg(concat_ws(' ',kind,from_state,to_state,actor,length(detail)),',') FROM events) FROM jobs`); got != "held 2000 state ready held me 2000" {
+		t.Error(got)
+	}
+}
+
+// Of two transactions that wait for each other the database ends one; a start in that place is made again.
+func TestOpenSurvivesADeadlockWithAController(t *testing.T) {
+	db := open(t)
+	db.must(t, `CREATE SEQUENCE s; CREATE FUNCTION trouble() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('s')<2 THEN RAISE EXCEPTION 'deadlock' USING ERRCODE='40P01'; END IF; RETURN NULL; END $$;
+		CREATE TRIGGER trouble BEFORE INSERT ON control FOR EACH ROW EXECUTE FUNCTION trouble()`)
+	again, err := Open(t.Context(), db.Config().ConnString(), 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
+}

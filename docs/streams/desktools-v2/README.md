@@ -143,6 +143,8 @@ is the one contract; /15–/17 own its foundation, rollout and completion.
 | 81 | [Run acceptance-transition rows inside a closed container-netns bracket](brief-81-run-acceptance-transition-rows-inside-a-closed-container-netns-bracket.md) | 1 | M | implemented | — | — |
 | 82 | [Port the desk-tools tarball manifest script](brief-82-port-the-desk-tools-tarball-manifest-script.md) | 4 | S | todo | — | — |
 | 83 | [Admit acceptance transitions for cross-repository briefs](brief-83-admit-acceptance-transitions-for-cross-repository-briefs.md) | 2 | M | implemented | — | — |
+| 84 | [Migrate the fleet command to Cobra and Viper](brief-84-migrate-the-fleet-command-to-cobra-and-viper.md) | 3 | M | todo | — | — |
+| 85 | [Port the fleet build, install and uninstall scripts](brief-85-port-the-fleet-build-install-and-uninstall-scripts.md) | 4 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
@@ -264,6 +266,7 @@ withdrawn brief is never satisfied.
   maintained-entrypoint inventory, and bounded migration briefs for all remaining tools.
 - **Wave 2 — /16:** cellctl reference migration, preserving launch/custody behavior while
   making root and nested help work offline without configuration or credentials.
+- **Wave 3 — /84:** the fleet service's command, added with `fleet/` and depending only on /16.
 - **Wave 3 — /18–/28, /30–/53, /55–/57:** the migration children authored by /15, each depending
   only on /16's reference adapter. One complex entrypoint per child (statusgen, qualgen,
   deskboard, deskdispatch, deskwt, deskfleet, desksupervise, deskapps, deskclose, deskpost,
@@ -271,12 +274,13 @@ withdrawn brief is never satisfied.
   transport, install, merge authority, writers, loops, comms, metrics, readers, release,
   admin, standalone modules, lints, plugin scripts, changelog and CI scripts, the go-analysis adapter, deskperf, intake-eval). Human-gated
   children: /25–/28, /30–/37, /42, /54 — each carries credentials, refusals or authority.
-- **Wave 4 — /29, /54, /80, /82:** /29 ports the assay-inbox launcher onto deskinbox after /45 migrates
+- **Wave 4 — /29, /54, /80, /82, /85:** /29 ports the assay-inbox launcher onto deskinbox after /45 migrates
   it; /54 adds token renewal to the GitLab command /30 creates; /80 ports the release
   spec-header stamp script into the command /52 creates, beside the check it reads back through
   (its registry row was routed to /47, which never covered it; #5009).
   /82 ports the desk-tools tarball manifest script into the command /46 migrates, keeping
   the release workflow's module invocation as a transparent adapter (#6604).
+  /85 ports the fleet build, install and uninstall scripts into the command /84 migrates.
 - **Routing:** [cli-migration.json](cli-migration.json) maps every discovered entrypoint to its
   owning brief or to a classified exclusion; [cli-contract.md](cli-contract.md) is the shared
   command and configuration contract. TestCLIInventory fails on any unrouted, orphaned or

@@ -1,0 +1,693 @@
+// Package control moves jobs through their stages. The database is the only state; everything here can be killed at any
+// moment and started again.
+package control
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/brief"
+	"github.com/medici-finance/assay/fleet/internal/forge"
+	"github.com/medici-finance/assay/fleet/internal/gitx"
+	"github.com/medici-finance/assay/fleet/internal/kube"
+	"github.com/medici-finance/assay/fleet/internal/store"
+)
+
+// Config is fixed for the life of the process. Limits that the owner changes live in the control table.
+type Config struct {
+	Self          string        // host:port at which the other controllers reach this one; "" when there is no other
+	Settle        time.Duration // a new controller waits this long before it starts or writes anything
+	Repo          string        // owner/name
+	Origin        string        // its git URL on the forge
+	URL           string        // how workers reach the controller
+	Image         string
+	CPU, Memory   string
+	MemoryLimit   string
+	Disk          string
+	Model         string
+	AttemptSecret []byte
+	Lease         time.Duration // a worker silent for longer is lost
+	BuildLimit    time.Duration
+	CheckLimit    time.Duration
+	StartLimit    time.Duration // longest wait for a pod to start
+	MaxStarting   int           // workers created but not yet heard from; more at once only slow a stop and each other. 0: no limit
+	MaxLosses     int           // then the job is held instead of retried forever
+	TrainDepth    int           // candidates checked ahead of the one that can land
+	ForgeParallel int           // forge writes at the same time; GitHub trips at about 16
+	Claim         string        // this repository's short name in the claims shared with the old tools; "": take none
+	DataClass     string        // class of the jobs that intake makes; "" is real
+	IntakeGap     time.Duration // least time between two intake passes
+	Principal     string        // roster name of the person for whom the verifier and the reviewer act
+	EvidenceEvery time.Duration // shortest time between two batches of evidence for the repository
+	WorkerEnv     map[string]string
+	// Protected returns why a set of changed paths needs the owner, or "".
+	Protected func(changed []string, ownBrief string) string
+	// Scope returns which changed paths the brief does not allow, or "". existing are those that were there before.
+	Scope func(brief string, changed, existing []string) string
+}
+
+// Deps are what a controller works with.
+type Deps struct {
+	Cfg    Config
+	DB     *store.DB
+	Pods   kube.Pods
+	Forge  forge.Forge
+	Mirror gitx.Repo
+	Log    *slog.Logger
+	// Who writes evidence and who approves pull requests. Neither may be the identity behind Forge, which lands code.
+	// Nil: nothing is written in that role, and what is owed stays in the database.
+	Verifier, Reviewer *Identity
+}
+
+// Identity is one account on the forge.
+type Identity struct {
+	Login string // as the forge shows it, "<app>[bot]" for an App
+	ID    int64  // account number, part of the commit address
+	Forge forge.Forge
+}
+
+// Controller runs the loop. Several may be alive; only the one holding the database lock acts.
+type Controller struct {
+	Deps
+
+	wake     chan struct{}
+	git      sync.Mutex // ref updates and object imports, one at a time
+	mainMu   sync.Mutex
+	main     string
+	mainAt   time.Time
+	effectMu sync.Mutex
+	inflight map[string]bool // lanes with a forge write running
+	pauseTo  time.Time
+	halted   bool
+	leads    atomic.Bool
+	go_      context.Context // forge writes run under this; a stop cancels it
+	cancelGo context.CancelFunc
+
+	landed  map[string]string // job uid -> commit, from main itself
+	scanned string            // main as far as landed was read
+	known   recorded          // what the last look at main said about evidence
+}
+
+// New makes a controller that is not yet running.
+func New(d Deps) *Controller {
+	c := &Controller{Deps: d, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
+	c.go_, c.cancelGo = context.WithCancel(context.Background())
+	return c
+}
+
+// Leads says whether this controller runs the loop.
+func (c *Controller) Leads() bool { return c.leads.Load() }
+
+// Wake makes the loop run now rather than at its next tick.
+func (c *Controller) Wake() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Token is the attempt's bearer token. It is derived, not stored, so a restarted controller can start the same pod again.
+func (c *Controller) Token(attempt int64) string {
+	mac := hmac.New(sha256.New, c.Cfg.AttemptSecret)
+	_, _ = fmt.Fprintf(mac, "attempt:%d", attempt)
+	return strconv.FormatInt(attempt, 10) + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+// AttemptOf checks a token and returns its attempt, without saying whether that attempt is still live.
+func (c *Controller) AttemptOf(token string) (int64, bool) {
+	id, _, ok := strings.Cut(token, ".")
+	n, err := strconv.ParseInt(id, 10, 64)
+	if !ok || err != nil {
+		return 0, false
+	}
+	return n, hmac.Equal([]byte(token), []byte(c.Token(n)))
+}
+
+const lockID = 7461002
+
+// Run holds the controller lock and ticks until ctx ends. Losing the database connection loses the lock and stops the loop.
+func (c *Controller) Run(ctx context.Context) error {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Add(1)
+	go func() { defer wg.Done(); c.watchStop(ctx) }()
+	if c.Cfg.Self != "" {
+		wg.Add(1)
+		go func() { defer wg.Done(); c.warm(ctx) }()
+	}
+	for ctx.Err() == nil {
+		if err := c.lead(ctx); err != nil && ctx.Err() == nil {
+			c.Log.Warn("not leading", "err", err)
+		}
+		sleep(ctx, time.Second)
+	}
+	return ctx.Err()
+}
+
+// warm keeps the mirror of a controller that stands by near main, so that it can take over at once. A slow forge does not hold up that.
+func (c *Controller) warm(ctx context.Context) {
+	for ; ctx.Err() == nil; sleep(ctx, 30*time.Second) {
+		if c.Leads() {
+			continue
+		}
+		if _, err := c.mainWithin(ctx, 30*time.Second); err != nil && ctx.Err() == nil {
+			c.Log.Warn("standing by without main", "err", err)
+		}
+	}
+}
+
+// watchStop makes a stop take effect at once, whatever the loop is busy with and whichever controller leads.
+func (c *Controller) watchStop(ctx context.Context) {
+	for ; ctx.Err() == nil; sleep(ctx, 500*time.Millisecond) {
+		var stopped bool
+		qc, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := c.DB.QueryRow(qc, `SELECT stopped FROM control`).Scan(&stopped)
+		cancel()
+		if err != nil {
+			continue
+		}
+		c.Halt(stopped)
+		if stopped {
+			pc, cancel := context.WithTimeout(ctx, 20*time.Second)
+			if err := c.Pods.DeleteAll(pc); err != nil && ctx.Err() == nil {
+				c.Log.Warn("deleting pods during the stop; trying again", "err", err)
+			}
+			cancel()
+		}
+	}
+}
+
+// Halt cancels forge writes on their way, or allows them again.
+func (c *Controller) Halt(stopped bool) {
+	c.effectMu.Lock()
+	defer c.effectMu.Unlock()
+	if stopped && !c.halted {
+		c.cancelGo()
+	}
+	if !stopped && c.halted {
+		c.go_, c.cancelGo = context.WithCancel(context.Background())
+	}
+	c.halted = stopped
+}
+
+// Halted says whether this controller has seen a stop.
+func (c *Controller) Halted() bool {
+	c.effectMu.Lock()
+	defer c.effectMu.Unlock()
+	return c.halted
+}
+
+func (c *Controller) lead(ctx context.Context) error {
+	conn, err := c.DB.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	var got bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockID).Scan(&got); err != nil || !got {
+		return err
+	}
+	defer func() { // a pooled connection must not keep the lock
+		u, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(u, `SELECT pg_advisory_unlock($1)`, lockID); err != nil {
+			_ = conn.Conn().Close(u)
+		}
+	}()
+	// A leader whose node vanished sends no goodbye. Without these its lock would stay for two hours.
+	if _, err := conn.Exec(ctx, `SET tcp_keepalives_idle=5; SET tcp_keepalives_interval=3; SET tcp_keepalives_count=3`); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(ctx, `UPDATE control SET leader=$1`, c.Cfg.Self); err != nil {
+		return err
+	}
+	c.leads.Store(true)
+	defer c.leads.Store(false)
+	// Workers of a database that was since restored may still run. Attempt numbers start above the clock's seconds, so that none is
+	// given out twice and no old token opens a new attempt.
+	if _, err := conn.Exec(ctx, `SELECT setval('attempts_id_seq', greatest((SELECT last_value FROM attempts_id_seq), extract(epoch FROM now())::bigint))`); err != nil {
+		return err
+	}
+	// A stop pressed while no controller answered is asked again every second or two. Let it arrive before anything is written.
+	sleep(ctx, c.Cfg.Settle)
+	c.Log.Info("leading")
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		// The lock lives as long as this connection.
+		pc, done := context.WithTimeout(ctx, 5*time.Second)
+		err := conn.Conn().Ping(pc)
+		done()
+		if err != nil {
+			return fmt.Errorf("lost the controller lock: %w", err)
+		}
+		c.Tick(ctx, &wg)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		case <-c.wake:
+		}
+	}
+}
+
+// Tick runs each step once. A failing step is logged and does not block the others.
+func (c *Controller) Tick(ctx context.Context, wg *sync.WaitGroup) {
+	step := func(name string, f func(context.Context) error) {
+		sc, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+		if err := f(sc); err != nil && ctx.Err() == nil {
+			c.Log.Warn("step failed", "step", name, "err", err)
+		}
+	}
+	var stopped bool
+	if err := c.DB.QueryRow(ctx, `SELECT stopped FROM control`).Scan(&stopped); err != nil {
+		c.Log.Warn("cannot read the stop", "err", err)
+		return // unknown is not "go"
+	}
+	if stopped {
+		return // watchStop does the rest
+	}
+	step("pods", c.pods)
+	step("train", c.train)
+	step("built", c.built)
+	step("intake", c.intake)
+	step("explain", c.explain)
+	step("claims", c.claims)
+	step("record", c.record)
+	step("dispatch", c.dispatch)
+	step("effects", func(context.Context) error { return c.startEffects(ctx, wg) }) // they outlive the step
+}
+
+type liveAttempt struct {
+	id, job     int64
+	kind, pod   string
+	age, silent float64
+	ran         bool
+}
+
+// pods compares live attempts with the pods that exist, and repairs the difference in either direction.
+func (c *Controller) pods(ctx context.Context) error {
+	// Attempts are read before pods: an attempt made after the pod list would look as if its pod were missing.
+	rows, err := c.DB.Query(ctx, `SELECT id, job_id, kind, pod, extract(epoch FROM now()-started_at)::float8,
+		extract(epoch FROM now()-seen_at)::float8, running_at IS NOT NULL FROM attempts WHERE live`)
+	if err != nil {
+		return err
+	}
+	live, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (a liveAttempt, err error) {
+		return a, r.Scan(&a.id, &a.job, &a.kind, &a.pod, &a.age, &a.silent, &a.ran)
+	})
+	if err != nil {
+		return err
+	}
+	pods, err := c.Pods.List(ctx)
+	if err != nil {
+		return err
+	}
+	byName := map[string]kube.Pod{}
+	for _, p := range pods {
+		byName[p.Name] = p
+	}
+	var errs []error
+	for _, a := range live {
+		p, ok := byName[a.pod]
+		delete(byName, a.pod)
+		switch {
+		case !ok && !a.ran:
+			// Chosen but never started: the controller died in between, or the cluster refused. Creating is repeatable.
+			err := c.create(ctx, a.id, a.job, a.kind, a.pod)
+			if err != nil && a.age > c.Cfg.StartLimit.Seconds() {
+				err = c.Lose(ctx, a.id, "the cluster refused the pod: "+err.Error())
+			}
+			errs = append(errs, err)
+		case !ok:
+			errs = append(errs, c.Lose(ctx, a.id, "pod disappeared"))
+		case p.Phase == "Failed" || p.Phase == "Succeeded":
+			errs = append(errs, c.Lose(ctx, a.id, "pod ended without a result: "+p.Reason), c.Pods.Delete(ctx, a.pod))
+		case p.Leaving:
+			errs = append(errs, c.Lose(ctx, a.id, "pod was deleted"))
+		case a.ran && a.silent > c.Cfg.Lease.Seconds():
+			errs = append(errs, c.Lose(ctx, a.id, "worker went silent"), c.Pods.Delete(ctx, a.pod))
+		case !a.ran && a.age > c.Cfg.StartLimit.Seconds():
+			errs = append(errs, c.Lose(ctx, a.id, "pod did not start: "+p.Reason), c.Pods.Delete(ctx, a.pod))
+		}
+	}
+	// What is left belongs to no live attempt.
+	for name, p := range byName {
+		if p.Leaving {
+			continue
+		}
+		var isLive bool
+		if err := c.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attempts WHERE pod=$1 AND live)`, name).Scan(&isLive); err != nil {
+			return err
+		}
+		if !isLive {
+			errs = append(errs, c.Pods.Delete(ctx, name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// stageAfterLoss is where a job waits for its next attempt.
+func stageAfterLoss(state string) string {
+	if state == "building" {
+		return "queued"
+	}
+	return state
+}
+
+// Lose ends a live attempt that produced nothing. It is never counted as a wrong result.
+func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error {
+	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
+		var job int64
+		if err := tx.QueryRow(ctx, `SELECT job_id FROM attempts WHERE id=$1`, attempt).Scan(&job); err != nil {
+			return err
+		}
+		var state string
+		var losses int
+		if err := tx.QueryRow(ctx, `SELECT state, losses FROM jobs WHERE id=$1 FOR UPDATE`, job).Scan(&state, &losses); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE attempts SET live=false, outcome='lost', detail=$2, ended_at=now() WHERE id=$1 AND live`, attempt, why)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err // someone else ended it first
+		}
+		if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "attempt-lost", Actor: "controller", Detail: why}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET losses=losses+1 WHERE id=$1`, job); err != nil {
+			return err
+		}
+		to := stageAfterLoss(state)
+		if losses+1 >= c.Cfg.MaxLosses {
+			to = "held"
+			why = fmt.Sprintf("%d workers were lost on this job; last: %s", losses+1, why)
+		}
+		if to == state {
+			return nil
+		}
+		return store.Move(ctx, tx, job, state, to, "controller", why)
+	})
+}
+
+// noBudget: a tenth of the day's model budget is kept for workers that are running, so that new ones do not start only to wait.
+const noBudget = `(SELECT coalesce(sum(usd),0) FROM usage WHERE at>=date_trunc('day',now())) >= 0.9*daily_usd_cap`
+
+const budgetReason = "Waits for model budget: today's is used up, or the owner has set none"
+
+// explain says on each waiting job which other jobs it waits for, so that one that can never start is not silent.
+func (c *Controller) explain(ctx context.Context) error {
+	_, err := c.DB.Exec(ctx, `UPDATE jobs j SET reason=w.why FROM (
+		SELECT q.id, coalesce('Waits for '||string_agg(d||' ('||coalesce(p.state,'not submitted')||')', ', ' ORDER BY d) FILTER (WHERE p.state IS DISTINCT FROM 'done'),'') why
+		FROM jobs q CROSS JOIN unnest(q.depends) d LEFT JOIN jobs p ON p.repo=q.repo AND p.key=d WHERE q.state='queued' GROUP BY q.id) w
+		WHERE j.id=w.id AND j.state='queued' AND j.reason<>w.why AND (w.why<>'' OR j.claim_after IS NULL)`)
+	if err != nil {
+		return err
+	}
+	// Said only where no other reason stands, and taken back when there is budget again.
+	_, err = c.DB.Exec(ctx, `UPDATE jobs j SET reason=CASE WHEN b.out THEN $1 ELSE '' END FROM (SELECT `+noBudget+` AS out FROM control) b
+		WHERE j.state IN ('queued','reviewing') AND j.reason=CASE WHEN b.out THEN '' ELSE $1 END`, budgetReason)
+	return err
+}
+
+// dispatch fills free slots. Work closest to landing goes first: finishing is the limit, not starting.
+func (c *Controller) dispatch(ctx context.Context) error {
+	// Asked before the transaction: the stop must never wait for the forge. Without it, reviews and checks still go on.
+	main, mainErr := c.Main(ctx)
+	for {
+		var id, job int64
+		var kind, pod string
+		err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
+			id = 0
+			var stopped bool
+			var limit, live, starting int
+			var broke bool
+			// Shares the row with the stop: either this commits first and the stop ends the attempt, or it sees the stop.
+			if err := tx.QueryRow(ctx, `SELECT stopped, max_workers, `+noBudget+` FROM control FOR SHARE`).Scan(&stopped, &limit, &broke); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE running_at IS NULL) FROM attempts WHERE live`).Scan(&live, &starting); err != nil {
+				return err
+			}
+			if stopped || live >= limit || c.Cfg.MaxStarting > 0 && starting >= c.Cfg.MaxStarting {
+				return nil
+			}
+			var state, subject string
+			err := tx.QueryRow(ctx, `
+				SELECT j.id, j.state, w.kind, w.subject FROM jobs j CROSS JOIN LATERAL (
+				  SELECT 'check' AS kind, 1 AS o, k.sha AS subject FROM candidates k WHERE j.state='ready' AND k.job_id=j.id AND k.verdict='' AND k.head_sha=j.head_sha
+				  UNION ALL SELECT 'review', 2, j.head_sha WHERE NOT $4 AND j.state='reviewing'
+				  UNION ALL SELECT 'build', 3, '' WHERE $1 AND NOT $4 AND j.state='queued' AND ($2 OR j.claim_at>now()-$3::float8*interval '1 second') AND NOT EXISTS (
+				    SELECT 1 FROM unnest(j.depends) d WHERE NOT EXISTS (SELECT 1 FROM jobs p WHERE p.repo=j.repo AND p.key=d AND p.state='done'))
+				) w WHERE NOT EXISTS (SELECT 1 FROM attempts a WHERE a.job_id=j.id AND a.live)
+				ORDER BY w.o, j.priority DESC, j.chain DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, mainErr == nil, c.Cfg.Claim == "", claimStart.Seconds(), broke).Scan(&job, &state, &kind, &subject)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if kind == "build" {
+				// Saved work continues on the base it started from; anything else starts on today's main.
+				err := tx.QueryRow(ctx, `SELECT j.base_sha FROM jobs j JOIN bundles b ON b.job_id=j.id AND b.kind='checkpoint' WHERE j.id=$1`, job).Scan(&subject)
+				if errors.Is(err, pgx.ErrNoRows) {
+					subject, err = main, nil
+				}
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE jobs SET base_sha=$2, head_sha='', approved_sha='', approved_by='' WHERE id=$1`, job, subject); err != nil {
+					return err
+				}
+				if err := store.Move(ctx, tx, job, state, "building", "controller", ""); err != nil {
+					return err
+				}
+			}
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT coalesce(max(n),0)+1 FROM attempts WHERE job_id=$1`, job).Scan(&n); err != nil {
+				return err
+			}
+			pod = fmt.Sprintf("job-%d-%d-%s", job, n, kind)
+			if err := tx.QueryRow(ctx, `INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES ($1,$2,$3,$4,$5) RETURNING id`, job, kind, n, subject, pod).Scan(&id); err != nil {
+				return err
+			}
+			return store.Log(ctx, tx, store.Event{Job: job, Attempt: id, Kind: "attempt-start", Actor: "controller", Detail: kind + " " + pod})
+		})
+		if err != nil || id == 0 {
+			return errors.Join(err, mainErr)
+		}
+		if err := c.create(ctx, id, job, kind, pod); err != nil {
+			return err // the next tick tries again
+		}
+	}
+}
+
+func (c *Controller) limit(kind string) time.Duration {
+	if kind == "check" {
+		return c.Cfg.CheckLimit
+	}
+	return c.Cfg.BuildLimit
+}
+
+func (c *Controller) create(ctx context.Context, attempt, job int64, kind, pod string) error {
+	env := map[string]string{"FLEET_URL": c.Cfg.URL, "FLEET_TOKEN": c.Token(attempt)}
+	for k, v := range c.Cfg.WorkerEnv {
+		env[k] = v
+	}
+	return c.Pods.Create(ctx, kube.PodSpec{Name: pod, Image: c.Cfg.Image, CPU: c.Cfg.CPU, Memory: c.Cfg.Memory, MemoryLimit: c.Cfg.MemoryLimit, Disk: c.Cfg.Disk,
+		Env: env, Labels: map[string]string{"fleet/job": strconv.FormatInt(job, 10), "fleet/kind": kind}, LimitSecs: int(c.limit(kind).Seconds()) + 300})
+}
+
+// Main returns the forge's main commit, at most two seconds old, with its objects in the mirror.
+func (c *Controller) Main(ctx context.Context) (string, error) {
+	return c.mainWithin(ctx, 2*time.Second)
+}
+
+func (c *Controller) mainWithin(ctx context.Context, age time.Duration) (string, error) {
+	c.mainMu.Lock()
+	defer c.mainMu.Unlock()
+	if c.main != "" && time.Since(c.mainAt) < age {
+		return c.main, nil
+	}
+	sha, err := c.Forge.Fetch(ctx, string(c.Mirror), c.Cfg.Repo)
+	if err != nil {
+		return "", fmt.Errorf("fetching main: %w", err)
+	}
+	c.main, c.mainAt = sha, time.Now()
+	return sha, nil
+}
+
+// ErrGone: the attempt is no longer the job's current one, or the stop is on.
+var ErrGone = errors.New("attempt is over")
+
+// ErrBad: the worker sent something that cannot be right.
+var ErrBad = errors.New("bad result")
+
+// Seen renews an attempt's lease.
+func (c *Controller) Seen(ctx context.Context, attempt int64) error {
+	tag, err := c.DB.Exec(ctx, `UPDATE attempts SET seen_at=now(), running_at=coalesce(running_at,now()) WHERE id=$1 AND live`, attempt)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrGone
+	}
+	return err
+}
+
+func attemptRef(id int64) string { return "refs/fleet/attempt/" + strconv.FormatInt(id, 10) }
+func headRef(job int64) string   { return "refs/fleet/head/" + strconv.FormatInt(job, 10) }
+
+// old says how to run a candidate's checks without its change. The git lock must be held.
+func (c *Controller) old(ctx context.Context, sha, text string, checks []api.Check) (*api.Old, error) {
+	p, err := c.Mirror.Parents(ctx, sha)
+	if err != nil {
+		return nil, err
+	}
+	if len(p) == 0 { // the first is what it would land on
+		return nil, fmt.Errorf("candidate %s has no parent", sha)
+	}
+	changed, err := c.Mirror.Changed(ctx, p[0], sha)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := c.Mirror.Existing(ctx, p[0], changed)
+	if err != nil {
+		return nil, err
+	}
+	o := &api.Old{Parent: p[0]}
+	o.Restore, o.Drop = brief.Judges(text, changed, existing, checks)
+	return o, nil
+}
+
+// SpecFor is what the worker of a live attempt is told, with the commit it needs made fetchable.
+func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, error) {
+	if err := c.Seen(ctx, attempt); err != nil {
+		return api.Spec{}, err
+	}
+	s := api.Spec{Attempt: attempt, RepoPath: "/git/repo", Origin: c.Cfg.Origin, SubjectRef: attemptRef(attempt), Model: c.Cfg.Model, LeaseSecs: int(c.Cfg.Lease.Seconds())}
+	var checks []byte
+	var cpSHA string
+	var cp []byte
+	var built bool
+	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.kind, a.subject, j.key, j.title, j.brief, j.feedback, j.base_sha, j.checks, j.built, j.tries+1,
+		coalesce(b.sha,''), b.data FROM attempts a JOIN jobs j ON j.id=a.job_id LEFT JOIN bundles b ON b.job_id=j.id AND b.kind='checkpoint' AND a.kind='build'
+		WHERE a.id=$1 AND a.live`, attempt).Scan(&s.Job, &s.Kind, &s.Subject, &s.Key, &s.Title, &s.Brief, &s.Feedback, &s.Base, &checks, &built, &s.Try, &cpSHA, &cp)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrGone
+	}
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(checks, &s.Checks); err != nil {
+		return s, err
+	}
+	s.LimitSecs = int(c.limit(s.Kind).Seconds())
+	if _, err := c.Main(ctx); err != nil {
+		return s, err
+	}
+	c.git.Lock()
+	defer c.git.Unlock()
+	switch s.Kind {
+	case "review":
+		err = c.needHead(ctx, s.Job, s.Subject)
+	case "check":
+		if err = c.needCandidate(ctx, s.Subject); err == nil && !built {
+			s.Old, err = c.old(ctx, s.Subject, s.Brief, s.Checks)
+		}
+	case "build":
+		if cpSHA != "" { // resume from saved work when it still fits the base
+			if got, uerr := c.Mirror.Unbundle(ctx, cp, attemptRef(attempt)); uerr == nil && got == cpSHA {
+				if ok, _ := c.Mirror.Contains(ctx, got, s.Base); ok {
+					s.Subject, s.Checkpoint = got, true
+				}
+			}
+		}
+	}
+	if err != nil {
+		return s, err
+	}
+	return s, c.Mirror.SetRef(ctx, s.SubjectRef, s.Subject)
+}
+
+// needHead puts a job's head commit back in the mirror from the database if a restart lost it.
+func (c *Controller) needHead(ctx context.Context, job int64, sha string) error {
+	if c.Mirror.Has(ctx, sha) {
+		return nil
+	}
+	var data []byte
+	if err := c.DB.QueryRow(ctx, `SELECT data FROM bundles WHERE job_id=$1 AND kind='head' AND sha=$2`, job, sha).Scan(&data); err != nil {
+		return fmt.Errorf("head of job %d: %w", job, err)
+	}
+	got, err := c.Mirror.Unbundle(ctx, data, headRef(job))
+	if err != nil {
+		var base string
+		if qerr := c.DB.QueryRow(ctx, `SELECT base_sha FROM jobs WHERE id=$1`, job).Scan(&base); qerr == nil && !c.Mirror.Has(ctx, base) {
+			err = fmt.Errorf("%w: its base %s is no longer part of the repository", errRebuild, base) // main was rewritten
+		}
+	}
+	if err == nil && got != sha {
+		err = fmt.Errorf("saved bundle holds %s, not %s", got, sha)
+	}
+	return err
+}
+
+// needCandidate rebuilds a candidate, and the ones below it, after a restart. The same inputs give the same commit.
+func (c *Controller) needCandidate(ctx context.Context, sha string) error {
+	if c.Mirror.Has(ctx, sha) {
+		return nil
+	}
+	var job int64
+	var parent, head, uid, key, title string
+	var at time.Time
+	if err := c.DB.QueryRow(ctx, `SELECT k.job_id, k.parent_sha, k.head_sha, j.uid, j.key, j.title, k.created_at FROM candidates k JOIN jobs j ON j.id=k.job_id WHERE k.sha=$1 AND NOT j.built`, sha).
+		Scan(&job, &parent, &head, &uid, &key, &title, &at); errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: nothing is known of %s", errRebuild, sha) // an old main, before it was rewritten
+	} else if err != nil {
+		return fmt.Errorf("candidate %s: %w", sha, err)
+	}
+	if err := c.needHead(ctx, job, head); err != nil {
+		return err
+	}
+	if !c.Mirror.Has(ctx, parent) {
+		if err := c.needCandidate(ctx, parent); err != nil {
+			return err
+		}
+	}
+	got, err := c.Mirror.Merge(ctx, parent, head, landMessage(uid, key, title), at)
+	if errors.Is(err, gitx.ErrConflict) || err == nil && got != sha {
+		err = fmt.Errorf("%w: it came out as %s, not %s", errRebuild, got, sha)
+	}
+	return err
+}
+
+// errRebuild: a commit cannot be made again as it was, because main was rewritten or git has changed.
+var errRebuild = errors.New("cannot be rebuilt")
+
+func landMessage(uid, key, title string) string {
+	return fmt.Sprintf("%s\n\nBrief: %s\nFleet-Job: %s\n", oneLine(title), key, uid)
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}

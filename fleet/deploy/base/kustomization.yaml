@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
+  - rbac.yaml
+  - limits.yaml
+  - network.yaml
+  - postgres.yaml
+  - controller.yaml
+configMapGenerator:
+  - name: fleet-config
+    namespace: fleet
+    envs: [fleet.env]
+generatorOptions:
+  disableNameSuffixHash: true
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: assay-fleet

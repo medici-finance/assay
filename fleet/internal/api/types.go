@@ -1,0 +1,67 @@
+// Package api holds the wire types shared by the controller, the workers and the command line.
+package api
+
+// Check is one frozen Verify row.
+type Check struct {
+	ID      string `json:"id"`
+	Class   string `json:"class,omitempty"`
+	Command string `json:"command"`
+	Expect  string `json:"expect"`
+}
+
+// Spec is everything a worker is told. It never contains a forge key or a model key.
+type Spec struct {
+	Attempt    int64   `json:"attempt"`
+	Job        int64   `json:"job"`
+	Key        string  `json:"key"`
+	Kind       string  `json:"kind"` // build, review, check
+	Title      string  `json:"title"`
+	Brief      string  `json:"brief"`
+	Feedback   string  `json:"feedback,omitempty"` // why the last try was sent back
+	Try        int     `json:"try"`                // 1 for the first; worker loss does not raise it
+	RepoPath   string  `json:"repo_path"`          // path under the controller URL, e.g. /git/assay
+	Origin     string  `json:"origin,omitempty"`   // the repository on its forge, for the checkout's remote; programs read the forge and name from it
+	Subject    string  `json:"subject"`            // commit to check out
+	SubjectRef string  `json:"subject_ref"`        // ref that serves Subject
+	Base       string  `json:"base,omitempty"`     // review: diff Base..Subject
+	Checks     []Check `json:"checks,omitempty"`   // check: rows to run; build: shown for guidance
+	Model      string  `json:"model,omitempty"`
+	Checkpoint bool    `json:"checkpoint,omitempty"`  // Subject is a saved checkpoint on top of Base
+	ModelToken string  `json:"model_token,omitempty"` // good for /model/ only: what an outside agent may be given
+	LeaseSecs  int     `json:"lease_seconds"`
+	LimitSecs  int     `json:"limit_seconds"`
+	Old        *Old    `json:"old,omitempty"` // check: how to run the same rows without the change, and with the scripts as they were
+}
+
+// Old says what a change is measured against: the commit it stands on, and which of its files may decide what a check says.
+type Old struct {
+	Parent  string   `json:"parent"`
+	Restore []string `json:"restore,omitempty"` // existing scripts and tests that the change edits or deletes
+	Drop    []string `json:"drop,omitempty"`    // new ones that an existing script could pick up
+}
+
+// RowResult is one executed check row.
+type RowResult struct {
+	ID        string `json:"id"`
+	Command   string `json:"command"`
+	ExitCode  int    `json:"exit_code"`
+	Pass      bool   `json:"pass"`
+	Output    string `json:"output"` // tail, at most 16 KiB
+	OutputSHA string `json:"output_sha"`
+}
+
+// Result ends an attempt.
+type Result struct {
+	Outcome string      `json:"outcome"` // ok or wrong. A worker that cannot tell exits without a result and is replaced.
+	Detail  string      `json:"detail"`
+	Head    string      `json:"head,omitempty"`    // build: new head commit
+	Bundle  []byte      `json:"bundle,omitempty"`  // build: git bundle Base..Head (ref refs/heads/result)
+	Subject string      `json:"subject,omitempty"` // review/check: commit actually examined
+	Rows    []RowResult `json:"rows,omitempty"`
+	Look    string      `json:"look,omitempty"` // check: every row passed, but a person must look first, and why
+}
+
+// Heartbeat is the reply to POST /attempt/heartbeat.
+type Heartbeat struct {
+	Stop bool `json:"stop"`
+}
