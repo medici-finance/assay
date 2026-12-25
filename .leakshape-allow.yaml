@@ -151,12 +151,6 @@ allow:
       - 1e57fc9009c343a9e9d079a8b3dd62a998a1100917f12b23e23f99c4c474a849
       - d8b71b9778124d50d53ef9edb52e852f1a447288f3d0e494d005d5d14e0b8896
     reason: *fx-ssh
-  - path: statusgen/claimdecay_gitlab.go
-    shape: ssh-host-alias
-    sha256:
-      - ecffa9f324bea6b761e02baa8aa51a86a27cc57e77c380a6d670a461520a6d4e
-      - f80ee0e0d7bf5846a8f8dcdcfd54e2644ac15a9d4e9816a6776396c1f70ddcff
-    reason: *doc-ssh
   - path: statusgen/claimdecay_gitlab_test.go
     shape: ssh-host-alias
     sha256:

@@ -332,7 +332,8 @@ func verifyTwoParent(t *trial, sha string, p prInfo) error {
 // exactly ONE destination and that destination names repo. git pushes to every value of a
 // multi-valued pushurl list, so one value naming the repo is not enough; and an insteadOf or
 // pushInsteadOf rule can send a push elsewhere while the configured value still names the
-// repo. A resolution git cannot perform is could-not-check (exit 6).
+// repo. A resolution git cannot perform is could-not-check (exit 6). gatePushHost then checks
+// the destination's host.
 func gatePushDestinations(dir, repo string) error {
 	dests, err := originURLs(dir, true)
 	if err != nil {
@@ -352,6 +353,36 @@ func gatePushDestinations(dir, repo string) error {
 				"pushInsteadOf resolve it elsewhere) — deskmerge will not push one project's merge to "+
 				"another's. Nothing was committed or pushed",
 			deskkit.RedactRemoteUserinfo(deskkit.StripControl(dests[0])), deskkit.StripControl(repo)))
+	}
+	return gatePushHost(dir, repo, dests[0])
+}
+
+// gatePushHost refuses (exit 5) unless dest is a plain https or SSH address on the host of the repo's own
+// fetch endpoint (fetchEndpointFn), so a merge measured against one forge is not pushed to
+// another. A local repository has no host and passes, as it does in fetchFromOrigin. An
+// endpoint that cannot be resolved is returned as its own error, and nothing is pushed.
+func gatePushHost(dir, repo, dest string) error {
+	if isLocalRemote(dest) {
+		return nil
+	}
+	fetch, err := originURLs(dir, false)
+	if err != nil {
+		return deskkit.Unverifiable("could-not-check: cannot resolve origin's fetch URL from the scratch worktree", err)
+	}
+	ep, err := fetchEndpointFn(repo, fetch[0])
+	if err != nil {
+		return err
+	}
+	host, herr := deskkit.HostOfRemote(dest)
+	scheme, _, isURL := strings.Cut(strings.ToLower(dest), "://")
+	if herr != nil || (isURL && scheme != "https" && scheme != "ssh") ||
+		strings.ContainsAny(dest, "?#") || !strings.EqualFold(host, ep.Host) {
+		return deskkit.Refused(fmt.Sprintf(
+			"refused: `git push origin` would push to %s, which is not a plain https or SSH address on %s, the host "+
+				"%s is fetched from. Set the push URL to https://%s/%s.git (an SSH host alias is not "+
+				"resolved). Nothing was committed or pushed",
+			deskkit.RedactRemoteUserinfo(deskkit.StripControl(dest)), ep.Host, deskkit.StripControl(repo),
+			ep.Host, deskkit.StripControl(repo)))
 	}
 	return nil
 }

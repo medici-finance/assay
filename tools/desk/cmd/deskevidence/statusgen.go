@@ -31,6 +31,11 @@ func prepareFlipApproval(root string, options childOptions) (childOptions, error
 	if err != nil {
 		return options, deskkit.Unverifiable("flip approval requires proven repository authority", err)
 	}
+	// statusgenAudit gives the credential to a child that reads github.com only.
+	if host, err := deskkit.HostOfRemote(origin); err != nil || host != "github.com" {
+		return options, deskkit.Refused("flip approval requires an origin on github.com: set it to " +
+			"https://github.com/<owner>/<repo>.git (an SSH host alias is not resolved)")
+	}
 	repo, err := deskkit.RemoteRepoSlug(origin)
 	if err != nil || !deskkit.IsAllowedRepo(repo) {
 		return options, deskkit.Refused("flip approval repository is not authorized")
