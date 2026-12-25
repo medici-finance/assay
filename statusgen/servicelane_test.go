@@ -901,10 +901,11 @@ func laneDuringRow(t *testing.T, during func(dsn, sock string)) witness {
 	dir := t.TempDir()
 	seen, release := filepath.Join(dir, "dsn"), filepath.Join(dir, "release")
 	cmd := `printf '%s' "$` + dsnName + `" > ` + seen + `.tmp && mv ` + seen + `.tmp ` + seen + `; i=0; while [ ! -e ` + release + ` ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; ` +
-		serviceLaneBin("psql") + ` "$` + dsnName + `" -X -tA -c "SELECT current_user || ' ' || (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) || ' ' || current_setting('listen_addresses')" | grep -qx '` + serviceLaneRole + ` f 127.0.0.1'`
+		serviceLaneBin("psql") + ` "$` + dsnName + `" -X -tA -c "SELECT current_user || ' ' || (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) || ' ' || current_setting('listen_addresses')" | grep -qx '` + serviceLaneRole + ` false 127.0.0.1'`
 	done := make(chan witness, 1)
 	go func() {
-		v := declaredTable([4]string{"1", laneDSNCell, cmd, "exit 0"})
+		// A bare pipe in the command would end the table cell.
+		v := declaredTable([4]string{"1", laneDSNCell, strings.ReplaceAll(cmd, "|", `\|`), "exit 0"})
 		ws := runWitnessesSandboxed(plan, sandboxContainerNetns, t.TempDir(), withRowDeclared(briefVerifyRows(v), v), "assay-verifier-app[bot]", "", r51Tree, r51Date, 2*time.Minute, false)
 		done <- ws[0]
 	}()
