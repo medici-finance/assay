@@ -24,11 +24,13 @@
 //	   pack still writes, and its `omitted` array names each gap and why. A
 //	   silently incomplete evidence pack is a worse outcome than a failed export,
 //	   so this is deliberately non-zero and the release step gates on it.
-//	1  usage / IO error (bad flags, unreadable spec, unwritable out dir).
+//	1  IO or input error (a required flag missing, a bad -date, unreadable spec,
+//	   unwritable out dir).
+//	2  usage error (an unknown flag, a missing flag value or a positional argument),
+//	   refused by the command line (cli.go) before anything is read.
 package main
 
 import (
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -120,74 +122,64 @@ var declaredControls = []control{
 }
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr, prodEnv()))
 }
 
-// run parses flags, assembles the pack, writes both formats, and returns the
-// process exit code. It is factored out of main so tests drive it without an
-// os.Exit call, exactly like tools/freshness.
-func run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("toolvalidation", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	root := fs.String("root", ".", "path to the assay repo root (spec paths resolve here)")
-	reports := fs.String("reports", "", "directory of captured muhar reports (<key>.report / <key>.<i>.report)")
-	tag := fs.String("tag", "", "release tag this pack records (e.g. v0.13.0)")
-	out := fs.String("out", "", "output directory for tool-validation-<tag>.{md,json}")
-	date := fs.String("date", "", "run date YYYY-MM-DD stamped on every row (default: today)")
-	if err := fs.Parse(args); err != nil {
-		return 1
-	}
-	if *reports == "" || *tag == "" || *out == "" {
-		fmt.Fprintln(stderr, "toolvalidation: -reports, -tag and -out are all required")
+// packMain assembles the pack from parsed options, writes both formats, and returns
+// the process exit code. The command line (cli.go) parses and validates the flags;
+// the required-flag and date checks stay here, with their exit 1, as before.
+func packMain(o options, stdout, stderr io.Writer) int {
+	if o.Reports == "" || o.Tag == "" || o.Out == "" {
+		_, _ = fmt.Fprintln(stderr, "toolvalidation: -reports, -tag and -out are all required")
 		return 1
 	}
 
 	runDate := time.Now().UTC().Format("2006-01-02")
-	if *date != "" {
-		if _, err := time.Parse("2006-01-02", *date); err != nil {
-			fmt.Fprintf(stderr, "toolvalidation: invalid -date %q: %v\n", *date, err)
+	if o.Date != "" {
+		if _, err := time.Parse("2006-01-02", o.Date); err != nil {
+			_, _ = fmt.Fprintf(stderr, "toolvalidation: invalid -date %q: %v\n", o.Date, err)
 			return 1
 		}
-		runDate = *date
+		runDate = o.Date
 	}
 
-	absRoot, err := filepath.Abs(*root)
+	absRoot, err := filepath.Abs(o.Root)
 	if err != nil {
-		fmt.Fprintf(stderr, "toolvalidation: cannot resolve -root: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "toolvalidation: cannot resolve -root: %v\n", err)
 		return 1
 	}
 
-	pack, err := assemble(absRoot, *reports, *tag, runDate)
+	pack, err := assemble(absRoot, o.Reports, o.Tag, runDate)
 	if err != nil {
-		fmt.Fprintf(stderr, "toolvalidation: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "toolvalidation: %v\n", err)
 		return 1
 	}
 
-	if err := os.MkdirAll(*out, 0o755); err != nil {
-		fmt.Fprintf(stderr, "toolvalidation: cannot create -out %s: %v\n", *out, err)
+	if err := os.MkdirAll(o.Out, 0o755); err != nil {
+		_, _ = fmt.Fprintf(stderr, "toolvalidation: cannot create -out %s: %v\n", o.Out, err)
 		return 1
 	}
-	mdPath := filepath.Join(*out, "tool-validation-"+*tag+".md")
-	jsonPath := filepath.Join(*out, "tool-validation-"+*tag+".json")
+	mdPath := filepath.Join(o.Out, "tool-validation-"+o.Tag+".md")
+	jsonPath := filepath.Join(o.Out, "tool-validation-"+o.Tag+".json")
 	if err := os.WriteFile(mdPath, []byte(pack.renderMarkdown()), 0o644); err != nil {
-		fmt.Fprintf(stderr, "toolvalidation: write %s: %v\n", mdPath, err)
+		_, _ = fmt.Fprintf(stderr, "toolvalidation: write %s: %v\n", mdPath, err)
 		return 1
 	}
 	jsonBytes, err := pack.renderJSON()
 	if err != nil {
-		fmt.Fprintf(stderr, "toolvalidation: render json: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "toolvalidation: render json: %v\n", err)
 		return 1
 	}
 	if err := os.WriteFile(jsonPath, jsonBytes, 0o644); err != nil {
-		fmt.Fprintf(stderr, "toolvalidation: write %s: %v\n", jsonPath, err)
+		_, _ = fmt.Fprintf(stderr, "toolvalidation: write %s: %v\n", jsonPath, err)
 		return 1
 	}
 
 	if len(pack.Omitted) > 0 {
-		fmt.Fprintf(stdout, "toolvalidation: pack emitted INCOMPLETE — %d of %d declared controls omitted; see the omitted list in %s\n",
+		_, _ = fmt.Fprintf(stdout, "toolvalidation: pack emitted INCOMPLETE — %d of %d declared controls omitted; see the omitted list in %s\n",
 			len(pack.Omitted), len(declaredControls), jsonPath)
 		return 3
 	}
-	fmt.Fprintf(stdout, "toolvalidation: pack complete — %d declared controls recorded at %s\n", len(declaredControls), *tag)
+	_, _ = fmt.Fprintf(stdout, "toolvalidation: pack complete — %d declared controls recorded at %s\n", len(declaredControls), o.Tag)
 	return 0
 }

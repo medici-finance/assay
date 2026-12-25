@@ -1,0 +1,21 @@
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -463,6 +463,18 @@
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+ 
++      # check-paired-versions.sh builds tools/pairedversions and runs its
++      # offline check, so its suite needs Go on PATH.
++      - name: Install Go
++        run: |
++          set -euo pipefail
++          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
++          echo "fetching $url"
++          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
++          mkdir -p "${HOME}/go-toolchain"
++          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
++          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
++
+       - name: Run every plugin shell suite
+         run: |
+           set -uo pipefail

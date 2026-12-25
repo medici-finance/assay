@@ -16,9 +16,10 @@
 # On a plugin bump, re-pin (bump `statusgen.tag` and refresh every `sha256`) rather than editing a
 # hash in place, so the upgrade shows in a diff. Keep `plugin` in step with plugin.json's version.
 #
-# GUARDED: `plugins/assay/scripts/check-paired-versions.sh` asserts, offline and in CI, that
-# `plugin` below equals plugin.json's `version`, that every pinned tag is the SAME tag, that
-# every sha256 is 64 lowercase hex, and that containers/base/Dockerfile's `DESK_TOOLS_IMAGE`
+# GUARDED: `plugins/assay/scripts/check-paired-versions.sh` (a thin adapter that builds and runs
+# `pairedversions offline`, so it needs Go) asserts, offline and in CI, that `plugin` below
+# equals plugin.json's `version`, that every pinned tag is the SAME tag, that every sha256 is
+# 64 lowercase hex, and that containers/base/Dockerfile's `DESK_TOOLS_IMAGE`
 # names the harness image@digest below. Run it after any edit here — a re-pin that leaves the
 # files disagreeing is exactly the drift that shipped adopters a stale tool. Online,
 # `tools/pairedversions` (`make paired-versions`) also checks every hash against the release's
