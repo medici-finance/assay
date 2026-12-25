@@ -3217,6 +3217,23 @@
       "basis": "retained one required job-local destination; checksum-pinned client bootstrap",
       "owner": "desktools-v2/79",
       "state": "pending"
+    },
+    {
+      "executable": "verifyctl",
+      "path": "verifyctl/cmd/verifyctl",
+      "kind": "go",
+      "module": "verifyctl",
+      "release": "container image only (verifyctl/deploy/Dockerfile); no release archive or Makefile target",
+      "consumers": [
+        "verifyctl/deploy/tenant/controller.yaml",
+        "verifyctl/deploy/app/controller-patch.yaml",
+        "verifyctl/e2e/run.sh"
+      ],
+      "parser": "Go flag: one FlagSet per verb with manual verb dispatch",
+      "complexity": "complex",
+      "basis": "688 LOC, 6 verbs, more than 50 flags",
+      "owner": "desktools-v2/84",
+      "state": "pending"
     }
   ]
 }
