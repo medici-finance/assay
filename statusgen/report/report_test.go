@@ -54,7 +54,7 @@ func sample() *Export {
 			{ID: "F-half", Date: "2026-03-02", Fields: map[string]any{"parked-until": "2099-03-10", "parked-by": "the desk", "parked-reason": "later"}},
 			{ID: "F-undated"}},
 		Intake: []Entry{{ID: "I-1", Date: "2026-03-20", Status: "new"}, {ID: "I-2", Date: "2026-03-29", Status: "new — later"},
-			{ID: "I-3", Date: "2026-03-01", Status: "scoped", Fields: map[string]any{"scoped-to": "two", "triaged": "2026-03-02", "triaged-by": "desk", "triager-tier": "any"}},
+			{ID: "I-3", Date: "2026-03-01", Status: "scoped", Fields: map[string]any{"scoped-to": "two", "triaged": "2026-03-02", "triaged-by": "intake-desk", "triager-tier": "any"}},
 			{ID: "I-4", Status: "decision-needed", Fields: map[string]any{"decision-issue": "#12"}}, {ID: "I-5", Status: "newer thing"}},
 		Intervals: []Interval{{"lead", ago(1), 3600}, {"lead", ago(2), 7200}, {"lead", ago(3), 36000}, {"lead", ago(90), 1}},
 		Changes: []Change{{Number: 1, Merged: ago(10), Author: fact.Actor{Kind: "app"}, Briefs: []fact.ID{"one/01"}, Sent: ptr(2)},

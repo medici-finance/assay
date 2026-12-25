@@ -846,3 +846,26 @@ func TestAFailStaysOnThePage(t *testing.T) {
 		})
 	}
 }
+
+// The export of spec/intake-exit-v1.md is a record per line and then the count.
+func TestIntakeExitsPrintsLines(t *testing.T) {
+	r := newRepo(t)
+	if code, out, errs := r.run("--intake-exits", "--json"); code != 6 || out != "" || !strings.Contains(errs, "could-not-check") {
+		t.Errorf("no register: %d %q %q", code, out, errs)
+	}
+	r.write("docs/streams/INTAKE.md", "# Intake\n\nNo intake entries yet.\n")
+	if code, out, errs := r.run("--intake-exits", "--json"); code != Yes || out != `{"stamped":0,"unstamped":0,"unmapped":0}`+"\n" {
+		t.Errorf("an empty register: %d %q %q", code, out, errs)
+	}
+	r.write("docs/streams/intake/completed/I-a.md", "---\nid: I-a\ndate: 2029-11-01\ntitle: SECRET\ndisposition: scoped\nscoped-to: alpha/01\n"+
+		"triaged: 2029-11-02T10:00:00Z\ntriaged-by: driver\ntriager-tier: strong\n---\nSECRET\n")
+	want := `{"schema":"intake-exit-v1","source":"intake","item":"I-a","repo":"acme/app","exit":"placeholder","detail":"","artifact":"alpha/01","decided_by":"judgment",` +
+		`"triager_role":"driver","triager_tier":"strong","opened":"2029-11-01T00:00:00Z","triaged":"2029-11-02T10:00:00Z","kind":"","trust":"","session_tag":"","dispatch_ref":""}` +
+		"\n" + `{"stamped":1,"unstamped":0,"unmapped":0}` + "\n"
+	if code, out, errs := r.run("intake-exits", "--json"); code != Yes || out != want {
+		t.Errorf("%d %q\n%s\nwant\n%s", code, errs, out, want)
+	}
+	if code, out, _ := r.run("intake-exits"); code != Yes || !strings.Contains(out, "stamped") {
+		t.Errorf("as text: %d %q", code, out)
+	}
+}

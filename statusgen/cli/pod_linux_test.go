@@ -162,6 +162,9 @@ func TestPodRun(t *testing.T) {
 		t.Errorf("a check that was changed since: %d %s", code, out)
 	}
 	r.write(path, was)
+	if code, out, errs := r.runIn([]string{"DESK_LOOP=verify"}, append(take, answer)...); code != Unchecked || strings.Contains(out, "record: ") || !strings.Contains(errs, "admitted") {
+		t.Errorf("a verifier without an admission: %d %s%s", code, out, errs)
+	}
 
 	code, out, errs := r.run(append(take, answer)...)
 	if code != Yes || !strings.Contains(out, "record: ") {

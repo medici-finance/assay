@@ -114,9 +114,7 @@ func TestBuildProbe(t *testing.T) {
 
 // Of a brief that still has tables, a check that nothing reads must not leave a pass of the others.
 func TestAnUnreadCheckIsNoPass(t *testing.T) {
-	if err := (runner.Netns{}).Ready(context.Background()); err != nil {
-		t.Skip("no sandbox here:", err)
-	}
+	sandboxtest.Need(t, runner.Netns{}.Ready)
 	r := newRepo(t)
 	r.git("rm", "-rq", "docs/streams/alpha/records")
 	const one = "---\nschema: brief-v2\nbrief: alpha/01\ngate: model\n---\n# One\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `test -d docs` | exit 0 |\n"

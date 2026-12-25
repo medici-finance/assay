@@ -1,8 +1,13 @@
 {
  "direct_ceiling": 3,
  "dynamic_ceiling": 3,
- "seam_ceiling": 81,
+ "seam_ceiling": 82,
  "reasons": {
+  "cli-admission-method": {
+   "operation": "find the mark of a home that was made for a verifier",
+   "why": "only git knows where the private folder of a worktree is",
+   "owner": "statusgen/cli"
+  },
   "cli-decide-method": {
    "operation": "resolve the commit to judge on",
    "why": "the caller names an exact commit, and nothing else will do",
@@ -305,6 +310,12 @@
   }
  },
  "sites": [
+  {
+   "key": "cli/admission.go::method.admitted::seam#1",
+   "expression": "c.git(root, \"rev-parse\", \"--path-format=absolute\", \"--git-path\", \"assay-verifier-attestation.json\")",
+   "disposition": "retained",
+   "reason": "cli-admission-method"
+  },
   {
    "key": "cli/decide.go::method.judge::seam#1",
    "expression": "c.git(c.Roots[0], \"rev-parse\", \"--verify\", \"--end-of-options\", c.Onto+\"^{commit}\")",

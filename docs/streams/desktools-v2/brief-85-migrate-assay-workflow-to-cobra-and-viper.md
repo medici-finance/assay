@@ -1,5 +1,5 @@
 ---
-brief: "assay:assay:desktools-v2:84"
+brief: "assay:assay:desktools-v2:85"
 title: "Migrate assay-workflow to Cobra and Viper"
 why: >-
   The checks of workflow patterns, workflow instances and runtime resource records moved out
@@ -22,7 +22,7 @@ sources:
   - "https://github.com/medici-finance/assay/issues/2111"
   - "docs/streams/desktools-v2/spec.md §9"
   - "docs/streams/desktools-v2/cli-contract.md §7"
-  - "docs/streams/desktools-v2/cli-migration.json (row owned by desktools-v2/84)"
+  - "docs/streams/desktools-v2/cli-migration.json (row owned by desktools-v2/85)"
   - "freshness-checked 2026-12-24 @ c6ce0e345eb3; the command, its three FlagSets in workflow/contract, workflow/README.md and every document that quotes a call read"
 exec-tier: "strong"
 exec-tier-why: >-
@@ -30,17 +30,17 @@ exec-tier-why: >-
   adopters to act on them. A happy-path parser test cannot show that this difference survives.
 domain: "complicated"
 consumers:
-  - "workflow/cmd/assay-workflow: follow-up desktools-v2/84 (command tree, contract tests)"
-  - "workflow/README.md: follow-up desktools-v2/84 (legacy invocation forms kept; quoted usage reconciled)"
-  - "docs/runtime-adapters.md: follow-up desktools-v2/84 (legacy invocation forms kept)"
-  - "docs/lifecycle.md: follow-up desktools-v2/84 (legacy invocation forms kept)"
-  - "docs/evidence-bundle.md: follow-up desktools-v2/84 (legacy invocation forms kept)"
-  - "spec/workflow-pattern-v1.md: follow-up desktools-v2/84 (legacy invocation forms kept)"
-  - "spec/workflow-instance-v1.md: follow-up desktools-v2/84 (legacy invocation forms kept)"
-  - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/84 (owned row flips to migrated)"
+  - "workflow/cmd/assay-workflow: follow-up desktools-v2/85 (command tree, contract tests)"
+  - "workflow/README.md: follow-up desktools-v2/85 (legacy invocation forms kept; quoted usage reconciled)"
+  - "docs/runtime-adapters.md: follow-up desktools-v2/85 (legacy invocation forms kept)"
+  - "docs/lifecycle.md: follow-up desktools-v2/85 (legacy invocation forms kept)"
+  - "docs/evidence-bundle.md: follow-up desktools-v2/85 (legacy invocation forms kept)"
+  - "spec/workflow-pattern-v1.md: follow-up desktools-v2/85 (legacy invocation forms kept)"
+  - "spec/workflow-instance-v1.md: follow-up desktools-v2/85 (legacy invocation forms kept)"
+  - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/85 (owned row flips to migrated)"
 ---
 
-# Brief 84 — Migrate assay-workflow to Cobra and Viper
+# Brief 85 — Migrate assay-workflow to Cobra and Viper
 
 ## Context
 
@@ -48,7 +48,7 @@ files:
 - `workflow/cmd/assay-workflow` — `assay-workflow`; module workflow; parser: a map from verb to function, and one Go FlagSet per verb in `workflow/contract`; 44 lines, 4 verbs, 10 flags at c6ce0e345eb3; release: none, built from source.
 - `workflow/contract` — the rules and the three FlagSets (`patterns`, `instance validate`, `runtime-resource`).
 - `workflow/cmd/assay-workflow/cli_test.go` (planned) — TestCLIHelpOffline, TestCLIConfigFlow, TestCLILegacyForms.
-- `tools/desk/internal/clicontract/testdata/mutations/desktools-v2-84.json` (planned) — muhar mutation spec for the command.
+- `tools/desk/internal/clicontract/testdata/mutations/desktools-v2-85.json` (planned) — muhar mutation spec for the command.
 - `docs/streams/desktools-v2/cli-migration.json` — owned row flips to migrated.
 - `changelog/cli-assay-workflow.md` (planned).
 
@@ -90,10 +90,10 @@ deliverables, not claims that they already exist.
 | 1 | check +dereference | `f=$(mktemp) && cd workflow && go test -count=1 -v ./cmd/assay-workflow -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; TestCLIHelpOffline PASS; root and nested help read no file |
 | 2 | check +flow | `f=$(mktemp) && cd workflow && go test -count=1 -v ./cmd/assay-workflow -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; TestCLIConfigFlow PASS; each flag reaches its check with the value given, a repeated `--root` keeps every value, and no environment variable changes a result |
 | 3 | check +flow | `f=$(mktemp) && cd workflow && go test -count=1 -v ./cmd/assay-workflow -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; TestCLILegacyForms PASS; every documented form still works, a broken rule gives code `1`, and an unknown verb, an unknown flag and a missing required flag give code `2` |
-| 4 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-84.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0 and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec's mutation count; the harness proves the baseline green and its positive control caught, then plants: help running after a file read, a repeated `--root` keeping only its last value, one legacy flag form dropped, and a missing `--adapters` reported as a broken rule; each reddens the owner tests; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
+| 4 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-85.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0 and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec's mutation count; the harness proves the baseline green and its positive control caught, then plants: help running after a file read, a repeated `--root` keeping only its last value, one legacy flag form dropped, and a missing `--adapters` reported as a broken rule; each reddens the owner tests; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
 | 5 | check | `cd workflow && go test -count=1 ./cmd/... ./contract/...` | exit 0; every pre-existing test of the command and the rules still passes |
 | 6 | check | `cd workflow && GOOS=windows go vet ./cmd/assay-workflow` | exit 0; the command compiles for Windows |
-| 7 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/84 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; the owned row is migrated and the registry validates |
+| 7 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/85 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; the owned row is migrated and the registry validates |
 | 8 | check | `statusgen --root . --consumers` | exit 0; no declared consumer routing disproved by the change |
 
 ## Pre-mortem

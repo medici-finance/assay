@@ -392,6 +392,15 @@ esac
 // checkout that it was written in.
 func runNextDoor(t *testing.T, dispatch, api, prompt, briefRoot string) string {
 	t.Helper()
+	tool, err := exec.LookPath("statusgen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checker := filepath.Join(filepath.Dir(tool), "deskdispatch")
+	script := "#!/bin/sh\nexec '" + dispatch + "' '-test.run=^TestPublicationHandoffChecker$' -- '" + api + "' \"$@\"\n"
+	if err := os.WriteFile(checker, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	call := exec.Command(dispatch, "-test.run=^TestPublicationHandoffRun$", "-test.v", "--", api, prompt)
 	out, err := call.CombinedOutput()
 	t.Logf("%s", out)

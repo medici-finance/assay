@@ -5,7 +5,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -36,14 +35,18 @@ func executeRunChecks(o dispatchOpts) error {
 	if err != nil {
 		return err
 	}
-	num, _, _ := strings.Cut(strings.TrimPrefix(path.Base(b.Brief), "brief-"), "-")
-	args := []string{"verifyrun", briefstore.Stream(b.Brief) + "/" + num, "--root", root, "--for", person.Subject()}
-	neighbour, home := "", ""
+	home, err := filepath.Abs(o.root)
+	if err != nil {
+		return deskkit.Unverifiable("--root", err)
+	}
+	// statusgen asks for the admission itself too, in the home, and finds the brief's checkout by it.
+	args := []string{"verifyrun", "--root", home, "--brief", b.Brief, "--for", person.Subject()}
+	neighbour, work := "", ""
 	if b.Version == 2 { // the work is read beside the brief, at the admitted commit
-		neighbour, home = b.SourceRepo, receipt.SourceHome
+		neighbour, work = b.SourceRepo, receipt.SourceHome
 		args = append(args, "--beside", path.Base(neighbour)+"@"+b.Source)
 	}
-	roots, err := deskkit.NeighbourRoots(neighbour, home)
+	roots, err := deskkit.NeighbourRoots(neighbour, work)
 	if err != nil {
 		return err
 	}

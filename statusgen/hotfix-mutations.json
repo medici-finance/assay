@@ -11,7 +11,7 @@
       "name": "helper argv selects an owner check without the namespace gate (TestStatusgenHotfixNetnsRoot)",
       "file": "hotfixself.go",
       "old": "\treturn sgHotfixOwnedByNS(0, read, runtime.GOOS)",
-      "new": "\tif len(args) >= 2 && args[1] == netnsHelperArg {\n\t\treturn sgHotfixOwnedByIn(0, 0)\n\t}\n\treturn sgHotfixOwnedByNS(0, read, runtime.GOOS)"
+      "new": "\tif len(args) >= 2 && args[1] == \"some-helper\" {\n\t\treturn sgHotfixOwnedByIn(0, 0)\n\t}\n\treturn sgHotfixOwnedByNS(0, read, runtime.GOOS)"
     },
     {
       "name": "A3: a pin line matches its name without the literal space (tab-separated lines resolve)",

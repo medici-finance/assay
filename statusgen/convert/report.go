@@ -52,6 +52,7 @@ type Report struct {
 	Revised   map[fact.ID]int // those that said a later one once, which nobody but a person can settle
 	Altered   []Altered
 	Fates     []Fate   // what became of the entries of the lists
+	Dropped   []string // checks that nobody has to do any more
 	Replaced  []string // entries of which a later list has another version
 	entries   []entry
 
@@ -202,13 +203,19 @@ func (r *Report) String() string {
 		}
 	}
 	if len(r.Altered) > 0 {
-		fmt.Fprintf(&w, "\n%d open briefs have checks that came with the work or changed after it. Merging the conversion approves only those that say so here:\n", len(r.Altered))
+		n := 0
 		for _, a := range r.Altered {
-			end := "stays open"
-			if a.Why != "" {
-				end = "could not be compared: " + a.Why
-			} else if a.Approved {
+			if a.Approved {
+				n++
+			}
+		}
+		fmt.Fprintf(&w, "\n%d open briefs have checks that came with the work or changed after it. Merging the conversion approves those of %d, which have no risk and ask for no person. For each of the other %d a person has to read the checks and comment the line given here:\n", len(r.Altered), n, len(r.Altered)-n)
+		for _, a := range r.Altered {
+			end := a.Line
+			if a.Approved {
 				end = "approved by the merge"
+			} else if a.Why != "" {
+				end += " (could not be compared: " + a.Why + ")"
 			}
 			fmt.Fprintf(&w, "- %s: %d came with the work, %d changed after it; %s\n", a.Brief, a.Brought, a.Since, end)
 		}
@@ -225,13 +232,19 @@ func (r *Report) String() string {
 			fmt.Fprintf(&w, "- %s\n", l)
 		}
 	}
+	if len(r.Dropped) > 0 {
+		fmt.Fprintf(&w, "\n%d checks were withdrawn. The page of each brief says why:\n", len(r.Dropped))
+		for _, l := range r.Dropped {
+			fmt.Fprintf(&w, "- %s\n", l)
+		}
+	}
 	for _, l := range r.Linked {
 		fmt.Fprintf(&w, "\nA ruling was linked, which the gate still has to read: %s\n", l)
 	}
 	if r.Answers+r.Elsewhere > 0 {
 		fmt.Fprintf(&w, "\n%d answers to questions written down; %d are about another repository.\n", r.Answers, r.Elsewhere)
 	}
-	if r.Rewritten+r.Added+r.Stuck+len(r.Left)+len(r.Settled) > 0 {
+	if r.Rewritten+r.Added+len(r.Dropped)+r.Stuck+len(r.Left)+len(r.Settled) > 0 {
 		fmt.Fprintf(&w, "\n%d checks rewritten, %d added, %d left because nobody could say what a pass is, %d not applied.\n", r.Rewritten, r.Added, r.Stuck, len(r.Left))
 		if r.Unread > 0 {
 			fmt.Fprintf(&w, "- no review names %d of the rewritten and added ones: give it as --checks LIST=REVIEW.\n", r.Unread)

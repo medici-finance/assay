@@ -59,6 +59,8 @@ type change struct {
 	rewrote int // checks that converting puts in the place of others
 	placed  int // checks of which converting only wrote down what they need
 	answers int // questions of the old pages that converting answers
+	settled int // briefs whose altered checks the merge of the conversion approves
+	refused int // runs that converting puts back, because somebody had taken their fail away
 }
 
 func (c *change) add(b *tree.Brief, key string, rs []Reason) {
@@ -119,7 +121,7 @@ func (g *Gate) converted() []string {
 // repository keeps records, no stream of tables may come in.
 func (c *change) stores() {
 	if n := len(c.converted()); n > 0 {
-		c.whole("", fail("conversion", "owner", "this change converts "+strconv.Itoa(n)+" streams to records and adds "+strconv.Itoa(c.read)+" deliveries read from history, "+strconv.Itoa(c.rewrote)+" rewritten checks, "+strconv.Itoa(c.placed)+" checks that now say what they need and "+strconv.Itoa(c.answers)+" answers to open questions; run `statusgen migrate records-v1` on its base and compare: every file must come out the same; then the owner of the repository merges it past this finding, as a merge commit and not squashed, and that merge approves the rewritten checks"))
+		c.whole("", fail("conversion", "owner", "this change converts "+strconv.Itoa(n)+" streams to records and adds "+strconv.Itoa(c.read)+" deliveries read from history, "+strconv.Itoa(c.rewrote)+" rewritten checks, "+strconv.Itoa(c.placed)+" checks that now say what they need and "+strconv.Itoa(c.answers)+" answers to open questions, puts back "+strconv.Itoa(c.refused)+" results that somebody took away, and settles "+strconv.Itoa(c.settled)+" briefs whose checks came with the work or changed after it; run `statusgen migrate records-v1` on its base and compare: every file must come out the same; then the owner of the repository merges it past this finding, as a merge commit and not squashed, and that merge approves the rewritten checks and those of the settled briefs"))
 	}
 	native := func(t *tree.Tree, name string) (is, any bool) {
 		for _, s := range slices.Concat(t.Streams, t.Archived) {
@@ -397,6 +399,12 @@ func (c *change) event(s *subject, e *fact.Event) {
 	case s.converting() && s.isRewrite(e) && payload(e) && normID(e.Brief) == normID(s.b.ID):
 		c.rewrote++
 		return
+	case s.converting() && payload(e) && normID(e.Brief) == normID(s.b.ID) && !s.flags.guarded() && isSettling(e) && e.Note == ChecksDigest(s.b.Checks):
+		c.settled++
+		return
+	case s.converting() && payload(e) && normID(e.Brief) == normID(s.b.ID) && isRefusal(e):
+		c.refused++
+		return
 	case e.Basis != fact.Recorded:
 		bad(fail("basis-not-on-base", "author", "a change can only add events the tool recorded; converted ones must already be on the base"))
 		return
@@ -450,6 +458,12 @@ func (s *subject) newlyNative() bool {
 // isNote: a text and nothing else, exactly as the converter writes it.
 func isNote(e *fact.Event) bool {
 	return eventKey(e) == eventKey(&fact.Event{V: 1, Kind: fact.KNote, Basis: fact.Imported, Note: e.Note})
+}
+
+// isRefusal: a run read from the old pages that says no and lets nothing pass.
+func isRefusal(e *fact.Event) bool {
+	return e.Kind == fact.KRun && e.Basis == fact.Imported && e.Run != nil && (e.Run.Verdict == fact.Fail || e.Run.Verdict == fact.Held) &&
+		!slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.Result == fact.Pass })
 }
 
 // quoted: converting a stream takes the old tables out of its files and keeps them as notes, so

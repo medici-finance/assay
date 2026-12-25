@@ -51,8 +51,17 @@ func run(c *Call) int {
 		return c.fail("there is no sandbox %q; use netns, container, sealed or none", c.Lane)
 	}
 	var asked want
+	var in admission
 	if c.Check {
 		asked.briefs = append(c.Args, c.Brief)
+	} else if len(c.Roots) == 1 {
+		var err error
+		if in, err = c.admitted(c.Roots[0], c.ref()); err != nil {
+			return c.fail("%v", err)
+		}
+		if in.root != "" { // its brief may lie in another checkout than the work
+			c.Roots, c.Brief = []string{in.root}, in.brief
+		}
 	}
 	t, err := c.one(asked)
 	if err != nil {
@@ -142,6 +151,9 @@ func run(c *Call) int {
 	}
 	r := c.runner(t.Root, box(c), c.watch)
 	r.Name, r.Beside = neighbours(c.Ctx, t)
+	if err := in.binds(b, &req, r.Beside); err != nil {
+		return c.fail("%v", err)
+	}
 	r.Owners = owners(t)
 	for _, s := range unstated(t, b.Checks) {
 		c.note("%s", s)
@@ -431,12 +443,17 @@ func unstated(t *tree.Tree, checks []fact.Check) (out []string) {
 	return out
 }
 
+// ref is the brief that the caller names.
+func (c *Call) ref() string {
+	if c.Brief == "" && len(c.Args) > 0 {
+		return c.Args[0]
+	}
+	return c.Brief
+}
+
 // runBrief takes an id or the path of the brief's file.
 func (c *Call) runBrief(t *tree.Tree) (*tree.Brief, error) {
-	ref := c.Brief
-	if ref == "" && len(c.Args) > 0 {
-		ref = c.Args[0]
-	}
+	ref := c.ref()
 	var b *tree.Brief
 	if filepath.Ext(ref) != ".md" {
 		var err error

@@ -695,7 +695,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `check-script` | A check's script is there and can run. | fatal |
 | `closed-without-record` | Closed work says what closed it. | fatal |
 | `cluster-probe-list` | The list of scripts for the cluster names files that are there. | advisory |
-| `cluster-probe` | A check that needs the cluster names a script that its owner listed. | fatal |
+| `cluster-probe` | A check that needs the cluster names a script that its owner listed. | advisory |
 | `consumer-route-new` | The same, for every consumer a change adds. | fatal |
 | `consumer-route` | Whoever reads what a brief changes is accounted for. | advisory |
 | `consumer-undone-new` | The same, when a change delivers the brief. | fatal |
@@ -722,15 +722,15 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `finding-unproven` | A fix is shown to work. | fatal |
 | `gate-ambiguous`, `gate-identity-changed`, `gate-no-brief`, `gate-no-successor` | One id means one brief, for good. | fatal |
 | `gate-approval-elsewhere`, `gate-approval-refused`, `gate-approval-too-early`, `gate-closed-by-merge`, `gate-close-unexplained` | An approval covers this delivery, comes after it, and was not taken back. | fatal |
-| `gate-bad-ruling`, `gate-ruling-elsewhere`, `gate-wrong-issue`, `gate-wrong-repo`, `gate-no-decision`, `gate-no-such-comment`, `gate-comment-edited` | A decision is a person's own unedited words about this brief, in this repository. | fatal |
+| `gate-bad-ruling`, `gate-ruling-elsewhere`, `gate-wrong-issue`, `gate-wrong-repo`, `gate-no-decision`, `gate-no-such-comment`, `gate-comment-edited`, `gate-comment-unclear`, `gate-ruling-unbound` | A decision is a person's own unedited words about this revision of this brief, in this repository. | fatal |
 | `gate-bad-status`, `gate-blocked-after-done`, `gate-open-archive`, `gate-not-records`, `gate-generated` | A state is one that the brief may move to, and a file of the board job is written by nobody else. | fatal |
 | `gate-card-edited`, `gate-card-incomplete`, `gate-card-outdated`, `gate-card-remarked`, `gate-card-unread`, `gate-card-app-unknown` | Closing a sign-off card counts only for what the card showed. | fatal |
-| `gate-check-edited`, `gate-change-unproven` | A check of delivered work changes only with its reason on record and somebody else's approval. | fatal |
+| `gate-check-edited`, `gate-change-unproven`, `gate-author-added`, `gate-changed-since` | A check of delivered work changes only with its reason on record and a person's approval, and one that came with the work counts once somebody else has read it. | fatal |
 | `gate-checks-mended` | Checks that nobody could read before a change are shown, so that none of them gets lost. | advisory |
 | `gate-conversion` | The change that converts the board is the owner's alone to merge. | fatal |
 | `gate-delivery-mismatch`, `gate-not-landed`, `gate-delivery-unproven`, `gate-delivery-unknown`, `gate-delivery-unread`, `gate-delivery-undecided`, `gate-delivery-elsewhere`, `gate-delivery-unplaced` | A delivery on record is the merge it names, by the author it names, and that merge names the brief. | fatal |
 | `gate-design-text` | A design record says what was decided. | advisory |
-| `gate-history-rewritten`, `gate-basis-not-on-base`, `gate-bad-event`, `gate-future-event`, `gate-event-unlanded`, `gate-unreadable` | Records are only added to, by the tool that writes them. | fatal |
+| `gate-history-rewritten`, `gate-result-erased`, `gate-basis-not-on-base`, `gate-bad-event`, `gate-future-event`, `gate-event-unlanded`, `gate-unreadable` | Records are only added to, by the tool that writes them. | fatal |
 | `gate-needs-design`, `gate-needs-ruling`, `gate-needs-human`, `gate-design-edited` | A person decides on guarded work before it starts, and what they approved stays as it was. | fatal |
 | `gate-needs-review`, `gate-needs-second`, `gate-changes-requested`, `gate-review-stale`, `gate-review-unproven`, `gate-own-approval` | Risky work has an independent review of the commit that merged. | fatal |
 | `gate-no-base`, `gate-no-history`, `gate-base-unread`, `gate-change-unread`, `gate-history-unread`, `gate-forge-unread`, `gate-no-repository` | What was not read never counts as a pass. | fatal |
@@ -755,6 +755,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `milestone-resolves` | A brief waits only for a milestone somebody declared. | fatal |
 | `no-check` | Every brief says how it is checked. | fatal |
 | `not-checked` | Says what this run could not look at. | advisory |
+| `opmetrics-stale` | The load of the operator is measured every day. | advisory |
 | `pins` | The pinned tools come from one release. | fatal |
 | `placeholder-done` | A closed issue leaves the board. | advisory |
 | `placeholder-schema` | An issue placeholder matches its file and issue. | fatal |

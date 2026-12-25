@@ -152,7 +152,7 @@ func steps(ctx context.Context, t *tree.Tree, briefs map[string]*tree.Brief, bas
 		s := step{c, strings.ReplaceAll(x[2], noBlob, ""), strings.ReplaceAll(x[3], noBlob, "")}
 		if p = today(p); briefs[p] != nil {
 			all[p] = append(all[p], s)
-		} else if s.now == "" {
+		} else if s.now == "" && gone[p].commit == nil {
 			gone[p] = s
 		}
 	}
@@ -196,6 +196,13 @@ func (p *page) says(id string, of *fact.Event, results ...fact.Result) bool {
 	})
 }
 
+// refuses finds that run, where any of it said fail or held.
+func (p *page) refuses(of *fact.Event) bool {
+	return slices.ContainsFunc(p.events, func(e fact.Event) bool {
+		return e.Kind == fact.KRun && sameRun(&e, of) && (refused(e.Run.Verdict) || slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return refused(r.Result) }))
+	})
+}
+
 func day(e *fact.Event) time.Time { return e.At.Truncate(24 * time.Hour) }
 
 func sameRun(a, b *fact.Event) bool {
@@ -222,6 +229,7 @@ func look(t *tree.Tree, blobs *blobs, b *tree.Brief, main, side []step, tell fun
 		revision = max(revision, p.revision)
 	}
 	lost := map[string][]loss{} // newest first
+	var bare []loss             // verdicts that no row explains, so they are about every check
 	for i, s := range slices.Backward(main) {
 		was, now := pages[s.was], pages[s.now]
 		for j := range was.events {
@@ -234,12 +242,45 @@ func look(t *tree.Tree, blobs *blobs, b *tree.Brief, main, side []step, tell fun
 					rows++
 				}
 			}
+			if refused(e.Run.Verdict) && !slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.Result != fact.Pass }) &&
+				!now.refuses(e) &&
+				!slices.ContainsFunc(b.Events, func(x fact.Event) bool { return x.Kind == fact.KRun && sameRun(&x, e) && refused(x.Run.Verdict) }) {
+				bare = append([]loss{{e, fact.CheckResult{Result: e.Run.Verdict}, i, was}}, bare...)
+			}
 		}
 		for id, r := range was.last {
 			if refused(r.Result) && !refused(now.last[id].Result) && !now.says(id, r.run, fact.Fail, fact.Held) {
 				lost[id] = append([]loss{{r.run, r.CheckResult, i, was}}, lost[id]...)
 			}
 		}
+	}
+	fair := func(l loss, has func(*page) bool) (bool, error) {
+		more, err := blobs.read(b, side)
+		maps.Copy(pages, more)
+		return err == nil && honest(t, b, pages, has, l.at, main, side), err
+	}
+	for _, l := range bare {
+		gone, back := main[l.at].commit, (*fact.Event)(nil)
+		for id, pass := range b.State.ByCheck {
+			d := day(pass).Compare(day(l.run))
+			if b.State.Result[id].Result == fact.Pass && (d < 0 || d == 0 && (sameRun(pass, l.run) || l.before.says(id, pass, fact.Pass))) && (back == nil || pass.At.After(back.At)) {
+				back = pass
+			}
+		}
+		if back != nil {
+			ok, err := fair(l, func(p *page) bool { return p.refuses(l.run) })
+			if err != nil {
+				return rows, named, revision, err
+			} else if !ok {
+				run := *l.run.Run
+				run.Checks = nil // it never was about one of them
+				putBack(b, l, gone, run, back.At)
+				named = append(named, fmt.Sprintf("%s: commit %.9s took away the verdict %s of %s, and passes up to %s would have counted again",
+					b.ID, gone.Hash, l.answer.Result, day(l.run).Format(time.DateOnly), day(back).Format(time.DateOnly)))
+				continue
+			}
+		}
+		tell(fmt.Sprintf("%s: commit %.9s took away the verdict %s of %s, which no row explained", b.ID, gone.Hash, l.answer.Result, day(l.run).Format(time.DateOnly)))
 	}
 	for _, id := range slices.Sorted(maps.Keys(lost)) {
 		if l := lost[id][0]; !slices.ContainsFunc(b.Checks, func(c fact.Check) bool { return c.ID == id }) {
@@ -254,16 +295,17 @@ func look(t *tree.Tree, blobs *blobs, b *tree.Brief, main, side []step, tell fun
 			if !day(pass).Before(day(l.run)) && !sameRun(pass, l.run) && !l.before.says(id, pass, fact.Pass) {
 				continue // a later run replaced it
 			}
-			more, err := blobs.read(b, side)
+			ok, err := fair(l, func(p *page) bool { return p.says(id, l.run, fact.Fail, fact.Held) })
 			if err != nil {
 				return rows, named, revision, err
-			}
-			maps.Copy(pages, more)
-			if honest(t, b, pages, id, l, main, side) {
+			} else if ok {
 				continue
 			}
-			gone := main[l.at].commit
-			putBack(b, id, l, gone)
+			gone, answer := main[l.at].commit, l.answer
+			answer.Hash = b.State.Result[id].Hash
+			run := *l.run.Run
+			run.Checks, run.Verdict = []fact.CheckResult{answer}, answer.Result
+			putBack(b, l, gone, run, pass.At)
 			named = append(named, fmt.Sprintf("%s check %s: commit %.9s took away the %s of %s, and the pass of %s would have counted again",
 				b.ID, id, gone.Hash, l.answer.Result, day(l.run).Format(time.DateOnly), day(pass).Format(time.DateOnly)))
 			break
@@ -273,16 +315,16 @@ func look(t *tree.Tree, blobs *blobs, b *tree.Brief, main, side []step, tell fun
 }
 
 // honest: whoever took the answer away had written it, and did not make the work it is about.
-func honest(t *tree.Tree, b *tree.Brief, pages map[string]*page, id string, l loss, main, side []step) bool {
-	has := func(blob string) bool { return pages[blob].says(id, l.run, fact.Fail, fact.Held) }
+func honest(t *tree.Tree, b *tree.Brief, pages map[string]*page, stands func(*page) bool, at int, main, side []step) bool {
+	has := func(blob string) bool { return stands(pages[blob]) }
 	var wrote []*tree.Commit
-	for _, s := range main[l.at+1:] {
+	for _, s := range main[at+1:] {
 		if has(s.now) && !has(s.was) {
 			wrote = authors(t, s.commit, side, func(s step) bool { return has(s.now) && !has(s.was) })
 			break
 		}
 	}
-	for _, c := range authors(t, main[l.at].commit, side, func(s step) bool { return has(s.was) && !has(s.now) }) {
+	for _, c := range authors(t, main[at].commit, side, func(s step) bool { return has(s.was) && !has(s.now) }) {
 		if made(t, b, c) || !slices.ContainsFunc(wrote, func(w *tree.Commit) bool { return same(w, c) }) {
 			return false
 		}
@@ -290,14 +332,12 @@ func honest(t *tree.Tree, b *tree.Brief, pages map[string]*page, id string, l lo
 	return true
 }
 
-// putBack makes the answer the last word on the check again.
-func putBack(b *tree.Brief, id string, l loss, gone *tree.Commit) {
-	e, run, answer := *l.run, *l.run.Run, l.answer
-	if at := b.State.ByCheck[id].At; e.At.Before(at) {
-		e.At = at
+// putBack makes the run the last word again, over what counts since after.
+func putBack(b *tree.Brief, l loss, gone *tree.Commit, run fact.Run, after time.Time) {
+	e := *l.run
+	if e.At.Before(after) {
+		e.At = after
 	}
-	answer.Hash = b.State.Result[id].Hash
-	run.Checks, run.Verdict = []fact.CheckResult{answer}, answer.Result
 	e.Run = &run
 	e.Note = strings.TrimSpace(fmt.Sprintf("%s This answer stood in %s until commit %s took it away.", e.Note, l.run.Src, gone.Hash))
 	b.Events = append(slices.Clone(b.Events), e)

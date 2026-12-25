@@ -10,8 +10,8 @@
     {
       "name": "force optional read permission into offline children",
       "file": "cmd/deskevidence/main.go",
-      "old": "if o.acceptanceForge {",
-      "new": "if true || o.acceptanceForge {"
+      "old": "if o.acceptanceForge {\n\t\tresult = append(result, \"--acceptance-forge\")",
+      "new": "if true || o.acceptanceForge {\n\t\tresult = append(result, \"--acceptance-forge\")"
     },
     {
       "name": "drop parsed invocation permission",

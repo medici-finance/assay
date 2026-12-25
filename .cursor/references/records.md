@@ -69,6 +69,9 @@ A stream without that directory works as the role skills describe.
    the home beside it at the admitted commit, and the record names both commits. deskevidence
    refuses a record whose run did not have the admitted work, and answers "could not check" when the
    home lacks a commit that the record names or when no check read the work.
+   `statusgen verifyrun` asks for the admission itself, also when it is started without deskdispatch, with
+   `--order` or with `--take-over`: nothing runs without one, or with `--root` anywhere but the admitted
+   home. The brief's checkout is never the root, not in a container either.
    When a brief has two recorded deliveries here, name the latest with `--delivering-commit`,
    unless the check is about the earlier.
    A check of class `host` may ask for folders of the machine: `host:<name>:ASSAY_INPUT_<NAME>=dir`, or

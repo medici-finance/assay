@@ -40,6 +40,15 @@ var registerSpecs = []registerSpec{
 	{"docs/roadmap/drives", ".yaml", "state", false, func(r *Registers) *[]Record { return &r.Drives }, nil},
 }
 
+// Triagers is the closed set of roles that may have triaged an idea, as spec/intake-exit-v1.md lists
+// them. Any other value could be a person's login.
+func Triagers() []string {
+	return []string{"the-desk", "worker-desk", "review-desk", "verify-desk", "intake-desk", "pr-review-desk", "driver"}
+}
+
+// Tiers say how good the one who triaged it has to be.
+func Tiers() []string { return []string{"any", "strong"} }
+
 func (l *loader) registers() {
 	r := &l.t.Reg
 	each(len(registerSpecs), func(i int) {

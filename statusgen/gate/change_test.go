@@ -634,6 +634,9 @@ func TestConvertedDeliveriesAreCountedOnce(t *testing.T) {
 		"of another brief":   {fact.Event{Brief: "x/2", Kind: fact.KDelivery, Basis: fact.Imported, Delivery: d}, false, "basis-not-on-base"},
 		"a run":              {fact.Event{Kind: fact.KRun, Basis: fact.Imported, Run: &fact.Run{Verdict: fact.Pass}}, false, "basis-not-on-base"},
 		"a state":            {fact.Event{Kind: fact.KState, Basis: fact.Imported, State: &fact.StateChange{To: fact.Done}}, false, "basis-not-on-base"},
+		"a run that failed":  {fact.Event{Kind: fact.KRun, Basis: fact.Imported, Run: &fact.Run{Verdict: fact.Fail}}, false, ""},
+		"one, later":         {fact.Event{Kind: fact.KRun, Basis: fact.Imported, Run: &fact.Run{Verdict: fact.Fail}}, true, "basis-not-on-base"},
+		"one with a pass":    {fact.Event{Kind: fact.KRun, Basis: fact.Imported, Run: &fact.Run{Verdict: fact.Held, Checks: []fact.CheckResult{{ID: "1", Result: fact.Pass}}}}, false, "basis-not-on-base"},
 		"written by hand":    {fact.Event{Kind: fact.KDelivery, Basis: fact.Recorded, Delivery: d}, false, "delivery-unproven"},
 	} {
 		w := newWorld()

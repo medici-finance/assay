@@ -164,7 +164,7 @@ func (s *subject) fitted(c fact.Check, about string) []Reason {
 	} else if s.unapproved[0].Code != "needs-second" {
 		return s.unapproved
 	}
-	line := "\"" + approveChecks(s.b) + "\""
+	line := "\"" + ApproveChecks(s.b) + "\""
 	if s.unsettled[i].Since {
 		return held("changed-since", "human", about+"it was changed after the delivery; a person who read the checks of this brief must comment "+line)
 	}

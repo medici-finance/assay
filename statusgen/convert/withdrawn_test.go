@@ -192,3 +192,49 @@ func TestAFailLostInAnotherWay(t *testing.T) {
 		})
 	}
 }
+
+// A verdict that no row explains is about every check, so it comes back the same way.
+func TestAVerdictWithoutARow(t *testing.T) {
+	const file, verdict = "docs/streams/demo/brief-01-a.md", "\n**VERIFY: PASS** — both.\n"
+	bare := "\n### Run 2030-01-04\n\n**VERIFY: FAIL** — the page is wrong.\n"
+	row := "\n### Run 2030-01-04\n\n| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| 1 | `" + demoCommand + "` | pass exit=0 | sha256:ffff00000001 | 2030-01-04 | ver[bot] @ 0123456789ab |\n\n**VERIFY: FAIL** — the page is wrong.\n"
+	failed := strings.Replace(row, "pass exit=0", "fail exit=1", 1)
+	early := strings.ReplaceAll(bare, "2030-01-04", "2020-01-04")
+	for name, c := range map[string]struct {
+		was, now    string
+		by          string
+		named, look int
+	}{
+		"it stands":                   {bare, bare, "wrk", 0, 0},
+		"it is gone":                  {bare, "", "wrk", 1, 0},
+		"its writer took it back":     {bare, "", "ver", 0, 1},
+		"it stood over a passing row": {row, "", "wrk", 1, 0},
+		"it says pass now":            {row, strings.Replace(row, "FAIL", "PASS", 1), "wrk", 1, 0},
+		"the same run has a fail":     {row, failed, "wrk", 0, 0},
+		"every pass is younger":       {early, "", "wrk", 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := demo(t, "\n")
+			p := filepath.Join(root, file)
+			raw, err := os.ReadFile(p)
+			if err != nil || strings.Count(string(raw), verdict) != 1 {
+				t.Fatal(err)
+			}
+			for i, text := range []string{c.was, c.now} {
+				who := []string{"ver", c.by}[i]
+				if err := os.WriteFile(p, []byte(strings.Replace(string(raw), verdict, verdict+text, 1)), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				run(t, root, "git", "-c", "user.name="+who, "-c", "user.email="+who+"@example.com", "-c", "commit.gpgsign=false", "commit", "-qam", "evidence", "--allow-empty")
+			}
+			rep, err := convert.Run(context.Background(), root, convert.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := load(t, root).ByID["demo/01"].State.LastRun
+			if len(rep.Withdrawn.Named) != c.named || len(rep.Withdrawn.Look) != c.look || c.named == 1 && (last == nil || last.Run.Verdict != fact.Fail || len(last.Run.Checks) > 0) {
+				t.Errorf("named %q, look %q, last run %+v", rep.Withdrawn.Named, rep.Withdrawn.Look, last)
+			}
+		})
+	}
+}

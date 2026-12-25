@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -223,6 +224,61 @@ func TestExcludedAndAddressed(t *testing.T) {
 		if p, _ := scanOf(t, files{}, issue(7, writer, l)); p.Files[file7] != nil {
 			t.Errorf("label %q: an issue that is no open work was put on the board", l)
 		}
+	}
+}
+
+// An issue addressed to a desk, or to nobody that can be made out, is no new work for the scan. Its
+// address keeps nothing on the board that is over. deskcore runs this test by its name.
+func TestHandoffScanner(t *testing.T) {
+	at := func(n int, text string) string {
+		return strings.NewReplacer("issue-7", fmt.Sprintf("issue-%d", n), "issue: 7", fmt.Sprintf("issue: %d", n), "#7", fmt.Sprintf("#%d", n)).Replace(text)
+	}
+	over := ph("done", "model", "resolved: issue-close\n")
+	was := files{"docs/streams/issue-loop/issue-15.md": at(15, over), "docs/streams/issue-loop/done/issue-16.md": at(16, over)}
+	p, _ := scanOf(t, was, issue(11, writer, "bug", "raised-by:verifier"), issue(12, writer, "bug", "to:worker"), issue(13, writer, "bug", "to:worker", "to:intake"),
+		issue(14, writer, "bug", "to:"), issue(15, writer, "bug", "to:worker"), issue(16, writer, "bug", "to:worker"), issue(17, writer, "bug", "needs-decision"))
+	var got []string
+	for f, raw := range p.Files {
+		if strings.Contains(f, "issue-1") {
+			got = append(got, fmt.Sprintf("%s %v", strings.TrimPrefix(f, "docs/streams/issue-loop/"), raw != nil))
+		}
+	}
+	slices.Sort(got)
+	if want := []string{"done/issue-15.md true", "issue-11.md true", "issue-15.md false"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+	for _, n := range []int{13, 14} {
+		if !strings.Contains(strings.Join(append(p.Lines, p.Errs...), "\n"), fmt.Sprintf("o/n#%d", n)) {
+			t.Errorf("nothing says that the address of issue %d cannot be made out", n)
+		}
+	}
+
+	away := "docs/streams/issue-loop/done/issue-7.md"
+	settled := "handoff: issue-7.handoff.json\nhandoff-opened: \"2026-11-01T00:00:00Z\"\n"
+	for _, address := range [][]string{{"to:worker"}, {"to:"}, {"to:worker", "to:intake"}} {
+		for _, status := range []string{"todo", "done"} {
+			for _, excluded := range []string{"", "question", "verify-gate", "live-verify", "needs-decision", "review-request", "needs-human"} {
+				fs := files{file7: ph(status, "model", settled), "docs/streams/issue-loop/issue-7.handoff.json": handoff("")}
+				p, _ := scanOf(t, fs, issue(7, writer, append([]string{"bug", excluded}, address...)...))
+				why := ""
+				if status == "done" {
+					why = "status: done\n"
+				} else if excluded != "" && excluded != "question" {
+					why = "resolved: label-excluded\n"
+				}
+				raw, left := p.Files[file7]
+				got, moved := string(p.Files[away]), p.Files[away] != nil
+				if p.Exit != OK || moved != (why != "") || left != moved || raw != nil || !strings.Contains(got, why) {
+					t.Errorf("%q, %s, %q: exit %d, moved %v\n%s%q", address, status, excluded, p.Exit, moved, got, p.Errs)
+				}
+			}
+		}
+	}
+
+	f := forge(issue(15, writer, "bug", "to:worker"))
+	f.Missing["issues"] = "no answer"
+	if p, _ = Scan(board(t, was), Ask{Repos: map[string]*tree.Forge{"o/n": f, "o/other": forge()}}); len(p.Files) != 0 || p.Exit == OK {
+		t.Errorf("a list that was not read: exit %d, %d files", p.Exit, len(p.Files))
 	}
 }
 

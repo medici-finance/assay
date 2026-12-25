@@ -65,7 +65,8 @@ func checkConsumers(t *testing.T) {
 		dir, pkg, pattern string
 		names             []string
 	}{
-		{"statusgen", ".", "TestHandoffScanner|TestIntakeExitSchema_MatchesDoc", []string{"TestHandoffScanner", "TestIntakeExitSchema_MatchesDoc"}},
+		{"statusgen", "./intake", "TestHandoffScanner", []string{"TestHandoffScanner"}},
+		{"statusgen", "./report", "TestIntakeExitSchema_MatchesDoc", []string{"TestIntakeExitSchema_MatchesDoc"}},
 		{"tools/desk", "./cmd/issueboard", "TestProjectionJourney|TestProjectionFailures|TestBoardLabelHistoryHold|TestTrustGate_BlessThenEdit", []string{"TestProjectionJourney", "TestProjectionFailures", "TestBoardLabelHistoryHold", "TestTrustGate_BlessThenEdit"}},
 		{"tools/desk", "./cmd/fanoutloop", "TestPlanLeadsWithAddressed|TestUnaddressedRowsUnaffected", []string{"TestPlanLeadsWithAddressed", "TestUnaddressedRowsUnaffected"}},
 		{"tools/desk", "./cmd/scanloop", "TestIntakeExitSchema_MatchesDoc", []string{"TestIntakeExitSchema_MatchesDoc"}},

@@ -37,7 +37,7 @@
 #   pin --manifest <paired-versions.yaml> --pins <.assay-versions> [--kind statusgen|desk-tools]
 #       [--platform <os-arch>]
 #       Write the platform's channel-E line from the manifest into the pin file. An identical
-#       line is left untouched; EVERY scaffold placeholder line of that kind (`statusgen init`
+#       line is left untouched; EVERY scaffold placeholder line of either kind (`statusgen init`
 #       writes several, plus the bare `statusgen` line, which always takes the manifest's
 #       `statusgen-linux-amd64` digest whatever --platform is) is filled from the manifest, or the
 #       step refuses naming the ones it cannot fill; a DIFFERENT real line refuses (a re-pin is
@@ -316,11 +316,11 @@ cmd_pin() {
     refuse "$pins already pins $asset differently ('$(printf '%s' "$existing" | tr -s ' \t' ' ')'); a re-pin is a reviewed change, never an in-place edit — leaving it untouched"
   fi
 
-  # Build the new file in a temp copy. Every scaffold placeholder line of this kind is filled
-  # from the manifest (`statusgen init` writes several, and a half-filled file fails --lint's
+  # Build the new file in a temp copy. Every scaffold placeholder line of either kind is filled
+  # from the manifest (`statusgen init` writes both kinds, and a half-filled file fails --lint's
   # same-tag check); one the manifest cannot fill is a refusal, and the pin file is left
   # byte-identical. Nothing is written until the whole file is decided.
-  local tmpf l key tag fill unfillable="" hostdone=0 changed=0 notes="" umbrella=0 offtag utmp
+  local tmpf l key tag keykind fill unfillable="" hostdone=0 changed=0 notes="" umbrella=0 offtag utmp
   tmpf=$(mktemp "${TMPDIR:-/tmp}/assay-pins.XXXXXX") || unverifiable "cannot create a temp file"
   if [ -f "$pins" ]; then
     while IFS= read -r l || [ -n "$l" ]; do
@@ -329,7 +329,12 @@ cmd_pin() {
       tag=$(printf '%s\n' "$l" | awk '{print $2}')
       [ "$key" = assay ] && umbrella=1
       if is_placeholder "$tag"; then
-        fill=$(pin_fill "$manifest" "$kind" "$key")
+        case "$key" in
+          desk-tools-*) keykind=desk-tools ;;
+          statusgen|statusgen-*) keykind=statusgen ;;
+          *) keykind=$kind ;;
+        esac
+        fill=$(pin_fill "$manifest" "$keykind" "$key")
         if [ -n "$fill" ]; then
           printf '%s\n' "$fill" >> "$tmpf"
           notes="${notes}pinned (replaced the scaffold placeholder): $fill
@@ -339,8 +344,8 @@ cmd_pin() {
           continue
         fi
         case "$key" in
-          "$kind"-*) unfillable="${unfillable:+$unfillable, }$key" ;;
-          statusgen) [ "$kind" = statusgen ] && unfillable="${unfillable:+$unfillable, }$key (the bare line needs the manifest's statusgen-linux-amd64 line)" ;;
+          "$keykind"-*) unfillable="${unfillable:+$unfillable, }$key" ;;
+          statusgen) unfillable="${unfillable:+$unfillable, }$key (the bare line needs the manifest's statusgen-linux-amd64 line)" ;;
         esac
       fi
       [ "$key" = "$asset" ] && hostdone=1

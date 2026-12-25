@@ -34,6 +34,8 @@ type Export struct {
 	Questions []Question        `json:"questions"`
 	Bugs      []Bug             `json:"bugs"`
 	Unread    map[string]string `json:"unread,omitempty"` // part of the export → why it is missing
+
+	assumed bool // Repo is the configured home, not what the checkout says
 }
 
 type Stream struct {
@@ -169,7 +171,7 @@ type Sources struct {
 
 // Of builds the export. What the tree could not read stays named in Unread.
 func Of(t *tree.Tree, src Sources) *Export {
-	x := &Export{V: Version, Repo: t.Repo, Now: t.Now.UTC(), Unread: map[string]string{}}
+	x := &Export{V: Version, Repo: t.Repo, assumed: t.Assumed, Now: t.Now.UTC(), Unread: map[string]string{}}
 	if t.Git != nil {
 		x.Head = t.Git.Head
 	}
@@ -266,7 +268,9 @@ func entries(rs []tree.Record) []Entry {
 				continue
 			}
 			if d, ok := v.(time.Time); ok {
-				v = d.Format(time.DateOnly)
+				if v = d.Format(time.DateOnly); !d.Equal(d.Truncate(day)) {
+					v = d.Format(time.RFC3339)
+				}
 			}
 			e.Fields[k] = v
 		}

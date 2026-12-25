@@ -3,7 +3,6 @@ package trust
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -25,7 +24,7 @@ func StrongModels(raw string) (Models, []string) {
 		switch name := strings.ToLower(e); {
 		case !modelNameRe.MatchString(name):
 			problems = append(problems, fmt.Sprintf("%s: %q is not the exact name of a model", StrongModelsKey, e))
-		case slices.Contains(out, name):
+		case out.Has(name):
 			problems = append(problems, fmt.Sprintf("%s: %q stands there twice", StrongModelsKey, e))
 		default:
 			out = append(out, name)
@@ -36,7 +35,13 @@ func StrongModels(raw string) (Models, []string) {
 
 // Has compares whole names.
 func (m Models) Has(name string) bool {
-	return slices.Contains(m, strings.ToLower(strings.TrimSpace(name)))
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, one := range m {
+		if one == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Missing says why a model does not count as strong and who can change that.

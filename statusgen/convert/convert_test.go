@@ -482,6 +482,7 @@ func TestRewrites(t *testing.T) {
 		"a new question":      {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?"}, "1 ci, 2 human, Q1 model"},
 		"asks for a login":    {part{ID: "1", Src: machine, Do: "command", Class: "host", Run: "x $A_TOKEN", Env: "host::A_TOKEN", Expect: exit}, ""},
 		"merged into nothing": {part{ID: "1", Src: machine, Do: "merged", Into: "2"}, ""},
+		"nobody read why":     {part{ID: "1", Src: machine, Do: "withdraw"}, ""},
 		"waits":               {part{ID: "1", Src: machine, Do: "command", Class: "ci", Run: "make x", Expect: exit, Waits: true}, ""},
 		"to read":             {part{ID: "1", Src: machine, Do: "person", Class: "model", Run: "cat x", Look: "is it clear?"}, "1 model, 2 human"},
 		"unjudged":            {part{ID: "1", Src: machine, Do: "command", Class: "model", Run: "cat x"}, ""},
@@ -828,6 +829,85 @@ func TestMerged(t *testing.T) {
 		return e.Change != nil && e.Change.Check == "1" && e.Change.New == "" && strings.Contains(e.Change.Why, "one server")
 	}) {
 		t.Error("nothing says where check 1b went")
+	}
+}
+
+// A reader may mend the words of a withdrawal. One that he thought of himself has no second reader.
+func TestAReaderWithdrawsNothingAlone(t *testing.T) {
+	const src = `"brief": "demo/01", "id": "1", "src": "| 1 | ` + "`grep -c 'x: \\\\| y' a/b.go`" + ` | exit 0; output is ` + "`3`" + ` or more | check:ci |"`
+	const command = `"do": "command", "class": "ci", "run": "make x", "expect": [{"kind": "exit", "op": "==", "value": "0"}], "why": "w"`
+	for name, c := range map[string]struct {
+		do   string
+		want int
+	}{
+		"he mends its words": {`"do": "withdraw", "why": "w"`, 1},
+		"it was his idea":    {command, 0},
+	} {
+		dir := t.TempDir()
+		for file, text := range map[string]string{
+			"list.json": "[{" + src + ", " + c.do + "}]",
+			"read.json": `[{"brief": "demo/01", "id": "1", "verdict": "fixed", "entry": {` + src + `, "do": "withdraw", "why": "Better words."}}]`,
+		} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		list, err := convert.ReadChecks(filepath.Join(dir, "list.json") + "=" + filepath.Join(dir, "read.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := demo(t, "\n")
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: list})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b := load(t, root).ByID["demo/01"]; len(rep.Dropped) != c.want || len(rep.Left) != 1-c.want || len(b.Checks) != 2-c.want {
+			t.Errorf("%s: withdrawn %v, left %v, %d checks", name, rep.Dropped, rep.Left, len(b.Checks))
+		}
+	}
+}
+
+// A withdrawn check asks nothing and its old pass counts for nothing, but the page still says what
+// became of it, and the records keep its row and its runs.
+func TestAWithdrawnCheckStaysReadable(t *testing.T) {
+	dir, root := t.TempDir(), demo(t, "\n")
+	for name, text := range map[string]string{
+		"list.json": `[{"brief": "demo/01", "id": "1", "src": "| 1 | ` + "`grep -c 'x: \\\\| y' a/b.go`" + ` | exit 0; output is ` + "`3`" + ` or more | check:ci |", "do": "withdraw", "why": "The part it tests is gone."}]`,
+		"read.json": `[{"brief": "demo/01", "id": "1", "verdict": "ok"}]`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := convert.ReadChecks(filepath.Join(dir, "list.json") + "=" + filepath.Join(dir, "read.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := convert.Run(context.Background(), root, convert.Options{Checks: list})
+	if err != nil || len(rep.Dropped) != 1 || !slices.ContainsFunc(rep.Fates, func(f convert.Fate) bool { return f.Given == 1 && f.Found == 1 }) {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	b := load(t, root).ByID["demo/01"]
+	if len(b.Checks) != 1 || b.Checks[0].ID != "2" || b.State.Result["1"].Result == fact.Pass {
+		t.Errorf("%+v %+v", b.Checks, b.State.Result)
+	}
+	was := func(f func(fact.Event) bool) bool { return slices.ContainsFunc(b.Events, f) }
+	if !was(func(e fact.Event) bool {
+		return e.Change != nil && e.Change.Check == "1" && e.Change.New == "" && e.Change.Old != ""
+	}) ||
+		!was(func(e fact.Event) bool { return e.Kind == fact.KNote && strings.Contains(e.Note, "grep -c") }) ||
+		!was(func(e fact.Event) bool { return e.Kind == fact.KRun }) {
+		t.Errorf("its history is gone: %+v", b.Events)
+	}
+	page, err := os.ReadFile(filepath.Join(root, b.Path))
+	if err != nil || !strings.Contains(string(page), "The part it tests is gone.") {
+		t.Errorf("the page does not say it: %v\n%s", err, page)
+	}
+	if again, err := convert.Run(context.Background(), root, convert.Options{}); err != nil || len(again.Dropped) > 0 {
+		t.Errorf("the second time: %v %+v", err, again.Dropped)
+	}
+	if after, _ := os.ReadFile(filepath.Join(root, b.Path)); string(after) != string(page) {
+		t.Error("the second time changed the page")
 	}
 }
 

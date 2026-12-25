@@ -36,7 +36,6 @@ type Options struct {
 	Holds   []Held
 	Checks  []Rewrite
 	Answers []Answer
-	Altered string   // one of the Altered words; empty is AlteredOpen
 	Beside  []string // owner/name of neighbours that neither the register nor the roster lists
 }
 
@@ -56,9 +55,7 @@ func Run(ctx context.Context, root string, o Options) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := altered(t, o.Altered, rep); err != nil {
-		return nil, err
-	}
+	altered(t, rep)
 	if err := withdrawn(ctx, t, rep); err != nil {
 		return nil, err
 	}

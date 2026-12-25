@@ -61,7 +61,6 @@ var own = []struct {
 	{"scan-target", "owner/name of the repository the scan is committed to", false},
 	{"checks", "LIST=REVIEW,...: file with rewritten checks, and what a second reader said of them; repeatable", true},
 	{"holds", "file with the open remarks a person decided to hold briefs for; repeatable", true},
-	{"altered-checks", "open, unguarded or approved: which checks that came with the work, or changed after it, the merge of the conversion approves: none, those of briefs that ask for no person, or all", false},
 	{"answers", "verifyrun: file outside the repository in which a model answers the checks of its class; migrate: file with the answers that questions about briefs got before, repeatable", true},
 	{"neighbour", "owner/name of a repository that stands next to this one and that neither docs/streams/graph-repos.yaml nor the roster lists; repeatable", true},
 	{"for", "the person the run is made for, as the roster names them", false},

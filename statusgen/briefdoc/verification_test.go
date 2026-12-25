@@ -235,6 +235,15 @@ func TestVerificationDefinitionMatrix(t *testing.T) {
 		}
 	})
 
+	t.Run("a refusal names the text it is about", func(t *testing.T) {
+		for cell, want := range map[string]string{"`cmd: :`": "marked command : is ", "`cmd: # later`": "marked command # later is ", "`:`": "first span : is ", "`# later`": "first span # later is "} {
+			rows := CompileVerification("| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | " + cell + " | exit 0 |\n")
+			if len(rows) != 1 || !strings.HasPrefix(rows[0].ProseLed, want) {
+				t.Errorf("%s: %+v, want %q", cell, rows, want)
+			}
+		}
+	})
+
 	t.Run("shell-comment shared vectors", func(t *testing.T) {
 		var doc struct {
 			Vectors []struct {

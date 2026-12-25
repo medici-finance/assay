@@ -62,6 +62,7 @@ func TestWhatAListDoes(t *testing.T) {
 	words := Rewrite{Brief: "a/01", ID: "w", Do: "edit", Edit: edit("quick", "fast"), Why: "Said so.", By: 4}
 	with := func(e Rewrite, f func(*Rewrite)) Rewrite { f(&e); return e }
 	verdict := func(v string) func(*Rewrite) { return func(e *Rewrite) { e.verdict, e.review = v, "r" } }
+	withdrawal := Rewrite{Brief: "a/01", ID: "1", Src: row1, Do: "withdraw", Why: "The part\nit tests is gone.", verdict: "ok", review: "r"}
 	ruled := Rewrite{Brief: "a/01", ID: "r", Do: "ruling", Issue: 7, Link: "https://github.com/o/here/issues/7#issuecomment-12"}
 	var all strings.Builder
 	for _, c := range []struct {
@@ -146,6 +147,16 @@ func TestWhatAListDoes(t *testing.T) {
 		{"taken over by itself", nil, []Rewrite{changeTo("make y", func(e *Rewrite) { e.Do, e.Into = "merged", "1" })}},
 		{"taken over by none", nil, []Rewrite{changeTo("make y", func(e *Rewrite) { e.Do, e.Into = "merged", "8" })}},
 		{"taken over by one that the brief does not have", nil, []Rewrite{changeTo("make y", func(e *Rewrite) { e.ID = "8" }), {Brief: "a/01", ID: "2", Src: row2, Do: "merged", Into: "8", Why: "V."}}},
+		{"withdrawn", nil, []Rewrite{withdrawal}},
+		{"withdrawn, though an earlier list changed it", nil, []Rewrite{changeTo("make y"), withdrawal}},
+		{"withdrawn, and it was the last", func(t *tree.Tree) { b := t.ByID["a/01"]; b.Checks = b.Checks[:1] }, []Rewrite{withdrawal}},
+		{"withdrawn without a reason", nil, []Rewrite{with(withdrawal, func(e *Rewrite) { e.Why = " " })}},
+		{"withdrawn, and nobody else read it", nil, []Rewrite{with(withdrawal, func(e *Rewrite) { e.verdict, e.review = "", "" })}},
+		{"withdrawn, and its reader says hold", nil, []Rewrite{with(withdrawal, verdict("hold"))}},
+		{"withdrawn, though a person judges it", nil, []Rewrite{with(withdrawal, func(e *Rewrite) { e.ID, e.Src = "2", row2 })}},
+		{"withdrawn, though it asks for another", nil, []Rewrite{{Brief: "a/01", ID: "2", Src: row2, Do: "merged", Into: "1", Why: "V."}, changeTo("make y"), withdrawal}},
+		{"a part withdrawn", nil, []Rewrite{changeTo("", split), with(withdrawal, func(e *Rewrite) { e.ID = "1b" })}},
+		{"withdrawn from a brief that is done", func(t *tree.Tree) { t.ByID["a/01"].State.Status = fact.Done }, []Rewrite{withdrawal}},
 		{"added", nil, []Rewrite{addition}},
 		{"added with a reason", nil, []Rewrite{with(addition, func(e *Rewrite) { e.Why, e.By = "Because.", 4 })}},
 		{"added to a brief that is done", func(t *tree.Tree) { t.ByID["a/01"].State.Status = fact.Done }, []Rewrite{addition}},

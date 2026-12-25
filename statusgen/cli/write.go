@@ -541,7 +541,7 @@ func migrate(c *Call) int {
 			}
 			continue
 		}
-		r, err := convert.Run(c.Ctx, root, convert.Options{Dry: c.DryRun, Holds: holds, Checks: checks, Answers: answers, Altered: c.Text["altered-checks"], Beside: c.Many["neighbour"]})
+		r, err := convert.Run(c.Ctx, root, convert.Options{Dry: c.DryRun, Holds: holds, Checks: checks, Answers: answers, Beside: c.Many["neighbour"]})
 		if r != nil {
 			c.say("%s", r)
 		}

@@ -55,7 +55,7 @@ func commands() []Command {
 		{Name: "flip", Write: true, Flag: "auto-flip-model", Doc: "move every brief that has earned its next state", Run: autoFlip, Takes: "check dry-run actor offline"},
 		{Name: "reconcile", Write: true, Doc: "record the deliveries history proves; --apply writes them", Run: reconcile, Takes: "apply signed backfill token-file json offline dry-run actor"},
 		{Name: "regen", Write: true, Doc: "write the brief table of every stream README", Run: regen, Takes: "readmes offline dry-run"},
-		{Name: "migrate", Write: true, Doc: "change how the repository stores its facts: records-v1 or gitlab-anchors", Run: migrate, Args: 1, Takes: "altered-checks answers checks holds neighbour dry-run"},
+		{Name: "migrate", Write: true, Doc: "change how the repository stores its facts: records-v1 or gitlab-anchors", Run: migrate, Args: 1, Takes: "answers checks holds neighbour dry-run"},
 
 		{Name: "newbrief", Write: true, Doc: "write a new brief, its row and the edges back", Run: newBrief, Takes: "stream number title effort depends interactive regulatory customer irreversible " +
 			"sensitive-data gate verify-command shell offline dry-run schema reader-caps requires-milestone"},
@@ -78,7 +78,11 @@ func commands() []Command {
 		{Name: "help", Doc: "this text", Run: func(c *Call) int { c.Command = nil; c.help(commands()); return Yes }},
 	}
 	for _, r := range report.Table {
-		table = append(table, Command{Name: r.Name, Flag: r.Name, Doc: r.Doc, Write: r.Name == "roadmap", Run: answers(r.Name), Takes: window + " " + reportFlags[r.Name]})
+		run := answers(r.Name)
+		if r.Name == "intake-exits" {
+			run = intakeExits
+		}
+		table = append(table, Command{Name: r.Name, Flag: r.Name, Doc: r.Doc, Write: r.Name == "roadmap", Run: run, Takes: window + " " + reportFlags[r.Name]})
 	}
 	for name, to := range map[string]string{"trend": "verif-backlog", "intake-handoffs": "intake-exits"} {
 		table = append(table, Command{Name: name, Flag: name, Run: answers(to), Takes: window + " " + reportFlags[to]})

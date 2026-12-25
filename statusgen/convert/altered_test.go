@@ -10,22 +10,19 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/convert"
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gate"
 )
 
 func TestChecksThatChangedAfterTheWork(t *testing.T) {
 	const file = "docs/streams/demo/brief-01-a.md"
 	for name, c := range map[string]struct {
-		how      string
 		person   bool // the brief asks for one
 		changed  bool
 		approved bool
 	}{
-		"nothing said":            {"", false, true, false},
-		"open":                    {convert.AlteredOpen, false, true, false},
-		"approved":                {convert.AlteredApproved, true, true, true},
-		"unguarded":               {convert.AlteredUnguarded, false, true, true},
-		"unguarded, and it is":    {convert.AlteredUnguarded, true, true, false},
-		"approved, never changed": {convert.AlteredApproved, false, false, false},
+		"it asks for nobody":   {false, true, true},
+		"it asks for a person": {true, true, false},
+		"never changed":        {false, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := demo(t, "\n")
@@ -54,7 +51,7 @@ func TestChecksThatChangedAfterTheWork(t *testing.T) {
 			if c.changed {
 				save(file, strings.ReplaceAll(text, demoCommand, demoCommand+" -v"), "mend the check")
 			}
-			rep, err := convert.Run(context.Background(), root, convert.Options{Altered: c.how})
+			rep, err := convert.Run(context.Background(), root, convert.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,12 +60,9 @@ func TestChecksThatChangedAfterTheWork(t *testing.T) {
 				return e.Kind == fact.KApproval && e.Basis == fact.Imported && e.Note == fact.ChecksDigest(b.Checks) && e.Approval.Scope == "check-change" && e.Approval.Verdict == fact.Pass
 			})
 			i := slices.IndexFunc(rep.Altered, func(a convert.Altered) bool { return a.Brief == "demo/01" })
-			if marked != c.approved || (i >= 0) != c.changed || i >= 0 && rep.Altered[i].Approved != c.approved {
+			if marked != c.approved || (i >= 0) != c.changed || i >= 0 && (rep.Altered[i].Approved != c.approved || (rep.Altered[i].Line == gate.ApproveChecks(b)) == c.approved) {
 				t.Errorf("marked %v; %s; report %+v", marked, b.State.Status, rep.Altered)
 			}
 		})
-	}
-	if _, err := convert.Run(context.Background(), demo(t, "\n"), convert.Options{Altered: "yes"}); err == nil {
-		t.Error("it took a word that it does not know")
 	}
 }

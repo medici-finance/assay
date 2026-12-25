@@ -72,17 +72,20 @@ func (e Entry) split() (word, target string) {
 
 // became says what a triaged idea turned into; "" when the entry does not say it in a readable way.
 func (e Entry) became() (exit, artifact string) {
+	if !intakeID.MatchString(e.ID) {
+		return "", ""
+	}
 	word, target := e.split()
 	target = cmp.Or(e.field("scoped-to"), target)
 	issue := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(target), "issue"))
 	switch word {
 	case "scoped", "adopted":
 		switch {
-		case word == "scoped" && strings.HasPrefix(target, "F-") && slug(target[2:]):
+		case word == "scoped" && finding.MatchString(target):
 			return "finding", target
 		case word == "scoped" && strings.HasPrefix(issue, "#") && number(issue[1:]):
 			return "bug", issue
-		case slug(target):
+		case work.MatchString(target):
 			return "placeholder", target
 		}
 	case "decision-needed":
@@ -116,12 +119,13 @@ func intakeExits(x *Q) Obj {
 			continue
 		}
 		exit, artifact := e.became()
+		_, stamped := e.stamp()
 		row := Obj{{"item", e.ID}, {"exit", exit}, {"artifact", artifact}, {"opened", e.Date}, {"triaged", e.field("triaged")},
 			{"by", e.field("triaged-by")}, {"tier", e.field("triager-tier")}, {"handoff", e.field("handoff")}}
 		switch {
 		case exit == "":
 			n["unmapped"]++
-		case e.field("triaged") == "" || e.field("triaged-by") == "" || e.field("triager-tier") == "":
+		case !stamped:
 			n["unstamped"]++
 		default:
 			n["stamped"]++

@@ -241,3 +241,33 @@ func TestChecksChangedAfterWorkElsewhere(t *testing.T) {
 		}
 	}
 }
+
+// The conversion may say so itself only where no person is asked for.
+func TestWhereTheConversionMaySettle(t *testing.T) {
+	for name, c := range map[string]struct {
+		brief func(b *tree.Brief)
+		note  func(b *tree.Brief) string
+		later bool
+		code  string
+	}{
+		"nobody is asked for": {nil, func(b *tree.Brief) string { return ChecksDigest(b.Checks) }, false, ""},
+		"a person is":         {guardedBrief, func(b *tree.Brief) string { return ChecksDigest(b.Checks) }, false, "basis-not-on-base"},
+		"about other checks":  {nil, func(*tree.Brief) string { return ChecksDigest(nil) }, false, "basis-not-on-base"},
+		"after conversion":    {nil, func(b *tree.Brief) string { return ChecksDigest(b.Checks) }, true, "basis-not-on-base"},
+	} {
+		w := newWorld()
+		w.brief("1", c.brief)
+		w.Streams[0].Native = c.later
+		w = w.branch()
+		w.Streams[0].Native = true
+		b := w.ByID["x/1"]
+		b.Events = append(b.Events, fact.Event{V: 1, Brief: b.ID, Kind: fact.KApproval, Basis: fact.Imported, Note: c.note(b), Src: "docs/streams/x/records/1/import.jsonl",
+			Approval: &fact.Approval{Scope: scopeCheckChange, Verdict: fact.Pass}})
+		w.fold()
+		if c.code == "" {
+			onlyConversion(t, w)
+		} else {
+			t.Run(name, func(t *testing.T) { stopped(t, w, c.code) })
+		}
+	}
+}

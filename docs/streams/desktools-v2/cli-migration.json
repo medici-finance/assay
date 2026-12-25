@@ -682,7 +682,7 @@
       "parser": "map from verb to function, one Go FlagSet per verb in workflow/contract",
       "complexity": "simple",
       "basis": "44 LOC, 4 verbs, 10 flags at c6ce0e345eb3",
-      "owner": "desktools-v2/84",
+      "owner": "desktools-v2/85",
       "state": "pending"
     },
     {
@@ -2721,6 +2721,22 @@
       "owner": "statusgen/36",
       "state": "exempt",
       "reason": "CI and release-gate helper that provides the v1.0.52 statusgen baseline (checksum-verified download, or a source build at the pinned commit) as SG_OLD_BIN for the statusgen/36 witness skew tests (#4459); never installed as an operator CLI; retires with those skew tests"
+    },
+    {
+      "executable": "landing.sh",
+      "path": "statusgen/landing.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "repo tooling; the board jobs source it from the checkout",
+      "consumers": [
+        "ci/staged-workflows/assay-statusgen.yml"
+      ],
+      "parser": "none; functions with positional arguments, no shebang, never executed as a command",
+      "complexity": "simple",
+      "basis": "80 lines with the rebuilt statusgen",
+      "owner": "derived-board/09",
+      "state": "exempt",
+      "reason": "the step of the reconcile and the model-autoflip job that judges the commit they put on main and leaves out only the brief that a lint problem is about; never installed as an operator CLI; retires when statusgen makes the landing commit itself"
     },
     {
       "executable": "aggregate.py",

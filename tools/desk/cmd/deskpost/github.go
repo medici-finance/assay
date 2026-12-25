@@ -426,7 +426,7 @@ func (c *ghClient) send(method, path string, in, out any, allowRemint bool) (htt
 	if err != nil {
 		return nil, deskkit.Unverifiable(fmt.Sprintf("%s %s failed", method, path), err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, rerr := deskkit.ReadForgeBody(resp, method+" "+path, out != nil)
 	if rerr != nil {
 		return nil, rerr

@@ -18,7 +18,7 @@ func reworded(id string) fact.Event {
 }
 
 // approveNow is a yes to the checks as they stand.
-func approveNow(w *world, b *tree.Brief, by fact.Actor) { w.say(b, by, approveChecks(b)) }
+func approveNow(w *world, b *tree.Brief, by fact.Actor) { w.say(b, by, ApproveChecks(b)) }
 
 func TestARunIsAsOldAsTheChecksItAnswered(t *testing.T) {
 	for id, code := range map[string]string{"1": "check-stale", "": "check-stale", "2": ""} {

@@ -1077,7 +1077,7 @@ func (g *Gate) Rework(b *tree.Brief) (Rework, []Reason) {
 	if len(why) > 0 {
 		return Rework{}, why
 	}
-	out := Rework{Delivered: s.was != nil && s.isDelivered(s.was), Edits: s.reworked(), Approve: approveChecks(b), Issue: s.issue()}
+	out := Rework{Delivered: s.was != nil && s.isDelivered(s.was), Edits: s.reworked(), Approve: ApproveChecks(b), Issue: s.issue()}
 	out.Fixed = s.was != nil && s.fixed()
 	out.Human = !s.agentsMay(out.Edits)
 	for _, d := range out.Edits {
@@ -1088,8 +1088,8 @@ func (g *Gate) Rework(b *tree.Brief) (Rework, []Reason) {
 	return out, nil
 }
 
-// approveChecks is the comment that approves the checks of b as they are now, and no others.
-func approveChecks(b *tree.Brief) string {
+// ApproveChecks is the comment that approves the checks of b as they are now, and no others.
+func ApproveChecks(b *tree.Brief) string {
 	return "approve " + string(b.ID) + " " + scopeCheckChange + " " + ChecksDigest(b.Checks)
 }
 

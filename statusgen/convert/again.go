@@ -92,6 +92,11 @@ func hasChecks(b *tree.Brief, e Rewrite, ids []string) func(*tree.Tree) bool {
 				return false
 			}
 		}
+		if e.Do == "withdraw" {
+			return find(now.Checks, e.ID) == nil && slices.ContainsFunc(now.Events, func(x fact.Event) bool {
+				return x.Kind == fact.KCheckChange && x.Change != nil && x.Change.Check == e.ID && x.Change.New == ""
+			})
+		}
 		return len(ids) > 0 || e.Do == "merged" && find(now.Checks, e.ID) == nil && find(now.Checks, e.Into) != nil
 	}
 }

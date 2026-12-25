@@ -84,9 +84,15 @@ var clock = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 // run is one command line; the clock moves on with each.
 func (r repo) run(args ...string) (code int, out, errs string) {
 	r.Helper()
+	return r.runIn(nil, args...)
+}
+
+func (r repo) runIn(extra []string, args ...string) (code int, out, errs string) {
+	r.Helper()
 	*r.now = r.now.Add(time.Second)
 	var o, e bytes.Buffer
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_CONFIG_NOSYSTEM=1", "ASSAY_SERVICE_TARGET=" + os.Getenv("ASSAY_SERVICE_TARGET")}
+	env = append(env, extra...)
 	if *r.me != "" {
 		env = append(env, "GITHUB_ACTOR=eve")
 	}

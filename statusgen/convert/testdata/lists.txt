@@ -296,6 +296,59 @@ left: a/01 check 1: no rewritten check takes its questions over
 left: a/01 check 2: no rewritten check takes its questions over
 left: a/01 check 8: the brief no longer has the row it was written from
 
+# withdrawn
+0 rewritten, 0 added, 0 stuck, 0 unread
+event 1 old-none 12:00 Withdrawn. The part
+it tests is gone.
+gone 1
+wrote docs/streams/a/brief-01.md
+
+# withdrawn, though an earlier list changed it
+0 rewritten, 0 added, 0 stuck, 0 unread
+event 1 old-none 12:00 Withdrawn. The part
+it tests is gone.
+gone 1
+wrote docs/streams/a/brief-01.md
+
+# withdrawn, and it was the last
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: it is the last check of the brief: withdraw the brief, or say what else shows that its work is done
+
+# withdrawn without a reason
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: it does not say why the check is withdrawn
+
+# withdrawn, and nobody else read it
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: nobody else has read why the check is withdrawn
+
+# withdrawn, and its reader says hold
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 1: its reviewer holds it back
+
+# withdrawn, though a person judges it
+0 rewritten, 0 added, 0 stuck, 0 unread
+left: a/01 check 2: a person judges it, and that may not change here
+
+# withdrawn, though it asks for another
+1 ci run=make y
+2 rewritten, 0 added, 0 stuck, 2 unread
+event 1 old-new 12:00 W.
+event 2 old-none 12:00 Check 1 asks its questions now. V.
+gone 2
+left: a/01 check 1: it asks the questions of another check too
+
+# a part withdrawn
+1 ci run=make y
+1 rewritten, 0 added, 0 stuck, 1 unread
+1b model target=Is it good?
+event 1 old-new 12:00 W.
+event 1b none-new 12:00 W.
+left: a/01 check 1b: it is a part that an entry of the lists made: change that entry
+
+# withdrawn from a brief that is done
+0 rewritten, 0 added, 0 stuck, 0 unread
+
 # added
 0 rewritten, 1 added, 0 stuck, 1 unread
 3 model target=Two words?

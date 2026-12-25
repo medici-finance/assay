@@ -150,3 +150,13 @@ func TestPublicationHandoffRun(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 }
+
+// TestPublicationHandoffChecker is the deskdispatch that statusgen asks for the admission of that run.
+func TestPublicationHandoffChecker(t *testing.T) {
+	at := slices.Index(os.Args, "--")
+	if at < 0 || len(os.Args) != at+7 {
+		t.Skip("companion to TestDispatchPublicationHandoff")
+	}
+	deskkit.SetGitHubCustodyMinter(func(string, deskkit.ForgeRepo) (string, string, error) { return ghStampToken, os.Args[at+1], nil })
+	os.Exit(run(os.Args[at+2:]))
+}

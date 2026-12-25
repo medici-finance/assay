@@ -167,6 +167,13 @@ func (c *Call) takeOver() int {
 	}
 	r := c.runner(t.Root, nil, nil)
 	r.Name, r.Beside = neighbours(c.Ctx, t)
+	in, err := c.admitted(t.Root, string(o.Brief))
+	if err == nil {
+		err = in.binds(b, &runner.Request{Commit: o.Commit, At: map[string]string{}}, r.Beside)
+	}
+	if err != nil {
+		return c.fail("%v", err)
+	}
 	said, err := c.answers(t, r, o.Commit, b.Checks, ordered)
 	if err != nil {
 		return c.fail("--answers: %v", err)

@@ -114,7 +114,7 @@ func danglingCommit(root, parent, name, email string, edits []boardEdit) (string
 	if err != nil {
 		return fail("temp dir", err)
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	env := append(os.Environ(),
 		"GIT_INDEX_FILE="+filepath.Join(tmp, "index"),
 		"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email,

@@ -39,15 +39,23 @@ func TestALostEntryStopsTheConversion(t *testing.T) {
 	}
 }
 
-func TestNoSettingApprovesWhatNobodyCouldCompare(t *testing.T) {
-	b := &tree.Brief{ID: "demo/01"}
+func TestWhatTheMergeApproves(t *testing.T) {
 	found, why := []gate.Unsettled{{Check: "1", Brought: true}, {Check: "2", Brought: true, Since: true}}, []gate.Reason{{Detail: "it cannot be read"}}
-	for _, how := range []string{AlteredOpen, AlteredUnguarded, AlteredApproved} {
-		if a := judge(b, found, why, how); a == nil || a.Approved || a.Why == "" || a.Brought != 2 || a.Since != 1 {
-			t.Errorf("%s: %+v", how, a)
+	for name, c := range map[string]struct {
+		b    tree.Brief
+		why  []gate.Reason
+		want bool
+	}{
+		"it asks for nobody":   {tree.Brief{Gate: "model"}, nil, true},
+		"it asks for a person": {tree.Brief{Gate: "human"}, nil, false},
+		"it has a risk":        {tree.Brief{Gate: "model", Risk: fact.Risk{Irreversible: true}}, nil, false},
+		"nobody could compare": {tree.Brief{Gate: "model"}, why, false},
+	} {
+		if a := judge(&c.b, found, c.why); a == nil || a.Approved != c.want || (a.Why != "") != (c.why != nil) || a.Brought != 2 || a.Since != 1 {
+			t.Errorf("%s: %+v", name, a)
 		}
 	}
-	if a := judge(b, nil, nil, AlteredApproved); a != nil {
+	if a := judge(&tree.Brief{}, nil, nil); a != nil {
 		t.Errorf("nothing to approve: %+v", a)
 	}
 }

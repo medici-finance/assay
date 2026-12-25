@@ -47,8 +47,6 @@ func noWayBack(m meta) bool { return isDeploy(m) && with(m, "rollback", "none-ac
 
 func ackShape(s string) bool { return leadsWithDate(s) && strings.TrimSpace(s[10:]) != "" }
 
-var triagers = oneOf("the-desk", "worker-desk", "review-desk", "verify-desk", "intake-desk", "driver")
-
 // registers is one row per register: where its entries are, what they carry, how they begin.
 var registers = []struct {
 	name    string
@@ -71,8 +69,8 @@ var registers = []struct {
 	{"intake", func(r *tree.Registers) []tree.Record { return r.Intake }, append(dated("I"),
 		field{key: "disposition", must: true},
 		field{key: "triaged", is: dateOrTime, want: "YYYY-MM-DD or an RFC 3339 time"},
-		field{key: "triaged-by", enum: triagers, want: "a role, not a person: one of " + quoteList(triagers)},
-		field{key: "triager-tier", enum: oneOf("any", "strong")},
+		field{key: "triaged-by", enum: tree.Triagers(), want: "a role, not a person: one of " + quoteList(tree.Triagers())},
+		field{key: "triager-tier", enum: tree.Tiers()},
 	), true},
 	{"requirements", func(r *tree.Registers) []tree.Record { return r.Requirements }, append(dated("REQ"),
 		field{key: "asked-by", must: true},

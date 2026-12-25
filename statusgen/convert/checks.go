@@ -30,7 +30,7 @@ type Rewrite struct {
 	Brief     fact.ID       `json:"brief"`
 	ID        string        `json:"id"`
 	Src       string        `json:"src"`
-	Do        string        `json:"do"` // expect, command, person, split, merged, stuck, add, edit, ruling
+	Do        string        `json:"do"` // expect, command, person, split, merged, withdraw, stuck, add, edit, ruling
 	Class     string        `json:"class"`
 	Run       string        `json:"run"`
 	Expect    []fact.Expect `json:"expect"`
@@ -153,6 +153,7 @@ func ReadChecks(arg string) (out []Rewrite, err error) {
 		}
 	}
 	for i := range out {
+		do := out[i].Do
 		v, ok := of[key{out[i].Brief, out[i].ID}]
 		if ok && v.Verdict == "fixed" && v.Entry != nil {
 			if v.Entry.Brief != out[i].Brief || v.Entry.ID != out[i].ID {
@@ -165,6 +166,9 @@ func ReadChecks(arg string) (out []Rewrite, err error) {
 		out[i].list, out[i].review = list, v.file
 		if ok {
 			out[i].verdict = cmp.Or(v.Verdict, "none")
+		}
+		if out[i].Do == "withdraw" && do != "withdraw" {
+			out[i].verdict = "" // the reader's own idea, which nobody else has read
 		}
 	}
 	return out, nil
@@ -288,6 +292,9 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 					}
 				}
 				rep.took(e)
+				if e.Do == "withdraw" {
+					rep.Dropped = append(rep.Dropped, fmt.Sprintf("%s check %s, whose last result was: %s", e.Brief, e.ID, d.State.Result[e.ID].Result))
+				}
 				if e.Do != "add" && !slices.ContainsFunc(words, func(o Rewrite) bool { return o.Brief == e.Brief && o.ID == e.ID }) {
 					words = append(words, e)
 				}
@@ -347,6 +354,9 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 			return nil, err
 		}
 		d.finish(latest(t, d.Brief))
+		if s := d.withdrawn(); s != "" {
+			texts[d.Path] = strings.TrimRight(texts[d.Path], "\n") + "\n" + s
+		}
 	}
 	for _, r := range results {
 		var ids []string
@@ -385,7 +395,7 @@ func (r *Report) took(e Rewrite) {
 	r.decided(e, "check "+e.ID)
 	if e.Do == "add" {
 		r.Added++
-	} else {
+	} else if e.Do != "withdraw" {
 		r.Rewritten++
 	}
 	if e.review == "" {
@@ -457,6 +467,11 @@ func (d *draft) change(e Rewrite, into []Rewrite) (why string) {
 			return "no rewritten check takes its questions over"
 		}
 		e.Why = "Check " + e.Into + " asks its questions now. " + e.Why
+	} else if e.Do == "withdraw" {
+		if why := d.keeps(e); why != "" {
+			return why
+		}
+		e.Why = "Withdrawn. " + strings.TrimSpace(e.Why)
 	} else if next, why = e.apply(d.now[i], d.person(e.ID)); why != "" {
 		return why
 	}
@@ -481,6 +496,40 @@ func (d *draft) change(e Rewrite, into []Rewrite) (why string) {
 		d.gone[e.ID] = e
 	}
 	return ""
+}
+
+// keeps says why the check of e may not be withdrawn. Without it the brief asks for less, so somebody
+// besides its author has to have read why.
+func (d *draft) keeps(e Rewrite) string {
+	switch {
+	case strings.TrimSpace(e.Why) == "":
+		return "it does not say why the check is withdrawn"
+	case e.verdict == "":
+		return "nobody else has read why the check is withdrawn"
+	case d.person(e.ID):
+		return "a person judges it, and that may not change here"
+	case d.by[e.ID].from != "":
+		return "it is a part that an entry of the lists made: change that entry"
+	case slices.ContainsFunc(slices.Collect(maps.Values(d.gone)), func(o Rewrite) bool { return o.Do == "merged" && o.Into == e.ID }):
+		return "it asks the questions of another check too"
+	case len(d.now) == 1:
+		return "it is the last check of the brief: withdraw the brief, or say what else shows that its work is done"
+	}
+	return ""
+}
+
+// withdrawn is what the page says of the checks that were withdrawn. Their rows are in its records.
+func (d *draft) withdrawn() string {
+	out := ""
+	for _, c := range d.was {
+		if e, ok := d.gone[c.ID]; ok && e.Do == "withdraw" {
+			out += "- **Check " + c.ID + ":** " + strings.Join(strings.Fields(strings.TrimPrefix(e.Why, "Withdrawn. ")), " ") + "\n"
+		}
+	}
+	if out == "" {
+		return ""
+	}
+	return "\n## Withdrawn checks\n\nNobody has to do these any more, and none of them counts as passed.\n\n" + out
 }
 
 // person: the brief itself gives the check to a person, or the check it was split from.

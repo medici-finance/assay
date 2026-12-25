@@ -271,7 +271,7 @@ func installHooks(dir, own, targetOS string, force bool, stderr io.Writer) int {
 		shared, open, err = repo.cover(targetOS, guard, force)
 	}
 	for _, p := range append(installed, shared...) {
-		fmt.Fprintf(stderr, "deskpushguard hook-install: wrote %s\n", p)
+		_, _ = fmt.Fprintf(stderr, "deskpushguard hook-install: wrote %s\n", p)
 	}
 	if err != nil {
 		return fail(err)
@@ -280,7 +280,7 @@ func installHooks(dir, own, targetOS string, force bool, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "deskpushguard hook-install: kept %s: it runs the guard from %s; pass --force to replace it\n", filepath.Join(dir, "pre-push"), deskkit.DefaultDeskToolsBin)
 	}
 	if len(installed)+len(shared) == 0 {
-		fmt.Fprintf(stderr, "deskpushguard hook-install: %s already carries the deskpushguard hook(s) (idempotent skip)\n", dir)
+		_, _ = fmt.Fprintf(stderr, "deskpushguard hook-install: %s already carries the deskpushguard hook(s) (idempotent skip)\n", dir)
 	}
 	if len(open) > 0 {
 		abs, _ := filepath.Abs(dir)

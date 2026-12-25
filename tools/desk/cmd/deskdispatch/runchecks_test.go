@@ -75,7 +75,7 @@ func TestRunChecks(t *testing.T) {
 				return
 			}
 			argv := strings.Join(ran.Args, " ")
-			if !strings.Contains(argv, "statusgen verifyrun example-stream/14 ") || !strings.Contains(argv, "--rows 1,2") || !strings.Contains(argv, "--answers "+here+"/answers.json") {
+			if !strings.Contains(argv, "statusgen verifyrun --root "+root+" --brief "+brief+" ") || !strings.Contains(argv, "--rows 1,2") || !strings.Contains(argv, "--answers "+here+"/answers.json") {
 				t.Error(argv)
 			}
 			where, beside, roots := root, strings.Contains(argv, "--beside agents@"+work), ""
@@ -87,7 +87,7 @@ func TestRunChecks(t *testing.T) {
 			if c.version == 2 {
 				where = briefs
 			}
-			if ran.Dir != where || !strings.Contains(argv, "--root "+where+" ") || beside != (c.version == 2) || (roots == "example-org/agents="+root) != (c.version == 2) {
+			if ran.Dir != where || beside != (c.version == 2) || (roots == "example-org/agents="+root) != (c.version == 2) {
 				t.Errorf("in %s with %s: %s", ran.Dir, roots, argv)
 			}
 			tiers := slices.DeleteFunc(slices.Clone(ran.Env), func(kv string) bool {
