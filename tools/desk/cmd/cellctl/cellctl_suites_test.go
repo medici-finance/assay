@@ -193,7 +193,7 @@ func desksuperviseBinary(t *testing.T) string {
 
 // TestDrainLiveShellSuite runs tools/cellctl/tests/drain-live.test.sh against the Go binary: a
 // drain of a really running house cell in a tmux server of the suite's own, with stand-in desks
-// and one fixture claim, then `up` again (desk-containers/18). It runs twice: started from a
+// and one fixture claim, then `up` again (#5472). It runs twice: started from a
 // throwaway folder without a UTF-8 locale, and from inside this checkout with one. This checkout
 // turns the desk tools on, so a desksupervise started in it wants the checkout's own roster.
 //

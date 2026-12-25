@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# drain-live.test.sh — `cellctl drain` against a really running house cell (desk-containers/18).
+# drain-live.test.sh — `cellctl drain` against a really running house cell (#5472).
 #
 # A disposable house cell is brought up by the real cellctl in a real tmux server of its own. Its
 # five desks are stand-ins: a `claude` stub that boots, reads its handoff record, idles, and on the
