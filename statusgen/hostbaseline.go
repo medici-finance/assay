@@ -116,6 +116,9 @@ func (h *hostBaseline) recheck(ff map[string]failFirst, risky map[string]bool) e
 	if why != "" || !transition || descriptor != h.descriptor || !reflect.DeepEqual(fresh, h.plan) {
 		return fmt.Errorf("protected comparison plan or approval changed: %s", why)
 	}
+	if pg27Pinned(*h) {
+		return pg27Intact(*h, ff, risky)
+	}
 	return baselineLogsIntact(h.logs, ff, risky)
 }
 

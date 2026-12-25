@@ -36,7 +36,7 @@ consumers:
   - "tools/desk/cmd/deskdispatch/references/worker-prompt-objective.md (new kit): fixed-here"
   - "tools/desk/cmd/deskdispatch/references/common-clauses.md: fixed-here (extraction markers only; common-clause guard prose is unchanged)"
   - "plugins/assay/skills/worker-desk/SKILL.md: out-of-scope (no skill-body change in this brief; adoption is a separate brief citing the report)"
-version: 1
+version: 2
 id: eb82d786-ffc7-46d0-ae5e-98172a4b78f9
 ---
 
@@ -94,7 +94,7 @@ facts:
 | # | Command | Expect | Class |
 |---|---------|--------|-------|
 | 1 | `cd tools/desk && GOWORK=off go run ./cmd/deskdispatch --kits` | exit 0; output contains `worker-objective` | check |
-| 2 | `bash -o pipefail -c 'cd tools/desk && GOWORK=off GOPROXY=off go run ./cmd/deskdispatch assay/desk-supervision/08 --dry-run --kit worker-objective --root ../.. \| grep -F "KUBECONFIG=/dev/null" >/dev/null'` | exit 0 (common clauses present; producer failure is retained) | check |
+| 2 | `bash -o pipefail -c 'd="$(mktemp -d)" && mkdir "$d/tools" && touch "$d/tools/dispatch-claim.sh" && cd tools/desk && GOWORK=off GOPROXY=off go run ./cmd/deskdispatch assay/desk-supervision/08 --dry-run --kit worker-objective --root ../.. --repo medici-finance/assay --claim-root "$d" \| grep -F "KUBECONFIG=/dev/null" >/dev/null'` | exit 0 (common clauses present; producer failure is retained) | check |
 | 3 | `cd tools/desk/cmd/deskdispatch/references && awk '/<!-- common-clauses:begin -->/,/<!-- common-clauses:end -->/' worker-prompt-objective.md \| diff - common-clauses.md` | exit 0 (byte-identical inclusion) | check |
 | 4 | `ls tools/skillbench/fixtures/worker-kit/ \| wc -l` | output is `5` | check |
 | 5 | `bash docs/streams/desk-supervision/verify.d/08-reduction.sh` | exit 0; output contains `Safety floor (task-check pass rate): held` | check |

@@ -14,7 +14,7 @@ risk: {"regulatory": "no", "customer": "no", "irreversible": "no", "sensitive-da
 issues: [2111]
 schema: "brief-v2"
 outcome: none
-version: 1
+version: 2
 id: "d0adfaf6-22bb-4e59-a177-3d27d14ecd30"
 authored: "2026-10-04 by desktools-v2/15"
 sources:
@@ -90,7 +90,7 @@ they already exist.
 | 6 | check | `cd qualgen && GOOS=windows go vet .` | exit 0; the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here) |
 | 7 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package |
 | 8 | check | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every inherited floor seed still runs and passes |
-| 9 | check | `statusgen --root . --consumers` | exit 0; no declared consumer routing disproved by the change |
+| 9 | check | `jq -e 'any(.entrypoints[]; .path == "qualgen" and .owner == "desktools-v2/19" and .state == "migrated")' docs/streams/desktools-v2/cli-migration.json && o=$(statusgen --root . --consumers --brief desktools-v2/19 --delivery 8122f1904aab39784fcd40ab2ed8aab9e30945f9 --base 5a657ba5824d435edfc533bc4da4d850fd23335c); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 1 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | exit 0; no declared consumer routing disproved by the change |
 
 ## Pre-mortem
 

@@ -185,7 +185,7 @@ could-not-check until an authorized online reader supplies it).
 | State | When | Scheduling effect |
 |---|---|---|
 | **hold** | a complete receipt whose wake condition is not met | a VISIBLE `wait` row naming the blocker + next actor; excluded from costly dispatch |
-| **fire** | the wake condition was met (input/Verify-def changed, possibly with the tool too; action completed, deadline reached, explicit recheck) | dispatch the affected work |
+| **fire** | the wake condition was met (input/Verify-def changed, possibly with the tool too, unless `docs/verify-wake.md` holds a source-only change behind its blocker; action completed, deadline reached, explicit recheck) | dispatch the affected work |
 | **could-not-check** | a declared input could not be read | surfaced as could-not-check — never rounded up to unchanged, never an empty queue or a pass |
 | **unclassified** | a legacy or incomplete receipt (missing schema/id, unknown vocabulary, or an empty input scope for `relevant-input-changed`) | eligible for exactly one ordinary classification pass; never a fabricated hold |
 
