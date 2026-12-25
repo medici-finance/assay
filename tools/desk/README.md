@@ -5712,6 +5712,13 @@ landing with no pre-commit check that the landed content was clean:
   is a brief already on the branch, its text outside `## Evidence` must equal the branch's copy, or
   the landing is refused before the write. A run admitted on an older version of the brief therefore
   cannot put the old text back; land its rows with `--brief-path` (#9565).
+- **Removed lines.** Without `--brief-path`, a landing on a brief must still hold every non-blank
+  line the branch's copy holds under `## Evidence`, and a landing on a stream `README.md` with no
+  briefs-table markers must still hold every non-blank line of the branch's copy. Lines are compared
+  whole, so an edited line counts as removed, and an equal row count does not satisfy it. On such a
+  README, `--row <first cell>` permits the named row's table line to change, not to disappear.
+  Otherwise the landing is refused before the write. `--allow-shrink` is the explicit way past this
+  refusal; it does not lift the **Stale brief** one (#9677).
 - **statusgen PROBLEM-diff.** Before the write, `deskevidence` runs the pinned
   `statusgen --root <dir> --lint` against the landing worktree (`--root` when given, the
   process cwd otherwise) as it stands, stages the pending write locally, runs `--lint`
@@ -6068,8 +6075,8 @@ occurrence of each marker literal — and each marker must stand alone on its li
 treated as table-less, so a drifted or mangled marker cannot silently disarm the guard.
 `TestRowScopeMarkersMatchStatusgen` pins the literals to `statusgen/readmetable.go`. A target
 whose remote content carries no marker at all — or a non-README file that merely quotes them —
-is unaffected by any of this: exactly today's whole-file behaviour, brief-path merges and
-`.jsonl` sidecars included.
+is not rebased: brief-path merges and `.jsonl` sidecars behave as before, and a whole-file landing
+is subject to the **Removed lines** refusal above.
 
 The guard is enforced **twice**, the same two-layer shape as the `--append-only` shrink guard
 above: the pre-check builds the rebase against the fetch already in hand, and the write op

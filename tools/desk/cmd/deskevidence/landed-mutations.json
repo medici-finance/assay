@@ -9,12 +9,6 @@
   },
   "mutations": [
     {
-      "name": "second caller direct record drops parent",
-      "file": "cmd/deskevidence/deskevidence.go",
-      "old": "writeInput.ExpectedHead = landedHead",
-      "new": "writeInput.ExpectedHead = \"\""
-    },
-    {
       "name": "immutable caller drops parent",
       "file": "cmd/deskevidence/outcomerecord.go",
       "old": "ExpectedHead: landedHead,",
@@ -43,12 +37,6 @@
       "file": "cmd/deskevidence/outcomerecord.go",
       "old": "false, fg, fr, branch, receipt)",
       "new": "false, fg, fr, branch, deskkit.VerifierReceipt{})"
-    },
-    {
-      "name": "second caller drops cross-repository receipt",
-      "file": "cmd/deskevidence/deskevidence.go",
-      "old": "remoteExists, fg, fr, branch, receipt)",
-      "new": "remoteExists, fg, fr, branch, deskkit.VerifierReceipt{})"
     },
     {
       "name": "whole parent condition dropped",

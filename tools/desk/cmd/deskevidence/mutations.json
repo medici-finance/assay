@@ -768,6 +768,48 @@
       "file": "cmd/deskevidence/deskevidence.go",
       "old": "\tif *briefPath == \"\" && remoteExists {\n\t\tif err := refuseStaleBrief(",
       "new": "\tif false && *briefPath == \"\" && remoteExists {\n\t\tif err := refuseStaleBrief("
+    },
+    {
+      "name": "#9677: a whole-file landing drops Evidence rows the branch gained",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "\t\tif !*allowShrink {\n\t\t\tif err := refuseDroppedLines(",
+      "new": "\t\tif false && !*allowShrink {\n\t\t\tif err := refuseDroppedLines("
+    },
+    {
+      "name": "#9677: an attested brief with an unrecognised file name is not read as a brief",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "return isBriefFile(clean) || clean == deskkit.CleanRepoPath(receipt.Binding.Brief)",
+      "new": "return isBriefFile(clean)"
+    },
+    {
+      "name": "#9677: the records refusal reads a backslash as a name byte only",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "under(path.Clean(targetRepoPath)) || under(deskkit.CleanRepoPath(targetRepoPath))",
+      "new": "under(path.Clean(targetRepoPath))"
+    },
+    {
+      "name": "#9677: a stream index without table markers loses lines the branch gained",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "case path.Base(deskkit.CleanRepoPath(target)) == \"README.md\" && !hasTableMarkers(remote):",
+      "new": "case false && path.Base(deskkit.CleanRepoPath(target)) == \"README.md\" && !hasTableMarkers(remote):"
+    },
+    {
+      "name": "#9677: a named row may be removed, not only edited",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "ok && edited[key] {",
+      "new": "ok && named[key] {"
+    },
+    {
+      "name": "#9677: one named row excuses every dropped line under its key",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "\t\t\tdelete(edited, key)\n",
+      "new": ""
+    },
+    {
+      "name": "#9677: one copy of a repeated line stands for both",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "\t\t\tspare[line]--\n",
+      "new": ""
     }
   ]
 }

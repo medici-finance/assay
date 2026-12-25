@@ -114,9 +114,13 @@ is unaffected by any of this.
 
 When --brief-path is given, the evidence content (from --evidence-file) is appended
 to the brief file at --brief-path in the Evidence section, and THAT file is committed.
-Otherwise the file at --evidence-file is committed as-is. Two targets are refused there: any
-path in the outcome records directory (use --outcome-record), and a brief whose text
-outside ## Evidence differs from the target branch's copy (use --brief-path).
+Otherwise the file at --evidence-file is committed as-is. Refused there: any path in the
+outcome records directory (use --outcome-record); a brief whose text outside ## Evidence
+differs from the target branch's copy (use --brief-path); and a landing that would remove
+what that copy holds, namely any line under a brief's ## Evidence, or any line of a
+README.md with no Briefs table except the table line of a row named with --row. A line
+edited in place counts as removed. --allow-shrink permits a removal that is intended; it
+never lifts the outside-Evidence refusal.
 
 The target path (--brief-path when set, --evidence-file otherwise) must resolve under
 docs/streams/, and the landing must not introduce any statusgen PROBLEM (checked via
