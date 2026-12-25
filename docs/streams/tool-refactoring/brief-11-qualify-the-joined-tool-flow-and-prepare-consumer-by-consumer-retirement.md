@@ -3,7 +3,7 @@ brief: assay:assay:tool-refactoring:11
 title: "Qualify the joined tool flow and prepare consumer-by-consumer retirement"
 why: "Individual packages can pass while the dispatch-to-Evidence path still fails or a consumer runs an incompatible binary. Joined adapter qualification and explicit retirement evidence make the refactor usable through the existing release owners."
 wave: 3
-depends: ["tool-refactoring/02", "tool-refactoring/04", "tool-refactoring/05", "tool-refactoring/07", "tool-refactoring/09", "tool-refactoring/10", "statusgen/37"]
+depends: ["tool-refactoring/02", "tool-refactoring/04", "tool-refactoring/05", "tool-refactoring/07", "tool-refactoring/09", "tool-refactoring/10"]
 unblocks: []
 effort: M
 gate: human
@@ -40,6 +40,9 @@ decision-trigger: start
 ---
 
 # Brief 11 — Qualify the joined tool flow and prepare consumer-by-consumer retirement
+
+> **Link cut 2026-12-25.** This brief no longer waits for statusgen/37, which is withdrawn. The
+> retained work that the text below lists no longer includes it.
 
 ## Context
 

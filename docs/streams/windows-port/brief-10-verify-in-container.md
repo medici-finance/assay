@@ -18,6 +18,7 @@ depends: ["windows-port/03", "windows-port/04"]
 unblocks: []
 effort: M
 gate: human
+decision-issue: 9778
 gate-why: >-
   Adds a CI job under a security-classified workflow path: the leg is staged at
   ci/staged-workflows/windows-ci-leg.yml and a maintainer promotes it into .github/workflows/,
@@ -33,7 +34,10 @@ gate-why: >-
 risk: {regulatory: no, customer: no, irreversible: yes, sensitive-data: no}
 design: DR-verify-in-container
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "The --in-container start of verifyrun does not exist in the rebuilt statusgen (medici-finance/assay#9769), which runs single checks in a container instead; nobody has tried that on Windows yet."
 authored: 2026-09-21 by windows-port authoring session
 exec-tier: strong
 exec-tier-why: >-
@@ -63,6 +67,14 @@ id: dc58ba3f-4326-430a-b183-2a37d3843290
 ---
 
 # Brief 10 — Verify in the harness container: the supported execution-witness runner on Windows
+
+> **Withdrawn 2026-12-25.** The --in-container start of verifyrun does not exist in the rebuilt
+> statusgen (medici-finance/assay#9769), which runs single checks in a container instead; nobody
+> has tried that on Windows yet. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 

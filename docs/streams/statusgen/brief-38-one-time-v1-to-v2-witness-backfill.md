@@ -4,12 +4,16 @@ title: "One-time v1-to-v2 witness backfill where the witnessed content is still 
 why: "Thirty verified briefs are stuck on v1 witnesses whose inputs never changed. Where the witnessed commit is in the commit list of the merged change request that landed the verifier's Evidence, and the brief declares its inputs, a v2 record can be derived from that commit's tree without re-running anything. Every other brief stays v1 and is re-witnessed."
 wave: 3
 depends: ["statusgen/37"]
-unblocks: ["desk-tools/51", "verification-handoff/06", "statusgen/35"]
+unblocks: ["statusgen/35"]
 effort: M
 gate: human
+decision-issue: 9778
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 issues: [2026, 3105, 3658]
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It turns old passes into the content-bound passes of statusgen/36 and statusgen/37, and both are withdrawn with this one."
 outcome: none
 version: 2
 authored: "2026-10-20 by the-desk (design brief for the witness-staleness class)"
@@ -33,6 +37,13 @@ consumers:
 ---
 
 # Brief 38 — One-time v1-to-v2 witness backfill where the witnessed content is still fetchable
+
+> **Withdrawn 2026-12-25.** It turns old passes into the content-bound passes of statusgen/36 and
+> statusgen/37, and both are withdrawn with this one. Not executable.
+>
+> The question to the driver was: may a pass stay valid when a file it names changes later, with a
+> nightly job that repeats the checks instead? The driver's merge of the change that adds this
+> note is the decision. Evidence and stamps below stay as they are.
 
 ## Context
 

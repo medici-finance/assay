@@ -13,7 +13,10 @@ design: DR-transition-netns
 decision-issue: 1800
 ruling: "https://github.com/medici-finance/assay/issues/1800#issuecomment-6665625151"
 issues: [1800]
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "In the rebuilt statusgen (medici-finance/assay#9769) every check runs closed off, a changed one too, so there is no bracket left that a changed row could need; the ruling behind DR-transition-netns stands and is met that way."
 version: 1
 authored: 2026-11-05 by statusgen newbrief
 sources:
@@ -38,6 +41,14 @@ consumers:
 ---
 
 # Brief 81 — Run acceptance-transition rows inside a closed container-netns bracket
+
+> **Withdrawn 2026-12-25.** In the rebuilt statusgen (medici-finance/assay#9769) every check runs
+> closed off, a changed one too, so there is no bracket left that a changed row could need; the
+> ruling behind DR-transition-netns stands and is met that way. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 

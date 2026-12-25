@@ -4,7 +4,7 @@ title: Admit an Env-only acceptance transition for delivered briefs
 why: "D7 moves each held row onto the disposable-PostgreSQL lane through its own acceptance transition, but the transition machinery refuses any change except a Command or an Expect. Without this, a delivered brief such as graph-execution/41 can never gain the Env tag, and graph-execution/42 stays waiting on it."
 wave: 1
 depends: []
-unblocks: ["verifyrun-services/05"]
+unblocks: []
 effort: M
 gate: human
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
@@ -15,7 +15,10 @@ ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-742743
 design: DR-verifyrun-pg-lane
 issues: []
 outcome: none
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "In the rebuilt statusgen (medici-finance/assay#9769) a change of only the settings that a check declares is an ordinary change of that check and needs the same approval, so the separate Env-only transition no longer exists; decision D7 of DR-verifyrun-pg-lane stands."
 version: 2
 authored: 2026-12-03 by the-desk (assay:author-brief)
 sources:
@@ -36,6 +39,15 @@ consumers:
 ---
 
 # Brief 04 — Admit an Env-only acceptance transition for delivered briefs
+
+> **Withdrawn 2026-12-25.** In the rebuilt statusgen (medici-finance/assay#9769) a change of only
+> the settings that a check declares is an ordinary change of that check and needs the same
+> approval, so the separate Env-only transition no longer exists; decision D7 of
+> DR-verifyrun-pg-lane stands. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 

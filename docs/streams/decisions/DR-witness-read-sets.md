@@ -16,6 +16,13 @@ accepted:
   - "The command-text input parser stays until a measurement shows it adds nothing."
 ---
 
+**Withdrawn on 25 December 2026.** This record is superseded and no longer in force. The driver was asked whether a
+pass may stay valid when a file it names changes later, with a nightly job that repeats the checks instead. The answer is
+yes: in the rebuilt statusgen (medici-finance/assay#9769) a pass stays valid until its check or the delivery of its brief
+changes, so no run records a read set.
+build-less-brittle/15 is withdrawn with it. The driver's merge of the change that adds this paragraph is the decision;
+the rest of the record stays as it was.
+
 **Status:** draft. The pull request that adds this record does not mark it approved. Approving a
 design record on a `gate: human` brief is the driver's act; a model or a worker cannot set it.
 The driver's merge of that pull request ratifies the record.

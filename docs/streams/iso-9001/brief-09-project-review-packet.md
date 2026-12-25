@@ -14,6 +14,7 @@ unblocks:
 - iso-9001/10
 effort: M
 gate: human
+decision-issue: 9778
 risk:
   regulatory: 'yes'
   customer: 'no'
@@ -22,7 +23,10 @@ risk:
 gate-why: The accountable owner reviews applicability, evidence boundaries and permitted source use; an automated preparation result must not become a conformity or authorization claim.
 decision-trigger: spec
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It prepares project reviews from the audit pack, and the rebuilt statusgen (medici-finance/assay#9769) has no audit pack."
 authored: 2026-10-03 by Codex (author-brief)
 sources:
 - docs/streams/iso-9001/project-assurance-spec.md
@@ -39,6 +43,13 @@ id: 8e2dce79-e393-4c6c-88fb-f31aaa6b4cbe
 ---
 
 # Brief 09 — Prepare project assurance reviews from canonical evidence
+
+> **Withdrawn 2026-12-25.** It prepares project reviews from the audit pack, and the rebuilt
+> statusgen (medici-finance/assay#9769) has no audit pack. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 
