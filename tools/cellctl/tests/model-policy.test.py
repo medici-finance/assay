@@ -57,6 +57,9 @@ class ModelPolicyTests(unittest.TestCase):
         self.save()
         self.repo = self.root / 'repo'
         subprocess.run(['git','init','-q','-b','main',str(self.repo)],check=True)
+        # A detached auto maintenance forked by the commit below would race tmp.cleanup (#1608).
+        self.git('config','maintenance.auto','false')
+        self.git('config','gc.auto','0')
         (self.repo / 'seed').write_text('fixture\n')
         self.git('add','seed')
         self.git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','seed')

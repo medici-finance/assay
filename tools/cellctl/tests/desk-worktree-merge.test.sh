@@ -50,6 +50,8 @@ parents(){ git -C "$1" cat-file -p HEAD | grep -c '^parent '; }
 export HOME="$T/home"; mkdir -p "$HOME/.config/gh"
 printf '[user]\n\tname = Example Operator\n\temail = operator@example.invalid\n' > "$HOME/.gitconfig"
 export GIT_CONFIG_NOSYSTEM=1
+source "$HERE/quiet-git.sh"
+quiet_git "$T" || exit 1
 export ASSAY_CONFIG_HOME="$T/operator-config"; mkdir -p "$ASSAY_CONFIG_HOME"
 printf 'ASSAY_BLESS_LOGIN=example-human:1\nASSAY_TRUSTED_LOGINS=example-human:1\n' > "$ASSAY_CONFIG_HOME/roster.env"
 # Fixture repo: a bare "origin" with a main branch carrying docs/streams/, cloned as CELL_REPO.
