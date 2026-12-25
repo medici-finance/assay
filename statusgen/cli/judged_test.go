@@ -191,6 +191,7 @@ func TestTheReviewerReadsTheRuling(t *testing.T) {
 	r := newRepo(t)
 	r.trunk()
 	r.write(one, brief("01", "depends: []\ndecision-issue: 5\nruling: "+at+"\n"))
+	r.write("docs/streams/decisions/DR-a-way-to-store.md", "---\nid: DR-a-way-to-store\ndecided-by: \"human:ada\"\nruling: \""+at+"\"\n---\n")
 	r.commit(worker, "link the ruling")
 	jobRoster(t)
 	for name, c := range map[string]struct {
@@ -211,6 +212,8 @@ func TestTheReviewerReadsTheRuling(t *testing.T) {
 		}
 		if _, out := r.under(nil, "--decision-gate", "--forge-snapshot", p); !strings.Contains(out, "alpha/01 RULING "+at+" — "+c.want) {
 			t.Errorf("%s:\n%s", name, out)
+		} else if !strings.Contains(out, "DR-a-way-to-store RULING "+at+" — "+c.want) {
+			t.Errorf("%s, of a record that comes in and that no brief cites:\n%s", name, out)
 		} else if later := "alpha/01 NOTICE — ada wrote on this brief after the ruling: " + strings.Replace(at, "77", "78", 1); strings.Contains(out, later) != (name == "read") {
 			t.Errorf("%s, what came later:\n%s", name, out)
 		}

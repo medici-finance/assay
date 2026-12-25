@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -195,10 +196,16 @@ func (c *Call) judge(word string) int {
 	if code == Yes {
 		c.say("clean: nothing in this change needs a decision it does not have")
 	}
-	g := gate.New(t)
+	g, shown := gate.New(t), map[string]bool{}
 	for b := range t.Rows() {
 		if g.Hinges(b) {
 			c.rulings(t, b)
+			shown[b.Design] = true
+		}
+	}
+	for _, d := range t.Reg.Decisions { // one that comes in now is judged now, whichever brief cites it
+		if !shown[d.ID] && t.Base != nil && !slices.ContainsFunc(t.Base.Reg.Decisions, func(o tree.Record) bool { return o.ID == d.ID && reflect.DeepEqual(o.Fields, d.Fields) }) {
+			c.words(cards.Rulings(t, &tree.Brief{Design: d.ID}))
 		}
 	}
 	return code
@@ -210,7 +217,11 @@ func (c *Call) rulings(t *tree.Tree, b *tree.Brief) {
 	for _, l := range gate.New(t).Later(b) {
 		c.say("%s NOTICE — %s", b.ID, l)
 	}
-	for _, r := range cards.Rulings(t, b) {
+	c.words(cards.Rulings(t, b))
+}
+
+func (c *Call) words(rs []cards.Ruling) {
+	for _, r := range rs {
 		if !r.Read {
 			c.say("%s RULING %s — its text was not read here; %s", r.Of, r.Link, cards.Weigh)
 			continue

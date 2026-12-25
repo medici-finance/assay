@@ -25,6 +25,9 @@ func TestReduceAfterAnEdit(t *testing.T) {
 		"and it ran again":        {[]Event{ran(1), edit(Recorded, c.Hash(), c.Hash()), ran(3)}, Pass},
 		"a conversion changed it": {[]Event{ran(1), edit(Imported, "x", c.Hash())}, Unknown},
 		"recorded after the run":  {[]Event{ran(1), edit(Recorded, "x", c.Hash())}, Pass},
+		"it was another between":  {[]Event{ran(1), edit(Imported, c.Hash(), "x")}, Unknown},
+		"and recorded so":         {[]Event{ran(1), edit(Recorded, c.Hash(), "x")}, Unknown},
+		"and ran since":           {[]Event{ran(1), edit(Imported, c.Hash(), "x"), ran(3)}, Pass},
 		"another version":         {[]Event{ran(1), edit(Imported, "x", "y")}, Pass},
 	} {
 		if got := Reduce([]Check{c}, x.events).Result["1"].Result; got != x.want {

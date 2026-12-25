@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/deskcore/issueflow"
+	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -190,7 +191,7 @@ func (s *scan) repo(repo string, f *tree.Forge) {
 		if strings.EqualFold(i.State, "closed") {
 			continue
 		}
-		c := issueflow.CandidateForLabels(issueflow.Candidate{Excluded: excluded(i.Labels)}, i.Labels)
+		c := issueflow.CandidateForLabels(issueflow.Candidate{Excluded: i.NotWork()}, i.Labels)
 		open[r] = c
 		if c.AddressUnknown {
 			s.skip(r, "addressee", "its to: label names nobody, or more than one")
@@ -232,12 +233,6 @@ func (s *scan) asksNow(h held, i *tree.Issue) (why string, human bool) {
 }
 
 const lately = 48 * time.Hour
-
-func excluded(labels []string) bool {
-	return slices.ContainsFunc(labels, func(l string) bool {
-		return slices.Contains(tree.NotWork(), strings.ToLower(strings.TrimSpace(l)))
-	})
-}
 
 // gate of an issue's work, and why when the labels it has now do not show it. Labels decide it; the
 // title may only raise it to human.
@@ -327,10 +322,11 @@ func (s *scan) file(h held, i *tree.Issue, open bool, c issueflow.Candidate) {
 	case !open || c.Excluded:
 		switch {
 		case h.archived:
-		case h.done:
+		case h.State.Status == fact.Done:
 			s.move(h, away, "sweep", "already retired — archived to done/", "archived ", nil)
 		case h.Intake != "" && !observed(h):
 			s.notice("%s stays: nobody has classified it yet, and closing or labelling the issue does not do that", h.ref)
+		case s.lasts(h, i):
 		case !open:
 			s.move(h, away, "retire", "issue closed", "retired ", nil, field{"status", "done"}, field{"resolved", "issue-close"})
 		default:
@@ -360,6 +356,38 @@ func (s *scan) file(h held, i *tree.Issue, open bool, c issueflow.Candidate) {
 		}
 		s.move(h, path.Join(dir, path.Base(h.Path)), "reactivate", "issue open, no longer excluded, gate:"+g, "reactivated ", drop, set...)
 	}
+}
+
+// lasts asks of the issue what the gate will ask when the placeholder leaves.
+func (s *scan) lasts(h held, i *tree.Issue) bool {
+	human := h.Gate == "human" || h.Risk.Any()
+	why, unread := "could-not-check: it was not read whether its issue is closed, and by whom", false
+	switch {
+	case human && h.repo != s.c.HomeRepo:
+		why = "a person decides on it, and the lint cannot read in another repository who closed it: the owner takes it off the board"
+	case i != nil && i.State != "":
+		if why, unread = i.Lasts(s.c, human); unread && !human {
+			if full, not := s.history(h.ref); full == nil {
+				why += "; " + not
+			}
+		}
+	}
+	if why != "" {
+		s.notice("%s stays: %s", h.ref, why)
+	}
+	return why != ""
+}
+
+// Closed are the issues of one repository whose placeholders are on the board and which the list of
+// open issues does not have. The caller reads what became of them before it scans.
+func Closed(t *tree.Tree, repo string, f *tree.Forge) (out []int) {
+	for _, h := range onFile(t) {
+		judged := h.Intake == "" || observed(h)
+		if h.repo == repo && !h.archived && judged && h.State.Status != fact.Done && f.Issues[h.n] == nil {
+			out = append(out, h.n)
+		}
+	}
+	return out
 }
 
 // observed: a judgment is on record, although it sends the work elsewhere.

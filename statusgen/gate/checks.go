@@ -97,7 +97,7 @@ func (s *subject) answer(c fact.Check) []Reason {
 func (s *subject) found(c fact.Check) ([]Reason, *fact.Event) {
 	runs := s.runs()
 	why, e := s.latest(c, runs)
-	if len(why) == 0 || c.Class == "human" {
+	if len(why) == 0 || c.Class == "human" || c.Waits != "" {
 		return why, e
 	}
 	if b := s.blocker(c, runs); b != nil {
@@ -141,6 +141,9 @@ func (s *subject) runs() (runs []*fact.Event) {
 }
 
 func (s *subject) latest(c fact.Check, runs []*fact.Event) ([]Reason, *fact.Event) {
+	if c.Waits != "" {
+		return waits(c), nil
+	}
 	want, stale := c.Hash(), false
 	var why, newer []Reason
 	var by, newerBy *fact.Event
@@ -206,6 +209,11 @@ func (s *subject) latest(c fact.Check, runs []*fact.Event) ([]Reason, *fact.Even
 		return unknown("check-stale", "verifier", "check "+c.ID+" was only run as it stood before it changed; run it again"), nil
 	}
 	return unknown("check-not-run", "verifier", "check "+c.ID+" has not been run"), nil
+}
+
+// waits: a builder has to do something first, and until then neither a run nor a person answers the check.
+func waits(c fact.Check) []Reason {
+	return held("check-waits", "implementer", "check "+c.ID+" waits for a builder: "+c.Waits)
 }
 
 // unexplained: the run did not pass, and none of its rows says why.
@@ -736,7 +744,7 @@ func DeliveredThere(t *tree.Tree, id fact.ID) map[string]string {
 
 func (s *subject) deliveredThere() map[string]string {
 	out, latest := map[string]string{}, map[string]int{}
-	for _, m := range s.work() {
+	for _, m := range s.holding() {
 		if m.there == nil {
 			continue
 		}
@@ -749,12 +757,21 @@ func (s *subject) deliveredThere() map[string]string {
 	return out
 }
 
+// holding are the deliveries that can hold the work. Where none can, they are all there is to name.
+func (s *subject) holding() []merge {
+	all := s.work()
+	if out := slices.DeleteFunc(slices.Clone(all), func(m merge) bool { fits, _ := s.fits(m); return !fits }); len(out) > 0 {
+		return out
+	}
+	return all
+}
+
 func (g *Gate) deliveredBy(id fact.ID) (out []*tree.Commit) {
 	recs := g.head.byID[normID(id)]
 	if len(recs) != 1 {
 		return nil
 	}
-	for _, m := range g.subject(recs[0]).work() {
+	for _, m := range g.subject(recs[0]).holding() {
 		if m.commit != nil && g.isLanded(m.commit.Hash) == fact.Pass {
 			out = append(out, m.commit)
 		}
@@ -835,6 +852,30 @@ type Taken struct {
 }
 
 func (g *Gate) Taken(b *tree.Brief, c fact.Check) *Taken { return g.subject(b).takenRun(c) }
+
+// Untaken is what a person may write to accept a run in which a check did not start, and what is
+// wrong with what was written so far; "" when their word would not do.
+func (g *Gate) Untaken(b *tree.Brief) string {
+	s := g.subject(b)
+	runs := s.runs()
+	for _, c := range b.Checks {
+		if why, e := s.latest(c, runs); len(why) > 0 && e != nil && !s.failedBefore(c, runs) {
+			for _, r := range e.Run.Checks {
+				if r.ID != c.ID || r.Hash != c.Hash() || !idle(c, r) || !s.byPerson(e, c, r) {
+					continue
+				}
+				if bad := s.credit(e, c, r); len(bad) > 0 && bad[0].Code == "not-fail-first" {
+					var out []string
+					for _, x := range bad {
+						out = append(out, x.Detail)
+					}
+					return strings.Join(out, "; ")
+				}
+			}
+		}
+	}
+	return ""
+}
 
 func (s *subject) takenRun(c fact.Check) *Taken {
 	why, e := s.found(c)
@@ -1101,18 +1142,29 @@ func ApproveChecks(b *tree.Brief) string {
 	return "approve " + string(b.ID) + " " + scopeCheckChange + " " + ChecksDigest(b.Checks)
 }
 
-// Found are the checks of b as its first delivery found them.
-func (g *Gate) Found(b *tree.Brief) ([]fact.Check, error) {
-	points, why := g.subject(b).points()
+// Found is what the first delivery of b found its checks to ask, by id.
+func (g *Gate) Found(b *tree.Brief) (map[string]string, error) {
+	s := g.subject(b)
+	points, why := s.points()
 	if len(why) > 0 {
 		return nil, errors.New(why[0].Detail)
 	}
 	first := points[0]
 	before, after, err := g.t.ChecksAround(b, first.commit)
-	if first.elsewhere && !first.delivery {
-		return after, err
+	if err != nil {
+		return nil, err
 	}
-	return before, err
+	if len(after) == 0 {
+		e, no := s.earlier(first.commit)
+		if e == nil {
+			return nil, errors.New("the page of the brief is not found there" + no)
+		}
+		return e.Checks, nil
+	}
+	if first.elsewhere && !first.delivery {
+		before = after
+	}
+	return Asked(before), nil
 }
 
 // editsHeld judges the edits of the change itself, and the recorded ones before it.

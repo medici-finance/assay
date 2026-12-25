@@ -2,8 +2,10 @@ package author
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,17 +21,51 @@ const (
 	CouldNot = 2
 )
 
-// BuildProbe is the check mergecheck asks a runner to answer at the trial merge and at the head.
-func BuildProbe() fact.Check {
-	return fact.Check{ID: "go-build", Class: "ci", Expect: []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}},
-		Run: `mods=$(find . -name go.mod -not -path '*/testdata/*' -not -path '*/node_modules/*'); test -n "$mods" && for m in $mods; do (cd "$(dirname "$m")" && GOWORK=off GOPROXY=off GOTOOLCHAIN=local go build ./...) || exit 1; done`}
+// What a module's build ends with when it does not answer for the code of the module.
+const (
+	exitNotLoaded  = 3 // it fails, and Go cannot even load the packages and what they need
+	exitNoPackages = 4 // there is nothing in it to build
+)
+
+// Modules lists the folders of the Go modules of t.
+func Modules(t *tree.Tree) (dirs []string) {
+	for p, kind := range t.Paths {
+		at := strings.Split(p, "/")
+		if at[len(at)-1] == "go.mod" && kind != tree.Dir && !slices.ContainsFunc(at, func(d string) bool {
+			return d == ".git" || d == "vendor" || d == "node_modules" || d == "testdata"
+		}) {
+			dirs = append(dirs, path.Dir(p))
+		}
+	}
+	slices.Sort(dirs)
+	return dirs
 }
 
-// Probe is what the runner said. The zero value means that nobody asked it.
+// BuildProbe is what mergecheck asks a runner at the trial merge, and at the head about what does
+// not build there: one check for each module, named by its folder, so that no failure hides another.
+func BuildProbe(modules []string) (out []fact.Check) {
+	for _, dir := range modules {
+		out = append(out, fact.Check{ID: dir, Class: "ci", Expect: []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}},
+			Run: fmt.Sprintf(`cd ./'%s' && export GO111MODULE=on GOWORK=off GOENV=off GOPROXY=off GOTOOLCHAIN=local || exit %d
+if go build ./...; then test -n "$(go list ./...)" || exit %d
+else go list -deps ./... >/dev/null 2>&1 || exit %[2]d; exit 1; fi`, strings.ReplaceAll(dir, "'", `'\''`), exitNotLoaded, exitNoPackages)})
+	}
+	return out
+}
+
+// Built is what the runner said of one module.
+type Built struct {
+	Result fact.Result
+	Exit   int
+	Output string // digest
+	Why    string
+}
+
+// Probe is what the runner said, by module. The zero value means that nobody asked it.
 type Probe struct {
-	Asked              bool
-	Merged, Head       fact.Result
-	WhyMerged, WhyHead string
+	Asked        bool
+	Merged, Head map[string]Built
+	Why          string // why it could not be asked
 }
 
 const ruleBook = "docs/brief-rules.md"
@@ -94,19 +130,48 @@ func MergeCheck(m *tree.Merged, merged, base, head *tree.Tree, probe Probe) tree
 	switch {
 	case !probe.Asked:
 		p.Say("notice: nothing was compiled: pass --probe go-build to build the merged tree.")
-	case probe.Merged == fact.Pass:
-		p.Say("checked-clean: the merged tree builds.")
-	case probe.Merged == fact.Fail && probe.Head == fact.Pass:
-		found("the merged tree does not build and your head does: %s", probe.WhyMerged)
-	case probe.Merged == fact.Fail && probe.Head == fact.Fail && probe.WhyMerged == probe.WhyHead:
-		p.Say("notice: neither the merged tree nor your head builds, for the same reason: %s", probe.WhyMerged)
-	default:
-		unknown("the build probe did not settle it: merged %s (%s), head %s (%s)", probe.Merged, probe.WhyMerged, probe.Head, probe.WhyHead)
+	case probe.Why != "":
+		unknown("the build probe did not run: %s", probe.Why)
+	case len(probe.Merged) == 0:
+		unknown("the build probe found no Go module in the merged tree")
+	}
+	good := 0
+	for _, dir := range slices.Sorted(maps.Keys(probe.Merged)) {
+		here := probe.Merged[dir]
+		mine, both := probe.Head[dir]
+		switch {
+		case here.Result == fact.Pass:
+			good++
+		case here.Result != fact.Fail || here.Exit == exitNoPackages:
+			unknown("the build probe did not settle module %s: merged %s", dir, here)
+		case !both:
+			unknown("module %s does not build in the merged tree, and there is no answer for your head: %s", dir, here.Why)
+		case mine.Result == fact.Pass:
+			found("module %s of the merged tree does not build and your head does: %s", dir, here.Why)
+		case mine.Result == fact.Fail && here.Exit == 1 && mine.Exit == 1 && here.Output == mine.Output:
+			p.Say("notice: module %s builds neither in the merged tree nor at your head, for the same reason: %s", dir, here.Why)
+		default:
+			unknown("the build probe did not settle module %s: merged %s, head %s", dir, here, mine)
+		}
+	}
+	if good > 0 && good == len(probe.Merged) {
+		p.Say("checked-clean: the merged tree builds, in %d Go modules.", good)
 	}
 	p.Say("Not seen here: contradictions that build, collisions with a pull request that is still open, anything newer than the last fetch.")
 	p.Exit = worst
 	p.Say("VERDICT: %s", [...]string{"checked-clean, for the questions above only.", "checked-failed.", "could-not-check. This is not a pass."}[worst])
 	return p
+}
+
+func (b Built) String() string {
+	switch why := fmt.Sprintf("%v (%s)", b.Result, b.Why); b.Exit {
+	case exitNotLoaded:
+		return "its packages or what they need cannot be loaded here: " + why
+	case exitNoPackages:
+		return "there is no package in it to build: " + why
+	default:
+		return why
+	}
 }
 
 func short(h string) string { return h[:min(12, len(h))] }

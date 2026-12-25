@@ -38,6 +38,15 @@ was dropped says what replaces it and exits 2.
 `lint` is `LINT: PASS`, `LINT: FAIL <n> problem(s)` or `LINT: REFUSED ...`. A command that writes changes
 nothing while lint has a problem that the write would build on.
 
+With `--base <ref>`, `lint` fails only for what the change brings: a problem that the base has too is a
+notice. One that got worse or moved is not the same, and one about a brief that moves forward still counts.
+What only judges the change is never excused, and neither is a commit judged with `--landing`.
+
+The rule `landed` also looks next door: for every repository in `docs/streams/graph-repos.yaml` whose clone
+lies beside this one (or where `DESK_ROOTS` puts it), it reads main as last fetched and names each brief
+still todo or in progress that a change there says it is work on. Without a full clone it says that it
+does not know. It changes no state, but the board does not offer such a brief while it is todo, and says why.
+
 Without `--forge` or `--forge-snapshot` nothing is read from the network, and whatever depends on the
 forge is called unknown. The forge is read by `deskread`, which must lie in the same directory as this
 binary; a program of that name elsewhere on the search path is not used.

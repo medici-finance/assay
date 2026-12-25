@@ -2,6 +2,7 @@ package rules
 
 import (
 	"cmp"
+	"errors"
 	"maps"
 	"os"
 	"reflect"
@@ -67,6 +68,23 @@ func leftOpen(list, review string) func(*tree.Tree) {
 }
 
 var blindCheck = fact.Check{ID: "c2", Class: "ci", Run: "! grep -q 'x|zzz' src/<name>.txt", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}
+
+var (
+	linuxCheck = fact.Check{ID: "c2", Class: "host", Run: "test -s x/a.go && date -d yesterday", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}
+	goRunCheck = fact.Check{ID: "c2", Class: "ci", Run: "go run ./x", Expect: []fact.Expect{{Kind: "exit", Value: "1"}}}
+)
+
+// closedOn closes a brief on a check that was there.
+func closedOn(c fact.Check) func(*tree.Tree) {
+	return func(t *tree.Tree) {
+		c.ID = "c1"
+		t.ByID["alpha/04"].Checks[0] = c
+		if t.Base != nil {
+			t.Base.ByID["alpha/04"].Checks[0] = c
+			t.Base.ByID["alpha/04"].State.Status = fact.Implemented
+		}
+	}
+}
 
 // clean is a small repository in which every rule has something to look at and nothing to say.
 func clean() *tree.Tree {
@@ -302,6 +320,20 @@ var plants = []plant{
 	{name: "requirement nobody made", rule: "ref-resolves", subject: "alpha/01", key: "REQ-never-asked-for", do: func(t *tree.Tree) { t.ByID["alpha/01"].Satisfies = []string{"REQ-never-asked-for"} }},
 	{name: "decision nobody took", rule: "ref-resolves", subject: "alpha/01", key: "design", do: func(t *tree.Tree) { t.ByID["alpha/01"].Design = "DR-never-decided" }},
 	{name: "milestone nobody declared", rule: "milestone-resolves", subject: "alpha/01", key: "alpha:m-02@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"alpha:m-01@1", "alpha:m-02@1"} }},
+	{name: "milestone of a repository nobody knows", rule: "milestone-resolves", subject: "alpha/01", key: "lost:x:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"lost:x:m-01@1"} }},
+	{name: "milestone of another cell", rule: "milestone-resolves", subject: "alpha/01", key: "else:here:alpha:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"else:here:alpha:m-01@1"} }},
+	{name: "dependency on another cell", rule: "ref-resolves", subject: "alpha/01", key: "depends else:here:alpha:02", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"else:here:alpha:02"} }},
+	{name: "one milestone in two versions", rule: "milestone-resolves", subject: "alpha/01", key: "here:alpha:m-01@2", do: func(t *tree.Tree) {
+		t.Reg.Self, t.ByID["alpha/01"].Milestones = "here", []string{"alpha:m-01@1", "here:alpha:m-01@2"}
+	}},
+	{name: "one dependency in two spellings", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha:b-02", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha/02", "alpha:b-02"} }},
+	{name: "dependency on a milestone", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha:m-01@1"} }},
+	{name: "dependency on an earlier version", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha/02@1", do: func(t *tree.Tree) {
+		t.ByID["alpha/01"].Depends, t.ByID["alpha/02"].Revision = []string{"alpha/02@1"}, 2
+	}},
+	{name: "dependency on a later version", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha/02@3", do: func(t *tree.Tree) {
+		t.ByID["alpha/01"].Depends, t.ByID["alpha/02"].Revision = []string{"alpha/02@3"}, 2
+	}},
 	{name: "consumer that does not know", rule: "handoff", subject: "alpha/01", key: "alpha/02", do: func(t *tree.Tree) {
 		t.ByID["alpha/01"].Handoffs = []fact.Handoff{{Consumer: "alpha/02", Contract: "c1"}}
 	}},
@@ -374,6 +406,14 @@ var plants = []plant{
 		t.Git.Touched = map[string]*tree.Commit{page: converted}
 	}},
 	{name: "delivered but still on offer", rule: "landed", subject: "alpha/02", do: func(t *tree.Tree) { t.Git.Delivered["alpha/02"] = []*tree.Commit{{Hash: "abc"}} }},
+	{name: "delivered next door", rule: "landed", subject: "alpha/02", key: "next-door", do: func(t *tree.Tree) {
+		t.NextDoorBy(func() (map[fact.ID][]tree.Landing, []string) {
+			return map[fact.ID][]tree.Landing{"alpha/02": {{Cite: tree.Cite{Repo: "o/far", PR: 9}, Hash: "abc"}}}, nil
+		})
+	}},
+	{name: "nobody could look next door", rule: "landed", subject: "docs/streams/graph-repos.yaml", unknown: true, do: func(t *tree.Tree) {
+		t.NextDoorBy(func() (map[fact.ID][]tree.Landing, []string) { return nil, []string{"no clone"} })
+	}},
 	{name: "nobody was asked", rule: "decision-unfiled", subject: "alpha/03", do: func(t *tree.Tree) { t.ByID["alpha/03"].Gate, t.ByID["alpha/03"].DecisionIssue = "human", 0 }},
 	{name: "nobody was asked before the start", rule: "decision-unfiled", subject: "alpha/01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Gate, t.ByID["alpha/01"].Depends = "human", nil }},
 	{name: "waiting for withdrawn work", rule: "depends-withdrawn", subject: "alpha/01", key: "alpha/02", do: func(t *tree.Tree) {
@@ -457,13 +497,11 @@ var plants = []plant{
 	{name: "script that is not there", rule: "check-script", subject: "alpha/01", key: "c2", do: script("no.sh")},
 	{name: "new check that hides its result", rule: "check-hides-new", subject: "alpha/01", key: "c2", base: true, do: check(fact.Check{ID: "c2", Class: "ci", Run: "make x; echo $?", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}})},
 	{name: "new check whose words prove nothing", rule: "check-blind-new", subject: "alpha/01", key: "c2", base: true, do: check(blindCheck)},
-	{name: "brief closed on a check that proves nothing", rule: "check-blind-new", subject: "alpha/04", key: "c1", base: true, do: func(t *tree.Tree) {
-		t.ByID["alpha/04"].Checks[0].Run = blindCheck.Run
-		if t.Base != nil {
-			t.Base.ByID["alpha/04"].Checks[0].Run = blindCheck.Run
-			t.Base.ByID["alpha/04"].State.Status = fact.Implemented
-		}
-	}},
+	{name: "brief closed on a check that proves nothing", rule: "check-blind-new", subject: "alpha/04", key: "c1", base: true, do: closedOn(blindCheck)},
+	{name: "new check for Linux only", rule: "check-linux-new", subject: "alpha/01", key: "c2", base: true, do: check(linuxCheck)},
+	{name: "brief closed on a check for Linux only", rule: "check-linux-new", subject: "alpha/04", key: "c1", base: true, do: closedOn(linuxCheck)},
+	{name: "new check that wants go run to fail", rule: "check-go-run-new", subject: "alpha/01", key: "c2", base: true, do: check(goRunCheck)},
+	{name: "brief closed on a check that wants go run to fail", rule: "check-go-run-new", subject: "alpha/04", key: "c1", base: true, do: closedOn(goRunCheck)},
 	{name: "script that cannot run", rule: "check-script", subject: "alpha/01", key: "c2", do: script("plain.sh")},
 	{name: "cluster check without a script", rule: "cluster-probe", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "cluster", Run: "kubectl get pods", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}})},
 	{name: "cluster check nobody can run", rule: "cluster-probe", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "cluster", Run: "sh probe-other.sh", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}})},
@@ -474,6 +512,11 @@ var plants = []plant{
 	{name: "no files to compare", rule: "risk-files-crossread", subject: "alpha/01", key: "files", unknown: true, do: func(t *tree.Tree) { t.ByID["alpha/01"].Files = nil }},
 
 	{name: "board edited by hand", rule: "generated-edited", subject: "STATUS.md", base: true, do: func(t *tree.Tree) { t.Changed = []string{"STATUS.md"} }},
+	{name: "brief table edited by hand", rule: "generated-edited", subject: "docs/streams/alpha/README.md", key: "briefs", base: true, do: table("| 01 | Mine | 0 | S | in-progress |  |  |")},
+	{name: "brief table that does not read", rule: "generated-edited", subject: "docs/streams/alpha/README.md", key: "briefs", base: true, do: func(t *tree.Tree) {
+		table("| 01 |")(t)
+		t.ReadBy(func(string) ([]byte, error) { return nil, errors.New("gone") })
+	}},
 	{name: "new guard that nobody saw refuse", rule: "guard-unproven", subject: "alpha/01", key: "mutation", base: true, do: change([]string{"tools/desk/"}, "docs/streams/alpha/brief-01-x.md", "tools/desk/cmd/x/main.go")},
 	{name: "record rewritten", rule: "history-edited", subject: "alpha/04", base: true, do: func(t *tree.Tree) { t.ByID["alpha/04"].Events[1].Run.Verdict = fact.Fail }},
 	{name: "too many streams", rule: "stream-cap", subject: "docs/streams", do: func(t *tree.Tree) { t.Streams[1].Status = "active" }},
@@ -492,6 +535,23 @@ var plants = []plant{
 		delete(t.Paths, "docs/reports/daily/"+on(1)+"/opmetrics.json")
 	}},
 	{name: "too long to read", rule: "word-budget", subject: "CLAUDE.md", do: func(t *tree.Tree) { t.Docs[2].Words = 9000 }},
+}
+
+// table is a change of the brief table of alpha from an empty one to one with a row.
+func table(row string) func(*tree.Tree) {
+	return func(t *tree.Tree) {
+		p, head := "docs/streams/alpha/README.md", "<!-- statusgen:briefs:begin -->\n| # | Brief | Wave | Effort | Status | Verified | Reviewed |\n|---|---|---|---|---|---|---|\n"
+		page := func(row string) func(string) ([]byte, error) {
+			return func(string) ([]byte, error) { return []byte(head + row + "\n<!-- statusgen:briefs:end -->\n"), nil }
+		}
+		t.Streams[0].Native = true
+		t.Changed = []string{p}
+		t.ReadBy(page(row))
+		if t.Base != nil {
+			t.Base.Paths[p] = tree.File
+			t.Base.ReadBy(page(""))
+		}
+	}
 }
 
 func consumer(entry string) func(*tree.Tree) {
@@ -590,6 +650,61 @@ func TestPlantedDefects(t *testing.T) {
 	}
 }
 
+// TestNoSpellingEscapesARule: each word asks for something else, which is missing here. In capitals it is
+// asked for just the same, or the spelling is itself the problem.
+func TestNoSpellingEscapesARule(t *testing.T) {
+	deploy := func(key, drop string) func(*tree.Tree, string) {
+		return func(t *tree.Tree, v string) { set(t.Reg.Deploys, 0, key, v); delete(t.Reg.Deploys[0].Fields, drop) }
+	}
+	for _, c := range []struct {
+		word, rule, subject, key string
+		say                      func(*tree.Tree, string)
+	}{
+		{"none-accepted", "register-schema", dep, "rollback-approver", deploy("rollback", "")},
+		{"deploy", "register-schema", dep, "environment", deploy("kind", "environment")},
+		{"deploy", "register-schema", dep, "authority", deploy("kind", "authority")},
+		{"runbook", "register-schema", "docs/streams/deploys/RUNBOOK-bring-it-back.md", "cadence", func(t *tree.Tree, v string) {
+			set(t.Reg.Deploys, 1, "kind", v)
+			delete(t.Reg.Deploys[1].Fields, "cadence")
+		}},
+		{"satisfied", "register-schema", req, "satisfied-by", func(t *tree.Tree, v string) { set(t.Reg.Requirements, 0, "status", v) }},
+		{"accepted", "requirement-waits", req, "briefs", func(t *tree.Tree, v string) {
+			set(t.Reg.Requirements, 0, "status", v)
+			for _, b := range t.ByID {
+				b.Satisfies = nil
+				delete(b.Meta, "outcome")
+			}
+		}},
+		{"recurring", "finding-recurring", fSlow, "control", func(t *tree.Tree, v string) { both(finding("class", v), finding("control", ""))(t) }},
+		{"decision-needed", "intake-waits", "docs/streams/intake/new/I-something-new.md", "decision-issue", func(t *tree.Tree, v string) { set(t.Reg.Intake, 0, "disposition", v) }},
+		{"human", "brief-schema", "alpha/01", "gate-why", func(t *tree.Tree, v string) { setMeta("alpha/01", "gate", v)(t) }},
+		{"yes", "brief-schema", "alpha/01", "gate", func(t *tree.Tree, v string) {
+			t.ByID["alpha/01"].Meta["risk"] = m{"regulatory": "no", "customer": "no", "irreversible": v, "sensitive-data": "no"}
+		}},
+		{"active", "stream-schema", "docs/streams/alpha/README.md", "priority", func(t *tree.Tree, v string) { t.Streams[0].Meta["status"] = v; delete(t.Streams[0].Meta, "priority") }},
+		{"active", "drive-refs", drive, "zeta", func(t *tree.Tree, v string) {
+			set(t.Reg.Drives, 0, "state", v)
+			set(t.Reg.Drives, 0, "items", []any{m{"stream": "zeta"}})
+		}},
+	} {
+		for _, v := range []string{c.word, strings.ToUpper(c.word), strings.ToUpper(c.word[:1]) + c.word[1:], " " + c.word + " "} {
+			tr := clean()
+			c.say(tr, v)
+			if fs := tree.Run(tr, Table); !slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Rule == c.rule && subject(f) == c.subject && f.Key == c.key }) {
+				t.Errorf("%s: %q asks for no %s: %v", c.rule, v, c.key, fs)
+			}
+		}
+	}
+	for key, v := range map[string]any{"schema": "Brief-v3", "gate": "humen", "blocked-by": "Env", "exec-tier": "Strong", "delivery": []any{m{"in": "o/n#4", "covers": "most"}},
+		"risk": m{"regulatory": "no", "customer": "no", "irreversible": "maybe", "sensitive-data": "no"}} {
+		tr := clean()
+		tr.ByID["alpha/01"].Meta[key] = v
+		if fs := tree.Run(tr, Table); !slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Rule == "brief-schema" && strings.HasPrefix(f.Key, key) }) {
+			t.Errorf("%s: %v is taken for a word that the list has: %v", key, v, fs)
+		}
+	}
+}
+
 // TestWhatTheSpecsAskOfLint holds findings that look like others and are none, and the words that
 // the specs want in a finding.
 func TestWhatTheSpecsAskOfLint(t *testing.T) {
@@ -680,6 +795,7 @@ func TestNoClassEscapesTheRulesOfCommands(t *testing.T) {
 	zero := []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}
 	places := map[string][]fact.Check{ // where a command runs, and every way to write a check that does
 		"":        {{Class: "ci"}, {Class: "host"}, {Class: "service", Env: "service:db:DEVENV_PGHOST"}, {Class: "model"}, {Class: "model", Env: "host"}, {Class: "model", Env: "service:db:DEVENV_PGHOST"}},
+		"host":    {{Class: "host"}, {Class: "service", Env: "service:db:DEVENV_PGHOST"}, {Class: "model"}, {Class: "model", Env: "host"}},
 		"cluster": {{Class: "host", Needs: []string{"cluster"}}, {Class: "service", Env: "service:db:DEVENV_PGHOST", Needs: []string{"cluster"}}, {Class: "model", Needs: []string{"cluster"}}, {Class: "cluster"}, {Class: "host", Env: "cluster:dev"}, {Class: "service", Env: "cluster:dev"}, {Class: "cluster", Env: "cluster:dev"}, {Class: "model", Env: "cluster:dev"}},
 	}
 	for rule, c := range map[string]struct {
@@ -689,6 +805,8 @@ func TestNoClassEscapesTheRulesOfCommands(t *testing.T) {
 		"check-decidable-new": {func(c *fact.Check) { c.Run, c.Timeout = "make x", "soon" }, []string{"", "cluster"}},
 		"check-hides-new":     {func(c *fact.Check) { c.Run = "make x; true" }, []string{"", "cluster"}},
 		"check-blind-new":     {func(c *fact.Check) { c.Run = blindCheck.Run }, []string{"", "cluster"}},
+		"check-go-run-new":    {func(c *fact.Check) { c.Run, c.Expect = goRunCheck.Run, goRunCheck.Expect }, []string{"", "cluster"}},
+		"check-linux-new":     {func(c *fact.Check) { c.Run = linuxCheck.Run }, []string{"host", "cluster"}},
 		"check-script":        {func(c *fact.Check) { c.Run = "docs/streams/alpha/verify.d/none.sh" }, []string{"", "cluster"}},
 		"check-inputs":        {func(c *fact.Check) { c.Run = "cat src/a.go" }, []string{"", "cluster"}},
 		"cluster-probe":       {func(c *fact.Check) { c.Run = "kubectl get pods" }, []string{"cluster"}},
@@ -742,18 +860,77 @@ func TestHiddenResults(t *testing.T) {
 }
 
 // A check that was there stays as it is until the brief closes on it.
-func TestBlindChecksThatWereThere(t *testing.T) {
-	for name, do := range map[string]func(*tree.Tree){
-		"unchanged":   func(t *tree.Tree) { check(blindCheck)(t.Base) },
-		"converted":   func(t *tree.Tree) { leftOpenAs(t, blindCheck) },
-		"read by one": func(t *tree.Tree) { t.ByID["alpha/01"].Checks[1].Class = "human" },
+func TestCommandsThatWereThere(t *testing.T) {
+	for rule, c := range map[string]fact.Check{"check-blind-new": blindCheck, "check-linux-new": linuxCheck, "check-go-run-new": goRunCheck} {
+		for name, do := range map[string]func(*tree.Tree){
+			"unchanged":   func(t *tree.Tree) { check(c)(t.Base) },
+			"converted":   func(t *tree.Tree) { leftOpenAs(t, c) },
+			"read by one": func(t *tree.Tree) { t.ByID["alpha/01"].Checks[1].Class = "human" },
+		} {
+			tr := clean()
+			tr.Base = clean()
+			check(c)(tr)
+			do(tr)
+			if fs := tree.Run(tr, Table); slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Rule == rule }) {
+				t.Errorf("%s: %v", name, fs)
+			}
+		}
+	}
+}
+
+// A check of class ci always runs on Linux, and a program that was built keeps its exit code.
+func TestCommandsThatAreFine(t *testing.T) {
+	x := func(of ...string) (out []fact.Expect) {
+		for e := range slices.Chunk(of, 3) {
+			out = append(out, fact.Expect{Kind: e[0], Op: e[1], Value: e[2]})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		class, run string
+		expect     []fact.Expect
+		want       string
+	}{
+		{"ci", linuxCheck.Run, x("exit", "", "0"), ""},
+		{"host", linuxCheck.Run, x("exit", "", "0"), "check-linux-new"},
+		{"host", "sed -i.bak s/a/b/ f", x("exit", "", "0"), ""},
+		{"ci", "go run ./x", x("exit", "", "0"), ""},
+		{"ci", "go run ./x", x("exit", "<=", "0"), ""},
+		{"ci", "go run ./x", x("exit", ">=", "1"), "check-go-run-new"},
+		{"ci", "go run ./x", x("exit", ">=", "0"), "check-go-run-new"},
+		{"ci", "go run ./x", x("exit", "<=", "1"), "check-go-run-new"},
+		{"ci", "go run ./x", x("exit", "", "5"), "check-go-run-new"},
+		{"ci", "go run ./x", x("stdout", "contains", "exit status 5"), ""},
+		{"ci", "go run ./x; echo rc=$?", x("lines", "contains", "rc=5"), "check-go-run-new"},
+		{"ci", "go run ./x; echo exit $?", x("stdout", "regex", `(?m)^exit [1-9]$`), "check-go-run-new"},
+		{"ci", "go run ./x; echo rc=$?", x("lines", "contains", "rc=0"), ""},
+		{"ci", "go run ./x; echo rc=$?", x("lines", "excludes", "rc=1"), ""},
+		{"ci", "go build -o x ./x && ./x", x("exit", "", "5"), ""},
+		{"ci", "go run ./x", x("exit", "", "1", "output", "contains", "FAIL: no such namespace"), ""},
+		{"ci", "go run ./x | grep -c refused", x("exit", ">=", "1", "stdout", ">=", "1"), ""},
+		{"ci", "go run ./x", x("output", "regex", "(?i)refused", "exit", "", "1"), ""},
+		{"ci", "go run ./x", x("exit", "", "1", "lines", "contains", "refused"), ""},
+		{"ci", "go run ./x", x("exit", "", "1", "jsonpath", "==", "fail"), ""},
+		{"ci", "go run ./x", x("exit", "", "1", "stdout", "regex", `^\s*$`), "check-go-run-new"},
+		{"ci", "go run ./x", x("exit", "", "1", "file:want.txt", "contains", "refused"), "check-go-run-new"},
+		{"ci", "go run ./x", x("exit", "", "1", "output", "regex", `x\.go|refused`), "check-go-run-new"},
+		{"ci", "go run ./x", x("exit", "", "1", "output", "excludes", "panic"), "check-go-run-new"},
+		{"ci", "go run ./x | grep -c refused", x("exit", "", "1", "stdout", "==", "0"), "check-go-run-new"},
+		{"ci", "go run ./x 2>&1", x("exit", "", "1", "lines", ">=", "1"), "check-go-run-new"},
+		{"ci", "go run ./x", x("exit", "", "1", "output", "contains", "exit status 1"), "check-go-run-new"},
+		{"ci", "go run ./x || { echo it refused; exit 1; }", x("exit", "", "1", "stdout", "contains", "it refused"), "check-go-run-new"},
 	} {
 		tr := clean()
 		tr.Base = clean()
-		check(blindCheck)(tr)
-		do(tr)
-		if fs := tree.Run(tr, Table); slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Rule == "check-blind-new" }) {
-			t.Errorf("%s: %v", name, fs)
+		check(fact.Check{ID: "c2", Class: c.class, Run: c.run, Expect: c.expect})(tr)
+		var got []string
+		for _, f := range tree.Run(tr, Table) {
+			if f.Rule == "check-linux-new" || f.Rule == "check-go-run-new" {
+				got = append(got, f.Rule)
+			}
+		}
+		if s := strings.Join(got, " "); s != c.want {
+			t.Errorf("%s: %s, expecting %v: %q, want %q", c.class, c.run, c.expect, s, c.want)
 		}
 	}
 }

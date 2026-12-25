@@ -940,8 +940,8 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
        or the PR tree (carve-out A's PR-head build allowance does not carry over) — and never
        run it against a desk's own checkout.
      - **The reviewer checks the code exists, on every row.** For each admitted row, read the same
-       run's `--json` entry for that brief. `source: "pr"` means the witness is a merged PR in the
-       delivery repo carrying a `Brief: <stream>/<NN>` trailer (a source PR): confirm on the forge
+       run's `--json` entry for that brief. A `witness` of the form `#<PR> @ <commit>` (`source: "pr"` in
+       older binaries) means a merged PR in the delivery repo that names the brief (a source PR): confirm on the forge
        that the PR it names is merged and its body carries that trailer. `source: "backfill"` (older binaries only) means
        the witness is backfill-only — a branch-name or body match, no `Brief:` trailer. EITHER way,
        the row is admitted only after the reviewer performs a code-existence check in the delivery
@@ -954,7 +954,7 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
        and symbols looked for, and the commit read. A deliverable that is missing, a named PR that
        is not merged or does not carry the trailer, or a forge or code read that could not be made,
        bounces the row — could-not-check is never a pass. A promotion the backfill branch/body match
-       would NOT witness — one whose only witness is a `source: "pr"` trailer — is still admissible
+       would NOT witness — one whose only witness is the trailer — is still admissible
        only when this code-existence check passes. The check never stands in for the reproduce
        bullet above: a row the run did not write still bounces, however clearly its code exists.
      - **No other row.** Every row the hunk touches must be a promotion admitted by every bullet

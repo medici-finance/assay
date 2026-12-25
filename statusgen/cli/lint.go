@@ -21,6 +21,8 @@ type verdict struct {
 	Result   string         `json:"result"` // pass, fail, refused, could-not-check
 	Problems int            `json:"problems"`
 	Notices  int            `json:"notices"`
+	AtBase   int            `json:"atBase,omitempty"` // how many of the notices are problems of the base
+	Briefs   int            `json:"briefs"`           // how many brief files were read
 	Rules    map[string]int `json:"rules"`
 	Unread   []tree.Gap     `json:"unread,omitempty"`
 	Findings []tree.Finding `json:"findings"`
@@ -29,19 +31,25 @@ type verdict struct {
 
 // lint applies every rule. With a base it also judges the change itself.
 func lint(c *Call) int {
+	code, _ := c.lint()
+	return code
+}
+
+// lint also says how many brief files it read.
+func (c *Call) lint() (code, briefs int) {
 	table := rules.Table
 	if len(c.Args) > 0 {
 		for _, name := range c.Args {
 			if why := swapped(onRule, name); why != "" {
-				return c.fail("%s %s", name, why)
+				return c.fail("%s %s", name, why), 0
 			}
 		}
 		table = slices.DeleteFunc(slices.Clone(table), func(r tree.Rule) bool { return !slices.Contains(c.Args, r.ID) })
 		if len(table) == 0 {
-			return c.fail("there is no rule %s; `statusgen rules` lists them", strings.Join(c.Args, " or "))
+			return c.fail("there is no rule %s; `statusgen rules` lists them", strings.Join(c.Args, " or ")), 0
 		}
 	}
-	code, total, barred := Yes, 0, false
+	total, barred := 0, false
 	var out []verdict
 	owner := map[string]string{}
 	for _, root := range c.Roots {
@@ -57,7 +65,19 @@ func lint(c *Call) int {
 			continue
 		}
 		v := verdict{Root: root, Result: "pass", Rules: map[string]int{}, Unread: t.Gaps}
-		v.Findings = append(tree.Run(t, table), c.change(t)...)
+		for _, s := range t.Streams {
+			for _, b := range s.Briefs {
+				if !b.Placeholder && b.Path != "" {
+					v.Briefs++
+				}
+			}
+		}
+		briefs += v.Briefs
+		v.Findings = tree.Run(t, table)
+		if c.Base != "" && !c.Landing && len(t.Changed) > 0 {
+			v.AtBase = rules.Standing(t, table, v.Findings)
+		}
+		v.Findings = append(v.Findings, c.change(t)...)
 		v.Findings = append(v.Findings, shared(t, root, owner)...)
 		if len(c.Args) == 0 && c.Rev == "" {
 			v.Findings = append(v.Findings, ignored(root)...)
@@ -98,7 +118,7 @@ func lint(c *Call) int {
 	default:
 		c.say("LINT: PASS")
 	}
-	return code
+	return code, briefs
 }
 
 // change judges what differs from the base, and what only the forge can prove. Without the forge an
@@ -112,6 +132,7 @@ func (c *Call) change(t *tree.Tree) []tree.Finding {
 	if t.Base != nil {
 		fs = gate.Transitions(t)
 	}
+	fs = append(fs, gate.Unplaced(t)...)
 	if t.Forge != nil {
 		fs = append(fs, gate.SecurityReviews(t)...)
 	}
@@ -172,11 +193,14 @@ func subject(f tree.Finding) string {
 }
 
 func text(f tree.Finding) string {
-	unknown := ""
-	if f.Unknown {
-		unknown = "could-not-check: "
+	kind := ""
+	switch {
+	case f.Unknown:
+		kind = "could-not-check: "
+	case f.AtBase:
+		kind = "on the base already: "
 	}
-	return oneLine(subject(f) + unknown + f.Msg + " [" + f.Rule + "]")
+	return oneLine(subject(f) + kind + f.Msg + " [" + f.Rule + "]")
 }
 
 // oneLine keeps what somebody wrote into a brief from starting a line of its own, which a job or a
@@ -206,7 +230,7 @@ const noticesShown = 5
 
 // show prints problems in full and notices up to a limit.
 func (c *Call) show(fs []tree.Finding) int {
-	n := c.problems(fs)
+	n, old := c.problems(fs), 0
 	if c.JSON {
 		return n
 	}
@@ -214,6 +238,9 @@ func (c *Call) show(fs []tree.Finding) int {
 	for _, f := range fs {
 		if f.Sev != tree.Notice {
 			continue
+		}
+		if f.AtBase {
+			old++
 		}
 		if count[f.Rule]++; c.All || count[f.Rule] <= noticesShown {
 			c.warn("NOTICE: %s\n", text(f))
@@ -223,6 +250,9 @@ func (c *Call) show(fs []tree.Finding) int {
 		if rest := count[r] - noticesShown; rest > 0 && !c.All {
 			c.warn("NOTICE: %d more of [%s]; --all lists them\n", rest, r)
 		}
+	}
+	if old > 0 {
+		c.warn("NOTICE: %d problem(s) are on the base already and do not count against this change\n", old)
 	}
 	return n
 }

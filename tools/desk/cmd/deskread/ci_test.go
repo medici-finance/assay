@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -373,8 +374,8 @@ func TestCITransportRefusesUnlistedKind(t *testing.T) {
 // Every ciTransportKinds entry is a real read kind, and the set is explicitly pinned.
 // Adding a kind requires a reviewed change to this test as well.
 func TestCITransportKindsAreReads(t *testing.T) {
-	const want = "change,change-commits,change-trust,changes,comments,commit,issue,issue-list,issue-states,issues,label-events,reviews,trust"
-	if got := strings.Join(sortedCIKinds(), ","); got != want || len(ciTransportKinds) != 13 {
+	const want = "change,change-commits,change-record,change-trust,changes,comments,commit,issue,issue-list,issue-record,issue-states,issues,label-events,reviews,trust"
+	if got := strings.Join(sortedCIKinds(), ","); got != want || len(ciTransportKinds) != 15 {
 		t.Errorf("ciTransportKinds = %v, want exactly %s", ciTransportKinds, want)
 	}
 	for k := range ciTransportKinds {
@@ -414,6 +415,13 @@ var ciWire = map[string]struct{ path, body, want string }{
 	"change-trust": {"/graphql", `{"data":{"repository":{"pullRequest":{"lastEditedAt":"2026-09-03T00:00:00Z",
 	  "comments":{"pageInfo":{"hasNextPage":false},"nodes":[]},"reviews":{"pageInfo":{"hasNextPage":false},"nodes":[]},
 	  "reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, `"bodyEditedAt": "2026-09-03T00:00:00Z"`},
+	"issue-record": {"/graphql", `{"data":{"repository":{"nameWithOwner":"` + ciRepo + `","a0":{"number":7,"repository":{"nameWithOwner":"` + ciRepo + `"},"state":"OPEN","title":"one issue","lastEditedAt":null,
+	  "author":{"login":"authority","__typename":"User","databaseId":100001},"labels":{"pageInfo":{"hasNextPage":false},"nodes":[]},"closes":{"pageInfo":{"hasNextPage":false},"nodes":[]},
+	  "comments":{"pageInfo":{"hasNextPage":false},"nodes":[]},"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]},"marks":{"pageInfo":{"hasNextPage":false},"nodes":[]},
+	  "closedByPullRequestsReferences":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, `"one issue"`},
+	"change-record": {"/graphql", `{"data":{"repository":{"nameWithOwner":"` + ciRepo + `","a0":{"number":7,"repository":{"nameWithOwner":"` + ciRepo + `"},"state":"OPEN","isDraft":false,"merged":false,"changedFiles":1,
+	  "headRefOid":"def","title":"one change","lastEditedAt":null,"author":{"login":"authority","__typename":"User","databaseId":100001},
+	  "comments":{"pageInfo":{"hasNextPage":false},"nodes":[]},"reviews":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, `"one change"`},
 }
 
 func newWireSrv(t *testing.T, kind string) (*recSrv, func() []wireReq) {
@@ -470,7 +478,7 @@ func TestCITransportServesEachKindAsARead(t *testing.T) {
 				t.Fatal("no request reached the forge")
 			}
 			for _, r := range reqs {
-				graph := r.path == "/graphql" && r.method == http.MethodPost && strings.HasPrefix(strings.TrimSpace(r.query), "query") &&
+				graph := r.path == "/graphql" && r.method == http.MethodPost && regexp.MustCompile(`^(fragment item on \w+\{[^$]*\} )?query\(`).MatchString(strings.TrimSpace(r.query)) &&
 					!strings.Contains(r.query, "mutation") && r.owner+"/"+r.name == ciRepo
 				if !graph && (r.method != http.MethodGet || !strings.HasPrefix(r.path, "/repos/"+ciRepo+"/")) {
 					t.Errorf("not a read of the job's repository: %+v", r)

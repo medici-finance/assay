@@ -363,6 +363,18 @@ func TestCurrent(t *testing.T) {
 	}
 }
 
+// A person's no takes away every pass on the card, and a second card would only ask them again.
+func TestNoNewCardAfterANo(t *testing.T) {
+	f := signable(t, nil)
+	card := one(t, f.load())
+	for code, want := range map[string]int{Refused: 0, "check-stale": 1} {
+		said := trusting{func(a []Answer) []Answer { a[0].Code = code; return a }}
+		if got := Plan(f.load(), Acceptance, card.Body, said); len(got) != want {
+			t.Errorf("%s: %d new cards, want %d", code, len(got), want)
+		}
+	}
+}
+
 // Whoever writes an issue that looks like a card must not get an approval out of its close.
 func TestForgedCards(t *testing.T) {
 	f := signable(t, six())
@@ -404,6 +416,86 @@ func TestForgedCards(t *testing.T) {
 	}
 }
 
+// waits is a gate for which a person still has to do these.
+type waits struct {
+	trusting
+	refs []string
+}
+
+func (w waits) OpenActions(*tree.Brief) (out []tree.OpenAction) {
+	for _, ref := range w.refs {
+		out = append(out, tree.OpenAction{Ref: ref})
+	}
+	return out
+}
+
+// Whoever signs sees what a person still has to do, and something new makes a new card.
+func TestCardNamesWhatIsStillOpen(t *testing.T) {
+	hs := six()
+	hs[1].Typed = true
+	tr := signable(t, hs).load()
+	b := tr.ByID["a/01"]
+	on := func(refs ...string) waits { return waits{trust, refs} }
+	card := func(refs ...string) string {
+		t.Helper()
+		got := Plan(tr, Acceptance, "", on(refs...))
+		if len(got) != 1 {
+			t.Fatalf("%d cards", len(got))
+		}
+		return got[0].Body
+	}
+	body := card("#31", "turn the <b>key</b>\nin --> room 2", "")
+	open := body[:strings.Index(body, "<details>")]
+	for _, a := range on("#31", "turn the <b>key</b>\nin --> room 2", "").OpenActions(b) {
+		if strings.Count(open, "\n"+a.Line()+"\n") != 1 {
+			t.Errorf("the open part does not name %q", a.Ref)
+		}
+	}
+	if tag := regexp.MustCompile(`<[A-Za-z/]`).FindString(open); tag != "" || strings.Count(open, "<!--") != 2 {
+		t.Error("an item writes more than its words")
+	}
+	if none := card(); strings.Contains(none, "Still to do") || strings.Contains(none, "open_items") {
+		t.Error("a card speaks of open items, and there are none")
+	}
+
+	for name, c := range map[string]struct {
+		was, is []string
+		want    fact.Result
+	}{
+		"the same":                    {[]string{"#31", "x"}, []string{"#31", "x"}, fact.Pass},
+		"in another order":            {[]string{"#31", "x"}, []string{"x", "#31"}, fact.Pass},
+		"one is over":                 {[]string{"#31", "x"}, []string{"x"}, fact.Pass},
+		"all are over":                {[]string{"#31"}, nil, fact.Pass},
+		"a new one":                   {[]string{"#31"}, []string{"#31", "#32"}, fact.Fail},
+		"the first one":               {nil, []string{"#31"}, fact.Fail},
+		"other words":                 {[]string{"turn the key"}, []string{"turn the key twice"}, fact.Fail},
+		"one that does not say what":  {nil, []string{""}, fact.Fail},
+		"the same without any words ": {[]string{""}, []string{""}, fact.Pass},
+	} {
+		was := card(c.was...)
+		if got, why := Current(tr, b, was, on(c.is...)); got != c.want {
+			t.Errorf("%s: %v (%s)", name, got, why)
+		}
+		next := Plan(tr, Acceptance, was, on(c.is...))
+		if (len(next) == 1) != (c.want == fact.Fail) {
+			t.Errorf("%s: %d new cards", name, len(next))
+		}
+		if len(next) == 1 && len(Plan(tr, Acceptance, was+"\n"+next[0].Body, on(c.is...))) != 0 {
+			t.Errorf("%s: the new card is not enough", name)
+		}
+	}
+	line := tree.OpenAction{Ref: "#31"}.Line() + "\n"
+	for name, forged := range map[string]string{
+		"left out":    strings.Replace(card("#31"), line, "", 1),
+		"in a fold":   strings.Replace(card("#31"), line, "<details>\n"+line+"</details>\n", 1),
+		"called over": strings.Replace(card("#31"), line, strings.TrimSpace(line)+" (over)\n", 1),
+	} {
+		if r, _ := Current(tr, b, forged, on("#31")); r != fact.Fail {
+			t.Errorf("%s: %v", name, r)
+		}
+	}
+}
+
 // trusting stands in for the gate: it believes the latest answer to every check.
 type trusting struct{ change func([]Answer) []Answer }
 
@@ -424,6 +516,8 @@ func (g trusting) Answers(b *tree.Brief) (out []Answer) {
 }
 
 func (trusting) Later(*tree.Brief) []string { return nil }
+
+func (trusting) OpenActions(*tree.Brief) []tree.OpenAction { return nil }
 
 func (trusting) AskedElsewhere(*tree.Brief) string { return "" }
 

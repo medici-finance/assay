@@ -1,6 +1,7 @@
 package board
 
 import (
+	"fmt"
 	"path"
 	"strings"
 
@@ -14,7 +15,7 @@ func target(t *tree.Tree, r tree.Ref) (*tree.Brief, string) {
 	}
 	if r.Repo == "" {
 		if b := t.ByID[r.ID]; b != nil {
-			return b, ""
+			return pinned(b, r)
 		}
 		return nil, "no such brief in this repository"
 	}
@@ -37,11 +38,19 @@ func target(t *tree.Tree, r tree.Ref) (*tree.Brief, string) {
 		}
 		for _, b := range s.Briefs {
 			if b.ID == r.ID {
-				return b, ""
+				return pinned(b, r)
 			}
 		}
 	}
 	return nil, "no such brief in " + a.Repo
+}
+
+// pinned: a reference may ask for one version of a brief, and another one does not stand in for it.
+func pinned(b *tree.Brief, r tree.Ref) (*tree.Brief, string) {
+	if r.Rev != 0 && r.Rev != b.Revision {
+		return nil, fmt.Sprintf("version %d is asked for, and the brief has version %d", r.Rev, b.Revision)
+	}
+	return b, ""
 }
 
 // issueRef reports whether s names a forge issue somebody can open.

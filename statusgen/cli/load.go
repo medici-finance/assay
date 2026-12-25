@@ -80,6 +80,12 @@ func (c *Call) understood(t *tree.Tree) error {
 
 func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files}
+	if w.docs {
+		for _, one := range strings.Split(strings.Join(c.Budget, ","), ",") {
+			file, _, _ := strings.Cut(strings.TrimSpace(one), ":")
+			o.Sizes = append(o.Sizes, file)
+		}
+	}
 	branches := make(chan *tree.Forge, 1)
 	online := (c.Forge || c.Snapshot != "") && !c.Offline
 	if w.claims && (!online || c.Workflow) {
@@ -111,12 +117,12 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	if t.Forge = claims; !online {
 		return t, nil
 	}
+	on := *t
+	if w.whole {
+		on.Base = nil
+	}
 	var about func(*tree.Brief) bool
 	if t.Base != nil || c.Workflow { // the token of a job reads a thousand times an hour, for all jobs together
-		on := *t
-		if w.whole {
-			on.Base = nil
-		}
 		about = gate.New(&on).Hinges
 	}
 	var only []*tree.Brief
@@ -128,10 +134,15 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	if len(only) > 0 {
 		about = func(b *tree.Brief) bool { return slices.Contains(only, b) }
 	}
-	need := forge.NeedOf(t, about, only...)
+	need := forge.NeedOf(&on, about, only...)
 	need.File, need.Merged, need.OpenAll, need.Branches = c.Snapshot, need.Merged || w.merged, w.open, w.claims && !c.Workflow
 	need.OpenPRs, need.Labelled, need.Workflow = w.pulls, w.labelled, c.Workflow
 	need.PRs = append(need.PRs, named...)
+	if gate.Claimed(t) { // which only the pull request itself answers
+		for _, p := range t.Proposals {
+			need.PRs = append(need.PRs, p.PR)
+		}
+	}
 	slices.Sort(need.Issues)
 	slices.Sort(need.PRs)
 	need.Issues, need.PRs = slices.Compact(need.Issues), slices.Compact(need.PRs)

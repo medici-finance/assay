@@ -45,6 +45,7 @@ func (g *Gate) Transitions() []tree.Finding {
 	c.stores()
 	c.delivering()
 	c.designs()
+	c.entries()
 	slices.SortStableFunc(c.out, func(a, b tree.Finding) int {
 		return cmp.Or(cmp.Compare(a.Brief, b.Brief), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.Key, b.Key))
 	})
@@ -61,6 +62,8 @@ type change struct {
 	answers  int // questions of the old pages that converting answers
 	settled  int // briefs whose altered checks the merge of the conversion approves
 	compared int // altered checks that it approves one by one
+	earlier  int // briefs whose page was somewhere else when the work landed
+	unseen   int // of those, the ones that nobody here can read
 	refused  int // runs that converting puts back, because somebody had taken their fail away
 }
 
@@ -122,7 +125,7 @@ func (g *Gate) converted() []string {
 // repository keeps records, no stream of tables may come in.
 func (c *change) stores() {
 	if n := len(c.converted()); n > 0 {
-		c.whole("", fail("conversion", "owner", "this change converts "+strconv.Itoa(n)+" streams to records and adds "+strconv.Itoa(c.read)+" deliveries read from history, "+strconv.Itoa(c.rewrote)+" rewritten checks, "+strconv.Itoa(c.placed)+" checks that now say what they need and "+strconv.Itoa(c.answers)+" answers to open questions, puts back "+strconv.Itoa(c.refused)+" results that somebody took away, and settles "+strconv.Itoa(c.settled)+" briefs whose checks came with the work or changed after it, and "+strconv.Itoa(c.compared)+" such checks of other briefs that a second reader compared; run `statusgen migrate records-v1` on its base and compare: every file must come out the same; then the owner of the repository merges it past this finding, as a merge commit and not squashed, and that merge approves the rewritten checks, the compared ones and those of the settled briefs"))
+		c.whole("", fail("conversion", "owner", "this change converts "+strconv.Itoa(n)+" streams to records and adds "+strconv.Itoa(c.read)+" deliveries read from history, "+strconv.Itoa(c.rewrote)+" rewritten checks, "+strconv.Itoa(c.placed)+" checks that now say what they need and "+strconv.Itoa(c.answers)+" answers to open questions, puts back "+strconv.Itoa(c.refused)+" results that somebody took away, and settles "+strconv.Itoa(c.settled)+" briefs whose checks came with the work or changed after it, and "+strconv.Itoa(c.compared)+" such checks of other briefs that a second reader compared, and says of "+strconv.Itoa(c.earlier)+" briefs what their checks were on an earlier page, "+strconv.Itoa(c.unseen)+" of them in another repository, where nobody can look it up from here; run `statusgen migrate records-v1` on its base and compare: every file must come out the same; then the owner of the repository merges it past this finding, as a merge commit and not squashed, and that merge approves the rewritten checks, the compared ones and those of the settled briefs, and takes the earlier pages as they are told"))
 	}
 	native := func(t *tree.Tree, name string) (is, any bool) {
 		for _, s := range slices.Concat(t.Streams, t.Archived) {
@@ -298,6 +301,9 @@ func (c *change) history(s *subject) {
 		now[s.keyOnBase(&s.b.Events[i])]++
 	}
 	for i := range s.was.Events {
+		if readOff(s.was, &s.was.Events[i]) {
+			continue // gone when its issue is opened again; status judges that
+		}
 		k := eventKey(&s.was.Events[i])
 		if now[k]--; now[k] < 0 {
 			c.add(s.b, s.was.Events[i].Src, fail("history-rewritten", "author", "a recorded event was removed or altered; restore it and add a new one instead"))
@@ -308,6 +314,9 @@ func (c *change) history(s *subject) {
 // identity: a brief keeps its uuid, its flags and its place on the board.
 func (c *change) identity(s *subject) {
 	was, b := s.was, s.b
+	if b.Placeholder && !was.Placeholder { // it would leave the board with its issue, whatever it still owes
+		c.add(b, "placeholder", fail("identity-changed", "author", "a brief cannot become the placeholder of an issue; withdraw it instead"))
+	}
 	started := flagsOf(was).guarded() || len(was.Events) > 0
 	if started && was.UUID != "" && !strings.EqualFold(was.UUID, b.UUID) {
 		c.add(b, "uuid", fail("identity-changed", "author", "the brief under this id is no longer the same one; give the new brief a new id"))
@@ -392,6 +401,8 @@ func (c *change) event(s *subject, e *fact.Event) {
 	switch {
 	case s.b.Stream != nil && !s.b.Stream.Native:
 		return // no event was added, only a table edited; status judges what it claims
+	case readOff(s.b, e):
+		return // nor here, and status judges it too
 	case s.newlyNative() && isNote(e):
 		bad(s.quoted(e))
 		return
@@ -409,6 +420,11 @@ func (c *change) event(s *subject, e *fact.Event) {
 		return
 	case s.converting() && payload(e) && normID(e.Brief) == normID(s.b.ID) && isComparison(e) && comparesTheseChecks(e, s.b.Checks):
 		c.compared += len(e.Approval.Compared.Checks)
+		return
+	case s.converting() && payload(e) && normID(e.Brief) == normID(s.b.ID) && isEarlier(e):
+		if c.earlier++; e.Approval.Earlier.Commit == "" {
+			c.unseen++
+		}
 		return
 	case s.converting() && payload(e) && normID(e.Brief) == normID(s.b.ID) && isRefusal(e):
 		c.refused++
@@ -458,6 +474,37 @@ func (c *change) event(s *subject, e *fact.Event) {
 	}
 }
 
+// readOff: the state of a placeholder in done/ is what its own file says, and no record.
+func readOff(b *tree.Brief, e *fact.Event) bool {
+	return b.Placeholder && b.Archived && e.Kind == fact.KState && e.Src == b.Path
+}
+
+// retired: a placeholder stands for its issue and carries no work, so only the end of the issue, as
+// the forge shows it, ends the placeholder.
+func (c *change) retired(s *subject) {
+	ref := s.b.Issues[0]
+	n := c.t.Issue(ref)
+	if n == 0 && s.flags.guarded() {
+		c.add(s.b, ref, unknown("retired-open", "human", "a person decides on it, and its issue "+ref+" is in another repository, so nothing here says who closed it: the owner takes it off the board"))
+		return
+	} else if n == 0 {
+		c.out = append(c.out, tree.Finding{Rule: "gate-retired-open", Sev: tree.Notice, Brief: s.b.ID, Path: s.b.Path, Key: ref, Unknown: true,
+			Msg: "it leaves the board because its issue ended, and the issue is in another repository, so nothing here says whether it did"})
+		return
+	}
+	var i *tree.Issue
+	if c.t.Forge != nil {
+		i = c.t.Forge.Issues[n]
+	}
+	if i == nil || i.State == "" {
+		c.add(s.b, ref, unknown("forge-unread", "operator", "the issue "+ref+" was not read from the forge, so nobody can tell whether it is closed and its placeholder may leave the board"))
+	} else if why, unread := i.Lasts(c.people, s.flags.guarded()); unread {
+		c.add(s.b, ref, unknown("retired-open", "operator", "the placeholder of "+ref+" stays, put the file back: "+why))
+	} else if why != "" {
+		c.add(s.b, ref, fail("retired-open", "author", "the placeholder of "+ref+" stays, put the file back: "+why))
+	}
+}
+
 // newlyNative: this change converts the stream of a brief that was there before.
 func (s *subject) newlyNative() bool {
 	return s.was != nil && s.was.Stream != nil && !s.was.Stream.Native
@@ -499,7 +546,8 @@ func (s *subject) quoted(e *fact.Event) []Reason {
 // for the whole brief, and its list says what was compared.
 func isComparison(e *fact.Event) bool {
 	a := e.Approval
-	return e.Kind == fact.KApproval && e.Basis == fact.Imported && e.Note == "" && a != nil && a.Compared != nil && len(a.Compared.Checks) > 0 && a.Compared.List != "" &&
+	return e.Kind == fact.KApproval && e.Basis == fact.Imported && e.Note == "" && a != nil && a.Compared != nil && len(a.Compared.Checks) > 0 && fact.NamesList(a.Compared.List) &&
+		(a.Compared.Reader == "" || fact.NamesReader(a.Compared.Reader)) &&
 		*a == (fact.Approval{Scope: scopeCheckChange, Verdict: fact.Pass, Compared: a.Compared})
 }
 
@@ -545,6 +593,10 @@ func (c *change) status(s *subject, fresh []*fact.Event) {
 	}
 	if s.state.Status != before {
 		claims[s.state.Status] = true
+	}
+	if s.b.Retired(s.was) {
+		c.retired(s)
+		delete(claims, fact.Done)
 	}
 	for _, to := range slices.Sorted(maps.Keys(claims)) {
 		if !to.Valid() {
@@ -597,6 +649,8 @@ func (c *change) dropped() {
 			c.add(b, "", fail("history-rewritten", "author", "the brief was removed with its records; withdraw it instead"))
 		case b.Design != "" || b.Ruling != "" || b.DecisionIssue != 0:
 			c.add(b, "", fail("history-rewritten", "author", "the brief was removed with the links to what a person said about it; withdraw it instead"))
+		case b.OnBoard():
+			c.retired(gone)
 		}
 	}
 }

@@ -1,7 +1,9 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,8 +80,11 @@ func graph(x *Q) Obj {
 	return Obj{{"nodes", nodes}, {"edges", edges}}
 }
 
-// graphText is one JSON object per line, nodes first.
-func graphText(_ *Q, o Obj) string {
+// graphText is one JSON object per line, nodes first, or a drawing for Graphviz.
+func graphText(q *Q, o Obj) string {
+	if q.Dot {
+		return graphDot(o)
+	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	for _, key := range []string{"nodes", "edges"} {
@@ -90,4 +95,22 @@ func graphText(_ *Q, o Obj) string {
 		}
 	}
 	return b.String()
+}
+
+// shapes tell the kinds of nodes apart in a drawing. The rest are boxes.
+var shapes = map[string]string{"stream": "box3d", "finding": "octagon", "intake": "note", "issue": "ellipse"}
+
+func graphDot(o Obj) string {
+	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ")
+	get := func(l Obj, key string) string { return quote.Replace(l.Get(key).(string)) }
+	b := &strings.Builder{}
+	b.WriteString("digraph assay {\n  rankdir=LR;\n  node [fontsize=10];\n")
+	for _, n := range o.Get("nodes").([]Obj) {
+		id, kind := get(n, "id"), get(n, "type")
+		fmt.Fprintf(b, "  \"%s\" [type=%s shape=%s label=\"%s\"];\n", id, kind, cmp.Or(shapes[kind], "box"), cmp.Or(get(n, "label"), id))
+	}
+	for _, e := range o.Get("edges").([]Obj) {
+		fmt.Fprintf(b, "  \"%s\" -> \"%s\" [label=\"%s\"];\n", get(e, "from"), get(e, "to"), get(e, "type"))
+	}
+	return b.String() + "}"
 }

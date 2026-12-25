@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -166,6 +167,10 @@ type Check struct {
 
 	Unmatched []string `json:"unmatched,omitempty"` // what the text asks for and no matcher covers; not hashed either
 	Timeout   string   `json:"timeout,omitempty"`   // like 35m, when a run may need longer than others; a run out of time proves nothing, so not hashed
+
+	// Waits is what a builder has to do before the check can say anything. While it stands no run answers
+	// the check. It is hashed, so that taking it off is a change of the check like any other.
+	Waits string `json:"waits,omitempty"`
 
 	// Script is the digest of the script files that Run names and the repository holds. It is read
 	// with the brief and never written in it: without it, a weaker script would keep the old pass.
@@ -370,7 +375,7 @@ type CheckResult struct {
 	Repos   []Beside `json:"repos,omitempty"`   // the neighbouring repositories it read
 	Answer  *Answer  `json:"answer,omitempty"`  // of a check that a model answers
 
-	Inputs []string `json:"inputs,omitempty"` // the folders of the machine it was given, as name=kind and never where they are
+	Inputs []string `json:"inputs,omitempty"` // the folders of the machine it was given, as name=kind:<input-root>/path
 
 	Main string `json:"main,omitempty"` // the commit of the default branch that it ran with instead, as whatever gets the login of the cluster does
 
@@ -439,6 +444,8 @@ type Approval struct {
 	Closed bool `json:"closed,omitempty"`
 	// Compared: no comment says it either, whoever merges the conversion approves these checks alone.
 	Compared *Compared `json:"compared,omitempty"`
+	// Earlier: nor here, whoever merges the conversion takes these for the checks that the work found.
+	Earlier *Earlier `json:"earlier,omitempty"`
 }
 
 // Compared names checks that a second reader found as strict as what they were before the work.
@@ -448,6 +455,31 @@ type Compared struct {
 	// Reader is who compared them where the owner did the work himself, and wrote none of it.
 	Reader string `json:"reader,omitempty"`
 }
+
+// Earlier are the checks of a brief whose page was somewhere else when its work landed.
+type Earlier struct {
+	Checks map[string]string `json:"checks"` // Check.Asked by id
+	// Commit and Page say where it was in this repository, on a branch or under another name. Without
+	// them it was in another one, which readers of this one may not know of.
+	Commit string `json:"commit,omitempty"`
+	Page   string `json:"page,omitempty"`
+	List   string `json:"list"`   // the file that names them, with its digest
+	Reader string `json:"reader"` // who read that page and wrote none of the checks
+	// Before: he asked the forge, and that commit was there before the work began and is no part of it. Its
+	// own date proves nothing.
+	Before bool `json:"beforeWork"`
+}
+
+var (
+	readerForm = regexp.MustCompile(`^agent [a-z0-9]{1,40}$`)
+	listForm   = regexp.MustCompile(`^[a-z0-9-]{1,60}\.json( sha256:[0-9a-f]{1,64})?$`)
+)
+
+// NamesReader and NamesList: what a record says of a reader and of a list has one form, since everyone
+// who may see the repository reads it. Free text there could name a place that they may not know of.
+func NamesReader(s string) bool { return readerForm.MatchString(s) }
+
+func NamesList(s string) bool { return listForm.MatchString(s) }
 
 type CheckChange struct {
 	Check string `json:"check"`

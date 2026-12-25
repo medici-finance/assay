@@ -164,6 +164,8 @@ func (s *subject) unproven() (out []Reason) {
 		switch why := seen.Doubt[c.ID]; {
 		case why != nil:
 			out = append(out, why...)
+		case c.Waits != "":
+			out = append(out, waits(c)...)
 		case r.Result == fact.Pass || s.takenRun(c) != nil:
 		case !ran && c.Class == "human":
 			out = append(out, s.signOff(cards.Yours)...)

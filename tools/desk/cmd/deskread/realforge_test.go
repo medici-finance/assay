@@ -117,7 +117,9 @@ func TestCompareReads(t *testing.T) {
 	}{
 		"the same": {},
 		"a shared answer is off": {func(a obj) {
-			if repo, _ := a["data"].(obj)["repository"].(obj); repo["a1"] != nil {
+			if data, _ := a["data"].(obj); data == nil {
+				return
+			} else if repo, _ := data["repository"].(obj); repo["a1"] != nil {
 				repo["a1"].(obj)["title"] = "secret"
 			}
 		}, "title: the text differs"},

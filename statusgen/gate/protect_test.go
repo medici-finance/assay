@@ -432,7 +432,8 @@ func TestReviewMustBeIndependentAndCurrent(t *testing.T) {
 			w.review(b, reviewer)
 			pr.Reviews.Add(tree.Review{Author: reviewer, State: "DISMISSED", Commit: pr.HeadSHA})
 		}},
-		"by its author": {"needs-review", func(w *world, b *tree.Brief, pr *tree.PR) { pr.Author = reviewer; w.review(b, reviewer) }},
+		"by its author":              {"needs-review", func(w *world, b *tree.Brief, pr *tree.PR) { pr.Author = reviewer; w.review(b, reviewer) }},
+		"by the person who wrote it": {"needs-review", func(w *world, b *tree.Brief, pr *tree.PR) { pr.Author = ada; w.review(b, ada) }},
 		"typed as an event": {"needs-review", func(w *world, b *tree.Brief, pr *tree.PR) {
 			w.add(b, fact.Event{Kind: fact.KReview, By: reviewer}, builder)
 		}},
@@ -446,6 +447,34 @@ func TestReviewMustBeIndependentAndCurrent(t *testing.T) {
 			attack.do(w, b, w.Forge.PRs[c.PR])
 			refused(t, w, b.ID, fact.Done, attack.code)
 		})
+	}
+}
+
+// For gate model the review of the reviewer app or of a person on the roster is enough. The person is known
+// by the account id, and whoever wrote the work does not review it.
+func TestWhoMayReviewTheDelivery(t *testing.T) {
+	for name, c := range map[string]struct {
+		author, by fact.Actor
+		counts     bool
+	}{
+		"the reviewer app":                         {builder, reviewer, true},
+		"a person on the roster":                   {builder, ada, true},
+		"that person's own work":                   {ada, ada, false},
+		"the app's own work":                       {reviewer, reviewer, false},
+		"an account that is not listed":            {builder, mallory, false},
+		"a person's account that is not listed":    {builder, fact.Actor{Login: "zed", UID: 987654, Kind: "human"}, false},
+		"the name of a listed person, another id":  {builder, fact.Actor{Login: ada.Login, UID: ada.UID + 100000, Kind: "human"}, false},
+		"the name of a listed person, and no id":   {builder, fact.Actor{Login: ada.Login, Kind: "human"}, false},
+		"the name of the reviewer app, another id": {builder, fact.Actor{Login: reviewer.Login, UID: reviewer.UID + 100000, Kind: "app"}, false},
+	} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		w.deliver(b, c.author)
+		w.pass(b)
+		w.review(b, c.by)
+		if v := Decide(w.Tree, b.ID, fact.Done); (v.Result == fact.Pass) != c.counts || !c.counts && !has(v.Reasons, "needs-review") {
+			t.Errorf("%s: %s %v", name, v.Result, v.Reasons)
+		}
 	}
 }
 
@@ -719,9 +748,23 @@ func TestHumanMayLiftTheHold(t *testing.T) {
 		if !Refused(Transitions(w.Tree)) {
 			t.Errorf("%s: an approval that does not name it lifted it", scope)
 		}
-		w.say(b, ada, "approve x/1 "+scope)
+		w.Now = t0.AddDate(0, 3, 0)
+		w.say(b, ada, "approve x/1 "+scope).At = t0.AddDate(0, 0, 40) // where a no is read out of any words
 		clean(t, w)
 	}
+}
+
+// A no on the whole delivered brief says what takes it back: who does just that is done.
+func TestTheWayBackLeadsBack(t *testing.T) {
+	w, b := ready()
+	c := w.ByID[b.ID].State.Delivery.Delivery
+	w.n++
+	w.Forge.PRs[c.PR].Comments.Add(tree.Comment{ID: 1, Author: ada, Body: "hold x/1", At: w.at(w.n)})
+	why := Decide(w.Tree, b.ID, fact.Verified).Reasons // the last is about the run, which the no took away
+	_, back, _ := strings.Cut(why[len(why)-1].Detail, `"approve `)
+	back, _, _ = strings.Cut(back, `"`)
+	w.say(b, ada, "approve "+back)
+	allowed(t, w, b.ID, fact.Done)
 }
 
 func TestHonestRenumberKeepsEverything(t *testing.T) {
@@ -1532,6 +1575,42 @@ func TestDesignRecordIsOneRecordByItsHuman(t *testing.T) {
 	allowed(t, w, b.ID, fact.Implemented)
 }
 
+// What was not asked of a brief before the conversion is not asked when it is signed off after it,
+// neither by the decision nor by the check of what that writes. Starting again ends this.
+func TestAConvertedBriefCanBeSignedOff(t *testing.T) {
+	for back, code := range map[fact.Status]string{"": "", fact.InProgress: "", fact.Todo: "needs-design"} {
+		w := newWorld()
+		b := w.brief("1", func(b *tree.Brief) { guardedBrief(b); b.Authored = t0 })
+		w.say(b, ada, "approve x/1 design")
+		w.deliver(b, builder)
+		w.review(b, reviewer)
+		w.add(b, fact.Event{Kind: fact.KState, Basis: fact.Imported, State: &fact.StateChange{To: fact.Implemented}}, writer)
+		if back != "" {
+			w.state(b, back)
+			w.state(b, fact.Implemented)
+		}
+		if got := New(w.Tree).subject(b).converted(fact.Implemented); got != (back == "") {
+			t.Errorf("%q: its delivery is taken as converted: %v", back, got) // what is done again is delivered again
+		}
+		w.pass(b)
+		w.say(b, ada, "approve x/1 delivery")
+		w = w.branch()
+		b = w.ByID["x/1"]
+		if code != "" {
+			refused(t, w, b.ID, fact.Done, code)
+		} else {
+			allowed(t, w, b.ID, fact.Done)
+		}
+		w.state(b, fact.Verified)
+		w.state(b, fact.Done)
+		if code != "" {
+			stopped(t, w, code)
+		} else {
+			clean(t, w)
+		}
+	}
+}
+
 // Whoever presses the merge button wrote nothing; whoever wrote the branch did.
 func TestMergeButtonIsNotAuthorship(t *testing.T) {
 	for author, code := range map[fact.Actor]string{builder: "", verifier: "own-work"} {
@@ -1783,7 +1862,7 @@ func TestAPassMayWaitForAPerson(t *testing.T) {
 		allowed(t, w, b.ID, fact.Verified)
 		refused(t, w, b.ID, fact.Done, "needs-human")
 		w.say(b, ada, "approve x/1 delivery")
-		allowed(t, w, b.ID, fact.Done)
+		refused(t, w, b.ID, fact.Done, "card-unread") // the card has to say what is still open: see TestAYesIsAboutWhatWasOpenThen
 	}
 }
 

@@ -136,6 +136,47 @@ func TestSignedLeavesTheRestAlone(t *testing.T) {
 	}
 }
 
+// A person who acted hears of it, although it counts for nothing.
+func TestWhatAPersonDidIsAnswered(t *testing.T) {
+	for name, c := range map[string]struct {
+		do   func(*world, *tree.Brief, *tree.Issue)
+		code string // in the log of the job, "" for nothing
+		open bool   // the board still asks for a close
+	}{
+		"nothing": {func(*world, *tree.Brief, *tree.Issue) {}, "", true},
+		"a yes with a condition": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, ada, "approve x/01 delivery\nonce the docs are in")
+		}, "comment-unclear", true},
+		"a yes that was edited": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, ada, "approve x/01 delivery").Edited = true
+		}, "comment-edited", true},
+		"a yes before the work": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, ada, "approve x/01 delivery").At = w.Now.Add(-1000 * time.Hour)
+		}, "approval-too-early", true},
+		"an edited yes of a stranger": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, fact.Actor{Login: "eve", UID: 666, Kind: "human"}, "approve x/01 delivery").Edited = true
+		}, "", true},
+		"a close that refuses": {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada).Reason = "not_planned" }, "approval-refused", false},
+		"an older card":        {func(w *world, b *tree.Brief, i *tree.Issue) { w.card(b); w.close(i, ada) }, "card-outdated", true},
+		"an older card, before there was another": {func(w *world, b *tree.Brief, i *tree.Issue) {
+			w.close(i, ada)
+			i.State = "open" // or no other card would be due
+			w.card(b)
+			i.State = "closed"
+		}, "", true},
+	} {
+		w, b, card := closable()
+		c.do(w, b, card)
+		evs, skips := Signed(w.Tree, writer)
+		if len(evs) != 0 || len(skips) != min(1, len(c.code)) || c.code != "" && (!has(skips[0].Verdict.Reasons, c.code) || skips[0].Verdict.Result == fact.Unknown) {
+			t.Errorf("%s: %v, %v", name, evs, skips)
+		}
+		if got := New(w.Tree).YesFinishes(b); got != c.open {
+			t.Errorf("%s: a yes would finish it: %v", name, got)
+		}
+	}
+}
+
 // Who closes the card may have talked on it before: the close is the later act.
 func TestTheCloserMayComment(t *testing.T) {
 	w, b, card := closable(remarks()...)
@@ -550,7 +591,11 @@ func TestRaisedCards(t *testing.T) {
 	if n := again(); n != 0 {
 		t.Errorf("the card is there and %d more are due", n)
 	}
-	card.Author = fact.Actor{Login: "github-actions[bot]", UID: 41898282, Kind: "app"}
+	card.BodyEdited = card.Created.Add(time.Minute)
+	if n := again(); n != 1 {
+		t.Errorf("%d cards are due beside one that was edited and never counts", n)
+	}
+	card.BodyEdited, card.Author = time.Time{}, fact.Actor{Login: "github-actions[bot]", UID: 41898282, Kind: "app"}
 	if n := again(); n != 1 {
 		t.Errorf("%d cards are due beside one that does not count", n)
 	}

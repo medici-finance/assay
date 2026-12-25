@@ -52,7 +52,8 @@ type Gate struct {
 	AsOf         string `json:"as_of,omitempty"`      // the newest event the card shows
 
 	Answers []Answer `json:"answers,omitempty"`
-	Later   []string `json:"later,omitempty"` // see Judge
+	Open    []string `json:"open_items,omitempty"` // what Judge.OpenActions named when the card was made
+	Later   []string `json:"later,omitempty"`      // see Judge
 }
 
 // Answer is what the gate says of one check. A card shows it and never judges by itself.
@@ -75,6 +76,7 @@ const (
 	// A person accepted these. Neither is a pass, and a card has to say so.
 	NotRun   = "accepted-not-run"
 	Unproven = "accepted-unproven" // it passed, and nothing shows that it can fail
+	Refused  = "approval-refused"  // a person said no
 )
 
 // Judge is the gate.
@@ -87,6 +89,9 @@ type Judge interface {
 	// AskedElsewhere is Elsewhere or NotAbout when the number of the decision issue may not be read
 	// as one of this repository, and "" when it may.
 	AskedElsewhere(*tree.Brief) string
+	// OpenActions is what a run that counts leaves for a person to do. A yes does not end it, so it is
+	// about these only if the card names them.
+	OpenActions(*tree.Brief) []tree.OpenAction
 	// Later is what people wrote about the brief after its ruling and no program understands.
 	Later(*tree.Brief) []string
 }
@@ -145,7 +150,8 @@ func Plan(t *tree.Tree, k Kind, bodies string, judge Judge) []Card {
 			if holds != fact.Fail { // that the forge was not read makes no new card due
 				continue
 			}
-			overtaken = found && undone(b)
+			// after a person's no the card waits: their next word decides whether it holds again
+			overtaken = found && undone(b) && !slices.ContainsFunc(judge.Answers(b), func(a Answer) bool { return a.Code == Refused })
 		}
 		if !overtaken && !k.due(b, judge) {
 			continue
@@ -160,6 +166,9 @@ func Plan(t *tree.Tree, k Kind, bodies string, judge Judge) []Card {
 		p.gate.Later = judge.Later(b)
 		if k.SignOff() {
 			p.gate.answered(judge.Answers(b))
+			for _, a := range judge.OpenActions(b) {
+				p.gate.Open = append(p.gate.Open, a.Ref)
+			}
 		}
 		out = append(out, Card{Gate: &p.gate, Brief: b.Name, Title: title(k.label + ": " + b.Name + " — " + b.Title), Labels: []string{k.label},
 			Marker: k.marker(k.key(b)), Body: k.body(p)})
@@ -194,7 +203,8 @@ func keyOf(part string) string {
 // Current says whether body is, to the letter, the sign-off card for the brief as it is now. Two
 // things may differ, and are taken from the card: the commit its links point to, and which runs
 // and states it shows, since later ones do not change what is asked. Of those runs the gate must
-// still say that each check which the card calls passed did pass. The checks, holds, deliveries
+// still say that each check which the card calls passed did pass, and the card names all that a person
+// still has to do; what has ended since may stay on it. The checks, holds, deliveries
 // and the brief's own text must be those of today. Who opened, edited or closed the card is for the
 // gate to ask.
 func Current(t *tree.Tree, b *tree.Brief, body string, judge Judge) (fact.Result, string) {
@@ -222,6 +232,9 @@ func Current(t *tree.Tree, b *tree.Brief, body string, judge Judge) (fact.Result
 	if _, err := t.Read(b.Path); err != nil {
 		return fact.Unknown, "the brief could not be read: " + err.Error()
 	}
+	if !g.namesOpen(b, judge) {
+		return fact.Fail, "a person still has to do something that the card does not name" + again
+	}
 	switch found, holds := rendered(t, b, body, judge, func(a, b string) bool { return a == b }); {
 	case !found:
 		return fact.Fail, "the text is not that of the card for the brief as it is now" + again
@@ -231,6 +244,11 @@ func Current(t *tree.Tree, b *tree.Brief, body string, judge Judge) (fact.Result
 		return fact.Fail, "a check that the card calls passed does not count" + again
 	}
 	return fact.Pass, ""
+}
+
+// namesOpen: the card names all that a person still has to do.
+func (g Gate) namesOpen(b *tree.Brief, judge Judge) bool {
+	return !slices.ContainsFunc(judge.OpenActions(b), func(a tree.OpenAction) bool { return !slices.Contains(g.Open, a.Ref) })
 }
 
 // design is the question about the design that the card asks. fits: the card asks this and the open
@@ -260,7 +278,8 @@ func Stale(t *tree.Tree, issues []*tree.Issue, judge Judge) (out []int) {
 }
 
 // rendered makes each card about the brief in text again. found: one of them is the same. holds: so
-// it is, and the gate counts what it calls passed; unknown, when only the forge could tell.
+// it is, the gate counts what it calls passed, and it names what is still open; unknown, when only
+// the forge could tell.
 func rendered(t *tree.Tree, b *tree.Brief, text string, judge Judge, same func(text, card string) bool) (found bool, holds fact.Result) {
 	tried := map[string]bool{}
 	holds = fact.Fail
@@ -269,7 +288,7 @@ func rendered(t *tree.Tree, b *tree.Brief, text string, judge Judge, same func(t
 		if !ok || keyOf(part) != string(b.ID) || g.ChecksDigest == "" || g.SourceRevision != "" && (t.Git == nil || t.Git.ByHash[g.SourceRevision] == nil) {
 			continue
 		}
-		key, then := g.SourceRevision+fmt.Sprint(g.Answers, g.Later), b
+		key, then := g.SourceRevision+fmt.Sprintf("%v %v %q", g.Answers, g.Later, g.Open), b
 		if end, err := time.Parse(time.RFC3339Nano, g.AsOf); err == nil {
 			key, then = key+g.AsOf, at(b, end)
 		}
@@ -287,7 +306,7 @@ func rendered(t *tree.Tree, b *tree.Brief, text string, judge Judge, same func(t
 		if !slices.ContainsFunc([]string{"", Elsewhere, NotAbout(b.DecisionIssue)}, func(where string) bool {
 			p := newPage(t, then, Acceptance, ask, where, g.SourceRevision)
 			p.gate.answered(g.Answers)
-			p.gate.Later = g.Later
+			p.gate.Later, p.gate.Open = g.Later, g.Open
 			if same(text, plain(acceptance(p))) {
 				return true
 			}
@@ -302,7 +321,9 @@ func rendered(t *tree.Tree, b *tree.Brief, text string, judge Judge, same func(t
 			}
 			continue
 		}
-		found = true
+		if found = true; !g.namesOpen(b, judge) {
+			continue
+		}
 		if r := bears(judge.Answers(then), g.Answers); r == fact.Pass {
 			return true, r
 		} else if r == fact.Unknown {

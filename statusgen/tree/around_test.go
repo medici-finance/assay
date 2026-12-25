@@ -28,6 +28,9 @@ func TestChecksAround(t *testing.T) {
 	moved := say("the brief is archived, with checks for a table", "docs/archive/streams/a/brief-01.md", briefText("a/01", "checks:\n- {id: \"1\", class: ci, run: \"make b\"}\n"))
 
 	tr := r.load(Options{})
+	if _, _, err := tr.EarlierChecks(tr.ByID["a/01"], "", born, "docs/streams/a/brief-01.md\n"+born+":docs/streams/a/brief-01.md"); err == nil {
+		t.Error("two names in one") // and all that is read after it has to be right
+	}
 	show := func(cs []fact.Check) string {
 		if cs == nil {
 			return "none"

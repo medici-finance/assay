@@ -40,6 +40,7 @@ type Order struct {
 	Neighbours map[string]bool `json:"neighbours,omitempty"` // by name: may a record not say it
 	Service    string          `json:"service,omitempty"`    // the service that stands in the pod
 	Grant      []string        `json:"grant,omitempty"`
+	Roster     string          `json:"roster,omitempty"` // Runner.Roster
 	Checks     []Ordered       `json:"checks"`
 }
 
@@ -83,7 +84,7 @@ func (r Runner) Order(ctx context.Context, req Request, image string) (Order, er
 	}
 	o := Order{V: 1, ID: rand.Text(), At: r.now(), By: req.By, Model: req.Model, Tier: req.Tier, Dispatcher: req.Dispatcher,
 		Brief: req.Brief, Commit: head.commit, Tree: head.tree, Image: image, Main: head.main, Branch: head.branch, Delivery: req.Delivery, Before: before.commit, Files: req.Files,
-		Name: r.Name, Neighbours: map[string]bool{}, Service: r.Lanes["service"].Target, Grant: r.Grant}
+		Name: r.Name, Neighbours: map[string]bool{}, Service: r.Lanes["service"].Target, Grant: r.Grant, Roster: string(r.Roster)}
 	for name, n := range r.Beside {
 		o.Neighbours[name] = n.Seal
 	}
@@ -135,6 +136,7 @@ func (r Runner) Fill(ctx context.Context, order []byte) (Answer, fact.Result, er
 	}
 	box := Sealed{Image: o.Image}
 	r.Name, r.Grant, r.Owners, r.Beside = o.Name, o.Grant, nil, map[string]Neighbour{}
+	r.Roster, r.RosterAt = []byte(o.Roster), ""
 	for name, seal := range o.Neighbours {
 		r.Beside[name] = Neighbour{Seal: seal}
 	}

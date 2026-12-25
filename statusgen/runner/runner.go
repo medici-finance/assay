@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gowatch"
 	"github.com/medici-finance/assay/statusgen/needs"
 )
 
@@ -82,12 +83,15 @@ type Runner struct {
 	Grant     []string                              // what a check may have if it declares it: variables, and things as package needs lists them
 	Inputs    string                                // the one directory that folders for checks may come from; "" = none may
 	UserHome  func(context.Context) (string, error) // whose home may not be in there; nil = the machine's list of users
+	Roster    []byte                                // who is trusted, for a check that asks; empty = this machine has none
+	RosterAt  string                                // the file it was taken from, which no check may change
 	Owners    []string                              // whose repositories these are; no module of theirs is asked for, and none at all when empty
 	Web       http.RoundTripper                     // for the one question of modules.go; nil = the network
 	kept      []string                              // more folders that no check may change
 	Scratch   string                                // parent of the run's directory; the system's if empty
 	Timeout   time.Duration                         // per check, over what the check asks for; 0 leaves it to the check
 	ModCache  string                                // Go module cache to take modules from, if go.sum confirms them
+	InPod     []string                              // names of services whose checks only a run in a pod may answer
 	Swept     []string                              // folders of a machine that only runs this: whatever a check leaves there is removed
 	CacheSeed string                                // Go build cache to start from, never written
 	Now       func() time.Time
@@ -235,16 +239,28 @@ func (req Request) selected() ([]fact.Check, error) {
 			return nil, fmt.Errorf("check id %q is empty or used twice", c.ID)
 		}
 		seen[c.ID] = true
+		if c.Waits != "" {
+			if slices.Contains(req.Only, c.ID) {
+				return nil, fmt.Errorf("check %s waits for a builder, so it is not run: %s", c.ID, c.Waits)
+			}
+			continue
+		}
 		if len(req.Only) == 0 || slices.Contains(req.Only, c.ID) {
 			out = append(out, c)
 		}
 	}
-	for _, id := range req.Only {
+	for i, id := range req.Only {
 		if !seen[id] {
 			return nil, fmt.Errorf("there is no check %q", id)
 		}
+		if slices.Contains(req.Only[:i], id) {
+			return nil, fmt.Errorf("check %q is named twice", id)
+		}
 	}
 	if len(out) == 0 {
+		if len(seen) > 0 {
+			return nil, errors.New("every check waits for a builder, so there is nothing to run")
+		}
 		return nil, errors.New("there are no checks to run")
 	}
 	return out, nil
@@ -644,6 +660,9 @@ func (s *session) surroundings(ctx context.Context, c fact.Check, at source, pla
 		return refuse(unknown(BlockEnvironment, "class "+c.Class+" needs a lane without network, and "+lane.Sandbox.Name()+" has one"))
 	}
 	for _, where := range []string{c.Target, place.Name} {
+		if slices.ContainsFunc(s.InPod, func(n string) bool { return strings.EqualFold(n, where) }) { // a pod can answer, so nobody has to do without
+			return refuse(held(BlockEnvironment, "needs "+where+", which for an admitted verifier stands only in a pod: order the run with --order, which takes only work admitted in this repository"))
+		}
 		if where != "" && lane.Target == "" {
 			return refuse(held(BlockEnvironment, "needs "+where+", and this run does not say what it reaches: set ASSAY_"+strings.ToUpper(c.Class)+"_TARGET"))
 		} else if where != "" && !strings.EqualFold(where, lane.Target) {
@@ -748,6 +767,9 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	if err := errors.Join(os.MkdirAll(filepath.Join(dir, "home"), 0o755), os.MkdirAll(tmp, 0o755), os.MkdirAll(src, 0o755)); err != nil {
 		return unknown(BlockEnvironment, err.Error())
 	}
+	if err := s.trust(filepath.Join(dir, "home")); err != nil {
+		return unknown(BlockEnvironment, "could not give the check a roster: "+err.Error())
+	}
 	given, why := s.folders(ctx, c)
 	if why != "" {
 		return held(BlockEnvironment, "needs the folder "+why)
@@ -825,8 +847,11 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 		}
 	}
 	theirs := traces{kept: given.at}
+	if t := box.Traits(); s.RosterAt != "" && !t.Offline && !t.OwnRoot {
+		theirs.kept = append(slices.Clone(given.at), s.RosterAt)
+	}
 	if err := theirs.look(); err != nil {
-		return unknown(BlockEnvironment, "could not see what is in the folders it asks for")
+		return unknown(BlockEnvironment, "could not see what stands in what it is only given to read")
 	}
 	done := func() error { return nil }
 	defer func() { // a service first, as what it left is cleared like everything else
@@ -839,7 +864,7 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 			a = unknown(BlockEnvironment, s.spoiled)
 		}
 		if changed, err := theirs.changed(); err != nil || changed {
-			s.spoiled = "check " + c.ID + " changed a folder that it was only given to read, so nothing after it can be answered"
+			s.spoiled = "check " + c.ID + " changed what it was only given to read, so nothing after it can be answered"
 			a = unknown(BlockEnvironment, s.spoiled)
 		}
 	}()
@@ -858,7 +883,12 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	env, secrets = append(append(env, given.env...), s.delivery...), append(given.hide, secrets...)
 	limited, cancel := context.WithTimeout(ctx, s.limit(c))
 	defer cancel()
-	mounts := []Mount{temp, files, build, mods}
+	watch, front, err := s.watchGo(box, filepath.Join(dir, "go"), files.At+"/go")
+	if err != nil {
+		return unknown(BlockEnvironment, "could not put a watch on go: "+err.Error())
+	}
+	env = append(env, front)
+	mounts := []Mount{temp, files, build, mods, watch}
 	for _, n := range near {
 		if n.name != c.In {
 			mounts = append(mounts, Mount{Host: filepath.Join(src, n.name), At: files.At + "/src/" + n.name})
@@ -874,12 +904,32 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	}
 	out := box.Exec(limited, Spec{Argv: []string{shell, "-o", "pipefail", "-c", c.Run}, Env: env,
 		Dir: files.At + "/src/" + start, Mounts: mounts})
-	a = decide(c, evidence{out, filepath.Join(src, start)}, box.Traits().Offline, gaps, without != nil && without.brought)
+	if mark, _ := fileIn(filepath.Join(dir, "go"), began); out.Blocked == nil && len(mark) == 0 {
+		out.Exit, out.Blocked = -1, environment("bash never began the check, and what should have started it ended with exit %d: %s", out.Exit, lastLine(out.both()))
+	}
+	if asked, _ := fileIn(filepath.Join(dir, "home"), fact.RosterAsked); out.Blocked == nil && len(s.Roster) == 0 && len(asked) > 0 {
+		out.Exit, out.Blocked = -1, environment("it asks who is trusted, and there is no roster here that reads")
+	}
+	notes, _ := fileIn(filepath.Join(dir, "go"), gowatch.Notes)
+	// Without the delivery a pass is an answer: the check proves nothing.
+	hollow := without == nil && gowatch.Hollow(notes)
+	a = decide(c, evidence{out, filepath.Join(src, start), hollow}, box.Traits().Offline, gaps, without != nil && without.brought)
 	a.out, a.secrets, a.ran, a.inputs = out, secrets, out.Blocked == nil, given.named
 	if a.why = mask(a.why, secrets); a.blocker != nil {
 		a.blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: mask(a.blocker.Ref, secrets), Lacks: a.blocker.Lacks}
 	}
 	return a
+}
+
+// trust puts the roster where a check looks for it, or a file that says whether it looked. It is a
+// copy for each check, so nothing it does there reaches another one or the original.
+func (s *session) trust(home string) error {
+	name, text, mode := fact.RosterFile, s.Roster, fs.FileMode(0o400)
+	if len(text) == 0 {
+		name, mode = fact.RosterAsked, 0o600
+	}
+	at := filepath.Join(home, name)
+	return errors.Join(os.MkdirAll(filepath.Dir(at), 0o700), os.WriteFile(at, text, mode))
 }
 
 // toolDirs are the host's PATH directories, which a private root must show to be usable.
@@ -913,7 +963,7 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	}
 	result, why := judge(c.Expect, e)
 	switch {
-	case result == fact.Pass && ranNoTests(c.Run, e.Outcome):
+	case result == fact.Pass && (e.hollow || ranNoTests(c.Run, e.Outcome)):
 		return unknown(BlockDefinition, "a go test found no tests to run, or does not show that it ran any (-v names them)")
 	case result == fact.Fail && len(gaps) > 0 && goResolveRe.Match(e.both()):
 		return unknown(BlockEnvironment, "Go modules could not be downloaded: "+strings.Join(gaps, "; "))

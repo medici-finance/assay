@@ -22,7 +22,8 @@ import (
 // evidence is what a matcher may look at.
 type evidence struct {
 	Outcome
-	tree string // the export the check ran in, for matchers that read a file it wrote
+	tree   string // the export the check ran in, for matchers that read a file it wrote
+	hollow bool   // a go test ran no test, whatever became of its output
 }
 
 // opUnknown on an exit matcher names an exit by which the command itself says it could not
@@ -134,7 +135,7 @@ func Judge(c fact.Check, o Outcome, dir string) fact.Result {
 	if Validate(c) != nil {
 		return fact.Unknown
 	}
-	res, _ := judge(c.Expect, evidence{o, dir})
+	res, _ := judge(c.Expect, evidence{Outcome: o, tree: dir})
 	return res
 }
 
@@ -340,6 +341,9 @@ func fileIn(tree, name string) ([]byte, bool) {
 		return nil, false
 	}
 	defer func() { _ = root.Close() }()
+	if st, err := root.Stat(name); err != nil || !st.Mode().IsRegular() { // opening a pipe would wait for ever
+		return nil, false
+	}
 	f, err := root.Open(name)
 	if err != nil {
 		return nil, false

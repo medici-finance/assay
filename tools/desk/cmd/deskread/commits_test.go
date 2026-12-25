@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,7 +70,8 @@ type commitForge struct {
 	*httptest.Server
 	mu    sync.Mutex
 	cases []commitCase
-	spent bool // the limit is used up
+	spent bool                        // the limit is used up
+	after func(n int, slots obj) bool // changes the answer to a query for n commits, or lets it fail
 	sent  map[string]int
 }
 
@@ -92,15 +95,20 @@ func (h *commitForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if graph {
 		var in struct{ Variables map[string]any }
 		_ = json.NewDecoder(r.Body).Decode(&in)
-		all := obj{"nameWithOwner": ciRepo}
+		all, n := obj{"nameWithOwner": ciRepo}, 0
 		for slot := 0; in.Variables[fmt.Sprintf("use%d", slot)] == true; slot++ {
+			n++
 			sha := in.Variables[fmt.Sprintf("o%d", slot)].(string)
 			all[fmt.Sprintf("a%d", slot)] = nil
 			for i, c := range h.cases {
 				if fullSHA(i) == sha && c.commit != "" {
-					all[fmt.Sprintf("a%d", slot)] = obj{"oid": sha, "associatedPullRequests": c.graph()}
+					all[fmt.Sprintf("a%d", slot)] = c.graph(sha)
 				}
 			}
+		}
+		if h.after != nil && !h.after(n, all) {
+			refuse(w, http.StatusBadGateway, "")
+			return
 		}
 		_ = json.NewEncoder(w).Encode(obj{"data": obj{"repository": all}})
 		return
@@ -127,8 +135,8 @@ func (h *commitForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	refuse(w, http.StatusNotFound, "Not Found")
 }
 
-// graph is the same list in the words of the shared query.
-func (c commitCase) graph() obj {
+// graph is the same commit in the words of the shared query.
+func (c commitCase) graph(sha string) obj {
 	nodes := []obj{}
 	for _, p := range c.pulls {
 		n := obj{"number": p["number"], "merged": p["merged_at"] != nil, "mergeCommit": nil, "author": nil,
@@ -141,7 +149,32 @@ func (c commitCase) graph() obj {
 		}
 		nodes = append(nodes, n)
 	}
-	return obj{"pageInfo": obj{"hasNextPage": c.next}, "nodes": nodes}
+	var own struct {
+		SHA               string
+		Author, Committer obj
+		Commit            struct{ Verification *struct{ Verified bool } }
+	}
+	if err := json.Unmarshal([]byte("{"+c.commit+"}"), &own); err != nil {
+		panic(err)
+	}
+	by := func(a obj) obj { // the query names persons only, and an address stands for one account
+		out := obj{"email": "nobody@example.test", "user": nil}
+		if a != nil {
+			out["email"] = fmt.Sprint(a["login"], "@example.test")
+			if a["type"] == "User" {
+				out["user"] = obj{"__typename": "User", "login": a["login"], "databaseId": a["id"]}
+			}
+		}
+		return out
+	}
+	out := obj{"oid": cmp.Or(own.SHA, sha), "author": by(own.Author), "committer": by(own.Committer),
+		"associatedPullRequests": obj{"pageInfo": obj{"hasNextPage": c.next}, "nodes": nodes}}
+	if v := own.Commit.Verification; v != nil && v.Verified {
+		out["signature"] = obj{"isValid": true, "state": "VALID"}
+	} else if v != nil {
+		out["signature"] = nil
+	}
+	return out
 }
 
 func readCommitKind(t *testing.T, url string, shas ...string) (got map[string]string, partial map[string]string, code int) {
@@ -210,10 +243,79 @@ func TestCommitKind(t *testing.T) {
 	for i := range cases {
 		check(i, got, partial)
 	}
-	// One query, one read of each commit, and one list for each that the query did not give whole:
-	// the deleted opener, the two bad merge commits and the longer list.
-	if h.sent["graph"] != 1 || h.sent["rest"] != len(cases)+4 {
+	if h.sent["graph"] != 1 || h.sent["rest"] > len(cases)+4 {
 		t.Errorf("%d commits took %v", len(cases), h.sent)
+	}
+}
+
+// Commits with the same two typed addresses and the same word on the signature share one read of
+// their accounts. What the query and that read do not agree on is read by itself.
+func TestCommitsShareTheReadOfTheirAccounts(t *testing.T) {
+	mine, theirs := `"author":`+someApp+`,"committer":`+webFlow, `"author":{"login":"other-app[bot]","id":9,"type":"Bot"},"committer":`+webFlow
+	read := func(change func(h *commitForge)) (map[string]string, map[string]int, int) {
+		cases := []commitCase{}
+		for i := range 240 {
+			who, word := mine, signed
+			if i%3 == 1 {
+				who = theirs
+			}
+			if i%4 == 3 {
+				word = unsigned
+			}
+			cases = append(cases, commitCase{commit: who + "," + word, pulls: []obj{}})
+		}
+		h := newCommitForge(t, cases)
+		change(h)
+		all := []string{}
+		for i := range cases {
+			all = append(all, fullSHA(i))
+		}
+		got, partial, _ := readCommitKind(t, h.URL, all...)
+		return got, h.sent, len(partial)
+	}
+	want, sent, lost := read(func(*commitForge) {})
+	if lost != 0 || sent["graph"] != 3 || sent["rest"] != 4 {
+		t.Errorf("%d lost, sent %v", lost, sent)
+	}
+	for name, c := range map[string]struct {
+		after      func(n int, slots obj) bool // false: the query fails
+		graph, own int
+	}{
+		"too much at once": {func(n int, _ obj) bool { return n <= 50 }, 7, 0},
+		"no query at all":  {func(int, obj) bool { return false }, 7, 240},
+		"an account it can't name": {func(_ int, slots obj) bool {
+			if c, _ := slots["a0"].(obj); c != nil && c["oid"] == fullSHA(0) {
+				c["committer"].(obj)["user"] = obj{"__typename": "User", "login": "ada", "databaseId": 1}
+			}
+			return true
+		}, 3, 1},
+		"a word it can't have": {func(_ int, slots obj) bool {
+			if c, _ := slots["a0"].(obj); c != nil && c["oid"] == fullSHA(0) {
+				c["signature"] = obj{"isValid": true, "state": "UNKNOWN_KEY"}
+			}
+			return true
+		}, 3, 1},
+		"another account than its own read": {func(_ int, slots obj) bool {
+			for _, c := range slots {
+				if c, _ := c.(obj); c != nil {
+					c["committer"].(obj)["user"] = obj{"__typename": "User", "login": "ada", "databaseId": 1}
+				}
+			}
+			return true
+		}, 3, 240},
+		"another signature than its own read": {func(_ int, slots obj) bool {
+			for _, c := range slots {
+				if c, _ := c.(obj); c != nil {
+					c["signature"] = obj{"isValid": false, "state": "INVALID"}
+				}
+			}
+			return true
+		}, 3, 240},
+	} {
+		got, sent, lost := read(func(h *commitForge) { h.after = c.after })
+		if !maps.Equal(got, want) || lost != 0 || sent["graph"] != c.graph || sent["rest"] < c.own || sent["rest"] > 2*c.own+12 {
+			t.Errorf("%s: %d lost, sent %v, the same: %t", name, lost, sent, maps.Equal(got, want))
+		}
 	}
 }
 

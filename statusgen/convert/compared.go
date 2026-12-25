@@ -31,6 +31,7 @@ type Compared struct {
 	Answer int      `json:"answer,omitempty"`
 	Do     string   `json:"do,omitempty"`
 	With   []string `json:"with,omitempty"`
+	Note   string   `json:"note,omitempty"` // for the report: what went, and what of it he was not told; or, with no answer, why it is as strict though a reader doubted it
 
 	// Of a brief that the owner delivered himself: the agent that compared the check and wrote none of it.
 	Reader string `json:"reader,omitempty"`
@@ -49,18 +50,17 @@ func ReadCompared(file string) (out []Compared, err error) {
 
 // accept finds each entry in the report's altered briefs. One that does not fit exactly stops the
 // conversion: the owner would approve something that nobody compared.
-func (r *Report) accept(t *tree.Tree, list []Compared, own []string) error {
+func (r *Report) accept(t *tree.Tree, g *gate.Gate, list []Compared, own []string) error {
 	if len(list) > 0 && (t.Assumed || t.Repo == "") {
 		return errors.New("nothing in this checkout names its repository, so it is not known which compared checks are in it: add the remote origin")
 	}
-	g := gate.New(t)
 	var bad []string
 	for _, e := range list {
 		if !strings.EqualFold(e.Repo, path.Base(t.Repo)) {
 			continue
 		}
 		why := r.fits(g, t.ByID[e.Brief], e)
-		if named := slices.Contains(own, string(e.Brief)); why == "" && named != (strings.TrimSpace(e.Reader) != "") {
+		if named := slices.Contains(own, string(e.Brief)); why == "" && named != (e.Reader != "") {
 			why = "a reader is named exactly for the briefs that the owner delivered himself, and those are given with the conversion"
 		}
 		if why != "" {
@@ -93,7 +93,7 @@ func (r *Report) fits(g *gate.Gate, b *tree.Brief, e Compared) string {
 	if err != nil {
 		return err.Error()
 	}
-	if asked(before, e.Check) != e.Before {
+	if before[e.Check] != e.Before {
 		return "the delivery found another check there"
 	}
 	if asked(b.Checks, e.Check) != e.Today {
@@ -166,7 +166,13 @@ func (r *Report) comparison(b *tree.Brief) ([]fact.Event, error) {
 		if e.Answer > 0 {
 			line += fmt.Sprintf(" (answer %d: %s)", e.Answer, strings.Join(append([]string{e.Do}, e.With...), ", "))
 		}
-		reader, group := strings.TrimSpace(e.Reader), e.Do
+		if e.Note != "" {
+			line += ". " + e.Note
+		}
+		reader, group := e.Reader, e.Do
+		if e.Note != "" && group == "" {
+			group = "disputed"
+		}
 		if now != "" || e.Today == "" { // what the conversion takes out has its own record
 			if marks[reader] == nil {
 				marks[reader] = &fact.Compared{Checks: map[string]string{}, Reader: reader}

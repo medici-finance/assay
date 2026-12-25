@@ -13,6 +13,7 @@ type Altered struct {
 	Brief          fact.ID
 	Brought, Since int    // checks that came with the work, and those that changed after it
 	Why            string // what kept them from being compared
+	Lost           bool   // no delivery is on record, and no comment makes up for that
 	Approved       bool
 	Line           string // the comment with which a person approves the checks as the conversion leaves them
 
@@ -25,8 +26,7 @@ func (a Altered) settled() bool {
 }
 
 // altered finds these briefs. It has to look before anything here changes a check.
-func altered(t *tree.Tree, rep *Report) {
-	g := gate.New(t)
+func altered(t *tree.Tree, g *gate.Gate, rep *Report) {
 	for _, s := range slices.Concat(t.Streams, t.Archived) {
 		for _, b := range s.Briefs {
 			if s.Native || b.State.Status != fact.Implemented && b.State.Status != fact.Verified {
@@ -57,7 +57,7 @@ func judge(b *tree.Brief, found []gate.Unsettled, why []gate.Reason) *Altered {
 		}
 	}
 	if len(why) > 0 {
-		a.Why = why[0].Detail
+		a.Why, a.Lost = why[0].Detail, slices.ContainsFunc(why, func(r gate.Reason) bool { return r.Code == "delivery-unknown" })
 		return &a // nobody approves what nobody could compare
 	}
 	a.Approved = b.Gate != "human" && !b.Risk.Any()

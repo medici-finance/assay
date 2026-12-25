@@ -1383,7 +1383,10 @@ func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		MaxItems: forgeListChangesWindow, MaxRetries: forgeListChangesRetries,
 		Classify: ghReadClass,
 	}
-	pageCap := forgeListChangesWindow / forgeListChangesPage
+	if states.LargePages && states.HeadRef == "" {
+		policy.PageSize *= 2
+	}
+	pageCap := forgeListChangesWindow / policy.PageSize
 	if states.HeadRef != "" {
 		// One branch's changes are read whole: no item window, only the runaway bound.
 		policy.MaxItems, policy.MaxRequests = 0, forgeBranchChangesRequests

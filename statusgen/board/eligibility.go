@@ -1,6 +1,9 @@
 package board
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"slices"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -23,7 +26,8 @@ type Edge struct {
 	Owner  string `json:"owner,omitempty"`
 }
 
-// Transfer is one edge between two briefs that is not proven yet.
+// Transfer is an edge that lets Consumer start before Producer is verified. A satisfied one names
+// the commit to start from; the desks keep Digest, which changes when any of the other facts do.
 type Transfer struct {
 	Repo     string `json:"repo,omitempty"`
 	Producer string `json:"producer"`
@@ -34,6 +38,9 @@ type Transfer struct {
 	Hold     string `json:"hold,omitempty"`
 	Owner    string `json:"owner,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	Landing  string `json:"landing_commit,omitempty"`
+	Result   string `json:"result,omitempty"`
+	Digest   string `json:"digest,omitempty"`
 }
 
 // stateWord names an edge state in the words the desk tools compare with.
@@ -57,9 +64,30 @@ func (b *Board) Transfers(d *Decision) (out []Transfer) {
 		}
 		out = append(out, h)
 	}
+	if !open(d.brief.State.Status) {
+		return out
+	}
+	for _, dep := range d.brief.Depends {
+		row := b.t.ByID[fact.ID(dep)]
+		if row == nil || slices.ContainsFunc(d.Reasons, func(r Reason) bool { return r.Ref == dep && (r.Code == Handoff || r.Code == Depends) }) {
+			continue
+		}
+		p := b.gate.Counted(row)
+		x := handoffTo(p, d.ID)
+		if x == nil || startable(p) {
+			continue
+		}
+		h := Transfer{Producer: dep, Consumer: string(d.ID), Needs: x.Needs, Contract: x.Contract, State: stateWord[fact.Pass],
+			Landing: p.State.Delivery.Delivery.Merge, Result: "pass"}
+		sum := sha256.Sum256(fmt.Appendf(nil, "%q %q %d", h, p.State.Result[x.Contract].Hash, p.State.ByCheck[x.Contract].At.Unix()))
+		h.Digest = "cr1-" + hex.EncodeToString(sum[:12])
+		out = append(out, h)
+	}
 	return out
 }
 
+// Eligibility holds work under way too, for as long as something it depends on is not there: the queue
+// goes on showing such a brief to whoever has it, but nobody may be sent to it.
 func (b *Board) Eligibility(d *Decision) Eligibility {
 	r := Eligibility{ID: d.ID, Verdict: "eligible", Handoffs: b.Transfers(d)}
 	for _, x := range d.Reasons {
@@ -68,7 +96,7 @@ func (b *Board) Eligibility(d *Decision) Eligibility {
 		}
 		e := Edge{x.Ref, x.Type, x.Detail, stateWord[x.State], x.Owner}
 		switch {
-		case x.Advisory:
+		case x.Code == Feather:
 			r.Notices = append(r.Notices, e)
 			continue
 		case x.State != fact.Unknown:

@@ -3,6 +3,7 @@ package rules
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -64,14 +65,65 @@ func hiding(_ *tree.Tree, b *tree.Brief, out say) {
 	}
 }
 
-// blind: a command whose own words show that its answer says nothing of the work. It is refused in a
-// check that the change writes, and in every check of a brief that the change closes.
-func blind(t *tree.Tree, report emit) {
-	if t.Base == nil {
-		return
+// blind: a command whose own words show that its answer says nothing of the work.
+func blind(c fact.Check) []string { return needs.Blind(c.Run) }
+
+// linuxOnly: only a check of class ci always runs on Linux. Any other may meet the Mac of whoever
+// starts it, and fails there for a reason that is not the work.
+func linuxOnly(c fact.Check) []string {
+	if c.Class == "ci" {
+		return nil
 	}
+	return needs.LinuxOnly(c.Run)
+}
+
+// exitWord is an exit code other than 0 in what a check wants to read.
+var exitWord = regexp.MustCompile(`(?i)(?:\brc|\bexit(?:s|ed)?(?:[ \t-]*(?:code|status))?|\$\?)[ \t]*[:=]?[ \t]*[(\[]*[1-9]`)
+
+// notBuilt is what go run says of code that does not compile.
+const notBuilt = "# example.com/x\n./x.go:3:5: undefined: y\n"
+
+// onlyBuilt: the check also wants to read something that code which does not compile never leaves, so
+// it cannot take that for the failure it expects. An exit code, silence and what the script itself
+// prints are no such thing, and a file may have been there before. Not seen: other messages of go, the
+// name of the package among them, and a text that the script prints without echo or printf.
+func onlyBuilt(script string) func(fact.Expect) bool {
+	return func(e fact.Expect) bool {
+		switch {
+		case !slices.Contains([]string{"stdout", "stderr", "output", "lines", "jsonpath"}, e.Kind) || e.Op == "excludes" || e.Op == "<=" || e.Value == "" || exitWord.MatchString(e.Value):
+			return false
+		case e.Op == "regex":
+			re, err := regexp.Compile(e.Value)
+			return err == nil && !re.MatchString(notBuilt) && !re.MatchString("")
+		case e.Op == "contains":
+			printed := regexp.MustCompile(`\b(?:echo|printf)\b[^\n;&|]*` + regexp.QuoteMeta(e.Value))
+			return !strings.Contains(notBuilt, e.Value) && !printed.MatchString(script)
+		}
+		return e.Kind != "lines" && e.Value != "0"
+	}
+}
+
+// throughGoRun: the code of a failure is lost, and code that does not compile looks like one.
+func throughGoRun(c fact.Check) (why []string) {
+	if !needs.GoRun(c.Run) || slices.ContainsFunc(c.Expect, onlyBuilt(c.Run)) {
+		return nil
+	}
+	for _, e := range c.Expect {
+		switch {
+		case e.Kind == "exit" && e.Op != "unknown" && (e.Value != "0" || e.Op == ">="):
+			why = append(why, "exit "+cmp.Or(e.Op, "==")+" "+e.Value)
+		case e.Kind != "exit" && e.Op != "excludes" && strings.Contains(c.Run, "$?") && exitWord.MatchString(e.Value):
+			why = append(why, e.Value)
+		}
+	}
+	return why
+}
+
+// written looks at the command of each check that the change writes, and of every check of a brief
+// that the change closes. Others stay as they are.
+func written(format string, look func(fact.Check) []string) func(*tree.Tree, emit) {
 	ended := func(b *tree.Brief) bool { return b != nil && b.State.Status.Rank() >= fact.Verified.Rank() }
-	eachBrief(typed, func(t *tree.Tree, b *tree.Brief, out say) {
+	each := eachBrief(typed, func(t *tree.Tree, b *tree.Brief, out say) {
 		was := t.Base.ByID[b.ID]
 		closes := ended(b) && !ended(was)
 		for _, c := range b.Checks {
@@ -79,14 +131,20 @@ func blind(t *tree.Tree, report emit) {
 			converted := func(e fact.Event) bool {
 				return e.Change != nil && e.Basis == fact.Imported && e.Change.Check == c.ID && e.Change.New == c.Hash()
 			}
-			if _, runs := c.Runs(); !runs || !closes && (was != nil && slices.ContainsFunc(was.Checks, same) || slices.ContainsFunc(b.Events, converted)) {
+			command, runs := c.Runs()
+			if !runs || !closes && (was != nil && slices.ContainsFunc(was.Checks, same) || slices.ContainsFunc(b.Events, converted)) {
 				continue
 			}
-			for _, why := range needs.Blind(c.Run) {
-				out(c.ID, "the answer of check %s says nothing of the work: %s.", c.ID, why)
+			for _, why := range look(command) {
+				out(c.ID, format, c.ID, why)
 			}
 		}
-	})(t, report)
+	})
+	return func(t *tree.Tree, report emit) {
+		if t.Base != nil {
+			each(t, report)
+		}
+	}
 }
 
 // scripts: a check that is a script file needs the file, once work has begun.
@@ -236,7 +294,9 @@ var checkRules = []tree.Rule{
 	{ID: "check-decidable", Sev: tree.Notice, Doc: "A machine can carry a check out and tell whether it passed.", Check: eachBrief(open, undecidable)},
 	{ID: "check-decidable-new", Sev: tree.Problem, Doc: "The same, for every check a change adds.", Check: added(eachBrief(open, addedBare)), Change: true},
 	{ID: "check-hides-new", Sev: tree.Problem, Doc: "A check a change adds can fail.", Check: added(eachBrief(open, hiding)), Change: true},
-	{ID: "check-blind-new", Sev: tree.Problem, Doc: "The same, told from the words of its command; also for all checks of a brief that a change closes.", Check: blind, Change: true},
+	{ID: "check-blind-new", Sev: tree.Problem, Doc: "The same, told from the words of its command; also for all checks of a brief that a change closes.", Check: written("the answer of check %s says nothing of the work: %s.", blind), Change: true},
+	{ID: "check-go-run-new", Sev: tree.Problem, Doc: "No check that a change adds or closes a brief on expects a failure from go run.", Check: written("check %s expects %q from go run, which ends with 1 for every failure, also when the code does not compile: build the program first and run that.", throughGoRun), Change: true},
+	{ID: "check-linux-new", Sev: tree.Problem, Doc: "No check that a change adds or closes a brief on needs Linux where it may run elsewhere.", Check: written("check %s works only on Linux, and only a check of class ci always runs there: %s.", linuxOnly), Change: true},
 	{ID: "check-script", Sev: tree.Problem, Doc: "A check's script is there and can run.", Check: eachBrief(open, scripts)},
 	{ID: "cluster-probe", Sev: tree.Notice, Doc: "A check that needs the cluster names a script that its owner listed.", Check: eachBrief(typed, probes)},
 	{ID: "cluster-probe-list", Sev: tree.Notice, Doc: "The list of scripts for the cluster names files that are there.", Check: probeList},

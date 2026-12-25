@@ -494,7 +494,7 @@ func (g *Gate) Later(b *tree.Brief) (out []string) {
 			wrote := c
 			c.Edited = false
 			if who, why := s.author(&c, false); why == nil && s.spokeAt(&wrote).After(after) && (own || s.spokenOf(&c)) &&
-				!s.linked(&c) && !s.alone(c.Body, s.answerable()) && !turnedDown(c.Body, s.ours, own) {
+				!s.linked(&c) && !s.alone(&c, s.answerable()) && !turnedDown(c.Body, s.ours, own) {
 				out = append(out, who+" wrote on this brief after the ruling: "+s.link(p, &c))
 			}
 		}

@@ -59,26 +59,31 @@ distinct, owned step, not a side effect of merge.
 
 ## Verifier domain observations
 
-[`verification-domain-v1`](../spec/verification-domain-v1.md) supplies shared pure
-records for qualified work, a frozen candidate, its acceptance definition, required
-facts and reevaluation generation. `statusgen/domain.Assess` uses the existing
-eligibility and evidence-coverage evaluators. A missing fact holds; a candidate or
-generation mismatch is refused. A supported assessment grants no acceptance or write.
+[`verification-domain-v1`](../spec/verification-domain-v1.md) and
+[`evaluation-context-v1`](../spec/evaluation-context-v1.md) are formats. No program assesses
+a brief with the first yet, and none reads the second; the gate of statusgen judges a brief's
+checks.
+
+The first holds shared pure records for qualified work, a frozen candidate, its acceptance
+definition, required facts and reevaluation generation. For whoever writes an assessment, a
+missing fact holds, and a candidate or generation mismatch is refused. A supported assessment
+grants no acceptance or write.
 
 Bind/admit/execute/assess/decide/publish progress, execution outcome, acceptance,
 publication receipt and retirement are separate observations. Execution can succeed
 while acceptance is held; accepted work can await publication; Complete can retain a
 resource-retirement hold. Observation times and typed hold owners/events are explicit.
 This contract wires no runtime and changes no independent review, verification, human
-decision or publication gate. [`evaluation-context-v1`](../spec/evaluation-context-v1.md) adds complete explicit
-source/fact/dependency frontiers, evaluator/query/options/policy/environment identities,
-access epoch, generation, cutoff and lease/access expiry. Its fingerprint identifies
-immutable derivation, not authority. Pure applicability holds incomplete inputs and
-requires reevaluation when membership, epochs, policies or generations change, or at
-the earliest expiry even with unchanged source hashes. Current admission independently
-checks authorization and authority; offline computation retains its snapshot cutoff.
-Planned admission /14 consumes current context; store /19 preserves original bounds
-on reload rather than renewing them. No production gate cache is activated.
+decision or publication gate.
+
+The second adds complete explicit source/fact/dependency frontiers,
+evaluator/query/options/policy/environment identities, access epoch, generation, cutoff and
+lease/access expiry. It asks the same of any program that will implement it: the fingerprint
+identifies immutable derivation, not authority; incomplete inputs hold; a change of membership,
+epochs, policies or generations, or the earliest expiry, requires reevaluation even with
+unchanged source hashes; admission checks authorization and authority on its own; an offline
+computation keeps its snapshot cutoff. Planned admission /14 is to consume current context,
+and store /19 to preserve original bounds on reload rather than renew them.
 
 ## STATUS.md — a single-writer generated artifact
 

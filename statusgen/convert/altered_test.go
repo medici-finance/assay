@@ -112,15 +112,17 @@ func TestComparedChecks(t *testing.T) {
 		"another check after":       {do: func(e *convert.Compared) { e.After = e.Before }, stops: true},
 		"gone, and never there":     {do: func(e *convert.Compared) { e.Check, e.Before, e.Today, e.After = "99", "", "", "" }, stops: true},
 		"an answer":                 {do: func(e *convert.Compared) { e.Answer, e.Do = 4, "accept" }},
+		"an answer with a note":     {do: func(e *convert.Compared) { e.Answer, e.Do, e.Note = 4, "accept", "One thing NOTED." }},
+		"no answer, but a note":     {do: func(e *convert.Compared) { e.Note = "It asks the SAME." }},
 		"with one that a list adds": {do: func(e *convert.Compared) { e.Answer, e.Do, e.With = 4, "add", []string{"demo/01 check F1"} }},
 		"with itself":               {do: func(e *convert.Compared) { e.Answer, e.Do, e.With = 4, "add", []string{"demo/01 check " + e.Check} }, stops: true},
 		"with one that was there":   {do: func(e *convert.Compared) { e.Answer, e.Do, e.With = 4, "restore", []string{"demo/02 check 1"} }, stops: true},
 		"which nobody brought":      {do: func(e *convert.Compared) { e.Answer, e.Do, e.With = 4, "add", []string{"demo/01 check 9"} }, stops: true},
 		"which nobody names":        {do: func(e *convert.Compared) { e.Answer, e.Do = 4, "restore" }, stops: true},
-		"with a reader for nothing": {do: func(e *convert.Compared) { e.Reader = "an agent" }, stops: true},
+		"with a reader for nothing": {do: func(e *convert.Compared) { e.Reader = "agent two" }, stops: true},
 		"the owner's, and unread":   {own: "demo/01", stops: true},
-		"of the owner's work":       {do: func(e *convert.Compared) { e.Reader = "an agent that wrote none of it" }, own: "demo/01"},
-		"easier, and only read":     {do: func(e *convert.Compared) { e.Answer, e.Do, e.Reader = 4, "accept", "an agent" }, own: "demo/01", stops: true},
+		"of the owner's work":       {do: func(e *convert.Compared) { e.Reader = "agent two" }, own: "demo/01"},
+		"easier, and only read":     {do: func(e *convert.Compared) { e.Answer, e.Do, e.Reader = 4, "accept", "agent two" }, own: "demo/01", stops: true},
 		"with no answer":            {do: func(e *convert.Compared) { e.Do = "accept" }, stops: true},
 		"of another repository":     {do: func(e *convert.Compared) { e.Repo = "other" }},
 		"it fits":                   {},
@@ -138,6 +140,10 @@ func TestComparedChecks(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		} else if err == nil && (len(rep.Accepted) == 1) != !strings.HasPrefix(name, "of another") {
 			t.Errorf("%s: %v", name, rep.Accepted)
+		} else if err == nil && !strings.Contains(rep.String(), e.Note) {
+			t.Errorf("%s: the report leaves the note out", name)
+		} else if err == nil && (e.Note != "" && e.Answer == 0) != strings.Contains(rep.String(), "one reader called them easier") {
+			t.Errorf("%s: it stands under the wrong heading", name)
 		}
 	}
 
@@ -214,6 +220,20 @@ func TestListedDeliveries(t *testing.T) {
 		i := slices.IndexFunc(rep.Altered, func(a convert.Altered) bool { return a.Brief == "demo/01" })
 		if found := i >= 0 && rep.Altered[i].Why == "" && rep.Altered[i].Since > 0; found != x.found {
 			t.Errorf("%s: %+v", name, rep.Altered)
+		}
+	}
+}
+
+// Where no delivery is on record a comment settles nothing, so the report asks nobody for one.
+func TestNobodyIsAskedToApproveWithoutADelivery(t *testing.T) {
+	for work, lost := range map[string]bool{"some work": true, "the work (#8)\n\nBrief: demo/01": false} {
+		rep, err := convert.Run(context.Background(), worked(t, true, true, work), convert.Options{Dry: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(rep.Altered, func(a convert.Altered) bool { return a.Brief == "demo/01" })
+		if i < 0 || rep.Altered[i].Lost != lost || strings.Contains(rep.String(), "approve demo/01") == lost {
+			t.Errorf("%q: %+v", work, rep.Altered)
 		}
 	}
 }

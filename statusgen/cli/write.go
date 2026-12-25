@@ -267,7 +267,8 @@ func (c *Call) held(skips []gate.Skip, id fact.ID) int {
 // closeVerify finishes one brief a human has approved.
 func closeVerify(c *Call) int {
 	c.Forge = !c.Offline
-	t, b, err := c.about(want{}, cmp.Or(c.Ref, c.Brief))
+	ref := cmp.Or(c.Ref, c.Brief)
+	t, b, err := c.about(want{briefs: []string{ref}}, ref)
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -357,7 +358,7 @@ func reconcile(c *Call) int {
 		Looked  bool    `json:"lookedAt"`
 		Reason  string  `json:"reason"`
 		Applied []moved `json:"applied,omitempty"`
-		Would   []moved `json:"wouldApply,omitempty"`
+		Would   []moved `json:"wouldApply,omitzero"` // an empty list says that it looked and found nothing
 		Held    []waits `json:"held,omitempty"`
 	}{Repo: t.Repo, Looked: t.Forge.Unread("prs") == ""}
 	if t.Forge == nil {
@@ -392,6 +393,9 @@ func reconcile(c *Call) int {
 	}
 	for _, s := range skips {
 		out.Held = append(out.Held, waits{s.Brief, s.Verdict})
+	}
+	if out.Would == nil && out.Looked && (!c.Apply || c.DryRun) {
+		out.Would = []moved{}
 	}
 	if c.Apply && len(events) > 0 {
 		if _, err := c.record(t, events); err != nil {
@@ -548,6 +552,30 @@ func migrate(c *Call) int {
 		}
 		delivered = append(delivered, list...)
 	}
+	var earlier []convert.Earlier
+	for _, at := range c.Many["earlier"] {
+		list, err := convert.ReadEarlier(at)
+		if err != nil {
+			return c.fail("--earlier: %v", err)
+		}
+		earlier = append(earlier, list...)
+	}
+	var readings []convert.Reading
+	for _, at := range c.Many["words"] {
+		list, err := convert.ReadReadings(at)
+		if err != nil {
+			return c.fail("--words: %v", err)
+		}
+		readings = append(readings, list...)
+	}
+	from := map[string]string{}
+	for _, at := range c.Many["earlier-from"] {
+		name, clone, _ := strings.Cut(at, "=")
+		if name == "" || clone == "" {
+			return c.fail("--earlier-from: give owner/name=CLONE")
+		}
+		from[strings.ToLower(name)] = clone
+	}
 	for _, root := range c.Roots {
 		if target == "gitlab-anchors" {
 			if code := scaffold.Refresh(root, c.DryRun, c.Out, c.Err); code != Yes {
@@ -555,7 +583,7 @@ func migrate(c *Call) int {
 			}
 			continue
 		}
-		r, err := convert.Run(c.Ctx, root, convert.Options{Dry: c.DryRun, Holds: holds, Checks: checks, Answers: answers, Compared: compared, Own: c.Many["own-work"], Delivered: delivered, Beside: c.Many["neighbour"]})
+		r, err := convert.Run(c.Ctx, root, convert.Options{Dry: c.DryRun, Holds: holds, Checks: checks, Answers: answers, Compared: compared, Own: c.Many["own-work"], Delivered: delivered, Earlier: earlier, From: from, Readings: readings, Beside: c.Many["neighbour"]})
 		if r != nil {
 			c.say("%s", r)
 		}

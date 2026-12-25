@@ -27,12 +27,16 @@ A stream without that directory works as the role skills describe.
   when the change brings work too; else a second agent may, who made neither the change nor the work. Record it in the same pull request with
   `statusgen check-change <stream>/<NN> --reason <id>="<why>"`, which prints the comment that
   approves it. Never write that comment yourself.
+- A check with `waits` cannot say anything yet: nothing runs it and no pass of it counts, and the board
+  names it. A builder does what the line says and takes `waits` off, which is a change of the check as above.
 - Run `statusgen --root . --lint` before the pull request.
 
 ## Worker
 
 - The pull request carries `Brief: <stream>/<NN>`, as before. statusgen records the delivery and
   the move to `implemented` after the merge. Add no record and no status to the branch.
+  Documentation alone (`docs/`, `changelog/` and `.md` files) delivers a brief only when the brief's
+  `files` name nothing else, or a directory that it lies in.
 - A check that you add or change together with the work is `author-added`: its pass does not count
   until a person who did not do the work has read and approved the checks.
 
@@ -81,7 +85,8 @@ A stream without that directory works as the role skills describe.
    that all of them lie in. That root must not be a home directory or hold one. A folder that is not
    named, that lies outside once links are followed, or that has a link leading out of the folder
    itself, holds the check. The check may only read there: a run that changes something in it does
-   not count. The record names the inputs and their kind, never where they are.
+   not count. The record names the inputs, their kind and their place below that folder, as
+   `<input-root>/path`; a part of the path that holds your login or a private repository reads `<hidden>`.
    The login of a cluster goes to a check, of whatever class, only when its command is one plain call
    of a script with its arguments, and `docs/streams/.pod-probes` lists that script by its path from
    the top of the repository. Everything else that needs the cluster is held, also with

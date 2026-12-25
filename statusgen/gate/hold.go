@@ -45,12 +45,17 @@ func (s *subject) taken() (out []tree.Hold) {
 
 // lift asks whether a mapped human lifted exactly the hold, or the reported delivery, with this digest.
 func (s *subject) lift(digest string) []Reason {
-	return s.needHuman(scopeLift, "hold-dropped", func(p proven) []Reason {
+	line := "\"approve " + string(s.b.ID) + " " + scopeLift + " " + digest + "\""
+	why := s.needHuman(scopeLift, "", func(p proven) []Reason {
 		if p.bound != digest {
-			return held("hold-dropped", "human", "the approval lifts another hold; this one is \"approve "+string(s.b.ID)+" "+scopeLift+" "+digest+"\"")
+			return held("hold-dropped", "human", "the approval lifts another hold; this one is "+line)
 		}
 		return nil
 	})
+	if len(why) > 0 && why[0].Code == "" {
+		return held("hold-dropped", "human", "a mapped human must comment "+line+" on "+s.theIssue())
+	}
+	return why
 }
 
 // ruledOn: the brief as it was has a human approval that covers the hold, so that taking the hold

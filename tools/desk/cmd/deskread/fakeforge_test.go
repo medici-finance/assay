@@ -43,7 +43,7 @@ func (h *fakeHub) sent() (rest, graph int) {
 
 func (h *fakeHub) reset() { h.mu.Lock(); defer h.mu.Unlock(); h.rest, h.graph = 0, 0 }
 
-var itemPath = regexp.MustCompile(`^/repos/` + ciRepo + `/(issues|pulls)(?:/(\d+)(?:/(reviews|timeline|comments))?)?$`)
+var itemPath = regexp.MustCompile(`^/repos/` + ciRepo + `/(issues|pulls)(?:/(\d+)(?:/(reviews|timeline|comments|commits))?)?$`)
 
 func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -73,6 +73,14 @@ func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.rest++
 	h.mu.Unlock()
+	if strings.HasSuffix(r.URL.Path, "/pulls") && strings.Contains(r.URL.Path, "/commits/") {
+		_ = json.NewEncoder(w).Encode([]any{})
+		return
+	}
+	if sha, ok := strings.CutPrefix(r.URL.Path, "/repos/"+ciRepo+"/commits/"); ok && len(sha) == 40 {
+		_ = json.NewEncoder(w).Encode(obj{"sha": sha, "author": appByREST, "committer": appByREST, "commit": obj{"verification": obj{"verified": true, "reason": "valid"}}})
+		return
+	}
 	m := itemPath.FindStringSubmatch(r.URL.Path)
 	if m == nil || r.Method != http.MethodGet {
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
@@ -108,7 +116,25 @@ func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		send(list)
 	case m[3] == "timeline":
-		send([]any{})
+		list := []any{}
+		for _, x := range at["timelineItems"].([]any) {
+			x := x.(obj)
+			if name, ok := x["then"]; ok { // the name that the label had
+				e := obj{"event": strings.ToLower(strings.TrimSuffix(x["__typename"].(string), "Event")), "created_at": x["createdAt"], "label": obj{"name": name}, "actor": restUser(x["actor"])}
+				if x["app"] != nil {
+					e["performed_via_github_app"] = obj{"slug": x["app"]}
+				}
+				list = append(list, e)
+			}
+		}
+		send(list)
+	case m[3] == "commits":
+		list := []any{}
+		for _, x := range at["commits"].([]any) {
+			c := x.(obj)["commit"].(obj)
+			list = append(list, obj{"sha": c["oid"], "author": c["rest"], "committer": c["rest"], "commit": obj{"verification": obj{"verified": true, "reason": "valid"}}})
+		}
+		send(list)
 	case m[3] == "reviews":
 		list := []any{}
 		for _, x := range at["reviews"].([]any) {
@@ -158,6 +184,9 @@ func restOf(x obj) obj {
 	}
 	if x["state"] == "MERGED" {
 		out["state"] = "closed"
+	}
+	if list, ok := x["commits"].([]any); ok {
+		out["commits"] = len(list)
 	}
 	repo := func(key string) any {
 		if r, _ := x[key].(obj); r != nil {
@@ -301,6 +330,13 @@ func (h *fakeHub) answer(query string, vars obj) (out obj) {
 					}
 				}
 				repo[f.alias] = value(all, f, vars)
+				continue
+			}
+			if f.name == "object" {
+				sha, _ := vars[strings.TrimPrefix(strings.TrimSpace(f.args["oid"]), "$")].(string)
+				c := hubCommit(0)["commit"].(obj)
+				c["oid"], c["associatedPullRequests"] = sha, []any{}
+				repo[f.alias] = value(c, f, vars)
 				continue
 			}
 			from := map[string]map[int]obj{"issue": h.issues, "pullRequest": h.changes}[f.name]

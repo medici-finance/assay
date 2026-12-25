@@ -84,7 +84,7 @@ const (
 var ignored = map[string]string{
 	changed:   "the comment that accepts it was edited, and the forge does not say by whom; write a new comment",
 	withWords: "more words stand on the line that accepts it, and they may be a condition; write the line with nothing else on it",
-	mixed:     "the comment that accepts it holds something else too, which may be a condition; send the line with nothing beside it, in a new comment",
+	mixed:     "the comment that accepts it holds something else too, which may be a condition, or ends with the line \"On-behalf-of:\" that software writes; send the line with nothing beside it, in a new comment",
 	tooEarly:  "it was accepted before the card had its present text; read it as it stands now and answer again",
 	elsewhere: "it was answered on the decision issue, where the question is not shown; answer on the card",
 }
@@ -164,6 +164,9 @@ func (s *subject) saidNo() []Reason {
 			return []Reason{r}
 		}
 	}
+	if _, why := s.closed(); len(why) > 0 && why[0].Code == "approval-refused" {
+		return why
+	}
 	return nil
 }
 
@@ -171,7 +174,7 @@ func (s *subject) saidNo() []Reason {
 func (s *subject) heard(card *tree.Issue, cs []tree.Comment, hs []tree.Hold) []reply {
 	says, all := make([]reply, len(hs)), slices.Concat(hs, s.answerable()) // one line may answer others too
 	for _, c := range s.inOrder(cs) {
-		edited, plain, at := c.Edited, s.alone(c.Body, all), s.spokeAt(&c)
+		edited, plain, at := c.Edited, s.alone(&c, all), s.spokeAt(&c)
 		c.Edited = false // an edited no is still a no
 		if _, no := s.author(&c, false); no != nil {
 			continue

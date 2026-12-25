@@ -158,11 +158,22 @@ outweighs a person's no, however often it repeats its own yes. A yes is read str
 generously:
 
 - **A yes** counts on the brief's decision issue and on its sign-off card. On a pull request that
-  delivered the work it counts only for a run (`approve <brief> run <digest>`) and for changed checks
-  (`approve <brief> check-change <digest>`). The comment holds nothing but such lines, answers to the
+  delivered the work it counts only for a run (`approve <brief> run <digest>`), for changed checks
+  (`approve <brief> check-change <digest>`) and for `unshown` and `own-brief`, each with its digest. The comment holds nothing but such lines, answers to the
   questions of a card (`accept Q1 Q2 Q5`, which the card prints complete) and the line
-  `Ruling-Subject:`. Any other word beside them may be a condition, so the comment then approves nothing,
+  `Ruling-Subject:`. The last line that the [desk tools](on-behalf-of.md) add, for whom the account works,
+  is not read in what an app posted; in a comment by a person it spoils the yes, because software wrote it. Any other word beside them may be a condition, so the comment then approves nothing,
   and an earlier yes to the same thing ends. Send the line alone, in a new comment.
+- **An entry of a register** that says who decided needs that person on the pull request that changes it:
+  a finding that is parked (`parked-by:`), or that is resolved, narrowed or loses its ack
+  (`authorized-by:`), a deploy (`authority:`, `rollback-approver:`) and a drive (`declared-by:`). The person
+  approves the pull request as it stands, or comments `approve <entry> entry <digest>`; the refusal prints
+  the whole line. The digest is that of the file, so a later change to it needs a new yes. The last word
+  of this person counts: a request for changes ends an earlier yes, and a new yes ends the request. Anybody
+  else on the roster stops the entry with a no that names it; their request for changes is about the pull
+  request and not about the entry. What is on main already needs nothing. A comment or a review does not
+  start the check: after the yes somebody runs the red job again, and a no after a green run is seen only
+  when the job runs next.
 - **A no** is every line that names the brief, a run, a change or a question and has a word in it that
   refuses: `reject`, `hold`, `stop`, `wait`, `not`, `decline`, `withdraw`, `send back` and the like, or
   `no` at its start or before `to`. What else it says does not matter, so a harmless remark can count as a no; that
@@ -209,6 +220,31 @@ its signature fits `ASSAY_VERIFIER_PUBKEY`, nobody edited it, and every answer i
 builds the record again from the issue and from the checks as they stood at the signed commit, and a
 record that differs does not count. The verdict may leave out the digest of an output, except for a
 check of class `ci`. It names no model, so it cannot verify a brief that has a risk or that a person signs off.
+
+**Whoever wrote a brief does not verify it alone.** They chose its checks too, so before a brief is
+`verified` somebody else has to have run at least one check that counts. The author is the account of the
+commit that brought the page in. A mapped person who did not write the brief can accept the runs as they
+are: `approve <brief> own-brief <digest>`, in the places where a yes to a run counts. The refusal prints
+the line; another run or another revision needs a new one. Where the history names no account for the page,
+or the finished briefs know only one account, nobody can be told apart, and the lint says so in a notice.
+This is asked beside the rule that whoever did the work does not verify it.
+
+**A delivery is on the files of its brief.** A merge can name a brief and do something else. Before a brief
+is `done` without a person's signature, at least one of its deliveries has to change a file that the brief
+names under `files`. If the work ended up elsewhere, somebody corrects the list, or a person signs.
+
+**The page of a delivered brief changes only with a review.** Its fields say what the delivery is judged by:
+the files, the risk, what it depends on, its version, which merge is a part. Before `done`, every change of
+such a field since the first delivery needs the approval of somebody who neither wrote it nor did the work,
+or a person signs afterwards. `title`, `wave`, `effort`, `sources`, `unblocks`, `why`, `gate-why` and
+`exec-tier-why` decide nothing and are free. So is a `version` that goes up: a person's yes and a handoff name
+the version they were given for, and end with it. The checks have a stricter rule of their own.
+
+**What is still open for a person is on the card.** A run can pass and still name something that a person has
+to do. On a brief that a person signs off, such a run counts, and the sign-off counts only on a card that
+names each of these items. A new item makes an earlier yes too old. An item ends when the
+checks that it stopped have passed, or when no check rests on the run that named it any more; that somebody
+closed an issue does not end it.
 
 **Passes from before the conversion to records** are those that the first merge of the conversion
 brought to the default branch. They are read from that commit, not from today's `import.jsonl`. A line

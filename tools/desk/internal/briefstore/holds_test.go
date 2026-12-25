@@ -1,6 +1,13 @@
 package briefstore
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
 
 func TestHoldReason(t *testing.T) {
 	brief := func(front string) string { return "---\nbrief: a:b:c:01\n" + front + "---\n\n# One\n" }
@@ -41,6 +48,32 @@ func TestParseDecisions(t *testing.T) {
 	} {
 		if ds, err := parseDecisions([]byte(c.out)); len(ds) != c.want || (err != nil) != c.bad {
 			t.Errorf("%q: %d, %v", c.out, len(ds), err)
+		}
+	}
+}
+
+// Work that somebody may have begun is not handed out.
+func TestQueueNeedsTheClaims(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for name, c := range map[string]struct {
+		does string
+		want []string
+		says string
+	}{
+		"read":     {`[ "$*" = "queue --root r --role-claims --rev v" ] && echo '{"claimsKnown":true,"rows":[{"brief":"a/02"},{"brief":"a/01"}]}'`, []string{"a/02", "a/01"}, ""},
+		"not read": {`echo '{"claimsKnown":false,"claimsReason":"no role","rows":[{"brief":"a/02"}]}'`, nil, "nothing is handed out: no role"},
+		"it fails": {`echo why >&2; exit 2`, nil, "why"},
+	} {
+		if err := os.WriteFile(filepath.Join(bin, "statusgen"), []byte("#!/bin/sh\n"+c.does+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Queue("r", "v")
+		if !slices.Equal(got, c.want) || (err != nil) != (c.says != "") || err != nil && !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: %q, %v", name, got, err)
 		}
 	}
 }

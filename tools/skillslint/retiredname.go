@@ -103,6 +103,7 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"tools/desk/internal/deskkit/testdata/", "recorded fixtures captured under the old name"},
 	{"deskcore/issueflow/handoff_test.go", "asserts the alias stays in the role set"},
 	{"statusgen/report/exits_test.go", "an entry triaged under the old role name still exports"},
+	{"statusgen/cli/triaged_test.go", "asserts that lint still takes the old role name"},
 	{"tools/skillslint/conformance_test.go", "asserts both names are valid skill names"},
 	{"comms/contract/testdata/legacy/", "legacy envelopes written under the old role name"},
 	{"tools/cellctl/testdata/cellctl-shell-oracle.sh", "shell oracle mirrors cellctl's alias folding"},

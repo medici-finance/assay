@@ -169,7 +169,7 @@ func anyRisk(m meta) bool {
 	return slices.ContainsFunc(riskKeys, meta(r).yes)
 }
 
-func gated(m meta) bool { return m.str("gate") == "human" || anyRisk(m) }
+func gated(m meta) bool { return with(m, "gate", "human") || anyRisk(m) }
 
 func v4(m meta) bool         { return m.str("schema") == "brief-v4" }
 func later(m meta) bool      { s := m.str("schema"); return s >= "brief-v2" }
@@ -208,7 +208,7 @@ var briefFields = []field{
 	{key: "homed-in", is: ownerRepo, want: "<owner>/<repo>"},
 	{key: "deliverable_repo"},
 	{key: "tracked-in", kind: strs},
-	{key: "delivery", kind: objs, sub: []field{{key: "in"}, {key: "covers"}, {key: "note"}}},
+	{key: "delivery", kind: objs, sub: []field{{key: "in"}, {key: "covers", enum: oneOf("full", "partial")}, {key: "note"}}},
 	{key: "split-from", is: localBriefRef, want: "<stream>/<NN>"},
 	{key: "parallel-streams", kind: objs, sub: []field{{key: "name", must: true}, {key: "files", kind: strs, must: true, fill: true}}},
 	{key: "inputs", kind: strs},
@@ -245,7 +245,7 @@ type pair struct {
 }
 
 var briefPairs = []pair{
-	{"gate", func(_ *tree.Brief, m meta) bool { return anyRisk(m) && m.str("gate") != "human" },
+	{"gate", func(_ *tree.Brief, m meta) bool { return anyRisk(m) && !with(m, "gate", "human") },
 		"a risk answer is yes, so gate must be human."},
 	{"outcome-revision", func(_ *tree.Brief, m meta) bool {
 		return m.has("outcome-revision") && in(m.str("outcome"), oneOf("", "none"))
@@ -267,22 +267,6 @@ var briefPairs = []pair{
 	}, "reader-requirements must ask for the syntax of brief-v4 under schema " + readercaps.RequirementsSchema + ", or an older reader takes this brief for one that it knows."},
 	{"handoffs", func(_ *tree.Brief, m meta) bool { return m.has("handoffs") && !later(m) },
 		"handoffs needs schema brief-v2 or later."},
-	{"holds", func(b *tree.Brief, _ meta) bool {
-		seen := map[string]bool{"": true}
-		return b.Gate != "human" && len(tree.OnCard(b.Holds)) > 0 || slices.ContainsFunc(b.Holds, func(h tree.Hold) bool {
-			id := strings.ToLower(h.ID)
-			again := id != "" && seen[id]
-			seen[id] = true
-			return again
-		})
-	}, "a hold with on-card needs gate: human, so that there is a card, and no two holds may share an id, in capitals or not."},
-	{"holds", func(b *tree.Brief, _ meta) bool {
-		return slices.ContainsFunc(b.Holds, func(h tree.Hold) bool { return h.Typed && (!h.OnCard || !h.Answerable()) })
-	}, "a hold with typed is answered on the card by its id: it needs on-card, and an id of letters, digits and '-'."},
-	{"holds", func(_ *tree.Brief, m meta) bool {
-		l, _ := m["holds"].([]any)
-		return slices.ContainsFunc(l, func(x any) bool { h, _ := x.(map[string]any); return h["on-card"] == true && h["id"] == nil })
-	}, "a hold with on-card needs an id, or the card cannot list it."},
 	{"withdrawn-date", func(b *tree.Brief, m meta) bool { return withdrawn(b) && !m.has("withdrawn-date") },
 		"a withdrawn brief needs withdrawn-date."},
 	{"withdrawn-reason", func(b *tree.Brief, m meta) bool { return withdrawn(b) && m.str("withdrawn-reason") == "" },
@@ -301,7 +285,7 @@ func withdrawn(b *tree.Brief) bool {
 }
 
 // otherSchema is a file that says it is something other than a brief.
-func otherSchema(m meta) bool { return !strings.HasPrefix(m.str("schema"), "brief-v") }
+func otherSchema(m meta) bool { return !strings.HasPrefix(strings.ToLower(m.str("schema")), "brief-v") }
 
 // Schemas are the brief schemas this build reads, and the first release that read each. An empty
 // one has not been released yet.
@@ -337,6 +321,7 @@ func briefSchema(t *tree.Tree, b *tree.Brief, out say) {
 			out(p.key, "%s", p.msg)
 		}
 	}
+	holds(b, m, out)
 	for _, k := range oneOf("consumers", "feathers") {
 		if v, ok := m[k]; ok && v != nil {
 			if _, isText := v.(string); isText && k == "consumers" {
@@ -359,6 +344,30 @@ func briefSchema(t *tree.Tree, b *tree.Brief, out say) {
 	}
 	for _, g := range splitProblems(b) {
 		out("parallel-streams", "%s", g)
+	}
+}
+
+// holds names the hold in each problem, so that a new one does not pass for the old one beside it.
+func holds(b *tree.Brief, m meta, out say) {
+	seen := map[string]bool{}
+	for _, h := range b.Holds {
+		id, name := strings.ToLower(h.ID), cmp.Or(h.ID, h.Why)
+		if h.OnCard && b.Gate != "human" {
+			out("holds", "hold %q is on-card, which needs gate: human, so that there is a card.", name)
+		}
+		if id != "" && seen[id] {
+			out("holds", "another hold has the id %q, in capitals or not.", h.ID)
+		}
+		seen[id] = true
+		if h.Typed && (!h.OnCard || !h.Answerable()) {
+			out("holds", "hold %q is typed, so it is answered on the card by its id: it needs on-card, and an id of letters, digits and '-'.", name)
+		}
+	}
+	l, _ := m["holds"].([]any)
+	for _, x := range l {
+		if h, _ := x.(map[string]any); h["on-card"] == true && h["id"] == nil {
+			out("holds", "hold %q is on-card and needs an id, or the card cannot list it.", meta(h).str("why"))
+		}
 	}
 }
 
@@ -426,6 +435,7 @@ func briefIdentity(t *tree.Tree, b *tree.Brief, out say) {
 // ---- issue placeholders
 
 var placeholderFields = []field{
+	{key: "schema", enum: oneOf("placeholder-v1")},
 	{key: "brief", must: true},
 	{key: "issue", kind: whole, must: true},
 	{key: "repo", must: true},
@@ -462,7 +472,7 @@ const maxConcurrent = 4
 var streamFields = []field{
 	{key: "stream", must: true},
 	{key: "status", must: true, enum: oneOf("active", "paused", "parked"), want: "active, paused or parked; a finished stream moves to docs/archive"},
-	{key: "priority", when: func(m meta) bool { return m.str("status") == "active" }, enum: oneOf("P0", "P1", "P2")},
+	{key: "priority", when: func(m meta) bool { return with(m, "status", "active") }, enum: oneOf("P0", "P1", "P2")},
 	{key: "track", enum: oneOf("product", "platform", "ecosystem")},
 	{key: "repo", is: ownerRepo, want: "<owner>/<name>"},
 	{key: "max-concurrent", kind: whole, is: func(s string) bool { n, _ := strconv.Atoi(s); return n >= 1 && n <= maxConcurrent }, want: "1 to 4"},
@@ -527,6 +537,9 @@ func checkSchema(t *tree.Tree, b *tree.Brief, out say) {
 		if c.In != "" && !slices.ContainsFunc(c.Repos, func(r string) bool { name, _, _ := fact.ParseRepo(r); return name == c.In }) {
 			out(c.ID, "check %s starts in %q, which is not one of its repos.", c.ID, c.In)
 		}
+		if c.Waits != "" && (!isLine(c.Waits) || strings.TrimSpace(c.Waits) == "") {
+			out(c.ID, "check %s says under waits something that is not one line: say what a builder has to do before it can run.", c.ID)
+		}
 		for _, n := range c.Needs {
 			if _, ok := needs.Name(n); !ok {
 				out(c.ID, "check %s needs %q: want one of %s.", c.ID, n, quoteList(needs.Things()))
@@ -539,7 +552,9 @@ func checkSchema(t *tree.Tree, b *tree.Brief, out say) {
 		}
 	}
 	for _, g := range groupBy(b.Checks, func(c fact.Check) string { return c.ID }) {
-		out(g.key, "%d checks have the id %s: a result is filed under the id, so each needs its own.", len(g.items), g.key)
+		for range g.items[1:] {
+			out(g.key, "another check has the id %s: a result is filed under the id, so each needs its own.", g.key)
+		}
 	}
 }
 

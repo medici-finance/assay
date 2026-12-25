@@ -27,7 +27,9 @@ func Reduce(checks []Check, events []Event) State {
 	s := State{Status: Todo, ByCheck: map[string]*Event{}, Result: map[string]CheckResult{}}
 	want := map[string]string{}
 	for _, c := range checks {
-		want[c.ID] = c.Hash()
+		if c.Waits == "" {
+			want[c.ID] = c.Hash()
+		}
 	}
 	order, unclear := sorted(events)
 	edited := map[string]time.Time{} // an answer to a run that had started by then is to the old text
@@ -55,8 +57,14 @@ func Reduce(checks []Check, events []Event) State {
 				}
 			}
 		case KCheckChange:
+			c := e.Change
+			if c == nil || want[c.Check] == "" {
+				continue
+			}
 			// The hash does not see an edit of the text, which is the whole question of some checks.
-			if c := e.Change; c != nil && c.New == want[c.Check] && (c.Old == c.New || e.Basis == Imported) {
+			// And a check that was another one in between has to answer again, though it reads as before.
+			to, from := c.New == want[c.Check], c.Old == want[c.Check]
+			if to && (from || e.Basis == Imported) || from && !to {
 				edited[c.Check] = e.At
 				delete(s.ByCheck, c.Check)
 				delete(s.Result, c.Check)

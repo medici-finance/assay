@@ -119,14 +119,25 @@ func budgets(t *tree.Tree, report emit) {
 	for _, one := range strings.Split(spec, ",") {
 		file, words, _ := strings.Cut(strings.TrimSpace(one), ":")
 		limit, err := strconv.Atoi(words)
-		i := slices.IndexFunc(t.Docs, func(d *tree.Doc) bool { return d.Path == file })
-		switch out := onPath(file, report); {
+		size, there := t.Sizes[file]
+		if i := slices.IndexFunc(t.Docs, func(d *tree.Doc) bool { return d.Path == file }); i >= 0 && !there {
+			size, there = t.Docs[i].Words, true
+		}
+		out := onPath(file, func(f tree.Finding) {
+			if err == nil {
+				f.Size = size
+			}
+			report(f)
+		})
+		switch {
 		case err != nil:
 			out("budget", "word budget %q does not read: want <path>:<words>.", one)
-		case i < 0 && asked:
+		case asked && !there && t.Paths[file] == tree.Absent: // one that is there was not read, and that is said
 			out("budget", "it has a word budget but was not found.")
-		case i >= 0 && t.Docs[i].Words > limit:
-			out("budget", "it has %d words and the budget is %d: cut something.", t.Docs[i].Words, limit)
+		case asked && !there && t.Paths[file] != tree.File && t.Paths[file] != tree.Exec:
+			out("budget", "it has a word budget but is no file.")
+		case size > limit:
+			out("budget", "it has %d words and the budget is %d: cut something.", size, limit)
 		}
 	}
 }

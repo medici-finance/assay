@@ -255,7 +255,27 @@ func TestDigestsAreLongEnough(t *testing.T) {
 		}
 		return false
 	}
-	seen := 0
+	// The one exception, "cr1-" and sum[:12] in board/eligibility.go: deskdispatch and the dispatch
+	// record take exactly 24 hex digits. It is only recorded: what may start is decided from the
+	// delivery, the check and the run themselves, and nothing compares or computes it again. A program
+	// that ever compares it needs the full length.
+	receipt := func(n *ast.BinaryExpr) ast.Expr {
+		form, ok := n.X.(*ast.BasicLit)
+		call, isCall := n.Y.(*ast.CallExpr)
+		if !ok || !isCall || n.Op != token.ADD || form.Value != `"cr1-"` || len(call.Args) != 1 {
+			return nil
+		}
+		s, ok := call.Args[0].(*ast.SliceExpr)
+		if !ok {
+			return nil
+		}
+		of, isName := s.X.(*ast.Ident)
+		if n, ok := s.High.(*ast.BasicLit); !ok || n.Value != "12" || !isName || of.Name != "sum" {
+			return nil
+		}
+		return s
+	}
+	seen, receipts := 0, 0
 	for _, dir := range []string{"fact", "tree", "gate", "rules", "record", "forge", "convert", "author", "cli", "runner", "board", "cards"} {
 		files, err := filepath.Glob(filepath.Join("..", dir, "*.go"))
 		if err != nil {
@@ -275,14 +295,19 @@ func TestDigestsAreLongEnough(t *testing.T) {
 				t.Fatal(err)
 			}
 			seen++
+			var allowed ast.Expr
 			bad := func(e ast.Expr) {
-				if shortened(e) {
+				if e != allowed && shortened(e) {
 					t.Errorf("%s: something is decided by the start of a digest", set.Position(e.Pos()))
 				}
 			}
 			ast.Inspect(f, func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.BinaryExpr:
+					if r := receipt(n); r != nil && filepath.ToSlash(p) == "../board/eligibility.go" {
+						allowed = r
+						receipts++
+					}
 					if n.Op != token.ADD { // joined to a text for people
 						bad(n.X)
 						bad(n.Y)
@@ -311,5 +336,8 @@ func TestDigestsAreLongEnough(t *testing.T) {
 	}
 	if seen < 30 {
 		t.Errorf("only %d files were looked at", seen)
+	}
+	if receipts != 1 {
+		t.Errorf("the one digest of a handoff that may be short was found %d times", receipts)
 	}
 }

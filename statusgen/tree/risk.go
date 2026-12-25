@@ -88,8 +88,8 @@ func riskPathsOf(vals map[string]string) (paths, words []string) {
 	return paths, words
 }
 
-// asksPerson: the text, a label or a title, is the label risk:high, or has one of the risk words as a whole word.
-func (c *Config) asksPerson(text string) bool {
+// AsksPerson: the text, a label or a title, is the label risk:high, or has one of the risk words as a whole word.
+func (c *Config) AsksPerson(text string) bool {
 	text = labelName(text)
 	has := func(w string) bool { return fact.HasWord(text, w) }
 	return text == riskHigh || slices.ContainsFunc(riskWords, has) || slices.ContainsFunc(c.RiskWords, has)
@@ -100,7 +100,7 @@ func labelName(l string) string { return strings.ToLower(strings.TrimSpace(l)) }
 // PlaceholderGate is human as soon as one label names a risk. The caller may add the title as
 // one more label: outside text can then raise the gate, never lower it.
 func (c *Config) PlaceholderGate(labels []string) string {
-	if slices.ContainsFunc(labels, c.asksPerson) {
+	if slices.ContainsFunc(labels, c.AsksPerson) {
 		return "human"
 	}
 	return "model"
@@ -111,7 +111,7 @@ func (c *Config) PlaceholderGate(labels []string) string {
 // the owner took it off by hand. The owner is known by the numeric id, since a login can change
 // hands. why is "" when the issue shows the label.
 func (i *Issue) OwnerLabel(c *Config) (label, why string) {
-	if k := slices.IndexFunc(i.Labels, c.asksPerson); k >= 0 {
+	if k := slices.IndexFunc(i.Labels, c.AsksPerson); k >= 0 {
 		return i.Labels[k], ""
 	}
 	log, read := i.LabelLog.All()
@@ -124,7 +124,7 @@ func (i *Issue) OwnerLabel(c *Config) (label, why string) {
 		switch l := labelName(log[k].Label); {
 		case l == "":
 			lost = k
-		case c.asksPerson(l):
+		case c.AsksPerson(l):
 			if last[l] = k; l == riskHigh && log[k].stays(c.Bless) == "" {
 				freed = k
 			}
@@ -140,6 +140,41 @@ func (i *Issue) OwnerLabel(c *Config) (label, why string) {
 		return riskHigh, "its history has a label that the forge no longer names" + back
 	}
 	return "", ""
+}
+
+// Lasts says why an issue does not end the placeholder that stands for it, or "" when it does. It
+// ends when it is closed or gets a label that keeps it off the board. But the end of a brief frees
+// what waits for it, so where a person decides, only a person of the roster ends it, by hand.
+func (i *Issue) Lasts(c *Config, human bool) (why string, unread bool) {
+	closed := strings.EqualFold(i.State, "closed")
+	if !closed && !i.NotWork() {
+		return "it is open and has no label that keeps it off the board", false
+	}
+	person, unread := "a person decides on it", false
+	if !human {
+		label, why := i.OwnerLabel(c)
+		if label == "" {
+			return "", false
+		}
+		person, unread = "it counts as "+label+strings.TrimSuffix(": "+why, ": "), strings.HasPrefix(why, "could-not-check")
+	}
+	states, read := i.States.All()
+	switch {
+	case !closed:
+		return person + ", so a label does not end it, and a person has to close it by hand", unread
+	case !read || len(states) == 0 || !states[len(states)-1].Closed:
+		return person + ", and could-not-check: who closed it was not read", true
+	}
+	last := states[len(states)-1]
+	switch who := cmp.Or(last.By.Login, "nobody the forge names"); {
+	case last.Via == "":
+		return person + ", and could-not-check: the forge did not say whether " + who + " closed it by hand", true
+	case last.Via != ByHand:
+		return person + ", and it was closed by a change or by an app; somebody who may decide opens it again and closes it by hand", unread
+	case last.By.Kind != "human" || last.By.For != "" || !slices.ContainsFunc(slices.Collect(maps.Values(c.Humans)), func(h fact.Actor) bool { return h.UID != 0 && h.UID == last.By.UID }):
+		return person + ", and it was closed by " + who + ", who may not decide", unread
+	}
+	return "", false
 }
 
 // stays says why such a label is still on after this event, or "" when the owner took it off.
@@ -171,6 +206,17 @@ func (b *Brief) Recited(was *Brief) []string {
 		return b.Issues
 	}
 	return append(without(b.Issues, was.Issues), without(was.Issues, b.Issues)...)
+}
+
+// Retired: the placeholder of an issue went to done/, still for the same issue. A brief that calls
+// itself a placeholder to get there is none.
+func (b *Brief) Retired(was *Brief) bool {
+	return was != nil && was.OnBoard() && b.Placeholder && b.Archived && b.State.Status == fact.Done && slices.Equal(b.Issues, was.Issues)
+}
+
+// OnBoard: a placeholder that shows its issue as work which is not finished.
+func (b *Brief) OnBoard() bool {
+	return b.Placeholder && !b.Archived && b.State.Status != fact.Done && len(b.Issues) == 1
 }
 
 func without(all, some []string) []string {

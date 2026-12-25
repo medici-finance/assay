@@ -66,12 +66,7 @@ func (w *Writer) Readmes(regions func(s *tree.Stream) map[string]string) (files 
 			continue
 		}
 		f := File{Path: p, was: string(raw), Text: string(raw), kind: edited}
-		switch {
-		case s.Native:
-			f.Text, _, err = Readme(f.was, s)
-		case s.Board == "generated":
-			f.Text, err = keepCells(f.was, s)
-		}
+		f.Text, err = rendered(f.was, s)
 		if err == nil && regions != nil {
 			f.Text, err = fill(f.Text, regions(s))
 		}

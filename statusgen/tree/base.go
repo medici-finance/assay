@@ -2,6 +2,7 @@ package tree
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -115,13 +116,14 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 	bl.fullIDs()
 	bl.asConverted(ctx, b.Git)
 	bl.scripts(ctx, t.Root)
-	b.around, b.names, b.pageAt = t.around, t.names, t.pageAt
+	b.around, b.names, b.pageAt, b.wasHere, b.earlier, b.since, b.fieldsAt = t.around, t.names, t.pageAt, t.wasHere, t.earlier, t.since, t.fieldsAt
 	b.owners = sync.OnceValues(func() (*lineHistory, error) {
 		return b.Git.lineOwners(context.WithoutCancel(ctx), b.Root, b.Rev)
 	})
 	if t.Docs != nil {
 		bl.readDocs()
 	}
+	bl.sizes(slices.Collect(maps.Keys(t.Sizes)))
 	t.Base = b
 	return nil
 }

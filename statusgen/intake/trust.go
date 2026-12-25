@@ -130,6 +130,7 @@ func labelHold(c *tree.Config, i *tree.Issue) string {
 type SignOff struct {
 	By      fact.Actor
 	Body    string
+	Edited  bool
 	Missing string // why it was not read
 }
 
@@ -177,6 +178,8 @@ func Armed(c *tree.Config, rule, url string, s *SignOff) (bool, string) {
 		return false, fmt.Sprintf("%s was signed by %s, which the forge does not call a person", rule, s.By.Login)
 	case !is(c.Bless, s.By):
 		return false, fmt.Sprintf("%s was signed by %s (id %d), who may not sign it", rule, s.By.Login, s.By.UID)
+	case s.Edited:
+		return false, rule + "'s sign-off was edited after it was posted; post a new one"
 	case !slices.Contains(strings.FieldsFunc(s.Body, func(r rune) bool {
 		return r != '-' && (r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z')
 	}), rule):

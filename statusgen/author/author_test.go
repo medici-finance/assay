@@ -312,16 +312,37 @@ func TestMergeCheck(t *testing.T) {
 	if p := r.merge(Probe{}); p.Exit != Clean {
 		t.Fatalf("a clean merge: %q", p.Lines)
 	}
-	if p := r.merge(Probe{Asked: true, Merged: fact.Fail, Head: fact.Pass}); p.Exit != Found {
-		t.Error("a build that only the merge breaks")
-	}
-	if p := r.merge(Probe{Asked: true, Merged: fact.Fail, Head: fact.Fail}); p.Exit != Clean {
-		t.Error("a build that was broken before is not the merge's doing")
-	}
-	for _, pr := range []Probe{{Asked: true}, {Asked: true, Merged: fact.Held, Head: fact.Pass}, {Asked: true, Merged: fact.Fail}, {Asked: true, Merged: fact.Fail, Head: fact.Fail, WhyHead: "other"}} {
-		if p := r.merge(pr); p.Exit != CouldNot {
-			t.Errorf("a build that could not run is not a pass: %+v", pr)
+	pass, fail, other := Built{Result: fact.Pass}, Built{Result: fact.Fail, Exit: 1, Output: "a"}, Built{Result: fact.Fail, Exit: 1, Output: "b"}
+	unloaded, empty := Built{Result: fact.Fail, Exit: exitNotLoaded, Output: "a"}, Built{Result: fact.Fail, Exit: exitNoPackages}
+	type by = map[string]Built
+	for i, c := range []struct {
+		merged, head by
+		want         int
+	}{
+		{by{"a": pass, "b": pass}, nil, Clean},
+		{by{"a": fail}, by{"a": pass}, Found},
+		{by{"a": unloaded}, by{"a": pass}, Found},
+		{by{"a": fail}, by{"a": fail}, Clean}, // broken before, so not the merge's doing
+		{by{"a": fail, "b": fail}, by{"a": fail, "b": pass}, Found},
+		{by{"a": fail, "b": fail}, by{"a": pass, "b": fail}, Found},
+		{nil, nil, CouldNot},
+		{by{"a": pass, "b": {}}, nil, CouldNot},
+		{by{"a": {Result: fact.Held}}, by{"a": pass}, CouldNot},
+		{by{"a": fail}, nil, CouldNot},
+		{by{"a": fail}, by{"a": {}}, CouldNot},
+		{by{"a": fail}, by{"a": other}, CouldNot},
+		{by{"a": unloaded}, by{"a": unloaded}, CouldNot},
+		{by{"a": empty}, by{"a": empty}, CouldNot},
+		{by{"a": pass, "b": empty}, nil, CouldNot},
+		{by{"a": fail}, by{"a": empty}, CouldNot},
+	} {
+		p := r.merge(Probe{Asked: true, Merged: c.merged, Head: c.head})
+		if all := strings.Join(p.Lines, "\n"); p.Exit != c.want || strings.Contains(all, "tree builds") != (i == 0) {
+			t.Errorf("%d: exit %d, want %d\n%s", i, p.Exit, c.want, all)
 		}
+	}
+	if p := r.merge(Probe{Asked: true, Why: "no runner", Merged: by{"a": pass}}); p.Exit != CouldNot {
+		t.Error("a build that could not be asked for is not a pass")
 	}
 
 	// Each side is fine by itself; together two rules are 2 and two briefs are 02.

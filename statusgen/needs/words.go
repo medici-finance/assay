@@ -18,6 +18,7 @@ type scanner struct {
 	cut []int // where separators stand that no quote, bracket or substitution holds
 
 	holes []string // words like <name>, which a reader should have filled in
+	feeds bool     // a command reads another's output through <(...)
 }
 
 func commands(script string) [][]word {
@@ -133,6 +134,7 @@ func (p *scanner) list(stop byte) {
 			if h := p.hole(); h != "" {
 				p.holes = append(p.holes, h)
 			}
+			p.feeds = p.feeds || p.next("<(")
 			endWord()
 			p.i++
 		case c == '(':
@@ -177,6 +179,7 @@ func (p *scanner) substitution() bool {
 			sub.list(0)
 		}
 		p.out, p.holes = append(p.out, sub.out...), append(p.holes, sub.holes...)
+		p.feeds = p.feeds || sub.feeds
 		p.i = min(p.i+n+2, len(p.s))
 	default:
 		return false

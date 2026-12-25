@@ -74,11 +74,14 @@ func slug(s string) bool {
 	return s != ""
 }
 
+// Foreign: a reference names a cell, and this repository is not known to be in that one.
+func (t *Tree) Foreign(r Ref) bool { return r.Cell != "" && r.Cell != t.Reg.Cell }
+
 // Local reports the brief here that ref names, or false when it names another repository or
 // something that is not a brief.
 func (t *Tree) Local(ref string) (fact.ID, bool) {
 	r, ok := ParseRef(ref)
-	if !ok || r.ID == "" || r.Repo != "" && !t.ownAlias(r.Repo) {
+	if !ok || r.ID == "" || t.Foreign(r) || r.Repo != "" && !t.ownAlias(r.Repo) {
 		return "", false
 	}
 	return r.ID, true

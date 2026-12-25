@@ -134,6 +134,10 @@ verifier delivered, may another agent do so. statusgen takes that from who deliv
 label, which anybody with write access can remove. A check stays `author-added` when somebody changes it
 later, or gives it another number.
 
+The last line `On-behalf-of: human:<name>`, which the [desk tools](on-behalf-of.md) put under everything they
+post, is not read as a part of an app's comment. It is still the comment of that app, never of the person it
+names. A comment by a person's account that ends with this line approves nothing: software wrote it.
+
 A check that changed or went away after a delivery without such an approval on record is **`changed-since`** and
 waits for the same line. In a brief without a risk and without `gate: human` a second agent may write
 it, as above; when the forge and the history do not show who made each change, or the brief had another stream or

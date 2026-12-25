@@ -51,7 +51,7 @@ func resolve(t *tree.Tree, ref string) target {
 			return target{ok: fact.Fail, alias: r.Repo, why: "names repository " + r.Repo + ", which is not in docs/streams/graph-repos.yaml"}
 		}
 	}
-	if r.Cell != "" && r.Cell != t.Reg.Cell {
+	if t.Foreign(r) {
 		return target{ok: fact.Fail, alias: r.Cell + ":" + r.Repo, why: "names cell " + r.Cell + ", but this repository is in cell " + t.Reg.Cell}
 	}
 	if r.Issue != 0 {
@@ -68,8 +68,8 @@ func resolve(t *tree.Tree, ref string) target {
 	switch {
 	case b == nil:
 		return target{ok: fact.Fail, why: "names no brief"}
-	case r.Rev > b.Revision:
-		return target{ok: fact.Fail, why: "asks for a later version than the brief has"}
+	case r.Rev != 0 && r.Rev != b.Revision:
+		return target{ok: fact.Fail, why: "asks for version " + strconv.Itoa(r.Rev) + ", and the brief has version " + strconv.Itoa(b.Revision)}
 	}
 	return target{ok: fact.Pass, brief: b}
 }
@@ -123,6 +123,7 @@ func refsResolve(t *tree.Tree, report emit) {
 		for _, b := range s.Briefs {
 			out := onBrief(b, report)
 			for _, f := range briefRefs {
+				read := map[*tree.Brief]string{}
 				for _, ref := range f.refs(b) {
 					got := resolve(t, ref)
 					switch {
@@ -134,6 +135,10 @@ func refsResolve(t *tree.Tree, report emit) {
 						out(f.key+" "+ref, "%s: %s is this brief itself.", f.key, ref)
 					case got.brief == nil && !f.issues:
 						out(f.key+" "+ref, "%s: %s is an issue: name a brief or its placeholder.", f.key, ref)
+					case f.key == "depends" && read[got.brief] != "":
+						out(f.key+" "+ref, "depends: %s is the same brief as %s, which is there already: name it once.", ref, read[got.brief])
+					case got.brief != nil:
+						read[got.brief] = ref
 					}
 				}
 			}
@@ -180,8 +185,26 @@ func record(rs []tree.Record, id string) *tree.Record {
 
 // milestones: a brief may only wait for a milestone some stream declares.
 func milestones(t *tree.Tree, b *tree.Brief, out say) {
+	asked := map[string]string{}
 	for _, m := range b.Milestones {
 		r, ok := tree.ParseRef(m)
+		if ok && t.Foreign(r) {
+			out(m, "requires-milestones: %s names cell %s, but this repository is in cell %s.", m, r.Cell, t.Reg.Cell)
+			continue
+		}
+		if ok {
+			if r.Repo == t.Reg.Self {
+				r.Repo = ""
+			}
+			one := r.Cell + ":" + r.Repo + ":" + r.Milestone
+			if other := asked[one]; other != "" {
+				out(m, "requires-milestones: %s and %s are one milestone: name it once, in one version.", other, m)
+			}
+			asked[one] = m
+		}
+		if _, known := t.Reg.Aliases[r.Repo]; ok && r.Repo != "" && r.Repo != t.Reg.Self && !known {
+			out(m, "requires-milestones: %s names repository %s, which is not in docs/streams/graph-repos.yaml.", m, r.Repo)
+		}
 		if !ok || r.Repo != "" && r.Repo != t.Reg.Self {
 			continue
 		}
@@ -362,7 +385,7 @@ var asideRe = regexp.MustCompile(`(^|\s)\([^()]*\)`)
 
 // Sites are the paths and patterns that the first part of a consumer names, one after each comma.
 // Without any, why says what it names instead. Words after a path and in brackets only explain it. A
-// file named without its folder is in the folder of the path before it, when there says it is there.
+// path that is not there from the top is read from the folders of the path before it, the nearest first.
 func Sites(site string, there func(string) bool) (paths []string, why string) {
 	if strings.HasPrefix(site, "[") {
 		return nil, "it is marked as in another repository"
@@ -378,9 +401,12 @@ func Sites(site string, there func(string) bool) (paths []string, why string) {
 			why = w + " is outside this repository"
 			continue
 		}
-		if n := len(paths); n > 0 && !strings.Contains(w, "/") && !there(w) {
-			if beside := path.Join(path.Dir(paths[n-1]), w); there(beside) {
-				w = beside
+		if n := len(paths); n > 0 && !there(w) {
+			for dir := path.Dir(paths[n-1]); dir != "."; dir = path.Dir(dir) {
+				if beside := path.Join(dir, w); there(beside) {
+					w = beside
+					break
+				}
 			}
 		}
 		paths = append(paths, alternatives(w)...)

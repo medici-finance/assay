@@ -36,21 +36,24 @@ type Report struct {
 	Unknown                 map[string]int // what stands after ../ in a command and is no repository known here
 	Beside                  string         // the neighbours that were looked into
 	Rewritten, Added, Stuck int
-	Tags                    map[string]int   // on rewritten checks, that this format does not know
-	Unread                  int              // rewritten or added, and no review names them
-	Edits                   []string         // what a rewritten check needs the text of its brief to say
-	Answers, Elsewhere      int              // answers written down, and those about another repository
-	Edited                  []string         // the edits that were made
-	Linked                  []string         // the links to a person's ruling that were added
-	Decided                 map[int][]string // what was changed on a decision of the owner, by its number
-	Renamed                 []string         // checks that take the delivery from the runner now
-	Left                    []string         // rewritten checks that do not fit, each with why
-	Settled                 []string         // entries that the brief no longer needs
+	Tags                    map[string]int      // on rewritten checks, that this format does not know
+	Unread                  int                 // rewritten or added, and no review names them
+	Edits                   []string            // what a rewritten check needs the text of its brief to say
+	Answers, Elsewhere      int                 // answers written down, and those about another repository
+	Edited                  []string            // the edits that were made
+	Linked                  []string            // the links to a person's ruling that were added
+	Asked                   []string            // the briefs that got an issue on which a person can answer
+	Decided                 map[int][]string    // what was changed on a decision of the owner, by its number
+	Repaired                map[string][]string // the repaired checks, by what was wrong
+	Renamed                 []string            // checks that take the delivery from the runner now
+	Left                    []string            // rewritten checks that do not fit, each with why
+	Settled                 []string            // entries that the brief no longer needs
 
 	Withdrawn  Withdrawn
 	Versioned  int             // briefs that said no version and say 1 now
 	Revised    map[fact.ID]int // those that said a later one once, which nobody but a person can settle
 	Altered    []Altered
+	Earlier    []string            // the briefs whose page was somewhere else when their work landed
 	Delivered  []string            // deliveries that history alone does not tie to their brief
 	Accepted   map[string][]string // changed checks that the merge approves, by what the owner answered, "" where he had no need to
 	Fates      []Fate              // what became of the entries of the lists
@@ -59,14 +62,18 @@ type Report struct {
 	Words      []string            // checks of delivered briefs that ask for a planted fault in words alone
 	WordsLater []string            // the same, of briefs that are not delivered
 	Dropped    []string            // checks that nobody has to do any more
+	Waiting    []string            // checks that no run answers until a builder has mended them
 	Replaced   []string            // entries of which a later list has another version
 	entries    []entry
+	readings   []Reading
+	inWords    func() // to be called once the checks are what is written
 
-	why map[string][]string // brief path → "class: detail" lines
+	earlier map[fact.ID]*fact.Earlier
+	why     map[string][]string // brief path → "class: detail" lines
 }
 
 func newReport(t *tree.Tree) *Report {
-	r := &Report{Accepted: map[string][]string{}, Tables: map[string]*Tally{}, Problems: map[string]map[fact.ID]int{}, Rulings: map[string][]fact.ID{}, Unknown: map[string]int{}, Tags: map[string]int{}, Decided: map[int][]string{}, Revised: map[fact.ID]int{}, why: map[string][]string{}}
+	r := &Report{earlier: map[fact.ID]*fact.Earlier{}, Accepted: map[string][]string{}, Tables: map[string]*Tally{}, Problems: map[string]map[fact.ID]int{}, Rulings: map[string][]fact.ID{}, Unknown: map[string]int{}, Tags: map[string]int{}, Decided: map[int][]string{}, Repaired: map[string][]string{}, Revised: map[fact.ID]int{}, why: map[string][]string{}}
 	for _, g := range t.Gaps {
 		r.why[g.Path] = append(r.why[g.Path], g.Why)
 	}
@@ -179,6 +186,15 @@ func (r *Report) String() string {
 	for _, k := range slices.Sorted(maps.Keys(r.Unknown)) {
 		fmt.Fprintf(&w, "Left alone: ../%s, in %d checks; no repository of that name is known here.\n", k, r.Unknown[k])
 	}
+	if len(r.Repaired) > 0 {
+		w.WriteString("\nChecks that could not show what they say, and were repaired. Whoever merges the conversion takes these too. By what was wrong:\n")
+	}
+	for _, k := range slices.Sorted(maps.Keys(r.Repaired)) {
+		fmt.Fprintf(&w, "\n%s (%d):\n", k, len(r.Repaired[k]))
+		for _, l := range r.Repaired[k] {
+			fmt.Fprintf(&w, "- %s\n", l)
+		}
+	}
 	if len(r.Decided) > 0 {
 		fmt.Fprint(&w, "\nChanged on a decision of the owner:\n")
 	}
@@ -214,17 +230,30 @@ func (r *Report) String() string {
 			fmt.Fprintf(&w, "- %s\n", l)
 		}
 	}
-	if len(r.Altered) > 0 {
-		n := 0
-		for _, a := range r.Altered {
-			if a.Approved {
-				n++
-			}
+	if len(r.Earlier) > 0 {
+		fmt.Fprintf(&w, "\nThe work of %d briefs landed when their page was somewhere else. Whoever merges the conversion takes the checks of that page for the ones the work found. That its commit is older than the work and no part of it is the word of the reader, who looked at the forge; of another repository, and of a squash, nothing here checks that:\n", len(r.Earlier))
+		for _, l := range r.Earlier {
+			fmt.Fprintf(&w, "- %s\n", l)
 		}
-		fmt.Fprintf(&w, "\n%d open briefs have checks that came with the work or changed after it. Merging the conversion approves those of %d, which have no risk and ask for no person. For each of the other %d a person has to read the checks and comment the line given here:\n", len(r.Altered), n, len(r.Altered)-n)
+	}
+	merge, compared, lost := 0, 0, []Altered{}
+	for _, a := range r.Altered {
+		switch {
+		case a.Approved:
+			merge++
+		case a.Lost:
+			lost = append(lost, a)
+		case len(a.compared) > 0 && a.settled():
+			compared++
+		}
+	}
+	if all := len(r.Altered) - len(lost); all > 0 {
+		fmt.Fprintf(&w, "\n%d open briefs have checks that came with the work or changed after it. Merging the conversion approves those of %d, which have no risk and ask for no person, and those of %d where each was compared. For each of the other %d a person has to read the checks and comment the line given here:\n", all, merge, compared, all-merge-compared)
 		for _, a := range r.Altered {
 			end := a.Line
-			if a.Approved {
+			if a.Lost {
+				continue
+			} else if a.Approved {
 				end = "approved by the merge"
 			} else if n := len(a.compared); n > 0 && a.settled() {
 				end = "each was compared, and is approved by the merge"
@@ -236,13 +265,20 @@ func (r *Report) String() string {
 			fmt.Fprintf(&w, "- %s: %d came with the work, %d changed after it; %s\n", a.Brief, a.Brought, a.Since, end)
 		}
 	}
+	if len(lost) > 0 {
+		fmt.Fprintf(&w, "\n%d open briefs are said to be delivered, and no delivery is on record. Nobody can tell which of their checks came with the work, and no comment changes that. Find the merge that did the work of each:\n", len(lost))
+		for _, a := range lost {
+			fmt.Fprintf(&w, "- %s: %s\n", a.Brief, a.Why)
+		}
+	}
 	if len(r.Accepted) > 0 {
 		w.WriteString("\nChecks that changed with the work or after it, each compared by a second reader with what stood there before. Whoever merges the conversion approves these, as they are named here, and no others.\n")
 	}
 	for _, k := range slices.Sorted(maps.Keys(r.Accepted)) {
 		fmt.Fprintf(&w, "\n%d %s:\n", len(r.Accepted[k]), map[string]string{"": "are as strict as before or stricter", "accept": "became easier, and the owner accepted each by the answer named",
 			"add": "became easier, and the owner accepted each together with the checks named", "restore": "became easier, and the checks named ask again what was lost",
-			"own": "are of work that the owner delivered himself; an agent that wrote none of it compared them, and that counts with his merge"}[k])
+			"disputed": "are as strict as before or stricter, though one reader called them easier; a third one compared them afresh, and the owner was not asked about them",
+			"own":      "are of work that the owner delivered himself; an agent that wrote none of it compared them, and that counts with his merge"}[k])
 		for _, l := range r.Accepted[k] {
 			fmt.Fprintf(&w, "- %s\n", l)
 		}
@@ -274,7 +310,8 @@ func (r *Report) String() string {
 		}
 	}
 	if len(r.Words)+len(r.WordsLater) > 0 {
-		fmt.Fprintf(&w, "\n%d checks of delivered briefs, and %d of briefs that are not delivered, ask for a planted fault in words alone, as before. No list wrote them. Their words stay whole, and no run asks for the fault:\n", len(r.Words), len(r.WordsLater))
+		fmt.Fprintf(&w, "\n%d checks of delivered briefs, and %d of briefs that are not delivered, speak of a planted fault in words alone: their command shows none, and no list gives them a question about it. Nobody ran them to see it. Of %d a reader found by the text and the command that nothing is missing, and of only %d of these he read the test itself too: of the others nobody can say that their test holds the fault. %d were read by nobody:\n",
+			len(r.Words), len(r.WordsLater), r.saying(inFull)+r.saying(byWords), r.saying(inFull), r.saying(unread))
 		for _, l := range r.Words {
 			fmt.Fprintf(&w, "- in words, delivered: %s\n", l)
 		}
@@ -288,8 +325,17 @@ func (r *Report) String() string {
 			fmt.Fprintf(&w, "- %s\n", l)
 		}
 	}
+	if len(r.Waiting) > 0 {
+		fmt.Fprintf(&w, "\n%d checks wait for a builder. No pass of them counts, and nothing runs them, until what they wait for is taken off:\n", len(r.Waiting))
+		for _, l := range r.Waiting {
+			fmt.Fprintf(&w, "- waits: %s\n", l)
+		}
+	}
 	for _, l := range r.Linked {
 		fmt.Fprintf(&w, "\nA ruling was linked, which the gate still has to read: %s\n", l)
+	}
+	for _, l := range r.Asked {
+		fmt.Fprintf(&w, "\n%s now, so that a person can answer there.\n", l)
 	}
 	if r.Answers+r.Elsewhere > 0 {
 		fmt.Fprintf(&w, "\n%d answers to questions written down; %d are about another repository.\n", r.Answers, r.Elsewhere)
@@ -332,4 +378,14 @@ func (r *Report) Questions() string {
 		}
 	}
 	return w.String()
+}
+
+// saying counts the checks with a planted fault in words of which the report says this.
+func (r *Report) saying(what string) (n int) {
+	for _, l := range slices.Concat(r.Words, r.WordsLater) {
+		if strings.Contains(l, ": "+what) {
+			n++
+		}
+	}
+	return n
 }

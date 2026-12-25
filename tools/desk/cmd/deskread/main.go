@@ -62,6 +62,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -110,14 +111,16 @@ var readKinds = map[string]string{
 	"commit":         "who the forge says made a commit, whether it verified the signature, and the changes that carry it (deskkit.ReadCommits)",
 	"commit-changes": "the numbers of the changes the forge associates with one commit, any state (deskkit.Forge.ListCommitChanges)",
 	"change-trust":   "a change's trust-gate content events, its body-edit time included (deskkit.Forge.PRTrustEvents)",
+	"issue-record":   "issue, comments, issue-states, label-events and when the text was edited, in one answer (deskkit.ReadItems)",
+	"change-record":  "change, comments, reviews and when the text was edited, in one answer (deskkit.ReadItems)",
 }
 
 // repoKinds are addressed by --repo; issueKinds by --issue; changeKinds by --change. `comments`
 // is in BOTH issueKinds and changeKinds and must be given exactly one of the two.
 var (
 	repoKinds   = map[string]bool{"issues": true, "issue-list": true, "changes": true, "default-branch": true, "commit": true, "commit-changes": true, "self": true}
-	issueKinds  = map[string]bool{"trust": true, "comments": true, "issue": true, "issue-states": true, "label-events": true}
-	changeKinds = map[string]bool{"comments": true, "change": true, "change-commits": true, "change-files": true, "reviews": true, "change-trust": true}
+	issueKinds  = map[string]bool{"trust": true, "comments": true, "issue": true, "issue-states": true, "label-events": true, "issue-record": true}
+	changeKinds = map[string]bool{"comments": true, "change": true, "change-commits": true, "change-files": true, "reviews": true, "change-trust": true, "change-record": true}
 )
 
 // stateWords is the CLOSED --state vocabulary per kind that takes one. A kind absent from this
@@ -172,8 +175,9 @@ output: a versioned JSON envelope on stdout
   that the commit is on any branch here. Take the SHA from the repository's own history.
   change-commits gives the first fields per commit under "commits", beside "shas" and "complete".
 
-  every envelope carries "usage": {"requests": …, "remaining": …}, the requests this run sent and
-  how many the forge says are left this hour; "remaining" is absent when it did not say.
+  every envelope carries "usage": {"requests": …, "remaining": …, "alone": …}, the requests this run
+  sent and how many the forge says are left this hour; "remaining" is absent when it did not say.
+  "alone" counts what a shared request did not give whole, so that it was read by itself.
 
   {"schema": 1, "kind": "trust",
    "items":   [{"repo": "o/n", "number": 7, "trust": {"bodyEditedAt": "…", "complete": true,
@@ -201,6 +205,11 @@ output: a versioned JSON envelope on stdout
   id 0. "via" is "hand", or "app" when an App acted under the actor's account; absent = the forge did
   not say. "complete": false means a page bound was hit and the history is partial. The kind is
   transport: it carries no verdict about the events.
+
+  issue-record and change-record answer several kinds at once, each under its own key. "failed" names
+  each kind that could not be read, by its name, with the reason; its key is absent then. "trust" holds
+  no events there, and says so with "complete": false. "labelEvents" has no "via", and is absent where
+  the shared request can't tell the history, as after a change of a label: ask label-events then.
 
 A repo (or issue, or change) that could not be read lands in "partial" with its reason and is
 ABSENT from "repos" ("items"); the exit code is still 0. That is deliberate: a caller must be
@@ -284,6 +293,8 @@ var ciTransportKinds = map[string]bool{
 	"change-trust":   true, // board and card jobs: whether a delivering change's text was edited later
 	"change-commits": true, // the lint of a change: which accounts made the commits behind a squash that brought a run
 	"commit":         true, // board and card jobs: which account made the commit that recorded a check's run
+	"issue-record":   true, // board and card jobs: issue, comments, issue-states, trust and label-events in one read
+	"change-record":  true, // board and card jobs: change, comments, reviews and change-trust in one read
 }
 
 // toolClassFor is the one place deskread picks its roster class. The CI class (ClassForTool(true),
@@ -724,14 +735,15 @@ type Envelope struct {
 type UsageJSON struct {
 	Requests  int64  `json:"requests"`
 	Remaining *int64 `json:"remaining,omitempty"`
+	Alone     int64  `json:"alone,omitempty"` // read by themselves, since a shared request did not give them whole
 }
 
 func usage() UsageJSON {
 	n, left, said := deskkit.ForgeUse()
 	if !said {
-		return UsageJSON{Requests: n}
+		return UsageJSON{Requests: n, Alone: deskkit.ForgeAlone()}
 	}
-	return UsageJSON{n, &left}
+	return UsageJSON{n, &left, deskkit.ForgeAlone()}
 }
 
 // RepoResult is one repo that WAS read. An empty Issues slice is a real answer — "this repo has
@@ -919,7 +931,9 @@ func readRepo(kind, repo string, o readOpts) (*RepoResult, error) {
 		inc := l.Incomplete
 		res.Incomplete, res.PageCap = &inc, l.PageCap
 	case "changes":
-		cl, lerr := f.ListChanges(fr, changeStates(o.state))
+		states := changeStates(o.state)
+		states.LargePages = o.ci // the jobs of a repository share one budget of requests
+		cl, lerr := f.ListChanges(fr, states)
 		if lerr != nil {
 			return nil, lerr
 		}
@@ -997,7 +1011,8 @@ type ItemEnvelope struct {
 	Usage    UsageJSON     `json:"usage"`
 }
 
-// ItemResult is one issue or change that WAS read. Exactly one payload is set, by kind. An
+// ItemResult is one issue or change that WAS read. Exactly one payload is set, by kind; a record
+// sets one per kind it holds, or says in Failed why it could not. An
 // empty Comments list is a real answer — "nobody has commented" — which is why it is a pointer:
 // it renders as [] when read, and is absent only on the other kinds.
 type ItemResult struct {
@@ -1012,6 +1027,7 @@ type ItemResult struct {
 	ChangeCommits *ChangeCommitsJSON `json:"changeCommits,omitempty"`
 	ChangeFiles   *ChangeFilesJSON   `json:"changeFiles,omitempty"`
 	Reviews       *[]ReviewJSON      `json:"reviews,omitempty"`
+	Failed        map[string]string  `json:"failed,omitempty"`
 }
 
 // PartialItem is one issue or change that was NOT read, and why. It never carries a data field.
@@ -1214,11 +1230,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 	slots := make([]slot, len(o.items))
 	put := func(i int, res *ItemResult, err error) {
 		if err != nil {
-			why := err.Error()
-			if deskkit.ForgeLimitSpent(err) && !strings.Contains(why, deskkit.ForgeLimitSpentText) {
-				why = deskkit.ForgeLimitSpentText + ": " + why
-			}
-			slots[i].part = &PartialItem{Repo: o.items[i].Repo, Number: o.items[i].Number, Reason: why}
+			slots[i].part = &PartialItem{Repo: o.items[i].Repo, Number: o.items[i].Number, Reason: reasonOf(err)}
 			return
 		}
 		slots[i].res = res
@@ -1231,9 +1243,10 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if len(batch) == 1 {
+			shared, ok := sharedKinds[itemRoute{kind, o.target}]
+			if !ok {
 				i := batch[0]
-				res, err := readItem(kind, o.target, o.items[i], o)
+				res, err := readItem(kind, o.items[i], o)
 				put(i, res, err)
 				return
 			}
@@ -1248,7 +1261,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 				}
 				return
 			}
-			read := deskkit.ReadItems(f, fr, sharedKinds[itemRoute{kind, o.target}], nums)
+			read := deskkit.ReadItems(f, fr, shared, nums)
 			for _, i := range batch {
 				res, err := renderItem(kind, o.items[i], read[o.items[i].Number])
 				put(i, res, err)
@@ -1275,8 +1288,8 @@ type itemRoute struct {
 }
 
 // sharedKinds are the per-item kinds that many items can share one request for. label-events is
-// left out: the shared query names a label as it is called today, and the rule on removed labels
-// needs the name it had when it was taken off.
+// left out: a shared query doesn't say whether an app acted for the account, and the rule on removed
+// labels asks that.
 var sharedKinds = map[itemRoute]deskkit.ItemKind{
 	{"issue", deskkit.TargetIssue}:         deskkit.ItemIssue,
 	{"comments", deskkit.TargetIssue}:      deskkit.ItemIssueComments,
@@ -1286,14 +1299,25 @@ var sharedKinds = map[itemRoute]deskkit.ItemKind{
 	{"issue-states", deskkit.TargetIssue}:  deskkit.ItemIssueStates,
 	{"change", deskkit.TargetChange}:       deskkit.ItemChange,
 	{"reviews", deskkit.TargetChange}:      deskkit.ItemReviews,
+
+	{"change-commits", deskkit.TargetChange}: deskkit.ItemChangeCommits,
+	{"issue-record", deskkit.TargetIssue}:    deskkit.ItemIssueRecord,
+	{"change-record", deskkit.TargetChange}:  deskkit.ItemChangeRecord,
+}
+
+// partKinds names the kind that answers each part of a record.
+var partKinds = map[deskkit.ItemKind]string{
+	deskkit.ItemIssue: "issue", deskkit.ItemIssueComments: "comments", deskkit.ItemIssueStates: "issue-states",
+	deskkit.ItemIssueEdit: "trust", deskkit.ItemLabelMarks: "label-events",
+	deskkit.ItemChange: "change", deskkit.ItemChangeComments: "comments", deskkit.ItemReviews: "reviews", deskkit.ItemChangeEdit: "change-trust",
 }
 
 // itemBatches groups the items, by their place in the list, into the reads to make. A group names
 // one repository, spelled in one way.
 func itemBatches(kind string, o readOpts) (out [][]int) {
 	size := 1
-	if _, ok := sharedKinds[itemRoute{kind, o.target}]; ok {
-		size = deskkit.ItemBatchSize
+	if shared, ok := sharedKinds[itemRoute{kind, o.target}]; ok {
+		size = deskkit.BatchSize(shared)
 	}
 	open := map[string]int{}
 	for i, it := range o.items {
@@ -1310,13 +1334,10 @@ func itemBatches(kind string, o readOpts) (out [][]int) {
 // readItem is ONE enumerated operation per kind (change-files: the file list plus the change's
 // own count it is reconciled against). No client-side filtering: a read failure is an error (→
 // partial), never an empty answer — and never a retry under another target.
-func readItem(kind string, target deskkit.TargetKind, tgt issueTarget, o readOpts) (*ItemResult, error) {
+func readItem(kind string, tgt issueTarget, o readOpts) (*ItemResult, error) {
 	f, fr, err := forgeForRun(tgt.Repo, o)
 	if err != nil {
 		return nil, err
-	}
-	if shared, ok := sharedKinds[itemRoute{kind, target}]; ok {
-		return renderItem(kind, tgt, deskkit.ReadItem(f, fr, shared, tgt.Number))
 	}
 	res := &ItemResult{Repo: tgt.Repo, Number: tgt.Number}
 	switch kind {
@@ -1328,30 +1349,7 @@ func readItem(kind string, target deskkit.TargetKind, tgt issueTarget, o readOpt
 		if lh == nil {
 			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no label history for %s#%d", tgt.Repo, tgt.Number), nil)
 		}
-		lj := &LabelEventsJSON{Complete: lh.Complete, Events: []LabelEventJSON{}}
-		for _, e := range lh.Events {
-			lj.Events = append(lj.Events, LabelEventJSON{
-				Label: e.Name, Removed: e.Removed, CreatedAt: e.CreatedAt,
-				ActorLogin: e.AppliedBy, ActorID: e.AppliedByID, Via: e.Via,
-			})
-		}
-		res.LabelEvents = lj
-	case "change-commits":
-		cc, cerr := f.ListChangeCommits(fr, tgt.Number)
-		if cerr != nil {
-			return nil, cerr
-		}
-		if cc == nil {
-			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no commit list for %s#%d", tgt.Repo, tgt.Number), nil)
-		}
-		shas := cc.SHAs
-		if shas == nil {
-			shas = []string{}
-		}
-		res.ChangeCommits = &ChangeCommitsJSON{Complete: cc.Complete, SHAs: shas}
-		for _, c := range cc.Commits {
-			res.ChangeCommits.Commits = append(res.ChangeCommits.Commits, commitJSON(c))
-		}
+		res.LabelEvents = labelEventsJSON(lh)
 	case "change-files":
 		pr, perr := f.GetPullRequest(fr, tgt.Number)
 		if perr != nil {
@@ -1382,13 +1380,86 @@ func readItem(kind string, target deskkit.TargetKind, tgt issueTarget, o readOpt
 	return res, nil
 }
 
+func labelEventsJSON(lh *deskkit.LabelHistory) *LabelEventsJSON {
+	lj := &LabelEventsJSON{Complete: lh.Complete, Events: []LabelEventJSON{}}
+	for _, e := range lh.Events {
+		lj.Events = append(lj.Events, LabelEventJSON{
+			Label: e.Name, Removed: e.Removed, CreatedAt: e.CreatedAt,
+			ActorLogin: e.AppliedBy, ActorID: e.AppliedByID, Via: e.Via,
+		})
+	}
+	return lj
+}
+
+// renderRecord writes a record: the payload of every part that was read, and why the others were not.
+func renderRecord(kind deskkit.ItemKind, tgt issueTarget, read deskkit.ItemRead) (*ItemResult, error) {
+	var first error
+	some := false
+	res := &ItemResult{Repo: tgt.Repo, Number: tgt.Number, Failed: map[string]string{}}
+	for _, part := range kind.Parts() {
+		name := partKinds[part]
+		read.Err = read.Failed[part]
+		if part == deskkit.ItemLabelMarks {
+			if read.Err != nil {
+				res.Failed[name] = reasonOf(read.Err)
+			} else if read.Labels != nil {
+				res.LabelEvents = labelEventsJSON(read.Labels)
+			}
+			continue
+		}
+		one, err := (*ItemResult)(nil), read.Err
+		if err == nil {
+			one, err = renderItem(name, tgt, read)
+		}
+		if err != nil {
+			res.Failed[name], first = reasonOf(err), cmp.Or(first, err)
+			continue
+		}
+		some = true
+		res.Trust, res.Comments, res.Issue = cmp.Or(res.Trust, one.Trust), cmp.Or(res.Comments, one.Comments), cmp.Or(res.Issue, one.Issue)
+		res.IssueStates, res.Change, res.Reviews = cmp.Or(res.IssueStates, one.IssueStates), cmp.Or(res.Change, one.Change), cmp.Or(res.Reviews, one.Reviews)
+	}
+	if !some {
+		return nil, first
+	}
+	return res, nil
+}
+
+// reasonOf is why a read failed, and says it first when the forge's limit is used up.
+func reasonOf(err error) string {
+	why := err.Error()
+	if deskkit.ForgeLimitSpent(err) && !strings.Contains(why, deskkit.ForgeLimitSpentText) {
+		why = deskkit.ForgeLimitSpentText + ": " + why
+	}
+	return why
+}
+
 // renderItem writes one answer of a shared kind.
 func renderItem(kind string, tgt issueTarget, read deskkit.ItemRead) (*ItemResult, error) {
 	if read.Err != nil {
 		return nil, read.Err
 	}
+	switch kind {
+	case "issue-record":
+		return renderRecord(deskkit.ItemIssueRecord, tgt, read)
+	case "change-record":
+		return renderRecord(deskkit.ItemChangeRecord, tgt, read)
+	}
 	res := &ItemResult{Repo: tgt.Repo, Number: tgt.Number}
 	switch kind {
+	case "change-commits":
+		cc := read.Commits
+		if cc == nil {
+			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no commit list for %s#%d", tgt.Repo, tgt.Number), nil)
+		}
+		shas := cc.SHAs
+		if shas == nil {
+			shas = []string{}
+		}
+		res.ChangeCommits = &ChangeCommitsJSON{Complete: cc.Complete, SHAs: shas}
+		for _, c := range cc.Commits {
+			res.ChangeCommits.Commits = append(res.ChangeCommits.Commits, commitJSON(c))
+		}
 	case "trust", "change-trust":
 		tp := read.Trust
 		if tp == nil {

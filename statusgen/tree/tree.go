@@ -23,6 +23,7 @@ type Tree struct {
 	ByID      map[fact.ID]*Brief // active and archived
 	Reg       Registers
 	Docs      []*Doc
+	Sizes     map[string]int // the words of the files asked for, if they are there
 	Git       *Git
 	Forge     *Forge              // nil = not asked; a rule that needs it answers Unknown
 	Config    *Config             // identities and options
@@ -39,13 +40,20 @@ type Tree struct {
 	// nil = not listed; a rule that needs it answers Unknown.
 	Paths map[string]PathKind
 
-	owners func() (*lineHistory, error)
-	around Around
-	pageAt func(b *Brief, commit string) (string, error)
-	erased func(*Brief) ([]Erased, error)
-	names  func(*Brief) []string // where its page has been
-	logged map[fact.ID][]legacy.Outcome
-	read   func(p string) ([]byte, error)
+	owners   func() (*lineHistory, error)
+	nextDoor func() (map[fact.ID][]Landing, []string)
+	nearby   func(repo string) *neighbour
+	around   Around
+	pageAt   func(b *Brief, commit string) (string, error)
+	wasHere  func(b *Brief, landing string) (string, error)
+	since    func(b *Brief, landing *Commit) (Since, error)
+	fieldsAt func(b *Brief, commit string) (map[string]any, error)
+	touching func() map[string][]*Commit // the commits that touched each page
+	earlier  Earlier
+	erased   func(*Brief) ([]Erased, error)
+	names    func(*Brief) []string // where its page has been
+	logged   map[fact.ID][]legacy.Outcome
+	read     func(p string) ([]byte, error)
 }
 
 type PathKind uint8
@@ -266,6 +274,7 @@ type Commit struct {
 	Gone          []Written // and those that it takes away
 	PR            int
 	body          string // of the board job's own commits only
+	pull          string // the title of the pull request, where the subject is the merge button's
 	Code          bool   // itself changes a path outside docs/, changelog/ and STATUS.md; a merge does not
 }
 
@@ -403,6 +412,7 @@ type Config struct {
 	StreamCap int               // 0 = not set
 	Opts      map[string]string // every roster key as written
 	Notes     []string          // entries that cannot take effect
+	file      string            // where they were read, when that was a file
 	Unread    bool              // the file that says who is trusted is not there or cannot be read
 	Bad       bool              // there is a roster and an entry of it does not read, so nobody is trusted
 }

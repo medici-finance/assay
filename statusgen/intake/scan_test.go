@@ -45,13 +45,19 @@ func board(t *testing.T, fs files) *tree.Tree {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr.Config = &tree.Config{Bless: boss, Trusted: []fact.Actor{worker, verifier, reader, boss}, Authors: map[string]fact.Actor{"writer": writer},
+	tr.Config = &tree.Config{Bless: boss, Trusted: []fact.Actor{worker, verifier, reader, boss}, Humans: map[string]fact.Actor{"b": boss}, Authors: map[string]fact.Actor{"writer": writer},
 		Bots: map[string]fact.Actor{"worker": worker, "verifier": verifier}, HomeRepo: "o/n", Opts: map[string]string{"ASSAY_SCAN_REPOS": "o/n, o/other"}}
 	return tr
 }
 
 func issue(n int, by fact.Actor, labels ...string) *tree.Issue {
 	return &tree.Issue{Number: n, Title: "A title", State: "open", Author: by, Labels: labels, Created: ago(100), History: true, Comments: tree.Read[tree.Comment](), LabelLog: tree.Read[tree.LabelEvent]()}
+}
+
+func ended(by fact.Actor) *tree.Issue {
+	i := issue(7, writer)
+	i.State, i.States = "closed", tree.Read(tree.StateEvent{Closed: true, By: by, At: ago(1), Via: tree.ByHand})
+	return i
 }
 
 func forge(is ...*tree.Issue) *tree.Forge {
@@ -123,6 +129,8 @@ func TestTrust(t *testing.T) {
 		"blessed by a copy of boss":      {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(copycat, 1)) }), false, false},
 		"blessed by an app":              {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(worker, 1)) }), false, false},
 		"a comment after the blessing":   {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(boss, 5), say(stranger, 1)) }), false, false},
+		"a comment in the same moment":   {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(boss, 5), say(stranger, 5)) }), false, false},
+		"the same, and listed before it": {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(stranger, 5), say(boss, 5)) }), false, false},
 		"an edit after the blessing":     {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(edited, say(boss, 5)) }), false, false},
 		"a word without a time after it": {with(issue(7, stranger), func(i *tree.Issue) { i.Comments = tree.Read(say(boss, 5), tree.Comment{Author: stranger}) }), false, false},
 		"the body changed after it":      {with(issue(7, stranger), func(i *tree.Issue) { i.Comments, i.BodyEdited = tree.Read(say(boss, 5)), ago(1) }), false, false},
@@ -324,7 +332,7 @@ func TestRetireAndReopen(t *testing.T) {
 		}
 		return out
 	}
-	p, _ := scanOf(t, fs(files{file7: ph("todo", "model", settled)}))
+	p, _ := scanOf(t, fs(files{file7: ph("todo", "model", settled)}), ended(worker))
 	if got := string(p.Files[away]); !strings.Contains(got, "status: done\n") || !strings.Contains(got, "resolved: issue-close\n") || p.Files["docs/streams/issue-loop/done/issue-7.handoff.json"] == nil {
 		t.Errorf("retired: %q\n%s", p.Errs, got)
 	}
@@ -335,13 +343,32 @@ func TestRetireAndReopen(t *testing.T) {
 	if !strings.Contains(string(p.Files[away]), "resolved: label-excluded\n") {
 		t.Errorf("excluded: %q", p.Lines)
 	}
+	for _, c := range []struct {
+		gate string
+		i    *tree.Issue
+		away bool
+	}{{"human", ended(boss), true}, {"human", ended(worker), false}, {"human", issue(7, writer, "needs-human"), false}, {"model", nil, false}} {
+		var is []*tree.Issue
+		if c.i != nil {
+			is = append(is, c.i)
+		}
+		p, _ = scanOf(t, fs(files{file7: ph("todo", c.gate, settled)}), is...)
+		if (p.Files[away] != nil) != c.away || c.away != (len(p.Errs) == 0 || !strings.Contains(p.Errs[0], "o/n#7 stays")) {
+			t.Errorf("gate %s, %+v: %q", c.gate, c.i, p.Errs)
+		}
+	}
+	unlogged := ended(worker)
+	unlogged.LabelLog, unlogged.History = tree.List[tree.LabelEvent]{}, false
+	if p, want := scanOf(t, fs(files{file7: ph("todo", "model", settled)}), unlogged); len(p.Files) != 0 || !slices.Equal(want["o/n"], []int{7}) {
+		t.Errorf("the labels it had were not read, and the scan wants %v: %q", want, p.Errs)
+	}
 	p, _ = scanOf(t, files{file7: ph("todo", "model", "")})
 	if len(p.Files) != 0 || !strings.Contains(strings.Join(p.Errs, " "), "classified") {
 		t.Errorf("an issue nobody judged must not vanish by being closed: %q", p.Errs)
 	}
 
 	other := strings.Replace(handoff(""), `"revision":1`, `"revision":2`, 1)
-	p, _ = scanOf(t, fs(files{file7: ph("todo", "model", settled), "docs/streams/issue-loop/done/issue-7.handoff.json": other}))
+	p, _ = scanOf(t, fs(files{file7: ph("todo", "model", settled), "docs/streams/issue-loop/done/issue-7.handoff.json": other}), ended(worker))
 	if p.Exit != Failed || p.Files[away] != nil {
 		t.Errorf("two judgments under one name: exit %d", p.Exit)
 	}
@@ -428,6 +455,7 @@ func TestLane(t *testing.T) {
 		"an app as boss":     func(s *SignOff) *SignOff { s.By.Kind = "app"; return s },
 		"another ruling":     func(s *SignOff) *SignOff { s.Body = "R-6 and R-70 accepted"; return s },
 		"a type not told":    func(s *SignOff) *SignOff { s.By.Kind = "unknown"; return s },
+		"edited afterwards":  func(s *SignOff) *SignOff { s.Edited = true; return s },
 		"an id not returned": func(s *SignOff) *SignOff { s.By.UID = 0; return s },
 	} {
 		s := good

@@ -520,8 +520,15 @@ func TestAPersonTakesWhatDidNotRun(t *testing.T) {
 			if says := strings.Contains(New(w.Tree).Decide(b.ID, fact.Verified).Reasons[len(New(w.Tree).Decide(b.ID, fact.Verified).Reasons)-1].Detail, line); c.code == "" && !c.signed && !says {
 				t.Error("it does not print the line")
 			}
+			mine := c.code == "" || c.code == "no-difference" || c.by.UID == verifier.UID
+			if says := New(w.Tree).Untaken(b); strings.Contains(says, line) != mine || !mine && says != "" {
+				t.Errorf("a person is asked %q", says)
+			}
 			w.say(b, c.by, line)
 			taken := New(w.Tree).Taken(b, b.Checks[0])
+			if says := New(w.Tree).Untaken(b); (says != "") != (mine && taken == nil) {
+				t.Errorf("after the answer a person is asked %q", says)
+			}
 			if (taken != nil) != (c.code == "" || c.code == "no-difference") || taken != nil && (taken.By != "ada" || taken.NotRun == "") {
 				t.Errorf("taken: %+v", taken)
 			}

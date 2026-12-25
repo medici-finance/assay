@@ -267,21 +267,26 @@ func TestOutcomes(t *testing.T) {
 		exit    int32
 		out     string
 		want    credit.Outcome
+		notes   string
 	}{
-		{"pass on main", credit.Postmerge, 3, "REFUSED\n", credit.Pass},
-		{"wrong exit", credit.Postmerge, 0, "REFUSED\n", credit.Fail},
-		{"wrong output", credit.Postmerge, 3, "ok\n", credit.Fail},
-		{"extra line", credit.Postmerge, 3, "REFUSED\nmore\n", credit.Fail},
-		{"fail at base", credit.PostmergeBase, 1, "", credit.Fail},
-		{"pass at base", credit.PostmergeBase, 3, "REFUSED\n", credit.NonDiscriminating},
-		{"pass at authoring", credit.Author, 3, "REFUSED\n", credit.NonDiscriminating},
-		{"output over the limit", credit.Postmerge, 3, strings.Repeat("x", check.MaxOutput+1), credit.Spec},
+		{"pass on main", credit.Postmerge, 3, "REFUSED\n", credit.Pass, ""},
+		{"a go test found its test", credit.Postmerge, 3, "REFUSED\n", credit.Pass, "none \"^TestA$\"\nran \"^TestA$\"\n"},
+		{"a go test found none", credit.Postmerge, 3, "REFUSED\n", credit.Fail, "ran \"^TestA$\"\nnone \"^TestB$\"\n"},
+		{"a go test found none at base", credit.PostmergeBase, 3, "REFUSED\n", credit.NonDiscriminating, "none \"^TestB$\"\n"},
+		{"fail beside a go test that found none", credit.Postmerge, 0, "REFUSED\n", credit.Fail, "none \"^TestB$\"\n"},
+		{"wrong exit", credit.Postmerge, 0, "REFUSED\n", credit.Fail, ""},
+		{"wrong output", credit.Postmerge, 3, "ok\n", credit.Fail, ""},
+		{"extra line", credit.Postmerge, 3, "REFUSED\nmore\n", credit.Fail, ""},
+		{"fail at base", credit.PostmergeBase, 1, "", credit.Fail, ""},
+		{"pass at base", credit.PostmergeBase, 3, "REFUSED\n", credit.NonDiscriminating, ""},
+		{"pass at authoring", credit.Author, 3, "REFUSED\n", credit.NonDiscriminating, ""},
+		{"output over the limit", credit.Postmerge, 3, strings.Repeat("x", check.MaxOutput+1), credit.Spec, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			g := newRig(t, newRun(t, c.purpose, nil))
 			g.toWitness()
 			g.logs.out = c.out
-			g.endWitness(c.exit, "Error", "")
+			g.endWitness(c.exit, "Error", c.notes)
 			g.steps(3)
 			run := g.want(v1alpha1.PhaseDone, c.want, 1)
 			p := g.records()[0].Predicate
@@ -750,6 +755,7 @@ func TestCompareTo(t *testing.T) {
 	}{
 		{"same", "Completed", "", "REFUSED\n", 0, credit.Pass},
 		{"other", "Completed", "", "ok\n", 0, credit.Fail},
+		{"same, from a go test that found none", "Completed", "none \"^TestB$\"\n", "REFUSED\n", 0, credit.Fail},
 		{"derivation failed", "Error", "", "REFUSED\n", 1, credit.Fail},
 		{"no such program", "StartError", "stat tools/derive: no such file or directory", "", 128, credit.Fail},
 		{"too much output", "Completed", "", strings.Repeat("x", check.MaxOutput+1), 0, credit.Spec},

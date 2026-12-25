@@ -504,9 +504,11 @@ func TestWhatElseHoldsABrief(t *testing.T) {
 		"an edge that is no reference":  {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "what?", Type: "x"}} }, "gate not a reference to a brief, issue or milestone"},
 		"an issue nobody read":          {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "#4"}} }, "gate the issue was not read"},
 		"a milestone behind a gate":     {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a:m-01@1"}} }, "gate no record of a:m-01@1"},
+		"another version than it has":   {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a/03@2"}} }, "gate version 2 is asked for, and the brief has version 1"},
+		"the version it has":            {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a/03@1"}} }, ""},
 		"the reason given for the edge": {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a/02", Reason: "first"}} }, "gate it is todo"},
 	} {
-		b := Build(world(stream("a", "P1", brief("a/01", c.at, 1, c.edit), brief("a/02", fact.Todo, 1), brief("a/03", fact.Done, 1))), Options{})
+		b := Build(world(stream("a", "P1", brief("a/01", c.at, 1, c.edit), brief("a/02", fact.Todo, 1), brief("a/03", fact.Done, 1, func(b *tree.Brief) { b.Revision = 1 }))), Options{})
 		got := ""
 		for _, r := range b.Decision("a/01").Reasons {
 			got += fmt.Sprintf("%s %s", r.Code, r.Detail)
@@ -525,11 +527,17 @@ func TestWhyAClosedBriefIsMarked(t *testing.T) {
 		return event(fact.Event{Kind: fact.KDelivery, At: ago(1), Delivery: &fact.Delivery{PR: 4, Author: fact.Actor{Login: "d", UID: uid}}})
 	}
 	review := event(fact.Event{Kind: fact.KReview, At: ago(0), By: human("bob")})
+	said := func(scope string, r fact.Result) func(*tree.Brief) {
+		return event(fact.Event{Kind: fact.KApproval, At: ago(0), Approval: &fact.Approval{Scope: scope, Verdict: r}})
+	}
 	for name, c := range map[string]struct {
 		b    *tree.Brief
 		want string
 	}{
 		"no review":       {brief("a/01", fact.Done, 1, checks(ci), ran(1, fact.Pass, nil)), "no review"},
+		"signed off":      {brief("a/01", fact.Done, 1, checks(ci), ran(1, fact.Pass, nil), said("delivery", fact.Pass)), ""},
+		"sent back":       {brief("a/01", fact.Done, 1, checks(ci), ran(1, fact.Pass, nil), said("delivery", fact.Fail)), "no review"},
+		"a design only":   {brief("a/01", fact.Done, 1, checks(ci), ran(1, fact.Pass, nil), said("design", fact.Pass)), "no review"},
 		"not done yet":    {brief("a/01", fact.Verified, 1, checks(ci), ran(1, fact.Pass, nil)), ""},
 		"its author's":    {brief("a/01", fact.Done, 1, checks(ci), by(11), ran(1, fact.Pass, nil), mine, review), "no run by somebody other than the author"},
 		"another's":       {brief("a/01", fact.Done, 1, checks(ci), by(12), ran(1, fact.Pass, nil), mine, review), ""},
@@ -642,6 +650,45 @@ func TestWhatIsNotAskedOfAPerson(t *testing.T) {
 	}
 }
 
+// What a person wrote on the decision issue shows: a no holds the brief back, and of an answer that
+// does not count the board says more than of none.
+func TestAnAnswerOnTheDecisionIssue(t *testing.T) {
+	const about = "\nRuling-Subject: a/01@1 card=none"
+	ann, silent := fact.Actor{Login: "ann", UID: 7, Kind: "human"}, ""
+	for _, c := range []struct {
+		name, says string
+		by         fact.Actor
+		edited     bool
+		offered    bool
+		asked      func(act string) bool
+	}{
+		{"nothing", "", ann, false, true, func(act string) bool { silent = act; return act != "" }},
+		{"a yes", "approve a/01 design" + about, ann, false, true, func(act string) bool { return act == "" }},
+		{"a yes by a stranger", "approve a/01 design" + about, human("eve"), false, true, func(act string) bool { return act == silent }},
+		{"an edited yes", "approve a/01 design" + about, ann, true, true, func(act string) bool { return len(act) > len(silent) }},
+		{"a yes to another revision", "approve a/01 design\nRuling-Subject: a/01@2 card=none", ann, false, true, func(act string) bool { return len(act) > len(silent) }},
+		{"a no", "no a/01", ann, false, false, func(act string) bool { return act != "" && act != silent }},
+		{"wait", "hold a/01", ann, false, false, func(act string) bool { return act != "" && act != silent }},
+	} {
+		x := world(stream("a", "P1", brief("a/01", fact.Todo, 1, func(b *tree.Brief) {
+			b.Gate, b.DecisionIssue, b.Authored = "human", 7, time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC)
+		})))
+		x.Config = &tree.Config{Humans: map[string]fact.Actor{"Ann": ann}}
+		said := tree.Read[tree.Comment]()
+		if c.says != "" {
+			said = tree.Read(tree.Comment{ID: 1, Author: c.by, Body: c.says, At: ago(0), Edited: c.edited})
+		}
+		x.Forge.Issues = map[int]*tree.Issue{7: {Number: 7, Title: "Decide a/01", State: "open", History: true, Comments: said, LabelLog: tree.Read[tree.LabelEvent]()}}
+		b, act := Build(x, Options{}), ""
+		for _, a := range b.OnlyYou {
+			act = a.Act
+		}
+		if d := b.Decision("a/01"); d.Eligible() != c.offered || !c.asked(act) {
+			t.Errorf("%s: %s, asked %q", c.name, codes(d), act)
+		}
+	}
+}
+
 // decides is a gate that answers with what it was asked.
 type decides struct{ says }
 
@@ -670,6 +717,83 @@ func TestWhatTheGateIsAsked(t *testing.T) {
 		w := world(stream("a", "P1", br))
 		if _, _, act := bucketOf(decides{}, w, br, nil); act.Ref != c.want {
 			t.Errorf("%s: %+v, want %q", name, act, c.want)
+		}
+	}
+}
+
+// A run whose pass waits for somebody's word is not asked for again: the board says whose word.
+func TestOnlyAWordIsMissing(t *testing.T) {
+	word := func(owner string, r fact.Result) gate.Reason {
+		return gate.Reason{Owner: owner, Detail: "say it", Result: r}
+	}
+	for name, c := range map[string]struct {
+		why    []gate.Reason
+		bucket Bucket
+		act    string
+	}{
+		"a person's":          {[]gate.Reason{word("human", fact.Held)}, OnlyYou, actGate},
+		"a second agent's":    {[]gate.Reason{word("reviewer", fact.Held)}, Desk, actGate},
+		"a run as well":       {[]gate.Reason{word("human", fact.Held), word("verifier", fact.Held)}, Desk, actWitness},
+		"nobody could see it": {[]gate.Reason{word("human", fact.Unknown)}, Desk, actWitness},
+		"nothing":             {nil, Desk, actWitness},
+	} {
+		br := brief("a/01", fact.Implemented, 3, checks(fact.Check{ID: "1", Class: "ci", Run: "a"}), ran(1, fact.Pass, nil), checks(fact.Check{ID: "1", Class: "ci", Run: "b"}),
+			func(b *tree.Brief) { b.Gate, b.DecisionIssue = "human", 7 })
+		b := Build(world(stream("a", "P1", br)), Options{})
+		b.Waiting = nil
+		b.wait(says{before: c.why})
+		w := b.Waiting[0]
+		if w.Bucket != c.bucket || w.Act.Kind != c.act {
+			t.Errorf("%s: %s %+v", name, w.Bucket, w.Act)
+		}
+		if c.bucket == OnlyYou { // their no took the run away
+			br.Events, br.State.Result, br.State.ByCheck = nil, nil, nil
+			if got, _, _ := bucketOf(says{before: c.why}, world(stream("a", "P1", br)), br, nil); got != OnlyYou {
+				t.Errorf("%s, without a run: %s", name, got)
+			}
+		}
+		if asks := asksOf(b, says{}); c.bucket == OnlyYou && (len(asks) != 1 || asks[0].Ref != "#7") {
+			t.Errorf("%s: %+v", name, asks)
+		}
+	}
+}
+
+// A flip run brings no review: the board names who owes the word and does not call the brief stuck.
+func TestAVerifiedBriefWaitsForItsReview(t *testing.T) {
+	for code, want := range map[string]string{"needs-review reviewer": "verify-desk|" + actGate, "review-stale reviewer": "verify-desk|" + actGate,
+		"changes-requested implementer": "worker|" + actGate, "review-unproven operator": "CI auto-flip|" + actFlip} {
+		code, owner, _ := strings.Cut(code, " ")
+		br := brief("a/01", fact.Verified, 3, checks(fact.Check{ID: "1", Class: "ci", Run: "a"}), ran(1, fact.Pass, nil))
+		g := says{before: []gate.Reason{{Code: code, Owner: owner, Detail: "say it", Result: fact.Held}}}
+		if _, who, act := bucketOf(g, world(stream("a", "P1", br)), br, nil); who+"|"+act.Kind != want {
+			t.Errorf("%s: %s|%s, want %s", code, who, act.Kind, want)
+		}
+		g.back = []tree.Hold{{ID: "q"}} // what somebody has to answer or explain first stays first
+		_, _, sent := bucketOf(g, world(stream("a", "P1", br)), br, nil)
+		g.back = nil
+		br.Events = slices.Insert(br.Events, 0, fact.Event{Kind: fact.KRun, At: ago(0), Run: &fact.Run{Verdict: fact.Fail}})
+		if _, _, fell := bucketOf(g, world(stream("a", "P1", br)), br, nil); sent.Kind == actGate || fell.Kind == actGate {
+			t.Errorf("%s: %s after a question sent back, %s after a failed run", code, sent.Kind, fell.Kind)
+		}
+	}
+}
+
+// A check that nothing here can start waits for an operator, or for the person who may take the run
+// without it. Once they did, nobody is asked for anything.
+func TestARunThatMayBeTaken(t *testing.T) {
+	br := brief("a/01", fact.Implemented, 3, checks(fact.Check{ID: "1", Class: "service", Env: "service:x", Run: "a"}),
+		ran(1, fact.Held, &fact.Blocker{Kind: "environment", Ref: "no login", Lacks: fact.LacksLogin}))
+	for want, g := range map[string]says{"environment-blocked []": {}, "environment-blocked [take it]": {untaken: "take it"}, "runner-pending []": {enough: true},
+		"implementer rework []": {enough: true, back: []tree.Hold{{ID: "A1"}}}} {
+		b := Build(world(stream("a", "P1", br)), Options{})
+		b.Waiting = nil
+		b.wait(g)
+		asked := []string{}
+		for _, a := range asksOf(b, g) {
+			asked = append(asked, a.Act)
+		}
+		if got := fmt.Sprint(b.Waiting[0].Bucket, " ", asked); got != want {
+			t.Errorf("%s, want %s", got, want)
 		}
 	}
 }
@@ -748,5 +872,17 @@ func TestNoRoomWhereClaimsWereNotRead(t *testing.T) {
 	w.Forge.Branches = tree.Read[string]()
 	if got := queued(Build(w, Options{})); !strings.Contains(got, "a/") {
 		t.Errorf("claims read: %q", got)
+	}
+}
+
+func TestNextDoorNotSearched(t *testing.T) {
+	for _, unread := range [][]string{nil, {"no clone of o/far"}} {
+		w := world(stream("a", "P1", brief("a/01", fact.Todo, 1)))
+		w.NextDoorBy(func() (map[fact.ID][]tree.Landing, []string) { return nil, unread })
+		b := Build(w, Options{})
+		page := b.Status()
+		if b.Beside != (unread != nil) || strings.Contains(page, "work next door") != b.Beside || strings.Contains(page, "o/far") || !b.Decision("a/01").Offered {
+			t.Errorf("%q: %t\n%s", unread, b.Beside, page)
+		}
 	}
 }

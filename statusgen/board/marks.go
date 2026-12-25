@@ -10,8 +10,10 @@ import (
 )
 
 // passed: every check has a passing current answer, and the runs that gave them were called a pass.
-// A run can pass each check and still be held, by whoever ran it, for a reason no check covers. A
-// pass on code that no commit holds is no pass of the work.
+// A run can pass each check and still be held, by whoever ran it, for a reason no check covers, and
+// so it is for as long as the blocker that somebody recorded stands. That a pass still waits for an
+// act of a person is no such reason: the next work does not wait for people. A pass on code that no
+// commit holds is no pass of the work.
 func passed(b gate.Counted) bool {
 	for _, e := range b.State.ByCheck {
 		if e.Run.Edited() {
@@ -19,9 +21,12 @@ func passed(b gate.Counted) bool {
 		}
 	}
 	r, _ := b.Covered()
-	last, _, _ := verdict(b.Brief)
-	return r == fact.Pass && last == fact.Pass
+	last, blocker, _ := verdict(b.Brief)
+	return r == fact.Pass && last == fact.Pass && !stops(blocker)
 }
+
+// stops: what this blocker names keeps a passing brief from counting for those that depend on it.
+func stops(b *fact.Blocker) bool { return b != nil && !strings.EqualFold(b.Kind, "human-action") }
 
 // Marks says what a closed brief's status rests on. Both are empty for an open one.
 type Marks struct {
@@ -51,7 +56,9 @@ func marksOf(b *tree.Brief) (m Marks) {
 	if !slices.ContainsFunc(b.Events, func(e fact.Event) bool { return independentRun(b, e) }) {
 		m.Unbacked = append(m.Unbacked, "no run by somebody other than the author")
 	}
-	if b.State.Status == fact.Done && b.State.Review == nil {
+	if b.State.Status == fact.Done && b.State.Review == nil && !slices.ContainsFunc(b.State.Approvals, func(e *fact.Event) bool {
+		return e.Approval.Scope == "delivery" && e.Approval.Verdict == fact.Pass
+	}) {
 		m.Unbacked = append(m.Unbacked, "no review")
 	}
 	for _, c := range b.Checks {

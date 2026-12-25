@@ -148,6 +148,39 @@ func TestFolderInputs(t *testing.T) {
 	}
 }
 
+// The record says which folder it was, by its real place below the root, and names nobody.
+func TestTheRecordSaysWhichFolder(t *testing.T) {
+	const dir, list = "ASSAY_INPUT_A=dir", "ASSAY_INPUT_A=map"
+	for name, c := range map[string]struct{ root, env, give, want string }{
+		"a folder":             {"root", dir, "TOP/root/data", "dir:<input-root>/data"},
+		"further down":         {"root", dir, "TOP/root/deep/er", "dir:<input-root>/deep/er"},
+		"by a link":            {"typed", dir, "TOP/typed/in", "dir:<input-root>/data"},
+		"the root itself":      {"root/data", dir, "TOP/root/data", "dir:<input-root>"},
+		"below a home":         {"homes/me/inputs", dir, "TOP/homes/me/inputs", "dir:<input-root>"},
+		"a map":                {"root", list, `{"b":"TOP/root/more","a":"TOP/root/in"}`, "map:{a:<input-root>/data,b:<input-root>/more}"},
+		"the name of the home": {"root", dir, "TOP/root/of-Me/x", "dir:<input-root>/<hidden>/x"},
+		"the login":            {"root", dir, "TOP/root/kim/x", "dir:<input-root>/<hidden>/x"},
+		"in a map":             {"root", list, `{"kim":"TOP/root/kim/x"}`, "map:{<hidden>:<input-root>/<hidden>/x}"},
+		"a sealed repository":  {"root", dir, "TOP/root/closed-lib/x", "dir:<input-root>/<hidden>/x"},
+	} {
+		top, commit, r := folderWorld(t)
+		for _, d := range []string{"deep/er", "of-Me/x", "kim/x", "closed-lib/x"} {
+			if err := os.MkdirAll(filepath.Join(top, "root", d), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.Inputs = filepath.Join(top, c.root)
+		r.Beside = map[string]Neighbour{"closed-lib": {Seal: true}}
+		r.Host = append(r.Host, "LOGNAME=kim", "ASSAY_INPUT_A="+strings.ReplaceAll(c.give, "TOP", top))
+		check := one("1", "host", "true")
+		check.Env = "host:lab:" + c.env
+		got, seen, _ := ask(t, r, commit, check)
+		if want := "ASSAY_INPUT_A=" + c.want; len(got.Inputs) != 1 || got.Inputs[0] != want {
+			t.Errorf("%s: %q, want %q (%s)", name, got.Inputs, want, seen.Why)
+		}
+	}
+}
+
 // What a check prints of the folder, or of a program that is missing there, does not say where it is.
 func TestFoldersAreMasked(t *testing.T) {
 	top, commit, r := folderWorld(t)

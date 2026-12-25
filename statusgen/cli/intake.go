@@ -48,16 +48,27 @@ func (c *Call) signOff(t *tree.Tree, rule string) *intake.SignOff {
 	if err != nil {
 		return &intake.SignOff{Missing: "the link names no issue"}
 	}
-	f := forge.Load(c.Ctx, forge.Need{Repo: repo, Issues: []int{n}, File: c.Snapshot})
+	need := forge.Need{Repo: repo, Issues: []int{n}, File: c.Snapshot, Workflow: c.Workflow}
+	pull := strings.Contains(page, "/pull/") // the forge reads the two kinds by different names
+	if pull {
+		need.Issues, need.PRs = nil, []int{n}
+	}
+	f := forge.Load(c.Ctx, need)
 	why := "the comment is not there"
-	if i := f.Issues[n]; i != nil {
-		said, read := i.Comments.All()
+	var on *tree.List[tree.Comment]
+	if i := f.Issues[n]; i != nil && !pull {
+		on = &i.Comments
+	} else if p := f.PRs[n]; p != nil && pull {
+		on = &p.Comments
+	}
+	if on != nil {
+		said, read := on.All()
 		if !read {
 			why = "the comments were not read"
 		}
 		for _, x := range said {
 			if strconv.FormatInt(x.ID, 10) == id {
-				return &intake.SignOff{By: x.Author, Body: x.Body}
+				return &intake.SignOff{By: x.Author, Body: x.Body, Edited: x.Edited}
 			}
 		}
 	}
@@ -79,7 +90,7 @@ func (c *Call) fill(repos map[string]*tree.Forge, w intake.Want, asked map[strin
 			continue
 		}
 		more = true
-		full := forge.Load(c.Ctx, forge.Need{Repo: repo, Issues: nums, History: true, File: c.Snapshot})
+		full := forge.Load(c.Ctx, forge.Need{Repo: repo, Issues: nums, History: true, File: c.Snapshot, Workflow: c.Workflow})
 		for _, n := range nums {
 			asked[repo+"#"+strconv.Itoa(n)] = true
 			was, i := f.Issues[n], full.Issues[n]
@@ -87,7 +98,7 @@ func (c *Call) fill(repos map[string]*tree.Forge, w intake.Want, asked map[strin
 				continue
 			}
 			if was != nil {
-				i.Created, i.Updated = was.Created, was.Updated
+				i.Created, i.Updated, i.States = was.Created, was.Updated, was.States
 			}
 			f.Issues[n] = i
 		}
@@ -98,7 +109,7 @@ func (c *Call) fill(repos map[string]*tree.Forge, w intake.Want, asked map[strin
 func (c *Call) openIssues(repos []string) map[string]*tree.Forge {
 	out := map[string]*tree.Forge{}
 	for _, r := range repos {
-		out[r] = forge.Load(c.Ctx, forge.Need{Repo: r, OpenAll: true, File: c.Snapshot})
+		out[r] = forge.Load(c.Ctx, forge.Need{Repo: r, OpenAll: true, File: c.Snapshot, Workflow: c.Workflow})
 	}
 	return out
 }
@@ -127,6 +138,14 @@ func scanIssues(unattended bool) func(*Call) int {
 				}
 			}
 			a.Repos = c.openIssues(repos)
+			for r, f := range a.Repos {
+				if nums := intake.Closed(t, r, f); f.Unread("issues") == "" && len(nums) > 0 {
+					read, _ := forge.Load(c.Ctx, forge.Need{Repo: r, Ended: nums, File: c.Snapshot, Workflow: c.Workflow}).ListIssues() // one that is not there stays on the board, and the scan says so
+					for _, i := range read {
+						f.Issues[i.Number] = i
+					}
+				}
+			}
 		}
 		p, want := intake.Scan(t, a)
 		asked := map[string]bool{}
@@ -236,6 +255,7 @@ func (c *Call) again(t *tree.Tree, r intake.Rerun) fact.Event {
 	box := c.runner(t.Root, runner.Netns{}, c.watch)
 	box.Name, box.Beside = neighbours(c.Ctx, t)
 	box.Owners = owners(t)
+	box.Roster, box.RosterAt = t.Config.ForChecks(t.Repo)
 	checks, err := t.ScriptedAt(c.Ctx, r.Commit, b.Checks)
 	if err == nil {
 		var e fact.Event

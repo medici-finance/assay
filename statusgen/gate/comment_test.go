@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -265,5 +266,97 @@ func TestANoIsHeardInAnyWords(t *testing.T) {
 				t.Errorf("%q, then %q: %s (%s)", no, lift, v.Result, codes(v.Reasons))
 			}
 		}
+	}
+}
+
+// The desk tools end everything they post with a line that says for whom the account works. It neither
+// spoils an approval by an app nor lends it anybody's name. Under a person's login it shows that software
+// wrote the comment.
+func TestALineOfTheToolIsNotPartOfTheComment(t *testing.T) {
+	const by = "\n\nOn-behalf-of: human:ada"
+	for name, c := range map[string]struct {
+		body func(yes string) string
+		code string // of the refusal
+	}{
+		"as the tool writes it":  {func(yes string) string { return yes + by + "\n" }, ""},
+		"nobody at the session":  {func(yes string) string { return yes + by + " mode:unattended" }, ""},
+		"from the website":       {func(yes string) string { return yes + "\r\n\r\nOn-behalf-of: human:ada" }, ""},
+		"above the approval":     {func(yes string) string { return "On-behalf-of: human:ada\n\n" + yes }, "comment-unclear"},
+		"in the middle":          {func(yes string) string { return yes + by + "\n\n" + yes }, "comment-unclear"},
+		"twice":                  {func(yes string) string { return yes + by + by }, "comment-unclear"},
+		"no empty line above it": {func(yes string) string { return yes + "\nOn-behalf-of: human:ada" }, "comment-unclear"},
+		"with words behind it":   {func(yes string) string { return yes + by + " if it is green" }, "comment-unclear"},
+		"for two":                {func(yes string) string { return yes + by + ", human:grace" }, "comment-unclear"},
+		"for nobody":             {func(yes string) string { return yes + "\n\nOn-behalf-of: human:" }, "comment-unclear"},
+		"for a placeholder":      {func(yes string) string { return yes + "\n\nOn-behalf-of: human:<name>" }, "comment-unclear"},
+		"for an account":         {func(yes string) string { return yes + "\n\nOn-behalf-of: ada" }, "comment-unclear"},
+		"another key":            {func(yes string) string { return yes + "\n\nApproved-by: human:ada" }, "comment-unclear"},
+		"indented":               {func(yes string) string { return yes + "\n\n  On-behalf-of: human:ada" }, "comment-unclear"},
+		"a condition above it":   {func(yes string) string { return yes + "\nif it is green" + by }, "comment-unclear"},
+		"a quote":                {func(yes string) string { return "> " + yes + by }, "needs-second"},
+		"a block of code":        {func(yes string) string { return "```\n" + yes + by }, "comment-unclear"},
+		"a hidden comment":       {func(yes string) string { return "<!--\n" + yes + by }, "comment-unclear"},
+		"nothing but the line":   {func(string) string { return by }, "needs-second"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// A second agent may agree to this one.
+			w := newWorld()
+			w.brief("1", func(b *tree.Brief) { b.Design = "DR-1" })
+			w = w.branch()
+			b := w.ByID["x/1"]
+			b.Design = ""
+			w.push(builder, b.Path)
+			said := w.say(b, reviewer, "")
+			said.Body = c.body("approve x/1 relink " + fact.Digest([3]string{b.Design, b.Ruling, "7"}))
+			if c.code == "" {
+				clean(t, w)
+				said.Edited = true
+				stopped(t, w, "comment-edited")
+				said.Edited, said.Author = false, builder // whoever made the change stays who made it
+				stopped(t, w, "own-approval")
+			} else {
+				stopped(t, w, c.code)
+			}
+
+			// Only a person may agree to this one. An app stays an app, whomever the line names.
+			w, b = ready()
+			w = w.branch()
+			b = w.ByID[b.ID]
+			b.Checks = append(b.Checks, testCheck("2"))
+			w.push(builder, b.Path)
+			w.add(b, fact.Event{Kind: fact.KCheckChange, By: builder, Change: &fact.CheckChange{Check: "2", New: b.Checks[1].Hash()}}, builder)
+			said = w.say(b, reviewer, c.body("approve x/1 check-change "+ChecksDigest(b.Checks)))
+			stopped(t, w, "needs-second")
+			said.Author = mallory // nor does it make a stranger somebody
+			stopped(t, w, "needs-second")
+			// Nor is it the word of a person: software wrote it with their login.
+			w.Config.Humans["grace"] = fact.Actor{Login: "grace", UID: 2, Kind: "human"}
+			w.Config.Bless = ada
+			for _, a := range w.Config.Humans {
+				said.Author = a
+				if c.code != "" {
+					stopped(t, w, c.code)
+				} else if stopped(t, w, "comment-unclear"); !strings.Contains(fmt.Sprint(Transitions(w.Tree)), "ends with a line that software writes") {
+					t.Errorf("%s is not told what is wrong with it", a.Login)
+				}
+			}
+			said.Author, said.Body = ada, "approve x/1 check-change "+ChecksDigest(b.Checks)
+			clean(t, w)
+		})
+	}
+
+	// A sign-off that ends with it counts neither as recorded nor as typed.
+	w, b := ready()
+	c := w.say(b, ada, "approve x/1 delivery"+by)
+	refused(t, w, b.ID, fact.Done, "comment-unclear")
+	w.approval(b, c, scopeDelivery)
+	refused(t, w, b.ID, fact.Done, "comment-unclear")
+
+	// It hides no refusal.
+	for _, no := range []string{"reject x/1", "Please hold x/1"} {
+		w, b := ready()
+		w.say(b, ada, "approve x/1 delivery")
+		w.say(b, ada, no+by).At = t0.AddDate(0, 0, 40)
+		refused(t, w, b.ID, fact.Done, "approval-refused")
 	}
 }

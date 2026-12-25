@@ -65,7 +65,12 @@ func TestWhichChangeTheConsumersAreAskedOf(t *testing.T) {
 	r.write("src/01.txt", "x")
 	landed := r.commit(worker, "the work")
 	r.write("docs/spec.md", "# Spec\n\nMore.\n")
-	r.commit(worker, "something else")
+	last := r.commit(worker, "something else")
+	r.write("src/01.txt", "z")
+	aside := r.commit(worker, "never merged")
+	r.git("reset", "-q", "--hard", last)
+	r.git("-c", "user.name=w", "-c", "user.email=w@example.com", "commit", "-q", "--allow-empty", "-m", "nothing")
+	empty := r.git("rev-parse", "HEAD")
 	for args, want := range map[string]struct {
 		code      int
 		out, errs string
@@ -80,6 +85,18 @@ func TestWhichChangeTheConsumersAreAskedOf(t *testing.T) {
 		"--base " + written + "^":                      {Yes, "consumers corroboration — base " + before + " (committed diff + uncommitted working tree), 1 brief(s)\n", ""},
 		"--brief alpha/01 --base " + written + "^":     {Yes, "summary: 1 corroborated", ""},
 		"--brief alpha/01 --delivery " + written:       {No, "there is no src/01.txt", ""},
+
+		// one commit against its first parent, in this history, that changes something
+		"--brief alpha/01 --delivery " + landed + " --base " + written:                {Yes, "", ""},
+		"--brief alpha/01 --delivery " + landed + " --base " + landed + "^1":          {Yes, "", ""},
+		"--brief alpha/01 --delivery " + landed + " --base " + before:                 {Unchecked, "", "is not the first parent"},
+		"--brief alpha/01 --delivery " + landed + " --base " + landed:                 {Unchecked, "", "is not the first parent"},
+		"--brief alpha/01 --delivery " + landed + " --base nothing":                   {Unchecked, "", "is not the first parent"},
+		"--brief alpha/01 --delivery HEAD^":                                           {Unchecked, "", "is not the id of a commit"},
+		"--brief alpha/01 --delivery " + strings.Repeat("a", 40):                      {Unchecked, "", "is not in the history of this checkout"},
+		"--brief alpha/01 --delivery " + aside:                                        {Unchecked, "", "not in the history of this checkout"},
+		"--brief alpha/01 --delivery " + empty:                                        {Unchecked, "", "changes no file"},
+		"--brief alpha/01 --delivery " + r.git("rev-list", "--max-parents=0", "HEAD"): {Unchecked, "", "cannot be read"},
 	} {
 		code, out, errs := r.run(append([]string{"--consumers"}, strings.Fields(args)...)...)
 		if code != want.code || !strings.Contains(out, want.out) || !strings.Contains(errs, want.errs) || want.code == Unchecked && want.out == "" && out != "" {
@@ -111,8 +128,31 @@ LIMIT: only the entries written above were judged — an OMITTED consumer is inv
 	// once the delivery is on record, the brief alone says which commit to ask
 	r.record(`{"v":1,"kind":"delivery","brief":"alpha/01","at":"2030-01-01T00:00:00Z","by":{"login":"worker[bot]","uid":11,"kind":"app"},"basis":"recorded","commit":"` + landed + `","delivery":{"pr":7,"merge":"` + landed + `"}}`)
 	r.commit(worker, "record the delivery")
+	if code, out, errs := r.run("--consumers", "--brief", "alpha/01", "--base", "HEAD^"); code != Unchecked || out != "" || !strings.Contains(errs, "does not show it as landed") {
+		t.Errorf("a delivery that nobody saw land: exit %d\n%s%s", code, out, errs)
+	}
+	r.git("update-ref", "refs/remotes/origin/main", landed)
 	if code, out, errs := r.run("--consumers", "--brief", "alpha/01", "--base", "HEAD^"); code != Yes || !strings.Contains(out, "  CORROBORATED  ") {
 		t.Errorf("a delivery on record: exit %d\n%s%s", code, out, errs)
+	}
+	// a delivery elsewhere, and a list that only says it landed, are none of this repository
+	other := func(at, basis, repo, merge string) string {
+		return `{"v":1,"kind":"delivery","brief":"alpha/01","at":"` + at + `T00:00:00Z","by":{"login":"worker[bot]","uid":11,"kind":"app"},"basis":"` + basis + `","commit":"` + merge + `","delivery":{"repo":"` + repo + `","pr":8,"merge":"` + merge + `"}}`
+	}
+	r.record(other("2030-01-02", "recorded", "acme/lib", strings.Repeat("a", 40)))
+	r.record(other("2030-01-03", "recorded", "acme/app", landed))
+	r.commit(worker, "record the same again")
+	if code, out, errs := r.run("--consumers", "--brief", "alpha/01", "--base", "HEAD^"); code != Yes || !strings.Contains(out, landed) {
+		t.Errorf("one delivery here: exit %d\n%s%s", code, out, errs)
+	}
+	// with two, a person says which one is meant
+	r.record(other("2030-01-04", "recorded", "acme/app", written))
+	r.commit(worker, "record another")
+	if code, out, errs := r.run("--consumers", "--brief", "alpha/01", "--base", "HEAD^"); code != Unchecked || out != "" || !strings.Contains(errs, landed+", "+written) || !strings.Contains(errs, "pass --delivery") {
+		t.Errorf("two deliveries: exit %d\n%s%s", code, out, errs)
+	}
+	if code, out, errs := r.run("--consumers", "--brief", "alpha/01", "--delivery", landed); code != Yes {
+		t.Errorf("two deliveries, one named: exit %d\n%s%s", code, out, errs)
 	}
 	// a page that an earlier change wrote a line of is only asked about the new line
 	r.write(page, strings.Replace(r.read(page), "fixed-here\"\n", "fixed-here\"\n  - \"docs/none.md: fixed-here\"\n", 1))

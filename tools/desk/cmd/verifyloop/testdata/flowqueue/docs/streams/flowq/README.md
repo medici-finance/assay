@@ -26,3 +26,6 @@ is awaiting verification; the stream and brief name the class it must land in.
 | 10 | [Irreversible pass](./brief-10-irreversible-pass.md) | 0 | S | implemented | — | — |
 | 11 | [Human gate unwitnessed](./brief-11-human-gate-unwitnessed.md) | 0 | S | implemented | — | — |
 | 12 | [Irreversible no base](./brief-12-irreversible-no-base.md) | 0 | S | implemented | — | — |
+| 13 | [Fail after a pass](./brief-13-fail-after-pass.md) | 0 | S | implemented | — | — |
+| 14 | [Guarded without a design record](./brief-14-guarded-no-design.md) | 0 | S | implemented | — | — |
+| 15 | [Verdict without rows](./brief-15-verdict-without-rows.md) | 0 | S | implemented | — | — |

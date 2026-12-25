@@ -120,6 +120,9 @@ func (r *reader) commitsAndParts(ctx context.Context, shas []string) (inside []s
 		r.lost("commit", "", left[args[len(args)-1]])
 	}
 	for h, why := range left {
+		if strings.Contains(why, limitSpent) && len(r.f.Down) == 0 {
+			r.lost("commit", "", why)
+		}
 		r.f.Missing["commit "+h] = why
 	}
 	var nums []int

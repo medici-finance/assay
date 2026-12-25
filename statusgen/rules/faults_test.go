@@ -87,8 +87,18 @@ var everySaying = []saying{
 		t.Streams[1].Status, t.Streams[1].Spec, t.Config.StreamCap = "active", "docs/lost.md", 2
 	}, "stream-source " + beta + " spec | was not found"},
 	{"another budget", false, func(t *tree.Tree) { t.Config.Opts = map[string]string{optBudget: "CLAUDE.md:99, docs/lost.md:5"} }, "word-budget CLAUDE.md budget | it has 100 words and the budget is 99\nword-budget docs/lost.md budget | not found"},
+	{"a budget for a file that is no document", false, func(t *tree.Tree) {
+		t.Paths["tool/role.md"], t.Sizes = tree.File, map[string]int{"tool/role.md": 7}
+		t.Config.Opts = map[string]string{optBudget: "tool/role.md:6"}
+	}, "word-budget tool/role.md budget | it has 7 words and the budget is 6"},
+	{"a budget that such a file keeps", false, func(t *tree.Tree) {
+		t.Paths["tool/role.md"], t.Sizes = tree.File, map[string]int{"tool/role.md": 6}
+		t.Config.Opts = map[string]string{optBudget: "tool/role.md:6"}
+	}, ""},
 
 	{"a dependency", false, dependsOn("alpha/01", "alpha/02"), ""},
+	{"a dependency on the version it has", false, both(dependsOn("alpha/01", "alpha/02@2"), on1("alpha/02", func(b *tree.Brief) { b.Revision = 2 })), ""},
+	{"a milestone of a neighbour", false, on1("alpha/01", func(b *tree.Brief) { b.Milestones = []string{"far:x:m-01@1"} }), ""},
 	{"a dependency on an issue", false, dependsOn("alpha/01", "org/here#4"), "ref-resolves alpha/01 depends org/here#4 | is an issue"},
 	{"a gate that is an issue", false, on1("alpha/01", func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "org/here#4"}} }), ""},
 	{"an outcome that is none", false, setMeta("alpha/01", "outcome", "none"), ""},

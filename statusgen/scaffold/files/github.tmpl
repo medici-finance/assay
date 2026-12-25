@@ -47,10 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Full history, not the default one-commit checkout: --lint compares the
-      # findings register with the version at the merge-base of HEAD and
-      # refs/remotes/origin/main, and refuses register transitions (one PROBLEM)
-      # when that ref is absent. fetch-depth: 0 fetches every branch into
-      # refs/remotes/origin/*, so the base resolves.
+      # change with its base and reads who changed what. HEAD is the merge commit
+      # that GitHub made for the pull request, and HEAD^1 the base it was made on.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -89,7 +87,8 @@ jobs:
             echo "trust roster present: ASSAY_TRUSTED_BOT_SLUGS is set (statusgen echoes the effective role-bindings= below)"
           fi
       - name: statusgen --lint
-        run: statusgen --lint
+        # With --base, a problem that the base has already does not fail this pull request.
+        run: statusgen --lint --base HEAD^1
   regen:
     # STATUS.md is generated on main only, never on a branch (single writer).
     if: github.event_name == 'push'

@@ -437,9 +437,10 @@ could not be downloaded makes a check that needs it unknown, never a failure.
 every check is unknown. The run also copies the ordered commits out of the clone, so `TMPDIR` needs
 room for a second copy of both.
 
-**Roster, history and user.** A check gets a home of its own that holds the roster cut down to the
-keys statusgen reads, a clone of the ordered commit with the default branch's commit under
-`origin/`, and the caller's user id. None of them needs a flag or a mount.
+**Roster, history and user.** A check gets a home of its own that holds a read-only copy of the roster
+cut down to the keys the lint reads, a clone of the ordered commit with the default branch's commit
+under `origin/`, and the caller's user id. None of them needs a flag or a mount. The order carries that
+copy, so it names the accounts of the roster and the repositories that are stated public.
 
 **The baked cache.** The image also bakes a cache: its
 Dockerfile copies the release's `go-module-roots.txt` to

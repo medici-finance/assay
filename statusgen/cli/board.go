@@ -162,6 +162,7 @@ func nextUp(c *Call) int {
 		Repo     string      `json:"repo,omitempty"`
 		Critical string      `json:"criticalArm,omitempty"`
 		Drive    string      `json:"driveSlug,omitempty"`
+		Receipt  string      `json:"receiptDigest,omitempty"` // of the handoffs that let it start early
 	}
 	b := c.board(t)
 	view := struct {
@@ -177,14 +178,36 @@ func nextUp(c *Call) int {
 		Claims    bool             `json:"claimsKnown"`
 		ClaimsWhy string           `json:"claimsReason,omitempty"`
 		Serial    []fact.ID        `json:"serializedUnknown,omitempty"`
-	}{Repo: t.Repo, Rows: []row{}, Shown: len(b.Queue), Span: b.Limits.Span, Claims: b.Claims.Known, ClaimsWhy: b.Claims.Why}
-	for _, d := range b.Queue {
-		r := row{d.ID, t.ByID[d.ID].Stream.Name, t.ByID[d.ID].State.Status, d.Score + d.Boost, d.Blocked, t.Repo, "", d.Drive}
+
+		// Only while a drive is in force; deskboard adds them up over the repositories.
+		DriveCap     int    `json:"driveWorkerCap,omitempty"`
+		DriveRunning int    `json:"driveInFlight,omitempty"`
+		DriveHeld    int    `json:"heldByDriveWorkerCap,omitempty"`
+		DriveUnknown string `json:"driveWorkerUnknown,omitempty"`
+	}{Repo: t.Repo, Rows: []row{}, Span: b.Limits.Span, Claims: b.Claims.Known, ClaimsWhy: b.Claims.Why}
+	var room int
+	if view.DriveCap, view.DriveRunning, room = b.DriveRoom(); view.DriveCap > 0 && !b.Claims.Known {
+		view.DriveUnknown = "claims are unknown, so no brief of a drive is offered: " + b.Claims.Why
+	}
+	for _, d := range b.Queue { // the best of a drive come first and take what room there is
+		if d.Drive != "" {
+			if room--; room < 0 {
+				view.DriveHeld++
+				continue
+			}
+		}
+		r := row{d.ID, t.ByID[d.ID].Stream.Name, t.ByID[d.ID].State.Status, d.Score + d.Boost, d.Blocked, t.Repo, "", d.Drive, ""}
+		for _, h := range b.Transfers(d) {
+			if h.Digest != "" {
+				r.Receipt = strings.TrimPrefix(r.Receipt+","+h.Digest, ",")
+			}
+		}
 		if d.Critical() {
 			r.Critical = "critical"
 		}
 		view.Rows = append(view.Rows, r)
 	}
+	view.Shown = len(view.Rows)
 	held := map[board.Code]*int{board.StreamCap: &view.ByStream, board.SerialUnknown: &view.ByStream, board.SpanCap: &view.BySpan, board.DriveCap: &view.ByDrive}
 	for _, d := range b.Decisions {
 		view.Handoffs = append(view.Handoffs, b.Transfers(d)...)

@@ -17,6 +17,7 @@ const (
 	maxDriveDays    = 14
 	maxDriveShare   = 0.40 // a drive over more of the board than this buys less per brief
 	driveSlots      = 15   // of the queue, so other work is always offered
+	driveWorkers    = 6    // of the briefs under way at once, for the same reason
 	criticalUnlocks = 3
 )
 
@@ -197,6 +198,23 @@ func (b *Board) boost(eligible []*Decision) {
 	for _, e := range eligible {
 		e.critical = b.countWaiting(agreed, e.ID) >= criticalUnlocks || b.controls(e.ID)
 	}
+}
+
+// DriveRoom is how many more briefs of drives may be started, given those under way. all is 0 while no
+// drive is in force. Claims that were not read leave no room, since nobody knows what is under way.
+func (b *Board) DriveRoom() (all, underWay, room int) {
+	if len(b.Drives.Active) == 0 {
+		return 0, 0, 0
+	}
+	for id := range b.Claims.Branch {
+		if slices.ContainsFunc(b.Drives.Active, func(d *Drive) bool { return d.covers(id) }) {
+			underWay++
+		}
+	}
+	if !b.Claims.Known {
+		return driveWorkers, underWay, 0
+	}
+	return driveWorkers, underWay, max(0, driveWorkers-underWay)
 }
 
 // controls: an open finding names this brief as the work that will fix it.

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -410,6 +411,59 @@ func TestMainBranch(t *testing.T) {
 	}
 	if got := e.Run.Checks[0]; got.Result != fact.Pass || got.Base != fact.Fail || e.Run.Main != tip {
 		t.Errorf("%+v, main %s", got, e.Run.Main)
+	}
+}
+
+// A check finds the tags of the commits it sees, here and next door, and none that hides something else.
+func TestTags(t *testing.T) {
+	needNetns(t)
+	rp, lib := newRepo(t), newRepo(t)
+	rp.commit(map[string]string{"f": "old"})
+	rp.git("tag", "v1")
+	rp.git("tag", "origin")
+	delivery := rp.commit(map[string]string{"f": "new"})
+	rp.git("tag", "-a", "-m", "two", "v2")
+	first := lib.commit(map[string]string{"v": "one"})
+	lib.git("tag", "-a", "-m", "one", "tool/v1")
+	second := lib.commit(map[string]string{"v": "two"})
+	lib.git("tag", "tool/v2")
+	lib.git("checkout", "-q", "-b", "side")
+	lib.commit(map[string]string{"v": "side"})
+	lib.git("tag", "tool/v3")
+	lib.git("checkout", "-q", "main")
+	for _, name := range []string{"main", "origin/main", "origin/HEAD", second[:7], "HEAD"} {
+		lib.git("update-ref", "refs/tags/"+name, first)
+	}
+	r := testRunner(t, rp)
+	r.Name, r.Beside = "app", map[string]Neighbour{"lib": {Dir: lib.dir}}
+	beside := func(run, repo string) fact.Check {
+		return fact.Check{Class: "ci", Run: run, Repos: []string{repo}, Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}
+	}
+	checks := []struct {
+		name string
+		fact.Check
+		base fact.Result
+	}{
+		{"its own", one("", "ci", "test $(git describe --tags) = v2 && test $(git show v1:f) = old"), fact.Fail},
+		{"an older one", one("", "ci", "test $(git tag | head -n 1) = v1"), fact.Pass},
+		{"its own origin", one("", "ci", "test $(git show origin:f) = new"), fact.Fail},
+		{"next door", beside(`cd ../lib && test "$(git tag | tr '\n' ' ')" = "tool/v1 tool/v2 " && test $(git show tool/v1:v) = one`, "lib"), fact.Pass},
+		{"next door, at a commit", beside(`cd ../lib && test "$(git tag)" = tool/v1`, "lib@"+first), fact.Pass},
+		{"a name that is taken", beside("cd ../lib && for x in main origin/main origin/HEAD origin HEAD "+second[:7]+"; do test $(git show $x:v) = two || exit 1; done", "lib"), fact.Pass},
+	}
+	req := Request{Brief: "s/01", Commit: delivery, Delivery: delivery, By: verifier}
+	for i, c := range checks {
+		c.ID = strconv.Itoa(i + 1)
+		req.Checks, req.Base = append(req.Checks, c.Check), append(req.Base, c.ID)
+	}
+	e, err := r.Run(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range checks {
+		if got := e.Run.Checks[i]; got.Result != fact.Pass || got.Base != c.base {
+			t.Errorf("%s: %+v, want %v without the delivery", c.name, got, c.base)
+		}
 	}
 }
 
@@ -858,6 +912,7 @@ func TestRequestRefusals(t *testing.T) {
 		"unknown commit":   func(r *Request) { r.Commit = strings.Repeat("a", 40) },
 		"no checks":        func(r *Request) { r.Checks = nil },
 		"unknown selected": func(r *Request) { r.Only = []string{"2"} },
+		"selected twice":   func(r *Request) { r.Only = []string{"1", "1"} },
 		"id used twice":    func(r *Request) { r.Checks = append(r.Checks, r.Checks[0]) },
 		"bad brief":        func(r *Request) { r.Brief = "s" },
 	} {

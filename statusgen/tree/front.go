@@ -67,6 +67,18 @@ func (f *front) str(k string) string {
 	return ""
 }
 
+// word reads a value of a closed list. What follows from it follows in any spelling, and lint asks for
+// the right one.
+func (f *front) word(k string) string { return strings.ToLower(f.str(k)) }
+
+// gate reads who decides. Whatever does not say that a model does is left to a person.
+func (f *front) gate() string {
+	if g := f.word("gate"); g == "" || g == "model" {
+		return g
+	}
+	return "human"
+}
+
 func (f *front) optStr(k string) *string {
 	switch v := f.m[k].(type) {
 	case nil:

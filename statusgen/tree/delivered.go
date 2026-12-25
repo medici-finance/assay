@@ -33,6 +33,71 @@ func IsWork(p string) bool {
 	})
 }
 
+// isDoc: a page for readers, wherever it lies.
+func isDoc(p string) bool {
+	return p == "STATUS.md" || strings.HasPrefix(p, "docs/") || strings.HasPrefix(p, "changelog/") || strings.HasSuffix(strings.ToLower(p), ".md")
+}
+
+// Finishable reports whether a change of these files can be what a brief asks for. Pages alone are the
+// whole work only of a brief that names no other file, or where they lie in a directory that it names.
+func (b *Brief) Finishable(changed []string) bool {
+	if len(changed) == 0 || slices.ContainsFunc(changed, func(f string) bool { return !isDoc(f) }) {
+		return true
+	}
+	code := false
+	for _, own := range b.Files {
+		if rest, ok := strings.CutPrefix(own, "../"); ok {
+			_, own, _ = strings.Cut(rest, "/")
+		}
+		if own = strings.TrimPrefix(own, "./"); own == "" || isDoc(own) {
+			continue
+		}
+		dir := strings.TrimSuffix(strings.TrimSuffix(own, "**"), "/") + "/"
+		if slices.ContainsFunc(changed, func(f string) bool { return IsWork(f) && strings.HasPrefix(f, dir) }) {
+			return true
+		}
+		code = true
+	}
+	return !code
+}
+
+// ofBoard: every brief that moves writes here.
+func ofBoard(f string) bool {
+	if !strings.HasPrefix(f, streamsDir+"/") && !strings.HasPrefix(f, archiveDir+"/") {
+		return f == "STATUS.md"
+	}
+	return !IsWork(f) && !slices.Contains(pageDirs, path.Base(path.Dir(f)))
+}
+
+// Declares reports whether a change of these files in a repository touches one that the brief names
+// under files. The pages of the board change with every brief, so they say nothing.
+func (b *Brief) Declares(repo string, changed []string) bool {
+	_, name, _ := strings.Cut(repo, "/")
+	for _, own := range b.Files {
+		if rest, ok := strings.CutPrefix(own, "../"); ok {
+			at, file, _ := strings.Cut(rest, "/")
+			if own = file; !strings.EqualFold(at, name) {
+				continue
+			}
+		}
+		own = strings.TrimPrefix(own, "./")
+		if clean := path.Clean(own); clean == "." || strings.HasPrefix(clean, "/") {
+			continue
+		}
+		for _, f := range changed {
+			if ofBoard(f) {
+				continue
+			}
+			for _, glob := range []string{own, strings.TrimSuffix(own, "/") + "/"} { // a folder may stand without the slash
+				if is, err := Match(glob, f); err == nil && is {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // landing is a change on the first-parent line with all it brought in.
 type landing struct {
 	*Commit

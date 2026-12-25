@@ -23,8 +23,6 @@ func dated(prefix ...string) []field {
 	}
 }
 
-func with(m meta, k, v string) bool { return m.str(k) == v }
-
 func isDeploy(m meta) bool  { return with(m, "kind", "deploy") }
 func isRunbook(m meta) bool { return with(m, "kind", "runbook") }
 func parked(m meta) bool {
@@ -357,7 +355,7 @@ func unprovenFix(fresh bool) func(*tree.Tree, emit) {
 // ---- what a change may do to a finding
 
 // loosened: a finding is not settled, narrowed or silenced by editing it quietly.
-// The typed name here only says who; package gate looks for that person's own act.
+// The typed name here only says who; package gate looks for that person's own word.
 func loosened(t *tree.Tree, report emit) {
 	if t.Base == nil {
 		return
@@ -506,7 +504,7 @@ func deployReady(t *tree.Tree, report emit) {
 			case b == nil:
 				out("brief", "brief %s does not exist.", id)
 			case b.State.Status != fact.Verified && b.State.Status != fact.Done:
-				out("brief", "%s is %s: nothing is deployed before it is verified.", id, b.State.Status)
+				out("brief", "%s is %s: nothing is deployed to %s before it is verified.", id, b.State.Status, m.str("environment"))
 			}
 		}
 	}
@@ -522,7 +520,7 @@ func undrilled(t *tree.Tree, report emit) {
 
 func driveRefs(t *tree.Tree, report emit) {
 	for _, d := range t.Reg.Drives {
-		if m := meta(d.Fields); m.str("state") != "active" || m.str("expires") < t.Now.Format(time.DateOnly) {
+		if m := meta(d.Fields); !with(m, "state", "active") || m.str("expires") < t.Now.Format(time.DateOnly) {
 			continue
 		}
 		items, _ := list(d.Fields["items"])

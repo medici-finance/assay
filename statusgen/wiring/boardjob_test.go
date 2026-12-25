@@ -39,7 +39,7 @@ const (
 // boardForge is what the forge stand-in knows, kept in a file.
 type boardForge struct {
 	Log    string
-	Down   string   // the kind of read that is refused; "every" for all, "limit" for no answer about anything
+	Down   string   // the kind of read that is refused; "every" for all, "records" for those that answer several kinds, "limit" for no answer about anything, "cut off" for no answer about the last item of each read
 	May    []string // what the job's own token was given
 	Day    string   // when all of it happened
 	Merged map[int]string
@@ -172,6 +172,12 @@ func (f *boardForge) gh(args []string) error {
 	return nil
 }
 
+// jobRecords are the reads that answer several kinds at once.
+var jobRecords = map[string][]string{
+	"issue-record":  {"issue", "comments", "issue-states", "trust", "label-events"},
+	"change-record": {"change", "comments", "reviews", "change-trust"},
+}
+
 func (f *boardForge) deskread(args []string, refuse func(any) int) int {
 	kind := args[0]
 	log, err := os.OpenFile(f.Log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
@@ -182,7 +188,7 @@ func (f *boardForge) deskread(args []string, refuse func(any) int) int {
 	if err != nil {
 		return refuse(err)
 	}
-	if f.Down == kind || f.Down == "every" {
+	if f.Down == kind || f.Down == "every" || f.Down == "records" && jobRecords[kind] != nil {
 		return refuse("the " + kind + " kind is not served here")
 	}
 	needs := []string{"issues"}
@@ -222,7 +228,7 @@ func (f *boardForge) deskread(args []string, refuse func(any) int) int {
 		if n == 8 { // the person who may decide has approved the design of 05
 			said = append(said, map[string]any{"authorLogin": "ada", "authorId": 1, "authorType": "User", "createdAt": day, "updatedAt": day, "databaseId": 80, "body": "approve alpha/05 design\nRuling-Subject: acme:app:alpha:b-05@1 card=none"})
 		}
-		field, answer := kind, map[string]any{
+		answers := map[string]any{
 			"issue":          map[string]any{"state": about.State, "title": about.Title, "body": about.Body, "labels": about.Labels, "author": about.Author},
 			"comments":       said,
 			"change":         change(n),
@@ -232,13 +238,21 @@ func (f *boardForge) deskread(args []string, refuse func(any) int) int {
 			"label-events":   map[string]any{"complete": true, "events": []any{}},
 			"issue-states":   map[string]any{"complete": true, "events": about.Events},
 			"change-commits": map[string]any{"complete": true, "shas": []string{partOf(n)}, "commits": []any{signedBy(app("worker", 11), partOf(n))}},
-		}[kind]
-		if other := map[string]string{"change-trust": "trust", "label-events": "labelEvents", "issue-states": "issueStates", "change-commits": "changeCommits"}[kind]; other != "" {
-			field = other
 		}
-		it := map[string]any{"repo": jobRepo, "number": n, field: answer}
-		if f.Down == "limit" {
+		it, failed := map[string]any{"repo": jobRepo, "number": n}, map[string]string{}
+		for _, k := range strings.Fields(cmp.Or(strings.Join(jobRecords[kind], " "), kind)) {
+			field := cmp.Or(map[string]string{"change-trust": "trust", "label-events": "labelEvents", "issue-states": "issueStates", "change-commits": "changeCommits"}[k], k)
+			if f.Down == k {
+				failed[k] = "the " + k + " kind is not served here"
+				continue
+			}
+			it[field], it["failed"] = answers[k], failed
+		}
+		if f.Down == "limit" || f.Down == "cut off" && i+2 >= len(args)-1 {
 			it["reason"] = "API rate limit exceeded"
+			if f.Down == "cut off" {
+				it["reason"] = "could-not-check: the forge's rate limit is used up"
+			}
 			partial = append(partial, it)
 		} else {
 			items = append(items, it)
@@ -689,12 +703,13 @@ func (r *boardRig) landed() string {
 	return r.git(r.origin, "diff", "--name-status", r.main, "refs/heads/main")
 }
 
+// asked lists the kinds that were asked for, the records left out.
 func (r *boardRig) asked() []string {
 	raw, err := os.ReadFile(filepath.Join(r.dir, "asked.log"))
 	if err != nil && !os.IsNotExist(err) {
 		r.Fatal(err)
 	}
-	return slices.Compact(slices.Sorted(strings.FieldsSeq(string(raw))))
+	return slices.DeleteFunc(slices.Compact(slices.Sorted(strings.FieldsSeq(string(raw)))), func(kind string) bool { return jobRecords[kind] != nil })
 }
 
 func buildTool(t *testing.T) string {
@@ -767,11 +782,15 @@ func TestBoardJobs(t *testing.T) {
 			if !regexp.MustCompile(`the forge was asked with [1-9]\d* request\(s\) in [1-9]\d* read\(s\); 900 are left this hour`).MatchString(log) {
 				t.Errorf("the job does not say what it cost:\n%s", log)
 			}
-			kinds := r.asked()
-			if len(kinds) == 0 {
-				t.Fatalf("the job read nothing:\n%s", log)
+			r = newBoardRig(t, tool) // without the records, each kind that the job needs is asked for by itself
+			if code, log, _ := r.job(wf, name, "records", nil); code != 0 || !regexp.MustCompile(c.lands).MatchString(r.landed()) {
+				t.Errorf("without the records: exit %d, main gained %q\n%s", code, r.landed(), log)
 			}
-			for _, down := range append(kinds, "every", "limit") {
+			kinds := r.asked()
+			if len(kinds) < 3 {
+				t.Fatalf("the job read %q only:\n%s", kinds, log)
+			}
+			for _, down := range append(kinds, "every", "limit", "cut off") {
 				t.Run("without "+down, func(t *testing.T) {
 					t.Parallel()
 					r := newBoardRig(t, tool)
@@ -865,7 +884,8 @@ repo: acme/app
 		"model-autoflip, anybody":        {job: "model-autoflip", main: anybody, fails: true},
 		"model-autoflip, anybody, idle":  {job: "model-autoflip", main: anybody, idle: true},
 		"model-autoflip, the one and a source": {job: "model-autoflip", main: func(r *boardRig) {
-			spoil("01")(r)
+			p := at + files["01"] // a field that the gate leaves alone, so that the lint is what speaks
+			r.put(p, strings.Replace(getFile(r.T, filepath.Join(r.seed, p)), "unblocks: []", "unblocks: [alpha/77]", 1))
 			unread(r)
 		}, fails: true},
 		"model-autoflip, a source":          {job: "model-autoflip", main: unread, fails: true},
@@ -1021,7 +1041,7 @@ var ada = account{"ada", 1, "User"}
 func (r *boardRig) tick(down string) (bool, string) {
 	r.Helper()
 	code, log, _ := r.job(stagedJobs(r.T, "assay-statusgen.yml"), "reconcile", down, nil)
-	if (code == 0) != (down == "") {
+	if (code == 0) != (down == "" || down == "records") {
 		r.Errorf("the board job ended with exit %d:\n%s", code, log)
 	}
 	return strings.Contains(r.landed(), "records/05/"), log
@@ -1193,7 +1213,16 @@ func TestSignOffJobs(t *testing.T) {
 		if code, log, _ := r.job(open, "open", "", nil); code != 0 || len(r.forge().Cards) != 1 {
 			t.Errorf("exit %d, and now there are %d cards:\n%s", code, len(r.forge().Cards), log)
 		}
-		for _, kind := range r.asked() {
+		r = newBoardRig(t, tool)
+		r.signOff(open, ada, "completed", "records", nil)
+		if finished, log := r.tick("records"); !finished {
+			t.Errorf("without the records the brief is not done:\n%s", log)
+		}
+		kinds := r.asked()
+		if len(kinds) < 3 {
+			t.Fatalf("the jobs read %q only", kinds)
+		}
+		for _, kind := range kinds {
 			t.Run("without "+kind, func(t *testing.T) {
 				t.Parallel()
 				r := newBoardRig(t, tool)

@@ -378,6 +378,35 @@ func TestChecksChangedAfterWorkElsewhere(t *testing.T) {
 	}
 }
 
+// A landing that work elsewhere is dated at is judged like any other when it is not the first.
+func TestALaterDeliveryElsewhereHidesNoChange(t *testing.T) {
+	const far = "acme/other"
+	for _, too := range []bool{false, true} {
+		w := newWorld()
+		w.Forge.Commits = nil
+		b := w.brief("1", nil)
+		was := b.Checks
+		b.Checks = []fact.Check{weak}
+		w.deliver(b, builder)
+		swap := w.push(ada, b.Path)
+		if too {
+			w.There = []tree.Landing{{Cite: tree.Cite{Repo: far, PR: 9}, Hash: "f3", At: swap.At, Authors: []fact.Actor{builder}, Briefs: []fact.ID{b.ID}, Work: true}}
+			w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Delivery: &fact.Delivery{Repo: far, PR: 9, Merge: "f3", Author: builder}}, writer)
+		}
+		w.AroundBy(func(_ *tree.Brief, c *tree.Commit) ([]fact.Check, []fact.Check, error) {
+			if order := w.Git.ByHash[c.Hash]; order == swap {
+				return was, b.Checks, nil
+			} else if order.At.After(swap.At) {
+				return b.Checks, b.Checks, nil
+			}
+			return was, was, nil
+		})
+		if us, why := New(w.Tree).Unsettled(b); why != nil || len(us) != 1 || !us[0].Since {
+			t.Errorf("delivered elsewhere too %v: %+v %v", too, us, why)
+		}
+	}
+}
+
 // One comment may settle the checks of several briefs: a line for each, and a record that points there.
 func TestOneCommentForSeveralBriefs(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -474,7 +503,7 @@ func TestTheConversionNamesComparedChecks(t *testing.T) {
 
 func TestFound(t *testing.T) {
 	w, b, _ := told(builder, []fact.Check{weak}, []fact.Check{testCheck("1")}, []fact.Check{testCheck("1")}, nil)
-	if found, err := New(w.Tree).Found(b); err != nil || !slices.EqualFunc(found, []fact.Check{weak}, func(a, b fact.Check) bool { return a.Asked() == b.Asked() }) {
+	if found, err := New(w.Tree).Found(b); err != nil || len(found) != 1 || found["1"] != weak.Asked() {
 		t.Errorf("%v %v", found, err)
 	}
 	if _, err := New(w.Tree).Found(w.brief("2", nil)); err == nil {

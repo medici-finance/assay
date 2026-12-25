@@ -37,7 +37,7 @@ func edgeReasons(g judge, t *tree.Tree, br *tree.Brief) []Reason {
 			continue
 		}
 		if h := handoffTo(p, br.ID); h != nil {
-			state, owner, detail := receipt(p, h)
+			state, owner, detail := receipt(g, t, row, p, h)
 			if state != fact.Pass {
 				out = append(out, Reason{Code: Handoff, State: state, Ref: dep, Type: "build-dep", Detail: detail, Owner: owner})
 			}
@@ -93,14 +93,23 @@ func edgeState(g judge, t *tree.Tree, s string) (fact.Result, string) {
 	return fact.Fail, "it is " + string(b.State.Status)
 }
 
+// issueState: only an issue closed as completed is settled. A forge that knows no reasons says
+// none, and there a close is all there is.
 func issueState(t *tree.Tree, n int) (fact.Result, string) {
 	if t.Forge == nil || t.Forge.Issues[n] == nil {
 		return fact.Unknown, "the issue was not read"
 	}
-	if t.Forge.Issues[n].State == "closed" {
-		return fact.Pass, ""
+	if t.Forge.Issues[n].State != "closed" {
+		return fact.Fail, "the issue is open"
 	}
-	return fact.Fail, "the issue is open"
+	states, read := t.Forge.Issues[n].States.All()
+	if !read || len(states) == 0 || !states[len(states)-1].Closed {
+		return fact.Unknown, "how the issue was closed was not read"
+	}
+	if why := states[len(states)-1].Reason; why != "" && why != "completed" {
+		return fact.Fail, "the issue was closed as " + why + ", not as completed"
+	}
+	return fact.Pass, ""
 }
 
 func handoffTo(p gate.Counted, consumer fact.ID) *fact.Handoff {
@@ -113,8 +122,9 @@ func handoffTo(p gate.Counted, consumer fact.ID) *fact.Handoff {
 }
 
 // receipt says whether a consumer may start from the producer's landed delivery before the
-// producer is verified: its contract check must have passed on or after that delivery.
-func receipt(p gate.Counted, h *fact.Handoff) (state fact.Result, owner, detail string) {
+// producer is verified: the whole work landed and still stands, and its contract check must have
+// passed on or after that delivery.
+func receipt(g judge, t *tree.Tree, b *tree.Brief, p gate.Counted, h *fact.Handoff) (state fact.Result, owner, detail string) {
 	d, run := p.State.Delivery, p.State.ByCheck[h.Contract]
 	known := false
 	for _, c := range p.Checks {
@@ -125,6 +135,13 @@ func receipt(p gate.Counted, h *fact.Handoff) (state fact.Result, owner, detail 
 		return fact.Unknown, "producer's author", "contract check " + h.Contract + " is not one of the producer's checks"
 	case d == nil:
 		return fact.Fail, "producer's worker", "awaiting-delivery"
+	}
+	if state, owner, detail = g.Handed(b); state != fact.Pass {
+		return state, owner, detail
+	}
+	switch {
+	case fact.CheckOf(p.Checks, h.Contract).Waits != "":
+		return fact.Fail, "producer's repair", "contract-waits-for-a-builder"
 	case run == nil:
 		return fact.Fail, "verifier", "awaiting-contract-run"
 	case run.At.Before(d.At):
@@ -133,6 +150,8 @@ func receipt(p gate.Counted, h *fact.Handoff) (state fact.Result, owner, detail 
 		return fact.Fail, "producer's repair", "contract-failed"
 	case p.State.Result[h.Contract].Result != fact.Pass:
 		return fact.Unknown, "verifier", "the contract check did not finish"
+	case t.Config.OnGitLab(run.By):
+		return fact.Unknown, "operator", "the contract check was run by an account on GitLab, and a handoff does not rest on such a run"
 	case p.Doubt[h.Contract] != nil:
 		return fact.Unknown, "operator", p.Doubt[h.Contract][0].Detail
 	}

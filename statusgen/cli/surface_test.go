@@ -145,7 +145,8 @@ func TestEveryReleasedFlag(t *testing.T) {
 	}
 	var out, errs strings.Builder
 	c := &Call{Version: "v9", Ctx: context.Background(), Out: &out, Err: &errs, Env: []string{"ASSAY_SIBLING_MERGE=1"}}
-	if code := c.Do([]string{"version"}); code != Yes || !strings.Contains(errs.String(), "NOTICE: ASSAY_SIBLING_MERGE is set and nothing reads it: repeat --root") {
+	what := strings.TrimPrefix(swapped(onEnv, "ASSAY_SIBLING_MERGE"), "is gone: ")
+	if code := c.Do([]string{"version"}); code != Yes || what == "" || !strings.Contains(errs.String(), "NOTICE: ASSAY_SIBLING_MERGE is set and nothing reads it: "+what) {
 		t.Errorf("a variable that is gone: %d %s", code, &errs)
 	}
 }
@@ -649,6 +650,7 @@ func TestWhoWroteTheEvidenceDown(t *testing.T) {
 		"the verifier":      {checker, "verifier=checker:22,worker=worker:11", Yes, Yes},
 		"the worker":        {worker, "verifier=checker:22,worker=worker:11", No, No},
 		"nobody known":      {"33+eve@users.noreply." + "github.com", "verifier=checker:22,worker=worker:11", Yes, No},
+		"its name only":     {"44+checker[bot]@users.noreply." + "github.com", "verifier=checker:22,worker=worker:11", Yes, No},
 		"no account":        {"checker@example.org", "verifier=checker:22,worker=worker:11", Unchecked, Unchecked},
 		"no verifier there": {checker, "worker=worker:11", Yes, Unchecked},
 		"a mapped person":   {"5+ann-gh@users.noreply." + "github.com", "verifier=checker:22,worker=worker:11", Yes, Yes},

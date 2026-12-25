@@ -79,3 +79,20 @@ func TestSplit(t *testing.T) {
 		}
 	}
 }
+
+// A reference into another cell is no brief of this repository, whatever its alias says.
+func TestLocalKeepsToItsCell(t *testing.T) {
+	tr := &Tree{Repo: "o/n", Reg: Registers{Cell: "acme", Self: "app", Aliases: map[string]Alias{"app": {Repo: "o/n"}, "two": {Repo: "o/n"}, "far": {Repo: "o/far"}}}}
+	for ref, want := range map[string]bool{
+		"a/01": true, "app:a/01": true, "two:a:b-01": true, "acme:app:a:01": true, "acme:two:a/01": true,
+		"else:app:a:01": false, "else:two:a:b-01": false, "acme:far:a:01": false, "far:a/01": false, "a:m-01@1": false,
+	} {
+		if id, ok := tr.Local(ref); ok != want || ok && id != "a/01" {
+			t.Errorf("%s: %q %v, want %v", ref, id, ok, want)
+		}
+	}
+	tr.Reg.Cell = ""
+	if _, ok := tr.Local("else:app:a:01"); ok {
+		t.Error("a cell is named, and nobody knows which one this is")
+	}
+}

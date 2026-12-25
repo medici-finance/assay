@@ -22,7 +22,11 @@ var soleReaders = []struct {
 		"the roster: what is said of an entry is masked in a public log before anybody gets it",
 		regexp.MustCompile(`trust\.(ParseDotenv|ParseHumanAssertions|ParseBot|SplitIdentity|SplitNameLoginList|SpacedNameNotice|UnusedProblems)\b|"[^"]*roster\.env`),
 		`trust.ParseDotenv(raw)`,
-		map[string]string{"tree/config.go": "reads it and masks it"},
+		map[string]string{
+			"tree/config.go": "reads it and masks it",
+			"tree/copy.go":   "cuts it down for a check, and reads only what it wrote itself",
+			"fact/roster.go": "the name of the file, which the runner needs for that copy",
+		},
 	},
 	{
 		"the whole environment: a row, a roster or a report takes only the names it knows",
@@ -32,6 +36,7 @@ var soleReaders = []struct {
 			"cli/cli.go":                 "the environment of the call; commands ask it for a name",
 			"tree/source.go":             "what git is started with",
 			"internal/gitlaunch/main.go": "what the inventory starts git with",
+			"gowatch/gowatch.go":         "what the real go is started with",
 		},
 	},
 	{

@@ -43,7 +43,7 @@ func (c *Call) order(t *tree.Tree, r runner.Runner, req runner.Request) int {
 	return Yes
 }
 
-// inPod carries out an order where there is no network, no login and no roster.
+// inPod carries out an order where there is no network, no login and no roster but the one in the order.
 func (c *Call) inPod() int {
 	root := "."
 	if len(c.Roots) > 0 {
@@ -155,7 +155,7 @@ func (c *Call) takeOver() int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	if _, err := c.git(t.Root, "merge-base", "--is-ancestor", o.Commit, "HEAD"); err != nil {
+	if err := c.within(t.Root, o.Commit, "HEAD"); err != nil {
 		return c.fail("the ordered commit %s is not in the history of this checkout", o.Commit)
 	}
 	var ordered []string

@@ -156,6 +156,7 @@ type waiting struct {
 	holds   []tree.Hold   // that no human has cleared
 	asks    []tree.Hold   // of those, the questions that still take a typed answer
 	back    []tree.Hold   // and the questions a human sent back
+	waits   []fact.Check  // checks that a builder has to mend first
 	failed  []string      // current checks whose last answer is a fail
 	gaps    []string      // checks whose pass lacks what closing needs
 }
@@ -242,6 +243,7 @@ const (
 	actCardRemarks   = "close-card-and-rule"
 	actCardAnswer    = "answer-card"
 	actSentBack      = "answer-sent-back"
+	actWaits         = "mend-check"
 	actSign          = "sign-off"
 	actFix           = "fix"
 	actHuman         = "human-action"
@@ -359,6 +361,9 @@ type judge interface {
 	Questions(*tree.Brief) (open, back []tree.Hold)
 	Decide(fact.ID, fact.Status) gate.Verdict
 	Counted(*tree.Brief) gate.Counted
+	Handed(*tree.Brief) (got fact.Result, owner, detail string)
+	Ruled(fact.ID) gate.Verdict
+	Untaken(*tree.Brief) string
 }
 
 func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, string, Act) {
@@ -375,6 +380,8 @@ func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, 
 	w.task = taskOf(t, w)
 	for _, c := range b.Checks {
 		switch r := seen.State.Result[c.ID].Result; {
+		case c.Waits != "":
+			w.waits = append(w.waits, c)
 		case r == fact.Pass:
 		case r == fact.Fail:
 			w.failed = append(w.failed, c.ID)
@@ -382,6 +389,38 @@ func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, 
 			w.person = true
 		default:
 			w.unrun = append(w.unrun, c)
+		}
+	}
+	if len(w.waits) > 0 && len(w.back) == 0 && w.task != taskOpen { // what a person has to do stays in their list
+		return Rework, "worker", Act{Kind: actWaits, Ref: w.mends()}
+	}
+	next := fact.Verified
+	if w.status == fact.Verified {
+		next = fact.Done
+	}
+	left := func() []gate.Reason {
+		if w.human || w.person || b.Risk.Irreversible {
+			return g.BeforeYes(b)
+		}
+		return slices.DeleteFunc(slices.Clone(g.Decide(b.ID, next).Reasons), func(r gate.Reason) bool {
+			// The flip run reads what could not be read here, and a blocker nobody can judge comes with the reason.
+			return r.Result == fact.Unknown && (gate.NeedsForge(r.Code) || r.Code == "blocked")
+		})
+	}
+	if len(w.unrun) > 0 && len(w.back) == 0 && g.Decide(b.ID, next).Result == fact.Pass {
+		return cleared(nil) // a person took the run although a check did not start in it
+	}
+	if w.blocker == nil && len(w.unrun) > 0 && len(w.back) == 0 {
+		if why := left(); wordOnly(why) {
+			return cleared(why) // no run brings what is missing
+		}
+	}
+	if flips := w.status == fact.Verified && !w.human && !w.person && w.blocker == nil && b.State.Review == nil && len(w.back) == 0 && w.verdict != fact.Fail; flips {
+		word := func(r gate.Reason) bool {
+			return slices.Contains([]string{"needs-review", "review-stale", "changes-requested"}, r.Code)
+		}
+		if why := left(); slices.ContainsFunc(why, word) {
+			return cleared(why) // no flip run brings what the reviewer has not said
 		}
 	}
 	for _, r := range bucketRows {
@@ -397,22 +436,31 @@ func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, 
 		}
 		return r.bucket, r.owner, act
 	}
-	if w.human || w.person || b.Risk.Irreversible {
-		return cleared(g.BeforeYes(b))
+	return cleared(left())
+}
+
+// wordOnly: all that the gate still asks for is that somebody says something.
+func wordOnly(why []gate.Reason) bool {
+	return len(why) > 0 && !slices.ContainsFunc(why, func(r gate.Reason) bool {
+		return r.Owner != "human" && r.Owner != "reviewer" || r.Result == fact.Unknown
+	})
+}
+
+// mends is what the checks that wait for a builder say themselves.
+func (w *waiting) mends() string {
+	var out []string
+	for _, c := range w.waits {
+		out = append(out, "check "+c.ID+": "+c.Waits)
 	}
-	next := fact.Verified
-	if w.status == fact.Verified {
-		next = fact.Done
-	}
-	return cleared(slices.DeleteFunc(g.Decide(b.ID, next).Reasons, func(r gate.Reason) bool {
-		// The flip run reads what could not be read here, and a blocker nobody can judge comes with the reason.
-		return r.Result == fact.Unknown && (gate.NeedsForge(r.Code) || r.Code == "blocked")
-	}))
+	return strings.Join(out, "; ")
 }
 
 // again names the checks that still have to answer after the blocker is gone.
 func (w *waiting) again() string {
 	var ids []string
+	if len(w.waits) > 0 {
+		return Act{Kind: actWaits, Ref: w.mends()}.String()
+	}
 	for _, c := range w.b.Checks {
 		if w.b.State.Result[c.ID].Result != fact.Pass {
 			ids = append(ids, c.ID)

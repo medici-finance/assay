@@ -53,7 +53,7 @@ func taskOf(t *tree.Tree, w *waiting) task {
 
 // asksOf lists them, the one that most briefs wait behind first. A row is there only while the
 // files and the forge say that the act is still to be done.
-func asksOf(b *Board, g *gate.Gate) []Ask {
+func asksOf(b *Board, g judge) []Ask {
 	var out []Ask
 	add := func(d *Decision, act, ref, then string) {
 		a := Ask{ID: d.ID, Act: act, Ref: ref, Blocked: d.Blocked, Then: then}
@@ -65,6 +65,11 @@ func asksOf(b *Board, g *gate.Gate) []Ask {
 		out = append(out, a)
 	}
 	for _, w := range b.Waiting {
+		if w.Bucket == EnvBlocked {
+			if ask := g.Untaken(w.brief); ask != "" {
+				add(b.byID[w.ID], ask, issueOf(w.brief), "")
+			}
+		}
 		if w.Bucket != OnlyYou {
 			continue
 		}
@@ -73,6 +78,9 @@ func asksOf(b *Board, g *gate.Gate) []Ask {
 			act = i.Title
 		}
 		ref := w.Act.Ref
+		if w.Act.Kind == actGate { // the act says it all
+			ref = issueOf(w.brief)
+		}
 		if w.Act.Kind == actLift {
 			for _, h := range b.byID[w.ID].Holds {
 				if !h.OnCard {
@@ -84,12 +92,26 @@ func asksOf(b *Board, g *gate.Gate) []Ask {
 	}
 	for _, d := range b.Decisions {
 		if br := d.brief; open(br.State.Status) && br.DecisionIssue > 0 && onlyPerson(g.Ruled(br.ID)) {
-			ref := fmt.Sprintf("#%d", br.DecisionIssue)
-			add(d, fmt.Sprintf("decide on %s: %s", ref, g.Ruled(br.ID).Reasons[0].Detail), ref, "")
+			ref := issueOf(br)
+			var why []string // a comment that did not count is named after what is missing
+			for _, r := range g.Ruled(br.ID).Reasons {
+				if !slices.Contains(why, r.Detail) {
+					why = append(why, r.Detail)
+				}
+			}
+			add(d, "decide on "+ref+": "+strings.Join(why, "; "), ref, "")
 		}
 	}
 	slices.SortStableFunc(out, func(x, y Ask) int { return cmp.Or(y.Blocked-x.Blocked, cmp.Compare(x.ID, y.ID)) })
 	return out
+}
+
+// issueOf is where a person answers about the brief.
+func issueOf(b *tree.Brief) string {
+	if b.DecisionIssue == 0 {
+		return ""
+	}
+	return fmt.Sprintf("#%d", b.DecisionIssue)
 }
 
 func (b *Board) issue(ref string) *tree.Issue {

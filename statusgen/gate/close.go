@@ -3,6 +3,7 @@ package gate
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/cards"
@@ -45,7 +46,7 @@ func (s *subject) closed() (*proven, []Reason) {
 	case !read:
 		return nil, unknown("card-unread", "operator", "the forge did not say who closed or reopened the card")
 	case card.State == "open":
-		return nil, nil
+		return nil, s.closedAnother(card)
 	case n == 0 || card.State != "closed" || !states[n-1].Closed:
 		return nil, unknown("card-unread", "operator", "the forge calls the card "+card.State+", and its closes and reopens do not say so")
 	}
@@ -59,7 +60,7 @@ func (s *subject) closed() (*proven, []Reason) {
 	case last.Via != tree.ByHand:
 		return nil, fail("closed-by-merge", "human", "the card was closed by a change that names it, not by hand; reopen it and close it")
 	case last.Reason != "" && last.Reason != "completed":
-		return nil, fail("approval-refused", "human", "the card was closed as "+last.Reason)
+		return nil, fail("approval-refused", "human", "the card was closed as "+last.Reason+", which says no; to say yes after all, reopen it and close it as completed")
 	case !card.History || !heard:
 		return nil, unknown("card-unread", "operator", "the forge did not give the comments and edits of the card")
 	case !card.BodyEdited.IsZero():
@@ -99,6 +100,19 @@ func (s *subject) closed() (*proven, []Reason) {
 		return nil, why
 	}
 	return p, nil
+}
+
+// closedAnother: since the current card came, a person closed one that it takes the place of.
+func (s *subject) closedAnother(card *tree.Issue) []Reason {
+	for _, i := range s.cards() {
+		states, _ := i.States.All() // one that was not read closed nothing here
+		if n := len(states); n > 0 && states[n-1].Closed && states[n-1].Via == tree.ByHand && states[n-1].At.After(card.Created) {
+			if _, why := s.author(&tree.Comment{Author: states[n-1].By}, false); why == nil {
+				return held("card-outdated", "human", "card #"+strconv.Itoa(i.Number)+" is out of date; the one to close is #"+strconv.Itoa(card.Number))
+			}
+		}
+	}
+	return nil
 }
 
 // closing judges an added event that says the card was closed.
@@ -164,14 +178,15 @@ func (s *subject) current() (*tree.Issue, []Reason) {
 // cardApp is the one app whose cards count; the token every workflow has can open an issue too.
 const cardApp = "board-writer"
 
-// Raised is the text of every sign-off card the card app has opened, open or closed.
+// Raised is the text of every sign-off card the card app has opened, open or closed, but for those
+// that were edited since: their close never counts, so another one is due.
 func (g *Gate) Raised() (all string, err error) {
 	app := g.t.Config.Bots[cardApp]
 	if app.UID == 0 {
 		return "", errors.New("the roster gives no id for the " + cardApp + " app, so a card that is opened now would never count")
 	}
 	for _, c := range signOffs(g.t.Forge) {
-		if c.issue.Author.UID == app.UID {
+		if c.issue.Author.UID == app.UID && c.issue.BodyEdited.IsZero() {
 			all += c.issue.Body + "\n"
 		}
 	}

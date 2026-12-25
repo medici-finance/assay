@@ -15,10 +15,13 @@ green.
 | `check-decidable`, `check-decidable-new` | a check without a command, or whose result only a reader can judge: give it a command and an expectation, or make it a check of class `model` or `human` |
 | `check-hides-new` | a last command that always succeeds, such as `; echo $?` or `\|\| true`, when the expectation is only `exit 0` |
 | `check-blind-new` | a command whose own words show that its answer says nothing of the work |
+| `check-go-run-new` | an expected failure of `go run`, which ends with 1 for every failure, also when the code does not compile |
+| `check-linux-new` | a command that works only on Linux, in a check of any class but `ci` |
 | `check-schema` | a class, tag or environment that the runner does not know |
 | `check-script` | a script under `verify.d/` that is missing or not executable |
 
-`check-blind-new` also looks at every check of a brief that the change closes. It knows these forms:
+`check-blind-new`, `check-go-run-new` and `check-linux-new` also look at every check of a brief that
+the change closes. `check-blind-new` knows these forms:
 
 - **An alternation that is none.** In `grep -E` and `go test -run`, `\|` is the character
   itself. In a plain `grep`, `|` is the character itself and `\|` means "or" to some versions only.
@@ -26,16 +29,22 @@ green.
 - **A placeholder that nobody filled in**, such as `<number>`.
 - **A base that moves**, such as `origin/main`. Use `$(git merge-base origin/main HEAD)` or a commit id.
 
+`check-go-run-new`: build the program first, and run what was built. An expected `exit 0` may stay, and
+so may a failure when the check also wants the program's own message, which code that does not compile
+never prints.
+
+`check-linux-new` knows `<(...)`, `grep -P`, `sed -i` without a suffix, `date -d`, `stat -c`,
+`readlink -f`, `xargs -r`, `sort -V`, `tac`, `mapfile` and `readarray`, and names what to write instead.
+A check of class `ci` always runs on Linux. Any other may run on the Mac of whoever starts it.
+
 ## What the lint cannot tell
 
 The author and the reviewer look for these:
 
 - A count compared with zero (`grep -c X file`, expect `0`) also passes when the file is empty or
   the pattern is wrong. Prove in a second check that the pattern matches where it should.
-- `go run` turns every exit code of the program into 1. Build the program first when the check
-  depends on another code.
 - `exit 0` alone shows that a command ended, not what it did. Expect a line of its output.
-- A tool of one system only (`sed -i` without a suffix, `date -d`) fails for the wrong reason on another.
+- What a script that the check calls does is not read: a tool of one system only fails there for the wrong reason.
 - A set of checks that touches no file of the brief proves something else than the brief's work.
 
 ## Fail-first
@@ -68,6 +77,14 @@ Each check gets its own export of the commit, its own `HOME` and `TMPDIR`, and a
 is built from a fixed list. Nothing of the caller's environment is in it except the search path and,
 where a check has a network, the proxy and certificate settings. A proxy address that holds a login
 is left out.
+
+The `HOME` holds a read-only copy of the roster, so that `statusgen --lint` works in a check: the
+accounts, their roles and the settings the lint reads, and of the repositories only this one and those
+stated public. On a machine without a roster, a check in which statusgen looks for one is unknown,
+never a pass or a failure. What a check prints of the copy is output like any other.
+
+A verifier who was admitted gets no answer from a `service:disposable-postgres` check on their own
+machine: it is held, and runs in a pod with `--order`.
 
 A check that needs more says so, and gets it only where the person who starts the run grants it with
 `--grant`. Without the grant it does not run, and the run says what it waits for. That is never a pass.

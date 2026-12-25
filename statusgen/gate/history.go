@@ -663,12 +663,35 @@ func (s *subject) notRead(cs ...tree.Cite) []Reason {
 	return unknown("delivery-elsewhere", "operator", said+", and that repository was not read here; put a clone of it beside this one")
 }
 
+// onlyPages: every change that names the brief changes pages alone, and the brief is about more.
+func (s *subject) onlyPages() (out []Reason) {
+	all, _, _ := s.tied(true, func(merge) bool { return false })
+	if m := s.thisChange(); m != nil && s.moved() {
+		all = append(all, *m)
+	}
+	for _, m := range all {
+		if fits, _ := s.fits(m); fits {
+			return nil
+		}
+		name := "this change"
+		if m.there != nil {
+			name = m.there.Name()
+		} else if m.number != 0 {
+			name = "#" + strconv.Itoa(m.number)
+		} else if m.commit != nil && s.isLanded(m.commit.Hash) == fact.Pass {
+			name = "commit " + short(m.commit.Hash)
+		}
+		out = append(out, held("no-delivery", "implementer", name+" changes only documentation, and the brief names other files, so it does not deliver the brief; land the rest of the work, or correct the files of the brief if there is none")...)
+	}
+	return out
+}
+
 func (s *subject) delivered(to fact.Status) []Reason {
 	ms, why := s.deliveries()
 	if len(why) == 0 && to.Rank() >= fact.Verified.Rank() {
 		why = s.unlisted // whoever wrote a delivery nobody listed must not be its verifier
 	}
-	if s.grandfathered(fact.Implemented) || len(why) > 0 {
+	if s.converted(fact.Implemented) || len(why) > 0 {
 		return why
 	}
 	best := fact.Fail
@@ -688,6 +711,9 @@ func (s *subject) delivered(to fact.Status) []Reason {
 	}
 	if there := s.elsewhere(); len(there) > 0 {
 		return s.notRead(there...)
+	}
+	if why := s.onlyPages(); why != nil {
+		return why
 	}
 	if s.t.Forge.Unread("prs", tree.OlderPRs) != "" {
 		return unknown("delivery-unknown", "implementer", "this change carries no work for the brief, history names no merge that did, and not every merged pull request was read")

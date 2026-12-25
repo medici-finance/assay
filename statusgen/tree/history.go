@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -28,8 +29,11 @@ var historyRoots = []string{"docs/", "changelog/"}
 
 // readHistory is the one pass over the log.
 func readHistory(ctx context.Context, root, rev string) *Git {
+	return scanLog(root, GitCmd(ctx, root, "log", "--no-renames", "--relative", "--raw", "--no-abbrev", logFormat, rev, "--"))
+}
+
+func scanLog(root string, cmd *exec.Cmd) *Git {
 	g := &Git{ByHash: map[string]*Commit{}, Delivered: map[fact.ID][]*Commit{}, Touched: map[string]*Commit{}}
-	cmd := GitCmd(ctx, root, "log", "--no-renames", "--relative", "--raw", "--no-abbrev", logFormat, rev, "--")
 	p, err := cmd.StdoutPipe()
 	if err == nil {
 		err = cmd.Start()
@@ -165,6 +169,7 @@ func (c *Commit) titled(message []byte) {
 	if strings.HasPrefix(title, "Merge pull request #") {
 		_, body, _ := strings.Cut(string(message), "\n")
 		title, _, _ = strings.Cut(strings.TrimSpace(body), "\n")
+		c.pull = title
 	}
 	if n := titleRe.FindStringSubmatch(title); n != nil {
 		c.Title = fact.ID(n[1])

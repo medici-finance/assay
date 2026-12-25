@@ -56,7 +56,7 @@ func commands() []Command {
 		{Name: "flip", Write: true, Flag: "auto-flip-model", Doc: "move every brief that has earned its next state", Run: autoFlip, Takes: "check dry-run actor offline"},
 		{Name: "reconcile", Write: true, Doc: "record the deliveries history proves; --apply writes them", Run: reconcile, Takes: "apply signed backfill token-file json offline dry-run actor"},
 		{Name: "regen", Write: true, Doc: "write the brief table of every stream README", Run: regen, Takes: "readmes offline dry-run"},
-		{Name: "migrate", Write: true, Doc: "change how the repository stores its facts: records-v1 or gitlab-anchors", Run: migrate, Args: 1, Takes: "answers checks compared delivered own-work holds neighbour dry-run"},
+		{Name: "migrate", Write: true, Doc: "change how the repository stores its facts: records-v1 or gitlab-anchors", Run: migrate, Args: 1, Takes: "answers checks compared delivered earlier earlier-from own-work holds words neighbour dry-run"},
 
 		{Name: "newbrief", Write: true, Doc: "write a new brief, its row and the edges back", Run: newBrief, Takes: "stream number title effort depends interactive regulatory customer irreversible " +
 			"sensitive-data gate verify-command shell offline dry-run schema reader-caps requires-milestone"},
@@ -125,5 +125,9 @@ func version(c *Call) int {
 // conform is lint for the shape of the files alone.
 func conform(c *Call) int {
 	c.Args = []string{"unreadable", "brief-schema", "brief-identity", "placeholder-schema", "stream-schema", "check-schema", "register-schema"}
-	return lint(c)
+	code, briefs := c.lint()
+	if !c.JSON {
+		c.say("conform: %d brief files read", briefs)
+	}
+	return code
 }

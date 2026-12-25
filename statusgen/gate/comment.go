@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,8 +53,28 @@ func unquoted(body string) (out []string) {
 	return out
 }
 
-// alone: the comment is nothing but lines that say yes, each in the form that is asked for.
-func (g *Gate) alone(body string, hs []tree.Hold) bool {
+// signature is the last line that the desk tools put under everything they post, behind an empty one:
+// for whom the account works.
+var signature = regexp.MustCompile(`(?:^|\n)\nOn-behalf-of: human:[\p{L}\p{N}][\p{L}\p{M}\p{N}._'-]*(?: mode:unattended)?\n*$`)
+
+// unsigned is the comment without that line, and whether it had one.
+func unsigned(body string) (string, bool) {
+	body = strings.Join(typedLines(body), "\n")
+	at := signature.FindStringIndex(body)
+	if at == nil {
+		return body, false
+	}
+	return body[:at[0]], true
+}
+
+// alone: the comment is nothing but lines that say yes, each in the form that is asked for. The line
+// of the tools is not read in what an app posted, and gives it nobody's authority. Under the login of
+// a person it says that software wrote the comment, so that is not the person's yes.
+func (g *Gate) alone(c *tree.Comment, hs []tree.Hold) bool {
+	body := c.Body
+	if c.Author.App() {
+		body, _ = unsigned(body)
+	}
 	return plainly(body) && !slices.ContainsFunc(typedLines(body), func(l string) bool {
 		a, answers := answerIn(l, hs)
 		ds := g.approval(l)
@@ -134,16 +155,16 @@ type place struct {
 	change bool
 }
 
-func (s *subject) comments(p place) ([]tree.Comment, []Reason) {
+func (g *Gate) comments(p place) ([]tree.Comment, []Reason) {
 	if !p.change {
-		_, cs, why := s.thread(p.number)
+		_, cs, why := g.thread(p.number)
 		return cs, why
 	}
-	if s.t.Forge == nil {
+	if g.t.Forge == nil {
 		return nil, unknown("forge-unread", "operator", "the forge was not read, so no approval can be proven")
 	}
-	miss := s.t.Forge.Missing["comments change "+strconv.Itoa(p.number)]
-	if pr := s.t.Forge.PRs[p.number]; pr != nil && miss == "" {
+	miss := g.t.Forge.Missing["comments change "+strconv.Itoa(p.number)]
+	if pr := g.t.Forge.PRs[p.number]; pr != nil && miss == "" {
 		if cs, read := pr.Comments.All(); read {
 			return cs, nil
 		}
@@ -220,17 +241,18 @@ func (s *subject) deliveredIn() (out []int, why []Reason) {
 
 // voice is what a person who may decide said about one scope of the brief.
 type voice struct {
-	at    time.Time
-	login string
-	link  string
-	no    bool
-	whole bool // it does not name one of several things, or the one it names is what the brief says now
-	all   bool // a no that names no scope, or a yes that takes such a no back and says no more here
-	other bool // a yes with something else beside it: it takes an earlier yes back, and is none itself
-	on    bool // it speaks of the scope that was asked about
-	first bool // a no that is the decision itself, and not only a word further on
-	scope string
-	bound string
+	at     time.Time
+	login  string
+	link   string
+	no     bool
+	whole  bool // it does not name one of several things, or the one it names is what the brief says now
+	all    bool // a no that names no scope, or a yes that takes such a no back and says no more here
+	other  bool // a yes with something else beside it: it takes an earlier yes back, and is none itself
+	on     bool // it speaks of the scope that was asked about
+	first  bool // a no that is the decision itself, and not only a word further on
+	signed bool // it ends with the line of the tools
+	scope  string
+	bound  string
 }
 
 // voices are the words of people about the scope, in every place. Where nobody could look there may
@@ -255,11 +277,12 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 			var said []voice
 			// A linked ruling answers the design question, and cannot speak of work that came after it.
 			ruling, first := s.linked(&c) && (scope == scopeDesign || s.beforeWork(s.spokeAt(&c))), turnedDown(c.Body, s.ours, own)
-			if scope == scopeWithdraw { // a word that ends something is a yes to this only in the line made for it
-				first = !s.alone(c.Body, hs) && (first || s.stops(c.Body, own))
+			if scope == scopeWithdraw || scope == scopeDrop { // a word that ends something is a yes to this only in the line made for it
+				first = !s.alone(&c, hs) && (first || s.stops(c.Body, own))
 			}
+			_, signed := unsigned(c.Body)
 			for _, d := range s.decides(&c) {
-				v := voice{at: s.spokeAt(&c), login: c.Author.Login, link: s.link(p, &c), other: d.verdict == fact.Unknown || d.verdict == fact.Held, first: first, scope: d.scope, bound: d.bound}
+				v := voice{at: s.spokeAt(&c), login: c.Author.Login, link: s.link(p, &c), other: d.verdict == fact.Unknown || d.verdict == fact.Held, first: first, scope: d.scope, bound: d.bound, signed: signed}
 				v.on, v.no = d.covers(scope), d.verdict == fact.Fail
 				v.whole = d.bound == "" || !kinds[d.scope].several || d.bound == ChecksDigest(s.b.Checks)
 				v.all = v.no && d.scope == "" || !v.no && !v.on && (d.covers(scopeDesign) || d.covers(scopeDelivery))
@@ -319,11 +342,20 @@ func (s *subject) refusal(v voice, scope, bound string) []Reason {
 	if v.all {
 		what = "says no and does not say to what, so it is about the whole brief"
 	}
+	if v.all && scope == scopeRun { // a yes to one run would leave the rest refused
+		scope, bound = scopeDelivery, ""
+	}
 	if scope == scopeDelivery && bound == "" {
 		bound = tree.HoldsDigest(s.asks(tree.OnCard(s.b.Holds)))
 	}
-	return fail("approval-refused", "human", "the comment "+v.link+" by "+v.login+" "+what+"; to take it back, a person writes \""+
-		strings.TrimSpace("approve "+string(s.b.ID)+" "+scope+" "+bound)+"\" in a new comment, with nothing beside it")
+	back := "writes \"" + strings.TrimSpace("approve "+string(s.b.ID)+" "+scope+" "+bound) + "\" in a new comment, with nothing beside it"
+	if where := map[bool]string{true: "the sign-off card or on "}[scope == scopeDelivery]; !kinds[scope].onWork {
+		back += ", on " + where + s.theIssue()
+	}
+	if scope == scopeDesign {
+		back = "has to " + s.askRuling()
+	}
+	return fail("approval-refused", "human", "the comment "+v.link+" by "+v.login+" "+what+"; to take it back, a person "+back)
 }
 
 // refused looks for a no after a time, by anyone who may decide.
@@ -335,7 +367,7 @@ func (s *subject) refused(after time.Time, on int, scope, bound string) []Reason
 		} else if v.refuses(scope, bound) && (v.scope == scope || v.all || !lifted(said, v)) {
 			return s.refusal(v, scope, bound)
 		} else if v.other && v.at.After(after) && about(scope, v.bound, bound) {
-			return unclear()
+			return unclear(v.signed)
 		}
 	}
 	return unheard

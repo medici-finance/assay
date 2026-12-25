@@ -31,7 +31,7 @@ var Table = []Report{
 	{"intake-debt", "ideas nobody has triaged yet", intakeDebt, nil},
 	{"intake-exits", "what triaged ideas turned into", intakeExits, nil},
 	{"alarms", "open findings: how many, how old, which parks ran out", alarms, nil},
-	{"graph", "briefs and streams with the edges between them", graph, graphText},
+	{"graph", "briefs and streams with the edges between them; --graph dot draws them for Graphviz", graph, graphText},
 	{"gate-telemetry", "how often each gate fired and was overruled, from the files of one window", gateTelemetry, nil},
 	{"roadmap", "every stream with its stage counts and what it needs next", roadmap, roadmapPage},
 }

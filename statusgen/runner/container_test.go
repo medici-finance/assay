@@ -14,11 +14,14 @@ import (
 const someImage = "example.invalid/img@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 // fakeTool is a stand-in docker that logs how it was called and runs what body says for "run".
+// began "$@" does what bash in the container does first.
 func fakeTool(t *testing.T, body string) (tool, log string) {
 	t.Helper()
 	dir := t.TempDir()
 	tool, log = filepath.Join(dir, "docker"), filepath.Join(dir, "log")
-	script := "#!/bin/bash\nprintf '%s\\n' \"$*\" >> " + log + "\n[ \"$1\" = run ] || exit 0\n" + body + "\n"
+	script := "#!/bin/bash\nprintf '%s\\n' \"$*\" >> " + log + "\n[ \"$1\" = run ] || exit 0\n" + `
+began() { for a; do case $a in type=bind,*,target=/check) a=${a%,target=/check}; echo yes >"${a#*source=}/go/began";; esac; done; }
+` + body + "\n"
 	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +39,7 @@ func TestContainerCall(t *testing.T) {
 		got, seen, _ := ask(t, r, commit, c)
 		return got, seen
 	}
-	tool, log := fakeTool(t, `while [ $# -gt 0 ]; do [ "$1" = --env-file ] && { stat -c %a "$2"; cat "$2"; }; shift; done`)
+	tool, log := fakeTool(t, `began "$@"; while [ $# -gt 0 ]; do [ "$1" = --env-file ] && { stat -c %a "$2"; cat "$2"; }; shift; done`)
 	got, _ := run(tool, one("1", "ci", "true", fact.Expect{Kind: "lines", Op: "contains", Value: "600"},
 		fact.Expect{Kind: "lines", Op: "contains", Value: "GOPROXY=off"}, fact.Expect{Kind: "stdout", Op: "excludes", Value: "\nPATH="}))
 	if got.Result != fact.Pass || got.Sandbox != "container:"+someImage {
@@ -54,7 +57,7 @@ func TestContainerCall(t *testing.T) {
 		t.Error("a variable is on the command line")
 	}
 
-	tool, log = fakeTool(t, "")
+	tool, log = fakeTool(t, `began "$@"`)
 	beside := testRunner(t, rp)
 	beside.Beside = map[string]Neighbour{"lib": {Dir: rp.dir}}
 	beside.Lanes["ci"] = Lane{Sandbox: Container{Tool: tool, Image: someImage}}

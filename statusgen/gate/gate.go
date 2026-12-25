@@ -87,6 +87,10 @@ type Gate struct {
 
 	signOffs []signOff
 	counted  map[*tree.Brief]Counted
+	pages    *pages
+
+	// Proposed is for the conversion alone: the earlier pages that it is about to put on record.
+	Proposed map[fact.ID]*fact.Earlier
 }
 
 func New(t *tree.Tree) *Gate {
@@ -194,8 +198,11 @@ var requirements = []requirement{
 	{fact.Verified, "nobody changed a check after delivery without a second identity", (*subject).checksHeld},
 	{fact.Verified, "nobody took somebody else's bad result off a page without records", (*subject).nothingErased},
 	{fact.Verified, "every current check passed for someone else, on landed code", (*subject).covered},
+	{fact.Verified, "somebody else than the author of the brief ran one of its checks", (*subject).anotherVerifier},
 	{fact.Verified, "a human approved what cannot be undone", (*subject).irreversible},
 	{fact.Done, "the delivery was reviewed", (*subject).reviewed},
+	{fact.Done, "the delivery is on a file that the brief names", (*subject).onItsFiles},
+	{fact.Done, "what the brief says in its fields changed since the delivery only with a review", (*subject).pageHeld},
 	{fact.Done, "a human approved a guarded brief", (*subject).signedOff},
 }
 
@@ -258,6 +265,28 @@ func (s *subject) grandfathered(to fact.Status) bool {
 		return false
 	}
 	return e.Basis == fact.Imported || (e.Basis == fact.Inferred && !s.flags.guarded())
+}
+
+// converted: the brief had come as far as to when it was converted, and has not gone back since. What
+// was not asked of that step then is not asked when it takes the next one either.
+func (s *subject) converted(to fact.Status) bool {
+	if s.grandfathered(to) {
+		return true
+	}
+	var old []fact.Event
+	for i := range s.b.Events {
+		switch e := &s.b.Events[i]; {
+		case e.Kind != fact.KState || e.State == nil:
+		case e.Basis != fact.Recorded:
+			if s.landedEvent(e) {
+				old = append(old, *e)
+			}
+		case e.State.To.Rank() < to.Rank():
+			return false
+		}
+	}
+	then := fact.Reduce(nil, old)
+	return then.Since != nil && min(then.Status.Rank(), s.state.Status.Rank()) >= to.Rank() && (then.Since.Basis == fact.Imported || then.Since.Basis == fact.Inferred && !s.flags.guarded())
 }
 
 // graded are the notes a converted brief leaves about something it did read, and already

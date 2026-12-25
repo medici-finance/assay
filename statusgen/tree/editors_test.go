@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -94,7 +95,7 @@ func TestCheckEditors(t *testing.T) {
 	clean := strings.TrimSpace(r.git("rev-parse", "HEAD"))
 	editors := func() ([]string, string) {
 		tr := r.load(Options{})
-		cs, _, err := tr.CheckEditors(tr.ByID["a/01"], tr.Git.ByHash[first])
+		cs, _, err := tr.CheckEditors(tr.ByID["a/01"], tr.Git.ByHash[first], nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,16 +140,30 @@ func TestCheckEditors(t *testing.T) {
 	r.write("docs/streams/a/brief-01-new.md", page("make b"))
 	r.commit("and back under another name")
 	tr := r.load(Options{})
-	if cs, _, err := tr.CheckEditors(&Brief{ID: "a/01", Path: "docs/streams/a/brief-01-new.md"}, tr.Git.ByHash[first]); err == nil {
+	if cs, _, err := tr.CheckEditors(&Brief{ID: "a/01", Path: "docs/streams/a/brief-01-new.md"}, tr.Git.ByHash[first], nil); err == nil {
 		t.Errorf("no rename: %d editors", len(cs))
+	}
+
+	// Where the page came here after the landing, whoever brought it is the first, if it is what is known of it.
+	b, gone := &Brief{ID: "a/01", Path: "docs/streams/a/brief-01-new.md"}, tr.Git.ByHash[tr.Git.ByHash[tr.Git.Head].Parents[0]]
+	for _, known := range []bool{true, false} {
+		cs, _, err := tr.CheckEditors(b, gone, func(now []fact.Check) error {
+			if known && len(now) == 1 && now[0].Run == "make b" {
+				return nil
+			}
+			return errors.New("other checks")
+		})
+		if known != (err == nil) || known && (len(cs) != 1 || cs[0].Hash != tr.Git.Head) {
+			t.Errorf("known %v: %d editors (%v)", known, len(cs), err)
+		}
 	}
 	r.git("reset", "-q", "--hard", old)
 
 	tr = r.load(Options{})
-	if _, _, err := tr.CheckEditors(tr.ByID["a/01"], &Commit{}); err == nil {
+	if _, _, err := tr.CheckEditors(tr.ByID["a/01"], &Commit{}, nil); err == nil {
 		t.Error("a landing that is not there")
 	}
-	if _, _, err := (&Tree{}).CheckEditors(tr.ByID["a/01"], tr.Git.ByHash[first]); err == nil {
+	if _, _, err := (&Tree{}).CheckEditors(tr.ByID["a/01"], tr.Git.ByHash[first], nil); err == nil {
 		t.Error("no history")
 	}
 }

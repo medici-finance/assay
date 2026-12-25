@@ -7,8 +7,8 @@ run of its checks to the sign-off, is recorded in files under `records/`; `statu
 and the table of briefs in the stream's README. Edit neither by hand.
 
 Two registers live alongside, one file an entry, and no entry is ever deleted: `findings/`
-(knowledge that invalidates a brief) and `intake/` (raw ideas). `FINDINGS.md` and `INTAKE.md` are
-written from them.
+(knowledge that invalidates a brief) and `intake/` (raw ideas). The board job on the
+main branch writes `FINDINGS.md` and `INTAKE.md` from them; never commit those on a branch.
 
 `statusgen` reads these to generate the `STATUS.md` board and to lint the set in CI.
 See the `{{stream}}/` stream for the shape; delete it once you have your own.

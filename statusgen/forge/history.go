@@ -50,12 +50,15 @@ func (r *reader) labels(ctx context.Context, issues []int) map[int]bool {
 		case !it.LabelEvents.Complete:
 			return errors.New("there are more label events than one read returns")
 		}
-		i.LabelLog = tree.Read[tree.LabelEvent]()
+		log := tree.Read[tree.LabelEvent]()
 		for _, e := range it.LabelEvents.Events {
+			if (account{Login: e.ActorLogin, ID: e.ActorID}).half() {
+				return errHalf
+			}
 			at, _ := time.Parse(time.RFC3339, e.CreatedAt) // zero says that it did not read
-			i.LabelLog.Add(tree.LabelEvent{Label: e.Label, By: fact.Actor{Login: e.ActorLogin, UID: e.ActorID}, At: at, Removed: e.Removed, Via: e.Via})
+			log.Add(tree.LabelEvent{Label: e.Label, By: fact.Actor{Login: e.ActorLogin, UID: e.ActorID}, At: at, Removed: e.Removed, Via: e.Via})
 		}
-		labels[it.Number] = true
+		i.LabelLog, labels[it.Number] = log, true
 		return nil
 	})
 	return labels

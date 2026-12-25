@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +47,11 @@ func (r repo) asRole(deskgit string, env ...string) (out string, raw bool) {
 	var o, e bytes.Buffer
 	c := &Call{Version: "v9", Ctx: context.Background(), In: strings.NewReader(""), Out: &o, Err: &e, Now: *r.now,
 		Env: append([]string{"PATH=" + path, "HOME=" + os.Getenv("HOME")}, env...)}
-	if code := c.Do([]string{"--next-up", "--role-claims", "--root", r.dir}); code != Yes {
+	ask := []string{"--next-up", "--root", r.dir}
+	if c.env("DESK_LOOP") == "" { // a session with a role needs no flag
+		ask = append(ask, "--role-claims")
+	}
+	if code := c.Do(ask); code != Yes {
 		r.Fatalf("exit %d: %s", code, e.String())
 	}
 	_, err = os.Stat(marker)
@@ -74,6 +79,49 @@ func TestRoleClaims(t *testing.T) {
 	} {
 		if out, raw := r.asRole(bad); raw || !strings.Contains(out, `"claimsKnown":false`) {
 			t.Errorf("%s: raw git %v\n%s", bad, raw, out)
+		}
+	}
+}
+
+// TestDriveFloor: a drive may have six briefs under way; more of it is counted, not offered.
+func TestDriveFloor(t *testing.T) {
+	r := newRepo(t)
+	readme, err := os.ReadFile(filepath.Join(r.dir, "docs/streams/alpha/README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"beta", "gamma"} {
+		r.write("docs/streams/"+s+"/README.md", strings.ReplaceAll(string(readme), "alpha", s))
+		for i := range 6 {
+			n := fmt.Sprintf("%02d", i+1)
+			r.write("docs/streams/"+s+"/brief-"+n+"-x.md", strings.ReplaceAll(brief(n, "depends: []\n"), "alpha", s))
+		}
+	}
+	ask := func(complete bool, heads ...string) (string, int) {
+		for i := range heads {
+			heads[i] = `"refs/heads/feat/` + heads[i] + `"`
+		}
+		out, _ := r.asRole(fmt.Sprintf(`echo '{"schema":1,"repo":"acme/app","complete":%v,"heads":[%s]}'`, complete, strings.Join(heads, ",")))
+		return out, strings.Count(out, `"driveSlug":"go"`)
+	}
+	if out, _ := ask(true); strings.Contains(out, "drive") {
+		t.Errorf("no drive is in force, and the queue speaks of one: %s", out)
+	}
+	r.write("docs/roadmap/drives/go.yaml", "slug: go\nstate: active\ndeclared-by: ann\nintensity: push\nstarts: "+
+		r.now.AddDate(0, 0, -1).Format("2006-01-02")+"\nexpires: "+r.now.AddDate(0, 0, 5).Format("2006-01-02")+"\nitems:\n  - stream: beta\n  - stream: gamma\n")
+	for _, c := range []struct {
+		complete bool
+		heads    []string
+		offered  int
+		want     string
+	}{
+		{true, nil, 6, `"driveWorkerCap":6,"heldByDriveWorkerCap":2}`},
+		{true, []string{"beta-01", "gamma-01", "gamma-02"}, 3, `"driveInFlight":3,"heldByDriveWorkerCap":2}`},
+		{true, []string{"beta-01", "beta-02", "beta-03", "beta-04", "beta-05", "beta-06"}, 0, `"driveInFlight":6,"heldByDriveWorkerCap":4}`},
+		{false, nil, 0, `"driveWorkerUnknown":"`},
+	} {
+		if out, n := ask(c.complete, c.heads...); n != c.offered || !strings.Contains(out, c.want) || !strings.Contains(out, `"brief":"alpha/01"`) {
+			t.Errorf("%d under way, known %v: %d of the drive offered, want %d with %s\n%s", len(c.heads), c.complete, n, c.offered, c.want, out)
 		}
 	}
 }

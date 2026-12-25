@@ -79,7 +79,7 @@ func TestMatchers(t *testing.T) {
 		{0, "", "", x("compare", "==", "a", "c"), f},
 		{0, "", "", x("compare", "==", "a", "../a"), u},
 	} {
-		e := evidence{Outcome{Exit: c.exit, Stdout: []byte(c.out), Stderr: []byte(c.errOut)}, tree}
+		e := evidence{Outcome: Outcome{Exit: c.exit, Stdout: []byte(c.out), Stderr: []byte(c.errOut)}, tree: tree}
 		if err := Validate(one("1", "ci", "true", c.x)); err != nil {
 			t.Errorf("%+v: %v", c.x, err)
 		}

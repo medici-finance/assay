@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/needs"
@@ -37,9 +38,9 @@ type point struct {
 func (g *Gate) Unsettled(b *tree.Brief) (out []Unsettled, why []Reason) {
 	s := g.subject(b)
 	points, why := s.points()
-	brought, since, delivered, then := map[string]bool{}, map[string]bool{}, map[string]bool{}, []fact.Check(nil)
-	note := func(to map[string]bool, was, now []fact.Check, but func(string) bool) {
-		for _, d := range edits(was, now) {
+	brought, since, delivered, then := map[string]bool{}, map[string]bool{}, map[string]bool{}, had{}
+	note := func(to map[string]bool, was had, now []fact.Check, but func(string) bool) {
+		for _, d := range was.edits(now) {
 			if !but(d.Check) {
 				to[d.Check] = true
 			}
@@ -51,26 +52,45 @@ func (g *Gate) Unsettled(b *tree.Brief) (out []Unsettled, why []Reason) {
 		if err != nil {
 			return nil, append(why, unknown("history-unread", "operator", "the checks as they were at the delivery cannot be read: "+err.Error())...)
 		}
-		if len(after) == 0 { // what came with the work is not known then
-			return nil, append(why, unknown("history-unread", "human", "the page of the brief is not found as it was at "+short(p.commit.Hash)+
-				", so nobody can tell which checks came with the work; a person who read the checks must comment \""+ApproveChecks(b)+"\"")...)
-		}
-		if i > 0 {
+		was := had{checks: before}
+		switch {
+		case len(after) == 0 && then.elsewhere != nil:
+			continue // it had not come yet
+		case len(after) == 0:
+			e, no := (*fact.Earlier)(nil), ""
+			if i == 0 {
+				e, no = s.earlier(p.commit)
+			}
+			if e == nil { // what came with the work is not known then
+				say := "the page of the brief is not found as it was at " + short(p.commit.Hash) + no + ", so nobody can tell which checks came with the work"
+				if g.Proposed == nil { // the conversion makes other checks of them and names those itself
+					say += "; a person who read the checks must comment \"" + ApproveChecks(b) + "\""
+				}
+				return nil, append(why, unknown("history-unread", "human", say)...)
+			}
+			then = had{elsewhere: e.Checks}
+			for id := range e.Checks {
+				delivered[id] = true
+			}
+			continue
+		case then.elsewhere != nil && len(before) == 0:
+			was = then
+		case i > 0:
 			note(since, then, before, none)
 		}
 		switch {
-		case p.elsewhere && !p.delivery:
+		case p.elsewhere && !p.delivery && i == 0: // of a later one it is known what was there before
 		case p.delivery:
-			note(brought, before, after, func(id string) bool { return slices.Contains(p.amended, id) })
+			note(brought, was, after, func(id string) bool { return slices.Contains(p.amended, id) })
 			for _, c := range after {
 				delivered[c.ID] = true
 			}
-		case p.converted:
-			note(since, before, after, func(id string) bool { return s.convertedAs(id, before, after) })
+		case p.converted && was.elsewhere == nil:
+			note(since, was, after, func(id string) bool { return s.convertedAs(id, before, after) })
 		default:
-			note(since, before, after, func(id string) bool { return slices.Contains(p.amended, id) })
+			note(since, was, after, func(id string) bool { return slices.Contains(p.amended, id) })
 		}
-		then = after
+		then = had{checks: after}
 	}
 	if len(points) == 0 {
 		return nil, why
@@ -195,7 +215,7 @@ func (s *subject) fitted(c fact.Check, about string) []Reason {
 	if s.agentsRead {
 		who, owner = "somebody else", "reviewer"
 	}
-	line := who + " who read the checks of this brief must comment \"" + ApproveChecks(s.b) + "\""
+	line := who + " who read the checks of this brief must comment \"" + ApproveChecks(s.b) + "\" on the pull request that delivered the work, or on " + s.theIssue()
 	if u := s.unsettled[i]; u.Hash == "" && u.Since {
 		return held("changed-since", owner, "check "+u.Check+" was dropped after the delivery; "+line)
 	} else if u.Hash == "" {
@@ -234,7 +254,7 @@ func (s *subject) readByAnother() []Reason {
 // checkEditors are the people and commits behind every change of the checks since the first delivery.
 func (s *subject) checkEditors() (changers []fact.Actor, by []*tree.Commit, err error) {
 	points, _ := s.points() // the caller knows that they were all read
-	by, last, err := s.t.CheckEditors(s.b, points[0].commit)
+	by, last, err := s.t.CheckEditors(s.b, points[0].commit, s.cameWith(points[0].commit))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -279,13 +299,33 @@ func (s *subject) comparedByConversion(u Unsettled) bool {
 			return false
 		}
 		named, ok := e.Approval.Compared.Checks[u.Check]
-		reader = strings.TrimSpace(e.Approval.Compared.Reader)
+		reader = e.Approval.Compared.Reader
 		return ok && named == asked
 	}) {
 		return false
 	}
 	owner := s.t.Landed().Converted.Author
-	return s.outside(owner) == nil || reader != "" && !strings.EqualFold(reader, owner.Login) && s.people.Humans[reader].UID != owner.UID && s.reviewedConversion()
+	return s.outside(owner) == nil || s.another(reader) && s.reviewedConversion()
+}
+
+// another: the record names a reader, and neither the owner that merged it nor whoever is known to have
+// done the work or changed the checks. The name is only claimed; a wrong one cannot be told from it.
+func (s *subject) another(reader string) bool {
+	owner := s.t.Landed().Converted.Author
+	hands := []fact.Actor{owner}
+	if points, _ := s.points(); len(points) > 0 {
+		who, _, _ := s.checkEditors() // of others nobody knows
+		hands = append(hands, who...)
+	}
+	for _, m := range s.work() {
+		hands = append(hands, m.authors...)
+	}
+	words := strings.FieldsFunc(reader, func(r rune) bool {
+		return r != '-' && r != '_' && r != '.' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	return reader != "" && s.people.Humans[reader].UID != owner.UID && !slices.ContainsFunc(hands, func(a fact.Actor) bool {
+		return a.Login != "" && slices.ContainsFunc(words, func(w string) bool { return strings.EqualFold(w, strings.TrimSuffix(a.Login, "[bot]")) })
+	})
 }
 
 // reviewedConversion: a reviewer who wrote neither the work, nor a check of it, nor the conversion
@@ -300,11 +340,24 @@ func (s *subject) reviewedConversion() bool {
 
 // mergedWithConversion: such an event is on record since the one conversion, which the owner merged.
 func (s *subject) mergedWithConversion(such func(*fact.Event) bool) bool {
+	return len(s.eventsOfConversion(such)) > 0
+}
+
+func (s *subject) eventsOfConversion(such func(*fact.Event) bool) (out []*fact.Event) {
 	git := s.t.Landed()
-	return git != nil && !git.Shallow && git.Converted != nil && s.wholeBoard() && slices.ContainsFunc(s.b.Events, func(e fact.Event) bool {
-		file, _, _ := strings.Cut(path.Base(e.Src), ":")
-		return such(&e) && file == "import.jsonl" && s.landedEvent(&e) && s.broughtBy(&e) == git.Converted
-	}) && s.ownersMerge(git.Converted, "") == nil
+	if git == nil || git.Shallow || git.Converted == nil || !s.wholeBoard() {
+		return nil
+	}
+	for i := range s.b.Events {
+		e := &s.b.Events[i]
+		if file, _, _ := strings.Cut(path.Base(e.Src), ":"); such(e) && file == "import.jsonl" && s.landedEvent(e) && s.broughtBy(e) == git.Converted {
+			out = append(out, e)
+		}
+	}
+	if len(out) == 0 || s.ownersMerge(git.Converted, "") != nil {
+		return nil
+	}
+	return out
 }
 
 // isSettling: the conversion's word that whoever merges it approves the checks of the brief.

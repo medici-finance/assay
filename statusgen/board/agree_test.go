@@ -25,6 +25,7 @@ func (some) Later(*tree.Brief) []string       { return nil }
 
 func (s some) AskedElsewhere(*tree.Brief) string               { return "" }
 func (s some) Answers(*tree.Brief) []cards.Answer              { return nil }
+func (s some) OpenActions(*tree.Brief) []tree.OpenAction       { return nil }
 func (s some) Design(*tree.Brief) (d *cards.Design, open bool) { return nil, false }
 
 // disagree is the briefs that wait for a person's yes on the board, and those with a card due.

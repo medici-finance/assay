@@ -121,4 +121,5 @@ The run record says which commit was read. When the neighbour is not public, it 
 somebody who knows the commit can check. Without the clone the check is could-not-check, and the brief
 stays held.
 
-`--sibling-root` is gone: to check several repositories together, repeat `--root`.
+`--sibling-root` is gone: `DESK_ROOTS` says where a clone lies that is not beside this one. To check several
+repositories together, repeat `--root`.

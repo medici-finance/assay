@@ -436,8 +436,10 @@ record says:
 
 An approval counts only when the person's own account closed the card or wrote the line. A comment that
 software posted on a person's behalf is refused by its author, whatever its text says, and so is an
-edited one. A name typed into a register entry (`authorized-by:`, `parked-by:`, `decided-by:`) needs the
-decision it links to. Held by `TestApprovalCannotBeTyped` and `TestDesignRecordIsOneRecordByItsHuman`.
+edited one. A name typed into `decided-by:` needs the decision that the record links to. One typed into
+`authorized-by:`, `parked-by:`, `authority:`, `rollback-approver:` or `declared-by:` needs that person's own
+word on the pull request that types it. Held by `TestApprovalCannotBeTyped`,
+`TestDesignRecordIsOneRecordByItsHuman` and `TestATypedNameDecidesNothing`.
 
 ## What this does *not* prove
 

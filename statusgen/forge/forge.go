@@ -48,11 +48,13 @@ type Need struct {
 	History  bool     // read the edits and the label log of Issues too
 	Edits    []int    // read these like Issues, and whether their text was edited
 	Labels   []int    // read these with their label log, and without their comments
+	Ended    []int    // read whether these are closed, by whom and as what, and their labels
 	Branches bool
 	Names    func(ref string) bool       // with Merged, read those that name one of these briefs like Merges
 	Hears    func(ref string) bool       // the same, like Told
 	Inside   func(merge string) []string // what a merge brought in, to ask who wrote it when a pull request names one that Hears
 	Cards    []string                    // read the sign-off cards, open or closed, whose title names one of these
+	Weighs   func(label string) bool     // whether it matters how this label was taken off; nil: it always does
 	Now      time.Time
 	Workflow bool // in a CI job: read with the job's own token, which reaches this repository only
 
@@ -100,12 +102,13 @@ func Load(ctx context.Context, n Need) *tree.Forge {
 }
 
 // usage adds up what the reads cost, so that somebody sees the forge's limit coming.
-type usage struct{ reads, silent, requests, left int }
+type usage struct{ reads, silent, requests, alone, left int }
 
 func (u *usage) add(raw []byte) {
 	var env struct {
 		Usage *struct {
 			Requests  int  `json:"requests"`
+			Alone     int  `json:"alone"`
 			Remaining *int `json:"remaining"`
 		} `json:"usage"`
 	}
@@ -114,7 +117,7 @@ func (u *usage) add(raw []byte) {
 		u.silent++
 		return
 	}
-	u.requests += env.Usage.Requests
+	u.requests, u.alone = u.requests+env.Usage.Requests, u.alone+env.Usage.Alone
 	if n := env.Usage.Remaining; n != nil && (u.left == 0 || *n+1 < u.left) {
 		u.left = *n + 1 // one more, so that 0 is "not said"
 	}
@@ -127,6 +130,9 @@ func (u usage) String() string {
 	s := fmt.Sprintf("the forge was asked with %d request(s) in %d read(s)", u.requests, u.reads)
 	if u.silent > 0 {
 		s = fmt.Sprintf("the forge was asked in %d read(s); %d of them did not say how many requests they took, the others took %d", u.reads, u.silent, u.requests)
+	}
+	if u.alone > 0 {
+		s += fmt.Sprintf("; %d item(s) were read one by one", u.alone)
 	}
 	if u.left > 0 {
 		s += fmt.Sprintf("; %d are left this hour", u.left-1)
@@ -253,7 +259,8 @@ func plain(why string) string {
 
 type reader struct {
 	Need
-	f *tree.Forge
+	f    *tree.Forge
+	held map[string]map[int]item // what a record gave already, by kind, flag and number
 }
 
 // lost notes that a whole read failed, and not only the answer about one thing.
@@ -295,15 +302,25 @@ func (r *reader) all(ctx context.Context) {
 	signOffs := r.signOffs(ctx)
 	signOffs = slices.Concat(signOffs, r.Edits)
 	r.Issues = append(slices.Clone(r.Issues), signOffs...)
-	r.items(ctx, "issue", "--issue", slices.Concat(r.Issues, r.Labels), r.issue)
+	r.record(ctx, "issue-record", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended))
+	r.items(ctx, "issue", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended), r.issue)
 	r.items(ctx, "comments", "--issue", r.Issues, r.issueComments)
-	r.items(ctx, "issue-states", "--issue", signOffs, r.states)
+	r.items(ctx, "issue-states", "--issue", slices.Concat(signOffs, r.Ended), r.states)
 	if r.History {
 		signOffs = r.Issues
 	}
-	r.history(ctx, signOffs, r.labels(ctx, slices.Concat(signOffs, r.Labels)))
+	open := slices.DeleteFunc(slices.Clone(r.Labels), func(n int) bool { // a label that the issue shows settles it
+		i := r.f.Issues[n]
+		return r.Weighs != nil && i != nil && slices.ContainsFunc(i.Labels, r.Weighs)
+	})
+	r.history(ctx, signOffs, r.labels(ctx, slices.Concat(signOffs, open)))
 	all := slices.Concat(r.PRs, r.Merges)
+	r.record(ctx, "change-record", "--change", all)
 	r.items(ctx, "change", "--change", all, r.change)
+	if open := slices.DeleteFunc(slices.Clone(r.PRs), func(n int) bool { return !r.either(n) }); len(open) > 1 &&
+		!slices.ContainsFunc(open, func(n int) bool { return r.f.Issues[n] != nil || r.f.PRs[n] != nil }) {
+		r.lost("change", "", r.f.Missing["change change "+strconv.Itoa(open[0])])
+	}
 	r.items(ctx, "comments", "--change", slices.Concat(r.PRs, r.Told), r.changeComments)
 	r.items(ctx, "reviews", "--change", all, r.reviews)
 	r.items(ctx, "change-trust", "--change", all, r.bodyHistory)
@@ -341,6 +358,7 @@ func (r *reader) toldBy(ctx context.Context) {
 			}
 		}
 	}
+	r.record(ctx, "change-record", "--change", nums)
 	r.items(ctx, "change", "--change", nums, r.change)
 	r.items(ctx, "comments", "--change", nums, r.changeComments)
 }
@@ -384,8 +402,17 @@ func (a account) actor() fact.Actor {
 	if strings.HasSuffix(strings.ToLower(a.Login), "[bot]") {
 		kind = "app"
 	}
+	if a.half() {
+		a.ID = 0
+	}
 	return fact.Actor{Login: a.Login, UID: a.ID, Kind: kind}
 }
+
+// half says that the forge gave a number and no name. Of a deleted account it gives neither.
+func (a account) half() bool { return a.Login == "" && a.ID != 0 }
+
+// errHalf fails the read of a whole list, because a later entry can change what an earlier one says.
+var errHalf = errors.New("the read gave an account by its number and not by its name")
 
 type change struct {
 	Number         int      `json:"number"`
@@ -495,9 +522,10 @@ func decode(raw []byte, env any, schema *int) error {
 }
 
 type item struct {
-	Repo     string `json:"repo"`
-	Number   int    `json:"number"`
-	Reason   string `json:"reason"`
+	Repo     string            `json:"repo"`
+	Number   int               `json:"number"`
+	Reason   string            `json:"reason"`
+	Failed   map[string]string `json:"failed"` // of a record: why it lacks one of its kinds
 	Comments *[]struct {
 		AuthorLogin string `json:"authorLogin"`
 		AuthorID    int64  `json:"authorId"`
@@ -560,6 +588,73 @@ type item struct {
 	} `json:"trust"`
 }
 
+// records names the kinds that one answer of a record holds.
+var records = map[string][]string{
+	"issue-record":  {"issue", "comments", "issue-states", "trust", "label-events"},
+	"change-record": {"change", "comments", "reviews", "change-trust"},
+}
+
+// record asks for several kinds at once and keeps the answers for items, which asks by itself for
+// what is not here: all of it where the read verb is older than the records, and a kind that no
+// answer holds, so that such a kind fails as a whole read does.
+func (r *reader) record(ctx context.Context, kind, flag string, nums []int) {
+	nums = slices.Compact(slices.Sorted(slices.Values(nums)))
+	if len(nums) < 2 {
+		return
+	}
+	args := []string{kind}
+	for _, n := range nums {
+		args = append(args, flag, r.Repo+"#"+strconv.Itoa(n))
+	}
+	var env struct {
+		Schema  int    `json:"schema"`
+		Items   []item `json:"items"`
+		Partial []item `json:"partial"`
+	}
+	raw, err := r.Run(ctx, "deskread", args...)
+	if err != nil || decode(raw, &env, &env.Schema) != nil {
+		return
+	}
+	if r.held == nil {
+		r.held = map[string]map[int]item{}
+	}
+	all := slices.Concat(env.Items, env.Partial)
+	for _, k := range records[kind] {
+		if !slices.ContainsFunc(env.Items, func(it item) bool { _, bad := it.Failed[k]; return !bad }) {
+			continue
+		}
+		for _, it := range all {
+			if !strings.EqualFold(it.Repo, r.Repo) {
+				continue
+			}
+			one := it
+			if why, bad := it.Failed[k]; bad {
+				one = item{Repo: it.Repo, Number: it.Number, Reason: cmp.Or(why, "the read gave no reason")}
+			} else if k == "label-events" && it.Reason == "" && r.asksAlone(it) {
+				continue
+			}
+			if r.held[k+flag] == nil {
+				r.held[k+flag] = map[int]item{}
+			}
+			r.held[k+flag][it.Number] = one
+		}
+	}
+}
+
+// asksAlone says that only the read of the label events tells the history: the record left it out, or
+// a label that weighs was taken off, and a record does not say whether by hand.
+func (r *reader) asksAlone(it item) bool {
+	if it.LabelEvents == nil {
+		return true
+	}
+	for _, e := range it.LabelEvents.Events {
+		if e.Removed && e.Via == "" && (e.Label == "" || r.Weighs == nil || r.Weighs(e.Label)) {
+			return true
+		}
+	}
+	return false
+}
+
 // items reads one kind for a whole set and hands each answer to take. Every number that got
 // no usable answer is named in Missing.
 func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take func(item) error) {
@@ -569,24 +664,39 @@ func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take 
 	nums = slices.Compact(slices.Sorted(slices.Values(nums)))
 	left := map[int]string{}
 	args := []string{kind}
+	var held []item
 	for _, n := range nums {
-		args = append(args, flag, r.Repo+"#"+strconv.Itoa(n))
 		left[n] = "the read answered nothing for it"
+		if it, ok := r.held[kind+flag][n]; ok {
+			held = append(held, it)
+			continue
+		}
+		args = append(args, flag, r.Repo+"#"+strconv.Itoa(n))
 	}
 	var env struct {
 		Schema  int    `json:"schema"`
 		Items   []item `json:"items"`
 		Partial []item `json:"partial"`
 	}
-	raw, err := r.Run(ctx, "deskread", args...)
-	if err == nil {
-		err = decode(raw, &env, &env.Schema)
+	var err error
+	if len(args) > 1 {
+		var raw []byte
+		if raw, err = r.Run(ctx, "deskread", args...); err == nil {
+			err = decode(raw, &env, &env.Schema)
+		}
 	}
 	if err != nil {
 		for n := range left {
 			left[n] = err.Error()
 		}
 		env.Items, env.Partial = nil, nil
+	}
+	for _, it := range held {
+		if it.Reason != "" {
+			env.Partial = append(env.Partial, it)
+		} else {
+			env.Items = append(env.Items, it)
+		}
 	}
 	for _, p := range env.Partial {
 		if _, asked := left[p.Number]; asked && strings.EqualFold(p.Repo, r.Repo) {
@@ -603,13 +713,25 @@ func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take 
 		}
 		delete(left, it.Number)
 	}
-	if len(left) == len(nums) && (err != nil || len(nums) > 1) {
+	// Of a number asked for as both, the answer to one of the two is always no; all sees whether both are.
+	sure := slices.DeleteFunc(slices.Clone(nums), r.either)
+	if len(left) == len(nums) && (err != nil || len(sure) > 1) {
 		r.lost(kind, "", left[nums[0]])
+	}
+	if n := slices.IndexFunc(nums, func(n int) bool { return strings.Contains(left[n], limitSpent) }); n >= 0 {
+		r.lost(kind, "", left[nums[n]])
 	}
 	for n, why := range left {
 		r.f.Missing[kind+" "+strings.TrimPrefix(flag, "--")+" "+strconv.Itoa(n)] = why
 	}
 }
+
+// limitSpent is in the reason of every item that was not read because the forge's limit is used up.
+// Such a run is cut off somewhere, so it counts as a whole read that failed.
+const limitSpent = "rate limit is used up"
+
+// either: nothing told whether this is an issue or a pull request, so it is asked for as both.
+func (r *reader) either(n int) bool { return slices.Contains(r.Issues, n) && slices.Contains(r.PRs, n) }
 
 var errNoAnswer = errors.New("the read returned no such field")
 
@@ -637,9 +759,13 @@ func comments(it item) (out tree.List[tree.Comment], err error) {
 	}
 	out = tree.Read[tree.Comment]()
 	for _, c := range *it.Comments {
+		who := account{c.AuthorLogin, c.AuthorID, c.AuthorType}
+		if who.half() {
+			return tree.List[tree.Comment]{}, errHalf
+		}
 		at, err1 := time.Parse(time.RFC3339, c.CreatedAt)
 		up, err2 := time.Parse(time.RFC3339, c.UpdatedAt)
-		m := tree.Comment{ID: c.DatabaseID, Author: account{c.AuthorLogin, c.AuthorID, c.AuthorType}.actor(),
+		m := tree.Comment{ID: c.DatabaseID, Author: who.actor(),
 			Body: c.Body, At: at, Edited: err1 != nil || err2 != nil || !up.Equal(at)}
 		if m.Edited && err2 == nil {
 			m.EditedAt = up
@@ -693,6 +819,9 @@ func (r *reader) reviews(it item) error {
 	var out []tree.Review
 	for _, v := range *it.Reviews {
 		at, err := time.Parse(time.RFC3339, v.SubmittedAt)
+		if err == nil && (account{Login: v.AuthorLogin, ID: v.AuthorID}).half() {
+			err = errHalf
+		}
 		if err != nil {
 			return err
 		}
@@ -737,6 +866,9 @@ func Briefs(body string) []fact.ID {
 // briefs are asked about only when they are named.
 func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Need {
 	n := Need{Repo: t.Repo, Now: t.Now}
+	if t.Config != nil {
+		n.Weighs = t.Config.AsksPerson
+	}
 	// A number may be padded on one side only, and reading one too many does no harm.
 	plain := func(id fact.ID) string { return id.Stream() + "/" + strings.TrimLeft(id.Num(), "0") }
 	open, told := map[string]bool{}, map[string]bool{}
@@ -807,6 +939,32 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 	if g := t.Landed(); g != nil && g.Converted != nil && g.Converted.PR > 0 {
 		n.PRs = append(n.PRs, g.Converted.PR)
 	}
+	if t.Base != nil {
+		for id, was := range t.Base.ByID { // a placeholder that left the board is no longer in its stream
+			b := t.ByID[id]
+			if b == nil {
+				if b = was; was.DecisionIssue > 0 { // where a person agrees that it goes
+					n.Issues = append(n.Issues, was.DecisionIssue)
+				}
+				if t.Git != nil { // and may have said no
+					for _, c := range t.Git.Delivered[id] {
+						behind(c, true)
+					}
+					for _, e := range was.Events {
+						if e.Delivery != nil {
+							behind(t.Landed().ByHash[e.Delivery.Merge], true)
+						}
+					}
+				}
+			}
+			if i := t.Issue(cmp.Or(b.Issues...)); i > 0 && was.OnBoard() && (b == was || b.Retired(was)) && (about == nil || about(b)) {
+				n.Ended = append(n.Ended, i)
+				if b.Gate != "human" && !b.Risk.Any() {
+					n.Labels = append(n.Labels, i)
+				}
+			}
+		}
+	}
 	for _, s := range t.Streams {
 		for _, b := range s.Briefs {
 			st := b.State.Status
@@ -815,7 +973,7 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 			}
 			for _, e := range slices.Concat(b.Gates, b.Feathers) {
 				if i := t.Issue(e.Ref); i > 0 {
-					n.Issues = append(n.Issues, i)
+					n.Issues, n.Ended = append(n.Issues, i), append(n.Ended, i)
 				}
 			}
 			if about != nil && !about(b) {
@@ -831,8 +989,9 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 			}
 			// Who did the work matters once somebody has answered every check, or the one that a consumer
 			// waits for, or judges a change of the brief.
-			covered, _ := b.State.Covered(b.Checks)
-			judged := t.Base != nil || covered == fact.Pass || slices.Contains(named, b) ||
+			run := slices.DeleteFunc(slices.Clone(b.Checks), func(c fact.Check) bool { return c.Class == "human" })
+			covered, _ := b.State.Covered(run) // what only a person answers is asked on the card
+			judged := t.Base != nil || covered == fact.Pass || len(run) == 0 && len(b.Checks) > 0 || slices.Contains(named, b) ||
 				slices.ContainsFunc(b.Handoffs, func(h fact.Handoff) bool { return b.State.Result[h.Contract].Result == fact.Pass })
 			// A person may say no where the work came in, so that is read wherever a word of theirs, or a run,
 			// can count.
@@ -910,6 +1069,15 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 					}
 				}
 			}
+			if judged && (st == fact.Implemented || st == fact.Verified) { // a change of its fields since needs a review
+				if first := t.FirstDelivery(b); first != nil {
+					edits, _ := t.PageEdits(b, first)
+					for _, e := range edits {
+						behind(e.Landing, false)
+						inside(e.Landing)
+					}
+				}
+			}
 			if was != nil && t.Git != nil { // who changes the page, when it takes somebody else's word
 				if c := t.Git.Touched[b.Path]; c != nil && t.Landed().ByHash[c.Hash] == nil {
 					n.Commits = append(n.Commits, c.Hash)
@@ -946,13 +1114,23 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 						landed = append(landed, cmp.Or(t.Landed().ByHash[e.Delivery.Merge], t.Landed().Carrier(e)))
 					}
 				}
-				if judged && b.Gate != "human" && !b.Risk.Any() { // another agent may approve what they made of its checks
+				var came func([]fact.Check) error
+				read := slices.ContainsFunc(b.Events, func(e fact.Event) bool {
+					if e.Approval != nil && e.Approval.Earlier != nil {
+						came = func([]fact.Check) error { return nil }
+					}
+					return e.Approval != nil && e.Approval.Compared != nil && e.Approval.Compared.Reader != ""
+				}) // its checks count with a reviewer who made none of them
+				if judged && (read || came != nil) { // the reviewer of the conversion counts too, if none of it is theirs
+					inside(t.Landed().Converted)
+				}
+				if judged && (read || came != nil || b.Gate != "human" && !b.Risk.Any()) { // another agent may approve what they made of its checks
 					first := -1
 					for _, c := range landed {
 						first = max(first, slices.Index(chain, c))
 					}
 					if first >= 0 {
-						by, _, _ := t.CheckEditors(b, chain[first]) // the gate finds the same error and says so
+						by, _, _ := t.CheckEditors(b, chain[first], came) // the gate finds the same error and says so
 						for _, c := range by {
 							n.Commits = append(n.Commits, c.Hash)
 						}

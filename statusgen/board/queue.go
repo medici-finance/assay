@@ -2,6 +2,7 @@ package board
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -96,6 +97,8 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 			}
 		}
 	}
+	nextDoor, unread := b.t.NextDoor()
+	b.Beside = len(unread) > 0
 	for _, d := range b.Decisions {
 		br := d.brief
 		status := br.State.Status
@@ -116,6 +119,13 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 		for _, h := range d.Holds { // the sign-off card settles its own, after the work
 			d.Reasons = append(d.Reasons, Reason{Code: OnHold, State: fact.Fail, Ref: h.Ruling, Detail: h.Why, Advisory: h.OnCard})
 		}
+		if open(status) && br.DecisionIssue > 0 {
+			for _, r := range b.gate.Ruled(br.ID).Reasons {
+				if r.Code == "approval-refused" {
+					hold(OnHold, fact.Fail, fmt.Sprintf("#%d", br.DecisionIssue), r.Detail)
+				}
+			}
+		}
 		if br.HomedIn != "" {
 			hold(HomedElsewhere, fact.Fail, br.HomedIn, "")
 		}
@@ -124,6 +134,8 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 				hold(Delivered, fact.Fail, ref, "")
 			} else if why := unproven[br.ID]; why != "" {
 				d.Reasons = append(d.Reasons, Reason{Code: Unproven, State: fact.Unknown, Detail: why, Owner: "operator"})
+			} else if at := nextDoor[br.ID]; len(at) > 0 && status == fact.Todo {
+				hold(NextDoor, fact.Fail, at[0].Name(), "")
 			}
 		}
 		if branch := b.Claims.Branch[br.ID]; branch != "" {

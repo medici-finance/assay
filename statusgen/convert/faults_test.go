@@ -77,7 +77,7 @@ func TestWhatAListDoes(t *testing.T) {
 		{"read, and the reader says hold", nil, []Rewrite{changeTo("make y", verdict("hold"))}},
 		{"read, and the reader says wrong", nil, []Rewrite{changeTo("make y", verdict("wrong"))}},
 		{"read, and the reader says none", nil, []Rewrite{changeTo("make y", verdict("none"))}},
-		{"waits for its owner", nil, []Rewrite{changeTo("make y", func(e *Rewrite) { e.Waits = true })}},
+		{"waits for its owner", nil, []Rewrite{changeTo("make y", func(e *Rewrite) { e.Asks = true })}},
 		{"the last that fits counts", nil, []Rewrite{changeTo("make y"), changeTo("make z"), changeTo("make q", verdict("hold"))}},
 		{"nobody could say", nil, []Rewrite{changeTo("", func(e *Rewrite) { e.Do = "stuck" })}},
 		{"nobody could say, then somebody did", nil, []Rewrite{changeTo("", func(e *Rewrite) { e.Do = "stuck" }), changeTo("make y")}},

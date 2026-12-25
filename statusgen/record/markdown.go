@@ -192,6 +192,85 @@ func keepCells(raw string, s *tree.Stream) (string, error) {
 	return next, err
 }
 
+// rendered is a README as Readmes writes it. A table kept by hand stays as it is.
+func rendered(raw string, s *tree.Stream) (string, error) {
+	switch {
+	case s.Native:
+		next, _, err := Readme(raw, s)
+		return next, err
+	case s.Board == "generated":
+		return keepCells(raw, s)
+	}
+	return raw, nil
+}
+
+// Edited are the lines of a generated brief table that are not in was and do not say what the briefs
+// say, and the rows that now lacks: each by its number, or else as it stands. A line that nobody
+// touched may be behind: the next rendering brings it up to date.
+func Edited(was, now string, s *tree.Stream) (out []string, err error) {
+	table := func(raw string) string {
+		from, to, _ := board(raw)
+		if from < 0 {
+			return ""
+		}
+		return raw[from:to]
+	}
+	before, after := table(was), table(now)
+	if before == after {
+		return nil, nil
+	}
+	next, err := rendered(now, s)
+	if err != nil {
+		return nil, err
+	}
+	old := map[string]int{}
+	for l := range strings.Lines(before) {
+		old[strings.TrimSpace(l)]++
+	}
+	oldHead, had := rows(before)
+	names, want := rows(table(next))
+	head, _ := rows(after)
+	key := slices.Index(head, "#")
+	says := func(head, row []string, name string) string {
+		i := slices.IndexFunc(head, func(h string) bool { return strings.EqualFold(h, name) })
+		if i < 0 || i >= len(row) || row[i] == "—" {
+			return ""
+		}
+		return strings.Replace(row[i], "](./", "](", 1)
+	}
+	seen, mine := map[string]int{}, map[string]bool{}
+	for l := range strings.Lines(after) {
+		l = strings.TrimSpace(l)
+		c, num := fact.Cells(l), ""
+		if fact.IsRow(l) && key >= 0 && key < len(c) {
+			num = c[key]
+		}
+		seen[num]++
+		kept := old[l] > 0
+		old[l]--
+		switch {
+		case l == "" || strings.Trim(l, "|-: ") == "" && num != "" || slices.Equal(c, names):
+		case kept && slices.Equal(head, oldHead):
+		case want[num] == nil || len(c) != len(head) || slices.ContainsFunc(names, func(n string) bool { return says(head, c, n) != says(names, want[num], n) }):
+			out = append(out, cmp.Or(num, l))
+		default:
+			mine[num] = true
+		}
+	}
+	for num := range mine {
+		if seen[num] > 1 {
+			out = append(out, num)
+		}
+	}
+	for num := range had {
+		if seen[num] == 0 && want[num] != nil {
+			out = append(out, num)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
 // HistoryPath is the log of state changes the board job kept.
 const HistoryPath = "docs/streams/.history.jsonl"
 
@@ -268,13 +347,7 @@ func (w *Writer) History() (int, error) {
 // not ok when the README differs from the old one in anything else than what Readmes renders and the
 // cells of a brief that moves forward.
 func Moves(was, now string, s *tree.Stream) (ids []fact.ID, ok bool) {
-	var err error
-	switch {
-	case s.Native:
-		was, _, err = Readme(was, s)
-	case s.Board == "generated":
-		was, err = keepCells(was, s)
-	}
+	was, err := rendered(was, s)
 	if err != nil || s.Native || was == now {
 		return nil, err == nil && was == now
 	}

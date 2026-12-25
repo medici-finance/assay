@@ -2,6 +2,7 @@ package deskkit
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,15 +12,25 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/forgeread/adapters/pager"
 )
 
-// ItemBatchSize is how many items one query asks for.
-const ItemBatchSize = 50
+// ItemBatchSize is the most items that one query asks for.
+const ItemBatchSize = 100
+
+// BatchSize is how many items one query of a kind asks for. A change record holds the whole text of
+// a change and of all that was said on it, and the forge cuts large answers off.
+func BatchSize(kind ItemKind) int {
+	if kind == ItemChangeRecord {
+		return 50
+	}
+	return ItemBatchSize
+}
 
 // itemBatchTries is how many requests in a row may go without an answer before the forge counts as
-// down and the rest of the items are given up: 50 items halved four times.
+// down and the rest of the items are given up: 100 items halved four times.
 const itemBatchTries = 31
 
 // ItemKind is one read of one issue or change that many items can share a query for.
@@ -34,9 +45,30 @@ const (
 	ItemChangeComments ItemKind = "change comments"
 	ItemChangeTrust    ItemKind = "change trust"
 	ItemReviews        ItemKind = "reviews"
+	ItemIssueEdit      ItemKind = "issue edit"
+	ItemChangeEdit     ItemKind = "change edit"
+	ItemLabelMarks     ItemKind = "label marks"
+	ItemChangeCommits  ItemKind = "change commits"
+	ItemIssueRecord    ItemKind = "issue record"
+	ItemChangeRecord   ItemKind = "change record"
 )
 
-// ItemRead is the answer for one item: the field of its kind, or Err.
+// Parts are the kinds that a record holds, so that one query asks for all of them. Any other kind
+// is its own only part.
+func (k ItemKind) Parts() []ItemKind {
+	switch k {
+	case ItemIssueRecord:
+		return []ItemKind{ItemIssue, ItemIssueComments, ItemIssueStates, ItemIssueEdit, ItemLabelMarks}
+	case ItemChangeRecord:
+		return []ItemKind{ItemChange, ItemChangeComments, ItemReviews, ItemChangeEdit}
+	}
+	return []ItemKind{k}
+}
+
+func (k ItemKind) record() bool { return len(k.Parts()) > 1 }
+
+// ItemRead is the answer for one item: the field of its kind, or Err. A record has the fields of its
+// parts, and Failed says why a part is not there.
 //
 // The Change of a batch leaves out what its query does not select: NodeID, BaseSHA, UpdatedAt,
 // Labels, Mergeable and MergeStateStatus.
@@ -47,11 +79,50 @@ type ItemRead struct {
 	States   *IssueStateHistory
 	Change   *PullRequest
 	Reviews  []Review
+	Labels   *LabelHistory // without Via; nil where only IssueLabelHistory can tell
+	Commits  *ChangeCommits
+	Failed   map[ItemKind]error
 	Err      error
+
+	unnamed []gqlCommit // of Commits, whose accounts are still to be found
 }
 
-// ReadItem reads one item by the operation of its kind.
+// take puts the answer of one part into a record.
+func (r *ItemRead) take(part ItemKind, p ItemRead) {
+	if p.Err != nil {
+		if r.Failed == nil {
+			r.Failed = map[ItemKind]error{}
+		}
+		r.Failed[part] = p.Err
+		return
+	}
+	r.Issue, r.Comments, r.Trust = cmp.Or(r.Issue, p.Issue), append(r.Comments, p.Comments...), cmp.Or(r.Trust, p.Trust)
+	r.States, r.Change, r.Reviews = cmp.Or(r.States, p.States), cmp.Or(r.Change, p.Change), append(r.Reviews, p.Reviews...)
+	r.Labels = cmp.Or(r.Labels, p.Labels)
+}
+
+// spent is the error that says that the forge's limit is used up, or nil.
+func (r ItemRead) spent() error {
+	for _, err := range append(slices.Collect(maps.Values(r.Failed)), r.Err) {
+		if ForgeLimitSpent(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReadItem reads one item by the operation of its kind, and a record by those of its parts.
 func ReadItem(f Forge, repo ForgeRepo, kind ItemKind, number int) (r ItemRead) {
+	if kind.record() {
+		for _, part := range kind.Parts() {
+			if err := r.spent(); err != nil {
+				r.take(part, ItemRead{Err: err})
+				continue
+			}
+			r.take(part, ReadItem(f, repo, part, number))
+		}
+		return r
+	}
 	switch kind {
 	case ItemIssue:
 		r.Issue, r.Err = f.GetIssueTyped(repo, number, TargetIssue)
@@ -69,6 +140,18 @@ func ReadItem(f Forge, repo ForgeRepo, kind ItemKind, number int) (r ItemRead) {
 		r.Change, r.Err = f.GetPullRequest(repo, number)
 	case ItemReviews:
 		r.Reviews, r.Err = f.ReviewsAtHead(repo, number)
+	case ItemIssueEdit, ItemChangeEdit:
+		read := f.IssueTrustEvents
+		if kind == ItemChangeEdit {
+			read = f.PRTrustEvents
+		}
+		if r.Trust, r.Err = read(repo, number); r.Trust != nil {
+			r.Trust = &TrustPayload{BodyEdited: r.Trust.BodyEdited, BodyHistoryKnown: r.Trust.BodyHistoryKnown}
+		}
+	case ItemLabelMarks:
+		// Whoever needs this history asks for it: it takes a request, and few of them matter.
+	case ItemChangeCommits:
+		r.Commits, r.Err = f.ListChangeCommits(repo, number)
 	default:
 		r.Err = Refused("no read of the kind " + string(kind))
 	}
@@ -101,7 +184,7 @@ func (r *readOnlyForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) 
 	return ReadItems(r.inner, repo, kind, numbers)
 }
 
-// ReadItems reads one kind for at most ItemBatchSize items of one repository. Every number asked
+// ReadItems reads one kind for at most BatchSize items of one repository. Every number asked
 // for is in the answer. What it holds is what ReadItem gives for that item: an item that one page
 // cannot hold, or whose account the query describes too little, is read again by ReadItem.
 func ReadItems(f Forge, repo ForgeRepo, kind ItemKind, numbers []int) map[int]ItemRead {
@@ -110,12 +193,13 @@ func ReadItems(f Forge, repo ForgeRepo, kind ItemKind, numbers []int) map[int]It
 	switch {
 	case !ValidRepoSlug(repo.Slug()):
 		return refuse(fmt.Sprintf("%q is not one owner/name", repo.Slug()))
-	case len(numbers) > ItemBatchSize:
-		return refuse(fmt.Sprintf("%d items are more than one query asks for (%d)", len(numbers), ItemBatchSize))
+	case len(numbers) > BatchSize(kind):
+		return refuse(fmt.Sprintf("%d items are more than one query asks for (%d)", len(numbers), BatchSize(kind)))
 	case len(numbers) > 0 && (numbers[0] <= 0 || int64(numbers[len(numbers)-1]) > 1<<31-1):
 		return refuse("an item number is out of range")
 	}
-	if _, known := itemBatchKinds[kind]; known && len(numbers) > 1 && CanBatchItems(f) {
+	_, known := itemBatchKinds[kind.Parts()[0]]
+	if known && (len(numbers) > 1 || kind.record() && len(numbers) > 0) && CanBatchItems(f) {
 		return f.(itemBatchReader).itemBatch(repo, kind, numbers)
 	}
 	out := map[int]ItemRead{}
@@ -142,9 +226,11 @@ const (
 	// Asks for fewer threads than PRTrustQuery: the forge charges for what a query may return.
 	itemChangeTrustSelection = `lastEditedAt comments(first:100){` + itemEvents + `} reviews(first:100){` + itemPage + ` nodes{submittedAt lastEditedAt author{` + itemActor + `}}} reviewThreads(first:20){` + itemPage + ` nodes{comments(first:30){` + itemEvents + `}}}`
 	itemEvents               = itemPage + ` nodes{createdAt lastEditedAt author{` + itemActor + `}}`
+
+	itemLabelEvent = `{createdAt actor{` + itemActor + `} label{name updatedAt}}`
 )
 
-// itemBatchKind is one row of the table: what is asked of each item, which lists must be in the
+// itemBatchKind is one row of the table: what is asked of each item, all lists that must be in the
 // answer, and how it reads. read says false when only ReadItem can tell.
 type itemBatchKind struct {
 	field, selection string
@@ -164,13 +250,22 @@ var itemBatchKinds = map[ItemKind]itemBatchKind{
 		nil, itemReadChange},
 	ItemReviews: {"pullRequest", `reviews(first:100){` + itemPage + ` nodes{url state body submittedAt commit{oid} author{` + itemActor + `}}}`,
 		[]string{"reviews"}, itemReadReviews},
+	ItemIssueEdit:  {"issue", `lastEditedAt`, nil, itemReadEdit},
+	ItemChangeEdit: {"pullRequest", `lastEditedAt`, nil, itemReadEdit},
+	ItemLabelMarks: {"issue", `marks:timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){` + itemPage + ` nodes{__typename ...on LabeledEvent` + itemLabelEvent + ` ...on UnlabeledEvent` + itemLabelEvent + `}}`,
+		[]string{"marks"}, itemReadMarks},
+	ItemChangeCommits: {"pullRequest", `commits(first:100){totalCount ` + itemPage + ` nodes{commit{` + commitSelection + `}}}`,
+		[]string{"commits"}, itemReadCommits},
 }
 
 // itemBatchQuery is one fixed text per kind, with a slot for every item; an unused slot is skipped.
 func itemBatchQuery(kind ItemKind) string {
-	k := itemBatchKinds[kind]
+	k := itemBatchKinds[kind.Parts()[0]]
+	for _, part := range kind.Parts()[1:] {
+		k.selection += " " + itemBatchKinds[part].selection
+	}
 	var vars, fields strings.Builder
-	for i := range ItemBatchSize {
+	for i := range BatchSize(kind) {
 		fmt.Fprintf(&vars, ",$n%d:Int!,$use%d:Boolean!", i, i)
 		fmt.Fprintf(&fields, "a%d:%s(number:$n%d)@include(if:$use%d){...item} ", i, k.field, i, i)
 	}
@@ -197,22 +292,50 @@ type errAsk struct{ error }
 
 func (e errAsk) Unwrap() error { return e.error }
 
+// errAlone says that the forge takes no shared query, whatever its size.
+type errAlone struct{ error }
+
+func (e errAlone) Unwrap() error { return e.error }
+
+// readAlone is the own read of an item that a shared answer did not give whole.
+func (g *GitHubForge) readAlone(repo ForgeRepo, kind ItemKind, n int) ItemRead {
+	forgeAlone.Add(1)
+	return ReadItem(g, repo, kind, n)
+}
+
 // itemBatch halves a request that the forge could not finish, down to single reads, so an item that
 // is too much for the forge costs only itself. n items take at most 2n-1 requests, plus the own read
 // of each item that a shared answer does not hold. The wide requests go first: one answer shows that the forge is up.
+// When the forge refuses the shared query itself, every item is read alone, unless the first three get no answer either.
 func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) map[int]ItemRead {
 	if g.onlyRepo != "" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {
 		return itemFailures(numbers, Refused("this read serves only "+g.onlyRepo+"; "+repo.Slug()+" is another repository"))
 	}
 	out := map[int]ItemRead{}
 	answered := false
+	alone := func(numbers []int) {
+		for i, n := range numbers {
+			one := g.readAlone(repo, kind, n)
+			out[n] = one
+			answered = answered || one.Err == nil && slices.ContainsFunc(kind.Parts(), func(p ItemKind) bool {
+				return p != ItemLabelMarks && one.Failed[p] == nil // the marks are never asked for alone
+			})
+			if err := one.spent(); err != nil {
+				maps.Copy(out, itemFailures(numbers[i+1:], Unverifiable("could-not-check: "+string(kind)+" of "+repo.Slug()+": "+ForgeLimitSpentText, err)))
+				return
+			} else if !answered && i == 2 {
+				maps.Copy(out, itemFailures(numbers[i+1:], cmp.Or(one.Err, one.Failed[kind.Parts()[0]])))
+				return
+			}
+		}
+	}
 	for queue, sent := [][]int{numbers}, 1; len(queue) > 0; sent++ {
 		group := queue[0]
 		queue = queue[1:]
 		var got map[int]ItemRead
 		var err error
-		if len(group) == 1 {
-			one := ReadItem(g, repo, kind, group[0])
+		if len(group) == 1 && !kind.record() {
+			one := g.readAlone(repo, kind, group[0])
 			got = map[int]ItemRead{group[0]: one}
 			answered = answered || one.Err == nil
 			if ForgeLimitSpent(one.Err) {
@@ -223,17 +346,60 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 		}
 		maps.Copy(out, got)
 		var again errAsk
+		var refused errAlone
 		switch {
+		case errors.As(err, &refused):
+			alone(slices.Concat(append([][]int{group}, queue...)...))
+			queue = nil
+		case errors.As(err, &again) && len(group) == 1:
+			alone(group)
 		case errors.As(err, &again) && (answered || sent < itemBatchTries):
 			queue = append(queue, group[:len(group)/2], group[len(group)/2:])
 		case err != nil:
 			for _, rest := range append(queue, group) {
 				maps.Copy(out, itemFailures(rest, err))
 			}
+			g.nameCommits(repo, kind, out)
 			return out
 		}
 	}
+	g.nameCommits(repo, kind, out)
 	return out
+}
+
+// nameCommits finds the accounts of the commits that a shared answer listed. A change with a commit
+// whose accounts were not found is read by itself.
+func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]ItemRead) {
+	var all []gqlCommit
+	for _, n := range slices.Sorted(maps.Keys(out)) {
+		all = append(all, out[n].unnamed...)
+	}
+	if len(all) == 0 {
+		return
+	}
+	by, spent := g.commitAccounts(repo, all)
+	for n, read := range out {
+		if len(read.unnamed) == 0 {
+			continue
+		}
+		whole := true
+		for _, c := range read.unnamed {
+			who, ok := by[c.Oid]
+			whole = whole && ok
+			read.Commits.SHAs, read.Commits.Commits = append(read.Commits.SHAs, who.SHA), append(read.Commits.Commits, who)
+		}
+		switch {
+		case whole:
+			read.unnamed = nil
+		case spent != nil:
+			read = ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", kind, repo.Slug(), n, ForgeLimitSpentText), spent)}
+		default:
+			if read = g.readAlone(repo, kind, n); spent == nil {
+				spent = read.spent()
+			}
+		}
+		out[n] = read
+	}
 }
 
 // itemGroup sends one query. An error is about all of the items.
@@ -245,7 +411,7 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 
 	vars := map[string]any{"owner": repo.Owner, "name": repo.Name}
 	at := map[string]int{}
-	for i := range ItemBatchSize {
+	for i := range BatchSize(kind) {
 		n := 0
 		if i < len(numbers) {
 			n = numbers[i]
@@ -270,9 +436,9 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		case ghReadClass(err) == pager.Transient || IsForgeBodyOverCap(err):
 			return nil, errAsk{fail("the forge did not finish the answer", err)}
 		}
-		return nil, fail("the read failed", err)
+		return nil, errAlone{fail("the read failed", err)}
 	}
-	broken := map[int]string{}
+	broken := map[int]map[string]string{} // of an item, the field that an error is about: "" for all
 	for _, e := range wire.Errors {
 		if rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
 			return nil, fail(spent+": "+e.Message, nil)
@@ -282,16 +448,25 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		if len(e.Path) == 1 && e.Path[0] == "repository" {
 			return nil, fail("the forge does not give the repository: "+e.Message, nil)
 		}
-		n := 0
+		n, field := 0, ""
 		if len(e.Path) > 1 && e.Path[0] == "repository" {
 			slot, _ := e.Path[1].(string)
 			n = at[slot]
+			if len(e.Path) > 2 {
+				field, _ = e.Path[2].(string)
+			}
 		}
 		if n == 0 {
 			// It does not say which item it is about, so it is about all of them.
 			return nil, errAsk{fail("the forge answered with an error: "+e.Message, nil)}
 		}
-		broken[n] = e.Message
+		if broken[n] == nil {
+			broken[n] = map[string]string{}
+		}
+		if !slices.ContainsFunc(kind.Parts(), func(k ItemKind) bool { return slices.Contains(itemBatchKinds[k].lists, field) }) {
+			field = ""
+		}
+		broken[n][field] = e.Message
 	}
 
 	home := string(wire.Data.Repository["nameWithOwner"]) // not repo itself: a renamed one says its new name
@@ -307,7 +482,7 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 				NameWithOwner json.RawMessage `json:"nameWithOwner"`
 			} `json:"repository"`
 		}
-		if why, bad := broken[n]; bad {
+		if why, bad := broken[n][""]; bad {
 			lost(why)
 			continue
 		} else if len(raw) == 0 || string(raw) == "null" {
@@ -317,21 +492,48 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 			lost("the forge answered for another number or repository")
 			continue
 		}
-		more, err := cutShort(raw, itemBatchKinds[kind].lists)
-		if err != nil {
-			lost(err.Error())
-			continue
-		}
-		read, whole := ItemRead{}, false
-		if !more {
-			read, whole = itemBatchKinds[kind].read(repo, n, raw)
-		}
-		if !whole {
-			read = ReadItem(g, repo, kind, n)
+		read := ItemRead{}
+		for _, part := range kind.Parts() {
+			one := g.partOf(repo, part, n, raw, broken[n])
+			if !kind.record() {
+				read = one
+			} else {
+				read.take(part, one)
+			}
 		}
 		out[n] = read
 	}
 	return out, nil
+}
+
+// partOf reads one part of an item out of a shared answer, or alone where the answer cannot tell.
+func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawMessage, broken map[string]string) ItemRead {
+	k := itemBatchKinds[part]
+	lost := func(why string) ItemRead {
+		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, why), nil)}
+	}
+	for _, l := range k.lists {
+		why, bad := broken[l]
+		switch {
+		case bad && part == ItemLabelMarks: // the label of an event may be gone, and only the own read says so
+			return ItemRead{}
+		case bad:
+			return lost(why)
+		}
+	}
+	more, err := cutShort(raw, k.lists)
+	if err != nil {
+		return lost(err.Error())
+	}
+	if !more {
+		if read, whole := k.read(repo, n, raw); whole {
+			return read
+		}
+	}
+	if part == ItemLabelMarks {
+		return ItemRead{}
+	}
+	return g.readAlone(repo, part, n)
 }
 
 // cutShort says whether any list in an item goes on after its page. A list that is absent, or that
@@ -381,8 +583,8 @@ func cutShort(raw json.RawMessage, lists []string) (more bool, err error) {
 		}
 		return nil
 	}
-	for key, v := range item {
-		if err := walk(key, v); err != nil {
+	for _, l := range lists {
+		if err := walk(l, item[l]); err != nil {
 			return false, err
 		}
 	}
@@ -511,4 +713,77 @@ func itemReadReviews(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 			State: r.State, CommitID: r.Commit.Oid, Body: r.Body, SubmittedAt: r.SubmittedAt})
 	}
 	return ItemRead{Reviews: out}, true
+}
+
+func itemReadEdit(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
+	var w struct{ LastEditedAt json.RawMessage }
+	if json.Unmarshal(raw, &w) != nil || len(w.LastEditedAt) == 0 {
+		return ItemRead{}, false
+	}
+	var at *string
+	if json.Unmarshal(w.LastEditedAt, &at) != nil {
+		return ItemRead{}, false
+	}
+	trust := &TrustPayload{BodyHistoryKnown: true}
+	if at != nil {
+		var err error
+		if trust.BodyEdited, err = time.Parse(time.RFC3339, *at); err != nil || trust.BodyEdited.IsZero() {
+			return ItemRead{}, false
+		}
+	}
+	return ItemRead{Trust: trust}, true
+}
+
+// itemReadMarks takes the name of a label only where it is the one that the label had then: the
+// forge gives the name of today, and when the label was last changed.
+func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
+	var w struct {
+		Marks struct {
+			Nodes []struct {
+				Typename  string `json:"__typename"`
+				CreatedAt string
+				Actor     *gqlActor
+				Label     *struct{ Name, UpdatedAt string }
+			}
+		}
+	}
+	if json.Unmarshal(raw, &w) != nil {
+		return ItemRead{}, false
+	}
+	out := &LabelHistory{Complete: true}
+	for _, e := range w.Marks.Nodes {
+		by, ok := e.Actor.account()
+		if !ok || e.Label == nil || e.Label.Name == "" || e.Typename != "LabeledEvent" && e.Typename != "UnlabeledEvent" {
+			return ItemRead{}, false
+		}
+		at, err1 := time.Parse(time.RFC3339, e.CreatedAt)
+		changed, err2 := time.Parse(time.RFC3339, e.Label.UpdatedAt)
+		if err1 != nil || err2 != nil || !changed.Before(at) {
+			return ItemRead{}, false
+		}
+		out.Events = append(out.Events, LabelEvent{Name: e.Label.Name, AppliedBy: by.Login, AppliedByID: by.ID, CreatedAt: e.CreatedAt, Removed: e.Typename == "UnlabeledEvent"})
+	}
+	return ItemRead{Labels: out}, true
+}
+
+func itemReadCommits(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
+	var w struct {
+		Commits struct {
+			TotalCount *int
+			Nodes      []struct{ Commit *gqlCommit }
+		}
+	}
+	if json.Unmarshal(raw, &w) != nil || w.Commits.TotalCount == nil || *w.Commits.TotalCount != len(w.Commits.Nodes) {
+		return ItemRead{}, false
+	}
+	read := ItemRead{Commits: &ChangeCommits{SHAs: []string{}, Commits: []CommitAccounts{}, Complete: true}}
+	seen := map[string]bool{}
+	for _, n := range w.Commits.Nodes {
+		if n.Commit == nil || !fullSHARe.MatchString(n.Commit.Oid) || seen[n.Commit.Oid] {
+			return ItemRead{}, false
+		}
+		seen[n.Commit.Oid] = true
+		read.unnamed = append(read.unnamed, *n.Commit)
+	}
+	return read, true
 }

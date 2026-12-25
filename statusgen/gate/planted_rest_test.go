@@ -28,7 +28,7 @@ func TestTextThatReadsAsItWasTyped(t *testing.T) {
 		"approve x/1": true, "approve x/1\n\napprove x/1 design": true, "approve x/1\nRuling-Subject: x/1@1 card=none": true,
 		"    approve x/1": false, "approve x/1 delivery if it holds": false, "approve x/1\nthank you": false,
 	} {
-		if New(w.Tree).alone(body, nil) != want {
+		if New(w.Tree).alone(&tree.Comment{Body: body}, nil) != want {
 			t.Errorf("%q alone: not %v", body, want)
 		}
 	}

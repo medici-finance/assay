@@ -26,6 +26,7 @@ const (
 	OnHold         Code = "on-hold"
 	Delivered      Code = "delivered-not-recorded"
 	Unproven       Code = "merge-unproven"
+	NextDoor       Code = "merged-next-door"
 	Claimed        Code = "claimed"
 	Environment    Code = "environment"
 	AwaitingReply  Code = "awaiting-issue-reply"
@@ -142,6 +143,7 @@ type Board struct {
 	Reruns    []Rerun     `json:"reruns,omitempty"`
 	Intake    Intake      `json:"intake"`
 	Unlanded  string      `json:"deliveries_unknown,omitempty"` // why landed work may be missing from Owed
+	Beside    bool        `json:"next_door_unknown,omitempty"`  // some registered repository was not searched
 
 	t    *tree.Tree
 	gate judge

@@ -15,7 +15,7 @@ import (
 
 // statusSections is STATUS.md, in order. A section that writes nothing is left out.
 var statusSections = []func(*Board, *md){
-	header, rollup, parked, nextUp, deliveryWaits, rerunSection, driveSections, recordOwed,
+	header, rollup, parked, nextUp, deliveryWaits, rerunSection, waitingChecks, driveSections, recordOwed,
 	intakeQueue, onlyYou, awaitingQueues, signedOffAnyway, gateAge, findings, totals, problems,
 }
 
@@ -188,6 +188,7 @@ var heldLines = []struct {
 	{HomedElsewhere, "Homed in another repository; start them there"},
 	{Delivered, "Already landed but still open on the board; see below"},
 	{Unproven, "A merge names it but does not prove it landed; an operator checks the merge"},
+	{NextDoor, "A change in another repository says it is work on it; read what it covers, then record the delivery, or cite it as partial"},
 	{Finding, "Held by an open finding"},
 	{QueueBreached, "Measure a queue that is over its limit; drain it first"},
 	{NoBrief, "Listed with no brief file"},
@@ -203,6 +204,9 @@ func nextUp(b *Board, w *md) {
 	}
 	if b.Unlanded != "" {
 		w.note("**COULD NOT CHECK — landed work:** %s, so a brief below may already have landed in a pull request that names it only in its body.", b.Unlanded)
+	}
+	if b.Beside {
+		w.note("**COULD NOT CHECK — work next door:** not every repository that this one registers could be searched here, so a brief below may already have landed in one of them. `statusgen lint landed --all` says which.")
 	}
 	for _, r := range b.Drives.Refused {
 		w.note("**DRIVE NOT APPLIED — %s.** No score below carries it.", r)
@@ -308,6 +312,33 @@ func deliveryWaits(b *Board, w *md) {
 	}, rows)
 }
 
+type waitingCheck struct {
+	b *tree.Brief
+	c fact.Check
+}
+
+// waitingChecks names them in finished briefs too: those stay finished, and nobody runs the check.
+func waitingChecks(b *Board, w *md) {
+	var rows []waitingCheck
+	for _, d := range b.Decisions {
+		for _, c := range d.brief.Checks {
+			if c.Waits != "" && d.brief.State.Status != fact.Withdrawn {
+				rows = append(rows, waitingCheck{d.brief, c})
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	w.heading(2, "Checks that wait for a builder (%d)", len(rows))
+	table(w, []column[waitingCheck]{
+		{"Brief", func(x waitingCheck) string { return string(x.b.ID) }},
+		{"Status", func(x waitingCheck) string { return string(x.b.State.Status) }},
+		{"Check", func(x waitingCheck) string { return x.c.ID }},
+		{"What it waits for", func(x waitingCheck) string { return x.c.Waits }},
+	}, rows)
+}
+
 var driveMeaning = map[string]string{
 	"ROLLING":             "work can start or is under way",
 	"WAITING-ON-OPERATOR": "only an operator can move it",
@@ -396,6 +427,7 @@ var actText = map[string]string{
 	actCardRemarks:   "close the sign-off card, which also rules on the open remarks %s",
 	actCardAnswer:    "answer %s in a comment on the sign-off card, then close it",
 	actSentBack:      "do what a human asks for on the sign-off card, where %s was sent back",
+	actWaits:         "a builder mends what waits: %s",
 	actLift:          "rule on the hold %s, then lift it",
 	actSign:          "sign off the passing run",
 	actFix:           "fix, cite %s",

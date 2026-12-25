@@ -96,7 +96,10 @@ func hasChecks(b *tree.Brief, e Rewrite, ids []string) func(*tree.Tree) bool {
 }
 
 func hasRuling(e Rewrite) func(*tree.Tree) bool {
-	return func(t *tree.Tree) bool { b := t.ByID[e.Brief]; return b != nil && b.Ruling == e.Link }
+	return func(t *tree.Tree) bool {
+		b := t.ByID[e.Brief]
+		return b != nil && b.Ruling == e.Link && b.DecisionIssue == e.Issue
+	}
 }
 
 func hasAnswer(b fact.ID, note string) func(*tree.Tree) bool {

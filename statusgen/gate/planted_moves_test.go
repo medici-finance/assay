@@ -630,7 +630,7 @@ func TestADeliveryListThatSaysNothing(t *testing.T) {
 		in, covers string
 		part, bad  bool
 	}{
-		"all of it": {"#5", "full", false, false}, "a part": {repo + "#5", "partial", true, false}, "neither": {"#5", "most", false, true},
+		"all of it": {"#5", "full", false, false}, "a part": {repo + "#5", "partial", true, false}, "a part, in capitals": {repo + "#5", "Partial", true, false}, "neither": {"#5", "most", false, true},
 		"it says nothing": {"#5", "", false, true}, "which one": {"5", "full", false, true}, "no number": {"#x", "full", false, true},
 	} {
 		b.Meta = map[string]any{"delivery": []any{map[string]any{"in": c.in, "covers": c.covers}}}

@@ -484,7 +484,7 @@ func TestRewrites(t *testing.T) {
 		"asks for a login":     {part{ID: "1", Src: machine, Do: "command", Class: "host", Run: "x $A_TOKEN", Env: "host::A_TOKEN", Expect: exit}, ""},
 		"merged into nothing":  {part{ID: "1", Src: machine, Do: "merged", Into: "2"}, ""},
 		"nobody read why":      {part{ID: "1", Src: machine, Do: "withdraw"}, ""},
-		"waits":                {part{ID: "1", Src: machine, Do: "command", Class: "ci", Run: "make x", Expect: exit, Waits: true}, ""},
+		"waits":                {part{ID: "1", Src: machine, Do: "command", Class: "ci", Run: "make x", Expect: exit, Asks: true}, ""},
 		"to read":              {part{ID: "1", Src: machine, Do: "person", Class: "model", Run: "cat x", Look: "is it clear?"}, "1 model, 2 human"},
 		"unjudged":             {part{ID: "1", Src: machine, Do: "command", Class: "model", Run: "cat x"}, ""},
 		"of old words":         {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?", Src: "words that are not there"}, ""},
@@ -622,9 +622,23 @@ func TestPlantedFaultInWords(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		rep, err := convert.Run(context.Background(), root, convert.Options{})
-		if err != nil || len(rep.Words) != c.delivered || len(rep.WordsLater) != c.open {
-			t.Errorf("%s: %v %v %v", name, err, rep.Words, rep.WordsLater)
+		run(t, root, "git", "remote", "add", "origin", "https://github.com/o/n.git")
+		read := convert.Reading{Repo: "n", Brief: "demo/01", Check: "1", Asked: load(t, root).ByID["demo/01"].Checks[0].Asked(), Reader: "agent two", How: "full"}
+		glance, other, stale := read, read, read
+		glance.How, other.Repo, stale.Asked = "wording", "far", "x"
+		lines := map[string]bool{}
+		for _, by := range [][]convert.Reading{{glance}, {glance, read}, {read, glance}, {other, stale}, nil} {
+			rep, err := convert.Run(context.Background(), root, convert.Options{Dry: true, Readings: by})
+			if err != nil || len(rep.Words) != c.delivered || len(rep.WordsLater) != c.open {
+				t.Fatalf("%s: %v %v %v", name, err, rep.Words, rep.WordsLater)
+			}
+			lines[slices.Concat(rep.Words, rep.WordsLater)[0]] = true
+		}
+		if len(lines) != 3 { // in full, the wording, nobody
+			t.Errorf("%s: %v", name, lines)
+		}
+		if _, err := convert.Run(context.Background(), root, convert.Options{}); err != nil {
+			t.Fatal(err)
 		}
 		if got := load(t, root).ByID["demo/01"].Checks[0].Text; !strings.Contains(got, words) {
 			t.Errorf("%s: the words are now %q", name, got)
@@ -1030,9 +1044,13 @@ func TestEdits(t *testing.T) {
 		"a row":           {"Does it read well? | a person", "x", false},
 		"a new row":       {"\n\nProse after.", "\n| 3 | x | y | check:ci |\n\nProse after.", false},
 		"the title":       {"brief: demo/01\n", "brief: demo/01\ntitle: New\n", false},
+		"a ruling goes":   {"ruling: \"https://github.com/o/n/issues/5\"\n", "", false},
+		"another ruling":  {"o/n/issues/5", "o/n/issues/6", false},
+		"a note":          {"the first half", "the older half", true},
+		"what it covers":  {"covers: partial", "covers: full", false},
 	} {
 		root := demo(t, "\n")
-		run(t, root, "sed", "-i", "s/^gate: model$/&\\nwhy: old words/", "docs/streams/demo/brief-01-a.md")
+		run(t, root, "sed", "-i", "s/^gate: model$/&\\nwhy: old words\\nruling: \"https:\\/\\/github.com\\/o\\/n\\/issues\\/5\"\\ndelivery: [{in: \"n#7\", covers: partial, note: the first half}]/", "docs/streams/demo/brief-01-a.md")
 		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{{Brief: "demo/01", ID: "1", Do: "edit", Edit: convert.Edits{{Old: c.old, New: c.new}}}}})
 		if err != nil {
 			t.Fatal(err)
@@ -1040,6 +1058,159 @@ func TestEdits(t *testing.T) {
 		raw, _ := os.ReadFile(filepath.Join(root, "docs/streams/demo/brief-01-a.md"))
 		if len(rep.Edited) == 1 != c.fits || len(rep.Left) == 0 != c.fits || c.fits && !strings.Contains(string(raw), c.new) {
 			t.Errorf("%s: %v %v", name, rep.Edited, rep.Left)
+		}
+	}
+}
+
+// A brief may lose its ruling only where a person still decides on it, on an issue that it names.
+func TestAnEditTakesARulingOff(t *testing.T) {
+	link := "ruling: \"https://github.com/o/n/issues/5\"\n"
+	for name, c := range map[string]struct {
+		header string
+		fits   bool
+	}{
+		"a person decides":     {"gate: human\ndecision-issue: 5\n", true},
+		"nobody has to decide": {"gate: model\ndecision-issue: 5\n", false},
+		"on no issue":          {"gate: human\n", false},
+	} {
+		root := demo(t, "\n")
+		page := filepath.Join(root, "docs/streams/demo/brief-01-a.md")
+		raw, err := os.ReadFile(page)
+		if err == nil {
+			err = os.WriteFile(page, []byte(strings.Replace(string(raw), "gate: model\n", c.header+link, 1)), 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{{Brief: "demo/01", ID: "text", Do: "edit", Edit: convert.Edits{{Old: link}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Edited) == 1 != c.fits {
+			t.Errorf("%s: %v %v", name, rep.Edited, rep.Left)
+		}
+	}
+}
+
+// Of two lists that change the same words the later one counts, and what a reader held back before
+// it is no longer open.
+func TestALaterEditReplacesOneThatWasHeld(t *testing.T) {
+	root, dir := demo(t, "\n"), t.TempDir()
+	save := func(name string, v any) string {
+		raw, err := json.Marshal(v)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), raw, 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(dir, name)
+	}
+	type m = map[string]any
+	var all []convert.Rewrite
+	for _, l := range []struct{ name, new, verdict string }{{"one", "First.", "hold"}, {"two", "Second.", "ok"}} {
+		e := m{"brief": "demo/01", "id": "text", "do": "edit", "why": "w", "brief_edit": []m{{"old": "Prose after.", "new": l.new}}}
+		list, err := convert.ReadChecks(save(l.name+".json", []m{e}) + "=" + save("review-"+l.name+".json", []m{{"brief": "demo/01", "id": "text", "verdict": l.verdict}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, list...)
+	}
+	for n, want := range [][3]int{{}, {1, 0, 0}, {0, 1, 1}} {
+		rep, err := convert.Run(context.Background(), root, convert.Options{Dry: true, Checks: all[:n]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := [3]int{len(rep.Left), len(rep.Edited), len(rep.Replaced)}; got != want {
+			t.Errorf("%d lists: %v, want %v", n, got, want)
+		}
+	}
+}
+
+func inTwo(e map[string]any) {
+	part := func(id string) map[string]any {
+		return map[string]any{"id": id, "class": "host", "run": "make " + id, "expect": e["expect"], "text": id}
+	}
+	e["do"], e["parts"] = "split", []map[string]any{part("1a"), part("1b")}
+	delete(e, "run")
+	delete(e, "expect")
+}
+
+func ofPart(before, repair map[string]any) {
+	inTwo(before)
+	repair["id"] = "1a"
+}
+
+func intoParts(before, repair map[string]any) {
+	before["id"] = "1a"
+	inTwo(repair)
+}
+
+// Of two texts for one check neither wins in silence: a repair names the list whose entry it replaces.
+func TestARepairReplacesOnPurpose(t *testing.T) {
+	for name, c := range map[string]struct {
+		before, instead string
+		change          func(before, repair map[string]any)
+		review          string
+		want            int // of the repairs, or -1 when the run stops
+	}{
+		"the only one":            {want: 1},
+		"in silence":              {before: "ok", want: -1},
+		"on purpose":              {before: "ok", instead: "one", want: 1},
+		"instead of another list": {before: "ok", instead: "two", want: -1},
+		"instead of nothing":      {instead: "one", want: -1},
+		"of one that was refused": {before: "refused", want: 1},
+		"a part, in silence":      {before: "ok", change: ofPart, want: -1},
+		"a part, on purpose":      {before: "ok", instead: "one", change: ofPart, want: 1},
+		"into parts, in silence":  {before: "ok", change: intoParts, want: -1},
+		"no word of a repair":     {before: "ok", instead: "one", change: func(_, r map[string]any) { delete(r, "repair") }, want: -1},
+		"held back":               {before: "ok", review: "hold", want: 0},
+		"mended by its reader":    {before: "ok", review: "fixed", want: -1},
+		"mended, on purpose":      {before: "ok", instead: "one", review: "fixed", want: 1},
+	} {
+		root, dir := demo(t, "\n"), t.TempDir()
+		b := load(t, root).ByID["demo/01"]
+		src := "| 1 | `" + strings.ReplaceAll(b.Checks[0].Run, "|", `\|`) + "` | exit 0; output is `3` or more | check:ci |"
+		save := func(name string, v any) string {
+			raw, err := json.Marshal(v)
+			if err == nil {
+				err = os.WriteFile(filepath.Join(dir, name), raw, 0o644)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			return filepath.Join(dir, name)
+		}
+		type m = map[string]any
+		entry := func(run string) m {
+			return m{"brief": "demo/01", "id": b.Checks[0].ID, "src": src, "do": "command", "class": "host", "run": run, "expect": []m{{"kind": "exit", "op": "==", "value": "0"}}, "why": "it proved NOTHING"}
+		}
+		var all []convert.Rewrite
+		first, repair := entry("go test ./a"), entry("go test ./b")
+		repair["repair"], repair["instead_of"] = "Tests that never ran", c.instead
+		if c.change != nil {
+			c.change(first, repair)
+		}
+		if c.before != "" {
+			list, err := convert.ReadChecks(save("one.json", []m{first}) + "=" + save("review-one.json", []m{{"brief": "demo/01", "id": b.Checks[0].ID, "verdict": c.before}}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = list
+		}
+		last := save("last.json", []m{repair})
+		if c.review != "" {
+			last += "=" + save("review-last.json", []m{{"brief": "demo/01", "id": repair["id"], "verdict": c.review, "entry": entry("go test ./c")}})
+		}
+		list, err := convert.ReadChecks(last)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Dry: true, Checks: append(all, list...)})
+		if (err != nil) != (c.want < 0) {
+			t.Errorf("%s: %v", name, err)
+		} else if err == nil && (len(rep.Repaired["Tests that never ran"]) != c.want || c.want > 0 && !strings.Contains(rep.String(), fmt.Sprintf("\n- demo/01 check %s: it proved NOTHING", repair["id"]))) {
+			t.Errorf("%s: %v %v", name, rep.Repaired, rep.Left)
 		}
 	}
 }
@@ -1056,7 +1227,7 @@ func TestNothingPrivateIsWritten(t *testing.T) {
 			{Repo: "there", Brief: secret, ID: secret, Question: secret, Answer: secret},
 		},
 		Checks: []convert.Rewrite{
-			{Brief: "demo/01", ID: "Q9", Do: "add", Class: "model", Text: "Look again at it.", Src: "Prose after.", Private: true, Why: secret, Note: secret, Look: secret, Wrong: secret, Edit: convert.Edits{{New: secret}}},
+			{Brief: "demo/01", ID: "Q9", Do: "add", Class: "model", Text: "Look again at it.", Src: "Prose after.", Private: true, Why: secret, Note: secret, Look: secret, Wrong: secret, Repair: secret, Edit: convert.Edits{{New: secret}}},
 			{Brief: "demo/01", ID: "Q9", Do: "add", Class: "model", Text: "Look again at it.", Src: "no such words", Private: true, Why: secret},
 		},
 	}
@@ -1149,6 +1320,32 @@ func TestTheReadersEntryCounts(t *testing.T) {
 		}
 		if c.text != "" && (got[0].Text != c.text || !got[0].Private) {
 			t.Errorf("%s: %+v", name, got[0])
+		}
+	}
+}
+
+// A brief without a decision issue gets one, so that a person has a place to answer.
+func TestADecisionIssueIsNamed(t *testing.T) {
+	for name, c := range map[string]struct {
+		issue     int
+		link, had string
+		fits      bool
+	}{
+		"an issue":           {issue: 9, fits: true},
+		"no issue":           {},
+		"with a link":        {issue: 9, link: "https://github.com/someone/here/issues/9#issuecomment-77"},
+		"where one is named": {issue: 9, had: "decision-issue: 3"},
+	} {
+		root := demo(t, "\n")
+		if c.had != "" {
+			run(t, root, "sed", "-i", "s/^gate: model$/&\\n"+c.had+"/", "docs/streams/demo/brief-01-a.md")
+		}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{{Brief: "demo/01", ID: "issue", Do: "issue", Issue: c.issue, Link: c.link}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b := load(t, root).ByID["demo/01"]; (b.DecisionIssue == 9) != c.fits || b.Ruling != "" || strings.Contains(rep.String(), "names issue 9") != c.fits || (len(rep.Left) == 0) != c.fits {
+			t.Errorf("%s: %d %q %v %v", name, b.DecisionIssue, b.Ruling, rep.Asked, rep.Left)
 		}
 	}
 }

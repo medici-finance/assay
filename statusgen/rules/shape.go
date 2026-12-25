@@ -165,9 +165,12 @@ func (m meta) str(k string) string { s, _ := text(m[k]); return strings.TrimSpac
 func (m meta) has(k string) bool   { _, ok := m[k]; return ok }
 
 func (m meta) yes(k string) bool {
-	s := m.str(k)
-	return s == "yes" || s == "true"
+	return with(m, k, "yes") || with(m, k, "true")
 }
+
+// with: the value is this word of a closed list. How it is written does not matter here, or a rule
+// would pass over it in silence; a list that asks for one spelling says so of its own.
+func with(m meta, k, v string) bool { return strings.EqualFold(m.str(k), v) }
 
 func oneOf(s ...string) []string { return s }
 

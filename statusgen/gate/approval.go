@@ -29,6 +29,8 @@ const (
 	scopeLift        = "lift-hold"
 	scopeMerge       = "delivered-by" // and the merge commit that holds the work, though it does not say so
 	scopeUnshown     = "unshown"      // and the records of runs that a person takes though a check lacks its proof, or did not run
+	scopeEntry       = "entry"        // of a register, whose text names the person
+	scopeOwnBrief    = "own-brief"    // and the runs of a brief that only its author verified
 	scopeReview      = "review"       // of a pull request, not a word anybody types
 )
 
@@ -55,6 +57,8 @@ var kinds = map[string]kind{
 	scopeLift:        {bound: anyWord, first: true},
 	scopeMerge:       {bound: anyWord, first: true},
 	scopeUnshown:     {bound: isDigest, several: true, onWork: true},
+	scopeEntry:       {bound: isDigest},
+	scopeOwnBrief:    {bound: isDigest, several: true, onWork: true},
 }
 
 // decision is one line of a comment that says yes or no. A yes is read strictly: it is
@@ -111,7 +115,7 @@ func leavesHidden(line string) bool {
 // that holds anything else is unknown: it is neither. So is a chosen option, as no program knows
 // what it means.
 func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hold) (out []decision) {
-	plain, late := g.alone(c.Body, hs), g.sinceCutover(c)
+	plain, late := g.alone(c, hs), g.sinceCutover(c)
 	for _, line := range unquoted(c.Body) {
 		ds := g.approval(line)
 		if name, _, ok := picked(line); ok && named(name) {
@@ -346,9 +350,15 @@ func (g *Gate) find(r ref) (*tree.Comment, string, []Reason) {
 // author says who really wrote a comment: a mapped human, or a trusted app when apps are
 // allowed. Only forge ids count; a login can be renamed and registered again.
 func (g *Gate) author(c *tree.Comment, apps bool) (name string, why []Reason) {
-	switch a := c.Author; {
-	case c.Edited:
+	name, why = g.speaker(c.Author, apps)
+	if why == nil && c.Edited {
 		return "", fail("comment-edited", "human", "the comment was edited after it was posted; post a new one")
+	}
+	return name, why
+}
+
+func (g *Gate) speaker(a fact.Actor, apps bool) (name string, why []Reason) {
+	switch {
 	case a.UID == 0:
 		return "", unknown("author-unknown", "operator", "the forge gave no id for the comment's author")
 	case a.For != "":
@@ -490,7 +500,8 @@ func (s *subject) reads(c *tree.Comment, r ref, scope string, apps bool, want fu
 	case no >= 0 && (open || len(yes) == 0):
 		return nil, declined(lines[no])
 	case open:
-		return nil, unclear()
+		_, signed := unsigned(c.Body)
+		return nil, unclear(signed)
 	}
 	for _, d := range yes {
 		p := &proven{d, r, c.Author, name, c.At}
@@ -560,8 +571,11 @@ func (s *subject) kept(p *proven, lines []decision, scope string) []Reason {
 	return s.overruled(p.ref.issue, scope, p.bound)
 }
 
-func unclear() []Reason {
-	return unknown("comment-unclear", "human", "the comment holds more than lines that approve, and that may be a condition; send the line again with nothing beside it, in a new comment, or link the comment that chose an option last in ruling:")
+func unclear(signed bool) []Reason {
+	if signed {
+		return held("comment-unclear", "human", "the comment ends with a line that software writes, \"On-behalf-of:\", so it may not be what the person typed; write the approval line alone, in a new comment, and by hand")
+	}
+	return held("comment-unclear", "human", "the comment holds more than lines that approve, and that may be a condition; send the line again with nothing beside it, in a new comment, or link the comment that chose an option last in ruling:")
 }
 
 // unheard: nobody could look for an approval where it would be typed, or that is another issue.
@@ -648,7 +662,7 @@ func (s *subject) afterDelivery(p proven) []Reason {
 	if why := s.coversWork(p); why != nil {
 		return why
 	}
-	return s.rulesOnHolds(p, s.asks(tree.OnCard(s.holds())))
+	return append(s.rulesOnHolds(p, s.asks(tree.OnCard(s.holds()))), s.seesActions(p)...)
 }
 
 func (s *subject) coversWork(p proven) []Reason {
@@ -884,7 +898,7 @@ var designCutover = time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC)
 
 // designExempt uses the date the base knew: a change cannot backdate a brief out of the gate.
 func (s *subject) designExempt() bool {
-	if s.grandfathered(fact.InProgress) {
+	if s.converted(fact.InProgress) {
 		return true
 	}
 	b := s.b
@@ -960,7 +974,7 @@ func (s *subject) amended(ch *fact.Event) []Reason {
 			_, bad = s.author(c, false)
 		}
 		if bad == nil && !plainly(c.Body) {
-			bad = unclear()
+			bad = unclear(false)
 		}
 		switch {
 		case bad != nil:

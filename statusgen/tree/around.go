@@ -1,13 +1,16 @@
 package tree
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/legacy"
@@ -34,6 +37,45 @@ func (t *Tree) PageAt(b *Brief, c *Commit) (string, error) {
 	return t.pageAt(b, c.Hash)
 }
 
+// WasHere names a file that says it is the page of a brief, by its id or its name, or that has the place
+// of one, and that was on this branch at a landing or at any time before it, however it was written. An
+// error means that nobody can tell. So is a file whose place the page took when it came later.
+func (t *Tree) WasHere(b *Brief, landing *Commit) (string, error) {
+	if t.wasHere == nil {
+		return "", errors.New("the history of the pages was not read")
+	}
+	return t.wasHere(b, landing.Hash)
+}
+
+// WasHereBy replaces how WasHere reads.
+func (t *Tree) WasHereBy(f func(b *Brief, landing string) (string, error)) { t.wasHere = f }
+
+// Earlier reads the checks that a brief had on another page, with their scripts, and when that commit was
+// made. No branch here need hold it. Clone is the folder of another repository, "" for this one, where the
+// page has to be one of the brief. Whether the page of another repository is, nobody can read.
+type Earlier func(b *Brief, clone, commit, page string) ([]fact.Check, time.Time, error)
+
+// EarlierChecks calls it.
+func (t *Tree) EarlierChecks(b *Brief, clone, commit, page string) ([]fact.Check, time.Time, error) {
+	if t.earlier == nil {
+		return nil, time.Time{}, errors.New("the history of the pages was not read")
+	}
+	return t.earlier(b, clone, commit, page)
+}
+
+// LandedWith: a commit is the landing or came to the default branch with it. A squash does not show that.
+func (t *Tree) LandedWith(commit string, landing *Commit) bool {
+	g := t.Landed()
+	if g == nil {
+		return false
+	}
+	c := g.ByHash[commit]
+	return commit == landing.Hash || c != nil && g.Landing[c] == landing
+}
+
+// EarlierBy replaces how EarlierChecks reads.
+func (t *Tree) EarlierBy(f Earlier) { t.earlier = f }
+
 // AroundBy replaces how ChecksAround reads.
 func (t *Tree) AroundBy(f Around) { t.around = f }
 
@@ -48,6 +90,9 @@ func numbered(p string) string {
 	}
 	return path.Base(strings.TrimSuffix(path.Dir(p), "/done")) + "/" + strings.TrimLeft(num, "0")
 }
+
+// SamePage: by their paths these are pages of one brief, as before and after a move.
+func SamePage(a, b string) bool { return numbered(a) != "" && numbered(a) == numbered(b) }
 
 // pageNames are the paths at which the page of a brief may have been: the same number in the same stream,
 // among the active streams or where it is now.
@@ -94,6 +139,72 @@ func ownPage(b *Brief, texts [][]byte) (own *front, body string, n int, err erro
 	return own, body, n, nil
 }
 
+// pageBefore looks at the files themselves and not at what the loader made of them, since it passes over
+// what it cannot read as a page. In what came after the landing it looks for one thing: a page that got
+// its place here in exchange for another one was renamed, and nobody can tell what it was before.
+func (t *Tree) pageBefore(cat *catFile, b *Brief, landing string) (string, error) {
+	g, place := t.Landed(), numbered(b.Path)
+	if g == nil || g.Err != nil || g.Shallow || place == "" || g.ByHash[landing] == nil {
+		return "", errors.New("history does not say where the page of the brief was")
+	}
+	says := `^[ \t"']*brief[ \t"']*:[ \t"']*` + regexp.QuoteMeta(b.ID.Stream()) + "/0*" + regexp.QuoteMeta(strings.TrimLeft(b.ID.Num(), "0")) + "([^0-9]|$)"
+	if b.UUID != "" {
+		says += "|" + regexp.QuoteMeta(b.UUID)
+	}
+	said := regexp.MustCompile("(?im)" + says)
+	came := map[*Commit][]*Commit{}
+	for _, c := range g.Commits {
+		in := cmp.Or(g.Landing[c], c)
+		came[in] = append(came[in], c)
+	}
+	past := false
+	for _, in := range slices.Backward(g.Chain()) {
+		var pages []string // of any brief, that this landing touched
+		here := ""
+		for _, c := range came[in] {
+			var texts []string
+			for _, f := range c.Files {
+				n := numbered(f)
+				if n == place && here == "" {
+					here = f
+				} else if n != "" {
+					pages = append(pages, f)
+				}
+				if strings.EqualFold(path.Ext(f), ".md") {
+					texts = append(texts, f)
+				}
+			}
+			if past {
+				continue
+			}
+			got, err := cat.at(c.Hash)(texts)
+			if err != nil {
+				return "", err
+			}
+			if i := slices.IndexFunc(got, said.Match); i >= 0 {
+				return texts[i], nil
+			}
+		}
+		if here != "" && !past {
+			return here, nil
+		} else if here != "" && len(in.Parents) > 0 {
+			was, err := cat.at(in.Parents[0])(pages)
+			if err != nil {
+				return "", err
+			}
+			is, err := cat.at(in.Hash)(pages)
+			for i := range is {
+				if was[i] != nil && is[i] == nil {
+					return pages[i], err
+				}
+			}
+			return "", err
+		}
+		past = past || in.Hash == landing
+	}
+	return "", nil
+}
+
 func (t *Tree) checksAround(ctx context.Context) Around {
 	t.names = t.pageNames()
 	var mu sync.Mutex
@@ -119,12 +230,35 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		_, _, _, name, err := page(b, commit)
 		return name, err
 	}
-	at := func(b *Brief, commit string) ([]fact.Check, error) {
-		cat, f, body, _, err := page(b, commit)
+	t.fieldsAt = func(b *Brief, commit string) (map[string]any, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		_, f, _, _, err := page(b, commit)
 		if f == nil {
 			return nil, err
 		}
-		var checks []fact.Check
+		return f.m, err
+	}
+	t.since = t.sinceLanding(open, &mu)
+	found := map[[2]string]string{}
+	t.wasHere = func(b *Brief, landing string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		k := [2]string{landing, b.Path}
+		if _, ok := found[k]; !ok {
+			cat, err := open()
+			if err != nil {
+				return "", err
+			}
+			f, err := t.pageBefore(cat, b, landing)
+			if err != nil {
+				return "", err
+			}
+			found[k] = f
+		}
+		return found[k], nil
+	}
+	checksOf := func(b *Brief, f *front, body string, files func([]string) ([][]byte, error)) (checks []fact.Check, err error) {
 		if v := f.m["checks"]; v != nil {
 			checks, err = fact.DecodeChecks(v)
 		} else {
@@ -133,7 +267,46 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		if err != nil || !runsScript(checks) {
 			return checks, err
 		}
-		return scripted(checks, cat.at(commit))
+		return scripted(checks, files)
+	}
+	at := func(b *Brief, commit string) ([]fact.Check, error) {
+		cat, f, body, _, err := page(b, commit)
+		if f == nil {
+			return nil, err
+		}
+		return checksOf(b, f, body, cat.at(commit))
+	}
+	t.earlier = func(b *Brief, clone, commit, name string) ([]fact.Check, time.Time, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		cat, err := open()
+		if clone != "" {
+			if cat, err = openCat(ctx, clone); err == nil {
+				defer cat.close()
+			}
+		}
+		if err != nil {
+			return nil, time.Time{}, err
+		}
+		made, err := cat.madeAt(commit)
+		if err != nil {
+			return nil, made, err
+		}
+		texts, err := cat.at(commit)([]string{name})
+		if err != nil {
+			return nil, made, err
+		}
+		f, body, _, err := ownPage(b, texts)
+		switch {
+		case err != nil:
+			return nil, made, err
+		case f == nil || numbered(name) == "":
+			return nil, made, errors.New("it has no page of the brief there")
+		case clone == "" && (b.UUID == "" || f.str("id") != b.UUID) && !slices.Contains(t.names(b), name):
+			return nil, made, errors.New("nothing says that the page there is of this brief")
+		}
+		checks, err := checksOf(b, f, body, cat.at(commit))
+		return checks, made, err
 	}
 	return func(b *Brief, landed *Commit) (before, after []fact.Check, err error) {
 		if len(landed.Parents) == 0 {
@@ -149,8 +322,9 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 
 // CheckEditors are the commits after a landing that made the checks of a brief what they are at the
 // newest one: in each landing that changed them, those that touched its page or a script. It fails when
-// some difference is in none of them.
-func (t *Tree) CheckEditors(b *Brief, first *Commit) (out []*Commit, last string, err error) {
+// some difference is in none of them. Where the page came to this repository after the landing, came
+// is asked about the checks it came with, and those who brought it are among them.
+func (t *Tree) CheckEditors(b *Brief, first *Commit, came func([]fact.Check) error) (out []*Commit, last string, err error) {
 	g, page := t.Landed(), []string{b.Path}
 	if g == nil {
 		return nil, "", errors.New("the history was not read")
@@ -177,7 +351,12 @@ func (t *Tree) CheckEditors(b *Brief, first *Commit) (out []*Commit, last string
 		if err != nil {
 			return nil, "", err
 		}
-		if len(after) == 0 || len(before) == 0 && in != first {
+		brought := came != nil && len(before) == 0 && len(after) > 0 && in != first
+		if brought {
+			if err := came(after); err != nil {
+				return nil, "", err
+			}
+		} else if len(after) == 0 || len(before) == 0 && in != first {
 			return nil, "", errors.New("the page of the brief was not found there, so who changed it before is not known")
 		}
 		was, is := fact.ChecksDigest(before), fact.ChecksDigest(after)
@@ -201,6 +380,9 @@ func (t *Tree) CheckEditors(b *Brief, first *Commit) (out []*Commit, last string
 			if fact.ChecksDigest(theirs) != is {
 				out = append(out, in)
 			}
+		}
+		if brought {
+			return out, last, nil
 		}
 	}
 	return nil, "", errors.New("the landing is not in the history that was read")

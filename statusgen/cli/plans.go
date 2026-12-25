@@ -65,6 +65,9 @@ var own = []struct {
 	{"answers", "verifyrun: file outside the repository in which a model answers the checks of its class; migrate: file with the answers that questions about briefs got before, repeatable", true},
 	{"compared", "file with the changed checks that a second reader found as strict as before; repeatable", true},
 	{"delivered", "LIST=REVIEW: file with the merges that carried work and that history does not tie to their brief, and what a second reader said of them; repeatable", true},
+	{"earlier", "LIST=REVIEW: file with the briefs whose page was on a branch, under another name or in another repository when their work landed, and what a second reader said of them; repeatable", true},
+	{"earlier-from", "owner/name=CLONE: where a repository that --earlier names is checked out; nothing else is read from it; repeatable", true},
+	{"words", "file that says who read the checks that speak of a planted fault in words alone, and how; repeatable", true},
 	{"own-work", "stream/NN of a brief that the person who merges the conversion delivered himself: --compared names a reader for its checks, and for no others; repeatable", true},
 	{"neighbour", "owner/name of a repository that stands next to this one and that neither docs/streams/graph-repos.yaml nor the roster lists; repeatable", true},
 	{"for", "the person the run is made for, as the roster names them", false},
@@ -189,7 +192,7 @@ func (c *Call) openPRs(t *tree.Tree) (out []author.OpenPR, missing string) {
 	if t.Repo == "" {
 		return nil, "the origin remote names no repository"
 	}
-	f := forge.Load(c.Ctx, forge.Need{Repo: t.Repo, OpenPRs: true, File: c.Snapshot})
+	f := forge.Load(c.Ctx, forge.Need{Repo: t.Repo, OpenPRs: true, File: c.Snapshot, Workflow: c.Workflow})
 	prs, missing := f.ListPRs("open-prs")
 	for area, why := range f.Missing {
 		if strings.HasPrefix(area, "change-files ") {
@@ -261,25 +264,45 @@ func mergeCheck(c *Call) int {
 	}
 	p := author.Probe{Asked: c.Text["probe"] != ""}
 	if p.Asked && len(m.Conflicts) == 0 {
-		p.Merged, p.WhyMerged = c.builds(root, m.Commit)
-		p.Head, p.WhyHead = c.builds(root, m.Head)
+		here, mine := author.Modules(at[0]), author.Modules(at[2])
+		p.Merged, p.Why = c.builds(root, m.Commit, here)
+		broken := slices.DeleteFunc(mine, func(dir string) bool { return p.Merged[dir].Result != fact.Fail })
+		if p.Why == "" && len(broken) > 0 {
+			p.Head, p.Why = c.builds(root, m.Head, broken)
+		}
+	} else if p.Asked {
+		p.Why = "the texts do not merge"
 	}
 	return c.carry(author.MergeCheck(m, at[0], at[1], at[2], p))
 }
 
-// builds asks the runner whether a commit builds. The answer is about no brief and is not recorded;
-// the runner wants a name for its question, and to hear that nobody vouches for it.
-func (c *Call) builds(root, commit string) (fact.Result, string) {
-	why := ""
-	r := c.runner(root, runner.Netns{}, func(o runner.Observation) { why = strings.TrimSpace(o.Why + " " + o.Tail) })
+// builds asks the runner which of the modules build at a commit. The answer is about no brief and is
+// not recorded; the runner wants a name for its question, and to hear that nobody vouches for it.
+func (c *Call) builds(root, commit string, modules []string) (map[string]author.Built, string) {
+	if len(modules) == 0 {
+		return nil, ""
+	}
+	why := map[string]string{}
+	r := c.runner(root, runner.Netns{}, func(o runner.Observation) { why[o.Check] = strings.TrimSpace(o.Why + " " + o.Tail) })
 	if t, err := c.one(want{}); err == nil { // without it no module is downloaded
 		r.Owners = owners(t)
 	}
-	e, err := r.Run(c.Ctx, runner.Request{Brief: "mergecheck/0", Checks: []fact.Check{author.BuildProbe()}, Commit: commit, By: fact.Actor{Kind: "unknown"}})
+	e, err := r.Run(c.Ctx, runner.Request{Brief: "mergecheck/0", Checks: author.BuildProbe(modules), Commit: commit, By: fact.Actor{Kind: "unknown"}})
 	if err != nil {
-		return fact.Unknown, err.Error()
+		return nil, err.Error()
 	}
-	return e.Run.Verdict, why
+	out := map[string]author.Built{}
+	for _, dir := range modules { // one that the runner did not get to has no result
+		out[dir] = author.Built{}
+	}
+	for _, res := range e.Run.Checks {
+		b := author.Built{Result: res.Result, Output: res.Output, Why: why[res.ID]}
+		if res.Exit != nil {
+			b.Exit = *res.Exit
+		}
+		out[res.ID] = b
+	}
+	return out, ""
 }
 
 func previewStamps(c *Call) int {
@@ -376,6 +399,10 @@ func watchdog(c *Call) int {
 func signoffDigest(c *Call) int {
 	t, err := c.one(want{})
 	var judge cards.Judge
+	if err == nil && t.Forge == nil && strings.EqualFold(c.env("GITHUB_ACTIONS"), "true") {
+		// Whether a brief waits can hang on what stands on the forge, and nobody checks a job that says "nothing waits".
+		err = errors.New("the forge was not asked: a job reads this queue with --forge")
+	}
 	if err == nil {
 		judge = gate.New(t)
 	}
@@ -412,10 +439,6 @@ func issues(k cards.Kind, markers string) func(*Call) int {
 			}
 		}
 		asked := t.Forge != nil && t.Forge.Asked("cards")
-		if k.SignOff() && !asked && strings.EqualFold(c.env("GITHUB_ACTIONS"), "true") {
-			// The job that still calls it this way opens the cards itself, and a close of those counts for nothing.
-			return c.fail("could-not-check: a job lists sign-off cards only with --forge, and opens them as the App that the roster names")
-		}
 		g := gate.New(t)
 		if k.SignOff() && asked {
 			there, err := g.Raised()
@@ -424,6 +447,11 @@ func issues(k cards.Kind, markers string) func(*Call) int {
 			}
 			open = append(open, there...)
 		}
-		return c.pretty(cards.Plan(t, k, string(open), g))
+		due := cards.Plan(t, k, string(open), g)
+		if k.SignOff() && !asked && (t.Forge == nil || len(due) > 0) && strings.EqualFold(c.env("GITHUB_ACTIONS"), "true") {
+			// The job that still calls it this way opens the cards itself, and a close of those counts for nothing.
+			return c.fail("could-not-check: a job lists sign-off cards only with --forge, and opens them as the App that the roster names")
+		}
+		return c.pretty(due)
 	}
 }

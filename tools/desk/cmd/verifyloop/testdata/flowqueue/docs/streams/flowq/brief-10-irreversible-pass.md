@@ -12,7 +12,7 @@ issues: []
 schema: brief-v1
 why: |
   Queue contract fixture.
-authored: 2026-10-18 by test-fixture
+authored: 2026-09-01 by test-fixture
 sources: []
 ---
 # Irreversible pass

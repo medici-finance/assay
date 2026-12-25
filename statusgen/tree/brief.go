@@ -51,19 +51,20 @@ func readBrief(src source, c *Config, p, num string) file {
 	}
 	b.BodyHash = fact.Sum([]byte(body))
 	b.Meta, b.Schema = f.m, f.str("schema")
-	if b.Schema == "placeholder-v1" {
+	schema := strings.ToLower(b.Schema) // lint asks for the right spelling, of a file that is known for a brief
+	if schema == "placeholder-v1" {
 		b.placeholder(&f, src, c)
 	} else {
 		b.fields(&f)
 	}
 	b.Bad = f.bad
-	return file{Brief: b, num: num, body: body, plain: !b.Placeholder && !strings.HasPrefix(b.Schema, "brief-v")}
+	return file{Brief: b, num: num, body: body, plain: !b.Placeholder && !strings.HasPrefix(schema, "brief-v")}
 }
 
 func (b *Brief) fields(f *front) {
 	b.UUID, b.Name, b.Title = f.str("id"), f.str("brief"), f.str("title")
-	b.Wave, b.Effort, b.Gate = f.num("wave"), f.str("effort"), f.str("gate")
-	b.Value, b.ExecTier, b.Domain = f.str("value"), f.str("exec-tier"), f.str("domain")
+	b.Wave, b.Effort, b.Gate = f.num("wave"), strings.ToUpper(f.str("effort")), f.gate()
+	b.Value, b.ExecTier, b.Domain = f.word("value"), f.word("exec-tier"), f.word("domain")
 	if b.Revision = f.num("version"); f.m["version"] == nil {
 		b.Revision = 1
 	}
@@ -78,19 +79,19 @@ func (b *Brief) fields(f *front) {
 	if _, prose := f.m["consumers"].(string); !prose {
 		b.Consumers = f.list("consumers")
 	}
-	b.BlockedBy, b.HomedIn, b.DeliverableRepo = f.str("blocked-by"), f.str("homed-in"), f.str("deliverable_repo")
+	b.BlockedBy, b.HomedIn, b.DeliverableRepo = f.word("blocked-by"), f.str("homed-in"), f.str("deliverable_repo")
 	b.Design, b.Ruling, b.DecisionIssue = f.str("design"), f.str("ruling"), f.num("decision-issue")
 	b.Measures = f.optStr("measures")
 	b.Why, b.GateWhy, b.ExecTierWhy, b.SplitFrom = f.str("why"), f.str("gate-why"), f.str("exec-tier-why"), f.str("split-from")
 	b.Sources, b.Supersedes, b.TrackedIn = f.list("sources"), f.list("supersedes"), f.list("tracked-in")
 	for _, m := range f.maps("delivery", "in", "covers", "note") {
-		b.Delivers = append(b.Delivers, Delivers{m["in"], m["covers"], m["note"]})
+		b.Delivers = append(b.Delivers, Delivers{m["in"], strings.ToLower(m["covers"]), m["note"]})
 	}
 	b.Parallel = shards(f)
 	for _, m := range f.maps("holds", "why", "ask", "id", "state", "ruling", "on-card", "typed") {
-		b.Holds = append(b.Holds, Hold{ID: m["id"], Ask: m["ask"], Why: m["why"], State: cmp.Or(m["state"], HoldOpen), Ruling: m["ruling"],
-			OnCard: m["on-card"] == "true" && m["id"] != "", // a card cannot list what has no name
-			Typed:  m["typed"] == "true"})
+		b.Holds = append(b.Holds, Hold{ID: m["id"], Ask: m["ask"], Why: m["why"], State: cmp.Or(strings.ToLower(m["state"]), HoldOpen), Ruling: m["ruling"],
+			OnCard: strings.EqualFold(m["on-card"], "true") && m["id"] != "", // a card cannot list what has no name
+			Typed:  strings.EqualFold(m["typed"], "true")})
 	}
 	if l, ok := f.m["holds"].([]any); f.m["holds"] != nil && (!ok || len(b.Holds) < len(l)) {
 		b.Holds = append(b.Holds, Hold{Why: "a hold of this brief does not read", State: HoldOpen}) // which is no way around it
@@ -123,7 +124,11 @@ func (b *Brief) risk(f *front) {
 	set := 0
 	for k, to := range map[string]*bool{"regulatory": &b.Risk.Regulatory, "customer": &b.Risk.Customer,
 		"irreversible": &b.Risk.Irreversible, "sensitive-data": &b.Risk.SensitiveData} {
-		switch m[k] {
+		v := m[k]
+		if s, text := v.(string); text {
+			v = strings.ToLower(strings.TrimSpace(s))
+		}
+		switch v {
 		case "yes", true:
 			*to = true
 			set++
@@ -154,7 +159,7 @@ func plainRefs(l []string) []string {
 
 func edges(f *front, key, ref string) (out []fact.Edge) {
 	for _, m := range f.maps(key, ref, "type", "reason") {
-		e := fact.Edge{Ref: plainRef(m[ref]), Type: m["type"], Reason: m["reason"]}
+		e := fact.Edge{Ref: plainRef(m[ref]), Type: strings.ToLower(m["type"]), Reason: m["reason"]}
 		if e.Type == "" && key == "feathers" {
 			e.Type = "build-dep"
 		}
@@ -186,11 +191,16 @@ var (
 // NotWork lists the labels that keep an issue off the board.
 func NotWork() []string { return slices.Clone(notWork) }
 
+// NotWork: one of its labels keeps it off the board.
+func (i *Issue) NotWork() bool {
+	return slices.ContainsFunc(i.Labels, func(l string) bool { return slices.Contains(notWork, strings.ToLower(strings.TrimSpace(l))) })
+}
+
 func (b *Brief) placeholder(f *front, src source, c *Config) {
 	b.Placeholder, b.Name = true, f.str("brief")
-	b.Wave, b.Value, b.Labels = f.num("wave"), f.str("value"), f.list("labels")
+	b.Wave, b.Value, b.Labels = f.num("wave"), f.word("value"), f.list("labels")
 	b.Blocked, b.CloseCandidate = f.str("blocked"), f.str("close-candidate")
-	b.Gate, b.Effort = f.str("gate"), f.str("effort")
+	b.Gate, b.Effort = f.gate(), strings.ToUpper(f.str("effort"))
 	if b.Effort == "" {
 		b.Effort = "M"
 	}
@@ -299,8 +309,8 @@ func readStream(src source, dir string) (*Stream, []row, error) {
 		return s, nil, err
 	}
 	s.Title = heading(body)
-	s.Repo, s.Serves, s.Status = f.str("repo"), f.str("serves"), f.str("status")
-	s.Priority, s.Track, s.External = f.str("priority"), f.str("track"), f.str("external")
+	s.Repo, s.Serves, s.Status = f.str("repo"), f.str("serves"), f.word("status")
+	s.Priority, s.Track, s.External = strings.ToUpper(f.str("priority")), f.word("track"), f.str("external")
 	s.Tiering, s.Theme, s.Owner = f.str("tiering"), f.str("theme"), f.str("owner")
 	s.Board, s.Spec, s.Traced = f.str("board"), f.str("spec"), f.flag("traced")
 	s.Marked = strings.Contains(body, "<!-- statusgen:briefs:begin -->") && strings.Contains(body, "<!-- statusgen:briefs:end -->")

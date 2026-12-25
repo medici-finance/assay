@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -134,6 +135,21 @@ func newRecorded() recorded {
 func TestTheNormalReadIsEnough(t *testing.T) {
 	const marker = "<!-- decision-gate: x/1 -->"
 	link := "https://github.com/acme/app/issues/7#issuecomment-70"
+	closed := func(w *world, r recorded, card *tree.Issue) *world {
+		w.close(card, ada)
+		r.merged(w.Git.ByHash[w.ByID["x/01"].State.Delivery.Delivery.Merge], "")
+		said := w.Forge.Issues[7]
+		r.issue(7, said.Body, comment(70, ada, first(said.Comments).At, first(said.Comments).Body))
+		open, shut := card.Created.Format(time.RFC3339), first(card.States).At.Format(time.RFC3339)
+		k := strconv.Itoa(card.Number)
+		r.lists["issue-list"] = fmt.Sprintf(`"incomplete":false,"issues":[{"number":%s,"state":"closed","title":"verify-gate: x/01 — Do it","createdAt":%q,"closedAt":%q}]`, k, open, shut)
+		r.items["issue--issue"][k] = `"issue":{"state":"closed","body":` + quote(card.Body) + `,"author":` + account(writer) + `}`
+		r.items["comments--issue"][k] = `"comments":[]`
+		r.items["issue-states--issue"][k] = `"issueStates":{"complete":true,"closingChanges":[],"events":[{"kind":"closed","actor":` + account(ada) + `,"createdAt":"` + shut + `","reason":"completed","via":"hand"}]}`
+		r.items["label-events--issue"][k] = `"labelEvents":{"complete":true,"events":[]}`
+		r.items["trust--issue"][k] = `"trust":{"bodyHistoryKnown":true}`
+		return w
+	}
 	for name, c := range map[string]struct {
 		to    fact.Status
 		setup func(w *world, r recorded) *world
@@ -169,19 +185,13 @@ func TestTheNormalReadIsEnough(t *testing.T) {
 		}, "comments"},
 		"sign-off: the card closed by hand": {fact.Done, func(_ *world, r recorded) *world {
 			w, _, card := closable()
-			w.close(card, ada)
-			r.merged(w.Git.ByHash[w.ByID["x/01"].State.Delivery.Delivery.Merge], "")
-			said := w.Forge.Issues[7]
-			r.issue(7, said.Body, comment(70, ada, first(said.Comments).At, first(said.Comments).Body))
-			open, shut := card.Created.Format(time.RFC3339), first(card.States).At.Format(time.RFC3339)
-			k := strconv.Itoa(card.Number)
-			r.lists["issue-list"] = fmt.Sprintf(`"incomplete":false,"issues":[{"number":%s,"state":"closed","title":"verify-gate: x/01 — Do it","createdAt":%q,"closedAt":%q}]`, k, open, shut)
-			r.items["issue--issue"][k] = `"issue":{"state":"closed","body":` + quote(card.Body) + `,"author":` + account(writer) + `}`
-			r.items["comments--issue"][k] = `"comments":[]`
-			r.items["issue-states--issue"][k] = `"issueStates":{"complete":true,"closingChanges":[],"events":[{"kind":"closed","actor":` + account(ada) + `,"createdAt":"` + shut + `","reason":"completed","via":"hand"}]}`
-			r.items["label-events--issue"][k] = `"labelEvents":{"complete":true,"events":[]}`
-			r.items["trust--issue"][k] = `"trust":{"bodyHistoryKnown":true}`
-			return w
+			return closed(w, r, card)
+		}, "issue-states"},
+		"sign-off: a card that also asks what only a person can check": {fact.Done, func(_ *world, r recorded) *world {
+			w, b, _ := closable()
+			b.Checks = append(b.Checks, fact.Check{ID: "2", Class: "human", Text: "does it read well?"})
+			w.fold()
+			return closed(w, r, w.card(b))
 		}, "issue-states"},
 		"auto-flip: the review of the merged commit": {fact.Done, func(w *world, r recorded) *world {
 			b := w.brief("1", nil)
@@ -218,6 +228,60 @@ func TestTheNormalReadIsEnough(t *testing.T) {
 	}
 }
 
+// A word that comes with the number of an account and not with its name is not left out: it could be
+// the one that takes back an earlier word of the same account.
+func TestAWordOfAnAccountWithoutItsName(t *testing.T) {
+	for name, c := range map[string]struct {
+		first, then string // the second comes without the name
+		ok          bool
+	}{
+		"approved":                               {"APPROVED", "", true},
+		"approved, then changes asked for":       {"APPROVED", "CHANGES_REQUESTED", false},
+		"approved, then dismissed":               {"APPROVED", "DISMISSED", false},
+		"changes asked for, then approved":       {"CHANGES_REQUESTED", "APPROVED", false},
+		"approved by nobody known, and no other": {"", "APPROVED", false},
+	} {
+		w, r := newWorld(), newRecorded()
+		b := w.brief("1", nil)
+		m := w.deliver(b, builder)
+		r.merged(m, "")
+		w.pass(b)
+		var out []string
+		for i, s := range []string{c.first, c.then} {
+			if s != "" {
+				out = append(out, fmt.Sprintf(`{"authorLogin":%q,"authorId":%d,"state":%q,"commitId":"head%d","submittedAt":%q}`,
+					[]string{reviewer.Login, ""}[i], reviewer.UID, s, m.PR, m.At.Add(time.Duration(i-9)*time.Minute).Format(time.RFC3339)))
+			}
+		}
+		r.items["reviews--change"][strconv.Itoa(m.PR)] = `"reviews":[` + strings.Join(out, ",") + `]`
+		w.ask(r)
+		if v := Decide(w.Tree, b.ID, fact.Done); (v.Result == fact.Pass) != c.ok {
+			t.Errorf("%s: %s %s", name, v.Result, codes(v.Reasons))
+		}
+	}
+
+	nameless := fact.Actor{UID: ada.UID, Kind: ada.Kind}
+	for name, c := range map[string]struct {
+		by   [2]fact.Actor
+		says string
+		ok   bool
+	}{
+		"approved, then a remark":           {[2]fact.Actor{ada, ada}, "thanks", true},
+		"approved, then taken back":         {[2]fact.Actor{ada, ada}, "reject x/1 design", false},
+		"approved, then taken back by whom": {[2]fact.Actor{ada, nameless}, "reject x/1 design", false},
+		"approved by whom":                  {[2]fact.Actor{nameless, ada}, "thanks", false},
+	} {
+		w, r := newWorld(), newRecorded()
+		b := w.brief("1", func(b *tree.Brief) { guardedBrief(b); b.DecisionIssue = 7 })
+		r.issue(7, "<!-- decision-gate: x/1 -->", comment(70, c.by[0], w.at(1), "approve x/1 design")+","+comment(71, c.by[1], w.at(2), c.says))
+		r.merged(w.deliver(b, builder), "")
+		w.ask(r)
+		if v := Decide(w.Tree, b.ID, fact.Implemented); (v.Result == fact.Pass) != c.ok {
+			t.Errorf("%s: %s %s", name, v.Result, codes(v.Reasons))
+		}
+	}
+}
+
 // A list that stops before the oldest merge is the normal case, and must stop neither the job nor a
 // pull request that it does have. What it lacks is not known to be missing.
 func TestReconcileReadsAListThatIsCutOff(t *testing.T) {
@@ -245,4 +309,39 @@ func TestReconcileReadsAListThatIsCutOff(t *testing.T) {
 	r.lists["changes"] = `"incomplete":false,"changes":[]`
 	w.ask(r)
 	refused(t, w, b.ID, fact.Implemented, "no-delivery")
+}
+
+// A brief that a change deletes is judged by what people said on its issue and where its work came in.
+func TestADeliveredBriefMayBeDropped(t *testing.T) {
+	w := newWorld()
+	c := w.deliver(w.brief("1", func(b *tree.Brief) { guardedBrief(b); b.DecisionIssue = 7 }), builder)
+	w = w.branch()
+	w.Streams[0].Briefs = nil
+	clear(w.ByID)
+	r := newRecorded()
+	r.issue(7, "<!-- decision-gate: x/1 -->", comment(70, ada, w.at(20), "approve x/1 drop"))
+	r.merged(c, "")
+	w.ask(r)
+	clean(t, w)
+	r.add(strconv.Itoa(c.PR), 71, ada, w, "hold x/1")
+	w.ask(r)
+	stopped(t, w, "approval-refused")
+}
+
+// Of the conversion it is read who wrote it, where its reviewer stands in for the owner.
+func TestWhoWroteTheConversionIsRead(t *testing.T) {
+	for _, reader := range []string{"", "agent two"} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		w.deliver(b, ada)
+		w.pass(b)
+		wrote, merge := w.push(writer, "docs/streams/x/records/1/import.jsonl"), w.push(ada)
+		merge.Parents, merge.PR = []string{wrote.Parents[0], wrote.Hash}, 60
+		w.Git.Converted, w.Git.Landing = merge, map[*tree.Commit]*tree.Commit{wrote: merge}
+		b.Events = append(b.Events, fact.Event{V: 1, Brief: b.ID, Kind: fact.KApproval, Basis: fact.Imported,
+			Approval: &fact.Approval{Scope: scopeCheckChange, Verdict: fact.Pass, Compared: &fact.Compared{List: "read.json", Reader: reader, Checks: Asked(b.Checks)}}})
+		if got := slices.Contains(forge.NeedOf(w.Tree, nil).Commits, wrote.Hash); got != (reader != "") {
+			t.Errorf("reader %q: asked for its author: %v", reader, got)
+		}
+	}
 }

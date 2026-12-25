@@ -17,10 +17,17 @@ func ForgeUse() (requests, left int64, said bool) {
 	return perfForgeCalls.Load(), l - 1, l > 0
 }
 
+// forgeAlone counts the items and commits that a shared request did not give whole.
+var forgeAlone atomic.Int64
+
+// ForgeAlone is how many of them this process has read by themselves.
+func ForgeAlone() int64 { return forgeAlone.Load() }
+
 // ResetForgeUse starts the count for a new run.
 func ResetForgeUse() {
 	perfForgeCalls.Store(0)
 	forgeLeft.Store(0)
+	forgeAlone.Store(0)
 }
 
 func noteForgeLimit(h http.Header) {

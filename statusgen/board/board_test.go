@@ -1,7 +1,9 @@
 package board
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -132,14 +134,22 @@ func TestReasons(t *testing.T) {
 		{"claimed", brief("a/01", fact.Todo, 1), func(b *tree.Brief) { b.ID = "a/09" }, "claimed:fail", false},
 		{"open finding", brief("a/01", fact.Todo, 1), func(b *tree.Brief) { b.ID = "a/08" }, "open-finding:fail", false},
 		{"landed already", brief("a/01", fact.Todo, 1), event(fact.Event{Kind: fact.KDelivery, At: ago(0), Delivery: &fact.Delivery{PR: 4}}), "delivered-not-recorded:fail", false},
+		{"landed next door", brief("a/01", fact.Todo, 1), func(b *tree.Brief) { b.ID = "a/07" }, "merged-next-door:fail", false},
+		{"landed next door in part, and in work", brief("a/01", fact.Todo, 1), func(b *tree.Brief) {
+			b.ID = "a/07"
+			event(fact.Event{Kind: fact.KState, At: ago(0), State: &fact.StateChange{From: fact.Todo, To: fact.InProgress}})(b)
+		}, "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := brief("a/02", fact.Todo, 1, c.edit)
 			w := world(stream("a", "P1", c.need, b))
-			w.Forge = &tree.Forge{Branches: tree.Read("feat/a-09-thing"), Issues: map[int]*tree.Issue{7: {State: "open"}, 8: {State: "closed"}}}
+			w.Forge = &tree.Forge{Branches: tree.Read("feat/a-09-thing"), Issues: map[int]*tree.Issue{7: {State: "open"}, 8: {State: "closed", States: tree.Read(tree.StateEvent{Closed: true})}}}
 			w.Reg.Findings = []tree.Record{{ID: "F1", Affects: []string{"a/08"}}, {ID: "F2", Status: "resolved", Affects: []string{"a/02"}}}
 			w.Reg.Aliases = map[string]tree.Alias{"gone": {Repo: "o/gone"}, "me": {Repo: w.Repo},
 				"sib": {Repo: "o/sib", Streams: world(stream("x", "P1", brief("x/01", fact.Done, 1), brief("x/02", fact.Todo, 1))).Streams}}
+			w.NextDoorBy(func() (map[fact.ID][]tree.Landing, []string) {
+				return map[fact.ID][]tree.Landing{"a/07": {{Cite: tree.Cite{Repo: "o/far", PR: 9}}}}, nil
+			})
 			d := Build(w, Options{}).Decision(b.ID)
 			if codes(d) != c.want || d.Offered != c.ready {
 				t.Errorf("got %q offered=%v, want %q offered=%v", codes(d), d.Offered, c.want, c.ready)
@@ -155,9 +165,73 @@ func TestWorkUnderWayIsNotTakenBack(t *testing.T) {
 	}
 }
 
+// landing puts the merge that the handoff tests name on the default branch, where it still stands.
+func landing(t *tree.Tree) *tree.Tree {
+	c := &tree.Commit{Hash: strings.Repeat("a", 40), Parents: []string{strings.Repeat("0", 40)}, At: ago(5), PR: 4, Files: []string{"x.go"}, Code: true}
+	t.Git = &tree.Git{Head: c.Hash, Commits: []*tree.Commit{c}, ByHash: map[string]*tree.Commit{c.Hash: c}, Landing: map[*tree.Commit]*tree.Commit{c: c}}
+	t.SinceBy(func(*tree.Brief, *tree.Commit) (tree.Since, error) { return tree.Since{Revision: 1}, nil })
+	return t
+}
+
+// What becomes of a delivery after it landed counts for whoever would build on it.
+func TestHandoffOfWorkThatStands(t *testing.T) {
+	landed := event(fact.Event{Kind: fact.KDelivery, At: ago(5), Delivery: &fact.Delivery{PR: 4, Merge: strings.Repeat("a", 40)}})
+	calls := func(covers string) func(*tree.Brief) {
+		return func(b *tree.Brief) {
+			b.Meta = map[string]any{"delivery": []any{map[string]any{"in": "o/here#4", "covers": covers}}}
+		}
+	}
+	for name, c := range map[string]struct {
+		since tree.Since
+		err   error
+		with  func(*tree.Brief)
+		want  string
+	}{
+		"it stands":               {tree.Since{Revision: 2}, nil, calls("full"), ""},
+		"it was taken back":       {tree.Since{Revision: 2, Undone: "abc"}, nil, calls("full"), "handoff:fail receipt-stale"},
+		"the brief asks for more": {tree.Since{Revision: 1}, nil, calls("full"), "handoff:fail receipt-stale"},
+		"it is a part":            {tree.Since{Revision: 2}, nil, calls("partial"), "handoff:fail awaiting-delivery"},
+		"the brief came later":    {tree.Since{}, nil, calls("full"), "handoff:unknown the brief was not there"},
+		"nobody read what came":   {tree.Since{}, errors.New("cut off"), calls("full"), "handoff:unknown whether the delivery still stands is not known: cut off"},
+		"which part, nobody knows": {tree.Since{Revision: 2}, nil, func(b *tree.Brief) {
+			b.Meta = map[string]any{"delivery": []any{map[string]any{"in": "zz#4", "covers": "partial"}}}
+		}, "handoff:unknown whether a delivery holds the whole work"},
+	} {
+		p := brief("a/01", fact.Implemented, 5, checks(fact.Check{ID: "3", Class: "ci", Run: "true"}), landed, ran(4, fact.Pass, nil), c.with)
+		p.Revision, p.Handoffs = 2, []fact.Handoff{{Consumer: "a/02", Needs: "landed", Contract: "3"}}
+		w := landing(world(stream("a", "P1", p, brief("a/02", fact.Todo, 1, depends("a/01")))))
+		w.SinceBy(func(*tree.Brief, *tree.Commit) (tree.Since, error) { return c.since, c.err })
+		d := Build(w, Options{}).Decision("a/02")
+		got := codes(d)
+		if len(d.Reasons) > 0 {
+			got += " " + d.Reasons[0].Detail
+		}
+		if c.want == "" && got != "" || !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// A run by an account on GitLab leaves the handoff open.
+func TestHandoffRunOnGitLab(t *testing.T) {
+	landed := event(fact.Event{Kind: fact.KDelivery, At: ago(5), Delivery: &fact.Delivery{PR: 4, Merge: strings.Repeat("a", 40)}})
+	for login, want := range map[string]string{"checker": "handoff:unknown", "checker[bot]": ""} {
+		p := brief("a/01", fact.Implemented, 5, checks(fact.Check{ID: "3", Class: "ci", Run: "true"}), landed, ran(4, fact.Pass, nil))
+		p.Handoffs = []fact.Handoff{{Consumer: "a/02", Needs: "landed", Contract: "3"}}
+		by := fact.Actor{Login: login, UID: 7, Kind: "app"}
+		p.Events[len(p.Events)-1].By = by
+		w := landing(world(stream("a", "P1", p, brief("a/02", fact.Todo, 1, depends("a/01")))))
+		w.Config = &tree.Config{Bots: map[string]fact.Actor{"verifier": by}}
+		if got := codes(Build(w, Options{}).Decision("a/02")); got != want {
+			t.Errorf("%s: %q, want %q", login, got, want)
+		}
+	}
+}
+
 func TestHandoff(t *testing.T) {
 	contract := fact.Check{ID: "3", Class: "ci", Run: "true"}
-	landed := event(fact.Event{Kind: fact.KDelivery, At: ago(5), Delivery: &fact.Delivery{PR: 4}})
+	landed := event(fact.Event{Kind: fact.KDelivery, At: ago(5), Delivery: &fact.Delivery{PR: 4, Merge: strings.Repeat("a", 40)}})
+	seals := map[string]bool{}
 	for _, c := range []struct {
 		name string
 		with []func(*tree.Brief)
@@ -170,15 +244,40 @@ func TestHandoff(t *testing.T) {
 		{"contract not finished", []func(*tree.Brief){landed, ran(4, fact.Held, nil)}, "handoff:unknown"},
 		{"only a list says it landed", []func(*tree.Brief){event(fact.Event{Kind: fact.KDelivery, At: ago(5), Basis: fact.Inferred, Delivery: &fact.Delivery{PR: 4}}), ran(4, fact.Pass, nil)}, "handoff:fail"},
 		{"contract passed", []func(*tree.Brief){landed, ran(4, fact.Pass, nil)}, ""},
+		{"contract passed again", []func(*tree.Brief){landed, ran(4, fact.Pass, nil), ran(3, fact.Pass, nil)}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := brief("a/01", fact.Implemented, 5, append([]func(*tree.Brief){checks(contract)}, c.with...)...)
 			p.Handoffs = []fact.Handoff{{Consumer: "a/02", Needs: "landed", Contract: "3"}}
-			b := Build(world(stream("a", "P1", p, brief("a/02", fact.Todo, 1, depends("a/01")))), Options{})
+			b := Build(landing(world(stream("a", "P1", p, brief("a/02", fact.Todo, 1, depends("a/01"))))), Options{})
 			if got := codes(b.Decision("a/02")); got != c.want {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
+			// What a worker is handed: one line for each edge, and the commit to start from when it is open.
+			hs := b.Eligibility(b.Decision("a/02")).Handoffs
+			if len(hs) != 1 || hs[0].Producer != "a/01" || hs[0].Needs != "landed" || hs[0].Contract != "3" || (hs[0].State == "satisfied") != (c.want == "") {
+				t.Fatalf("handed over: %+v", hs)
+			}
+			if h := hs[0]; c.want != "" && h.Landing+h.Digest+h.Result != "" {
+				t.Errorf("a start without a proof: %+v", h)
+			} else if c.want == "" && (h.Landing != strings.Repeat("a", 40) || h.Result != "pass" || !regexp.MustCompile(`^cr1-[0-9a-f]{24}$`).MatchString(h.Digest) || seals[h.Digest]) {
+				t.Errorf("proven: %+v", h)
+			} else {
+				seals[h.Digest] = c.want == ""
+			}
 		})
+	}
+	// Nothing is handed to a brief that waits for the producer itself, needs no early start or is finished.
+	for name, bs := range map[string][]*tree.Brief{
+		"the producer is verified": {brief("a/01", fact.Verified, 5, checks(contract), landed, ran(4, fact.Pass, nil)), brief("a/02", fact.Todo, 1, depends("a/01"))},
+		"it is delivered already":  {brief("a/01", fact.Implemented, 5, checks(contract), landed, ran(4, fact.Pass, nil)), brief("a/02", fact.Implemented, 1, depends("a/01"))},
+		"for another brief":        {brief("a/01", fact.Implemented, 5, checks(contract), landed, ran(4, fact.Pass, nil)), brief("a/03", fact.Todo, 1, depends("a/01"))},
+	} {
+		bs[0].Handoffs = []fact.Handoff{{Consumer: "a/02", Needs: "landed", Contract: "3"}}
+		b := Build(landing(world(stream("a", "P1", bs...))), Options{})
+		if hs := b.Transfers(b.Decision(bs[1].ID)); len(hs) != 0 {
+			t.Errorf("%s: %+v", name, hs)
+		}
 	}
 }
 
@@ -720,13 +819,26 @@ type says struct {
 	yes        bool
 	before     []gate.Reason
 	open, back []tree.Hold
+	untaken    string
+	enough     bool
 }
 
 func (s says) YesFinishes(*tree.Brief) bool                   { return s.yes }
 func (s says) BeforeYes(*tree.Brief) []gate.Reason            { return s.before }
 func (s says) Questions(*tree.Brief) (open, back []tree.Hold) { return s.open, s.back }
 func (s says) Counted(b *tree.Brief) gate.Counted             { return gate.Counted{Brief: b} }
-func (s says) Decide(fact.ID, fact.Status) gate.Verdict       { return gate.Verdict{Reasons: s.before} }
+func (s says) Handed(*tree.Brief) (fact.Result, string, string) {
+	return fact.Pass, "", ""
+}
+func (s says) Ruled(fact.ID) gate.Verdict { return gate.Verdict{} }
+func (s says) Untaken(*tree.Brief) string { return s.untaken }
+
+func (s says) Decide(fact.ID, fact.Status) gate.Verdict {
+	if s.enough {
+		return gate.Verdict{Result: fact.Pass}
+	}
+	return gate.Verdict{Reasons: s.before}
+}
 
 // TestWaitingForYou: a brief waits for a person only when the gate says that a yes finishes it.
 // Otherwise the board names what is missing.

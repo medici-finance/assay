@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -19,6 +21,39 @@ func readFields(t *testing.T, text string) (*Brief, front) {
 	b := &Brief{}
 	b.fields(&f)
 	return b, f
+}
+
+// What a brief says in capitals asks for no less.
+func TestTheSpellingOfAWordDoesNotMatter(t *testing.T) {
+	text := "gate: human\nrisk: {regulatory: 'yes', customer: 'no', irreversible: 'yes', sensitive-data: 'yes'}\nblocked-by: env\nexec-tier: strong\n" +
+		"delivery: [{in: 'o/n#4', covers: partial}]\nholds: [{id: A, why: B, state: unchecked, on-card: 'true', typed: 'true'}]\ngates: [{on: A, type: human-gate}]"
+	want, _ := readFields(t, text)
+	if want.Gate != "human" || !want.Risk.Irreversible || !want.RiskSet || !want.Holds[0].Typed {
+		t.Fatalf("%+v", want)
+	}
+	for _, write := range []func(string) string{strings.ToUpper, func(s string) string { return strings.ToUpper(s[:1]) + s[1:] }} {
+		loud := text
+		for _, w := range []string{"human", "yes", "no", "env", "strong", "partial", "unchecked", "true", "human-gate"} {
+			for _, end := range []string{"\n", "'", "}", ","} {
+				loud = strings.ReplaceAll(strings.ReplaceAll(loud, " "+w+end, " "+write(w)+end), "'"+w+end, "'"+write(w)+end)
+			}
+		}
+		got, _ := readFields(t, loud)
+		got.Meta, want.Meta = nil, nil
+		if loud == text || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s\nreads as %+v\nand not %+v", loud, got, want)
+		}
+	}
+	for gate, want := range map[string]string{"model": "model", " Model ": "model", "a human": "human", "humen": "human", "": ""} {
+		if b, _ := readFields(t, "gate: '"+gate+"'"); b.Gate != want {
+			t.Errorf("gate %q reads as %q", gate, b.Gate)
+		}
+	}
+	for v, want := range map[string]string{"Decision-Needed": "decision-needed", "SCOPED → A/01": "scoped → A/01", "": "new"} {
+		if got := registerStatus("disposition", v); got != want {
+			t.Errorf("disposition %q reads as %q", v, got)
+		}
+	}
 }
 
 // What a brief says of its own risk and holds, where it says too little.
@@ -60,7 +95,7 @@ func TestWordsThatAskAPerson(t *testing.T) {
 		"authority": false, "reauth": false, "auth2": false, "2auth": false, "auth_x": false, "x_auth": false, "authZ": false, "ledgers": false, "": false,
 		"reauth and auth": true,
 	} {
-		if c.asksPerson(text) != want {
+		if c.AsksPerson(text) != want {
 			t.Errorf("%q: not %v", text, want)
 		}
 	}
@@ -169,8 +204,8 @@ func TestTheListOfRepositories(t *testing.T) {
 }
 
 func TestWhatALandingElsewhereNames(t *testing.T) {
-	tr := &Tree{Repo: "o/n", Reg: Registers{Self: "here", Aliases: map[string]Alias{"here": {Repo: "o/n"}, "far": {Repo: "o/far"}}}}
-	for value, want := range map[string]fact.ID{"c:here:a:01": "a/01", "c:far:a:01": "", "a/01": "", "words": ""} {
+	tr := &Tree{Repo: "o/n", Reg: Registers{Cell: "c", Self: "here", Aliases: map[string]Alias{"here": {Repo: "o/n"}, "far": {Repo: "o/far"}}}}
+	for value, want := range map[string]fact.ID{"c:here:a:01": "a/01", "here:a:01": "a/01", "else:here:a:01": "", "c:far:a:01": "", "a/01": "", "words": ""} {
 		g := &Git{Commits: []*Commit{{Subject: "x", Trailers: map[string][]string{"brief": {value}}}}}
 		got := tr.landing(g, Cite{"o/far", 3}).Briefs
 		if want == "" && len(got) != 0 || want != "" && !slices.Equal(got, []fact.ID{want}) {

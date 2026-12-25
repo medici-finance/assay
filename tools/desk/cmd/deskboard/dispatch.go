@@ -105,9 +105,8 @@ type dispatchRow struct {
 	ExecTier string `json:"execTier,omitempty"`
 }
 
-// dispatchDegraded names a root whose claim filtering did NOT run: its rows are an
-// unfiltered superset and must not be dispatched from until a run with a reachable
-// origin regenerates them.
+// dispatchDegraded names a root whose claims could not be read. Its rows are left out, because
+// somebody may have begun any of them.
 type dispatchDegraded struct {
 	Repo   string `json:"repo"`
 	Root   string `json:"root"`
@@ -181,8 +180,8 @@ type dispatchReport struct {
 	DriveInFlight        int                `json:"driveInFlight,omitempty"`
 	HeldByDriveWorkerCap int                `json:"heldByDriveWorkerCap,omitempty"`
 	DriveWorkerUnknown   []dispatchDegraded `json:"driveWorkerUnknown,omitempty"`
-	// ClaimsDegraded names roots whose claim read did not run — their rows are an
-	// unfiltered superset. Non-empty means: do not dispatch from this board.
+	// ClaimsDegraded names roots whose claim read did not run — what they
+	// offer may have begun, so none of it is in Rows.
 	ClaimsDegraded []dispatchDegraded `json:"claimsDegraded"`
 	// Admission filter (admission.go, medici-finance/assay#2744): the rows deskdispatch
 	// would refuse at claim-acquire, dropped from Rows and counted by reason. DispatchTier
@@ -338,6 +337,7 @@ func mergeDispatch(hdr Header, verbUsed string, resolved []deskkit.RootConfig, v
 			rep.ClaimsDegraded = append(rep.ClaimsDegraded, dispatchDegraded{
 				Repo: repo, Root: r.Path, Reason: v.ClaimsReason,
 			})
+			v.Rows = nil // somebody may have begun any of them
 		}
 		for _, h := range v.Handoffs {
 			h.Repo = repo
@@ -473,11 +473,10 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 		for _, r := range rep.Roots {
 			fmt.Fprintf(w, "  root %-24s %s\n", shortRepo(r.Repo), r.Path)
 		}
-		// Claim degradation is the loudest line: a degraded root's rows are an
-		// unfiltered superset and must not be dispatched from.
+		// Claim degradation is the loudest line: nothing of such a root is shown.
 		for _, d := range rep.ClaimsDegraded {
-			fmt.Fprintf(w, "DEGRADED %s (%s): claim filtering did not run (%s) — rows are an UNFILTERED "+
-				"superset; do not dispatch from this root until a run with a reachable origin regenerates it\n",
+			fmt.Fprintf(w, "DEGRADED %s (%s): the claims could not be read (%s), so its rows are not shown; "+
+				"dispatch nothing from this root until a run that reads them\n",
 				shortRepo(d.Repo), d.Root, d.Reason)
 		}
 		// Drive worker floor could-not-check: in-flight drive work unknown on a

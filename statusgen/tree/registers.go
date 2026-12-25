@@ -202,9 +202,13 @@ func registerStatus(key string, v any) string {
 		}
 		return "open"
 	case "disposition":
-		return cmp.Or(strings.TrimSpace(s), "new")
+		s = cmp.Or(strings.TrimSpace(s), "new")
 	}
-	return strings.TrimSpace(s)
+	word, rest, more := strings.Cut(strings.TrimSpace(s), " ") // a note may follow the word
+	if word = strings.ToLower(word); more {
+		word += " " + rest
+	}
+	return word
 }
 
 // fold lower-cases the keys and refuses two spellings of one key.

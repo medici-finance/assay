@@ -30,7 +30,7 @@ type Rewrite struct {
 	Brief     fact.ID       `json:"brief"`
 	ID        string        `json:"id"`
 	Src       string        `json:"src"`
-	Do        string        `json:"do"` // expect, command, person, split, merged, withdraw, stuck, add, edit, ruling
+	Do        string        `json:"do"` // expect, command, person, split, merged, withdraw, waits, stuck, add, edit, ruling, issue
 	Class     string        `json:"class"`
 	Run       string        `json:"run"`
 	Expect    []fact.Expect `json:"expect"`
@@ -46,6 +46,7 @@ type Rewrite struct {
 	Needs     []string      `json:"needs"` // more than the conversion reads out of the command
 	Repos     []string      `json:"repos"` // the same
 	Timeout   string        `json:"timeout"`
+	Waits     string        `json:"waits"`       // what a builder has to do before the check can say anything
 	Into      string        `json:"merged_into"` // the check of the brief that asks this one's questions now
 	Private   bool          `json:"private"`     // its text is neutral on purpose; the words behind it are told nowhere
 
@@ -55,12 +56,15 @@ type Rewrite struct {
 
 	Wrong string          `json:"was_wrong"`       // why the old check could not do its work
 	Edit  Edits           `json:"brief_edit"`      // what the brief itself has to say for the check to pass
-	Issue int             `json:"issue"`           // of a ruling: the decision issue of the brief
+	Issue int             `json:"issue"`           // of a ruling or an issue: the decision issue of the brief
 	Link  string          `json:"link"`            // and the person's comment on it
 	File  string          `json:"file"`            // of an edit: the page it is about, when that is not the brief
 	By    int             `json:"decision"`        // the number of the owner's decision that it carries out
 	Next  json.RawMessage `json:"successors"`      // for the reader: where the questions of a rewritten brief went
-	Waits bool            `json:"waits_for_owner"` // it is a proposal, and the old check stands
+	Asks  bool            `json:"waits_for_owner"` // it is a proposal, and the old check stands
+
+	Repair  string `json:"repair"`     // what was wrong with the check that it repairs
+	Instead string `json:"instead_of"` // of a repair: the list whose entry for the same check it replaces on purpose
 
 	list, review string
 	nr           int    // its place in all the lists
@@ -76,7 +80,7 @@ func (e Rewrite) stopped() (why string) {
 		return "its reviewer holds it back"
 	case e.verdict != "" && e.verdict != "ok" && e.verdict != "fixed":
 		return "its reviewer refused it"
-	case e.Waits:
+	case e.Asks:
 		return "its owner has to agree first"
 	}
 	return ""
@@ -166,6 +170,7 @@ func ReadChecks(arg string) (out []Rewrite, err error) {
 			was := out[i]
 			out[i] = *v.Entry
 			out[i].Private, out[i].By = out[i].Private || was.Private, cmp.Or(out[i].By, was.By)
+			out[i].Repair, out[i].Instead = cmp.Or(out[i].Repair, was.Repair), cmp.Or(out[i].Instead, was.Instead)
 		}
 		out[i].list, out[i].review = list, v.file
 		if ok {
@@ -180,6 +185,9 @@ func ReadChecks(arg string) (out []Rewrite, err error) {
 
 // readJSON names what it read by the file's name and digest.
 func readJSON(file string, into any, strict bool) (name string, err error) {
+	if !fact.NamesList(filepath.Base(file)) {
+		return "", fmt.Errorf("%s: the records name this file, so give it a name of small letters, digits and dashes that ends in .json", file)
+	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return "", err
@@ -213,7 +221,7 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 	var results []result
 	refuse := func(e Rewrite, why string) {
 		rep.leave(e, why)
-		if kind := map[string]string{"edit": kindEdits, "ruling": kindRulings}[e.Do]; kind != "" {
+		if kind := map[string]string{"edit": kindEdits, "ruling": kindRulings, "issue": kindRulings}[e.Do]; kind != "" {
 			rep.list(kind, string(e.Brief)+" "+e.ID, notApplied, nil)
 		} else if !slices.ContainsFunc(results, func(r result) bool { return r.Brief == e.Brief && r.ID == e.ID }) {
 			results = append(results, result{e, notApplied})
@@ -223,6 +231,9 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 		e.nr = i + 1
 		if e.Private {
 			e.Why, e.Wrong, e.Look, e.Note, e.Edit = "", "", "", "", nil
+			if e.Repair != "" {
+				e.Repair = "For a reason that is not told here"
+			}
 		}
 		b := t.ByID[e.Brief]
 		if b == nil || b.Path == "" || b.Stream == nil || b.Stream.Native {
@@ -238,7 +249,21 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 			work[b] = &draft{Brief: b, was: b.Checks, now: slices.Clone(b.Checks), by: map[string]Rewrite{}, gone: map[string]Rewrite{},
 				lines: strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")}
 		}
-		if why := e.stopped(); why != "" && (e.Do == "edit" || e.Do == "ruling") {
+		if e.Do == "edit" && e.stopped() != "" {
+			if later := slices.IndexFunc(list[i+1:], func(o Rewrite) bool {
+				return o.Do == "edit" && o.Brief == e.Brief && o.ID == e.ID && o.File == e.File && o.stopped() == ""
+			}); later >= 0 {
+				rep.Replaced = append(rep.Replaced, fmt.Sprintf("%s edit for %s: %s instead of %s", e.Brief, e.ID, list[i+1+later].list, e.list))
+				rep.list(kindEdits, string(e.Brief)+" "+e.ID, settled, nil)
+				continue
+			}
+		}
+		if e.stopped() == "" && (e.Repair != "" || e.Instead != "") {
+			if err := e.onPurpose(list[:i]); err != nil {
+				return nil, err
+			}
+		}
+		if why := e.stopped(); why != "" && (e.Do == "edit" || e.Do == "ruling" || e.Do == "issue") {
 			refuse(e, why)
 			continue
 		}
@@ -246,13 +271,17 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 			words = append(words, e)
 			continue
 		}
-		if e.Do == "ruling" {
+		if e.Do == "ruling" || e.Do == "issue" {
 			if next, why := e.ruling(t.Repo, b, texts[b.Path]); why != "" {
 				refuse(e, why)
 			} else {
 				texts[b.Path] = next
 				rep.list(kindRulings, string(e.Brief)+" "+e.ID, "", hasRuling(e))
-				rep.Linked = append(rep.Linked, fmt.Sprintf("%s: %s", e.Brief, e.Link))
+				if e.Do == "issue" {
+					rep.Asked = append(rep.Asked, fmt.Sprintf("%s names issue %d as its decision issue", e.Brief, e.Issue))
+				} else {
+					rep.Linked = append(rep.Linked, fmt.Sprintf("%s: %s", e.Brief, e.Link))
+				}
 			}
 			continue
 		}
@@ -309,6 +338,9 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 				rep.took(e)
 				if e.Do == "withdraw" {
 					rep.Dropped = append(rep.Dropped, fmt.Sprintf("%s check %s, whose last result was: %s", e.Brief, e.ID, d.State.Result[e.ID].Result))
+				}
+				if e.Do == "waits" {
+					rep.Waiting = append(rep.Waiting, fmt.Sprintf("%s check %s: %s", e.Brief, e.ID, strings.TrimSpace(e.Waits)))
 				}
 				if e.Do != "add" && !slices.ContainsFunc(words, func(o Rewrite) bool { return o.Brief == e.Brief && o.ID == e.ID }) {
 					words = append(words, e)
@@ -381,7 +413,7 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 			texts[d.Path] = strings.TrimRight(texts[d.Path], "\n") + "\n" + s
 		}
 	}
-	rep.Words, rep.WordsLater = onlyWords(t, work)
+	rep.inWords = func() { rep.Words, rep.WordsLater = onlyWords(t, work, rep.readings) }
 	for _, r := range results {
 		var ids []string
 		b := t.ByID[r.Brief]
@@ -415,7 +447,39 @@ func (r *Report) decided(e Rewrite, what string) {
 	}
 }
 
+// onPurpose: a repair takes the place of an entry of an earlier list only when it names that list, so
+// that of two texts for one check neither wins without anybody having chosen.
+func (e Rewrite) onPurpose(before []Rewrite) error {
+	had, ids := "", e.ids()
+	for _, o := range before {
+		if o.Brief == e.Brief && o.Do != "edit" && o.stopped() == "" && slices.ContainsFunc(o.ids(), func(id string) bool { return slices.Contains(ids, id) }) {
+			had, _, _ = strings.Cut(o.list, " ")
+		}
+	}
+	switch had = strings.TrimSuffix(had, ".json"); {
+	case e.Repair == "":
+		return fmt.Errorf("%s check %s names a list under instead_of, and says nothing under repair; say there what was wrong with the check", e.Brief, e.ID)
+	case had == e.Instead:
+		return nil
+	case had == "":
+		return fmt.Errorf("%s check %s is repaired instead of an entry of %s, which has none; take instead_of out", e.Brief, e.ID, e.Instead)
+	}
+	return fmt.Errorf("%s check %s is repaired, and the list %s has another text for it; put %s under instead_of, or take one of the two out", e.Brief, e.ID, had, had)
+}
+
+// ids are the check that the entry is about, and those it makes of it.
+func (e Rewrite) ids() []string {
+	ids := []string{e.ID}
+	for _, p := range e.Parts {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
 func (r *Report) took(e Rewrite) {
+	if e.Repair != "" {
+		r.Repaired[e.Repair] = append(r.Repaired[e.Repair], strings.TrimSuffix(fmt.Sprintf("%s check %s: %s", e.Brief, e.ID, e.Why), ": "))
+	}
 	r.decided(e, "check "+e.ID)
 	if e.Do == "add" {
 		r.Added++
@@ -474,7 +538,11 @@ const noRow = "the brief no longer has the row it was written from"
 
 // settled: the brief needs nothing of an entry any more. A finished brief keeps the answers it was
 // finished on, unless the owner decided the change; a verified one, a row that was changed and passed.
+// That a check waits for a builder is said of every brief whose work is there.
 func (d *draft) settled(e Rewrite, moved bool) bool {
+	if e.Do == "waits" {
+		return d.State.Status == fact.Withdrawn
+	}
 	switch d.State.Status {
 	case fact.Done, fact.Withdrawn:
 		return e.By == 0
@@ -568,7 +636,7 @@ func (d *draft) withdrawn() string {
 	if out == "" {
 		return ""
 	}
-	return "\n## Withdrawn checks\n\nNobody has to do these any more, and none of them counts as passed.\n\n" + out
+	return "\n## Withdrawn checks\n\nNobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.\n\n" + out
 }
 
 // later is what the page says of the questions that came after the brief was verified. Its passes stay.
@@ -630,13 +698,17 @@ func (d *draft) finish(at time.Time) {
 }
 
 // ruling points a brief at a comment in which a person decided it. It proves nothing by itself:
-// the gate reads the comment and who wrote it.
+// the gate reads the comment and who wrote it. An issue alone is a place where a person can answer.
 func (e Rewrite) ruling(repo string, b *tree.Brief, text string) (next, why string) {
 	comment, ok := strings.CutPrefix(e.Link, fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-", repo, e.Issue))
 	switch {
 	case b.Meta["ruling"] != nil || b.Meta["decision-issue"] != nil:
 		return "", "it names a decision issue or a ruling already"
-	case !ok || repo == "" || e.Issue < 1 || comment == "" || strings.Trim(comment, "0123456789") != "":
+	case e.Do == "issue" && (e.Issue < 1 || e.Link != ""):
+		return "", "it needs the number of an issue here, and no link"
+	case e.Do == "issue" && closing(text) >= 0:
+		return insert(text, fmt.Sprintf("decision-issue: %d\n", e.Issue)), ""
+	case e.Do != "issue" && (!ok || repo == "" || e.Issue < 1 || comment == "" || strings.Trim(comment, "0123456789") != ""):
 		return "", "its link is not to a comment on that issue of this repository"
 	case closing(text) < 0:
 		return "", "the frontmatter is not closed"
@@ -698,7 +770,19 @@ func (e Edit) apply(text string) (next, why string) {
 	if at < 0 || to < 0 || yaml.Unmarshal([]byte(text[:at]), &was) != nil || yaml.Unmarshal([]byte(next[:to]), &now) != nil {
 		return "", "the frontmatter cannot be read with its new words"
 	}
-	for _, k := range []string{"consumers", "gate-why", "sources", "title", "why"} {
+	// Without a ruling and without a person at its gate, a brief would be held less than before.
+	if now["ruling"] == nil && now["gate"] == "human" && now["decision-issue"] != nil {
+		delete(was, "ruling")
+	}
+	for _, page := range []map[string]any{was, now} {
+		all, _ := page["delivery"].([]any)
+		for _, d := range all {
+			if d, ok := d.(map[string]any); ok {
+				delete(d, "note")
+			}
+		}
+	}
+	for _, k := range []string{"consumers", "exec-tier-why", "gate-why", "sources", "title", "why"} {
 		if (was[k] == nil) != (now[k] == nil) {
 			return "", "it adds or takes away " + k
 		}
@@ -776,6 +860,12 @@ var startsRe = map[string]*regexp.Regexp{
 func (e Rewrite) apply(old fact.Check, person bool) (out []fact.Check, why string) {
 	parts := e.Parts
 	switch e.Do {
+	case "waits":
+		if e.Waits = strings.Join(strings.Fields(e.Waits), " "); e.Waits == "" {
+			return nil, "it does not say what a builder has to do"
+		}
+		old.Waits = e.Waits
+		return []fact.Check{old}, ""
 	case "split":
 		if len(parts) < 2 {
 			return nil, "it is split into less than two parts"

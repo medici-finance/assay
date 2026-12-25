@@ -347,7 +347,7 @@ rules 46-47 the edges it rests on:
 | `in-progress` | an OPEN PR carries `Brief: <stream>/<NN>` (rule 46) | the PR (number, head SHA, draft/ready) |
 | `implemented` | a MERGED PR carries the trailer | the merge commit SHA on the default branch |
 | `verified` | `statusgen verifyrun --check` exit 0, the checks run by a non-implementer (rule 30) | the run records |
-| `done` | `verified` + (`gate: model` → App approval at head; `gate: human` → a person's own act on the forge, such as closing the sign-off card) | the review or the card |
+| `done` | `verified` + (`gate: model` → the approval of the delivery at head by the reviewer App or by a person on the roster, known by the account id, and never by its own author; `gate: human` → a person's own act on the forge, such as closing the sign-off card) | the review or the card |
 | `blocked` | the linked issue carries `question` / `needs-decision` / `help wanted`, or the brief carries `blocked-by: env` | the issue + label |
 | `unknown` | the instrument **could not look** (no network, API error, rate-limited, no trailer convention yet) | — the board prints WHY, per cell |
 

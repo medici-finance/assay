@@ -689,8 +689,10 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `check-blind-new` | The same, told from the words of its command; also for all checks of a brief that a change closes. | fatal |
 | `check-decidable-new` | The same, for every check a change adds. | fatal |
 | `check-decidable` | A machine can carry a check out and tell whether it passed. | advisory |
+| `check-go-run-new` | No check that a change adds or closes a brief on expects a failure from go run. | fatal |
 | `check-hides-new` | A check a change adds can fail. | fatal |
 | `check-inputs` | A brief that declares its inputs names all that its checks read. | fatal |
+| `check-linux-new` | No check that a change adds or closes a brief on needs Linux where it may run elsewhere. | fatal |
 | `check-schema` | The runner can tell where a check runs and what decides it. | fatal |
 | `check-script` | A check's script is there and can run. | fatal |
 | `closed-without-record` | Closed work says what closed it. | fatal |
@@ -731,16 +733,21 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-conversion` | The change that converts the board is the owner's alone to merge. | fatal |
 | `gate-delivery-mismatch`, `gate-not-landed`, `gate-delivery-unproven`, `gate-delivery-unknown`, `gate-delivery-unread`, `gate-delivery-undecided`, `gate-delivery-elsewhere`, `gate-delivery-unplaced` | A delivery on record is the merge it names, by the author it names, and that merge names the brief. | fatal |
 | `gate-design-text` | A design record says what was decided. | advisory |
+| `gate-files-untouched` | A delivery changes a file that the brief names under `files`, or a person signs the brief off. | fatal |
 | `gate-history-rewritten`, `gate-result-erased`, `gate-basis-not-on-base`, `gate-bad-event`, `gate-future-event`, `gate-event-unlanded`, `gate-unreadable` | Records are only added to, by the tool that writes them. | fatal |
 | `gate-needs-design`, `gate-needs-ruling`, `gate-needs-human`, `gate-design-edited` | A person decides on guarded work before it starts, and what they approved stays as it was. | fatal |
 | `gate-needs-review`, `gate-needs-second`, `gate-changes-requested`, `gate-review-stale`, `gate-review-unproven`, `gate-own-approval` | Risky work has an independent review of the commit that merged. | fatal |
 | `gate-no-base`, `gate-no-history`, `gate-base-unread`, `gate-change-unread`, `gate-history-unread`, `gate-forge-unread`, `gate-no-repository` | What was not read never counts as a pass. | fatal |
 | `gate-no-delivery`, `gate-no-work`, `gate-only-noted` | A brief counts as delivered only when merged work delivered it. | fatal |
-| `gate-no-witness`, `gate-check-not-run`, `gate-check-stale`, `gate-run-contradicts`, `gate-run-unplaced`, `gate-no-checks` | A verified brief has a run on record that passed every check as it reads now. | fatal |
+| `gate-no-witness`, `gate-check-not-run`, `gate-check-stale`, `gate-check-waits`, `gate-run-contradicts`, `gate-run-unplaced`, `gate-no-checks` | A verified brief has a run on record that passed every check as it reads now. | fatal |
 | `gate-not-human`, `gate-not-mapped`, `gate-human-unpinned`, `gate-author-unknown`, `gate-not-owner`, `gate-owner-unknown` | Whoever approves is a person whom the roster names with their forge id; a run that lacks its proof only the owner accepts. | fatal |
 | `gate-on-hold`, `gate-hold-dropped`, `gate-holds-unruled`, `gate-sent-back`, `gate-answer-missing`, `gate-answer-edited`, `gate-answer-conditional`, `gate-answer-too-early`, `gate-answer-elsewhere`, `gate-answer-ambiguous` | A hold ends when a person rules on it by name, in an answer that says yes without conditions. | fatal |
+| `gate-own-brief-unread` | The history shows who wrote a verified brief and who ran its checks. | advisory |
+| `gate-own-brief` | Whoever wrote a brief is not the only one who verifies it. | fatal |
 | `gate-own-work`, `gate-actor-forged`, `gate-actor-unknown`, `gate-actor-unlisted`, `gate-actor-unnamed`, `gate-runner-unconfirmed`, `gate-runner-unread`, `gate-no-principal`, `gate-principal-unlisted`, `gate-signed-unread`, `gate-signed-refused` | Whoever did the work does not verify it, for themselves or through an app; the forge says who ran the checks. | fatal |
+| `gate-page-changed` | A change of a field on the page of a delivered brief was reviewed, or a person signed the brief off after it. | fatal |
 | `gate-relabel`, `gate-drop`, `gate-flag-lost`, `gate-risk-unanswered`, `gate-risk-label` | The risk of a brief, and with it the need for a person, cannot be edited away. | fatal |
+| `gate-retired-open` | A placeholder leaves the board only with its issue, and where a person decides only a person ends that. | fatal |
 | `gate-risk-source` | An issue that a brief links as a source may ask for a person too. | advisory |
 | `gate-security-review` | Work on who may do what has had a reader from outside. | advisory |
 | `gate-weak-tier`, `gate-tier-unknown` | Risky work is verified by a model that the owner listed as strong. | fatal |
@@ -752,7 +759,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `intake-place` | An intake entry lies where its disposition says. | fatal |
 | `intake-waits` | Intake moves on. | advisory |
 | `issue-hidden` | No open issue is put away as done. | fatal |
-| `landed` | Work already on main is not offered again. | advisory |
+| `landed` | Work already on main, here or next door, is not offered again. | advisory |
 | `milestone-resolves` | A brief waits only for a milestone somebody declared. | fatal |
 | `no-check` | Every brief says how it is checked. | fatal |
 | `not-checked` | Says what this run could not look at. | advisory |

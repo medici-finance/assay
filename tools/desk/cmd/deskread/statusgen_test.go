@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,7 +26,7 @@ func (f *recForge) ListOpenIssues(repo deskkit.ForgeRepo) ([]deskkit.IssueSummar
 // only this shows that the kinds, flags and states exist and that the answers are understood.
 func TestStatusgenAsksInWordsThisToolKnows(t *testing.T) {
 	stubRec(t)
-	need := forge.Need{Repo: "example-org/alpha", Issues: []int{7}, PRs: []int{9}, Cards: []string{"one"},
+	need := forge.Need{Repo: "example-org/alpha", Issues: []int{7, 17}, PRs: []int{9, 10}, Cards: []string{"one"},
 		Names: func(string) bool { return true }}
 	switches := 0
 	for f := reflect.ValueOf(&need).Elem(); switches < f.NumField(); switches++ {
@@ -35,9 +36,13 @@ func TestStatusgenAsksInWordsThisToolKnows(t *testing.T) {
 	}
 	need.Workflow = false // the test runs outside a job, where the token is refused
 	asked := map[string]bool{}
+	records := false // an older read verb refuses them, and then every kind is asked for by itself
 	need.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
 		if name == "deskgit" {
 			return []byte(`{"schema":1,"kind":"heads","repo":"example-org/alpha","complete":true,"heads":[]}`), nil
+		}
+		if strings.HasSuffix(args[0], "-record") && !records {
+			return nil, errors.New("refused")
 		}
 		asked[args[0]] = true
 		out, code, errs := rawOut(args...)
@@ -46,7 +51,12 @@ func TestStatusgenAsksInWordsThisToolKnows(t *testing.T) {
 		}
 		return []byte(out), nil
 	}
+	apart := forge.Load(context.Background(), need)
+	records = true
 	got := forge.Load(context.Background(), need)
+	if apart.Used, got.Used = "", ""; !reflect.DeepEqual(got, apart) {
+		t.Errorf("read together %+v\nand apart %+v", got, apart)
+	}
 	readsWhoMadeCommits(t, forge.Need{Repo: ciRepo, Run: need.Run})
 	// The recording forge says of its own answers that they are cut short; nothing else may be missing.
 	short := regexp.MustCompile("than one read returns|did not return every|edit history of the text is not known")

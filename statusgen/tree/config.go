@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"testing"
 
 	"github.com/medici-finance/assay/deskcore/trust"
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -16,12 +17,20 @@ import (
 
 // rosterFile names who is trusted. It lives outside the repository on purpose: a change to the
 // repository must not be able to change who may approve it.
-const rosterFile = ".config/assay/roster.env"
+const rosterFile = fact.RosterFile
+
+// askedIn tells the runner of a check, if this is the home of one, that a roster was missed.
+func askedIn(home string) {
+	if f, err := os.OpenFile(filepath.Join(home, fact.RosterAsked), os.O_WRONLY|os.O_APPEND, 0); err == nil {
+		_, _ = f.WriteString("yes\n")
+		_ = f.Close()
+	}
+}
 
 // readConfig reads the roster. In CI it comes from the environment; anywhere else only from the
 // file, so that a stray export cannot widen trust. One bad entry empties all of it.
 func readConfig(env []string) (*Config, []string) {
-	vals := map[string]string{}
+	vals, file, copied := map[string]string{}, "", false
 	take := func(env []string) {
 		for _, kv := range env {
 			if k, v, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "ASSAY_") && strings.TrimSpace(v) != "" {
@@ -46,6 +55,9 @@ func readConfig(env []string) (*Config, []string) {
 		p := filepath.Join(home, rosterFile)
 		err = errors.Join(ownFile(filepath.Dir(p)), ownFile(p))
 		if errors.Is(err, fs.ErrNotExist) {
+			if !testing.Testing() { // the tests of statusgen look for a roster that is not there as well
+				askedIn(home)
+			}
 			return &Config{Unread: true}, []string{"there is no roster at ~/" + rosterFile}
 		}
 		var raw []byte
@@ -55,10 +67,11 @@ func readConfig(env []string) (*Config, []string) {
 		if err != nil { // the log of a runner need not say where its home is
 			return &Config{Unread: true}, []string{strings.ReplaceAll(err.Error(), home+string(filepath.Separator), "~/")}
 		}
-		vals = trust.ParseDotenv(string(raw))
+		vals, file, copied = trust.ParseDotenv(string(raw)), p, strings.HasPrefix(string(raw), copyHead)
 	}
 	c, bad := parseConfig(vals)
-	if trust.EchoRunsInCI(os.Getenv) { // the log of a runner is often public, and an entry names a person
+	c.file = file
+	if copied || trust.EchoRunsInCI(os.Getenv) { // the log of a runner is often public, and an entry names a person
 		mask(bad)
 		mask(c.Notes)
 	}
@@ -302,6 +315,19 @@ func (c *Config) ActorOf(email, name string) fact.Actor {
 		}
 	}
 	return a
+}
+
+// OnGitLab: the roster has this account there.
+func (c *Config) OnGitLab(a fact.Actor) bool {
+	if c == nil || a == (fact.Actor{}) {
+		return false
+	}
+	for _, b := range c.Bots {
+		if !strings.HasSuffix(b.Login, "[bot]") && b.Same(a) == fact.Pass {
+			return true
+		}
+	}
+	return false
 }
 
 // names gives the commits the accounts that the roster knows by their address.

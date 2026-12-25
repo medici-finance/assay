@@ -86,6 +86,7 @@ type Check struct {
 	Class  string      `json:"class"`
 	Hash   string      `json:"hash"`
 	Result fact.Result `json:"result"` // of the latest run at this hash
+	Waits  string      `json:"waits,omitempty"`
 }
 
 // Move is one change of state. A guessed one says where a brief is, not when it got there.
@@ -230,7 +231,7 @@ func briefOf(b *tree.Brief, queues map[fact.ID]Queue) Brief {
 	}
 	out.Risk = b.Risk.Names()
 	for _, c := range b.Checks {
-		out.Checks = append(out.Checks, Check{c.ID, c.Class, c.Hash(), b.State.Result[c.ID].Result})
+		out.Checks = append(out.Checks, Check{c.ID, c.Class, c.Hash(), b.State.Result[c.ID].Result, c.Waits})
 	}
 	for _, e := range b.Events {
 		switch e.Kind {

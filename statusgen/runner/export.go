@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -98,8 +99,8 @@ func objectDirs(dir string, depth int) ([]string, error) {
 }
 
 // export writes the commit's files to dir as a repository of its own: HEAD is the commit,
-// history is readable through the source's objects, the default branch stands where s says, and
-// there is no remote, other branch, tag, hook or setting from the source.
+// history is readable through the source's objects, the default branch stands where s says, the tags
+// are those of its history, and there is no remote, other branch, hook or setting from the source.
 func (s source) export(ctx context.Context, dir string) error {
 	if _, err := git(ctx, filepath.Dir(dir), "init", "--quiet", "--template=", "--initial-branch=check", dir); err != nil {
 		return err
@@ -125,6 +126,13 @@ func (s source) export(ctx context.Context, dir string) error {
 	if got, err := git(ctx, dir, "write-tree"); err != nil || got != s.tree {
 		return fmt.Errorf("the exported files are not tree %s (%s, %v)", s.tree, got, err)
 	}
+	tags, err := s.tags(ctx)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(gd, "packed-refs"), tags, 0o644); err != nil {
+		return err
+	}
 	if s.main == "" {
 		return nil
 	}
@@ -133,8 +141,28 @@ func (s source) export(ctx context.Context, dir string) error {
 			return err
 		}
 	}
-	_, err := git(ctx, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+s.branch)
+	_, err = git(ctx, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+s.branch)
 	return err
+}
+
+// tags are the ones on commits of s's history, as packed-refs has them. A later one is not of this
+// world: before the delivery it would show work that is not there. Git reads a tag before a branch
+// and a short commit id, so one that is called like these would answer in their place.
+func (s source) tags(ctx context.Context) ([]byte, error) {
+	all, err := git(ctx, s.repo, "for-each-ref", "--merged="+s.commit, "--format=%(objectname) %(refname)", "refs/tags/")
+	if err != nil {
+		return nil, err
+	}
+	taken := []string{"HEAD", s.branch, "origin", "origin/HEAD", "origin/" + s.branch}
+	var out []byte
+	for _, l := range strings.Split(all, "\n") {
+		_, name, ok := strings.Cut(l, " refs/tags/")
+		if !ok || slices.Contains(taken, name) || strings.Trim(name, "0123456789abcdefABCDEF") == "" {
+			continue
+		}
+		out = append(append(out, l...), '\n')
+	}
+	return out, nil
 }
 
 // defaultBranch is where the clone at dir last saw its default branch. Nothing is fetched.

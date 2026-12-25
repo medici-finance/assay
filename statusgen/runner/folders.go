@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -25,7 +26,7 @@ import (
 
 // folders are the directories of this machine that one check asked for by name.
 type folders struct {
-	named []string // name=kind, for the record
+	named []string // name=kind:place, for the record; see shown
 	env   []string
 	at    []string // where they are, links resolved
 	hide  []string // what may not be printed: the operator's root, as typed and as it is
@@ -43,7 +44,7 @@ var aliasRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}$`)
 func (s *session) folders(ctx context.Context, c fact.Check) (out folders, why string) {
 	place, _ := fact.ParseEnv(c.Env)
 	var root string
-	var homes []string
+	var homes, secret []string
 	for _, entry := range place.Inputs {
 		name, kind, ok := needs.Folder(entry)
 		if !ok {
@@ -53,6 +54,7 @@ func (s *session) folders(ctx context.Context, c fact.Check) (out folders, why s
 			if root, homes, why = s.inputRoot(ctx, &out); why != "" {
 				return out, name + ", and " + why
 			}
+			secret = s.unsaid(homes)
 		}
 		var given []string
 		for _, kv := range s.Host {
@@ -63,19 +65,52 @@ func (s *session) folders(ctx context.Context, c fact.Check) (out folders, why s
 		if len(given) != 1 {
 			return out, name + ", which is not set once here: give it in the environment of the call"
 		}
-		value := given[0]
+		value, record := given[0], ""
 		if kind == "dir" {
 			value, why = folderIn(root, value, homes)
 			out.at = append(out.at, value)
+			record = shown(root, value, secret)
 		} else {
-			value, why = foldersIn(root, value, homes, &out)
+			value, record, why = foldersIn(root, value, homes, secret, &out)
 		}
 		if why != "" {
 			return out, name + ", and " + why
 		}
-		out.named, out.env = append(out.named, name+"="+kind), append(out.env, name+"="+value)
+		out.named, out.env = append(out.named, name+"="+kind+":"+record), append(out.env, name+"="+value)
 	}
 	return out, ""
+}
+
+// unsaid are the names that may not stand in a record: of whoever runs this, and of the repositories
+// that it may not name.
+func (s *session) unsaid(homes []string) (out []string) {
+	out = slices.Concat(hostValues(s.Host, "USER"), hostValues(s.Host, "LOGNAME"))
+	for _, h := range homes {
+		out = append(out, filepath.Base(h))
+	}
+	for name, n := range s.Beside {
+		if n.Seal {
+			out = append(out, path.Base(name))
+		}
+	}
+	return slices.DeleteFunc(out, func(n string) bool { return strings.Trim(n, "./") == "" })
+}
+
+// shown is where a folder is, for the record: below the root for inputs, and nothing of what is above
+// it. at has its links resolved and lies in root.
+func shown(root, at string, secret []string) string {
+	parts := strings.Split(filepath.ToSlash(strings.TrimPrefix(at, root)), "/")
+	for i, p := range parts {
+		parts[i] = plain(p, secret)
+	}
+	return "<input-root>" + strings.Join(parts, "/")
+}
+
+func plain(word string, secret []string) string {
+	if slices.ContainsFunc(secret, func(n string) bool { return strings.Contains(strings.ToLower(word), strings.ToLower(n)) }) {
+		return "<hidden>"
+	}
+	return word
 }
 
 // inputRoot is the directory that the call opens to checks, and the homes that may not be in there.
@@ -193,11 +228,11 @@ func folderIn(root, value string, homes []string) (at, why string) {
 
 // foldersIn reads a map: one JSON object of short names to folders. The check gets it with the links
 // resolved.
-func foldersIn(root, value string, homes []string, out *folders) (string, string) {
+func foldersIn(root, value string, homes, secret []string, out *folders) (given, record, why string) {
 	const shape = "it is not one JSON object of up to 8 short lower-case names, each with a folder"
 	dec, got := json.NewDecoder(strings.NewReader(value)), map[string]string{}
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return "", shape
+		return "", "", shape
 	}
 	for dec.More() {
 		k, err := dec.Token()
@@ -205,21 +240,25 @@ func foldersIn(root, value string, homes []string, out *folders) (string, string
 		v, err2 := dec.Token()
 		folder, ok := v.(string)
 		if _, twice := got[key]; err != nil || err2 != nil || !ok || twice || !aliasRe.MatchString(key) || len(got) == mostFolders {
-			return "", shape
+			return "", "", shape
 		}
 		at, why := folderIn(root, folder, homes)
 		if why != "" {
-			return "", why
+			return "", "", why
 		}
 		got[key], out.at = at, append(out.at, at)
 	}
 	if _, err := dec.Token(); err != nil {
-		return "", shape
+		return "", "", shape
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return "", shape
+		return "", "", shape
 	}
-	return string(plainJSON(got)), ""
+	var places []string
+	for _, key := range slices.Sorted(maps.Keys(got)) {
+		places = append(places, plain(key, secret)+":"+shown(root, got[key], secret))
+	}
+	return string(plainJSON(got)), "{" + strings.Join(places, ",") + "}", ""
 }
 
 // plainJSON leaves <, > and & as they are.

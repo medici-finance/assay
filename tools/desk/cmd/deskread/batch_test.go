@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/forge"
@@ -44,6 +46,19 @@ func hubIssue(n int, more obj) obj {
 	return x
 }
 
+// labelled is a label that was put on, or taken off, at a time, under the name that it had then.
+func labelled(kind, then, now, changed string, by any, app any) obj {
+	return obj{"__typename": kind, "createdAt": at(30), "actor": by, "then": then, "app": app, "label": obj{"name": now, "updatedAt": changed}}
+}
+
+var appByREST = obj{"login": "some-app[bot]", "id": 8, "type": "Bot"}
+
+// hubCommit is signed by an app, whose account only the single read names.
+func hubCommit(i int) obj {
+	by := obj{"email": "8+some-app[bot]@example.test", "user": nil}
+	return obj{"__typename": "PullRequestCommit", "commit": obj{"__typename": "Commit", "oid": fullSHA(i), "signature": obj{"isValid": true, "state": "VALID"}, "author": by, "committer": by, "rest": appByREST}}
+}
+
 func closing(kind string, by any, reason any) obj {
 	return obj{"__typename": kind, "createdAt": at(4), "actor": by, "stateReason": reason, "closer": nil}
 }
@@ -59,7 +74,7 @@ func hubChange(n int, more obj) obj {
 		"mergeCommit": obj{"oid": fmt.Sprintf("merge%d", n)}, "body": "text", "url": fmt.Sprintf("https://example.test/p/%d", n), "changedFiles": 3, "headRefOid": "head", "headRefName": "topic", "baseRefName": "main",
 		"headRepository": own, "baseRepository": own, "isCrossRepository": false, "createdAt": at(1), "updatedAt": at(2), "lastEditedAt": at(2), "author": bot("some-app", 8), "labels": []any{},
 		"comments": remarks(1, who("person", 7)), "reviews": []any{hubReview(3_100_000_000+n, who("person", 7), obj{"oid": "head"})},
-		"reviewThreads": []any{obj{"comments": remarks(2, who("person", 7))}}}
+		"reviewThreads": []any{obj{"comments": remarks(2, who("person", 7))}}, "commits": []any{hubCommit(2 * n), hubCommit(2*n + 1)}}
 	maps.Copy(x, more)
 	return x
 }
@@ -88,6 +103,15 @@ func oddItems(h *fakeHub) {
 		{"state": "CLOSED", "timelineItems": []any{closing("ClosedEvent", nil, "COMPLETED")}},
 		{"timelineItems": []any{closing("ClosedEvent", who("first", 1), "COMPLETED"), closing("ReopenedEvent", who("second", 2), nil)}},
 		{"closedByPullRequestsReferences": []any{obj{"__typename": "PullRequest", "number": 5, "state": "MERGED", "merged": true, "repository": own, "author": who("person", 7)}}},
+		{"timelineItems": []any{labelled("LabeledEvent", "bug", "bug", at(2), who("person", 7), nil), labelled("UnlabeledEvent", "bug", "bug", at(2), who("person", 7), "some-app")}},
+		{"timelineItems": []any{labelled("LabeledEvent", "risk:high", "harmless", at(40), who("person", 7), nil)}},
+		{"timelineItems": []any{labelled("LabeledEvent", "bug", "bug", at(2), nil, nil)}},
+		{"lastEditedAt": at(9), "timelineItems": func() (all []any) {
+			for range 101 {
+				all = append(all, labelled("LabeledEvent", "bug", "bug", at(2), who("person", 7), nil))
+			}
+			return all
+		}()},
 	} {
 		h.issues[101+i] = hubIssue(101+i, more)
 	}
@@ -96,6 +120,12 @@ func oddItems(h *fakeHub) {
 		{"mergeCommit": nil}, {"headRepository": nil}, {"headRepository": obj{"nameWithOwner": "someone/alpha"}}, {"author": nil}, {"reviews": many}, {"reviews": []any{}, "comments": []any{}, "reviewThreads": []any{}},
 		{"reviews": []any{hubReview(1, nil, obj{"oid": "head"})}}, {"reviewThreads": threads}, {"reviewThreads": []any{obj{"comments": remarks(31, who("person", 7))}}}, {"comments": remarks(101, bot("some-app", 8))},
 		{"author": noID}, {"reviews": []any{hubReview(2, noID, obj{"oid": "head"})}},
+		{"commits": func() (all []any) {
+			for i := range 101 {
+				all = append(all, hubCommit(5000+i))
+			}
+			return all
+		}()}, {"commits": []any{}},
 	} {
 		h.changes[201+i] = hubChange(201+i, more)
 	}
@@ -135,6 +165,128 @@ func readCI(t *testing.T, kind, flag string, nums ...int) (items map[int]string,
 		partial[p.Number] = p.Reason
 	}
 	return items, partial
+}
+
+// A record holds what each of its kinds answers alone, except the events of the trust kinds and
+// how a label was taken off.
+func TestRecordAnswersLikeItsKinds(t *testing.T) {
+	h := newFakeHub(t)
+	oddItems(h)
+	ciSetup(t, &recSrv{Server: h.Server})
+	for kind, all := range map[string]map[int]obj{"issue-record": h.issues, "change-record": h.changes} {
+		flag, parts := "--issue", deskkit.ItemIssueRecord.Parts()
+		if kind == "change-record" {
+			flag, parts = "--change", deskkit.ItemChangeRecord.Parts()
+		}
+		nums := slices.Sorted(maps.Keys(all))
+		untold := []int{} // a label that was changed since, somebody the forge no longer names, and more than a page
+		if kind == "issue-record" {
+			untold = nums[len(nums)-3:]
+		}
+		h.reset()
+		got, partial := readCI(t, kind, flag, nums...)
+		if rest, graph := h.sent(); len(partial) != 0 || graph >= len(nums) {
+			t.Errorf("%s: not read %v; %d and %d requests", kind, partial, rest, graph)
+		}
+		for _, n := range nums {
+			want := ItemResult{Repo: ciRepo, Number: n, Failed: map[string]string{}}
+			for _, part := range parts {
+				one, why := readCI(t, partKinds[part], flag, n)
+				if why[n] != "" {
+					want.Failed[partKinds[part]] = "why"
+					continue
+				}
+				if err := json.Unmarshal([]byte(one[n]), &want); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if want.Trust != nil {
+				want.Trust.Events, want.Trust.Complete = []EventJSON{}, false
+			}
+			var is ItemResult
+			_ = json.Unmarshal([]byte(got[n]), &is)
+			if is.LabelEvents == nil && slices.Contains(untold, n) {
+				want.LabelEvents = nil
+			}
+			if want.LabelEvents != nil {
+				for i := range want.LabelEvents.Events {
+					want.LabelEvents.Events[i].Via = ""
+				}
+			}
+			for k := range is.Failed {
+				is.Failed[k] = "why"
+			}
+			a, _ := json.Marshal(is)
+			b, _ := json.Marshal(want)
+			if !bytes.Equal(a, b) {
+				t.Errorf("%s #%d\n record %.600s\n kinds  %.600s", kind, n, a, b)
+			}
+		}
+	}
+}
+
+// What a record could not get of one kind is named for that item and that kind, and is no empty list.
+func TestARecordNamesTheKindItDidNotGet(t *testing.T) {
+	in := func(a obj, slot string) obj { return a["data"].(obj)["repository"].(obj)[slot].(obj) }
+	fault := func(path ...any) func(obj) {
+		return func(a obj) {
+			a["errors"] = []any{obj{"message": "internal", "path": append([]any{"repository", "a1"}, path...)}}
+		}
+	}
+	for name, tc := range map[string]struct {
+		after  func(obj)
+		want   map[string]string // the kinds that failed for #302, and a word of the reason
+		all    bool
+		untold bool // the history of the labels is left out, for the caller to ask
+	}{
+		"a list is null":            {after: func(a obj) { in(a, "a1")["comments"] = nil }, want: map[string]string{"comments": "has no comments"}},
+		"a list does not end":       {after: func(a obj) { in(a, "a1")["comments"].(obj)["pageInfo"] = nil }, want: map[string]string{"comments": "not whole"}},
+		"an entry is null":          {after: func(a obj) { in(a, "a1")["timelineItems"].(obj)["nodes"] = []any{nil} }, want: map[string]string{"issue-states": "missing"}},
+		"an error about a list":     {after: fault("comments", "nodes", 0), want: map[string]string{"comments": "internal"}},
+		"an error about the labels": {after: fault("marks", "nodes", 0, "label"), untold: true},
+		"an error about the item":   {after: fault("author"), all: true},
+		"the item is null":          {after: func(a obj) { a["data"].(obj)["repository"].(obj)["a1"] = nil }, all: true},
+		"the item is another":       {after: func(a obj) { in(a, "a1")["number"] = 303 }, all: true},
+		"a text without its edits":  {after: func(a obj) { delete(in(a, "a1"), "lastEditedAt") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newFakeHub(t)
+			for n := 301; n < 304; n++ {
+				h.issues[n] = hubIssue(n, nil)
+			}
+			ciSetup(t, &recSrv{Server: h.Server})
+			clean, _ := readCI(t, "issue-record", "--issue", 301, 302, 303)
+			h.after = func(a obj) { // of the shared answer only
+				if repo, _ := a["data"].(obj)["repository"].(obj); repo["a1"] != nil {
+					tc.after(a)
+				}
+			}
+			h.reset()
+			got, partial := readCI(t, "issue-record", "--issue", 301, 302, 303)
+			if got[301] != clean[301] || got[303] != clean[303] || (partial[302] != "") != tc.all {
+				t.Errorf("not read: %v; %v", partial, got)
+			}
+			var is ItemResult
+			_ = json.Unmarshal([]byte(got[302]), &is)
+			if len(is.Failed) != len(tc.want) {
+				t.Errorf("failed: %v, want %v", is.Failed, tc.want)
+			}
+			for k, why := range tc.want {
+				if !strings.Contains(is.Failed[k], why) || k == "comments" && is.Comments != nil || k == "issue-states" && is.IssueStates != nil {
+					t.Errorf("%s: %q in %s", k, is.Failed[k], got[302])
+				}
+			}
+			if (is.LabelEvents == nil) != (tc.untold || tc.all) {
+				t.Errorf("the labels: %s", got[302])
+			}
+			if len(tc.want) == 0 && !tc.all && !tc.untold && got[302] != clean[302] {
+				t.Errorf("%s is not %s", got[302], clean[302])
+			}
+			if rest, _ := h.sent(); rest != 0 {
+				t.Errorf("%d single requests", rest)
+			}
+		})
+	}
 }
 
 func TestBatchAnswersLikeSingleReads(t *testing.T) {
@@ -221,7 +373,7 @@ func TestBatchNamesWhatItDidNotGet(t *testing.T) {
 		"not allowed": {before: func(w http.ResponseWriter, _ string, _ obj) bool {
 			refuse(w, http.StatusForbidden, "Resource not accessible by integration")
 			return true
-		}, lost: []int{301, 302, 303}, why: "HTTP 403"},
+		}, rest: 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newFakeHub(t)
@@ -246,6 +398,44 @@ func TestBatchNamesWhatItDidNotGet(t *testing.T) {
 	}
 }
 
+// A list of commits that is shorter than its own count is read again.
+func TestABatchDoesNotLoseACommit(t *testing.T) {
+	h := newFakeHub(t)
+	h.changes[301], h.changes[302] = hubChange(301, nil), hubChange(302, nil)
+	ciSetup(t, &recSrv{Server: h.Server})
+	want, _ := readCI(t, "change-commits", "--change", 301, 302)
+	h.after = func(a obj) {
+		if c, _ := a["data"].(obj)["repository"].(obj)["a1"].(obj); c != nil {
+			list := c["commits"].(obj)
+			list["nodes"] = list["nodes"].([]any)[:1]
+		}
+	}
+	if got, partial := readCI(t, "change-commits", "--change", 301, 302); len(want) != 2 || !maps.Equal(got, want) {
+		t.Errorf("%v, not read %v, want %v", got, partial, want)
+	}
+}
+
+// A forge that refuses everything is given up after a few items, whatever is asked.
+func TestNobodyAnswers(t *testing.T) {
+	var sent atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sent.Add(1)
+		refuse(w, http.StatusForbidden, "Resource not accessible by integration")
+	}))
+	t.Cleanup(srv.Close)
+	ciSetup(t, &recSrv{Server: srv})
+	nums := []int{}
+	for n := 1; n <= 40; n++ {
+		nums = append(nums, n)
+	}
+	for kind, flag := range map[string]string{"issue-record": "--issue", "change-record": "--change", "issue": "--issue"} {
+		sent.Store(0)
+		if items, partial := readCI(t, kind, flag, nums...); len(items) != 0 || len(partial) != 40 || sent.Load() > 13 {
+			t.Errorf("%s: %d answered, %d not, %d requests", kind, len(items), len(partial), sent.Load())
+		}
+	}
+}
+
 // The reads that stay single name the limit too.
 func TestSingleReadNamesTheLimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -264,7 +454,7 @@ func TestItemBatches(t *testing.T) {
 	for n := range 3 * deskkit.ItemBatchSize {
 		o.items = append(o.items, issueTarget{Repo: []string{ciRepo, ciRepo, ciOtherRepo}[n%3], Number: n + 1})
 	}
-	for kind, want := range map[string]int{"issue": 3, "label-events": 150} {
+	for kind, want := range map[string]int{"issue": 3, "label-events": 3 * deskkit.ItemBatchSize} {
 		seen := map[int]bool{}
 		all := itemBatches(kind, o)
 		for _, b := range all {
@@ -355,29 +545,36 @@ func TestOneItemDoesNotTakeOthersDown(t *testing.T) {
 	}
 }
 
-// A whole board, as statusgen reads it in a job, for a repository with 60 open issues, 40 sign-off
-// cards and 400 changes. The job's token allows 1,000 requests an hour.
+// A whole board, as statusgen reads it in a job, for a repository with 184 issues, 40 sign-off cards,
+// 500 merged changes of which 220 matter, and 250 commits. The job's token allows 1,000 plain
+// requests and 1,000 points of queries an hour.
 func TestBoardFitsTheLimitOfAJob(t *testing.T) {
 	h := newFakeHub(t)
-	prs, names := []int{}, []string{}
-	for n := 1; n <= 60; n++ {
-		h.issues[n] = hubIssue(n, nil)
+	prs, asked, names, shas := []int{}, []int{}, []string{}, []string{}
+	for n := 1; n <= 184; n++ {
+		h.issues[n], asked = hubIssue(n, obj{"timelineItems": []any{labelled("LabeledEvent", "bug", "bug", at(2), who("person", 7), nil)}}), append(asked, n)
 	}
-	for n := 61; n <= 100; n++ {
+	for n := 185; n <= 224; n++ {
 		name := fmt.Sprintf("alpha/%d", n)
 		names = append(names, name)
 		h.issues[n] = hubIssue(n, obj{"title": "Sign off " + name, "state": "CLOSED", "labels": []any{obj{"name": "verify-gate"}}, "timelineItems": []any{closing("ClosedEvent", who("person", 7), "COMPLETED")}})
 	}
-	for n := 1001; n <= 1400; n++ {
-		h.changes[n] = hubChange(n, nil)
-		prs = append(prs, n)
+	for n := 1001; n <= 1500; n++ {
+		if h.changes[n] = hubChange(n, nil); n <= 1220 {
+			prs = append(prs, n)
+		}
+	}
+	for i := range 250 {
+		shas = append(shas, fullSHA(i))
 	}
 	ciSetup(t, &recSrv{Server: h.Server})
 	load := func(alone bool) map[string]string {
 		h.reset()
-		got := forge.Load(context.Background(), forge.Need{Repo: ciRepo, PRs: prs, OpenAll: true, Cards: names,
+		got := forge.Load(context.Background(), forge.Need{Repo: ciRepo, PRs: prs, Merged: true, Issues: asked, Labels: asked, Commits: shas, Cards: names, Weighs: func(string) bool { return false },
 			Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
-				if !alone || repoKinds[args[0]] {
+				if alone && strings.HasSuffix(args[0], "-record") {
+					return nil, errors.New("refused")
+				} else if !alone || repoKinds[args[0]] {
 					stdout, _, _ := runCI(t, append(args, "--ci-workflow-token")...)
 					return []byte(stdout), nil
 				}
@@ -393,10 +590,11 @@ func TestBoardFitsTheLimitOfAJob(t *testing.T) {
 			}})
 		raw, _ := json.Marshal(got.PRs)
 		cards, _ := json.Marshal(got.Issues)
-		if len(got.PRs) != 400 || len(got.Issues) != 100 {
+		if len(got.PRs) != 500 || len(got.Issues) != 224 || len(got.Commits) != 250 {
 			t.Fatalf("%d changes and %d issues were read: %v", len(got.PRs), len(got.Issues), got.Missing)
 		}
-		return map[string]string{"changes": string(raw), "issues": string(cards), "missing": fmt.Sprint(got.Missing)}
+		commits, _ := json.Marshal(got.Commits)
+		return map[string]string{"changes": string(raw), "issues": string(cards), "commits": string(commits), "missing": fmt.Sprint(got.Missing)}
 	}
 	batch := load(false)
 	rest, graph := h.sent()
@@ -405,7 +603,7 @@ func TestBoardFitsTheLimitOfAJob(t *testing.T) {
 	}
 	restAlone, graphAlone := h.sent()
 	t.Logf("one by one: %d + %d requests; shared: %d + %d", restAlone, graphAlone, rest, graph)
-	if rest+graph > 200 {
+	if rest > 5 || graph > 25 {
 		t.Errorf("%d requests", rest+graph)
 	}
 }

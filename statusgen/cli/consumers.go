@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"slices"
@@ -28,12 +29,23 @@ func consumers(c *Call) int {
 		return c.fail("--delivery goes with --brief")
 	}
 	root := c.Roots[0]
-	if c.Rev = c.Delivery; c.Rev != "" && c.Base == "" {
-		c.Base = c.Rev + "^"
+	if c.Rev = c.Delivery; c.Rev != "" {
+		c.Base = cmp.Or(c.Base, c.Rev+"^")
+		if strings.Trim(c.Rev, "0123456789abcdef") != "" || len(c.Rev) < 7 {
+			return c.fail("--delivery %q is not the id of a commit", c.Rev)
+		}
+		if err := c.within(root, c.Rev, "HEAD"); err != nil {
+			return c.fail("the delivery %s is not in the history of this checkout: %v", c.Rev, err)
+		}
 	}
 	t, err := c.one(want{base: c.base(root)})
 	if err != nil {
 		return c.fail("%v", err)
+	}
+	if c.Delivery != "" {
+		if err := c.oneDelivery(t); err != nil {
+			return c.fail("%v", err)
+		}
 	}
 	var picked []*tree.Brief
 	if c.Brief != "" {
@@ -41,13 +53,20 @@ func consumers(c *Call) int {
 		if err != nil {
 			return c.fail("%v", err)
 		}
-		if d := b.State.Delivery; !slices.Contains(t.Changed, b.Path) && c.Delivery == "" && d != nil {
-			landed := *c // the work is in already: compare the commit that brought it with its parent
-			landed.Delivery, landed.Base = d.Delivery.Merge, ""
-			return consumers(&landed)
-		}
 		if !slices.Contains(t.Changed, b.Path) && c.Delivery == "" {
-			return c.fail("%s is not in this change and no delivery is on record; pass --delivery", b.ID)
+			switch in := landedAs(t, b); len(in) {
+			case 0:
+				return c.fail("%s is not in this change and no delivery is on record; pass --delivery", b.ID)
+			case 1:
+				if err := c.within(root, in[0], trunk); err != nil {
+					return c.fail("%s is on record as the delivery of %s, and %s does not show it as landed: %v", in[0], b.ID, trunk, err)
+				}
+				landed := *c // the work is in already: compare the commit that brought it with its parent
+				landed.Delivery, landed.Base = in[0], ""
+				return consumers(&landed)
+			default:
+				return c.fail("%s was delivered by %d commits (%s), and which one is meant is not for this command to choose; pass --delivery <commit>, once for each that matters", b.ID, len(in), strings.Join(in, ", "))
+			}
 		}
 		picked = append(picked, b)
 	} else {
@@ -128,10 +147,48 @@ func consumers(c *Call) int {
 	return code
 }
 
+// oneDelivery: what is compared is one commit with its first parent. Any other base would count what
+// other changes did.
+func (c *Call) oneDelivery(t *tree.Tree) error {
+	var parent string
+	if t.Git != nil {
+		if d := t.Git.ByHash[t.Git.Head]; d != nil && strings.HasPrefix(d.Hash, c.Delivery) && len(d.Parents) > 0 {
+			parent = d.Parents[0]
+		}
+	}
+	short, up, _ := strings.Cut(c.Base, "^")
+	switch {
+	case parent == "":
+		return fmt.Errorf("the commit before the delivery %s cannot be read", c.Delivery)
+	case !(short == c.Delivery && (up == "" || up == "1") && short != c.Base) && (len(c.Base) < 7 || !strings.HasPrefix(parent, c.Base)):
+		return fmt.Errorf("--base %s is not the first parent of the delivery, %s, so other changes would count as part of it", c.Base, parent)
+	case len(t.Changed) == 0:
+		return fmt.Errorf("the delivery %s changes no file", c.Delivery)
+	}
+	return nil
+}
+
+// within: the commit is in the history of the ref. An error says that it isn't, or that git cannot tell.
+func (c *Call) within(root, commit, ref string) error {
+	_, err := c.git(root, "merge-base", "--is-ancestor", commit, ref)
+	return err
+}
+
+// landedAs is every commit of this repository that is on record as a delivery of the brief.
+func landedAs(t *tree.Tree, b *tree.Brief) (out []string) {
+	for _, e := range b.Events {
+		if d := e.Delivery; e.Kind == fact.KDelivery && e.Basis != fact.Inferred && d != nil && d.Merge != "" &&
+			(d.Repo == "" || strings.EqualFold(d.Repo, t.Repo)) && !slices.Contains(out, d.Merge) {
+			out = append(out, d.Merge)
+		}
+	}
+	return out
+}
+
 func compare(t *tree.Tree, b *tree.Brief, text string) (out []claim) {
 	say := func(result, why string) { out = append(out, claim{b.ID, text, result, why}) }
 	site, word, rest := rules.Route(text)
-	paths, none := rules.Sites(site, func(p string) bool { return t.Paths[p] != tree.Absent || slices.Contains(t.Changed, p) })
+	paths, none := rules.Sites(site, func(p string) bool { return t.Paths[p] != tree.Absent || len(touching(t, p)) > 0 })
 	switch word {
 	case "":
 		say(disproved, "it does not say what happens to it: end it with fixed-here, follow-up <stream>/<NN> or out-of-scope and the reason")
@@ -228,11 +285,18 @@ func fixedHere(t *tree.Tree, paths []string, none string) (result, why string) {
 	return corroborated, "the change touches " + strings.Join(seen, ", ")
 }
 
-// firstBrief is the first brief of this repository that the words name.
+// firstBrief is the first brief of this repository that the words name. A name may follow its number.
 func firstBrief(t *tree.Tree, words string) (fact.ID, bool) {
 	for _, w := range strings.FieldsFunc(words, func(r rune) bool { return strings.ContainsRune(" \t,;()`*", r) }) {
-		if id, ok := t.Local(strings.Trim(w, ".:")); ok && strings.Contains(w, "/") {
-			return id, true
+		stream, num, ok := strings.Cut(strings.Trim(w, ".:"), "/")
+		if !ok {
+			continue
+		}
+		short, _, _ := strings.Cut(num, "-")
+		for _, n := range []string{num, short} {
+			if id, ok := t.Local(stream + "/" + n); ok {
+				return id, true
+			}
 		}
 	}
 	return "", false

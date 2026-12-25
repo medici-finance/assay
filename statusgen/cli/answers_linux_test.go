@@ -192,3 +192,46 @@ func TestACallOpensAFolder(t *testing.T) {
 		}
 	}
 }
+
+// A slip in the list of checks must not start one that nobody chose.
+func TestAListOfChecksIsTakenAsItIsWritten(t *testing.T) {
+	r, _ := podRepo(t, `  - {id: k, class: ci, run: "true", expect: [{kind: exit, value: "0"}]}`+"\n"+`  - {id: l, class: ci, run: "true", expect: [{kind: exit, value: "0"}]}`+"\n")
+	jobRoster(t)
+	for list, want := range map[string]string{
+		"": "empty check id", ",": "empty check id", " ": "empty check id", "k,": "empty check id", "k,,l": "empty check id",
+		"k,k": `check "k" is named twice`, "k l": `there is no check "k l"`, "k,x": `there is no check "x"`, "x,k": `there is no check "x"`, "l, k": "", "k": "",
+	} {
+		r.identity(checker)
+		code, out, errs := r.run("verifyrun", "alpha/01", "--rows", list, "--dry-run")
+		if refused := code == Unchecked && strings.Contains(errs, want); want != "" && !refused || want == "" && code != Yes {
+			t.Errorf("--rows %q: exit %d, want %q\n%s%s", list, code, want, out, errs)
+		}
+	}
+
+	// A run that would be recorded leaves nothing behind either.
+	page := r.read("docs/streams/alpha/brief-01-one.md")
+	for _, list := range []string{",", "k,k", "k,x"} {
+		r.identity(checker)
+		code, out, errs := r.run("verifyrun", "alpha/01", "--rows", list)
+		if left := r.git("status", "--porcelain", "--untracked-files=all"); code != Unchecked || strings.Contains(out, "record: ") || left != "" || r.read("docs/streams/alpha/brief-01-one.md") != page {
+			t.Errorf("--rows %q: exit %d, left %q\n%s%s", list, code, left, out, errs)
+		}
+	}
+	r.identity(checker)
+	if code, out, errs := r.run("verifyrun", "alpha/01", "--rows", "k"); !strings.Contains(out, "record: ") || r.git("status", "--porcelain", "--untracked-files=all") == "" {
+		t.Errorf("a list that is right is not recorded: exit %d\n%s%s", code, out, errs)
+	}
+	// Nor is an answer about all checks, or about those of an order, given for the ones named.
+	for flag, more := range map[string][]string{
+		"--check": {"alpha/01"}, "--ordered": {filepath.Join(t.TempDir(), "order"), "--out", filepath.Join(t.TempDir(), "answer")}, "--take-over": {filepath.Join(t.TempDir(), "answer")},
+	} {
+		for _, list := range []string{"k", "x", ""} {
+			if code, out, errs := r.run(append([]string{"verifyrun", "--rows", list, flag}, more...)...); code != Unchecked || out != "" || !strings.Contains(errs, "--rows ") || !strings.Contains(errs, flag) {
+				t.Errorf("--rows %q with %s: exit %d\n%s%s", list, flag, code, out, errs)
+			}
+		}
+	}
+	if _, out, _ := r.run("verifyrun", "--help"); !strings.Contains(out, "\n  --rows ") {
+		t.Errorf("the help does not name --rows:\n%s", out)
+	}
+}

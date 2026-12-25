@@ -94,7 +94,8 @@ func exchange(t *testing.T, from, to, was, now string) {
 // A run in a pod counts for the account that ordered it and took it over, once, and for what was
 // ordered only.
 func TestPodRun(t *testing.T) {
-	r, at := podRepo(t, `  - {id: db, class: service, env: "service:pg:ASSAY_TEST_POSTGRES_DSN", run: "exec 3<>/dev/tcp/$ASSAY_TEST_POSTGRES_DSN && echo reached", expect: [{kind: exit, value: "0"}]}`+"\n")
+	r, at := podRepo(t, `  - {id: db, class: service, env: "service:pg:ASSAY_TEST_POSTGRES_DSN", run: "exec 3<>/dev/tcp/$ASSAY_TEST_POSTGRES_DSN && echo reached", expect: [{kind: exit, value: "0"}]}
+  - {id: who, class: ci, run: "cd && grep -qx ASSAY_BLESS_LOGIN=ada:20 .config/assay/roster.env", expect: [{kind: exit, value: "0"}]}`+"\n")
 	t.Setenv("ASSAY_SERVICE_TARGET", "pg")
 	jobRoster(t)
 	d := t.TempDir()
@@ -179,7 +180,7 @@ func TestPodRun(t *testing.T) {
 			Checks []struct{ Sandbox string }
 		}
 	}
-	if err := json.Unmarshal([]byte(r.read(name)), &e); err != nil || e.By.Login != "checker[bot]" && e.By.Login != "checker" || e.Run.Order == "" || len(e.Run.Checks) != 2 || e.Run.Checks[0].Sandbox != "sealed:"+podImage {
+	if err := json.Unmarshal([]byte(r.read(name)), &e); err != nil || e.By.Login != "checker[bot]" && e.By.Login != "checker" || e.Run.Order == "" || len(e.Run.Checks) != 3 || e.Run.Checks[0].Sandbox != "sealed:"+podImage {
 		t.Errorf("the record: %v %s", err, r.read(name))
 	}
 	r.commit(checker, "record the run")

@@ -50,7 +50,7 @@ func lapses(p *tree.Brief) (l lapsed) {
 	_, unanswered := p.State.Covered(p.Checks)
 	for _, id := range unanswered {
 		switch r := last[id]; {
-		case r.Result != fact.Pass:
+		case r.Result != fact.Pass || fact.CheckOf(p.Checks, id).Waits != "":
 			l.rest = append(l.rest, id)
 		case r.Hash == "":
 			l.unlinked = append(l.unlinked, id)
@@ -93,6 +93,8 @@ func alsoOwed(p *tree.Brief) string {
 	}
 	if last, blocker, _ := verdict(p); last != fact.Pass {
 		out = append(out, "its last run is not a pass"+cite(blocker))
+	} else if stops(blocker) {
+		out = append(out, "a blocker is recorded that no later run has cleared"+cite(blocker))
 	}
 	return strings.Join(out, " and ")
 }

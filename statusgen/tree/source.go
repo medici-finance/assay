@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
+	"unicode"
 )
 
 // source is where files come from: the working tree, or one commit. Paths are slash-separated
@@ -246,6 +248,9 @@ func (c *catFile) get(names []string) ([]object, error) {
 	if c.err != nil || len(names) == 0 {
 		return nil, c.err
 	}
+	if slices.ContainsFunc(names, func(n string) bool { return strings.ContainsFunc(n, unicode.IsControl) }) {
+		return nil, errors.New("git cat-file: a name with a control character cannot be asked for") // after a line break it answers twice
+	}
 	go func() { _, _ = io.WriteString(c.in, strings.Join(names, "\n")+"\n") }()
 	out := make([]object, len(names))
 	for i, n := range names {
@@ -274,6 +279,23 @@ func (c *catFile) get(names []string) ([]object, error) {
 	return out, nil
 }
 
+// madeAt is the time that a commit gives for itself.
+func (c *catFile) madeAt(commit string) (at time.Time, err error) {
+	got, err := c.get([]string{commit})
+	if err != nil {
+		return at, err
+	}
+	head, _, _ := strings.Cut(string(got[0].data), "\n\n")
+	for line := range strings.SplitSeq(head, "\n") {
+		if f := strings.Fields(line); got[0].kind == "commit" && len(f) > 3 && f[0] == "committer" {
+			if sec, err := strconv.ParseInt(f[len(f)-2], 10, 64); err == nil {
+				return time.Unix(sec, 0).UTC(), nil
+			}
+		}
+	}
+	return at, fmt.Errorf("%s is no commit", commit)
+}
+
 func (c *catFile) close() {
 	_ = c.in.Close()
 	_ = c.cmd.Wait()
@@ -281,7 +303,7 @@ func (c *catFile) close() {
 
 // GitCmd is git at root; starting it here and nowhere else keeps its settings the same for all.
 func GitCmd(ctx context.Context, root string, args ...string) *exec.Cmd {
-	c := exec.CommandContext(ctx, "git", append([]string{"-C", root, "-c", "core.quotePath=false", "-c", "diff.algorithm=myers"}, args...)...)
+	c := exec.CommandContext(ctx, "git", append([]string{"-C", root, "-c", "core.quotePath=false", "-c", "diff.algorithm=myers", "-c", "log.showRoot=true"}, args...)...)
 	c.Env = GitEnv(os.Environ())
 	return c
 }

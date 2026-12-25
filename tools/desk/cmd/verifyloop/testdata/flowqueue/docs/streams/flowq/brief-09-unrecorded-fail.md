@@ -26,5 +26,8 @@ sources: []
 
 ## Evidence
 
-**VERIFY: FAIL** - no outcome record names this brief
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `go test ./...` | fail exit=1 | sha256:0123456789ab | 2026-10-01 | verifier-model @ aaaaaaaaaaaa |
 
+**VERIFY: FAIL** - no outcome record names this brief

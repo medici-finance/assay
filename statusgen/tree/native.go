@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -137,7 +138,11 @@ func (l *loader) nativeFacts(s *Stream) {
 		b.State = fact.Reduce(b.Checks, b.Events)
 		delete(events, b.ID)
 	}
-	for id := range events {
+	for id, es := range events {
+		if slices.ContainsFunc(l.shelf, func(b *Brief) bool { return b.ID == id && b.Stream == s && b.Placeholder }) {
+			l.shelved[id] = es
+			continue
+		}
 		l.gap(path.Join(s.Path, "records", id.Num()), errors.New("records for a brief that has no file"), true)
 	}
 }

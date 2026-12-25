@@ -17,7 +17,6 @@ type Decision struct {
 	Status  string `json:"status"`
 	Bucket  string `json:"bucket"` // who the brief waits for, or "" for nobody
 	NextAct string `json:"nextAct"`
-	NextUp  int    `json:"nextUp"` // place in the queue, 0 when it is not offered
 }
 
 // Rework is the bucket of briefs whose last run failed and that wait for their implementer.
@@ -26,19 +25,54 @@ const Rework = "implementer rework"
 // Decisions asks statusgen about every brief of a checkout, or of one of its commits when rev
 // is set. It reads no remote.
 func Decisions(root, rev string) ([]Decision, error) {
-	args := []string{"decisions", "--root", root}
+	out, err := ask("decisions", root, rev)
+	if err != nil {
+		return nil, err
+	}
+	return parseDecisions(out)
+}
+
+// Queue names the briefs to hand out next, best first. It reads the claims as the role in charge.
+// While they are not known, some of this work may have begun, so there is no queue.
+func Queue(root, rev string) ([]string, error) {
+	out, err := ask("queue", root, rev, "--role-claims")
+	if err != nil {
+		return nil, err
+	}
+	var q struct {
+		Rows []struct {
+			Brief string `json:"brief"`
+		} `json:"rows"`
+		Known bool   `json:"claimsKnown"`
+		Why   string `json:"claimsReason"`
+	}
+	if err := json.Unmarshal(out, &q); err != nil {
+		return nil, fmt.Errorf("statusgen queue for %s: %w", root, err)
+	}
+	if !q.Known {
+		return nil, fmt.Errorf("the claims of %s were not read, so nothing is handed out: %s", root, q.Why)
+	}
+	var ids []string
+	for _, r := range q.Rows {
+		ids = append(ids, r.Brief)
+	}
+	return ids, nil
+}
+
+func ask(command, root, rev string, args ...string) ([]byte, error) {
+	args = append([]string{command, "--root", root}, args...)
 	if rev != "" {
 		args = append(args, "--rev", rev)
 	}
 	out, err := exec.Command("statusgen", args...).Output()
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return nil, fmt.Errorf("statusgen decisions for %s: %w: %s", root, err, strings.TrimSpace(string(exit.Stderr)))
-		}
-		return nil, fmt.Errorf("statusgen decisions for %s: %w", root, err)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
 	}
-	return parseDecisions(out)
+	if err != nil {
+		return nil, fmt.Errorf("statusgen %s for %s: %w", command, root, err)
+	}
+	return out, nil
 }
 
 // Statuses says where each brief stands at rev. It is empty for a repository that keeps no

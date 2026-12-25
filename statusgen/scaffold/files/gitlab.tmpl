@@ -152,11 +152,9 @@ statusgen-lint:
   # when somebody edits it: run a new one (Pipelines, Run pipeline) after such an edit.
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-  # Full history, not a shallow clone: --lint compares the findings register with
-  # the version at the merge-base of HEAD and refs/remotes/origin/main, and
-  # refuses register transitions (one PROBLEM) when that ref is absent. A
-  # merge-request pipeline fetches only the pipeline ref, so the script fetches
-  # main into refs/remotes/origin/main before statusgen runs.
+  # Full history, not a shallow clone: --lint compares the change with its merge
+  # base on the target branch. A merge-request pipeline fetches only the pipeline
+  # ref, so the script fetches the target branch before statusgen runs.
   variables:
     GIT_DEPTH: "0"
   script:
@@ -167,10 +165,9 @@ statusgen-lint:
     # to the line below for that transitional window ONLY — do not leave it on, or
     # the empty-root PROBLEM can never fire for a genuine regression.
     - *statusgen-roster
-    # If the project has no main branch the fetch fails and the job goes on:
-    # statusgen then decides, refusing register transitions when findings exist.
-    - git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main" || echo "NOTICE - could not fetch main into refs/remotes/origin/main, and statusgen --lint refuses findings-register transitions without it"
-    - statusgen --lint
+    - git fetch --no-tags origin "+refs/heads/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}:refs/remotes/origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+    # With --base, a problem that the target branch has already does not fail this merge request.
+    - statusgen --lint --base "refs/remotes/origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
 
 statusgen-regen:
   # STATUS.md is generated on the default branch only, never on a branch (single

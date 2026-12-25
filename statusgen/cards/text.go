@@ -56,7 +56,7 @@ func (p *page) briefLink() string {
 // acceptance is what a person needs to decide, and folded below it what the decision rests on.
 func acceptance(p *page) string {
 	typed, others := tree.SplitTyped(asked(p.Brief, p.design))
-	head := p.head() + "## " + tree.Plain(p.Title) + "\n\n**" + what(typed, p.design, counted(p.gate.Answers)) + "**\n\n" + questions(typed, others, p.asks(), p.designLink) + p.reason() + p.rulingLines() + part("Results", strings.TrimSpace(p.unshown()+results(p.Checks, p.gate.Answers)))
+	head := p.head() + "## " + tree.Plain(p.Title) + "\n\n**" + what(typed, p.design, counted(p.gate.Answers)) + "**\n\n" + p.open() + questions(typed, others, p.asks(), p.designLink) + p.reason() + p.rulingLines() + part("Results", strings.TrimSpace(p.unshown()+results(p.Checks, p.gate.Answers)))
 	why := ""
 	if full := flat(p.GateWhy); full != lead(full) {
 		why = words(full) + "\n\n"
@@ -96,6 +96,19 @@ func what(typed []tree.Hold, design *Design, counted bool) string {
 		ids = append(ids, h.ID)
 	}
 	return "Answer " + strings.Join(ids, ", ") + " in a comment first, then close this card. That " + does
+}
+
+// open is what a person still has to do. The gate looks for these lines before any tag, so they stand
+// before the first fold.
+func (p *page) open() string {
+	if p.gate.Open == nil {
+		return ""
+	}
+	out := "A yes accepts the work although this is not done, and does not end it:\n\n"
+	for _, ref := range p.gate.Open {
+		out += tree.OpenAction{Ref: ref}.Line() + "\n"
+	}
+	return part("Still to do", strings.TrimSpace(out))
 }
 
 // questions are asked, and then quoted, in lines that the gate looks for before any other tag.
@@ -277,7 +290,7 @@ func (a Answer) word() string {
 		return "pass, **NOT PROVEN**, accepted by " + cell(a.By)
 	}
 	word, ok := map[string]string{Passed: "pass", Yours: "**YOU SAY IT**", "check-held": "**HELD**", "blocked": "**BLOCKED**",
-		"check-unknown": "**NOT CHECKED**", "check-not-run": "**NOT RUN**", "check-stale": "**OUT OF DATE**"}[a.Code]
+		"check-unknown": "**NOT CHECKED**", "check-not-run": "**NOT RUN**", "check-stale": "**OUT OF DATE**", "check-waits": "**WAITS FOR A BUILDER**"}[a.Code]
 	if !ok {
 		return "**DOES NOT COUNT**"
 	}

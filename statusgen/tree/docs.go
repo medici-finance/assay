@@ -69,6 +69,22 @@ func (l *loader) readDocs() {
 	})
 }
 
+// sizes counts the words of files that need not be documents.
+func (l *loader) sizes(files []string) {
+	l.t.Sizes = map[string]int{}
+	for _, p := range files {
+		if k := l.t.Paths[p]; k != File && k != Exec {
+			continue
+		}
+		raw, err := l.src.read(p)
+		if err != nil {
+			l.gap(p, err, false)
+			continue
+		}
+		l.t.Sizes[p] = len(strings.Fields(string(raw)))
+	}
+}
+
 // docState reads frontmatter only where a status line is in it: most pages have none.
 func (l *loader) docState(p string, raw []byte) (string, error) {
 	m := map[string]any(nil)

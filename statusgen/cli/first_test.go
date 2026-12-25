@@ -70,7 +70,7 @@ func TestANewRepository(t *testing.T) {
 	do(Yes, "init")
 	landed(worker, "start")
 	do(Yes, "board")
-	if got := r.git("status", "--porcelain"); got != "?? STATUS.md" {
+	if got := r.git("status", "--porcelain"); got != "?? STATUS.md\n?? docs/streams/FINDINGS.md\n?? docs/streams/INTAKE.md" {
 		t.Errorf("the board job would write a new repository again: %s", got)
 	}
 	r.git("clean", "-qfd")

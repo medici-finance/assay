@@ -19,6 +19,7 @@ type Q struct {
 	Standing     int    // days an open finding may stand
 	Flood        int    // open findings the register can carry
 	Files        map[string][]byte
+	Dot          bool // the graph for Graphviz
 }
 
 // Report is one row of the table: a name people type and the query behind it.

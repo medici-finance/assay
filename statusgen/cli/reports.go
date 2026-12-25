@@ -159,7 +159,10 @@ func (c *Call) page(rel, text string) int {
 }
 
 func (c *Call) window() (q report.Q, err error) {
-	q = report.Q{Limit: c.Limit, Standing: c.Standing, Flood: c.Flood}
+	if c.Format != "" && c.Format != "dot" && c.Format != "jsonl" {
+		return q, errors.New("--graph is dot or jsonl, not " + c.Format)
+	}
+	q = report.Q{Dot: c.Format == "dot", Limit: c.Limit, Standing: c.Standing, Flood: c.Flood}
 	if c.Weekly {
 		q.Period = "week"
 	}

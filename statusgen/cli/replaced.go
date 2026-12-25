@@ -31,7 +31,7 @@ var replaced = []swap{
 	{"flow", "ci-hours-per-day", "use --leadtime and --flow-efficiency", ""},
 	{"lifecycle-preflight", "", "lint and --decision-gate judge a change against its base", ""},
 	{"owed-issues", "owed-markers", "nothing opens these issues; STATUS.md names every row that has no brief file", ""},
-	{"sibling-merge", "sibling-root", "repeat --root to check several repositories together", ""},
+	{"sibling-merge", "sibling-root", "lint looks into the registered repositories beside this one, or where DESK_ROOTS puts them; to check several together, repeat --root", ""},
 	{"patterns", "", "use `assay-workflow patterns` with the same flags" + ownTool, ""},
 	{"instance", "", "use `assay-workflow instance` with the same flags" + ownTool, ""},
 	{"runtime-resource", "", "use `assay-workflow runtime-resource` with the same flags" + ownTool, ""},
@@ -43,7 +43,7 @@ var replaced = []swap{
 	{"delivery-bind", "", "reconcile records deliveries", ""},
 	{"backfill-history backfill outcomes", "", "use migrate records-v1", ""},
 	{"drive-issues", "drive-markers", "use --drive-snapshot", ""},
-	{"transcribe-scan-delta", "scan-delta-pubkey", "use --transcribe-scan", ""},
+	{"transcribe-scan-delta", "scan-delta-pubkey", "not in this version; issues of other repositories come in through --scan-issues", ""},
 	{"register-links", "", "lint reports what does not link", ""},
 	{"instrument-audit", "roots", "`statusgen rules` lists every rule", ""},
 	{"lint-audit", "", "lint --json counts every rule", ""},
@@ -83,7 +83,7 @@ var replaced = []swap{
 
 	{"citation-alias-resolution", "", "lint resolves every reference and reports one that names nothing", onRule},
 
-	{"ASSAY_SIBLING_MERGE", "", "repeat --root to check several repositories together", onEnv},
+	{"ASSAY_SIBLING_MERGE", "", "lint looks into the registered repositories beside this one, or where DESK_ROOTS puts them; to check several together, repeat --root", onEnv},
 	{"ASSAY_VERIFY_ENV_FILE", "", "name each variable a check may have with --grant", onEnv},
 	{"ASSAY_VERIFY_SHELL", "", "every check runs in bash", onEnv},
 	{"STATUSGEN_REMOTE_TIMEOUT", "", "a read of a remote ends after a fixed time", onEnv},

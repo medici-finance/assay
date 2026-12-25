@@ -1,11 +1,16 @@
 {
  "direct_ceiling": 3,
  "dynamic_ceiling": 3,
- "seam_ceiling": 82,
+ "seam_ceiling": 83,
  "reasons": {
   "cli-admission-method": {
    "operation": "find the mark of a home that was made for a verifier",
    "why": "only git knows where the private folder of a worktree is",
+   "owner": "statusgen/cli"
+  },
+  "cli-consumers-method": {
+   "operation": "see whether a commit is in the history of this checkout, or has landed",
+   "why": "a delivery or an ordered commit from elsewhere says nothing about this repository",
    "owner": "statusgen/cli"
   },
   "cli-decide-method": {
@@ -91,6 +96,11 @@
   "runner-export-method-has": {
    "operation": "see which files a commit has",
    "why": "a script that the parent lacks explains a failure there",
+   "owner": "statusgen/runner"
+  },
+  "runner-export-method-tags": {
+   "operation": "list the tags in the history of the copied commit",
+   "why": "a check may look up a release by its tag, and the copy has no names of its own",
    "owner": "statusgen/runner"
   },
   "runner-export-openbeside": {
@@ -188,7 +198,7 @@
    "why": "a directory of the right name can be another repository",
    "owner": "statusgen/tree"
   },
-  "tree-there-method-landedthere": {
+  "tree-there-method-neighbours": {
    "operation": "read what landed in a neighbour",
    "why": "a brief may be delivered in another repository",
    "owner": "statusgen/tree"
@@ -201,11 +211,6 @@
   "cli-pod-method": {
    "operation": "run the operator's hook that starts and stops a service",
    "why": "the operator names the program on the command line; it is not git",
-   "owner": "statusgen/cli"
-  },
-  "cli-pod-methodx": {
-   "operation": "see whether the ordered commit is in this history",
-   "why": "a run of a commit from elsewhere says nothing about this repository",
    "owner": "statusgen/cli"
   },
   "cli-run-run": {
@@ -317,6 +322,12 @@
    "reason": "cli-admission-method"
   },
   {
+   "key": "cli/consumers.go::method.within::seam#1",
+   "expression": "c.git(root, \"merge-base\", \"--is-ancestor\", commit, ref)",
+   "disposition": "retained",
+   "reason": "cli-consumers-method"
+  },
+  {
    "key": "cli/decide.go::method.judge::seam#1",
    "expression": "c.git(c.Roots[0], \"rev-parse\", \"--verify\", \"--end-of-options\", c.Onto+\"^{commit}\")",
    "disposition": "retained",
@@ -399,12 +410,6 @@
    "expression": "exec.CommandContext(ctx, path, verb)",
    "disposition": "retained",
    "reason": "cli-pod-method"
-  },
-  {
-   "key": "cli/pod.go::method.takeOver::seam#1",
-   "expression": "c.git(t.Root, \"merge-base\", \"--is-ancestor\", o.Commit, \"HEAD\")",
-   "disposition": "retained",
-   "reason": "cli-pod-methodx"
   },
   {
    "key": "cli/run.go::run::seam#1",
@@ -599,6 +604,12 @@
    "reason": "runner-export-method-has"
   },
   {
+   "key": "runner/export.go::method.tags::seam#1",
+   "expression": "git(ctx, s.repo, \"for-each-ref\", \"--merged=\"+s.commit, \"--format=%(objectname) %(refname)\", \"refs/tags/\")",
+   "disposition": "retained",
+   "reason": "runner-export-method-tags"
+  },
+  {
    "key": "runner/export.go::openBeside::seam#1",
    "expression": "git(ctx, dir, \"rev-parse\", \"--show-prefix\")",
    "disposition": "retained",
@@ -780,7 +791,7 @@
   },
   {
    "key": "tree/source.go::GitCmd::direct#1",
-   "expression": "exec.CommandContext(ctx, \"git\", append([]string{\"-C\", root, \"-c\", \"core.quotePath=false\", \"-c\", \"diff.algorithm=myers\"}, args...)...)",
+   "expression": "exec.CommandContext(ctx, \"git\", append([]string{\"-C\", root, \"-c\", \"core.quotePath=false\", \"-c\", \"diff.algorithm=myers\", \"-c\", \"log.showRoot=true\"}, args...)...)",
    "disposition": "retained",
    "reason": "tree-source-gitcmd"
   },
@@ -821,10 +832,10 @@
    "reason": "tree-there-method-clone"
   },
   {
-   "key": "tree/there.go::method.landedThere::seam#1",
-   "expression": "git(ctx, dir, \"log\", \"--first-parent\", \"--format=%H %s\", main, \"--\")",
+   "key": "tree/there.go::method.neighbours::seam#1",
+   "expression": "GitCmd(ctx, n.dir, \"log\", \"--first-parent\", logFormat, n.main, \"--\")",
    "disposition": "retained",
-   "reason": "tree-there-method-landedthere"
+   "reason": "tree-there-method-neighbours"
   },
   {
    "key": "tree/versions.go::method.Versions::seam#1",

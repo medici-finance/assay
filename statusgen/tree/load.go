@@ -28,6 +28,7 @@ type Options struct {
 	Now    time.Time // zero = the time of Load
 	Repo   string    // owner/name; "" = from origin
 	Docs   bool      // also read every markdown file's links
+	Sizes  []string  // count the words of these files, wherever they lie
 	Forge  *Forge    // one read of the forge, when the caller made one
 	Claims []string  // open branch names alone, when that is all the caller could read
 	Env    []string  // KEY=VALUE roster entries to use instead of the machine's own roster
@@ -42,7 +43,10 @@ const (
 )
 
 // registerDirs live next to the streams but are not streams.
-var registerDirs = []string{"intake", "findings", "requirements", "decisions", "deploys", "verify-outcomes", "witnesses"}
+var registerDirs = append(slices.Clone(pageDirs), "verify-outcomes", "witnesses")
+
+// pageDirs are those among them whose files somebody writes as work.
+var pageDirs = []string{"intake", "findings", "requirements", "decisions", "deploys"}
 
 // loader holds what one Load shares between its steps.
 type loader struct {
@@ -52,8 +56,9 @@ type loader struct {
 	mu      sync.Mutex
 	files   map[string]file // as parsed, before a stream claimed them
 	bodies  map[*Brief]string
-	shelf   []*Brief            // finished placeholders in done/
-	unread  map[*Brief][]string // what the text of a brief says that could not be read
+	shelf   []*Brief                 // finished placeholders in done/
+	shelved map[fact.ID][]fact.Event // what their streams recorded about them
+	unread  map[*Brief][]string      // what the text of a brief says that could not be read
 	outcome map[fact.ID][]legacy.Outcome
 	history map[fact.ID][]legacy.Transition
 	inputs  map[*Brief]legacy.Input
@@ -200,6 +205,7 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	if o.Docs {
 		l.readDocs()
 	}
+	l.sizes(o.Sizes)
 	side.Wait()
 	if o.Base != "" {
 		if err := l.loadBase(ctx, o.Base); err != nil {
@@ -209,7 +215,12 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	l.asConverted(ctx, t.Landed())
 	l.held()
 	l.delivered(ctx)
+	t.nearby = t.neighbours(context.WithoutCancel(ctx))
 	l.landedThere(ctx)
+	t.nextDoor = sync.OnceValues(func() (map[fact.ID][]Landing, []string) { return t.readNextDoor(context.WithoutCancel(ctx)) })
+	if t.Base != nil {
+		t.Base.nextDoor = t.nextDoor
+	}
 	slices.SortFunc(t.Gaps, func(a, b Gap) int { return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Why, b.Why)) })
 	return t, nil
 }
@@ -218,7 +229,7 @@ func (l *loader) board() error {
 	l.registers()
 	l.readLogs()
 	active, err := l.streams(streamsDir, false)
-	if err != nil {
+	if err != nil && (l.prev == nil || !errors.Is(err, fs.ErrNotExist)) { // the first board has a base without one
 		return err
 	}
 	archived, err := l.streams(archiveDir, true)
@@ -575,6 +586,7 @@ func (t *Tree) Unlogged(ctx context.Context) (map[fact.ID][]Unlogged, error) {
 // facts turns every brief into checks and events, and those into a state.
 func (l *loader) facts() {
 	var all []*Brief
+	l.shelved = map[fact.ID][]fact.Event{}
 	for _, b := range l.shelf {
 		if b.Placeholder { // anything else is a gap, and its state stays unknown
 			all = append(all, b)
@@ -599,10 +611,14 @@ func (l *loader) facts() {
 			in.Status = string(placeholderStatus(b))
 			b.Legacy = &Legacy{Status: in.Status, Effort: b.Effort, Wave: b.Wave}
 		}
-		if h := l.unchanged(b); h != nil {
+		kept := l.shelved[b.ID]
+		if h := l.unchanged(b); h != nil && kept == nil {
 			b.Checks, b.Events, b.State, b.Files, b.Inputs = h.Checks, h.Events, h.State, h.Files, h.Inputs
 			unread[i] = l.prev.unread[h]
 			return
+		}
+		if kept != nil {
+			in.Outcomes, in.History = nil, nil // converted into the records
 		}
 		mu.Lock()
 		l.inputs[b] = in
@@ -614,6 +630,14 @@ func (l *loader) facts() {
 			if b.Checks, err = fact.DecodeChecks(v); err != nil {
 				l.gap(b.Path, fmt.Errorf("checks: %w", err), true)
 			}
+		}
+		if kept != nil { // the file moved last, whatever was recorded before
+			for i := range b.Events {
+				if last := kept[len(kept)-1].At; b.Events[i].At.Before(last) {
+					b.Events[i].At = last
+				}
+			}
+			b.Events = append(slices.Clone(kept), b.Events...)
 		}
 		b.State = fact.Reduce(b.Checks, b.Events)
 		if b.Meta["files"] == nil && !b.Placeholder {

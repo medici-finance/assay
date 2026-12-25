@@ -37,8 +37,6 @@ var paths = [][2]string{
 	{"docs/streams/README.md", "streams.tmpl"},
 	{"docs/streams/findings/F-first-example.md", "finding.tmpl"},
 	{"docs/streams/intake/I-first-example.md", "idea.tmpl"},
-	{"docs/streams/FINDINGS.md", "findings.tmpl"},
-	{"docs/streams/INTAKE.md", "intake.tmpl"},
 	{"docs/streams/RETRO.md", "retro.tmpl"},
 	{"docs/streams/{{stream}}/README.md", "stream.tmpl"},
 	{"docs/streams/{{stream}}/brief-01-first-brief.md", "brief.tmpl"},

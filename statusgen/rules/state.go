@@ -157,13 +157,32 @@ func lastWork(g *tree.Git, f string) *tree.Commit {
 func short(h string) string { return h[:min(len(h), 9)] }
 
 // landed: main already carries the work but the board still offers it.
-func landed(t *tree.Tree, b *tree.Brief, out say) {
+func landed(t *tree.Tree, report emit) {
+	eachBrief(open, landedHere)(t, report)
+	landedNextDoor(t, report)
+}
+
+func landedHere(t *tree.Tree, b *tree.Brief, out say) {
 	if s := b.State.Status; s != fact.Todo && s != fact.InProgress || t.Git == nil {
 		return
 	}
 	partial := slices.ContainsFunc(b.Delivers, func(d tree.Delivers) bool { return d.Covers == "partial" })
 	if cs := t.Git.Delivered[b.ID]; len(cs) > 0 && !partial {
 		out("state", "%s on main delivers it but it is still %s: record the delivery, or mark the delivery partial.", short(cs[0].Hash), b.State.Status)
+	}
+}
+
+// landedNextDoor: a change may deliver a brief in another repository, where nobody can touch its state.
+func landedNextDoor(t *tree.Tree, report emit) {
+	found, unread := t.NextDoor()
+	eachBrief(open, func(_ *tree.Tree, b *tree.Brief, out say) {
+		if at := found[b.ID]; len(at) > 0 {
+			out("next-door", "%s says it is work on it but it is still %s: read what that change covers, then record the delivery, or cite it as partial.", at[0].Name(), b.State.Status)
+		}
+	})(t, report)
+	for _, why := range unread {
+		report(tree.Finding{Path: "docs/streams/graph-repos.yaml", Key: why, Unknown: true,
+			Msg: "whether work on a brief of this board landed there is not known: " + why + "."})
 	}
 }
 
@@ -275,7 +294,7 @@ var stateRules = []tree.Rule{
 	{ID: "placeholder-done", Sev: tree.Notice, Doc: "A closed issue leaves the board.", Check: eachBrief(isPlaceholder, placeholderDone)},
 	{ID: "unproven", Sev: tree.Notice, Doc: "Delivered work gets its checks run.", Check: eachBrief(open, unproven)},
 	{ID: "failed-then-changed", Sev: tree.Notice, Doc: "An old failure is asked again after new work.", Check: eachBrief(open, failedThenChanged)},
-	{ID: "landed", Sev: tree.Notice, Doc: "Work already on main is not offered again.", Check: eachBrief(open, landed)},
+	{ID: "landed", Sev: tree.Notice, Doc: "Work already on main, here or next door, is not offered again.", Check: landed},
 	{ID: "decision-unfiled", Sev: tree.Notice, Doc: "A person who must decide has been asked.", Check: eachBrief(open, decisionUnfiled)},
 	{ID: "depends-withdrawn", Sev: tree.Notice, Doc: "Nothing waits for work that will not happen.", Check: eachBrief(open, dependsWithdrawn)},
 	{ID: "wave-order", Sev: tree.Notice, Doc: "A brief starts after what it needs.", Check: eachBrief(open, waveOrder)},

@@ -1070,6 +1070,9 @@ type ChangeStates struct {
 	// a walk that cannot finish is an error. The forge filter matches the name alone, so a fork's
 	// same-named branch is included. ChangesOnBranch is the per-branch entry point.
 	HeadRef string
+	// LargePages starts a read of the recent-changes window at twice the usual page size. A page
+	// that is cut off is still asked for again at half the size. A backend may ignore it.
+	LargePages bool
 }
 
 // OpenAndMerged is the ChangeStates the represented-PR reconciliation uses: a brief is

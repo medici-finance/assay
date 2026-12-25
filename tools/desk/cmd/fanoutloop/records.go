@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"fmt"
 	"os"
 	"slices"
@@ -12,14 +11,14 @@ import (
 
 const originMain = "refs/remotes/origin/main"
 
-// decisionsFn asks statusgen; tests replace it.
-var decisionsFn = briefstore.Decisions
+// decisionsFn and queueFn ask statusgen; tests replace them.
+var decisionsFn, queueFn = briefstore.Decisions, briefstore.Queue
 
 // decided asks statusgen for the queue of a repository that keeps records. ok is false for a
 // repository that has none, whose rendered board is read instead. Main as it was last fetched
 // is asked first, as for the rendered board.
-func decided(root string) (ds []briefstore.Decision, ok bool, err error) {
-	rev := originMain
+func decided(root string) (ds []briefstore.Decision, rev string, ok bool, err error) {
+	rev = originMain
 	some, err := briefstore.AnyConvertedAt(root, rev)
 	if err != nil {
 		if rev, some = "", briefstore.AnyConverted(root); some {
@@ -27,16 +26,27 @@ func decided(root string) (ds []briefstore.Decision, ok bool, err error) {
 		}
 	}
 	if !some {
-		return nil, false, nil
+		return nil, "", false, nil
 	}
 	ds, err = decisionsFn(root, rev)
-	return ds, true, err
+	return ds, rev, true, err
 }
 
-func nextUpOf(root string, ds []briefstore.Decision) []BoardRow {
-	ds = slices.DeleteFunc(slices.Clone(ds), func(d briefstore.Decision) bool { return d.NextUp == 0 })
-	slices.SortStableFunc(ds, func(a, b briefstore.Decision) int { return cmp.Compare(a.NextUp, b.NextUp) })
-	return boardRows(root, ds)
+// nextUpOf puts what was decided about the briefs of the queue in its order.
+func nextUpOf(root, rev string, ds []briefstore.Decision) ([]BoardRow, error) {
+	queue, err := queueFn(root, rev)
+	if err != nil {
+		return nil, err
+	}
+	next := make([]briefstore.Decision, 0, len(queue))
+	for _, id := range queue {
+		i := slices.IndexFunc(ds, func(d briefstore.Decision) bool { return d.ID == id })
+		if i < 0 {
+			return nil, fmt.Errorf("statusgen queues %s and says nothing else about it", id)
+		}
+		next = append(next, ds[i])
+	}
+	return boardRows(root, next), nil
 }
 
 func reworkOf(root string, ds []briefstore.Decision) []BoardRow {

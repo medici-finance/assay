@@ -26,7 +26,9 @@ type Finding struct {
 	Key     string  `json:"key,omitempty"` // what in the subject: a check id, a ref, a field
 	Msg     string  `json:"message"`
 	Unknown bool    `json:"unknown,omitempty"`
-	About   Subject `json:"-"` // Brief, Path and Key are for the reader; this decides what a problem stops
+	Size    int     `json:"size,omitempty"`   // of what is too large, when the rule measures
+	AtBase  bool    `json:"atBase,omitempty"` // a problem that the change did not bring
+	About   Subject `json:"-"`                // Brief, Path and Key are for the reader; this decides what a problem stops
 }
 
 // Subject is what a finding is about: briefs, files and directories, taken from where the rule

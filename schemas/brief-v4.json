@@ -294,6 +294,11 @@
           "timeout": {
             "description": "How long a run may take, such as 35m, when that is longer than usual.",
             "type": "string"
+          },
+          "waits": {
+            "description": "What a builder has to do before the check can say anything, in one line. While it stands the check is not run and no pass of it counts. Taking it off is a change of the check.",
+            "type": "string",
+            "minLength": 1
           }
         }
       }

@@ -38,7 +38,11 @@ var sandboxes = map[string]func(c *Call) runner.Sandbox{
 
 // run carries out a brief's checks at a commit and records what happened.
 func run(c *Call) int {
-	switch {
+	switch { // an answer about other checks than the ones named would be taken for one about them
+	case c.set["rows"] && c.Check:
+		return c.fail("--rows chooses checks to run and --check runs none: it reads the record of all of them; leave --rows out")
+	case c.set["rows"] && (c.Ordered != "" || c.TakeOver != ""):
+		return c.fail("--rows is for the call that orders the run; --ordered and --take-over go by the checks of the order")
 	case c.Ordered != "":
 		return c.inPod()
 	case c.TakeOver != "":
@@ -102,15 +106,27 @@ func run(c *Call) int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
+	for _, x := range checks {
+		if x.Waits != "" {
+			c.note("check %s waits for a builder and is not run: %s", x.ID, x.Waits)
+		}
+	}
 	req := runner.Request{Brief: b.ID, Files: b.Files, Checks: checks, Commit: strings.TrimSpace(head), By: by, Model: c.env("ASSAY_MODEL"), Tier: c.env("ASSAY_TIER"), Dispatcher: c.env("ASSAY_DISPATCHER")}
-	req.Only = strings.FieldsFunc(c.Only, func(r rune) bool { return r == ',' || r == ' ' })
+	if c.set["rows"] { // no name, or a slip in the list, must not start checks that nobody chose
+		for _, id := range strings.Split(c.Only, ",") {
+			if id = strings.TrimSpace(id); id == "" {
+				return c.fail("--rows %q names an empty check id; nothing ran", c.Only)
+			}
+			req.Only = append(req.Only, id)
+		}
+	}
 	if req.Delivery = c.Delivery; req.Delivery == "" {
 		if d := gate.DeliveredBy(t, b.ID); d != nil {
 			req.Delivery = d.Hash
 		}
 	}
 	for _, x := range b.Checks {
-		if gate.FailsFirst(b, x) && (len(req.Only) == 0 || slices.Contains(req.Only, x.ID)) {
+		if x.Waits == "" && gate.FailsFirst(b, x) && (len(req.Only) == 0 || slices.Contains(req.Only, x.ID)) {
 			req.Base = append(req.Base, x.ID)
 		}
 	}
@@ -158,11 +174,15 @@ func run(c *Call) int {
 		return c.fail("%v", err)
 	}
 	r.Owners = owners(t)
+	r.Roster, r.RosterAt = t.Config.ForChecks(t.Repo)
 	for _, s := range unstated(t, b.Checks) {
 		c.note("%s", s)
 	}
 	if c.Order != "" {
 		return c.order(t, r, req)
+	}
+	if in.root != "" { // DR-verifyrun-pg-lane, D3
+		r.InPod = []string{"disposable-postgres"}
 	}
 	if req.Answers, err = c.answers(t, r, req.Commit, checks, req.Only); err != nil {
 		return c.fail("--answers: %v", err)
@@ -203,7 +223,7 @@ func (c *Call) answers(t *tree.Tree, r runner.Runner, commit string, checks []fa
 		}
 	}
 	for _, x := range checks {
-		if _, given := out[x.ID]; x.Class == "model" && !given && err == nil {
+		if _, given := out[x.ID]; x.Class == "model" && x.Waits == "" && !given && err == nil {
 			raw, _ := json.Marshal(x.Question())
 			c.note("check %s is for a model to answer, with --answers; its digest is %s: %s", x.ID, x.Asked(), raw)
 		}

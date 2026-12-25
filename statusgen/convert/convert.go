@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/legacy"
 	"github.com/medici-finance/assay/statusgen/record"
 	"github.com/medici-finance/assay/statusgen/tree"
@@ -39,7 +40,10 @@ type Options struct {
 	Compared  []Compared
 	Own       []string // briefs of work that the owner delivered himself, where one reader may stand beside him
 	Delivered []Delivered
-	Beside    []string // owner/name of neighbours that neither the register nor the roster lists
+	Earlier   []Earlier
+	From      map[string]string // clones of the repositories those pages were in, by owner/name in small letters
+	Readings  []Reading         // of the checks that ask for a planted fault in words alone
+	Beside    []string          // owner/name of neighbours that neither the register nor the roster lists
 }
 
 // Run converts every stream that has no records yet.
@@ -54,6 +58,7 @@ func Run(ctx context.Context, root string, o Options) (*Report, error) {
 		}
 	}
 	rep := newReport(t)
+	rep.readings = o.Readings
 	holds, err := heldBriefs(t, o.Holds, rep)
 	if err != nil {
 		return nil, err
@@ -61,8 +66,13 @@ func Run(ctx context.Context, root string, o Options) (*Report, error) {
 	if err := deliver(t, o.Delivered, rep); err != nil {
 		return nil, err
 	}
-	altered(t, rep)
-	if err := rep.accept(t, o.Compared, o.Own); err != nil {
+	if err := earlier(t, o.Earlier, o.From, rep); err != nil {
+		return nil, err
+	}
+	g := gate.New(t)
+	g.Proposed = rep.earlier
+	altered(t, g, rep)
+	if err := rep.accept(t, g, o.Compared, o.Own); err != nil {
 		return nil, err
 	}
 	if err := withdrawn(ctx, t, rep); err != nil {
@@ -102,6 +112,7 @@ func Run(ctx context.Context, root string, o Options) (*Report, error) {
 		all = append(all, c)
 		rep.add(c)
 	}
+	rep.inWords()
 	docs, err := documents(t, rep, texts)
 	if err != nil {
 		return rep, err
@@ -174,7 +185,7 @@ func stream(t *tree.Tree, s *tree.Stream, holds map[fact.ID][]tree.Hold, texts m
 		if err != nil {
 			return c, fmt.Errorf("%s: %w", b.Path, err)
 		}
-		events = append(events, compared...)
+		events = append(append(events, rep.earlierPage(b)...), compared...)
 		if row := old[b.ID.Num()]; row != "" {
 			events = append(events, note(b, row))
 		}
@@ -357,6 +368,7 @@ func checks(cs []fact.Check) (string, error) {
 		put("in", c.In)
 		words("needs", c.Needs, yaml.FlowStyle)
 		put("timeout", c.Timeout)
+		put("waits", c.Waits)
 		put("text", c.Text)
 		words("unmatched", c.Unmatched, 0)
 		list.Content = append(list.Content, m)

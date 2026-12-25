@@ -112,6 +112,58 @@ func TestBuildProbe(t *testing.T) {
 	}
 }
 
+// Each module answers for itself: an old fault in one hides no new one in another, and one whose
+// packages cannot be loaded, or that has none, has not been looked at.
+func TestBuildProbeByModule(t *testing.T) {
+	sandboxtest.Need(t, runner.Netns{}.Ready)
+	const old, missing = "package x\n\nvar x = nothing\n", "package x\n\nimport _ \"example.com/gone\"\n"
+	for name, c := range map[string]struct {
+		files map[string]string // at both sides
+		in    string            // the module that only the merge breaks
+		want  int
+		says  string
+	}{
+		"old fault first":    {map[string]string{"a/x.go": old, "b/x.go": "package x\n"}, "b", No, "module b of the merged tree does not build"},
+		"old fault last":     {map[string]string{"a/x.go": "package x\n", "b/x.go": old}, "a", No, "module a of the merged tree does not build"},
+		"old fault alone":    {map[string]string{"a/x.go": old, "b/x.go": "package x\n"}, "", Yes, "module a builds neither"},
+		"missing dependency": {map[string]string{"a/x.go": missing, "b/x.go": "package x\n"}, "a", Unchecked, "module a: "},
+		"no such Go":         {map[string]string{"a/x.go": "package x\n", "a/go.mod": "module example.com/a\n\ngo 1.999\n", "b/x.go": "package x\n"}, "a", Unchecked, "module a: "},
+		"no packages":        {map[string]string{"b/x.go": "package x\n"}, "", Unchecked, "module a: "},
+		"a quoted name":      {map[string]string{"a/x.go": "package x\n", "b/x.go": "package x\n", "it's/go.mod": "module example.com/c\n\ngo 1.21\n", "it's/x.go": "package x\n"}, "", Yes, "builds, in 3 Go modules"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			for _, dir := range []string{"a", "b"} {
+				r.write(dir+"/go.mod", "module example.com/"+dir+"\n\ngo 1.21\n")
+			}
+			r.write("a/testdata/go.mod", "not read\n")
+			for f, text := range c.files {
+				r.write(f, text)
+			}
+			if c.in != "" {
+				r.write(c.in+"/old.go", "package x\n\nfunc Old() {}\n")
+			}
+			r.commit(worker, "base")
+			main := r.git("rev-parse", "--abbrev-ref", "HEAD")
+			r.git("checkout", "-q", "-b", "work")
+			r.write("docs/more.md", "more\n")
+			if c.in != "" {
+				r.write(c.in+"/user.go", "package x\n\nfunc User() { Old() }\n")
+			}
+			r.commit(worker, "use it")
+			if c.in != "" {
+				r.git("checkout", "-q", main)
+				r.write(c.in+"/old.go", "package x\n\nfunc New() {}\n")
+				r.commit(worker, "rename it")
+				r.git("checkout", "-q", "work")
+			}
+			if code, out, errs := r.run("mergecheck", "--base", main, "--probe", "go-build"); code != c.want || !strings.Contains(out, c.says) {
+				t.Errorf("%d %s%s", code, out, errs)
+			}
+		})
+	}
+}
+
 // Of a brief that still has tables, a check that nothing reads must not leave a pass of the others.
 func TestAnUnreadCheckIsNoPass(t *testing.T) {
 	sandboxtest.Need(t, runner.Netns{}.Ready)

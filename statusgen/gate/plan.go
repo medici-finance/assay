@@ -46,6 +46,11 @@ func Reconcile(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 			skips = append(skips, Skip{b.ID, fact.Implemented, verdict(unsure)})
 			continue
 		}
+		if s.state.Status.Rank() < fact.Implemented.Rank() && len(merges) == 0 && !s.arrived() {
+			if why := s.onlyPages(); why != nil {
+				skips = append(skips, Skip{b.ID, fact.Implemented, verdict(why)})
+			}
+		}
 		if s.state.Status != fact.Blocked && s.state.Status.Rank() < fact.Implemented.Rank() && g.subject(&now).arrived() {
 			// The delivery is a fact whether or not the brief may advance on it.
 			if v := g.judge(&now, fact.Implemented); v.Result == fact.Pass {
@@ -72,6 +77,13 @@ func (s *subject) arrived() bool {
 // finishes: the merge holds work, the brief never called it a part, and nobody took the brief out
 // of implemented after it. Whatever ties a merge to a brief says only where to look.
 func (s *subject) finishes(m merge) fact.Result {
+	if fits, whole := s.fits(m); !fits {
+		return found(false, whole)
+	}
+	return s.whole(m)
+}
+
+func (s *subject) whole(m merge) fact.Result {
 	var subject string
 	repo, work, whole := "", true, true
 	switch here := s.thisChange(); {
@@ -123,6 +135,32 @@ func (s *subject) finishes(m merge) fact.Result {
 		return fact.Fail
 	}
 	return s.contains(m.commit.Hash, back.Hash)
+}
+
+// fits: the files that the merge changes can be the work that the brief asks for. whole: all of them
+// were read.
+func (s *subject) fits(m merge) (fits, whole bool) {
+	files, whole := s.changes(m)
+	return s.b.Finishable(files), whole
+}
+
+// changes are the files that the merge changes, in the repository where it landed.
+func (s *subject) changes(m merge) (files []string, whole bool) {
+	whole = true
+	switch here := s.thisChange(); {
+	case m.there != nil:
+		files = m.there.Files
+	case m.commit == nil:
+	default:
+		commits := s.commitsHere()
+		if here == nil || here.commit != m.commit {
+			commits, whole = s.introduced(m.commit)
+		}
+		for _, c := range commits {
+			files = append(files, c.Files...)
+		}
+	}
+	return files, whole
 }
 
 // halfDone: the change itself says that a pull request which has not landed is a part, and that can
@@ -180,7 +218,9 @@ func (s *subject) undelivered(parts bool) ([]merge, []Reason) {
 		}
 	}
 	out, unsure, _ := s.tied(parts, func(m merge) bool {
-		if m.there != nil {
+		if fits, _ := s.fits(m); !parts && !fits {
+			return true
+		} else if m.there != nil {
 			return known[m.there.Hash] || s.counted(m)
 		}
 		return !parts && s.onlyTitled(m) || known[m.commit.Hash] || known["#"+strconv.Itoa(m.number)] || s.counted(m)
@@ -285,15 +325,32 @@ func (s *subject) partials(b *tree.Brief) (map[tree.Cite]bool, []Reason) {
 		m, _ := x.(map[string]any)
 		in, _ := m["in"].(string)
 		covers, _ := m["covers"].(string)
+		covers = strings.ToLower(strings.TrimSpace(covers))
 		c, ok := s.cite(in)
 		if !ok || covers != "full" && covers != "partial" {
 			return nil, unknown("delivery-undecided", "author", "a delivery entry does not say which pull request it means or what it covers")
 		}
 		if covers == "partial" {
+			if !s.known(c.Repo) {
+				return nil, unknown("delivery-undecided", "author", "a delivery entry calls "+in+" a part of the work, and the register here does not say which repository that is, so nobody can tell which merge is the part")
+			}
 			out[c] = true
 		}
 	}
 	return out, nil
+}
+
+// known: it is this repository or one that the register names in full.
+func (s *subject) known(repo string) bool {
+	if repo == "" || strings.EqualFold(repo, s.t.Repo) {
+		return repo != ""
+	}
+	for _, a := range s.registry().Aliases {
+		if strings.EqualFold(a.Repo, repo) {
+			return true
+		}
+	}
+	return false
 }
 
 // cite reads "repository#number", in lower case so that two of them compare.
@@ -330,8 +387,8 @@ func (s *subject) declared(c tree.Cite) bool {
 
 var next = map[fact.Status]fact.Status{fact.Implemented: fact.Verified, fact.Verified: fact.Done}
 
-// needsRun are the reasons that only another run of the checks takes away.
-var needsRun = []string{"check-stale", "check-not-run", "run-unplaced"}
+// needsRun are the reasons that only another run of the checks takes away, or work on one.
+var needsRun = []string{"check-stale", "check-not-run", "check-waits", "run-unplaced"}
 
 // Hinges says whether the forge can still change the answer about a brief. In a change it can when
 // the change touches the brief; otherwise it can until something else stops the brief's next state.
@@ -382,7 +439,7 @@ func Flip(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 }
 
 // Signed is the part of Flip that a person's yes on the forge carries, and what is wrong with a
-// closed card that carries nothing. The other moves wait for whoever says that work may close by itself.
+// closed card or an approval in words that carries nothing. The other moves wait for whoever says that work may close by itself.
 func Signed(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 	g := New(t)
 	unsigned := func(id fact.ID) bool {
@@ -392,9 +449,11 @@ func Signed(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 	}
 	events, skips := Flip(t, by)
 	return slices.DeleteFunc(events, func(e fact.Event) bool { return unsigned(e.Brief) }),
-		slices.DeleteFunc(skips, func(s Skip) bool {
-			_, wrong := g.subject(t.ByID[s.Brief]).closed()
-			return wrong == nil && unsigned(s.Brief)
+		slices.DeleteFunc(skips, func(skip Skip) bool {
+			s := g.subject(t.ByID[skip.Brief])
+			_, wrong := s.closed()
+			_, said := s.approve(scopeDelivery, false, s.afterDelivery)
+			return wrong == nil && unsigned(skip.Brief) && !slices.ContainsFunc(said, func(r Reason) bool { return r.Owner == "human" })
 		})
 }
 
