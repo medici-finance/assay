@@ -41,7 +41,7 @@ func garden(t *testing.T, onRecord bool, body string, f func(*tree.Comment)) Ver
 		return Decide(w.Tree, b.ID, fact.InProgress)
 	}
 	b.Ruling = link
-	why := New(w.Tree).subject(b).ruling(false)
+	why := New(w.Tree).subject(b).ruling(scopeDesign)
 	return verdict(why)
 }
 
@@ -118,6 +118,11 @@ func TestTurnedDown(t *testing.T) {
 
 		"":                                  false,
 		"approve x/1":                       false,
+		"x/1: A - do not publish":           true,
+		"x/1: 1a, don't build it yet":       true,
+		"x/1: 1a: we do not need the rest":  false,
+		"x/1: 1a doesn't touch the menu":    false,
+		"x/1: 1a, but do not hurry":         false,
 		"x/1: A, not B":                     false,
 		"x/1: 1. No other gate changes.":    false,
 		"approve DR-a, not DR-b":            false,
@@ -214,7 +219,7 @@ func TestWhatIsSaidAfterARuling(t *testing.T) {
 		"Thanks. No.":                                 {false, true},
 		"On reflection x/1 should not be built.":      {false, true},
 		"I take back my approval of x/1.":             {false, true},
-		"x/1: this must stop":                         {false, true},
+		"x/1: this must stop":                         {true, false},
 		"approve x/1 design":                          {},
 		"approve x/1 design\n\nonce the paint is dry": {false, true},
 		"No objection, approve x/1":                   {false, true},
@@ -249,6 +254,111 @@ func TestWhatIsSaidAfterARuling(t *testing.T) {
 				allowed(t, w, b.ID, fact.InProgress)
 				allowed(t, w, b.ID, fact.Implemented)
 			}
+		}
+	}
+}
+
+// A linked ruling counts for the act that it speaks of: withdrawing the brief, or doing the work.
+func TestARulingFitsTheAct(t *testing.T) {
+	const build, end, none = "build", "end", ""
+	for body, fits := range map[string]string{
+		"x/1: yes, build it":                          build,
+		"x/1: 1a":                                     build,
+		"Approve x/1":                                 build,
+		"x/1: 1, and drop the old column":             build,
+		"x/1: 1a, once the old issue is closed":       build,
+		"x/1: a closed loop, as drawn":                build,
+		"x/1: 1a. It supersedes DR-b":                 build,
+		"x/1: do not withdraw it, 1a":                 none,
+		"x/1: 1a, and withdraw x/2":                   build,
+		"x/1: no":                                     none,
+		"x/1: not yet":                                none,
+		"x/1: withdraw":                               end,
+		"Ruling: 1 — withdraw x/3, x/1, x/2":          end,
+		"x/1: 1 — withdraw as superseded":             end,
+		"x/1: A — do not publish; retire the brief":   end,
+		"x/1: yes, withdraw it":                       end,
+		"x/1 is no longer needed":                     end,
+		"x/1: not needed":                             end,
+		"x/1: drop this":                              end,
+		"x/1: close it, x/2 does the same":            end,
+		"Superseded by x/2, so x/1 can be withdrawn.": end,
+		"approve x/1 withdraw":                        end,
+		"x/1: yes, scrap it":                          end,
+		"x/1: yes, won't do":                          end,
+		"x/1: yes, delete the brief":                  end,
+		"x/1: withdraw it if the test fails":          none,
+		"x/1: yes, build it; stop it when it is over": build,
+		"x/1: yes. Close this issue when done.":       build,
+		"x/1: 1a. Drop it from the menu too.":         build,
+		"Withdraw x/2, x/1 stays":                     build,
+		"Withdraw x/2 and keep x/1":                   build,
+		"Retire x/2 in favour of x/1":                 build,
+		"Close x/2, superseded by x/1":                build,
+		"Drop x/2 because x/1 does it":                build,
+		"Drop x/2, it is not needed; x/1: 1a":         build,
+	} {
+		for _, link := range []linking{"brief", "record"} {
+			w := newWorld()
+			w.Now = t0.AddDate(0, 3, 0)
+			b := w.brief("1", func(b *tree.Brief) { guardedBrief(b); b.Authored, b.Design = t0, "DR-a" })
+			w.Reg.Decisions = []tree.Record{{ID: "DR-a", Fields: map[string]any{"decided-by": "human:ada"}}}
+			c := w.say(b, ada, body+"\nRuling-Subject: x/1@1 card=none")
+			c.At = t0.AddDate(0, 0, 40)
+			link.to(w, b, c)
+			b.Ruling = "https://github.com/" + repo + "/issues/7#issuecomment-" + fmtInt(c.ID)
+			for to, want := range map[fact.Status]bool{fact.InProgress: fits == build, fact.Withdrawn: fits == end} {
+				if v := Decide(w.Tree, b.ID, to); (v.Result == fact.Pass) != want {
+					t.Errorf("%q, linked by the %s, to %s: %s (%s)", body, link, to, v.Result, codes(v.Reasons))
+				}
+			}
+			if fits != end {
+				continue
+			}
+			w.say(b, ada, "x/1: no, wait").At = t0.AddDate(0, 0, 41)
+			refused(t, w, b.ID, fact.Withdrawn, "approval-refused")
+		}
+	}
+}
+
+// After a yes to the withdrawal every word that stops something stops it, also one that could end the brief.
+func TestWhatStopsAWithdrawal(t *testing.T) {
+	for _, no := range []string{
+		"x/1: no, wait", "reject x/1 withdraw", "x/1: stop! Do not withdraw it.", "x/1: stop, do not withdraw it", "x/1: do not withdraw it",
+		"x/1: stop this withdrawal", "x/1: cancel this withdrawal", "x/1: cancel that, build it", "x/1: drop that idea", "x/1: withdraw? no",
+		"x/1: no, stop", "x/1: no, stop this", "x/1: stop", "Stop.", "x/1: I withdraw this approval", "x/1: hold. Stop it",
+		"Stop this, x/1 stays", "Withdraw x/2, x/1 stays",
+	} {
+		for _, yes := range []string{"approve x/1 withdraw", "x/1: yes, withdraw it\nRuling-Subject: x/1@1 card=none"} {
+			w := newWorld()
+			w.Now = t0.AddDate(0, 3, 0)
+			b := w.brief("1", func(b *tree.Brief) { guardedBrief(b); b.Authored = t0 })
+			c := w.say(b, ada, yes)
+			c.At = t0.AddDate(0, 0, 40)
+			b.Ruling = "https://github.com/" + repo + "/issues/7#issuecomment-" + fmtInt(c.ID)
+			allowed(t, w, b.ID, fact.Withdrawn)
+			w.say(b, ada, no).At = t0.AddDate(0, 0, 41)
+			if v := Decide(w.Tree, b.ID, fact.Withdrawn); v.Result == fact.Pass {
+				t.Errorf("%q, then %q: it is withdrawn", yes, no)
+			}
+		}
+	}
+}
+
+// A no is read generously, as people write it.
+func TestHowPeopleSayNo(t *testing.T) {
+	ours := func(name string) bool { return name == "x/1" }
+	for body, no := range map[string]bool{
+		"x/1: denied": true, "Veto x/1": true, "x/1: nack": true, "x/1: -1": true, "-1 x/1": true, "-1": true, "x/1: \U0001F44E": true, "x/1 :thumbsdown:": true, "x/1: thumbs down": true,
+		"x/1: unapproved": true, "Approval withheld for x/1": true, "Approval for x/1 withheld": true, "x/1: approval is withheld": true, "x/1: nah": true, "x/1: needs more work": true, "x/1: \U0001F44E\U0001F3FD": true, "x/1: I disagree": true, "x/1: nein": true, "x/1: later": true, "x/1: postponed": true, "x/1: postponed until spring": true,
+		"x/1: needs changes": true, "x/1: send it back": true, "I take my yes back, x/1": true, "x/1: I take back my yes": true, "x/1: abandoned": true,
+		"x/1: 1": false, "x/1: option 1": false, "x/1: +1": false, "x/1: 1 of 2, later 2": false, "x/1: approved, the rest later": false, "DR-1: yes, x/1 too": false, "No objection, x/1 can go": false,
+	} {
+		if got := turnedDown(body, ours, true); got != no {
+			t.Errorf("%q: %v", body, got)
+		}
+		if no && affirms(body, ours) {
+			t.Errorf("%q is a yes as well", body)
 		}
 	}
 }
@@ -300,7 +410,7 @@ func TestWhatTakesALinkedRulingBack(t *testing.T) {
 				w.say(b, ada, body).At = t0.AddDate(0, 0, 41+i)
 			}
 		}
-		if got := codes(New(w.Tree).subject(b).ruling(false)); got != want {
+		if got := codes(New(w.Tree).subject(b).ruling(scopeDesign)); got != want {
 			t.Errorf("%q: %q, want %q", later, got, want)
 		}
 	}
@@ -355,5 +465,47 @@ func TestEveryLaterNoHoldsTheNextMove(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// One issue may ask about several briefs, and each is withdrawn by its own comment there.
+func TestSeveralAreWithdrawnOnOneIssue(t *testing.T) {
+	w := newWorld()
+	w.Now = t0.AddDate(0, 3, 0)
+	var bs []*tree.Brief
+	var cs []*tree.Comment
+	for i, n := range []string{"1", "2", "3"} {
+		b := w.brief(n, func(b *tree.Brief) { guardedBrief(b); b.Authored = t0 })
+		b.DecisionIssue = 7
+		c := w.say(b, ada, "x/"+n+": withdraw\n\nRuling-Subject: x/"+n+"@1 card=none")
+		c.At = t0.AddDate(0, 0, 40+i)
+		b.Ruling = "https://github.com/" + repo + "/issues/7#issuecomment-" + fmtInt(c.ID)
+		bs, cs = append(bs, b), append(cs, c)
+	}
+	w.Forge.Issues[7].Body = "<!-- decision-gate: x/1 -->\n<!-- decision-gate: x/2 -->\n<!-- decision-gate: x/3 -->"
+	for _, b := range bs {
+		allowed(t, w, b.ID, fact.Withdrawn)
+	}
+	bs[0].Ruling = bs[1].Ruling
+	if v := Decide(w.Tree, bs[0].ID, fact.Withdrawn); v.Result == fact.Pass {
+		t.Error("the comment about another brief withdraws this one")
+	}
+	bs[0].Ruling = "https://github.com/" + repo + "/issues/7#issuecomment-" + fmtInt(cs[0].ID)
+	w.say(bs[0], ada, "x/2: no, keep it").At = t0.AddDate(0, 0, 50)
+	allowed(t, w, bs[0].ID, fact.Withdrawn)
+	refused(t, w, bs[1].ID, fact.Withdrawn, "approval-refused")
+	for _, no := range []string{"x/2 stays.\nStop the others too", "Stop the withdrawal, x/2 needs it", "Please stop: this is what x/2 is waiting for", "Hold on, cancel that, x/2 needs it",
+		"x/2 needs it, stop.", "x/2: withdraw. Stop the rest", "withdraw x/2, stop here", "x/9: withdraw"} {
+		c := w.say(bs[0], ada, no)
+		c.At = t0.AddDate(0, 0, 51)
+		if v := Decide(w.Tree, bs[0].ID, fact.Withdrawn); v.Result == fact.Pass {
+			t.Errorf("%q, and it is still withdrawn", no)
+		}
+		c.Body = "withdraw x/2"
+		allowed(t, w, bs[0].ID, fact.Withdrawn)
+	}
+	w.Forge.Issues[7].Body = "<!-- decision-gate: x/1 -->"
+	if v := Decide(w.Tree, bs[0].ID, fact.Withdrawn); v.Result == fact.Pass {
+		t.Error("the issue is about this brief alone, and a stop there is not heard")
 	}
 }

@@ -59,7 +59,7 @@ func TestWhatOtherToolsReadOfABrief(t *testing.T) {
 
 func TestWhichChangeTheConsumersAreAskedOf(t *testing.T) {
 	r := newRepo(t)
-	page := "docs/streams/alpha/brief-01-one.md"
+	page, before := "docs/streams/alpha/brief-01-one.md", r.git("rev-parse", "HEAD")
 	r.write(page, brief("01", "depends: []\nconsumers:\n  - \"src/01.txt: fixed-here\"\n"))
 	written := r.commit(worker, "write it down")
 	r.write("src/01.txt", "x")
@@ -73,11 +73,11 @@ func TestWhichChangeTheConsumersAreAskedOf(t *testing.T) {
 		"--delivery " + landed:                         {Unchecked, "", "--delivery goes with --brief"},
 		"--brief alpha/01 --base " + landed:            {Unchecked, "", "is not in this change and no delivery is on record"},
 		"--brief alpha/09 --base " + landed:            {Unchecked, "", "alpha/09"},
-		"--brief alpha/01 --delivery " + landed:        {Yes, "alpha/01 CORROBORATED src/01.txt: fixed-here (the change touches src/01.txt)\n", ""}, // compared with its parent
-		"--brief alpha/02 --delivery " + landed:        {Unchecked, "summary: 0 corroborated", "names no consumers"},
+		"--brief alpha/01 --delivery " + landed:        {Yes, "", ""}, // compared with its parent
+		"--brief alpha/02 --delivery " + landed:        {Unchecked, "which is NOT a clean check:\n  NO-CLAIM       acme:app:alpha:02\n\nsummary: 0 corroborated, 0 disproved, 0 unchecked, 1 brief(s) claiming nothing\nLIMIT", "names no consumers"},
 		"--json --brief alpha/01 --delivery " + landed: {Yes, `"result":"CORROBORATED"`, ""},
 		"--base " + landed:                             {Yes, "summary: 0 corroborated, 0 disproved, 0 unchecked", ""},
-		"--base " + written + "^":                      {Yes, "summary: 1 corroborated", ""},
+		"--base " + written + "^":                      {Yes, "consumers corroboration — base " + before + " (committed diff + uncommitted working tree), 1 brief(s)\n", ""},
 		"--brief alpha/01 --base " + written + "^":     {Yes, "summary: 1 corroborated", ""},
 		"--brief alpha/01 --delivery " + written:       {No, "there is no src/01.txt", ""},
 	} {
@@ -86,16 +86,38 @@ func TestWhichChangeTheConsumersAreAskedOf(t *testing.T) {
 			t.Errorf("%s: exit %d, want %+v\n%s%s", args, code, want, out, errs)
 		}
 	}
+	// Some eighty checks of delivered briefs match these lines, so every word and space of them stays.
+	r.write(page, strings.Replace(r.read(page), "fixed-here\"\n", "fixed-here\"\n  - \"src/02.txt: fixed-here\"\n  - \"the board: out-of-scope (it reads nothing)\"\n", 1))
+	r.write("src/01.txt", "y")
+	three := r.commit(worker, "three lines")
+	want := `consumers corroboration — base ` + three + `^..` + three + ` (immutable delivered snapshot), 1 brief(s)
+
+acme:app:alpha:01
+  CORROBORATED  src/01.txt: fixed-here
+                  ↳ the change touches src/01.txt
+  DISPROVED     src/02.txt: fixed-here
+                  ↳ there is no src/02.txt, and the change did not remove it
+  UNCHECKED     the board: out-of-scope (it reads nothing)
+                  ↳ whether it is out of scope is for a reviewer to say
+
+summary: 1 corroborated, 1 disproved, 1 unchecked, 0 brief(s) claiming nothing
+UNCHECKED entries are NOT passes — each one's truth is the reviewer's call, stated in the brief's Verify Expect column (brief-rule 9).
+LIMIT: only the entries written above were judged — an OMITTED consumer is invisible to this gate.
+`
+	if _, out, _ := r.run("--consumers", "--brief", "alpha/01", "--delivery", three); out != want {
+		t.Errorf("the lines changed:\n%s\nwant:\n%s", out, want)
+	}
+	r.git("reset", "-q", "--hard", "HEAD^")
 	// once the delivery is on record, the brief alone says which commit to ask
 	r.record(`{"v":1,"kind":"delivery","brief":"alpha/01","at":"2030-01-01T00:00:00Z","by":{"login":"worker[bot]","uid":11,"kind":"app"},"basis":"recorded","commit":"` + landed + `","delivery":{"pr":7,"merge":"` + landed + `"}}`)
 	r.commit(worker, "record the delivery")
-	if code, out, errs := r.run("--consumers", "--brief", "alpha/01", "--base", "HEAD^"); code != Yes || !strings.Contains(out, "alpha/01 CORROBORATED") {
+	if code, out, errs := r.run("--consumers", "--brief", "alpha/01", "--base", "HEAD^"); code != Yes || !strings.Contains(out, "  CORROBORATED  ") {
 		t.Errorf("a delivery on record: exit %d\n%s%s", code, out, errs)
 	}
 	// a page that an earlier change wrote a line of is only asked about the new line
 	r.write(page, strings.Replace(r.read(page), "fixed-here\"\n", "fixed-here\"\n  - \"docs/none.md: fixed-here\"\n", 1))
 	r.commit(worker, "one more line")
-	if code, out, _ := r.run("--consumers", "--base", "HEAD^"); code != No || !strings.Contains(out, "UNCHECKED src/01.txt: fixed-here (an earlier change wrote this line)") || !strings.Contains(out, "summary: 0 corroborated, 1 disproved, 1 unchecked") {
+	if code, out, _ := r.run("--consumers", "--base", "HEAD^"); code != No || !strings.Contains(out, "\n  UNCHECKED     src/01.txt: fixed-here\n") || !strings.Contains(out, "summary: 0 corroborated, 1 disproved, 1 unchecked") {
 		t.Errorf("exit %d %s", code, out)
 	}
 }

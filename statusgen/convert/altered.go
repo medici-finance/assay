@@ -15,6 +15,13 @@ type Altered struct {
 	Why            string // what kept them from being compared
 	Approved       bool
 	Line           string // the comment with which a person approves the checks as the conversion leaves them
+
+	checks   []string // the ids of those checks
+	compared map[string]Compared
+}
+
+func (a Altered) settled() bool {
+	return !slices.ContainsFunc(a.checks, func(id string) bool { return a.compared[id].Check == "" })
 }
 
 // altered finds these briefs. It has to look before anything here changes a check.
@@ -41,6 +48,7 @@ func judge(b *tree.Brief, found []gate.Unsettled, why []gate.Reason) *Altered {
 	}
 	a := Altered{Brief: b.ID}
 	for _, u := range found {
+		a.checks = append(a.checks, u.Check)
 		if u.Brought {
 			a.Brought++
 		}

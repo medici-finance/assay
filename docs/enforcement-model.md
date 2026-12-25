@@ -184,6 +184,9 @@ generously:
   ruling prints this line, so nobody has to type it. A decision record has no revision, and a brief without
   `version:` has revision 1. Any words may stand around the decision. The ruling is refused only when the
   decision itself is a no: the first word that decides, at the start of the comment or behind the name.
+- **A linked ruling has to fit the act.** To withdraw a brief it says so: "withdraw", "drop", "close",
+  "stop", "retire", "cancel", "abandon", "superseded" or "not needed", said of the brief. Such a ruling is no
+  yes to the work, and a yes to the work or a plain no withdraws nothing. `approve <brief> withdraw` always does.
 - **Conditions are a reader's job.** The full text of a linked ruling stands on the sign-off card and in
   the output of `--decision-gate`, beside the words "read whether this carries a condition". Whoever reviews
   the change that links it, or signs the work, answers for having read it. A linked question or a "yes, but
@@ -200,6 +203,13 @@ generously:
 
 While one of these places cannot be read, the answer is "could not check".
 
+**A verdict that the verifier signed in an issue** counts by its signature, and not by who put its record
+on the board. The record names the issue. The gate reads it there each time: the verifier's app wrote it,
+its signature fits `ASSAY_VERIFIER_PUBKEY`, nobody edited it, and every answer in it is a pass. The gate then
+builds the record again from the issue and from the checks as they stood at the signed commit, and a
+record that differs does not count. The verdict may leave out the digest of an output, except for a
+check of class `ci`. It names no model, so it cannot verify a brief that has a risk or that a person signs off.
+
 **Passes from before the conversion to records** are those that the first merge of the conversion
 brought to the default branch. They are read from that commit, not from today's `import.jsonl`. A line
 that came into the file later counts for nothing, and the lint reports it. In a stream that still keeps
@@ -208,6 +218,12 @@ outcome record. If one of them did the work, the pass does not count. A result t
 taken off the page only by whoever wrote it, also when the page gets another name; when somebody else does, the pass before it does not count
 again until the check has been run anew, and the lint names the change. That needs the forge too, so
 `brief --check-verified` and `verifyclosure` answer "could not check" for such a stream without it.
+
+**What only the merge of the conversion can approve** stands in its import records, and counts as long as
+nobody touches them afterwards: checks that a second reader compared with the ones from before the work,
+and the accounts that pushed commits which name none. Where the person who merged the conversion also did
+the work, the record must name the reader. A reviewer who wrote neither the work nor a later change of
+its checks must also have approved the conversion before the merge.
 
 **When the forge does not list the merged pull requests**, a merge that git shows under the name of the
 brief is enough to call the work delivered. To call it verified the list is needed in a stream of

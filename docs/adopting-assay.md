@@ -612,9 +612,9 @@ identity* — plan for it before you turn protection on, not after the board sil
 > a board that *looks* clean while every roster-backed check (the Evidence-actor check on
 > `verified`/`done` rows: which identity committed each brief's Evidence lines; the trust gates)
 > reports could-not-check, and the job stays green. The scaffolded workflow now carries a
-> workflow-level `env:` block passing the six roster variables through from `vars.*` —
+> workflow-level `env:` block passing the seven roster variables through from `vars.*` —
 > `ASSAY_BLESS_LOGIN`, `ASSAY_TRUSTED_LOGINS`, `ASSAY_TRUSTED_BOT_SLUGS`, `ASSAY_ALLOWED_REPOS`,
-> `ASSAY_HUMAN_LOGIN_MAP`, `ASSAY_STRONG_MODELS` — and a **Report trust-roster presence** step in each job that prints a
+> `ASSAY_HUMAN_LOGIN_MAP`, `ASSAY_STRONG_MODELS`, `ASSAY_VERIFIER_PUBKEY` — and a **Report trust-roster presence** step in each job that prints a
 > `::notice::` naming the variables when `ASSAY_TRUSTED_BOT_SLUGS` is unset, so the gap is loud in
 > the job log. Set them as Actions **Variables** (Settings > Secrets and variables > Actions >
 > Variables) with the values from `configure-roster`; `ASSAY_TRUSTED_BOT_SLUGS` must bind
@@ -793,6 +793,12 @@ by commas, without patterns. Set it in the roster file, for `deskdispatch`, and 
 variable, for the gate: in a stream that keeps records, a brief that a person signs off or that
 carries a risk counts as verified only by a run dispatched as one of these models. Unset, no model
 is strong. The list is the owner's; `writeguard` refuses a session that tries to change it.
+
+**The key for signed verdicts.** A project whose verifier signs its verdicts in issues sets
+`ASSAY_VERIFIER_PUBKEY` to the public half of the key, as PEM or as base64 of it on one line: in the
+roster file and as an Actions variable, for every job that runs the gate. Without it a signed verdict
+reads "could not check" and verifies nothing. After a change of the key or of the verifier's account, older
+verdicts no longer count, and their checks have to be run and signed again.
 
 **A bad TRUST value still refuses everything; a bad EXTENSION value now refuses only its own
 dependents.** The six fail-closed trust surfaces — `ASSAY_BLESS_LOGIN`, `ASSAY_TRUSTED_LOGINS`,

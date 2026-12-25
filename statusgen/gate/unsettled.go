@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"errors"
 	"maps"
+	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -173,6 +175,7 @@ func (s *subject) fitted(c fact.Check, about string) []Reason {
 	if !s.unsettledRead {
 		s.unsettledRead = true
 		s.unsettled, s.uncompared = s.Unsettled(s.b)
+		s.unsettled = slices.DeleteFunc(s.unsettled, s.comparedByConversion)
 		if len(s.unsettled)+len(s.uncompared) == 0 || s.settledByConversion() {
 			s.unsettled, s.uncompared = nil, nil
 		} else if s.unapproved = s.readByAnother(); s.unapproved == nil {
@@ -257,11 +260,51 @@ func (s *subject) checkEditors() (changers []fact.Actor, by []*tree.Commit, err 
 // settledByConversion: the owner let the conversion say that merging it approves the checks as it
 // leaves them, in a brief that asks for no person. It wrote their digest down, and no later change of a check is in that.
 func (s *subject) settledByConversion() bool {
-	git := s.t.Landed()
-	return !s.flags.guarded() && git != nil && git.Converted != nil && s.wholeBoard() && slices.ContainsFunc(s.b.Events, func(e fact.Event) bool {
-		return isSettling(&e) && e.Note == ChecksDigest(s.b.Checks) && s.landedEvent(&e) && s.broughtBy(&e) == git.Converted &&
-			s.ownersMerge(git.Converted, "") == nil
+	return !s.flags.guarded() && s.mergedWithConversion(func(e *fact.Event) bool {
+		return isSettling(e) && e.Note == ChecksDigest(s.b.Checks)
 	})
+}
+
+// comparedByConversion: the conversion names this one check, which a second reader had compared, and
+// the owner's merge approves it as it reads there, or that it is gone, in any brief. Where the work is
+// their own, the record must name another reader, and a reviewer must have approved the conversion too.
+func (s *subject) comparedByConversion(u Unsettled) bool {
+	asked := "" // it is gone
+	if i := slices.IndexFunc(s.b.Checks, func(c fact.Check) bool { return c.ID == u.Check }); i >= 0 {
+		asked = s.b.Checks[i].Asked()
+	}
+	reader := ""
+	if !s.mergedWithConversion(func(e *fact.Event) bool {
+		if !isComparison(e) {
+			return false
+		}
+		named, ok := e.Approval.Compared.Checks[u.Check]
+		reader = strings.TrimSpace(e.Approval.Compared.Reader)
+		return ok && named == asked
+	}) {
+		return false
+	}
+	owner := s.t.Landed().Converted.Author
+	return s.outside(owner) == nil || reader != "" && !strings.EqualFold(reader, owner.Login) && s.people.Humans[reader].UID != owner.UID && s.reviewedConversion()
+}
+
+// reviewedConversion: a reviewer who wrote neither the work, nor a check of it, nor the conversion
+// approved that one before it was merged.
+func (s *subject) reviewedConversion() bool {
+	m := s.mergeAt(s.t.Landed().Converted)
+	pr, r, _ := s.reviewOf(m)
+	changers, _, err := s.checkEditors()
+	return r != nil && !r.At.After(pr.MergedAt) && err == nil && m.sure &&
+		!slices.ContainsFunc(append(changers, m.authors...), func(a fact.Actor) bool { return a.UID == 0 || a.Same(r.Author) != fact.Fail })
+}
+
+// mergedWithConversion: such an event is on record since the one conversion, which the owner merged.
+func (s *subject) mergedWithConversion(such func(*fact.Event) bool) bool {
+	git := s.t.Landed()
+	return git != nil && !git.Shallow && git.Converted != nil && s.wholeBoard() && slices.ContainsFunc(s.b.Events, func(e fact.Event) bool {
+		file, _, _ := strings.Cut(path.Base(e.Src), ":")
+		return such(&e) && file == "import.jsonl" && s.landedEvent(&e) && s.broughtBy(&e) == git.Converted
+	}) && s.ownersMerge(git.Converted, "") == nil
 }
 
 // isSettling: the conversion's word that whoever merges it approves the checks of the brief.

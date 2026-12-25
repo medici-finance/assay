@@ -283,6 +283,9 @@ left: a/01 check 2: no rewritten check takes its questions over
 left: a/01 check 1: its reviewer holds it back
 left: a/01 check 2: no rewritten check takes its questions over
 
+# taken over by one that does not fit
+error: a/01 check 2 was merged into 1, and nothing rewrote that one: its questions would be lost; repair one of the entries
+
 # taken over by itself
 0 rewritten, 0 added, 0 stuck, 0 unread
 left: a/01 check 1: no rewritten check takes its questions over
@@ -381,19 +384,20 @@ left: a/01 check 2: it needs an id that no other check of the brief has
 
 # added as a command
 0 rewritten, 0 added, 0 stuck, 0 unread
-left: a/01 check 3: only a question in words, of the class model, can be added
+left: a/01 check 3: a new question to a reader has no command
 
 # added with an expectation
 0 rewritten, 0 added, 0 stuck, 0 unread
-left: a/01 check 3: only a question in words, of the class model, can be added
+left: a/01 check 3: a new question to a reader has no command
 
 # added for a person
-0 rewritten, 0 added, 0 stuck, 0 unread
-left: a/01 check 3: only a question in words, of the class model, can be added
+0 rewritten, 1 added, 0 stuck, 1 unread
+3 human target=Two words?
+event 3 none-new 12:00 The brief asks this of its reader, and until now no check did.
 
 # added without words
 0 rewritten, 0 added, 0 stuck, 0 unread
-left: a/01 check 3: only a question in words, of the class model, can be added
+left: a/01 check 3: a new check has words of its own and no parts
 
 # added from words that are gone
 0 rewritten, 0 added, 0 stuck, 0 unread

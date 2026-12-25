@@ -243,7 +243,7 @@ func ownerOf(b *fact.Blocker, res fact.Result) string {
 // credit is everything that must hold for one passing answer to count.
 func (s *subject) credit(e *fact.Event, c fact.Check, r fact.CheckResult) []Reason {
 	about := "check " + c.ID + ": "
-	converted := e.Basis != fact.Recorded
+	converted, signed := e.Basis != fact.Recorded, e.Basis == fact.Recorded && e.Run.Signed != ""
 	if s.mended() != "" {
 		return fail("check-stale", "verifier", about+"the run is from when the checks of this brief could not be read; run them again once this change has landed")
 	}
@@ -251,7 +251,7 @@ func (s *subject) credit(e *fact.Event, c fact.Check, r fact.CheckResult) []Reas
 		if why := s.fromBefore(e, about); why != nil {
 			return why
 		}
-	} else if why := s.attested(e); why != nil {
+	} else if why := s.attested(e); !signed && why != nil {
 		return why
 	}
 	if e.At.After(s.t.Now) {
@@ -269,7 +269,7 @@ func (s *subject) credit(e *fact.Event, c fact.Check, r fact.CheckResult) []Reas
 			return why
 		}
 	}
-	if r.Output == "" && c.Run != "" && !idle {
+	if r.Output == "" && c.Run != "" && !idle && (!signed || c.Class == "ci") { // the signer stands for what no program can repeat
 		return unknown("no-witness", "verifier", about+"the pass is stated without the output of a run")
 	}
 	if why := s.strongEnough(e, about); why != nil {
@@ -332,7 +332,7 @@ func (s *subject) credit(e *fact.Event, c fact.Check, r fact.CheckResult) []Reas
 	if why := s.mayRun(e.By, about); !converted && why != nil {
 		return why
 	}
-	if why := s.forWhom(e.By, about); why != nil && (!converted || !s.landedEvent(e)) { // nobody asked the old runs for it
+	if why := s.forWhom(e.By, about); why != nil && !signed && (!converted || !s.landedEvent(e)) { // nobody asked the old runs for it
 		return why
 	}
 	personal := s.byPerson(e, c, r)
@@ -909,7 +909,7 @@ func (s *subject) takenUnshown(e *fact.Event, c fact.Check, r fact.CheckResult, 
 		also = ". That one line accepts the checks " + strings.Join(with, ", ") + " of the run"
 	}
 	return append(held("not-fail-first", "human", about+says+what+"Command: "+c.Run+". Expected: "+strings.Join(expected, "; ")+". Result: "+got+
-		". To accept this run as it is, "+s.people.Bless.Login+", and nobody else, comments \"approve "+string(s.b.ID)+" "+scopeUnshown+" "+recordDigest(e)+"\" on the decision issue or the pull request that delivered the work"+also), why...)
+		". To accept this run as it is, "+s.people.Bless.Login+", and nobody else, comments \"approve "+string(s.b.ID)+" "+scopeUnshown+" "+recordDigest(e)+"\" on the pull request that delivered the work, or on "+s.theIssue()+also), why...)
 }
 
 // failsFirst: the check must be shown to fail without the work. Nobody answers a question to a
@@ -1099,6 +1099,20 @@ func (g *Gate) Rework(b *tree.Brief) (Rework, []Reason) {
 // ApproveChecks is the comment that approves the checks of b as they are now, and no others.
 func ApproveChecks(b *tree.Brief) string {
 	return "approve " + string(b.ID) + " " + scopeCheckChange + " " + ChecksDigest(b.Checks)
+}
+
+// Found are the checks of b as its first delivery found them.
+func (g *Gate) Found(b *tree.Brief) ([]fact.Check, error) {
+	points, why := g.subject(b).points()
+	if len(why) > 0 {
+		return nil, errors.New(why[0].Detail)
+	}
+	first := points[0]
+	before, after, err := g.t.ChecksAround(b, first.commit)
+	if first.elsewhere && !first.delivery {
+		return after, err
+	}
+	return before, err
 }
 
 // editsHeld judges the edits of the change itself, and the recorded ones before it.

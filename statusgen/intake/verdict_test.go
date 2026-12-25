@@ -57,7 +57,7 @@ func signed(t *testing.T, k *rsa.PrivateKey, role string, m map[string]any) stri
 }
 
 func row(n int) map[string]any {
-	return map[string]any{"brief": path1, "row": n, "class": "ci", "result": "PASS", "evidence": "ran it, exit 0"}
+	return map[string]any{"brief": path1, "row": n, "class": "ci", "result": "PASS", "evidence": "ran it, exit 0", "session": map[string]any{"transcript_sha256": strings.Repeat("0", 64)}}
 }
 
 func message(rows ...any) map[string]any {
@@ -175,13 +175,14 @@ func TestVerdict(t *testing.T) {
 		"a brief that is not there":    {field("brief", "docs/streams/a/brief-09-x.md"), "clause-4"},
 		"a path out of the tree":       {field("brief", "docs/streams/a/../a/brief-01-x.md"), "clause-4"},
 		"no evidence":                  {field("evidence", " \n"), "clause-4"},
-		"too much evidence":            {field("evidence", strings.Repeat("x", evidenceMax+1)), "clause-4"},
+		"too much evidence":            {field("evidence", strings.Repeat("x", 2049)), "clause-4"},
 		"evidence with a heading":      {field("evidence", "ok\n  ## Review"), "clause-4"},
 		"evidence that names a person": {field("evidence", "ok, Human: boss"), "clause-5 (human-stamp)"},
 		"a row that is not there":      {field("row", 3), "clause-6 (row)"},
 		"one row twice":                {field("row", 1), "clause-6 (row)"},
 		"one failure":                  {field("result", "FAIL"), "clause-8"},
 		"one row held":                 {field("result", "could-not-check"), "clause-8"},
+		"no output of a ci check":      {func(w *world) { r := row(1); delete(r, "session"); w.body = message(r) }, "clause-6 (check:ci)"},
 		"it cannot be undone":          {func(w *world) { w.t = board(t, briefs("yes", "true")) }, "clause-5 (irreversible)"},
 		"risk not answered":            {func(w *world) { w.t = board(t, briefs("maybe", "true")) }, "clause-5 (irreversible)"},
 		"the check changed since":      {func(w *world) { w.t = changed }, "clause-6 (row)"},

@@ -180,8 +180,7 @@ precedence. Every other finding on the PR stays yours to work meanwhile.
 
 For every entry path, read the owning brief's current lifecycle before restoring old
 schema/status values or repairing CI. If it is withdrawn (or `deskboard stalled` reports
-`reconcile`), first read its date/reason, successors and any revision-bound
-`withdrawal-context`. Re-read the PR head and current claim; an active owner is not
+`reconcile`), first read its date/reason and successors. Re-read the PR head and current claim; an active owner is not
 cancelled by a changed board row.
 
 Record the implementation/evidence checkpoint and surviving obligations. Identify the

@@ -532,6 +532,22 @@ func migrate(c *Call) int {
 		}
 		answers = append(answers, list...)
 	}
+	var compared []convert.Compared
+	for _, at := range c.Many["compared"] {
+		list, err := convert.ReadCompared(at)
+		if err != nil {
+			return c.fail("--compared: %v", err)
+		}
+		compared = append(compared, list...)
+	}
+	var delivered []convert.Delivered
+	for _, at := range c.Many["delivered"] {
+		list, err := convert.ReadDelivered(at)
+		if err != nil {
+			return c.fail("--delivered: %v", err)
+		}
+		delivered = append(delivered, list...)
+	}
 	for _, root := range c.Roots {
 		if target == "gitlab-anchors" {
 			if code := scaffold.Refresh(root, c.DryRun, c.Out, c.Err); code != Yes {
@@ -539,7 +555,7 @@ func migrate(c *Call) int {
 			}
 			continue
 		}
-		r, err := convert.Run(c.Ctx, root, convert.Options{Dry: c.DryRun, Holds: holds, Checks: checks, Answers: answers, Beside: c.Many["neighbour"]})
+		r, err := convert.Run(c.Ctx, root, convert.Options{Dry: c.DryRun, Holds: holds, Checks: checks, Answers: answers, Compared: compared, Own: c.Many["own-work"], Delivered: delivered, Beside: c.Many["neighbour"]})
 		if r != nil {
 			c.say("%s", r)
 		}

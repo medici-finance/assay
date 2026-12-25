@@ -678,6 +678,11 @@ func TestConsumers(t *testing.T) {
 		"web/{a,ghost}.go: fixed-here":                     no,
 		"web/ghost*.go: fixed-here":                        no,
 		"web/*.go: fixed-here":                             no, // one of two
+		"web/a.go, old.go and more: fixed-here":            yes,
+		"web/a.go, b.go: fixed-here":                       no,
+		"web/a.go, ghost.go: fixed-here":                   no,
+		"web/a.go (with b.go, ghost.go): fixed-here":       yes,
+		"web/(group)/a.go: fixed-here":                     no, // another file than web/a.go
 		"src/*: fixed-here":                                yes,
 		"[other] web/gone.go: fixed-here":                  open,
 		"~" + "/web/gone.go: fixed-here":                   open,

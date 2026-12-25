@@ -40,6 +40,7 @@ env:
   ASSAY_ALLOWED_REPOS: ${{ vars.ASSAY_ALLOWED_REPOS }}
   ASSAY_HUMAN_LOGIN_MAP: ${{ vars.ASSAY_HUMAN_LOGIN_MAP }}
   ASSAY_STRONG_MODELS: ${{ vars.ASSAY_STRONG_MODELS }}
+  ASSAY_VERIFIER_PUBKEY: ${{ vars.ASSAY_VERIFIER_PUBKEY }}
 jobs:
   lint:
     if: github.event_name == 'pull_request'

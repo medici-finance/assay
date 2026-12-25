@@ -1,7 +1,8 @@
 # Portfolio-measurement v1.0-draft — Specification
 
-**Retired.** No tool in this repository reads or writes this format any more. The text stays so that a
-record somebody kept can still be read; the code and fixtures it names are gone.
+**Planned.** Nothing reads this format yet: the open brief statusgen/25, which waits for
+continuing-operations/02, is to build on it, and the package, fixtures and tests that the text names
+come with it.
 
 **Version:** v1.0-draft
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be

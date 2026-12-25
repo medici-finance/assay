@@ -90,6 +90,24 @@ var (
 	fieldRE  = regexp.MustCompile(`^\$?\.?([A-Za-z0-9_]+|\[[0-9]+\])(\.[A-Za-z0-9_]+|\[[0-9]+\])*$`)
 )
 
+// filled counts the lines that are not blank, as the author's own runner does. The Lines matcher
+// counts every line, so a blank one could turn a FAIL into a PASS.
+func (e *expectation) filled(op, n string) bool {
+	v, err := strconv.Atoi(n)
+	if err != nil || v > 1000 { // more repeats than a regexp may have
+		return false
+	}
+	n = strconv.Itoa(v) // {03} would be plain text
+	const line = `(?:\S[^\n]*(?:\n|\z)\s*)`
+	switch op {
+	case ">=":
+		return e.regex(line + "{" + n + "}")
+	case "<=":
+		return e.regex(`\A\s*` + line + "{0," + n + `}\z`)
+	}
+	return e.regex(`\A\s*` + line + "{" + n + `}\z`)
+}
+
 // matcher adds what a typed matcher asks. It returns false for one that would mean something else
 // here. The log holds stdout and stderr together, so a matcher of stdout reads both, as a cell of
 // a table does, and one of stderr alone cannot be told.
@@ -132,7 +150,7 @@ func (e *expectation) matcher(x fact.Expect) bool {
 		case op == "contains":
 			return e.line(strings.TrimSpace(x.Value))
 		}
-		return counts && e.lines(limit+x.Value)
+		return counts && e.filled(op, x.Value)
 	case "jsonpath":
 		if op != "==" || !fieldRE.MatchString(x.Path) {
 			return false

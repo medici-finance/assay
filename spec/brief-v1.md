@@ -239,7 +239,7 @@ banner directly under the H1:
 > **Withdrawn YYYY-MM-DD — superseded by <successor>.** <reason>. Not executable.
 ```
 
-The withdrawal keys (including optional `withdrawal-context`, below) belong to `brief-v3` only. On a `brief-v1` or `brief-v2` file they are
+The withdrawal keys belong to `brief-v3` only. On a `brief-v1` or `brief-v2` file they are
 unknown keys and MUST be tolerated as written — not parsed, not flagged — because boards
 that predate brief-v3 already carry `superseded-by:` as free prose, and a linter upgrade
 MUST NOT turn a previously valid board red. The one rule that crosses versions is the
@@ -261,40 +261,10 @@ prefix of its own brief-v2 ids); an unconfigured root raises a could-not-check N
 `depends:` names a withdrawn brief MUST get a NOTICE naming the successor, so the edge is
 re-pointed: a withdrawn brief never satisfies a dependency.
 
-#### Revision-bound withdrawal context
-
-A brief-v3 withdrawal MAY point at one shared amendment record:
-
-```yaml
-withdrawal-context:
-  path: docs/changes/example/handoff.json
-  digest: "sha256:<64 lower-case hex characters>"
-```
-
-`path` MUST be a clean repository-relative regular file within the repository (including
-symlink resolution), at most 4 MiB. The object is closed: `path` and `digest` are required,
-and no other key is allowed. `digest` is the canonical decoded handoff digest, not a raw
-file checksum. Lint strictly decodes context-handoff-v1 or
-[context-handoff-v2](context-handoff-v2.md), checks the digest, requires approval of the
-record's exact target revision, and finds this brief's retire/replace/split obligation.
-Its normalized `replaced_by` list MUST match `superseded-by`. Observed active work on the
-brief MUST have an acknowledged treatment, including cancellation/reconciliation. An
-executed impact (including in-progress work) or a brief carrying Evidence MUST have a preserved-history entry.
-
-One handoff can cover many briefs. This pointer does not duplicate the target, approval,
-claim, history or metric payload into every brief. A valid record is internally consistent;
-it is not proof of discovery completeness, a stopped worker, or a delivered successor.
-Current claims and PR heads must be re-read at the amendment boundary. The existing
-handoff/manifest contract continues to own patch and follow-up binding.
-
-For rollout, missing `withdrawal-context` is advisory on human-gated or historically
-executed work, rather than a new failure on existing branches. Supplied contexts MUST
-validate. Withdrawal MUST NOT clear Evidence, Verified/Reviewed stamps or merged-work
-debt. The witness comparator MUST still surface known execution (including a merged PR
-whose current fold is unknown); only an unstarted `todo` witness needs no drift NOTICE.
-Use `statusgen withdrawal-audit` and the [rollout runbook](../docs/withdrawal-rollout.md)
-to reconcile open implementation and evidence PRs. A missing context never suppresses
-those checks, and a supplied context never grants merge, closure or verification authority.
+A `withdrawal-context` key, which an earlier revision described, has ended: a conforming linter does
+not read it and MUST give a NOTICE where a brief still carries one. Withdrawal MUST NOT clear
+Evidence, Verified/Reviewed stamps or merged-work debt. Use `statusgen withdrawal-audit` and the
+[rollout runbook](../docs/withdrawal-rollout.md) to reconcile open implementation and evidence PRs.
 
 ### Product-target binding (statusgen/23)
 
@@ -684,68 +654,11 @@ In the table form the body MUST contain a `## Verify` section with an executable
   (`containers/secrets.md` §4.5 in the reference implementation).
 - An executor computes `ASSAY_DELIVERY_COMMIT` and `ASSAY_DELIVERY_BASE` (also spelled `ASSAY_DELIVERY_SHA` and `ASSAY_DELIVERY_BASE_SHA`)
   itself and MUST NOT take them from its own environment; a row MAY use them, declared or not.
-- A row MAY hold the brief to a rule of the decisions register (`registers-v1.md` §7.3)
-  with the Expect `holds rule <DR-id>/<rule-id>`, the reference optionally in one code
-  span and nothing else in the cell. An Expect that names `holds rule` in any other
-  spelling (another case, punctuation, markup or a no-break space between the words, an
-  invisible format or combining character, fullwidth, mathematical or accented letters,
-  a letter, digit or symbol from the executor's fixed table of lookalikes of its letters,
-  alone or together; an invisible character that joins a word to its neighbour) is
-  refused as a malformed citation, never run as an ordinary row. Its Command cell MUST be the same reference (as its
-  command code span): the row names a rule, not a command, and an executor runs nothing
-  the cell says. An executor resolves the reference at run time against the register at
-  one stated commit, the register commit: a full 40-hex commit on the trunk branch's
-  first-parent line (the reference implementation's `verifyrun --register-commit`,
-  default the tip of `refs/remotes/origin/main`, refused when it is not one of that
-  tip's first-parent commits; a commit reached only through a merge's second parent is
-  refused, because the register never stood at it on trunk).
-  The executor MUST refuse the rule, running nothing and recording the row
-  could-not-run, when the reference is malformed or names no record or no rule at that
-  commit; when the rule has any shape problem or its record has any register lint
-  problem (`registers-v1.md` §9.2 items 13 and 14, text a top-level merge or alias key
-  brings in included); when the rule is on a `supersedes` cycle (could-not-check); when
-  the rule is superseded (the note names the current rule or rules, which the brief
-  should cite instead); and when `registers-v1.md` §3.1 does not hold for it (below). A
-  rule with `check:` runs only that check, which is a Go test `<pkg/path>:<TestName>`
-  and nothing else: the executor refuses any other value before running anything, and
-  runs `go test -json -count=1 -run '^<TestName>$' ./<rel>` with no shell, in the
-  package's own Go module inside the checkout (every path segment a real directory,
-  never a symlink), under the run's ordinary sandbox, timeout and environment, so record
-  text never chooses a command, a path outside the checkout or an environment variable.
-  The row passes only when the test reports a `pass` event for that exact name and the
-  run exits 0; a `fail` event with a non-zero exit fails it; a skip, no such test or a
-  build failure is could-not-run. A rule with `judged: prose` binds the brief the same
-  way, but no tool checks it: the row is could-not-run, and the note says the rule needs
-  the verifier's judgement against its statement. Such a row never reads as passed on
-  its own; the verifier's judgement is recorded the way other prose judgements are.
-- The witness of a `holds rule` row records, in its Result cell after the state and exit,
-  `register=<40 hex>` (the register commit), `rule=<DR-id>/<rule-id>`, either
-  `check=<pkg/path>:<TestName>` or `judged=prose` (or `check=refused` for a check the
-  grammar refuses), and `statement=sha256:<12 hex>`, the digest of the rule's statement
-  as the register holds it at that commit (the statement itself is never copied into the
-  witness). With the brief's delivered Verify table, those fields are enough to re-derive
-  the verdict: the rule, its statement and its check are read again from the register at
-  that commit. A witness checker MUST NOT credit a passing `holds rule` row whose Result
-  cell lacks the register commit, the same reference or a check in the Go-test form. An
-  audit that can read the register (the reference implementation's `verifyrun --check`)
-  re-derives the row: it reads the register again at the recorded commit, which must be
-  on the trunk's first-parent line, and credits the pass only when the witness's check
-  and statement digest are the cited rule's there; a register it cannot read there is
-  could-not-run.
-- The register commit pins what the rule said when the row ran, and `registers-v1.md`
-  §3.1 (a landed record is append-only) is what makes that text the rule's only text: a
-  rule changed after it landed would leave two texts for one id, and the commit alone
-  would not show which one a delivered brief was judged against. The executor does not
-  take §3.1 on trust. For each cited rule it reads every version of the register on the
-  trunk's first-parent history up to the trunk tip, finds the rule's record in each by
-  its `id` (never by its file name, so a record moved or renamed to another file is the
-  same record), and refuses the rule when any
-  version that carries it states it differently from the register commit, when the
-  record has since dropped it, or when it was dropped and put back; history it cannot
-  read in full (a shallow clone, a version holding a record that does not parse or is not
-  a regular file, or a version holding the record's id in more than one file) is
-  could-not-check. A changed rule comes in as
-  a new rule that supersedes the old one, which the superseded refusal then reports.
+- An Expect `holds rule <DR-id>/<rule-id>`, which an earlier revision described, has ended: an
+  executor runs nothing for it and the row never passes, and a conforming linter MUST give a
+  NOTICE that says so. To hold a brief to a rule of the decisions register (`registers-v1.md`
+  §7.3), give the Go test that the rule names as the row's command, or ask a model when the rule
+  is judged.
 - Prose deliverables (docs, articles) MUST use PRESENCE gates: checks that required
   elements exist (file, section, token). The Verify section MUST state that
   it gates presence, not quality; quality is owned by the review gate.

@@ -644,24 +644,6 @@
       "items": {
         "type": "string"
       }
-    },
-    "withdrawal-context": {
-      "description": "Optional shared, revision-bound amendment provenance. Lint reads the local handoff, checks its canonical digest, approval revision, subject, action, successors, preserved history and active-work acknowledgement. Never clears execution drift.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "path",
-        "digest"
-      ],
-      "properties": {
-        "path": {
-          "type": "string"
-        },
-        "digest": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
-        }
-      }
     }
   }
 }

@@ -86,7 +86,7 @@ func refusal(line string, all, anywhere bool, named func(string) bool) (words []
 	return nil, false
 }
 
-var apostrophes = strings.NewReplacer("n't", "nt", "n’t", "nt", "N'T", "nt")
+var apostrophes = strings.NewReplacer("👎", " nack ", ":thumbsdown:", " nack ", ":-1:", " nack ", "n't", "nt", "n’t", "nt", "N'T", "nt")
 
 var (
 	noes     = []string{"reject", "rejected", "decline", "declined", "hold"}
@@ -255,6 +255,9 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 			var said []voice
 			// A linked ruling answers the design question, and cannot speak of work that came after it.
 			ruling, first := s.linked(&c) && (scope == scopeDesign || s.beforeWork(s.spokeAt(&c))), turnedDown(c.Body, s.ours, own)
+			if scope == scopeWithdraw { // a word that ends something is a yes to this only in the line made for it
+				first = !s.alone(c.Body, hs) && (first || s.stops(c.Body, own))
+			}
 			for _, d := range s.decides(&c) {
 				v := voice{at: s.spokeAt(&c), login: c.Author.Login, link: s.link(p, &c), other: d.verdict == fact.Unknown || d.verdict == fact.Held, first: first, scope: d.scope, bound: d.bound}
 				v.on, v.no = d.covers(scope), d.verdict == fact.Fail

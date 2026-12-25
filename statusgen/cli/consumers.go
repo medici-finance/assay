@@ -63,8 +63,10 @@ func consumers(c *Call) int {
 		return c.fail("there is no base to compare with; pass --base")
 	}
 	var out []claim
+	var silent []fact.ID
 	for _, b := range picked {
 		if len(b.Consumers) == 0 {
+			silent = append(silent, b.ID)
 			c.note("%s names no consumers, so there was nothing to compare", b.ID)
 		}
 		was := t.Base.ByID[b.ID]
@@ -92,17 +94,44 @@ func consumers(c *Call) int {
 		c.json(out)
 		return code
 	}
-	for _, x := range out {
-		c.say("%s %s %s (%s)", x.Brief, x.Result, x.Text, x.Why)
+	// Checks of delivered briefs match these lines, spaces included: never change one.
+	span := t.Base.Rev + " (committed diff + uncommitted working tree)"
+	if c.Rev != "" {
+		span = c.Base + ".." + c.Rev + " (immutable delivered snapshot)"
 	}
-	c.say("summary: %d corroborated, %d disproved, %d unchecked", count[corroborated], count[disproved], count[unchecked])
+	c.say("consumers corroboration — base %s, %d brief(s)", span, len(picked))
+	named := func(id fact.ID) string { // as its own file spells it
+		if s, _ := t.ByID[id].Meta["brief"].(string); s != "" {
+			return s
+		}
+		return string(id)
+	}
+	var of fact.ID
+	for _, x := range out {
+		if x.Brief != of {
+			of = x.Brief
+			c.say("\n%s", named(of))
+		}
+		c.say("  %-13s %s\n  %-13s   ↳ %s", x.Result, x.Text, "", x.Why)
+	}
+	if len(silent) > 0 {
+		c.say("\nno consumers: entries — the gate had nothing to check here, which is NOT a clean check:")
+	}
+	for _, id := range silent {
+		c.say("  NO-CLAIM       %s", named(id))
+	}
+	c.say("\nsummary: %d corroborated, %d disproved, %d unchecked, %d brief(s) claiming nothing", count[corroborated], count[disproved], count[unchecked], len(silent))
+	if count[unchecked] > 0 {
+		c.say("UNCHECKED entries are NOT passes — each one's truth is the reviewer's call, stated in the brief's Verify Expect column (brief-rule 9).")
+	}
+	c.say("LIMIT: only the entries written above were judged — an OMITTED consumer is invisible to this gate.")
 	return code
 }
 
 func compare(t *tree.Tree, b *tree.Brief, text string) (out []claim) {
 	say := func(result, why string) { out = append(out, claim{b.ID, text, result, why}) }
 	site, word, rest := rules.Route(text)
-	paths, none := rules.Sites(site)
+	paths, none := rules.Sites(site, func(p string) bool { return t.Paths[p] != tree.Absent || slices.Contains(t.Changed, p) })
 	switch word {
 	case "":
 		say(disproved, "it does not say what happens to it: end it with fixed-here, follow-up <stream>/<NN> or out-of-scope and the reason")

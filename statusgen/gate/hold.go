@@ -186,7 +186,7 @@ func (s *subject) onHold(to fact.Status) (out []Reason) {
 		if h.Ruling != "" {
 			why += " (" + h.Ruling + ")"
 		}
-		out = append(out, held("on-hold", "human", why+". To lift it, a mapped human comments \"approve "+string(s.b.ID)+" "+scopeLift+" "+h.Digest()+"\" on the decision issue, and the hold is removed from the brief")...)
+		out = append(out, held("on-hold", "human", why+". To lift it, a mapped human comments \"approve "+string(s.b.ID)+" "+scopeLift+" "+h.Digest()+"\" on "+s.theIssue()+", and the hold is removed from the brief")...)
 	}
 	if onCard && to != fact.InProgress && to != fact.Implemented {
 		out = append(out, s.cardRuling()...)

@@ -350,6 +350,7 @@ type Run struct {
 
 	Dispatcher string `json:"dispatcher,omitempty"` // whose word Model and Tier are: the account that started the runner
 	Order      string `json:"order,omitempty"`      // the one-time id of a run in a pod that had no login; Event.By ordered it and took it over
+	Signed     string `json:"signed,omitempty"`     // the issue with the signed statement that says all this, as owner/name#N
 }
 
 // Edited: the files that ran were not those of a commit.
@@ -415,6 +416,16 @@ type Delivery struct {
 	PR     int    `json:"pr,omitempty"`
 	Merge  string `json:"merge"`
 	Author Actor  `json:"author"`
+	// Pushed is for the commits of the merge that name no forge id.
+	Pushed []Pushed `json:"pushed,omitempty"`
+}
+
+// Pushed is the account that the forge says pushed a commit. Seen is what a second reader found in
+// the commit, whose own name and address prove nothing.
+type Pushed struct {
+	Commit string `json:"commit"`
+	By     Actor  `json:"by"`
+	Seen   string `json:"seen"`
 }
 
 // Approval points at a comment on the forge. The comment, not this record, is the proof.
@@ -426,6 +437,16 @@ type Approval struct {
 	Verdict Result `json:"verdict"`
 	// Closed: no comment says it, the person closed the issue. Comment is 0.
 	Closed bool `json:"closed,omitempty"`
+	// Compared: no comment says it either, whoever merges the conversion approves these checks alone.
+	Compared *Compared `json:"compared,omitempty"`
+}
+
+// Compared names checks that a second reader found as strict as what they were before the work.
+type Compared struct {
+	Checks map[string]string `json:"checks"` // Check.Asked by id, "" of one that is gone
+	List   string            `json:"list"`   // the file that names them, with its digest
+	// Reader is who compared them where the owner did the work himself, and wrote none of it.
+	Reader string `json:"reader,omitempty"`
 }
 
 type CheckChange struct {

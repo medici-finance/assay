@@ -172,7 +172,7 @@ func (m merge) doubt(b *tree.Brief) string {
 	return "; that delivery is only reported, and if it never happened a mapped human can comment \"approve " + string(b.ID) + " " + scopeLift + " " + m.report + "\""
 }
 
-func (g *Gate) mergeAt(c *tree.Commit) merge {
+func (g *Gate) mergeAt(c *tree.Commit, pushed ...fact.Pushed) merge {
 	m := merge{commit: c, number: c.PR, at: c.At, sure: true}
 	commits, whole := g.introduced(c)
 	prs, _ := g.t.Forge.ListPRs() // one that is not here is missed below
@@ -191,7 +191,7 @@ func (g *Gate) mergeAt(c *tree.Commit) merge {
 		if i == 0 && len(commits) > 1 {
 			continue // the merge button's own commit wrote nothing
 		}
-		m.authors = append(m.authors, x.Author)
+		m.authors = append(m.authors, writerOf(x.Hash, x.Author, pushed))
 	}
 	// An address in a commit can be typed, so whoever the forge names behind each one counts as an
 	// author too: also who opened a pull request into the branch that the work came from.
@@ -200,7 +200,7 @@ func (g *Gate) mergeAt(c *tree.Commit) merge {
 		if i == 0 && len(commits) > 1 && m.pr != nil {
 			continue
 		}
-		by, ok := g.hands(x.Hash, map[string]bool{})
+		by, ok := g.hands(x.Hash, map[string]bool{}, pushed...)
 		m.authors, named = append(m.authors, by...), named && ok
 		for _, pr := range prs {
 			if pr.Merge == x.Hash {
@@ -211,6 +211,30 @@ func (g *Gate) mergeAt(c *tree.Commit) merge {
 	whole = whole && !slices.ContainsFunc(m.authors, func(a fact.Actor) bool { return a.UID == 0 })
 	m.sure, m.unasked = whole && named, whole && !named && g.t.Forge == nil
 	return m
+}
+
+// writerOf is who wrote a commit: the account it names, and only when it names none the one that is said
+// to have pushed it. Where two are said, nobody knows.
+func writerOf(sha string, author fact.Actor, pushed []fact.Pushed) fact.Actor {
+	by := author
+	for _, p := range pushed {
+		if p.Commit != sha || strings.TrimSpace(p.Seen) == "" {
+			continue
+		} else if p.By.UID < 1 || by.UID != 0 && by.UID != p.By.UID {
+			return author
+		}
+		by = p.By
+	}
+	return by
+}
+
+// pushers are the accounts that the forge says pushed commits of a delivery. A commit does not show
+// them, so they count only as the owner merged them with the conversion.
+func (s *subject) pushers(e *fact.Event) []fact.Pushed {
+	if d := e.Delivery; len(d.Pushed) > 0 && s.mergedWithConversion(func(x *fact.Event) bool { return x.Delivery == d }) {
+		return d.Pushed
+	}
+	return nil
 }
 
 // trailered reports whether the merge itself says it delivers this brief: in a commit it
@@ -452,7 +476,7 @@ func (s *subject) delivery(e *fact.Event) (*merge, []Reason) {
 		}
 		m := merge{number: d.PR, authors: []fact.Actor{d.Author}, sure: d.Author.UID != 0, at: e.At}
 		if c := s.commit(d.Merge); c != nil && s.isLanded(c.Hash) == fact.Pass {
-			m = s.mergeAt(c)
+			m = s.mergeAt(c, s.pushers(e)...)
 			if d.Author != (fact.Actor{}) {
 				m.authors = append(m.authors, d.Author)
 			}
@@ -464,6 +488,9 @@ func (s *subject) delivery(e *fact.Event) (*merge, []Reason) {
 					m.authors = append(slices.Clone(m.authors), d.Author)
 				}
 			}
+		}
+		if m.there == nil && m.commit == nil && !s.ownWork(d.Repo) && d.Merge != "" { // that repository is not at hand, and the record says enough
+			m.there = &tree.Landing{Cite: tree.Cite{Repo: d.Repo, PR: d.PR}, Hash: d.Merge, At: e.At, Work: true}
 		}
 		return &m, nil
 	}
@@ -587,7 +614,7 @@ func (s *subject) elsewhere() []tree.Cite {
 // untied says how a merge that forgot to name the brief can still count.
 func (s *subject) untied(hash string) string {
 	return "what a brief says about a merge does not make it its own. If the work is in it, a mapped human can comment \"approve " + string(s.b.ID) + " " + scopeMerge + " " +
-		hash + "\" on the decision issue; next time, put the line \"Brief: " + string(s.b.ID) + "\" in the pull request before it merges"
+		hash + "\" on " + s.theIssue() + "; next time, put the line \"Brief: " + string(s.b.ID) + "\" in the pull request before it merges"
 }
 
 // onlyNoted are the merges that the brief points at and that do not name it.
@@ -749,6 +776,9 @@ func (s *subject) landedBy(e *fact.Event) *tree.Commit {
 
 // attested checks that the identity an event claims is the one that committed it.
 func (s *subject) attested(e *fact.Event) []Reason {
+	if e.Kind == fact.KRun && e.Run.Signed != "" {
+		return s.stated(e)
+	}
 	c := s.landedBy(e)
 	switch {
 	case c == nil:

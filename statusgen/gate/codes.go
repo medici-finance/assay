@@ -9,7 +9,7 @@ var Codes = []struct {
 	{"no-delivery no-work only-noted", "A brief counts as delivered only when merged work delivered it.", false},
 	{"delivery-mismatch not-landed delivery-unproven delivery-unknown delivery-unread delivery-undecided delivery-elsewhere delivery-unplaced", "A delivery on record is the merge it names, by the author it names, and that merge names the brief.", false},
 	{"no-witness check-not-run check-stale run-contradicts run-unplaced no-checks", "A verified brief has a run on record that passed every check as it reads now.", false},
-	{"own-work actor-forged actor-unknown actor-unlisted actor-unnamed runner-unconfirmed runner-unread no-principal principal-unlisted", "Whoever did the work does not verify it, for themselves or through an app; the forge says who ran the checks.", false},
+	{"own-work actor-forged actor-unknown actor-unlisted actor-unnamed runner-unconfirmed runner-unread no-principal principal-unlisted signed-unread signed-refused", "Whoever did the work does not verify it, for themselves or through an app; the forge says who ran the checks.", false},
 	{"weak-tier tier-unknown", "Risky work is verified by a model that the owner listed as strong.", false},
 	{"wrong-code not-fail-first proves-nothing no-difference order-spent order-unplaced", "A run tested the delivered code, a check that must first fail did, and an order for a run is used once.", false},
 	{"needs-review needs-second changes-requested review-stale review-unproven own-approval", "Risky work has an independent review of the commit that merged.", false},

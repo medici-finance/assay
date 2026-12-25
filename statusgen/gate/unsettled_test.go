@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
@@ -236,6 +237,81 @@ func TestTheConversionMaySettleTheChecks(t *testing.T) {
 	refused(t, w, b.ID, fact.Verified, "changed-since")
 }
 
+// The owner's merge of the conversion approves the single checks that it names, in a brief that asks for
+// a person too, and nothing else.
+func TestTheConversionApprovesComparedChecks(t *testing.T) {
+	two, three := testCheck("2"), testCheck("3")
+	type doing = func(w *world, b *tree.Brief, e *fact.Event, merge *tree.Commit)
+	for name, c := range map[string]struct {
+		do         doing
+		one, other string // what still holds the check on the list, and the one that is not
+	}{
+		"as it does": {func(*world, *tree.Brief, *fact.Event, *tree.Commit) {}, "", "author-added"},
+		"a mark for each": {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) {
+			e.Approval.Compared.Checks["2"] = two.Asked()
+		}, "", ""},
+		"with another hash": {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) {
+			e.Approval.Compared.Checks["1"] = weak.Asked()
+		}, "author-added", "author-added"},
+		"the other's hash": {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) {
+			e.Approval.Compared.Checks["1"] = two.Asked()
+		}, "author-added", "author-added"},
+		"software merged it":  {func(_ *world, _ *tree.Brief, _ *fact.Event, m *tree.Commit) { m.Author = writer }, "author-added", "author-added"},
+		"a stranger did":      {func(_ *world, _ *tree.Brief, _ *fact.Event, m *tree.Commit) { m.Author = mallory }, "author-added", "author-added"},
+		"it was squashed":     {func(_ *world, _ *tree.Brief, _ *fact.Event, m *tree.Commit) { m.Parents = m.Parents[:1] }, "author-added", "author-added"},
+		"done in parts":       {func(w *world, _ *tree.Brief, _ *fact.Event, _ *tree.Commit) { w.Git.Converted = nil }, "author-added", "author-added"},
+		"the forge is silent": {func(w *world, _ *tree.Brief, _ *fact.Event, _ *tree.Commit) { delete(w.Forge.PRs, 60) }, "author-added", "author-added"},
+		"an agent added it later": {func(w *world, _ *tree.Brief, _ *fact.Event, _ *tree.Commit) {
+			c := w.push(builder, "docs/streams/x/records/1/import.jsonl")
+			w.Git.Landing[c] = c
+		}, "author-added", "author-added"},
+		"in a file of its own": {func(w *world, _ *tree.Brief, e *fact.Event, m *tree.Commit) {
+			e.Src = "docs/streams/x/records/1/20260101T000000Z-approval.json"
+			w.Git.Touched[e.Src] = w.Git.Touched["docs/streams/x/records/1/import.jsonl"]
+		}, "author-added", "author-added"},
+		"an agent recorded it":   {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) { e.Basis = fact.Recorded }, "wrong-repo", "wrong-repo"},
+		"nothing says what list": {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) { e.Approval.Compared.List = "" }, "author-added", "author-added"},
+		"it is a no":             {func(_ *world, _ *tree.Brief, e *fact.Event, _ *tree.Commit) { e.Approval.Verdict = fact.Fail }, "author-added", "author-added"},
+		"the text changed since": {func(_ *world, b *tree.Brief, _ *fact.Event, _ *tree.Commit) { b.Checks[0].Run += "!" }, "changed-since", "author-added"},
+		"one is gone since": {func(_ *world, b *tree.Brief, _ *fact.Event, _ *tree.Commit) {
+			b.Checks = []fact.Check{b.Checks[0], three}
+		}, "changed-since", "changed-since"},
+		"and that is approved": {func(_ *world, b *tree.Brief, e *fact.Event, _ *tree.Commit) {
+			e.Approval.Compared.Checks["2"], b.Checks = "", []fact.Check{b.Checks[0], b.Checks[0]}
+		}, "", ""},
+		"approved, and it is back": {func(_ *world, b *tree.Brief, e *fact.Event, _ *tree.Commit) {
+			e.Approval.Compared.Checks["2"], b.Checks = "", []fact.Check{b.Checks[0], two}
+		}, "", "author-added"},
+		"approved, and another came": {func(_ *world, b *tree.Brief, e *fact.Event, _ *tree.Commit) {
+			e.Approval.Compared.Checks["2"], b.Checks = "", []fact.Check{b.Checks[0], three}
+		}, "", "changed-since"},
+		"the owner did the work": {func(w *world, _ *tree.Brief, _ *fact.Event, _ *tree.Commit) {
+			w.Git.Commits[len(w.Git.Commits)-2].Author = ada
+		}, "author-added", "author-added"},
+	} {
+		w, b, merge := rewritten()
+		b.Gate = "human"
+		b.Checks = append(b.Checks, two)
+		now := slices.Clone(b.Checks)
+		w.AroundBy(func(_ *tree.Brief, c *tree.Commit) ([]fact.Check, []fact.Check, error) {
+			if c == w.Git.Converted {
+				return now, now, nil
+			}
+			return nil, now, nil // the delivery brought both
+		})
+		e := rewriting(b)
+		*e = fact.Event{V: 1, Brief: b.ID, Kind: fact.KApproval, Basis: fact.Imported, At: e.At, Src: e.Src, Approval: &fact.Approval{Scope: scopeCheckChange, Verdict: fact.Pass,
+			Compared: &fact.Compared{List: "read.json sha256:1", Checks: map[string]string{"1": now[0].Asked()}}}}
+		c.do(w, b, e, merge)
+		w.fold()
+		for i, want := range []string{c.one, c.other} {
+			if got := codes(New(w.Tree).subject(b).fitted(b.Checks[i], "")); got != want {
+				t.Errorf("%s, check %s: %q, want %q", name, b.Checks[i].ID, got, want)
+			}
+		}
+	}
+}
+
 // A check that the conversion drops is gone with the owner's merge, when the conversion says so.
 func TestTheConversionMayDropACheck(t *testing.T) {
 	two := testCheck("2")
@@ -356,3 +432,244 @@ func TestWhereTheConversionMaySettle(t *testing.T) {
 		}
 	}
 }
+
+// Single checks that were compared may stand in any brief, but the event has to name them as they are.
+func TestTheConversionNamesComparedChecks(t *testing.T) {
+	for name, c := range map[string]struct {
+		do   func(b *tree.Brief, e *fact.Event)
+		code string
+	}{
+		"as it reads":                  {func(*tree.Brief, *fact.Event) {}, ""},
+		"another text":                 {func(b *tree.Brief, _ *fact.Event) { b.Checks[0].Run = "true" }, "basis-not-on-base"},
+		"a check that is not there":    {func(_ *tree.Brief, e *fact.Event) { e.Approval.Compared.Checks["9"] = "x" }, "basis-not-on-base"},
+		"and one that is gone":         {func(_ *tree.Brief, e *fact.Event) { e.Approval.Compared.Checks["9"] = "" }, ""},
+		"as if this one was gone":      {func(b *tree.Brief, e *fact.Event) { e.Approval.Compared.Checks[b.Checks[0].ID] = "" }, "basis-not-on-base"},
+		"no check":                     {func(_ *tree.Brief, e *fact.Event) { e.Approval.Compared.Checks = nil }, "basis-not-on-base"},
+		"nothing says who compared it": {func(_ *tree.Brief, e *fact.Event) { e.Approval.Compared.List = "" }, "basis-not-on-base"},
+		"as if a person had said it":   {func(_ *tree.Brief, e *fact.Event) { e.Approval.Comment = 5 }, "basis-not-on-base"},
+		"for the whole brief":          {func(b *tree.Brief, e *fact.Event) { e.Note = ChecksDigest(b.Checks) }, "basis-not-on-base"},
+		"about the delivery":           {func(_ *tree.Brief, e *fact.Event) { e.Approval.Scope = scopeDelivery }, "basis-not-on-base"},
+		"of another brief":             {func(_ *tree.Brief, e *fact.Event) { e.Brief = "x/2" }, "basis-not-on-base"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			w.brief("1", guardedBrief)
+			w.Streams[0].Native = false
+			w = w.branch()
+			w.Streams[0].Native = true
+			b := w.ByID["x/1"]
+			e := fact.Event{V: 1, Brief: b.ID, Kind: fact.KApproval, Basis: fact.Imported, Src: "docs/streams/x/records/1/import.jsonl",
+				Approval: &fact.Approval{Scope: scopeCheckChange, Verdict: fact.Pass, Compared: &fact.Compared{List: "a.json", Checks: map[string]string{b.Checks[0].ID: b.Checks[0].Asked()}}}}
+			c.do(b, &e)
+			b.Events = append(b.Events, e)
+			w.fold()
+			if c.code == "" {
+				onlyConversion(t, w)
+			} else {
+				stopped(t, w, c.code)
+			}
+		})
+	}
+}
+
+func TestFound(t *testing.T) {
+	w, b, _ := told(builder, []fact.Check{weak}, []fact.Check{testCheck("1")}, []fact.Check{testCheck("1")}, nil)
+	if found, err := New(w.Tree).Found(b); err != nil || !slices.EqualFunc(found, []fact.Check{weak}, func(a, b fact.Check) bool { return a.Asked() == b.Asked() }) {
+		t.Errorf("%v %v", found, err)
+	}
+	if _, err := New(w.Tree).Found(w.brief("2", nil)); err == nil {
+		t.Error("no delivery is on record")
+	}
+}
+
+// Where the owner did the work, their merge approves what another reader compared, and only when a
+// reviewer who had no part in it approved the conversion before.
+func TestTheOwnersOwnWorkNeedsAReaderAndAReviewer(t *testing.T) {
+	type doing = func(w *world, e *fact.Event, pr *tree.PR)
+	by := func(change func(r *tree.Review)) doing {
+		return func(_ *world, _ *fact.Event, pr *tree.PR) {
+			rs, _ := pr.Reviews.All()
+			change(&rs[0])
+			pr.Reviews = tree.Read(rs[0])
+		}
+	}
+	by60 := func(w *world, c *tree.Commit, who fact.Actor) { // it came with the conversion's pull request
+		c.Author = who
+		w.Forge.Commits[c.Hash] = signedBy(who)
+		w.Forge.Commits[c.Hash].SHA = c.Hash
+		w.Forge.Commits[c.Hash].Changes.Add(tree.Change{Number: 60, Opener: writer})
+	}
+	edits := func(who fact.Actor) doing { // between the delivery and the conversion
+		return func(w *world, _ *fact.Event, _ *tree.PR) {
+			now, merge := w.ByID["x/1"].Checks, w.Git.Converted
+			c := &tree.Commit{Hash: hash(900), At: merge.At, Files: []string{"docs/streams/x/brief-1.md"}, Parents: []string{merge.Parents[0]}}
+			w.Git.ByHash[c.Hash], w.Git.Commits = c, slices.Insert(w.Git.Commits, 2, c)
+			w.Git.ByHash[merge.Parents[1]].Parents[0], merge.Parents[0] = c.Hash, c.Hash
+			by60(w, c, who)
+			w.AroundBy(func(_ *tree.Brief, at *tree.Commit) ([]fact.Check, []fact.Check, error) {
+				switch {
+				case at.Code:
+					return nil, []fact.Check{weak}, nil
+				case at == c:
+					return []fact.Check{weak}, now, nil
+				}
+				return now, now, nil
+			})
+		}
+	}
+	for name, c := range map[string]struct {
+		do   doing
+		want string
+	}{
+		"both":      {nil, ""},
+		"no reader": {func(_ *world, e *fact.Event, _ *tree.PR) { e.Approval.Compared.Reader = " " }, "author-added"},
+		"he is the reader by his name": {func(w *world, e *fact.Event, _ *tree.PR) {
+			w.Config.Humans["Ada L"], e.Approval.Compared.Reader = ada, "Ada L"
+		}, "author-added"},
+		"he is the reader":                 {func(_ *world, e *fact.Event, _ *tree.PR) { e.Approval.Compared.Reader = "ADA" }, "author-added"},
+		"the reviewer wrote the marks":     {func(w *world, _ *fact.Event, _ *tree.PR) { by60(w, w.Git.ByHash[w.Git.Converted.Parents[1]], reviewer) }, "author-added"},
+		"the reviewer opened it":           {func(_ *world, _ *fact.Event, pr *tree.PR) { pr.Author = reviewer }, "author-added"},
+		"nobody knows who wrote the marks": {func(w *world, _ *fact.Event, _ *tree.PR) { delete(w.Forge.Commits, w.Git.Converted.Parents[1]) }, "author-added"},
+		"no reviewer":                      {func(_ *world, _ *fact.Event, pr *tree.PR) { pr.Reviews = tree.Read[tree.Review]() }, "author-added"},
+		"he reviewed it":                   {by(func(r *tree.Review) { r.Author = ada }), "author-added"},
+		"a stranger did":                   {by(func(r *tree.Review) { r.Author = mallory }), "author-added"},
+		"after the merge":                  {by(func(r *tree.Review) { r.At = r.At.Add(time.Minute) }), "author-added"},
+		"of an earlier head":               {func(_ *world, _ *fact.Event, pr *tree.PR) { pr.HeadSHA = "pushed-later" }, "author-added"},
+		"another changed a check later":    {edits(builder), ""},
+		"the reviewer changed the checks":  {edits(reviewer), "changed-since"},
+		"who changed a check is not known": {func(w *world, e *fact.Event, pr *tree.PR) {
+			edits(builder)(w, e, pr)
+			delete(w.Forge.Commits, hash(900))
+		}, "changed-since"},
+		"somebody without an account did": {edits(fact.Actor{Login: "me@laptop"}), "changed-since"},
+		"in a file of its own": {func(w *world, e *fact.Event, _ *tree.PR) {
+			e.Src = "docs/streams/x/records/1/20260101T000000Z-approval.json"
+			w.Git.Touched[e.Src] = w.Git.Touched["docs/streams/x/records/1/import.jsonl"]
+		}, "author-added"},
+		"it came later": {func(w *world, _ *fact.Event, _ *tree.PR) {
+			l := w.push(builder, "docs/streams/x/records/1/import.jsonl")
+			w.Git.Landing[l] = l
+		}, "author-added"},
+		"who did the work is not known": {func(w *world, _ *fact.Event, _ *tree.PR) {
+			w.Git.Delivered["x/1"][0].Author = fact.Actor{Login: "me@laptop"}
+		}, "author-added"},
+	} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		b.Path = "docs/streams/x/brief-1.md"
+		w.deliver(b, ada)
+		wrote, merge := w.push(writer, "docs/streams/x/records/1/import.jsonl"), w.push(ada)
+		merge.Parents, merge.PR = []string{wrote.Parents[0], wrote.Hash}, 60
+		w.Git.Converted, w.Git.Landing = merge, map[*tree.Commit]*tree.Commit{wrote: merge}
+		by60(w, wrote, writer)
+		pr := &tree.PR{Number: 60, Comments: tree.Read[tree.Comment](), State: "closed", Merge: merge.Hash, HeadSHA: wrote.Hash, Author: writer, MergedAt: merge.At, BodyRead: true,
+			Reviews: tree.Read(tree.Review{Author: reviewer, State: "APPROVED", Commit: wrote.Hash, At: merge.At.Add(-time.Second)})}
+		w.Forge.PRs[60] = pr
+		b.Events = append(b.Events, fact.Event{V: 1, Brief: b.ID, Kind: fact.KApproval, Basis: fact.Imported, At: w.at(w.n), Src: "docs/streams/x/records/1/import.jsonl:2",
+			Approval: &fact.Approval{Scope: scopeCheckChange, Verdict: fact.Pass, Compared: &fact.Compared{List: "read.json sha256:1", Reader: "agent two", Checks: map[string]string{"1": b.Checks[0].Asked()}}}})
+		now := slices.Clone(b.Checks)
+		w.AroundBy(func(_ *tree.Brief, c *tree.Commit) ([]fact.Check, []fact.Check, error) {
+			if c.Code {
+				return []fact.Check{weak}, now, nil
+			}
+			return now, now, nil
+		})
+		if c.do != nil {
+			c.do(w, &b.Events[len(b.Events)-1], pr)
+		}
+		w.fold()
+		if got := codes(New(w.Tree).subject(b).fitted(b.Checks[0], "")); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// Who pushed a commit that names no account counts from the conversion that the owner merged, and
+// only for the commits that it names.
+func TestWhoPushedACommitThatNamesNobody(t *testing.T) {
+	said := func(by fact.Actor) fact.Pushed { return fact.Pushed{By: by, Seen: "it is the work of the builder"} }
+	type doing = func(w *world, e *fact.Event, work, merge *tree.Commit)
+	for name, c := range map[string]struct {
+		list []fact.Pushed
+		do   doing
+		want map[string]fact.Result // did they write it
+	}{
+		"as it is":                {[]fact.Pushed{said(builder)}, nil, map[string]fact.Result{"builder": fact.Pass, "verifier": fact.Fail}},
+		"the verifier did":        {[]fact.Pushed{said(verifier)}, nil, map[string]fact.Result{"verifier": fact.Pass}},
+		"nobody says":             {nil, nil, map[string]fact.Result{"verifier": fact.Unknown}},
+		"nobody looked":           {[]fact.Pushed{{By: builder}}, nil, map[string]fact.Result{"verifier": fact.Unknown}},
+		"it names a wrong number": {[]fact.Pushed{said(fact.Actor{Login: "builder[bot]", UID: -1})}, nil, map[string]fact.Result{"verifier": fact.Unknown}},
+		"it names no number":      {[]fact.Pushed{said(fact.Actor{Login: "builder[bot]"})}, nil, map[string]fact.Result{"verifier": fact.Unknown}},
+		"two are said":            {[]fact.Pushed{said(builder), said(mallory)}, nil, map[string]fact.Result{"verifier": fact.Unknown}},
+		"another commit": {[]fact.Pushed{said(builder)}, func(_ *world, e *fact.Event, _, _ *tree.Commit) { e.Delivery.Pushed[0].Commit = hash(999) },
+			map[string]fact.Result{"verifier": fact.Unknown}},
+		"the commit names somebody": {[]fact.Pushed{said(builder)}, func(_ *world, _ *fact.Event, work, _ *tree.Commit) { work.Author = verifier },
+			map[string]fact.Result{"verifier": fact.Pass}},
+		"it is recorded": {[]fact.Pushed{said(builder)}, func(_ *world, e *fact.Event, _, _ *tree.Commit) { e.Basis = fact.Recorded },
+			map[string]fact.Result{"verifier": fact.Unknown}},
+		"software merged it": {[]fact.Pushed{said(builder)}, func(_ *world, _ *fact.Event, _, m *tree.Commit) { m.Author = writer },
+			map[string]fact.Result{"verifier": fact.Unknown}},
+		"in a file of its own": {[]fact.Pushed{said(builder)}, func(w *world, e *fact.Event, _, _ *tree.Commit) {
+			e.Src = "docs/streams/x/records/1/20260101T000000Z-delivery.json"
+			w.Git.Touched[e.Src] = w.Git.Touched["docs/streams/x/records/1/import.jsonl"]
+		}, map[string]fact.Result{"verifier": fact.Unknown}},
+		"one without a number": {[]fact.Pushed{said(builder), said(fact.Actor{Login: "x"})}, nil, map[string]fact.Result{"verifier": fact.Unknown}},
+		"it came later": {[]fact.Pushed{said(builder)}, func(w *world, _ *fact.Event, _, _ *tree.Commit) {
+			c := w.push(builder, "docs/streams/x/records/1/import.jsonl")
+			w.Git.Landing[c] = c
+		}, map[string]fact.Result{"verifier": fact.Unknown}},
+	} {
+		w, b, merge := rewritten()
+		e := &b.Events[slices.IndexFunc(b.Events, func(e fact.Event) bool { return e.Kind == fact.KDelivery })]
+		work := w.commitOf(e.Delivery.Merge)
+		work.Author, e.Basis, e.Src = fact.Actor{Login: "me@laptop"}, fact.Imported, rewriting(b).Src
+		d := *e.Delivery
+		d.Author, d.Pushed = fact.Actor{}, slices.Clone(c.list)
+		for i := range d.Pushed {
+			d.Pushed[i].Commit = work.Hash
+		}
+		e.Delivery = &d
+		if c.do != nil {
+			c.do(w, e, work, merge)
+		}
+		w.fold()
+		for who, want := range c.want {
+			a := map[string]fact.Actor{"builder": builder, "verifier": verifier}[who]
+			if got := New(w.Tree).subject(b).wrote(a, false); got != want {
+				t.Errorf("%s: did %s write it: %v, want %v", name, who, got, want)
+			}
+		}
+	}
+}
+
+// Of a squash the history has only one commit; the forge knows the parts.
+func TestWhoPushedAPartOfASquash(t *testing.T) {
+	for name, c := range map[string]struct {
+		by   []fact.Actor
+		part int
+		want fact.Result // did the verifier write it
+	}{
+		"nobody says":           {nil, 1, fact.Unknown},
+		"the builder did":       {[]fact.Actor{builder}, 1, fact.Fail},
+		"the verifier did":      {[]fact.Actor{verifier}, 1, fact.Pass},
+		"two are said":          {[]fact.Actor{builder, mallory}, 1, fact.Unknown},
+		"another part":          {[]fact.Actor{builder}, 7, fact.Unknown},
+		"the part has somebody": {[]fact.Actor{verifier}, 0, fact.Unknown},
+	} {
+		w, b, _ := rewritten()
+		e := &b.Events[slices.IndexFunc(b.Events, func(e fact.Event) bool { return e.Kind == fact.KDelivery })]
+		d := *e.Delivery
+		w.squashed(w.commitOf(d.Merge), builder, builder, fact.Actor{Login: "me@laptop"})
+		w.Forge.Commits[d.Merge+" part 1"].Author = fact.Actor{Login: "me@laptop"}
+		for _, by := range c.by {
+			d.Pushed = append(d.Pushed, fact.Pushed{Commit: d.Merge + " part " + fmt.Sprint(c.part), By: by, Seen: "it is the work of the builder"})
+		}
+		e.Basis, e.Src, e.Delivery = fact.Imported, rewriting(b).Src, &d
+		w.fold()
+		if got := New(w.Tree).subject(b).wrote(verifier, false); got != c.want {
+			t.Errorf("%s: did the verifier write it: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func (w *world) commitOf(hash string) *tree.Commit { return w.Git.ByHash[hash] }

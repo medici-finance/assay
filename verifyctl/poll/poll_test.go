@@ -135,6 +135,7 @@ type world struct {
 	// whileReading runs once, after the records were read.
 	whileReading func()
 	maxOpen      int
+	repeat       time.Duration
 	fail         func(op string, o client.Object) error // before an API call
 	after        func(o client.Object) error            // after a creation took effect
 	base, head   string
@@ -193,7 +194,7 @@ func (w *world) poll() ([]*Report, error) {
 			}
 			return got, w.recordsErr
 		},
-		MaxOpen: w.maxOpen, Sweep: 24 * time.Hour, Pause: time.Hour, Now: func() time.Time { return w.now }}
+		MaxOpen: w.maxOpen, Sweep: 24 * time.Hour, Repeat: w.repeat, Pause: time.Hour, Now: func() time.Time { return w.now }}
 	return p.Poll(context.Background())
 }
 
@@ -725,12 +726,109 @@ func TestDriftOnMain(t *testing.T) {
 	w.now = w.now.Add(25 * time.Hour)
 	w.look()
 	w.says(want...) // the same inputs again would tell nothing
+	proven := w.tip(repoA)
 	w.commit(repoA, epoch+50, map[string]string{"README": "3"})
+	w.now = w.now.Add(30 * 24 * time.Hour)
+	says := func(aged bool) {
+		t.Helper()
+		w.state(credit.Verified)
+		r := w.look()[0]
+		why := r.Checks[0].Reason
+		if strings.Contains(why, notRepeated) != aged || aged && !strings.Contains(why, "last passed at "+proven) {
+			t.Errorf("repeat %s: the check says %q", w.repeat, why)
+		}
+	}
+	says(true)
+	w.says(want...) // proven, and no repeat was asked for
+	w.repeat = 24 * time.Hour
 	w.look()
 	want = append(want, line(credit.Drift, w.tip(repoA), 0))
-	w.says(want...) // the daily sweep
+	w.says(want...)
 	w.end(credit.Pass)
-	w.state(credit.Verified)
+	says(false)
+	w.says(want...)
+}
+
+// withPin is a delivered check that reads o/b at the commit in pin.txt, and another commit of o/b.
+func withPin(t *testing.T, triggers string) (w *world, other string) {
+	w = newWorld(t)
+	b1 := w.commit("o/b", epoch-100, map[string]string{"x": "1"})
+	other = w.commit("o/b", epoch-90, map[string]string{"x": "2"})
+	w.base = w.commit(repoA, epoch, map[string]string{"src/a.go": "1", "pin.txt": "o/b " + b1 + "\n"})
+	w.head = w.commit(repoA, epoch+10, map[string]string{"src/a.go": "2"})
+	y := checkYAML(repoA, "s/01#1", `triggers: ["src/**"]`, triggers, "run: {argv", "  - {repo: o/b, at: 'pin:pin.txt', path: /src/b}\nrun: {argv")
+	w.commit(repoA, epoch+20, map[string]string{oneFile: y, dFile: deliveryYAML(w.base, w.head), mdFile: md("1|`x`|exit 0", "2|`y`|exit 0")})
+	return w, other
+}
+
+// A changed pin makes a proven check run again whether or not it names triggers. Imported ones
+// name none.
+func TestChangedPinRunsAgain(t *testing.T) {
+	for name, trig := range map[string]string{"with": `triggers: ["src/**"]`, "without": "triggers: []"} {
+		w, b2 := withPin(t, trig)
+		w.look()
+		w.end(credit.Pass)
+		w.look()
+		n := len(w.runs())
+		w.commit(repoA, epoch+30, map[string]string{"README": "2"})
+		w.now = w.now.Add(30 * 24 * time.Hour)
+		if w.look(); len(w.runs()) != n {
+			t.Errorf("%s triggers: nothing it reads changed and it runs", name)
+		}
+		w.commit(repoA, epoch+40, map[string]string{"pin.txt": "o/b " + b2 + "\n"})
+		if w.look(); len(w.runs()) == n {
+			t.Errorf("%s triggers: the pin changed and nothing runs", name)
+		}
+	}
+}
+
+// A run after the PASS that gave no answer is named: age is not why the PASS is old.
+func TestOwedRunIsNamed(t *testing.T) {
+	w := delivered(t)
+	w.commit(repoA, epoch+25, map[string]string{mdFile: md("1|`x`|exit 0")})
+	w.look()
+	w.end(credit.Infra) // before the PASS, so nothing is owed for it
+	w.now = w.now.Add(25 * time.Hour)
+	w.look()
+	w.end(credit.Pass)
+	owed := func(at string) {
+		t.Helper()
+		w.state(credit.Verified)
+		r := w.look()[0]
+		if got := strings.Contains(r.Checks[0].Reason, "owed since "+at); got != (at != "") || strings.Contains(r.Briefs["s/01"].Reason, "owed") != got {
+			t.Errorf("owed since %q: the check says %q, the brief %q", at, r.Checks[0].Reason, r.Briefs["s/01"].Reason)
+		}
+	}
+	owed("")
+	touched := w.commit(repoA, epoch+30, map[string]string{"src/a.go": "3"})
+	w.look()
+	w.end(credit.Spec)
+	owed(touched)
+	w.commit(repoA, epoch+40, map[string]string{"src/a.go": "4"})
+	w.now = w.now.Add(25 * time.Hour)
+	owed(touched)
+}
+
+// Leaving proven checks alone may not leave one alone that is not proven yet.
+func TestUnprovenCheckIsTriedAgain(t *testing.T) {
+	for _, o := range []credit.Outcome{credit.Fail, credit.Infra} {
+		w := delivered(t)
+		w.look()
+		w.end(o)
+		w.state(credit.NotVerified)
+		w.commit(repoA, epoch+30, map[string]string{"README": "2"})
+		w.now = w.now.Add(25 * time.Hour)
+		n := len(w.runs())
+		w.look()
+		if len(w.runs()) == n {
+			t.Errorf("%s: not tried again", o)
+		}
+		for range credit.StableRuns {
+			w.end(credit.Pass)
+			w.look()
+		}
+		w.state(credit.Verified)
+	}
 }
 
 func TestLaterFailIsRepeatedAndThenBelieved(t *testing.T) {
@@ -826,6 +924,24 @@ func TestPassWithoutAFixIsRepeated(t *testing.T) {
 	if at != 5 {
 		t.Errorf("%d runs at the commit where it suddenly passed, want 5", at)
 	}
+}
+
+// Without triggers nobody can tell whether the PASS has a cause, so it is not doubted.
+func TestPassWithoutTriggersIsBelieved(t *testing.T) {
+	w, _ := withPin(t, "triggers: []")
+	w.look()
+	w.end(credit.Fail)
+	w.commit(repoA, epoch+30, map[string]string{"README": "2"})
+	w.now = w.now.Add(25 * time.Hour)
+	n := len(w.runs())
+	for range 3 {
+		w.look()
+		w.end(credit.Pass)
+	}
+	if got := len(w.runs()) - n; got != 1 {
+		t.Errorf("%d runs after the FAIL, want 1", got)
+	}
+	w.state(credit.Verified)
 }
 
 // An infrastructure failure in the middle of the repeats does not end them.

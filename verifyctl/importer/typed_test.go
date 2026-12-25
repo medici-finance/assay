@@ -3,17 +3,20 @@ package importer
 import (
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/fact"
 
 	"github.com/medici-finance/assay/verifyctl/api/v1alpha1"
 	"github.com/medici-finance/assay/verifyctl/check"
 )
 
-// front is a brief with these checks in its front matter, and a table that must not be read.
+// front is a brief with these checks in its front matter, and a table that asks nothing.
 func front(checks string) string {
-	return "---\nid: s/01a\n" + checks + "---\n# T\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 9 | `ls` | exit 0 |\n"
+	return "---\nid: s/01a\n" + checks + "---\n# T\n\n## Verify\n\n| Input | Answer |\n|---|---|\n| a | b |\n"
 }
 
 func TestTypedChecks(t *testing.T) {
@@ -57,8 +60,18 @@ func TestTypedChecks(t *testing.T) {
 			t.Errorf("%s: imported", name)
 		}
 	}
-	if ids, err := RowIDs(front("")); err != nil || !slices.Equal(ids, []string{"9"}) {
+	old := strings.TrimPrefix(table("9|ls|exit 0"), "---\nid: s/01a\n---\n")
+	if ids, err := RowIDs(strings.Replace(front(""), "# T\n", old, 1)); err != nil || !slices.Equal(ids, []string{"9"}) {
 		t.Errorf("without checks in the front matter the table gives %v, %v", ids, err)
+	}
+	for name, checks := range map[string]string{"one check": ls + "}\n", "an empty list": "checks: []\n"} {
+		both := strings.Replace(front(checks), "# T\n", old, 1)
+		if _, err := newImporter(t).Import(briefFile, both); err == nil {
+			t.Errorf("%s and a table: imported", name)
+		}
+		if _, err := RowDigests(both); err == nil {
+			t.Errorf("%s and a table: the rows were read", name)
+		}
 	}
 }
 
@@ -76,7 +89,8 @@ func TestTypedMatchers(t *testing.T) {
 		`{kind: stdout, value: " a.b"}`:                                                         out(v1alpha1.OutputMatch{Regex: `\A\s*a\.b\s*\z`}),
 		`{kind: stdout, value: a}, {kind: stdout, op: regex, value: b}`:                         nil,
 		`{kind: output, op: contains, value: a}, {kind: stdout, op: excludes, value: b}`:        out(v1alpha1.OutputMatch{Contains: []string{"a"}, Absent: []string{"b"}}),
-		`{kind: stdout, op: ">=", value: "2"}, {kind: lines, value: "4"}`:                       out(v1alpha1.OutputMatch{Number: ">=2", Lines: "4"}),
+		`{kind: stdout, op: ">=", value: "2"}, {kind: lines, op: ">=", value: "1001"}`:          nil,
+		`{kind: stdout, op: ">=", value: "2"}`:                                                  out(v1alpha1.OutputMatch{Number: ">=2"}),
 		`{kind: stdout, op: ">=", value: "-2"}`:                                                 nil,
 		`{kind: stderr, op: contains, value: a}`:                                                nil,
 		`{kind: lines, op: contains, value: a}`:                                                 out(v1alpha1.OutputMatch{Regex: `^\s*a\s*$`}),
@@ -161,6 +175,26 @@ func TestBothForms(t *testing.T) {
 		}
 		if !reflect.DeepEqual(a, b) {
 			t.Errorf("%s: the table gives %+v, the front matter %+v", name, a, b)
+		}
+	}
+}
+
+// The lines of an output that are not blank count, whatever else is in it.
+func TestTypedLinesAreNotBlank(t *testing.T) {
+	outputs := map[string]int{"": 0, "\n": 0, " \n\t\n": 0, "a": 1, "a\n": 1, "\n\na b\n\n": 1, "a\n\n": 1, "a\nb\n": 2, " a \n \n\tb c": 2, "a\r\n\r\nb\r\n": 2, "a\n\nb\n\nc\n": 3}
+	for op, ok := range map[string]func(got, want int) bool{
+		"==": func(got, want int) bool { return got == want }, ">=": func(got, want int) bool { return got >= want }, "<=": func(got, want int) bool { return got <= want },
+	} {
+		for want := range 4 {
+			e := expectation{}
+			if !e.matcher(fact.Expect{Kind: "lines", Op: op, Value: "0" + strconv.Itoa(want)}) {
+				t.Fatalf("lines %s %d is refused", op, want)
+			}
+			for text, got := range outputs {
+				if pass, _ := check.Evaluate(v1alpha1.Expect{Output: &e.out}, 0, []byte(text), nil); pass != ok(got, want) {
+					t.Errorf("lines %s %d on %q: %v", op, want, text, pass)
+				}
+			}
 		}
 	}
 }

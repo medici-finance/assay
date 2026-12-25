@@ -447,6 +447,14 @@ func (s *subject) issue() int {
 	return s.b.DecisionIssue
 }
 
+// theIssue is where a person is asked to write.
+func (s *subject) theIssue() string {
+	if s.issue() == 0 {
+		return "the decision issue, which the brief does not name yet: open one and put its number under decision-issue"
+	}
+	return "the decision issue"
+}
+
 func (s *subject) prove(r ref, scope string, apps bool) (*proven, []Reason) {
 	c, _, why := s.find(r)
 	if why != nil {
@@ -625,7 +633,7 @@ func (s *subject) needHuman(scope, code string, want func(proven) []Reason) []Re
 	if len(why) > 0 {
 		return why
 	}
-	return held(code, "human", "a mapped human must comment "+line+" on the decision issue")
+	return held(code, "human", "a mapped human must comment "+line+" on "+s.theIssue())
 }
 
 // signedOff: the approval must come after the last delivery, or it approved something else.
@@ -679,7 +687,7 @@ func (s *subject) ruled(fact.Status) []Reason {
 			return !strings.HasPrefix(r.Code, "ruling-") && r.Code != "comment-unclear" && r.Code != "comment-edited"
 		})...)
 	}
-	why := s.ruling(false)
+	why := s.ruling(scopeDesign)
 	if verdict(why).Result == fact.Pass {
 		return nil
 	}
@@ -689,7 +697,7 @@ func (s *subject) ruled(fact.Status) []Reason {
 // askRuling is what a person has to write, complete.
 func (s *subject) askRuling() string {
 	body, _, _ := s.thread(s.issue())
-	return "comment \"approve " + string(s.b.ID) + " design\" on the decision issue, with \"" + cards.Subject(s.t, s.b, body) + "\" on the next line and nothing else"
+	return "comment \"approve " + string(s.b.ID) + " design\" on " + s.theIssue() + ", with \"" + cards.Subject(s.t, s.b, body) + "\" on the next line and nothing else"
 }
 
 const markerOpen = "<!-- decision-gate:"
@@ -892,7 +900,7 @@ func (s *subject) designExempt() bool {
 func (s *subject) withdrawable() []Reason {
 	var out []Reason
 	if s.flags.guarded() && !s.typedApproval(scopeWithdraw) {
-		out = append(out, s.ruling(true)...)
+		out = append(out, s.ruling(scopeWithdraw)...)
 	}
 	for _, id := range s.successors() {
 		name, own := s.local(string(id))

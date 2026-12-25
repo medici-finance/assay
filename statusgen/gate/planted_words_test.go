@@ -257,20 +257,23 @@ func TestWhyARulingDoesNotCount(t *testing.T) {
 	}
 }
 
-// To retire a brief any answer of a person will do, also a no.
-func TestAnyAnswerRetires(t *testing.T) {
+// A link may point to any answer of a person, also a no. That alone neither starts nor retires a brief.
+func TestAnyAnswerMayBeLinked(t *testing.T) {
 	w := newWorld()
 	b := w.brief("1", guardedBrief)
 	c := w.say(b, ada, "reject x/1")
-	if why := New(w.Tree).subject(b).ruling(true); codes(why) != "needs-ruling" {
+	if why := New(w.Tree).subject(b).ruling(""); codes(why) != "needs-ruling" {
 		t.Errorf("nobody links it: %+v", why)
 	}
 	b.Ruling = "https://github.com/" + repo + "/issues/7#issuecomment-" + fmtInt(c.ID)
 	s := New(w.Tree).subject(b)
-	if why := s.ruling(true); why != nil {
+	if why := s.ruling(""); why != nil {
 		t.Errorf("%+v", why)
 	}
-	if why := s.ruling(false); codes(why) != "approval-refused" {
+	if why := s.ruling(scopeWithdraw); codes(why) != "needs-human" {
+		t.Errorf("%+v", why)
+	}
+	if why := s.ruling(scopeDesign); codes(why) != "approval-refused" {
 		t.Errorf("%+v", why)
 	}
 }
@@ -358,6 +361,18 @@ func TestAnIrreversibleBriefIsAskedForOnce(t *testing.T) {
 	for _, to := range []fact.Status{fact.Verified, fact.Done} {
 		if got := codes(Decide(w.Tree, b.ID, to).Reasons); got != "needs-human" {
 			t.Errorf("%s: %s", to, got)
+		}
+	}
+}
+
+// A person is not sent to an issue that nobody has opened.
+func TestAMissingIssueIsNamed(t *testing.T) {
+	for number, missing := range map[int]bool{0: true, 7: false} {
+		w := newWorld()
+		b := w.brief("1", guardedBrief)
+		b.DecisionIssue = number
+		if got := New(w.Tree).subject(b).theIssue(); strings.Contains(got, "decision-issue") != missing {
+			t.Errorf("%d: %s", number, got)
 		}
 	}
 }

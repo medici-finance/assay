@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -472,24 +473,28 @@ func TestRewrites(t *testing.T) {
 		give convert.Rewrite
 		want string // ids and classes afterwards; "" when it does not fit
 	}{
-		"stricter":            {part{ID: "1", Src: machine, Do: "expect", Class: "ci", Run: "make x", Expect: exit, Unmatched: []string{"that it is quick"}, Timeout: "35m"}, "1 ci, 2 human"},
-		"for a person":        {part{ID: "1", Src: machine, Do: "person", Class: "human", Look: "the count"}, "1 human, 2 human"},
-		"in two":              {part{ID: "1", Src: machine, Do: "split", Class: "ci", Parts: []part{{ID: "1a", Class: "ci", Run: "make x", Expect: exit, Text: "one"}, {ID: "1b", Class: "host", Run: "make y", Expect: exit, Text: "two"}}}, "1a ci, 1b host, 2 human"},
-		"nobody can say":      {part{ID: "1", Src: machine, Do: "stuck", Class: "ci"}, ""},
-		"another row":         {part{ID: "1", Src: machine + "x |", Do: "expect", Class: "ci", Run: "make x", Expect: exit}, ""},
-		"no matcher":          {part{ID: "1", Src: machine, Do: "expect", Class: "ci", Run: "make x"}, ""},
-		"from a person":       {part{ID: "2", Src: person, Do: "command", Class: "ci", Run: "make x", Expect: exit}, ""},
-		"a new question":      {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?"}, "1 ci, 2 human, Q1 model"},
-		"asks for a login":    {part{ID: "1", Src: machine, Do: "command", Class: "host", Run: "x $A_TOKEN", Env: "host::A_TOKEN", Expect: exit}, ""},
-		"merged into nothing": {part{ID: "1", Src: machine, Do: "merged", Into: "2"}, ""},
-		"nobody read why":     {part{ID: "1", Src: machine, Do: "withdraw"}, ""},
-		"waits":               {part{ID: "1", Src: machine, Do: "command", Class: "ci", Run: "make x", Expect: exit, Waits: true}, ""},
-		"to read":             {part{ID: "1", Src: machine, Do: "person", Class: "model", Run: "cat x", Look: "is it clear?"}, "1 model, 2 human"},
-		"unjudged":            {part{ID: "1", Src: machine, Do: "command", Class: "model", Run: "cat x"}, ""},
-		"of old words":        {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?", Src: "words that are not there"}, ""},
-		"a new command":       {part{ID: "Q1", Do: "add", Class: "ci", Run: "make x", Expect: exit}, ""},
-		"an old id":           {part{ID: "2", Do: "add", Class: "model", Text: "Is it quick?"}, ""},
-		"an id in use":        {part{ID: "1", Src: machine, Do: "split", Class: "ci", Parts: []part{{ID: "1", Class: "ci", Run: "make x", Expect: exit}, {ID: "2", Class: "ci", Run: "make y", Expect: exit}}}, ""},
+		"stricter":             {part{ID: "1", Src: machine, Do: "expect", Class: "ci", Run: "make x", Expect: exit, Unmatched: []string{"that it is quick"}, Timeout: "35m"}, "1 ci, 2 human"},
+		"for a person":         {part{ID: "1", Src: machine, Do: "person", Class: "human", Look: "the count"}, "1 human, 2 human"},
+		"in two":               {part{ID: "1", Src: machine, Do: "split", Class: "ci", Parts: []part{{ID: "1a", Class: "ci", Run: "make x", Expect: exit, Text: "one"}, {ID: "1b", Class: "host", Run: "make y", Expect: exit, Text: "two"}}}, "1a ci, 1b host, 2 human"},
+		"nobody can say":       {part{ID: "1", Src: machine, Do: "stuck", Class: "ci"}, ""},
+		"another row":          {part{ID: "1", Src: machine + "x |", Do: "expect", Class: "ci", Run: "make x", Expect: exit}, ""},
+		"no matcher":           {part{ID: "1", Src: machine, Do: "expect", Class: "ci", Run: "make x"}, ""},
+		"from a person":        {part{ID: "2", Src: person, Do: "command", Class: "ci", Run: "make x", Expect: exit}, ""},
+		"a new question":       {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?"}, "1 ci, 2 human, Q1 model"},
+		"asks for a login":     {part{ID: "1", Src: machine, Do: "command", Class: "host", Run: "x $A_TOKEN", Env: "host::A_TOKEN", Expect: exit}, ""},
+		"merged into nothing":  {part{ID: "1", Src: machine, Do: "merged", Into: "2"}, ""},
+		"nobody read why":      {part{ID: "1", Src: machine, Do: "withdraw"}, ""},
+		"waits":                {part{ID: "1", Src: machine, Do: "command", Class: "ci", Run: "make x", Expect: exit, Waits: true}, ""},
+		"to read":              {part{ID: "1", Src: machine, Do: "person", Class: "model", Run: "cat x", Look: "is it clear?"}, "1 model, 2 human"},
+		"unjudged":             {part{ID: "1", Src: machine, Do: "command", Class: "model", Run: "cat x"}, ""},
+		"of old words":         {part{ID: "Q1", Do: "add", Class: "model", Text: "Is it quick?", Src: "words that are not there"}, ""},
+		"a new command":        {part{ID: "Q1", Do: "add", Class: "ci", Run: "make x", Expect: exit}, ""},
+		"with its words":       {part{ID: "Q1", Do: "add", Class: "ci", Run: "make x", Expect: exit, Text: "it builds"}, "1 ci, 2 human, Q1 ci"},
+		"judged by nothing":    {part{ID: "Q1", Do: "add", Class: "ci", Run: "make x", Text: "it builds"}, ""},
+		"for the owner":        {part{ID: "Q1", Do: "add", Class: "human", Text: "Do you accept it?"}, "1 ci, 2 human, Q1 human"},
+		"a question that runs": {part{ID: "Q1", Do: "add", Class: "model", Run: "make x", Text: "Is it quick?"}, ""},
+		"an old id":            {part{ID: "2", Do: "add", Class: "model", Text: "Is it quick?"}, ""},
+		"an id in use":         {part{ID: "1", Src: machine, Do: "split", Class: "ci", Parts: []part{{ID: "1", Class: "ci", Run: "make x", Expect: exit}, {ID: "2", Class: "ci", Run: "make y", Expect: exit}}}, ""},
 	} {
 		root := demo(t, "\n")
 		c.give.Brief, c.give.Why = "demo/01", "because"
@@ -525,6 +530,104 @@ func TestRewrites(t *testing.T) {
 		}
 		if _, err := convert.Run(context.Background(), root, opts); err != nil {
 			t.Errorf("%s, the second time: %v", name, err)
+		}
+	}
+}
+
+// A rewritten check that no longer sees a planted fault caught is told by name.
+func TestLostPlantedFault(t *testing.T) {
+	const words = "output is `3` or more; mutation: drop the lock, and the test must fail"
+	const src = "| 1 | `grep -c 'x: \\| y' a/b.go` | exit 0; " + words + " | check:ci |"
+	exit := fact.Expect{Kind: "exit", Op: "==", Value: "0"}
+	line := func(s string) fact.Expect { return fact.Expect{Kind: "lines", Op: "contains", Value: s} }
+	type part = convert.Rewrite
+	two := func(second fact.Expect) part {
+		return part{Do: "split", Class: "ci", Parts: []part{{ID: "1a", Class: "ci", Run: "make x", Expect: []fact.Expect{exit}, Text: "one"}, {ID: "1b", Class: "ci", Run: "make y", Expect: []fact.Expect{second}, Text: "two"}}}
+	}
+	for name, c := range map[string]struct {
+		give part
+		told int
+	}{
+		"only the test":        {part{Do: "command", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{exit}}, 1},
+		"noted as left out":    {part{Do: "command", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{exit}, Unmatched: []string{"the mutation"}}, 1},
+		"the cut run fails":    {part{Do: "command", Class: "ci", Run: "go test ./x; go test -overlay o ./x", Expect: []fact.Expect{exit, line("cut rc=1")}}, 0},
+		"as a pattern":         {part{Do: "command", Class: "ci", Run: "go test ./x; ./broken", Expect: []fact.Expect{exit, {Kind: "stdout", Op: "regex", Value: "(?m)^drift-exit=[1-9][0-9]*$"}}}, 0},
+		"each cut run is red":  {part{Do: "command", Class: "ci", Run: "./cuts", Expect: []fact.Expect{exit, line("RED TestX: row 3")}}, 0},
+		"one was not":          {part{Do: "command", Class: "ci", Run: "./cuts", Expect: []fact.Expect{exit, line("NOT RED TestX: row 3")}}, 1},
+		"faults, not counted":  {part{Do: "command", Class: "ci", Run: "go run ./cmd/muhar -spec x.json", Expect: []fact.Expect{exit, {Kind: "stdout", Op: "contains", Value: "positive control CAUGHT"}}}, 1},
+		"faults, counted":      {part{Do: "command", Class: "ci", Run: "go run ./cmd/muhar -spec x.json", Expect: []fact.Expect{exit, {Kind: "stdout", Op: "regex", Value: "(?m)^Totals: 3 caught, 0 NOT CAUGHT"}}}, 0},
+		"it says where":        {part{Do: "command", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{exit}, Planted: "TestX cuts the lock itself"}, 0},
+		"the owner decided it": {part{Do: "command", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{exit}, By: 17}, 0},
+		"no failure is asked":  {part{Do: "command", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{exit, {Kind: "lines", Op: "excludes", Value: "--- FAIL"}}}, 1},
+		"none is asked":        {part{Do: "command", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{exit, line("0 FAIL"), line("mutants: 0")}}, 1},
+		"either will do":       {part{Do: "command", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{exit, {Kind: "stdout", Op: "regex", Value: "^(ok|FAIL)"}}}, 1},
+		"only in a comment":    {part{Do: "command", Class: "ci", Run: "go test ./x # no -overlay here", Expect: []fact.Expect{exit}}, 1},
+		"it says nothing":      {part{Do: "command", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{exit}, Planted: " "}, 1},
+		"a reader looks":       {part{Do: "person", Class: "model", Look: "the faults"}, 0},
+		"one part has it":      {two(line("2 mutants caught")), 0},
+		"no part has it":       {two(exit), 1},
+	} {
+		root := demo(t, "\n")
+		p := filepath.Join(root, "docs/streams/demo/brief-01-a.md")
+		text, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(strings.Replace(string(text), "output is `3` or more", words, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c.give.Brief, c.give.ID, c.give.Src, c.give.Why = "demo/01", "1", src, "because"
+		ask := part{Brief: "demo/01", ID: "F1", Do: "add", Class: "model", Text: "Is the fault caught?", Faults: []string{"1"}, Why: "because"}
+		idle := part{Brief: "demo/01", ID: "F1", Do: "add", Class: "ci", Run: "true", Expect: []fact.Expect{exit}, Text: "The fault.", Faults: []string{"1"}, Why: "because"}
+		for i, list := range [][]part{{c.give}, {c.give, idle}, {c.give, ask}} {
+			told := c.told
+			if i == 2 {
+				told = 0
+			}
+			rep, err := convert.Run(context.Background(), root, convert.Options{Dry: true, Checks: list})
+			if err != nil || rep.Rewritten != 1 || len(rep.Unplanted) != told {
+				t.Errorf("%s, %d entries: %v %+v %+v", name, len(list), err, rep.Unplanted, rep.Left)
+			}
+		}
+	}
+}
+
+// A fault that only the words of an untouched check ask for is counted, and the words stay whole.
+func TestPlantedFaultInWords(t *testing.T) {
+	const page, words = "docs/streams/demo/brief-01-a.md", "mutation: drop the lock, and the test must fail"
+	for name, c := range map[string]struct {
+		history         string
+		delivered, open int
+	}{
+		"delivered":     {`{"ts":"2030-01-01T10:00:00Z","brief":"demo/01","from":"todo","to":"implemented"}`, 1, 0},
+		"not delivered": {`{"ts":"2030-01-01T10:00:00Z","brief":"demo/01","from":"todo","to":"in-progress"}`, 0, 1},
+	} {
+		root := demo(t, "\n")
+		text, err := os.ReadFile(filepath.Join(root, page))
+		if err != nil {
+			t.Fatal(err)
+		}
+		readme, err := os.ReadFile(filepath.Join(root, "docs/streams/demo/README.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := map[int]string{1: "implemented", 0: "in-progress"}[c.delivered]
+		for file, next := range map[string]string{
+			page:                                 strings.Replace(string(text), "output is `3` or more", "output is `3` or more; "+words, 1),
+			"docs/streams/demo/README.md":        strings.Replace(string(readme), "verified", state, 1),
+			"docs/streams/.history.jsonl":        c.history + "\n",
+			"docs/streams/verify-outcomes.jsonl": "",
+		} {
+			if err := os.WriteFile(filepath.Join(root, file), []byte(next), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rep, err := convert.Run(context.Background(), root, convert.Options{})
+		if err != nil || len(rep.Words) != c.delivered || len(rep.WordsLater) != c.open {
+			t.Errorf("%s: %v %v %v", name, err, rep.Words, rep.WordsLater)
+		}
+		if got := load(t, root).ByID["demo/01"].Checks[0].Text; !strings.Contains(got, words) {
+			t.Errorf("%s: the words are now %q", name, got)
 		}
 	}
 }
@@ -1277,6 +1380,45 @@ func TestRulesAfterLists(t *testing.T) {
 		}
 		if got := b.Checks[0]; got.Run != c.want || got.Env != c.env || changes != 1-c.left || len(rep.Left) != c.left {
 			t.Errorf("%s: %+v, %d changes, left %v", name, got, changes, rep.Left)
+		}
+	}
+}
+
+// What asks more of a verified brief waits on its page, and takes no pass from it.
+func TestVerifiedKeepsItsPasses(t *testing.T) {
+	const src = "| 1 | `grep -c 'x: \\| y' a/b.go` | exit 0; output is `3` or more | check:ci |"
+	for status, later := range map[string]bool{"verified": true, "implemented": false} {
+		root := demo(t, "\n")
+		if !later {
+			readme := filepath.Join(root, "docs/streams/demo/README.md")
+			raw, err := os.ReadFile(readme)
+			if err == nil {
+				err = os.WriteFile(readme, []byte(strings.Replace(string(raw), "verified", status, 1)), 0o644)
+			}
+			if err := errors.Join(err, os.Remove(filepath.Join(root, "docs/streams/verify-outcomes.jsonl"))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := load(t, root).ByID["demo/01"].State.Status; string(got) != status {
+			t.Fatalf("it is %s", got)
+		}
+		exit := fact.Expect{Kind: "exit", Op: "==", Value: "0"}
+		rep, err := convert.Run(context.Background(), root, convert.Options{Checks: []convert.Rewrite{
+			{Brief: "demo/01", ID: "1", Src: src, Do: "expect", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{exit}, Why: "It counts them.", Later: true},
+			{Brief: "demo/01", ID: "F1", Do: "add", Class: "model", Text: "Is the fault caught?", Faults: []string{"1"}, Why: "because"}}})
+		if err != nil || len(rep.Left)+len(rep.Unplanted) > 0 {
+			t.Fatal(status, err, rep.Left, rep.Unplanted)
+		}
+		b := load(t, root).ByID["demo/01"]
+		page, err := os.ReadFile(filepath.Join(root, b.Path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if there := strings.Contains(string(page), "Is the fault caught?") && strings.Contains(string(page), "go test ./x"); (len(rep.Next) == 2) != later || !there {
+			t.Errorf("%s: %q waits; both on the page: %v", status, rep.Next, there)
+		}
+		if i := slices.IndexFunc(b.Checks, func(c fact.Check) bool { return c.ID == "1" }); (b.Checks[i].Run == "go test ./x") == later || slices.ContainsFunc(b.Checks, func(c fact.Check) bool { return c.ID == "F1" }) == later {
+			t.Errorf("%s: %+v", status, b.Checks)
 		}
 	}
 }

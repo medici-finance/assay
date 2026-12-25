@@ -147,9 +147,9 @@ func chain(states []*Event, now Status) bool {
 
 // After is e dated so that every reader sees it after all that the brief has. Only a time that the
 // writer took from its own clock moves, and by no more than two honest clocks may differ. When
-// something landed, was approved or was ordered is not the writer's to say.
+// something landed, was approved, ordered or signed is not the writer's to say.
 func After(have []Event, e Event) (Event, error) {
-	if e.Kind != KState && e.Kind != KCheckChange && e.Kind != KNote && (e.Kind != KRun || e.Run.Order != "") {
+	if e.Kind != KState && e.Kind != KCheckChange && e.Kind != KNote && (e.Kind != KRun || e.Run.Order != "" || e.Run.Signed != "") {
 		return e, nil
 	}
 	at := e.At

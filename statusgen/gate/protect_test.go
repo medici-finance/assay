@@ -2073,7 +2073,7 @@ func TestAMergeBesideThisRepositoryDelivers(t *testing.T) {
 				}
 				return
 			}
-			if len(evs) != 2 || evs[0].Delivery == nil || *evs[0].Delivery != *d {
+			if len(evs) != 2 || evs[0].Delivery == nil || !reflect.DeepEqual(evs[0].Delivery, d) {
 				t.Fatalf("the job wrote %+v", evs)
 			}
 			h.add(hb, evs[0], writer)

@@ -95,6 +95,9 @@ func (s *subject) ranBy(e *fact.Event, about string) []Reason {
 	if no := s.overruled(0, scopeRun, this); no != nil && s.t.Forge != nil {
 		return no
 	}
+	if e.Run.Signed != "" {
+		return s.stated(e)
+	}
 	who, why := s.signer(c)
 	if why == nil && who.UID != e.By.UID {
 		return fail("actor-forged", "verifier", about+"the record says "+e.By.Login+" ran it, and the forge says "+who.Login+" wrote that")
@@ -151,7 +154,7 @@ func (g *Gate) openers(c *tree.Commit) ([]fact.Actor, []Reason) {
 
 // hands are the accounts behind a commit as the forge knows them: who opened each pull request that
 // holds it, and if it is one's squash, who is behind its parts. It is false when that is not all.
-func (g *Gate) hands(sha string, seen map[string]bool) (out []fact.Actor, whole bool) {
+func (g *Gate) hands(sha string, seen map[string]bool, pushed ...fact.Pushed) (out []fact.Actor, whole bool) {
 	if g.t.Forge == nil || g.t.Forge.Commits[sha] == nil {
 		return nil, false
 	}
@@ -177,9 +180,9 @@ func (g *Gate) hands(sha string, seen map[string]bool) (out []fact.Actor, whole 
 		parts, read := s.Parts.All()
 		whole = whole && read && len(parts) > 0
 		for _, p := range parts {
-			out = append(out, p.Author)
+			out = append(out, writerOf(p.SHA, p.Author, pushed))
 			if !seen[p.SHA] {
-				by, ok := g.hands(p.SHA, seen)
+				by, ok := g.hands(p.SHA, seen, pushed...)
 				out, whole = append(out, by...), whole && ok
 			}
 		}

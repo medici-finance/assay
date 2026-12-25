@@ -47,7 +47,11 @@ func terms(line string) (out []term) {
 		line = line[end:]
 	}
 	for i := range out {
-		out[i].word = strings.Trim(out[i].word, ":/-_")
+		if strings.TrimLeft(out[i].word, ":") != "-1" {
+			out[i].word = strings.Trim(out[i].word, ":/-_")
+		} else {
+			out[i].word = "-1"
+		}
 	}
 	return slices.DeleteFunc(out, func(w term) bool { return w.word == "" })
 }
@@ -61,36 +65,49 @@ const (
 	noun    = "noun"    // a no before it is none
 	mild    = "mild"    // a no that may be about the next word only
 	no      = "no"
+	ending  = "ending" // the brief is not to be done at all
+	object  = "object" // what an ending may be said of, when it does not name the brief
+	reason  = "reason" // what may follow, for it says why
 )
 
-var deciding = func() map[string]string {
-	out := map[string]string{}
-	for as, list := range map[string][]string{
-		between: {"i", "we", "do", "does", "please", "is", "are", "was", "be", "been", "am", "will", "would", "can", "could", "should",
-			"must", "to", "for", "of", "on", "and", "so", "but", "still", "then", "the", "my", "answer", "decision", "ruling", "design"},
-		agreed: {"approve", "approved", "accept", "accepted", "ratify", "ratified", "agree", "agreed", "ok", "okay"},
-		hollow: {"go", "yet"},
-		noun:   {"objection", "objections", "concern", "concerns", "problem", "problems", "say"},
-		mild:   {"no", "not", "never", "cannot"},
-		no:     {"n", "neither", "none", "nope", "denied", "veto", "vetoed", "nack", "unapproved", "disagree", "changed my mind", "on second thought", "on second thoughts"},
-	} {
+type meanings map[string]string
+
+func means(table map[string][]string) meanings {
+	out := meanings{}
+	for as, list := range table {
 		for _, w := range list {
 			out[w] = as
 		}
 	}
 	return out
-}()
+}
+
+var (
+	deciding = means(map[string][]string{
+		between: {"i", "we", "do", "does", "please", "is", "are", "was", "be", "been", "am", "will", "would", "can", "could", "should",
+			"must", "to", "for", "of", "on", "and", "so", "but", "still", "then", "the", "my", "answer", "decision", "ruling", "design", "approval"},
+		agreed: {"approve", "approved", "accept", "accepted", "ratify", "ratified", "agree", "agreed", "ok", "okay"},
+		hollow: {"go", "yet"},
+		noun:   {"objection", "objections", "concern", "concerns", "problem", "problems", "say"},
+		mild:   {"no", "not", "never", "cannot", "later", "postponed"},
+		no: {"n", "neither", "none", "nope", "nein", "denied", "veto", "vetoed", "nack", "-1", "unapproved", "disagree", "postpone",
+			"changed my mind", "on second thought", "on second thoughts", "thumbs down", "thumbs-down", "thumbsdown",
+			"withheld", "nah", "needs changes", "needs rework", "needs work", "needs more work", "send it back", "send this back", "sent back", "take my yes back", "take back my yes"},
+	})
+	endings = means(map[string][]string{
+		between: {"now", "just", "yes", "has", "have"},
+		ending: {"withdraw", "withdrawn", "withdrawing", "withdrawal", "drop", "dropped", "close", "closed", "stop", "stopped", "supersede",
+			"superseded", "retire", "retired", "cancel", "cancelled", "canceled", "abandon", "abandoned", "kill", "scrap", "scrapped",
+			"delete", "remove", "obsolete", "wont do", "not needed", "no longer needed", "no longer need", "not needed any more"},
+		object: {"it", "this", "them", "both", "all", "brief", "the brief", "this brief", "the work", "this work", "all of them"},
+		reason: {"as", "by", "in favour of", "in favor of", "because", "since", "for", "now", "please", "entirely"},
+	})
+)
 
 // does is what the words from here on do, by the table and by the words that refuse anywhere.
 func does(ws []term) string {
-	for n := min(4, len(ws)); n > 0; n-- {
-		var said []string
-		for _, w := range ws[:n] {
-			said = append(said, strings.ToLower(w.word))
-		}
-		if as := deciding[strings.Join(said, " ")]; as != "" {
-			return as
-		}
+	if as, _ := deciding.of(ws); as != "" {
+		return as
 	}
 	if _, refuses := refusal(ws[0].word, true, false, nil); refuses && strings.HasSuffix(strings.ToLower(ws[0].word), "nt") {
 		return mild
@@ -98,6 +115,129 @@ func does(ws []term) string {
 		return no
 	}
 	return ""
+}
+
+// of finds the longest entry that these words start with, and how many they are.
+func (m meanings) of(ws []term) (string, int) {
+	for n := min(4, len(ws)); n > 0; n-- {
+		var said []string
+		for _, w := range ws[:n] {
+			said = append(said, strings.ToLower(w.word))
+		}
+		if as := m[strings.Join(said, " ")]; as != "" {
+			return as, n
+		}
+	}
+	return "", 0
+}
+
+// withdraws: a sentence, or a part of one, says that the brief is not to be done at all. That is what
+// a withdrawal needs, and no yes to the work. Where the comment also says not to, it asks for nothing.
+func withdraws(body string, ours func(string) bool, here bool) bool {
+	found := false
+	for _, line := range unquoted(body) {
+		ws := terms(line)
+		named := here || slices.ContainsFunc(ws, func(w term) bool { return ours(w.word) })
+		from := 0 // where the sentence starts
+		for i := range ws {
+			if i > 0 && ws[i-1].ends() {
+				from = i
+			}
+			if _, n := endings.of(ws[i:]); n < 2 && does(ws[i:]) == mild && slices.ContainsFunc(sentence(ws[i:]), endingWord) {
+				return false
+			}
+			if named && (i == from || strings.ContainsAny(ws[i-1].after, ",:(—–") || ours(ws[i-1].word)) {
+				found = found || endsIt(ws[from:i], sentence(ws[i:]), ours)
+			}
+		}
+	}
+	return found
+}
+
+// stops: a line has a word that ends something. A comment that does not name the brief says it on the
+// brief's own issue, and not in the line that decides another brief there.
+func (s *subject) stops(body string, own bool) bool {
+	mine := slices.ContainsFunc(words(body), s.ours)
+	return slices.ContainsFunc(unquoted(body), func(line string) bool {
+		ws := terms(line)
+		return slices.ContainsFunc(ws, endingWord) && (mine || own && !s.endsAnother(ws))
+	})
+}
+
+// endsAnother: the line starts with "x/2: withdraw" or is "withdraw x/2", ends nothing else, and the
+// issue is made for that brief too.
+func (s *subject) endsAnother(ws []term) bool {
+	at := slices.IndexFunc(ws, endingWord)
+	if len(ws) < 2 || at > 1 || at == 0 && len(ws) > 2 || slices.ContainsFunc(ws[at+1:], endingWord) {
+		return false
+	}
+	b := s.t.ByID[fact.ID(ws[1-at].word)]
+	issue, _, _ := s.thread(s.issue())
+	return b != nil && s.subject(b).marked(issue)
+}
+
+func endingWord(w term) bool { return endings[strings.ToLower(w.word)] == ending }
+
+func sentence(ws []term) []term {
+	if end := slices.IndexFunc(ws, term.ends); end >= 0 {
+		return ws[:end+1]
+	}
+	return ws
+}
+
+// endsIt: this part of a sentence, after what stands before it, ends the brief and nothing else.
+func endsIt(before, ws []term, ours func(string) bool) bool {
+	if len(ws) == 0 || strings.Contains(ws[len(ws)-1].after, "?") {
+		return false
+	}
+	about := true // the last name before it, if any, is ours
+	name := func(w string) bool { return ours(w) || otherName(w) }
+	for _, w := range before {
+		if name(w.word) {
+			about = ours(w.word)
+		}
+	}
+	for i, w := range ws {
+		as, n := endings.of(ws[i:])
+		if as == ending {
+			return about && ofTheBrief(ws[i+n-1:], ours)
+		}
+		if about = about || ours(w.word); as != between && as != object && !ours(w.word) && !option(w.word) && does(ws[i:]) != between && does(ws[i:]) != agreed {
+			return false
+		}
+	}
+	return false
+}
+
+// ofTheBrief: the ending, which comes first here, is said of the brief alone, and only a reason follows.
+func ofTheBrief(ws []term, ours func(string) bool) bool {
+	rest := ws[1:]
+	stops := func(w term) bool { return strings.Trim(w.after, " \t*_~`") != "" }
+	if len(rest) == 0 || stops(ws[0]) {
+		return true
+	}
+	if as, n := endings.of(rest); as == object {
+		if stops(rest[n-1]) {
+			return true
+		}
+		rest = rest[n:]
+	} else if ours(rest[0].word) || otherName(rest[0].word) {
+		all := slices.IndexFunc(rest, func(w term) bool {
+			return !ours(w.word) && !otherName(w.word) && !strings.EqualFold(w.word, "and")
+		})
+		if all < 0 {
+			all = len(rest)
+		}
+		if !slices.ContainsFunc(rest[:all], func(w term) bool { return ours(w.word) }) {
+			return false
+		}
+		rest = rest[all:]
+	}
+	if len(rest) == 0 {
+		return true
+	}
+	as, n := endings.of(rest)
+	return as == reason && !(strings.EqualFold(rest[0].word, "by") && slices.ContainsFunc(rest[n:], func(w term) bool { return ours(w.word) }))
 }
 
 // option: a letter, a number, or both, as the answers to a question are called.
@@ -125,6 +265,8 @@ func declines(ws []term, ours func(string) bool, behind, naming bool) bool {
 		case naming && as != between && as != agreed && as != hollow:
 			return false
 		case naming:
+		case as == no && loose && i+1 < len(ws) && otherName(ws[i+1].word) && !slices.ContainsFunc(ws[i:], func(w term) bool { return ours(w.word) }):
+			return false // it is about another one
 		case as == no, as == mild && (i+1 == len(ws) || strings.Trim(w.after, " \t*_~`") != ""):
 			return true
 		case as == mild:
@@ -132,7 +274,13 @@ func declines(ws []term, ours func(string) bool, behind, naming bool) bool {
 			if !loose {
 				return does(ws[i+1:]) != noun && (ours(next) || !otherName(next))
 			}
-			then := does(ws[i+1:])
+			then, at := does(ws[i+1:]), i
+			if strings.EqualFold(ws[i-1].word+w.word, "donot") {
+				at--
+			}
+			if at > 0 && option(ws[at-1].word) && (at < i || strings.EqualFold(w.word, "dont")) {
+				return true // "1a: do not build it" is an order, "1a: we do not need it" is none
+			}
 			return then == agreed || then == hollow || ours(next) || strings.EqualFold(w.word, "no") && (then == between || option(next) || otherName(next))
 		case option(w.word), !ours(w.word) && otherName(w.word):
 			loose = true
@@ -158,6 +306,9 @@ func declines(ws []term, ours func(string) bool, behind, naming bool) bool {
 // the comment, or behind a name. A word further on that refuses is the reader's to weigh. here: the
 // comment stands where a no needs no name.
 func turnedDown(body string, ours func(string) bool, here bool) bool {
+	if withdraws(body, ours, here) {
+		return true
+	}
 	first := here
 	for _, line := range unquoted(body) {
 		ws := terms(line)
@@ -218,13 +369,14 @@ func (s *subject) spokenOf(c *tree.Comment) bool {
 	return line != nil || err != nil || slices.ContainsFunc(words(c.Body), s.ours)
 }
 
-// ruling judges the ruling that the brief links to. anyAnswer: a no is one too.
-func (s *subject) ruling(anyAnswer bool) []Reason {
+// ruling judges the ruling that the brief links to, for an act of this scope: the design is to be built,
+// or the brief to be withdrawn. Without one, any answer of a person will do.
+func (s *subject) ruling(scope string) []Reason {
 	if s.b.Ruling == "" || s.b.DecisionIssue == 0 {
 		if why := s.unheard(); why != nil {
 			return why
 		}
-		if why := s.refused(time.Time{}, 0, scopeDesign, ""); s.t.Forge != nil && why != nil && !anyAnswer {
+		if why := s.refused(time.Time{}, 0, scopeDesign, ""); s.t.Forge != nil && why != nil && scope == scopeDesign {
 			return why
 		}
 		return held("needs-ruling", "human", "no human ruling is recorded; "+s.askRuling())
@@ -246,12 +398,16 @@ func (s *subject) ruling(anyAnswer bool) []Reason {
 		return fail("wrong-issue", "author", "the issue is not marked as the decision issue of this brief")
 	case !s.spokenOf(c):
 		return fail("ruling-elsewhere", "human", "the ruling comment does not name this brief")
-	case refuses && anyAnswer:
+	case scope == scopeWithdraw && !withdraws(c.Body, s.ours, true):
+		return held("needs-human", "human", "the ruling does not say that this brief is withdrawn; a person must comment \"approve "+string(s.b.ID)+" withdraw\"")
+	case scope == scopeWithdraw:
+		return s.denied(r.issue, scopeWithdraw, "", func(v voice) bool { return v.at.After(c.At) })
+	case refuses && scope == "":
 		return nil
 	case refuses:
 		return declined(decision{verdict: fact.Fail})
 	}
-	if why := s.sameRevision(c, r, scopeDesign); why != nil || anyAnswer {
+	if why := s.sameRevision(c, r, scopeDesign); why != nil || scope == "" {
 		return why
 	}
 	return s.takenBack()
@@ -259,6 +415,9 @@ func (s *subject) ruling(anyAnswer bool) []Reason {
 
 // affirms: the decision in a comment is a yes, or an option of the question. A question is neither.
 func affirms(body string, ours func(string) bool) bool {
+	if turnedDown(body, ours, true) {
+		return false
+	}
 	first := true
 	for _, line := range unquoted(body) {
 		ws := terms(line)

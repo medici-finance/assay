@@ -49,6 +49,10 @@ type Rewrite struct {
 	Into      string        `json:"merged_into"` // the check of the brief that asks this one's questions now
 	Private   bool          `json:"private"`     // its text is neutral on purpose; the words behind it are told nowhere
 
+	Planted string   `json:"planted"`   // which planted faults its command runs into, when the result does not say so
+	Faults  []string `json:"faults_of"` // of a new check: the checks whose planted faults it asks for
+	Later   bool     `json:"next"`      // it asks more of a check, and takes no pass from a verified brief
+
 	Wrong string          `json:"was_wrong"`       // why the old check could not do its work
 	Edit  Edits           `json:"brief_edit"`      // what the brief itself has to say for the check to pass
 	Issue int             `json:"issue"`           // of a ruling: the decision issue of the brief
@@ -277,6 +281,17 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 				rep.settle(e, d.State.Status)
 				is.fate = settled
 				continue
+			case d.State.Status == fact.Verified && (e.Later || e.Do == "add" && len(e.Faults) > 0):
+				if e.Do == "add" {
+					if _, why = e.added(d.Brief, d.now, d.lines); why != "" {
+						rep.leave(e, why)
+						continue
+					}
+				}
+				d.next = append(d.next, e)
+				rep.Next = append(rep.Next, fmt.Sprintf("%s check %s", e.Brief, e.ID))
+				is.fate = settled
+				continue
 			case slices.ContainsFunc(append(slices.Clone(e.Parts), e), func(p Rewrite) bool { return slices.ContainsFunc(p.Repos, t.InPlaceOf) }):
 				why = "it reads a repository that would stand where this one does"
 			case e.Do == "add":
@@ -349,15 +364,24 @@ func rewrite(t *tree.Tree, list []Rewrite, rep *Report) (texts map[string]string
 			rep.list(kindEdits, string(e.Brief)+" "+e.ID, fate, hasWords(file, e.Edit, texts))
 		}
 	}
+	for _, k := range order {
+		if d := work[k.b]; d.gone[k.id].Do == "merged" && len(d.made(k.id)) == 0 {
+			return nil, fmt.Errorf("%s check %s was merged into %s, and nothing rewrote that one: its questions would be lost; repair one of the entries", k.b.ID, k.id, d.gone[k.id].Into)
+		}
+	}
 	for _, d := range work {
 		if d.now, err = t.Scripted(d.now); err != nil {
 			return nil, err
 		}
+		if d.State.Status != fact.Done && d.State.Status != fact.Withdrawn {
+			rep.Unplanted = append(rep.Unplanted, d.unplanted()...)
+		}
 		d.finish(latest(t, d.Brief))
-		if s := d.withdrawn(); s != "" {
+		if s := d.withdrawn() + d.later(); s != "" {
 			texts[d.Path] = strings.TrimRight(texts[d.Path], "\n") + "\n" + s
 		}
 	}
+	rep.Words, rep.WordsLater = onlyWords(t, work)
 	for _, r := range results {
 		var ids []string
 		b := t.ByID[r.Brief]
@@ -415,11 +439,26 @@ type draft struct {
 	*tree.Brief
 	was, now []fact.Check
 	by, gone map[string]Rewrite // by check: the entry that made it, or that took it away
+	next     []Rewrite          // what only the next verification asks
 	lines    []string
 }
 
 func (d *draft) at(id string) int {
 	return slices.IndexFunc(d.now, func(c fact.Check) bool { return c.ID == id })
+}
+
+// made gives the checks that ask the questions of the old check id now, as an entry wrote them.
+func (d *draft) made(id string) (out []fact.Check) {
+	part := false // the check that took the questions over may be a part of another
+	for ; d.gone[id].Do == "merged"; part = true {
+		id = d.gone[id].Into
+	}
+	for _, c := range d.now {
+		if e, ok := d.by[c.ID]; ok && e.Do != "add" && (e.from == id || c.ID == id && (part || e.from == "")) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (d *draft) add(e Rewrite) (why string) {
@@ -530,6 +569,26 @@ func (d *draft) withdrawn() string {
 		return ""
 	}
 	return "\n## Withdrawn checks\n\nNobody has to do these any more, and none of them counts as passed.\n\n" + out
+}
+
+// later is what the page says of the questions that came after the brief was verified. Its passes stay.
+func (d *draft) later() string {
+	if len(d.next) == 0 {
+		return ""
+	}
+	out := "\n## For the next verification\n\nThis brief was verified before these were asked, and its passes stand. Whoever verifies it again answers them too.\n\n"
+	for _, e := range d.next {
+		what := e.Text
+		if e.Run != "" {
+			what = "run ``" + e.Run + "``"
+			for _, x := range e.Expect {
+				what += ", " + x.Kind + " " + x.Op + " ``" + x.Value + "``"
+			}
+			what += ". " + e.Why
+		}
+		out += "- **Check " + e.ID + ":** " + strings.Join(strings.Fields(what), " ") + "\n"
+	}
+	return out
 }
 
 // person: the brief itself gives the check to a person, or the check it was split from.
@@ -656,20 +715,31 @@ func (e Edit) apply(text string) (next, why string) {
 	return next, ""
 }
 
-// added is a question to a reviewer that stood only in prose. Nothing asks a finished brief more.
+// added is a check that the table did not have: a question that stood only in prose, or a command
+// that asks again what a changed check lost. Nothing asks a finished brief more.
 func (e Rewrite) added(b *tree.Brief, now []fact.Check, lines []string) (c fact.Check, why string) {
+	asks := e.Class == "human" || e.Class == "model"
 	switch {
 	case b.State.Status == fact.Done || b.State.Status == fact.Withdrawn:
 		return c, "the brief is " + string(b.State.Status) + ", and gets no new check"
 	case strings.TrimSpace(e.ID) == "" || slices.ContainsFunc(now, func(o fact.Check) bool { return o.ID == e.ID }):
 		return c, "it needs an id that no other check of the brief has"
-	case e.Class != "model" || e.Run != "" || len(e.Expect)+len(e.Parts) > 0 || strings.TrimSpace(e.Text) == "":
-		return c, "only a question in words, of the class model, can be added"
+	case len(e.Parts) > 0 || strings.TrimSpace(e.Text) == "":
+		return c, "a new check has words of its own and no parts"
+	case asks && (e.Run != "" || len(e.Expect) > 0):
+		return c, "a new question to a reader has no command"
 	}
 	if !strings.Contains(plain(strings.Join(lines, "\n")), plain(e.Src)) {
 		return c, "the brief no longer has the words it was taken from"
 	}
-	return fact.Check{ID: e.ID, Class: e.Class, Target: strings.TrimSpace(e.Text)}, ""
+	if e.Text, e.Do = strings.TrimSpace(e.Text), "command"; asks {
+		e.Do = "person"
+	}
+	made, why := e.apply(c, false)
+	if why != "" {
+		return c, why
+	}
+	return made[0], ""
 }
 
 // plain is a text without its marks and line ends: a sentence may run over several lines.

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -230,16 +231,10 @@ var briefFields = []field{
 	{key: "withdrawn-date", from: "brief-v3", is: isDate, want: "YYYY-MM-DD"},
 	{key: "withdrawn-reason", from: "brief-v3"},
 	{key: "superseded-by", from: "brief-v3", kind: strs},
-	{key: "withdrawal-context", from: "brief-v3", kind: obj, sub: []field{{key: "path", must: true, is: cleanPath, want: "a path inside the repository"}, {key: "digest", must: true, is: sha256Hex, want: "sha256:<64 hex digits>"}}},
 }
 
 func cleanPath(s string) bool {
 	return s != "" && s[0] != '/' && path.Clean(s) == s && !strings.HasPrefix(s, "..")
-}
-
-func sha256Hex(s string) bool {
-	h, ok := strings.CutPrefix(s, "sha256:")
-	return ok && len(h) == 64 && strings.Trim(h, "0123456789abcdef") == ""
 }
 
 // pair is a rule between two fields of one brief.
@@ -294,7 +289,7 @@ var briefPairs = []pair{
 		"a withdrawn brief needs withdrawn-reason: say why, and where any surviving work went."},
 	{"withdrawn-reason", func(b *tree.Brief, m meta) bool {
 		return b.State.Status != fact.Withdrawn && canEnd(m) &&
-			(m.has("withdrawn-date") || m.has("withdrawn-reason") || m.has("superseded-by") || m.has("withdrawal-context"))
+			(m.has("withdrawn-date") || m.has("withdrawn-reason") || m.has("superseded-by"))
 	}, "it carries withdrawal fields but its state is not withdrawn: record the withdrawal, or remove them."},
 	{"schema", func(b *tree.Brief, m meta) bool { return withdrawn(b) && !canEnd(m) },
 		"a withdrawn brief needs schema brief-v3 or later."},
@@ -604,6 +599,20 @@ func briefAdvice(_ *tree.Tree, b *tree.Brief, out say) {
 	}
 }
 
+var ruleRowRe = regexp.MustCompile("(?i)^[`*_ ]*holds rule[`*_ ]+[^` ]+/[^` ]+[`*_ ]*$")
+
+// ended names what the brief schemas had once and nobody reads now, so that nobody relies on it.
+func ended(_ *tree.Tree, b *tree.Brief, out say) {
+	if meta(b.Meta).has("withdrawal-context") {
+		out("withdrawal-context", "withdrawal-context is not read any more: withdrawn-reason and superseded-by say where the work went.")
+	}
+	for _, c := range b.Checks {
+		if asked := c.Class == "model" || c.Class == "human"; open(b) && !asked && !c.Typed() && ruleRowRe.MatchString(c.Text) {
+			out(c.ID, "check %s: nothing carries out a `holds rule` row any more, so it never passes: give the Go test of the rule as its command, or ask a model.", c.ID)
+		}
+	}
+}
+
 // ---- identity across files
 
 func uniqueIDs(t *tree.Tree, report emit) {
@@ -729,6 +738,7 @@ var schemaRules = []tree.Rule{
 	{ID: "brief-schema", Sev: tree.Problem, Doc: "Every field of a brief is present, typed and in range.", Check: eachBrief(typed, briefSchema)},
 	{ID: "brief-identity", Sev: tree.Problem, Doc: "A brief's id, file name and stream agree.", Check: eachBrief(typed, briefIdentity)},
 	{ID: "brief-advice", Sev: tree.Notice, Doc: "Optional fields that are missed later.", Check: eachBrief(open, briefAdvice)},
+	{ID: "ended-form", Sev: tree.Notice, Doc: "What nobody reads any more is named.", Check: eachBrief(typed, ended)},
 	{ID: "placeholder-schema", Sev: tree.Problem, Doc: "An issue placeholder matches its file and issue.", Check: eachBrief(isPlaceholder, placeholderSchema)},
 	{ID: "stream-schema", Sev: tree.Problem, Doc: "Stream frontmatter is complete and in range.", Check: eachStream(streamSchema)},
 	{ID: "check-schema", Sev: tree.Problem, Doc: "The runner can tell where a check runs and what decides it.", Check: eachBrief(typed, checkSchema)},

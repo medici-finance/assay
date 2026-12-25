@@ -47,20 +47,26 @@ type Report struct {
 	Left                    []string         // rewritten checks that do not fit, each with why
 	Settled                 []string         // entries that the brief no longer needs
 
-	Withdrawn Withdrawn
-	Versioned int             // briefs that said no version and say 1 now
-	Revised   map[fact.ID]int // those that said a later one once, which nobody but a person can settle
-	Altered   []Altered
-	Fates     []Fate   // what became of the entries of the lists
-	Dropped   []string // checks that nobody has to do any more
-	Replaced  []string // entries of which a later list has another version
-	entries   []entry
+	Withdrawn  Withdrawn
+	Versioned  int             // briefs that said no version and say 1 now
+	Revised    map[fact.ID]int // those that said a later one once, which nobody but a person can settle
+	Altered    []Altered
+	Delivered  []string            // deliveries that history alone does not tie to their brief
+	Accepted   map[string][]string // changed checks that the merge approves, by what the owner answered, "" where he had no need to
+	Fates      []Fate              // what became of the entries of the lists
+	Next       []string            // what waits for the next verification of a verified brief
+	Unplanted  []string            // checks that no longer ask for the planted fault their words name
+	Words      []string            // checks of delivered briefs that ask for a planted fault in words alone
+	WordsLater []string            // the same, of briefs that are not delivered
+	Dropped    []string            // checks that nobody has to do any more
+	Replaced   []string            // entries of which a later list has another version
+	entries    []entry
 
 	why map[string][]string // brief path → "class: detail" lines
 }
 
 func newReport(t *tree.Tree) *Report {
-	r := &Report{Tables: map[string]*Tally{}, Problems: map[string]map[fact.ID]int{}, Rulings: map[string][]fact.ID{}, Unknown: map[string]int{}, Tags: map[string]int{}, Decided: map[int][]string{}, Revised: map[fact.ID]int{}, why: map[string][]string{}}
+	r := &Report{Accepted: map[string][]string{}, Tables: map[string]*Tally{}, Problems: map[string]map[fact.ID]int{}, Rulings: map[string][]fact.ID{}, Unknown: map[string]int{}, Tags: map[string]int{}, Decided: map[int][]string{}, Revised: map[fact.ID]int{}, why: map[string][]string{}}
 	for _, g := range t.Gaps {
 		r.why[g.Path] = append(r.why[g.Path], g.Why)
 	}
@@ -202,6 +208,12 @@ func (r *Report) String() string {
 			fmt.Fprintf(&w, "- %s\n", l)
 		}
 	}
+	if len(r.Delivered) > 0 {
+		fmt.Fprintf(&w, "\n%d deliveries were taken from a list that a second reader let through:\n", len(r.Delivered))
+		for _, l := range r.Delivered {
+			fmt.Fprintf(&w, "- %s\n", l)
+		}
+	}
 	if len(r.Altered) > 0 {
 		n := 0
 		for _, a := range r.Altered {
@@ -214,10 +226,25 @@ func (r *Report) String() string {
 			end := a.Line
 			if a.Approved {
 				end = "approved by the merge"
+			} else if n := len(a.compared); n > 0 && a.settled() {
+				end = "each was compared, and is approved by the merge"
+			} else if n > 0 {
+				end = fmt.Sprintf("%d were compared, and are approved by the merge; for the rest: %s", n, end)
 			} else if a.Why != "" {
 				end += " (could not be compared: " + a.Why + ")"
 			}
 			fmt.Fprintf(&w, "- %s: %d came with the work, %d changed after it; %s\n", a.Brief, a.Brought, a.Since, end)
+		}
+	}
+	if len(r.Accepted) > 0 {
+		w.WriteString("\nChecks that changed with the work or after it, each compared by a second reader with what stood there before. Whoever merges the conversion approves these, as they are named here, and no others.\n")
+	}
+	for _, k := range slices.Sorted(maps.Keys(r.Accepted)) {
+		fmt.Fprintf(&w, "\n%d %s:\n", len(r.Accepted[k]), map[string]string{"": "are as strict as before or stricter", "accept": "became easier, and the owner accepted each by the answer named",
+			"add": "became easier, and the owner accepted each together with the checks named", "restore": "became easier, and the checks named ask again what was lost",
+			"own": "are of work that the owner delivered himself; an agent that wrote none of it compared them, and that counts with his merge"}[k])
+		for _, l := range r.Accepted[k] {
+			fmt.Fprintf(&w, "- %s\n", l)
 		}
 	}
 	if slices.ContainsFunc(r.Fates, func(f Fate) bool { return f.Given > 0 }) {
@@ -230,6 +257,29 @@ func (r *Report) String() string {
 		fmt.Fprintf(&w, "\n%d entries were replaced by a later list:\n", len(r.Replaced))
 		for _, l := range r.Replaced {
 			fmt.Fprintf(&w, "- %s\n", l)
+		}
+	}
+	if len(r.Next) > 0 {
+		slices.Sort(r.Next)
+		fmt.Fprintf(&w, "\n%d questions wait for the next verification of their brief: it is verified, and its passes stand. Its page names them:\n", len(r.Next))
+		for _, l := range r.Next {
+			fmt.Fprintf(&w, "- next time: %s\n", l)
+		}
+	}
+	if len(r.Unplanted) > 0 {
+		slices.Sort(r.Unplanted)
+		fmt.Fprintf(&w, "\n%d checks lost their planted fault. Their words ask that a fault is caught, and nothing in the result asks for a run that fails. Repair the entry, or let it say under \"planted\" where the fault is:\n", len(r.Unplanted))
+		for _, l := range r.Unplanted {
+			fmt.Fprintf(&w, "- no planted fault: %s\n", l)
+		}
+	}
+	if len(r.Words)+len(r.WordsLater) > 0 {
+		fmt.Fprintf(&w, "\n%d checks of delivered briefs, and %d of briefs that are not delivered, ask for a planted fault in words alone, as before. No list wrote them. Their words stay whole, and no run asks for the fault:\n", len(r.Words), len(r.WordsLater))
+		for _, l := range r.Words {
+			fmt.Fprintf(&w, "- in words, delivered: %s\n", l)
+		}
+		for _, l := range r.WordsLater {
+			fmt.Fprintf(&w, "- in words, not delivered: %s\n", l)
 		}
 	}
 	if len(r.Dropped) > 0 {

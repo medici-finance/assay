@@ -83,7 +83,7 @@ func (s *subject) onlyAPersonIsMissing() bool {
 	if d == nil {
 		var more []Reason
 		if d, more = s.approve(scopeDelivery, false, offCard); d == nil {
-			why = slices.Concat(why, s.ruling(false), perhaps, more)
+			why = slices.Concat(why, s.ruling(scopeDesign), perhaps, more)
 		}
 	}
 	unread := s.t.Forge == nil && s.b.Ruling == "" // whether somebody answered is not known, and asking twice does no harm

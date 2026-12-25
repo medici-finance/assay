@@ -34,9 +34,8 @@ built rather than only when the finished diff reaches the review gate.
   `<pkg/path>:<TestName>`, the only form a check may take) or `judged: prose` (no tool
   checks it yet; the verifier judges it, and it binds all the same). Elsewhere a rule is
   named `<DR-id>/<rule-id>`. `statusgen --lint` flags a malformed rule, naming the record and
-  the rule. A brief's Verify row holds the brief to a rule with the Expect
-  `holds rule <DR-id>/<rule-id>`; `statusgen verifyrun` resolves it against this register
-  on trunk ([`brief-v1.md`](../../../spec/brief-v1.md) §4.4). A rule takes effect at the trunk commit that landed it; there is no date field. A
+  the rule. To hold a brief to a rule, a check runs the rule's Go test, or asks a model
+  ([`brief-v1.md`](../../../spec/brief-v1.md) §4.4). A rule takes effect at the trunk commit that landed it; there is no date field. A
   landed record never gains, changes or loses a rule in place: a new or changed rule comes in
   a new record, which names any rule it replaces in `supersedes`
   ([`registers-v1.md`](../../../spec/registers-v1.md) §7.3).

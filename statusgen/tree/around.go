@@ -26,6 +26,14 @@ func (t *Tree) ChecksAround(b *Brief, landed *Commit) (before, after []fact.Chec
 	return t.around(b, landed)
 }
 
+// PageAt is the path that the page of a brief had at a commit, empty when it had none.
+func (t *Tree) PageAt(b *Brief, c *Commit) (string, error) {
+	if t.pageAt == nil {
+		return "", errors.New("the history of the pages was not read")
+	}
+	return t.pageAt(b, c.Hash)
+}
+
 // AroundBy replaces how ChecksAround reads.
 func (t *Tree) AroundBy(f Around) { t.around = f }
 
@@ -69,8 +77,8 @@ func (t *Tree) pageNames() func(*Brief) []string {
 
 // ownPage reads the one of these texts that was the page of the brief. A note that shares the name is
 // none, as on the board of that day. Where two are left, or one with another id, the page is not found.
-func ownPage(b *Brief, texts [][]byte) (own *front, body string, err error) {
-	for _, raw := range texts {
+func ownPage(b *Brief, texts [][]byte) (own *front, body string, n int, err error) {
+	for i, raw := range texts {
 		if raw == nil {
 			continue
 		}
@@ -79,27 +87,40 @@ func ownPage(b *Brief, texts [][]byte) (own *front, body string, err error) {
 			continue
 		}
 		if id := f.str("id"); err != nil || own != nil || id != "" && b.UUID != "" && id != b.UUID {
-			return nil, "", err
+			return nil, "", 0, err
 		}
-		own, body = &f, text
+		own, body, n = &f, text, i
 	}
-	return own, body, nil
+	return own, body, n, nil
 }
 
 func (t *Tree) checksAround(ctx context.Context) Around {
 	t.names = t.pageNames()
 	var mu sync.Mutex
 	open := sync.OnceValues(func() (*catFile, error) { return openCat(context.WithoutCancel(ctx), t.Root) })
+	page := func(b *Brief, commit string) (cat *catFile, f *front, body, name string, err error) {
+		if cat, err = open(); err != nil {
+			return
+		}
+		names := t.names(b)
+		texts, err := cat.at(commit)(names)
+		if err != nil {
+			return
+		}
+		f, body, n, err := ownPage(b, texts)
+		if f != nil {
+			name = names[n]
+		}
+		return cat, f, body, name, err
+	}
+	t.pageAt = func(b *Brief, commit string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		_, _, _, name, err := page(b, commit)
+		return name, err
+	}
 	at := func(b *Brief, commit string) ([]fact.Check, error) {
-		cat, err := open()
-		if err != nil {
-			return nil, err
-		}
-		texts, err := cat.at(commit)(t.names(b))
-		if err != nil {
-			return nil, err
-		}
-		f, body, err := ownPage(b, texts)
+		cat, f, body, _, err := page(b, commit)
 		if f == nil {
 			return nil, err
 		}

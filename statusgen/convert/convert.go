@@ -32,11 +32,14 @@ type change struct {
 
 // Options say what a conversion writes beyond what it reads.
 type Options struct {
-	Dry     bool // only report
-	Holds   []Held
-	Checks  []Rewrite
-	Answers []Answer
-	Beside  []string // owner/name of neighbours that neither the register nor the roster lists
+	Dry       bool // only report
+	Holds     []Held
+	Checks    []Rewrite
+	Answers   []Answer
+	Compared  []Compared
+	Own       []string // briefs of work that the owner delivered himself, where one reader may stand beside him
+	Delivered []Delivered
+	Beside    []string // owner/name of neighbours that neither the register nor the roster lists
 }
 
 // Run converts every stream that has no records yet.
@@ -55,12 +58,21 @@ func Run(ctx context.Context, root string, o Options) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := deliver(t, o.Delivered, rep); err != nil {
+		return nil, err
+	}
 	altered(t, rep)
+	if err := rep.accept(t, o.Compared, o.Own); err != nil {
+		return nil, err
+	}
 	if err := withdrawn(ctx, t, rep); err != nil {
 		return nil, err
 	}
 	texts, err := rewrite(t, o.Checks, rep)
 	if err != nil {
+		return nil, err
+	}
+	if err := rep.together(t); err != nil {
 		return nil, err
 	}
 	renames(t, rep)
@@ -158,6 +170,11 @@ func stream(t *tree.Tree, s *tree.Stream, holds map[fact.ID][]tree.Hold, texts m
 		if rep.approves(b) {
 			events = append(events, approval(b))
 		}
+		compared, err := rep.comparison(b)
+		if err != nil {
+			return c, fmt.Errorf("%s: %w", b.Path, err)
+		}
+		events = append(events, compared...)
 		if row := old[b.ID.Num()]; row != "" {
 			events = append(events, note(b, row))
 		}

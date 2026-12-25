@@ -779,8 +779,8 @@
     {
       "name": "#2022 — drop the FRONTMATTER condition from the brief-id exemption (an id line anywhere in a brief passes)",
       "file": "internal/deskkit/selfcontain.go",
-      "old": "\tif len(src) < 3 || strings.TrimSpace(src[0]) != \"---\" {\n\t\treturn 0\n\t}\n\tcloseAt := -1\n\tfor i := 1; i < len(src); i++ {\n\t\tif strings.TrimRight(src[i], \" \\t\\r\") == \"---\" {\n\t\t\tcloseAt = i\n\t\t\tbreak\n\t\t}\n\t}\n\tif closeAt < 0 {\n\t\treturn 0 // unterminated: there is no frontmatter to be inside\n\t}",
-      "new": "\tcloseAt := len(src)"
+      "old": "\tcloseAt := fact.FrontEnd(src)\n\tif len(src) < 3 || closeAt == 0 {",
+      "new": "\tcloseAt := max(len(src), fact.FrontEnd(src))\n\tif len(src) < 3 || closeAt == 0 {"
     },
     {
       "name": "#2022 — drop the whole-value anchor from the brief-id line shape (`id: <uuid> extra` passes)",
@@ -821,20 +821,20 @@
     {
       "name": "#2022 boundary — the LAST fence closes the frontmatter, not the first (an id line in the body ahead of a later `---` rule passes)",
       "file": "internal/deskkit/selfcontain.go",
-      "old": "\t\t\tcloseAt = i\n\t\t\tbreak\n",
-      "new": "\t\t\tcloseAt = i\n"
+      "old": "\tcloseAt := fact.FrontEnd(src)\n\tif len(src) < 3 || closeAt == 0 {",
+      "new": "\tcloseAt := fact.FrontEnd(src)\n\tfor i := closeAt + 1; closeAt > 0 && i < len(src); i++ {\n\t\tif fact.FrontEnds(src[i]) {\n\t\t\tcloseAt = i\n\t\t}\n\t}\n\tif len(src) < 3 || closeAt == 0 {"
     },
     {
       "name": "#2022 boundary — drop the first-line fence test (a file that does not open with `---` can earn the exemption)",
       "file": "internal/deskkit/selfcontain.go",
-      "old": "if len(src) < 3 || strings.TrimSpace(src[0]) != \"---\" {",
-      "new": "if len(src) < 3 {"
+      "old": "\tcloseAt := fact.FrontEnd(src)\n\tif len(src) < 3 || closeAt == 0 {",
+      "new": "\tcloseAt := fact.FrontEnd(append([]string{\"---\"}, src[1:]...))\n\tif len(src) < 3 || closeAt == 0 {"
     },
     {
       "name": "#2022 boundary — an unterminated frontmatter runs to end of file (no closing fence needed)",
       "file": "internal/deskkit/selfcontain.go",
-      "old": "\tcloseAt := -1\n",
-      "new": "\tcloseAt := len(src)\n"
+      "old": "\tcloseAt := fact.FrontEnd(src)\n\tif len(src) < 3 || closeAt == 0 {",
+      "new": "\tcloseAt := fact.FrontEnd(src)\n\tif closeAt == 0 && strings.TrimSpace(src[0]) == \"---\" {\n\t\tcloseAt = len(src)\n\t}\n\tif len(src) < 3 || closeAt == 0 {"
     },
     {
       "name": "#2022 boundary — look for the id key past the closing fence (a body id line under an id-less frontmatter passes)",

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/verifyctl/record"
 )
@@ -98,5 +99,27 @@ func TestEarlierRecordKeysReachThePoller(t *testing.T) {
 	}
 	if st, err := p.Records(); err != nil || len(st) != 1 {
 		t.Errorf("%d records, %v", len(st), err)
+	}
+}
+
+func TestProvenChecksAreRepeatedOnlyWhenAsked(t *testing.T) {
+	for arg, want := range map[string]time.Duration{"": 0, "-repeat=24h": 24 * time.Hour, "-repeat=-1h": -1} {
+		fl := flag.NewFlagSet("", flag.ContinueOnError)
+		work := pollFlags(fl)
+		args := []string{"-poll-repos=o/r", "-mirror=" + t.TempDir(), "-images=go=r/go@sha256:" + strings.Repeat("a", 64)}
+		if arg != "" {
+			args = append(args, arg)
+		}
+		if err := fl.Parse(args); err != nil {
+			t.Fatal(err)
+		}
+		switch p, err := work("https://forge.test", ""); {
+		case want < 0:
+			if err == nil {
+				t.Errorf("%s was accepted", arg)
+			}
+		case err != nil || p.Repeat != want:
+			t.Errorf("%q: %+v, %v", arg, p, err)
+		}
 	}
 }

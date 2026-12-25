@@ -53,14 +53,15 @@ func (g *Gate) Transitions() []tree.Finding {
 
 type change struct {
 	*Gate
-	kept    map[*tree.Brief]bool // base records that still stand after the change
-	out     []tree.Finding
-	read    int // deliveries that converting reads out of history, which no old table shows
-	rewrote int // checks that converting puts in the place of others
-	placed  int // checks of which converting only wrote down what they need
-	answers int // questions of the old pages that converting answers
-	settled int // briefs whose altered checks the merge of the conversion approves
-	refused int // runs that converting puts back, because somebody had taken their fail away
+	kept     map[*tree.Brief]bool // base records that still stand after the change
+	out      []tree.Finding
+	read     int // deliveries that converting reads out of history, which no old table shows
+	rewrote  int // checks that converting puts in the place of others
+	placed   int // checks of which converting only wrote down what they need
+	answers  int // questions of the old pages that converting answers
+	settled  int // briefs whose altered checks the merge of the conversion approves
+	compared int // altered checks that it approves one by one
+	refused  int // runs that converting puts back, because somebody had taken their fail away
 }
 
 func (c *change) add(b *tree.Brief, key string, rs []Reason) {
@@ -121,7 +122,7 @@ func (g *Gate) converted() []string {
 // repository keeps records, no stream of tables may come in.
 func (c *change) stores() {
 	if n := len(c.converted()); n > 0 {
-		c.whole("", fail("conversion", "owner", "this change converts "+strconv.Itoa(n)+" streams to records and adds "+strconv.Itoa(c.read)+" deliveries read from history, "+strconv.Itoa(c.rewrote)+" rewritten checks, "+strconv.Itoa(c.placed)+" checks that now say what they need and "+strconv.Itoa(c.answers)+" answers to open questions, puts back "+strconv.Itoa(c.refused)+" results that somebody took away, and settles "+strconv.Itoa(c.settled)+" briefs whose checks came with the work or changed after it; run `statusgen migrate records-v1` on its base and compare: every file must come out the same; then the owner of the repository merges it past this finding, as a merge commit and not squashed, and that merge approves the rewritten checks and those of the settled briefs"))
+		c.whole("", fail("conversion", "owner", "this change converts "+strconv.Itoa(n)+" streams to records and adds "+strconv.Itoa(c.read)+" deliveries read from history, "+strconv.Itoa(c.rewrote)+" rewritten checks, "+strconv.Itoa(c.placed)+" checks that now say what they need and "+strconv.Itoa(c.answers)+" answers to open questions, puts back "+strconv.Itoa(c.refused)+" results that somebody took away, and settles "+strconv.Itoa(c.settled)+" briefs whose checks came with the work or changed after it, and "+strconv.Itoa(c.compared)+" such checks of other briefs that a second reader compared; run `statusgen migrate records-v1` on its base and compare: every file must come out the same; then the owner of the repository merges it past this finding, as a merge commit and not squashed, and that merge approves the rewritten checks, the compared ones and those of the settled briefs"))
 	}
 	native := func(t *tree.Tree, name string) (is, any bool) {
 		for _, s := range slices.Concat(t.Streams, t.Archived) {
@@ -406,6 +407,9 @@ func (c *change) event(s *subject, e *fact.Event) {
 	case s.converting() && payload(e) && normID(e.Brief) == normID(s.b.ID) && !s.flags.guarded() && isSettling(e) && e.Note == ChecksDigest(s.b.Checks):
 		c.settled++
 		return
+	case s.converting() && payload(e) && normID(e.Brief) == normID(s.b.ID) && isComparison(e) && comparesTheseChecks(e, s.b.Checks):
+		c.compared += len(e.Approval.Compared.Checks)
+		return
 	case s.converting() && payload(e) && normID(e.Brief) == normID(s.b.ID) && isRefusal(e):
 		c.refused++
 		return
@@ -491,6 +495,26 @@ func (s *subject) quoted(e *fact.Event) []Reason {
 }
 
 // payload: exactly the payload its kind names, and nothing else.
+// isComparison: the conversion names single checks that whoever merges it approves. It never stands
+// for the whole brief, and its list says what was compared.
+func isComparison(e *fact.Event) bool {
+	a := e.Approval
+	return e.Kind == fact.KApproval && e.Basis == fact.Imported && e.Note == "" && a != nil && a.Compared != nil && len(a.Compared.Checks) > 0 && a.Compared.List != "" &&
+		*a == (fact.Approval{Scope: scopeCheckChange, Verdict: fact.Pass, Compared: a.Compared})
+}
+
+func comparesTheseChecks(e *fact.Event, now []fact.Check) bool {
+	left := maps.Clone(e.Approval.Compared.Checks)
+	for _, c := range now {
+		if left[c.ID] == c.Asked() {
+			delete(left, c.ID)
+		} else if _, named := left[c.ID]; named {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(slices.Collect(maps.Values(left)), func(asked string) bool { return asked != "" })
+}
+
 func payload(e *fact.Event) bool {
 	has := map[fact.Kind]bool{fact.KState: e.State != nil, fact.KRun: e.Run != nil, fact.KDelivery: e.Delivery != nil,
 		fact.KApproval: e.Approval != nil, fact.KCheckChange: e.Change != nil}
@@ -554,7 +578,7 @@ func (c *change) unlinked(s *subject, key string) {
 func (c *change) link(s *subject) {
 	b := s.b
 	if b.Ruling != "" && (s.was == nil || s.was.Ruling != b.Ruling || s.was.DecisionIssue != b.DecisionIssue) {
-		c.add(b, "ruling", s.ruling(true))
+		c.add(b, "ruling", s.ruling(""))
 	}
 }
 

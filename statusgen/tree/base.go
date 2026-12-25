@@ -115,7 +115,7 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 	bl.fullIDs()
 	bl.asConverted(ctx, b.Git)
 	bl.scripts(ctx, t.Root)
-	b.around, b.names = t.around, t.names
+	b.around, b.names, b.pageAt = t.around, t.names, t.pageAt
 	b.owners = sync.OnceValues(func() (*lineHistory, error) {
 		return b.Git.lineOwners(context.WithoutCancel(ctx), b.Root, b.Rev)
 	})

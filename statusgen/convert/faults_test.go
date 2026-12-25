@@ -144,6 +144,7 @@ func TestWhatAListDoes(t *testing.T) {
 		{"taken over", nil, []Rewrite{changeTo("make y && make z"), {Brief: "a/01", ID: "2", Src: row2, Do: "merged", Into: "1", Why: "V."}}},
 		{"taken over by a check nobody rewrote", nil, []Rewrite{{Brief: "a/01", ID: "2", Src: row2, Do: "merged", Into: "1", Why: "V."}}},
 		{"taken over by one that is held", nil, []Rewrite{changeTo("make y", verdict("hold")), {Brief: "a/01", ID: "2", Src: row2, Do: "merged", Into: "1", Why: "V."}}},
+		{"taken over by one that does not fit", nil, []Rewrite{changeTo("make y", func(e *Rewrite) { e.Expect = []fact.Expect{{Kind: "nonsense", Value: "0"}} }), {Brief: "a/01", ID: "2", Src: row2, Do: "merged", Into: "1", Why: "V."}}},
 		{"taken over by itself", nil, []Rewrite{changeTo("make y", func(e *Rewrite) { e.Do, e.Into = "merged", "1" })}},
 		{"taken over by none", nil, []Rewrite{changeTo("make y", func(e *Rewrite) { e.Do, e.Into = "merged", "8" })}},
 		{"taken over by one that the brief does not have", nil, []Rewrite{changeTo("make y", func(e *Rewrite) { e.ID = "8" }), {Brief: "a/01", ID: "2", Src: row2, Do: "merged", Into: "8", Why: "V."}}},

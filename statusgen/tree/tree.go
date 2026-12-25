@@ -41,6 +41,7 @@ type Tree struct {
 
 	owners func() (*lineHistory, error)
 	around Around
+	pageAt func(b *Brief, commit string) (string, error)
 	erased func(*Brief) ([]Erased, error)
 	names  func(*Brief) []string // where its page has been
 	logged map[fact.ID][]legacy.Outcome

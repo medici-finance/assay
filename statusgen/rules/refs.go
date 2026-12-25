@@ -3,6 +3,7 @@ package rules
 import (
 	"cmp"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -163,9 +164,6 @@ func registerRefs(t *tree.Tree, b *tree.Brief, out say, unseen map[string]int) {
 		case record(t.Reg.Requirements, strings.TrimPrefix(r, alias+":")) == nil:
 			out(r, "%s is not in the requirements register.", r)
 		}
-	}
-	if w, _ := b.Meta["withdrawal-context"].(map[string]any); b.State.Status == fact.Withdrawn && meta(w).str("path") != "" && t.Paths[path.Clean(meta(w).str("path"))] == tree.Absent {
-		out("withdrawal-context", "withdrawal-context: there is no file %s.", meta(w).str("path"))
 	}
 	// The design may be written when the work is picked up. Package gate asks for it on a delivery.
 	if b.State.Status.Rank() > 0 && slug("DR")(b.Design) && record(t.Reg.Decisions, b.Design) == nil {
@@ -360,14 +358,17 @@ func Route(entry string) (site, word, rest string) {
 	return entry, "", ""
 }
 
+var asideRe = regexp.MustCompile(`(^|\s)\([^()]*\)`)
+
 // Sites are the paths and patterns that the first part of a consumer names, one after each comma.
-// Without any, why says what it names instead. Words after a path only explain it.
-func Sites(site string) (paths []string, why string) {
+// Without any, why says what it names instead. Words after a path and in brackets only explain it. A
+// file named without its folder is in the folder of the path before it, when there says it is there.
+func Sites(site string, there func(string) bool) (paths []string, why string) {
 	if strings.HasPrefix(site, "[") {
 		return nil, "it is marked as in another repository"
 	}
 	why = "it names no path"
-	for _, part := range strings.Split(site, ", ") {
+	for _, part := range strings.Split(asideRe.ReplaceAllString(site, ""), ", ") {
 		w, _, _ := strings.Cut(strings.TrimSpace(part), " ")
 		w = unwrapped(strings.TrimRight(w, ",;:"))
 		if dot := strings.LastIndexByte(w, '.'); !strings.Contains(w, "/") && (dot <= 0 || dot == len(w)-1) {
@@ -376,6 +377,11 @@ func Sites(site string) (paths []string, why string) {
 		if w = path.Clean(w); strings.HasPrefix(w, "/") || strings.HasPrefix(w, "~") || strings.HasPrefix(w+"/", "../") {
 			why = w + " is outside this repository"
 			continue
+		}
+		if n := len(paths); n > 0 && !strings.Contains(w, "/") && !there(w) {
+			if beside := path.Join(path.Dir(paths[n-1]), w); there(beside) {
+				w = beside
+			}
 		}
 		paths = append(paths, alternatives(w)...)
 	}

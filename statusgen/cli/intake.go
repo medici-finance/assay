@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
+	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/intake"
 	"github.com/medici-finance/assay/statusgen/record"
 	"github.com/medici-finance/assay/statusgen/runner"
@@ -176,13 +178,13 @@ func transcribe(c *Call) int {
 		return c.fail("%v", err)
 	}
 	home := t.Config.HomeRepo
-	v := intake.Verdicts{Shared: c.shared(t.Root), Home: &tree.Forge{}, Trees: map[string]*tree.Tree{}, Key: []byte(c.env("ASSAY_VERIFIER_PUBKEY"))}
+	v := intake.Verdicts{Shared: c.shared(t.Root), Home: &tree.Forge{}, Trees: map[string]*tree.Tree{}, Key: []byte(cmp.Or(c.env(gate.VerifierKey), t.Config.Opts[gate.VerifierKey]))}
 	if p := c.Text["pubkey"]; p != "" {
 		if v.Key, err = os.ReadFile(p); err != nil {
 			v.KeyMissing = err.Error()
 		}
 	} else if len(v.Key) == 0 {
-		v.KeyMissing = "pass --pubkey or set ASSAY_VERIFIER_PUBKEY"
+		v.KeyMissing = "pass --pubkey or set " + gate.VerifierKey
 	}
 	repos := map[string]*tree.Forge{}
 	if !v.Shared {

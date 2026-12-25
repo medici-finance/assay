@@ -290,10 +290,11 @@ var plants = []plant{
 		state("alpha/01", fact.Withdrawn)(t)
 		t.ByID["alpha/01"].Withdrawal = &tree.Withdrawal{SupersededBy: []string{"cell:lost:x:01"}}
 	}},
-	{name: "context of a withdrawal that is not there", rule: "ref-resolves", subject: "alpha/01", key: "withdrawal-context", do: func(t *tree.Tree) {
+	{name: "a withdrawal with a context", rule: "ended-form", subject: "alpha/01", key: "withdrawal-context", do: func(t *tree.Tree) {
 		state("alpha/01", fact.Withdrawn)(t)
 		setMeta("alpha/01", "schema", "brief-v3", "withdrawal-context", m{"path": "docs/none.json", "digest": "sha256:0"})(t)
 	}},
+	{name: "a row that cites a rule", rule: "ended-form", subject: "alpha/01", key: "c2", do: check(fact.Check{ID: "c2", Class: "ci", Run: "DR-a/r-1", Text: "holds rule `DR-a/r-1`"})},
 	{name: "dependency on nothing", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha/77", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha/77"} }},
 	{name: "unknown alias", rule: "ref-resolves", subject: "alpha/01", key: "gates lost:x/01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Gates = []fact.Edge{{Ref: "lost:x/01"}} }},
 	{name: "dependency on itself", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha/01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha/01"} }},
@@ -987,7 +988,6 @@ func TestShapes(t *testing.T) {
 		{"brief of this repository", localBriefRef, []string{"alpha/01"}, []string{"", "c:r:alpha:01", "alpha/01@2", "alpha:m-01", "alpha"}},
 		{"issue", issueRef, []string{"#4", "o/r#4"}, []string{"4", "", "#", "#four"}},
 		{"revision number", revision, []string{"1", "12"}, []string{"0", "-1", "", "x"}},
-		{"digest", sha256Hex, []string{"sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}, []string{"sha256:00", "md5:00", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}},
 	} {
 		for _, s := range c.yes {
 			if !c.is(s) {
@@ -1066,6 +1066,22 @@ func TestRiskyFiles(t *testing.T) {
 		riskyFiles(tr, func(f tree.Finding) { n++ })
 		if n != c.hits {
 			t.Errorf("%s: %d findings, want %d", name, n, c.hits)
+		}
+	}
+}
+
+// Whoever follows the advice of ended-form may keep the old words beside the command or the question.
+func TestARuleRowThatIsDecidedIsNoEndedForm(t *testing.T) {
+	const text = "holds rule DR-a/r-1"
+	for want, c := range map[string]fact.Check{
+		"nothing decides it": {ID: "c2", Class: "ci", Run: "DR-a/r-1", Text: text},
+		"a command decides":  {ID: "c2", Class: "ci", Run: "go test ./x", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}, Text: text},
+		"a model decides":    {ID: "c2", Class: "model", Text: text},
+	} {
+		said := 0
+		ended(nil, &tree.Brief{Meta: m{"schema": "brief-v3"}, Checks: []fact.Check{c}}, func(string, string, ...any) { said++ })
+		if (said == 1) != (want == "nothing decides it") {
+			t.Errorf("%s: %d notices", want, said)
 		}
 	}
 }

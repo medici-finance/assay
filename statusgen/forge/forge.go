@@ -46,6 +46,7 @@ type Need struct {
 	OpenPRs  bool     // list open pull requests
 	Files    bool     // with OpenPRs, the files of each
 	History  bool     // read the edits and the label log of Issues too
+	Edits    []int    // read these like Issues, and whether their text was edited
 	Labels   []int    // read these with their label log, and without their comments
 	Branches bool
 	Names    func(ref string) bool       // with Merged, read those that name one of these briefs like Merges
@@ -292,6 +293,7 @@ func (r *reader) all(ctx context.Context) {
 		r.openChanges(ctx)
 	}
 	signOffs := r.signOffs(ctx)
+	signOffs = slices.Concat(signOffs, r.Edits)
 	r.Issues = append(slices.Clone(r.Issues), signOffs...)
 	r.items(ctx, "issue", "--issue", slices.Concat(r.Issues, r.Labels), r.issue)
 	r.items(ctx, "comments", "--issue", r.Issues, r.issueComments)
@@ -872,7 +874,11 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 				n.Cards = append(n.Cards, b.Name, string(b.ID))
 			}
 			for _, e := range b.Events {
-				if e.Kind == fact.KCheckChange || e.Kind == fact.KRun && e.Basis == fact.Recorded && e.Run != nil && slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.Result == fact.Pass }) {
+				if e.Run != nil && e.Run.Signed != "" {
+					if i := t.Issue(e.Run.Signed); i > 0 {
+						n.Edits = append(n.Edits, i)
+					}
+				} else if e.Kind == fact.KCheckChange || e.Kind == fact.KRun && e.Basis == fact.Recorded && e.Run != nil && slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.Result == fact.Pass }) {
 					for _, c := range t.Writers(&e) {
 						n.Commits = append(n.Commits, c.Hash)
 					}

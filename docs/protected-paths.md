@@ -144,7 +144,9 @@ at every step and at what happened between them.
 One whose checks changed after delivery, or that carries a `Verification-Table:`,
 `Acceptance-Transition:`, `Re-Baseline:` or `Evidence-Repair:` line, cannot be closed or run under
 those lines any more: no current statusgen reads them as an authority. Convert the stream first,
-with `statusgen migrate records-v1`. The conversion reads the recorded approvals as history. Neither
+with `statusgen migrate records-v1`. The conversion reads the recorded approvals as history. When a person merges it as a
+merge commit, that merge approves the changed and dropped checks that its list names one by one, as they
+are there; not in work of their own, and nothing that changes later. Neither
 the line nor a comment it links to is taken as proof; the gate looks the comment up again.
 
 Where a person has to approve, whoever drafts the approval drafts it for them. No tool, agent or label

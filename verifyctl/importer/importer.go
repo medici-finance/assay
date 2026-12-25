@@ -122,29 +122,39 @@ type tableRow struct {
 	typed  *fact.Check               // set instead when the row is a check in the front matter
 }
 
-// verifyRows reads the checks of the front matter. A brief without any there has its Verify
-// section read, with statusgen's own reader, one line at a time,
-// so that a line the reader leaves out is still seen: one with no command and no
-// expectation, or one in a numbered table whose columns have other names.
+// verifyRows reads the checks of the front matter or the table of the Verify section. A brief
+// with both is refused: nobody could tell which of the two decides.
 func verifyRows(text string) ([]tableRow, error) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	var rows []tableRow
+	var checks []fact.Check
+	typed := false
 	if first, _, _ := strings.Cut(text, "\n"); strings.TrimSpace(first) == "---" {
-		checks, typed, err := briefdoc.Checks(text)
-		if err != nil {
+		var err error
+		if checks, typed, err = briefdoc.Checks(text); err != nil {
 			return nil, fmt.Errorf("the front matter cannot be read: %w", err)
-		}
-		for _, c := range checks {
-			rows = append(rows, tableRow{id: c.ID, digest: digest("check", c.Hash()), typed: &c})
-		}
-		if typed && len(rows) == 0 {
-			return nil, errors.New("the brief states an empty list of checks")
-		}
-		if typed {
-			return rows, nil
 		}
 		_, text, _ = briefdoc.Split(text)
 	}
+	rows := tableRows(text)
+	switch {
+	case typed && slices.ContainsFunc(rows, func(r tableRow) bool { return r.parsed != nil }):
+		return nil, errors.New("the brief has checks in its front matter and in a Verify table: keep one")
+	case typed:
+		rows = nil
+		for _, c := range checks {
+			rows = append(rows, tableRow{id: c.ID, digest: digest("check", c.Hash()), typed: &c})
+		}
+	}
+	if len(rows) == 0 {
+		return nil, errors.New("the brief has no checks in its front matter and no row in a Verify section")
+	}
+	return rows, nil
+}
+
+// tableRows reads the Verify section with statusgen's own reader, one line at a time, so
+// that a line the reader leaves out is still seen: one with no command and no expectation,
+// or one in a numbered table whose columns have other names.
+func tableRows(text string) (rows []tableRow) {
 	header, num := "", -1
 	for _, line := range strings.Split(briefdoc.Section(text, "Verify", true), "\n") {
 		line = strings.TrimSpace(line)
@@ -174,10 +184,7 @@ func verifyRows(text string) ([]tableRow, error) {
 			rows = append(rows, row)
 		}
 	}
-	if len(rows) == 0 {
-		return nil, errors.New("the brief has no Verify section, or no row in it")
-	}
-	return rows, nil
+	return rows
 }
 
 func digest(cells ...string) string {
