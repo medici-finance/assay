@@ -144,8 +144,8 @@ func TestRuntimeResourceContractRules(t *testing.T) {
 	recreated := rrFixture(t, "bad-released-recreated.yaml")
 	// claimedLive is the claimed fixture before its release: a live claim.
 	claimedLive := strings.Replace(strings.Split(claimed, "  - id: eff-0003\n")[0], "state: released", "state: claimed", 1)
-	ownershipBlock := "ownership:\n  principal: human:reviewer-a\n  claimed-at: \"2026-01-01T00:30:00Z\"\n  retain-until: \"2026-01-08T00:00:00Z\"\n"
-	releaseByOwner := "requested-at: \"2026-01-01T01:30:00Z\"\n    outcome: succeeded\n    principal: human:reviewer-a\n"
+	ownershipBlock := "ownership:\n  principal: human:<reviewer-a>\n  claimed-at: \"2026-01-01T00:30:00Z\"\n  retain-until: \"2026-01-08T00:00:00Z\"\n"
+	releaseByOwner := "requested-at: \"2026-01-01T01:30:00Z\"\n    outcome: succeeded\n    principal: human:<reviewer-a>\n"
 	inspectAbsent := "  - id: eff-0009\n    verb: inspect\n    idempotency-key: run-0003/inspect-9\n    requested-at: \"2026-01-01T01:00:00Z\"\n    outcome: succeeded\n    principal: agent:worker-2\n    receipt:\n      adapter-ref: mock://snapshot/rr-claimed-01\n      observed-at: \"2026-01-01T01:00:01Z\"\n      observed-state: absent\n"
 	// rrGap is an inspect that finds the resource absent and a later one that
 	// finds it present, with no create, restore or reconciled release between.
@@ -159,7 +159,7 @@ func TestRuntimeResourceContractRules(t *testing.T) {
 	validGap := valid + rrGap("agent:worker-1", "mock://branch/rr-valid-01", "01:10", "01:15")
 	// lateInspect is listed before the release (requested 01:29) but its receipt
 	// is dated 01:40, after the reconcile that observed the resource gone.
-	lateInspect := "  - id: eff-0009\n    verb: inspect\n    idempotency-key: run-0003/inspect-late\n    requested-at: \"2026-01-01T01:29:00Z\"\n    outcome: succeeded\n    principal: human:reviewer-a\n    receipt:\n      adapter-ref: mock://snapshot/rr-claimed-01\n      observed-at: \"2026-01-01T01:40:01Z\"\n      observed-state: present\n"
+	lateInspect := "  - id: eff-0009\n    verb: inspect\n    idempotency-key: run-0003/inspect-late\n    requested-at: \"2026-01-01T01:29:00Z\"\n    outcome: succeeded\n    principal: human:<reviewer-a>\n    receipt:\n      adapter-ref: mock://snapshot/rr-claimed-01\n      observed-at: \"2026-01-01T01:40:01Z\"\n      observed-state: present\n"
 	claimedReread := strings.Replace(claimed, "  - id: eff-0003\n", rrReread("agent:worker-2", "mock://snapshot/rr-claimed-01", "00:40", "00:45")+"  - id: eff-0003\n", 1)
 	// validTwice: a lost-ack create reconciled present (a new lifetime), the
 	// resource found absent again, then the SAME create reconciled a second time.
@@ -177,13 +177,13 @@ func TestRuntimeResourceContractRules(t *testing.T) {
 	recreatedByInspect := strings.Replace(recreated, "verb: create\n    idempotency-key: run-0003/create-again", "verb: inspect\n    idempotency-key: run-0003/create-again", 1)
 	// A claim is principal-bound across re-creation: only the claim's own
 	// principal (or the control plane) ends it by re-creating the resource.
-	byAgent := strings.Replace(releaseByOwner, "human:reviewer-a", "agent:worker-2", 1)
+	byAgent := strings.Replace(releaseByOwner, "human:<reviewer-a>", "agent:worker-2", 1)
 	notEnds := `release effect "eff-0003" ends a claimed resource but is authorized by "agent:worker-2"`
-	unbacked := `ownership names "human:reviewer-a" but no succeeded claim effect by that principal in the resource's current lifetime`
+	unbacked := `ownership names "human:<reviewer-a>" but no succeeded claim effect by that principal in the resource's current lifetime`
 	// absentThenPresent: the claimant's create is reconciled absent, then the
 	// SAME create is reconciled present — a re-read, not a second re-creation.
 	absentThenPresent := rrEffect("eff-0009", "inspect", "agent:worker-2", "01:00", "succeeded", "", "mock://snapshot/rr-claimed-01", "absent") +
-		rrEffect("eff-0010", "create", "human:reviewer-a", "01:05", "unknown", "", "", "") +
+		rrEffect("eff-0010", "create", "human:<reviewer-a>", "01:05", "unknown", "", "", "") +
 		rrEffect("eff-0011", "reconcile", "control-plane", "01:06", "succeeded", "eff-0010", "mock://snapshot/rr-claimed-01", "absent") +
 		rrEffect("eff-0012", "reconcile", "control-plane", "01:10", "succeeded", "eff-0010", "mock://snapshot/rr-claimed-01", "present")
 	issuedWhilePending := "  - id: eff-0003\n    verb: inspect\n    idempotency-key: run-0002/inspect\n    requested-at: \"2026-01-01T00:01:00Z\"\n    outcome: failed\n    principal: agent:worker-1\n  - id: eff-0002\n    verb: reconcile"
@@ -214,7 +214,7 @@ func TestRuntimeResourceContractRules(t *testing.T) {
 		{"expired recorded inside the ttl", valid, "state: provisioned", "state: expired", ruleRRStateUnsupported, "neither the ttl nor a claimed retention has elapsed"},
 		// deleting each ownership guard left the suite green.
 		{"claimed with no ownership block", claimedLive, ownershipBlock, "", ruleRRClaimWithoutPrincipal, "no ownership block names the principal"},
-		{"ownership no claim backs", claimed, "  principal: human:reviewer-a\n  claimed-at", "  principal: human:reviewer-b\n  claimed-at", ruleRRClaimWithoutPrincipal, `ownership names "human:reviewer-b" but no succeeded claim`},
+		{"ownership no claim backs", claimed, "  principal: human:<reviewer-a>\n  claimed-at", "  principal: human:<reviewer-b>\n  claimed-at", ruleRRClaimWithoutPrincipal, `ownership names "human:<reviewer-b>" but no succeeded claim`},
 		// deleting each state leg left the suite green.
 		{"requested with a present receipt", valid, "state: provisioned", "state: requested", ruleRRStateUnsupported, "state is requested but a receipt shows the resource present"},
 		{"claimed with no claim", valid, "state: provisioned", "state: claimed", ruleRRStateUnsupported, "no established resource with a succeeded claim"},
@@ -234,9 +234,9 @@ func TestRuntimeResourceContractRules(t *testing.T) {
 		{"receipt dated after as-of", valid, "observed-at: \"2026-01-01T01:00:01Z\"", "observed-at: \"2026-01-01T03:00:01Z\"", ruleRRStateUnsupported, "a receipt cannot observe the future"},
 		{"receipt dated before request", valid, "observed-at: \"2026-01-01T01:00:01Z\"", "observed-at: \"2026-01-01T00:59:00Z\"", ruleRRStateUnsupported, "before the effect was requested at"},
 		// an agent could end a resource a human had claimed.
-		{"agent releases a claimed resource", claimed, releaseByOwner, strings.Replace(releaseByOwner, "human:reviewer-a", "agent:worker-2", 1), ruleRRClaimWithoutPrincipal, `release effect "eff-0003" ends a claimed resource but is authorized by "agent:worker-2"`},
-		{"unattributed release of a claim", claimed, releaseByOwner, strings.Replace(releaseByOwner, "    principal: human:reviewer-a\n", "", 1), ruleRRClaimWithoutPrincipal, "ends a claimed resource but is authorized by no principal"},
-		{"ownership principal is an agent", claimed, "  principal: human:reviewer-a\n  claimed-at", "  principal: agent:worker-2\n  claimed-at", ruleRRSchemaViolation, "ownership.principal"},
+		{"agent releases a claimed resource", claimed, releaseByOwner, strings.Replace(releaseByOwner, "human:<reviewer-a>", "agent:worker-2", 1), ruleRRClaimWithoutPrincipal, `release effect "eff-0003" ends a claimed resource but is authorized by "agent:worker-2"`},
+		{"unattributed release of a claim", claimed, releaseByOwner, strings.Replace(releaseByOwner, "    principal: human:<reviewer-a>\n", "", 1), ruleRRClaimWithoutPrincipal, "ends a claimed resource but is authorized by no principal"},
+		{"ownership principal is an agent", claimed, "  principal: human:<reviewer-a>\n  claimed-at", "  principal: agent:worker-2\n  claimed-at", ruleRRSchemaViolation, "ownership.principal"},
 		{"agent named as cleanup owner", valid, "cleanup-owner: control-plane", "cleanup-owner: agent:worker-1", ruleRRSchemaViolation, "cleanup-owner"},
 		{"agent bypasses the control plane", valid, "via: control-plane", "via: direct", ruleRRSchemaViolation, "provisioning.via"},
 		{"durable credential handed to agent", valid, "durable-custody: control-plane", "durable-custody: agent", ruleRRSchemaViolation, "durable-custody"},
@@ -247,13 +247,13 @@ func TestRuntimeResourceContractRules(t *testing.T) {
 		{"rotation at on Feb 30", claimed, "action: rotated\n      at: \"2026-01-01T00:30:01Z\"", "action: rotated\n      at: \"2026-02-30T00:30:01Z\"", ruleRRSchemaViolation, `rotation after effect "eff-0002": at "2026-02-30T00:30:01Z" is not a real RFC3339 instant`},
 		// ownership from a released lifetime backed a re-created
 		// resource that nobody had claimed.
-		{"re-created with stale ownership", recreated, "state: released", "state: provisioned", ruleRRClaimWithoutPrincipal, `ownership names "human:reviewer-a" but no succeeded claim effect by that principal in the resource's current lifetime`},
+		{"re-created with stale ownership", recreated, "state: released", "state: provisioned", ruleRRClaimWithoutPrincipal, `ownership names "human:<reviewer-a>" but no succeeded claim effect by that principal in the resource's current lifetime`},
 		// an inspect that found nothing, then one that found the
 		// resource again, began a new lifetime — so an agent could release a
 		// claimed resource, and the ttl restarted.
-		{"agent release across an inspect gap", claimedGap, releaseByOwner, strings.Replace(releaseByOwner, "human:reviewer-a", "agent:worker-2", 1), ruleRRClaimWithoutPrincipal, `release effect "eff-0003" ends a claimed resource but is authorized by "agent:worker-2"`},
+		{"agent release across an inspect gap", claimedGap, releaseByOwner, strings.Replace(releaseByOwner, "human:<reviewer-a>", "agent:worker-2", 1), ruleRRClaimWithoutPrincipal, `release effect "eff-0003" ends a claimed resource but is authorized by "agent:worker-2"`},
 		{"ttl restarted by an inspect gap", validGap, "ttl: 4h", "ttl: 1h", ruleRRExpired, "ended 2026-01-01T01:00:05Z"},
-		{"present after release by inspect", recreatedByInspect, "state: released", "state: provisioned", ruleRRClaimWithoutPrincipal, `ownership names "human:reviewer-a" but no succeeded claim effect by that principal in the resource's current lifetime`},
+		{"present after release by inspect", recreatedByInspect, "state: released", "state: provisioned", ruleRRClaimWithoutPrincipal, `ownership names "human:<reviewer-a>" but no succeeded claim effect by that principal in the resource's current lifetime`},
 		// this case pinned the OPPOSITE (an agent's lost-ack create
 		// after an absence dropped a human's claim); it is flipped by the
 		// recorded ruling https://github.com/medici-finance/assay/issues/3059#issuecomment-6197991580
@@ -264,10 +264,10 @@ func TestRuntimeResourceContractRules(t *testing.T) {
 		{"agent lost-ack restore keeps the claim", rrBeforeRelease(claimed, rrReborn("restore", "agent:worker-2", false)), releaseByOwner, byAgent, ruleRRClaimWithoutPrincipal, notEnds},
 		{"agent acked create keeps the claim", rrBeforeRelease(claimed, rrReborn("create", "agent:worker-2", true)), releaseByOwner, byAgent, ruleRRClaimWithoutPrincipal, notEnds},
 		{"agent acked restore keeps the claim", rrBeforeRelease(claimed, rrReborn("restore", "agent:worker-2", true)), releaseByOwner, byAgent, ruleRRClaimWithoutPrincipal, notEnds},
-		{"other human lost-ack create keeps the claim", rrBeforeRelease(claimed, rrReborn("create", "human:reviewer-b", false)), releaseByOwner, byAgent, ruleRRClaimWithoutPrincipal, notEnds},
-		{"claimant lost-ack create ends the claim", claimedLive + rrReborn("create", "human:reviewer-a", false), "state: claimed", "state: claimed", ruleRRClaimWithoutPrincipal, unbacked},
-		{"claimant lost-ack restore ends the claim", claimedLive + rrReborn("restore", "human:reviewer-a", false), "state: claimed", "state: claimed", ruleRRClaimWithoutPrincipal, unbacked},
-		{"claimant acked create ends the claim", claimedLive + rrReborn("create", "human:reviewer-a", true), "state: claimed", "state: claimed", ruleRRClaimWithoutPrincipal, unbacked},
+		{"other human lost-ack create keeps the claim", rrBeforeRelease(claimed, rrReborn("create", "human:<reviewer-b>", false)), releaseByOwner, byAgent, ruleRRClaimWithoutPrincipal, notEnds},
+		{"claimant lost-ack create ends the claim", claimedLive + rrReborn("create", "human:<reviewer-a>", false), "state: claimed", "state: claimed", ruleRRClaimWithoutPrincipal, unbacked},
+		{"claimant lost-ack restore ends the claim", claimedLive + rrReborn("restore", "human:<reviewer-a>", false), "state: claimed", "state: claimed", ruleRRClaimWithoutPrincipal, unbacked},
+		{"claimant acked create ends the claim", claimedLive + rrReborn("create", "human:<reviewer-a>", true), "state: claimed", "state: claimed", ruleRRClaimWithoutPrincipal, unbacked},
 		// the control plane's re-creation ended a claim
 		// although the ruling names only the claim's own principal; a
 		// control-plane create recorded after a lost ack let an agent release a
@@ -288,7 +288,7 @@ func TestRuntimeResourceContractRules(t *testing.T) {
 		// found the resource absent, began a new lifetime — the ttl restarted
 		// and an agent's release of a claimed resource lint clean.
 		{"ttl restarted by a re-read of the create", valid + rrReread("agent:worker-1", "mock://branch/rr-valid-01", "01:10", "01:15"), "ttl: 4h", "ttl: 1h", ruleRRExpired, "ended 2026-01-01T01:00:05Z"},
-		{"agent release across a re-read of the create", claimedReread, releaseByOwner, strings.Replace(releaseByOwner, "human:reviewer-a", "agent:worker-2", 1), ruleRRClaimWithoutPrincipal, `release effect "eff-0003" ends a claimed resource but is authorized by "agent:worker-2"`},
+		{"agent release across a re-read of the create", claimedReread, releaseByOwner, strings.Replace(releaseByOwner, "human:<reviewer-a>", "agent:worker-2", 1), ruleRRClaimWithoutPrincipal, `release effect "eff-0003" ends a claimed resource but is authorized by "agent:worker-2"`},
 		// a second reconcile of the same lost-ack create, after an
 		// inspect found the resource absent again, began a lifetime a second time.
 		{"ttl restarted by a second reconcile of a lost-ack create", validTwice, "ttl: 4h", "ttl: 30m", ruleRRExpired, "ended 2026-01-01T01:46:01Z"},
@@ -397,7 +397,7 @@ func TestRuntimeResourceContractOrd(t *testing.T) {
 	lostAck := rrFixture(t, "good-lost-ack.yaml")
 	// The re-created resource is a new, unclaimed lifetime: the ownership block
 	// from the released one does not describe it.
-	stale := "ownership:\n  principal: human:reviewer-a\n  claimed-at: \"2026-01-01T00:30:00Z\"\n  retain-until: \"2026-01-08T00:00:00Z\"\n"
+	stale := "ownership:\n  principal: human:<reviewer-a>\n  claimed-at: \"2026-01-01T00:30:00Z\"\n  retain-until: \"2026-01-08T00:00:00Z\"\n"
 	if !strings.Contains(recreated, stale) {
 		t.Fatal("anchor ownership block not found")
 	}
@@ -438,11 +438,11 @@ func TestRuntimeResourceContractOrd(t *testing.T) {
 	// an agent's create or restore, acknowledged or reconciled, leaves a
 	// human's claim in force; the claim's own principal's, or the control
 	// plane's, ends it, and the new lifetime is unclaimed.
-	ownerBlock := "ownership:\n  principal: human:reviewer-a\n  claimed-at: \"2026-01-01T00:30:00Z\"\n  retain-until: \"2026-01-08T00:00:00Z\"\n"
+	ownerBlock := "ownership:\n  principal: human:<reviewer-a>\n  claimed-at: \"2026-01-01T00:30:00Z\"\n  retain-until: \"2026-01-08T00:00:00Z\"\n"
 	if !strings.Contains(claimed, ownerBlock) {
 		t.Fatal("anchor ownership block not found")
 	}
-	releaseHuman := "requested-at: \"2026-01-01T01:30:00Z\"\n    outcome: succeeded\n    principal: human:reviewer-a\n"
+	releaseHuman := "requested-at: \"2026-01-01T01:30:00Z\"\n    outcome: succeeded\n    principal: human:<reviewer-a>\n"
 	if !strings.Contains(claimed, releaseHuman) {
 		t.Fatal("anchor release not found")
 	}
@@ -451,19 +451,19 @@ func TestRuntimeResourceContractOrd(t *testing.T) {
 	// by the agent.
 	endedBy := func(verb, by string, acked bool) string {
 		s := strings.Replace(rrBeforeRelease(claimed, rrReborn(verb, by, acked)), ownerBlock, "", 1)
-		return strings.Replace(s, releaseHuman, strings.Replace(releaseHuman, "human:reviewer-a", "agent:worker-2", 1), 1)
+		return strings.Replace(s, releaseHuman, strings.Replace(releaseHuman, "human:<reviewer-a>", "agent:worker-2", 1), 1)
 	}
 	// secondClaim: the first claim's lifetime ended by a reconciled release; an
-	// agent re-created the resource, human:reviewer-b claimed it, and then
-	// human:reviewer-a — a claimant of the ENDED lifetime only — re-created it
+	// agent re-created the resource, human:<reviewer-b> claimed it, and then
+	// human:<reviewer-a> — a claimant of the ENDED lifetime only — re-created it
 	// after an absence. The claim is reviewer-b's, so reviewer-a's re-creation
 	// does not end it.
 	secondClaim := claimed +
 		rrEffect("eff-0009", "create", "agent:worker-2", "01:40", "succeeded", "", "mock://snapshot/rr-claimed-01", "present") +
-		rrEffect("eff-0010", "claim", "human:reviewer-b", "01:45", "succeeded", "", "mock://snapshot/rr-claimed-01", "present") +
+		rrEffect("eff-0010", "claim", "human:<reviewer-b>", "01:45", "succeeded", "", "mock://snapshot/rr-claimed-01", "present") +
 		rrEffect("eff-0011", "inspect", "agent:worker-2", "01:50", "succeeded", "", "mock://snapshot/rr-claimed-01", "absent") +
-		rrEffect("eff-0012", "create", "human:reviewer-a", "01:52", "succeeded", "", "mock://snapshot/rr-claimed-01", "present")
-	secondClaim = strings.Replace(secondClaim, "  principal: human:reviewer-a\n  claimed-at: \"2026-01-01T00:30:00Z\"", "  principal: human:reviewer-b\n  claimed-at: \"2026-01-01T01:45:00Z\"", 1)
+		rrEffect("eff-0012", "create", "human:<reviewer-a>", "01:52", "succeeded", "", "mock://snapshot/rr-claimed-01", "present")
+	secondClaim = strings.Replace(secondClaim, "  principal: human:<reviewer-a>\n  claimed-at: \"2026-01-01T00:30:00Z\"", "  principal: human:<reviewer-b>\n  claimed-at: \"2026-01-01T01:45:00Z\"", 1)
 	secondClaim = strings.Replace(secondClaim, "      at: \"2026-01-01T01:30:01Z\"\n", "      at: \"2026-01-01T01:30:01Z\"\n    - after: eff-0010\n      action: rotated\n      at: \"2026-01-01T01:45:01Z\"\n", 1)
 	cases := []struct{ name, base, old, new string }{
 		{"a claimant of an ended lifetime does not end the next claim", secondClaim, "state: released", "state: claimed"},
@@ -472,10 +472,10 @@ func TestRuntimeResourceContractOrd(t *testing.T) {
 		{"agent acked create keeps the claim, owner releases", rrBeforeRelease(claimed, rrReborn("create", "agent:worker-2", true)), "state: released", "state: released"},
 		{"agent acked restore keeps the claim, owner releases", rrBeforeRelease(claimed, rrReborn("restore", "agent:worker-2", true)), "state: released", "state: released"},
 		{"claim live across an agent lost-ack create", strings.Split(claimed, "  - id: eff-0003\n")[0] + rrReborn("create", "agent:worker-2", false), "state: released", "state: claimed"},
-		{"claimant lost-ack create ends the claim", endedBy("create", "human:reviewer-a", false), "state: released", "state: released"},
-		{"claimant lost-ack restore ends the claim", endedBy("restore", "human:reviewer-a", false), "state: released", "state: released"},
-		{"claimant acked create ends the claim", endedBy("create", "human:reviewer-a", true), "state: released", "state: released"},
-		{"claimant acked restore ends the claim", endedBy("restore", "human:reviewer-a", true), "state: released", "state: released"},
+		{"claimant lost-ack create ends the claim", endedBy("create", "human:<reviewer-a>", false), "state: released", "state: released"},
+		{"claimant lost-ack restore ends the claim", endedBy("restore", "human:<reviewer-a>", false), "state: released", "state: released"},
+		{"claimant acked create ends the claim", endedBy("create", "human:<reviewer-a>", true), "state: released", "state: released"},
+		{"claimant acked restore ends the claim", endedBy("restore", "human:<reviewer-a>", true), "state: released", "state: released"},
 		{"control-plane lost-ack create keeps the claim, owner releases", rrBeforeRelease(claimed, rrReborn("create", "control-plane", false)), "state: released", "state: released"},
 		{"no-principal lost-ack create keeps the claim, owner releases", rrBeforeRelease(claimed, rrNoPrincipal(rrReborn("create", "human:nobody", false))), "state: released", "state: released"},
 		{"re-created after release", unclaimed, "state: released", "state: provisioned"},

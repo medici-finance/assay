@@ -31,7 +31,7 @@ credentials:
     - after: eff-0003
       action: revoked
       at: "2026-01-01T01:30:01Z"
-cleanup-owner: human:reviewer-a
+cleanup-owner: human:<reviewer-a>
 evidence-kind: runtime-receipt
 cost:
   amount: 1.25
@@ -40,7 +40,7 @@ cost:
 recovery: reconcile-before-retry
 state: released
 ownership:
-  principal: human:reviewer-a
+  principal: human:<reviewer-a>
   claimed-at: "2026-01-01T00:30:00Z"
   retain-until: "2026-01-08T00:00:00Z"
 effects:
@@ -59,7 +59,7 @@ effects:
     idempotency-key: run-0003/claim
     requested-at: "2026-01-01T00:30:00Z"
     outcome: succeeded
-    principal: human:reviewer-a
+    principal: human:<reviewer-a>
     receipt:
       adapter-ref: mock://snapshot/rr-claimed-01
       observed-at: "2026-01-01T00:30:01Z"
@@ -69,7 +69,7 @@ effects:
     idempotency-key: run-0003/release
     requested-at: "2026-01-01T01:30:00Z"
     outcome: succeeded
-    principal: human:reviewer-a
+    principal: human:<reviewer-a>
     receipt:
       adapter-ref: mock://snapshot/rr-claimed-01
       observed-at: "2026-01-01T01:30:01Z"

@@ -86,10 +86,13 @@ func lastPass(events []fact.Event) string {
 	return ""
 }
 
+// reviewer stands in the Reviewed cell for the person who closed the card; the record holds who it was.
+const reviewer = "reviewer"
+
 func approval(e fact.Event, at time.Time) string {
 	s := at.Format(time.DateOnly) + " "
 	if e.Kind == fact.KApproval {
-		return s + "human:reviewer"
+		return s + "human:" + reviewer
 	}
 	s += who(e.By, "")
 	if a := e.Approval; a != nil {
