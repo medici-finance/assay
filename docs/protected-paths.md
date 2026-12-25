@@ -218,8 +218,15 @@ file is refused. An archived brief's Verify table is guarded like any other, wit
 the same round trip anchored on its archive move, and the row's status is read
 from the live or the archived stream README, whichever shows it delivered. Non-regular brief files
 fail closed. The check reads the pull request event and the merge-base history.
-It fails closed when either cannot be read, so the lint job needs full history
-(`fetch-depth: 0`). Outside a pull request it does nothing. Passing it does not
+The merge-base is the base branch as it is now, not the base commit the event
+records (#9756): on the forge's merge commit it is the first parent, which must be
+on the base branch and hold the event's base commit; on any other checkout it is
+the merge-base of `HEAD` and `refs/remotes/origin/<base branch>`. An edit that
+landed on the base branch is therefore not charged to a pull request opened
+earlier, and an edit the pull request makes is judged also after it merged the
+base branch. The check fails closed when any of these cannot be read, so the lint
+job needs full history and the base branch's remote-tracking ref (both come with
+`fetch-depth: 0`). Outside a pull request it does nothing. Passing it does not
 approve anything. The human approval names the merged amendment commit, so it
 follows the merge, and the post-merge checks below still require it.
 

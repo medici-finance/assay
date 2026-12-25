@@ -411,7 +411,7 @@ func rbGuardBase(t *testing.T, f *rbFixture, line string) string {
 	vfCommit(t, f.root, vfMailVerifier)
 	f.write(t, strings.Replace(body, "| 2 | `true && true` |", "| 2 | `true || true` |", 1))
 	vfCommit(t, f.root, vfMailHuman)
-	vePR(t, vfRev(t, f.root, "HEAD"), "")
+	vePR(t, f.root, vfRev(t, f.root, "HEAD"), "")
 	return body
 }
 
@@ -490,7 +490,7 @@ func TestRebaselineGuardRepeat(t *testing.T) {
 		f.path = filepath.Join(f.root, filepath.FromSlash(dst))
 		f.write(t, strings.Replace(body, "| 2 | `true && true` |", "| 2 | `true || true` |", 1))
 		vfCommit(t, f.root, vfMailHuman)
-		vePR(t, vfRev(t, f.root, "HEAD"), "")
+		vePR(t, f.root, vfRev(t, f.root, "HEAD"), "")
 		rbGuardReturns(t, f, body)
 	})
 }

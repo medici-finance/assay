@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path"
 	"path/filepath"
@@ -43,14 +44,33 @@ func veSweep(s string) string {
 // veBump raises the brief-v2 version by one.
 func veBump(s string) string { return strings.Replace(s, "version: 1", "version: 2", 1) }
 
-// vePR points the guard at a pull request with base and body.
-func vePR(t *testing.T, base, body string) {
+// vePR points the guard at a pull request with base and body: the base branch
+// is main, its remote-tracking ref in root is at base, and HEAD is the pull
+// request's own head.
+func vePR(t *testing.T, root, base, body string) {
 	t.Helper()
-	old := verifyEditPRFn
-	verifyEditPRFn = func() (verifyEditPR, bool, string) {
-		return verifyEditPR{BaseSHA: base, Body: body}, true, ""
+	vfGit(t, root, vfMailWorker, "update-ref", "refs/remotes/origin/main", base)
+	veEvent(t, base, vfRev(t, root, "HEAD"), body)
+}
+
+// veEvent points the guard at a pull_request event payload on disk, read the
+// way the lint job reads it.
+func veEvent(t *testing.T, base, head, body string) {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"pull_request": map[string]any{
+		"body": body,
+		"base": map[string]string{"ref": "main", "sha": base},
+		"head": map[string]string{"sha": head},
+	}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { verifyEditPRFn = old })
+	p := filepath.Join(t.TempDir(), "event.json")
+	if err := os.WriteFile(p, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_EVENT_NAME", "pull_request")
+	t.Setenv("GITHUB_EVENT_PATH", p)
 }
 
 const veMarker = "<!-- acceptance-transition: " + vfBriefRel + " -->"
@@ -59,7 +79,7 @@ const veMarker = "<!-- acceptance-transition: " + vfBriefRel + " -->"
 func TestVerifyEditSweepRefused(t *testing.T) {
 	root, base := veFixture(t, "verified")
 	veEdit(t, root, veSweep)
-	vePR(t, base, "Tidy the Verify commands.")
+	vePR(t, root, base, "Tidy the Verify commands.")
 	got := verifyEditGuardProblems(root)
 	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") ||
 		!strings.Contains(got[0], "version:") || !strings.Contains(got[0], veMarker) {
@@ -71,7 +91,7 @@ func TestVerifyEditSweepRefused(t *testing.T) {
 func TestVerifyEditTransitionOK(t *testing.T) {
 	root, base := veFixture(t, "done")
 	veEdit(t, root, func(s string) string { return veBump(veSweep(s)) })
-	vePR(t, base, "Amend the table.\n\n"+veMarker+"\n")
+	vePR(t, root, base, "Amend the table.\n\n"+veMarker+"\n")
 	if got := verifyEditGuardProblems(root); len(got) != 0 {
 		t.Fatalf("a declared transition (version bump + marker) must pass, got %q", got)
 	}
@@ -81,7 +101,7 @@ func TestVerifyEditTransitionOK(t *testing.T) {
 func TestVerifyEditMarkerNoBump(t *testing.T) {
 	root, base := veFixture(t, "implemented")
 	veEdit(t, root, veSweep)
-	vePR(t, base, veMarker)
+	vePR(t, root, base, veMarker)
 	got := verifyEditGuardProblems(root)
 	if len(got) != 1 || !strings.Contains(got[0], "version:") || strings.Contains(got[0], "pull request body line") {
 		t.Fatalf("a marker without a version bump must be refused for the bump alone, got %q", got)
@@ -92,7 +112,7 @@ func TestVerifyEditMarkerNoBump(t *testing.T) {
 func TestVerifyEditBumpNoMarker(t *testing.T) {
 	root, base := veFixture(t, "verified")
 	veEdit(t, root, func(s string) string { return veBump(veSweep(s)) })
-	vePR(t, base, "")
+	vePR(t, root, base, "")
 	got := verifyEditGuardProblems(root)
 	if len(got) != 1 || !strings.Contains(got[0], veMarker) || strings.Contains(got[0], "(base 1, head 2)") {
 		t.Fatalf("a bump without the marker must be refused for the marker alone, got %q", got)
@@ -102,7 +122,7 @@ func TestVerifyEditBumpNoMarker(t *testing.T) {
 func TestVerifyEditUndelivered(t *testing.T) {
 	root, base := veFixture(t, "in-progress")
 	veEdit(t, root, veSweep)
-	vePR(t, base, "")
+	vePR(t, root, base, "")
 	if got := verifyEditGuardProblems(root); len(got) != 0 {
 		t.Fatalf("an undelivered brief's table is not yet accepted, got %q", got)
 	}
@@ -111,7 +131,7 @@ func TestVerifyEditUndelivered(t *testing.T) {
 func TestVerifyEditOtherSections(t *testing.T) {
 	root, base := veFixture(t, "verified")
 	veEdit(t, root, func(s string) string { return strings.Replace(s, "Gate: model.", "Gate: model. Note.", 1) })
-	vePR(t, base, "")
+	vePR(t, root, base, "")
 	if got := verifyEditGuardProblems(root); len(got) != 0 {
 		t.Fatalf("an edit outside the Verify section must pass, got %q", got)
 	}
@@ -124,7 +144,7 @@ func TestVerifyEditRoundTrip(t *testing.T) {
 	veEdit(t, root, func(s string) string {
 		return strings.Replace(s, "| 1 | `true --quiet` | exit 0 |", "| 1 | `true` | exit 0 |", 1)
 	})
-	vePR(t, base, "")
+	vePR(t, root, base, "")
 	if got := verifyEditGuardProblems(root); len(got) != 0 {
 		t.Fatalf("a byte-identical return to the delivered table must pass, got %q", got)
 	}
@@ -140,7 +160,9 @@ func TestVerifyEditFailsClosed(t *testing.T) {
 		t.Fatalf("an unreadable pull request event must fail closed, got %q", got)
 	}
 	root, _ := veFixture(t, "verified")
-	vePR(t, "0000000000000000000000000000000000000001", "")
+	vfGit(t, root, vfMailWorker, "update-ref", "refs/remotes/origin/main", "HEAD")
+	verifyEditPRFn = verifyEditPRFromEvent
+	veEvent(t, "0000000000000000000000000000000000000001", vfRev(t, root, "HEAD"), "")
 	if got := verifyEditGuardProblems(root); len(got) != 1 || !strings.Contains(got[0], "failing closed") {
 		t.Fatalf("an unreadable base commit must fail closed, got %q", got)
 	}
@@ -155,20 +177,27 @@ func TestVerifyEditOffPullRequest(t *testing.T) {
 
 func TestVerifyEditEventPayload(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "event.json")
-	if err := os.WriteFile(p, []byte(`{"pull_request":{"body":"b","base":{"sha":"abc123"}}}`), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte(`{"pull_request":{"body":"b","base":{"ref":"main","sha":"abc123"},"head":{"sha":"def456"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GITHUB_EVENT_NAME", "pull_request")
 	t.Setenv("GITHUB_EVENT_PATH", p)
 	pr, on, why := verifyEditPRFromEvent()
-	if !on || why != "" || pr.BaseSHA != "abc123" || pr.Body != "b" {
+	if !on || why != "" || pr.BaseRef != "main" || pr.BaseSHA != "abc123" || pr.HeadSHA != "def456" || pr.Body != "b" {
 		t.Fatalf("payload read: pr=%+v on=%v why=%q", pr, on, why)
 	}
-	if err := os.WriteFile(p, []byte(`{"pull_request":{"body":"b"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, on, why := verifyEditPRFromEvent(); !on || why == "" {
-		t.Fatalf("a payload with no base commit must fail closed, got on=%v why=%q", on, why)
+	for _, raw := range []string{
+		`{"pull_request":{"body":"b"}}`,
+		`{"pull_request":{"base":{"ref":"main"},"head":{"sha":"def456"}}}`,
+		`{"pull_request":{"base":{"sha":"abc123"},"head":{"sha":"def456"}}}`,
+		`{"pull_request":{"base":{"ref":"main","sha":"abc123"}}}`,
+	} {
+		if err := os.WriteFile(p, []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, on, why := verifyEditPRFromEvent(); !on || why == "" {
+			t.Fatalf("payload %s lacks a base commit, base branch or head commit and must fail closed, got on=%v why=%q", raw, on, why)
+		}
 	}
 }
 
@@ -231,7 +260,7 @@ func TestVerifyEditMoveRefused(t *testing.T) {
 			veMove(t, root, "brief-01-moved.md")
 			veWrite(t, root, "docs/streams/vf/brief-01-moved.md", raw)
 			vfCommit(t, root, vfMailWorker)
-			vePR(t, base, c.body)
+			vePR(t, root, base, c.body)
 			if got := verifyEditGuardProblems(root); !veHasPathChange(got) {
 				t.Fatalf("moving a delivered row's brief file must be refused, got %q", got)
 			}
@@ -245,7 +274,7 @@ func TestVerifyEditDeleteAddRefused(t *testing.T) {
 		root, base := veFixture(t, "done")
 		vfGit(t, root, vfMailWorker, "rm", "-q", vfBriefRel)
 		vfCommit(t, root, vfMailWorker)
-		vePR(t, base, "")
+		vePR(t, root, base, "")
 		if got := verifyEditGuardProblems(root); !veHasPathChange(got) {
 			t.Fatalf("removing a delivered row's brief file must be refused, got %q", got)
 		}
@@ -254,7 +283,7 @@ func TestVerifyEditDeleteAddRefused(t *testing.T) {
 		root, base := veFixture(t, "implemented")
 		veWrite(t, root, "docs/streams/vf/brief-01-other.md", veSweep(veRead(t, root)))
 		vfCommit(t, root, vfMailWorker)
-		vePR(t, base, "")
+		vePR(t, root, base, "")
 		if got := verifyEditGuardProblems(root); !veHasPathChange(got) {
 			t.Fatalf("adding a second file for a delivered row must be refused, got %q", got)
 		}
@@ -266,7 +295,7 @@ func TestVerifyEditDeleteAddRefused(t *testing.T) {
 		vfCommit(t, root, vfMailWorker)
 		veWrite(t, root, vfBriefRel, veSweep(raw))
 		vfCommit(t, root, vfMailWorker)
-		vePR(t, base, "")
+		vePR(t, root, base, "")
 		got := verifyEditGuardProblems(root)
 		if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
 			t.Fatalf("a delete then re-add carrying a sweep must be refused, got %q", got)
@@ -288,7 +317,7 @@ func TestVerifyEditOddNameRefused(t *testing.T) {
 	}
 	veWrite(t, root, rel, veSweep(string(raw)))
 	vfCommit(t, root, vfMailWorker)
-	vePR(t, base, "")
+	vePR(t, root, base, "")
 	got := verifyEditGuardProblems(root)
 	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") || !strings.Contains(got[0], odd) {
 		t.Fatalf("a sweep of a delivered brief with a quoted or spaced name must be refused, got %q", got)
@@ -308,7 +337,7 @@ func TestVerifyEditRevertDeclinedOK(t *testing.T) {
 	veEdit(t, root, func(s string) string { return strings.Replace(veT2(s), "version: 2", "version: 3", 1) }) // link 2, declined
 	base := vfRev(t, root, "HEAD")
 	veEdit(t, root, func(string) string { return t1 })
-	vePR(t, base, "")
+	vePR(t, root, base, "")
 	if got := verifyEditGuardProblems(root); len(got) != 0 {
 		t.Fatalf("reverting a declined link to the accepted (T1, v2) must pass, got %q", got)
 	}
@@ -323,7 +352,7 @@ func TestVerifyEditSupersededRefused(t *testing.T) {
 	veEdit(t, root, veT2) // a stray unlinked edit at v2
 	base := vfRev(t, root, "HEAD")
 	veEdit(t, root, func(string) string { return veBump(t0) }) // T0 at v2
-	vePR(t, base, "")
+	vePR(t, root, base, "")
 	got := verifyEditGuardProblems(root)
 	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
 		t.Fatalf("returning to the superseded T0 at v2 must be refused, got %q", got)
@@ -349,7 +378,7 @@ func TestVerifyEditSubdirRoot(t *testing.T) {
 	vfCommit(t, outer, vfMailVerifier)
 	base := vfRev(t, outer, "HEAD")
 	veEdit(t, sub, veSweep)
-	vePR(t, base, "")
+	vePR(t, sub, base, "")
 	got := verifyEditGuardProblems(sub)
 	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
 		t.Fatalf("a --root below the repository top must still be guarded, got %q", got)
@@ -391,7 +420,7 @@ func TestVerifyEditLatestDelivery(t *testing.T) {
 			veStatus(t, root, "in-progress", "verified")
 			base := vfRev(t, root, "HEAD")
 			veEdit(t, root, func(string) string { return t0 })
-			vePR(t, base, "")
+			vePR(t, root, base, "")
 			got := verifyEditGuardProblems(root)
 			if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
 				t.Fatalf("a return to the table of an earlier delivery must be refused, got %q", got)
@@ -437,7 +466,7 @@ func TestVerifyEditArchiveMoveOK(t *testing.T) {
 	t.Run("done-dir", func(t *testing.T) {
 		root, base := veFixture(t, "done")
 		veArchive(t, root, "docs/streams/vf/done/brief-01-flip.md", nil)
-		vePR(t, base, "")
+		vePR(t, root, base, "")
 		if got := verifyEditGuardProblems(root); len(got) != 0 {
 			t.Fatalf("an unchanged done brief moved to <stream>/done/ must pass, got %q", got)
 		}
@@ -445,7 +474,7 @@ func TestVerifyEditArchiveMoveOK(t *testing.T) {
 	t.Run("archive-stream", func(t *testing.T) {
 		root, base := veFixture(t, "done")
 		veArchiveStream(t, root)
-		vePR(t, base, "")
+		vePR(t, root, base, "")
 		if got := verifyEditGuardProblems(root); len(got) != 0 {
 			t.Fatalf("an unchanged all-done stream moved to docs/archive/ must pass, got %q", got)
 		}
@@ -468,7 +497,7 @@ func TestVerifyEditArchiveEditRefused(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root, base := veFixture(t, "done")
 			veArchive(t, root, c.dst, c.edit)
-			vePR(t, base, c.body)
+			vePR(t, root, base, c.body)
 			if got := verifyEditGuardProblems(root); !veHasPathChange(got) {
 				t.Fatalf("an archive move that is not byte-identical to an approved place must be refused, got %q", got)
 			}
@@ -484,7 +513,7 @@ func TestVerifyEditArchivedSweepRefused(t *testing.T) {
 		base := vfRev(t, root, "HEAD")
 		veWrite(t, root, "docs/streams/vf/done/brief-01-flip.md", veSweep(string(veReadAt(t, root, "docs/streams/vf/done/brief-01-flip.md"))))
 		vfCommit(t, root, vfMailWorker)
-		vePR(t, base, "")
+		vePR(t, root, base, "")
 		got := verifyEditGuardProblems(root)
 		if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
 			t.Fatalf("a sweep of an archived delivered brief must be refused, got %q", got)
@@ -496,7 +525,7 @@ func TestVerifyEditArchivedSweepRefused(t *testing.T) {
 		base := vfRev(t, root, "HEAD")
 		veWrite(t, root, "docs/archive/vf/brief-01-flip.md", veSweep(string(veReadAt(t, root, "docs/archive/vf/brief-01-flip.md"))))
 		vfCommit(t, root, vfMailWorker)
-		vePR(t, base, "")
+		vePR(t, root, base, "")
 		got := verifyEditGuardProblems(root)
 		if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
 			t.Fatalf("a sweep of a brief in an archived stream must be refused, got %q", got)
@@ -539,7 +568,7 @@ func TestVerifyEditNonRegularRefused(t *testing.T) {
 		veLink(t, root, "tables/a.md")
 		base := vfRev(t, root, "HEAD")
 		veLink(t, root, "tables/b.md")
-		vePR(t, base, "")
+		vePR(t, root, base, "")
 		if got := verifyEditGuardProblems(root); !isMode(got) {
 			t.Fatalf("a delivered brief that is a symbolic link must fail closed, got %q", got)
 		}
@@ -548,7 +577,7 @@ func TestVerifyEditNonRegularRefused(t *testing.T) {
 		root, base := veFixture(t, "verified")
 		veWrite(t, root, "docs/streams/vf/tables/b.md", veSweep(veRead(t, root)))
 		veLink(t, root, "tables/b.md")
-		vePR(t, base, veMarker)
+		vePR(t, root, base, veMarker)
 		if got := verifyEditGuardProblems(root); !isMode(got) {
 			t.Fatalf("a pull request that makes a delivered brief a symbolic link must fail closed, got %q", got)
 		}
@@ -576,7 +605,7 @@ func TestVerifyEditArchivedRevertOK(t *testing.T) {
 			veEditAt(t, root, c.dst, func(s string) string { return strings.Replace(veT2(s), "version: 2", "version: 3", 1) }) // link 2, declined
 			base := vfRev(t, root, "HEAD")
 			veEditAt(t, root, c.dst, func(string) string { return t1 })
-			vePR(t, base, "")
+			vePR(t, root, base, "")
 			if got := verifyEditGuardProblems(root); len(got) != 0 {
 				t.Fatalf("reverting a declined link on an archived brief must pass, got %q", got)
 			}
@@ -593,9 +622,162 @@ func TestVerifyEditArchivedNameReuse(t *testing.T) {
 	vfCommit(t, root, vfMailWorker)
 	base := vfRev(t, root, "HEAD")
 	veEditAt(t, root, "docs/archive/vf/brief-01-flip.md", veSweep)
-	vePR(t, base, "")
+	vePR(t, root, base, "")
 	got := verifyEditGuardProblems(root)
 	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
 		t.Fatalf("an archived delivered brief must stay guarded when a live stream reuses its name, got %q", got)
 	}
+}
+
+// veOldBase lays a delivered brief (vf/01), then lets main take a Verify edit
+// of it after the pull request's base: the shape of #9756. It returns the
+// root, on branch pr at the old base, and that base; main's tip is the
+// remote-tracking main.
+func veOldBase(t *testing.T) (root, base string) {
+	t.Helper()
+	root, base = veFixture(t, "verified")
+	vfGit(t, root, vfMailWorker, "branch", "pr")
+	veEdit(t, root, veSweep)
+	vfGit(t, root, vfMailWorker, "update-ref", "refs/remotes/origin/main", "HEAD")
+	vfGit(t, root, vfMailWorker, "checkout", "-q", "pr")
+	return root, base
+}
+
+// veMergeRef checks out the forge's merge of the current commit: first parent
+// the remote-tracking main, second parent the pull request's head. It returns
+// that head.
+func veMergeRef(t *testing.T, root string) (head string) {
+	t.Helper()
+	head = vfRev(t, root, "HEAD")
+	vfGit(t, root, vfMailWorker, "checkout", "-q", "--detach", "refs/remotes/origin/main")
+	vfGit(t, root, vfMailWorker, "merge", "-q", "--no-ff", "-m", "merge ref", head)
+	return head
+}
+
+// veNote edits the Verify section away from the row veSweep rewrites, so both
+// edits merge.
+func veNote(s string) string {
+	return strings.Replace(s, "\n## Evidence", "\nThe table was edited.\n\n## Evidence", 1)
+}
+
+// veRefused reports one problem naming the delivered brief's undeclared edit.
+func veRefused(got []string) bool {
+	return len(got) == 1 && strings.Contains(got[0], vfBriefRel) && strings.Contains(got[0], "without an acceptance transition")
+}
+
+// regression: #9756
+func TestVerifyEditMainsEditOK(t *testing.T) {
+	for _, merged := range []bool{false, true} {
+		name := "merge-ref"
+		if merged {
+			name = "merged-main-head"
+		}
+		t.Run(name, func(t *testing.T) {
+			root, base := veOldBase(t)
+			veWrite(t, root, "docs/note.md", "note\n")
+			vfCommit(t, root, vfMailWorker)
+			var head string
+			if merged {
+				vfGit(t, root, vfMailWorker, "merge", "-q", "--no-ff", "-m", "merge main", "refs/remotes/origin/main")
+				head = vfRev(t, root, "HEAD")
+			} else {
+				head = veMergeRef(t, root)
+			}
+			veEvent(t, base, head, "")
+			if got := verifyEditGuardProblems(root); len(got) != 0 {
+				t.Fatalf("main's own Verify edit must not be charged to a pull request with an older base, got %q", got)
+			}
+		})
+	}
+}
+
+func TestVerifyEditOldBaseRefused(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		merged, atMerge bool // the branch merged main; the checkout is the merge ref
+	}{
+		{"merge-ref", false, true},
+		{"merge-ref-after-main", true, true},
+		{"head", false, false},
+		{"head-after-main", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, base := veOldBase(t)
+			veEdit(t, root, veNote)
+			if c.merged {
+				vfGit(t, root, vfMailWorker, "merge", "-q", "--no-ff", "-m", "merge main", "refs/remotes/origin/main")
+			}
+			head := vfRev(t, root, "HEAD")
+			if c.atMerge {
+				veMergeRef(t, root)
+			}
+			veEvent(t, base, head, "")
+			if got := verifyEditGuardProblems(root); !veRefused(got) {
+				t.Fatalf("the pull request's own undeclared Verify edit must be refused, got %q", got)
+			}
+		})
+	}
+}
+
+func TestVerifyEditMergeRefClosed(t *testing.T) {
+	closed := func(t *testing.T, root, want string) {
+		t.Helper()
+		got := verifyEditGuardProblems(root)
+		if len(got) != 1 || !strings.Contains(got[0], "failing closed") || !strings.Contains(got[0], want) {
+			t.Fatalf("want one fail-closed problem naming %q, got %q", want, got)
+		}
+	}
+	t.Run("parents-cut", func(t *testing.T) {
+		// A depth-1 checkout: HEAD's parents are not in the clone.
+		root, base := veOldBase(t)
+		veEdit(t, root, veNote)
+		head := veMergeRef(t, root)
+		vfGit(t, root, vfMailWorker, "branch", "merge-ref")
+		clone := filepath.Join(t.TempDir(), "clone")
+		vfGit(t, root, vfMailWorker, "clone", "-q", "--depth=1", "--branch=merge-ref", "file://"+filepath.ToSlash(root), clone)
+		vfGit(t, clone, vfMailWorker, "fetch", "-q", "--depth=1", "origin", "+refs/remotes/origin/main:refs/remotes/origin/main")
+		veEvent(t, base, head, "")
+		closed(t, clone, "is not readable")
+	})
+	t.Run("parents-unreadable", func(t *testing.T) {
+		root, _ := veOldBase(t)
+		v := verifyEditRepo{r: coverageRepo{root: root}}
+		tree := vfRev(t, root, "HEAD^{tree}")
+		for _, id := range []string{tree, "0000000000000000000000000000000000000001"} {
+			if got, ok := v.parents(id); ok {
+				t.Fatalf("%s is not a readable commit, so its parents must not read as known, got %q", id, got)
+			}
+		}
+	})
+	t.Run("no-base-branch", func(t *testing.T) {
+		root, base := veOldBase(t)
+		head := veMergeRef(t, root)
+		vfGit(t, root, vfMailWorker, "update-ref", "-d", "refs/remotes/origin/main")
+		veEvent(t, base, head, "")
+		closed(t, root, "refs/remotes/origin/main")
+	})
+	t.Run("parent-off-base", func(t *testing.T) {
+		// A merge whose first parent already carries the edit, off the base
+		// branch: measured from that parent the edit would not show.
+		root, base := veOldBase(t)
+		head := vfRev(t, root, "refs/remotes/origin/main")
+		vfGit(t, root, vfMailWorker, "update-ref", "refs/remotes/origin/main", base)
+		veEdit(t, root, veNote)
+		vfGit(t, root, vfMailWorker, "merge", "-q", "--no-ff", "-m", "crafted", head)
+		veEvent(t, base, head, "")
+		closed(t, root, "first parent")
+	})
+	t.Run("parent-behind-event", func(t *testing.T) {
+		// The first parent is on the base branch but older than the event's
+		// base commit.
+		root, _ := veOldBase(t)
+		tip := vfRev(t, root, "refs/remotes/origin/main")
+		vfGit(t, root, vfMailWorker, "update-ref", "refs/remotes/origin/main", "HEAD")
+		veWrite(t, root, "docs/note.md", "note\n")
+		vfCommit(t, root, vfMailWorker)
+		head := veMergeRef(t, root)
+		vfGit(t, root, vfMailWorker, "update-ref", "refs/remotes/origin/main", tip)
+		veEvent(t, tip, head, "")
+		closed(t, root, "event's base commit")
+	})
 }
