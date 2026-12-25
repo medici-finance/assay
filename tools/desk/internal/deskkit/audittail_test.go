@@ -130,6 +130,18 @@ func TestLastEntryThreeStates(t *testing.T) {
 		}
 	})
 
+	t.Run("malformed final line with an older segment behind it", func(t *testing.T) {
+		dir := setup(t)
+		plantLedger(t, dir, "audit.jsonl."+time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02"), 3, "segment")
+		if err := Log(Entry{Tool: "deskpost", Verb: "comment", Result: ResultDisabled}); err != nil {
+			t.Fatalf("Log: %v", err)
+		}
+		appendLine(t, dir, "{not json")
+		if e, ok := LastEntry(); ok {
+			t.Fatalf("a malformed final line must be ok=false, but an older segment answered with %q", e.Detail)
+		}
+	})
+
 	t.Run("empty live file after rotation reads the newest segment", func(t *testing.T) {
 		dir := setup(t)
 		plantLedger(t, dir, "audit.jsonl."+time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02"), 3, "segment")

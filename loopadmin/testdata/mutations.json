@@ -339,8 +339,8 @@
     "test": "TestRunnerNoAliasing",
     "why": "A6: hand the adapter the recorded request",
     "file": "runner/client.go",
-    "old": "rec, aerr := c.adapter.Start(ctx, req.clone())",
-    "new": "rec, aerr := c.adapter.Start(ctx, req)"
+    "old": "rec, aerr := c.adapter.Start(launchContext, req.clone())",
+    "new": "rec, aerr := c.adapter.Start(launchContext, req)"
   },
   {
     "test": "TestRunnerNoAliasing",
@@ -1249,8 +1249,8 @@
     "test": "TestRunnerNoAliasingRecord",
     "why": "A6: share the extension map with the caller",
     "file": "runner/clone.go",
-    "old": "\tif r.Extensions != nil {",
-    "new": "\tif false {"
+    "old": "r.Extensions = cloneExt(r.Extensions)",
+    "new": "_ = cloneExt"
   },
   {
     "test": "TestRunnerNoAliasingRecord",
@@ -1284,8 +1284,8 @@
     "test": "TestRunnerNoAliasingRecord",
     "why": "A6: hand the adapter the recorded request",
     "file": "runner/client.go",
-    "old": "c.adapter.Start(ctx, req.clone())",
-    "new": "c.adapter.Start(ctx, req)"
+    "old": "c.adapter.Start(launchContext, req.clone())",
+    "new": "c.adapter.Start(launchContext, req)"
   },
   {
     "test": "TestRunnerNoAliasingRecord",
@@ -1585,8 +1585,8 @@
     "test": "TestRunnerCustodyBoundary",
     "why": "graph-execution/26: report an uncertain cleanup to custody as clean",
     "file": "process/run.go",
-    "old": "finishErr = admission.Finish(!uncertain)",
-    "new": "finishErr = admission.Finish(true)"
+    "old": "finishErr := admission.Finish(!uncertain)",
+    "new": "finishErr := admission.Finish(true)"
   },
   {
     "test": "TestRunnerCustodyBoundary",

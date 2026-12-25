@@ -23,7 +23,7 @@
       "name": "never compute an expiry on the plain read (a live override prints expires=n/a)",
       "file": "cmd/deskroster/width.go",
       "old": "\treturn reserve, sourceLabel, updated.Add(deskkit.WidthTTL).UTC().Format(time.RFC3339)",
-      "new": "\treturn reserve, sourceLabel, \"n/a\""
+      "new": "\t_ = updated\n\treturn reserve, sourceLabel, \"n/a\""
     },
     {
       "name": "treat a decayed entry as live on the plain read (a lapsed width keeps printing set-by)",
