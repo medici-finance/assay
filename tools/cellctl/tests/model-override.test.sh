@@ -27,6 +27,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The binary under test. $CELLCTL lets the SAME suite run against either implementation
 # (the bash oracle, the default, or the Go port) — desk-containers/10.
 CELLCTL="${CELLCTL:-$HERE/../testdata/cellctl-shell-oracle.sh}"; [[ "$CELLCTL" == /* ]] || CELLCTL="$PWD/$CELLCTL"
+# is_shell_impl: is the implementation under test the shell oracle? A row whose expected behaviour a
+# recorded change gave the Go binary alone states both expectations, one per implementation.
+is_shell_impl(){ [[ "$(head -c2 "$CELLCTL" 2>/dev/null)" == '#!' ]]; }
 # Fail closed before the EXIT trap: on bash 3.2 `cd ""` succeeds, so a failed mktemp
 # must never leave T at the caller's directory for the trap to delete (#6161).
 made="$(mktemp -d "${TMPDIR:-/tmp}/cellctl-override.XXXXXX")" || exit 1
@@ -109,7 +112,10 @@ assert "an explicit --model beats the env form" 'grep -q "model=sonnet (override
 echo "[desk: missing --model value is a usage error]"
 out="$(DRY_RUN=1 "$CELLCTL" desk house-cell the-desk --model 2>&1)" && rc=0 || rc=$?
 assert "--model with no value is refused (non-zero exit)" '[[ $rc -ne 0 ]]'
-assert "the refusal names --model" 'grep -q -- "--model needs a value" <<<"$out"'
+# A missing flag value is a parse failure in the Go binary, in the parser's own words: accepted in
+# docs/streams/decisions/DR-cellctl-cobra.md, listed as desk-refusals/6 in docs/cellctl-cli-compat.md.
+if is_shell_impl; then missing_value="--model needs a value"; else missing_value="cellctl: flag needs an argument: --model"; fi
+assert "the refusal names --model" 'grep -qF -- "$missing_value" <<<"$out"'
 
 # ---------------------------------------------------------------- desk: the-desk + Opus override
 echo "[desk: Opus override refused on the-desk]"

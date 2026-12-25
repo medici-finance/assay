@@ -53,29 +53,73 @@ func TestReg6175ProviderSuite(t *testing.T) {
 	cellctlSuiteFloor(t, "tools/cellctl/tests/provider.test.sh")
 }
 
+// The five suites below had rows red against the Go binary, or against both implementations, that
+// no run showed (#6185). Each is held to the oracle here and to the Go binary by its
+// Test...ShellSuite twin in tools/desk/cmd/cellctl; where a recorded change gave the binary alone a
+// new behaviour, the suite states both expectations and names that change.
+
+// TestReg6185CellSetSuite holds cell-set.test.sh to the oracle.
+//
+// regression: #6185
+func TestReg6185CellSetSuite(t *testing.T) {
+	cellctlSuiteFloor(t, "tools/cellctl/tests/cell-set.test.sh")
+}
+
+// TestReg6185HerdrOrcaLaunchSuite holds herdr-orca-launch.test.sh to the oracle.
+//
+// regression: #6185
+func TestReg6185HerdrOrcaLaunchSuite(t *testing.T) {
+	cellctlSuiteFloor(t, "tools/cellctl/tests/herdr-orca-launch.test.sh")
+}
+
+// TestReg6185HouseCellSuite holds house-cell.test.sh to the oracle.
+//
+// regression: #6185
+func TestReg6185HouseCellSuite(t *testing.T) {
+	cellctlSuiteFloor(t, "tools/cellctl/tests/house-cell.test.sh")
+}
+
+// TestReg6185ModelOverrideSuite holds model-override.test.sh to the oracle.
+//
+// regression: #6185
+func TestReg6185ModelOverrideSuite(t *testing.T) {
+	cellctlSuiteFloor(t, "tools/cellctl/tests/model-override.test.sh")
+}
+
+// TestReg6185RootDriftSuite holds root-drift.test.sh to the oracle. Its boot rows ran only where
+// the calling shell carried CLAUDE_CONFIG_DIR, which this environment does not.
+//
+// regression: #6185
+func TestReg6185RootDriftSuite(t *testing.T) {
+	cellctlSuiteFloor(t, "tools/cellctl/tests/root-drift.test.sh")
+}
+
 // cellctlSuiteRunners names, for each tools/cellctl/tests suite a `go test` runs, every test that
 // runs it, as "<package dir>:<TestName>". The named function must exist in that package and name
 // the suite in a string literal inside its own body.
 var cellctlSuiteRunners = map[string][]string{
+	"cell-set.test.sh":           {"tools/desk/internal/regression:TestReg6185CellSetSuite", "tools/desk/cmd/cellctl:TestCellSetShellSuite"},
 	"down.test.sh":               {"tools/desk/cmd/cellctl:TestDownShellSuite"},
 	"gen-shims-gh-token.test.sh": {"tools/desk/internal/regression:TestReg1145ShimCredential"},
 	"harness.test.sh":            {"tools/desk/internal/regression:TestReg6175HarnessSuite", "tools/desk/cmd/cellctl:TestHarnessShellSuite"},
+	"herdr-orca-launch.test.sh":  {"tools/desk/internal/regression:TestReg6185HerdrOrcaLaunchSuite", "tools/desk/cmd/cellctl:TestHerdrOrcaLaunchShellSuite"},
+	"house-cell.test.sh":         {"tools/desk/internal/regression:TestReg6185HouseCellSuite", "tools/desk/cmd/cellctl:TestHouseCellShellSuite"},
+	"model-override.test.sh":     {"tools/desk/internal/regression:TestReg6185ModelOverrideSuite", "tools/desk/cmd/cellctl:TestModelOverrideShellSuite"},
 	"parity.test.sh":             {"tools/desk/cmd/cellctl:TestShellOracleParity", "tools/desk/cmd/cellctl:TestParityRunsUnderSh"},
 	"provider.test.sh":           {"tools/desk/internal/regression:TestReg6175ProviderSuite", "tools/desk/cmd/cellctl:TestProviderShellSuite"},
 	"review-desk-alias.test.sh":  {"tools/desk/cmd/cellctl:TestReviewDeskAliasShellSuite"},
 	"role-context.test.sh":       {"tools/desk/cmd/cellctl:TestRoleContextShellSuite"},
+	"root-drift.test.sh":         {"tools/desk/internal/regression:TestReg6185RootDriftSuite", "tools/desk/cmd/cellctl:TestRootDriftShellSuite"},
 	"scrubbed-cell.test.sh":      {"tools/desk/cmd/cellctl:TestScrubbedCellShellSuite"},
 }
 
 // unrunCellctlSuites is every suite no `go test` runs yet. It only shrinks: a suite leaves it in
 // the PR that gives it a runner, and a new suite gets a runner instead of an entry. The
-// thirteen below, and the red rows a first run of them showed, are tracked in #6185.
+// eight below passed against both implementations in the first run of them (#6185).
 var unrunCellctlSuites = map[string]bool{
-	"cell-set.test.sh": true, "cockpit.test.sh": true, "container-cell.test.sh": true,
-	"desk-worktree-merge.test.sh": true, "gitlab-fetch-cred.test.sh": true,
-	"herdr-orca-launch.test.sh": true, "house-cell.test.sh": true, "model-namespace.test.sh": true,
-	"model-override.test.sh": true, "model-pin.test.sh": true,
-	"postgres-verify.test.sh": true, "root-drift.test.sh": true, "version-stamp.test.sh": true,
+	"cockpit.test.sh": true, "container-cell.test.sh": true, "desk-worktree-merge.test.sh": true,
+	"gitlab-fetch-cred.test.sh": true, "model-namespace.test.sh": true, "model-pin.test.sh": true,
+	"postgres-verify.test.sh": true, "version-stamp.test.sh": true,
 }
 
 // cellctlSuiteFaults returns one line per suite in suites that no runner covers or that sits in
