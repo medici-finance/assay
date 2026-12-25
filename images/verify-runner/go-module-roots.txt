@@ -22,3 +22,4 @@ tools/plugindrift
 tools/skillslint
 tools/winparity
 # not provisioned: deskd — it requires this repository's own tools/desk module by version from the public proxy, which the cluster stager still refuses under the repository owner; the host-only public proof does not provision deskd in this lane.
+# not provisioned: verifyctl — the controller's Kubernetes client libraries would add several hundred megabytes to the image and no Verify row builds this module yet; its own workflow tests it.

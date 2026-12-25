@@ -1,0 +1,71 @@
+# Records are written here first. With an App this volume also holds the last commit of the
+# records repository that was audited. Replacing it forgets that commit, and with it the
+# proof that nothing published before was removed.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: verify-records, namespace: verify-control}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: verifyctl, namespace: verify-control}
+spec:
+  replicas: 0
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: verifyctl}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: verifyctl}}
+    spec:
+      serviceAccountName: verifyctl
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: verifyctl
+          image: registry.example/verify/verifyctl@sha256:0000000000000000000000000000000000000000000000000000000000000000 # replace
+          command: [/usr/local/bin/verifyctl, controller]
+          args:
+            - -namespace=verify-checks
+            - -records=/records
+            - -signing-key=/run/signing-key/key.pem
+            # Replace: addresses that are up and that a witness must not reach. Keep the API server.
+            - -probe-targets=kubernetes.default.svc.replace-with-its-ip:443
+            # To let the controller find its own work, add:
+            # - -poll-repos=<owner>/<repository>
+            # - -source-repos=<owner>/<repository> # others that checks read beside the polled ones
+            # - -mirror=/mirror
+            # - -images=runner=<registry>/runner@sha256:<digest>
+          ports: [{name: health, containerPort: 8081}]
+          # Alive means only that the process answers; a restart mends nothing else.
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          # Not ready also means that results cannot be published; the answer says which.
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 1Gi, ephemeral-storage: 3Gi} # git unpacks a repository's history
+          volumeMounts:
+            - {name: records, mountPath: /records}
+            - {name: mirror, mountPath: /mirror}
+            - {name: signing-key, mountPath: /run/signing-key, readOnly: true}
+      volumes:
+        - name: records
+          persistentVolumeClaim: {claimName: verify-records}
+        - name: mirror # rebuilt from the forge when lost
+          emptyDir: {sizeLimit: 2Gi} # twice -mirror-limit, which is watched and not exact
+        - name: signing-key
+          secret: {secretName: verifyctl-signing-key, defaultMode: 0440}
