@@ -8,13 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
@@ -51,23 +52,18 @@ func AnyConverted(root string) bool {
 
 // AnyConvertedAt is AnyConverted for a commit instead of the working tree.
 func AnyConvertedAt(root, rev string) (bool, error) {
-	cmd := exec.Command("git", "-C", root, "ls-tree", "-d", "--name-only", rev+":"+streams, "--")
-	out, err := cmd.Output()
+	repo, err := gitcore.Open(root)
 	if err != nil {
-		return false, fmt.Errorf("list %s at %s: %w", streams, rev, err)
+		return false, err
 	}
-	var ask []string
-	for _, s := range strings.Fields(string(out)) {
-		ask = append(ask, streams+"/"+s+"/"+records)
-	}
-	if len(ask) == 0 {
-		return false, nil
-	}
-	out, err = exec.Command("git", append([]string{"-C", root, "ls-tree", "-d", "--name-only", rev, "--"}, ask...)...).Output()
+	all, err := repo.TreeEntries(rev, true, false)
 	if err != nil {
-		return false, fmt.Errorf("list records at %s: %w", rev, err)
+		return false, fmt.Errorf("list the files at %s: %w", rev, err)
 	}
-	return len(strings.TrimSpace(string(out))) > 0, nil
+	return slices.ContainsFunc(all, func(e gitcore.TreeEntry) bool {
+		p := strings.Split(e.Path, "/")
+		return len(p) > 4 && p[0]+"/"+p[1] == streams && p[3] == records
+	}), nil
 }
 
 // Stream names the stream a repository path lies in, or "".

@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -87,21 +88,27 @@ func runFlip(args []string, options childOptions) error {
 	}
 
 	// The worktree: its own toplevel, on a named branch that is not the base.
-	top, err := gitOut(abs, "rev-parse", "--show-toplevel")
+	top, err := gitcore.Toplevel(abs)
 	if err != nil {
 		return deskkit.Unverifiable("flip: --root is not a git worktree", err)
 	}
 	if !samePath(top, abs) {
 		return deskkit.Refused("flip: --root must be the worktree's toplevel (" + top + ")")
 	}
-	branch, err := gitOut(abs, "symbolic-ref", "-q", "--short", "HEAD")
+	repo, err := gitcore.Open(abs)
+	if err != nil {
+		return deskkit.Unverifiable("flip: cannot read the git worktree", err)
+	}
+	branch, err := repo.SymbolicRefShortHEAD()
 	if err != nil || branch == "" {
 		return deskkit.Refused("flip: HEAD is detached — check out a branch for the flip PR first")
 	}
 	if branch == "main" || branch == "master" || branch == *base {
 		return deskkit.Refused("flip: refusing to commit on " + branch + " — the flip lands on a branch and reaches " + *base + " by a reviewed PR")
 	}
-	if _, err := gitOut(abs, "diff", "--cached", "--quiet"); err != nil {
+	if staged, err := repo.HasStagedChanges(); err != nil {
+		return deskkit.Unverifiable("flip: cannot read what is staged", err)
+	} else if staged {
 		return deskkit.Refused("flip: the index has staged changes — the flip commit carries its own change alone")
 	}
 	// Freeze the explicit branch's offline tip across both checks. Already-landed
@@ -182,7 +189,7 @@ func runFlip(args []string, options childOptions) error {
 	}
 	flipSHA := parts[4]
 	uncommit := func() error {
-		if head, herr := gitOut(abs, "rev-parse", "HEAD"); herr != nil || head != flipSHA {
+		if head, herr := repo.HeadID(); herr != nil || head != flipSHA {
 			return deskkit.Unverifiable("flip: HEAD moved off the flip commit "+flipSHA+" — inspect the branch before any push", herr)
 		}
 		if _, rerr := gitOut(abs, "reset", "-q", "--soft", "HEAD~1"); rerr != nil {
