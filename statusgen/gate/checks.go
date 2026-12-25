@@ -180,7 +180,7 @@ func (s *subject) credit(e *fact.Event, c fact.Check, r fact.CheckResult) []Reas
 		return fail("future-event", "verifier", about+"the run is dated in the future")
 	}
 	// Where a person signs in the end, a run may say that it waits for one and still have passed.
-	if b := e.Run.Blocker; r.Blocker != nil || b != nil && !(b.Kind == "human-action" && s.flags.guarded()) && !slices.ContainsFunc(e.Run.Checks, func(o fact.CheckResult) bool { return o.Result != fact.Pass }) {
+	if b := e.Run.Blocker; r.Blocker != nil || b != nil && (b.Kind != "human-action" || !s.flags.guarded()) && !slices.ContainsFunc(e.Run.Checks, func(o fact.CheckResult) bool { return o.Result != fact.Pass }) {
 		return unknown("run-contradicts", "verifier", about+"the run names something that blocked it, and calls itself a pass")
 	}
 	if r.Output == "" && c.Run != "" {
