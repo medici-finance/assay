@@ -63,7 +63,7 @@ func NewClient(base string, now func() time.Time) (*Client, error) {
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" {
 		return nil, fmt.Errorf("GitHub API address %q is malformed", base)
 	}
-	if ip := net.ParseIP(u.Hostname()); u.Scheme != "https" && !(u.Scheme == "http" && ip != nil && ip.IsLoopback()) {
+	if ip := net.ParseIP(u.Hostname()); u.Scheme != "https" && (u.Scheme != "http" || ip == nil || !ip.IsLoopback()) {
 		return nil, fmt.Errorf("GitHub API address %q is not https", base)
 	}
 	return &Client{base: strings.TrimSuffix(base, "/"), now: now, http: &http.Client{Timeout: 30 * time.Second,
@@ -120,7 +120,7 @@ func (c *Client) Do(ctx context.Context, method, path, bearer string, in, out an
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
 		return err
@@ -224,7 +224,7 @@ func (a *App) Mint(ctx context.Context, repo string, want Permissions) (Token, e
 	}
 	for k, v := range got.Permissions {
 		// GitHub adds metadata: read to every token.
-		if want[k] != v && !(k == "metadata" && v == "read") {
+		if want[k] != v && (k != "metadata" || v != "read") {
 			return refuse("also allows %s: %s", k, v)
 		}
 	}

@@ -72,7 +72,7 @@ func Digest(root string) (string, error) {
 			}
 			fh := sha256.New()
 			_, err = io.Copy(fh, f)
-			f.Close()
+			_ = f.Close()
 			if err != nil {
 				return err
 			}
@@ -80,7 +80,7 @@ func Digest(root string) (string, error) {
 		default:
 			return fmt.Errorf("%s is not a file, directory or link", rel)
 		}
-		fmt.Fprintf(h, "%s %q %q\n", kind, rel, sum)
+		_, _ = fmt.Fprintf(h, "%s %q %q\n", kind, rel, sum)
 		return nil
 	})
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), err

@@ -668,7 +668,7 @@ func (a *analysis) wrapped(name string, rest []arg, env map[string]string, dir s
 		}
 		if valued[name][v] {
 			i++
-		} else if !strings.HasPrefix(v, "-") && !(name == "timeout" && v != "" && v[0] >= '0' && v[0] <= '9') {
+		} else if !strings.HasPrefix(v, "-") && (name != "timeout" || v == "" || v[0] < '0' || v[0] > '9') {
 			break
 		}
 	}

@@ -310,7 +310,7 @@ func (d Dir) Put(_ context.Context, digest string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	_, err = tmp.Write(data)
 	err = errors.Join(err, tmp.Chmod(0o444), tmp.Sync(), tmp.Close())
 	if err != nil {

@@ -128,7 +128,7 @@ func TestProbeStopsOnAnOpenNetwork(t *testing.T) {
 	if _, err := probe([]string{addr}, 0); err == nil {
 		t.Error("an open target passed the probe")
 	}
-	time.AfterFunc(300*time.Millisecond, func() { l.Close() })
+	time.AfterFunc(300*time.Millisecond, func() { _ = l.Close() })
 	if rep, err := probe([]string{addr}, 10*time.Second); err != nil || rep[0] != addr+" refused" {
 		t.Errorf("the probe did not wait for the policy: %v %v", rep, err)
 	}
@@ -144,7 +144,7 @@ func TestProbeOutlastsANetworkThatIsNotUpYet(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := l.Addr().String()
-	l.Close()
+	_ = l.Close()
 	time.AfterFunc(500*time.Millisecond, func() {
 		if l, err = net.Listen("tcp", addr); err != nil {
 			t.Error(err)
@@ -153,7 +153,7 @@ func TestProbeOutlastsANetworkThatIsNotUpYet(t *testing.T) {
 	if _, err := probe([]string{addr}, 2*time.Second); err == nil {
 		t.Error("passed before the network was up")
 	}
-	l.Close()
+	_ = l.Close()
 }
 
 func TestAnswer(t *testing.T) {
@@ -165,7 +165,7 @@ func TestAnswer(t *testing.T) {
 	if rep, err := answer([]string{addr}, 0); err != nil || rep[0] != addr+" open" {
 		t.Errorf("%v %v", rep, err)
 	}
-	l.Close()
+	_ = l.Close()
 	if _, err := answer([]string{addr}, 0); err == nil {
 		t.Error("a target that is down answered")
 	}

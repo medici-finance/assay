@@ -57,7 +57,7 @@ func (l ClusterLogs) Read(ctx context.Context, ns, pod, container string, limit 
 	if err != nil {
 		return nil, err
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	return io.ReadAll(io.LimitReader(r, limit))
 }
 

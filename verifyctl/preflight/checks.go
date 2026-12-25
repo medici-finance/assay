@@ -120,7 +120,7 @@ func shipped() ([]*unstructured.Unstructured, error) {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		for dec := yaml.NewYAMLOrJSONDecoder(f, 4096); ; {
 			var raw json.RawMessage
 			if err := dec.Decode(&raw); err == io.EOF {

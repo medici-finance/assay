@@ -168,7 +168,7 @@ func verifyRows(text string) ([]tableRow, error) {
 func digest(cells ...string) string {
 	h := sha256.New()
 	for _, c := range cells {
-		fmt.Fprintf(h, "%q\n", c)
+		_, _ = fmt.Fprintf(h, "%q\n", c)
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }

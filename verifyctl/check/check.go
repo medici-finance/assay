@@ -174,7 +174,7 @@ func validateSources(s v1alpha1.VerifyRunSpec) error {
 		}
 		paths[src.Path] = true
 		pin, pinned := strings.CutPrefix(src.At, "pin:")
-		if i > 0 && src.At != "main" && !(pinned && clean(pin)) {
+		if i > 0 && src.At != "main" && (!pinned || !clean(pin)) {
 			bad("source %d: at %q is not main or pin:<file>", i, src.At)
 		}
 		for _, m := range src.Modules {

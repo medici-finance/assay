@@ -185,7 +185,7 @@ func fixture(vol, baseURL string, sources, fixtures []string) error {
 		return err
 	}
 	scratch := filepath.Join(vol, "fixture-source")
-	defer os.RemoveAll(scratch)
+	defer func() { _ = os.RemoveAll(scratch) }()
 	if err := os.MkdirAll(filepath.Join(vol, staged.Fixtures), 0o755); err != nil {
 		return err
 	}
@@ -335,7 +335,7 @@ func reach(target string) bool {
 	defer cancel()
 	conn, err := new(net.Dialer).DialContext(ctx, "tcp", target)
 	if err == nil {
-		conn.Close()
+		_ = conn.Close()
 	}
 	return err == nil
 }

@@ -45,7 +45,7 @@ func TestProbesAreAnsweredWithoutAnApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := l.Addr().String()
-	l.Close()
+	_ = l.Close()
 	mgr, err := ctrl.NewManager(&rest.Config{Host: "http://127.0.0.1:1"}, ctrl.Options{Scheme: scheme(),
 		Metrics: metricsserver.Options{BindAddress: "0"}, HealthProbeBindAddress: addr})
 	if err != nil {
@@ -73,7 +73,7 @@ func TestProbesAreAnsweredWithoutAnApp(t *testing.T) {
 			r, err := http.Get("http://" + addr + p.HTTPGet.Path)
 			if err == nil {
 				answer = fmt.Sprint(r.StatusCode)
-				r.Body.Close()
+				_ = r.Body.Close()
 				break
 			}
 			time.Sleep(100 * time.Millisecond)

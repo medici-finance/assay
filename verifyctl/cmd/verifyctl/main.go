@@ -216,7 +216,7 @@ func pollFlags(fl *flag.FlagSet) func(baseURL, records string, keys ...*rsa.Publ
 		for _, i := range strings.FieldsFunc(*images, comma) {
 			name, ref, ok := strings.Cut(i, "=")
 			if !ok || !strings.Contains(ref, "@sha256:") {
-				return nil, fmt.Errorf("-images %q is not name=reference@sha256:...", i)
+				return nil, fmt.Errorf("-images %q is not name=reference@sha256:<digest>", i)
 			}
 			p.Images[name] = ref
 		}

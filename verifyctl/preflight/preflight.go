@@ -155,9 +155,9 @@ func Print(w io.Writer, lines []Line) int {
 		if l.Fix != "" {
 			text += ". Fix: " + l.Fix
 		}
-		fmt.Fprintf(w, "%-15s  %s\n", l.Level, strings.ReplaceAll(text, "\n", " "))
+		_, _ = fmt.Fprintf(w, "%-15s  %s\n", l.Level, strings.ReplaceAll(text, "\n", " "))
 	}
-	fmt.Fprintf(w, "\n%d OK, %d NOT OK, %d COULD NOT CHECK\n", n[OK], n[NotOK], n[Unknown])
+	_, _ = fmt.Fprintf(w, "\n%d OK, %d NOT OK, %d COULD NOT CHECK\n", n[OK], n[NotOK], n[Unknown])
 	switch {
 	case n[NotOK] > 0:
 		return 1

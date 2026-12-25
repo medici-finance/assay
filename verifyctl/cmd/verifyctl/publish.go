@@ -89,7 +89,7 @@ func (o *outside) app() (*token.App, error) {
 	}
 	key, err := record.LoadKey(o.appKey)
 	if err != nil {
-		return nil, fmt.Errorf("App key: %w", err)
+		return nil, fmt.Errorf("the App key: %w", err)
 	}
 	return &token.App{Client: api, ID: o.appID, Installation: o.installation, Key: key}, nil
 }

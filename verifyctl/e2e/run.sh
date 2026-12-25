@@ -173,7 +173,7 @@ podspec x "$PULL/runner:e2e" "$owner" > "$tmp/tag.yaml"; podspec x "$(image runn
 podspec x "docker.io/library/busybox@sha256:$(printf '1%.0s' $(seq 64))" "$owner" > "$tmp/foreign.yaml"
 refused "a tagged image, even from the Job controller" "pinned by digest" create -f "$tmp/tag.yaml" --as=$jc --as-group=system:masters
 refused "an image from elsewhere" "pinned by digest" create -f "$tmp/foreign.yaml" --as=$jc --as-group=system:masters
-refused "a Secret in a witness Pod" "mounts only the source token made for its own staging Job" create -f "$tmp/secret.yaml" --as=$jc --as-group=system:masters
+refused "a Secret in a witness Pod" "mounts only (its staging volume|the source token made for its own staging Job)" create -f "$tmp/secret.yaml" --as=$jc --as-group=system:masters
 altered() { kubectl create -f "$tmp/forged.yaml" --dry-run=client --validate=false -o json | jq "$1" > "$tmp/altered.json"; }
 altered '.spec.initContainers[0].env = [{name: "K", valueFrom: {secretKeyRef: {name: "any", key: "k"}}}]'
 refused "a Secret in a first container's environment" "into its environment" create -f "$tmp/altered.json" --as=$jc --as-group=system:masters

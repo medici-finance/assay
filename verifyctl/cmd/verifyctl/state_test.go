@@ -57,7 +57,7 @@ func TestStateCallsNothingVerified(t *testing.T) {
 	rd, wr, _ := os.Pipe()
 	os.Stdout = wr
 	err = state([]string{"-records", dir, "-public-key", pub, "-check", file, "-base", base, "-head", head})
-	wr.Close()
+	_ = wr.Close()
 	out, _ := io.ReadAll(rd)
 	if err != nil || !strings.Contains(string(out), `"state":"not-verified"`) || !strings.Contains(string(out), "main's history was not read") ||
 		!strings.Contains(string(out), "records alone would give verified: PASS on main") {
