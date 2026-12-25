@@ -85,7 +85,7 @@ func ask(ctx context.Context, web http.RoundTripper, method, at, body, header, p
 	if err != nil {
 		return err
 	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	raw, err := readCapped(res.Body, 1<<20)
 	if err = errors.Join(err, res.Body.Close()); err != nil {
 		return err
 	}
@@ -93,6 +93,15 @@ func ask(ctx context.Context, web http.RoundTripper, method, at, body, header, p
 		return fmt.Errorf("the forge answered %s", res.Status)
 	}
 	return json.Unmarshal(raw, into)
+}
+
+// readCapped reads an answer whole or refuses it: one cut off at the limit could still read as a complete one.
+func readCapped(body io.Reader, limit int64) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if int64(len(raw)) > limit {
+		return nil, fmt.Errorf("the forge's answer is larger than %d bytes", limit)
+	}
+	return raw, err
 }
 
 // hostOf reads both forms of a remote, a URL and host:path, either with a login before the host.

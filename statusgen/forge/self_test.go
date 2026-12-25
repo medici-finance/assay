@@ -41,6 +41,7 @@ func TestSelf(t *testing.T) {
 		{"a remote on another host gets no token", "https://gitlab.example/o/r.git", map[string]string{"GITLAB_TOKEN": "c", "GH_TOKEN": "a"}, 200, `{"username":"sa","id":9}`, fact.Actor{}, ""},
 		{"no plain http", lab, map[string]string{"GITLAB_TOKEN": "c", "GITLAB_API_BASE": "http://gitlab.com/api/v4"}, 200, `{"username":"sa","id":9}`, fact.Actor{}, ""},
 		{"a local remote", "/srv/r.git", map[string]string{"GH_TOKEN": "a"}, 200, bot, fact.Actor{}, ""},
+		{"an answer too long to read whole", gh, map[string]string{"GH_TOKEN": "a"}, 200, bot + strings.Repeat(" ", 1<<20), fact.Actor{}, "api.github.com Bearer a"},
 		{"refused", gh, map[string]string{"GH_TOKEN": "a"}, 401, bot, fact.Actor{}, "api.github.com Bearer a"},
 		{"redirected", gh, map[string]string{"GH_TOKEN": "a"}, 302, bot, fact.Actor{}, "api.github.com Bearer a"},
 		{"offline", gh, map[string]string{"GH_TOKEN": "a"}, 0, "", fact.Actor{}, "api.github.com Bearer a"},
