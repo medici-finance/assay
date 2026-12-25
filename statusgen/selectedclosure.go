@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
@@ -46,13 +48,19 @@ func checkSelectedClosure(root, key, status, verified string, art briefArtifacts
 	if err := latestPassRunnerRefusal(art.Evidence); err != nil {
 		return nil, err
 	}
-	// The run reader's held layer (flipRunHeld): a row of the credited run
-	// whose Result cell holds, or reads a word outside the result vocabulary,
-	// refuses here as it refuses the flip.
-	if runErr == nil {
-		if err := flipRunHeldRefusal(key, art.Verify, pass.Run); err != nil {
-			return nil, err
+	// The run reader's held layer (flipRunHeld) decides every selected closure,
+	// as it decides the flip and the reconcile fold: a row whose Result cell
+	// holds, or reads a word outside the result vocabulary, refuses. When the
+	// selector credits no run, the layer reads the text the closure credited.
+	held := pass.Run
+	if runErr != nil {
+		held = flipUncreditedText(art.Verify, art.Evidence, art.Path)
+	}
+	if err := flipRunHeldRefusal(key, art.Verify, held); err != nil {
+		if runErr != nil {
+			return nil, fmt.Errorf("%w (no run is credited: %v)", err, runErr)
 		}
+		return nil, err
 	}
 	return findings, nil
 }

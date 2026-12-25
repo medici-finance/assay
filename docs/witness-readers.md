@@ -59,7 +59,7 @@ The census pattern (kept in sync with `witnessCensusPattern` in `statusgen/witne
 | `statusgen/rule51.go` | migrates in statusgen/37 | the rule-51 lane (#4823): reads the v1 Runner cell's tree token and the Result, Output and Date cells of a stamped witness row through witnessCells and witnessTreeOf to recompute the stamp digest, and credits a red repo-wide lint row only when that digest binds and the tree is a clean revision; judges no staleness and reads no record; the same verdict reaches the coverage library through `statusgen/coverage.go` (`Witness.Rule51Credit`), which then judges the row as a pass under every pass check, so `--coverage`, the model auto-flip and the reconcile fold agree with the closure gate; the v2 writer carries no stamp until statusgen/37, so a v2 cell stays the ordinary failure |
 | `statusgen/ruleverify.go` | reads informational fields only | a `holds rule` row's pass witness: reads the Result cell's `register=`, `rule=`, `check=` and `statement=` tokens (the decisions register's commit and the cited rule, never the witness's own tree token or revision), and `--check` re-reads the register at that commit to re-derive them; reads no Runner cell |
 | `statusgen/runnercell.go` | migrates in statusgen/37 | the one agreement reading of a run's v1 Runner cells (`<login> @ <sha>` plus qualifiers), shared by verifyflip and `brief --check-verified` (#6767); reads the legacy form flipReadRun reads |
-| `statusgen/selectedclosure.go` | migrates in statusgen/37 | `brief --check-verified` refuses a latest PASS run that verifyflip's own run selector refuses because its v1 Runner cells do not read as one runner, through runnercell.go (#6767) |
+| `statusgen/selectedclosure.go` | migrates in statusgen/37 | `brief --check-verified` refuses a latest PASS run that verifyflip's own run selector refuses because its v1 Runner cells do not read as one runner, through runnercell.go (#6767), and runs the flip's held layer whether or not a run is credited |
 | `statusgen/unrun.go` | reads informational fields only | reads the Result, Command or state cells of a witness row through witnessCells, never the revision or marker |
 | `statusgen/verifiedrunneragree.go` | reads informational fields only | identity token and Result cell for attribution and the verifier floor; takes the whole token, never splits on the marker |
 | `statusgen/verifyclosure.go` | reads informational fields only | classifies a path as a verify-outcome record or board bookkeeping; reads no field of a record |
@@ -128,6 +128,8 @@ How each row layout is read:
 - A run that still has a complete HTML comment after its comments are removed (one comment split by another) refuses as could-not-check, because the witness reader removes comments once more and the two readers would not count the same lines.
 
 A could-not-check refusal of these kinds names its cause and the repair.
+
+`brief --check-verified` and `verifyclosure` run the same layer as the flip and the reconcile fold on every selected closure. A closure whose Evidence credits no run (an older layout) takes its witnesses from the whole Evidence, so the layer reads the whole Evidence too. It reads the latest run alone when that run carries a passing witness for every Verify row. A clean record in an older layout keeps its answer.
 
 close-verify and the automatic flip's pre-check keep the whole-entry hold scan.
 

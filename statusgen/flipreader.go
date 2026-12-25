@@ -341,7 +341,7 @@ func flipResultToken(cell string) string {
 
 // flipRunHeldRefusal is the held layer's refusal for the credited run, or nil.
 // verifyflip and the reconcile fold reach it through flipHeldRefusal, and
-// `brief --check-verified` through latestPassRunnerRefusal.
+// `brief --check-verified` through checkSelectedClosure.
 func flipRunHeldRefusal(briefID, verify, run string) error {
 	h, held := flipRunHeld(verify, run)
 	if !held {
@@ -356,6 +356,25 @@ func flipRunHeldRefusal(briefID, verify, run string) error {
 		return refuseHeld("could-not-check: brief %s: row %q of the latest PASS run has Result %q, which is not a known result token — an unread result is never a pass", briefID, h.Key, h.Token)
 	}
 	return refuseHeld("held: brief %s: row %q of the latest PASS run reads %q in its Result cell — a PASS marker is not a flip signal while a row of its run is not decided", briefID, h.Key, h.Token)
+}
+
+// flipUncreditedText is the text the held layer reads for a selected closure
+// whose Evidence credits no run (flipLatestPass refuses it, for example an
+// older layout). Such a closure takes its witnesses from the whole Evidence,
+// so the layer reads the whole Evidence too. It reads the latest run alone,
+// whatever that run's verdict wording, only when that run carries a passing
+// witness for every Verify row: a row an earlier run recorded is then
+// superseded, as it is for a credited run.
+func flipUncreditedText(verify, evidence, path string) string {
+	if lines, start, end, err := latestVerdictSpan(evidence, false); err == nil {
+		run := strings.Join(lines[start:end], "\n")
+		findings, refusal := closureRunWitnesses(verify, evidence, run, path)
+		if refusal == "" && len(findings) > 0 && checkExitCode(findings) == verifyrunExitPass {
+			return run
+		}
+	}
+	whole, _ := stripRowComments(evidence)
+	return whole
 }
 
 // refuseHeld is a *flipRefusal from the reader's held layer; check-verified
