@@ -117,9 +117,9 @@ The named tests below are implementation deliverables, not tests claimed to exis
 
 | # | Command | Expect | Class |
 |---|---------|--------|-------|
-| 1 | `cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectMatrix$' -count=1` | exit 0; output contains "--- PASS: TestOperationSubjectMatrix"; subject matrix | check:ci +dereference |
-| 2 | `cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectClassGuard$' -count=1` | exit 0; output contains "--- PASS: TestOperationSubjectClassGuard"; class guard and planted wrong-repository caller | check:ci +mutation +neighbour |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestOperationContextAdapterFlow$' -count=1` | exit 0; output contains "--- PASS: TestOperationContextAdapterFlow"; real observation adapter flow | check:ci +flow |
+| 1 | `o=$(mktemp) && cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectMatrix$' -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestOperationSubjectMatrix ' "$o"` | exit 0; output contains "--- PASS: TestOperationSubjectMatrix"; subject matrix | check:ci +dereference |
+| 2 | `o=$(mktemp) && cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectClassGuard$' -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestOperationSubjectClassGuard ' "$o"` | exit 0; output contains "--- PASS: TestOperationSubjectClassGuard"; class guard and planted wrong-repository caller | check:ci +mutation +neighbour |
+| 3 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestOperationContextAdapterFlow$' -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestOperationContextAdapterFlow ' "$o"` | exit 0; output contains "--- PASS: TestOperationContextAdapterFlow"; real observation adapter flow | check:ci +flow |
 | 4 | `statusgen --root . --consumers --brief tool-refactoring/01 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | exit 0; zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
 
 ## Definition of Done

@@ -108,7 +108,7 @@ Default if no answer: none — blocks until answered (this changes a trust bound
 ## Verify (executable — no prose-only DoD items)
 | # | Class | Env | Command | Expect |
 |---|-------|-----|---------|--------|
-| 1 | check:ci | tree | `cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp' -count=1` | exit 0; output contains "ok" |
+| 1 | check:ci | tree | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp' -count=1 -v > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -e '^--- PASS: TestModelStampActorHonorsAllowanceLogin ' "$o" && grep -q -e '^--- PASS: TestModelStampActorRefusesUnvouchedLogin ' "$o"` | exit 0; output contains "ok" |
 | 2 | check:ci | tree | `cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp.*Actor' -count=1 -v 2>&1 \| grep -q 'PASS'` | exit 0 (the accepted-stamp and refused-actor cases both ran and passed) |
 | 3 | check:ci | tree | `cd tools/desk && go test ./internal/deskkit/ -count=1` | exit 0 (the whole deskkit suite is green) |
 | 4 | check:ci | tree | `cd tools/desk && go vet ./internal/deskkit/` | exit 0 |

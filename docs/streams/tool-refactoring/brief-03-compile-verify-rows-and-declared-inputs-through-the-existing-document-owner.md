@@ -121,9 +121,9 @@ The named tests below are implementation deliverables, not tests claimed to exis
 
 | # | Command | Expect | Class |
 |---|---------|--------|-------|
-| 1 | `cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionMatrix$' -count=1` | exit 0; output contains "--- PASS: TestVerificationDefinitionMatrix"; document and row grammar matrix | check:ci +dereference |
-| 2 | `cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionClassGuard$' -count=1` | exit 0; output contains "--- PASS: TestVerificationDefinitionClassGuard"; no prose execution and second-parser plant | check:ci +mutation +neighbour |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestVerificationDefinitionFlow$' -count=1` | exit 0; output contains "--- PASS: TestVerificationDefinitionFlow"; runner to landing scope flow | check:ci +flow |
+| 1 | `o=$(mktemp) && cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionMatrix$' -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestVerificationDefinitionMatrix ' "$o"` | exit 0; output contains "--- PASS: TestVerificationDefinitionMatrix"; document and row grammar matrix | check:ci +dereference |
+| 2 | `o=$(mktemp) && cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionClassGuard$' -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestVerificationDefinitionClassGuard ' "$o"` | exit 0; output contains "--- PASS: TestVerificationDefinitionClassGuard"; no prose execution and second-parser plant | check:ci +mutation +neighbour |
+| 3 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestVerificationDefinitionFlow$' -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestVerificationDefinitionFlow ' "$o"` | exit 0; output contains "--- PASS: TestVerificationDefinitionFlow"; runner to landing scope flow | check:ci +flow |
 | 4 | `statusgen --root . --consumers --brief tool-refactoring/03 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | exit 0; zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
 
 ## Definition of Done

@@ -84,10 +84,10 @@ facts:
 | # | Command | Expect |
 |---|---------|--------|
 | 1 | `cd tools/desk && GOWORK=off go test ./... -count=1` | exit 0 |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Pool' -count=1 -v 2>&1 \| grep -cE -e 'refill' -e 'resume-priority'` | ≥2 (standing-pool + orphan-priority both exercised) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Serial' -count=1` | exit 0 (out-of-repo second-in-flight refused) |
+| 2 | `o=$(mktemp) && (cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run Pool -count=1 -v) > "$o" 2>&1; s=$?; grep -E -e '--- (PASS\|FAIL)' "$o"; test $s -eq 0 && grep -E -e '--- PASS: .*refill' "$o" && grep -E -e '--- PASS: .*resume-priority' "$o"` | exit 0 — claim, as first written: 2 or more (standing-pool + orphan-priority both exercised) |
+| 3 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Serial' -count=1 -v > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestSerial ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: (out-of-repo second-in-flight refused) |
 | 4 | `git diff --stat origin/main -- tools/desk/internal/loopengine/ \| tail -1` | empty (contract untouched — the validation claim) |
-| 5 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'DispatchPrompt_CarriesSkill' -count=1` | exit 0 (the dispatch template carries the batch worker essentials and the gate:human cutover stop-point; the staged batch-fanout skill repoint diff is the human cutover's input, read at the gate, not by this row) |
+| 5 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'DispatchPrompt_CarriesSkill' -count=1 -v > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestDispatchPrompt_CarriesSkillEssentials ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: (the dispatch template carries the batch worker essentials and the gate:human cutover stop-point; the staged batch-fanout skill repoint diff is the human cutover's input, read at the gate, not by this row) |
 | 6 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 ## Evidence

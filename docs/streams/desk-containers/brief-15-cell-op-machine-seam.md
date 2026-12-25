@@ -120,7 +120,7 @@ Recorded outcome for #2985: option 1 — defer approvals, with the existing term
 ## Verify (executable — no prose-only DoD items)
 | # | Class | Command | Expect |
 |---|-------|---------|--------|
-| 1 | check | `go -C tools/desk test ./internal/cellop/ -count=1 -v` | exit 0; output contains `--- PASS` for every named test below |
+| 1 | check | `o=$(mktemp) && (cd tools/desk && go test ./internal/cellop/ -count=1 -v) > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -c -E -e '^--- PASS: (TestContractExamplesValidate\|TestConcurrentApplyRunsOnce\|TestApplyReverifies\|TestPlanExpiryAndForeignCell\|TestMarkerResetBound\|TestBatchConsumedFirstAndStops) ' "$o")" -eq 6` | exit 0 — claim, as first written: it reports `--- PASS` for every named test below |
 | 2 | check +dereference | `go -C tools/desk test ./internal/cellop/ -run 'TestContractExamplesValidate' -count=1 -v` | `--- PASS` — every JSON example in `spec/cell-op-v1.md` (planned) and `docs/cellctl-machine-seam.md` (planned) validates against `schemas/cell-op-v1.json` (planned), and each example plan's `digest` recomputes from its JCS form |
 | 3 | check +mutation | `go -C tools/desk test ./internal/cellop/ -run 'TestConcurrentApplyRunsOnce' -count=1 -v` | `--- PASS` — 16 concurrent applies of one plan: exactly one runs its actions and the rest are refused `already-consumed`; a mutant that consumes after the effect fails |
 | 4 | check | `go -C tools/desk test ./internal/cellop/ -run 'TestApplyReverifies' -count=1 -v` | `--- PASS` — a plan whose precondition changed is refused `plan-stale` and is not consumed |
