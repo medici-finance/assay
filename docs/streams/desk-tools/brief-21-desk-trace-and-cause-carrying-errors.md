@@ -214,7 +214,7 @@ facts — the design:
 | 12 | check:ci | `cd tools/desk && go test -timeout 300s ./internal/deskkit/... ./cmd/deskdispatch/... ./cmd/deskwt/... ./cmd/desktoken/... ./cmd/deskfile/... -count=1` | exit 0 — every existing test of the five touched packages, unchanged |
 | 13 | check:ci | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run '^(TestS2\|TestCorpus)' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestS2[A-Za-z0-9_]* ' "$o" && grep -q -E -e '^--- PASS: TestCorpus[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: the control-based leak sweep, split into its two halves so no regex alternation is spelled inside a table cell (the stream's Conventions rule); CI runs them in one invocation |
 | 14 | check:ci | `cd tools/desk && gofmt -l internal/deskkit/trace.go internal/deskkit/runtool.go internal/deskkit/scrub.go internal/deskkit/exitcodes.go cmd/deskdispatch cmd/deskwt cmd/desktoken cmd/deskfile > /tmp/dt21-fmt.out; test ! -s /tmp/dt21-fmt.out` | exit 0 |
-| 15 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
+| 15 | check:ci | `statusgen --root . --lint` | exit 0 |
 | 16 | check +mutation | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/trace-mutations.json` | exit 0; baseline GREEN, positive control CAUGHT, and every mutation CAUGHT: the redactor's three shapes each removed in turn, the trace block made unconditional, `RefusedWithCause` softened to exit 6, the preamble strip disabled, an empty `DESK_TRACE` treated as on, deskwt's refusal flattened in the worktree-create step, the claim step's report reverted to `firstLine(stderr)`, and `gitOut` reverted to dropping git's stderr |
 
 Pre-mortem → detection map:

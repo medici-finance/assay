@@ -151,7 +151,7 @@ author its own admission.
 | 6 | check:ci | `cd tools/desk && go test ./... -count=1` | exit 0 — the whole suite, including the untouched accountable-human and blessing tests |
 | 7 | check:ci | `grep -rn 'TrustedPublicAuthor' tools/ > /tmp/tpa.out; test ! -s /tmp/tpa.out` | exit 0 — no residual reference, in code, tests or comments |
 | 8 | check:ci | `gofmt -l tools/desk/cmd/deskboard tools/desk/internal/deskkit > /tmp/b17-fmt.out; test ! -s /tmp/b17-fmt.out` | exit 0 |
-| 9 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
+| 9 | check:ci | `statusgen --root . --lint` | exit 0 |
 
 Pre-mortem → detection map:
 
