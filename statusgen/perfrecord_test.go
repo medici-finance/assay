@@ -1206,6 +1206,45 @@ func perfCredentialReads(t *testing.T, path, src string) []string {
 	return hits
 }
 
+// perfCarries reports whether a record line carries the inherited workflow value v. A v
+// with a non-digit in it matches anywhere in the line. An all-digit v (an issue number) is
+// short enough to turn up by chance in the record's random ids and timings (#7108), so it
+// is matched against the decoded record: a number equal to it, outside the measured
+// durations (keys "ms" and "*Ms"), or a key or string holding it with no letter or digit
+// on either side.
+func perfCarries(t *testing.T, line, v string) bool {
+	t.Helper()
+	if strings.Trim(v, "0123456789") != "" {
+		return strings.Contains(line, v)
+	}
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.UseNumber()
+	var doc any
+	if err := dec.Decode(&doc); err != nil {
+		t.Fatalf("decode record: %v: %s", err, line)
+	}
+	whole := regexp.MustCompile(`(^|[^0-9A-Za-z])` + v + `($|[^0-9A-Za-z])`)
+	var walk func(key string, x any) bool
+	walk = func(key string, x any) bool {
+		switch x := x.(type) {
+		case map[string]any:
+			for k, e := range x {
+				if whole.MatchString(k) || walk(k, e) {
+					return true
+				}
+			}
+		case []any:
+			return slices.ContainsFunc(x, func(e any) bool { return walk(key, e) })
+		case string:
+			return whole.MatchString(x)
+		case json.Number:
+			return x.String() == v && key != "ms" && !strings.HasSuffix(key, "Ms")
+		}
+		return false
+	}
+	return walk("", doc)
+}
+
 // TestPerformanceKeepsCredentialBoundary (statusgen/26 Verify row 3): measurement adds no
 // credential path. The dependency closure has no desk, custody or adapter import (a planted
 // one is caught); with the switch off nothing is created whatever profile context is set;
@@ -1214,8 +1253,33 @@ func perfCredentialReads(t *testing.T, path, src string) []string {
 // --forge reaches only deskread; and the recorder reads no credential (a planted getter is
 // caught).
 //
-// regression: statusgen/26
+// regression: statusgen/26, #7108
 func TestPerformanceKeepsCredentialBoundary(t *testing.T) {
+	t.Run("workflow value match", func(t *testing.T) {
+		// Every generated field holds the issue number's digits; nothing is inherited.
+		chance := `{"install":"ab3745cd","ts":"2026-01-01T00:00:00.3745Z","wallMs":3745,"cpuMs":3745,` +
+			`"phases":[{"name":"parse","n":1,"ms":3745}],"v3":{"attribution":{"invocationId":"63745d3"}}}`
+		if perfCarries(t, chance, "3745") {
+			t.Errorf("digits inside a random id or a timing read as an inherited issue: %s", chance)
+		}
+		// One inherited value per record.
+		for v, line := range map[string]string{
+			"3745":         `{"v3":{"attribution":{"work":[{"kind":"issue","issue":3745}]}}}`,
+			"review":       `{"role":"review"}`,
+			"statusgen:26": `{"v3":{"attribution":{"work":[{"brief":"assay:assay:statusgen:26"}]}}}`,
+			perfSession1:   `{"v3":{"attribution":{"sessionId":"` + perfSession1 + `"}}}`,
+		} {
+			if !perfCarries(t, line, v) {
+				t.Errorf("inherited value %q not seen: %s", v, line)
+			}
+		}
+		for _, line := range []string{`{"a":"3745"}`, `{"a":["x/y#3745"]}`, `{"issue:3745":1}`, `{"n":3745}`} {
+			if !perfCarries(t, line, "3745") {
+				t.Errorf("inherited issue number not seen: %s", line)
+			}
+		}
+	})
+
 	t.Run("dependency closure", func(t *testing.T) {
 		if hits := perfForbiddenIn(goList(t, ".", "list", "-deps", ".")); len(hits) != 0 {
 			t.Errorf("statusgen depends on credential-holding packages: %v", hits)
@@ -1266,7 +1330,7 @@ func TestPerformanceKeepsCredentialBoundary(t *testing.T) {
 				t.Errorf("%s: tool profile recorded workflow fields: %+v role %s", m.name, d, rec.Role)
 			}
 			for _, v := range []string{perfSession1, perfAgent1, perfParent1, "worker-desk", "implement", "review", "3745", "statusgen:26"} {
-				if strings.Contains(line, v) {
+				if perfCarries(t, line, v) {
 					t.Errorf("%s: tool record carries inherited workflow value %q: %s", m.name, v, line)
 				}
 			}
