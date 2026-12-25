@@ -20,8 +20,8 @@ gate-why: >-
   under-recorded read set lets a stale witness pass, which is the failure the coverage gate exists
   to prevent. The driver confirms the narrowing, the floor behind it, and the one-time re-witness.
 decision-trigger: creation
-decision-issue: 4512
-ruling: "https://github.com/medici-finance/assay/issues/4512#issuecomment-6420851894"
+decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8069905632"
 design: DR-witness-read-sets
 issues: [2026]
 delivery:
