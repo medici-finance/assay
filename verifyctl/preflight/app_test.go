@@ -14,6 +14,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -103,41 +104,39 @@ func newForge(t *testing.T) *forge {
 	return f
 }
 
-// withApp does what deploy/app/kustomization.yaml does to the Deployment.
+// withApp does what deploy/app/kustomization.yaml does to the Deployment. The patch replaces
+// the whole argument list, so the arguments it repeats have to be the tenant layer's.
 func withApp(t *testing.T, d *appsv1.Deployment) {
+	var patch appsv1.Deployment
 	raw, err := os.ReadFile("../deploy/app/controller-patch.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ops []struct {
-		Op, Path string
-		Value    json.RawMessage
-	}
-	if err := yaml.Unmarshal(raw, &ops); err != nil {
+	if err := yaml.Unmarshal(raw, &patch); err != nil {
 		t.Fatal(err)
 	}
-	pod := &d.Spec.Template.Spec
-	site := strings.NewReplacer("replace-with-the-app-id", "77", "replace-with-the-installation-id", "4242", "replace-with-owner/name", "o/records")
-	for _, op := range ops {
-		var arg string
-		var mount corev1.VolumeMount
-		var volume corev1.Volume
-		into := map[string]any{"/spec/template/spec/containers/0/args/-": &arg, "/spec/template/spec/containers/0/volumeMounts/-": &mount, "/spec/template/spec/volumes/-": &volume}[op.Path]
-		if op.Op != "add" || into == nil {
-			t.Fatalf("this test does not know %s %s", op.Op, op.Path)
-		}
-		if err := json.Unmarshal(op.Value, into); err != nil {
-			t.Fatal(err)
-		}
-		switch c := &pod.Containers[0]; into {
-		case any(&arg):
-			c.Args = append(c.Args, site.Replace(arg))
-		case any(&mount):
-			c.VolumeMounts = append(c.VolumeMounts, mount)
-		default:
-			pod.Volumes = append(pod.Volumes, volume)
+	more, base := &patch.Spec.Template.Spec.Containers[0], []string(nil)
+	for _, o := range manifests(t, "tenant") {
+		if tenant, ok := o.(*appsv1.Deployment); ok {
+			base = tenant.Spec.Template.Spec.Containers[0].Args
 		}
 	}
+	for i, a := range more.Args { // manifests fills in the tenant layer's
+		more.Args[i] = strings.ReplaceAll(a, "kubernetes.default.svc.replace-with-its-ip:443", api)
+	}
+	if len(base) == 0 || len(more.Args) <= len(base) || !slices.Equal(more.Args[:len(base)], base) {
+		t.Fatalf("deploy/app has other arguments than deploy/tenant:\n%q\n%q", more.Args, base)
+	}
+	c := &d.Spec.Template.Spec.Containers[0]
+	if patch.Name != d.Name || patch.Namespace != d.Namespace || more.Name != c.Name {
+		t.Fatalf("the patch is for %s/%s %s", patch.Namespace, patch.Name, more.Name)
+	}
+	site := strings.NewReplacer("replace-with-the-app-id", "77", "replace-with-the-installation-id", "4242", "replace-with-owner/name", "o/records")
+	for _, a := range more.Args[len(base):] {
+		c.Args = append(c.Args, site.Replace(a))
+	}
+	c.VolumeMounts = append(c.VolumeMounts, more.VolumeMounts...)
+	d.Spec.Template.Spec.Volumes = append(d.Spec.Template.Spec.Volumes, patch.Spec.Template.Spec.Volumes...)
 }
 
 func TestTheAppIsTried(t *testing.T) {

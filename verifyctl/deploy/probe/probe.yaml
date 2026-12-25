@@ -42,6 +42,7 @@ spec:
     - name: probe
       image: registry.example/verify/runner@sha256:0000000000000000000000000000000000000000000000000000000000000000 # replace
       command: [/usr/local/bin/verifypod, probe, --want=closed, "--probe=kubernetes.default.svc.replace-with-its-ip:443"]
+      env: [{name: GODEBUG, value: multipathtcp=0}]
       securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
       resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi}}
 ---
@@ -62,6 +63,7 @@ spec:
     - name: probe
       image: registry.example/verify/runner@sha256:0000000000000000000000000000000000000000000000000000000000000000 # replace
       command: [/usr/local/bin/verifypod, probe, --want=open, "--probe=kubernetes.default.svc.replace-with-its-ip:443"]
+      env: [{name: GODEBUG, value: multipathtcp=0}]
       securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
       resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi}}
 ---
@@ -82,5 +84,6 @@ spec:
     - name: probe
       image: registry.example/verify/runner@sha256:0000000000000000000000000000000000000000000000000000000000000000 # replace
       command: [/usr/local/bin/verifypod, probe, --want=open, "--probe=github.com:443"]
+      env: [{name: GODEBUG, value: multipathtcp=0}]
       securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
       resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi}}

@@ -4,14 +4,14 @@
 ARG GO_IMAGE=golang:1.27.5-bookworm
 FROM ${GO_IMAGE} AS build
 WORKDIR /repo
-COPY deskcore deskcore
+COPY --chmod=u=rwX,go=rX deskcore deskcore
 # The importer reads briefs with statusgen's own parser; the rest are modules statusgen names.
-COPY statusgen statusgen
-COPY forgeread forgeread
-COPY gitcore gitcore
-COPY gitquiet gitquiet
-COPY perfrec perfrec
-COPY verifyctl verifyctl
+COPY --chmod=u=rwX,go=rX statusgen statusgen
+COPY --chmod=u=rwX,go=rX forgeread forgeread
+COPY --chmod=u=rwX,go=rX gitcore gitcore
+COPY --chmod=u=rwX,go=rX gitquiet gitquiet
+COPY --chmod=u=rwX,go=rX perfrec perfrec
+COPY --chmod=u=rwX,go=rX verifyctl verifyctl
 RUN cd verifyctl && CGO_ENABLED=0 GOWORK=off go build -trimpath -ldflags='-s -w' -o /out/ ./cmd/...
 
 FROM scratch AS helper
@@ -32,5 +32,7 @@ FROM scratch AS controller
 COPY --from=git /out/ /
 RUN ["/usr/bin/git", "version"]
 COPY --from=build /out/verifyctl /usr/local/bin/verifyctl
+# Multipath TCP stays off, as in every image here.
+ENV GODEBUG=multipathtcp=0
 USER 1000:1000
 ENTRYPOINT ["/usr/local/bin/verifyctl"]

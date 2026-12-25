@@ -40,6 +40,8 @@ spec:
             # - -source-repos=<owner>/<repository> # others that checks read beside the polled ones
             # - -mirror=/mirror
             # - -images=runner=<registry>/runner@sha256:<digest>
+          env:
+            - {name: GODEBUG, value: multipathtcp=0} # the only variable admission allows
           ports: [{name: health, containerPort: 8081}]
           # Alive means only that the process answers; a restart mends nothing else.
           livenessProbe:

@@ -121,7 +121,7 @@ func (c *Client) Do(ctx context.Context, method, path, bearer string, in, out an
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	raw, err := readCapped(resp.Body, maxBody)
 	if err != nil {
 		return err
 	}
@@ -143,6 +143,15 @@ func (c *Client) Do(ctx context.Context, method, path, bearer string, in, out an
 		return fmt.Errorf("%s %s: answer is not what GitHub sends: %w", method, path, err)
 	}
 	return nil
+}
+
+// readCapped reads a whole body, and refuses one that is over the limit instead of cutting it off.
+func readCapped(r io.Reader, limit int64) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err == nil && int64(len(raw)) > limit {
+		err = fmt.Errorf("the answer is larger than %d bytes", limit)
+	}
+	return raw, err
 }
 
 // retryAt reads GitHub's three rate-limit signals: retry-after, an exhausted primary
