@@ -57,6 +57,7 @@ facts:
 - Exit codes: 0 clean, 1 a rule is broken, 2 could not check. A usage error is 2 as well.
 - The command reads the files it is given and writes nothing. It reads no configuration file and no environment variable.
 - The row cannot go to desktools-v2/18, although the verbs came out of statusgen: one complex entrypoint fills that brief's budget (cli-contract.md §5).
+- For the same reason this brief also holds the row of `statusgen/cmd/sg`, a temporary binary that runs the new statusgen packages beside the released statusgen. It goes, and its row with it, when statusgen's own main package calls those packages. It is migrated here only if it still exists when this brief starts.
 - The workflow module is standalone, so it uses Cobra directly and copies the fixture cases that cli-contract.md lists. It must not import tools/desk internals.
 
 layering: Cobra builds the command tree and passes typed options into the existing checks in `workflow/contract`; the rules do not move.
