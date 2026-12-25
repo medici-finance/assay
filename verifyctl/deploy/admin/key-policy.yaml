@@ -1,0 +1,155 @@
+# Who may hold a key. RBAC decides who may read a Secret through the API; it does not
+# decide who may mount one, because the kubelet fetches it for whatever Pod names it.
+# Both policies fail closed.
+---
+# Site values. If this object is missing every guarded request is refused.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: verify-key-policy
+  namespace: kube-system
+data:
+  # The Secrets with the record-signing key and the GitHub App's private key.
+  signingKey: verifyctl-signing-key
+  appKey: verifyctl-app-key
+  # Replace: the one controller image that may hold them. Change it together with the
+  # Deployment; until then the new Pod is refused.
+  controllerImage: registry.example/verify/verifyctl@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  serviceAccount: verifyctl
+  # The identity the cluster creates a Deployment's Pods with; confirm it on the cluster.
+  replicaSetController: system:serviceaccount:kube-system:replicaset-controller
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-keys}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      # An ephemeral container is added through its own subresource, never by a Pod update.
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CREATE", "UPDATE"], resources: ["pods", "pods/ephemeralcontainers"]}
+  variables:
+    - name: keys
+      expression: "[params.data.signingKey, params.data.appKey]"
+    - name: volumes
+      expression: "has(object.spec.volumes) ? object.spec.volumes : []"
+    - name: containers
+      expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+    - name: ephemeral
+      expression: "has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : []"
+    - name: files
+      expression: "variables.volumes.filter(v, has(v.secret) && v.secret.secretName in variables.keys)"
+    # Every way to name a Secret other than as files in a volume of its own.
+    - name: otherwise
+      expression: >-
+        variables.volumes.exists(v, has(v.projected) && has(v.projected.sources) && v.projected.sources.exists(s, has(s.secret) && s.secret.name in variables.keys)) ||
+        variables.volumes.exists(v, has(v.csi) && has(v.csi.nodePublishSecretRef) && v.csi.nodePublishSecretRef.name in variables.keys) ||
+        (has(object.spec.imagePullSecrets) && object.spec.imagePullSecrets.exists(s, s.name in variables.keys)) ||
+        variables.containers.exists(c, (has(c.envFrom) && c.envFrom.exists(e, has(e.secretRef) && e.secretRef.name in variables.keys)) ||
+        (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name in variables.keys))) ||
+        variables.ephemeral.exists(c, (has(c.envFrom) && c.envFrom.exists(e, has(e.secretRef) && e.secretRef.name in variables.keys)) ||
+        (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name in variables.keys)))
+    - name: holds
+      expression: "variables.files.size() > 0"
+  validations:
+    - message: "a controller key is only ever mounted as a file"
+      expression: "!variables.otherwise"
+    - message: "only the controller's Deployment may mount a controller key"
+      expression: >-
+        !variables.holds || request.operation != 'CREATE' || request.userInfo.username == params.data.replicaSetController
+    - message: "a Pod with a controller key runs as the controller"
+      expression: >-
+        !variables.holds || (has(object.spec.serviceAccountName) && object.spec.serviceAccountName == params.data.serviceAccount)
+    - message: "a Pod with a controller key runs the approved controller image and nothing else"
+      expression: >-
+        !variables.holds || (variables.containers.size() == 1 && variables.ephemeral.size() == 0 &&
+        variables.containers.all(c, c.image == params.data.controllerImage ||
+        (request.operation == 'UPDATE' && oldObject.spec.containers.all(o, o.image == c.image))))
+    - message: "a Pod with a controller key runs the controller's own command"
+      expression: >-
+        !variables.holds || variables.containers.all(c, !has(c.lifecycle) &&
+        has(c.command) && c.command == ['/usr/local/bin/verifyctl', 'controller'])
+    - message: "a controller key is mounted read-only"
+      expression: >-
+        variables.files.all(v, variables.containers.all(c, !has(c.volumeMounts) ||
+        c.volumeMounts.all(m, m.name != v.name || (has(m.readOnly) && m.readOnly))))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-keys}
+spec:
+  policyName: verify-keys
+  validationActions: [Deny]
+  paramRef: {name: verify-key-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-control}
+---
+# The source tokens of one try: made and deleted by the controller, and seen by that try's
+# source container only.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-source-tokens}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CREATE"], resources: ["pods"]}
+  validations:
+    - message: "a Pod mounts only the source token made for its own staging Job"
+      expression: >-
+        !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.secret) ||
+        (v.name == 'source-credential' && has(object.metadata.ownerReferences) && object.metadata.ownerReferences.size() == 1 &&
+        object.metadata.ownerReferences.all(o, o.name.endsWith('-stage') && v.secret.secretName == o.name + '-source')))
+    - message: "only the source container mounts the source token"
+      expression: >-
+        object.spec.containers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m, m.name != 'source-credential')) &&
+        (!has(object.spec.initContainers) || object.spec.initContainers.all(c, c.name == 'source' ||
+        !has(c.volumeMounts) || c.volumeMounts.all(m, m.name != 'source-credential')))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-source-tokens}
+spec:
+  policyName: verify-source-tokens
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-checks}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: verify-source-secrets}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CREATE", "UPDATE", "DELETE"], resources: ["secrets"]}
+  variables:
+    - name: secret
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+    - name: isToken
+      expression: "has(variables.secret.type) && variables.secret.type == 'verify.assay.dev/source-token'"
+  validations:
+    - message: "only the verify controller may make a source token, and nobody edits one"
+      expression: >-
+        !variables.isToken || request.operation == 'DELETE' ||
+        (request.operation == 'CREATE' && request.userInfo.username == params.data.controller)
+    # Its Role cannot say this: it lets the controller create and delete any Secret here.
+    - message: "the verify controller may create and delete source tokens only"
+      expression: "variables.isToken || request.userInfo.username != params.data.controller"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: verify-source-secrets}
+spec:
+  policyName: verify-source-secrets
+  validationActions: [Deny]
+  paramRef: {name: verify-policy, namespace: kube-system, parameterNotFoundAction: Deny}
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: verify-checks}

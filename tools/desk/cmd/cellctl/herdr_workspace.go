@@ -4,10 +4,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -195,9 +197,17 @@ func (c *Cell) ensureHerdrWorkspace() (*herdrWorkspace, error) {
 	if err = c.saveHerdrWorkspace(w); err != nil {
 		return nil, err
 	}
-	out, err := exec.Command("herdr", "workspace", "create", "--cwd", c.Dir, "--label", c.Name, "--no-focus").Output()
+	// A failed create names the exact command tried and herdr's own words (docs/cellctl.md,
+	// Fall-through rules): "exit status 1" alone tells the operator nothing (#985).
+	create := []string{"workspace", "create", "--label", c.Name, "--cwd", c.Dir, "--no-focus"}
+	out, err := exec.Command("herdr", create...).Output()
 	if err != nil {
-		return nil, err
+		var said string
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			said = ": " + strings.TrimSpace(string(exit.Stderr))
+		}
+		return nil, fmt.Errorf("'herdr %s' failed (%v)%s; re-run with --cockpit tmux", strings.Join(create, " "), err, said)
 	}
 	var d struct {
 		Result struct {

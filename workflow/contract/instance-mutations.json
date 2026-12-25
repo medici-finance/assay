@@ -95,7 +95,7 @@
       "name": "row 4: acceptance takes a handoff that drops the attempt's omissions",
       "file": "contract/instance.go",
       "old": "!instanceHolds(h.Omissions, cur.Omissions) {",
-      "new": "cur.ID == \"\" {"
+      "new": "false && !instanceHolds(h.Omissions, cur.Omissions) {"
     },
     {
       "name": "row 4: acceptance takes a handoff that drops an unresolved input",

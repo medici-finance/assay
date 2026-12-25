@@ -527,7 +527,7 @@
       "name": "the blob read accepts bytes that are not UTF-8 text (a converted or binary body becomes the destination) \u2014 #5543",
       "file": "internal/deskkit/evidencelanding_github.go",
       "old": "|| !utf8.Valid(content) {",
-      "new": "{"
+      "new": "|| false && !utf8.Valid(content) {"
     },
     {
       "name": "the blob read puts an oid of the wrong length into the request path \u2014 #5543",

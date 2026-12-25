@@ -1,0 +1,42 @@
+# Everything in the checks namespace is refused by default, in both directions.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: verify-checks}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Staging Pods get DNS and HTTPS to the internet, and nothing inside the cluster.
+# There is no such policy for witness Pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: stage-egress, namespace: verify-checks}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: verify-stage}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            # Add this cluster's Pod, Service and node ranges if they are not in these.
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports: [{port: 443, protocol: TCP}]
+---
+# The controller answers nobody and reaches DNS, the API server and the forge. A plain
+# NetworkPolicy cannot name a host; where the network plugin can, name the forge there.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: controller, namespace: verify-control}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]

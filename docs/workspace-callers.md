@@ -152,3 +152,4 @@ A missing census or missing source tree is a skipped (could-not-check) run, neve
 | `tools/desk/internal/deskkit/verifiercrossrepo.go` | `prepareVerifierCrossRepo` | rmtree | managed | WS-06 | dispatch requests a worker/review/verify workspace for the exact subject and claim; no direct worktree or clone |
 | `tools/desk/README.md` | `-` | recipe | temporary-compatibility | WS-10 | the document describes the allocator path (or states why its command is a non-cell developer step) when shipped recipes are rerouted |
 | `tools/harnesslint/banned-tokens.md` | `-` | recipe | temporary-compatibility | WS-10 | the document describes the allocator path (or states why its command is a non-cell developer step) when shipped recipes are rerouted |
+| `verifyctl/e2e/run.sh` | `-` | recipe | temporary-compatibility | WS-10 | an end-to-end test that clones throwaway fixture repositories under its own temp directory, outside any cell; stays a non-cell developer step |

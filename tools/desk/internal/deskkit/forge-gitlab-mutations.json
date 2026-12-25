@@ -17,13 +17,13 @@
       "name": "stamp every approval with the MR head regardless of the project's approval-reset policy",
       "file": "internal/deskkit/forge_gitlab.go",
       "old": "\t\tif approvalsArePinned {",
-      "new": "\t\tif true {"
+      "new": "\t\tif true || approvalsArePinned {"
     },
     {
       "name": "stamp every note with the head, ignoring when the head actually landed",
       "file": "internal/deskkit/forge_gitlab.go",
       "old": "\t\tif headArrivedAt != nil && n.CreatedAt != nil && !n.CreatedAt.Before(*headArrivedAt) {",
-      "new": "\t\tif true {"
+      "new": "\t\tif headArrivedAt == nil || true {"
     },
     {
       "name": "default an unresolvable award author to a human (a bot's award would satisfy a human-only caller)",
@@ -185,7 +185,7 @@
       "name": "serve the could-not-check sentinel for every change regardless of the head pipeline (the board reads CI-UNKNOWN on a green MR)",
       "file": "internal/deskkit/forge_gitlab.go",
       "old": "\tsc, ok := gitlabPipelineStatusAt(headPipeline, sha)\n\tif !ok {",
-      "new": "\tsc, ok := gitlabPipelineStatusAt(headPipeline, sha)\n\tif true {"
+      "new": "\tsc, ok := gitlabPipelineStatusAt(headPipeline, sha)\n\tif true || !ok {"
     },
     {
       "name": "apply a label with no name instead of refusing (the ensure step creates a nameless project label and the queue/escalation stamp lands as an empty string) — pinned by apply_labels_refuses_unnamed_label",

@@ -401,7 +401,7 @@
       "name": "an inspect gap (absent, then present) begins a new lifetime",
       "file": "contract/runtimeresource.go",
       "old": "if !dv.present && (!dv.everPresent || (recreates && endsClaim) || dv.released) {",
-      "new": "if !dv.present && (endsClaim || !endsClaim) {"
+      "new": "if !dv.present && (true || (recreates && endsClaim)) {"
     },
     {
       "name": "a create or restore after an absence does not begin a new lifetime",
@@ -425,7 +425,7 @@
       "name": "a create reconciled present after an absence does not begin a new lifetime",
       "file": "contract/runtimeresource.go",
       "old": "observe(e.ObservedState, e.ObservedAt.At, recreates, d.Effects[j].Principal)",
-      "new": "observe(e.ObservedState, e.ObservedAt.At, false && recreates, d.Effects[j].Principal)"
+      "new": "observe(e.ObservedState, e.ObservedAt.At, recreates && false, d.Effects[j].Principal)"
     },
     {
       "name": "a reconcile of an acknowledged create begins a new lifetime",
