@@ -60,7 +60,7 @@ func acceptance(p *page) string {
 	sections := []string{why + p.briefLink() + "\n\n", part("Verify", p.verify), part("Recorded results (Evidence)", p.evidence)}
 	if !early {
 		return fit(head, sections, "### Before you close\n\n- [ ] Verify results reproduce / acceptable\n- [ ] no unresolved findings against this brief\n"+p.ruled()+"- [ ] I accept this brief as done\n\n"+
-			"Closing this issue marks the brief `done` (Reviewed: `human:reviewer`). Only a human closer is honored.\n", p.link)
+			"Closing this issue marks the brief `done` and gives it the Reviewed stamp of a person. Only a human closer is honored.\n", p.link)
 	}
 	unrun := p.unrun()
 	if unrun != "" {
@@ -82,7 +82,7 @@ func acceptance(p *page) string {
 		tail += "- [ ] UNRUN/deferred rows accepted as-is, or run first\n"
 	}
 	tail += p.ruled() + "- [ ] Trade-offs understood and accepted\n- [ ] Prior-state remediation assessed\n- [ ] I accept this brief as done (implemented → verified → done)\n\n" +
-		"Closing this issue marks the brief `done` (Verified: model verifier; Reviewed: `human:reviewer`). Only a human closer is honored.\n"
+		"Closing this issue marks the brief `done`, Verified by a model verifier, and gives it the Reviewed stamp of a person. Only a human closer is honored.\n"
 	return fit(head, sections, tail, p.link)
 }
 
